@@ -3,3 +3,4 @@
 /crates/client/dist
 .env
 .superpowers/
+.wrangler/

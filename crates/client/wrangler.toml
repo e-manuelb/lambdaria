@@ -1,0 +1,14 @@
+# The staging client: a Cloudflare Worker that only serves the static files
+# Trunk builds into dist/. Deployed by .github/workflows/deploy-staging.yml
+# with `wrangler deploy`, after `trunk build --release`.
+name = "lambdaria-staging"
+compatibility_date = "2026-12-01"
+
+# Both stay off: workers.dev and preview URLs expose the account name. The
+# Worker is reached only through its custom domain, staging.lambdaria.dev,
+# which is attached in the Cloudflare dashboard (see docs/deploy.md).
+workers_dev = false
+preview_urls = false
+
+[assets]
+directory = "./dist"

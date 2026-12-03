@@ -1,0 +1,35 @@
+# Staging stack on the server VM, in /opt/lambdaria. The deploy workflow
+# copies this file and the Caddyfile there, writes IMAGE_TAG (the commit SHA)
+# to /opt/lambdaria/.env and runs `docker compose pull && docker compose up -d`.
+# See docs/deploy.md.
+name: lambdaria
+
+services:
+  server:
+    image: ghcr.io/e-manuelb/lambdaria-server:${IMAGE_TAG:?set IMAGE_TAG in .env}
+    restart: unless-stopped
+    environment:
+      LAMBDARIA_BIND: 0.0.0.0:8080
+      RUST_LOG: info
+    # Reachable only by Caddy, on the compose network; never published.
+    expose:
+      - "8080"
+
+  caddy:
+    image: caddy:2.11.9-alpine
+    restart: unless-stopped
+    depends_on:
+      - server
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # Cloudflare Origin CA certificate and key, written by the deploy.
+      - ./certs:/etc/caddy/certs:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:

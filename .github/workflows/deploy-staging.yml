@@ -1,0 +1,190 @@
+name: deploy-staging
+
+# Runs after the `ci` workflow finishes on main. The jobs below only start if
+# that run succeeded and came from a push to this repository, never from a
+# pull request (whose branch could also be called "main" in a fork).
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
+
+# One deploy at a time, in order; a running deploy is never cancelled.
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+
+# Each job asks for exactly the permissions it needs.
+permissions: {}
+
+# An explicit `bash` runs every step with `-eo pipefail`.
+defaults:
+  run:
+    shell: bash
+
+env:
+  # The commit that `ci` tested; everything below builds and deploys it.
+  SHA: ${{ github.event.workflow_run.head_sha }}
+  IMAGE: ghcr.io/e-manuelb/lambdaria-server
+  API_URL: https://api-staging.lambdaria.dev
+  TRUNK_VERSION: v0.22.2
+  # sha256 of trunk-x86_64-unknown-linux-gnu.tar.gz from the release above.
+  TRUNK_SHA256: 26fca8a9952e46cd7d8b8b9a2e2c1786c090fc14b8e10b6678ab4d0f9f1a385f
+  WRANGLER_VERSION: 4.170.0
+
+jobs:
+  image:
+    name: server image (linux/arm64)
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
+    # Native ARM runner: no QEMU emulation, which makes Rust builds very slow.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SHA }}
+          persist-credentials: false
+
+      - name: Log in to GHCR
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin <<< "$GITHUB_TOKEN"
+
+      - name: Build
+        run: >-
+          docker build --platform linux/arm64
+          --file crates/server/Dockerfile
+          --label "org.opencontainers.image.source=https://github.com/${GITHUB_REPOSITORY}"
+          --label "org.opencontainers.image.revision=${SHA}"
+          --tag "${IMAGE}:${SHA}"
+          .
+
+      - name: Push
+        run: docker push "${IMAGE}:${SHA}"
+
+      - name: Log out of GHCR
+        if: always()
+        run: docker logout ghcr.io
+
+  server:
+    name: server (VM)
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      # Lets the VM pull the image with this job's short-lived token.
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SHA }}
+          persist-credentials: false
+
+      # The host, user and keys come only from secrets and go only into
+      # files, never into the log. StrictHostKeyChecking=yes refuses any host
+      # key other than the one in STAGING_SSH_KNOWN_HOSTS.
+      - name: Configure SSH
+        env:
+          SSH_HOST: ${{ secrets.STAGING_SSH_HOST }}
+          SSH_USER: ${{ secrets.STAGING_SSH_USER }}
+          SSH_KEY: ${{ secrets.STAGING_SSH_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.STAGING_SSH_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          install -m 600 /dev/null ~/.ssh/staging_key
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/staging_key
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          {
+            echo "Host staging"
+            echo "  HostName ${SSH_HOST}"
+            echo "  User ${SSH_USER}"
+            echo "  IdentityFile ~/.ssh/staging_key"
+            echo "  IdentitiesOnly yes"
+            echo "  StrictHostKeyChecking yes"
+            echo "  UserKnownHostsFile ~/.ssh/known_hosts"
+            echo "  LogLevel ERROR"
+          } > ~/.ssh/config
+          chmod 600 ~/.ssh/config
+
+      - name: Upload stack files and origin certificate
+        env:
+          ORIGIN_CERT: ${{ secrets.STAGING_ORIGIN_CERT }}
+          ORIGIN_KEY: ${{ secrets.STAGING_ORIGIN_KEY }}
+        run: |
+          ssh staging 'mkdir -p /opt/lambdaria/certs && chmod 700 /opt/lambdaria/certs'
+          ssh staging 'umask 077 && cat > /opt/lambdaria/certs/origin.pem' <<< "$ORIGIN_CERT"
+          ssh staging 'umask 077 && cat > /opt/lambdaria/certs/origin-key.pem' <<< "$ORIGIN_KEY"
+          scp -q deploy/staging/compose.yml deploy/staging/Caddyfile staging:/opt/lambdaria/
+          ssh staging "printf 'IMAGE_TAG=%s\n' '${SHA}' > /opt/lambdaria/.env"
+
+      # The token reaches the VM only on stdin, for `docker login`, and the VM
+      # logs out again whatever happens, so no usable credential stays there.
+      - name: Pull and restart
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          ssh staging "cd /opt/lambdaria \
+            && docker login ghcr.io -u '${GITHUB_ACTOR}' --password-stdin >/dev/null \
+            && docker compose pull --quiet \
+            && docker compose up -d --remove-orphans; \
+            status=\$?; docker logout ghcr.io >/dev/null; exit \$status" <<< "$GITHUB_TOKEN"
+          # Unused images older than 14 days; recent ones stay for a fast rollback.
+          ssh staging 'docker image prune --all --force --filter "until=336h" >/dev/null'
+
+      - name: Check /health through Cloudflare
+        run: |
+          body=$(curl --fail --silent --show-error --retry 10 --retry-delay 3 --retry-all-errors "${API_URL}/health")
+          echo "$body"
+          grep -q '"protocol":1' <<< "$body"
+
+      - name: Remove SSH files
+        if: always()
+        run: rm -rf ~/.ssh
+
+  client:
+    name: client (Cloudflare Worker)
+    # After the server, so the new client never talks to an old server.
+    needs: server
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SHA }}
+          persist-credentials: false
+
+      - name: Install Rust toolchain
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Install trunk
+        run: |
+          curl -fsSL -o trunk.tar.gz \
+            "https://github.com/trunk-rs/trunk/releases/download/${TRUNK_VERSION}/trunk-x86_64-unknown-linux-gnu.tar.gz"
+          echo "${TRUNK_SHA256}  trunk.tar.gz" | sha256sum --check
+          tar -xzf trunk.tar.gz -C "$HOME/.cargo/bin" trunk
+          rm trunk.tar.gz
+
+      - name: Build client (release)
+        working-directory: crates/client
+        env:
+          LAMBDARIA_WS_URL: wss://api-staging.lambdaria.dev/ws
+        run: trunk build --release
+
+      - name: Deploy to the Worker
+        working-directory: crates/client
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: "false"
+        run: npx --yes "wrangler@${WRANGLER_VERSION}" deploy

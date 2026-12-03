@@ -1,0 +1,6 @@
+# Only the Rust sources are needed to build the server image.
+*
+!Cargo.toml
+!Cargo.lock
+!crates/
+crates/client/dist/
