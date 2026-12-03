@@ -92,6 +92,10 @@ from 10 to 99 (ADR 012). With the browser in English the status line reads
 
 **Expected**
 - B's character fades out in browser A within 2 s of the tab closing.
+  The 2 s holds when the browser sends a WebSocket Close (normal tab or
+  browser close). If the connection drops without one (killed process,
+  lost network), the guest stays until the 120 s idle timeout; that is
+  expected.
 - Reopening the client in B brings a guest back (usually with a new name),
   visible in A.
 
