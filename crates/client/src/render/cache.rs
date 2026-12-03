@@ -2,7 +2,8 @@
 //! `SpriteKey` is drawn once into its own small offscreen canvas, and the
 //! whole map is put together once from the tiles. A frame then costs one
 //! `drawImage` for the map, however many tiles are on screen, and one per
-//! character.
+//! character. The glows and cloud shadows of the layer of life are drawn
+//! once too (`LifeSprites`).
 
 use std::collections::HashMap;
 
@@ -11,6 +12,7 @@ use wasm_bindgen::JsCast;
 use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement};
 
 use super::color::Rgba;
+use super::life;
 use super::paint::Paint;
 use super::palette::{CharacterPalette, Palette};
 use super::sprite::{self, SpriteKey};
@@ -26,6 +28,38 @@ impl Paint for CanvasRenderingContext2d {
         // `fill_rect` (from web-sys) with the same name as this trait method.
         // Naming the type picks its own method, which takes `f64`s.
         CanvasRenderingContext2d::fill_rect(self, x.into(), y.into(), w.into(), h.into());
+    }
+
+    fn set_alpha(&mut self, alpha: f64) {
+        self.set_global_alpha(alpha);
+    }
+}
+
+/// A `Paint` for drawing every frame: it only sets the fill colour when it
+/// changes, so a run of rectangles in one colour costs one colour string,
+/// not one each.
+pub struct FramePaint<'a> {
+    ctx: &'a CanvasRenderingContext2d,
+    last: Option<Rgba>,
+}
+
+impl<'a> FramePaint<'a> {
+    pub fn new(ctx: &'a CanvasRenderingContext2d) -> FramePaint<'a> {
+        FramePaint { ctx, last: None }
+    }
+}
+
+impl Paint for FramePaint<'_> {
+    fn fill_rect(&mut self, x: i32, y: i32, w: i32, h: i32, color: Rgba) {
+        if self.last != Some(color) {
+            self.ctx.set_fill_style_str(&color.css());
+            self.last = Some(color);
+        }
+        self.ctx.fill_rect(x.into(), y.into(), w.into(), h.into());
+    }
+
+    fn set_alpha(&mut self, alpha: f64) {
+        self.ctx.set_global_alpha(alpha);
     }
 }
 
@@ -121,11 +155,12 @@ impl SpriteCache {
 }
 
 /// The whole map in one canvas, at one canvas pixel per art pixel, built
-/// from the cache. Built once; the map does not change while playing.
+/// from the cache, with the chimneys, barrels and pots over it. Built once;
+/// the map does not change while playing.
 pub fn draw_map(map: &Map, cache: &mut TileCache) -> Option<HtmlCanvasElement> {
     let w = u32::from(map.width()) * TILE_PX as u32;
     let h = u32::from(map.height()) * TILE_PX as u32;
-    let (canvas, ctx) = offscreen(w, h)?;
+    let (canvas, mut ctx) = offscreen(w, h)?;
     for y in 0..map.height() {
         for x in 0..map.width() {
             let pos = TilePos { x, y };
@@ -142,5 +177,37 @@ pub fn draw_map(map: &Map, cache: &mut TileCache) -> Option<HtmlCanvasElement> {
             );
         }
     }
+    tiles::draw_extras(&mut ctx, map, &cache.palette);
     Some(canvas)
+}
+
+/// The few pictures the layer of life blits every frame, each drawn once:
+/// the night glows and the cloud shadow.
+pub struct LifeSprites {
+    pub lamp_halo: HtmlCanvasElement,
+    pub window_halo: HtmlCanvasElement,
+    pub window_panes: HtmlCanvasElement,
+    pub cloud: HtmlCanvasElement,
+}
+
+impl LifeSprites {
+    pub fn new(pal: &Palette) -> Option<LifeSprites> {
+        // Book ch. 13 (closures): `sprite` takes the drawing as a closure,
+        // so the four sprites share the offscreen-canvas code.
+        let sprite = |w: i32, h: i32, draw: &dyn Fn(&mut CanvasRenderingContext2d)| {
+            let (canvas, mut ctx) = offscreen(w as u32, h as u32)?;
+            draw(&mut ctx);
+            Some(canvas)
+        };
+        let lamp = 2 * life::LAMP_HALO_R;
+        let window = 2 * life::WINDOW_HALO_R;
+        Some(LifeSprites {
+            lamp_halo: sprite(lamp, lamp, &|c| life::draw_lamp_halo(c, pal))?,
+            window_halo: sprite(window, window, &|c| life::draw_window_halo(c, pal))?,
+            window_panes: sprite(TILE_PX, TILE_PX, &|c| life::draw_window_panes(c, pal))?,
+            cloud: sprite(life::CLOUD_SIZE.0, life::CLOUD_SIZE.1, &|c| {
+                life::draw_cloud(c, pal)
+            })?,
+        })
+    }
 }

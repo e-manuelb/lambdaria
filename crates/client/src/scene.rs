@@ -2,9 +2,10 @@
 //! and their names, filling the window at a whole-number scale, with the
 //! camera on your own player.
 //!
-//! Nothing is drawn while nothing changes. A walk, a fade, a held key or a
-//! click marker starts a `requestAnimationFrame` loop, which stops by itself
-//! once everything is still again.
+//! The layer of life (`render/life.rs`) always moves: smoke, birds, water
+//! and the night light. So a `requestAnimationFrame` loop runs as long as
+//! the tab is visible, and stops while it is hidden. Each frame is one blit
+//! of the cached map, the particles, a few glow sprites and the players.
 //!
 //! It also turns browser input into moves: a click or tap on a tile (pointer
 //! events cover mouse and touch together) and the arrows or WASD. The
@@ -23,8 +24,10 @@ use web_sys::{
 
 use crate::input::{self, Click, Dir, KeyStep, Keys, Markers, Seq};
 use crate::net::Link;
-use crate::render::cache::{SpriteCache, TileCache, context, draw_map};
+use crate::render::cache::{FramePaint, LifeSprites, SpriteCache, TileCache, context, draw_map};
 use crate::render::camera::{Camera, pick_scale};
+use crate::render::life::night::{self, Lights};
+use crate::render::life::{self, Life, View};
 use crate::render::marker;
 use crate::render::palette::Palette;
 use crate::render::sprite::SpriteKey;
@@ -64,6 +67,17 @@ pub struct Scene {
     keys: RefCell<Keys>,
     seq: RefCell<Seq>,
     markers: RefCell<Markers>,
+    /// The ambient particles and where they come from.
+    life: RefCell<Life>,
+    /// The glows and cloud shadow, drawn once.
+    life_sprites: LifeSprites,
+    /// The night tint as a CSS colour, made once.
+    night_tint: String,
+    /// The local hour and when it was read (`performance.now()`), so the
+    /// clock is read about once a second, not every frame.
+    clock: Cell<Option<(f64, f64)>>,
+    /// The hour forced by `?hour=H`, in debug builds only.
+    forced_hour: Option<f64>,
 }
 
 /// The current time in milliseconds, on the same clock as the
@@ -74,17 +88,42 @@ fn now_ms() -> f64 {
         .map_or(0.0, |p| p.now())
 }
 
+/// The browser's local time of day in hours, `13.5` at 13:30.
+fn clock_hour() -> f64 {
+    // `js_sys` comes with `web-sys` (re-exported), so this adds no crate.
+    let date = web_sys::js_sys::Date::new_0();
+    f64::from(date.get_hours()) + f64::from(date.get_minutes()) / 60.0
+}
+
+/// Whether the page's tab is hidden (another tab, or a minimised window).
+fn tab_hidden() -> bool {
+    web_sys::window()
+        .and_then(|w| w.document())
+        .is_some_and(|d| d.hidden())
+}
+
 impl Scene {
     fn new(canvas: HtmlCanvasElement) -> Option<Scene> {
         let map = plaza();
         let palette = Palette::plaza();
         let mut cache = TileCache::new(palette.clone());
         let layer = draw_map(map, &mut cache)?;
+        let life_sprites = LifeSprites::new(&palette)?;
         let spawn = map.spawn();
+        // A different sky on every load; the tests seed `Life` themselves.
+        let seed = (web_sys::js_sys::Math::random() * 9_007_199_254_740_992.0) as u64;
+        let query = web_sys::window()
+            .and_then(|w| w.location().search().ok())
+            .unwrap_or_default();
         let center = |t: u16| i32::from(t) * TILE_PX + TILE_PX / 2;
         Some(Scene {
             canvas,
             map,
+            life: RefCell::new(Life::new(map, seed)),
+            life_sprites,
+            night_tint: palette.life.night_tint.css(),
+            clock: Cell::new(None),
+            forced_hour: night::hour_override(&query),
             sprites: RefCell::new(SpriteCache::new(palette.character)),
             palette,
             layer,
@@ -197,9 +236,10 @@ impl Scene {
         self.request_frame();
     }
 
-    /// Asks the browser for one animation frame, unless one is pending.
+    /// Asks the browser for one animation frame, unless one is pending or
+    /// the tab is hidden.
     fn request_frame(self: &Rc<Self>) {
-        if self.frame_pending.replace(true) {
+        if tab_hidden() || self.frame_pending.replace(true) {
             return;
         }
         let Some(window) = web_sys::window() else {
@@ -218,18 +258,31 @@ impl Scene {
         }
     }
 
-    /// One animation frame: draw, then ask for another only while something
-    /// still walks or fades. Otherwise the loop stops here and the page
-    /// stays idle until the next message or resize.
+    /// One animation frame: draw, then ask for the next. The ambient life
+    /// never stands still, so the loop goes on while the tab is visible;
+    /// `request_frame` ends it once the tab is hidden, and the
+    /// `visibilitychange` listener in `start` brings it back.
     fn frame(self: &Rc<Self>, now: f64) {
         self.frame_pending.set(false);
         self.step_keys(now);
-        let busy = self.world.borrow_mut().tick(now)
-            || self.keys.borrow().any_held()
-            || self.markers.borrow().visible(now);
+        self.world.borrow_mut().tick(now);
         self.draw(now);
-        if busy {
-            self.request_frame();
+        self.request_frame();
+    }
+
+    /// The hour for the night: forced by `?hour=H` in a debug build, or the
+    /// local clock, read again at most once a second.
+    fn hour(&self, now: f64) -> f64 {
+        if let Some(h) = self.forced_hour {
+            return h;
+        }
+        match self.clock.get() {
+            Some((at, h)) if (at..at + 1000.0).contains(&now) => h,
+            _ => {
+                let h = clock_hour();
+                self.clock.set(Some((now, h)));
+                h
+            }
         }
     }
 
@@ -273,12 +326,111 @@ impl Scene {
         // at the origin.
         let _ = ctx.set_transform(s, 0.0, 0.0, s, f64::from(-cam.x) * s, f64::from(-cam.y) * s);
         let _ = ctx.draw_image_with_html_canvas_element(&self.layer, 0.0, 0.0);
+        let view = View {
+            x: cam.x,
+            y: cam.y,
+            w: (screen.0 + cam.scale - 1) / cam.scale,
+            h: (screen.1 + cam.scale - 1) / cam.scale,
+        };
+        let mut life = self.life.borrow_mut();
+        life.tick(now, view);
+        life::draw_water(
+            &mut FramePaint::new(&ctx),
+            life.anchors(),
+            view,
+            now,
+            &self.palette,
+        );
         self.draw_markers(&mut ctx, &world, now);
+        life::draw_low(&mut FramePaint::new(&ctx), &life, now, &self.palette);
 
         let players = world.drawn(now);
         self.draw_players(&ctx, &players);
+        ctx.set_global_alpha(1.0);
+        life::draw_high(&mut FramePaint::new(&ctx), &life, now, &self.palette);
+        self.draw_clouds(&ctx, view, now);
+        let lights = Lights::at(self.hour(now));
+        if lights.any() {
+            self.draw_night(&ctx, &life, view, lights, now);
+        }
         let _ = ctx.set_transform(1.0, 0.0, 0.0, 1.0, 0.0, 0.0);
         self.draw_names(&ctx, &players, &cam, dpr);
+        ctx.set_global_alpha(1.0);
+    }
+
+    /// The cloud shadows drifting over the part of the map on screen.
+    fn draw_clouds(&self, ctx: &CanvasRenderingContext2d, view: View, now: f64) {
+        let art = |tiles: u16| i32::from(tiles) * TILE_PX;
+        let map_px = (art(self.map.width()), art(self.map.height()));
+        let (cw, ch) = (f64::from(life::CLOUD_SIZE.0), f64::from(life::CLOUD_SIZE.1));
+        for (x, y) in life::clouds(now, map_px) {
+            let seen = x < f64::from(view.x + view.w)
+                && x + cw > f64::from(view.x)
+                && y < f64::from(view.y + view.h)
+                && y + ch > f64::from(view.y);
+            if seen {
+                let (x, y) = (x.round(), y.round());
+                let _ = ctx.draw_image_with_html_canvas_element(&self.life_sprites.cloud, x, y);
+            }
+        }
+    }
+
+    /// The night: a dark blue tint over the scene, then the lamp halos and
+    /// the lit windows, each a blit of a cached sprite.
+    fn draw_night(
+        &self,
+        ctx: &CanvasRenderingContext2d,
+        life: &Life,
+        view: View,
+        lights: Lights,
+        now: f64,
+    ) {
+        let sprites = &self.life_sprites;
+        let corner = |(tx, ty): (i32, i32)| (f64::from(tx * TILE_PX), f64::from(ty * TILE_PX));
+        // `multiply` darkens each pixel by the tint's colour, so the scene
+        // goes darker and bluer but keeps its own colours.
+        ctx.set_global_alpha(lights.tint);
+        let _ = ctx.set_global_composite_operation("multiply");
+        ctx.set_fill_style_str(&self.night_tint);
+        ctx.fill_rect(view.x.into(), view.y.into(), view.w.into(), view.h.into());
+        // `lighter` adds the glow's light to what is under it.
+        let _ = ctx.set_global_composite_operation("lighter");
+        let anchors = life.anchors();
+        let lamp_r = life::LAMP_HALO_R;
+        for &lamp in anchors.lamps.iter().filter(|t| view.sees_tile(**t, lamp_r)) {
+            let (x, y) = corner(lamp);
+            // A slow, slight flicker, each lamp in its own phase.
+            let flicker = 0.9 + 0.1 * (now / 300.0 + x).sin();
+            ctx.set_global_alpha(lights.lamps * flicker);
+            let (gx, gy) = life::LAMP_GLASS;
+            let _ = ctx.draw_image_with_html_canvas_element(
+                &sprites.lamp_halo,
+                x + f64::from(gx - lamp_r),
+                y + f64::from(gy - lamp_r),
+            );
+        }
+        let window_r = life::WINDOW_HALO_R;
+        let windows = || {
+            anchors
+                .windows
+                .iter()
+                .filter(move |t| view.sees_tile(**t, window_r))
+        };
+        ctx.set_global_alpha(lights.windows);
+        for &window in windows() {
+            let (x, y) = corner(window);
+            let (gx, gy) = life::WINDOW_GLASS;
+            let _ = ctx.draw_image_with_html_canvas_element(
+                &sprites.window_halo,
+                x + f64::from(gx - window_r),
+                y + f64::from(gy - window_r),
+            );
+        }
+        let _ = ctx.set_global_composite_operation("source-over");
+        for &window in windows() {
+            let (x, y) = corner(window);
+            let _ = ctx.draw_image_with_html_canvas_element(&sprites.window_panes, x, y);
+        }
         ctx.set_global_alpha(1.0);
     }
 
@@ -434,6 +586,15 @@ pub fn start(canvas: HtmlCanvasElement) -> Option<Rc<Scene>> {
     // Key-ups while the window is not focused never arrive: let go of all.
     let s = Rc::clone(&scene);
     listen(&window, "blur", move |_: Event| s.keys.borrow_mut().clear());
+    // A hidden tab stops the frame loop (see `request_frame`); showing it
+    // again starts the loop anew.
+    let s = Rc::clone(&scene);
+    let document = window.document()?;
+    listen(&document, "visibilitychange", move |_: Event| {
+        if !tab_hidden() {
+            s.request_frame();
+        }
+    });
     Some(scene)
 }
 
@@ -469,7 +630,6 @@ mod tests {
             odd_col: false,
             odd_row: false,
             window: false,
-            chimney: false,
             near: Neighbors {
                 up: None,
                 down: None,

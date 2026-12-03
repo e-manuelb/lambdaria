@@ -188,6 +188,8 @@ impl Keys {
         self.held.clear();
     }
 
+    // Only the tests ask now: the scene draws every frame anyway (Task 8).
+    #[cfg(test)]
     pub fn any_held(&self) -> bool {
         !self.held.is_empty()
     }
@@ -260,7 +262,9 @@ impl Markers {
         });
     }
 
-    /// Whether a marker still shows, so the scene keeps drawing frames.
+    /// Whether a marker still shows. Only the tests ask now: the scene
+    /// draws every frame anyway (Task 8).
+    #[cfg(test)]
     pub fn visible(&self, now_ms: f64) -> bool {
         // Book ch. 13 (iterators): `iter().flatten()` walks the two
         // `Option`s and skips the `None`s.

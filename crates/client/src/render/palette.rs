@@ -51,6 +51,8 @@ pub struct Palette {
     pub detail: DetailColors,
     /// The characters' colours.
     pub character: CharacterPalette,
+    /// The layer of life: ambient creatures, water, weather and night.
+    pub life: LifeColors,
 }
 
 /// Small details drawn in the same colours in every region: flowers,
@@ -79,6 +81,18 @@ pub struct DetailColors {
     pub chimney_cap: Rgba,
     /// The warm glow mixed into the lamp glass.
     pub lamp_glow: Rgba,
+    /// Barrels beside the houses: the dark staves, the hoops, the lit
+    /// stave and the lid. The wood itself is `Palette::wood`.
+    pub barrel_dark: Rgba,
+    pub barrel_hoop: Rgba,
+    pub barrel_lit: Rgba,
+    pub barrel_lid: Rgba,
+    /// Clay pots beside the houses: the pot, its lit face and its rim.
+    pub pot: Rgba,
+    pub pot_lit: Rgba,
+    pub pot_rim: Rgba,
+    /// The lighter leaves of the potted plant.
+    pub leaf: Rgba,
 }
 
 /// The details shared by every region, from the approved
@@ -97,6 +111,63 @@ pub const DETAILS: DetailColors = DetailColors {
     chimney_lit: Rgba::hex(0x8a4a34),
     chimney_cap: Rgba::hex(0x4a2a20),
     lamp_glow: Rgba::hex(0xffb84a),
+    barrel_dark: Rgba::hex(0x5a3519),
+    barrel_hoop: Rgba::hex(0x3a3a40),
+    barrel_lit: Rgba::hex(0xb88452),
+    barrel_lid: Rgba::hex(0x6e4626),
+    pot: Rgba::hex(0xa4502e),
+    pot_lit: Rgba::hex(0xc8683a),
+    pot_rim: Rgba::hex(0x8a3f22),
+    leaf: Rgba::hex(0x4f9a45),
+};
+
+/// The colours of the layer of life (spec 11): the ambient creatures and
+/// weather of `vida(...)` in `cena-32x32.html`, and the night light.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LifeColors {
+    /// Chimney smoke; each puff fades out as it rises.
+    pub smoke: Rgba,
+    /// Butterfly wings, one colour per butterfly.
+    pub wings: [Rgba; 3],
+    /// Falling leaves: a dry one and a green one.
+    pub leaves: [Rgba; 2],
+    /// The jumping fish.
+    pub fish: Rgba,
+    /// Water sparkles and the fish's splash.
+    pub sparkle: Rgba,
+    /// The soft shadow a bird casts on the ground.
+    pub bird_shadow: Rgba,
+    /// Cloud shadows drifting over the map. Faint: a shadow stacks five
+    /// rings of it, darkest in the middle.
+    pub cloud_shadow: Rgba,
+    /// Multiplied over the whole scene at full night: darker and bluer.
+    pub night_tint: Rgba,
+    /// The warm halo around a lamp at night, added to the scene (one of
+    /// its five stacked rings).
+    pub lamp_halo: Rgba,
+    /// Lit window panes at night, and their halo.
+    pub window_lit: Rgba,
+    pub window_lit_core: Rgba,
+    pub window_halo: Rgba,
+}
+
+pub const LIFE: LifeColors = LifeColors {
+    smoke: Rgba::hex(0xebebf0),
+    wings: [
+        Rgba::hex(0xf2d14a),
+        Rgba::hex(0xf6b6c8),
+        Rgba::hex(0x9fd3ff),
+    ],
+    leaves: [Rgba::hex(0xc9a24a), Rgba::hex(0x7cc06a)],
+    fish: Rgba::hex(0xc9d6e0),
+    sparkle: Rgba::WHITE,
+    bird_shadow: Rgba::BLACK.alpha(36),
+    cloud_shadow: Rgba::hex(0x141e3c).alpha(5),
+    night_tint: Rgba::hex(0x5a6aa8),
+    lamp_halo: Rgba::hex(0xffd68c).alpha(26),
+    window_lit: Rgba::hex(0xf5c66a),
+    window_lit_core: Rgba::hex(0xffe9a8),
+    window_halo: Rgba::hex(0xffc870).alpha(22),
 };
 
 /// The colours of the "A · Compact" characters (spec 11, option A of
@@ -179,6 +250,7 @@ impl Palette {
             light: Rgba::hex(0xfff3c4),
             detail: DETAILS,
             character: CHARACTERS,
+            life: LIFE,
         }
     }
 
