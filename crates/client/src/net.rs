@@ -1,0 +1,364 @@
+//! The connection to the game server: reconnect timing and how server
+//! messages change the connection status.
+//!
+//! The decisions live in [`Session`], plain Rust with no browser APIs, so
+//! they are unit-tested on the host. The `browser` module wires them to a
+//! real `WebSocket`.
+
+use lambdaria_shared::protocol::{ErrorCode, ServerMsg, decode};
+
+/// Close code the server sends when the client speaks another protocol
+/// version (see `crates/server/src/ws.rs`).
+const CLOSE_PROTOCOL_MISMATCH: u16 = 4001;
+
+/// Longest wait between reconnect attempts, in milliseconds.
+const MAX_BACKOFF_MS: u32 = 30_000;
+
+/// Wait before reconnect attempt number `attempt` (0-based): 1 s, 2 s, 4 s,
+/// 8 s, ..., capped at 30 s.
+pub fn backoff_ms(attempt: u32) -> u32 {
+    // Book ch. 3 (integer overflow): `checked_shl` gives `None` instead of
+    // overflowing when `attempt` is 32 or more, and `saturating_mul` stops
+    // at `u32::MAX` instead of wrapping around to a small number.
+    let factor = 1u32.checked_shl(attempt).unwrap_or(u32::MAX);
+    1_000u32.saturating_mul(factor).min(MAX_BACKOFF_MS)
+}
+
+/// What the player sees about the connection.
+// Book ch. 6 (enums): a variant can carry data; only `Connected` has a
+// protocol number, and `match` makes the UI handle each state.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ConnStatus {
+    Connecting,
+    Connected {
+        protocol: u16,
+    },
+    Disconnected,
+    /// The server runs another protocol version; only a page reload helps.
+    MustReload,
+}
+
+/// What the browser side must do after an event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    None,
+    /// The server said Hello: start the keep-alive pings.
+    StartPinging,
+    /// The connection closed: open a new one after this many milliseconds.
+    Reconnect {
+        after_ms: u32,
+    },
+    /// Never reconnect (protocol mismatch).
+    Stop,
+}
+
+/// Connection state across reconnects.
+#[derive(Debug)]
+pub struct Session {
+    status: ConnStatus,
+    /// Failed attempts since the last successful Hello.
+    attempt: u32,
+}
+
+impl Session {
+    pub fn new() -> Self {
+        Session {
+            status: ConnStatus::Connecting,
+            attempt: 0,
+        }
+    }
+
+    pub fn status(&self) -> &ConnStatus {
+        &self.status
+    }
+
+    /// Handles one text frame from the server.
+    pub fn on_text(&mut self, text: &str) -> Action {
+        match decode::<ServerMsg>(text) {
+            Ok(ServerMsg::Hello { protocol, .. }) => {
+                self.status = ConnStatus::Connected { protocol };
+                self.attempt = 0;
+                Action::StartPinging
+            }
+            Ok(ServerMsg::Error {
+                code: ErrorCode::ProtocolMismatch,
+            }) => {
+                self.status = ConnStatus::MustReload;
+                Action::None
+            }
+            // Pong, other errors and frames we cannot read change nothing.
+            // A frame from a newer protocol also lands here; the server
+            // closes with 4001 right after, which `on_close` handles.
+            Ok(_) | Err(_) => Action::None,
+        }
+    }
+
+    /// Handles the connection closing, or failing to open.
+    pub fn on_close(&mut self, code: u16) -> Action {
+        if code == CLOSE_PROTOCOL_MISMATCH || self.status == ConnStatus::MustReload {
+            self.status = ConnStatus::MustReload;
+            return Action::Stop;
+        }
+        self.status = ConnStatus::Disconnected;
+        let after_ms = backoff_ms(self.attempt);
+        self.attempt = self.attempt.saturating_add(1);
+        Action::Reconnect { after_ms }
+    }
+}
+
+impl Default for Session {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+pub use browser::connect;
+
+/// The real WebSocket, driven by [`Session`].
+mod browser {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use std::time::Duration;
+
+    use lambdaria_shared::protocol::{ClientMsg, encode};
+    use leptos::prelude::*;
+    use wasm_bindgen::JsCast;
+    use wasm_bindgen::closure::Closure;
+    use web_sys::{CloseEvent, MessageEvent, WebSocket};
+
+    use super::{Action, ConnStatus, Session};
+
+    /// Server address, fixed at build time: `LAMBDARIA_WS_URL=wss://...
+    /// trunk build`. Without it, the local development server.
+    const SERVER_URL: &str = match option_env!("LAMBDARIA_WS_URL") {
+        Some(url) => url,
+        None => "ws://127.0.0.1:8080/ws",
+    };
+
+    /// Keep-alive interval, so idle proxies don't drop the connection.
+    const PING_EVERY: Duration = Duration::from_secs(20);
+
+    /// Close code browsers report when a connection drops without a Close
+    /// frame; also used when the socket cannot even be created.
+    const CLOSE_ABNORMAL: u16 = 1006;
+
+    /// Everything the socket callbacks share.
+    struct Conn {
+        session: Session,
+        socket: Option<Socket>,
+        ping: Option<IntervalHandle>,
+        nonce: u32,
+    }
+
+    /// An open socket and its message callback, which must live as long as
+    /// the socket or the browser would call freed memory.
+    struct Socket {
+        ws: WebSocket,
+        _on_message: Closure<dyn FnMut(MessageEvent)>,
+    }
+
+    // Book ch. 15 (Rc and RefCell): the socket callbacks, the ping timer and
+    // the reconnect timer all need the same `Conn`. `Rc` gives them shared
+    // ownership, and `RefCell` lets each one change it, with the borrow rules
+    // checked at run time instead of compile time.
+    type Shared = Rc<RefCell<Conn>>;
+
+    /// Opens the connection and keeps it alive, reporting every status
+    /// change through `set_status`.
+    pub fn connect(set_status: WriteSignal<ConnStatus>) {
+        let conn = Rc::new(RefCell::new(Conn {
+            session: Session::new(),
+            socket: None,
+            ping: None,
+            nonce: 0,
+        }));
+        open(conn, set_status);
+    }
+
+    fn open(conn: Shared, set_status: WriteSignal<ConnStatus>) {
+        let Ok(ws) = WebSocket::new(SERVER_URL) else {
+            closed(&conn, set_status, CLOSE_ABNORMAL);
+            return;
+        };
+
+        // Book ch. 13 (closures): `move` gives each closure its own clone of
+        // the `Rc`, so the closure can outlive this function.
+        let on_message = {
+            let conn = Rc::clone(&conn);
+            Closure::<dyn FnMut(MessageEvent)>::new(move |event: MessageEvent| {
+                let Some(text) = event.data().as_string() else {
+                    return;
+                };
+                // The borrow ends with this block, before the signal update
+                // runs any UI code.
+                let (action, status) = {
+                    let mut conn = conn.borrow_mut();
+                    let action = conn.session.on_text(&text);
+                    (action, conn.session.status().clone())
+                };
+                set_status.set(status);
+                if action == Action::StartPinging {
+                    start_pinging(&conn);
+                }
+            })
+        };
+        ws.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
+
+        // A socket closes once, so this callback is `FnOnce`, and
+        // `once_into_js` frees it after that single call.
+        let on_close = {
+            let conn = Rc::clone(&conn);
+            Closure::once_into_js(move |event: CloseEvent| {
+                closed(&conn, set_status, event.code());
+            })
+        };
+        ws.set_onclose(Some(on_close.unchecked_ref()));
+
+        conn.borrow_mut().socket = Some(Socket {
+            ws,
+            _on_message: on_message,
+        });
+    }
+
+    fn closed(conn: &Shared, set_status: WriteSignal<ConnStatus>, code: u16) {
+        let (action, status) = {
+            let mut conn = conn.borrow_mut();
+            if let Some(ping) = conn.ping.take() {
+                ping.clear();
+            }
+            conn.socket = None;
+            let action = conn.session.on_close(code);
+            (action, conn.session.status().clone())
+        };
+        set_status.set(status);
+        if let Action::Reconnect { after_ms } = action {
+            let conn = Rc::clone(conn);
+            set_timeout(
+                move || open(conn, set_status),
+                Duration::from_millis(after_ms.into()),
+            );
+        }
+    }
+
+    fn start_pinging(conn: &Shared) {
+        let pinger = Rc::clone(conn);
+        let handle = set_interval_with_handle(
+            move || {
+                let mut conn = pinger.borrow_mut();
+                conn.nonce = conn.nonce.wrapping_add(1);
+                let ping = encode(&ClientMsg::Ping { nonce: conn.nonce });
+                if let Some(socket) = &conn.socket {
+                    // A failed send means the socket is closing; `onclose`
+                    // handles that.
+                    let _ = socket.ws.send_with_str(&ping);
+                }
+            },
+            PING_EVERY,
+        )
+        .ok();
+        let mut conn = conn.borrow_mut();
+        if let Some(old) = conn.ping.take() {
+            old.clear();
+        }
+        conn.ping = handle;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use lambdaria_shared::protocol::{ErrorCode, ServerMsg, encode};
+
+    use super::*;
+
+    #[test]
+    fn backoff_ms() {
+        assert_eq!(super::backoff_ms(0), 1_000);
+        assert_eq!(super::backoff_ms(1), 2_000);
+        assert_eq!(super::backoff_ms(2), 4_000);
+        assert_eq!(super::backoff_ms(3), 8_000);
+        assert_eq!(super::backoff_ms(5), 30_000);
+        assert_eq!(super::backoff_ms(20), 30_000);
+        // Very large attempts must not overflow or panic.
+        assert_eq!(super::backoff_ms(u32::MAX), 30_000);
+    }
+
+    fn hello() -> String {
+        encode(&ServerMsg::Hello {
+            protocol: 1,
+            server_version: "0.1.0".to_string(),
+        })
+    }
+
+    #[test]
+    fn starts_connecting() {
+        assert_eq!(Session::new().status(), &ConnStatus::Connecting);
+    }
+
+    #[test]
+    fn hello_connects_and_starts_pinging() {
+        let mut session = Session::new();
+        assert_eq!(session.on_text(&hello()), Action::StartPinging);
+        assert_eq!(session.status(), &ConnStatus::Connected { protocol: 1 });
+    }
+
+    #[test]
+    fn close_retries_with_growing_backoff() {
+        let mut session = Session::new();
+        assert_eq!(
+            session.on_close(1006),
+            Action::Reconnect { after_ms: 1_000 }
+        );
+        assert_eq!(session.status(), &ConnStatus::Disconnected);
+        assert_eq!(
+            session.on_close(1006),
+            Action::Reconnect { after_ms: 2_000 }
+        );
+        assert_eq!(
+            session.on_close(1006),
+            Action::Reconnect { after_ms: 4_000 }
+        );
+    }
+
+    #[test]
+    fn hello_resets_backoff() {
+        let mut session = Session::new();
+        session.on_close(1006);
+        session.on_close(1006);
+        session.on_text(&hello());
+        assert_eq!(
+            session.on_close(1006),
+            Action::Reconnect { after_ms: 1_000 }
+        );
+    }
+
+    #[test]
+    fn protocol_mismatch_stops_reconnecting() {
+        let mut session = Session::new();
+        let mismatch = encode(&ServerMsg::Error {
+            code: ErrorCode::ProtocolMismatch,
+        });
+        assert_eq!(session.on_text(&mismatch), Action::None);
+        assert_eq!(session.status(), &ConnStatus::MustReload);
+        assert_eq!(session.on_close(4001), Action::Stop);
+        assert_eq!(session.status(), &ConnStatus::MustReload);
+    }
+
+    #[test]
+    fn close_code_4001_alone_means_reload() {
+        let mut session = Session::new();
+        assert_eq!(session.on_close(4001), Action::Stop);
+        assert_eq!(session.status(), &ConnStatus::MustReload);
+    }
+
+    #[test]
+    fn other_messages_change_nothing() {
+        let mut session = Session::new();
+        session.on_text(&hello());
+        assert_eq!(
+            session.on_text(&encode(&ServerMsg::Pong { nonce: 3 })),
+            Action::None
+        );
+        assert_eq!(session.on_text("garbage"), Action::None);
+        assert_eq!(session.status(), &ConnStatus::Connected { protocol: 1 });
+    }
+}

@@ -1,3 +1,12 @@
-// Book ch. 1 (Cargo): a binary crate. Later it is compiled to WebAssembly and
-// mounts the Leptos app into `index.html`.
-fn main() {}
+//! The Lambdaria browser client, compiled to WebAssembly by Trunk.
+
+// Book ch. 7 (modules): each `mod` line loads `src/<name>.rs`.
+mod app;
+mod i18n;
+mod net;
+mod scene;
+
+fn main() {
+    // Replaces the empty `<body>` of `index.html` with the app.
+    leptos::mount::mount_to_body(app::App);
+}
