@@ -10,8 +10,9 @@ publish = false
 lambdaria-shared = { path = "../shared" }
 # HTTP routing and the WebSocket upgrade (`ws` feature).
 axum = { version = "0.8", features = ["ws"] }
-# Async runtime: TCP listener, tasks and OS signals for graceful shutdown.
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal"] }
+# Async runtime: TCP listener, tasks and OS signals for graceful shutdown;
+# `sync` for the room channels and `time` for timeouts and timers.
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "sync", "time"] }
 # Structured logs; `env-filter` lets RUST_LOG pick the level.
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }

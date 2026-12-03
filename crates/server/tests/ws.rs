@@ -5,11 +5,11 @@
 //! crates, so they can only use the public API of `lambdaria_server`.
 
 use std::net::SocketAddr;
+use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use lambdaria_shared::protocol::{
-    ClientMsg, DecodeError, Envelope, ErrorCode, MAX_FRAME_BYTES, ServerMsg, TilePos, decode,
-    encode,
+    ClientMsg, DecodeError, Envelope, ErrorCode, MAX_FRAME_BYTES, ServerMsg, decode, encode,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -40,20 +40,36 @@ async fn connect(addr: SocketAddr) -> Client {
     client
 }
 
-/// Reads the next text frame and decodes it as a server message.
+/// The next frame, or a failure after 2 s instead of a hang.
+async fn next_frame(
+    client: &mut Client,
+) -> Option<Result<Message, tokio_tungstenite::tungstenite::Error>> {
+    tokio::time::timeout(Duration::from_secs(2), client.next())
+        .await
+        .expect("a frame within 2 s")
+}
+
+/// Reads the next text frame and decodes it as a server message. Fails
+/// after 2 s instead of hanging.
 async fn next_server_msg(client: &mut Client) -> ServerMsg {
-    match client.next().await {
+    let frame = tokio::time::timeout(Duration::from_secs(2), client.next())
+        .await
+        .expect("a frame within 2 s");
+    match frame {
         Some(Ok(Message::Text(text))) => decode(&text).unwrap(),
         other => panic!("expected a text frame, got {other:?}"),
     }
 }
 
-/// Reads the two frames every connection starts with: the Hello and the
-/// reload notice for M0 tabs.
+/// Reads the frames every connection starts with: the Hello, the reload
+/// notice for M0 tabs and the plaza's Welcome.
 async fn greeting(client: &mut Client) {
     let hello = next_server_msg(client).await;
     assert!(matches!(hello, ServerMsg::Hello { .. }), "{hello:?}");
-    match client.next().await {
+    let frame = tokio::time::timeout(Duration::from_secs(2), client.next())
+        .await
+        .expect("the M0 notice within 2 s");
+    match frame {
         Some(Ok(Message::Text(text))) => {
             assert_eq!(
                 decode::<ServerMsg>(&text),
@@ -62,6 +78,8 @@ async fn greeting(client: &mut Client) {
         }
         other => panic!("expected the M0 reload notice, got {other:?}"),
     }
+    let welcome = next_server_msg(client).await;
+    assert!(matches!(welcome, ServerMsg::Welcome { .. }), "{welcome:?}");
 }
 
 async fn send(client: &mut Client, text: String) {
@@ -96,7 +114,9 @@ async fn hello_then_pong() {
         matches!(hello, ServerMsg::Hello { protocol: 2, .. }),
         "{hello:?}"
     );
-    client.next().await; // The reload notice for M0 tabs.
+    next_frame(&mut client).await; // The reload notice for M0 tabs.
+    let welcome = next_server_msg(&mut client).await;
+    assert!(matches!(welcome, ServerMsg::Welcome { .. }), "{welcome:?}");
 
     send(&mut client, encode(&ClientMsg::Ping { nonce: 42 })).await;
     assert_eq!(
@@ -117,7 +137,7 @@ async fn m0_tab_is_told_to_reload() {
 
     let mut frames = Vec::new();
     for _ in 0..2 {
-        match client.next().await {
+        match next_frame(&mut client).await {
             Some(Ok(Message::Text(text))) => frames.push(text.to_string()),
             other => panic!("expected a text frame, got {other:?}"),
         }
@@ -138,24 +158,6 @@ async fn m0_tab_is_told_to_reload() {
     assert_eq!(
         frames[1],
         r#"{"v":1,"msg":{"type":"error","code":"protocol_mismatch"}}"#
-    );
-}
-
-/// Until the plaza room exists (M1 Task 4), movement messages are valid but
-/// get no answer; the connection carries on.
-#[tokio::test]
-async fn movement_is_ignored_for_now() {
-    let addr = spawn_server().await;
-    let mut client = connect(addr).await;
-    greeting(&mut client).await;
-
-    let to = TilePos { x: 1, y: 1 };
-    send(&mut client, encode(&ClientMsg::MoveTo { to })).await;
-    send(&mut client, encode(&ClientMsg::Step { to, seq: 1 })).await;
-    send(&mut client, encode(&ClientMsg::Ping { nonce: 5 })).await;
-    assert_eq!(
-        next_server_msg(&mut client).await,
-        ServerMsg::Pong { nonce: 5 }
     );
 }
 
@@ -199,7 +201,7 @@ async fn old_protocol_is_closed() {
         }
     );
 
-    match client.next().await {
+    match next_frame(&mut client).await {
         Some(Ok(Message::Close(Some(frame)))) => {
             assert_eq!(frame.code, CloseCode::from(4001));
         }
@@ -221,7 +223,7 @@ async fn oversized_frame_closes() {
     // The next thing the client sees must be the end of the connection: a
     // close frame, an error or the stream ending. Any other frame means the
     // server accepted the oversized message.
-    match client.next().await {
+    match next_frame(&mut client).await {
         None | Some(Err(_)) | Some(Ok(Message::Close(_))) => {}
         Some(Ok(other)) => panic!("expected the connection to close, got {other:?}"),
     }
@@ -246,7 +248,7 @@ async fn client_close_is_echoed() {
 
     // RFC 6455 section 5.5.1: the server answers a Close with a Close, so the
     // browser sees a clean 1000 instead of an abnormal 1006.
-    match client.next().await {
+    match next_frame(&mut client).await {
         Some(Ok(Message::Close(Some(frame)))) => assert_eq!(frame.code, CloseCode::Normal),
         other => panic!("expected the close frame echoed, got {other:?}"),
     }

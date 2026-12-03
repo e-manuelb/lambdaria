@@ -116,6 +116,18 @@ pub enum RoomKind {
     Plaza,
 }
 
+impl RoomKind {
+    /// Every kind, so tests can check each one has a translation.
+    pub const ALL: [RoomKind; 1] = [RoomKind::Plaza];
+
+    /// The Fluent key of the room's name, as written on the wire.
+    pub fn key(self) -> &'static str {
+        match self {
+            RoomKind::Plaza => "room-plaza",
+        }
+    }
+}
+
 /// A room's name as a kind and a number, such as the plaza and 2 for
 /// "Plaza 2". The client builds the text in the player's language; the
 /// server never sends display text.
@@ -345,6 +357,20 @@ mod tests {
     fn unknown_room_is_malformed() {
         let wire = r#"{"v":2,"msg":{"type":"welcome","you":7,"room":{"key":"room-moon","n":1},"players":[]}}"#;
         assert_eq!(decode::<ServerMsg>(wire), Err(DecodeError::Malformed));
+    }
+
+    /// `key()` matches the wire name of every kind, and `ALL` lists them all.
+    #[test]
+    fn room_kind_keys() {
+        for kind in RoomKind::ALL {
+            let wire = serde_json::to_string(&kind).unwrap();
+            assert_eq!(wire, format!("\"{}\"", kind.key()));
+            // Stops compiling when a kind is added, as a reminder to add it
+            // to `ALL`.
+            match kind {
+                RoomKind::Plaza => {}
+            }
+        }
     }
 
     #[test]

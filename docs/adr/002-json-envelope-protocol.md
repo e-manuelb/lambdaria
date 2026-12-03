@@ -19,6 +19,7 @@ the code.
   and is `2` from M1 (movement, ADR 011).
 - On a version mismatch the server sends an error and closes the socket with
   code `4001`; the client stops reconnecting and asks the player to reload.
+  How the client treats frames from older and newer versions is in ADR 011.
 - The server rejects frames larger than `MAX_FRAME_BYTES` (64 KiB).
 
 A binary format (`postcard`) was left for later, if measurements call for it.

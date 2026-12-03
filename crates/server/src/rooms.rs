@@ -1,0 +1,255 @@
+//! The plaza directory: which plaza instances exist and how full they are.
+//! A new guest goes to the first plaza with room, or opens the next one
+//! (spec 6.2: at most 50 per plaza).
+
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+
+use lambdaria_shared::map::plaza;
+use lambdaria_shared::protocol::{PlayerId, RoomKind, RoomName, ServerMsg};
+use tokio::sync::mpsc;
+
+use crate::Settings;
+use crate::room::{self, Command};
+
+/// Every plaza instance, shared by all connections.
+#[derive(Debug)]
+pub struct Rooms {
+    settings: Settings,
+    /// The next guest id. Book ch. 16 (shared state): an atomic number can
+    /// be updated from many threads at once without a lock.
+    next_id: AtomicU32,
+    /// Book ch. 16 (Mutex): one connection at a time changes the list. It
+    /// is a plain `std` mutex because nothing awaits while holding it.
+    plazas: Mutex<Vec<Plaza>>,
+}
+
+#[derive(Debug)]
+struct Plaza {
+    n: u32,
+    inbox: mpsc::UnboundedSender<Command>,
+    members: usize,
+    /// When the last member left, for dropping empty plazas above #1.
+    empty_since: Option<Instant>,
+}
+
+/// A guest's place in a plaza. Dropping it leaves the plaza.
+#[derive(Debug)]
+pub struct Membership {
+    pub id: PlayerId,
+    /// Messages from the room to this guest. It ends (`None`) when the room
+    /// drops the guest for being too slow.
+    pub outbox: mpsc::Receiver<ServerMsg>,
+    room_n: u32,
+    inbox: mpsc::UnboundedSender<Command>,
+    rooms: Arc<Rooms>,
+}
+
+impl Rooms {
+    pub fn new(settings: Settings) -> Rooms {
+        Rooms {
+            settings,
+            next_id: AtomicU32::new(1),
+            plazas: Mutex::new(Vec::new()),
+        }
+    }
+
+    pub fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
+    /// Puts a new guest in the first plaza with room, opening one if all
+    /// are full. The room sends `Welcome` through the returned outbox.
+    // Book ch. 15 (Arc): `self: &Arc<Self>` lets the membership keep its
+    // own handle on the directory, to leave when it is dropped.
+    pub fn join(self: &Arc<Self>) -> Membership {
+        let id = PlayerId(self.next_id.fetch_add(1, Ordering::Relaxed));
+        // Book ch. 16 (channels): a bounded channel per guest, from the room
+        // to the connection. The room holds the sender, the connection the
+        // receiver.
+        let (outbox_tx, outbox) = mpsc::channel(self.settings.outbox);
+
+        // Book ch. 9 (errors): `lock` fails only if another thread panicked
+        // while holding the lock ("poisoned"). The list is still consistent,
+        // so take it back with `into_inner` instead of panicking too.
+        let mut plazas = self.plazas.lock().unwrap_or_else(|e| e.into_inner());
+        // A room task that ended (it can only panic) can't take guests;
+        // forget it so the next guest opens a working plaza.
+        plazas.retain(|p| !p.inbox.is_closed());
+        let index = match plazas
+            .iter()
+            .position(|p| p.members < self.settings.plaza_cap)
+        {
+            Some(index) => index,
+            None => {
+                // The lowest number not in use: after Plaza 2 is dropped,
+                // the next one opened is Plaza 2 again.
+                let n = (1..).find(|n| plazas.iter().all(|p| p.n != *n)).unwrap();
+                let name = RoomName {
+                    key: RoomKind::Plaza,
+                    n,
+                };
+                let plaza_room = Plaza {
+                    n,
+                    inbox: room::spawn(name, plaza()),
+                    members: 0,
+                    empty_since: None,
+                };
+                // Keep the list in number order, so guests fill Plaza 1
+                // first.
+                let at = plazas.partition_point(|p| p.n < n);
+                plazas.insert(at, plaza_room);
+                tracing::info!(plazas = plazas.len(), "opened a plaza");
+                at
+            }
+        };
+        let plaza_room = &mut plazas[index];
+        plaza_room.members += 1;
+        plaza_room.empty_since = None;
+        // The room task lives as long as its inbox has senders, and the
+        // directory holds one, so this send can't fail.
+        let _ = plaza_room.inbox.send(Command::Join {
+            id,
+            outbox: outbox_tx,
+        });
+        tracing::info!(
+            plaza = plaza_room.n,
+            members = plaza_room.members,
+            "guest joined"
+        );
+        Membership {
+            id,
+            outbox,
+            room_n: plaza_room.n,
+            inbox: plaza_room.inbox.clone(),
+            rooms: Arc::clone(self),
+        }
+    }
+
+    /// Counts a guest out, and schedules an empty plaza above #1 to close.
+    /// The plaza is found by its inbox, not its number: a number can be
+    /// reused by a newer plaza after an old one is forgotten.
+    fn leave(self: &Arc<Self>, n: u32, inbox: &mpsc::UnboundedSender<Command>) {
+        let mut plazas = self.plazas.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(plaza_room) = plazas.iter_mut().find(|p| p.inbox.same_channel(inbox)) else {
+            return;
+        };
+        plaza_room.members = plaza_room.members.saturating_sub(1);
+        tracing::info!(plaza = n, members = plaza_room.members, "guest left");
+        if plaza_room.members == 0 && n > 1 {
+            plaza_room.empty_since = Some(Instant::now());
+            let rooms = Arc::clone(self);
+            let ttl = self.settings.empty_plaza_ttl;
+            tokio::spawn(async move {
+                tokio::time::sleep(ttl).await;
+                rooms.drop_if_still_empty(n);
+            });
+        }
+    }
+
+    /// Drops plaza `n` if it has been empty for the whole TTL. Dropping its
+    /// inbox sender ends the room task.
+    fn drop_if_still_empty(&self, n: u32) {
+        let ttl = self.settings.empty_plaza_ttl;
+        let mut plazas = self.plazas.lock().unwrap_or_else(|e| e.into_inner());
+        // Book ch. 8 (vectors): `retain` keeps the plazas the closure says
+        // yes to and removes the rest, in place.
+        let before = plazas.len();
+        plazas.retain(|p| {
+            let expired = p.n == n && p.empty_since.is_some_and(|since| since.elapsed() >= ttl);
+            !expired
+        });
+        if plazas.len() < before {
+            tracing::info!(plazas = plazas.len(), "closed an empty plaza");
+        }
+    }
+
+    #[cfg(test)]
+    fn plaza_numbers(&self) -> Vec<u32> {
+        let plazas = self.plazas.lock().unwrap();
+        plazas.iter().map(|p| p.n).collect()
+    }
+}
+
+impl Membership {
+    /// Passes a movement command for this guest to their room.
+    pub fn send(&self, command: Command) {
+        // Fails only if the room task is gone, and then there is nobody to
+        // tell.
+        let _ = self.inbox.send(command);
+    }
+}
+
+// Book ch. 15 (Drop): this runs however the connection ends (a close, an
+// error, a panic), so a guest can never stay in a plaza after leaving.
+impl Drop for Membership {
+    fn drop(&mut self) {
+        let _ = self.inbox.send(Command::Leave { id: self.id });
+        self.rooms.leave(self.room_n, &self.inbox);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    fn rooms(cap: usize, ttl_ms: u64) -> Arc<Rooms> {
+        Arc::new(Rooms::new(Settings {
+            plaza_cap: cap,
+            empty_plaza_ttl: Duration::from_millis(ttl_ms),
+            ..Settings::default()
+        }))
+    }
+
+    #[tokio::test]
+    async fn guests_fill_plazas_in_order() {
+        let rooms = rooms(2, 60_000);
+        let members: Vec<Membership> = (0..5).map(|_| rooms.join()).collect();
+        let numbers: Vec<u32> = members.iter().map(|m| m.room_n).collect();
+        assert_eq!(numbers, vec![1, 1, 2, 2, 3]);
+        assert_eq!(rooms.plaza_numbers(), vec![1, 2, 3]);
+    }
+
+    #[tokio::test]
+    async fn an_empty_plaza_above_1_closes_after_the_ttl() {
+        let rooms = rooms(1, 50);
+        let first = rooms.join();
+        let second = rooms.join();
+        assert_eq!(rooms.plaza_numbers(), vec![1, 2]);
+
+        drop(second);
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        assert_eq!(rooms.plaza_numbers(), vec![1, 2], "not before the TTL");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(rooms.plaza_numbers(), vec![1]);
+
+        // Plaza 1 stays even when empty.
+        drop(first);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(rooms.plaza_numbers(), vec![1]);
+    }
+
+    #[tokio::test]
+    async fn a_guest_back_in_time_keeps_the_plaza() {
+        let rooms = rooms(1, 50);
+        let _first = rooms.join();
+        let second = rooms.join();
+        drop(second);
+        // Someone joins Plaza 2 again before the TTL ends.
+        let _third = rooms.join();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(rooms.plaza_numbers(), vec![1, 2]);
+    }
+
+    #[tokio::test]
+    async fn a_dropped_plaza_number_is_reused() {
+        let rooms = rooms(1, 10);
+        let _first = rooms.join();
+        drop(rooms.join());
+        tokio::time::sleep(Duration::from_millis(60)).await;
+        assert_eq!(rooms.join().room_n, 2);
+    }
+}

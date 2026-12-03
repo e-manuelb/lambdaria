@@ -22,11 +22,17 @@ The project has no releases yet; entries are grouped by delivery (see the
   the plaza room exists. A tab still running the M0 client gets a
   protocol-1 notice and asks for a reload, and the client now asks for a
   reload on any frame from a newer protocol (#21).
+- The plaza on the server: each guest joins a plaza room with a random
+  name and look, sees the others come, walk and leave, and has every move
+  checked against the map. Plazas hold 50 guests and open "Plaza 2" when
+  full; movement is rate-limited (ADR 010, ADR 012) (#23).
 
 #### Fixed
 
 - The map parser ignores trailing spaces after `legend` and `map` and
   whitespace-only lines after the last row (#20).
+- The staging deploy checks `/health` against the protocol version of the
+  commit it deploys, instead of a fixed 1 (#22).
 
 ### R0 · Public repository
 

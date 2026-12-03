@@ -146,19 +146,19 @@
 - Create `docs/adr/011-movement-model.md`.
 
 **Interfaces:**
-- `PROTOCOL_VERSION = 2`. A v1 client gets `ProtocolMismatch` and the reload message, as M0 already does.
+- `PROTOCOL_VERSION = 2`. A v1 client gets the reload message: an open M0 tab through a protocol-1 notice the server sends after the Hello (removed in M2), and from now on the client reloads on any frame from a newer version (ADR 011).
 - `pub struct PlayerId(pub u32)`, and `pub struct PlayerView { id, name: String, look: Look, pos: TilePos }`.
-- `pub struct Look { hair: u8, skin: u8, extra: u8 }`. It indexes the looks listed in spec 11.
+- `pub struct Look { hair: u8, hair_color: u8, skin: u8, shirt: u8, cap: bool, glasses: bool, beard: bool }`. The `u8` fields index the looks and palettes of spec 11, below counts kept as consts on `Look`; the extras combine.
 - `ClientMsg` adds:
   - `MoveTo { to: TilePos }` for click or tap;
   - `Step { to: TilePos, seq: u32 }` for the keyboard, one tile.
 - `ServerMsg` adds:
-  - `Welcome { you: PlayerId, room: String, players: Vec<PlayerView> }`, the full snapshot sent on join;
+  - `Welcome { you: PlayerId, room: RoomName, players: Vec<PlayerView> }`, the full snapshot sent on join;
   - `Joined { player: PlayerView }`;
   - `Left { id: PlayerId }`;
   - `Walk { id: PlayerId, path: Vec<TilePos> }`;
   - `Corrected { pos: TilePos, seq: u32 }`, sent only to the mover.
-- Room names are Fluent keys plus a number, for example `room-plaza` with `n`. Never send display text.
+- Room names are Fluent keys plus a number: `RoomName { key: RoomKind, n }`, where `RoomKind::Plaza` is written as `room-plaza`. Never send display text.
 - **Limits:**
   - a path longer than `MAX_PATH = 64` is rejected;
   - names are at most 24 chars.
@@ -270,9 +270,10 @@
   - dark outline and top light;
   - a 4-step walk with a bob, facing 4 directions.
 - **Looks:**
-  - hair: short, long, bun or bald;
-  - an extra: cap, glasses or beard;
-  - skin tones, as in spec 11.
+  - hair: short, long, bun or bald, in one of the hair colours (the beard uses it too);
+  - extras that combine: cap, glasses and beard;
+  - skin tones and shirt colours, as in spec 11.
+  - A `Look` index out of range falls back to a default and never panics (ADR 011).
   
   Each look × frame is drawn once into the cache.
 - **Names:** the name is drawn above each player, readable on a phone.
@@ -308,7 +309,7 @@
 - **Keyboard (arrows and WASD):**
   - one `Step` per tile while the key is held, at the walk speed;
   - each `Step` carries an increasing `seq`;
-  - a `Corrected` with that `seq` snaps the player back.
+  - a `Corrected { pos, seq }` is the server's state as of `seq`, the last `Step` it handled (also when it refuses a `MoveTo`): the client snaps to `pos` and drops every predicted step.
 - **Phones:**
   - tap to move;
   - no D-pad (spec 6.4);
