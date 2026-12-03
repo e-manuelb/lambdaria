@@ -200,11 +200,11 @@
 - [ ] **Step 2: Verify.** Push a branch, open a draft PR, and confirm the `ci` check is green. Then temporarily add a `tokio` dependency to `shared` on a scratch branch, confirm the purity step fails, and drop that branch.
 - [ ] **Step 3: Commit.** `git commit -m "ci: fmt, clippy, tests, shared purity and wasm build"`
 
-### Task 6: Staging deploy (needs the owner's accounts: domain, VPS, Cloudflare)
+### Task 6: Staging deploy (needs the owner's accounts: domain, Cloudflare; the server VM is ready)
 
 **Files:**
 - Create:
-  - `crates/server/Dockerfile` (multi-stage: build with `rust:<stable>` and run on `debian:stable-slim` as a non-root user);
+  - `crates/server/Dockerfile` (multi-stage: build with `rust:<stable>` and run on `debian:stable-slim` as a non-root user). The target is **`linux/arm64`**: the staging server is an OCI Ampere A1 VM (spec 12.5);
   - `deploy/staging/compose.yml` (services `server` and `caddy`);
   - `deploy/staging/Caddyfile` (`api-staging.lambdaria.dev` reverse-proxies `server:8080`);
   - `.github/workflows/deploy-staging.yml`.
@@ -212,7 +212,7 @@
   - the secret names the owner must create;
   - the DNS records:
     - `staging.lambdaria.dev` → Pages;
-    - `api-staging.lambdaria.dev` → the VPS, proxied;
+    - `api-staging.lambdaria.dev` → the server VM (`STAGING_SSH_HOST`), proxied;
   - how to roll back by redeploying the previous image tag.
 
 **Interfaces:**
@@ -221,11 +221,11 @@
   - Build env `LAMBDARIA_WS_URL=wss://api-staging.lambdaria.dev/ws` for the client.
 - Produces: on every merge to `main`, two things deploy:
   - the client to Cloudflare Pages project `lambdaria-staging`;
-  - the server image (tagged with the commit SHA) to the VPS, via SSH running `docker compose pull && up -d`.
+  - the server image, `linux/arm64`, built on a `ubuntu-24.04-arm` runner and tagged with the commit SHA, to the server VM: SSH as `deploy` into `/opt/lambdaria` and run `docker compose pull && docker compose up -d`.
 
-- [ ] **Step 1: Verify the image locally.** Run `docker build -f crates/server/Dockerfile .` and then run it. Expected: `curl localhost:8080/health` returns `"status":"ok"`.
+- [ ] **Step 1: Verify the image locally.** Run `docker build --platform linux/arm64 -f crates/server/Dockerfile .` and then run it. Expected: `curl localhost:8080/health` returns `"status":"ok"`.
 - [ ] **Step 2: Write** the deploy workflow and the compose/Caddy files. The workflow runs only after `ci` passes on `main`.
 - [ ] **Step 3: Verify after the owner sets up the secrets and DNS.**
   - `curl https://api-staging.lambdaria.dev/health` returns 200.
   - Opening `https://staging.lambdaria.dev` shows "Conectado (protocolo 1)".
-- [ ] **Step 4: Commit.** `git commit -m "ci: staging deploy to Cloudflare Pages and VPS"`
+- [ ] **Step 4: Commit.** `git commit -m "ci: staging deploy to Cloudflare Pages and the OCI server"`

@@ -403,14 +403,17 @@ lambdaria/
 - **Phones:** the game must work well in a phone browser, with touch.
 
 ### 12.5 Hosting [proposal, within the owner's budget]
-- **Server machine:** a small VPS (Hetzner CX22 class, about €4–5/month) running the server, PostgreSQL and a reverse proxy with HTTPS, via Docker Compose.
+- **Server machine [owner]:** an Oracle Cloud (OCI) Always Free VM in `sa-saopaulo-1`: shape `VM.Standard.A1.Flex`, **ARM64 (aarch64)**, 2 OCPUs, 12 GB RAM, Ubuntu 24.04, cost US$ 0. It runs the server, PostgreSQL and a reverse proxy with HTTPS, via Docker Compose.
+  - **Every image deployed to it must be `linux/arm64`.** Build it natively on a GitHub ARM runner (`ubuntu-24.04-arm`), not through QEMU emulation, which makes Rust builds very slow.
+  - Access: the user `deploy` (SSH key only, member of the `docker` group, no sudo) owns `/opt/lambdaria`. Ports 22, 80 and 443 are open in both the OCI network security group and the VM's `iptables`.
+  - Always Free capacity is not guaranteed: the daily backup below is mandatory, not optional.
 - **Static client:** on Cloudflare Pages (free) at `lambdaria.dev`. The API is at `api.lambdaria.dev`, behind Cloudflare's proxy.
 - **Backups:** a daily database dump (`pg_dump`) to Cloudflare R2, within the free tier.
 - **Staging from M0:**
   - it uses subdomains of `lambdaria.dev`: the client at `staging.lambdaria.dev`, the API at `api-staging.lambdaria.dev`, so the session cookie works exactly as in production;
   - until launch, access is restricted to an allowlist of GitHub accounts.
 - **Accounts and secrets:**
-  - the owner creates the VPS, Cloudflare (DNS, Pages, R2) and the GitHub OAuth apps (one for staging, one for production);
+  - the owner provides the server VM, Cloudflare (DNS, Pages, R2) and the GitHub OAuth apps (one for staging, one for production);
   - secrets live in the VPS `.env` and in GitHub Actions secrets, set by the owner;
   - the bots only ever use variable names, never values.
 
