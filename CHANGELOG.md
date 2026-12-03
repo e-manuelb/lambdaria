@@ -6,7 +6,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 The project has no releases yet; entries are grouped by delivery (see the
 [roadmap](docs/superpowers/plans/2026-12-03-roadmap.md)).
 
-## [Unreleased]
+## Unreleased
 
 ### R0 · Public repository
 
@@ -18,12 +18,25 @@ The project has no releases yet; entries are grouped by delivery (see the
 - A README for public visitors, with the staging link and concept art (#14).
 - `CONTRIBUTING.md`, `SECURITY.md`, this changelog, a pull request template
   and `AGENTS.md` (#15).
+- A favicon: the grass tile, written from the same code as the canvas (#17).
+
+#### Changed
+
+- The README concept scene shows the compact characters chosen in the
+  design spec (#16).
+- Staging: the hashed client files are cached as `immutable` and the page as
+  `no-cache`; Caddy no longer sends a `Via` header; the server image's base
+  images are pinned by digest (#17).
 
 #### Fixed
 
 - The staging deploy validates the Caddy configuration and the origin
   certificate before installing them, so a bad pair no longer crash-loops
   Caddy (#11).
+- Staging no longer publishes Trunk's `.trunk-lock`. The deploy installs a new
+  certificate and key as one pair, putting the previous pair back if that
+  fails, and reports a clear error if the new `compose.yml` has no Caddy
+  image (#17).
 
 ## M0 · Foundation
 

@@ -1,0 +1,13 @@
+# Response headers for the static-assets Worker (Cloudflare `_headers`
+# format). Trunk copies this file into dist/ (see index.html).
+
+# Trunk puts a content hash in these names, so a new build gets new names
+# and browsers may keep the old files forever.
+/lambdaria-client-*
+  Cache-Control: public, max-age=31536000, immutable
+
+# The page names the current hashed files, so it must always be checked.
+/
+  Cache-Control: no-cache
+/index.html
+  Cache-Control: no-cache

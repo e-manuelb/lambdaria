@@ -46,7 +46,8 @@ cargo tree -p lambdaria-shared -e normal   # purity: must not list the crates ab
 
 ## Conventions
 
-- **English only** in code, comments, docs, commits and pull requests.
+- **English only** in code, comments, docs, commits and pull requests. The
+  one exception is translations, such as `crates/client/locales/pt/main.ftl`.
 - **Teaching comments:** the code is study material. Where a Rust Book
   concept appears, add a short comment in the form
   `// Book ch. N (topic): ...`, for example

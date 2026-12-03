@@ -64,7 +64,7 @@ delivered plan by plan ([roadmap](docs/superpowers/plans/2026-12-03-roadmap.md))
 
 ## Run it locally
 
-You need [rustup](https://rustup.rs). The pinned toolchain in
+You need [rustup](https://rustup.rs). The toolchain set in
 `rust-toolchain.toml` installs itself, with the `wasm32-unknown-unknown`
 target, the first time you run `cargo`.
 

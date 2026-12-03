@@ -8,6 +8,12 @@ Every commit on `main` that passes `ci` is deployed to staging by
 | Server | `https://api-staging.lambdaria.dev` | `linux/arm64` image built on a native ARM runner, pushed to GHCR as `ghcr.io/e-manuelb/lambdaria-server:<commit SHA>`, started on the server VM with Docker Compose behind Caddy |
 | Client | `https://staging.lambdaria.dev` | `trunk build --release` with `LAMBDARIA_WS_URL=wss://api-staging.lambdaria.dev/ws`, uploaded with `wrangler deploy` to the static-assets Worker `lambdaria-staging` |
 
+The client's `dist/` also carries two files that Trunk copies from
+`crates/client/` and Wrangler reads instead of publishing:
+`.assetsignore` (keeps Trunk's `.trunk-lock` out of the upload) and `_headers`
+(the hashed `.wasm` and `.js` are cached for a year as `immutable`; the page
+itself is `no-cache`, so a deploy shows up on the next load).
+
 The jobs run in this order: image, server, client. The client goes last so a
 new client never talks to an old server. The server job ends by calling
 `/health` through Cloudflare and fails unless it answers `"protocol":1`.
@@ -43,9 +49,13 @@ Names only; the owner sets the values in the repository settings
 | `STAGING_ORIGIN_KEY` | server job | private key of that certificate (PEM) |
 
 GHCR needs no secret: the image job pushes with its own `GITHUB_TOKEN`
-(`packages: write`). The server job logs the VM in to `ghcr.io` with its own
-short-lived `GITHUB_TOKEN` (`packages: read`), pulls, and logs out again, so
-the package can stay private and no credential is left on the VM.
+(`packages: write`). The package `ghcr.io/e-manuelb/lambdaria-server` is
+**public**, like the repository: the image holds only the open-source server
+binary, and anyone can pull it without logging in. The server job still logs
+the VM in to `ghcr.io` with its own short-lived `GITHUB_TOKEN`
+(`packages: read`), pulls, and logs out again, so the deploy would keep
+working if the package were made private, and no credential is left on the
+VM.
 
 ### Creating `STAGING_SSH_KNOWN_HOSTS`
 
@@ -73,13 +83,19 @@ Paste the whole output line as the secret's value.
 Update the two secrets and re-run the latest deploy. Each deploy:
 
 1. uploads the certificate, the key, `compose.yml` and the `Caddyfile` to
-   `/opt/lambdaria/.incoming/` (directory mode 700, PEM files mode 600);
+   `/opt/lambdaria/.incoming/` (created with `umask 077`, so the directories
+   are mode 700 and the PEM files mode 600);
 2. runs `install.sh`, which asks Caddy to load the new `Caddyfile` with the
    new certificate and key in a throwaway container (`caddy validate`, no
    network);
 3. only if Caddy accepts them, moves the files into place (`mv` on the same
-   filesystem), then restarts the stack with `docker compose up -d` and
-   reloads Caddy, with no downtime.
+   filesystem; the certificate and key move together as one directory, and
+   the previous pair is put back if that fails), then runs
+   `docker compose up -d` and reloads Caddy. A reload keeps the running
+   Caddy serving, so a certificate or `Caddyfile` change has no downtime.
+   `up -d` recreates Caddy, with a short interruption, only when its service
+   in `compose.yml` changes (a new image or mounts); that happened once, on
+   the deploy that moved to the `caddy/` layout.
 
 If the certificate and key don't match, either file is not valid PEM, or the
 `Caddyfile` has an error, the deploy fails at "Validate and install the
@@ -134,8 +150,8 @@ printf 'IMAGE_TAG=%s\n' <previous commit SHA> > .env
 docker compose up -d
 ```
 
-If the image is no longer on the VM, use the re-run instead: pulling a private
-GHCR image needs the workflow's token.
+If the image is no longer on the VM, `docker compose up -d` pulls it again
+from GHCR; the package is public, so no login is needed.
 
 ## Checking a deploy
 

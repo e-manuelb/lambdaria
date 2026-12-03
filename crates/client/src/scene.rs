@@ -97,6 +97,27 @@ fn context(canvas: &HtmlCanvasElement) -> Option<CanvasRenderingContext2d> {
 mod tests {
     use super::*;
 
+    /// The grass tile as an SVG document, one `<rect>` per rectangle. Only
+    /// the tests use it: they check that `crates/client/favicon.svg` is
+    /// exactly this, so the favicon is drawn by the same code as the canvas.
+    fn grass_tile_svg() -> String {
+        // Book ch. 13 (iterators): `map` turns each `Rect` into a line of
+        // SVG and `collect` joins them into one `String`.
+        let rects: String = grass_tile()
+            .iter()
+            .map(|r| {
+                format!(
+                    "  <rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"{}\"/>\n",
+                    r.x, r.y, r.w, r.h, r.color
+                )
+            })
+            .collect();
+        format!(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {TILE} {TILE}\" \
+             shape-rendering=\"crispEdges\">\n{rects}</svg>\n"
+        )
+    }
+
     #[test]
     fn grass_tile_starts_with_the_base_colour() {
         let tile = grass_tile();
@@ -110,6 +131,30 @@ mod tests {
                 color: GRASS
             }
         );
+    }
+
+    // The favicon is the same grass tile, written as SVG. If the tile
+    // changes, regenerate the file with the ignored test below:
+    //   cargo test -p lambdaria-client write_favicon -- --ignored
+    #[test]
+    fn favicon_is_the_grass_tile() {
+        assert_eq!(include_str!("../favicon.svg"), grass_tile_svg());
+    }
+
+    #[test]
+    #[ignore = "writes crates/client/favicon.svg; run it only to regenerate"]
+    fn write_favicon() {
+        // `CARGO_MANIFEST_DIR` is this crate's folder, set by Cargo at
+        // compile time.
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/favicon.svg");
+        std::fs::write(path, grass_tile_svg()).expect("write favicon.svg");
+    }
+
+    #[test]
+    fn grass_tile_svg_has_one_rect_per_rectangle() {
+        let svg = grass_tile_svg();
+        assert!(svg.starts_with("<svg "));
+        assert_eq!(svg.matches("<rect ").count(), grass_tile().len());
     }
 
     #[test]

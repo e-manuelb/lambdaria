@@ -8,6 +8,10 @@
 
 api-staging.lambdaria.dev {
 	tls /etc/caddy/certs/origin.pem /etc/caddy/certs/origin-key.pem
+	# reverse_proxy adds "Via: 1.1 Caddy" to every response; drop it so the
+	# response does not name the proxy software. Deleting a header is applied
+	# after the proxy has written its headers.
+	header -Via
 	# Also proxies the WebSocket upgrade on /ws.
 	reverse_proxy server:8080
 }
