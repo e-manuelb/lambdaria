@@ -8,6 +8,13 @@ The project has no releases yet; entries are grouped by delivery (see the
 
 ## Unreleased
 
+### M1 · World and presence
+
+#### Added
+
+- A text map format with a legend, and the lobby plaza map, in
+  `lambdaria-shared` (ADR 009) (#19).
+
 ### R0 · Public repository
 
 #### Added

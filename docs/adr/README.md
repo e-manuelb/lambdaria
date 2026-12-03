@@ -27,3 +27,4 @@ Decisions are not deleted; when one changes, a new ADR supersedes the old one.
 | 006 | [Ingress only through Cloudflare](006-cloudflare-only-ingress.md) | Accepted | 2026-12-03 |
 | 007 | [Client on a static-assets Worker](007-static-assets-worker-client.md) | Accepted | 2026-12-03 |
 | 008 | [Web-first Leptos client](008-web-first-leptos-client.md) | Accepted | 2026-12-03 |
+| 009 | [Text map format](009-text-map-format.md) | Accepted | 2026-12-03 |
