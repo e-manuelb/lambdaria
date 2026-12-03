@@ -1,10 +1,11 @@
-//! Code shared by the Lambdaria server and client: today the protocol and
-//! the maps; game rules and path finding come later. It must stay free of
+//! Code shared by the Lambdaria server and client: today the protocol, the
+//! maps and path finding; game rules come later. It must stay free of
 //! runtime-specific dependencies.
 
-// Book ch. 7 (modules): declares the modules that live in `src/map.rs` and
-// `src/protocol.rs`.
+// Book ch. 7 (modules): declares the modules that live in `src/map.rs`,
+// `src/path.rs` and `src/protocol.rs`.
 pub mod map;
+pub mod path;
 pub mod protocol;
 
 /// Returns this crate's version, for example `"0.1.0"`.

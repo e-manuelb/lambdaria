@@ -23,7 +23,8 @@ Maps should be easy to review in a pull request and to edit by hand.
   - `map`: the grid, one line per row, one character per tile. Every row has
     the same length.
 - Lines starting with `#` and blank lines are comments before and inside the
-  legend. In the grid every character is a tile, so `#` is not used as a tile
+  legend. Trailing spaces after `legend` and `map`, and whitespace-only lines
+  after the last row, are ignored. In the grid every character is a tile, so `#` is not used as a tile
   symbol.
 - `lambdaria_shared::map::Map::parse` reads the format and returns a typed
   `MapError` for every problem (unknown symbol or tile, ragged row, no or
@@ -46,7 +47,10 @@ Maps should be easy to review in a pull request and to edit by hand.
 - **Rule:** the map says only what is where. Colours and detail belong to the
   client's renderer, which picks them per tile type and region.
 - Adding a tile type means a new `Tile` variant, its `walkable` answer and its
-  legend name; the compiler points at every `match` to update.
+  legend name; the compiler points at every `match` to update. The
+  `walkable_table` test pins the answer for every variant.
+- The doors and the arena gate are not walkable in M1: they are decoration
+  until rooms and duels exist.
 - The plaza (40×30) has the dock, the Duel Arena entrance and two study-room
   doors (decoration only in M1), the notice board, benches, grass, paths,
   cobblestones, and water along the bottom edge.

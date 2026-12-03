@@ -135,7 +135,6 @@ struct Entry {
 
 impl Map {
     /// Parses a map file. See the module docs for the format.
-    ///
     // Book ch. 9 (Result): every way the text can be wrong is a `MapError`
     // variant, returned as `Err`; the caller decides what to do with it.
     pub fn parse(text: &str) -> Result<Map, MapError> {
@@ -143,7 +142,9 @@ impl Map {
 
         // Comments and blank lines may come before `legend`.
         loop {
-            match lines.next() {
+            // Trailing spaces after a section name are ignored, so an
+            // editor that leaves them does not break the file.
+            match lines.next().map(str::trim_end) {
                 Some("legend") => break,
                 Some(line) if line.starts_with('#') || line.trim().is_empty() => continue,
                 _ => return Err(MapError::NoLegendSection),
@@ -155,7 +156,7 @@ impl Map {
             let Some(line) = lines.next() else {
                 return Err(MapError::NoMapSection);
             };
-            if line == "map" {
+            if line.trim_end() == "map" {
                 break;
             }
             if line.starts_with('#') || line.trim().is_empty() {
@@ -169,9 +170,9 @@ impl Map {
             }
         }
 
-        // Trailing blank lines at the end of the file are not rows.
+        // Blank or whitespace-only lines at the end of the file are not rows.
         let rows: Vec<&str> = lines.collect();
-        let rows = match rows.iter().rposition(|r| !r.is_empty()) {
+        let rows = match rows.iter().rposition(|r| !r.trim().is_empty()) {
             Some(last) => &rows[..=last],
             None => return Err(MapError::EmptyMap),
         };
@@ -416,6 +417,63 @@ W..
             Map::parse("legend\n. grass\nmap\n"),
             Err(MapError::EmptyMap)
         );
+    }
+
+    /// Pins which tiles a player can stand on. The server judges moves with
+    /// this table, so changing it must be a deliberate edit here too.
+    #[test]
+    fn walkable_table() {
+        let table = [
+            (Tile::Grass, true),
+            (Tile::Flowers, true),
+            (Tile::Path, true),
+            (Tile::Cobble, true),
+            (Tile::Dock, true),
+            (Tile::Water, false),
+            (Tile::Wall, false),
+            (Tile::Roof, false),
+            (Tile::Door, false),
+            (Tile::ArenaGate, false),
+            (Tile::Bench, false),
+            (Tile::Board, false),
+            (Tile::Tree, false),
+            (Tile::Lamp, false),
+        ];
+        for (tile, walkable) in table {
+            assert_eq!(tile.walkable(), walkable, "{tile:?}");
+        }
+        // Every variant is in the table: this `match` stops compiling when a
+        // variant is added, as a reminder to add it above.
+        for (tile, _) in table {
+            match tile {
+                Tile::Grass
+                | Tile::Flowers
+                | Tile::Path
+                | Tile::Cobble
+                | Tile::Dock
+                | Tile::Water
+                | Tile::Wall
+                | Tile::Roof
+                | Tile::Door
+                | Tile::ArenaGate
+                | Tile::Bench
+                | Tile::Board
+                | Tile::Tree
+                | Tile::Lamp => {}
+            }
+        }
+    }
+
+    /// Trailing spaces after a section name, and blank or whitespace-only
+    /// lines after the last row, are ignored.
+    #[test]
+    fn trailing_whitespace_is_ignored() {
+        let text = SMALL
+            .replace("legend\n", "legend \t\n")
+            .replace("map\n", "map  \n")
+            + "   \n\t\n";
+        assert_eq!(Map::parse(&text), Map::parse(SMALL));
+        assert!(Map::parse(&text).is_ok());
     }
 
     #[test]
