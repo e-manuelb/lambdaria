@@ -1,144 +1,168 @@
-//! The game canvas. For now it only draws one placeholder grass tile in the
-//! Atlas RPG style; the real tile engine comes in M1.
+//! The game canvas: the plaza drawn from the tile cache, filling the
+//! window, at a whole-number scale, with the camera on the player.
 
+use std::rc::Rc;
+
+use lambdaria_shared::map::{Map, plaza};
 use wasm_bindgen::JsCast;
-use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement};
+use wasm_bindgen::closure::Closure;
+use web_sys::HtmlCanvasElement;
 
-/// Canvas size in CSS pixels.
-pub const CANVAS_WIDTH: u32 = 320;
-pub const CANVAS_HEIGHT: u32 = 192;
+use crate::render::cache::{TileCache, context, draw_map};
+use crate::render::camera::{Camera, pick_scale};
+use crate::render::palette::Palette;
+use crate::render::tiles::TILE_PX;
 
-/// Tiles are 32x32 art pixels, each drawn as a 3x3 block of screen pixels.
-const TILE: u32 = 32;
-const SCALE: u32 = 3;
+/// Shown around the map when the window is larger than the map.
+const BACKDROP: &str = "#1d1a24";
 
-// Checked by the compiler: the scaled tile must fit the canvas, or `draw`
-// would subtract past zero.
-const _: () = assert!(TILE * SCALE <= CANVAS_WIDTH && TILE * SCALE <= CANVAS_HEIGHT);
-
-/// Grass palette: the base and Atlas's `shade(base, -0.1)` and
-/// `shade(base, 0.12)`.
-const GRASS: &str = "#5f9a4f";
-const GRASS_DARK: &str = "#568b47";
-const GRASS_LIGHT: &str = "#72a664";
-
-/// Top-left corner of each tuft, in art pixels. Fixed, so the tile looks
-/// the same on every load.
-const TUFTS: [(u32, u32); 7] = [
-    (4, 5),
-    (19, 3),
-    (11, 13),
-    (25, 15),
-    (5, 23),
-    (17, 25),
-    (27, 27),
-];
-
-/// One filled rectangle, in art pixels.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Rect {
-    pub x: u32,
-    pub y: u32,
-    pub w: u32,
-    pub h: u32,
-    pub color: &'static str,
+/// The plaza on the canvas.
+struct Scene {
+    canvas: HtmlCanvasElement,
+    map: &'static Map,
+    /// The whole map, already drawn (see `cache::draw_map`).
+    layer: HtmlCanvasElement,
+    /// What the camera follows, in art pixels. For now the spawn tile, where
+    /// the server places every new guest; Task 6 feeds it the player's own
+    /// position as they walk.
+    focus: (i32, i32),
 }
 
-/// The rectangles that make up the grass tile: the base, then for each tuft
-/// three dark blades and a light tip on the middle one.
-pub fn grass_tile() -> Vec<Rect> {
-    let rect = |x, y, w, h, color| Rect { x, y, w, h, color };
-    let mut rects = vec![rect(0, 0, TILE, TILE, GRASS)];
-    // Book ch. 13 (iterators): `flat_map` turns each tuft position into four
-    // rectangles and joins them into one sequence.
-    rects.extend(TUFTS.iter().flat_map(|&(x, y)| {
-        [
-            rect(x, y + 1, 1, 2, GRASS_DARK),
-            rect(x + 1, y, 1, 3, GRASS_DARK),
-            rect(x + 2, y + 1, 1, 2, GRASS_DARK),
-            rect(x + 1, y, 1, 1, GRASS_LIGHT),
-        ]
-    }));
-    rects
-}
+impl Scene {
+    fn new(canvas: HtmlCanvasElement) -> Option<Scene> {
+        let map = plaza();
+        let mut cache = TileCache::new(Palette::plaza());
+        let layer = draw_map(map, &mut cache)?;
+        let spawn = map.spawn();
+        let center = |t: u16| i32::from(t) * TILE_PX + TILE_PX / 2;
+        Some(Scene {
+            canvas,
+            map,
+            layer,
+            focus: (center(spawn.x), center(spawn.y)),
+        })
+    }
 
-/// Draws the grass tile, scaled 3x, in the middle of `canvas`.
-pub fn draw(canvas: &HtmlCanvasElement) {
-    let Some(ctx) = context(canvas) else {
-        return;
-    };
-    ctx.clear_rect(0.0, 0.0, CANVAS_WIDTH.into(), CANVAS_HEIGHT.into());
-    let size = TILE * SCALE;
-    let left = (CANVAS_WIDTH - size) / 2;
-    let top = (CANVAS_HEIGHT - size) / 2;
-    for r in grass_tile() {
-        ctx.set_fill_style_str(r.color);
-        ctx.fill_rect(
-            (left + r.x * SCALE).into(),
-            (top + r.y * SCALE).into(),
-            (r.w * SCALE).into(),
-            (r.h * SCALE).into(),
+    /// Sizes the canvas to the window in device pixels and draws the visible
+    /// part of the map. Called once at start and on every resize, not every
+    /// frame: nothing on the map moves yet.
+    fn draw(&self) {
+        let dpr = web_sys::window().map_or(1.0, |w| w.device_pixel_ratio());
+        // The canvas fills the window by CSS; its pixel buffer is made the
+        // same size in device pixels, so one canvas pixel is one screen pixel.
+        let to_device = |css: i32| (f64::from(css) * dpr).round().max(1.0) as u32;
+        let (w, h) = (
+            to_device(self.canvas.client_width()),
+            to_device(self.canvas.client_height()),
+        );
+        if self.canvas.width() != w || self.canvas.height() != h {
+            self.canvas.set_width(w);
+            self.canvas.set_height(h);
+        }
+        let scale = pick_scale(w, h);
+        let screen = (w as i32, h as i32);
+        let map_size = (self.map.width(), self.map.height());
+        let cam = Camera::follow(self.focus, map_size, screen, scale as i32);
+
+        let Some(ctx) = context(&self.canvas) else {
+            return;
+        };
+        let _ = ctx.set_transform(1.0, 0.0, 0.0, 1.0, 0.0, 0.0);
+        ctx.set_fill_style_str(BACKDROP);
+        ctx.fill_rect(0.0, 0.0, w.into(), h.into());
+        // Without smoothing, scaling keeps every art pixel a sharp square.
+        ctx.set_image_smoothing_enabled(false);
+        let s = f64::from(scale);
+        let _ = ctx.set_transform(s, 0.0, 0.0, s, 0.0, 0.0);
+        let _ = ctx.draw_image_with_html_canvas_element(
+            &self.layer,
+            f64::from(-cam.x),
+            f64::from(-cam.y),
         );
     }
 }
 
-fn context(canvas: &HtmlCanvasElement) -> Option<CanvasRenderingContext2d> {
-    // `get_context` returns a generic JS object; `dyn_into` checks at run
-    // time that it really is a 2D context.
-    canvas
-        .get_context("2d")
-        .ok()
-        .flatten()?
-        .dyn_into::<CanvasRenderingContext2d>()
-        .ok()
+/// Draws the plaza on `canvas` and redraws it whenever the window changes
+/// size.
+pub fn start(canvas: HtmlCanvasElement) {
+    let Some(scene) = Scene::new(canvas) else {
+        return;
+    };
+    // Book ch. 15 (`Rc`): the resize handler and this function both need the
+    // scene. `Rc` lets them share one value, freed when the last owner goes.
+    let scene = Rc::new(scene);
+    scene.draw();
+
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    // Book ch. 13 (closures): `move` gives the closure its own `Rc` clone of
+    // the scene, so it can still draw after `start` returns.
+    let on_resize = Closure::<dyn Fn()>::new({
+        let scene = Rc::clone(&scene);
+        move || scene.draw()
+    });
+    let _ = window.add_event_listener_with_callback("resize", on_resize.as_ref().unchecked_ref());
+    // The handler lives as long as the page, so it is never freed.
+    on_resize.forget();
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use lambdaria_shared::map::Tile;
 
-    /// The grass tile as an SVG document, one `<rect>` per rectangle. Only
-    /// the tests use it: they check that `crates/client/favicon.svg` is
-    /// exactly this, so the favicon is drawn by the same code as the canvas.
-    fn grass_tile_svg() -> String {
-        // Book ch. 13 (iterators): `map` turns each `Rect` into a line of
+    use crate::render::paint::Recorder;
+    use crate::render::palette::Palette;
+    use crate::render::tiles::{self, Neighbors, TILE_PX, TileKey};
+
+    /// The favicon: one plaza grass tile (look 0, nothing around it) as an
+    /// SVG, one `<rect>` per rectangle, drawn by the same code as the map.
+    fn grass_favicon_svg() -> String {
+        let key = TileKey {
+            tile: Tile::Grass,
+            floor: Tile::Grass,
+            variant: 0,
+            odd_col: false,
+            odd_row: false,
+            window: false,
+            chimney: false,
+            near: Neighbors {
+                up: None,
+                down: None,
+                left: None,
+                right: None,
+            },
+        };
+        let mut rec = Recorder::default();
+        tiles::draw(&mut rec, &key, &Palette::plaza());
+        // Book ch. 13 (iterators): `map` turns each rectangle into a line of
         // SVG and `collect` joins them into one `String`.
-        let rects: String = grass_tile()
+        let rects: String = rec
+            .rects
             .iter()
             .map(|r| {
                 format!(
                     "  <rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"{}\"/>\n",
-                    r.x, r.y, r.w, r.h, r.color
+                    r.x,
+                    r.y,
+                    r.w,
+                    r.h,
+                    r.color.css()
                 )
             })
             .collect();
         format!(
-            "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {TILE} {TILE}\" \
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {TILE_PX} {TILE_PX}\" \
              shape-rendering=\"crispEdges\">\n{rects}</svg>\n"
         )
     }
 
-    #[test]
-    fn grass_tile_starts_with_the_base_colour() {
-        let tile = grass_tile();
-        assert_eq!(
-            tile[0],
-            Rect {
-                x: 0,
-                y: 0,
-                w: TILE,
-                h: TILE,
-                color: GRASS
-            }
-        );
-    }
-
-    // The favicon is the same grass tile, written as SVG. If the tile
-    // changes, regenerate the file with the ignored test below:
+    // The favicon is the grass tile, written as SVG. If the tile changes,
+    // regenerate the file with the ignored test below:
     //   cargo test -p lambdaria-client write_favicon -- --ignored
     #[test]
     fn favicon_is_the_grass_tile() {
-        assert_eq!(include_str!("../favicon.svg"), grass_tile_svg());
+        assert_eq!(include_str!("../favicon.svg"), grass_favicon_svg());
     }
 
     #[test]
@@ -147,20 +171,16 @@ mod tests {
         // `CARGO_MANIFEST_DIR` is this crate's folder, set by Cargo at
         // compile time.
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/favicon.svg");
-        std::fs::write(path, grass_tile_svg()).expect("write favicon.svg");
+        std::fs::write(path, grass_favicon_svg()).expect("write favicon.svg");
     }
 
     #[test]
-    fn grass_tile_svg_has_one_rect_per_rectangle() {
-        let svg = grass_tile_svg();
+    fn favicon_svg_is_opaque_grass() {
+        let svg = grass_favicon_svg();
         assert!(svg.starts_with("<svg "));
-        assert_eq!(svg.matches("<rect ").count(), grass_tile().len());
-    }
-
-    #[test]
-    fn grass_tile_stays_inside_32x32() {
-        for r in grass_tile() {
-            assert!(r.x + r.w <= TILE && r.y + r.h <= TILE, "{r:?}");
-        }
+        assert!(
+            !svg.contains("rgba("),
+            "the favicon has no see-through parts"
+        );
     }
 }

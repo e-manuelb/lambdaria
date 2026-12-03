@@ -4,6 +4,7 @@
 mod app;
 mod i18n;
 mod net;
+mod render;
 mod scene;
 
 fn main() {
