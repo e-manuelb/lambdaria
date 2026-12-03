@@ -19,7 +19,9 @@ The project has no releases yet; entries are grouped by delivery (see the
 - Protocol 2 with presence and movement messages (`Welcome`, `Joined`,
   `Left`, `MoveTo`, `Step`, `Walk`, `Corrected`) and the movement model in
   ADR 011. The server accepts the movement messages and ignores them until
-  the plaza room exists; an open M0 tab is asked to reload (#21).
+  the plaza room exists. A tab still running the M0 client gets a
+  protocol-1 notice and asks for a reload, and the client now asks for a
+  reload on any frame from a newer protocol (#21).
 
 #### Fixed
 

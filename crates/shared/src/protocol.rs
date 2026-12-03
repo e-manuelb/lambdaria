@@ -18,9 +18,15 @@ pub const PROTOCOL_VERSION: u16 = 2;
 
 /// The longest walk, in steps, the server accepts for one
 /// [`ClientMsg::MoveTo`] and sends in one [`ServerMsg::Walk`].
+///
+/// `decode` does not check it: the server enforces it when it plans a path
+/// (`path::find_path(.., MAX_PATH)`, M1 Task 4).
 pub const MAX_PATH: usize = 64;
 
-/// The longest player name, in characters.
+/// The longest player name, counted in `char`s (Unicode scalar values, what
+/// `str::chars` yields), not in bytes or in visible characters.
+///
+/// `decode` does not check it: the server enforces it when it makes a name.
 pub const MAX_NAME_CHARS: usize = 24;
 
 /// Largest frame the server accepts, in bytes (64 KiB).
@@ -52,32 +58,42 @@ impl<T> Envelope<T> {
 ///
 /// Book ch. 5 (structs, the newtype pattern): wrapping the number in its own
 /// type means a `PlayerId` can't be mixed up with a `seq` or any other `u32`
-/// by accident. `serde(transparent)` keeps it a plain number on the wire.
+/// by accident. On the wire it is still a plain number.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(transparent)]
 pub struct PlayerId(pub u32);
 
-/// How a character looks, as indexes into the looks of spec section 11. The
-/// client turns them into sprites.
+/// How a character looks, in the "A · Compact" style of spec section 11.
+/// The numbers are indexes into palettes the client owns; the server picks
+/// them below the counts here.
+///
+/// The client must not trust them to be in range: a bad index has to fall
+/// back to a default, never panic.
 // Book ch. 10 (derive): `derive` writes the trait impls for us. `Copy` and
-// `Eq` are fine here because the struct only holds numbers.
+// `Eq` are fine here because the struct only holds numbers and booleans.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Look {
     /// 0 short, 1 long, 2 bun, 3 bald. Below [`Look::HAIR_STYLES`].
     pub hair: u8,
-    /// A skin tone, lightest first. Below [`Look::SKIN_TONES`].
+    /// Hair colour (beard too). Below [`Look::HAIR_COLORS`].
+    pub hair_color: u8,
+    /// Skin tone, lightest first. Below [`Look::SKIN_TONES`].
     pub skin: u8,
-    /// 0 none, 1 cap, 2 glasses, 3 beard. Below [`Look::EXTRAS`].
-    pub extra: u8,
+    /// Shirt colour. Below [`Look::SHIRT_COLORS`].
+    pub shirt: u8,
+    pub cap: bool,
+    pub glasses: bool,
+    pub beard: bool,
 }
 
 impl Look {
     /// How many hair styles there are.
     pub const HAIR_STYLES: u8 = 4;
+    /// How many hair colours there are.
+    pub const HAIR_COLORS: u8 = 6;
     /// How many skin tones there are.
     pub const SKIN_TONES: u8 = 8;
-    /// How many extras there are, "none" included.
-    pub const EXTRAS: u8 = 4;
+    /// How many shirt colours there are.
+    pub const SHIRT_COLORS: u8 = 8;
 }
 
 /// What everyone in the room knows about one player.
@@ -91,13 +107,22 @@ pub struct PlayerView {
     pub pos: TilePos,
 }
 
-/// A room's name as a translation key and a number, such as `room-plaza`
-/// and 2 for "Plaza 2". The client builds the text in the player's
-/// language; the server never sends display text.
+/// A kind of room. On the wire it is the Fluent key of its name, such as
+/// `"room-plaza"`, so a key the client does not know fails to decode instead
+/// of reaching the screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum RoomKind {
+    #[serde(rename = "room-plaza")]
+    Plaza,
+}
+
+/// A room's name as a kind and a number, such as the plaza and 2 for
+/// "Plaza 2". The client builds the text in the player's language; the
+/// server never sends display text.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RoomName {
-    /// A Fluent key in the client's `locales/`.
-    pub key: String,
+    /// Also the Fluent key of the name, in the client's `locales/`.
+    pub key: RoomKind,
     /// Which instance of the room, from 1.
     pub n: u32,
 }
@@ -237,15 +262,22 @@ mod tests {
             name: "Ana".to_string(),
             look: Look {
                 hair: 2,
+                hair_color: 3,
                 skin: 5,
-                extra: 1,
+                shirt: 1,
+                cap: false,
+                glasses: true,
+                beard: false,
             },
             pos: pos(19, 14),
         }
     }
 
-    const ANA_JSON: &str =
-        r#"{"id":7,"name":"Ana","look":{"hair":2,"skin":5,"extra":1},"pos":{"x":19,"y":14}}"#;
+    const ANA_JSON: &str = concat!(
+        r#"{"id":7,"name":"Ana","#,
+        r#""look":{"hair":2,"hair_color":3,"skin":5,"shirt":1,"cap":false,"glasses":true,"beard":false},"#,
+        r#""pos":{"x":19,"y":14}}"#
+    );
 
     /// Checks that `msg` encodes to exactly `wire` and decodes back to `msg`.
     // Book ch. 10 (trait bounds): one helper works for both message enums,
@@ -296,7 +328,7 @@ mod tests {
         let msg = ServerMsg::Welcome {
             you: PlayerId(7),
             room: RoomName {
-                key: "room-plaza".to_string(),
+                key: RoomKind::Plaza,
                 n: 1,
             },
             players: vec![ana()],
@@ -305,6 +337,14 @@ mod tests {
             r#"{{"v":2,"msg":{{"type":"welcome","you":7,"room":{{"key":"room-plaza","n":1}},"players":[{ANA_JSON}]}}}}"#
         );
         pinned(msg, &wire);
+    }
+
+    /// A room key the client does not know is a malformed frame, not text
+    /// that ends up on screen.
+    #[test]
+    fn unknown_room_is_malformed() {
+        let wire = r#"{"v":2,"msg":{"type":"welcome","you":7,"room":{"key":"room-moon","n":1},"players":[]}}"#;
+        assert_eq!(decode::<ServerMsg>(wire), Err(DecodeError::Malformed));
     }
 
     #[test]

@@ -5,7 +5,7 @@
 //! they are unit-tested on the host. The `browser` module wires them to a
 //! real `WebSocket`.
 
-use lambdaria_shared::protocol::{ErrorCode, ServerMsg, decode};
+use lambdaria_shared::protocol::{DecodeError, ErrorCode, PROTOCOL_VERSION, ServerMsg, decode};
 
 /// Close code the server sends when the client speaks another protocol
 /// version (see `crates/server/src/ws.rs`).
@@ -80,17 +80,25 @@ impl Session {
                 self.attempt = 0;
                 Action::StartPinging
             }
+            // The server says we are out of date, or it writes a newer
+            // protocol version: the server was updated and only a reload
+            // brings the matching client. The server only checks versions
+            // on frames we send, so the client must not wait for it to
+            // close the socket.
             Ok(ServerMsg::Error {
                 code: ErrorCode::ProtocolMismatch,
-            }) => {
-                self.status = ConnStatus::MustReload;
-                Action::None
-            }
+            }) => self.must_reload(),
+            Err(DecodeError::Version { got }) if got > PROTOCOL_VERSION => self.must_reload(),
             // Pong, other errors and frames we cannot read change nothing.
-            // A frame from a newer protocol also lands here; the server
-            // closes with 4001 right after, which `on_close` handles.
+            // That includes frames for older clients: the server sends one
+            // to tabs still running the M0 client (ADR 011).
             Ok(_) | Err(_) => Action::None,
         }
+    }
+
+    fn must_reload(&mut self) -> Action {
+        self.status = ConnStatus::MustReload;
+        Action::None
     }
 
     /// Handles the connection closing, or failing to open.
@@ -341,6 +349,28 @@ mod tests {
         assert_eq!(session.status(), &ConnStatus::MustReload);
         assert_eq!(session.on_close(4001), Action::Stop);
         assert_eq!(session.status(), &ConnStatus::MustReload);
+    }
+
+    /// A server on a newer protocol: its very first frame, the Hello, has
+    /// another version. The client must ask for a reload, not wait.
+    #[test]
+    fn frame_from_another_version_means_reload() {
+        let mut session = Session::new();
+        let newer = r#"{"v":99,"msg":{"type":"hello","protocol":99,"server_version":"9.0.0"}}"#;
+        assert_eq!(session.on_text(newer), Action::None);
+        assert_eq!(session.status(), &ConnStatus::MustReload);
+        assert_eq!(session.on_close(1000), Action::Stop);
+    }
+
+    /// The frame the server sends to old M0 tabs (protocol 1) must not
+    /// disturb a current client.
+    #[test]
+    fn frame_for_an_older_client_is_ignored() {
+        let mut session = Session::new();
+        session.on_text(&hello());
+        let old = r#"{"v":1,"msg":{"type":"error","code":"protocol_mismatch"}}"#;
+        assert_eq!(session.on_text(old), Action::None);
+        assert_eq!(session.status(), &ConnStatus::Connected { protocol: 1 });
     }
 
     #[test]
