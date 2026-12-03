@@ -20,9 +20,8 @@ pub fn app() -> Router {
 }
 
 /// `GET /health`: liveness check for the deploy, with the versions running.
-///
-/// Book ch. 17 (async): handlers are `async fn`s; axum awaits them for each
-/// request.
+// Book ch. 17 (async): handlers are `async fn`s; axum awaits them for each
+// request.
 async fn health() -> impl IntoResponse {
     // Book ch. 10 (traits): `impl IntoResponse` means "some type that can
     // become an HTTP response", here a JSON body with status 200.

@@ -1,23 +1,34 @@
 //! Entry point of the `lambdaria-server` binary.
 
+use std::io::IsTerminal;
+use std::process::ExitCode;
+
 use lambdaria_server::{app, config::Config};
-use tracing_subscriber::EnvFilter;
+use tracing_subscriber::filter::{LevelFilter, Targets};
+use tracing_subscriber::layer::SubscriberExt;
+use tracing_subscriber::util::SubscriberInitExt;
+use tracing_subscriber::{EnvFilter, Layer};
 
 // Book ch. 17 (async): `#[tokio::main]` starts the Tokio runtime and runs the
 // async `main` on it.
 #[tokio::main]
-async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // RUST_LOG picks the log level, for example `RUST_LOG=debug`; the
-    // default is info.
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
-        )
-        .init();
+async fn main() -> ExitCode {
+    init_logging();
+    match run().await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            // `{error}` uses `Display`, the readable message, not `Debug`.
+            tracing::error!("{error}");
+            ExitCode::FAILURE
+        }
+    }
+}
 
-    // Book ch. 9 (Result and ?): any error here ends `main` with that error,
-    // and Rust prints it and exits with a non-zero code.
-    // `Box<dyn Error>` (ch. 17, trait objects) holds any error type.
+/// Reads the config, serves until a shutdown signal arrives, then returns.
+// Book ch. 18 (trait objects): `Box<dyn Error>` holds any error type, so `?`
+// works on config, I/O and server errors alike.
+async fn run() -> Result<(), Box<dyn std::error::Error>> {
+    // Book ch. 9 (Result and ?): any error here returns early from `run`.
     let config = Config::from_env()?;
     let listener = tokio::net::TcpListener::bind(config.bind).await?;
     tracing::info!(addr = %listener.local_addr()?, "listening");
@@ -27,6 +38,28 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .await?;
     tracing::info!("shut down");
     Ok(())
+}
+
+/// Logs to stdout. RUST_LOG picks the level, for example `RUST_LOG=debug`;
+/// the default is info.
+fn init_logging() {
+    let from_env = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
+    // The WebSocket library logs frame contents at debug and trace. Player
+    // messages must never reach the logs, so its level is capped at info
+    // whatever RUST_LOG says. `Targets` matches by prefix, so this also
+    // covers modules such as `tungstenite::protocol`.
+    let no_frame_contents = Targets::new()
+        .with_default(LevelFilter::TRACE)
+        .with_target("tungstenite", LevelFilter::INFO)
+        .with_target("tokio_tungstenite", LevelFilter::INFO);
+
+    let output = tracing_subscriber::fmt::layer()
+        // Colours only on a terminal, not in container log files.
+        .with_ansi(std::io::stdout().is_terminal())
+        // A line is logged only if both filters allow it.
+        .with_filter(from_env)
+        .with_filter(no_frame_contents);
+    tracing_subscriber::registry().with(output).init();
 }
 
 /// Completes when the process receives Ctrl-C or SIGTERM (what Docker sends

@@ -13,6 +13,7 @@ use lambdaria_shared::protocol::{
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
 
@@ -156,4 +157,24 @@ async fn oversized_frame_closes() {
     let mut again = connect(addr).await;
     let hello = next_server_msg(&mut again).await;
     assert!(matches!(hello, ServerMsg::Hello { .. }), "{hello:?}");
+}
+
+#[tokio::test]
+async fn client_close_is_echoed() {
+    let addr = spawn_server().await;
+    let mut client = connect(addr).await;
+    next_server_msg(&mut client).await; // Hello
+
+    let bye = CloseFrame {
+        code: CloseCode::Normal,
+        reason: "bye".into(),
+    };
+    client.send(Message::Close(Some(bye))).await.unwrap();
+
+    // RFC 6455 section 5.5.1: the server answers a Close with a Close, so the
+    // browser sees a clean 1000 instead of an abnormal 1006.
+    match client.next().await {
+        Some(Ok(Message::Close(Some(frame)))) => assert_eq!(frame.code, CloseCode::Normal),
+        other => panic!("expected the close frame echoed, got {other:?}"),
+    }
 }

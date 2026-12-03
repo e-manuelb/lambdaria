@@ -53,7 +53,11 @@ async fn handle(mut socket: WebSocket) {
     while let Some(Ok(frame)) = socket.recv().await {
         let next = match frame {
             Message::Text(text) => on_text(&mut socket, text.as_str()).await,
-            Message::Close(_) => Next::Close,
+            // Keep reading after the client's Close: the WebSocket layer queues
+            // the Close reply (RFC 6455 section 5.5.1) and sends it on the next
+            // read, which then returns `None` and ends the loop. Breaking here
+            // would drop the socket before the reply goes out.
+            Message::Close(_) => Next::Continue,
             // Binary frames are not part of the protocol; ping/pong frames
             // are answered by the WebSocket layer itself.
             Message::Binary(_) => reply_error(&mut socket, ErrorCode::BadMessage).await,
