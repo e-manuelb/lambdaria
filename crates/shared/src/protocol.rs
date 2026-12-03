@@ -37,13 +37,15 @@ impl<T> Envelope<T> {
     }
 }
 
-// Book ch. 6 (enums): each message kind is a variant; match forces handling all of them.
-// `tag = "type"` puts the variant name in a `"type"` field next to its data.
 /// Messages the client sends to the server.
+// Book ch. 6 (enums): each message kind is a variant; match forces handling
+// all of them.
+// `tag = "type"` puts the variant name in a `"type"` field next to its data.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ClientMsg {
-    /// Keep-alive; the server answers with [`ServerMsg::Pong`] and the same nonce.
+    /// Keep-alive; the server answers with [`ServerMsg::Pong`] and the same
+    /// nonce.
     Ping { nonce: u32 },
 }
 
@@ -85,7 +87,8 @@ pub enum DecodeError {
 // human-readable message, which `std::error::Error` requires.
 impl fmt::Display for DecodeError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        // Book ch. 6 (match): every variant must be handled, or this won't compile.
+        // Book ch. 6 (match): every variant must be handled, or this won't
+        // compile.
         match self {
             DecodeError::Malformed => write!(f, "malformed message"),
             DecodeError::Version { got } => {
@@ -107,8 +110,10 @@ pub fn encode<T: Serialize>(msg: &T) -> String {
     // Book ch. 4 (borrowing): the envelope holds `&T`, a reference, so encoding
     // never copies or takes ownership of the caller's message.
     serde_json::to_string(&Envelope::new(msg))
-        // Our message types are structs and enums with plain fields, which
-        // always serialize, so this cannot fail.
+        // `ClientMsg` and `ServerMsg` only hold numbers, strings and enums,
+        // which always serialize. Other `T: Serialize` types could fail (for
+        // example a map with non-string keys), but this function is only
+        // meant for protocol messages.
         .expect("protocol messages always serialize to JSON")
 }
 

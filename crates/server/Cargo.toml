@@ -7,3 +7,18 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+lambdaria-shared = { path = "../shared" }
+# HTTP routing and the WebSocket upgrade (`ws` feature).
+axum = { version = "0.8", features = ["ws"] }
+# Async runtime: TCP listener, tasks and OS signals for graceful shutdown.
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal"] }
+# Structured logs; `env-filter` lets RUST_LOG pick the level.
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+serde_json.workspace = true
+
+[dev-dependencies]
+# WebSocket client for the integration tests.
+tokio-tungstenite = "0.29"
+# `SinkExt`/`StreamExt`: `.send()` and `.next()` on the test client.
+futures-util = { version = "0.3", default-features = false, features = ["sink"] }
