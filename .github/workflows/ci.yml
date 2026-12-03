@@ -5,14 +5,21 @@ on:
     branches: [main]
   pull_request:
 
-# A newer push to the same branch or pull request cancels the older run, to
-# save Actions minutes.
+# A newer push to the same pull request cancels the older run, to save
+# Actions minutes. Runs on main are never cancelled, so every commit on main
+# gets a full result (the deploy will depend on it).
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
+
+# An explicit `bash` makes GitHub run every step with `-eo pipefail`, so a
+# failing command in the middle of a pipe fails the step.
+defaults:
+  run:
+    shell: bash
 
 env:
   CARGO_TERM_COLOR: always
@@ -52,8 +59,12 @@ jobs:
       # lambdaria-shared runs on both server and browser, so it must not
       # depend on runtime- or browser-specific crates.
       - name: Shared crate purity
+        # `cargo tree` runs on its own first, so if it fails (a renamed crate,
+        # a broken manifest) the step fails instead of grep seeing no input
+        # and passing.
         run: |
-          if cargo tree -p lambdaria-shared -e normal | grep -E "tokio|sqlx|axum|web-sys|js-sys|leptos"; then
+          deps=$(cargo tree -p lambdaria-shared -e normal)
+          if grep -E "tokio|sqlx|axum|web-sys|js-sys|leptos" <<< "$deps"; then
             echo "::error::lambdaria-shared depends on a runtime- or browser-specific crate (listed above)"
             exit 1
           fi
@@ -73,11 +84,18 @@ jobs:
 
       - name: Report .wasm size
         working-directory: crates/client
+        # Written to the job summary and to the log (`tee`), so the numbers
+        # can also be read from the API.
         run: |
+          wasm=(dist/*.wasm)
+          if [ "${#wasm[@]}" -ne 1 ]; then
+            echo "::error::expected exactly one .wasm in dist, found ${#wasm[@]}"
+            exit 1
+          fi
           {
             echo "### Client .wasm size"
             echo '```'
-            ls -l dist/*.wasm
-            echo "gzip -9: $(gzip -9c dist/*.wasm | wc -c) bytes"
+            echo "$(basename "${wasm[0]}"): $(stat -c %s "${wasm[0]}") bytes"
+            echo "gzip -9: $(gzip -9c "${wasm[0]}" | wc -c) bytes"
             echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
