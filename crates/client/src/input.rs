@@ -148,7 +148,8 @@ pub enum KeyStep {
 
 /// The key decision, from the tile your player is heading to: key steps
 /// wait for a walk to end, and the server checks a step on the last tile
-/// of a walk from its end (ADR 011). It uses the server's own step check, so the client never
+/// of a walk from its end, once the walker gets there at walking speed
+/// (ADR 011). It uses the server's own step check, so the client never
 /// sends a step the server would refuse for the map's sake.
 pub fn plan_step(map: &Map, from: TilePos, dir: Dir) -> KeyStep {
     match dir.next(from) {
@@ -395,8 +396,10 @@ pub enum Reconcile {
     /// The server walks you another way: follow its path from where you
     /// are drawn now.
     SnapToPath(Vec<TilePos>),
-    /// The server refused a move: stand at its position, at once.
-    SnapToPos(TilePos),
+    /// The server refused a move: get back to its position. That is where
+    /// the server's walk in progress ends, or where it has you standing
+    /// (see `World::reconcile` for how).
+    BackTo(TilePos),
 }
 
 /// Your moves the server has not answered yet, as the `Walk` each one should
@@ -433,14 +436,15 @@ impl Prediction {
         }
     }
 
-    /// A server `Corrected { pos, seq }`: `pos` is your position as of
-    /// step `seq`. Every predicted step is dropped. Steps sent after `seq`
+    /// A server `Corrected { pos, seq }`: `pos` is where the server has
+    /// you as of step `seq`, at the end of any walk it keeps going. Every
+    /// predicted step is dropped. Steps sent after `seq`
     /// are still on their way; the server answers each of them on its own,
     /// and those answers then arrive with nothing pending, so the client
     /// follows them as they are.
     pub fn on_corrected(&mut self, pos: TilePos) -> Reconcile {
         self.pending.clear();
-        Reconcile::SnapToPos(pos)
+        Reconcile::BackTo(pos)
     }
 
     #[cfg(test)]
@@ -534,7 +538,7 @@ mod tests {
     fn reconcile_snaps_on_corrected() {
         let mut p = Prediction::default();
         p.expect(vec![tile(20, 14)]);
-        assert_eq!(p.on_corrected(SPAWN), Reconcile::SnapToPos(SPAWN));
+        assert_eq!(p.on_corrected(SPAWN), Reconcile::BackTo(SPAWN));
     }
 
     #[test]

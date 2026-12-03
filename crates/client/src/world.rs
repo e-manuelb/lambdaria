@@ -31,6 +31,16 @@ pub const FRAME_MS: f64 = 130.0;
 /// How long a player takes to fade in on `Joined`, or out on `Left`.
 pub const FADE_MS: f64 = 250.0;
 
+/// On a `Corrected`, how far from the server's position your player may be
+/// drawn and still walk back to it, in tiles; farther, it snaps there.
+///
+/// A refused key step leaves you at most one tile off (the step you
+/// predicted), plus up to half a tile for the server's early-step slack
+/// and frame timing. More than that means client and server disagree
+/// about where you are (out of sync), and walking back in a straight line
+/// could cut through walls, so you are put there at once.
+pub const SNAP_TILES: f64 = 1.5;
+
 /// A position in tiles; fractional while walking between two tiles.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Point {
@@ -287,6 +297,31 @@ impl Player {
         self.dest = pos;
     }
 
+    /// Gets back to `pos`, where the server has you after refusing a move
+    /// (`Corrected`). `pos` is not where you are now: it is the end of the
+    /// walk the server keeps going, or the tile it has you standing on.
+    ///
+    /// - Your walk already ends at `pos`: it is the server's walk (or ends
+    ///   where it does), so it goes on untouched, as the others see it.
+    /// - You are drawn within `SNAP_TILES` of `pos`: walk straight back
+    ///   to it from where you are drawn, at walking speed.
+    /// - Farther: out of sync, so stand there at once.
+    fn back_to(&mut self, pos: TilePos, now_ms: f64) {
+        if self.dest == pos {
+            return;
+        }
+        if self.pos(now_ms).distance(pos.into()) > SNAP_TILES {
+            self.snap_to(pos);
+            return;
+        }
+        self.settle(now_ms);
+        self.dest = pos;
+        // The server already has you on `pos`, so the walk counts from
+        // there: a click during it is planned from `pos`, as the server
+        // plans it.
+        self.walk = Some(Walk::new(self.rest, pos, &[pos], now_ms));
+    }
+
     /// Stops any walk where it is at `now_ms`, keeping the facing.
     fn settle(&mut self, now_ms: f64) {
         self.facing = self.facing(now_ms);
@@ -371,8 +406,8 @@ impl World {
                     p.start_walk(&path, now_ms);
                 }
             }
-            // The server refused a move: stand where it says, as of step
-            // `seq`, and forget every predicted step (ADR 011).
+            // The server refused a move: get back to where it has you, as
+            // of step `seq`, and forget every predicted step (ADR 011).
             ServerMsg::Corrected { pos, .. } => {
                 let decision = self.prediction.on_corrected(pos);
                 self.reconcile(decision, now_ms);
@@ -395,7 +430,7 @@ impl World {
                     p.start_walk(&path, now_ms);
                 }
             }
-            Reconcile::SnapToPos(pos) => p.snap_to(pos),
+            Reconcile::BackTo(pos) => p.back_to(pos, now_ms),
         }
     }
 
@@ -692,6 +727,89 @@ mod tests {
         ));
     }
 
+    /// Draws your player frame by frame, 60 a second, from `from_ms` to
+    /// `to_ms`, and returns the longest move between two frames, in tiles.
+    fn biggest_frame_jump(w: &mut World, from_ms: f64, to_ms: f64) -> f64 {
+        let mut last = pos(w, from_ms);
+        let mut biggest: f64 = 0.0;
+        let mut now = from_ms;
+        while now < to_ms {
+            now += 1000.0 / 60.0;
+            w.tick(now);
+            let here = pos(w, now);
+            biggest = biggest.max(last.distance(here));
+            last = here;
+        }
+        biggest
+    }
+
+    // Book ch. 11 (tests): the reconcile logic is plain Rust with the time
+    // passed in, so a test can play a whole walk frame by frame.
+    /// A refused move mid-walk: the server keeps the walk going and says
+    /// where it ends. You keep walking it, exactly as the others see you.
+    #[test]
+    fn corrected_mid_walk_keeps_the_server_walk_going() {
+        let path: Vec<TilePos> = (11..=15).map(|x| tile(x, 10)).collect();
+        // What another player in the room draws: the same `Walk`, no
+        // `Corrected` (they never get one).
+        let mut seen = room();
+        seen.apply(
+            ServerMsg::Walk {
+                id: ANA,
+                path: path.clone(),
+            },
+            0.0,
+        );
+        let mut w = room();
+        walk(&mut w, &path, 0.0);
+        biggest_frame_jump(&mut w, 0.0, 400.0);
+        // 400 ms into the 5-tile walk, a forged click on a bench is refused.
+        w.apply(
+            ServerMsg::Corrected {
+                pos: tile(15, 10),
+                seq: 0,
+            },
+            400.0,
+        );
+        // Ask before `tick` settles the finished walk at its end.
+        for now in [400.0, 700.0, 1100.0, 2000.0] {
+            assert!(close(pos(&w, now), pos(&seen, now)), "at {now} ms");
+        }
+        let speed = TILES_PER_SEC / 60.0 + 1e-9;
+        assert!(biggest_frame_jump(&mut w, 400.0, 2000.0) <= speed);
+        assert!(close(pos(&w, 2000.0), Point::from(tile(15, 10))));
+        assert_eq!(w.your_dest(), Some(tile(15, 10)));
+    }
+
+    /// A refused key step: you walk back to the server's tile from where
+    /// you are drawn, at walking speed, never jumping.
+    #[test]
+    fn corrected_step_walks_you_back() {
+        let mut w = room();
+        w.predict(vec![tile(11, 10)], 0.0);
+        // 150 ms in, drawn at (10.6, 10): the server says (10, 10).
+        w.apply(
+            ServerMsg::Corrected {
+                pos: tile(10, 10),
+                seq: 1,
+            },
+            150.0,
+        );
+        assert!(close(pos(&w, 150.0), Point { x: 10.6, y: 10.0 }), "no jump");
+        assert_eq!(w.your_dest(), Some(tile(10, 10)));
+        assert_eq!(
+            w.your_tile(150.0),
+            Some(tile(10, 10)),
+            "as the server counts"
+        );
+        let speed = TILES_PER_SEC / 60.0 + 1e-9;
+        assert!(biggest_frame_jump(&mut w, 150.0, 1000.0) <= speed);
+        // 0.6 tiles back take 150 ms.
+        assert!(close(pos(&w, 300.0), Point { x: 10.0, y: 10.0 }));
+        assert_eq!(w.your_walk_end(), f64::NEG_INFINITY, "standing again");
+    }
+
+    /// Far off the server's position (out of sync): snap there at once.
     #[test]
     fn corrected_snaps_you_to_the_server_position() {
         let mut w = room();
@@ -731,7 +849,7 @@ mod tests {
         assert_eq!(w.your_dest(), Some(tile(10, 11)));
     }
 
-    /// A refused step: stand at the server's tile; the predicted answer
+    /// A refused step: go back to the server's tile; the predicted answer
     /// that might still come is not kept any more.
     #[test]
     fn corrected_drops_your_prediction() {
@@ -745,9 +863,14 @@ mod tests {
             },
             300.0,
         );
-        assert!(close(pos(&w, 300.0), Point { x: 11.0, y: 10.0 }));
+        assert!(close(pos(&w, 300.0), Point { x: 11.2, y: 10.0 }), "no jump");
+        assert!(close(pos(&w, 350.0), Point { x: 11.0, y: 10.0 }));
         assert_eq!(w.your_dest(), Some(tile(11, 10)));
-        assert_eq!(w.your_walk_end(), f64::NEG_INFINITY);
+        assert!((w.your_walk_end() - 350.0).abs() < 1e-9);
+        // The old guess no longer matches: the step's `Walk`, if it comes,
+        // is followed as the server's path, not kept.
+        walk(&mut w, &[tile(12, 10)], 400.0);
+        assert_eq!(w.your_dest(), Some(tile(12, 10)));
     }
 
     #[test]
