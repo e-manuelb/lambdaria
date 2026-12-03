@@ -1,7 +1,8 @@
 # Staging stack on the server VM, in /opt/lambdaria. The deploy workflow
-# copies this file and the Caddyfile there, writes IMAGE_TAG (the commit SHA)
-# to /opt/lambdaria/.env and runs `docker compose pull && docker compose up -d`.
-# See docs/deploy.md.
+# uploads this file, the Caddyfile and the origin certificate, installs them
+# with install.sh (only if Caddy accepts them), writes IMAGE_TAG (the commit
+# SHA) to /opt/lambdaria/.env, runs `docker compose pull && docker compose
+# up -d` and reloads Caddy. See docs/deploy.md.
 name: lambdaria
 
 services:
@@ -24,9 +25,11 @@ services:
       - "80:80"
       - "443:443"
     volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      # Cloudflare Origin CA certificate and key, written by the deploy.
-      - ./certs:/etc/caddy/certs:ro
+      # caddy/ holds the Caddyfile and certs/ (the Cloudflare Origin CA
+      # certificate and key). A directory mount, not single files:
+      # install.sh replaces the files by renaming, and a directory mount sees
+      # the new files on reload, while a file mount would keep the old one.
+      - ./caddy:/etc/caddy:ro
       - caddy_data:/data
       - caddy_config:/config
 

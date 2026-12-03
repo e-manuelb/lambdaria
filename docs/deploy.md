@@ -68,9 +68,24 @@ Paste the whole output line as the secret's value.
 3. Save the certificate as `STAGING_ORIGIN_CERT` and the private key as
    `STAGING_ORIGIN_KEY`. Cloudflare shows the key only once.
 
-Each deploy writes them to `/opt/lambdaria/certs/` (directory mode 700, files
-mode 600), then reloads Caddy so it picks up any change. To replace them,
-update the two secrets and re-run the latest deploy.
+### Rotating the certificate (or changing the Caddyfile)
+
+Update the two secrets and re-run the latest deploy. Each deploy:
+
+1. uploads the certificate, the key, `compose.yml` and the `Caddyfile` to
+   `/opt/lambdaria/.incoming/` (directory mode 700, PEM files mode 600);
+2. runs `install.sh`, which asks Caddy to load the new `Caddyfile` with the
+   new certificate and key in a throwaway container (`caddy validate`, no
+   network);
+3. only if Caddy accepts them, moves the files into place (`mv` on the same
+   filesystem), then restarts the stack with `docker compose up -d` and
+   reloads Caddy, with no downtime.
+
+If the certificate and key don't match, either file is not valid PEM, or the
+`Caddyfile` has an error, the deploy fails at "Validate and install the
+configuration" with Caddy's error message (never the file contents).
+Nothing in place changes, `.incoming/` is removed, and the running Caddy keeps
+serving the previous certificate. Fix the secrets and re-run the deploy.
 
 ## DNS records (Cloudflare, zone `lambdaria.dev`)
 
@@ -90,9 +105,15 @@ expose the account name.
 
 | File | Written by |
 |---|---|
-| `compose.yml`, `Caddyfile` | each deploy, copied from `deploy/staging/` |
+| `compose.yml` | each deploy, from `deploy/staging/`, after validation |
+| `caddy/Caddyfile` | each deploy, from `deploy/staging/`, after validation; `caddy/` is mounted at `/etc/caddy` |
+| `caddy/certs/origin.pem`, `caddy/certs/origin-key.pem` | each deploy, from the secrets, after validation (directory mode 700, files mode 600) |
+| `install.sh` | each deploy, from `deploy/staging/` |
 | `.env` | each deploy: `IMAGE_TAG=<commit SHA>` |
-| `certs/origin.pem`, `certs/origin-key.pem` | each deploy, from the secrets |
+
+`.incoming/` exists only during a deploy. Before this layout, the
+`Caddyfile` and `certs/` sat directly in `/opt/lambdaria`; the first deploy
+with `install.sh` removes them.
 
 Unused images older than 14 days are pruned after each deploy; newer ones stay
 on the VM for a fast rollback.
