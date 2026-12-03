@@ -98,11 +98,21 @@ async fn send(client: &mut Client, msg: ClientMsg) {
     client.send(Message::text(encode(&msg))).await.unwrap();
 }
 
-/// Checks that nothing is waiting for this client: a ping sent now must be
-/// answered before any other message.
+/// Water, where no walk can end.
+const WATER: TilePos = TilePos { x: 5, y: 27 };
+
+/// Checks that the room has nothing waiting for this client. A refused
+/// `MoveTo` goes through the same room and outbox as every other room
+/// message, so its `Corrected` must be the next thing to arrive. (A ping
+/// would not do: the connection answers it directly, so a `Pong` can
+/// overtake messages still on their way from the room.)
 async fn assert_nothing_pending(client: &mut Client) {
-    send(client, ClientMsg::Ping { nonce: 77 }).await;
-    assert_eq!(next_msg(client).await, ServerMsg::Pong { nonce: 77 });
+    send(client, ClientMsg::MoveTo { to: WATER }).await;
+    let next = next_msg(client).await;
+    assert!(
+        matches!(next, ServerMsg::Corrected { .. }),
+        "pending: {next:?}"
+    );
 }
 
 #[tokio::test]
@@ -159,7 +169,7 @@ async fn blocked_destination_is_corrected() {
     let mut b = join(addr).await;
     next_msg(&mut a.client).await; // Joined (b)
 
-    for to in [pos(5, 27), pos(19, 10), pos(500, 500), pos(u16::MAX, 0)] {
+    for to in [WATER, pos(19, 10), pos(500, 500), pos(u16::MAX, 0)] {
         send(&mut a.client, ClientMsg::MoveTo { to }).await;
         assert_eq!(
             next_msg(&mut a.client).await,
@@ -250,7 +260,7 @@ async fn teleport_step_is_corrected() {
         }
     );
     // A later refused MoveTo reports the last step handled.
-    send(&mut a.client, ClientMsg::MoveTo { to: pos(5, 27) }).await;
+    send(&mut a.client, ClientMsg::MoveTo { to: WATER }).await;
     assert_eq!(
         next_msg(&mut a.client).await,
         ServerMsg::Corrected {
@@ -270,23 +280,26 @@ async fn rate_limit_drops_then_closes() {
     let mut a = join(addr).await;
 
     // 100 refused steps in one burst: each one the server handles gets a
-    // `Corrected`, so counting them counts what got through.
+    // `Corrected`, so counting them counts what got through. Read until the
+    // server has been quiet for 300 ms. (The close only comes on a new
+    // message, so waiting can't trigger it.)
     let teleport = pos(a.pos.x + 2, a.pos.y);
     for seq in 1..=100 {
         send(&mut a.client, ClientMsg::Step { to: teleport, seq }).await;
     }
-    send(&mut a.client, ClientMsg::Ping { nonce: 1 }).await;
     let mut answered = 0;
-    loop {
-        match next_msg(&mut a.client).await {
-            ServerMsg::Corrected { .. } => answered += 1,
-            ServerMsg::Pong { nonce: 1 } => break,
+    while let Ok(frame) = tokio::time::timeout(Duration::from_millis(300), a.client.next()).await {
+        let Some(Ok(Message::Text(text))) = frame else {
+            panic!("expected a text frame, got {frame:?}");
+        };
+        match decode::<ServerMsg>(&text) {
+            Ok(ServerMsg::Corrected { .. }) => answered += 1,
             other => panic!("unexpected {other:?}"),
         }
     }
     assert!(
-        (10..=12).contains(&answered),
-        "the bucket lets about 10 through, got {answered}"
+        (10..=20).contains(&answered),
+        "the bucket lets 10 through, plus what refills while the burst is sent; got {answered}"
     );
 
     // Keep flooding: the server closes the connection with 1008.
