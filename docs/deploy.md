@@ -35,7 +35,7 @@ Names only; the owner sets the values in the repository settings
 |---|---|---|
 | `CLOUDFLARE_API_TOKEN` | client job | API token with Workers Scripts Edit (plus Pages Edit, and DNS Edit and Zone Read on `lambdaria.dev`) |
 | `CLOUDFLARE_ACCOUNT_ID` | client job | Cloudflare account ID |
-| `STAGING_SSH_HOST` | server job | address of the server VM |
+| `STAGING_SSH_HOST` | server job | public IP of the server VM (an IP, not a DNS name: secrets are masked in logs, but an IP resolved from a name would not be) |
 | `STAGING_SSH_USER` | server job | `deploy` |
 | `STAGING_SSH_KEY` | server job | private SSH key of the `deploy` user |
 | `STAGING_SSH_KNOWN_HOSTS` | server job | the VM's SSH host key line, so the job connects with `StrictHostKeyChecking=yes` |
@@ -69,7 +69,8 @@ Paste the whole output line as the secret's value.
    `STAGING_ORIGIN_KEY`. Cloudflare shows the key only once.
 
 Each deploy writes them to `/opt/lambdaria/certs/` (directory mode 700, files
-mode 600). To replace them, update the two secrets and run a deploy.
+mode 600), then reloads Caddy so it picks up any change. To replace them,
+update the two secrets and re-run the latest deploy.
 
 ## DNS records (Cloudflare, zone `lambdaria.dev`)
 

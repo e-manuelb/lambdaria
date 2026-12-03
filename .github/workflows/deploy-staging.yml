@@ -9,7 +9,8 @@ on:
     types: [completed]
     branches: [main]
 
-# One deploy at a time, in order; a running deploy is never cancelled.
+# One deploy at a time; a running deploy is never cancelled. (A newer run
+# waiting in the queue replaces an older waiting one.)
 concurrency:
   group: deploy-staging
   cancel-in-progress: false
@@ -135,6 +136,10 @@ jobs:
             && docker compose pull --quiet \
             && docker compose up -d --remove-orphans; \
             status=\$?; docker logout ghcr.io >/dev/null; exit \$status" <<< "$GITHUB_TOKEN"
+          # `up -d` does not recreate Caddy when only the mounted Caddyfile or
+          # certificate changed, so reload it; `--force` reloads even an
+          # unchanged config, which re-reads the certificate files. No downtime.
+          ssh staging 'cd /opt/lambdaria && docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile --force'
           # Unused images older than 14 days; recent ones stay for a fast rollback.
           ssh staging 'docker image prune --all --force --filter "until=336h" >/dev/null'
 
