@@ -16,3 +16,10 @@ repository = "https://github.com/e-manuelb/lambdaria"
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+
+# The browser client ships as WebAssembly, where download size matters more
+# than the last bit of speed: optimize its own code for size ("s"). Only
+# this crate; the server and the dependencies keep the default release
+# settings. With M1 Task 7 this keeps the .wasm under the M1 size budget.
+[profile.release.package.lambdaria-client]
+opt-level = "s"

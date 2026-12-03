@@ -21,6 +21,8 @@
         background: #1d1a24;
         color: #fff3c4;
         font-family: system-ui, sans-serif;
+        /* No pull-to-refresh or scroll chaining while playing. */
+        overscroll-behavior: none;
       }
       /* The canvas fills the window; src/scene.rs sizes its pixels to the
          device and scales the art by a whole number. */
@@ -31,6 +33,13 @@
         height: 100%;
         display: block;
         image-rendering: pixelated;
+        /* Taps and drags on the game never scroll or zoom the page
+           (src/scene.rs handles them); pinch zoom elsewhere still works. */
+        touch-action: none;
+        user-select: none;
+        -webkit-user-select: none;
+        -webkit-touch-callout: none;
+        -webkit-tap-highlight-color: transparent;
       }
       header {
         position: fixed;

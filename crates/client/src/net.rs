@@ -4,9 +4,11 @@
 //!
 //! The decisions live in [`Session`], plain Rust with no browser APIs, so
 //! they are unit-tested on the host. The `browser` module wires them to a
-//! real `WebSocket`.
+//! real `WebSocket`, and its [`Link`] sends your moves.
 
-use lambdaria_shared::protocol::{DecodeError, ErrorCode, PROTOCOL_VERSION, ServerMsg, decode};
+use lambdaria_shared::protocol::{
+    ClientMsg, DecodeError, ErrorCode, PROTOCOL_VERSION, ServerMsg, decode, encode,
+};
 
 /// Close code the server sends when the client speaks another protocol
 /// version (see `crates/server/src/ws.rs`).
@@ -83,6 +85,12 @@ impl Session {
         &self.status
     }
 
+    /// The frame to send for `msg` (a move), or `None` while not connected:
+    /// a move the server never gets must not be walked locally either.
+    pub fn frame(&self, msg: &ClientMsg) -> Option<String> {
+        matches!(self.status, ConnStatus::Connected { .. }).then(|| encode(msg))
+    }
+
     /// Handles one text frame from the server.
     pub fn on_text(&mut self, text: &str) -> Action {
         match decode::<ServerMsg>(text) {
@@ -143,7 +151,7 @@ impl Default for Session {
     }
 }
 
-pub use browser::connect;
+pub use browser::{Link, connect};
 
 /// The real WebSocket, driven by [`Session`].
 mod browser {
@@ -196,9 +204,34 @@ mod browser {
     // checked at run time instead of compile time.
     type Shared = Rc<RefCell<Conn>>;
 
+    /// A handle to send moves on the current connection, across reconnects.
+    #[derive(Clone)]
+    pub struct Link(Shared);
+
+    impl Link {
+        /// Sends a move. Returns whether it went out: `false` while
+        /// disconnected, so the caller does not predict a move the server
+        /// never sees.
+        pub fn send(&self, msg: &ClientMsg) -> bool {
+            // `try_borrow` instead of `borrow`: if this ever ran inside a
+            // socket callback, it would skip the move instead of panicking.
+            let Ok(conn) = self.0.try_borrow() else {
+                return false;
+            };
+            match (conn.session.frame(msg), &conn.socket) {
+                (Some(frame), Some(socket)) => socket.ws.send_with_str(&frame).is_ok(),
+                _ => false,
+            }
+        }
+    }
+
     /// Opens the connection and keeps it alive, reporting every status
     /// change through `set_status` and every room message to `on_room`.
-    pub fn connect(set_status: WriteSignal<ConnStatus>, on_room: impl Fn(ServerMsg) + 'static) {
+    /// The returned [`Link`] sends moves.
+    pub fn connect(
+        set_status: WriteSignal<ConnStatus>,
+        on_room: impl Fn(ServerMsg) + 'static,
+    ) -> Link {
         let conn = Rc::new(RefCell::new(Conn {
             session: Session::new(),
             on_room: Rc::new(on_room),
@@ -206,7 +239,8 @@ mod browser {
             ping: None,
             nonce: 0,
         }));
-        open(conn, set_status);
+        open(Rc::clone(&conn), set_status);
+        Link(conn)
     }
 
     fn open(conn: Shared, set_status: WriteSignal<ConnStatus>) {
@@ -430,6 +464,27 @@ mod tests {
         assert_eq!(session.take_room_msgs(), vec![left, walk]);
         assert!(session.take_room_msgs().is_empty(), "taken once");
         assert_eq!(session.status(), &ConnStatus::Connected { protocol: 1 });
+    }
+
+    #[test]
+    fn moves_are_framed_only_when_connected() {
+        use lambdaria_shared::protocol::{ClientMsg, TilePos, decode};
+
+        let mut session = Session::new();
+        let step = ClientMsg::Step {
+            to: TilePos { x: 3, y: 4 },
+            seq: 7,
+        };
+        assert_eq!(session.frame(&step), None, "still connecting");
+        session.on_text(&hello());
+        let frame = session.frame(&step).expect("connected");
+        assert_eq!(decode::<ClientMsg>(&frame), Ok(step.clone()));
+        let move_to = ClientMsg::MoveTo {
+            to: TilePos { x: 9, y: 9 },
+        };
+        assert!(session.frame(&move_to).is_some());
+        session.on_close(1006);
+        assert_eq!(session.frame(&step), None, "offline");
     }
 
     #[test]
