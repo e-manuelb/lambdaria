@@ -1,0 +1,83 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# A newer push to the same branch or pull request cancels the older run, to
+# save Actions minutes.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  TRUNK_VERSION: v0.22.2
+  # sha256 of trunk-x86_64-unknown-linux-gnu.tar.gz from the release above.
+  TRUNK_SHA256: 26fca8a9952e46cd7d8b8b9a2e2c1786c090fc14b8e10b6678ab4d0f9f1a385f
+
+jobs:
+  ci:
+    name: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Installs the toolchain pinned in rust-toolchain.toml, with rustfmt,
+      # clippy and the wasm32-unknown-unknown target.
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install
+          rustup show active-toolchain
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Format
+        run: cargo fmt --check
+
+      - name: Clippy
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Clippy (client on wasm32)
+        run: cargo clippy -p lambdaria-client --target wasm32-unknown-unknown -- -D warnings
+
+      - name: Test
+        run: cargo test --workspace
+
+      # lambdaria-shared runs on both server and browser, so it must not
+      # depend on runtime- or browser-specific crates.
+      - name: Shared crate purity
+        run: |
+          if cargo tree -p lambdaria-shared -e normal | grep -E "tokio|sqlx|axum|web-sys|js-sys|leptos"; then
+            echo "::error::lambdaria-shared depends on a runtime- or browser-specific crate (listed above)"
+            exit 1
+          fi
+
+      - name: Install trunk
+        run: |
+          curl -fsSL -o trunk.tar.gz \
+            "https://github.com/trunk-rs/trunk/releases/download/${TRUNK_VERSION}/trunk-x86_64-unknown-linux-gnu.tar.gz"
+          echo "${TRUNK_SHA256}  trunk.tar.gz" | sha256sum --check
+          tar -xzf trunk.tar.gz -C "$HOME/.cargo/bin" trunk
+          rm trunk.tar.gz
+          trunk --version
+
+      - name: Build client (release)
+        working-directory: crates/client
+        run: trunk build --release
+
+      - name: Report .wasm size
+        working-directory: crates/client
+        run: |
+          {
+            echo "### Client .wasm size"
+            echo '```'
+            ls -l dist/*.wasm
+            echo "gzip -9: $(gzip -9c dist/*.wasm | wc -c) bytes"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
