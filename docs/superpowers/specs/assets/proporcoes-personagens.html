@@ -1,0 +1,1371 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><title>Lambdaria · três proporções</title>
+<style>
+body{margin:0;background:#12141a;color:#e8e6e1;font:15px/1.5 system-ui,sans-serif}
+main{max-width:1600px;margin:0 auto;padding:24px 20px 60px}
+h1{font-size:24px;margin:0 0 4px} h2{font-size:19px;margin:34px 0 2px;color:#f2c14a} .sub{color:#a9a6a0;margin:0 0 12px}
+.par{display:grid;grid-template-columns:1.15fr 1fr;gap:16px;align-items:start}
+.col{background:#1b1e26;border:2px solid #2a2e39;border-radius:12px;overflow:hidden}
+.col b{display:block;padding:8px 14px;font-size:13px;letter-spacing:.05em;color:#a9a6a0}
+canvas{display:block;width:100%;height:auto;image-rendering:pixelated}
+.op{display:flex;gap:10px;flex-wrap:wrap;margin-top:26px}
+.option{border:2px solid #2a2e39;background:#1b1e26;border-radius:10px;padding:10px 14px;cursor:pointer}
+.option.selected{border-color:#f2c14a}
+</style></head><body><main>
+<h1>Três proporções para os personagens</h1>
+<p class="sub">Cenário em 32×32 (o que você aprovou). Agora todos os personagens cabem em cerca de um bloco, com rosto simples de pontinhos, como nos RPGs clássicos: nada de olho grande e boca desenhada. Só a proporção vem das referências; o desenho é nosso.</p>
+<h2>A · Compacto</h2><p class="sub"><b>Proporção parecida com:</b> Pokémon de Game Boy Advance e Zelda: The Minish Cap. Cabeça redonda e corpo pequeno, olhos de pontinho com brilho e bochecha. O mais "fofo" e o mais legível de longe.</p>
+<div class="par"><div class="col"><b>NA CENA</b><canvas id="cena-compacto"></canvas></div>
+<div class="col"><b>DE PERTO (cada coluna clara = 1 bloco de 32 px)</b><canvas id="vit-compacto"></canvas></div></div>
+<h2>B · Esguio</h2><p class="sub"><b>Proporção parecida com:</b> Stardew Valley e Harvest Moon. Corpo mais alto e fino, cabeça menor, olhos de traço. O mais adulto dos três.</p>
+<div class="par"><div class="col"><b>NA CENA</b><canvas id="cena-esguio"></canvas></div>
+<div class="col"><b>DE PERTO (cada coluna clara = 1 bloco de 32 px)</b><canvas id="vit-esguio"></canvas></div></div>
+<h2>C · Clássico 16 bits</h2><p class="sub"><b>Proporção parecida com:</b> Chrono Trigger e Final Fantasy VI (sprites de mapa). Meio-termo, com mais sombra no cabelo e na roupa e olhos de traço.</p>
+<div class="par"><div class="col"><b>NA CENA</b><canvas id="cena-classico"></canvas></div>
+<div class="col"><b>DE PERTO (cada coluna clara = 1 bloco de 32 px)</b><canvas id="vit-classico"></canvas></div></div>
+<div class="op">
+<div class="option" data-choice="A" onclick="toggleSelect(this)">A · Compacto</div>
+<div class="option" data-choice="B" onclick="toggleSelect(this)">B · Esguio</div>
+<div class="option" data-choice="C" onclick="toggleSelect(this)">C · Clássico 16 bits</div>
+<div class="option" data-choice="nenhum" onclick="toggleSelect(this)">Nenhum ainda</div>
+</div>
+</main>
+<canvas id="meio" style="display:none"></canvas><canvas id="x32" style="display:none"></canvas>
+<script>window.DADOS = {"jvm":{"paleta":{"chao":"#dcc29a","parede":"#efe2c8","telhado":"#9a4a2e","natureza":"#3e5f2c","natureza2":"#b3ad5c","agua":"#5a9fb0","metal":"#6e5a4a","acento":"#c8312a"},"mapa":["BRRKKRRRRRRRRRRRRKKRRRRRRRRRRRRRRKKRRRRRRRRRRRRKKRRB","BRRKKRRRRRRRRRRRRKKRRRRRRRRRRRRRRKKRRRRRRRRRRRRKKRRB","BBBBBjBBBBBBjBBBBBBBBBBBBBBBBBBBBBBBBBBjBBBBBBjBBBBB","B_______________Bt_BmtmgmtttmgmtB_tB_ttttttttttttttB","B_XXXXXX_XXXXXX_Bt_BLqqqqqqqqqqLB_tB_m_mm_g_mm_m_gmB","B_XXXXXX_XXXXXX_Bt_BqqtqqqqqqtqqB_tB_t__t____t__t__B","B_______________jt_BqqqqqqqqqqqqB_tj_______________B","B_______________Bt_BLqqqqqqqqqqLB_tB_______________B","B_xxx_xxxxx_xxx_Bt_BqqqqqqqqqqqqB_tB_______________B","B_______________Bt_BBjBBBDDBBBjBB_tB__mgm__mgm__mgmB","B_______________j__________________j__mmm__mmm__mmmB","B_yy_yy_yy_yy_y_B__________________B_______________B","B_______________B_tt____________tt_B_t___________t_B","B_______________B_mm____________mm_B_______________B","B__________________________________________________B","B__________________________________________________B","B_e___yxy_____e_B__ee__e___e__ee___B________b______B","B_______________B__________________B_______________B","BBBBjBBBBjBBBBjBBBBBBBBBGGGBBBBBBBBBBjBBBBjBBBBjBBBB","~...,f.......f.,...Lsssss--sssssL....,f.......f.,..~","~..T...T..,T...T....sssss--sssss,...T...T..,T...T..~","~....,..........,...sssss--sssss......,..........,.~","~~~~~~~~~~~~~~~~~~~~~~~~~||~~~~~~~~~~~~~~~~~~~~~~~~~","~w~~~~w~~~~w~~~~w~~~~w~~~||~~~~w~~~~w~~~~w~~~~w~~~~~","~Y.T..f..T..f..T..f..T.L.--.L.Y..f,.Y..f..Y..f..Y.T~","~T.....,..b.......,......--..,..........b.........Y~","~T,.=====================--=====================..Y~","~Y..==..r..r..r..r..r..hh--...,..........,....==..T~","~T.,==.+::::::::::::::+WJ--Y.ccccccccccccccc.T==..Y~","~T..==.+::::::::::::::+..--....,..........,...==..Y~","~Y..==.+::::::::::::::+..--T.ccccccc.ccccccc..==,.T~","~T..==.hhhhh.HHHHH.hhhhh.--.....,..........,..==..Y~","~T..==.hhhhh.HHHHH.hhhhh.--Y.ccccccc.ccccccc.Y==.,Y~","~Y..==fWJWJWcWJWJWcWJWJWf--......,............==..T~","~T..==,WWDWW.WWDWW.WWDWW.--T,ccccccc.ccccccc..==..Y~","~T..=====================--=====================..Y~","~Y.f...,L..f....b.,....L.--.L,....b....f,..L....f.T~","~aaaaaaaaaaaaaaaaaaaaaaaappaaaaaaaaaaaaaaaaaaaaaaaa~","~~w~~~~~~w~~~~~~w~~~~~~w~pp~~~w~~~~~~w~~~~~~w~~~~~~~","wwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwwww"],"legenda":{"~":"agua","w":{"tipo":"agua","var":1},".":"grama",",":{"tipo":"grama","var":2},"f":"flor","a":{"tipo":"areia","var":1},"=":{"tipo":"caminho","cor":"#b5704c"},"-":{"tipo":"caminho","var":1,"cor":"#c98f63"},"s":{"tipo":"pedra","var":1},":":{"tipo":"areia","var":1,"cor":"#7a4a2c"},"|":"ponte","p":{"tipo":"madeira","var":1},"r":{"tipo":"mesa","cor":"#8a5a34"},"b":{"tipo":"mesa","var":1},"+":{"tipo":"cerca","base":"grama"},"c":{"tipo":"arbusto","var":1},"T":"arvore","Y":{"tipo":"arvore","var":2},"L":"lampiao","h":"telhado","H":{"tipo":"telhado","var":1},"W":"parede","J":{"tipo":"janela","var":1},"D":"porta","R":{"tipo":"telhado","var":2},"K":{"tipo":"parede","var":1,"cor":"#5c2f22"},"B":{"tipo":"parede","var":1,"cor":"#94492f"},"j":{"tipo":"janela","var":2},"G":{"tipo":"portao","abre":"jvm-golem"},"_":{"tipo":"chao","cor":"#a8917a"},"q":{"tipo":"tapete","cor":"#7a2e26"},"Q":{"tipo":"maquina","cor":"#6b5244"},"t":{"tipo":"tubo","cor":"#b0803a"},"m":{"tipo":"maquina"},"g":{"tipo":"maquina","var":1},"X":{"tipo":"caixa","var":1,"cor":"#8a6a4c"},"x":{"tipo":"caixa","cor":"#c49a6c"},"y":{"tipo":"caixa","var":2,"cor":"#d9773a"},"e":{"tipo":"caixa","var":1,"cor":"#6a8a5a"},"u":{"tipo":"tubo","cor":"#7d8a8f"}},"npcs":[{"x":19,"y":36,"look":{"skin":"#c98d62","hair":"#3a2418","shirt":"#e8d7b5","pants":"#5a3a24","hat":"#d9b45a"},"dir":"down","nome":"Seu Torquato Fornalha"},{"x":7,"y":36,"look":{"skin":"#8a5a3c","hair":"#1b1410","shirt":"#b5402e","pants":"#3a2a20","cabelo":"longo","vestido":true},"dir":"down","nome":"Dona Firmina das Sacas"},{"x":3,"y":30,"look":{"skin":"#e8c4a0","hair":"#c9c4ba","shirt":"#4a6a3a","pants":"#2c2a26","glasses":true,"beard":"#d8d2c8"},"dir":"right","nome":"Mestre Nonato Torra"},{"x":12,"y":27,"look":{"skin":"#b97a52","hair":"#5a2e1a","shirt":"#d9773a","pants":"#3a3028","coque":true},"dir":"down","nome":"Engenheira Zulmira Válvula"},{"x":34,"y":25,"look":{"skin":"#6e4630","hair":"#14100c","shirt":"#2f6a7a","pants":"#2a2418","hat":"#e8d7b5"},"dir":"down","nome":"Seu Benedito Peneira"},{"x":48,"y":30,"look":{"skin":"#d9a07a","hair":"#8a3a1c","shirt":"#7a3a6a","pants":"#2a2a35","cabelo":"longo","glasses":"#5a2e1a"},"dir":"left","nome":"Dona Celeste Esteira"},{"x":36,"y":33,"look":{"skin":"#a8724c","hair":"#2a1d16","shirt":"#c8a03a","pants":"#3a2a1c","hat":"#7a4a2c","beard":true},"dir":"down","nome":"Seu Joaquim Balança"},{"x":11,"y":15,"look":{"skin":"#c98d62","hair":"#4a2e1c","shirt":"#3f7a8a","pants":"#2a3a42","hat":"#e0a052"},"dir":"right","nome":"Seu Tonho Rastelo"},{"x":20,"y":14,"look":{"skin":"#e8c4a0","hair":"#2a1d16","shirt":"#9a3a2a","pants":"#2a2622","glasses":"#e0a052"},"dir":"down","nome":"Engenheira Dalva Manômetro"},{"x":31,"y":14,"look":{"skin":"#7a4c34","hair":"#1b1410","shirt":"#5a6a8a","pants":"#2c2c36","coque":true,"glasses":true},"dir":"down","nome":"Seu Licínio Telégrafo"},{"x":40,"y":15,"look":{"skin":"#b97a52","hair":"#6a6a6a","shirt":"#6a5a3a","pants":"#3a3a3a","hat":"#c8553d","beard":"#6a6a6a"},"dir":"left","nome":"Seu Tomé do Almoxarifado"},{"x":43,"y":7,"look":{"skin":"#d9a07a","hair":"#3a2418","shirt":"#5a9a4a","pants":"#2a3a2a","cabelo":"longo"},"dir":"down","nome":"Dona Amélia"},{"x":29,"y":11,"look":{"skin":"#e0b48c","hair":"#e8c86a","shirt":"#e07a3a","pants":"#2a2a35","glasses":true},"dir":"down","nome":"Seu Vicente Caldeira"},{"x":22,"y":11,"look":{"skin":"#a8724c","hair":"#2a1d16","shirt":"#8a5ad0","pants":"#2a2440","cabelo":"careca","beard":"#2a1d16"},"dir":"down","nome":"Nádia Barqueira"},{"x":27,"y":36,"look":{"skin":"#8a5a3c","hair":"#2a1d16","shirt":"#e8d7b5","pants":"#7a4a2c","coque":true,"vestido":true},"dir":"left","nome":"Dona Arábica"},{"x":23,"y":15,"look":{"skin":"#c98d62","hair":"#c9c4ba","shirt":"#2f4a6a","pants":"#22262e","hat":"#2f4a6a","glasses":true},"dir":"down","nome":"Seu Classloader"},{"x":8,"y":9,"look":{"skin":"#b97a52","hair":"#2a1d16","shirt":"#e0a052","pants":"#3f7a8a","hat":"#e0a052"},"dir":"left","nome":"Equipe do GC"}]},"porto":{"paleta":{"agua":"#1c3a68","chao":"#9a8566","parede":"#3d4a66","metal":"#5c6a86","madeira":"#6e4b33","natureza":"#2b5048","acento":"#f2a23a","fundo":"#0a1426"},"mapa":["~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~","~~.VV.,..~~~~wwww~~~~~wwww~~~~~wwww~~~~++++++++~","~,LRRL.tttttb~~~~~~~~~~~~~~~~~~~~~~~~~~+L::::L+~","~..UU..ttttt.~~~~~~~~~~~.TTTTTTTTTTT.~~+::::::+~","w.,RR..WJDJW.~~~wwww~~~~LTTTTTTTTTTTLw~+::::::+~","~..UU...,--..~~~~~~~~~~~.SJSJSDSJSJS.~~+::::::+~","~b.RR....--.L~~~~~~~~~~~.,..x...x...,~~+L::::L+~","~..UU....--..w~~~~~wwww~.......,..CA.ww+++::+++w","~.:::::::--:.::L:::L:::L..,.......EB.~~~~~||~~~~","~.:::::::----------------------------=====||~~~~","~L:::::::--:.:::::::::::...,.........~~~ww||~~~~","~........--,.~~~~~~~~~~~.........,...~~~~~~~~~~~","~.....,..--..~~~~~~~~~~~L...,.......L~~~~~~~~~~~","w,ABEC.L.--.,~~~wwww~~HHH||HHH||HHH||w~~~~~wwww~","~.CEBA.,.--..~~~~~~~~~HEH||HAH||HAH||~~~~~~~~~~~","~.,......--..~~~~~~~~~HCH||HCH||HAH||~~~~~~~o~~~","~.......,--..w~~~~~wwwHBH||HBH||HCH||wwww~~~~~ww","~TTTTTTT.--..~~~~~~~~~HhH||HhH||HhH||~~~~~~~~~~~","~TTTTTTT.--.Kkkk~~~~~~HHH||HHH||HHH||~~~~~~~~~~~","~SJSDSJS.--.Kwwww~~~~~www||~~~||www||~~~wwww~~~~","~........--.K~~~~~~~~~~~~Lc~~~Lc~~~Lc~~~~~~~~~~~","~b...,.L.--..~~HHHHHHHHHHr~~~~r~~~~r~~~~~~~~~~~~","w........--,.~HABCEACHhhHwwww~~~~~wwww~~~~~wwww~","~.....,..--..~HECABEBHhhH~~~~~~~~~~~~~~~~~~~~~~~","~,.......--.,~~HHHHHHHHHH~~~~~~~~~~~~~~~~~~~~~~~","~ttttttt.--..============L~~wHHHHHHHHHHHH~~~~~ww","~ttttttt.--..~~~~~~~~~~~~r~~HhhHEACBAEBCH~~~~~~~","~WJWDWJW,--..~~~~~~~~~~~~~~~HhhHBCAEBACEH~~~~~~~","~b.,...L.--..wwww~~~~~wwww~~~HHHHHHHHHHHHwww~~~~","~b.......--.L~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~","~..m,.m..--..~~~~~~o~~~~~~~~~~~~~~~~~~~~~~~~~~~~","w.AC.....--..~~~wwww~~~~~wwww~~~~~wwww~~~~~owww~","~LBE.,...--.L~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~","+++L++++++L+++~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~"],"legenda":{"~":"agua","w":{"tipo":"agua","var":1},"r":{"tipo":"agua","cor":"#24467a"},".":"pedra",",":{"tipo":"pedra","var":1},":":{"tipo":"pedra","var":2},"-":{"tipo":"caminho","var":1},"=":"madeira","|":{"tipo":"madeira","var":1},"W":{"tipo":"parede","var":1},"S":{"tipo":"parede","var":2},"t":"telhado","T":{"tipo":"telhado","var":2},"J":{"tipo":"janela","cor":"#f5c66a"},"D":"porta","H":{"tipo":"parede","var":2,"cor":"#6a2e2e"},"h":{"tipo":"janela","cor":"#f5c66a"},"A":{"tipo":"caixa","var":1,"cor":"#c8553d"},"B":{"tipo":"caixa","var":1,"cor":"#2f8a8f"},"C":{"tipo":"caixa","var":1,"cor":"#d9a03a"},"E":{"tipo":"caixa","var":1,"cor":"#4a6ab4"},"c":"caixa","R":{"tipo":"parede","cor":"#b8443a"},"U":{"tipo":"parede","cor":"#e6e1d6"},"V":{"tipo":"vidro","var":1},"K":{"tipo":"tubo","cor":"#d9a03a"},"k":{"tipo":"tubo","cor":"#d9a03a","base":"agua"},"M":{"tipo":"maquina","cor":"#b8862e"},"x":{"tipo":"maquina","var":1},"+":{"tipo":"cerca","var":2,"base":"pedra"},"L":"lampiao","b":"arbusto","m":{"tipo":"mesa","var":1},"o":{"tipo":"lampiao","cor":"#c8443a","base":"agua"}},"npcs":[{"x":11,"y":22,"look":{"skin":"#b97a52","hair":"#3a2a20","shirt":"#d9a03a","pants":"#2c3a55","hat":"#c8553d","beard":"#3a2a20"},"dir":"down","nome":"Seu Bento Estiva"},{"x":6,"y":9,"look":{"skin":"#e8c4a0","hair":"#e6e6ea","shirt":"#e8c23a","pants":"#2a3348","cabelo":"longo","glasses":true},"dir":"down","nome":"Dona Lúmen"},{"x":30,"y":8,"look":{"skin":"#8a5a3c","hair":"#1b1b1b","shirt":"#2f4f8a","pants":"#1e2436","hat":"#f2f2f2","beard":"#d0d0d0"},"dir":"down","nome":"Mestre Berço"},{"x":11,"y":30,"look":{"skin":"#d9a07a","hair":"#5a2e1a","shirt":"#2f8a8f","pants":"#2a2a35","coque":true},"dir":"left","nome":"Marina"},{"x":23,"y":25,"look":{"gato":true,"cor":"#2a2a33"},"dir":"left","nome":"Gato"}]}};</script>
+<script>// Atlas RPG v2 — desenho procedural (sem imagens): tiles por paleta da região, personagens por "look",
+// marcadores "!"/"?", retrato para o editor e pixel art dos chefes. Tudo em 16×16 px por tile.
+// Global: Tiles.
+const Tiles = (() => {
+  const T = 16;
+  const TIPOS = ['grama', 'chao', 'caminho', 'areia', 'agua', 'ponte', 'madeira', 'pedra', 'parede', 'telhado', 'porta', 'janela',
+    'arvore', 'arbusto', 'flor', 'cerca', 'lampiao', 'placa', 'estante', 'mesa', 'caixa', 'maquina', 'tubo', 'vidro', 'tapete',
+    'escada', 'portao', 'vazio'];
+  // Contrato + placa (decisão: placa também é sólida, para não andar por cima dela).
+  const SOLIDOS = new Set(['agua', 'parede', 'telhado', 'janela', 'arvore', 'arbusto', 'cerca', 'lampiao', 'estante', 'mesa', 'caixa',
+    'maquina', 'tubo', 'vidro', 'vazio', 'portao', 'placa']);
+  // Objetos desenhados por cima de um piso (o motor escolhe o piso pelos vizinhos).
+  const OBJETOS = new Set(['arvore', 'arbusto', 'cerca', 'lampiao', 'placa', 'estante', 'mesa', 'caixa', 'maquina', 'tubo', 'portao', 'escada']);
+  const INTERNOS = new Set(['estante', 'mesa', 'caixa', 'maquina', 'tubo', 'escada', 'tapete']);
+  const PISOS = ['grama', 'chao', 'caminho', 'areia', 'pedra', 'madeira', 'tapete'];
+  const ANIMADOS = new Set(['agua', 'lampiao', 'maquina']);
+
+  // ---------- cores ----------
+  const hx = c => { c = String(c || '#000').replace('#', ''); if (c.length === 3) c = c.split('').map(k => k + k).join(''); const n = parseInt(c, 16) || 0; return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
+  const toHex = a => '#' + a.map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
+  const mix = (a, b, t) => { const A = hx(a), B = hx(b); return toHex(A.map((v, i) => v + (B[i] - v) * t)); };
+  const shade = (c, k) => k >= 0 ? mix(c, '#ffffff', k) : mix(c, '#000000', -k);
+  const lum = c => { const [r, g, b] = hx(c); return (0.299 * r + 0.587 * g + 0.114 * b) / 255; };
+
+  const cachePal = new WeakMap();
+  function paleta(p) {
+    p = p || {};
+    if (cachePal.has(p)) return cachePal.get(p);
+    const sombra = p.sombra || '#1d1a24';
+    const natureza = p.natureza || '#2f7a3e';
+    const chao = p.chao || '#d8c8a0';
+    const metal = p.metal || '#5a6070';
+    const acento = p.acento || '#e8574f';
+    const telhado = p.telhado || '#8a4a3a';
+    const o = {
+      sombra, natureza, chao, metal, acento, telhado,
+      luz: p.luz || '#fff3c4',
+      fundo: p.fundo || shade(natureza, -0.35),
+      natureza2: p.natureza2 || shade(natureza, 0.4),
+      chao2: p.chao2 || shade(chao, -0.12),
+      parede: p.parede || '#e8e0d0',
+      agua: p.agua || '#4fb0e0',
+      madeira: p.madeira || '#9c6a3c',
+    };
+    o.parede2 = p.parede2 || shade(o.parede, -0.16);
+    o.telhado2 = p.telhado2 || mix(telhado, acento, 0.55);
+    o.telhado3 = p.telhado3 || shade(metal, -0.25);
+    o.grama = p.grama || o.natureza2;
+    o.caminho = p.caminho || chao;
+    o.areia = p.areia || mix(chao, '#f2d890', 0.55);
+    cachePal.set(p, o);
+    return o;
+  }
+
+  // ---------- utilidades ----------
+  const R = (c, x, y, w, h, col) => { c.fillStyle = col; c.fillRect(x, y, w, h); };
+  const hash = (x, y, s = 0) => { let h = (x * 374761393 + y * 668265263 + s * 2147483647) | 0; h = (h ^ (h >>> 13)) * 1274126177 | 0; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+  const solido = t => SOLIDOS.has(t);
+
+  // viz(dx, dy) -> tipo do vizinho (ou null fora do mapa)
+  function tile(c, tipo, v, X, Y, pal, viz, extra) {
+    pal = paleta(pal);
+    viz = viz || (() => null);
+    extra = extra || {};
+    v = +v || 0;
+    const x = Math.round(X / T), y = Math.round(Y / T);
+    const h = hash(x, y);
+    const cor = extra.cor;
+    const fn = DESENHO[tipo] || DESENHO.chao;
+    fn(c, X, Y, pal, v, h, viz, cor, extra, x, y);
+  }
+
+  const DESENHO = {
+    vazio(c, X, Y, p) { R(c, X, Y, T, T, p.fundo); },
+    grama(c, X, Y, p, v, h, viz, cor) {
+      const g = cor || p.grama, g2 = shade(g, -0.1), g3 = shade(g, 0.12);
+      R(c, X, Y, T, T, v === 1 ? shade(g, -0.05) : g);
+      const n = v === 2 ? 6 : 3;
+      for (let i = 0; i < n; i++) {
+        const a = hash(X, Y, i + 1), b = hash(Y, X, i + 7);
+        const px = Math.floor(a * 14) + 1, py = Math.floor(b * 13) + 1;
+        R(c, X + px, Y + py, 1, 2, g2); if (a > 0.5) R(c, X + px + 1, Y + py + 1, 1, 1, g2);
+      }
+      if (h > 0.8) R(c, X + Math.floor(h * 12) + 2, Y + 5, 1, 1, g3);
+    },
+    chao(c, X, Y, p, v, h, viz, cor) {
+      const a = cor || p.chao, b = p.chao2;
+      R(c, X, Y, T, T, a);
+      if (v === 1) { // tábuas
+        for (let i = 0; i < T; i += 4) R(c, X, Y + i, T, 1, b);
+        R(c, X + ((Math.floor(Y / T) % 2) ? 5 : 11), Y, 1, T, b);
+      } else if (v === 2) { // liso com pintas
+        if (h > 0.3) R(c, X + Math.floor(h * 13) + 1, Y + Math.floor(h * 31 % 13) + 1, 2, 1, b);
+      } else { // ladrilhos
+        R(c, X, Y + T - 1, T, 1, b); R(c, X + T - 1, Y, 1, T, b);
+        R(c, X + 1, Y + 1, 3, 1, shade(a, 0.1));
+      }
+    },
+    caminho(c, X, Y, p, v, h, viz, cor) {
+      const a = cor || p.caminho, b = shade(a, -0.1), e = shade(a, -0.18);
+      R(c, X, Y, T, T, a);
+      if (v === 1) { // tijolinho
+        for (let r = 0; r < 4; r++) { R(c, X, Y + r * 4 + 3, T, 1, b); R(c, X + ((r % 2) ? 3 : 10), Y + r * 4, 1, 3, b); }
+      } else {
+        if (h > 0.5) R(c, X + 2, Y + 3, 4, 3, b); else R(c, X + 9, Y + 9, 5, 3, b);
+        if (h > 0.75) R(c, X + 11, Y + 2, 2, 2, b);
+      }
+      // borda com a grama
+      const ne = t => t && !['caminho', 'ponte', 'pedra', 'chao', 'porta', 'portao', 'escada', 'madeira', 'tapete', 'areia'].includes(t) && !SOLIDOS.has(t);
+      if (ne(viz(0, -1))) R(c, X, Y, T, 1, e);
+      if (ne(viz(0, 1))) R(c, X, Y + T - 1, T, 1, e);
+      if (ne(viz(-1, 0))) R(c, X, Y, 1, T, e);
+      if (ne(viz(1, 0))) R(c, X + T - 1, Y, 1, T, e);
+    },
+    areia(c, X, Y, p, v, h, viz, cor) {
+      const a = cor || p.areia, b = shade(a, -0.1), d = shade(a, 0.15);
+      R(c, X, Y, T, T, a);
+      for (let i = 0; i < 4; i++) { const q = hash(X + i, Y - i, 3); R(c, X + Math.floor(q * 15), Y + Math.floor(hash(Y, X, i) * 15), 1, 1, i % 2 ? b : d); }
+      if (v === 1) { R(c, X + 3, Y + 6, 5, 1, b); R(c, X + 8, Y + 11, 5, 1, b); }
+    },
+    pedra(c, X, Y, p, v, h, viz, cor) {
+      const a = cor || mix(p.parede2, p.metal, 0.35), b = shade(a, -0.18), l = shade(a, 0.14);
+      R(c, X, Y, T, T, b);
+      const off = (Math.floor(Y / T) % 2) * 4;
+      if (v === 2) { R(c, X + 1, Y + 1, 14, 14, a); R(c, X + 1, Y + 1, 14, 1, l); return; }
+      for (let r = 0; r < 2; r++) for (let k = -1; k < 2; k++) {
+        const sx = X + k * 8 + off + (r ? 4 : 0), sy = Y + r * 8;
+        const x0 = Math.max(X, sx + 1), x1 = Math.min(X + T, sx + 8);
+        if (x1 > x0) { R(c, x0, sy + 1, x1 - x0, 6, v === 1 ? shade(a, (hash(sx, sy) - 0.5) * 0.12) : a); R(c, x0, sy + 1, x1 - x0, 1, l); }
+      }
+    },
+    madeira(c, X, Y, p, v, h, viz, cor) {
+      const a = cor || p.madeira, b = shade(a, -0.2), l = shade(a, 0.1);
+      R(c, X, Y, T, T, a);
+      if (v === 1) { for (let i = 0; i < T; i += 4) R(c, X + i, Y, 1, T, b); }
+      else { for (let i = 0; i < T; i += 4) R(c, X, Y + i, T, 1, b); R(c, X + (h > 0.5 ? 4 : 11), Y + 1, 1, 3, b); R(c, X + (h > 0.5 ? 9 : 2), Y + 9, 1, 3, b); }
+      R(c, X + 2, Y + 1, 3, 1, l);
+    },
+    agua(c, X, Y, p, v, h, viz, cor) {
+      const a = cor || p.agua, b = shade(a, 0.35), d = shade(a, -0.15);
+      R(c, X, Y, T, T, v === 1 ? d : a);
+      R(c, X + Math.floor(h * 9), Y + 4, 4, 1, b);
+      R(c, X + Math.floor(hash(Y, X) * 8) + 3, Y + 11, 5, 1, b);
+      const terra = t => t && t !== 'agua' && t !== 'ponte';
+      const borda = shade(a, -0.3), espuma = shade(a, 0.55);
+      if (terra(viz(0, -1))) { R(c, X, Y, T, 3, borda); R(c, X, Y + 3, T, 1, espuma); }
+      if (terra(viz(-1, 0))) { R(c, X, Y, 2, T, borda); R(c, X + 2, Y, 1, T, espuma); }
+      if (terra(viz(1, 0))) { R(c, X + T - 2, Y, 2, T, borda); R(c, X + T - 3, Y, 1, T, espuma); }
+      if (terra(viz(0, 1))) { R(c, X, Y + T - 1, T, 1, espuma); }
+    },
+    ponte(c, X, Y, p, v, h, viz, cor) {
+      const a = cor || p.madeira, b = shade(a, -0.25), l = shade(a, 0.12);
+      R(c, X, Y, T, T, p.agua);
+      const horiz = (viz(-1, 0) === 'ponte' || viz(1, 0) === 'ponte') && !(viz(0, -1) === 'ponte' || viz(0, 1) === 'ponte');
+      if (horiz) {
+        R(c, X, Y + 2, T, 12, a);
+        for (let i = 0; i < T; i += 4) R(c, X + i, Y + 2, 1, 12, b);
+        R(c, X, Y + 1, T, 2, b); R(c, X, Y + 13, T, 2, b); R(c, X, Y + 3, T, 1, l);
+      } else {
+        R(c, X + 2, Y, 12, T, a);
+        for (let i = 0; i < T; i += 4) R(c, X + 2, Y + i, 12, 1, b);
+        R(c, X + 1, Y, 2, T, b); R(c, X + 13, Y, 2, T, b); R(c, X + 3, Y, 1, T, l);
+      }
+    },
+    tapete(c, X, Y, p, v, h, viz, cor) {
+      const a = cor || p.acento, b = shade(a, -0.25), l = shade(a, 0.35);
+      R(c, X, Y, T, T, a);
+      const ne = t => t !== 'tapete';
+      if (ne(viz(0, -1))) R(c, X, Y, T, 2, b);
+      if (ne(viz(0, 1))) R(c, X, Y + T - 2, T, 2, b);
+      if (ne(viz(-1, 0))) R(c, X, Y, 2, T, b);
+      if (ne(viz(1, 0))) R(c, X + T - 2, Y, 2, T, b);
+      if (v !== 2) { R(c, X + 6, Y + 6, 4, 4, l); R(c, X + 7, Y + 5, 2, 6, l); R(c, X + 5, Y + 7, 6, 2, l); }
+    },
+    escada(c, X, Y, p, v, h, viz, cor) {
+      const a = cor || p.parede2, b = shade(a, -0.3), l = shade(a, 0.2);
+      R(c, X, Y, T, T, b);
+      for (let i = 0; i < 4; i++) { R(c, X + 1, Y + i * 4, 14, 3, a); R(c, X + 1, Y + i * 4, 14, 1, l); }
+    },
+    parede(c, X, Y, p, v, h, viz, cor) {
+      const a = cor || (v === 2 ? p.metal : p.parede), b = v === 2 ? shade(a, -0.22) : (cor ? shade(a, -0.16) : p.parede2), s = p.sombra;
+      R(c, X, Y, T, T, a);
+      if (v === 1) { // tijolos
+        for (let r = 0; r < 4; r++) { R(c, X, Y + r * 4 + 3, T, 1, b); R(c, X + ((r % 2) ? 4 : 11), Y + r * 4, 1, 3, b); }
+      } else if (v === 2) { // painéis
+        R(c, X + 1, Y + 1, 14, 1, shade(a, 0.15)); R(c, X + 7, Y, 1, T, b); R(c, X + 3, Y + 6, 2, 1, shade(a, 0.25)); R(c, X + 10, Y + 6, 2, 1, shade(a, 0.25));
+      }
+      const fora = t => !['parede', 'porta', 'janela', 'telhado', 'vidro'].includes(t);
+      if (fora(viz(0, 1))) { R(c, X, Y + T - 3, T, 3, b); R(c, X, Y + T - 1, T, 1, s); }
+      if (fora(viz(-1, 0))) R(c, X, Y, 2, T, s);
+      if (fora(viz(1, 0))) R(c, X + T - 2, Y, 2, T, s);
+    },
+    telhado(c, X, Y, p, v, h, viz, cor) {
+      const a = cor || [p.telhado, p.telhado2, p.telhado3][v] || p.telhado, b = shade(a, -0.2), l = shade(a, 0.18), s = p.sombra;
+      R(c, X, Y, T, T, a);
+      const y0 = Math.floor(Y / T) % 2 ? 2 : 0;
+      for (let i = 0; i < T; i += 4) R(c, X, Y + i + y0, T, 1, b);
+      for (let i = 0; i < T; i += 4) R(c, X + ((i / 4 + Math.floor(X / T)) % 2 ? 3 : 9), Y + i + y0 + 1, 1, 3, b);
+      const fora = t => t !== 'telhado';
+      if (fora(viz(0, -1))) { R(c, X, Y, T, 2, s); R(c, X, Y + 2, T, 1, l); }
+      if (fora(viz(-1, 0))) R(c, X, Y, 2, T, s);
+      if (fora(viz(1, 0))) R(c, X + T - 2, Y, 2, T, s);
+      if (viz(0, 1) && fora(viz(0, 1)) && !['parede', 'porta', 'janela', 'vidro'].includes(viz(0, 1))) R(c, X, Y + T - 2, T, 2, s);
+      else if (fora(viz(0, 1))) R(c, X, Y + T - 2, T, 2, b);
+    },
+    porta(c, X, Y, p, v, h, viz, cor, ex) {
+      DESENHO.parede(c, X, Y, p, ex.paredeVar || 0, h, viz, ex.paredeCor);
+      const d = cor || p.madeira, s = p.sombra;
+      R(c, X + 3, Y + 1, 10, 15, s);
+      R(c, X + 4, Y + 2, 8, 14, v === 2 ? shade(p.metal, -0.3) : d);
+      if (v === 1) { R(c, X + 5, Y + 3, 6, 4, shade(p.agua, 0.2)); R(c, X + 5, Y + 3, 2, 1, '#ffffff'); }
+      else { R(c, X + 5, Y + 3, 6, 1, shade(d, 0.15)); R(c, X + 5, Y + 9, 6, 1, shade(d, -0.2)); }
+      R(c, X + 10, Y + 9, 1, 2, p.luz);
+      R(c, X + 2, Y + 15, 12, 1, shade(p.chao, -0.25));
+    },
+    janela(c, X, Y, p, v, h, viz, cor, ex) {
+      DESENHO.parede(c, X, Y, p, ex.paredeVar || 0, h, viz, ex.paredeCor);
+      const g = cor || (v === 2 ? shade(p.metal, -0.45) : shade(p.agua, 0.15)), f = shade(p.metal, -0.1);
+      R(c, X + 3, Y + 3, 10, 8, f);
+      R(c, X + 4, Y + 4, 8, 6, g);
+      R(c, X + 4, Y + 4, 3, 2, v === 2 ? shade(g, 0.2) : shade(g, 0.5));
+      if (v === 1) { R(c, X + 7, Y + 4, 1, 6, f); R(c, X + 4, Y + 6, 8, 1, f); }
+      R(c, X + 3, Y + 11, 10, 1, shade(p.parede, -0.3));
+      if (v === 1 && h > 0.4) { R(c, X + 4, Y + 10, 8, 2, p.madeira); R(c, X + 5, Y + 9, 2, 1, p.acento); R(c, X + 9, Y + 9, 2, 1, p.luz); }
+    },
+    vidro(c, X, Y, p, v, h, viz, cor) {
+      const g = cor || mix(p.agua, '#ffffff', 0.35), f = p.metal;
+      R(c, X, Y, T, T, g);
+      R(c, X, Y, T, 1, f); R(c, X, Y + T - 2, T, 2, f);
+      if (viz(-1, 0) !== 'vidro') R(c, X, Y, 1, T, f);
+      if (viz(1, 0) !== 'vidro') R(c, X + T - 1, Y, 1, T, f);
+      R(c, X + 3, Y + 3, 1, 5, '#ffffff'); R(c, X + 5, Y + 2, 1, 3, '#ffffff');
+      if (v === 1) { R(c, X + 5, Y + 7, 6, 6, shade(p.acento, 0.2)); R(c, X + 6, Y + 8, 4, 4, shade(p.acento, 0.5)); }
+    },
+    arvore(c, X, Y, p, v, h, viz, cor) {
+      const n = cor || p.natureza, n2 = shade(n, 0.22), n0 = shade(n, -0.22), tr = shade(p.madeira, -0.25);
+      c.fillStyle = 'rgba(0,0,0,.18)'; c.fillRect(X + 3, Y + 13, 11, 3);
+      if (v === 1) { // pinheiro
+        R(c, X + 7, Y + 12, 2, 4, tr);
+        R(c, X + 6, Y, 4, 3, n); R(c, X + 4, Y + 3, 8, 3, n); R(c, X + 3, Y + 6, 10, 3, n0); R(c, X + 2, Y + 9, 12, 3, n0);
+        R(c, X + 6, Y + 1, 2, 2, n2); R(c, X + 5, Y + 4, 2, 2, n2); R(c, X + 4, Y + 7, 2, 1, n2);
+      } else if (v === 2) { // palmeira / copa alta
+        R(c, X + 7, Y + 5, 2, 11, tr); R(c, X + 7, Y + 8, 2, 1, shade(tr, 0.2)); R(c, X + 7, Y + 12, 2, 1, shade(tr, 0.2));
+        R(c, X + 2, Y + 2, 12, 3, n); R(c, X + 1, Y + 4, 4, 3, n0); R(c, X + 11, Y + 4, 4, 3, n0); R(c, X + 5, Y + 1, 6, 2, n2);
+        R(c, X + 6, Y + 5, 2, 2, p.madeira); R(c, X + 8, Y + 5, 2, 2, shade(p.madeira, -0.1));
+      } else { // copa redonda
+        R(c, X + 6, Y + 11, 4, 5, tr);
+        R(c, X + 3, Y + 1, 10, 11, n); R(c, X + 1, Y + 4, 14, 6, n); R(c, X + 2, Y + 3, 12, 8, n);
+        R(c, X + 2, Y + 9, 12, 2, n0); R(c, X + 4, Y + 11, 8, 1, n0);
+        R(c, X + 4, Y + 3, 4, 3, n2); R(c, X + 9, Y + 6, 3, 2, n2);
+        if (h > 0.7) { R(c, X + 5, Y + 7, 2, 2, p.acento); R(c, X + 10, Y + 3, 1, 1, p.acento); }
+      }
+    },
+    arbusto(c, X, Y, p, v, h, viz, cor) {
+      const n = cor || mix(p.natureza, p.natureza2, 0.25), n2 = shade(n, 0.2), n0 = shade(n, -0.2);
+      c.fillStyle = 'rgba(0,0,0,.16)'; c.fillRect(X + 2, Y + 12, 12, 3);
+      R(c, X + 2, Y + 5, 12, 9, n); R(c, X + 1, Y + 7, 14, 6, n); R(c, X + 4, Y + 4, 8, 2, n);
+      R(c, X + 1, Y + 11, 14, 2, n0); R(c, X + 4, Y + 5, 3, 2, n2); R(c, X + 9, Y + 7, 3, 2, n2);
+      if (v === 1) { R(c, X + 4, Y + 8, 2, 2, p.acento); R(c, X + 10, Y + 10, 2, 2, p.acento); R(c, X + 7, Y + 6, 1, 1, p.luz); }
+      if (v === 2) { R(c, X + 1, Y + 2, 14, 12, n); R(c, X + 1, Y + 2, 14, 1, n2); R(c, X + 1, Y + 12, 14, 2, n0); }
+    },
+    flor(c, X, Y, p, v, h, viz, cor) {
+      DESENHO.grama(c, X, Y, p, 0, h, viz);
+      const cs = cor ? [cor, shade(cor, 0.4), p.luz] : [p.acento, p.luz, '#fbf7ee'];
+      const n = v === 2 ? 6 : 4;
+      for (let i = 0; i < n; i++) {
+        const ox = Math.floor(hash(X, Y, i) * 12) + 1, oy = Math.floor(hash(Y, X, i + 3) * 10) + 2;
+        R(c, X + ox, Y + oy + 2, 1, 2, shade(p.grama, -0.25));
+        R(c, X + ox - (v === 1 ? 1 : 0), Y + oy, v === 1 ? 3 : 2, 2, cs[(i + Math.floor(h * 3)) % 3]);
+      }
+    },
+    cerca(c, X, Y, p, v, h, viz, cor) {
+      const a = cor || (v === 2 ? p.metal : shade(p.madeira, 0.1)), b = shade(a, -0.3);
+      const liga = t => t === 'cerca' || t === 'portao';
+      const L = liga(viz(-1, 0)), Rr = liga(viz(1, 0)), U = liga(viz(0, -1)), D = liga(viz(0, 1));
+      const horiz = L || Rr || !(U || D);
+      if (horiz) {
+        R(c, L ? X : X + 6, Y + 5, (L ? 6 : 0) + (Rr ? 10 : 4), 2, a); R(c, L ? X : X + 6, Y + 10, (L ? 6 : 0) + (Rr ? 10 : 4), 2, a);
+        R(c, L ? X : X + 6, Y + 12, (L ? 6 : 0) + (Rr ? 10 : 4), 1, b);
+      }
+      if (U || D) { R(c, X + 6, U ? Y : Y + 4, 4, (U ? 4 : 0) + (D ? 12 : 8), a); R(c, X + 9, U ? Y : Y + 4, 1, (U ? 4 : 0) + (D ? 12 : 8), b); }
+      R(c, X + 6, Y + 3, 4, 12, a); R(c, X + 6, Y + 3, 4, 1, shade(a, 0.25)); R(c, X + 9, Y + 4, 1, 11, b);
+      if (v === 1) { R(c, X + 7, Y + 1, 2, 2, a); }
+    },
+    lampiao(c, X, Y, p, v, h, viz, cor, ex) {
+      const m = cor || shade(p.metal, -0.2), on = ex.aceso !== false;
+      c.fillStyle = 'rgba(0,0,0,.18)'; c.fillRect(X + 4, Y + 14, 8, 2);
+      R(c, X + 7, Y + 5, 2, 10, m); R(c, X + 5, Y + 14, 6, 2, m);
+      R(c, X + 5, Y + 1, 6, 5, m); R(c, X + 6, Y + 2, 4, 3, on ? p.luz : shade(p.luz, -0.5)); R(c, X + 4, Y, 8, 1, m);
+    },
+    placa(c, X, Y, p, v, h, viz, cor) {
+      const a = cor || p.madeira, l = shade(a, 0.25), d = shade(a, -0.35);
+      c.fillStyle = 'rgba(0,0,0,.18)'; c.fillRect(X + 4, Y + 14, 8, 2);
+      R(c, X + 7, Y + 9, 2, 6, d);
+      R(c, X + 1, Y + 2, 14, 8, d); R(c, X + 2, Y + 3, 12, 6, l);
+      R(c, X + 4, Y + 4, 8, 1, d); R(c, X + 4, Y + 6, 6, 1, d);
+      if (v === 1) R(c, X + 11, Y + 6, 2, 1, p.acento);
+    },
+    estante(c, X, Y, p, v, h, viz, cor) {
+      const a = cor || shade(p.madeira, -0.1), d = shade(a, -0.35);
+      R(c, X + 1, Y, 14, 16, d); R(c, X + 2, Y + 1, 12, 14, a);
+      const cs = [p.acento, p.agua, p.luz, p.natureza, shade(p.acento, -0.3), p.metal];
+      for (let s = 0; s < 3; s++) {
+        R(c, X + 2, Y + 5 + s * 5, 12, 1, d);
+        let bx = X + 3;
+        for (let k = 0; k < 4 && bx < X + 13; k++) { const w = 2 + Math.floor(hash(X + k, Y + s, v) * 2); R(c, bx, Y + 1 + s * 5 + (k % 2), w, 4 - (k % 2), cs[Math.floor(hash(X, Y + s, k) * cs.length)]); bx += w + (hash(X, k, s) > 0.8 ? 1 : 0); }
+      }
+    },
+    mesa(c, X, Y, p, v, h, viz, cor) {
+      const a = cor || p.madeira, d = shade(a, -0.3), l = shade(a, 0.18);
+      c.fillStyle = 'rgba(0,0,0,.18)'; c.fillRect(X + 1, Y + 12, 14, 3);
+      if (v === 1) { // banco de praça
+        R(c, X + 1, Y + 5, 14, 3, a); R(c, X + 1, Y + 9, 14, 2, a); R(c, X + 1, Y + 5, 14, 1, l);
+        R(c, X + 2, Y + 11, 2, 3, d); R(c, X + 12, Y + 11, 2, 3, d); return;
+      }
+      const liga = t => t === 'mesa';
+      R(c, liga(viz(-1, 0)) ? X : X + 1, Y + 4, (liga(viz(-1, 0)) ? 1 : 0) + (liga(viz(1, 0)) ? 15 : 14), 7, a);
+      R(c, liga(viz(-1, 0)) ? X : X + 1, Y + 4, 16, 1, l);
+      R(c, X + 1, Y + 11, 14, 1, d);
+      if (!liga(viz(-1, 0))) R(c, X + 2, Y + 11, 2, 4, d);
+      if (!liga(viz(1, 0))) R(c, X + 12, Y + 11, 2, 4, d);
+      if (v === 2) { R(c, X + 5, Y + 3, 6, 4, shade(p.metal, -0.4)); R(c, X + 6, Y + 4, 4, 2, p.agua); } // monitor
+      else if (h > 0.55) { R(c, X + 4, Y + 5, 5, 3, '#fbf7ee'); R(c, X + 5, Y + 6, 3, 1, shade(p.metal, 0.2)); }
+    },
+    caixa(c, X, Y, p, v, h, viz, cor) {
+      const a = cor || (v === 2 ? p.acento : shade(p.madeira, 0.1)), d = shade(a, -0.35), l = shade(a, 0.2);
+      c.fillStyle = 'rgba(0,0,0,.18)'; c.fillRect(X + 1, Y + 13, 14, 3);
+      R(c, X + 1, Y + 2, 14, 12, d); R(c, X + 2, Y + 3, 12, 10, a); R(c, X + 2, Y + 3, 12, 1, l);
+      if (v === 1) { R(c, X + 2, Y + 7, 12, 2, d); } else { for (let i = 0; i < 10; i++) { R(c, X + 2 + i, Y + 3 + i, 2, 1, d); } }
+    },
+    maquina(c, X, Y, p, v, h, viz, cor) {
+      const a = cor || p.metal, d = shade(a, -0.35), l = shade(a, 0.2);
+      R(c, X + 1, Y, 14, 16, d); R(c, X + 2, Y + 1, 12, 14, a); R(c, X + 2, Y + 1, 12, 1, l);
+      if (v === 1) { R(c, X + 4, Y + 3, 8, 5, shade(a, -0.55)); R(c, X + 5, Y + 4, 4, 1, p.natureza2); R(c, X + 5, Y + 6, 6, 1, p.natureza2); }
+      else for (let r = 0; r < 4; r++) R(c, X + 3, Y + 3 + r * 3, 10, 2, shade(a, -0.5));
+      R(c, X + 3, Y + 13, 10, 1, shade(a, -0.5));
+    },
+    tubo(c, X, Y, p, v, h, viz, cor) {
+      const a = cor || p.metal, d = shade(a, -0.3), l = shade(a, 0.3);
+      const liga = t => t === 'tubo';
+      const horiz = (liga(viz(-1, 0)) || liga(viz(1, 0))) && !(liga(viz(0, -1)) || liga(viz(0, 1)));
+      if (v === 2) { // tubo de vidro (laboratório)
+        const g = mix(p.agua, '#ffffff', 0.3);
+        R(c, X + 3, Y + 1, 10, 14, shade(a, -0.2)); R(c, X + 4, Y + 2, 8, 12, g); R(c, X + 4, Y + 8, 8, 6, p.acento); R(c, X + 5, Y + 3, 1, 4, '#ffffff');
+        R(c, X + 2, Y, 12, 2, a); R(c, X + 2, Y + 14, 12, 2, a); return;
+      }
+      if (horiz) { R(c, X, Y + 5, T, 6, a); R(c, X, Y + 5, T, 1, l); R(c, X, Y + 10, T, 1, d); if (h > 0.6) R(c, X + 6, Y + 4, 3, 8, d); }
+      else { R(c, X + 5, Y, 6, T, a); R(c, X + 5, Y, 1, T, l); R(c, X + 10, Y, 1, T, d); if (h > 0.6) R(c, X + 4, Y + 6, 8, 3, d); }
+    },
+    portao(c, X, Y, p, v, h, viz, cor, ex) {
+      const a = cor || shade(p.metal, -0.1), d = shade(a, -0.35), l = shade(a, 0.3);
+      if (ex.aberto) {
+        R(c, X, Y + 3, 2, 13, a); R(c, X + T - 2, Y + 3, 2, 13, a); R(c, X, Y + 2, 2, 1, l); R(c, X + T - 2, Y + 2, 2, 1, l);
+        return;
+      }
+      R(c, X, Y + 1, T, 2, a); R(c, X, Y + 13, T, 2, a); R(c, X, Y + 1, T, 1, l);
+      for (let i = 1; i < T; i += 3) R(c, X + i, Y + 1, 1, 14, i % 2 ? a : d);
+      R(c, X + 6, Y + 6, 4, 4, p.luz); R(c, X + 7, Y + 7, 2, 2, p.sombra); R(c, X + 7, Y + 9, 2, 1, p.sombra);
+    },
+  };
+
+  // Efeitos animados por quadro (desenhados por cima do mapa pré-renderizado).
+  function animar(c, tipo, X, Y, pal, t, extra) {
+    pal = paleta(pal);
+    if (tipo === 'agua') {
+      const s = Math.floor(t / 400 + hash(X, Y) * 8) % 8;
+      if (s < 3) R(c, X + 3 + s * 3, Y + 7 + (s % 2) * 3, 2, 1, '#ffffff');
+    } else if (tipo === 'lampiao') {
+      if (extra && extra.aceso === false) return;
+      const k = 0.18 + 0.06 * Math.sin(t / 300 + X);
+      c.fillStyle = `rgba(255,236,160,${k.toFixed(3)})`; c.fillRect(X + 2, Y - 2, 12, 10);
+    } else if (tipo === 'maquina') {
+      for (let i = 0; i < 3; i++) {
+        const on = Math.floor(t / 280 + i * 1.7 + hash(X, Y, i) * 5) % 3 === 0;
+        R(c, X + 4 + i * 3, Y + 11, 2, 1, on ? pal.natureza2 : shade(pal.metal, -0.4));
+      }
+    }
+  }
+
+  // ---------- personagens (16×16, 4 direções, passo) ----------
+  const TINTA = '#1d1a24';
+  function personagem(c, X, Y, dir, passo, L) {
+    L = L || {};
+    X = Math.round(X); Y = Math.round(Y);
+    if (L.gato) return gato(c, X, Y, passo, L);
+    const skin = L.skin || '#d9a07a', hair = L.hair || '#2a1d16', shirt = L.shirt || '#4a6fb0', pants = L.pants || '#2a2a35';
+    c.fillStyle = 'rgba(0,0,0,.22)'; c.fillRect(X + 3, Y + 15, 10, 2);
+    const lado = dir === 'left' || dir === 'right';
+    const lg = passo ? 1 : 0;
+    // pernas
+    if (lado) {
+      R(c, X + 6, Y + 12, 2, 3, pants); R(c, X + 8, Y + 12, 2, 3, pants);
+      if (passo) { R(c, X + (dir === 'left' ? 5 : 9), Y + 13, 2, 2, pants); }
+      R(c, X + 6, Y + 15, 4, 1, shade(pants, -0.4));
+    } else {
+      R(c, X + 5, Y + 12, 2, 3 + lg, pants); R(c, X + 9, Y + 12, 2, 4 - lg, pants);
+      R(c, X + 5, Y + 14 + lg, 2, 1, shade(pants, -0.4)); R(c, X + 9, Y + 15 - lg, 2, 1, shade(pants, -0.4));
+    }
+    // tronco e braços
+    if (L.vestido) R(c, X + 4, Y + 11, 8, 3, shirt);
+    R(c, X + 4, Y + 8, 8, 5, shirt); R(c, X + 4, Y + 8, 8, 1, shade(shirt, 0.15));
+    if (lado) { R(c, X + 7, Y + 9, 2, 3 + (passo ? 1 : 0), shade(shirt, -0.15)); R(c, X + 7, Y + 12, 2, 1, skin); }
+    else { R(c, X + 3, Y + 9, 1, 3, shirt); R(c, X + 12, Y + 9, 1, 3, shirt); R(c, X + 3, Y + 12, 1, 1, skin); R(c, X + 12, Y + 12, 1, 1, skin); }
+    // cabeça
+    R(c, X + 4, Y + 2, 8, 7, skin);
+    const longo = L.cabelo === 'longo', careca = L.cabelo === 'careca';
+    if (!careca) R(c, X + 4, Y + 1, 8, 3, hair); else R(c, X + 4, Y + 2, 8, 1, shade(skin, -0.1));
+    if (dir === 'up') { if (!careca) R(c, X + 4, Y + 2, 8, longo ? 8 : 6, hair); }
+    else if (dir === 'left') { if (!careca) R(c, X + 9, Y + 2, 3, longo ? 8 : 5, hair); R(c, X + 5, Y + 5, 1, 1, TINTA); }
+    else if (dir === 'right') { if (!careca) R(c, X + 4, Y + 2, 3, longo ? 8 : 5, hair); R(c, X + 10, Y + 5, 1, 1, TINTA); }
+    else {
+      if (!careca) { R(c, X + 4, Y + 2, 1, longo ? 8 : 4, hair); R(c, X + 11, Y + 2, 1, longo ? 8 : 4, hair); }
+      R(c, X + 6, Y + 5, 1, 1, TINTA); R(c, X + 9, Y + 5, 1, 1, TINTA);
+      R(c, X + 7, Y + 7, 2, 1, shade(skin, -0.2));
+    }
+    if (L.coque && dir !== 'down') R(c, X + 6, Y - 1, 4, 2, hair);
+    else if (L.coque) R(c, X + 6, Y, 4, 1, hair);
+    if (L.beard && dir !== 'up') {
+      const bc = typeof L.beard === 'string' ? L.beard : hair;
+      if (dir === 'down') { R(c, X + 4, Y + 6, 8, 3, bc); R(c, X + 6, Y + 7, 4, 1, shade(skin, -0.2)); }
+      else R(c, X + (dir === 'left' ? 4 : 7), Y + 6, 5, 3, bc);
+    }
+    if (L.glasses && dir !== 'up') {
+      const gc = typeof L.glasses === 'string' ? L.glasses : TINTA;
+      if (dir === 'down') { R(c, X + 5, Y + 4, 6, 1, gc); R(c, X + 5, Y + 5, 2, 1, gc); R(c, X + 9, Y + 5, 2, 1, gc); }
+      else R(c, X + (dir === 'left' ? 4 : 8), Y + 4, 4, 1, gc);
+    }
+    if (L.hat) {
+      R(c, X + 3, Y + 1, 10, 2, L.hat); R(c, X + 4, Y, 8, 1, L.hat);
+      if (dir !== 'up') R(c, X + (dir === 'left' ? 2 : dir === 'right' ? 10 : 4), Y + 3, dir === 'down' ? 8 : 4, 1, shade(L.hat, -0.2));
+    }
+  }
+  function gato(c, X, Y, passo, L) {
+    const a = L.cor || '#3a3546';
+    c.fillStyle = 'rgba(0,0,0,.2)'; c.fillRect(X + 3, Y + 14, 10, 2);
+    R(c, X + 4, Y + 9, 8, 5, a); R(c, X + 3, Y + 6, 6, 5, a); R(c, X + 3, Y + 5, 2, 2, a); R(c, X + 7, Y + 5, 2, 2, a);
+    R(c, X + 4, Y + 8, 1, 1, '#f2d14a'); R(c, X + 7, Y + 8, 1, 1, '#f2d14a');
+    R(c, X + 12, Y + 8 + (passo ? 1 : 0), 2, 4, a);
+  }
+
+  // "!" amarelo (não aprendido) e "?" azul (revisão vencida). X,Y = canto do tile do NPC.
+  function marcador(c, tipo, X, Y, bob) {
+    X = Math.round(X + 5); Y = Math.round(Y - 12 + (bob || 0));
+    const fundo = tipo === '?' ? '#4fb0e0' : '#f2c14a', tinta = TINTA;
+    R(c, X - 1, Y - 1, 8, 11, tinta); R(c, X, Y, 6, 9, fundo); R(c, X + 1, Y, 4, 1, shade(fundo, 0.4));
+    if (tipo === '?') {
+      R(c, X + 1, Y + 1, 4, 1, tinta); R(c, X + 4, Y + 2, 1, 2, tinta); R(c, X + 3, Y + 4, 1, 1, tinta); R(c, X + 2, Y + 5, 1, 1, tinta); R(c, X + 2, Y + 7, 1, 1, tinta);
+    } else {
+      R(c, X + 2, Y + 1, 2, 5, tinta); R(c, X + 2, Y + 7, 2, 1, tinta);
+    }
+    R(c, X + 2, Y + 10, 2, 1, tinta);
+  }
+
+  // Retrato (busto) num <canvas> recebido. O chamador define o tamanho em CSS (image-rendering: pixelated).
+  function retrato(canvas, look) {
+    if (!canvas) return canvas;
+    canvas.width = 16; canvas.height = 16;
+    const c = canvas.getContext('2d');
+    c.imageSmoothingEnabled = false;
+    c.clearRect(0, 0, 16, 16);
+    c.save(); c.translate(0, 3);
+    personagem(c, 0, 0, 'down', 0, look || {});
+    c.restore();
+    return canvas;
+  }
+
+  // Pixel art: spec = { px: ['..aa..', …], cores: { a: '#hex' } } ('.' ou ' ' = transparente).
+  function spriteEm(c, spec, X, Y, escala, filtro) {
+    if (!spec || !Array.isArray(spec.px)) return;
+    const e = escala || 1, cores = spec.cores || {};
+    spec.px.forEach((linha, j) => {
+      for (let i = 0; i < linha.length; i++) {
+        const k = linha[i];
+        if (k === '.' || k === ' ' || !cores[k]) continue;
+        c.fillStyle = filtro ? filtro(cores[k]) : cores[k];
+        c.fillRect(X + i * e, Y + j * e, e, e);
+      }
+    });
+  }
+  function tamanhoSprite(spec) {
+    if (!spec || !Array.isArray(spec.px)) return { w: 0, h: 0 };
+    return { w: Math.max(0, ...spec.px.map(l => l.length)), h: spec.px.length };
+  }
+  function sprite(canvas, spec, escala) {
+    if (!canvas) return canvas;
+    const e = Math.max(1, Math.floor(escala || 1)), t = tamanhoSprite(spec);
+    canvas.width = Math.max(1, t.w * e); canvas.height = Math.max(1, t.h * e);
+    const c = canvas.getContext('2d');
+    c.imageSmoothingEnabled = false;
+    c.clearRect(0, 0, canvas.width, canvas.height);
+    spriteEm(c, spec, 0, 0, e);
+    return canvas;
+  }
+
+  return { T, TIPOS, SOLIDOS, OBJETOS, INTERNOS, PISOS, ANIMADOS, paleta, mix, shade, lum, hash, solido,
+    tile, animar, personagem, marcador, retrato, sprite, spriteEm, tamanhoSprite,
+    precisaBase: t => OBJETOS.has(t) };
+})();
+</script>
+<script>// "Depois": o mesmo estilo do Tiles (pixel art 16x16 por código), com mais detalhe.
+const Plus = (() => {
+  const T = 16, { shade, mix, hash, paleta } = Tiles;
+  const R = (c, x, y, w, h, col) => { c.fillStyle = col; c.fillRect(x, y, w, h); };
+  const TINTA = '#1d1a24';
+  const D = {};
+
+  D.grama = (c, X, Y, p, v, h, viz, cor) => {
+    const g = cor || p.grama;
+    R(c, X, Y, T, T, g);
+    for (let j = 0; j < 4; j++) for (let i = 0; i < 4; i++) {
+      const q = hash(X + i * 4, Y + j * 4, 11);
+      if (q < .2) R(c, X + i * 4, Y + j * 4, 4, 4, shade(g, -.05)); else if (q > .88) R(c, X + i * 4, Y + j * 4, 4, 4, shade(g, .05));
+    }
+    const n = v === 2 ? 6 : 3;
+    for (let i = 0; i < n; i++) {
+      const a = hash(X, Y, i + 1), b = hash(Y, X, i + 7);
+      const px = 1 + Math.floor(a * 12), py = 3 + Math.floor(b * 11);
+      R(c, X + px, Y + py, 1, 2, shade(g, -.2)); R(c, X + px + 1, Y + py - 1, 1, 3, shade(g, -.13)); R(c, X + px + 2, Y + py, 1, 2, shade(g, -.2));
+      R(c, X + px + 1, Y + py - 1, 1, 1, shade(g, .2));
+    }
+    if (h > .9) { const sx = X + 3 + Math.floor(h * 8); R(c, sx, Y + 10, 3, 1, '#8f897c'); R(c, sx, Y + 9, 2, 1, '#cfc8b8'); }
+  };
+  D.flor = (c, X, Y, p, v, h, viz, cor) => {
+    D.grama(c, X, Y, p, 0, h, viz);
+    const cs = cor ? [cor, shade(cor, .4), p.luz || '#fff3c4'] : [p.acento, '#fff3c4', '#f6b6c8'];
+    const n = v === 2 ? 5 : 3;
+    for (let i = 0; i < n; i++) {
+      const ox = 2 + Math.floor(hash(X, Y, i) * 11), oy = 3 + Math.floor(hash(Y, X, i + 3) * 9), k = cs[(i + Math.floor(h * 3)) % 3];
+      R(c, X + ox, Y + oy + 2, 1, 3, shade(p.grama, -.3)); R(c, X + ox + 1, Y + oy + 3, 1, 1, shade(p.grama, -.1));
+      R(c, X + ox - 1, Y + oy, 3, 1, k); R(c, X + ox, Y + oy - 1, 1, 3, k); R(c, X + ox, Y + oy, 1, 1, '#f2d14a');
+    }
+  };
+  D.pedra = (c, X, Y, p, v, h, viz, cor) => {
+    const a = cor || mix(p.parede2, p.metal, .35), j = shade(a, -.34);
+    R(c, X, Y, T, T, j);
+    if (v === 2) {
+      R(c, X + 1, Y + 1, 14, 14, a); R(c, X + 1, Y + 1, 14, 1, shade(a, .16)); R(c, X + 1, Y + 1, 1, 14, shade(a, .08));
+      R(c, X + 2, Y + 14, 13, 1, shade(a, -.14)); R(c, X + 14, Y + 2, 1, 13, shade(a, -.1));
+      if (h > .65) { R(c, X + 4 + Math.floor(h * 6), Y + 6, 3, 1, shade(a, -.14)); R(c, X + 6 + Math.floor(h * 6), Y + 7, 2, 1, shade(a, -.14)); }
+      return;
+    }
+    const off = (Math.floor(Y / T) % 2) * 4;
+    for (let r = 0; r < 2; r++) for (let k = -1; k < 2; k++) {
+      const sx = X + k * 8 + off + (r ? 4 : 0), sy = Y + r * 8, x0 = Math.max(X, sx + 1), x1 = Math.min(X + T, sx + 8);
+      if (x1 - x0 < 1) continue;
+      const tone = shade(a, (hash(sx, sy, 5) - .5) * .18);
+      R(c, x0, sy + 1, x1 - x0, 6, tone);
+      R(c, x0, sy + 1, x1 - x0, 1, shade(tone, .2)); R(c, x0, sy + 6, x1 - x0, 1, shade(tone, -.18));
+      if (x0 === sx + 1) { R(c, x0, sy + 1, 1, 1, j); R(c, x0, sy + 6, 1, 1, j); }
+      if (x1 === sx + 8) { R(c, x1 - 1, sy + 1, 1, 1, j); R(c, x1 - 1, sy + 6, 1, 1, j); }
+      if (v === 1 && hash(sx, sy, 9) > .72) R(c, x0 + 1, sy + 5, 2, 1, mix(tone, p.natureza, .55));
+    }
+  };
+  D.caminho = (c, X, Y, p, v, h, viz, cor, ex) => {
+    Tiles.tile(c, 'caminho', v, X, Y, p, viz, ex);
+    const a = cor || p.caminho;
+    for (let i = 0; i < 4; i++) {
+      const q = hash(X, Y, i + 20), px = Math.floor(q * 14) + 1, py = Math.floor(hash(Y, X, i + 21) * 14) + 1;
+      R(c, X + px, Y + py, 1, 1, i % 2 ? shade(a, .2) : shade(a, -.22));
+    }
+  };
+  D.agua = (c, X, Y, p, v, h, viz, cor, ex, t) => {
+    const a = cor || p.agua, base = v === 1 ? shade(a, -.12) : a;
+    R(c, X, Y, T, T, base);
+    const s = Math.floor(t / 140);
+    for (let i = 0; i < 3; i++) {
+      const ox = (Math.floor(hash(X, Y, i) * 16) + s + i * 5) % 16, oy = 3 + i * 5;
+      R(c, X + ox, Y + oy, Math.min(3, 16 - ox), 1, shade(a, .24)); R(c, X + (ox + 3) % 16, Y + oy + 1, 2, 1, shade(a, -.12));
+    }
+    if (Math.floor(t / 80 + hash(X, Y) * 50) % 50 === 0) R(c, X + Math.floor(h * 12), Y + Math.floor(hash(Y, X) * 12), 2, 1, '#ffffff');
+    const terra = q => q && q !== 'agua' && q !== 'ponte';
+    const esp = shade(a, .62), b = shade(a, -.32), w = Math.sin(t / 520 + X * .31 + Y * .17) > 0 ? 1 : 0;
+    if (terra(viz(0, -1))) { R(c, X, Y, T, 2, b); R(c, X, Y + 2, T, 1 + w, esp); for (let i = 0; i < T; i += 3) if (hash(X + i, Y, 2) > .5) R(c, X + i, Y + 3 + w, 1, 1, esp); }
+    if (terra(viz(-1, 0))) { R(c, X, Y, 2, T, b); R(c, X + 2, Y, 1 + w, T, esp); }
+    if (terra(viz(1, 0))) { R(c, X + T - 2, Y, 2, T, b); R(c, X + T - 3 - w, Y, 1 + w, T, esp); }
+    if (terra(viz(0, 1))) R(c, X, Y + T - 1 - w, T, 1 + w, esp);
+  };
+  D.arvore = (c, X, Y, p, v, h, viz, cor, ex, t) => {
+    const n = cor || p.natureza, hi = shade(n, .32), mid = shade(n, .12), lo = shade(n, -.25), ol = shade(n, -.58), tr = shade(p.madeira, -.15);
+    const sw = Math.round(Math.sin(t / 900 + X * .17 + Y * .11) * .7);
+    c.fillStyle = 'rgba(0,0,0,.22)'; c.fillRect(X + 2, Y + 13, 13, 3); c.fillRect(X + 4, Y + 12, 9, 1);
+    if (v === 1) {
+      R(c, X + 6, Y + 11, 4, 5, ol); R(c, X + 7, Y + 11, 2, 5, tr);
+      const rows = [[6, 10], [5, 11], [4, 12], [5, 11], [3, 13], [2, 14], [3, 13], [1, 15], [1, 15], [2, 14], [3, 13]];
+      rows.forEach(([a0, a1], y) => { R(c, X + a0 - 1 + sw * (y < 5), Y + y, a1 - a0 + 2, 1, ol); R(c, X + a0 + sw * (y < 5), Y + y, a1 - a0, 1, y < 3 ? mid : y > 8 ? lo : n); });
+      R(c, X + 6 + sw, Y + 1, 2, 2, hi); R(c, X + 4 + sw, Y + 4, 2, 1, hi); R(c, X + 3, Y + 7, 2, 1, hi); R(c, X + 2, Y + 9, 3, 1, mid);
+      return;
+    }
+    if (v === 2) {
+      R(c, X + 7, Y + 5, 3, 11, ol); R(c, X + 7, Y + 5, 2, 11, tr);
+      for (let k = 6; k < 15; k += 2) R(c, X + 7, Y + k, 2, 1, shade(tr, .22));
+      const f = (dx, dy, w2) => { R(c, X + dx + sw, Y + dy, w2, 2, ol); R(c, X + dx + sw, Y + dy, w2, 1, mid); };
+      f(1, 4, 6); f(9, 4, 6); f(0, 6, 4); f(12, 6, 4); f(3, 2, 10); f(5, 1, 6);
+      R(c, X + 6 + sw, Y + 1, 2, 1, hi); R(c, X + 6, Y + 5, 2, 2, p.madeira); R(c, X + 9, Y + 5, 2, 2, shade(p.madeira, -.15));
+      return;
+    }
+    R(c, X + 6, Y + 10, 4, 6, ol); R(c, X + 7, Y + 10, 2, 6, tr); R(c, X + 7, Y + 12, 1, 2, shade(tr, .25));
+    const rows = [[5, 11], [3, 13], [2, 14], [1, 15], [1, 15], [1, 15], [1, 15], [1, 15], [2, 14], [2, 14], [4, 12]];
+    rows.forEach(([a0, a1], y) => {
+      R(c, X + a0 - 1 + sw, Y + y, a1 - a0 + 2, 1, ol);
+      R(c, X + a0 + sw, Y + y, a1 - a0, 1, y < 3 ? mid : y > 7 ? lo : n);
+    });
+    R(c, X + 5 + sw, Y - 1, 6, 1, ol);
+    [[4, 2, 3, 2], [6, 1, 2, 1], [3, 4, 2, 2], [9, 3, 2, 1], [10, 5, 2, 2]].forEach(([a, b, w2, h2]) => R(c, X + a + sw, Y + b, w2, h2, hi));
+    for (let i = 0; i < 7; i++) { const q = hash(X, Y, i + 40); R(c, X + 2 + Math.floor(q * 11) + sw, Y + 2 + Math.floor(hash(Y, X, i + 41) * 8), 1, 1, q > .5 ? lo : hi); }
+    if (h > .7) { R(c, X + 5 + sw, Y + 6, 2, 2, p.acento); R(c, X + 5 + sw, Y + 6, 1, 1, shade(p.acento, .5)); R(c, X + 10 + sw, Y + 4, 2, 2, p.acento); }
+  };
+  D.arbusto = (c, X, Y, p, v, h, viz, cor) => {
+    const n = cor || mix(p.natureza, p.natureza2, .25), hi = shade(n, .25), lo = shade(n, -.22), ol = shade(n, -.55);
+    c.fillStyle = 'rgba(0,0,0,.2)'; c.fillRect(X + 2, Y + 13, 12, 3);
+    const rows = [[5, 11], [3, 13], [2, 14], [1, 15], [1, 15], [1, 15], [2, 14], [3, 13]];
+    rows.forEach(([a0, a1], y) => { R(c, X + a0 - 1, Y + 5 + y, a1 - a0 + 2, 1, ol); R(c, X + a0, Y + 5 + y, a1 - a0, 1, y < 2 ? hi : y > 5 ? lo : n); });
+    R(c, X + 5, Y + 4, 6, 1, ol); R(c, X + 4, Y + 6, 3, 1, hi); R(c, X + 9, Y + 7, 2, 1, hi);
+    if (v === 1) { [[4, 9], [10, 10], [7, 7], [12, 8]].forEach(([a, b], i) => { R(c, X + a, Y + b, 2, 2, i % 2 ? p.acento : '#f6b6c8'); R(c, X + a, Y + b, 1, 1, '#fff'); }); }
+  };
+  D.janela = (c, X, Y, p, v, h, viz, cor, ex) => {
+    Tiles.tile(c, 'janela', v, X, Y, p, viz, ex);
+    R(c, X + 4, Y + 4, 1, 6, 'rgba(0,0,0,.12)');
+    R(c, X + 8, Y + 4, 1, 1, 'rgba(255,255,255,.7)'); R(c, X + 9, Y + 5, 1, 1, 'rgba(255,255,255,.5)');
+    R(c, X + 3, Y + 11, 10, 1, shade(p.parede, .15)); R(c, X + 3, Y + 12, 10, 1, 'rgba(0,0,0,.15)');
+  };
+  D.telhado = (c, X, Y, p, v, h, viz, cor, ex) => {
+    Tiles.tile(c, 'telhado', v, X, Y, p, viz, ex);
+    const y0 = Math.floor(Y / T) % 2 ? 2 : 0;
+    for (let i = 1; i < T; i += 4) R(c, X + 2, Y + i + y0, T - 4, 1, 'rgba(255,255,255,.08)');
+    if (h > .82) R(c, X + 3 + Math.floor(h * 8), Y + 6, 2, 1, mix(cor || p.telhado, p.natureza, .5));
+  };
+  D.lampiao = (c, X, Y, p, v, h, viz, cor, ex, t) => {
+    const m = cor || shade(p.metal, -.2);
+    c.fillStyle = 'rgba(0,0,0,.22)'; c.fillRect(X + 4, Y + 14, 9, 2);
+    R(c, X + 6, Y + 5, 4, 10, TINTA); R(c, X + 7, Y + 5, 2, 10, m); R(c, X + 7, Y + 6, 1, 8, shade(m, .3));
+    R(c, X + 5, Y + 13, 6, 3, TINTA); R(c, X + 6, Y + 13, 4, 2, m);
+    R(c, X + 4, Y, 8, 7, TINTA); R(c, X + 5, Y + 1, 6, 5, m);
+    const k = .85 + .15 * Math.sin(t / 140 + X);
+    R(c, X + 6, Y + 2, 4, 3, mix('#ffb84a', '#fff3c4', k)); R(c, X + 6, Y + 2, 1, 1, '#fff');
+    R(c, X + 3, Y - 1, 10, 1, TINTA); R(c, X + 7, Y - 2, 2, 1, TINTA);
+  };
+
+  function tile(c, tipo, v, X, Y, pal, viz, extra, t) {
+    pal = paleta(pal); viz = viz || (() => null); extra = extra || {};
+    const fn = D[tipo];
+    if (!fn) return Tiles.tile(c, tipo, v, X, Y, pal, viz, extra);
+    fn(c, X, Y, pal, +v || 0, hash(Math.round(X / T), Math.round(Y / T)), viz, extra.cor, extra, t || 0);
+  }
+
+  // Personagem: o sprite original + contorno, luz de cima, sombra lateral, passo com balanço e respiração.
+  const cache = new Map();
+  function sprite(dir, passo, L) {
+    const key = dir + passo + JSON.stringify(L);
+    if (cache.has(key)) return cache.get(key);
+    const S = 20, cv = document.createElement('canvas'); cv.width = S; cv.height = S;
+    const c = cv.getContext('2d');
+    c.save(); c.translate(2, 2); Tiles.personagem(c, 0, 0, dir, passo, L); c.restore();
+    const img = c.getImageData(0, 0, S, S), d = img.data;
+    const solid = (x, y) => x >= 0 && y >= 0 && x < S && y < S && d[(y * S + x) * 4 + 3] > 200;
+    const out = new Uint8ClampedArray(d.length);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const i = (y * S + x) * 4;
+      if (solid(x, y)) {
+        let k = 1;
+        if (!solid(x, y - 1)) k = 1.14;
+        if (!solid(x + 1, y) && dir !== 'right') k *= .86;
+        out[i] = Math.min(255, d[i] * k); out[i + 1] = Math.min(255, d[i + 1] * k); out[i + 2] = Math.min(255, d[i + 2] * k); out[i + 3] = 255;
+      } else if (solid(x - 1, y) || solid(x + 1, y) || solid(x, y - 1) || solid(x, y + 1)) {
+        out[i] = 29; out[i + 1] = 26; out[i + 2] = 36; out[i + 3] = 255;
+      }
+    }
+    c.clearRect(0, 0, S, S); c.putImageData(new ImageData(out, S, S), 0, 0);
+    cache.set(key, cv);
+    return cv;
+  }
+  function personagem(c, X, Y, dir, movendo, t, L) {
+    const fase = Math.floor(t / 130) % 4, passo = movendo ? (fase === 1 || fase === 3 ? 1 : 0) : 0;
+    const bob = movendo ? (fase % 2 ? -1 : 0) : (Math.floor(t / 600) % 3 === 0 ? -1 : 0);
+    c.fillStyle = 'rgba(0,0,0,.25)'; c.fillRect(Math.round(X) + 3, Math.round(Y) + 15, 10, 2); c.fillRect(Math.round(X) + 4, Math.round(Y) + 17, 8, 1);
+    const flip = movendo && fase === 3 && (dir === 'up' || dir === 'down');
+    const sp = sprite(dir, passo, L);
+    if (flip) { c.save(); c.translate(Math.round(X) + 16, 0); c.scale(-1, 1); c.drawImage(sp, -2, Math.round(Y) - 2 + bob); c.restore(); }
+    else c.drawImage(sp, Math.round(X) - 2, Math.round(Y) - 2 + bob);
+  }
+  return { tile, personagem };
+})();
+</script>
+<script>// Comparação: A = blocos 16x16 + personagens 16x32 + vida; B = tudo em 32x32 (personagens 32x64).
+(() => {
+  const T = 16, { shade, mix, hash, paleta } = Tiles;
+  const R = (c, x, y, w, h, col) => { c.fillStyle = col; c.fillRect(Math.round(x), Math.round(y), w, h); };
+  const TINTA = '#1d1a24';
+
+  // ---------- mapa ----------
+  function parse(def) {
+    const cel = def.mapa.map(l => [...l].map(ch => {
+      let d = def.legenda[ch]; if (d == null) d = ch === ' ' ? 'vazio' : 'chao';
+      if (typeof d === 'string') d = { tipo: d };
+      return { tipo: d.tipo || 'chao', v: +(d.var || 0), def: d };
+    }));
+    const H = cel.length, W = cel[0].length;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const c = cel[y][x];
+      if (c.tipo === 'porta' || c.tipo === 'janela') {
+        const viz = [[-1, 0], [1, 0], [0, -1], [0, 1]].map(([dx, dy]) => cel[y + dy]?.[x + dx]).find(n => n && n.tipo === 'parede');
+        c.parede = viz ? { v: viz.v, cor: viz.def.cor } : { v: 0 };
+      }
+      if (!Tiles.precisaBase(c.tipo)) continue;
+      if (c.def.base) { c.base = { tipo: c.def.base, v: 0 }; continue; }
+      const cont = {};
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const n = cel[y + dy]?.[x + dx]; if (!n || (!dx && !dy)) continue;
+        const t = n.base ? n.base.tipo : n.tipo; if (!Tiles.PISOS.includes(t)) continue;
+        cont[t] = cont[t] || { n: 0, v: n.base ? n.base.v : n.v, cor: n.base ? n.base.cor : n.def.cor };
+        cont[t].n += (dx && dy) ? 1 : 2;
+      }
+      const m = Object.entries(cont).sort((a, b) => b[1].n - a[1].n)[0];
+      c.base = m ? { tipo: m[0] === 'tapete' ? 'chao' : m[0], v: m[1].v, cor: m[1].cor } : { tipo: 'grama', v: 0 };
+    }
+    return { cel, W, H };
+  }
+  const ALTOS = new Set(['parede', 'janela', 'porta', 'telhado', 'vidro', 'estante', 'maquina']);
+  const PISO_DURO = new Set(['caminho', 'pedra', 'areia', 'madeira', 'chao']);
+
+  // ---------- Scale2x ----------
+  function scale2x(src) {
+    const w = src.width, h = src.height, sd = new Uint32Array(src.getContext('2d').getImageData(0, 0, w, h).data.buffer);
+    const out = new ImageData(w * 2, h * 2), od = new Uint32Array(out.data.buffer), W2 = w * 2;
+    const at = (x, y) => sd[Math.max(0, Math.min(h - 1, y)) * w + Math.max(0, Math.min(w - 1, x))];
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const P = sd[y * w + x], A = at(x, y - 1), B = at(x + 1, y), C = at(x - 1, y), D = at(x, y + 1);
+      const o = y * 2 * W2 + x * 2;
+      od[o] = (C === A && C !== D && A !== B) ? A : P;
+      od[o + 1] = (A === B && A !== C && B !== D) ? B : P;
+      od[o + W2] = (D === C && D !== B && C !== A) ? C : P;
+      od[o + W2 + 1] = (B === D && B !== A && D !== C) ? D : P;
+    }
+    const cv = document.createElement('canvas'); cv.width = W2; cv.height = h * 2; cv.getContext('2d').putImageData(out, 0, 0);
+    return cv;
+  }
+  function contorno(cv, dir) {
+    const S = cv.width, H = cv.height, c = cv.getContext('2d'), img = c.getImageData(0, 0, S, H), d = img.data;
+    const solid = (x, y) => x >= 0 && y >= 0 && x < S && y < H && d[(y * S + x) * 4 + 3] > 200;
+    const out = new Uint8ClampedArray(d.length);
+    for (let y = 0; y < H; y++) for (let x = 0; x < S; x++) {
+      const i = (y * S + x) * 4;
+      if (solid(x, y)) {
+        let k = 1;
+        if (!solid(x, y - 1)) k = 1.15;
+        if (!solid(x + 1, y) && dir !== 'right') k *= .85;
+        out[i] = Math.min(255, d[i] * k); out[i + 1] = Math.min(255, d[i + 1] * k); out[i + 2] = Math.min(255, d[i + 2] * k); out[i + 3] = 255;
+      } else if (solid(x - 1, y) || solid(x + 1, y) || solid(x, y - 1) || solid(x, y + 1)) { out[i] = 29; out[i + 1] = 26; out[i + 2] = 36; out[i + 3] = 255; }
+    }
+    c.putImageData(new ImageData(out, S, H), 0, 0);
+    return cv;
+  }
+
+  // ---------- personagem 16x32 (desenho nativo) ----------
+  function corpo16(c, dir, f, L) {
+    const skin = L.skin || '#d9a07a', hair = L.hair || '#2a1d16', shirt = L.shirt || '#4a6fb0', pants = L.pants || '#2a2a35';
+    const shoe = '#3a2a22', sk2 = shade(skin, -.14), sh2 = shade(shirt, -.2), sh3 = shade(shirt, .14), pa2 = shade(pants, -.25), ha2 = shade(hair, .25), ha0 = shade(hair, -.25);
+    const longo = L.cabelo === 'longo';
+    const lado = dir === 'left' || dir === 'right';
+    const passo = f === 1 ? 1 : f === 3 ? -1 : 0;
+    if (!lado) {
+      // pernas
+      const ly = passo === 1 ? -1 : 0, ry = passo === -1 ? -1 : 0;
+      R(c, 4, 21 + ly, 3, 6, pants); R(c, 9, 21 + ry, 3, 6, pants); R(c, 4, 21, 8, 2, pants);
+      R(c, 6, 21 + ly, 1, 6, pa2); R(c, 11, 21 + ry, 1, 6, pa2);
+      R(c, 4, 27 + ly, 3, 2, shoe); R(c, 9, 27 + ry, 3, 2, shoe); R(c, 4, 27 + ly, 2, 1, shade(shoe, .3)); R(c, 9, 27 + ry, 2, 1, shade(shoe, .3));
+      R(c, 4, 20, 8, 1, '#5a3b25'); R(c, 7, 20, 2, 1, '#c9a24a');
+      // tronco
+      R(c, 3, 13, 10, 8, shirt); R(c, 3, 13, 10, 1, sh3); R(c, 12, 14, 1, 7, sh2); R(c, 5, 17, 2, 1, sh2); R(c, 9, 18, 2, 1, sh2);
+      if (dir === 'down') { R(c, 6, 13, 4, 1, sk2); R(c, 7, 14, 2, 1, sk2); R(c, 8, 15, 1, 1, sh2); R(c, 8, 17, 1, 1, sh2); }
+      // braços
+      const al = passo === -1 ? -1 : 0, ar = passo === 1 ? -1 : 0;
+      R(c, 2, 14 + al, 1, 6, shirt); R(c, 13, 14 + ar, 1, 6, sh2); R(c, 2, 20 + al, 1, 2, skin); R(c, 13, 20 + ar, 1, 2, sk2);
+      // pescoço e cabeça
+      R(c, 6, 12, 4, 1, sk2);
+      R(c, 4, 3, 8, 9, skin); R(c, 3, 5, 10, 5, skin); R(c, 11, 4, 1, 7, sk2);
+      if (dir === 'down') {
+        R(c, 3, 7, 1, 2, sk2); R(c, 12, 7, 1, 2, sk2);
+        R(c, 5, 6, 2, 1, ha0); R(c, 9, 6, 2, 1, ha0);
+        R(c, 6, 7, 1, 2, TINTA); R(c, 9, 7, 1, 2, TINTA); R(c, 6, 7, 1, 1, '#ffffff'); R(c, 9, 7, 1, 1, '#ffffff');
+        R(c, 5, 9, 1, 1, mix(skin, '#e05a5a', .35)); R(c, 10, 9, 1, 1, mix(skin, '#e05a5a', .35));
+        R(c, 7, 9, 2, 1, sk2); R(c, 7, 10, 2, 1, shade(skin, -.3));
+        if (L.glasses) { const g = typeof L.glasses === 'string' ? L.glasses : TINTA; R(c, 5, 7, 3, 1, g); R(c, 8, 7, 3, 1, g); R(c, 5, 8, 1, 1, g); R(c, 7, 8, 1, 1, g); R(c, 8, 8, 1, 1, g); R(c, 10, 8, 1, 1, g); R(c, 6, 8, 1, 1, '#9fd3ff'); R(c, 9, 8, 1, 1, '#9fd3ff'); }
+        if (L.beard) { const b = typeof L.beard === 'string' ? L.beard : hair; R(c, 4, 9, 8, 3, b); R(c, 7, 10, 2, 1, shade(skin, -.3)); R(c, 3, 8, 1, 2, b); R(c, 12, 8, 1, 2, b); }
+        R(c, 3, 1, 10, 4, hair); R(c, 2, 3, 1, longo ? 11 : 5, hair); R(c, 13, 3, 1, longo ? 11 : 5, ha0); R(c, 3, 5, 1, longo ? 8 : 2, hair); R(c, 12, 5, 1, longo ? 8 : 2, ha0);
+        R(c, 4, 5, 3, 1, hair); R(c, 10, 5, 2, 1, hair); R(c, 5, 2, 3, 1, ha2); R(c, 4, 3, 1, 1, ha2); R(c, 9, 2, 1, 2, ha0);
+      } else {
+        R(c, 3, 1, 10, 11, hair); R(c, 2, 3, 1, longo ? 11 : 7, hair); R(c, 13, 3, 1, longo ? 11 : 7, ha0);
+        R(c, 5, 2, 3, 1, ha2); R(c, 6, 4, 1, 6, ha0); R(c, 9, 3, 1, 7, ha0); R(c, 3, 11, 10, 1, longo ? hair : sk2);
+        if (longo) R(c, 4, 12, 8, 3, hair);
+      }
+    } else {
+      const fx = passo; // passada
+      R(c, 6 + fx, 21, 3, 6, pa2); R(c, 7 - fx, 21, 3, 6, pants); R(c, 6, 21, 4, 2, pants);
+      R(c, 5 + fx, 27, 4, 2, shade(shoe, -.1)); R(c, 6 - fx, 27, 4, 2, shoe); R(c, 6 - fx, 27, 3, 1, shade(shoe, .3));
+      R(c, 5, 20, 6, 1, '#5a3b25');
+      R(c, 5, 13, 6, 8, shirt); R(c, 5, 13, 6, 1, sh3); R(c, 10, 14, 1, 7, sh2);
+      R(c, 7 + fx, 14, 2, 6, sh2); R(c, 7 + fx, 20, 2, 2, sk2);
+      R(c, 6, 12, 3, 1, sk2);
+      R(c, 4, 3, 8, 9, skin); R(c, 3, 6, 1, 3, skin);
+      R(c, 4, 6, 2, 1, ha0); R(c, 4, 7, 1, 2, TINTA); R(c, 4, 7, 1, 1, '#ffffff');
+      R(c, 3, 8, 1, 1, sk2); R(c, 4, 10, 2, 1, shade(skin, -.3)); R(c, 5, 9, 1, 1, mix(skin, '#e05a5a', .35));
+      R(c, 9, 7, 2, 2, sk2);
+      if (L.glasses) { const g = typeof L.glasses === 'string' ? L.glasses : TINTA; R(c, 3, 7, 4, 1, g); R(c, 7, 7, 3, 1, g); }
+      if (L.beard) { const b = typeof L.beard === 'string' ? L.beard : hair; R(c, 4, 9, 6, 3, b); }
+      R(c, 3, 1, 10, 4, hair); R(c, 7, 4, 6, 4, hair); R(c, 11, 5, 2, longo ? 10 : 4, hair); R(c, 8, 8, 4, 1, hair);
+      if (longo) R(c, 8, 9, 5, 5, hair);
+      R(c, 5, 2, 3, 1, ha2); R(c, 10, 3, 1, 4, ha0);
+    }
+    if (L.hat) { R(c, 2, 2, 12, 2, L.hat); R(c, 4, 0, 8, 2, L.hat); R(c, 4, 1, 8, 1, shade(L.hat, .2)); }
+  }
+  const cache = new Map();
+  function sprite16(dir, f, L) {
+    const key = '16' + dir + f + JSON.stringify(L); if (cache.has(key)) return cache.get(key);
+    const cv = document.createElement('canvas'); cv.width = 18; cv.height = 34;
+    const c = cv.getContext('2d'); c.save();
+    if (dir === 'right') { c.translate(17, 1); c.scale(-1, 1); } else c.translate(1, 1);
+    corpo16(c, dir === 'right' ? 'left' : dir, f, L); c.restore();
+    contorno(cv, dir); cache.set(key, cv); return cv;
+  }
+  function sprite32(dir, f, L) {
+    const key = '32' + dir + f + JSON.stringify(L); if (cache.has(key)) return cache.get(key);
+    const raw = document.createElement('canvas'); raw.width = 18; raw.height = 34;
+    const r = raw.getContext('2d'); r.save();
+    if (dir === 'right') { r.translate(17, 1); r.scale(-1, 1); } else r.translate(1, 1);
+    corpo16(r, dir === 'right' ? 'left' : dir, f, L); r.restore();
+    const cv = scale2x(raw), c = cv.getContext('2d');
+    const skin = L.skin || '#d9a07a', hair = L.hair || '#2a1d16', shirt = L.shirt || '#4a6fb0';
+    const P = (x, y, w, h, col) => { if (dir === 'right') R(c, 36 - x - w, y, w, h, col); else R(c, x, y, w, h, col); };
+    const ox = 2, oy = 2;
+    if (dir === 'down') {
+      // olhos com íris e brilho, sobrancelhas, nariz, boca com lábio
+      for (const ex of [12, 18]) { P(ox + ex, oy + 14, 2, 4, '#ffffff'); P(ox + ex, oy + 15, 2, 3, L.iris || '#4a3020'); P(ox + ex, oy + 16, 1, 1, TINTA); P(ox + ex + 1, oy + 15, 1, 1, '#ffffff'); }
+      P(ox + 11, oy + 12, 4, 1, shade(hair, -.2)); P(ox + 17, oy + 12, 4, 1, shade(hair, -.2));
+      P(ox + 15, oy + 18, 2, 1, shade(skin, -.2)); P(ox + 14, oy + 21, 4, 1, shade(skin, -.35)); P(ox + 15, oy + 22, 2, 1, mix(skin, '#d0606a', .4));
+      for (let k = 0; k < 4; k++) P(ox + 8 + k * 4, oy + 3 + (k % 2), 1, 5, shade(hair, -.22));
+      for (let k = 0; k < 3; k++) P(ox + 16, oy + 30 + k * 4, 1, 1, shade(shirt, -.35));
+      P(ox + 10, oy + 34, 3, 1, shade(shirt, -.25)); P(ox + 19, oy + 36, 3, 1, shade(shirt, -.25));
+    } else if (dir === 'up') {
+      for (let k = 0; k < 6; k++) P(ox + 7 + k * 3, oy + 4 + (k % 2) * 2, 1, 14, shade(hair, k % 2 ? .18 : -.2));
+      P(ox + 10, oy + 32, 12, 1, shade(shirt, -.2));
+    } else {
+      P(ox + 8, oy + 14, 2, 4, '#ffffff'); P(ox + 8, oy + 15, 2, 3, L.iris || '#4a3020'); P(ox + 8, oy + 16, 1, 1, TINTA);
+      P(ox + 8, oy + 12, 3, 1, shade(hair, -.2)); P(ox + 8, oy + 21, 3, 1, shade(skin, -.35));
+      for (let k = 0; k < 4; k++) P(ox + 14 + k * 3, oy + 5 + (k % 2) * 2, 1, 9, shade(hair, -.22));
+      P(ox + 12, oy + 32, 6, 1, shade(shirt, -.22));
+    }
+    contorno(cv, dir); cache.set(key, cv); return cv;
+  }
+  // ---------- personagem 32 px desenhado nativo (proporção "chibi": cabeça grande, corpo curto) ----------
+  function cabeca(c, x, y, w, h, col) {
+    for (let j = 0; j < h; j++) { const ins = (j === 0 || j === h - 1) ? 3 : (j === 1 || j === h - 2) ? 1 : 0; R(c, x + ins, y + j, w - 2 * ins, 1, col); }
+  }
+  function corpo32(c, dir, f, L) {
+    const skin = L.skin || '#d9a07a', hair = L.hair || '#2a1d16', shirt = L.shirt || '#4a6fb0', pants = L.pants || '#2a2a35';
+    const shoe = L.shoe || '#4a3226', iris = L.iris || '#5a3a24';
+    const sk2 = shade(skin, -.13), sk3 = shade(skin, -.3), sh2 = shade(shirt, -.2), sh3 = shade(shirt, .16), pa2 = shade(pants, -.28), pa3 = shade(pants, .15);
+    const ha0 = shade(hair, -.3), ha2 = shade(hair, .3), blush = mix(skin, '#e8606a', .35), boca = shade(skin, -.42);
+    const longo = L.cabelo === 'longo', careca = L.cabelo === 'careca';
+    const g = L.glasses ? (typeof L.glasses === 'string' ? L.glasses : '#2a2630') : null;
+    const barba = L.beard ? (typeof L.beard === 'string' ? L.beard : hair) : null;
+    const lado = dir === 'left';
+    // passada: f1 perna esquerda à frente, f3 a direita
+    const pe = f === 1 ? 1 : f === 3 ? -1 : 0;
+
+    if (!lado) {
+      // cabelo longo por trás do corpo (de costas, cobre os ombros)
+      if (longo && dir === 'up') { R(c, 6, 18, 20, 13, hair); R(c, 7, 30, 18, 2, ha0); for (let x = 8; x < 25; x += 3) R(c, x, 20, 1, 10, ha0); }
+      if (longo && dir === 'down') { R(c, 4, 10, 4, 20, hair); R(c, 24, 10, 4, 20, ha0); R(c, 5, 28, 2, 2, ha0); R(c, 25, 28, 2, 2, ha0); }
+      // pernas e sapatos
+      const ly = pe === 1 ? 1 : pe === -1 ? -1 : 0, ry = -ly;
+      R(c, 9, 37, 14, 2, pants);
+      R(c, 9, 37, 6, 7 + ly, pants); R(c, 17, 37, 6, 7 + ry, pants);
+      R(c, 9, 37, 1, 7 + ly, pa3); R(c, 14, 39, 1, 5 + ly, pa2); R(c, 17, 39, 1, 5 + ry, pa3); R(c, 22, 37, 1, 7 + ry, pa2);
+      R(c, 8, 44 + ly, 7, 3, shoe); R(c, 17, 44 + ry, 7, 3, shoe);
+      R(c, 9, 44 + ly, 3, 1, shade(shoe, .4)); R(c, 18, 44 + ry, 3, 1, shade(shoe, .4));
+      R(c, 8, 46 + ly, 7, 1, shade(shoe, -.35)); R(c, 17, 46 + ry, 7, 1, shade(shoe, -.35));
+      // braços (atrás do tronco nas laterais), balançando ao contrário das pernas
+      const al = -ly, ar = ly;
+      R(c, 5, 26 + al, 4, 6, shirt); R(c, 5, 26 + al, 4, 1, sh3); R(c, 5, 32 + al, 3, 3, skin); R(c, 5, 34 + al, 3, 1, sk2);
+      R(c, 23, 26 + ar, 4, 6, sh2); R(c, 24, 32 + ar, 3, 3, sk2); R(c, 24, 34 + ar, 3, 1, sk3);
+      // tronco
+      R(c, 9, 25, 14, 1, shirt); R(c, 8, 26, 16, 10, shirt);
+      R(c, 8, 26, 16, 1, sh3); R(c, 8, 27, 1, 8, sh3); R(c, 22, 27, 2, 9, sh2); R(c, 8, 35, 16, 1, sh2);
+      if (dir === 'down') {
+        R(c, 13, 25, 6, 1, sk2); R(c, 14, 26, 4, 1, sk2); R(c, 15, 27, 2, 1, sk2);
+        R(c, 12, 25, 1, 2, sh3); R(c, 19, 25, 1, 2, sh3);
+        R(c, 11, 31, 3, 1, sh2); R(c, 19, 32, 2, 1, sh2); R(c, 16, 29, 1, 1, sh2); R(c, 16, 32, 1, 1, sh2);
+      } else { R(c, 12, 25, 8, 1, sh2); R(c, 16, 28, 1, 6, sh2); R(c, 11, 32, 3, 1, sh2); }
+      R(c, 8, 36, 16, 1, '#3e2a1c'); if (dir === 'down') R(c, 15, 36, 2, 1, '#d8b04a');
+      // pescoço
+      R(c, 13, 23, 6, 2, sk3);
+      if (dir === 'down') {
+        cabeca(c, 5, 3, 22, 21, skin);
+        R(c, 24, 8, 2, 13, sk2); R(c, 8, 22, 16, 1, sk2);
+        R(c, 3, 13, 2, 4, skin); R(c, 3, 14, 1, 2, sk2); R(c, 27, 13, 2, 4, sk2); R(c, 28, 14, 1, 2, sk3);
+        // olhos grandes com brilho
+        for (const ex of [9, 20]) {
+          R(c, ex - 1, 13, 5, 1, '#2a2026'); R(c, ex, 14, 3, 4, iris); R(c, ex + 1, 15, 2, 2, '#1a1418');
+          R(c, ex, 14, 1, 1, '#ffffff'); R(c, ex + 2, 17, 1, 1, shade(iris, .4)); R(c, ex - 1, 14, 1, 1, '#2a2026');
+        }
+        R(c, 7, 18, 3, 1, blush); R(c, 22, 18, 3, 1, blush);
+        R(c, 16, 17, 1, 1, sk2);
+        R(c, 14, 20, 4, 1, boca); R(c, 13, 19, 1, 1, boca); R(c, 18, 19, 1, 1, boca); R(c, 15, 21, 2, 1, mix(skin, '#c0505a', .45));
+        if (barba) { R(c, 6, 18, 2, 4, barba); R(c, 24, 18, 2, 4, barba); R(c, 7, 20, 18, 3, barba); R(c, 9, 23, 14, 1, barba); R(c, 11, 24, 10, 1, shade(barba, -.2)); R(c, 13, 19, 6, 1, barba); R(c, 14, 20, 4, 1, shade(skin, -.5)); }
+        if (g) { for (const ex of [8, 19]) { R(c, ex, 12, 5, 1, g); R(c, ex, 18, 5, 1, g); R(c, ex - 1, 13, 1, 5, g); R(c, ex + 5, 13, 1, 5, g); R(c, ex + 3, 13, 1, 1, 'rgba(255,255,255,.6)'); } R(c, 13, 14, 6, 1, g); }
+        if (!careca && !L.hat) {
+          cabeca(c, 4, 1, 24, 12, hair);
+          R(c, 4, 8, 3, longo ? 6 : 9, hair); R(c, 25, 8, 3, longo ? 6 : 9, ha0); R(c, 4, 16, 2, 1, ha0);
+          const franja = [2, 3, 2, 1, 2, 3, 3, 2, 1, 2, 3, 2, 1, 2, 3, 2, 2, 1];
+          franja.forEach((n, i) => R(c, 7 + i, 12, 1, n, i % 4 === 3 ? ha0 : hair));
+          R(c, 9, 3, 9, 1, ha2); R(c, 8, 4, 2, 2, ha2); R(c, 19, 4, 3, 1, ha2); R(c, 6, 6, 1, 3, ha2);
+          R(c, 14, 5, 1, 6, ha0); R(c, 21, 5, 1, 6, ha0); R(c, 10, 8, 1, 4, ha0);
+          if (L.coque) { cabeca(c, 12, -1, 8, 5, hair); R(c, 14, 0, 3, 1, ha2); }
+        } else if (careca && !L.hat) { R(c, 10, 5, 5, 2, shade(skin, .18)); R(c, 9, 7, 2, 1, shade(skin, .12)); }
+      } else {
+        cabeca(c, 5, 3, 22, 21, skin);
+        R(c, 3, 13, 2, 4, skin); R(c, 27, 13, 2, 4, sk2);
+        if (!careca && !L.hat) {
+          cabeca(c, 4, 1, 24, 22, hair);
+          R(c, 10, 3, 10, 1, ha2); R(c, 8, 4, 3, 2, ha2);
+          for (let x = 7; x < 26; x += 3) R(c, x, 6 + (x % 2), 1, 14, ha0);
+          R(c, 6, 21, 20, 1, ha0);
+          if (!longo) { R(c, 11, 22, 10, 1, sk2); }
+          if (L.coque) { cabeca(c, 12, -1, 8, 5, hair); R(c, 14, 0, 3, 1, ha2); }
+        } else if (careca && !L.hat) { R(c, 10, 5, 5, 2, shade(skin, .18)); R(c, 22, 8, 3, 12, sk2); }
+      }
+      if (L.hat) {
+        cabeca(c, 4, 0, 24, 10, L.hat); R(c, 7, 2, 8, 1, shade(L.hat, .25)); R(c, 15, 1, 2, 9, shade(L.hat, -.15));
+        if (dir === 'down') { R(c, 5, 9, 22, 3, shade(L.hat, -.25)); R(c, 6, 9, 20, 1, shade(L.hat, -.05)); R(c, 4, 12, 3, 4, hair); R(c, 25, 12, 3, 4, ha0); }
+        else { R(c, 4, 10, 24, 12, hair); for (let x = 7; x < 26; x += 3) R(c, x, 11, 1, 9, ha0); R(c, 12, 6, 8, 2, shade(L.hat, -.3)); }
+      }
+    } else {
+      // ---- de perfil, olhando para a esquerda ----
+      const fx = pe * 2;
+      if (longo) { R(c, 17, 10, 10, 20, hair); R(c, 18, 28, 8, 2, ha0); for (let y = 12; y < 28; y += 3) R(c, 24, y, 1, 2, ha0); }
+      // perna de trás, braço de trás
+      R(c, 14 - fx, 37, 5, 7, pa2); R(c, 13 - fx, 44, 7, 3, shade(shoe, -.25));
+      R(c, 18 - fx, 26, 4, 6, sh2); R(c, 18 - fx, 32, 3, 3, sk3);
+      // tronco
+      R(c, 11, 25, 11, 11, shirt); R(c, 11, 25, 11, 1, sh3); R(c, 11, 26, 1, 9, sh3); R(c, 20, 26, 2, 10, sh2); R(c, 11, 35, 11, 1, sh2);
+      R(c, 11, 36, 11, 1, '#3e2a1c');
+      R(c, 12, 25, 3, 1, sk2);
+      // perna da frente
+      R(c, 13 + fx, 37, 6, 7, pants); R(c, 13 + fx, 37, 1, 7, pa3); R(c, 18 + fx, 38, 1, 6, pa2);
+      R(c, 11 + fx, 44, 8, 3, shoe); R(c, 11 + fx, 44, 3, 1, shade(shoe, .4)); R(c, 11 + fx, 46, 8, 1, shade(shoe, -.35));
+      // braço da frente
+      R(c, 14 + fx, 26, 4, 6, shirt); R(c, 14 + fx, 26, 4, 1, sh3); R(c, 17 + fx, 27, 1, 5, sh2); R(c, 14 + fx, 32, 3, 3, skin); R(c, 14 + fx, 34, 3, 1, sk2);
+      R(c, 14, 23, 5, 2, sk3);
+      // cabeça
+      cabeca(c, 5, 3, 21, 21, skin);
+      R(c, 4, 15, 1, 3, skin); R(c, 22, 9, 3, 13, sk2); R(c, 8, 22, 14, 1, sk2);
+      R(c, 7, 13, 4, 1, '#2a2026'); R(c, 7, 14, 3, 4, iris); R(c, 7, 15, 2, 2, '#1a1418'); R(c, 8, 14, 1, 1, '#ffffff'); R(c, 6, 14, 1, 1, '#2a2026');
+      R(c, 8, 19, 3, 1, blush);
+      R(c, 5, 20, 3, 1, boca); R(c, 5, 19, 1, 1, boca);
+      if (barba) { R(c, 5, 19, 13, 4, barba); R(c, 7, 23, 10, 1, barba); R(c, 5, 20, 3, 1, shade(skin, -.5)); }
+      if (g) { R(c, 6, 12, 6, 1, g); R(c, 6, 18, 6, 1, g); R(c, 5, 13, 1, 5, g); R(c, 11, 13, 1, 5, g); R(c, 12, 14, 7, 1, g); R(c, 9, 13, 1, 1, 'rgba(255,255,255,.6)'); }
+      // orelha
+      R(c, 16, 12, 4, 6, skin); R(c, 17, 13, 2, 4, sk2); R(c, 19, 12, 1, 6, sk3);
+      if (!careca && !L.hat) {
+        cabeca(c, 4, 1, 23, 12, hair); R(c, 20, 6, 7, 15, hair); R(c, 25, 8, 2, 12, ha0); R(c, 20, 20, 6, 1, ha0);
+        R(c, 15, 9, 2, 4, hair);
+        const franja = [2, 3, 2, 1, 3, 2, 1, 2];
+        franja.forEach((n, i) => R(c, 6 + i, 12, 1, n, i % 3 === 2 ? ha0 : hair));
+        R(c, 8, 3, 9, 1, ha2); R(c, 7, 4, 2, 2, ha2); R(c, 13, 5, 1, 6, ha0); R(c, 22, 5, 1, 10, ha0);
+        if (L.coque) { cabeca(c, 18, -1, 8, 6, hair); R(c, 20, 0, 3, 1, ha2); }
+      } else if (careca && !L.hat) { R(c, 9, 5, 5, 2, shade(skin, .18)); }
+      if (L.hat) { cabeca(c, 4, 0, 23, 10, L.hat); R(c, 7, 2, 8, 1, shade(L.hat, .25)); R(c, 0, 9, 12, 3, shade(L.hat, -.25)); R(c, 1, 9, 10, 1, shade(L.hat, -.05)); R(c, 20, 10, 7, 9, hair); }
+    }
+  }
+  function spriteNovo(dir, f, L) {
+    const key = 'n' + dir + f + JSON.stringify(L); if (cache.has(key)) return cache.get(key);
+    const cv = document.createElement('canvas'); cv.width = 34; cv.height = 50;
+    const c = cv.getContext('2d'); c.save();
+    if (dir === 'right') { c.translate(33, 2); c.scale(-1, 1); } else c.translate(1, 2);
+    corpo32(c, dir === 'right' ? 'left' : dir, f, L); c.restore();
+    contorno(cv, dir); cache.set(key, cv); return cv;
+  }
+  function pessoaNova(c, X, Y, dir, mov, t, L) {
+    // X,Y = canto do bloco de 32 px onde a pessoa está
+    const f = mov ? Math.floor(t / 130) % 4 : 0, bob = mov ? (f % 2 ? -1 : 0) : (Math.floor(t / 650) % 3 === 0 ? -1 : 0);
+    X = Math.round(X); Y = Math.round(Y);
+    c.fillStyle = 'rgba(0,0,0,.25)'; c.fillRect(X + 7, Y + 27, 18, 3); c.fillRect(X + 9, Y + 30, 14, 1); c.fillRect(X + 9, Y + 26, 14, 1);
+    c.drawImage(spriteNovo(dir, f, L), X - 1, Y + 30 - 48 + bob);
+  }
+  // ---------- três proporções, desenhadas nativas, todas cabendo em ~1 bloco de 32 px ----------
+  const OPCOES = {
+    // A: compacto e redondo (proporção de RPG portátil: cabeça grande, corpo pequeno)
+    compacto: { W: 22, hw: 16, hh: 13, tw: 12, th: 7, lh: 5, aw: 3, ew: 2, eh: 3, blush: true, brilho: true },
+    // B: esguio (proporção de jogo de fazenda: corpo mais alto, rosto simples)
+    esguio: { W: 20, hw: 12, hh: 12, tw: 10, th: 10, lh: 9, aw: 2, ew: 1, eh: 2, blush: false, brilho: false },
+    // C: clássico 16 bits (meio-termo, mais sombra no cabelo e na roupa)
+    classico: { W: 22, hw: 14, hh: 13, tw: 12, th: 9, lh: 7, aw: 3, ew: 1, eh: 3, blush: false, brilho: false, sombra: true },
+  };
+  function corpoP(c, dir, f, L, P) {
+    const skin = L.skin || '#d9a07a', hair = L.hair || '#2a1d16', shirt = L.shirt || '#4a6fb0', pants = L.pants || '#2a2a35', shoe = '#3e2a20';
+    const sk2 = shade(skin, -.14), sh2 = shade(shirt, -.22), sh3 = shade(shirt, .15), pa2 = shade(pants, -.28), ha0 = shade(hair, -.3), ha2 = shade(hair, .28);
+    const olho = '#231c22', longo = L.cabelo === 'longo', careca = L.cabelo === 'careca';
+    const cx = P.W >> 1, hx = cx - (P.hw >> 1), hy = 1, ty = hy + P.hh - 1, ly = ty + P.th, tx = cx - (P.tw >> 1);
+    const pe = f === 1 ? 1 : f === 3 ? -1 : 0;
+    const lw = (P.tw >> 1) - 1;
+    if (dir !== 'left') {
+      if (longo) R(c, hx - 1, hy + 4, P.hw + 2, P.hh + (dir === 'up' ? 4 : 2), dir === 'up' ? hair : ha0);
+      // pernas
+      R(c, cx - lw - 1, ly, lw, P.lh + (pe === 1 ? -1 : 0), pants); R(c, cx + 1, ly, lw, P.lh + (pe === -1 ? -1 : 0), pants);
+      R(c, cx - 1, ly, 2, 1, pants); R(c, cx + lw, ly + 1, 1, P.lh - 2, pa2);
+      R(c, cx - lw - 1, ly + P.lh + (pe === 1 ? -1 : 0), lw + 1, 2, shoe); R(c, cx + 1, ly + P.lh + (pe === -1 ? -1 : 0), lw + 1, 2, shoe);
+      // braços
+      const a = pe;
+      R(c, tx - P.aw, ty + 1 - a, P.aw, P.th - 2, shirt); R(c, tx - P.aw, ty + P.th - 1 - a, P.aw, 2, skin);
+      R(c, tx + P.tw, ty + 1 + a, P.aw, P.th - 2, sh2); R(c, tx + P.tw, ty + P.th - 1 + a, P.aw, 2, sk2);
+      // tronco
+      R(c, tx, ty, P.tw, P.th, shirt); R(c, tx, ty, P.tw, 1, sh3); R(c, tx + P.tw - 2, ty + 1, 2, P.th - 1, sh2);
+      if (P.sombra) { R(c, tx + 2, ty + P.th - 3, 3, 1, sh2); R(c, tx, ty + P.th - 1, P.tw, 1, shade(pants, -.1)); }
+      if (dir === 'down') R(c, cx - 1, ty, 2, 1, sk2);
+      // cabeça
+      cabeca(c, hx, hy, P.hw, P.hh, skin); R(c, hx + P.hw - 2, hy + 3, 1, P.hh - 5, sk2);
+      if (dir === 'down') {
+        const ey = hy + Math.round(P.hh * .55), ex = Math.max(2, Math.round(P.hw * .2));
+        R(c, cx - ex - P.ew, ey, P.ew, P.eh, olho); R(c, cx + ex, ey, P.ew, P.eh, olho);
+        if (P.brilho) { R(c, cx - ex - P.ew, ey, 1, 1, '#ffffff'); R(c, cx + ex, ey, 1, 1, '#ffffff'); }
+        if (P.blush) { R(c, cx - ex - P.ew - 2, ey + P.eh, 2, 1, mix(skin, '#e8606a', .35)); R(c, cx + ex + P.ew, ey + P.eh, 2, 1, mix(skin, '#e8606a', .35)); }
+        if (L.glasses) { const g2 = typeof L.glasses === 'string' ? L.glasses : olho; R(c, cx - ex - P.ew - 1, ey - 1, P.ew + 2, 1, g2); R(c, cx + ex - 1, ey - 1, P.ew + 2, 1, g2); R(c, cx - ex, ey - 1, ex * 2, 1, g2); }
+        if (L.beard) { const b = typeof L.beard === 'string' ? L.beard : hair; R(c, hx + 1, ey + P.eh, P.hw - 2, hy + P.hh - ey - P.eh - 1, b); R(c, hx + 3, hy + P.hh - 1, P.hw - 6, 1, b); }
+        if (!careca) {
+          cabeca(c, hx - 1, hy - 1, P.hw + 2, Math.round(P.hh * .45), hair);
+          R(c, hx - 1, hy + 2, 2, Math.round(P.hh * .45), hair); R(c, hx + P.hw - 1, hy + 2, 2, Math.round(P.hh * .45), ha0);
+          for (let x = hx + 1; x < hx + P.hw - 1; x++) if (hash(x, 7) > .45) R(c, x, hy - 1 + Math.round(P.hh * .45), 1, 1, hair);
+          R(c, hx + 2, hy, Math.round(P.hw * .4), 1, ha2);
+          if (P.sombra) { R(c, cx + 2, hy + 1, 1, Math.round(P.hh * .3), ha0); R(c, hx + 1, hy + 1, 1, 2, ha2); }
+        }
+      } else {
+        if (!careca) {
+          cabeca(c, hx - 1, hy - 1, P.hw + 2, P.hh, hair); R(c, hx + 2, hy, Math.round(P.hw * .4), 1, ha2);
+          if (P.sombra) for (let x = hx + 2; x < hx + P.hw; x += 3) R(c, x, hy + 2, 1, P.hh - 5, ha0);
+          else R(c, cx, hy + 2, 1, P.hh - 5, ha0);
+        }
+      }
+      if (L.coque && !careca) cabeca(c, cx - 3, hy - 3, 6, 4, hair);
+      if (L.hat) { cabeca(c, hx - 1, hy - 2, P.hw + 2, Math.round(P.hh * .45), L.hat); R(c, hx + 1, hy - 1, 4, 1, shade(L.hat, .25)); if (dir === 'down') R(c, hx, hy - 2 + Math.round(P.hh * .45), P.hw, 1, shade(L.hat, -.3)); }
+    } else {
+      const fx = pe * 2, tw = P.tw - 2, tx2 = cx - (tw >> 1);
+      if (longo) R(c, cx, hy + 4, (P.hw >> 1) + 1, P.hh + 2, ha0);
+      R(c, cx - 2 - fx, ly, lw + 1, P.lh, pa2); R(c, cx - 3 - fx, ly + P.lh, lw + 2, 2, shade(shoe, -.2));
+      R(c, tx2 + tw - 1 - fx, ty + 1, P.aw, P.th - 2, sh2);
+      R(c, tx2, ty, tw, P.th, shirt); R(c, tx2, ty, tw, 1, sh3); R(c, tx2 + tw - 2, ty + 1, 2, P.th - 1, sh2);
+      R(c, cx - 2 + fx, ly, lw + 1, P.lh, pants); R(c, cx - 3 + fx, ly + P.lh, lw + 2, 2, shoe);
+      R(c, cx - 1 + fx, ty + 1, P.aw, P.th - 2, shirt); R(c, cx - 1 + fx, ty + P.th - 1, P.aw, 2, skin);
+      cabeca(c, hx, hy, P.hw, P.hh, skin); R(c, hx - 1, hy + Math.round(P.hh * .6), 1, 2, skin);
+      const ey = hy + Math.round(P.hh * .55);
+      R(c, hx + 2, ey, P.ew, P.eh, olho); if (P.brilho) R(c, hx + 2, ey, 1, 1, '#ffffff');
+      if (P.blush) R(c, hx + 2, ey + P.eh, 2, 1, mix(skin, '#e8606a', .35));
+      if (L.glasses) { const g2 = typeof L.glasses === 'string' ? L.glasses : olho; R(c, hx + 1, ey - 1, P.ew + 2, 1, g2); R(c, hx + P.ew + 3, ey - 1, P.hw >> 1, 1, g2); }
+      if (L.beard) { const b = typeof L.beard === 'string' ? L.beard : hair; R(c, hx, ey + P.eh, P.hw - 4, hy + P.hh - ey - P.eh, b); }
+      R(c, cx + 1, ey - 1, 2, 3, sk2);
+      if (!careca) {
+        cabeca(c, hx - 1, hy - 1, P.hw + 2, Math.round(P.hh * .45), hair);
+        R(c, cx + 3, hy + 1, (P.hw >> 1) - 2, P.hh - 3, hair); R(c, hx + P.hw - 2, hy + 3, 1, P.hh - 6, ha0);
+        R(c, hx + 2, hy, Math.round(P.hw * .4), 1, ha2);
+      }
+      if (L.coque && !careca) cabeca(c, cx + 2, hy - 2, 6, 5, hair);
+      if (L.hat) { cabeca(c, hx - 1, hy - 2, P.hw + 2, Math.round(P.hh * .45), L.hat); R(c, hx - 4, hy - 2 + Math.round(P.hh * .45) - 1, 7, 1, shade(L.hat, -.3)); }
+    }
+  }
+  function spriteP(nome, dir, f, L) {
+    const P = OPCOES[nome], key = nome + dir + f + JSON.stringify(L); if (cache.has(key)) return cache.get(key);
+    const H = 1 + P.hh - 1 + P.th + P.lh + 2 + 4;
+    const cv = document.createElement('canvas'); cv.width = P.W + 2; cv.height = H;
+    const c = cv.getContext('2d'); c.save();
+    if (dir === 'right') { c.translate(P.W + 1, 3); c.scale(-1, 1); } else c.translate(1, 3);
+    corpoP(c, dir === 'right' ? 'left' : dir, f, L, P); c.restore();
+    contorno(cv, dir); cache.set(key, cv); return cv;
+  }
+  function pessoaP(nome, c, X, Y, dir, mov, t, L) {
+    const P = OPCOES[nome], f = mov ? Math.floor(t / 130) % 4 : 0, bob = mov ? (f % 2 ? -1 : 0) : 0;
+    const sp = spriteP(nome, dir, f, L), pes = 3 + P.hh + P.th + P.lh + 1;
+    X = Math.round(X); Y = Math.round(Y);
+    c.fillStyle = 'rgba(0,0,0,.25)'; c.fillRect(X + 16 - (P.W >> 1) + 3, Y + 27, P.W - 6, 3); c.fillRect(X + 16 - (P.W >> 1) + 5, Y + 30, P.W - 10, 1);
+    c.drawImage(sp, X + 16 - (P.W >> 1) - 1, Y + 30 - pes + bob);
+  }
+  function pessoa(c, k, gx, gy, dir, mov, t, L) {
+    if (k === 2 && !L.velho) return pessoaNova(c, gx * 32, gy * 32, dir, mov, t, L);
+    const f = mov ? Math.floor(t / 130) % 4 : 0, bob = mov ? (f % 2 ? -k : 0) : (Math.floor(t / 650) % 3 === 0 ? -k : 0);
+    const X = Math.round(gx * T * k), Y = Math.round(gy * T * k);
+    c.fillStyle = 'rgba(0,0,0,.25)'; c.fillRect(X + 3 * k, Y + 11 * k, 10 * k, 2 * k); c.fillRect(X + 4 * k, Y + 13 * k, 8 * k, k);
+    const sp = k === 1 ? sprite16(dir, f, L) : sprite32(dir, f, L);
+    c.drawImage(sp, X - k, Y - 16 * k - k + bob);
+  }
+
+  // ---------- extras de cenário (16 px) ----------
+  function transicao(c, X, Y, k, viz, pal) {
+    if (!PISO_DURO.has(k.tipo) || k.base) return;
+    const g = pal.grama || paleta(pal).grama;
+    const gg = q => q === 'grama' || q === 'flor';
+    const tufo = (x, y, w, h) => { R(c, x, y, w, h, g); };
+    for (let i = 0; i < 16; i += 2) {
+      if (gg(viz(0, -1)) && hash(X + i, Y, 31) > .45) tufo(X + i, Y, 1, 1 + Math.floor(hash(X + i, Y, 32) * 3));
+      if (gg(viz(0, 1)) && hash(X + i, Y, 33) > .45) { const h2 = 1 + Math.floor(hash(X + i, Y, 34) * 2); tufo(X + i, Y + 16 - h2, 1, h2); }
+      if (gg(viz(-1, 0)) && hash(X, Y + i, 35) > .45) tufo(X, Y + i, 1 + Math.floor(hash(X, Y + i, 36) * 2), 1);
+      if (gg(viz(1, 0)) && hash(X, Y + i, 37) > .45) { const w2 = 1 + Math.floor(hash(X, Y + i, 38) * 2); tufo(X + 16 - w2, Y + i, w2, 1); }
+    }
+  }
+  function enfeite(c, X, Y, k, viz, pal, h) {
+    if (k.tipo !== 'grama' && k.tipo !== 'flor') return;
+    const pertoParede = ['parede', 'janela', 'porta'].includes(viz(0, -1));
+    const q = hash(X, Y, 61);
+    if (pertoParede && q > .45) {
+      if (q > .75) { // barril
+        R(c, X + 3, Y + 4, 7, 9, '#5a3519'); R(c, X + 4, Y + 4, 5, 9, '#9c6a3c'); R(c, X + 4, Y + 6, 5, 1, '#3a3a40'); R(c, X + 4, Y + 10, 5, 1, '#3a3a40'); R(c, X + 5, Y + 5, 1, 7, '#b88452'); R(c, X + 4, Y + 3, 5, 1, '#6e4626');
+      } else { // vaso com planta
+        R(c, X + 9, Y + 7, 5, 5, '#a4502e'); R(c, X + 10, Y + 7, 3, 4, '#c8683a'); R(c, X + 8, Y + 6, 7, 1, '#8a3f22');
+        R(c, X + 10, Y + 3, 1, 3, '#3f8338'); R(c, X + 12, Y + 2, 1, 4, '#4f9a45'); R(c, X + 9, Y + 4, 1, 2, '#4f9a45'); R(c, X + 11, Y + 1, 2, 2, '#e2574c');
+      }
+      return;
+    }
+    if (q > .965) { R(c, X + 6, Y + 9, 1, 3, '#efe6d2'); R(c, X + 4, Y + 7, 5, 2, '#c8443a'); R(c, X + 5, Y + 7, 1, 1, '#fff'); R(c, X + 7, Y + 8, 1, 1, '#fff'); }
+    else if (q < .04) { R(c, X + 3, Y + 10, 5, 3, '#8f897c'); R(c, X + 4, Y + 10, 3, 1, '#bdb6a6'); R(c, X + 3, Y + 12, 5, 1, 'rgba(0,0,0,.2)'); }
+  }
+  function chamine(c, X, Y, k, viz) {
+    if (k.tipo !== 'telhado' || viz(0, -1) === 'telhado' || hash(X, Y, 77) < .62) return false;
+    R(c, X + 9, Y - 4, 5, 8, '#6a3a2a'); R(c, X + 10, Y - 4, 3, 7, '#8a4a34'); R(c, X + 8, Y - 5, 7, 2, '#4a2a20'); R(c, X + 10, Y - 1, 3, 1, '#6a3a2a');
+    return true;
+  }
+
+  // ---------- detalhes extras em 32 px (só no B) ----------
+  function detalhe32(c, X, Y, k, viz, pal, h, t) {
+    const p = paleta(pal), tipo = k.base && !['arvore', 'arbusto', 'cerca', 'mesa', 'lampiao'].includes(k.tipo) ? k.tipo : k.tipo;
+    const piso = k.base ? k.base.tipo : null;
+    const fino = (tp, cor) => {
+      if (tp === 'grama' || tp === 'flor') {
+        const g = cor || p.grama;
+        for (let i = 0; i < 10; i++) { const a = hash(X, Y, i + 90), b = hash(Y, X, i + 91); const x = X + Math.floor(a * 30), y = Y + 2 + Math.floor(b * 28); R(c, x, y, 1, 2, shade(g, -.2)); R(c, x, y - 1, 1, 1, shade(g, .22)); }
+      }
+      if (tp === 'caminho') { const a = cor || p.caminho; for (let i = 0; i < 6; i++) { const x = X + Math.floor(hash(X, Y, i + 70) * 28) + 1, y = Y + Math.floor(hash(Y, X, i + 71) * 28) + 1; R(c, x, y, 2, 2, shade(a, -.18)); R(c, x, y, 1, 1, shade(a, .25)); } }
+      if (tp === 'areia') { const a = cor || p.areia; for (let i = 0; i < 12; i++) R(c, X + Math.floor(hash(X, Y, i + 50) * 31), Y + Math.floor(hash(Y, X, i + 51) * 31), 1, 1, i % 2 ? shade(a, .2) : shade(a, -.2)); }
+    };
+    if (piso) fino(piso, k.base.cor);
+    if (['grama', 'flor', 'caminho', 'areia'].includes(tipo)) fino(tipo, k.def.cor);
+    if (tipo === 'telhado') {
+      const a = k.def.cor || [p.telhado, p.telhado2, p.telhado3][k.v] || p.telhado;
+      for (let r = 0; r < 32; r += 8) for (let i = ((r / 8) % 2) * 4; i < 32; i += 8) { R(c, X + i, Y + r + 1, 1, 6, shade(a, -.25)); R(c, X + i + 1, Y + r + 1, 5, 1, shade(a, .2)); }
+    }
+    if (tipo === 'parede') { const a = k.def.cor || p.parede; for (let i = 0; i < 8; i++) R(c, X + Math.floor(hash(X, Y, i + 20) * 30), Y + Math.floor(hash(Y, X, i + 21) * 26), 2, 1, shade(a, -.07)); R(c, X, Y + 28, 32, 2, shade(a, -.18)); }
+    if (tipo === 'janela') {
+      R(c, X + 8, Y + 8, 3, 12, '#e8d6b0'); R(c, X + 21, Y + 8, 3, 12, '#e8d6b0'); R(c, X + 8, Y + 8, 3, 1, '#c9a24a'); R(c, X + 21, Y + 8, 3, 1, '#c9a24a');
+      R(c, X + 7, Y + 21, 18, 3, '#7a4a2a'); for (let i = 0; i < 5; i++) { R(c, X + 8 + i * 3, Y + 19, 2, 2, ['#e2574c', '#f2d14a', '#f6b6c8'][i % 3]); R(c, X + 9 + i * 3, Y + 20, 1, 1, '#3f8338'); }
+    }
+    if (tipo === 'porta') { const d = p.madeira; for (let i = 0; i < 4; i++) R(c, X + 10 + i * 4, Y + 5, 1, 26, shade(d, -.25)); R(c, X + 20, Y + 18, 2, 2, '#f2d14a'); R(c, X + 6, Y + 30, 20, 2, shade(p.chao, -.15)); }
+    if (tipo === 'arvore' && k.v === 0) { for (let i = 0; i < 14; i++) { const x = X + 4 + Math.floor(hash(X, Y, i + 300) * 24), y = Y + 2 + Math.floor(hash(Y, X, i + 301) * 16); R(c, x, y, 2, 1, i % 3 ? shade(p.natureza, .38) : shade(p.natureza, -.3)); } }
+    if (tipo === 'cerca') { const a = shade(p.madeira, .1); for (let i = 0; i < 3; i++) R(c, X + 13 + i * 2, Y + 8, 1, 20, shade(a, -.18)); R(c, X + 14, Y + 9, 1, 1, '#c9c9d0'); }
+    if (tipo === 'mesa' && k.v === 0) { R(c, X + 6, Y + 8, 4, 5, '#f3eee2'); R(c, X + 7, Y + 9, 2, 3, '#7a4a2a'); R(c, X + 18, Y + 9, 8, 5, '#4a6fb0'); R(c, X + 18, Y + 9, 8, 1, '#6a8fd0'); }
+  }
+
+  // ---------- vida (em unidades de 16 px, escala k) ----------
+  function vida(c, k, M, cx, cy, w, h, t, chamines) {
+    const at = (x, y) => M.cel[y]?.[x];
+    const S = v => v * k;
+    const flores = [], arvores = [], aguas = [];
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const q = at(cx + x, cy + y); if (!q) continue;
+      if (q.tipo === 'flor') flores.push([x, y]);
+      if (q.tipo === 'arvore' && q.v === 0) arvores.push([x, y]);
+      if (q.tipo === 'agua') aguas.push([x, y]);
+    }
+    // fumaça
+    for (const [x, y] of chamines) for (let i = 0; i < 6; i++) {
+      const a = ((t / 2600) + i / 6) % 1, px = x * T + 11 + Math.sin(a * 6 + i) * 3 + a * 6, py = y * T - 6 - a * 26, r = 1.5 + a * 3.5;
+      c.fillStyle = `rgba(235,235,240,${(.55 * (1 - a)).toFixed(3)})`; c.fillRect(Math.round(S(px - r)), Math.round(S(py - r)), Math.round(S(r * 2)), Math.round(S(r * 2)));
+    }
+    // borboletas
+    flores.filter((_, i) => i % 3 === 0).slice(0, 5).forEach(([x, y], i) => {
+      const px = x * T + 8 + Math.sin(t / 700 + i * 2) * 10, py = y * T + 4 + Math.sin(t / 430 + i) * 6, ab = Math.floor(t / 120 + i) % 2;
+      const cor = ['#f2d14a', '#f6b6c8', '#9fd3ff'][i % 3];
+      R(c, S(px - (ab ? 2 : 1)), S(py), S(ab ? 2 : 1), S(2), cor); R(c, S(px + 1), S(py), S(ab ? 2 : 1), S(2), cor); R(c, S(px), S(py), S(1), S(2), TINTA);
+    });
+    // folhas caindo
+    arvores.slice(0, 6).forEach(([x, y], i) => {
+      const a = ((t / 3200) + i * .37) % 1, px = x * T + 6 + Math.sin(a * 9 + i) * 4, py = y * T + 6 + a * 14;
+      if (a < .9) R(c, S(px), S(py), S(2), S(1), i % 2 ? '#c9a24a' : '#7cc06a');
+    });
+    // peixe pulando
+    aguas.filter((_, i) => i % 7 === 3).slice(0, 2).forEach(([x, y], i) => {
+      const a = ((t / 2800) + i * .5) % 1; if (a > .25) return;
+      const u = a / .25, px = x * T + 3 + u * 10, py = y * T + 9 - Math.sin(u * Math.PI) * 9;
+      R(c, S(px), S(py), S(3), S(2), '#c9d6e0'); R(c, S(px - 1), S(py), S(1), S(1), '#c9d6e0');
+      if (u > .85) { R(c, S(x * T + 12), S(y * T + 9), S(1), S(1), '#ffffff'); R(c, S(x * T + 15), S(y * T + 8), S(1), S(1), '#ffffff'); }
+    });
+    // pássaros
+    for (let i = 0; i < 3; i++) {
+      const px = ((t / 30 + i * 60) % (w * T + 60)) - 30, py = 18 + i * 14 + Math.sin(t / 500 + i) * 3, up = Math.floor(t / 160 + i) % 2;
+      R(c, S(px - 3), S(py - (up ? 1 : 0)), S(2), S(1), TINTA); R(c, S(px - 1), S(py), S(2), S(1), TINTA); R(c, S(px + 1), S(py - (up ? 1 : 0)), S(2), S(1), TINTA);
+    }
+    // nuvens
+    for (let i = 0; i < 2; i++) {
+      const x = S(((t / 70 + i * 220) % (w * T + 200)) - 100), y = S(50 + i * 110);
+      for (const [dx, dy, r] of [[0, 6, 34], [30, 0, 40], [62, 8, 30]]) {
+        const g = c.createRadialGradient(x + S(dx), y + S(dy), 0, x + S(dx), y + S(dy), S(r)); g.addColorStop(0, 'rgba(20,30,60,.09)'); g.addColorStop(1, 'rgba(20,30,60,0)');
+        c.fillStyle = g; c.fillRect(x + S(dx - r), y + S(dy - r), S(r * 2), S(r * 2));
+      }
+    }
+  }
+
+  // ---------- cena ----------
+  const def = window.DADOS.jvm, M = parse(def);
+  const cx = 0, cy = 22, w = 26, h = 15;
+  const at = (x, y) => (y >= 0 && x >= 0 && y < M.H && x < M.W) ? M.cel[y][x] : null;
+  const looks = {
+    voce: { skin: '#f1c7a0', hair: '#3b2416', shirt: '#e2574c', pants: '#2f3a56', iris: '#3a6a9a' },
+    ana: { skin: '#c58c63', hair: '#1a1a1a', shirt: '#4f8fe0', pants: '#3a3a3a', cabelo: 'longo', iris: '#3a2418' },
+  };
+  const walkers = [
+    { nome: 'você', look: looks.voce, vel: 2.2, path: [[25, 24], [25, 26], [13, 26], [25, 26]] },
+    { nome: 'ana_dev', look: looks.ana, vel: 1.6, path: [[5, 35], [22, 35]] },
+  ];
+  const npcs = def.npcs.filter(n => n.x >= cx && n.x < cx + w && n.y >= cy && n.y < cy + h);
+  const pos = (wk, t) => {
+    const pts = wk.path, segs = []; let tot = 0;
+    for (let i = 0; i < pts.length; i++) { const a = pts[i], b = pts[(i + 1) % pts.length], L = Math.abs(b[0] - a[0]) + Math.abs(b[1] - a[1]); segs.push({ a, b, L }); tot += L; }
+    let d = (t / 1000 * wk.vel) % tot;
+    for (const s of segs) { if (d <= s.L) { const q = s.L ? d / s.L : 0; return { x: s.a[0] + (s.b[0] - s.a[0]) * q, y: s.a[1] + (s.b[1] - s.a[1]) * q, dir: s.b[0] > s.a[0] ? 'right' : s.b[0] < s.a[0] ? 'left' : s.b[1] > s.a[1] ? 'down' : 'up' }; } d -= s.L; }
+    return { x: pts[0][0], y: pts[0][1], dir: 'down' };
+  };
+
+  function chao16(o, t) {
+    const pal = def.paleta, chamines = [];
+    o.imageSmoothingEnabled = false; o.fillStyle = '#000'; o.fillRect(0, 0, w * T, h * T);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const gx = cx + x, gy = cy + y, k = at(gx, gy), X = x * T, Y = y * T;
+      const viz = (dx, dy) => { const n = at(gx + dx, gy + dy); return n ? n.tipo : null; };
+      const ex = { cor: k.def.cor, paredeVar: k.parede?.v, paredeCor: k.parede?.cor };
+      if (k.base) Plus.tile(o, k.base.tipo, k.base.v, X, Y, pal, viz, { cor: k.base.cor }, t);
+      if (!(k.base && (k.tipo === 'arvore' || k.tipo === 'arbusto'))) Plus.tile(o, k.tipo, k.v, X, Y, pal, viz, ex, t);
+      transicao(o, X, Y, k, viz, paleta(pal));
+      enfeite(o, X, Y, k, viz, pal, hash(gx, gy));
+    }
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const k = at(cx + x, cy + y); if (Tiles.solido(k.tipo) && k.tipo !== 'agua') continue;
+      const n = at(cx + x, cy + y - 1), wv = at(cx + x - 1, cy + y);
+      if (n && ALTOS.has(n.tipo)) { o.fillStyle = 'rgba(0,0,0,.2)'; o.fillRect(x * T, y * T, T, 3); o.fillStyle = 'rgba(0,0,0,.08)'; o.fillRect(x * T, y * T + 3, T, 2); }
+      if (wv && ALTOS.has(wv.tipo)) { o.fillStyle = 'rgba(0,0,0,.12)'; o.fillRect(x * T, y * T, 2, T); }
+    }
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const gx = cx + x, gy = cy + y, k = at(gx, gy);
+      const viz = (dx, dy) => { const n = at(gx + dx, gy + dy); return n ? n.tipo : null; };
+      if (k.base && (k.tipo === 'arvore' || k.tipo === 'arbusto')) Plus.tile(o, k.tipo, k.v, x * T, y * T, def.paleta, () => null, { cor: k.def.cor }, t);
+      if (chamine(o, x * T, y * T, k, viz)) chamines.push([x, y]);
+    }
+    return chamines;
+  }
+  function gente(t) {
+    const g = npcs.map(n => ({ x: n.x - cx, y: n.y - cy, dir: n.dir === 'up' ? 'up' : 'down', look: n.look, mov: false }));
+    for (const wk of walkers) { const p = pos(wk, t); g.push({ x: p.x - cx, y: p.y - cy, dir: p.dir, look: wk.look, mov: true, nome: wk.nome }); }
+    return g.sort((a, b) => a.y - b.y);
+  }
+  function nomes(ctx, esc, g) {
+    ctx.font = 'bold 22px ui-monospace, monospace'; ctx.textAlign = 'center';
+    for (const p of g) if (p.nome) {
+      const x = (p.x * T + 8) * esc, y = (p.y * T - 20) * esc, wd = ctx.measureText(p.nome).width + 14;
+      ctx.fillStyle = 'rgba(15,15,25,.72)'; ctx.fillRect(x - wd / 2, y - 24, wd, 26);
+      ctx.fillStyle = p.nome === 'você' ? '#f2c14a' : '#fff'; ctx.fillText(p.nome, x, y - 4);
+    }
+  }
+
+  const WA = w * T, HA = h * T, OUT = 4;
+  const cvA = document.getElementById('meio'), cvB = document.getElementById('x32');
+  cvA.width = WA * OUT; cvA.height = HA * OUT; cvB.width = WA * OUT; cvB.height = HA * OUT;
+  const offA = document.createElement('canvas'); offA.width = WA; offA.height = HA;
+  const offB = document.createElement('canvas'); offB.width = WA * 2; offB.height = HA * 2;
+  const oA = offA.getContext('2d'), oB = offB.getContext('2d'), cA = cvA.getContext('2d'), cB = cvB.getContext('2d');
+  function loop(t) {
+    // A: 16 px
+    const ch = chao16(oA, t);
+    const base = document.createElement('canvas'); base.width = WA; base.height = HA; base.getContext('2d').drawImage(offA, 0, 0);
+    const g = gente(t);
+    vida(oA, 1, M, cx, cy, w, h, t, ch);
+    for (const p of g) pessoa(oA, 1, p.x, p.y, p.dir, p.mov, t, p.look);
+    cA.imageSmoothingEnabled = false; cA.drawImage(offA, 0, 0, cvA.width, cvA.height); nomes(cA, OUT, g);
+    // B: 32 px (mesmo chão, ampliado com Scale2x e com detalhe extra por cima)
+    oB.imageSmoothingEnabled = false; oB.drawImage(scale2x(base), 0, 0);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const gx = cx + x, gy = cy + y, k = at(gx, gy);
+      detalhe32(oB, x * 32, y * 32, k, (dx, dy) => at(gx + dx, gy + dy)?.tipo, def.paleta, hash(gx, gy), t);
+    }
+    vida(oB, 2, M, cx, cy, w, h, t, ch);
+    for (const nome of ['compacto', 'esguio', 'classico']) {
+      const cv = document.getElementById('cena-' + nome); if (!cv) continue;
+      const SX = 0, SY = 32, CW = 26 * 32, CH = 14 * 32, E = 2;
+      if (cv.width !== CW * E) { cv.width = CW * E; cv.height = CH * E; }
+      const tmp = cv._tmp || (cv._tmp = Object.assign(document.createElement('canvas'), { width: CW, height: CH }));
+      const tc = tmp.getContext('2d'); tc.imageSmoothingEnabled = false;
+      tc.drawImage(offB, SX, SY, CW, CH, 0, 0, CW, CH);
+      for (const p of g) pessoaP(nome, tc, p.x * 32 - SX, p.y * 32 - SY, p.dir, p.mov, t, p.look);
+      const cc = cv.getContext('2d'); cc.imageSmoothingEnabled = false; cc.drawImage(tmp, 0, 0, CW * E, CH * E);
+      cc.font = 'bold 20px ui-monospace, monospace'; cc.textAlign = 'center';
+      for (const p of g) if (p.nome) {
+        const x = (p.x * 32 + 16 - SX) * E, y = (p.y * 32 - 10 - SY) * E, wd = cc.measureText(p.nome).width + 12;
+        cc.fillStyle = 'rgba(15,15,25,.72)'; cc.fillRect(x - wd / 2, y - 22, wd, 24); cc.fillStyle = p.nome === 'você' ? '#f2c14a' : '#fff'; cc.fillText(p.nome, x, y - 4);
+      }
+    }
+    requestAnimationFrame(loop);
+  }
+  requestAnimationFrame(loop);
+
+  // vitrines: antes (32 ampliado) x novo desenho nativo
+  const ls = [looks.voce, looks.ana,
+    { skin: '#f3d3b0', hair: '#d9a441', shirt: '#55b37a', pants: '#24304a', glasses: true, iris: '#2a6a4a' },
+    { skin: '#8d5a3b', hair: '#2b1a10', shirt: '#9a6ad6', pants: '#2c2c3a', beard: true, iris: '#3a2418' },
+    { skin: '#e8b48c', hair: '#8a3a22', shirt: '#e0a03a', pants: '#3a4a3a', coque: true, iris: '#3a6a3a' },
+    { skin: '#c99a74', hair: '#555', shirt: '#3a7a9a', pants: '#2a2a2a', cabelo: 'careca', beard: '#d8d8d8', glasses: '#8a6a2a' },
+    { skin: '#f1c7a0', hair: '#5a3a22', shirt: '#c8312a', pants: '#2f3a56', hat: '#3a5a8a', iris: '#3a6a9a' },
+    { skin: '#6e4630', hair: '#1a1a1a', shirt: '#f0ece0', pants: '#3a3046', cabelo: 'longo', iris: '#2a1a10' }];
+  const dirs = ['down', 'left', 'right', 'up'];
+  function vitrine(nome) {
+    const cv = document.getElementById('vit-' + nome), cols = 8, Wd = cols * 32, Hd = 104;
+    const off = document.createElement('canvas'); off.width = Wd; off.height = Hd;
+    const o = off.getContext('2d'), E = 4; cv.width = Wd * E; cv.height = Hd * E;
+    const ctx = cv.getContext('2d');
+    const itens = [looks.voce, looks.ana].flatMap(L => dirs.map(d => ({ L, d, mov: true }))).concat(ls.map(L => ({ L, d: 'down', mov: false })));
+    const lp = t => {
+      o.fillStyle = '#5f9a4f'; o.fillRect(0, 0, Wd, Hd);
+      for (let y = 0; y < Hd; y += 4) for (let x = 0; x < Wd; x += 4) if (hash(x, y, 3) > .8) { o.fillStyle = '#578f48'; o.fillRect(x, y, 4, 4); }
+      o.fillStyle = 'rgba(255,255,255,.12)';
+      for (let x = 0; x <= Wd; x += 32) o.fillRect(x, 0, 1, Hd);
+
+      itens.forEach((it, i) => {
+        const X = (i % 4) * 32 + (i >= 8 ? (Math.floor((i - 8) / 4) % 2) * 128 : (Math.floor(i / 4)) * 128), Y = i >= 8 ? 88 - 30 + 8 : 8 + 2;
+        pessoaP(nome, o, X, Y, it.d, it.mov, t, it.L);
+      });
+      ctx.imageSmoothingEnabled = false; ctx.drawImage(off, 0, 0, cv.width, cv.height);
+      requestAnimationFrame(lp);
+    };
+    requestAnimationFrame(lp);
+  }
+  ['compacto', 'esguio', 'classico'].forEach(vitrine);
+})();
+</script>
+</body></html>

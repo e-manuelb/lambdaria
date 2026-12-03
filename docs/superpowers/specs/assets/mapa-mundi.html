@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><title>Lambdaria · mapa das trilhas</title>
+<style>
+body{margin:0;background:#12141a;color:#e8e6e1;font:15px/1.5 system-ui,sans-serif}
+main{max-width:1300px;margin:0 auto;padding:24px 20px 60px}
+h1{font-size:24px;margin:0 0 4px} .sub{color:#a9a6a0;margin:0 0 14px}
+.col{background:#1b1e26;border:2px solid #2a2e39;border-radius:12px;overflow:hidden}
+canvas{display:block;width:100%;height:auto;image-rendering:pixelated;cursor:pointer}
+.bar{padding:10px 14px;color:#c4c1bb} .bar b{color:#f2c14a}
+ul{color:#c4c1bb;padding-left:20px}
+</style></head><body><main>
+<h1>Mapa-múndi: um arquipélago por trilha</h1>
+<p class="sub">No centro, o <b>núcleo comum</b> (ilhas que valem para todas as linguagens) com a praça do lobby. Em volta, um arquipélago por linguagem, cada um com bioma e construções próprios. Barcos ligam o núcleo às trilhas. Clique num arquipélago para escolher a trilha.</p>
+<div class="col"><canvas id="mapa"></canvas><div class="bar">Trilha escolhida: <b id="escolha">Java — JVM · Spring · coletor de lixo</b></div></div>
+<ul>
+<li>Cada arquipélago tem uma identidade visual sem usar logos: Java com cafezais e telhados de barro, Rust com forjas fumegando, Go com moinhos, C# com cristais, C/C++ com torres antigas, JavaScript/TypeScript e Swift com faróis, Python com palmeiras.</li>
+<li>Kotlin fica colado em Java: as duas rodam na JVM.</li>
+<li>Este é o mapa de navegação entre ilhas; ao entrar num arquipélago, a cena vira o mapa 32×32 com os personagens compactos.</li>
+</ul>
+</main>
+<script>// Mapa-múndi do Lambdaria: núcleo comum no centro, um arquipélago por trilha de linguagem em volta.
+(() => {
+  const W = 600, H = 380, E = 2;
+  const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+  const toHex = a => '#' + a.map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
+  const shade = (h, k) => toHex(hex(h).map(v => k >= 0 ? v + (255 - v) * k : v * (1 + k)));
+  const mix = (a, b, k) => { const A = hex(a), B = hex(b); return toHex(A.map((v, i) => v + (B[i] - v) * k)); };
+  const hash = (x, y, s = 0) => { let h = (x * 374761393 + y * 668265263 + s * 2246822519) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16; return (h >>> 0) / 4294967296; };
+  const noise = (x, y, s, sc) => {
+    const fx = x / sc, fy = y / sc, x0 = Math.floor(fx), y0 = Math.floor(fy), tx = fx - x0, ty = fy - y0;
+    const sm = t => t * t * (3 - 2 * t), a = hash(x0, y0, s), b = hash(x0 + 1, y0, s), c = hash(x0, y0 + 1, s), d = hash(x0 + 1, y0 + 1, s);
+    return (a + (b - a) * sm(tx)) + ((c + (d - c) * sm(tx)) - (a + (b - a) * sm(tx))) * sm(ty);
+  };
+  const TINTA = '#1d1a24';
+
+  const ARQ = [
+    { id: 'nucleo', nome: 'Núcleo comum', sub: 'HTTP · Dados · Git · Segurança · Arquitetura · Tempo real', x: 300, y: 190, n: 6, r: 36, g: '#5f9a4f', t: '#47783a', a: '#e6d3a3', roof: '#c8312a', deco: ['casa', 'arvore', 'arvore'] },
+    { id: 'java', nome: 'Java', sub: 'JVM · Spring · coletor de lixo', x: 118, y: 82, n: 4, g: '#4f7a34', t: '#3e5f2c', a: '#e2c98f', roof: '#9a4a2e', deco: ['cafe', 'casa', 'arvore'] },
+    { id: 'kotlin', nome: 'Kotlin', sub: 'corrotinas · null safety', x: 212, y: 40, n: 3, g: '#7c6aa6', t: '#5e4c88', a: '#ecc9a0', roof: '#e07a3a', deco: ['flor', 'casa', 'arvore'] },
+    { id: 'python', nome: 'Python', sub: 'dados · scripts · async', x: 322, y: 44, n: 4, g: '#3f8a4a', t: '#2c6a3a', a: '#e8d68a', roof: '#3a6aa0', deco: ['palmeira', 'arvore', 'casa'] },
+    { id: 'js', nome: 'JavaScript · TypeScript', sub: 'event loop · Node · tipos', x: 455, y: 66, n: 4, g: '#8aa83a', t: '#6a8a2a', a: '#f2dc6a', roof: '#2f6fb0', deco: ['palmeira', 'casa', 'farol'] },
+    { id: 'go', nome: 'Go', sub: 'goroutines · canais · interfaces', x: 535, y: 172, n: 4, g: '#5aa8a0', t: '#3e8a88', a: '#eef2f0', roof: '#3aa0c8', deco: ['moinho', 'casa', 'arvore'] },
+    { id: 'rust', nome: 'Rust', sub: 'ownership · traits · async', x: 500, y: 300, n: 4, g: '#8a5e3c', t: '#5e3e2a', a: '#cf9f6c', roof: '#b8502a', deco: ['forja', 'pedra', 'casa'] },
+    { id: 'cpp', nome: 'C · C++', sub: 'memória · ponteiros · RAII', x: 370, y: 340, n: 4, g: '#6a7c6a', t: '#4a5a5a', a: '#c8c0a8', roof: '#4a6a9a', deco: ['torre', 'casa', 'pedra'] },
+    { id: 'csharp', nome: 'C#', sub: '.NET · LINQ · async/await', x: 228, y: 336, n: 4, g: '#5a8a4a', t: '#3a6a3a', a: '#e0d0b0', roof: '#7a4ab0', deco: ['cristal', 'casa', 'arvore'] },
+    { id: 'php', nome: 'PHP', sub: 'Laravel · ciclo da requisição', x: 95, y: 298, n: 3, g: '#4a7a5a', t: '#3a5a4a', a: '#d8c8a0', roof: '#5a5aa8', deco: ['casa', 'arvore', 'casa'] },
+    { id: 'swift', nome: 'Swift', sub: 'optionals · SwiftUI', x: 62, y: 186, n: 3, g: '#7a9a4a', t: '#c8703a', a: '#f0d0a0', roof: '#e8602a', deco: ['arvore', 'casa', 'farol'] },
+  ];
+  // ilhas de cada arquipélago
+  for (const [k, A] of ARQ.entries()) {
+    A.ilhas = [];
+    if (A.id === 'nucleo') {
+      A.ilhas.push({ x: A.x, y: A.y, r: 34 });
+      for (let i = 0; i < 6; i++) { const ang = i / 6 * Math.PI * 2 + .3; A.ilhas.push({ x: A.x + Math.cos(ang) * 58, y: A.y + Math.sin(ang) * 40, r: 11 + hash(i, 5) * 3 }); }
+    } else {
+      A.ilhas.push({ x: A.x, y: A.y, r: 17 + hash(k, 1) * 3 });
+      for (let i = 1; i < A.n; i++) { const ang = hash(k, i, 2) * Math.PI * 2, d = 22 + hash(k, i, 3) * 10; A.ilhas.push({ x: A.x + Math.cos(ang) * d * 1.2, y: A.y + Math.sin(ang) * d * .8, r: 8 + hash(k, i, 4) * 5 }); }
+    }
+  }
+  // campo de terra: valor > 0 é terra
+  const campo = new Float32Array(W * H), dono = new Int8Array(W * H).fill(-1);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    let best = -9, who = -1;
+    ARQ.forEach((A, k) => { for (const I of A.ilhas) { const d = Math.hypot(x - I.x, (y - I.y) * 1.15), v = 1 - d / I.r; if (v > best) { best = v; who = k; } } });
+    const n = (noise(x, y, 1, 9) - .5) * .55 + (noise(x, y, 2, 4) - .5) * .25;
+    campo[y * W + x] = best + n; dono[y * W + x] = who;
+  }
+  const V = (x, y) => (x < 0 || y < 0 || x >= W || y >= H) ? -1 : campo[y * W + x];
+
+  // ---------- terreno estático ----------
+  const base = document.createElement('canvas'); base.width = W; base.height = H;
+  const b = base.getContext('2d'), img = b.createImageData(W, H), d = img.data;
+  const put = (x, y, c) => { const [r, g, bl] = hex(c), i = (y * W + x) * 4; d[i] = r; d[i + 1] = g; d[i + 2] = bl; d[i + 3] = 255; };
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const v = V(x, y), A = ARQ[dono[y * W + x]];
+    let c;
+    if (v < 0) {
+      const p = Math.min(1, -v / .45);
+      c = mix('#4a9cc4', '#16406a', p);
+      if (p > .25 && noise(x, y, 7, 6) > .62) c = shade(c, -.05);
+      if (v > -.05) c = '#c6e8f0'; else if (v > -.1) c = mix(c, '#9fd3e3', .45);
+    } else {
+      const sombra = V(x - 1, y - 1) - v;
+      if (v < .1) { c = A.a; if (hash(x, y, 9) > .82) c = shade(c, -.08); }
+      else if (v > .62) c = A.t;
+      else { c = A.g; const q = noise(x, y, 3, 3); if (q > .66) c = shade(c, .07); else if (q < .3) c = shade(c, -.07); }
+      if (v >= .1) { if (sombra > .02) c = shade(c, -.12); else if (sombra < -.02) c = shade(c, .08); }
+      if (v > .1 && v < .14) c = mix(A.g, A.a, .5);
+    }
+    put(x, y, c);
+  }
+  b.putImageData(img, 0, 0);
+  const R = (c, x, y, w, h, col) => { c.fillStyle = col; c.fillRect(Math.round(x), Math.round(y), w, h); };
+
+  // rotas de barco do núcleo até cada arquipélago (pontilhado)
+  const rotas = ARQ.slice(1).map(A => ({ a: ARQ[0], b: A }));
+  for (const { a, b: B } of rotas) {
+    const L = Math.hypot(B.x - a.x, B.y - a.y);
+    for (let s = 0; s < L; s += 5) {
+      const x = Math.round(a.x + (B.x - a.x) * s / L), y = Math.round(a.y + (B.y - a.y) * s / L);
+      if (V(x, y) < -.12) R(b, x, y, 2, 1, 'rgba(255,255,255,.35)');
+    }
+  }
+  // praça do lobby no núcleo
+  { const N = ARQ[0];
+    for (let y = -9; y <= 9; y++) for (let x = -12; x <= 12; x++) if ((x / 12) ** 2 + (y / 9) ** 2 <= 1) R(b, N.x + x, N.y + y, 1, 1, ((x + y) & 1) ? '#cfc2a8' : '#c3b598');
+    for (let a = 0; a < 6.28; a += .05) R(b, N.x + Math.cos(a) * 12, N.y + Math.sin(a) * 9, 1, 1, '#9c8e74');
+    R(b, N.x - 3, N.y - 2, 7, 5, '#8a8a92'); R(b, N.x - 2, N.y - 1, 5, 3, '#4a9cc4'); R(b, N.x, N.y - 3, 1, 2, '#c6e8f0');
+    for (let i = 0; i < 4; i++) { const a = i * 1.57 + .78; R(b, N.x + Math.cos(a) * 16 - 1, N.y + Math.sin(a) * 12 - 1, 3, 2, '#7a4a2a'); }
+  }
+
+  // ---------- decoração ----------
+  const anim = [];
+  const SPR = {
+    arvore: (c, x, y, A) => { R(c, x, y + 2, 1, 2, '#5a3a22'); R(c, x - 2, y - 2, 5, 4, TINTA); R(c, x - 1, y - 3, 3, 1, TINTA); R(c, x - 1, y - 2, 3, 3, shade(A.t, .1)); R(c, x - 2, y - 1, 1, 2, shade(A.t, .1)); R(c, x + 2, y - 1, 1, 2, shade(A.t, -.1)); R(c, x - 1, y - 2, 1, 1, shade(A.g, .3)); },
+    palmeira: (c, x, y, A) => { R(c, x, y - 2, 1, 5, '#8a6a3a'); R(c, x + 1, y, 1, 2, '#8a6a3a'); R(c, x - 3, y - 3, 3, 1, '#2f7a3a'); R(c, x + 1, y - 3, 3, 1, '#2f7a3a'); R(c, x - 1, y - 4, 3, 1, '#3f9a4a'); R(c, x - 3, y - 2, 1, 1, '#2f7a3a'); R(c, x + 3, y - 2, 1, 1, '#2f7a3a'); },
+    casa: (c, x, y, A) => { R(c, x - 3, y - 3, 7, 6, TINTA); R(c, x - 2, y - 1, 5, 3, '#efe2c8'); R(c, x - 3, y - 3, 7, 2, A.roof); R(c, x - 2, y - 4, 5, 1, A.roof); R(c, x - 2, y - 4, 5, 1, shade(A.roof, .2)); R(c, x, y + 1, 1, 1, '#6e4626'); R(c, x + 2, y, 1, 1, '#7fb8d8'); },
+    cafe: (c, x, y) => { R(c, x - 1, y - 1, 3, 3, '#2f4a22'); R(c, x - 1, y - 1, 1, 1, '#c8312a'); R(c, x + 1, y, 1, 1, '#c8312a'); },
+    flor: (c, x, y) => { R(c, x, y, 1, 1, '#f08a3a'); R(c, x + 2, y + 1, 1, 1, '#f2d14a'); R(c, x - 2, y + 1, 1, 1, '#f08a3a'); },
+    pedra: (c, x, y) => { R(c, x - 1, y, 3, 2, '#6a6470'); R(c, x - 1, y, 2, 1, '#9a94a0'); },
+    torre: (c, x, y) => { R(c, x - 2, y - 6, 5, 9, TINTA); R(c, x - 1, y - 5, 3, 8, '#9aa0aa'); R(c, x - 2, y - 7, 1, 1, TINTA); R(c, x, y - 7, 1, 1, TINTA); R(c, x + 2, y - 7, 1, 1, TINTA); R(c, x, y - 3, 1, 1, '#f2d14a'); R(c, x + 1, y - 5, 1, 8, '#7a808a'); },
+    cristal: (c, x, y, A) => { R(c, x, y - 5, 1, 1, TINTA); R(c, x - 1, y - 4, 3, 5, TINTA); R(c, x - 2, y - 2, 5, 2, TINTA); R(c, x, y - 4, 1, 4, shade(A.roof, .3)); R(c, x - 1, y - 2, 1, 2, A.roof); R(c, x + 1, y - 2, 1, 2, shade(A.roof, -.2)); R(c, x, y - 3, 1, 1, '#ffffff'); },
+    farol: (c, x, y) => { R(c, x - 2, y - 7, 5, 10, TINTA); R(c, x - 1, y - 6, 3, 9, '#f0ece0'); R(c, x - 1, y - 4, 3, 1, '#c8312a'); R(c, x - 1, y - 1, 3, 1, '#c8312a'); anim.push({ t: 'luz', x, y: y - 6 }); },
+    moinho: (c, x, y) => { R(c, x - 2, y - 4, 5, 7, TINTA); R(c, x - 1, y - 3, 3, 6, '#f0ece0'); R(c, x, y + 1, 1, 2, '#6e4626'); anim.push({ t: 'pas', x, y: y - 4 }); },
+    forja: (c, x, y) => { R(c, x - 3, y - 3, 7, 6, TINTA); R(c, x - 2, y - 2, 5, 4, '#5a5258'); R(c, x - 1, y, 3, 2, '#f08a3a'); R(c, x, y, 1, 1, '#ffd27a'); R(c, x + 1, y - 6, 2, 4, '#3a3438'); anim.push({ t: 'fumaca', x: x + 2, y: y - 6 }); },
+  };
+  ARQ.forEach((A, k) => {
+    const pts = [];
+    for (let tent = 0; tent < 900 && pts.length < (A.id === 'nucleo' ? 26 : 12); tent++) {
+      const I = A.ilhas[Math.floor(hash(k, tent, 11) * A.ilhas.length)];
+      const x = Math.round(I.x + (hash(k, tent, 12) - .5) * I.r * 2), y = Math.round(I.y + (hash(k, tent, 13) - .5) * I.r * 1.6);
+      if (V(x, y) < .28 || dono[y * W + x] !== k) continue;
+      if (A.id === 'nucleo' && ((x - A.x) / 15) ** 2 + ((y - A.y) / 12) ** 2 < 1) continue;
+      if (pts.some(p => Math.abs(p[0] - x) < 7 && Math.abs(p[1] - y) < 7)) continue;
+      pts.push([x, y]);
+    }
+    pts.sort((p, q) => p[1] - q[1]).forEach(([x, y], i) => SPR[A.deco[i % A.deco.length]](b, x, y, A));
+  });
+
+  // ---------- animação ----------
+  const cv = document.getElementById('mapa'); cv.width = W * E; cv.height = H * E;
+  const ctx = cv.getContext('2d');
+  const off = document.createElement('canvas'); off.width = W; off.height = H; const o = off.getContext('2d');
+  const barcos = [1, 3, 5, 6, 8].map((k, i) => ({ rota: rotas[k - 1], vel: .06 + i * .012, fase: i * .23 }));
+  let sel = 'java';
+  function quadro(t) {
+    o.drawImage(base, 0, 0);
+    // brilhos na água
+    for (let i = 0; i < 160; i++) {
+      const x = Math.floor(hash(i, Math.floor(t / 700), 21) * W), y = Math.floor(hash(i, Math.floor(t / 700), 22) * H);
+      if (V(x, y) < -.12) R(o, x, y, 2, 1, 'rgba(255,255,255,.35)');
+    }
+    // espuma respirando na beira
+    if (Math.floor(t / 600) % 2) for (let y = 0; y < H; y += 2) for (let x = (y >> 1) & 1; x < W; x += 2) { const v = V(x, y); if (v < -.1 && v > -.14) R(o, x, y, 1, 1, 'rgba(198,232,240,.6)'); }
+    for (const a of anim) {
+      if (a.t === 'luz' && Math.floor(t / 500) % 2) { R(o, a.x - 1, a.y - 1, 3, 2, '#ffe27a'); o.fillStyle = 'rgba(255,226,122,.18)'; o.beginPath(); o.arc(a.x, a.y, 7, 0, 6.3); o.fill(); }
+      if (a.t === 'pas') { const f = Math.floor(t / 200) % 2; if (f) { R(o, a.x - 3, a.y, 7, 1, '#d8d0c0'); R(o, a.x, a.y - 3, 1, 7, '#d8d0c0'); } else { for (let i = -3; i <= 3; i++) { R(o, a.x + i, a.y + i, 1, 1, '#d8d0c0'); R(o, a.x + i, a.y - i, 1, 1, '#d8d0c0'); } } }
+      if (a.t === 'fumaca') for (let i = 0; i < 4; i++) { const p = ((t / 1800) + i / 4) % 1; o.fillStyle = `rgba(220,215,215,${(.6 * (1 - p)).toFixed(2)})`; o.fillRect(Math.round(a.x + p * 4 + Math.sin(p * 6) * 1.5), Math.round(a.y - 1 - p * 10), 2 + Math.round(p * 2), 2 + Math.round(p * 2)); }
+    }
+    // barcos
+    for (const bc of barcos) {
+      const { a, b: B } = bc.rota, L = Math.hypot(B.x - a.x, B.y - a.y);
+      let p = ((t / 1000) * bc.vel * 40 / L + bc.fase) % 2; const ida = p < 1; p = ida ? p : 2 - p;
+      const x = a.x + (B.x - a.x) * p, y = a.y + (B.y - a.y) * p;
+      if (V(Math.round(x), Math.round(y)) > -.08) continue;
+      const dir = (B.x - a.x) * (ida ? 1 : -1) >= 0 ? 1 : -1;
+      R(o, x - 4, y + 1, 9, 1, 'rgba(255,255,255,.4)');
+      R(o, x - 3, y - 1, 7, 2, '#6e4626'); R(o, x - 2, y + 1, 5, 1, '#4a2e1a'); R(o, x, y - 6, 1, 5, '#3a2a1a');
+      R(o, x + (dir > 0 ? 1 : -3), y - 6, 3, 4, '#f0ece0'); R(o, x + (dir > 0 ? 1 : -3), y - 6, 3, 1, '#c8312a');
+    }
+    // sombras de nuvens
+    for (let i = 0; i < 4; i++) {
+      const x = ((t / 90 + i * 190) % (W + 160)) - 80, y = 40 + i * 85;
+      for (const [dx, dy, r] of [[0, 4, 22], [18, 0, 26], [38, 6, 18]]) {
+        const g = o.createRadialGradient(x + dx, y + dy, 0, x + dx, y + dy, r); g.addColorStop(0, 'rgba(10,20,50,.1)'); g.addColorStop(1, 'rgba(10,20,50,0)');
+        o.fillStyle = g; o.fillRect(x + dx - r, y + dy - r, r * 2, r * 2);
+      }
+    }
+    ctx.imageSmoothingEnabled = false; ctx.drawImage(off, 0, 0, W * E, H * E);
+    // destaque da trilha escolhida
+    const S = ARQ.find(A => A.id === sel);
+    if (S) { const p = .5 + .5 * Math.sin(t / 300); ctx.strokeStyle = `rgba(242,193,74,${(.45 + .4 * p).toFixed(2)})`; ctx.lineWidth = 3; ctx.setLineDash([10, 8]); ctx.lineDashOffset = -t / 40; ctx.beginPath(); ctx.ellipse(S.x * E, S.y * E, (S.id === 'nucleo' ? 80 : 44) * E, (S.id === 'nucleo' ? 56 : 32) * E, 0, 0, 6.3); ctx.stroke(); ctx.setLineDash([]); }
+    // placas com os nomes
+    for (const A of ARQ) {
+      const nuc = A.id === 'nucleo', x = A.x * E, y = (A.y + (nuc ? 50 : A.y > 320 ? -50 : 24)) * E;
+      ctx.font = `bold ${nuc ? 19 : 17}px ui-monospace, monospace`; ctx.textAlign = 'center';
+      const w1 = ctx.measureText(A.nome).width; ctx.font = '12px ui-monospace, monospace'; const w2 = ctx.measureText(A.sub).width;
+      const wd = Math.max(w1, w2) + 22, hh = 42;
+      ctx.fillStyle = TINTA; ctx.fillRect(x - wd / 2 - 3, y - 3, wd + 6, hh + 6);
+      ctx.fillStyle = A.id === sel ? '#4a3a1e' : '#3a2a1e'; ctx.fillRect(x - wd / 2, y, wd, hh);
+      ctx.fillStyle = A.id === sel ? '#f2c14a' : '#8a6a3a'; ctx.fillRect(x - wd / 2, y, wd, 2); ctx.fillRect(x - wd / 2, y + hh - 2, wd, 2);
+      ctx.fillStyle = A.id === sel ? '#f2c14a' : '#fff3d6'; ctx.font = `bold ${nuc ? 19 : 17}px ui-monospace, monospace`; ctx.fillText(A.nome, x, y + 19);
+      ctx.fillStyle = '#cdbb98'; ctx.font = '12px ui-monospace, monospace'; ctx.fillText(A.sub, x, y + 35);
+    }
+    ctx.font = 'bold 13px ui-monospace, monospace'; ctx.fillStyle = '#fff3d6'; ctx.textAlign = 'center';
+    ctx.fillText('praça · lobby', ARQ[0].x * E, (ARQ[0].y - 13) * E);
+    requestAnimationFrame(quadro);
+  }
+  requestAnimationFrame(quadro);
+  cv.addEventListener('click', ev => {
+    const r = cv.getBoundingClientRect(), x = (ev.clientX - r.left) / r.width * W, y = (ev.clientY - r.top) / r.height * H;
+    let best = null, bd = 1e9; for (const A of ARQ) { const dd = Math.hypot(A.x - x, A.y - y); if (dd < bd) { bd = dd; best = A; } }
+    if (best && bd < 60) { sel = best.id; document.getElementById('escolha').textContent = best.nome + ' — ' + best.sub; }
+  });
+})();
+</script>
+</body></html>
