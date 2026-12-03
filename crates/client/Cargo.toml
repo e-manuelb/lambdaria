@@ -7,3 +7,31 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+lambdaria-shared = { path = "../shared" }
+# UI framework: reactive signals and the `view!` macro, rendered in the
+# browser (`csr` = client-side rendering).
+leptos = { version = "0.8", features = ["csr"] }
+# Fluent, Mozilla's localization system: parses `.ftl` files and fills in
+# arguments such as `{ $protocol }`.
+fluent-bundle = "0.16"
+# Language identifiers (`pt`, `en`) that Fluent bundles are built for.
+unic-langid = "0.9"
+# JS interop: `Closure` turns a Rust closure into a JS callback.
+wasm-bindgen = "0.2"
+# Browser APIs, one feature per API used, so only those are compiled in.
+web-sys = { version = "0.3", features = [
+  "BinaryType",
+  "CanvasRenderingContext2d",
+  "CloseEvent",
+  "Document",
+  "Element",
+  "HtmlCanvasElement",
+  "MessageEvent",
+  "Navigator",
+  "WebSocket",
+  "Window",
+] }
+
+[dev-dependencies]
+# Fluent's parser and syntax tree, to list message ids in the key parity test.
+fluent-syntax = "0.12"

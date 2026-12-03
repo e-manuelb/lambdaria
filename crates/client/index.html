@@ -3,7 +3,28 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Lambdaria</title>
+    <!-- Trunk builds the Rust crate here; `wasm-opt -Oz` shrinks the .wasm. -->
+    <link data-trunk rel="rust" data-wasm-opt="z" />
+    <style>
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        background: #1d1a24;
+        color: #fff3c4;
+        font-family: system-ui, sans-serif;
+      }
+      main {
+        text-align: center;
+      }
+      canvas {
+        width: 320px;
+        height: 192px;
+        background: #13281a;
+        image-rendering: pixelated;
+      }
+    </style>
   </head>
   <body></body>
 </html>
