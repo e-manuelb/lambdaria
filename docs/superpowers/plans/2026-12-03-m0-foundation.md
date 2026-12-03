@@ -218,7 +218,7 @@
 
 **Interfaces:**
 - Consumes:
-  - GitHub secrets, by name only: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `STAGING_SSH_HOST`, `STAGING_SSH_USER`, `STAGING_SSH_KEY`.
+  - GitHub secrets, by name only: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `STAGING_SSH_HOST`, `STAGING_SSH_USER`, `STAGING_SSH_KEY`, `STAGING_SSH_KNOWN_HOSTS` (the VM's host key, for `StrictHostKeyChecking=yes`), `STAGING_ORIGIN_CERT` and `STAGING_ORIGIN_KEY` (a Cloudflare Origin CA certificate for `api-staging.lambdaria.dev`, which Caddy serves for SSL mode Full (strict); no ACME, since the VM is reachable only through Cloudflare's proxy).
   - Build env `LAMBDARIA_WS_URL=wss://api-staging.lambdaria.dev/ws` for the client.
 - Produces: on every merge to `main`, two things deploy:
   - the client to the existing static-assets Worker `lambdaria-staging`, with `wrangler deploy` and a `crates/client/wrangler.toml` (`name = "lambdaria-staging"`, `[assets] directory` = the Trunk `dist`, `workers_dev = false`, `preview_urls = false`). The token has Workers Scripts Edit for this;
