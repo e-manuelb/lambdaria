@@ -1,4 +1,5 @@
-//! The root component: title, connection status and the game canvas.
+//! The root component: the game canvas filling the window, with the title
+//! and the connection status on top of it.
 
 use leptos::html::Canvas;
 use leptos::prelude::*;
@@ -46,21 +47,19 @@ pub fn App() -> impl IntoView {
     // Runs once the `<canvas>` exists in the page.
     Effect::new(move |_| {
         if let Some(canvas) = canvas.get() {
-            scene::draw(&canvas);
+            scene::start(canvas);
         }
     });
 
     view! {
         <main>
-            <h1>{t(lang, "app-title")}</h1>
-            // Book ch. 13 (closures): passing a closure instead of a value
-            // makes this text update whenever `status` changes.
-            <p class="status" role="status">{move || status_text(lang, &status.get())}</p>
-            <canvas
-                node_ref=canvas
-                width=scene::CANVAS_WIDTH
-                height=scene::CANVAS_HEIGHT
-            ></canvas>
+            <canvas node_ref=canvas></canvas>
+            <header>
+                <h1>{t(lang, "app-title")}</h1>
+                // Book ch. 13 (closures): passing a closure instead of a value
+                // makes this text update whenever `status` changes.
+                <p class="status" role="status">{move || status_text(lang, &status.get())}</p>
+            </header>
         </main>
     }
 }

@@ -1,0 +1,16 @@
+//! Drawing the world on the canvas.
+//!
+//! - `color`, `palette`: colours and each region's palette.
+//! - `paint`: the `Paint` trait the drawing code writes to.
+//! - `tiles`: every tile drawn by code at 32 × 32 (no browser APIs).
+//! - `camera`: which part of the map is on screen (no browser APIs).
+//! - `cache`: the browser side, offscreen canvases per tile look.
+
+// Book ch. 7 (modules): `render/mod.rs` is the `render` module; each line
+// below loads a file from `render/`. `pub` lets `scene.rs` use them.
+pub mod cache;
+pub mod camera;
+pub mod color;
+pub mod paint;
+pub mod palette;
+pub mod tiles;
