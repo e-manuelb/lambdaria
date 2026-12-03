@@ -1,6 +1,9 @@
 //! Code shared by the Lambdaria server and client: protocol, rules and
 //! path finding. It must stay free of runtime-specific dependencies.
 
+// Book ch. 7 (modules): declares the module that lives in `src/protocol.rs`.
+pub mod protocol;
+
 /// Returns this crate's version, for example `"0.1.0"`.
 ///
 /// Book ch. 14.3 (Cargo workspaces): the version is inherited from

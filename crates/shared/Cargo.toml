@@ -7,3 +7,7 @@ repository.workspace = true
 publish = false
 
 [dependencies]
+# Serialization framework; `derive` generates Serialize/Deserialize impls.
+serde.workspace = true
+# JSON wire format for the WebSocket protocol.
+serde_json.workspace = true

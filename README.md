@@ -2,8 +2,9 @@
 
 Lambdaria is an open-source browser RPG for learning programming: a pixel-art
 world where masters teach lessons and players study together, chat and face
-each other in quiz duels. It is written in Rust from end to end: the server, the shared game
-rules and the client, which runs in the browser as WebAssembly.
+each other in quiz duels. It is written in Rust from end to end: the server,
+the shared game rules and the client, which runs in the browser as
+WebAssembly.
 
 **Status:** pre-alpha. Nothing is playable yet; this is the project skeleton.
 
@@ -11,8 +12,8 @@ rules and the client, which runs in the browser as WebAssembly.
 
 | Path | What it is |
 |---|---|
-| `crates/shared` | `lambdaria-shared`: protocol, rules and path finding used by both sides |
-| `crates/server` | `lambdaria-server`: the game server (the source of truth for results) |
+| `crates/shared` | `lambdaria-shared`: protocol, rules, path finding |
+| `crates/server` | `lambdaria-server`: the game server, judge of results |
 | `crates/client` | `lambdaria-client`: the browser client |
 | `content/` | Lessons, as data files |
 | `docs/` | Design spec and plans |
