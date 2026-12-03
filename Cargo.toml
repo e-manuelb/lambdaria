@@ -10,3 +10,9 @@ version = "0.1.0"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/e-manuelb/lambdaria"
+
+# Dependency versions shared by member crates, which opt in with
+# `name.workspace = true`, so every crate uses the same version.
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
