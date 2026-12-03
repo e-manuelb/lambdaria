@@ -1,42 +1,84 @@
 # Lambdaria
 
-Lambdaria is an open-source browser RPG for learning programming: a pixel-art
-world where masters teach lessons and players study together, chat and face
-each other in quiz duels. It is written in Rust from end to end: the server,
-the shared game rules and the client, which runs in the browser as
-WebAssembly.
+**Learn programming in a multiplayer pixel-art RPG, written in Rust end to end.**
 
-**Status:** pre-alpha. Nothing is playable yet; this is the project skeleton.
+[![ci](https://github.com/e-manuelb/lambdaria/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/e-manuelb/lambdaria/actions/workflows/ci.yml)
+[![Code: MIT OR Apache-2.0](https://img.shields.io/badge/code-MIT%20OR%20Apache--2.0-blue)](#licenses)
+[![Lessons: CC BY-SA 4.0](https://img.shields.io/badge/lessons-CC%20BY--SA%204.0-lightgrey)](content/LICENSE)
 
-## Layout
+## What it is
 
-| Path | What it is |
-|---|---|
-| `crates/shared` | `lambdaria-shared`: protocol, rules, path finding |
-| `crates/server` | `lambdaria-server`: the game server, judge of results |
-| `crates/client` | `lambdaria-client`: the browser client |
-| `content/` | Lessons, as data files |
-| `docs/` | Design spec and plans |
+Lambdaria is an open-source browser RPG for learning programming. Masters on
+islands teach lessons, and players study together, chat and face each other in
+quiz duels. The server, the shared game rules and the browser client (compiled
+to WebAssembly) are all written in Rust, and the code is meant to be read as
+study material.
 
-## Running locally
+## Status
+
+**Pre-alpha: nothing is playable yet.** What works today:
+
+- a Rust server with a `/health` endpoint and a WebSocket that speaks a
+  versioned JSON protocol (ping and pong);
+- a Leptos client that connects to it, shows the connection status in
+  Portuguese or English and draws one placeholder tile on a canvas;
+- CI on every pull request, and an automatic deploy of `main` to staging.
+
+Live staging build: **<https://staging.lambdaria.dev>**
+
+![The staging build: the title, "Connected (protocol 1)" and a grass tile on a canvas](docs/images/staging.png)
+
+## Concept art
+
+These images are **concept art from the design spec**, not in-game
+screenshots. Their labels are in Portuguese, the language they were drawn in.
+
+![Concept art: a village island with houses, a crop field, a path and players](docs/images/concept-scene.png)
+
+*Concept: an island scene, drawn by code in 32×32 tiles.*
+
+![Concept art: the world map, with a shared core island and one archipelago per language](docs/images/concept-world-map.png)
+
+*Concept: the world map, with the shared core in the middle and one
+archipelago per programming language.*
+
+## Planned features
+
+None of these exist yet; they are **planned** in the
+[design spec](docs/superpowers/specs/2026-12-03-lambdaria-design.md) and
+delivered plan by plan ([roadmap](docs/superpowers/plans/2026-12-03-roadmap.md)).
+
+- **A shared world** (planned): a lobby plaza, islands with masters who teach,
+  click-to-move with path finding, and boat trips between archipelagos
+  (spec section 6).
+- **Tracks** (planned): a shared core (HTTP, data, Git, architecture,
+  algorithms and more) plus one track per language: Java, Kotlin, Rust, Go,
+  Python, JavaScript/TypeScript, C#, C/C++, PHP and Swift (spec section 7).
+- **Social play** (planned): GitHub login, chat, friends, quiz duels, studying
+  together and group boss battles (spec section 8).
+- **Languages** (planned): Portuguese and English at launch, Spanish later
+  (spec section 10).
+
+## Run it locally
 
 You need [rustup](https://rustup.rs). The pinned toolchain in
 `rust-toolchain.toml` installs itself, with the `wasm32-unknown-unknown`
 target, the first time you run `cargo`.
 
 ```sh
-cargo test --workspace          # run all tests
-cargo run -p lambdaria-server   # start the server
+cargo run -p lambdaria-server   # the server, on http://127.0.0.1:8080
+curl http://127.0.0.1:8080/health
 ```
 
-The client is built with [Trunk](https://trunkrs.dev) once it has a UI:
+In a second terminal, run the client with [Trunk](https://trunkrs.dev). It
+connects to the local server by default:
 
 ```sh
-cargo install trunk
-cd crates/client && trunk serve
+cargo install --locked trunk
+cd crates/client && trunk serve   # then open http://127.0.0.1:8081
 ```
 
-Before opening a pull request, make sure these pass:
+Run the same checks as CI before opening a pull request:
 
 ```sh
 cargo fmt --check
@@ -44,7 +86,26 @@ cargo clippy --all-targets -- -D warnings
 cargo test --workspace
 ```
 
-## License
+## Architecture
+
+| Piece | Path | What it is | Decision |
+|---|---|---|---|
+| Shared | `crates/shared` | Protocol types used by both sides; game rules and path finding are planned | [ADR 001](docs/adr/001-cargo-workspace-three-crates.md), [ADR 002](docs/adr/002-json-envelope-protocol.md) |
+| Server | `crates/server` | Axum and Tokio: `/health` and the WebSocket; the judge of every result | [ADR 002](docs/adr/002-json-envelope-protocol.md), [ADR 005](docs/adr/005-oci-arm64-server.md) |
+| Client | `crates/client` | Leptos and a canvas, compiled to WebAssembly with Trunk | [ADR 008](docs/adr/008-web-first-leptos-client.md), [ADR 007](docs/adr/007-static-assets-worker-client.md) |
+| Content | `content/` | Lessons under CC BY-SA 4.0 (files planned); assessment lives in a private repository | [ADR 003](docs/adr/003-content-in-git-imported-to-postgres.md), [ADR 004](docs/adr/004-assessment-in-private-repo.md) |
+| Deploy | `deploy/staging`, `.github/workflows` | Staging on an ARM64 VM behind Cloudflare, client on a static-assets Worker | [ADR 005](docs/adr/005-oci-arm64-server.md), [ADR 006](docs/adr/006-cloudflare-only-ingress.md), [ADR 007](docs/adr/007-static-assets-worker-client.md) |
+
+All decisions are indexed in [`docs/adr/`](docs/adr/README.md). Deploy details
+are in [`docs/deploy.md`](docs/deploy.md).
+
+## Contributing
+
+Issues and pull requests are welcome. Everything in the repository is in
+English, and all art is drawn by code: no third-party game art, names or
+assets.
+
+## Licenses
 
 - Code: dual-licensed under either [MIT](LICENSE-MIT) or
   [Apache-2.0](LICENSE-APACHE), at your option.
