@@ -1,0 +1,434 @@
+//! Integration tests for the plaza room: real WebSocket clients talking to
+//! the real server, as browsers would (M1 Task 4).
+//!
+//! Positions refer to `crates/shared/maps/plaza.map`. Spawn is (19, 14) on
+//! the cobbled square; the notice board is at (19, 10) and (20, 10); water
+//! fills rows 25 to 29 except the dock.
+
+use std::net::SocketAddr;
+use std::time::{Duration, Instant};
+
+use futures_util::{SinkExt, StreamExt};
+use lambdaria_server::Settings;
+use lambdaria_shared::protocol::{
+    ClientMsg, DecodeError, PROTOCOL_VERSION, PlayerId, RoomKind, ServerMsg, TilePos, decode,
+    encode,
+};
+use tokio::net::{TcpListener, TcpStream};
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
+use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
+
+type Client = WebSocketStream<MaybeTlsStream<TcpStream>>;
+
+/// How long a test waits for a message that must come.
+const WAIT: Duration = Duration::from_secs(2);
+
+fn pos(x: u16, y: u16) -> TilePos {
+    TilePos { x, y }
+}
+
+/// Starts a server with `settings` on a free port.
+async fn spawn_server(settings: Settings) -> SocketAddr {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, lambdaria_server::app_with(settings))
+            .await
+            .unwrap();
+    });
+    addr
+}
+
+/// One connected guest: the socket, and who and where the server says it is.
+struct Guest {
+    client: Client,
+    id: PlayerId,
+    pos: TilePos,
+    room_n: u32,
+    /// Everyone in the room when this guest joined, itself included.
+    players: Vec<PlayerId>,
+}
+
+/// Connects and reads the greeting, up to and including `Welcome`.
+async fn join(addr: SocketAddr) -> Guest {
+    let (mut client, _) = connect_async(format!("ws://{addr}/ws")).await.unwrap();
+    assert!(matches!(
+        next_msg(&mut client).await,
+        ServerMsg::Hello { .. }
+    ));
+    match next_msg(&mut client).await {
+        ServerMsg::Welcome { you, room, players } => {
+            assert_eq!(room.key, RoomKind::Plaza);
+            let me = players
+                .iter()
+                .find(|p| p.id == you)
+                .expect("you are listed");
+            Guest {
+                id: you,
+                pos: me.pos,
+                room_n: room.n,
+                players: players.iter().map(|p| p.id).collect(),
+                client,
+            }
+        }
+        other => panic!("expected Welcome, got {other:?}"),
+    }
+}
+
+/// The next message for a current client, skipping frames written for
+/// older clients (the reload notice for M0 tabs). Fails after `WAIT`.
+async fn next_msg(client: &mut Client) -> ServerMsg {
+    loop {
+        let frame = tokio::time::timeout(WAIT, client.next())
+            .await
+            .expect("a message within the wait");
+        match frame {
+            Some(Ok(Message::Text(text))) => match decode::<ServerMsg>(&text) {
+                Ok(msg) => return msg,
+                Err(DecodeError::Version { got }) if got < PROTOCOL_VERSION => continue,
+                Err(e) => panic!("bad frame {text}: {e}"),
+            },
+            other => panic!("expected a text frame, got {other:?}"),
+        }
+    }
+}
+
+async fn send(client: &mut Client, msg: ClientMsg) {
+    client.send(Message::text(encode(&msg))).await.unwrap();
+}
+
+/// Checks that nothing is waiting for this client: a ping sent now must be
+/// answered before any other message.
+async fn assert_nothing_pending(client: &mut Client) {
+    send(client, ClientMsg::Ping { nonce: 77 }).await;
+    assert_eq!(next_msg(client).await, ServerMsg::Pong { nonce: 77 });
+}
+
+#[tokio::test]
+async fn two_guests_see_each_other() {
+    let addr = spawn_server(Settings::default()).await;
+    let mut a = join(addr).await;
+    assert_eq!(a.players, vec![a.id]);
+    assert_eq!(a.pos, pos(19, 14), "the first guest appears at spawn");
+
+    let b = join(addr).await;
+    assert_eq!(b.players.len(), 2);
+    assert!(b.players.contains(&a.id) && b.players.contains(&b.id));
+    assert_ne!(b.pos, a.pos, "the second guest gets the nearest free tile");
+
+    match next_msg(&mut a.client).await {
+        ServerMsg::Joined { player } => {
+            assert_eq!(player.id, b.id);
+            assert_eq!(player.pos, b.pos);
+        }
+        other => panic!("expected Joined, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn move_to_broadcasts_walk() {
+    let addr = spawn_server(Settings::default()).await;
+    let mut a = join(addr).await;
+    let mut b = join(addr).await;
+    next_msg(&mut a.client).await; // Joined (b)
+
+    let to = pos(25, 15);
+    send(&mut a.client, ClientMsg::MoveTo { to }).await;
+    for client in [&mut a.client, &mut b.client] {
+        match next_msg(client).await {
+            ServerMsg::Walk { id, path } => {
+                assert_eq!(id, a.id);
+                assert_eq!(path.last(), Some(&to));
+                assert_eq!(path.len(), 7, "the shortest walk from (19,14)");
+            }
+            other => panic!("expected Walk, got {other:?}"),
+        }
+    }
+
+    // A walk to the tile you already stand on is a no-op.
+    send(&mut a.client, ClientMsg::MoveTo { to }).await;
+    assert_nothing_pending(&mut a.client).await;
+    assert_nothing_pending(&mut b.client).await;
+}
+
+#[tokio::test]
+async fn blocked_destination_is_corrected() {
+    let addr = spawn_server(Settings::default()).await;
+    let mut a = join(addr).await;
+    let mut b = join(addr).await;
+    next_msg(&mut a.client).await; // Joined (b)
+
+    for to in [pos(5, 27), pos(19, 10), pos(500, 500), pos(u16::MAX, 0)] {
+        send(&mut a.client, ClientMsg::MoveTo { to }).await;
+        assert_eq!(
+            next_msg(&mut a.client).await,
+            ServerMsg::Corrected { pos: a.pos, seq: 0 },
+            "{to:?}"
+        );
+    }
+    // The others never see a refused move.
+    assert_nothing_pending(&mut b.client).await;
+}
+
+#[tokio::test]
+async fn step_through_wall_is_corrected() {
+    let addr = spawn_server(Settings::default()).await;
+    let mut a = join(addr).await;
+    let mut b = join(addr).await;
+    next_msg(&mut a.client).await; // Joined (b)
+
+    let below_board = pos(19, 11);
+    send(&mut a.client, ClientMsg::MoveTo { to: below_board }).await;
+    assert!(matches!(
+        next_msg(&mut a.client).await,
+        ServerMsg::Walk { .. }
+    ));
+    assert!(matches!(
+        next_msg(&mut b.client).await,
+        ServerMsg::Walk { .. }
+    ));
+
+    let board = pos(19, 10);
+    send(&mut a.client, ClientMsg::Step { to: board, seq: 1 }).await;
+    assert_eq!(
+        next_msg(&mut a.client).await,
+        ServerMsg::Corrected {
+            pos: below_board,
+            seq: 1
+        }
+    );
+    assert_nothing_pending(&mut b.client).await;
+}
+
+#[tokio::test]
+async fn teleport_step_is_corrected() {
+    let addr = spawn_server(Settings::default()).await;
+    let mut a = join(addr).await;
+    let (x, y) = (a.pos.x, a.pos.y);
+
+    // Two tiles at once, then a diagonal: both refused, each with its seq.
+    send(
+        &mut a.client,
+        ClientMsg::Step {
+            to: pos(x + 2, y),
+            seq: 1,
+        },
+    )
+    .await;
+    assert_eq!(
+        next_msg(&mut a.client).await,
+        ServerMsg::Corrected { pos: a.pos, seq: 1 }
+    );
+    send(
+        &mut a.client,
+        ClientMsg::Step {
+            to: pos(x + 1, y + 1),
+            seq: 2,
+        },
+    )
+    .await;
+    assert_eq!(
+        next_msg(&mut a.client).await,
+        ServerMsg::Corrected { pos: a.pos, seq: 2 }
+    );
+
+    // One tile is fine.
+    send(
+        &mut a.client,
+        ClientMsg::Step {
+            to: pos(x + 1, y),
+            seq: 3,
+        },
+    )
+    .await;
+    assert_eq!(
+        next_msg(&mut a.client).await,
+        ServerMsg::Walk {
+            id: a.id,
+            path: vec![pos(x + 1, y)]
+        }
+    );
+    // A later refused MoveTo reports the last step handled.
+    send(&mut a.client, ClientMsg::MoveTo { to: pos(5, 27) }).await;
+    assert_eq!(
+        next_msg(&mut a.client).await,
+        ServerMsg::Corrected {
+            pos: pos(x + 1, y),
+            seq: 3
+        }
+    );
+}
+
+#[tokio::test]
+async fn rate_limit_drops_then_closes() {
+    let settings = Settings {
+        over_limit_close_after: Duration::from_millis(500),
+        ..Settings::default()
+    };
+    let addr = spawn_server(settings).await;
+    let mut a = join(addr).await;
+
+    // 100 refused steps in one burst: each one the server handles gets a
+    // `Corrected`, so counting them counts what got through.
+    let teleport = pos(a.pos.x + 2, a.pos.y);
+    for seq in 1..=100 {
+        send(&mut a.client, ClientMsg::Step { to: teleport, seq }).await;
+    }
+    send(&mut a.client, ClientMsg::Ping { nonce: 1 }).await;
+    let mut answered = 0;
+    loop {
+        match next_msg(&mut a.client).await {
+            ServerMsg::Corrected { .. } => answered += 1,
+            ServerMsg::Pong { nonce: 1 } => break,
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+    assert!(
+        (10..=12).contains(&answered),
+        "the bucket lets about 10 through, got {answered}"
+    );
+
+    // Keep flooding: the server closes the connection with 1008.
+    let started = Instant::now();
+    loop {
+        assert!(started.elapsed() < Duration::from_secs(5), "never closed");
+        let _ = a
+            .client
+            .send(Message::text(encode(&ClientMsg::Step {
+                to: teleport,
+                seq: 0,
+            })))
+            .await;
+        match tokio::time::timeout(Duration::from_millis(20), a.client.next()).await {
+            Ok(Some(Ok(Message::Close(Some(frame))))) => {
+                assert_eq!(frame.code, CloseCode::Policy);
+                break;
+            }
+            Ok(Some(Ok(_))) | Err(_) => {}
+            Ok(other) => panic!("expected a close frame, got {other:?}"),
+        }
+    }
+}
+
+#[tokio::test]
+async fn leave_is_broadcast() {
+    let addr = spawn_server(Settings::default()).await;
+    let mut a = join(addr).await;
+    let mut b = join(addr).await;
+    next_msg(&mut a.client).await; // Joined (b)
+
+    b.client.close(None).await.unwrap();
+    // `next_msg` fails after 2 s, the limit the plan sets.
+    assert_eq!(next_msg(&mut a.client).await, ServerMsg::Left { id: b.id });
+}
+
+#[tokio::test]
+async fn fifty_first_goes_to_plaza_2() {
+    // The real cap is 50; a cap of 2 shows the same rule with 3 guests.
+    let settings = Settings {
+        plaza_cap: 2,
+        ..Settings::default()
+    };
+    let addr = spawn_server(settings).await;
+    let a = join(addr).await;
+    let b = join(addr).await;
+    let c = join(addr).await;
+    assert_eq!((a.room_n, b.room_n, c.room_n), (1, 1, 2));
+    assert_eq!(c.players, vec![c.id], "plaza 2 starts empty");
+    assert_eq!(c.pos, pos(19, 14), "spawn is free in plaza 2");
+}
+
+#[tokio::test]
+async fn plazas_are_isolated() {
+    let settings = Settings {
+        plaza_cap: 1,
+        ..Settings::default()
+    };
+    let addr = spawn_server(settings).await;
+    let mut a = join(addr).await;
+    let mut b = join(addr).await;
+    assert_eq!((a.room_n, b.room_n), (1, 2));
+
+    send(&mut b.client, ClientMsg::MoveTo { to: pos(25, 15) }).await;
+    assert!(matches!(
+        next_msg(&mut b.client).await,
+        ServerMsg::Walk { .. }
+    ));
+    b.client.close(None).await.unwrap();
+
+    // `a` never heard of `b`: no Joined, no Walk, no Left.
+    assert_nothing_pending(&mut a.client).await;
+}
+
+#[tokio::test]
+async fn slow_client_is_dropped_not_blocking() {
+    let settings = Settings {
+        outbox: 8,
+        moves_per_second: 1_000_000,
+        ..Settings::default()
+    };
+    let addr = spawn_server(settings).await;
+    let mut a = join(addr).await;
+    // `slow` joins, then never reads again, so the server can't deliver to
+    // it once the network buffers are full.
+    let slow = join(addr).await;
+    next_msg(&mut a.client).await; // Joined (slow)
+
+    // `a` walks back and forth across the plaza. Every walk is about 1 KB
+    // and goes to both guests. `a` must keep getting its own walks quickly
+    // until the room drops `slow`.
+    let ends = [pos(1, 1), pos(38, 24)];
+    let started = Instant::now();
+    let mut walks = 0;
+    loop {
+        assert!(
+            started.elapsed() < Duration::from_secs(60),
+            "slow client never dropped after {walks} walks"
+        );
+        let to = ends[walks % 2];
+        let sent = Instant::now();
+        send(&mut a.client, ClientMsg::MoveTo { to }).await;
+        match next_msg(&mut a.client).await {
+            ServerMsg::Walk { id, .. } if id == a.id => {
+                assert!(sent.elapsed() < Duration::from_secs(1), "the room blocked");
+                walks += 1;
+            }
+            ServerMsg::Left { id } if id == slow.id => break,
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+    eprintln!("slow client dropped after {walks} walks");
+    drop(slow);
+}
+
+#[tokio::test]
+async fn idle_connection_is_closed() {
+    let settings = Settings {
+        idle_timeout: Duration::from_millis(200),
+        ..Settings::default()
+    };
+    let addr = spawn_server(settings).await;
+    let mut a = join(addr).await;
+    let mut b = join(addr).await;
+    next_msg(&mut a.client).await; // Joined (b)
+
+    // `b` says nothing; `a` keeps pinging, as the real client does.
+    let started = Instant::now();
+    loop {
+        assert!(started.elapsed() < Duration::from_secs(2), "b never left");
+        send(&mut a.client, ClientMsg::Ping { nonce: 1 }).await;
+        match next_msg(&mut a.client).await {
+            ServerMsg::Pong { .. } => tokio::time::sleep(Duration::from_millis(50)).await,
+            ServerMsg::Left { id } => {
+                assert_eq!(id, b.id);
+                break;
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+    match tokio::time::timeout(WAIT, b.client.next()).await {
+        Ok(None | Some(Err(_)) | Some(Ok(Message::Close(_)))) => {}
+        other => panic!("expected b's connection to end, got {other:?}"),
+    }
+}

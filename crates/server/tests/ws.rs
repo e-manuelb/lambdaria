@@ -8,8 +8,7 @@ use std::net::SocketAddr;
 
 use futures_util::{SinkExt, StreamExt};
 use lambdaria_shared::protocol::{
-    ClientMsg, DecodeError, Envelope, ErrorCode, MAX_FRAME_BYTES, ServerMsg, TilePos, decode,
-    encode,
+    ClientMsg, DecodeError, Envelope, ErrorCode, MAX_FRAME_BYTES, ServerMsg, decode, encode,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -48,8 +47,8 @@ async fn next_server_msg(client: &mut Client) -> ServerMsg {
     }
 }
 
-/// Reads the two frames every connection starts with: the Hello and the
-/// reload notice for M0 tabs.
+/// Reads the frames every connection starts with: the Hello, the reload
+/// notice for M0 tabs and the plaza's Welcome.
 async fn greeting(client: &mut Client) {
     let hello = next_server_msg(client).await;
     assert!(matches!(hello, ServerMsg::Hello { .. }), "{hello:?}");
@@ -62,6 +61,8 @@ async fn greeting(client: &mut Client) {
         }
         other => panic!("expected the M0 reload notice, got {other:?}"),
     }
+    let welcome = next_server_msg(client).await;
+    assert!(matches!(welcome, ServerMsg::Welcome { .. }), "{welcome:?}");
 }
 
 async fn send(client: &mut Client, text: String) {
@@ -97,6 +98,8 @@ async fn hello_then_pong() {
         "{hello:?}"
     );
     client.next().await; // The reload notice for M0 tabs.
+    let welcome = next_server_msg(&mut client).await;
+    assert!(matches!(welcome, ServerMsg::Welcome { .. }), "{welcome:?}");
 
     send(&mut client, encode(&ClientMsg::Ping { nonce: 42 })).await;
     assert_eq!(
@@ -138,24 +141,6 @@ async fn m0_tab_is_told_to_reload() {
     assert_eq!(
         frames[1],
         r#"{"v":1,"msg":{"type":"error","code":"protocol_mismatch"}}"#
-    );
-}
-
-/// Until the plaza room exists (M1 Task 4), movement messages are valid but
-/// get no answer; the connection carries on.
-#[tokio::test]
-async fn movement_is_ignored_for_now() {
-    let addr = spawn_server().await;
-    let mut client = connect(addr).await;
-    greeting(&mut client).await;
-
-    let to = TilePos { x: 1, y: 1 };
-    send(&mut client, encode(&ClientMsg::MoveTo { to })).await;
-    send(&mut client, encode(&ClientMsg::Step { to, seq: 1 })).await;
-    send(&mut client, encode(&ClientMsg::Ping { nonce: 5 })).await;
-    assert_eq!(
-        next_server_msg(&mut client).await,
-        ServerMsg::Pong { nonce: 5 }
     );
 }
 

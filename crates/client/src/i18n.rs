@@ -167,6 +167,22 @@ mod tests {
             .collect()
     }
 
+    /// The server names rooms by `RoomKind`; each one needs its text in
+    /// every language, or the raw key would show.
+    #[test]
+    fn every_room_kind_has_a_name() {
+        for kind in lambdaria_shared::protocol::RoomKind::ALL {
+            assert!(
+                keys(PT_SOURCE).contains(kind.key()),
+                "{kind:?} missing in pt"
+            );
+            assert!(
+                keys(EN_SOURCE).contains(kind.key()),
+                "{kind:?} missing in en"
+            );
+        }
+    }
+
     #[test]
     fn locales_have_same_keys() {
         assert_eq!(keys(PT_SOURCE), keys(EN_SOURCE));
