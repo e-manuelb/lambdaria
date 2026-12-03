@@ -9,7 +9,8 @@ Decisions are not deleted; when one changes, a new ADR supersedes the old one.
 - One file per decision, named `NNN-kebab-title.md`, numbered in order.
 - Copy [`000-template.md`](000-template.md): Status, Date, Context, Decision,
   Consequences and Links. Keep it to one screen.
-- Status is `Proposed`, `Accepted`, `Superseded by NNN` or `Deprecated`.
+- Status is `Proposed`, `Accepted`, `Superseded by NNN` or `Deprecated`
+  (the template itself is listed as `Template`).
 - Every plan that takes a decision adds its ADR in the same pull request, and
   adds a row to the index below.
 

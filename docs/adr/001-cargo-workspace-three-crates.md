@@ -13,8 +13,8 @@ would cost more than it gives.
 
 One repository with one Cargo workspace and three crates:
 
-- `lambdaria-shared` (`crates/shared`): protocol types, rules and path
-  finding, used by both sides;
+- `lambdaria-shared` (`crates/shared`): code used by both sides. Today it
+  holds the protocol types; the game rules and path finding are planned;
 - `lambdaria-server` (`crates/server`): the game server;
 - `lambdaria-client` (`crates/client`): the browser client.
 
@@ -30,8 +30,9 @@ Two repositories were rejected: `shared` would need its own releases.
   sides still match.
 - **Rule:** never add a runtime- or browser-specific dependency to `shared`.
   CI enforces it in the "Shared crate purity" step of
-  `.github/workflows/ci.yml`, which fails if `cargo tree -p lambdaria-shared`
-  lists any of the crates above.
+  `.github/workflows/ci.yml`, which fails if the crate's dependency tree
+  lists any of the crates above. The exact command is
+  `cargo tree -p lambdaria-shared -e normal`.
 - Common dependency versions live in `[workspace.dependencies]` in the root
   `Cargo.toml`.
 

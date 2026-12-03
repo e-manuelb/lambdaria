@@ -23,8 +23,7 @@ phones, and be easy to share as a link.
 ## Consequences
 
 - **Rule:** keep the initial download light. CI reports the `.wasm` size on
-  every run, and a new client dependency must say in its pull request what
-  it adds to that size.
+  every run; check it before adding a client dependency.
 - **Rule:** reach browser APIs through a thin layer (today `web-sys` calls in
   `crates/client/src/net.rs` and `scene.rs`), so a Tauri app stays possible.
 - **Rule:** every visible text comes from a Fluent key in
