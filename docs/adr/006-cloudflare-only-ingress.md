@@ -32,10 +32,13 @@ way to the VM.
 - Code: `deploy/staging/Caddyfile`, `deploy/staging/compose.yml` and the
   `server` job of `.github/workflows/deploy-staging.yml`.
 - Replacing the certificate means updating `STAGING_ORIGIN_CERT` and
-  `STAGING_ORIGIN_KEY` and re-running the deploy.
+  `STAGING_ORIGIN_KEY` and re-running the deploy. The deploy checks the new
+  certificate and Caddyfile with `caddy validate` before installing them
+  (`deploy/staging/install.sh`, PR #11), so a bad pair is rejected and the
+  running Caddy keeps the old one.
 
 ## Links
 
 - Spec, section 12.5.
-- PR #10 (staging deploy).
+- PR #10 (staging deploy) and PR #11 (validate before reload).
 - [Staging deploy notes](../deploy.md).
