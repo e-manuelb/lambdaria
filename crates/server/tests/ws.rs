@@ -1,0 +1,159 @@
+//! Integration tests: each test starts the real server on a random port and
+//! talks to it over TCP, like a browser would.
+//!
+//! Book ch. 11 (integration tests): files in `tests/` are compiled as separate
+//! crates, so they can only use the public API of `lambdaria_server`.
+
+use std::net::SocketAddr;
+
+use futures_util::{SinkExt, StreamExt};
+use lambdaria_shared::protocol::{
+    ClientMsg, ErrorCode, MAX_FRAME_BYTES, ServerMsg, decode, encode,
+};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::{TcpListener, TcpStream};
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
+use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
+
+type Client = WebSocketStream<MaybeTlsStream<TcpStream>>;
+
+/// Starts the server on `127.0.0.1:0` (the OS picks a free port) and returns
+/// the address it listens on.
+async fn spawn_server() -> SocketAddr {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    // Book ch. 17 (async): `tokio::spawn` runs the server as a background task
+    // while the test keeps going on the same runtime.
+    tokio::spawn(async move {
+        axum::serve(listener, lambdaria_server::app())
+            .await
+            .unwrap();
+    });
+    addr
+}
+
+async fn connect(addr: SocketAddr) -> Client {
+    let (client, _response) = connect_async(format!("ws://{addr}/ws")).await.unwrap();
+    client
+}
+
+/// Reads the next text frame and decodes it as a server message.
+async fn next_server_msg(client: &mut Client) -> ServerMsg {
+    match client.next().await {
+        Some(Ok(Message::Text(text))) => decode(&text).unwrap(),
+        other => panic!("expected a text frame, got {other:?}"),
+    }
+}
+
+async fn send(client: &mut Client, text: String) {
+    client.send(Message::text(text)).await.unwrap();
+}
+
+#[tokio::test]
+async fn health_reports_version_and_protocol() {
+    let addr = spawn_server().await;
+    // A plain HTTP/1.1 request by hand keeps the test free of an HTTP client
+    // dependency.
+    let mut stream = TcpStream::connect(addr).await.unwrap();
+    let request = "GET /health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
+    stream.write_all(request.as_bytes()).await.unwrap();
+    let mut response = String::new();
+    stream.read_to_string(&mut response).await.unwrap();
+
+    assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+    assert!(response.contains(r#""status":"ok""#), "{response}");
+    assert!(response.contains(r#""protocol":1"#), "{response}");
+    let version = format!(r#""version":"{}""#, lambdaria_shared::crate_version());
+    assert!(response.contains(&version), "{response}");
+}
+
+#[tokio::test]
+async fn hello_then_pong() {
+    let addr = spawn_server().await;
+    let mut client = connect(addr).await;
+
+    let hello = next_server_msg(&mut client).await;
+    assert!(
+        matches!(hello, ServerMsg::Hello { protocol: 1, .. }),
+        "{hello:?}"
+    );
+
+    send(&mut client, encode(&ClientMsg::Ping { nonce: 42 })).await;
+    assert_eq!(
+        next_server_msg(&mut client).await,
+        ServerMsg::Pong { nonce: 42 }
+    );
+}
+
+#[tokio::test]
+async fn garbage_keeps_connection() {
+    let addr = spawn_server().await;
+    let mut client = connect(addr).await;
+    next_server_msg(&mut client).await; // Hello
+
+    send(&mut client, "{{{".to_string()).await;
+    assert_eq!(
+        next_server_msg(&mut client).await,
+        ServerMsg::Error {
+            code: ErrorCode::BadMessage
+        }
+    );
+
+    send(&mut client, encode(&ClientMsg::Ping { nonce: 1 })).await;
+    assert_eq!(
+        next_server_msg(&mut client).await,
+        ServerMsg::Pong { nonce: 1 }
+    );
+}
+
+#[tokio::test]
+async fn old_protocol_is_closed() {
+    let addr = spawn_server().await;
+    let mut client = connect(addr).await;
+    next_server_msg(&mut client).await; // Hello
+
+    send(
+        &mut client,
+        r#"{"v":0,"msg":{"type":"ping","nonce":1}}"#.to_string(),
+    )
+    .await;
+    assert_eq!(
+        next_server_msg(&mut client).await,
+        ServerMsg::Error {
+            code: ErrorCode::ProtocolMismatch
+        }
+    );
+
+    match client.next().await {
+        Some(Ok(Message::Close(Some(frame)))) => {
+            assert_eq!(frame.code, CloseCode::from(4001));
+        }
+        other => panic!("expected a close frame with code 4001, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn oversized_frame_closes() {
+    let addr = spawn_server().await;
+    let mut client = connect(addr).await;
+    next_server_msg(&mut client).await; // Hello
+
+    // The send itself may fail if the server drops the connection first.
+    let _ = client
+        .send(Message::text("x".repeat(MAX_FRAME_BYTES + 1)))
+        .await;
+
+    // The next thing the client sees must be the end of the connection: a
+    // close frame, an error or the stream ending. Any other frame means the
+    // server accepted the oversized message.
+    match client.next().await {
+        None | Some(Err(_)) | Some(Ok(Message::Close(_))) => {}
+        Some(Ok(other)) => panic!("expected the connection to close, got {other:?}"),
+    }
+
+    // The server survived: a new connection still gets Hello.
+    let mut again = connect(addr).await;
+    let hello = next_server_msg(&mut again).await;
+    assert!(matches!(hello, ServerMsg::Hello { .. }), "{hello:?}");
+}
