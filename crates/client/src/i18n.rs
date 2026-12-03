@@ -137,6 +137,14 @@ mod tests {
         assert_eq!(text, "Connected (protocol 1)");
     }
 
+    /// The server names rooms with a key and a number (`RoomName` in the
+    /// protocol); the text is built here.
+    #[test]
+    fn room_names() {
+        assert_eq!(t_with(Lang::Pt, "room-plaza", &[("n", 2)]), "Praça 2");
+        assert_eq!(t_with(Lang::En, "room-plaza", &[("n", 2)]), "Plaza 2");
+    }
+
     #[test]
     fn t_without_args() {
         assert_eq!(t(Lang::En, "status-connecting"), "Connecting…");

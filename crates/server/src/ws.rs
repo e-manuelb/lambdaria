@@ -11,6 +11,13 @@ use lambdaria_shared::protocol::{
 /// 4000-4999 are reserved for applications by RFC 6455.
 pub const CLOSE_PROTOCOL_MISMATCH: u16 = 4001;
 
+/// Sent right after the Hello, for browser tabs still running the M0 client
+/// (protocol 1). That client ignores the v2 Hello and never sends a frame,
+/// so it would wait forever; this protocol-1 error tells it to reload.
+/// Current clients ignore frames for older versions. Written by hand because
+/// `encode` always uses the current version. Remove in M2 (ADR 011).
+const M0_RELOAD_NOTICE: &str = r#"{"v":1,"msg":{"type":"error","code":"protocol_mismatch"}}"#;
+
 /// `GET /ws`: switches the HTTP connection to the WebSocket protocol.
 pub async fn upgrade(ws: WebSocketUpgrade) -> Response {
     // Frames or messages over the limit are rejected by the WebSocket layer
@@ -43,6 +50,9 @@ async fn handle(mut socket: WebSocket) {
         server_version: crate_version().to_string(),
     };
     if send(&mut socket, &hello).await.is_err() {
+        return;
+    }
+    if socket.send(Message::text(M0_RELOAD_NOTICE)).await.is_err() {
         return;
     }
 
@@ -78,6 +88,9 @@ async fn on_text(socket: &mut WebSocket, text: &str) -> Next {
             Ok(()) => Next::Continue,
             Err(_) => Next::Close,
         },
+        // The plaza room that answers movement comes in M1 Task 4. Until
+        // then these valid messages are ignored, not reported as errors.
+        Ok(ClientMsg::MoveTo { .. } | ClientMsg::Step { .. }) => Next::Continue,
         Err(DecodeError::Malformed) => reply_error(socket, ErrorCode::BadMessage).await,
         Err(DecodeError::Version { got }) => {
             tracing::info!(got, "closing client with another protocol version");

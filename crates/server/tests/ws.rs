@@ -8,7 +8,8 @@ use std::net::SocketAddr;
 
 use futures_util::{SinkExt, StreamExt};
 use lambdaria_shared::protocol::{
-    ClientMsg, ErrorCode, MAX_FRAME_BYTES, ServerMsg, decode, encode,
+    ClientMsg, DecodeError, Envelope, ErrorCode, MAX_FRAME_BYTES, ServerMsg, TilePos, decode,
+    encode,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -47,6 +48,22 @@ async fn next_server_msg(client: &mut Client) -> ServerMsg {
     }
 }
 
+/// Reads the two frames every connection starts with: the Hello and the
+/// reload notice for M0 tabs.
+async fn greeting(client: &mut Client) {
+    let hello = next_server_msg(client).await;
+    assert!(matches!(hello, ServerMsg::Hello { .. }), "{hello:?}");
+    match client.next().await {
+        Some(Ok(Message::Text(text))) => {
+            assert_eq!(
+                decode::<ServerMsg>(&text),
+                Err(DecodeError::Version { got: 1 })
+            );
+        }
+        other => panic!("expected the M0 reload notice, got {other:?}"),
+    }
+}
+
 async fn send(client: &mut Client, text: String) {
     client.send(Message::text(text)).await.unwrap();
 }
@@ -64,7 +81,7 @@ async fn health_reports_version_and_protocol() {
 
     assert!(response.starts_with("HTTP/1.1 200"), "{response}");
     assert!(response.contains(r#""status":"ok""#), "{response}");
-    assert!(response.contains(r#""protocol":1"#), "{response}");
+    assert!(response.contains(r#""protocol":2"#), "{response}");
     let version = format!(r#""version":"{}""#, lambdaria_shared::crate_version());
     assert!(response.contains(&version), "{response}");
 }
@@ -76,9 +93,10 @@ async fn hello_then_pong() {
 
     let hello = next_server_msg(&mut client).await;
     assert!(
-        matches!(hello, ServerMsg::Hello { protocol: 1, .. }),
+        matches!(hello, ServerMsg::Hello { protocol: 2, .. }),
         "{hello:?}"
     );
+    client.next().await; // The reload notice for M0 tabs.
 
     send(&mut client, encode(&ClientMsg::Ping { nonce: 42 })).await;
     assert_eq!(
@@ -87,11 +105,65 @@ async fn hello_then_pong() {
     );
 }
 
+/// A tab still running the M0 client (protocol 1) after the deploy. That
+/// client never sends a frame before it decodes a Hello of its own version,
+/// so the server can't wait to see a v1 frame. This replays exactly what
+/// the M0 client does: it reads frames, ignores those whose `v` is not 1,
+/// and decodes the rest. The second frame must be the v1 reload notice.
+#[tokio::test]
+async fn m0_tab_is_told_to_reload() {
+    let addr = spawn_server().await;
+    let mut client = connect(addr).await;
+
+    let mut frames = Vec::new();
+    for _ in 0..2 {
+        match client.next().await {
+            Some(Ok(Message::Text(text))) => frames.push(text.to_string()),
+            other => panic!("expected a text frame, got {other:?}"),
+        }
+    }
+    // What the M0 decoder sees: the envelope's version, then the message.
+    let as_m0: Vec<Envelope<ServerMsg>> = frames
+        .iter()
+        .map(|f| serde_json::from_str(f).unwrap())
+        .collect();
+    assert_eq!(as_m0[0].v, 2, "the Hello is for current clients");
+    assert_eq!(as_m0[1].v, 1, "{}", frames[1]);
+    assert_eq!(
+        as_m0[1].msg,
+        ServerMsg::Error {
+            code: ErrorCode::ProtocolMismatch
+        }
+    );
+    assert_eq!(
+        frames[1],
+        r#"{"v":1,"msg":{"type":"error","code":"protocol_mismatch"}}"#
+    );
+}
+
+/// Until the plaza room exists (M1 Task 4), movement messages are valid but
+/// get no answer; the connection carries on.
+#[tokio::test]
+async fn movement_is_ignored_for_now() {
+    let addr = spawn_server().await;
+    let mut client = connect(addr).await;
+    greeting(&mut client).await;
+
+    let to = TilePos { x: 1, y: 1 };
+    send(&mut client, encode(&ClientMsg::MoveTo { to })).await;
+    send(&mut client, encode(&ClientMsg::Step { to, seq: 1 })).await;
+    send(&mut client, encode(&ClientMsg::Ping { nonce: 5 })).await;
+    assert_eq!(
+        next_server_msg(&mut client).await,
+        ServerMsg::Pong { nonce: 5 }
+    );
+}
+
 #[tokio::test]
 async fn garbage_keeps_connection() {
     let addr = spawn_server().await;
     let mut client = connect(addr).await;
-    next_server_msg(&mut client).await; // Hello
+    greeting(&mut client).await;
 
     send(&mut client, "{{{".to_string()).await;
     assert_eq!(
@@ -112,11 +184,12 @@ async fn garbage_keeps_connection() {
 async fn old_protocol_is_closed() {
     let addr = spawn_server().await;
     let mut client = connect(addr).await;
-    next_server_msg(&mut client).await; // Hello
+    greeting(&mut client).await;
 
+    // What a tab still running the M0 client (protocol 1) sends.
     send(
         &mut client,
-        r#"{"v":0,"msg":{"type":"ping","nonce":1}}"#.to_string(),
+        r#"{"v":1,"msg":{"type":"ping","nonce":1}}"#.to_string(),
     )
     .await;
     assert_eq!(
@@ -138,7 +211,7 @@ async fn old_protocol_is_closed() {
 async fn oversized_frame_closes() {
     let addr = spawn_server().await;
     let mut client = connect(addr).await;
-    next_server_msg(&mut client).await; // Hello
+    greeting(&mut client).await;
 
     // The send itself may fail if the server drops the connection first.
     let _ = client
@@ -163,7 +236,7 @@ async fn oversized_frame_closes() {
 async fn client_close_is_echoed() {
     let addr = spawn_server().await;
     let mut client = connect(addr).await;
-    next_server_msg(&mut client).await; // Hello
+    greeting(&mut client).await;
 
     let bye = CloseFrame {
         code: CloseCode::Normal,

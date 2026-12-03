@@ -9,8 +9,25 @@ use std::fmt;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+pub use crate::map::TilePos;
+
 /// Version of the wire format. Bump it on any incompatible change.
-pub const PROTOCOL_VERSION: u16 = 1;
+///
+/// Version 2 (M1) adds presence and movement in the plaza.
+pub const PROTOCOL_VERSION: u16 = 2;
+
+/// The longest walk, in steps, the server accepts for one
+/// [`ClientMsg::MoveTo`] and sends in one [`ServerMsg::Walk`].
+///
+/// `decode` does not check it: the server enforces it when it plans a path
+/// (`path::find_path(.., MAX_PATH)`, M1 Task 4).
+pub const MAX_PATH: usize = 64;
+
+/// The longest player name, counted in `char`s (Unicode scalar values, what
+/// `str::chars` yields), not in bytes or in visible characters.
+///
+/// `decode` does not check it: the server enforces it when it makes a name.
+pub const MAX_NAME_CHARS: usize = 24;
 
 /// Largest frame the server accepts, in bytes (64 KiB).
 pub const MAX_FRAME_BYTES: usize = 64 * 1024;
@@ -37,6 +54,79 @@ impl<T> Envelope<T> {
     }
 }
 
+/// A player's id, unique in the server while they are connected.
+///
+/// Book ch. 5 (structs, the newtype pattern): wrapping the number in its own
+/// type means a `PlayerId` can't be mixed up with a `seq` or any other `u32`
+/// by accident. On the wire it is still a plain number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct PlayerId(pub u32);
+
+/// How a character looks, in the "A · Compact" style of spec section 11.
+/// The numbers are indexes into palettes the client owns; the server picks
+/// them below the counts here.
+///
+/// The client must not trust them to be in range: a bad index has to fall
+/// back to a default, never panic.
+// Book ch. 10 (derive): `derive` writes the trait impls for us. `Copy` and
+// `Eq` are fine here because the struct only holds numbers and booleans.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Look {
+    /// 0 short, 1 long, 2 bun, 3 bald. Below [`Look::HAIR_STYLES`].
+    pub hair: u8,
+    /// Hair colour (beard too). Below [`Look::HAIR_COLORS`].
+    pub hair_color: u8,
+    /// Skin tone, lightest first. Below [`Look::SKIN_TONES`].
+    pub skin: u8,
+    /// Shirt colour. Below [`Look::SHIRT_COLORS`].
+    pub shirt: u8,
+    pub cap: bool,
+    pub glasses: bool,
+    pub beard: bool,
+}
+
+impl Look {
+    /// How many hair styles there are.
+    pub const HAIR_STYLES: u8 = 4;
+    /// How many hair colours there are.
+    pub const HAIR_COLORS: u8 = 6;
+    /// How many skin tones there are.
+    pub const SKIN_TONES: u8 = 8;
+    /// How many shirt colours there are.
+    pub const SHIRT_COLORS: u8 = 8;
+}
+
+/// What everyone in the room knows about one player.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlayerView {
+    pub id: PlayerId,
+    /// At most [`MAX_NAME_CHARS`] characters.
+    pub name: String,
+    pub look: Look,
+    /// The tile the player stands on, or is walking to.
+    pub pos: TilePos,
+}
+
+/// A kind of room. On the wire it is the Fluent key of its name, such as
+/// `"room-plaza"`, so a key the client does not know fails to decode instead
+/// of reaching the screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum RoomKind {
+    #[serde(rename = "room-plaza")]
+    Plaza,
+}
+
+/// A room's name as a kind and a number, such as the plaza and 2 for
+/// "Plaza 2". The client builds the text in the player's language; the
+/// server never sends display text.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoomName {
+    /// Also the Fluent key of the name, in the client's `locales/`.
+    pub key: RoomKind,
+    /// Which instance of the room, from 1.
+    pub n: u32,
+}
+
 /// Messages the client sends to the server.
 // Book ch. 6 (enums): each message kind is a variant; match forces handling
 // all of them.
@@ -47,6 +137,12 @@ pub enum ClientMsg {
     /// Keep-alive; the server answers with [`ServerMsg::Pong`] and the same
     /// nonce.
     Ping { nonce: u32 },
+    /// Walk to a tile (a click or a tap). The server plans the path from the
+    /// player's position as it knows it.
+    MoveTo { to: TilePos },
+    /// Move one tile (a key press). `seq` counts the client's steps, so a
+    /// [`ServerMsg::Corrected`] can say which step it answers.
+    Step { to: TilePos, seq: u32 },
 }
 
 /// Messages the server sends to the client.
@@ -62,6 +158,24 @@ pub enum ServerMsg {
     Pong { nonce: u32 },
     /// The last client frame was rejected.
     Error { code: ErrorCode },
+    /// Sent once after joining a room: who you are, where, and everyone in
+    /// it, you included.
+    Welcome {
+        you: PlayerId,
+        room: RoomName,
+        players: Vec<PlayerView>,
+    },
+    /// Someone entered your room.
+    Joined { player: PlayerView },
+    /// Someone left your room.
+    Left { id: PlayerId },
+    /// A player walks these tiles in order, not counting where they stand
+    /// now. At most [`MAX_PATH`] tiles.
+    Walk { id: PlayerId, path: Vec<TilePos> },
+    /// Sent only to the mover: your last move was refused, you are at `pos`.
+    /// `seq` is the last [`ClientMsg::Step`] the server handled (0 before
+    /// the first).
+    Corrected { pos: TilePos, seq: u32 },
 }
 
 /// Why the server rejected a client frame.
@@ -138,6 +252,44 @@ pub fn decode<T: DeserializeOwned>(text: &str) -> Result<T, DecodeError> {
 mod tests {
     use super::*;
 
+    fn pos(x: u16, y: u16) -> TilePos {
+        TilePos { x, y }
+    }
+
+    fn ana() -> PlayerView {
+        PlayerView {
+            id: PlayerId(7),
+            name: "Ana".to_string(),
+            look: Look {
+                hair: 2,
+                hair_color: 3,
+                skin: 5,
+                shirt: 1,
+                cap: false,
+                glasses: true,
+                beard: false,
+            },
+            pos: pos(19, 14),
+        }
+    }
+
+    const ANA_JSON: &str = concat!(
+        r#"{"id":7,"name":"Ana","#,
+        r#""look":{"hair":2,"hair_color":3,"skin":5,"shirt":1,"cap":false,"glasses":true,"beard":false},"#,
+        r#""pos":{"x":19,"y":14}}"#
+    );
+
+    /// Checks that `msg` encodes to exactly `wire` and decodes back to `msg`.
+    // Book ch. 10 (trait bounds): one helper works for both message enums,
+    // because each implements every trait listed here.
+    fn pinned<T>(msg: T, wire: &str)
+    where
+        T: Serialize + DeserializeOwned + PartialEq + fmt::Debug,
+    {
+        assert_eq!(encode(&msg), wire);
+        assert_eq!(decode::<T>(wire), Ok(msg));
+    }
+
     #[test]
     fn ping_round_trip() {
         let wire = encode(&ClientMsg::Ping { nonce: 7 });
@@ -146,25 +298,118 @@ mod tests {
 
     #[test]
     fn wire_format_is_stable() {
+        pinned(
+            ClientMsg::Ping { nonce: 7 },
+            r#"{"v":2,"msg":{"type":"ping","nonce":7}}"#,
+        );
+    }
+
+    #[test]
+    fn move_to_wire_format() {
+        pinned(
+            ClientMsg::MoveTo { to: pos(3, 4) },
+            r#"{"v":2,"msg":{"type":"move_to","to":{"x":3,"y":4}}}"#,
+        );
+    }
+
+    #[test]
+    fn step_wire_format() {
+        pinned(
+            ClientMsg::Step {
+                to: pos(20, 14),
+                seq: 9,
+            },
+            r#"{"v":2,"msg":{"type":"step","to":{"x":20,"y":14},"seq":9}}"#,
+        );
+    }
+
+    #[test]
+    fn welcome_wire_format() {
+        let msg = ServerMsg::Welcome {
+            you: PlayerId(7),
+            room: RoomName {
+                key: RoomKind::Plaza,
+                n: 1,
+            },
+            players: vec![ana()],
+        };
+        let wire = format!(
+            r#"{{"v":2,"msg":{{"type":"welcome","you":7,"room":{{"key":"room-plaza","n":1}},"players":[{ANA_JSON}]}}}}"#
+        );
+        pinned(msg, &wire);
+    }
+
+    /// A room key the client does not know is a malformed frame, not text
+    /// that ends up on screen.
+    #[test]
+    fn unknown_room_is_malformed() {
+        let wire = r#"{"v":2,"msg":{"type":"welcome","you":7,"room":{"key":"room-moon","n":1},"players":[]}}"#;
+        assert_eq!(decode::<ServerMsg>(wire), Err(DecodeError::Malformed));
+    }
+
+    #[test]
+    fn joined_wire_format() {
+        let wire = format!(r#"{{"v":2,"msg":{{"type":"joined","player":{ANA_JSON}}}}}"#);
+        pinned(ServerMsg::Joined { player: ana() }, &wire);
+    }
+
+    #[test]
+    fn left_wire_format() {
+        pinned(
+            ServerMsg::Left { id: PlayerId(7) },
+            r#"{"v":2,"msg":{"type":"left","id":7}}"#,
+        );
+    }
+
+    #[test]
+    fn walk_wire_format() {
+        pinned(
+            ServerMsg::Walk {
+                id: PlayerId(7),
+                path: vec![pos(20, 14), pos(20, 15)],
+            },
+            r#"{"v":2,"msg":{"type":"walk","id":7,"path":[{"x":20,"y":14},{"x":20,"y":15}]}}"#,
+        );
+    }
+
+    #[test]
+    fn corrected_wire_format() {
+        pinned(
+            ServerMsg::Corrected {
+                pos: pos(19, 14),
+                seq: 9,
+            },
+            r#"{"v":2,"msg":{"type":"corrected","pos":{"x":19,"y":14},"seq":9}}"#,
+        );
+    }
+
+    #[test]
+    fn v1_is_mismatch() {
+        let wire = r#"{"v":1,"msg":{"type":"ping","nonce":1}}"#;
         assert_eq!(
-            encode(&ClientMsg::Ping { nonce: 7 }),
-            r#"{"v":1,"msg":{"type":"ping","nonce":7}}"#
+            decode::<ClientMsg>(wire),
+            Err(DecodeError::Version { got: 1 })
         );
     }
 
     #[test]
     fn wrong_version_is_rejected() {
-        let wire = r#"{"v":2,"msg":{"type":"ping","nonce":1}}"#;
+        let wire = r#"{"v":3,"msg":{"type":"ping","nonce":1}}"#;
         assert_eq!(
             decode::<ClientMsg>(wire),
-            Err(DecodeError::Version { got: 2 })
+            Err(DecodeError::Version { got: 3 })
         );
     }
 
     #[test]
     fn garbage_is_malformed() {
         assert_eq!(decode::<ClientMsg>("not json"), Err(DecodeError::Malformed));
-        let unknown = r#"{"v":1,"msg":{"type":"nope"}}"#;
+        let unknown = r#"{"v":2,"msg":{"type":"nope"}}"#;
         assert_eq!(decode::<ClientMsg>(unknown), Err(DecodeError::Malformed));
+        // A tile position must be two numbers that fit in a u16.
+        let off = r#"{"v":2,"msg":{"type":"move_to","to":{"x":70000,"y":1}}}"#;
+        assert_eq!(decode::<ClientMsg>(off), Err(DecodeError::Malformed));
+        let negative = r#"{"v":2,"msg":{"type":"step","to":{"x":-1,"y":1},"seq":1}}"#;
+        assert_eq!(decode::<ClientMsg>(negative), Err(DecodeError::Malformed));
     }
 }

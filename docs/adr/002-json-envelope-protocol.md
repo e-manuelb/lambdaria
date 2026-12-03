@@ -15,7 +15,8 @@ the code.
 - Messages are two enums in `shared`, `ClientMsg` and `ServerMsg`, serialized
   with `serde` as internally tagged enums (`#[serde(tag = "type")]`,
   snake_case variant names).
-- `PROTOCOL_VERSION` (now `1`) is bumped on any incompatible change.
+- `PROTOCOL_VERSION` is bumped on any incompatible change. It was `1` in M0
+  and is `2` from M1 (movement, ADR 011).
 - On a version mismatch the server sends an error and closes the socket with
   code `4001`; the client stops reconnecting and asks the player to reload.
 - The server rejects frames larger than `MAX_FRAME_BYTES` (64 KiB).

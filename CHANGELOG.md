@@ -16,6 +16,12 @@ The project has no releases yet; entries are grouped by delivery (see the
   `lambdaria-shared` (ADR 009) (#19).
 - Deterministic A* path finding and a one-step move check in
   `lambdaria-shared`, used by both the server and the client (#20).
+- Protocol 2 with presence and movement messages (`Welcome`, `Joined`,
+  `Left`, `MoveTo`, `Step`, `Walk`, `Corrected`) and the movement model in
+  ADR 011. The server accepts the movement messages and ignores them until
+  the plaza room exists. A tab still running the M0 client gets a
+  protocol-1 notice and asks for a reload, and the client now asks for a
+  reload on any frame from a newer protocol (#21).
 
 #### Fixed
 
