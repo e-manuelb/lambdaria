@@ -8,7 +8,7 @@ use std::net::SocketAddr;
 
 use futures_util::{SinkExt, StreamExt};
 use lambdaria_shared::protocol::{
-    ClientMsg, ErrorCode, MAX_FRAME_BYTES, ServerMsg, decode, encode,
+    ClientMsg, ErrorCode, MAX_FRAME_BYTES, ServerMsg, TilePos, decode, encode,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -64,7 +64,7 @@ async fn health_reports_version_and_protocol() {
 
     assert!(response.starts_with("HTTP/1.1 200"), "{response}");
     assert!(response.contains(r#""status":"ok""#), "{response}");
-    assert!(response.contains(r#""protocol":1"#), "{response}");
+    assert!(response.contains(r#""protocol":2"#), "{response}");
     let version = format!(r#""version":"{}""#, lambdaria_shared::crate_version());
     assert!(response.contains(&version), "{response}");
 }
@@ -76,7 +76,7 @@ async fn hello_then_pong() {
 
     let hello = next_server_msg(&mut client).await;
     assert!(
-        matches!(hello, ServerMsg::Hello { protocol: 1, .. }),
+        matches!(hello, ServerMsg::Hello { protocol: 2, .. }),
         "{hello:?}"
     );
 
@@ -84,6 +84,24 @@ async fn hello_then_pong() {
     assert_eq!(
         next_server_msg(&mut client).await,
         ServerMsg::Pong { nonce: 42 }
+    );
+}
+
+/// Until the plaza room exists (M1 Task 4), movement messages are valid but
+/// get no answer; the connection carries on.
+#[tokio::test]
+async fn movement_is_ignored_for_now() {
+    let addr = spawn_server().await;
+    let mut client = connect(addr).await;
+    next_server_msg(&mut client).await; // Hello
+
+    let to = TilePos { x: 1, y: 1 };
+    send(&mut client, encode(&ClientMsg::MoveTo { to })).await;
+    send(&mut client, encode(&ClientMsg::Step { to, seq: 1 })).await;
+    send(&mut client, encode(&ClientMsg::Ping { nonce: 5 })).await;
+    assert_eq!(
+        next_server_msg(&mut client).await,
+        ServerMsg::Pong { nonce: 5 }
     );
 }
 
@@ -114,9 +132,10 @@ async fn old_protocol_is_closed() {
     let mut client = connect(addr).await;
     next_server_msg(&mut client).await; // Hello
 
+    // What a tab still running the M0 client (protocol 1) sends.
     send(
         &mut client,
-        r#"{"v":0,"msg":{"type":"ping","nonce":1}}"#.to_string(),
+        r#"{"v":1,"msg":{"type":"ping","nonce":1}}"#.to_string(),
     )
     .await;
     assert_eq!(

@@ -8,11 +8,14 @@ use std::collections::HashMap;
 use std::fmt;
 use std::sync::OnceLock;
 
+use serde::{Deserialize, Serialize};
+
 /// A tile's column (`x`) and row (`y`), counted from the top-left corner.
 ///
 /// Book ch. 5 (structs): a plain struct with named fields. `Copy` lets it be
-/// passed around by value, like a number.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+/// passed around by value, like a number. Serde turns it into
+/// `{"x":3,"y":4}` on the wire.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct TilePos {
     pub x: u16,
     pub y: u16,

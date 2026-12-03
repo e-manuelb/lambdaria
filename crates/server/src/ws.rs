@@ -78,6 +78,9 @@ async fn on_text(socket: &mut WebSocket, text: &str) -> Next {
             Ok(()) => Next::Continue,
             Err(_) => Next::Close,
         },
+        // The plaza room that answers movement comes in M1 Task 4. Until
+        // then these valid messages are ignored, not reported as errors.
+        Ok(ClientMsg::MoveTo { .. } | ClientMsg::Step { .. }) => Next::Continue,
         Err(DecodeError::Malformed) => reply_error(socket, ErrorCode::BadMessage).await,
         Err(DecodeError::Version { got }) => {
             tracing::info!(got, "closing client with another protocol version");
