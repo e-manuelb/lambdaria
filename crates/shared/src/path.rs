@@ -8,6 +8,7 @@ use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
 use crate::map::{Map, TilePos};
+use crate::protocol::TILES_PER_SEC;
 
 /// The shortest walk from `from` to `to`, one tile up, down, left or right
 /// at a time.
@@ -82,6 +83,30 @@ pub fn find_path(map: &Map, from: TilePos, to: TilePos, max_len: usize) -> Optio
 /// up, down, left or right, onto a walkable tile.
 pub fn is_valid_step(map: &Map, from: TilePos, to: TilePos) -> bool {
     distance(from, to) == 1 && map.is_walkable(to)
+}
+
+/// How many whole steps a walk has taken `elapsed_secs` seconds after it
+/// started, at [`TILES_PER_SEC`]. Negative or NaN times count as no step.
+///
+/// The server and the client both use this, with [`tile_after`], to agree
+/// on which tile a walker is on (ADR 011).
+pub fn steps_walked(elapsed_secs: f64) -> usize {
+    // Book ch. 3 (data types): a float-to-integer `as` cast never panics: it
+    // rounds towards zero, turns NaN into 0 and stops at `usize::MAX`.
+    (elapsed_secs.max(0.0) * TILES_PER_SEC).floor() as usize
+}
+
+/// The tile a walk from `from` along `path` is on after `steps` steps: the
+/// tile it stands on, or the one it has just entered. Before the first
+/// step it is `from`; past the end it is the last tile of the path.
+pub fn tile_after(from: TilePos, path: &[TilePos], steps: usize) -> TilePos {
+    // Book ch. 6 (match): `0` catches "no step yet"; any other count picks
+    // the path tile reached, capped at the last one, so the index is always
+    // in range.
+    match steps.min(path.len()) {
+        0 => from,
+        n => path[n - 1],
+    }
 }
 
 /// A tile waiting in the A* open set.
@@ -380,5 +405,27 @@ mod tests {
         let each = start.elapsed() / RUNS;
         println!("worst plaza path: {a:?} -> {b:?}, {len} steps, {each:?} per search");
         assert!(each.as_micros() < 1000, "{each:?} per search");
+    }
+
+    #[test]
+    fn steps_walked_counts_whole_steps_at_walking_speed() {
+        assert_eq!(steps_walked(0.0), 0);
+        assert_eq!(steps_walked(0.249), 0);
+        assert_eq!(steps_walked(0.25), 1);
+        assert_eq!(steps_walked(0.6), 2);
+        assert_eq!(steps_walked(-1.0), 0, "a walk that starts later");
+        assert_eq!(steps_walked(f64::NAN), 0);
+        assert_eq!(steps_walked(f64::INFINITY), usize::MAX);
+    }
+
+    #[test]
+    fn tile_after_follows_the_path_and_stops_at_its_end() {
+        let from = pos(1, 1);
+        let path = [pos(2, 1), pos(3, 1), pos(3, 2)];
+        assert_eq!(tile_after(from, &path, 0), from);
+        assert_eq!(tile_after(from, &path, 1), pos(2, 1));
+        assert_eq!(tile_after(from, &path, 3), pos(3, 2));
+        assert_eq!(tile_after(from, &path, usize::MAX), pos(3, 2));
+        assert_eq!(tile_after(from, &[], 5), from, "an empty walk");
     }
 }

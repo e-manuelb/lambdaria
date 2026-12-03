@@ -154,6 +154,11 @@ impl Grid {
     fn r(&mut self, x: i32, y: i32, w: i32, h: i32, c: Rgba) {
         for gy in y + ORIGIN.1..y + h + ORIGIN.1 {
             for gx in x + ORIGIN.0..x + w + ORIGIN.0 {
+                // Book ch. 6 (`if let` chains): the pattern binds both
+                // indexes only if neither is negative, and the `&&` parts
+                // then check them, all in one `if`. The Book's ch. 6 shows
+                // `if let` alone; chaining it with `&&` is new in edition
+                // 2024.
                 if let (Ok(ux), Ok(uy)) = (usize::try_from(gx), usize::try_from(gy))
                     && ux < GRID_W
                     && uy < GRID_H

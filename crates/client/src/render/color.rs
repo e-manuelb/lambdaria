@@ -58,8 +58,28 @@ impl Rgba {
         }
     }
 
-    /// The colour as a CSS value for the canvas: `#rrggbb` when opaque,
-    /// `rgba(...)` otherwise.
+    /// The colour as a CSS value for the canvas, without allocating:
+    /// `#rrggbb` when opaque, `#rrggbbaa` otherwise. Cheap enough for every
+    /// frame (see `cache::FramePaint`).
+    pub fn css_hex(self) -> CssHex {
+        const DIGITS: &[u8; 16] = b"0123456789abcdef";
+        let mut bytes = [b'#'; 9];
+        let digits = if self.a == 255 { 3 } else { 4 };
+        let channels = [self.r, self.g, self.b, self.a];
+        for (i, c) in channels.into_iter().take(digits).enumerate() {
+            bytes[1 + 2 * i] = DIGITS[usize::from(c >> 4)];
+            bytes[2 + 2 * i] = DIGITS[usize::from(c & 0x0f)];
+        }
+        CssHex {
+            bytes,
+            len: 1 + 2 * digits,
+        }
+    }
+
+    /// The colour as a CSS value in a `String`: `#rrggbb` when opaque,
+    /// `rgba(...)` otherwise. Only the favicon test writes colours this way;
+    /// the game uses [`Rgba::css_hex`].
+    #[cfg(test)]
     pub fn css(&self) -> String {
         if self.a == 255 {
             format!("#{:02x}{:02x}{:02x}", self.r, self.g, self.b)
@@ -67,6 +87,25 @@ impl Rgba {
             let a = f64::from(self.a) / 255.0;
             format!("rgba({},{},{},{a:.3})", self.r, self.g, self.b)
         }
+    }
+}
+
+/// A CSS hex colour, `#rrggbb` or `#rrggbbaa`, kept in a small fixed array
+/// instead of a `String`.
+// Book ch. 8 (strings): a `String` lives on the heap and costs an
+// allocation each time one is made. Nine bytes fit in an array on the stack,
+// and `as_str` lends them out as a `&str`, which is all the canvas needs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CssHex {
+    bytes: [u8; 9],
+    len: usize,
+}
+
+impl CssHex {
+    pub fn as_str(&self) -> &str {
+        // A `&str` must be valid UTF-8. `#` and hex digits are ASCII, so
+        // this never fails; the fallback only satisfies the type.
+        std::str::from_utf8(&self.bytes[..self.len]).unwrap_or("#000")
     }
 }
 
@@ -108,5 +147,14 @@ mod tests {
     fn css_is_hex_when_opaque_and_rgba_otherwise() {
         assert_eq!(Rgba::hex(0x1d1a24).css(), "#1d1a24");
         assert_eq!(Rgba::BLACK.alpha(51).css(), "rgba(0,0,0,0.200)");
+    }
+
+    #[test]
+    fn css_hex_needs_no_string() {
+        assert_eq!(Rgba::hex(0x1d1a24).css_hex().as_str(), "#1d1a24");
+        assert_eq!(Rgba::hex(0x0a0b0c).css_hex().as_str(), "#0a0b0c");
+        // 51 / 255 is the 0.2 of `css`, written as the byte 0x33.
+        assert_eq!(Rgba::BLACK.alpha(51).css_hex().as_str(), "#00000033");
+        assert_eq!(Rgba::WHITE.alpha(0).css_hex().as_str(), "#ffffff00");
     }
 }

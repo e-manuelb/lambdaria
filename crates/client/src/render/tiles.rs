@@ -127,6 +127,8 @@ fn floor_under(map: &Map, pos: TilePos) -> Tile {
             };
             // Book ch. 13 (iterators): `position` finds the index of the
             // first floor that matches, if any.
+            // Book ch. 6 (`if let`): runs the block only when the `Option`
+            // is `Some`, binding the index; `None` is simply skipped.
             if let Some(i) = FLOORS.iter().position(|f| Some(*f) == floor) {
                 votes[i] += weight;
             }

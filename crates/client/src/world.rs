@@ -12,13 +12,17 @@
 
 use std::collections::HashMap;
 
-use lambdaria_shared::protocol::{Look, PlayerId, PlayerView, ServerMsg, TilePos};
+use lambdaria_shared::path::{steps_walked, tile_after};
+use lambdaria_shared::protocol::{
+    Look, MAX_NAME_CHARS, MAX_PATH, PlayerId, PlayerView, ServerMsg, TilePos,
+};
 
 use crate::input::{Prediction, Reconcile};
 use crate::render::sprite::{Facing, WALK_FRAMES};
 
-/// Walking speed: every walk moves at a constant 4 tiles per second.
-pub const TILES_PER_SEC: f64 = 4.0;
+/// Walking speed: every walk moves at a constant 4 tiles per second, the
+/// same constant the server counts with.
+pub use lambdaria_shared::protocol::TILES_PER_SEC;
 
 /// How long each walk frame shows, in milliseconds. The reference's walk
 /// cycle, about two tiles per four frames at walking speed.
@@ -84,16 +88,32 @@ struct Walk {
     /// the rest are the tiles of the path.
     points: Vec<Point>,
     start_ms: f64,
+    /// The tile the path was planned from, and the path: what the server
+    /// counts steps along to know the tile you are on (ADR 011).
+    from: TilePos,
+    path: Vec<TilePos>,
 }
 
 impl Walk {
-    fn new(from: Point, path: &[TilePos], start_ms: f64) -> Walk {
+    fn new(start: Point, from: TilePos, path: &[TilePos], start_ms: f64) -> Walk {
         // Book ch. 13 (iterators): `once` puts the start in front, `chain`
         // adds the path tiles turned into points by `map`.
-        let points = std::iter::once(from)
+        let points = std::iter::once(start)
             .chain(path.iter().map(|&t| Point::from(t)))
             .collect();
-        Walk { points, start_ms }
+        Walk {
+            points,
+            start_ms,
+            from,
+            path: path.to_vec(),
+        }
+    }
+
+    /// The tile the walk is on at `now_ms` by the server's rule: whole
+    /// steps along the path at walking speed (`path::tile_after`).
+    fn tile(&self, now_ms: f64) -> TilePos {
+        let steps = steps_walked((now_ms - self.start_ms) / 1000.0);
+        tile_after(self.from, &self.path, steps)
     }
 
     /// When the walk reaches its last point.
@@ -158,10 +178,23 @@ pub struct Player {
     fade: Fade,
 }
 
+/// `name` cut to at most `MAX_NAME_CHARS` characters, the server's own
+/// limit, so a bad server cannot make a name too wide to draw.
+fn capped_name(mut name: String) -> String {
+    // Book ch. 8 (strings): a `String` is UTF-8, where one character may
+    // take several bytes. `char_indices` gives the byte where each character
+    // starts, so `truncate` always cuts between characters, never inside one
+    // (which would panic).
+    if let Some((end, _)) = name.char_indices().nth(MAX_NAME_CHARS) {
+        name.truncate(end);
+    }
+    name
+}
+
 impl Player {
     fn new(view: PlayerView, fade: Fade) -> Player {
         Player {
-            name: view.name,
+            name: capped_name(view.name),
             look: view.look,
             rest: view.pos.into(),
             dest: view.pos,
@@ -226,14 +259,25 @@ impl Player {
         matches!(self.fade, Fade::Out { start_ms, .. } if now_ms >= start_ms + FADE_MS)
     }
 
-    /// Starts walking `path` from wherever the player is at `now_ms`.
+    /// The tile the player is on at `now_ms`, by the server's rule: the
+    /// tile of the walk they stand on or have just entered, or where they
+    /// stand.
+    fn tile(&self, now_ms: f64) -> TilePos {
+        self.walk
+            .as_ref()
+            .map_or(self.dest, |walk| walk.tile(now_ms))
+    }
+
+    /// Starts walking `path` from wherever the player is drawn at `now_ms`.
+    /// For counting steps, the walk starts from the tile the player is on.
     fn start_walk(&mut self, path: &[TilePos], now_ms: f64) {
+        let from_tile = self.tile(now_ms);
         self.settle(now_ms);
-        let from = self.rest;
+        let start = self.rest;
         if let Some(&last) = path.last() {
             self.dest = last;
         }
-        self.walk = Some(Walk::new(from, path, now_ms));
+        self.walk = Some(Walk::new(start, from_tile, path, now_ms));
     }
 
     /// Stands at `pos` at once, dropping any walk.
@@ -312,11 +356,15 @@ impl World {
                     };
                 }
             }
-            ServerMsg::Walk { id, path } if Some(id) == self.you => {
+            // The server never sends more than `MAX_PATH` tiles; a longer
+            // path is cut there rather than walked to the end.
+            ServerMsg::Walk { id, mut path } if Some(id) == self.you => {
+                path.truncate(MAX_PATH);
                 let decision = self.prediction.on_walk(path);
                 self.reconcile(decision, now_ms);
             }
-            ServerMsg::Walk { id, path } => {
+            ServerMsg::Walk { id, mut path } => {
+                path.truncate(MAX_PATH);
                 if let Some(p) = self.players.get_mut(&id)
                     && !path.is_empty()
                 {
@@ -383,6 +431,15 @@ impl World {
         self.you
             .and_then(|id| self.players.get(&id))
             .map(|p| p.dest)
+    }
+
+    /// The tile you are on at `now_ms` by the server's rule (see
+    /// `path::tile_after`): a click mid-walk is planned from here, as the
+    /// server will plan it. `None` before `Welcome`.
+    pub fn your_tile(&self, now_ms: f64) -> Option<TilePos> {
+        self.you
+            .and_then(|id| self.players.get(&id))
+            .map(|p| p.tile(now_ms))
     }
 
     /// When your current walk ends, in ms; minus infinity when you stand.
@@ -730,5 +787,60 @@ mod tests {
         w.apply(ServerMsg::Left { id: PlayerId(99) }, 0.0);
         assert!(!w.tick(10.0));
         assert!(close(pos(&w, 10.0), Point { x: 10.0, y: 10.0 }));
+    }
+
+    /// A click mid-walk: planned from the tile reached by time, as the
+    /// server plans it, and walked from where you are drawn.
+    #[test]
+    fn predicted_reroute_starts_from_the_current_tile() {
+        use crate::input::{Click, plan_click};
+        use lambdaria_shared::map::plaza;
+        use lambdaria_shared::path::find_path;
+
+        let map = plaza();
+        let spawn = tile(19, 14);
+        let mut w = World::new();
+        w.apply(welcome(vec![view(ANA, spawn)]), 0.0);
+        let west = find_path(map, spawn, tile(9, 14), MAX_PATH).unwrap();
+        w.predict(west, 0.0);
+
+        // 600 ms in: 2.4 tiles walked, so the tile entered is (17, 14).
+        let now = 600.0;
+        let from = w.your_tile(now).unwrap();
+        assert_eq!(from, tile(17, 14));
+        let drawn = pos(&w, now);
+        assert!(close(drawn, Point { x: 16.6, y: 14.0 }));
+        let dest = w.your_dest().unwrap();
+        let Click::Go(path) = plan_click(map, from, dest, Some(tile(17, 20))) else {
+            panic!("reachable");
+        };
+        assert_eq!(path[0], tile(17, 15), "next to the current tile");
+        w.predict(path, now);
+        assert!(close(pos(&w, now), drawn), "turns where it is drawn");
+        assert_eq!(w.your_dest(), Some(tile(17, 20)));
+        assert_eq!(w.your_tile(now), Some(tile(17, 14)));
+    }
+
+    #[test]
+    fn long_paths_are_cut_and_long_names_capped() {
+        let mut w = room();
+        let path: Vec<TilePos> = (0..100).map(|i| tile(11 + i, 10)).collect();
+        walk(&mut w, &path, 0.0);
+        assert_eq!(w.your_dest(), Some(path[MAX_PATH - 1]));
+
+        // 30 characters, many of them two or three bytes long in UTF-8.
+        let long = "ção€".repeat(7) + "ãé";
+        assert_eq!(long.chars().count(), 30);
+        let mut bia = view(BIA, tile(3, 4));
+        bia.name = long;
+        w.apply(ServerMsg::Joined { player: bia }, 0.0);
+        let name = &w.get(BIA).unwrap().name;
+        assert_eq!(name.chars().count(), MAX_NAME_CHARS);
+        assert_eq!(*name, "ção€".repeat(6));
+        assert_eq!(
+            capped_name("Panda 42".into()),
+            "Panda 42",
+            "short names stay"
+        );
     }
 }

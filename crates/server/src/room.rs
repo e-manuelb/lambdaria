@@ -6,10 +6,11 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use lambdaria_shared::map::Map;
-use lambdaria_shared::path::{find_path, is_valid_step};
+use lambdaria_shared::path::{find_path, is_valid_step, steps_walked, tile_after};
 use lambdaria_shared::protocol::{MAX_PATH, PlayerId, PlayerView, RoomName, ServerMsg, TilePos};
 use tokio::sync::mpsc;
 use tokio::sync::mpsc::error::TrySendError;
+use tokio::time::Instant;
 
 use crate::guest;
 
@@ -61,10 +62,64 @@ pub fn spawn(name: RoomName, map: &'static Map) -> mpsc::UnboundedSender<Command
 /// One member as the room sees them.
 #[derive(Debug)]
 struct Member {
+    /// `view.pos` is where the member stands, or where their walk ends.
     view: PlayerView,
     outbox: mpsc::Sender<ServerMsg>,
     /// The last `Step` seq handled, for `Corrected`.
     last_seq: u32,
+    /// The last walk the room accepted, so it knows which tile the member
+    /// has reached by now. `None` until the first move.
+    walk: Option<Walk>,
+}
+
+impl Member {
+    /// The tile the member is on at `now`: the tile of their walk they
+    /// stand on or have just entered, or `view.pos` once it is over.
+    fn tile(&self, now: Instant) -> TilePos {
+        self.walk
+            .as_ref()
+            .map_or(self.view.pos, |walk| walk.tile(now))
+    }
+
+    /// Where a key step at `now` is checked from. On the last step of a
+    /// walk (or after it) that is the walk's end, so a held key's steps,
+    /// sent one walking step apart, chain however the network delays them.
+    /// Earlier in a walk it is the current tile.
+    fn step_from(&self, now: Instant) -> TilePos {
+        match &self.walk {
+            Some(walk) if !walk.on_last_step(now) => walk.tile(now),
+            _ => self.view.pos,
+        }
+    }
+}
+
+/// A walk the room accepted: the tile it starts from, its path, and when
+/// it started. Nothing ticks it: the tile reached is worked out from the
+/// time whenever a move needs it (ADR 011).
+#[derive(Debug)]
+struct Walk {
+    from: TilePos,
+    path: Vec<TilePos>,
+    start: Instant,
+}
+
+impl Walk {
+    /// Whole steps taken by `now`, at the shared walking speed.
+    fn steps(&self, now: Instant) -> usize {
+        // `saturating_duration_since` gives zero instead of panicking if
+        // `now` is somehow before `start`.
+        steps_walked(now.saturating_duration_since(self.start).as_secs_f64())
+    }
+
+    /// The tile this walk is on at `now` (see `path::tile_after`).
+    fn tile(&self, now: Instant) -> TilePos {
+        tile_after(self.from, &self.path, self.steps(now))
+    }
+
+    /// Whether the walker is entering the last tile, or has arrived.
+    fn on_last_step(&self, now: Instant) -> bool {
+        self.steps(now) + 1 >= self.path.len()
+    }
 }
 
 /// The room's state. Every method is plain, synchronous Rust, so the tests
@@ -88,11 +143,21 @@ impl Room {
     }
 
     pub fn handle(&mut self, command: Command) {
+        // Book ch. 17 (async and Tokio): `tokio::time::Instant` reads the
+        // runtime's clock, which a test can pause and move forward. The room
+        // never sleeps or waits on a timer: it reads the time when a command
+        // arrives, so the task stays free for the next one (ADR 010).
+        self.handle_at(command, Instant::now());
+    }
+
+    /// Handles `command` as if it arrived at `now`, so the tests can choose
+    /// the time.
+    pub fn handle_at(&mut self, command: Command, now: Instant) {
         match command {
             Command::Join { id, outbox } => self.join(id, outbox),
             Command::Leave { id } => self.leave(id),
-            Command::MoveTo { id, to } => self.move_to(id, to),
-            Command::Step { id, to, seq } => self.step(id, to, seq),
+            Command::MoveTo { id, to } => self.move_to(id, to, now),
+            Command::Step { id, to, seq } => self.step(id, to, seq, now),
         }
     }
 
@@ -110,6 +175,7 @@ impl Room {
             view,
             outbox,
             last_seq: 0,
+            walk: None,
         };
         self.members.insert(id, member);
         let mut players: Vec<PlayerView> = self.members.values().map(|m| m.view.clone()).collect();
@@ -131,42 +197,64 @@ impl Room {
         }
     }
 
-    /// A click or tap: plan the path from where the server has the player,
-    /// never from anything the client says (ADR 011).
-    fn move_to(&mut self, id: PlayerId, to: TilePos) {
+    /// A click or tap: plan the path from the tile the server has the
+    /// player on at `now`, never from anything the client says. Mid-walk,
+    /// that is the tile reached by time, so a new click turns the walker
+    /// where they are (ADR 011).
+    fn move_to(&mut self, id: PlayerId, to: TilePos, now: Instant) {
         let Some(member) = self.members.get_mut(&id) else {
             return;
         };
-        let from = member.view.pos;
-        if to == from {
-            // Already there: a no-op, with no empty Walk and no Corrected.
+        let from = member.tile(now);
+        if to == from || to == member.view.pos {
+            // Already there, or already heading there: a no-op, with no
+            // empty Walk and no Corrected.
             return;
         }
         match find_path(self.map, from, to, MAX_PATH) {
             Some(path) => {
                 member.view.pos = to;
-                self.broadcast(ServerMsg::Walk { id, path });
+                self.start_walk(id, from, path, now);
             }
             None => {
+                // Refused: the walk in progress, if any, goes on, so the
+                // player still ends where it ends.
+                let pos = member.view.pos;
                 let seq = member.last_seq;
-                self.send_to(id, ServerMsg::Corrected { pos: from, seq });
+                self.send_to(id, ServerMsg::Corrected { pos, seq });
             }
         }
     }
 
-    /// A key press: one tile from the stored position.
-    fn step(&mut self, id: PlayerId, to: TilePos, seq: u32) {
+    /// A key press: one tile from where the player is (see
+    /// `Member::step_from`).
+    fn step(&mut self, id: PlayerId, to: TilePos, seq: u32, now: Instant) {
         let Some(member) = self.members.get_mut(&id) else {
             return;
         };
         member.last_seq = seq;
-        let from = member.view.pos;
+        let from = member.step_from(now);
         if is_valid_step(self.map, from, to) {
             member.view.pos = to;
-            self.broadcast(ServerMsg::Walk { id, path: vec![to] });
+            self.start_walk(id, from, vec![to], now);
         } else {
-            self.send_to(id, ServerMsg::Corrected { pos: from, seq });
+            let pos = member.view.pos;
+            self.send_to(id, ServerMsg::Corrected { pos, seq });
         }
+    }
+
+    /// Remembers the accepted walk and tells the whole room.
+    fn start_walk(&mut self, id: PlayerId, from: TilePos, path: Vec<TilePos>, now: Instant) {
+        if let Some(member) = self.members.get_mut(&id) {
+            // Book ch. 4 (ownership): the room keeps one copy of the path
+            // and the message takes the other; at most `MAX_PATH` tiles.
+            member.walk = Some(Walk {
+                from,
+                path: path.clone(),
+                start: now,
+            });
+        }
+        self.broadcast(ServerMsg::Walk { id, path });
     }
 
     /// Spawn if nobody stands there, or else the nearest walkable tile with
@@ -331,6 +419,128 @@ mod tests {
         let got = drain(&mut fast);
         assert!(matches!(got[0], ServerMsg::Walk { .. }), "{got:?}");
         assert_eq!(got[1], ServerMsg::Left { id: PlayerId(2) });
+    }
+
+    /// Every `Walk` in `msgs`, as paths.
+    fn walks(msgs: Vec<ServerMsg>) -> Vec<Vec<TilePos>> {
+        msgs.into_iter()
+            .filter_map(|m| match m {
+                ServerMsg::Walk { path, .. } => Some(path),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn ms(n: u64) -> std::time::Duration {
+        std::time::Duration::from_millis(n)
+    }
+
+    fn move_to(room: &mut Room, to: TilePos, at: Instant) {
+        let id = PlayerId(1);
+        room.handle_at(Command::MoveTo { id, to }, at);
+    }
+
+    #[test]
+    fn reroute_starts_from_the_tile_reached_by_time() {
+        let mut room = room();
+        let mut rx = join(&mut room, 1, 64);
+        drain(&mut rx);
+        let t0 = Instant::now();
+        // From spawn (19, 14) west along row 14.
+        move_to(&mut room, TilePos { x: 9, y: 14 }, t0);
+        // 600 ms at 4 tiles a second: 2.4 tiles, so the walker has entered
+        // the second tile, (17, 14).
+        move_to(&mut room, TilePos { x: 17, y: 20 }, t0 + ms(600));
+        let got = walks(drain(&mut rx));
+        assert_eq!(got.len(), 2, "{got:?}");
+        assert_eq!(
+            got[1][0],
+            TilePos { x: 17, y: 15 },
+            "turns south at (17, 14)"
+        );
+    }
+
+    #[test]
+    fn reroute_at_the_first_instant_and_after_the_end() {
+        let mut room = room();
+        let mut rx = join(&mut room, 1, 64);
+        drain(&mut rx);
+        let t0 = Instant::now();
+        move_to(&mut room, TilePos { x: 21, y: 14 }, t0);
+        // At once: still on spawn, so the new walk starts next to it.
+        move_to(&mut room, TilePos { x: 19, y: 16 }, t0);
+        // Long after: the walk is over, so it starts from its end.
+        move_to(&mut room, TilePos { x: 20, y: 16 }, t0 + ms(10_000));
+        let got = walks(drain(&mut rx));
+        assert_eq!(got[1], [TilePos { x: 19, y: 15 }, TilePos { x: 19, y: 16 }]);
+        assert_eq!(got[2], [TilePos { x: 20, y: 16 }]);
+    }
+
+    #[test]
+    fn a_click_on_the_current_tile_or_destination_is_a_no_op() {
+        let mut room = room();
+        let mut rx = join(&mut room, 1, 64);
+        drain(&mut rx);
+        let t0 = Instant::now();
+        move_to(&mut room, TilePos { x: 15, y: 14 }, t0);
+        drain(&mut rx);
+        // At 300 ms the walker has entered (18, 14).
+        move_to(&mut room, TilePos { x: 18, y: 14 }, t0 + ms(300));
+        move_to(&mut room, TilePos { x: 15, y: 14 }, t0 + ms(400));
+        assert!(drain(&mut rx).is_empty());
+    }
+
+    #[test]
+    fn held_key_steps_chain_however_late_or_early() {
+        let mut room = room();
+        let mut rx = join(&mut room, 1, 64);
+        drain(&mut rx);
+        let t0 = Instant::now();
+        // Three steps west, the second one a little early, the third late.
+        for (i, at) in [0, 240, 700].into_iter().enumerate() {
+            let seq = i as u32 + 1;
+            let to = TilePos {
+                x: 18 - i as u16,
+                y: 14,
+            };
+            room.handle_at(
+                Command::Step {
+                    id: PlayerId(1),
+                    to,
+                    seq,
+                },
+                t0 + ms(at),
+            );
+        }
+        let got = drain(&mut rx);
+        assert_eq!(walks(got.clone()).len(), 3, "{got:?}");
+    }
+
+    #[test]
+    fn a_step_mid_walk_counts_from_the_current_tile() {
+        let mut room = room();
+        let mut rx = join(&mut room, 1, 64);
+        drain(&mut rx);
+        let t0 = Instant::now();
+        move_to(&mut room, TilePos { x: 9, y: 14 }, t0);
+        drain(&mut rx);
+        let step = |to: TilePos, seq: u32| Command::Step {
+            id: PlayerId(1),
+            to,
+            seq,
+        };
+        // At 600 ms the walker is on (17, 14): a step from the destination
+        // is refused, with the destination as the position.
+        room.handle_at(step(TilePos { x: 8, y: 14 }, 1), t0 + ms(600));
+        assert_eq!(
+            drain(&mut rx),
+            [ServerMsg::Corrected {
+                pos: TilePos { x: 9, y: 14 },
+                seq: 1
+            }]
+        );
+        room.handle_at(step(TilePos { x: 17, y: 15 }, 2), t0 + ms(650));
+        assert_eq!(walks(drain(&mut rx)), [vec![TilePos { x: 17, y: 15 }]]);
     }
 
     #[test]
