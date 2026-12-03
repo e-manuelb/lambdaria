@@ -405,6 +405,7 @@ lambdaria/
 ### 12.5 Hosting [proposal, within the owner's budget]
 - **Server machine [owner]:** an Oracle Cloud (OCI) Always Free VM in `sa-saopaulo-1`: shape `VM.Standard.A1.Flex`, **ARM64 (aarch64)**, 2 OCPUs, 12 GB RAM, Ubuntu 24.04, cost US$ 0. It runs the server, PostgreSQL and a reverse proxy with HTTPS, via Docker Compose.
   - **Every image deployed to it must be `linux/arm64`.** Build it natively on a GitHub ARM runner (`ubuntu-24.04-arm`), not through QEMU emulation, which makes Rust builds very slow.
+  - Defined in Terraform in the private repository `lambdaria-infra`. The bots never change it; changes there are the owner's.
   - Access: the user `deploy` (SSH key only, member of the `docker` group, no sudo) owns `/opt/lambdaria`. Ports 22, 80 and 443 are open in both the OCI network security group and the VM's `iptables`.
   - Always Free capacity is not guaranteed: the daily backup below is mandatory, not optional.
 - **Static client:** on Cloudflare Pages (free) at `lambdaria.dev`. The API is at `api.lambdaria.dev`, behind Cloudflare's proxy.
