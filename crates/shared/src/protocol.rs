@@ -28,6 +28,24 @@ pub const MAX_PATH: usize = 64;
 /// a walker has reached (`path::steps_walked`, ADR 011).
 pub const TILES_PER_SEC: f64 = 4.0;
 
+/// How early, in ms, a key step may reach the server before the walk it
+/// follows ends, and still be accepted (ADR 011). The server uses it to
+/// judge a step; the client, to know how late it may send one.
+///
+/// Each step crosses the network with its own delay, so a step can arrive
+/// sooner after the one before than 250 ms by as much as that delay varies
+/// (jitter). The slack covers [`STEP_CATCH_UP_MS`] of lateness the client
+/// makes up, plus 80 ms of jitter, and is still under half a step.
+pub const STEP_EARLY_SLACK_MS: u64 = 100;
+
+/// How late, in ms, a held key's step may be sent and still keep the beat
+/// (the next one 250 ms after the beat, not after the send): more than an
+/// animation frame at 60 Hz. A step sent later restarts the beat from when
+/// it was sent; catching up more would eat into the 80 ms of jitter
+/// [`STEP_EARLY_SLACK_MS`] allows for, and the server could refuse an
+/// honest step.
+pub const STEP_CATCH_UP_MS: u64 = 20;
+
 /// The longest player name, counted in `char`s (Unicode scalar values, what
 /// `str::chars` yields), not in bytes or in visible characters.
 ///

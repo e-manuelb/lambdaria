@@ -13,7 +13,7 @@ use std::collections::VecDeque;
 
 use lambdaria_shared::map::Map;
 use lambdaria_shared::path::{find_path, is_valid_step};
-use lambdaria_shared::protocol::{MAX_PATH, TilePos};
+use lambdaria_shared::protocol::{MAX_PATH, STEP_CATCH_UP_MS, TilePos};
 
 use crate::render::sprite::Facing;
 use crate::world::TILES_PER_SEC;
@@ -148,7 +148,8 @@ pub enum KeyStep {
 
 /// The key decision, from the tile your player is heading to: key steps
 /// wait for a walk to end, and the server checks a step on the last tile
-/// of a walk from its end (ADR 011). It uses the server's own step check, so the client never
+/// of a walk from its end, once the walker gets there at walking speed
+/// (ADR 011). It uses the server's own step check, so the client never
 /// sends a step the server would refuse for the map's sake.
 pub fn plan_step(map: &Map, from: TilePos, dir: Dir) -> KeyStep {
     match dir.next(from) {
@@ -224,14 +225,23 @@ impl Keys {
     ///
     /// A step starts when the one before it ends, not at the frame that
     /// noticed it, so a held key walks at exactly `TILES_PER_SEC` without
-    /// drifting. After a longer pause the rhythm starts again from now.
+    /// drifting. A step sent more than `STEP_CATCH_UP_MS` late (a frame
+    /// hitch, a pause) starts the rhythm again from now: catching up more
+    /// would send the next step so soon that the server, which starts the
+    /// late step when it arrives, could refuse it.
     pub fn due(&mut self, now_ms: f64, free_ms: f64) -> Option<(Dir, f64)> {
         let dir = *self.held.last()?;
         let at = self.next_ms.max(free_ms);
         if now_ms < at {
             return None;
         }
-        let at = if now_ms - at > STEP_MS { now_ms } else { at };
+        // Book ch. 3 (data types): `as f64` turns the shared whole-ms
+        // constant into the float the browser clock uses; it is exact.
+        let at = if now_ms - at > STEP_CATCH_UP_MS as f64 {
+            now_ms
+        } else {
+            at
+        };
         self.next_ms = at + STEP_MS;
         Some((dir, at))
     }
@@ -395,8 +405,10 @@ pub enum Reconcile {
     /// The server walks you another way: follow its path from where you
     /// are drawn now.
     SnapToPath(Vec<TilePos>),
-    /// The server refused a move: stand at its position, at once.
-    SnapToPos(TilePos),
+    /// The server refused a move: get back to its position. That is where
+    /// the server's walk in progress ends, or where it has you standing
+    /// (see `World::reconcile` for how).
+    BackTo(TilePos),
 }
 
 /// Your moves the server has not answered yet, as the `Walk` each one should
@@ -433,14 +445,15 @@ impl Prediction {
         }
     }
 
-    /// A server `Corrected { pos, seq }`: `pos` is your position as of
-    /// step `seq`. Every predicted step is dropped. Steps sent after `seq`
+    /// A server `Corrected { pos, seq }`: `pos` is where the server has
+    /// you as of step `seq`, at the end of any walk it keeps going. Every
+    /// predicted step is dropped. Steps sent after `seq`
     /// are still on their way; the server answers each of them on its own,
     /// and those answers then arrive with nothing pending, so the client
     /// follows them as they are.
     pub fn on_corrected(&mut self, pos: TilePos) -> Reconcile {
         self.pending.clear();
-        Reconcile::SnapToPos(pos)
+        Reconcile::BackTo(pos)
     }
 
     #[cfg(test)]
@@ -452,6 +465,7 @@ impl Prediction {
 #[cfg(test)]
 mod tests {
     use lambdaria_shared::map::plaza;
+    use lambdaria_shared::protocol::STEP_EARLY_SLACK_MS;
 
     use super::*;
 
@@ -534,7 +548,7 @@ mod tests {
     fn reconcile_snaps_on_corrected() {
         let mut p = Prediction::default();
         p.expect(vec![tile(20, 14)]);
-        assert_eq!(p.on_corrected(SPAWN), Reconcile::SnapToPos(SPAWN));
+        assert_eq!(p.on_corrected(SPAWN), Reconcile::BackTo(SPAWN));
     }
 
     #[test]
@@ -631,6 +645,28 @@ mod tests {
         keys.release(Dir::Up);
         assert!(!keys.any_held());
         assert_eq!(keys.due(5000.0, f64::NEG_INFINITY), None);
+    }
+
+    #[test]
+    fn a_frame_hitch_restarts_the_beat_instead_of_catching_up() {
+        let slack = STEP_EARLY_SLACK_MS as f64;
+        for hitch in [120.0, 200.0, 240.0] {
+            let mut keys = Keys::default();
+            keys.press(Dir::Left, false, 0.0);
+            assert_eq!(keys.due(0.0, f64::NEG_INFINITY), Some((Dir::Left, 0.0)));
+            // The second step, due at 250 ms, is sent `hitch` ms late.
+            let sent = STEP_MS + hitch;
+            assert_eq!(keys.due(sent, f64::NEG_INFINITY), Some((Dir::Left, sent)));
+            // The server takes the next one no sooner than `slack` before
+            // that late step ends: it waits a whole step instead.
+            let soonest = sent + STEP_MS - slack;
+            assert_eq!(keys.due(soonest, f64::NEG_INFINITY), None, "{hitch}");
+            assert_eq!(keys.due(sent + STEP_MS - 1.0, f64::NEG_INFINITY), None);
+            assert_eq!(
+                keys.due(sent + STEP_MS, f64::NEG_INFINITY),
+                Some((Dir::Left, sent + STEP_MS))
+            );
+        }
     }
 
     #[test]
