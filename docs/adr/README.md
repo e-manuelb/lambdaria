@@ -1,0 +1,28 @@
+# Architecture decision records
+
+An architecture decision record (ADR) is a short file that explains one
+decision: what problem it answers, what was chosen and what follows from it.
+Decisions are not deleted; when one changes, a new ADR supersedes the old one.
+
+## Format
+
+- One file per decision, named `NNN-kebab-title.md`, numbered in order.
+- Copy [`000-template.md`](000-template.md): Status, Date, Context, Decision,
+  Consequences and Links. Keep it to one screen.
+- Status is `Proposed`, `Accepted`, `Superseded by NNN` or `Deprecated`.
+- Every plan that takes a decision adds its ADR in the same pull request, and
+  adds a row to the index below.
+
+## Index
+
+| Number | Title | Status | Date |
+|---|---|---|---|
+| 000 | [Template](000-template.md) | Template | — |
+| 001 | [Cargo workspace with three crates](001-cargo-workspace-three-crates.md) | Accepted | 2026-12-03 |
+| 002 | [JSON envelope protocol](002-json-envelope-protocol.md) | Accepted | 2026-12-03 |
+| 003 | [Lessons in Git, imported into PostgreSQL](003-content-in-git-imported-to-postgres.md) | Accepted | 2026-12-03 |
+| 004 | [Assessment in a private repository](004-assessment-in-private-repo.md) | Accepted | 2026-12-03 |
+| 005 | [Server on an OCI ARM64 VM](005-oci-arm64-server.md) | Accepted | 2026-12-03 |
+| 006 | [Ingress only through Cloudflare](006-cloudflare-only-ingress.md) | Accepted | 2026-12-03 |
+| 007 | [Client on a static-assets Worker](007-static-assets-worker-client.md) | Accepted | 2026-12-03 |
+| 008 | [Web-first Leptos client](008-web-first-leptos-client.md) | Accepted | 2026-12-03 |
