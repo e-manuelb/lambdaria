@@ -13,7 +13,7 @@ use std::collections::VecDeque;
 
 use lambdaria_shared::map::Map;
 use lambdaria_shared::path::{find_path, is_valid_step};
-use lambdaria_shared::protocol::{MAX_PATH, TilePos};
+use lambdaria_shared::protocol::{MAX_PATH, STEP_CATCH_UP_MS, TilePos};
 
 use crate::render::sprite::Facing;
 use crate::world::TILES_PER_SEC;
@@ -225,14 +225,23 @@ impl Keys {
     ///
     /// A step starts when the one before it ends, not at the frame that
     /// noticed it, so a held key walks at exactly `TILES_PER_SEC` without
-    /// drifting. After a longer pause the rhythm starts again from now.
+    /// drifting. A step sent more than `STEP_CATCH_UP_MS` late (a frame
+    /// hitch, a pause) starts the rhythm again from now: catching up more
+    /// would send the next step so soon that the server, which starts the
+    /// late step when it arrives, could refuse it.
     pub fn due(&mut self, now_ms: f64, free_ms: f64) -> Option<(Dir, f64)> {
         let dir = *self.held.last()?;
         let at = self.next_ms.max(free_ms);
         if now_ms < at {
             return None;
         }
-        let at = if now_ms - at > STEP_MS { now_ms } else { at };
+        // Book ch. 3 (data types): `as f64` turns the shared whole-ms
+        // constant into the float the browser clock uses; it is exact.
+        let at = if now_ms - at > STEP_CATCH_UP_MS as f64 {
+            now_ms
+        } else {
+            at
+        };
         self.next_ms = at + STEP_MS;
         Some((dir, at))
     }
@@ -456,6 +465,7 @@ impl Prediction {
 #[cfg(test)]
 mod tests {
     use lambdaria_shared::map::plaza;
+    use lambdaria_shared::protocol::STEP_EARLY_SLACK_MS;
 
     use super::*;
 
@@ -635,6 +645,28 @@ mod tests {
         keys.release(Dir::Up);
         assert!(!keys.any_held());
         assert_eq!(keys.due(5000.0, f64::NEG_INFINITY), None);
+    }
+
+    #[test]
+    fn a_frame_hitch_restarts_the_beat_instead_of_catching_up() {
+        let slack = STEP_EARLY_SLACK_MS as f64;
+        for hitch in [120.0, 200.0, 240.0] {
+            let mut keys = Keys::default();
+            keys.press(Dir::Left, false, 0.0);
+            assert_eq!(keys.due(0.0, f64::NEG_INFINITY), Some((Dir::Left, 0.0)));
+            // The second step, due at 250 ms, is sent `hitch` ms late.
+            let sent = STEP_MS + hitch;
+            assert_eq!(keys.due(sent, f64::NEG_INFINITY), Some((Dir::Left, sent)));
+            // The server takes the next one no sooner than `slack` before
+            // that late step ends: it waits a whole step instead.
+            let soonest = sent + STEP_MS - slack;
+            assert_eq!(keys.due(soonest, f64::NEG_INFINITY), None, "{hitch}");
+            assert_eq!(keys.due(sent + STEP_MS - 1.0, f64::NEG_INFINITY), None);
+            assert_eq!(
+                keys.due(sent + STEP_MS, f64::NEG_INFINITY),
+                Some((Dir::Left, sent + STEP_MS))
+            );
+        }
     }
 
     #[test]

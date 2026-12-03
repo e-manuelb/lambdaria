@@ -94,13 +94,20 @@ click, a tap or a key press.
     chain however the network delays them.
   - **Walking speed is enforced (fixes 2026-12-03).** A `Step` checked from
     the destination is accepted only once the walker reaches it at
-    4 tiles a second, less `STEP_EARLY_SLACK` (100 ms, in `room.rs`) for
-    animation-frame timing and network jitter; sooner, it is refused with
-    `Corrected`. An early step starts when the walk before it ends, not
-    when it arrives, so the slack lets a walker be ahead of the clock by at
-    most 100 ms once, never walk faster. For the same reason a new walk
+    4 tiles a second, less `STEP_EARLY_SLACK_MS` (100 ms, in
+    `shared/protocol.rs`) for animation-frame timing and network jitter;
+    sooner, it is refused with `Corrected`. An early step starts when the
+    walk before it ends, not when it arrives, so the slack lets a walker be
+    ahead of the clock by at most 100 ms once, never walk faster. For the
+    same reason a new walk, from a click or from a key step mid-walk,
     never starts before the start of the walk in progress
-    (`Member::earliest_start`). Without this, a forged client sending
+    (`Member::earliest_start`): a walk that has not started yet is still
+    on its first tile, and anything that cuts it starts from there, when
+    it would have started. The client sends a held key's steps 250 ms
+    apart on a steady beat, but a step sent more than `STEP_CATCH_UP_MS`
+    (20 ms) late restarts the beat instead of catching up, so the next step
+    never reaches the server before the slack allows, even with 80 ms of
+    jitter. Without this, a forged client sending
     one-tile steps faster than 4 a second had every one accepted, up to
     the 10 a second rate limit.
   - **A refused move mid-walk** leaves the walk going on: `Corrected.pos`

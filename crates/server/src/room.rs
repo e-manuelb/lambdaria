@@ -9,7 +9,8 @@ use std::time::Duration;
 use lambdaria_shared::map::Map;
 use lambdaria_shared::path::{find_path, is_valid_step, steps_walked, tile_after};
 use lambdaria_shared::protocol::{
-    MAX_PATH, PlayerId, PlayerView, RoomName, ServerMsg, TILES_PER_SEC, TilePos,
+    MAX_PATH, PlayerId, PlayerView, RoomName, STEP_EARLY_SLACK_MS, ServerMsg, TILES_PER_SEC,
+    TilePos,
 };
 use tokio::sync::mpsc;
 use tokio::sync::mpsc::error::TrySendError;
@@ -97,7 +98,8 @@ impl Member {
     /// steps from at walking speed.
     ///
     /// - Mid-walk, before the last step: from the current tile, like a
-    ///   re-route.
+    ///   re-route, and no sooner than that walk starts (`earliest_start`).
+    ///   A walk still to come has not left its first tile, `walk.from`.
     /// - On the last step of a walk, or after it: from the walk's end, once
     ///   the walker gets there. A step up to `STEP_EARLY_SLACK` early is
     ///   accepted, and starts when the walk ends, not when it arrived, so
@@ -111,7 +113,9 @@ impl Member {
     // `None`.
     fn step_start(&self, now: Instant) -> Option<(TilePos, Instant)> {
         match &self.walk {
-            Some(walk) if !walk.on_last_step(now) => Some((walk.tile(now), now)),
+            Some(walk) if !walk.on_last_step(now) => {
+                Some((walk.tile(now), self.earliest_start(now)))
+            }
             Some(walk) => {
                 let arrival = walk.arrival();
                 (now + STEP_EARLY_SLACK >= arrival).then(|| (self.view.pos, arrival.max(now)))
@@ -121,19 +125,13 @@ impl Member {
     }
 }
 
-/// How early a key step may arrive before the walk it follows ends.
-///
-/// A real client sends a held key's next step when its own drawing of the
-/// last step ends, at most one animation frame late (about 17 ms). Each
-/// message then crosses the network with its own delay, so a step can
-/// arrive sooner after the one before than 250 ms by as much as that delay
-/// varies (jitter). 100 ms covers a frame plus over 80 ms of jitter, and is
-/// still under half a step.
+/// How early a key step may arrive before the walk it follows ends
+/// ([`STEP_EARLY_SLACK_MS`], shared with the client, says why 100 ms).
 ///
 /// It is not a speed bonus: an early step starts when the walk before it
 /// ends, so the slack lets a walker be ahead of the clock by at most
 /// 100 ms, once, never walk faster than 4 tiles a second.
-const STEP_EARLY_SLACK: Duration = Duration::from_millis(100);
+const STEP_EARLY_SLACK: Duration = Duration::from_millis(STEP_EARLY_SLACK_MS);
 
 /// A walk the room accepted: the tile it starts from, its path, and when
 /// it started. Nothing ticks it: the tile reached is worked out from the
@@ -410,7 +408,7 @@ fn too_slow(member: &Member, msg: ServerMsg) -> bool {
 #[cfg(test)]
 mod tests {
     use lambdaria_shared::map::plaza;
-    use lambdaria_shared::protocol::RoomKind;
+    use lambdaria_shared::protocol::{RoomKind, STEP_CATCH_UP_MS};
 
     use super::*;
 
@@ -730,6 +728,82 @@ mod tests {
             ]]
         );
         assert_eq!(arrival(&room), t0 + ms(250 + 3 * 250));
+    }
+
+    /// Sends player 1 a key step to `to` at `at`; whether the room took it.
+    fn step_to(
+        room: &mut Room,
+        rx: &mut mpsc::Receiver<ServerMsg>,
+        to: TilePos,
+        at: Instant,
+    ) -> bool {
+        let seq = room.members[&PlayerId(1)].last_seq + 1;
+        let id = PlayerId(1);
+        room.handle_at(Command::Step { id, to, seq }, at);
+        !walks(drain(rx)).is_empty()
+    }
+
+    #[test]
+    fn a_step_cutting_a_click_that_has_not_started_waits_for_it() {
+        let mut room = room();
+        let mut rx = join(&mut room, 1, 64);
+        drain(&mut rx);
+        let t0 = Instant::now();
+        let west = |x: u16| TilePos { x, y: 14 };
+        assert!(step_to(&mut room, &mut rx, west(18), t0));
+        // A forged client, 100 ms before each arrival, alternates two
+        // tricks, staying under 10 messages a second:
+        // - an early step, then a click from that step's end (both start
+        //   when the walk in progress ends), then a step that cuts the
+        //   click before it has started;
+        // - a plain early step.
+        let mut trick = true;
+        while arrival(&room) < t0 + ms(3000) {
+            let at = arrival(&room) - ms(100);
+            let x = room.members[&PlayerId(1)].view.pos.x;
+            assert!(step_to(&mut room, &mut rx, west(x - 1), at));
+            if trick {
+                move_to(&mut room, west(x - 3), at);
+                drain(&mut rx);
+                step_to(&mut room, &mut rx, west(x - 1), at);
+            }
+            trick = !trick;
+        }
+        let member = &room.members[&PlayerId(1)];
+        let tiles = f64::from(19 - member.view.pos.x);
+        let secs = (arrival(&room) - t0).as_secs_f64();
+        let speed = tiles / secs;
+        println!("{tiles} tiles in {secs} s: {speed:.2} tiles/s");
+        assert!(speed <= TILES_PER_SEC, "{speed:.2} tiles/s");
+    }
+
+    #[test]
+    fn honest_key_steps_after_a_frame_hitch_are_never_refused() {
+        // The send times of a held key in a real client (`Keys::due`): one
+        // step every 250 ms, on the beat while a frame is at most
+        // `STEP_CATCH_UP_MS` late; one step sent `hitch` ms late restarts
+        // the beat from when it was sent. Each step then crosses the network
+        // with its own delay of up to 80 ms.
+        let delays = [0, 80, 10, 60, 0, 40, 80, 0, 25];
+        for hitch in [16, 50, 100, 120, 200, 240] {
+            for shift in 0..delays.len() {
+                let mut room = room();
+                let mut rx = join(&mut room, 1, 64);
+                drain(&mut rx);
+                let t0 = Instant::now();
+                let mut beat = 0;
+                for k in 0..16u64 {
+                    let late = if k == 2 { hitch } else { 0 };
+                    let sent = beat + late;
+                    beat = if late > STEP_CATCH_UP_MS { sent } else { beat } + 250;
+                    let delay = delays[(k as usize + shift) % delays.len()];
+                    assert!(
+                        step_on(&mut room, &mut rx, -1, t0 + ms(sent + delay)),
+                        "step {k} (hitch {hitch} ms, shift {shift}) refused"
+                    );
+                }
+            }
+        }
     }
 
     #[test]
