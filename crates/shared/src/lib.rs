@@ -1,0 +1,26 @@
+//! Code shared by the Lambdaria server and client: protocol, rules and
+//! path finding. It must stay free of runtime-specific dependencies.
+
+/// Returns this crate's version, for example `"0.1.0"`.
+///
+/// Book ch. 14.3 (Cargo workspaces): the version is inherited from
+/// `[workspace.package]` in the root `Cargo.toml`, and Cargo passes it to the
+/// compiler as the `CARGO_PKG_VERSION` environment variable.
+pub const fn crate_version() -> &'static str {
+    // `env!` reads the variable at compile time, so the result is a string
+    // literal baked into the binary and the function can be `const`.
+    env!("CARGO_PKG_VERSION")
+}
+
+// Book ch. 11 (writing tests): `#[cfg(test)]` compiles this module only for
+// `cargo test`, so tests never end up in the release build.
+#[cfg(test)]
+mod tests {
+    // Book ch. 7 (modules): `super` is the parent module, the crate root here.
+    use super::*;
+
+    #[test]
+    fn crate_version_is_semver() {
+        assert_eq!(crate_version().split('.').count(), 3);
+    }
+}
