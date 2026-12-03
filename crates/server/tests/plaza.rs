@@ -525,8 +525,11 @@ async fn invalid_reroute_is_corrected_without_panic() {
     let mut b = join(addr).await;
     next_msg(&mut a.client).await; // Joined (b)
 
+    assert_eq!(a.pos, pos(19, 14));
     let dest = pos(2, 14);
-    walk_to(&mut a, dest).await;
+    let sent = Instant::now();
+    let first = walk_to(&mut a, dest).await;
+    assert_eq!(first.len(), 17);
     next_msg(&mut b.client).await; // a's Walk
     tokio::time::sleep(Duration::from_millis(300)).await;
 
@@ -540,8 +543,33 @@ async fn invalid_reroute_is_corrected_without_panic() {
             "{to:?}"
         );
     }
-    // The server is still up, and the next move works for everyone.
+    // The old walk was not replaced: the others got no new `Walk` for `a`,
+    // so they still draw the same path to the same destination.
+    assert_nothing_pending(&mut b.client).await;
+
+    // And it is still going: later, the next move starts next to the tile
+    // reached on the old path by the time since it began, past where the
+    // refusals came. (Allow one tile either way, as in
+    // `reroute_mid_walk_starts_from_current_tile`.)
+    tokio::time::sleep(Duration::from_millis(1_000)).await;
     let path = walk_to(&mut a, pos(19, 20)).await;
+    let elapsed = sent.elapsed().as_secs_f64();
+    let steps = (elapsed * 4.0).floor() as usize;
+    assert!((5..17).contains(&steps), "{elapsed:.3} s");
+    let reached = |n: usize| if n == 0 { a.pos } else { first[n - 1] };
+    let near = (steps - 1..=steps + 1).any(|n| next_to(path[0], reached(n)));
+    assert!(
+        near,
+        "after {elapsed:.3} s the next walk starts at {:?}, not next to {:?}",
+        path[0],
+        reached(steps)
+    );
+    assert!(
+        !next_to(path[0], a.pos) && !next_to(path[0], first[0]),
+        "the old walk went on after the refusals"
+    );
+
+    // The server is still up, and the next move works for everyone.
     assert_eq!(path.last(), Some(&pos(19, 20)));
     match next_msg(&mut b.client).await {
         ServerMsg::Walk { id, path: seen } => {
