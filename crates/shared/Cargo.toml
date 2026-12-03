@@ -11,3 +11,5 @@ publish = false
 serde.workspace = true
 # JSON wire format for the WebSocket protocol.
 serde_json.workspace = true
+# Scratch only: proves the CI purity step fails.
+tokio = "1"
