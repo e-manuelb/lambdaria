@@ -1,0 +1,13 @@
+# TLS between Cloudflare and this server ("Full (strict)") uses a Cloudflare
+# Origin CA certificate (see docs/deploy.md). Only Cloudflare trusts it, which
+# is enough: the firewall lets only Cloudflare reach ports 80 and 443.
+{
+	# The certificate comes from a file, so Caddy must never try ACME.
+	auto_https disable_certs
+}
+
+api-staging.lambdaria.dev {
+	tls /etc/caddy/certs/origin.pem /etc/caddy/certs/origin-key.pem
+	# Also proxies the WebSocket upgrade on /ws.
+	reverse_proxy server:8080
+}

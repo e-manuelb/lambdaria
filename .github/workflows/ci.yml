@@ -87,6 +87,8 @@ jobs:
         # Written to the job summary and to the log (`tee`), so the numbers
         # can also be read from the API.
         run: |
+          # nullglob: no match gives an empty list, not the literal pattern.
+          shopt -s nullglob
           wasm=(dist/*.wasm)
           if [ "${#wasm[@]}" -ne 1 ]; then
             echo "::error::expected exactly one .wasm in dist, found ${#wasm[@]}"

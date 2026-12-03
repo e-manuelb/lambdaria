@@ -406,7 +406,7 @@ lambdaria/
 - **Server machine [owner]:** an Oracle Cloud (OCI) Always Free VM in `sa-saopaulo-1`: shape `VM.Standard.A1.Flex`, **ARM64 (aarch64)**, 2 OCPUs, 12 GB RAM, Ubuntu 24.04, cost US$ 0. It runs the server, PostgreSQL and a reverse proxy with HTTPS, via Docker Compose.
   - **Every image deployed to it must be `linux/arm64`.** Build it natively on a GitHub ARM runner (`ubuntu-24.04-arm`), not through QEMU emulation, which makes Rust builds very slow.
   - Defined in Terraform in the private repository `lambdaria-infra`. The bots never change it; changes there are the owner's.
-  - Access: the user `deploy` (SSH key only, member of the `docker` group, no sudo) owns `/opt/lambdaria`. Ports 22, 80 and 443 are open in both the OCI network security group and the VM's `iptables`.
+  - Access: the user `deploy` (SSH key only, member of the `docker` group, no sudo) owns `/opt/lambdaria`. Ports 80 and 443 accept only Cloudflare's source ranges, Docker-published ports included, so access by the raw IP fails on purpose and the API is reachable only through Cloudflare. SSH (22) is open, key only. The network rules are managed in the private `lambdaria-infra` repository.
   - Always Free capacity is not guaranteed: the daily backup below is mandatory, not optional.
 - **Static client:** a Cloudflare Worker with only static assets (free; Cloudflare's successor to Pages) at `lambdaria.dev`. Its `workers.dev` and preview URLs stay disabled: they expose the account name. The API is at `api.lambdaria.dev`, behind Cloudflare's proxy.
 - **Backups:** a daily database dump (`pg_dump`) to Cloudflare R2, within the free tier.
