@@ -36,8 +36,8 @@ screenshots. Their labels are in Portuguese, the language they were drawn in.
 
 ![Concept art: a village island with houses, a crop field, a path and players](docs/images/concept-scene.png)
 
-*Concept: an island scene, drawn by code in 32×32 tiles (characters not
-final).*
+*Concept: an island scene, drawn by code in 32×32 tiles, with the compact
+characters chosen in the design spec (section 11).*
 
 ![Concept art: the world map, with a shared core island and one archipelago per language](docs/images/concept-world-map.png)
 
