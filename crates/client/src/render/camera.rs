@@ -65,9 +65,9 @@ impl Camera {
         }
     }
 
-    /// The screen pixel of the top-left corner of a tile.
-    // Task 7 (click and tap) is the first caller outside the tests.
-    #[cfg_attr(not(test), expect(dead_code, reason = "used by input in M1 Task 7"))]
+    /// The screen pixel of the top-left corner of a tile: the inverse of
+    /// `screen_to_tile`, which the round-trip test checks.
+    #[cfg(test)]
     pub fn tile_to_screen(&self, t: TilePos) -> (i32, i32) {
         (
             (i32::from(t.x) * TILE_PX - self.x) * self.scale,
@@ -75,13 +75,20 @@ impl Camera {
         )
     }
 
-    /// The tile under a screen pixel, or `None` off the map.
-    #[cfg_attr(not(test), expect(dead_code, reason = "used by input in M1 Task 7"))]
-    pub fn screen_to_tile(&self, sx: i32, sy: i32) -> Option<TilePos> {
+    /// The tile cell under a screen pixel, on or off the map: off the map
+    /// it may be negative or past the edge.
+    pub fn screen_to_cell(&self, sx: i32, sy: i32) -> (i32, i32) {
         // `div_euclid` rounds towards minus infinity, so a point just left of
         // the map (-1) lands on tile -1 and not on tile 0.
-        let tx = (sx.div_euclid(self.scale) + self.x).div_euclid(TILE_PX);
-        let ty = (sy.div_euclid(self.scale) + self.y).div_euclid(TILE_PX);
+        (
+            (sx.div_euclid(self.scale) + self.x).div_euclid(TILE_PX),
+            (sy.div_euclid(self.scale) + self.y).div_euclid(TILE_PX),
+        )
+    }
+
+    /// The tile under a screen pixel, or `None` off the map.
+    pub fn screen_to_tile(&self, sx: i32, sy: i32) -> Option<TilePos> {
+        let (tx, ty) = self.screen_to_cell(sx, sy);
         // Book ch. 9 (errors): `try_from` refuses negative or too large
         // values, and `.ok()?` turns that refusal into `None`.
         let x = u16::try_from(tx).ok()?;

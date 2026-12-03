@@ -3,7 +3,9 @@
 //! they are.
 //!
 //! The server is the judge: everything here comes from its messages. The
-//! client only animates between the tiles the server sent.
+//! client animates between the tiles the server sent; the one exception is
+//! your own player, who starts walking a click or a key step at once (local
+//! prediction, see `input.rs`) and is put right by the server's answer.
 //!
 //! Pure logic, no browser APIs: time comes in as `now_ms` (milliseconds,
 //! as `performance.now()` gives them), so the tests need no clock.
@@ -12,6 +14,7 @@ use std::collections::HashMap;
 
 use lambdaria_shared::protocol::{Look, PlayerId, PlayerView, ServerMsg, TilePos};
 
+use crate::input::{Prediction, Reconcile};
 use crate::render::sprite::{Facing, WALK_FRAMES};
 
 /// Walking speed: every walk moves at a constant 4 tiles per second.
@@ -93,6 +96,12 @@ impl Walk {
         Walk { points, start_ms }
     }
 
+    /// When the walk reaches its last point.
+    fn end_ms(&self) -> f64 {
+        let len: f64 = self.points.windows(2).map(|s| s[0].distance(s[1])).sum();
+        self.start_ms + len / TILES_PER_SEC * 1000.0
+    }
+
     /// Tiles walked by `now_ms`.
     fn walked(&self, now_ms: f64) -> f64 {
         (now_ms - self.start_ms).max(0.0) / 1000.0 * TILES_PER_SEC
@@ -142,6 +151,8 @@ pub struct Player {
     pub look: Look,
     /// Where the player stands when not walking.
     rest: Point,
+    /// The tile the player stands on or walks to: where the server has them.
+    dest: TilePos,
     walk: Option<Walk>,
     facing: Facing,
     fade: Fade,
@@ -153,6 +164,7 @@ impl Player {
             name: view.name,
             look: view.look,
             rest: view.pos.into(),
+            dest: view.pos,
             walk: None,
             facing: Facing::Down,
             fade,
@@ -218,7 +230,17 @@ impl Player {
     fn start_walk(&mut self, path: &[TilePos], now_ms: f64) {
         self.settle(now_ms);
         let from = self.rest;
+        if let Some(&last) = path.last() {
+            self.dest = last;
+        }
         self.walk = Some(Walk::new(from, path, now_ms));
+    }
+
+    /// Stands at `pos` at once, dropping any walk.
+    fn snap_to(&mut self, pos: TilePos) {
+        self.walk = None;
+        self.rest = pos.into();
+        self.dest = pos;
     }
 
     /// Stops any walk where it is at `now_ms`, keeping the facing.
@@ -249,6 +271,8 @@ pub struct World {
     players: HashMap<PlayerId, Player>,
     /// This client's own player, once the server has said who that is.
     you: Option<PlayerId>,
+    /// Your moves sent but not yet answered by the server.
+    prediction: Prediction,
 }
 
 impl World {
@@ -264,6 +288,7 @@ impl World {
             // reconnect leaves no ghosts behind.
             ServerMsg::Welcome { you, players, .. } => {
                 self.you = Some(you);
+                self.prediction.reset();
                 // Book ch. 13 (iterators): each view becomes an `(id,
                 // player)` pair, and `collect` builds the map from them.
                 self.players = players
@@ -287,6 +312,10 @@ impl World {
                     };
                 }
             }
+            ServerMsg::Walk { id, path } if Some(id) == self.you => {
+                let decision = self.prediction.on_walk(path);
+                self.reconcile(decision, now_ms);
+            }
             ServerMsg::Walk { id, path } => {
                 if let Some(p) = self.players.get_mut(&id)
                     && !path.is_empty()
@@ -294,16 +323,74 @@ impl World {
                     p.start_walk(&path, now_ms);
                 }
             }
-            // The server refused our last move: stand where it says. The
-            // full reconcile with predicted steps comes with input (Task 7).
+            // The server refused a move: stand where it says, as of step
+            // `seq`, and forget every predicted step (ADR 011).
             ServerMsg::Corrected { pos, .. } => {
-                if let Some(p) = self.you.and_then(|id| self.players.get_mut(&id)) {
-                    p.walk = None;
-                    p.rest = pos.into();
-                }
+                let decision = self.prediction.on_corrected(pos);
+                self.reconcile(decision, now_ms);
             }
             ServerMsg::Hello { .. } | ServerMsg::Pong { .. } | ServerMsg::Error { .. } => {}
         }
+    }
+
+    /// Carries out a reconcile decision on your own player.
+    fn reconcile(&mut self, decision: Reconcile, now_ms: f64) {
+        let Some(p) = self.you.and_then(|id| self.players.get_mut(&id)) else {
+            return;
+        };
+        // Book ch. 6 (match): each decision is one arm; `Keep` does nothing,
+        // so a matching answer causes no restart and no jitter.
+        match decision {
+            Reconcile::Keep => {}
+            Reconcile::SnapToPath(path) => {
+                if !path.is_empty() {
+                    p.start_walk(&path, now_ms);
+                }
+            }
+            Reconcile::SnapToPos(pos) => p.snap_to(pos),
+        }
+    }
+
+    /// Your own move, walked before the server answers (local prediction).
+    /// The walk starts at `start_ms`, which may be a little before now so a
+    /// held key's steps join up exactly; the server should answer with a
+    /// `Walk` of exactly `path`.
+    pub fn predict(&mut self, path: Vec<TilePos>, start_ms: f64) {
+        let Some(p) = self.you.and_then(|id| self.players.get_mut(&id)) else {
+            return;
+        };
+        if path.is_empty() {
+            return;
+        }
+        p.start_walk(&path, start_ms);
+        self.prediction.expect(path);
+    }
+
+    /// Turns your player to face `facing`, for a key towards a wall. Only
+    /// while standing still: a walk keeps facing where it goes.
+    pub fn face(&mut self, facing: Facing, now_ms: f64) {
+        if let Some(p) = self.you.and_then(|id| self.players.get_mut(&id))
+            && !p.walking(now_ms)
+        {
+            p.settle(now_ms);
+            p.facing = facing;
+        }
+    }
+
+    /// The tile you stand on or walk to, where the server has you once it
+    /// accepts your moves; `None` before `Welcome`.
+    pub fn your_dest(&self) -> Option<TilePos> {
+        self.you
+            .and_then(|id| self.players.get(&id))
+            .map(|p| p.dest)
+    }
+
+    /// When your current walk ends, in ms; minus infinity when you stand.
+    pub fn your_walk_end(&self) -> f64 {
+        self.you
+            .and_then(|id| self.players.get(&id))
+            .and_then(|p| p.walk.as_ref())
+            .map_or(f64::NEG_INFINITY, Walk::end_ms)
     }
 
     /// Finishes walks that have ended and removes players whose fade out is
@@ -561,6 +648,59 @@ mod tests {
         );
         assert!(close(pos(&w, 100.0), Point { x: 10.0, y: 12.0 }));
         assert!(close(pos(&w, 900.0), Point { x: 10.0, y: 12.0 }));
+    }
+
+    /// Your predicted walk goes on untouched when the server agrees.
+    #[test]
+    fn matching_walk_keeps_your_prediction() {
+        let mut w = room();
+        let path = vec![tile(11, 10), tile(12, 10)];
+        w.predict(path.clone(), 0.0);
+        assert_eq!(w.your_dest(), Some(tile(12, 10)));
+        assert_eq!(w.your_walk_end(), 500.0);
+        // The answer comes 100 ms later: no restart from the start.
+        walk(&mut w, &path, 100.0);
+        assert!(close(pos(&w, 125.0), Point { x: 10.5, y: 10.0 }));
+        assert!(close(pos(&w, 500.0), Point { x: 12.0, y: 10.0 }));
+    }
+
+    /// A different answer: walk the server's path from where you are drawn.
+    #[test]
+    fn differing_walk_replaces_your_prediction() {
+        let mut w = room();
+        w.predict(vec![tile(11, 10), tile(12, 10)], 0.0);
+        walk(&mut w, &[tile(10, 11)], 125.0);
+        assert!(close(pos(&w, 125.0), Point { x: 10.5, y: 10.0 }), "no jump");
+        assert_eq!(w.your_dest(), Some(tile(10, 11)));
+    }
+
+    /// A refused step: stand at the server's tile; the predicted answer
+    /// that might still come is not kept any more.
+    #[test]
+    fn corrected_drops_your_prediction() {
+        let mut w = room();
+        w.predict(vec![tile(11, 10)], 0.0);
+        w.predict(vec![tile(12, 10)], 250.0);
+        w.apply(
+            ServerMsg::Corrected {
+                pos: tile(11, 10),
+                seq: 1,
+            },
+            300.0,
+        );
+        assert!(close(pos(&w, 300.0), Point { x: 11.0, y: 10.0 }));
+        assert_eq!(w.your_dest(), Some(tile(11, 10)));
+        assert_eq!(w.your_walk_end(), f64::NEG_INFINITY);
+    }
+
+    #[test]
+    fn facing_a_wall_only_turns() {
+        let mut w = room();
+        w.face(Facing::Left, 0.0);
+        let ana = w.get(ANA).unwrap();
+        assert_eq!(ana.facing(10.0), Facing::Left);
+        assert!(close(ana.pos(10.0), Point { x: 10.0, y: 10.0 }));
+        assert!(!w.tick(10.0), "nothing to animate");
     }
 
     #[test]

@@ -3,6 +3,7 @@
 // Book ch. 7 (modules): each `mod` line loads `src/<name>.rs`.
 mod app;
 mod i18n;
+mod input;
 mod net;
 mod render;
 mod scene;

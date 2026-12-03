@@ -2,21 +2,30 @@
 //! and their names, filling the window at a whole-number scale, with the
 //! camera on your own player.
 //!
-//! Nothing is drawn while nothing changes. A walk or a fade starts a
-//! `requestAnimationFrame` loop, which stops by itself once the world is
-//! still again.
+//! Nothing is drawn while nothing changes. A walk, a fade, a held key or a
+//! click marker starts a `requestAnimationFrame` loop, which stops by itself
+//! once everything is still again.
+//!
+//! It also turns browser input into moves: a click or tap on a tile (pointer
+//! events cover mouse and touch together) and the arrows or WASD. The
+//! decisions are in `input.rs`; this file only wires the events.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use lambdaria_shared::map::{Map, plaza};
-use lambdaria_shared::protocol::ServerMsg;
+use lambdaria_shared::protocol::{ClientMsg, ServerMsg};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
-use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement};
+use web_sys::{
+    CanvasRenderingContext2d, Event, EventTarget, HtmlCanvasElement, KeyboardEvent, PointerEvent,
+};
 
+use crate::input::{self, Click, Dir, KeyStep, Keys, Markers, Seq};
+use crate::net::Link;
 use crate::render::cache::{SpriteCache, TileCache, context, draw_map};
 use crate::render::camera::{Camera, pick_scale};
+use crate::render::marker;
 use crate::render::palette::Palette;
 use crate::render::sprite::SpriteKey;
 use crate::render::tiles::TILE_PX;
@@ -47,6 +56,14 @@ pub struct Scene {
     frame_pending: Cell<bool>,
     /// The spawn tile in art pixels: the camera's focus before `Welcome`.
     spawn: (i32, i32),
+    /// The camera of the last frame drawn: a click means the tile shown
+    /// under it.
+    camera: Cell<Option<Camera>>,
+    /// The connection, to send your moves; set once connected.
+    link: RefCell<Option<Link>>,
+    keys: RefCell<Keys>,
+    seq: RefCell<Seq>,
+    markers: RefCell<Markers>,
 }
 
 /// The current time in milliseconds, on the same clock as the
@@ -74,7 +91,104 @@ impl Scene {
             world: RefCell::new(World::new()),
             frame_pending: Cell::new(false),
             spawn: (center(spawn.x), center(spawn.y)),
+            camera: Cell::new(None),
+            link: RefCell::new(None),
+            keys: RefCell::new(Keys::default()),
+            seq: RefCell::new(Seq::default()),
+            markers: RefCell::new(Markers::default()),
         })
+    }
+
+    /// Gives the scene the connection to send your moves on.
+    pub fn set_link(&self, link: Link) {
+        *self.link.borrow_mut() = Some(link);
+    }
+
+    /// Sends a move; `false` if it could not go out (not connected).
+    fn send(&self, msg: &ClientMsg) -> bool {
+        self.link
+            .borrow()
+            .as_ref()
+            .is_some_and(|link| link.send(msg))
+    }
+
+    /// A click or tap at `(x, y)` CSS pixels from the canvas corner.
+    fn on_point(self: &Rc<Self>, x: f64, y: f64) {
+        let Some(cam) = self.camera.get() else {
+            return;
+        };
+        // The canvas buffer is in device pixels and the event in CSS
+        // pixels; their ratio is the device pixel ratio as the last frame
+        // applied it.
+        let ratio = |device: u32, css: i32| {
+            if css > 0 {
+                f64::from(device) / f64::from(css)
+            } else {
+                1.0
+            }
+        };
+        let sx = (x * ratio(self.canvas.width(), self.canvas.client_width())).floor() as i32;
+        let sy = (y * ratio(self.canvas.height(), self.canvas.client_height())).floor() as i32;
+        let now = now_ms();
+        let Some(from) = self.world.borrow().your_dest() else {
+            return;
+        };
+        match input::plan_click(self.map, from, cam.screen_to_tile(sx, sy)) {
+            Click::Go(path) => {
+                let Some(&to) = path.last() else {
+                    return;
+                };
+                if self.send(&ClientMsg::MoveTo { to }) {
+                    let mut world = self.world.borrow_mut();
+                    world.predict(path, now);
+                    let arrive = world.your_walk_end();
+                    self.markers.borrow_mut().set_target(to, now, arrive);
+                }
+            }
+            Click::Stay => {}
+            Click::Refuse => {
+                let cell = cam.screen_to_cell(sx, sy);
+                self.markers.borrow_mut().set_refused(cell, now);
+            }
+        }
+        self.request_frame();
+    }
+
+    /// A direction key went down (`down`) or up.
+    fn on_key(self: &Rc<Self>, dir: Dir, down: bool, repeat: bool) {
+        let now = now_ms();
+        {
+            let mut keys = self.keys.borrow_mut();
+            if down {
+                keys.press(dir, repeat, now);
+            } else {
+                keys.release(dir);
+            }
+        }
+        // At once, not at the next frame: a short tap still steps.
+        self.step_keys(now);
+        self.request_frame();
+    }
+
+    /// Takes the step a held key owes at `now`, if any: sends it and walks
+    /// it, or only turns to face a wall.
+    fn step_keys(&self, now: f64) {
+        let free = self.world.borrow().your_walk_end();
+        let Some((dir, at)) = self.keys.borrow_mut().due(now, free) else {
+            return;
+        };
+        let Some(from) = self.world.borrow().your_dest() else {
+            return;
+        };
+        match input::plan_step(self.map, from, dir) {
+            KeyStep::Send(to) => {
+                let seq = self.seq.borrow_mut().next();
+                if self.send(&ClientMsg::Step { to, seq }) {
+                    self.world.borrow_mut().predict(vec![to], at);
+                }
+            }
+            KeyStep::Face(facing) => self.world.borrow_mut().face(facing, now),
+        }
     }
 
     /// Hands a room message from the server to the world and redraws.
@@ -109,7 +223,10 @@ impl Scene {
     /// stays idle until the next message or resize.
     fn frame(self: &Rc<Self>, now: f64) {
         self.frame_pending.set(false);
-        let busy = self.world.borrow_mut().tick(now);
+        self.step_keys(now);
+        let busy = self.world.borrow_mut().tick(now)
+            || self.keys.borrow().any_held()
+            || self.markers.borrow().visible(now);
         self.draw(now);
         if busy {
             self.request_frame();
@@ -140,8 +257,9 @@ impl Scene {
         let screen = (w as i32, h as i32);
         let map_size = (self.map.width(), self.map.height());
         let cam = Camera::follow(focus, map_size, screen, scale as i32);
+        self.camera.set(Some(cam));
 
-        let Some(ctx) = context(&self.canvas) else {
+        let Some(mut ctx) = context(&self.canvas) else {
             return;
         };
         let _ = ctx.set_transform(1.0, 0.0, 0.0, 1.0, 0.0, 0.0);
@@ -155,11 +273,37 @@ impl Scene {
         // at the origin.
         let _ = ctx.set_transform(s, 0.0, 0.0, s, f64::from(-cam.x) * s, f64::from(-cam.y) * s);
         let _ = ctx.draw_image_with_html_canvas_element(&self.layer, 0.0, 0.0);
+        self.draw_markers(&mut ctx, &world, now);
 
         let players = world.drawn(now);
         self.draw_players(&ctx, &players);
         let _ = ctx.set_transform(1.0, 0.0, 0.0, 1.0, 0.0, 0.0);
         self.draw_names(&ctx, &players, &cam, dpr);
+        ctx.set_global_alpha(1.0);
+    }
+
+    /// The click markers, on the ground under the players. The target only
+    /// shows while you still head for it: once the server sends you
+    /// elsewhere, it goes.
+    fn draw_markers(&self, ctx: &mut CanvasRenderingContext2d, world: &World, now: f64) {
+        let markers = self.markers.borrow();
+        let art = |(x, y): (i32, i32)| (x * TILE_PX, y * TILE_PX);
+        if let Some(m) = markers.target
+            && m.progress(now).is_some()
+            && world
+                .your_dest()
+                .is_some_and(|d| (i32::from(d.x), i32::from(d.y)) == m.cell)
+        {
+            ctx.set_global_alpha(1.0);
+            marker::draw_target(ctx, art(m.cell), now - m.start_ms, &self.palette);
+        }
+        if let Some(m) = markers.refused
+            && let Some(t) = m.progress(now)
+        {
+            // Full strength at first, then fades out.
+            ctx.set_global_alpha(1.0 - t * t);
+            marker::draw_refused(ctx, art(m.cell), now - m.start_ms, &self.palette);
+        }
         ctx.set_global_alpha(1.0);
     }
 
@@ -244,16 +388,67 @@ pub fn start(canvas: HtmlCanvasElement) -> Option<Rc<Scene>> {
     scene.request_frame();
 
     let window = web_sys::window()?;
-    // Book ch. 13 (closures): `move` gives the closure its own `Rc` clone of
-    // the scene, so it can still draw after `start` returns.
-    let on_resize = Closure::<dyn Fn()>::new({
-        let scene = Rc::clone(&scene);
-        move || scene.request_frame()
+    // Book ch. 13 (closures): `move` gives each closure its own `Rc` clone of
+    // the scene, so it can still act after `start` returns.
+    let s = Rc::clone(&scene);
+    listen(&window, "resize", move |_: Event| s.request_frame());
+
+    // Clicks and taps. On a touch screen `touch-action: none` (index.html)
+    // keeps the browser from scrolling or zooming; `prevent_default` also
+    // stops the text selection and focus changes a press would start.
+    let s = Rc::clone(&scene);
+    listen(&scene.canvas, "pointerdown", move |e: PointerEvent| {
+        if e.is_primary() && e.button() == 0 {
+            e.prevent_default();
+            s.on_point(f64::from(e.offset_x()), f64::from(e.offset_y()));
+        }
     });
-    let _ = window.add_event_listener_with_callback("resize", on_resize.as_ref().unchecked_ref());
-    // The handler lives as long as the page, so it is never freed.
-    on_resize.forget();
+    // Older mobile browsers without `touch-action` scroll or zoom on touch
+    // events; refusing those events on the canvas stops that too.
+    for kind in ["touchstart", "touchmove"] {
+        listen(&scene.canvas, kind, |e: Event| e.prevent_default());
+    }
+
+    // Book ch. 13 (closures): a function that returns a closure; `down`
+    // is captured, so the same code handles both key events.
+    let on_key = |down: bool| {
+        let s = Rc::clone(&scene);
+        move |e: KeyboardEvent| {
+            // Shortcuts such as Ctrl+W belong to the browser. A key-up always
+            // counts, so a key is never stuck down.
+            if down && (e.ctrl_key() || e.meta_key() || e.alt_key()) {
+                return;
+            }
+            // `key` follows the keyboard layout; `code` is the physical
+            // key, for layouts whose letters are not Latin.
+            let Some(dir) = Dir::from_key(&e.key()).or_else(|| Dir::from_key(&e.code())) else {
+                return;
+            };
+            // Arrows would scroll the page.
+            e.prevent_default();
+            s.on_key(dir, down, e.repeat());
+        }
+    };
+    listen(&window, "keydown", on_key(true));
+    listen(&window, "keyup", on_key(false));
+    // Key-ups while the window is not focused never arrive: let go of all.
+    let s = Rc::clone(&scene);
+    listen(&window, "blur", move |_: Event| s.keys.borrow_mut().clear());
     Some(scene)
+}
+
+/// Calls `handler` for every `kind` event on `target`, as the event type
+/// `E`. The handler lives as long as the page, so it is never freed.
+// Book ch. 10 (generics): one function for every event type; `JsCast` is
+// the trait that checks at run time that the event really is an `E`.
+fn listen<E: JsCast>(target: &EventTarget, kind: &str, handler: impl Fn(E) + 'static) {
+    let closure = Closure::<dyn Fn(Event)>::new(move |event: Event| {
+        if let Ok(event) = event.dyn_into::<E>() {
+            handler(event);
+        }
+    });
+    let _ = target.add_event_listener_with_callback(kind, closure.as_ref().unchecked_ref());
+    closure.forget();
 }
 
 #[cfg(test)]

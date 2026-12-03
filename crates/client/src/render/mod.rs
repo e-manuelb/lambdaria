@@ -6,6 +6,8 @@
 //! - `sprite`: the "A · Compact" characters, drawn by code (no browser
 //!   APIs).
 //! - `camera`: which part of the map is on screen (no browser APIs).
+//! - `marker`: the click target and "can't go there" markers (no browser
+//!   APIs).
 //! - `cache`: the browser side, offscreen canvases per tile and per sprite.
 
 // Book ch. 7 (modules): `render/mod.rs` is the `render` module; each line
@@ -13,6 +15,7 @@
 pub mod cache;
 pub mod camera;
 pub mod color;
+pub mod marker;
 pub mod paint;
 pub mod palette;
 pub mod sprite;

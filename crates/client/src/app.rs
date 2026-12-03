@@ -44,15 +44,21 @@ pub fn App() -> impl IntoView {
 
     let canvas = NodeRef::<Canvas>::new();
     // Runs once the `<canvas>` exists in the page: start the scene, then
-    // connect, handing every room message to the scene.
+    // connect, handing every room message to the scene and the connection
+    // back to the scene for your moves.
     Effect::new(move |_| {
         if let Some(canvas) = canvas.get() {
             let scene = scene::start(canvas);
-            net::connect(set_status, move |msg| {
-                if let Some(scene) = &scene {
+            let to_scene = scene.clone();
+            let link = net::connect(set_status, move |msg| {
+                if let Some(scene) = &to_scene {
                     scene.on_server_msg(msg);
                 }
             });
+            // The scene sends your clicks and key steps on this link.
+            if let Some(scene) = &scene {
+                scene.set_link(link);
+            }
         }
     });
 
