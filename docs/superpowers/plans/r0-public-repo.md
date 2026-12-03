@@ -4,7 +4,7 @@
 
 **Goal:** The public repository reads well to an outside visitor and is ready for contributors. A README presents the game and links to the live staging build. Every architecture decision taken so far has a short ADR. The usual community files exist. The small staging issues found while reviewing M0 are fixed.
 
-**Architecture:** Documentation only, except Task 5, which touches the deploy files and the client's static assets. There is no change to the protocol, the server logic or the database.
+**Architecture:** Documentation only, except Task 4, which touches the deploy files and the client's static assets. There is no change to the protocol, the server logic or the database.
 
 **Spec:** `docs/superpowers/specs/2026-12-03-lambdaria-design.md` (sections 1, 4, 11, 12 and 15). **Roadmap:** row 1b, and the "repository is public" notes in `2026-12-03-roadmap.md`.
 
@@ -27,7 +27,7 @@
 1. **Truthfulness.** Every claim in the README and the ADRs matches the code on `main` or the spec. Anything not built yet is marked as planned.
 2. **No leaks.** There is no e-mail, IP, account ID or secret anywhere in the diff or in the published staging files.
 3. **Links.** Every ADR linked from the README exists. The ADR index lists every ADR file, and every file appears in the index.
-4. **Staging still works after Task 5.**
+4. **Staging still works after Task 4.**
    - `https://api-staging.lambdaria.dev/health` returns 200.
    - `https://staging.lambdaria.dev` shows "Conectado (protocolo 1)".
 
