@@ -114,15 +114,25 @@ jobs:
           } > ~/.ssh/config
           chmod 600 ~/.ssh/config
 
+      # New files go to .incoming/ first, never straight into place, so a bad
+      # certificate or Caddyfile can't break the running Caddy.
       - name: Upload stack files and origin certificate
         env:
           ORIGIN_CERT: ${{ secrets.STAGING_ORIGIN_CERT }}
           ORIGIN_KEY: ${{ secrets.STAGING_ORIGIN_KEY }}
         run: |
-          ssh staging 'mkdir -p /opt/lambdaria/certs && chmod 700 /opt/lambdaria/certs'
-          ssh staging 'umask 077 && cat > /opt/lambdaria/certs/origin.pem' <<< "$ORIGIN_CERT"
-          ssh staging 'umask 077 && cat > /opt/lambdaria/certs/origin-key.pem' <<< "$ORIGIN_KEY"
-          scp -q deploy/staging/compose.yml deploy/staging/Caddyfile staging:/opt/lambdaria/
+          ssh staging 'cd /opt/lambdaria && rm -rf .incoming && mkdir -m 700 -p .incoming/certs'
+          ssh staging 'umask 077 && cat > /opt/lambdaria/.incoming/certs/origin.pem' <<< "$ORIGIN_CERT"
+          ssh staging 'umask 077 && cat > /opt/lambdaria/.incoming/certs/origin-key.pem' <<< "$ORIGIN_KEY"
+          scp -q deploy/staging/compose.yml deploy/staging/Caddyfile staging:/opt/lambdaria/.incoming/
+          scp -q deploy/staging/install.sh staging:/opt/lambdaria/install.sh
+
+      # Caddy checks the new Caddyfile with the new certificate and key in a
+      # throwaway container; only then are the files moved into place. On
+      # failure this step fails and the running stack is left as it was.
+      - name: Validate and install the configuration
+        run: |
+          ssh staging 'cd /opt/lambdaria && bash install.sh'
           ssh staging "printf 'IMAGE_TAG=%s\n' '${SHA}' > /opt/lambdaria/.env"
 
       # The token reaches the VM only on stdin, for `docker login`, and the VM
