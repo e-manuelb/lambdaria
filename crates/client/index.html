@@ -5,6 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <!-- Trunk builds the Rust crate here; `wasm-opt -Oz` shrinks the .wasm. -->
     <link data-trunk rel="rust" data-wasm-opt="z" />
+    <!-- Copied into dist/ as they are: the favicon (the grass tile, written
+         from the same code as the canvas; see src/scene.rs), the Worker's
+         response headers and the list of files Wrangler must not upload. -->
+    <link data-trunk rel="copy-file" href="favicon.svg" />
+    <link data-trunk rel="copy-file" href="_headers" />
+    <link data-trunk rel="copy-file" href=".assetsignore" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <style>
       body {
         margin: 0;

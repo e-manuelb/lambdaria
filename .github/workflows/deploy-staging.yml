@@ -121,7 +121,7 @@ jobs:
           ORIGIN_CERT: ${{ secrets.STAGING_ORIGIN_CERT }}
           ORIGIN_KEY: ${{ secrets.STAGING_ORIGIN_KEY }}
         run: |
-          ssh staging 'cd /opt/lambdaria && rm -rf .incoming && mkdir -m 700 -p .incoming/certs'
+          ssh staging 'cd /opt/lambdaria && rm -rf .incoming && umask 077 && mkdir -p .incoming/certs'
           ssh staging 'umask 077 && cat > /opt/lambdaria/.incoming/certs/origin.pem' <<< "$ORIGIN_CERT"
           ssh staging 'umask 077 && cat > /opt/lambdaria/.incoming/certs/origin-key.pem' <<< "$ORIGIN_KEY"
           scp -q deploy/staging/compose.yml deploy/staging/Caddyfile staging:/opt/lambdaria/.incoming/

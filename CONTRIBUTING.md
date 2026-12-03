@@ -5,11 +5,12 @@ changes fast; the [design spec](docs/superpowers/specs/2026-12-03-lambdaria-desi
 and the [ADRs](docs/adr/README.md) explain where it is going and why.
 
 Everything in the repository is in English: code, comments, docs, commits
-and pull requests.
+and pull requests. The one intended exception is translations, such as the
+Portuguese strings in `crates/client/locales/pt/main.ftl`.
 
 ## Setup
 
-1. Install [rustup](https://rustup.rs). The toolchain pinned in
+1. Install [rustup](https://rustup.rs). The toolchain set in
    `rust-toolchain.toml` installs itself, with rustfmt, clippy and the
    `wasm32-unknown-unknown` target, the first time you run `cargo`.
 2. Install [Trunk](https://trunkrs.dev), the client's build tool, at the

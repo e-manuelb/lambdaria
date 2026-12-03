@@ -1,0 +1,4 @@
+# Files in dist/ that `wrangler deploy` must not publish. Trunk copies this
+# file into dist/ (see index.html); Wrangler reads it from the assets folder.
+# Trunk's build lock file:
+.trunk-lock
