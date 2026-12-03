@@ -1,5 +1,6 @@
-//! The connection to the game server: reconnect timing and how server
-//! messages change the connection status.
+//! The connection to the game server: reconnect timing, how server
+//! messages change the connection status, and handing the room messages to
+//! the world (`world.rs`).
 //!
 //! The decisions live in [`Session`], plain Rust with no browser APIs, so
 //! they are unit-tested on the host. The `browser` module wires them to a
@@ -58,6 +59,8 @@ pub struct Session {
     status: ConnStatus,
     /// Failed attempts since the last successful Hello.
     attempt: u32,
+    /// Room messages decoded but not yet handed to the world.
+    room: Vec<ServerMsg>,
 }
 
 impl Session {
@@ -65,7 +68,15 @@ impl Session {
         Session {
             status: ConnStatus::Connecting,
             attempt: 0,
+            room: Vec::new(),
         }
+    }
+
+    /// The room messages (`Welcome`, `Joined`, `Left`, `Walk`, `Corrected`)
+    /// received since the last call, oldest first, for the world.
+    pub fn take_room_msgs(&mut self) -> Vec<ServerMsg> {
+        // `mem::take` moves the list out and leaves an empty one behind.
+        std::mem::take(&mut self.room)
     }
 
     pub fn status(&self) -> &ConnStatus {
@@ -89,6 +100,18 @@ impl Session {
                 code: ErrorCode::ProtocolMismatch,
             }) => self.must_reload(),
             Err(DecodeError::Version { got }) if got > PROTOCOL_VERSION => self.must_reload(),
+            // Book ch. 19 (patterns): `msg @ (A | B ...)` matches any of
+            // these variants and binds the whole message to `msg`.
+            Ok(
+                msg @ (ServerMsg::Welcome { .. }
+                | ServerMsg::Joined { .. }
+                | ServerMsg::Left { .. }
+                | ServerMsg::Walk { .. }
+                | ServerMsg::Corrected { .. }),
+            ) => {
+                self.room.push(msg);
+                Action::None
+            }
             // Pong, other errors and frames we cannot read change nothing.
             // That includes frames for older clients: the server sends one
             // to tabs still running the M0 client (ADR 011).
@@ -128,7 +151,7 @@ mod browser {
     use std::rc::Rc;
     use std::time::Duration;
 
-    use lambdaria_shared::protocol::{ClientMsg, encode};
+    use lambdaria_shared::protocol::{ClientMsg, ServerMsg, encode};
     use leptos::prelude::*;
     use wasm_bindgen::JsCast;
     use wasm_bindgen::closure::Closure;
@@ -153,6 +176,8 @@ mod browser {
     /// Everything the socket callbacks share.
     struct Conn {
         session: Session,
+        /// Where room messages go (the scene's world).
+        on_room: Rc<dyn Fn(ServerMsg)>,
         socket: Option<Socket>,
         ping: Option<IntervalHandle>,
         nonce: u32,
@@ -172,10 +197,11 @@ mod browser {
     type Shared = Rc<RefCell<Conn>>;
 
     /// Opens the connection and keeps it alive, reporting every status
-    /// change through `set_status`.
-    pub fn connect(set_status: WriteSignal<ConnStatus>) {
+    /// change through `set_status` and every room message to `on_room`.
+    pub fn connect(set_status: WriteSignal<ConnStatus>, on_room: impl Fn(ServerMsg) + 'static) {
         let conn = Rc::new(RefCell::new(Conn {
             session: Session::new(),
+            on_room: Rc::new(on_room),
             socket: None,
             ping: None,
             nonce: 0,
@@ -199,12 +225,17 @@ mod browser {
                 };
                 // The borrow ends with this block, before the signal update
                 // runs any UI code.
-                let (action, status) = {
+                let (action, status, room, on_room) = {
                     let mut conn = conn.borrow_mut();
                     let action = conn.session.on_text(&text);
-                    (action, conn.session.status().clone())
+                    let room = conn.session.take_room_msgs();
+                    let on_room = Rc::clone(&conn.on_room);
+                    (action, conn.session.status().clone(), room, on_room)
                 };
                 set_status.set(status);
+                for msg in room {
+                    on_room(msg);
+                }
                 if action == Action::StartPinging {
                     start_pinging(&conn);
                 }
@@ -378,6 +409,27 @@ mod tests {
         let mut session = Session::new();
         assert_eq!(session.on_close(4001), Action::Stop);
         assert_eq!(session.status(), &ConnStatus::MustReload);
+    }
+
+    /// Room messages wait in the session for the world, in order; other
+    /// messages never reach it.
+    #[test]
+    fn room_messages_are_handed_to_the_world() {
+        use lambdaria_shared::protocol::{PlayerId, TilePos};
+
+        let mut session = Session::new();
+        session.on_text(&hello());
+        let left = ServerMsg::Left { id: PlayerId(3) };
+        let walk = ServerMsg::Walk {
+            id: PlayerId(4),
+            path: vec![TilePos { x: 1, y: 2 }],
+        };
+        assert_eq!(session.on_text(&encode(&left)), Action::None);
+        session.on_text(&encode(&ServerMsg::Pong { nonce: 1 }));
+        assert_eq!(session.on_text(&encode(&walk)), Action::None);
+        assert_eq!(session.take_room_msgs(), vec![left, walk]);
+        assert!(session.take_room_msgs().is_empty(), "taken once");
+        assert_eq!(session.status(), &ConnStatus::Connected { protocol: 1 });
     }
 
     #[test]
