@@ -142,7 +142,7 @@ The non-blocking findings from QA on PR #10, fixed in one small PR.
 
 - [ ] **Step 1:** Make the changes.
 - [ ] **Step 2: Verify locally.**
-  - `trunk build --release`: `dist/` has no `.trunk-lock`, and does have the favicon and `_headers`.
+  - `trunk build --release`: `.trunk-lock` is not published, and `dist/` does have the favicon and `_headers`.
   - `docker build --platform linux/arm64 -f crates/server/Dockerfile .` works.
 - [ ] **Step 3: Verify after merge and deploy.**
   - `curl -sI https://staging.lambdaria.dev/.trunk-lock` returns 404.
