@@ -14,6 +14,13 @@ The project has no releases yet; entries are grouped by delivery (see the
 
 - A text map format with a legend, and the lobby plaza map, in
   `lambdaria-shared` (ADR 009) (#19).
+- Deterministic A* path finding and a one-step move check in
+  `lambdaria-shared`, used by both the server and the client (#20).
+
+#### Fixed
+
+- The map parser ignores trailing spaces after `legend` and `map` and
+  whitespace-only lines after the last row (#20).
 
 ### R0 · Public repository
 
