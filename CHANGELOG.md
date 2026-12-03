@@ -17,7 +17,7 @@ The project has no releases yet; entries are grouped by delivery (see the
   `docs/adr/` (#13).
 - A README for public visitors, with the staging link and concept art (#14).
 - `CONTRIBUTING.md`, `SECURITY.md`, this changelog, a pull request template
-  and `AGENTS.md`.
+  and `AGENTS.md` (#15).
 
 #### Fixed
 
