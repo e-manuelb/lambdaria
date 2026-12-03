@@ -4,10 +4,13 @@
 //! outbox.
 
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::time::Duration;
 
 use lambdaria_shared::map::Map;
 use lambdaria_shared::path::{find_path, is_valid_step, steps_walked, tile_after};
-use lambdaria_shared::protocol::{MAX_PATH, PlayerId, PlayerView, RoomName, ServerMsg, TilePos};
+use lambdaria_shared::protocol::{
+    MAX_PATH, PlayerId, PlayerView, RoomName, ServerMsg, TILES_PER_SEC, TilePos,
+};
 use tokio::sync::mpsc;
 use tokio::sync::mpsc::error::TrySendError;
 use tokio::time::Instant;
@@ -81,17 +84,56 @@ impl Member {
             .map_or(self.view.pos, |walk| walk.tile(now))
     }
 
-    /// Where a key step at `now` is checked from. On the last step of a
-    /// walk (or after it) that is the walk's end, so a held key's steps,
-    /// sent one walking step apart, chain however the network delays them.
-    /// Earlier in a walk it is the current tile.
-    fn step_from(&self, now: Instant) -> TilePos {
+    /// The earliest a new walk may start at `now`: now, or the start of the
+    /// walk in progress if that is still to come (a key step taken a little
+    /// early, see `step_start`). Until then the walker is still on the way
+    /// to that walk's first tile, so nothing may leave from there sooner.
+    fn earliest_start(&self, now: Instant) -> Instant {
+        self.walk.as_ref().map_or(now, |walk| walk.start.max(now))
+    }
+
+    /// Where and when a key step arriving at `now` starts, or `None` when
+    /// it comes too early: the walker can't have reached the tile it
+    /// steps from at walking speed.
+    ///
+    /// - Mid-walk, before the last step: from the current tile, like a
+    ///   re-route.
+    /// - On the last step of a walk, or after it: from the walk's end, once
+    ///   the walker gets there. A step up to `STEP_EARLY_SLACK` early is
+    ///   accepted, and starts when the walk ends, not when it arrived, so
+    ///   held-key steps chain however the network delays them, and still
+    ///   never go faster than walking speed.
+    /// - Standing: from where the member stands, now.
+    // Book ch. 5 (methods): `&self` borrows the member to read it; the
+    // caller decides what to change. Book ch. 6 (match guards and
+    // `Option`): `if` on an arm picks it only while the walk is not on its
+    // last step, and `bool::then` turns the speed check into `Some` or
+    // `None`.
+    fn step_start(&self, now: Instant) -> Option<(TilePos, Instant)> {
         match &self.walk {
-            Some(walk) if !walk.on_last_step(now) => walk.tile(now),
-            _ => self.view.pos,
+            Some(walk) if !walk.on_last_step(now) => Some((walk.tile(now), now)),
+            Some(walk) => {
+                let arrival = walk.arrival();
+                (now + STEP_EARLY_SLACK >= arrival).then(|| (self.view.pos, arrival.max(now)))
+            }
+            None => Some((self.view.pos, now)),
         }
     }
 }
+
+/// How early a key step may arrive before the walk it follows ends.
+///
+/// A real client sends a held key's next step when its own drawing of the
+/// last step ends, at most one animation frame late (about 17 ms). Each
+/// message then crosses the network with its own delay, so a step can
+/// arrive sooner after the one before than 250 ms by as much as that delay
+/// varies (jitter). 100 ms covers a frame plus over 80 ms of jitter, and is
+/// still under half a step.
+///
+/// It is not a speed bonus: an early step starts when the walk before it
+/// ends, so the slack lets a walker be ahead of the clock by at most
+/// 100 ms, once, never walk faster than 4 tiles a second.
+const STEP_EARLY_SLACK: Duration = Duration::from_millis(100);
 
 /// A walk the room accepted: the tile it starts from, its path, and when
 /// it started. Nothing ticks it: the tile reached is worked out from the
@@ -119,6 +161,13 @@ impl Walk {
     /// Whether the walker is entering the last tile, or has arrived.
     fn on_last_step(&self, now: Instant) -> bool {
         self.steps(now) + 1 >= self.path.len()
+    }
+
+    /// When the walker reaches the last tile, at the shared walking speed.
+    fn arrival(&self) -> Instant {
+        // Book ch. 3 (data types): `as f64` turns the tile count into a
+        // float; a path has at most `MAX_PATH` tiles, so nothing is lost.
+        self.start + Duration::from_secs_f64(self.path.len() as f64 / TILES_PER_SEC)
     }
 }
 
@@ -199,8 +248,9 @@ impl Room {
 
     /// A click or tap: plan the path from the tile the server has the
     /// player on at `now`, never from anything the client says. Mid-walk,
-    /// that is the tile reached by time, so a new click turns the walker
-    /// where they are (ADR 011).
+    /// that is the last whole tile reached by time, so the new walk may
+    /// step back by up to just under one tile from where the walker is
+    /// drawn (ADR 011).
     fn move_to(&mut self, id: PlayerId, to: TilePos, now: Instant) {
         let Some(member) = self.members.get_mut(&id) else {
             return;
@@ -214,7 +264,8 @@ impl Room {
         match find_path(self.map, from, to, MAX_PATH) {
             Some(path) => {
                 member.view.pos = to;
-                self.start_walk(id, from, path, now);
+                let start = member.earliest_start(now);
+                self.start_walk(id, from, path, start);
             }
             None => {
                 // Refused: the walk in progress, if any, goes on, so the
@@ -226,32 +277,38 @@ impl Room {
         }
     }
 
-    /// A key press: one tile from where the player is (see
-    /// `Member::step_from`).
+    /// A key press: one tile from where the player is, and no sooner than
+    /// walking speed allows (see `Member::step_start`).
     fn step(&mut self, id: PlayerId, to: TilePos, seq: u32, now: Instant) {
         let Some(member) = self.members.get_mut(&id) else {
             return;
         };
         member.last_seq = seq;
-        let from = member.step_from(now);
-        if is_valid_step(self.map, from, to) {
+        // Book ch. 6 (`if let` chains): the step goes ahead only if it is
+        // in time and one legal tile from where it starts.
+        if let Some((from, start)) = member.step_start(now)
+            && is_valid_step(self.map, from, to)
+        {
             member.view.pos = to;
-            self.start_walk(id, from, vec![to], now);
+            self.start_walk(id, from, vec![to], start);
         } else {
+            // Too early or not one legal tile: refused, and the walk in
+            // progress, if any, goes on.
             let pos = member.view.pos;
             self.send_to(id, ServerMsg::Corrected { pos, seq });
         }
     }
 
-    /// Remembers the accepted walk and tells the whole room.
-    fn start_walk(&mut self, id: PlayerId, from: TilePos, path: Vec<TilePos>, now: Instant) {
+    /// Remembers the accepted walk, starting at `start`, and tells the
+    /// whole room.
+    fn start_walk(&mut self, id: PlayerId, from: TilePos, path: Vec<TilePos>, start: Instant) {
         if let Some(member) = self.members.get_mut(&id) {
             // Book ch. 4 (ownership): the room keeps one copy of the path
             // and the message takes the other; at most `MAX_PATH` tiles.
             member.walk = Some(Walk {
                 from,
                 path: path.clone(),
-                start: now,
+                start,
             });
         }
         self.broadcast(ServerMsg::Walk { id, path });
@@ -541,6 +598,163 @@ mod tests {
         );
         room.handle_at(step(TilePos { x: 17, y: 15 }, 2), t0 + ms(650));
         assert_eq!(walks(drain(&mut rx)), [vec![TilePos { x: 17, y: 15 }]]);
+    }
+
+    /// A key step west of where the server has player 1 going, sent at
+    /// `at` as a forged client would: always the tile next to the server's
+    /// destination, so only the timing can make the room refuse it.
+    /// Returns whether the room accepted it.
+    fn step_on(room: &mut Room, rx: &mut mpsc::Receiver<ServerMsg>, dx: i32, at: Instant) -> bool {
+        let member = &room.members[&PlayerId(1)];
+        let (dest, seq) = (member.view.pos, member.last_seq + 1);
+        let x = u16::try_from(i32::from(dest.x) + dx).unwrap();
+        let to = TilePos { x, y: dest.y };
+        room.handle_at(
+            Command::Step {
+                id: PlayerId(1),
+                to,
+                seq,
+            },
+            at,
+        );
+        match drain(rx).as_slice() {
+            [ServerMsg::Walk { path, .. }] => {
+                assert_eq!(path, &[to]);
+                true
+            }
+            [ServerMsg::Corrected { pos, .. }] => {
+                assert_eq!(*pos, dest, "the walk in progress goes on");
+                false
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    /// When the walk player 1 is on reaches its last tile.
+    fn arrival(room: &Room) -> Instant {
+        room.members[&PlayerId(1)].walk.as_ref().unwrap().arrival()
+    }
+
+    // Book ch. 11 (tests): each test below drives the room with chosen
+    // times through `handle_at`, so timing rules are checked exactly, with
+    // no sleeping and no flaky clock.
+    #[test]
+    fn a_burst_of_steps_is_held_to_walking_speed() {
+        let mut room = room();
+        let mut rx = join(&mut room, 1, 64);
+        drain(&mut rx);
+        let t0 = Instant::now();
+        // Ten steps west at once, as fast as a forged client can send them:
+        // only the first is reachable at walking speed.
+        let accepted = (0..10)
+            .filter(|_| step_on(&mut room, &mut rx, -1, t0))
+            .count();
+        assert_eq!(accepted, 1);
+        // Within `STEP_EARLY_SLACK` of the first step's end, the next one is
+        // accepted, and it starts when the first one ends.
+        let first_end = arrival(&room);
+        assert!(!step_on(&mut room, &mut rx, -1, first_end - ms(101)));
+        assert!(step_on(&mut room, &mut rx, -1, first_end - ms(100)));
+        assert_eq!(arrival(&room), first_end + ms(250));
+    }
+
+    #[test]
+    fn sustained_fast_steps_walk_no_faster_than_walking_speed() {
+        let mut room = room();
+        let mut rx = join(&mut room, 1, 64);
+        drain(&mut rx);
+        let t0 = Instant::now();
+        // Nine steps a second for three seconds (under the 10/s rate limit).
+        let mut tiles = 0u32;
+        for i in 0..27 {
+            if step_on(&mut room, &mut rx, -1, t0 + ms(i * 111)) {
+                tiles += 1;
+            }
+        }
+        // The walker gets no farther than 4 tiles a second allows: every
+        // tile accepted takes its full 250 ms on the server's clock.
+        let walked = arrival(&room) - t0;
+        assert!(
+            walked >= ms(250) * tiles,
+            "{tiles} tiles in {walked:?} is faster than walking speed"
+        );
+        // And it still walks at full speed, not slower.
+        assert_eq!(tiles, 12, "3 s at 4 tiles a second");
+    }
+
+    #[test]
+    fn honest_key_steps_are_never_refused() {
+        // Steps one walking step apart (250 ms) and a little slower, each
+        // with its own network delay of up to 80 ms: a held key in a real
+        // browser. Back and forth along row 14, 8 tiles each way.
+        let delays = [0, 80, 10, 60, 0, 40, 80, 0, 25];
+        for interval in [250, 260] {
+            for jitter in [false, true] {
+                let mut room = room();
+                let mut rx = join(&mut room, 1, 64);
+                drain(&mut rx);
+                let t0 = Instant::now();
+                for k in 0..64u64 {
+                    let delay = if jitter { delays[k as usize % 9] } else { 0 };
+                    let dx = if (k / 8) % 2 == 0 { -1 } else { 1 };
+                    let at = t0 + ms(k * interval + delay);
+                    assert!(
+                        step_on(&mut room, &mut rx, dx, at),
+                        "step {k} every {interval} ms (jitter: {jitter}) refused"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_click_never_starts_before_the_step_it_cuts() {
+        let mut room = room();
+        let mut rx = join(&mut room, 1, 64);
+        drain(&mut rx);
+        let t0 = Instant::now();
+        assert!(step_on(&mut room, &mut rx, -1, t0));
+        // A step taken early (within the slack) starts at 250 ms...
+        assert!(step_on(&mut room, &mut rx, -1, t0 + ms(150)));
+        // ...so a click at once is planned from where that step starts,
+        // (18, 14), and also starts at 250 ms: an early step plus a click
+        // can't add up to more than walking speed.
+        move_to(&mut room, TilePos { x: 15, y: 14 }, t0 + ms(150));
+        let got = walks(drain(&mut rx));
+        assert_eq!(
+            got,
+            [vec![
+                TilePos { x: 17, y: 14 },
+                TilePos { x: 16, y: 14 },
+                TilePos { x: 15, y: 14 }
+            ]]
+        );
+        assert_eq!(arrival(&room), t0 + ms(250 + 3 * 250));
+    }
+
+    #[test]
+    fn a_refused_reroute_leaves_the_walk_going_on() {
+        let mut room = room();
+        let mut rx = join(&mut room, 1, 64);
+        drain(&mut rx);
+        let t0 = Instant::now();
+        move_to(&mut room, TilePos { x: 9, y: 14 }, t0);
+        drain(&mut rx);
+        let before = arrival(&room);
+        // A bench: refused at 400 ms.
+        move_to(&mut room, TilePos { x: 13, y: 12 }, t0 + ms(400));
+        assert_eq!(
+            drain(&mut rx),
+            [ServerMsg::Corrected {
+                pos: TilePos { x: 9, y: 14 },
+                seq: 0
+            }]
+        );
+        // Same walk, same timing: by 1 s the walker has gone on to (15, 14).
+        assert_eq!(arrival(&room), before);
+        let member = &room.members[&PlayerId(1)];
+        assert_eq!(member.tile(t0 + ms(1000)), TilePos { x: 15, y: 14 });
+        assert_eq!(member.view.pos, TilePos { x: 9, y: 14 });
     }
 
     #[test]
