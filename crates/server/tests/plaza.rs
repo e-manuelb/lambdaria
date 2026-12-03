@@ -470,3 +470,98 @@ async fn idle_connection_is_closed() {
         }
     }
 }
+
+/// Whether two tiles are side by side (or the same tile).
+fn next_to(a: TilePos, b: TilePos) -> bool {
+    a.x.abs_diff(b.x) + a.y.abs_diff(b.y) <= 1
+}
+
+/// Sends a `MoveTo` and returns the `Walk` the mover gets back.
+async fn walk_to(guest: &mut Guest, to: TilePos) -> Vec<TilePos> {
+    send(&mut guest.client, ClientMsg::MoveTo { to }).await;
+    match next_msg(&mut guest.client).await {
+        ServerMsg::Walk { id, path } if id == guest.id => path,
+        other => panic!("expected Walk, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn reroute_mid_walk_starts_from_current_tile() {
+    let addr = spawn_server(Settings::default()).await;
+    let mut a = join(addr).await;
+    assert_eq!(a.pos, pos(19, 14));
+
+    // West along row 14: 17 tiles, over 4 s at 4 tiles a second.
+    let sent = Instant::now();
+    let first = walk_to(&mut a, pos(2, 14)).await;
+    assert_eq!(first.len(), 17);
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    let second = walk_to(&mut a, pos(19, 20)).await;
+    let elapsed = sent.elapsed().as_secs_f64();
+
+    // The tile reached by time, as the server counts it: 2 steps after
+    // 600 ms. The server's clock started a little after `sent`, and the
+    // request took a little time to arrive, so allow one tile either way.
+    let steps = (elapsed * 4.0).floor() as usize;
+    let reached = |n: usize| if n == 0 { a.pos } else { first[n - 1] };
+    let near = (steps.saturating_sub(1)..=steps + 1).any(|n| next_to(second[0], reached(n)));
+    assert!(
+        near,
+        "after {elapsed:.3} s the new walk starts at {:?}, not next to {:?}",
+        second[0],
+        reached(steps)
+    );
+    assert!(
+        !next_to(second[0], pos(2, 14)),
+        "not from the old destination"
+    );
+    assert_eq!(second.last(), Some(&pos(19, 20)));
+}
+
+#[tokio::test]
+async fn invalid_reroute_is_corrected_without_panic() {
+    let addr = spawn_server(Settings::default()).await;
+    let mut a = join(addr).await;
+    let mut b = join(addr).await;
+    next_msg(&mut a.client).await; // Joined (b)
+
+    let dest = pos(2, 14);
+    walk_to(&mut a, dest).await;
+    next_msg(&mut b.client).await; // a's Walk
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    // Mid-walk: a bench, water, off the map. Each is refused; the walk goes
+    // on, so the position given is still where it ends.
+    for to in [pos(13, 12), WATER, pos(500, 500), pos(u16::MAX, u16::MAX)] {
+        send(&mut a.client, ClientMsg::MoveTo { to }).await;
+        assert_eq!(
+            next_msg(&mut a.client).await,
+            ServerMsg::Corrected { pos: dest, seq: 0 },
+            "{to:?}"
+        );
+    }
+    // The server is still up, and the next move works for everyone.
+    let path = walk_to(&mut a, pos(19, 20)).await;
+    assert_eq!(path.last(), Some(&pos(19, 20)));
+    match next_msg(&mut b.client).await {
+        ServerMsg::Walk { id, path: seen } => {
+            assert_eq!(id, a.id);
+            assert_eq!(seen, path);
+        }
+        other => panic!("expected Walk, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn reroute_after_walk_finished_starts_at_destination() {
+    let addr = spawn_server(Settings::default()).await;
+    let mut a = join(addr).await;
+
+    // Two tiles: done after 500 ms; wait well past that.
+    let dest = pos(21, 14);
+    assert_eq!(walk_to(&mut a, dest).await.len(), 2);
+    tokio::time::sleep(Duration::from_millis(900)).await;
+    let path = walk_to(&mut a, pos(21, 18)).await;
+    assert_eq!(path[0], pos(21, 15), "from the end of the walk");
+    assert_eq!(path.len(), 4);
+}

@@ -1,5 +1,8 @@
-//! Region palettes. Every colour a tile or a character uses comes from
-//! here, so a new region only adds one `RegionColors` constant.
+//! Region palettes. Every coloured pixel of a tile or a character comes
+//! from here, so a new region only adds one `RegionColors` constant. The
+//! exceptions are light and shade: `tiles.rs` lays neutral
+//! `Rgba::BLACK` and `Rgba::WHITE` with some alpha over the colours, for
+//! shadows and highlights that suit every region.
 
 use super::color::Rgba;
 

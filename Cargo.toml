@@ -18,8 +18,10 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 # The browser client ships as WebAssembly, where download size matters more
-# than the last bit of speed: optimize its own code for size ("s"). Only
-# this crate; the server and the dependencies keep the default release
-# settings. With M1 Task 7 this keeps the .wasm under the M1 size budget.
+# than the last bit of speed: optimize its own code for size. Only this
+# crate; the server and the dependencies keep the default release settings.
+# "z" (smallest) since the M1 polish, which went past the M1 size budget
+# with "s"; measured with 20 walking guests at 360 x 800 @3 and 4x CPU, the
+# frame rate and the script time per frame did not change.
 [profile.release.package.lambdaria-client]
-opt-level = "s"
+opt-level = "z"

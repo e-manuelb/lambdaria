@@ -19,10 +19,11 @@ use lambdaria_shared::protocol::{ClientMsg, ServerMsg};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
 use web_sys::{
-    CanvasRenderingContext2d, Event, EventTarget, HtmlCanvasElement, KeyboardEvent, PointerEvent,
+    CanvasRenderingContext2d, Event, EventTarget, HtmlCanvasElement, HtmlElement, KeyboardEvent,
+    PointerEvent,
 };
 
-use crate::input::{self, Click, Dir, KeyStep, Keys, Markers, Seq};
+use crate::input::{self, Click, Dir, KeyStep, Keys, Markers, Seq, Taps};
 use crate::net::Link;
 use crate::render::cache::{FramePaint, LifeSprites, SpriteCache, TileCache, context, draw_map};
 use crate::render::camera::{Camera, pick_scale};
@@ -34,7 +35,11 @@ use crate::render::sprite::SpriteKey;
 use crate::render::tiles::TILE_PX;
 use crate::world::{Drawn, World};
 
-/// Names above the players, in CSS pixels: readable on a 360 pt phone.
+/// Names above the players, 12 CSS pixels: readable on a 360 pt phone.
+/// The names are drawn in CSS pixels (see `draw_names`), so the font is
+/// one fixed string, never built per frame.
+const NAME_FONT: &str = "600 12px system-ui, sans-serif";
+/// The font size in `NAME_FONT`, in CSS pixels.
 const NAME_FONT_PX: f64 = 12.0;
 /// Space between the name and the edge of its backing, in CSS pixels.
 const NAME_PAD_PX: f64 = 4.0;
@@ -65,14 +70,14 @@ pub struct Scene {
     /// The connection, to send your moves; set once connected.
     link: RefCell<Option<Link>>,
     keys: RefCell<Keys>,
+    /// Pointer presses that may become taps.
+    taps: RefCell<Taps>,
     seq: RefCell<Seq>,
     markers: RefCell<Markers>,
     /// The ambient particles and where they come from.
     life: RefCell<Life>,
     /// The glows and cloud shadow, drawn once.
     life_sprites: LifeSprites,
-    /// The night tint as a CSS colour, made once.
-    night_tint: String,
     /// The local hour and when it was read (`performance.now()`), so the
     /// clock is read about once a second, not every frame.
     clock: Cell<Option<(f64, f64)>>,
@@ -121,7 +126,6 @@ impl Scene {
             map,
             life: RefCell::new(Life::new(map, seed)),
             life_sprites,
-            night_tint: palette.life.night_tint.css(),
             clock: Cell::new(None),
             forced_hour: night::hour_override(&query),
             sprites: RefCell::new(SpriteCache::new(palette.character)),
@@ -133,6 +137,7 @@ impl Scene {
             camera: Cell::new(None),
             link: RefCell::new(None),
             keys: RefCell::new(Keys::default()),
+            taps: RefCell::new(Taps::default()),
             seq: RefCell::new(Seq::default()),
             markers: RefCell::new(Markers::default()),
         })
@@ -169,10 +174,15 @@ impl Scene {
         let sx = (x * ratio(self.canvas.width(), self.canvas.client_width())).floor() as i32;
         let sy = (y * ratio(self.canvas.height(), self.canvas.client_height())).floor() as i32;
         let now = now_ms();
-        let Some(from) = self.world.borrow().your_dest() else {
-            return;
+        // Mid-walk, plan from the tile reached by time, as the server does.
+        let (from, dest) = {
+            let world = self.world.borrow();
+            match (world.your_tile(now), world.your_dest()) {
+                (Some(from), Some(dest)) => (from, dest),
+                _ => return,
+            }
         };
-        match input::plan_click(self.map, from, cam.screen_to_tile(sx, sy)) {
+        match input::plan_click(self.map, from, dest, cam.screen_to_tile(sx, sy)) {
             Click::Go(path) => {
                 let Some(&to) = path.last() else {
                     return;
@@ -210,13 +220,17 @@ impl Scene {
     }
 
     /// Takes the step a held key owes at `now`, if any: sends it and walks
-    /// it, or only turns to face a wall.
+    /// it, or only turns to face a wall. A key held against a wall stalls:
+    /// after the first try, each frame only compares two values.
     fn step_keys(&self, now: f64) {
-        let free = self.world.borrow().your_walk_end();
-        let Some((dir, at)) = self.keys.borrow_mut().due(now, free) else {
+        let Some(from) = self.world.borrow().your_dest() else {
             return;
         };
-        let Some(from) = self.world.borrow().your_dest() else {
+        if self.keys.borrow().stalled_at(from) {
+            return;
+        }
+        let free = self.world.borrow().your_walk_end();
+        let Some((dir, at)) = self.keys.borrow_mut().due(now, free) else {
             return;
         };
         match input::plan_step(self.map, from, dir) {
@@ -226,8 +240,18 @@ impl Scene {
                     self.world.borrow_mut().predict(vec![to], at);
                 }
             }
-            KeyStep::Face(facing) => self.world.borrow_mut().face(facing, now),
+            KeyStep::Face(facing) => {
+                self.world.borrow_mut().face(facing, now);
+                self.keys.borrow_mut().stall(dir, from);
+            }
         }
+    }
+
+    /// Forgets every held key and pointer press, for when their release
+    /// events may never arrive.
+    fn let_go(&self) {
+        self.keys.borrow_mut().clear();
+        self.taps.borrow_mut().clear();
     }
 
     /// Hands a room message from the server to the world and redraws.
@@ -317,7 +341,7 @@ impl Scene {
         };
         let _ = ctx.set_transform(1.0, 0.0, 0.0, 1.0, 0.0, 0.0);
         ctx.set_global_alpha(1.0);
-        ctx.set_fill_style_str(&self.palette.ink.css());
+        ctx.set_fill_style_str(self.palette.ink.css_hex().as_str());
         ctx.fill_rect(0.0, 0.0, w.into(), h.into());
         // Without smoothing, scaling keeps every art pixel a sharp square.
         ctx.set_image_smoothing_enabled(false);
@@ -353,7 +377,6 @@ impl Scene {
         if lights.any() {
             self.draw_night(&ctx, &life, view, lights, now);
         }
-        let _ = ctx.set_transform(1.0, 0.0, 0.0, 1.0, 0.0, 0.0);
         self.draw_names(&ctx, &players, &cam, dpr);
         ctx.set_global_alpha(1.0);
     }
@@ -391,7 +414,7 @@ impl Scene {
         // goes darker and bluer but keeps its own colours.
         ctx.set_global_alpha(lights.tint);
         let _ = ctx.set_global_composite_operation("multiply");
-        ctx.set_fill_style_str(&self.night_tint);
+        ctx.set_fill_style_str(self.palette.life.night_tint.css_hex().as_str());
         ctx.fill_rect(view.x.into(), view.y.into(), view.w.into(), view.h.into());
         // `lighter` adds the glow's light to what is under it.
         let _ = ctx.set_global_composite_operation("lighter");
@@ -440,6 +463,10 @@ impl Scene {
     fn draw_markers(&self, ctx: &mut CanvasRenderingContext2d, world: &World, now: f64) {
         let markers = self.markers.borrow();
         let art = |(x, y): (i32, i32)| (x * TILE_PX, y * TILE_PX);
+        // Book ch. 6 (`if let` chains): `if let Some(m) = ... && ...` binds
+        // `m` and goes on testing it in the same condition; the block runs
+        // only if every part holds. The Book's ch. 6 shows `if let` alone;
+        // chaining it with `&&` is new in edition 2024.
         if let Some(m) = markers.target
             && m.progress(now).is_some()
             && world
@@ -477,8 +504,8 @@ impl Scene {
     }
 
     /// The names, light text on a dark rounded backing, centred above each
-    /// player. Drawn in screen pixels, so the text stays the same size at
-    /// every scale.
+    /// player. Drawn in CSS pixels (scaled by the device pixel ratio), so
+    /// the text stays the same size at every scale.
     fn draw_names(
         &self,
         ctx: &CanvasRenderingContext2d,
@@ -487,21 +514,23 @@ impl Scene {
         dpr: f64,
     ) {
         let pal = &self.palette.character;
-        let font_px = (NAME_FONT_PX * dpr).round();
-        let pad = (NAME_PAD_PX * dpr).round();
-        let box_h = font_px + pad;
-        ctx.set_font(&format!("600 {font_px}px system-ui, sans-serif"));
+        let _ = ctx.set_transform(dpr, 0.0, 0.0, dpr, 0.0, 0.0);
+        let box_h = NAME_FONT_PX + NAME_PAD_PX;
+        let pad = NAME_PAD_PX;
+        ctx.set_font(NAME_FONT);
         ctx.set_text_align("center");
         ctx.set_text_baseline("middle");
         let art = f64::from(TILE_PX);
-        let s = f64::from(cam.scale);
+        // Art pixels to CSS pixels.
+        let s = f64::from(cam.scale) / dpr;
+        let (backing, text) = (pal.name_backing.css_hex(), pal.name_text.css_hex());
         for p in players {
             let cx = ((p.pos.x * art).round() + art / 2.0 - f64::from(cam.x)) * s;
             let bottom = ((p.pos.y * art).round() - f64::from(NAME_GAP_ART + cam.y)) * s;
             let text_w = ctx.measure_text(p.name).map_or(0.0, |m| m.width());
             let box_w = text_w + 2.0 * pad;
             ctx.set_global_alpha(p.alpha);
-            ctx.set_fill_style_str(&pal.name_backing.css());
+            ctx.set_fill_style_str(backing.as_str());
             rounded_rect(
                 ctx,
                 cx - box_w / 2.0,
@@ -511,7 +540,7 @@ impl Scene {
                 box_h / 2.0,
             );
             ctx.fill();
-            ctx.set_fill_style_str(&pal.name_text.css());
+            ctx.set_fill_style_str(text.as_str());
             let _ = ctx.fill_text(p.name, cx, bottom - box_h / 2.0);
         }
     }
@@ -545,15 +574,41 @@ pub fn start(canvas: HtmlCanvasElement) -> Option<Rc<Scene>> {
     let s = Rc::clone(&scene);
     listen(&window, "resize", move |_: Event| s.request_frame());
 
-    // Clicks and taps. On a touch screen `touch-action: none` (index.html)
-    // keeps the browser from scrolling or zooming; `prevent_default` also
-    // stops the text selection and focus changes a press would start.
+    // Clicks and taps move on release, and only if the press was a tap:
+    // a drag, a long press or a pinch moves nothing (`input::Taps`). On a
+    // touch screen `touch-action: none` (index.html) keeps the browser from
+    // scrolling or zooming; `prevent_default` also stops the text selection
+    // and focus changes a press would start.
+    let at = |e: &PointerEvent| (f64::from(e.offset_x()), f64::from(e.offset_y()));
     let s = Rc::clone(&scene);
     listen(&scene.canvas, "pointerdown", move |e: PointerEvent| {
-        if e.is_primary() && e.button() == 0 {
-            e.prevent_default();
-            s.on_point(f64::from(e.offset_x()), f64::from(e.offset_y()));
+        e.prevent_default();
+        // Capturing the pointer sends its move and up events to the canvas
+        // even when it leaves it, so no press is left half-finished.
+        let _ = s.canvas.set_pointer_capture(e.pointer_id());
+        let (x, y) = at(&e);
+        let main = e.is_primary() && e.button() == 0;
+        s.taps
+            .borrow_mut()
+            .down(e.pointer_id(), x, y, main, now_ms());
+    });
+    let s = Rc::clone(&scene);
+    listen(&scene.canvas, "pointermove", move |e: PointerEvent| {
+        let (x, y) = at(&e);
+        s.taps.borrow_mut().moved(e.pointer_id(), x, y);
+    });
+    let s = Rc::clone(&scene);
+    listen(&scene.canvas, "pointerup", move |e: PointerEvent| {
+        e.prevent_default();
+        let (x, y) = at(&e);
+        let tap = s.taps.borrow_mut().up(e.pointer_id(), x, y, now_ms());
+        if let Some((x, y)) = tap {
+            s.on_point(x, y);
         }
+    });
+    let s = Rc::clone(&scene);
+    listen(&scene.canvas, "pointercancel", move |e: PointerEvent| {
+        s.taps.borrow_mut().cancel(e.pointer_id());
     });
     // Older mobile browsers without `touch-action` scroll or zoom on touch
     // events; refusing those events on the canvas stops that too.
@@ -571,6 +626,11 @@ pub fn start(canvas: HtmlCanvasElement) -> Option<Rc<Scene>> {
             if down && (e.ctrl_key() || e.meta_key() || e.alt_key()) {
                 return;
             }
+            // Keys typed into a text field (a chat box, later) are text, not
+            // steps. A key-up still counts, as above.
+            if down && typing(&e) {
+                return;
+            }
             // `key` follows the keyboard layout; `code` is the physical
             // key, for layouts whose letters are not Latin.
             let Some(dir) = Dir::from_key(&e.key()).or_else(|| Dir::from_key(&e.code())) else {
@@ -585,17 +645,28 @@ pub fn start(canvas: HtmlCanvasElement) -> Option<Rc<Scene>> {
     listen(&window, "keyup", on_key(false));
     // Key-ups while the window is not focused never arrive: let go of all.
     let s = Rc::clone(&scene);
-    listen(&window, "blur", move |_: Event| s.keys.borrow_mut().clear());
+    listen(&window, "blur", move |_: Event| s.let_go());
     // A hidden tab stops the frame loop (see `request_frame`); showing it
-    // again starts the loop anew.
+    // again starts the loop anew. Hiding also lets go of every key and
+    // pointer: after Cmd+Tab on macOS the key-up may never come, not even
+    // a `blur`.
     let s = Rc::clone(&scene);
     let document = window.document()?;
     listen(&document, "visibilitychange", move |_: Event| {
-        if !tab_hidden() {
+        if tab_hidden() {
+            s.let_go();
+        } else {
             s.request_frame();
         }
     });
     Some(scene)
+}
+
+/// Whether a key event is aimed at a text field or other editable element.
+fn typing(e: &KeyboardEvent) -> bool {
+    e.target()
+        .and_then(|t| t.dyn_into::<HtmlElement>().ok())
+        .is_some_and(|el| input::is_typing_target(&el.tag_name(), el.is_content_editable()))
 }
 
 /// Calls `handler` for every `kind` event on `target`, as the event type

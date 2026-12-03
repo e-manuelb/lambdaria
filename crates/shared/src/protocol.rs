@@ -23,6 +23,11 @@ pub const PROTOCOL_VERSION: u16 = 2;
 /// (`path::find_path(.., MAX_PATH)`, M1 Task 4).
 pub const MAX_PATH: usize = 64;
 
+/// Walking speed: every walk moves at a constant 4 tiles per second. The
+/// client animates at this speed, and the server uses it to know which tile
+/// a walker has reached (`path::steps_walked`, ADR 011).
+pub const TILES_PER_SEC: f64 = 4.0;
+
 /// The longest player name, counted in `char`s (Unicode scalar values, what
 /// `str::chars` yields), not in bytes or in visible characters.
 ///

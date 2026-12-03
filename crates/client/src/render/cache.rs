@@ -6,6 +6,8 @@
 //! once too (`LifeSprites`).
 
 use std::collections::HashMap;
+use std::collections::hash_map::Entry;
+use std::hash::Hash;
 
 use lambdaria_shared::map::{Map, TilePos};
 use wasm_bindgen::JsCast;
@@ -23,7 +25,7 @@ use super::tiles::{self, TILE_PX, TileKey};
 // comes from `web-sys`.
 impl Paint for CanvasRenderingContext2d {
     fn fill_rect(&mut self, x: i32, y: i32, w: i32, h: i32, color: Rgba) {
-        self.set_fill_style_str(&color.css());
+        self.set_fill_style_str(color.css_hex().as_str());
         // Book ch. 20 (fully qualified syntax): the type has its own
         // `fill_rect` (from web-sys) with the same name as this trait method.
         // Naming the type picks its own method, which takes `f64`s.
@@ -36,8 +38,9 @@ impl Paint for CanvasRenderingContext2d {
 }
 
 /// A `Paint` for drawing every frame: it only sets the fill colour when it
-/// changes, so a run of rectangles in one colour costs one colour string,
-/// not one each.
+/// changes, so a run of rectangles in one colour sets it once. The colour
+/// string is built on the stack (`Rgba::css_hex`), so a frame allocates
+/// nothing for colours.
 pub struct FramePaint<'a> {
     ctx: &'a CanvasRenderingContext2d,
     last: Option<Rgba>,
@@ -52,7 +55,7 @@ impl<'a> FramePaint<'a> {
 impl Paint for FramePaint<'_> {
     fn fill_rect(&mut self, x: i32, y: i32, w: i32, h: i32, color: Rgba) {
         if self.last != Some(color) {
-            self.ctx.set_fill_style_str(&color.css());
+            self.ctx.set_fill_style_str(color.css_hex().as_str());
             self.last = Some(color);
         }
         self.ctx.fill_rect(x.into(), y.into(), w.into(), h.into());
@@ -110,8 +113,8 @@ impl TileCache {
         // Book ch. 8 (the entry API): one lookup either finds the canvas or
         // gives a slot to put a new one in.
         match self.tiles.entry(key) {
-            std::collections::hash_map::Entry::Occupied(e) => Some(e.into_mut()),
-            std::collections::hash_map::Entry::Vacant(slot) => {
+            Entry::Occupied(e) => Some(e.into_mut()),
+            Entry::Vacant(slot) => {
                 let side = TILE_PX as u32;
                 let (canvas, mut ctx) = offscreen(side, side)?;
                 tiles::draw(&mut ctx, &key, &self.palette);
@@ -121,18 +124,66 @@ impl TileCache {
     }
 }
 
+/// A map that never holds more than `cap` values. When a new value would
+/// go past the cap, it forgets everything and starts again: the simplest
+/// rule that keeps the memory bounded. Values it forgot are made again the
+/// next time they are asked for.
+pub struct Capped<K, V> {
+    cap: usize,
+    map: HashMap<K, V>,
+}
+
+// Book ch. 10 (trait bounds): any key that can be hashed and compared works,
+// with any value.
+impl<K: Hash + Eq, V> Capped<K, V> {
+    pub fn new(cap: usize) -> Capped<K, V> {
+        Capped {
+            cap,
+            map: HashMap::new(),
+        }
+    }
+
+    /// How many values it holds. Only the tests ask.
+    #[cfg(test)]
+    pub fn len(&self) -> usize {
+        self.map.len()
+    }
+
+    /// The value for `key`, made by `make` if it is not there yet; `None`
+    /// if `make` fails.
+    // Book ch. 13 (closures): `FnOnce` is the closure trait for code that
+    // runs at most once, here only when the value is missing.
+    pub fn get_or_make(&mut self, key: K, make: impl FnOnce() -> Option<V>) -> Option<&V> {
+        // Book ch. 8 (HashMap): `clear` drops every entry, so the map is
+        // back to zero before it could pass the cap.
+        if self.map.len() >= self.cap && !self.map.contains_key(&key) {
+            self.map.clear();
+        }
+        match self.map.entry(key) {
+            Entry::Occupied(e) => Some(e.into_mut()),
+            Entry::Vacant(slot) => Some(slot.insert(make()?)),
+        }
+    }
+}
+
+/// The most character sprites kept at once. A full plaza (50 guests, each
+/// with its own look) walking in every direction uses 50 × 4 facings × 4
+/// frames = 800, so a cap of 1024 is never hit in normal play; each sprite
+/// is a 32 × 32 canvas, about 4 KB, so the cache stays under 4 MB.
+pub const SPRITE_CAP: usize = 1024;
+
 /// One 32 × 32 canvas per character look × facing × frame, drawn the first
-/// time it is asked for.
+/// time it is asked for, at most `SPRITE_CAP` at once.
 pub struct SpriteCache {
     palette: CharacterPalette,
-    sprites: HashMap<SpriteKey, HtmlCanvasElement>,
+    sprites: Capped<SpriteKey, HtmlCanvasElement>,
 }
 
 impl SpriteCache {
     pub fn new(palette: CharacterPalette) -> SpriteCache {
         SpriteCache {
             palette,
-            sprites: HashMap::new(),
+            sprites: Capped::new(SPRITE_CAP),
         }
     }
 
@@ -142,15 +193,13 @@ impl SpriteCache {
 
     /// The canvas for `key`, drawing it on the first request.
     pub fn get(&mut self, key: SpriteKey) -> Option<&HtmlCanvasElement> {
-        match self.sprites.entry(key) {
-            std::collections::hash_map::Entry::Occupied(e) => Some(e.into_mut()),
-            std::collections::hash_map::Entry::Vacant(slot) => {
-                let side = TILE_PX as u32;
-                let (canvas, mut ctx) = offscreen(side, side)?;
-                sprite::draw(&mut ctx, &key, &self.palette);
-                Some(slot.insert(canvas))
-            }
-        }
+        let palette = &self.palette;
+        self.sprites.get_or_make(key, || {
+            let side = TILE_PX as u32;
+            let (canvas, mut ctx) = offscreen(side, side)?;
+            sprite::draw(&mut ctx, &key, palette);
+            Some(canvas)
+        })
     }
 }
 
@@ -164,6 +213,9 @@ pub fn draw_map(map: &Map, cache: &mut TileCache) -> Option<HtmlCanvasElement> {
     for y in 0..map.height() {
         for x in 0..map.width() {
             let pos = TilePos { x, y };
+            // Book ch. 6 (`let ... else`): bind the value inside the
+            // `Option`, or run the `else` block, which must leave the loop
+            // turn (`continue`) or the function.
             let Some(key) = tiles::key_at(map, pos) else {
                 continue;
             };
@@ -194,6 +246,10 @@ impl LifeSprites {
     pub fn new(pal: &Palette) -> Option<LifeSprites> {
         // Book ch. 13 (closures): `sprite` takes the drawing as a closure,
         // so the four sprites share the offscreen-canvas code.
+        // Book ch. 18 (trait objects): each drawing closure has its own
+        // type, so `sprite` takes `&dyn Fn(..)`, a trait object: any closure
+        // with that signature, called through a pointer at run time. (A
+        // closure cannot be generic, so it can't take `impl Fn` here.)
         let sprite = |w: i32, h: i32, draw: &dyn Fn(&mut CanvasRenderingContext2d)| {
             let (canvas, mut ctx) = offscreen(w as u32, h as u32)?;
             draw(&mut ctx);
@@ -209,5 +265,30 @@ impl LifeSprites {
                 life::draw_cloud(c, pal)
             })?,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn capped_map_never_grows_past_its_cap() {
+        let mut cache: Capped<u32, u32> = Capped::new(3);
+        let mut made = 0;
+        for key in (0..10).chain(0..10) {
+            let value = cache.get_or_make(key, || {
+                made += 1;
+                Some(key * 10)
+            });
+            assert_eq!(value, Some(&(key * 10)));
+            assert!(cache.len() <= 3, "{} entries", cache.len());
+        }
+        assert_eq!(made, 20, "forgotten values are made again");
+        // A value already there is not made again, even when full.
+        assert_eq!(cache.get_or_make(9, || None), Some(&90));
+        // A failed make adds nothing.
+        assert_eq!(cache.get_or_make(42, || None), None);
+        assert!(cache.len() <= 3);
     }
 }

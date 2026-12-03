@@ -114,16 +114,20 @@ pub enum Click {
     Refuse,
 }
 
-/// The click decision. `from` is the tile your player is heading to (or
-/// stands on), because that is where the server has you: it moves you to
-/// the destination as soon as it accepts a move. Planning from there gives
-/// the very path the server will plan, so its `Walk` matches.
-pub fn plan_click(map: &Map, from: TilePos, to: Option<TilePos>) -> Click {
+/// The click decision. `from` is the tile you are on now by the server's
+/// rule (`World::your_tile`), and `dest` the tile you stand on or walk to.
+/// Mid-walk, the server plans a new click from the tile you have reached
+/// by time, not from the old destination; planning from the same tile
+/// gives the very path it will plan, so its `Walk` matches (ADR 011).
+pub fn plan_click(map: &Map, from: TilePos, dest: TilePos, to: Option<TilePos>) -> Click {
+    // Book ch. 6 (`let ... else`): take the tile out of the `Option`, or
+    // leave the function in the `else` branch, which must not go on.
     let Some(to) = to else {
         return Click::Refuse;
     };
-    if to == from {
-        // The server ignores a move to where you are (ADR 011).
+    if to == from || to == dest {
+        // The server ignores a move to where you are, or to where you are
+        // already going (ADR 011).
         return Click::Stay;
     }
     // Same search, same limit as the server's `move_to`.
@@ -142,8 +146,9 @@ pub enum KeyStep {
     Face(Facing),
 }
 
-/// The key decision, from the tile your player is heading to (see
-/// [`plan_click`]). It uses the server's own step check, so the client never
+/// The key decision, from the tile your player is heading to: key steps
+/// wait for a walk to end, and the server checks a step on the last tile
+/// of a walk from its end (ADR 011). It uses the server's own step check, so the client never
 /// sends a step the server would refuse for the map's sake.
 pub fn plan_step(map: &Map, from: TilePos, dir: Dir) -> KeyStep {
     match dir.next(from) {
@@ -160,6 +165,9 @@ pub struct Keys {
     held: Vec<Dir>,
     /// When the next step may start, in ms.
     next_ms: f64,
+    /// The key and the tile where it met a wall. While that key is still the
+    /// one held and you are still on that tile, nothing is tried again.
+    stalled: Option<(Dir, TilePos)>,
 }
 
 impl Keys {
@@ -174,18 +182,34 @@ impl Keys {
             self.next_ms = now_ms;
         }
         self.held.push(dir);
+        self.stalled = None;
     }
 
     pub fn release(&mut self, dir: Dir) {
         // Book ch. 13 (closures): `retain` keeps the keys for which the
         // closure says `true`, so every copy of `dir` goes.
         self.held.retain(|&d| d != dir);
+        self.stalled = None;
     }
 
-    /// Forget every key, for when the window loses focus and the key-up
-    /// events would go elsewhere.
+    /// Forget every key, for when the window loses focus or the tab is
+    /// hidden, and the key-up events would go elsewhere or never come.
     pub fn clear(&mut self) {
         self.held.clear();
+        self.stalled = None;
+    }
+
+    /// The held key `dir` met a wall at `at`: try nothing more until the
+    /// keys change or you are somewhere else.
+    pub fn stall(&mut self, dir: Dir, at: TilePos) {
+        self.stalled = Some((dir, at));
+    }
+
+    /// Whether the held key is pushing against the wall it already met at
+    /// `at`, so a frame has nothing to do for it.
+    pub fn stalled_at(&self, at: TilePos) -> bool {
+        self.stalled
+            .is_some_and(|s| Some(&s.0) == self.held.last() && s.1 == at)
     }
 
     // Only the tests ask now: the scene draws every frame anyway (Task 8).
@@ -210,6 +234,92 @@ impl Keys {
         let at = if now_ms - at > STEP_MS { now_ms } else { at };
         self.next_ms = at + STEP_MS;
         Some((dir, at))
+    }
+}
+
+/// Whether a key press aimed at this element is typing, not walking: the
+/// element is an `input`, `textarea` or `select` (`tag`, as
+/// `Element.tagName` gives it, in any case), or it is editable.
+pub fn is_typing_target(tag: &str, editable: bool) -> bool {
+    editable
+        || ["INPUT", "TEXTAREA", "SELECT"]
+            .iter()
+            .any(|t| tag.eq_ignore_ascii_case(t))
+}
+
+/// A press that moved farther than this, in CSS pixels, is a drag.
+pub const TAP_SLOP_PX: f64 = 8.0;
+
+/// A press held longer than this, in ms, is not a tap.
+pub const TAP_MAX_MS: f64 = 500.0;
+
+/// One pointer pressed on the map that may still become a tap.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Press {
+    id: i32,
+    x: f64,
+    y: f64,
+    start_ms: f64,
+}
+
+/// Turns pointer events into taps: a press and release in about the same
+/// place, quickly, with no other finger down. Drags and pinches move
+/// nothing.
+#[derive(Debug, Default)]
+pub struct Taps {
+    /// The pointers down now, by `pointerId`.
+    down: Vec<i32>,
+    /// The press that may become a tap; `None` once it cannot.
+    press: Option<Press>,
+}
+
+impl Taps {
+    /// A pointer went down at `(x, y)` CSS pixels. `main` is whether it is
+    /// the primary pointer and the main button (a left click or a touch).
+    pub fn down(&mut self, id: i32, x: f64, y: f64, main: bool, now_ms: f64) {
+        if !self.down.contains(&id) {
+            self.down.push(id);
+        }
+        self.press = (main && self.down.len() == 1).then_some(Press {
+            id,
+            x,
+            y,
+            start_ms: now_ms,
+        });
+    }
+
+    /// A pointer moved: a press that strays past `TAP_SLOP_PX` is a drag.
+    pub fn moved(&mut self, id: i32, x: f64, y: f64) {
+        // Book ch. 6 (if-let chains): `if let ... && ...` binds the press and
+        // tests it in one condition; each part runs only if the one before
+        // matched. Edition 2024 allows chaining `let` like this.
+        if let Some(p) = self.press
+            && p.id == id
+            && (x - p.x).hypot(y - p.y) > TAP_SLOP_PX
+        {
+            self.press = None;
+        }
+    }
+
+    /// A pointer went up at `(x, y)`: the tap point, if this was a tap.
+    pub fn up(&mut self, id: i32, x: f64, y: f64, now_ms: f64) -> Option<(f64, f64)> {
+        self.moved(id, x, y);
+        self.down.retain(|&d| d != id);
+        let p = self.press.take_if(|p| p.id == id)?;
+        (now_ms - p.start_ms <= TAP_MAX_MS).then_some((x, y))
+    }
+
+    /// A pointer was cancelled by the browser: it is no longer down, and
+    /// its press is no tap.
+    pub fn cancel(&mut self, id: i32) {
+        self.down.retain(|&d| d != id);
+        self.press.take_if(|p| p.id == id);
+    }
+
+    /// Forget every pointer, as when the tab is hidden.
+    pub fn clear(&mut self) {
+        self.down.clear();
+        self.press = None;
     }
 }
 
@@ -448,33 +558,37 @@ mod tests {
         let to = tile(30, 20);
         let expected = find_path(map, SPAWN, to, MAX_PATH).expect("reachable");
         assert_eq!(
-            plan_click(map, SPAWN, Some(to)),
+            plan_click(map, SPAWN, SPAWN, Some(to)),
             Click::Go(expected.clone())
         );
         assert_eq!(expected.last(), Some(&to));
-        assert_eq!(plan_click(map, SPAWN, Some(SPAWN)), Click::Stay);
+        assert_eq!(plan_click(map, SPAWN, SPAWN, Some(SPAWN)), Click::Stay);
     }
 
     #[test]
     fn blocked_click_sends_nothing() {
         let map = plaza();
-        assert_eq!(plan_click(map, SPAWN, Some(BENCH)), Click::Refuse);
+        assert_eq!(plan_click(map, SPAWN, SPAWN, Some(BENCH)), Click::Refuse);
         assert_eq!(
-            plan_click(map, SPAWN, Some(tile(0, 0))),
+            plan_click(map, SPAWN, SPAWN, Some(tile(0, 0))),
             Click::Refuse,
             "tree"
         );
         assert_eq!(
-            plan_click(map, SPAWN, Some(tile(5, 27))),
+            plan_click(map, SPAWN, SPAWN, Some(tile(5, 27))),
             Click::Refuse,
             "water"
         );
-        assert_eq!(plan_click(map, SPAWN, None), Click::Refuse, "off the map");
+        assert_eq!(
+            plan_click(map, SPAWN, SPAWN, None),
+            Click::Refuse,
+            "off the map"
+        );
 
         // Walkable but walled off: unreachable.
         let walled = Map::parse("legend\n. grass\n@ grass spawn\nW wall\nmap\n@W.\n").unwrap();
         assert_eq!(
-            plan_click(&walled, tile(0, 0), Some(tile(2, 0))),
+            plan_click(&walled, tile(0, 0), tile(0, 0), Some(tile(2, 0))),
             Click::Refuse
         );
     }
@@ -541,5 +655,84 @@ mod tests {
         assert_eq!(target.progress(3500.0), None);
         m.set_target(tile(3, 4), 0.0, 250.0);
         assert_eq!(m.target.unwrap().until_ms, TARGET_MIN_MS);
+    }
+
+    #[test]
+    fn click_mid_walk_on_the_destination_stays() {
+        let map = plaza();
+        let (now_on, dest) = (tile(18, 14), tile(15, 14));
+        assert_eq!(plan_click(map, now_on, dest, Some(dest)), Click::Stay);
+        assert_eq!(plan_click(map, now_on, dest, Some(now_on)), Click::Stay);
+        assert_eq!(
+            plan_click(map, now_on, dest, Some(tile(18, 16))),
+            Click::Go(vec![tile(18, 15), tile(18, 16)]),
+            "planned from the tile you are on, not the destination"
+        );
+    }
+
+    #[test]
+    fn a_key_against_a_wall_stalls_until_something_changes() {
+        let mut keys = Keys::default();
+        keys.press(Dir::Right, false, 0.0);
+        let wall_side = tile(12, 12);
+        keys.stall(Dir::Right, wall_side);
+        assert!(keys.stalled_at(wall_side));
+        assert!(!keys.stalled_at(tile(12, 13)), "somewhere else");
+        keys.press(Dir::Up, false, 10.0);
+        assert!(!keys.stalled_at(wall_side), "another key");
+        keys.stall(Dir::Up, wall_side);
+        keys.clear();
+        assert!(!keys.stalled_at(wall_side), "nothing held");
+    }
+
+    #[test]
+    fn typing_targets_are_not_walking() {
+        for tag in ["INPUT", "input", "TEXTAREA", "Select"] {
+            assert!(is_typing_target(tag, false), "{tag}");
+        }
+        assert!(is_typing_target("DIV", true), "contenteditable");
+        for tag in ["CANVAS", "BODY", "BUTTON", ""] {
+            assert!(!is_typing_target(tag, false), "{tag}");
+        }
+    }
+
+    #[test]
+    fn a_quick_press_in_place_is_a_tap() {
+        let mut taps = Taps::default();
+        taps.down(1, 100.0, 100.0, true, 0.0);
+        taps.moved(1, 103.0, 102.0);
+        assert_eq!(taps.up(1, 104.0, 103.0, 200.0), Some((104.0, 103.0)));
+        // Only once.
+        assert_eq!(taps.up(1, 104.0, 103.0, 210.0), None);
+        // A right click or a second pointer type is not.
+        taps.down(2, 0.0, 0.0, false, 300.0);
+        assert_eq!(taps.up(2, 0.0, 0.0, 310.0), None);
+    }
+
+    #[test]
+    fn drags_long_presses_and_pinches_are_not_taps() {
+        let mut taps = Taps::default();
+        // A 40 px drag, even if it comes back.
+        taps.down(1, 100.0, 100.0, true, 0.0);
+        taps.moved(1, 140.0, 100.0);
+        taps.moved(1, 100.0, 100.0);
+        assert_eq!(taps.up(1, 100.0, 100.0, 100.0), None);
+        // Released far away without a move event.
+        taps.down(1, 100.0, 100.0, true, 0.0);
+        assert_eq!(taps.up(1, 100.0, 140.0, 100.0), None);
+        // Held too long.
+        taps.down(1, 100.0, 100.0, true, 0.0);
+        assert_eq!(taps.up(1, 100.0, 100.0, TAP_MAX_MS + 1.0), None);
+        // A pinch: two fingers down, then each lifts.
+        taps.down(1, 100.0, 100.0, true, 0.0);
+        taps.down(2, 200.0, 100.0, false, 10.0);
+        assert_eq!(taps.up(2, 200.0, 100.0, 50.0), None);
+        assert_eq!(taps.up(1, 100.0, 100.0, 60.0), None);
+        // A cancelled press, then all is clear again.
+        taps.down(3, 0.0, 0.0, true, 0.0);
+        taps.cancel(3);
+        assert_eq!(taps.up(3, 0.0, 0.0, 10.0), None);
+        taps.down(4, 0.0, 0.0, true, 0.0);
+        assert_eq!(taps.up(4, 0.0, 0.0, 10.0), Some((0.0, 0.0)));
     }
 }

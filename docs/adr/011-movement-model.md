@@ -62,13 +62,42 @@ click, a tap or a key press.
 ## Consequences
 
 - **Rule (Task 4):** the server validates every move from the position it
-  stores for that player, never from anything the client sends.
+  stores for that player (since the M1 polish, the tile reached by time;
+  see below), never from anything the client sends.
   `is_valid_step` does not check `from`, so the caller must pass that
   stored position.
 - **Rule (Task 4):** `MoveTo` to the tile the player already stands on is a
   no-op: no empty `Walk` and no `Corrected`.
+- **Rule (M1 polish): a re-route starts from the tile reached by time.**
+  For each member the room keeps the last walk it accepted: the tile it
+  starts from, its path and the start time (`tokio::time::Instant`).
+  Nothing ticks it; when a move arrives, the room works out the tile:
+  - **Current tile:** the walker takes `floor(elapsed × 4)` whole steps
+    along the path (`TILES_PER_SEC` = 4, shared with the client's
+    animation), and stands on the tile it has just entered: the start tile
+    before the first step, the last tile once done
+    (`path::steps_walked` and `path::tile_after`).
+  - **`MoveTo` mid-walk** is planned from the current tile, so the new path
+    starts next to the walker's drawn position and others see a turn, never
+    a jump back. A `MoveTo` to the current tile or to the destination of
+    the walk in progress is a no-op.
+  - **`Step`** is checked from the current tile, except on the last step
+    of a walk (or after it), where it is checked from the destination. Key
+    steps are sent one walking step apart, so this lets a held key's steps
+    chain however the network delays them.
+  - **A refused move mid-walk** leaves the walk going on: `Corrected.pos`
+    is the destination of that walk, where the server will have the player.
+  - `PlayerView.pos` (what `Welcome` and `Joined` show) stays the
+    destination, as before.
+  - **The client predicts with the same rule:** it plans a click from
+    `World::your_tile`, the same tile by the same count, and walks the new
+    path from where it draws you. If the server's `Walk` differs because
+    of timing, the client walks the server's path from where it draws you.
 - **Rule:** a `Walk` path never has more than `MAX_PATH` tiles, and a name
-  never more than `MAX_NAME_CHARS` (24) characters.
+  never more than `MAX_NAME_CHARS` (24) characters. The client cuts a
+  longer path after `MAX_PATH` tiles and a longer name after
+  `MAX_NAME_CHARS` characters (at a character boundary), so a bad server
+  cannot break it.
 - **Rule:** the server sends no display text for rooms, only keys and
   numbers.
 - **Rule:** the client checks every `Look` index against its palettes and
@@ -76,7 +105,8 @@ click, a tap or a key press.
 - **Rule:** the client ignores frames for an older protocol version and
   asks for a reload on a newer one.
 - Code: `crates/shared/src/protocol.rs` (messages and limits),
-  `crates/shared/src/path.rs` (`find_path`, `is_valid_step`),
+  `crates/shared/src/path.rs` (`find_path`, `is_valid_step`,
+  `steps_walked`, `tile_after`), `crates/server/src/room.rs` (`Walk`),
   `crates/server/src/ws.rs` (`M0_RELOAD_NOTICE`) and
   `crates/client/src/net.rs` (`Session::on_text`).
 
