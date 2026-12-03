@@ -155,9 +155,13 @@ jobs:
 
       - name: Check /health through Cloudflare
         run: |
+          # The expected version is read from the code being deployed, so a
+          # protocol bump needs no edit here.
+          want=$(sed -n 's/^pub const PROTOCOL_VERSION: u16 = \([0-9][0-9]*\);$/\1/p' crates/shared/src/protocol.rs)
+          test -n "$want"
           body=$(curl --fail --silent --show-error --retry 10 --retry-delay 3 --retry-all-errors "${API_URL}/health")
           echo "$body"
-          grep -q '"protocol":1' <<< "$body"
+          grep -Eq "\"protocol\":${want}[,}]" <<< "$body"
 
       - name: Remove SSH files
         if: always()

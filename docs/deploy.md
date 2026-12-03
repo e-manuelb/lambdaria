@@ -16,7 +16,9 @@ itself is `no-cache`, so a deploy shows up on the next load).
 
 The jobs run in this order: image, server, client. The client goes last so a
 new client never talks to an old server. The server job ends by calling
-`/health` through Cloudflare and fails unless it answers `"protocol":1`.
+`/health` through Cloudflare and fails unless its `"protocol"` is the
+`PROTOCOL_VERSION` of the commit being deployed. A rollback must roll back
+the client too: a client never talks to an older server.
 
 ## Request path
 
@@ -157,11 +159,11 @@ from GHCR; the package is public, so no login is needed.
 
 ```sh
 curl https://api-staging.lambdaria.dev/health
-# {"protocol":1,"status":"ok","version":"0.1.0"}
+# {"protocol":2,"status":"ok","version":"0.1.0"}
 ```
 
 Then open https://staging.lambdaria.dev: with the browser in Portuguese the
-status line reads "Conectado (protocolo 1)".
+status line reads "Conectado (protocolo 2)".
 
 ## Building the server image locally
 
