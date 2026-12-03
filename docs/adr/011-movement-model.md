@@ -29,8 +29,9 @@ click, a tap or a key press.
   refused: a blocked or off-map destination, no path within `MAX_PATH`, or
   a step that skips a tile or crosses a wall. `pos` is where the server
   says the player is, and `seq` is the last `Step` it handled (0 before the
-  first). The client snaps to `pos` and drops its predicted steps. The
-  others never see the refused move.
+  first). The client drops its predicted steps and gets back to `pos` (see
+  "A refused move mid-walk" below for how). The others never see the
+  refused move.
 - **Presence:** `Welcome` (the full room snapshot) on joining, then
   `Joined` and `Left` as others come and go.
 - **Room names** travel as a kind and a number (`RoomName`). The kind is
@@ -77,16 +78,40 @@ click, a tap or a key press.
     animation), and stands on the tile it has just entered: the start tile
     before the first step, the last tile once done
     (`path::steps_walked` and `path::tile_after`).
-  - **`MoveTo` mid-walk** is planned from the current tile, so the new path
-    starts next to the walker's drawn position and others see a turn, never
-    a jump back. A `MoveTo` to the current tile or to the destination of
-    the walk in progress is a no-op.
+  - **`MoveTo` mid-walk** is planned from the current tile, the last whole
+    tile reached. The walker is drawn up to just under one tile past it (the
+    part of the step in progress, less than 250 ms of walking), so the new
+    walk may step back by up to that much: clients walk it smoothly from
+    where they draw the walker, through that tile's neighbour, with no
+    jump. This is intended: the server only counts tiles the walker has
+    fully reached, so a re-route never credits ground not yet walked, and
+    the step back is the price, at most one tile, once per re-route.
+    A `MoveTo` to the current tile or to the destination of the walk in
+    progress is a no-op.
   - **`Step`** is checked from the current tile, except on the last step
     of a walk (or after it), where it is checked from the destination. Key
     steps are sent one walking step apart, so this lets a held key's steps
     chain however the network delays them.
+  - **Walking speed is enforced (fixes 2026-12-03).** A `Step` checked from
+    the destination is accepted only once the walker reaches it at
+    4 tiles a second, less `STEP_EARLY_SLACK` (100 ms, in `room.rs`) for
+    animation-frame timing and network jitter; sooner, it is refused with
+    `Corrected`. An early step starts when the walk before it ends, not
+    when it arrives, so the slack lets a walker be ahead of the clock by at
+    most 100 ms once, never walk faster. For the same reason a new walk
+    never starts before the start of the walk in progress
+    (`Member::earliest_start`). Without this, a forged client sending
+    one-tile steps faster than 4 a second had every one accepted, up to
+    the 10 a second rate limit.
   - **A refused move mid-walk** leaves the walk going on: `Corrected.pos`
-    is the destination of that walk, where the server will have the player.
+    is the destination of that walk, where the server will have the
+    player, not where the player is now. The client, on a `Corrected`:
+    - keeps its walk untouched if it already ends at `pos` (the server's
+      walk, drawn exactly as the others draw it);
+    - otherwise walks straight back to `pos` from where it draws you, if
+      that is within `SNAP_TILES` (1.5 tiles, in `world.rs`): a refused
+      key step, at most one tile off plus timing;
+    - otherwise, out of sync, snaps to `pos` at once.
   - `PlayerView.pos` (what `Welcome` and `Joined` show) stays the
     destination, as before.
   - **The client predicts with the same rule:** it plans a click from
