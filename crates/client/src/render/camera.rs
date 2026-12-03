@@ -12,9 +12,10 @@ use lambdaria_shared::map::TilePos;
 use super::tiles::TILE_PX;
 
 /// On the short side of the screen, at least this many tiles are visible.
-/// About twelve tiles across a phone held upright keeps the plaza readable
-/// without making each tile tiny.
-const MIN_TILES_ON_SHORT_SIDE: u32 = 12;
+/// Ten tiles across a phone held upright keeps the plaza readable and the
+/// characters big enough to tell apart: a 360 pt wide phone at 3 device
+/// pixels per point (1080 px) gets scale 3, where twelve tiles would give 2.
+const MIN_TILES_ON_SHORT_SIDE: u32 = 10;
 
 /// The largest whole number of screen pixels per art pixel that still shows
 /// `MIN_TILES_ON_SHORT_SIDE` tiles. Never less than 1.
@@ -157,10 +158,16 @@ mod tests {
 
     #[test]
     fn scale_is_whole_and_at_least_one() {
+        // Ten tiles are 320 art pixels, so the scale is the short side
+        // divided by 320, rounded down.
         assert_eq!(pick_scale(100, 100), 1);
+        // A 360 × 800 phone at device pixel ratio 3: 1080 / 320 = 3.
+        assert_eq!(pick_scale(1080, 2400), 3);
+        // A 375 × 667 phone at device pixel ratio 2: 750 / 320 = 2.
+        assert_eq!(pick_scale(750, 1334), 2);
         // A phone held upright, 1170 device pixels wide: 3.
         assert_eq!(pick_scale(1170, 2532), 3);
-        // A 1440 × 900 desktop at device pixel ratio 2: 1800 / 384 = 4.
-        assert_eq!(pick_scale(2880, 1800), 4);
+        // A 1440 × 900 desktop at device pixel ratio 2: 1800 / 320 = 5.
+        assert_eq!(pick_scale(2880, 1800), 5);
     }
 }

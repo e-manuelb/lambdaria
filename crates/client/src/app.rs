@@ -41,13 +41,18 @@ pub fn App() -> impl IntoView {
     // A signal is a value the UI reacts to: writing it re-renders only the
     // parts that read it, here the status line.
     let (status, set_status) = signal(ConnStatus::Connecting);
-    net::connect(set_status);
 
     let canvas = NodeRef::<Canvas>::new();
-    // Runs once the `<canvas>` exists in the page.
+    // Runs once the `<canvas>` exists in the page: start the scene, then
+    // connect, handing every room message to the scene.
     Effect::new(move |_| {
         if let Some(canvas) = canvas.get() {
-            scene::start(canvas);
+            let scene = scene::start(canvas);
+            net::connect(set_status, move |msg| {
+                if let Some(scene) = &scene {
+                    scene.on_server_msg(msg);
+                }
+            });
         }
     });
 

@@ -6,6 +6,7 @@ mod i18n;
 mod net;
 mod render;
 mod scene;
+mod world;
 
 fn main() {
     // Replaces the empty `<body>` of `index.html` with the app.

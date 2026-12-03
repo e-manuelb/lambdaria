@@ -1,7 +1,8 @@
-//! The browser side of the tiles: each `TileKey` is drawn once into its own
-//! small offscreen canvas, and the whole map is put together once from
-//! those. A frame then costs one `drawImage`, however many tiles are on
-//! screen.
+//! The browser side of the tiles and sprites: each `TileKey` and each
+//! `SpriteKey` is drawn once into its own small offscreen canvas, and the
+//! whole map is put together once from the tiles. A frame then costs one
+//! `drawImage` for the map, however many tiles are on screen, and one per
+//! character.
 
 use std::collections::HashMap;
 
@@ -11,7 +12,8 @@ use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement};
 
 use super::color::Rgba;
 use super::paint::Paint;
-use super::palette::Palette;
+use super::palette::{CharacterPalette, Palette};
+use super::sprite::{self, SpriteKey};
 use super::tiles::{self, TILE_PX, TileKey};
 
 // Book ch. 10 (implementing a trait on a foreign type): `Paint` is ours, so
@@ -79,6 +81,39 @@ impl TileCache {
                 let side = TILE_PX as u32;
                 let (canvas, mut ctx) = offscreen(side, side)?;
                 tiles::draw(&mut ctx, &key, &self.palette);
+                Some(slot.insert(canvas))
+            }
+        }
+    }
+}
+
+/// One 32 × 32 canvas per character look × facing × frame, drawn the first
+/// time it is asked for.
+pub struct SpriteCache {
+    palette: CharacterPalette,
+    sprites: HashMap<SpriteKey, HtmlCanvasElement>,
+}
+
+impl SpriteCache {
+    pub fn new(palette: CharacterPalette) -> SpriteCache {
+        SpriteCache {
+            palette,
+            sprites: HashMap::new(),
+        }
+    }
+
+    pub fn palette(&self) -> &CharacterPalette {
+        &self.palette
+    }
+
+    /// The canvas for `key`, drawing it on the first request.
+    pub fn get(&mut self, key: SpriteKey) -> Option<&HtmlCanvasElement> {
+        match self.sprites.entry(key) {
+            std::collections::hash_map::Entry::Occupied(e) => Some(e.into_mut()),
+            std::collections::hash_map::Entry::Vacant(slot) => {
+                let side = TILE_PX as u32;
+                let (canvas, mut ctx) = offscreen(side, side)?;
+                sprite::draw(&mut ctx, &key, &self.palette);
                 Some(slot.insert(canvas))
             }
         }

@@ -314,8 +314,8 @@ impl<'a, P: Paint> Brush<'a, P> {
         let q = self.h(0, 0, 99);
         if q > 0.9 {
             let x = 3 + Self::pick(q, 8);
-            self.r(x, 10, 3, 1, Rgba::hex(0x8f897c));
-            self.r(x, 9, 2, 1, Rgba::hex(0xcfc8b8));
+            self.r(x, 10, 3, 1, pal.detail.pebble);
+            self.r(x, 9, 2, 1, pal.detail.pebble_lit);
         }
         // The 32 px detail: thin single-pixel blades.
         for i in 0..10 {
@@ -330,7 +330,7 @@ impl<'a, P: Paint> Brush<'a, P> {
     fn flowers(&mut self, pal: &Palette) {
         self.grass(pal, false);
         let g = pal.region.grass;
-        let colors = [pal.region.accent, pal.light, Rgba::hex(0xf6b6c8)];
+        let colors = [pal.region.accent, pal.light, pal.detail.petal_pink];
         let first = Self::pick(self.h(0, 0, 0), 3);
         let count = if self.key.variant == VARIANTS - 1 {
             5
@@ -345,7 +345,7 @@ impl<'a, P: Paint> Brush<'a, P> {
             self.r(x + 1, y + 3, 1, 1, g.shade(-0.1));
             self.r(x - 1, y, 3, 1, petal);
             self.r(x, y - 1, 1, 3, petal);
-            self.r(x, y, 1, 1, Rgba::hex(0xf2d14a));
+            self.r(x, y, 1, 1, pal.detail.yellow);
         }
     }
 
@@ -566,21 +566,17 @@ impl<'a, P: Paint> Brush<'a, P> {
         self.r(3, 11, 10, 1, pal.region.wall.shade(0.15));
         self.r(3, 12, 10, 1, Rgba::BLACK.alpha(38));
         // The 32 px detail: shutters and the flower box.
-        let shutter = Rgba::hex(0xe8d6b0);
-        let hinge = Rgba::hex(0xc9a24a);
+        let d = pal.detail;
+        let (shutter, hinge) = (d.shutter, d.hinge);
         self.px(8, 8, 3, 12, shutter);
         self.px(21, 8, 3, 12, shutter);
         self.px(8, 8, 3, 1, hinge);
         self.px(21, 8, 3, 1, hinge);
-        self.px(7, 21, 18, 3, Rgba::hex(0x7a4a2a));
-        let petals = [
-            Rgba::hex(0xe2574c),
-            Rgba::hex(0xf2d14a),
-            Rgba::hex(0xf6b6c8),
-        ];
+        self.px(7, 21, 18, 3, d.flower_box);
+        let petals = [d.petal_red, d.yellow, d.petal_pink];
         for (i, petal) in (0..5).zip(petals.iter().cycle()) {
             self.px(8 + i * 3, 19, 2, 2, *petal);
-            self.px(9 + i * 3, 20, 1, 1, Rgba::hex(0x3f8338));
+            self.px(9 + i * 3, 20, 1, 1, d.stem);
         }
     }
 
@@ -631,10 +627,11 @@ impl<'a, P: Paint> Brush<'a, P> {
             self.r(0, 14, 16, 2, if over_wall { dark } else { pal.ink });
         }
         if self.key.chimney {
-            self.r(9, 1, 5, 8, Rgba::hex(0x6a3a2a));
-            self.r(10, 1, 3, 7, Rgba::hex(0x8a4a34));
-            self.r(8, 0, 7, 2, Rgba::hex(0x4a2a20));
-            self.r(10, 4, 3, 1, Rgba::hex(0x6a3a2a));
+            let d = pal.detail;
+            self.r(9, 1, 5, 8, d.chimney);
+            self.r(10, 1, 3, 7, d.chimney_lit);
+            self.r(8, 0, 7, 2, d.chimney_cap);
+            self.r(10, 4, 3, 1, d.chimney);
         }
     }
 
@@ -651,7 +648,7 @@ impl<'a, P: Paint> Brush<'a, P> {
         for i in 0..4 {
             self.px(10 + i * 4, 5, 1, 26, d.shade(-0.25));
         }
-        self.px(20, 18, 2, 2, Rgba::hex(0xf2d14a));
+        self.px(20, 18, 2, 2, pal.detail.yellow);
         self.px(6, 30, 20, 2, pal.region.ground.shade(-0.15));
     }
 
@@ -797,7 +794,7 @@ impl<'a, P: Paint> Brush<'a, P> {
         self.r(6, 13, 4, 2, m);
         self.r(4, 0, 8, 7, ink);
         self.r(5, 1, 6, 5, m);
-        self.r(6, 2, 4, 3, Rgba::hex(0xffb84a).mix(pal.light, 0.85));
+        self.r(6, 2, 4, 3, pal.detail.lamp_glow.mix(pal.light, 0.85));
         self.r(6, 2, 1, 1, Rgba::WHITE);
         self.r(3, -1, 10, 1, ink);
         self.r(7, -2, 2, 1, ink);
