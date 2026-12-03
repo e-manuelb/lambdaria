@@ -106,9 +106,13 @@ are in [`docs/deploy.md`](docs/deploy.md).
 
 ## Contributing
 
-Issues and pull requests are welcome. Everything in the repository is in
-English, and all art is drawn by code: no third-party game art, names or
-assets.
+Issues and pull requests are welcome: start with
+[CONTRIBUTING.md](CONTRIBUTING.md) for setup, the checks CI runs and the
+conventions. Everything in the repository is in English, and all art is drawn
+by code: no third-party game art, names or assets.
+
+Found a vulnerability? Report it privately as described in
+[SECURITY.md](SECURITY.md), not in a public issue.
 
 ## Licenses
 

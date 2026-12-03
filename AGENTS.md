@@ -1,0 +1,77 @@
+# AGENTS.md
+
+Guidance for AI coding agents working on this repository. Human
+contributors: see [CONTRIBUTING.md](CONTRIBUTING.md), which this file
+summarizes.
+
+## Project
+
+Lambdaria is a pre-alpha browser RPG for learning programming, in Rust end
+to end. Read the [design spec](docs/superpowers/specs/2026-12-03-lambdaria-design.md)
+and the [ADRs](docs/adr/README.md) before changing architecture. Anything
+not on `main` yet is planned, not built: do not describe it as existing.
+
+## Layout
+
+| Path | Crate | Notes |
+|---|---|---|
+| `crates/shared` | `lambdaria-shared` | Protocol types (`src/protocol.rs`), used by server and client |
+| `crates/server` | `lambdaria-server` | Axum and Tokio: `/health` and the WebSocket |
+| `crates/client` | `lambdaria-client` | Leptos (CSR) and a canvas, built to WebAssembly with Trunk |
+| `content/` | — | Lessons, CC BY-SA 4.0 (files planned) |
+| `deploy/staging`, `.github/workflows` | — | Staging deploy and CI |
+
+**Purity rule:** `lambdaria-shared` must not depend on `tokio`, `sqlx`,
+`axum`, `web-sys`, `js-sys` or `leptos`. CI fails if it does
+([ADR 001](docs/adr/001-cargo-workspace-three-crates.md)).
+
+**Protocol:** messages are the `ClientMsg` and `ServerMsg` enums in
+`lambdaria-shared`, inside a `{"v", "msg"}` envelope. Bump
+`PROTOCOL_VERSION` on any incompatible change
+([ADR 002](docs/adr/002-json-envelope-protocol.md)).
+
+## Checks to run before a pull request
+
+The same commands CI runs (`.github/workflows/ci.yml`); the exact purity
+check script is in [CONTRIBUTING.md](CONTRIBUTING.md#checks):
+
+```sh
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo clippy -p lambdaria-client --target wasm32-unknown-unknown -- -D warnings
+cargo test --workspace
+cargo tree -p lambdaria-shared -e normal   # purity: must not list the crates above
+(cd crates/client && trunk build --release)
+```
+
+## Conventions
+
+- **English only** in code, comments, docs, commits and pull requests.
+- **Teaching comments:** the code is study material. Where a Rust Book
+  concept appears, add a short comment in the form
+  `// Book ch. N (topic): ...`, for example
+  `// Book ch. 6 (enums): ...`. Do not comment the obvious.
+- **No hard-coded text:** every visible string is a Fluent key in
+  `crates/client/locales/<lang>/main.ftl`. Portuguese (`pt`) and English
+  (`en`) must have the same keys; the `locales_have_same_keys` test checks
+  it.
+- **The server is the judge:** never trust the client for answers, scores,
+  positions or permissions. Answers never reach the client
+  ([ADR 004](docs/adr/004-assessment-in-private-repo.md)).
+- **No third-party art:** all art is pixel art drawn by code.
+- **Dependencies:** explain each new one in the pull request; for the
+  client, mention its `.wasm` size cost.
+- **Decisions:** a change that takes an architecture decision adds an ADR
+  in the same pull request.
+- **Commits:** Conventional Commits (`feat(server): ...`, `docs: ...`). A
+  `Co-Authored-By:` trailer for an AI assistant is allowed in commit
+  messages; do not add AI attribution ("Generated with ...", session links)
+  to pull request titles, descriptions or comments.
+
+## Secrets and personal data
+
+- Never put secrets, tokens, passwords, IP addresses, account IDs or
+  personal e-mail addresses in code, commits, logs or CI output.
+- Secrets come only from environment variables and GitHub secrets, referred
+  to by name.
+- Report vulnerabilities as described in [SECURITY.md](SECURITY.md).

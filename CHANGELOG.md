@@ -1,0 +1,49 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+The project has no releases yet; entries are grouped by delivery (see the
+[roadmap](docs/superpowers/plans/2026-12-03-roadmap.md)).
+
+## [Unreleased]
+
+### R0 · Public repository
+
+#### Added
+
+- R0 in the roadmap (#9) and the R0 plan (#12).
+- Architecture decision records for the decisions taken so far, in
+  `docs/adr/` (#13).
+- A README for public visitors, with the staging link and concept art (#14).
+- `CONTRIBUTING.md`, `SECURITY.md`, this changelog, a pull request template
+  and `AGENTS.md`.
+
+#### Fixed
+
+- The staging deploy validates the Caddy configuration and the origin
+  certificate before installing them, so a bad pair no longer crash-loops
+  Caddy (#11).
+
+## M0 · Foundation
+
+### Added
+
+- Cargo workspace with the `shared`, `server` and `client` crates, licenses
+  and a first README (#1).
+- Versioned JSON protocol with ping and pong in `lambdaria-shared` (#2).
+- Server: `/health` and a WebSocket that answers ping with pong and closes
+  clients on another protocol version (#3).
+- Client: Leptos app that shows the live connection status in Portuguese or
+  English and draws a placeholder grass tile on a canvas (#4).
+- CI: format, clippy (native and wasm32), tests, the shared crate purity
+  check, the client release build and the `.wasm` size report (#5).
+- Staging deploy: the server image for `linux/arm64` on an OCI VM behind
+  Cloudflare and Caddy, and the client on a static-assets Worker, after every
+  green `ci` run on `main` (#10).
+
+### Changed
+
+- Hosting moved from Hetzner to an OCI Always Free ARM64 VM in the spec (#7).
+- The staging client is served from a static-assets Worker instead of
+  Cloudflare Pages in the spec (#8).
