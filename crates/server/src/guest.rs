@@ -9,7 +9,7 @@ use lambdaria_shared::protocol::Look;
 /// right for every player in the plaza whatever their language.
 const ANIMALS: [&str; 14] = [
     "Alpaca", "Anaconda", "Bonobo", "Condor", "Dingo", "Flamingo", "Hamster", "Iguana", "Jaguar",
-    "Panda", "Piranha", "Puma", "Tapir", "Zebra",
+    "Kiwi", "Panda", "Puma", "Tapir", "Zebra",
 ];
 
 /// A guest name such as "Panda 42": an animal and a number from 10 to 99.

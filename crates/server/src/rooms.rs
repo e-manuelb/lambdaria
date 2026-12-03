@@ -65,11 +65,18 @@ impl Rooms {
     // own handle on the directory, to leave when it is dropped.
     pub fn join(self: &Arc<Self>) -> Membership {
         let id = PlayerId(self.next_id.fetch_add(1, Ordering::Relaxed));
+        // Book ch. 16 (channels): a bounded channel per guest, from the room
+        // to the connection. The room holds the sender, the connection the
+        // receiver.
         let (outbox_tx, outbox) = mpsc::channel(self.settings.outbox);
 
-        // A poisoned lock means a thread panicked while holding it; the
-        // list itself is still consistent, so keep using it.
+        // Book ch. 9 (errors): `lock` fails only if another thread panicked
+        // while holding the lock ("poisoned"). The list is still consistent,
+        // so take it back with `into_inner` instead of panicking too.
         let mut plazas = self.plazas.lock().unwrap_or_else(|e| e.into_inner());
+        // A room task that ended (it can only panic) can't take guests;
+        // forget it so the next guest opens a working plaza.
+        plazas.retain(|p| !p.inbox.is_closed());
         let index = match plazas
             .iter()
             .position(|p| p.members < self.settings.plaza_cap)

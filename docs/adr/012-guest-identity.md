@@ -20,7 +20,7 @@ sees.
   picked at random. The animals are spelled the same in Portuguese and
   English, so the name reads right for everyone:
   Alpaca, Anaconda, Bonobo, Condor, Dingo, Flamingo, Hamster, Iguana,
-  Jaguar, Panda, Piranha, Puma, Tapir, Zebra.
+  Jaguar, Kiwi, Panda, Puma, Tapir, Zebra.
   That gives 1,260 names, all under the 24-character limit. Two guests may
   share a name; their ids still differ.
 - **Look:** random, every index below its count in `Look` and each extra
@@ -43,7 +43,9 @@ sees.
 - **Rule:** names shown to others come only from this list until accounts
   exist (M2). The server never accepts a name from a client in M1.
 - **Rule:** a new animal must be spelled the same in Portuguese and
-  English, and be safe to show to anyone.
+  English, be safe to show to anyone, and have no slang meaning in either
+  language. "Piranha" was taken out for that: in Brazilian Portuguese it is
+  also an insult.
 - Accounts in M2 replace these names with the display name chosen at
   first login (spec 8.1); guests keep this scheme.
 - Code: `crates/server/src/guest.rs` (list, name, look), used by

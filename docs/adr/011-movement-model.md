@@ -75,8 +75,6 @@ click, a tap or a key press.
   falls back to a default; an index out of range must never panic.
 - **Rule:** the client ignores frames for an older protocol version and
   asks for a reload on a newer one.
-- Until the plaza room exists (M1 Task 4), the server accepts `MoveTo` and
-  `Step` and ignores them.
 - Code: `crates/shared/src/protocol.rs` (messages and limits),
   `crates/shared/src/path.rs` (`find_path`, `is_valid_step`),
   `crates/server/src/ws.rs` (`M0_RELOAD_NOTICE`) and

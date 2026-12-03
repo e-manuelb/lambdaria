@@ -5,6 +5,7 @@
 //! crates, so they can only use the public API of `lambdaria_server`.
 
 use std::net::SocketAddr;
+use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use lambdaria_shared::protocol::{
@@ -39,9 +40,22 @@ async fn connect(addr: SocketAddr) -> Client {
     client
 }
 
-/// Reads the next text frame and decodes it as a server message.
+/// The next frame, or a failure after 2 s instead of a hang.
+async fn next_frame(
+    client: &mut Client,
+) -> Option<Result<Message, tokio_tungstenite::tungstenite::Error>> {
+    tokio::time::timeout(Duration::from_secs(2), client.next())
+        .await
+        .expect("a frame within 2 s")
+}
+
+/// Reads the next text frame and decodes it as a server message. Fails
+/// after 2 s instead of hanging.
 async fn next_server_msg(client: &mut Client) -> ServerMsg {
-    match client.next().await {
+    let frame = tokio::time::timeout(Duration::from_secs(2), client.next())
+        .await
+        .expect("a frame within 2 s");
+    match frame {
         Some(Ok(Message::Text(text))) => decode(&text).unwrap(),
         other => panic!("expected a text frame, got {other:?}"),
     }
@@ -52,7 +66,10 @@ async fn next_server_msg(client: &mut Client) -> ServerMsg {
 async fn greeting(client: &mut Client) {
     let hello = next_server_msg(client).await;
     assert!(matches!(hello, ServerMsg::Hello { .. }), "{hello:?}");
-    match client.next().await {
+    let frame = tokio::time::timeout(Duration::from_secs(2), client.next())
+        .await
+        .expect("the M0 notice within 2 s");
+    match frame {
         Some(Ok(Message::Text(text))) => {
             assert_eq!(
                 decode::<ServerMsg>(&text),
@@ -97,7 +114,7 @@ async fn hello_then_pong() {
         matches!(hello, ServerMsg::Hello { protocol: 2, .. }),
         "{hello:?}"
     );
-    client.next().await; // The reload notice for M0 tabs.
+    next_frame(&mut client).await; // The reload notice for M0 tabs.
     let welcome = next_server_msg(&mut client).await;
     assert!(matches!(welcome, ServerMsg::Welcome { .. }), "{welcome:?}");
 
@@ -120,7 +137,7 @@ async fn m0_tab_is_told_to_reload() {
 
     let mut frames = Vec::new();
     for _ in 0..2 {
-        match client.next().await {
+        match next_frame(&mut client).await {
             Some(Ok(Message::Text(text))) => frames.push(text.to_string()),
             other => panic!("expected a text frame, got {other:?}"),
         }
@@ -184,7 +201,7 @@ async fn old_protocol_is_closed() {
         }
     );
 
-    match client.next().await {
+    match next_frame(&mut client).await {
         Some(Ok(Message::Close(Some(frame)))) => {
             assert_eq!(frame.code, CloseCode::from(4001));
         }
@@ -206,7 +223,7 @@ async fn oversized_frame_closes() {
     // The next thing the client sees must be the end of the connection: a
     // close frame, an error or the stream ending. Any other frame means the
     // server accepted the oversized message.
-    match client.next().await {
+    match next_frame(&mut client).await {
         None | Some(Err(_)) | Some(Ok(Message::Close(_))) => {}
         Some(Ok(other)) => panic!("expected the connection to close, got {other:?}"),
     }
@@ -231,7 +248,7 @@ async fn client_close_is_echoed() {
 
     // RFC 6455 section 5.5.1: the server answers a Close with a Close, so the
     // browser sees a clean 1000 instead of an abnormal 1006.
-    match client.next().await {
+    match next_frame(&mut client).await {
         Some(Ok(Message::Close(Some(frame)))) => assert_eq!(frame.code, CloseCode::Normal),
         other => panic!("expected the close frame echoed, got {other:?}"),
     }

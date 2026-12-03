@@ -280,20 +280,21 @@ async fn rate_limit_drops_then_closes() {
     let mut a = join(addr).await;
 
     // 100 refused steps in one burst: each one the server handles gets a
-    // `Corrected`, so counting them counts what got through. Read until the
-    // server has been quiet for 300 ms. (The close only comes on a new
-    // message, so waiting can't trigger it.)
+    // `Corrected`, so counting them counts what got through.
     let teleport = pos(a.pos.x + 2, a.pos.y);
     for seq in 1..=100 {
         send(&mut a.client, ClientMsg::Step { to: teleport, seq }).await;
     }
+    // After a calm 1.1 s the bucket has tokens again, and a valid step is
+    // answered with a `Walk` after every `Corrected` of the burst.
+    tokio::time::sleep(Duration::from_millis(1_100)).await;
+    let left = pos(a.pos.x - 1, a.pos.y);
+    send(&mut a.client, ClientMsg::Step { to: left, seq: 101 }).await;
     let mut answered = 0;
-    while let Ok(frame) = tokio::time::timeout(Duration::from_millis(300), a.client.next()).await {
-        let Some(Ok(Message::Text(text))) = frame else {
-            panic!("expected a text frame, got {frame:?}");
-        };
-        match decode::<ServerMsg>(&text) {
-            Ok(ServerMsg::Corrected { .. }) => answered += 1,
+    loop {
+        match next_msg(&mut a.client).await {
+            ServerMsg::Corrected { .. } => answered += 1,
+            ServerMsg::Walk { .. } => break,
             other => panic!("unexpected {other:?}"),
         }
     }
@@ -379,6 +380,8 @@ async fn slow_client_is_dropped_not_blocking() {
     let settings = Settings {
         outbox: 8,
         moves_per_second: 1_000_000,
+        // Long enough that only a full outbox can drop `slow` here.
+        write_timeout: Duration::from_secs(120),
         ..Settings::default()
     };
     let addr = spawn_server(settings).await;
@@ -426,13 +429,25 @@ async fn idle_connection_is_closed() {
     let mut b = join(addr).await;
     next_msg(&mut a.client).await; // Joined (b)
 
-    // `b` says nothing; `a` keeps pinging, as the real client does.
+    // `b` reads but says nothing. `a` keeps walking, so `b` keeps getting
+    // room messages: those must not count as `b` being active.
+    let ends = [pos(25, 15), pos(13, 15)];
     let started = Instant::now();
+    let mut walks = 0;
     loop {
         assert!(started.elapsed() < Duration::from_secs(2), "b never left");
-        send(&mut a.client, ClientMsg::Ping { nonce: 1 }).await;
+        send(
+            &mut a.client,
+            ClientMsg::MoveTo {
+                to: ends[walks % 2],
+            },
+        )
+        .await;
         match next_msg(&mut a.client).await {
-            ServerMsg::Pong { .. } => tokio::time::sleep(Duration::from_millis(50)).await,
+            ServerMsg::Walk { .. } => {
+                walks += 1;
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
             ServerMsg::Left { id } => {
                 assert_eq!(id, b.id);
                 break;
@@ -440,8 +455,15 @@ async fn idle_connection_is_closed() {
             other => panic!("unexpected {other:?}"),
         }
     }
-    match tokio::time::timeout(WAIT, b.client.next()).await {
-        Ok(None | Some(Err(_)) | Some(Ok(Message::Close(_)))) => {}
-        other => panic!("expected b's connection to end, got {other:?}"),
+    // `b` saw `a`'s walks, then the server closed it with 1001 (going away).
+    loop {
+        match tokio::time::timeout(WAIT, b.client.next()).await {
+            Ok(Some(Ok(Message::Text(_)))) => continue,
+            Ok(Some(Ok(Message::Close(Some(frame))))) => {
+                assert_eq!(frame.code, CloseCode::Away);
+                break;
+            }
+            other => panic!("expected b's close frame, got {other:?}"),
+        }
     }
 }

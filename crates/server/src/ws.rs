@@ -95,21 +95,33 @@ async fn handle(mut socket: WebSocket, rooms: Arc<Rooms>) {
         rooms,
     };
 
+    // The connection is closed when the client has sent nothing until this
+    // deadline. Only client frames push it back: messages from the room
+    // don't, so a silent client is closed even in a busy plaza.
+    // Book ch. 17 (pinning): `select!` polls the same timer on every turn of
+    // the loop, so it must stay in one place in memory; `pin!` fixes it there.
+    let idle = tokio::time::sleep(settings.idle_timeout);
+    tokio::pin!(idle);
+
     loop {
         // Book ch. 17 (select!): wait for whichever comes first, a frame
-        // from the client or a message from the room, and handle that one.
+        // from the client, a message from the room or the idle deadline, and
+        // handle that one.
         let next = tokio::select! {
-            frame = tokio::time::timeout(settings.idle_timeout, session.socket.recv()) => {
-                match frame {
-                    // `recv` ends (`None`) when the stream closes, and fails
-                    // on a broken connection or a frame over the size limit.
-                    Ok(Some(Ok(frame))) => session.on_frame(frame).await,
-                    Ok(None | Some(Err(_))) => Next::Close,
-                    Err(_idle) => {
-                        tracing::info!("closing an idle connection");
-                        Next::Close
-                    }
+            frame = session.socket.recv() => match frame {
+                Some(Ok(frame)) => {
+                    idle.as_mut()
+                        .reset(tokio::time::Instant::now() + settings.idle_timeout);
+                    session.on_frame(frame).await
                 }
+                // `recv` ends (`None`) when the stream closes, and fails on a
+                // broken connection or a frame over the size limit.
+                None | Some(Err(_)) => Next::Close,
+            },
+            () = &mut idle => {
+                tracing::info!("closing an idle connection");
+                session.close(close_code::AWAY, "idle").await;
+                Next::Close
             }
             out = session.member.outbox.recv() => match out {
                 Some(msg) => session.send(&msg).await,

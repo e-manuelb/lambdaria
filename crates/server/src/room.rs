@@ -9,6 +9,7 @@ use lambdaria_shared::map::Map;
 use lambdaria_shared::path::{find_path, is_valid_step};
 use lambdaria_shared::protocol::{MAX_PATH, PlayerId, PlayerView, RoomName, ServerMsg, TilePos};
 use tokio::sync::mpsc;
+use tokio::sync::mpsc::error::TrySendError;
 
 use crate::guest;
 
@@ -39,8 +40,10 @@ pub enum Command {
 /// Starts a room task and returns its inbox. The task ends when every
 /// sender of the inbox is gone.
 pub fn spawn(name: RoomName, map: &'static Map) -> mpsc::UnboundedSender<Command> {
-    // The inbox is unbounded, but its senders are not: a connection sends at
-    // most a join, a leave and the moves its rate limit allows (ADR 010).
+    // Book ch. 16 (channels): many connections send into one inbox, and
+    // only the room task receives. The inbox is unbounded, but its senders
+    // are not: a connection sends at most a join, a leave and the moves its
+    // rate limit allows (ADR 010).
     let (inbox, mut commands) = mpsc::unbounded_channel();
     let mut room = Room::new(name, map);
     // Book ch. 17 (async tasks): `tokio::spawn` runs the room on its own,
@@ -201,24 +204,20 @@ impl Room {
         let Some(member) = self.members.get(&id) else {
             return;
         };
-        // `try_send` never waits: a full outbox means the member is too
-        // slow, and the room must not block for anyone (ADR 010).
-        if member.outbox.try_send(msg).is_err() {
+        if too_slow(member, msg) {
             self.drop_members(vec![id]);
         }
     }
 
     /// Sends `msg` to every member, dropping those who can't keep up.
     fn broadcast(&mut self, msg: ServerMsg) {
-        // Book ch. 13 (iterators): `filter` keeps the members whose send
-        // failed, and `collect` gathers their ids.
-        let failed: Vec<PlayerId> = self
-            .members
-            .values()
-            .filter(|m| m.outbox.try_send(msg.clone()).is_err())
-            .map(|m| m.view.id)
-            .collect();
-        self.drop_members(failed);
+        let mut slow = Vec::new();
+        for member in self.members.values() {
+            if too_slow(member, msg.clone()) {
+                slow.push(member.view.id);
+            }
+        }
+        self.drop_members(slow);
     }
 
     /// Removes members the room can no longer reach and tells the others.
@@ -231,16 +230,16 @@ impl Room {
                 self.members.remove(id);
             }
             tracing::info!(dropped = ids.len(), "dropped slow members");
-            let mut failed = Vec::new();
+            let mut slow = Vec::new();
             for id in ids {
                 let left = ServerMsg::Left { id };
-                for m in self.members.values() {
-                    if m.outbox.try_send(left.clone()).is_err() && !failed.contains(&m.view.id) {
-                        failed.push(m.view.id);
+                for member in self.members.values() {
+                    if too_slow(member, left.clone()) && !slow.contains(&member.view.id) {
+                        slow.push(member.view.id);
                     }
                 }
             }
-            ids = failed;
+            ids = slow;
         }
     }
 
@@ -249,6 +248,18 @@ impl Room {
     fn len(&self) -> usize {
         self.members.len()
     }
+}
+
+/// Queues `msg` for `member` and says whether they are too slow: their
+/// outbox is full.
+///
+/// `try_send` never waits, so the room never blocks for anyone (ADR 010).
+/// A closed outbox is not "slow": that connection has already ended, and
+/// its `Leave` is on the way.
+// Book ch. 9 (recoverable errors): `try_send` returns a `Result`, and the
+// error says why it failed. `matches!` checks for one kind of error only.
+fn too_slow(member: &Member, msg: ServerMsg) -> bool {
+    matches!(member.outbox.try_send(msg), Err(TrySendError::Full(_)))
 }
 
 #[cfg(test)]

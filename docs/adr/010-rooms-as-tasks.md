@@ -20,6 +20,8 @@ per connection (section 12.3).
 - **Each member has a bounded outbox** (64 messages). The room sends with
   `try_send`, which never waits. A full outbox means the member can't keep
   up: the room drops them, tells the others `Left`, and closes their outbox.
+  A closed outbox is not slowness: that connection already ended, and its
+  `Leave` is on the way.
   The connection then closes the socket with **1013 (try again later)**, and
   the browser reconnects as usual. The room never blocks for anyone.
 - **The inbox is unbounded.** Its senders are bounded instead: a connection
@@ -34,9 +36,14 @@ per connection (section 12.3).
   counted. A connection that keeps being dropped for 5 s, with no calm second
   in between, is closed with **1008 (policy violation)**, the standard code
   for "this client broke the rules".
-- **Timeouts:** a connection with no frame for 60 s is closed (the client
-  pings every 20 s), and a write that takes over 10 s gives the connection
-  up.
+- **Timeouts:** a connection that sends no frame for 60 s is closed with
+  **1001 (going away)**. The client pings every 20 s, so only a dead or
+  stuck connection gets there. Only frames from the client reset this
+  deadline; messages from the room don't, so a silent guest is closed even
+  in a busy plaza and stops counting toward the cap. A write that takes
+  over 10 s gives the connection up.
+- **A room task that ended** (it can only panic) is forgotten by the
+  directory on the next join, so new guests open a working plaza.
 - **Leaving:** the connection's `Membership` sends `Leave` when it is
   dropped, however the connection ends, so `Left` reaches the room at once.
 - **Logs:** counts only (members, plazas, dropped messages), never names,
@@ -58,6 +65,9 @@ per connection (section 12.3).
   member uses `try_send`.
 - **Rule:** every movement message passes the connection's rate limit
   before it reaches a room.
+- Connection churn is not limited yet: every open and close sends a join
+  and a leave through the inbox and a broadcast to up to 49 members. A
+  limit per IP, or at the ingress, can come when it is needed.
 - The room's logic is synchronous (`Room::handle`), so unit tests drive it
   without a runtime; the integration tests in `crates/server/tests/plaza.rs`
   cover it over real WebSockets.
