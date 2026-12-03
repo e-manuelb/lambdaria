@@ -1,0 +1,229 @@
+# M1 manual test: world and presence
+
+**Purpose.** The checks that automated tests can't do: real browsers, a
+phone, the look of the game and a real deploy. QA reruns this list at every
+delivery from M1 on. An item passes only if every **Expected** line holds.
+
+**Where to run.**
+
+| Items | Where |
+|---|---|
+| 1, 2, 3, 4, 7, 8a | Staging: client <https://staging.lambdaria.dev>, server `https://api-staging.lambdaria.dev` |
+| 5, 6, 8b | Local: they stop the server or need its logs, which only a local run shows |
+
+**Running locally** (from the repository root; details in the README):
+
+```sh
+cargo run -p lambdaria-server          # terminal 1: listens on 0.0.0.0:8080, logs to stdout
+cd crates/client && trunk serve        # terminal 2: then open http://127.0.0.1:8081
+```
+
+A local client always connects to `ws://127.0.0.1:8080/ws` (the
+`LAMBDARIA_WS_URL` default in `crates/client/src/net.rs`), so locally a
+"phone" means the browser's device emulation, not a real phone.
+
+Guest names look like "Panda 42": an animal from a fixed list and a number
+from 10 to 99 (ADR 012). With the browser in English the status line reads
+"Connected (protocol 2)"; in Portuguese, "Conectado (protocolo 2)".
+
+---
+
+## 1. Two-browser walk
+
+**Steps**
+1. Open the client in two different browsers (for example Chrome and
+   Firefox), or in one browser and an emulated or real phone.
+2. In each, wait for "Connected (protocol 2)" and note your guest name above
+   your character.
+3. In browser A, click a tile about 10 tiles away, behind an obstacle (a
+   house or a tree), so the path has to turn.
+4. Watch the same walk in browser B. Repeat from browser B.
+
+**Expected**
+- Each browser shows the other guest's name above their character.
+- The walker moves at an even pace (4 tiles per second) along the same
+  path in both browsers, around the obstacle, without jumps, stops or
+  teleports, and ends on the same tile in both.
+
+## 2. Phone tap
+
+**Steps**
+1. Open the client on a real phone, or in desktop devtools' device mode
+   with a phone profile (touch on).
+2. Tap a walkable tile a few tiles away. Then tap a blocked tile (water, a
+   wall, a roof, a tree).
+3. Tap quickly several times on different tiles, and swipe across the map.
+4. Try a pinch on the map.
+
+**Expected**
+- A tap walks your character to the tile along a path around obstacles.
+- A tap on a blocked tile shows the "can't go there" marker (a small red
+  cross that shakes once) and
+  your character does not move.
+- A new tap mid-walk changes course from where the character is, with no
+  jump back.
+- The page never scrolls, zooms, selects text, pulls to refresh or flashes
+  a tap highlight. A swipe (more than 8 px) is not a tap and moves nothing.
+- Browser B (item 1) sees the same walk.
+
+## 3. Keyboard into walls
+
+**Steps**
+1. On desktop, walk with the arrows and with WASD in all four directions.
+2. Walk into a house wall, the water and the tree border, and hold the key
+   for 3 s. Release, then press it again a few times.
+3. Hold a key along a wall, then turn into it.
+
+**Expected**
+- Each key moves exactly one tile per step, at the same speed as a click
+  walk; holding a key keeps walking.
+- Against a wall or the map edge the character only turns to face it. It
+  never passes through, never moves into the wall and back, and never jumps
+  to another tile (no jitter, no snap).
+- Arrow keys never scroll the page.
+- The other browser sees the same steps.
+
+## 4. Closing a tab
+
+**Steps**
+1. Have browsers A and B connected, both guests visible in each.
+2. Close the tab in browser B (or close browser B).
+3. Watch browser A with a stopwatch.
+
+**Expected**
+- B's character fades out in browser A within 2 s of the tab closing.
+  The 2 s holds when the browser sends a WebSocket Close (normal tab or
+  browser close). If the connection drops without one (killed process,
+  lost network), the guest stays until the 120 s idle timeout; that is
+  expected.
+- Reopening the client in B brings a guest back (usually with a new name),
+  visible in A.
+
+## 5. Reconnecting after a server restart (local)
+
+**Steps**
+1. Run the server and the client locally. Open the client in two tabs (A
+   and B) and walk each a few tiles so they are away from the spawn.
+2. Stop the server (Ctrl-C in its terminal).
+3. Wait 5 s, then start it again with `cargo run -p lambdaria-server`.
+
+**Expected**
+- While the server is down, both tabs show "Offline. Retrying…".
+- After the restart, both tabs show "Connected (protocol 2)" again without a
+  page reload, within the reconnect backoff (1 s, 2 s, 4 s, ... capped at
+  30 s).
+- Each tab shows exactly two characters: itself and the other tab (the
+  fresh snapshot). No character is left where a guest stood before the
+  restart (no ghosts), and the old guests come back with new names on the
+  spawn area.
+- Both tabs can walk and see each other walk again.
+
+## 6. The 51st guest lands in "Plaza 2" (local)
+
+The plaza cap is 50 (`Settings::default().plaza_cap` in
+`crates/server/src/lib.rs`). There is no environment variable to lower it
+for a run, and the client does not show the plaza number, so this check uses
+the real cap and reads the server logs.
+
+**Steps**
+1. Start the server locally and keep its terminal visible. Start the client
+   and open it in one tab: that is guest 1.
+2. In that tab, open the devtools console and open 50 more connections:
+   ```js
+   window.guests = Array.from({ length: 50 }, () => new WebSocket("ws://127.0.0.1:8080/ws"));
+   ```
+3. Read the last lines of the server log within 2 minutes: the server
+   closes connections that send nothing for 120 s (`idle_timeout`).
+4. Close them with `guests.forEach((ws) => ws.close())` and read the log
+   again; then wait 60 s more.
+
+**Expected**
+- Guests 1 to 50 log `guest joined plaza=1 members=1` up to
+  `guest joined plaza=1 members=50`.
+- Guest 51 logs `opened a plaza plazas=2`, then
+  `guest joined plaza=2 members=1`.
+- The game tab shows the 49 other Plaza 1 sockets as idle characters
+  around the spawn, and never guest 51 (each plaza sees only its own
+  members).
+- On close, the log shows `guest left plaza=...` lines down to
+  `guest left plaza=2 members=0`, and 60 s later
+  `closed an empty plaza plazas=1`.
+- The logs show only counts: no names, positions or message contents.
+
+The same rule with a cap of 2 runs in CI:
+`cargo test -p lambdaria-server --test plaza fifty_first_goes_to_plaza_2`.
+
+## 7. Visual comparison
+
+Compare only what spec section 11 approves in each reference.
+
+**Steps**
+1. On staging, desktop browser at 100% zoom, take a screenshot of the plaza
+   with at least two guests, one of them walking. Take one more at night
+   (the browser's local clock between 19:30 and 05:30, or the OS clock
+   changed) and one on a phone.
+2. Compare the tiles and the layer of life with
+   `docs/superpowers/specs/assets/cena-32x32.png`, **panel "B · TUDO EM
+   32×32", the ground and objects only**. Ignore every character in that
+   image: the 16×32 ones in panel A and the 32×64 ones in panel B are not
+   the approved characters.
+3. Compare the characters with
+   `docs/superpowers/specs/assets/proporcoes-personagens.png`, **option
+   "A · Compacto" only** (the top row; ignore B and C).
+
+**Expected**
+- Tiles are 32×32 and drawn by code: grass with tufts, cobblestones with
+  volume and moss, roof tiles drawn one by one, windows with flower boxes,
+  plank doors, contact shadows next to walls, grass creeping over path
+  edges.
+- The layer of life moves: chimney smoke, butterflies, falling leaves, a
+  jumping fish, birds with shadows, cloud shadows, moving water with
+  ripples and shore foam, barrels and pots beside houses; at night, lamp
+  and window light.
+- Characters match option A: about 22×28 px, within one tile, round head,
+  dot eyes with a highlight, blush, dark outline, top light, a 4-step walk
+  with a bob, varied hair, skin tones, caps, glasses and beards, and the
+  name above each player.
+- Fail if any character is taller than one tile, has irises or a drawn
+  mouth, or looks like an upscaled 16 px sprite.
+
+## 8. Protocol
+
+### 8a. `/health` (staging)
+
+**Steps**
+1. `curl https://api-staging.lambdaria.dev/health`
+
+**Expected**
+- `{"protocol":2,"status":"ok","version":"0.1.0"}` (the version follows the
+  server crate). The staging status line reads "Connected (protocol 2)".
+
+### 8b. An open protocol-1 tab asks for a reload (local)
+
+Staging has run protocol 2 since #21, so the v1 to v2 deploy is replayed
+locally with the last protocol-1 commit, `e17b6f6`, in the same order as the
+real deploy: server first, then client (`docs/deploy.md`).
+
+**Steps**
+1. Check out the old build next to the current one:
+   `git worktree add ../lambdaria-v1 e17b6f6`
+2. In `../lambdaria-v1`, run `cargo run -p lambdaria-server` and
+   `cd crates/client && trunk serve`. Open http://127.0.0.1:8081: it shows
+   "Connected (protocol 1)". Keep this tab open.
+3. Deploy the server: stop the v1 server (Ctrl-C) and, in the current
+   checkout, run `cargo run -p lambdaria-server`.
+4. Watch the open v1 tab for up to 30 s (its reconnect backoff).
+5. Deploy the client: stop the v1 `trunk serve`, run `trunk serve` in the
+   current checkout's `crates/client`, and reload the tab.
+6. Clean up: `git worktree remove ../lambdaria-v1`.
+
+**Expected**
+- After step 3 the tab shows "Offline. Retrying…", then, once it
+  reconnects, **"The game was updated. Please reload the page."** (in
+  Portuguese: "O jogo foi atualizado. Recarregue a página."; key
+  `status-must-reload`), and it stops retrying.
+- After the reload in step 5 the tab shows "Connected (protocol 2)" and
+  the plaza.
+
+The server side of this is also covered in CI by
+`m0_tab_is_told_to_reload` in `crates/server/tests/ws.rs`.
