@@ -1,0 +1,12 @@
+# Book ch. 14.3 (Cargo workspaces): one Cargo.lock and one target/ directory
+# shared by every crate listed under `members`.
+[workspace]
+resolver = "3"
+members = ["crates/shared", "crates/server", "crates/client"]
+
+# Values that member crates inherit with `field.workspace = true`.
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/e-manuelb/lambdaria"
