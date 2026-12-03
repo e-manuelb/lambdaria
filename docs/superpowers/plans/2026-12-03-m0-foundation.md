@@ -13,7 +13,7 @@
 - Rust (edition 2024, stable) and serde/serde_json.
 - Server: axum (with `ws`), tokio, tracing.
 - Client: leptos (CSR), web-sys/gloo for WebSocket and canvas, fluent-bundle, trunk.
-- Tooling: GitHub Actions, Docker, Caddy, Cloudflare Pages.
+- Tooling: GitHub Actions, Docker, Caddy, Cloudflare Workers (static assets) via `wrangler`.
 - Pin the latest stable version of each crate in `Cargo.toml` at implementation time.
 
 **Spec:** `docs/superpowers/specs/2026-12-03-lambdaria-design.md` (sections 4, 10, 12, 13 and 15)
@@ -207,11 +207,12 @@
   - `crates/server/Dockerfile` (multi-stage: build with `rust:<stable>` and run on `debian:stable-slim` as a non-root user). The target is **`linux/arm64`**: the staging server is an OCI Ampere A1 VM (spec 12.5);
   - `deploy/staging/compose.yml` (services `server` and `caddy`);
   - `deploy/staging/Caddyfile` (`api-staging.lambdaria.dev` reverse-proxies `server:8080`);
+  - `crates/client/wrangler.toml` (the static-assets Worker `lambdaria-staging`);
   - `.github/workflows/deploy-staging.yml`.
 - Create: `docs/deploy.md`. It covers:
   - the secret names the owner must create;
   - the DNS records:
-    - `staging.lambdaria.dev` → Pages;
+    - `staging.lambdaria.dev` → the Worker `lambdaria-staging` (custom domain, already attached);
     - `api-staging.lambdaria.dev` → the server VM (`STAGING_SSH_HOST`), proxied;
   - how to roll back by redeploying the previous image tag.
 
@@ -220,7 +221,7 @@
   - GitHub secrets, by name only: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `STAGING_SSH_HOST`, `STAGING_SSH_USER`, `STAGING_SSH_KEY`.
   - Build env `LAMBDARIA_WS_URL=wss://api-staging.lambdaria.dev/ws` for the client.
 - Produces: on every merge to `main`, two things deploy:
-  - the client to Cloudflare Pages project `lambdaria-staging`;
+  - the client to the existing static-assets Worker `lambdaria-staging`, with `wrangler deploy` and a `crates/client/wrangler.toml` (`name = "lambdaria-staging"`, `[assets] directory` = the Trunk `dist`, `workers_dev = false`, `preview_urls = false`). The token has Workers Scripts Edit for this;
   - the server image, `linux/arm64`, built on a `ubuntu-24.04-arm` runner and tagged with the commit SHA, to the server VM: SSH as `deploy` into `/opt/lambdaria` and run `docker compose pull && docker compose up -d`.
 
 - [ ] **Step 1: Verify the image locally.** Run `docker build --platform linux/arm64 -f crates/server/Dockerfile .` and then run it. Expected: `curl localhost:8080/health` returns `"status":"ok"`.
@@ -228,4 +229,4 @@
 - [ ] **Step 3: Verify after the owner sets up the secrets and DNS.**
   - `curl https://api-staging.lambdaria.dev/health` returns 200.
   - Opening `https://staging.lambdaria.dev` shows "Conectado (protocolo 1)".
-- [ ] **Step 4: Commit.** `git commit -m "ci: staging deploy to Cloudflare Pages and the OCI server"`
+- [ ] **Step 4: Commit.** `git commit -m "ci: staging deploy to Cloudflare Workers and the OCI server"`
