@@ -10,6 +10,9 @@
 //!    `TileKey`: everything the picture depends on.
 //! 2. `draw` paints that key. Two positions with the same key look the same,
 //!    so the cache draws each key once.
+//! 3. `draw_extras` adds what does not fit in one tile, once, over the whole
+//!    map: chimneys rising above their roofs, and barrels and pots beside
+//!    the houses.
 
 use lambdaria_shared::map::{Map, Tile, TilePos};
 
@@ -68,8 +71,6 @@ pub struct TileKey {
     pub odd_row: bool,
     /// A front wall tile that shows a window with a flower box.
     pub window: bool,
-    /// A roof tile on the top edge that carries a chimney.
-    pub chimney: bool,
     pub near: Neighbors,
 }
 
@@ -166,12 +167,6 @@ pub fn key_at(map: &Map, pos: TilePos) -> Option<TileKey> {
     let next_to_door = matches!(near.left, Some(Tile::Door | Tile::ArenaGate))
         || matches!(near.right, Some(Tile::Door | Tile::ArenaGate));
     let window = front_wall && !next_to_door && pos.x % 2 == 1;
-    // One chimney per house: on the top edge of the roof, second tile from
-    // the right end.
-    let chimney = tile == Tile::Roof
-        && near.up != Some(Tile::Roof)
-        && near.right == Some(Tile::Roof)
-        && neighbor(map, pos, 2, 0) != Some(Tile::Roof);
     Some(TileKey {
         tile,
         floor,
@@ -179,9 +174,110 @@ pub fn key_at(map: &Map, pos: TilePos) -> Option<TileKey> {
         odd_col: pos.x % 2 == 1,
         odd_row: pos.y % 2 == 1,
         window,
-        chimney,
         near,
     })
+}
+
+/// Whether the roof tile at `pos` carries its house's chimney: one per
+/// house, on the top edge of the roof, second tile from the right end.
+pub fn has_chimney(map: &Map, pos: TilePos) -> bool {
+    map.tile(pos) == Some(Tile::Roof)
+        && neighbor(map, pos, 0, -1) != Some(Tile::Roof)
+        && neighbor(map, pos, 1, 0) == Some(Tile::Roof)
+        && neighbor(map, pos, 2, 0) != Some(Tile::Roof)
+}
+
+/// A small static decoration on the grass in front of a house.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Decor {
+    Barrel,
+    /// A clay pot with a flowering plant.
+    Pot,
+}
+
+/// The decoration at `pos`, if any: on some grass right below a house wall,
+/// as in the reference's `enfeite(...)`.
+pub fn decor_at(map: &Map, pos: TilePos) -> Option<Decor> {
+    let grass = is_grass(map.tile(pos));
+    let below_wall = is_wall_like(neighbor(map, pos, 0, -1));
+    if !(grass && below_wall) {
+        return None;
+    }
+    let q = hash01(i32::from(pos.x), i32::from(pos.y), 61);
+    if q > 0.75 {
+        Some(Decor::Barrel)
+    } else if q > 0.45 {
+        Some(Decor::Pot)
+    } else {
+        None
+    }
+}
+
+/// Draws what spills over tile edges, over a map already drawn tile by
+/// tile: the chimneys, which rise above their roof into the tile above, and
+/// the barrels and pots. Coordinates are art pixels on the whole map.
+pub fn draw_extras<P: Paint>(out: &mut P, map: &Map, pal: &Palette) {
+    for y in 0..map.height() {
+        for x in 0..map.width() {
+            let pos = TilePos { x, y };
+            let origin = (i32::from(x) * TILE_PX, i32::from(y) * TILE_PX);
+            let mut at = At { out, origin };
+            if has_chimney(map, pos) {
+                at.chimney(pal);
+            }
+            match decor_at(map, pos) {
+                Some(Decor::Barrel) => at.barrel(pal),
+                Some(Decor::Pot) => at.pot(pal),
+                None => {}
+            }
+        }
+    }
+}
+
+/// Draws at a tile's corner on the whole map, without clipping, in the
+/// 16-pixel grid of the reference (one unit is 2 × 2 art pixels).
+struct At<'a, P: Paint> {
+    out: &'a mut P,
+    origin: (i32, i32),
+}
+
+impl<P: Paint> At<'_, P> {
+    fn r(&mut self, x: i32, y: i32, w: i32, h: i32, c: Rgba) {
+        let (ox, oy) = self.origin;
+        self.out.fill_rect(ox + 2 * x, oy + 2 * y, 2 * w, 2 * h, c);
+    }
+
+    /// The brick chimney of `chamine(...)`: it stands on the roof's top
+    /// edge and rises ten art pixels above it. Smoke comes out of its top
+    /// (see `life.rs`).
+    fn chimney(&mut self, pal: &Palette) {
+        let d = pal.detail;
+        self.r(9, -4, 5, 8, d.chimney);
+        self.r(10, -4, 3, 7, d.chimney_lit);
+        self.r(8, -5, 7, 2, d.chimney_cap);
+        self.r(10, -1, 3, 1, d.chimney);
+    }
+
+    fn barrel(&mut self, pal: &Palette) {
+        let d = pal.detail;
+        self.r(3, 4, 7, 9, d.barrel_dark);
+        self.r(4, 4, 5, 9, pal.wood);
+        self.r(4, 6, 5, 1, d.barrel_hoop);
+        self.r(4, 10, 5, 1, d.barrel_hoop);
+        self.r(5, 5, 1, 7, d.barrel_lit);
+        self.r(4, 3, 5, 1, d.barrel_lid);
+    }
+
+    fn pot(&mut self, pal: &Palette) {
+        let d = pal.detail;
+        self.r(9, 7, 5, 5, d.pot);
+        self.r(10, 7, 3, 4, d.pot_lit);
+        self.r(8, 6, 7, 1, d.pot_rim);
+        self.r(10, 3, 1, 3, d.stem);
+        self.r(12, 2, 1, 4, d.leaf);
+        self.r(9, 4, 1, 2, d.leaf);
+        self.r(11, 1, 2, 2, d.petal_red);
+    }
 }
 
 /// Draws `key` into a 32 × 32 square at the origin of `out`.
@@ -445,40 +541,24 @@ impl<'a, P: Paint> Brush<'a, P> {
         }
     }
 
-    /// Water with still ripples (they move in Task 8) and a dark rim with
-    /// foam along the shore.
+    /// Still water with a dark rim along the shore. The ripples, the foam
+    /// and the sparkles move, so the layer of life draws them every frame
+    /// (`life::draw_water`).
     fn water(&mut self, pal: &Palette) {
         let a = pal.region.water;
         self.r(0, 0, 16, 16, a);
-        for i in 0..3 {
-            let x = (Self::pick(self.h(0, 0, i), 16) + i * 5) % 16;
-            let y = 3 + i * 5;
-            self.r(x, y, 3.min(16 - x), 1, a.shade(0.24));
-            self.r((x + 3) % 16, y + 1, 2, 1, a.shade(-0.12));
-        }
         // Land is anything but water and the dock, which stands over water.
         let land = |t: Option<Tile>| matches!(t, Some(t) if t != Tile::Water && t != Tile::Dock);
-        let (rim, foam) = (a.shade(-0.32), a.shade(0.62));
+        let rim = a.shade(-0.32);
         let near = self.key.near;
         if land(near.up) {
             self.r(0, 0, 16, 2, rim);
-            self.r(0, 2, 16, 1, foam);
-            for i in (0..16).step_by(3) {
-                if self.h(i, 0, 2) > 0.5 {
-                    self.r(i, 3, 1, 1, foam);
-                }
-            }
         }
         if land(near.left) {
             self.r(0, 0, 2, 16, rim);
-            self.r(2, 0, 1, 16, foam);
         }
         if land(near.right) {
             self.r(14, 0, 2, 16, rim);
-            self.r(13, 0, 1, 16, foam);
-        }
-        if land(near.down) {
-            self.r(0, 15, 16, 1, foam);
         }
     }
 
@@ -581,7 +661,8 @@ impl<'a, P: Paint> Brush<'a, P> {
     }
 
     /// Roof tiles drawn one by one in staggered rows, with an eave shadow at
-    /// the edges and, on some top-edge tiles, a chimney.
+    /// the edges. The chimney is drawn over the map later (`draw_extras`),
+    /// so it can rise above the roof.
     fn roof(&mut self, pal: &Palette) {
         let a = pal.region.roof;
         let near = self.key.near;
@@ -625,13 +706,6 @@ impl<'a, P: Paint> Brush<'a, P> {
         if outside(near.down) {
             let over_wall = is_wall_like(near.down);
             self.r(0, 14, 16, 2, if over_wall { dark } else { pal.ink });
-        }
-        if self.key.chimney {
-            let d = pal.detail;
-            self.r(9, 1, 5, 8, d.chimney);
-            self.r(10, 1, 3, 7, d.chimney_lit);
-            self.r(8, 0, 7, 2, d.chimney_cap);
-            self.r(10, 4, 3, 1, d.chimney);
         }
     }
 
@@ -873,7 +947,6 @@ mod tests {
         let keys = plaza_keys();
         assert!(keys.iter().any(|k| k.window), "a front wall with a window");
         assert!(keys.iter().any(|k| k.tile == Tile::Door));
-        assert!(keys.iter().any(|k| k.chimney), "a roof with a chimney");
         // Contact shadow: a walkable tile right under a wall.
         assert!(keys.iter().any(|k| k.tile.walkable() && is_tall(k.near.up)));
     }
@@ -907,6 +980,60 @@ mod tests {
         // Floors stand on themselves.
         let spawn = key_at(map, map.spawn()).expect("spawn is on the map");
         assert_eq!(spawn.floor, spawn.tile);
+    }
+
+    #[test]
+    fn chimneys_rise_above_their_roof() {
+        let map = plaza();
+        let pal = Palette::plaza();
+        let mut chimneys = 0;
+        for y in 0..map.height() {
+            for x in 0..map.width() {
+                let pos = TilePos { x, y };
+                if !has_chimney(map, pos) {
+                    continue;
+                }
+                chimneys += 1;
+                // The tile above is open sky over the roof, not more roof.
+                assert_ne!(neighbor(map, pos, 0, -1), Some(Tile::Roof));
+                let mut rec = Recorder::default();
+                At {
+                    out: &mut rec,
+                    origin: (0, 0),
+                }
+                .chimney(&pal);
+                let top = rec.rects.iter().map(|r| r.y).min().expect("drawn");
+                assert_eq!(top, -10, "ten art pixels above the roof edge");
+            }
+        }
+        assert_eq!(chimneys, 3, "one per house");
+    }
+
+    #[test]
+    fn barrels_and_pots_stand_by_the_houses() {
+        let map = plaza();
+        let mut found = Vec::new();
+        for y in 0..map.height() {
+            for x in 0..map.width() {
+                let pos = TilePos { x, y };
+                if let Some(d) = decor_at(map, pos) {
+                    assert!(is_grass(map.tile(pos)));
+                    assert!(is_wall_like(neighbor(map, pos, 0, -1)), "{pos:?}");
+                    found.push(d);
+                }
+            }
+        }
+        assert!(found.contains(&Decor::Barrel));
+        assert!(found.contains(&Decor::Pot));
+        // Drawn into the map once: all inside the map.
+        let mut rec = Recorder::default();
+        draw_extras(&mut rec, map, &Palette::plaza());
+        let (w, h) = (i32::from(map.width()) * 32, i32::from(map.height()) * 32);
+        assert!(
+            rec.rects
+                .iter()
+                .all(|r| r.x >= 0 && r.y >= 0 && r.x + r.w <= w && r.y + r.h <= h)
+        );
     }
 
     #[test]

@@ -10,6 +10,12 @@ use super::color::Rgba;
 // drawing code runs on the canvas (see `cache.rs`) and in plain unit tests.
 pub trait Paint {
     fn fill_rect(&mut self, x: i32, y: i32, w: i32, h: i32, color: Rgba);
+
+    /// The opacity of everything drawn next, `0.0..=1.0`, on top of each
+    /// colour's own. Surfaces that cannot fade ignore it.
+    // Book ch. 10 (default implementations): a surface that has nothing to
+    // do here, like the test `Recorder`, need not write this method.
+    fn set_alpha(&mut self, _alpha: f64) {}
 }
 
 /// One filled rectangle, in art pixels. Only the tests need it.
