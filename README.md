@@ -8,10 +8,11 @@
 
 ## What it is
 
-Lambdaria is an open-source browser RPG for learning programming. Masters on
-islands teach lessons, and players study together, chat and face each other in
-quiz duels. The server, the shared game rules and the browser client (compiled
-to WebAssembly) are all written in Rust, and the code is meant to be read as
+Lambdaria is an open-source browser RPG for learning programming. When it is
+built, masters on islands will teach lessons, and players will study together,
+chat and face each other in quiz duels. The server, the shared code (the
+protocol today, the game rules later) and the browser client (compiled to
+WebAssembly) are all written in Rust, and the code is meant to be read as
 study material.
 
 ## Status
@@ -35,7 +36,8 @@ screenshots. Their labels are in Portuguese, the language they were drawn in.
 
 ![Concept art: a village island with houses, a crop field, a path and players](docs/images/concept-scene.png)
 
-*Concept: an island scene, drawn by code in 32×32 tiles.*
+*Concept: an island scene, drawn by code in 32×32 tiles (characters not
+final).*
 
 ![Concept art: the world map, with a shared core island and one archipelago per language](docs/images/concept-world-map.png)
 
@@ -49,7 +51,8 @@ None of these exist yet; they are **planned** in the
 delivered plan by plan ([roadmap](docs/superpowers/plans/2026-12-03-roadmap.md)).
 
 - **A shared world** (planned): a lobby plaza, islands with masters who teach,
-  click-to-move with path finding, and boat trips between archipelagos
+  click-to-move with path finding, and boat trips from the core to each
+  archipelago
   (spec section 6).
 - **Tracks** (planned): a shared core (HTTP, data, Git, architecture,
   algorithms and more) plus one track per language: Java, Kotlin, Rust, Go,
@@ -66,7 +69,7 @@ You need [rustup](https://rustup.rs). The pinned toolchain in
 target, the first time you run `cargo`.
 
 ```sh
-cargo run -p lambdaria-server   # the server, on http://127.0.0.1:8080
+cargo run -p lambdaria-server   # listens on 0.0.0.0:8080 (all interfaces)
 curl http://127.0.0.1:8080/health
 ```
 
@@ -74,11 +77,13 @@ In a second terminal, run the client with [Trunk](https://trunkrs.dev). It
 connects to the local server by default:
 
 ```sh
-cargo install --locked trunk
+cargo install --locked trunk --version 0.22.2
 cd crates/client && trunk serve   # then open http://127.0.0.1:8081
 ```
 
-Run the same checks as CI before opening a pull request:
+Run the main checks CI runs before opening a pull request (CI also runs
+clippy for the client on `wasm32-unknown-unknown`, the shared crate purity
+check and a release build of the client; see `.github/workflows/ci.yml`):
 
 ```sh
 cargo fmt --check
@@ -91,7 +96,7 @@ cargo test --workspace
 | Piece | Path | What it is | Decision |
 |---|---|---|---|
 | Shared | `crates/shared` | Protocol types used by both sides; game rules and path finding are planned | [ADR 001](docs/adr/001-cargo-workspace-three-crates.md), [ADR 002](docs/adr/002-json-envelope-protocol.md) |
-| Server | `crates/server` | Axum and Tokio: `/health` and the WebSocket; the judge of every result | [ADR 002](docs/adr/002-json-envelope-protocol.md), [ADR 005](docs/adr/005-oci-arm64-server.md) |
+| Server | `crates/server` | Axum and Tokio: `/health` and the WebSocket; designed to judge every result | [ADR 002](docs/adr/002-json-envelope-protocol.md), [ADR 005](docs/adr/005-oci-arm64-server.md) |
 | Client | `crates/client` | Leptos and a canvas, compiled to WebAssembly with Trunk | [ADR 008](docs/adr/008-web-first-leptos-client.md), [ADR 007](docs/adr/007-static-assets-worker-client.md) |
 | Content | `content/` | Lessons under CC BY-SA 4.0 (files planned); assessment lives in a private repository | [ADR 003](docs/adr/003-content-in-git-imported-to-postgres.md), [ADR 004](docs/adr/004-assessment-in-private-repo.md) |
 | Deploy | `deploy/staging`, `.github/workflows` | Staging on an ARM64 VM behind Cloudflare, client on a static-assets Worker | [ADR 005](docs/adr/005-oci-arm64-server.md), [ADR 006](docs/adr/006-cloudflare-only-ingress.md), [ADR 007](docs/adr/007-static-assets-worker-client.md) |
