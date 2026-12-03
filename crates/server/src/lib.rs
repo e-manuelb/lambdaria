@@ -39,7 +39,8 @@ pub struct Settings {
     /// server closes it.
     pub over_limit_close_after: Duration,
     /// A connection that sends nothing for this long is closed. The client
-    /// pings every 20 s, so only a dead or stuck connection gets here.
+    /// pings every 20 s; browsers run the timers of a long-hidden tab only
+    /// once a minute, so the limit leaves room for that.
     pub idle_timeout: Duration,
     /// How long one write to a client may take before the connection is
     /// given up.
@@ -54,7 +55,7 @@ impl Default for Settings {
             outbox: 64,
             moves_per_second: 10,
             over_limit_close_after: Duration::from_secs(5),
-            idle_timeout: Duration::from_secs(60),
+            idle_timeout: Duration::from_secs(120),
             write_timeout: Duration::from_secs(10),
         }
     }

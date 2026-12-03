@@ -36,9 +36,11 @@ per connection (section 12.3).
   counted. A connection that keeps being dropped for 5 s, with no calm second
   in between, is closed with **1008 (policy violation)**, the standard code
   for "this client broke the rules".
-- **Timeouts:** a connection that sends no frame for 60 s is closed with
-  **1001 (going away)**. The client pings every 20 s, so only a dead or
-  stuck connection gets there. Only frames from the client reset this
+- **Timeouts:** a connection that sends no frame for 120 s is closed with
+  **1001 (going away)**. The client pings every 20 s. Browsers run the
+  timers of a tab hidden for a while only once a minute (Chrome's intensive
+  throttling), so 120 s keeps background tabs connected while a dead or
+  stuck connection still goes. Only frames from the client reset this
   deadline; messages from the room don't, so a silent guest is closed even
   in a busy plaza and stops counting toward the cap. A write that takes
   over 10 s gives the connection up.

@@ -43,8 +43,8 @@ sees.
 - **Rule:** names shown to others come only from this list until accounts
   exist (M2). The server never accepts a name from a client in M1.
 - **Rule:** a new animal must be spelled the same in Portuguese and
-  English, be safe to show to anyone, and have no slang meaning in either
-  language. "Piranha" was taken out for that: in Brazilian Portuguese it is
+  English, be safe to show to anyone, and have no offensive or vulgar
+  slang meaning in either language. "Piranha" was taken out for that: in Brazilian Portuguese it is
   also an insult.
 - Accounts in M2 replace these names with the display name chosen at
   first login (spec 8.1); guests keep this scheme.

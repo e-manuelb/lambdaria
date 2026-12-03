@@ -128,9 +128,11 @@ impl Rooms {
     }
 
     /// Counts a guest out, and schedules an empty plaza above #1 to close.
-    fn leave(self: &Arc<Self>, n: u32) {
+    /// The plaza is found by its inbox, not its number: a number can be
+    /// reused by a newer plaza after an old one is forgotten.
+    fn leave(self: &Arc<Self>, n: u32, inbox: &mpsc::UnboundedSender<Command>) {
         let mut plazas = self.plazas.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(plaza_room) = plazas.iter_mut().find(|p| p.n == n) else {
+        let Some(plaza_room) = plazas.iter_mut().find(|p| p.inbox.same_channel(inbox)) else {
             return;
         };
         plaza_room.members = plaza_room.members.saturating_sub(1);
@@ -184,7 +186,7 @@ impl Membership {
 impl Drop for Membership {
     fn drop(&mut self) {
         let _ = self.inbox.send(Command::Leave { id: self.id });
-        self.rooms.leave(self.room_n);
+        self.rooms.leave(self.room_n, &self.inbox);
     }
 }
 

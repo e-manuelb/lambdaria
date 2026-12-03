@@ -299,7 +299,7 @@ async fn rate_limit_drops_then_closes() {
         }
     }
     assert!(
-        (10..=20).contains(&answered),
+        (10..=15).contains(&answered),
         "the bucket lets 10 through, plus what refills while the burst is sent; got {answered}"
     );
 
@@ -422,6 +422,9 @@ async fn slow_client_is_dropped_not_blocking() {
 async fn idle_connection_is_closed() {
     let settings = Settings {
         idle_timeout: Duration::from_millis(200),
+        // `a` walks faster than the real limit; a dropped move would leave
+        // the room quiet and let `b` idle out for the wrong reason.
+        moves_per_second: 1_000_000,
         ..Settings::default()
     };
     let addr = spawn_server(settings).await;
