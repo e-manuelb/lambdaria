@@ -83,7 +83,7 @@ impl Rooms {
 
     /// Puts a new guest in the first plaza with room, opening one if all
     /// are full. The room sends `Welcome` through the returned outbox.
-    // Book ch. 15 (Arc): `self: &Arc<Self>` lets the membership keep its
+    // Book ch. 16 (Arc): `self: &Arc<Self>` lets the membership keep its
     // own handle on the directory, to leave when it is dropped.
     pub fn join(self: &Arc<Self>) -> Membership {
         let id = PlayerId(self.next_id.fetch_add(1, Ordering::Relaxed));

@@ -50,7 +50,7 @@ pub fn run(content_dir: &Path, quiz_dir: &Path) -> Report {
             report.warnings.extend(checked.warnings);
         }
         (content, quiz) => {
-            // Book ch. 18 (patterns): `if let Err(..)` takes the error list
+            // Book ch. 6.3 (`if let`): `if let Err(..)` takes the error list
             // out of whichever `Result` failed, and ignores an `Ok`.
             if let Err(errors) = content {
                 report.errors.extend(errors);
@@ -265,7 +265,7 @@ fn check_master(
             .iter()
             .find(|meta| meta.index == chapter)
             .and_then(|meta| meta.bound);
-        // Book ch. 18 (patterns): a let chain. `if let Some(track) = bound`
+        // Book ch. 6.3 (`if let` chains): `if let Some(track) = bound`
         // binds `track` only when there is one, and `&&` adds a plain
         // condition that can already use it (Rust 2024 edition).
         if let Some(track) = bound
@@ -330,7 +330,7 @@ fn check_slots(master: &Master, quiz: &QuizMaster, report: &mut Report) {
             .map(|(_, quiz_role)| *quiz_role)
             .collect();
         let line = meta.key_line("slot", slot);
-        // Book ch. 18 (patterns): slice patterns match on how many items
+        // Book ch. 19 (patterns): slice patterns match on how many items
         // `found` has: none, exactly one, or more.
         match found.as_slice() {
             [] => report.error(

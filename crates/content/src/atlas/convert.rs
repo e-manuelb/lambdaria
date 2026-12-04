@@ -431,7 +431,7 @@ fn convert_chapter(
         kv(&mut files.meta, "lang", &toml_str(tipo));
         files.lessons_push(|_| format!("\n## {name}\n\n"));
 
-        // Book ch. 6 (enums) and ch. 18 (patterns): one arm per role; each
+        // Book ch. 6 (enums) and ch. 19 (patterns): one arm per role; each
         // arm binds only the fields its role has.
         match file {
             Arquivo::Ideia {

@@ -1,0 +1,452 @@
+# Glossary (PT → EN)
+
+The words that recur in Lambdaria's lessons and how each one is said in
+English. Use it with the [translation guide](TRANSLATING.md): the same PT term
+gets the same EN term in every master, so a player who learned a word in one
+island meets the same word in the next.
+
+- **Sources.** The recurring terms come from the 100 most frequent technical
+  nouns in the PT lessons (`content/**/pt.md`, stopwords and code keywords
+  left out) and from the 381 technique names, guided by their reviewed
+  English ids in
+  [`crates/content/data/atlas-ids.toml`](../crates/content/data/atlas-ids.toml).
+  The island and track names come from
+  [`crates/content/data/atlas-islands.toml`](../crates/content/data/atlas-islands.toml)
+  and spec 7.1; the NPC names from the `npc` field of every lesson.
+- **Order.** Each section is alphabetical by its PT column.
+- **Checked by a script.** Every island and track name and every NPC
+  honorific, epithet and qualifier used in `content/` must have a row here.
+  QA runs `tools/content/glossary-coverage.sh` on every content PR; it fails
+  and lists what is missing. A new NPC or island adds its row in the same PR.
+- **Context wins.** Where a PT word has two meanings (`pedido`: request or
+  order), the Notes column says which EN word goes where. Follow the meaning,
+  not the word.
+- **Changing a term** changes it everywhere it was already translated, in the
+  same PR, so the content never mixes two EN words for one idea.
+
+## Game terms
+
+| PT | EN | Notes |
+|---|---|---|
+| armadilha | trap | a slot in the lesson; its code lives in `lambdaria-quiz` |
+| ataque | attack | a boss attack |
+| capítulo | chapter | |
+| chefe | boss | |
+| dica | hint | |
+| duelo | duel | |
+| fase 2 | phase 2 | |
+| ilha | island | |
+| incidente | incident | a slot in the lesson, like a trap |
+| mestre, mestra | master | the NPC who teaches a master's chapters |
+| novato, novata | newcomer | how masters greet the player |
+| núcleo comum | shared core | the track every player shares |
+| pergunta | question | |
+| ponto extra | extra point | the closing tail of a chapter text |
+| resumo | summary | the bullet list under a chapter title |
+| saída | output | the `output` block of an example |
+| técnica | technique | a master's named lesson; see [Technique names](#technique-names) |
+| trilha | track | a language track (`java`, `kotlin`, ...) |
+
+## Islands and tracks
+
+| PT | EN | Id |
+|---|---|---|
+| Algoritmos | Algorithms | `core/algorithms` |
+| Arquitetura | Architecture | `core/architecture` |
+| Carreira | Career | `core/career` |
+| Dados | Data | `core/data` |
+| Design de Sistemas | System Design | `core/system-design` |
+| Entrega | Delivery | `core/delivery` |
+| Escala e Observabilidade | Scale & Observability | `core/scale-observability` |
+| Fintech | Fintech | `core/fintech` |
+| HTTP e Segurança | HTTP & Security | `core/http-security` |
+| IA | AI | `core/ai` |
+| Java | Java | `java` (track) |
+| JVM | JVM | `java/jvm` |
+| Núcleo comum | Shared core | `core` (track) |
+| Redes | Networking | `core/networking` |
+| Spring | Spring | `java/spring` |
+
+The EN names are those of spec 7.1 and 7.2. An island's `en.toml` uses
+exactly the EN name in this table.
+
+## NPC names
+
+An NPC name is an honorific or trade, a personal name, and sometimes an
+epithet: `Seu Bento Estiva`, `Engenheira Odília Antena`,
+`Dona Receita, a Cozinheira`.
+
+- **Personal names are kept as they are,** accents included: `Bento Estiva`,
+  `Odília Antena`, `Akemi`. This includes the one-word nicknames that work as
+  surnames (`Estiva`, `Balança`, `Válvula`): they are part of the name, so
+  `Seu Joaquim Balança` becomes `Mr. Joaquim Balança`.
+- **Honorifics and trades are translated** with the table below. In EN they
+  are capitalized like a title: `Engineer Odília Antena`.
+- **Epithets and qualifiers are translated:** the part after a comma
+  (`, a Cozinheira`) and a closing `do`/`da`/`dos`/`das` phrase
+  (`do Bonsai`).
+- The PT name stays in the master's `pt.md`; the EN name goes in its `en.md`
+  `npc` field. Career's NPCs already have English names in both languages.
+
+### Honorifics and trades
+
+| PT | EN | Notes |
+|---|---|---|
+| Agrimensora | Surveyor | |
+| Almoxarife | Storekeeper | |
+| Alquimista | Alchemist | |
+| Apicultora | Beekeeper | |
+| Arauto | Herald | |
+| Árbitra | Referee | |
+| Arqueira | Archer | |
+| Arquiteta | Architect | |
+| Arquivista | Archivist | |
+| Astrônomo | Astronomer | |
+| Calculista | Structural Engineer | the engineer who sizes beams and loads |
+| Capitã | Captain | |
+| Carroceiro | Carter | |
+| Cartógrafo | Cartographer | |
+| Celeireiro | Granary Keeper | |
+| Cesteira | Basket Weaver | |
+| Chanceler | Chancellor | |
+| Conselheira | Counselor | |
+| Construtor de Pontes | Bridge Builder | |
+| Copista | Copyist | |
+| Coveiro | Gravedigger | |
+| Cronometrista | Timekeeper | |
+| Despachante | Dispatcher | |
+| Despenseiro | Pantry Keeper | |
+| Doceira | Confectioner | |
+| Dona | Ms. | a respectful "Mrs." before a first name; used by 14 NPCs |
+| Dra. | Dr. | |
+| Embaixador | Ambassador | |
+| Engenheira | Engineer | |
+| Enxertador | Grafter | |
+| Escriba | Scribe | |
+| Escrivão | Clerk | |
+| Escrutinadora | Scrutineer | the one who counts the votes |
+| Estafeta | Courier | |
+| Fichária | Card Indexer | keeper of the index cards |
+| Fiscal | Inspector | |
+| Floricultora | Florist | |
+| Frei | Friar | |
+| Guardiã | Guardian | |
+| Horteloa | Vegetable Gardener | not `Gardener`, which is `Jardineira` |
+| Intérprete | Interpreter | |
+| Jardineira | Gardener | |
+| Lanterneiro | Lamplighter | |
+| Leiturista | Meter Reader | |
+| Lenhador | Woodcutter | |
+| Mago | Mage | |
+| Mestra | Master | as `Mestre`: the game's word for a teacher NPC |
+| Mestra de Armas | Master-at-Arms | |
+| Mestre | Master | |
+| Mestre de Obras | Foreman | |
+| Mestre-de-Cais | Harbormaster | |
+| Moleiro | Miller | |
+| Notária | Notary | |
+| Oleiro | Potter | |
+| Ourives | Goldsmith | |
+| Pescadora | Fisher | |
+| Piloto | Pilot | a harbor pilot |
+| Plantonista | Duty Officer | the one on call |
+| Pregoeiro | Crier | a town crier |
+| Relojoeira | Watchmaker | |
+| Selador | Sealer | |
+| Sensei | Sensei | already the term in both languages |
+| Sentinela | Sentinel | |
+| Seu | Mr. | an informal, respectful "Mister"; used by 17 NPCs |
+| Sinaleiro | Signalman | |
+| Síndico | Building Manager | |
+| Sorveteira | Ice-Cream Maker | |
+| Técnico | Technician | |
+| Tesoureiro | Treasurer | |
+| Urbanista | Urban Planner | |
+| Vidente | Seer | |
+| Vindimadora | Grape Picker | |
+| Viveirista | Nursery Keeper | a plant nursery |
+| Zelador | Caretaker | |
+
+### Epithets and qualifiers
+
+| PT | EN | Used in |
+|---|---|---|
+| a Cozinheira | the Cook | Dona Receita, a Cozinheira |
+| a Maga do Meio | the Mage of the Middle | Bissecta, a Maga do Meio |
+| das Lombadas | of the Book Spines | Guardiã Clotilde das Lombadas |
+| das Sacas | of the Sacks | Dona Firmina das Sacas |
+| do Almoxarifado | of the Storeroom | Seu Tomé do Almoxarifado |
+| do Bonsai | of the Bonsai | Kenji do Bonsai |
+| do Novelo | of the Yarn | Midori do Novelo |
+| do Placar | of the Scoreboard | Sensei Akemi do Placar |
+| Guardião dos Tatames | Guardian of the Tatami | Haruki, Guardião dos Tatames |
+| o Bibliotecário dos Tipos | the Librarian of Types | Tomás, o Bibliotecário dos Tipos |
+
+### NPCs without an honorific
+
+These names start with the personal name, so only their epithet or
+qualifier (above) is translated.
+
+| PT | EN | Notes |
+|---|---|---|
+| Amara Nwosu | Amara Nwosu | Career: English in the Atlas |
+| Bissecta | Bissecta | |
+| Camille Moreau | Camille Moreau | Career |
+| Fiona MacLeod | Fiona MacLeod | Career |
+| Haruki | Haruki | |
+| Henrik Dahl | Henrik Dahl | Career |
+| Inês | Inês | |
+| Kai | Kai | |
+| Kenji do Bonsai | Kenji of the Bonsai | |
+| Maggie Okafor | Maggie Okafor | Career |
+| Margot Lefèvre | Margot Lefèvre | Career |
+| Midori do Novelo | Midori of the Yarn | |
+| Nádia Barqueira | Nádia Barqueira | `Barqueira` is her nickname-surname |
+| Odete Disjuntor | Odete Disjuntor | `Disjuntor` is her nickname-surname |
+| Priya Raman | Priya Raman | Career |
+| Ruth Abernathy | Ruth Abernathy | Career |
+| Tobias Lindqvist | Tobias Lindqvist | Career |
+| Tomás | Tomás | |
+
+## Recurring technical terms
+
+The PT word as the lessons use it, its EN term, and when to pick which EN word
+if the PT word has more than one meaning.
+
+| PT | EN | Notes |
+|---|---|---|
+| acesso | access | |
+| agregado | aggregate | DDD |
+| alvo | target | |
+| aplicação | application | `app` where the PT says `app` |
+| árvore | tree | |
+| assinatura | signature | a cryptographic or method signature; a plan subscription is `subscription` |
+| balde | bucket | `token bucket` for `balde de fichas` |
+| banco, banco de dados | database | a bank is `bank` (Fintech) |
+| busca | search | `lookup` for a key lookup; `busca binária` is `binary search` |
+| cabeçalho | header | HTTP header |
+| cadeia | chain | `certificate chain` |
+| caminho | path | |
+| camada | layer | |
+| campo | field | |
+| capacidade | capacity | |
+| carga | load | `teste de carga` is `load test` |
+| chamada | call | |
+| chave | key | |
+| ciclo | cycle | |
+| classe | class | |
+| cliente | client | the software side; a person who buys is `customer` |
+| cobrança | charge | Fintech: a charge to a customer |
+| código | code | |
+| coleção | collection | |
+| coluna | column | |
+| conexão | connection | |
+| consulta | query | |
+| consumidor | consumer | |
+| contador | counter | |
+| contêiner | container | |
+| contrato | contract | |
+| cópia | copy | |
+| cota | quota | |
+| custo | cost | |
+| dados | data | |
+| dependência | dependency | |
+| desempate | tiebreaker | |
+| dinheiro | money | |
+| disco | disk | |
+| domínio | domain | |
+| efeito | effect | `side effect` for `efeito colateral` |
+| endereço | address | |
+| entidade | entity | |
+| entrada | input | `entry` for an item in a log, map or ledger |
+| erro | error | |
+| escala | scale | |
+| escrita | write | `writes` in the plural |
+| espera | wait | |
+| estado | state | |
+| estorno | reversal | Fintech: `reversal entry`; a card dispute is `chargeback` |
+| estouro | overflow | |
+| evento | event | |
+| exceção | exception | |
+| falha | failure | `fault` only in `fault tolerance` |
+| fila | queue | |
+| filtro | filter | |
+| fluxo | flow | |
+| fonte | source | |
+| fronteira | boundary | |
+| gaveta | slot | a hash table slot; literal `drawer` only in NPC lines |
+| histórico | history | |
+| ida e volta | round trip | |
+| índice | index | |
+| instância | instance | |
+| intervalo | range | a time interval is `interval` |
+| janela | window | |
+| laço | loop | |
+| latência | latency | |
+| leitura | read | `reads` in the plural |
+| limite | limit | `threshold` for an alert or similarity limit |
+| linha | line | `row` for a table or database row |
+| lista | list | |
+| livro-razão | ledger | |
+| lote | batch | |
+| mapa | map | |
+| máquina | machine | `máquina de estados` is `state machine` |
+| média | average | `mean` only next to `median` |
+| memória | memory | |
+| mensagem | message | |
+| método | method | |
+| métrica | metric | |
+| módulo | module | |
+| nível | level | |
+| objeto | object | |
+| operação | operation | |
+| ordem | order | sort order; `ordem de grandeza` is `order of magnitude` |
+| origem | origin | |
+| pacote | package | a network packet is `packet` |
+| padrão | default | a design pattern is `pattern` |
+| página | page | |
+| pagamento | payment | |
+| partição | partition | |
+| partidas dobradas | double-entry | `double-entry bookkeeping` |
+| pedido | request | an HTTP or API request; a customer's purchase is `order` |
+| perfil | profile | |
+| pico | peak | |
+| pilha | stack | |
+| plano | plan | |
+| porta | port | a network port; a building's door is `door` |
+| prazo | deadline | `estimate` when it is a project estimate |
+| produtor | producer | |
+| propriedade | property | |
+| protocolo | protocol | |
+| provedor | provider | |
+| rateio | split | Fintech: splitting an amount |
+| raiz | root | |
+| recurso | resource | |
+| rede | network | |
+| registro | record | `registry` for a service or publication registry |
+| regra | rule | |
+| relógio | clock | |
+| réplica | replica | |
+| requisição | request | |
+| resposta | response | an HTTP response; the answer to a question is `answer` |
+| retentativa, nova tentativa | retry | |
+| rota | route | |
+| saldo | balance | |
+| segredo | secret | |
+| segurança | security | |
+| senha | password | |
+| servidor | server | |
+| serviço | service | |
+| sessão | session | |
+| sobrecarga | overload | Java method overloading is `overloading` |
+| tabela | table | |
+| tamanho | size | |
+| tarefa | task | |
+| taxa | rate | a fee is `fee` |
+| teste | test | |
+| teto | ceiling | `cap` for a limit set on purpose |
+| tipo | type | |
+| tópico | topic | |
+| tráfego | traffic | |
+| transação | transaction | |
+| trava | lock | |
+| usuário | user | |
+| valor | value | an amount of money is `amount` |
+| versão | version | |
+
+## Terms that stay in English
+
+These already appear in English in the PT lessons, as the industry uses them
+(spec 7.3). Keep them as they are in both languages; do not translate them
+into PT when editing PT text either.
+
+| Term | Notes |
+|---|---|
+| backend | |
+| backoff | |
+| batch | PT also uses `lote`; both are `batch` in EN |
+| bean | Spring |
+| boleto | a Brazilian payment slip; explain it once in EN where it first appears |
+| broker | |
+| build | |
+| bytecode | |
+| cache | |
+| checkpoint | |
+| circuit breaker | |
+| cluster | |
+| commit | |
+| cookie | |
+| deadline | |
+| deploy | |
+| endpoint | |
+| fail-open | |
+| fallback | |
+| flag | |
+| flame graph | |
+| flush | |
+| framework | |
+| gateway | |
+| hash | |
+| heap | the memory area and the data structure |
+| heartbeat | |
+| lease | |
+| listener | |
+| lock | PT also uses `trava`; both are `lock` in EN |
+| log | |
+| merge | |
+| offset | |
+| outbox | |
+| pinning | virtual threads |
+| pod | |
+| polling | |
+| pool | |
+| postmortem | |
+| proxy | |
+| readiness, liveness | Kubernetes probes |
+| refresh token | |
+| rollback | |
+| rollout | |
+| scope | |
+| singleton | |
+| span | |
+| spike | |
+| stream | |
+| thread | |
+| timeout | |
+| token | |
+| trace | |
+| webhook | |
+
+Acronyms (`API`, `CDC`, `DNS`, `HTTP`, `JWT`, `RTT`, `SQL`, `TLS`, ...) stay
+as they are. Where the PT expands one with a Portuguese gloss, as
+`RTT (Round-Trip Time, Tempo de Ida e Volta)`, the EN keeps only the English
+expansion: `RTT (Round-Trip Time)`.
+
+## Technique names
+
+A technique's EN name says what its reviewed EN id says, in the master's
+voice: short, sentence case, no final period.
+
+- Start from the id in
+  [`atlas-ids.toml`](../crates/content/data/atlas-ids.toml):
+  `count-round-trips` → "Count round trips", `bounded-queue` → "Bounded queue
+  and 503", `percentile-not-average` → "Percentile, not average".
+- Keep the PT name's shape: a contrast stays a contrast (`Refused não é
+  timeout` → "Refused is not timeout"), a formula stays a formula
+  (`Infinito = valor + 1` → "Infinity = value + 1").
+- Code in a name (`x & (x - 1)`, `@Version`, `HALF_EVEN`) is kept as is.
+- Recurring words in the 381 names map as in the tables above, plus:
+
+| PT | EN | Example |
+|---|---|---|
+| antes | before, first | `Mitigar antes de entender` → "Mitigate first" |
+| apagar | delete | `Apagar a chave na escrita` → "Delete on write" |
+| conferir | check | `Conferir o aud` → "Check aud" |
+| contar | count | `Contar passos, não segundos` → "Count steps" |
+| dono | owner | `Dono no WHERE` → "Owner in WHERE" |
+| fora | outside | `PSP fora da transação` → "PSP outside the transaction" |
+| gravar | write | `Gravar o Instant` → "Store the Instant"; `store` for persisting a value |
+| medir | measure | `Medir antes de mexer` → "Measure first" |
+| pular | skip | `Pular entrada velha` → "Skip the stale entry" |
+| remover | remove | `Remover pelo valor` → "Remove by value" |
+| vence | wins | `Deny explícito vence` → "Explicit deny wins" |

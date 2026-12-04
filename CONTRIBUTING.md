@@ -85,10 +85,19 @@ and why it is worth its weight.
 
 ## Lessons
 
-Lessons will live in `content/` under [CC BY-SA 4.0](content/LICENSE), and
-by contributing one you license it under those terms. The lesson format and
-import are planned ([ADR 003](docs/adr/003-content-in-git-imported-to-postgres.md)),
-so there are no lesson files to edit yet.
+Lessons live in `content/` under [CC BY-SA 4.0](content/LICENSE), and by
+contributing one you license it under those terms. The file format is in
+[docs/content-format.md](docs/content-format.md); importing the lessons into
+the game is planned ([ADR 003](docs/adr/003-content-in-git-imported-to-postgres.md)).
+
+To translate a lesson, or to edit one in either language:
+
+- follow the [translation guide](content/TRANSLATING.md): faithfulness, the
+  same difficulty in both languages, code and real outputs, length limits
+  and the parity checks;
+- use the [glossary](content/GLOSSARY.md) for recurring terms, island names
+  and NPC honorifics. `tools/content/glossary-coverage.sh` checks that every
+  island name and honorific in `content/` has a row there.
 
 Assessment content (questions, traps, answer keys, bosses, the duel bank) is
 **not accepted here**: it lives in a private repository so that answers are

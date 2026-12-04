@@ -9,6 +9,10 @@
 //! lambdaria-content pair --quiz <dir> --island <track>/<island> [--n 10] --seed <u64>
 //! lambdaria-content convert-atlas --snapshot <file> --content <dir> --quiz <dir> [--only <track>/<island>]
 //! ```
+//!
+//! `convert-atlas` is one-shot: it was run once for C0. A re-run overwrites
+//! the reviewed question tags and `bound` fields, because the content files
+//! are now the source of truth (ADR 016).
 
 use std::collections::BTreeMap;
 use std::env;
@@ -32,7 +36,10 @@ const USAGE: &str = "usage:
   lambdaria-content pair --quiz <dir> --island <track>/<island> [--n 10] --seed <u64>
                                                  print a seeded sample of questions, PT and EN paired
   lambdaria-content convert-atlas --snapshot <file> --content <dir> --quiz <dir> [--only <track>/<island>]
-                                                 convert the Atlas snapshot into both trees (ADR 016)";
+                                                 convert the Atlas snapshot into both trees (ADR 016).
+                                                 One-shot: a re-run overwrites the reviewed question
+                                                 tags and `bound` fields; the content files are now
+                                                 the source of truth";
 
 /// What the command line asked for.
 #[derive(Debug, PartialEq)]
@@ -111,7 +118,7 @@ fn parse_args(args: &[String]) -> Result<Command, String> {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     match args.as_slice() {
         ["check", dir] => Ok(Command::Check { dir: dir.into() }),
-        // Book ch. 18 (patterns): `rest @ ..` binds the rest of the slice,
+        // Book ch. 19 (patterns): `rest @ ..` binds the rest of the slice,
         // and the guard after `if` picks this arm only for the named form.
         ["stats", rest @ ..] if rest.contains(&"--by-tag") => {
             let flags = flags(rest, &["quiz"], &["by-tag", "json"])?;
