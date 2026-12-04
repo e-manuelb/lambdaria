@@ -200,7 +200,8 @@ compile with `--source 21` is run again without it; if that matches, it is
 a warning ("needs a newer Java"), not an error. An example listed in
 `crates/content/data/run-examples-varies.toml` (master path, file name,
 required reason; ADR 017) must still finish cleanly (exit code 0 and no
-exception unless its `output` shows one, no timeout), but its output is not
+exception, unless its `output` ends with an uncaught exception, which the run
+must then end with too; no timeout), but its output is not
 compared: a warning ("output varies by machine"). An entry that names no
 example, or one listed twice, fails. The jars come from one generated `pom.xml` (`mvn dependency:copy`,
 only the listed coordinates, no transitive ones). The `content` workflow

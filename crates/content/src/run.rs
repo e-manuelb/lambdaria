@@ -492,11 +492,27 @@ pub fn run_example(
     Ok(verdict)
 }
 
-/// Whether a finished run ended cleanly: exit code 0 and no exception, or,
-/// when the recorded output shows an exception, any end at all (the
-/// exception is the point of the example).
+/// The class of the uncaught exception a program ended with, read from the
+/// JVM's line `Exception in thread "main" java.net.ConnectException: ...`.
+/// `None` when no such line is there (an exception the program catches and
+/// prints is not one).
+pub fn uncaught_exception(text: &str) -> Option<&str> {
+    text.lines()
+        .find_map(|line| line.strip_prefix("Exception in thread \"main\" "))
+        .and_then(|rest| rest.split([':', ' ']).next())
+        .filter(|class| !class.is_empty())
+}
+
+/// Whether a finished run ended cleanly: exit code 0 and no exception. The
+/// one exception is a recorded output that ends with an uncaught exception
+/// (the exception is the point of the example): then the run must end with
+/// an uncaught exception of the same class. An exception the program catches
+/// and prints does not allow any other end, and neither does a compile error.
 pub fn finished_cleanly(code: Option<i32>, stderr: &str, recorded: &str) -> bool {
-    shows_exception(recorded) || (code == Some(0) && !stderr.contains("Exception"))
+    match uncaught_exception(recorded) {
+        Some(class) => uncaught_exception(stderr) == Some(class),
+        None => code == Some(0) && !stderr.contains("Exception"),
+    }
 }
 
 /// Compares the outcome of a run with the recorded output. With a `varies`
@@ -685,6 +701,48 @@ mod tests {
             judge(Outcome::TimedOut, "~200 ms", Some("timing")),
             Verdict::TimedOut
         );
+    }
+
+    #[test]
+    fn caught_exception_in_recorded_output_allows_no_bad_end() {
+        // Recusa.java prints the message of an exception it catches.
+        let recorded = "no ar: conectou\nfora do ar: ConnectException\nmsg: Connection refused";
+        let out = "no ar: conectou\nfora do ar: ConnectException\nmsg: Connection refused\n";
+        let listed = |outcome| judge(outcome, recorded, Some("OS message"));
+        assert!(!listed(finished(0, out, "")).fails());
+        // (a) `System.exit(3)` after the catch.
+        assert!(listed(finished(3, out, "")).fails());
+        // (b) An uncaught exception after the catch.
+        assert!(
+            listed(finished(
+                1,
+                out,
+                "Exception in thread \"main\" java.lang.NullPointerException: x\n\tat Recusa.main(Recusa.java:20)\n"
+            ))
+            .fails()
+        );
+        // (c) A compile error.
+        assert!(
+            listed(finished(
+                1,
+                "",
+                "Recusa.java:20: error: incompatible types: String cannot be converted to int\nerror: compilation failed\n"
+            ))
+            .fails()
+        );
+    }
+
+    #[test]
+    fn recorded_uncaught_exception_must_be_the_same_class() {
+        let recorded = "Exception in thread \"main\" java.net.ConnectException: refused";
+        let listed = |stderr: &str| judge(finished(1, "", stderr), recorded, Some("OS message"));
+        assert!(!listed("Exception in thread \"main\" java.net.ConnectException: other\n").fails());
+        assert!(listed("Exception in thread \"main\" java.lang.NullPointerException\n").fails());
+        assert_eq!(
+            uncaught_exception(recorded),
+            Some("java.net.ConnectException")
+        );
+        assert_eq!(uncaught_exception("msg: ConnectException"), None);
     }
 
     // `sleep` is a Unix program; CI runs on Linux.

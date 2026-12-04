@@ -57,7 +57,8 @@ cannot all run in the same place.
   `crates/content/data/run-examples-varies.toml`, keyed by master path and
   example file name, each with its reason. A listed example still runs and
   must finish cleanly (exit code 0 and no exception, unless its recorded
-  output shows one; no timeout), but its output is not compared: it is a
+  output ends with an uncaught exception, which the run must then end with
+  too; no timeout), but its output is not compared: it is a
   warning. A stale entry (no such example) or an entry listed twice fails.
   It started with 4 PT examples that differ between macOS and the Linux CI
   runner.
