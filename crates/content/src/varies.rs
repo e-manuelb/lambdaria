@@ -210,6 +210,6 @@ mod tests {
     #[test]
     fn bundled_list_parses() {
         let list = VariesList::bundled().expect("the bundled list parses");
-        assert_eq!(list.entries.len(), 5);
+        assert_eq!(list.entries.len(), 6);
     }
 }

@@ -229,7 +229,7 @@ if the PT word has more than one meaning.
 | balanceador de carga | load balancer | |
 | balde | bucket | `token bucket` for `balde de fichas` |
 | banco, banco de dados | database | a bank is `bank` (Fintech) |
-| busca | search | `lookup` for a key lookup; `busca binária` is `binary search` |
+| busca | search | `lookup` for a key lookup; `busca binária` is `binary search`; Eureka's `busca do cliente` is the client `fetch` |
 | cabeçalho | header | HTTP header |
 | cadastro | sign-up | the flow or endpoint (`/signup`); a stored customer record is a `registration` |
 | cadeia | chain | `certificate chain`; `cadeia de filtros` is a filter chain |
@@ -268,9 +268,12 @@ if the PT word has more than one meaning.
 | dependência | dependency | |
 | depreciado | deprecated | `depreciação` is deprecation |
 | desempate | tiebreaker | |
+| despejo | eviction | a cache entry evicted; Eureka's `remoção` is also `eviction` |
 | dinheiro | money | |
 | disco | disk | |
+| disparar, disparo | launch | a Batch job launch; `fire` for a `@Scheduled` trigger |
 | domínio | domain | |
+| dublê | double | a test double (mock, stub, spy) |
 | efeito | effect | `side effect` for `efeito colateral` |
 | em massa | bulk | |
 | embrulhar | wrap | an exception inside another, keeping the cause |
@@ -291,6 +294,7 @@ if the PT word has more than one meaning.
 | exceção | exception | |
 | extrato | statement | a bank statement |
 | falha | failure | `fault` only in `fault tolerance` |
+| fatia | slice | a Spring test slice (`@WebMvcTest`, `@DataJpaTest`) |
 | fatura | invoice |  |
 | fila | queue | |
 | fila limitada, fila sem limite | bounded queue, unbounded queue | |
@@ -308,6 +312,7 @@ if the PT word has more than one meaning.
 | geração jovem, geração velha | young generation, old generation | GC |
 | gerenciado, desanexado | managed, detached | JPA entity states |
 | histórico | history | |
+| homologação | staging | the pre-production environment |
 | horário de verão | daylight saving time |  |
 | ida e volta | round trip | |
 | índice | index | |
@@ -317,6 +322,7 @@ if the PT word has more than one meaning.
 | intervalo | range | a time interval is `interval` |
 | janela | window | |
 | laço | loop | |
+| lançamento | entry | an accounting entry (Batch, Fintech) |
 | latência | latency | |
 | leitura | read | `reads` in the plural |
 | limite | limit | `threshold` for an alert or similarity limit |
@@ -330,9 +336,13 @@ if the PT word has more than one meaning.
 | média | average | `mean` only next to `median` |
 | memória | memory | |
 | mensagem | message | |
+| mensagem envenenada | poison message | a message that fails on every delivery |
+| metadado | metadata | |
 | método | method | |
 | métrica | metric | |
+| migração | migration | a schema or index migration |
 | módulo | module | |
+| mundo fechado | closed world | GraalVM native image |
 | nível | level | |
 | norma | standard | a specification such as Jakarta EE |
 | objeto | object | |
@@ -361,6 +371,7 @@ if the PT word has more than one meaning.
 | propriedade | property | |
 | protocolo | protocol | |
 | provedor | provider | |
+| rajada | burst | |
 | rateio | split | Fintech: splitting an amount |
 | raiz | root | |
 | recuo | back-off | retry back-off, as Spring names it; an auto-configuration that steps aside for a user bean "backs off" |
@@ -369,6 +380,7 @@ if the PT word has more than one meaning.
 | registro | record | `registry` for a service or publication registry |
 | regra | rule | |
 | relógio | clock | |
+| remoção | eviction | Eureka evicting an instance; see `despejo` |
 | réplica | replica | |
 | requisição | request | |
 | resposta | response | an HTTP response; the answer to a question is `answer` |
@@ -380,6 +392,7 @@ if the PT word has more than one meaning.
 | segredo | secret | |
 | segurança | security | |
 | senha | password | |
+| serialização, serializador | serialization, serializer | |
 | servidor | server | |
 | serviço | service | |
 | sessão | session | |
@@ -401,6 +414,7 @@ if the PT word has more than one meaning.
 | valor | value | an amount of money is `amount` |
 | variável de ambiente | environment variable | |
 | vazamento | leak | a memory or connection leak |
+| vazão | throughput | |
 | vencimento | due date |  |
 | versão | version | |
 
