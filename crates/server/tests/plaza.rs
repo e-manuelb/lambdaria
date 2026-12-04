@@ -86,6 +86,10 @@ async fn join_at(addr: SocketAddr, path: &str) -> Guest {
                     access: lambdaria_shared::protocol::ChatAccess::Guest
                 }
             );
+            assert_eq!(
+                next_msg(&mut client).await,
+                ServerMsg::Hidden { ids: Vec::new() }
+            );
             Guest {
                 id: you,
                 pos: me.pos,

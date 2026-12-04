@@ -9,7 +9,7 @@
 //! in. The cap counts a plaza together with its interiors, so a guest who
 //! comes back out always fits.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -19,6 +19,7 @@ use lambdaria_shared::protocol::{Lang, Look, PlayerId, RoomKind, RoomName, Serve
 use tokio::sync::{mpsc, oneshot};
 
 use crate::room::{self, Command, Exit};
+use crate::safety::Who;
 use crate::{Settings, guest};
 
 /// Every plaza instance, shared by all connections.
@@ -62,6 +63,8 @@ struct Interior {
 #[derive(Debug)]
 pub struct Membership {
     pub id: PlayerId,
+    /// The account behind this player, or the guest (ADR 027).
+    pub who: Who,
     /// Messages from the room to this guest. It ends (`None`) when the room
     /// drops the guest for being too slow. Going through a door keeps it:
     /// the next room sends into the same queue.
@@ -98,13 +101,25 @@ impl Rooms {
     // Book ch. 16 (Arc): `self: &Arc<Self>` lets the membership keep its
     // own handle on the directory, to leave when it is dropped.
     pub fn join(self: &Arc<Self>, lang: Lang) -> Membership {
-        self.join_as(lang, guest::name(), guest::look())
+        self.join_as(lang, guest::name(), guest::look(), None, HashSet::new())
     }
 
     /// Like [`Rooms::join`], with a chosen name and look: a signed-in
-    /// account's (ADR 023) instead of a random guest's.
-    pub fn join_as(self: &Arc<Self>, lang: Lang, name: String, look: Look) -> Membership {
+    /// account's (ADR 023) instead of a random guest's. `account` is
+    /// `None` for a guest; `hides` is who the player does not hear
+    /// (ADR 027).
+    pub fn join_as(
+        self: &Arc<Self>,
+        lang: Lang,
+        name: String,
+        look: Look,
+        account: Option<i64>,
+        hides: HashSet<Who>,
+    ) -> Membership {
         let id = PlayerId(self.next_id.fetch_add(1, Ordering::Relaxed));
+        // Book ch. 6 (Option): `map_or` gives the guest variant when there
+        // is no account.
+        let who = account.map_or(Who::Guest(id), Who::Account);
         // Book ch. 16 (channels): a bounded channel per guest, from the room
         // to the connection. The room holds the sender, the connection the
         // receiver.
@@ -159,6 +174,8 @@ impl Rooms {
             look,
             at: None,
             outbox: outbox_tx,
+            who,
+            hides,
         });
         tracing::info!(
             lang = lang.tag(),
@@ -168,6 +185,7 @@ impl Rooms {
         );
         Membership {
             id,
+            who,
             outbox,
             key,
             plaza: plaza_room.inbox.clone(),
@@ -190,6 +208,8 @@ impl Rooms {
             name,
             look,
             outbox,
+            who,
+            hides,
             to,
         } = exit;
         // The room only lets a guest through a door to a map with a room
@@ -233,6 +253,8 @@ impl Rooms {
             look,
             at: Some(to.at),
             outbox,
+            who,
+            hides,
         });
         member.inbox = inbox;
         member.room = RoomName { key: kind, n, lang };
@@ -310,6 +332,15 @@ impl Membership {
         // Fails only if the room task is gone, and then there is nobody to
         // tell.
         let _ = self.inbox.send(command);
+    }
+
+    /// Asks the room who the player `id` is (ADR 027): `None` when they
+    /// are not in this guest's room.
+    pub async fn identify(&self, id: PlayerId) -> Option<Who> {
+        let (reply, answer) = oneshot::channel();
+        self.send(Command::Identify { id, reply });
+        // `Err`: the room task ended; nobody to identify.
+        answer.await.ok().flatten()
     }
 
     /// Asks the room to let this guest through the door they stand on, and

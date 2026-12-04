@@ -1,9 +1,10 @@
 //! The `/ws` WebSocket endpoint: one task per connected client. Each
 //! connection joins a plaza, passes the guest's moves, doors, seats and
 //! gestures to the room after the rate limit, checks and stores chat
-//! messages before the room broadcasts them (ADR 025), and forwards what
-//! the room sends back.
+//! messages before the room broadcasts them (ADR 025), applies mutes and
+//! blocks (ADR 027), and forwards what the room sends back.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -15,15 +16,17 @@ use lambdaria_shared::chat::ChatText;
 use lambdaria_shared::crate_version;
 use lambdaria_shared::protocol::{
     ChatAccess, ChatRefusal, ClientMsg, DecodeError, ErrorCode, Lang, Look, MAX_FRAME_BYTES,
-    PROTOCOL_VERSION, ServerMsg, decode, encode,
+    PROTOCOL_VERSION, PlayerId, ServerMsg, decode, encode,
 };
 use serde::Deserialize;
 use sqlx::PgPool;
+use tokio::sync::mpsc;
 
 use crate::auth::{self, AuthError};
 use crate::limit::{ChatBuckets, Flood, RateLimit, Verdict};
 use crate::room::Command;
 use crate::rooms::{Membership, Rooms};
+use crate::safety::{self, Change, Watchers, Who};
 use crate::{AppState, chat, filter};
 
 /// Close code sent when the client speaks another protocol version. Codes
@@ -135,6 +138,7 @@ pub async fn upgrade(
     };
     let rooms = state.rooms;
     let buckets = state.chat_buckets;
+    let watchers = state.watchers;
     // Frames or messages over the limit are rejected by the WebSocket layer
     // before they are buffered, so a client cannot make us hold a huge frame.
     ws.max_message_size(MAX_FRAME_BYTES)
@@ -148,7 +152,7 @@ pub async fn upgrade(
         // ownership of `socket`, which is what lets it outlive this function.
         .on_upgrade(move |socket| async move {
             tracing::info!("client connected");
-            handle(socket, rooms, buckets, player).await;
+            handle(socket, rooms, buckets, watchers, player).await;
             tracing::info!("client disconnected");
         })
 }
@@ -169,6 +173,46 @@ struct Session {
     limit: RateLimit,
     gesture_limit: RateLimit,
     chat: Chat,
+    hides: Hides,
+}
+
+/// Who this connection does not hear (ADR 027).
+struct Hides {
+    /// Every live connection, by account, to tell about stored changes.
+    watchers: Arc<Watchers>,
+    /// Gets a `()` when this account's stored mutes or blocks change, from
+    /// this connection or another. `None` for a guest.
+    changes: Option<mpsc::Receiver<()>>,
+    /// The account's stored mutes and blocks, as last read.
+    stored: HashSet<Who>,
+    /// Mutes kept for this connection only: every mute of a guest muter,
+    /// and any mute of a guest player.
+    local: HashSet<Who>,
+}
+
+impl Hides {
+    /// Everyone this connection does not hear: the stored list and the
+    /// connection's own mutes together.
+    fn all(&self) -> HashSet<Who> {
+        // Book ch. 8 (HashSet): `union` walks both sets without
+        // repeating a player found in both; `copied` turns the `&Who`s it
+        // yields into `Who`s.
+        self.stored.union(&self.local).copied().collect()
+    }
+}
+
+/// Completes with each change of the account's stored list, or never for
+/// a guest.
+async fn next_change(changes: &mut Option<mpsc::Receiver<()>>) {
+    // Book ch. 6 (`if let ... else`): a guest has no receiver; neither has
+    // a connection whose senders are all gone, which cannot happen while
+    // `Watchers` holds them.
+    if let Some(rx) = changes
+        && rx.recv().await.is_some()
+    {
+        return;
+    }
+    std::future::pending().await
 }
 
 /// The chat side of one connection.
@@ -292,6 +336,8 @@ async fn wait_ends(until: Option<tokio::time::Instant>) {
 enum Request {
     Room(Command),
     Door,
+    /// A mute or block, which may need the database (ADR 027).
+    Hide(Change, PlayerId),
 }
 
 /// Runs one client session until it disconnects or must be closed.
@@ -299,6 +345,7 @@ async fn handle(
     mut socket: WebSocket,
     rooms: Arc<Rooms>,
     buckets: Arc<ChatBuckets>,
+    watchers: Arc<Watchers>,
     player: Player,
 ) {
     let hello = ServerMsg::Hello {
@@ -314,6 +361,12 @@ async fn handle(
     }
 
     let settings = rooms.settings().clone();
+    let mut hides = Hides {
+        watchers,
+        changes: None,
+        stored: HashSet::new(),
+        local: HashSet::new(),
+    };
     let (member, writer) = match player {
         Player::Guest { lang } => (rooms.join(lang), None),
         Player::Account {
@@ -321,7 +374,18 @@ async fn handle(
             look,
             lang,
             writer,
-        } => (rooms.join_as(lang, name, look), Some(writer)),
+        } => {
+            // Watch before reading, so a change made in between still
+            // brings a reload.
+            hides.changes = Some(hides.watchers.watch(writer.account));
+            match safety::hidden_for(&writer.pool, writer.account).await {
+                Ok(stored) => hides.stored = stored,
+                // Joining matters more: start with nobody hidden.
+                Err(error) => tracing::error!("reading mutes and blocks failed: {error}"),
+            }
+            let member = rooms.join_as(lang, name, look, Some(writer.account), hides.all());
+            (member, Some(writer))
+        }
     };
     let mut session = Session {
         socket,
@@ -342,6 +406,7 @@ async fn handle(
             flood: Flood::new(settings.over_limit_close_after),
             counts: ChatCounts::default(),
         },
+        hides,
         rooms,
     };
 
@@ -370,6 +435,11 @@ async fn handle(
             },
             // A new account's wait ends while connected: say so at once.
             () = wait_ends(session.chat.wait_until()) => session.wait_over().await,
+            // This account's mutes or blocks changed, maybe on another tab.
+            () = next_change(&mut session.hides.changes) => {
+                session.reload_hides().await;
+                Next::Continue
+            }
             () = &mut idle => {
                 tracing::info!("closing an idle connection");
                 session.close(close_code::AWAY, "idle").await;
@@ -426,6 +496,11 @@ impl Session {
                 (Request::Room(Command::Gesture { id, gesture }), true)
             }
             Ok(ClientMsg::Say { text }) => return self.on_say(&text).await,
+            // Mutes and blocks count as moves for the rate limit.
+            Ok(ClientMsg::Mute { id }) => (Request::Hide(Change::Mute, id), false),
+            Ok(ClientMsg::Unmute { id }) => (Request::Hide(Change::Unmute, id), false),
+            Ok(ClientMsg::Block { id }) => (Request::Hide(Change::Block, id), false),
+            Ok(ClientMsg::Unblock { id }) => (Request::Hide(Change::Unblock, id), false),
             Err(DecodeError::Malformed) => return self.reply_error(ErrorCode::BadMessage).await,
             Err(DecodeError::Version { got }) => {
                 tracing::info!(got, "closing client with another protocol version");
@@ -458,8 +533,74 @@ impl Session {
         match request {
             Request::Room(command) => self.member.send(command),
             Request::Door => self.member.use_door().await,
+            Request::Hide(change, target) => self.on_hide(change, target).await,
         }
         Next::Continue
+    }
+
+    /// A mute, unmute, block or unblock of the player `target` in this
+    /// room (ADR 027). Between two accounts it is stored, and every live
+    /// connection of the accounts involved reads its list again (this one
+    /// too, through `next_change`). A mute with a guest on either side is
+    /// kept in this connection only. Anything else is ignored with no
+    /// answer: a block with a guest on either side, an id not in the room,
+    /// or the player's own account.
+    async fn on_hide(&mut self, change: Change, target: PlayerId) {
+        let Some(them) = self.member.identify(target).await else {
+            return;
+        };
+        let me = self.member.who;
+        if them == me {
+            return;
+        }
+        let pool = self.chat.writer.as_ref().map(|writer| writer.pool.clone());
+        // Book ch. 6 (match on a tuple): the arms are tried in order, so
+        // the stored cases between two accounts come before the local ones.
+        match (change, me.account(), them.account(), pool) {
+            (_, Some(by), Some(of), Some(pool)) => {
+                if let Err(error) = safety::apply(&pool, change, by, of).await {
+                    tracing::error!("{error}");
+                    return;
+                }
+                self.hides.watchers.changed(by);
+                if matches!(change, Change::Block | Change::Unblock) {
+                    self.hides.watchers.changed(of);
+                }
+            }
+            (Change::Mute, ..) => {
+                self.hides.local.insert(them);
+                self.send_hides();
+            }
+            (Change::Unmute, ..) => {
+                self.hides.local.remove(&them);
+                self.send_hides();
+            }
+            // Guests cannot write, so there is nothing to block (ADR 027).
+            (Change::Block | Change::Unblock, ..) => {}
+        }
+    }
+
+    /// Reads the account's stored mutes and blocks again, after a change.
+    async fn reload_hides(&mut self) {
+        let Some(writer) = &self.chat.writer else {
+            return;
+        };
+        match safety::hidden_for(&writer.pool, writer.account).await {
+            Ok(stored) => self.hides.stored = stored,
+            Err(error) => {
+                tracing::error!("{error}");
+                return;
+            }
+        }
+        self.send_hides();
+    }
+
+    /// Gives the room this connection's list; it answers with `Hidden`.
+    fn send_hides(&self) {
+        self.member.send(Command::SetHides {
+            id: self.member.id,
+            hides: self.hides.all(),
+        });
     }
 
     /// Handles one chat message (ADR 025). Everything that can wait happens

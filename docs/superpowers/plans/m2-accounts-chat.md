@@ -359,7 +359,7 @@
 **Not visual:** QA only.
 
 **Files:**
-- Modify `protocol.rs`, `room.rs`, `rooms.rs` (mutes travel with the player through doors, like the outbox in ADR 020), `ws.rs`; create `crates/server/src/safety.rs`; migration `0004_mutes_blocks.sql`; tests in `crates/server/tests/safety.rs`.
+- Modify `protocol.rs`, `room.rs`, `rooms.rs` (mutes travel with the player through doors, like the outbox in ADR 020), `ws.rs`; create `crates/server/src/safety.rs`; migration `0005_mutes_blocks.sql`; tests in `crates/server/tests/safety.rs`.
 - Create `docs/adr/027-mute-block-report.md` (Task 12 completes it); update `docs/adr/README.md`.
 
 **Interfaces:**
@@ -386,7 +386,7 @@
 **Not visual:** QA only.
 
 **Files:**
-- Modify `protocol.rs`, `ws.rs`, `safety.rs`; migration `0005_reports.sql`; tests; complete `docs/adr/027-mute-block-report.md`.
+- Modify `protocol.rs`, `ws.rs`, `safety.rs`; migration `0006_reports.sql`; tests; complete `docs/adr/027-mute-block-report.md`.
 
 **Interfaces:**
 - `ClientMsg::Report { id: PlayerId, msg: Option<MessageId>, details: Option<String>, also_mute: bool }`; `details` up to 300 characters, same text rules as chat.

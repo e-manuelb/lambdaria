@@ -509,11 +509,12 @@ impl World {
                 self.reconcile(decision, now_ms);
             }
             ServerMsg::Hello { .. } | ServerMsg::Pong { .. } | ServerMsg::Error { .. } => {}
-            // Chat is not drawn yet (M2 Tasks 15 and 16); `Session::on_text`
-            // does not hand these over.
+            // Chat and the hidden list are not drawn yet (M2 Tasks 15 to
+            // 17); `Session::on_text` does not hand these over.
             ServerMsg::Said { .. }
             | ServerMsg::ChatAccess { .. }
-            | ServerMsg::ChatRefused { .. } => {}
+            | ServerMsg::ChatRefused { .. }
+            | ServerMsg::Hidden { .. } => {}
             // Seats and gestures (ADR 020). The snapshot already seats
             // players; `Session::on_text` hands these three over once the
             // input for them arrives (M1.5 Task 9).

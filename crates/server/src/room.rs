@@ -16,6 +16,8 @@ use tokio::sync::mpsc::error::TrySendError;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 
+use crate::safety::Who;
+
 /// What a connection asks the room to do.
 // Book ch. 6 (enums): one variant per request, each carrying exactly the
 // data that request needs; `Room::handle_at` must match every one.
@@ -29,6 +31,10 @@ pub enum Command {
         look: Look,
         at: Option<TilePos>,
         outbox: mpsc::Sender<ServerMsg>,
+        /// The account behind the player, or the guest (ADR 027).
+        who: Who,
+        /// Who this player does not hear.
+        hides: HashSet<Who>,
     },
     /// The guest's connection closed.
     Leave {
@@ -70,6 +76,18 @@ pub enum Command {
         text: String,
         at: u64,
     },
+    /// Who the member `id` is, for a mute or a block the connection is
+    /// about to apply (ADR 027). `None` for an id not in this room.
+    Identify {
+        id: PlayerId,
+        reply: oneshot::Sender<Option<Who>>,
+    },
+    /// The member `id` does not hear `hides` from now on. The room answers
+    /// with a fresh `Hidden`.
+    SetHides {
+        id: PlayerId,
+        hides: HashSet<Who>,
+    },
 }
 
 /// A guest who went through a door: who they are, their outbox, and where
@@ -83,6 +101,10 @@ pub struct Exit {
     pub name: String,
     pub look: Look,
     pub outbox: mpsc::Sender<ServerMsg>,
+    /// Who the player is and who they do not hear travel with them, like
+    /// the outbox, so a mute holds in the next room too (ADR 027).
+    pub who: Who,
+    pub hides: HashSet<Who>,
     pub to: Link,
 }
 
@@ -118,6 +140,11 @@ struct Member {
     /// The last walk the room accepted, so it knows which tile the member
     /// has reached by now. `None` until the first move.
     walk: Option<Walk>,
+    who: Who,
+    /// Whose chat and gestures this member does not get (ADR 027).
+    // Book ch. 8 (HashSet): "is the sender in here?" is one lookup, however
+    // many players the member muted.
+    hides: HashSet<Who>,
 }
 
 impl Member {
@@ -261,6 +288,8 @@ impl Room {
                 look,
                 at,
                 outbox,
+                who,
+                hides,
             } => {
                 let view = PlayerView {
                     id,
@@ -269,7 +298,7 @@ impl Room {
                     pos: self.free_tile(at),
                     seat: None,
                 };
-                self.join(view, outbox);
+                self.join(view, outbox, who, hides);
             }
             Command::Leave { id } => self.leave(id),
             Command::MoveTo { id, to } => self.move_to(id, to, now),
@@ -277,21 +306,34 @@ impl Room {
             Command::UseDoor { id, reply } => self.use_door(id, reply, now),
             Command::Sit { id, at } => self.sit(id, at, now),
             Command::Gesture { id, gesture } => {
-                if self.members.contains_key(&id) {
-                    self.broadcast(ServerMsg::Gesture { id, gesture });
-                }
+                self.broadcast_from(id, ServerMsg::Gesture { id, gesture });
             }
-            // To everyone in this room, the sender too, with `try_send`
-            // like every broadcast: no backlog, and nobody outside hears it.
+            // To everyone in this room who hears the sender, the sender
+            // too, with `try_send` like every broadcast: no backlog, and
+            // nobody outside hears it.
             Command::Say { id, msg, text, at } => {
-                if self.members.contains_key(&id) {
-                    self.broadcast(ServerMsg::Said { id, msg, text, at });
+                self.broadcast_from(id, ServerMsg::Said { id, msg, text, at });
+            }
+            Command::Identify { id, reply } => {
+                // Dropped answer: the connection is gone, nothing to do.
+                let _ = reply.send(self.members.get(&id).map(|m| m.who));
+            }
+            Command::SetHides { id, hides } => {
+                if let Some(member) = self.members.get_mut(&id) {
+                    member.hides = hides;
+                    self.send_hidden(id);
                 }
             }
         }
     }
 
-    fn join(&mut self, view: PlayerView, outbox: mpsc::Sender<ServerMsg>) {
+    fn join(
+        &mut self,
+        view: PlayerView,
+        outbox: mpsc::Sender<ServerMsg>,
+        who: Who,
+        hides: HashSet<Who>,
+    ) {
         let id = view.id;
         self.broadcast(ServerMsg::Joined {
             player: view.clone(),
@@ -301,6 +343,8 @@ impl Room {
             outbox,
             last_seq: 0,
             walk: None,
+            who,
+            hides,
         };
         self.members.insert(id, member);
         let mut players: Vec<PlayerView> = self.members.values().map(|m| m.view.clone()).collect();
@@ -312,6 +356,34 @@ impl Room {
             players,
         };
         self.send_to(id, welcome);
+        self.send_hidden(id);
+        // Members who do not hear the newcomer get a fresh list naming
+        // them too.
+        let hiding: Vec<PlayerId> = self
+            .members
+            .values()
+            .filter(|m| m.view.id != id && m.hides.contains(&who))
+            .map(|m| m.view.id)
+            .collect();
+        for other in hiding {
+            self.send_hidden(other);
+        }
+    }
+
+    /// Sends `Hidden` to the member `id`: the players in this room whose
+    /// chat and gestures they do not get, sorted.
+    fn send_hidden(&mut self, id: PlayerId) {
+        let Some(member) = self.members.get(&id) else {
+            return;
+        };
+        let mut ids: Vec<PlayerId> = self
+            .members
+            .values()
+            .filter(|m| m.view.id != id && member.hides.contains(&m.who))
+            .map(|m| m.view.id)
+            .collect();
+        ids.sort();
+        self.send_to(id, ServerMsg::Hidden { ids });
     }
 
     fn leave(&mut self, id: PlayerId) {
@@ -449,6 +521,8 @@ impl Room {
             name: member.view.name,
             look: member.view.look,
             outbox: member.outbox,
+            who: member.who,
+            hides: member.hides,
             to: link.clone(),
         };
         // Fails only if the connection is gone; the exit, with the outbox,
@@ -544,6 +618,25 @@ impl Room {
         self.drop_members(slow);
     }
 
+    /// Sends `msg`, from the member `from`, to every member who hears
+    /// them (ADR 027): a member who muted or blocked the sender, or was
+    /// blocked by them, gets nothing. Unknown senders send nothing.
+    fn broadcast_from(&mut self, from: PlayerId, msg: ServerMsg) {
+        let Some(sender) = self.members.get(&from) else {
+            return;
+        };
+        let who = sender.who;
+        let mut slow = Vec::new();
+        // Book ch. 13 (iterators): `filter` skips the members who do not
+        // hear the sender before anything is queued for them.
+        for member in self.members.values().filter(|m| !m.hides.contains(&who)) {
+            if too_slow(member, msg.clone()) {
+                slow.push(member.view.id);
+            }
+        }
+        self.drop_members(slow);
+    }
+
     /// Removes members the room can no longer reach and tells the others.
     /// Removing a member drops its outbox sender, which ends its connection.
     fn drop_members(&mut self, mut ids: Vec<PlayerId>) {
@@ -622,6 +715,8 @@ mod tests {
             look: crate::guest::look(),
             at: None,
             outbox,
+            who: Who::Guest(PlayerId(id)),
+            hides: HashSet::new(),
         });
         rx
     }
@@ -642,7 +737,7 @@ mod tests {
         let mut outboxes = Vec::new();
         for id in 1..=50 {
             let mut rx = join(&mut room, id, 64);
-            let Some(ServerMsg::Welcome { players, .. }) = drain(&mut rx).pop() else {
+            let Some(ServerMsg::Welcome { players, .. }) = drain(&mut rx).into_iter().next() else {
                 panic!("no welcome");
             };
             let me = players.iter().find(|p| p.id == PlayerId(id)).unwrap();
@@ -657,8 +752,9 @@ mod tests {
     fn a_full_outbox_drops_the_member_not_the_room() {
         let mut room = room();
         let mut fast = join(&mut room, 1, 64);
-        // Capacity 1: the Welcome fills it, and nobody reads it.
-        let _slow = join(&mut room, 2, 1);
+        // Capacity 2: the Welcome and the hidden list fill it, and nobody
+        // reads it.
+        let _slow = join(&mut room, 2, 2);
         assert_eq!(room.len(), 2);
         drain(&mut fast);
 
@@ -1208,6 +1304,41 @@ mod tests {
         assert!(drain(&mut rx).is_empty());
     }
 
+    #[test]
+    fn a_member_who_hides_the_sender_gets_none_of_their_chat_or_gestures() {
+        let mut room = room();
+        let mut sender = join(&mut room, 1, 64);
+        let mut muter = join(&mut room, 2, 64);
+        let mut other = join(&mut room, 3, 64);
+        room.handle(Command::SetHides {
+            id: PlayerId(2),
+            hides: HashSet::from([Who::Guest(PlayerId(1))]),
+        });
+        assert_eq!(
+            drain(&mut muter).pop(),
+            Some(ServerMsg::Hidden {
+                ids: vec![PlayerId(1)]
+            })
+        );
+        drain(&mut sender);
+        drain(&mut other);
+
+        let id = PlayerId(1);
+        room.handle(Command::Gesture {
+            id,
+            gesture: Gesture::Wave,
+        });
+        room.handle(Command::Say {
+            id,
+            msg: MessageId(1),
+            text: "oi".to_string(),
+            at: 0,
+        });
+        assert!(drain(&mut muter).is_empty());
+        assert_eq!(drain(&mut sender).len(), 2, "the sender gets its own");
+        assert_eq!(drain(&mut other).len(), 2);
+    }
+
     /// On a map without a spawn (board row 69), a guest with no tile to
     /// go to still gets one, and nothing panics.
     #[test]
@@ -1222,7 +1353,7 @@ mod tests {
             .expect("the study room");
         let mut room = Room::new(name, map);
         let mut rx = join(&mut room, 1, 64);
-        let Some(ServerMsg::Welcome { players, .. }) = drain(&mut rx).pop() else {
+        let Some(ServerMsg::Welcome { players, .. }) = drain(&mut rx).into_iter().next() else {
             panic!("no welcome");
         };
         assert!(map.is_walkable(players[0].pos));
@@ -1249,6 +1380,8 @@ mod tests {
             look: crate::guest::look(),
             at: Some(door),
             outbox,
+            who: Who::Account(7),
+            hides: HashSet::from([Who::Account(8)]),
         });
         let mut other = join(&mut room, 2, 64);
         drain(&mut rx);
@@ -1261,6 +1394,8 @@ mod tests {
         });
         let exit = answer.try_recv().unwrap().expect("through the door");
         assert_eq!(exit.name, "Kiwi 12");
+        assert_eq!(exit.who, Who::Account(7));
+        assert_eq!(exit.hides, HashSet::from([Who::Account(8)]));
         assert_eq!(exit.to.map, lambdaria_shared::map::PLAZA);
         assert_eq!(drain(&mut other), [ServerMsg::Left { id: PlayerId(1) }]);
         assert_eq!(room.len(), 1);

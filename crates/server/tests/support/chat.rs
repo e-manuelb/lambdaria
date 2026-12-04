@@ -91,14 +91,16 @@ pub fn hold_the_clock() -> std::sync::mpsc::Sender<()> {
     release
 }
 
-/// One connected player, after the Hello, the Welcome and the chat
-/// access.
+/// One connected player, after the Hello, the Welcome, the chat access
+/// and the hidden list.
 pub struct Player {
     pub client: Client,
     pub id: PlayerId,
     pub pos: TilePos,
     pub room: RoomName,
     pub access: ChatAccess,
+    /// The players in the room this one does not hear (ADR 027).
+    pub hidden: Vec<PlayerId>,
 }
 
 /// Connects with the cookie (a guest without one), asking for `lang`.
@@ -121,12 +123,16 @@ pub async fn join(addr: SocketAddr, cookie: Option<&str>, lang: Lang) -> Player 
     let ServerMsg::ChatAccess { access } = next_msg(&mut client).await else {
         panic!("expected ChatAccess right after the Welcome");
     };
+    let ServerMsg::Hidden { ids: hidden } = next_msg(&mut client).await else {
+        panic!("expected Hidden right after the chat access");
+    };
     Player {
         client,
         id: you,
         pos,
         room,
         access,
+        hidden,
     }
 }
 
@@ -194,6 +200,32 @@ pub async fn assert_no_chat_pending(player: &mut Player) {
             msg @ (ServerMsg::Said { .. } | ServerMsg::ChatRefused { .. }) => {
                 panic!("unexpected chat: {msg:?}")
             }
+            _ => {}
+        }
+    }
+}
+
+/// The next `Hidden` list, skipping everything else.
+pub async fn next_hidden(client: &mut Client) -> Vec<PlayerId> {
+    loop {
+        if let ServerMsg::Hidden { ids } = next_msg(client).await {
+            return ids;
+        }
+    }
+}
+
+/// Checks, as [`assert_no_chat_pending`] does, that nothing waits for
+/// this player from `from`: no `Said`, no `Gesture`. A `Hidden` fails the
+/// check too, so a test reads every one it expects first.
+pub async fn assert_nothing_from(player: &mut Player, from: PlayerId) {
+    send(player, ClientMsg::MoveTo { to: NOWHERE }).await;
+    loop {
+        match next_msg(&mut player.client).await {
+            ServerMsg::Corrected { .. } => return,
+            msg @ (ServerMsg::Said { id, .. } | ServerMsg::Gesture { id, .. }) if id == from => {
+                panic!("unexpected frame from {from:?}: {msg:?}")
+            }
+            msg @ ServerMsg::Hidden { .. } => panic!("unexpected {msg:?}"),
             _ => {}
         }
     }
