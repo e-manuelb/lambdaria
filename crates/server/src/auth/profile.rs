@@ -1,0 +1,146 @@
+//! `POST /me/profile`: the first-login profile (M2 Task 8). The player
+//! picks a display name, a language and a track, and accepts the terms;
+//! the server checks each rule again and gives the account a random look,
+//! once.
+
+use axum::Json;
+use axum::extract::State;
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use lambdaria_shared::account::{DisplayName, NameError, TERMS_VERSION, Track};
+use lambdaria_shared::protocol::Lang;
+use serde::{Deserialize, Serialize};
+
+use super::{AuthError, signed_in};
+use crate::AppState;
+use crate::guest;
+
+/// The body of `POST /me/profile`. Every field is plain text, so an unknown
+/// language or track is refused by the handler with its reason, not by a
+/// parse error.
+#[derive(Debug, Deserialize)]
+pub(crate) struct ProfileForm {
+    name: String,
+    lang: String,
+    track: String,
+    /// The terms version the player accepted: must be [`TERMS_VERSION`].
+    accept_terms: String,
+}
+
+/// Why a profile was refused.
+// Book ch. 9 (own error type): each rule that can fail is one variant.
+// The `From` impls below let the handler use `?` on a name check or on the
+// session lookup, and `IntoResponse` turns each variant into its status.
+#[derive(Debug)]
+pub(crate) enum ProfileError {
+    /// No session, or the database failed (see [`AuthError`]).
+    Auth(AuthError),
+    /// The 16+ confirmation is not recorded on the account: 403.
+    AgeNotConfirmed,
+    /// Not the current terms version: 400.
+    Terms,
+    /// The name breaks a rule: 400 with the rule's reason.
+    Name(NameError),
+    /// Not `pt` or `en`: 400.
+    Lang,
+    /// Not a known track id: 400.
+    Track,
+}
+
+impl From<AuthError> for ProfileError {
+    fn from(error: AuthError) -> Self {
+        ProfileError::Auth(error)
+    }
+}
+
+impl From<NameError> for ProfileError {
+    fn from(error: NameError) -> Self {
+        ProfileError::Name(error)
+    }
+}
+
+impl From<sqlx::Error> for ProfileError {
+    fn from(error: sqlx::Error) -> Self {
+        ProfileError::Auth(AuthError::Database(error))
+    }
+}
+
+/// The body of a refusal: a stable code the client maps to a Fluent key.
+#[derive(Debug, Serialize)]
+struct Refusal {
+    reason: &'static str,
+}
+
+impl IntoResponse for ProfileError {
+    fn into_response(self) -> Response {
+        let (status, reason) = match self {
+            ProfileError::Auth(error) => return error.into_response(),
+            ProfileError::AgeNotConfirmed => (StatusCode::FORBIDDEN, "age"),
+            ProfileError::Terms => (StatusCode::BAD_REQUEST, "terms"),
+            ProfileError::Name(error) => (StatusCode::BAD_REQUEST, error.reason()),
+            ProfileError::Lang => (StatusCode::BAD_REQUEST, "lang"),
+            ProfileError::Track => (StatusCode::BAD_REQUEST, "track"),
+        };
+        // Logs carry the reason only, never the name that was sent.
+        tracing::info!(reason, "profile refused");
+        (status, Json(Refusal { reason })).into_response()
+    }
+}
+
+/// `POST /me/profile {name, lang, track, accept_terms}`: finishes the
+/// first-login profile and answers 200 with the same view as `GET /me`.
+///
+/// Refuses with 401 without a session, 403 without the 16+ confirmation
+/// and 400 (with `{"reason": ..}`) for an old terms version, a name that
+/// breaks a rule, or an unknown language or track. Sending it again
+/// replaces the name, language and track, but keeps the look.
+pub(crate) async fn save(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Json(form): Json<ProfileForm>,
+) -> Result<Response, ProfileError> {
+    let account = signed_in(state.pool.as_ref(), &headers).await?;
+    // Every check runs before anything is written. Book ch. 9 (`?`):
+    // `DisplayName::parse` returns `Result<_, NameError>`, and `?` turns a
+    // `NameError` into a `ProfileError` through the `From` impl above.
+    if form.accept_terms != TERMS_VERSION {
+        return Err(ProfileError::Terms);
+    }
+    let name = DisplayName::parse(&form.name)?;
+    let lang = Lang::from_tag(&form.lang).ok_or(ProfileError::Lang)?;
+    let track = Track::from_id(&form.track).ok_or(ProfileError::Track)?;
+
+    // The `pool` is there: `signed_in` found a session in it.
+    let Some(pool) = state.pool.as_ref() else {
+        return Err(AuthError::NoDatabase.into());
+    };
+    // A random look for the account, kept from the first profile on:
+    // `COALESCE` writes it only while `look` is still NULL. The 16+ check
+    // is part of the same statement, so no row means it is not recorded.
+    let look = serde_json::to_string(&guest::look()).expect("a Look always serializes");
+    let saved = sqlx::query(
+        "UPDATE accounts SET
+             display_name = $2, lang = $3, track = $4,
+             look = COALESCE(look, $5::jsonb),
+             terms_version = $6, terms_accepted_at = now(),
+             profile_done_at = COALESCE(profile_done_at, now())
+         WHERE id = $1 AND age_confirmed_at IS NOT NULL",
+    )
+    .bind(account.id)
+    .bind(name.as_str())
+    .bind(lang.tag())
+    .bind(track.id())
+    .bind(look)
+    .bind(TERMS_VERSION)
+    .execute(pool)
+    .await?;
+    if saved.rows_affected() == 0 {
+        return Err(ProfileError::AgeNotConfirmed);
+    }
+    tracing::info!("profile saved");
+    // Answer with the account as it is now, as `GET /me` would.
+    let account = super::Account::load(pool, account.id)
+        .await?
+        .ok_or(AuthError::NotSignedIn)?;
+    Ok(Json(super::routes::MeView::new(account, state.login_available())).into_response())
+}

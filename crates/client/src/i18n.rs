@@ -183,6 +183,22 @@ mod tests {
         }
     }
 
+    /// The first-login screen names each track by its key; every track
+    /// needs its text in both languages.
+    #[test]
+    fn every_track_has_pt_and_en_key() {
+        for track in lambdaria_shared::account::Track::ALL {
+            assert!(
+                keys(PT_SOURCE).contains(track.key()),
+                "{track:?} missing in pt"
+            );
+            assert!(
+                keys(EN_SOURCE).contains(track.key()),
+                "{track:?} missing in en"
+            );
+        }
+    }
+
     #[test]
     fn locales_have_same_keys() {
         assert_eq!(keys(PT_SOURCE), keys(EN_SOURCE));

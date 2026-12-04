@@ -5,12 +5,14 @@
 //!   and the fake login for tests and `dev-login` implement.
 //! - [`github`]: the GitHub provider (Task 7).
 //! - [`oauth_state`]: the single-use OAuth `state` of a login in progress.
+//! - `profile`: `POST /me/profile`, the first-login profile (Task 8).
 //! - `routes`: `GET /me`, `POST /auth/logout`, the GitHub login routes,
 //!   `/auth/dev` (with the `dev-login` feature only), the `Origin` check
 //!   and CORS.
 
 pub mod github;
 pub mod oauth_state;
+mod profile;
 pub mod provider;
 pub(crate) mod routes;
 pub mod session;

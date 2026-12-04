@@ -1,0 +1,284 @@
+//! The first-login profile: `POST /me/profile` and what the WebSocket does
+//! before and after it (M2 Task 8).
+//!
+//! These tests need a PostgreSQL through `DATABASE_URL`, as in
+//! `tests/db.rs`; each gets a fresh database with the migrations applied.
+
+use std::net::SocketAddr;
+use std::time::Duration;
+
+use axum::body::Body;
+use axum::http::{Request, StatusCode, header};
+use futures_util::StreamExt;
+use lambdaria_server::auth::session::{self, COOKIE_NAME};
+use lambdaria_server::{Settings, app_with};
+use lambdaria_shared::account::TERMS_VERSION;
+use lambdaria_shared::protocol::{Lang, Look, ServerMsg, decode};
+use serde_json::{Value, json};
+use sqlx::PgPool;
+use tokio::net::{TcpListener, TcpStream};
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
+use tower::ServiceExt;
+
+const CLIENT_ORIGIN: &str = "https://staging.lambdaria.dev";
+const OTHER_ORIGIN: &str = "https://evil.example";
+
+type Client = WebSocketStream<MaybeTlsStream<TcpStream>>;
+
+fn settings() -> Settings {
+    Settings {
+        client_origin: Some(CLIENT_ORIGIN.to_string()),
+        ..Settings::default()
+    }
+}
+
+/// Creates an account as the login does (no profile yet), with or without
+/// the 16+ confirmation, and returns the session cookie of a new session.
+async fn signed_in_account(pool: &PgPool, age_confirmed: bool) -> String {
+    let (id,): (i64,) = sqlx::query_as(
+        "INSERT INTO accounts (github_id, github_login, lang, age_confirmed_at)
+         VALUES (1, 'octo', 'pt', CASE WHEN $1 THEN now() END)
+         RETURNING id",
+    )
+    .bind(age_confirmed)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    let token = session::create(pool, id, Duration::from_secs(60))
+        .await
+        .unwrap();
+    format!("{COOKIE_NAME}={}", token.to_hex())
+}
+
+/// A valid profile body; tests change one field at a time.
+fn profile() -> Value {
+    json!({
+        "name": "Ana Clara",
+        "lang": "en",
+        "track": "rust",
+        "accept_terms": TERMS_VERSION,
+    })
+}
+
+/// Sends `POST /me/profile` from the client's origin and returns the
+/// status and the JSON body (`Null` when empty).
+async fn post_profile(pool: &PgPool, cookie: &str, body: &Value) -> (StatusCode, Value) {
+    post_profile_from(pool, cookie, body, CLIENT_ORIGIN).await
+}
+
+async fn post_profile_from(
+    pool: &PgPool,
+    cookie: &str,
+    body: &Value,
+    origin: &str,
+) -> (StatusCode, Value) {
+    let request = Request::post("/me/profile")
+        .header(header::ORIGIN, origin)
+        .header(header::COOKIE, cookie)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(body.to_string()))
+        .unwrap();
+    let response = app_with(settings(), Some(pool.clone()))
+        .oneshot(request)
+        .await
+        .unwrap();
+    let status = response.status();
+    let bytes = axum::body::to_bytes(response.into_body(), 64 * 1024)
+        .await
+        .unwrap();
+    let body = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+    (status, body)
+}
+
+/// `GET /me` with the cookie.
+async fn me(pool: &PgPool, cookie: &str) -> Value {
+    let request = Request::get("/me")
+        .header(header::COOKIE, cookie)
+        .body(Body::empty())
+        .unwrap();
+    let response = app_with(settings(), Some(pool.clone()))
+        .oneshot(request)
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = axum::body::to_bytes(response.into_body(), 64 * 1024)
+        .await
+        .unwrap();
+    serde_json::from_slice(&bytes).unwrap()
+}
+
+/// The stored look, as JSON text.
+async fn stored_look(pool: &PgPool) -> Option<String> {
+    let (look,): (Option<String>,) = sqlx::query_as("SELECT look::text FROM accounts")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    look
+}
+
+#[sqlx::test]
+async fn profile_requires_current_terms_version(pool: PgPool) {
+    let cookie = signed_in_account(&pool, true).await;
+    assert_eq!(me(&pool, &cookie).await["needs_profile"], true);
+
+    for old in ["2000-01-01", "", "latest"] {
+        let mut body = profile();
+        body["accept_terms"] = json!(old);
+        let (status, reply) = post_profile(&pool, &cookie, &body).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{old:?}");
+        assert_eq!(reply["reason"], "terms");
+    }
+    assert_eq!(me(&pool, &cookie).await["needs_profile"], true);
+
+    let (status, reply) = post_profile(&pool, &cookie, &profile()).await;
+    assert_eq!(status, StatusCode::OK, "{reply}");
+    let me = me(&pool, &cookie).await;
+    assert_eq!(me["needs_profile"], false);
+    assert_eq!(me["name"], "Ana Clara");
+    assert_eq!(me["lang"], "en");
+    assert_eq!(me["track"], "rust");
+    // The answer is the same view as `/me`.
+    assert_eq!(reply, me);
+
+    let (version, accepted, done): (Option<String>, bool, bool) = sqlx::query_as(
+        "SELECT terms_version, terms_accepted_at IS NOT NULL, profile_done_at IS NOT NULL
+         FROM accounts",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(version.as_deref(), Some(TERMS_VERSION));
+    assert!(accepted && done);
+}
+
+#[sqlx::test]
+async fn profile_requires_age_confirmation(pool: PgPool) {
+    let cookie = signed_in_account(&pool, false).await;
+    let (status, reply) = post_profile(&pool, &cookie, &profile()).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(reply["reason"], "age");
+    assert_eq!(me(&pool, &cookie).await["needs_profile"], true);
+    assert_eq!(stored_look(&pool).await, None);
+}
+
+#[sqlx::test]
+async fn profile_sets_look_once(pool: PgPool) {
+    let cookie = signed_in_account(&pool, true).await;
+    assert_eq!(stored_look(&pool).await, None);
+
+    let (status, _) = post_profile(&pool, &cookie, &profile()).await;
+    assert_eq!(status, StatusCode::OK);
+    let first = stored_look(&pool).await.expect("a look after the profile");
+    let look: Look = serde_json::from_str(&first).unwrap();
+    assert!(look.hair < Look::HAIR_STYLES && look.shirt < Look::SHIRT_COLORS);
+
+    // Sending the profile again does not roll a new look.
+    for _ in 0..5 {
+        let (status, _) = post_profile(&pool, &cookie, &profile()).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(stored_look(&pool).await.as_deref(), Some(first.as_str()));
+    }
+}
+
+#[sqlx::test]
+async fn profile_refuses_bad_fields(pool: PgPool) {
+    let cookie = signed_in_account(&pool, true).await;
+    let cases = [
+        ("name", json!("A"), "name_too_short"),
+        ("name", json!("abcdefghijklmnopq"), "name_too_long"),
+        ("name", json!("Ana  Clara"), "name_double_space"),
+        ("name", json!("a\tb"), "name_control_char"),
+        ("name", json!("<b>hi</b>"), "name_invalid_char"),
+        ("lang", json!("es"), "lang"),
+        ("track", json!("cobol"), "track"),
+        ("track", json!("Rust"), "track"),
+    ];
+    for (field, value, reason) in cases {
+        let mut body = profile();
+        body[field] = value;
+        let (status, reply) = post_profile(&pool, &cookie, &body).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{field}");
+        assert_eq!(reply["reason"], reason, "{field}");
+    }
+    assert_eq!(me(&pool, &cookie).await["needs_profile"], true);
+}
+
+#[sqlx::test]
+async fn profile_needs_session_and_client_origin(pool: PgPool) {
+    let cookie = signed_in_account(&pool, true).await;
+    // No session: 401.
+    let (status, _) = post_profile(&pool, "", &profile()).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    // A page on another site, riding the cookie: 403 (the `Origin` check).
+    let (status, _) = post_profile_from(&pool, &cookie, &profile(), OTHER_ORIGIN).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(me(&pool, &cookie).await["needs_profile"], true);
+}
+
+/// Starts the real server on a random port.
+async fn spawn_server(pool: PgPool) -> SocketAddr {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, app_with(settings(), Some(pool)))
+            .await
+            .unwrap();
+    });
+    addr
+}
+
+/// Opens `/ws?lang=pt` with the cookie and returns the Welcome's player
+/// name, look and room language.
+async fn join(addr: SocketAddr, cookie: &str) -> (String, Look, Lang) {
+    let mut request = format!("ws://{addr}/ws?lang=pt")
+        .into_client_request()
+        .unwrap();
+    let headers = request.headers_mut();
+    headers.insert(header::ORIGIN, CLIENT_ORIGIN.parse().unwrap());
+    headers.insert(header::COOKIE, cookie.parse().unwrap());
+    let (mut client, _): (Client, _) = connect_async(request).await.unwrap();
+    // The Hello, then the Welcome.
+    let mut last = None;
+    for _ in 0..2 {
+        let frame = tokio::time::timeout(Duration::from_secs(2), client.next())
+            .await
+            .expect("a frame within 2 s");
+        match frame {
+            Some(Ok(Message::Text(text))) => last = Some(decode::<ServerMsg>(&text).unwrap()),
+            other => panic!("expected a text frame, got {other:?}"),
+        }
+    }
+    let Some(ServerMsg::Welcome { you, room, players }) = last else {
+        panic!("expected a Welcome, got {last:?}");
+    };
+    let me = players.iter().find(|p| p.id == you).unwrap();
+    (me.name.clone(), me.look, room.lang)
+}
+
+#[sqlx::test]
+async fn ws_before_profile_joins_as_guest(pool: PgPool) {
+    let cookie = signed_in_account(&pool, true).await;
+    let addr = spawn_server(pool).await;
+    let (name, _, lang) = join(addr, &cookie).await;
+    // A guest name: an animal and a number (ADR 012), in the asked plaza.
+    let (_, number) = name.rsplit_once(' ').expect("a guest name");
+    assert!(number.parse::<u32>().is_ok(), "{name}");
+    assert_eq!(lang, Lang::Pt);
+}
+
+#[sqlx::test]
+async fn ws_after_profile_joins_with_name_and_lang_plaza(pool: PgPool) {
+    let cookie = signed_in_account(&pool, true).await;
+    let (status, _) = post_profile(&pool, &cookie, &profile()).await;
+    assert_eq!(status, StatusCode::OK);
+    let look: Look = serde_json::from_str(&stored_look(&pool).await.unwrap()).unwrap();
+    let addr = spawn_server(pool).await;
+
+    // The query asks for Portuguese; the account's language wins.
+    let (name, joined_look, lang) = join(addr, &cookie).await;
+    assert_eq!(name, "Ana Clara");
+    assert_eq!(lang, Lang::En);
+    assert_eq!(joined_look, look);
+}

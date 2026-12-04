@@ -25,3 +25,16 @@ gesture-dance = Dance
 # notice when the door does not open.
 door-entering = Entering…
 door-rejected = The door didn't open
+
+# The language tracks (spec 7.2), by `Track::key` in crates/shared. The
+# first-login screen lists them; the names are the same in both languages.
+track-java = Java
+track-kotlin = Kotlin
+track-python = Python
+track-js-ts = JavaScript · TypeScript
+track-go = Go
+track-rust = Rust
+track-c-cpp = C · C++
+track-csharp = C#
+track-php = PHP
+track-swift = Swift

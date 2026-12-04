@@ -12,15 +12,16 @@ use serde::{Deserialize, Serialize};
 
 use super::oauth_state::{self, LoginStart, STATE_TTL};
 use super::session::Token;
-use super::{AuthError, IdentityProvider, LoginRefusal, session, sign_in, signed_in};
+use super::{Account, AuthError, IdentityProvider, LoginRefusal, session, sign_in, signed_in};
 use crate::AppState;
 
-/// `GET /me`, `POST /auth/logout`, the GitHub login (`GET
+/// `GET /me`, `POST /me/profile`, `POST /auth/logout`, the GitHub login (`GET
 /// /auth/github/start` and `GET /auth/github/callback`) and, with the
 /// `dev-login` feature only, `GET /auth/dev`.
 pub(crate) fn router() -> Router<AppState> {
     let router = Router::new()
         .route("/me", get(me))
+        .route("/me/profile", post(super::profile::save))
         .route("/auth/logout", post(logout))
         .route("/auth/github/start", get(github_start))
         .route("/auth/github/callback", get(github_callback));
@@ -34,17 +35,32 @@ pub(crate) fn router() -> Router<AppState> {
 
 /// What `/me` tells the client about the signed-in account.
 #[derive(Debug, Serialize)]
-struct MeView {
+pub(crate) struct MeView {
     id: i64,
     /// The GitHub login, from which the first-login screen suggests a name.
     login: String,
     name: Option<String>,
     lang: Option<String>,
     track: Option<String>,
-    /// The first-login profile is not done yet (Task 8).
+    /// The first-login profile is not done yet (`POST /me/profile`).
     needs_profile: bool,
     /// Whether the GitHub login works on this server.
     login_available: bool,
+}
+
+impl MeView {
+    /// The view of `account`; `login_available` as in [`AppState`].
+    pub(crate) fn new(account: Account, login_available: bool) -> MeView {
+        MeView {
+            id: account.id,
+            login: account.github_login,
+            name: account.display_name,
+            lang: account.lang,
+            track: account.track,
+            needs_profile: !account.profile_done,
+            login_available,
+        }
+    }
 }
 
 /// The body of `/me`'s 401: no account, but the client still learns
@@ -68,16 +84,7 @@ async fn me(State(state): State<AppState>, headers: HeaderMap) -> Result<Respons
         }
         Err(error) => return Err(error),
     };
-    Ok(Json(MeView {
-        id: account.id,
-        login: account.github_login,
-        name: account.display_name,
-        lang: account.lang,
-        track: account.track,
-        needs_profile: !account.profile_done,
-        login_available,
-    })
-    .into_response())
+    Ok(Json(MeView::new(account, login_available)).into_response())
 }
 
 /// `POST /auth/logout`: ends the session, if there is one, and deletes the
