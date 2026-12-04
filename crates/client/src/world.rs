@@ -281,7 +281,8 @@ impl Player {
 
     /// The legs' pose at `now_ms`: walking, seated or standing.
     fn pose(&self, now_ms: f64) -> Pose {
-        // Book ch. 6 (match): `if` guards pick the arm only while walking.
+        // Book ch. 19 (match guards): `if` guards pick the arm only while
+        // walking.
         match &self.walk {
             Some(walk) if self.walking(now_ms) => {
                 Pose::walk(((now_ms - walk.start_ms).max(0.0) / FRAME_MS) as u64)
@@ -312,8 +313,8 @@ impl Player {
     fn looks(&self, now_ms: f64) -> (Pose, Arm, Facing, i32) {
         let pose = self.pose(now_ms);
         let facing = self.facing(now_ms);
-        // Book ch. 6 (match): a tuple of the pose and the gesture, so each
-        // combination that matters gets its own arm.
+        // Book ch. 19 (destructuring): a tuple of the pose and the gesture,
+        // so each combination that matters gets its own arm.
         match (pose, self.gesturing(now_ms)) {
             (Pose::Walk(_), _) => (pose, Arm::Down, facing, sprite::bob(pose)),
             (Pose::Sit, Some((Gesture::Wave, t))) => (pose, sprite::wave_arm(t), facing, 0),

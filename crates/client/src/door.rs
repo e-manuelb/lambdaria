@@ -123,7 +123,7 @@ impl DoorTrip {
 
     /// The veil at `now_ms`, or `None` once the trip is over.
     pub fn veil(&self, now_ms: f64) -> Option<Veil> {
-        // Book ch. 6 (match): the fade in, if it has begun, decides;
+        // Book ch. 19 (match guards): the fade in, if it has begun, decides;
         // otherwise the fade out (or the cut) does.
         match self.fade_in_from() {
             Some(from) if now_ms >= from => {

@@ -55,8 +55,8 @@ pub struct You {
 /// Task 3, and the seated pose of Task 8, which waves but never dances).
 pub fn buttons(you: You, door: bool) -> (Button, Button, u8) {
     let off = !you.known || door;
-    // Book ch. 6 (match): `Some((Gesture::Wave, t))` takes the tuple apart
-    // and binds the elapsed time in the same pattern.
+    // Book ch. 19 (destructuring): `Some((Gesture::Wave, t))` takes the
+    // tuple apart and binds the elapsed time in the same pattern.
     let wave_left = match you.gesture {
         Some((Gesture::Wave, t)) => {
             let left = (1.0 - t / WAVE_MS).clamp(0.0, 1.0);

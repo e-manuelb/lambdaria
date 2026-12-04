@@ -99,9 +99,9 @@ pub fn find_path(map: &Map, from: TilePos, to: TilePos, max_len: usize) -> Optio
 /// tiles beside it, the two straight steps it skips, are walkable too, so
 /// nobody slips through the tip of a wall.
 pub fn is_valid_step(map: &Map, from: TilePos, to: TilePos) -> bool {
-    // Book ch. 6 (match): a tuple of the two distances, matched against the
-    // shapes of a legal step; `_` is everything else (standing still, two
-    // tiles away, a knight's move).
+    // Book ch. 19 (pattern syntax): a tuple of the two distances, matched
+    // against the shapes of a legal step; `_` is everything else (standing
+    // still, two tiles away, a knight's move).
     match (from.x.abs_diff(to.x), from.y.abs_diff(to.y)) {
         (1, 0) | (0, 1) => map.is_walkable(to),
         (1, 1) => {

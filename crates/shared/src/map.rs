@@ -63,7 +63,8 @@ pub enum Tile {
 impl Tile {
     /// Whether a player can stand on this tile, before objects are added.
     pub fn walkable(&self) -> bool {
-        // Book ch. 6 (match): `|` joins several patterns into one arm.
+        // Book ch. 19 (pattern syntax): `|` joins several patterns into one
+        // arm.
         match self {
             Tile::Grass
             | Tile::Flowers

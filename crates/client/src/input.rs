@@ -39,8 +39,8 @@ impl Dir {
     /// The direction for a `KeyboardEvent.key` (`"ArrowUp"`, `"w"`) or
     /// `KeyboardEvent.code` (`"KeyW"`) string; any other key is `None`.
     pub fn from_key(key: &str) -> Option<Dir> {
-        // Book ch. 6 (match): string patterns joined with `|`, and `_`
-        // catches every other key.
+        // Book ch. 19 (pattern syntax): string patterns joined with `|`, and
+        // `_` catches every other key.
         match key {
             "ArrowUp" | "w" | "W" | "KeyW" => Some(Dir::Up),
             "ArrowDown" | "s" | "S" | "KeyS" => Some(Dir::Down),
@@ -68,8 +68,8 @@ impl Dir {
 /// (`"Digit1"`, `"Numpad1"`): 1 waves, 2 dances, as the hints on the
 /// gesture buttons say.
 pub fn gesture_from_key(key: &str) -> Option<Gesture> {
-    // Book ch. 6 (match): the key names of the top row and the keypad
-    // share an arm; any other key is no gesture.
+    // Book ch. 19 (pattern syntax): `|` lets the key names of the top row
+    // and the keypad share an arm; any other key is no gesture.
     match key {
         "1" | "Digit1" | "Numpad1" => Some(Gesture::Wave),
         "2" | "Digit2" | "Numpad2" => Some(Gesture::Dance),
