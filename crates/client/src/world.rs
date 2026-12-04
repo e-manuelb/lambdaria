@@ -318,6 +318,11 @@ impl Player {
         if self.dest == pos {
             return;
         }
+        // `distance` is the Chebyshev distance, max(|dx|, |dy|), not the
+        // straight-line one: with 8-direction movement a diagonal step is
+        // one tile, so it counts the steps back. A tile one step away
+        // diagonally is 1 here (not 1.41), and walks back like a straight
+        // neighbour instead of snapping.
         if self.pos(now_ms).distance(pos.into()) > SNAP_TILES {
             self.snap_to(pos);
             return;

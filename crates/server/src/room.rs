@@ -780,12 +780,30 @@ mod tests {
     #[test]
     fn honest_key_steps_after_a_frame_hitch_are_never_refused() {
         // The send times of a held key in a real client (`Keys::due`): one
-        // step every 250 ms, on the beat while a frame is at most
+        // step every `STEP_MS`, on the beat while a frame is at most
         // `STEP_CATCH_UP_MS` late; one step sent `hitch` ms late restarts
         // the beat from when it was sent. Each step then crosses the network
         // with its own delay of up to 80 ms.
+        // One walking step in whole ms (250 at 4 tiles a second).
+        // Book ch. 3 (constants): a `const` may cast a float to an integer;
+        // it is worked out at compile time.
+        const STEP_MS: u64 = (1000.0 / TILES_PER_SEC) as u64;
         let delays = [0, 80, 10, 60, 0, 40, 80, 0, 25];
-        for hitch in [16, 50, 100, 120, 200, 240] {
+        let catch_up = STEP_CATCH_UP_MS;
+        let hitches = [
+            16,
+            catch_up - 1,
+            catch_up,
+            catch_up + 1,
+            50,
+            99,
+            100,
+            101,
+            120,
+            200,
+            240,
+        ];
+        for hitch in hitches {
             for shift in 0..delays.len() {
                 let mut room = room();
                 let mut rx = join(&mut room, 1, 64);
@@ -795,7 +813,7 @@ mod tests {
                 for k in 0..16u64 {
                     let late = if k == 2 { hitch } else { 0 };
                     let sent = beat + late;
-                    beat = if late > STEP_CATCH_UP_MS { sent } else { beat } + 250;
+                    beat = if late > catch_up { sent } else { beat } + STEP_MS;
                     let delay = delays[(k as usize + shift) % delays.len()];
                     assert!(
                         step_on(&mut room, &mut rx, -1, t0 + ms(sent + delay)),
@@ -885,6 +903,80 @@ mod tests {
             TilePos { x: 12, y: 13 },
             at + ms(10)
         ));
+    }
+
+    /// A test map wider than the plaza, so a walk can be longer than
+    /// `MAX_PATH` (no plaza walk is: its longest is 39 steps). Two rows of
+    /// open grass joined at the far end by a gap in a wall:
+    ///
+    /// ```text
+    /// @.........(70 tiles)
+    /// WWWWWWWWW.
+    /// ..........
+    /// ```
+    ///
+    /// The room needs a `&'static Map`, as the plaza is.
+    fn long_map() -> &'static Map {
+        const WIDTH: usize = 70;
+        let open = ".".repeat(WIDTH);
+        let top = format!("@{}", &open[1..]);
+        let wall = format!("{}.", "W".repeat(WIDTH - 1));
+        let text = format!("legend\n. grass\nW wall\n@ grass spawn\nmap\n{top}\n{wall}\n{open}\n");
+        let map = Map::parse(&text).expect("test map is valid");
+        // Book ch. 15 (Box): `Box::leak` gives up ownership of the heap
+        // value and returns a reference that lives as long as the program.
+        // Fine for a test; a real map is a `static` (`map::plaza`).
+        Box::leak(Box::new(map))
+    }
+
+    #[test]
+    fn no_walk_longer_than_max_path_is_ever_broadcast() {
+        let name = RoomName {
+            key: RoomKind::Plaza,
+            n: 1,
+        };
+        let map = long_map();
+        let mut room = Room::new(name, map);
+        let mut walker = join(&mut room, 1, 64);
+        let mut other = join(&mut room, 2, 64);
+        drain(&mut walker);
+        drain(&mut other);
+        let t0 = Instant::now();
+        let spawn = map.spawn();
+        let row = |x: usize, y: u16| TilePos {
+            x: u16::try_from(x).unwrap(),
+            y,
+        };
+
+        // Straight along the top row: exactly `MAX_PATH` steps is fine,
+        // and the other member sees the whole walk.
+        move_to(&mut room, row(MAX_PATH, 0), t0);
+        assert_eq!(drain(&mut walker).len(), 1);
+        let seen = walks(drain(&mut other));
+        assert_eq!(seen.len(), 1, "{seen:?}");
+        assert_eq!(seen[0].len(), MAX_PATH);
+
+        // Back at spawn, long after, two requests past the cap: one step
+        // farther along the row, and the tile just below spawn, which is
+        // close as the crow flies but only reachable round the far end of
+        // the wall. Both are refused to the walker, and the other member
+        // gets no `Walk` at all.
+        let later = t0 + ms(60_000);
+        move_to(&mut room, spawn, later);
+        drain(&mut walker);
+        drain(&mut other);
+        let below = row(0, 2);
+        let round = find_path(map, spawn, below, usize::MAX).expect("reachable");
+        assert!(round.len() > MAX_PATH, "{} steps", round.len());
+        for to in [row(MAX_PATH + 1, 0), below] {
+            move_to(&mut room, to, later + ms(60_000));
+            assert_eq!(
+                drain(&mut walker),
+                [ServerMsg::Corrected { pos: spawn, seq: 0 }],
+                "{to:?}"
+            );
+            assert!(drain(&mut other).is_empty(), "{to:?}");
+        }
     }
 
     #[test]

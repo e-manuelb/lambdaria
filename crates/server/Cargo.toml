@@ -23,3 +23,7 @@ serde_json.workspace = true
 tokio-tungstenite = "0.29"
 # `SinkExt`/`StreamExt`: `.send()` and `.next()` on the test client.
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
+# `test-util` lets a test pause Tokio's clock and move it by hand
+# (`start_paused`), so timing tests are exact. Tests only; the server
+# binary is built without it.
+tokio = { version = "1", features = ["test-util"] }

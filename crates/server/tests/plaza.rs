@@ -10,9 +10,11 @@ use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
 use lambdaria_server::Settings;
+use lambdaria_shared::map::plaza;
+use lambdaria_shared::path::find_path;
 use lambdaria_shared::protocol::{
-    ClientMsg, DecodeError, PROTOCOL_VERSION, PlayerId, RoomKind, ServerMsg, TilePos, decode,
-    encode,
+    ClientMsg, DecodeError, MAX_PATH, PROTOCOL_VERSION, PlayerId, RoomKind, ServerMsg, TilePos,
+    decode, encode,
 };
 use tokio::net::{TcpListener, TcpStream};
 use tokio_tungstenite::tungstenite::Message;
@@ -160,6 +162,50 @@ async fn move_to_broadcasts_walk() {
     // A walk to the tile you already stand on is a no-op.
     send(&mut a.client, ClientMsg::MoveTo { to }).await;
     assert_nothing_pending(&mut a.client).await;
+    assert_nothing_pending(&mut b.client).await;
+}
+
+#[tokio::test]
+async fn others_never_get_a_walk_longer_than_max_path() {
+    let settings = Settings {
+        // Room for every move below without the rate limit dropping one.
+        moves_per_second: 1_000,
+        ..Settings::default()
+    };
+    let addr = spawn_server(settings).await;
+    let mut a = join(addr).await;
+    let mut b = join(addr).await;
+    next_msg(&mut a.client).await; // Joined (b)
+
+    // The plaza corners, the longest walks there are. (The plaza's longest
+    // walk is 39 steps, under the cap; the room's unit test
+    // `no_walk_longer_than_max_path_is_ever_broadcast` uses a wider map to
+    // cross it.) Every `Walk` `b` gets for `a` is at most `MAX_PATH`
+    // tiles, and the very path `a` got.
+    for to in [pos(1, 24), pos(38, 1), pos(1, 1), pos(38, 24)] {
+        let path = walk_to(&mut a, to).await;
+        match next_msg(&mut b.client).await {
+            ServerMsg::Walk { id, path: seen } => {
+                assert_eq!(id, a.id);
+                assert!(seen.len() <= MAX_PATH, "{} tiles to {to:?}", seen.len());
+                assert_eq!(seen, path);
+            }
+            other => panic!("expected Walk, got {other:?}"),
+        }
+    }
+
+    // Destinations more than `MAX_PATH` steps away: refused to `a`, and `b`
+    // never hears of them.
+    let from = pos(38, 24);
+    let far = u16::try_from(MAX_PATH + 1).unwrap();
+    for to in [pos(from.x + far, from.y), pos(from.x, from.y + far)] {
+        send(&mut a.client, ClientMsg::MoveTo { to }).await;
+        assert_eq!(
+            next_msg(&mut a.client).await,
+            ServerMsg::Corrected { pos: from, seq: 0 },
+            "{to:?}"
+        );
+    }
     assert_nothing_pending(&mut b.client).await;
 }
 
@@ -520,8 +566,33 @@ async fn reroute_mid_walk_starts_from_current_tile() {
     assert_eq!(second.last(), Some(&pos(19, 20)));
 }
 
-#[tokio::test]
+/// Keeps Tokio's paused clock from moving on its own until the returned
+/// sender is dropped, so only `tokio::time::advance` moves it.
+///
+/// A paused clock normally jumps to the next timer whenever every task is
+/// waiting, including while one waits for bytes on a socket; a test with
+/// real connections would then skip ahead by whatever timer is next (the
+/// 2 s of `next_msg`, a connection's idle timeout). A blocking task holds
+/// that off for as long as it runs (see `tokio::time::pause`). It also
+/// gives up after 10 real seconds, so a message that never comes still
+/// fails the test by `next_msg`'s timeout instead of hanging it.
+fn hold_the_clock() -> std::sync::mpsc::Sender<()> {
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    tokio::task::spawn_blocking(move || {
+        // Returns as soon as `release` is dropped, or after 10 s.
+        let _ = held.recv_timeout(Duration::from_secs(10));
+    });
+    release
+}
+
+// Book ch. 17 (async and Tokio): `start_paused` starts the test with
+// Tokio's clock stopped, and `hold_the_clock` keeps it stopped, so it moves
+// only by `tokio::time::advance`. The room reads the same clock
+// (`tokio::time::Instant`), so it sees exactly the time the test chose,
+// and the tile a walker has reached is known exactly: no tolerance.
+#[tokio::test(start_paused = true)]
 async fn invalid_reroute_is_corrected_without_panic() {
+    let clock = hold_the_clock();
     let addr = spawn_server(Settings::default()).await;
     let mut a = join(addr).await;
     let mut b = join(addr).await;
@@ -529,11 +600,11 @@ async fn invalid_reroute_is_corrected_without_panic() {
 
     assert_eq!(a.pos, pos(19, 14));
     let dest = pos(2, 14);
-    let sent = Instant::now();
+    let sent = tokio::time::Instant::now();
     let first = walk_to(&mut a, dest).await;
     assert_eq!(first.len(), 17);
     next_msg(&mut b.client).await; // a's Walk
-    tokio::time::sleep(Duration::from_millis(300)).await;
+    tokio::time::advance(Duration::from_millis(300)).await;
 
     // Mid-walk: a bench, water, off the map. Each is refused; the walk goes
     // on, so the position given is still where it ends.
@@ -549,30 +620,25 @@ async fn invalid_reroute_is_corrected_without_panic() {
     // so they still draw the same path to the same destination.
     assert_nothing_pending(&mut b.client).await;
 
-    // And it is still going: later, the next move starts next to the tile
-    // reached on the old path by the time since it began, past where the
-    // refusals came. (Allow one tile either way, as in
-    // `reroute_mid_walk_starts_from_current_tile`.)
-    tokio::time::sleep(Duration::from_millis(1_000)).await;
+    // And it is still going: 1.3 s after it began, at 4 tiles a second,
+    // the walker has taken 5 whole steps (5.2), so it is on `first[4]`,
+    // well past `first[0]`, where the refusals came. The next move is
+    // planned from exactly there.
+    tokio::time::advance(Duration::from_millis(1_000)).await;
     let path = walk_to(&mut a, pos(19, 20)).await;
-    let elapsed = sent.elapsed().as_secs_f64();
-    let steps = (elapsed * 4.0).floor() as usize;
-    assert!((5..17).contains(&steps), "{elapsed:.3} s");
-    let reached = |n: usize| if n == 0 { a.pos } else { first[n - 1] };
-    let near = (steps - 1..=steps + 1).any(|n| next_to(path[0], reached(n)));
-    assert!(
-        near,
-        "after {elapsed:.3} s the next walk starts at {:?}, not next to {:?}",
-        path[0],
-        reached(steps)
+    assert_eq!(
+        sent.elapsed(),
+        Duration::from_millis(1_300),
+        "the clock moved on its own"
     );
-    assert!(
-        !next_to(path[0], a.pos) && !next_to(path[0], first[0]),
-        "the old walk went on after the refusals"
+    let reached = first[4];
+    assert_eq!(
+        Some(path.clone()),
+        find_path(plaza(), reached, pos(19, 20), MAX_PATH),
+        "the next walk starts from {reached:?}"
     );
 
     // The server is still up, and the next move works for everyone.
-    assert_eq!(path.last(), Some(&pos(19, 20)));
     match next_msg(&mut b.client).await {
         ServerMsg::Walk { id, path: seen } => {
             assert_eq!(id, a.id);
@@ -580,6 +646,7 @@ async fn invalid_reroute_is_corrected_without_panic() {
         }
         other => panic!("expected Walk, got {other:?}"),
     }
+    drop(clock);
 }
 
 #[tokio::test]
