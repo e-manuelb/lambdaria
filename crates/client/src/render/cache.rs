@@ -202,7 +202,8 @@ impl Drawable for Placed {
 /// A light at night, in world pixels.
 #[derive(Debug, Clone, Copy)]
 pub struct WorldGlow {
-    pub lamp: bool,
+    /// The wall of a lit window; `None` for a lamp.
+    pub window: Option<solid::Wall>,
     pub at: (i32, i32),
 }
 
@@ -296,12 +297,12 @@ pub fn layout(map: &Map, origin: Origin) -> (Vec<Placed>, Vec<WorldGlow>) {
         let at = iso::tile_to_screen(origin, (i32::from(o.origin.x), i32::from(o.origin.y)));
         let first = glows.len();
         for g in props::glows(o) {
-            let (lamp, (gx, gy)) = match g {
-                Glow::Lamp(p) => (true, p),
-                Glow::Window(p) => (false, p),
+            let (window, (gx, gy)) = match g {
+                Glow::Lamp(p) => (None, p),
+                Glow::Window(p, wall) => (Some(wall), p),
             };
             glows.push(WorldGlow {
-                lamp,
+                window,
                 at: (at.0 + gx.round() as i32, at.1 + gy.round() as i32),
             });
         }
@@ -444,7 +445,9 @@ impl SpriteCache {
 /// the night glows and the cloud shadow.
 pub struct LifeSprites {
     pub lamp_halo: HtmlCanvasElement,
-    pub window_halo: HtmlCanvasElement,
+    /// A window's halo, one per wall: each is cut along its wall's slope.
+    pub window_halo_front: HtmlCanvasElement,
+    pub window_halo_side: HtmlCanvasElement,
     pub cloud: HtmlCanvasElement,
 }
 
@@ -465,11 +468,24 @@ impl LifeSprites {
         let window = 2 * life::WINDOW_HALO_R;
         Some(LifeSprites {
             lamp_halo: sprite(lamp, lamp, &|c| life::draw_lamp_halo(c, pal))?,
-            window_halo: sprite(window, window, &|c| life::draw_window_halo(c, pal))?,
+            window_halo_front: sprite(window, window, &|c| {
+                life::draw_window_halo(c, solid::Wall::Front, pal)
+            })?,
+            window_halo_side: sprite(window, window, &|c| {
+                life::draw_window_halo(c, solid::Wall::Side, pal)
+            })?,
             cloud: sprite(life::CLOUD_SIZE.0, life::CLOUD_SIZE.1, &|c| {
                 life::draw_cloud(c, pal)
             })?,
         })
+    }
+
+    /// The halo sprite for a window on `wall`.
+    pub fn window_halo(&self, wall: solid::Wall) -> &HtmlCanvasElement {
+        match wall {
+            solid::Wall::Front => &self.window_halo_front,
+            solid::Wall::Side => &self.window_halo_side,
+        }
     }
 }
 

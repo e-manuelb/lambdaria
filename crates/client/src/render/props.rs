@@ -22,7 +22,7 @@ use super::color::Rgba;
 use super::iso::{Rect, TILE_H, TILE_W};
 use super::paint::Paint;
 use super::palette::{Palette, building_colors};
-use super::solid::{self, Box3, Pen, Pt, Shape, bx};
+use super::solid::{self, Box3, Pen, Pt, Shape, Wall, bx};
 use super::tiles::hash01;
 
 /// The room walls' height, in pixels.
@@ -808,7 +808,7 @@ pub fn room_wall_height() -> i32 {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Glow {
     Lamp(Pt),
-    Window(Pt),
+    Window(Pt, Wall),
 }
 
 /// The lights of an object: a lamp's glass, a building's windows.
@@ -828,7 +828,7 @@ pub fn glows(o: &Object) -> Vec<Glow> {
         | K::BuildingArena
         | K::HouseSmall => solid::window_glows(&Shape::of(o))
             .into_iter()
-            .map(Glow::Window)
+            .map(|(p, wall)| Glow::Window(p, wall))
             .collect(),
         _ => Vec::new(),
     }

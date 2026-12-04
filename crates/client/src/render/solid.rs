@@ -591,9 +591,20 @@ pub fn chimney_smoke<P: Paint>(pen: &mut Pen<P>, s: &Shape, t: f64, pal: &Palett
     }
 }
 
+/// The wall a window is on. On screen, the front wall's edges run down to
+/// the right and the side wall's down to the left, so a window's halo is
+/// cut along that slope (`life::draw_window_halo`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wall {
+    /// The wall at `y = rows`, facing the lower left.
+    Front,
+    /// The wall at `x = w`, facing the lower right.
+    Side,
+}
+
 /// The screen points, relative to the pen, where a building's windows glow
-/// at night.
-pub fn window_glows(s: &Shape) -> Vec<Pt> {
+/// at night, each with the wall it is on.
+pub fn window_glows(s: &Shape) -> Vec<(Pt, Wall)> {
     let (xb, yb) = (s.w - 0.1, s.rows - 0.1);
     let z = s.wall_h - 26.0;
     let w = |x: f64, y: f64| ((x - y) * HALF_W, (x + y) * HALF_H - z);
@@ -601,8 +612,8 @@ pub fn window_glows(s: &Shape) -> Vec<Pt> {
     // windows into one list.
     s.windows_front
         .iter()
-        .map(|&x| w(x + 0.5, yb))
-        .chain(s.windows_side.iter().map(|&y| w(xb, y + 0.5)))
+        .map(|&x| (w(x + 0.5, yb), Wall::Front))
+        .chain(s.windows_side.iter().map(|&y| (w(xb, y + 0.5), Wall::Side)))
         .collect()
 }
 

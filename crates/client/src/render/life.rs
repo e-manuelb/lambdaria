@@ -32,6 +32,7 @@ use super::color::Rgba;
 use super::iso::{self, Origin, Rect, TILE_H};
 use super::paint::Paint;
 use super::palette::Palette;
+use super::solid::Wall;
 use super::tiles::{self, Floor, TILE_PX, hash01};
 
 /// The ground point of tile `(x, y)`: the middle of its diamond.
@@ -420,19 +421,45 @@ pub fn sway(now: f64, (x, y): (i32, i32)) -> i32 {
     (now / 900.0 + phase).sin().round() as i32
 }
 
+/// Where a disc's rows are cut: no cut, or along a wall's slope.
+#[derive(Debug, Clone, Copy)]
+enum Cut {
+    None,
+    /// Only what lies on or below the line through `(0, -up)` (relative
+    /// to the centre) parallel to `wall`'s edges on screen.
+    Wall {
+        wall: Wall,
+        up: i32,
+    },
+}
+
 /// A filled disc of radius `r` centred on `(cx, cy)`, in rows two pixels
-/// tall, from row `top` (relative to the centre, `-r` for the whole disc)
-/// down.
-fn disc_from<P: Paint>(out: &mut P, cx: i32, cy: i32, r: i32, top: i32, c: Rgba) {
-    for y in (-r..r).step_by(2).filter(|&y| y >= top) {
+/// tall, minus whatever lies above the `cut`.
+fn disc<P: Paint>(out: &mut P, cx: i32, cy: i32, r: i32, cut: Cut, c: Rgba) {
+    for y in (-r..r).step_by(2) {
         // The row's middle, so the disc is symmetric top to bottom.
         let mid = f64::from(y) + 1.0;
         let half = (f64::from(r * r) - mid * mid).max(0.0).sqrt();
         // Book ch. 3 (arithmetic): round to an even width, so the disc keeps
         // to the two-pixel grid.
         let half = (half / 2.0).round() as i32 * 2;
-        if half > 0 {
-            out.fill_rect(cx - half, cy + y, 2 * half, 2, c);
+        let (mut left, mut right) = (-half, half);
+        // A wall's edge climbs one pixel every two across, so row `y` meets
+        // the cut line `2 (y + up)` pixels from the middle: the front wall's
+        // line rises to the left, the side wall's to the right.
+        match cut {
+            Cut::None => {}
+            Cut::Wall {
+                wall: Wall::Front,
+                up,
+            } => right = right.min(2 * (y + up)),
+            Cut::Wall {
+                wall: Wall::Side,
+                up,
+            } => left = left.max(-2 * (y + up)),
+        }
+        if right > left {
+            out.fill_rect(cx + left, cy + y, right - left, 2, c);
         }
     }
 }
@@ -440,18 +467,26 @@ fn disc_from<P: Paint>(out: &mut P, cx: i32, cy: i32, r: i32, top: i32, c: Rgba)
 /// How many stacked discs make a glow.
 const GLOW_STEPS: i32 = 5;
 
-/// A soft round glow from row `top` (relative to the centre) down: discs
-/// from large to small, each in the faint `c`, so the colour builds up
-/// towards the centre in pixel-art steps.
-fn glow_from<P: Paint>(out: &mut P, cx: i32, cy: i32, r: i32, top: i32, c: Rgba) {
+/// A soft round glow: discs from large to small, each in the faint `c`,
+/// so the colour builds up towards the centre in pixel-art steps. Each
+/// smaller disc is cut two pixels lower than the one before, so a cut
+/// glow fades in below its cut instead of ending on a hard edge.
+fn glow_cut<P: Paint>(out: &mut P, cx: i32, cy: i32, r: i32, cut: Cut, c: Rgba) {
     for k in 0..GLOW_STEPS {
-        disc_from(out, cx, cy, r * (GLOW_STEPS - k) / GLOW_STEPS, top, c);
+        let cut = match cut {
+            Cut::None => Cut::None,
+            Cut::Wall { wall, up } => Cut::Wall {
+                wall,
+                up: up - 2 * k,
+            },
+        };
+        disc(out, cx, cy, r * (GLOW_STEPS - k) / GLOW_STEPS, cut, c);
     }
 }
 
 /// A whole soft round glow.
 pub fn glow<P: Paint>(out: &mut P, cx: i32, cy: i32, r: i32, c: Rgba) {
-    glow_from(out, cx, cy, r, -r, c);
+    glow_cut(out, cx, cy, r, Cut::None, c);
 }
 
 /// The three soft blobs of a cloud shadow: `(x, y, radius)` in top-down
@@ -511,14 +546,25 @@ pub fn draw_lamp_halo<P: Paint>(out: &mut P, pal: &Palette) {
 /// The halo around a lit window, in its own sprite `2 r` square, centred
 /// on the pane.
 pub const WINDOW_HALO_R: i32 = 22;
-/// How far above the pane's middle the window halo reaches: up to the
-/// window's top frame, so it never lights the roof just above (board
-/// row 82). The light falls on the wall and the ground below.
-pub const WINDOW_HALO_UP: i32 = 12;
+/// How far the window's top frame is above the pane's middle (`solid.rs`:
+/// the frame's top is 12 px under the wall top, the pane's middle 26).
+pub const WINDOW_FRAME_UP: i32 = 14;
+/// Where the window halo is cut, measured straight up from the pane's
+/// middle: two pixels below the window's top frame, so it never lights
+/// the eave or the roof just above (board row 82). The light falls on the
+/// wall and the ground below.
+pub const WINDOW_HALO_UP: i32 = WINDOW_FRAME_UP - 2;
 
-pub fn draw_window_halo<P: Paint>(out: &mut P, pal: &Palette) {
+/// The halo of a window on `wall`. It is cut along the wall's slope, the
+/// same as the window's top frame and the eave above it, so the cut
+/// follows the wall and never shows as a level line.
+pub fn draw_window_halo<P: Paint>(out: &mut P, wall: Wall, pal: &Palette) {
     let r = WINDOW_HALO_R;
-    glow_from(out, r, r, r, -WINDOW_HALO_UP, pal.life.window_halo);
+    let cut = Cut::Wall {
+        wall,
+        up: WINDOW_HALO_UP,
+    };
+    glow_cut(out, r, r, r, cut, pal.life.window_halo);
 }
 
 #[cfg(test)]
@@ -709,12 +755,53 @@ mod tests {
     }
 
     #[test]
-    fn window_halo_stays_below_the_window_top() {
-        let mut rec = Recorder::default();
-        draw_window_halo(&mut rec, &Palette::plaza());
-        assert!(!rec.rects.is_empty());
-        for r in &rec.rects {
-            assert!(r.y >= WINDOW_HALO_R - WINDOW_HALO_UP, "{r:?}");
+    fn window_halo_follows_the_wall_below_the_window_top() {
+        let r = WINDOW_HALO_R;
+        // `rises_to`: -1 if the wall's top edge rises to the left on
+        // screen (the front wall), 1 if to the right (the side wall).
+        for (wall, rises_to) in [(Wall::Front, -1), (Wall::Side, 1)] {
+            let mut rec = Recorder::default();
+            draw_window_halo(&mut rec, wall, &Palette::plaza());
+            assert!(!rec.rects.is_empty());
+            // The window's top frame, relative to the pane's middle: a line
+            // parallel to the wall's edges, one pixel up every two across.
+            // The eave is above it, so nothing lit may be above it.
+            let frame_top = |x: i32| -WINDOW_FRAME_UP - rises_to * x / 2;
+            for q in &rec.rects {
+                // The line falls away from the side the wall rises to, so
+                // the rect's top corner on the other side is the one to check.
+                let x = if rises_to < 0 { q.x + q.w - 1 } else { q.x } - r;
+                assert!(q.y - r >= frame_top(x), "{wall:?}: {q:?}");
+            }
+            // The cut slopes with the wall: the halo reaches higher on the
+            // side the wall rises to, so no level edge shows.
+            let top_at = |x: i32| {
+                rec.rects
+                    .iter()
+                    .filter(|q| x >= q.x && x < q.x + q.w)
+                    .map(|q| q.y)
+                    .min()
+                    .expect("lit column")
+            };
+            let (left, right) = (top_at(r - 10), top_at(r + 10));
+            let (rising, falling) = if rises_to < 0 {
+                (left, right)
+            } else {
+                (right, left)
+            };
+            assert!(rising < falling, "{wall:?}: {rising} vs {falling}");
+            // The glow fades in below the cut: at the cut only the faintest
+            // disc, the full stack lower down.
+            let covering = |x: i32, y: i32| {
+                rec.rects
+                    .iter()
+                    .filter(|q| x >= q.x && x < q.x + q.w && y >= q.y && y < q.y + q.h)
+                    .count()
+            };
+            // The pixel just on the rising side of the middle, at the cut.
+            let mid = if rises_to < 0 { r - 1 } else { r };
+            assert_eq!(covering(mid, r - WINDOW_HALO_UP), 1, "{wall:?}");
+            assert_eq!(covering(r, r), GLOW_STEPS as usize, "{wall:?}");
         }
     }
 

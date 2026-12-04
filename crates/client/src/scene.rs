@@ -1176,13 +1176,17 @@ impl Scene {
                 continue;
             };
             for g in art.glows.get(building.windows.clone()).unwrap_or_default() {
+                let Some(wall) = g.window else {
+                    continue;
+                };
                 let (x, y) = g.at;
-                // The part of the halo sprite that has any light in it.
+                // The halo sprite: its cut slopes with the wall, so its lit
+                // part reaches the sprite's top on one side.
                 let lit = Rect {
                     x: x - r,
-                    y: y - life::WINDOW_HALO_UP,
+                    y: y - r,
                     w: 2 * r,
-                    h: r + life::WINDOW_HALO_UP,
+                    h: 2 * r,
                 };
                 if !lit.intersects(view) {
                     continue;
@@ -1190,7 +1194,7 @@ impl Scene {
                 let _ = ctx.set_global_composite_operation("lighter");
                 ctx.set_global_alpha(lights.windows);
                 let _ = ctx.draw_image_with_html_canvas_element(
-                    &self.life_sprites.window_halo,
+                    self.life_sprites.window_halo(wall),
                     f64::from(x - r),
                     f64::from(y - r),
                 );
@@ -1280,9 +1284,10 @@ impl Scene {
     /// The night: a dark blue shade laid over the scene, then the halos of
     /// the lamps and of the lit windows (the panes themselves are lit in the
     /// cached pictures), each a blit of a cached sprite in view. A window's
-    /// halo stops at the window's top (no light on its own roof), and
-    /// whatever stands in front of the window is laid over its halo again
-    /// (`cover_window`), so no halo shines on a nearer roof (board row 82).
+    /// halo stops below the window's top, cut along its wall (no light on
+    /// its own roof), and whatever stands in front of the window is laid
+    /// over its halo again (`cover_window`), so no halo shines on a nearer
+    /// roof (board row 82).
     fn draw_night(
         &self,
         ctx: &CanvasRenderingContext2d,
@@ -1306,7 +1311,7 @@ impl Scene {
         // `lighter` adds the glow's light to what is under it.
         let _ = ctx.set_global_composite_operation("lighter");
         let r = life::LAMP_HALO_R;
-        for g in art.glows.iter().filter(|g| g.lamp) {
+        for g in art.glows.iter().filter(|g| g.window.is_none()) {
             let (x, y) = g.at;
             let seen = Rect {
                 x: x - r,
