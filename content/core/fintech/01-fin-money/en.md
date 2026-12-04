@@ -1,0 +1,475 @@
++++
+title = "Money in Java"
+npc = "Mr. Centavo"
+hello = [
+  "Ah, a new duty officer! Have a seat.",
+  "Thirty years at a bank branch taught me: computers get cents wrong too.",
+]
+after = "Remember: money is not a double. Ever."
+
+[techniques.bigdecimal-from-string]
+name = "BigDecimal from a String"
+desc = "Created from a String (or valueOf), never with new BigDecimal(double)."
+
+[techniques.round-half-even]
+name = "Round at the end (HALF_EVEN)"
+desc = "A single rounding, on the result, with the contract's mode, usually HALF_EVEN."
+
+[techniques.largest-remainder-split]
+name = "Largest remainder split"
+desc = "Hands out the leftover cents by a fixed rule, and the sum always adds up."
++++
+
+# Money is not a double
+
+- A double stores fractions in base 2, so 0.1 becomes a repeating fraction and 0.1 + 0.2 gives 0.30000000000000004.
+- Balance as a long of cents; rates and intermediate math in BigDecimal created from a String.
+- BigDecimal's equals looks at the scale (2.0 ≠ 2.00): I compare with compareTo and normalize the scale.
+
+## ideia.md
+
+```md
+# Money is not a double
+- **double** stores fractions in base 2: 0.1 repeats forever, like 1/3 in decimal.
+- Balance and entry: a **long** of cents. It's exact and fits in a BIGINT.
+- Rate, interest and intermediate math: **BigDecimal**, always created from a String.
+- Compare with `compareTo`. `equals` looks at the scale too.
+- BigDecimal is immutable: `total.add(x)` without assigning does nothing.
+```
+
+```notes
+2 = "The double's ruler marks powers of 2. A tenth doesn't land on any mark."
+3 = "`Math.addExact` and `multiplyExact` throw ArithmeticException on overflow, instead of silently turning into garbage."
+```
+
+```panel
+kind = "table"
+title = "Which type, for what"
+header = ["Type", "Use for"]
+rows = [
+  ["`long` of cents", "balance, entry, payment amount"],
+  ["`BigDecimal`", "rate, interest, exchange, intermediate math"],
+  ["`double`", "never for amounts; fine for metrics"],
+]
+```
+
+## MoneyBasics.java
+
+```java
+import java.math.BigDecimal;
+import java.util.*;
+
+public class MoneyBasics {
+    public static void main(String[] args) {
+        System.out.println(0.1 + 0.2);
+        System.out.println(new BigDecimal(0.1));
+        System.out.println(new BigDecimal("0.1"));
+
+        var a = new BigDecimal("2.0");
+        var b = new BigDecimal("2.00");
+        System.out.println(a.equals(b));
+        System.out.println(a.compareTo(b) == 0);
+        var set = new HashSet<>(List.of(a, b));
+        System.out.println(set.size());
+    }
+}
+```
+
+```output
+0.30000000000000004
+0.1000000000000000055511151231257827021181583404541015625
+0.1
+false
+true
+2
+```
+
+```notes
+7 = "The double constructor inherits the error: the 0.1 that arrived crooked from base 2 becomes these 55 digits."
+15 = "Two elements: `2.0` and `2.00` have different hashes. A TreeSet uses compareTo and would keep 1."
+```
+
+## armadilha.java
+
+{{quiz:c1-trap-1}}
+
+## incidente-tarifa.log
+
+{{quiz:c1-incident-1}}
+
+# Round once, by the contract's rule
+
+- Any math that creates decimal places needs an explicit scale and mode: divide without a scale on a repeating fraction throws ArithmeticException.
+- HALF_UP builds up bias in a sum. HALF_EVEN takes the tie to the even digit and the bias disappears.
+- The mode comes from the contract or the regulator, and I round once, at the end.
+
+## ideia.md
+
+```md
+# A new decimal place needs a scale and a mode
+- Division, rates, interest and exchange create decimal places: always state the **scale** and the **mode**.
+- **HALF_UP** rounds every tie up and creates bias. **HALF_EVEN**, the banker's rounding, takes the tie to the even digit: 2.345 becomes 2.34 and 2.355 becomes 2.36.
+- The mode comes from the **contract** or the regulator. I make it explicit, in one place, with a test.
+- Round **once, at the end**: rounding at every step makes the error compound.
+```
+
+```notes
+2 = "`UNNECESSARY` throws an exception if rounding is needed: good for validating input."
+3 = "`DOWN` truncates toward zero. `FLOOR` goes down even on negatives: -2.345 becomes -2.35."
+```
+
+```panel
+kind = "bars"
+title = "Adding up 10,000 amounts with half a cent"
+caption = "Exact sum: 500,000.00. The canteen that rounds every half cent up wins on every change."
+unit = "R$"
+items = [
+  { label = "HALF_UP", value = 50.0, color = "erro", text = "+50.00" },
+  { label = "HALF_EVEN", value = 0.0, color = "ok", text = "+0.00" },
+]
+```
+
+## Rounding.java
+
+```java
+import java.math.*;
+import java.util.List;
+import static java.math.RoundingMode.*;
+
+public class Rounding {
+    static String r(String v, RoundingMode m) {
+        var x = new BigDecimal(v);
+        return x.setScale(2, m).toString();
+    }
+
+    public static void main(String[] args) {
+        var cases = List.of("2.345", "2.355", "-2.345");
+        for (var v : cases) {
+            System.out.println(v
+                + " UP=" + r(v, HALF_UP)
+                + " EVEN=" + r(v, HALF_EVEN)
+                + " DOWN=" + r(v, DOWN)
+                + " FLOOR=" + r(v, FLOOR));
+        }
+        var ten = new BigDecimal("10");
+        var three = new BigDecimal("3");
+        try {
+            ten.divide(three);
+        } catch (ArithmeticException e) {
+            var msg = e.getMessage();
+            System.out.println(msg.split(";")[0]);
+        }
+        var q = ten.divide(three, 2, HALF_EVEN);
+        System.out.println(q);
+    }
+}
+```
+
+```output
+2.345 UP=2.35 EVEN=2.34 DOWN=2.34 FLOOR=2.34
+2.355 UP=2.36 EVEN=2.36 DOWN=2.35 FLOOR=2.35
+-2.345 UP=-2.35 EVEN=-2.34 DOWN=-2.34 FLOOR=-2.35
+Non-terminating decimal expansion
+3.33
+```
+
+```notes
+18 = "DOWN and FLOOR only part ways on negatives: -2.345 gives -2.34 with DOWN and -2.35 with FLOOR."
+23 = "Without a scale, 10/3 never ends and throws an exception."
+```
+
+## incidente-parcelas.log
+
+{{quiz:c2-incident-1}}
+
+# The leftover cent
+
+- Rounding each share almost never adds up: 100.00 split in 3 gives 99.99.
+- Largest remainder: I truncate to cents and give the missing cents to the shares with the largest remainder, with a fixed tie-break.
+- I defend and test the invariant: the shares sum to the total, and each share is less than 1 cent from the ideal.
+
+## ideia.md
+
+```md
+# The leftover cent
+- Three friends, a 100.00 bill: 33.33 each and 1 cent is left over. Someone pays 33.34.
+- **Largest remainder**: I truncate each share to cents and give the missing cents, one by one, to the shares with the largest remainder.
+- The extra cent goes to a **fixed, documented** place: the 1st installment, the largest share or the house account. The audit redoes the math.
+- It shows up in splits between merchants, installments, shipping and commission.
+```
+
+```notes
+4 = "In Brazilian installment plans, the 1st or the last installment commonly absorbs the difference, as the contract says."
+```
+
+```panel
+kind = "table"
+title = "100.00 with weights 1, 1 and 1"
+header = ["Share", "Ideal", "Rounded", "Largest remainder"]
+rows = [
+  ["1", "33.3333", "33.33", "33.34"],
+  ["2", "33.3333", "33.33", "33.33"],
+  ["3", "33.3333", "33.33", "33.33"],
+  ["**Sum**", "100.00", "99.99", "100.00"],
+]
+```
+
+## armadilha.java
+
+{{quiz:c3-trap-1}}
+
+## Split.java
+
+```java
+import java.math.BigDecimal;
+import java.util.*;
+
+public class Split {
+    static long[] split(long total, long... weights) {
+        int n = weights.length;
+        long sum = Arrays.stream(weights).sum();
+        long[] share = new long[n], rest = new long[n];
+        long given = 0;
+        for (int i = 0; i < n; i++) {
+            long v = Math.multiplyExact(total, weights[i]);
+            share[i] = v / sum;
+            rest[i] = v % sum;
+            given += share[i];
+        }
+        Integer[] order = new Integer[n];
+        for (int i = 0; i < n; i++) order[i] = i;
+        Arrays.sort(order,
+            (a, b) -> Long.compare(rest[b], rest[a]));
+        for (int k = 0; k < total - given; k++)
+            share[order[k]]++;
+        return share;
+    }
+
+    static String r(long[] a) {
+        return Arrays.stream(a)
+            .mapToObj(c -> BigDecimal.valueOf(c, 2))
+            .toList().toString();
+    }
+
+    static boolean addsUp(long total, long[] weights) {
+        long[] p = split(total, weights);
+        long sum = Arrays.stream(weights).sum(), s = 0;
+        for (int i = 0; i < p.length; i++) {
+            double ideal = 1.0 * total * weights[i] / sum;
+            if (Math.abs(p[i] - ideal) >= 1) return false;
+            s += p[i];
+        }
+        return s == total;
+    }
+
+    public static void main(String[] args) {
+        System.out.println(r(split(10_000, 1, 1, 1)));
+        System.out.println(r(split(10_000, 50, 30, 20)));
+        System.out.println(r(split(1_999, 85, 10, 5)));
+
+        var rnd = new Random(3);
+        boolean ok = true;
+        for (int t = 0; t < 100_000; t++) {
+            long total = rnd.nextInt(10_000_000);
+            int n = 1 + rnd.nextInt(12);
+            var weights = rnd.longs(n, 1, 1000);
+            ok &= addsUp(total, weights.toArray());
+        }
+        var res = ok ? "ok" : "FAILED";
+        System.out.println("100k splits: " + res);
+    }
+}
+```
+
+```output
+[33.34, 33.33, 33.33]
+[50.00, 30.00, 20.00]
+[16.99, 2.00, 1.00]
+100k splits: ok
+```
+
+```notes
+18 = "Arrays.sort on objects is stable: on a remainder tie, the lowest index wins. That's the fixed tie-break."
+47 = "Property test: draws 100k random cases and checks the invariant. It's the test I'd take to the project."
+```
+
+# An amount has a currency, and the edge brings the double back
+
+- An amount without a currency is a loose number: the Money record refuses to add different currencies.
+- Each currency has its own decimal places (EUR 2, JPY 0, KWD 3): I use getDefaultFractionDigits, never a fixed × 100.
+- In the API the amount goes as an integer in the minor unit plus the currency, and in the database as NUMERIC or BIGINT, never FLOAT.
+
+## ideia.md
+
+```md
+# An amount has a currency
+- **Money** = amount in the minor unit + currency, together in a record.
+- Each currency has its own decimal places. Ask the currency, never assume 2.
+- Different currencies don't add up: Money refuses.
+- Too many decimal places too: 10.005 in EUR is refused.
+```
+
+```panel
+kind = "table"
+title = "Decimal places per currency"
+header = ["Currency", "Places"]
+rows = [
+  ["EUR", "2"],
+  ["BRL", "2"],
+  ["JPY", "0"],
+  ["KWD", "3"],
+]
+```
+
+## Currencies.java
+
+```java
+import java.math.*;
+import java.util.Currency;
+import static java.math.RoundingMode.UNNECESSARY;
+
+public class Currencies {
+    record Money(long cents, Currency currency) {
+        static Money of(String amount, String code) {
+            var c = Currency.getInstance(code);
+            int places = c.getDefaultFractionDigits();
+            var v = new BigDecimal(amount)
+                .setScale(places, UNNECESSARY);
+            var un = v.movePointRight(places);
+            return new Money(un.longValueExact(), c);
+        }
+
+        Money plus(Money o) {
+            if (!currency.equals(o.currency))
+                throw new IllegalArgumentException(
+                    "different currencies");
+            long s = Math.addExact(cents, o.cents);
+            return new Money(s, currency);
+        }
+
+        public String toString() {
+            int places = currency.getDefaultFractionDigits();
+            return BigDecimal.valueOf(cents, places)
+                + " " + currency.getCurrencyCode();
+        }
+    }
+
+    static void attempt(String label, Runnable r) {
+        try {
+            r.run();
+        } catch (RuntimeException e) {
+            var msg = e.getMessage();
+            System.out.println(label + ": " + msg);
+        }
+    }
+
+    public static void main(String[] args) {
+        System.out.println(Money.of("1500", "JPY")
+            + " · " + Money.of("12.345", "KWD"));
+        attempt("10.005 EUR",
+            () -> Money.of("10.005", "EUR"));
+        attempt("EUR + BRL",
+            () -> Money.of("10", "EUR")
+                .plus(Money.of("10", "BRL")));
+    }
+}
+```
+
+```output
+1500 JPY · 12.345 KWD
+10.005 EUR: Rounding necessary
+EUR + BRL: different currencies
+```
+
+```notes
+11 = "UNNECESSARY refuses 10.005 in EUR: rounding would be silently losing money."
+13 = "longValueExact overflows instead of truncating."
+```
+
+## incidente-iene.log
+
+{{quiz:c4-incident-1}}
+
+## bordas.md
+
+```md
+# At the edge, the double comes back
+- In the **API** (Application Programming Interface), the amount goes as an integer in the minor unit plus the currency: `{"amount": 1999, "currency": "BRL"}`.
+- A **JSON** (JavaScript Object Notation) number like `19.99` becomes a double in JavaScript and, without configuration, in Jackson too.
+- In the database, `NUMERIC` or a `BIGINT` of cents, with the currency in a column next to it. In **JPA** (Jakarta Persistence API), `BigDecimal` with explicit precision and scale.
+```
+
+```panel
+kind = "table"
+title = "At the edge"
+header = ["Layer", "Do", "Never"]
+rows = [
+  ["JSON", "integer `amount` + `currency`, or a string", "the number 19.99"],
+  ["Jackson", "`USE_BIG_DECIMAL_FOR_FLOATS`", "DTO with `double`"],
+  ["Database", "`NUMERIC(19,4)` or `BIGINT` + currency", "`FLOAT`"],
+  ["JPA", "`@Column(precision = 19, scale = 4)` or `@Embeddable Money`", "`Double` in the entity"],
+]
+```
+
+# Deeper: interest, spreadsheet and exchange
+
+- Simple interest is one calculation and a setScale at the end. For compound interest, the MathContext fixes the intermediate precision.
+- A difference against the spreadsheet: compare the rule before the code and a sample before the total.
+- An exchange rate is a historical fact: I store the rate, the source and the moment, and never recalculate with today's rate.
+
+## juros.md
+
+```md
+# Interest: one calculation, one rounding
+- **Simple**: principal × daily rate × days, and one `setScale` at the end.
+- **Compound**: principal × (1 + rate)^n. Rounding every day makes the error compound.
+- `pow` without a limit creates endless decimal places. The **MathContext** fixes the intermediate precision: `DECIMAL128` gives 34 digits.
+- **Precision** is the total number of digits. **Scale** is the places after the decimal point, and it only applies to the result.
+- **Exchange** is a historical fact: store source and target currency, rate, rate source and time.
+```
+
+```notes
+2 = "The rate comes in as a String or from the database as NUMERIC, never through a double."
+6 = "The ledger posts both legs, and the difference goes to an FX gain or loss account."
+```
+
+## Interest.java
+
+```java
+import java.math.*;
+
+public class Interest {
+    public static void main(String[] args) {
+        var principal = new BigDecimal("1234.56");
+        var rate = new BigDecimal("0.00033"); // per day
+        int days = 47;
+
+        var simple = principal.multiply(rate)
+            .multiply(BigDecimal.valueOf(days))
+            .setScale(2, RoundingMode.HALF_EVEN);
+        var factor = BigDecimal.ONE.add(rate);
+        var pow = factor.pow(days, MathContext.DECIMAL128);
+        var compound = principal.multiply(pow)
+            .subtract(principal)
+            .setScale(2, RoundingMode.HALF_EVEN);
+        System.out.println("simple:   " + simple);
+        System.out.println("compound: " + compound);
+        System.out.println("scale without MathContext: "
+            + factor.pow(days).scale());
+    }
+}
+```
+
+```output
+simple:   19.15
+compound: 19.29
+scale without MathContext: 235
+```
+
+```notes
+11 = "The mode comes from the contract, not from the engineer."
+```
+
+## incidente-planilha.txt
+
+{{quiz:c5-incident-1}}

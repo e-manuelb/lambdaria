@@ -1,0 +1,518 @@
++++
+title = "Ledger and reconciliation"
+npc = "Ms. Razão"
+hello = [
+  "In this notary's office, nothing gets erased. Nothing.",
+  "Leave the eraser at the door and pick up the pen. I'll show you why.",
+]
+after = "Made a mistake? Post a reversal. Erasers are forbidden here."
+
+[techniques.double-entry]
+name = "Double-entry"
+desc = "Every entry has legs that sum to zero, and the balance is their sum."
+
+[techniques.reversal-entry]
+name = "Reversal entry"
+desc = "Fixes the ledger with a new line of inverted legs, without editing or deleting."
+
+[techniques.reconciliation]
+name = "Reconciliation"
+desc = "Ledger against statement every day; each difference becomes an explained entry or an open item."
++++
+
+# The entry that sums to zero
+
+- Every entry has two or more legs that sum to zero, per currency: money only changes accounts.
+- Debit is positive and credit is negative. Assets and expenses grow with debits, liabilities and revenue with credits.
+- The customer's wallet is a liability: it is money the company owes them, and the asset on the other side is the bank.
+
+## ideia.md
+
+```md
+# The entry that sums to zero
+- Money neither appears nor vanishes. Like buckets with a gauge: taking 1 liter from one is putting 1 liter into the other.
+- Each entry has two or more **legs**, and their sum is **zero**, per currency.
+- Our convention: **debit positive**, **credit negative**.
+- Assets and expenses grow with debits. Liabilities and revenue, with credits.
+- Ana's wallet is a **liability**: it is money we owe her. The bank is the asset on the other side.
+- Amounts as a **long** of cents: that way "sums to zero" is exact arithmetic.
+```
+
+```notes
+6 = "The sum of the wallets is customer money we hold. In Europe, the law requires protecting it separately (safeguarding)."
+7 = "With double, balanced legs can sum to 1e-17. The why is in Money in Java."
+```
+
+```panel
+kind = "table"
+title = "The four kinds of account"
+header = ["Kind", "What it is", "Grows with", "Example"]
+rows = [
+  ["Asset", "what the company has", "debit", "money in the bank"],
+  ["Liability", "what the company owes", "credit", "customer wallet"],
+  ["Revenue", "what the company earns", "credit", "fees"],
+  ["Expense", "what the company spends", "debit", "acquirer fee"],
+]
+```
+
+## Ledger.java
+
+```java
+import java.util.*;
+
+public class Ledger {
+    // debit +, credit -, in cents
+    record Leg(String account, long cents) {}
+    static List<List<Leg>> journal = new ArrayList<>();
+
+    static void post(Leg... legs) {
+        long sum = 0;
+        for (Leg l : legs) sum += l.cents();
+        if (sum != 0) throw new IllegalArgumentException(
+            "unbalanced, sum " + sum);
+        journal.add(List.of(legs)); // append only
+    }
+
+    static long balance(String account) {
+        return journal.stream().flatMap(List::stream)
+            .filter(l -> l.account().equals(account))
+            .mapToLong(Leg::cents).sum();
+    }
+
+    static Leg p(String account, long c) {
+        return new Leg(account, c);
+    }
+
+    public static void main(String[] args) {
+        // Ana deposits; pix-7: 30.00 and fee 1.00
+        post(p("bank", 10_000), p("ana", -10_000));
+        post(p("ana", 3_100), p("bruno", -3_000),
+               p("fees", -100));
+        try {
+            post(p("bank", 500), p("fees", -400));
+        } catch (IllegalArgumentException e) {
+            var msg = e.getMessage();
+            System.out.println("rejected: " + msg);
+        }
+        System.out.println("journal: " + journal.size());
+        var accounts = List.of("bank", "ana",
+            "bruno", "fees");
+        for (var a : accounts)
+            System.out.println(a + ": " + balance(a));
+    }
+}
+```
+
+```output
+rejected: unbalanced, sum 100
+journal: 2
+bank: 10000
+ana: -6900
+bruno: -3000
+fees: -100
+```
+
+```notes
+29 = "Three legs, sum zero: 3,100 - 3,000 - 100."
+41 = "Negative is credit: the company owes Ana, and the books close at zero."
+```
+
+# Nothing gets erased
+
+- The journal only grows: a mistake is fixed with a reversal, a new entry with inverted legs.
+- The stored balance is a projection of the journal, and a job checks that it matches. The same id with the same content is a retry; with other content, an error.
+- A manual balance adjustment breaks the projection: the right fix is an explained entry.
+
+## ideia.md
+
+```md
+# Nothing gets erased
+- The journal is **append-only**: the ledger only grows. A mistake becomes a **reversal**, a new entry with inverted legs.
+- The stored balance is a shortcut, a **projection** of the legs. A job checks that it matches the sum of the journal.
+- Every entry has a **unique id**: a retry with the same id returns what already exists.
+- A manual balance adjustment (an `UPDATE` in **SQL**, Structured Query Language) breaks the projection. Fix it with an explained entry.
+```
+
+```notes
+5 = "So it doesn't happen again, take direct write access to the tables away from people: `REVOKE UPDATE, DELETE`. Only the ledger service writes."
+```
+
+```panel
+kind = "flow"
+title = "A mistake and the fix"
+steps = [
+  "fee-err: bruno +200",
+  "fee-err-reversal: bruno -200",
+  "balance back",
+]
+```
+
+## armadilha.java
+
+{{quiz:c2-trap-1}}
+
+## ImmutableLedger.java
+
+```java
+import java.util.*;
+
+public class ImmutableLedger {
+    record Leg(String account, long v) {}
+
+    static Map<String, List<Leg>> journal =
+        new LinkedHashMap<>();
+    static Map<String, Long> balances = new HashMap<>();
+
+    static void post(String id, Leg... legs) {
+        var fresh = List.of(legs);
+        var old = journal.get(id);
+        if (old != null) {
+            if (old.equals(fresh)) return;
+            throw new IllegalStateException(
+                "id " + id + " with other content");
+        }
+        journal.put(id, fresh);
+        for (var l : fresh)
+            balances.merge(l.account(), l.v(), Long::sum);
+    }
+
+    static void reverse(String id) {
+        var inv = journal.get(id).stream()
+            .map(l -> new Leg(l.account(), -l.v()))
+            .toArray(Leg[]::new);
+        post(id + "-reversal", inv);
+    }
+
+    static String check() {
+        var calc = new HashMap<String, Long>();
+        for (var e : journal.values())
+            for (var l : e)
+                calc.merge(l.account(), l.v(), Long::sum);
+        for (var a : calc.keySet())
+            if (!calc.get(a).equals(balances.get(a)))
+                return "projection diverged at " + a;
+        return "ok";
+    }
+
+    public static void main(String[] args) {
+        var pix = new Leg[] {
+            new Leg("ana", 3_100),
+            new Leg("bruno", -3_000),
+            new Leg("fees", -100)};
+        post("pix-7", pix);
+        post("pix-7", pix);
+        System.out.println("journal: " + journal.size());
+
+        post("fee-err", new Leg("bruno", 200),
+            new Leg("fees", -200));
+        reverse("fee-err");
+        System.out.println("journal: " + journal.size());
+        System.out.println("check: " + check());
+
+        balances.put("bruno", -3_200L); // support adjusts
+        System.out.println("check: " + check());
+    }
+}
+```
+
+```output
+journal: 1
+journal: 3
+check: ok
+check: projection diverged at bruno
+```
+
+```notes
+15 = "The same id with other content is a bug in the caller, not a retry."
+30 = "The seed of the nightly invariants job: recompute from the journal and compare."
+```
+
+## incidente-ajuste.log
+
+{{quiz:c2-incident-1}}
+
+# The ledger in the database, under concurrency
+
+- Legs and balance are written in the same transaction, and the entry's primary key makes idempotency hold across pods.
+- Against a negative balance, the check goes inside the UPDATE or under SELECT FOR UPDATE, never in a loose SELECT before it.
+- synchronized does not solve it with more than one instance: the database is what serializes.
+
+## ideia.md
+
+```md
+# The ledger in the database
+- Four tables: **accounts**, **entries**, **legs** and **balances**, the projection.
+- Legs and balance are written in the **same transaction**: either the whole entry goes in, or nothing does.
+- The balance check goes **inside the UPDATE** or under `SELECT FOR UPDATE`. Never in a loose SELECT before it.
+- `synchronized` only locks the threads of one process. With two pods, each has its own lock: the database is what serializes.
+- The entry's **primary key** makes idempotency hold across pods.
+- The `CHECK` is the last line of defense. `REVOKE UPDATE, DELETE` protects the journal.
+```
+
+```panel
+kind = "table"
+title = "The tables"
+header = ["Table", "Columns", "Rule"]
+rows = [
+  ["`entries`", "`id`", "primary key: unique id"],
+  ["`legs`", "`entry`, `account`, `cents`, `currency`", "`INSERT` only"],
+  ["`balances`", "`account`, `cents`", "projection, in the same transaction"],
+]
+```
+
+## incidente-saldo-negativo.log
+
+{{quiz:c3-incident-1}}
+
+## LedgerJdbc.java
+
+```java
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.*;
+import org.springframework.transaction.support.*;
+
+public class LedgerJdbc {
+    record P(String account, long v) {}
+
+    static final String MOVE =
+        "UPDATE balances SET cents = cents + ? "
+        + "WHERE account = ? "
+        + "AND (kind <> 'LIABILITY' OR cents + ? <= 0)";
+
+    static JdbcClient db;
+    static TransactionTemplate tx;
+
+    static final String ENTRY =
+        "INSERT INTO entries VALUES (?)";
+    static final String LEG =
+        "INSERT INTO legs VALUES (?, ?, ?)";
+
+    static long count(String tab, String col, String id) {
+        var sql = "SELECT count(*) FROM " + tab
+            + " WHERE " + col + " = ?";
+        return db.sql(sql).param(id)
+            .query(Long.class).single();
+    }
+
+    static String post(String id, P... legs) {
+        try {
+            tx.executeWithoutResult(s -> {
+                db.sql(ENTRY).param(id).update();
+                for (var p : legs) {
+                    db.sql(LEG)
+                        .params(id, p.account(), p.v())
+                        .update();
+                    int n = db.sql(MOVE)
+                        .params(p.v(), p.account(), p.v())
+                        .update();
+                    if (n == 0)
+                        throw new IllegalStateException();
+                }
+            });
+            return id + ": posted";
+        } catch (IllegalStateException e) {
+            long n = count("legs", "entry", id);
+            return id + ": rejected, " + n
+                + " legs stored";
+        } catch (DuplicateKeyException e) {
+            long n = count("entries", "id", id);
+            return id + " again: already existed, " + n
+                + " entry";
+        }
+    }
+
+    public static void main(String[] args) {
+        var ds = new DriverManagerDataSource(
+            "jdbc:h2:mem:ledger;DB_CLOSE_DELAY=-1");
+        db = JdbcClient.create(ds);
+        tx = new TransactionTemplate(
+            new DataSourceTransactionManager(ds));
+        for (var s : new String[] {
+            "CREATE TABLE entries("
+                + "id VARCHAR PRIMARY KEY)",
+            "CREATE TABLE legs(entry VARCHAR, "
+                + "account VARCHAR, cents BIGINT)",
+            "CREATE TABLE balances("
+                + "account VARCHAR PRIMARY KEY, "
+                + "kind VARCHAR, cents BIGINT)",
+            "INSERT INTO balances VALUES "
+                + "('bank', 'ASSET', 10000), "
+                + "('ana', 'LIABILITY', -10000), "
+                + "('bruno', 'LIABILITY', 0), "
+                + "('fees', 'REVENUE', 0)"})
+            db.sql(s).update();
+
+        var pix = new P[] {
+            new P("ana", 3_100), new P("bruno", -3_000),
+            new P("fees", -100)};
+        System.out.println(post("pix-7", pix));
+        System.out.println(post("withdrawal-9",
+            new P("ana", 8_000), new P("bank", -8_000)));
+        System.out.println(post("pix-7", pix));
+    }
+}
+```
+
+```output
+pix-7: posted
+withdrawal-9: rejected, 0 legs stored
+pix-7 again: already existed, 1 entry
+```
+
+```notes
+12 = "Liability: debiting the wallet moves the raw balance up toward zero. Going past zero is a negative customer balance."
+40 = "Zero rows updated: the exception rolls back the whole transaction, and no leg stays stored."
+49 = "The primary key rejects the repeated id. That holds across pods."
+```
+
+# Reconciliation: the ledger against the bank
+
+- Reconciling is matching the ledger with the bank statement and the acquirer report, by reference and amount, every day.
+- Four groups are left: matched, only in the ledger, only in the bank, and different amount.
+- A difference is never resolved by editing the ledger: it becomes an explained entry or stays in suspense, with an owner and a deadline.
+
+## ideia.md
+
+```md
+# Ledger against the world
+- Reconciling is matching the ledger with the bank statement and the acquirer report, by **reference** and **amount**, every day.
+- Like checking your card statement against your receipts: what is extra, missing or different becomes an open item.
+- The difference is **never** resolved by editing the ledger: it becomes an explained entry, or stays in the transit account (**suspense**), with an owner and a deadline.
+- A growing suspense is a sign that reconciliation is failing: it is an alert, not a dashboard.
+```
+
+```notes
+2 = "The reference is the end-to-end id of the Pix (Brazil's instant payment system) or the payment id at the acquirer."
+```
+
+```panel
+kind = "table"
+title = "The four groups"
+header = ["Group", "Typical cause", "What to do"]
+rows = [
+  ["Matched", "same reference and amount", "nothing"],
+  ["Only in the ledger", "delay, or lost money", "wait for the deadline, then investigate"],
+  ["Only in the bank", "chargeback, fee, unidentified deposit", "explained entry"],
+  ["Different amount", "fee, rounding, exchange rate", "suspense with an owner until explained"],
+]
+```
+
+## Reconciliation.java
+
+```java
+import java.util.*;
+
+public class Reconciliation {
+    record Line(String ref, long cents) {}
+
+    public static void main(String[] args) {
+        var ledger = new LinkedHashMap<String, Long>();
+        ledger.put("dep-1", 10_000L);
+        ledger.put("fee-1", -50L);
+        ledger.put("dep-2", 5_000L);
+        var statement = List.of(
+            new Line("dep-1", 10_000),
+            new Line("fee-1", -55),
+            new Line("chargeback-9", -2_500));
+
+        var bank = new LinkedHashMap<String, Long>();
+        for (var l : statement)
+            bank.merge(l.ref(), l.cents(), Long::sum);
+
+        var ok = new ArrayList<String>();
+        var ledgerOnly = new ArrayList<String>();
+        var bankOnly = new ArrayList<String>();
+        var diff = new ArrayList<String>();
+        for (var e : ledger.entrySet()) {
+            var b = bank.get(e.getKey());
+            if (b == null) ledgerOnly.add(e.getKey());
+            else if (b.longValue() != e.getValue())
+                diff.add(e.getKey() + " (ledger "
+                    + e.getValue() + ", bank "
+                    + b + ")");
+            else ok.add(e.getKey());
+        }
+        for (var ref : bank.keySet())
+            if (!ledger.containsKey(ref)) bankOnly.add(ref);
+
+        System.out.println("matched:          " + ok);
+        System.out.println("only in ledger:   " + ledgerOnly);
+        System.out.println("only in bank:     " + bankOnly);
+        System.out.println("different amount: " + diff);
+    }
+}
+```
+
+```output
+matched:          [dep-1]
+only in ledger:   [dep-2]
+only in bank:     [chargeback-9]
+different amount: [fee-1 (ledger -50, bank -55)]
+```
+
+```notes
+18 = "The same reference twice in the statement adds up and lands in different amount: that is how a duplicate shows up."
+34 = "The bank moved money and the ledger doesn't know."
+```
+
+## incidente-liquidacao.log
+
+{{quiz:c4-incident-1}}
+
+# Deeper: what the interviewer digs into
+
+- Marketplace: sale, settlement and payout are three entries. A chargeback after the payout leaves the merchant in debt.
+- A contended account, like fee revenue, doesn't need a locked balance: sum on demand or split into subaccounts.
+- I prove the ledger every day: invariants, external reconciliation and alerts.
+
+## marketplace.md
+
+```md
+# Marketplace with split
+- **Sale** of 100: receivable +100, payable to merchant -90, commission -10.
+- **Settlement**: bank +98 and acquirer fee +2, against receivable -100.
+- **Payout**: payable to merchant +90, bank -90.
+- **Chargeback** after the payout: bank -100, commission +10, payable to merchant +90.
+- The merchant is now **in debt**. It is deducted from future sales or written off as a loss.
+```
+
+```notes
+6 = "Write-off: debit a loss expense, credit the merchant's account. The report shows what the chargeback cost."
+```
+
+```panel
+kind = "flow"
+title = "The four entries"
+steps = [
+  "Sale",
+  "Settlement",
+  "Payout",
+  "Chargeback",
+]
+```
+
+## incidente-conta-disputada.log
+
+{{quiz:c5-incident-1}}
+
+## provar.md
+
+```md
+# Prove the ledger every day
+- **Invariants**: sum zero per currency, every entry balanced, projection equal to the journal, no orphan leg.
+- Then, the external **reconciliation**.
+- A broken invariant or a nonzero suspense **wakes someone up**.
+```
+
+```panel
+kind = "table"
+title = "Alternatives"
+header = ["Approach", "When it fits", "Risk"]
+rows = [
+  ["`balance` field with UPDATE", "prototype, points with no monetary value", "no history or audit"],
+  ["Your own ledger in Postgres", "most fintechs", "a highly contended account needs design"],
+  ["Event sourcing", "the history already is the model", "more complex; the ledger becomes a projection"],
+  ["TigerBeetle or ledger as a service", "very high volume", "one more piece and dependency"],
+]
+```

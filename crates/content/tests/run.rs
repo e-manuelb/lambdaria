@@ -88,6 +88,26 @@ fn wrong_output_is_a_mismatch() {
     );
 }
 
+/// The `content` workflow runs `--lang en` over the whole tree, so a master
+/// without an `en.md` (an island not translated yet) must give no EN
+/// examples instead of an error. No Java needed: this only collects.
+#[test]
+fn en_run_skips_masters_without_en() {
+    let root = fresh_dir("run-en-partial").join("content");
+    copy_dir(&fixture(), &root);
+    std::fs::remove_file(root.join("core/networking/02-packet-loss/en.md"))
+        .expect("the fixture has this file");
+    let tree = lesson::load_tree(&root).expect("a tree with a missing EN loads");
+    let masters = |lang| -> Vec<String> {
+        run::collect(&tree, lang, None)
+            .into_iter()
+            .map(|example| example.master)
+            .collect()
+    };
+    assert_eq!(masters(Lang::En), ["core/networking/01-round-trip-time"]);
+    assert_eq!(masters(Lang::Pt).len(), 2);
+}
+
 /// A varies list for the fixture tree, parsed from `text`.
 fn varies(text: &str) -> VariesList {
     VariesList::parse(Path::new("varies.toml"), text).expect("the list parses")

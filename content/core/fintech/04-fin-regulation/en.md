@@ -1,0 +1,461 @@
++++
+title = "Payment regulation in the EU"
+npc = "Inês"
+hello = [
+  "In Europe, payment code follows the law.",
+  "It's not red tape: every rule changes your system. Come and see.",
+]
+after = "Classify early: whoever classifies late misses the regulator's deadline."
+
+[techniques.card-token]
+name = "A token instead of the card"
+desc = "The backend stores only the token; screen and log show at most the first 6 and last 4 digits."
+
+[techniques.dora-notification]
+name = "DORA notification"
+desc = "Major incident: notify the supervisor within 4 h of classification, at most 24 h after learning of it."
+
+[techniques.exit-plan]
+name = "Exit plan"
+desc = "An ICT supplier with an exit strategy and tested continuity, so you can switch the route."
++++
+
+# The card you don't see
+
+- The less the backend touches the card, the smaller the PCI scope: the PAN goes straight to the provider and I store only the token.
+- The CVV is never stored after authorization, not even encrypted. Screen and log show at most the first 6 and the last 4 digits.
+- The most common leak comes from the log: a generated toString or a log of the request body.
+
+## ideia.md
+
+```md
+# The card you don't see
+- **PCI DSS** (Payment Card Industry Data Security Standard) applies to whoever stores, processes or transmits card data. Less contact, less audit scope.
+- Like a front desk: it keeps the keys, and you keep only the locker number. The locker is the **token**.
+- The card is typed into the provider's **hosted field** (an iframe or **SDK**, Software Development Kit). The **PAN** (Primary Account Number) goes straight to it.
+- The **CVV** (Card Verification Value) is never stored after authorization, not even encrypted.
+- On screen and in the log: at most the first 6 and the last 4 digits.
+```
+
+```notes
+2 = "Every system connected to the card also falls in scope. The log server is one of them."
+```
+
+```panel
+kind = "flow"
+title = "The card's path"
+caption = "The PAN never passes through your server."
+steps = [
+  "browser",
+  "provider's hosted field",
+  "token",
+  "your backend",
+  "provider charges by token",
+]
+```
+
+## armadilha.java
+
+{{quiz:c1-trap-1}}
+
+## Charge.java
+
+```java
+public class Charge {
+    static String mask(String pan) {
+        int n = pan.length();
+        return pan.substring(0, 6)
+            + "*".repeat(n - 10) + pan.substring(n - 4);
+    }
+
+    record Leaky(String pan, long cents) {}
+
+    record Clean(String pan, long cents) {
+        @Override
+        public String toString() {
+            return "Clean[pan=" + mask(pan)
+                + ", cents=" + cents + "]";
+        }
+    }
+
+    public static void main(String[] args) {
+        var pan = "4111111111111111";
+        System.out.println(new Leaky(pan, 4_990));
+        System.out.println(new Clean(pan, 4_990));
+    }
+}
+```
+
+```output
+Leaky[pan=4111111111111111, cents=4990]
+Clean[pan=411111******1111, cents=4990]
+```
+
+```notes
+8 = "Records and Lombok's @Data generate a toString with every field. Logging the object is enough to leak the PAN."
+12 = "Override the toString of every DTO (Data Transfer Object) that holds sensitive data."
+```
+
+```panel
+kind = "list"
+title = "Where the card escapes"
+items = [
+  "The request log. In Spring, `CommonsRequestLoggingFilter` with `includePayload` writes the whole body.",
+  "An exception's message.",
+  "The trace and the span.",
+  "A queue dump.",
+]
+```
+
+# Strong authentication at checkout
+
+- SCA asks for two factors from different categories, with dynamic linking to the amount and the payee. For cards online, it's 3-D Secure 2.
+- An exemption is a request, and the issuer decides. A soft decline is the issuer asking for SCA: I retry with 3-D Secure instead of showing a decline.
+- In a subscription, only the 1st charge has SCA. Later ones, initiated by the merchant, are out of scope.
+
+## ideia.md
+
+```md
+# Strong authentication at checkout
+- **PSD2** (Payment Services Directive 2) requires **SCA** (Strong Customer Authentication) when the customer initiates the payment.
+- Two factors from different categories: what I **know**, what I **have**, what I **am**.
+- **Dynamic linking**: the code is valid only for that amount and that payee.
+- For cards online, SCA is **3-D Secure 2**. An **exemption** (low value, risk analysis) is a request: the issuer decides.
+- A **soft decline** is not a decline: it's the issuer asking for SCA. Retry the charge with 3-D Secure.
+- In a subscription, the 1st charge has SCA and creates the **mandate**. Later ones, initiated by the merchant (**MIT**, Merchant-Initiated Transaction), are out of scope.
+```
+
+```notes
+5 = "The limits (€30, risk analysis bands) vary and change. For code, what counts is that the issuer can always require SCA."
+```
+
+```panel
+kind = "table"
+title = "Does it need SCA?"
+header = ["Situation", "SCA"]
+rows = [
+  ["customer purchase", "yes"],
+  ["exemption requested", "the issuer decides"],
+  ["1st subscription charge", "yes, creates the mandate"],
+  ["next monthly charge", "out of scope"],
+]
+```
+
+## Checkout.java
+
+```java
+import java.util.List;
+
+public class Checkout {
+    sealed interface Result
+        permits Approved, SoftDecline, Declined {}
+    record Approved(String id) implements Result {}
+    record SoftDecline(String code)
+        implements Result {}
+    record Declined(String reason)
+        implements Result {}
+
+    static String handle(Result r) {
+        return switch (r) {
+            case Approved a -> "confirm " + a.id();
+            case SoftDecline s ->
+                "3DS challenge and charge again";
+            case Declined x -> "show: " + x.reason();
+        };
+    }
+
+    public static void main(String[] args) {
+        List<Result> cases = List.of(
+            new Approved("ch_1"),
+            new SoftDecline("authentication_required"),
+            new Declined("insufficient funds"));
+        for (Result r : cases)
+            System.out.println(handle(r));
+    }
+}
+```
+
+```output
+confirm ch_1
+3DS challenge and charge again
+show: insufficient funds
+```
+
+```notes
+7 = "The soft decline comes back with its own code, such as authentication_required, separate from funds and from suspicion."
+13 = "Sealed with switch: the compiler forces you to handle the soft decline."
+```
+
+## incidente-conversao.log
+
+{{quiz:c2-incident-1}}
+
+# Money that leaves in 10 seconds
+
+- With SEPA Instant, the bank credits or rejects within 10 s, 24 hours a day: no nightly batch or window, and deploys without downtime.
+- Before sending, VoP checks name and IBAN. Short timeout, no cache, and the result is stored with the payment.
+- The ISO 20022 EndToEndId runs through every message and is the key for reconciliation.
+
+## ideia.md
+
+```md
+# Money that leaves in 10 seconds
+- **SEPA Instant** (Single Euro Payments Area): the payee's bank credits or rejects within **10 s**, **24/7**.
+- The nightly batch and the maintenance window are gone. Deploys happen without downtime.
+- Balance and fraud become synchronous checks, in hundreds of ms. Idempotency and reconciliation weigh more: the money really leaves.
+- Before sending, **VoP** (Verification of Payee) checks the name against the **IBAN** (International Bank Account Number): match, partial match, no match or unavailable.
+- **ISO 20022** is the standard form for the messages. The **EndToEndId** runs through all of them.
+```
+
+```notes
+5 = "A valid IBAN only means it was typed correctly: it doesn't prove the account exists or that the name matches."
+```
+
+```panel
+kind = "table"
+title = "ISO 20022 families"
+caption = "The EndToEndId is the same from pain to camt."
+header = ["Family", "Example", "What for"]
+rows = [
+  ["`pain`", "`pain.001`", "customer's order to the bank"],
+  ["`pacs`", "`pacs.008`, `pacs.002`", "transfer and status between banks"],
+  ["`camt`", "`camt.053`, `camt.054`", "statement and notice, for reconciling"],
+]
+```
+
+## Vop.java
+
+```java
+import java.util.concurrent.*;
+
+public class Vop {
+    enum Result {
+        MATCH, PARTIAL, NO_MATCH, UNAVAILABLE
+    }
+
+    record Payment(String e2e, Result vop) {}
+
+    static Result check(long bankMs) {
+        return CompletableFuture.supplyAsync(() -> {
+                sleep(bankMs);
+                return Result.MATCH;
+            })
+            .orTimeout(800, TimeUnit.MILLISECONDS)
+            .exceptionally(e -> Result.UNAVAILABLE)
+            .join();
+    }
+
+    static void sleep(long ms) {
+        try { Thread.sleep(ms); }
+        catch (InterruptedException e) { }
+    }
+
+    public static void main(String[] args) {
+        long t0 = System.currentTimeMillis();
+        var a = new Payment("E2E-1", check(50));
+        var b = new Payment("E2E-2", check(3_000));
+        long spent = System.currentTimeMillis() - t0;
+        System.out.println(a.e2e() + " vop=" + a.vop());
+        System.out.println(b.e2e() + " vop=" + b.vop());
+        var fast = spent < 1_200;
+        System.out.println("under 1.2 s: " + fast);
+    }
+}
+```
+
+```output
+E2E-1 vop=MATCH
+E2E-2 vop=UNAVAILABLE
+under 1.2 s: true
+```
+
+```notes
+8 = "The vop stored in the record is proof of what the customer saw."
+15 = "Short timeout: VoP spends the user's budget, not the 10 s one."
+16 = "Unavailable is a result, not an error. No cache: the holder changes, and a stale result is worse than none."
+```
+
+## incidente-madrugada.log
+
+{{quiz:c3-incident-1}}
+
+# Incident with a regulatory clock
+
+- DORA initial notification: 4 h after classifying and at most 24 h after detecting, whichever comes first.
+- First hour: I declare, name an incident commander, mitigate before investigating and classify in parallel.
+- Outsourcing doesn't outsource responsibility: the cloud going down is still my risk.
+
+## ideia.md
+
+```md
+# The DORA clock
+- **DORA** (Digital Operational Resilience Act) applies to banks and payment institutions. A major **ICT** (Information and Communication Technology) incident goes to the supervisor, with a deadline.
+- Initial: **4 h** after classifying, at most **24 h** after detecting. Whichever comes **first** applies.
+- Intermediate: within **72 h** of the initial. Final: within **1 month** of the last intermediate.
+- First hour: declare, name an incident commander, mitigate before investigating and classify in parallel.
+- Outsourcing doesn't outsource responsibility: the cloud that goes down is your risk. Ask for a register, a contract with an exit and tested continuity.
+```
+
+```notes
+5 = "The classification criteria are written beforehand, in the runbook, with who decides and who notifies."
+```
+
+```panel
+kind = "flow"
+title = "The deadlines"
+steps = [
+  "detected",
+  "classified as major",
+  "initial",
+  "intermediate",
+  "final",
+]
+```
+
+## Regulation.java
+
+```java
+import java.time.*;
+import java.time.format.DateTimeFormatter;
+
+public class Regulation {
+    // DORA: 4 h from classification, max 24 h from detection
+    static ZonedDateTime initialDeadline(
+            ZonedDateTime detected,
+            ZonedDateTime classified) {
+        var byClassification = classified.plusHours(4);
+        var byDetection = detected.plusHours(24);
+        return byClassification.isBefore(byDetection)
+            ? byClassification : byDetection;
+    }
+
+    public static void main(String[] args) {
+        var lisbon = ZoneId.of("Europe/Lisbon");
+        var f = DateTimeFormatter
+            .ofPattern("dd/MM HH:mm");
+        var det = ZonedDateTime.of(
+            2026, 10, 29, 2, 10, 0, 0, lisbon);
+        System.out.println("detected " + det.format(f));
+        for (int hours : new int[] {2, 21}) {
+            var cls = det.plusHours(hours);
+            var end = initialDeadline(det, cls);
+            System.out.println("classified "
+                + cls.format(f) + " -> notify by "
+                + end.format(f));
+        }
+    }
+}
+```
+
+```output
+detected 29/10 02:10
+classified 29/10 04:10 -> notify by 29/10 08:10
+classified 29/10 23:10 -> notify by 30/10 02:10
+```
+
+```notes
+6 = "ZonedDateTime counts real hours. With LocalDateTime, a clock change in the middle of the incident gets the deadline wrong by 1 h."
+```
+
+## incidente-nuvem.log
+
+{{quiz:c4-incident-1}}
+
+# Deeper: what the interviewer digs into
+
+- With PSD3 and the PSR, the provider is liable for impersonation fraud: technical controls now carry financial weight.
+- ISO 20022 in Java: I validate against the XSD and convert to the domain at the boundary, without losing the EndToEndId.
+- A hosted field doesn't bring PCI scope to zero: the page that loads the field still needs script control.
+
+## ticket-golpe.txt
+
+{{quiz:c5-incident-1}}
+
+## Iso20022.java
+
+```java
+import java.io.StringReader;
+import javax.xml.XMLConstants;
+import javax.xml.parsers.DocumentBuilderFactory;
+import javax.xml.transform.stream.StreamSource;
+import javax.xml.validation.SchemaFactory;
+import javax.xml.xpath.XPathFactory;
+import org.xml.sax.InputSource;
+
+public class Iso20022 {
+    static final String XSD = """
+        <schema xmlns="http://www.w3.org/2001/XMLSchema">
+          <element name="pacs"><complexType><sequence>
+            <element name="EndToEndId" type="string"/>
+            <element name="Amt" type="decimal"/>
+            <element name="CdtrIBAN" type="string"/>
+          </sequence></complexType></element>
+        </schema>""";
+
+    record Received(
+        String e2e, String amount, String iban) {}
+
+    static Received read(String xml) throws Exception {
+        var sf = SchemaFactory.newInstance(
+            XMLConstants.W3C_XML_SCHEMA_NS_URI);
+        var schema = sf.newSchema(src(XSD));
+        schema.newValidator().validate(src(xml));
+        var in = new InputSource(new StringReader(xml));
+        var doc = DocumentBuilderFactory.newInstance()
+            .newDocumentBuilder().parse(in);
+        var xp = XPathFactory.newInstance().newXPath();
+        return new Received(
+            xp.evaluate("/pacs/EndToEndId", doc),
+            xp.evaluate("/pacs/Amt", doc),
+            xp.evaluate("/pacs/CdtrIBAN", doc));
+    }
+
+    static StreamSource src(String s) {
+        return new StreamSource(new StringReader(s));
+    }
+
+    public static void main(String[] args)
+            throws Exception {
+        var ok = "<pacs><EndToEndId>E2E-9</EndToEndId>"
+            + "<Amt>8000.00</Amt>"
+            + "<CdtrIBAN>PT50000201231234567890154"
+            + "</CdtrIBAN></pacs>";
+        var missing = "<pacs><Amt>8000.00</Amt></pacs>";
+        System.out.println(read(ok));
+        try {
+            read(missing);
+        } catch (org.xml.sax.SAXException e) {
+            var msg = e.getMessage().split(":")[0];
+            System.out.println("rejected: " + msg);
+        }
+    }
+}
+```
+
+```output
+Received[e2e=E2E-9, amount=8000.00, iban=PT50000201231234567890154]
+rejected: cvc-complex-type.2.4.a
+```
+
+```notes
+10 = "In production, classes generated from the official XSD (XML Schema Definition), with JAXB (Jakarta XML Binding) or Prowide."
+31 = "The generated type doesn't leave the boundary: the rest of the service sees your record."
+```
+
+## pci-v4.md
+
+```md
+# PCI scope never reaches zero
+- With hosted fields, you fall under **SAQ A** (Self-Assessment Questionnaire A), the lightest one. But the scope never reaches zero.
+- The page that loads the field can be tampered with by a script (skimming): the integrity of its scripts is still mandatory.
+```
+
+```panel
+kind = "list"
+title = "What pulls the scope back in"
+items = [
+  "A proxy that reads the request body.",
+  "Logging at the gateway.",
+  "A PAN in a queue.",
+]
+```
