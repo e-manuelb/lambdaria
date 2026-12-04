@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 use futures_util::{SinkExt, StreamExt};
 use lambdaria_server::Settings;
 use lambdaria_shared::protocol::{
-    ClientMsg, DecodeError, PROTOCOL_VERSION, PlayerId, RoomKind, ServerMsg, TilePos, decode,
-    encode,
+    ClientMsg, DecodeError, MAX_PATH, PROTOCOL_VERSION, PlayerId, RoomKind, ServerMsg, TilePos,
+    decode, encode,
 };
 use tokio::net::{TcpListener, TcpStream};
 use tokio_tungstenite::tungstenite::Message;
@@ -160,6 +160,50 @@ async fn move_to_broadcasts_walk() {
     // A walk to the tile you already stand on is a no-op.
     send(&mut a.client, ClientMsg::MoveTo { to }).await;
     assert_nothing_pending(&mut a.client).await;
+    assert_nothing_pending(&mut b.client).await;
+}
+
+#[tokio::test]
+async fn others_never_get_a_walk_longer_than_max_path() {
+    let settings = Settings {
+        // Room for every move below without the rate limit dropping one.
+        moves_per_second: 1_000,
+        ..Settings::default()
+    };
+    let addr = spawn_server(settings).await;
+    let mut a = join(addr).await;
+    let mut b = join(addr).await;
+    next_msg(&mut a.client).await; // Joined (b)
+
+    // The plaza corners, the longest walks there are. (The plaza's longest
+    // walk is 39 steps, under the cap; the room's unit test
+    // `no_walk_longer_than_max_path_is_ever_broadcast` uses a wider map to
+    // cross it.) Every `Walk` `b` gets for `a` is at most `MAX_PATH`
+    // tiles, and the very path `a` got.
+    for to in [pos(1, 24), pos(38, 1), pos(1, 1), pos(38, 24)] {
+        let path = walk_to(&mut a, to).await;
+        match next_msg(&mut b.client).await {
+            ServerMsg::Walk { id, path: seen } => {
+                assert_eq!(id, a.id);
+                assert!(seen.len() <= MAX_PATH, "{} tiles to {to:?}", seen.len());
+                assert_eq!(seen, path);
+            }
+            other => panic!("expected Walk, got {other:?}"),
+        }
+    }
+
+    // Destinations more than `MAX_PATH` steps away: refused to `a`, and `b`
+    // never hears of them.
+    let from = pos(38, 24);
+    let far = u16::try_from(MAX_PATH + 1).unwrap();
+    for to in [pos(from.x + far, from.y), pos(from.x, from.y + far)] {
+        send(&mut a.client, ClientMsg::MoveTo { to }).await;
+        assert_eq!(
+            next_msg(&mut a.client).await,
+            ServerMsg::Corrected { pos: from, seq: 0 },
+            "{to:?}"
+        );
+    }
     assert_nothing_pending(&mut b.client).await;
 }
 
