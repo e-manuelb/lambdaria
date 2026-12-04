@@ -1,0 +1,618 @@
+# M2 manual test: accounts and chat
+
+**Purpose.** The checks of M2 (GitHub accounts, chat, mute, block, report,
+data export and deletion, retention, legal pages) that automated tests can't
+do: real browsers, a real database, the server's logs and a real deploy.
+They are the plan's Review Focus 1-5, 7 and 8
+(`docs/superpowers/plans/m2-accounts-chat.md`); items 6 (visual fidelity)
+are the Designer's, with the screenshots of part B. QA runs this list at
+every M2 delivery, **together with the M1 and M1.5 lists**
+([`m1-presence.md`](m1-presence.md), [`m1-5-isometric.md`](m1-5-isometric.md)).
+An item passes only if every **Expected** line holds. Mark each `[ ]` with
+`P` (pass) or `F` (fail, and a note).
+
+```
+Tested SHA:
+Tester:
+Date:
+Release .wasm size (gzip -9): M1.5 = ___ / M2 = ___
+```
+
+**Parts.** A: local, with the `dev-login` build and the dev database (QA).
+B: staging (QA, guests only: the QA bot has no allowlisted GitHub account).
+C: the owner's 5-minute login test on staging. D: rollback rehearsal (needs
+the owner's OK).
+
+---
+
+## A. Local
+
+### A0. Setup
+
+You need Docker (for PostgreSQL), `psql` access through it, Trunk and two
+browser profiles (or one normal and one private window): the session cookie
+is per browser, so each signed-in player needs their own profile. Below,
+**Alice** and **Bob** are two dev accounts (A and B) and **Guest** is a third
+browser with no sign-in. Alice and Bob both pick Portuguese in the first-login
+screen unless a step says otherwise.
+
+From the repository root:
+
+```sh
+# 1. The dev database (PostgreSQL on 127.0.0.1:5432, throwaway password).
+docker compose -f deploy/dev/compose.yml up -d
+
+# 2. A shell for SQL; the steps below call it "psql".
+docker compose -f deploy/dev/compose.yml exec db psql -U lambdaria -d lambdaria
+```
+
+```sh
+# 3. The server, with dev-login, the log kept in a file. The server applies
+#    the migrations itself at startup. The wait is 0 so new accounts can chat
+#    (item A3.5 restarts it with the real 24 h).
+export DATABASE_URL=postgres://lambdaria:lambdaria-dev@127.0.0.1:5432/lambdaria
+export LAMBDARIA_CLIENT_ORIGIN=http://127.0.0.1:8081
+export LAMBDARIA_LOGIN_ALLOWLIST='*'
+export LAMBDARIA_NEW_ACCOUNT_CHAT_WAIT_SECS=0
+cargo run -p lambdaria-server --features dev-login 2>&1 | tee /tmp/lambdaria-m2-server.log
+```
+
+```sh
+# 4. The client, in a second terminal (it connects to ws://127.0.0.1:8080/ws;
+#    LAMBDARIA_WS_URL must be unset in this terminal).
+unset LAMBDARIA_WS_URL
+cd crates/client && trunk serve   # then open http://127.0.0.1:8081
+```
+
+Signing in as a dev user: open `http://127.0.0.1:8081/?dev`. The entry screen
+then also shows a "Test login (local only)" field (Portuguese: "Login de teste
+(só local)"); type `alice` and press "Sign in with test login". Bob is
+`bob`, in the other profile. Dev users skip GitHub and the 16+ box and go
+straight to the first-login card (name, language, track, terms). A release
+build has no such field.
+
+Table names used below: `accounts`, `auth_identities`, `sessions`,
+`messages`, `mutes`, `blocks`, `reports`, `report_messages`.
+
+- [ ] **A0.1** The server log shows `database ready, migrations applied` and
+  `listening`. In `psql`, `\dt` lists the eight tables above plus
+  `_sqlx_migrations`, and `select version from _sqlx_migrations order by 1;`
+  lists the migrations of `crates/server/migrations/`.
+  `curl -s http://127.0.0.1:8080/health` answers `"db":"ok"` and
+  `"protocol":2`.
+
+### A1. Login security (Review Focus 1)
+
+1. **Allowlist fails closed.** Stop the server, unset the allowlist
+   (`unset LAMBDARIA_LOGIN_ALLOWLIST`) and start it again. Run
+   `curl -i 'http://127.0.0.1:8080/auth/dev?login=mallory'`.
+   **Expected:** `403`, no `Set-Cookie`; `select count(*) from accounts where
+   github_login = 'mallory';` is 0. Put `LAMBDARIA_LOGIN_ALLOWLIST='*'` back
+   and restart. **Also:** with an explicit list that does not hold the fake
+   user's id, the same request is `403` (fake users have negative ids, so
+   `LAMBDARIA_LOGIN_ALLOWLIST=12345` refuses every dev user).
+   - [ ] A1.1
+2. **Cookie flags.** Sign in as Alice (`/?dev`). In devtools, Application >
+   Cookies > `http://127.0.0.1:8080`.
+   **Expected:** a cookie named `__Host-lambdaria_session` with `HttpOnly`,
+   `Secure`, `SameSite=Lax`, `Path=/`, no `Domain`. In `psql`,
+   `select encode(token_hash, 'hex'), expires_at from sessions;` shows a
+   64-character hex hash, not the cookie's value, and `expires_at` is about 30
+   days ahead.
+   - [ ] A1.2
+3. **Origin check.**
+   `curl -i -X POST -H 'Origin: https://evil.example' http://127.0.0.1:8080/auth/logout`
+   and
+   `curl -i -H 'Origin: https://evil.example' -H 'Connection: Upgrade' -H 'Upgrade: websocket' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' http://127.0.0.1:8080/ws`
+   **Expected:** both `403`. The same `POST` with
+   `-H 'Origin: http://127.0.0.1:8081'` is `204`.
+   - [ ] A1.3
+4. **OAuth state.** The GitHub flow needs an OAuth app, which QA does not
+   have, but its refusals can be checked with placeholder settings (no
+   request to GitHub is made). Restart the server with
+   `LAMBDARIA_GITHUB_CLIENT_ID=local-placeholder` and
+   `LAMBDARIA_GITHUB_CLIENT_SECRET=local-placeholder` set. Then
+   `curl -i 'http://127.0.0.1:8080/auth/github/callback?code=x&state=wrong'`
+   (no state cookie) and
+   `curl -i 'http://127.0.0.1:8080/auth/github/callback?code=x'` (no state).
+   **Expected:** each is a redirect to `http://127.0.0.1:8081/?login=failed`
+   with no session cookie, and `select count(*) from accounts;` does not
+   change. With the placeholders removed, the same calls redirect to
+   `?login=unavailable`. (The cancelled path needs a real state cookie from
+   a GitHub round trip; its screen is checked in A1.5 and in part C.)
+   - [ ] A1.4
+5. **Entry screen error states.** Open each of
+   `http://127.0.0.1:8081/?login=cancelled`, `?login=not_allowed`,
+   `?login=unavailable`, `?login=failed` (add `&lang=en` for English).
+   **Expected:** a banner with the matching text, for example
+   "You cancelled the GitHub sign-in. Try again or play as a guest." (the first
+   one is informational, the others are errors); the address bar loses the
+   `login` parameter after it shows, so a reload does not show it again.
+   - [ ] A1.5
+6. **No dev route in a release build.** Build and run the server without the
+   feature (`cargo run -p lambdaria-server`, same variables).
+   `curl -s -o /dev/null -w '%{http_code}\n' 'http://127.0.0.1:8080/auth/dev?login=alice'`
+   **Expected:** `404`. Go back to the `--features dev-login` run afterwards.
+   - [ ] A1.6
+
+### A2. First login
+
+1. Sign in as Alice (first time). **Expected:** the first-login card: "Hi,
+   alice!", a name field, language (PT or EN), track (ten tracks) and the
+   terms box, with links to the privacy policy.
+2. Try the name `a`, then `x  y` (two spaces), then `x/y`, then `asshole`.
+   **Expected:** a message under the field each time ("The name needs at
+   least 2 characters.", "The name can't have two spaces in a row.", "Use
+   only letters, digits, spaces and _ - .", and, for `asshole`, "That name
+   isn't allowed. Pick another one."). The first three keep "Start"
+   unavailable; `asshole` is only refused by the server after you press
+   Start, and the message shows under the field. The field stops at 16
+   characters (`maxlength=16`), so a longer name cannot be typed.
+3. Use the name `Alice`, language PT, any track, tick the terms, press
+   Start. **Expected:** the plaza opens; Alice's name is above her
+   character.
+   `select display_name, lang, track, age_confirmed_at, terms_version,
+   terms_accepted_at, profile_done_at from accounts;` shows the row with all
+   columns filled and `terms_version` `2026-12-04`.
+4. Repeat for Bob (`bob`, name `Bob`, PT).
+   - [ ] A2.1 - A2.4 (one box for the four steps)
+
+### A3. Chat (Review Focus 2)
+
+Alice and Bob stand in "Plaza 1" (Portuguese). Guest opens
+`http://127.0.0.1:8081/?lang=pt`, ticks "I am 16 or older" (both buttons of the
+entry screen stay disabled until then) and picks "Play as guest" (Portuguese:
+"Jogar como convidado").
+
+1. **Basic delivery.** Alice writes `oi do local 1` in the chat panel and
+   presses Enter.
+   **Expected:** the line appears in the chat panel of Alice, Bob and Guest,
+   and a speech bubble appears over Alice's name pill in all three views. The
+   bubble fades after 6 s plus 40 ms per character, at most 10 s (here about
+   6.5 s). Row in the database:
+   `select room, text from messages order by id desc limit 1;` gives
+   `plaza:pt:1`, `oi do local 1`.
+   - [ ] A3.1
+2. **Guests read, cannot write.** In Guest's panel.
+   **Expected:** the lines of A3.1 are visible; the field is locked with
+   "Sign in with GitHub to chat. As a guest you can only read." and a Sign in
+   button; no way to send. Guest also does not send typing dots.
+   - [ ] A3.2
+3. **Length limit (200 characters).** Copy 200 characters:
+   `printf 'a%.0s' {1..200} | pbcopy` (zsh; on Linux pipe to `xclip` or
+   paste from a file) and paste it into Alice's field; send. Then paste 201
+   (`{1..201}`).
+   **Expected:** 200 goes through (`select char_length(text) from messages
+   order by id desc limit 1;` is 200, and the bubble shows at most three
+   lines); 201 is not sent: the panel says "A message needs 1 to 200
+   characters." (or the field stops at the limit), Bob and Guest see nothing
+   and `select count(*) from messages;` did not grow.
+   - [ ] A3.3
+4. **Rate limit and waiting period.** Alice sends six short messages as fast
+   as she can (within 10 s).
+   **Expected:** the first five go through; the sixth is refused with "Slow
+   down! Wait N s to send another." (N from 1 to 10), Bob does not see it.
+   After N seconds the next message goes through. Then open Alice in a second
+   tab (same profile) and send from both: the limit counts both tabs
+   together (five in 10 s in total).
+   **Flood close:** pressing Enter on a refused message does not get here,
+   because the client waits out the countdown before it sends again. The
+   close needs forged `say` frames: from a raw WebSocket client (for
+   example `websocat` with Alice's session cookie, or the devtools console
+   of Alice's tab, using `new WebSocket("ws://127.0.0.1:8080/ws")` from the
+   page so the cookie goes along), send `{"type":"say","text":"x"}` over and
+   over (every 100 ms) for more than 5 seconds after the limit is reached.
+   **Expected:** the server closes the connection with code 1008 ("rate
+   limit"); the server log says `closing a client flooding the chat`. The
+   game tab, if it was the one used, shows "Offline. Retrying..." and
+   reconnects by itself.
+   - [ ] A3.4
+5. **Waiting period for new accounts.** Stop the server and start it with
+   `unset LAMBDARIA_NEW_ACCOUNT_CHAT_WAIT_SECS` (24 h is the default). Reload
+   Alice. In `psql`, `update accounts set profile_done_at = now() where
+   display_name = 'Alice';`, reload Alice again.
+   **Expected:** the panel says "Your public chat opens in 24 h." (about 24;
+   Portuguese: "Seu chat público abre em 24 h.") and the field does not send;
+   nothing reaches Bob. Backdate: `update accounts set profile_done_at = now()
+   - interval '25 hours' where display_name = 'Alice';`, reload: chat opens.
+   Put `LAMBDARIA_NEW_ACCOUNT_CHAT_WAIT_SECS=0` back and restart before the
+   next items (Bob's profile was done a moment ago and would be locked).
+   - [ ] A3.5
+6. **Word filter, PT and EN.** Alice sends `você é um babaca`, `you are an
+   asshole`, `you are an a55hole`, `0t4rio` and `o computador é bom` (the
+   word lists are `crates/server/filters/pt.txt` and `en.txt`; both apply in
+   every room).
+   **Expected:** the listed words arrive masked with one bullet per letter
+   (`••••••`, `•••••••`, and so on) in the panel and bubble of all three
+   views, and the database stores the masked text; `computador` is left
+   alone (the filter matches whole words only); the message is not refused.
+   - [ ] A3.6
+7. **Invisible characters.** Put text with a zero-width space in the
+   clipboard: `printf 'hel\xe2\x80\x8blo' | pbcopy`, paste, send.
+   **Expected:** it shows as `hello`, the stored text has no hidden
+   character: `select text, char_length(text) from messages order by id desc
+   limit 1;` gives `hello`, 5. Then a message made only of invisible
+   characters: `printf '\xe2\x80\x8b\xe2\x80\x8b' | pbcopy`, paste, send. **Expected:**
+   refused as an empty message (nothing sent, `messages` did not grow). Also
+   try a right-to-left override, `printf 'ab\xe2\x80\xaecd' | pbcopy`:
+   **Expected:** shows `abcd`, the override is gone.
+   - [ ] A3.7
+8. **Typing indicator.** Bob types in his field (does not send). In Alice's
+   view, look at Bob's name pill.
+   **Expected:** three animated dots appear over it within a moment, stay
+   while Bob keeps typing, and disappear about 5 s after his last key, at
+   once if he sends the line (the line takes the dots' place). Clearing the
+   field sends no stop frame, so the dots still expire only about 5 s after
+   the last key. Guest's keystrokes (locked field) show nothing. Mute Bob (A5):
+   Alice no longer sees his dots.
+   - [ ] A3.8
+9. **Rooms and languages.** (a) Alice walks to the door of the study room (the
+   plaza door at (10, 12)) and goes in; Bob stays on the plaza. Alice writes
+   `so na sala`. **Expected:** the chat panel of Alice is titled for the room;
+   "Alice arrived in the room" shows to the others already in that room
+   (not in Alice's own panel; to see it, have another player in the room
+   first); Bob and Guest, on the plaza, do not get the line;
+   `select room from messages order by id desc limit 1;` is `study:pt:1`.
+   (b) Open another Guest at `http://127.0.0.1:8081/?lang=en`, tick the 16+
+   box and "Play as guest". **Expected:** it lands in an English plaza ("Plaza 1", badge EN,
+   status in English); it sees none of Alice's or Bob's lines, and they do not
+   see it.
+   - [ ] A3.9
+10. **Chat log size.** Not checked by hand (the panel keeps the latest 100
+    lines; covered by unit tests).
+
+### A4. Player card, message menu
+
+1. Click (tap) Bob's character in Alice's view.
+   **Expected:** the player card opens beside him (a sheet at the bottom on a
+   phone-sized window): portrait, name, "At Lambda Plaza" (or the room's
+   name), and the actions "Mute Bob", "Block Bob", "Report Bob". Esc or
+   Close closes it.
+2. In the chat panel, press the "..." button of a line from Bob.
+   **Expected:** a menu with Mute, Block and "Report message".
+3. In Guest's view, open Bob's card.
+   **Expected:** only "Mute Bob for this visit" and the note "To block or
+   report, sign in with GitHub."; the message menu is the same.
+   - [ ] A4.1 - A4.3 (one box)
+
+### A5. Mute, block, report (Review Focus 4)
+
+Use the card or the line menu.
+
+1. **Mute.** Alice mutes Bob ("Mute Bob"). Toast: "You muted Bob and no longer
+   see their messages." Bob writes `mute test`.
+   **Expected:** Alice sees neither the line nor the bubble nor Bob's
+   gestures; Bob sees Alice's lines as before and nothing tells him he is
+   muted; Guest sees Bob. `select count(*) from mutes;` is 1. Open Alice in a
+   second tab: Bob is hidden there too (the account's mute follows every tab
+   and device); reload keeps it. "Unmute Bob" brings his lines back.
+   - [ ] A5.1
+2. **Mute follows through doors.** Mute Bob, then Alice goes through the study
+   room door and back, and Bob does the same.
+   **Expected:** the mute holds in the study room and the plaza.
+   - [ ] A5.2
+3. **Guest mute.** Guest mutes Bob ("Mute Bob for this visit"; toast "You
+   muted Bob until you leave the game.").
+   **Expected:** Guest stops seeing Bob's lines; `select count(*) from
+   mutes;` does not change; after Guest reloads the page it is back on
+   the entry screen (the guest mute is not kept), and after "Play as guest"
+   again Bob is audible.
+   - [ ] A5.3
+4. **Block.** Alice blocks Bob (toast "You blocked Bob."). Both write a line.
+   **Expected:** neither sees the other's lines, bubbles or gestures (both
+   ways; their characters still show and walk); Bob's card in Alice's view
+   says "You blocked Bob. You don't see their messages or bubbles." with an
+   "Unblock Bob" action; `select count(*) from blocks;` is 1. Unblock:
+   everything returns. Guest has no block button.
+   - [ ] A5.4
+5. **Report.** Bob writes three lines, Alice one, Bob one more (`last line`).
+   Alice opens the "..." menu on `last line` > "Report message".
+   **Expected:** the dialog shows "Report message", an optional details field
+   (up to 300 characters), "Also mute Bob" ticked by default and the note
+   "Moderators see this message and the ones before it in the conversation."
+   Type `rude` as details, send. Toast: "Report sent. Thank you!"; Bob is muted
+   for Alice (the box was ticked). Then, in `psql`:
+
+   ```sql
+   select id, room, message_id, details, status, created_at
+     from reports order by id desc limit 1;
+   select report_id, message_id, account_id, text, sent_at
+     from report_messages
+    where report_id = (select max(id) from reports) order by message_id;
+   ```
+
+   **Expected:** one `reports` row with room `plaza:pt:1`, the `message_id` of
+   `last line`, details `rude`, status `open`; `report_messages` holds the
+   reported line and the ones before it in that room (Alice's line too: other
+   players' lines are part of the context), oldest first.
+   **Context limits:** make 25 older lines with
+   `insert into messages (room, account_id, text) select 'plaza:pt:1',
+   (select id from accounts where display_name = 'Bob'), 'filler ' || g
+   from generate_series(1, 25) g;` then have Bob send `newest` and report it:
+   **Expected:** the context is the message plus at most 20 before it
+   (21 rows). Backdate some lines with `update messages set created_at =
+   now() - interval '45 minutes' where text like 'filler%';` and report
+   again: **Expected:** lines older than 30 minutes before the reported one
+   are left out. A report of a player (card > "Report Bob", no message) also
+   works and copies the room's 20 latest lines of the last 30 minutes.
+   Guests have no report button.
+   - [ ] A5.5
+6. **Report limit.** File ten reports within an hour (the card's report works
+   repeatedly), then an eleventh. **Expected:** the eleventh is not stored
+   (`select count(*) from reports where reporter_id = (select id from
+   accounts where display_name = 'Alice');` stays 10) and the dialog does not
+   report success.
+   - [ ] A5.6
+7. **Forged targets (optional, needs a WebSocket client).** Not covered by
+   hand; the server's tests cover reports of oneself, of guests and of
+   messages from another room.
+
+### A6. Account menu, export, deletion, list of muted and blocked
+
+1. **Menu.** In Alice's view press the account button in the HUD (shows her
+   name). **Expected:** a menu with the signed-in name, "Download my data",
+   the list "Muted and blocked players", "Sign out" and "Delete my account".
+2. **Sign out.** Press "Sign out". **Expected:** back to the entry screen with
+   "You signed out."; `select count(*) from sessions;` dropped by one; the
+   cookie is gone. Sign in as Alice again (`/?dev`, `alice`).
+3. **Muted and blocked list, with a player who left.** Alice mutes Bob. Bob
+   closes his tab (he has left the room). Alice opens the menu.
+   **Expected:** the list shows Bob with the "Muted" tag and an "Unmute"
+   button, though he is not in the room. Press "Unmute": the row disappears
+   (an empty list says "You haven't muted or blocked anyone."), `select
+   count(*) from mutes;` is 0. Repeat with a block (Bob must be back at
+   least once to be blocked): "Blocked" tag, "Unblock" button, `blocks` row
+   removed. When Bob comes back, he and Alice hear each other again.
+4. **Export.** Press "Download my data".
+   **Expected:** a file `lambdaria-export-<id>.json` downloads. Inspect it
+   (`jq 'keys' lambdaria-export-*.json`): `account`, `blocks`, `exported_at`,
+   `identities`, `messages`, `mutes`, `report_context_lines`, `reports_filed`,
+   `sessions`. It holds Alice's profile, identity (the fake login), session
+   times (no token or hash), the mutes and blocks she made, every message
+   she still has (`jq '.messages | length'` equals `select count(*) from
+   messages where account_id = <her id>;`), the reports she filed. It does not
+   hold the mutes or blocks others made of her, reports about her, or other
+   players' lines. Opening `http://127.0.0.1:8080/me/export` while signed out
+   is `401`; from a page of another origin it is `403`.
+5. **Delete, with the second confirmation.** Before deleting, note Alice's id
+   and make sure the three kinds of data exist: Alice wrote messages, she
+   muted and blocked Bob, she filed a report about Bob, and Bob filed a report
+   about Alice (use Bob's card > "Report Alice"). In an interactive `psql`:
+   `select id from accounts where display_name = 'Alice';` then
+   `\set aid <that id>`.
+   Press "Delete my account". **Expected:** a second step, "Delete your
+   account?", saying it is permanent and what is deleted, with "Backups may
+   keep a copy for up to 30 days." and "Cancel" and "Delete account" buttons.
+   Cancel changes nothing. Press "Delete account" (the button shows
+   "Deleting..."). **Expected:** the entry screen with "Your account was
+   deleted and you were signed out."; Alice's other tab is disconnected
+   (closed with no error); the server log has `deleted an account` with a
+   `connections` count and no id. Check the data:
+
+   ```sql
+   select count(*) from accounts        where id = :aid;                       -- 0
+   select count(*) from auth_identities where account_id = :aid;               -- 0
+   select count(*) from sessions        where account_id = :aid;               -- 0
+   select count(*) from messages        where account_id = :aid;               -- 0
+   select count(*) from mutes  where muter_id = :aid or muted_id = :aid;       -- 0
+   select count(*) from blocks where blocker_id = :aid or blocked_id = :aid;   -- 0
+   select count(*) from reports where reporter_id = :aid;                      -- 0 (her own reports go)
+   select id, reported_id from reports order by id;     -- Bob's report about her stays, reported_id NULL
+   select report_id, account_id, text from report_messages order by report_id;
+   -- her lines in other reports' context stay, account_id NULL (until their 30-day purge)
+   ```
+
+   **Expected:** the counts above; the report Bob filed about her survives
+   with `reported_id` NULL, and her lines in its context stay with
+   `account_id` NULL. Bob's own data is untouched. Signing in as `alice`
+   again creates a new account with a new id and the first-login card.
+   - [ ] A6.1 - A6.5 (mark each step)
+
+### A7. Legal pages
+
+Open `http://127.0.0.1:8081/#privacy` and `http://127.0.0.1:8081/#terms`,
+once with `?lang=pt` and once with `?lang=en` (put the query before the
+`#`, e.g. `/?lang=en#terms`), and from the entry screen's "Privacy" and
+"Terms of use" links (Portuguese: "Privacidade", "Termos de uso") and from
+the first-login card.
+**Expected:** a long-text page in the chosen language (the text of
+`docs/legal/privacy.<lang>.md` and `terms.<lang>.md`), with headings, a
+"Back" link that returns to where you were, and the draft notice ("not
+reviewed by a lawyer", placeholders for the controller's identity and contact
+are expected in this draft). Readable on desktop and a phone-sized window; no
+Portuguese text on the English page or the reverse, except that every page
+starts on purpose with the English draft marker "Draft, not reviewed by a
+lawyer" (also on the Portuguese pages; the `legal.rs` test enforces it).
+- [ ] A7.1 PT privacy, PT terms
+- [ ] A7.2 EN privacy, EN terms
+
+### A8. 30-day retention (Review Focus 5)
+
+The purge runs once when the server starts and then every hour, and deletes
+messages and reports older than 30 days (reports go with their context copy).
+1. Make three messages and a report exist (A3, A5). Ids have gaps after
+   deletions, so pick explicit ids first: `select id from messages order by
+   id limit 2;` (call them `m1` and `m2`) and `select max(id) from reports;`
+   (`r`). Then in `psql`:
+   `update messages set created_at = now() - interval '31 days' where id =
+   <m1>;` and
+   `update messages set created_at = now() - interval '29 days' where id =
+   <m2>;` and
+   `update reports set created_at = now() - interval '31 days' where id =
+   <r>;`.
+2. Stop and start the server (same command and log file as A0, with `tee -a`).
+**Expected:** the log line `purged old chat messages and reports` with
+`messages=1 reports=1` (counts only); the 31-day-old message is gone, the
+29-day-old one is still there; the old report and its `report_messages` rows
+are gone (`select count(*) from report_messages where report_id = <its id>;`
+is 0). Without a restart, the same happens at the next hourly tick.
+- [ ] A8.1
+
+### A9. Logs carry no personal data (Review Focus 5)
+
+Use a run that covers a full chat session: sign-in of Alice and Bob, chat,
+mute, block, report, export and deletion (A2 to A6), started with the log in
+a file as in A0. For a stronger run, also repeat it with `RUST_LOG=debug` in
+the environment. Choose a unique message text for the test, for example
+`zebra-needle-7431`, send it in the chat and also use it as report details.
+Then, in another terminal:
+
+```sh
+LOG=/tmp/lambdaria-m2-server.log
+# 1. The message text and the report details: no hit.
+grep -c 'zebra-needle-7431' "$LOG"
+# 2. Names, logins and the e-mail-like strings: no hit.
+grep -n -i -E 'alice|bob|mallory' "$LOG"
+grep -n -E '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}' "$LOG"
+# 3. Account ids (get them from psql before deleting; here 1 and 2):
+grep -n -E 'account[_ ]?id|user[_ ]?id|(^|[^0-9])(1|2)([^0-9]|$)' "$LOG" | grep -v -E 'protocol|version|port|addr'
+# 4. The session token and the OAuth state: copy the cookie value from
+#    devtools, then
+grep -c '<cookie value>' "$LOG"
+# 5. Client addresses: only the server's own bind address may appear.
+grep -n -E '127\.0\.0\.1|::1' "$LOG"
+```
+
+**Expected:** items 1, 2 and 4 print `0` or nothing; item 3 prints nothing
+that is an account id (counts such as `connections=2` or `messages=1` are
+fine; under `RUST_LOG=debug` the grep also matches SQL text with column names
+such as `account_id`, which is fine: only values count, that is a text, a
+name, an id, the cookie or an address); item 5 shows only the `listening addr=0.0.0.0:8080` startup line (or
+nothing). The log lines you do see are fixed texts and counts (`client
+connected`, `chat counts`, `signed in`, `exported an account's data`, ...).
+Any hit with a text, a name or an id is a fail: write the line in the note.
+- [ ] A9.1 default level
+- [ ] A9.2 `RUST_LOG=debug` (optional, stronger)
+
+### A10. M1 and M1.5 on the local build
+
+Run the local items of [`m1-presence.md`](m1-presence.md) (5, 6; 8b is retired) once on
+this build. Guests still connect with `DATABASE_URL` unset
+(`/health` says `"db":"off"`).
+- [ ] A10.1
+
+---
+
+## B. Staging (`https://staging.lambdaria.dev`)
+
+Server: `https://api-staging.lambdaria.dev`. QA tests as a guest only.
+
+1. **Wait for the deploy of the tested SHA** (no manual deploy). Check:
+   `gh run list --workflow deploy-staging.yml --branch main --json
+   headSha,status,conclusion,databaseId --limit 5` shows a run whose
+   `headSha` is the tested SHA with `conclusion` `success`. If it is still
+   running, wait; if it failed, stop: the Tech Lead fixes the deploy.
+   - [ ] B1
+2. **Health.** `curl -s https://api-staging.lambdaria.dev/health`
+   **Expected:** `{"db":"ok","protocol":2,"status":"ok","version":"..."}`.
+   `curl -s -o /dev/null -w '%{http_code}\n'
+   'https://api-staging.lambdaria.dev/auth/dev?login=x'` is `404` (no dev
+   login in the release image). `curl -s -w '\n%{http_code}\n'
+   https://api-staging.lambdaria.dev/me` answers `401` with
+   `{"login_available":true}`.
+   - [ ] B2
+3. **Languages.** Open `https://staging.lambdaria.dev/?lang=pt` in one
+   browser and `https://staging.lambdaria.dev/?lang=en` in another; on each,
+   tick the 16+ box and "Play as guest".
+   **Expected:** the two guests do not see each other (different plazas); two
+   guests of the same language do. The status line reads "Conectado
+   (protocolo 2)" and "Connected (protocol 2)".
+   - [ ] B3
+4. **Guest reads the chat panel.** **Expected:** the chat panel (badge PT or
+   EN) is visible, locked for writing ("Sign in with GitHub to chat. As a
+   guest you can only read."), with a Sign in button, and it shows lines when
+   someone writes. During part C, the guest tab sees the owner's line and
+   bubble.
+   - [ ] B4
+5. **Entry screen and its error states.** The entry screen shows the tagline,
+   the 16+ box ("I am 16 or older"), "Sign in with GitHub", "Play as guest",
+   the language choice and the Privacy and Terms links. "Sign in with GitHub"
+   and "Play as guest" are both disabled until the box is ticked. The banners render at
+   `/?login=cancelled`, `?login=not_allowed`, `?login=unavailable`,
+   `?login=failed` and `/?left=expired` ("Your session ended. Sign in again to
+   continue."). Unknown `?login=xyz` shows the generic failure text.
+   - [ ] B5
+6. **Legal pages.** `https://staging.lambdaria.dev/?lang=en#privacy`,
+   `#terms`, and with `?lang=pt`: the text renders in the right language, with
+   a working Back link.
+   - [ ] B6
+7. **M1 and M1.5 still pass.** Run [`m1-presence.md`](m1-presence.md) and
+   [`m1-5-isometric.md`](m1-5-isometric.md) on staging.
+   - [ ] B7
+8. **Release `.wasm` size (gzip) against M1.5.** M1.5's last recorded size is
+   **264,580 B** (gzip -9, served by staging; table "Size" in
+   [`m1-5-isometric.md`](m1-5-isometric.md); M1 was 205,265 B). The plan's
+   budget is +30%, that is at most 343,954 B; above it, the PR must explain
+   why. Measure M2 in either way:
+   - From staging, the real served file:
+     ```sh
+     WASM=$(curl -s https://staging.lambdaria.dev/ | grep -o 'lambdaria-client-[0-9a-f]*_bg\.wasm' | head -1)
+     curl -s -o /tmp/m2.wasm "https://staging.lambdaria.dev/$WASM"   # no compression asked: raw bytes
+     wc -c < /tmp/m2.wasm                # raw
+     gzip -9 -c /tmp/m2.wasm | wc -c     # the number to compare
+     ```
+     A quick look at what the browser downloads is
+     `curl -s -H 'Accept-Encoding: gzip' -o /dev/null -w '%{size_download}\n'
+     "https://staging.lambdaria.dev/$WASM"`, but Cloudflare chooses its own
+     compression level, so it is not comparable with the `gzip -9` figures.
+   - From a local build: `cd crates/client && trunk build --release`, then
+     `gzip -9 -c dist/*.wasm | wc -c`. CI's job summary prints the same
+     (`.wasm size`, "gzip -9").
+   If the M1.5 figure above is in doubt, build the last M1.5 commit the same
+   way and compare.
+   Record both in the header.
+   - [ ] B8
+9. **Screenshots for the Designer.** Take each at computer 1000×800, phone
+   390×844 and phone 360×800, day and night (the night comes from the
+   browser's clock, 19:30 to 05:30; see
+   [`m1-5-isometric.md`](m1-5-isometric.md)): the entry screen (with and
+   without an error banner), the chat panel (open and collapsed, as a guest
+   on staging; the other states locally with the dev build), speech bubbles
+   and the typing dots, the player card, the message menu, the report dialog,
+   the account menu (the delete step too) and the privacy and terms pages.
+   Local dev build screens are fine for what a guest cannot reach on
+   staging. Name the files by screen, size, day or night, language and SHA.
+   - [ ] B9
+
+---
+
+## C. Owner: the login test (5 minutes, staging)
+
+Only the owner's GitHub account is on the staging allowlist.
+
+1. Open <https://staging.lambdaria.dev>. Tick "I am 16 or older".
+2. Press "Sign in with GitHub", approve on GitHub (it asks for no
+   permissions: public profile only).
+3. On the first-login card pick a name, a language and a track, accept the
+   terms and press Start.
+4. In the plaza, write one message. At the same time a guest tab (QA, or a
+   second browser at the same `?lang=`) is open in the same plaza and
+   watches: the line and the speech bubble must appear there.
+5. Tell the Tech Lead **"login ok"**, or what went wrong (the screen, the
+   message and the time).
+
+- [ ] C1 Owner: login ok / problem: ______________________
+
+---
+
+## D. Rollback rehearsal
+
+**Needs owner OK - not run tonight.** Steps only; QA does not start this
+without the Tech Lead saying the owner agreed.
+
+1. In GitHub Actions, find the latest green `deploy-staging` run (L) and the
+   green run just before it (P). P must be a run after PostgreSQL came to
+   staging (a run before it has no `db` service; see the Rollback section of
+   [`docs/deploy.md`](../deploy.md)).
+2. Open P > "Re-run all jobs": the server and the client both go back to P's
+   commit.
+3. Check `curl -s https://api-staging.lambdaria.dev/health`: `"db":"ok"` and
+   the same `"protocol"`. The older server runs on the newer schema (the
+   migrations are expand-only and ignored when unknown).
+4. Walk as a guest at `https://staging.lambdaria.dev` against that older
+   build: connect, walk, go through the study room door and back, sit, wave
+   and dance, in PT and EN.
+5. Re-run L ("Re-run all jobs") to bring staging back to the latest commit;
+   repeat 3 and 4.
+
+- [ ] D1 (when the owner agrees)

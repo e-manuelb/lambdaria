@@ -7,6 +7,8 @@ delivery from M1.5 on, **together with the whole M1 list,
 [`m1-presence.md`](m1-presence.md)**: M1 must keep working. An item passes
 only if every **Expected** line holds.
 
+See also: [the M2 checklist](m2-accounts-chat.md) (accounts, chat, privacy).
+
 **Where.** Staging: client <https://staging.lambdaria.dev>, server
 `https://api-staging.lambdaria.dev`. Use two browsers: a desktop one
 (1000×800 or larger) and a phone, real or emulated (devtools device mode,

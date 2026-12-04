@@ -9,12 +9,14 @@ list together with [`m1-5-isometric.md`](m1-5-isometric.md), which adds the
 M1.5 checks (depth order, click mapping, doors, characters, visual fidelity,
 performance) and records the latest staging results for both lists.
 
+See also: [the M2 checklist](m2-accounts-chat.md) (accounts, chat, privacy).
+
 **Where to run.**
 
 | Items | Where |
 |---|---|
 | 1, 2, 3, 3b, 4, 7, 8a | Staging: client <https://staging.lambdaria.dev>, server `https://api-staging.lambdaria.dev` |
-| 5, 6, 8b | Local: they stop the server or need its logs, which only a local run shows |
+| 5, 6 (8b retired) | Local: they stop the server or need its logs, which only a local run shows |
 
 **Running locally** (from the repository root; details in the README):
 
@@ -176,7 +178,7 @@ the real cap and reads the server logs.
    and open it in one tab: that is guest 1.
 2. In that tab, open the devtools console and open 50 more connections:
    ```js
-   window.guests = Array.from({ length: 50 }, () => new WebSocket("ws://127.0.0.1:8080/ws"));
+   window.guests = Array.from({ length: 50 }, () => new WebSocket("ws://127.0.0.1:8080/ws?lang=en"));
    ```
 3. Read the last lines of the server log within 2 minutes: the server
    closes connections that send nothing for 120 s (`idle_timeout`).
@@ -184,18 +186,18 @@ the real cap and reads the server logs.
    again; then wait 60 s more.
 
 **Expected**
-- Guests 1 to 50 log `guest joined plaza=1 members=1` up to
-  `guest joined plaza=1 members=50`.
-- Guest 51 logs `opened a plaza plazas=2`, then
-  `guest joined plaza=2 members=1`.
+- Guests 1 to 50 log `guest joined lang="en" plaza=1 members=1` up to
+  `guest joined lang="en" plaza=1 members=50`.
+- Guest 51 logs `opened a plaza lang="en" plaza=2`, then
+  `guest joined lang="en" plaza=2 members=1`.
 - The game tab shows the 49 other Plaza 1 sockets as idle characters
   around the spawn, and never guest 51 (each plaza sees only its own
   members).
-- On close, the log shows `guest left plaza=...` lines until both
-  plazas are empty: `guest left plaza=1 members=0` and
-  `guest left plaza=2 members=0`. The lines of plaza 1 and plaza 2 may
+- On close, the log shows `guest left ...` lines until both
+  plazas are empty: `guest left lang="en" plaza=1 members=0` and
+  `guest left lang="en" plaza=2 members=0`. The lines of plaza 1 and plaza 2 may
   interleave, and either plaza may empty last. 60 s later the log shows
-  `closed an empty plaza plazas=1`.
+  `closed an empty plaza lang="en" plazas=1`.
 - The logs show only counts: no names, positions or message contents.
 
 The same rule with a cap of 2 runs in CI:
@@ -238,10 +240,14 @@ references are the isometric ones; the top-down `cena-32x32.png` and
 1. `curl https://api-staging.lambdaria.dev/health`
 
 **Expected**
-- `{"protocol":2,"status":"ok","version":"0.1.0"}` (the version follows the
+- `{"db":"ok","protocol":2,"status":"ok","version":"0.1.0"}` (the version follows the
   server crate). The staging status line reads "Connected (protocol 2)".
 
-### 8b. An open protocol-1 tab asks for a reload (local)
+### 8b. An open protocol-1 tab asks for a reload (local) - RETIRED
+
+Retired by PR #59 (commit a037230): the server no longer sends the reload
+notice, so there is nothing to check. Do not run this item; the number stays
+so the old results still line up.
 
 Staging has run protocol 2 since #21, so the v1 to v2 deploy is replayed
 locally with the last protocol-1 commit, `e17b6f6`, in the same order as the
