@@ -114,6 +114,128 @@ pub(crate) async fn apply(
     Ok(())
 }
 
+/// Whether a row of the account's own list is a mute or a block.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Kind {
+    Mute,
+    Block,
+}
+
+/// One person the account muted or blocked, as `GET /me/blocks` shows it:
+/// a name and a handle, never an account or player id.
+#[derive(Debug, serde::Serialize)]
+pub(crate) struct OwnEntry {
+    /// `None` only for an account that never finished its profile.
+    pub name: Option<String>,
+    pub kind: Kind,
+    /// The row's random handle (migration 0008), the only way to name it.
+    pub handle: String,
+}
+
+/// A row handle as the client sends it back: a UUID in its usual text
+/// form, `8-4-4-4-12` hex digits.
+///
+/// Checked here, so a malformed handle is "not found" like any other,
+/// instead of a PostgreSQL cast error. The handle is a UUID column made by
+/// the database (`gen_random_uuid()`, migration 0008), so the server only
+/// ever handles it as text and needs no UUID crate.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Handle(String);
+
+impl Handle {
+    /// The handle in `text`, or `None` if it is not a UUID.
+    pub(crate) fn parse(text: &str) -> Option<Handle> {
+        // Book ch. 13 (iterators): `zip` walks the expected group lengths
+        // next to the groups found; `all` stops at the first mismatch.
+        let groups: Vec<&str> = text.split('-').collect();
+        let shaped = groups.len() == 5
+            && groups
+                .iter()
+                .zip([8, 4, 4, 4, 12])
+                .all(|(group, len)| group.len() == len)
+            && groups
+                .iter()
+                .all(|group| group.bytes().all(|b| b.is_ascii_hexdigit()));
+        // Book ch. 6 (Option): `then` builds the `Some` only when the
+        // check passed.
+        shaped.then(|| Handle(text.to_ascii_lowercase()))
+    }
+}
+
+/// The people `account` muted or blocked, newest first. Only rows the
+/// account owns: who muted or blocked *it* stays out, as in the export.
+pub(crate) async fn own_list(pool: &PgPool, account: i64) -> Result<Vec<OwnEntry>, SafetyError> {
+    let rows: Vec<(Option<String>, bool, String)> = sqlx::query_as(
+        "SELECT name, block, handle FROM (
+             SELECT a.display_name AS name, false AS block, m.handle::text AS handle,
+                    m.created_at
+             FROM mutes m JOIN accounts a ON a.id = m.muted_id
+             WHERE m.muter_id = $1
+             UNION ALL
+             SELECT a.display_name, true, b.handle::text, b.created_at
+             FROM blocks b JOIN accounts a ON a.id = b.blocked_id
+             WHERE b.blocker_id = $1
+         ) AS own
+         ORDER BY created_at DESC, block, handle",
+    )
+    .bind(account)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(name, block, handle)| OwnEntry {
+            name,
+            kind: if block { Kind::Block } else { Kind::Mute },
+            handle,
+        })
+        .collect())
+}
+
+/// What [`remove`] deleted: the kind of row and the other account, whose
+/// connections must hear about a lifted block.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Removed {
+    pub kind: Kind,
+    pub other: i64,
+}
+
+/// Deletes `account`'s own mute or block named by `handle`. `None` when no
+/// such row belongs to `account`: a handle of another account's row is
+/// treated exactly like one that does not exist.
+pub(crate) async fn remove(
+    pool: &PgPool,
+    account: i64,
+    handle: &Handle,
+) -> Result<Option<Removed>, SafetyError> {
+    // Handles are unique per table, and a random UUID in one table is not
+    // in the other, so at most one of these two deletes finds a row.
+    let muted: Option<(i64,)> = sqlx::query_as(
+        "DELETE FROM mutes WHERE handle = $1::uuid AND muter_id = $2 RETURNING muted_id",
+    )
+    .bind(&handle.0)
+    .bind(account)
+    .fetch_optional(pool)
+    .await?;
+    if let Some((other,)) = muted {
+        return Ok(Some(Removed {
+            kind: Kind::Mute,
+            other,
+        }));
+    }
+    let blocked: Option<(i64,)> = sqlx::query_as(
+        "DELETE FROM blocks WHERE handle = $1::uuid AND blocker_id = $2 RETURNING blocked_id",
+    )
+    .bind(&handle.0)
+    .bind(account)
+    .fetch_optional(pool)
+    .await?;
+    Ok(blocked.map(|(other,)| Removed {
+        kind: Kind::Block,
+        other,
+    }))
+}
+
 /// How many reports an account may make in an hour (spec 9).
 pub(crate) const REPORTS_PER_HOUR: i64 = 10;
 /// How many messages before the reported one the context copy keeps.
@@ -331,6 +453,36 @@ mod tests {
         assert!(phone.try_recv().is_err(), "two changes, one reload");
         assert_eq!(laptop.try_recv(), Ok(()));
         assert!(other.try_recv().is_err());
+    }
+
+    #[test]
+    fn handles_must_be_uuids() {
+        let good = "3f2b8c1e-9a4d-4e7b-8c2a-1d0e5f6a7b8c";
+        assert_eq!(Handle::parse(good), Some(Handle(good.to_string())));
+        // Upper case is the same UUID.
+        assert_eq!(
+            Handle::parse(&good.to_ascii_uppercase()),
+            Some(Handle(good.to_string()))
+        );
+        for bad in [
+            "",
+            "1",
+            "not-a-handle",
+            "3f2b8c1e9a4d4e7b8c2a1d0e5f6a7b8c",
+            "3f2b8c1e-9a4d-4e7b-8c2a-1d0e5f6a7b8",
+            "3f2b8c1e-9a4d-4e7b-8c2a-1d0e5f6a7b8cd",
+            "3f2b8c1g-9a4d-4e7b-8c2a-1d0e5f6a7b8c",
+            "3f2b8c1e-9a4d-4e7b-8c2a-1d0e5f6a7b8c-",
+            "{3f2b8c1e-9a4d-4e7b-8c2a-1d0e5f6a7b8c}",
+        ] {
+            assert_eq!(Handle::parse(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn kinds_are_written_in_lower_case() {
+        assert_eq!(serde_json::to_string(&Kind::Mute).unwrap(), "\"mute\"");
+        assert_eq!(serde_json::to_string(&Kind::Block).unwrap(), "\"block\"");
     }
 
     #[tokio::test]
