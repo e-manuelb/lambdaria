@@ -23,7 +23,7 @@
   - Leptos screens: entry, first login, chat panel, player card, message menu, report dialog, account menu, privacy and terms pages;
   - speech bubbles drawn on the canvas over the name pills, laid out by a pure, tested helper.
 
-**Spec:** `docs/superpowers/specs/2026-12-03-lambdaria-design.md`, sections 6.2 (one plaza per language), 8.1, 8.2, 9, 10, 12.2, 12.3 (session, rate limits, PostgreSQL), 12.5 (hosting, staging allowlist, backups, secrets) and 13 (M2 row). ADRs 002, 006, 010, 011, 012 and 020.
+**Spec:** `docs/superpowers/specs/2026-12-03-lambdaria-design.md`, sections 6.2 (one plaza per language), 8.1, 8.2, 9, 10, 12.2, 12.3 (session, rate limits, PostgreSQL), 12.5 (hosting, staging allowlist, backups, secrets) and 13 (M2 row). ADRs 002, 006, 010, 011, 012, 020, 021 (plazas per language), 022 (PostgreSQL and migrations), 023 (accounts, sessions, GitHub login), 024 (top-down view), 025 (chat), 026 (provider-agnostic identities) and 027 (mute, block and report).
 
 **Visual references:**
 - **Approved provisionally by the Tech Lead (owner review pending):** `~/OpenBot/Shared/lambdaria-design/briefs/m2-accounts-chat-ui/` — `chat-ui.html` (with `layout.js`), `LEIA.md` (the Fluent keys, in pt and en, and the Designer's listed choices) and `shots/` (30 screenshots). Its choices are taken as given: the 16+ box sits on the entry screen and covers both paths; guests read the chat but cannot write; the GitHub button uses a neutral sign-in icon, not GitHub's mark; names up to 16 characters; messages up to 200 characters; report details up to 300; "Also mute" checked by default.
