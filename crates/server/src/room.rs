@@ -508,19 +508,16 @@ impl Room {
             // the connection nothing happened.
             return;
         };
-        // `self.map` is `&'static`, so the link borrowed from it does not
-        // keep `self` borrowed.
-        let map = self.map;
-        let link = map
-            .door_at(member.view.pos)
-            .filter(|_| member.arrived(now))
-            .and_then(|door| door.link.as_ref())
-            .filter(|link| RoomKind::of_map(&link.map).is_some());
-        let Some(link) = link else {
-            let (pos, seq) = (member.view.pos, member.last_seq);
-            self.send_to(id, ServerMsg::Corrected { pos, seq });
-            let _ = reply.send(None);
-            return;
+        // Book ch. 9 (recoverable errors): `door_link` returns a `Result`,
+        // and a refusal is one more answer to send, not a panic.
+        let link = match door_link(self.map, member, now) {
+            Ok(link) => link,
+            Err(_refused) => {
+                let (pos, seq) = (member.view.pos, member.last_seq);
+                self.send_to(id, ServerMsg::Corrected { pos, seq });
+                let _ = reply.send(None);
+                return;
+            }
         };
         let Some(member) = self.members.remove(&id) else {
             return;
@@ -584,7 +581,10 @@ impl Room {
         let mut seen = HashSet::from([spawn]);
         let mut queue = VecDeque::from([spawn]);
         while let Some(p) = queue.pop_front() {
-            if !taken.contains(&p) {
+            // Never on a door tile: a player standing there has not walked
+            // to the door, but the client would ask for it at once (QA,
+            // PR #92), and the server would rightly take them through.
+            if !taken.contains(&p) && self.map.door_at(p).is_none() {
                 return p;
             }
             let neighbours = [
@@ -693,6 +693,44 @@ impl Room {
 // error says why it failed. `matches!` checks for one kind of error only.
 fn too_slow(member: &Member, msg: ServerMsg) -> bool {
     matches!(member.outbox.try_send(msg), Err(TrySendError::Full(_)))
+}
+
+/// Why the room refuses a door request (ADR 020). The member hears it as
+/// `Corrected`; the variants keep the reasons apart for the code and the
+/// tests.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum DoorRefused {
+    /// No door on the tile the member stands on in *this* room.
+    NotOnADoor,
+    /// The member is still walking.
+    StillWalking,
+    /// A door with no link, or a link to a map no room is made for (a
+    /// closed door, like the café's).
+    Closed,
+}
+
+/// The link of the door `member` stands on in `map`, once their walk is
+/// over. Everything is checked against the room the member is in now and
+/// the tile the server has for them, never against what the client says.
+fn door_link(
+    map: &'static Map,
+    member: &Member,
+    now: Instant,
+) -> Result<&'static Link, DoorRefused> {
+    // Book ch. 6 (`Option`): `ok_or` turns "no door here" (`None`) into
+    // the error that explains it, so `?` can return it early.
+    let door = map
+        .door_at(member.view.pos)
+        .ok_or(DoorRefused::NotOnADoor)?;
+    if !member.arrived(now) {
+        return Err(DoorRefused::StillWalking);
+    }
+    // `map` is `&'static`, so the link borrowed from it does not keep the
+    // room borrowed.
+    match &door.link {
+        Some(link) if RoomKind::of_map(&link.map).is_some() => Ok(link),
+        _ => Err(DoorRefused::Closed),
+    }
 }
 
 #[cfg(test)]
@@ -1402,14 +1440,26 @@ mod tests {
             hides: HashSet::from([Who::Account(8)]),
         });
         let mut other = join(&mut room, 2, 64);
+        let now = Instant::now();
+        // Nobody lands on a door tile: the member walks there first.
+        room.handle_at(
+            Command::MoveTo {
+                id: PlayerId(1),
+                to: door,
+            },
+            now,
+        );
         drain(&mut rx);
         drain(&mut other);
 
         let (reply, mut answer) = oneshot::channel();
-        room.handle(Command::UseDoor {
-            id: PlayerId(1),
-            reply,
-        });
+        room.handle_at(
+            Command::UseDoor {
+                id: PlayerId(1),
+                reply,
+            },
+            now + ms(1000),
+        );
         let exit = answer.try_recv().unwrap().expect("through the door");
         assert_eq!(exit.name, "Kiwi 12");
         assert_eq!(exit.who, Who::Account(7));
@@ -1420,5 +1470,56 @@ mod tests {
         // The outbox is the same queue: what the next room sends arrives.
         exit.outbox.try_send(ServerMsg::Pong { nonce: 1 }).unwrap();
         assert_eq!(drain(&mut rx), [ServerMsg::Pong { nonce: 1 }]);
+    }
+
+    /// Asked for a free tile next to a door, the room never picks the
+    /// door tile itself, even when it is the nearest free one.
+    #[test]
+    fn nobody_lands_on_a_door_tile() {
+        let name = RoomName {
+            key: RoomKind::StudyRoom,
+            n: 1,
+            lang: lambdaria_shared::Lang::Pt,
+        };
+        let map = lambdaria_shared::map::maps()
+            .get(lambdaria_shared::map::STUDY_ROOM)
+            .expect("the study room");
+        let room = Room::new(name, map);
+        let door = TilePos { x: 0, y: 6 };
+        assert_ne!(room.free_tile(Some(door)), door);
+    }
+
+    /// The reasons a door is refused, each from the member's own room and
+    /// tile.
+    #[test]
+    fn door_refusals_have_reasons() {
+        let name = RoomName {
+            key: RoomKind::Plaza,
+            n: 1,
+            lang: lambdaria_shared::Lang::Pt,
+        };
+        let mut room = Room::new(name, lambdaria_shared::map::plaza());
+        let _rx = join(&mut room, 1, 64);
+        let now = Instant::now();
+        let member = room.members.get(&PlayerId(1)).unwrap();
+        // Book ch. 9 (`Result`): the refusal is a value the test can
+        // compare, not a panic.
+        assert_eq!(
+            door_link(room.map, member, now),
+            Err(DoorRefused::NotOnADoor)
+        );
+
+        let study_door = TilePos { x: 10, y: 12 };
+        room.handle_at(
+            Command::MoveTo {
+                id: PlayerId(1),
+                to: study_door,
+            },
+            now,
+        );
+        let member = room.members.get(&PlayerId(1)).unwrap();
+        let later = now + ms(60_000);
+        let link = door_link(room.map, member, later).expect("an open door");
+        assert_eq!(link.map, lambdaria_shared::map::STUDY_ROOM);
     }
 }

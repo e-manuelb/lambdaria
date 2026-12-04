@@ -997,3 +997,55 @@ async fn forged_door_seat_and_gesture_never_panic() {
     assert_eq!(b.room.key, RoomKind::Plaza);
     drop(clock);
 }
+
+/// QA, PR #92: Bob leaves the study room and stays on the tile in front of
+/// the plaza door; Alice leaves right after. The tile her door leads to is
+/// taken, so the server looks for the nearest free one, and that must never
+/// be a door tile: there, the real client sees "a walk that ends on a door"
+/// and asks for the door again on its own, ~0.4 s after the `Welcome`, and
+/// the server rightly took her back in. Now she lands beside the door, and
+/// that second request is refused against her *current* room and tile.
+#[tokio::test(start_paused = true)]
+async fn second_door_request_after_leaving_keeps_you_out() {
+    let clock = hold_the_clock();
+    let addr = spawn_server().await;
+    let mut bob = join(addr).await;
+    let mut alice = join(addr).await;
+    enter_study(&mut bob).await;
+    enter_study(&mut alice).await;
+
+    // Bob goes out first and stays where he lands.
+    walk_to(&mut bob, ROOM_DOOR).await;
+    send_msg(&mut bob, ClientMsg::UseDoor).await;
+    read_welcome(&mut bob).await;
+    assert_eq!(bob.pos, STUDY_FRONT);
+
+    // Alice goes out right after: never onto a door tile.
+    walk_to(&mut alice, ROOM_DOOR).await;
+    send_msg(&mut alice, ClientMsg::UseDoor).await;
+    read_welcome(&mut alice).await;
+    assert_eq!(alice.room.key, RoomKind::Plaza);
+    assert_ne!(alice.pos, STUDY_FRONT, "Bob stands there");
+    assert!(
+        plaza().door_at(alice.pos).is_none(),
+        "landed on a door tile: {:?}",
+        alice.pos
+    );
+
+    // The client's stray second request: refused, and she stays outside.
+    send_msg(&mut alice, ClientMsg::UseDoor).await;
+    // Book ch. 6 (enums and `match`): the answer is one variant of
+    // `ServerMsg`; only `Corrected` (a refusal) passes, a `Welcome` fails.
+    loop {
+        match next_msg(&mut alice.client).await {
+            ServerMsg::Corrected { pos, .. } => {
+                assert_eq!(pos, alice.pos);
+                break;
+            }
+            ServerMsg::Welcome { room, .. } => panic!("taken back to {:?}", room.key),
+            _ => {}
+        }
+    }
+    assert_nothing_pending(&mut alice, WATER).await;
+    drop(clock);
+}
