@@ -514,7 +514,8 @@ impl World {
             ServerMsg::Said { .. }
             | ServerMsg::ChatAccess { .. }
             | ServerMsg::ChatRefused { .. }
-            | ServerMsg::Hidden { .. } => {}
+            | ServerMsg::Hidden { .. }
+            | ServerMsg::Reported => {}
             // Seats and gestures (ADR 020). The snapshot already seats
             // players; `Session::on_text` hands these three over once the
             // input for them arrives (M1.5 Task 9).

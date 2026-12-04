@@ -103,8 +103,9 @@ pub struct Player {
     pub hidden: Vec<PlayerId>,
 }
 
-/// Connects with the cookie (a guest without one), asking for `lang`.
-pub async fn join(addr: SocketAddr, cookie: Option<&str>, lang: Lang) -> Player {
+/// Opens the WebSocket with the cookie (a guest without one), asking for
+/// `lang`, and reads nothing yet.
+pub async fn connect(addr: SocketAddr, cookie: Option<&str>, lang: Lang) -> Client {
     let mut request = format!("ws://{addr}/ws?lang={}", lang.tag())
         .into_client_request()
         .unwrap();
@@ -113,7 +114,13 @@ pub async fn join(addr: SocketAddr, cookie: Option<&str>, lang: Lang) -> Player 
     if let Some(cookie) = cookie {
         headers.insert(header::COOKIE, cookie.parse().unwrap());
     }
-    let (mut client, _): (Client, _) = connect_async(request).await.unwrap();
+    let (client, _): (Client, _) = connect_async(request).await.unwrap();
+    client
+}
+
+/// Connects with the cookie (a guest without one), asking for `lang`.
+pub async fn join(addr: SocketAddr, cookie: Option<&str>, lang: Lang) -> Player {
+    let mut client = connect(addr, cookie, lang).await;
     let hello = next_msg(&mut client).await;
     assert!(matches!(hello, ServerMsg::Hello { .. }), "{hello:?}");
     let ServerMsg::Welcome { you, room, players } = next_msg(&mut client).await else {

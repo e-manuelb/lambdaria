@@ -7,17 +7,20 @@
 
 use std::time::Duration;
 
+use futures_util::StreamExt;
 use lambdaria_shared::protocol::{
-    ClientMsg, Gesture, Lang, PlayerId, RoomKind, ServerMsg, TilePos,
+    ChatRefusal, ClientMsg, Gesture, Lang, PlayerId, RoomKind, ServerMsg, TilePos,
 };
 use sqlx::PgPool;
 
 mod support;
 
 use support::chat::{
-    Player, account, assert_nothing_from, hold_the_clock, join, next_hidden, next_msg, say,
-    say_and_read, send, settings, spawn_server,
+    Player, account, assert_nothing_from, connect, hold_the_clock, join, next_hidden, next_msg,
+    say, say_and_read, send, settings, spawn_server,
 };
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 
 /// The next `Said` or `Gesture` from `from`, skipping everything else.
 async fn next_from(player: &mut Player, from: PlayerId) -> ServerMsg {
@@ -434,4 +437,118 @@ async fn deleting_an_account_deletes_its_mutes_and_blocks(pool: PgPool) {
     // Every row with Ana on either side is gone; the rest stay.
     assert_eq!(mutes(&pool).await, vec![(bia, caio)]);
     assert_eq!(blocks(&pool).await, vec![(caio, bia)]);
+}
+
+#[sqlx::test]
+async fn forged_ids_from_another_room_are_refused(pool: PgPool) {
+    let (_, ana) = account(&pool, "Ana", Lang::Pt, 0).await;
+    let (_, bia) = account(&pool, "Bia", Lang::Pt, 0).await;
+    let (_, caio) = account(&pool, "Caio", Lang::En, 0).await;
+    let addr = spawn_server(settings(), Some(pool.clone())).await;
+    let mut a = join(addr, Some(&ana), Lang::Pt).await;
+    let mut b = join(addr, Some(&bia), Lang::Pt).await;
+    // A real player id, but in the English plaza, not in A's room.
+    let c = join(addr, Some(&caio), Lang::En).await;
+    assert_ne!(c.room, a.room);
+
+    for msg in [ClientMsg::Mute { id: c.id }, ClientMsg::Block { id: c.id }] {
+        send(&mut a, msg).await;
+    }
+    send(
+        &mut a,
+        ClientMsg::Report {
+            id: c.id,
+            msg: None,
+            details: None,
+            also_mute: true,
+        },
+    )
+    .await;
+    // The report is refused; the mute and block are ignored, with no
+    // `Hidden` (which `assert_nothing_from` would fail on).
+    loop {
+        match next_msg(&mut a.client).await {
+            ServerMsg::ChatRefused { reason } => {
+                assert_eq!(reason, ChatRefusal::Invalid);
+                break;
+            }
+            msg @ (ServerMsg::Hidden { .. } | ServerMsg::Reported) => panic!("{msg:?}"),
+            _ => {}
+        }
+    }
+    assert_nothing_from(&mut a, b.id).await;
+    assert_nothing_from(&mut b, a.id).await;
+    assert!(mutes(&pool).await.is_empty());
+    assert!(blocks(&pool).await.is_empty());
+    let (reports,): (i64,) = sqlx::query_as("SELECT count(*) FROM reports")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(reports, 0);
+}
+
+#[sqlx::test]
+async fn mute_hides_gestures_on_the_second_tab(pool: PgPool) {
+    let (_, ana) = account(&pool, "Ana", Lang::Pt, 0).await;
+    let (_, bia) = account(&pool, "Bia", Lang::Pt, 0).await;
+    let addr = spawn_server(settings(), Some(pool.clone())).await;
+    let mut phone = join(addr, Some(&ana), Lang::Pt).await;
+    let mut laptop = join(addr, Some(&ana), Lang::Pt).await;
+    let mut b = join(addr, Some(&bia), Lang::Pt).await;
+
+    // A mutes B from the phone; the laptop gets the new list too.
+    send(&mut phone, ClientMsg::Mute { id: b.id }).await;
+    assert_eq!(next_hidden(&mut phone.client).await, vec![b.id]);
+    assert_eq!(next_hidden(&mut laptop.client).await, vec![b.id]);
+
+    // B waves: neither of A's tabs gets the gesture.
+    wave(&mut b).await;
+    assert_nothing_from(&mut laptop, b.id).await;
+    assert_nothing_from(&mut phone, b.id).await;
+}
+
+#[sqlx::test]
+async fn join_fails_closed_when_mutes_cannot_be_read(pool: PgPool) {
+    let (_, ana) = account(&pool, "Ana", Lang::Pt, 0).await;
+    let (_, bia) = account(&pool, "Bia", Lang::Pt, 0).await;
+    let addr = spawn_server(settings(), Some(pool.clone())).await;
+    let mut b = join(addr, Some(&bia), Lang::Pt).await;
+    // This test's own database: without the table, reading the mutes
+    // fails, and no other test sees it.
+    sqlx::query("ALTER TABLE mutes RENAME TO mutes_gone")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    // A's connection gets its Hello, then a close with 1011 (an
+    // unexpected server error; the client reconnects), and never joins.
+    let mut a = connect(addr, Some(&ana), Lang::Pt).await;
+    assert!(matches!(next_msg(&mut a).await, ServerMsg::Hello { .. }));
+    let frame = tokio::time::timeout(Duration::from_secs(2), a.next())
+        .await
+        .expect("a frame within 2 s");
+    match frame {
+        Some(Ok(Message::Close(Some(close)))) => assert_eq!(close.code, CloseCode::Error),
+        other => panic!("expected a close with 1011, got {other:?}"),
+    }
+    // Nobody in the plaza saw A come in: B's refused move (water) comes
+    // back through the room with no `Joined` before it.
+    send(
+        &mut b,
+        ClientMsg::MoveTo {
+            to: TilePos { x: 500, y: 500 },
+        },
+    )
+    .await;
+    loop {
+        match next_msg(&mut b.client).await {
+            ServerMsg::Joined { player } => panic!("{player:?} joined"),
+            ServerMsg::Corrected { .. } => break,
+            _ => {}
+        }
+    }
+
+    // A guest, who reads no mutes, still joins.
+    let guest = join(addr, None, Lang::Pt).await;
+    assert!(guest.hidden.is_empty());
 }

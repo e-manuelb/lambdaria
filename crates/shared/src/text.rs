@@ -55,6 +55,27 @@ pub fn strip_invisible(text: &str) -> String {
     text.chars().filter(|&c| !is_invisible_format(c)).collect()
 }
 
+/// `raw` cleaned as one line of chat (also used for report details):
+/// invisible format characters are removed (see [`is_invisible_format`]),
+/// every whitespace character (spaces, tabs, line breaks) becomes a space,
+/// other control characters are removed, the ends are trimmed and runs of
+/// spaces collapse to one.
+pub fn clean_line(raw: &str) -> String {
+    // Book ch. 8 (strings): a `String` is UTF-8 bytes, so the work is
+    // done on `chars()`, one Unicode scalar value at a time. Whitespace
+    // is also a control character (`\n`, `\t`), so it is kept here and
+    // handled by `split_whitespace` below.
+    let visible: String = raw
+        .chars()
+        .filter(|&c| !is_invisible_format(c))
+        .filter(|c| c.is_whitespace() || !c.is_control())
+        .collect();
+    // `split_whitespace` skips leading, trailing and repeated
+    // whitespace, so joining its words with one space trims and
+    // collapses in one go.
+    visible.split_whitespace().collect::<Vec<&str>>().join(" ")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

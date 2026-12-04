@@ -2,7 +2,8 @@
 //! connection joins a plaza, passes the guest's moves, doors, seats and
 //! gestures to the room after the rate limit, checks and stores chat
 //! messages before the room broadcasts them (ADR 025), applies mutes and
-//! blocks (ADR 027), and forwards what the room sends back.
+//! blocks and stores reports (ADR 027), and forwards what the room sends
+//! back.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -16,8 +17,9 @@ use lambdaria_shared::chat::ChatText;
 use lambdaria_shared::crate_version;
 use lambdaria_shared::protocol::{
     ChatAccess, ChatRefusal, ClientMsg, DecodeError, ErrorCode, Lang, Look, MAX_FRAME_BYTES,
-    PROTOCOL_VERSION, PlayerId, ServerMsg, decode, encode,
+    MessageId, PROTOCOL_VERSION, PlayerId, ServerMsg, decode, encode,
 };
+use lambdaria_shared::report::ReportDetails;
 use serde::Deserialize;
 use sqlx::PgPool;
 use tokio::sync::mpsc;
@@ -314,6 +316,23 @@ impl Chat {
     }
 }
 
+/// Report details cleaned and checked as chat is: `Some(None)` for no
+/// details (missing or blank), `None` when they are refused (too long).
+/// Filtered words are masked, as in chat, before they are stored.
+fn clean_details(raw: Option<&str>) -> Option<Option<ReportDetails>> {
+    let Some(raw) = raw else {
+        return Some(None);
+    };
+    // Book ch. 9 (Result to Option): `ok()` drops the error, which says
+    // only "too long", and `?` returns `None` with it.
+    let details = ReportDetails::parse(raw).ok()?;
+    match details {
+        None => Some(None),
+        // Masking keeps the length and the spaces, so it parses again.
+        Some(details) => ReportDetails::parse(&filter::mask(details.as_str())).ok(),
+    }
+}
+
 /// `SlowDown` with the wait rounded up to whole seconds.
 fn slow_down(wait: Duration) -> ChatRefusal {
     let secs = wait.as_secs() + u64::from(wait.subsec_nanos() > 0);
@@ -338,6 +357,13 @@ enum Request {
     Door,
     /// A mute or block, which may need the database (ADR 027).
     Hide(Change, PlayerId),
+    /// A report, stored with its context (ADR 027).
+    Report {
+        id: PlayerId,
+        msg: Option<MessageId>,
+        details: Option<String>,
+        also_mute: bool,
+    },
 }
 
 /// Runs one client session until it disconnects or must be closed.
@@ -380,8 +406,15 @@ async fn handle(
             hides.changes = Some(hides.watchers.watch(writer.account));
             match safety::hidden_for(&writer.pool, writer.account).await {
                 Ok(stored) => hides.stored = stored,
-                // Joining matters more: start with nobody hidden.
-                Err(error) => tracing::error!("reading mutes and blocks failed: {error}"),
+                // Fail closed (ADR 027): never join hearing someone the
+                // account muted or blocked. 1011 says the server failed;
+                // the client reconnects. The error is a fixed text, with
+                // no account data.
+                Err(error) => {
+                    tracing::error!("reading mutes and blocks at join failed, closing: {error}");
+                    close_socket(&mut socket, close_code::ERROR, "try again", write_timeout).await;
+                    return;
+                }
             }
             let member = rooms.join_as(lang, name, look, Some(writer.account), hides.all());
             (member, Some(writer))
@@ -501,6 +534,21 @@ impl Session {
             Ok(ClientMsg::Unmute { id }) => (Request::Hide(Change::Unmute, id), false),
             Ok(ClientMsg::Block { id }) => (Request::Hide(Change::Block, id), false),
             Ok(ClientMsg::Unblock { id }) => (Request::Hide(Change::Unblock, id), false),
+            // Reports count as moves too.
+            Ok(ClientMsg::Report {
+                id,
+                msg,
+                details,
+                also_mute,
+            }) => (
+                Request::Report {
+                    id,
+                    msg,
+                    details,
+                    also_mute,
+                },
+                false,
+            ),
             Err(DecodeError::Malformed) => return self.reply_error(ErrorCode::BadMessage).await,
             Err(DecodeError::Version { got }) => {
                 tracing::info!(got, "closing client with another protocol version");
@@ -534,6 +582,12 @@ impl Session {
             Request::Room(command) => self.member.send(command),
             Request::Door => self.member.use_door().await,
             Request::Hide(change, target) => self.on_hide(change, target).await,
+            Request::Report {
+                id,
+                msg,
+                details,
+                also_mute,
+            } => return self.on_report(id, msg, details.as_deref(), also_mute).await,
         }
         Next::Continue
     }
@@ -578,6 +632,82 @@ impl Session {
             // Guests cannot write, so there is nothing to block (ADR 027).
             (Change::Block | Change::Unblock, ..) => {}
         }
+    }
+
+    /// A report of the player `target` in this room, maybe of one of their
+    /// messages (ADR 027). Answers `Reported` once stored, or
+    /// `ChatRefused`: `Guest` from a guest, `SlowDown` over the hourly
+    /// limit, and `Invalid` for anything else (a target that is a guest,
+    /// not in the room, or the reporter's own account; a message that is
+    /// not theirs in this room; details too long). The details and the
+    /// messages are never logged.
+    async fn on_report(
+        &mut self,
+        target: PlayerId,
+        msg: Option<MessageId>,
+        details: Option<&str>,
+        also_mute: bool,
+    ) -> Next {
+        let Some(writer) = &self.chat.writer else {
+            return self.refuse_report(ChatRefusal::Guest).await;
+        };
+        let (reporter, pool) = (writer.account, writer.pool.clone());
+        let Some(details) = clean_details(details) else {
+            return self.refuse_report(ChatRefusal::Invalid).await;
+        };
+        // Book ch. 6 (`let ... else`): only an account in this room, other
+        // than the reporter's own, can be reported.
+        let Some(Who::Account(reported)) = self.member.identify(target).await else {
+            return self.refuse_report(ChatRefusal::Invalid).await;
+        };
+        if reported == reporter {
+            return self.refuse_report(ChatRefusal::Invalid).await;
+        }
+        let room = chat::room_key(self.member.room());
+        let new = safety::NewReport {
+            reporter,
+            reported,
+            room: &room,
+            msg,
+            details: details.as_ref(),
+        };
+        match safety::report(&pool, &new).await {
+            Ok(()) => {}
+            Err(safety::ReportError::OverLimit { retry_after_secs }) => {
+                return self
+                    .refuse_report(ChatRefusal::SlowDown { retry_after_secs })
+                    .await;
+            }
+            Err(safety::ReportError::ForeignMessage) => {
+                return self.refuse_report(ChatRefusal::Invalid).await;
+            }
+            // Like an unstored chat message: no answer. The error names
+            // the failure only.
+            Err(error @ safety::ReportError::Db(_)) => {
+                tracing::error!("{error}");
+                return Next::Continue;
+            }
+        }
+        // `also_mute` is a Task 11 mute, stored the same way.
+        let muted = also_mute
+            && match safety::apply(&pool, Change::Mute, reporter, reported).await {
+                Ok(()) => true,
+                Err(error) => {
+                    tracing::error!("{error}");
+                    false
+                }
+            };
+        let next = self.send(&ServerMsg::Reported).await;
+        // After `Reported`, so the client gets the toast before the new
+        // hidden list; every tab of the reporter reads its list again.
+        if muted {
+            self.hides.watchers.changed(reporter);
+        }
+        next
+    }
+
+    async fn refuse_report(&mut self, reason: ChatRefusal) -> Next {
+        self.send(&ServerMsg::ChatRefused { reason }).await
     }
 
     /// Reads the account's stored mutes and blocks again, after a change.
@@ -682,13 +812,23 @@ impl Session {
     }
 
     async fn close(&mut self, code: u16, reason: &'static str) {
-        let frame = CloseFrame {
-            code,
-            reason: reason.into(),
-        };
         let timeout = self.rooms.settings().write_timeout;
-        let _ = tokio::time::timeout(timeout, self.socket.send(Message::Close(Some(frame)))).await;
+        close_socket(&mut self.socket, code, reason, timeout).await;
     }
+}
+
+/// Sends a Close frame with `code`, giving up after `timeout`.
+async fn close_socket(
+    socket: &mut WebSocket,
+    code: u16,
+    reason: &'static str,
+    timeout: std::time::Duration,
+) {
+    let frame = CloseFrame {
+        code,
+        reason: reason.into(),
+    };
+    let _ = tokio::time::timeout(timeout, socket.send(Message::Close(Some(frame)))).await;
 }
 
 /// Sends one text frame, giving up after `timeout`: a client that can't take
