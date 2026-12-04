@@ -19,6 +19,7 @@ use lambdaria_content::error::ErrorKind;
 use lambdaria_content::lesson::{self, ContentTree};
 use lambdaria_content::pair;
 use lambdaria_content::quiz::{self, QuestionKind, QuizTree, Tag};
+use lambdaria_content::stats::TagStats;
 use lambdaria_shared::content::Track;
 
 const RTT: &str = "core/networking/01-round-trip-time";
@@ -276,6 +277,27 @@ fn code_question_must_have_track_tag() {
         }]
     );
     assert_eq!(report.errors[0].path, meta);
+}
+
+#[test]
+fn stats_by_tag_totals_equal_questions() {
+    let quiz = load_quiz(&good_trees().quiz);
+    let stats = TagStats::of(&quiz);
+    let questions: usize = quiz.masters.iter().map(|m| m.questions.len()).sum();
+    assert_eq!(stats.total, questions);
+    assert_eq!(stats.by_tag.values().sum::<usize>(), questions);
+    assert_eq!(
+        stats.rows(),
+        [
+            ("questions_core_java".to_string(), 3),
+            ("questions_core_neutral".to_string(), 3),
+            ("questions_total".to_string(), 6),
+        ]
+    );
+    // One line per chapter, sorted, ids and counts only.
+    let lines = stats.chapter_lines();
+    assert_eq!(lines[0], format!("{RTT}#1: java=2 neutral=1"));
+    assert_eq!(lines, TagStats::of(&quiz).chapter_lines(), "deterministic");
 }
 
 #[test]

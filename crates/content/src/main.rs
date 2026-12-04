@@ -4,6 +4,7 @@
 //! lambdaria-content check <content-dir>
 //! lambdaria-content stats <content-dir> [--json]
 //! lambdaria-content stats --content <dir> --quiz <dir> [--json]
+//! lambdaria-content stats --quiz <dir> --by-tag [--json]
 //! lambdaria-content check-quiz --content <dir> --quiz <dir>
 //! lambdaria-content pair --quiz <dir> --island <track>/<island> [--n 10] --seed <u64>
 //! lambdaria-content convert-atlas --snapshot <file> --content <dir> --quiz <dir> [--only <track>/<island>]
@@ -15,7 +16,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use lambdaria_content::check::{self, Report};
-use lambdaria_content::stats::{QuizStats, Stats};
+use lambdaria_content::stats::{QuizStats, Stats, TagStats};
 use lambdaria_content::{atlas, cross, lesson, pair, quiz};
 
 const USAGE: &str = "usage:
@@ -23,6 +24,9 @@ const USAGE: &str = "usage:
   lambdaria-content stats <content-dir> [--json] count tracks, islands, masters, ...
   lambdaria-content stats --content <dir> --quiz <dir> [--json]
                                                  the same, plus questions, traps, bosses, ...
+  lambdaria-content stats --quiz <dir> --by-tag [--json]
+                                                 chapter questions by track and tag; the text
+                                                 form also lists each chapter's counts
   lambdaria-content check-quiz --content <dir> --quiz <dir>
                                                  check lambdaria-quiz against content/; exit 1 on errors
   lambdaria-content pair --quiz <dir> --island <track>/<island> [--n 10] --seed <u64>
@@ -39,6 +43,10 @@ enum Command {
     Stats {
         dir: PathBuf,
         quiz: Option<PathBuf>,
+        json: bool,
+    },
+    StatsByTag {
+        quiz: PathBuf,
         json: bool,
     },
     CheckQuiz {
@@ -105,6 +113,13 @@ fn parse_args(args: &[String]) -> Result<Command, String> {
         ["check", dir] => Ok(Command::Check { dir: dir.into() }),
         // Book ch. 18 (patterns): `rest @ ..` binds the rest of the slice,
         // and the guard after `if` picks this arm only for the named form.
+        ["stats", rest @ ..] if rest.contains(&"--by-tag") => {
+            let flags = flags(rest, &["quiz"], &["by-tag", "json"])?;
+            Ok(Command::StatsByTag {
+                quiz: required(&flags, "quiz")?.into(),
+                json: flags.contains_key("json"),
+            })
+        }
         ["stats", rest @ ..] if rest.contains(&"--content") => {
             let flags = flags(rest, &["content", "quiz"], &["json"])?;
             Ok(Command::Stats {
@@ -177,6 +192,7 @@ fn main() -> ExitCode {
             print_report(&format!("check {}", dir.display()), &report)
         }
         Command::Stats { dir, quiz, json } => run_stats(dir, quiz, json),
+        Command::StatsByTag { quiz, json } => run_stats_by_tag(quiz, json),
         Command::CheckQuiz { content, quiz } => {
             let report = cross::run(&content, &quiz);
             print_report(
@@ -253,6 +269,12 @@ fn run_stats(dir: PathBuf, quiz_dir: Option<PathBuf>, json: bool) -> ExitCode {
         }
         return ExitCode::FAILURE;
     }
+    print_rows(&rows, json);
+    ExitCode::SUCCESS
+}
+
+/// Prints `(name, value)` rows as `name: value` lines, or as one JSON object.
+fn print_rows(rows: &[(String, usize)], json: bool) {
     if json {
         // The values are plain numbers and the names are fixed identifiers,
         // so the JSON can be written by hand without a JSON library.
@@ -264,6 +286,25 @@ fn run_stats(dir: PathBuf, quiz_dir: Option<PathBuf>, json: bool) -> ExitCode {
     } else {
         for (name, value) in rows {
             println!("{name}: {value}");
+        }
+    }
+}
+
+fn run_stats_by_tag(quiz_dir: PathBuf, json: bool) -> ExitCode {
+    let tree = match quiz::load_tree(&quiz_dir) {
+        Ok(tree) => tree,
+        Err(errors) => {
+            for error in &errors {
+                eprintln!("error: {error}");
+            }
+            return ExitCode::FAILURE;
+        }
+    };
+    let stats = TagStats::of(&tree);
+    print_rows(&stats.rows(), json);
+    if !json {
+        for line in stats.chapter_lines() {
+            println!("{line}");
         }
     }
     ExitCode::SUCCESS
@@ -323,6 +364,14 @@ mod tests {
                 json: true
             })
         );
+        assert_eq!(
+            parse_args(&args(&["stats", "--quiz", "q", "--by-tag"])),
+            Ok(Command::StatsByTag {
+                quiz: "q".into(),
+                json: false
+            })
+        );
+        assert!(parse_args(&args(&["stats", "--content", "c", "--by-tag"])).is_err());
         assert_eq!(
             parse_args(&args(&["check-quiz", "--quiz", "q", "--content", "c"])),
             Ok(Command::CheckQuiz {
