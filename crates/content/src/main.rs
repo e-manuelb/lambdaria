@@ -8,6 +8,7 @@
 //! lambdaria-content check-quiz --content <dir> --quiz <dir> [--write-baseline]
 //! lambdaria-content pair --quiz <dir> --island <track>/<island> [--n 10] --seed <u64>
 //! lambdaria-content convert-atlas --snapshot <file> --content <dir> --quiz <dir> [--only <track>/<island>]
+//! lambdaria-content run-examples <content-dir> [--lang pt|en] [--only <island>]
 //! ```
 //!
 //! `convert-atlas` is one-shot: it was run once for C0. A re-run overwrites
@@ -18,11 +19,14 @@ use std::collections::BTreeMap;
 use std::env;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::time::Instant;
 
 use lambdaria_content::baseline::GAPS_BASELINE;
 use lambdaria_content::check::{self, Report};
 use lambdaria_content::gaps::{self, GapCheck};
+use lambdaria_content::run::{self, Verdict};
 use lambdaria_content::stats::{QuizStats, Stats, TagStats};
+use lambdaria_content::varies::VariesList;
 use lambdaria_content::{atlas, cross, lesson, pair, quiz};
 use lambdaria_shared::content::Lang;
 
@@ -44,7 +48,16 @@ const USAGE: &str = "usage:
                                                  convert the Atlas snapshot into both trees (ADR 016).
                                                  One-shot: a re-run overwrites the reviewed question
                                                  tags and `bound` fields; the content files are now
-                                                 the source of truth";
+                                                 the source of truth
+  lambdaria-content run-examples <content-dir> [--lang pt|en] [--only <island>]
+                                                 run each Java example with `java --source 21` (from
+                                                 $JAVA_HOME if set) and compare with its recorded
+                                                 output; Maven deps are fetched with `mvn`. --lang
+                                                 defaults to pt; --only takes `jvm` or `java/jvm`.
+                                                 Examples listed in crates/content/data/
+                                                 run-examples-varies.toml only have to finish
+                                                 cleanly. Exit 1 on any mismatch, timeout or
+                                                 stale list entry";
 
 /// What the command line asked for.
 #[derive(Debug, PartialEq)]
@@ -76,6 +89,11 @@ enum Command {
         snapshot: PathBuf,
         content: PathBuf,
         quiz: PathBuf,
+        only: Option<String>,
+    },
+    RunExamples {
+        dir: PathBuf,
+        lang: Lang,
         only: Option<String>,
     },
 }
@@ -184,6 +202,21 @@ fn parse_args(args: &[String]) -> Result<Command, String> {
                 only: flags.get("only").map(|only| only.to_string()),
             })
         }
+        ["run-examples", dir, rest @ ..] => {
+            let flags = flags(rest, &["lang", "only"], &[])?;
+            let lang = match flags.get("lang") {
+                None => Lang::Pt,
+                Some(code) => Lang::ALL
+                    .into_iter()
+                    .find(|lang| lang.code() == *code)
+                    .ok_or_else(|| format!("`--lang {code}` is not pt or en"))?,
+            };
+            Ok(Command::RunExamples {
+                dir: dir.into(),
+                lang,
+                only: flags.get("only").map(|only| only.to_string()),
+            })
+        }
         [] => Err("missing command".to_string()),
         [command, ..] => Err(format!("unexpected arguments for `{command}`")),
     }
@@ -250,7 +283,125 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        Command::RunExamples { dir, lang, only } => run_examples(&dir, lang, only.as_deref()),
     }
+}
+
+/// Runs the Java examples of `lang` and prints each mismatch or timeout as
+/// it happens, then a summary line with the counts and the time taken.
+fn run_examples(dir: &Path, lang: Lang, only: Option<&str>) -> ExitCode {
+    let tree = match lesson::load_tree(dir) {
+        Ok(tree) => tree,
+        Err(errors) => {
+            for error in &errors {
+                eprintln!("error: {error}");
+            }
+            return ExitCode::FAILURE;
+        }
+    };
+    // The list of examples whose output varies by machine: every entry
+    // must name one example of the tree, or the run fails before it starts.
+    let varies = match VariesList::bundled() {
+        Ok(varies) => varies,
+        Err(errors) => {
+            for error in &errors {
+                eprintln!("error: {error}");
+            }
+            return ExitCode::FAILURE;
+        }
+    };
+    let errors = varies.check(&tree);
+    if !errors.is_empty() {
+        for error in &errors {
+            eprintln!("error: {error}");
+        }
+        return ExitCode::FAILURE;
+    }
+    let mut examples = run::collect(&tree, lang, only);
+    if examples.is_empty() {
+        eprintln!("error: no Java example with an output in {lang}");
+        return ExitCode::FAILURE;
+    }
+    varies.mark(&mut examples);
+    let total = examples.len();
+    let java = run::java_program();
+    // One folder per process, so two runs at once do not collide.
+    let work = env::temp_dir().join(format!("lambdaria-run-examples-{}", std::process::id()));
+    let started = Instant::now();
+    let (mut done, mut matched, mut failed, mut newer, mut varied) = (0, 0, 0, 0, 0);
+    let result = run::run(&examples, &java, &work, |example, verdict| {
+        done += 1;
+        let place = format!("{}:{}", example.path.display(), example.line);
+        match verdict {
+            Verdict::Match => matched += 1,
+            Verdict::NeedsNewerJava => {
+                newer += 1;
+                eprintln!(
+                    "WARNING {place} ({}): does not compile with --source {}; matches only at the JDK's own level",
+                    example.file_name,
+                    run::JAVA_SOURCE
+                );
+            }
+            Verdict::Varies { reason } => {
+                varied += 1;
+                eprintln!(
+                    "WARNING {place} ({}): output varies by machine: {reason}",
+                    example.file_name
+                );
+            }
+            Verdict::TimedOut => {
+                failed += 1;
+                eprintln!(
+                    "TIMEOUT {place} ({}): over {:?}",
+                    example.file_name,
+                    run::TIMEOUT
+                );
+            }
+            Verdict::Mismatch {
+                code,
+                expected,
+                actual,
+                stderr,
+            } => {
+                failed += 1;
+                eprintln!(
+                    "MISMATCH {place} ({}), exit code {code:?}",
+                    example.file_name
+                );
+                eprintln!("  expected:\n{}", indent(expected));
+                eprintln!("  actual:\n{}", indent(actual));
+                if !stderr.trim().is_empty() && !actual.contains(stderr.trim()) {
+                    eprintln!("  stderr:\n{}", indent(stderr));
+                }
+            }
+        }
+        if done % 50 == 0 {
+            eprintln!("... {done}/{total}");
+        }
+    });
+    if let Err(err) = result {
+        eprintln!("error: {err}");
+        return ExitCode::FAILURE;
+    }
+    println!(
+        "lambdaria-content run-examples {} ({lang}): {total} examples, {matched} match, {newer} match only above --source {}, {varied} vary by machine (not compared), {failed} differ or time out, {:.0} s",
+        dir.display(),
+        run::JAVA_SOURCE,
+        started.elapsed().as_secs_f64()
+    );
+    if failed == 0 {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
+/// `text` with every line indented, for the mismatch report.
+fn indent(text: &str) -> String {
+    text.lines()
+        .map(|line| format!("    | {line}"))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 /// Writes the gaps baseline and prints its counts per language and check,
@@ -489,6 +640,23 @@ mod tests {
             })
         );
         assert!(parse_args(&args(&["convert-atlas", "--snapshot", "s.json"])).is_err());
+        assert_eq!(
+            parse_args(&args(&["run-examples", "content", "--only", "jvm"])),
+            Ok(Command::RunExamples {
+                dir: "content".into(),
+                lang: Lang::Pt,
+                only: Some("jvm".to_string())
+            })
+        );
+        assert_eq!(
+            parse_args(&args(&["run-examples", "content", "--lang", "en"])),
+            Ok(Command::RunExamples {
+                dir: "content".into(),
+                lang: Lang::En,
+                only: None
+            })
+        );
+        assert!(parse_args(&args(&["run-examples", "content", "--lang", "de"])).is_err());
         assert!(parse_args(&args(&[])).is_err());
         assert!(parse_args(&args(&["check"])).is_err());
         assert!(parse_args(&args(&["check", "a", "b"])).is_err());

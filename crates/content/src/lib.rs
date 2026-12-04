@@ -13,4 +13,6 @@ pub mod gaps;
 pub mod lesson;
 pub mod pair;
 pub mod quiz;
+pub mod run;
 pub mod stats;
+pub mod varies;

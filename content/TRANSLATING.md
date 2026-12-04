@@ -89,18 +89,37 @@ Every `output` block is the real output of running its code (spec 7.1). If the
 EN code differs from the PT code, even by one string, its output is produced
 by **running the EN code**, never by translating the PT output.
 
-- Java examples run with Java 21, as `java --source 21 <File>.java`, with the
+- Java examples run on JDK 25 as Java 21 source, `java --source 21 <File>.java`, with the
   example's Maven `deps` on the classpath.
-- The `run-examples` subcommand and the `content` workflow (C0 plan, Task 11)
-  are planned, not built yet. Until they land, run each changed example by
-  hand and paste its output as printed. Once they land:
+- `run-examples` runs every Java example of a language and compares what it
+  prints with its `output` block; the `content` workflow runs it on the PT
+  examples of every PR that touches `content/`. It needs a JDK 25 (from
+  `JAVA_HOME`, or `java` on the `PATH`) and, for examples with `deps`,
+  Maven (`mvn`):
 
 ```sh
 cargo run -p lambdaria-content -- run-examples content --lang en --only <track>/<island>
 ```
 
+- The comparison ignores carriage returns, trailing spaces on each line and
+  trailing blank lines. stderr counts only when the recorded output shows an
+  exception, as in the Atlas `conferir-java.js`.
+
 - An output that shows a time, an id or a hash differs from run to run; keep
   the one your run printed, as the PT does.
+
+**The varies list.** A few outputs cannot be the same on every machine (a
+timing, an operating system message, a count that depends on identity
+hashing). They are listed in `crates/content/data/run-examples-varies.toml`
+(master path, example file name and reason). `run-examples` still runs a
+listed example, and it must finish without an error or a timeout, but it
+does not compare its output: it prints a warning ("output varies by
+machine").
+
+- An EN example goes into the list only if its PT example is there, for the
+  same reason, under the EN file name (the `##` heading).
+- Any other mismatch is fixed in the text, not added here. An entry that
+  names no example fails the check.
 
 ## Length limits
 

@@ -238,3 +238,51 @@ impl From<toml::de::Error> for AtlasError {
         AtlasError::Data(err.to_string())
     }
 }
+
+/// A problem that stops `run-examples` before it can judge the examples:
+/// a missing tool, a broken dependency list or a file it cannot write.
+/// A wrong output is not an error: it is a `Mismatch` in the report.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RunError {
+    /// A file or folder could not be read or written.
+    Io { path: PathBuf, message: String },
+    /// A program (`java`, `mvn`) could not be started.
+    Spawn { program: String, message: String },
+    /// A `deps` entry that is not `group:artifact:version`.
+    BadDep(String),
+    /// Maven could not fetch the dependencies.
+    Maven(String),
+    /// A dependency jar that Maven did not put where expected.
+    MissingJar(PathBuf),
+}
+
+impl RunError {
+    /// An I/O error on `path`.
+    pub fn io(path: &std::path::Path, err: &std::io::Error) -> RunError {
+        RunError::Io {
+            path: path.to_path_buf(),
+            message: err.to_string(),
+        }
+    }
+}
+
+impl fmt::Display for RunError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            RunError::Io { path, message } => write!(f, "{}: {message}", path.display()),
+            RunError::Spawn { program, message } => {
+                write!(f, "cannot start `{program}`: {message}")
+            }
+            RunError::BadDep(dep) => write!(
+                f,
+                "dependency `{dep}` is not Maven coordinates `group:artifact:version`"
+            ),
+            RunError::Maven(message) => write!(f, "mvn: {message}"),
+            RunError::MissingJar(path) => {
+                write!(f, "Maven did not copy the jar {}", path.display())
+            }
+        }
+    }
+}
+
+impl std::error::Error for RunError {}

@@ -123,7 +123,7 @@ The island order and the Java island split depend on open questions 3 and 4.
   - faithful, keeping technical terms as the industry uses them;
   - a question must not be easier in one language than the other: same number of options, same answer key, same code lines;
   - the answer key is neutral data in `meta.toml`, so it cannot drift between languages.
-- **Real outputs (spec 7.1).** Every `output` block shown is the result of running its code with Java 21. If the EN code differs from the PT code, its output is produced by running it, never by translating the PT output.
+- **Real outputs (spec 7.1).** Every `output` block shown is the result of running its code as Java 21 source (`java --source 21`) on JDK 25, as the Atlas recorded it. If the EN code differs from the PT code, its output is produced by running it, never by translating the PT output.
 - **Two repositories per content task.**
   - A task that touches both opens one PR in each, and links them in both bodies.
   - QA's verdict names both head SHAs.
@@ -584,7 +584,7 @@ The island order and the Java island split depend on open questions 3 and 4.
 - **Dependencies:** the 39 examples with `deps` resolve their jars with one generated `pom.xml` and `mvn -q dependency:copy-dependencies`, cached in CI.
 - **The `content.yml` workflow:**
   - it runs only when `content/**` or `crates/content/src/run.rs` changes;
-  - it uses `actions/setup-java` with Temurin 21, pinned by SHA like the other actions;
+  - it uses `actions/setup-java` with Temurin 25 (running `java --source 21`), pinned by SHA like the other actions;
   - it caches `~/.m2`.
 
 - [ ] **Step 1: Failing tests.**
