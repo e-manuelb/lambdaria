@@ -29,7 +29,7 @@ Decisions are not deleted; when one changes, a new ADR supersedes the old one.
 | 008 | [Web-first Leptos client](008-web-first-leptos-client.md) | Accepted | 2026-12-03 |
 | 009 | [Text map format](009-text-map-format.md) | Accepted, partly superseded by 019 | 2026-12-03 |
 | 010 | [Rooms as Tokio tasks](010-rooms-as-tasks.md) | Accepted | 2026-12-03 |
-| 011 | [Movement model](011-movement-model.md) | Accepted | 2026-12-03 |
+| 011 | [Movement model](011-movement-model.md) | Accepted, partly superseded by 018 (character look) | 2026-12-03 |
 | 012 | [Guest identity](012-guest-identity.md) | Accepted | 2026-12-03 |
 | 013 | [Content crate: a library plus the `lambdaria-content` binary](013-content-crate.md) | Accepted | 2026-12-04 |
 | 014 | [Lesson format: neutral `meta.toml` plus one Markdown file per language](014-lesson-format.md) | Accepted | 2026-12-04 |

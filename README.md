@@ -17,17 +17,24 @@ study material.
 
 ## Status
 
-**Pre-alpha: nothing is playable yet.** What works today:
+**Pre-alpha: no lessons or quizzes yet.** What works today:
 
-- a Rust server with a `/health` endpoint and a WebSocket that speaks a
-  versioned JSON protocol (ping and pong);
-- a Leptos client that connects to it, shows the connection status in
-  Portuguese or English and draws one placeholder tile on a canvas;
+- an isometric lobby plaza, larger than the screen, drawn by code in 64×32
+  tiles, with a study room you walk into through its door;
+- guests (no login yet) who see each other walk, sit on benches and chairs,
+  wave and dance, by click, tap or keyboard; the server judges every move;
+- a Rust server (Axum and Tokio) with `/health` and a WebSocket that speaks a
+  versioned JSON protocol, and a Leptos client compiled to WebAssembly, in
+  Portuguese or English;
 - CI on every pull request, and an automatic deploy of `main` to staging.
 
 Live staging build: **<https://staging.lambdaria.dev>**
 
-![The staging build: the title, "Connected (protocol 1)" and a grass tile on a canvas](docs/images/staging.png)
+![The staging build: the isometric plaza with its fountain, benches, lamps and houses, two guests with their names, the minimap and the wave and dance buttons](docs/images/m1-5/staging/plaza-desktop-day.png)
+
+*In-game screenshot of the staging build (M1.5, desktop): the lobby plaza in
+the isometric view of spec section 11 and
+[ADR 018](docs/adr/018-isometric-view.md).*
 
 ## Concept art
 
@@ -36,8 +43,10 @@ screenshots. Their labels are in Portuguese, the language they were drawn in.
 
 ![Concept art: a village island with houses, a crop field, a path and players](docs/images/concept-scene.png)
 
-*Concept: an island scene, drawn by code in 32×32 tiles, with the compact
-characters chosen in the design spec (section 11).*
+*Concept: an early island scene, drawn by code in the top-down 32×32 style
+that M1 shipped. The game is now isometric (spec section 11,
+[ADR 018](docs/adr/018-isometric-view.md)): 64×32 diamond tiles and
+characters of about 40×66 px, as in the screenshot above.*
 
 ![Concept art: the world map, with a shared core island and one archipelago per language](docs/images/concept-world-map.png)
 

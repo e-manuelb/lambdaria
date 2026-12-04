@@ -1,6 +1,7 @@
 # 011. Movement model
 
-- **Status:** Accepted
+- **Status:** Accepted; the look of the characters is superseded in part by
+  [018](018-isometric-view.md)
 - **Date:** 2026-12-03
 
 ## Context
@@ -41,7 +42,9 @@ click, a tap or a key press.
 - **Looks** (`Look`) are palette indexes and switches, set once by the
   server: hair style, hair colour, skin tone and shirt colour, plus cap,
   glasses and beard, which combine as in the "A · Compact" reference
-  (spec 11). Choosing the full shape now avoids a protocol bump when the
+  (spec 11). Superseded in part by ADR 018 (M1.5): the same fields now
+  dress the isometric characters of about 40×66 px; "A · Compact" is
+  gone from the code. Choosing the full shape now avoids a protocol bump when the
   renderer arrives.
 - **Old tabs after the bump to protocol 2.** The M0 client only sends a
   frame after it decodes a Hello of its own version, so it would ignore the

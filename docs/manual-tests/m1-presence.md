@@ -4,6 +4,11 @@
 phone, the look of the game and a real deploy. QA reruns this list at every
 delivery from M1 on. An item passes only if every **Expected** line holds.
 
+**From M1.5 on** the world is isometric (spec section 11, ADR 018). Run this
+list together with [`m1-5-isometric.md`](m1-5-isometric.md), which adds the
+M1.5 checks (depth order, click mapping, doors, characters, visual fidelity,
+performance) and records the latest staging results for both lists.
+
 **Where to run.**
 
 | Items | Where |
@@ -109,10 +114,12 @@ from 10 to 99 (ADR 012). With the browser in English the status line reads
   diagonally on screen, along a row or column of tiles; releasing one
   keeps walking the other key's way without stopping; ← and → together
   stand still.
-- On a diagonal the character faces that diagonal (down-left, down-right,
-  up-left or up-right): a three-quarter view, the face turned that way
-  from the front or the back, with the same 4-step walk and bob as the
-  straight facings.
+- The character always shows one of its four three-quarter facings (M1.5,
+  spec 11): towards the screen's down-left, down-right, up-left or
+  up-right, front or back, with the 4-frame walk and the 1 px bob. Walking
+  along a row or column of tiles it faces that way; walking straight up,
+  down, left or right on screen decides one side only (up is back, down is
+  front, right is right, left is left) and keeps the other side it had.
 - At the corner, the character does not move or slide along the bench or
   wall: it only turns to face the diagonal.
 - A single fresh key steps at once, so pressing ↑ a moment before ← first
@@ -196,37 +203,32 @@ The same rule with a cap of 2 runs in CI:
 
 ## 7. Visual comparison
 
-Compare only what spec section 11 approves in each reference.
+Compare only what spec section 11 approves in each reference. From M1.5 the
+references are the isometric ones; the top-down `cena-32x32.png` and
+`proporcoes-personagens.png` are history only.
 
 **Steps**
 1. On staging, desktop browser at 100% zoom, take a screenshot of the plaza
    with at least two guests, one of them walking. Take one more at night
-   (the browser's local clock between 19:30 and 05:30, or the OS clock
-   changed) and one on a phone.
-2. Compare the tiles and the layer of life with
-   `docs/superpowers/specs/assets/cena-32x32.png`, **panel "B · TUDO EM
-   32×32", the ground and objects only**. Ignore every character in that
-   image: the 16×32 ones in panel A and the 32×64 ones in panel B are not
-   the approved characters.
-3. Compare the characters with
-   `docs/superpowers/specs/assets/proporcoes-personagens.png`, **option
-   "A · Compacto" only** (the top row; ignore B and C).
+   (the browser's local clock between 19:30 and 05:30, or the OS clock or
+   the browser's time zone changed) and one on a phone. Take the same of
+   the study room.
+2. Compare them with `docs/images/isometric/village-desktop.png`,
+   `village-phone.png` and `academy-interior.png`, as in item RF5 of
+   [`m1-5-isometric.md`](m1-5-isometric.md).
 
 **Expected**
-- Tiles are 32×32 and drawn by code: grass with tufts, cobblestones with
-  volume and moss, roof tiles drawn one by one, windows with flower boxes,
-  plank doors, contact shadows next to walls, grass creeping over path
-  edges.
-- The layer of life moves: chimney smoke, butterflies, falling leaves, a
-  jumping fish, birds with shadows, cloud shadows, moving water with
-  ripples and shore foam, barrels and pots beside houses; at night, lamp
-  and window light.
-- Characters match option A: about 22×28 px, within one tile, round head,
-  dot eyes with a highlight, blush, dark outline, top light, a 4-step walk
-  with a bob, varied hair, skin tones, caps, glasses and beards, and the
-  name above each player.
-- Fail if any character is taller than one tile, has irises or a drawn
-  mouth, or looks like an upscaled 16 px sprite.
+- Tiles are 2:1 diamonds of 64×32 px at 1:1, drawn by code; every object
+  stands on the tiles of its footprint (only roofs, canopies and effects
+  go past it).
+- The layer of life moves: chimney smoke, swaying trees, fountain jets,
+  water sparkles; at night, lamps and windows light up with a glow, and
+  cream walls do not turn blue.
+- Characters are about 40×66 px, with a round head, dot eyes with a white
+  and a highlight, blush, a small smile and a dark outline; varied hair,
+  skin tones, caps, glasses and beards; the name above each player.
+- Fail if anything copies a specific game's characters, faces, palette or
+  interface (authorship rule, spec 11).
 
 ## 8. Protocol
 
