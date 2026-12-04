@@ -163,6 +163,15 @@ jobs:
           echo "$body"
           grep -Eq "\"protocol\":${want}[,}]" <<< "$body"
 
+      # The staging image is a release build without the `dev-login`
+      # feature (ADR 023): the dev login route must not exist there.
+      - name: Check there is no dev login
+        run: |
+          status=$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' \
+            --retry 5 --retry-delay 3 "${API_URL}/auth/dev?login=check")
+          echo "/auth/dev answered ${status}"
+          test "$status" = 404
+
       - name: Remove SSH files
         if: always()
         run: rm -rf ~/.ssh

@@ -178,6 +178,19 @@ PostgreSQL runs next to the server in the same Compose stack (ADR 022).
   columns or indexes, and a migration file is never edited after merge.
   The previous server image then still runs on the newer schema.
 
+## Server settings (not secrets)
+
+Set in `deploy/staging/compose.yml`, under the server's `environment:`
+(ADR 023):
+
+| Variable | Staging value | Effect |
+|---|---|---|
+| `LAMBDARIA_CLIENT_ORIGIN` | `https://staging.lambdaria.dev` | The only origin whose pages may send `POST`s and open the WebSocket (others get 403), and the only one CORS lets read the account routes with the cookie. The client's page is served from there, so its `wss://api-staging.lambdaria.dev/ws` carries that `Origin`. |
+| `LAMBDARIA_LOGIN_ALLOWLIST` | not set | Who may sign in: GitHub numeric ids separated by commas, or `*`. Unset means nobody; guests still play. |
+
+The staging image is built without the `dev-login` feature; the deploy
+checks that `/auth/dev` answers 404.
+
 ## Rollback
 
 Rolling back never touches the database: its data and `db.env` stay as they
@@ -218,7 +231,8 @@ curl https://api-staging.lambdaria.dev/health
 
 `"db"` is `"off"` while the server runs without `DATABASE_URL` (guests
 only), `"ok"` when PostgreSQL answers and `"error"` when it does not (ADR
-022). The deploy check reads only `"protocol"`.
+022). The deploy check reads only `"protocol"`, then checks that
+`/auth/dev` is 404 (no dev login in the release image).
 
 Then open https://staging.lambdaria.dev: with the browser in Portuguese the
 status line reads "Conectado (protocolo 2)".

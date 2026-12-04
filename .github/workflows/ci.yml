@@ -70,6 +70,10 @@ jobs:
       - name: Clippy
         run: cargo clippy --all-targets -- -D warnings
 
+      # The local-only dev login (ADR 023) must keep compiling cleanly too.
+      - name: Clippy (server with dev-login)
+        run: cargo clippy -p lambdaria-server --all-targets --features dev-login -- -D warnings
+
       - name: Clippy (client on wasm32)
         run: cargo clippy -p lambdaria-client --target wasm32-unknown-unknown -- -D warnings
 
@@ -79,6 +83,25 @@ jobs:
         env:
           DATABASE_URL: postgres://lambdaria:lambdaria-ci@localhost:5432/lambdaria
         run: cargo test --workspace
+
+      # The release image is built without the `dev-login` feature, like
+      # the test run above; this names the check that `/auth/dev` is then
+      # absent (404), so it can't be dropped by accident (ADR 023).
+      - name: Release build has no dev login
+        env:
+          DATABASE_URL: postgres://lambdaria:lambdaria-ci@localhost:5432/lambdaria
+        # A filter that matches nothing would pass with 0 tests, so the
+        # step also checks that exactly one test ran.
+        run: |
+          out=$(cargo test -p lambdaria-server --test auth -- --exact dev_route_absent_without_feature)
+          echo "$out"
+          grep -q "test result: ok. 1 passed" <<< "$out"
+
+      # The dev login's own tests, which exist only with the feature.
+      - name: Test (server with dev-login)
+        env:
+          DATABASE_URL: postgres://lambdaria:lambdaria-ci@localhost:5432/lambdaria
+        run: cargo test -p lambdaria-server --features dev-login
 
       # lambdaria-shared runs on both server and browser, so it must not
       # depend on runtime- or browser-specific crates.

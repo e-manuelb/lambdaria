@@ -6,6 +6,14 @@ license.workspace = true
 repository.workspace = true
 publish = false
 
+# Book ch. 14 (features): optional parts of the crate, off unless a build
+# asks for them with `--features`.
+[features]
+# `GET /auth/dev?login=<name>` signs in a fake user without GitHub, so QA
+# can test two accounts locally (ADR 023). Off by default: the release
+# image and CI's main test run are built without it.
+dev-login = []
+
 [dependencies]
 lambdaria-shared = { path = "../shared" }
 # HTTP routing and the WebSocket upgrade (`ws` feature).
@@ -27,6 +35,14 @@ serde_json.workspace = true
 # `macros` brings `migrate!` and `#[sqlx::test]`; the compile-time checked
 # `query!` macros are not used (ADR 022), so builds need no database.
 sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "postgres", "migrate", "macros"] }
+# SHA-256 of the session token: the database keeps only the hash (ADR 023).
+# Already in the build through sqlx (same version); default features off
+# (no OID tables), so it adds no crate.
+sha2 = { version = "0.11", default-features = false }
+# Session tokens from the operating system's random source. Already in the
+# build through sqlx's `rand` (same version). The guests' `RandomState`
+# trick (ADR 012) is not meant for secrets.
+getrandom = "0.4"
 
 [dev-dependencies]
 # WebSocket client for the integration tests.
