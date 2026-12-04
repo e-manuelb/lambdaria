@@ -1,24 +1,39 @@
-//! The browser side of the tiles and sprites: each `TileKey` and each
-//! `SpriteKey` is drawn once into its own small offscreen canvas, and the
-//! whole map is put together once from the tiles. A frame then costs one
-//! `drawImage` for the map, however many tiles are on screen, and one per
-//! character. The glows and cloud shadows of the layer of life are drawn
-//! once too (`LifeSprites`).
+//! The browser side of the drawing: everything that does not change while
+//! you play is drawn once into an offscreen canvas, and a frame only blits
+//! those canvases (spec 12.4).
+//!
+//! - **The floor** of a scene (every tile, the slab, the porches, the room
+//!   walls and what hangs on them) is one canvas, drawn when the scene
+//!   starts and again when night falls or ends (the windows light up).
+//! - **Each static object** is drawn once per look: the 132 trees of the
+//!   plaza share two pictures, the 30 fence pieces three. Objects that can
+//!   be in front of a character are blitted one by one, in depth order.
+//! - **Animated objects** (the fountain) and chimney smoke are drawn every
+//!   frame, and only when on screen.
+//! - **Character sprites** and the glows of the layer of life, one small
+//!   canvas each.
+//!
+//! `Freshness` decides when the floor and the objects are drawn again, and
+//! counts how often; a debug build logs each rebuild to the console.
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
 use std::hash::Hash;
 
-use lambdaria_shared::map::{Map, TilePos};
+use lambdaria_shared::map::{Map, Object};
 use wasm_bindgen::JsCast;
 use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement};
 
 use super::color::Rgba;
+use super::depth::{Drawable, Footprint};
+use super::iso::{self, Origin, Rect};
 use super::life;
 use super::paint::Paint;
 use super::palette::{CharacterPalette, Palette};
+use super::props::{self, Glow, Layer, Look};
+use super::solid::Pen;
 use super::sprite::{self, SpriteKey};
-use super::tiles::{self, TILE_PX, TileKey};
+use super::tiles::{self, TILE_PX};
 
 // Book ch. 10 (implementing a trait on a foreign type): `Paint` is ours, so
 // we may implement it for the browser's 2D context even though that type
@@ -92,36 +107,232 @@ pub fn context(canvas: &HtmlCanvasElement) -> Option<CanvasRenderingContext2d> {
         .ok()
 }
 
-/// One small canvas per tile look, drawn the first time it is asked for.
-pub struct TileCache {
-    palette: Palette,
-    // Book ch. 8 (HashMap): `TileKey` derives `Hash` and `Eq`, which is all
-    // a key needs.
-    tiles: HashMap<TileKey, HtmlCanvasElement>,
+/// When the floor and the object pictures were last drawn, and how many
+/// times. Pure, so its rule is tested on the host: once per scene, and
+/// again only when night changes.
+#[derive(Debug, Default)]
+pub struct Freshness {
+    built: Option<(&'static str, bool)>,
+    /// How many times a floor was drawn, and how many object pictures.
+    pub floors: u32,
+    pub pictures: u32,
 }
 
-impl TileCache {
-    pub fn new(palette: Palette) -> TileCache {
-        TileCache {
-            palette,
-            tiles: HashMap::new(),
-        }
+impl Freshness {
+    /// Whether the art for map `id` at `night` must be drawn (again).
+    pub fn stale(&self, id: &'static str, night: bool) -> bool {
+        self.built != Some((id, night))
     }
 
-    /// The canvas for `key`, drawing it on the first request.
-    pub fn get(&mut self, key: TileKey) -> Option<&HtmlCanvasElement> {
-        // Book ch. 8 (the entry API): one lookup either finds the canvas or
-        // gives a slot to put a new one in.
-        match self.tiles.entry(key) {
-            Entry::Occupied(e) => Some(e.into_mut()),
-            Entry::Vacant(slot) => {
-                let side = TILE_PX as u32;
-                let (canvas, mut ctx) = offscreen(side, side)?;
-                tiles::draw(&mut ctx, &key, &self.palette);
-                Some(slot.insert(canvas))
+    /// Notes that the art for `id` at `night` was drawn, with `pictures`
+    /// object pictures.
+    pub fn drawn(&mut self, id: &'static str, night: bool, pictures: usize) {
+        self.built = Some((id, night));
+        self.floors += 1;
+        self.pictures += u32::try_from(pictures).unwrap_or(u32::MAX);
+    }
+}
+
+/// Which objects share a picture: one entry per distinct look (the index
+/// of the first object with it), and for each object the index of its
+/// picture, or `None` for flat and animated objects, which have none.
+pub fn group_looks(map: &Map) -> (Vec<usize>, Vec<Option<usize>>) {
+    let mut firsts = Vec::new();
+    let mut seen: HashMap<Look, usize> = HashMap::new();
+    let pictures = map
+        .objects()
+        .iter()
+        .enumerate()
+        .map(|(i, o)| {
+            if props::layer(o.kind) != Layer::Static {
+                return None;
+            }
+            // Book ch. 8 (the entry API): one lookup finds the look's
+            // picture or makes room for a new one.
+            let n = firsts.len();
+            let id = *seen.entry(Look::of(map, o)).or_insert(n);
+            if id == n {
+                firsts.push(i);
+            }
+            Some(id)
+        })
+        .collect();
+    (firsts, pictures)
+}
+
+/// An object standing on the map, ready to be ordered and drawn.
+pub struct Placed {
+    /// Its index in `Map::objects`.
+    pub object: usize,
+    /// The world pixel of its footprint's top corner.
+    pub at: (i32, i32),
+    /// Its picture in `SceneArt::pictures`, or `None` if it is drawn every
+    /// frame.
+    pub picture: Option<usize>,
+    /// Whether it adds chimney smoke every frame.
+    pub effects: bool,
+    footprint: Footprint,
+    bounds: Rect,
+    tie: i32,
+}
+
+// Book ch. 10 (traits): implementing `Drawable` lets the depth sort order
+// objects and characters together.
+impl Drawable for Placed {
+    fn footprint(&self) -> Footprint {
+        self.footprint
+    }
+
+    fn tie_key(&self) -> i32 {
+        self.tie
+    }
+
+    fn bounds(&self) -> Rect {
+        self.bounds
+    }
+}
+
+/// A light at night, in world pixels.
+#[derive(Debug, Clone, Copy)]
+pub struct WorldGlow {
+    pub lamp: bool,
+    pub at: (i32, i32),
+}
+
+/// The drawn scene: the floor, one picture per object look, and where
+/// everything stands.
+pub struct SceneArt {
+    pub floor: HtmlCanvasElement,
+    /// The world pixel of the floor canvas's top-left corner.
+    pub floor_at: (i32, i32),
+    /// Each picture and its top-left corner relative to its object's top
+    /// corner.
+    pictures: Vec<(HtmlCanvasElement, (i32, i32))>,
+    pub placed: Vec<Placed>,
+    pub glows: Vec<WorldGlow>,
+}
+
+impl SceneArt {
+    /// Draws the floor and every object picture of `map`. `room` gives the
+    /// indoor floor and walls; `night` lights the windows.
+    pub fn draw(
+        map: &Map,
+        room: bool,
+        origin: Origin,
+        night: bool,
+        pal: &Palette,
+    ) -> Option<SceneArt> {
+        let size = (map.width(), map.height());
+        let b = iso::map_bounds(origin, size);
+        let top = if room {
+            props::room_wall_height() + 24
+        } else {
+            0
+        };
+        let side = 12;
+        let floor_at = (b.x - side, b.y - top);
+        let (fw, fh) = (b.w + 2 * side, b.h + top + tiles::slab_depth(room) + 4);
+        let (floor, ctx) = offscreen(fw as u32, fh as u32)?;
+        {
+            let mut out = FramePaint::new(&ctx);
+            let mut pen = Pen::new(&mut out, (origin.x - floor_at.0, origin.y - floor_at.1));
+            tiles::draw_ground(&mut pen, map, room, pal);
+            if room {
+                props::room_walls(&mut pen, (f64::from(size.0), f64::from(size.1)), pal);
+            }
+            for o in map.objects() {
+                let mut at = pen.at(f64::from(o.origin.x), f64::from(o.origin.y));
+                props::draw_flat(&mut at, o, night, pal);
             }
         }
+
+        let (firsts, picture_of) = group_looks(map);
+        let objects = map.objects();
+        // Book ch. 13 (closures and iterators): `map` draws each look's
+        // picture; `collect` into `Option<Vec<_>>` gives `None` if any
+        // canvas could not be made.
+        let pictures = firsts
+            .iter()
+            .map(|&i| picture(map, &objects[i], night, pal))
+            .collect::<Option<Vec<_>>>()?;
+
+        let mut placed = Vec::new();
+        let mut glows = Vec::new();
+        for (i, o) in objects.iter().enumerate() {
+            let at = iso::tile_to_screen(origin, (i32::from(o.origin.x), i32::from(o.origin.y)));
+            for g in props::glows(o) {
+                let (lamp, (gx, gy)) = match g {
+                    Glow::Lamp(p) => (true, p),
+                    Glow::Window(p) => (false, p),
+                };
+                glows.push(WorldGlow {
+                    lamp,
+                    at: (at.0 + gx.round() as i32, at.1 + gy.round() as i32),
+                });
+            }
+            if props::layer(o.kind) == Layer::Flat {
+                continue;
+            }
+            let r = props::bounds(o);
+            let (p, (w, d)) = props::depth_box(o);
+            let (x0, y0) = (i32::from(p.x), i32::from(p.y));
+            let bottom = iso::tile_to_screen(origin, (x0 + i32::from(w), y0 + i32::from(d))).1;
+            placed.push(Placed {
+                object: i,
+                at,
+                picture: picture_of[i],
+                effects: props::has_effects(o),
+                footprint: Footprint {
+                    x0,
+                    y0,
+                    x1: x0 + i32::from(w),
+                    y1: y0 + i32::from(d),
+                },
+                // Smoke rises above the picture: 40 px more for culling.
+                bounds: Rect {
+                    x: at.0 + r.x,
+                    y: at.1 + r.y - 40,
+                    w: r.w,
+                    h: r.h + 40,
+                },
+                tie: bottom,
+            });
+        }
+        Some(SceneArt {
+            floor,
+            floor_at,
+            pictures,
+            placed,
+            glows,
+        })
     }
+
+    /// How many object pictures the scene holds.
+    pub fn pictures(&self) -> usize {
+        self.pictures.len()
+    }
+
+    /// The picture of a placed object and where its top-left corner goes
+    /// in the world.
+    pub fn picture(&self, p: &Placed) -> Option<(&HtmlCanvasElement, (i32, i32))> {
+        let (canvas, (dx, dy)) = self.pictures.get(p.picture?)?;
+        Some((canvas, (p.at.0 + dx, p.at.1 + dy)))
+    }
+}
+
+/// One object's picture, cropped to `props::bounds`.
+fn picture(
+    map: &Map,
+    o: &Object,
+    night: bool,
+    pal: &Palette,
+) -> Option<(HtmlCanvasElement, (i32, i32))> {
+    let r = props::bounds(o);
+    let (canvas, ctx) = offscreen(r.w as u32, r.h as u32)?;
+    let mut out = FramePaint::new(&ctx);
+    let mut pen = Pen::new(&mut out, (-r.x, -r.y));
+    props::draw_standing(&mut pen, o, props::fence_links(map, o), night, 0.0, pal);
+    Some((canvas, (r.x, r.y)))
 }
 
 /// A map that never holds more than `cap` values. When a new value would
@@ -203,49 +414,18 @@ impl SpriteCache {
     }
 }
 
-/// The whole map in one canvas, at one canvas pixel per art pixel, built
-/// from the cache, with the chimneys, barrels and pots over it. Built once;
-/// the map does not change while playing.
-pub fn draw_map(map: &Map, cache: &mut TileCache) -> Option<HtmlCanvasElement> {
-    let w = u32::from(map.width()) * TILE_PX as u32;
-    let h = u32::from(map.height()) * TILE_PX as u32;
-    let (canvas, mut ctx) = offscreen(w, h)?;
-    for y in 0..map.height() {
-        for x in 0..map.width() {
-            let pos = TilePos { x, y };
-            // Book ch. 6 (`let ... else`): bind the value inside the
-            // `Option`, or run the `else` block, which must leave the loop
-            // turn (`continue`) or the function.
-            let Some(key) = tiles::key_at(map, pos) else {
-                continue;
-            };
-            let Some(tile) = cache.get(key) else {
-                continue;
-            };
-            let _ = ctx.draw_image_with_html_canvas_element(
-                tile,
-                f64::from(i32::from(x) * TILE_PX),
-                f64::from(i32::from(y) * TILE_PX),
-            );
-        }
-    }
-    tiles::draw_extras(&mut ctx, map, &cache.palette);
-    Some(canvas)
-}
-
 /// The few pictures the layer of life blits every frame, each drawn once:
 /// the night glows and the cloud shadow.
 pub struct LifeSprites {
     pub lamp_halo: HtmlCanvasElement,
     pub window_halo: HtmlCanvasElement,
-    pub window_panes: HtmlCanvasElement,
     pub cloud: HtmlCanvasElement,
 }
 
 impl LifeSprites {
     pub fn new(pal: &Palette) -> Option<LifeSprites> {
         // Book ch. 13 (closures): `sprite` takes the drawing as a closure,
-        // so the four sprites share the offscreen-canvas code.
+        // so the three sprites share the offscreen-canvas code.
         // Book ch. 18 (trait objects): each drawing closure has its own
         // type, so `sprite` takes `&dyn Fn(..)`, a trait object: any closure
         // with that signature, called through a pointer at run time. (A
@@ -260,7 +440,6 @@ impl LifeSprites {
         Some(LifeSprites {
             lamp_halo: sprite(lamp, lamp, &|c| life::draw_lamp_halo(c, pal))?,
             window_halo: sprite(window, window, &|c| life::draw_window_halo(c, pal))?,
-            window_panes: sprite(TILE_PX, TILE_PX, &|c| life::draw_window_panes(c, pal))?,
             cloud: sprite(life::CLOUD_SIZE.0, life::CLOUD_SIZE.1, &|c| {
                 life::draw_cloud(c, pal)
             })?,
@@ -298,5 +477,51 @@ mod tests {
         // A failed make adds nothing.
         assert_eq!(cache.get_or_make(42, || None), None);
         assert!(cache.len() <= 3);
+    }
+
+    #[test]
+    fn floor_is_drawn_once_per_scene_and_night() {
+        let mut f = Freshness::default();
+        let frame = |f: &mut Freshness, id: &'static str, night: bool| {
+            if f.stale(id, night) {
+                f.drawn(id, night, 10);
+            }
+        };
+        // A minute of frames by day: drawn once.
+        for _ in 0..3600 {
+            frame(&mut f, "plaza", false);
+        }
+        assert_eq!((f.floors, f.pictures), (1, 10));
+        // Night falls: drawn again, once.
+        for _ in 0..600 {
+            frame(&mut f, "plaza", true);
+        }
+        assert_eq!(f.floors, 2);
+        // Into the study room, still at night: once more.
+        for _ in 0..600 {
+            frame(&mut f, "study_room", true);
+        }
+        assert_eq!((f.floors, f.pictures), (3, 30));
+    }
+
+    #[test]
+    fn objects_share_pictures_by_look() {
+        let map = lambdaria_shared::map::plaza();
+        let (firsts, picture_of) = group_looks(map);
+        let standing = picture_of.iter().filter(|p| p.is_some()).count();
+        // 194 objects on the plaza; the fountain is animated.
+        assert_eq!(picture_of.len(), map.objects().len());
+        assert_eq!(standing, map.objects().len() - 1);
+        // Two trees, one lamp, four benches, three fence pieces, the
+        // buildings...: about twenty pictures for two hundred objects.
+        assert!(firsts.len() <= 30, "{} pictures", firsts.len());
+        // Every object with a picture points at one with the same look.
+        for (i, p) in picture_of.iter().enumerate() {
+            if let Some(p) = p {
+                let o = &map.objects()[i];
+                let first = &map.objects()[firsts[*p]];
+                assert_eq!(Look::of(map, o), Look::of(map, first));
+            }
+        }
     }
 }

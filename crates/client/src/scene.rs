@@ -1,29 +1,33 @@
-//! The game canvas: the plaza drawn from the tile cache, the players on it
-//! and their names, filling the window at a whole-number scale, with the
-//! camera on your own player.
+//! The game canvas: the scene's floor and objects from the cache, the
+//! players on them and their names, at 1:1 (one world pixel is one CSS
+//! pixel, `dpr` device pixels), with the camera on your own player.
 //!
 //! The view is isometric (spec 11, ADR 018): `render/iso.rs` places each
 //! tile's 64 × 32 diamond, `render/depth.rs` orders what stands on the map
-//! and `render/camera.rs` picks the part on screen. Until the isometric art
-//! arrives (M1.5 Tasks 7, 8 and 10), the old top-down drawings are reused:
-//! the cached map and the layer of life are drawn through a transform that
-//! turns each 32 × 32 square into its diamond, and the characters stand on
-//! the projected tiles.
+//! and `render/camera.rs` picks the part on screen. The floor and every
+//! static object are drawn once into offscreen canvases (`render/cache.rs`):
+//! a frame blits the floor, then the objects and players in view in depth
+//! order, redrawing only the animated objects. Until Tasks 8 and 10, the
+//! characters are the old top-down sprites standing on the projected tiles,
+//! and the layer of life still moves on the old top-down grid: its water,
+//! markers and cloud shadows are laid on the ground through a transform,
+//! its creatures stand upright (`Upright`).
 //!
-//! The layer of life (`render/life.rs`) always moves: smoke, birds, water
-//! and the night light. So a `requestAnimationFrame` loop runs as long as
-//! the tab is visible, and stops while it is hidden. Each frame is one blit
-//! of the cached map, the particles, a few glow sprites and the players.
+//! The layer of life (`render/life.rs`) always moves: birds, water and the
+//! night light. So a `requestAnimationFrame` loop runs as long as the tab is
+//! visible, and stops while it is hidden.
 //!
 //! It also turns browser input into moves: a click or tap on a tile (pointer
 //! events cover mouse and touch together) and the arrows or WASD. The
-//! decisions are in `input.rs`; this file only wires the events.
+//! decisions are in `input.rs`; this file only wires the events. And it
+//! paints the minimap the HUD shows (`app.rs`).
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use lambdaria_shared::map::{Map, plaza, spawn_of};
-use lambdaria_shared::protocol::{ClientMsg, ServerMsg};
+use lambdaria_shared::map::{self, Map, maps, spawn_of};
+use lambdaria_shared::protocol::{ClientMsg, RoomKind, ServerMsg};
+use leptos::prelude::{Set, WriteSignal};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
 use web_sys::{
@@ -33,16 +37,21 @@ use web_sys::{
 
 use crate::input::{self, Click, Dir, KeyStep, Keys, Markers, Seq, Taps};
 use crate::net::Link;
-use crate::render::cache::{FramePaint, LifeSprites, SpriteCache, TileCache, context, draw_map};
+use crate::render::cache::{
+    FramePaint, Freshness, LifeSprites, Placed, SceneArt, SpriteCache, context, offscreen,
+};
 use crate::render::camera::{Camera, pick_scale};
 use crate::render::depth::{self, Drawable, Footprint};
 use crate::render::iso::{self, Origin, Rect};
 use crate::render::life::night::{self, Lights};
 use crate::render::life::{self, Life, View};
 use crate::render::marker;
+use crate::render::minimap::{self, Minimap};
+use crate::render::paint::Paint;
 use crate::render::palette::Palette;
+use crate::render::props;
+use crate::render::solid::Pen;
 use crate::render::sprite::SpriteKey;
-use crate::render::stand_in::display_map;
 use crate::render::tiles::TILE_PX;
 use crate::world::{Drawn, World};
 
@@ -65,6 +74,9 @@ const ORIGIN: Origin = Origin { x: 0, y: 0 };
 /// tile's diamond: the middle of the diamond, a little lower so the feet
 /// sit on the tile, not on its far edge.
 const FEET_BELOW_CORNER: i32 = 20;
+/// The windows light up and the floor is redrawn once the night is this
+/// far in (see `Lights`).
+const LIT_FROM: f64 = 0.5;
 
 /// A player as the depth sort sees it: its footprint and where its sprite
 /// goes in the world.
@@ -112,23 +124,90 @@ impl Drawable for Standing<'_> {
     }
 }
 
-/// The plaza on the canvas.
+/// One thing the depth sort orders: an object or a player.
+// Book ch. 6 (enums with data): each variant carries what it needs, and
+// `match` picks the right drawing for each.
+enum Item<'a> {
+    Thing(&'a Placed),
+    Player(Standing<'a>),
+}
+
+// Book ch. 10 (traits): `Item` answers the depth sort's questions by
+// asking whichever drawable it holds.
+impl Drawable for Item<'_> {
+    fn footprint(&self) -> Footprint {
+        match self {
+            Item::Thing(p) => p.footprint(),
+            Item::Player(s) => s.footprint(),
+        }
+    }
+
+    fn tie_key(&self) -> i32 {
+        match self {
+            Item::Thing(p) => p.tie_key(),
+            Item::Player(s) => s.tie_key(),
+        }
+    }
+
+    fn bounds(&self) -> Rect {
+        match self {
+            Item::Thing(p) => p.bounds(),
+            Item::Player(s) => s.bounds(),
+        }
+    }
+}
+
+/// A `Paint` that stands the old top-down layer of life upright on the
+/// isometric ground: each rectangle keeps its size, and only its corner
+/// moves, from the top-down grid (32 px a tile) to the same point of the
+/// isometric world. A butterfly stays a butterfly, not a squashed diamond.
+struct Upright<'a, P: Paint> {
+    out: &'a mut P,
+}
+
+impl<P: Paint> Paint for Upright<'_, P> {
+    fn fill_rect(&mut self, x: i32, y: i32, w: i32, h: i32, color: crate::render::color::Rgba) {
+        let (wx, wy) = (ORIGIN.x + x - y, ORIGIN.y + (x + y).div_euclid(2));
+        self.out.fill_rect(wx, wy, w, h, color);
+    }
+
+    fn set_alpha(&mut self, alpha: f64) {
+        self.out.set_alpha(alpha);
+    }
+}
+
+/// The minimap's still picture for one map and size, drawn once.
+struct MiniBase {
+    key: (&'static str, bool),
+    layout: Minimap,
+    canvas: HtmlCanvasElement,
+}
+
+/// The scene on the canvas: the map you are on, drawn from the cache.
 pub struct Scene {
     canvas: HtmlCanvasElement,
-    map: &'static Map,
+    /// The minimap's canvas, inside the HUD button (`app.rs`).
+    minimap: HtmlCanvasElement,
+    /// Tells the HUD which room you are in, for the minimap's title.
+    set_room: WriteSignal<RoomKind>,
+    /// The map you are on, and its id.
+    map: Cell<&'static Map>,
+    map_id: Cell<&'static str>,
+    /// The map forced by `?map=study_room`, in debug builds only.
+    forced_map: Option<&'static str>,
     palette: Palette,
-    /// The whole map, already drawn (see `cache::draw_map`).
-    layer: HtmlCanvasElement,
     // Book ch. 15 (`RefCell`): the scene is shared through an `Rc`, which
     // only hands out `&Scene`. `RefCell` still lets the world and the cache
     // change, with the borrow rules checked at run time.
+    /// The floor and the objects, drawn once per scene and night.
+    art: RefCell<Option<SceneArt>>,
+    fresh: RefCell<Freshness>,
+    mini: RefCell<Option<MiniBase>>,
     world: RefCell<World>,
     sprites: RefCell<SpriteCache>,
     /// Whether a frame is already requested, so a burst of messages asks
     /// for only one.
     frame_pending: Cell<bool>,
-    /// The spawn tile, in tiles: the camera's focus before `Welcome`.
-    spawn: (f64, f64),
     /// The camera of the last frame drawn: a click means the tile shown
     /// under it.
     camera: Cell<Option<Camera>>,
@@ -172,35 +251,77 @@ fn tab_hidden() -> bool {
         .is_some_and(|d| d.hidden())
 }
 
+/// A different sky on every load; the tests seed `Life` themselves.
+fn life_seed() -> u64 {
+    (web_sys::js_sys::Math::random() * 9_007_199_254_740_992.0) as u64
+}
+
+/// The map a room is played on.
+fn map_of(room: RoomKind) -> &'static str {
+    match room {
+        RoomKind::Plaza => map::PLAZA,
+        RoomKind::StudyRoom => map::STUDY_ROOM,
+    }
+}
+
+/// The `map=` parameter of a URL query, `?map=study_room`, if it names a
+/// built-in map.
+pub fn parse_map(query: &str) -> Option<&'static str> {
+    let value = query
+        .trim_start_matches('?')
+        .split('&')
+        .find_map(|pair| pair.strip_prefix("map="))?;
+    [map::PLAZA, map::STUDY_ROOM]
+        .into_iter()
+        .find(|id| *id == value)
+}
+
+/// The map forced for testing the drawing of a room. Only debug builds
+/// honour it: the server still has you in the plaza, so it is for looking,
+/// not for walking.
+fn map_override(query: &str) -> Option<&'static str> {
+    if cfg!(debug_assertions) {
+        parse_map(query)
+    } else {
+        None
+    }
+}
+
 impl Scene {
-    fn new(canvas: HtmlCanvasElement) -> Option<Scene> {
-        let map = plaza();
-        // Drawn with the objects shown as M1 tiles; moves are planned on
-        // the real map.
-        let shown = display_map(map);
+    fn new(
+        canvas: HtmlCanvasElement,
+        minimap: HtmlCanvasElement,
+        set_room: WriteSignal<RoomKind>,
+    ) -> Option<Scene> {
         let palette = Palette::plaza();
-        let mut cache = TileCache::new(palette.clone());
-        let layer = draw_map(&shown, &mut cache)?;
         let life_sprites = LifeSprites::new(&palette)?;
-        let spawn = spawn_of(map);
-        // A different sky on every load; the tests seed `Life` themselves.
-        let seed = (web_sys::js_sys::Math::random() * 9_007_199_254_740_992.0) as u64;
         let query = web_sys::window()
             .and_then(|w| w.location().search().ok())
             .unwrap_or_default();
+        let forced_map = map_override(&query);
+        let id = forced_map.unwrap_or(map::PLAZA);
+        let map = maps().get(id)?;
+        if let Some(room) = RoomKind::of_map(id) {
+            set_room.set(room);
+        }
         Some(Scene {
             canvas,
-            map,
-            life: RefCell::new(Life::new(&shown, seed)),
+            minimap,
+            set_room,
+            map: Cell::new(map),
+            map_id: Cell::new(id),
+            forced_map,
+            life: RefCell::new(Life::new(map, life_seed())),
             life_sprites,
             clock: Cell::new(None),
             forced_hour: night::hour_override(&query),
             sprites: RefCell::new(SpriteCache::new(palette.character)),
             palette,
-            layer,
+            art: RefCell::new(None),
+            fresh: RefCell::new(Freshness::default()),
+            mini: RefCell::new(None),
             world: RefCell::new(World::new()),
             frame_pending: Cell::new(false),
-            spawn: (f64::from(spawn.x), f64::from(spawn.y)),
             camera: Cell::new(None),
             link: RefCell::new(None),
             keys: RefCell::new(Keys::default()),
@@ -208,6 +329,30 @@ impl Scene {
             seq: RefCell::new(Seq::default()),
             markers: RefCell::new(Markers::default()),
         })
+    }
+
+    /// Moves the scene to map `id`: the next frame draws its floor and
+    /// objects, the layer of life starts again there, and the minimap's
+    /// title follows.
+    fn enter(&self, id: &'static str) {
+        let id = self.forced_map.unwrap_or(id);
+        if id == self.map_id.get() {
+            return;
+        }
+        let Some(map) = maps().get(id) else {
+            return;
+        };
+        self.map.set(map);
+        self.map_id.set(id);
+        *self.life.borrow_mut() = Life::new(map, life_seed());
+        if let Some(room) = RoomKind::of_map(id) {
+            self.set_room.set(room);
+        }
+    }
+
+    /// Whether the scene is a room (an interior), not an open map.
+    fn in_room(&self) -> bool {
+        self.map_id.get() != map::PLAZA
     }
 
     /// Gives the scene the connection to send your moves on.
@@ -249,7 +394,7 @@ impl Scene {
                 _ => return,
             }
         };
-        match input::plan_click(self.map, from, dest, cam.screen_to_tile(sx, sy)) {
+        match input::plan_click(self.map.get(), from, dest, cam.screen_to_tile(sx, sy)) {
             Click::Go(path) => {
                 let Some(&to) = path.last() else {
                     return;
@@ -300,7 +445,7 @@ impl Scene {
         let Some((heading, at)) = self.keys.borrow_mut().due(now, free) else {
             return;
         };
-        match input::plan_step(self.map, from, heading) {
+        match input::plan_step(self.map.get(), from, heading) {
             KeyStep::Send(to) => {
                 let seq = self.seq.borrow_mut().next();
                 if self.send(&ClientMsg::Step { to, seq }) {
@@ -321,8 +466,12 @@ impl Scene {
         self.taps.borrow_mut().clear();
     }
 
-    /// Hands a room message from the server to the world and redraws.
+    /// Hands a room message from the server to the world and redraws. A
+    /// `Welcome` may put you in another room, and so on another map.
     pub fn on_server_msg(self: &Rc<Self>, msg: ServerMsg) {
+        if let ServerMsg::Welcome { room, .. } = &msg {
+            self.enter(map_of(room.key));
+        }
         self.world.borrow_mut().apply(msg, now_ms());
         self.request_frame();
     }
@@ -378,7 +527,7 @@ impl Scene {
     }
 
     /// Sizes the canvas to the window in device pixels and draws the visible
-    /// part of the map, the players and their names.
+    /// part of the scene, the players and their names, then the minimap.
     fn draw(&self, now: f64) {
         let dpr = web_sys::window().map_or(1.0, |w| w.device_pixel_ratio());
         // The canvas fills the window by CSS; its pixel buffer is made the
@@ -392,17 +541,33 @@ impl Scene {
             self.canvas.set_width(w);
             self.canvas.set_height(h);
         }
+        let map = self.map.get();
         let world = self.world.borrow();
         // The camera looks at your feet: the same rounded point `Standing`
-        // draws your sprite from, so you never jitter against the ground.
-        let (fx, fy) = world.your_pos(now).map_or(self.spawn, |p| (p.x, p.y));
+        // draws your sprite from, so you never jitter against the ground. In
+        // a room you are not in (`?map=`), it looks at the room's door.
+        let spawn = spawn_of(map);
+        let fallback = (f64::from(spawn.x), f64::from(spawn.y));
+        let (fx, fy) = world
+            .your_pos(now)
+            .map(|p| (p.x, p.y))
+            .filter(|_| self.forced_map.is_none())
+            .unwrap_or(fallback);
         let (fx, fy) = iso::point_to_screen(ORIGIN, (fx, fy));
         let focus = (fx.round(), fy.round() + f64::from(FEET_BELOW_CORNER));
         let scale = pick_scale(dpr);
         let screen = (w as i32, h as i32);
-        let map_size = (self.map.width(), self.map.height());
+        let map_size = (map.width(), map.height());
         let cam = Camera::follow(focus, ORIGIN, map_size, screen, scale);
         self.camera.set(Some(cam));
+
+        let lights = Lights::at(self.hour(now));
+        let lit = lights.windows >= LIT_FROM;
+        self.refresh_art(lit);
+        let art = self.art.borrow();
+        let Some(art) = art.as_ref() else {
+            return;
+        };
 
         let Some(mut ctx) = context(&self.canvas) else {
             return;
@@ -413,46 +578,157 @@ impl Scene {
         ctx.fill_rect(0.0, 0.0, w.into(), h.into());
         // Without smoothing, scaling keeps every art pixel a sharp square.
         ctx.set_image_smoothing_enabled(false);
-        // From here on, one unit is one pixel of the old top-down map, and
-        // the transform lays each of its 32 × 32 squares on its diamond.
+        set_world_transform(&ctx, &cam);
+        let (x, y) = art.floor_at;
+        let _ = ctx.draw_image_with_html_canvas_element(&art.floor, x.into(), y.into());
+
+        // The moving water and the click markers lie on the ground: from
+        // here, one unit is one pixel of the old top-down grid, laid on the
+        // diamonds by the transform.
         set_ground_transform(&ctx, &cam);
-        let _ = ctx.draw_image_with_html_canvas_element(&self.layer, 0.0, 0.0);
         let view = ground_view(&cam);
+        // Indoors there is no sky: no birds, no cloud shadows, no water.
+        let outdoors = !self.in_room();
         let mut life = self.life.borrow_mut();
-        life.tick(now, view);
-        life::draw_water(
-            &mut FramePaint::new(&ctx),
-            life.anchors(),
-            view,
-            now,
-            &self.palette,
-        );
+        if outdoors {
+            life.tick(now, view);
+            life::draw_water(
+                &mut FramePaint::new(&ctx),
+                life.anchors(),
+                view,
+                now,
+                &self.palette,
+            );
+        }
         self.draw_markers(&mut ctx, &world, now);
-        life::draw_low(&mut FramePaint::new(&ctx), &life, now, &self.palette);
+        set_world_transform(&ctx, &cam);
+        if outdoors {
+            life::draw_low(
+                &mut Upright {
+                    out: &mut FramePaint::new(&ctx),
+                },
+                &life,
+                now,
+                &self.palette,
+            );
+        }
 
         let players = world.drawn(now);
-        // Book ch. 8 (vectors): `iter().map(..).collect()` builds a new
-        // vector that borrows each player.
-        let standing: Vec<Standing<'_>> = players.iter().map(Standing::new).collect();
-        let standing = depth::cull(standing, &cam.view());
-        let order = depth::sort(&standing);
-        self.draw_players(&ctx, &cam, &standing, &order);
+        // Book ch. 13 (iterators): `chain` joins the objects and the players
+        // into one list for the depth sort.
+        let items: Vec<Item<'_>> = art
+            .placed
+            .iter()
+            .map(Item::Thing)
+            .chain(players.iter().map(|p| Item::Player(Standing::new(p))))
+            .collect();
+        let items = depth::cull(items, &cam.view());
+        let order = depth::sort(&items);
+        self.draw_items(&ctx, art, &items, &order, now);
         ctx.set_global_alpha(1.0);
-        set_ground_transform(&ctx, &cam);
-        life::draw_high(&mut FramePaint::new(&ctx), &life, now, &self.palette);
-        self.draw_clouds(&ctx, view, now);
-        let lights = Lights::at(self.hour(now));
-        if lights.any() {
-            self.draw_night(&ctx, &life, view, lights, now);
+        if outdoors {
+            set_world_transform(&ctx, &cam);
+            life::draw_high(
+                &mut Upright {
+                    out: &mut FramePaint::new(&ctx),
+                },
+                &life,
+                now,
+                &self.palette,
+            );
+            set_ground_transform(&ctx, &cam);
+            self.draw_clouds(&ctx, view, now);
         }
-        self.draw_names(&ctx, &standing, &cam, dpr);
+        if lights.any() {
+            set_world_transform(&ctx, &cam);
+            self.draw_night(&ctx, art, &cam, lights, now);
+        }
+        self.draw_names(&ctx, &items, &cam, dpr);
         ctx.set_global_alpha(1.0);
+        self.draw_minimap(map, &world, now);
+    }
+
+    /// Draws the floor and the object pictures again if the scene or the
+    /// night changed since they were drawn; otherwise does nothing.
+    fn refresh_art(&self, lit: bool) {
+        let id = self.map_id.get();
+        if !self.fresh.borrow().stale(id, lit) {
+            return;
+        }
+        let art = SceneArt::draw(self.map.get(), self.in_room(), ORIGIN, lit, &self.palette);
+        let pictures = art.as_ref().map_or(0, SceneArt::pictures);
+        let mut fresh = self.fresh.borrow_mut();
+        fresh.drawn(id, lit, pictures);
+        // How the cache is checked: in a debug build, the console shows one
+        // line per rebuild, so a session by day shows exactly one.
+        if cfg!(debug_assertions) {
+            let objects = self.map.get().objects().len();
+            let line = format!(
+                "scene cache: drew the floor of {id} ({}) and {pictures} pictures for {objects} objects; floors drawn so far: {}, pictures: {}",
+                if lit { "night" } else { "day" },
+                fresh.floors,
+                fresh.pictures,
+            );
+            web_sys::console::log_1(&line.into());
+        }
+        *self.art.borrow_mut() = art;
+    }
+
+    /// The objects and players in view, back to front: a cached picture
+    /// per static object, the animated ones drawn now, one sprite per
+    /// player.
+    fn draw_items(
+        &self,
+        ctx: &CanvasRenderingContext2d,
+        art: &SceneArt,
+        items: &[Item<'_>],
+        order: &[usize],
+        now: f64,
+    ) {
+        let mut sprites = self.sprites.borrow_mut();
+        let pal = *sprites.palette();
+        let objects = self.map.get().objects();
+        let t = now / 1000.0;
+        for &i in order {
+            match items.get(i) {
+                Some(Item::Thing(p)) => {
+                    ctx.set_global_alpha(1.0);
+                    if let Some((picture, (x, y))) = art.picture(p) {
+                        let _ =
+                            ctx.draw_image_with_html_canvas_element(picture, x.into(), y.into());
+                    }
+                    let Some(o) = objects.get(p.object) else {
+                        continue;
+                    };
+                    let mut out = FramePaint::new(ctx);
+                    let mut pen = Pen::new(&mut out, p.at);
+                    if p.picture.is_none() {
+                        props::draw_standing(&mut pen, o, 0, false, t, &self.palette);
+                    }
+                    if p.effects {
+                        props::draw_effects(&mut pen, o, t, &self.palette);
+                    }
+                }
+                Some(Item::Player(st)) => {
+                    let p = st.player;
+                    let key = SpriteKey::new(p.look, p.facing, p.frame, &pal);
+                    let Some(sprite) = sprites.get(key) else {
+                        continue;
+                    };
+                    ctx.set_global_alpha(p.alpha);
+                    let (x, y) = st.at;
+                    let _ = ctx.draw_image_with_html_canvas_element(sprite, x.into(), y.into());
+                }
+                None => {}
+            }
+        }
     }
 
     /// The cloud shadows drifting over the part of the map on screen.
     fn draw_clouds(&self, ctx: &CanvasRenderingContext2d, view: View, now: f64) {
         let art = |tiles: u16| i32::from(tiles) * TILE_PX;
-        let map_px = (art(self.map.width()), art(self.map.height()));
+        let map = self.map.get();
+        let map_px = (art(map.width()), art(map.height()));
         let (cw, ch) = (f64::from(life::CLOUD_SIZE.0), f64::from(life::CLOUD_SIZE.1));
         for (x, y) in life::clouds(now, map_px) {
             let seen = x < f64::from(view.x + view.w)
@@ -466,18 +742,19 @@ impl Scene {
         }
     }
 
-    /// The night: a dark blue tint over the scene, then the lamp halos and
-    /// the lit windows, each a blit of a cached sprite.
+    /// The night: a dark blue tint over the scene, then the halos of the
+    /// lamps and of the lit windows (the panes themselves are lit in the
+    /// cached pictures), each a blit of a cached sprite.
     fn draw_night(
         &self,
         ctx: &CanvasRenderingContext2d,
-        life: &Life,
-        view: View,
+        art: &SceneArt,
+        cam: &Camera,
         lights: Lights,
         now: f64,
     ) {
         let sprites = &self.life_sprites;
-        let corner = |(tx, ty): (i32, i32)| (f64::from(tx * TILE_PX), f64::from(ty * TILE_PX));
+        let view = cam.view();
         // `multiply` darkens each pixel by the tint's colour, so the scene
         // goes darker and bluer but keeps its own colours.
         ctx.set_global_alpha(lights.tint);
@@ -486,42 +763,35 @@ impl Scene {
         ctx.fill_rect(view.x.into(), view.y.into(), view.w.into(), view.h.into());
         // `lighter` adds the glow's light to what is under it.
         let _ = ctx.set_global_composite_operation("lighter");
-        let anchors = life.anchors();
-        let lamp_r = life::LAMP_HALO_R;
-        for &lamp in anchors.lamps.iter().filter(|t| view.sees_tile(**t, lamp_r)) {
-            let (x, y) = corner(lamp);
-            // A slow, slight flicker, each lamp in its own phase.
-            let flicker = 0.9 + 0.1 * (now / 300.0 + x).sin();
-            ctx.set_global_alpha(lights.lamps * flicker);
-            let (gx, gy) = life::LAMP_GLASS;
-            let _ = ctx.draw_image_with_html_canvas_element(
-                &sprites.lamp_halo,
-                x + f64::from(gx - lamp_r),
-                y + f64::from(gy - lamp_r),
-            );
-        }
-        let window_r = life::WINDOW_HALO_R;
-        let windows = || {
-            anchors
-                .windows
-                .iter()
-                .filter(move |t| view.sees_tile(**t, window_r))
-        };
-        ctx.set_global_alpha(lights.windows);
-        for &window in windows() {
-            let (x, y) = corner(window);
-            let (gx, gy) = life::WINDOW_GLASS;
-            let _ = ctx.draw_image_with_html_canvas_element(
-                &sprites.window_halo,
-                x + f64::from(gx - window_r),
-                y + f64::from(gy - window_r),
-            );
+        for g in &art.glows {
+            let r = if g.lamp {
+                life::LAMP_HALO_R
+            } else {
+                life::WINDOW_HALO_R
+            };
+            let (x, y) = g.at;
+            let seen = Rect {
+                x: x - r,
+                y: y - r,
+                w: 2 * r,
+                h: 2 * r,
+            }
+            .intersects(&view);
+            if !seen {
+                continue;
+            }
+            let (sprite, alpha) = if g.lamp {
+                // A slow, slight flicker, each lamp in its own phase.
+                let flicker = 0.9 + 0.1 * (now / 300.0 + f64::from(x)).sin();
+                (&sprites.lamp_halo, lights.lamps * flicker)
+            } else {
+                (&sprites.window_halo, lights.windows)
+            };
+            ctx.set_global_alpha(alpha);
+            let _ =
+                ctx.draw_image_with_html_canvas_element(sprite, f64::from(x - r), f64::from(y - r));
         }
         let _ = ctx.set_global_composite_operation("source-over");
-        for &window in windows() {
-            let (x, y) = corner(window);
-            let _ = ctx.draw_image_with_html_canvas_element(&sprites.window_panes, x, y);
-        }
         ctx.set_global_alpha(1.0);
     }
 
@@ -554,41 +824,13 @@ impl Scene {
         ctx.set_global_alpha(1.0);
     }
 
-    /// Each player is one blit of a cached sprite, in the depth `order`.
-    fn draw_players(
-        &self,
-        ctx: &CanvasRenderingContext2d,
-        cam: &Camera,
-        standing: &[Standing<'_>],
-        order: &[usize],
-    ) {
-        let s = f64::from(cam.scale);
-        // One unit is one world pixel, with the camera's corner at 0, 0.
-        let _ = ctx.set_transform(s, 0.0, 0.0, s, f64::from(-cam.x) * s, f64::from(-cam.y) * s);
-        let mut sprites = self.sprites.borrow_mut();
-        let pal = *sprites.palette();
-        for &i in order {
-            let Some(st) = standing.get(i) else {
-                continue;
-            };
-            let p = st.player;
-            let key = SpriteKey::new(p.look, p.facing, p.frame, &pal);
-            let Some(sprite) = sprites.get(key) else {
-                continue;
-            };
-            ctx.set_global_alpha(p.alpha);
-            let (x, y) = st.at;
-            let _ = ctx.draw_image_with_html_canvas_element(sprite, x.into(), y.into());
-        }
-    }
-
     /// The names, light text on a dark rounded backing, centred above each
     /// player. Drawn in CSS pixels (scaled by the device pixel ratio), so
     /// the text stays the same size at every scale.
     fn draw_names(
         &self,
         ctx: &CanvasRenderingContext2d,
-        standing: &[Standing<'_>],
+        items: &[Item<'_>],
         cam: &Camera,
         dpr: f64,
     ) {
@@ -602,7 +844,13 @@ impl Scene {
         // World pixels to CSS pixels.
         let s = f64::from(cam.scale) / dpr;
         let (backing, text) = (pal.name_backing.css_hex(), pal.name_text.css_hex());
-        for st in standing {
+        // Book ch. 13 (iterators): `filter_map` keeps the players and
+        // drops the objects in one step.
+        let players = items.iter().filter_map(|item| match item {
+            Item::Player(st) => Some(st),
+            Item::Thing(_) => None,
+        });
+        for st in players {
             let p = st.player;
             let (x, y) = st.at;
             let cx = f64::from(x + TILE_PX / 2 - cam.x) * s;
@@ -624,9 +872,65 @@ impl Scene {
             let _ = ctx.fill_text(p.name, cx, bottom - box_h / 2.0);
         }
     }
+
+    /// Paints the minimap: its still picture (drawn once per map and
+    /// size) and the dots of the players. Nothing while it is collapsed.
+    fn draw_minimap(&self, map: &Map, world: &World, now: f64) {
+        // A collapsed minimap hides its canvas (`display: none`), which then
+        // has no width.
+        if self.minimap.client_width() == 0 {
+            return;
+        }
+        let wide = minimap::is_wide(self.canvas.client_width());
+        let key = (self.map_id.get(), wide);
+        let mut mini = self.mini.borrow_mut();
+        if mini.as_ref().is_none_or(|m| m.key != key) {
+            let layout = Minimap::new((map.width(), map.height()), self.in_room(), wide);
+            let Some((canvas, ctx)) = offscreen(layout.w as u32, layout.h as u32) else {
+                return;
+            };
+            layout.draw_base(&mut FramePaint::new(&ctx), map, &self.palette);
+            *mini = Some(MiniBase {
+                key,
+                layout,
+                canvas,
+            });
+        }
+        let Some(base) = mini.as_ref() else {
+            return;
+        };
+        let layout = base.layout;
+        let (w, h) = (layout.w as u32, layout.h as u32);
+        if self.minimap.width() != w || self.minimap.height() != h {
+            self.minimap.set_width(w);
+            self.minimap.set_height(h);
+        }
+        let Some(ctx) = context(&self.minimap) else {
+            return;
+        };
+        ctx.clear_rect(0.0, 0.0, w.into(), h.into());
+        let _ = ctx.draw_image_with_html_canvas_element(&base.canvas, 0.0, 0.0);
+        if self.forced_map.is_some() {
+            return;
+        }
+        let you = world.you();
+        let players = world.drawn(now);
+        let others = players
+            .iter()
+            .filter(|p| Some(p.id) != you)
+            .map(|p| (p.pos.x, p.pos.y));
+        let mine = world.your_pos(now).map(|p| (p.x, p.y));
+        layout.draw_dots(&mut FramePaint::new(&ctx), others, mine, &self.palette);
+    }
 }
 
-/// Lays the old top-down map on the isometric grid: a point `(u, v)` of the
+/// One unit is one world pixel, with the camera's corner at 0, 0.
+fn set_world_transform(ctx: &CanvasRenderingContext2d, cam: &Camera) {
+    let s = f64::from(cam.scale);
+    let _ = ctx.set_transform(s, 0.0, 0.0, s, f64::from(-cam.x) * s, f64::from(-cam.y) * s);
+}
+
+/// Lays the old top-down grid of the layer of life on the isometric ground: a point `(u, v)` of the
 /// 32-pixels-per-tile map goes to world `(u − v, (u + v) / 2)`, which puts
 /// each tile's square exactly on its 64 × 32 diamond (`iso::tile_to_screen`
 /// with `ORIGIN`), then the camera and the scale apply.
@@ -669,10 +973,16 @@ fn rounded_rect(ctx: &CanvasRenderingContext2d, x: f64, y: f64, w: f64, h: f64, 
     ctx.close_path();
 }
 
-/// Draws the plaza on `canvas` and redraws it whenever the window changes
-/// size. Returns the scene, so the network can hand it room messages.
-pub fn start(canvas: HtmlCanvasElement) -> Option<Rc<Scene>> {
-    let scene = Scene::new(canvas)?;
+/// Draws the scene on `canvas` and the minimap on `minimap`, and redraws
+/// them whenever the window changes size. `set_room` tells the HUD which
+/// room you are in. Returns the scene, so the network can hand it room
+/// messages.
+pub fn start(
+    canvas: HtmlCanvasElement,
+    minimap: HtmlCanvasElement,
+    set_room: WriteSignal<RoomKind>,
+) -> Option<Rc<Scene>> {
+    let scene = Scene::new(canvas, minimap, set_room)?;
     // Book ch. 15 (`Rc`): the resize handler, the frame callbacks and the
     // network all need the scene. `Rc` lets them share one value, freed
     // when the last owner goes.
@@ -796,31 +1106,24 @@ fn listen<E: JsCast>(target: &EventTarget, kind: &str, handler: impl Fn(E) + 'st
 
 #[cfg(test)]
 mod tests {
-    use lambdaria_shared::map::Tile;
-
+    use super::parse_map;
     use crate::render::paint::Recorder;
     use crate::render::palette::Palette;
-    use crate::render::tiles::{self, Neighbors, TILE_PX, TileKey};
+    use crate::render::solid::Pen;
+    use crate::render::tiles::{self, Floor};
 
-    /// The favicon: one plaza grass tile (look 0, nothing around it) as an
-    /// SVG, one `<rect>` per rectangle, drawn by the same code as the map.
+    /// The favicon: one plaza grass tile, its 64 × 32 diamond in a 64 × 64
+    /// square, as an SVG with one `<rect>` per rectangle, drawn by the same
+    /// code as the floor.
     fn grass_favicon_svg() -> String {
-        let key = TileKey {
-            tile: Tile::Grass,
-            floor: Tile::Grass,
-            variant: 0,
-            odd_col: false,
-            odd_row: false,
-            window: false,
-            near: Neighbors {
-                up: None,
-                down: None,
-                left: None,
-                right: None,
-            },
-        };
         let mut rec = Recorder::default();
-        tiles::draw(&mut rec, &key, &Palette::plaza());
+        let mut pen = Pen::new(&mut rec, (32, 16));
+        tiles::draw_floor(
+            &mut pen,
+            (0, 0),
+            Floor::Grass { flowers: false },
+            &Palette::plaza(),
+        );
         // Book ch. 13 (iterators): `map` turns each rectangle into a line of
         // SVG and `collect` joins them into one `String`.
         let rects: String = rec
@@ -838,7 +1141,7 @@ mod tests {
             })
             .collect();
         format!(
-            "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {TILE_PX} {TILE_PX}\" \
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\" \
              shape-rendering=\"crispEdges\">\n{rects}</svg>\n"
         )
     }
@@ -868,5 +1171,13 @@ mod tests {
             !svg.contains("rgba("),
             "the favicon has no see-through parts"
         );
+    }
+
+    #[test]
+    fn map_parameter_names_a_built_in_map() {
+        assert_eq!(parse_map("?map=study_room"), Some("study_room"));
+        assert_eq!(parse_map("?hour=22&map=plaza"), Some("plaza"));
+        assert_eq!(parse_map("?map=castle"), None);
+        assert_eq!(parse_map(""), None);
     }
 }

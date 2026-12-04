@@ -526,6 +526,11 @@ impl World {
         self.players.get(&id)
     }
 
+    /// Your own player's id; `None` before `Welcome`.
+    pub fn you(&self) -> Option<PlayerId> {
+        self.you
+    }
+
     /// Where this client's player is at `now_ms`, once known.
     pub fn your_pos(&self, now_ms: f64) -> Option<Point> {
         self.you

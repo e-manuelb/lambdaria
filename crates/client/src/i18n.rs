@@ -19,6 +19,10 @@ const KEYS: &[&str] = &[
     "status-connected",
     "status-disconnected",
     "status-must-reload",
+    "minimap-plaza",
+    "minimap-study-room",
+    "minimap-show",
+    "minimap-hide",
 ];
 
 /// Languages the game is translated into.
