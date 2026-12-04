@@ -1,0 +1,290 @@
++++
+title = "Greedy algorithms and NP-complete problems"
+npc = "Pantry Keeper Bocarra"
+hello = [
+  "At the tower's supper I always grab the biggest slice. No thinking.",
+  "Sometimes I get the whole banquet right. Sometimes not. Find out when.",
+]
+after = "Don't trust a greedy without proof. One counterexample knocks it down."
+
+[techniques.earliest-finish]
+name = "Earliest finish"
+desc = "To fit the most meetings into one room, sort by end time and take the next one that doesn't clash."
+
+[techniques.counterexample]
+name = "Small counterexample"
+desc = "One small case knocks down a greedy: coins 1, 3 and 4 with change of 6 give 4+1+1, but 3+3 is enough."
+
+[techniques.approximate]
+name = "Approximate, not perfect"
+desc = "On an NP-complete problem, use a fast heuristic and measure the distance from the optimum, instead of trying everything."
++++
+
+# Take the best now
+
+- A greedy picks, at each step, what looks best at that moment and never goes back; that is why it is fast.
+- With Brazilian real coins, greedy change gives the minimum; with 1, 3 and 4 it gives 4+1+1 for 6, and 3+3 was enough.
+- A small counterexample knocks down a greedy; when it fails, the safe answer is DP, in O(amount × coins).
+
+## ideia.md
+
+```md
+# Take the best now
+**Greedy**: at each step, the choice that looks best right now. It never goes back.
+It is the cashier giving change: always the largest coin that fits in what is left.
+That is why it is fast: one pass, without trying combinations.
+With Brazilian real coins, it gets it right. With coins of 1, 3 and 4, it gets change of 6 wrong.
+"Looks right" is not proof. **One small counterexample knocks down a greedy.**
+```
+
+```notes
+2 = "The book says: it picks the **local optimum** (the best for this step) hoping to reach the **global optimum** (the best answer of all)."
+```
+
+```panel
+kind = "table"
+title = "Same rule, two results"
+header = ["Coins", "Change", "Greedy", "Minimum"]
+rows = [
+  ["Real", "90", "50+25+10+5", "4 coins: right"],
+  ["1, 3 and 4", "6", "4+1+1", "3+3: wrong"],
+]
+```
+
+## Change.java
+
+```java
+import java.util.*;
+
+public class Change {
+    static List<Integer> greedy(int v, int[] coins) {
+        List<Integer> given = new ArrayList<>();
+        for (int c : coins) // largest to smallest
+            while (c <= v) { given.add(c); v -= c; }
+        return given;
+    }
+
+    // answer key: fewest[v] = fewest coins for v
+    static int minimum(int amount, int[] coins) {
+        int[] fewest = new int[amount + 1];
+        for (int v = 1; v <= amount; v++) {
+            fewest[v] = Integer.MAX_VALUE;
+            for (int c : coins)
+                if (c <= v) fewest[v] = Math.min(
+                    fewest[v], 1 + fewest[v - c]);
+        }
+        return fewest[amount];
+    }
+
+    static void test(int amount, int[] coins) {
+        System.out.println("change " + amount
+            + ": greedy " + greedy(amount, coins)
+            + ", minimum " + minimum(amount, coins));
+    }
+
+    public static void main(String[] args) {
+        test(90, new int[]{100, 50, 25, 10, 5, 1});
+        test(6, new int[]{4, 3, 1});
+    }
+}
+```
+
+```output
+change 90: greedy [50, 25, 10, 5], minimum 4
+change 6: greedy [4, 1, 1], minimum 2
+```
+
+```notes
+6 = "The coins must come from largest to smallest."
+17 = "This is **DP** (Dynamic Programming): each amount uses smaller answers. O(amount × coins). Details in the next master."
+31 = "The 4 coin looked great and left a remainder of 2, which only comes out as 1+1."
+```
+
+# The right rule and the proof
+
+- To fit the most meetings into one room, I sort by end time and take the next one that starts when the room is already free: O(n log n), because of the sort.
+- By start or by length, the same greedy fails: the long talk from 8:00 to 13:00 and the short meeting that clashes with two classes are the counterexamples.
+- I prove it with the exchange argument: in an optimal schedule, I swap the 1st meeting for the one that ends earliest without creating a clash, and repeat for the rest.
+
+## ideia.md
+
+```md
+# Earliest finish
+Problem: the most meetings in a room that holds only one at a time.
+Rule: sort by **end time** and take the next one that starts with the room free. Whoever ends first frees the room as soon as possible.
+**Greedy-choice property**: the choice made now always fits in some optimal answer.
+**Exchange argument**: X ends first; Y is the 1st of an optimal schedule. Swap Y for X.
+The schedule stays clash-free and the same size. Repeat for what is left after X.
+```
+
+```notes
+5 = "X ends before or together with Y, so it doesn't clash with anything that came after Y."
+```
+
+```panel
+kind = "table"
+title = "Other greedy rules"
+header = ["Rule", "Counterexample"]
+rows = [
+  ["starts earliest", "talk from 8:00 to 13:00: books 1 class instead of 4"],
+  ["shortest", "meeting from 10:30 to 11:30 clashes with 2 classes: books 2 instead of 3"],
+  ["ends earliest", "none: always optimal"],
+]
+```
+
+## armadilha.java
+
+{{quiz:c2-trap-1}}
+
+## Schedule.java
+
+```java
+import java.util.*;
+
+public class Schedule {
+    record Lesson(String name, int start, int end) {}
+
+    static int schedule(List<Lesson> lessons,
+            Comparator<Lesson> rule) {
+        var order = new ArrayList<>(lessons);
+        order.sort(rule);
+        int freeFrom = 0, n = 0;
+        for (Lesson a : order)
+            if (a.start() >= freeFrom) {
+                n++;
+                freeFrom = a.end();
+            }
+        return n;
+    }
+
+    static void test(String name,
+            List<Lesson> lessons) {
+        int byEnd = schedule(lessons,
+            Comparator.comparingInt(Lesson::end));
+        int byStart = schedule(lessons,
+            Comparator.comparingInt(Lesson::start));
+        int shortest = schedule(lessons,
+            Comparator.comparingInt(
+                a -> a.end() - a.start()));
+        System.out.println(name + ": end " + byEnd
+            + ", start " + byStart + ", shortest " + shortest);
+    }
+
+    // minutes since midnight: 8:00 = 480, 8:30 = 510
+    public static void main(String[] args) {
+        test("Trap 1", List.of(
+            new Lesson("Talk", 480, 780),
+            new Lesson("Chemistry", 510, 570),
+            new Lesson("Physics", 570, 630),
+            new Lesson("History", 630, 690),
+            new Lesson("Geography", 690, 750)));
+        test("Trap 2", List.of(
+            new Lesson("Biology", 480, 660),
+            new Lesson("Meeting", 630, 690),
+            new Lesson("Philosophy", 660, 840),
+            new Lesson("Writing", 840, 900)));
+    }
+}
+```
+
+```output
+Trap 1: end 4, start 1, shortest 4
+Trap 2: end 3, start 3, shortest 2
+```
+
+```notes
+12 = "Classes that only touch (one ends at 10:00, the other starts at 10:00) don't clash."
+21 = "The sort dominates: O(n log n). The loop after it is O(n)."
+```
+
+```panel
+kind = "text"
+title = "Another problem"
+lines = [
+  "The **minimum number of rooms** for all the meetings needs a heap of end times: it is on the monotonic stack and intervals page.",
+]
+```
+
+# Problems with no shortcut
+
+- Trying every group costs 2ⁿ and every order costs n!: 30 items already give more than 1 billion groups.
+- NP-complete means nobody knows an exact polynomial algorithm, and a fast one for one would solve all.
+- If the problem becomes set cover or the traveling salesman, I don't promise the optimum: I use a heuristic, a guaranteed approximation or a time-limited solver, and agree on "good enough" with whoever asked.
+
+## ideia.md
+
+```md
+# Problems with no shortcut
+Every group: each extra item **doubles** the count, 2ⁿ. Every order: **n!**.
+**Polynomial** (n, n², n³) runs. **Exponential** (2ⁿ, n!) explodes as the input grows.
+**NP** (Nondeterministic Polynomial)**-complete**: nobody knows an exact polynomial algorithm. They rewrite into one another: a fast one would give them all.
+Signs: "every combination of a set" or "the best order of a sequence".
+Disguises: smallest group that covers everything = radio stations. Shortest route through several stops = traveling salesman.
+```
+
+```notes
+4 = "NP is the class whose answer is quick to check. The interviewer wants no more theory than that."
+6 = "Dijkstra finds the path from A to B fast. Going through several stops is already the salesman."
+```
+
+```panel
+kind = "bars"
+title = "Groups (2ⁿ) against the greedy (n²)"
+caption = "The greedy grows as n²: the green bars don't even show."
+items = [
+  { label = "2ⁿ, n = 10", value = 1024.0, color = "erro", text = "≈ 1 thousand" },
+  { label = "2ⁿ, n = 20", value = 1048576.0, color = "erro", text = "≈ 1 million" },
+  { label = "2ⁿ, n = 30", value = 1073741824.0, color = "erro", text = "≈ 1 billion" },
+  { label = "n², n = 10", value = 100.0, color = "ok", text = "100" },
+  { label = "n², n = 20", value = 400.0, color = "ok", text = "400" },
+  { label = "n², n = 30", value = 900.0, color = "ok", text = "900" },
+]
+```
+
+```panel
+kind = "table"
+title = "The three ways out"
+header = ["Way out", "What it guarantees"]
+rows = [
+  ["heuristic", "nothing; usually does well (e.g. nearest neighbor)"],
+  ["approximation algorithm", "proof of \"at most X times worse than the optimum\""],
+  ["exact solver with a limit", "the optimum on a small instance, or the best by the time limit"],
+]
+```
+
+## incidente-combinacoes.log
+
+{{quiz:c3-incident-1}}
+
+# Deeper: what the interviewer digs into
+
+- The Kubernetes scheduler is greedy: it picks the best node for each pod at that instant, and the optimal fit for all of them would be NP-hard bin packing, which is why the cluster fragments.
+- Routes with 200 stops are vehicle routing, NP-hard: a greedy initial route (nearest neighbor), local search (2-opt) or a solver like OR-Tools with a time limit.
+- Without the optimum, I measure against a lower bound from a relaxation: 1,050 km against 1,000 km is at most a 5% gap; to the business, I propose an acceptable gap and a time budget.
+
+## incidente-pending.log
+
+{{quiz:c4-incident-1}}
+
+## rotas.md
+
+```md
+# 200 deliveries a day
+Several vehicles, capacity and time windows: **vehicle routing**, the salesman with more rules.
+Phase 1: **nearest neighbor**, O(n²). The result depends on the starting city.
+Phase 2: **2-opt**: undo two legs and reconnect them, reversing the middle. It removes the crossings.
+In production: an off-the-shelf solver with a time limit returns the best route so far.
+Measure: a **lower bound** from a relaxation gives the **gap**. Also compare with the manual plan: distance, windows met, driver hours.
+```
+
+```notes
+6 = "Relaxation: the same problem with some rule loosened. It is easy to solve and never worse than the real one."
+```
+
+```panel
+kind = "list"
+title = "A greedy that is optimal"
+items = [
+  "Rare, but it exists: gzip's Huffman codes always merge the two least frequent symbols, and there is a proof.",
+]
+```

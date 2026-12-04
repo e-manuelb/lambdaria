@@ -220,8 +220,11 @@ if the PT word has more than one meaning.
 | agregado | aggregate | DDD |
 | alucinação | hallucination | an LLM making things up |
 | alvo | target | |
+| amortizado | amortized | cost averaged over many operations, as in `ArrayList.add` |
+| antifraude | anti-fraud | `antifraud` as a log tag or service name |
 | aplicação | application | `app` where the PT says `app` |
 | aquecimento | warm-up | the JIT warm-up before traffic |
+| aresta | edge | graphs |
 | árvore | tree | |
 | assinatura | signature | a cryptographic or method signature; a plan subscription is `subscription`; a Reactor subscription is `subscription` |
 | auditoria | audit |  |
@@ -240,12 +243,16 @@ if the PT word has more than one meaning.
 | campo | field | |
 | capacidade | capacity | |
 | carga | load | `teste de carga` is `load test` |
+| caso recursivo | recursive case | recursion |
+| caso-base | base case | recursion |
 | centavo | cent | `amount in cents` for a value stored in cents |
 | CEP | ZIP code | Brazil's postal code; `zip` in code |
 | certificado | certificate | TLS |
 | chamada | call | |
+| chamada de cauda | tail call | recursion |
 | chave | key | |
 | chave de idempotência | idempotency key | |
+| chute | guess | one probe of a binary search |
 | ciclo | cycle | |
 | classe | class | |
 | cliente | client | the software side; a person who buys is `customer` |
@@ -264,9 +271,11 @@ if the PT word has more than one meaning.
 | contador | counter | |
 | contêiner | container | |
 | contexto de persistência | persistence context | JPA |
+| contraexemplo | counterexample |  |
 | contrato | contract | |
 | conversor | converter | |
 | cópia | copy | |
+| corrida | run | a sorted run of an external sort |
 | cota | quota | |
 | cotação | quote | a price or freight quote |
 | CPF | CPF | Brazil's individual taxpayer ID; explain it once in EN where it first appears |
@@ -286,6 +295,7 @@ if the PT word has more than one meaning.
 | em massa | bulk | |
 | embrulhar | wrap | an exception inside another, keeping the cause |
 | emissor | issuer | a token issuer (OAuth2, JWT); the card issuer (the customer's bank) in Fintech |
+| encadeamento | chaining | hash table collisions kept in a list per slot |
 | endereço | address | |
 | entidade | entity | |
 | entrada | input | `entry` for an item in a log, map or ledger |
@@ -295,14 +305,17 @@ if the PT word has more than one meaning.
 | escrita | write | `writes` in the plural |
 | espera | wait | |
 | estado | state | |
+| estável | stable | `ordenação estável` is a `stable sort` |
 | estoque | inventory | the system or service (`InventoryService`); `stock` for the quantity on hand (`insufficient stock`) |
 | estorno | reversal | Fintech: `reversal entry`; a card dispute is `chargeback` |
 | estouro | overflow | |
 | evento | event | |
 | exceção | exception | |
 | extrato | statement | a bank statement |
+| faixa | bracket | a price or weight tier looked up by range; a numeric range is `range` |
 | falha | failure | `fault` only in `fault tolerance` |
 | fatia | slice | a Spring test slice (`@WebMvcTest`, `@DataJpaTest`) |
+| fator de carga | load factor | hash tables |
 | fatura | invoice |  |
 | fila | queue | |
 | fila limitada, fila sem limite | bounded queue, unbounded queue | |
@@ -319,6 +332,7 @@ if the PT word has more than one meaning.
 | gaveta | slot | a hash table slot; literal `drawer` only in NPC lines |
 | geração jovem, geração velha | young generation, old generation | GC |
 | gerenciado, desanexado | managed, detached | JPA entity states |
+| guloso | greedy | greedy algorithms |
 | histórico | history | |
 | homologação | staging | the pre-production environment |
 | horário de verão | daylight saving time |  |
@@ -327,8 +341,10 @@ if the PT word has more than one meaning.
 | índice | index | |
 | inicialização preguiçosa | lazy initialization | |
 | instância | instance | |
+| intercalar | merge | merge sort's merge step |
 | interpretador | interpreter |  |
 | intervalo | range | a time interval is `interval` |
+| invariante | invariant |  |
 | janela | window | `janela de contexto` is an LLM's `context window` |
 | juros | interest | |
 | laço | loop | |
@@ -336,16 +352,20 @@ if the PT word has more than one meaning.
 | latência | latency | |
 | leitura | read | `reads` in the plural |
 | limite | limit | `threshold` for an alert or similarity limit |
+| limite inferior | lower bound |  |
 | linha | line | `row` for a table or database row |
 | linha digitável | digitable line | the typed number of a boleto |
 | liquidação | settlement | Fintech: the acquirer paying the merchant |
 | lista | list | |
+| lista de adjacência | adjacency list | graphs |
+| lista negra | blocklist |  |
 | livro-razão | ledger | |
 | lojista | merchant | Fintech: the store that receives the payment |
 | lote | batch | |
 | mapa | map | |
 | máquina | machine | `máquina de estados` is `state machine` |
 | média | average | `mean` only next to `median` |
+| memoização | memoization |  |
 | memória | memory | |
 | mensagem | message | |
 | mensagem envenenada | poison message | a message that fails on every delivery |
@@ -356,11 +376,14 @@ if the PT word has more than one meaning.
 | módulo | module | |
 | mundo fechado | closed world | GraalVM native image |
 | nível | level | |
+| nó | node | a list, tree or graph node |
 | norma | standard | a specification such as Jakarta EE |
 | nosso número | nosso número | a boleto's reference number; explain it once in EN where it first appears |
+| NP-difícil, NP-completo | NP-hard, NP-complete |  |
 | objeto | object | |
 | operação | operation | |
 | ordem | order | sort order; `ordem de grandeza` is `order of magnitude` |
+| ordenação topológica | topological sort |  |
 | origem | origin | |
 | pacote | package | a network packet is `packet` |
 | padrão | default | a design pattern is `pattern` |
@@ -375,12 +398,17 @@ if the PT word has more than one meaning.
 | perfil | profile | |
 | pico | peak | |
 | pilha | stack | |
+| pior caso, caso médio | worst case, average case |  |
 | piso | floor | the heap floor (`-Xms`) |
+| pivô | pivot | quicksort |
+| planejador | planner | the database query planner |
 | plano | plan | |
 | plantão | on call | incident titles `Plantão · ...` become `On Call · ...` |
+| ponteiro | pointer | `dois ponteiros` is `two pointers` |
 | porta | port | a network port; a building's door is `door` |
 | prazo | deadline | `estimate` when it is a project estimate |
 | produtor | producer | |
+| programação dinâmica | dynamic programming |  |
 | projeção | projection | a balance or view computed from the journal |
 | propriedade | property | |
 | protocolo | protocol | |
@@ -394,6 +422,7 @@ if the PT word has more than one meaning.
 | rede | network | |
 | registro | record | `registry` for a service or publication registry |
 | regra | rule | |
+| relaxar | relax | Dijkstra: lowering a node's known cost |
 | relógio | clock | |
 | remoção | eviction | Eureka evicting an instance; see `despejo` |
 | repasse | payout | Fintech: the money sent on to the merchant |
@@ -413,6 +442,7 @@ if the PT word has more than one meaning.
 | servidor | server | |
 | serviço | service | |
 | sessão | session | |
+| seta | arrow | the lessons' picture of a pointer; the technical term is `pointer` |
 | sobrecarga | overload | Java method overloading is `overloading` |
 | sobrescrever, sobrescrita | override, overriding | Java method overriding; overloading is `sobrecarga` |
 | subida | startup | an application starting up |
@@ -428,6 +458,7 @@ if the PT word has more than one meaning.
 | transação | transaction | |
 | trava | lock | |
 | trecho | chunk | RAG: a piece of a document that is indexed and retrieved; a piece of code or text is a `snippet` |
+| troco | change | money given back; the coin-change problem |
 | usuário | user | |
 | valor | value | an amount of money is `amount` |
 | variável de ambiente | environment variable | |
@@ -435,6 +466,7 @@ if the PT word has more than one meaning.
 | vazão | throughput | |
 | vencimento | due date |  |
 | versão | version | |
+| vizinho | neighbor | graphs; `vizinho mais próximo` is `nearest neighbor` |
 
 ## Terms that stay in English
 

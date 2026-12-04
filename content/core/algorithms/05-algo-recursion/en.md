@@ -1,0 +1,329 @@
++++
+title = "Recursion and the call stack"
+npc = "Mage Eco"
+hello = [
+  "Echo... echo... On this spiral staircase, each step calls the one below.",
+  "But every echo ends somewhere. Forget that, and the tower brings you down.",
+]
+after = "Remember: say when to stop, and get closer with every call. The rest is echo."
+
+[techniques.base-case]
+name = "Base case and a smaller problem"
+desc = "Every recursion needs a point to stop and a call that gets closer to it."
+
+[techniques.explicit-stack]
+name = "Explicit stack on the heap"
+desc = "Recursion that goes too deep becomes a loop with ArrayDeque, which lives on the heap and doesn't overflow the thread's stack."
+
+[techniques.memoized-fib]
+name = "Write the answers down"
+desc = "Plain Fibonacci redoes work, about 1.6ⁿ calls; writing down each fib(k) makes it O(n)."
++++
+
+# When to stop and what shrinks
+
+- Every recursion has a base case, which answers directly, and a recursive case, which calls itself with a smaller input. If the input doesn't shrink, it never reaches the base case.
+- Each call pushes a frame onto the thread's stack: parameters, local variables and return address. Only the top works; the ones below wait, paused.
+- When the top returns, its frame leaves and the caller continues from the line where it stopped. That's why the answers go down the stack.
+
+## ideia.md
+
+```md
+# A smaller version of the same problem
+- **Base case**: the input is so simple that the answer comes out directly, without calling anyone.
+- **Recursive case**: the function calls itself with a **smaller** input, closer to the base case.
+- Each call gets a **frame** on the thread's stack: parameters, local variables and return address.
+- **Only the top works.** The frames below wait, paused.
+```
+
+```notes
+4 = "The return address is the exact line in the caller where execution continues."
+```
+
+```panel
+kind = "flow"
+title = "fact(3) on the stack"
+caption = "The way in pushes, the way back multiplies."
+steps = [
+  "push fact(3)",
+  "push fact(2)",
+  "push fact(1)",
+  "pop fact(1) = 1",
+  "pop fact(2) = 2 × 1",
+  "pop fact(3) = 3 × 2 = 6",
+]
+```
+
+## CallStack.java
+
+```java
+public class CallStack {
+    static int fact(int x, String indent) {
+        System.out.println(indent + "push fact("
+            + x + ")");
+        int r = (x == 1) ? 1
+            : x * fact(x - 1, indent + "  ");
+        System.out.println(indent + "pop  fact(" + x
+            + ") = " + r);
+        return r;
+    }
+
+    public static void main(String[] args) {
+        fact(3, "");
+    }
+}
+```
+
+```output
+push fact(3)
+  push fact(2)
+    push fact(1)
+    pop  fact(1) = 1
+  pop  fact(2) = 2
+pop  fact(3) = 6
+```
+
+```notes
+5 = "Base case: answers without calling anyone."
+6 = "fact(3) pauses here: the `x *` only runs when fact(2) returns."
+```
+
+## armadilha.java
+
+{{quiz:c1-trap-1}}
+
+# The stack has a bottom
+
+- Each thread's stack has a fixed size (-Xss, usually 1 MB). Too many frames give StackOverflowError, an Error, not an Exception.
+- Java doesn't eliminate tail calls. Use recursion only with small, bounded depth; a long list or a degenerate tree calls for a loop.
+- Recursion is a stack the JVM looks after. With ArrayDeque, I look after it, on the heap, which is much bigger.
+- A trace repeating the same cycle is recursion with no base case. In Spring: Jackson serializing a bidirectional entity; return a DTO.
+
+## ideia.md
+
+```md
+# The stack has a bottom
+- Each thread has its own stack, of fixed size: `-Xss`, usually 1 MB on 64-bit Linux.
+- Filled up: **StackOverflowError**. It's an `Error`, not an `Exception`.
+- An infinite loop doesn't fill the stack: it always uses the same frame.
+- The JVM (Java Virtual Machine) doesn't eliminate tail calls: each level is a frame.
+- The **stack trace** is the stack printed out, top first.
+```
+
+```panel
+kind = "table"
+title = "Recursion or loop?"
+header = ["Input", "Depth", "Choice"]
+rows = [
+  ["balanced tree", "log n", "recursion"],
+  ["list or degenerate tree", "n", "loop with `ArrayDeque`"],
+  ["nested JSON (JavaScript Object Notation) from a third party", "unbounded", "loop"],
+]
+```
+
+## incidente-json.log
+
+{{quiz:c2-incident-1}}
+
+## NestedSum.java
+
+```java
+import java.util.*;
+
+public class NestedSum {
+    static long recursive(List<?> list) {
+        long total = 0;
+        for (Object e : list) {
+            if (e instanceof Integer n) total += n;
+            else total += recursive((List<?>) e);
+        }
+        return total;
+    }
+
+    static long explicit(List<?> root) {
+        var pending = new ArrayDeque<Object>();
+        pending.push(root);
+        long total = 0;
+        while (!pending.isEmpty()) {
+            Object e = pending.pop();
+            if (e instanceof Integer n) total += n;
+            else ((List<?>) e)
+                .forEach(pending::push);
+        }
+        return total;
+    }
+
+    public static void main(String[] args) {
+        // [1, [1, [1, ...]]] with 100,000 levels
+        List<Object> root = new ArrayList<>();
+        List<Object> current = root;
+        for (int i = 0; i < 100_000; i++) {
+            var child = new ArrayList<Object>();
+            current.add(1);
+            current.add(child);
+            current = child;
+        }
+        try {
+            System.out.println("recursive: "
+                + recursive(root));
+        } catch (StackOverflowError e) {
+            System.out.println(
+                "recursive: StackOverflowError");
+        }
+        System.out.println("explicit stack: "
+            + explicit(root));
+    }
+}
+```
+
+```output
+recursive: StackOverflowError
+explicit stack: 100000
+```
+
+```notes
+18 = "The same role as the call stack's pop, only on the heap."
+27 = "Don't print the list: ArrayList's toString is recursive too."
+39 = "Only for the demo: in production you don't catch an Error."
+```
+
+# Fibonacci: the cost is time, not stack
+
+- fib(n) = fib(n-1) + fib(n-2) calls twice per call and redoes the same work: exponential time, close to O(2ⁿ).
+- Fibonacci's stack never goes past n frames. The problem is time, not memory.
+- Memoization cures it without leaving recursion: I write down each fib(k) in an array or HashMap the 1st time and read it the next times. Time drops to O(n).
+
+## ideia.md
+
+```md
+# Two calls per call
+- **fib(n) = fib(n-1) + fib(n-2)**, with fib(0) = 0 and fib(1) = 1.
+- Each call fires two more, and nobody writes anything down.
+- fib(5) computes fib(3) twice and fib(2) three times.
+- **The stack grows up to n; the calls explode.**
+```
+
+```panel
+kind = "bars"
+title = "Calls to compute fib(n)"
+caption = "Every 10 more multiplies the plain one by ~123. Memoization adds 20."
+items = [
+  { label = "plain, n = 10", value = 177.0, color = "erro", text = "177" },
+  { label = "plain, n = 20", value = 21891.0, color = "erro", text = "21,891" },
+  { label = "plain, n = 30", value = 2692537.0, color = "erro", text = "2,692,537" },
+  { label = "memo, n = 10", value = 19.0, color = "ok", text = "19" },
+  { label = "memo, n = 20", value = 39.0, color = "ok", text = "39" },
+  { label = "memo, n = 30", value = 59.0, color = "ok", text = "59" },
+]
+```
+
+## Fibonacci.java
+
+```java
+import java.util.HashMap;
+
+public class Fibonacci {
+    static long calls = 0;
+
+    static long fib(int n) {
+        calls++;
+        if (n < 2) return n;      // base case
+        return fib(n - 1) + fib(n - 2);
+    }
+
+    static long fibWithLoop(int n) {
+        long a = 0, b = 1;
+        for (int round = 0; round < n; round++) {
+            long next = a + b;
+            a = b;
+            b = next;
+        }
+        return a;
+    }
+
+    static HashMap<Integer, Long> notebook =
+        new HashMap<>();
+
+    static long fibMemo(int n) {
+        calls++;
+        if (n < 2) return n;
+        if (notebook.containsKey(n)) {
+            return notebook.get(n);
+        }
+        long answer =
+            fibMemo(n - 1) + fibMemo(n - 2);
+        notebook.put(n, answer);
+        return answer;
+    }
+
+    public static void main(String[] args) {
+        System.out.println(
+            " n |   answer |   plain | memo | loop");
+        for (int n : new int[] {10, 20, 30}) {
+            calls = 0;
+            long r = fib(n);
+            long plain = calls;
+            calls = 0;
+            notebook.clear();
+            fibMemo(n);
+            System.out.printf(
+                "%2d | %8d | %7d | %4d | %d%n",
+                n, r, plain, calls, n);
+        }
+        System.out.println("fibWithLoop(90) = "
+            + fibWithLoop(90));
+    }
+}
+```
+
+```output
+ n |   answer |   plain | memo | loop
+10 |       55 |     177 |   19 | 10
+20 |     6765 |   21891 |   39 | 20
+30 |   832040 | 2692537 |   59 | 30
+fibWithLoop(90) = 2880067194370816120
+```
+
+```notes
+6 = "`long`: fib(47) no longer fits in an int."
+9 = "Two calls: the tree doubles at each level."
+28 = "Already computed? Just read it: each fib(k) is computed once."
+```
+
+# Deeper: what the interviewer digs into
+
+- Naive Fibonacci makes 2·fib(n+1) − 1 calls, close to 1.6ⁿ, the golden ratio: fib(50) goes past 40 billion.
+- The dynamic programming ladder: plain recursive, memoization (top-down), table (bottom-up) and two variables, with O(1) memory and no stack.
+- A tail call is when calling itself is the last thing the function does. The JVM doesn't eliminate it; Kotlin with `tailrec` and Scala with `@tailrec` turn it into a loop in the compiler.
+- Mutual recursion overflows too: Lombok's @Data or @ToString on a bidirectional entity give StackOverflowError outside Jackson.
+
+## ideia.md
+
+```md
+# The exact count and the tail
+- There are **2·fib(n+1) − 1** calls: they grow like Fibonacci itself, ~1.618 per step, the golden ratio.
+- 1.618¹⁰ ≈ 123: that's the jump from 21,891 to 2,692,537 calls.
+- **Tail call**: calling itself is the last thing the function does.
+- `return x * fact(x - 1)` is not a tail call: the `x *` runs afterwards. The tail one carries an accumulator: `fact(x - 1, acc * x)`.
+```
+
+```notes
+4 = "The JVM doesn't eliminate it, to keep the stack trace complete. Kotlin and Scala rewrite it as a loop in the compiler."
+```
+
+```panel
+kind = "table"
+title = "The dynamic programming ladder"
+caption = "Chapter 3's fibWithLoop is already the last step."
+header = ["Version", "Time", "Memory"]
+rows = [
+  ["plain recursive", "≈ 1.6ⁿ", "stack O(n)"],
+  ["memoization (top-down)", "O(n)", "O(n): cache and stack"],
+  ["table (bottom-up)", "O(n)", "O(n), no stack"],
+  ["two variables", "O(n)", "O(1)"],
+]
+```
+
+## incidente-lombok.log
+
+{{quiz:c4-incident-1}}
