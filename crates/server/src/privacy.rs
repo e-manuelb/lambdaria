@@ -108,8 +108,9 @@ pub(crate) struct Export {
     pub blocks: Vec<BlockRow>,
     pub messages: Vec<MessageRow>,
     pub reports_filed: Vec<ReportRow>,
-    /// The account's own messages as copied into a report's context
-    /// (kept until that report's 30-day purge).
+    /// The account's own messages as copied into the context of a report
+    /// it filed (kept until that report's 30-day purge), each with the id
+    /// of its report in `reports_filed`.
     pub report_context_lines: Vec<ContextLine>,
 }
 
@@ -183,8 +184,13 @@ pub(crate) struct ReportRow {
     created_at: String,
 }
 
+/// One of the account's own lines in the context copy of a report it
+/// filed. Its lines in reports *about* it stay out: they would show that
+/// it was reported.
 #[derive(Debug, Serialize, sqlx::FromRow)]
 pub(crate) struct ContextLine {
+    /// The report in `reports_filed` this line was copied into.
+    report_id: i64,
     message_id: i64,
     text: String,
     sent_at: String,
@@ -301,8 +307,12 @@ pub(crate) async fn export(pool: &PgPool, account: i64) -> Result<Option<Export>
         .await?,
         report_context_lines: rows(
             &mut tx,
-            "SELECT message_id, text, to_char(sent_at AT TIME ZONE 'UTC', $2) AS sent_at
-             FROM report_messages WHERE account_id = $1 ORDER BY report_id, message_id",
+            "SELECT lines.report_id, lines.message_id, lines.text,
+                    to_char(lines.sent_at AT TIME ZONE 'UTC', $2) AS sent_at
+             FROM report_messages AS lines
+             JOIN reports ON reports.id = lines.report_id
+             WHERE reports.reporter_id = $1 AND lines.account_id = $1
+             ORDER BY lines.report_id, lines.message_id",
             account,
         )
         .await?,
