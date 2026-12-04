@@ -56,18 +56,33 @@ impl Dir {
 /// eight directions (spec 6.4). Two keys held together give a diagonal.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Heading {
+    // Book ch. 7 (pub visibility): the fields are private, so code outside
+    // this module can only get a `Heading` from `Heading::new`, and never
+    // the zero heading `(0, 0)`, which points nowhere.
     /// -1 is left, 1 is right.
-    pub dx: i8,
+    dx: i8,
     /// -1 is up, 1 is down.
-    pub dy: i8,
+    dy: i8,
 }
 
 impl Heading {
+    /// The heading `dx` and `dy` tiles away, each -1, 0 or 1; `None` for
+    /// `(0, 0)` or anything farther than one tile.
+    // Book ch. 5 (structs): with private fields, a constructor function is
+    // the one way in, so it can refuse values the type must never hold.
+    pub fn new(dx: i8, dy: i8) -> Option<Heading> {
+        let unit = -1..=1;
+        (unit.contains(&dx) && unit.contains(&dy) && (dx, dy) != (0, 0))
+            .then_some(Heading { dx, dy })
+    }
+
     /// The neighbouring tile this way, or `None` past the top or left edge
     /// (the map check catches the other two edges).
     pub fn next(self, from: TilePos) -> Option<TilePos> {
-        // `checked_add_signed` adds a signed offset to an unsigned number,
-        // and gives `None` instead of going below 0 or past `u16::MAX`.
+        // Book ch. 3 (integer overflow): plain `+` on a `u16` would panic
+        // in a debug build (and wrap in release) below 0 or past
+        // `u16::MAX`. `checked_add_signed` adds a signed offset and gives
+        // `None` instead, which `?` passes on.
         Some(TilePos {
             x: from.x.checked_add_signed(i16::from(self.dx))?,
             y: from.y.checked_add_signed(i16::from(self.dy))?,
@@ -218,7 +233,7 @@ impl Keys {
         let held = |d: Dir| i8::from(self.held.contains(&d));
         let dx = held(Dir::Right) - held(Dir::Left);
         let dy = held(Dir::Down) - held(Dir::Up);
-        (dx != 0 || dy != 0).then_some(Heading { dx, dy })
+        Heading::new(dx, dy)
     }
 
     // Only the tests ask now: the scene draws every frame anyway (Task 8).
@@ -615,10 +630,28 @@ mod tests {
         );
     }
 
+    // Book ch. 11 (test organization): `tests` is a child module of
+    // `input`, and a child sees its parent's private items, so these
+    // constants may use the private fields directly.
     const UP: Heading = Heading { dx: 0, dy: -1 };
     const LEFT: Heading = Heading { dx: -1, dy: 0 };
     const RIGHT: Heading = Heading { dx: 1, dy: 0 };
     const DOWN: Heading = Heading { dx: 0, dy: 1 };
+
+    #[test]
+    fn a_heading_is_one_of_the_eight_directions() {
+        assert_eq!(Heading::new(0, 0), None, "the zero heading points nowhere");
+        assert_eq!(Heading::new(2, 0), None);
+        assert_eq!(Heading::new(0, -2), None);
+        assert_eq!(Heading::new(i8::MIN, 1), None);
+        assert_eq!(Heading::new(0, -1), Some(UP));
+        assert_eq!(Heading::new(1, 0), Some(RIGHT));
+        // All eight directions, and nothing else, out of the 3 x 3 grid.
+        let all: Vec<Heading> = (-1..=1)
+            .flat_map(|dx| (-1..=1).filter_map(move |dy| Heading::new(dx, dy)))
+            .collect();
+        assert_eq!(all.len(), 8);
+    }
 
     #[test]
     fn step_into_wall_is_not_sent() {
@@ -647,7 +680,7 @@ mod tests {
         // A second key joins in on the next beat, as a diagonal; releasing
         // it goes back to the first.
         keys.press(Dir::Left, false, 1300.0);
-        let up_left = Heading { dx: -1, dy: -1 };
+        let up_left = Heading::new(-1, -1).unwrap();
         assert_eq!(keys.due(1500.0, 1500.0), Some((up_left, 1500.0)));
         keys.release(Dir::Left);
         assert_eq!(keys.due(1750.0, 1750.0), Some((UP, 1750.0)));
@@ -658,7 +691,7 @@ mod tests {
 
     #[test]
     fn two_keys_map_to_diagonal() {
-        let up_right = Heading { dx: 1, dy: -1 };
+        let up_right = Heading::new(1, -1).unwrap();
         let mut keys = Keys::default();
         keys.press(Dir::Up, false, 0.0);
         keys.press(Dir::Right, false, 10.0);
@@ -686,7 +719,7 @@ mod tests {
         }
         // Releasing one key of a diagonal keeps walking the other way.
         keys.release(Dir::Up);
-        assert_eq!(keys.heading(), Some(Heading { dx: 1, dy: 0 }));
+        assert_eq!(keys.heading(), Some(RIGHT));
         assert_eq!(
             keys.due(250.0, f64::NEG_INFINITY).map(|d| d.0),
             keys.heading()
@@ -696,7 +729,7 @@ mod tests {
         assert_eq!(plan_step(map, SPAWN, up_right), KeyStep::Send(tile(20, 13)));
         // ...but one past the corner of the bench at (13, 12) is not, and
         // there is no sliding along it: only a turn to face that way.
-        let down_right = Heading { dx: 1, dy: 1 };
+        let down_right = Heading::new(1, 1).unwrap();
         assert_eq!(
             plan_step(map, tile(12, 12), down_right),
             KeyStep::Face(Facing::DownRight)
@@ -713,12 +746,12 @@ mod tests {
         assert!(keys.any_held());
         // A third key walks its own way; the cancelled pair adds nothing.
         keys.press(Dir::Up, false, 10.0);
-        assert_eq!(keys.heading(), Some(Heading { dx: 0, dy: -1 }));
+        assert_eq!(keys.heading(), Some(UP));
         keys.press(Dir::Down, false, 20.0);
         assert_eq!(keys.heading(), None, "all four cancel out");
         // Letting go of one side walks the other.
         keys.release(Dir::Left);
-        assert_eq!(keys.heading(), Some(Heading { dx: 1, dy: 0 }));
+        assert_eq!(keys.heading(), Some(RIGHT));
     }
 
     #[test]
@@ -790,7 +823,7 @@ mod tests {
         assert!(!keys.stalled_at(tile(12, 13)), "somewhere else");
         keys.press(Dir::Up, false, 10.0);
         assert!(!keys.stalled_at(wall_side), "another key");
-        keys.stall(Heading { dx: 1, dy: -1 }, wall_side);
+        keys.stall(Heading::new(1, -1).unwrap(), wall_side);
         keys.clear();
         assert!(!keys.stalled_at(wall_side), "nothing held");
     }
