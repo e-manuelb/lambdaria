@@ -1,0 +1,397 @@
++++
+title = "Arrays and linked lists"
+npc = "Master Gaveteiro"
+hello = [
+  "Every drawer on this floor has a number. I know where each one is.",
+  "Some keep everything side by side. Others scatter it and leave arrows. Both have a price.",
+]
+after = "Reading is for the array. Inserting without pushing anyone is for the arrows. Choose well."
+
+[techniques.adjacent-slots]
+name = "Adjacent slots"
+desc = "An array reads any position in O(1), but inserting at the start shifts every item: O(n)."
+
+[techniques.follow-pointers]
+name = "Follow the arrows"
+desc = "In a linked list, going to position i costs i hops; walk it by following the arrow, not by reading by index."
+
+[techniques.tortoise-and-hare]
+name = "Tortoise and hare"
+desc = "One pointer moves 1 node, the other moves 2: finds the middle and detects a cycle with no extra memory."
++++
+
+# Side by side or with arrows
+
+- In an array, item i sits at base + i × item size: a single calculation, so reading any position is O(1).
+- In a linked list each node only knows the next one: reaching position i costs i hops, O(n).
+- Adding at the start: the array shifts everyone, O(n); the list changes one arrow, O(1). But only with the node in hand.
+- Binary search needs to jump straight to the middle, so it only works well on an array.
+
+## ideia.md
+
+```md
+# Side by side or with arrows
+- **Array**: items in adjacent slots, all the same size.
+- Item i sits at `address = base + i × size`: one calculation, **O(1)** to read any position.
+- **Linked list**: each **node** holds the item and an arrow, the address of the next one.
+- To reach position i, I follow i arrows: **O(n)**.
+- Adding at the start: the array shifts everyone, O(n). The list changes one arrow, O(1).
+```
+
+```notes
+3 = "All items are the same size; that's why an array has a single type."
+5 = "In Java, the linked list is `LinkedList`: each `get(i)` starts from one end and follows the arrows up to i."
+6 = "O(1) to insert only holds with the node in hand; finding the spot still costs the hops."
+```
+
+```panel
+kind = "table"
+title = "What each task costs"
+caption = "In the middle, the list is O(n) too: it pays to get there."
+header = ["Task", "Array", "List"]
+rows = [
+  ["read position i", "O(1)", "O(n)"],
+  ["insert at the start", "O(n)", "O(1)"],
+  ["insert in the middle", "O(n)", "O(n)"],
+  ["insert at the end", "O(1) if there's room", "O(1) with a tail pointer"],
+  ["binary search", "O(log n)", "doesn't work"],
+]
+```
+
+## Slots.java
+
+```java
+public class Slots {
+    static class Node {
+        String item; Node next;
+        Node(String item, Node next) {
+            this.item = item; this.next = next;
+        }
+    }
+
+    public static void main(String[] args) {
+        // array: inserting at the start shifts everyone
+        String[] arr = {"coffee", "bread", "eggs", null};
+        int shifts = 0;
+        for (int i = 2; i >= 0; i--) {
+            arr[i + 1] = arr[i];
+            shifts++;
+        }
+        arr[0] = "milk";
+        System.out.println("array: " + shifts
+            + " shifts, arr[2] = " + arr[2]);
+
+        // list: inserting at the start changes 1 arrow
+        Node head = new Node("coffee",
+            new Node("bread", new Node("eggs", null)));
+        head = new Node("milk", head);
+
+        // read position 2: follow the arrows
+        Node current = head;
+        int hops = 0;
+        for (int i = 0; i < 2; i++) {
+            current = current.next;
+            hops++;
+        }
+        System.out.println("list: 1 arrow, "
+            + hops + " hops to " + current.item);
+    }
+}
+```
+
+```output
+array: 3 shifts, arr[2] = bread
+list: 1 arrow, 2 hops to bread
+```
+
+```notes
+13 = "Back to front, or an item overwrites its neighbor."
+24 = "The new node points to the old first one: nobody moves."
+```
+
+## armadilha.java
+
+{{quiz:c1-trap-1}}
+
+# Inside the ArrayList
+
+- A full ArrayList grows ~1.5 times and copies everything; since growth is geometric, add at the end is amortized O(1).
+- Growing by 10 at a time would make it O(n) per add; if you know the size, new ArrayList<>(n) avoids the copies.
+- remove(0) on an ArrayList shifts everyone: a queue on it becomes O(n²). Queue and stack in Java is ArrayDeque, O(1) at both ends.
+- Day to day, ArrayList or ArrayDeque: with Big O tied, the array wins on the cache.
+
+## ideia.md
+
+```md
+# Inside the ArrayList
+- An **array** and two numbers: size (items) and capacity (slots).
+- Full? An array **~1.5×** bigger and a copy of everything: O(n), rarer each time.
+- Spread over the adds: **amortized O(1)**.
+- Know how many items are coming? `new ArrayList<>(n)` and no copies at all.
+- `add(0, x)` and `remove(0)` shift everyone: a queue on an ArrayList becomes O(n²).
+- **ArrayDeque**: a round table. Head and tail move, nobody gets up. O(1) at both ends.
+```
+
+```notes
+7 = "The CPU (Central Processing Unit) fetches 64 bytes at a time: the array uses the whole block, the list jumps to a new address at every node."
+```
+
+```panel
+kind = "flow"
+title = "ArrayDeque: the array that wraps around"
+caption = "Nobody gets shifted: only the two indexes move."
+steps = [
+  "`addLast(x)`",
+  "`pollFirst()`",
+  "went past the end of the array",
+  "full",
+]
+```
+
+## Growth.java
+
+```java
+import java.util.Locale;
+
+public class Growth {
+    static final int N = 1_000_000;
+
+    // how many copies until N items fit
+    static long copies(int cap, boolean geometric) {
+        long copies = 0;
+        while (cap < N) {
+            copies += cap; // full: copy everything
+            cap = geometric
+                ? cap + (cap >> 1)
+                : cap + 10;
+        }
+        return copies;
+    }
+
+    public static void main(String[] args) {
+        var us = Locale.of("en", "US");
+        long g = copies(10, true);
+        System.out.println(String.format(us,
+            "geometric: %,d copies (%.1f per add)",
+            g, (double) g / N));
+        long d = copies(10, false);
+        System.out.println(String.format(us,
+            "10 at a time: %,d copies (%,d per add)",
+            d, d / N));
+        System.out.println("pre-sized: "
+            + copies(N, true) + " copies");
+    }
+}
+```
+
+```output
+geometric: 2,430,972 copies (2.4 per add)
+10 at a time: 49,999,500,000 copies (49,999 per add)
+pre-sized: 0 copies
+```
+
+```notes
+12 = "The JDK (Java Development Kit) rule: add half the capacity. It grows 50%."
+13 = "Each copy is bigger than the last: the sum becomes n²/20."
+```
+
+```panel
+kind = "table"
+title = "1,000,000 adds at the end"
+caption = "Geometric: a few times n. Arithmetic: n²/20."
+header = ["Growth", "Copies", "Per add"]
+rows = [
+  ["1.5× (the JDK's)", "~2.4 million", "2.4"],
+  ["10 at a time", "~50 billion", "~50 thousand"],
+  ["`new ArrayList<>(1_000_000)`", "0", "0"],
+]
+```
+
+## incidente-fila.log
+
+{{quiz:c2-incident-1}}
+
+# Moving the arrows
+
+- Reversing a list is one pass with three references: I save the next one, turn the arrow back to the previous one and move both forward. O(n) time, O(1) memory.
+- Two pointers, one moves 1 node and the other 2: when the fast one reaches the end, the slow one is in the middle.
+- With a cycle, the fast one catches the slow one (Floyd); without a cycle, it reaches null. O(1) memory, versus O(n) for a HashSet of visited nodes.
+- A linked list wins when I already have the node in hand, as in LinkedHashMap.
+
+## ideia.md
+
+```md
+# Moving the arrows
+- **Reverse**: each arrow now points backward. No new node.
+- Three roles: `prev`, `current` and `next`. I save next, turn the arrow, move both.
+- **Slow and fast**: one moves 1 node, the other 2. Fast at the end, slow in the middle.
+- With a **cycle**, the fast one catches the slow one: Floyd, tortoise and hare. Without a cycle, it finds null.
+- The naive way: a HashSet of visited nodes, O(n) memory.
+- A linked list wins when the node is already in hand: the **LinkedHashMap**.
+```
+
+```notes
+3 = "Without next, when you turn the arrow you lose the way to the rest."
+7 = "LinkedHashMap links its entries in a doubly linked list: an LRU (Least Recently Used) cache moves the one just read to the end in O(1)."
+```
+
+```panel
+kind = "flow"
+title = "Reversing coffee → bread → eggs"
+steps = [
+  "coffee → bread → eggs → ∅",
+  "∅ ← coffee   bread → eggs",
+  "∅ ← coffee ← bread   eggs",
+  "∅ ← coffee ← bread ← eggs",
+]
+```
+
+## Arrows.java
+
+```java
+public class Arrows {
+    static class Node {
+        String item; Node next;
+        Node(String item, Node next) {
+            this.item = item; this.next = next;
+        }
+    }
+
+    static Node reverse(Node head) {
+        Node prev = null, current = head;
+        while (current != null) {
+            Node next = current.next;
+            current.next = prev;
+            prev = current;
+            current = next;
+        }
+        return prev;
+    }
+
+    static Node middle(Node head) {
+        Node slow = head, fast = head;
+        while (fast != null
+                && fast.next != null) {
+            slow = slow.next;
+            fast = fast.next.next;
+        }
+        return slow;
+    }
+
+    static boolean hasCycle(Node head) {
+        Node slow = head, fast = head;
+        while (fast != null
+                && fast.next != null) {
+            slow = slow.next;
+            fast = fast.next.next;
+            if (slow == fast) return true;
+        }
+        return false;
+    }
+
+    static String show(Node n) {
+        String s = "";
+        while (n != null) {
+            s += n.item + " → ";
+            n = n.next;
+        }
+        return s + "∅";
+    }
+
+    public static void main(String[] args) {
+        Node head = new Node("coffee", new Node("bread",
+            new Node("eggs", new Node("milk",
+                new Node("juice", null)))));
+        head = reverse(head);
+        System.out.println(show(head));
+        System.out.println("middle: " + middle(head).item);
+        System.out.println("cycle? " + hasCycle(head));
+
+        Node last = head;
+        while (last.next != null)
+            last = last.next;
+        last.next = head.next; // coffee → milk
+        System.out.println("cycle? " + hasCycle(head));
+    }
+}
+```
+
+```output
+juice → milk → eggs → bread → coffee → ∅
+middle: eggs
+cycle? false
+cycle? true
+```
+
+```notes
+17 = "The old last node is the new head."
+25 = "Moves two: gains one node per step."
+32 = "Without a cycle, the fast one finds null first."
+```
+
+## armadilha.java
+
+{{quiz:c3-trap-1}}
+
+# Going deeper: the price of each step and where the cycle starts
+
+- Inserting in the middle is O(n) in both: ArrayList copies in bulk with System.arraycopy; LinkedList walks node by node, with a cache miss per hop.
+- Per item, ArrayList stores a ~4-byte reference; LinkedList, a ~24-byte node, one more object for the GC.
+- After Floyd's meeting point, I move one pointer back to the head and walk both 1 at a time: they meet at the start of the cycle.
+
+## ideia.md
+
+```md
+# The price of each step
+- Big O counts steps, not the price of each step.
+- Inserting in the middle is O(n) in both lists.
+- ArrayList shifts with `System.arraycopy`: a bulk copy, which the CPU does very fast.
+- LinkedList walks node by node, and each hop can be a **cache miss**: a trip to main memory.
+- On the JVM (Java Virtual Machine), ArrayList stores one reference per item; LinkedList, a whole node object.
+- More objects, more work for the GC (Garbage Collector).
+```
+
+```notes
+6 = "A 4-byte reference holds with compressed oops, the default for heaps up to ~32 GB."
+```
+
+```panel
+kind = "table"
+title = "Per stored item"
+caption = "The item itself (a Long, a String) costs the same in both."
+header = ["", "ArrayList", "LinkedList"]
+rows = [
+  ["memory", "~4 B (reference)", "~24 B (node: header, item, next, prev)"],
+  ["extra", "spare capacity", "1 object per item for the GC"],
+  ["insert in the middle", "O(n), bulk copy", "O(n), one hop per node"],
+]
+```
+
+## incidente-heap.log
+
+{{quiz:c4-incident-1}}
+
+## ciclo.md
+
+```md
+# Where the cycle starts
+- `a`: from the head to the start of the cycle. `b`: from the start to the meeting point. `c`: from the meeting point back to the start.
+- At the meeting point, the slow one walked `a + b`; the fast one, double: `2(a + b)`.
+- The difference, `a + b`, is whole laps: `a + b = k(b + c)`, so `a = c + (k − 1)` laps.
+- I move one pointer back to the head and walk both 1 at a time: after `a` steps, both are at the start of the cycle.
+```
+
+```notes
+5 = "The one left at the meeting point walks c plus whole laps: it reaches the same node as the one that left the head."
+```
+
+```panel
+kind = "flow"
+title = "The three stretches"
+steps = [
+  "head",
+  "a steps",
+  "b steps",
+  "c steps",
+]
+```

@@ -1,0 +1,416 @@
++++
+title = "Breadth-first search and Dijkstra"
+npc = "Cartographer Arestides"
+hello = [
+  "Every room in the tower is a dot, every staircase a line.",
+  "Want the path with the fewest stairs? Search in waves, like ripples on the lake.",
+]
+after = "Fewest steps and lowest cost are different questions. Don't mix them up."
+
+[techniques.bfs-queue]
+name = "BFS with a queue"
+desc = "For the path with the fewest steps, use a queue: all 1st-degree neighbors come out before the 2nd-degree ones."
+
+[techniques.mark-visited]
+name = "Mark visited"
+desc = "Mark whoever already entered the search, or the work repeats and a cycle becomes an infinite loop."
+
+[techniques.bellman-ford]
+name = "Bellman-Ford for negatives"
+desc = "With a negative-weight edge Dijkstra gets it wrong; Bellman-Ford relaxes every edge and gets it right."
++++
+
+# The graph is a Map, BFS moves in waves
+
+- In Java, the graph is an adjacency list: a Map from each node to its neighbors, with O(V + E) memory.
+- BFS takes from the front of an ArrayDeque and moves in waves, so the 1st reach is the path with the fewest edges.
+- With pollLast it becomes DFS, with no guarantee of the nearest. Without a Set of seen nodes, a cycle never ends.
+
+## ideia.md
+
+```md
+# The graph is a Map, BFS moves in waves
+- In Java, the graph is a `Map<String, List<String>>`: each node points to its neighbors. That's the **adjacency list**.
+- **BFS** (Breadth-First Search) uses a **FIFO** queue (First In, First Out): `ArrayDeque` with `addLast` and `pollFirst`.
+- It moves in waves: distance 1, then 2. The 1st reach of a node is the path with the **fewest edges**.
+- Taking from the end (`pollLast`) makes it a stack: **DFS** (Depth-First Search), with no guarantee of the nearest.
+- A `Set` of seen nodes avoids double work and an infinite loop. Cost **O(V + E)**: V nodes, E edges.
+```
+
+```notes
+4 = "Map of parents: each node stores who brought it, and the path comes out backwards."
+```
+
+```panel
+kind = "table"
+title = "Adjacency list or matrix"
+caption = "Nodes from 0 to n − 1: `List<List<Integer>>`."
+header = ["", "List", "V × V matrix"]
+rows = [
+  ["Memory", "O(V + E)", "O(V²), always"],
+  ["Is there an edge from u to v?", "walks u's neighbors", "O(1)"],
+  ["List neighbors", "only the ones that exist", "scans V cells"],
+  ["Worth it", "almost always (sparse graph)", "small or dense graph"],
+]
+```
+
+## Seller.java
+
+```java
+import java.util.*;
+
+public class Seller {
+    static Map<String, List<String>> graph = Map.of(
+        "you", List.of("alice", "bob", "claire"),
+        "alice", List.of("peggy"),
+        "bob", List.of("anuj", "peggy"),
+        "claire", List.of("thom", "jonny"),
+        "anuj", List.of(), "peggy", List.of(),
+        "thom", List.of(), "jonny", List.of());
+    // alice is a direct friend; thom, 2nd degree
+    static Set<String> sells = Set.of("alice", "thom");
+
+    static String search(boolean queue) {
+        Deque<String> waiting =
+            new ArrayDeque<>(graph.get("you"));
+        Set<String> seen = new HashSet<>();
+        while (!waiting.isEmpty()) {
+            String p = queue ? waiting.pollFirst()
+                             : waiting.pollLast();
+            if (!seen.add(p)) continue; // already seen
+            if (sells.contains(p)) return p;
+            waiting.addAll(graph.get(p));
+        }
+        return "nobody";
+    }
+
+    public static void main(String[] args) {
+        System.out.println("queue (BFS): "
+            + search(true));
+        System.out.println("stack (DFS): "
+            + search(false));
+    }
+}
+```
+
+```output
+queue (BFS): alice
+stack (DFS): thom
+```
+
+```notes
+19 = "The only difference between BFS and DFS: take from the front (queue) or from the end (stack)."
+21 = "Marks on removal: peggy, friend of alice and of bob, enters the queue twice. Marking on enqueue avoids it."
+```
+
+## armadilha.java
+
+{{quiz:c1-trap-1}}
+
+## incidente-permissoes.log
+
+{{quiz:c1-incident-1}}
+
+# Fewest steps or lowest cost: Dijkstra
+
+- With weights on the edges, fewest steps and lowest cost are different questions: BFS for the first, Dijkstra for the second.
+- Dijkstra takes the cheapest open node from a PriorityQueue, closes it and relaxes its neighbors: O((V + E) log V).
+- It only closes the node when taking it from the queue; closing on discovery freezes a wrong price.
+- A negative weight breaks Dijkstra, because a closed node never comes back: then it's Bellman-Ford, O(V·E).
+
+## ideia.md
+
+```md
+# Fewest steps or lowest cost
+- Weighted graph: `Map<String, Map<String, Integer>>`, from where, to where, how much it costs.
+- **Dijkstra**: always take the cheapest open node, close it and look at its neighbors.
+- **Relax**: if `cost[u] + weight < cost[v]`, lower `cost[v]` and record u as v's parent.
+- The "cheapest" comes out of a `PriorityQueue`: **O((V + E) log V)**.
+- All weights equal? BFS is enough and cheaper. Negative weight? **Bellman-Ford**.
+```
+
+```notes
+4 = "Cost to u plus the weight, not just the weight: that's the classic mistake."
+```
+
+```panel
+kind = "table"
+title = "Map with mud, from section 5 of the page"
+caption = "With expensive mud, Dijkstra goes around. When the mud gets cheaper, the two agree."
+header = ["Mud", "Algorithm", "Steps", "Cost"]
+rows = [
+  ["5", "BFS", "10", "18"],
+  ["5", "Dijkstra", "16", "**16**"],
+  ["2", "BFS", "10", "12"],
+  ["2", "Dijkstra", "10", "12"],
+]
+```
+
+## Dijkstra.java
+
+```java
+import java.util.*;
+
+public class Dijkstra {
+    record Node(String id, int cost) {}
+
+    static Map<String, Map<String, Integer>> g =
+        Map.of("book", Map.of("poster", 0, "lp", 5),
+        "poster", Map.of("bass", 30, "drums", 35),
+        "lp", Map.of("bass", 15, "drums", 20),
+        "bass", Map.of("piano", 20),
+        "drums", Map.of("piano", 10),
+        "piano", Map.of());
+
+    public static void main(String[] args) {
+        var costs = new HashMap<String, Integer>();
+        var parents = new HashMap<String, String>();
+        var closed = new HashSet<String>();
+        var queue = new PriorityQueue<Node>(
+            Comparator.comparingInt(Node::cost));
+        costs.put("book", 0);
+        queue.add(new Node("book", 0));
+        while (!queue.isEmpty()) {
+            Node u = queue.poll();
+            if (!closed.add(u.id())) continue;
+            for (var e : g.get(u.id()).entrySet()) {
+                String v = e.getKey();
+                int newCost = u.cost() + e.getValue();
+                if (newCost < costs.getOrDefault(v,
+                        Integer.MAX_VALUE)) {
+                    costs.put(v, newCost);
+                    parents.put(v, u.id());
+                    queue.add(new Node(v, newCost));
+                }
+            }
+        }
+        var route = new ArrayList<String>();
+        for (String n = "piano"; n != null;
+                n = parents.get(n)) route.add(0, n);
+        System.out.println("piano: "
+            + costs.get("piano")
+            + " via " + String.join(" → ", route));
+    }
+}
+```
+
+```output
+piano: 35 via book → lp → drums → piano
+```
+
+```notes
+23 = "Only here does the node close: no future path comes out cheaper than the smallest in the queue."
+24 = "Stale entry: the queue doesn't update prices, so I add it again and ignore the repeat."
+```
+
+## armadilha.java
+
+{{quiz:c2-trap-1}}
+
+# Cycles and order: the graph that blocks the deploy
+
+- Dependencies are a directed graph; a valid order exists only for a DAG, and it's the topological sort.
+- Kahn: enqueue those with zero pending, take one, decrement its dependents, enqueue whoever hits zero. O(V + E).
+- If the order is shorter than the total, there's a cycle: the leftovers are in it or stuck behind it.
+- Maven, Spring and PostgreSQL find cycles this way. The fix is to break the cycle, not hide it.
+
+## ideia.md
+
+```md
+# Cycles and order
+- Dependencies form a directed graph. There's only an order if it's a **DAG** (Directed Acyclic Graph).
+- That order is the **topological sort**, and there can be several.
+- **Kahn**: count each node's pending dependencies and enqueue those with zero.
+- Take one, add it to the order and decrement its dependents; whoever hits zero is enqueued.
+- **A node left over means a cycle.** Nobody in a cycle reaches zero pending.
+```
+
+```panel
+kind = "table"
+title = "Where the backend sorts graphs"
+caption = "Since Spring Boot 2.6, bean cycles are prohibited by default. Locks always taken in one fixed order never close the loop."
+header = ["Where", "Graph", "With a cycle"]
+rows = [
+  ["Maven, Gradle", "modules", "\"cyclic reference\": the build fails"],
+  ["Spring", "beans", "the application doesn't start"],
+  ["PostgreSQL", "who waits for whose lock", "\"deadlock detected\": aborts one transaction"],
+]
+```
+
+## Kahn.java
+
+```java
+import java.util.*;
+
+public class Kahn {
+    static List<String> order(
+            Map<String, List<String>> deps) {
+        var pending = new HashMap<String, Integer>();
+        var unlocks = new HashMap<String, List<String>>();
+        for (var m : deps.keySet()) {
+            pending.put(m, deps.get(m).size());
+            unlocks.put(m, new ArrayList<>());
+        }
+        deps.forEach((m, ds) ->
+            ds.forEach(d -> unlocks.get(d).add(m)));
+        var ready = new ArrayDeque<String>();
+        for (var m : deps.keySet())
+            if (pending.get(m) == 0) ready.addLast(m);
+        var order = new ArrayList<String>();
+        while (!ready.isEmpty()) {
+            String m = ready.pollFirst();
+            order.add(m);
+            for (var x : unlocks.get(m)) {
+                pending.merge(x, -1, Integer::sum);
+                if (pending.get(x) == 0) ready.addLast(x);
+            }
+        }
+        return order;
+    }
+
+    static void build(Map<String, List<String>> deps) {
+        var o = order(deps);
+        if (o.size() == deps.size()) {
+            System.out.println("build: " + o);
+        } else {
+            var left = new ArrayList<>(deps.keySet());
+            left.removeAll(o);
+            System.out.println("cycle: left over "
+                + left);
+        }
+    }
+
+    public static void main(String[] args) {
+        // module -> what it depends on
+        var deps = new LinkedHashMap<String,
+            List<String>>();
+        deps.put("app", List.of("api", "infra"));
+        deps.put("api", List.of("domain"));
+        deps.put("infra", List.of("domain"));
+        deps.put("domain", List.of());
+        build(deps);
+        deps.put("domain", List.of("app"));
+        build(deps);
+    }
+}
+```
+
+```output
+build: [domain, api, infra, app]
+cycle: left over [app, api, infra, domain]
+```
+
+```notes
+9 = "Pending = incoming arrows: how many modules must come first."
+31 = "Cycle detection comes for free: just compare the sizes."
+50 = "One more arrow closes the loop domain, app, api, domain. Nobody is left with zero."
+51 = "To leave the cycle, remove an arrow: what both use moves to a third."
+```
+
+## incidente-startup.log
+
+{{quiz:c3-incident-1}}
+
+# Deeper: what the interviewer digs into
+
+- Cycle in a directed graph: DFS with three colors; an arrow to a gray node, still on the current path, is a cycle.
+- Bellman-Ford relaxes everything V − 1 times; if round V still improves, there's a negative cycle.
+- Services that call each other synchronously on startup form the same cycle, across machines.
+- BFS with a billion users: depth 2, store partitioned by id, parallel batches and a fan-out cap.
+
+## Cycle.java
+
+```java
+import java.util.*;
+
+public class Cycle {
+    static List<List<Integer>> g;
+    static int[] color; // 0 white, 1 gray, 2 black
+    static Deque<Integer> trail = new ArrayDeque<>();
+
+    static boolean hasCycle(int u) {
+        color[u] = 1;
+        trail.addLast(u);
+        for (int v : g.get(u)) {
+            if (color[v] == 1) {
+                trail.addLast(v);
+                return true;
+            }
+            if (color[v] == 0 && hasCycle(v))
+                return true;
+        }
+        trail.removeLast();
+        color[u] = 2;
+        return false;
+    }
+
+    static void test(String[] names, int[][] arrows) {
+        g = new ArrayList<>();
+        for (var n : names) g.add(new ArrayList<>());
+        for (var a : arrows) g.get(a[0]).add(a[1]);
+        color = new int[names.length];
+        trail.clear();
+        for (int u = 0; u < names.length; u++) {
+            if (color[u] == 0 && hasCycle(u)) {
+                int end = trail.getLast();
+                var c = new ArrayList<String>();
+                for (int x : trail)
+                    if (x == end || !c.isEmpty())
+                        c.add(names[x]);
+                System.out.println(
+                    String.join(" → ", c));
+                return;
+            }
+        }
+        System.out.println("no cycle");
+    }
+
+    public static void main(String[] args) {
+        String[] beans =
+            {"controller", "order", "payment"};
+        // controller uses both; order uses payment
+        test(beans, new int[][] {{0, 1}, {0, 2},
+            {1, 2}});
+        // and now payment uses order back
+        test(beans, new int[][] {{0, 1}, {1, 2},
+            {2, 1}});
+    }
+}
+```
+
+```output
+no cycle
+order → payment → order
+```
+
+```notes
+12 = "Gray = still on the current path: a back edge, and that's a cycle. It's Spring's bean \"currently in creation\"."
+20 = "Black: reaching it from another branch isn't a loop. In the 1st test, payment is already black."
+```
+
+```panel
+kind = "table"
+title = "Negative edge, the page's example"
+caption = "Each round gets right the paths with one more edge. Without repeating a point, a path uses at most V − 1 edges. If one more round still lowers a cost, there's a cycle that gets cheaper on every lap: a negative cycle."
+header = ["", "Dijkstra", "Bellman-Ford"]
+rows = [
+  ["Drums", "R$ 35, wrong", "R$ 33, right"],
+  ["How", "closes the node and never comes back", "relaxes every edge, round after round"],
+  ["Cost", "O((V + E) log V)", "O(V·E)"],
+]
+```
+
+```panel
+kind = "list"
+title = "Graphs in production"
+items = [
+  "A recursive DFS on a graph with millions of nodes overflows the thread's stack.",
+  "The version with an explicit `ArrayDeque` doesn't overflow.",
+  "A billion users don't fit on one machine: the friend lists live in a store partitioned by id.",
+  "Two hops: fetch the friends of friends in parallel batches and put a cap on fan-out. Whoever has millions of connections blows up the 2nd level.",
+]
+```
+
+## incidente-subida.log
+
+{{quiz:c4-incident-1}}

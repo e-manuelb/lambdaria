@@ -1,0 +1,319 @@
++++
+title = "Binary search and Big O notation"
+npc = "Bissecta, the Mage of the Middle"
+hello = [
+  "Think of a number from 1 to 100. I'll get it in 7 spells, at most.",
+  "My secret? I cut the scroll in half. But only if it's in order.",
+]
+after = "List doubled? I only need one more spell. Now it's your turn."
+
+[techniques.cut-in-half]
+name = "Cut in half"
+desc = "In a sorted list with direct access to the middle, each guess discards half: O(log n)."
+
+[techniques.midpoint-without-overflow]
+name = "Midpoint without overflow"
+desc = "Use lo + (hi - lo) / 2: lo + hi goes past 2.1 billion, wraps around and turns negative."
+
+[techniques.real-n]
+name = "What is the real n"
+desc = "Before rewriting an O(n²), ask for the largest realistic n: 50 items are only 2,500 operations."
++++
+
+# Cut in half, and what it requires
+
+- Each guess cuts what's left in half: the list doubles, I pay just +1 guess; a billion fits in 30.
+- It only works on a list sorted by the same criterion as the search, with direct access to the middle, as in an array.
+- Out of order, Java's binarySearch doesn't complain: it silently returns garbage.
+
+## ideia.md
+
+```md
+# Always the middle
+Number from 1 to 100: guess 50. "Too low" erases half at once.
+Each guess cuts what's left in half: about log₂ n guesses, **O(log n)**. The list doubles, +1 guess.
+Mental math: 2¹⁰ ≈ a thousand, 2²⁰ ≈ a million, 2³⁰ ≈ a billion.
+Requirement 1: list **sorted by the same criterion** as the search.
+Requirement 2: **direct access to the middle** in O(1). Array and ArrayList yes; LinkedList no.
+```
+
+```notes
+6 = "Each node only knows the next one: reaching the middle takes n/2 hops before the 1st guess."
+```
+
+```panel
+kind = "table"
+title = "Worst case, in guesses"
+caption = "A thousand times more items, only about 10 more guesses."
+header = ["n", "one by one", "binary"]
+rows = [
+  ["100", "100", "7"],
+  ["1 million", "1,000,000", "20"],
+  ["1 billion", "1,000,000,000", "30"],
+]
+```
+
+## BinarySearch.java
+
+```java
+public class BinarySearch {
+    static int search(int[] list, int target) {
+        int low = 0, high = list.length - 1;
+        int guesses = 0;
+        while (low <= high) {
+            int mid = low + (high - low) / 2;
+            guesses++;
+            if (list[mid] == target) {
+                System.out.println(guesses + " guesses");
+                return mid;
+            }
+            if (list[mid] > target) high = mid - 1;
+            else low = mid + 1;
+        }
+        return -1;
+    }
+
+    static int[] from1To(int n) {
+        int[] list = new int[n];
+        for (int i = 0; i < n; i++) list[i] = i + 1;
+        return list;
+    }
+
+    public static void main(String[] args) {
+        System.out.print("63 in 1..100: ");
+        search(from1To(100), 63);
+
+        // worst case: search for the last one
+        for (int n : new int[] {100, 200, 1_000_000}) {
+            System.out.print("last of " + n + ": ");
+            search(from1To(n), n);
+        }
+    }
+}
+```
+
+```output
+63 in 1..100: 6 guesses
+last of 100: 7 guesses
+last of 200: 8 guesses
+last of 1000000: 20 guesses
+```
+
+```notes
+5 = "As long as someone is left to look at."
+6 = "Why not (low + high) / 2? Ch. 3."
+12 = "The middle was already checked: cut with ±1."
+```
+
+## incidente-busca-cliente.log
+
+{{quiz:c1-incident-1}}
+
+# Big O is growth, and what is n?
+
+- Big O says how the work grows with n in the worst case, not how long it takes.
+- Before rewriting an O(n²), I ask the largest realistic n, and measure.
+- Sorting to search only pays off with many searches, about log n; for an exact key, I use a Map.
+
+## ideia.md
+
+```md
+# How does the work grow?
+We count **steps**, not seconds: the clock depends on the machine, steps on the method.
+Big O is the **worst case**: the "never worse than this" guarantee.
+- **O(1)**: `a[i]` in an array.
+- **O(log n)**: `Arrays.binarySearch`.
+- **O(n)**: one loop over the list.
+- **O(n log n)**: `Arrays.sort`, the good sorts.
+- **O(n²)**: a loop inside a loop.
+- **O(n!)**: trying every order.
+Before optimizing: **what is the largest realistic n?**
+```
+
+```notes
+8 = "n doubles, the work quadruples."
+9 = "Routing 20 deliveries by brute force: over 10¹⁸ routes; logistics uses heuristics (algo-greedy)."
+```
+
+```panel
+kind = "table"
+title = "Bob's mistake, at 1 ms per step"
+caption = "With 100 items it looked 15× faster. The gap grows with n."
+header = ["n", "one by one", "binary"]
+rows = [
+  ["100", "100 ms", "7 ms"],
+  ["1 billion", "11 days", "30 ms"],
+]
+```
+
+## SortPaysOff.java
+
+```java
+import java.util.Locale;
+
+public class SortPaysOff {
+    static final Locale US = Locale.US;
+
+    public static void main(String[] args) {
+        long n = 1_000_000;
+        double log = Math.log(n) / Math.log(2);
+        for (long k : new long[] {1, 20, 1000}) {
+            long linear = k * n;
+            long sort = Math.round(
+                n * log + k * log);
+            String winner = linear < sort
+                ? "linear" : "sort";
+            System.out.println(String.format(US,
+                "k=%d: %,d x %,d, %s wins",
+                k, linear, sort, winner));
+        }
+    }
+}
+```
+
+```output
+k=1: 1,000,000 x 19,931,589, linear wins
+k=20: 20,000,000 x 19,931,967, sort wins
+k=1000: 1,000,000,000 x 19,951,500, sort wins
+```
+
+```notes
+10 = "k linear searches: k · n."
+12 = "Arrays.sort, O(n log n), plus k binary searches of log n."
+```
+
+```panel
+kind = "list"
+title = "What if the search is by exact key?"
+caption = "With k = 20, almost a tie: the turning point is near log₂ n ≈ 20."
+items = [
+  "`HashSet` or `HashMap`: O(1) on average, no sorting. Order only pays off for a range, neighbor, smallest or largest.",
+]
+```
+
+## incidente-conciliacao.log
+
+{{quiz:c2-incident-1}}
+
+# Writing it bug-free and reading what the JDK returns
+
+- Every line comes from the invariant: if the target exists, it's between lo and hi, so a loop with <= and cuts with ±1.
+- The middle is lo + (hi - lo) / 2: lo + hi overflows the int, and that bug sat in the JDK for years.
+- For the first occurrence, when I find it I save it and keep going left; the JDK's binarySearch returns any one, and a negative says where to insert.
+
+## ideia.md
+
+```md
+# The invariant writes the code
+Invariant: **if the target exists, it is in [lo, hi]**.
+Start with `lo = 0` and `hi = n - 1`: the whole list.
+`while (lo <= hi)`: the range is not empty yet.
+Cuts `mid + 1` and `mid - 1`: a[mid] was already checked, and the range always shrinks.
+Middle: `lo + (hi - lo) / 2`. Adding `lo + hi` in a huge array goes past the largest `int` (~2.1 billion) and turns negative.
+Loop ended: the target doesn't exist, return -1. Getting the ±1 wrong means an infinite loop or a skipped item.
+```
+
+```notes
+4 = "With lo == hi there is still one item left to check."
+```
+
+```panel
+kind = "flow"
+title = "The search on the board"
+steps = [
+  "lo = 0, hi = n - 1",
+  "while lo <= hi",
+  "mid = lo + (hi - lo) / 2",
+  "a[mid] == target",
+  "a[mid] < target",
+  "a[mid] > target",
+  "loop ended",
+]
+```
+
+## armadilha.java
+
+{{quiz:c3-trap-1}}
+
+## FirstOccurrence.java
+
+```java
+import java.util.Arrays;
+
+public class FirstOccurrence {
+    static int first(int[] a, int target) {
+        int lo = 0, hi = a.length - 1;
+        int candidate = -1;
+        while (lo <= hi) {
+            int mid = lo + (hi - lo) / 2;
+            if (a[mid] == target) {
+                candidate = mid;
+                hi = mid - 1;
+            } else if (a[mid] < target) lo = mid + 1;
+            else hi = mid - 1;
+        }
+        return candidate;
+    }
+
+    public static void main(String[] args) {
+        int[] a = {10, 20, 20, 20, 30};
+        System.out.println("JDK, 20: "
+            + Arrays.binarySearch(a, 20));
+        System.out.println("first, 20: "
+            + first(a, 20));
+        System.out.println("JDK, 25: "
+            + Arrays.binarySearch(a, 25));
+    }
+}
+```
+
+```output
+JDK, 20: 2
+first, 20: 1
+JDK, 25: -5
+```
+
+```notes
+10 = "Found it: save it and keep going left."
+21 = "With duplicates, the JDK returns any one occurrence."
+25 = "-(4) - 1: the 25 would go in position 4."
+```
+
+```panel
+kind = "text"
+title = "What binarySearch returns"
+lines = [
+  "Found: index ≥ 0. Not found: **-(insertion point) - 1**, where to insert to keep the order.",
+  "The **lower bound** variant, with a half-open range [lo, hi): the 1st position whose value is not less than the target, no candidate.",
+]
+```
+
+# Going deeper: from the database index to the problem with no shortcut
+
+- A B-tree divides by hundreds at each level, which is why a billion rows fit in 3 or 4 page reads.
+- The planner swaps the index for a seq scan when the query brings back a good part of the table: a random read costs more than a sequential one.
+- An O(n!) problem isn't solved with hardware: I swap it for a heuristic.
+
+## ideia.md
+
+```md
+# From the middle to the B-tree
+Binary search divides by 2. A **B-tree** index divides by the **fan-out**: each node is a page with hundreds of keys.
+Fan-out 500: one level covers 500 keys, two 250 thousand, three 125 million, four go past 60 billion.
+The top levels are few and heavily used: they stay in memory.
+But every row found through the index is a page read somewhere random on disk. Reading the whole table in order (**seq scan**) costs much less per page.
+```
+
+```panel
+kind = "bars"
+title = "Reads to find 1 in 1 billion"
+caption = "Same idea, a different division factor. Details in the indexes module."
+items = [
+  { label = "binary", value = 30.0, color = "num" },
+  { label = "B-tree (fan-out 500)", value = 4.0, color = "ok" },
+]
+```
+
+## incidente-plano.log
+
+{{quiz:c4-incident-1}}

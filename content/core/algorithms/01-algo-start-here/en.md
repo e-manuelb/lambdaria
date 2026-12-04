@@ -1,0 +1,322 @@
++++
+title = "Start here: what an algorithm is"
+npc = "Ms. Receita, the Cook"
+hello = [
+  "Welcome to the ground floor of the Tower! In my kitchen every dish starts with a recipe.",
+  "One step out of order and the cake falls. One step too many and you lose the afternoon.",
+]
+after = "Up there they'll ask you: if the pot doubles, how much does the work grow?"
+
+[techniques.count-steps]
+name = "Count steps"
+desc = "Compare recipes by the number of steps and how it grows with n, not by the clock."
+
+[techniques.contains-in-loop]
+name = "Set for lookups in the loop"
+desc = "contains on a List costs O(n) per item; a HashSet built before the loop looks up in O(1)."
+
+[techniques.two-pointers]
+name = "Two fingers on sorted lists"
+desc = "With both lists in order, advance the finger on the smaller one: the common items come out in O(n + m), with no extra memory."
++++
+
+# Count steps, not seconds
+
+- An algorithm is a recipe: input, steps in an order, output. It runs the same in any language and on any machine.
+- I compare recipes by counting steps as a function of n, not seconds: the machine changes, the steps don't.
+- One by one is O(n): n doubles, the work doubles. Cutting in half is O(log n): n doubles, +1 step.
+- In backend, n is rows, items or records: the question is "if n grows 100x, what happens?".
+
+## ideia.md
+
+```md
+# Count steps, not seconds
+An algorithm is a **recipe**: clear steps, in an order, with an end.
+Compare recipes by **counting steps**, not seconds: the machine changes, the steps don't.
+**n** is the size of the input. If n grows, how much does the work grow?
+- Looking one by one is **O(n)**: n doubles, the work doubles.
+- Cutting in half is **O(log n)**: n doubles, just +1 step.
+```
+
+```notes
+4 = "In the backend, n is rows, items or orders in the batch, never the size of the code."
+```
+
+```panel
+kind = "flow"
+title = "Input, steps, output"
+steps = [
+  "Input",
+  "Algorithm",
+  "Output",
+]
+```
+
+```panel
+kind = "table"
+title = "Doubling the list"
+caption = "Steps in the worst case. In half, a thousand times more items cost only 10 more steps."
+header = ["n", "one by one", "in half"]
+rows = [
+  ["16", "16", "5"],
+  ["1,024", "1,024", "11"],
+  ["1 million", "1 million", "20"],
+  ["1 billion", "1 billion", "30"],
+]
+```
+
+## CountSteps.java
+
+```java
+public class CountSteps {
+    // look one by one: up to n steps
+    static int oneByOne(int n) {
+        return n;
+    }
+
+    // cut in half until 1 card is left
+    static int inHalf(int n) {
+        int steps = 1;
+        while (n > 1) {
+            n = n / 2;
+            steps++;
+        }
+        return steps;
+    }
+
+    public static void main(String[] args) {
+        System.out.println("     n | one by one | in half");
+        for (int n = 16; n <= 256; n *= 2) {
+            System.out.printf("%6d | %10d | %7d%n",
+                n, oneByOne(n), inHalf(n));
+        }
+        System.out.println("n doubled: O(n) doubles too.");
+        System.out.println("O(log n) gains just +1 step.");
+    }
+}
+```
+
+```output
+     n | one by one | in half
+    16 |         16 |       5
+    32 |         32 |       6
+    64 |         64 |       7
+   128 |        128 |       8
+   256 |        256 |       9
+n doubled: O(n) doubles too.
+O(log n) gains just +1 step.
+```
+
+```notes
+9 = "Starts at 1: it counts the last card turned. 16 cards, 5 turned, as in the page's game."
+11 = "Each round discards half of what is left. That's why doubling n costs just +1 round."
+```
+
+# What Big O keeps and what it drops
+
+- Big O is the growth shape of time or memory, usually the worst case.
+- It drops constants and lower-order terms, so it doesn't give seconds.
+- n ×100 gives ×100 in O(n) and ×10,000 in O(n²): 1 s at 1,000 rows becomes ~3 h at 100,000.
+- N+1 is O(n) in database round trips: I cut the trips, I don't swap the server.
+
+## ideia.md
+
+```md
+# What Big O keeps and what it drops
+- Keeps the **growth shape** of time or memory, usually the **worst case**.
+- Drops **constants**: 2n + 10 steps is O(n).
+- Drops **lower-order terms**: n² + n is O(n²).
+- **Doesn't give seconds**: for a concrete n, the constant decides who wins.
+- To estimate, apply the ratio of n to the class: n ×100 is ×100 in O(n), ×10,000 in O(n²).
+```
+
+```notes
+3 = "In an English interview: worst case, constant factors, lower-order terms."
+5 = "A database trip costs ~1 ms; an in-memory comparison, ~1 ns. One trip per item is n trips: fetch everything at once."
+```
+
+```panel
+kind = "table"
+title = "The classes you'll see"
+header = ["Class", "In words", "In the backend"]
+rows = [
+  ["O(1)", "doesn't depend on n", "`HashMap.get`, `HashSet.contains`"],
+  ["O(log n)", "cuts in half", "database index, `Collections.binarySearch`"],
+  ["O(n)", "looks one by one", "`List.contains`, scanning the result"],
+  ["O(n log n)", "a good way to sort", "`list.sort`, ORDER BY without an index"],
+  ["O(n²)", "each against all", "loop inside a loop"],
+]
+```
+
+## Estimate.java
+
+```java
+import java.util.Locale;
+
+public class Estimate {
+    static Locale US = Locale.US;
+
+    public static void main(String[] args) {
+        double base = 1.0;    // s, measured with n0
+        double n0 = 1_000;    // in the test
+        double n1 = 100_000;  // in production
+        double r = n1 / n0;   // n grew 100x
+
+        long lin = Math.round(base * r);
+        long nlog = Math.round(base * r
+            * Math.log(n1) / Math.log(n0));
+        long quad = Math.round(base * r * r);
+
+        line("O(n):", lin);
+        line("O(n log n):", nlog);
+        line("O(n²):", quad);
+        System.out.printf(US, "~%.1f h at O(n²)%n",
+            quad / 3600.0);
+    }
+
+    static void line(String cls, long s) {
+        System.out.printf(US, "%-11s %,6d s%n",
+            cls, s);
+    }
+}
+```
+
+```output
+O(n):          100 s
+O(n log n):    167 s
+O(n²):      10,000 s
+~2.8 h at O(n²)
+```
+
+```notes
+13 = "log 100,000 ÷ log 1,000 = 5 ÷ 3: only ~1.7x more than O(n)."
+15 = "The code didn't change; n did. It's the page's \"works on my machine\"."
+```
+
+## incidente-relatorio.log
+
+{{quiz:c2-incident-1}}
+
+# The structure sets the price of a step
+
+- List.contains looks one by one, O(n); HashSet.contains goes straight there, O(1) on average.
+- contains on a List inside a loop becomes O(n²); a HashSet built before the loop keeps it O(n).
+- Intersection of two lists: two loops O(n·m); HashSet O(n + m) with O(n) memory; two pointers O(n + m) with no memory, if they already come in order.
+- Trading memory for time is the decision: I say what I gain and how much memory I pay.
+
+## ideia.md
+
+```md
+# The structure sets the price of a step
+A drawer with dividers finds fast; a basket stores fast. Each structure picks what gets cheap.
+- `List.contains` looks one by one: **O(n)**. `HashSet.contains` goes straight there: **O(1)** on average.
+- List `contains` inside the loop: n × n. HashSet built before the loop: n.
+- The price is memory: the set takes O(n). It's **trading memory for time**.
+- Lists already in order: **two pointers**, one finger on each, no extra memory.
+```
+
+```notes
+3 = "On average: the hash leads straight to the slot. The worst case shows up in the extra."
+6 = "Advance the finger on the smaller one: it can't show up further along in the other list."
+```
+
+```panel
+kind = "table"
+title = "Two lists: which IDs are in both?"
+caption = "With 100 thousand in each: 10 billion comparisons against ~200 thousand steps."
+header = ["Recipe", "Time", "Extra memory", "When it fits"]
+rows = [
+  ["two loops", "O(n·m)", "none", "small lists"],
+  ["HashSet of one, look up the other", "O(n + m)", "O(n)", "general case"],
+  ["two pointers", "O(n + m)", "none", "lists that already arrive sorted (ORDER BY)"],
+]
+```
+
+## armadilha.java
+
+{{quiz:c3-trap-1}}
+
+## Intersection.java
+
+```java
+import java.util.*;
+
+public class Intersection {
+    public static void main(String[] args) {
+        List<Integer> a = new ArrayList<>();
+        List<Integer> b = new ArrayList<>();
+        for (int i = 1; i <= 10_000; i++) {
+            a.add(i * 2); // even numbers
+            b.add(i * 3); // multiples of 3
+        }
+
+        long steps = 0;
+        int common = 0;
+        for (int x : a)
+            for (int y : b) {
+                steps++;
+                if (x == y) common++;
+            }
+        System.out.println("two loops: " + steps
+            + " steps, " + common + " common");
+
+        steps = 0;
+        common = 0;
+        Set<Integer> seen = new HashSet<>(a);
+        steps += a.size();
+        for (int y : b) {
+            steps++;
+            if (seen.contains(y)) common++;
+        }
+        System.out.println("HashSet: " + steps
+            + " steps, " + common + " common");
+    }
+}
+```
+
+```output
+two loops: 100000000 steps, 3333 common
+HashSet: 20000 steps, 3333 common
+```
+
+```notes
+24 = "One pass: O(n). This is where you pay the memory."
+28 = "Each lookup goes straight to the slot: O(1) on average."
+```
+
+# Going deeper: what the interviewer digs into
+
+- HashSet's O(1) is an average: a bad hashCode puts everything in the same slot, and the batch becomes O(n²).
+- Worst case, average case and amortized are different things: ArrayList.add is amortized O(1).
+- Memory has a Big O and has a constant: a HashSet<Long> weighs about 8 times a long[].
+- Sorting just to use two pointers costs O(n log n): worth it when the order comes for free or memory is the limit.
+
+## pior-medio.md
+
+```md
+# Worst case, average case, amortized
+- **Worst**: the unluckiest input. **Average**: the expected one. **Amortized**: the average over a sequence.
+- HashSet's O(1) is an average: it depends on `hashCode` spreading the keys across the slots.
+- Bad `hashCode`: all in the same slot, each lookup O(n), the batch O(n²).
+- `ArrayList.add` is amortized O(1): when full, it grows ~50% and copies everything, but rarely.
+- Memory has a constant too: a `HashSet<Long>` weighs several times a `long[]`.
+```
+
+```notes
+4 = "Since Java 8, a very full slot becomes a tree and drops to O(log n), but it only helps if the key is Comparable."
+```
+
+```panel
+kind = "bars"
+title = "Memory for 100 thousand IDs"
+caption = "Per item: a 32-byte node and a 24-byte Long, plus the table of 262,144 slots. 64-bit math."
+unit = "MB"
+items = [
+  { label = "long[]", value = 0.8, color = "ok", text = "0.8 MB" },
+  { label = "HashSet<Long>", value = 6.6, color = "erro", text = "~6.6 MB" },
+]
+```
+
+## incidente-hashcode.log
+
+{{quiz:c4-incident-1}}
