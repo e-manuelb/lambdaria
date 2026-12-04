@@ -37,7 +37,7 @@ async fn spawn_server(settings: Settings) -> SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
-        axum::serve(listener, lambdaria_server::app_with(settings))
+        axum::serve(listener, lambdaria_server::app_with(settings, None))
             .await
             .unwrap();
     });

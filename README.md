@@ -100,12 +100,26 @@ cargo clippy --all-targets -- -D warnings
 cargo test --workspace
 ```
 
+The database tests need a PostgreSQL through `DATABASE_URL`; without it
+they fail. A local one, bound to `127.0.0.1` with a published throwaway
+password (local only):
+
+```sh
+docker compose -f deploy/dev/compose.yml up -d
+export DATABASE_URL=postgres://lambdaria:lambdaria-dev@127.0.0.1:5432/lambdaria
+cargo test --workspace
+```
+
+With `DATABASE_URL` set, `cargo run -p lambdaria-server` also uses that
+database (it applies the migrations at startup); without it the server runs
+guests only and `/health` reports `"db":"off"`.
+
 ## Architecture
 
 | Piece | Path | What it is | Decision |
 |---|---|---|---|
 | Shared | `crates/shared` | Protocol types used by both sides; game rules and path finding are planned | [ADR 001](docs/adr/001-cargo-workspace-three-crates.md), [ADR 002](docs/adr/002-json-envelope-protocol.md) |
-| Server | `crates/server` | Axum and Tokio: `/health` and the WebSocket; designed to judge every result | [ADR 002](docs/adr/002-json-envelope-protocol.md), [ADR 005](docs/adr/005-oci-arm64-server.md) |
+| Server | `crates/server` | Axum and Tokio: `/health` and the WebSocket, PostgreSQL through sqlx; designed to judge every result | [ADR 002](docs/adr/002-json-envelope-protocol.md), [ADR 005](docs/adr/005-oci-arm64-server.md), [ADR 022](docs/adr/022-postgresql-and-migrations.md) |
 | Client | `crates/client` | Leptos and a canvas, compiled to WebAssembly with Trunk | [ADR 008](docs/adr/008-web-first-leptos-client.md), [ADR 007](docs/adr/007-static-assets-worker-client.md) |
 | Content | `content/` | Lessons under CC BY-SA 4.0 (files planned); assessment lives in a private repository | [ADR 003](docs/adr/003-content-in-git-imported-to-postgres.md), [ADR 004](docs/adr/004-assessment-in-private-repo.md) |
 | Deploy | `deploy/staging`, `.github/workflows` | Staging on an ARM64 VM behind Cloudflare, client on a static-assets Worker | [ADR 005](docs/adr/005-oci-arm64-server.md), [ADR 006](docs/adr/006-cloudflare-only-ingress.md), [ADR 007](docs/adr/007-static-assets-worker-client.md) |

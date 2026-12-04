@@ -40,3 +40,4 @@ Decisions are not deleted; when one changes, a new ADR supersedes the old one.
 | 019 | [Map object layer: footprints, heights, doors and interior links](019-map-object-layer.md) | Accepted | 2026-12-04 |
 | 020 | [Interiors as rooms and the door transfer](020-interiors-as-rooms.md) | Accepted | 2026-12-04 |
 | 021 | [One plaza per language](021-plazas-per-language.md) | Accepted | 2026-12-04 |
+| 022 | [PostgreSQL and migrations](022-postgresql-and-migrations.md) | Accepted | 2026-12-04 |

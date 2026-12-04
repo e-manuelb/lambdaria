@@ -32,6 +32,26 @@ jobs:
     name: ci
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # PostgreSQL for the database tests (ADR 022). Each `#[sqlx::test]`
+    # creates and drops its own database on it. Pinned by the digest of the
+    # tag's multi-arch index, so the image cannot change under the tag. The
+    # password is a throwaway for this job's private container, not a
+    # secret: the service is reachable only from this runner.
+    services:
+      postgres:
+        image: postgres:18.4-alpine@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15
+        env:
+          POSTGRES_USER: lambdaria
+          POSTGRES_PASSWORD: lambdaria-ci
+          POSTGRES_DB: lambdaria
+        ports:
+          - 5432:5432
+        # The job's steps start only once the database accepts connections.
+        options: >-
+          --health-cmd "pg_isready -U lambdaria -d lambdaria"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -54,6 +74,10 @@ jobs:
         run: cargo clippy -p lambdaria-client --target wasm32-unknown-unknown -- -D warnings
 
       - name: Test
+        # The database tests need DATABASE_URL; without it they fail, so CI
+        # can never skip them silently.
+        env:
+          DATABASE_URL: postgres://lambdaria:lambdaria-ci@localhost:5432/lambdaria
         run: cargo test --workspace
 
       # lambdaria-shared runs on both server and browser, so it must not

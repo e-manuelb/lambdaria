@@ -159,8 +159,12 @@ from GHCR; the package is public, so no login is needed.
 
 ```sh
 curl https://api-staging.lambdaria.dev/health
-# {"protocol":2,"status":"ok","version":"0.1.0"}
+# {"db":"off","protocol":2,"status":"ok","version":"0.1.0"}
 ```
+
+`"db"` is `"off"` while the server runs without `DATABASE_URL` (guests
+only), `"ok"` when PostgreSQL answers and `"error"` when it does not (ADR
+022). The deploy check reads only `"protocol"`.
 
 Then open https://staging.lambdaria.dev: with the browser in Portuguese the
 status line reads "Conectado (protocolo 2)".

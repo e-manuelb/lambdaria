@@ -9,10 +9,28 @@ use std::net::SocketAddr;
 pub const DEFAULT_BIND: &str = "0.0.0.0:8080";
 
 /// Runtime settings for the server.
-#[derive(Debug, Clone, PartialEq, Eq)]
+// `Debug` is written by hand below, to hide the database URL.
+#[derive(Clone, PartialEq, Eq)]
 pub struct Config {
     /// Address and port the HTTP server listens on.
     pub bind: SocketAddr,
+    /// PostgreSQL connection URL from `DATABASE_URL`. It holds the database
+    /// password, so it is never printed. `None` (unset or empty) runs the
+    /// server without a database: guests only, no accounts.
+    pub database_url: Option<String>,
+}
+
+// Book ch. 10 (traits): implementing `Debug` ourselves instead of deriving
+// it, so `{:?}` on a `Config` (in a log line or a failed test) shows that a
+// URL is set without showing it.
+impl fmt::Debug for Config {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let database_url = self.database_url.as_ref().map(|_| "<redacted>");
+        f.debug_struct("Config")
+            .field("bind", &self.bind)
+            .field("database_url", &database_url)
+            .finish()
+    }
 }
 
 /// Why the configuration could not be read.
@@ -20,6 +38,9 @@ pub struct Config {
 pub enum ConfigError {
     /// `LAMBDARIA_BIND` is set but is not an `ip:port` address.
     InvalidBind { value: String },
+    /// `DATABASE_URL` is set but is not valid Unicode. The value is not
+    /// kept: it may hold a password.
+    InvalidDatabaseUrl,
 }
 
 // Book ch. 10 (traits): `Display` is the message people read; together with
@@ -30,6 +51,7 @@ impl fmt::Display for ConfigError {
             ConfigError::InvalidBind { value } => {
                 write!(f, "LAMBDARIA_BIND={value:?} is not an ip:port address")
             }
+            ConfigError::InvalidDatabaseUrl => write!(f, "DATABASE_URL is not valid Unicode"),
         }
     }
 }
@@ -39,7 +61,9 @@ impl std::error::Error for ConfigError {}
 impl Config {
     /// Reads the configuration from the process environment.
     pub fn from_env() -> Result<Config, ConfigError> {
-        Self::from_var(std::env::var("LAMBDARIA_BIND"))
+        let mut config = Self::from_var(std::env::var("LAMBDARIA_BIND"))?;
+        config.database_url = database_url_from_var(std::env::var("DATABASE_URL"))?;
+        Ok(config)
     }
 
     /// Interprets the result of reading `LAMBDARIA_BIND`. Only a variable
@@ -66,7 +90,21 @@ impl Config {
         let bind = raw.parse().map_err(|_| ConfigError::InvalidBind {
             value: raw.to_string(),
         })?;
-        Ok(Config { bind })
+        Ok(Config {
+            bind,
+            database_url: None,
+        })
+    }
+}
+
+/// Interprets the result of reading `DATABASE_URL`: unset or empty means no
+/// database.
+fn database_url_from_var(var: Result<String, VarError>) -> Result<Option<String>, ConfigError> {
+    match var {
+        Ok(value) if value.is_empty() => Ok(None),
+        Ok(value) => Ok(Some(value)),
+        Err(VarError::NotPresent) => Ok(None),
+        Err(VarError::NotUnicode(_)) => Err(ConfigError::InvalidDatabaseUrl),
     }
 }
 
@@ -101,6 +139,28 @@ mod tests {
     fn unset_bind_uses_default() {
         let config = Config::from_var(Err(VarError::NotPresent)).unwrap();
         assert_eq!(config.bind.to_string(), DEFAULT_BIND);
+    }
+
+    #[test]
+    fn database_url_is_not_in_debug() {
+        let config = Config {
+            database_url: Some("postgres://lambdaria:s3cret-pw@db:5432/lambdaria".to_string()),
+            ..Config::from_bind(None).unwrap()
+        };
+        let printed = format!("{config:?}");
+        assert!(!printed.contains("s3cret-pw"), "{printed}");
+        assert!(!printed.contains("postgres://"), "{printed}");
+        assert!(printed.contains("<redacted>"), "{printed}");
+    }
+
+    #[test]
+    fn unset_or_empty_database_url_is_none() {
+        assert_eq!(database_url_from_var(Err(VarError::NotPresent)), Ok(None));
+        assert_eq!(database_url_from_var(Ok(String::new())), Ok(None));
+        assert_eq!(
+            database_url_from_var(Ok("postgres://db/lambdaria".to_string())),
+            Ok(Some("postgres://db/lambdaria".to_string()))
+        );
     }
 
     #[test]

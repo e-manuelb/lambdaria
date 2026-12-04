@@ -1,0 +1,39 @@
+# Local PostgreSQL for development and the database tests (ADR 022).
+#
+#   docker compose -f deploy/dev/compose.yml up -d
+#   export DATABASE_URL=postgres://lambdaria:lambdaria-dev@127.0.0.1:5432/lambdaria
+#
+# LOCAL ONLY. The password below is a fixed throwaway, published on purpose
+# so anyone can run the tests; it protects nothing. The port is bound to
+# 127.0.0.1, so nothing outside this machine can reach the database. Never
+# use this file, or this password, on a server: staging generates its own
+# password on the VM (deploy/staging, docs/deploy.md).
+#
+# If port 5432 is already taken (another PostgreSQL), pick another one:
+#   LAMBDARIA_DEV_DB_PORT=55432 docker compose -f deploy/dev/compose.yml up -d
+# and use that port in DATABASE_URL.
+#
+# Stop it with `docker compose -f deploy/dev/compose.yml down`; add `-v` to
+# also delete the data.
+name: lambdaria-dev
+
+services:
+  db:
+    # Pinned by digest (the multi-arch index of the tag), as in CI.
+    image: postgres:18.4-alpine@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15
+    environment:
+      POSTGRES_USER: lambdaria
+      POSTGRES_PASSWORD: lambdaria-dev
+      POSTGRES_DB: lambdaria
+    ports:
+      - "127.0.0.1:${LAMBDARIA_DEV_DB_PORT:-5432}:5432"
+    volumes:
+      - db_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lambdaria -d lambdaria"]
+      interval: 2s
+      timeout: 5s
+      retries: 15
+
+volumes:
+  db_data:

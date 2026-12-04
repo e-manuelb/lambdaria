@@ -3,7 +3,7 @@
 use std::io::IsTerminal;
 use std::process::ExitCode;
 
-use lambdaria_server::{app, config::Config};
+use lambdaria_server::{Settings, app_with, config::Config, db};
 use tracing_subscriber::filter::{LevelFilter, Targets};
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
@@ -30,10 +30,22 @@ async fn main() -> ExitCode {
 async fn run() -> Result<(), Box<dyn std::error::Error>> {
     // Book ch. 9 (Result and ?): any error here returns early from `run`.
     let config = Config::from_env()?;
+    // Migrations run before the server listens, so no request ever sees an
+    // old schema. A failure stops the server here, with `DbError`'s message
+    // (which never contains the URL).
+    let pool = match &config.database_url {
+        Some(url) => {
+            let pool = db::connect(url).await?;
+            db::migrate(&pool).await?;
+            tracing::info!("database ready, migrations applied");
+            Some(pool)
+        }
+        None => None,
+    };
     let listener = tokio::net::TcpListener::bind(config.bind).await?;
     tracing::info!(addr = %listener.local_addr()?, "listening");
 
-    axum::serve(listener, app())
+    axum::serve(listener, app_with(Settings::default(), pool))
         .with_graceful_shutdown(shutdown_signal())
         .await?;
     tracing::info!("shut down");
