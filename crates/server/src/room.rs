@@ -593,6 +593,7 @@ mod tests {
         let name = RoomName {
             key: RoomKind::Plaza,
             n: 1,
+            lang: lambdaria_shared::Lang::Pt,
         };
         Room::new(name, m1_plaza())
     }
@@ -1114,6 +1115,7 @@ mod tests {
         let name = RoomName {
             key: RoomKind::Plaza,
             n: 1,
+            lang: lambdaria_shared::Lang::Pt,
         };
         let map = long_map();
         let mut room = Room::new(name, map);
@@ -1191,6 +1193,7 @@ mod tests {
         let name = RoomName {
             key: RoomKind::StudyRoom,
             n: 1,
+            lang: lambdaria_shared::Lang::Pt,
         };
         let map = lambdaria_shared::map::maps()
             .get(lambdaria_shared::map::STUDY_ROOM)
@@ -1210,6 +1213,7 @@ mod tests {
         let name = RoomName {
             key: RoomKind::StudyRoom,
             n: 1,
+            lang: lambdaria_shared::Lang::Pt,
         };
         let map = lambdaria_shared::map::maps()
             .get(lambdaria_shared::map::STUDY_ROOM)

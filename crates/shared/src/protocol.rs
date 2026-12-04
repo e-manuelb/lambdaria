@@ -9,13 +9,15 @@ use std::fmt;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+pub use crate::lang::Lang;
 pub use crate::map::{Facing, Seat, TilePos};
 
 /// Version of the wire format. Bump it on any incompatible change.
 ///
 /// Version 2 (M1) adds presence and movement in the plaza. M1.5 adds doors,
 /// seats and gestures without a bump: every change is an addition a
-/// version-2 client of M1 safely ignores (ADR 020).
+/// version-2 client of M1 safely ignores (ADR 020). M2 adds the plaza's
+/// language to [`RoomName`] the same way (ADR 021).
 pub const PROTOCOL_VERSION: u16 = 2;
 
 /// The longest walk, in steps, the server accepts for one
@@ -190,8 +192,14 @@ pub enum Gesture {
 pub struct RoomName {
     /// Also the Fluent key of the name, in the client's `locales/`.
     pub key: RoomKind,
-    /// Which instance of the room, from 1.
+    /// Which instance of the room, from 1. Each language numbers its own
+    /// plazas, so there is a "Plaza 2" in Portuguese and one in English.
     pub n: u32,
+    /// The language spoken in the room: the plaza's, or for an interior,
+    /// its plaza's (ADR 021). `#[serde(default)]` reads a name sent without
+    /// it as `Lang::Pt`, the only language before M2.
+    #[serde(default)]
+    pub lang: Lang,
 }
 
 /// Messages the client sends to the server.
@@ -414,11 +422,12 @@ mod tests {
             room: RoomName {
                 key: RoomKind::Plaza,
                 n: 1,
+                lang: Lang::En,
             },
             players: vec![ana()],
         };
         let wire = format!(
-            r#"{{"v":2,"msg":{{"type":"welcome","you":7,"room":{{"key":"room-plaza","n":1}},"players":[{ANA_JSON}]}}}}"#
+            r#"{{"v":2,"msg":{{"type":"welcome","you":7,"room":{{"key":"room-plaza","n":1,"lang":"en"}},"players":[{ANA_JSON}]}}}}"#
         );
         pinned(msg, &wire);
     }
@@ -429,6 +438,24 @@ mod tests {
     fn unknown_room_is_malformed() {
         let wire = r#"{"v":2,"msg":{"type":"welcome","you":7,"room":{"key":"room-moon","n":1},"players":[]}}"#;
         assert_eq!(decode::<ServerMsg>(wire), Err(DecodeError::Malformed));
+    }
+
+    /// An M1.5 server (or any sender that predates plazas per language)
+    /// names rooms without `lang`; they were all Portuguese plazas.
+    #[test]
+    fn room_name_without_lang_decodes_as_pt() {
+        let room: RoomName = serde_json::from_str(r#"{"key":"room-plaza","n":2}"#).unwrap();
+        assert_eq!(
+            room,
+            RoomName {
+                key: RoomKind::Plaza,
+                n: 2,
+                lang: Lang::Pt,
+            }
+        );
+        let room: RoomName =
+            serde_json::from_str(r#"{"key":"room-study","n":1,"lang":"en"}"#).unwrap();
+        assert_eq!(room.lang, Lang::En);
     }
 
     /// `key()` matches the wire name of every kind, and `ALL` lists them all.

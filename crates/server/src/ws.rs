@@ -6,13 +6,15 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use axum::extract::State;
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade, close_code};
+use axum::extract::{Query, State};
 use axum::response::Response;
 use lambdaria_shared::crate_version;
 use lambdaria_shared::protocol::{
-    ClientMsg, DecodeError, ErrorCode, MAX_FRAME_BYTES, PROTOCOL_VERSION, ServerMsg, decode, encode,
+    ClientMsg, DecodeError, ErrorCode, Lang, MAX_FRAME_BYTES, PROTOCOL_VERSION, ServerMsg, decode,
+    encode,
 };
+use serde::Deserialize;
 
 use crate::limit::{RateLimit, Verdict};
 use crate::room::Command;
@@ -22,23 +24,51 @@ use crate::rooms::{Membership, Rooms};
 /// 4000-4999 are reserved for applications by RFC 6455.
 pub const CLOSE_PROTOCOL_MISMATCH: u16 = 4001;
 
+/// The query string of `/ws`, such as `?lang=en`.
+#[derive(Debug, Deserialize)]
+pub struct WsQuery {
+    /// The guest's language tag. Read as plain text, not as a `Lang`, so an
+    /// unknown tag falls back to Portuguese instead of failing the upgrade.
+    lang: Option<String>,
+}
+
+impl WsQuery {
+    /// The language of the plaza to join: the one asked for, or Portuguese
+    /// when it is missing or unknown (an M1.5 client sends none).
+    fn lang(&self) -> Lang {
+        // Book ch. 6 (Option): `and_then` goes on only with a tag, and
+        // `unwrap_or_default` takes `Lang::default()`, Portuguese, for any
+        // `None` on the way.
+        self.lang
+            .as_deref()
+            .and_then(Lang::from_tag)
+            .unwrap_or_default()
+    }
+}
+
 /// `GET /ws`: switches the HTTP connection to the WebSocket protocol.
 // Book ch. 16 (Arc): axum hands every request a clone of the `Arc`, so all
 // connections share the one plaza directory.
-pub async fn upgrade(State(rooms): State<Arc<Rooms>>, ws: WebSocketUpgrade) -> Response {
+pub async fn upgrade(
+    State(rooms): State<Arc<Rooms>>,
+    Query(query): Query<WsQuery>,
+    ws: WebSocketUpgrade,
+) -> Response {
+    let lang = query.lang();
     // Frames or messages over the limit are rejected by the WebSocket layer
     // before they are buffered, so a client cannot make us hold a huge frame.
     ws.max_message_size(MAX_FRAME_BYTES)
         .max_frame_size(MAX_FRAME_BYTES)
         // Book ch. 13 (closures): `on_upgrade` takes a closure that runs once
         // the handshake is done; it receives the socket and returns a future.
+        // `move` hands it `rooms` and `lang`, as it runs after we return.
         // Book ch. 16 (concurrency): axum runs each connection as its own
         // Tokio task, so clients are served at the same time and one slow
         // client never blocks the others. `async move` gives the task
         // ownership of `socket`, which is what lets it outlive this function.
-        .on_upgrade(|socket| async move {
+        .on_upgrade(move |socket| async move {
             tracing::info!("client connected");
-            handle(socket, rooms).await;
+            handle(socket, rooms, lang).await;
             tracing::info!("client disconnected");
         })
 }
@@ -69,7 +99,7 @@ enum Request {
 }
 
 /// Runs one client session until it disconnects or must be closed.
-async fn handle(mut socket: WebSocket, rooms: Arc<Rooms>) {
+async fn handle(mut socket: WebSocket, rooms: Arc<Rooms>, lang: Lang) {
     let hello = ServerMsg::Hello {
         protocol: PROTOCOL_VERSION,
         server_version: crate_version().to_string(),
@@ -85,7 +115,7 @@ async fn handle(mut socket: WebSocket, rooms: Arc<Rooms>) {
     let settings = rooms.settings().clone();
     let mut session = Session {
         socket,
-        member: rooms.join(),
+        member: rooms.join(lang),
         limit: RateLimit::new(
             settings.moves_per_second,
             settings.over_limit_close_after,

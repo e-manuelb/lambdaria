@@ -7,7 +7,7 @@
 //! real `WebSocket`, and its [`Link`] sends your moves.
 
 use lambdaria_shared::protocol::{
-    ClientMsg, DecodeError, ErrorCode, PROTOCOL_VERSION, ServerMsg, decode, encode,
+    ClientMsg, DecodeError, ErrorCode, Lang, PROTOCOL_VERSION, ServerMsg, decode, encode,
 };
 
 /// Close code the server sends when the client speaks another protocol
@@ -155,6 +155,14 @@ impl Default for Session {
     }
 }
 
+/// The WebSocket address for a player who speaks `lang`: the server puts
+/// them in a plaza of that language (ADR 021).
+pub fn ws_url(base: &str, lang: Lang) -> String {
+    // A base that already has a query string gets one more parameter.
+    let sep = if base.contains('?') { '&' } else { '?' };
+    format!("{base}{sep}lang={}", lang.tag())
+}
+
 pub use browser::{Link, connect};
 
 /// The real WebSocket, driven by [`Session`].
@@ -169,7 +177,7 @@ mod browser {
     use wasm_bindgen::closure::Closure;
     use web_sys::{CloseEvent, MessageEvent, WebSocket};
 
-    use super::{Action, ConnStatus, Session};
+    use super::{Action, ConnStatus, Lang, Session, ws_url};
 
     /// Server address, fixed at build time: `LAMBDARIA_WS_URL=wss://...
     /// trunk build`. Without it, the local development server.
@@ -187,6 +195,9 @@ mod browser {
 
     /// Everything the socket callbacks share.
     struct Conn {
+        /// The server address with the player's language, for every
+        /// (re)connect.
+        url: String,
         session: Session,
         /// Where room messages go (the scene's world).
         on_room: Rc<dyn Fn(ServerMsg)>,
@@ -231,12 +242,15 @@ mod browser {
 
     /// Opens the connection and keeps it alive, reporting every status
     /// change through `set_status` and every room message to `on_room`.
-    /// The returned [`Link`] sends moves.
+    /// The server puts the player in a plaza of `lang`. The returned
+    /// [`Link`] sends moves.
     pub fn connect(
+        lang: Lang,
         set_status: WriteSignal<ConnStatus>,
         on_room: impl Fn(ServerMsg) + 'static,
     ) -> Link {
         let conn = Rc::new(RefCell::new(Conn {
+            url: ws_url(SERVER_URL, lang),
             session: Session::new(),
             on_room: Rc::new(on_room),
             socket: None,
@@ -248,7 +262,9 @@ mod browser {
     }
 
     fn open(conn: Shared, set_status: WriteSignal<ConnStatus>) {
-        let Ok(ws) = WebSocket::new(SERVER_URL) else {
+        // The borrow ends with the statement, before any callback can run.
+        let ws = WebSocket::new(&conn.borrow().url);
+        let Ok(ws) = ws else {
             closed(&conn, set_status, CLOSE_ABNORMAL);
             return;
         };
@@ -346,6 +362,18 @@ mod tests {
     use lambdaria_shared::protocol::{ErrorCode, ServerMsg, encode};
 
     use super::*;
+
+    #[test]
+    fn ws_url_carries_the_language() {
+        assert_eq!(
+            ws_url("ws://127.0.0.1:8080/ws", Lang::En),
+            "ws://127.0.0.1:8080/ws?lang=en"
+        );
+        assert_eq!(
+            ws_url("wss://example.test/ws?x=1", Lang::Pt),
+            "wss://example.test/ws?x=1&lang=pt"
+        );
+    }
 
     #[test]
     fn backoff_ms() {

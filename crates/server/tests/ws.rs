@@ -8,6 +8,7 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
+use lambdaria_shared::lang::Lang;
 use lambdaria_shared::map::{maps, plaza};
 use lambdaria_shared::path::find_path;
 use lambdaria_shared::protocol::{
@@ -867,6 +868,31 @@ async fn reconnect_lands_in_plaza() {
     assert_eq!(ids.len(), 2, "{ids:?}");
     assert!(ids.contains(&c.id) && ids.contains(&d.id));
     drop(clock);
+}
+
+/// A guest's plaza language comes from `/ws?lang=..`; a client that sends
+/// none (an M1.5 tab) or an unknown one lands in a Portuguese plaza.
+#[tokio::test]
+async fn missing_lang_param_defaults_to_pt() {
+    let addr = spawn_server().await;
+    for (path, lang) in [
+        ("/ws", Lang::Pt),
+        ("/ws?lang=xx", Lang::Pt),
+        ("/ws?lang=", Lang::Pt),
+        ("/ws?other=1", Lang::Pt),
+        ("/ws?lang=en", Lang::En),
+        ("/ws?lang=pt", Lang::Pt),
+    ] {
+        let (mut client, _) = connect_async(format!("ws://{addr}{path}")).await.unwrap();
+        assert!(matches!(
+            next_msg(&mut client).await,
+            ServerMsg::Hello { .. }
+        ));
+        match next_msg(&mut client).await {
+            ServerMsg::Welcome { room, .. } => assert_eq!(room.lang, lang, "{path}"),
+            other => panic!("expected Welcome, got {other:?}"),
+        }
+    }
 }
 
 /// Forged door, seat and gesture messages, from bad tiles or plain

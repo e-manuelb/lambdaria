@@ -30,24 +30,10 @@ const KEYS: &[&str] = &[
     "door-rejected",
 ];
 
-/// Languages the game is translated into.
-// Book ch. 6 (enums): a closed set of choices; adding Spanish later means
-// adding a variant, and the compiler then points at every `match` to update.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Lang {
-    Pt,
-    En,
-}
-
-impl Lang {
-    /// The BCP 47 tag for the `<html lang>` attribute.
-    pub fn tag(self) -> &'static str {
-        match self {
-            Lang::Pt => "pt",
-            Lang::En => "en",
-        }
-    }
-}
+/// Languages the game is translated into. The same type names a plaza's
+/// language on the wire, so the client asks for a plaza in the language it
+/// shows (ADR 021).
+pub use lambdaria_shared::Lang;
 
 /// Picks the language from a browser tag such as `pt-BR` or `es-AR`. Any
 /// Portuguese variant gives `Pt`; everything else falls back to `En`.
