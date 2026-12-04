@@ -6,6 +6,8 @@ use std::path::PathBuf;
 
 use lambdaria_shared::content::Track;
 
+use crate::gaps::GapCheck;
+
 /// A problem in a content file. Loading and checking report a list of
 /// these, never only the first one, so a writer can fix them all at once.
 #[derive(Debug, Clone, PartialEq)]
@@ -77,6 +79,13 @@ pub enum ErrorKind {
         chapter: u8,
         track: Track,
     },
+    /// A term that a question, trap or incident uses before the master
+    /// teaches it (the gap checks).
+    Gap {
+        check: GapCheck,
+        id: String,
+        term: String,
+    },
 }
 
 impl fmt::Display for ErrorKind {
@@ -130,6 +139,10 @@ impl fmt::Display for ErrorKind {
             ErrorKind::BoundChapterTag { id, chapter, track } => write!(
                 f,
                 "`{id}` is in chapter {chapter}, which is bound to {track}, so its tag must be \"{track}\""
+            ),
+            ErrorKind::Gap { check, id, term } => write!(
+                f,
+                "`{id}` uses `{term}` before the master teaches it ({check} gap check); teach it in the lesson or declare a prerequisite"
             ),
         }
     }

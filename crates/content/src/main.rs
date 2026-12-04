@@ -5,7 +5,7 @@
 //! lambdaria-content stats <content-dir> [--json]
 //! lambdaria-content stats --content <dir> --quiz <dir> [--json]
 //! lambdaria-content stats --quiz <dir> --by-tag [--json]
-//! lambdaria-content check-quiz --content <dir> --quiz <dir>
+//! lambdaria-content check-quiz --content <dir> --quiz <dir> [--write-baseline]
 //! lambdaria-content pair --quiz <dir> --island <track>/<island> [--n 10] --seed <u64>
 //! lambdaria-content convert-atlas --snapshot <file> --content <dir> --quiz <dir> [--only <track>/<island>]
 //! ```
@@ -16,12 +16,15 @@
 
 use std::collections::BTreeMap;
 use std::env;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+use lambdaria_content::baseline::GAPS_BASELINE;
 use lambdaria_content::check::{self, Report};
+use lambdaria_content::gaps::{self, GapCheck};
 use lambdaria_content::stats::{QuizStats, Stats, TagStats};
 use lambdaria_content::{atlas, cross, lesson, pair, quiz};
+use lambdaria_shared::content::Lang;
 
 const USAGE: &str = "usage:
   lambdaria-content check <content-dir>          check the lessons; exit 1 on errors
@@ -31,8 +34,10 @@ const USAGE: &str = "usage:
   lambdaria-content stats --quiz <dir> --by-tag [--json]
                                                  chapter questions by track and tag; the text
                                                  form also lists each chapter's counts
-  lambdaria-content check-quiz --content <dir> --quiz <dir>
-                                                 check lambdaria-quiz against content/; exit 1 on errors
+  lambdaria-content check-quiz --content <dir> --quiz <dir> [--write-baseline]
+                                                 check lambdaria-quiz against content/; exit 1 on errors.
+                                                 --write-baseline first records every current gap
+                                                 finding in <quiz>/checks/gaps-baseline.toml
   lambdaria-content pair --quiz <dir> --island <track>/<island> [--n 10] --seed <u64>
                                                  print a seeded sample of questions, PT and EN paired
   lambdaria-content convert-atlas --snapshot <file> --content <dir> --quiz <dir> [--only <track>/<island>]
@@ -59,6 +64,7 @@ enum Command {
     CheckQuiz {
         content: PathBuf,
         quiz: PathBuf,
+        write_baseline: bool,
     },
     Pair {
         quiz: PathBuf,
@@ -146,10 +152,11 @@ fn parse_args(args: &[String]) -> Result<Command, String> {
             json: true,
         }),
         ["check-quiz", rest @ ..] => {
-            let flags = flags(rest, &["content", "quiz"], &[])?;
+            let flags = flags(rest, &["content", "quiz"], &["write-baseline"])?;
             Ok(Command::CheckQuiz {
                 content: required(&flags, "content")?.into(),
                 quiz: required(&flags, "quiz")?.into(),
+                write_baseline: flags.contains_key("write-baseline"),
             })
         }
         ["pair", rest @ ..] => {
@@ -200,7 +207,14 @@ fn main() -> ExitCode {
         }
         Command::Stats { dir, quiz, json } => run_stats(dir, quiz, json),
         Command::StatsByTag { quiz, json } => run_stats_by_tag(quiz, json),
-        Command::CheckQuiz { content, quiz } => {
+        Command::CheckQuiz {
+            content,
+            quiz,
+            write_baseline,
+        } => {
+            if write_baseline && !write_gaps_baseline(&content, &quiz) {
+                return ExitCode::FAILURE;
+            }
             let report = cross::run(&content, &quiz);
             print_report(
                 &format!("check-quiz {} {}", content.display(), quiz.display()),
@@ -236,6 +250,34 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+    }
+}
+
+/// Writes the gaps baseline and prints its counts per language and check,
+/// in the Atlas scripts' terms (findings, and terms in them). Returns
+/// `false` after printing the errors if it could not.
+fn write_gaps_baseline(content: &Path, quiz: &Path) -> bool {
+    match cross::write_gaps_baseline(content, quiz) {
+        Ok(found) => {
+            println!(
+                "lambdaria-content check-quiz: wrote {} entries to {}",
+                found.len(),
+                quiz.join(GAPS_BASELINE).display()
+            );
+            for lang in Lang::ALL {
+                for check in [GapCheck::Lessons, GapCheck::Questions] {
+                    let (findings, terms) = gaps::counts(&found, lang, check);
+                    println!("  {lang} {check}: {findings} findings, {terms} terms");
+                }
+            }
+            true
+        }
+        Err(errors) => {
+            for error in &errors {
+                eprintln!("error: {error}");
+            }
+            false
+        }
     }
 }
 
@@ -383,7 +425,23 @@ mod tests {
             parse_args(&args(&["check-quiz", "--quiz", "q", "--content", "c"])),
             Ok(Command::CheckQuiz {
                 content: "c".into(),
-                quiz: "q".into()
+                quiz: "q".into(),
+                write_baseline: false
+            })
+        );
+        assert_eq!(
+            parse_args(&args(&[
+                "check-quiz",
+                "--content",
+                "c",
+                "--quiz",
+                "q",
+                "--write-baseline"
+            ])),
+            Ok(Command::CheckQuiz {
+                content: "c".into(),
+                quiz: "q".into(),
+                write_baseline: true
             })
         );
         assert_eq!(

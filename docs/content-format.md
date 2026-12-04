@@ -126,7 +126,7 @@ intro = "Pacotes, nomes e as máquinas que os passam adiante."
 | `chapters.index` | yes | The chapter's id: its position, from 1. |
 | `chapters.extra` | no | `true` for the optional last chapter. Defaults to `false`. |
 | `chapters.bound` | no | Core masters only: the language track (`java`, `kotlin`, ...) of a **language-bound** chapter (spec 7.1), one whose text is about that language, such as money with `BigDecimal`. Absent means **neutral**: the text is written once and only the code blocks vary per track. The check rejects `core` here and `bound` on a track master; `check-quiz` requires every question of a bound chapter to carry that track's tag. The C0 classification is in [content-tagging-c0.md](content-tagging-c0.md). |
-| `chapters.prerequisites` | no | Content taught elsewhere that this chapter builds on: `"<master-id>"` (the whole master) or `"<master-id>#<index>"` (one chapter), possibly from another track (spec 6.6). |
+| `chapters.prerequisites` | no | Content taught elsewhere that this chapter builds on: `"<master-id>"` (the whole master) or `"<master-id>#<index>"` (one chapter), possibly from another track (spec 6.6). The gap checks count that content as taught from this chapter on. |
 | `[[chapters.files]]` | yes | The chapter's IDE files, in the order the IDE shows them. |
 | `files.name` | yes | File name as shown in the IDE, for example `Rtt.java`. |
 | `files.role` | yes | `idea`, `example`, `trap` or `incident`. |
@@ -218,7 +218,8 @@ lambdaria-quiz/
 │       ├── pt.toml               names, attack and phase 2 text, lines
 │       └── en.toml
 ├── checks/
-│   └── length-baseline.toml      known Atlas length findings (ADR 017)
+│   ├── length-baseline.toml      known Atlas length findings (ADR 017)
+│   └── gaps-baseline.toml        known Atlas gap findings (ADR 017)
 └── import/
     └── atlas-snapshot.json       the one-shot Atlas export (ADR 016)
 ```
@@ -286,6 +287,48 @@ reason = "Over the limit in the Atlas source; kept as-is by the faithful convers
 
 Every entry needs a `reason`. An entry whose finding is gone is stale and
 fails the check, so a chapter that gets shortened also loses its entry.
+
+### Gap checks and the gaps baseline (private)
+
+`check-quiz` also enforces "only ask what was taught before" (spec 7.3)
+with two checks ported from the Atlas (`crates/content/src/gaps.rs`):
+
+- **`lessons`** (`tools/checar-lacunas.js`): a trap's hint and `why`, an
+  incident's question, `why` and hint, and a chapter question's `q` and
+  `why`, against what the master taught up to and including that chapter:
+  titles, summaries, idea files, example code and outputs, notes, panels,
+  and the incidents' logs, notes and panels.
+- **`questions`** (`tools/checar-lacunas-perguntas.js`): only the `why` of a
+  chapter question or incident, cut where "Ponto extra" (EN: "Extra point")
+  starts, against the same text plus the traps' `why` and the questions of
+  the earlier chapters, and against the question's own `q`, options and
+  code.
+
+A term is a token inside backticks (split on anything but letters, digits,
+`_`, `.` and `@`, longer than 3 characters, with a letter) or a CamelCase,
+camelCase or `@Annotation` word. It is taught when the taught text contains
+it, ignoring case. Each master starts from nothing, as in the Atlas; a
+chapter's `prerequisites` add the text of the masters or chapters they name,
+from any track. Each language is checked on its own text.
+
+`checks/gaps-baseline.toml` records the findings that already exist in the
+Atlas text, one entry per term:
+
+```toml
+[[gaps]]
+master = "core/networking/01-round-trip-time"   # the path in both trees
+lang = "pt"
+check = "questions"   # or "lessons"
+id = "c1-q2"          # the question id, or the trap or incident slot
+term = "ClockSkew"
+```
+
+`lambdaria-content check-quiz --content <dir> --quiz <dir> --write-baseline`
+rewrites the file from the current findings (sorted, so the same trees give
+the same bytes) and then runs the check. `check-quiz` skips a recorded
+finding; any other finding fails, naming the question and the term, and so
+does an entry whose finding is gone. A new finding is fixed in the content
+(teach the term, or declare a prerequisite), not added to the baseline.
 
 ## A complete example master (synthetic)
 

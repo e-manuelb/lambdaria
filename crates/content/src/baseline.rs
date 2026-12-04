@@ -8,8 +8,12 @@
 //! recorded word count. An entry whose finding is gone (the chapter was
 //! shortened, or the master moved) is stale and fails the check, so the
 //! file never hides more than it says.
+//!
+//! The gaps baseline (`checks/gaps-baseline.toml`, below) follows the same
+//! rules for the gap checks of `gaps.rs`, keyed by question id and term.
 
 use std::collections::BTreeSet;
+use std::fmt;
 use std::path::{Path, PathBuf};
 
 use lambdaria_shared::content::Lang;
@@ -17,6 +21,7 @@ use serde::Deserialize;
 
 use crate::check::Report;
 use crate::error::{ContentError, ErrorKind};
+use crate::gaps::{Gap, GapCheck};
 use crate::lesson::{read_file, toml_error};
 
 /// Where the baseline lives, relative to the `lambdaria-quiz` root.
@@ -140,5 +145,185 @@ impl LengthBaseline {
                 );
             }
         }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The gaps baseline
+// ---------------------------------------------------------------------------
+
+/// Where the gaps baseline lives, relative to the `lambdaria-quiz` root.
+pub const GAPS_BASELINE: &str = "checks/gaps-baseline.toml";
+
+/// The known gap findings (ADR 017): terms that questions, traps and
+/// incidents already used before the lesson taught them in the Atlas
+/// itself. Written by `check-quiz --write-baseline`; only a new finding
+/// fails, and so does an entry whose finding is gone.
+#[derive(Debug, Default)]
+pub struct GapsBaseline {
+    /// The file the entries came from; empty for the default baseline.
+    pub path: PathBuf,
+    pub entries: Vec<GapEntry>,
+}
+
+/// One known gap: a term in one question, trap or incident of a master, in
+/// one language, found by one of the two checks.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GapEntry {
+    /// `<track>/<island>/<NN>-<master-id>`, as in both trees.
+    pub master: String,
+    pub lang: Lang,
+    pub check: GapCheck,
+    /// The question id or the trap or incident slot.
+    pub id: String,
+    pub term: String,
+}
+
+/// The file's shape: a list of `[[gaps]]` tables.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct GapsFile {
+    #[serde(default)]
+    gaps: Vec<GapEntry>,
+}
+
+impl GapsBaseline {
+    /// Reads `<quiz_dir>/checks/gaps-baseline.toml`. No file means an empty
+    /// baseline: every finding fails.
+    pub fn load(quiz_dir: &Path) -> Result<GapsBaseline, Vec<ContentError>> {
+        let path = quiz_dir.join(GAPS_BASELINE);
+        if !path.exists() {
+            return Ok(GapsBaseline::default());
+        }
+        let mut errors = Vec::new();
+        let Some(text) = read_file(&path, &mut errors) else {
+            return Err(errors);
+        };
+        GapsBaseline::parse(&path, &text)
+    }
+
+    /// Parses the baseline text read from `path`. No entry is listed twice.
+    pub fn parse(path: &Path, text: &str) -> Result<GapsBaseline, Vec<ContentError>> {
+        let file: GapsFile =
+            toml::from_str(text).map_err(|err| vec![toml_error(path, text, 1, &err)])?;
+        let mut seen = BTreeSet::new();
+        let errors: Vec<ContentError> = file
+            .gaps
+            .iter()
+            .filter(|entry| !seen.insert(entry.key()))
+            .map(|entry| {
+                ContentError::new(
+                    path,
+                    None,
+                    ErrorKind::Duplicate {
+                        what: "gaps baseline entry",
+                        id: entry.to_string(),
+                    },
+                )
+            })
+            .collect();
+        if errors.is_empty() {
+            Ok(GapsBaseline {
+                path: path.to_path_buf(),
+                entries: file.gaps,
+            })
+        } else {
+            Err(errors)
+        }
+    }
+
+    /// The index of the entry that records this finding, if any.
+    pub fn covers(&self, gap: &Gap) -> Option<usize> {
+        let key = (
+            gap.master.as_str(),
+            gap.lang,
+            gap.check,
+            gap.id.as_str(),
+            gap.term.as_str(),
+        );
+        self.entries.iter().position(|entry| entry.key() == key)
+    }
+
+    /// Reports every entry that hid no finding (`used` holds the indexes of
+    /// those that did) as a stale-entry error.
+    pub fn report_stale(&self, used: &BTreeSet<usize>, report: &mut Report) {
+        for (index, entry) in self.entries.iter().enumerate() {
+            if !used.contains(&index) {
+                report.error(
+                    &self.path,
+                    None,
+                    ErrorKind::Structure(format!(
+                        "stale gaps baseline entry: {entry} is no longer found; remove the entry"
+                    )),
+                );
+            }
+        }
+    }
+
+    /// The baseline file that records exactly `gaps`, one `[[gaps]]` table
+    /// per finding, sorted, so two runs on the same trees write the same
+    /// bytes. Every value is a path, a language, a check name, a
+    /// kebab-case id or a term made of `[A-Za-z0-9_.@]`, so none needs
+    /// escaping inside the quotes.
+    pub fn render(gaps: &[Gap]) -> String {
+        let mut keys: Vec<(&str, Lang, GapCheck, &str, &str)> = gaps
+            .iter()
+            .map(|gap| {
+                (
+                    gap.master.as_str(),
+                    gap.lang,
+                    gap.check,
+                    gap.id.as_str(),
+                    gap.term.as_str(),
+                )
+            })
+            .collect();
+        keys.sort();
+        keys.dedup();
+        let mut text = String::from(GAPS_HEADER);
+        for (master, lang, check, id, term) in keys {
+            text.push_str(&format!(
+                "\n[[gaps]]\nmaster = \"{master}\"\nlang = \"{lang}\"\ncheck = \"{check}\"\nid = \"{id}\"\nterm = \"{term}\"\n"
+            ));
+        }
+        text
+    }
+}
+
+/// The comment at the top of the written baseline.
+const GAPS_HEADER: &str = "\
+# Known gap findings (ADR 017): terms that a question, trap or incident uses
+# before its master teaches them, found in the Atlas text itself by the
+# ports of the Atlas `checar-lacunas.js` (check = \"lessons\") and
+# `checar-lacunas-perguntas.js` (check = \"questions\"). The conversion keeps
+# the Atlas text, so `lambdaria-content check-quiz` skips these; any other
+# finding fails, and so does an entry whose finding is gone.
+#
+# Written by `lambdaria-content check-quiz --write-baseline`; do not edit by
+# hand. A new finding is fixed in the content, not added here: this file
+# only shrinks.
+";
+
+impl GapEntry {
+    /// What makes an entry unique.
+    fn key(&self) -> (&str, Lang, GapCheck, &str, &str) {
+        (
+            self.master.as_str(),
+            self.lang,
+            self.check,
+            self.id.as_str(),
+            self.term.as_str(),
+        )
+    }
+}
+
+impl fmt::Display for GapEntry {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "{} ({}) `{}` term `{}` ({} check)",
+            self.master, self.lang, self.id, self.term, self.check
+        )
     }
 }

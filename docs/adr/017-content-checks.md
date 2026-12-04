@@ -19,8 +19,12 @@ cannot all run in the same place.
   `medir-mestre.js` does), real outputs, and the gap checks ported from the
   Atlas `checar-lacunas.js` and `checar-lacunas-perguntas.js`.
 - **Gap baseline:** findings that already exist in the Atlas are recorded in
-  `checks/gaps-baseline.toml` in `lambdaria-quiz`, keyed by question id and
-  term. Only a new finding fails; a stale baseline entry also fails.
+  `checks/gaps-baseline.toml` in `lambdaria-quiz`, keyed by master path,
+  language, check (`lessons` or `questions`, one per Atlas script), question
+  id (or trap or incident slot) and term. `check-quiz --write-baseline`
+  writes it, sorted. Only a new finding fails; a stale baseline entry also
+  fails. A chapter's `prerequisites` count as taught text, even from another
+  track (spec 6.6).
 - **Length baseline:** the same idea for the length limits. Some chapters
   are over the limit in the Atlas text itself (counted with their
   questions, as `check-quiz` does): 4 in the Porto pilot master and 17 in

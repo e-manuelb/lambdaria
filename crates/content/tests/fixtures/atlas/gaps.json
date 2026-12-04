@@ -1,0 +1,539 @@
+{
+  "regions": [
+    {
+      "id": "porto",
+      "name": "Cais Inventado",
+      "npcs": [
+        {
+          "id": "tempo-ida-volta",
+          "look": {
+            "beard": "#222222",
+            "cabelo": "longo",
+            "glasses": "#111111",
+            "hair": "#1f1f1f",
+            "hat": "#d9b45a",
+            "pants": "#2e2e2e",
+            "shirt": "#3b6fd1",
+            "skin": "#c98d62"
+          }
+        },
+        {
+          "id": "placa-cais"
+        }
+      ],
+      "techniques": {
+        "definirTimeout": {
+          "desc": "Desistir depois de um tempo conhecido.",
+          "nome": "Definir um timeout"
+        },
+        "medirRtt": {
+          "desc": "Tempo entre o pedido e a resposta.",
+          "nome": "Medir a ida e volta"
+        }
+      },
+      "masters": [
+        {
+          "id": "tempo-ida-volta",
+          "nome": "Piloto Ada Ping",
+          "titulo": "Tempo de ida e volta",
+          "pagina": "modulos/redes/rtt.html",
+          "npc": {
+            "ola": [
+              "Toda mensagem precisa voltar.",
+              "Vamos cronometrar a viagem."
+            ],
+            "depois": "Agora você distingue rede lenta de servidor lento."
+          },
+          "tecnicas": [
+            "medirRtt",
+            "definirTimeout"
+          ],
+          "capitulos": [
+            {
+              "titulo": "O que é uma ida e volta",
+              "resumo": [
+                "O RTT vai do envio até a resposta, medido com `RttTimer`.",
+                "Conta os dois sentidos."
+              ],
+              "arquivos": [
+                {
+                  "papel": "ideia",
+                  "nome": "ideia.md",
+                  "tipo": "md",
+                  "linhas": [
+                    "# Ida e volta",
+                    "",
+                    "Um pedido viaja e a resposta volta.",
+                    "O RTT soma os dois sentidos.",
+                    "O `@Timed` marca o método medido."
+                  ],
+                  "notas": {
+                    "3": "Os dois sentidos contam."
+                  },
+                  "lado": [
+                    {
+                      "tipo": "fluxo",
+                      "titulo": "Uma viagem",
+                      "passos": [
+                        "cliente envia",
+                        [
+                          "servidor A",
+                          "servidor B"
+                        ],
+                        "cliente recebe"
+                      ]
+                    },
+                    {
+                      "tipo": "tabela",
+                      "titulo": "Tempos",
+                      "legenda": "em milissegundos",
+                      "cab": [
+                        "rede",
+                        "rtt"
+                      ],
+                      "linhas": [
+                        [
+                          "local",
+                          "1"
+                        ],
+                        [
+                          "longe",
+                          "120"
+                        ]
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "papel": "exemplo",
+                  "nome": "Rtt.java",
+                  "tipo": "java",
+                  "codigo": "public class Rtt {\n    public static void main(String[] args) {\n        long enviadoEm = 100;\n        System.out.println(\"rtt = \" + (160 - enviadoEm));\n    }\n}",
+                  "comando": "java Rtt.java",
+                  "saida": "rtt = 60",
+                  "notas": {
+                    "3": "Resposta menos envio."
+                  },
+                  "deps": [
+                    "org.example:relogio:1.0.0"
+                  ],
+                  "lado": [
+                    {
+                      "tipo": "barras",
+                      "titulo": "Medidas",
+                      "unidade": "ms",
+                      "empilhar": true,
+                      "itens": [
+                        {
+                          "rotulo": "ida",
+                          "valor": 30,
+                          "cor": "#3366cc",
+                          "texto": "trinta via `HttpClient`"
+                        },
+                        {
+                          "rotulo": "volta",
+                          "valor": 30.5
+                        }
+                      ]
+                    },
+                    {
+                      "tipo": "lista",
+                      "titulo": "Lembre",
+                      "itens": [
+                        "meça duas vezes"
+                      ]
+                    },
+                    {
+                      "tipo": "texto",
+                      "linhas": [
+                        "Tempo é o que se mede."
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "papel": "armadilha",
+                  "nome": "Espera.java",
+                  "tipo": "java",
+                  "codigo": "public class Espera {\n    int armadilhaTimeoutSecreto = 3;\n}",
+                  "bug": 2,
+                  "dica": "Dica secreta da armadilha: três o quê em `armadilhaTimeoutSecreto`?",
+                  "porque": "Porque secreto da armadilha: `Thread.sleep` usa milissegundo.",
+                  "natureza": "pratica",
+                  "lado": [
+                    {
+                      "tipo": "lista",
+                      "titulo": "Painel secreto da armadilha",
+                      "itens": [
+                        "item secreto da armadilha"
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "perguntas": [
+                {
+                  "tipo": "escolha",
+                  "q": "Pergunta secreta de escolha: o que o RTT mede?",
+                  "o": [
+                    "Opção secreta um: `LatencyBudget`",
+                    "Opção secreta dois"
+                  ],
+                  "a": 1,
+                  "why": "Explicação secreta da escolha: `RttTimer` mede, `ClockSkew` atrapalha e o LatencyBudget limita."
+                },
+                {
+                  "tipo": "bug",
+                  "q": "Pergunta secreta de bug: qual linha erra?",
+                  "codigo": "long enviadoSecreto = 100;\nlong rttSecreto = enviadoSecreto - 160;",
+                  "linha": 2,
+                  "lang": "java",
+                  "natureza": "seguranca",
+                  "why": "Explicação secreta do bug: enviadoSecreto vem antes. Ponto extra: `NanoTime` é mais fino."
+                },
+                {
+                  "tipo": "completar",
+                  "q": "Pergunta secreta de completar.",
+                  "codigo": "SELECT resposta_secreta ____ envio_secreto;",
+                  "o": [
+                    "Opção secreta menos",
+                    "Opção secreta mais"
+                  ],
+                  "a": 0,
+                  "lang": "sql",
+                  "why": "Explicação secreta do completar com `Thread.sleep`, `config.yml.`, inicializaçãoTardia, `a.b` e HTTPServer."
+                }
+              ]
+            },
+            {
+              "titulo": "Extra: quando a viagem demora",
+              "extra": true,
+              "resumo": [
+                "Um timeout vira um erro claro."
+              ],
+              "arquivos": [
+                {
+                  "papel": "incidente",
+                  "nome": "incidente-login.log",
+                  "tipo": "log",
+                  "linhas": [
+                    "10:00:01 registro secreto: login enviado",
+                    "10:00:31 registro secreto: PoolExhausted ainda esperando"
+                  ],
+                  "notas": {
+                    "2": "Nota secreta do incidente."
+                  },
+                  "pergunta": {
+                    "q": "Pergunta secreta do incidente?",
+                    "o": [
+                      "Opção secreta do incidente A",
+                      "Opção secreta do incidente B"
+                    ],
+                    "a": 0,
+                    "dica": "Dica secreta do incidente: veja `ConnTimeout`.",
+                    "why": "Explicação secreta do incidente: o PoolExhausted vem do `HikariPool`."
+                  },
+                  "lado": [
+                    {
+                      "tipo": "texto",
+                      "titulo": "Painel secreto do incidente",
+                      "linhas": [
+                        "linha secreta do painel"
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "perguntas": [
+                {
+                  "tipo": "escolha",
+                  "q": "Pergunta secreta do capítulo extra?",
+                  "o": [
+                    "Opção secreta extra A",
+                    "Opção secreta extra B",
+                    "Opção secreta extra C"
+                  ],
+                  "a": 2,
+                  "why": "Explicação secreta: `ClockSkew` de novo, e x@Inject aqui."
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "bosses": [
+        {
+          "id": "porto-espectro",
+          "nome": "Espectro do Atraso",
+          "tipo": "final",
+          "requer": [
+            "tempo-ida-volta"
+          ],
+          "falas": {
+            "bloqueio": "Fala secreta: aprenda a medir primeiro.",
+            "derrota": "Fala secreta: três segundos.",
+            "fase2": "Fala secreta: então responda.",
+            "inicio": "Fala secreta: espere por mim.",
+            "vitoria": "Fala secreta: ainda esperando?"
+          },
+          "ataques": [
+            {
+              "id": "girador-eterno",
+              "nome": "Ataque secreto: girador eterno",
+              "titulo": "Título secreto do ataque",
+              "texto": "Texto secreto do ataque.",
+              "why": "Explicação secreta do ataque.",
+              "formato": "ticket",
+              "certo": "definirTimeout"
+            }
+          ],
+          "fase2": [
+            {
+              "tipo": "escolha",
+              "q": "Pergunta secreta da fase dois?",
+              "o": [
+                "Opção secreta fase A",
+                "Opção secreta fase B"
+              ],
+              "a": 0,
+              "why": "Explicação secreta da fase dois."
+            },
+            {
+              "tipo": "codigo",
+              "q": "Pergunta secreta com código?",
+              "codigo": "int codigoSecretoFase = 1;",
+              "lang": "java",
+              "o": [
+                "Opção secreta código A",
+                "Opção secreta código B"
+              ],
+              "a": 1,
+              "why": "Explicação secreta do código."
+            },
+            {
+              "tipo": "bug",
+              "q": "Pergunta secreta de bug da fase?",
+              "codigo": "int bugSecretoFase = 1;\nbugSecretoFase / 0;",
+              "linha": 2,
+              "lang": "java",
+              "natureza": "pratica",
+              "why": "Explicação secreta do bug da fase."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "entrevista",
+      "name": "Sala Inventada",
+      "npcs": [
+        {
+          "id": "conversa-tecnica",
+          "look": {
+            "coque": true,
+            "hair": "#553322",
+            "pants": "#222244",
+            "shirt": "#aa3344",
+            "skin": "#e8c4a0",
+            "vestido": true
+          }
+        }
+      ],
+      "techniques": {
+        "ouvirPrimeiro": {
+          "desc": {
+            "en": "Hear the whole question before you answer.",
+            "pt": "Ouça a pergunta inteira antes de responder."
+          },
+          "nome": {
+            "en": "Listen first",
+            "pt": "Ouvir primeiro"
+          }
+        }
+      },
+      "masters": [
+        {
+          "id": "conversa-tecnica",
+          "nome": "Dona Lia",
+          "titulo": {
+            "en": "The technical talk",
+            "pt": "A conversa técnica"
+          },
+          "pagina": "modulos/carreira/conversa.html",
+          "npc": {
+            "ola": [
+              {
+                "en": "Welcome to the talk.",
+                "pt": "Bem-vindo à conversa."
+              }
+            ],
+            "depois": {
+              "en": "You listened well.",
+              "pt": "Você ouviu bem."
+            }
+          },
+          "tecnicas": [
+            "ouvirPrimeiro"
+          ],
+          "capitulos": [
+            {
+              "titulo": {
+                "en": "Listening",
+                "pt": "Ouvir"
+              },
+              "resumo": [
+                {
+                  "en": "Listen before you speak, as in `ActiveListening`.",
+                  "pt": "Ouça antes de falar, como na `ActiveListening`."
+                }
+              ],
+              "arquivos": [
+                {
+                  "papel": "ideia",
+                  "nome": "talk.md",
+                  "tipo": "md",
+                  "linhas": [
+                    {
+                      "en": "# Listening",
+                      "pt": "# Ouvir"
+                    },
+                    "",
+                    {
+                      "en": "Hear the whole question.",
+                      "pt": "Ouça a pergunta inteira."
+                    }
+                  ],
+                  "notas": {
+                    "3": {
+                      "en": "Then answer.",
+                      "pt": "Depois responda."
+                    }
+                  },
+                  "lado": [
+                    {
+                      "tipo": "lista",
+                      "titulo": {
+                        "en": "Steps",
+                        "pt": "Passos"
+                      },
+                      "itens": [
+                        {
+                          "en": "listen",
+                          "pt": "ouvir"
+                        },
+                        "STAR"
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "perguntas": [
+                {
+                  "tipo": "escolha",
+                  "q": {
+                    "en": "Secret EN question: what comes first?",
+                    "pt": "Pergunta secreta PT: o que vem primeiro?"
+                  },
+                  "o": [
+                    {
+                      "en": "Secret EN option listen",
+                      "pt": "Opção secreta PT ouvir"
+                    },
+                    {
+                      "en": "Secret EN option talk",
+                      "pt": "Opção secreta PT falar"
+                    }
+                  ],
+                  "a": 0,
+                  "why": {
+                    "en": "Secret EN why: `ActiveListening` first; `StarMethod` after, `MockInterview` helps.",
+                    "pt": "Porque secreto PT: `ActiveListening` primeiro; `StarMethod` depois. Ponto extra: `MockInterview` ajuda."
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "bosses": [
+        {
+          "id": "entrevista-banca",
+          "nome": "A Banca",
+          "tipo": "final",
+          "requer": [
+            "conversa-tecnica"
+          ],
+          "falas": {
+            "bloqueio": {
+              "en": "Secret EN line: not yet.",
+              "pt": "Fala secreta PT: ainda não."
+            },
+            "derrota": {
+              "en": "Secret EN line: well done.",
+              "pt": "Fala secreta PT: muito bem."
+            },
+            "fase2": {
+              "en": "Secret EN line: one more.",
+              "pt": "Fala secreta PT: mais uma."
+            },
+            "inicio": {
+              "en": "Secret EN line: sit down.",
+              "pt": "Fala secreta PT: sente-se."
+            },
+            "vitoria": {
+              "en": "Secret EN line: next time.",
+              "pt": "Fala secreta PT: na próxima."
+            }
+          },
+          "ataques": [
+            {
+              "id": "pergunta-surpresa",
+              "nome": {
+                "en": "Secret EN attack",
+                "pt": "Ataque secreto PT"
+              },
+              "titulo": {
+                "en": "Secret EN title",
+                "pt": "Título secreto PT"
+              },
+              "texto": {
+                "en": "Secret EN text.",
+                "pt": "Texto secreto PT."
+              },
+              "why": {
+                "en": "Secret EN attack why.",
+                "pt": "Porque secreto PT do ataque."
+              },
+              "formato": "stack",
+              "certo": "ouvirPrimeiro"
+            }
+          ],
+          "fase2": [
+            {
+              "tipo": "escolha",
+              "q": {
+                "en": "Secret EN phase two question?",
+                "pt": "Pergunta secreta PT da fase dois?"
+              },
+              "o": [
+                {
+                  "en": "Secret EN phase option A",
+                  "pt": "Opção secreta PT fase A"
+                },
+                {
+                  "en": "Secret EN phase option B",
+                  "pt": "Opção secreta PT fase B"
+                }
+              ],
+              "a": 1,
+              "why": {
+                "en": "Secret EN phase why.",
+                "pt": "Porque secreto PT da fase."
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
