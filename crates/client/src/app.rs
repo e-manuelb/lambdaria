@@ -1,8 +1,10 @@
 //! The root component: the game canvas filling the window, with the title
 //! and the connection status on top of it, the minimap in the corner, the
 //! wave and dance buttons at the bottom right and the notice of a refused
-//! door, and the chat panel at the bottom left (`ui/chat.rs`). Before the game, the entry screen or the first-login card shows
-//! over the darkened plaza (`ui/`), as `GET /me` decides.
+//! door, and the chat panel at the bottom left (`ui/chat.rs`). Before the
+//! game, the entry screen or the first-login card shows over the darkened
+//! plaza (`ui/`), as `GET /me` decides. Over the game: a player's card, a
+//! chat line's menu, the report dialog and their notices (M2 Task 17).
 
 use std::rc::Rc;
 
@@ -18,11 +20,16 @@ use crate::chat_log::{ChatLog, Gate, WIDE_PX};
 use crate::hud::Hud;
 use crate::i18n::{Lang, lang_from_tag, t, t_with};
 use crate::net::{self, ConnStatus, Link, SERVER_URL};
+use crate::safety::{REPORT_TIMEOUT_MS, Safety};
 use crate::scene::{self, Scene, SceneHud};
-use crate::ui::chat::{ChatPanel, SheetLayout, unix_now};
+use crate::ui::chat::{ChatPanel, SheetLayout, go_sign_in, page_now_ms, unix_now};
 use crate::ui::entry::{Entry, Notice};
 use crate::ui::first_login::FirstLogin;
-use crate::ui::{Screen, query_without, screen_for};
+use crate::ui::message_menu::{MessageMenu, menu_model};
+use crate::ui::player_card::{Action, DrawPortrait, PlayerCard, card_model};
+use crate::ui::report::{ReportDialog, ReportForm, ReportTarget};
+use crate::ui::toast::{Shown, TOAST_MS, Toast, ToastLine, show};
+use crate::ui::{Pop, Screen, query_without, screen_for};
 
 /// Text for each connection status, in the player's language.
 pub fn status_text(lang: Lang, status: &ConnStatus) -> String {
@@ -94,7 +101,7 @@ fn Minimap(
 /// The scene, once it has started, for the gesture buttons to reach.
 // `LocalStorage`: the scene holds browser objects and `Rc`s, which never
 // leave the page's one thread, so the value is kept only there.
-type SceneSlot = StoredValue<Option<Rc<Scene>>, LocalStorage>;
+pub(crate) type SceneSlot = StoredValue<Option<Rc<Scene>>, LocalStorage>;
 
 /// The Fluent key of a gesture's label.
 pub fn gesture_label(gesture: Gesture) -> &'static str {
@@ -221,6 +228,20 @@ pub fn App() -> impl IntoView {
     let gate = RwSignal::new(Gate::default());
     let link_slot: StoredValue<Option<Link>, LocalStorage> = StoredValue::new_local(None);
     let layout = RwSignal::new(SheetLayout::default());
+
+    // Mute, block and report (M2 Task 17): what the server said about who
+    // you hear, the card or menu open, the report being written, and the
+    // notice on screen.
+    let safety = RwSignal::new(Safety::default());
+    let pop = RwSignal::new(None::<Pop>);
+    let report = RwSignal::new(None::<ReportForm>);
+    let toast = RwSignal::new(None::<Shown>);
+    let notify = move |toasts: Vec<Toast>| {
+        // Book ch. 13 (iterators): only the last notice stays on screen.
+        if let Some(last) = toasts.into_iter().last() {
+            show(toast, last);
+        }
+    };
     // The camera keeps the player above the phone's chat sheet.
     Effect::new(move |_| {
         let l = layout.get();
@@ -245,6 +266,229 @@ pub fn App() -> impl IntoView {
         });
     });
 
+    // Every room message from the server: the chat, the card's state and
+    // the notices react here, then the scene draws it.
+    // Book ch. 13 (closures): it captures only `Copy` handles (signals and
+    // stored values), so the closure is `Copy` too and can be handed to
+    // the connection and, in debug builds, to the `?social` view.
+    let on_room = move |msg: ServerMsg| {
+        // Book ch. 6 (match): only the messages the chat shows wake
+        // it; walks and gestures go to the scene alone.
+        match &msg {
+            ServerMsg::Welcome { .. } => {
+                chat_log.update(|log| log.apply(&msg));
+                // A new room: nobody of the last one is here to act on.
+                safety.update(Safety::on_welcome);
+                pop.set(None);
+                report.set(None);
+            }
+            ServerMsg::Joined { .. } | ServerMsg::Said { .. } => {
+                chat_log.update(|log| log.apply(&msg));
+            }
+            ServerMsg::Hidden { ids } => {
+                chat_log.update(|log| log.apply(&msg));
+                // The server is the judge: the mute or block is shown
+                // done only now.
+                let mut toasts = Vec::new();
+                safety.update(|s| toasts = s.on_hidden(ids));
+                notify(toasts);
+            }
+            // The card of a player who left closes.
+            ServerMsg::Left { id } => {
+                let theirs = pop.with_untracked(|p| match p {
+                    Some(Pop::Card(picked)) => picked.id == *id,
+                    Some(Pop::Menu(line)) => line.id == *id,
+                    None => false,
+                });
+                if theirs {
+                    pop.set(None);
+                }
+            }
+            ServerMsg::ChatAccess { access } => gate.update(|g| g.on_access(*access)),
+            ServerMsg::Reported => {
+                let mut done = None;
+                safety.update(|s| done = s.on_reported());
+                notify(done.into_iter().collect());
+            }
+            // A refusal while a report waits is the report's answer
+            // (ADR 027); otherwise it is about your last chat line.
+            ServerMsg::ChatRefused { reason } => {
+                let mut failed = None;
+                safety.update(|s| failed = s.on_refused());
+                match failed {
+                    Some(failed) => show(toast, failed),
+                    None => gate.update(|g| g.on_refused(*reason, unix_now())),
+                }
+            }
+            _ => {}
+        }
+        scene_slot.with_value(|scene| {
+            if let Some(scene) = scene {
+                scene.on_server_msg(msg);
+            }
+        });
+    };
+    // `?social` (debug builds only, `debug.rs`): guests and lines for the
+    // screenshots of the card, the menu, the dialog and the notices.
+    #[cfg(debug_assertions)]
+    let social = StoredValue::new(crate::debug::Social::from_query(
+        &window().location().search().unwrap_or_default(),
+    ));
+    #[cfg(debug_assertions)]
+    let toast_ms = if social.with_value(|s| s.as_ref().is_some_and(|s| s.toast.is_some())) {
+        60_000
+    } else {
+        TOAST_MS
+    };
+    #[cfg(not(debug_assertions))]
+    let toast_ms = TOAST_MS;
+    #[cfg(debug_assertions)]
+    let social_done = StoredValue::new(false);
+    #[cfg(debug_assertions)]
+    let social_demo = move |at: lambdaria_shared::protocol::TilePos| {
+        use crate::debug::Social;
+        use crate::safety::Ask;
+        use crate::ui::report::{Quoted, ReportTarget};
+        use crate::ui::{MenuLine, Picked};
+
+        let Some(social) = social.get_value() else {
+            return;
+        };
+        if social_done.get_value() {
+            return;
+        }
+        social_done.set_value(true);
+        let Some(map) = lambdaria_shared::map::maps().get(lambdaria_shared::map::PLAZA) else {
+            return;
+        };
+        let players = social.players(at, map);
+        let step = move || {
+            let players = players.clone();
+            // The menu belongs to a line: the chat opens for it, on a phone too.
+            if social.closed || social.open || social.menu.is_some() {
+                chat_log.update(|log| log.set_open(!social.closed));
+            }
+            for p in &players {
+                on_room(ServerMsg::Joined { player: p.clone() });
+            }
+            for msg in Social::said(&players, lang.get_untracked(), unix_now()) {
+                on_room(msg);
+            }
+            let find = move |name: &Option<String>| {
+                name.as_ref()
+                    .and_then(|n| players.iter().find(|p| &p.name == n))
+                    .cloned()
+            };
+            let guest_now = gate.with_untracked(Gate::is_guest);
+            let mut ids = Vec::new();
+            for (who, ask) in [(&social.muted, Ask::Mute), (&social.blocked, Ask::Block)] {
+                if let Some(p) = find(who) {
+                    safety.update(|s| {
+                        s.ask(p.id, &p.name, ask, guest_now);
+                    });
+                    ids.push(p.id);
+                }
+            }
+            ids.sort();
+            on_room(ServerMsg::Hidden { ids });
+            toast.set(None);
+            let open = move || {
+                if let Some(p) = find(&social.card)
+                    && let Some(anchor) = scene_slot.with_value(|s| s.as_ref()?.anchor_of(p.id))
+                {
+                    pop.set(Some(Pop::Card(Picked {
+                        id: p.id,
+                        name: p.name.clone(),
+                        look: p.look,
+                        anchor,
+                    })));
+                }
+                let line_of = |p: &lambdaria_shared::protocol::PlayerView| {
+                    chat_log.with_untracked(|log| {
+                        log.lines().find_map(|l| match &l.kind {
+                            crate::chat_log::LineKind::Said { msg, text, at, .. }
+                                if l.from == p.id =>
+                            {
+                                Some((
+                                    l.key,
+                                    Quoted {
+                                        msg: *msg,
+                                        text: text.clone(),
+                                        at: *at,
+                                    },
+                                ))
+                            }
+                            _ => None,
+                        })
+                    })
+                };
+                if let Some(p) = find(&social.menu)
+                    && let Some((key, quote)) = line_of(&p)
+                {
+                    let selector = format!(".chat-list li[data-from='{}']", p.id.0);
+                    let anchor = document()
+                        .query_selector(&selector)
+                        .ok()
+                        .flatten()
+                        .map(|li| {
+                            let r = li.get_bounding_client_rect();
+                            crate::ui::Anchor {
+                                x: r.left(),
+                                y: r.top(),
+                                w: r.width(),
+                                h: r.height(),
+                            }
+                        })
+                        .unwrap_or_default();
+                    pop.set(Some(Pop::Menu(MenuLine {
+                        key,
+                        id: p.id,
+                        name: p.name.clone(),
+                        quote,
+                        anchor,
+                    })));
+                }
+                let who = match social.report.as_deref() {
+                    Some("message") => find(&Some("Duda".to_string())),
+                    Some("player") => find(&Some("Gabi".to_string())),
+                    _ => None,
+                };
+                if let Some(p) = who {
+                    let msg = (social.report.as_deref() == Some("message"))
+                        .then(|| line_of(&p).map(|(_, q)| q))
+                        .flatten();
+                    report.set(Some(ReportForm::new(ReportTarget {
+                        id: p.id,
+                        name: p.name.clone(),
+                        msg,
+                    })));
+                }
+                let gabi = || {
+                    let name = if social.long_name {
+                        crate::debug::LONG_NAME
+                    } else {
+                        "Gabi"
+                    };
+                    name.to_string()
+                };
+                let shown = match social.toast.as_deref() {
+                    Some("muted") => Some(Toast::Muted(gabi())),
+                    Some("visit") => Some(Toast::MutedVisit(gabi())),
+                    Some("unmuted") => Some(Toast::Unmuted(gabi())),
+                    Some("blocked") => Some(Toast::Blocked(gabi())),
+                    Some("unblocked") => Some(Toast::Unblocked(gabi())),
+                    Some("reported") => Some(Toast::Reported),
+                    Some("failed") => Some(Toast::ReportFailed),
+                    _ => None,
+                };
+                if let Some(shown) = shown {
+                    show(toast, shown);
+                }
+            };
+            set_timeout(open, std::time::Duration::from_millis(700));
+        };
+        set_timeout(step, std::time::Duration::from_millis(400));
+    };
     // Into the game in `chosen`: connect, handing every room message to
     // the scene and the connection back to the scene for your moves. The
     // server puts the player in a plaza of that language; a signed-in
@@ -264,23 +508,21 @@ pub fn App() -> impl IntoView {
             .is_some_and(|w| w >= WIDE_PX);
         chat_log.update(|log| log.set_open(wide));
         let scene = scene_slot.get_value();
-        let to_scene = scene.clone();
         let link = net::connect(chosen, set_status, move |msg| {
-            // Book ch. 6 (match): only the messages the chat shows wake
-            // it; walks and gestures go to the scene alone.
-            match &msg {
-                ServerMsg::Welcome { .. }
-                | ServerMsg::Joined { .. }
-                | ServerMsg::Said { .. }
-                | ServerMsg::Hidden { .. } => chat_log.update(|log| log.apply(&msg)),
-                ServerMsg::ChatAccess { access } => gate.update(|g| g.on_access(*access)),
-                ServerMsg::ChatRefused { reason } => {
-                    gate.update(|g| g.on_refused(*reason, unix_now()));
-                }
-                _ => {}
-            }
-            if let Some(scene) = &to_scene {
-                scene.on_server_msg(msg);
+            #[cfg(debug_assertions)]
+            let welcome = match &msg {
+                ServerMsg::Welcome {
+                    you, players, room, ..
+                } => players
+                    .iter()
+                    .find(|p| p.id == *you)
+                    .map(|p| (p.pos, room.key)),
+                _ => None,
+            };
+            on_room(msg);
+            #[cfg(debug_assertions)]
+            if let Some((at, RoomKind::Plaza)) = welcome {
+                social_demo(at);
             }
         });
         link_slot.set_value(Some(link.clone()));
@@ -302,6 +544,11 @@ pub fn App() -> impl IntoView {
                 set_room,
                 set_hud,
                 lang: lang.get_untracked(),
+                on_pick: Callback::new(move |picked: Option<crate::ui::Picked>| {
+                    // Book ch. 6 (`Option::map`): a player becomes a card,
+                    // nothing closes it.
+                    pop.set(picked.map(Pop::Card));
+                }),
             };
             scene_slot.set_value(scene::start(canvas, minimap, to_hud));
             // Book ch. 17 (async): the request runs in the background; the
@@ -345,6 +592,127 @@ pub fn App() -> impl IntoView {
             }
         });
     });
+    // Card and menu actions: mute, unmute, block and unblock go to the
+    // server at once; report opens its dialog first.
+    let guest = Memo::new(move |_| gate.with(Gate::is_guest));
+    let act = move |action: Action| {
+        let Some(open) = pop.get_untracked() else {
+            return;
+        };
+        pop.set(None);
+        let (id, name, quote) = match open {
+            Pop::Card(picked) => (picked.id, picked.name, None),
+            Pop::Menu(line) => (line.id, line.name, Some(line.quote)),
+        };
+        match action.ask() {
+            Some(ask) => {
+                let is_guest = guest.get_untracked();
+                let mut msg = None;
+                safety.update(|s| msg = Some(s.ask(id, &name, ask, is_guest)));
+                if let Some(msg) = msg {
+                    send_chat.run(msg);
+                }
+            }
+            None => report.set(Some(ReportForm::new(ReportTarget {
+                id,
+                name,
+                msg: quote,
+            }))),
+        }
+    };
+    let on_action = Callback::new(act);
+    let on_sign_in = Callback::new(move |()| go_sign_in(lang.get_untracked()));
+    // The report goes out; its answer (or the lack of one in 10 s) gives
+    // the notice.
+    let on_report = Callback::new(move |form: ReportForm| {
+        report.set(None);
+        let mut msg = None;
+        safety.update(|s| msg = Some(s.report(&form, page_now_ms())));
+        if let Some(msg) = msg {
+            send_chat.run(msg);
+        }
+        set_timeout(
+            move || {
+                let mut failed = None;
+                safety.update(|s| failed = s.check_report(page_now_ms()));
+                notify(failed.into_iter().collect());
+            },
+            std::time::Duration::from_millis(REPORT_TIMEOUT_MS as u64 + 50),
+        );
+    });
+    // Esc closes the card, the menu and the dialog.
+    let on_esc = window_event_listener(leptos::ev::keydown, move |e| {
+        if e.key() == "Escape" {
+            pop.set(None);
+            report.set(None);
+        }
+    });
+    on_cleanup(move || on_esc.remove());
+    let on_menu = Callback::new(move |line: crate::ui::MenuLine| pop.set(Some(Pop::Menu(line))));
+    let selected = Signal::derive(move || {
+        pop.with(|p| match p {
+            Some(Pop::Menu(line)) => Some(line.key),
+            _ => None,
+        })
+    });
+    let is_wide = || {
+        window()
+            .inner_width()
+            .ok()
+            .and_then(|w| w.as_f64())
+            .is_some_and(|w| w >= WIDE_PX)
+    };
+    // Book ch. 6 (match): the card or the menu, each with the actions it
+    // offers as you see that player now (`Signal::derive` follows the
+    // server's `Hidden` and the chat access).
+    let pop_view = move || {
+        let open = pop.get()?;
+        let wide = is_wide();
+        let view = match open {
+            Pop::Card(picked) => {
+                let id = picked.id;
+                // The scene draws the portrait: it holds the characters.
+                let portrait: DrawPortrait = Rc::new(move |canvas, look, size| {
+                    scene_slot.with_value(|scene| {
+                        if let Some(scene) = scene {
+                            scene.draw_portrait(canvas, look, size);
+                        }
+                    });
+                });
+                let model = Signal::derive(move || {
+                    card_model(guest.get(), safety.with(|s| s.standing(id)))
+                });
+                view! {
+                    <PlayerCard lang=lang picked=picked room=room model=model wide=wide
+                        portrait=portrait on_action=on_action on_sign_in=on_sign_in
+                        on_close=Callback::new(move |()| pop.set(None)) />
+                }
+                .into_any()
+            }
+            Pop::Menu(line) => {
+                let id = line.id;
+                let model = Signal::derive(move || {
+                    menu_model(guest.get(), safety.with(|s| s.standing(id)))
+                });
+                view! {
+                    <MessageMenu lang=lang line=line model=model wide=wide on_action=on_action
+                        on_sign_in=on_sign_in />
+                }
+                .into_any()
+            }
+        };
+        Some(view)
+    };
+    let report_view = move || {
+        // Rebuilt only when the dialog opens or closes, not on each key.
+        let open = report.with(Option::is_some);
+        open.then(|| {
+            view! {
+                <ReportDialog lang=lang form=report wide=is_wide() now=unix_now()
+                    on_send=on_report />
+            }
+        })
+    };
     let on_guest = Callback::new(move |()| play(lang.get_untracked()));
     let on_saved = Callback::new(move |me: Me| play_as(&me));
     let on_signed_out = Callback::new(move |()| {
@@ -368,18 +736,21 @@ pub fn App() -> impl IntoView {
         .into_any(),
         Screen::Plaza => view! {
             <ChatPanel lang=lang log=chat_log gate=gate send=send_chat on_typing=on_typing
-                layout=layout />
+                layout=layout on_menu=on_menu selected=selected />
         }
         .into_any(),
     };
     // The phone sheet's height for the CSS: the gesture buttons and the
     // door notice sit above it.
     // `front` while a screen covers the game; `sheet` with the phone's
-    // chat sheet open; `kb` while typing on a phone.
+    // chat sheet open; `kb` while typing on a phone; `chat` with the chat
+    // open (on a desktop, the notices move right of the panel).
     let main_class = move || {
         let l = layout.get();
+        let chat_open = screen.get() == Screen::Plaza && chat_log.with(ChatLog::is_open);
         let classes = [
             (screen.get() != Screen::Plaza, "front"),
+            (chat_open, "chat"),
             (l.sheet > 0.0, "sheet"),
             (l.typing, "kb"),
         ];
@@ -415,6 +786,9 @@ pub fn App() -> impl IntoView {
                 {move || t(lang.get(), "door-rejected")}
             </div>
             {front}
+            {pop_view}
+            {report_view}
+            <ToastLine lang=lang shown=toast stay_ms=toast_ms />
         </main>
     }
 }

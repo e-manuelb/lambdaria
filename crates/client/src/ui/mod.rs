@@ -11,11 +11,17 @@
 pub mod chat;
 pub mod entry;
 pub mod first_login;
+pub mod message_menu;
+pub mod player_card;
+pub mod report;
+pub mod toast;
 
+use lambdaria_shared::protocol::{Look, PlayerId};
 use leptos::prelude::*;
 
 use crate::api::{ApiError, Me, MeAnswer};
 use crate::i18n::{Lang, t};
+use crate::ui::report::Quoted;
 
 /// What the page shows over the canvas.
 // Book ch. 6 (enums): each screen is one variant; only the first-login
@@ -43,6 +49,66 @@ pub fn screen_for(answer: &Result<MeAnswer, ApiError>) -> Screen {
         Ok(MeAnswer::SignedIn(_)) => Screen::Plaza,
         Ok(MeAnswer::SignedOut { .. }) | Err(_) => Screen::Entry,
     }
+}
+
+/// A box on screen in CSS pixels, from the window's top-left corner: a
+/// player's body or a chat line, that a card or a menu opens beside.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Anchor {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+}
+
+/// A player tapped on the canvas, for their card.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Picked {
+    pub id: PlayerId,
+    pub name: String,
+    pub look: Look,
+    /// Where their body is drawn.
+    pub anchor: Anchor,
+}
+
+/// A chat line whose "⋯" was pressed, for its menu.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MenuLine {
+    /// The line's key in the list (`chat_log::Line::key`), to mark it.
+    pub key: u64,
+    pub id: PlayerId,
+    pub name: String,
+    pub quote: Quoted,
+    pub anchor: Anchor,
+}
+
+/// The small window open over the game, if any (M2 Task 17).
+// Book ch. 6 (enums): the card and the menu never show together, so one
+// value holds either; each variant carries what its window needs.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Pop {
+    Card(Picked),
+    Menu(MenuLine),
+}
+
+/// Space between a card or menu and what it opens beside, and the least
+/// space it keeps from the window's edges.
+const POP_GAP: f64 = 8.0;
+const POP_MARGIN: f64 = 12.0;
+
+/// Where a card or menu of `size` goes on a wide screen `view`: to the
+/// right of `anchor`, or to its left when the right has no room, centred
+/// on it and kept inside the window, as in the reference.
+pub fn place_beside(anchor: Anchor, (w, h): (f64, f64), (vw, vh): (f64, f64)) -> (f64, f64) {
+    let mut x = anchor.x + anchor.w + POP_GAP;
+    if x + w > vw - POP_MARGIN {
+        x = anchor.x - POP_GAP - w;
+    }
+    let x = x.max(POP_MARGIN);
+    let y = (anchor.y + anchor.h / 2.0 - h / 2.0)
+        .min(vh - POP_MARGIN - h)
+        .max(POP_MARGIN);
+    (x.round(), y.round())
 }
 
 /// The value of `name` in a URL query such as `?a=1&login=failed`, or
@@ -191,6 +257,27 @@ mod tests {
         // The account API failing still lets the player in as a guest.
         assert_eq!(screen_for(&Err(ApiError::Network)), Screen::Entry);
         assert_eq!(screen_for(&Err(ApiError::Status(500))), Screen::Entry);
+    }
+
+    #[test]
+    fn pops_open_beside_their_anchor() {
+        let view = (1000.0, 800.0);
+        let body = Anchor {
+            x: 600.0,
+            y: 300.0,
+            w: 28.0,
+            h: 80.0,
+        };
+        // Right of the player, centred on them.
+        assert_eq!(place_beside(body, (250.0, 200.0), view), (636.0, 240.0));
+        // No room on the right: on the left.
+        let far = Anchor { x: 900.0, ..body };
+        assert_eq!(place_beside(far, (250.0, 200.0), view), (642.0, 240.0));
+        // Never past the top or bottom edge.
+        let low = Anchor { y: 760.0, ..body };
+        assert_eq!(place_beside(low, (250.0, 200.0), view).1, 588.0);
+        let high = Anchor { y: 0.0, ..body };
+        assert_eq!(place_beside(high, (250.0, 200.0), view).1, 12.0);
     }
 
     #[test]

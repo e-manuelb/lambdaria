@@ -13,8 +13,9 @@ use std::collections::VecDeque;
 
 use lambdaria_shared::map::{Facing as SeatFacing, Map, Seat};
 use lambdaria_shared::path::{find_path, is_valid_step};
-use lambdaria_shared::protocol::{Gesture, MAX_PATH, STEP_CATCH_UP_MS, TilePos};
+use lambdaria_shared::protocol::{Gesture, MAX_PATH, PlayerId, STEP_CATCH_UP_MS, TilePos};
 
+use crate::render::iso::Rect;
 use crate::world::TILES_PER_SEC;
 
 /// Time to walk one tile: a held key sends one step this often.
@@ -219,6 +220,43 @@ pub fn plan_tap(
         })
         .min_by_key(|(len, rank, _)| (*len, *rank))
         .map_or(Click::Refuse, |(_, _, path)| Click::Sit { path, seat: at })
+}
+
+/// Where a player was drawn in the last frame, in CSS pixels from the
+/// canvas corner: their body (from the top of the hair to the feet) or
+/// their name pill. A tap inside one of these is a tap on the player.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlayerHit {
+    pub id: PlayerId,
+    /// This client's own player.
+    pub you: bool,
+    /// Where the player stands on screen: the one nearest the viewer (the
+    /// largest) wins when two overlap, as they are drawn in that order.
+    pub ground: i32,
+    pub rect: Rect,
+}
+
+/// What a tap on the canvas means (M2 Task 17).
+// Book ch. 6 (enums): the tap either names a player or falls through to
+// the map; `match` in `scene.rs` handles both.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tap {
+    /// Open this player's card; nobody walks.
+    Card(PlayerId),
+    /// No other player there: a walk, a sit or a refusal (`plan_tap`).
+    Map,
+}
+
+/// The tap at `(x, y)` CSS pixels, given where the players were drawn.
+/// Your own player is not a card: a tap on yourself walks as before.
+pub fn tap_at(x: i32, y: i32, hits: &[PlayerHit]) -> Tap {
+    let inside = |r: &Rect| x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h;
+    // Book ch. 13 (iterators): keep the other players under the point and
+    // take the one drawn last, nearest the viewer.
+    hits.iter()
+        .filter(|h| !h.you && inside(&h.rect))
+        .max_by_key(|h| h.ground)
+        .map_or(Tap::Map, |h| Tap::Card(h.id))
 }
 
 /// Whether `a` and `b` are neighbours, diagonals included.
@@ -1268,6 +1306,36 @@ mod tests {
         };
         assert_eq!(path.last(), Some(&under));
         assert_eq!(path, find_path(map, SPAWN, under, MAX_PATH).unwrap());
+    }
+
+    #[test]
+    fn tap_on_player_opens_card_not_walk() {
+        let rect = |x, y, w, h| Rect { x, y, w, h };
+        let hit = |id, you, ground, r| PlayerHit {
+            id: PlayerId(id),
+            you,
+            ground,
+            rect: r,
+        };
+        let hits = [
+            // Gabi, her body and her name pill.
+            hit(3, false, 200, rect(100, 130, 28, 72)),
+            hit(3, false, 200, rect(95, 108, 40, 18)),
+            // Duda stands in front of Gabi, overlapping her legs.
+            hit(4, false, 230, rect(110, 160, 28, 72)),
+            // You.
+            hit(7, true, 300, rect(300, 230, 28, 72)),
+        ];
+        // On Gabi's head or her pill: her card, and no walk.
+        assert_eq!(tap_at(114, 140, &hits), Tap::Card(PlayerId(3)));
+        assert_eq!(tap_at(100, 115, &hits), Tap::Card(PlayerId(3)));
+        // Where both are drawn, the one in front (Duda) is the one seen.
+        assert_eq!(tap_at(120, 190, &hits), Tap::Card(PlayerId(4)));
+        // On yourself, or on the ground: the map's usual walk.
+        assert_eq!(tap_at(310, 250, &hits), Tap::Map);
+        assert_eq!(tap_at(600, 600, &hits), Tap::Map);
+        // The right and bottom edges are outside, as for `Rect`.
+        assert_eq!(tap_at(128, 140, &hits[..1]), Tap::Map);
     }
 
     #[test]

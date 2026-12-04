@@ -13,6 +13,7 @@ mod i18n;
 mod input;
 mod net;
 mod render;
+mod safety;
 mod scene;
 mod typing;
 mod ui;
