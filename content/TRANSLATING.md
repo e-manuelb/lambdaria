@@ -108,6 +108,19 @@ cargo run -p lambdaria-content -- run-examples content --lang en --only <track>/
 - An output that shows a time, an id or a hash differs from run to run; keep
   the one your run printed, as the PT does.
 
+**The varies list.** A few outputs cannot be the same on every machine (a
+timing, an operating system message, a count that depends on identity
+hashing). They are listed in `crates/content/data/run-examples-varies.toml`
+(master path, example file name and reason). `run-examples` still runs a
+listed example, and it must finish without an error or a timeout, but it
+does not compare its output: it prints a warning ("output varies by
+machine").
+
+- An EN example goes into the list only if its PT example is there, for the
+  same reason, under the EN file name (the `##` heading).
+- Any other mismatch is fixed in the text, not added here. An entry that
+  names no example fails the check.
+
 ## Length limits
 
 The Atlas limits apply to each language on its own (ADR 017):

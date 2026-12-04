@@ -6,7 +6,11 @@
 //! The examples' Maven `deps` are fetched once, before the first run, with
 //! one generated `pom.xml`. The pure helpers (`normalize`, `classpath`,
 //! `jvm_options`, ...) are unit-tested below; the runs themselves are
-//! covered by `tests/run.rs`, which needs Java 21.
+//! covered by `tests/run.rs`, which needs a JDK 25 (running the examples
+//! with `--source 21`).
+//!
+//! An example listed in `run-examples-varies.toml` (see `varies.rs`) is run
+//! the same way, but only has to finish cleanly: its output is not compared.
 
 use std::collections::BTreeSet;
 use std::env;
@@ -39,6 +43,8 @@ const POLL: Duration = Duration::from_millis(10);
 pub struct Example {
     /// The lesson file (`pt.md` or `en.md`).
     pub path: PathBuf,
+    /// The master, `<track>/<island>/<NN>-<master-id>`.
+    pub master: String,
     /// The line of the code block's opening fence.
     pub line: usize,
     /// The file name the code is written to, such as `Rtt.java`.
@@ -50,6 +56,9 @@ pub struct Example {
     pub deps: Vec<String>,
     /// JVM options from the shown command, such as `-Dname=value`.
     pub jvm_options: Vec<String>,
+    /// Why the output varies by machine, when the example is listed in
+    /// `run-examples-varies.toml`; `None` compares the output.
+    pub varies: Option<String>,
 }
 
 /// What came out of running one example.
@@ -71,11 +80,16 @@ pub enum Verdict {
     NeedsNewerJava,
     /// The program ran longer than `TIMEOUT` and was stopped.
     TimedOut,
+    /// A listed example whose output varies by machine finished cleanly;
+    /// its output was not compared. A warning.
+    Varies {
+        reason: String,
+    },
 }
 
 impl Verdict {
-    /// Whether this verdict fails the check. `NeedsNewerJava` is only a
-    /// warning.
+    /// Whether this verdict fails the check. `NeedsNewerJava` and `Varies`
+    /// are only warnings.
     pub fn fails(&self) -> bool {
         matches!(self, Verdict::Mismatch { .. } | Verdict::TimedOut)
     }
@@ -217,6 +231,7 @@ pub fn collect(tree: &ContentTree, lang: Lang, only: Option<&str>) -> Vec<Exampl
                         };
                         examples.push(Example {
                             path: lesson.path.clone(),
+                            master: format!("{}/{}", island.key(), master.folder()),
                             line: block.line,
                             file_name: java_file_name(&file.name),
                             code: block.code.clone(),
@@ -227,6 +242,7 @@ pub fn collect(tree: &ContentTree, lang: Lang, only: Option<&str>) -> Vec<Exampl
                                 .as_deref()
                                 .map(jvm_options)
                                 .unwrap_or_default(),
+                            varies: None,
                         });
                     }
                 }
@@ -464,20 +480,28 @@ pub fn run_example(
             &dir.join("stderr.txt"),
             timeout,
         )?;
-        Ok(judge(outcome, &example.expected))
+        Ok(judge(outcome, &example.expected, example.varies.as_deref()))
     };
     let verdict = java_run(Some(JAVA_SOURCE))?;
     if let Verdict::Mismatch { code, stderr, .. } = &verdict
         && is_compile_error(*code, stderr)
-        && java_run(None)? == Verdict::Match
+        && matches!(java_run(None)?, Verdict::Match | Verdict::Varies { .. })
     {
         return Ok(Verdict::NeedsNewerJava);
     }
     Ok(verdict)
 }
 
-/// Compares the outcome of a run with the recorded output.
-fn judge(outcome: Outcome, recorded: &str) -> Verdict {
+/// Whether a finished run ended cleanly: exit code 0 and no exception, or,
+/// when the recorded output shows an exception, any end at all (the
+/// exception is the point of the example).
+pub fn finished_cleanly(code: Option<i32>, stderr: &str, recorded: &str) -> bool {
+    shows_exception(recorded) || (code == Some(0) && !stderr.contains("Exception"))
+}
+
+/// Compares the outcome of a run with the recorded output. With a `varies`
+/// reason the output is not compared: the run only has to finish cleanly.
+pub fn judge(outcome: Outcome, recorded: &str, varies: Option<&str>) -> Verdict {
     match outcome {
         Outcome::TimedOut => Verdict::TimedOut,
         Outcome::Finished {
@@ -487,15 +511,21 @@ fn judge(outcome: Outcome, recorded: &str) -> Verdict {
         } => {
             let expected = normalize(recorded);
             let actual = actual_output(&stdout, &stderr, recorded);
-            if actual == expected {
-                Verdict::Match
-            } else {
-                Verdict::Mismatch {
+            // Book ch. 19 (patterns): a `match` guard (`if ...`) adds a
+            // condition to an arm, and `Some(reason)` also binds the reason.
+            // A listed example that did not finish cleanly falls through to
+            // the last arm and fails, even if its output happens to match.
+            match varies {
+                Some(reason) if finished_cleanly(code, &stderr, recorded) => Verdict::Varies {
+                    reason: reason.to_string(),
+                },
+                None if actual == expected => Verdict::Match,
+                _ => Verdict::Mismatch {
                     code,
                     expected,
                     actual,
                     stderr,
-                }
+                },
             }
         }
     }
@@ -596,6 +626,65 @@ mod tests {
             vec!["-Da=1".to_string()]
         );
         assert_eq!(jvm_options("bash run.sh"), Vec::<String>::new());
+    }
+
+    fn finished(code: i32, stdout: &str, stderr: &str) -> Outcome {
+        Outcome::Finished {
+            code: Some(code),
+            stdout: stdout.to_string(),
+            stderr: stderr.to_string(),
+        }
+    }
+
+    #[test]
+    fn varies_entry_skips_output_comparison() {
+        let verdict = judge(finished(0, "~300 ms\n", ""), "~200 ms", Some("timing"));
+        assert_eq!(
+            verdict,
+            Verdict::Varies {
+                reason: "timing".to_string()
+            }
+        );
+        assert!(!verdict.fails());
+        // Not listed: the same run is a mismatch.
+        assert!(judge(finished(0, "~300 ms\n", ""), "~200 ms", None).fails());
+        // A recorded exception may still show up in a listed example.
+        assert!(
+            !judge(
+                finished(
+                    1,
+                    "",
+                    "Exception in thread \"main\" java.net.ConnectException: x\n"
+                ),
+                "Exception in thread \"main\" java.net.ConnectException: y",
+                Some("OS message"),
+            )
+            .fails()
+        );
+    }
+
+    #[test]
+    fn varies_entry_still_must_run() {
+        // A non-zero exit code fails, whatever the output.
+        assert!(judge(finished(1, "~200 ms\n", ""), "~200 ms", Some("timing")).fails());
+        // So does an exception the recorded output does not show.
+        assert!(
+            judge(
+                finished(
+                    0,
+                    "~200 ms\n",
+                    "Exception in thread \"t\" java.lang.Error\n"
+                ),
+                "~200 ms",
+                Some("timing"),
+            )
+            .fails()
+        );
+        // And a timeout.
+        assert_eq!(
+            judge(Outcome::TimedOut, "~200 ms", Some("timing")),
+            Verdict::TimedOut
+        );
     }
 
     // `sleep` is a Unix program; CI runs on Linux.

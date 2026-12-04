@@ -1,0 +1,35 @@
+# Java examples whose output varies by machine (ADR 017). Reviewed by hand.
+#
+# `lambdaria-content run-examples` still runs each listed example, and it
+# must still compile and finish without an error or a timeout, but its
+# output is not compared with the recorded one: it is reported as a
+# warning. Every entry needs a `reason`. An entry that names no example
+# (in any language) fails the run, so this file never hides more than it
+# says.
+#
+# `master` is `<track>/<island>/<NN>-<master-id>`; `file` is the example's
+# file name as the lesson's `##` heading shows it.
+#
+# Only an output that cannot be the same on every machine belongs here
+# (timings, OS messages, hashing order). Any other mismatch is fixed in the
+# content.
+
+[[examples]]
+master = "core/algorithms/17-algo-collections"
+file = "Colisao.java"
+reason = "counts equals() calls in a HashMap bucket, which depend on the JVM's identity hashing on each platform"
+
+[[examples]]
+master = "core/networking/01-how-the-internet-works"
+file = "Recusa.java"
+reason = "prints the operating system's connection-refused message, whose text differs between macOS and Linux"
+
+[[examples]]
+master = "java/jvm/07-concurrency"
+file = "Espera.java"
+reason = "prints wall-clock timings of thread pools, which depend on the machine's speed and load"
+
+[[examples]]
+master = "java/spring/13-spring-http-clients"
+file = "TimeoutDeLeitura.java"
+reason = "prints wall-clock timings of HTTP read timeouts, which depend on the machine's speed and load"

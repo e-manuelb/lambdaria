@@ -26,6 +26,7 @@ use lambdaria_content::check::{self, Report};
 use lambdaria_content::gaps::{self, GapCheck};
 use lambdaria_content::run::{self, Verdict};
 use lambdaria_content::stats::{QuizStats, Stats, TagStats};
+use lambdaria_content::varies::VariesList;
 use lambdaria_content::{atlas, cross, lesson, pair, quiz};
 use lambdaria_shared::content::Lang;
 
@@ -53,7 +54,10 @@ const USAGE: &str = "usage:
                                                  $JAVA_HOME if set) and compare with its recorded
                                                  output; Maven deps are fetched with `mvn`. --lang
                                                  defaults to pt; --only takes `jvm` or `java/jvm`.
-                                                 Exit 1 on any mismatch or timeout";
+                                                 Examples listed in crates/content/data/
+                                                 run-examples-varies.toml only have to finish
+                                                 cleanly. Exit 1 on any mismatch, timeout or
+                                                 stale list entry";
 
 /// What the command line asked for.
 #[derive(Debug, PartialEq)]
@@ -295,17 +299,36 @@ fn run_examples(dir: &Path, lang: Lang, only: Option<&str>) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let examples = run::collect(&tree, lang, only);
+    // The list of examples whose output varies by machine: every entry
+    // must name one example of the tree, or the run fails before it starts.
+    let varies = match VariesList::bundled() {
+        Ok(varies) => varies,
+        Err(errors) => {
+            for error in &errors {
+                eprintln!("error: {error}");
+            }
+            return ExitCode::FAILURE;
+        }
+    };
+    let errors = varies.check(&tree);
+    if !errors.is_empty() {
+        for error in &errors {
+            eprintln!("error: {error}");
+        }
+        return ExitCode::FAILURE;
+    }
+    let mut examples = run::collect(&tree, lang, only);
     if examples.is_empty() {
         eprintln!("error: no Java example with an output in {lang}");
         return ExitCode::FAILURE;
     }
+    varies.mark(&mut examples);
     let total = examples.len();
     let java = run::java_program();
     // One folder per process, so two runs at once do not collide.
     let work = env::temp_dir().join(format!("lambdaria-run-examples-{}", std::process::id()));
     let started = Instant::now();
-    let (mut done, mut matched, mut failed, mut newer) = (0, 0, 0, 0);
+    let (mut done, mut matched, mut failed, mut newer, mut varied) = (0, 0, 0, 0, 0);
     let result = run::run(&examples, &java, &work, |example, verdict| {
         done += 1;
         let place = format!("{}:{}", example.path.display(), example.line);
@@ -317,6 +340,13 @@ fn run_examples(dir: &Path, lang: Lang, only: Option<&str>) -> ExitCode {
                     "WARNING {place} ({}): does not compile with --source {}; matches only at the JDK's own level",
                     example.file_name,
                     run::JAVA_SOURCE
+                );
+            }
+            Verdict::Varies { reason } => {
+                varied += 1;
+                eprintln!(
+                    "WARNING {place} ({}): output varies by machine: {reason}",
+                    example.file_name
                 );
             }
             Verdict::TimedOut => {
@@ -354,7 +384,7 @@ fn run_examples(dir: &Path, lang: Lang, only: Option<&str>) -> ExitCode {
         return ExitCode::FAILURE;
     }
     println!(
-        "lambdaria-content run-examples {} ({lang}): {total} examples, {matched} match, {newer} match only above --source {}, {failed} differ or time out, {:.0} s",
+        "lambdaria-content run-examples {} ({lang}): {total} examples, {matched} match, {newer} match only above --source {}, {varied} vary by machine (not compared), {failed} differ or time out, {:.0} s",
         dir.display(),
         run::JAVA_SOURCE,
         started.elapsed().as_secs_f64()

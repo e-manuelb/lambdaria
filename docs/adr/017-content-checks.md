@@ -51,6 +51,16 @@ cannot all run in the same place.
   line and trailing newlines,
   and includes stderr only when the expected output shows an exception, as
   the Atlas `conferir-java.js` does.
+- **Varies list:** a few recorded outputs cannot be the same on every
+  machine (a timing, an operating system message, a count that depends on
+  identity hashing). They are listed in
+  `crates/content/data/run-examples-varies.toml`, keyed by master path and
+  example file name, each with its reason. A listed example still runs and
+  must finish cleanly (exit code 0 and no exception, unless its recorded
+  output shows one; no timeout), but its output is not compared: it is a
+  warning. A stale entry (no such example) or an entry listed twice fails.
+  It started with 4 PT examples that differ between macOS and the Linux CI
+  runner.
 - Alternatives: all checks in quiz CI (lost: public contributors would get no
   feedback); real outputs on every PR (lost: slow, and code PRs do not touch
   content).
@@ -59,10 +69,12 @@ cannot all run in the same place.
 
 - **Rule:** a new gap or length finding is fixed in the content, not added
   to a baseline; the baselines only shrink.
+- **Rule:** only an output that cannot be the same on every machine goes
+  into the varies list; any other mismatch is fixed in the content.
 - **Rule:** an island is added to `i18n.toml` in the same PR that completes
   its EN, and from then on its EN is mandatory.
 - The checks live in `crates/content/src/check.rs`, `cross.rs`,
-  `baseline.rs`, `gaps.rs` and `run.rs`; the workflows are `.github/workflows/ci.yml`, `content.yml` and
+  `baseline.rs`, `gaps.rs`, `run.rs` and `varies.rs`; the workflows are `.github/workflows/ci.yml`, `content.yml` and
   the quiz repository's `check.yml`.
 
 ## Links
