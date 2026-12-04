@@ -6,8 +6,9 @@
 #   tools/content/glossary-coverage.sh [content-dir]      (default: content)
 #   tools/content/glossary-coverage.sh --list [content-dir]
 #
-# A term "appears" when a glossary table row starts with it, as in
-# `| Seu | Mr. | ... |`. What it extracts:
+# A PT term "appears" when a glossary table row starts with it, as in
+# `| Seu | Mr. | ... |`; an EN term (from `en.md`) when it is a row's EN
+# cell, as `Mr.` there. What it extracts:
 #
 # - island and track names: `name` in each `pt.toml` (the row needs a
 #   non-empty EN cell) and in each `en.toml` (the row's EN cell must match);
@@ -16,7 +17,12 @@
 #     is `de` (`Mestre de Obras`). A name listed in full in the glossary
 #     ("NPCs without an honorific") needs no honorific;
 #   - the epithet after a comma (`Dona Receita, a Cozinheira`);
-#   - a closing `do|da|dos|das <Word>` qualifier (`Kenji do Bonsai`).
+#   - a closing `do|da|dos|das <Word>` qualifier (`Kenji do Bonsai`);
+# - from each `npc = "..."` in `en.md`, the same parts in English: the
+#   honorific (the longest of the first three, two or one words that is an
+#   EN cell), the epithet after a comma, and a closing `of ...` qualifier
+#   (`Mr. Tomé of the Storeroom`). A name whose EN cell is the whole name
+#   needs no honorific.
 #
 # Exits 1 and lists what is missing. Runs on the bash 3.2 that macOS ships.
 set -euo pipefail
@@ -37,6 +43,11 @@ fi
 # The glossary row whose first cell is exactly $1, or nothing.
 row() {
   awk -v t="| $1 |" 'index($0, t) == 1 { print; exit }' "$glossary"
+}
+
+# The glossary row whose EN cell (second column) is exactly $1, or nothing.
+row_en() {
+  awk -F'|' -v t="$1" '/^\|/ { c = $3; gsub(/^ +| +$/, "", c); if (c == t) { print; exit } }' "$glossary"
 }
 
 # The trimmed EN cell (second column) of a row.
@@ -77,7 +88,7 @@ done
 # ---- NPC names ----
 # One "kind<TAB>term" line per thing to check, deduplicated.
 terms=$(
-  find "$content" \( -name pt.md -o -name en.md \) -print0 |
+  find "$content" -name pt.md -print0 |
     xargs -0 sed -n 's/^npc = "\(.*\)"$/\1/p' |
     sort -u |
     while IFS= read -r name; do
@@ -101,12 +112,43 @@ terms=$(
         printf 'honorific\t%s\n' "$1"
       fi
     done | sort -u
+  find "$content" -name en.md -print0 |
+    xargs -0 sed -n 's/^npc = "\(.*\)"$/\1/p' |
+    sort -u |
+    while IFS= read -r name; do
+      head=${name%%, *}
+      if [ "$head" != "$name" ]; then
+        printf 'en-epithet\t%s\n' "${name#*, }"
+      fi
+      if [ -n "$(row_en "$head")" ]; then
+        printf 'en-no-honorific\t%s\n' "$head"
+        continue
+      fi
+      if [[ $head =~ \ (of\ .+)$ ]]; then
+        printf 'en-qualifier\t%s\n' "${BASH_REMATCH[1]}"
+      fi
+      # Word splitting on purpose, as above.
+      # shellcheck disable=SC2086
+      set -- $head
+      honorific=$1
+      for candidate in "${1:-} ${2:-} ${3:-}" "${1:-} ${2:-}"; do
+        if [ -n "$(row_en "$candidate")" ]; then
+          honorific=$candidate
+          break
+        fi
+      done
+      printf 'en-honorific\t%s\n' "$honorific"
+    done | sort -u
 )
 
 while IFS=$'\t' read -r kind term; do
   [ -n "$kind" ] || continue
   checked=$((checked + 1))
-  if [ -z "$(row "$term")" ]; then
+  case $kind in
+    en-*) found=$(row_en "$term") ;;
+    *) found=$(row "$term") ;;
+  esac
+  if [ -z "$found" ]; then
     report "NPC $kind \"$term\""
   elif $list; then
     echo "$kind: $term"

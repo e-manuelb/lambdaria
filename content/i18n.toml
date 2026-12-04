@@ -1,3 +1,3 @@
 # Islands whose English must be complete. The check reports every missing
 # EN file everywhere, but fails only for the islands listed here (ADR 017).
-islands = ["core/career"]
+islands = ["core/career", "java/jvm"]
