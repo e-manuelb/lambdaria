@@ -5,6 +5,8 @@ mod app;
 // Screenshot and review views, only in debug builds (`trunk serve`).
 #[cfg(debug_assertions)]
 mod debug;
+mod door;
+mod hud;
 mod i18n;
 mod input;
 mod net;

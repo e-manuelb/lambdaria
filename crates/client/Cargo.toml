@@ -33,6 +33,8 @@ web-sys = { version = "0.3", features = [
   "HtmlElement",
   "KeyboardEvent",
   "Location",
+  # `prefers-reduced-motion`, read when a door fade starts (src/scene.rs).
+  "MediaQueryList",
   "MessageEvent",
   "MouseEvent",
   "Navigator",

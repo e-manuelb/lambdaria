@@ -74,8 +74,9 @@ impl Session {
         }
     }
 
-    /// The room messages (`Welcome`, `Joined`, `Left`, `Walk`, `Corrected`)
-    /// received since the last call, oldest first, for the world.
+    /// The room messages (`Welcome`, `Joined`, `Left`, `Walk`, `Corrected`,
+    /// and the seats and gestures `Sat`, `Stood` and `Gesture`) received
+    /// since the last call, oldest first, for the world.
     pub fn take_room_msgs(&mut self) -> Vec<ServerMsg> {
         // `mem::take` moves the list out and leaves an empty one behind.
         std::mem::take(&mut self.room)
@@ -115,7 +116,10 @@ impl Session {
                 | ServerMsg::Joined { .. }
                 | ServerMsg::Left { .. }
                 | ServerMsg::Walk { .. }
-                | ServerMsg::Corrected { .. }),
+                | ServerMsg::Corrected { .. }
+                | ServerMsg::Sat { .. }
+                | ServerMsg::Stood { .. }
+                | ServerMsg::Gesture { .. }),
             ) => {
                 self.room.push(msg);
                 Action::None
@@ -466,11 +470,10 @@ mod tests {
         assert_eq!(session.status(), &ConnStatus::Connected { protocol: 1 });
     }
 
-    /// Seats and gestures (ADR 020): the world can draw them (Task 8), but
-    /// the session skips them until their input arrives (Task 9), and stays
-    /// connected.
+    /// Seats and gestures (ADR 020) reach the world too, in order, so
+    /// everyone in the room sees each other sit, stand and gesture.
     #[test]
-    fn seat_and_gesture_messages_are_skipped_for_now() {
+    fn seat_and_gesture_messages_are_handed_to_the_world() {
         use lambdaria_shared::protocol::{Facing, Gesture, PlayerId, Seat, TilePos};
 
         let mut session = Session::new();
@@ -481,14 +484,15 @@ mod tests {
             facing: Facing::Nw,
         };
         let gesture = Gesture::Wave;
-        for msg in [
+        let msgs = vec![
             ServerMsg::Sat { id, seat },
-            ServerMsg::Stood { id },
             ServerMsg::Gesture { id, gesture },
-        ] {
-            assert_eq!(session.on_text(&encode(&msg)), Action::None);
+            ServerMsg::Stood { id },
+        ];
+        for msg in &msgs {
+            assert_eq!(session.on_text(&encode(msg)), Action::None);
         }
-        assert!(session.take_room_msgs().is_empty());
+        assert_eq!(session.take_room_msgs(), msgs);
         assert_eq!(session.status(), &ConnStatus::Connected { protocol: 1 });
     }
 

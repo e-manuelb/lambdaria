@@ -90,13 +90,13 @@ from 10 to 99 (ADR 012). With the browser in English the status line reads
 **Steps**
 1. **Diagonal click.** Click a tile 4 tiles right and 4 tiles down of your
    character on open cobbles, then one 6 right and 2 up.
-2. **Two-key diagonal.** Hold ↑+→ (and then W+D, ↓+← and S+A) for 2 s
-   each. While holding a pair, release one of the two keys. Then hold ← and
-   → together.
+2. **Keys follow the screen (M1.5).** Hold each of ↑, →, ↓ and ← (and W,
+   D, S, A) alone for 2 s, then the pairs ↑+→, →+↓, ↓+← and ←+↑. While
+   holding a pair, release one of the two keys. Then hold ← and → together.
 3. **Corner-cut attempt.** Stand just left of a bench (for example the one
    at tile (22, 23), just below and right of spawn: stand on (21, 23)) and
-   hold ↓+→, which would cut the bench's corner. Repeat at the corner of a
-   building and of a tree.
+   hold ↓, which on the grid is the diagonal down-right and would cut the
+   bench's corner. Repeat at the corner of a building and of a tree.
 4. Watch all of it from the other browser too.
 
 **Expected**
@@ -104,18 +104,20 @@ from 10 to 99 (ADR 012). With the browser in English the status line reads
   for 2 steps and straight for the rest, with one bend and no zigzag.
 - A diagonal tile takes as long as a straight one (4 tiles per second
   either way, not slower on diagonals).
-- Two held keys walk diagonally; releasing one keeps walking in the other
-  direction without stopping; ← and → together stand still.
+- One key alone walks straight along the screen: ↑ up, → right, ↓ down,
+  ← left (on the grid, the tile diagonals). Two neighbouring keys walk
+  diagonally on screen, along a row or column of tiles; releasing one
+  keeps walking the other key's way without stopping; ← and → together
+  stand still.
 - On a diagonal the character faces that diagonal (down-left, down-right,
   up-left or up-right): a three-quarter view, the face turned that way
   from the front or the back, with the same 4-step walk and bob as the
   straight facings.
-- At the corner, when both keys go down together (or the key toward
-  the obstacle goes down first), the character does not move or slide
-  along the bench or wall: it only turns to face the diagonal.
-- A single fresh key steps at once, so pressing ↓ a moment before → first
-  steps down to (21, 24), and from there walks diagonally down-right; that
-  is expected. In every case the character never cuts the corner, never
+- At the corner, the character does not move or slide along the bench or
+  wall: it only turns to face the diagonal.
+- A single fresh key steps at once, so pressing ↑ a moment before ← first
+  steps one tile up the screen, and from there walks up-left; that is
+  expected. In every case the character never cuts the corner, never
   passes through it, and the server never corrects it (no jump back).
 - The other browser sees the same diagonal walks and facings.
 
