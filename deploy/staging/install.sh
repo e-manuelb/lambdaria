@@ -12,12 +12,15 @@
 # If the check fails, nothing in place changes, the running Caddy is not
 # touched, .incoming/ is removed and the script exits non-zero. Caddy's error
 # message is printed; it names the problem, never the file contents.
+#
+# Before the check it also makes sure db.env exists (the database password
+# and DATABASE_URL, see below); that file is created once and never changed.
 set -euo pipefail
 
 incoming=.incoming
 # Whatever happens, no copy of the uploaded key stays behind outside
 # caddy/certs/.
-trap 'rm -rf "$incoming" caddy/certs.new' EXIT
+trap 'rm -rf "$incoming" caddy/certs.new db.env.new' EXIT
 
 for file in compose.yml Caddyfile certs/origin.pem certs/origin-key.pem; do
   if [ ! -s "$incoming/$file" ]; then
@@ -26,11 +29,47 @@ for file in compose.yml Caddyfile certs/origin.pem certs/origin-key.pem; do
   fi
 done
 
+# db.env: the database credentials, created on the first deploy that needs
+# them and then never touched again. PostgreSQL stores the password in its
+# data volume on its first start, so a new password would lock the server
+# out of the existing data: an existing db.env is never overwritten, and an
+# empty one stops the deploy instead of being replaced. The password is
+# random (32 bytes from /dev/urandom, as 64 hex characters, which need no
+# escaping in a URL), is never printed and never leaves the VM.
+if [ -e db.env ]; then
+  if [ ! -s db.env ]; then
+    echo "::error::db.env exists but is empty; fix it by hand on the VM (docs/deploy.md); nothing was changed"
+    exit 1
+  fi
+else
+  # A subshell, so umask 077 (file mode 600) applies only here. The file is
+  # written under a temporary name and renamed, so db.env is never half
+  # written.
+  (
+    umask 077
+    password=$(od -An -N32 -tx1 /dev/urandom | tr -d ' \n')
+    if [ "${#password}" -ne 64 ]; then
+      echo "::error::could not read 32 random bytes; nothing was changed"
+      exit 1
+    fi
+    {
+      echo "POSTGRES_USER=lambdaria"
+      echo "POSTGRES_DB=lambdaria"
+      echo "POSTGRES_PASSWORD=${password}"
+      echo "DATABASE_URL=postgres://lambdaria:${password}@db:5432/lambdaria"
+    } > db.env.new
+    mv db.env.new db.env
+  )
+  echo "created db.env (new database password)"
+fi
+
 # The Caddy image the new compose.yml uses, by repository name, with or
 # without a registry prefix (caddy:..., docker.io/library/caddy:...,
 # caddy@sha256:...). IMAGE_TAG only needs a value so that compose can read the
-# file. Exactly one match is required.
-images=$(IMAGE_TAG=validate docker compose -f "$incoming/compose.yml" config --images)
+# file. `--project-directory .` makes relative paths in the file (db.env)
+# resolve here, where they will be after the move, not in .incoming/. Exactly
+# one match is required.
+images=$(IMAGE_TAG=validate docker compose --project-directory . -f "$incoming/compose.yml" config --images)
 caddy_image=$(grep -E '(^|/)caddy([:@]|$)' <<< "$images" || true)
 if [ -z "$caddy_image" ] || [ "$(wc -l <<< "$caddy_image")" -ne 1 ]; then
   echo "::error::could not find exactly one Caddy image in the new compose.yml; nothing was changed"
