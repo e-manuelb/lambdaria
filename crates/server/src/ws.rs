@@ -22,13 +22,6 @@ use crate::rooms::{Membership, Rooms};
 /// 4000-4999 are reserved for applications by RFC 6455.
 pub const CLOSE_PROTOCOL_MISMATCH: u16 = 4001;
 
-/// Sent right after the Hello, for browser tabs still running the M0 client
-/// (protocol 1). That client ignores the v2 Hello and never sends a frame,
-/// so it would wait forever; this protocol-1 error tells it to reload.
-/// Current clients ignore frames for older versions. Written by hand because
-/// `encode` always uses the current version. Remove in M2 (ADR 011).
-const M0_RELOAD_NOTICE: &str = r#"{"v":1,"msg":{"type":"error","code":"protocol_mismatch"}}"#;
-
 /// `GET /ws`: switches the HTTP connection to the WebSocket protocol.
 // Book ch. 16 (Arc): axum hands every request a clone of the `Arc`, so all
 // connections share the one plaza directory.
@@ -83,12 +76,6 @@ async fn handle(mut socket: WebSocket, rooms: Arc<Rooms>) {
     };
     let write_timeout = rooms.settings().write_timeout;
     if send_text(&mut socket, encode(&hello), write_timeout)
-        .await
-        .is_err()
-    {
-        return;
-    }
-    if send_text(&mut socket, M0_RELOAD_NOTICE.to_string(), write_timeout)
         .await
         .is_err()
     {
