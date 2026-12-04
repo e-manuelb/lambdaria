@@ -295,12 +295,15 @@ async fn upsert_account(
     lang: Option<Lang>,
 ) -> Result<i64, AuthError> {
     let provider_user_id = user.provider_user_id();
-    // `FOR UPDATE` locks the identity row until the commit, so two logins
-    // of the same user at once update it one after the other.
+    // Lock order: every login locks the account row first and the identity
+    // row second, in both branches below. Two logins of the same user at
+    // once then wait for each other on the account row and never hold the
+    // two locks crosswise (which PostgreSQL ends with "deadlock detected").
+    // So this lookup takes no lock; the account row's lock, held until the
+    // commit, makes the logins of one user run one after the other.
     let known: Option<(i64,)> = sqlx::query_as(
         "SELECT account_id FROM auth_identities
-         WHERE provider = $1 AND provider_user_id = $2
-         FOR UPDATE",
+         WHERE provider = $1 AND provider_user_id = $2",
     )
     .bind(provider.as_str())
     .bind(&provider_user_id)
@@ -311,17 +314,9 @@ async fn upsert_account(
     // its own queries.
     let account_id = match known {
         Some((account_id,)) => {
-            sqlx::query(
-                "UPDATE auth_identities SET login = $3
-                 WHERE provider = $1 AND provider_user_id = $2",
-            )
-            .bind(provider.as_str())
-            .bind(&provider_user_id)
-            .bind(&user.login)
-            .execute(&mut *conn)
-            .await?;
-            // The deprecated columns are kept in step until M3 drops them,
-            // because an older server still reads them (ADR 026).
+            // First the account row (the lock order above). The deprecated
+            // columns are kept in step until M3 drops them, because an
+            // older server still reads them (ADR 026).
             sqlx::query(
                 "UPDATE accounts SET
                      github_login = $2,
@@ -332,11 +327,24 @@ async fn upsert_account(
             .bind(&user.login)
             .execute(&mut *conn)
             .await?;
+            // Then the identity: the login may have been renamed.
+            sqlx::query(
+                "UPDATE auth_identities SET login = $3
+                 WHERE provider = $1 AND provider_user_id = $2",
+            )
+            .bind(provider.as_str())
+            .bind(&provider_user_id)
+            .bind(&user.login)
+            .execute(&mut *conn)
+            .await?;
             account_id
         }
         None => {
-            // `github_id` is still NOT NULL UNIQUE (0001), so it is filled
-            // too. ON CONFLICT reuses an account an older server created.
+            // First the account row (the lock order above): the insert, or
+            // on conflict the update, locks it. `github_id` is still NOT
+            // NULL UNIQUE (0001), so it is filled too; ON CONFLICT reuses
+            // an account that another login just made, or that an older
+            // server created.
             let (account_id,): (i64,) = sqlx::query_as(
                 "INSERT INTO accounts (github_id, github_login, lang, age_confirmed_at)
                  VALUES ($1, $2, $3, now())
@@ -350,8 +358,9 @@ async fn upsert_account(
             .bind(lang.map(Lang::tag))
             .fetch_one(&mut *conn)
             .await?;
-            // A login of the same user at the same moment may have created
-            // the identity since the SELECT; then only its login changes.
+            // Then the identity. A login of the same user that committed
+            // since the SELECT above may have created it; then only its
+            // login changes.
             sqlx::query(
                 "INSERT INTO auth_identities (account_id, provider, provider_user_id, login)
                  VALUES ($1, $2, $3, $4)
@@ -391,6 +400,56 @@ mod tests {
             .fetch_all(pool)
             .await
             .unwrap()
+    }
+
+    /// Many logins of the same new user at once (a double click, several
+    /// tabs) all succeed and share one account and one identity. Each login
+    /// runs on its own task and connection, so the transactions overlap in
+    /// PostgreSQL; if they took their row locks in different orders, some
+    /// would end in "deadlock detected" (QA, PR #76).
+    // The test database's default pool has 5 connections; this one takes
+    // the test's options and allows 20 (the most sqlx allows a test pool),
+    // so all 20 logins run at once.
+    #[sqlx::test]
+    async fn concurrent_first_logins_share_one_account(
+        pool_options: sqlx::postgres::PgPoolOptions,
+        connect_options: sqlx::postgres::PgConnectOptions,
+    ) {
+        let pool = pool_options
+            .max_connections(20)
+            .connect_with(connect_options)
+            .await
+            .unwrap();
+        for round in 0..10 {
+            let login = format!("new-{round}");
+            let state = state(pool.clone(), Allowlist::Everyone);
+            let tasks: Vec<_> = (0..20u64)
+                .map(|i| {
+                    let state = state.clone();
+                    let login = login.clone();
+                    tokio::spawn(async move {
+                        // Spread the starts over a few milliseconds, as
+                        // real requests arrive: the early ones create the
+                        // account, the later ones find the identity.
+                        tokio::time::sleep(std::time::Duration::from_millis(i % 7)).await;
+                        sign_in(&state, &FakeProvider, &login, None).await
+                    })
+                })
+                .collect();
+            for task in tasks {
+                let result = task.await.unwrap();
+                assert!(result.is_ok(), "round {round}: {:?}", result.err());
+            }
+            let (accounts, identities): (i64, i64) = sqlx::query_as(
+                "SELECT (SELECT count(*) FROM accounts WHERE github_login = $1),
+                        (SELECT count(*) FROM auth_identities WHERE login = $1)",
+            )
+            .bind(&login)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            assert_eq!((accounts, identities), (1, 1), "round {round}");
+        }
     }
 
     #[sqlx::test]
