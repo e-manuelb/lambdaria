@@ -2,6 +2,14 @@
 //! and their names, filling the window at a whole-number scale, with the
 //! camera on your own player.
 //!
+//! The view is isometric (spec 11, ADR 018): `render/iso.rs` places each
+//! tile's 64 × 32 diamond, `render/depth.rs` orders what stands on the map
+//! and `render/camera.rs` picks the part on screen. Until the isometric art
+//! arrives (M1.5 Tasks 7, 8 and 10), the old top-down drawings are reused:
+//! the cached map and the layer of life are drawn through a transform that
+//! turns each 32 × 32 square into its diamond, and the characters stand on
+//! the projected tiles.
+//!
 //! The layer of life (`render/life.rs`) always moves: smoke, birds, water
 //! and the night light. So a `requestAnimationFrame` loop runs as long as
 //! the tab is visible, and stops while it is hidden. Each frame is one blit
@@ -27,6 +35,8 @@ use crate::input::{self, Click, Dir, KeyStep, Keys, Markers, Seq, Taps};
 use crate::net::Link;
 use crate::render::cache::{FramePaint, LifeSprites, SpriteCache, TileCache, context, draw_map};
 use crate::render::camera::{Camera, pick_scale};
+use crate::render::depth::{self, Drawable, Footprint};
+use crate::render::iso::{self, Origin, Rect};
 use crate::render::life::night::{self, Lights};
 use crate::render::life::{self, Life, View};
 use crate::render::marker;
@@ -43,9 +53,63 @@ const NAME_FONT: &str = "600 12px system-ui, sans-serif";
 const NAME_FONT_PX: f64 = 12.0;
 /// Space between the name and the edge of its backing, in CSS pixels.
 const NAME_PAD_PX: f64 = 4.0;
-/// How far above the tile the bottom of the name backing sits, in art
-/// pixels; the sprite's head starts at the top of its tile.
+/// How far above the sprite's top the bottom of the name backing sits, in
+/// world pixels.
 const NAME_GAP_ART: i32 = 2;
+/// Where tile (0, 0)'s top corner is in the world. Any point works; the
+/// camera follows the player and clamps to the map wherever it is.
+const ORIGIN: Origin = Origin { x: 0, y: 0 };
+/// The old top-down sprite is `TILE_PX` square with the feet at its bottom.
+/// It is drawn with its feet this many pixels below the top corner of its
+/// tile's diamond: the middle of the diamond, a little lower so the feet
+/// sit on the tile, not on its far edge.
+const FEET_BELOW_CORNER: i32 = 20;
+
+/// A player as the depth sort sees it: its footprint and where its sprite
+/// goes in the world.
+// Book ch. 5 (structs): a small struct that borrows a `Drawn` (the `'a`
+// lifetime) and adds the world position its sprite is drawn at.
+struct Standing<'a> {
+    player: &'a Drawn<'a>,
+    /// The sprite's top-left corner, in whole world pixels.
+    at: (i32, i32),
+}
+
+impl<'a> Standing<'a> {
+    fn new(player: &'a Drawn<'a>) -> Standing<'a> {
+        let (x, y) = iso::point_to_screen(ORIGIN, (player.pos.x, player.pos.y));
+        // Whole world pixels keep the sprite sharp while it walks, and match
+        // the camera, which rounds the same focus (see `Scene::draw`).
+        let (x, y) = (x.round() as i32, y.round() as i32);
+        Standing {
+            player,
+            at: (x - TILE_PX / 2, y + FEET_BELOW_CORNER - TILE_PX),
+        }
+    }
+}
+
+// Book ch. 10 (traits): implementing `Drawable` is all it takes for the
+// depth sort and the culling to handle players.
+impl Drawable for Standing<'_> {
+    fn footprint(&self) -> Footprint {
+        // A walking player covers both tiles it is between.
+        Footprint::at(self.player.pos.x, self.player.pos.y)
+    }
+
+    fn tie_key(&self) -> i32 {
+        // The feet's height on screen: the lower one is in front.
+        self.at.1
+    }
+
+    fn bounds(&self) -> Rect {
+        Rect {
+            x: self.at.0,
+            y: self.at.1,
+            w: TILE_PX,
+            h: TILE_PX,
+        }
+    }
+}
 
 /// The plaza on the canvas.
 pub struct Scene {
@@ -62,8 +126,8 @@ pub struct Scene {
     /// Whether a frame is already requested, so a burst of messages asks
     /// for only one.
     frame_pending: Cell<bool>,
-    /// The spawn tile in art pixels: the camera's focus before `Welcome`.
-    spawn: (i32, i32),
+    /// The spawn tile, in tiles: the camera's focus before `Welcome`.
+    spawn: (f64, f64),
     /// The camera of the last frame drawn: a click means the tile shown
     /// under it.
     camera: Cell<Option<Camera>>,
@@ -120,7 +184,6 @@ impl Scene {
         let query = web_sys::window()
             .and_then(|w| w.location().search().ok())
             .unwrap_or_default();
-        let center = |t: u16| i32::from(t) * TILE_PX + TILE_PX / 2;
         Some(Scene {
             canvas,
             map,
@@ -133,7 +196,7 @@ impl Scene {
             layer,
             world: RefCell::new(World::new()),
             frame_pending: Cell::new(false),
-            spawn: (center(spawn.x), center(spawn.y)),
+            spawn: (f64::from(spawn.x), f64::from(spawn.y)),
             camera: Cell::new(None),
             link: RefCell::new(None),
             keys: RefCell::new(Keys::default()),
@@ -326,14 +389,15 @@ impl Scene {
             self.canvas.set_height(h);
         }
         let world = self.world.borrow();
-        let focus = world.your_pos(now).map_or(self.spawn, |p| {
-            let art = |t: f64| (t * f64::from(TILE_PX)).round() as i32 + TILE_PX / 2;
-            (art(p.x), art(p.y))
-        });
-        let scale = pick_scale(w, h);
+        // The camera looks at your feet: the same rounded point `Standing`
+        // draws your sprite from, so you never jitter against the ground.
+        let (fx, fy) = world.your_pos(now).map_or(self.spawn, |p| (p.x, p.y));
+        let (fx, fy) = iso::point_to_screen(ORIGIN, (fx, fy));
+        let focus = (fx.round(), fy.round() + f64::from(FEET_BELOW_CORNER));
+        let scale = pick_scale(dpr);
         let screen = (w as i32, h as i32);
         let map_size = (self.map.width(), self.map.height());
-        let cam = Camera::follow(focus, map_size, screen, scale as i32);
+        let cam = Camera::follow(focus, ORIGIN, map_size, screen, scale);
         self.camera.set(Some(cam));
 
         let Some(mut ctx) = context(&self.canvas) else {
@@ -345,17 +409,11 @@ impl Scene {
         ctx.fill_rect(0.0, 0.0, w.into(), h.into());
         // Without smoothing, scaling keeps every art pixel a sharp square.
         ctx.set_image_smoothing_enabled(false);
-        let s = f64::from(scale);
-        // From here on, one unit is one art pixel, with the camera's corner
-        // at the origin.
-        let _ = ctx.set_transform(s, 0.0, 0.0, s, f64::from(-cam.x) * s, f64::from(-cam.y) * s);
+        // From here on, one unit is one pixel of the old top-down map, and
+        // the transform lays each of its 32 × 32 squares on its diamond.
+        set_ground_transform(&ctx, &cam);
         let _ = ctx.draw_image_with_html_canvas_element(&self.layer, 0.0, 0.0);
-        let view = View {
-            x: cam.x,
-            y: cam.y,
-            w: (screen.0 + cam.scale - 1) / cam.scale,
-            h: (screen.1 + cam.scale - 1) / cam.scale,
-        };
+        let view = ground_view(&cam);
         let mut life = self.life.borrow_mut();
         life.tick(now, view);
         life::draw_water(
@@ -369,15 +427,21 @@ impl Scene {
         life::draw_low(&mut FramePaint::new(&ctx), &life, now, &self.palette);
 
         let players = world.drawn(now);
-        self.draw_players(&ctx, &players);
+        // Book ch. 8 (vectors): `iter().map(..).collect()` builds a new
+        // vector that borrows each player.
+        let standing: Vec<Standing<'_>> = players.iter().map(Standing::new).collect();
+        let standing = depth::cull(standing, &cam.view());
+        let order = depth::sort(&standing);
+        self.draw_players(&ctx, &cam, &standing, &order);
         ctx.set_global_alpha(1.0);
+        set_ground_transform(&ctx, &cam);
         life::draw_high(&mut FramePaint::new(&ctx), &life, now, &self.palette);
         self.draw_clouds(&ctx, view, now);
         let lights = Lights::at(self.hour(now));
         if lights.any() {
             self.draw_night(&ctx, &life, view, lights, now);
         }
-        self.draw_names(&ctx, &players, &cam, dpr);
+        self.draw_names(&ctx, &standing, &cam, dpr);
         ctx.set_global_alpha(1.0);
     }
 
@@ -486,20 +550,31 @@ impl Scene {
         ctx.set_global_alpha(1.0);
     }
 
-    /// Each player is one blit of a cached sprite, back to front.
-    fn draw_players(&self, ctx: &CanvasRenderingContext2d, players: &[Drawn<'_>]) {
+    /// Each player is one blit of a cached sprite, in the depth `order`.
+    fn draw_players(
+        &self,
+        ctx: &CanvasRenderingContext2d,
+        cam: &Camera,
+        standing: &[Standing<'_>],
+        order: &[usize],
+    ) {
+        let s = f64::from(cam.scale);
+        // One unit is one world pixel, with the camera's corner at 0, 0.
+        let _ = ctx.set_transform(s, 0.0, 0.0, s, f64::from(-cam.x) * s, f64::from(-cam.y) * s);
         let mut sprites = self.sprites.borrow_mut();
         let pal = *sprites.palette();
-        for p in players {
+        for &i in order {
+            let Some(st) = standing.get(i) else {
+                continue;
+            };
+            let p = st.player;
             let key = SpriteKey::new(p.look, p.facing, p.frame, &pal);
             let Some(sprite) = sprites.get(key) else {
                 continue;
             };
-            // Whole art pixels keep the sprite sharp while it walks.
-            let x = (p.pos.x * f64::from(TILE_PX)).round();
-            let y = (p.pos.y * f64::from(TILE_PX)).round();
             ctx.set_global_alpha(p.alpha);
-            let _ = ctx.draw_image_with_html_canvas_element(sprite, x, y);
+            let (x, y) = st.at;
+            let _ = ctx.draw_image_with_html_canvas_element(sprite, x.into(), y.into());
         }
     }
 
@@ -509,7 +584,7 @@ impl Scene {
     fn draw_names(
         &self,
         ctx: &CanvasRenderingContext2d,
-        players: &[Drawn<'_>],
+        standing: &[Standing<'_>],
         cam: &Camera,
         dpr: f64,
     ) {
@@ -520,13 +595,14 @@ impl Scene {
         ctx.set_font(NAME_FONT);
         ctx.set_text_align("center");
         ctx.set_text_baseline("middle");
-        let art = f64::from(TILE_PX);
-        // Art pixels to CSS pixels.
+        // World pixels to CSS pixels.
         let s = f64::from(cam.scale) / dpr;
         let (backing, text) = (pal.name_backing.css_hex(), pal.name_text.css_hex());
-        for p in players {
-            let cx = ((p.pos.x * art).round() + art / 2.0 - f64::from(cam.x)) * s;
-            let bottom = ((p.pos.y * art).round() - f64::from(NAME_GAP_ART + cam.y)) * s;
+        for st in standing {
+            let p = st.player;
+            let (x, y) = st.at;
+            let cx = f64::from(x + TILE_PX / 2 - cam.x) * s;
+            let bottom = f64::from(y - NAME_GAP_ART - cam.y) * s;
             let text_w = ctx.measure_text(p.name).map_or(0.0, |m| m.width());
             let box_w = text_w + 2.0 * pad;
             ctx.set_global_alpha(p.alpha);
@@ -543,6 +619,37 @@ impl Scene {
             ctx.set_fill_style_str(text.as_str());
             let _ = ctx.fill_text(p.name, cx, bottom - box_h / 2.0);
         }
+    }
+}
+
+/// Lays the old top-down map on the isometric grid: a point `(u, v)` of the
+/// 32-pixels-per-tile map goes to world `(u − v, (u + v) / 2)`, which puts
+/// each tile's square exactly on its 64 × 32 diamond (`iso::tile_to_screen`
+/// with `ORIGIN`), then the camera and the scale apply.
+fn set_ground_transform(ctx: &CanvasRenderingContext2d, cam: &Camera) {
+    let s = f64::from(cam.scale);
+    let o = cam.origin();
+    let (ex, ey) = (f64::from(o.x - cam.x) * s, f64::from(o.y - cam.y) * s);
+    let _ = ctx.set_transform(s, s / 2.0, -s, s / 2.0, ex, ey);
+}
+
+/// The part of the old top-down map that can be on screen: the box, in its
+/// pixels, around the screen's corners taken back through the ground
+/// transform (`u = y + x / 2`, `v = y − x / 2`). The layer of life culls
+/// its particles with it.
+fn ground_view(cam: &Camera) -> View {
+    let o = cam.origin();
+    let (x0, y0) = (cam.x - o.x, cam.y - o.y);
+    let (x1, y1) = (x0 + cam.w, y0 + cam.h);
+    let u0 = y0 + x0.div_euclid(2);
+    let u1 = y1 + x1.div_euclid(2) + 1;
+    let v0 = y0 - x1.div_euclid(2) - 1;
+    let v1 = y1 - x0.div_euclid(2) + 1;
+    View {
+        x: u0,
+        y: v0,
+        w: u1 - u0,
+        h: v1 - v0,
     }
 }
 
