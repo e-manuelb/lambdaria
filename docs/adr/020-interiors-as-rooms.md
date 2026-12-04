@@ -22,7 +22,10 @@ and each client only hears about its own room (spec 12.2).
   so an interior never holds more than its plaza's cap, and a guest coming
   back out always fits. Rejected: a separate interior cap, which would need
   a reservation across two rooms before the door, and could leave a guest
-  locked out of their own plaza.
+  locked out of their own plaza. **Deviation from the plan:** the M1.5 plan
+  (Task 5) says each interior has "its own cap"; this shared count replaces
+  that wording. Approved provisionally by the Tech Lead on 2026-12-04,
+  pending the owner's review.
 - **Door transfer (`ClientMsg::UseDoor`, no fields).** The connection sends
   `Command::UseDoor` with a oneshot reply. The room accepts only if the
   tile it has the player on is a door with a link (`Map::door_at`) and their
