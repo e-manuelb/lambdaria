@@ -283,7 +283,7 @@ Each track has at least one boss. The Java track already exceeds this minimum.
 
 ### 8.2 Chat
 - **Kinds of chat:**
-  - speech bubbles on the map;
+  - speech bubbles on the map (style in section 11), with a typing indicator while someone writes;
   - room chat (island, study room, duel);
   - direct messages between friends.
 - **No automatic translation.** Plazas are split by language.
@@ -362,6 +362,10 @@ The isometric references `assets/iso-village.html` and `assets/iso-java-island.h
   - Poses: standing with feet together; seated facing front (lap and shins toward the viewer) and seated facing away (legs hidden by the body and the chair); wave with the raised arm moving and the shoulder in place.
   - Looks: short, long, bun and bald hair; cap, glasses, beard, dress; a range of skin tones.
   - Name above players; names never overlap (a name that would cover another moves up). Masters have a gold name tag and a yellow "!" above them.
+- **Speech bubbles** [owner, 2026-12-04, style "E · Chat colorido" in `assets/speech-bubbles.html`]:
+  - drawn in pixels at the scenery's pixel size, with the text sharp on top: stepped rounded corners, a 1 px dark outline, a soft shadow below and a tail pointing at the speaker;
+  - one fill per speaker: your own pale yellow, other players white, masters warm cream with a gold outline;
+  - while someone types, the bubble shows three dots bouncing in turn; when the message arrives the bubble "pops" (one frame 1 px larger on each side) and shows the text.
 - **Bosses:** large figures built from the same shapes, each from its topic (the Heap Golem made of heap objects, the hollow NullPointer, the bean biting its own tail, the twins fighting over leadership), in an arena interior with a name and health bar.
 - **Camera:** follows the player. The camera and every character are placed on whole **screen** pixels, derived from the same rounded position, so the player never jitters against the scenery. No easing. Minimap in the corner.
 - **The reference is a prototype:** it is JavaScript; the implementation is in Rust (section 12).

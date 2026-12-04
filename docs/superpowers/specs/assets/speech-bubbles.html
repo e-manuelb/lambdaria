@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lambdaria · balões de fala</title>
+<style>
+:root{color-scheme:dark}
+body{margin:0;background:#14141b;color:#e8e6ef;font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1000px;margin:0 auto;padding:20px 16px 48px}
+h1{font-size:22px;margin:0 0 4px}
+.sub{margin:0 0 18px;color:#a9a6b8}
+.card{background:#1c1c26;border:1px solid #2a2a36;border-radius:10px;padding:12px 12px 10px;margin:0 0 14px}
+.card h2{font-size:16px;margin:0 0 2px}
+.card p{margin:0 0 8px;color:#a9a6b8;font-size:14px}
+canvas{display:block;border-radius:6px;margin:0 auto}
+</style>
+</head>
+<body>
+<main>
+<h1>Balões de fala: 5 propostas</h1>
+<p class="sub"><b style="color:#ffe08a">Escolhido pelo dono em 2026-12-04: E · Chat colorido.</b> As outras ficam só como histórico.</p>
+<p class="sub">Mesma cena em todas: uma fala curta, uma longa (quebra em duas linhas) e alguém digitando. Os balões são desenhados em pixel, no mesmo tamanho de pixel do cenário; o texto fica nítido por cima.</p>
+<div id="list"></div>
+</main>
+<script>
+"use strict";
+const T = 32, INK = '#1d1a24';
+const hx = c => { c = String(c).replace('#', ''); const n = parseInt(c, 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
+const toHex = a => '#' + a.map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
+const mix = (a, b, t) => { const A = hx(a), B = hx(b); return toHex(A.map((v, i) => v + (B[i] - v) * t)); };
+const shade = (c, k) => k >= 0 ? mix(c, '#ffffff', k) : mix(c, '#000000', -k);
+const hash = (x, y, s = 0) => { let h = (x * 374761393 + y * 668265263 + s * 2147483647) | 0; h = (h ^ (h >>> 13)) * 1274126177 | 0; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+const R = (c, x, y, w, h, col) => { c.fillStyle = col; c.fillRect(x, y, w, h); };
+function blob(c, cx, cy, r, col, ry) {
+  ry = ry || r;
+  for (let dy = -ry; dy <= ry; dy++) {
+    const w = Math.floor(r * Math.sqrt(Math.max(0, 1 - (dy * dy) / (ry * ry))));
+    R(c, cx - w, cy + dy, 2 * w + 1, 1, col);
+  }
+}
+
+const P = {
+  grass: '#7aa84c', grassD: '#64923c', grassL: '#93bf5c', grassT: '#4f7f30',
+  dirt: '#c9a26e', dirtD: '#b08757', dirtL: '#dcb889',
+  mortar: '#8a7f70', stone: ['#c9bea9', '#bdb19d', '#d3c8b4', '#c2b6a0'],
+  water: '#4f9fc8', waterD: '#3f88b2', waterL: '#a3dcf2',
+  wall: '#efe2c8', roof: '#b4523a',
+  wood: '#9c6a3c', woodD: '#744a26', woodL: '#b98654',
+  floor: '#b47c4a', floorD: '#93603a', floorL: '#c8925c',
+  leaf: '#3f7a34', leafD: '#2d5a27', leafL: '#5f9f45', leafLL: '#84c05a',
+};
+
+/* ================= personagens ================= */
+const SC = new Map();
+const HY = 10, TY = 25, LY = 35, SW = 30, SH = 46;
+function outline(c, w, h) {
+  const id = c.getImageData(0, 0, w, h), d = id.data, o = new Uint8ClampedArray(d), [r, g, b] = hx(INK);
+  const on = (x, y) => x >= 0 && y >= 0 && x < w && y < h && d[(y * w + x) * 4 + 3] > 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = (y * w + x) * 4;
+    if (d[i + 3]) continue;
+    if (on(x - 1, y) || on(x + 1, y) || on(x, y - 1) || on(x, y + 1)) { o[i] = r; o[i + 1] = g; o[i + 2] = b; o[i + 3] = 255; }
+  }
+  id.data.set(o); c.putImageData(id, 0, 0);
+}
+// dir: down | up | left | right; frame: 'i' parado ou 0..3; pose: stand | sit | wave
+function spr(L, dir, frame, pose, blink) {
+  const key = L.id + '|' + dir + '|' + frame + '|' + pose + '|' + (blink ? 1 : 0);
+  if (SC.has(key)) return SC.get(key);
+  // desenhadas: down, up, left, dr (frente-direita), ur (costas-direita); as outras são espelhos
+  const FL = { right: 'left', dl: 'dr', ul: 'ur' };
+  const flip = !!FL[dir], d = FL[dir] || dir;
+  const q = d === 'dr' || d === 'ur';
+  const cv = document.createElement('canvas'); cv.width = SW; cv.height = SH;
+  const c = cv.getContext('2d');
+  const p = (x, y, w, h, col) => R(c, x + 1, y + 1, w, h, col);
+  const skin = L.skin, hair = L.hair, shirt = L.shirt, pants = L.pants, shoe = L.shoe || '#3b2b22';
+  const skinD = shade(skin, -0.15), hairL = shade(hair, 0.25), hairD = shade(hair, -0.22);
+  const shirtL = shade(shirt, 0.2), shirtD = shade(shirt, -0.2), pantsD = shade(pants, -0.28), pantsL = shade(pants, 0.15);
+  const blush = mix(skin, '#ff6b6b', 0.35), mouth = shade(skin, -0.38), belt = L.belt || '#4a3324';
+  const walk = frame !== 'i' && pose !== 'sit';
+  const f = walk ? frame : -1;
+  let u = (f === 1 || f === 3) ? -1 : 0;
+  if (pose === 'sit') u = 3;
+  const ty = TY + u, hy = HY + u;
+  const cut = L.cabelo || 'curto';
+
+  // ---- pernas ----
+  if (pose === 'sit') {
+    // pernas desenhadas depois do tronco (colo)
+  } else if (d === 'left') {
+    p(10, LY, 8, 2, pants);
+    if (f === 0 || f === 2) {
+      p(15, LY + 1, 5, 6, pantsD); p(15, LY + 7, 6, 2, shade(shoe, -0.25));
+      p(7, LY + 1, 5, 6, pants); p(7, LY + 1, 1, 6, pantsL); p(6, LY + 7, 6, 2, shoe);
+    } else {
+      p(11, LY, 6, 7, pants); p(11, LY, 1, 7, pantsL); p(16, LY, 1, 7, pantsD); p(10, LY + 7, 7, 2, shoe);
+    }
+  } else {
+    let la = 0, ra = 0;
+    if (f === 0) { la = 1; ra = -1; } else if (f === 2) { la = -1; ra = 1; }
+    if (d === 'ur') { const t = la; la = ra; ra = t; }
+    const so = d === 'dr' ? 1 : d === 'ur' ? 0 : 0, farC = q ? shade(pants, -0.12) : pants;
+    p(8, LY, 5, 7 + la, pants); p(8, LY, 1, 7 + la, pantsL); p(12, LY, 1, 7 + la, pantsD); p(7 + so, LY + 7 + la, 6, 2, shoe);
+    p(q ? 14 : 15, LY, 5, 7 + ra, farC); p(q ? 14 : 15, LY, 1, 7 + ra, q ? farC : pantsL); p(q ? 18 : 19, LY, 1, 7 + ra, pantsD); p((q ? 14 : 15) + so, LY + 7 + ra, 6, 2, shoe);
+  }
+
+  // ---- tronco ----
+  const side = d === 'left';
+  const tx0 = side ? 9 : 7, tw = side ? 11 : 14;
+  p(tx0, ty, tw, 10, shirt); p(tx0, ty, tw, 1, shirtL); p(tx0 + tw - 1, ty, 1, 10, shirtD);
+  if (d === 'down') { p(12, ty, 4, 1, skin); p(13, ty + 1, 2, 1, skin); p(14, ty + 3, 1, 1, shirtD); p(14, ty + 6, 1, 1, shirtD); }
+  if (q) p(18, ty + 1, 3, 9, shirtD);
+  if (d === 'dr') { p(14, ty, 4, 1, skin); p(15, ty + 1, 2, 1, skin); p(16, ty + 3, 1, 1, shade(shirt, -0.3)); p(16, ty + 6, 1, 1, shade(shirt, -0.3)); }
+  if (d === 'ur') { p(10, ty + 2, 1, 6, shirtD); }
+  if (d === 'up') { p(9, ty + 2, 1, 6, shirtD); p(18, ty + 2, 1, 6, shirtD); }
+  p(tx0, ty + 9, tw, 1, belt);
+  if (d === 'down' || d === 'dr') p(d === 'dr' ? 15 : 13, ty + 9, 2, 1, '#e8c65a');
+  if (L.dress && pose !== 'sit') { p(tx0 - 1, ty + 9, tw + 2, 4, shirt); p(tx0 - 1, ty + 12, tw + 2, 1, shirtD); }
+
+  // ---- braços (sempre 7 de manga + 2 de mão) ----
+  const arm = (x, dy, len) => {
+    len = len || 7;
+    p(x, ty + dy, 3, len, shirt); p(x, ty + dy, 3, 1, shirtL); p(x + 2, ty + dy, 1, len, shirtD);
+    p(x, ty + dy + len, 3, 2, skin); p(x + 2, ty + dy + len, 1, 2, skinD);
+  };
+  if (side) {
+    // o braço de perto é desenhado depois da cabeça? não: fica sobre o tronco
+  } else if (pose === 'sit' && d === 'up') {
+    arm(4, 0, 5); arm(21, 0, 5);
+  } else {
+    let al = 0, ar = 0;
+    if (f === 0) { al = -1; ar = 1; } else if (f === 2) { al = 1; ar = -1; }
+    if (d === 'up' || d === 'ur') { const t = al; al = ar; ar = t; }
+    arm(4, al);
+    if (q) {
+      p(21, ty + ar, 2, 7, shirtD); p(21, ty + ar, 2, 1, shirt); p(21, ty + ar + 7, 2, 2, skinD);
+    } else if (pose !== 'wave') arm(21, ar);
+  }
+
+  // ---- colo (sentado de frente) ----
+  if (pose === 'sit' && d === 'down') {
+    p(8, ty + 8, 12, 3, pants); p(8, ty + 8, 12, 1, pantsL); p(13, ty + 9, 2, 2, pantsD);
+    p(8, ty + 11, 5, 3, pants); p(15, ty + 11, 5, 3, pants); p(12, ty + 11, 1, 3, pantsD); p(19, ty + 11, 1, 3, pantsD);
+    p(7, ty + 14, 6, 2, shoe); p(15, ty + 14, 6, 2, shoe);
+  }
+
+  // ---- cabeça ----
+  if (d === 'dr') {
+    // três-quartos de frente, virando para a direita: rosto deslocado, lado esquerdo vira cabelo e orelha
+    p(5, hy, 18, 15, skin); p(21, hy, 2, 15, skinD); p(6, hy + 14, 16, 1, skinD);
+    if (cut === 'careca') { p(7, hy, 14, 1, shade(skin, 0.12)); p(4, hy + 5, 4, 4, hair); }
+    else if (!L.cap) {
+      p(4, hy - 3, 20, 6, hair); p(6, hy - 4, 16, 1, hair); p(7, hy - 3, 5, 1, hairL); p(6, hy - 2, 2, 1, hairL);
+      const fr = [3, 2, 2, 1, 2, 3, 2, 1, 1, 2, 3, 3];
+      for (let i = 0; i < 12; i++) p(12 + i, hy + 3, 1, fr[i], hair);
+      const sl = cut === 'longo' ? 17 : 7;
+      p(cut === 'longo' ? 3 : 4, hy + 3, cut === 'longo' ? 7 : 6, sl, hair); p(cut === 'longo' ? 3 : 4, hy + 3, 1, sl, hairD);
+      p(22, hy + 3, 2, cut === 'longo' ? 17 : 3, hair);
+      if (cut === 'coque') { p(6, hy - 7, 8, 5, hair); p(7, hy - 7, 3, 1, hairL); }
+    }
+    if (L.cap) { p(4, hy - 4, 20, 6, L.cap); p(7, hy - 3, 6, 1, shade(L.cap, 0.25)); p(8, hy + 2, 18, 2, shade(L.cap, -0.28)); p(4, hy + 2, 5, 6, hair); }
+    p(9, hy + 6, 2, 3, skinD); p(9, hy + 7, 1, 1, shade(skin, -0.3));
+    p(12, hy + 9, 2, 1, blush); p(21, hy + 9, 1, 1, blush);
+    if (blink) { p(13, hy + 7, 2, 1, INK); p(19, hy + 7, 2, 1, INK); }
+    else { p(13, hy + 6, 2, 2, INK); p(19, hy + 6, 2, 2, INK); p(13, hy + 6, 1, 1, '#ffffff'); p(19, hy + 6, 1, 1, '#ffffff'); }
+    p(18, hy + 8, 1, 1, shade(skin, -0.22));
+    if (L.beard) { p(10, hy + 9, 13, 6, L.beard); p(16, hy + 11, 4, 1, mouth); }
+    else p(17, hy + 10, 2, 1, mouth);
+    if (L.glasses) {
+      const g = L.glasses;
+      for (const gx of [12, 18]) { p(gx, hy + 5, 4, 1, g); p(gx, hy + 8, 4, 1, g); p(gx, hy + 5, 1, 4, g); p(gx + 3, hy + 5, 1, 4, g); }
+      p(16, hy + 6, 2, 1, g); p(9, hy + 6, 3, 1, g);
+    }
+  } else if (d === 'ur') {
+    // três-quartos de costas, virando para a direita: só a orelha e a bochecha aparecem à direita
+    p(5, hy, 18, 15, skin); p(22, hy, 1, 15, skinD);
+    if (cut === 'careca') { p(7, hy, 14, 2, shade(skin, 0.12)); p(4, hy + 5, 15, 4, hair); }
+    else if (!L.cap) {
+      const hl = cut === 'longo' ? 23 : 15;
+      p(cut === 'longo' ? 3 : 4, hy - 3, cut === 'longo' ? 19 : 17, hl, hair); p(4, hy - 3, 20, 6, hair); p(6, hy - 4, 16, 1, hair);
+      p(21, hy + 3, 3, 3, hair); p(21, hy + 12, 1, 2, shade(skin, -0.08));
+      p(8, hy - 3, 6, 1, hairL); p(7, hy - 2, 2, 1, hairL);
+      p(9, hy + 1, 1, hl - 6, hairD); p(14, hy, 1, hl - 5, hairD);
+      if (cut === 'coque') { p(8, hy - 8, 8, 5, hair); p(9, hy - 8, 3, 1, hairL); }
+    }
+    if (L.cap) { p(4, hy - 4, 20, 7, L.cap); p(7, hy - 3, 6, 1, shade(L.cap, 0.25)); p(18, hy + 1, 8, 2, shade(L.cap, -0.28)); p(4, hy + 3, 15, 7, hair); }
+    p(21, hy + 6, 1, 3, skinD); p(22, hy + 9, 1, 1, blush);
+  } else if (d === 'down') {
+    p(5, hy, 18, 15, skin); p(22, hy, 1, 15, skinD); p(6, hy + 14, 16, 1, skinD);
+    if (cut === 'careca') { p(7, hy, 14, 1, shade(skin, 0.12)); p(4, hy + 5, 2, 4, hair); p(22, hy + 5, 2, 4, hair); }
+    else if (!L.cap) {
+      p(4, hy - 3, 20, 6, hair); p(6, hy - 4, 16, 1, hair);
+      p(8, hy - 3, 5, 1, hairL); p(7, hy - 2, 2, 1, hairL);
+      const fr = [3, 3, 2, 2, 3, 2, 1, 2, 2, 1, 1, 2, 2, 1, 2, 3, 2, 2, 3, 3];
+      for (let i = 0; i < 20; i++) p(4 + i, hy + 3, 1, fr[i], hair);
+      const sl = cut === 'longo' ? 17 : 6;
+      p(cut === 'longo' ? 3 : 4, hy + 3, cut === 'longo' ? 3 : 2, sl, hair);
+      p(22, hy + 3, cut === 'longo' ? 3 : 2, sl, hair); p(cut === 'longo' ? 24 : 23, hy + 3, 1, sl, hairD);
+      if (cut === 'coque') { p(10, hy - 8, 8, 5, hair); p(11, hy - 8, 3, 1, hairL); p(10, hy - 4, 8, 1, hairD); }
+    }
+    if (L.cap) { p(4, hy - 4, 20, 6, L.cap); p(7, hy - 3, 6, 1, shade(L.cap, 0.25)); p(3, hy + 2, 22, 2, shade(L.cap, -0.28)); p(4, hy + 4, 2, 4, hair); p(22, hy + 4, 2, 4, hair); }
+    p(7, hy + 9, 2, 1, blush); p(19, hy + 9, 2, 1, blush);
+    if (blink) { p(9, hy + 7, 2, 1, INK); p(17, hy + 7, 2, 1, INK); }
+    else { p(9, hy + 6, 2, 2, INK); p(17, hy + 6, 2, 2, INK); p(9, hy + 6, 1, 1, '#ffffff'); p(17, hy + 6, 1, 1, '#ffffff'); }
+    if (L.beard) { p(6, hy + 9, 16, 6, L.beard); p(5, hy + 7, 1, 5, L.beard); p(22, hy + 7, 1, 5, L.beard); p(12, hy + 11, 4, 1, mouth); }
+    else p(13, hy + 10, 2, 1, mouth);
+    if (L.glasses) {
+      const g = L.glasses;
+      for (const gx of [8, 16]) { p(gx, hy + 5, 4, 1, g); p(gx, hy + 8, 4, 1, g); p(gx, hy + 5, 1, 4, g); p(gx + 3, hy + 5, 1, 4, g); }
+      p(12, hy + 6, 4, 1, g);
+    }
+  } else if (d === 'up') {
+    p(5, hy, 18, 15, skin); p(22, hy, 1, 15, skinD);
+    if (cut === 'careca') { p(7, hy, 14, 2, shade(skin, 0.12)); p(4, hy + 5, 20, 4, hair); }
+    else if (!L.cap) {
+      const hl = cut === 'longo' ? 23 : 15;
+      p(cut === 'longo' ? 3 : 4, hy - 3, cut === 'longo' ? 22 : 20, hl, hair); p(6, hy - 4, 16, 1, hair);
+      p(8, hy - 3, 6, 1, hairL); p(7, hy - 2, 2, 1, hairL);
+      p(10, hy + 1, 1, hl - 6, hairD); p(15, hy, 1, hl - 5, hairD); p(19, hy + 2, 1, hl - 7, hairD);
+      if (cut === 'coque') { p(10, hy - 8, 8, 5, hair); p(11, hy - 8, 3, 1, hairL); }
+    }
+    if (L.cap) { p(4, hy - 4, 20, 8, L.cap); p(7, hy - 3, 6, 1, shade(L.cap, 0.25)); p(4, hy + 3, 20, 1, shade(L.cap, -0.28)); p(4, hy + 4, 20, 6, hair); }
+  } else {
+    // perfil, virado para a esquerda
+    p(6, hy, 16, 15, skin); p(5, hy + 7, 1, 2, skin); p(21, hy, 1, 15, skinD); p(7, hy + 14, 14, 1, skinD);
+    if (cut === 'careca') { p(8, hy, 12, 1, shade(skin, 0.12)); p(15, hy + 5, 6, 4, hair); }
+    else if (!L.cap) {
+      p(5, hy - 3, 18, 6, hair); p(7, hy - 4, 14, 1, hair); p(8, hy - 3, 5, 1, hairL);
+      p(5, hy + 3, 4, 2, hair); p(5, hy + 5, 2, 1, hair);
+      const bl = cut === 'longo' ? 18 : 8;
+      p(14, hy + 3, 9, bl, hair); p(22, hy + 3, 1, bl, hairD); p(18, hy + 4, 1, bl - 2, hairD);
+      if (cut === 'coque') { p(16, hy - 6, 6, 5, hair); p(17, hy - 6, 2, 1, hairL); }
+    }
+    if (L.cap) { p(5, hy - 4, 18, 7, L.cap); p(8, hy - 3, 5, 1, shade(L.cap, 0.25)); p(1, hy + 2, 9, 2, shade(L.cap, -0.28)); p(14, hy + 3, 8, 5, hair); }
+    p(13, hy + 6, 2, 3, skinD);
+    if (blink) p(8, hy + 7, 2, 1, INK); else { p(8, hy + 6, 2, 2, INK); p(8, hy + 6, 1, 1, '#ffffff'); }
+    p(10, hy + 9, 2, 1, blush);
+    if (L.beard) { p(5, hy + 9, 10, 6, L.beard); p(6, hy + 11, 2, 1, mouth); } else p(6, hy + 10, 2, 1, mouth);
+    if (L.glasses) { const g = L.glasses; p(7, hy + 5, 4, 1, g); p(7, hy + 8, 4, 1, g); p(7, hy + 5, 1, 4, g); p(10, hy + 5, 1, 4, g); p(11, hy + 6, 3, 1, g); }
+    // braço de perto, rígido, balança para frente e para trás
+    if (!(pose === 'sit')) {
+      const s = f === 0 ? -2 : f === 2 ? 2 : 0;
+      p(12 + s, ty + 1, 4, 7, shirt); p(12 + s, ty + 1, 4, 1, shirtL); p(15 + s, ty + 1, 1, 7, shirtD);
+      p(12 + s, ty + 8, 4, 2, skin); p(15 + s, ty + 8, 1, 2, skinD);
+    }
+  }
+  // ---- aceno: braço direito levantado, o ombro fica no lugar ----
+  if (pose === 'wave' && d === 'down') {
+    const w = frame === 1 || frame === 3 ? 1 : 0;
+    p(21, ty - 3, 3, 5, shirt); p(23, ty - 3, 1, 5, shirtD);
+    p(21 + w, ty - 6, 3, 3, shirt); p(21 + w, ty - 6, 3, 1, shirtL);
+    p(21 + w, ty - 8, 3, 2, skin);
+  }
+  outline(c, SW, SH);
+  let out = cv;
+  if (flip) {
+    out = document.createElement('canvas'); out.width = SW; out.height = SH;
+    const o = out.getContext('2d'); o.scale(-1, 1); o.drawImage(cv, -SW, 0);
+  }
+  SC.set(key, out);
+  return out;
+}
+
+const LOOKS = {
+  voce: { id: 'voce', skin: '#f0c49a', hair: '#5a3420', shirt: '#d9503f', pants: '#2c3552' },
+  ana: { id: 'ana', skin: '#c98d62', hair: '#1f1a1c', shirt: '#4a86d0', pants: '#33333d', cabelo: 'longo' },
+  caio: { id: 'caio', skin: '#f2d0ae', hair: '#e2b44a', shirt: '#4fae78', pants: '#2c3552', glasses: '#2a2a35' },
+  rafa: { id: 'rafa', skin: '#7a4a2e', hair: '#1f1a1c', shirt: '#8a62c8', pants: '#2a2a35', beard: '#241a16', cap: '#3f6fb0' },
+  bia: { id: 'bia', skin: '#e8b48a', hair: '#b4522e', shirt: '#e8a23a', pants: '#3f5a3a', cabelo: 'coque' },
+  lu: { id: 'lu', skin: '#5a3624', hair: '#141014', shirt: '#f2f0ea', pants: '#3a3046', cabelo: 'longo', dress: true },
+  arabica: { id: 'arabica', skin: '#d9a07a', hair: '#cfcac4', shirt: '#7a4a2e', pants: '#4a3a30', cabelo: 'coque', glasses: '#7a5a20', dress: true },
+  torq: { id: 'torq', skin: '#c4875c', hair: '#3a3a3a', shirt: '#3f6a8a', pants: '#2c2c34', cabelo: 'careca', beard: '#4a4a4a' },
+};
+
+/* ================= balões ================= */
+const STYLES = [
+  { id: 'A', name: 'A · Pixel clássico', note: 'Branco, contorno escuro, cantos em degrau e um rabinho de pixel apontando para quem fala. O mais simples e o mais "RPG de 16 bits".' },
+  { id: 'B', name: 'B · Nuvem arredondada', note: 'Cantos bem redondos, sombra embaixo e rabinho inclinado para o lado de quem fala. Mais macio e moderno.' },
+  { id: 'C', name: 'C · Pergaminho', note: 'Papel creme com borda dupla (marrom e dourado) e o nome de quem fala no topo. Combina com mestres e com a pegada de aula.' },
+  { id: 'D', name: 'D · Quadrinho', note: 'Oval com rabinho curvo; quem está digitando aparece como balão de pensamento (bolinhas). O mais expressivo.' },
+  { id: 'E', name: 'E · Chat colorido', note: 'Cor por pessoa (você em amarelo, mestres com borda dourada), três pontinhos pulando enquanto digita e o balão "estala" ao aparecer.' },
+];
+const SAYS = [
+  { look: 'ana', name: 'ana_dev', x: 52, text: 'Oi, gente!' },
+  { look: 'arabica', name: 'Dona Arábica', x: 150, text: 'Bem-vinda à Academia! Hoje tem ownership em Rust.', master: true },
+  { look: 'voce', name: 'você', x: 250, text: 'Bora estudar?', me: true, typing: true },
+];
+const W = 300, H = 124, K = 2, FEET = 112, FONT = 6.5, MAXW = 104;
+
+// forma com cantos em degrau: ins = recuo de cada linha a partir da borda (em cima e embaixo)
+function shape(c, x, y, w, h, ins, col) {
+  for (let r = 0; r < h; r++) {
+    const i = r < ins.length ? ins[r] : (h - 1 - r < ins.length ? ins[h - 1 - r] : 0);
+    R(c, x + i, y + r, w - 2 * i, 1, col);
+  }
+}
+function wrap(c, text, maxw) {
+  const words = text.split(' '), lines = [];
+  let cur = '';
+  for (const w of words) { const t = cur ? cur + ' ' + w : w; if (c.measureText(t).width > maxw && cur) { lines.push(cur); cur = w; } else cur = t; }
+  if (cur) lines.push(cur);
+  return lines;
+}
+function textBlock(c, lines, cx, top, col, lh) {
+  c.fillStyle = col; c.textAlign = 'center'; c.textBaseline = 'top';
+  lines.forEach((l, i) => c.fillText(l, cx, top + i * lh));
+}
+function tailDown(c, cx, y, line, fill, n) {
+  n = n || 4;
+  for (let i = 0; i < n; i++) { R(c, cx - (n - i), y + i, 2 * (n - i) + 1, 1, line); }
+  for (let i = 0; i < n - 1; i++) { R(c, cx - (n - 1 - i), y - 1 + i, 2 * (n - 1 - i) + 1, 1, fill); }
+}
+function bubble(c, st, s, t, idx) {
+  const cyc = (t + idx * 1300) % 6000;
+  const typing = s.typing && cyc < 2200;
+  const pop = s.typing && cyc >= 2200 && cyc < 2300;
+  c.font = `600 ${FONT}px -apple-system,system-ui,Helvetica,Arial,sans-serif`;
+  const lh = 8;
+  let lines = typing ? [] : wrap(c, s.text, MAXW);
+  let tw = typing ? 18 : Math.ceil(Math.max(...lines.map(l => c.measureText(l).width)));
+  const padX = 5, padY = 4;
+  let bw = tw + padX * 2, bh = (typing ? 8 : lines.length * lh) + padY * 2 - 1;
+  if (st === 'C' && !typing) bh += 8;
+  const headTop = FEET - 46, gap = 6;
+  let bx = Math.round(s.x - bw / 2), by = headTop - gap - bh - (st === 'D' ? 4 : 0);
+  if (st === 'D') bx = Math.max(12, Math.min(W - bw - 12, bx));
+  bx = Math.max(2, Math.min(W - bw - 2, bx));
+  const dots = (cx, cy, col) => { for (let i = 0; i < 3; i++) { const up = ((t / 140 | 0) % 3) === i ? 1 : 0; R(c, cx - 7 + i * 6, cy - up, 3, 3, col); } };
+  const mid = bx + bw / 2;
+  if (st === 'A') {
+    shape(c, bx, by, bw, bh, [2, 1], INK);
+    shape(c, bx + 1, by + 1, bw - 2, bh - 2, [1], '#ffffff');
+    R(c, bx + 2, by + bh - 2, bw - 4, 1, '#dcdce6');
+    tailDown(c, Math.round(s.x), by + bh - 1, INK, '#ffffff');
+    if (typing) dots(mid, by + bh / 2 - 1, INK); else textBlock(c, lines, mid, by + padY, INK, lh);
+  } else if (st === 'B') {
+    shape(c, bx + 1, by + 2, bw, bh, [5, 3, 2, 1, 1], 'rgba(0,0,0,.28)');
+    shape(c, bx, by, bw, bh, [5, 3, 2, 1, 1], INK);
+    shape(c, bx + 1, by + 1, bw - 2, bh - 2, [4, 2, 1, 1], '#fbfaff');
+    const side = s.x < W / 2 ? 1 : -1, tx = Math.round(s.x) - side * 2;
+    for (let i = 0; i < 6; i++) { const w = 7 - i; const x0 = side > 0 ? tx - 3 + i : tx - 4 - i + (7 - w); R(c, x0, by + bh - 1 + i, w, 1, INK); if (i < 5) R(c, x0 + 1, by + bh - 2 + i, Math.max(1, w - 2), 1, '#fbfaff'); }
+    if (typing) dots(mid, by + bh / 2 - 1, '#6a6880'); else textBlock(c, lines, mid, by + padY, INK, lh);
+  } else if (st === 'C') {
+    shape(c, bx, by, bw, bh, [1], INK);
+    shape(c, bx + 1, by + 1, bw - 2, bh - 2, [], '#8a5a2e');
+    shape(c, bx + 2, by + 2, bw - 4, bh - 4, [], '#e8c65a');
+    shape(c, bx + 3, by + 3, bw - 6, bh - 6, [], '#fff4d6');
+    tailDown(c, Math.round(s.x), by + bh - 1, INK, '#fff4d6');
+    R(c, Math.round(s.x) - 3, by + bh - 2, 7, 1, '#fff4d6');
+    if (typing) dots(mid, by + bh / 2 - 1, '#7a5a30');
+    else {
+      c.font = `700 ${FONT - 0.5}px system-ui,sans-serif`; c.fillStyle = s.master ? '#9a2e1e' : '#5a3a20'; c.textAlign = 'left'; c.textBaseline = 'top';
+      c.fillText(s.name + ':', bx + padX, by + padY);
+      c.font = `600 ${FONT}px -apple-system,system-ui,Helvetica,Arial,sans-serif`;
+      textBlock(c, lines, mid, by + padY + 8, '#2a1c14', lh);
+    }
+  } else if (st === 'D') {
+    const rx = Math.round(bw / 2) + 9, ry = Math.round(bh / 2) + 4, cx = Math.round(mid), cy = Math.round(by + bh / 2);
+    if (typing) {
+      blob(c, cx, cy, rx, INK, ry); blob(c, cx, cy, rx - 1, '#ffffff', ry - 1);
+      for (const [dx, dy, r] of [[-3, ry + 4, 3], [-6, ry + 9, 2]]) { blob(c, Math.round(s.x) + dx, cy + dy, r, INK); blob(c, Math.round(s.x) + dx, cy + dy, r - 1, '#ffffff'); }
+      dots(cx, cy - 1, '#8a8aa0');
+    } else {
+      blob(c, cx, cy, rx, INK, ry);
+      const sx = Math.round(s.x), side = sx <= cx ? -1 : 1;
+      const pts = [[0, 0, 4], [1, 1, 4], [1, 2, 3], [2, 3, 3], [3, 4, 2], [4, 5, 2], [5, 6, 1]];
+      for (const [dx, dy, w] of pts) R(c, cx + side * 4 - side * dx - (side < 0 ? w : 0) + (side < 0 ? 0 : 0), cy + ry - 2 + dy, w + 2, 1, INK);
+      for (const [dx, dy, w] of pts.slice(0, 5)) R(c, cx + side * 4 - side * dx - (side < 0 ? w - 1 : -1), cy + ry - 3 + dy, w, 1, '#ffffff');
+      blob(c, cx, cy, rx - 1, '#ffffff', ry - 1);
+      textBlock(c, lines, cx, by + padY, INK, lh);
+    }
+  } else if (st === 'E') {
+    const fill = s.me ? '#ffe08a' : s.master ? '#fff6e0' : '#ffffff', line = s.master ? '#b8860b' : INK;
+    let gx = bx, gy = by, gw = bw, gh = bh;
+    if (pop) { gx -= 1; gy -= 1; gw += 2; gh += 2; }
+    shape(c, gx + 1, gy + 2, gw, gh, [3, 2, 1], 'rgba(0,0,0,.22)');
+    shape(c, gx, gy, gw, gh, [3, 2, 1], line);
+    shape(c, gx + 1, gy + 1, gw - 2, gh - 2, [2, 1], fill);
+    if (s.master) { shape(c, gx - 1, gy - 1, gw + 2, 1, [], 'rgba(0,0,0,0)'); }
+    tailDown(c, Math.round(s.x), gy + gh - 1, line, fill, 3);
+    if (typing) dots(mid, gy + gh / 2 - 1, '#6a6880'); else textBlock(c, lines, mid, gy + padY, INK, lh);
+  }
+}
+const cards = [];
+for (const st of STYLES) {
+  const d = document.createElement('div'); d.className = 'card';
+  d.innerHTML = `<h2>${st.name}</h2><p>${st.note}</p>`;
+  const cv = document.createElement('canvas'); d.appendChild(cv);
+  document.getElementById('list').appendChild(d);
+  cards.push({ st, cv });
+}
+const bg = document.createElement('canvas'); bg.width = W; bg.height = H;
+(() => {
+  const c = bg.getContext('2d');
+  for (let y = 0; y < H; y += 32) for (let x = 0; x < W; x += 32) {
+    const tx = x / 32, ty = y / 32;
+    R(c, x, y, 32, 32, P.grass);
+    for (let i = 0; i < 14; i++) R(c, x + (hash(tx, ty, i) * 31 | 0), y + (hash(tx, ty, i + 40) * 31 | 0), 2, 1, i % 3 ? P.grassD : P.grassL);
+  }
+  R(c, 0, 84, W, 40, P.mortar);
+  for (let r = 0; r < 5; r++) for (let sx = -((r % 2) * 4); sx < W; sx += 8) { const col = P.stone[(hash(sx, r, 7) * 4) | 0]; R(c, Math.max(0, sx), 84 + r * 8, 7, 7, col); R(c, Math.max(0, sx), 84 + r * 8, 7, 1, shade(col, 0.16)); }
+  for (let i = 0; i < W; i += 2) R(c, i, 84, 2, 1 + (hash(i, 3, 31) * 3 | 0), P.grass);
+})();
+function draw(t) {
+  const dpr = window.devicePixelRatio || 1;
+  for (const { st, cv } of cards) {
+    const avail = cv.parentElement.clientWidth - 24 || 900, kk = Math.max(1, Math.floor(avail / W));
+    if (cv.width !== W * kk * dpr) { cv.width = W * kk * dpr; cv.height = H * kk * dpr; cv.style.width = W * kk + 'px'; cv.style.height = H * kk + 'px'; }
+    const c = cv.getContext('2d');
+    c.setTransform(kk * dpr, 0, 0, kk * dpr, 0, 0); c.imageSmoothingEnabled = false;
+    c.drawImage(bg, 0, 0);
+    SAYS.forEach((s, i) => {
+      R(c, s.x - 9, FEET - 1, 18, 3, 'rgba(0,0,0,.2)');
+      const blink = ((t + i * 900) % 4200) < 130;
+      c.drawImage(spr(LOOKS[s.look], 'down', 'i', 'stand', blink), s.x - 15, FEET - 44);
+    });
+    SAYS.forEach((s, i) => bubble(c, st.id, s, t, i));
+  }
+  requestAnimationFrame(draw);
+}
+let lastF = 0;
+requestAnimationFrame(t => { lastF = t; draw(t); });
+setInterval(() => { if (performance.now() - lastF > 300) { /* aba sem animação: um quadro fixo */ } }, 1000);
+draw(performance.now());
+</script>
+</body>
+</html>
