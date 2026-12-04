@@ -99,6 +99,10 @@ never published ([ADR 004](docs/adr/004-assessment-in-private-repo.md)).
 All art is pixel art drawn by code. Do not add third-party game art, names
 or assets, sprite packs or ready-made tile sets.
 
+A pull request that changes anything visible is reviewed against
+[section 11 of the design spec](docs/superpowers/specs/2026-12-03-lambdaria-design.md#11-visual-style-owner)
+and its references; include screenshots in the pull request.
+
 ## Security and personal data
 
 - Never commit secrets, IP addresses, account IDs or personal e-mail
