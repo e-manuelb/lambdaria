@@ -4,12 +4,50 @@
 
 use super::AuthError;
 
+/// Which sign-in service an identity comes from: the `provider` column of
+/// `auth_identities` (ADR 026). GitHub is the only one for now.
+// Book ch. 6 (enums): the set of providers is closed, so it is an enum and
+// not a string. Every `match` on it must handle every variant, so adding
+// one later makes the compiler point at each place that needs a decision
+// (the allowlist in `sign_in`, for example).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Provider {
+    Github,
+}
+
+impl Provider {
+    /// The value stored in `auth_identities.provider`.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Provider::Github => "github",
+        }
+    }
+
+    /// The provider stored as `text`, or `None` for a value this server
+    /// does not know.
+    // Book ch. 6 (Option): an unknown name is not an error to panic on;
+    // the caller decides what `None` means.
+    pub fn parse(text: &str) -> Option<Provider> {
+        match text {
+            "github" => Some(Provider::Github),
+            _ => None,
+        }
+    }
+}
+
 /// What the server keeps from the provider: the numeric id, which never
 /// changes, and the login, which can be renamed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProviderUser {
     pub id: i64,
     pub login: String,
+}
+
+impl ProviderUser {
+    /// The id as stored in `auth_identities.provider_user_id`.
+    pub fn provider_user_id(&self) -> String {
+        self.id.to_string()
+    }
 }
 
 /// A sign-in service in the OAuth style: send the browser to
@@ -29,6 +67,9 @@ pub struct ProviderUser {
     reason = "callers use concrete provider types, so Send is checked on the real future"
 )]
 pub trait IdentityProvider {
+    /// Which provider this is, as recorded in `auth_identities`.
+    fn provider(&self) -> Provider;
+
     /// Where to send the browser to sign in, carrying `state` back.
     fn authorize_url(&self, state: &str) -> String;
 
@@ -64,6 +105,13 @@ impl FakeProvider {
 // them apart.
 #[cfg(any(test, feature = "dev-login"))]
 impl IdentityProvider for FakeProvider {
+    /// The fake users are GitHub identities with a negative id: the account
+    /// code has one path for both, and a fake id can never match a real
+    /// GitHub user (ids there are positive).
+    fn provider(&self) -> Provider {
+        Provider::Github
+    }
+
     fn authorize_url(&self, state: &str) -> String {
         format!("/auth/dev?state={state}")
     }
@@ -85,6 +133,14 @@ impl IdentityProvider for FakeProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn provider_names_round_trip() {
+        assert_eq!(Provider::Github.as_str(), "github");
+        assert_eq!(Provider::parse("github"), Some(Provider::Github));
+        assert_eq!(Provider::parse("gitlab"), None);
+        assert_eq!(Provider::parse("GitHub"), None);
+    }
 
     #[tokio::test]
     async fn fake_maps_a_code_to_a_fixed_user() {

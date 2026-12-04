@@ -434,6 +434,16 @@ async fn dev_login_signs_in_allowed_users_only(pool: PgPool) {
     let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(json["login"], "alice");
     assert_eq!(json["needs_profile"], true);
+
+    // The fake user gets a GitHub identity under its synthetic negative id
+    // (Task 8b, ADR 026), like a real GitHub user.
+    let (provider, provider_user_id): (String, String) =
+        sqlx::query_as("SELECT provider, provider_user_id FROM auth_identities")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(provider, "github");
+    assert!(provider_user_id.starts_with('-'), "{provider_user_id}");
 }
 
 // ---------------------------------------------------------------------------
@@ -745,6 +755,142 @@ mod github_login {
             vec![(101, "alice-renamed".to_string())]
         );
         assert_eq!(session_count(&pool).await, 2);
+    }
+
+    /// `(account id, provider, provider_user_id, login)` of every identity.
+    async fn identities(pool: &PgPool) -> Vec<(i64, String, String, String)> {
+        sqlx::query_as(
+            "SELECT account_id, provider, provider_user_id, login
+             FROM auth_identities ORDER BY id",
+        )
+        .fetch_all(pool)
+        .await
+        .unwrap()
+    }
+
+    async fn account_ids(pool: &PgPool) -> Vec<i64> {
+        let rows: Vec<(i64,)> = sqlx::query_as("SELECT id FROM accounts ORDER BY id")
+            .fetch_all(pool)
+            .await
+            .unwrap();
+        rows.into_iter().map(|(id,)| id).collect()
+    }
+
+    // M2 Task 8b (ADR 026): the login goes through `auth_identities`.
+    #[sqlx::test]
+    async fn first_login_creates_account_and_github_identity(pool: PgPool) {
+        let app = app_with(
+            github_settings(spawn_mock_github().await),
+            Some(pool.clone()),
+        );
+        assert!(cookie_pair(&login(&app, "code-alice").await, COOKIE_NAME).is_some());
+
+        let ids = account_ids(&pool).await;
+        assert_eq!(ids.len(), 1);
+        assert_eq!(
+            identities(&pool).await,
+            vec![(ids[0], "github".into(), "101".into(), "alice".into())]
+        );
+        // The deprecated columns are still filled (dropped in M3).
+        assert_eq!(accounts(&pool).await, vec![(101, "alice".to_string())]);
+    }
+
+    #[sqlx::test]
+    async fn renamed_login_updates_identity_and_keeps_account(pool: PgPool) {
+        let app = app_with(
+            github_settings(spawn_mock_github().await),
+            Some(pool.clone()),
+        );
+        login(&app, "code-alice").await;
+        let before = account_ids(&pool).await;
+        let session = cookie_pair(&login(&app, "code-alice-renamed").await, COOKIE_NAME).unwrap();
+
+        assert_eq!(account_ids(&pool).await, before);
+        assert_eq!(
+            identities(&pool).await,
+            vec![(
+                before[0],
+                "github".into(),
+                "101".into(),
+                "alice-renamed".into()
+            )]
+        );
+        assert_eq!(
+            accounts(&pool).await,
+            vec![(101, "alice-renamed".to_string())]
+        );
+        // `/me` reads the login from the identity.
+        let me = json(send(&app, get_req("/me", Some(&session))).await).await;
+        assert_eq!(me["login"], "alice-renamed");
+        assert_eq!(me["id"], before[0]);
+    }
+
+    #[sqlx::test]
+    async fn me_reads_the_login_from_the_identity(pool: PgPool) {
+        let app = app_with(
+            github_settings(spawn_mock_github().await),
+            Some(pool.clone()),
+        );
+        let session = cookie_pair(&login(&app, "code-alice").await, COOKIE_NAME).unwrap();
+        // Only the identity changes: `/me` follows it, not the old column.
+        sqlx::query("UPDATE auth_identities SET login = 'from-identity'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let me = json(send(&app, get_req("/me", Some(&session))).await).await;
+        assert_eq!(me["login"], "from-identity");
+    }
+
+    #[sqlx::test]
+    async fn account_made_by_an_older_server_gets_its_identity_on_login(pool: PgPool) {
+        // A rolled-back server (before Task 8b) created Alice's account
+        // after 0004 ran, so she has no identity yet.
+        let (old,): (i64,) = sqlx::query_as(
+            "INSERT INTO accounts (github_id, github_login) VALUES (101, 'alice') RETURNING id",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        let app = app_with(
+            github_settings(spawn_mock_github().await),
+            Some(pool.clone()),
+        );
+        assert!(cookie_pair(&login(&app, "code-alice").await, COOKIE_NAME).is_some());
+
+        assert_eq!(account_ids(&pool).await, vec![old]);
+        assert_eq!(
+            identities(&pool).await,
+            vec![(old, "github".into(), "101".into(), "alice".into())]
+        );
+    }
+
+    #[sqlx::test]
+    async fn failed_identity_insert_leaves_no_account(pool: PgPool) {
+        // Make every identity insert fail, as a broken database would.
+        sqlx::query(
+            "CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS
+             $$ BEGIN RAISE EXCEPTION 'refused for the test'; END $$",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "CREATE TRIGGER refuse BEFORE INSERT ON auth_identities
+             FOR EACH ROW EXECUTE FUNCTION refuse()",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let app = app_with(
+            github_settings(spawn_mock_github().await),
+            Some(pool.clone()),
+        );
+
+        refused_with(&login(&app, "code-alice").await, "failed");
+        // The account insert was rolled back with the transaction.
+        assert!(accounts(&pool).await.is_empty());
+        assert!(identities(&pool).await.is_empty());
+        assert_eq!(session_count(&pool).await, 0);
     }
 
     #[sqlx::test]

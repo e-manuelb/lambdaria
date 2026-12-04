@@ -287,13 +287,27 @@
 
 **Rust Book:** ch. 5 (newtype structs), ch. 6 (`Track` enum), ch. 8 (strings and `chars()`), ch. 9 (validation errors as `Result`).
 
+### Task 8b: Provider-agnostic login identities (server)
+
+**Not visual:** QA only.
+
+**Files:** migration `crates/server/migrations/0004_auth_identities.sql` (0003 is Task 9's); modify `crates/server/src/auth/mod.rs`, `auth/provider.rs`, `auth/github.rs`, `auth/routes.rs`; tests in `crates/server/tests/db.rs` and `tests/auth.rs`; `docs/adr/026-provider-agnostic-identities.md`.
+
+**Behavior:** a new `auth_identities` table (provider, provider user id, login, account with `ON DELETE CASCADE`, unique per provider user), backfilled from `accounts`. The login looks up and writes identities in one transaction with the account; `/me` reads the login from the identity. `accounts.github_id` and `github_login` are deprecated but still written (expand-only); M3 drops them. GitHub stays the only provider.
+
+- [ ] **Step 1: Failing tests.** `backfill_gives_each_old_account_one_github_identity`, `first_login_creates_account_and_github_identity`, `renamed_login_updates_identity_and_keeps_account`, `deleting_an_account_deletes_its_identities`, `identity_is_unique_per_provider_user`, `failed_identity_insert_leaves_no_account`; `old_binary_ignores_newer_migration` updated.
+- [ ] **Step 2: Implement.**
+- [ ] **Step 3: Commit.** `feat(server): provider-agnostic login identities`
+
+**Rust Book:** ch. 6 (`Provider` enum and `match`), ch. 9 (`?` inside a transaction).
+
 ### Task 9: Chat in rooms: messages, limits, waiting period and retention (shared, server)
 
 **Not visual:** QA only.
 
 **Files:**
 - Create `crates/shared/src/chat.rs` (`ChatText`, `MessageId`, `ChatAccess`, `ChatRefusal`); modify `protocol.rs`, `crates/server/src/room.rs`, `rooms.rs`, `ws.rs`, `limit.rs`, `lib.rs` (`Settings`); create `crates/server/src/chat.rs` (store and purge); migration `0003_messages.sql`; tests in `crates/server/tests/chat.rs`.
-- Create `docs/adr/024-chat-messages-limits-retention.md`; update `docs/adr/README.md`.
+- Create `docs/adr/025-chat-messages-limits-retention.md`; update `docs/adr/README.md`.
 
 **Interfaces:**
 - `ChatText::parse(&str) -> Result<ChatText, ChatTextError>`: whitespace trimmed and runs collapsed, control characters removed, 1 to `MAX_CHAT_CHARS` (200) characters.
@@ -346,7 +360,7 @@
 
 **Files:**
 - Modify `protocol.rs`, `room.rs`, `rooms.rs` (mutes travel with the player through doors, like the outbox in ADR 020), `ws.rs`; create `crates/server/src/safety.rs`; migration `0004_mutes_blocks.sql`; tests in `crates/server/tests/safety.rs`.
-- Create `docs/adr/025-mute-block-report.md` (Task 12 completes it); update `docs/adr/README.md`.
+- Create `docs/adr/027-mute-block-report.md` (Task 12 completes it); update `docs/adr/README.md`.
 
 **Interfaces:**
 - `ClientMsg::Mute { id: PlayerId }`, `Unmute { id }`, `Block { id }`, `Unblock { id }`. Clients name players by their `PlayerId` in the room; the server maps it to an account. Account ids never reach clients.
@@ -372,7 +386,7 @@
 **Not visual:** QA only.
 
 **Files:**
-- Modify `protocol.rs`, `ws.rs`, `safety.rs`; migration `0005_reports.sql`; tests; complete `docs/adr/025-mute-block-report.md`.
+- Modify `protocol.rs`, `ws.rs`, `safety.rs`; migration `0005_reports.sql`; tests; complete `docs/adr/027-mute-block-report.md`.
 
 **Interfaces:**
 - `ClientMsg::Report { id: PlayerId, msg: Option<MessageId>, details: Option<String>, also_mute: bool }`; `details` up to 300 characters, same text rules as chat.
@@ -399,7 +413,7 @@
 
 **Files:**
 - Modify `auth/routes.rs`, `rooms.rs` (close an account's connections); create `crates/server/src/privacy.rs`; tests in `crates/server/tests/privacy.rs`.
-- Create `docs/adr/026-personal-data-export-deletion.md`; update `docs/adr/README.md`.
+- Create `docs/adr/028-personal-data-export-deletion.md`; update `docs/adr/README.md`.
 
 **Interfaces:**
 - `GET /me/export`: a JSON file (`Content-Disposition: attachment`) with everything stored about the account: the account row, session start and end times (not tokens), mutes, blocks, the account's messages still kept, and the reports it filed (with their details, without other people's messages).

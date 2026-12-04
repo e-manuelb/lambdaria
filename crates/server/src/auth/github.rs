@@ -25,7 +25,7 @@ use hyper_util::rt::TokioExecutor;
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
-use super::{AuthError, IdentityProvider, ProviderUser};
+use super::{AuthError, IdentityProvider, Provider, ProviderUser};
 
 /// GitHub's real endpoints, the defaults of [`GitHubSettings::new`].
 pub const AUTHORIZE_URL: &str = "https://github.com/login/oauth/authorize";
@@ -234,6 +234,10 @@ impl GitHubProvider {
 }
 
 impl IdentityProvider for GitHubProvider {
+    fn provider(&self) -> Provider {
+        Provider::Github
+    }
+
     /// GitHub's sign-in page for our app. No `scope` parameter: GitHub then
     /// grants only the public profile (spec 9: no e-mail). No
     /// `redirect_uri` either: GitHub uses the app's registered callback.
