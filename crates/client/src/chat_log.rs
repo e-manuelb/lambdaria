@@ -365,6 +365,39 @@ pub fn sheet_height(w: f64, h: f64, keyboard: bool) -> f64 {
 /// From this width on, the layout is the desktop one (as in the HUD).
 pub const WIDE_PX: f64 = 700.0;
 
+/// How close to the end the list may be scrolled and still count as at
+/// the bottom, in CSS pixels (scroll positions can be fractional).
+const BOTTOM_SLACK_PX: f64 = 4.0;
+
+/// Whether the chat list follows its newest line. It does while the player
+/// is at the bottom; once they scroll up to read, nothing moves the list
+/// (a new line, a note appearing or going, the sheet resizing) until they
+/// scroll back down.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Follow {
+    at_bottom: bool,
+}
+
+impl Default for Follow {
+    fn default() -> Follow {
+        Follow { at_bottom: true }
+    }
+}
+
+impl Follow {
+    /// After the player (or the list itself) scrolled: `top` is how far
+    /// down it is, `height` how tall its content is and `client` how tall
+    /// its window is.
+    pub fn on_scroll(&mut self, top: f64, height: f64, client: f64) {
+        self.at_bottom = height - top - client <= BOTTOM_SLACK_PX;
+    }
+
+    /// Whether to put the list back at its newest line after it changed.
+    pub fn sticks(self) -> bool {
+        self.at_bottom
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use lambdaria_shared::protocol::{Look, PlayerView, TilePos};
@@ -616,5 +649,24 @@ mod tests {
         assert_eq!(sheet_height(375.0, 667.0, false), 253.0);
         assert_eq!(sheet_height(360.0, 800.0, true), 220.0);
         assert_eq!(sheet_height(375.0, 667.0, true), 204.0);
+    }
+
+    #[test]
+    fn keeps_scroll_when_scrolled_up_and_note_removed() {
+        let mut follow = Follow::default();
+        // At first, and at the bottom, the list follows its newest line.
+        assert!(follow.sticks());
+        follow.on_scroll(400.0, 600.0, 200.0);
+        assert!(follow.sticks());
+        // Scrolled up to read: a note going away (the list grows, no
+        // scroll happens) leaves it where it is.
+        follow.on_scroll(120.0, 600.0, 200.0);
+        assert!(!follow.sticks());
+        // Back down, within a few pixels: it follows again.
+        follow.on_scroll(397.5, 600.0, 200.0);
+        assert!(follow.sticks());
+        // A list too short to scroll is always at the bottom.
+        follow.on_scroll(0.0, 150.0, 200.0);
+        assert!(follow.sticks());
     }
 }

@@ -27,7 +27,7 @@ use lambdaria_shared::chat::MAX_CHAT_CHARS;
 use lambdaria_shared::protocol::{ClientMsg, Lang, RoomKind};
 
 use crate::api::{api_base, github_start_url};
-use crate::chat_log::{ChatLog, Field, Gate, LineKind, WIDE_PX, badge, sheet_height};
+use crate::chat_log::{ChatLog, Field, Follow, Gate, LineKind, WIDE_PX, badge, sheet_height};
 use crate::i18n::{t, t_text, t_with};
 use crate::input::{KeyIntent, is_typing_target, key_intent};
 use crate::net::SERVER_URL;
@@ -269,7 +269,21 @@ pub fn ChatPanel(
 
     // New lines scroll the list to the bottom, and so does anything that
     // makes the list shorter (a note appearing, the phone sheet or the
-    // keyboard resizing), so the newest line never hides behind the note.
+    // keyboard resizing), so the newest line never hides behind the note;
+    // but only while the player is at the bottom (`Follow`): scrolled up
+    // to read, the list stays put.
+    let follow = StoredValue::new(Follow::default());
+    let on_scroll = move |_| {
+        if let Some(list) = list.get_untracked() {
+            follow.update_value(|f| {
+                f.on_scroll(
+                    f64::from(list.scroll_top()),
+                    f64::from(list.scroll_height()),
+                    f64::from(list.client_height()),
+                );
+            });
+        }
+    };
     Effect::new(move |_| {
         log.with(|l| l.lines().count());
         let _ = is_open();
@@ -277,7 +291,9 @@ pub fn ChatPanel(
         let _ = note_kind.get();
         let _ = layout.get();
         request_animation_frame(move || {
-            if let Some(list) = list.get_untracked() {
+            if let Some(list) = list.get_untracked()
+                && follow.get_value().sticks()
+            {
                 list.set_scroll_top(list.scroll_height());
             }
         });
@@ -331,7 +347,7 @@ pub fn ChatPanel(
                     </svg>
                 </button>
             </div>
-            <ol class="chat-list" node_ref=list aria-live="polite">
+            <ol class="chat-list" node_ref=list aria-live="polite" on:scroll=on_scroll>
                 <For each=lines key=|line| line.key let:line>
                     {match line.kind {
                         LineKind::Said { name, text, mine, .. } => view! {
