@@ -21,11 +21,19 @@ study material.
 
 - an isometric lobby plaza, larger than the screen, drawn by code in 64×32
   tiles, with a study room you walk into through its door;
-- guests (no login yet) who see each other walk, sit on benches and chairs,
+- guests (no sign-in needed) who see each other walk, sit on benches and chairs,
   wave and dance, by click, tap or keyboard; the server judges every move;
 - a Rust server (Axum and Tokio) with `/health` and a WebSocket that speaks a
   versioned JSON protocol, and a Leptos client compiled to WebAssembly, in
   Portuguese or English;
+- GitHub sign-in (an allowlist during testing) with a first-login profile
+  (name, language, track), and one plaza per language;
+- chat with speech bubbles over the players and a typing indicator, a word
+  filter in Portuguese and English and a rate limit (guests read but cannot
+  write), plus mute, block and report;
+- data export and account deletion from the account menu, chat messages
+  deleted after 30 days, and privacy policy and terms pages (drafts, not yet
+  reviewed by a lawyer);
 - CI on every pull request, and an automatic deploy of `main` to staging.
 
 Live staging build: **<https://staging.lambdaria.dev>**
@@ -56,7 +64,8 @@ archipelago per programming language.*
 
 ## Planned features
 
-None of these exist yet; they are **planned** in the
+None of these exist yet (the accounts, chat and safety parts of social play
+shipped in M2 and are listed under Status); they are **planned** in the
 [design spec](docs/superpowers/specs/2026-12-03-lambdaria-design.md) and
 delivered plan by plan ([roadmap](docs/superpowers/plans/2026-12-03-roadmap.md)).
 
@@ -67,8 +76,9 @@ delivered plan by plan ([roadmap](docs/superpowers/plans/2026-12-03-roadmap.md))
 - **Tracks** (planned): a shared core (HTTP, data, Git, architecture,
   algorithms and more) plus one track per language: Java, Kotlin, Rust, Go,
   Python, JavaScript/TypeScript, C#, C/C++, PHP and Swift (spec section 7).
-- **Social play** (planned): GitHub login, chat, friends, quiz duels, studying
-  together and group boss battles (spec section 8).
+- **Social play** (planned): friends, quiz duels, studying together and group
+  boss battles (spec section 8). GitHub login, chat, mute, block and report
+  are already real (see Status).
 - **Languages** (planned): Portuguese and English at launch, Spanish later
   (spec section 10).
 

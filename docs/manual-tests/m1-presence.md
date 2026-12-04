@@ -9,6 +9,8 @@ list together with [`m1-5-isometric.md`](m1-5-isometric.md), which adds the
 M1.5 checks (depth order, click mapping, doors, characters, visual fidelity,
 performance) and records the latest staging results for both lists.
 
+See also: [the M2 checklist](m2-accounts-chat.md) (accounts, chat, privacy).
+
 **Where to run.**
 
 | Items | Where |
