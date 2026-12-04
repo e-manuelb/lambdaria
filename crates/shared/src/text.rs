@@ -5,6 +5,11 @@
 //! backwards, and zero-width characters can hide inside a word. Both chat
 //! messages and display names remove them before any other check.
 
+/// Variation selector 16: after an emoji such as "❤" or "☀" it asks for
+/// the colour emoji form instead of the plain text symbol. It is kept, so
+/// "❤️" stays red; the other variation selectors are removed.
+pub const VS16: char = '\u{FE0F}';
+
 /// Whether `c` is a bidirectional control, a zero-width character or
 /// another invisible format character: it draws nothing, but can reorder
 /// or split the text around it.
@@ -38,8 +43,8 @@ pub fn is_invisible_format(c: char) -> bool {
             | '\u{2061}'..='\u{2064}'
             // ...deprecated shaping controls...
             | '\u{206A}'..='\u{206F}'
-            // ...variation selectors 1 to 16...
-            | '\u{FE00}'..='\u{FE0F}'
+            // ...variation selectors 1 to 15 (16, `VS16`, is kept)...
+            | '\u{FE00}'..='\u{FE0E}'
             // ...interlinear annotation marks...
             | '\u{FFF9}'..='\u{FFFB}'
             // ...and the tag characters.
@@ -101,7 +106,7 @@ mod tests {
             '\u{206A}',  // inhibit symmetric swapping
             '\u{206F}',  // nominal digit shapes
             '\u{FE00}',  // variation selector 1
-            '\u{FE0F}',  // variation selector 16
+            '\u{FE0E}',  // variation selector 15 (text presentation)
             '\u{FFF9}',  // interlinear annotation anchor
             '\u{FFFB}',  // interlinear annotation terminator
             '\u{E0001}', // language tag
@@ -113,5 +118,28 @@ mod tests {
         // Combining accents are visible: they stay (the word filter folds
         // them itself).
         assert_eq!(strip_invisible("ota\u{0301}rio"), "ota\u{0301}rio");
+    }
+
+    #[test]
+    fn keeps_vs16_emoji_presentation() {
+        // VS16 asks for the colour emoji form: "❤️" without it is a plain
+        // black heart in most fonts.
+        assert_eq!(
+            strip_invisible("❤\u{FE0F} ☀\u{FE0F}"),
+            "❤\u{FE0F} ☀\u{FE0F}"
+        );
+        assert_eq!(
+            clean_line("oi! ❤\u{FE0F}  ☀\u{FE0F}"),
+            "oi! ❤\u{FE0F} ☀\u{FE0F}"
+        );
+        assert!(!is_invisible_format(VS16));
+    }
+
+    #[test]
+    fn still_strips_other_variation_selectors() {
+        for c in '\u{FE00}'..='\u{FE0E}' {
+            assert!(is_invisible_format(c), "U+{:04X}", c as u32);
+            assert_eq!(strip_invisible(&format!("a{c}b")), "ab");
+        }
     }
 }
