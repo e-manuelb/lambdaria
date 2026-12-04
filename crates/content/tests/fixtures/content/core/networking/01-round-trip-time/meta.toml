@@ -1,0 +1,40 @@
+id = "round-trip-time"
+order = 1
+techniques = ["measure-rtt", "set-timeouts"]
+
+[npc_look]
+skin = "#c98d62"
+hair = "#1f1f1f"
+shirt = "#3b6fd1"
+pants = "#2e2e2e"
+hat = "#d9b45a"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Rtt.java"
+role = "example"
+lang = "java"
+command = "java Rtt.java"
+
+[[chapters.files]]
+name = "Wait.java"
+role = "trap"
+lang = "java"
+slot = "c1-trap-1"
+
+[[chapters]]
+index = 2
+extra = true
+
+[[chapters.files]]
+name = "incident-slow-login.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"

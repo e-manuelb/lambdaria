@@ -300,7 +300,7 @@ lang = "java"
 command = "java Rtt.java"
 
 [[chapters.files]]
-name = "trap.java"
+name = "Wait.java"
 role = "trap"
 lang = "java"
 slot = "c1-trap-1"
@@ -381,7 +381,7 @@ rtt = 60 ms
 5 = "Reply time minus send time."
 ```
 
-## trap.java
+## Wait.java
 
 {{quiz:c1-trap-1}}
 
@@ -459,7 +459,7 @@ rtt = 60 ms
 5 = "Hora da resposta menos hora do envio."
 ```
 
-## trap.java
+## Wait.java
 
 {{quiz:c1-trap-1}}
 
@@ -777,6 +777,8 @@ fails on any field not in this table. Where an Atlas value is bilingual
 | NPC positions (`npcs[].x`, `y`, `dir`) | dropped | same reason: the maps are redrawn |
 | `npcs[].look` of a master NPC | public | master `meta.toml` `[npc_look]` |
 | `npcs[].id` of a master NPC | used, not stored | links the look to its master |
+| `npcs[].nome` of a master NPC | dropped | the master NPC's name comes from the chapter master's `nome` (`<lang>.md` front matter `npc`) |
+| `npcs[].tipo` | used, not stored | `mestre` picks the master NPCs; the other values are the NPCs and signs below |
 | other NPCs and signs (`npcs[]` with `tipo` `npc` or `placa`: `nome`, `falas`, `texto`) | dropped | island scenery and side characters come with Lambdaria's own maps; not part of the survey's content |
 | boss list `chefes[].id` | public + private | `island.toml` `bosses` (id only) and `bosses/<id>/meta.toml` `atlas_id` |
 | `chefes[].requer` | private | boss `meta.toml` `requires` (English master ids) |

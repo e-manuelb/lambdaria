@@ -1,0 +1,24 @@
+id = "packet-loss"
+order = 2
+techniques = ["retry-with-backoff"]
+
+[[chapters]]
+index = 1
+prerequisites = ["round-trip-time"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Retry.java"
+role = "example"
+lang = "java"
+command = "java Retry.java"
+
+[[chapters.files]]
+name = "incident-lost-order.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"

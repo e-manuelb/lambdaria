@@ -1,0 +1,621 @@
+//! The checks of the lesson half that public CI runs (ADR 017): ids, order,
+//! slots, the match between each lesson and its `meta.toml`, PT/EN parity,
+//! note lines, lesson-only lengths and English completeness.
+//!
+//! Assessment keys are rejected while loading (`lesson::load_tree`), since
+//! the typed structs could not even hold them.
+
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+
+use lambdaria_shared::content::{Lang, is_kebab_case};
+use serde::Deserialize;
+
+use crate::error::{ContentError, ErrorKind};
+use crate::lesson::{
+    self, Chapter, CodeBlock, ContentTree, FileRole, Island, Lesson, Master, MetaRole, PanelContent,
+};
+
+/// Word limit of a chapter, as in the Atlas `medir-mestre.js`.
+pub const CHAPTER_WORDS: usize = 550;
+/// Word limit of the optional extra chapter.
+pub const EXTRA_CHAPTER_WORDS: usize = 800;
+/// Word limit of one note.
+pub const NOTE_WORDS: usize = 30;
+
+/// `content/i18n.toml`: the islands whose English must be complete.
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct I18nStatus {
+    /// Island keys, such as `"core/career"`.
+    pub islands: Vec<String>,
+}
+
+impl I18nStatus {
+    /// Reads `<root>/i18n.toml`.
+    pub fn load(root: &Path) -> Result<I18nStatus, ContentError> {
+        let path = root.join("i18n.toml");
+        let text = std::fs::read_to_string(&path)
+            .map_err(|err| ContentError::new(&path, None, ErrorKind::Io(err.to_string())))?;
+        toml::from_str(&text).map_err(|err| {
+            let line = err
+                .span()
+                .and_then(|span| text.get(..span.start))
+                .map(|before| before.matches('\n').count() + 1);
+            ContentError::new(&path, line, ErrorKind::Toml(err.message().to_string()))
+        })
+    }
+
+    fn requires_en(&self, island: &Island) -> bool {
+        self.islands.contains(&island.key())
+    }
+}
+
+/// The result of a check. A warning has the same shape as an error but does
+/// not fail the check.
+#[derive(Debug, Default)]
+pub struct Report {
+    pub errors: Vec<ContentError>,
+    pub warnings: Vec<ContentError>,
+}
+
+impl Report {
+    pub fn is_ok(&self) -> bool {
+        self.errors.is_empty()
+    }
+
+    fn error(&mut self, path: impl Into<PathBuf>, line: Option<usize>, kind: ErrorKind) {
+        self.errors.push(ContentError::new(path, line, kind));
+    }
+
+    fn warning(&mut self, path: impl Into<PathBuf>, line: Option<usize>, kind: ErrorKind) {
+        self.warnings.push(ContentError::new(path, line, kind));
+    }
+}
+
+/// Loads the tree and `i18n.toml` under `root` and checks the lessons. Load
+/// errors come back as the report's errors.
+pub fn run(root: &Path) -> Report {
+    let mut report = Report::default();
+    let i18n = match I18nStatus::load(root) {
+        Ok(i18n) => i18n,
+        Err(err) => {
+            report.errors.push(err);
+            I18nStatus::default()
+        }
+    };
+    match lesson::load_tree(root) {
+        Ok(tree) => {
+            let checked = lessons(&tree, &i18n);
+            report.errors.extend(checked.errors);
+            report.warnings.extend(checked.warnings);
+        }
+        Err(errors) => report.errors.extend(errors),
+    }
+    report
+}
+
+/// Runs every lesson check on a loaded tree.
+pub fn lessons(tree: &ContentTree, i18n: &I18nStatus) -> Report {
+    let mut report = Report::default();
+    unique_ids(tree, &mut report);
+    i18n_islands_exist(tree, i18n, &mut report);
+    for track in &tree.tracks {
+        let mut orders: Vec<(u16, PathBuf)> = track
+            .islands
+            .iter()
+            .map(|island| (island.meta.order, island.dir.join("island.toml")))
+            .collect();
+        order_has_no_gaps("island", &mut orders, &mut report);
+
+        let track_needs_en = track.islands.iter().any(|island| i18n.requires_en(island));
+        if !track.texts.contains_key(&Lang::En) {
+            missing_en(track.dir.join("en.toml"), track_needs_en, &mut report);
+        }
+        for island in &track.islands {
+            check_island(island, i18n.requires_en(island), &mut report);
+        }
+    }
+    report
+}
+
+/// Master, island and technique ids are unique across the whole tree.
+fn unique_ids(tree: &ContentTree, report: &mut Report) {
+    let islands = tree.tracks.iter().flat_map(|track| &track.islands);
+    let masters = islands.clone().flat_map(|island| &island.masters);
+
+    let island_ids = islands.map(|island| (island.meta.id.clone(), island.dir.join("island.toml")));
+    duplicates("island", island_ids, report);
+
+    let master_ids = masters
+        .clone()
+        .map(|master| (master.meta.id.to_string(), master.dir.join("meta.toml")));
+    duplicates("master", master_ids, report);
+
+    let technique_ids = masters.flat_map(|master| {
+        master
+            .meta
+            .techniques
+            .iter()
+            .map(|id| (id.clone(), master.dir.join("meta.toml")))
+    });
+    duplicates("technique", technique_ids, report);
+}
+
+/// Reports every id that appears more than once.
+fn duplicates(
+    what: &'static str,
+    ids: impl Iterator<Item = (String, PathBuf)>,
+    report: &mut Report,
+) {
+    let mut seen = BTreeSet::new();
+    for (id, path) in ids {
+        // `insert` returns false when the set already held the id.
+        if !seen.insert(id.clone()) {
+            report.error(path, None, ErrorKind::Duplicate { what, id });
+        }
+    }
+}
+
+/// Orders (or indexes) sorted must be exactly 1, 2, 3, ...
+fn order_has_no_gaps(what: &str, orders: &mut [(u16, PathBuf)], report: &mut Report) {
+    orders.sort();
+    for (expected, (order, path)) in (1..).zip(orders.iter()) {
+        if *order != expected {
+            report.error(
+                path,
+                None,
+                ErrorKind::Order(format!(
+                    "{what} order {order} found where {expected} was expected"
+                )),
+            );
+            // One message per sequence is enough to show the gap.
+            return;
+        }
+    }
+}
+
+fn i18n_islands_exist(tree: &ContentTree, i18n: &I18nStatus, report: &mut Report) {
+    let known: BTreeSet<String> = tree
+        .tracks
+        .iter()
+        .flat_map(|track| &track.islands)
+        .map(Island::key)
+        .collect();
+    for key in i18n.islands.iter().filter(|key| !known.contains(*key)) {
+        report.error(
+            tree.root.join("i18n.toml"),
+            None,
+            ErrorKind::Structure(format!("i18n.toml lists `{key}`, which is not an island")),
+        );
+    }
+}
+
+fn missing_en(path: PathBuf, required: bool, report: &mut Report) {
+    if required {
+        report.error(path, None, ErrorKind::MissingEn);
+    } else {
+        report.warning(path, None, ErrorKind::MissingEn);
+    }
+}
+
+fn check_island(island: &Island, needs_en: bool, report: &mut Report) {
+    if !island.texts.contains_key(&Lang::En) {
+        missing_en(island.dir.join("en.toml"), needs_en, report);
+    }
+    let mut orders: Vec<(u16, PathBuf)> = island
+        .masters
+        .iter()
+        .map(|master| (master.meta.order, master.dir.join("meta.toml")))
+        .collect();
+    order_has_no_gaps("master", &mut orders, report);
+
+    for master in &island.masters {
+        check_folder_name(master, report);
+        check_meta(master, report);
+        for lesson in master.lessons.values() {
+            check_lesson_against_meta(master, lesson, report);
+            check_notes_and_lengths(master, lesson, report);
+        }
+        match (master.lessons.get(&Lang::Pt), master.lessons.get(&Lang::En)) {
+            (Some(pt), Some(en)) => check_parity(pt, en, report),
+            (_, None) => missing_en(master.dir.join("en.md"), needs_en, report),
+            (None, Some(_)) => {} // reported while loading: `pt.md` is required
+        }
+    }
+}
+
+/// The folder is `<NN>-<id>`, with `NN` equal to `order`.
+fn check_folder_name(master: &Master, report: &mut Report) {
+    let folder = master.folder();
+    let expected = format!("{:02}-{}", master.meta.order, master.meta.id);
+    if folder != expected {
+        report.error(
+            &master.dir,
+            None,
+            ErrorKind::Naming(format!(
+                "master folder `{folder}` should be `{expected}` (order and id from meta.toml)"
+            )),
+        );
+    }
+}
+
+/// Rules inside one `meta.toml`: chapter indexes, the extra chapter, slots
+/// and which keys each file role may use.
+fn check_meta(master: &Master, report: &mut Report) {
+    let path = master.dir.join("meta.toml");
+    let chapters = &master.meta.chapters;
+
+    let mut indexes: Vec<(u16, PathBuf)> = chapters
+        .iter()
+        .map(|chapter| (u16::from(chapter.index), path.clone()))
+        .collect();
+    order_has_no_gaps("chapter", &mut indexes, report);
+
+    let last = chapters.len();
+    for (position, chapter) in (1..).zip(chapters) {
+        if chapter.extra && position != last {
+            report.error(
+                &path,
+                None,
+                ErrorKind::Structure(format!(
+                    "chapter {} is `extra` but is not the last chapter",
+                    chapter.index
+                )),
+            );
+        }
+        if chapter.files.is_empty() {
+            report.error(
+                &path,
+                None,
+                ErrorKind::Structure(format!("chapter {} has no files", chapter.index)),
+            );
+        }
+        for prerequisite in &chapter.prerequisites {
+            let (id, index) = match prerequisite.split_once('#') {
+                Some((id, index)) => (id, Some(index)),
+                None => (prerequisite.as_str(), None),
+            };
+            let index_ok = index.is_none_or(|index| index.parse::<u8>().is_ok_and(|i| i >= 1));
+            if !is_kebab_case(id) || !index_ok {
+                report.error(
+                    &path,
+                    None,
+                    ErrorKind::Naming(format!(
+                        "prerequisite `{prerequisite}` is not `<master-id>` or `<master-id>#<chapter>`"
+                    )),
+                );
+            }
+        }
+    }
+
+    // Book ch. 13 (iterators): `flat_map` turns "chapters, each with files"
+    // into one stream of files, and `filter_map` keeps the slot ids only.
+    // Nothing runs until the `for` loop pulls items through the chain.
+    let slots = chapters
+        .iter()
+        .flat_map(|chapter| &chapter.files)
+        .filter_map(|file| file.slot.clone())
+        .map(|slot| (slot, path.clone()));
+    duplicates("slot", slots, report);
+
+    for file in chapters.iter().flat_map(|chapter| &chapter.files) {
+        let quiz = matches!(file.role, MetaRole::Trap | MetaRole::Incident);
+        let problem = match &file.slot {
+            None if quiz => Some("a trap or incident file needs a `slot`".to_string()),
+            Some(_) if !quiz => Some("only trap and incident files have a `slot`".to_string()),
+            Some(slot) if !is_kebab_case(slot) => Some(format!("slot `{slot}` is not kebab-case")),
+            _ => None,
+        };
+        let example_only =
+            file.role != MetaRole::Example && (file.command.is_some() || !file.deps.is_empty());
+        let problem = problem.or_else(|| {
+            example_only.then(|| "only example files have `command` and `deps`".to_string())
+        });
+        if let Some(message) = problem {
+            report.error(
+                &path,
+                None,
+                ErrorKind::Structure(format!("file `{}`: {message}", file.name)),
+            );
+        }
+    }
+}
+
+/// A lesson has the chapters, files, slots and techniques of its
+/// `meta.toml`.
+fn check_lesson_against_meta(master: &Master, lesson: &Lesson, report: &mut Report) {
+    let path = &lesson.path;
+    let meta = &master.meta;
+
+    let listed: BTreeSet<&String> = meta.techniques.iter().collect();
+    let described: BTreeSet<&String> = lesson.front.techniques.keys().collect();
+    if listed != described {
+        report.error(
+            path,
+            Some(2),
+            ErrorKind::Structure(format!(
+                "the front matter describes techniques {described:?}, meta.toml lists {listed:?}"
+            )),
+        );
+    }
+
+    if lesson.chapters.len() != meta.chapters.len() {
+        report.error(
+            path,
+            None,
+            ErrorKind::Structure(format!(
+                "{} has {} chapters, meta.toml has {}",
+                lesson.lang,
+                lesson.chapters.len(),
+                meta.chapters.len()
+            )),
+        );
+    }
+    for (chapter, chapter_meta) in lesson.chapters.iter().zip(&meta.chapters) {
+        if chapter.files.len() != chapter_meta.files.len() {
+            report.error(
+                path,
+                Some(chapter.line),
+                ErrorKind::Structure(format!(
+                    "chapter {} has {} files, meta.toml has {}",
+                    chapter_meta.index,
+                    chapter.files.len(),
+                    chapter_meta.files.len()
+                )),
+            );
+            continue;
+        }
+        for (file, file_meta) in chapter.files.iter().zip(&chapter_meta.files) {
+            let problem = match (&file.role, file_meta.role) {
+                (FileRole::QuizSlot(slot), MetaRole::Trap | MetaRole::Incident) => {
+                    (file_meta.slot.as_ref() != Some(slot)).then(|| {
+                        format!(
+                            "slot `{slot}` does not match meta.toml's {:?}",
+                            file_meta.slot
+                        )
+                    })
+                }
+                (FileRole::QuizSlot(_), _) => Some(format!(
+                    "`{}` is not a trap or incident in meta.toml",
+                    file_meta.name
+                )),
+                (_, MetaRole::Trap | MetaRole::Incident) => Some(format!(
+                    "`{}` is a trap or incident: its section holds only `{{{{quiz:<slot>}}}}`",
+                    file_meta.name
+                )),
+                (role, _) => match file.body.first() {
+                    None => Some("the file section has no content block".to_string()),
+                    Some(block) if block.lang != file_meta.lang => Some(format!(
+                        "the content block is `{}`, meta.toml says `{}`",
+                        block.lang, file_meta.lang
+                    )),
+                    Some(_)
+                        if *role == FileRole::Idea
+                            && file.body.iter().any(|block| block.output.is_some()) =>
+                    {
+                        Some("only example files have an `output` block".to_string())
+                    }
+                    Some(_) => None,
+                },
+            };
+            if let Some(message) = problem {
+                report.error(path, Some(file.line), ErrorKind::Structure(message));
+            }
+        }
+    }
+}
+
+/// Every note points at a line of its code, and lesson text stays within
+/// the Atlas word limits (warnings: the full limit also counts questions,
+/// which only the quiz CI sees).
+fn check_notes_and_lengths(master: &Master, lesson: &Lesson, report: &mut Report) {
+    for (chapter, chapter_meta) in lesson.chapters.iter().zip(&master.meta.chapters) {
+        for block in chapter.files.iter().flat_map(|file| &file.body) {
+            let lines = block.code.lines().count();
+            for (&note, text) in &block.notes {
+                let line = block.note_lines.get(&note).copied();
+                if note == 0 || usize::from(note) > lines {
+                    report.error(
+                        &lesson.path,
+                        line,
+                        ErrorKind::NoteOutsideCode { note, lines },
+                    );
+                }
+                let words = text.split_whitespace().count();
+                if words > NOTE_WORDS {
+                    report.warning(
+                        &lesson.path,
+                        line,
+                        ErrorKind::TooLong {
+                            what: format!("note {note}"),
+                            words,
+                            limit: NOTE_WORDS,
+                        },
+                    );
+                }
+            }
+        }
+        let limit = if chapter_meta.extra {
+            EXTRA_CHAPTER_WORDS
+        } else {
+            CHAPTER_WORDS
+        };
+        let words = chapter_words(chapter);
+        if words > limit {
+            report.warning(
+                &lesson.path,
+                Some(chapter.line),
+                ErrorKind::TooLong {
+                    what: format!("chapter {}", chapter_meta.index),
+                    words,
+                    limit,
+                },
+            );
+        }
+    }
+}
+
+/// The prose words of a chapter: summary, idea files, notes and panels.
+/// Example code and outputs are not prose and do not count.
+fn chapter_words(chapter: &Chapter) -> usize {
+    let count = |text: &str| text.split_whitespace().count();
+    let summary: usize = chapter.summary.iter().map(|line| count(line)).sum();
+    let files: usize = chapter
+        .files
+        .iter()
+        .map(|file| {
+            let idea: usize = match file.role {
+                FileRole::Idea => file.body.iter().map(|block| count(&block.code)).sum(),
+                _ => 0,
+            };
+            let notes: usize = file
+                .body
+                .iter()
+                .flat_map(|block| block.notes.values())
+                .map(|note| count(note))
+                .sum();
+            let panels: usize = file
+                .panels
+                .iter()
+                .flat_map(|panel| panel_texts(&panel.content))
+                .map(count)
+                .sum();
+            idea + notes + panels
+        })
+        .sum();
+    summary + files
+}
+
+fn panel_texts(content: &PanelContent) -> Vec<&str> {
+    use lesson::FlowStep;
+    match content {
+        PanelContent::Text { lines } => lines.iter().map(String::as_str).collect(),
+        PanelContent::List { items } => items.iter().map(String::as_str).collect(),
+        PanelContent::Flow { steps } => steps
+            .iter()
+            .flat_map(|step| match step {
+                FlowStep::One(text) => vec![text.as_str()],
+                FlowStep::Parallel(texts) => texts.iter().map(String::as_str).collect(),
+            })
+            .collect(),
+        PanelContent::Table { header, rows } => header
+            .iter()
+            .chain(rows.iter().flatten())
+            .map(String::as_str)
+            .collect(),
+        PanelContent::Bars { items, .. } => items
+            .iter()
+            .flat_map(|bar| std::iter::once(bar.label.as_str()).chain(bar.text.as_deref()))
+            .collect(),
+    }
+}
+
+/// PT and EN have the same chapters, files, slots, blocks, code line
+/// counts, note lines and panel data.
+fn check_parity(pt: &Lesson, en: &Lesson, report: &mut Report) {
+    let mut differ = |line: Option<usize>, message: String| {
+        report.error(&en.path, line, ErrorKind::Parity(message));
+    };
+    if pt.chapters.len() != en.chapters.len() {
+        differ(
+            None,
+            format!(
+                "PT has {} chapters, EN has {}",
+                pt.chapters.len(),
+                en.chapters.len()
+            ),
+        );
+    }
+    for (index, (pt_chapter, en_chapter)) in (1..).zip(pt.chapters.iter().zip(&en.chapters)) {
+        if pt_chapter.files.len() != en_chapter.files.len() {
+            differ(
+                Some(en_chapter.line),
+                format!(
+                    "chapter {index}: PT has {} files, EN has {}",
+                    pt_chapter.files.len(),
+                    en_chapter.files.len()
+                ),
+            );
+            continue;
+        }
+        for (pt_file, en_file) in pt_chapter.files.iter().zip(&en_chapter.files) {
+            let line = Some(en_file.line);
+            if pt_file.role != en_file.role {
+                differ(
+                    line,
+                    format!(
+                        "`{}`: PT is {:?}, EN is {:?}",
+                        en_file.name, pt_file.role, en_file.role
+                    ),
+                );
+                continue;
+            }
+            if pt_file.body.len() != en_file.body.len() {
+                differ(
+                    line,
+                    format!("`{}`: different number of blocks", en_file.name),
+                );
+            }
+            for (pt_block, en_block) in pt_file.body.iter().zip(&en_file.body) {
+                if let Some(message) = block_parity(pt_block, en_block) {
+                    differ(
+                        Some(en_block.line),
+                        format!("`{}`: {message}", en_file.name),
+                    );
+                }
+            }
+            let pt_panels: Vec<String> =
+                pt_file.panels.iter().map(|p| neutral(&p.content)).collect();
+            let en_panels: Vec<String> =
+                en_file.panels.iter().map(|p| neutral(&p.content)).collect();
+            if pt_panels != en_panels {
+                differ(
+                    line,
+                    format!(
+                        "`{}`: panels differ in number, kind or non-text fields",
+                        en_file.name
+                    ),
+                );
+            }
+        }
+    }
+}
+
+fn block_parity(pt: &CodeBlock, en: &CodeBlock) -> Option<String> {
+    let (pt_lines, en_lines) = (pt.code.lines().count(), en.code.lines().count());
+    // Collect the note line numbers only; the note text is translated.
+    let pt_keys: Vec<&u16> = pt.notes.keys().collect();
+    let en_keys: Vec<&u16> = en.notes.keys().collect();
+    if pt.lang != en.lang {
+        Some(format!(
+            "PT block is `{}`, EN block is `{}`",
+            pt.lang, en.lang
+        ))
+    } else if pt_lines != en_lines {
+        Some(format!("PT code has {pt_lines} lines, EN has {en_lines}"))
+    } else if pt.output.is_some() != en.output.is_some() {
+        Some("only one language has an `output` block".to_string())
+    } else if pt_keys != en_keys {
+        Some(format!("note lines differ: PT {pt_keys:?}, EN {en_keys:?}"))
+    } else {
+        None
+    }
+}
+
+/// The fields of a panel that must be equal in every language.
+fn neutral(content: &PanelContent) -> String {
+    match content {
+        PanelContent::Text { .. } => "text".to_string(),
+        PanelContent::List { .. } => "list".to_string(),
+        PanelContent::Flow { .. } => "flow".to_string(),
+        PanelContent::Table { .. } => "table".to_string(),
+        PanelContent::Bars { stacked, items, .. } => {
+            let bars: Vec<(f64, Option<&str>)> = items
+                .iter()
+                .map(|bar| (bar.value, bar.color.as_deref()))
+                .collect();
+            format!("bars stacked={stacked} {bars:?}")
+        }
+    }
+}
