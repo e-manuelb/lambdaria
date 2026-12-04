@@ -1,19 +1,21 @@
-//! The layer of life (spec 11): butterflies, falling leaves,
-//! a jumping fish, birds with their shadows, cloud shadows, moving water,
-//! and the night. The Rust port of `vida(...)` and the water of `D.agua` in
-//! `docs/superpowers/specs/assets/cena-32x32.html`, at 32 px.
+//! The layer of life (spec 11), on the isometric map: butterflies over
+//! the flower beds, leaves falling from the trees, a fish jumping in the
+//! lake, birds crossing the sky with their shadows on the ground, cloud
+//! shadows, moving water and the night's halos. Everything is placed in
+//! world pixels, the same as the tiles and the objects.
 //!
-//! Since M1.5 Task 7 the chimney smoke and the lit windows belong to the
-//! isometric buildings (`solid.rs`), so a puff is never drawn flat on the
-//! ground; the rest still moves on the old top-down grid until Task 10.
+//! The chimney smoke and the fountain's jets belong to their objects
+//! (`solid.rs`, `props.rs`), so they are drawn in depth order with them;
+//! the swaying trees are their cached pictures blitted in two slices
+//! (`scene.rs`, `props::sway_split`), the canopy moved by `sway`.
 //!
 //! Nothing here touches the browser. `Life` decides what lives where and
-//! when; the `draw_*` functions paint it on any `Paint`. `scene.rs` calls
-//! them every frame, and `cache.rs` draws the few glow and cloud sprites
-//! once.
+//! when; the `draw_*` functions paint it on any `Paint`. Only what is in
+//! the view is spawned and drawn.
 //!
 //! - `pool`: the particles, their fixed pool and the seeded generator.
-//! - `night`: the night factor from the hour, and the easing curves.
+//! - `night`: the night from the hour, its shade and lights, and the
+//!   easing curves.
 
 // Book ch. 7 (modules): `life.rs` with a `life/` folder next to it makes
 // `pool` and `night` submodules of `life`.
@@ -22,82 +24,65 @@ pub mod pool;
 
 use std::f64::consts::{PI, TAU};
 
-use lambdaria_shared::map::{Map, ObjectKind, Tile, TilePos};
+use lambdaria_shared::map::{Map, ObjectKind, TilePos};
 
 use self::night::fade_in_out;
 use self::pool::{Kind, Particle, Pool, Rng};
 use super::color::Rgba;
+use super::iso::{self, Origin, Rect, TILE_H};
 use super::paint::Paint;
 use super::palette::Palette;
-use super::tiles::{TILE_PX, hash01};
+use super::tiles::{self, Floor, TILE_PX, hash01};
 
-/// The part of the map on screen, in art pixels.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct View {
-    pub x: i32,
-    pub y: i32,
-    pub w: i32,
-    pub h: i32,
+/// The ground point of tile `(x, y)`: the middle of its diamond.
+fn centre(origin: Origin, (x, y): (i32, i32)) -> (i32, i32) {
+    let (cx, cy) = iso::tile_to_screen(origin, (x, y));
+    (cx, cy + TILE_H / 2)
 }
 
-impl View {
-    /// Whether the tile at `(tx, ty)` is on screen or within `margin` art
-    /// pixels of it.
-    pub fn sees_tile(&self, (tx, ty): (i32, i32), margin: i32) -> bool {
-        let (x, y) = (tx * TILE_PX, ty * TILE_PX);
-        x + TILE_PX > self.x - margin
-            && x < self.x + self.w + margin
-            && y + TILE_PX > self.y - margin
-            && y < self.y + self.h + margin
-    }
+/// Whether the point `(x, y)` is in `view` or within `margin` pixels of it.
+fn near(view: &Rect, (x, y): (i32, i32), margin: i32) -> bool {
+    x > view.x - margin
+        && x < view.x + view.w + margin
+        && y > view.y - margin
+        && y < view.y + view.h + margin
 }
 
-/// A water tile, and which of its sides touch land (where the foam is).
+/// A water tile: its diamond's top corner in world pixels, whether it is
+/// deep, and whether it touches land.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Water {
-    pub tile: (i32, i32),
-    pub up: bool,
-    pub left: bool,
-    pub right: bool,
-    pub down: bool,
+    pub at: (i32, i32),
+    pub deep: bool,
+    pub shore: bool,
+    /// Its tile, for the hashes that place its ripples and sparkle.
+    tile: (i32, i32),
 }
 
-impl Water {
-    fn shore(&self) -> bool {
-        self.up || self.left || self.right || self.down
-    }
-}
-
-/// Where the life on the map comes from, in tile coordinates. Found once
-/// from the map; each frame only reads them.
+/// Where the life on the map comes from, in world pixels. Found once from
+/// the map; each frame only reads them.
 #[derive(Debug, Clone, Default)]
 pub struct Anchors {
+    /// The ground points of the flower beds and flower tiles.
     pub flowers: Vec<(i32, i32)>,
+    /// The ground points under the broadleaf trees (pines drop no leaves).
     pub trees: Vec<(i32, i32)>,
     pub water: Vec<Water>,
 }
 
 impl Anchors {
-    pub fn new(map: &Map) -> Anchors {
+    pub fn new(map: &Map, origin: Origin) -> Anchors {
         let mut a = Anchors::default();
-        let land = |t: Option<Tile>| matches!(t, Some(t) if t != Tile::Water && t != Tile::Planks);
         for y in 0..map.height() {
             for x in 0..map.width() {
-                let pos = TilePos { x, y };
                 let at = (i32::from(x), i32::from(y));
-                let near = |dx: i32, dy: i32| {
-                    let nx = u16::try_from(at.0 + dx).ok()?;
-                    let ny = u16::try_from(at.1 + dy).ok()?;
-                    map.tile(TilePos { x: nx, y: ny })
-                };
-                match map.tile(pos) {
-                    Some(Tile::Flowers) => a.flowers.push(at),
-                    Some(Tile::Water) => a.water.push(Water {
+                match tiles::floor_at(map, TilePos { x, y }, false) {
+                    Some(Floor::Grass { flowers: true }) => a.flowers.push(centre(origin, at)),
+                    Some(Floor::Water { deep, shore }) => a.water.push(Water {
+                        at: iso::tile_to_screen(origin, at),
+                        deep,
+                        shore: shore.up || shore.left || shore.right || shore.down,
                         tile: at,
-                        up: land(near(0, -1)),
-                        left: land(near(-1, 0)),
-                        right: land(near(1, 0)),
-                        down: land(near(0, 1)),
                     }),
                     _ => {}
                 }
@@ -105,10 +90,10 @@ impl Anchors {
         }
         // Butterflies come from the flower beds, leaves from the trees.
         for o in map.objects() {
-            let at = (i32::from(o.origin.x), i32::from(o.origin.y));
+            let at = centre(origin, (i32::from(o.origin.x), i32::from(o.origin.y)));
             match o.kind {
                 ObjectKind::FlowerBed => a.flowers.push(at),
-                ObjectKind::Tree => a.trees.push(at),
+                ObjectKind::Tree if o.variant.as_deref() != Some("pine") => a.trees.push(at),
                 _ => {}
             }
         }
@@ -149,14 +134,20 @@ const RULES: [Rule; 4] = [
     },
 ];
 
-/// Birds cross the screen at this speed, in art pixels per millisecond.
+/// Birds cross the screen at this speed, in world pixels per millisecond.
 const BIRD_SPEED: f64 = 0.066;
-/// Cloud shadows drift at this speed, in art pixels per millisecond.
+/// How far below a bird its shadow falls on the ground, in pixels.
+const BIRD_SHADOW_DROP: f64 = 72.0;
+/// The middle of a broadleaf canopy, above the tree's ground point
+/// (`props::tree`).
+const CANOPY_UP: f64 = 54.0;
+/// Cloud shadows drift at this speed, in top-down pixels per millisecond.
 const CLOUD_SPEED: f64 = 0.028;
 /// How many cloud shadows cross the map.
 pub const CLOUDS: usize = 3;
-/// Particles are spawned only at anchors this close to the screen.
-const SPAWN_MARGIN: i32 = TILE_PX;
+/// Particles are spawned only at anchors this close to the view, in world
+/// pixels.
+const SPAWN_MARGIN: i32 = 64;
 
 /// The living part of the scene: its particles, where they come from, and
 /// the generator that decides the rest.
@@ -169,11 +160,11 @@ pub struct Life {
 }
 
 impl Life {
-    pub fn new(map: &Map, seed: u64) -> Life {
+    pub fn new(map: &Map, origin: Origin, seed: u64) -> Life {
         Life {
             pool: Pool::new(),
             rng: Rng::new(seed),
-            anchors: Anchors::new(map),
+            anchors: Anchors::new(map, origin),
             next_ms: [0.0; RULES.len()],
         }
     }
@@ -192,8 +183,8 @@ impl Life {
     }
 
     /// Drops the particles whose life is over and spawns the ones due at
-    /// `now` near `view`. Allocates nothing.
-    pub fn tick(&mut self, now: f64, view: View) {
+    /// `now` near `view` (world pixels). Allocates nothing.
+    pub fn tick(&mut self, now: f64, view: &Rect) {
         self.pool.expire(now);
         for (i, rule) in RULES.iter().enumerate() {
             if now < self.next_ms[i] {
@@ -206,9 +197,9 @@ impl Life {
         }
     }
 
-    fn spawn_one(&mut self, kind: Kind, now: f64, view: View) {
+    fn spawn_one(&mut self, kind: Kind, now: f64, view: &Rect) {
         let a = &self.anchors;
-        let (tile, life_ms) = match kind {
+        let (at, life_ms) = match kind {
             Kind::Butterfly => (
                 pick(&mut self.rng, a.flowers.iter().copied(), view),
                 self.rng.range(9000.0, 15000.0),
@@ -219,13 +210,17 @@ impl Life {
             ),
             // Fish jump in open water, away from the shore foam.
             Kind::Fish => {
-                let open = a.water.iter().filter(|w| !w.shore()).map(|w| w.tile);
+                let open = a
+                    .water
+                    .iter()
+                    .filter(|w| !w.shore)
+                    .map(|w| (w.at.0, w.at.1 + TILE_H / 2));
                 (pick(&mut self.rng, open, view), 700.0)
             }
             Kind::Bird => {
-                // In from the left edge of the screen, at some height in its
+                // In from the left edge of the view, at some height in its
                 // upper part, across to the right edge.
-                let low = f64::from((view.h * 3 / 5).max(48));
+                let low = f64::from((view.h / 2).max(48));
                 let p = Particle {
                     kind,
                     x: f64::from(view.x - 24),
@@ -238,11 +233,11 @@ impl Life {
                 return;
             }
         };
-        if let Some((tx, ty)) = tile {
+        if let Some((x, y)) = at {
             let p = Particle {
                 kind,
-                x: f64::from(tx * TILE_PX),
-                y: f64::from(ty * TILE_PX),
+                x: f64::from(x),
+                y: f64::from(y),
                 born_ms: now,
                 life_ms,
                 var: self.rng.unit(),
@@ -252,16 +247,16 @@ impl Life {
     }
 }
 
-/// A random tile among `tiles` that is near the screen, if any.
+/// A random point among `points` that is near the view, if any.
 // Book ch. 13 (iterators): `impl Iterator + Clone` lets the function walk
 // the same filtered list twice, once to count and once to pick, without
 // collecting it into a new vector.
 fn pick(
     rng: &mut Rng,
-    tiles: impl Iterator<Item = (i32, i32)> + Clone,
-    view: View,
+    points: impl Iterator<Item = (i32, i32)> + Clone,
+    view: &Rect,
 ) -> Option<(i32, i32)> {
-    let mut seen = tiles.filter(|t| view.sees_tile(*t, SPAWN_MARGIN));
+    let mut seen = points.filter(|p| near(view, *p, SPAWN_MARGIN));
     let n = seen.clone().count();
     if n == 0 {
         return None;
@@ -269,59 +264,41 @@ fn pick(
     seen.nth(rng.below(n))
 }
 
-/// Draws an `(x, y, w, h)` rectangle in art pixels from floats, rounded to
-/// whole pixels so everything stays on the pixel grid.
-fn rect<P: Paint>(out: &mut P, x: f64, y: f64, w: f64, h: f64, c: Rgba) {
-    let (x, y) = (x.round() as i32, y.round() as i32);
-    out.fill_rect(x, y, w.round() as i32, h.round() as i32, c);
+/// Draws an `(x, y, w, h)` rectangle in world pixels from floats, rounded
+/// to whole pixels so everything stays on the pixel grid.
+fn rect<P: Paint>(out: &mut P, x: f64, y: f64, w: i32, h: i32, c: Rgba) {
+    out.fill_rect(x.round() as i32, y.round() as i32, w, h, c);
 }
 
-/// The particles that live near the ground, drawn under the players:
-/// falling leaves, the jumping fish, butterflies and the birds' shadows.
-pub fn draw_low<P: Paint>(out: &mut P, life: &Life, now: f64, pal: &Palette) {
+/// What lies on the ground and the water, drawn before the objects and
+/// players: the jumping fish and the birds' shadows. `view` culls them.
+pub fn draw_low<P: Paint>(out: &mut P, life: &Life, view: &Rect, now: f64, pal: &Palette) {
     let c = &pal.life;
     for p in life.particles() {
-        let a = p.age(now);
-        let ph = p.var * TAU;
         match p.kind {
-            Kind::Leaf => {
-                out.set_alpha(fade_in_out(a, 0.05, 0.15));
-                let x = p.x + 12.0 + (a * 9.0 + ph).sin() * 8.0;
-                let y = p.y + 12.0 + a * 28.0;
-                rect(out, x, y, 4.0, 2.0, c.leaves[usize::from(p.var < 0.5)]);
-            }
-            Kind::Fish => {
+            Kind::Fish if near(view, (p.x as i32, p.y as i32), 32) => {
                 out.set_alpha(1.0);
+                let a = p.age(now);
                 // Book ch. 3 (arithmetic): an arc, `sin` of half a turn
                 // goes 0 → 1 → 0 as the fish leaps up and falls back.
-                let x = p.x + 6.0 + a * 20.0;
-                let y = p.y + 18.0 - (a * PI).sin() * 18.0;
-                rect(out, x, y, 6.0, 4.0, c.fish);
-                rect(out, x - 2.0, y, 2.0, 2.0, c.fish);
+                let x = p.x - 10.0 + a * 20.0;
+                let y = p.y - (a * PI).sin() * 14.0;
+                rect(out, x, y, 5, 3, c.fish);
+                rect(out, x - 2.0, y - 1.0, 2, 2, c.fish);
                 if a > 0.85 {
-                    rect(out, p.x + 24.0, p.y + 18.0, 2.0, 2.0, c.sparkle);
-                    rect(out, p.x + 30.0, p.y + 16.0, 2.0, 2.0, c.sparkle);
+                    rect(out, p.x + 8.0, p.y, 2, 1, c.sparkle);
+                    rect(out, p.x + 12.0, p.y - 1.0, 2, 1, c.sparkle);
                 }
             }
-            Kind::Butterfly => {
-                out.set_alpha(fade_in_out(a, 0.1, 0.1));
-                let x = p.x + 16.0 + (now / 700.0 + ph).sin() * 20.0;
-                let y = p.y + 8.0 + (now / 430.0 + ph).sin() * 12.0;
-                let open = (now / 120.0 + p.var * 10.0) as i64 % 2 == 1;
-                let wing = if open { 4.0 } else { 2.0 };
-                let color = c.wings[(p.var * 3.0) as usize % 3];
-                rect(out, x - wing, y, wing, 4.0, color);
-                rect(out, x + 2.0, y, wing, 4.0, color);
-                rect(out, x, y, 2.0, 4.0, pal.ink);
-            }
             Kind::Bird => {
-                out.set_alpha(1.0);
                 let (x, y, _) = bird(p, now);
-                // The shadow falls well below and a little to the side, flat
-                // on the ground.
-                let (sx, sy) = (x + 12.0, y + 56.0);
-                rect(out, sx - 6.0, sy, 12.0, 2.0, c.bird_shadow);
+                let (sx, sy) = (x + 10.0, y + BIRD_SHADOW_DROP);
+                if near(view, (sx as i32, sy as i32), 16) {
+                    out.set_alpha(1.0);
+                    rect(out, sx - 5.0, sy, 10, 2, c.bird_shadow);
+                }
             }
+            _ => {}
         }
     }
     out.set_alpha(1.0);
@@ -335,94 +312,119 @@ fn bird(p: &Particle, now: f64) -> (f64, f64, bool) {
     (x, y, up)
 }
 
-/// The particles above everything on the ground, drawn over the players:
-/// the birds.
-pub fn draw_high<P: Paint>(out: &mut P, life: &Life, now: f64, pal: &Palette) {
-    out.set_alpha(1.0);
-    for p in life.particles().filter(|p| p.kind == Kind::Bird) {
-        let (x, y, up) = bird(p, now);
-        let lift = if up { 2.0 } else { 0.0 };
-        rect(out, x - 6.0, y - lift, 4.0, 2.0, pal.ink);
-        rect(out, x - 2.0, y, 4.0, 2.0, pal.ink);
-        rect(out, x + 2.0, y - lift, 4.0, 2.0, pal.ink);
-    }
-    out.set_alpha(1.0);
-}
+/// A bird's wings as a V, seen from below and a little behind, in
+/// `(dx, dy)` steps from its body; each step is a 2 × 1 stroke mirrored
+/// on both sides. Wings up: a deep V. Wings down: a flat, open one.
+const WINGS_UP: [(i32, i32); 4] = [(1, -1), (3, -2), (5, -3), (7, -4)];
+const WINGS_DOWN: [(i32, i32); 4] = [(1, -1), (3, -1), (5, -1), (7, 0)];
 
-/// The moving part of the water on screen: ripples that drift with time,
-/// the shore foam breathing in and out, and the odd sparkle. The still
-/// water and its dark rim are in the cached tiles.
-pub fn draw_water<P: Paint>(out: &mut P, anchors: &Anchors, view: View, now: f64, pal: &Palette) {
-    let a = pal.floor.water[0];
-    let (light, dark, foam) = (a.shade(0.24), a.shade(-0.12), a.shade(0.62));
-    // Everything below is in the 16-pixel grid of the reference: one unit
-    // is two art pixels.
-    let r = |out: &mut P, (tx, ty): (i32, i32), x: i32, y: i32, w: i32, h: i32, c: Rgba| {
-        out.fill_rect(tx * TILE_PX + 2 * x, ty * TILE_PX + 2 * y, 2 * w, 2 * h, c);
-    };
-    let shift = (now / 140.0) as i32;
-    // Book ch. 13 (closures): `on_screen` captures `view` and is reused by
-    // each pass below as an iterator filter.
-    let on_screen = |w: &&Water| view.sees_tile(w.tile, 0);
-    // One colour per pass, so the canvas changes its fill style only a few
-    // times a frame.
-    for w in anchors.water.iter().filter(on_screen) {
-        for i in 0..3 {
-            let x = ripple_x(w.tile, i, shift);
-            r(out, w.tile, x, 3 + i * 5, 3.min(16 - x), 1, light);
-        }
-    }
-    for w in anchors.water.iter().filter(on_screen) {
-        for i in 0..3 {
-            let x = ripple_x(w.tile, i, shift);
-            r(out, w.tile, (x + 3) % 16, 4 + i * 5, 2, 1, dark);
-        }
-    }
-    for w in anchors.water.iter().filter(on_screen).filter(|w| w.shore()) {
-        let (tx, ty) = w.tile;
-        // The foam is one unit wide, two while it swells.
-        let phase = now / 520.0 + f64::from(tx) * 4.96 + f64::from(ty) * 2.72;
-        let s = i32::from(phase.sin() > 0.0);
-        if w.up {
-            r(out, w.tile, 0, 2, 16, 1 + s, foam);
-            for i in (0..16).step_by(3) {
-                if hash01(tx * 16 + i, ty, 2) > 0.5 {
-                    r(out, w.tile, i, 3 + s, 1, 1, foam);
+/// What flies or falls above everything, drawn over the objects and the
+/// players: falling leaves, butterflies and the birds.
+pub fn draw_high<P: Paint>(out: &mut P, life: &Life, view: &Rect, now: f64, pal: &Palette) {
+    let c = &pal.life;
+    for p in life.particles() {
+        let a = p.age(now);
+        let ph = p.var * TAU;
+        match p.kind {
+            Kind::Leaf => {
+                // From the canopy down to the ground under it.
+                let x = p.x - 12.0 + p.var * 24.0 + (a * 9.0 + ph).sin() * 6.0;
+                let y = p.y - CANOPY_UP + a * CANOPY_UP;
+                if near(view, (x as i32, y as i32), 8) {
+                    out.set_alpha(fade_in_out(a, 0.05, 0.15));
+                    rect(out, x, y, 3, 2, c.leaves[usize::from(p.var < 0.5)]);
                 }
             }
-        }
-        if w.left {
-            r(out, w.tile, 2, 0, 1 + s, 16, foam);
-        }
-        if w.right {
-            r(out, w.tile, 13 - s, 0, 1 + s, 16, foam);
-        }
-        if w.down {
-            r(out, w.tile, 0, 15 - s, 16, 1 + s, foam);
+            Kind::Butterfly => {
+                let x = p.x + (now / 700.0 + ph).sin() * 20.0;
+                let y = p.y - 16.0 + (now / 430.0 + ph).sin() * 8.0;
+                if near(view, (x as i32, y as i32), 8) {
+                    out.set_alpha(fade_in_out(a, 0.1, 0.1));
+                    let open = (now / 120.0 + p.var * 10.0) as i64 % 2 == 1;
+                    let wing = if open { 3 } else { 1 };
+                    let color = c.wings[(p.var * 3.0) as usize % 3];
+                    rect(out, x - f64::from(wing), y, wing, 3, color);
+                    rect(out, x + 1.0, y, wing, 3, color);
+                    rect(out, x, y, 1, 3, pal.ink);
+                }
+            }
+            Kind::Bird => {
+                let (x, y, up) = bird(p, now);
+                if near(view, (x as i32, y as i32), 16) {
+                    out.set_alpha(1.0);
+                    let (x, y) = (x.round() as i32, y.round() as i32);
+                    out.fill_rect(x - 1, y, 2, 2, c.bird);
+                    let wings = if up { &WINGS_UP } else { &WINGS_DOWN };
+                    for &(dx, dy) in wings {
+                        out.fill_rect(x + dx, y + dy, 2, 1, c.bird);
+                        out.fill_rect(x - dx - 2, y + dy, 2, 1, c.bird);
+                    }
+                }
+            }
+            Kind::Fish => {}
         }
     }
-    for w in anchors.water.iter().filter(on_screen) {
+    out.set_alpha(1.0);
+}
+
+/// The moving part of the water in `view`: short ripples that drift
+/// across each diamond, and the odd sparkle. The still water, its depth
+/// and the shore foam are in the cached floor (`tiles.rs`).
+pub fn draw_water<P: Paint>(out: &mut P, anchors: &Anchors, view: &Rect, now: f64, pal: &Palette) {
+    // Book ch. 13 (closures): `seen` captures `view` and is reused by each
+    // pass below as an iterator filter.
+    let seen = |w: &&Water| {
+        Rect {
+            x: w.at.0 - iso::TILE_W / 2,
+            y: w.at.1,
+            w: iso::TILE_W,
+            h: TILE_H,
+        }
+        .intersects(view)
+    };
+    let shift = now / 90.0;
+    // One colour per pass, so the canvas changes its fill style only a few
+    // times a frame.
+    for deep in [false, true] {
+        let light = pal.floor.water[usize::from(deep)].shade(0.24);
+        for w in anchors.water.iter().filter(seen).filter(|w| w.deep == deep) {
+            let (tx, ty) = w.tile;
+            for i in 0..2 {
+                // A row of the diamond, away from its corners, and the
+                // half width the diamond has there, less a margin.
+                let row = 8 + (hash01(tx, ty, i) * 16.0) as i32;
+                let half = 32 - 2 * (row - 16).abs() - 8;
+                let span = f64::from(2 * half - 6).max(1.0);
+                let drift = (shift + hash01(ty, tx, i) * span).rem_euclid(span);
+                let x = w.at.0 - half + drift as i32;
+                out.fill_rect(x, w.at.1 + row, 6, 1, light);
+            }
+        }
+    }
+    for w in anchors.water.iter().filter(seen) {
         let (tx, ty) = w.tile;
-        // Each tile sparkles for one 80 ms beat out of every fifty.
-        let beat = (now / 80.0 + hash01(tx, ty, 0) * 50.0) as i64;
-        if beat % 50 == 0 {
-            let x = (hash01(tx, ty, 3) * 12.0) as i32;
-            let y = (hash01(ty, tx, 3) * 12.0) as i32;
-            r(out, w.tile, x, y, 2, 1, pal.life.sparkle);
+        // Each tile sparkles for one 80 ms beat out of every forty.
+        let beat = (now / 80.0 + hash01(tx, ty, 5) * 40.0) as i64;
+        if beat % 40 == 0 {
+            let dx = (hash01(tx, ty, 6) * 24.0) as i32 - 12;
+            let dy = (hash01(ty, tx, 6) * 8.0) as i32 + 12;
+            out.fill_rect(w.at.0 + dx, w.at.1 + dy, 2, 1, pal.life.sparkle);
         }
     }
 }
 
-/// The x of ripple `i` on a water tile, in reference units, `shift` units
-/// along its drift.
-fn ripple_x((tx, ty): (i32, i32), i: i32, shift: i32) -> i32 {
-    ((hash01(tx, ty, i) * 16.0) as i32 + shift + i * 5).rem_euclid(16)
+/// How far a tree's canopy sways at `now`, in whole pixels (-1, 0 or 1),
+/// each tree in its own phase from where it stands.
+pub fn sway(now: f64, (x, y): (i32, i32)) -> i32 {
+    let phase = hash01(x, y, 9) * TAU;
+    (now / 900.0 + phase).sin().round() as i32
 }
 
-/// A filled disc of radius `r` centred on `(cx, cy)`, in rows two art
-/// pixels tall like the rest of the art.
-pub fn disc<P: Paint>(out: &mut P, cx: i32, cy: i32, r: i32, c: Rgba) {
-    for y in (-r..r).step_by(2) {
+/// A filled disc of radius `r` centred on `(cx, cy)`, in rows two pixels
+/// tall, from row `top` (relative to the centre, `-r` for the whole disc)
+/// down.
+fn disc_from<P: Paint>(out: &mut P, cx: i32, cy: i32, r: i32, top: i32, c: Rgba) {
+    for y in (-r..r).step_by(2).filter(|&y| y >= top) {
         // The row's middle, so the disc is symmetric top to bottom.
         let mid = f64::from(y) + 1.0;
         let half = (f64::from(r * r) - mid * mid).max(0.0).sqrt();
@@ -438,16 +440,22 @@ pub fn disc<P: Paint>(out: &mut P, cx: i32, cy: i32, r: i32, c: Rgba) {
 /// How many stacked discs make a glow.
 const GLOW_STEPS: i32 = 5;
 
-/// A soft round glow: discs from large to small, each in the faint `c`, so
-/// the colour builds up towards the centre in pixel-art steps.
-pub fn glow<P: Paint>(out: &mut P, cx: i32, cy: i32, r: i32, c: Rgba) {
+/// A soft round glow from row `top` (relative to the centre) down: discs
+/// from large to small, each in the faint `c`, so the colour builds up
+/// towards the centre in pixel-art steps.
+fn glow_from<P: Paint>(out: &mut P, cx: i32, cy: i32, r: i32, top: i32, c: Rgba) {
     for k in 0..GLOW_STEPS {
-        disc(out, cx, cy, r * (GLOW_STEPS - k) / GLOW_STEPS, c);
+        disc_from(out, cx, cy, r * (GLOW_STEPS - k) / GLOW_STEPS, top, c);
     }
 }
 
-/// The three soft blobs of a cloud shadow: `(x, y, radius)` in art pixels,
-/// from the reference's clouds at 32 px.
+/// A whole soft round glow.
+pub fn glow<P: Paint>(out: &mut P, cx: i32, cy: i32, r: i32, c: Rgba) {
+    glow_from(out, cx, cy, r, -r, c);
+}
+
+/// The three soft blobs of a cloud shadow: `(x, y, radius)` in top-down
+/// pixels; the ground transform lays them flat on the diamonds.
 const CLOUD_BLOBS: [(i32, i32, i32); 3] = [(0, 12, 68), (60, 0, 80), (124, 16, 60)];
 
 /// The size of the cloud-shadow sprite, and where its blobs' origin is.
@@ -468,8 +476,8 @@ pub fn draw_cloud<P: Paint>(out: &mut P, pal: &Palette) {
 }
 
 /// Where each cloud shadow's sprite corner is at `now`, on a map `map_w` ×
-/// `map_h` art pixels. They drift right and wrap around, spread over the
-/// height of the map.
+/// `map_h` top-down pixels (`TILE_PX` a tile). They drift and wrap
+/// around, spread over the height of the map.
 pub fn clouds(now: f64, (map_w, map_h): (i32, i32)) -> [(f64, f64); CLOUDS] {
     let (cw, ch) = (f64::from(CLOUD_SIZE.0), f64::from(CLOUD_SIZE.1));
     let lap = f64::from(map_w) + cw;
@@ -483,36 +491,41 @@ pub fn clouds(now: f64, (map_w, map_h): (i32, i32)) -> [(f64, f64); CLOUDS] {
     })
 }
 
-/// The lamp halo's radius, in art pixels. Its sprite is twice that across.
-pub const LAMP_HALO_R: i32 = 40;
+/// A map's size in the top-down pixels the cloud shadows move in.
+pub fn cloud_map(map: &Map) -> (i32, i32) {
+    (
+        i32::from(map.width()) * TILE_PX,
+        i32::from(map.height()) * TILE_PX,
+    )
+}
+
+/// The lamp halo's radius, in pixels. Its sprite is twice that across.
+pub const LAMP_HALO_R: i32 = 56;
 
 /// The night halo around a lamp, for the sprite cache.
 pub fn draw_lamp_halo<P: Paint>(out: &mut P, pal: &Palette) {
-    glow(
-        out,
-        LAMP_HALO_R,
-        LAMP_HALO_R,
-        LAMP_HALO_R,
-        pal.life.lamp_halo,
-    );
+    let r = LAMP_HALO_R;
+    glow(out, r, r, r, pal.life.lamp_halo);
 }
 
-/// The halo around a lit window, in its own sprite.
+/// The halo around a lit window, in its own sprite `2 r` square, centred
+/// on the pane.
 pub const WINDOW_HALO_R: i32 = 22;
+/// How far above the pane's middle the window halo reaches: up to the
+/// window's top frame, so it never lights the roof just above (board
+/// row 82). The light falls on the wall and the ground below.
+pub const WINDOW_HALO_UP: i32 = 12;
 
 pub fn draw_window_halo<P: Paint>(out: &mut P, pal: &Palette) {
-    glow(
-        out,
-        WINDOW_HALO_R,
-        WINDOW_HALO_R,
-        WINDOW_HALO_R,
-        pal.life.window_halo,
-    );
+    let r = WINDOW_HALO_R;
+    glow_from(out, r, r, r, -WINDOW_HALO_UP, pal.life.window_halo);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::render::cache;
+    use crate::render::depth;
     use crate::render::paint::Recorder;
     use lambdaria_shared::map::{Map, plaza};
 
@@ -520,19 +533,14 @@ mod tests {
         plaza().clone()
     }
 
-    /// The whole plaza on screen, so every anchor can spawn.
-    fn whole_map() -> View {
+    /// The whole plaza in view, so every anchor can spawn.
+    fn whole_map() -> Rect {
         let map = &shown();
-        View {
-            x: 0,
-            y: 0,
-            w: i32::from(map.width()) * TILE_PX,
-            h: i32::from(map.height()) * TILE_PX,
-        }
+        iso::map_bounds(Origin::default(), (map.width(), map.height()))
     }
 
     /// Runs `Life` for `ms` milliseconds at 60 frames a second.
-    fn run(life: &mut Life, ms: f64, view: View) {
+    fn run(life: &mut Life, ms: f64, view: &Rect) {
         let mut t = 0.0;
         while t < ms {
             life.tick(t, view);
@@ -544,8 +552,8 @@ mod tests {
     fn spawn_is_seeded() {
         let map = &shown();
         let snapshot = |seed: u64| {
-            let mut life = Life::new(map, seed);
-            run(&mut life, 20_000.0, whole_map());
+            let mut life = Life::new(map, Origin::default(), seed);
+            run(&mut life, 20_000.0, &whole_map());
             life.particles().copied().collect::<Vec<_>>()
         };
         let a = snapshot(42);
@@ -557,12 +565,12 @@ mod tests {
     #[test]
     fn life_stays_within_budget_and_spawns_every_kind() {
         let map = &shown();
-        let mut life = Life::new(map, 7);
+        let mut life = Life::new(map, Origin::default(), 7);
         let cap = life.pool().capacity();
         let mut seen = Vec::new();
         let mut t = 0.0;
         while t < 60_000.0 {
-            life.tick(t, whole_map());
+            life.tick(t, &whole_map());
             assert!(life.pool().len() <= pool::CAPACITY);
             for p in life.particles() {
                 if !seen.contains(&p.kind) {
@@ -578,18 +586,25 @@ mod tests {
     }
 
     #[test]
-    fn nothing_spawns_far_from_the_screen() {
+    fn nothing_spawns_far_from_the_view() {
         let map = &shown();
-        let mut life = Life::new(map, 1);
-        // A small view on the open water, far from chimneys, trees and
-        // flowers: only fish and birds may come.
-        let view = View {
-            x: 8 * TILE_PX,
-            y: 35 * TILE_PX,
-            w: 4 * TILE_PX,
-            h: 2 * TILE_PX,
+        let mut life = Life::new(map, Origin::default(), 1);
+        // A small view on open water, far from trees and flowers: only
+        // fish and birds may come.
+        let w = life
+            .anchors()
+            .water
+            .iter()
+            .find(|w| w.deep)
+            .copied()
+            .unwrap();
+        let view = Rect {
+            x: w.at.0 - 64,
+            y: w.at.1 - 16,
+            w: 128,
+            h: 64,
         };
-        run(&mut life, 30_000.0, view);
+        run(&mut life, 30_000.0, &view);
         assert!(
             life.particles()
                 .all(|p| matches!(p.kind, Kind::Fish | Kind::Bird))
@@ -598,25 +613,109 @@ mod tests {
 
     #[test]
     fn plaza_has_anchors_for_life() {
-        let a = Anchors::new(&shown());
+        let a = Anchors::new(&shown(), Origin::default());
         assert!(!a.flowers.is_empty(), "the flower beds");
         assert!(!a.trees.is_empty());
-        assert!(a.water.iter().any(|w| w.up), "a shore");
-        assert!(a.water.iter().any(|w| !w.shore()), "open water");
+        assert!(a.water.iter().any(|w| w.shore), "a shore");
+        assert!(a.water.iter().any(|w| !w.shore), "open water");
     }
 
     #[test]
-    fn ripples_move_with_time() {
-        let a = Anchors::new(&shown());
+    fn ripples_move_with_time_and_stay_on_their_diamond() {
+        let a = Anchors::new(&shown(), Origin::default());
         let pal = Palette::plaza();
         let view = whole_map();
         let draw = |t: f64| {
             let mut rec = Recorder::default();
-            draw_water(&mut rec, &a, view, t, &pal);
+            draw_water(&mut rec, &a, &view, t, &pal);
             rec.rects
         };
-        assert_ne!(draw(0.0), draw(140.0));
+        assert_ne!(draw(0.0), draw(200.0));
         assert_eq!(draw(0.0), draw(0.0));
+        // Each ripple lies inside its own tile's diamond.
+        for w in &a.water {
+            let r = Rect {
+                x: w.at.0 - 32,
+                y: w.at.1,
+                w: 64,
+                h: 32,
+            };
+            let mut rec = Recorder::default();
+            draw_water(
+                &mut rec,
+                &Anchors {
+                    water: vec![*w],
+                    ..Anchors::default()
+                },
+                &r,
+                1234.0,
+                &pal,
+            );
+            for q in &rec.rects {
+                let (dx, dy) = (q.x - w.at.0, q.y - w.at.1);
+                // Inside the diamond: |dx| / 32 + |dy - 16| / 16 < 1.
+                for x in [dx, dx + q.w] {
+                    assert!(x.abs() * 16 + (dy - 16).abs() * 32 < 32 * 16, "{q:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn birds_are_a_v_of_wings() {
+        let mut life = Life::new(&shown(), Origin::default(), 5);
+        let view = whole_map();
+        let mut t = 0.0;
+        while !life.particles().any(|p| p.kind == Kind::Bird) {
+            life.tick(t, &view);
+            t += 100.0;
+        }
+        // A moment later it is well into the view.
+        let t = t + 1000.0;
+        let pal = Palette::plaza();
+        let mut rec = Recorder::default();
+        draw_high(&mut rec, &life, &view, t, &pal);
+        let bird: Vec<_> = rec
+            .rects
+            .iter()
+            .filter(|r| r.color == pal.life.bird)
+            .collect();
+        // Body plus four strokes on each wing, the wings mirrored and
+        // rising away from the body.
+        assert!(bird.len() >= 9);
+        let body = bird[0];
+        let tips = bird.iter().filter(|r| r.y < body.y).count();
+        assert!(tips >= 6, "{bird:?}");
+    }
+
+    #[test]
+    fn trees_sway_by_one_pixel() {
+        let mut seen = [false; 3];
+        for i in 0..200 {
+            let s = sway(f64::from(i) * 50.0, (64, 32));
+            assert!((-1..=1).contains(&s));
+            seen[(s + 1) as usize] = true;
+        }
+        assert_eq!(seen, [true; 3]);
+        assert_ne!(
+            (0..20)
+                .map(|i| sway(f64::from(i) * 100.0, (0, 0)))
+                .collect::<Vec<_>>(),
+            (0..20)
+                .map(|i| sway(f64::from(i) * 100.0, (640, 96)))
+                .collect::<Vec<_>>(),
+            "each tree in its own phase"
+        );
+    }
+
+    #[test]
+    fn window_halo_stays_below_the_window_top() {
+        let mut rec = Recorder::default();
+        draw_window_halo(&mut rec, &Palette::plaza());
+        assert!(!rec.rects.is_empty());
+        for r in &rec.rects {
+            assert!(r.y >= WINDOW_HALO_R - WINDOW_HALO_UP, "{r:?}");
+        }
     }
 
     #[test]
@@ -644,5 +743,52 @@ mod tests {
         assert_eq!(covering(20, 20), GLOW_STEPS as usize);
         assert!(covering(35, 20) < covering(25, 20));
         assert_eq!(covering(0, 0), 0);
+    }
+
+    #[test]
+    fn animated_culled_offscreen() {
+        let map = &shown();
+        let origin = Origin::default();
+        let life = Life::new(map, origin, 3);
+        let pal = Palette::plaza();
+        let far = Rect {
+            x: -100_000,
+            y: -100_000,
+            w: 1000,
+            h: 800,
+        };
+        // Moving water: nothing drawn for a view far from every tile.
+        let mut rec = Recorder::default();
+        for t in [0.0, 80.0, 4000.0] {
+            draw_water(&mut rec, life.anchors(), &far, t, &pal);
+        }
+        assert!(rec.rects.is_empty());
+        let lake = life.anchors().water[0].at;
+        let near = Rect {
+            x: lake.0 - 100,
+            y: lake.1 - 100,
+            w: 200,
+            h: 200,
+        };
+        draw_water(&mut rec, life.anchors(), &near, 0.0, &pal);
+        assert!(!rec.rects.is_empty(), "the water in view moves");
+        // Animated objects (the fountain, smoking chimneys, swaying trees)
+        // reach the frame only through the cull.
+        let animated = || {
+            let (placed, _) = cache::layout(map, origin);
+            placed
+                .into_iter()
+                .filter(|p| p.picture.is_none() || p.effects || p.sway.is_some())
+                .collect::<Vec<_>>()
+        };
+        let all = animated();
+        assert!(all.iter().any(|p| p.picture.is_none()), "the fountain");
+        assert!(all.iter().any(|p| p.effects), "a chimney");
+        assert!(all.iter().any(|p| p.sway.is_some()), "a tree");
+        let all = all.len();
+        assert!(depth::cull(animated(), &far).is_empty());
+        let whole = iso::map_bounds(origin, (map.width(), map.height()));
+        let kept = depth::cull(animated(), &whole);
+        assert_eq!(kept.len(), all);
     }
 }

@@ -473,11 +473,14 @@ pub struct Palette {
 }
 
 /// The colours of the layer of life (spec 11): the ambient creatures and
-/// weather of `vida(...)` in `cena-32x32.html`, and the night light.
+/// weather of `vida(...)` in `cena-32x32.html`, and the night light of
+/// `iso-village.html` (the night shade itself is `night::SHADE`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LifeColors {
-    /// Chimney smoke; each puff fades out as it rises.
+    /// Chimney smoke, and the shadow on each puff's lower right side; the
+    /// puffs fade out as they rise.
     pub smoke: Rgba,
+    pub smoke_shadow: Rgba,
     /// Butterfly wings, one colour per butterfly.
     pub wings: [Rgba; 3],
     /// Falling leaves: a dry one and a green one.
@@ -486,13 +489,13 @@ pub struct LifeColors {
     pub fish: Rgba,
     /// Water sparkles and the fish's splash.
     pub sparkle: Rgba,
+    /// A bird's V of wings, a soft dark rather than black.
+    pub bird: Rgba,
     /// The soft shadow a bird casts on the ground.
     pub bird_shadow: Rgba,
     /// Cloud shadows drifting over the map. Faint: a shadow stacks five
     /// rings of it, darkest in the middle.
     pub cloud_shadow: Rgba,
-    /// Multiplied over the whole scene at full night: darker and bluer.
-    pub night_tint: Rgba,
     /// The warm halo around a lamp at night, added to the scene (one of
     /// its five stacked rings).
     pub lamp_halo: Rgba,
@@ -501,7 +504,8 @@ pub struct LifeColors {
 }
 
 pub const LIFE: LifeColors = LifeColors {
-    smoke: Rgba::hex(0xebebf0),
+    smoke: Rgba::hex(0xf0f0f4),
+    smoke_shadow: Rgba::hex(0xb4b2c0),
     wings: [
         Rgba::hex(0xf2d14a),
         Rgba::hex(0xf6b6c8),
@@ -510,11 +514,13 @@ pub const LIFE: LifeColors = LifeColors {
     leaves: [Rgba::hex(0xc9a24a), Rgba::hex(0x7cc06a)],
     fish: Rgba::hex(0xc9d6e0),
     sparkle: Rgba::WHITE,
+    bird: Rgba::hex(0x2e2a3a),
     bird_shadow: Rgba::BLACK.alpha(36),
     cloud_shadow: Rgba::hex(0x141e3c).alpha(5),
-    night_tint: Rgba::hex(0x5a6aa8),
-    lamp_halo: Rgba::hex(0xffd68c).alpha(26),
-    window_halo: Rgba::hex(0xffc870).alpha(22),
+    // The reference's warm light, rgba(255, 190, 110): five stacked rings
+    // build up to about half strength in the middle, as its gradient.
+    lamp_halo: Rgba::hex(0xffbe6e).alpha(30),
+    window_halo: Rgba::hex(0xffbe6e).alpha(30),
 };
 
 /// The colours of the isometric characters (spec 11, `iso-village.html`).

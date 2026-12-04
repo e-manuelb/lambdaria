@@ -11,6 +11,7 @@
 //! as `performance.now()` gives them), so the tests need no clock.
 
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use lambdaria_shared::path::{steps_walked, tile_after};
 use lambdaria_shared::protocol::{
@@ -190,7 +191,10 @@ enum Fade {
 // player stands is private and only read through methods that take the time.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Player {
-    pub name: String,
+    // Book ch. 15 (`Rc`): the name is shared with every `Drawn` made from
+    // this player; cloning an `Rc` only counts one more owner, it copies
+    // no text and allocates nothing, so drawing a frame never does.
+    pub name: Rc<str>,
     pub look: Look,
     /// Where the player stands when not walking.
     rest: Point,
@@ -223,7 +227,7 @@ fn capped_name(mut name: String) -> String {
 impl Player {
     fn new(view: PlayerView, fade: Fade) -> Player {
         Player {
-            name: capped_name(view.name),
+            name: Rc::from(capped_name(view.name)),
             look: view.look,
             rest: view.pos.into(),
             dest: view.pos,
@@ -409,12 +413,14 @@ impl Player {
     }
 }
 
-/// One player as the scene draws it at a moment.
+/// One player as the scene draws it at a moment. It owns what it holds
+/// (the name is a shared `Rc`), so the scene can keep a list of them from
+/// frame to frame and refill it (`World::drawn_into`).
 #[derive(Debug, Clone, PartialEq)]
-pub struct Drawn<'a> {
+pub struct Drawn {
     pub id: PlayerId,
-    pub name: &'a str,
-    pub look: &'a Look,
+    pub name: Rc<str>,
+    pub look: Look,
     /// Where the player is drawn: on the seat while seated.
     pub pos: Point,
     pub facing: Facing,
@@ -657,34 +663,54 @@ impl World {
     }
 
     /// Every visible player at `now_ms`, sorted back to front (by `y`), the
-    /// order to draw them in.
-    pub fn drawn(&self, now_ms: f64) -> Vec<Drawn<'_>> {
-        let mut list: Vec<Drawn<'_>> = self
-            .players
-            .iter()
-            .map(|(&id, p)| {
-                let (pose, arm, facing, bob) = p.looks(now_ms);
-                Drawn {
-                    id,
-                    name: &p.name,
-                    look: &p.look,
-                    pos: p.drawn_pos(now_ms),
-                    facing,
-                    pose,
-                    arm,
-                    bob,
-                    blink: sprite::blinking(now_ms, p.blink_seed),
-                    seat: p.seat,
-                    you: Some(id) == self.you,
-                    alpha: p.alpha(now_ms),
-                }
-            })
-            .filter(|d| d.alpha > 0.0)
-            .collect();
+    /// order to draw them in, written into `out` in place of what it held.
+    ///
+    /// The scene calls this once a frame with the same `out`, and the
+    /// minimap reads that same list: once `out` has room for everyone in
+    /// the room, a frame allocates nothing here (board rows 27 and 87).
+    pub fn drawn_into(&self, now_ms: f64, out: &mut Vec<Drawn>) {
+        // Book ch. 8 (vectors): `clear` empties the vector but keeps its
+        // memory, so `extend` refills the same buffer; it only grows when
+        // more players are in view than ever before.
+        out.clear();
+        // Book ch. 13 (iterators): `map` builds each `Drawn` and `filter`
+        // drops the faded-out ones, lazily, as `extend` pulls them.
+        out.extend(
+            self.players
+                .iter()
+                .map(|(&id, p)| {
+                    let (pose, arm, facing, bob) = p.looks(now_ms);
+                    Drawn {
+                        id,
+                        name: Rc::clone(&p.name),
+                        look: p.look,
+                        pos: p.drawn_pos(now_ms),
+                        facing,
+                        pose,
+                        arm,
+                        bob,
+                        blink: sprite::blinking(now_ms, p.blink_seed),
+                        seat: p.seat,
+                        you: Some(id) == self.you,
+                        alpha: p.alpha(now_ms),
+                    }
+                })
+                .filter(|d| d.alpha > 0.0),
+        );
         // Book ch. 13 (closures): the sort key is a closure. `total_cmp`
         // orders `f64`s, and the id breaks ties so the order never flickers.
-        list.sort_by(|a, b| a.pos.y.total_cmp(&b.pos.y).then(a.id.cmp(&b.id)));
-        list
+        // `sort_unstable_by` sorts in place without the extra buffer a
+        // stable sort allocates; with the id deciding ties, no two players
+        // compare equal, so stability would change nothing.
+        out.sort_unstable_by(|a, b| a.pos.y.total_cmp(&b.pos.y).then(a.id.cmp(&b.id)));
+    }
+
+    /// `drawn_into` into a new vector, for the tests.
+    #[cfg(test)]
+    pub fn drawn(&self, now_ms: f64) -> Vec<Drawn> {
+        let mut out = Vec::new();
+        self.drawn_into(now_ms, &mut out);
+        out
     }
 }
 
@@ -1087,7 +1113,7 @@ mod tests {
             facing: SeatFacing::Ne,
         };
         let mut w = room();
-        fn drawn(w: &World, now: f64) -> Drawn<'_> {
+        fn drawn(w: &World, now: f64) -> Drawn {
             w.drawn(now).into_iter().find(|d| d.id == ANA).unwrap()
         }
         w.apply(ServerMsg::Sat { id: ANA, seat }, 0.0);
@@ -1270,11 +1296,49 @@ mod tests {
         w.apply(ServerMsg::Joined { player: bia }, 0.0);
         let name = &w.get(BIA).unwrap().name;
         assert_eq!(name.chars().count(), MAX_NAME_CHARS);
-        assert_eq!(*name, "ção€".repeat(6));
+        assert_eq!(&**name, "ção€".repeat(6));
         assert_eq!(
             capped_name("Panda 42".into()),
             "Panda 42",
             "short names stay"
         );
+    }
+
+    /// Board rows 27 and 87: a frame allocates nothing for the drawn list.
+    /// How it is checked: the scene keeps one `Vec` and refills it every
+    /// frame; if a refill allocated, the vector's buffer would move or
+    /// grow. Over a thousand frames of walking, fading and gesturing, it
+    /// stays the same buffer (same address, same capacity), and the names
+    /// are shared with the players, not copied.
+    #[test]
+    fn drawn_into_reuses_its_buffer() {
+        let mut w = World::new();
+        let players: Vec<PlayerView> = (0..20)
+            .map(|i| view(PlayerId(100 + i), tile(2 + i as u16, 5)))
+            .collect();
+        w.apply(welcome(players), 0.0);
+        let mut out = Vec::new();
+        w.drawn_into(0.0, &mut out);
+        assert_eq!(out.len(), 20);
+        let (ptr, cap) = (out.as_ptr(), out.capacity());
+        for i in 0..20u16 {
+            let path = vec![tile(2 + i, 6), tile(2 + i, 7)];
+            let id = PlayerId(100 + u32::from(i));
+            w.apply(ServerMsg::Walk { id, path }, 10.0);
+        }
+        w.apply(ServerMsg::Left { id: PlayerId(100) }, 20.0);
+        for frame in 0..1000 {
+            let now = f64::from(frame) * 1000.0 / 60.0;
+            w.tick(now);
+            w.drawn_into(now, &mut out);
+            assert_eq!(out.as_ptr(), ptr, "frame {frame}: the same buffer");
+            assert_eq!(out.capacity(), cap, "frame {frame}: never grew");
+        }
+        assert_eq!(out.len(), 19, "the one who left is gone");
+        let first = &out[0];
+        let player = w.get(first.id).unwrap();
+        assert!(Rc::ptr_eq(&first.name, &player.name), "the name is shared");
+        // Sorted back to front, as before.
+        assert!(out.windows(2).all(|p| p[0].pos.y <= p[1].pos.y));
     }
 }

@@ -10,13 +10,18 @@
 //! order, redrawing only the animated objects. The characters
 //! (`render/sprite.rs`) stand with their feet on the middle of their tile,
 //! or sit on their seat; their names go on a layer above everything
-//! (`render/names.rs`). Until Task 10, the layer of life still moves on the
-//! old top-down grid: its water, markers and cloud shadows are laid on the
-//! ground through a transform, its creatures stand upright (`Upright`).
+//! (`render/names.rs`). The layer of life (`render/life.rs`) lives in the
+//! same world pixels: the moving water and the fish under the objects, the
+//! leaves, butterflies and birds over them, the trees' canopies swaying,
+//! and the night (`render/life/night.rs`) laid over everything with the
+//! halos of the lamps and windows. The click markers and the cloud shadows
+//! are drawn on a top-down grid laid flat on the ground by a transform.
 //!
-//! The layer of life (`render/life.rs`) always moves: birds, water and the
-//! night light. So a `requestAnimationFrame` loop runs as long as the tab is
-//! visible, and stops while it is hidden.
+//! The layer of life always moves, so a `requestAnimationFrame` loop runs
+//! as long as the tab is visible, and stops while it is hidden. Only what
+//! is in view is ticked and drawn, and the list of players drawn is one
+//! buffer refilled every frame (`World::drawn_into`), shared by the scene,
+//! the names and the minimap.
 //!
 //! It also turns browser input into moves: a click or tap on a tile (pointer
 //! events cover mouse and touch together), the arrows or WASD, a tap on a
@@ -51,12 +56,11 @@ use crate::render::cache::{
 use crate::render::camera::{Camera, pick_scale};
 use crate::render::depth::{self, Drawable, Footprint};
 use crate::render::iso::{self, Origin, Rect};
-use crate::render::life::night::{self, Lights};
-use crate::render::life::{self, Life, View};
+use crate::render::life::night::{self, Lights, SHADE};
+use crate::render::life::{self, Life};
 use crate::render::marker;
 use crate::render::minimap::{self, Minimap};
 use crate::render::names::{self, NameTag, PILL_H, PILL_RADIUS, Pill};
-use crate::render::paint::Paint;
 use crate::render::palette::Palette;
 use crate::render::props;
 use crate::render::solid::Pen;
@@ -79,9 +83,6 @@ const GROUND_BELOW_CORNER: i32 = iso::TILE_H / 2;
 /// viewer, and before it when it faces away, so the backrest is in front.
 /// They share a footprint, so only the tie key orders them.
 const SEATED_TIE: i32 = 64;
-/// The windows light up and the floor is redrawn once the night is this
-/// far in (see `Lights`).
-const LIT_FROM: f64 = 0.5;
 /// The door veil and its panel (HUD sheet, M1.5 Task 3): the veil's dark,
 /// the panel's fill and border, its two lines of text and the dot that
 /// marks the wait.
@@ -132,7 +133,7 @@ fn ground_point(pos: (f64, f64)) -> (i32, i32) {
 
 /// The world row of a player's sprite top, before the bob: the feet on the
 /// ground point, or the hips on the seat.
-fn sprite_top(player: &Drawn<'_>, ground_y: i32, map: &Map) -> i32 {
+fn sprite_top(player: &Drawn, ground_y: i32, map: &Map) -> i32 {
     match player.seat {
         Some(seat) if player.pose == Pose::Sit => {
             ground_y - props::seat_height(map, seat.at) - sprite::HIP_Y
@@ -146,7 +147,7 @@ fn sprite_top(player: &Drawn<'_>, ground_y: i32, map: &Map) -> i32 {
 // Book ch. 5 (structs): a small struct that borrows a `Drawn` (the `'a`
 // lifetime) and adds the world position its sprite is drawn at.
 struct Standing<'a> {
-    player: &'a Drawn<'a>,
+    player: &'a Drawn,
     /// The ground point under the player, in world pixels.
     ground: (i32, i32),
     /// The sprite's top-left corner, bob included, in world pixels.
@@ -154,7 +155,7 @@ struct Standing<'a> {
 }
 
 impl<'a> Standing<'a> {
-    fn new(player: &'a Drawn<'a>, map: &Map) -> Standing<'a> {
+    fn new(player: &'a Drawn, map: &Map) -> Standing<'a> {
         let ground = ground_point((player.pos.x, player.pos.y));
         let top = sprite_top(player, ground.1, map) + player.bob;
         Standing {
@@ -231,25 +232,6 @@ impl Drawable for Item<'_> {
     }
 }
 
-/// A `Paint` that stands the old top-down layer of life upright on the
-/// isometric ground: each rectangle keeps its size, and only its corner
-/// moves, from the top-down grid (32 px a tile) to the same point of the
-/// isometric world. A butterfly stays a butterfly, not a squashed diamond.
-struct Upright<'a, P: Paint> {
-    out: &'a mut P,
-}
-
-impl<P: Paint> Paint for Upright<'_, P> {
-    fn fill_rect(&mut self, x: i32, y: i32, w: i32, h: i32, color: crate::render::color::Rgba) {
-        let (wx, wy) = (ORIGIN.x + x - y, ORIGIN.y + (x + y).div_euclid(2));
-        self.out.fill_rect(wx, wy, w, h, color);
-    }
-
-    fn set_alpha(&mut self, alpha: f64) {
-        self.out.set_alpha(alpha);
-    }
-}
-
 /// The minimap's still picture for one map and size, drawn once.
 struct MiniBase {
     key: (&'static str, bool),
@@ -283,6 +265,11 @@ pub struct Scene {
     fresh: RefCell<Freshness>,
     mini: RefCell<Option<MiniBase>>,
     world: RefCell<World>,
+    /// A small canvas for laying objects back over a window halo, made
+    /// the first night it is needed.
+    scratch: RefCell<Option<(HtmlCanvasElement, CanvasRenderingContext2d)>>,
+    /// The players drawn this frame, refilled in place every frame.
+    drawn: RefCell<Vec<Drawn>>,
     sprites: RefCell<SpriteCache>,
     /// Whether a frame is already requested, so a burst of messages asks
     /// for only one.
@@ -424,7 +411,7 @@ impl Scene {
             map: Cell::new(map),
             map_id: Cell::new(id),
             forced_map,
-            life: RefCell::new(Life::new(map, life_seed())),
+            life: RefCell::new(Life::new(map, ORIGIN, life_seed())),
             life_sprites,
             clock: Cell::new(None),
             forced_hour: night::hour_override(&query),
@@ -436,6 +423,8 @@ impl Scene {
             fresh: RefCell::new(Freshness::default()),
             mini: RefCell::new(None),
             world: RefCell::new(World::new()),
+            drawn: RefCell::new(Vec::new()),
+            scratch: RefCell::new(None),
             frame_pending: Cell::new(false),
             camera: Cell::new(None),
             link: RefCell::new(None),
@@ -466,7 +455,7 @@ impl Scene {
         };
         self.map.set(map);
         self.map_id.set(id);
-        *self.life.borrow_mut() = Life::new(map, life_seed());
+        *self.life.borrow_mut() = Life::new(map, ORIGIN, life_seed());
         if let Some(room) = RoomKind::of_map(id) {
             self.set_room.set(room);
         }
@@ -933,8 +922,7 @@ impl Scene {
         self.camera.set(Some(cam));
 
         let lights = Lights::at(self.hour(now));
-        let lit = lights.windows >= LIT_FROM;
-        self.refresh_art(lit);
+        self.refresh_art(lights.lit);
         let art = self.art.borrow();
         let Some(art) = art.as_ref() else {
             return;
@@ -953,38 +941,25 @@ impl Scene {
         let (x, y) = art.floor_at;
         let _ = ctx.draw_image_with_html_canvas_element(&art.floor, x.into(), y.into());
 
-        // The moving water and the click markers lie on the ground: from
-        // here, one unit is one pixel of the old top-down grid, laid on the
-        // diamonds by the transform.
-        set_ground_transform(&ctx, &cam);
-        let view = ground_view(&cam);
+        let view = cam.view();
         // Indoors there is no sky: no birds, no cloud shadows, no water.
         let outdoors = !self.in_room();
         let mut life = self.life.borrow_mut();
         if outdoors {
-            life.tick(now, view);
-            life::draw_water(
-                &mut FramePaint::new(&ctx),
-                life.anchors(),
-                view,
-                now,
-                &self.palette,
-            );
+            life.tick(now, &view);
+            let mut out = FramePaint::new(&ctx);
+            life::draw_water(&mut out, life.anchors(), &view, now, &self.palette);
+            life::draw_low(&mut out, &life, &view, now, &self.palette);
         }
+        // The click markers lie on the ground: from here, one unit is one
+        // pixel of a top-down grid, laid on the diamonds by the transform.
+        set_ground_transform(&ctx, &cam);
         self.draw_markers(&mut ctx, &world, now);
         set_world_transform(&ctx, &cam);
-        if outdoors {
-            life::draw_low(
-                &mut Upright {
-                    out: &mut FramePaint::new(&ctx),
-                },
-                &life,
-                now,
-                &self.palette,
-            );
-        }
 
-        let players = world.drawn(now);
+        // The players of this frame, in the buffer kept from the last one.
+        let mut players = self.drawn.borrow_mut();
+        world.drawn_into(now, &mut players);
         // Book ch. 13 (iterators): `chain` joins the objects and the players
         // into one list for the depth sort.
         let items: Vec<Item<'_>> = art
@@ -993,33 +968,28 @@ impl Scene {
             .map(Item::Thing)
             .chain(players.iter().map(|p| Item::Player(Standing::new(p, map))))
             .collect();
-        let items = depth::cull(items, &cam.view());
+        // Only what reaches into the view is sorted and drawn, so the
+        // animated objects (fountain, smoke, swaying trees) off screen cost
+        // nothing.
+        let items = depth::cull(items, &view);
         let order = depth::sort(&items);
         self.draw_items(&ctx, art, &items, &order, now);
         ctx.set_global_alpha(1.0);
         if outdoors {
-            set_world_transform(&ctx, &cam);
-            life::draw_high(
-                &mut Upright {
-                    out: &mut FramePaint::new(&ctx),
-                },
-                &life,
-                now,
-                &self.palette,
-            );
+            life::draw_high(&mut FramePaint::new(&ctx), &life, &view, now, &self.palette);
             set_ground_transform(&ctx, &cam);
-            self.draw_clouds(&ctx, view, now);
+            self.draw_clouds(&ctx, ground_view(&cam), now);
         }
         if lights.any() {
             set_world_transform(&ctx, &cam);
-            self.draw_night(&ctx, art, &cam, lights, now);
+            self.draw_night(&ctx, art, &cam, lights, (&items, &order), now);
         }
         self.draw_names(&ctx, &players, &cam, dpr);
         ctx.set_global_alpha(1.0);
         if let Some(veil) = self.door.get().and_then(|trip| trip.veil(now)) {
             self.draw_veil(&ctx, veil, dpr, now);
         }
-        self.draw_minimap(map, &world, now);
+        self.draw_minimap(map, &world, &players, now);
     }
 
     /// The door veil over the whole scene (the HUD stays above it, in the
@@ -1127,8 +1097,18 @@ impl Scene {
                 Some(Item::Thing(p)) => {
                     ctx.set_global_alpha(1.0);
                     if let Some((picture, (x, y))) = art.picture(p) {
-                        let _ =
-                            ctx.draw_image_with_html_canvas_element(picture, x.into(), y.into());
+                        match p.sway {
+                            Some(cut) => {
+                                draw_swaying(ctx, picture, (x, y), cut, life::sway(now, p.at));
+                            }
+                            None => {
+                                let _ = ctx.draw_image_with_html_canvas_element(
+                                    picture,
+                                    x.into(),
+                                    y.into(),
+                                );
+                            }
+                        }
                     }
                     let Some(o) = objects.get(p.object) else {
                         continue;
@@ -1148,7 +1128,7 @@ impl Scene {
                     if p.pose != Pose::Sit {
                         sprite::draw_shadow(&mut FramePaint::new(ctx), st.ground, &pal);
                     }
-                    let key = SpriteKey::new(p.look, p.facing, p.pose, p.arm, p.blink, &pal);
+                    let key = SpriteKey::new(&p.look, p.facing, p.pose, p.arm, p.blink, &pal);
                     let Some(picture) = sprites.get(key) else {
                         continue;
                     };
@@ -1161,10 +1141,8 @@ impl Scene {
     }
 
     /// The cloud shadows drifting over the part of the map on screen.
-    fn draw_clouds(&self, ctx: &CanvasRenderingContext2d, view: View, now: f64) {
-        let art = |tiles: u16| i32::from(tiles) * TILE_PX;
-        let map = self.map.get();
-        let map_px = (art(map.width()), art(map.height()));
+    fn draw_clouds(&self, ctx: &CanvasRenderingContext2d, view: Rect, now: f64) {
+        let map_px = life::cloud_map(self.map.get());
         let (cw, ch) = (f64::from(life::CLOUD_SIZE.0), f64::from(life::CLOUD_SIZE.1));
         for (x, y) in life::clouds(now, map_px) {
             let seen = x < f64::from(view.x + view.w)
@@ -1178,33 +1156,157 @@ impl Scene {
         }
     }
 
-    /// The night: a dark blue tint over the scene, then the halos of the
-    /// lamps and of the lit windows (the panes themselves are lit in the
-    /// cached pictures), each a blit of a cached sprite.
+    /// The halos of the lit windows of the buildings in view, after the
+    /// night shade. Each halo is added (`lighter`), then the objects drawn
+    /// after its building that reach into it are laid over it again.
+    fn draw_window_halos(
+        &self,
+        ctx: &CanvasRenderingContext2d,
+        art: &SceneArt,
+        view: &Rect,
+        lights: Lights,
+        (items, order): (&[Item<'_>], &[usize]),
+        now: f64,
+    ) {
+        let r = life::WINDOW_HALO_R;
+        // Book ch. 13 (iterators): `enumerate` gives each item's place in
+        // the draw order; whatever comes later is in front of it.
+        for (k, &i) in order.iter().enumerate() {
+            let Some(Item::Thing(building)) = items.get(i) else {
+                continue;
+            };
+            for g in art.glows.get(building.windows.clone()).unwrap_or_default() {
+                let (x, y) = g.at;
+                // The part of the halo sprite that has any light in it.
+                let lit = Rect {
+                    x: x - r,
+                    y: y - life::WINDOW_HALO_UP,
+                    w: 2 * r,
+                    h: r + life::WINDOW_HALO_UP,
+                };
+                if !lit.intersects(view) {
+                    continue;
+                }
+                let _ = ctx.set_global_composite_operation("lighter");
+                ctx.set_global_alpha(lights.windows);
+                let _ = ctx.draw_image_with_html_canvas_element(
+                    &self.life_sprites.window_halo,
+                    f64::from(x - r),
+                    f64::from(y - r),
+                );
+                let _ = ctx.set_global_composite_operation("source-over");
+                ctx.set_global_alpha(1.0);
+                // Book ch. 13 (closures): `in_front` keeps what is drawn after
+                // the building and reaches into the halo, in draw order.
+                let in_front = order[k + 1..]
+                    .iter()
+                    .filter_map(|&j| items.get(j))
+                    .filter(|item| item.bounds().intersects(&lit));
+                self.cover_window(ctx, art, lit, in_front, lights, now);
+            }
+        }
+    }
+
+    /// Lays the objects and players `in_front` over the halo area `lit`
+    /// again, shaded for the night like the rest of the scene. They are
+    /// drawn into a small scratch canvas, shaded there (`source-atop`
+    /// shades only their own pixels), and that canvas is laid on the scene.
+    fn cover_window<'i, 'a: 'i>(
+        &self,
+        ctx: &CanvasRenderingContext2d,
+        art: &SceneArt,
+        lit: Rect,
+        in_front: impl Iterator<Item = &'i Item<'a>>,
+        lights: Lights,
+        now: f64,
+    ) {
+        let mut in_front = in_front.peekable();
+        if in_front.peek().is_none() {
+            return;
+        }
+        let mut scratch = self.scratch.borrow_mut();
+        if scratch.is_none() {
+            *scratch = offscreen(lit.w as u32, lit.h as u32);
+        }
+        let Some((canvas, sc)) = scratch.as_ref() else {
+            return;
+        };
+        let (w, h) = (f64::from(lit.w), f64::from(lit.h));
+        let _ = sc.set_transform(1.0, 0.0, 0.0, 1.0, 0.0, 0.0);
+        sc.clear_rect(0.0, 0.0, w, h);
+        let _ = sc.set_transform(1.0, 0.0, 0.0, 1.0, f64::from(-lit.x), f64::from(-lit.y));
+        let mut sprites = self.sprites.borrow_mut();
+        let pal = *sprites.palette();
+        for item in in_front {
+            match item {
+                Item::Thing(p) => {
+                    if let Some((picture, (x, y))) = art.picture(p) {
+                        match p.sway {
+                            Some(cut) => {
+                                draw_swaying(sc, picture, (x, y), cut, life::sway(now, p.at));
+                            }
+                            None => {
+                                let _ = sc.draw_image_with_html_canvas_element(
+                                    picture,
+                                    x.into(),
+                                    y.into(),
+                                );
+                            }
+                        }
+                    }
+                }
+                Item::Player(st) => {
+                    let p = st.player;
+                    let key = SpriteKey::new(&p.look, p.facing, p.pose, p.arm, p.blink, &pal);
+                    if let Some(picture) = sprites.get(key) {
+                        sc.set_global_alpha(p.alpha);
+                        let (x, y) = st.at;
+                        let _ = sc.draw_image_with_html_canvas_element(picture, x.into(), y.into());
+                        sc.set_global_alpha(1.0);
+                    }
+                }
+            }
+        }
+        let _ = sc.set_transform(1.0, 0.0, 0.0, 1.0, 0.0, 0.0);
+        let _ = sc.set_global_composite_operation("source-atop");
+        sc.set_global_alpha(lights.shade);
+        sc.set_fill_style_str(SHADE.css_hex().as_str());
+        sc.fill_rect(0.0, 0.0, w, h);
+        let _ = sc.set_global_composite_operation("source-over");
+        sc.set_global_alpha(1.0);
+        let _ = ctx.draw_image_with_html_canvas_element(canvas, lit.x.into(), lit.y.into());
+    }
+
+    /// The night: a dark blue shade laid over the scene, then the halos of
+    /// the lamps and of the lit windows (the panes themselves are lit in the
+    /// cached pictures), each a blit of a cached sprite in view. A window's
+    /// halo stops at the window's top (no light on its own roof), and
+    /// whatever stands in front of the window is laid over its halo again
+    /// (`cover_window`), so no halo shines on a nearer roof (board row 82).
     fn draw_night(
         &self,
         ctx: &CanvasRenderingContext2d,
         art: &SceneArt,
         cam: &Camera,
         lights: Lights,
+        drawn: (&[Item<'_>], &[usize]),
         now: f64,
     ) {
         let sprites = &self.life_sprites;
         let view = cam.view();
-        // `multiply` darkens each pixel by the tint's colour, so the scene
-        // goes darker and bluer but keeps its own colours.
-        ctx.set_global_alpha(lights.tint);
-        let _ = ctx.set_global_composite_operation("multiply");
-        ctx.set_fill_style_str(self.palette.life.night_tint.css_hex().as_str());
+        // The shade is laid over the scene (`source-over`, as in the
+        // reference), so a light colour dims towards a grey and keeps its
+        // warmth: cream walls do not turn blue (`night::shaded`).
+        ctx.set_global_alpha(lights.shade);
+        ctx.set_fill_style_str(SHADE.css_hex().as_str());
         ctx.fill_rect(view.x.into(), view.y.into(), view.w.into(), view.h.into());
+        if lights.windows > 0.0 {
+            self.draw_window_halos(ctx, art, &view, lights, drawn, now);
+        }
         // `lighter` adds the glow's light to what is under it.
         let _ = ctx.set_global_composite_operation("lighter");
-        for g in &art.glows {
-            let r = if g.lamp {
-                life::LAMP_HALO_R
-            } else {
-                life::WINDOW_HALO_R
-            };
+        let r = life::LAMP_HALO_R;
+        for g in art.glows.iter().filter(|g| g.lamp) {
             let (x, y) = g.at;
             let seen = Rect {
                 x: x - r,
@@ -1216,16 +1318,14 @@ impl Scene {
             if !seen {
                 continue;
             }
-            let (sprite, alpha) = if g.lamp {
-                // A slow, slight flicker, each lamp in its own phase.
-                let flicker = 0.9 + 0.1 * (now / 300.0 + f64::from(x)).sin();
-                (&sprites.lamp_halo, lights.lamps * flicker)
-            } else {
-                (&sprites.window_halo, lights.windows)
-            };
-            ctx.set_global_alpha(alpha);
-            let _ =
-                ctx.draw_image_with_html_canvas_element(sprite, f64::from(x - r), f64::from(y - r));
+            // A slow, slight flicker, each lamp in its own phase.
+            let flicker = 0.9 + 0.1 * (now / 300.0 + f64::from(x)).sin();
+            ctx.set_global_alpha(lights.lamps * flicker);
+            let _ = ctx.draw_image_with_html_canvas_element(
+                &sprites.lamp_halo,
+                f64::from(x - r),
+                f64::from(y - r),
+            );
         }
         let _ = ctx.set_global_composite_operation("source-over");
         ctx.set_global_alpha(1.0);
@@ -1268,7 +1368,7 @@ impl Scene {
     fn draw_names(
         &self,
         ctx: &CanvasRenderingContext2d,
-        players: &[Drawn<'_>],
+        players: &[Drawn],
         cam: &Camera,
         dpr: f64,
     ) {
@@ -1290,13 +1390,13 @@ impl Scene {
             .iter()
             .filter_map(|p| {
                 let (gx, gy) = ground_point((p.pos.x, p.pos.y));
-                let hair_top = sprite::hair_top(p.look);
+                let hair_top = sprite::hair_top(&p.look);
                 let x = css(gx - cam.x);
                 let head_top = css(sprite_top(p, gy, map) + hair_top - cam.y);
                 let on_screen =
                     (-30..=view_w + 30).contains(&x) && (-40..=view_h + 10).contains(&head_top);
                 let tag = NameTag {
-                    text: p.name,
+                    text: &p.name,
                     x,
                     head_top,
                     ground: css(gy - cam.y),
@@ -1357,7 +1457,7 @@ impl Scene {
 
     /// Paints the minimap: its still picture (drawn once per map and
     /// size) and the dots of the players. Nothing while it is collapsed.
-    fn draw_minimap(&self, map: &Map, world: &World, now: f64) {
+    fn draw_minimap(&self, map: &Map, world: &World, players: &[Drawn], now: f64) {
         // A collapsed minimap hides its canvas (`display: none`), which then
         // has no width.
         if self.minimap.client_width() == 0 {
@@ -1396,7 +1496,6 @@ impl Scene {
             return;
         }
         let you = world.you();
-        let players = world.drawn(now);
         let others = players
             .iter()
             .filter(|p| Some(p.id) != you)
@@ -1427,7 +1526,7 @@ fn set_ground_transform(ctx: &CanvasRenderingContext2d, cam: &Camera) {
 /// pixels, around the screen's corners taken back through the ground
 /// transform (`u = y + x / 2`, `v = y − x / 2`). The layer of life culls
 /// its particles with it.
-fn ground_view(cam: &Camera) -> View {
+fn ground_view(cam: &Camera) -> Rect {
     let o = cam.origin();
     let (x0, y0) = (cam.x - o.x, cam.y - o.y);
     let (x1, y1) = (x0 + cam.w, y0 + cam.h);
@@ -1435,11 +1534,50 @@ fn ground_view(cam: &Camera) -> View {
     let u1 = y1 + x1.div_euclid(2) + 1;
     let v0 = y0 - x1.div_euclid(2) - 1;
     let v1 = y1 - x0.div_euclid(2) + 1;
-    View {
+    Rect {
         x: u0,
         y: v0,
         w: u1 - u0,
         h: v1 - v0,
+    }
+}
+
+/// A tree's cached picture blitted in two slices: the trunk below row
+/// `cut` where it stands, the canopy above it moved `dx` pixels by the
+/// wind.
+fn draw_swaying(
+    ctx: &CanvasRenderingContext2d,
+    picture: &HtmlCanvasElement,
+    (x, y): (i32, i32),
+    cut: i32,
+    dx: i32,
+) {
+    let (w, h) = (f64::from(picture.width()), f64::from(picture.height()));
+    let cut = f64::from(cut).clamp(0.0, h);
+    let (x, y) = (f64::from(x), f64::from(y));
+    let _ = ctx.draw_image_with_html_canvas_element_and_sw_and_sh_and_dx_and_dy_and_dw_and_dh(
+        picture,
+        0.0,
+        0.0,
+        w,
+        cut,
+        x + f64::from(dx),
+        y,
+        w,
+        cut,
+    );
+    if cut < h {
+        let _ = ctx.draw_image_with_html_canvas_element_and_sw_and_sh_and_dx_and_dy_and_dw_and_dh(
+            picture,
+            0.0,
+            cut,
+            w,
+            h - cut,
+            x,
+            y + cut,
+            w,
+            h - cut,
+        );
     }
 }
 
