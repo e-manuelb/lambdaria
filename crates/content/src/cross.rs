@@ -10,11 +10,12 @@ use std::path::{Path, PathBuf};
 
 use lambdaria_shared::content::Lang;
 
-use crate::baseline::LengthBaseline;
+use crate::baseline::{GAPS_BASELINE, GapsBaseline, LengthBaseline};
 use crate::check::{
     CHAPTER_WORDS, EXTRA_CHAPTER_WORDS, I18nStatus, NOTE_WORDS, Report, missing_en,
 };
-use crate::error::ErrorKind;
+use crate::error::{ContentError, ErrorKind};
+use crate::gaps::{self, Gap};
 use crate::lesson::{
     self, Bar, Chapter, ChapterMeta, ContentTree, FileRole, FlowStep, Island, Master, MetaRole,
     PanelContent, track_for_lang,
@@ -24,8 +25,34 @@ use crate::quiz::{
     Source, Tag,
 };
 
-/// Loads both trees, `content/i18n.toml` and the quiz repository's length
-/// baseline, and runs the cross check. Load errors come back as the
+/// The known findings that `check-quiz` skips, from the quiz repository's
+/// `checks/` folder (ADR 017).
+#[derive(Debug, Default)]
+pub struct Baselines {
+    pub length: LengthBaseline,
+    pub gaps: GapsBaseline,
+}
+
+impl Baselines {
+    /// Loads both baseline files; a missing file is an empty baseline. A
+    /// file that cannot be read gives its errors, and an empty baseline.
+    pub fn load(quiz_dir: &Path, report: &mut Report) -> Baselines {
+        // Book ch. 9 (error handling): `unwrap_or_else` turns an `Err` into
+        // a value with a closure; here the closure keeps the errors.
+        let length = LengthBaseline::load(quiz_dir).unwrap_or_else(|errors| {
+            report.errors.extend(errors);
+            LengthBaseline::default()
+        });
+        let gaps = GapsBaseline::load(quiz_dir).unwrap_or_else(|errors| {
+            report.errors.extend(errors);
+            GapsBaseline::default()
+        });
+        Baselines { length, gaps }
+    }
+}
+
+/// Loads both trees, `content/i18n.toml` and the quiz repository's
+/// baselines, and runs the cross check. Load errors come back as the
 /// report's errors.
 pub fn run(content_dir: &Path, quiz_dir: &Path) -> Report {
     let mut report = Report::default();
@@ -36,50 +63,83 @@ pub fn run(content_dir: &Path, quiz_dir: &Path) -> Report {
             I18nStatus::default()
         }
     };
-    let baseline = match LengthBaseline::load(quiz_dir) {
-        Ok(baseline) => baseline,
-        Err(errors) => {
-            report.errors.extend(errors);
-            LengthBaseline::default()
-        }
-    };
-    match (lesson::load_tree(content_dir), quiz::load_tree(quiz_dir)) {
-        (Ok(content), Ok(quiz)) => {
-            let checked = check_with_baseline(&content, &quiz, &i18n, &baseline);
+    let baselines = Baselines::load(quiz_dir, &mut report);
+    match load_trees(content_dir, quiz_dir) {
+        Ok((content, quiz)) => {
+            let checked = check_with_baselines(&content, &quiz, &i18n, &baselines);
             report.errors.extend(checked.errors);
             report.warnings.extend(checked.warnings);
         }
-        (content, quiz) => {
-            // Book ch. 6.3 (`if let`): `if let Err(..)` takes the error list
-            // out of whichever `Result` failed, and ignores an `Ok`.
-            if let Err(errors) = content {
-                report.errors.extend(errors);
-            }
-            if let Err(errors) = quiz {
-                report.errors.extend(errors);
-            }
-        }
+        Err(errors) => report.errors.extend(errors),
     }
     report
 }
 
-/// Runs every cross-repository check, with no length baseline.
-pub fn check(content: &ContentTree, quiz: &QuizTree, i18n: &I18nStatus) -> Report {
-    check_with_baseline(content, quiz, i18n, &LengthBaseline::default())
+/// Loads both trees, or gives the load errors of either.
+fn load_trees(
+    content_dir: &Path,
+    quiz_dir: &Path,
+) -> Result<(ContentTree, QuizTree), Vec<ContentError>> {
+    match (lesson::load_tree(content_dir), quiz::load_tree(quiz_dir)) {
+        (Ok(content), Ok(quiz)) => Ok((content, quiz)),
+        (content, quiz) => {
+            // Book ch. 6.3 (`if let`): `if let Err(..)` takes the error list
+            // out of whichever `Result` failed, and ignores an `Ok`.
+            let mut errors = Vec::new();
+            if let Err(found) = content {
+                errors.extend(found);
+            }
+            if let Err(found) = quiz {
+                errors.extend(found);
+            }
+            Err(errors)
+        }
+    }
 }
 
-/// Runs every cross-repository check. A length finding that `baseline`
-/// records is not reported; a baseline entry that hides nothing is.
-pub fn check_with_baseline(
+/// `check-quiz --write-baseline`: loads both trees, finds every gap and
+/// writes them all to `<quiz_dir>/checks/gaps-baseline.toml`, replacing
+/// the file. Returns the gaps written. The length baseline is not touched:
+/// each of its entries carries a reason written by hand.
+pub fn write_gaps_baseline(
+    content_dir: &Path,
+    quiz_dir: &Path,
+) -> Result<Vec<Gap>, Vec<ContentError>> {
+    let (content, quiz) = load_trees(content_dir, quiz_dir)?;
+    let found = gaps::find(&content, &quiz);
+    let path = quiz_dir.join(GAPS_BASELINE);
+    let io_error = |err: std::io::Error| {
+        vec![ContentError::new(
+            &path,
+            None,
+            ErrorKind::Io(err.to_string()),
+        )]
+    };
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(io_error)?;
+    }
+    std::fs::write(&path, GapsBaseline::render(&found)).map_err(io_error)?;
+    Ok(found)
+}
+
+/// Runs every cross-repository check, with no baselines.
+pub fn check(content: &ContentTree, quiz: &QuizTree, i18n: &I18nStatus) -> Report {
+    check_with_baselines(content, quiz, i18n, &Baselines::default())
+}
+
+/// Runs every cross-repository check. A length or gap finding that
+/// `baselines` records is not reported; a baseline entry that hides
+/// nothing is.
+pub fn check_with_baselines(
     content: &ContentTree,
     quiz: &QuizTree,
     i18n: &I18nStatus,
-    baseline: &LengthBaseline,
+    baselines: &Baselines,
 ) -> Report {
     let mut report = Report::default();
     let index = Index::new(content);
     let mut lengths = Lengths {
-        baseline,
+        baseline: &baselines.length,
         used: BTreeSet::new(),
     };
 
@@ -117,7 +177,8 @@ pub fn check_with_baseline(
         }
     }
 
-    baseline.report_stale(&lengths.used, &mut report);
+    baselines.length.report_stale(&lengths.used, &mut report);
+    check_gaps(content, quiz, &baselines.gaps, &mut report);
 
     for boss in &quiz.bosses {
         check_boss(boss, &index, i18n, &mut report);
@@ -854,6 +915,40 @@ fn panels_words(panels: &[QuizPanel]) -> usize {
             )
         })
         .sum()
+}
+
+// ---------------------------------------------------------------------------
+// Gaps: only ask what was taught before
+// ---------------------------------------------------------------------------
+
+/// Reports every gap (`gaps.rs`) that the baseline does not record, at the
+/// question's, trap's or incident's table in its language file, and every
+/// baseline entry that hid nothing.
+fn check_gaps(
+    content: &ContentTree,
+    quiz: &QuizTree,
+    baseline: &GapsBaseline,
+    report: &mut Report,
+) {
+    let mut used = BTreeSet::new();
+    for gap in gaps::find(content, quiz) {
+        // Book ch. 6.3 (`if let`): only the `Some` case needs a name; the
+        // `None` case is a new finding.
+        if let Some(entry) = baseline.covers(&gap) {
+            used.insert(entry);
+        } else {
+            report.error(
+                gap.path,
+                gap.line,
+                ErrorKind::Gap {
+                    check: gap.check,
+                    id: gap.id,
+                    term: gap.term,
+                },
+            );
+        }
+    }
+    baseline.report_stale(&used, report);
 }
 
 // ---------------------------------------------------------------------------

@@ -20,3 +20,8 @@ toml = { version = "1", default-features = false, features = ["std", "serde", "p
 # and `en.md`, with byte offsets for line numbers. Default features off: the
 # HTML renderer is not needed.
 pulldown-cmark = { version = "0.13", default-features = false }
+# Regular expressions: the gap checks (`gaps.rs`) port the two Atlas
+# scripts' regexes as they are written. Already in Cargo.lock through the
+# client's dependencies, so nothing new is downloaded; this crate never goes
+# into the WebAssembly build.
+regex = "1"

@@ -918,6 +918,7 @@ version = "0.1.0"
 dependencies = [
  "lambdaria-shared",
  "pulldown-cmark",
+ "regex",
  "serde",
  "serde_json",
  "toml",

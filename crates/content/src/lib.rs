@@ -9,6 +9,7 @@ pub mod baseline;
 pub mod check;
 pub mod cross;
 pub mod error;
+pub mod gaps;
 pub mod lesson;
 pub mod pair;
 pub mod quiz;
