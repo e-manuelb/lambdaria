@@ -62,7 +62,7 @@ pub fn draw_refused<P: Paint>(out: &mut P, (x, y): (i32, i32), age_ms: f64, pal:
     let shake = SHAKE.get(step).copied().unwrap_or(0);
     let cx = x + TILE_PX / 2 + shake;
     let cy = y + TILE_PX / 2;
-    for (d, color) in [(1, pal.ink), (0, pal.region.accent)] {
+    for (d, color) in [(1, pal.ink), (0, pal.accent)] {
         // Two diagonals of 2 × 2 squares.
         for i in -CROSS_HALF..CROSS_HALF {
             out.fill_rect(cx + i + d, cy + i + d, 2, 2, color);
@@ -100,6 +100,6 @@ mod tests {
         let mut rec = Recorder::default();
         draw_refused(&mut rec, (0, 0), 50.0, &pal);
         assert!(inside_tile(&rec, 0));
-        assert!(rec.rects.iter().any(|r| r.color == pal.region.accent));
+        assert!(rec.rects.iter().any(|r| r.color == pal.accent));
     }
 }

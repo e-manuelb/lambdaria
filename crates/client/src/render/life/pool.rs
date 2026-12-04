@@ -48,7 +48,6 @@ impl Rng {
 /// What a particle is; each kind moves and looks its own way.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
-    Smoke,
     Butterfly,
     Leaf,
     Fish,

@@ -7,3 +7,10 @@ status-must-reload = O jogo foi atualizado. Recarregue a página.
 # Rooms. The server sends the key and the number $n.
 room-plaza = Praça { $n }
 room-study = Sala de estudo { $n }
+
+# The minimap in the corner: its title in each room, and the label of its
+# button (what a tap does).
+minimap-plaza = Praça Lambda
+minimap-study-room = Academia Rust
+minimap-show = Mostrar mapa
+minimap-hide = Esconder mapa

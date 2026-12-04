@@ -60,9 +60,11 @@ objects must block tiles in the same pathfinding grid both sides use.
 - **Rule:** the map says what is where and what blocks; colours, shapes and
   labels (building names are Fluent keys, not part of the object) belong to
   the client.
-- Until the client draws objects, `render/stand_in.rs` shows each footprint
-  with the nearest M1 tile (roof, wall, door, tree, lamp, bench, board), and
-  the M1 tile types other than floors stay in `Tile` for that.
+- Until the client drew objects, `render/stand_in.rs` showed each footprint
+  with the nearest M1 tile. Since M1.5 Task 7 the client draws every object
+  itself (`render/solid.rs`, `render/props.rs`) and the stand-ins are gone;
+  the M1 tile types other than floors are still in `Tile`, unused by the
+  maps and by the client.
 - The room's rule tests in `crates/server/src/room.rs` run on the M1 plaza
   kept as a fixture (`crates/server/tests/fixtures/m1-plaza.map`); the
   WebSocket tests in `crates/server/tests/plaza.rs` run on the real plaza.

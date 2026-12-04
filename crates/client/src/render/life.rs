@@ -1,7 +1,11 @@
-//! The layer of life (spec 11): chimney smoke, butterflies, falling leaves,
+//! The layer of life (spec 11): butterflies, falling leaves,
 //! a jumping fish, birds with their shadows, cloud shadows, moving water,
 //! and the night. The Rust port of `vida(...)` and the water of `D.agua` in
 //! `docs/superpowers/specs/assets/cena-32x32.html`, at 32 px.
+//!
+//! Since M1.5 Task 7 the chimney smoke and the lit windows belong to the
+//! isometric buildings (`solid.rs`), so a puff is never drawn flat on the
+//! ground; the rest still moves on the old top-down grid until Task 10.
 //!
 //! Nothing here touches the browser. `Life` decides what lives where and
 //! when; the `draw_*` functions paint it on any `Paint`. `scene.rs` calls
@@ -18,14 +22,14 @@ pub mod pool;
 
 use std::f64::consts::{PI, TAU};
 
-use lambdaria_shared::map::{Map, Tile, TilePos};
+use lambdaria_shared::map::{Map, ObjectKind, Tile, TilePos};
 
 use self::night::fade_in_out;
 use self::pool::{Kind, Particle, Pool, Rng};
 use super::color::Rgba;
 use super::paint::Paint;
 use super::palette::Palette;
-use super::tiles::{self, TILE_PX, hash01};
+use super::tiles::{TILE_PX, hash01};
 
 /// The part of the map on screen, in art pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,11 +72,8 @@ impl Water {
 /// from the map; each frame only reads them.
 #[derive(Debug, Clone, Default)]
 pub struct Anchors {
-    pub chimneys: Vec<(i32, i32)>,
     pub flowers: Vec<(i32, i32)>,
     pub trees: Vec<(i32, i32)>,
-    pub lamps: Vec<(i32, i32)>,
-    pub windows: Vec<(i32, i32)>,
     pub water: Vec<Water>,
 }
 
@@ -91,8 +92,6 @@ impl Anchors {
                 };
                 match map.tile(pos) {
                     Some(Tile::Flowers) => a.flowers.push(at),
-                    Some(Tile::Tree) => a.trees.push(at),
-                    Some(Tile::Lamp) => a.lamps.push(at),
                     Some(Tile::Water) => a.water.push(Water {
                         tile: at,
                         up: land(near(0, -1)),
@@ -102,12 +101,15 @@ impl Anchors {
                     }),
                     _ => {}
                 }
-                if tiles::has_chimney(map, pos) {
-                    a.chimneys.push(at);
-                }
-                if tiles::key_at(map, pos).is_some_and(|k| k.window) {
-                    a.windows.push(at);
-                }
+            }
+        }
+        // Butterflies come from the flower beds, leaves from the trees.
+        for o in map.objects() {
+            let at = (i32::from(o.origin.x), i32::from(o.origin.y));
+            match o.kind {
+                ObjectKind::FlowerBed => a.flowers.push(at),
+                ObjectKind::Tree => a.trees.push(at),
+                _ => {}
             }
         }
         a
@@ -115,7 +117,7 @@ impl Anchors {
 }
 
 /// How often each kind spawns and how many of it may live at once. The
-/// quotas add up to 34, under the pool's 40.
+/// quotas add up to 16, under the pool's 40.
 struct Rule {
     kind: Kind,
     quota: usize,
@@ -124,13 +126,7 @@ struct Rule {
     every_ms: (f64, f64),
 }
 
-const RULES: [Rule; 5] = [
-    // A puff from every chimney on screen each time: about six per chimney.
-    Rule {
-        kind: Kind::Smoke,
-        quota: 18,
-        every_ms: (400.0, 470.0),
-    },
+const RULES: [Rule; 4] = [
     Rule {
         kind: Kind::Butterfly,
         quota: 5,
@@ -204,31 +200,9 @@ impl Life {
                 continue;
             }
             self.next_ms[i] = now + self.rng.range(rule.every_ms.0, rule.every_ms.1);
-            if rule.kind == Kind::Smoke {
-                self.spawn_smoke(now, view, rule.quota);
-            } else if self.pool.count(rule.kind) < rule.quota {
+            if self.pool.count(rule.kind) < rule.quota {
                 self.spawn_one(rule.kind, now, view);
             }
-        }
-    }
-
-    /// One puff from each chimney on screen.
-    fn spawn_smoke(&mut self, now: f64, view: View, quota: usize) {
-        for i in 0..self.anchors.chimneys.len() {
-            let (tx, ty) = self.anchors.chimneys[i];
-            if !view.sees_tile((tx, ty - 2), SPAWN_MARGIN) || self.pool.count(Kind::Smoke) >= quota
-            {
-                continue;
-            }
-            let p = Particle {
-                kind: Kind::Smoke,
-                x: f64::from(tx * TILE_PX),
-                y: f64::from(ty * TILE_PX),
-                born_ms: now,
-                life_ms: self.rng.range(2400.0, 2800.0),
-                var: self.rng.unit(),
-            };
-            self.pool.spawn(p);
         }
     }
 
@@ -263,7 +237,6 @@ impl Life {
                 self.pool.spawn(p);
                 return;
             }
-            Kind::Smoke => return,
         };
         if let Some((tx, ty)) = tile {
             let p = Particle {
@@ -349,7 +322,6 @@ pub fn draw_low<P: Paint>(out: &mut P, life: &Life, now: f64, pal: &Palette) {
                 let (sx, sy) = (x + 12.0, y + 56.0);
                 rect(out, sx - 6.0, sy, 12.0, 2.0, c.bird_shadow);
             }
-            Kind::Smoke => {}
         }
     }
     out.set_alpha(1.0);
@@ -364,30 +336,15 @@ fn bird(p: &Particle, now: f64) -> (f64, f64, bool) {
 }
 
 /// The particles above everything on the ground, drawn over the players:
-/// chimney smoke and the birds.
+/// the birds.
 pub fn draw_high<P: Paint>(out: &mut P, life: &Life, now: f64, pal: &Palette) {
-    for p in life.particles() {
-        let a = p.age(now);
-        match p.kind {
-            Kind::Smoke => {
-                // Rises from the chimney top, drifts right as it goes, grows
-                // and thins out.
-                out.set_alpha(0.55 * (1.0 - a) * fade_in_out(a, 0.08, 0.0));
-                let x = p.x + 22.0 + (a * 6.0 + p.var * TAU).sin() * 6.0 + a * 12.0;
-                let y = p.y - 12.0 - a * 52.0;
-                let r = 3.0 + a * 7.0;
-                rect(out, x - r, y - r, 2.0 * r, 2.0 * r, pal.life.smoke);
-            }
-            Kind::Bird => {
-                out.set_alpha(1.0);
-                let (x, y, up) = bird(p, now);
-                let lift = if up { 2.0 } else { 0.0 };
-                rect(out, x - 6.0, y - lift, 4.0, 2.0, pal.ink);
-                rect(out, x - 2.0, y, 4.0, 2.0, pal.ink);
-                rect(out, x + 2.0, y - lift, 4.0, 2.0, pal.ink);
-            }
-            _ => {}
-        }
+    out.set_alpha(1.0);
+    for p in life.particles().filter(|p| p.kind == Kind::Bird) {
+        let (x, y, up) = bird(p, now);
+        let lift = if up { 2.0 } else { 0.0 };
+        rect(out, x - 6.0, y - lift, 4.0, 2.0, pal.ink);
+        rect(out, x - 2.0, y, 4.0, 2.0, pal.ink);
+        rect(out, x + 2.0, y - lift, 4.0, 2.0, pal.ink);
     }
     out.set_alpha(1.0);
 }
@@ -396,7 +353,7 @@ pub fn draw_high<P: Paint>(out: &mut P, life: &Life, now: f64, pal: &Palette) {
 /// the shore foam breathing in and out, and the odd sparkle. The still
 /// water and its dark rim are in the cached tiles.
 pub fn draw_water<P: Paint>(out: &mut P, anchors: &Anchors, view: View, now: f64, pal: &Palette) {
-    let a = pal.region.water;
+    let a = pal.floor.water[0];
     let (light, dark, foam) = (a.shade(0.24), a.shade(-0.12), a.shade(0.62));
     // Everything below is in the 16-pixel grid of the reference: one unit
     // is two art pixels.
@@ -528,8 +485,6 @@ pub fn clouds(now: f64, (map_w, map_h): (i32, i32)) -> [(f64, f64); CLOUDS] {
 
 /// The lamp halo's radius, in art pixels. Its sprite is twice that across.
 pub const LAMP_HALO_R: i32 = 40;
-/// The centre of a lamp's glass inside its tile.
-pub const LAMP_GLASS: (i32, i32) = (16, 11);
 
 /// The night halo around a lamp, for the sprite cache.
 pub fn draw_lamp_halo<P: Paint>(out: &mut P, pal: &Palette) {
@@ -544,8 +499,6 @@ pub fn draw_lamp_halo<P: Paint>(out: &mut P, pal: &Palette) {
 
 /// The halo around a lit window, in its own sprite.
 pub const WINDOW_HALO_R: i32 = 22;
-/// The centre of a window's glass inside its wall tile.
-pub const WINDOW_GLASS: (i32, i32) = (16, 14);
 
 pub fn draw_window_halo<P: Paint>(out: &mut P, pal: &Palette) {
     glow(
@@ -557,28 +510,14 @@ pub fn draw_window_halo<P: Paint>(out: &mut P, pal: &Palette) {
     );
 }
 
-/// The four panes of a window, lit warm from inside, at their place in a
-/// 32 × 32 wall tile (the glass of `tiles.rs`, between its frame bars).
-pub fn draw_window_panes<P: Paint>(out: &mut P, pal: &Palette) {
-    let (lit, core) = (pal.life.window_lit, pal.life.window_lit_core);
-    for (x, y, w, h) in [(8, 8, 6, 4), (16, 8, 8, 4), (8, 14, 6, 6), (16, 14, 8, 6)] {
-        out.fill_rect(x, y, w, h, lit);
-    }
-    // Brighter low in the room, where the lamp inside would be.
-    out.fill_rect(10, 16, 4, 4, core);
-    out.fill_rect(16, 16, 6, 4, core);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::render::paint::Recorder;
-    use crate::render::stand_in::display_map;
     use lambdaria_shared::map::{Map, plaza};
 
-    /// The plaza as drawn: objects shown as M1 tiles (see `scene.rs`).
     fn shown() -> Map {
-        display_map(plaza())
+        plaza().clone()
     }
 
     /// The whole plaza on screen, so every anchor can spawn.
@@ -633,13 +572,7 @@ mod tests {
             t += 1000.0 / 60.0;
         }
         assert_eq!(life.pool().capacity(), cap, "the pool never grew");
-        for kind in [
-            Kind::Smoke,
-            Kind::Butterfly,
-            Kind::Leaf,
-            Kind::Fish,
-            Kind::Bird,
-        ] {
+        for kind in [Kind::Butterfly, Kind::Leaf, Kind::Fish, Kind::Bird] {
             assert!(seen.contains(&kind), "{kind:?}");
         }
     }
@@ -666,11 +599,8 @@ mod tests {
     #[test]
     fn plaza_has_anchors_for_life() {
         let a = Anchors::new(&shown());
-        assert_eq!(a.chimneys.len(), 7, "one per building");
-        assert!(!a.flowers.is_empty());
+        assert!(!a.flowers.is_empty(), "the flower beds");
         assert!(!a.trees.is_empty());
-        assert!(!a.lamps.is_empty());
-        assert!(!a.windows.is_empty());
         assert!(a.water.iter().any(|w| w.up), "a shore");
         assert!(a.water.iter().any(|w| !w.shore()), "open water");
     }

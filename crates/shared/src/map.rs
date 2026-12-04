@@ -31,9 +31,9 @@ pub struct TilePos {
 /// What a tile is. Drawing (colours, detail) is the client's job; the map
 /// only says what is where.
 ///
-/// The maps only use floors (`Grass` to `Sand`). The other tiles are the
-/// looks of the M1 top-down renderer: the client still uses them to show
-/// objects until it draws objects itself (ADR 019).
+/// The maps only use floors (`Grass` to `Sand`, and `Soil`). The other
+/// tiles are the looks of the M1 top-down renderer, which the isometric
+/// client no longer draws; objects took their place (ADR 019).
 // Book ch. 6 (enums): each kind of tile is one variant, and every `match` on
 // a `Tile` must handle all of them, so adding a variant makes the compiler
 // point at every place that needs updating.
@@ -47,6 +47,8 @@ pub enum Tile {
     /// Wooden planks: the dock, and the study room's floor.
     Planks,
     Sand,
+    /// Field soil with furrows (spec 11), for the fields of later regions.
+    Soil,
     Wall,
     Roof,
     Door,
@@ -63,9 +65,13 @@ impl Tile {
     pub fn walkable(&self) -> bool {
         // Book ch. 6 (match): `|` joins several patterns into one arm.
         match self {
-            Tile::Grass | Tile::Flowers | Tile::Path | Tile::Cobble | Tile::Planks | Tile::Sand => {
-                true
-            }
+            Tile::Grass
+            | Tile::Flowers
+            | Tile::Path
+            | Tile::Cobble
+            | Tile::Planks
+            | Tile::Sand
+            | Tile::Soil => true,
             Tile::Water
             | Tile::Wall
             | Tile::Roof
@@ -88,6 +94,7 @@ impl Tile {
             "water" => Tile::Water,
             "planks" => Tile::Planks,
             "sand" => Tile::Sand,
+            "soil" => Tile::Soil,
             "wall" => Tile::Wall,
             "roof" => Tile::Roof,
             "door" => Tile::Door,

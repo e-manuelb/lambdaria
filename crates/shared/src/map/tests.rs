@@ -145,6 +145,7 @@ fn walkable_table() {
         (Tile::Cobble, true),
         (Tile::Planks, true),
         (Tile::Sand, true),
+        (Tile::Soil, true),
         (Tile::Water, false),
         (Tile::Wall, false),
         (Tile::Roof, false),
@@ -168,6 +169,7 @@ fn walkable_table() {
             | Tile::Cobble
             | Tile::Planks
             | Tile::Sand
+            | Tile::Soil
             | Tile::Water
             | Tile::Wall
             | Tile::Roof

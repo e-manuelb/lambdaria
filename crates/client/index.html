@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <!-- Trunk builds the Rust crate here; `wasm-opt -Oz` shrinks the .wasm. -->
     <link data-trunk rel="rust" data-wasm-opt="z" />
-    <!-- Copied into dist/ as they are: the favicon (the grass tile, written
+    <!-- Copied into dist/ as they are: the favicon (a grass tile, written
          from the same code as the canvas; see src/scene.rs), the Worker's
          response headers and the list of files Wrangler must not upload. -->
     <link data-trunk rel="copy-file" href="favicon.svg" />
@@ -24,9 +24,9 @@
         /* No pull-to-refresh or scroll chaining while playing. */
         overscroll-behavior: none;
       }
-      /* The canvas fills the window; src/scene.rs sizes its pixels to the
-         device and scales the art by a whole number. */
-      canvas {
+      /* The game canvas fills the window; src/scene.rs sizes its pixels
+         to the device, so the art is drawn at 1:1. */
+      canvas.game {
         position: fixed;
         inset: 0;
         width: 100%;
@@ -56,6 +56,62 @@
       .status {
         margin: 0;
         font-size: 13px;
+      }
+      /* The minimap (HUD sheet of M1.5 Task 3): a button in the top-right
+         corner, 12 px from the edges and the safe area; collapsed, a 44 px
+         button with a map icon. */
+      .mini {
+        position: fixed;
+        top: calc(12px + env(safe-area-inset-top, 0px));
+        right: calc(12px + env(safe-area-inset-right, 0px));
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        margin: 0;
+        padding: 6px 6px 4px;
+        line-height: 1;
+        cursor: pointer;
+        font: inherit;
+        color: #f4efe4;
+        background: rgba(20, 16, 28, 0.78);
+        border: 2px solid #3a3346;
+        border-radius: 12px;
+        -webkit-tap-highlight-color: transparent;
+      }
+      .mini canvas {
+        display: block;
+        image-rendering: pixelated;
+      }
+      .mini .mt {
+        display: block;
+        margin-top: 3px;
+        font: 600 12px/16px system-ui, -apple-system, "Segoe UI", sans-serif;
+        white-space: nowrap;
+      }
+      .mini .mi {
+        display: none;
+        width: 24px;
+        height: 24px;
+      }
+      .mini.collapsed {
+        width: 44px;
+        height: 44px;
+        padding: 0;
+        justify-content: center;
+      }
+      .mini.collapsed canvas,
+      .mini.collapsed .mt {
+        display: none;
+      }
+      .mini.collapsed .mi {
+        display: block;
+      }
+      .mini:focus {
+        outline: none;
+      }
+      .mini:focus-visible {
+        outline: 3px solid #ffd75e;
+        outline-offset: 2px;
       }
     </style>
   </head>
