@@ -603,12 +603,9 @@ mod tests {
         let max_len = usize::from(map.width()) * usize::from(map.height());
 
         let path = find_path(map, a, b, max_len).expect("plaza is connected");
-        assert_eq!(path.last(), Some(&b));
-        let mut at = a;
-        for &next in &path {
-            assert!(is_valid_step(map, at, next), "{at:?} -> {next:?}");
-            at = next;
-        }
+        // Valid: ends at `b`, and every step is legal.
+        assert_walk(map, a, b, &path);
+        // Stable: the same search finds the same path every time.
         for _ in 0..10 {
             assert_eq!(find_path(map, a, b, max_len).as_ref(), Some(&path));
         }

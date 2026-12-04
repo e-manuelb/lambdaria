@@ -770,9 +770,9 @@ async fn gesture_rate_limited() {
     assert_eq!(next_msg(&mut b.client).await, waved);
 
     // A burst of 20 dances: only what the gesture limit allows gets
-    // through. A key step after them still passes (moves have their own
-    // limit), and marks the end of the burst for `b`.
-    for _ in 0..20 {
+    // through.
+    const BURST: usize = 20;
+    for _ in 0..BURST {
         send_msg(
             &mut a,
             ClientMsg::Gesture {
@@ -781,6 +781,13 @@ async fn gesture_rate_limited() {
         )
         .await;
     }
+    // Then a key step marks the end of the burst for `b`: the room handles
+    // `a`'s messages in order, so every dance it let through reaches `b`
+    // before this step's `Walk`. The burst has been judged by now; waiting
+    // 1.1 s refills every bucket, so the step passes even if the gesture
+    // limit is broken in a way that spends the move limit too. A broken
+    // limit then shows up in the count below, not as a missing `Walk`.
+    tokio::time::sleep(Duration::from_millis(1_100)).await;
     let to = pos(SPAWN.x - 1, SPAWN.y);
     send_msg(&mut a, ClientMsg::Step { to, seq: 1 }).await;
     let mut dances = 0;
@@ -791,9 +798,14 @@ async fn gesture_rate_limited() {
             other => panic!("unexpected {other:?}"),
         }
     }
-    // The bucket holds 2 a second and the first wave took one; allow one
-    // more for what refills while the burst is sent.
-    assert!((1..=2).contains(&dances), "{dances} dances got through");
+    // Book ch. 11 (tests): the message says what went wrong, so a failure
+    // reads as a bug report instead of a bare number.
+    // The bucket holds 2 a second and the first wave took one, so 1 dance
+    // passes; allow one more for what refills while the burst is sent.
+    assert!(
+        (1..=2).contains(&dances),
+        "the gesture limit let {dances} of {BURST} dances through; expected 1 (2 at most)"
+    );
 }
 
 #[tokio::test(start_paused = true)]
