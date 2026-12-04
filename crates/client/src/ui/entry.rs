@@ -54,25 +54,85 @@ pub enum Notice {
     Login(LoginError),
     /// The session ended (the server answered 401 to a signed-in call).
     Expired,
+    /// "Sign out" in the account menu (M2 Task 18).
+    SignedOut,
+    /// "Delete my account" went through (M2 Task 18).
+    Deleted,
 }
 
+/// The URL parameters the page reads once and then removes: the server's
+/// `login=`, and the client's own `left=` and `lang=` (see [`leave_query`]).
+pub const ONE_TIME_PARAMS: [&str; 3] = ["login", "left", "lang"];
+
 impl Notice {
-    /// The notice a page address carries (`?login=<code>`), if any.
+    /// The notice a page address carries, if any: the server's
+    /// `?login=<code>`, or the client's own `?left=<code>` after leaving
+    /// an account.
     pub fn from_query(query: &str) -> Option<Notice> {
-        super::query_param(query, "login").map(|code| Notice::Login(LoginError::from_code(code)))
+        if let Some(code) = super::query_param(query, "login") {
+            return Some(Notice::Login(LoginError::from_code(code)));
+        }
+        // An unknown `left=` code shows nothing: no text is made up.
+        match super::query_param(query, "left")? {
+            "signed_out" => Some(Notice::SignedOut),
+            "deleted" => Some(Notice::Deleted),
+            "expired" => Some(Notice::Expired),
+            _ => None,
+        }
+    }
+
+    /// The `left=` code of a notice the client gives itself, or `None`
+    /// for the server's login notices.
+    fn left_code(self) -> Option<&'static str> {
+        match self {
+            Notice::Login(_) => None,
+            Notice::Expired => Some("expired"),
+            Notice::SignedOut => Some("signed_out"),
+            Notice::Deleted => Some("deleted"),
+        }
     }
 
     pub fn key(self) -> &'static str {
         match self {
             Notice::Login(error) => error.key(),
             Notice::Expired => "signed-out-expired",
+            Notice::SignedOut => "signed-out-by-you",
+            Notice::Deleted => "signed-out-deleted",
         }
     }
 
     /// Information (blue) rather than an error (orange): a cancelled login
     /// and an ended session are not failures.
     pub fn is_info(self) -> bool {
-        matches!(self, Notice::Login(LoginError::Cancelled) | Notice::Expired)
+        !matches!(
+            self,
+            Notice::Login(LoginError::NotAllowed | LoginError::Unavailable | LoginError::Failed)
+        )
+    }
+}
+
+/// The page query to reload with after leaving the account (sign out,
+/// delete, or a session found ended): the entry screen, from a fresh
+/// start, shows `notice` in `lang`. Other parameters (such as the local
+/// `?dev`) are kept.
+///
+/// A reload rather than a switch of screens: the game's connection, the
+/// chat and the scene all start again as a guest's, so nothing of the
+/// account stays in the page.
+pub fn leave_query(query: &str, notice: Notice, lang: Lang) -> String {
+    // Book ch. 13 (iterators): `fold` threads the query through each
+    // removal in turn.
+    let kept = ONE_TIME_PARAMS
+        .iter()
+        .fold(query.to_string(), |q, name| super::query_without(&q, name));
+    let Some(code) = notice.left_code() else {
+        return kept;
+    };
+    let ours = format!("left={code}&lang={}", lang.tag());
+    if kept.is_empty() {
+        format!("?{ours}")
+    } else {
+        format!("{kept}&{ours}")
     }
 }
 
@@ -161,7 +221,8 @@ pub fn Entry(
                 {dev::sign_in(lang, age, base)}
                 <footer class="efoot">
                     <LangChoice lang=lang />
-                    // The privacy and terms pages come with M2 Task 18.
+                    // The legal pages open over this card (`ui/legal.rs`),
+                    // so "Back" finds it as it was left.
                     <nav class="links">
                         <a href="#privacy">{move || t(lang.get(), "link-privacy")}</a>
                         <span aria-hidden="true">"·"</span>
@@ -261,5 +322,27 @@ mod tests {
         }
         assert_eq!(Notice::from_query("?dev"), None);
         assert_eq!(Notice::Expired.key(), "signed-out-expired");
+    }
+
+    #[test]
+    fn leaving_the_account_reloads_to_the_entry_notice() {
+        let q = leave_query("", Notice::SignedOut, Lang::Pt);
+        assert_eq!(q, "?left=signed_out&lang=pt");
+        assert_eq!(Notice::from_query(&q), Some(Notice::SignedOut));
+        // Other parameters stay; an old notice and language go.
+        let q = leave_query("?dev&left=expired&lang=pt", Notice::Deleted, Lang::En);
+        assert_eq!(q, "?dev&left=deleted&lang=en");
+        assert_eq!(Notice::from_query(&q), Some(Notice::Deleted));
+        assert_eq!(
+            Notice::from_query(&leave_query("", Notice::Expired, Lang::En)),
+            Some(Notice::Expired)
+        );
+        // Unknown codes show nothing.
+        assert_eq!(Notice::from_query("?left=whatever"), None);
+        for notice in [Notice::SignedOut, Notice::Deleted, Notice::Expired] {
+            assert!(notice.is_info(), "{notice:?}");
+        }
+        assert_eq!(Notice::SignedOut.key(), "signed-out-by-you");
+        assert_eq!(Notice::Deleted.key(), "signed-out-deleted");
     }
 }

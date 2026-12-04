@@ -1,4 +1,7 @@
-//! The account API over HTTP (ADR 023): `GET /me` and `POST /me/profile`.
+//! The account API over HTTP (ADR 023): `GET /me`, `POST /me/profile`, and
+//! the account menu's calls (M2 Task 18): `POST /auth/logout`,
+//! `GET /me/export`, `POST /me/delete`, `GET /me/blocks` and
+//! `POST /me/blocks/{handle}/remove`.
 //!
 //! The request and response types and every decision about an answer
 //! (which screen, which error text) are plain Rust, tested on the host. The
@@ -219,7 +222,63 @@ pub const NAME_LIMITS: [(&str, i64); 2] = [
     ("max", MAX_DISPLAY_NAME_CHARS as i64),
 ];
 
-pub use browser::{get_me, save_profile};
+/// Where "Download my data" points: the server answers with the JSON file
+/// as an attachment, so the browser saves it and the game stays open.
+pub fn export_url(base: &str) -> String {
+    format!("{base}/me/export")
+}
+
+/// The body of `POST /me/delete`: the server refuses anything else.
+pub const DELETE_BODY: &str = r#"{"confirm":true}"#;
+
+/// Whether a muted or a blocked player.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum HiddenKind {
+    Mute,
+    Block,
+}
+
+/// One person the account muted or blocked, as `GET /me/blocks` lists
+/// them. Only the name, the kind and the row's random handle are kept:
+/// serde skips any other field, so no account id could reach the page.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct HiddenRow {
+    /// `None` for an account that never finished its profile.
+    pub name: Option<String>,
+    pub kind: HiddenKind,
+    /// Names the row in the undo request; never shown.
+    pub handle: String,
+}
+
+/// Reads the answer of `GET /me/blocks`.
+pub fn blocks_answer(status: u16, body: &str) -> Result<Vec<HiddenRow>, ApiError> {
+    match status {
+        200 => serde_json::from_str(body).map_err(|_| ApiError::BadBody),
+        other => Err(ApiError::Status(other)),
+    }
+}
+
+/// The address that undoes the row `handle`, or `None` when the handle is
+/// not the shape the server gives (hex digits and dashes), so nothing
+/// else can be put into the path.
+pub fn remove_block_url(base: &str, handle: &str) -> Option<String> {
+    // Book ch. 13 (closures): `all` calls the closure on each byte and
+    // stops at the first that is not a hex digit or a dash.
+    let shaped = !handle.is_empty() && handle.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-');
+    shaped.then(|| format!("{base}/me/blocks/{handle}/remove"))
+}
+
+/// A call that answers with no body: any 2xx is done.
+pub fn done(status: u16) -> Result<(), ApiError> {
+    if (200..300).contains(&status) {
+        Ok(())
+    } else {
+        Err(ApiError::Status(status))
+    }
+}
+
+pub use browser::{delete_account, get_blocks, get_me, remove_block, save_profile, sign_out};
 
 /// The `fetch` calls. Not unit-tested: each one only moves bytes between
 /// the browser and the pure functions above.
@@ -228,7 +287,10 @@ mod browser {
     use wasm_bindgen_futures::JsFuture;
     use web_sys::{Request, RequestCredentials, RequestInit, Response};
 
-    use super::{ApiError, Me, MeAnswer, ProfileRefusal, me_answer, profile_refusal};
+    use super::{
+        ApiError, DELETE_BODY, HiddenRow, Me, MeAnswer, ProfileRefusal, blocks_answer, done,
+        me_answer, profile_refusal,
+    };
 
     /// `GET {base}/me`.
     pub async fn get_me(base: &str) -> Result<MeAnswer, ApiError> {
@@ -245,6 +307,31 @@ mod browser {
             return Err(profile_refusal(status, &text));
         }
         serde_json::from_str(&text).map_err(|_| ProfileRefusal::Unexpected)
+    }
+
+    /// `POST {base}/auth/logout`: ends the session and clears the cookie.
+    pub async fn sign_out(base: &str) -> Result<(), ApiError> {
+        let (status, _) = request("POST", &format!("{base}/auth/logout"), None).await?;
+        done(status)
+    }
+
+    /// `POST {base}/me/delete` with the confirmation: deletes the account.
+    pub async fn delete_account(base: &str) -> Result<(), ApiError> {
+        let url = format!("{base}/me/delete");
+        let (status, _) = request("POST", &url, Some(DELETE_BODY)).await?;
+        done(status)
+    }
+
+    /// `GET {base}/me/blocks`: the people the account muted or blocked.
+    pub async fn get_blocks(base: &str) -> Result<Vec<HiddenRow>, ApiError> {
+        let (status, body) = request("GET", &format!("{base}/me/blocks"), None).await?;
+        blocks_answer(status, &body)
+    }
+
+    /// `POST` to an undo address from `remove_block_url`.
+    pub async fn remove_block(url: &str) -> Result<(), ApiError> {
+        let (status, _) = request("POST", url, None).await?;
+        done(status)
     }
 
     /// Sends one request with the session cookie and reads the whole answer
@@ -400,5 +487,25 @@ mod tests {
             assert_eq!(profile_refusal(status, &body).key(), key, "{status} {body}");
         }
         assert_eq!(ProfileRefusal::Network.key(), "profile-error-network");
+    }
+
+    #[test]
+    fn account_menu_requests() {
+        let base = "http://127.0.0.1:8080";
+        assert_eq!(export_url(base), "http://127.0.0.1:8080/me/export");
+        let body: serde_json::Value = serde_json::from_str(DELETE_BODY).unwrap();
+        assert_eq!(body, serde_json::json!({ "confirm": true }));
+        let handle = "0a1b2c3d-0000-4abc-8def-00112233aabb";
+        assert_eq!(
+            remove_block_url(base, handle).as_deref(),
+            Some("http://127.0.0.1:8080/me/blocks/0a1b2c3d-0000-4abc-8def-00112233aabb/remove")
+        );
+        for bad in ["", "../me/delete", "a/b", "abc?x=1", "zz"] {
+            assert_eq!(remove_block_url(base, bad), None, "{bad:?}");
+        }
+        assert_eq!(done(204), Ok(()));
+        assert_eq!(done(200), Ok(()));
+        assert_eq!(done(401), Err(ApiError::Status(401)));
+        assert_eq!(done(500), Err(ApiError::Status(500)));
     }
 }

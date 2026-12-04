@@ -8,9 +8,13 @@
 //! (`?screen=entry` and `?screen=first`) and, for the error banners,
 //! `accounts-extra.html` (`?screen=entry&err=...`).
 
+// Book ch. 7 (modules): each `pub mod` loads `ui/<name>.rs`; `pub` lets
+// `app.rs` reach the components inside.
+pub mod account_menu;
 pub mod chat;
 pub mod entry;
 pub mod first_login;
+pub mod legal;
 pub mod message_menu;
 pub mod player_card;
 pub mod report;
