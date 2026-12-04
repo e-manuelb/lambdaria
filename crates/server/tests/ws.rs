@@ -11,7 +11,7 @@ use futures_util::{SinkExt, StreamExt};
 use lambdaria_shared::map::{maps, plaza};
 use lambdaria_shared::path::find_path;
 use lambdaria_shared::protocol::{
-    ClientMsg, DecodeError, Envelope, ErrorCode, Facing, Gesture, MAX_FRAME_BYTES, MAX_PATH,
+    ClientMsg, DecodeError, ErrorCode, Facing, Gesture, MAX_FRAME_BYTES, MAX_PATH,
     PROTOCOL_VERSION, PlayerId, PlayerView, RoomKind, RoomName, Seat, ServerMsg, TilePos, decode,
     encode,
 };
@@ -65,24 +65,28 @@ async fn next_server_msg(client: &mut Client) -> ServerMsg {
     }
 }
 
-/// Reads the frames every connection starts with: the Hello, the reload
-/// notice for M0 tabs and the plaza's Welcome.
+/// How long `greeting()` may take, all frames together.
+const GREETING_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// Reads the frames every connection starts with: the Hello and the plaza's
+/// Welcome. Fails after `GREETING_TIMEOUT` instead of hanging when the
+/// server stops sending.
 async fn greeting(client: &mut Client) {
-    let hello = next_server_msg(client).await;
+    // Book ch. 17 (async): `timeout` races the whole `async` block against a
+    // timer; whichever finishes first wins, so one deadline covers every
+    // `.await` inside instead of a separate one per frame.
+    let frames = tokio::time::timeout(GREETING_TIMEOUT, async {
+        let hello = client.next().await;
+        let welcome = client.next().await;
+        (hello, welcome)
+    })
+    .await
+    .expect("the Hello and the Welcome in time");
+    let [hello, welcome] = [frames.0, frames.1].map(|frame| match frame {
+        Some(Ok(Message::Text(text))) => decode::<ServerMsg>(&text).unwrap(),
+        other => panic!("expected a text frame, got {other:?}"),
+    });
     assert!(matches!(hello, ServerMsg::Hello { .. }), "{hello:?}");
-    let frame = tokio::time::timeout(Duration::from_secs(2), client.next())
-        .await
-        .expect("the M0 notice within 2 s");
-    match frame {
-        Some(Ok(Message::Text(text))) => {
-            assert_eq!(
-                decode::<ServerMsg>(&text),
-                Err(DecodeError::Version { got: 1 })
-            );
-        }
-        other => panic!("expected the M0 reload notice, got {other:?}"),
-    }
-    let welcome = next_server_msg(client).await;
     assert!(matches!(welcome, ServerMsg::Welcome { .. }), "{welcome:?}");
 }
 
@@ -118,7 +122,6 @@ async fn hello_then_pong() {
         matches!(hello, ServerMsg::Hello { protocol: 2, .. }),
         "{hello:?}"
     );
-    next_frame(&mut client).await; // The reload notice for M0 tabs.
     let welcome = next_server_msg(&mut client).await;
     assert!(matches!(welcome, ServerMsg::Welcome { .. }), "{welcome:?}");
 
@@ -129,13 +132,47 @@ async fn hello_then_pong() {
     );
 }
 
-/// A tab still running the M0 client (protocol 1) after the deploy. That
-/// client never sends a frame before it decodes a Hello of its own version,
-/// so the server can't wait to see a v1 frame. This replays exactly what
-/// the M0 client does: it reads frames, ignores those whose `v` is not 1,
-/// and decodes the rest. The second frame must be the v1 reload notice.
+/// A WebSocket server that sends only the Hello and then stays silent.
+async fn spawn_silent_server() -> SocketAddr {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let (stream, _) = listener.accept().await.unwrap();
+        let mut socket = tokio_tungstenite::accept_async(stream).await.unwrap();
+        let hello = ServerMsg::Hello {
+            protocol: PROTOCOL_VERSION,
+            server_version: "test".to_string(),
+        };
+        socket.send(Message::text(encode(&hello))).await.unwrap();
+        // Keep the socket open without sending anything else.
+        std::future::pending::<()>().await;
+    });
+    addr
+}
+
+/// A server that never sends the Welcome makes `greeting()` fail within its
+/// timeout instead of hanging the test.
+// Book ch. 11 (tests): `#[tokio::test]` builds a runtime for the async test;
+// with the paused clock, Tokio jumps straight to the next timer once every
+// task is idle, so the 5 s deadline passes without waiting 5 s.
+#[tokio::test(start_paused = true)]
+async fn greeting_times_out_without_welcome() {
+    let addr = spawn_silent_server().await;
+    let mut client = connect(addr).await;
+
+    // Book ch. 17 (async): `tokio::spawn` returns a `JoinHandle`; awaiting it
+    // gives `Err` when the task panicked, which is what the timeout does.
+    let outcome = tokio::spawn(async move { greeting(&mut client).await }).await;
+    let panic = outcome.expect_err("greeting must fail without a Welcome");
+    assert!(panic.is_panic(), "{panic:?}");
+}
+
+/// After the v2 Hello the next frame is the Welcome: the reload notice for
+/// M0 tabs (a protocol-1 error frame) is gone since M2 (ADR 011).
+// Book ch. 11 (tests): reading raw frames, not `greeting()`, so the test sees
+// any frame the server might slip in between.
 #[tokio::test]
-async fn m0_tab_is_told_to_reload() {
+async fn no_v1_notice_after_hello() {
     let addr = spawn_server().await;
     let mut client = connect(addr).await;
 
@@ -146,22 +183,16 @@ async fn m0_tab_is_told_to_reload() {
             other => panic!("expected a text frame, got {other:?}"),
         }
     }
-    // What the M0 decoder sees: the envelope's version, then the message.
-    let as_m0: Vec<Envelope<ServerMsg>> = frames
-        .iter()
-        .map(|f| serde_json::from_str(f).unwrap())
-        .collect();
-    assert_eq!(as_m0[0].v, 2, "the Hello is for current clients");
-    assert_eq!(as_m0[1].v, 1, "{}", frames[1]);
-    assert_eq!(
-        as_m0[1].msg,
-        ServerMsg::Error {
-            code: ErrorCode::ProtocolMismatch
-        }
+    let hello = decode::<ServerMsg>(&frames[0]);
+    assert!(
+        matches!(hello, Ok(ServerMsg::Hello { protocol: 2, .. })),
+        "{hello:?}"
     );
-    assert_eq!(
-        frames[1],
-        r#"{"v":1,"msg":{"type":"error","code":"protocol_mismatch"}}"#
+    let second = decode::<ServerMsg>(&frames[1]);
+    assert!(
+        matches!(second, Ok(ServerMsg::Welcome { .. })),
+        "expected the Welcome right after the Hello, got {}",
+        frames[1]
     );
 }
 
@@ -308,7 +339,7 @@ struct Guest {
 }
 
 /// The next message for a current client, skipping frames for older
-/// clients (the M0 reload notice). Fails after 2 s.
+/// clients. Fails after 2 s.
 async fn next_msg(client: &mut Client) -> ServerMsg {
     loop {
         match next_frame(client).await {

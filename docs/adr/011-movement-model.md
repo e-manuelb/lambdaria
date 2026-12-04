@@ -155,6 +155,11 @@ click, a tap or a key press.
     path segment's direction.
   - **No protocol bump:** `Step { to, seq }` and `Walk` already carry
     tile positions. Deploy order stays server first, then client.
+- **Update (2026-12-04, M2 Task 2):** the M0 reload notice is gone. The
+  server no longer sends the protocol-1 `Error { protocol_mismatch }` after
+  the Hello, and the test `m0_tab_is_told_to_reload` was removed with it;
+  `no_v1_notice_after_hello` checks that the Welcome follows the Hello.
+  The protocol stays 2; the Hello check and close code `4001` are unchanged.
 - **Rule:** a `Walk` path never has more than `MAX_PATH` tiles, and a name
   never more than `MAX_NAME_CHARS` (24) characters. The client cuts a
   longer path after `MAX_PATH` tiles and a longer name after
@@ -169,7 +174,7 @@ click, a tap or a key press.
 - Code: `crates/shared/src/protocol.rs` (messages and limits),
   `crates/shared/src/path.rs` (`find_path`, `is_valid_step`,
   `steps_walked`, `tile_after`), `crates/server/src/room.rs` (`Walk`),
-  `crates/server/src/ws.rs` (`M0_RELOAD_NOTICE`) and
+  `crates/server/src/ws.rs` (`M0_RELOAD_NOTICE`, removed in M2) and
   `crates/client/src/net.rs` (`Session::on_text`); for the eight
   directions, `crates/client/src/input.rs` (`Keys::heading`, `plan_step`)
   and `crates/client/src/world.rs` (`facing_between`).
