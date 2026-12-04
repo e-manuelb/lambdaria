@@ -46,3 +46,4 @@ Decisions are not deleted; when one changes, a new ADR supersedes the old one.
 | 025 | [Room chat: messages, limits, waiting period and retention](025-chat-messages-limits-retention.md) | Accepted | 2026-12-04 |
 | 026 | [Provider-agnostic login identities](026-provider-agnostic-identities.md) | Accepted | 2026-12-04 |
 | 027 | [Mute, block and report](027-mute-block-report.md) | Accepted | 2026-12-04 |
+| 028 | [Personal data: export and deletion](028-personal-data-export-deletion.md) | Accepted | 2026-12-04 |

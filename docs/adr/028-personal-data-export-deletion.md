@@ -1,0 +1,133 @@
+# 028. Personal data: export and deletion
+
+- **Status:** Accepted
+- **Date:** 2026-12-04
+
+## Context
+
+M2 is the first delivery that stores personal data (spec 9, GDPR and
+LGPD): the account and its login identities (ADR 023, 026), sessions,
+chat messages (ADR 025), mutes, blocks and reports (ADR 027). Spec 9 asks
+for data export and account deletion. Some of those rows also concern
+other people: a block has two sides, a report names a reported account,
+and a report's context copy holds lines by several players. Moderation
+(M9) must still see a report after the reported player deletes their
+account, or deleting the account would erase the evidence against it.
+The server is the judge, account ids never reach logs, and migrations are
+expand-only within M2 (ADR 022).
+
+## Decision
+
+- **`GET /me/export`** answers a JSON file (`Content-Type:
+  application/json`, `Content-Disposition: attachment;
+  filename="lambdaria-export-<id>.json"`, `Cache-Control: no-store`) with
+  everything stored about the signed-in account, read in one
+  `REPEATABLE READ, READ ONLY` transaction so every part is from the same
+  moment:
+  - `account`: the profile, language, track, look, the 16+ confirmation,
+    the terms version and acceptance, when the profile was done and when
+    the account was created. The deprecated `github_id` and
+    `github_login` (ADR 026) are left out; `identities` has the same
+    values.
+  - `identities`: provider, the provider's user id, login, created at.
+  - `sessions`: start and end times only, never the token or its hash.
+  - `mutes` and `blocks` the account made (the other account's id and
+    when).
+  - `messages` still kept (id, room, text, time).
+  - `reports_filed`: id, reported account, room, message id, details,
+    status and time, but not the context copy, which holds other
+    people's lines.
+  - `report_context_lines`: the account's own lines copied into any
+    report's context (message id, text, time), kept until that report's
+    purge.
+
+  Left out as other people's data: mutes and blocks *of* this account,
+  reports *about* it, and other players' lines in any copy. Times are ISO
+  8601 in UTC (`2026-12-04T15:30:00Z`), written by PostgreSQL's `to_char`,
+  so sqlx needs no time or JSON feature.
+- **`POST /me/delete`** takes `{"confirm": true}`; anything else (no
+  body, bad JSON, `false`, `"true"`) is refused with 400 and
+  `{"reason": "confirm"}`, so a stray request deletes nothing. With it:
+  - one `DELETE FROM accounts` in one transaction; the foreign keys do
+    the rest, so a table added later only needs the right `ON DELETE`;
+  - `ON DELETE CASCADE` removes the identities, sessions, messages, mutes
+    and blocks in both directions, and the reports the account *filed*
+    with their context copies;
+  - `ON DELETE SET NULL` keeps the reports *about* the account
+    (`reports.reported_id`) and its lines in other reports' copies
+    (`report_messages.account_id`), with the link nulled, until their own
+    30-day purge (ADR 027);
+  - after the commit, every open WebSocket connection of the account is
+    closed with code 1000 (`Rooms::close_account`), and the answer is
+    204 with the session cookie cleared (`Max-Age=0`, the same attributes
+    as at login);
+  - signing in again with the same provider identity finds no identity,
+    so it creates a new account and starts the first-login flow.
+- **Migration `0007_reports_set_null.sql`.** 0006 made both columns
+  `NOT NULL ... ON DELETE CASCADE`. 0006 is never edited (sqlx checks its
+  checksum), so 0007 drops `NOT NULL` from `reports.reported_id` and
+  `report_messages.account_id` and replaces their foreign keys
+  (`reports_reported_id_fkey`, `report_messages_account_id_fkey`,
+  PostgreSQL's default names for 0006's inline `REFERENCES`) with the
+  same ones `ON DELETE SET NULL`, each table in one `ALTER TABLE`. It is
+  expand-only: a column only becomes nullable, and an older server never
+  reads these columns. `reports.reporter_id` keeps its cascade. The
+  check `reporter_id <> reported_id` still holds, since a NULL passes it.
+  The purge (`chat::purge`) deletes by `created_at` only, so unlinked
+  reports are purged as before, their copies with them.
+- **Closing connections (`Rooms::close_account`).** Each connection of
+  an account gets a oneshot receiver when it joins
+  (`Membership::closed`); the directory keeps the senders by account. The
+  connection's loop closes the socket when its receiver fires. The
+  directory also remembers deleted ids, so a connection that read its
+  session just before the deletion and joins just after it is closed at
+  once. Ids are never reused, so that set stays right.
+- **Both routes need a valid session and the client's `Origin`.**
+  `POST /me/delete` goes through the general check (`check_origin`), as
+  every `POST`. `GET /me/export` checks it itself with the same rule: the
+  answer is personal data, so a page on another site gets 403 (CORS
+  would already keep it from reading the answer). A request with no
+  `Origin` (a program, or the browser opening the URL directly) passes,
+  as on every route.
+- **Errors** have their own type, `privacy::PrivacyError`
+  (`Auth`, `NotConfirmed`, `OtherOrigin`), turned into a status by
+  `IntoResponse`.
+- **Logs:** counts only ("exported an account's data", "deleted an
+  account" with the number of connections closed), never ids, names or
+  text.
+
+Alternatives that lost:
+
+- Deleting row by row in Rust, table by table: easy to forget a table
+  added later; the foreign keys already say what goes with an account.
+- Keeping the deleted account's row with its profile blanked (a
+  tombstone): more code, and an id that still points at a person.
+- Deleting reports about the account with it (0006's cascade): a player
+  could erase the reports against them by deleting their account.
+- Putting other people's rows in the export (who muted or reported the
+  account): that is their data, and telling a player who reported them
+  defeats the report.
+
+## Consequences
+
+- **Rule:** a new table with an account column must choose its
+  `ON DELETE`: `CASCADE` for the account's own data, `SET NULL` for
+  evidence others need. It must also add its rows to the export, and its
+  table to the privacy tests (`tests/privacy.rs`, `rows_naming`).
+- A deleted player's lines stay in reports about others for up to 30
+  days, without a name. The privacy policy (Task 18) must say so.
+- The client's account menu (Task 18) uses both routes: it asks for a
+  confirmation before sending `{"confirm": true}`, and after the 204 it
+  forgets the account and reconnects as a guest.
+- The code: `crates/server/src/privacy.rs` (`export`, `delete`,
+  `PrivacyError`), `crates/server/src/auth/routes.rs` (`export`,
+  `delete`), `crates/server/src/rooms.rs` (`close_account`,
+  `Membership::closed`), `crates/server/src/ws.rs` (`account_deleted`),
+  `crates/server/migrations/0007_reports_set_null.sql`.
+
+## Links
+
+- Spec section 9.
+- M2 plan (`docs/superpowers/plans/m2-accounts-chat.md`), Task 13.
+- ADR 022 (migrations), ADR 023 (sessions and the cookie), ADR 025 (chat
+  retention), ADR 026 (identities), ADR 027 (mute, block and report).

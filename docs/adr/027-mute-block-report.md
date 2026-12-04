@@ -110,7 +110,10 @@ Added by M2 Task 12.
   server. A child table rather than a JSON column: deleting an account
   deletes its own lines from every copy through `ON DELETE CASCADE`
   (Task 13), and sqlx needs no JSON feature. Both account columns of
-  `reports` cascade too. The message ids carry no foreign key, since the
+  `reports` cascade too. (Changed by ADR 028: since migration 0007,
+  deleting an account sets `reports.reported_id` and its lines'
+  `report_messages.account_id` to NULL instead, so reports about it
+  survive until their purge.) The message ids carry no foreign key, since the
   purge may delete a message before a report that copied it.
 - **The context:** with a message, that message and up to 20 messages
   before it in the same room, sent in the 30 minutes before it. Without a

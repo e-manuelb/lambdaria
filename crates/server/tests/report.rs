@@ -226,6 +226,43 @@ async fn context_is_same_room_only(pool: PgPool) {
     );
 }
 
+/// The same as above for a report with no message (`msg: None`): the
+/// copy takes the room's latest lines through another query, which must
+/// filter by room too.
+#[sqlx::test]
+async fn report_without_message_copies_own_room_only(pool: PgPool) {
+    let (ana_id, ana) = account(&pool, "Ana", Lang::Pt, 0).await;
+    let (bia_id, bia) = account(&pool, "Bia", Lang::Pt, 0).await;
+    let (_, caio) = account(&pool, "Caio", Lang::En, 0).await;
+    let addr = spawn_server(settings(), Some(pool.clone())).await;
+    let mut a = join(addr, Some(&ana), Lang::Pt).await;
+    let mut b = join(addr, Some(&bia), Lang::Pt).await;
+    // Caio is in the English plaza: another room.
+    let mut c = join(addr, Some(&caio), Lang::En).await;
+
+    let m1 = speak(&mut a, "antes").await;
+    speak(&mut c, "elsewhere").await;
+    // Lines of the Portuguese study room and of another Portuguese plaza,
+    // stored at the same time, and newer than every line of A's room.
+    let m2 = speak(&mut b, "aqui").await;
+    insert_message(&pool, "study:pt:1", bia_id, "no estudo", 0).await;
+    insert_message(&pool, "plaza:pt:2", bia_id, "na praça 2", 0).await;
+
+    assert_eq!(
+        report(&mut a, b.id, None, None, false).await,
+        ServerMsg::Reported
+    );
+    let row = &reports(&pool).await[0];
+    assert_eq!(row.message_id, None);
+    assert_eq!(
+        context(&pool, row.id).await,
+        vec![
+            (m1.0, ana_id, "antes".to_string()),
+            (m2.0, bia_id, "aqui".to_string()),
+        ]
+    );
+}
+
 #[sqlx::test]
 async fn context_capped_at_20_and_30_minutes(pool: PgPool) {
     let (ana_id, ana) = account(&pool, "Ana", Lang::Pt, 0).await;

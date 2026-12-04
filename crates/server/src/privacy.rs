@@ -1,0 +1,334 @@
+//! Personal data: the export and the deletion of an account (M2 Task 13,
+//! ADR 028).
+//!
+//! - [`export`] gathers everything stored about an account into one
+//!   [`Export`], which `GET /me/export` sends as a JSON file.
+//! - [`delete`] deletes the account in one transaction; the foreign keys
+//!   do the rest (see ADR 028 for what goes and what stays).
+//!
+//! The routes live in `auth::routes`, next to the other `/me` routes.
+
+use std::fmt;
+
+use axum::Json;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use serde::Serialize;
+use sqlx::postgres::PgRow;
+use sqlx::{PgConnection, PgPool};
+
+use crate::auth::AuthError;
+
+/// How times are written in the export: ISO 8601 in UTC, to the second,
+/// such as `2026-12-04T15:30:00Z` (a PostgreSQL `to_char` pattern).
+const TIME_FORMAT: &str = r#"YYYY-MM-DD"T"HH24:MI:SS"Z""#;
+
+/// Why an export or a deletion was refused.
+// Book ch. 9 (own error type): the two routes share it. The session check
+// and the database fail through `Auth` (with `?`, thanks to the `From`
+// impls below); the other variants are this module's own rules.
+#[derive(Debug)]
+pub(crate) enum PrivacyError {
+    /// No session, or the database failed (see [`AuthError`]).
+    Auth(AuthError),
+    /// `POST /me/delete` without `{"confirm": true}`: 400.
+    NotConfirmed,
+    /// The request comes from another site's page: 403.
+    OtherOrigin,
+}
+
+impl From<AuthError> for PrivacyError {
+    fn from(error: AuthError) -> Self {
+        PrivacyError::Auth(error)
+    }
+}
+
+impl From<sqlx::Error> for PrivacyError {
+    fn from(error: sqlx::Error) -> Self {
+        PrivacyError::Auth(AuthError::Database(error))
+    }
+}
+
+impl fmt::Display for PrivacyError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            PrivacyError::Auth(error) => write!(f, "{error}"),
+            PrivacyError::NotConfirmed => write!(f, "deletion not confirmed"),
+            PrivacyError::OtherOrigin => write!(f, "request from another origin"),
+        }
+    }
+}
+
+impl std::error::Error for PrivacyError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            PrivacyError::Auth(error) => Some(error),
+            _ => None,
+        }
+    }
+}
+
+/// The body of a refusal: a stable code the client can map to a Fluent
+/// key, as `POST /me/profile` does.
+#[derive(Debug, Serialize)]
+struct Refusal {
+    reason: &'static str,
+}
+
+impl IntoResponse for PrivacyError {
+    fn into_response(self) -> Response {
+        match self {
+            PrivacyError::Auth(error) => error.into_response(),
+            PrivacyError::NotConfirmed => {
+                let body = Json(Refusal { reason: "confirm" });
+                (StatusCode::BAD_REQUEST, body).into_response()
+            }
+            PrivacyError::OtherOrigin => {
+                tracing::info!("refused a request from another origin");
+                StatusCode::FORBIDDEN.into_response()
+            }
+        }
+    }
+}
+
+/// Everything stored about one account, as the export file holds it.
+///
+/// Rows that belong to other people are left out: mutes and blocks *of*
+/// this account, reports *about* it, other players' lines in a report's
+/// context copy. Sessions show their times, never the token or its hash.
+// Book ch. 8 (collections): one `Vec` per table, each row a small struct;
+// `Serialize` turns the whole tree into JSON in one call.
+#[derive(Debug, Serialize)]
+pub(crate) struct Export {
+    pub exported_at: String,
+    pub account: AccountRow,
+    pub identities: Vec<IdentityRow>,
+    pub sessions: Vec<SessionRow>,
+    pub mutes: Vec<MuteRow>,
+    pub blocks: Vec<BlockRow>,
+    pub messages: Vec<MessageRow>,
+    pub reports_filed: Vec<ReportRow>,
+    /// The account's own messages as copied into a report's context
+    /// (kept until that report's 30-day purge).
+    pub report_context_lines: Vec<ContextLine>,
+}
+
+/// The `accounts` row. The deprecated `github_id` and `github_login`
+/// (ADR 026) are left out: `identities` holds the same values.
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub(crate) struct AccountRow {
+    id: i64,
+    display_name: Option<String>,
+    lang: Option<String>,
+    track: Option<String>,
+    /// The character's look, as stored (JSON), read as text so sqlx
+    /// needs no JSON feature, then parsed into `look`.
+    #[serde(skip_serializing)]
+    look_text: Option<String>,
+    #[sqlx(skip)]
+    look: Option<serde_json::Value>,
+    age_confirmed_at: Option<String>,
+    terms_version: Option<String>,
+    terms_accepted_at: Option<String>,
+    profile_done_at: Option<String>,
+    created_at: String,
+}
+
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub(crate) struct IdentityRow {
+    provider: String,
+    provider_user_id: String,
+    login: String,
+    created_at: String,
+}
+
+/// A session's start and end; the token stays out.
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub(crate) struct SessionRow {
+    created_at: String,
+    expires_at: String,
+}
+
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub(crate) struct MuteRow {
+    muted_id: i64,
+    created_at: String,
+}
+
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub(crate) struct BlockRow {
+    blocked_id: i64,
+    created_at: String,
+}
+
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub(crate) struct MessageRow {
+    id: i64,
+    room: String,
+    text: String,
+    created_at: String,
+}
+
+/// A report the account filed, with its details but not its context copy
+/// (which holds other people's lines).
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub(crate) struct ReportRow {
+    id: i64,
+    /// `None` once the reported account was deleted (ADR 028).
+    reported_id: Option<i64>,
+    room: String,
+    message_id: Option<i64>,
+    details: Option<String>,
+    status: String,
+    created_at: String,
+}
+
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub(crate) struct ContextLine {
+    message_id: i64,
+    text: String,
+    sent_at: String,
+}
+
+/// Runs `sql` with the account id as `$1` and [`TIME_FORMAT`] as `$2`, and
+/// reads every row as a `T`.
+// Book ch. 10 (generics and trait bounds): one function reads every table;
+// the bound says `T` must be buildable from a Postgres row, and `Send +
+// Unpin` is what sqlx needs to hold it across an `.await`.
+async fn rows<T>(
+    conn: &mut PgConnection,
+    sql: &'static str,
+    account: i64,
+) -> Result<Vec<T>, sqlx::Error>
+where
+    T: for<'r> sqlx::FromRow<'r, PgRow> + Send + Unpin,
+{
+    sqlx::query_as(sql)
+        .bind(account)
+        .bind(TIME_FORMAT)
+        .fetch_all(conn)
+        .await
+}
+
+/// Everything stored about `account`, or `None` if it does not exist.
+///
+/// The reads run in one `REPEATABLE READ` transaction, so they all see the
+/// database at the same moment: a message sent meanwhile is either in the
+/// export or not, never half of it.
+// Book ch. 17 (async): each query awaits the database in turn; the
+// request's task waits, not a thread.
+pub(crate) async fn export(pool: &PgPool, account: i64) -> Result<Option<Export>, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        .execute(&mut *tx)
+        .await?;
+    // Book ch. 6 (let else): no row, no account: nothing to export.
+    let Some(mut account_row) = rows::<AccountRow>(
+        &mut tx,
+        "SELECT id, display_name, lang, track, look::text AS look_text,
+                to_char(age_confirmed_at AT TIME ZONE 'UTC', $2) AS age_confirmed_at,
+                terms_version,
+                to_char(terms_accepted_at AT TIME ZONE 'UTC', $2) AS terms_accepted_at,
+                to_char(profile_done_at AT TIME ZONE 'UTC', $2) AS profile_done_at,
+                to_char(created_at AT TIME ZONE 'UTC', $2) AS created_at
+         FROM accounts WHERE id = $1",
+        account,
+    )
+    .await?
+    .pop() else {
+        return Ok(None);
+    };
+    // The look is stored as JSON; the file shows it as JSON too, not as a
+    // string holding JSON.
+    account_row.look = account_row
+        .look_text
+        .as_deref()
+        .and_then(|text| serde_json::from_str(text).ok());
+    // Book ch. 15 (deref coercion): `&mut tx` is a `&mut Transaction`; it
+    // derefs to the `&mut PgConnection` that `rows` asks for, so every read
+    // runs inside the transaction. Each call borrows `tx` again only until
+    // its `.await` ends (ch. 4), so the next call can borrow it.
+    let export = Export {
+        exported_at: sqlx::query_scalar("SELECT to_char(now() AT TIME ZONE 'UTC', $1)")
+            .bind(TIME_FORMAT)
+            .fetch_one(&mut *tx)
+            .await?,
+        account: account_row,
+        identities: rows(
+            &mut tx,
+            "SELECT provider, provider_user_id, login,
+                    to_char(created_at AT TIME ZONE 'UTC', $2) AS created_at
+             FROM auth_identities WHERE account_id = $1 ORDER BY id",
+            account,
+        )
+        .await?,
+        sessions: rows(
+            &mut tx,
+            "SELECT to_char(created_at AT TIME ZONE 'UTC', $2) AS created_at,
+                    to_char(expires_at AT TIME ZONE 'UTC', $2) AS expires_at
+             FROM sessions WHERE account_id = $1 ORDER BY created_at",
+            account,
+        )
+        .await?,
+        mutes: rows(
+            &mut tx,
+            "SELECT muted_id, to_char(created_at AT TIME ZONE 'UTC', $2) AS created_at
+             FROM mutes WHERE muter_id = $1 ORDER BY created_at, muted_id",
+            account,
+        )
+        .await?,
+        blocks: rows(
+            &mut tx,
+            "SELECT blocked_id, to_char(created_at AT TIME ZONE 'UTC', $2) AS created_at
+             FROM blocks WHERE blocker_id = $1 ORDER BY created_at, blocked_id",
+            account,
+        )
+        .await?,
+        messages: rows(
+            &mut tx,
+            "SELECT id, room, text, to_char(created_at AT TIME ZONE 'UTC', $2) AS created_at
+             FROM messages WHERE account_id = $1 ORDER BY id",
+            account,
+        )
+        .await?,
+        reports_filed: rows(
+            &mut tx,
+            "SELECT id, reported_id, room, message_id, details, status,
+                    to_char(created_at AT TIME ZONE 'UTC', $2) AS created_at
+             FROM reports WHERE reporter_id = $1 ORDER BY id",
+            account,
+        )
+        .await?,
+        report_context_lines: rows(
+            &mut tx,
+            "SELECT message_id, text, to_char(sent_at AT TIME ZONE 'UTC', $2) AS sent_at
+             FROM report_messages WHERE account_id = $1 ORDER BY report_id, message_id",
+            account,
+        )
+        .await?,
+    };
+    tx.commit().await?;
+    Ok(Some(export))
+}
+
+/// Deletes `account` and returns whether it existed.
+///
+/// One `DELETE` in one transaction; the foreign keys do the rest
+/// (ADR 028):
+/// - `ON DELETE CASCADE` removes its identities, sessions, messages, mutes
+///   and blocks (both directions), and the reports it filed with their
+///   context copies;
+/// - `ON DELETE SET NULL` (migration 0007) keeps the reports *about* it,
+///   and its lines in other reports' copies, with the link to it nulled,
+///   until their own 30-day purge.
+pub(crate) async fn delete(pool: &PgPool, account: i64) -> Result<bool, sqlx::Error> {
+    // Book ch. 9 (? in a transaction): if any step fails, `?` returns and
+    // `tx` is dropped without `commit`, so sqlx rolls everything back.
+    let mut tx = pool.begin().await?;
+    let deleted = sqlx::query("DELETE FROM accounts WHERE id = $1")
+        .bind(account)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(deleted.rows_affected() == 1)
+}

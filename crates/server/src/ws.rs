@@ -22,7 +22,7 @@ use lambdaria_shared::protocol::{
 use lambdaria_shared::report::ReportDetails;
 use serde::Deserialize;
 use sqlx::PgPool;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 
 use crate::auth::{self, AuthError};
 use crate::limit::{ChatBuckets, Flood, RateLimit, Verdict};
@@ -213,6 +213,21 @@ async fn next_change(changes: &mut Option<mpsc::Receiver<()>>) {
         && rx.recv().await.is_some()
     {
         return;
+    }
+    std::future::pending().await
+}
+
+/// Completes when the account behind this connection is deleted
+/// (ADR 028), or never for a guest.
+async fn account_deleted(closed: &mut Option<oneshot::Receiver<()>>) {
+    if let Some(rx) = closed {
+        // `Ok`: the account was deleted. `Err` would mean the directory
+        // dropped the sender without a word, which it never does; forget
+        // the receiver then, as a finished one must not be awaited again.
+        if rx.await.is_ok() {
+            return;
+        }
+        *closed = None;
     }
     std::future::pending().await
 }
@@ -472,6 +487,13 @@ async fn handle(
             () = next_change(&mut session.hides.changes) => {
                 session.reload_hides().await;
                 Next::Continue
+            }
+            // The account was deleted (`POST /me/delete`), maybe from
+            // another device: this connection ends with it.
+            () = account_deleted(&mut session.member.closed) => {
+                tracing::info!("closing a connection of a deleted account");
+                session.close(close_code::NORMAL, "account deleted").await;
+                Next::Close
             }
             () = &mut idle => {
                 tracing::info!("closing an idle connection");

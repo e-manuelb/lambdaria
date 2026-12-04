@@ -80,6 +80,35 @@ pub async fn spawn_server(settings: Settings, pool: Option<PgPool>) -> SocketAdd
     addr
 }
 
+/// Pauses Tokio's clock until the returned guard is dropped, at the end
+/// of the test.
+///
+/// A `#[sqlx::test]` must not end with the clock paused: after the test,
+/// sqlx drops its database through a pool that waits for a connection
+/// with a timeout. With the clock paused, Tokio jumps straight to that
+/// timeout while the connection is still opening, the drop gives up
+/// ("pool timed out"), and the `_sqlx_test_*` database stays behind,
+/// even though the test passed.
+#[must_use = "the clock resumes when the guard is dropped"]
+pub fn pause_clock() -> PausedClock {
+    tokio::time::pause();
+    PausedClock
+}
+
+/// See [`pause_clock`].
+pub struct PausedClock;
+
+// Book ch. 15 (Drop): runs when the test's locals go out of scope, before
+// sqlx's cleanup. Not while panicking: a failed test keeps its database
+// on purpose, and a second panic in `drop` would abort the run.
+impl Drop for PausedClock {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            tokio::time::resume();
+        }
+    }
+}
+
 /// Keeps Tokio's paused clock from moving on its own while the test waits
 /// for the network or the database, so only `tokio::time::advance` moves
 /// it (as in `tests/plaza.rs`). It gives up after 10 real seconds.

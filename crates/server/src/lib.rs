@@ -10,6 +10,7 @@ pub mod db;
 mod filter;
 mod guest;
 mod limit;
+mod privacy;
 mod room;
 mod rooms;
 mod safety;
