@@ -8,6 +8,7 @@
 //! (`?screen=entry` and `?screen=first`) and, for the error banners,
 //! `accounts-extra.html` (`?screen=entry&err=...`).
 
+pub mod chat;
 pub mod entry;
 pub mod first_login;
 

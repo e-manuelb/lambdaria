@@ -1,7 +1,7 @@
 //! The root component: the game canvas filling the window, with the title
 //! and the connection status on top of it, the minimap in the corner, the
 //! wave and dance buttons at the bottom right and the notice of a refused
-//! door. Before the game, the entry screen or the first-login card shows
+//! door, and the chat panel at the bottom left (`ui/chat.rs`). Before the game, the entry screen or the first-login card shows
 //! over the darkened plaza (`ui/`), as `GET /me` decides.
 
 use std::rc::Rc;
@@ -11,13 +11,15 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 use wasm_bindgen::JsValue;
 
-use lambdaria_shared::protocol::{Gesture, RoomKind};
+use lambdaria_shared::protocol::{ClientMsg, Gesture, RoomKind, ServerMsg};
 
 use crate::api::{self, Me, MeAnswer};
+use crate::chat_log::{ChatLog, Gate, WIDE_PX};
 use crate::hud::Hud;
 use crate::i18n::{Lang, lang_from_tag, t, t_with};
-use crate::net::{self, ConnStatus, SERVER_URL};
+use crate::net::{self, ConnStatus, Link, SERVER_URL};
 use crate::scene::{self, Scene, SceneHud};
+use crate::ui::chat::{ChatPanel, SheetLayout, unix_now};
 use crate::ui::entry::{Entry, Notice};
 use crate::ui::first_login::FirstLogin;
 use crate::ui::{Screen, query_without, screen_for};
@@ -213,6 +215,22 @@ pub fn App() -> impl IntoView {
     let scene_slot: SceneSlot = StoredValue::new_local(None);
     let playing = StoredValue::new(false);
 
+    // The chat (M2 Task 15): its lines, what the field may do, the
+    // connection to send on, and the phone sheet's layout.
+    let chat_log = RwSignal::new_local(ChatLog::new(false));
+    let gate = RwSignal::new(Gate::default());
+    let link_slot: StoredValue<Option<Link>, LocalStorage> = StoredValue::new_local(None);
+    let layout = RwSignal::new(SheetLayout::default());
+    // The camera keeps the player above the phone's chat sheet.
+    Effect::new(move |_| {
+        let l = layout.get();
+        scene_slot.with_value(|scene| {
+            if let Some(scene) = scene {
+                scene.set_bottom_inset(l.sheet + l.keyboard);
+            }
+        });
+    });
+
     // The page's language follows the choice, and so do the canvas texts.
     Effect::new(move |_| {
         let lang = lang.get();
@@ -238,13 +256,34 @@ pub fn App() -> impl IntoView {
         playing.set_value(true);
         lang.set(chosen);
         screen.set(Screen::Plaza);
+        // The chat starts open on a wide screen, collapsed on a phone.
+        let wide = window()
+            .inner_width()
+            .ok()
+            .and_then(|w| w.as_f64())
+            .is_some_and(|w| w >= WIDE_PX);
+        chat_log.update(|log| log.set_open(wide));
         let scene = scene_slot.get_value();
         let to_scene = scene.clone();
         let link = net::connect(chosen, set_status, move |msg| {
+            // Book ch. 6 (match): only the messages the chat shows wake
+            // it; walks and gestures go to the scene alone.
+            match &msg {
+                ServerMsg::Welcome { .. }
+                | ServerMsg::Joined { .. }
+                | ServerMsg::Said { .. }
+                | ServerMsg::Hidden { .. } => chat_log.update(|log| log.apply(&msg)),
+                ServerMsg::ChatAccess { access } => gate.update(|g| g.on_access(*access)),
+                ServerMsg::ChatRefused { reason } => {
+                    gate.update(|g| g.on_refused(*reason, unix_now()));
+                }
+                _ => {}
+            }
             if let Some(scene) = &to_scene {
                 scene.on_server_msg(msg);
             }
         });
+        link_slot.set_value(Some(link.clone()));
         // The scene sends your clicks and key steps on this link.
         if let Some(scene) = &scene {
             scene.set_link(link);
@@ -295,6 +334,9 @@ pub fn App() -> impl IntoView {
         }
     });
 
+    let send_chat = Callback::new(move |msg: ClientMsg| {
+        link_slot.with_value(|link| link.as_ref().is_some_and(|link| link.send(&msg)))
+    });
     let on_guest = Callback::new(move |()| play(lang.get_untracked()));
     let on_saved = Callback::new(move |me: Me| play_as(&me));
     let on_signed_out = Callback::new(move |()| {
@@ -316,11 +358,38 @@ pub fn App() -> impl IntoView {
             <FirstLogin lang=lang me=me on_saved=on_saved on_signed_out=on_signed_out />
         }
         .into_any(),
-        Screen::Plaza => ().into_any(),
+        Screen::Plaza => view! {
+            <ChatPanel lang=lang log=chat_log gate=gate send=send_chat layout=layout />
+        }
+        .into_any(),
+    };
+    // The phone sheet's height for the CSS: the gesture buttons and the
+    // door notice sit above it.
+    // `front` while a screen covers the game; `sheet` with the phone's
+    // chat sheet open; `kb` while typing on a phone.
+    let main_class = move || {
+        let l = layout.get();
+        let classes = [
+            (screen.get() != Screen::Plaza, "front"),
+            (l.sheet > 0.0, "sheet"),
+            (l.typing, "kb"),
+        ];
+        // Book ch. 13 (iterators): keep the classes that apply, then join
+        // their names.
+        classes
+            .iter()
+            .filter(|(on, _)| *on)
+            .map(|(_, name)| *name)
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let main_style = move || {
+        let l = layout.get();
+        format!("--sheet:{}px", l.sheet + l.keyboard)
     };
 
     view! {
-        <main class:front=move || screen.get() != Screen::Plaza>
+        <main class=main_class style=main_style>
             <canvas class="game" node_ref=canvas></canvas>
             <header>
                 <h1>{move || t(lang.get(), "app-title")}</h1>

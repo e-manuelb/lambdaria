@@ -48,7 +48,9 @@ use crate::app::minimap_title;
 use crate::door::{self, Answer, DoorTrip, Veil};
 use crate::hud::{self, GestureGate, Hud};
 use crate::i18n::{Lang, t};
-use crate::input::{self, Click, Dir, KeyStep, Keys, Markers, PendingSit, Seq, SitDue, Taps};
+use crate::input::{
+    self, Click, Dir, KeyIntent, KeyStep, Keys, Markers, PendingSit, Seq, SitDue, Taps,
+};
 use crate::net::Link;
 use crate::render::cache::{
     FramePaint, Freshness, LifeSprites, Placed, SceneArt, SpriteCache, context, offscreen,
@@ -279,6 +281,9 @@ pub struct Scene {
     /// The camera of the last frame drawn: a click means the tile shown
     /// under it.
     camera: Cell<Option<Camera>>,
+    /// CSS pixels at the bottom covered by the phone's chat sheet: the
+    /// camera keeps the player in the middle of the part above it.
+    bottom_inset: Cell<f64>,
     /// The connection, to send your moves; set once connected.
     link: RefCell<Option<Link>>,
     keys: RefCell<Keys>,
@@ -429,6 +434,7 @@ impl Scene {
             scratch: RefCell::new(None),
             frame_pending: Cell::new(false),
             camera: Cell::new(None),
+            bottom_inset: Cell::new(0.0),
             link: RefCell::new(None),
             keys: RefCell::new(Keys::default()),
             taps: RefCell::new(Taps::default()),
@@ -471,6 +477,14 @@ impl Scene {
     /// Draws the canvas texts in `lang` from now on.
     pub fn set_lang(&self, lang: Lang) {
         *self.texts.borrow_mut() = Texts::new(lang);
+    }
+
+    /// How much of the bottom of the screen the chat sheet covers, in CSS
+    /// pixels (0 with no sheet).
+    pub fn set_bottom_inset(self: &Rc<Self>, css_px: f64) {
+        if self.bottom_inset.replace(css_px) != css_px {
+            self.request_frame();
+        }
     }
 
     /// Gives the scene the connection to send your moves on.
@@ -925,7 +939,11 @@ impl Scene {
         let scale = pick_scale(dpr);
         let screen = (w as i32, h as i32);
         let map_size = (map.width(), map.height());
-        let cam = Camera::follow(focus, ORIGIN, map_size, screen, scale);
+        // The player stays in the middle of the part the chat sheet leaves
+        // free, and the scene still draws under the sheet.
+        let inset = (self.bottom_inset.get() * dpr).round() as i32;
+        let free = (screen.0, (screen.1 - inset).max(screen.1 / 4));
+        let cam = Camera::follow(focus, ORIGIN, map_size, free, scale).reach_down(screen.1);
         self.camera.set(Some(cam));
 
         let lights = Lights::at(self.hour(now));
@@ -1702,28 +1720,24 @@ pub fn start(
             if down && (e.ctrl_key() || e.meta_key() || e.alt_key()) {
                 return;
             }
-            // Keys typed into a text field (a chat box, later) are text, not
-            // steps. A key-up still counts, as above.
-            if down && typing(&e) {
-                return;
-            }
-            // 1 waves and 2 dances, on a fresh press only.
-            let gesture =
-                input::gesture_from_key(&e.key()).or_else(|| input::gesture_from_key(&e.code()));
-            if let Some(gesture) = gesture {
-                if down && !e.repeat() {
-                    s.gesture(gesture);
+            // Keys typed into a text field (the chat) are text, not steps
+            // or gestures. A key-up still counts, as above. Enter and Esc
+            // belong to the chat panel (`ui/chat.rs`).
+            let typing = down && typing(&e);
+            match input::key_intent(&e.key(), &e.code(), typing) {
+                // 1 waves and 2 dances, on a fresh press only.
+                KeyIntent::Gesture(gesture) => {
+                    if down && !e.repeat() {
+                        s.gesture(gesture);
+                    }
                 }
-                return;
+                KeyIntent::Walk(dir) => {
+                    // Arrows would scroll the page.
+                    e.prevent_default();
+                    s.on_key(dir, down, e.repeat());
+                }
+                KeyIntent::OpenChat | KeyIntent::LeaveField | KeyIntent::Nothing => {}
             }
-            // `key` follows the keyboard layout; `code` is the physical
-            // key, for layouts whose letters are not Latin.
-            let Some(dir) = Dir::from_key(&e.key()).or_else(|| Dir::from_key(&e.code())) else {
-                return;
-            };
-            // Arrows would scroll the page.
-            e.prevent_default();
-            s.on_key(dir, down, e.repeat());
         }
     };
     listen(&window, "keydown", on_key(true));

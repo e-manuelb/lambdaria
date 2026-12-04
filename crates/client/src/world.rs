@@ -509,8 +509,8 @@ impl World {
                 self.reconcile(decision, now_ms);
             }
             ServerMsg::Hello { .. } | ServerMsg::Pong { .. } | ServerMsg::Error { .. } => {}
-            // Chat and the hidden list are not drawn yet (M2 Tasks 15 to
-            // 17); `Session::on_text` does not hand these over.
+            // Chat and the hidden list are the chat panel's (`chat_log.rs`);
+            // bubbles and dimmed name pills come with M2 Tasks 16 and 17.
             ServerMsg::Said { .. }
             | ServerMsg::ChatAccess { .. }
             | ServerMsg::ChatRefused { .. }

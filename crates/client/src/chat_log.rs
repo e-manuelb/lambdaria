@@ -1,0 +1,620 @@
+//! What the chat panel shows (M2 Task 15), as plain Rust with no browser
+//! APIs, so every rule is unit-tested on the host:
+//!
+//! - [`ChatLog`]: the lines of the room's chat (at most [`MAX_LINES`]), the
+//!   players' names, who is hidden, and the unread counter;
+//! - [`Gate`]: what the field shows, from the server's `ChatAccess` and
+//!   `ChatRefused`, and whether a message may go out.
+//!
+//! The server is the judge (ADR 025): these only reflect what it said. A
+//! message the gate lets through is still checked again on the server.
+
+use std::collections::{HashMap, HashSet, VecDeque};
+
+use lambdaria_shared::chat::{ChatAccess, ChatRefusal, ChatText, ChatTextError, MessageId};
+use lambdaria_shared::protocol::{ClientMsg, Lang, PlayerId, RoomKind, RoomName, ServerMsg};
+
+/// The most lines the panel keeps; older ones are dropped.
+pub const MAX_LINES: usize = 100;
+
+/// One line of the chat list.
+// Book ch. 6 (enums): a chat line and a system line carry different data;
+// the panel draws each kind its own way.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LineKind {
+    /// Someone said something (you too).
+    Said {
+        msg: MessageId,
+        name: String,
+        text: String,
+        mine: bool,
+    },
+    /// "Gabi arrived at the plaza", in grey italics.
+    Arrived { name: String },
+}
+
+/// A line and who it is about.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Line {
+    /// Unique within the page, so the list can keep each line's element
+    /// when others come and go.
+    pub key: u64,
+    /// The player in the room the line is from or about.
+    pub from: PlayerId,
+    pub kind: LineKind,
+}
+
+/// The chat of the room you are in.
+#[derive(Debug, Default)]
+pub struct ChatLog {
+    // Book ch. 8 (`VecDeque`): a queue open at both ends. New lines go in
+    // at the back and, past `MAX_LINES`, the oldest leaves at the front,
+    // each in constant time (a `Vec` would shift every line on `remove(0)`).
+    lines: VecDeque<Line>,
+    /// Names of the players seen in this room, kept after they leave so
+    /// their past lines still show who wrote them.
+    names: HashMap<PlayerId, String>,
+    /// The players you do not hear (`ServerMsg::Hidden`).
+    hidden: HashSet<PlayerId>,
+    you: Option<PlayerId>,
+    room: Option<RoomName>,
+    open: bool,
+    unread: u32,
+    next_key: u64,
+}
+
+impl ChatLog {
+    /// An empty log, with the panel open or collapsed.
+    pub fn new(open: bool) -> ChatLog {
+        ChatLog {
+            open,
+            ..ChatLog::default()
+        }
+    }
+
+    /// Follows one message from the server. A `Welcome` starts the chat of
+    /// a new room (after a door or a reconnect): there is no backlog, a
+    /// player sees what is said after they arrive (ADR 025).
+    pub fn apply(&mut self, msg: &ServerMsg) {
+        match msg {
+            ServerMsg::Welcome { you, room, players } => {
+                self.lines.clear();
+                self.hidden.clear();
+                self.unread = 0;
+                self.you = Some(*you);
+                self.room = Some(room.clone());
+                // Book ch. 13 (iterators): `map` turns each player into a
+                // pair and `collect` builds the map from the pairs.
+                self.names = players.iter().map(|p| (p.id, p.name.clone())).collect();
+            }
+            ServerMsg::Joined { player } => {
+                self.names.insert(player.id, player.name.clone());
+                let name = player.name.clone();
+                self.push(player.id, LineKind::Arrived { name });
+            }
+            ServerMsg::Said { id, msg, text, .. } => {
+                // A line from someone never seen in this room has no name
+                // to show; the server never sends one.
+                let Some(name) = self.names.get(id).cloned() else {
+                    return;
+                };
+                let mine = self.you == Some(*id);
+                if !self.open && !mine && !self.hidden.contains(id) {
+                    self.unread = self.unread.saturating_add(1);
+                }
+                let kind = LineKind::Said {
+                    msg: *msg,
+                    name,
+                    text: text.clone(),
+                    mine,
+                };
+                self.push(*id, kind);
+            }
+            ServerMsg::Hidden { ids } => {
+                self.hidden = ids.iter().copied().collect();
+            }
+            // Everything else is the world's business.
+            _ => {}
+        }
+    }
+
+    fn push(&mut self, from: PlayerId, kind: LineKind) {
+        self.next_key += 1;
+        self.lines.push_back(Line {
+            key: self.next_key,
+            from,
+            kind,
+        });
+        while self.lines.len() > MAX_LINES {
+            self.lines.pop_front();
+        }
+    }
+
+    /// The lines to show, oldest first. Lines of a player you do not hear
+    /// (muted, blocked or blocking you) are left out, the past ones too
+    /// (M2 Task 11); they come back if the player is heard again. Their
+    /// "arrived" line stays, as in the reference.
+    pub fn lines(&self) -> impl Iterator<Item = &Line> {
+        // Book ch. 13 (closures): `filter` takes a closure that borrows
+        // `self.hidden` to test each line.
+        self.lines.iter().filter(|line| match line.kind {
+            LineKind::Said { .. } => !self.hidden.contains(&line.from),
+            LineKind::Arrived { .. } => true,
+        })
+    }
+
+    /// Opens or collapses the panel; opening reads every new line.
+    pub fn set_open(&mut self, open: bool) {
+        self.open = open;
+        if open {
+            self.unread = 0;
+        }
+    }
+
+    pub fn is_open(&self) -> bool {
+        self.open
+    }
+
+    /// Lines from other players that came while the panel was collapsed.
+    pub fn unread(&self) -> u32 {
+        self.unread
+    }
+
+    /// The kind of room, the plaza until the first `Welcome`.
+    pub fn room(&self) -> RoomKind {
+        self.room.as_ref().map_or(RoomKind::Plaza, |room| room.key)
+    }
+
+    /// The language spoken in the room, if known yet.
+    pub fn room_lang(&self) -> Option<Lang> {
+        self.room.as_ref().map(|room| room.lang)
+    }
+}
+
+/// The text on the collapsed button's counter: up to 9, then "9+".
+pub fn badge(unread: u32) -> Option<String> {
+    match unread {
+        0 => None,
+        1..=9 => Some(unread.to_string()),
+        _ => Some("9+".to_string()),
+    }
+}
+
+/// What the bottom of the panel shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Field {
+    /// The field and Send.
+    Write,
+    /// The field, with a note: the last message was refused as empty or
+    /// too long.
+    Invalid,
+    /// The field, with a note and Send disabled for these seconds.
+    SlowDown { seconds: u64 },
+    /// No field: guests read only, with a Sign in button.
+    Guest,
+    /// No field: a new account's chat opens in these hours.
+    NewAccount { hours: u64 },
+}
+
+impl Field {
+    /// The Fluent key of the note or lock text, if any. Every text comes
+    /// from a key: a server's or an error's own text never reaches the
+    /// screen.
+    pub fn key(self) -> Option<&'static str> {
+        match self {
+            Field::Write => None,
+            Field::Invalid => Some("chat-invalid"),
+            Field::SlowDown { .. } => Some("chat-slow-down"),
+            Field::Guest => Some("chat-guest-locked"),
+            Field::NewAccount { .. } => Some("chat-new-account-hours"),
+        }
+    }
+
+    /// Whether the field is shown (else the lock row is).
+    pub fn has_input(self) -> bool {
+        matches!(self, Field::Write | Field::Invalid | Field::SlowDown { .. })
+    }
+
+    /// Whether Send is enabled.
+    pub fn can_send(self) -> bool {
+        matches!(self, Field::Write | Field::Invalid)
+    }
+}
+
+/// The Fluent key shown for each reason the server can refuse a message:
+/// what [`Gate::field`] shows after [`Gate::on_refused`]. The tests use it
+/// to check every reason has a text in both languages.
+#[cfg(test)]
+pub fn refusal_key(reason: ChatRefusal) -> &'static str {
+    // Book ch. 6 (match): no `_` arm, so a new reason does not compile
+    // until it gets a text.
+    match reason {
+        ChatRefusal::Guest => "chat-guest-locked",
+        ChatRefusal::NewAccount { .. } => "chat-new-account-hours",
+        ChatRefusal::SlowDown { .. } => "chat-slow-down",
+        ChatRefusal::Invalid => "chat-invalid",
+    }
+}
+
+/// Whether this connection may write, as the server last said.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Gate {
+    access: ChatAccess,
+    /// Unix seconds until which the server asked to slow down.
+    slow_until: u64,
+    invalid: bool,
+    /// The last text sent, until the next one: if the server refuses it,
+    /// it goes back into the field instead of being lost.
+    sent: Option<String>,
+    /// A refused text waiting to go back into the field.
+    restore: Option<String>,
+}
+
+impl Default for Gate {
+    /// Open until the server says otherwise (right after the `Welcome`);
+    /// the server refuses anyway what it must.
+    fn default() -> Gate {
+        Gate {
+            access: ChatAccess::Open,
+            slow_until: 0,
+            invalid: false,
+            sent: None,
+            restore: None,
+        }
+    }
+}
+
+impl Gate {
+    pub fn on_access(&mut self, access: ChatAccess) {
+        self.access = access;
+    }
+
+    /// The server refused your last message at `now` (unix seconds).
+    pub fn on_refused(&mut self, reason: ChatRefusal, now: u64) {
+        match reason {
+            ChatRefusal::Guest => self.access = ChatAccess::Guest,
+            ChatRefusal::NewAccount { opens_at } => {
+                self.access = ChatAccess::NewAccount { opens_at };
+            }
+            ChatRefusal::SlowDown { retry_after_secs } => {
+                self.slow_until = now.saturating_add(u64::from(retry_after_secs));
+                self.restore = self.sent.take();
+            }
+            ChatRefusal::Invalid => {
+                self.invalid = true;
+                self.restore = self.sent.take();
+            }
+        }
+    }
+
+    /// The text of a refused message, once, to put back into the field.
+    pub fn take_restore(&mut self) -> Option<String> {
+        // Book ch. 6 (`Option`): `take` moves the value out and leaves
+        // `None` behind.
+        self.restore.take()
+    }
+
+    /// What the field shows at `now` (unix seconds). Counts down by
+    /// itself: the caller only has to ask again each second.
+    pub fn field(&self, now: u64) -> Field {
+        match self.access {
+            ChatAccess::Guest => Field::Guest,
+            ChatAccess::NewAccount { opens_at } if opens_at > now => Field::NewAccount {
+                // Whole hours, rounded up: "23 h" until the last second.
+                hours: (opens_at - now).div_ceil(3600),
+            },
+            ChatAccess::Open | ChatAccess::NewAccount { .. } => {
+                if self.slow_until > now {
+                    Field::SlowDown {
+                        seconds: self.slow_until - now,
+                    }
+                } else if self.invalid {
+                    Field::Invalid
+                } else {
+                    Field::Write
+                }
+            }
+        }
+    }
+
+    /// The player changed the text: the old "invalid" note goes.
+    pub fn edited(&mut self) {
+        self.invalid = false;
+    }
+
+    /// The message to send for the field's text `raw` at `now`, or `None`
+    /// when nothing goes out: the field is locked or counting down, the
+    /// text is empty, or it is over 200 characters once cleaned
+    /// (`ChatText::parse`, the server's own rule), which shows the note.
+    pub fn send(&mut self, raw: &str, now: u64) -> Option<ClientMsg> {
+        if !self.field(now).can_send() {
+            return None;
+        }
+        match ChatText::parse(raw) {
+            Ok(text) => {
+                self.invalid = false;
+                let text = text.into_string();
+                self.sent = Some(text.clone());
+                Some(ClientMsg::Say { text })
+            }
+            Err(ChatTextError::TooLong) => {
+                self.invalid = true;
+                None
+            }
+            Err(ChatTextError::Empty) => None,
+        }
+    }
+}
+
+/// The phone's chat sheet height in CSS pixels for a window `w`×`h`, or 0
+/// on a wide screen (the desktop panel sits beside the scene). As drawn:
+/// 44% of the height (at most 340 px), 38% under 700 px; with the on-screen
+/// keyboard up, 220 px, or 204 px on a screen under 740 px (Task 1).
+pub fn sheet_height(w: f64, h: f64, keyboard: bool) -> f64 {
+    if w >= WIDE_PX {
+        0.0
+    } else if keyboard {
+        if h >= 740.0 { 220.0 } else { 204.0 }
+    } else if h < 700.0 {
+        (h * 0.38).round()
+    } else {
+        (h * 0.44).min(340.0).round()
+    }
+}
+
+/// From this width on, the layout is the desktop one (as in the HUD).
+pub const WIDE_PX: f64 = 700.0;
+
+#[cfg(test)]
+mod tests {
+    use lambdaria_shared::protocol::{Look, PlayerView, TilePos};
+
+    use super::*;
+
+    fn player(id: u32, name: &str) -> PlayerView {
+        PlayerView {
+            id: PlayerId(id),
+            name: name.to_string(),
+            look: Look {
+                hair: 0,
+                hair_color: 0,
+                skin: 0,
+                shirt: 0,
+                cap: false,
+                glasses: false,
+                beard: false,
+            },
+            pos: TilePos { x: 1, y: 1 },
+            seat: None,
+        }
+    }
+
+    fn welcome(kind: RoomKind) -> ServerMsg {
+        ServerMsg::Welcome {
+            you: PlayerId(1),
+            room: RoomName {
+                key: kind,
+                n: 1,
+                lang: Lang::Pt,
+            },
+            players: vec![player(1, "Lia"), player(2, "Bia"), player(3, "Caio")],
+        }
+    }
+
+    fn said(id: u32, msg: i64, text: &str) -> ServerMsg {
+        ServerMsg::Said {
+            id: PlayerId(id),
+            msg: MessageId(msg),
+            text: text.to_string(),
+            at: 0,
+        }
+    }
+
+    fn texts(log: &ChatLog) -> Vec<String> {
+        log.lines()
+            .map(|line| match &line.kind {
+                LineKind::Said { name, text, .. } => format!("{name}: {text}"),
+                LineKind::Arrived { name } => format!("+{name}"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn log_keeps_last_100() {
+        let mut log = ChatLog::new(true);
+        log.apply(&welcome(RoomKind::Plaza));
+        for i in 0..150 {
+            log.apply(&said(2, i, &format!("m{i}")));
+        }
+        let lines = texts(&log);
+        assert_eq!(lines.len(), MAX_LINES);
+        assert_eq!(lines.first().map(String::as_str), Some("Bia: m50"));
+        assert_eq!(lines.last().map(String::as_str), Some("Bia: m149"));
+    }
+
+    #[test]
+    fn unread_counts_only_while_collapsed() {
+        let mut log = ChatLog::new(true);
+        log.apply(&welcome(RoomKind::Plaza));
+        log.apply(&said(2, 1, "oi"));
+        assert_eq!(log.unread(), 0, "open: read as it comes");
+        log.set_open(false);
+        log.apply(&said(2, 2, "tudo bem?"));
+        log.apply(&said(3, 3, "bora"));
+        // Your own lines and "arrived" lines are not new messages.
+        log.apply(&said(1, 4, "eu"));
+        log.apply(&ServerMsg::Joined {
+            player: player(4, "Gabi"),
+        });
+        assert_eq!(log.unread(), 2);
+        assert_eq!(badge(log.unread()).as_deref(), Some("2"));
+        log.set_open(true);
+        assert_eq!(log.unread(), 0);
+        assert_eq!(badge(0), None);
+        assert_eq!(badge(12).as_deref(), Some("9+"));
+    }
+
+    #[test]
+    fn hidden_player_lines_removed() {
+        let mut log = ChatLog::new(false);
+        log.apply(&welcome(RoomKind::Plaza));
+        log.apply(&said(2, 1, "antes"));
+        log.apply(&said(3, 2, "oi"));
+        log.apply(&ServerMsg::Hidden {
+            ids: vec![PlayerId(2)],
+        });
+        // Bia's past line is gone from the list...
+        assert_eq!(texts(&log), ["Caio: oi"]);
+        // ...and her new ones neither show nor count as unread.
+        let unread = log.unread();
+        log.apply(&said(2, 3, "depois"));
+        assert_eq!(texts(&log), ["Caio: oi"]);
+        assert_eq!(log.unread(), unread);
+        // Heard again: her lines come back.
+        log.apply(&ServerMsg::Hidden { ids: vec![] });
+        assert_eq!(texts(&log), ["Bia: antes", "Caio: oi", "Bia: depois"]);
+    }
+
+    #[test]
+    fn lines_know_names_mine_and_arrivals() {
+        let mut log = ChatLog::new(true);
+        log.apply(&welcome(RoomKind::StudyRoom));
+        assert_eq!(log.room(), RoomKind::StudyRoom);
+        assert_eq!(log.room_lang(), Some(Lang::Pt));
+        log.apply(&ServerMsg::Joined {
+            player: player(4, "Gabi"),
+        });
+        log.apply(&said(4, 1, "cheguei"));
+        log.apply(&ServerMsg::Left { id: PlayerId(4) });
+        log.apply(&said(1, 2, "oi Gabi"));
+        // Someone never seen in the room: no name, no line.
+        log.apply(&said(99, 3, "?"));
+        assert_eq!(texts(&log), ["+Gabi", "Gabi: cheguei", "Lia: oi Gabi"]);
+        let mine: Vec<bool> = log
+            .lines()
+            .filter_map(|line| match line.kind {
+                LineKind::Said { mine, .. } => Some(mine),
+                LineKind::Arrived { .. } => None,
+            })
+            .collect();
+        assert_eq!(mine, [false, true]);
+        // A new room starts an empty chat.
+        log.apply(&welcome(RoomKind::Plaza));
+        assert!(texts(&log).is_empty());
+        assert_eq!(log.room(), RoomKind::Plaza);
+    }
+
+    #[test]
+    fn access_maps_to_field_state() {
+        let now = 1_000_000;
+        let mut gate = Gate::default();
+        assert_eq!(gate.field(now), Field::Write);
+        gate.on_access(ChatAccess::Guest);
+        assert_eq!(gate.field(now), Field::Guest);
+        assert!(!gate.field(now).has_input());
+        gate.on_access(ChatAccess::NewAccount {
+            opens_at: now + 23 * 3600 - 10,
+        });
+        assert_eq!(gate.field(now), Field::NewAccount { hours: 23 });
+        assert_eq!(gate.field(now + 1), Field::NewAccount { hours: 23 });
+        // The wait is over, even before the server says so.
+        assert_eq!(gate.field(now + 23 * 3600), Field::Write);
+        gate.on_access(ChatAccess::Open);
+        assert_eq!(gate.field(now), Field::Write);
+        // A refusal tells the same as an access change.
+        gate.on_refused(ChatRefusal::Guest, now);
+        assert_eq!(gate.field(now), Field::Guest);
+        gate.on_refused(ChatRefusal::NewAccount { opens_at: now + 60 }, now);
+        assert_eq!(gate.field(now), Field::NewAccount { hours: 1 });
+        gate.on_access(ChatAccess::Open);
+        gate.on_refused(ChatRefusal::Invalid, now);
+        assert_eq!(gate.field(now), Field::Invalid);
+        gate.edited();
+        assert_eq!(gate.field(now), Field::Write);
+    }
+
+    #[test]
+    fn slow_down_countdown_enables_send() {
+        let now = 500;
+        let mut gate = Gate::default();
+        gate.on_refused(
+            ChatRefusal::SlowDown {
+                retry_after_secs: 5,
+            },
+            now,
+        );
+        assert_eq!(gate.field(now), Field::SlowDown { seconds: 5 });
+        assert!(gate.field(now).has_input(), "the field stays");
+        assert!(!gate.field(now).can_send());
+        assert_eq!(gate.send("oi", now + 1), None);
+        assert_eq!(gate.field(now + 4), Field::SlowDown { seconds: 1 });
+        assert_eq!(gate.take_restore(), None, "nothing was sent");
+        // A message the server refuses for going too fast goes back into
+        // the field, once.
+        let mut gate = Gate::default();
+        assert!(gate.send("e mais uma coisa", now).is_some());
+        gate.on_refused(
+            ChatRefusal::SlowDown {
+                retry_after_secs: 5,
+            },
+            now,
+        );
+        assert_eq!(gate.take_restore().as_deref(), Some("e mais uma coisa"));
+        assert_eq!(gate.take_restore(), None);
+        assert_eq!(gate.field(now + 5), Field::Write);
+        assert_eq!(
+            gate.send("oi", now + 5),
+            Some(ClientMsg::Say {
+                text: "oi".to_string()
+            })
+        );
+    }
+
+    #[test]
+    fn text_over_200_not_sent() {
+        let mut gate = Gate::default();
+        let max = "é".repeat(lambdaria_shared::chat::MAX_CHAT_CHARS);
+        assert_eq!(gate.send(&format!("{max}a"), 0), None);
+        assert_eq!(gate.field(0), Field::Invalid, "the note says why");
+        // Empty or blank: nothing goes out, and no note.
+        gate.edited();
+        assert_eq!(gate.send("   ", 0), None);
+        assert_eq!(gate.field(0), Field::Write);
+        // Cleaned as the server cleans it.
+        assert_eq!(
+            gate.send(&format!("  {max} "), 0),
+            Some(ClientMsg::Say { text: max.clone() })
+        );
+        // Locked: nothing goes out.
+        gate.on_access(ChatAccess::Guest);
+        assert_eq!(gate.send("oi", 0), None);
+    }
+
+    #[test]
+    fn every_refusal_maps_to_a_key() {
+        let reasons = [
+            ChatRefusal::Guest,
+            ChatRefusal::NewAccount { opens_at: 9 },
+            ChatRefusal::SlowDown {
+                retry_after_secs: 3,
+            },
+            ChatRefusal::Invalid,
+        ];
+        for reason in reasons {
+            let mut gate = Gate::default();
+            gate.on_refused(reason, 0);
+            // What the field shows after a refusal is that refusal's text.
+            assert_eq!(gate.field(0).key(), Some(refusal_key(reason)), "{reason:?}");
+        }
+    }
+
+    #[test]
+    fn sheet_heights_follow_the_reference() {
+        assert_eq!(sheet_height(1000.0, 800.0, false), 0.0);
+        assert_eq!(sheet_height(360.0, 800.0, false), 340.0);
+        assert_eq!(sheet_height(390.0, 744.0, false), 327.0);
+        assert_eq!(sheet_height(375.0, 667.0, false), 253.0);
+        assert_eq!(sheet_height(360.0, 800.0, true), 220.0);
+        assert_eq!(sheet_height(375.0, 667.0, true), 204.0);
+    }
+}

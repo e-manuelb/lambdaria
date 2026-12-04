@@ -1,0 +1,467 @@
+//! The chat panel (M2 Task 15), as drawn in the approved reference
+//! `chat-ui.html` (default, `?chat=open|closed`, `?chatState=guest|new|slow`)
+//! and, for the study room, the new-account wait without lessons and the
+//! phone keyboard, `accounts-extra.html` (`?scene=room`, `?chatState=new-m2`,
+//! `?kb`).
+//!
+//! - Desktop: a 340 × 300 panel at the bottom left; collapsed, a "Chat"
+//!   button with Enter as its key and a counter of new lines.
+//! - Phone: starts collapsed (a 52 × 52 button); open, a sheet at the
+//!   bottom, the gesture buttons above it and the camera keeping the
+//!   player in the part left free. With the on-screen keyboard up, the
+//!   sheet shrinks and sits on the keyboard.
+//!
+//! What it shows comes from `chat_log.rs` (plain Rust, tested there); this
+//! file only draws it and wires the browser events.
+
+use std::time::Duration;
+
+use leptos::ev;
+use leptos::html::{Input, Ol};
+use leptos::prelude::*;
+use wasm_bindgen::JsCast;
+use wasm_bindgen::closure::Closure;
+use web_sys::{HtmlElement, KeyboardEvent};
+
+use lambdaria_shared::chat::MAX_CHAT_CHARS;
+use lambdaria_shared::protocol::{ClientMsg, Lang, RoomKind};
+
+use crate::api::{api_base, github_start_url};
+use crate::chat_log::{ChatLog, Field, Gate, LineKind, WIDE_PX, badge, sheet_height};
+use crate::i18n::{t, t_text, t_with};
+use crate::input::{KeyIntent, is_typing_target, key_intent};
+use crate::net::SERVER_URL;
+
+/// The Fluent keys that change with the room: the panel's title, the
+/// field's label and the "arrived" line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RoomKeys {
+    pub title: &'static str,
+    pub input: &'static str,
+    pub joined: &'static str,
+}
+
+/// The keys for the chat of `room`. The study room's title names the
+/// room by its minimap title ("Rust Academy chat").
+pub fn room_keys(room: RoomKind) -> RoomKeys {
+    match room {
+        RoomKind::Plaza => RoomKeys {
+            title: "chat-title",
+            input: "chat-input",
+            joined: "chat-joined",
+        },
+        RoomKind::StudyRoom => RoomKeys {
+            title: "chat-title-room",
+            input: "chat-input-room",
+            joined: "chat-joined-room",
+        },
+    }
+}
+
+/// The panel's title in `lang`.
+pub fn title_text(lang: Lang, room: RoomKind) -> String {
+    match room {
+        RoomKind::Plaza => t(lang, room_keys(room).title),
+        RoomKind::StudyRoom => {
+            let name = t(lang, crate::app::minimap_title(room));
+            t_text(lang, room_keys(room).title, &[("room", &name)])
+        }
+    }
+}
+
+/// The note or lock text for `field` in `lang`, or `None` with nothing
+/// to say. Only translated texts: never a server's or an error's own.
+pub fn field_text(lang: Lang, field: Field) -> Option<String> {
+    let key = field.key()?;
+    let number = |value: u64| i64::try_from(value).unwrap_or(i64::MAX);
+    Some(match field {
+        Field::Write | Field::Guest => t(lang, key),
+        Field::Invalid => t_with(lang, key, &[("max", number(MAX_CHAT_CHARS as u64))]),
+        Field::SlowDown { seconds } => t_with(lang, key, &[("seconds", number(seconds))]),
+        Field::NewAccount { hours } => t_with(lang, key, &[("hours", number(hours))]),
+    })
+}
+
+/// The Fluent key of the badge showing the room's language.
+pub fn lang_chip_key(lang: Lang) -> &'static str {
+    match lang {
+        Lang::Pt => "chat-lang-pt",
+        Lang::En => "chat-lang-en",
+    }
+}
+
+/// Now, in unix seconds, from the browser's clock.
+pub fn unix_now() -> u64 {
+    let Some(performance) = window().performance() else {
+        return 0;
+    };
+    let ms = performance.time_origin() + performance.now();
+    (ms / 1000.0).max(0.0) as u64
+}
+
+/// The window's size and the part of it the on-screen keyboard covers,
+/// in CSS pixels.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Viewport {
+    w: f64,
+    h: f64,
+    /// The tallest the window has been: the screen's height while a
+    /// keyboard that resizes the page is up.
+    tallest: f64,
+    keyboard: f64,
+}
+
+fn read_viewport(tallest: f64) -> Viewport {
+    let win = window();
+    let size = |v: Result<wasm_bindgen::JsValue, _>| v.ok().and_then(|v| v.as_f64());
+    let w = size(win.inner_width()).unwrap_or(0.0);
+    let h = size(win.inner_height()).unwrap_or(0.0);
+    // Where the browser does not resize the page for the keyboard (iOS),
+    // the visual viewport shrinks instead: the difference is the keyboard.
+    let keyboard = win.visual_viewport().map_or(0.0, |vv| {
+        (h - vv.height() - vv.offset_top()).max(0.0).round()
+    });
+    Viewport {
+        w,
+        h,
+        tallest: tallest.max(h),
+        keyboard,
+    }
+}
+
+/// What the page knows about the chat panel's layout, for the HUD and the
+/// camera (`app.rs`).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct SheetLayout {
+    /// The open phone sheet's height, 0 otherwise.
+    pub sheet: f64,
+    /// The on-screen keyboard's height under it.
+    pub keyboard: f64,
+    /// Typing on a phone: the gesture buttons step aside.
+    pub typing: bool,
+}
+
+/// The chat panel and its collapsed button.
+#[component]
+pub fn ChatPanel(
+    lang: RwSignal<Lang>,
+    log: RwSignal<ChatLog, LocalStorage>,
+    gate: RwSignal<Gate>,
+    /// Sends a chat message; `false` when it could not go out.
+    send: Callback<ClientMsg, bool>,
+    layout: RwSignal<SheetLayout>,
+) -> impl IntoView {
+    let input = NodeRef::<Input>::new();
+    let list = NodeRef::<Ol>::new();
+    let viewport = RwSignal::new(read_viewport(0.0));
+    let wide = Memo::new(move |_| viewport.get().w >= WIDE_PX);
+    let typing = RwSignal::new(false);
+
+    // The clock, for the slow-down and new-account countdowns. `Memo`
+    // only wakes the view when the field really changes.
+    let now = RwSignal::new(unix_now());
+    let tick = set_interval_with_handle(move || now.set(unix_now()), Duration::from_secs(1)).ok();
+    let field = Memo::new(move |_| gate.with(|g| g.field(now.get())));
+    let draft = RwSignal::new(String::new());
+    // A message the server refused goes back into the field, unless the
+    // player already typed something new.
+    Effect::new(move |_| {
+        // Runs again whenever the gate changes; taking the text does not
+        // wake it again (`update_untracked`).
+        gate.track();
+        let mut back = None;
+        gate.update_untracked(|g| back = g.take_restore());
+        if let Some(text) = back
+            && draft.with_untracked(String::is_empty)
+        {
+            draft.set(text);
+        }
+    });
+
+    // The window size and the keyboard, on every change.
+    // While typing, the tallest height seen is the screen's, under a
+    // keyboard that shrinks the page; otherwise the window's own.
+    let measure = move || {
+        let keep = typing.get_untracked();
+        viewport.update(|v| *v = read_viewport(if keep { v.tallest } else { 0.0 }));
+    };
+    let on_resize = window_event_listener(ev::resize, move |_| measure());
+    if let Some(vv) = window().visual_viewport() {
+        // Book ch. 13 (closures): the browser keeps this closure and calls
+        // it on every change; `forget` hands it over for the page's whole
+        // life (the panel stays while the game runs).
+        let on_vv = Closure::<dyn Fn()>::new(measure);
+        for kind in ["resize", "scroll"] {
+            let _ = vv.add_event_listener_with_callback(kind, on_vv.as_ref().unchecked_ref());
+        }
+        on_vv.forget();
+    }
+
+    let is_open = move || log.with(ChatLog::is_open);
+    let set_open = move |open: bool| log.update(|l| l.set_open(open));
+    let focus_field = move || {
+        // After the panel is shown, so the field can take the focus.
+        request_animation_frame(move || {
+            if let Some(field) = input.get_untracked() {
+                let _ = field.focus();
+            }
+        });
+    };
+
+    // Enter opens the chat and puts the cursor in the field; Esc leaves
+    // the field, back to walking (`input::key_intent`).
+    let on_key = window_event_listener(ev::keydown, move |e: KeyboardEvent| {
+        if e.ctrl_key() || e.meta_key() || e.alt_key() || e.repeat() {
+            return;
+        }
+        let target = e.target().and_then(|t| t.dyn_into::<HtmlElement>().ok());
+        let in_field = target
+            .as_ref()
+            .is_some_and(|el| is_typing_target(&el.tag_name(), el.is_content_editable()));
+        match key_intent(&e.key(), &e.code(), in_field) {
+            KeyIntent::OpenChat => {
+                // A focused button takes Enter for itself.
+                if target.is_some_and(|el| el.tag_name().eq_ignore_ascii_case("BUTTON")) {
+                    return;
+                }
+                e.prevent_default();
+                set_open(true);
+                focus_field();
+            }
+            KeyIntent::LeaveField => {
+                if let Some(field) = input.get_untracked() {
+                    let _ = field.blur();
+                }
+            }
+            KeyIntent::Gesture(_) | KeyIntent::Walk(_) | KeyIntent::Nothing => {}
+        }
+    });
+    on_cleanup(move || {
+        on_resize.remove();
+        on_key.remove();
+        if let Some(tick) = tick {
+            tick.clear();
+        }
+    });
+
+    // The layout the HUD and the camera follow.
+    Effect::new(move |_| {
+        let v = viewport.get();
+        let open = is_open();
+        let phone_typing = !wide.get() && typing.get();
+        // On a phone, a focused field means the on-screen keyboard is up.
+        let sheet = if open {
+            sheet_height(v.w, v.tallest, phone_typing)
+        } else {
+            0.0
+        };
+        layout.set(SheetLayout {
+            sheet,
+            keyboard: if open { v.keyboard } else { 0.0 },
+            typing: phone_typing,
+        });
+    });
+
+    // New lines scroll the list to the bottom.
+    Effect::new(move |_| {
+        log.with(|l| l.lines().count());
+        let _ = is_open();
+        request_animation_frame(move || {
+            if let Some(list) = list.get_untracked() {
+                list.set_scroll_top(list.scroll_height());
+            }
+        });
+    });
+
+    let room = move || log.with(ChatLog::room);
+    let submit = move |e: ev::SubmitEvent| {
+        e.prevent_default();
+        let raw = draft.get_untracked();
+        let mut out = None;
+        gate.update(|g| out = g.send(&raw, unix_now()));
+        if let Some(msg) = out
+            && send.run(msg)
+        {
+            draft.set(String::new());
+        }
+        focus_field();
+    };
+    let sign_in = move |_| {
+        let url = github_start_url(&api_base(SERVER_URL), lang.get_untracked());
+        let _ = window().location().set_href(&url);
+    };
+
+    let lines = move || log.with(|l| l.lines().cloned().collect::<Vec<_>>());
+    let unread = move || log.with(ChatLog::unread);
+    let sheet_style = move || {
+        let l = layout.get();
+        (!wide.get() && l.sheet > 0.0)
+            .then(|| format!("height:{}px;bottom:{}px", l.sheet, l.keyboard))
+    };
+
+    view! {
+        <section class="chat" hidden=move || !is_open() style=sheet_style
+            aria-labelledby="chat-title">
+            <div class="ch">
+                <span class="ci"><ChatIcon /></span>
+                <h2 id="chat-title">{move || title_text(lang.get(), room())}</h2>
+                <span class="lang-chip" title=move || t(lang.get(), "chat-room-language")>
+                    {move || {
+                        let lang_now = lang.get();
+                        let room_lang = log.with(ChatLog::room_lang).unwrap_or(lang_now);
+                        t(lang_now, lang_chip_key(room_lang))
+                    }}
+                </span>
+                <button class="icon-btn" type="button"
+                    aria-label=move || t(lang.get(), "chat-collapse")
+                    on:click=move |_| set_open(false)>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M6 9l6 6 6-6"></path>
+                    </svg>
+                </button>
+            </div>
+            <ol class="chat-list" node_ref=list aria-live="polite">
+                <For each=lines key=|line| line.key let:line>
+                    {match line.kind {
+                        LineKind::Said { name, text, mine, .. } => view! {
+                            <li class="msg" class:me=mine><b>{name}</b><span>{text}</span></li>
+                        }
+                        .into_any(),
+                        LineKind::Arrived { name } => view! {
+                            <li class="msg sys">
+                                {move || {
+                                    t_text(lang.get(), room_keys(room()).joined, &[("name", &name)])
+                                }}
+                            </li>
+                        }
+                        .into_any(),
+                    }}
+                </For>
+            </ol>
+            <div class="note" role="status"
+                hidden=move || !(field.get().has_input() && field.get().key().is_some())>
+                {move || field_text(lang.get(), field.get()).filter(|_| field.get().has_input())}
+            </div>
+            <form autocomplete="off" hidden=move || !field.get().has_input() on:submit=submit>
+                <input
+                    id="chat-in"
+                    node_ref=input
+                    maxlength=MAX_CHAT_CHARS
+                    enterkeyhint="send"
+                    aria-label=move || t(lang.get(), room_keys(room()).input)
+                    placeholder=move || {
+                        let key = if wide.get() { "chat-placeholder-desktop" } else { "chat-placeholder" };
+                        t(lang.get(), key)
+                    }
+                    prop:value=move || draft.get()
+                    on:input=move |e| {
+                        draft.set(event_target_value(&e));
+                        gate.update(Gate::edited);
+                    }
+                    on:focus=move |_| typing.set(true)
+                    on:blur=move |_| typing.set(false)
+                />
+                <button class="send" type="submit" disabled=move || !field.get().can_send()
+                    aria-label=move || t(lang.get(), "chat-send")>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M4 12 20 4l-5 16-3.5-6.5z"></path>
+                        <path d="M11.5 13.5 20 4"></path>
+                    </svg>
+                </button>
+            </form>
+            <div class="lock" hidden=move || field.get().has_input()>
+                <span class="li">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <rect x="5" y="10.5" width="14" height="9.5" rx="2"></rect>
+                        <path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"></path>
+                    </svg>
+                </span>
+                <p>{move || field_text(lang.get(), field.get()).filter(|_| !field.get().has_input())}</p>
+                <button class="btn small primary" type="button" on:click=sign_in
+                    hidden=move || field.get() != Field::Guest>
+                    {move || t(lang.get(), "chat-guest-sign-in")}
+                </button>
+            </div>
+        </section>
+        <button class="gb chat-btn" type="button" hidden=is_open
+            aria-keyshortcuts="Enter"
+            aria-label=move || match unread() {
+                0 => t(lang.get(), "chat-open"),
+                n => t_with(lang.get(), "chat-open-unread", &[("count", i64::from(n))]),
+            }
+            on:click=move |_| {
+                set_open(true);
+                if wide.get_untracked() {
+                    focus_field();
+                }
+            }>
+            <ChatIcon />
+            <span class="lbl">{move || t(lang.get(), "chat-button")}</span>
+            <kbd aria-hidden="true">"Enter"</kbd>
+            {move || badge(unread()).map(|n| view! { <b class="badge" aria-hidden="true">{n}</b> })}
+        </button>
+    }
+}
+
+/// A speech balloon with two lines: the chat icon.
+#[component]
+fn ChatIcon() -> impl IntoView {
+    view! {
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 5h16v11H10l-4 3.5V16H4z"></path>
+            <path d="M8 9.5h8M8 12.5h5"></path>
+        </svg>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn room_texts_in_both_languages() {
+        assert_eq!(title_text(Lang::Pt, RoomKind::Plaza), "Chat da praça");
+        assert_eq!(
+            title_text(Lang::En, RoomKind::StudyRoom),
+            "Rust Academy chat"
+        );
+        assert_eq!(
+            t_text(
+                Lang::Pt,
+                room_keys(RoomKind::StudyRoom).joined,
+                &[("name", "Malu")]
+            ),
+            "Malu chegou na sala"
+        );
+        assert_eq!(
+            t(Lang::En, room_keys(RoomKind::Plaza).input),
+            "Message to the plaza"
+        );
+        assert_eq!(t(Lang::Pt, lang_chip_key(Lang::En)), "EN");
+    }
+
+    #[test]
+    fn field_texts_fill_their_numbers() {
+        assert_eq!(field_text(Lang::Pt, Field::Write), None);
+        assert_eq!(
+            field_text(Lang::En, Field::SlowDown { seconds: 5 }).as_deref(),
+            Some("Slow down! Wait 5 s to send another.")
+        );
+        assert_eq!(
+            field_text(Lang::Pt, Field::NewAccount { hours: 23 }).as_deref(),
+            Some("Seu chat público abre em 23 h.")
+        );
+        assert_eq!(
+            field_text(Lang::En, Field::Invalid).as_deref(),
+            Some("A message needs 1 to 200 characters.")
+        );
+        assert_eq!(
+            field_text(Lang::Pt, Field::Guest).as_deref(),
+            Some("Entre com GitHub para conversar. Como convidado, você só lê.")
+        );
+    }
+}

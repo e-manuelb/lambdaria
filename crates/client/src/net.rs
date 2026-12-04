@@ -75,8 +75,9 @@ impl Session {
     }
 
     /// The room messages (`Welcome`, `Joined`, `Left`, `Walk`, `Corrected`,
-    /// and the seats and gestures `Sat`, `Stood` and `Gesture`) received
-    /// since the last call, oldest first, for the world.
+    /// the seats and gestures `Sat`, `Stood` and `Gesture`, and the chat's
+    /// `Said`, `ChatAccess`, `ChatRefused` and `Hidden`) received since the
+    /// last call, oldest first, for the world and the chat panel.
     pub fn take_room_msgs(&mut self) -> Vec<ServerMsg> {
         // `mem::take` moves the list out and leaves an empty one behind.
         std::mem::take(&mut self.room)
@@ -119,7 +120,11 @@ impl Session {
                 | ServerMsg::Corrected { .. }
                 | ServerMsg::Sat { .. }
                 | ServerMsg::Stood { .. }
-                | ServerMsg::Gesture { .. }),
+                | ServerMsg::Gesture { .. }
+                | ServerMsg::Said { .. }
+                | ServerMsg::ChatAccess { .. }
+                | ServerMsg::ChatRefused { .. }
+                | ServerMsg::Hidden { .. }),
             ) => {
                 self.room.push(msg);
                 Action::None
@@ -523,6 +528,42 @@ mod tests {
         }
         assert_eq!(session.take_room_msgs(), msgs);
         assert_eq!(session.status(), &ConnStatus::Connected { protocol: 1 });
+    }
+
+    /// Chat messages (ADR 025) and the hidden list (ADR 027) reach the
+    /// chat panel, in order with the room messages.
+    #[test]
+    fn chat_messages_are_handed_over() {
+        use lambdaria_shared::protocol::{ChatAccess, ChatRefusal, Gesture, MessageId, PlayerId};
+
+        let mut session = Session::new();
+        session.on_text(&hello());
+        let id = PlayerId(3);
+        let msgs = vec![
+            ServerMsg::ChatAccess {
+                access: ChatAccess::Open,
+            },
+            ServerMsg::Hidden { ids: vec![id] },
+            ServerMsg::Said {
+                id,
+                msg: MessageId(1),
+                text: "oi".to_string(),
+                at: 9,
+            },
+            ServerMsg::Gesture {
+                id,
+                gesture: Gesture::Wave,
+            },
+            ServerMsg::ChatRefused {
+                reason: ChatRefusal::Invalid,
+            },
+        ];
+        for msg in &msgs {
+            assert_eq!(session.on_text(&encode(msg)), Action::None);
+        }
+        // `Reported` is for the report dialog (Task 17), not here yet.
+        session.on_text(&encode(&ServerMsg::Reported));
+        assert_eq!(session.take_room_msgs(), msgs);
     }
 
     #[test]

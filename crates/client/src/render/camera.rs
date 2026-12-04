@@ -76,6 +76,19 @@ impl Camera {
         }
     }
 
+    /// This camera, framed for a strip at the top of the screen (above the
+    /// phone's chat sheet), now covering the whole screen, `screen_h`
+    /// pixels tall: the player stays in the middle of the strip, and the
+    /// scene still draws under the sheet.
+    pub fn reach_down(self, screen_h: i32) -> Camera {
+        // Book ch. 5 (struct update syntax): `..self` copies every field
+        // not named here.
+        Camera {
+            h: ((screen_h + self.scale - 1) / self.scale).max(self.h),
+            ..self
+        }
+    }
+
     /// The part of the world on screen, in world pixels.
     pub fn view(&self) -> Rect {
         Rect {
@@ -160,6 +173,18 @@ mod tests {
         assert_eq!((cam.x, cam.y), (10 - 195, 601 - 422));
         assert_eq!(cam.screen_to_world(0, 0), (cam.x, cam.y));
         assert_eq!(cam.screen_to_world(2, 5), (cam.x, cam.y + 1));
+    }
+
+    #[test]
+    fn camera_centres_the_player_above_the_chat_sheet() {
+        // A 390 × 844 phone with a 340 px sheet: the player sits in the
+        // middle of the 504 px above it, and the view still fills the
+        // screen.
+        let cam = Camera::follow((0.0, 560.0), O, MAP, (390, 844 - 340), 1).reach_down(844);
+        assert_eq!(560 - cam.y, (844 - 340) / 2);
+        assert_eq!(cam.h, 844);
+        let full = Camera::follow((0.0, 560.0), O, MAP, (390, 844), 1);
+        assert_eq!((cam.x, cam.w), (full.x, full.w));
     }
 
     #[test]
