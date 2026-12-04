@@ -36,7 +36,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use lambdaria_shared::map::{self, Map, TilePos, maps, spawn_of};
-use lambdaria_shared::protocol::{ClientMsg, Gesture, MessageId, RoomKind, ServerMsg};
+use lambdaria_shared::protocol::{ClientMsg, Gesture, RoomKind, ServerMsg};
 use leptos::prelude::{Set, WriteSignal};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
@@ -55,7 +55,7 @@ use crate::input::{
 };
 use crate::net::Link;
 use crate::render::bubble_layout::{self, Ask, HUD_MARGIN, MAX_W, MAX_W_PHONE, Speaker};
-use crate::render::bubbles::{self, BUBBLE_FONT, Bubbles};
+use crate::render::bubbles::{self, BUBBLE_FONT, Bubbles, Content};
 use crate::render::cache::{
     FramePaint, Freshness, LifeSprites, Placed, SceneArt, SpriteCache, context, offscreen,
 };
@@ -774,6 +774,12 @@ impl Scene {
             self.apply_msg(msg, now);
         }
         self.request_frame();
+    }
+
+    /// Your own typing dots, on while the chat field sends `ChatTyping`
+    /// and off when you clear it (`World::set_you_typing`).
+    pub fn set_you_typing(&self, on: bool) {
+        self.world.borrow_mut().set_you_typing(on, now_ms());
     }
 
     /// Applies one server message. A `Welcome` is a fresh snapshot, maybe
@@ -1520,8 +1526,12 @@ impl Scene {
         now: f64,
     ) {
         let mut bubbles = self.bubbles.borrow_mut();
-        // A bubble's picture is kept while its line lasts, even off screen.
-        bubbles.retain(|msg| world.says(msg));
+        // A bubble's picture is kept while its line (or the dots) lasts,
+        // even off screen.
+        bubbles.retain(|content| match content {
+            Content::Said(msg) => world.says(msg),
+            Content::Typing(id) => world.types(id),
+        });
         if !world.anyone_saying() {
             #[cfg(debug_assertions)]
             self.report_bubbles(bubble_layout::Check::default());
@@ -1551,11 +1561,24 @@ impl Scene {
         // One ask per speaker on screen, and what drawing it needs: the
         // key of its picture and how opaque it is.
         let mut asks: Vec<Ask> = Vec::new();
-        let mut looks: Vec<((MessageId, i32), f64)> = Vec::new();
+        let mut looks: Vec<(bubbles::Key, f64)> = Vec::new();
         for (i, (tag, p)) in tags.iter().enumerate() {
-            let Some(said) = world.saying(p.id, now) else {
+            // Typing dots, or the last line. Dots only exist after the
+            // player's last line (their next `Said` clears them), so they
+            // win when both are there.
+            let (content, text, seq, fade) = if world.typing(p.id, now) {
+                (Content::Typing(p.id), "", 0, 1.0)
+            } else if let Some(said) = world.saying(p.id, now) {
+                (
+                    Content::Said(said.msg),
+                    &*said.text,
+                    said.msg.0,
+                    bubbles::fade(said.until_ms - now, still),
+                )
+            } else {
                 continue;
             };
+            let key = (content, max_w);
             // `?bubbles` lets one guest speak as a master, in debug builds.
             #[cfg(debug_assertions)]
             let master = self.debug.borrow().is_master(p.id);
@@ -1567,7 +1590,7 @@ impl Scene {
                 (false, false) => Speaker::Player,
             };
             let colors = bubble_layout::colors(speaker);
-            let (w, h) = bubbles.size(ctx, said.msg, &said.text, max_w, colors);
+            let (w, h) = bubbles.size(ctx, key, text, colors);
             // The bubble points at the player's own pill; a name merged
             // into another pill points at the head instead.
             let pill = pills.iter().position(|q| q.owner == i);
@@ -1583,12 +1606,12 @@ impl Scene {
                 ground: tag.ground,
                 w,
                 h,
-                shown: bubbles.shown((said.msg, max_w)),
+                shown: bubbles.shown(key),
                 own: p.you,
-                seq: said.msg.0,
+                typing: matches!(content, Content::Typing(_)),
+                seq,
             });
-            let alpha = p.alpha * bubbles::fade(said.until_ms - now, still);
-            looks.push(((said.msg, max_w), alpha));
+            looks.push((key, p.alpha * fade));
         }
         let (hud, chat_open) = hud_panels();
         let scene = bubble_layout::Scene {
@@ -1605,6 +1628,7 @@ impl Scene {
         // Back to front: the front ones were placed first.
         for b in placed.iter().rev() {
             let (key, alpha) = looks[b.ask];
+            let typing = matches!(key.0, Content::Typing(_));
             bubbles.draw(
                 ctx,
                 key,
@@ -1612,8 +1636,12 @@ impl Scene {
                 asks[b.ask].anchor_x,
                 dpr,
                 alpha,
-                !still,
+                // Dots appear without the pop; the line pops in after.
+                !still && !typing,
             );
+            if typing {
+                bubbles::draw_dots(ctx, b.rect, now, still);
+            }
         }
         ctx.set_global_alpha(1.0);
     }

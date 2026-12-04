@@ -76,8 +76,8 @@ impl Session {
 
     /// The room messages (`Welcome`, `Joined`, `Left`, `Walk`, `Corrected`,
     /// the seats and gestures `Sat`, `Stood` and `Gesture`, and the chat's
-    /// `Said`, `ChatAccess`, `ChatRefused` and `Hidden`) received since the
-    /// last call, oldest first, for the world and the chat panel.
+    /// `Said`, `ChatAccess`, `ChatRefused`, `Hidden` and `Typing`) received
+    /// since the last call, oldest first, for the world and the chat panel.
     pub fn take_room_msgs(&mut self) -> Vec<ServerMsg> {
         // `mem::take` moves the list out and leaves an empty one behind.
         std::mem::take(&mut self.room)
@@ -124,7 +124,8 @@ impl Session {
                 | ServerMsg::Said { .. }
                 | ServerMsg::ChatAccess { .. }
                 | ServerMsg::ChatRefused { .. }
-                | ServerMsg::Hidden { .. }),
+                | ServerMsg::Hidden { .. }
+                | ServerMsg::Typing { .. }),
             ) => {
                 self.room.push(msg);
                 Action::None
@@ -557,6 +558,7 @@ mod tests {
             ServerMsg::ChatRefused {
                 reason: ChatRefusal::Invalid,
             },
+            ServerMsg::Typing { player: id },
         ];
         for msg in &msgs {
             assert_eq!(session.on_text(&encode(msg)), Action::None);

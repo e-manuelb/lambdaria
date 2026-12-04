@@ -31,6 +31,7 @@ use crate::chat_log::{ChatLog, Field, Follow, Gate, LineKind, WIDE_PX, badge, sh
 use crate::i18n::{t, t_text, t_with};
 use crate::input::{KeyIntent, is_typing_target, key_intent};
 use crate::net::SERVER_URL;
+use crate::typing::TypingSender;
 
 /// The Fluent keys that change with the room: the panel's title, the
 /// field's label and the "arrived" line.
@@ -91,6 +92,14 @@ pub fn lang_chip_key(lang: Lang) -> &'static str {
 }
 
 /// Now, in unix seconds, from the browser's clock.
+/// The page's clock in milliseconds (`performance.now()`), for the
+/// typing indicator's timing.
+fn page_now_ms() -> f64 {
+    web_sys::window()
+        .and_then(|w| w.performance())
+        .map_or(0.0, |p| p.now())
+}
+
 pub fn unix_now() -> u64 {
     let Some(performance) = window().performance() else {
         return 0;
@@ -149,6 +158,9 @@ pub fn ChatPanel(
     gate: RwSignal<Gate>,
     /// Sends a chat message; `false` when it could not go out.
     send: Callback<ClientMsg, bool>,
+    /// Your own typing dots: `true` when a `ChatTyping` went out, `false`
+    /// when you cleared the field.
+    on_typing: Callback<bool>,
     layout: RwSignal<SheetLayout>,
 ) -> impl IntoView {
     let input = NodeRef::<Input>::new();
@@ -299,6 +311,23 @@ pub fn ChatPanel(
         });
     });
 
+    // The typing indicator (M2 Task 16b): a `ChatTyping` at most every
+    // 3 s while the field holds text, decided by `TypingSender`.
+    let typing_out = StoredValue::new(TypingSender::default());
+    let on_edit = move |text: &str| {
+        // Only a player whose field is there may type: never a guest, nor
+        // a new account still waiting.
+        let may = field.get_untracked().has_input();
+        let was = typing_out.with_value(TypingSender::is_typing);
+        let mut due = false;
+        typing_out.update_value(|t| due = t.on_input(text, may, page_now_ms()));
+        if due && send.run(ClientMsg::ChatTyping) {
+            on_typing.run(true);
+        } else if was && !typing_out.with_value(TypingSender::is_typing) {
+            on_typing.run(false);
+        }
+    };
+
     let room = move || log.with(ChatLog::room);
     let submit = move |e: ev::SubmitEvent| {
         e.prevent_default();
@@ -309,6 +338,8 @@ pub fn ChatPanel(
             && send.run(msg)
         {
             draft.set(String::new());
+            // Your line replaces your dots when it comes back (`Said`).
+            typing_out.update_value(TypingSender::stop);
         }
         focus_field();
     };
@@ -384,7 +415,9 @@ pub fn ChatPanel(
                     }
                     prop:value=move || draft.get()
                     on:input=move |e| {
-                        draft.set(event_target_value(&e));
+                        let text = event_target_value(&e);
+                        on_edit(&text);
+                        draft.set(text);
                         gate.update(Gate::edited);
                     }
                     on:focus=move |_| typing.set(true)

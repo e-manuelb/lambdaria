@@ -337,6 +337,14 @@ pub fn App() -> impl IntoView {
     let send_chat = Callback::new(move |msg: ClientMsg| {
         link_slot.with_value(|link| link.as_ref().is_some_and(|link| link.send(&msg)))
     });
+    // Your own typing dots, drawn by the scene at once.
+    let on_typing = Callback::new(move |on: bool| {
+        scene_slot.with_value(|scene| {
+            if let Some(scene) = scene {
+                scene.set_you_typing(on);
+            }
+        });
+    });
     let on_guest = Callback::new(move |()| play(lang.get_untracked()));
     let on_saved = Callback::new(move |me: Me| play_as(&me));
     let on_signed_out = Callback::new(move |()| {
@@ -359,7 +367,8 @@ pub fn App() -> impl IntoView {
         }
         .into_any(),
         Screen::Plaza => view! {
-            <ChatPanel lang=lang log=chat_log gate=gate send=send_chat layout=layout />
+            <ChatPanel lang=lang log=chat_log gate=gate send=send_chat on_typing=on_typing
+                layout=layout />
         }
         .into_any(),
     };

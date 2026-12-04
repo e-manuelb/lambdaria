@@ -227,13 +227,15 @@ const NOWHERE: TilePos = TilePos { x: 500, y: 500 };
 /// Checks that the room has nothing waiting for this player: a refused
 /// move goes through the same room and outbox as a `Said`, so its
 /// `Corrected` must come first. Movement news about others is skipped;
-/// a `Said` fails the check.
+/// a `Said` or a `Typing` fails the check.
 pub async fn assert_no_chat_pending(player: &mut Player) {
     send(player, ClientMsg::MoveTo { to: NOWHERE }).await;
     loop {
         match next_msg(&mut player.client).await {
             ServerMsg::Corrected { .. } => return,
-            msg @ (ServerMsg::Said { .. } | ServerMsg::ChatRefused { .. }) => {
+            msg @ (ServerMsg::Said { .. }
+            | ServerMsg::ChatRefused { .. }
+            | ServerMsg::Typing { .. }) => {
                 panic!("unexpected chat: {msg:?}")
             }
             _ => {}
@@ -251,14 +253,19 @@ pub async fn next_hidden(client: &mut Client) -> Vec<PlayerId> {
 }
 
 /// Checks, as [`assert_no_chat_pending`] does, that nothing waits for
-/// this player from `from`: no `Said`, no `Gesture`. A `Hidden` fails the
-/// check too, so a test reads every one it expects first.
+/// this player from `from`: no `Said`, no `Gesture`, no `Typing`. A
+/// `Hidden` fails the check too, so a test reads every one it expects
+/// first.
 pub async fn assert_nothing_from(player: &mut Player, from: PlayerId) {
     send(player, ClientMsg::MoveTo { to: NOWHERE }).await;
     loop {
         match next_msg(&mut player.client).await {
             ServerMsg::Corrected { .. } => return,
-            msg @ (ServerMsg::Said { id, .. } | ServerMsg::Gesture { id, .. }) if id == from => {
+            msg @ (ServerMsg::Said { id, .. }
+            | ServerMsg::Gesture { id, .. }
+            | ServerMsg::Typing { player: id })
+                if id == from =>
+            {
                 panic!("unexpected frame from {from:?}: {msg:?}")
             }
             msg @ ServerMsg::Hidden { .. } => panic!("unexpected {msg:?}"),

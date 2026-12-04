@@ -23,8 +23,10 @@ pub use crate::map::{Facing, Seat, TilePos};
 /// [`ServerMsg::ChatRefused`], ADR 025), and mute and block
 /// ([`ClientMsg::Mute`], [`ClientMsg::Block`] and their undo, and
 /// [`ServerMsg::Hidden`], ADR 027), and reports ([`ClientMsg::Report`]
-/// and [`ServerMsg::Reported`], ADR 027): new messages an older client cannot
-/// decode and drops.
+/// and [`ServerMsg::Reported`], ADR 027), and the typing indicator
+/// ([`ClientMsg::ChatTyping`] and [`ServerMsg::Typing`]): new messages an
+/// older client cannot decode and drops, and an older server answers with
+/// [`ErrorCode::BadMessage`] and keeps the connection.
 pub const PROTOCOL_VERSION: u16 = 2;
 
 /// The longest walk, in steps, the server accepts for one
@@ -237,6 +239,10 @@ pub enum ClientMsg {
     /// Say something in the room chat. The server cleans and checks `text`
     /// (`ChatText::parse`), whatever the client did.
     Say { text: String },
+    /// The player is typing in the chat field. Sent at most once every
+    /// 3 s while there is text in it; carries nothing, and the server
+    /// relays it to the room as [`ServerMsg::Typing`] without storing it.
+    ChatTyping,
     /// Stop hearing this player's chat and gestures. A signed-in player's
     /// mute of another account is stored; any other mute lasts for this
     /// connection only. Players are named by their id in the room; the
@@ -320,6 +326,10 @@ pub enum ServerMsg {
     Hidden { ids: Vec<PlayerId> },
     /// Your last [`ClientMsg::Report`] was stored.
     Reported,
+    /// `player` is typing a chat message (their [`ClientMsg::ChatTyping`]).
+    /// Sent to the others in the room who hear them; the client shows
+    /// three dots for a few seconds, or until their `Said` arrives.
+    Typing { player: PlayerId },
 }
 
 /// Why the server rejected a client frame.
@@ -756,6 +766,59 @@ mod tests {
             })
         );
         pinned(ServerMsg::Reported, r#"{"v":2,"msg":{"type":"reported"}}"#);
+    }
+
+    #[test]
+    fn typing_wire_format() {
+        pinned(
+            ClientMsg::ChatTyping,
+            r#"{"v":2,"msg":{"type":"chat_typing"}}"#,
+        );
+        pinned(
+            ServerMsg::Typing {
+                player: PlayerId(7),
+            },
+            r#"{"v":2,"msg":{"type":"typing","player":7}}"#,
+        );
+    }
+
+    /// What an older client (or server) does with the typing frames: its
+    /// message enum has no such variant, so `decode` says `Malformed`,
+    /// which a client skips and a server answers with `BadMessage`,
+    /// keeping the connection (as for chat in M2 Task 9). Replayed here
+    /// with a message enum from before the typing indicator.
+    #[test]
+    fn typing_is_malformed_for_older_peers() {
+        // Book ch. 6 (enums): the old enum simply has no `Typing` variant.
+        #[derive(Debug, Deserialize)]
+        #[serde(tag = "type", rename_all = "snake_case")]
+        #[allow(dead_code)]
+        enum OldServerMsg {
+            Said {
+                id: PlayerId,
+                msg: MessageId,
+                text: String,
+                at: u64,
+            },
+        }
+        #[derive(Debug, Deserialize)]
+        #[serde(tag = "type", rename_all = "snake_case")]
+        #[allow(dead_code)]
+        enum OldClientMsg {
+            Say { text: String },
+        }
+        let typing = encode(&ServerMsg::Typing {
+            player: PlayerId(7),
+        });
+        assert!(matches!(
+            decode::<OldServerMsg>(&typing),
+            Err(DecodeError::Malformed)
+        ));
+        let chat_typing = encode(&ClientMsg::ChatTyping);
+        assert!(matches!(
+            decode::<OldClientMsg>(&chat_typing),
+            Err(DecodeError::Malformed)
+        ));
     }
 
     #[test]
