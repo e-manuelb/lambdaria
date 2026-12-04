@@ -1440,6 +1440,21 @@ mod tests {
     }
 
     #[test]
+    fn queued_bubble_dropped_after_lifetime() {
+        // A bubble with no room waits in the layout's queue, but its time
+        // runs from the moment the line arrived, drawn or not: once over,
+        // it is gone for good (the line stays in the chat list).
+        let mut w = room();
+        w.apply(said(ANA, 1, "oi!"), 1000.0);
+        let until = w.saying(ANA, 1000.0).unwrap().until_ms;
+        assert_eq!(until, 1000.0 + lifetime_ms("oi!"));
+        assert!(w.saying(ANA, until - 1.0).is_some());
+        assert!(w.saying(ANA, until).is_none());
+        w.tick(until);
+        assert!(!w.says(MessageId(1)));
+    }
+
+    #[test]
     fn hidden_player_has_no_bubble() {
         let mut w = room();
         w.apply(

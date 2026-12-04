@@ -11,8 +11,12 @@
 //! - `?bubbles`: `?demo`, and six of its guests and you say a line every
 //!   10.5 s, so the plaza shows 5+ speech bubbles at once for
 //!   screenshots: short, two lines, three lines cut with "…", one long
-//!   word, emoji ("❤️ ☀️") and your own. Client-side only, like the
-//!   guests.
+//!   word, emoji ("❤️ ☀️") and your own. Otto speaks as a master (cream
+//!   bubble, gold outline), since no master stands in the plaza before
+//!   M3. Client-side only, like the guests.
+//! - `?popSheet`: over the game, at 3×, a bubble's frame before it
+//!   appears, its pop frame (1 pixel larger on each side) and the frame
+//!   after, side by side.
 //! - `?doorDelay=<ms>`: the door request goes out this long after the fade
 //!   starts, so the "Entering…" panel of a slow server can be seen.
 //! - `?tryDoor`: 1.5 s after the plaza's `Welcome`, asks for a door from
@@ -45,6 +49,7 @@ pub struct Debug {
     try_door: bool,
     /// When `?tryDoor` asks for its door.
     try_door_at: Option<f64>,
+    pub pop_sheet: bool,
 }
 
 impl Debug {
@@ -72,6 +77,7 @@ impl Debug {
             door_delay_ms,
             try_door: has("tryDoor"),
             try_door_at: None,
+            pop_sheet: has("popSheet"),
         }
     }
 
@@ -93,6 +99,13 @@ impl Debug {
             self.try_door_at = None;
         }
         due
+    }
+
+    /// Whether `id` speaks as a master in `?bubbles`.
+    pub fn is_master(&self, id: PlayerId) -> bool {
+        self.demo
+            .as_ref()
+            .is_some_and(|d| d.talk && d.guests.iter().any(|&(n, g)| n == MASTER && g == id))
     }
 
     /// Every frame: keeps the walkers walking and the gestures going.
@@ -134,7 +147,8 @@ struct Demo {
 
 /// What the talkers of `?bubbles` say; `None` is you. Player chat is
 /// player data, not interface text, so it needs no translation keys.
-const TALK: [(Option<&str>, &str); 7] = [
+const TALK: [(Option<&str>, &str); 8] = [
+    (Some(MASTER), "bem-vindos à praça! hoje: ownership"),
     (Some("Caio"), "oi, gente!"),
     (Some("Luna"), "fiz ontem! o mestre do borrow pega pesado"),
     (Some("Duda"), "❤️ ☀️"),
@@ -149,6 +163,8 @@ const TALK: [(Option<&str>, &str); 7] = [
     (Some("Téo"), "bora!"),
     (None, "tô indo agora, bora junto?"),
 ];
+/// The guest who speaks as a master in `?bubbles`.
+const MASTER: &str = "Otto";
 /// How often the talkers speak again: a little over the longest bubble.
 const TALK_EVERY_MS: f64 = 10_500.0;
 

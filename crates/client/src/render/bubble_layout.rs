@@ -9,12 +9,19 @@
 //!   its natural spot, then slides sideways, then rises with a straight
 //!   stem down to the pill; it never covers another bubble, a pill, a head
 //!   or a HUD panel.
-//! - With no clean spot: skipped while the chat is open (the line is in
-//!   the list), otherwise drawn at its natural spot anyway.
+//! - With no clean spot, chat open or closed, a bubble is never drawn
+//!   over anything: it waits in a queue and shows when a spot frees up,
+//!   within its own lifetime (the line is in the chat list either way).
+//!   Bubbles already on screen keep their turn; then your own bubble,
+//!   then the others, oldest line first.
 //!
 //! Pure, no browser APIs and no world or isometric types: the caller hands
 //! in rectangles on the screen (CSS pixels) and measures the text, so the
 //! tests run on the host and the top-down view of M1.6 can reuse it.
+
+use std::cmp::Reverse;
+
+use lambdaria_shared::text::VS16;
 
 use super::color::Rgba;
 use super::iso::Rect;
@@ -129,7 +136,11 @@ pub fn wrap(text: &str, max_w: i32, mut measure: impl FnMut(&str) -> i32) -> Vec
             // Book ch. 8 (strings): the cut must fall between characters,
             // so it uses `char_indices`, never a raw byte count.
             let mut cut = cur.len();
-            for (at, _) in cur.char_indices().rev() {
+            for (at, c) in cur.char_indices().rev() {
+                // VS16 colours the emoji before it: never cut the two apart.
+                if c == VS16 {
+                    continue;
+                }
                 if at > 0 && fits(&cur[..at]) {
                     cut = at;
                     break;
@@ -137,8 +148,13 @@ pub fn wrap(text: &str, max_w: i32, mut measure: impl FnMut(&str) -> i32) -> Vec
                 cut = at;
             }
             if cut == 0 {
-                // Not even one character fits: keep one anyway.
-                cut = cur.chars().next().map_or(cur.len(), char::len_utf8);
+                // Not even one character fits: keep one anyway, with its
+                // VS16 if it has one.
+                cut = cur
+                    .char_indices()
+                    .skip(1)
+                    .find(|&(_, c)| c != VS16)
+                    .map_or(cur.len(), |(at, _)| at);
             }
             let rest = cur.split_off(cut);
             lines.push(std::mem::replace(&mut cur, rest));
@@ -151,7 +167,9 @@ pub fn wrap(text: &str, max_w: i32, mut measure: impl FnMut(&str) -> i32) -> Vec
         lines.truncate(MAX_LINES);
         if let Some(last) = lines.last_mut() {
             while !last.is_empty() && !fits(&format!("{last}…")) {
-                last.pop();
+                if last.pop() == Some(VS16) {
+                    last.pop();
+                }
             }
             let kept = last.trim_end().len();
             last.truncate(kept);
@@ -169,7 +187,7 @@ pub fn size(text_w: i32, lines: usize) -> (i32, i32) {
 }
 
 /// One bubble to place.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Ask {
     /// Its speaker's head, as an index into `Scene::heads`; that head is
     /// no obstacle for this bubble.
@@ -184,6 +202,13 @@ pub struct Ask {
     pub ground: i32,
     pub w: i32,
     pub h: i32,
+    /// Whether it was on screen before: it keeps its turn over the queue.
+    pub shown: bool,
+    /// Whether it is your own: first in the queue.
+    pub own: bool,
+    /// When its line arrived (any number that grows, such as the
+    /// message's id): the queue serves the oldest first.
+    pub seq: i64,
 }
 
 /// What is already on the screen, and the screen's size.
@@ -195,8 +220,8 @@ pub struct Scene<'a> {
     pub hud: &'a [Rect],
     pub view_w: i32,
     pub view_h: i32,
-    /// Whether the chat list is open: a bubble with no clean spot is then
-    /// skipped.
+    /// Whether the chat list is open; a bubble with no clean spot then
+    /// counts as dropped (its line is in sight), else as queued.
     pub chat_open: bool,
 }
 
@@ -250,28 +275,29 @@ fn obstacles<'a>(
     pills.chain(heads).chain(scene.hud.iter()).chain(bubbles)
 }
 
-/// Places the bubbles of `asks`, front first. A bubble with no clean spot
-/// is left out while the chat is open; otherwise it goes to its natural
-/// spot even if that covers something (`check` counts it).
+/// Places the bubbles of `asks` that have a clean spot. The ones left
+/// out wait for a later frame: called every frame, this is the queue.
+/// The bubbles already on screen go first, front to back; then the queue:
+/// your own bubble, then the oldest line, then front to back.
 pub fn layout(asks: &[Ask], scene: &Scene<'_>) -> Vec<Placed> {
-    // Front first: the lowest ground point on screen, then left to right.
     let mut order: Vec<usize> = (0..asks.len()).collect();
-    order.sort_by(|&a, &b| {
-        asks[b]
-            .ground
-            .cmp(&asks[a].ground)
-            .then(asks[a].anchor_x.cmp(&asks[b].anchor_x))
+    // Book ch. 13 (closures): the key is a tuple, compared field by field;
+    // `false` sorts before `true`, and `Reverse` turns an order around, so
+    // the lowest ground point on screen (the front) comes first.
+    order.sort_by_key(|&i| {
+        let a = &asks[i];
+        let queued = !a.shown;
+        (
+            queued,
+            queued && !a.own,
+            if queued { a.seq } else { 0 },
+            Reverse(a.ground),
+            a.anchor_x,
+        )
     });
     let mut placed: Vec<Placed> = Vec::with_capacity(asks.len());
     for i in order {
-        let ask = &asks[i];
-        let spot = find_spot(ask, scene, &placed).or_else(|| {
-            (!scene.chat_open).then(|| {
-                let rect = natural(ask, scene.view_w);
-                (rect, tail_of(ask, rect), 0)
-            })
-        });
-        if let Some((rect, tail, lift)) = spot {
+        if let Some((rect, tail, lift)) = find_spot(&asks[i], scene, &placed) {
             placed.push(Placed {
                 ask: i,
                 rect,
@@ -285,6 +311,7 @@ pub fn layout(asks: &[Ask], scene: &Scene<'_>) -> Vec<Placed> {
 
 /// The natural spot: centred over the pill, its tail just above it, kept
 /// inside the screen.
+#[cfg(test)]
 fn natural(ask: &Ask, view_w: i32) -> Rect {
     Rect {
         x: (ask.anchor_x - ask.w / 2).clamp(EDGE, (view_w - EDGE - ask.w).max(EDGE)),
@@ -347,8 +374,10 @@ pub struct Check {
     pub overlaps: usize,
     /// Bubbles risen with a stem.
     pub lifted: usize,
-    /// Bubbles left out for want of room (chat open).
+    /// Bubbles left out for want of room while the chat is open.
     pub dropped: usize,
+    /// Bubbles waiting for room while the chat is closed.
+    pub queued: usize,
     /// Bubbles under a HUD panel.
     pub under_hud: usize,
     /// Bubbles cut by the screen's edge.
@@ -359,9 +388,16 @@ pub struct Check {
 /// head or a HUD panel, and none leaves the screen.
 #[cfg(any(test, debug_assertions))]
 pub fn check(asks: &[Ask], placed: &[Placed], scene: &Scene<'_>) -> Check {
+    let waiting = asks.len() - placed.len();
+    let (dropped, queued) = if scene.chat_open {
+        (waiting, 0)
+    } else {
+        (0, waiting)
+    };
     let mut c = Check {
         n: placed.len(),
-        dropped: asks.len() - placed.len(),
+        dropped,
+        queued,
         lifted: placed.iter().filter(|p| p.lift > 0).count(),
         ..Check::default()
     };
@@ -399,9 +435,10 @@ pub fn check(asks: &[Ask], placed: &[Placed], scene: &Scene<'_>) -> Check {
 mod tests {
     use super::*;
 
-    /// About 7 pixels a character, like 12 px system-ui.
+    /// About 7 pixels a character, like 12 px system-ui; VS16 draws
+    /// nothing of its own, as on the canvas.
     fn chars(s: &str) -> i32 {
-        7 * s.chars().count() as i32
+        7 * s.chars().filter(|&c| c != VS16).count() as i32
     }
 
     const PILL_H: i32 = 18;
@@ -457,6 +494,7 @@ mod tests {
                 ground: p.head_top + 60,
                 w: p.w,
                 h: p.h,
+                ..Ask::default()
             })
             .collect();
         (pills, heads, asks)
@@ -646,6 +684,7 @@ mod tests {
                     ground: tags[p.owner].ground,
                     w,
                     h,
+                    ..Ask::default()
                 }
             })
             .collect();
@@ -734,11 +773,218 @@ mod tests {
         assert!(placed.is_empty());
         let c = check(&asks, &placed, &s);
         assert_eq!((c.n, c.dropped), (0, 1));
-        // Chat closed: it shows at its natural spot anyway.
+        // Chat closed: it waits in the queue instead of covering the
+        // panel.
         let s = scene(&pills, &heads, &hud, false);
         let placed = layout(&asks, &s);
+        assert!(placed.is_empty());
+        let c = check(&asks, &placed, &s);
+        assert_eq!((c.n, c.queued, c.dropped), (0, 1, 0));
+    }
+
+    /// The tight crowd of `never_overlaps_pill_head_or_hud`, everyone
+    /// talking.
+    fn tight_crowd() -> (Vec<Rect>, Vec<Rect>, Vec<Ask>) {
+        let tight = [
+            ("Ana", 420, 400, (20, 20)),
+            ("Bia", 470, 410, (21, 20)),
+            ("Caio", 520, 400, (22, 20)),
+            ("Duda", 575, 412, (23, 20)),
+            ("Enzo", 450, 352, (20, 18)),
+            ("Fê", 545, 352, (22, 18)),
+            ("Gabi", 498, 380, (21, 19)),
+            ("Hugo", 498, 380, (21, 19)),
+        ];
+        let texts = [
+            "fiz ontem! o mestre",
+            "eba, bora junto",
+            "supercalifragilistic",
+            "alguém aí?",
+            "tô indo agora",
+            "quem topa?",
+            "bora estudar?",
+            "oi gente",
+        ];
+        crowd(&tight, |i| texts[i])
+    }
+
+    #[test]
+    fn never_overlaps_when_chat_closed() {
+        let hud = [Rect {
+            x: 0,
+            y: 0,
+            w: 220,
+            h: 60,
+        }];
+        let (pills, heads, mut asks) = tight_crowd();
+        // Whatever was on screen last frame and whoever you are.
+        for (shown, own) in [(false, None), (true, None), (false, Some(3))] {
+            for (k, a) in asks.iter_mut().enumerate() {
+                a.shown = shown;
+                a.own = own == Some(k);
+                a.seq = k as i64;
+            }
+            let s = scene(&pills, &heads, &hud, false);
+            let placed = layout(&asks, &s);
+            let c = check(&asks, &placed, &s);
+            clean(c);
+            assert!(c.queued > 0, "too many for the room: {c:?}");
+            assert_eq!(c.n + c.queued, asks.len());
+            assert_eq!(c.dropped, 0, "nothing dropped with the chat closed");
+        }
+    }
+
+    /// Two speakers side by side under a panel across the screen: there
+    /// is room for one bubble only, it cannot rise.
+    fn one_spot() -> (Vec<Rect>, Vec<Rect>, Vec<Ask>, [Rect; 1]) {
+        let (pills, heads, mut asks) = scene_of(&[who(500, 120), who(530, 120)]);
+        for (k, a) in asks.iter_mut().enumerate() {
+            a.seq = k as i64;
+        }
+        let top = natural(&asks[0], 1000).y;
+        let hud = [Rect {
+            x: 0,
+            y: 0,
+            w: 1000,
+            h: top,
+        }];
+        (pills, heads, asks, hud)
+    }
+
+    #[test]
+    fn queued_bubble_appears_when_spot_frees() {
+        let (pills, heads, mut asks, hud) = one_spot();
+        let s = scene(&pills, &heads, &hud, false);
+        // Frame 1: both new; the older line (0) gets the spot, 1 waits.
+        let placed = layout(&asks, &s);
+        assert_eq!(placed.iter().map(|p| p.ask).collect::<Vec<_>>(), [0]);
+        assert_eq!(check(&asks, &placed, &s).queued, 1);
+        // Frame 2: 0 is on screen and keeps its spot, even if 1 comes
+        // to stand in front of it.
+        asks[0].shown = true;
+        asks[1].ground = asks[0].ground + 50;
+        let placed = layout(&asks, &s);
+        assert_eq!(placed.iter().map(|p| p.ask).collect::<Vec<_>>(), [0]);
+        // Frame 3: 0's line is over; 1 takes the free spot.
+        let rest = [asks[1]];
+        let placed = layout(&rest, &s);
         assert_eq!(placed.len(), 1);
-        assert_eq!(placed[0].rect, natural(&asks[0], 1000));
+        clean(check(&rest, &placed, &s));
+    }
+
+    #[test]
+    fn own_bubble_first_in_queue() {
+        let (pills, heads, mut asks, hud) = one_spot();
+        let s = scene(&pills, &heads, &hud, false);
+        // Your line (1) is newer and further back, yet goes first.
+        asks[1].own = true;
+        asks[0].ground = asks[1].ground + 50;
+        let placed = layout(&asks, &s);
+        assert_eq!(placed.iter().map(|p| p.ask).collect::<Vec<_>>(), [1]);
+        // A bubble already on screen keeps its spot, even against yours.
+        asks[0].shown = true;
+        let placed = layout(&asks, &s);
+        assert_eq!(placed.iter().map(|p| p.ask).collect::<Vec<_>>(), [0]);
+    }
+
+    #[test]
+    fn never_placed_under_hud_rects() {
+        // A 375 × 667 phone: the title panel at the top left, the minimap
+        // at the top right, the chat button and the gestures at the
+        // bottom, as `hud_panels` measures them (grown by `HUD_MARGIN`).
+        let hud = [
+            Rect {
+                x: 4,
+                y: 4,
+                w: 176,
+                h: 52,
+            },
+            Rect {
+                x: 223,
+                y: 4,
+                w: 144,
+                h: 104,
+            },
+            Rect {
+                x: 8,
+                y: 598,
+                w: 60,
+                h: 60,
+            },
+            Rect {
+                x: 246,
+                y: 598,
+                w: 124,
+                h: 60,
+            },
+        ];
+        let spots = [
+            ("Caio", 70, 95, (5, 3)),
+            ("Bia", 90, 125, (5, 4)),
+            ("Nara", 260, 115, (9, 3)),
+            ("Otto", 190, 120, (8, 4)),
+            ("Luna", 40, 200, (4, 6)),
+            ("Rui", 300, 640, (10, 20)),
+        ];
+        let texts = [
+            "oi, gente!",
+            "fiz ontem! o mestre do",
+            "quem topa um duelo",
+            "bora!",
+            "tô indo",
+            "eba",
+        ];
+        let (pills, heads, asks) = crowd(&spots, |i| texts[i]);
+        for chat_open in [false, true] {
+            let s = Scene {
+                view_w: 375,
+                view_h: 667,
+                ..scene(&pills, &heads, &hud, chat_open)
+            };
+            let placed = layout(&asks, &s);
+            for b in &placed {
+                assert!(!hud.iter().any(|h| h.intersects(&b.rect)), "{b:?}");
+                assert!(!hud.iter().any(|h| h.intersects(&b.tail)), "{b:?}");
+            }
+            let c = check(&asks, &placed, &s);
+            clean(c);
+            assert_eq!(c.n + c.queued + c.dropped, asks.len());
+        }
+    }
+
+    #[test]
+    fn vs16_not_counted_toward_width_or_cut() {
+        let max = MAX_W - 2 * PAD_X; // 148 px, 21 characters
+        // 21 coloured hearts fill one line: their VS16s take no room.
+        let hearts = "❤\u{FE0F}".repeat(21);
+        assert_eq!(wrap(&hearts, max, chars), vec![hearts.clone()]);
+        // A long run is broken between whole emoji, and the "…" cut
+        // keeps the last heart coloured.
+        let lines = wrap(&"❤\u{FE0F}".repeat(80), max, chars);
+        assert_eq!(lines.len(), MAX_LINES);
+        assert!(lines.iter().all(|l| !l.starts_with(VS16)), "{lines:?}");
+        assert!(lines[2].ends_with("❤\u{FE0F}…"), "{lines:?}");
+    }
+
+    #[test]
+    fn vs16_never_split_from_its_emoji() {
+        // On the canvas the colour form can be wider than the bare symbol;
+        // a cut must never keep the symbol and leave its VS16 behind.
+        let wide = |s: &str| {
+            s.chars()
+                .map(|c| if c == VS16 { 5 } else { 7 })
+                .sum::<i32>()
+        };
+        // 13 px: one bare heart (7) fits, a coloured one (12) too, but a
+        // heart and "…" (19) do not.
+        for max in [10, 13, 30, 40] {
+            let lines = wrap(&"❤\u{FE0F}".repeat(9), max, wide);
+            for l in &lines {
+                let body = l.trim_end_matches('…');
+                assert!(!body.starts_with(VS16), "{max}: {lines:?}");
+                assert!(body.is_empty() || body.ends_with(VS16), "{max}: {lines:?}");
+            }
+        }
     }
 
     #[test]

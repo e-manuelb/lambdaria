@@ -80,6 +80,12 @@ impl Bubbles {
         (bubble.w, bubble.h)
     }
 
+    /// Whether the bubble of `key` was drawn already: it then keeps its
+    /// turn over the bubbles still waiting for room.
+    pub fn shown(&self, key: (MessageId, i32)) -> bool {
+        self.by_msg.get(&key).is_some_and(|b| b.shown)
+    }
+
     /// Forgets the bubbles of messages `keep` says no to.
     pub fn retain(&mut self, keep: impl Fn(MessageId) -> bool) {
         self.by_msg.retain(|&(msg, _), _| keep(msg));
@@ -156,6 +162,61 @@ impl Bubbles {
             }
         }
     }
+}
+
+/// `?popSheet`, in debug builds: a bubble's frame before it appears (no
+/// bubble), its pop frame and the frame after, side by side on a plain
+/// ground, drawn by `Bubbles::draw` itself at one pixel per CSS pixel
+/// and shown 3× larger, centred across a view `view_w` wide, below the
+/// HUD's top panels.
+#[cfg(debug_assertions)]
+pub fn draw_pop_sheet(ctx: &CanvasRenderingContext2d, view_w: i32) {
+    const SCALE: i32 = 3;
+    let colors = bubble_layout::colors(bubble_layout::Speaker::Player);
+    let key = (MessageId(-1), bubble_layout::MAX_W);
+    let mut sheet = Bubbles::default();
+    let Some((_, measure)) = offscreen(1, 1) else {
+        return;
+    };
+    measure.set_font(BUBBLE_FONT);
+    let (w, h) = sheet.size(&measure, key.0, "oi, gente!", key.1, colors);
+    // Each cell: the bubble and its tail, with room for the pop frame
+    // and the shadow.
+    let (cell_w, cell_h) = (w + 8, h + 12);
+    let Some((canvas, cell)) = offscreen((3 * cell_w) as u32, cell_h as u32) else {
+        return;
+    };
+    cell.set_fill_style_str("#6f9a4e");
+    cell.fill_rect(0.0, 0.0, (3 * cell_w).into(), cell_h.into());
+    cell.set_fill_style_str("#1d1a24");
+    for k in 1..3 {
+        cell.fill_rect((k * cell_w).into(), 0.0, 1.0, cell_h.into());
+    }
+    // Frame 2 pops (the bubble's first frame), frame 3 is the usual one.
+    for k in 1..3 {
+        let rect = Rect {
+            x: k * cell_w + 4,
+            y: 3,
+            w,
+            h,
+        };
+        let tail = Rect {
+            x: rect.x + w / 2 - 3,
+            y: rect.y + h,
+            w: 7,
+            h: 2,
+        };
+        sheet.draw(&cell, key, (rect, tail, 0), rect.x + w / 2, 1.0, 1.0, true);
+    }
+    let (sw, sh) = (3 * cell_w * SCALE, cell_h * SCALE);
+    ctx.set_image_smoothing_enabled(false);
+    let _ = ctx.draw_image_with_html_canvas_element_and_dw_and_dh(
+        &canvas,
+        f64::from((view_w - sw) / 2),
+        140.0,
+        sw.into(),
+        sh.into(),
+    );
 }
 
 /// How opaque a bubble is `left_ms` before it ends: fully, until its last

@@ -1499,6 +1499,10 @@ impl Scene {
             let _ = ctx.fill_text(&label(tag, pill.merged), cx, cy);
         }
         self.draw_bubbles(ctx, world, &tags, &pills, dpr, now);
+        #[cfg(debug_assertions)]
+        if self.debug.borrow().pop_sheet {
+            bubbles::draw_pop_sheet(ctx, view_w);
+        }
     }
 
     /// The speech bubbles of the players on screen who are saying
@@ -1552,7 +1556,16 @@ impl Scene {
             let Some(said) = world.saying(p.id, now) else {
                 continue;
             };
-            let speaker = if p.you { Speaker::You } else { Speaker::Player };
+            // `?bubbles` lets one guest speak as a master, in debug builds.
+            #[cfg(debug_assertions)]
+            let master = self.debug.borrow().is_master(p.id);
+            #[cfg(not(debug_assertions))]
+            let master = false;
+            let speaker = match (p.you, master) {
+                (true, _) => Speaker::You,
+                (false, true) => Speaker::Master,
+                (false, false) => Speaker::Player,
+            };
             let colors = bubble_layout::colors(speaker);
             let (w, h) = bubbles.size(ctx, said.msg, &said.text, max_w, colors);
             // The bubble points at the player's own pill; a name merged
@@ -1570,6 +1583,9 @@ impl Scene {
                 ground: tag.ground,
                 w,
                 h,
+                shown: bubbles.shown((said.msg, max_w)),
+                own: p.you,
+                seq: said.msg.0,
             });
             let alpha = p.alpha * bubbles::fade(said.until_ms - now, still);
             looks.push(((said.msg, max_w), alpha));
@@ -1604,13 +1620,13 @@ impl Scene {
 
     /// Logs the bubble check of the reference (`chat-ui.html`) to the
     /// console whenever it changes, for QA: `bubbles-check n=… overlaps=…
-    /// lifted=… dropped=… underHud=… cut=…`. Debug builds only.
+    /// lifted=… dropped=… queued=… underHud=… cut=…`. Debug builds only.
     #[cfg(debug_assertions)]
     fn report_bubbles(&self, c: bubble_layout::Check) {
         if self.bubble_check.replace(Some(c)) != Some(c) {
             let line = format!(
-                "bubbles-check n={} overlaps={} lifted={} dropped={} underHud={} cut={}",
-                c.n, c.overlaps, c.lifted, c.dropped, c.under_hud, c.cut
+                "bubbles-check n={} overlaps={} lifted={} dropped={} queued={} underHud={} cut={}",
+                c.n, c.overlaps, c.lifted, c.dropped, c.queued, c.under_hud, c.cut
             );
             web_sys::console::log_1(&line.into());
         }
