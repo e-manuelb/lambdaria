@@ -103,6 +103,8 @@ pub(crate) async fn list(
     let account = signed_in(state.pool.as_ref(), &headers).await?;
     // A signed-in account always comes with a pool.
     let pool = state.pool.as_ref().ok_or(AuthError::NotSignedIn)?;
+    // Book ch. 17 (async): `.await` yields this task while the database
+    // answers, so the server keeps serving other requests meanwhile.
     let entries = safety::own_list(pool, account.id).await?;
     Ok((
         // Personal data: no cache keeps a copy.

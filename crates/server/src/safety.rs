@@ -182,6 +182,8 @@ pub(crate) async fn own_list(pool: &PgPool, account: i64) -> Result<Vec<OwnEntry
     .bind(account)
     .fetch_all(pool)
     .await?;
+    // Book ch. 8 (vectors): `into_iter` consumes the rows and `collect`
+    // builds a new `Vec<OwnEntry>` in the same order.
     Ok(rows
         .into_iter()
         .map(|(name, block, handle)| OwnEntry {
