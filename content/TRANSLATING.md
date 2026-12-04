@@ -1,0 +1,190 @@
+# Translating lessons (PT → EN)
+
+How to write the English side of a master. The Atlas content is Portuguese,
+so EN is a translation of PT; the same rules hold for any future pair of
+languages. Use it with the [glossary](GLOSSARY.md), which fixes the EN word
+for every recurring term, island name and NPC honorific.
+
+The file format is in [docs/content-format.md](../docs/content-format.md);
+the decisions behind these rules are spec 7.3 and 10, owner decision 1 of the
+[C0 plan](../docs/superpowers/plans/c0-atlas-conversion.md#owner-decisions-2026-12-04-every-recommendation-accepted)
+and [ADR 017](../docs/adr/017-content-checks.md).
+
+## What gets translated
+
+- **Public, here in `content/`:** each master's `en.md` (lesson text, NPC
+  name and lines, technique names and descriptions, notes, panels and code),
+  and each island's and track's `en.toml`.
+- **Private, in `lambdaria-quiz`:** each master's `en.toml` (questions,
+  traps, incidents) and each boss's `en.toml`. The same rules apply there.
+  Never copy assessment text (a question, an option, an answer, a hint, an
+  explanation) into this repository, not even as an example
+  ([ADR 004](../docs/adr/004-assessment-in-private-repo.md)).
+- **Never translated:** anything in `meta.toml`. Ids, order, file roles,
+  slots, answer keys and line numbers are neutral data shared by both
+  languages, so they cannot drift.
+
+## Faithful, and just as hard
+
+- **Say what the PT says.** Same facts, same numbers, same examples, same
+  order. Do not add, drop, simplify or "fix" content while translating; a
+  content fix is a separate `fix(content): ...` commit that changes both
+  languages.
+- **Technical terms as the industry uses them** (spec 7.3): `thread`,
+  `cache`, `pool`, `deadline` stay in English, and the PT word maps to the
+  EN word in the glossary. Use the glossary's word even where a synonym reads
+  better, so a term is the same in every master.
+- **A question must not be easier in one language** than in the other,
+  because duels mix languages (spec 7.3). In practice:
+  - the same number of options, in the same order, with the same answer key
+    (the key lives in `meta.toml`, so it cannot change);
+  - no option becomes a giveaway in EN: keep wrong options as plausible as in
+    PT, and keep the right one as plain. Do not let the right option repeat a
+    word from the question that the PT does not repeat, or be visibly longer
+    than the others when the PT is not;
+  - the same code lines, so a "which line has the bug" answer points to the
+    same line;
+  - no hint in EN that the PT does not give, and none taken away.
+- **The NPC keeps its voice.** A gruff dock worker stays gruff and a formal
+  notary stays formal; translate the tone, not each word. Wordplay that does
+  not survive translation is replaced by wordplay of the same weight, or by
+  plain text that says the same thing.
+- **Names.** NPC personal names stay as they are; honorifics, trades and
+  epithets follow the glossary (`Seu Bento Estiva` → `Mr. Bento Estiva`).
+  Island names follow the glossary.
+
+## Code: identifiers, strings and comments
+
+Owner decision 1: **each language has its own copy of the code.** PT keeps the
+Atlas code verbatim. EN translates it:
+
+- **Translate:** names the Atlas made up (classes, methods, variables,
+  fields: `EstoqueService` → `InventoryService`, `saldo` → `balance`),
+  human-facing strings (`"fechando: "` → `"closing: "`), and comments.
+- **Keep:** keywords, library and framework names (`ArrayList`,
+  `@Transactional`, `HttpClient`), SQL keywords, protocol values (HTTP
+  methods and headers, status codes), configuration keys, and any string a
+  library, a protocol or another file depends on (a JSON key read elsewhere,
+  a property name, a URL path the test calls).
+- **Translate names, not behavior.** The EN program does the same thing as
+  the PT one, with the same values, the same control flow and the same
+  imports. If a lesson is about a locale (money formatted for `pt-BR`), the
+  locale stays: only the names around it change.
+- **The same line count, line for line.** Notes are keyed by line number
+  (`7 = "..."`), and trap bug lines and question code lines are neutral
+  data, so line N in EN must be the same statement as line N in PT. A
+  translated comment that grows too long is shortened, never wrapped onto a
+  new line; a blank line stays blank.
+- **File names.** A Java file is named after its public class, so when the
+  class is translated, the file is too: the `##` heading in `en.md` carries
+  the EN file name, and the shown command uses it
+  ([content-format.md](../docs/content-format.md)). Other files keep their
+  name (`ideia.md`, `incidente-pool.log`), as the Career EN does.
+- **Translate a master's code consistently:** a class renamed in chapter 1 has
+  the same EN name in chapter 4 and in that master's questions.
+
+## Real outputs: re-run, never translate
+
+Every `output` block is the real output of running its code (spec 7.1). If the
+EN code differs from the PT code, even by one string, its output is produced
+by **running the EN code**, never by translating the PT output.
+
+- Java examples run with Java 21, as `java --source 21 <File>.java`, with the
+  example's Maven `deps` on the classpath.
+- The `run-examples` subcommand and the `content` workflow (C0 plan, Task 11)
+  are planned, not built yet. Until they land, run each changed example by
+  hand and paste its output as printed. Once they land:
+
+```sh
+cargo run -p lambdaria-content -- run-examples content --lang en --only <track>/<island>
+```
+
+- An output that shows a time, an id or a hash differs from run to run; keep
+  the one your run printed, as the PT does.
+
+## Length limits
+
+The Atlas limits apply to each language on its own (ADR 017):
+
+| What | Limit |
+|---|---|
+| a chapter (summary, `ideia.md`, notes and panels, plus its questions) | 550 words |
+| the extra chapter | 800 words |
+| a note | 30 words |
+
+Code is not counted. `check` warns about the lesson-only count; `check-quiz`,
+in the quiz CI, counts the questions too and fails.
+
+English is usually shorter than Portuguese, so a translation rarely goes over.
+When it does, tighten the wording (never the content) until it fits.
+
+**The length baseline.** Some chapters are already over the limit in the
+Atlas text itself. They are recorded in `checks/length-baseline.toml` in
+`lambdaria-quiz` (master path, `lang`, chapter, word count and reason), and
+`check-quiz` skips them while they do not grow past the recorded count.
+
+- An EN chapter goes into the baseline only if its PT chapter is there, for
+  the same reason, and only after the wording has been tightened as far as a
+  faithful translation allows.
+- The baseline only shrinks: a new finding is fixed in the text, and an entry
+  whose chapter now fits is removed (a stale entry fails the check).
+
+## Parity checks
+
+Run them from the root of this repository, with `lambdaria-quiz` checked out
+next to it (`../lambdaria-quiz`).
+
+```sh
+# Structure and PT/EN parity of the lessons: same chapters, files, slots,
+# code line counts, note lines and panel data; lesson-only lengths; missing
+# EN (an error for the islands listed in content/i18n.toml).
+cargo run -p lambdaria-content -- check content
+
+# Both repositories together: questions, traps and incidents in both
+# languages (answer keys among the options, bug lines inside the code, the
+# same trap code and incident log line counts in PT and EN), slots, bosses,
+# tags and full lengths against the baseline.
+cargo run -p lambdaria-content -- check-quiz --content content --quiz ../lambdaria-quiz
+
+# Counts per language, to see nothing was dropped.
+cargo run -p lambdaria-content -- stats --content content --quiz ../lambdaria-quiz
+
+# A seeded sample of questions with PT and EN side by side, for the meaning
+# and difficulty review. Paste its output into the quiz PR.
+cargo run -p lambdaria-content -- pair --quiz ../lambdaria-quiz --island <track>/<island> --n 10 --seed <PR number>
+
+# Every island name and NPC honorific has a glossary row.
+tools/content/glossary-coverage.sh
+```
+
+The gap check ("only asks what was taught before", C0 plan Task 10) is
+planned; once it lands it runs for EN too, and an EN gap baseline entry is
+allowed only where the same finding exists in PT.
+
+## Marking an island as EN-complete
+
+`content/i18n.toml` lists the islands whose English must be complete:
+
+```toml
+islands = ["core/career", "java/jvm"]
+```
+
+- The unit is the **island** (`<track>/<island>`), not a single master: list
+  an island once every master in it, the island's `en.toml`, and the
+  quiz-side `en.toml` files of its masters and bosses are translated.
+- Add the island **in the same PR that completes its EN** (ADR 017). From
+  then on a missing EN file there is an error, not a warning.
+- A track is EN-complete when all its islands are listed and its own
+  `content/<track>/en.toml` exists.
+- Never list an island early to see what is missing: `check` already reports
+  every missing EN file as a warning everywhere.
+
+## Before you open the PR
+
+- [ ] Every term, island name and honorific matches the glossary; a new
+      recurring term or NPC has a new glossary row.
+- [ ] Code: same line count per block, identifiers, strings and comments
+      translated as above, outputs re-run.
+- [ ] `check` and `check-quiz` pass, and `glossary-coverage.sh` passes.
+- [ ] The island is added to `content/i18n.toml` if its EN is now complete.
+- [ ] The `pair` sample is in the quiz PR for review.
