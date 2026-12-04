@@ -390,7 +390,7 @@
 
 **Interfaces:**
 - `ClientMsg::Report { id: PlayerId, msg: Option<MessageId>, details: Option<String>, also_mute: bool }`; `details` up to 300 characters, same text rules as chat.
-- `ServerMsg::Reported` (for the "Report sent" toast) or `ChatRefused { Invalid }`.
+- `ServerMsg::Reported` (for the "Report sent" toast) or `ChatRefused` with one of the chat's reasons (ADR 027): `ChatRefused { Guest }` from a guest, `ChatRefused { SlowDown { retry_after_secs } }` over the hourly limit, or `ChatRefused { Invalid }` for anything else.
 
 **Behavior:**
 - Accounts only (guests have no report button). The reported player must be an account in the reporter's room; a message id must belong to that player in that room.
