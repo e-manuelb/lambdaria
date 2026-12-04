@@ -245,6 +245,35 @@ impl Track {
 mod tests {
     use super::*;
 
+    /// `NameError::ALL` is written by hand; this keeps it complete. A new
+    /// variant does not compile here until it gets an arm, and its arm
+    /// names its slot in `ALL`: `NameError::ALL[6]` does not compile either
+    /// while `ALL` has only six slots (indexing past the end of an array
+    /// with a constant is a compile error, the `unconditional_panic` lint).
+    #[test]
+    fn name_error_all_lists_every_variant() {
+        // Book ch. 6 (exhaustive match): no `_` arm, so the compiler checks
+        // that every variant is answered.
+        fn slot(error: NameError) -> NameError {
+            match error {
+                NameError::TooShort => NameError::ALL[0],
+                NameError::TooLong => NameError::ALL[1],
+                NameError::ControlChar => NameError::ALL[2],
+                NameError::DoubleSpace => NameError::ALL[3],
+                NameError::InvalidChar => NameError::ALL[4],
+                NameError::Filtered => NameError::ALL[5],
+            }
+        }
+        for (i, error) in NameError::ALL.into_iter().enumerate() {
+            assert_eq!(slot(error), error, "ALL[{i}] is in the wrong slot");
+            // No variant twice, so `ALL` holds every variant once.
+            assert!(
+                !NameError::ALL[..i].contains(&error),
+                "{error:?} twice in ALL"
+            );
+        }
+    }
+
     #[test]
     fn name_rules() {
         let valid = [

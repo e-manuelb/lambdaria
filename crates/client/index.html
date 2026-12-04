@@ -2,7 +2,11 @@
 <html>
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!-- `interactive-widget=resizes-content`: where supported (Chrome on
+         Android), the on-screen keyboard shrinks the page, so the chat
+         field stays above it; iOS is handled in src/ui/chat.rs. -->
+    <meta name="viewport"
+      content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
     <!-- Trunk builds the Rust crate here; `wasm-opt -Oz` shrinks the .wasm. -->
     <link data-trunk rel="rust" data-wasm-opt="z" />
     <!-- Copied into dist/ as they are: the favicon (a grass tile, written
@@ -234,6 +238,255 @@
       @media (prefers-reduced-motion: reduce) {
         .toast {
           transition: none;
+        }
+      }
+      /* M2 Task 15: the chat panel (reference chat-ui.html, the study
+         room's from accounts-extra.html). Desktop: a 340 x 300 card at the
+         bottom left. Phone: a sheet along the bottom, sized by
+         src/ui/chat.rs, with the gestures and the door notice above it
+         (`main.sheet`, `--sheet`) and the gestures gone while typing
+         (`main.kb`). */
+      [hidden] {
+        display: none !important;
+      }
+      .chat {
+        position: fixed;
+        left: calc(12px + env(safe-area-inset-left, 0px));
+        bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+        z-index: 5;
+        width: 340px;
+        height: 300px;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        box-sizing: border-box;
+        background: rgba(20, 16, 28, 0.78);
+        border: 2px solid #3a3346;
+        border-radius: 12px;
+        color: #f4efe4;
+        font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+      }
+      .chat *,
+      .chat *::before,
+      .chat *::after {
+        box-sizing: border-box;
+      }
+      .chat .ch {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        height: 44px;
+        flex: none;
+        padding: 0 0 0 12px;
+        border-bottom: 1px solid #3a3346;
+      }
+      .chat .ci svg {
+        display: block;
+        width: 20px;
+        height: 20px;
+        color: #ffd75e;
+      }
+      .chat h2 {
+        flex: 1;
+        margin: 0;
+        font: 700 14px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .lang-chip {
+        font: 700 11px/1 system-ui, sans-serif;
+        color: #1d1a24;
+        background: #ffd75e;
+        border-radius: 5px;
+        padding: 3px 5px;
+      }
+      .icon-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 44px;
+        height: 44px;
+        flex: none;
+        margin: 0;
+        padding: 0;
+        border: 0;
+        border-radius: 10px;
+        background: none;
+        color: #f4efe4;
+        cursor: pointer;
+      }
+      .icon-btn:hover {
+        background: rgba(255, 255, 255, 0.08);
+      }
+      .icon-btn svg {
+        width: 22px;
+        height: 22px;
+      }
+      .chat button:focus {
+        outline: none;
+      }
+      .chat button:focus-visible {
+        outline: 3px solid #ffd75e;
+        outline-offset: 2px;
+      }
+      .chat-list {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        margin: 0;
+        padding: 6px 0;
+        list-style: none;
+        overscroll-behavior: contain;
+      }
+      .msg {
+        padding: 3px 12px;
+        font: 13px/18px system-ui, -apple-system, "Segoe UI", sans-serif;
+        overflow-wrap: anywhere;
+        color: #f4efe4;
+      }
+      .msg b {
+        font-weight: 700;
+        color: #ffd75e;
+        margin-right: 6px;
+      }
+      .msg.me b {
+        color: #ff8a7a;
+      }
+      .msg.sys {
+        color: #cfc8dc;
+        font-style: italic;
+      }
+      .msg:hover {
+        background: rgba(255, 255, 255, 0.07);
+      }
+      .chat .note {
+        flex: none;
+        padding: 6px 12px;
+        font: 600 12px/16px system-ui, sans-serif;
+        color: #ffcf8a;
+        border-top: 1px solid #3a3346;
+      }
+      .chat form {
+        display: flex;
+        gap: 6px;
+        flex: none;
+        margin: 0;
+        padding: 8px;
+        border-top: 1px solid #3a3346;
+      }
+      #chat-in {
+        flex: 1;
+        min-width: 0;
+        height: 44px;
+        padding: 0 12px;
+        border-radius: 10px;
+        border: 2px solid #3a3346;
+        background: rgba(0, 0, 0, 0.28);
+        color: #f4efe4;
+        font: 14px system-ui, -apple-system, "Segoe UI", sans-serif;
+      }
+      #chat-in::placeholder {
+        color: #9d95ad;
+      }
+      #chat-in:focus {
+        outline: none;
+        border-color: #ffd75e;
+      }
+      .send {
+        width: 44px;
+        height: 44px;
+        flex: none;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        margin: 0;
+        padding: 0;
+        border: 0;
+        border-radius: 10px;
+        background: #ffd75e;
+        color: #1d1a24;
+        cursor: pointer;
+      }
+      .send svg {
+        width: 22px;
+        height: 22px;
+      }
+      .send:disabled {
+        opacity: 0.4;
+        cursor: not-allowed;
+      }
+      .chat .lock {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        flex: none;
+        padding: 8px 8px 8px 12px;
+        border-top: 1px solid #3a3346;
+        min-height: 60px;
+      }
+      .chat .lock .li svg {
+        display: block;
+        width: 20px;
+        height: 20px;
+        color: #cfc8dc;
+      }
+      .chat .lock p {
+        flex: 1;
+        margin: 0;
+        font: 12.5px/17px system-ui, sans-serif;
+        color: #cfc8dc;
+      }
+      .chat .btn.small {
+        width: auto;
+        min-height: 44px;
+        font-size: 13px;
+        padding: 0 12px;
+        box-shadow: none;
+      }
+      .chat-btn {
+        position: fixed;
+        left: calc(12px + env(safe-area-inset-left, 0px));
+        bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+        z-index: 5;
+      }
+      .chat-btn .badge {
+        position: absolute;
+        top: -6px;
+        right: -6px;
+        min-width: 20px;
+        height: 20px;
+        padding: 0 5px;
+        box-sizing: border-box;
+        border-radius: 10px;
+        background: #d9534f;
+        color: #fff;
+        border: 2px solid #1d1a24;
+        font: 700 11px/16px system-ui, sans-serif;
+        text-align: center;
+      }
+      @media (max-width: 699px) {
+        .chat {
+          left: 0;
+          right: 0;
+          bottom: 0;
+          width: auto;
+          border-radius: 16px 16px 0 0;
+          border-width: 2px 0 0;
+          padding-bottom: env(safe-area-inset-bottom, 0px);
+        }
+        /* 16 px: iOS does not zoom the page into the field. */
+        #chat-in {
+          font-size: 16px;
+        }
+        main.sheet .gest {
+          bottom: calc(var(--sheet) + 8px);
+        }
+        main.sheet .toast {
+          bottom: calc(var(--sheet) + 70px);
+        }
+        main.kb .gest {
+          display: none;
         }
       }
       /* M2 Task 14: the entry screen and the first-login card, a card
@@ -506,9 +759,24 @@
       .hint.bad {
         color: #ffb08a;
       }
+      /* On a short phone the card fills the height: the fields scroll
+         inside it, and "Start" sits below the scroll area, so it never
+         covers a field or the terms line (board row 217). */
       .first {
         width: 440px;
+        max-height: 100%;
         gap: 0;
+        overflow: hidden;
+      }
+      .fbody {
+        display: flex;
+        flex-direction: column;
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        margin: 0 -22px;
+        padding: 0 22px 12px;
       }
       .fhead {
         display: flex;
@@ -554,10 +822,9 @@
       .first .chk {
         margin-top: 10px;
       }
-      /* "Start" stays at the foot of the card while it scrolls. */
+      /* "Start" stays at the foot of the card while the fields scroll. */
       .sticky-foot {
-        position: sticky;
-        bottom: -16px;
+        flex: none;
         margin: 0 -22px -16px;
         padding: 10px 22px 16px;
         background: #18142a;

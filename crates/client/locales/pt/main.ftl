@@ -92,6 +92,31 @@ profile-error-track = Escolha uma das trilhas.
 profile-error-network = Sem conexão com o servidor. Tente de novo.
 profile-error-generic = Algo deu errado ao salvar. Tente de novo.
 
+# The chat panel (M2 Task 15): the plaza's and the study room's chat, the
+# collapsed button and what the field shows. `chat-room-language` is the
+# title of the language badge (PT or EN, `chat-lang-*`).
+chat-title = Chat da praça
+chat-title-room = Chat da { $room }
+chat-room-language = Esta praça conversa em português
+chat-lang-pt = PT
+chat-lang-en = EN
+chat-collapse = Recolher chat
+chat-button = Chat
+chat-open = Abrir chat
+chat-open-unread = Abrir chat, { $count } novas
+chat-input = Mensagem para a praça
+chat-input-room = Mensagem para a sala
+chat-placeholder = Escreva uma mensagem
+chat-placeholder-desktop = Enter para conversar
+chat-send = Enviar
+chat-joined = { $name } chegou na praça
+chat-joined-room = { $name } chegou na sala
+chat-guest-locked = Entre com GitHub para conversar. Como convidado, você só lê.
+chat-guest-sign-in = Entrar
+chat-new-account-hours = Seu chat público abre em { $hours } h.
+chat-slow-down = Devagar! Espere { $seconds } s para mandar outra.
+chat-invalid = A mensagem precisa ter de 1 a { $max } caracteres.
+
 # The test sign-in of a local debug build (`?dev`); never in a release.
 dev-login-name = Login de teste (só local)
 dev-login = Entrar com login de teste

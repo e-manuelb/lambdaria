@@ -58,6 +58,9 @@ web-sys = { version = "0.3", features = [
   # The first-login form's submit event (src/ui/first_login.rs).
   "SubmitEvent",
   "TextMetrics",
+  # The on-screen keyboard's height on iOS, for the chat sheet
+  # (src/ui/chat.rs).
+  "VisualViewport",
   "WebSocket",
   "Window",
 ] }

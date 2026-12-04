@@ -92,6 +92,31 @@ profile-error-track = Pick one of the tracks.
 profile-error-network = Could not reach the server. Try again.
 profile-error-generic = Something went wrong while saving. Try again.
 
+# The chat panel (M2 Task 15): the plaza's and the study room's chat, the
+# collapsed button and what the field shows. `chat-room-language` is the
+# title of the language badge (PT or EN, `chat-lang-*`).
+chat-title = Plaza chat
+chat-title-room = { $room } chat
+chat-room-language = This plaza talks in English
+chat-lang-pt = PT
+chat-lang-en = EN
+chat-collapse = Collapse chat
+chat-button = Chat
+chat-open = Open chat
+chat-open-unread = Open chat, { $count } new
+chat-input = Message to the plaza
+chat-input-room = Message to the room
+chat-placeholder = Write a message
+chat-placeholder-desktop = Enter to chat
+chat-send = Send
+chat-joined = { $name } arrived at the plaza
+chat-joined-room = { $name } arrived in the room
+chat-guest-locked = Sign in with GitHub to chat. As a guest you can only read.
+chat-guest-sign-in = Sign in
+chat-new-account-hours = Your public chat opens in { $hours } h.
+chat-slow-down = Slow down! Wait { $seconds } s to send another.
+chat-invalid = A message needs 1 to { $max } characters.
+
 # The test sign-in of a local debug build (`?dev`); never in a release.
 dev-login-name = Test login (local only)
 dev-login = Sign in with test login

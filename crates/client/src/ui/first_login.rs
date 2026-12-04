@@ -157,67 +157,71 @@ pub fn FirstLogin(
     view! {
         <div class="entry" role="dialog" aria-modal="true" aria-labelledby="entry-title">
             <form class="ecard first" on:submit=submit novalidate>
-                <div class="fhead">
-                    <Logo />
-                    <div>
-                        <h1 id="entry-title">
-                            {move || t_text(lang.get(), "first-title", &[("login", &login)])}
-                        </h1>
-                        <p class="tag">{move || t(lang.get(), "first-lead")}</p>
+                // The fields scroll on a short phone; "Start" stays below
+                // them, never over them (board row 217).
+                <div class="fbody">
+                    <div class="fhead">
+                        <Logo />
+                        <div>
+                            <h1 id="entry-title">
+                                {move || t_text(lang.get(), "first-title", &[("login", &login)])}
+                            </h1>
+                            <p class="tag">{move || t(lang.get(), "first-lead")}</p>
+                        </div>
                     </div>
-                </div>
-                <label class="fl" for="f-name">{move || t(lang.get(), "first-name")}</label>
-                <input
-                    id="f-name"
-                    class="tin"
-                    maxlength=MAX_DISPLAY_NAME_CHARS
-                    autocomplete="off"
-                    aria-describedby="f-name-hint"
-                    aria-invalid=move || matches!(hint(), NameHint::Broken(_)).to_string()
-                    prop:value=move || name.get()
-                    on:input=move |ev| {
-                        set_name.set(event_target_value(&ev));
-                        if matches!(refusal.get_untracked(), Some(ProfileRefusal::Name(_))) {
-                            set_refusal.set(None);
-                        }
-                    }
-                />
-                <p id="f-name-hint" class="hint" class:bad=move || matches!(hint(), NameHint::Broken(_))
-                    aria-live="polite">
-                    {hint_text}
-                </p>
-                <span class="fl">
-                    {move || t(lang.get(), "entry-language")} " "
-                    <em>{move || t(lang.get(), "first-language-suggested")}</em>
-                </span>
-                <LangChoice lang=lang />
-                <span class="fl">
-                    {move || t(lang.get(), "first-track")} " "
-                    <em>{move || t(lang.get(), "first-track-hint")}</em>
-                </span>
-                <div class="tracks" role="radiogroup" aria-label=move || t(lang.get(), "first-track")>
-                    {Track::ALL.into_iter().map(track_button).collect_view()}
-                </div>
-                <label class="chk">
+                    <label class="fl" for="f-name">{move || t(lang.get(), "first-name")}</label>
                     <input
-                        type="checkbox"
-                        prop:checked=move || terms.get()
-                        on:change=move |ev| set_terms.set(event_target_checked(&ev))
+                        id="f-name"
+                        class="tin"
+                        maxlength=MAX_DISPLAY_NAME_CHARS
+                        autocomplete="off"
+                        aria-describedby="f-name-hint"
+                        aria-invalid=move || matches!(hint(), NameHint::Broken(_)).to_string()
+                        prop:value=move || name.get()
+                        on:input=move |ev| {
+                            set_name.set(event_target_value(&ev));
+                            if matches!(refusal.get_untracked(), Some(ProfileRefusal::Name(_))) {
+                                set_refusal.set(None);
+                            }
+                        }
                     />
-                    <span class="box"><CheckIcon /></span>
-                    // The privacy and terms pages come with M2 Task 18.
-                    <span>
-                        {move || t(lang.get(), "first-terms-before")} " "
-                        <a href="#terms">{move || t(lang.get(), "link-terms")}</a> " "
-                        {move || t(lang.get(), "first-terms-and")} " "
-                        <a href="#privacy">{move || t(lang.get(), "first-privacy-link")}</a>
+                    <p id="f-name-hint" class="hint" class:bad=move || matches!(hint(), NameHint::Broken(_))
+                        aria-live="polite">
+                        {hint_text}
+                    </p>
+                    <span class="fl">
+                        {move || t(lang.get(), "entry-language")} " "
+                        <em>{move || t(lang.get(), "first-language-suggested")}</em>
                     </span>
-                </label>
-                <div class="agebadge">
-                    <CheckIcon />
-                    <span>{move || t(lang.get(), "first-age-done")}</span>
+                    <LangChoice lang=lang />
+                    <span class="fl">
+                        {move || t(lang.get(), "first-track")} " "
+                        <em>{move || t(lang.get(), "first-track-hint")}</em>
+                    </span>
+                    <div class="tracks" role="radiogroup" aria-label=move || t(lang.get(), "first-track")>
+                        {Track::ALL.into_iter().map(track_button).collect_view()}
+                    </div>
+                    <label class="chk">
+                        <input
+                            type="checkbox"
+                            prop:checked=move || terms.get()
+                            on:change=move |ev| set_terms.set(event_target_checked(&ev))
+                        />
+                        <span class="box"><CheckIcon /></span>
+                        // The privacy and terms pages come with M2 Task 18.
+                        <span>
+                            {move || t(lang.get(), "first-terms-before")} " "
+                            <a href="#terms">{move || t(lang.get(), "link-terms")}</a> " "
+                            {move || t(lang.get(), "first-terms-and")} " "
+                            <a href="#privacy">{move || t(lang.get(), "first-privacy-link")}</a>
+                        </span>
+                    </label>
+                    <div class="agebadge">
+                        <CheckIcon />
+                        <span>{move || t(lang.get(), "first-age-done")}</span>
+                    </div>
+                    {banner}
                 </div>
-                {banner}
                 <div class="sticky-foot">
                     <button type="submit" class="btn primary" disabled=move || !choices().can_start()>
                         {move || t(lang.get(), "first-start")}

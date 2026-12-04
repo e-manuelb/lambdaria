@@ -439,6 +439,45 @@ pub fn is_typing_target(tag: &str, editable: bool) -> bool {
             .any(|t| tag.eq_ignore_ascii_case(t))
 }
 
+/// What a key press asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeyIntent {
+    /// 1 waves, 2 dances.
+    Gesture(Gesture),
+    /// Arrows and WASD.
+    Walk(Dir),
+    /// Enter: open the chat and put the cursor in its field.
+    OpenChat,
+    /// Esc in a text field: leave it, back to walking.
+    LeaveField,
+    Nothing,
+}
+
+/// What the key `key` (or physical key `code`, for layouts whose letters
+/// are not Latin) asks for. While `typing` in a text field, every key is
+/// text: no gesture, no step, only Esc to leave the field.
+pub fn key_intent(key: &str, code: &str, typing: bool) -> KeyIntent {
+    if typing {
+        return if key == "Escape" {
+            KeyIntent::LeaveField
+        } else {
+            KeyIntent::Nothing
+        };
+    }
+    if key == "Enter" {
+        return KeyIntent::OpenChat;
+    }
+    // Book ch. 13 (closures): `or_else` calls its closure only when the
+    // first lookup found nothing.
+    if let Some(gesture) = gesture_from_key(key).or_else(|| gesture_from_key(code)) {
+        return KeyIntent::Gesture(gesture);
+    }
+    match Dir::from_key(key).or_else(|| Dir::from_key(code)) {
+        Some(dir) => KeyIntent::Walk(dir),
+        None => KeyIntent::Nothing,
+    }
+}
+
 /// A press that moved farther than this, in CSS pixels, is a drag.
 pub const TAP_SLOP_PX: f64 = 8.0;
 
@@ -1021,6 +1060,34 @@ mod tests {
         for tag in ["CANVAS", "BODY", "BUTTON", ""] {
             assert!(!is_typing_target(tag, false), "{tag}");
         }
+    }
+
+    #[test]
+    fn gesture_keys_ignored_while_typing() {
+        // Walking: 1 and 2 are gestures, Enter opens the chat.
+        assert_eq!(
+            key_intent("1", "Digit1", false),
+            KeyIntent::Gesture(Gesture::Wave)
+        );
+        assert_eq!(
+            key_intent("&", "Digit1", false),
+            KeyIntent::Gesture(Gesture::Wave),
+            "a layout where the top row types symbols"
+        );
+        assert_eq!(key_intent("Enter", "Enter", false), KeyIntent::OpenChat);
+        assert_eq!(key_intent("w", "KeyW", false), KeyIntent::Walk(Dir::Up));
+        assert_eq!(key_intent("Escape", "Escape", false), KeyIntent::Nothing);
+        // Typing: the same keys are text; only Esc leaves the field.
+        for (key, code) in [
+            ("1", "Digit1"),
+            ("2", "Numpad2"),
+            ("w", "KeyW"),
+            ("ArrowLeft", "ArrowLeft"),
+            ("Enter", "Enter"),
+        ] {
+            assert_eq!(key_intent(key, code, true), KeyIntent::Nothing, "{key}");
+        }
+        assert_eq!(key_intent("Escape", "Escape", true), KeyIntent::LeaveField);
     }
 
     #[test]

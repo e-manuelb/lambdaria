@@ -63,6 +63,27 @@ const KEYS: &[&str] = &[
     "profile-error-generic",
     "dev-login-name",
     "dev-login",
+    "chat-title",
+    "chat-title-room",
+    "chat-room-language",
+    "chat-lang-pt",
+    "chat-lang-en",
+    "chat-collapse",
+    "chat-button",
+    "chat-open",
+    "chat-open-unread",
+    "chat-input",
+    "chat-input-room",
+    "chat-placeholder",
+    "chat-placeholder-desktop",
+    "chat-send",
+    "chat-joined",
+    "chat-joined-room",
+    "chat-guest-locked",
+    "chat-guest-sign-in",
+    "chat-new-account-hours",
+    "chat-slow-down",
+    "chat-invalid",
 ];
 
 /// Languages the game is translated into. The same type names a plaza's
@@ -254,6 +275,7 @@ mod tests {
     #[test]
     fn every_new_key_in_pt_and_en() {
         use lambdaria_shared::account::NameError;
+        use lambdaria_shared::chat::ChatRefusal;
 
         use crate::api::{ProfileRefusal, name_error_key};
         use crate::ui::entry::{LoginError, Notice};
@@ -284,6 +306,18 @@ mod tests {
             .map(|error| Notice::Login(error).key()),
         );
         needed.push(Notice::Expired.key());
+        // Every text the chat field can show, for every refusal.
+        needed.extend(
+            [
+                ChatRefusal::Guest,
+                ChatRefusal::NewAccount { opens_at: 0 },
+                ChatRefusal::SlowDown {
+                    retry_after_secs: 0,
+                },
+                ChatRefusal::Invalid,
+            ]
+            .map(crate::chat_log::refusal_key),
+        );
         for key in needed {
             assert!(pt.contains(key), "{key} missing in pt");
             assert!(en.contains(key), "{key} missing in en");
