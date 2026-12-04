@@ -375,9 +375,14 @@ The island order and the Java island split depend on open questions 3 and 4.
 **Behavior of `check.yml`:**
 - It runs on push to `main` and on pull requests.
 - It checks out this repository.
-- It checks out `e-manuelb/lambdaria` at `main`, or at the ref given in a `workflow_dispatch` input, so a quiz PR can be tested against an open public PR branch.
+- It checks out `e-manuelb/lambdaria` at `main`, or at the ref given in the `lambdaria_ref` input of `workflow_dispatch`, so a quiz PR can be tested against an open public PR branch.
+- The two checkouts sit side by side, in `lambdaria-quiz/` and `lambdaria/`: the quiz check rejects unknown folders at the quiz root.
 - It caches the Cargo build.
-- It runs `cargo run --manifest-path lambdaria/Cargo.toml -p lambdaria-content --locked -- check-quiz --content lambdaria/content --quiz .`.
+- It runs two steps, from the folder that holds both checkouts:
+  1. `cargo run --manifest-path lambdaria/Cargo.toml -p lambdaria-content --locked -- check lambdaria/content`;
+  2. `cargo run --manifest-path lambdaria/Cargo.toml -p lambdaria-content --locked -- check-quiz --content lambdaria/content --quiz lambdaria-quiz`.
+
+  `check-quiz` runs only the cross check (Task 3), so the lesson format must be checked first.
 - It needs no secrets.
 - Its logs print ids and counts, not question text.
 
