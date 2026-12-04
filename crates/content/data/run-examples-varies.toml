@@ -43,3 +43,8 @@ reason = "prints wall-clock timings of thread pools, which depend on the machine
 master = "java/spring/13-spring-http-clients"
 file = "ReadTimeout.java"
 reason = "prints wall-clock timings of HTTP read timeouts, which depend on the machine's speed and load"
+
+[[examples]]
+master = "core/networking/01-how-the-internet-works"
+file = "Refused.java"
+reason = "prints the operating system's connection-refused message, whose text differs between macOS and Linux"

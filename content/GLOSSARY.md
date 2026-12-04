@@ -218,6 +218,7 @@ if the PT word has more than one meaning.
 | acesso | access | |
 | adquirente | acquirer | card payments: the acquiring bank or processor |
 | agregado | aggregate | DDD |
+| alucinação | hallucination | an LLM making things up |
 | alvo | target | |
 | aplicação | application | `app` where the PT says `app` |
 | aquecimento | warm-up | the JIT warm-up before traffic |
@@ -226,6 +227,7 @@ if the PT word has more than one meaning.
 | auditoria | audit |  |
 | auto-invocação | self-invocation | a call through `this` that skips the proxy |
 | autoconfiguração | auto-configuration | Spring Boot |
+| baixa | settlement | a boleto or Pix marked as paid; `baixar como perda` is `write off` |
 | balanceador de carga | load balancer | |
 | balde | bucket | `token bucket` for `balde de fichas` |
 | banco, banco de dados | database | a bank is `bank` (Fintech) |
@@ -238,18 +240,23 @@ if the PT word has more than one meaning.
 | campo | field | |
 | capacidade | capacity | |
 | carga | load | `teste de carga` is `load test` |
+| centavo | cent | `amount in cents` for a value stored in cents |
 | CEP | ZIP code | Brazil's postal code; `zip` in code |
+| certificado | certificate | TLS |
 | chamada | call | |
 | chave | key | |
+| chave de idempotência | idempotency key | |
 | ciclo | cycle | |
 | classe | class | |
 | cliente | client | the software side; a person who buys is `customer` |
+| CNPJ | CNPJ | Brazil's company taxpayer ID; explain it once in EN where it first appears |
 | cobrança | charge | Fintech: a charge to a customer |
 | código | code | |
 | coleção | collection | |
 | coleta | collection | garbage collection; `coleta mista` is `mixed collection` |
 | coluna | column | |
 | comando (SQL) | statement | `comandos em massa` are bulk statements |
+| conciliação | reconciliation | Fintech: matching the ledger against the bank or acquirer statement |
 | condição | condition | Spring Boot conditions; `relatório de condições` is the conditions report |
 | conexão | connection | |
 | consulta | query | |
@@ -269,6 +276,7 @@ if the PT word has more than one meaning.
 | depreciado | deprecated | `depreciação` is deprecation |
 | desempate | tiebreaker | |
 | despejo | eviction | a cache entry evicted; Eureka's `remoção` is also `eviction` |
+| diário | journal | Fintech: the append-only list of entries the balance is computed from |
 | dinheiro | money | |
 | disco | disk | |
 | disparar, disparo | launch | a Batch job launch; `fire` for a `@Scheduled` trigger |
@@ -277,7 +285,7 @@ if the PT word has more than one meaning.
 | efeito | effect | `side effect` for `efeito colateral` |
 | em massa | bulk | |
 | embrulhar | wrap | an exception inside another, keeping the cause |
-| emissor | issuer | a token issuer (OAuth2, JWT) |
+| emissor | issuer | a token issuer (OAuth2, JWT); the card issuer (the customer's bank) in Fintech |
 | endereço | address | |
 | entidade | entity | |
 | entrada | input | `entry` for an item in a log, map or ledger |
@@ -315,12 +323,14 @@ if the PT word has more than one meaning.
 | homologação | staging | the pre-production environment |
 | horário de verão | daylight saving time |  |
 | ida e volta | round trip | |
+| idempotência | idempotency | |
 | índice | index | |
 | inicialização preguiçosa | lazy initialization | |
 | instância | instance | |
 | interpretador | interpreter |  |
 | intervalo | range | a time interval is `interval` |
-| janela | window | |
+| janela | window | `janela de contexto` is an LLM's `context window` |
+| juros | interest | |
 | laço | loop | |
 | lançamento | entry | an accounting entry (Batch, Fintech) |
 | latência | latency | |
@@ -328,8 +338,10 @@ if the PT word has more than one meaning.
 | limite | limit | `threshold` for an alert or similarity limit |
 | linha | line | `row` for a table or database row |
 | linha digitável | digitable line | the typed number of a boleto |
+| liquidação | settlement | Fintech: the acquirer paying the merchant |
 | lista | list | |
 | livro-razão | ledger | |
+| lojista | merchant | Fintech: the store that receives the payment |
 | lote | batch | |
 | mapa | map | |
 | máquina | machine | `máquina de estados` is `state machine` |
@@ -345,6 +357,7 @@ if the PT word has more than one meaning.
 | mundo fechado | closed world | GraalVM native image |
 | nível | level | |
 | norma | standard | a specification such as Jakarta EE |
+| nosso número | nosso número | a boleto's reference number; explain it once in EN where it first appears |
 | objeto | object | |
 | operação | operation | |
 | ordem | order | sort order; `ordem de grandeza` is `order of magnitude` |
@@ -368,9 +381,11 @@ if the PT word has more than one meaning.
 | porta | port | a network port; a building's door is `door` |
 | prazo | deadline | `estimate` when it is a project estimate |
 | produtor | producer | |
+| projeção | projection | a balance or view computed from the journal |
 | propriedade | property | |
 | protocolo | protocol | |
 | provedor | provider | |
+| proxy reverso | reverse proxy | |
 | rajada | burst | |
 | rateio | split | Fintech: splitting an amount |
 | raiz | root | |
@@ -381,8 +396,10 @@ if the PT word has more than one meaning.
 | regra | rule | |
 | relógio | clock | |
 | remoção | eviction | Eureka evicting an instance; see `despejo` |
+| repasse | payout | Fintech: the money sent on to the merchant |
 | réplica | replica | |
 | requisição | request | |
+| resolvedor | resolver | DNS; `resolvedor recursivo` is `recursive resolver` |
 | resposta | response | an HTTP response; the answer to a question is `answer` |
 | restrição | constraint | a database or Bean Validation constraint |
 | retentativa, nova tentativa | retry | |
@@ -410,6 +427,7 @@ if the PT word has more than one meaning.
 | tráfego | traffic | |
 | transação | transaction | |
 | trava | lock | |
+| trecho | chunk | RAG: a piece of a document that is indexed and retrieved; a piece of code or text is a `snippet` |
 | usuário | user | |
 | valor | value | an amount of money is `amount` |
 | variável de ambiente | environment variable | |
@@ -445,6 +463,7 @@ into PT when editing PT text either.
 | deadline | |
 | deploy | |
 | endpoint | |
+| embedding | an LLM's vector for a text |
 | fail-open | |
 | fallback | |
 | flag | |
@@ -463,10 +482,12 @@ into PT when editing PT text either.
 | offset | |
 | outbox | |
 | pinning | virtual threads |
+| Pix | Brazil's instant payment system; explain it once in EN where it first appears |
 | pod | |
 | polling | |
 | pool | |
 | postmortem | |
+| prompt | |
 | proxy | |
 | readiness, liveness | Kubernetes probes |
 | refresh token | |

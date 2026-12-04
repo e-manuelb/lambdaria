@@ -1,0 +1,350 @@
++++
+title = "DNS, domains and hosting"
+npc = "Ms. Lúmen"
+hello = [
+  "Psst, keep it down, the lighthouse is answering.",
+  "Every boat asks me the way. I write down the answer with an expiry date.",
+]
+after = "Expired, ask again. Never expires, lost boat."
+
+[techniques.lower-ttl-first]
+name = "Lower the TTL first"
+desc = "Days before the migration, a 60 s TTL; wait for the old one to expire and only then change the IP."
+
+[techniques.jvm-dns-ttl]
+name = "JVM TTL under control"
+desc = "Short networkaddress.cache.ttl, up to 60 s, never -1; failures stay cached for 10 s."
+
+[techniques.alias-at-apex]
+name = "ALIAS at the apex"
+desc = "The root domain doesn't accept a CNAME; use the provider's ALIAS or CNAME flattening."
++++
+
+# From name to IP, with an expiry date
+
+- The answer comes from a chain: stub, recursive, root, TLD, authoritative. Only the authoritative has the official answer.
+- Every answer, even the referrals, stays cached for its TTL. That's why almost nothing goes up to the root.
+- DNS doesn't announce changes: everything ends by expiring. "Propagation" is caches expiring.
+
+## ideia.md
+
+```md
+# From name to IP, with an expiry date
+- **DNS** (Domain Name System) turns a name into an **IP** (Internet Protocol) address.
+- Your app asks the operating system's **stub resolver**.
+- It asks the **recursive resolver**, which walks the tree: root, **TLD** (Top-Level Domain) and authoritative.
+- The root knows the TLDs. The TLD knows the authoritative. Only the authoritative knows the official answer.
+- Each answer carries a **TTL** (Time To Live) and stays cached, like the switchboard operator's sticky note.
+- Nobody announces a change: everything ends by expiring.
+```
+
+```notes
+3 = "`/etc/resolv.conf` says which recursive resolver to ask."
+4 = "The provider's, the VPC's (Virtual Private Cloud) or a public one like 8.8.8.8."
+```
+
+```panel
+kind = "table"
+title = "Real TTLs at each hop"
+caption = "Real output of dig +trace, Oct/2026."
+header = ["Who answered", "What it stored", "TTL"]
+rows = [
+  ["root", "NS (Name Server) of `br.`", "172,800 s"],
+  ["`.br`", "the domain's NS", "3,600 s"],
+  ["authoritative", "the final record", "60 s"],
+]
+```
+
+## Resolver.java
+
+```java
+import java.util.*;
+
+public class Resolver {
+    record Answer(String value, long expiresAt) {}
+    // whom it asks, what it stores and the TTL (s)
+    static String[][] tree = {
+        {"root", "NS of br.", "a.dns.br", "172800"},
+        {".br", "NS of example", "ns1.prov", "3600"},
+        {"authoritative", "A api", "203.0.113.20", "60"},
+    };
+    static Map<String, Answer> cache = new HashMap<>();
+
+    static String resolve(long now) {
+        List<String> asked = new ArrayList<>();
+        String value = null;
+        for (String[] level : tree) {
+            Answer r = cache.get(level[1]);
+            if (r == null || now >= r.expiresAt()) {
+                asked.add(level[0]);
+                long ttl = Long.parseLong(level[3]);
+                r = new Answer(level[2], now + ttl);
+                cache.put(level[1], r);
+            }
+            value = r.value();
+        }
+        String who = asked.isEmpty()
+            ? "nobody (cache)" : asked.toString();
+        return value + "  asked " + who;
+    }
+
+    public static void main(String[] args) {
+        for (long t : new long[] {0, 30, 61, 4000}) {
+            System.out.printf("t=%4ds  %s%n",
+                t, resolve(t));
+        }
+    }
+}
+```
+
+```output
+t=   0s  203.0.113.20  asked [root, .br, authoritative]
+t=  30s  203.0.113.20  asked nobody (cache)
+t=  61s  203.0.113.20  asked [authoritative]
+t=4000s  203.0.113.20  asked [.br, authoritative]
+```
+
+```notes
+6 = "Each line is a referral. The resolver stores even the referrals."
+8 = "The .br NS expired at 3,600 s. The root's lasts 2 days: at t=4000 it is still cached."
+```
+
+```panel
+kind = "list"
+title = "Measure it on your machine"
+items = [
+  "`dig +trace +nodnssec www.mercadolivre.com.br`",
+  "`dig www.registro.br +noall +answer` twice: the TTL goes down.",
+]
+```
+
+# The caches that hold on to the old IP
+
+- The JVM ignores the record's TTL: hits for 30 s, failures for 10 s. With -1, forever.
+- Worst case for an old IP after the change: record TTL + JVM time.
+- DNS is only queried when a connection opens: the pool stays on the old IP until it dies.
+
+## ideia.md
+
+```md
+# Who keeps the old IP
+- There are layers of cache: **JVM** (Java Virtual Machine), operating system and resolver.
+- The ones that respect the TTL expire together: the resolver passes on the TTL already decremented.
+- The JVM **ignores the TTL**: 30 s for hits, 10 s for failures, and `-1` is forever.
+- The pool doesn't even ask DNS: only when opening a new connection.
+```
+
+```notes
+4 = "The security manager (which makes it -1) was disabled for good in Java 24, but old images still inherit -1."
+5 = "An open connection only goes back to DNS when it dies or is recycled: in HikariCP, by `maxLifetime` (30 min by default)."
+```
+
+```panel
+kind = "flow"
+title = "Who keeps the answer"
+caption = "Worst case: record TTL + JVM time."
+steps = [
+  "App",
+  "JVM cache",
+  "Operating system",
+  "Resolver",
+  "Authoritative",
+]
+```
+
+## DnsCache.java
+
+```java
+public class DnsCache {
+    record Entry(String ip, long expiresAt) {}
+
+    static String authoritative = "203.0.113.10";
+    static final long RECORD_TTL = 300; // set by the owner
+    static final long JVM_TTL = 30; // ignores the record
+    static Entry resolver, jvm;
+
+    static String left(Entry e, long t) {
+        return ", " + (e.expiresAt() - t) + " s left";
+    }
+
+    static String resolve(long t) {
+        if (jvm != null && t < jvm.expiresAt())
+            return jvm.ip() + " ← JVM cache"
+                + left(jvm, t);
+        String from = "resolver cache";
+        if (resolver != null
+            && t < resolver.expiresAt())
+            from += left(resolver, t);
+        else {
+            resolver = new Entry(authoritative,
+                t + RECORD_TTL);
+            from = "asked the authoritative";
+        }
+        jvm = new Entry(resolver.ip(), t + JVM_TTL);
+        return resolver.ip() + " ← " + from;
+    }
+
+    public static void main(String[] args) {
+        long[] ts = {0, 20, 40, 100, 295, 310, 330};
+        long seen = -1;
+        for (long t : ts) {
+            if (t == 100) {
+                authoritative = "198.51.100.20";
+                System.out.println("--- IP changed ---");
+            }
+            String r = resolve(t);
+            if (t >= 100 && seen < 0
+                && r.startsWith(authoritative)) seen = t;
+            System.out.printf("t=%3ds  %s%n", t, r);
+        }
+        System.out.println("New IP at t=" + seen + "s");
+        System.out.println("Worst case: "
+            + (RECORD_TTL + JVM_TTL) + " s");
+    }
+}
+```
+
+```output
+t=  0s  203.0.113.10 ← asked the authoritative
+t= 20s  203.0.113.10 ← JVM cache, 10 s left
+t= 40s  203.0.113.10 ← resolver cache, 260 s left
+--- IP changed ---
+t=100s  203.0.113.10 ← resolver cache, 200 s left
+t=295s  203.0.113.10 ← resolver cache, 5 s left
+t=310s  203.0.113.10 ← JVM cache, 15 s left
+t=330s  198.51.100.20 ← asked the authoritative
+New IP at t=330s
+Worst case: 330 s
+```
+
+```notes
+6 = "The JVM's own time, not the record's."
+26 = "At t=295 the JVM stored the old IP the resolver still gave. At t=310 the resolver already has the new one; the JVM doesn't."
+```
+
+```panel
+kind = "list"
+title = "How to set it in Spring Boot"
+items = [
+  "`Security.setProperty(\"networkaddress.cache.ttl\", \"10\")` before `SpringApplication.run`.",
+  "Or in the container: `JAVA_TOOL_OPTIONS=\"-Dsun.net.inetaddr.ttl=10\"`.",
+]
+```
+
+## armadilha.java
+
+{{quiz:c2-trap-1}}
+
+## incidente-failover-banco.log
+
+{{quiz:c2-incident-1}}
+
+# Records and a migration without surprises
+
+- The registrar and the TLD say who answers for the domain. From the zone down, it's all yours.
+- A CNAME can't coexist with another record, and the apex has SOA and NS: at the apex, ALIAS or CNAME flattening.
+- A migration without surprises: lower the TTL days before, switch, keep the old server until traffic hits zero, raise the TTL.
+
+## ideia.md
+
+```md
+# Read the domain from right to left
+- In `example.com.br`, **br** is the TLD and **example** is the name you rented.
+- The **registrar** tells the TLD which NS answer for it. From there down (api., www.) is your **zone**.
+- A **CNAME** (Canonical Name) points one name to another and costs one more resolution.
+- A name with a CNAME can't have any other record. The apex has **SOA** (Start of Authority) and NS: no CNAME at the apex.
+```
+
+```notes
+4 = "Route 53's ALIAS and Cloudflare's flattening resolve the target at the provider and return an A."
+```
+
+```panel
+kind = "table"
+title = "Zone records"
+header = ["Type", "What it's for", "Example"]
+rows = [
+  ["A / AAAA", "name to IPv4 / IPv6", "`api 300 IN A 203.0.113.10`"],
+  ["CNAME", "alias to another name", "`www 300 IN CNAME example.netlify.app.`"],
+  ["MX", "the domain's e-mail (Mail Exchange)", "`@ 3600 IN MX 10 mx.example.net.`"],
+  ["TXT", "free text: verification, SPF, DKIM", "`@ 3600 IN TXT \"v=spf1 ...\"`"],
+  ["NS", "who answers for the zone", "`@ 3600 IN NS ns1.example.net.`"],
+]
+```
+
+## incidente-migracao.log
+
+{{quiz:c3-incident-1}}
+
+# Where the service lives
+
+- Hosting is deciding who takes care of each layer: system, Java, network, TLS, deploy and scale.
+- A VPS is cheap but the operations are yours. A PaaS delivers the rest ready, with cost and limits. IaaS and Kubernetes pay off with many services and a platform team.
+- On a PaaS, Spring listens on the port from PORT: server.port=${PORT:8080}.
+
+## ideia.md
+
+```md
+# Who takes care of what
+- Hosting is deciding who takes care of system, Java, network, **TLS** (Transport Layer Security), deploy and scale.
+- **VPS** (Virtual Private Server): you take care of everything above the machine.
+- **PaaS** (Platform as a Service): you hand over the jar or the image.
+- **IaaS** (Infrastructure as a Service): you assemble the pieces.
+- Choose by criteria: team, number of services, cost of operating, control.
+```
+
+```panel
+kind = "table"
+title = "Who takes care of what"
+header = ["Model", "You take care of", "Watch out for"]
+rows = [
+  ["VPS", "system, Java, proxy, TLS, backup", "patches and disk are yours; scaling is manual"],
+  ["PaaS", "code and configuration", "cost grows with scale; network and time limits"],
+  ["IaaS + managed services", "architecture, network, automation", "many pieces; cost hard to predict"],
+  ["Managed Kubernetes", "manifests, images, operations", "learning curve"],
+  ["Serverless", "just the function", "JVM cold start and duration limit"],
+]
+```
+
+## incidente-deploy-paas.log
+
+{{quiz:c4-incident-1}}
+
+# Deeper: DNS as a router and in Kubernetes
+
+- DNS failover adds up detection, TTL, JVM cache and pools.
+- DNS is a bad load balancer: weights split resolvers, not requests.
+- In Kubernetes, ndots:5 multiplies queries, and a headless service returns one record per pod.
+
+## incidente-failover-regiao.log
+
+{{quiz:c5-incident-1}}
+
+## roteamento.md
+
+```md
+# Who decides where the traffic goes
+- 50/50 **weights** split resolvers, not requests. DNS doesn't know the load.
+- **Geo and latency** decide in the answer, by where the resolver is.
+- **Anycast** decides in the network: the same IP is announced via **BGP** (Border Gateway Protocol) in several places, with no TTL wait. **CDNs** (Content Delivery Network) use it.
+- The **HTTPS** record (**SVCB**, Service Binding) carries the **ALPN** (Application-Layer Protocol Negotiation): the client tries HTTP/3 right on the 1st connection.
+```
+
+```notes
+4 = "The Global Accelerator in chapter 1's dig is anycast in front of regional endpoints."
+5 = "Alias mode (priority 0) works at the apex, where chapter 3's CNAME can't."
+```
+
+```panel
+kind = "table"
+title = "Where the decision is made"
+header = ["Mechanism", "Decides"]
+rows = [
+  ["Geo / latency", "at the authoritative, by the resolver"],
+  ["Anycast", "in routing: the same IP in several places"],
+]
+```
+
+## incidente-ndots.log
+
+{{quiz:c5-incident-2}}

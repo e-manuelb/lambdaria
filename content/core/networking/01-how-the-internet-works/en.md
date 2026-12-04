@@ -1,0 +1,429 @@
++++
+title = "How the internet works"
+npc = "Mr. Bento Estiva"
+hello = [
+  "Hey, newcomer! A packet doesn't fly on its own, you know.",
+  "Before you unload, you've got to find the dock, tie up the boat and check the seal.",
+]
+after = "Count the trips, not the weight. Every round trip is waiting."
+
+[techniques.count-round-trips]
+name = "Count round trips"
+desc = "Network time is RTT times the waits: TCP, TLS (1 in 1.3, 2 in 1.2) and the request."
+
+[techniques.shared-http-client]
+name = "Shared HTTP client"
+desc = "One client per destination, with a pool and keep-alive, so only the first call pays for TCP and TLS."
+
+[techniques.refused-is-not-timeout]
+name = "Refused is not timeout"
+desc = "A fast refusal usually points to no process on the port; a timeout usually points to packets vanishing in the network."
++++
+
+# The round-trip math
+
+- A new connection pays for DNS, TCP and TLS before HTTP, and each step waits one RTT.
+- Latency is RTT × waits + server: 3 RTT on a new connection with TLS 1.3, 1 on a reused one.
+- If the dependency moves far away, I cut round trips: join, batch, parallel, cache or data close by.
+
+## ideia.md
+
+```md
+# The round-trip math
+- **DNS** (Domain Name System) swaps the name for the IP (Internet Protocol).
+- **TCP** (Transmission Control Protocol) opens the connection.
+- **TLS** (Transport Layer Security) encrypts and proves who the server is.
+- Only then does **HTTP** (Hypertext Transfer Protocol) ask. Over TLS, it's **HTTPS** (HTTP Secure).
+Each step waits one round trip, the **RTT** (Round-Trip Time). Only TLS 1.2 waits 2.
+**Latency = RTT × waits + server time.** More bandwidth doesn't shorten the distance.
+```
+
+```notes
+6 = "Light in fiber travels about 200 km per ms: a database 2,000 km away costs at least 20 ms."
+7 = "A 1 KB response crosses the wire in microseconds: going from 1 to 10 Gbit/s barely changes the call."
+```
+
+```panel
+kind = "bars"
+title = "Measured with curl to Wikipedia (TLS 1.3)"
+caption = "1st byte at 136 ms, RTT of ~34 ms: about 11 ms of the HTTP was the server. The model below ignores DNS and the server."
+unit = "ms"
+stacked = true
+items = [
+  { label = "DNS", value = 15.5, color = "tipo", text = "15.5 ms" },
+  { label = "TCP", value = 33.8, color = "fn", text = "33.8 ms" },
+  { label = "TLS", value = 41.1, color = "ok", text = "41.1 ms" },
+  { label = "HTTP", value = 45.2, color = "acento", text = "45.2 ms" },
+]
+```
+
+## FirstByte.java
+
+```java
+public class FirstByte {
+    static final int RTT = 34; // ms, round trip
+
+    // ttfb = TTFB, Time To First Byte
+    // (time until the 1st byte) = RTT x waits
+    static int ttfb(int tcp, int tls, int http) {
+        return RTT * (tcp + tls + http);
+    }
+
+    public static void main(String[] args) {
+        System.out.println("new, TLS 1.3: "
+            + ttfb(1, 1, 1) + " ms");
+        System.out.println("new, TLS 1.2: "
+            + ttfb(1, 2, 1) + " ms");
+        System.out.println("reused: "
+            + ttfb(0, 0, 1) + " ms");
+    }
+}
+```
+
+```output
+new, TLS 1.3: 102 ms
+new, TLS 1.2: 136 ms
+reused: 34 ms
+```
+
+```notes
+14 = "In TLS 1.2 the client waits to learn the chosen cipher before sending the key. In 1.3, the key already goes in the 1st packet."
+```
+
+```panel
+kind = "list"
+title = "Measure it on your machine"
+items = [
+  "`curl -so /dev/null -w 'dns=%{time_namelookup} tcp=%{time_connect} tls=%{time_appconnect} ttfb=%{time_starttransfer}\\n' https://www.wikipedia.org/`",
+  "Each time is cumulative from the start: subtract the previous one to get each step.",
+]
+```
+
+## incidente-regiao.log
+
+{{quiz:c1-incident-1}}
+
+# The error names the layer
+
+- The exception names the layer: DNS, TCP, TLS or application.
+- Refused comes instantly: nobody listens, so I check the process. Connect timeout is silence: I check the network.
+- HTTP is stateless: the session rides in the cookie or token, and any instance serves.
+
+## ideia.md
+
+```md
+# Each layer handles one part
+- **IP** is the building's address: carries packets between machines, no guarantee.
+- The **port** is the apartment: picks the program that receives.
+- **TCP** is registered mail: numbers, confirms and resends what got lost.
+- **UDP** (User Datagram Protocol) sends loose, no connection or handshake: DNS, voice, video, games.
+- On top, HTTP/1.1 is **text**: start line, headers, blank line and body.
+- HTTP is **stateless**: the session is the cookie or token resent on every request.
+```
+
+```notes
+6 = "`Host` picks one of several sites on the same IP. `Content-Length` gives the body size in bytes, and the connection can stay open."
+7 = "So any instance behind the load balancer serves the next request, if state lives outside it. A connection isn't a session."
+```
+
+```panel
+kind = "table"
+title = "Request and response side by side"
+caption = "Just text, line by line, inside the TCP connection. HTTP/2 sends the same in binary frames."
+header = ["Request", "Response"]
+rows = [
+  ["`GET /orders/42 HTTP/1.1`", "`HTTP/1.1 200 OK`"],
+  ["`Host: shop.example.com`", "`Content-Type: application/json`"],
+  ["`Cookie: SESSION=8f3a...`", "`Content-Length: 9`"],
+  ["(blank line)", "(blank line)"],
+  ["(no body in a GET)", "`{\"id\":42}`"],
+]
+```
+
+## Refused.java
+
+```java
+import java.net.*;
+
+public class Refused {
+    public static void main(String[] a) throws Exception {
+        var ip = InetAddress.getLoopbackAddress();
+        int port;
+        try (var srv = new ServerSocket(0, 50, ip)) {
+            port = srv.getLocalPort();
+            try (var s = new Socket(ip, port)) {
+                System.out.println("up: connected");
+            }
+        } // server closed: nobody listens anymore
+
+        var target = new InetSocketAddress(ip, port);
+        try (var s = new Socket()) {
+            s.connect(target, 2000); // connect timeout
+        } catch (ConnectException e) {
+            System.out.println("down: "
+                + e.getClass().getSimpleName());
+            System.out.println("msg: " + e.getMessage());
+        }
+    }
+}
+```
+
+```output
+up: connected
+down: ConnectException
+msg: Connection refused
+```
+
+```notes
+17 = "Instant, without waiting 2 s: the destination answered with a TCP RST (reset). Nobody listens on the port."
+```
+
+```panel
+kind = "table"
+title = "The exception names the layer"
+header = ["Exception", "Layer", "What happened"]
+rows = [
+  ["`UnknownHostException`", "DNS", "DNS didn't find the IP"],
+  ["`ConnectException`", "TCP", "refused: nobody listening on the port"],
+  ["`SocketTimeoutException: Connect timed out`, `HttpConnectTimeoutException`", "TCP", "connect timeout: silence until the deadline"],
+  ["`SSLHandshakeException`", "TLS", "the handshake failed, e.g. certificate"],
+  ["`SocketTimeoutException: Read timed out`, `HttpTimeoutException`", "response", "the server was slow"],
+  ["status 4xx/5xx", "application", "the server returned an error"],
+]
+```
+
+## incidente-deploy.log
+
+{{quiz:c2-incident-1}}
+
+# Reuse the connection
+
+- A new connection pays for TCP and TLS; the pool pays that once per connection, not per request.
+- In Java the pool lives inside the HttpClient, so I create one client per destination, as a @Bean, and never one per call.
+- HTTP/1.1 blocks on the slow response, HTTP/2 blocks on TCP, HTTP/3 over QUIC doesn't block on the transport.
+
+## ideia.md
+
+```md
+# Opening a connection is expensive: reuse it
+- **Keep-alive**: the connection stays open after the response. The next call pays for neither TCP nor TLS.
+- **Pool**: the client keeps open connections and pays the handshake once per connection, not per request.
+- The pool lives inside the client: **one HttpClient or RestClient per destination**, as a `@Bean`.
+- **HTTP/1.1**: one response at a time on each connection. **HTTP/2**: several streams **multiplexed** on one.
+- **HTTP/3**: runs over QUIC, on UDP, and removes the blocking HTTP/2 still has in TCP.
+```
+
+```notes
+5 = "If the 1st response is slow, the others on the connection wait behind it: **head-of-line blocking**."
+```
+
+```panel
+kind = "table"
+title = "The three versions"
+caption = "The semantics are the same in all three, defined in RFC (Request for Comments) 9110; the transport changes."
+header = ["Version", "Where it blocks"]
+rows = [
+  ["HTTP/1.1", "in the application: a slow response blocks the connection; so it opens several"],
+  ["HTTP/2", "in TCP: one lost packet holds up every stream"],
+  ["HTTP/3", "doesn't block in the transport; UDP blocked on some networks"],
+]
+```
+
+## armadilha.java
+
+{{quiz:c3-trap-1}}
+
+## Connections.java
+
+```java
+import com.sun.net.httpserver.HttpServer;
+import java.net.*;
+import java.net.http.*;
+import java.util.*;
+
+public class Connections {
+    static Set<Integer> ports =
+        Collections.synchronizedSet(new HashSet<>());
+
+    public static void main(String[] a) throws Exception {
+        var srv = HttpServer.create(
+            new InetSocketAddress("127.0.0.1", 0), 0);
+        srv.createContext("/", t -> {
+            ports.add(t.getRemoteAddress().getPort());
+            t.sendResponseHeaders(200, -1);
+            t.close();
+        });
+        srv.start();
+        var req = HttpRequest.newBuilder(URI.create(
+            "http://127.0.0.1:"
+            + srv.getAddress().getPort() + "/")).build();
+        var discard = HttpResponse.BodyHandlers.discarding();
+
+        for (int i = 0; i < 8; i++)
+            HttpClient.newHttpClient().send(req, discard);
+        System.out.println("new client per call: "
+            + ports.size() + " connections");
+
+        ports.clear();
+        var http = HttpClient.newHttpClient();
+        for (int i = 0; i < 8; i++) http.send(req, discard);
+        System.out.println("one shared client: "
+            + ports.size() + " connection");
+        srv.stop(0);
+    }
+}
+```
+
+```output
+new client per call: 8 connections
+one shared client: 1 connection
+```
+
+```notes
+14 = "Each TCP connection uses a different source port on the client: counting ports is counting connections."
+25 = "The trap in practice: 8 clients, 8 empty pools, 8 connections."
+```
+
+# Deadlines and incidents
+
+- Every client has a connect and read timeout below its caller's deadline; without them, a slow partner holds the threads.
+- In Java it's a RestClient @Bean, and a network failure arrives as ResourceAccessException, apart from 4xx and 5xx.
+- The pool's idle time stays below the load balancer's, and retry only on an idempotent request.
+
+## incidente-1.log
+
+{{quiz:c4-incident-1}}
+
+## HttpClientConfig.java
+
+```java
+import com.sun.net.httpserver.HttpServer;
+import java.net.InetSocketAddress;
+import java.net.http.HttpClient;
+import java.time.Duration;
+import java.util.concurrent.Executors;
+import org.springframework.http.client.*;
+import org.springframework.web.client.*;
+
+public class HttpClientConfig {
+    // in Spring Boot: a @Bean, created once
+    static RestClient shipping(String url) {
+        var http = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(2))
+            .build();
+        var f = new JdkClientHttpRequestFactory(http);
+        f.setReadTimeout(Duration.ofSeconds(1));
+        return RestClient.builder()
+            .baseUrl(url)
+            .requestFactory(f)
+            .build();
+    }
+
+    public static void main(String[] a)
+            throws Exception {
+        var srv = HttpServer.create(
+            new InetSocketAddress("127.0.0.1", 0), 0);
+        srv.createContext("/", t -> {
+            if (t.getRequestURI().getPath()
+                    .equals("/slow")) pause(3000);
+            byte[] b = "R$ 19.90".getBytes();
+            t.sendResponseHeaders(200, b.length);
+            t.getResponseBody().write(b);
+            t.close();
+        });
+        srv.setExecutor(Executors
+            .newVirtualThreadPerTaskExecutor());
+        srv.start();
+        var shipping = shipping("http://127.0.0.1:"
+            + srv.getAddress().getPort());
+
+        System.out.println("fast: " + shipping.get()
+            .uri("/fast").retrieve()
+            .body(String.class));
+        long t0 = System.nanoTime();
+        try {
+            shipping.get().uri("/slow").retrieve()
+                .body(String.class);
+        } catch (ResourceAccessException e) {
+            long s = Math.round(
+                (System.nanoTime() - t0) / 1e9);
+            System.out.println("slow: gave up after "
+                + s + " s");
+            System.out.println("cause: " + e.getCause()
+                .getClass().getSimpleName());
+        }
+        srv.stop(0);
+    }
+
+    static void pause(int ms) {
+        try { Thread.sleep(ms); }
+        catch (InterruptedException e) {}
+    }
+}
+```
+
+```output
+fast: R$ 19.90
+slow: gave up after 1 s
+cause: HttpTimeoutException
+```
+
+```notes
+13 = "**Connect timeout**: bounds opening the connection, the TCP and, with HTTPS, the TLS."
+16 = "**Read timeout**: the response deadline, counted until the body is read."
+48 = "An input/output failure (timeout, refused, reset) lands here, with the cause inside. Status 4xx and 5xx arrive as `RestClientResponseException`."
+```
+
+```panel
+kind = "table"
+title = "The two deadlines"
+caption = "`/slow` takes 3 s; the 1 s read timeout frees the thread in 1 s."
+header = ["Deadline", "Without it"]
+rows = [
+  ["connect", "the operating system gives up after ~2 min, resending the SYN (synchronize)"],
+  ["read", "the thread stays stuck forever"],
+]
+```
+
+## incidente-2.log
+
+{{quiz:c4-incident-2}}
+
+# Going deeper: what the interviewer digs into
+
+- Whoever closes first leaves the source port in TIME_WAIT for 60 s: only ~470 new connections per second per destination. The fix is the pool, not the kernel.
+- 0-RTT saves the TLS round trip but accepts replay: only safe requests, like GET.
+- HTTP/3 is discovered, not negotiated, falls back to TCP if UDP is blocked and, in the HttpClient, only works from JDK 26, as an opt-in.
+
+## incidente-portas.log
+
+{{quiz:c5-incident-1}}
+
+## protocolos.md
+
+```md
+# 0-RTT, HTTP/3 and what goes in the clear
+- **0-RTT**: a returning client sends the request along with the 1st TLS 1.3 packet.
+- The risk is **replay**: the request may be repeated. Only safe requests, like GET.
+- **HTTP/3** is discovered, not negotiated: `Alt-Svc: h3=":443"` in the response or an HTTPS DNS record.
+- With UDP blocked on 443, the client falls back to TCP: HTTP/2 must keep working.
+- The JDK (Java Development Kit) HttpClient speaks HTTP/3 only from JDK 26; in the LTS (Long-Term Support) 21 and 25, it doesn't.
+- **SNI** (Server Name Indication) goes unencrypted in the 1st packet: it says which site on the IP the client wants.
+```
+
+```notes
+2 = "The key comes from the previous connection's session ticket, a PSK (Pre-Shared Key). No ticket, no 0-RTT; over TCP, the TCP handshake still happens."
+4 = "HTTP/2 is agreed inside TLS, through ALPN. HTTP/3 runs on UDP, so the client must know beforehand."
+7 = "Anyone in the middle sees only the IP, the port and the SNI. It's what the server uses to pick the certificate."
+```
+
+```panel
+kind = "list"
+title = "HTTP/2 in production"
+items = [
+  "Behind an **L4** (Layer 4) load balancer, the long connection sticks to one backend: new pods get no traffic.",
+  "Limit of ~100 streams per connection: past that, the client queues or opens another.",
+  "`server.http2.enabled=true` gives h2c, HTTP/2 without TLS, when TLS terminates at the proxy.",
+  "Rapid Reset: the attacker opens and cancels streams nonstop. The defense is keeping the server up to date.",
+]
+```
