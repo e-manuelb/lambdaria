@@ -91,13 +91,19 @@ by **running the EN code**, never by translating the PT output.
 
 - Java examples run with Java 21, as `java --source 21 <File>.java`, with the
   example's Maven `deps` on the classpath.
-- The `run-examples` subcommand and the `content` workflow (C0 plan, Task 11)
-  are planned, not built yet. Until they land, run each changed example by
-  hand and paste its output as printed. Once they land:
+- `run-examples` runs every Java example of a language and compares what it
+  prints with its `output` block; the `content` workflow runs it on the PT
+  examples of every PR that touches `content/`. It needs a Java 21 (from
+  `JAVA_HOME`, or `java` on the `PATH`) and, for examples with `deps`,
+  Maven (`mvn`):
 
 ```sh
 cargo run -p lambdaria-content -- run-examples content --lang en --only <track>/<island>
 ```
+
+- The comparison ignores carriage returns, trailing spaces on each line and
+  trailing blank lines. stderr counts only when the recorded output shows an
+  exception, as in the Atlas `conferir-java.js`.
 
 - An output that shows a time, an id or a hash differs from run to run; keep
   the one your run printed, as the PT does.

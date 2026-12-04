@@ -1,0 +1,75 @@
+name: content
+
+# The real outputs check (ADR 017): every Java example in content/ runs with
+# Java 21 and must print its recorded `output`. It is slow, so it runs only
+# when the content, the content tool or this workflow changes.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "content/**"
+      - "crates/content/**"
+      - ".github/workflows/content.yml"
+  pull_request:
+    paths:
+      - "content/**"
+      - "crates/content/**"
+      - ".github/workflows/content.yml"
+
+# A newer push to the same pull request cancels the older run, to save
+# Actions minutes. Runs on main are never cancelled.
+concurrency:
+  group: content-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+# An explicit `bash` makes GitHub run every step with `-eo pipefail`.
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  run-examples:
+    name: run-examples
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Sets JAVA_HOME to Temurin 21, the version the outputs are recorded
+      # with (spec 7.1). Maven is already on the runner image.
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      # The examples' Maven dependencies. The key is the list of `deps` in
+      # content/, so the cache is rebuilt only when that list changes.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository
+          key: m2-${{ hashFiles('content/**/meta.toml') }}
+          restore-keys: m2-
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install
+          rustup show active-toolchain
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Java version
+        run: |
+          java -version
+          mvn -v
+
+      - name: Run tests (with Java)
+        run: cargo test -p lambdaria-content --locked --test run -- --ignored
+
+      - name: Run the PT examples
+        run: cargo run -p lambdaria-content --release --locked -- run-examples content --lang pt

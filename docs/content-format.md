@@ -188,6 +188,19 @@ re-runs the code for its `output`. If the EN file name differs, the `##`
 heading carries it, and the shown command is `files.command` with
 `files.name` replaced by the heading's name.
 
+**Real outputs** (`lambdaria-content run-examples <content-dir> [--lang pt|en]
+[--only <island>]`, ADR 017). Each `java` block of an `example` file that
+has an `output` is written under the heading's file name and run with
+`java --source 21`, with `files.deps` on the classpath and any `-D...`
+options of `files.command`; it may run for 30 s. Its stdout (plus stderr
+when the `output` shows an exception) must equal the `output` block,
+ignoring carriage returns, trailing whitespace on each line and trailing
+newlines. As in the Atlas `conferir-java.js`, an example that does not
+compile with `--source 21` is run again without it; if that matches, it is
+a warning ("needs a newer Java"), not an error. The jars come from one generated `pom.xml` (`mvn dependency:copy`,
+only the listed coordinates, no transitive ones). The `content` workflow
+runs it on the PT examples.
+
 **Panel kinds.** A `panel` block has a `kind`, an optional `title` and an
 optional `caption`, plus the fields of its kind. Non-text fields (`kind`,
 `value`, `color`, `stacked`) must be equal in every language.
