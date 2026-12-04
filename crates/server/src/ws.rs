@@ -1,6 +1,7 @@
 //! The `/ws` WebSocket endpoint: one task per connected client. Each
-//! connection joins a plaza, passes the guest's moves to the room after the
-//! rate limit, and forwards what the room sends back.
+//! connection joins a plaza, passes the guest's moves, doors, seats and
+//! gestures to the room after the rate limit, and forwards what the room
+//! sends back.
 
 use std::sync::Arc;
 use std::time::Instant;
@@ -55,12 +56,23 @@ enum Next {
     Close,
 }
 
-/// One client session: its socket, its place in a plaza and its rate limit.
+/// One client session: its socket, its place in a plaza and its rate
+/// limits.
 struct Session {
     socket: WebSocket,
     rooms: Arc<Rooms>,
     member: Membership,
+    /// Moves, doors and seats.
     limit: RateLimit,
+    gesture_limit: RateLimit,
+}
+
+/// What a client message asks the room for, once it passes its limit.
+// Book ch. 6 (enums): a door is not a plain command, since the connection
+// waits for the answer and may change rooms, so it gets its own variant.
+enum Request {
+    Room(Command),
+    Door,
 }
 
 /// Runs one client session until it disconnects or must be closed.
@@ -89,6 +101,11 @@ async fn handle(mut socket: WebSocket, rooms: Arc<Rooms>) {
         member: rooms.join(),
         limit: RateLimit::new(
             settings.moves_per_second,
+            settings.over_limit_close_after,
+            Instant::now(),
+        ),
+        gesture_limit: RateLimit::new(
+            settings.gestures_per_second,
             settings.over_limit_close_after,
             Instant::now(),
         ),
@@ -160,17 +177,18 @@ impl Session {
     async fn on_text(&mut self, text: &str) -> Next {
         // Book ch. 6 (match): the compiler checks that every outcome of
         // `decode` and every client message kind is handled.
-        let command = match decode::<ClientMsg>(text) {
+        let id = self.member.id;
+        let (request, is_gesture) = match decode::<ClientMsg>(text) {
             Ok(ClientMsg::Ping { nonce }) => return self.send(&ServerMsg::Pong { nonce }).await,
-            Ok(ClientMsg::MoveTo { to }) => Command::MoveTo {
-                id: self.member.id,
-                to,
-            },
-            Ok(ClientMsg::Step { to, seq }) => Command::Step {
-                id: self.member.id,
-                to,
-                seq,
-            },
+            Ok(ClientMsg::MoveTo { to }) => (Request::Room(Command::MoveTo { id, to }), false),
+            Ok(ClientMsg::Step { to, seq }) => {
+                (Request::Room(Command::Step { id, to, seq }), false)
+            }
+            Ok(ClientMsg::Sit { at }) => (Request::Room(Command::Sit { id, at }), false),
+            Ok(ClientMsg::UseDoor) => (Request::Door, false),
+            Ok(ClientMsg::Gesture { gesture }) => {
+                (Request::Room(Command::Gesture { id, gesture }), true)
+            }
             Err(DecodeError::Malformed) => return self.reply_error(ErrorCode::BadMessage).await,
             Err(DecodeError::Version { got }) => {
                 tracing::info!(got, "closing client with another protocol version");
@@ -183,21 +201,28 @@ impl Session {
                 return Next::Close;
             }
         };
-        match self.limit.check(Instant::now()) {
-            Verdict::Allow => {
-                self.member.send(command);
-                Next::Continue
-            }
-            Verdict::Drop => Next::Continue,
+        let limit = if is_gesture {
+            &mut self.gesture_limit
+        } else {
+            &mut self.limit
+        };
+        match limit.check(Instant::now()) {
+            Verdict::Allow => {}
+            Verdict::Drop => return Next::Continue,
             Verdict::Close => {
                 tracing::info!(
-                    dropped = self.limit.dropped(),
+                    dropped = limit.dropped(),
                     "closing a client over the rate limit"
                 );
                 self.close(close_code::POLICY, "rate limit").await;
-                Next::Close
+                return Next::Close;
             }
         }
+        match request {
+            Request::Room(command) => self.member.send(command),
+            Request::Door => self.member.use_door().await,
+        }
+        Next::Continue
     }
 
     /// Sends `Error { code }` and keeps the connection open if that worked.

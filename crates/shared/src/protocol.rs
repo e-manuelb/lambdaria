@@ -9,11 +9,13 @@ use std::fmt;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
-pub use crate::map::TilePos;
+pub use crate::map::{Facing, Seat, TilePos};
 
 /// Version of the wire format. Bump it on any incompatible change.
 ///
-/// Version 2 (M1) adds presence and movement in the plaza.
+/// Version 2 (M1) adds presence and movement in the plaza. M1.5 adds doors,
+/// seats and gestures without a bump: every change is an addition a
+/// version-2 client of M1 safely ignores (ADR 020).
 pub const PROTOCOL_VERSION: u16 = 2;
 
 /// The longest walk, in steps, the server accepts for one
@@ -126,8 +128,16 @@ pub struct PlayerView {
     /// At most [`MAX_NAME_CHARS`] characters.
     pub name: String,
     pub look: Look,
-    /// The tile the player stands on, or is walking to.
+    /// The tile the player stands on, or is walking to. A seated player
+    /// still has the tile they sat down from here, and stands up there.
     pub pos: TilePos,
+    /// The seat the player sits on, `None` while standing.
+    ///
+    /// Left out of the JSON while standing, so a standing player looks
+    /// exactly as in M1, and an M1 client, which ignores fields it does
+    /// not know, still reads a seated one (ADR 020).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seat: Option<Seat>,
 }
 
 /// A kind of room. On the wire it is the Fluent key of its name, such as
@@ -137,18 +147,40 @@ pub struct PlayerView {
 pub enum RoomKind {
     #[serde(rename = "room-plaza")]
     Plaza,
+    /// The study room behind the Rust Academy's door (ADR 020).
+    #[serde(rename = "room-study")]
+    StudyRoom,
 }
 
 impl RoomKind {
     /// Every kind, so tests can check each one has a translation.
-    pub const ALL: [RoomKind; 1] = [RoomKind::Plaza];
+    pub const ALL: [RoomKind; 2] = [RoomKind::Plaza, RoomKind::StudyRoom];
 
     /// The Fluent key of the room's name, as written on the wire.
     pub fn key(self) -> &'static str {
         match self {
             RoomKind::Plaza => "room-plaza",
+            RoomKind::StudyRoom => "room-study",
         }
     }
+
+    /// The kind of room a map id (`map::PLAZA`, `map::STUDY_ROOM`) is
+    /// played in, or `None` for a map no room is made for.
+    pub fn of_map(id: &str) -> Option<RoomKind> {
+        match id {
+            crate::map::PLAZA => Some(RoomKind::Plaza),
+            crate::map::STUDY_ROOM => Some(RoomKind::StudyRoom),
+            _ => None,
+        }
+    }
+}
+
+/// A gesture a player makes for the whole room to see.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Gesture {
+    Wave,
+    Dance,
 }
 
 /// A room's name as a kind and a number, such as the plaza and 2 for
@@ -178,6 +210,15 @@ pub enum ClientMsg {
     /// Move one tile (a key press). `seq` counts the client's steps, so a
     /// [`ServerMsg::Corrected`] can say which step it answers.
     Step { to: TilePos, seq: u32 },
+    /// Go through the door on the tile the player stands on. The server
+    /// checks the tile it has the player on, never one the client names,
+    /// so the message carries nothing: `{"type":"use_door"}`.
+    UseDoor,
+    /// Sit on the seat on tile `at`, next to the player or under them. Any
+    /// move afterwards stands the player up.
+    Sit { at: TilePos },
+    /// Make a gesture. Limited per connection, like moves.
+    Gesture { gesture: Gesture },
 }
 
 /// Messages the server sends to the client.
@@ -211,6 +252,13 @@ pub enum ServerMsg {
     /// `seq` is the last [`ClientMsg::Step`] the server handled (0 before
     /// the first).
     Corrected { pos: TilePos, seq: u32 },
+    /// A player sat down on `seat`, facing the seat's way.
+    Sat { id: PlayerId, seat: Seat },
+    /// A seated player stood up, back on their `PlayerView::pos`. Sent
+    /// before the `Walk` of the move that stood them up.
+    Stood { id: PlayerId },
+    /// A player made a gesture.
+    Gesture { id: PlayerId, gesture: Gesture },
 }
 
 /// Why the server rejected a client frame.
@@ -305,6 +353,7 @@ mod tests {
                 beard: false,
             },
             pos: pos(19, 14),
+            seat: None,
         }
     }
 
@@ -391,7 +440,7 @@ mod tests {
             // Stops compiling when a kind is added, as a reminder to add it
             // to `ALL`.
             match kind {
-                RoomKind::Plaza => {}
+                RoomKind::Plaza | RoomKind::StudyRoom => {}
             }
         }
     }
@@ -430,6 +479,98 @@ mod tests {
             },
             r#"{"v":2,"msg":{"type":"corrected","pos":{"x":19,"y":14},"seq":9}}"#,
         );
+    }
+
+    #[test]
+    fn door_seat_and_gesture_wire_format() {
+        pinned(ClientMsg::UseDoor, r#"{"v":2,"msg":{"type":"use_door"}}"#);
+        pinned(
+            ClientMsg::Sit { at: pos(3, 1) },
+            r#"{"v":2,"msg":{"type":"sit","at":{"x":3,"y":1}}}"#,
+        );
+        pinned(
+            ClientMsg::Gesture {
+                gesture: Gesture::Wave,
+            },
+            r#"{"v":2,"msg":{"type":"gesture","gesture":"wave"}}"#,
+        );
+        let seat = Seat {
+            at: pos(3, 1),
+            facing: Facing::Nw,
+        };
+        pinned(
+            ServerMsg::Sat {
+                id: PlayerId(7),
+                seat,
+            },
+            r#"{"v":2,"msg":{"type":"sat","id":7,"seat":{"at":{"x":3,"y":1},"facing":"nw"}}}"#,
+        );
+        pinned(
+            ServerMsg::Stood { id: PlayerId(7) },
+            r#"{"v":2,"msg":{"type":"stood","id":7}}"#,
+        );
+        pinned(
+            ServerMsg::Gesture {
+                id: PlayerId(7),
+                gesture: Gesture::Dance,
+            },
+            r#"{"v":2,"msg":{"type":"gesture","id":7,"gesture":"dance"}}"#,
+        );
+    }
+
+    /// A seated player carries the seat in the snapshot; a standing one
+    /// is written exactly as in M1 (see `joined_wire_format`).
+    #[test]
+    fn seated_player_view_wire_format() {
+        let seated = PlayerView {
+            seat: Some(Seat {
+                at: pos(19, 13),
+                facing: Facing::Se,
+            }),
+            ..ana()
+        };
+        // Ana's JSON without its closing brace, so the seat goes inside.
+        let json = ANA_JSON.strip_suffix('}').unwrap();
+        let wire = format!(
+            r#"{{"v":2,"msg":{{"type":"joined","player":{json},"seat":{{"at":{{"x":19,"y":13}},"facing":"se"}}}}}}}}"#
+        );
+        pinned(ServerMsg::Joined { player: seated }, &wire);
+    }
+
+    /// What an M1 client does with the M1.5 messages: its `ServerMsg` has
+    /// no `Sat`, `Stood` or `Gesture`, so they fail to decode and it skips
+    /// them, and its `PlayerView` has no `seat`, which serde skips as an
+    /// unknown field. Replayed here with the M1 shape of `PlayerView`.
+    #[test]
+    fn an_m1_client_reads_a_seated_player() {
+        #[derive(Deserialize)]
+        #[allow(dead_code)]
+        struct M1PlayerView {
+            id: PlayerId,
+            name: String,
+            look: Look,
+            pos: TilePos,
+        }
+        let seated = PlayerView {
+            seat: Some(Seat {
+                at: pos(19, 13),
+                facing: Facing::Se,
+            }),
+            ..ana()
+        };
+        let json = serde_json::to_string(&seated).unwrap();
+        let m1: M1PlayerView = serde_json::from_str(&json).unwrap();
+        assert_eq!(m1.pos, pos(19, 14));
+    }
+
+    #[test]
+    fn every_built_in_map_has_a_room_kind() {
+        assert_eq!(RoomKind::of_map(crate::map::PLAZA), Some(RoomKind::Plaza));
+        assert_eq!(
+            RoomKind::of_map(crate::map::STUDY_ROOM),
+            Some(RoomKind::StudyRoom)
+        );
+        assert_eq!(RoomKind::of_map("moon"), None);
     }
 
     #[test]

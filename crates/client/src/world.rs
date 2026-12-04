@@ -426,6 +426,11 @@ impl World {
                 self.reconcile(decision, now_ms);
             }
             ServerMsg::Hello { .. } | ServerMsg::Pong { .. } | ServerMsg::Error { .. } => {}
+            // Seats and gestures (ADR 020) are not drawn yet: the new
+            // characters and the input for them come in M1.5 Tasks 8 and 9.
+            // `Session::on_text` does not hand them over until then, and a
+            // seated player is drawn standing on their `pos`.
+            ServerMsg::Sat { .. } | ServerMsg::Stood { .. } | ServerMsg::Gesture { .. } => {}
         }
     }
 
@@ -579,6 +584,7 @@ mod tests {
                 beard: false,
             },
             pos,
+            seat: None,
         }
     }
 

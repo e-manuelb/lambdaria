@@ -6,3 +6,4 @@ status-must-reload = The game was updated. Please reload the page.
 
 # Rooms. The server sends the key and the number $n.
 room-plaza = Plaza { $n }
+room-study = Study room { $n }

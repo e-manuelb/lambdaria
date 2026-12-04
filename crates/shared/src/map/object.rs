@@ -4,6 +4,8 @@
 
 use std::fmt;
 
+use serde::{Deserialize, Serialize};
+
 use super::{MapError, TilePos};
 
 /// What an object is. Drawing is the client's job; the map only says which
@@ -107,7 +109,11 @@ impl fmt::Display for ObjectKind {
 
 /// One of the four tile diagonals a seated character or an object faces.
 /// On the grid: `Se` is +x, `Sw` is +y, `Ne` is −y and `Nw` is −x.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+///
+/// It also travels in the protocol (a seated player's facing), written as
+/// in the map files: `"se"`, `"sw"`, `"ne"`, `"nw"`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Facing {
     Se,
     Sw,
@@ -157,7 +163,8 @@ pub struct Door {
 }
 
 /// A tile a character can sit on, and the way the seated character faces.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// The protocol sends it as is when a player sits (`ServerMsg::Sat`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Seat {
     pub at: TilePos,
     pub facing: Facing,

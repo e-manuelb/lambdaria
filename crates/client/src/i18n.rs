@@ -143,6 +143,11 @@ mod tests {
     fn room_names() {
         assert_eq!(t_with(Lang::Pt, "room-plaza", &[("n", 2)]), "Praça 2");
         assert_eq!(t_with(Lang::En, "room-plaza", &[("n", 2)]), "Plaza 2");
+        assert_eq!(
+            t_with(Lang::Pt, "room-study", &[("n", 1)]),
+            "Sala de estudo 1"
+        );
+        assert_eq!(t_with(Lang::En, "room-study", &[("n", 1)]), "Study room 1");
     }
 
     #[test]

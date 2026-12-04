@@ -49,7 +49,7 @@ sees.
 - Accounts in M2 replace these names with the display name chosen at
   first login (spec 8.1); guests keep this scheme.
 - Code: `crates/server/src/guest.rs` (list, name, look), used by
-  `room.rs` on join.
+  `rooms.rs` on join. Name and look stay the same through doors (ADR 020).
 
 ## Links
 

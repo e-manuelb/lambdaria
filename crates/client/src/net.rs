@@ -466,6 +466,31 @@ mod tests {
         assert_eq!(session.status(), &ConnStatus::Connected { protocol: 1 });
     }
 
+    /// Seats and gestures (ADR 020) are not drawn yet: the session skips
+    /// them and stays connected.
+    #[test]
+    fn seat_and_gesture_messages_are_skipped_for_now() {
+        use lambdaria_shared::protocol::{Facing, Gesture, PlayerId, Seat, TilePos};
+
+        let mut session = Session::new();
+        session.on_text(&hello());
+        let id = PlayerId(3);
+        let seat = Seat {
+            at: TilePos { x: 3, y: 1 },
+            facing: Facing::Nw,
+        };
+        let gesture = Gesture::Wave;
+        for msg in [
+            ServerMsg::Sat { id, seat },
+            ServerMsg::Stood { id },
+            ServerMsg::Gesture { id, gesture },
+        ] {
+            assert_eq!(session.on_text(&encode(&msg)), Action::None);
+        }
+        assert!(session.take_room_msgs().is_empty());
+        assert_eq!(session.status(), &ConnStatus::Connected { protocol: 1 });
+    }
+
     #[test]
     fn moves_are_framed_only_when_connected() {
         use lambdaria_shared::protocol::{ClientMsg, TilePos, decode};

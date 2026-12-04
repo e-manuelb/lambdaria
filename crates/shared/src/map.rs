@@ -410,6 +410,25 @@ impl Map {
         &self.objects
     }
 
+    /// The seat on tile `p`, if some object has one there.
+    // Book ch. 13 (iterators): `flat_map` walks every seat of every object
+    // as one sequence, and `find` stops at the first one on `p`.
+    pub fn seat_at(&self, p: TilePos) -> Option<Seat> {
+        self.objects
+            .iter()
+            .flat_map(|o| o.seats.iter())
+            .find(|seat| seat.at == p)
+            .copied()
+    }
+
+    /// The door on tile `p`, if some object has one there.
+    pub fn door_at(&self, p: TilePos) -> Option<&Door> {
+        self.objects
+            .iter()
+            .filter_map(|o| o.door.as_ref())
+            .find(|door| door.at == p)
+    }
+
     /// A copy of this map with some floor tiles swapped for others, for a
     /// renderer that shows objects as tiles. What is walkable stays exactly
     /// as on this map. Positions off the map are ignored.
@@ -671,11 +690,21 @@ pub fn plaza() -> &'static Map {
         .expect("the plaza is in the built-in maps")
 }
 
-/// The spawn of a top-level map such as the plaza. Only for maps that are
-/// known to have one: every built-in top-level map does (checked by the
-/// tests), so a missing spawn is a bug in this repository.
+/// Where a player appears on `map` when nothing says otherwise: its spawn,
+/// or, on a map without one (an interior, entered through a door's link),
+/// the first walkable tile, row by row. It never panics: a map with no
+/// walkable tile at all gives (0, 0), which the server's checks then treat
+/// like any other tile nobody can stand on.
 pub fn spawn_of(map: &Map) -> TilePos {
-    map.spawn().expect("a top-level map has a spawn")
+    // Book ch. 6 (`Option`): `or_else` runs the search only when there is
+    // no spawn, and `unwrap_or` gives the last fallback without a panic.
+    map.spawn()
+        .or_else(|| {
+            (0..map.height())
+                .flat_map(|y| (0..map.width()).map(move |x| TilePos { x, y }))
+                .find(|&p| map.is_walkable(p))
+        })
+        .unwrap_or(TilePos { x: 0, y: 0 })
 }
 
 #[cfg(test)]
