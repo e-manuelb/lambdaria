@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
 use lambdaria_server::Settings;
+use lambdaria_shared::lang::Lang;
 use lambdaria_shared::map::plaza;
 use lambdaria_shared::path::find_path;
 use lambdaria_shared::protocol::{
@@ -49,13 +50,24 @@ struct Guest {
     id: PlayerId,
     pos: TilePos,
     room_n: u32,
+    /// The language of the plaza the guest landed in.
+    lang: Lang,
     /// Everyone in the room when this guest joined, itself included.
     players: Vec<PlayerId>,
 }
 
 /// Connects and reads the greeting, up to and including `Welcome`.
 async fn join(addr: SocketAddr) -> Guest {
-    let (mut client, _) = connect_async(format!("ws://{addr}/ws")).await.unwrap();
+    join_at(addr, "/ws").await
+}
+
+/// Like [`join`], asking for a plaza in `lang` (`/ws?lang=..`).
+async fn join_in(addr: SocketAddr, lang: Lang) -> Guest {
+    join_at(addr, &format!("/ws?lang={}", lang.tag())).await
+}
+
+async fn join_at(addr: SocketAddr, path: &str) -> Guest {
+    let (mut client, _) = connect_async(format!("ws://{addr}{path}")).await.unwrap();
     assert!(matches!(
         next_msg(&mut client).await,
         ServerMsg::Hello { .. }
@@ -71,6 +83,7 @@ async fn join(addr: SocketAddr) -> Guest {
                 id: you,
                 pos: me.pos,
                 room_n: room.n,
+                lang: room.lang,
                 players: players.iter().map(|p| p.id).collect(),
                 client,
             }
@@ -424,6 +437,66 @@ async fn plazas_are_isolated() {
 
     // `a` never heard of `b`: no Joined, no Walk, no Left.
     assert_nothing_pending(&mut a.client).await;
+}
+
+/// Each plaza speaks one language (ADR 021): a Portuguese guest and an
+/// English one never share a room, even with space to spare.
+#[tokio::test]
+async fn pt_and_en_guests_land_in_different_plazas() {
+    let addr = spawn_server(Settings::default()).await;
+    let mut pt = join_in(addr, Lang::Pt).await;
+    let mut en = join_in(addr, Lang::En).await;
+    assert_eq!((pt.lang, pt.room_n), (Lang::Pt, 1));
+    assert_eq!((en.lang, en.room_n), (Lang::En, 1), "the English Plaza 1");
+    assert_eq!(en.players, vec![en.id], "nobody from the pt plaza");
+
+    // Two guests of the same language do meet.
+    let pt2 = join_in(addr, Lang::Pt).await;
+    assert_eq!((pt2.lang, pt2.room_n), (Lang::Pt, 1));
+    assert!(pt2.players.contains(&pt.id));
+    match next_msg(&mut pt.client).await {
+        ServerMsg::Joined { player } => assert_eq!(player.id, pt2.id),
+        other => panic!("expected Joined, got {other:?}"),
+    }
+    // `en` heard of neither.
+    assert_nothing_pending(&mut en.client).await;
+    // And `pt` heard nothing of `en`.
+    assert_nothing_pending(&mut pt.client).await;
+}
+
+/// The cap (ADR 010) is per plaza, and each language numbers its own: a
+/// full Portuguese Plaza 1 sends the next Portuguese guest to Plaza 2, but
+/// an English guest still opens the English Plaza 1.
+#[tokio::test]
+async fn cap_counts_per_language() {
+    let settings = Settings {
+        plaza_cap: 2,
+        ..Settings::default()
+    };
+    let addr = spawn_server(settings).await;
+    let a = join_in(addr, Lang::Pt).await;
+    let b = join_in(addr, Lang::Pt).await;
+    let c = join_in(addr, Lang::En).await;
+    let d = join_in(addr, Lang::Pt).await;
+    let e = join_in(addr, Lang::En).await;
+    let f = join_in(addr, Lang::En).await;
+    let seen: Vec<(Lang, u32)> = [&a, &b, &c, &d, &e, &f]
+        .iter()
+        .map(|g| (g.lang, g.room_n))
+        .collect();
+    assert_eq!(
+        seen,
+        vec![
+            (Lang::Pt, 1),
+            (Lang::Pt, 1),
+            (Lang::En, 1),
+            (Lang::Pt, 2),
+            (Lang::En, 1),
+            (Lang::En, 2),
+        ]
+    );
+    assert_eq!(d.players, vec![d.id], "the pt Plaza 2 starts empty");
+    assert_eq!(f.players, vec![f.id], "the en Plaza 2 starts empty");
 }
 
 /// Most walks `slow_client_is_dropped_not_blocking` sends before it gives

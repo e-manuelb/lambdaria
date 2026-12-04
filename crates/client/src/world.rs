@@ -752,6 +752,7 @@ mod tests {
             room: RoomName {
                 key: RoomKind::Plaza,
                 n: 1,
+                lang: lambdaria_shared::Lang::Pt,
             },
             players,
         }

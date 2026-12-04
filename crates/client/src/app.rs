@@ -198,7 +198,7 @@ pub fn App() -> impl IntoView {
             let scene = scene::start(canvas, minimap, to_hud);
             scene_slot.set_value(scene.clone());
             let to_scene = scene.clone();
-            let link = net::connect(set_status, move |msg| {
+            let link = net::connect(lang, set_status, move |msg| {
                 if let Some(scene) = &to_scene {
                     scene.on_server_msg(msg);
                 }

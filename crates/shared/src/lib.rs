@@ -1,13 +1,18 @@
 //! Code shared by the Lambdaria server and client: today the protocol, the
-//! maps, path finding and the content ids; game rules come later. It must
-//! stay free of runtime-specific dependencies.
+//! languages, the maps, path finding and the content ids; game rules come
+//! later. It must stay free of runtime-specific dependencies.
 
 // Book ch. 7 (modules): declares the modules that live in `src/content.rs`,
-// `src/map.rs`, `src/path.rs` and `src/protocol.rs`.
+// `src/lang.rs`, `src/map.rs`, `src/path.rs` and `src/protocol.rs`.
 pub mod content;
+pub mod lang;
 pub mod map;
 pub mod path;
 pub mod protocol;
+
+// Book ch. 7 (re-exports): `pub use` makes `lambdaria_shared::Lang` a
+// shorter path to the same type as `lambdaria_shared::lang::Lang`.
+pub use lang::Lang;
 
 /// Returns this crate's version, for example `"0.1.0"`.
 ///
