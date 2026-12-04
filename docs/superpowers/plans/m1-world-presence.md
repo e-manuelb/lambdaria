@@ -378,6 +378,42 @@
   - `/health` reports protocol 2.
 - [ ] **Step 3: Commit.** `docs: M1 manual presence checklist`
 
+### Task 10: Eight-direction movement (shared, server, client)
+
+Spec 6.4 "Eight directions" and 11 (8 facings), added by the owner on 2026-12-03.
+
+**Files:**
+- Modify `crates/shared/src/path.rs`, `crates/client/src/input.rs`, `crates/client/src/render/sprite.rs`, `crates/client/src/render/cache.rs` and `crates/client/src/world.rs`.
+- Server: `crates/server/src/room.rs` already validates steps through `shared::path::is_valid_step` and plans click paths with `find_path`, so it only gains the tests below.
+- Update `docs/adr/011-movement-model.md` with the diagonal rules.
+
+**Interfaces:**
+- `find_path` becomes 8-directional:
+  - octile cost (straight 10, diagonal 14) and an octile heuristic;
+  - no corner cutting: a diagonal neighbour is used only if both orthogonal tiles beside it are walkable;
+  - tie-breaking stays deterministic, so the server and the client still compute the same path;
+  - `max_len` still counts steps, not cost.
+- `is_valid_step` accepts one orthogonal or one diagonal tile onto a walkable tile, with the same corner rule.
+- **No protocol bump:** `Step { to, seq }` and `Walk` already carry tile positions. Deploy order stays server first, then client.
+
+**Behavior:**
+- **Timing:** a diagonal step takes the same time as a straight one (the existing `STEP_MS`); rate limits do not change.
+- **Keyboard:** two held direction keys give a diagonal; opposite keys cancel out; releasing one key of a diagonal keeps walking in the other direction. A diagonal blocked by the corner rule does not slide along the wall: the character only turns to face it.
+- **Facings:** `Facing` gains `UpLeft`, `UpRight`, `DownLeft`, `DownRight`. The four diagonal facings are drawn by code in the "A · Compact" style (same outline, light, 4-step walk with a bob). The cache sizes double: 50 looks × 8 facings × 4 frames.
+- **Other players:** the facing comes from each path segment, so diagonals face correctly.
+
+- [ ] **Step 1: Failing tests.**
+  - shared: `diagonal_line`, `no_corner_cutting`, `prefers_straight_when_equal`, `deterministic` (rerun with 8 directions), `plaza_every_pair_sample` (rerun), `is_valid_step_diagonal`, `is_valid_step_refuses_corner_cut`;
+  - server: `diagonal_step_is_accepted`, `corner_cut_step_is_corrected`;
+  - client: `two_keys_map_to_diagonal`, `opposite_keys_cancel`, `facing_from_diagonal_segment`.
+- [ ] **Step 2: Implement.**
+- [ ] **Step 3: Benchmark note.** The worst plaza path stays under 1 ms on CI hardware; put the number in the PR.
+- [ ] **Step 4: Visual check.** A close-up screenshot of the 8 facings × 4 frames next to option A of `proporcoes-personagens.png`, plus a plaza screenshot of a diagonal walk.
+- [ ] **Step 5: Manual checklist.** Add diagonal click, two-key diagonal and a corner-cut attempt to `docs/manual-tests/m1-presence.md`, then rerun it on staging after merge and deploy.
+- [ ] **Step 6: Commit.** `feat: eight-direction movement with diagonal facings`
+
+**Rust Book:** ch. 6 (`match` on the new `Facing` variants), ch. 8 (collections in A*), ch. 10 (traits: `Ord` for the heap), ch. 11 (tests).
+
 ---
 
 **ADRs added in M1:** 009 (map format), 010 (rooms as tasks), 011 (movement model) and 012 (guest identity).
