@@ -117,6 +117,39 @@ chat-new-account-hours = Your public chat opens in { $hours } h.
 chat-slow-down = Slow down! Wait { $seconds } s to send another.
 chat-invalid = A message needs 1 to { $max } characters.
 
+# Mute, block and report (M2 Task 17): the player card, the menu of a chat
+# line, the report dialog and the notices. The texts never say the other
+# player's gender. `toast-report-failed` is new (board row 199).
+card-where = At { $place }
+card-blocked-note = You blocked { $name }. You don't see their messages or bubbles.
+guest-card-note = To block or report, sign in with GitHub.
+chat-message-actions = Actions for the message from { $name }
+action-mute = Mute { $name }
+action-mute-visit = Mute { $name } for this visit
+action-unmute = Unmute { $name }
+action-block = Block { $name }
+action-unblock = Unblock { $name }
+action-report-player = Report { $name }
+action-report-message = Report message
+report-title-message = Report message
+report-title-player = Report { $name }
+report-player-lead = Tell us what { $name } did. Moderators get the report.
+report-details = Anything to add? (optional)
+report-details-hint = What happened
+report-also-mute = Also mute { $name }
+report-context-note = Moderators see this message and the ones before it in the conversation.
+report-send = Send report
+dialog-cancel = Cancel
+dialog-close = Close
+time-minutes-ago = { $count } min ago
+toast-muted = You muted { $name } and no longer see their messages.
+toast-muted-visit = You muted { $name } until you leave the game.
+toast-unmuted = You unmuted { $name }.
+toast-blocked = You blocked { $name }.
+toast-unblocked = You unblocked { $name }.
+toast-reported = Report sent. Thank you!
+toast-report-failed = Could not send the report. Try again.
+
 # The test sign-in of a local debug build (`?dev`); never in a release.
 dev-login-name = Test login (local only)
 dev-login = Sign in with test login

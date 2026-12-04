@@ -441,6 +441,9 @@ pub struct Drawn {
     /// This client's own player.
     pub you: bool,
     pub alpha: f64,
+    /// You do not hear this player (`ServerMsg::Hidden`): their name pill
+    /// is dimmed (M2 Task 17).
+    pub hidden: bool,
 }
 
 /// A line a player said, shown as a speech bubble over their name until
@@ -571,8 +574,8 @@ impl World {
             // Three dots over the typist, for `DOTS_MS` from the last
             // `Typing`; as for `Said`, never for a player you do not hear.
             ServerMsg::Typing { player } => self.start_typing(player, now_ms),
-            // The chat's access and refusals are the chat panel's; dimmed
-            // name pills come with M2 Task 17.
+            // The chat's access and refusals are the chat panel's; the
+            // hidden players' dimmed pills come from `hidden` (`drawn_into`).
             ServerMsg::ChatAccess { .. } | ServerMsg::ChatRefused { .. } | ServerMsg::Reported => {}
             // Seats and gestures (ADR 020). The snapshot already seats
             // players; `Session::on_text` hands these three over once the
@@ -807,6 +810,7 @@ impl World {
                         seat: p.seat,
                         you: Some(id) == self.you,
                         alpha: p.alpha(now_ms),
+                        hidden: self.hidden.contains(&id),
                     }
                 })
                 .filter(|d| d.alpha > 0.0),
@@ -1496,6 +1500,62 @@ mod tests {
         assert!(w.saying(ANA, until).is_none());
         w.tick(until);
         assert!(!w.says(MessageId(1)));
+    }
+
+    /// M2 Task 17: a player you do not hear has a dimmed pill (55%) and
+    /// no lines in the chat, but only once the server's `Hidden` says so:
+    /// asking to mute changes nothing on screen by itself.
+    #[test]
+    fn hidden_dims_pill_and_hides_lines() {
+        use crate::chat_log::{ChatLog, LineKind};
+        use crate::render::names::pill_alpha;
+        use crate::safety::{Ask, Safety};
+
+        let mut w = room();
+        let mut log = ChatLog::new(true);
+        let mut safety = Safety::default();
+        let joined = ServerMsg::Joined {
+            player: view(BIA, tile(12, 10)),
+        };
+        log.apply(&welcome(vec![view(ANA, tile(10, 10))]));
+        for msg in [joined, said(BIA, 1, "oi"), said(ANA, 2, "oi Bia")] {
+            log.apply(&msg);
+            w.apply(msg, 0.0);
+        }
+        // After her fade in, so she is drawn at full strength.
+        let bia = |w: &World| w.drawn(FADE_MS).into_iter().find(|d| d.id == BIA).unwrap();
+        let said_by = |log: &ChatLog| {
+            log.lines()
+                .filter(|l| matches!(l.kind, LineKind::Said { .. }))
+                .map(|l| l.from)
+                .collect::<Vec<_>>()
+        };
+        // You tap "Mute Bia": the message goes out, nothing is dimmed yet.
+        safety.ask(BIA, "Bia", Ask::Mute, false);
+        assert!(!bia(&w).hidden);
+        assert_eq!(said_by(&log), vec![BIA, ANA]);
+        // The server's answer: her pill dims, her lines go.
+        let hidden = ServerMsg::Hidden { ids: vec![BIA] };
+        log.apply(&hidden);
+        w.apply(hidden, 10.0);
+        let d = bia(&w);
+        assert!(d.hidden);
+        assert_eq!(pill_alpha(d.alpha, d.hidden), 0.55);
+        assert!(
+            !w.drawn(10.0)
+                .into_iter()
+                .find(|d| d.id == ANA)
+                .unwrap()
+                .hidden
+        );
+        assert_eq!(said_by(&log), vec![ANA]);
+        // Heard again: full pill, lines back.
+        let heard = ServerMsg::Hidden { ids: vec![] };
+        log.apply(&heard);
+        w.apply(heard, 20.0);
+        let d = bia(&w);
+        assert_eq!(pill_alpha(d.alpha, d.hidden), 1.0);
+        assert_eq!(said_by(&log), vec![BIA, ANA]);
     }
 
     #[test]

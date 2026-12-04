@@ -28,6 +28,8 @@ pub enum LineKind {
         name: String,
         text: String,
         mine: bool,
+        /// When it was said (unix seconds), for a report's quote.
+        at: u64,
     },
     /// "Gabi arrived at the plaza", in grey italics.
     Arrived { name: String },
@@ -92,7 +94,7 @@ impl ChatLog {
                 let name = player.name.clone();
                 self.push(player.id, LineKind::Arrived { name });
             }
-            ServerMsg::Said { id, msg, text, .. } => {
+            ServerMsg::Said { id, msg, text, at } => {
                 // A line from someone never seen in this room has no name
                 // to show; the server never sends one.
                 let Some(name) = self.names.get(id).cloned() else {
@@ -107,6 +109,7 @@ impl ChatLog {
                     name,
                     text: text.clone(),
                     mine,
+                    at: *at,
                 };
                 self.push(*id, kind);
             }
@@ -248,6 +251,10 @@ pub struct Gate {
     sent: Option<String>,
     /// A refused text waiting to go back into the field.
     restore: Option<String>,
+    /// A message was refused: your own typing dots must go now, as when
+    /// the field is cleared (board row 247), since no `Said` will come to
+    /// replace them.
+    stop_typing: bool,
 }
 
 impl Default for Gate {
@@ -260,17 +267,24 @@ impl Default for Gate {
             invalid: false,
             sent: None,
             restore: None,
+            stop_typing: false,
         }
     }
 }
 
 impl Gate {
+    /// Whether the server says you play as a guest.
+    pub fn is_guest(&self) -> bool {
+        self.access == ChatAccess::Guest
+    }
+
     pub fn on_access(&mut self, access: ChatAccess) {
         self.access = access;
     }
 
     /// The server refused your last message at `now` (unix seconds).
     pub fn on_refused(&mut self, reason: ChatRefusal, now: u64) {
+        self.stop_typing = true;
         match reason {
             ChatRefusal::Guest => self.access = ChatAccess::Guest,
             ChatRefusal::NewAccount { opens_at } => {
@@ -285,6 +299,13 @@ impl Gate {
                 self.restore = self.sent.take();
             }
         }
+    }
+
+    /// Whether a refusal came since the last call: your own typing dots
+    /// stop at once (board row 247). Answers `true` once per refusal.
+    pub fn take_stop_typing(&mut self) -> bool {
+        // `std::mem::replace` reads the flag and resets it in one step.
+        std::mem::replace(&mut self.stop_typing, false)
     }
 
     /// The text of a refused message, once, to put back into the field.
@@ -450,6 +471,28 @@ mod tests {
                 LineKind::Arrived { name } => format!("+{name}"),
             })
             .collect()
+    }
+
+    /// Board row 247: a refused message stops your own typing dots at
+    /// once, through the same path as clearing the field, instead of
+    /// leaving them up until they expire.
+    #[test]
+    fn refused_message_stops_own_typing() {
+        let mut gate = Gate::default();
+        assert!(gate.send("oi", 0).is_some());
+        assert!(!gate.take_stop_typing(), "nothing refused yet");
+        for reason in [
+            ChatRefusal::SlowDown {
+                retry_after_secs: 3,
+            },
+            ChatRefusal::Invalid,
+            ChatRefusal::Guest,
+            ChatRefusal::NewAccount { opens_at: 99 },
+        ] {
+            gate.on_refused(reason, 0);
+            assert!(gate.take_stop_typing(), "{reason:?}");
+            assert!(!gate.take_stop_typing(), "once per refusal");
+        }
     }
 
     #[test]

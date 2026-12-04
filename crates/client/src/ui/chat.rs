@@ -32,6 +32,8 @@ use crate::i18n::{t, t_text, t_with};
 use crate::input::{KeyIntent, is_typing_target, key_intent};
 use crate::net::SERVER_URL;
 use crate::typing::TypingSender;
+use crate::ui::report::Quoted;
+use crate::ui::{Anchor, MenuLine};
 
 /// The Fluent keys that change with the room: the panel's title, the
 /// field's label and the "arrived" line.
@@ -91,21 +93,28 @@ pub fn lang_chip_key(lang: Lang) -> &'static str {
     }
 }
 
-/// Now, in unix seconds, from the browser's clock.
 /// The page's clock in milliseconds (`performance.now()`), for the
-/// typing indicator's timing.
-fn page_now_ms() -> f64 {
+/// typing indicator's and the report's timing.
+pub fn page_now_ms() -> f64 {
     web_sys::window()
         .and_then(|w| w.performance())
         .map_or(0.0, |p| p.now())
 }
 
+/// Now, in unix seconds, from the browser's clock.
 pub fn unix_now() -> u64 {
     let Some(performance) = window().performance() else {
         return 0;
     };
     let ms = performance.time_origin() + performance.now();
     (ms / 1000.0).max(0.0) as u64
+}
+
+/// Sends the browser to the GitHub sign-in, back to the game in `lang`:
+/// the chat's Sign in button, and a guest's card and menu.
+pub fn go_sign_in(lang: Lang) {
+    let url = github_start_url(&api_base(SERVER_URL), lang);
+    let _ = window().location().set_href(&url);
 }
 
 /// The window's size and the part of it the on-screen keyboard covers,
@@ -162,6 +171,10 @@ pub fn ChatPanel(
     /// when you cleared the field.
     on_typing: Callback<bool>,
     layout: RwSignal<SheetLayout>,
+    /// A line's "⋯" was pressed: open its menu (M2 Task 17).
+    on_menu: Callback<MenuLine>,
+    /// The line whose menu is open, marked in the list.
+    selected: Signal<Option<u64>>,
 ) -> impl IntoView {
     let input = NodeRef::<Input>::new();
     let list = NodeRef::<Ol>::new();
@@ -314,6 +327,17 @@ pub fn ChatPanel(
     // The typing indicator (M2 Task 16b): a `ChatTyping` at most every
     // 3 s while the field holds text, decided by `TypingSender`.
     let typing_out = StoredValue::new(TypingSender::default());
+    // A refused message gets no `Said` to replace your dots: they stop at
+    // once, as when the field is cleared (board row 247).
+    Effect::new(move |_| {
+        gate.track();
+        let mut stop = false;
+        gate.update_untracked(|g| stop = g.take_stop_typing());
+        if stop {
+            typing_out.update_value(TypingSender::stop);
+            on_typing.run(false);
+        }
+    });
     let on_edit = move |text: &str| {
         // Only a player whose field is there may type: never a guest, nor
         // a new account still waiting.
@@ -343,10 +367,7 @@ pub fn ChatPanel(
         }
         focus_field();
     };
-    let sign_in = move |_| {
-        let url = github_start_url(&api_base(SERVER_URL), lang.get_untracked());
-        let _ = window().location().set_href(&url);
-    };
+    let sign_in = move |_| go_sign_in(lang.get_untracked());
 
     let lines = move || log.with(|l| l.lines().cloned().collect::<Vec<_>>());
     let unread = move || log.with(ChatLog::unread);
@@ -381,10 +402,46 @@ pub fn ChatPanel(
             <ol class="chat-list" node_ref=list aria-live="polite" on:scroll=on_scroll>
                 <For each=lines key=|line| line.key let:line>
                     {match line.kind {
-                        LineKind::Said { name, text, mine, .. } => view! {
-                            <li class="msg" class:me=mine><b>{name}</b><span>{text}</span></li>
+                        LineKind::Said { name, text, mine, msg, at } => {
+                            let key = line.key;
+                            let id = line.from;
+                            // Your own lines have no menu.
+                            let more = (!mine).then(|| {
+                                let quote = Quoted { msg, text: text.clone(), at };
+                                let name = name.clone();
+                                let label = name.clone();
+                                view! {
+                                    <button class="more" type="button"
+                                        aria-label=move || {
+                                            t_text(lang.get(), "chat-message-actions", &[("name", &label)])
+                                        }
+                                        on:click=move |e| {
+                                            let anchor = line_anchor(&e);
+                                            on_menu.run(MenuLine {
+                                                key,
+                                                id,
+                                                name: name.clone(),
+                                                quote: quote.clone(),
+                                                anchor,
+                                            });
+                                        }>
+                                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                                            stroke-width="2" aria-hidden="true">
+                                            <circle cx="6" cy="12" r="1.2" fill="currentColor"></circle>
+                                            <circle cx="12" cy="12" r="1.2" fill="currentColor"></circle>
+                                            <circle cx="18" cy="12" r="1.2" fill="currentColor"></circle>
+                                        </svg>
+                                    </button>
+                                }
+                            });
+                            view! {
+                                <li class="msg" class:me=mine data-from=id.0
+                                    class:sel=move || selected.get() == Some(key)>
+                                    <b>{name}</b><span>{text}</span>{more}
+                                </li>
+                            }
+                            .into_any()
                         }
-                        .into_any(),
                         LineKind::Arrived { name } => view! {
                             <li class="msg sys">
                                 {move || {
@@ -465,6 +522,23 @@ pub fn ChatPanel(
             {move || badge(unread()).map(|n| view! { <b class="badge" aria-hidden="true">{n}</b> })}
         </button>
     }
+}
+
+/// The box of the chat line holding the pressed "⋯" button, on screen.
+fn line_anchor(e: &ev::MouseEvent) -> Anchor {
+    let line = e
+        .current_target()
+        .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
+        .and_then(|button| button.parent_element());
+    line.map_or(Anchor::default(), |li| {
+        let r = li.get_bounding_client_rect();
+        Anchor {
+            x: r.left(),
+            y: r.top(),
+            w: r.width(),
+            h: r.height(),
+        }
+    })
 }
 
 /// A speech balloon with two lines: the chat icon.

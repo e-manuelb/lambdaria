@@ -76,8 +76,9 @@ impl Session {
 
     /// The room messages (`Welcome`, `Joined`, `Left`, `Walk`, `Corrected`,
     /// the seats and gestures `Sat`, `Stood` and `Gesture`, and the chat's
-    /// `Said`, `ChatAccess`, `ChatRefused`, `Hidden` and `Typing`) received
-    /// since the last call, oldest first, for the world and the chat panel.
+    /// `Said`, `ChatAccess`, `ChatRefused`, `Hidden` and `Typing`, and a
+    /// report's `Reported`) received since the last call, oldest first, for
+    /// the world, the chat panel and the report dialog.
     pub fn take_room_msgs(&mut self) -> Vec<ServerMsg> {
         // `mem::take` moves the list out and leaves an empty one behind.
         std::mem::take(&mut self.room)
@@ -125,7 +126,8 @@ impl Session {
                 | ServerMsg::ChatAccess { .. }
                 | ServerMsg::ChatRefused { .. }
                 | ServerMsg::Hidden { .. }
-                | ServerMsg::Typing { .. }),
+                | ServerMsg::Typing { .. }
+                | ServerMsg::Reported),
             ) => {
                 self.room.push(msg);
                 Action::None
@@ -531,8 +533,9 @@ mod tests {
         assert_eq!(session.status(), &ConnStatus::Connected { protocol: 1 });
     }
 
-    /// Chat messages (ADR 025) and the hidden list (ADR 027) reach the
-    /// chat panel, in order with the room messages.
+    /// Chat messages (ADR 025), the hidden list and a report's answer
+    /// (ADR 027) reach the chat panel and the report dialog, in order with
+    /// the room messages.
     #[test]
     fn chat_messages_are_handed_over() {
         use lambdaria_shared::protocol::{ChatAccess, ChatRefusal, Gesture, MessageId, PlayerId};
@@ -559,12 +562,12 @@ mod tests {
                 reason: ChatRefusal::Invalid,
             },
             ServerMsg::Typing { player: id },
+            // The answer to a report (M2 Task 17).
+            ServerMsg::Reported,
         ];
         for msg in &msgs {
             assert_eq!(session.on_text(&encode(msg)), Action::None);
         }
-        // `Reported` is for the report dialog (Task 17), not here yet.
-        session.on_text(&encode(&ServerMsg::Reported));
         assert_eq!(session.take_room_msgs(), msgs);
     }
 

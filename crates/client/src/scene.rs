@@ -26,7 +26,8 @@
 //!
 //! It also turns browser input into moves: a click or tap on a tile (pointer
 //! events cover mouse and touch together), the arrows or WASD, a tap on a
-//! seat (walk next to it, then ask to sit) and the gesture keys 1 and 2.
+//! seat (walk next to it, then ask to sit), a tap on another player (their
+//! card, M2 Task 17) and the gesture keys 1 and 2.
 //! Walking onto a door asks the server to go through it, under a short
 //! fade (`door.rs`). The decisions are in `input.rs`, `door.rs` and
 //! `hud.rs`; this file only wires the events. And it paints the minimap
@@ -36,8 +37,8 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use lambdaria_shared::map::{self, Map, TilePos, maps, spawn_of};
-use lambdaria_shared::protocol::{ClientMsg, Gesture, RoomKind, ServerMsg};
-use leptos::prelude::{Set, WriteSignal};
+use lambdaria_shared::protocol::{ClientMsg, Gesture, Look, PlayerId, RoomKind, ServerMsg};
+use leptos::prelude::{Callable, Callback, Set, WriteSignal};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
 use web_sys::{
@@ -51,7 +52,8 @@ use crate::door::{self, Answer, DoorTrip, Veil};
 use crate::hud::{self, GestureGate, Hud};
 use crate::i18n::{Lang, t};
 use crate::input::{
-    self, Click, Dir, KeyIntent, KeyStep, Keys, Markers, PendingSit, Seq, SitDue, Taps,
+    self, Click, Dir, KeyIntent, KeyStep, Keys, Markers, PendingSit, PlayerHit, Seq, SitDue, Tap,
+    Taps,
 };
 use crate::net::Link;
 use crate::render::bubble_layout::{self, Ask, HUD_MARGIN, MAX_W, MAX_W_PHONE, Speaker};
@@ -66,12 +68,13 @@ use crate::render::life::night::{self, Lights, SHADE};
 use crate::render::life::{self, Life};
 use crate::render::marker;
 use crate::render::minimap::{self, Minimap};
-use crate::render::names::{self, HEAD_H, HEAD_W, NameTag, PILL_H, PILL_RADIUS, Pill};
+use crate::render::names::{self, HEAD_H, HEAD_W, NameTag, PILL_H, PILL_RADIUS, Pill, pill_alpha};
 use crate::render::palette::Palette;
 use crate::render::props;
 use crate::render::solid::Pen;
-use crate::render::sprite::{self, Pose, SpriteKey};
+use crate::render::sprite::{self, Arm, Facing, Pose, SpriteKey};
 use crate::render::tiles::TILE_PX;
+use crate::ui::{Anchor, Picked};
 use crate::world::{Drawn, World};
 
 /// Names above the players, 12 CSS pixels: readable on a 360 pt phone.
@@ -298,6 +301,11 @@ pub struct Scene {
     keys: RefCell<Keys>,
     /// Pointer presses that may become taps.
     taps: RefCell<Taps>,
+    /// Where each player on screen was drawn in the last frame (body and
+    /// name pill), so a tap on one opens their card (M2 Task 17).
+    hits: RefCell<Vec<PlayerHit>>,
+    /// Opens a player's card (`Some`) or closes it (`None`).
+    on_pick: Callback<Option<Picked>>,
     seq: RefCell<Seq>,
     markers: RefCell<Markers>,
     /// A sit asked for by a tap on a seat, sent once the walk there ends.
@@ -405,6 +413,7 @@ impl Scene {
             set_room,
             set_hud,
             lang,
+            on_pick,
         } = hud;
         let palette = Palette::plaza();
         let life_sprites = LifeSprites::new(&palette)?;
@@ -450,6 +459,8 @@ impl Scene {
             link: RefCell::new(None),
             keys: RefCell::new(Keys::default()),
             taps: RefCell::new(Taps::default()),
+            hits: RefCell::new(Vec::new()),
+            on_pick,
             seq: RefCell::new(Seq::default()),
             markers: RefCell::new(Markers::default()),
             pending_sit: Cell::new(None),
@@ -534,6 +545,19 @@ impl Scene {
         if self.door_busy() {
             return;
         }
+        // A tap on another player opens their card instead of walking
+        // there (M2 Task 17); a tap anywhere else closes it.
+        // Book ch. 6 (match): `tap_at` names a player or the map.
+        let tap = input::tap_at(x.floor() as i32, y.floor() as i32, &self.hits.borrow());
+        match tap {
+            Tap::Card(id) => {
+                if let Some(picked) = self.picked(id) {
+                    self.on_pick.run(Some(picked));
+                }
+                return;
+            }
+            Tap::Map => self.on_pick.run(None),
+        }
         // Mid-walk, plan from the tile reached by time, as the server does.
         let (from, dest, taken, yours) = {
             let world = self.world.borrow();
@@ -576,6 +600,66 @@ impl Scene {
             }
         }
         self.request_frame();
+    }
+
+    /// The card's view of player `id`: name, look, and where their body was
+    /// drawn in the last frame.
+    fn picked(&self, id: PlayerId) -> Option<Picked> {
+        let anchor = self.anchor_of(id)?;
+        let players = self.drawn.borrow();
+        let p = players.iter().find(|p| p.id == id)?;
+        Some(Picked {
+            id,
+            name: p.name.to_string(),
+            look: p.look,
+            anchor,
+        })
+    }
+
+    /// Where player `id`'s body was drawn in the last frame, in CSS
+    /// pixels, if on screen. The body comes first in `hits`.
+    pub fn anchor_of(&self, id: PlayerId) -> Option<Anchor> {
+        self.hits
+            .borrow()
+            .iter()
+            .find(|h| h.id == id)
+            .map(|h| Anchor {
+                x: f64::from(h.rect.x),
+                y: f64::from(h.rect.y),
+                w: f64::from(h.rect.w),
+                h: f64::from(h.rect.h),
+            })
+    }
+
+    /// Draws `look` standing, facing the viewer, into `canvas` at 1:1 (one
+    /// character pixel per CSS pixel, as on the map), its feet near the
+    /// bottom of a `w` × `h` CSS pixel frame: the player card's portrait.
+    pub fn draw_portrait(&self, canvas: &HtmlCanvasElement, look: &Look, (w, h): (u32, u32)) {
+        let dpr = web_sys::window().map_or(1.0, |w| w.device_pixel_ratio());
+        let scale = pick_scale(dpr).unsigned_abs();
+        canvas.set_width(w * scale);
+        canvas.set_height(h * scale);
+        let Some(ctx) = context(canvas) else {
+            return;
+        };
+        ctx.set_image_smoothing_enabled(false);
+        let s = f64::from(scale);
+        let _ = ctx.set_transform(s, 0.0, 0.0, s, 0.0, 0.0);
+        let mut sprites = self.sprites.borrow_mut();
+        let key = SpriteKey::new(
+            look,
+            Facing::FrontRight,
+            Pose::Stand,
+            Arm::Down,
+            false,
+            sprites.palette(),
+        );
+        if let Some(sprite) = sprites.get(key) {
+            // Centred, with the feet 2 pixels above the frame's bottom.
+            let x = (f64::from(w) - f64::from(sprite::SPRITE_W)) / 2.0;
+            let y = f64::from(h) - 2.0 - f64::from(sprite::FOOT_Y);
+            let _ = ctx.draw_image_with_html_canvas_element(sprite, x.round(), y);
+        }
     }
 
     /// Sends a walk along `path` and walks it at once (local prediction),
@@ -1463,7 +1547,54 @@ impl Scene {
             ctx.measure_text(&text).map_or(0.0, |m| m.width()).ceil() as i32
         };
         let pills = names::layout(&list, view_w, text_w);
-        let alpha = |pill: &Pill| tags.get(pill.owner).map_or(1.0, |t| t.1.alpha);
+        // Where each player is, for taps: the body (hair to feet, 14 px to
+        // each side of the middle, as in the reference) and the pill.
+        {
+            let mut hits = self.hits.borrow_mut();
+            hits.clear();
+            hits.extend(tags.iter().map(|(tag, p)| PlayerHit {
+                id: p.id,
+                you: p.you,
+                ground: tag.ground,
+                rect: Rect {
+                    x: tag.x - 14,
+                    y: tag.head_top - 2,
+                    w: 28,
+                    h: tag.ground - tag.head_top + 4,
+                },
+            }));
+            hits.extend(pills.iter().filter_map(|pill| {
+                let (tag, p) = tags.get(pill.owner)?;
+                Some(PlayerHit {
+                    id: p.id,
+                    you: p.you,
+                    ground: tag.ground,
+                    rect: pill.rect,
+                })
+            }));
+        }
+        // Debug builds write the other players' bodies on the canvas as
+        // `data-hits="Name:x,y,w,h;..."`, so a local test script can tap
+        // a player without guessing where they are drawn.
+        #[cfg(debug_assertions)]
+        {
+            let text: String = tags
+                .iter()
+                .filter(|(_, p)| !p.you)
+                .map(|(tag, p)| {
+                    let (x, y) = (tag.x - 14, tag.head_top - 2);
+                    format!("{}:{x},{y},28,{};", p.name, tag.ground - tag.head_top + 4)
+                })
+                .collect();
+            if self.canvas.get_attribute("data-hits").as_deref() != Some(text.as_str()) {
+                let _ = self.canvas.set_attribute("data-hits", &text);
+            }
+        }
+        // A player you do not hear has a dimmed pill (`Hidden`).
+        let alpha = |pill: &Pill| {
+            tags.get(pill.owner)
+                .map_or(1.0, |t| pill_alpha(t.1.alpha, t.1.hidden))
+        };
         // The leaders first, under every pill.
         ctx.set_fill_style_str(pal.name_leader.css_hex().as_str());
         for pill in &pills {
@@ -1855,6 +1986,8 @@ pub struct SceneHud {
     /// The gesture buttons and the door notice.
     pub set_hud: WriteSignal<Hud>,
     pub lang: Lang,
+    /// A tap on another player opens their card; any other tap closes it.
+    pub on_pick: Callback<Option<Picked>>,
 }
 
 /// Draws the scene on `canvas` and the minimap on `minimap`, and redraws

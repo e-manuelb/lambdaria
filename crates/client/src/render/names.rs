@@ -43,6 +43,20 @@ const SIDE: i32 = 4;
 /// Pills stay this far inside the screen's left and right edges.
 const EDGE: i32 = 4;
 
+/// How opaque the pill of a player you do not hear is (muted, blocked or
+/// blocking you), as in the reference (`?muted=`).
+pub const HIDDEN_PILL_ALPHA: f64 = 0.55;
+
+/// The alpha a pill is drawn with: the player's fade, dimmed when you do
+/// not hear them.
+pub fn pill_alpha(fade: f64, hidden: bool) -> f64 {
+    if hidden {
+        fade * HIDDEN_PILL_ALPHA
+    } else {
+        fade
+    }
+}
+
 /// One player's name to place.
 // Book ch. 5 (structs): the caller fills one per player on screen; the
 // `'a` lifetime lets it lend the name instead of copying it.

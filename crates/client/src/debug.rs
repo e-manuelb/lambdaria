@@ -29,6 +29,18 @@
 //!   wherever you stand; the server refuses it (it is not a door tile), as
 //!   it would a forged request, and the notice shows.
 //!
+//! - `?social` (M2 Task 17): five guests (Gabi, Duda, Caio, Enzo, Bia)
+//!   join around you and four of them say a line, so the player card,
+//!   the menu of a chat line, the report dialog and the notices can be
+//!   photographed. With it: `card=<name>` opens that player's card,
+//!   `menu=<name>` the menu of their line, `report=message` (Duda's line)
+//!   or `report=player` (Gabi) the report dialog, `muted=<name>` and
+//!   `blocked=<name>` act as if the server had confirmed a mute or block,
+//!   `toast=muted|unmuted|blocked|unblocked|visit|reported|failed` shows
+//!   that notice (for a minute) and `chat=closed` collapses the chat
+//!   first (`menu=` opens it, on a phone too). Client-side only: the server never hears of these guests, so
+//!   acting on them goes nowhere.
+//!
 //! Player names are player data, not interface text, so the guests' names
 //! here need no translation keys. The sheet has no captions; the
 //! screenshot notes describe its layout.
@@ -39,6 +51,8 @@ use lambdaria_shared::protocol::{
     Gesture, Look, MAX_PATH, MessageId, PlayerId, PlayerView, ServerMsg, TilePos,
 };
 use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement};
+
+use lambdaria_shared::Lang;
 
 use crate::render::cache::{FramePaint, SpriteCache};
 use crate::render::color::Rgba;
@@ -633,5 +647,128 @@ pub fn draw_sheet(
                 sh.into(),
             );
         }
+    }
+}
+
+/// The `?social` view (M2 Task 17), read from the URL query.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Social {
+    pub card: Option<String>,
+    pub menu: Option<String>,
+    /// `message` or `player`.
+    pub report: Option<String>,
+    pub muted: Option<String>,
+    pub blocked: Option<String>,
+    pub toast: Option<String>,
+    /// Collapse the chat before the lines come (the unread counter).
+    pub closed: bool,
+}
+
+/// The first id of the `?social` guests, apart from `?demo`'s.
+const SOCIAL_FIRST_ID: u32 = 800_000;
+
+impl Social {
+    /// `Some` when the query asks for `?social`.
+    pub fn from_query(query: &str) -> Option<Social> {
+        let pairs: Vec<&str> = query.trim_start_matches('?').split('&').collect();
+        if !pairs.contains(&"social") {
+            return None;
+        }
+        let value = |name: &str| {
+            pairs
+                .iter()
+                .find_map(|p| p.strip_prefix(&format!("{name}=")))
+                .map(str::to_string)
+        };
+        Some(Social {
+            card: value("card"),
+            menu: value("menu"),
+            report: value("report"),
+            muted: value("muted"),
+            blocked: value("blocked"),
+            toast: value("toast"),
+            closed: value("chat").as_deref() == Some("closed"),
+        })
+    }
+
+    /// The guests, placed on free tiles around `you` on `map`.
+    pub fn players(&self, you: TilePos, map: &Map) -> Vec<PlayerView> {
+        let guests: [(&str, (i32, i32), Look); 5] = [
+            ("Gabi", (3, -1), look(1, 0, 6, 2, (false, false, false))),
+            ("Duda", (2, 2), look(2, 3, 1, 5, (false, true, false))),
+            ("Caio", (-2, 1), look(0, 1, 4, 6, (true, false, false))),
+            ("Enzo", (1, -3), look(0, 2, 2, 1, (false, false, true))),
+            ("Bia", (-3, -2), look(1, 4, 3, 3, (false, false, false))),
+        ];
+        let mut taken = vec![you];
+        let mut out = Vec::new();
+        for (n, (name, (dx, dy), look)) in guests.into_iter().enumerate() {
+            // The tile asked for, or the nearest free one around it.
+            let spot = (0..3)
+                .flat_map(|r| (-r..=r).flat_map(move |a| (-r..=r).map(move |b| (a, b))))
+                .filter_map(|(a, b)| {
+                    let x = u16::try_from(i32::from(you.x) + dx + a).ok()?;
+                    let y = u16::try_from(i32::from(you.y) + dy + b).ok()?;
+                    Some(TilePos { x, y })
+                })
+                .find(|t| map.is_walkable(*t) && !taken.contains(t));
+            let Some(pos) = spot else {
+                continue;
+            };
+            taken.push(pos);
+            out.push(PlayerView {
+                id: PlayerId(SOCIAL_FIRST_ID + n as u32),
+                name: name.to_string(),
+                look,
+                pos,
+                seat: None,
+            });
+        }
+        out
+    }
+
+    /// The lines the guests say, in the UI language: who, the text, and
+    /// how many seconds ago (Duda's is 2 minutes old, for the quote).
+    pub fn lines(lang: Lang) -> [(&'static str, &'static str, u64); 4] {
+        match lang {
+            Lang::Pt => [
+                ("Enzo", "fiz ontem! o mestre do borrow pega pesado", 300),
+                ("Gabi", "bora! encontro vocês no chafariz", 200),
+                (
+                    "Duda",
+                    "dica: leiam o porquê das questões que errarem, ajuda muito a fixar os conceitos antes do chefe da ilha",
+                    120,
+                ),
+                ("Caio", "alguém topa um duelo de Rust depois?", 30),
+            ],
+            Lang::En => [
+                ("Enzo", "did it yesterday! the borrow master is tough", 300),
+                ("Gabi", "sure! see you at the fountain", 200),
+                (
+                    "Duda",
+                    "tip: read why you got questions wrong, it really helps the concepts stick before the island boss",
+                    120,
+                ),
+                ("Caio", "anyone up for a Rust duel later?", 30),
+            ],
+        }
+    }
+
+    /// The `Said` messages of [`Social::lines`] for `players`, at `now`
+    /// (unix seconds).
+    pub fn said(players: &[PlayerView], lang: Lang, now: u64) -> Vec<ServerMsg> {
+        Social::lines(lang)
+            .iter()
+            .enumerate()
+            .filter_map(|(n, (name, text, ago))| {
+                let p = players.iter().find(|p| p.name == *name)?;
+                Some(ServerMsg::Said {
+                    id: p.id,
+                    msg: MessageId(-1 - n as i64),
+                    text: (*text).to_string(),
+                    at: now.saturating_sub(*ago),
+                })
+            })
+            .collect()
     }
 }

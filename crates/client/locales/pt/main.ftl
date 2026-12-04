@@ -117,6 +117,39 @@ chat-new-account-hours = Seu chat público abre em { $hours } h.
 chat-slow-down = Devagar! Espere { $seconds } s para mandar outra.
 chat-invalid = A mensagem precisa ter de 1 a { $max } caracteres.
 
+# Mute, block and report (M2 Task 17): the player card, the menu of a chat
+# line, the report dialog and the notices. The texts never say the other
+# player's gender. `toast-report-failed` is new (board row 199).
+card-where = Na { $place }
+card-blocked-note = Você bloqueou { $name }. Você não vê as mensagens nem os balões dessa pessoa.
+guest-card-note = Para bloquear ou denunciar, entre com GitHub.
+chat-message-actions = Ações da mensagem de { $name }
+action-mute = Silenciar { $name }
+action-mute-visit = Silenciar { $name } nesta visita
+action-unmute = Tirar o silêncio de { $name }
+action-block = Bloquear { $name }
+action-unblock = Desbloquear { $name }
+action-report-player = Denunciar { $name }
+action-report-message = Denunciar mensagem
+report-title-message = Denunciar mensagem
+report-title-player = Denunciar { $name }
+report-player-lead = Conte o que { $name } fez. A moderação recebe a denúncia.
+report-details = Quer contar mais? (opcional)
+report-details-hint = O que aconteceu
+report-also-mute = Silenciar { $name } também
+report-context-note = Quem modera vê esta mensagem e as que vieram antes dela na conversa.
+report-send = Enviar denúncia
+dialog-cancel = Cancelar
+dialog-close = Fechar
+time-minutes-ago = há { $count } min
+toast-muted = Você silenciou { $name } e não vê mais as mensagens.
+toast-muted-visit = Você silenciou { $name } até sair do jogo.
+toast-unmuted = Você tirou o silêncio de { $name }.
+toast-blocked = Você bloqueou { $name }.
+toast-unblocked = Você desbloqueou { $name }.
+toast-reported = Denúncia enviada. Obrigado!
+toast-report-failed = Não deu para enviar a denúncia. Tente de novo.
+
 # The test sign-in of a local debug build (`?dev`); never in a release.
 dev-login-name = Login de teste (só local)
 dev-login = Entrar com login de teste
