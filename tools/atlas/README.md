@@ -5,6 +5,15 @@ repository) into one sorted JSON snapshot. It was run once for C0 and is not
 meant to run again: after C0, the Lambdaria files are the source of truth
 ([ADR 016](../../docs/adr/016-atlas-import.md)).
 
+> **Warning: the conversion is one-shot too.** Do not re-run the exporter or
+> `lambdaria-content convert-atlas` over the existing trees. The converter
+> rewrites every file it produces, so a re-run overwrites what was reviewed
+> by hand after C0's conversion: the question tags (`neutral` or a track) in
+> the quiz repository and the `bound` fields of the core chapters
+> ([content-tagging-c0.md](../../docs/content-tagging-c0.md)). The files in
+> `content/` and in `lambdaria-quiz` are now the source of truth; fix
+> content there, with `fix(content): ...` commits.
+
 ## Run
 
 Node 18 or newer, no dependencies:

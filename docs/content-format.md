@@ -843,6 +843,14 @@ fails on any field not in this table. Where an Atlas value is bilingual
 
 ### What the converter adds
 
+> **One-shot.** The converter ran once, for C0. Do not re-run it over the
+> existing trees: it rewrites every file it produces, so it would overwrite
+> the reviewed question tags and the `bound` fields
+> ([content-tagging-c0.md](content-tagging-c0.md)). The content files are now
+> the source of truth. "A rerun gives a byte-identical tree" above describes
+> the converter's determinism on the same snapshot, checked once in C0; it is
+> not a way to update content.
+
 The converter (`lambdaria-content convert-atlas`, Task 6) also writes what
 the Atlas does not have:
 
