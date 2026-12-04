@@ -589,9 +589,36 @@ mod tests {
         (a, farthest(a))
     }
 
-    /// Times the longest walk on the plaza. Run with `-- --nocapture` to
-    /// see the number.
+    /// The longest walk on the plaza is found, is a chain of valid steps
+    /// ending on the target, and is the same walk on every run. Nothing here
+    /// reads the clock, so the result never depends on how busy the machine
+    /// is; the timing lives in `plaza_worst_path_is_fast` below.
+    // Book ch. 11 (tests): a test in the normal run should give the same
+    // answer every time. Checks that depend on wall-clock time go behind
+    // `#[ignore]` and run on purpose.
     #[test]
+    fn plaza_worst_path_is_valid_and_stable() {
+        let map = plaza();
+        let (a, b) = plaza_far_pair(map);
+        let max_len = usize::from(map.width()) * usize::from(map.height());
+
+        let path = find_path(map, a, b, max_len).expect("plaza is connected");
+        assert_eq!(path.last(), Some(&b));
+        let mut at = a;
+        for &next in &path {
+            assert!(is_valid_step(map, at, next), "{at:?} -> {next:?}");
+            at = next;
+        }
+        for _ in 0..10 {
+            assert_eq!(find_path(map, a, b, max_len).as_ref(), Some(&path));
+        }
+    }
+
+    /// Times the longest walk on the plaza: under 1 ms per search. Wall-clock
+    /// time on a shared CI runner varies, so this runs only on purpose:
+    ///   cargo test --release -p lambdaria-shared plaza_worst_path_is_fast -- --ignored --nocapture
+    #[test]
+    #[ignore = "wall-clock timing; run it on purpose, ideally in a release build"]
     fn plaza_worst_path_is_fast() {
         let map = plaza();
         let (a, b) = plaza_far_pair(map);
