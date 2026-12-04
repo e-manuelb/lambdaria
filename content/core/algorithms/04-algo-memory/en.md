@@ -47,7 +47,7 @@ desc = "One pointer moves 1 node, the other moves 2: finds the middle and detect
 ```panel
 kind = "table"
 title = "What each task costs"
-caption = "In the middle, the list is O(n) too: it pays to get there."
+caption = "In the middle, the list is O(n) too: getting there costs hops."
 header = ["Task", "Array", "List"]
 rows = [
   ["read position i", "O(1)", "O(n)"],
