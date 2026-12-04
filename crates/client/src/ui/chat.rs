@@ -262,10 +262,20 @@ pub fn ChatPanel(
         });
     });
 
-    // New lines scroll the list to the bottom.
+    // Which note sits under the list (none, "invalid", "slow down", ...).
+    // A `Memo` only wakes its readers when the value really changes, so
+    // the slow-down countdown ticking each second does not re-scroll.
+    let note_kind = Memo::new(move |_| field.get().key());
+
+    // New lines scroll the list to the bottom, and so does anything that
+    // makes the list shorter (a note appearing, the phone sheet or the
+    // keyboard resizing), so the newest line never hides behind the note.
     Effect::new(move |_| {
         log.with(|l| l.lines().count());
         let _ = is_open();
+        // `get`, not `track`: a lazy `Memo` is only watched once it is read.
+        let _ = note_kind.get();
+        let _ = layout.get();
         request_animation_frame(move || {
             if let Some(list) = list.get_untracked() {
                 list.set_scroll_top(list.scroll_height());
