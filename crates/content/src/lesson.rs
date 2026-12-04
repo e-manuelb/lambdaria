@@ -475,11 +475,61 @@ pub(crate) fn toml_error(
     first_line: usize,
     err: &toml::de::Error,
 ) -> ContentError {
-    let line = err
-        .span()
-        .and_then(|span| src.get(..span.start))
+    let start = err.span().map(|span| span.start);
+    let line = start
+        .and_then(|start| src.get(..start))
         .map(|before| first_line + before.matches('\n').count());
-    ContentError::new(path, line, ErrorKind::Toml(err.message().to_string()))
+    let key = start.and_then(|start| key_before(src, start));
+    ContentError::new(path, line, ErrorKind::Toml(toml_message(err, key)))
+}
+
+/// The start of serde's messages that quote the offending value, such as
+/// `invalid type: string "...", expected a sequence`.
+const VALUE_MESSAGES: [&str; 4] = [
+    "invalid type:",
+    "invalid value:",
+    "invalid length",
+    "unknown variant",
+];
+
+/// The message of a TOML error, without ever echoing a value from the file:
+/// a wrong-typed value may be question text, and CI logs are not private.
+/// Syntax errors and missing or unknown keys only name keys, so they stay.
+pub(crate) fn toml_message(err: &toml::de::Error, key: Option<&str>) -> String {
+    let message = err.message();
+    if !VALUE_MESSAGES
+        .iter()
+        .any(|prefix| message.starts_with(prefix))
+    {
+        return message.to_string();
+    }
+    let mut safe = String::from("wrong type or malformed value");
+    if let Some(key) = key {
+        safe.push_str(&format!(" for key `{key}`"));
+    }
+    // Book ch. 9 (error handling): serde builds these messages as
+    // "<the value it found>, expected <the type it wanted>". Only the part
+    // after the last ", expected " comes from our types, never from the
+    // file, so that is the only part we keep.
+    if let Some((_, expected)) = message.rsplit_once(", expected ") {
+        safe.push_str(&format!("; expected {expected}"));
+    }
+    safe
+}
+
+/// The bare key written before `offset` on its line (`key = <value>`), if
+/// there is exactly that. Anything else, such as an inline table that may
+/// hold text, gives `None`.
+fn key_before(src: &str, offset: usize) -> Option<&str> {
+    let before = src.get(..offset)?;
+    let line_start = before.rfind('\n').map_or(0, |newline| newline + 1);
+    let (key, _) = before[line_start..].rsplit_once('=')?;
+    let key = key.trim();
+    let bare = !key.is_empty()
+        && key
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.'));
+    bare.then_some(key)
 }
 
 /// Collects the assessment keys anywhere in `table`, nested tables included.
@@ -1011,7 +1061,7 @@ fn parse_panel(
             line: fence_line,
         }),
         Err(err) => {
-            problem(format!("panel: {}", err.message()));
+            problem(format!("panel: {}", toml_message(&err, None)));
             None
         }
     }

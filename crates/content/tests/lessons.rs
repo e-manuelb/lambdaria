@@ -279,3 +279,19 @@ fn errors_are_collected_with_line_numbers() {
     let en_error = errors.iter().find(|e| e.path == en).unwrap();
     assert_eq!(en_error.line, Some(line_of(&en, "This paragraph")));
 }
+
+#[test]
+fn type_error_never_echoes_value() {
+    let marker = "SECRET-QUESTION-TEXT-42";
+    let root = fresh_copy("lesson_type_error_never_echoes_value");
+    let meta = root.join(RTT).join("meta.toml");
+    edit(&meta, "order = 1", &format!("order = \"{marker}\""));
+
+    let errors = load_errors(&root);
+    assert_eq!(errors.len(), 1, "{errors:#?}");
+    let message = errors[0].to_string();
+    assert_eq!(errors[0].path, meta);
+    assert_eq!(errors[0].line, Some(line_of(&meta, marker)));
+    assert!(message.contains("`order`"), "{message}");
+    assert!(!message.contains(marker), "{message}");
+}
