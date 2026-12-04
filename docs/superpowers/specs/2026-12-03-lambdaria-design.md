@@ -134,11 +134,12 @@ Reference: `assets/mapa-mundi.html`, `assets/mapa-mundi.png`.
 ### 6.4 Movement [owner]
 - **Click or tap:** moves the character there, pathfinding around obstacles. This is the primary input.
 - **Keyboard:** arrows and WASD still work on desktop.
-- **Eight directions** [owner, 2026-12-03]: unchanged on the grid. On screen, characters face one of the four tile diagonals (section 11); a step along a grid diagonal keeps the previous facing's front/back and left/right where the step does not decide it.
+- **Eight directions** [owner, 2026-12-03]: unchanged on the grid. On screen, characters face the direction of the step, in eight facings (section 11): a straight step faces front, back or side; a diagonal step turns the body three-quarters, front or back [owner, 2026-12-04].
   - **No corner cutting:** a diagonal step is valid only when both orthogonal tiles beside it are walkable, so nobody slips through the tip of a wall.
   - **Timing:** a diagonal step takes the same time as a straight one.
-  - **Paths:** A* uses an octile cost (straight 10, diagonal 14), so click paths go straight where they can instead of zigzagging.
-  - **Keyboard:** two held keys (↑+→, W+D, and so on) walk diagonally. Opposite keys cancel out.
+  - **Paths:** A* uses an octile cost (straight 10, diagonal 14), so click paths go straight where they can instead of zigzagging. Among equally short paths it keeps the one with the fewest turns (a small extra cost per change of direction), so a path reads as "diagonal until lined up, then straight" [owner, 2026-12-04].
+  - **Keyboard:** two held keys (↑+→, W+D, and so on) walk diagonally. Opposite keys cancel out. Holding a key chains the next step without a standing frame in between. A diagonal blocked by a wall or object slides along the free axis instead of stopping [owner, 2026-12-04].
+  - **On screen:** during a diagonal step both axes advance by the same number of screen pixels in the same frame, so the character never moves in a staircase [owner, 2026-12-04].
 - **Phones:** the on-screen D-pad goes away.
 - **Clicking people and masters:**
   - clicking a player opens their profile (add friend, challenge, chat);
@@ -341,29 +342,30 @@ Each track has at least one boss. The Java track already exceeds this minimum.
 
 ## 11. Visual style [owner]
 
-The style is pixel art **drawn by code**, with one palette per region and **no ready-made art packs**, in an **isometric view** [owner, 2026-12-04].
-It borrows only the conventions of the isometric social-game genre: diamond tiles, characters facing the tile diagonals, rooms you walk into.
+The style is pixel art **drawn by code**, with one palette per region and **no ready-made art packs**, in a **top-down 2D view**: the Atlas look, refined [owner, 2026-12-04, ADR 024, which supersedes the isometric view of ADR 018].
+It borrows only the conventions of top-down pixel RPGs: square tiles seen from above, buildings shown as roof plus front wall, characters in eight facings.
 It copies no specific game's characters, heads, eyes, palette or interface.
-References: `assets/iso-village.html` (open map, interior, characters) and `assets/iso-java-island.html` (an island, masters, boss arena).
-They replace the top-down references `assets/cena-32x32.html` and `assets/proporcoes-personagens.html`, which stay only as history.
+Reference: `assets/top-down-village.html` (open plaza, study room, characters in all poses, night).
+The isometric references `assets/iso-village.html` and `assets/iso-java-island.html` stay only as history, as do `assets/cena-32x32.html` and `assets/proporcoes-personagens.html`; the Java island's masters and bosses keep their ideas, redrawn top-down.
 
-- **Tiles:** 2:1 diamonds of **64×32 px**, drawn at 1:1 with no upscaling.
-  - Floors per region: grass with tufts, cobblestones, planks, sand, water with foam, field soil with furrows.
-  - Buildings and furniture are **multi-tile solids** with a footprint and a height: left face, right face and top, each with its own shade, a dark outline and a light front edge. Roofs are drawn as slopes with tile rows, flat roofs as parapets.
-  - Every object stands on the tiles of its footprint; nothing floats or covers a tile it does not use.
-- **Depth:** objects and characters are ordered by their footprints, not by a single number, so a character beside or in front of a large building is never drawn behind it.
-- **A layer of life:** chimney smoke, swaying trees, fountain jets, water sparkles, lamps and windows that light up at night, glows around light sources.
-- **Characters** [owner, 2026-12-04]: Lambdaria's own face and finish (round head, dot eyes with a white and a highlight, blush, small smile, dark outline) on a taller, slimmer body.
-  - About 40×66 px, drawn at the same pixel scale as the scenery.
-  - Four facings along the tile diagonals: front-right and back-right are drawn; front-left and back-left are mirrored.
-  - Eyes have a white and a dark pupil that looks toward the facing, and blink now and then.
-  - Walk in 4 frames: step, passing, step with the other leg, passing. Arms keep the same length in every frame and swing opposite to the legs; the forearm goes 1 px further than the sleeve. The body is 1 px lower on steps than on passing frames.
-  - A standing pose with feet together; a seated pose facing front (thighs along the floor diagonal, shins down to the floor) and facing away (legs hidden); wave and dance.
-  - Looks: short, long, bun and bald hair; cap, glasses, beard; a range of skin tones.
-  - Name above players; masters have a gold name tag and a yellow "!" above them.
-- **Bosses:** large figures built from the same solids and shapes, each from its topic (the Heap Golem made of heap objects, the hollow NullPointer, the bean biting its own tail, the twins fighting over leadership), in an arena interior with a name and health bar.
-- **Camera:** follows the player, locked to whole pixels (no easing that makes the character jitter against the scenery). Minimap in the corner.
-- **The references are prototypes:** they are JavaScript; the implementation is in Rust (section 12).
+- **Tiles:** **32×32 px**, drawn natively at 32 px (not upscaled from 16) and shown at a whole-number zoom: about 17 tiles across on a computer, about 11 on a phone.
+  - Floors per region: grass with tufts and the odd flower, cobblestones laid in offset rows, dirt paths with pebbles, field soil with furrows and crops, planks, water with moving glints and foam along the shore, a wooden bridge.
+  - Grass creeps over the edges of paths and cobbles, so borders are never straight lines.
+  - **Objects** have a footprint of whole tiles (ADR 019) and may rise above it on screen: a building is a roof of tile rows over a front wall with windows, a door and a stone base; trees, lamps and shelves rise above their base tile. Nothing is drawn below or beside its footprint, so nothing floats or covers a tile it does not use.
+- **Depth:** one rule: whatever stands lower on the screen is drawn in front. Objects sort by the bottom edge of their footprint, characters by their feet. A seated character sorts just in front of a bench whose backrest is behind them, and just behind a chair whose backrest faces the camera.
+- **Light:** from the top left: light top edges, darker right and bottom edges, a soft shadow under trees, barrels and characters.
+- **A layer of life:** chimney smoke, trees swaying one pixel at a time, fountain jets and ripples, water glints, butterflies by day and fireflies at night, lamps and windows that light up at night with stepped glows.
+- **Characters** [owner, 2026-12-04]: the Atlas character, refined. A **square head** (18×15 px) with dot eyes (each with a white highlight), blush and a small mouth, a short body and a closed dark outline; about 28×44 px including the outline, standing on one tile.
+  - **Eight facings:** front, back, side, front three-quarter and back three-quarter are drawn; the other side and the two left three-quarters are mirrored. In a three-quarter view the face (or the back of the head) shifts toward the facing, the far arm is drawn 2 px wide and the far leg one shade darker; arms keep the same length.
+  - Eyes blink now and then.
+  - Walk in 4 frames: step, passing, step with the other leg, passing. Arms are rigid, keep the same length in every frame and swing opposite to the legs; the body is 1 px higher on passing frames. The walk keeps its rhythm across tiles: no standing frame between steps.
+  - Poses: standing with feet together; seated facing front (lap and shins toward the viewer) and seated facing away (legs hidden by the body and the chair); wave with the raised arm moving and the shoulder in place.
+  - Looks: short, long, bun and bald hair; cap, glasses, beard, dress; a range of skin tones.
+  - Name above players; names never overlap (a name that would cover another moves up). Masters have a gold name tag and a yellow "!" above them.
+- **Bosses:** large figures built from the same shapes, each from its topic (the Heap Golem made of heap objects, the hollow NullPointer, the bean biting its own tail, the twins fighting over leadership), in an arena interior with a name and health bar.
+- **Camera:** follows the player. The camera and every character are placed on whole **screen** pixels, derived from the same rounded position, so the player never jitters against the scenery. No easing. Minimap in the corner.
+- **The reference is a prototype:** it is JavaScript; the implementation is in Rust (section 12).
+- **Art direction frozen** [owner, 2026-12-04]: after M1.6 the style above stays until M3 (lessons) is live. Fixes and polish are fine; a change of style (projection, tile size, character proportions) is not.
 
 ## 12. Technical architecture
 
@@ -406,7 +408,7 @@ lambdaria/
 - **Canvas:** map, characters, world map, battles.
   - Drawn by code, as in the Atlas.
   - Tiles and sprites are generated once and cached.
-  - Isometric projection: tile (x, y) has its top corner at `(ox + (x − y)·32, oy + (x + y)·16)`; a click maps back with `a = (mx − ox)/32`, `b = (my − oy)/16`, tile = `(⌊(a + b)/2⌋, ⌊(b − a)/2⌋)`.
+  - Top-down projection: tile (x, y) has its top-left corner at `(x·32, y·32)` in world pixels; the screen shows world pixels at a whole-number zoom `k` with the camera offset in screen pixels; a click maps back with tile = `(⌊(mx/k + camX)/32⌋, ⌊(my/k + camY)/32⌋)`.
   - The static floor is drawn once per scene (and again when night changes) into an offscreen canvas; static objects are cached per object; only characters and animated objects are redrawn each frame, and only those in view.
 - **Content on demand:** each master is fetched when opened, to keep the initial download light. CI tracks the `.wasm` size.
 - **Phones:** the game must work well in a phone browser, with touch.
@@ -442,7 +444,8 @@ Each delivery ends working and deployed to staging. The **public launch** (annou
 |---|---|---|
 | M0 | Foundation | workspace with the 3 crates; CI with `fmt`, `clippy -D warnings`, `test` and the WASM build; staging deploy working; first README |
 | M1 | World and presence | plaza in 32×32 with the layer of life; click and keyboard movement; two browsers see each other walking; guest mode; eight-direction movement with diagonal facings |
-| M1.5 | Isometric world | section 11 in Rust: 64×32 tiles, footprint depth order, camera and minimap, the new characters with 4 facings, walk, sit and gestures; the plaza as an open map; one interior (a study room) entered through a door; M1's movement and presence keep working |
+| M1.5 | Isometric world | section 11 in Rust: 64×32 tiles, footprint depth order, camera and minimap, the new characters with 4 facings, walk, sit and gestures; the plaza as an open map; one interior (a study room) entered through a door; M1's movement and presence keep working (done; replaced by M1.6) |
+| M1.6 | Top-down world | the new section 11 in Rust, replacing the isometric drawing: 32×32 tiles at a whole-number zoom, depth by screen height, the square characters in 8 facings (5 drawn, 3 mirrored) with walk, sit and wave, the layer of life and night; the movement rules of 6.4 (fewest-turn paths, chained key steps, sliding diagonals, pixel-locked diagonals); the same open plaza and study room; server, protocol and map format unchanged |
 | M2 | Accounts and chat | GitHub login; first-login flow (16+, terms, name, language, track); bubbles and room chat; limits and filter; block, mute, report |
 | M3 | Lessons | `content/` format and converter; core and Java track loaded; lesson screen with the IDE; techniques and backpack; dialogue; progress and unlocking; spaced review; reviews checked on the server; solo boss; PT/EN UI |
 | M4 | World map and tracks | world map; boats; choosing and switching tracks; per-island open maps with interiors, starting with the Java island and its boss arena; minimap |

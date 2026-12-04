@@ -36,9 +36,10 @@ Decisions are not deleted; when one changes, a new ADR supersedes the old one.
 | 015 | [Assessment format and the cross-repository check](015-assessment-format.md) | Accepted | 2026-12-04 |
 | 016 | [One-shot Atlas import](016-atlas-import.md) | Accepted | 2026-12-04 |
 | 017 | [Content checks in CI](017-content-checks.md) | Accepted | 2026-12-04 |
-| 018 | [Isometric view with open maps and interiors](018-isometric-view.md) | Accepted | 2026-12-04 |
+| 018 | [Isometric view with open maps and interiors](018-isometric-view.md) | Superseded by 024 | 2026-12-04 |
 | 019 | [Map object layer: footprints, heights, doors and interior links](019-map-object-layer.md) | Accepted | 2026-12-04 |
 | 020 | [Interiors as rooms and the door transfer](020-interiors-as-rooms.md) | Accepted | 2026-12-04 |
 | 021 | [One plaza per language](021-plazas-per-language.md) | Accepted | 2026-12-04 |
 | 022 | [PostgreSQL and migrations](022-postgresql-and-migrations.md) | Accepted | 2026-12-04 |
 | 023 | [Accounts, sessions and the GitHub login](023-accounts-sessions-github-login.md) | Accepted | 2026-12-04 |
+| 024 | [Top-down 2D view: the Atlas look, refined](024-top-down-view.md) | Accepted | 2026-12-04 |

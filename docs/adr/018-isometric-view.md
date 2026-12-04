@@ -1,6 +1,6 @@
 # 018. Isometric view with open maps and interiors
 
-- **Status:** Accepted
+- **Status:** Superseded by [ADR 024](024-top-down-view.md) (2026-12-04)
 - **Date:** 2026-12-04
 
 ## Context
