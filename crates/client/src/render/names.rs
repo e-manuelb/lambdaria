@@ -42,8 +42,6 @@ pub const HEAD_H: i32 = 26;
 const SIDE: i32 = 4;
 /// Pills stay this far inside the screen's left and right edges.
 const EDGE: i32 = 4;
-/// How many times the layout is done again after a merge.
-const PASSES: usize = 6;
 
 /// One player's name to place.
 // Book ch. 5 (structs): the caller fills one per player on screen; the
@@ -112,7 +110,11 @@ pub fn layout(
     // went into, `None` while it has its own.
     let mut into: Vec<Option<usize>> = vec![None; tags.len()];
     let mut pills: Vec<Pill> = Vec::new();
-    for _ in 0..PASSES {
+    // Book ch. 3 (loops): `loop` until a pass places every name without a
+    // merge. Each merge takes one more tag off its own pill, so there are at
+    // most `tags.len()` of them and the loop always ends; the pills kept are
+    // those of the last, complete pass.
+    loop {
         pills.clear();
         let mut changed = false;
         for &i in &order {
@@ -432,6 +434,16 @@ mod tests {
                 );
             }
         }
+        check_names(tags, pills);
+    }
+
+    /// Every name is shown exactly once: each pill has its own owner, and
+    /// the owners plus every "+N" add up to all the tags.
+    fn check_names(tags: &[NameTag<'_>], pills: &[Pill]) {
+        let mut owners: Vec<usize> = pills.iter().map(|p| p.owner).collect();
+        owners.sort_unstable();
+        owners.dedup();
+        assert_eq!(owners.len(), pills.len(), "one pill per owner");
         let shown: usize = pills.iter().map(|p| 1 + p.merged).sum();
         assert_eq!(shown, tags.len(), "every name shown once");
     }
@@ -502,5 +514,45 @@ mod tests {
         let edge = [tag("Rafaela Longname", (10.0, 25.0), false)];
         let pills = layout(&edge, view_w, width(&edge));
         check(&edge, &pills, view_w);
+    }
+
+    /// `n` made-up names, "P1", "P2", ...
+    fn crowd_names(n: usize) -> Vec<String> {
+        (1..=n).map(|k| format!("P{k}")).collect()
+    }
+
+    #[test]
+    fn every_name_shown_in_big_crowd_on_one_tile() {
+        for view_w in [1000, 360] {
+            for n in [9, 10, 12, 20, 50] {
+                let names = crowd_names(n);
+                let crowd: Vec<NameTag<'_>> =
+                    names.iter().map(|s| tag(s, (21.0, 21.0), false)).collect();
+                let pills = layout(&crowd, view_w, width(&crowd));
+                check(&crowd, &pills, view_w);
+            }
+        }
+    }
+
+    #[test]
+    fn every_name_shown_in_big_crowd_on_neighbouring_tiles() {
+        let view_w = 1000;
+        for n in [30, 50] {
+            let names = crowd_names(n);
+            // A grid 7 tiles wide, starting at (18, 18).
+            let crowd: Vec<NameTag<'_>> = names
+                .iter()
+                .enumerate()
+                .map(|(k, s)| {
+                    let x = 18 + (k % 7) as i32;
+                    let y = 18 + (k / 7) as i32;
+                    tag(s, (f64::from(x), f64::from(y)), false)
+                })
+                .collect();
+            let pills = layout(&crowd, view_w, width(&crowd));
+            // Only the names: in a grid this dense some lifted pills find no
+            // leader route, which is a separate matter from this test.
+            check_names(&crowd, &pills);
+        }
     }
 }
