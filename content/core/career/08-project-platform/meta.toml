@@ -15,6 +15,7 @@ bun = true
 
 [[chapters]]
 index = 1
+bound = "java"
 
 [[chapters.files]]
 name = "ideia.md"

@@ -56,6 +56,7 @@ slot = "c2-incident-1"
 
 [[chapters]]
 index = 3
+bound = "java"
 
 [[chapters.files]]
 name = "ideia.md"

@@ -144,6 +144,10 @@ pub struct ChapterMeta {
     pub extra: bool,
     #[serde(default)]
     pub prerequisites: Vec<String>,
+    /// For a language-bound core chapter (spec 7.1), the track whose
+    /// language it is about, such as `java`. `None` means neutral: the text
+    /// is written once and only the code blocks vary per track.
+    pub bound: Option<Track>,
     pub files: Vec<FileMeta>,
 }
 

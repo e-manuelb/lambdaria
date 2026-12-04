@@ -124,3 +124,73 @@ impl QuizStats {
         rows
     }
 }
+
+/// Chapter questions counted by duel tag (spec 7.1), for
+/// `lambdaria-content stats --by-tag`: per track folder and tag, and per
+/// chapter. Ids and counts only, so CI may print it (ADR 015).
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct TagStats {
+    /// `(track folder, tag)` → questions, such as `("core", "java")`.
+    pub by_tag: BTreeMap<(String, String), usize>,
+    /// `(master path, chapter)` → tag → questions.
+    pub by_chapter: BTreeMap<(String, u8), BTreeMap<String, usize>>,
+    pub total: usize,
+}
+
+impl TagStats {
+    pub fn of(tree: &QuizTree) -> TagStats {
+        let mut stats = TagStats::default();
+        for master in &tree.masters {
+            // The track folder is the first part of the master's path.
+            let track = master.key.split('/').next().unwrap_or_default();
+            for question in &master.questions {
+                let tag = question.tag.to_string();
+                // Book ch. 8 (collections): `entry` finds the key's slot or
+                // makes one, so counting needs no "is it there yet?" check.
+                // A `BTreeMap` keeps its keys sorted, which makes the output
+                // the same on every run.
+                *stats
+                    .by_tag
+                    .entry((track.to_string(), tag.clone()))
+                    .or_insert(0) += 1;
+                let chapter = question.chapter.unwrap_or(0);
+                *stats
+                    .by_chapter
+                    .entry((master.key.clone(), chapter))
+                    .or_default()
+                    .entry(tag)
+                    .or_insert(0) += 1;
+                stats.total += 1;
+            }
+        }
+        stats
+    }
+
+    /// The totals as `(name, value)` pairs: `questions_<track>_<tag>`, in
+    /// sorted order, then `questions_total`.
+    pub fn rows(&self) -> Vec<(String, usize)> {
+        let mut rows: Vec<(String, usize)> = self
+            .by_tag
+            .iter()
+            .map(|((track, tag), count)| (format!("questions_{track}_{tag}"), *count))
+            .collect();
+        rows.push(("questions_total".to_string(), self.total));
+        rows
+    }
+
+    /// One line per chapter, such as
+    /// `core/networking/01-round-trip-time#1: java=2 neutral=1`: the
+    /// candidate list for reviewing tags and language-bound chapters.
+    pub fn chapter_lines(&self) -> Vec<String> {
+        self.by_chapter
+            .iter()
+            .map(|((key, chapter), tags)| {
+                let counts: Vec<String> = tags
+                    .iter()
+                    .map(|(tag, count)| format!("{tag}={count}"))
+                    .collect();
+                format!("{key}#{chapter}: {}", counts.join(" "))
+            })
+            .collect()
+    }
+}

@@ -14,6 +14,7 @@ glasses = true
 
 [[chapters]]
 index = 1
+bound = "java"
 
 [[chapters.files]]
 name = "ideia.md"
@@ -40,6 +41,7 @@ slot = "c1-incident-1"
 
 [[chapters]]
 index = 2
+bound = "java"
 
 [[chapters.files]]
 name = "ideia.md"
@@ -80,6 +82,7 @@ command = "java Rateio.java"
 
 [[chapters]]
 index = 4
+bound = "java"
 
 [[chapters.files]]
 name = "ideia.md"
@@ -105,6 +108,7 @@ lang = "md"
 
 [[chapters]]
 index = 5
+bound = "java"
 extra = true
 
 [[chapters.files]]

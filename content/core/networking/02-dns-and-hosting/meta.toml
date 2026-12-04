@@ -28,6 +28,7 @@ command = "java Resolvedor.java"
 
 [[chapters]]
 index = 2
+bound = "java"
 
 [[chapters.files]]
 name = "ideia.md"
