@@ -6,6 +6,7 @@ Every commit on `main` that passes `ci` is deployed to staging by
 | Part | Where | How |
 |---|---|---|
 | Server | `https://api-staging.lambdaria.dev` | `linux/arm64` image built on a native ARM runner, pushed to GHCR as `ghcr.io/e-manuelb/lambdaria-server:<commit SHA>`, started on the server VM with Docker Compose behind Caddy |
+| Database | the server VM, Compose network only | PostgreSQL (`postgres:18.4-alpine`, pinned by digest, as in CI) in the same Docker Compose, data in the named volume `lambdaria_db_data` (ADR 022) |
 | Client | `https://staging.lambdaria.dev` | `trunk build --release` with `LAMBDARIA_WS_URL=wss://api-staging.lambdaria.dev/ws`, uploaded with `wrangler deploy` to the static-assets Worker `lambdaria-staging` |
 
 The client's `dist/` also carries two files that Trunk copies from
@@ -24,6 +25,9 @@ the client too: a client never talks to an older server.
 
 ```
 browser ──HTTPS/WSS──▶ Cloudflare proxy ──HTTPS (Full strict)──▶ VM :443 Caddy ──HTTP──▶ server :8080
+                                                                                              │
+                                                                                              ▼
+                                                                                    PostgreSQL db :5432
 ```
 
 - The VM firewall accepts ports 80 and 443 only from Cloudflare, so the
@@ -33,6 +37,10 @@ browser ──HTTPS/WSS──▶ Cloudflare proxy ──HTTPS (Full strict)─�
   asks Let's Encrypt for a certificate (`auto_https disable_certs`).
 - The server container is not published on any host port; only Caddy reaches
   it, on the Compose network.
+- The database is not published either: only the server reaches it, as
+  `db:5432` on the Compose network. The server starts only once the
+  database's healthcheck (`pg_isready`) passes, and runs its migrations
+  before it listens.
 
 ## GitHub secrets
 
@@ -87,7 +95,8 @@ Update the two secrets and re-run the latest deploy. Each deploy:
 1. uploads the certificate, the key, `compose.yml` and the `Caddyfile` to
    `/opt/lambdaria/.incoming/` (created with `umask 077`, so the directories
    are mode 700 and the PEM files mode 600);
-2. runs `install.sh`, which asks Caddy to load the new `Caddyfile` with the
+2. runs `install.sh`, which creates `db.env` if it is missing (see
+   [The database](#the-database)) and asks Caddy to load the new `Caddyfile` with the
    new certificate and key in a throwaway container (`caddy validate`, no
    network);
 3. only if Caddy accepts them, moves the files into place (`mv` on the same
@@ -128,6 +137,10 @@ expose the account name.
 | `caddy/certs/origin.pem`, `caddy/certs/origin-key.pem` | each deploy, from the secrets, after validation (directory mode 700, files mode 600) |
 | `install.sh` | each deploy, from `deploy/staging/` |
 | `.env` | each deploy: `IMAGE_TAG=<commit SHA>` |
+| `db.env` | `install.sh`, **once**, on the first deploy with the database; never overwritten (mode 600: `POSTGRES_USER`, `POSTGRES_DB`, `POSTGRES_PASSWORD`, `DATABASE_URL`) |
+
+The database data is not a file here but the Docker volume
+`lambdaria_db_data`.
 
 `.incoming/` exists only during a deploy. Before this layout, the
 `Caddyfile` and `certs/` sat directly in `/opt/lambdaria`; the first deploy
@@ -136,7 +149,48 @@ with `install.sh` removes them.
 Unused images older than 14 days are pruned after each deploy; newer ones stay
 on the VM for a fast rollback.
 
+## The database
+
+PostgreSQL runs next to the server in the same Compose stack (ADR 022).
+
+- **Password.** `install.sh` creates `/opt/lambdaria/db.env` the first time
+  it runs without one, with `umask 077` (mode 600): a random
+  `POSTGRES_PASSWORD` (32 bytes from `/dev/urandom`, as hex) and the matching
+  `DATABASE_URL` for the server (`postgres://lambdaria:…@db:5432/lambdaria`).
+  It never prints the password and never overwrites the file. The password
+  is generated on the VM and never leaves it: it is not a GitHub secret,
+  and no one needs to know it.
+- **Data.** The volume `lambdaria_db_data` survives every deploy:
+  `docker compose up -d --remove-orphans` removes containers, never
+  volumes. Never run `docker compose down -v` or `docker volume rm` on the
+  VM: that deletes the data.
+- **The two stay in step.** PostgreSQL reads `POSTGRES_PASSWORD` only on its
+  first start, when the volume is empty, and keeps it in the data. If
+  `db.env` were lost while the volume remains, a new password would not
+  match and the server could not connect (`/health` says `"db":"error"`).
+  Keep the file; to recover, set the database user's password to the one in
+  a new `db.env` (`docker compose exec db psql -U lambdaria -c '\password'`)
+  by hand. An empty `db.env` stops the deploy at "Validate and install the
+  configuration" instead of being replaced.
+- **Don't print it.** `docker compose config` (without `--images`) prints
+  the values from `db.env`; neither the workflow nor `install.sh` runs it.
+- **Migrations are expand-only within M2:** a migration only adds tables,
+  columns or indexes, and a migration file is never edited after merge.
+  The previous server image then still runs on the newer schema.
+
 ## Rollback
+
+Rolling back never touches the database: its data and `db.env` stay as they
+are. An older server starts on a newer schema because migrations are
+expand-only and its migrator ignores migrations it does not know
+(`set_ignore_missing`, ADR 022). Rolling back the server still means
+rolling back the client too.
+
+Re-running a deploy from before PostgreSQL came to staging also installs
+that commit's `compose.yml`, which has no `db` service: `--remove-orphans`
+then stops and removes the database container (not its volume), and that
+server runs without `DATABASE_URL`, guests only (`"db":"off"`). The next
+newer deploy starts the database again on the same volume and `db.env`.
 
 **Preferred: re-run an older deploy.** Actions › deploy-staging › open the run
 of the last good commit › Re-run all jobs. It deploys that run's commit again,
@@ -159,7 +213,7 @@ from GHCR; the package is public, so no login is needed.
 
 ```sh
 curl https://api-staging.lambdaria.dev/health
-# {"db":"off","protocol":2,"status":"ok","version":"0.1.0"}
+# {"db":"ok","protocol":2,"status":"ok","version":"0.1.0"}
 ```
 
 `"db"` is `"off"` while the server runs without `DATABASE_URL` (guests
