@@ -26,7 +26,7 @@ Se você entra com o GitHub, guardamos:
 
 **Não coletamos o seu e-mail.** O login com o GitHub não pede nenhuma permissão extra.
 
-Se você joga como visitante, não temos nada para guardar: o seu progresso fica no seu próprio navegador.
+Se você joga como convidado, não temos nada para guardar: o seu progresso fica no seu próprio navegador.
 
 ## 3. Por que usamos os seus dados
 
@@ -64,8 +64,8 @@ O servidor do jogo e o banco de dados ficam em São Paulo, no Brasil. Os backups
 
 Pela LGPD brasileira e pelo GDPR europeu, você pode, em palavras simples: saber o que guardamos sobre você, receber uma cópia, corrigir, pedir a exclusão e se opor ao uso. Você também pode reclamar à autoridade de proteção de dados do seu país.
 
-- **Baixar os seus dados:** menu da conta, "Download my data".
-- **Apagar a sua conta:** menu da conta, "Delete my account". Isso remove a sua conta e tudo o que ela possui, inclusive as suas mensagens.
+- **Baixar os seus dados:** menu da conta, "Baixar meus dados".
+- **Apagar a sua conta:** menu da conta, "Excluir minha conta". Isso remove a sua conta e tudo o que ela possui, inclusive as suas mensagens.
 - **Qualquer outro pedido:** fale com o controlador, veja a seção 1.
 
 ## 9. Idade

@@ -13,9 +13,9 @@ O Lambdaria é mantido por: **TO BE FILLED BY THE OWNER**
 
 O jogo é para quem tem 16 anos ou mais. Ao jogar, você confirma que tem 16 anos ou mais.
 
-## 3. Contas e visitantes
+## 3. Contas e convidados
 
-Você pode jogar como visitante, sem conta. Quem joga como visitante guarda o progresso no próprio navegador e pode ler o chat, mas não pode escrever nele.
+Você pode jogar como convidado, sem conta. Quem joga como convidado guarda o progresso no próprio navegador e pode ler o chat, mas não pode escrever nele.
 
 Para ter uma conta, você entra com o GitHub. Cuide bem da sua conta do GitHub. Você é responsável pelo que acontece na sua conta.
 
@@ -41,7 +41,7 @@ O jogo é oferecido como está, sem garantia. Ele pode mudar, ser interrompido o
 
 ## 8. Encerrando a sua conta
 
-Você pode apagar a sua conta quando quiser, no menu da conta, "Delete my account". Também podemos encerrar uma conta que quebre estes termos.
+Você pode apagar a sua conta quando quiser, no menu da conta, "Excluir minha conta". Também podemos encerrar uma conta que quebre estes termos.
 
 ## 9. Mudanças nestes termos
 
