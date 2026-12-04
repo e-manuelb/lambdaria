@@ -18,9 +18,11 @@ cargo run -p lambdaria-server          # terminal 1: listens on 0.0.0.0:8080, lo
 cd crates/client && trunk serve        # terminal 2: then open http://127.0.0.1:8081
 ```
 
-A local client always connects to `ws://127.0.0.1:8080/ws` (the
-`LAMBDARIA_WS_URL` default in `crates/client/src/net.rs`), so locally a
-"phone" means the browser's device emulation, not a real phone.
+A local client connects to `ws://127.0.0.1:8080/ws`, the default in
+`crates/client/src/net.rs`, as long as `LAMBDARIA_WS_URL` is unset when
+`trunk serve` builds it (the variable is read at build time, so unset it in
+that terminal if your shell exports it). So locally a "phone" means the
+browser's device emulation, not a real phone.
 
 Guest names look like "Panda 42": an animal from a fixed list and a number
 from 10 to 99 (ADR 012). With the browser in English the status line reads
@@ -108,9 +110,13 @@ from 10 to 99 (ADR 012). With the browser in English the status line reads
   up-left or up-right): a three-quarter view, the face turned that way
   from the front or the back, with the same 4-step walk and bob as the
   straight facings.
-- At the corner the character does not move or slide along the bench or
-  wall: it only turns to face the diagonal. It never passes through the
-  corner, and the server never corrects it (no jump back).
+- At the corner, when both keys go down together (or the key toward
+  the obstacle goes down first), the character does not move or slide
+  along the bench or wall: it only turns to face the diagonal.
+- A single fresh key steps at once, so pressing ↓ a moment before → first
+  steps down to (12, 13), and from there walks diagonally down-right; that
+  is expected. In every case the character never cuts the corner, never
+  passes through it, and the server never corrects it (no jump back).
 - The other browser sees the same diagonal walks and facings.
 
 ## 4. Closing a tab
@@ -144,8 +150,9 @@ from 10 to 99 (ADR 012). With the browser in English the status line reads
   30 s).
 - Each tab shows exactly two characters: itself and the other tab (the
   fresh snapshot). No character is left where a guest stood before the
-  restart (no ghosts), and the old guests come back with new names on the
-  spawn area.
+  restart (no ghosts), and the old guests come back on the spawn area
+  with freshly drawn names. A name may repeat an old one (or the other
+  tab's) by chance: names are not unique (ADR 012).
 - Both tabs can walk and see each other walk again.
 
 ## 6. The 51st guest lands in "Plaza 2" (local)
@@ -175,8 +182,10 @@ the real cap and reads the server logs.
 - The game tab shows the 49 other Plaza 1 sockets as idle characters
   around the spawn, and never guest 51 (each plaza sees only its own
   members).
-- On close, the log shows `guest left plaza=...` lines down to
-  `guest left plaza=2 members=0`, and 60 s later
+- On close, the log shows `guest left plaza=...` lines until both
+  plazas are empty: `guest left plaza=1 members=0` and
+  `guest left plaza=2 members=0`. The lines of plaza 1 and plaza 2 may
+  interleave, and either plaza may empty last. 60 s later the log shows
   `closed an empty plaza plazas=1`.
 - The logs show only counts: no names, positions or message contents.
 
@@ -245,7 +254,9 @@ real deploy: server first, then client (`docs/deploy.md`).
 4. Watch the open v1 tab for up to 30 s (its reconnect backoff).
 5. Deploy the client: stop the v1 `trunk serve`, run `trunk serve` in the
    current checkout's `crates/client`, and reload the tab.
-6. Clean up: `git worktree remove ../lambdaria-v1`.
+6. Clean up: `git worktree remove ../lambdaria-v1`. The v1 build leaves
+   untracked files there (`target/`, `crates/client/dist/`), so Git may
+   refuse; then run `git worktree remove --force ../lambdaria-v1`.
 
 **Expected**
 - After step 3 the tab shows "Offline. Retrying…", then, once it
