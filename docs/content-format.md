@@ -1,0 +1,822 @@
+# Content format
+
+This is the reference for anyone who writes or reviews Lambdaria content. It
+describes the two halves of every master:
+
+- the **lesson half**, public, in this repository under `content/`
+  (CC BY-SA 4.0);
+- the **assessment half**, private, in the `lambdaria-quiz` repository
+  (questions, traps, incidents, answer keys and bosses).
+
+The two halves are linked by ids only: master id, chapter index and slot id.
+The decisions behind the format are in ADRs
+[013](adr/013-content-crate.md), [014](adr/014-lesson-format.md),
+[015](adr/015-assessment-format.md), [016](adr/016-atlas-import.md) and
+[017](adr/017-content-checks.md). The checks that enforce it are run by the
+`lambdaria-content` binary (`crates/content`).
+
+**The one rule that never bends ([ADR 004](adr/004-assessment-in-private-repo.md)):**
+nothing that assesses goes into `content/`. No question, option, answer
+index, bug line, explanation (`why`), hint, trap code, incident log, boss
+attack or phase 2 item. A trap or an incident shows up in a lesson only as a
+slot line with an id. Examples in this repository, including the one below
+and every test fixture, are synthetic.
+
+## Conventions
+
+- **Ids are English kebab-case** (`exceptions`, `orm-jpa-n1`), unique across
+  the whole tree. A master or technique converted from the Atlas keeps its
+  Atlas id in `atlas_id`. The Atlas → English id table is
+  `crates/content/data/atlas-ids.toml`.
+- **Neutral data and text are separate files.** Everything that is the same
+  in every language (ids, order, file names, answer keys, line numbers) lives
+  in a `meta.toml`. Everything a player reads lives in one file per
+  language: `pt.*` and `en.*`. Adding a language means adding files
+  (spec section 10).
+- **Indexes and lines:** chapter indexes and line numbers start at 1. Answer
+  indexes into an option list start at 0, as in the Atlas.
+- **Encoding:** UTF-8, LF line endings, one final newline. The converter
+  writes keys in a stable order, so a rerun gives a byte-identical tree.
+
+## The lesson tree (public, `content/`)
+
+```text
+content/
+├── LICENSE                      CC BY-SA 4.0
+├── README.md
+├── i18n.toml                    islands whose EN must be complete
+├── core/
+│   ├── track.toml               neutral track data
+│   ├── pt.toml                  track name and intro, Portuguese
+│   ├── en.toml                  track name and intro, English
+│   └── networking/
+│       ├── island.toml          neutral island data
+│       ├── pt.toml              island name and intro
+│       ├── en.toml
+│       └── 01-round-trip-time/
+│           ├── meta.toml        neutral master data
+│           ├── pt.md            the lesson, Portuguese
+│           └── en.md            the lesson, English
+└── java/
+    └── ...                      same shape
+```
+
+- `<track>` is a track id: `core`, `java`, `kotlin`, `python`, `js-ts`,
+  `go`, `rust`, `c-cpp`, `csharp`, `php`, `swift`.
+- `<island>` is the island id (spec 7.1 and 7.2), for example `networking`
+  or `jvm`.
+- A master folder is `<NN>-<master-id>`, where `NN` is its two-digit order
+  inside the island. `NN` must equal `order` in its `meta.toml`.
+
+### `content/i18n.toml`
+
+```toml
+# Islands whose English must be complete. The check reports every missing
+# EN file everywhere, but fails only for the islands listed here.
+islands = ["core/career"]
+```
+
+### `content/<track>/track.toml` and its language files
+
+```toml
+# track.toml
+id = "core"
+```
+
+```toml
+# en.toml
+name = "Shared core"
+intro = "Topics every backend developer meets, whatever the language."
+```
+
+### `content/<track>/<island>/island.toml` and its language files
+
+```toml
+# island.toml: neutral data only
+id = "networking"
+order = 1
+atlas_regions = ["porto"]
+bosses = ["lag-wraith"]       # ids only; the boss itself lives in lambdaria-quiz
+```
+
+```toml
+# en.toml
+name = "Networking"
+intro = "Packets, names and the machines that pass them along."
+```
+
+```toml
+# pt.toml
+name = "Redes"
+intro = "Pacotes, nomes e as máquinas que os passam adiante."
+```
+
+### Master `meta.toml`
+
+| Key | Required | Meaning |
+|---|---|---|
+| `id` | yes | Master id, English kebab-case. |
+| `atlas_id` | no | The Atlas master id, for converted masters. |
+| `order` | yes | Position inside the island, from 1, no gaps. |
+| `atlas_page` | no | Path of the Atlas reference page, relative to the Atlas site root. Drives the "Open in Atlas" link (spec 6.5); new masters leave it out. |
+| `techniques` | yes | Technique ids this master teaches (may be empty). |
+| `topic` | no | Curriculum topic for track masters (spec 7.2): `fundamentals`, `types-memory`, `collections-generics`, `errors`, `concurrency`, `backend`, `testing-tooling`, `runtime-performance`. |
+| `[npc_look]` | no | The master NPC's look from the Atlas map: `skin`, `hair`, `shirt`, `pants`, `hat` (colors). |
+| `[[chapters]]` | yes | One entry per chapter, in order. |
+| `chapters.index` | yes | The chapter's id: its position, from 1. |
+| `chapters.extra` | no | `true` for the optional last chapter. Defaults to `false`. |
+| `chapters.prerequisites` | no | Content taught elsewhere that this chapter builds on: `"<master-id>"` (the whole master) or `"<master-id>#<index>"` (one chapter), possibly from another track (spec 6.6). |
+| `[[chapters.files]]` | yes | The chapter's IDE files, in the order the IDE shows them. |
+| `files.name` | yes | File name as shown in the IDE, for example `Rtt.java`. |
+| `files.role` | yes | `idea`, `example`, `trap` or `incident`. |
+| `files.lang` | yes | The file's language, which is also the code block's info string: `md`, `log`, `text`, `java`, `kotlin`, `sql`, `yaml`, `json`, `bash`, ... |
+| `files.command` | no | `example` only: the run command shown in the terminal. |
+| `files.deps` | no | `example` only: Maven coordinates `group:artifact:version` needed on the classpath. |
+| `files.slot` | `trap`, `incident` | The slot id that links to the assessment half. |
+
+The check rejects any key that only assessment uses (`answer`, `correct`,
+`line`, `bug_line`, `right`, `q`, `options`, `why`, `hint`), in `meta.toml`,
+front matter and every TOML block of a lesson.
+
+### Language files `pt.md` and `en.md`
+
+A lesson file is Markdown with TOML front matter between `+++` lines.
+
+**Front matter:**
+
+| Key | Meaning |
+|---|---|
+| `title` | The master's title. |
+| `npc` | The master NPC's name. |
+| `hello` | The NPC's greeting lines, in order. |
+| `after` | The NPC's line once the lesson is done. |
+| `[techniques.<id>]` | `name` and `desc` of each technique listed in `meta.toml`. |
+
+**Body:**
+
+- One `#` heading per chapter, in the order of `[[chapters]]`. The heading
+  text is the chapter title.
+- Right under it, a bullet list: the chapter summary.
+- One `##` heading per IDE file, in the order of `[[chapters.files]]`. The
+  heading text is the file name in this language. Its section holds, in
+  this order:
+  1. **the file content**, as one fenced block whose info string is the
+     file's `lang`. Idea files are fenced too (`md` or `log`), so line
+     numbers are unambiguous and headings inside them do not clash with the
+     chapter headings. When the content itself contains a fence, the outer
+     fence is one backtick longer;
+  2. `example` only: an `output` block, the real output of running the code;
+  3. optionally a `notes` block: TOML, line number → note, for lines of the
+     file content;
+  4. zero or more `panel` blocks: TOML, one side panel each (see below).
+- A `trap` or `incident` file section holds only its slot line:
+  `{{quiz:<slot-id>}}`. Its code, log, notes, panels, hint and explanation
+  live in `lambdaria-quiz`.
+
+**Track variants.** The info string of a code block names its language. A
+track language (`java`, `kotlin`, `rust`, ...) makes the block that track's
+variant; any other language (`sql`, `yaml`, `bash`, `md`, ...) is shown to
+every track. When the core gains another track's variant of a file, the same
+`##` section gains another fenced block with that track's info string,
+followed by its own `output` and `notes`. The format does not change.
+
+**Code per language** (owner decision 1 of the C0 plan). Each language has
+its own copy of the code. PT keeps the Atlas code verbatim. EN translates
+identifiers, strings and comments, keeps the **same number of lines**, and
+re-runs the code for its `output`. If the EN file name differs, the `##`
+heading carries it, and the shown command is `files.command` with
+`files.name` replaced by the heading's name.
+
+**Panel kinds.** A `panel` block has a `kind`, an optional `title` and an
+optional `caption`, plus the fields of its kind. Non-text fields (`kind`,
+`value`, `color`, `stacked`) must be equal in every language.
+
+| `kind` | Atlas `lado.tipo` | Fields |
+|---|---|---|
+| `text` | `texto` | `lines`: list of strings |
+| `list` | `lista` | `items`: list of strings |
+| `flow` | `fluxo` | `steps`: list of strings, or a list of lists for parallel steps |
+| `table` | `tabela` | `header`: list of strings; `rows`: list of lists |
+| `bars` | `barras` | `unit`, `stacked` (bool), `items`: list of `{ label, value, color, text }` |
+
+## The assessment tree (private, `lambdaria-quiz`)
+
+```text
+lambdaria-quiz/
+├── core/
+│   └── networking/
+│       └── 01-round-trip-time/   same path as in content/
+│           ├── meta.toml         answer keys, tags, lines, natures
+│           ├── pt.toml           question, trap and incident text
+│           └── en.toml
+├── java/
+│   └── ...
+├── bosses/
+│   └── <boss-id>/
+│       ├── meta.toml             island, required masters, right techniques
+│       ├── pt.toml               names, attack and phase 2 text, lines
+│       └── en.toml
+└── import/
+    └── atlas-snapshot.json       the one-shot Atlas export (ADR 016)
+```
+
+### Master `meta.toml` (private)
+
+| Key | Meaning |
+|---|---|
+| `master` | The master id; must match the public `meta.toml` at the same path. |
+| `[[questions]]` | One per chapter question. |
+| `questions.id` | `c<chapter>-q<n>`, unique inside the master. Ids are never reused or renumbered. |
+| `questions.chapter` | Chapter index. |
+| `questions.type` | `choice`, `bug` or `complete`. |
+| `questions.answer` | `choice`, `complete`: the right option index, from 0. |
+| `questions.line` | `bug`: the bug line, from 1. |
+| `questions.lang` | Language of the question's code, if it has code. |
+| `questions.tag` | `"neutral"` or a track id (`"java"`). A question with code is tagged with that code's track. |
+| `questions.nature` | Optional: `practice` or `security`. |
+| `[[traps]]` | `slot`, `line` (the bug line, from 1), optional `nature`. |
+| `[[incidents]]` | `slot`, `answer` (the right option index of its question). |
+
+### Master `pt.toml` and `en.toml` (private)
+
+| Table | Keys |
+|---|---|
+| `[questions.<id>]` | `q`, `options` (`choice`, `complete`), `code` (`bug`, `complete`), `why` |
+| `[traps.<slot>]` | `code`, `hint`, `why`, optional `[[traps.<slot>.panels]]` |
+| `[incidents.<slot>]` | `log`, optional `notes` (line → text), `q`, `options`, `hint`, `why`, optional `[[incidents.<slot>.panels]]` |
+
+Same ids, same option counts and same code line counts in every language.
+
+### Boss files (private)
+
+`bosses/<boss-id>/meta.toml`:
+
+| Key | Meaning |
+|---|---|
+| `id`, `atlas_id` | Boss id and its Atlas id. |
+| `island` | `<track>/<island>`. The island's `island.toml` lists the boss id. |
+| `requires` | The master ids that must be done before the fight. |
+| `[[attacks]]` | Phase 1: `id`, `format` (`stack`, `log` or `ticket`), `right` (the right technique id). |
+| `[[phase2]]` | Phase 2 items: `id` (`p2-<n>`), `type`, `answer` or `line`, `lang`, `tag`, optional `nature`, as for questions. |
+
+`bosses/<boss-id>/pt.toml` and `en.toml`: `name`; `[lines]` with `start`,
+`phase2`, `defeat`, `victory` and `locked`; `[attacks.<id>]` with `name`,
+`title`, `text` and `why`; `[phase2.<id>]` with `q`, `options`, `code` and
+`why`.
+
+## A complete example master (synthetic)
+
+Everything below is invented for this document. The master, its NPC, the
+boss and every line of text are fictional; none of it comes from the Atlas.
+
+### Public half: `content/core/networking/01-round-trip-time/`
+
+`meta.toml`:
+
+```toml
+id = "round-trip-time"
+order = 1
+techniques = ["measure-rtt", "set-timeouts"]
+
+[npc_look]
+skin = "#c98d62"
+hair = "#1f1f1f"
+shirt = "#3b6fd1"
+pants = "#2e2e2e"
+hat = "#d9b45a"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Rtt.java"
+role = "example"
+lang = "java"
+command = "java Rtt.java"
+
+[[chapters.files]]
+name = "trap.java"
+role = "trap"
+lang = "java"
+slot = "c1-trap-1"
+
+[[chapters]]
+index = 2
+extra = true
+
+[[chapters.files]]
+name = "incident-slow-login.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+```
+
+`en.md`:
+
+````markdown
++++
+title = "Round-trip time"
+npc = "Pilot Ada Ping"
+hello = [
+  "Every message you send has to come back before you know it arrived.",
+  "Let's time that trip.",
+]
+after = "Now you can tell a slow network from a slow server."
+
+[techniques.measure-rtt]
+name = "Measure the round trip"
+desc = "Time from sending a request to receiving its reply."
+
+[techniques.set-timeouts]
+name = "Set a timeout"
+desc = "Give up waiting after a known time, in known units."
++++
+
+# What a round trip is
+
+- The round-trip time (RTT) is send time to reply time.
+- It includes both directions, not just one.
+
+## idea.md
+
+```md
+# Round-trip time
+
+A request travels to the server, and the reply travels back.
+The RTT is the time between sending and receiving the reply.
+```
+
+```notes
+3 = "Both directions count."
+```
+
+```panel
+kind = "flow"
+title = "One round trip"
+steps = ["client sends", "server replies", "client receives"]
+```
+
+## Rtt.java
+
+```java
+public class Rtt {
+    public static void main(String[] args) {
+        long sentAt = 100;
+        long replyAt = 160;
+        System.out.println("rtt = " + (replyAt - sentAt) + " ms");
+    }
+}
+```
+
+```output
+rtt = 60 ms
+```
+
+```notes
+5 = "Reply time minus send time."
+```
+
+## trap.java
+
+{{quiz:c1-trap-1}}
+
+# Extra: when the trip is too long
+
+- A timeout turns a slow reply into a clear error.
+
+## incident-slow-login.log
+
+{{quiz:c2-incident-1}}
+````
+
+`pt.md` (same structure, same line counts):
+
+````markdown
++++
+title = "Tempo de ida e volta"
+npc = "Piloto Ada Ping"
+hello = [
+  "Toda mensagem que você envia precisa voltar antes de você saber que chegou.",
+  "Vamos cronometrar essa viagem.",
+]
+after = "Agora você distingue uma rede lenta de um servidor lento."
+
+[techniques.measure-rtt]
+name = "Medir a ida e volta"
+desc = "Tempo entre enviar um pedido e receber a resposta."
+
+[techniques.set-timeouts]
+name = "Definir um timeout"
+desc = "Desistir de esperar depois de um tempo conhecido, em unidade conhecida."
++++
+
+# O que é uma ida e volta
+
+- O tempo de ida e volta (RTT) vai do envio até a resposta.
+- Ele inclui os dois sentidos, não só um.
+
+## idea.md
+
+```md
+# Tempo de ida e volta
+
+Um pedido viaja até o servidor, e a resposta viaja de volta.
+O RTT é o tempo entre enviar e receber a resposta.
+```
+
+```notes
+3 = "Os dois sentidos contam."
+```
+
+```panel
+kind = "flow"
+title = "Uma ida e volta"
+steps = ["cliente envia", "servidor responde", "cliente recebe"]
+```
+
+## Rtt.java
+
+```java
+public class Rtt {
+    public static void main(String[] args) {
+        long enviadoEm = 100;
+        long respostaEm = 160;
+        System.out.println("rtt = " + (respostaEm - enviadoEm) + " ms");
+    }
+}
+```
+
+```output
+rtt = 60 ms
+```
+
+```notes
+5 = "Hora da resposta menos hora do envio."
+```
+
+## trap.java
+
+{{quiz:c1-trap-1}}
+
+# Extra: quando a viagem demora demais
+
+- Um timeout transforma uma resposta lenta em um erro claro.
+
+## incident-slow-login.log
+
+{{quiz:c2-incident-1}}
+````
+
+### Private half: `lambdaria-quiz/core/networking/01-round-trip-time/` (lives in lambdaria-quiz)
+
+> **This half lives in lambdaria-quiz.** It is shown here, with invented
+> text, only to document the format. Real assessment files never go into
+> this repository.
+
+`meta.toml`:
+
+```toml
+master = "round-trip-time"
+
+[[questions]]
+id = "c1-q1"
+chapter = 1
+type = "choice"
+answer = 1
+tag = "neutral"
+
+[[questions]]
+id = "c1-q2"
+chapter = 1
+type = "bug"
+line = 4
+lang = "java"
+tag = "java"
+nature = "practice"
+
+[[questions]]
+id = "c1-q3"
+chapter = 1
+type = "complete"
+answer = 0
+lang = "java"
+tag = "java"
+
+[[questions]]
+id = "c2-q1"
+chapter = 2
+type = "choice"
+answer = 2
+tag = "neutral"
+
+[[traps]]
+slot = "c1-trap-1"
+line = 3
+nature = "practice"
+
+[[incidents]]
+slot = "c2-incident-1"
+answer = 0
+```
+
+`en.toml`:
+
+```toml
+[questions.c1-q1]
+q = "What does a round-trip time measure?"
+options = [
+  "Only the time from client to server",
+  "The time from sending a request to receiving its reply",
+  "The time the server spends on the request",
+]
+why = "The round trip covers both directions, from send to reply."
+
+[questions.c1-q2]
+q = "Which line makes this RTT negative?"
+code = """
+public class Bad {
+    public static void main(String[] args) {
+        long sentAt = 100, replyAt = 160;
+        System.out.println(sentAt - replyAt);
+    }
+}
+"""
+why = "Line 4 subtracts in the wrong order; the RTT is reply time minus send time."
+
+[questions.c1-q3]
+q = "Complete the line so it prints the RTT."
+code = """
+long rtt = replyAt ____ sentAt;
+"""
+options = ["-", "+", "*"]
+why = "The RTT is reply time minus send time."
+
+[questions.c2-q1]
+q = "What does a timeout give you?"
+options = [
+  "A faster network",
+  "A longer reply",
+  "A clear error instead of waiting forever",
+]
+why = "It caps the wait and reports it."
+
+[traps.c1-trap-1]
+code = """
+public class Wait {
+    public static void main(String[] args) {
+        int timeoutMs = 3;
+        System.out.println("waiting " + timeoutMs + " ms");
+    }
+}
+"""
+hint = "Three of what?"
+why = "The author meant three seconds, but the variable is in milliseconds."
+
+[incidents.c2-incident-1]
+log = """
+10:00:01 login request sent
+10:00:31 login request still waiting
+10:00:31 user gave up
+"""
+notes = { 2 = "Thirty seconds and no reply." }
+q = "What would have turned this into a clear error?"
+options = ["A timeout", "A bigger log", "A second login button"]
+hint = "Look at how long it waited."
+why = "With a timeout the client stops after a known time and says so."
+```
+
+`pt.toml` has the same tables, keys, option counts and code line counts,
+with Portuguese text.
+
+### Private half: a boss (lives in lambdaria-quiz)
+
+`bosses/lag-wraith/meta.toml`:
+
+```toml
+id = "lag-wraith"
+island = "core/networking"
+requires = ["round-trip-time"]
+
+[[attacks]]
+id = "endless-spinner"
+format = "ticket"
+right = "set-timeouts"
+
+[[phase2]]
+id = "p2-1"
+type = "choice"
+answer = 0
+tag = "neutral"
+```
+
+`bosses/lag-wraith/en.toml`:
+
+```toml
+name = "The Lag Wraith"
+
+[lines]
+start = "Wait for me. Forever."
+phase2 = "You cut me short? Then answer this."
+defeat = "Three seconds... was all I had."
+victory = "Still waiting? Good."
+locked = "Learn to time a round trip first."
+
+[attacks.endless-spinner]
+name = "Endless Spinner"
+title = "Support · checkout page spins forever"
+text = "TICKET-1 · The checkout page spins for minutes when the payment service is slow."
+why = "Without a timeout the page waits forever; set one and show an error."
+
+[phase2.p2-1]
+q = "Which part of the RTT does a slow server add to?"
+options = ["The wait for the reply", "The DNS lookup", "Neither"]
+why = "The server's work happens between the request arriving and the reply leaving."
+```
+
+## Atlas field mapping
+
+Every field of the Atlas survey (C0 plan, "What the Atlas holds") and its
+destination. **Public** means `content/`; **private** means `lambdaria-quiz`;
+**dropped** fields are not converted, with the reason. The converter (Task 6)
+fails on any field not in this table. Where an Atlas value is bilingual
+(`{ en, pt }`, as in Career), each language goes to its own language file.
+
+### Chapter masters: `capitulos/<master-id>.js` (and `porto/internet-capitulos.js`)
+
+| Atlas field | Destination | Where |
+|---|---|---|
+| `nome` | public | `<lang>.md` front matter `npc` |
+| `titulo` | public | `<lang>.md` front matter `title` |
+| `pagina` | public | `meta.toml` `atlas_page` |
+| `npc.ola[]` | public | `<lang>.md` front matter `hello` |
+| `npc.depois` | public | `<lang>.md` front matter `after` |
+| `tecnicas[]` | public | `meta.toml` `techniques` (English ids via `atlas-ids.toml`) |
+| `capitulos[]` | public + private | one `[[chapters]]` entry and one `#` section per chapter; its questions go private |
+| (master id, the file name) | public | `meta.toml` `atlas_id`; the English id becomes `id` and the folder name |
+
+### Chapters: `capitulos[]`
+
+| Atlas field | Destination | Where |
+|---|---|---|
+| `titulo` | public | the chapter's `#` heading |
+| `resumo[]` | public | bullet list under the `#` heading |
+| `extra` | public | `meta.toml` `chapters.extra` (absent means `false`) |
+| `arquivos[]` | public + private | one `[[chapters.files]]` entry and one `##` section per file; trap and incident contents go private |
+| `perguntas[]` | private | quiz `meta.toml` `[[questions]]` plus `[questions.<id>]` in each language file |
+| (position in `capitulos[]`) | public | `meta.toml` `chapters.index` |
+
+### IDE files: `arquivos[]`, every role
+
+| Atlas field | Destination | Where |
+|---|---|---|
+| `papel` | public | `meta.toml` `files.role`: `ideia` → `idea`, `exemplo` → `example`, `armadilha` → `trap`, `incidente` → `incident` |
+| `nome` (not in the survey) | public | `meta.toml` `files.name` and the `##` heading |
+| `tipo` (not in the survey) | public | `meta.toml` `files.lang` and the content block's info string |
+| `lado[]` on `ideia` and `exemplo` | public | `panel` blocks in the file's `##` section |
+| `lado[]` on `armadilha` and `incidente` (not in the survey) | private | `panels` of the trap or incident in the quiz language files; a panel next to a trap could give it away |
+
+### `papel: ideia`
+
+| Atlas field | Destination | Where |
+|---|---|---|
+| `linhas` | public | the fenced `md` (or `log`) content block, one line per entry |
+| `notas` | public | `notes` block, same line numbers |
+| `lado` | public | `panel` blocks |
+
+### `papel: exemplo`
+
+| Atlas field | Destination | Where |
+|---|---|---|
+| `codigo` | public | the fenced code block (`java`, ...) in each language file |
+| `comando` | public | `meta.toml` `files.command` |
+| `saida` | public | `output` block; EN outputs are re-run, never translated |
+| `notas` | public | `notes` block, same line numbers |
+| `deps` | public | `meta.toml` `files.deps` |
+
+### `papel: armadilha` (trap)
+
+| Atlas field | Destination | Where |
+|---|---|---|
+| `codigo` | private | `[traps.<slot>]` `code`; the lesson gets only `{{quiz:<slot>}}` |
+| `bug` | private | quiz `meta.toml` `[[traps]]` `line` |
+| `dica` | private | `[traps.<slot>]` `hint` |
+| `porque` | private | `[traps.<slot>]` `why` |
+| `natureza` | private | quiz `meta.toml` `[[traps]]` `nature` (`pratica` → `practice`, `seguranca` → `security`) |
+
+### `papel: incidente`
+
+| Atlas field | Destination | Where |
+|---|---|---|
+| `linhas` | private | `[incidents.<slot>]` `log`; the lesson gets only `{{quiz:<slot>}}` |
+| `pergunta.q` | private | `[incidents.<slot>]` `q` |
+| `pergunta.o` | private | `[incidents.<slot>]` `options` |
+| `pergunta.a` | private | quiz `meta.toml` `[[incidents]]` `answer` |
+| `pergunta.dica` | private | `[incidents.<slot>]` `hint` |
+| `pergunta.why` | private | `[incidents.<slot>]` `why` |
+| `notas` (not in the survey) | private | `[incidents.<slot>]` `notes`; notes on the log explain the incident |
+
+### Chapter questions: `perguntas[]`
+
+| Atlas field | Destination | Where |
+|---|---|---|
+| `tipo` | private | quiz `meta.toml` `questions.type`: `escolha` → `choice`, `bug` → `bug`, `completar` → `complete` |
+| `escolha`: `q` | private | `[questions.<id>]` `q` |
+| `escolha`: `o` | private | `[questions.<id>]` `options` |
+| `escolha`: `a` | private | quiz `meta.toml` `questions.answer` |
+| `escolha`: `why` | private | `[questions.<id>]` `why` |
+| `bug`: `codigo` | private | `[questions.<id>]` `code` |
+| `bug`: `linha` | private | quiz `meta.toml` `questions.line` |
+| `bug`: `why` | private | `[questions.<id>]` `why` |
+| `bug`: `q` (not in the survey) | private | `[questions.<id>]` `q` |
+| `completar`: `codigo` | private | `[questions.<id>]` `code` |
+| `completar`: `o` | private | `[questions.<id>]` `options` |
+| `completar`: `a` | private | quiz `meta.toml` `questions.answer` |
+| `completar`: `why` | private | `[questions.<id>]` `why` |
+| `completar`: `q` (not in the survey) | private | `[questions.<id>]` `q` |
+| `lang` (not in the survey) | private | quiz `meta.toml` `questions.lang` |
+| `natureza` (not in the survey) | private | quiz `meta.toml` `questions.nature` |
+| (position in `perguntas[]`) | private | `questions.id` = `c<chapter>-q<n>` |
+| (none: new) | private | `questions.tag`: `java` if the question has code, else `neutral`; reviewed in Task 8 |
+
+### Side panels: `lado[]` fields (not in the survey)
+
+| Atlas field | Destination | Where |
+|---|---|---|
+| `tipo` | same half as the panel | `kind`: `texto` → `text`, `lista` → `list`, `fluxo` → `flow`, `tabela` → `table`, `barras` → `bars` |
+| `titulo` | same half | `title` |
+| `legenda` | same half | `caption` |
+| `linhas` (`texto`) | same half | `lines` |
+| `itens` (`lista`) | same half | `items` |
+| `passos` (`fluxo`) | same half | `steps` |
+| `cab` (`tabela`) | same half | `header` |
+| `linhas` (`tabela`) | same half | `rows` |
+| `unidade` (`barras`) | same half | `unit` |
+| `empilhar` (`barras`) | same half | `stacked` |
+| `itens[].rotulo`, `valor`, `cor`, `texto` (`barras`) | same half | `items[].label`, `value`, `color`, `text` |
+
+### Techniques: `mestres-*.js`
+
+| Atlas field | Destination | Where |
+|---|---|---|
+| `tecnicas` id | public | `meta.toml` `techniques` of the master that lists it (English id, `atlas-ids.toml`) |
+| `tecnicas.<id>.nome` | public | `<lang>.md` front matter `[techniques.<id>]` `name` |
+| `tecnicas.<id>.desc` | public | `<lang>.md` front matter `[techniques.<id>]` `desc` |
+| `mestres` (the old one-lesson masters) | dropped | replaced by the chapter version in `capitulos/` (survey) |
+
+### Region map: `mapa.js`
+
+| Atlas field | Destination | Where |
+|---|---|---|
+| `id` | public | `island.toml` `atlas_regions` |
+| the map (`mapa`, `legenda`, `inicio`) | dropped | Lambdaria draws its own isometric maps (spec 11, ADR 018) |
+| NPC positions (`npcs[].x`, `y`, `dir`) | dropped | same reason: the maps are redrawn |
+| `npcs[].look` of a master NPC | public | master `meta.toml` `[npc_look]` |
+| `npcs[].id` of a master NPC | used, not stored | links the look to its master |
+| other NPCs and signs (`npcs[]` with `tipo` `npc` or `placa`: `nome`, `falas`, `texto`) | dropped | island scenery and side characters come with Lambdaria's own maps; not part of the survey's content |
+| boss list `chefes[].id` | public + private | `island.toml` `bosses` (id only) and `bosses/<id>/meta.toml` `atlas_id` |
+| `chefes[].requer` | private | boss `meta.toml` `requires` (English master ids) |
+| `chefes[].nome` | private | boss `<lang>.toml` `name` |
+| `chefes[].falas` (`inicio`, `fase2`, `derrota`, `vitoria`, `bloqueio`) | private | boss `<lang>.toml` `[lines]` `start`, `phase2`, `defeat`, `victory`, `locked` |
+| `chefes[].tipo`, `x`, `y` | dropped | map placement; the maps are redrawn |
+| `chefes[].sprite` | dropped | bosses are redrawn in Lambdaria's style (spec 11) |
+| `nome` (region name) | dropped | Lambdaria islands are not one-to-one with regions; their names follow spec 7.1 and 7.2 |
+| `idioma` | used, not stored | tells the converter the source is bilingual (Career) |
+| `insignia`, `paleta`, `temaIDE`, `musica` | dropped | rewards and visuals are Lambdaria's own (spec 11) |
+| `intro` | dropped | island intros are written for Lambdaria's islands, which merge regions |
+
+### Bosses: `chefe*.js`
+
+| Atlas field | Destination | Where |
+|---|---|---|
+| `chefes.<id>` | private | `bosses/<english-id>/`, with `atlas_id` |
+| `ataques[].id` | private | boss `meta.toml` `attacks.id` |
+| `ataques[].certo` | private | boss `meta.toml` `attacks.right` (English technique id) |
+| `ataques[].formato` | private | boss `meta.toml` `attacks.format` |
+| `ataques[].nome` | private | boss `<lang>.toml` `[attacks.<id>]` `name` |
+| `ataques[].titulo` | private | `[attacks.<id>]` `title` |
+| `ataques[].texto` | private | `[attacks.<id>]` `text` |
+| `ataques[].why` | private | `[attacks.<id>]` `why` |
+| `fase2[].tipo` | private | boss `meta.toml` `phase2.type`: `escolha` → `choice`, `bug` → `bug`, `codigo` → `choice` (a choice question that shows code) |
+| `fase2[].q`, `o`, `codigo`, `why` | private | boss `<lang>.toml` `[phase2.<id>]` `q`, `options`, `code`, `why` |
+| `fase2[].a`, `linha`, `lang`, `natureza` | private | boss `meta.toml` `phase2.answer`, `line`, `lang`, `nature` |
+| `falas` (`fase2`, `derrota`) | private | boss `<lang>.toml` `[lines]`; they override the same lines from `mapa.js`, as the Atlas `tools/montar.js` does |
+
+### World order: `atlas/assets/rpg/mundo.js`
+
+| Atlas field | Destination | Where |
+|---|---|---|
+| region `mestres[]` (master order) | public | master `meta.toml` `order` and the `NN-` folder prefix |
+| region `ordem` | public | `island.toml` `order`, in the Atlas order (owner decision 3) |
+| region `id` | public | `island.toml` `atlas_regions` |
+| `nome`, `cor`, `pos`, `pronta`, `abre` | dropped | world map and unlocking are Lambdaria's own (spec 6.1 and 6.6) |
+
+### Files that are not content
+
+Not read by the exporter: `backup-*` folders, `revisao-*.md` (editor notes),
+`lote*`, `regressao-*.txt`, `fintech/final.js` (a generated bundle) and
+`fintech/provisorio-v1port.js` (an obsolete port).
