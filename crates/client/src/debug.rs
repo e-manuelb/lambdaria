@@ -37,9 +37,10 @@
 //!   or `report=player` (Gabi) the report dialog, `muted=<name>` and
 //!   `blocked=<name>` act as if the server had confirmed a mute or block,
 //!   `toast=muted|unmuted|blocked|unblocked|visit|reported|failed` shows
-//!   that notice (for a minute) and `chat=closed` collapses the chat
-//!   first (`menu=` opens it, on a phone too). Client-side only: the server never hears of these guests, so
-//!   acting on them goes nowhere.
+//!   that notice (for a minute), `longname` names a 16-character player
+//!   in it, and `chat=closed` collapses the chat first (`chat=open` and
+//!   `menu=` open it, on a phone too). Client-side only: the server never
+//!   hears of these guests, so acting on them goes nowhere.
 //!
 //! Player names are player data, not interface text, so the guests' names
 //! here need no translation keys. The sheet has no captions; the
@@ -662,7 +663,15 @@ pub struct Social {
     pub toast: Option<String>,
     /// Collapse the chat before the lines come (the unread counter).
     pub closed: bool,
+    /// `chat=open`: open the chat, on a phone too.
+    pub open: bool,
+    /// `longname`: the notices name a player with the longest name
+    /// allowed (16 characters), to check how they wrap.
+    pub long_name: bool,
 }
+
+/// A display name of `MAX_DISPLAY_NAME_CHARS` (16) characters.
+pub const LONG_NAME: &str = "Maximiliano Lobo";
 
 /// The first id of the `?social` guests, apart from `?demo`'s.
 const SOCIAL_FIRST_ID: u32 = 800_000;
@@ -688,6 +697,8 @@ impl Social {
             blocked: value("blocked"),
             toast: value("toast"),
             closed: value("chat").as_deref() == Some("closed"),
+            open: value("chat").as_deref() == Some("open"),
+            long_name: pairs.contains(&"longname"),
         })
     }
 

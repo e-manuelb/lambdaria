@@ -213,17 +213,22 @@
         pointer-events: none;
       }
       /* The notice of a refused door: 80 px above the bottom, over the
-         buttons, fading in and out (at once with reduced motion). */
+         buttons, fading in and out (at once with reduced motion). A long
+         text (a 16-character name) wraps into centered lines; `max-content`
+         keeps a short one on a single line, as wide as its text. */
       .toast {
         position: fixed;
         left: 50%;
         bottom: calc(80px + env(safe-area-inset-bottom, 0px));
         transform: translateX(-50%);
-        max-width: calc(100vw - 24px);
+        box-sizing: border-box;
+        width: max-content;
+        max-width: min(420px, calc(100vw - 24px));
         padding: 8px 14px;
         font: 600 13px/18px system-ui, -apple-system, "Segoe UI", sans-serif;
         text-align: center;
-        white-space: nowrap;
+        white-space: normal;
+        text-wrap: balance;
         color: #f4efe4;
         background: rgba(20, 16, 28, 0.78);
         border: 2px solid #3a3346;
@@ -238,6 +243,20 @@
       @media (prefers-reduced-motion: reduce) {
         .toast {
           transition: none;
+        }
+      }
+      /* Desktop with the chat open (`main.chat`): the notice is centered
+         in the space right of the panel (12 + 340 px, plus a 10 px gap),
+         so it never covers the chat. */
+      @media (min-width: 700px) {
+        main.chat .toast.safety {
+          left: calc(
+            (362px + env(safe-area-inset-left, 0px) + 100vw - 12px) / 2
+          );
+          max-width: min(
+            420px,
+            calc(100vw - 374px - env(safe-area-inset-left, 0px))
+          );
         }
       }
       /* M2 Task 15: the chat panel (reference chat-ui.html, the study

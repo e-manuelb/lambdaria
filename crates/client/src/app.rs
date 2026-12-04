@@ -365,7 +365,7 @@ pub fn App() -> impl IntoView {
         let step = move || {
             let players = players.clone();
             // The menu belongs to a line: the chat opens for it, on a phone too.
-            if social.closed || social.menu.is_some() {
+            if social.closed || social.open || social.menu.is_some() {
                 chat_log.update(|log| log.set_open(!social.closed));
             }
             for p in &players {
@@ -463,7 +463,14 @@ pub fn App() -> impl IntoView {
                         msg,
                     })));
                 }
-                let gabi = || "Gabi".to_string();
+                let gabi = || {
+                    let name = if social.long_name {
+                        crate::debug::LONG_NAME
+                    } else {
+                        "Gabi"
+                    };
+                    name.to_string()
+                };
                 let shown = match social.toast.as_deref() {
                     Some("muted") => Some(Toast::Muted(gabi())),
                     Some("visit") => Some(Toast::MutedVisit(gabi())),
@@ -736,11 +743,14 @@ pub fn App() -> impl IntoView {
     // The phone sheet's height for the CSS: the gesture buttons and the
     // door notice sit above it.
     // `front` while a screen covers the game; `sheet` with the phone's
-    // chat sheet open; `kb` while typing on a phone.
+    // chat sheet open; `kb` while typing on a phone; `chat` with the chat
+    // open (on a desktop, the notices move right of the panel).
     let main_class = move || {
         let l = layout.get();
+        let chat_open = screen.get() == Screen::Plaza && chat_log.with(ChatLog::is_open);
         let classes = [
             (screen.get() != Screen::Plaza, "front"),
+            (chat_open, "chat"),
             (l.sheet > 0.0, "sheet"),
             (l.typing, "kb"),
         ];

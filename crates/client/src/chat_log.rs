@@ -61,7 +61,10 @@ pub struct ChatLog {
     you: Option<PlayerId>,
     room: Option<RoomName>,
     open: bool,
-    unread: u32,
+    /// The key of the last line read: lines after it, while the panel is
+    /// collapsed, are new. The counter is worked out from the lines, so a
+    /// later `Hidden` takes that player's lines out of it too.
+    read_upto: u64,
     next_key: u64,
 }
 
@@ -82,7 +85,7 @@ impl ChatLog {
             ServerMsg::Welcome { you, room, players } => {
                 self.lines.clear();
                 self.hidden.clear();
-                self.unread = 0;
+                self.read_upto = self.next_key;
                 self.you = Some(*you);
                 self.room = Some(room.clone());
                 // Book ch. 13 (iterators): `map` turns each player into a
@@ -101,9 +104,6 @@ impl ChatLog {
                     return;
                 };
                 let mine = self.you == Some(*id);
-                if !self.open && !mine && !self.hidden.contains(id) {
-                    self.unread = self.unread.saturating_add(1);
-                }
                 let kind = LineKind::Said {
                     msg: *msg,
                     name,
@@ -131,6 +131,9 @@ impl ChatLog {
         while self.lines.len() > MAX_LINES {
             self.lines.pop_front();
         }
+        if self.open {
+            self.read_upto = self.next_key;
+        }
     }
 
     /// The lines to show, oldest first. Lines of a player you do not hear
@@ -150,7 +153,7 @@ impl ChatLog {
     pub fn set_open(&mut self, open: bool) {
         self.open = open;
         if open {
-            self.unread = 0;
+            self.read_upto = self.next_key;
         }
     }
 
@@ -159,8 +162,18 @@ impl ChatLog {
     }
 
     /// Lines from other players that came while the panel was collapsed.
+    /// Your own lines, "arrived" lines and lines of players you do not
+    /// hear are not counted.
     pub fn unread(&self) -> u32 {
-        self.unread
+        if self.open {
+            return 0;
+        }
+        let new = self
+            .lines()
+            .filter(|line| line.key > self.read_upto)
+            .filter(|line| matches!(line.kind, LineKind::Said { mine: false, .. }))
+            .count();
+        u32::try_from(new).unwrap_or(u32::MAX)
     }
 
     /// The kind of room, the plaza until the first `Welcome`.
@@ -549,6 +562,29 @@ mod tests {
         // Heard again: her lines come back.
         log.apply(&ServerMsg::Hidden { ids: vec![] });
         assert_eq!(texts(&log), ["Bia: antes", "Caio: oi", "Bia: depois"]);
+    }
+
+    /// Designer's review of PR #89: a mute that arrives while the chat is
+    /// collapsed takes that player's lines out of the unread counter too.
+    #[test]
+    fn hidden_after_lines_recounts_unread() {
+        let mut log = ChatLog::new(false);
+        log.apply(&welcome(RoomKind::Plaza));
+        log.apply(&ServerMsg::Joined {
+            player: player(4, "Gabi"),
+        });
+        log.apply(&said(2, 1, "oi"));
+        log.apply(&said(3, 2, "bora"));
+        log.apply(&said(4, 3, "eu também"));
+        log.apply(&said(3, 4, "alguém?"));
+        assert_eq!(log.unread(), 4);
+        log.apply(&ServerMsg::Hidden {
+            ids: vec![PlayerId(3)],
+        });
+        assert_eq!(log.unread(), 2, "Caio's two lines no longer count");
+        // Heard again: their lines are new again.
+        log.apply(&ServerMsg::Hidden { ids: vec![] });
+        assert_eq!(log.unread(), 4);
     }
 
     #[test]
