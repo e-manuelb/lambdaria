@@ -14,6 +14,12 @@
 //!   word, emoji ("❤️ ☀️") and your own. Otto speaks as a master (cream
 //!   bubble, gold outline), since no master stands in the plaza before
 //!   M3. Client-side only, like the guests.
+//! - `?typing`: `?demo`, with typing dots (M2 Task 16b): Bia and Gabi
+//!   type all the time, Kai's dots come for 5 s every 8 s (and go by
+//!   themselves), Malu types for 4.5 s and then says "pronto!" (her line
+//!   replaces the dots), and you show your own dots whenever you have no
+//!   line up. With `?bubbles` too (`?bubbles&typing`), the dots sit next
+//!   to the bubbles. Client-side only: the server sends nothing.
 //! - `?popSheet`: over the game, at 3×, a bubble's frame before it
 //!   appears, its pop frame (1 pixel larger on each side) and the frame
 //!   after, side by side.
@@ -37,6 +43,7 @@ use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement};
 use crate::render::cache::{FramePaint, SpriteCache};
 use crate::render::color::Rgba;
 use crate::render::sprite::{self, Arm, Facing, Pose, SpriteKey};
+use crate::typing::SEND_EVERY_MS;
 use crate::world::World;
 
 /// Which debug view the URL asks for.
@@ -70,8 +77,9 @@ impl Debug {
             .unwrap_or(0.0);
         Debug {
             sheet: has("sheet"),
-            demo: (has("demo") || has("bubbles")).then(|| Demo {
+            demo: (has("demo") || has("bubbles") || has("typing")).then(|| Demo {
                 talk: has("bubbles"),
+                typing: has("typing"),
                 ..Demo::default()
             }),
             door_delay_ms,
@@ -143,7 +151,26 @@ struct Demo {
     guests: Vec<(&'static str, PlayerId)>,
     /// The id of the next line, far above the server's.
     next_msg: i64,
+    /// `?typing`: whether guests type, and when each kind of typist acts
+    /// next.
+    typing: bool,
+    next_steady_ms: f64,
+    next_kai_ms: f64,
+    malu: Option<(MaluStep, f64)>,
 }
+
+/// What Malu does next in `?typing`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MaluStep {
+    Type,
+    TypeAgain,
+    Say,
+}
+
+/// The guests of `?typing` who type all the time.
+const STEADY_TYPISTS: [&str; 2] = ["Bia", "Gabi"];
+/// Kai types once every this long, so his dots go after 5 s.
+const KAI_EVERY_MS: f64 = 8_000.0;
 
 /// What the talkers of `?bubbles` say; `None` is you. Player chat is
 /// player data, not interface text, so it needs no translation keys.
@@ -339,19 +366,83 @@ impl Demo {
         self.next_dance_ms = now;
         self.next_talk_ms = now + 300.0;
         self.next_msg = 1 << 40;
+        self.next_steady_ms = now;
+        self.next_kai_ms = now;
+        self.malu = Some((MaluStep::Type, now));
         self.tick(world, now);
     }
 
+    /// The id of the guest called `name`, if they joined.
+    fn guest(&self, name: &str) -> Option<PlayerId> {
+        self.guests
+            .iter()
+            .find(|(n, _)| *n == name)
+            .map(|&(_, id)| id)
+    }
+
+    /// `?typing`: the typists send their `Typing`, as the server would
+    /// relay it.
+    fn tick_typing(&mut self, world: &mut World, now: f64) {
+        let typing = |world: &mut World, id: Option<PlayerId>| {
+            if let Some(player) = id {
+                world.apply(ServerMsg::Typing { player }, now);
+            }
+        };
+        if now >= self.next_steady_ms {
+            self.next_steady_ms = now + SEND_EVERY_MS;
+            for name in STEADY_TYPISTS {
+                typing(world, self.guest(name));
+            }
+            if let Some(you) = world.you()
+                && world.saying(you, now).is_none()
+            {
+                world.set_you_typing(true, now);
+            }
+        }
+        if now >= self.next_kai_ms {
+            self.next_kai_ms = now + KAI_EVERY_MS;
+            typing(world, self.guest("Kai"));
+        }
+        if let Some((step, at)) = self.malu
+            && now >= at
+        {
+            let malu = self.guest("Malu");
+            // Book ch. 6 (match): each step names the next one and when.
+            self.malu = Some(match step {
+                MaluStep::Type => {
+                    typing(world, malu);
+                    (MaluStep::TypeAgain, now + SEND_EVERY_MS)
+                }
+                MaluStep::TypeAgain => {
+                    typing(world, malu);
+                    (MaluStep::Say, now + 1_500.0)
+                }
+                MaluStep::Say => {
+                    if let Some(id) = malu {
+                        self.next_msg += 1;
+                        let said = ServerMsg::Said {
+                            id,
+                            msg: MessageId(self.next_msg),
+                            text: "pronto!".to_string(),
+                            at: 0,
+                        };
+                        world.apply(said, now);
+                    }
+                    (MaluStep::Type, now + TALK_EVERY_MS)
+                }
+            });
+        }
+    }
+
     fn tick(&mut self, world: &mut World, now: f64) {
+        if self.typing {
+            self.tick_typing(world, now);
+        }
         if self.talk && now >= self.next_talk_ms {
             self.next_talk_ms = now + TALK_EVERY_MS;
             for (who, text) in TALK {
                 let id = match who {
-                    Some(name) => self
-                        .guests
-                        .iter()
-                        .find(|(n, _)| *n == name)
-                        .map(|&(_, id)| id),
+                    Some(name) => self.guest(name),
                     None => world.you(),
                 };
                 let Some(id) = id else {

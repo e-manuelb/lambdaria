@@ -1,7 +1,8 @@
 //! The client's view of the room: who is here, where each player is at any
 //! moment, which way they face, what they do (walk, sit, wave, dance, blink),
-//! how faded in they are, and what each one just said (a speech bubble,
-//! unless you do not hear them: `ServerMsg::Hidden`).
+//! how faded in they are, what each one just said (a speech bubble,
+//! unless you do not hear them: `ServerMsg::Hidden`), and who is typing
+//! (three dots in a bubble, `ServerMsg::Typing`).
 //!
 //! The server is the judge: everything here comes from its messages. The
 //! client animates between the tiles the server sent; the one exception is
@@ -23,6 +24,7 @@ use lambdaria_shared::protocol::{
 use crate::input::{Prediction, Reconcile};
 use crate::render::bubble_layout::lifetime_ms;
 use crate::render::sprite::{self, Arm, Facing, Pose};
+use crate::typing::DOTS_MS;
 
 /// Walking speed: every walk moves at a constant 4 tiles per second, the
 /// same constant the server counts with.
@@ -468,6 +470,8 @@ pub struct World {
     // last listed them; asking whether one is in it is one lookup.
     /// The players you muted or blocked, or who blocked you.
     hidden: HashSet<PlayerId>,
+    /// Who is typing, and until when their dots last (ms).
+    typing: HashMap<PlayerId, f64>,
 }
 
 impl World {
@@ -487,6 +491,7 @@ impl World {
                 // A new room: no bubbles from the last one. The server
                 // sends this room's hidden list right after.
                 self.said.clear();
+                self.typing.clear();
                 self.hidden.clear();
                 // Book ch. 13 (iterators): each view becomes an `(id,
                 // player)` pair, and `collect` builds the map from them.
@@ -502,6 +507,7 @@ impl World {
             }
             ServerMsg::Left { id } => {
                 self.said.remove(&id);
+                self.typing.remove(&id);
                 if let Some(p) = self.players.get_mut(&id)
                     && !matches!(p.fade, Fade::Out { .. })
                 {
@@ -540,6 +546,8 @@ impl World {
             // you do not hear; the check here only covers a `Said` that
             // crossed a fresh `Hidden` on the way.
             ServerMsg::Said { id, msg, text, .. } => {
+                // The line replaces the dots: the text pops in.
+                self.typing.remove(&id);
                 if self.players.contains_key(&id) && !self.hidden.contains(&id) {
                     let until_ms = now_ms + lifetime_ms(&text);
                     let saying = Saying {
@@ -558,7 +566,11 @@ impl World {
                 self.hidden = ids.into_iter().collect();
                 let hidden = &self.hidden;
                 self.said.retain(|id, _| !hidden.contains(id));
+                self.typing.retain(|id, _| !hidden.contains(id));
             }
+            // Three dots over the typist, for `DOTS_MS` from the last
+            // `Typing`; as for `Said`, never for a player you do not hear.
+            ServerMsg::Typing { player } => self.start_typing(player, now_ms),
             // The chat's access and refusals are the chat panel's; dimmed
             // name pills come with M2 Task 17.
             ServerMsg::ChatAccess { .. } | ServerMsg::ChatRefused { .. } | ServerMsg::Reported => {}
@@ -664,6 +676,7 @@ impl World {
         // closure returns `true`.
         self.players.retain(|_, p| !p.gone(now_ms));
         self.said.retain(|_, s| s.until_ms > now_ms);
+        self.typing.retain(|_, &mut until| until > now_ms);
         let mut busy = false;
         for p in self.players.values_mut() {
             if p.walk.is_some() && !p.walking(now_ms) {
@@ -672,6 +685,37 @@ impl World {
             busy |= p.walking(now_ms) || p.fading(now_ms) || p.gesturing(now_ms).is_some();
         }
         busy
+    }
+
+    /// `id` is typing at `now_ms`: their dots last `DOTS_MS` from now.
+    fn start_typing(&mut self, id: PlayerId, now_ms: f64) {
+        if self.players.contains_key(&id) && !self.hidden.contains(&id) {
+            self.typing.insert(id, now_ms + DOTS_MS);
+        }
+    }
+
+    /// Your own dots, shown at once while you type (the server sends your
+    /// `Typing` to the others only): on when a `ChatTyping` goes out, off
+    /// when you send the line or clear the field.
+    pub fn set_you_typing(&mut self, on: bool, now_ms: f64) {
+        let Some(you) = self.you else {
+            return;
+        };
+        if on {
+            self.start_typing(you, now_ms);
+        } else {
+            self.typing.remove(&you);
+        }
+    }
+
+    /// Whether `id` shows typing dots at `now_ms`.
+    pub fn typing(&self, id: PlayerId, now_ms: f64) -> bool {
+        self.typing.get(&id).is_some_and(|&until| now_ms < until)
+    }
+
+    /// Whether `id`'s dots are still kept (drawn or not).
+    pub fn types(&self, id: PlayerId) -> bool {
+        self.typing.contains_key(&id)
     }
 
     /// The line `id` is saying at `now_ms`, while its bubble lasts.
@@ -684,9 +728,9 @@ impl World {
         self.said.values().any(|s| s.msg == msg)
     }
 
-    /// Whether anyone has a bubble up.
+    /// Whether anyone has a bubble up, with a line or typing dots.
     pub fn anyone_saying(&self) -> bool {
-        !self.said.is_empty()
+        !self.said.is_empty() || !self.typing.is_empty()
     }
 
     /// One player, for the tests.
@@ -1484,5 +1528,78 @@ mod tests {
         // Leaving takes the bubble along.
         w.apply(ServerMsg::Left { id: BIA }, 600.0);
         assert!(w.saying(BIA, 600.0).is_none());
+    }
+
+    fn typing(id: PlayerId) -> ServerMsg {
+        ServerMsg::Typing { player: id }
+    }
+
+    #[test]
+    fn dots_expire_after_5s() {
+        let mut w = room();
+        w.apply(typing(ANA), 1000.0);
+        assert!(w.typing(ANA, 1000.0));
+        assert!(w.anyone_saying());
+        assert!(w.typing(ANA, 5999.0));
+        assert!(!w.typing(ANA, 6000.0), "5 s without a new Typing");
+        // A new `Typing` (sent every 3 s while typing) keeps them up.
+        w.apply(typing(ANA), 4000.0);
+        assert!(w.typing(ANA, 8999.0));
+        assert!(!w.typing(ANA, 9000.0));
+        w.tick(9000.0);
+        assert!(!w.anyone_saying());
+        // Nobody else types.
+        assert!(!w.typing(PlayerId(99), 1000.0));
+    }
+
+    #[test]
+    fn message_replaces_dots() {
+        let mut w = room();
+        w.apply(
+            ServerMsg::Joined {
+                player: view(BIA, tile(12, 10)),
+            },
+            0.0,
+        );
+        w.apply(typing(BIA), 1000.0);
+        w.apply(said(BIA, 1, "oi!"), 2000.0);
+        assert!(!w.typing(BIA, 2000.0), "the dots go");
+        assert_eq!(&*w.saying(BIA, 2000.0).unwrap().text, "oi!");
+        // Your own dots (you are Ana) work the same way, and stop when
+        // you clear the field.
+        w.set_you_typing(true, 3000.0);
+        assert!(w.typing(ANA, 3000.0));
+        w.set_you_typing(false, 3100.0);
+        assert!(!w.typing(ANA, 3100.0));
+        w.set_you_typing(true, 3200.0);
+        w.apply(said(ANA, 2, "tchau"), 3300.0);
+        assert!(!w.typing(ANA, 3300.0));
+        // Leaving takes the dots along.
+        w.apply(typing(BIA), 4000.0);
+        w.apply(ServerMsg::Left { id: BIA }, 4100.0);
+        assert!(!w.typing(BIA, 4100.0));
+    }
+
+    #[test]
+    fn hidden_player_shows_no_dots() {
+        let mut w = room();
+        w.apply(
+            ServerMsg::Joined {
+                player: view(BIA, tile(12, 10)),
+            },
+            0.0,
+        );
+        w.apply(typing(BIA), 100.0);
+        assert!(w.typing(BIA, 100.0));
+        // Muted (or blocked): her dots go at once...
+        w.apply(ServerMsg::Hidden { ids: vec![BIA] }, 200.0);
+        assert!(!w.typing(BIA, 200.0));
+        // ...and a `Typing` that crossed the `Hidden` shows none.
+        w.apply(typing(BIA), 300.0);
+        assert!(!w.typing(BIA, 300.0));
+        // Unmuted: her next `Typing` shows again.
+        w.apply(ServerMsg::Hidden { ids: vec![] }, 400.0);
+        w.apply(typing(BIA), 500.0);
+        assert!(w.typing(BIA, 500.0));
     }
 }

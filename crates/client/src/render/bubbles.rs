@@ -8,13 +8,17 @@
 //! stepped corners, a 1-pixel outline, a soft shadow 1 pixel right and 2
 //! down, and a 3-row tail. A new bubble "pops": its first frame is drawn
 //! 1 pixel larger on each side.
+//!
+//! While a player types, their bubble holds three bouncing dots instead
+//! of a line (M2 Task 16b): the same body, with the dots drawn each frame
+//! over it.
 
 use std::collections::HashMap;
 
-use lambdaria_shared::protocol::MessageId;
+use lambdaria_shared::protocol::{MessageId, PlayerId};
 use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement};
 
-use super::bubble_layout::{self, Colors, LINE_H, PAD_X, PAD_Y, SHADOW};
+use super::bubble_layout::{self, Colors, DOTS, LINE_H, PAD_X, PAD_Y, SHADOW};
 use super::cache::offscreen;
 use super::iso::Rect;
 
@@ -42,32 +46,51 @@ struct Bubble {
     shown: bool,
 }
 
-/// The bubbles of the messages on screen, by message.
+/// What a bubble holds: a message's line, or a player's typing dots.
+// Book ch. 6 (enums): two kinds of bubble, each with the id that names
+// it; deriving `Hash` and `Eq` lets the enum be part of a map key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Content {
+    Said(MessageId),
+    Typing(PlayerId),
+}
+
+/// A bubble's key: what it holds, and the widest it may be.
+pub type Key = (Content, i32);
+
+/// The bubbles on screen, by what they hold.
 // Book ch. 8 (HashMap): one lookup per bubble per frame; the key holds the
 // widest line too, so a phone turned to a desktop wraps the text again.
 #[derive(Default)]
 pub struct Bubbles {
-    by_msg: HashMap<(MessageId, i32), Bubble>,
+    by_msg: HashMap<Key, Bubble>,
 }
 
 impl Bubbles {
-    /// The size of message `msg`'s bubble, at most `max_w` pixels wide,
-    /// measured with `ctx` (its font set to `BUBBLE_FONT`) the first time.
+    /// The size of the bubble `key` (a message's `text`, at most `key.1`
+    /// pixels wide, or typing dots), measured with `ctx` (its font set to
+    /// `BUBBLE_FONT`) the first time.
     pub fn size(
         &mut self,
         ctx: &CanvasRenderingContext2d,
-        msg: MessageId,
+        key: Key,
         text: &str,
-        max_w: i32,
         colors: Colors,
     ) -> (i32, i32) {
         // Book ch. 8 (the entry API): measure only on the first frame of a
         // message; later frames find it in the map.
-        let bubble = self.by_msg.entry((msg, max_w)).or_insert_with(|| {
-            let measure = |s: &str| ctx.measure_text(s).map_or(0.0, |m| m.width()).ceil() as i32;
-            let lines = bubble_layout::wrap(text, max_w - 2 * PAD_X, measure);
-            let widest = lines.iter().map(|l| measure(l)).max().unwrap_or(0);
-            let (w, h) = bubble_layout::size(widest, lines.len());
+        let bubble = self.by_msg.entry(key).or_insert_with(|| {
+            let (lines, (w, h)) = match key.0 {
+                Content::Typing(_) => (Vec::new(), bubble_layout::typing_size()),
+                Content::Said(_) => {
+                    let measure =
+                        |s: &str| ctx.measure_text(s).map_or(0.0, |m| m.width()).ceil() as i32;
+                    let lines = bubble_layout::wrap(text, key.1 - 2 * PAD_X, measure);
+                    let widest = lines.iter().map(|l| measure(l)).max().unwrap_or(0);
+                    let size = bubble_layout::size(widest, lines.len());
+                    (lines, size)
+                }
+            };
             Bubble {
                 lines,
                 w,
@@ -82,24 +105,25 @@ impl Bubbles {
 
     /// Whether the bubble of `key` was drawn already: it then keeps its
     /// turn over the bubbles still waiting for room.
-    pub fn shown(&self, key: (MessageId, i32)) -> bool {
+    pub fn shown(&self, key: Key) -> bool {
         self.by_msg.get(&key).is_some_and(|b| b.shown)
     }
 
-    /// Forgets the bubbles of messages `keep` says no to.
-    pub fn retain(&mut self, keep: impl Fn(MessageId) -> bool) {
-        self.by_msg.retain(|&(msg, _), _| keep(msg));
+    /// Forgets the bubbles `keep` says no to.
+    pub fn retain(&mut self, keep: impl Fn(Content) -> bool) {
+        self.by_msg.retain(|&(content, _), _| keep(content));
     }
 
-    /// Draws message `msg`'s bubble at `rect`, with its tail (and its stem,
-    /// if `lift > 0`) down to `tail`, pointing at `anchor_x`. `ctx` draws
-    /// in CSS pixels; `alpha` is the speaker's fade times the bubble's.
-    /// `pop` lets a new bubble pop.
+    /// Draws the bubble `key` at `rect`, with its tail (and its stem, if
+    /// `lift > 0`) down to `tail`, pointing at `anchor_x`. `ctx` draws in
+    /// CSS pixels; `alpha` is the speaker's fade times the bubble's. `pop`
+    /// lets a new bubble pop. Typing dots are drawn over it by
+    /// [`draw_dots`].
     #[allow(clippy::too_many_arguments)]
     pub fn draw(
         &mut self,
         ctx: &CanvasRenderingContext2d,
-        key: (MessageId, i32),
+        key: Key,
         placed: (Rect, Rect, i32),
         anchor_x: i32,
         dpr: f64,
@@ -174,13 +198,13 @@ impl Bubbles {
 pub fn draw_pop_sheet(ctx: &CanvasRenderingContext2d, view_w: i32) {
     const SCALE: i32 = 3;
     let colors = bubble_layout::colors(bubble_layout::Speaker::Player);
-    let key = (MessageId(-1), bubble_layout::MAX_W);
+    let key = (Content::Said(MessageId(-1)), bubble_layout::MAX_W);
     let mut sheet = Bubbles::default();
     let Some((_, measure)) = offscreen(1, 1) else {
         return;
     };
     measure.set_font(BUBBLE_FONT);
-    let (w, h) = sheet.size(&measure, key.0, "oi, gente!", key.1, colors);
+    let (w, h) = sheet.size(&measure, key, "oi, gente!", colors);
     // Each cell: the bubble and its tail, with room for the pop frame
     // and the shadow.
     let (cell_w, cell_h) = (w + 8, h + 12);
@@ -218,6 +242,16 @@ pub fn draw_pop_sheet(ctx: &CanvasRenderingContext2d, view_w: i32) {
         sw.into(),
         sh.into(),
     );
+}
+
+/// The three typing dots of a bubble at `rect`, at `now_ms`
+/// (`bubble_layout::dots`), in the dots' grey. Drawn each frame, since
+/// they move; `still` for reduced motion.
+pub fn draw_dots(ctx: &CanvasRenderingContext2d, rect: Rect, now_ms: f64, still: bool) {
+    ctx.set_fill_style_str(DOTS.css_hex().as_str());
+    for d in bubble_layout::dots(rect, now_ms, still) {
+        ctx.fill_rect(d.x.into(), d.y.into(), d.w.into(), d.h.into());
+    }
 }
 
 /// How opaque a bubble is `left_ms` before it ends: fully, until its last

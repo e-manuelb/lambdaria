@@ -76,6 +76,11 @@ pub enum Command {
         text: String,
         at: u64,
     },
+    /// The member `id` is typing (the typing indicator). Relayed like a
+    /// `Say`, but never back to the typist, and never stored.
+    Typing {
+        id: PlayerId,
+    },
     /// Who the member `id` is, for a mute or a block the connection is
     /// about to apply (ADR 027). `None` for an id not in this room.
     Identify {
@@ -313,6 +318,10 @@ impl Room {
             // nobody outside hears it.
             Command::Say { id, msg, text, at } => {
                 self.broadcast_from(id, ServerMsg::Said { id, msg, text, at });
+            }
+            // The same filter as `Said`; the typist knows they type.
+            Command::Typing { id } => {
+                self.relay_from(id, ServerMsg::Typing { player: id }, false);
             }
             Command::Identify { id, reply } => {
                 // Dropped answer: the connection is gone, nothing to do.
@@ -622,6 +631,12 @@ impl Room {
     /// them (ADR 027): a member who muted or blocked the sender, or was
     /// blocked by them, gets nothing. Unknown senders send nothing.
     fn broadcast_from(&mut self, from: PlayerId, msg: ServerMsg) {
+        self.relay_from(from, msg, true);
+    }
+
+    /// [`Room::broadcast_from`], with the sender among the receivers only
+    /// when `to_sender` is true.
+    fn relay_from(&mut self, from: PlayerId, msg: ServerMsg, to_sender: bool) {
         let Some(sender) = self.members.get(&from) else {
             return;
         };
@@ -629,7 +644,8 @@ impl Room {
         let mut slow = Vec::new();
         // Book ch. 13 (iterators): `filter` skips the members who do not
         // hear the sender before anything is queued for them.
-        for member in self.members.values().filter(|m| !m.hides.contains(&who)) {
+        let hears = |m: &&Member| !m.hides.contains(&who) && (to_sender || m.view.id != from);
+        for member in self.members.values().filter(hears) {
             if too_slow(member, msg.clone()) {
                 slow.push(member.view.id);
             }
@@ -1297,6 +1313,7 @@ mod tests {
             text: "boo".to_string(),
             at: 0,
         });
+        room.handle(Command::Typing { id: ghost });
         let (reply, mut answer) = oneshot::channel();
         room.handle(Command::UseDoor { id: ghost, reply });
         assert!(answer.try_recv().is_err(), "no exit for a ghost");
@@ -1334,9 +1351,10 @@ mod tests {
             text: "oi".to_string(),
             at: 0,
         });
+        room.handle(Command::Typing { id });
         assert!(drain(&mut muter).is_empty());
-        assert_eq!(drain(&mut sender).len(), 2, "the sender gets its own");
-        assert_eq!(drain(&mut other).len(), 2);
+        assert_eq!(drain(&mut sender).len(), 2, "its own, but not its typing");
+        assert_eq!(drain(&mut other).len(), 3);
     }
 
     /// On a map without a spawn (board row 69), a guest with no tile to

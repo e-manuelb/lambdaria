@@ -14,6 +14,7 @@ mod input;
 mod net;
 mod render;
 mod scene;
+mod typing;
 mod ui;
 mod world;
 

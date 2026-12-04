@@ -372,6 +372,8 @@ enum Request {
     Door,
     /// A mute or block, which may need the database (ADR 027).
     Hide(Change, PlayerId),
+    /// The typing indicator: relayed, never stored.
+    Typing,
     /// A report, stored with its context (ADR 027).
     Report {
         id: PlayerId,
@@ -551,6 +553,10 @@ impl Session {
                 (Request::Room(Command::Gesture { id, gesture }), true)
             }
             Ok(ClientMsg::Say { text }) => return self.on_say(&text).await,
+            // Typing counts as a move for the rate limit, so a client that
+            // floods it is dropped and then closed with 1008 like any
+            // other flood.
+            Ok(ClientMsg::ChatTyping) => (Request::Typing, false),
             // Mutes and blocks count as moves for the rate limit.
             Ok(ClientMsg::Mute { id }) => (Request::Hide(Change::Mute, id), false),
             Ok(ClientMsg::Unmute { id }) => (Request::Hide(Change::Unmute, id), false),
@@ -604,6 +610,7 @@ impl Session {
             Request::Room(command) => self.member.send(command),
             Request::Door => self.member.use_door().await,
             Request::Hide(change, target) => self.on_hide(change, target).await,
+            Request::Typing => self.on_typing(),
             Request::Report {
                 id,
                 msg,
@@ -653,6 +660,16 @@ impl Session {
             }
             // Guests cannot write, so there is nothing to block (ADR 027).
             (Change::Block | Change::Unblock, ..) => {}
+        }
+    }
+
+    /// The player is typing: the room tells the others who hear them.
+    /// Only from a connection that may write now, so never from a guest
+    /// (nor from a new account still waiting); anything else is ignored
+    /// with no answer. Nothing is stored or logged: there is no text.
+    fn on_typing(&self) {
+        if self.chat.access(tokio::time::Instant::now()) == ChatAccess::Open {
+            self.member.send(Command::Typing { id: self.member.id });
         }
     }
 

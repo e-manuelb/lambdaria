@@ -15,7 +15,8 @@
 //!   Your own bubble goes first, always (board row 231). Then the bubbles
 //!   already on screen keep their turn, newest line first, so in a crowd
 //!   the oldest bubble of another player is the one that yields (row
-//!   238); then the queue, oldest line first.
+//!   238); then the queue, oldest line first. Typing dots come after the
+//!   lines.
 //! - A bubble with no spot counts as skipped ("dropped") only while the
 //!   chat is open, its line in sight there; with the chat closed it waits
 //!   ("queued").
@@ -79,6 +80,16 @@ pub enum Speaker {
     #[allow(dead_code)]
     Master,
 }
+
+/// The typing dots: three 3 × 3 squares 6 pixels apart, in this grey,
+/// each rising 1 pixel in turn for `DOT_STEP_MS` (style E of
+/// `speech-bubbles.html`).
+pub const DOTS: Rgba = Rgba::hex(0x6a6880);
+const DOT: i32 = 3;
+const DOT_GAP: i32 = 6;
+const DOT_STEP_MS: f64 = 140.0;
+/// The width the dots take inside a bubble, as text would.
+const DOTS_W: i32 = 18;
 
 /// The dark ink of the outline and the text.
 pub const INK: Rgba = Rgba::hex(0x1d1a24);
@@ -203,6 +214,32 @@ pub fn size(text_w: i32, lines: usize) -> (i32, i32) {
     )
 }
 
+/// The size of a bubble with typing dots: as one line of text, so the
+/// line pops in at the same height.
+pub fn typing_size() -> (i32, i32) {
+    size(DOTS_W, 1)
+}
+
+/// The three typing dots inside a bubble at `rect`, at `now_ms`: in its
+/// middle, the one whose turn it is 1 pixel higher. With reduced motion
+/// (`still`) they stay in line.
+pub fn dots(rect: Rect, now_ms: f64, still: bool) -> [Rect; 3] {
+    let mid = rect.x + rect.w / 2;
+    let cy = rect.y + rect.h / 2 - 1;
+    let turn = (now_ms / DOT_STEP_MS).floor() as i64 % 3;
+    // Book ch. 3 (arrays): `from_fn` builds the fixed-size array from its
+    // index, with no `Vec` and no allocation.
+    std::array::from_fn(|i| {
+        let up = i32::from(!still && turn == i as i64);
+        Rect {
+            x: mid - 7 + i as i32 * DOT_GAP,
+            y: cy - up,
+            w: DOT,
+            h: DOT,
+        }
+    })
+}
+
 /// Where the tail leaves a bubble at `rect` to point at `anchor_x`: right
 /// under it when it can, else as close as the flat bottom edge allows.
 pub fn tail_x(anchor_x: i32, rect: Rect) -> i32 {
@@ -235,6 +272,8 @@ pub struct Ask {
     pub shown: bool,
     /// Whether it is your own: first, always.
     pub own: bool,
+    /// Whether it shows typing dots, not a line: lines go first.
+    pub typing: bool,
     /// When its line arrived (any number that grows, such as the
     /// message's id): the queue serves the oldest first.
     pub seq: i64,
@@ -306,7 +345,7 @@ fn obstacles<'a>(
 
 /// Places the bubbles of `asks` that have a clean spot. The ones left
 /// out wait for a later frame: called every frame, this is the queue.
-/// Your own bubble goes first; then the bubbles
+/// Your own bubble goes first; then lines before dots; then the bubbles
 /// already on screen, newest line first (the oldest yields); then the
 /// queue, oldest line first; then front to back.
 pub fn layout(asks: &[Ask], scene: &Scene<'_>) -> Vec<Placed> {
@@ -319,6 +358,7 @@ pub fn layout(asks: &[Ask], scene: &Scene<'_>) -> Vec<Placed> {
         let queued = !a.shown;
         (
             !a.own,
+            a.typing,
             queued,
             // On screen: the newest first. Waiting: the oldest first.
             if queued { a.seq } else { -a.seq },
@@ -999,6 +1039,18 @@ mod tests {
         }
     }
 
+    /// Typing dots yield to lines, and a line yields to nothing but your
+    /// own bubble.
+    #[test]
+    fn typing_dots_yield_to_lines() {
+        let (pills, heads, mut asks, hud) = one_spot();
+        asks[0].typing = true;
+        asks[0].shown = true;
+        let s = scene(&pills, &heads, &hud, false);
+        let placed = layout(&asks, &s);
+        assert_eq!(placed.iter().map(|p| p.ask).collect::<Vec<_>>(), [1]);
+    }
+
     /// Board row 240: a 3-line bubble (200 × "a") pushed to the side by a
     /// neighbour keeps its tail on the flat part of its bottom edge, and a
     /// clear gap above the name pill, shadow included.
@@ -1058,6 +1110,38 @@ mod tests {
         let thin = Rect { w, ..r };
         assert_eq!(tail_x(0, thin), 100 + TAIL_INSET);
         assert_eq!(tail_x(1000, thin), 100 + TAIL_INSET);
+    }
+
+    #[test]
+    fn dots_bounce_in_turn() {
+        let (w, h) = typing_size();
+        assert_eq!((w, h), size(DOTS_W, 1));
+        let r = Rect {
+            x: 100,
+            y: 50,
+            w,
+            h,
+        };
+        let at = |t: f64| dots(r, t, false);
+        // Three 3 × 3 dots, 6 pixels apart, around the middle.
+        let d = at(0.0);
+        assert_eq!(d.map(|d| (d.w, d.h)), [(3, 3); 3]);
+        assert_eq!(d[1].x - d[0].x, 6);
+        assert_eq!(d[2].x - d[1].x, 6);
+        assert_eq!(d[0].x, 100 + w / 2 - 7);
+        // One up at a time, each for 140 ms, in turn.
+        let base = r.y + h / 2 - 1;
+        assert_eq!(d.map(|d| d.y), [base - 1, base, base]);
+        assert_eq!(at(140.0).map(|d| d.y), [base, base - 1, base]);
+        assert_eq!(at(419.0).map(|d| d.y), [base, base, base - 1]);
+        assert_eq!(at(420.0).map(|d| d.y), [base - 1, base, base]);
+        // Reduced motion: still, in line.
+        assert_eq!(dots(r, 140.0, true).map(|d| d.y), [base; 3]);
+        // Inside the bubble's fill.
+        for d in at(0.0) {
+            assert!(d.x > r.x + 1 && d.x + d.w < r.x + r.w - 1);
+            assert!(d.y > r.y + 1 && d.y + d.h < r.y + r.h - 1);
+        }
     }
 
     #[test]
