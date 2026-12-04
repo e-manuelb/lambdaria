@@ -132,7 +132,8 @@ Update the two secrets and re-run the latest deploy. Each deploy:
 3. only if Caddy accepts them, moves the files into place (`mv` on the same
    filesystem; the certificate and key move together as one directory, and
    the previous pair is put back if that fails), then runs
-   `docker compose up -d` and reloads Caddy. A reload keeps the running
+   `docker compose up -d server db caddy` and reloads Caddy (the backup
+   services start afterwards, see "Backups"). A reload keeps the running
    Caddy serving, so a certificate or `Caddyfile` change has no downtime.
    `up -d` recreates Caddy, with a short interruption, only when its service
    in `compose.yml` changes (a new image or mounts); that happened once, on
@@ -194,7 +195,7 @@ PostgreSQL runs next to the server in the same Compose stack (ADR 022).
   is generated on the VM and never leaves it: it is not a GitHub secret,
   and no one needs to know it.
 - **Data.** The volume `lambdaria_db_data` survives every deploy:
-  `docker compose up -d --remove-orphans` removes containers, never
+  `docker compose up -d --remove-orphans ...` removes containers, never
   volumes. Never run `docker compose down -v` or `docker volume rm` on the
   VM: that deletes the data.
 - **The two stay in step.** PostgreSQL reads `POSTGRES_PASSWORD` only on its
@@ -237,7 +238,14 @@ The `backup` service in `deploy/staging/compose.yml` runs
 - **Image:** the database's own `postgres` image (same digest, so `pg_dump`
   has exactly the server's version), with the static `rclone` binary copied
   in from `rclone/rclone` (pinned by digest) by the one-shot `backup-tools`
-  service. Memory limit 256 MB.
+  service. Memory limit 256 MB for both (the copy of the 78 MB binary is
+  charged to the container's memory; 64 MB got it killed).
+- **Never blocks the deploy:** the deploy starts the server, the database
+  and Caddy first and fails if any of them fails. Then
+  `deploy/staging/start-backup.sh` starts `backup-tools` and `backup`; if
+  they fail, the step prints a warning with the diagnostics (container exit
+  code, OOM kill, last log lines, the VM's memory; never a setting) and the
+  deploy goes on.
 
 ### Checking the backup
 

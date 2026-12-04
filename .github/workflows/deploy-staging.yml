@@ -225,6 +225,12 @@ jobs:
 
       # The token reaches the VM only on stdin, for `docker login`, and the VM
       # logs out again whatever happens, so no usable credential stays there.
+      #
+      # `up` names the services that must run (server, db, caddy): any failure
+      # there fails the deploy. The backup services are started in the next
+      # step, where a failure is only a warning. `--remove-orphans` removes
+      # only containers of services no longer in compose.yml, so the backup
+      # containers are left alone here.
       - name: Pull and restart
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -233,18 +239,23 @@ jobs:
           ssh staging "cd /opt/lambdaria \
             && docker login ghcr.io -u '${GITHUB_ACTOR}' --password-stdin >/dev/null \
             && docker compose pull --quiet \
-            && docker compose up -d --remove-orphans; \
+            && docker compose up -d --remove-orphans server db caddy; \
             status=\$?; docker logout ghcr.io >/dev/null; exit \$status" <<< "$GITHUB_TOKEN"
           # `up -d` does not recreate Caddy when only the mounted Caddyfile or
           # certificate changed, so reload it; `--force` reloads even an
           # unchanged config, which re-reads the certificate files. No downtime.
           ssh staging 'cd /opt/lambdaria && docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile --force'
-          # The backup script is a mounted file, so `up -d` does not restart
-          # the backup service when only the script changed. Restart it: it
-          # then also makes a backup at once (overwriting today's dump).
-          ssh staging 'cd /opt/lambdaria && docker compose restart backup'
           # Unused images older than 14 days; recent ones stay for a fast rollback.
           ssh staging 'docker image prune --all --force --filter "until=336h" >/dev/null'
+
+      # A backup problem must never fail the deploy or block the server: the
+      # script prints its diagnostics (container state, OOM kill, logs,
+      # memory; no settings or secrets) and this step only warns.
+      - name: Start the backup service
+        run: |
+          if ! ssh staging 'bash -s' < deploy/staging/start-backup.sh; then
+            echo "::warning::The backup service did not start; see the diagnostics above. The server is not affected."
+          fi
 
       - name: Check /health through Cloudflare
         run: |
