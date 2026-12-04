@@ -124,7 +124,7 @@ jobs:
           ssh staging 'cd /opt/lambdaria && rm -rf .incoming && umask 077 && mkdir -p .incoming/certs'
           ssh staging 'umask 077 && cat > /opt/lambdaria/.incoming/certs/origin.pem' <<< "$ORIGIN_CERT"
           ssh staging 'umask 077 && cat > /opt/lambdaria/.incoming/certs/origin-key.pem' <<< "$ORIGIN_KEY"
-          scp -q deploy/staging/compose.yml deploy/staging/Caddyfile staging:/opt/lambdaria/.incoming/
+          scp -q deploy/staging/compose.yml deploy/staging/Caddyfile deploy/staging/backup.sh staging:/opt/lambdaria/.incoming/
           scp -q deploy/staging/install.sh staging:/opt/lambdaria/install.sh
 
       # The server's OAuth settings, as server.env, written on stdin only with
@@ -173,6 +173,47 @@ jobs:
             echo "LAMBDARIA_NEW_ACCOUNT_CHAT_WAIT_SECS=0"
           } | ssh staging 'umask 077 && cat > /opt/lambdaria/.incoming/server.env'
 
+      # The backup service's R2 settings, as backup.env, written exactly like
+      # server.env above: stdin only, umask 077, each value checked first and
+      # never printed. A missing secret gives an empty value, and the backup
+      # service then only logs "backups not configured".
+      #
+      # R2 issues the account id and both keys as hex; the patterns allow
+      # any letters and digits there, and a bucket name is lowercase
+      # letters, digits and hyphens.
+      - name: Upload the backup settings
+        env:
+          R2_ACCOUNT_ID: ${{ secrets.STAGING_R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.STAGING_R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.STAGING_R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET: ${{ secrets.STAGING_R2_BUCKET }}
+        run: |
+          # check <env var> <pattern> <secret name>
+          check() {
+            # shellcheck disable=SC2016 # Perl code, not shell.
+            if ! perl -e '$_ = $ENV{$ARGV[0]} // ""; s/[\r\n]+\z//;
+                exit(/\A(?:$ARGV[1])\z/ ? 0 : 1)' "$1" "$2"; then
+              echo "::error::$3 has an unexpected format; nothing was changed"
+              exit 1
+            fi
+          }
+          # setting <backup variable> <env var>: prints one NAME=value line.
+          setting() {
+            # shellcheck disable=SC2016 # Perl code, not shell.
+            perl -e '$_ = $ENV{$ARGV[1]} // ""; s/[\r\n]+\z//;
+                print "$ARGV[0]=$_\n"' "$1" "$2"
+          }
+          check R2_ACCOUNT_ID '[A-Za-z0-9]*' STAGING_R2_ACCOUNT_ID
+          check R2_ACCESS_KEY_ID '[A-Za-z0-9]*' STAGING_R2_ACCESS_KEY_ID
+          check R2_SECRET_ACCESS_KEY '[A-Za-z0-9]*' STAGING_R2_SECRET_ACCESS_KEY
+          check R2_BUCKET '[a-z0-9-]*' STAGING_R2_BUCKET
+          {
+            setting BACKUP_R2_ACCOUNT_ID R2_ACCOUNT_ID
+            setting BACKUP_R2_ACCESS_KEY_ID R2_ACCESS_KEY_ID
+            setting BACKUP_R2_SECRET_ACCESS_KEY R2_SECRET_ACCESS_KEY
+            setting BACKUP_R2_BUCKET R2_BUCKET
+          } | ssh staging 'umask 077 && cat > /opt/lambdaria/.incoming/backup.env'
+
       # Caddy checks the new Caddyfile with the new certificate and key in a
       # throwaway container; only then are the files moved into place. On
       # failure this step fails and the running stack is left as it was.
@@ -198,6 +239,10 @@ jobs:
           # certificate changed, so reload it; `--force` reloads even an
           # unchanged config, which re-reads the certificate files. No downtime.
           ssh staging 'cd /opt/lambdaria && docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile --force'
+          # The backup script is a mounted file, so `up -d` does not restart
+          # the backup service when only the script changed. Restart it: it
+          # then also makes a backup at once (overwriting today's dump).
+          ssh staging 'cd /opt/lambdaria && docker compose restart backup'
           # Unused images older than 14 days; recent ones stay for a fast rollback.
           ssh staging 'docker image prune --all --force --filter "until=336h" >/dev/null'
 

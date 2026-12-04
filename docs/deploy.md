@@ -60,6 +60,10 @@ Names only; the owner sets the values in the repository settings
 | `STAGING_GITHUB_CLIENT_ID` | server job | client ID of the staging GitHub OAuth app |
 | `STAGING_GITHUB_CLIENT_SECRET` | server job | client secret of that OAuth app |
 | `STAGING_LOGIN_ALLOWLIST` | server job | who may sign in: GitHub numeric ids separated by commas, or `*` for everyone; empty means nobody |
+| `STAGING_R2_ACCOUNT_ID` | server job | Cloudflare account ID that owns the backup bucket (part of the R2 endpoint) |
+| `STAGING_R2_ACCESS_KEY_ID` | server job | access key ID of the R2 API token (Object Read & Write, limited to the backup bucket) |
+| `STAGING_R2_SECRET_ACCESS_KEY` | server job | secret access key of that token |
+| `STAGING_R2_BUCKET` | server job | `lambdaria-staging-backups` |
 
 GHCR needs no secret: the image job pushes with its own `GITHUB_TOKEN`
 (`packages: write`). The package `ghcr.io/e-manuelb/lambdaria-server` is
@@ -117,10 +121,10 @@ Paste the whole output line as the secret's value.
 
 Update the two secrets and re-run the latest deploy. Each deploy:
 
-1. uploads the certificate, the key, `compose.yml`, the `Caddyfile` and
-   `server.env` to `/opt/lambdaria/.incoming/` (created with `umask 077`,
-   so the directories are mode 700 and the PEM files and `server.env`
-   mode 600);
+1. uploads the certificate, the key, `compose.yml`, the `Caddyfile`,
+   `backup.sh`, `server.env` and `backup.env` to `/opt/lambdaria/.incoming/`
+   (created with `umask 077`, so the directories are mode 700 and the PEM
+   files and the two `.env` files mode 600);
 2. runs `install.sh`, which creates `db.env` if it is missing (see
    [The database](#the-database)) and asks Caddy to load the new `Caddyfile` with the
    new certificate and key in a throwaway container (`caddy validate`, no
@@ -162,6 +166,8 @@ expose the account name.
 | `caddy/Caddyfile` | each deploy, from `deploy/staging/`, after validation; `caddy/` is mounted at `/etc/caddy` |
 | `caddy/certs/origin.pem`, `caddy/certs/origin-key.pem` | each deploy, from the secrets, after validation (directory mode 700, files mode 600) |
 | `install.sh` | each deploy, from `deploy/staging/` |
+| `backup/backup.sh` | each deploy, from `deploy/staging/`, after validation; `backup/` is mounted read-only in the backup service (mode 644: no secret in it) |
+| `backup.env` | each deploy, from the four `STAGING_R2_*` secrets, after validation (mode 600: `BACKUP_R2_ACCOUNT_ID`, `BACKUP_R2_ACCESS_KEY_ID`, `BACKUP_R2_SECRET_ACCESS_KEY`, `BACKUP_R2_BUCKET`) |
 | `.env` | each deploy: `IMAGE_TAG=<commit SHA>` |
 | `server.env` | each deploy, from the secrets `STAGING_GITHUB_CLIENT_ID`, `STAGING_GITHUB_CLIENT_SECRET` and `STAGING_LOGIN_ALLOWLIST` plus the two fixed values below, after validation (mode 600) |
 | `db.env` | `install.sh`, **once**, on the first deploy with the database; never overwritten (mode 600: `POSTGRES_USER`, `POSTGRES_DB`, `POSTGRES_PASSWORD`, `DATABASE_URL`) |
@@ -204,6 +210,95 @@ PostgreSQL runs next to the server in the same Compose stack (ADR 022).
 - **Migrations are expand-only within M2:** a migration only adds tables,
   columns or indexes, and a migration file is never edited after merge.
   The previous server image then still runs on the newer schema.
+
+## Backups
+
+The `backup` service in `deploy/staging/compose.yml` runs
+`deploy/staging/backup.sh` (spec 12.5; M2 plan, Task 21):
+
+- **What:** a `pg_dump` of the whole database (plain SQL, without owners and
+  grants), gzipped.
+- **When:** once when the service starts, then every 24 hours (a sleep loop
+  in the script, no cron). Each deploy restarts the service, so each deploy
+  also makes one. After a failure the next try is one hour later.
+- **Where:** the private R2 bucket `lambdaria-staging-backups`, as
+  `db/lambdaria-YYYY-MM-DD.sql.gz` (the UTC date; a second backup on the
+  same day replaces that day's object).
+- **Retention: 30 days.** After a successful, verified upload, the script
+  deletes its own dumps whose date in the name is more than 30 days before
+  today (30 days old stays, 31 goes). Thirty small dumps keep the bucket far
+  inside R2's free tier (10 GB of storage), so backups cost nothing. Only
+  names of exactly that pattern directly under `db/` are ever deleted;
+  anything else in the bucket stays. A failed upload deletes nothing.
+- **Settings:** `backup.env` (from the four `STAGING_R2_*` secrets) and the
+  database credentials in `db.env` (no new secret). If any R2 value is
+  empty, the service only logs `backups not configured` once a day and
+  makes no dump.
+- **Image:** the database's own `postgres` image (same digest, so `pg_dump`
+  has exactly the server's version), with the static `rclone` binary copied
+  in from `rclone/rclone` (pinned by digest) by the one-shot `backup-tools`
+  service. Memory limit 256 MB.
+
+### Checking the backup
+
+```sh
+ssh deploy@<vm address>
+cd /opt/lambdaria
+docker compose logs --tail 20 backup
+# 2026-12-04T18:16:22Z backup: uploaded db/lambdaria-2026-12-04.sql.gz 7473
+```
+
+One `uploaded <object> <size in bytes>` line per backup; `pruned <object>`
+for each dump older than 30 days; `FAILED: ...` with the reason (secrets are
+replaced with `[redacted]`). Neither the log nor the script ever prints a
+secret.
+
+### Restoring a backup
+
+Always restore into a **new scratch database** first, never over `lambdaria`.
+On the VM (the object name is the day to restore):
+
+```sh
+cd /opt/lambdaria
+# 1. Download the dump, with the backup service's rclone and settings.
+docker compose exec -T backup sh /backup/backup.sh fetch 2026-12-04 > restore.sql.gz
+# 2. A new scratch database, and the dump into it.
+docker compose exec -T db sh -c 'createdb -U "$POSTGRES_USER" restore_check'
+gunzip -c restore.sql.gz | docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d restore_check -v ON_ERROR_STOP=1 -q' >/dev/null
+# 3. The row count of every table, live and restored, side by side.
+docker compose exec -T db sh -c '
+  for t in $(psql -U "$POSTGRES_USER" -d restore_check -At -c "select tablename from pg_tables where schemaname = '\''public'\'' order by 1"); do
+    echo "$t: live $(psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At -c "select count(*) from \"$t\""), restored $(psql -U "$POSTGRES_USER" -d restore_check -At -c "select count(*) from \"$t\"")"
+  done'
+# 4. Clean up.
+docker compose exec -T db sh -c 'dropdb -U "$POSTGRES_USER" restore_check'
+rm restore.sql.gz
+```
+
+The live database changes after the dump, so its counts can be a little
+higher. To replace the live data with a backup (the owner's decision, after
+the check above): stop the server (`docker compose stop server`), drop and
+recreate the `lambdaria` database, restore into it as in step 2, and start
+the server again. The dump includes the migrations table, so the server
+then runs no migration twice.
+
+### Testing the backup locally
+
+```sh
+deploy/staging/backup-test.sh
+```
+
+Needs only Docker and never talks to R2. On a throwaway Docker network it
+starts PostgreSQL (the staging image, the server's migrations and some rows
+in every table) and MinIO, a local S3-compatible server, and runs
+`backup.sh` the way the `backup` service does. It checks, in order: a backup
+at service start (`uploaded` line); a restore into a scratch database with
+the same row count in every table; retention (29 and 30 days kept, 31
+deleted, decoys under other prefixes or with other names untouched); a
+failed upload with a wrong secret (non-zero exit, `FAILED` line, no secret
+in the output, nothing pruned); and empty settings (one
+`backups not configured` line, no dump). Everything is removed at the end;
+it ends with `All backup checks passed.` or the first `FAIL:`.
 
 ## Server settings (not secrets)
 

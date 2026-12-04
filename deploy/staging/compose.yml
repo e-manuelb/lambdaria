@@ -9,6 +9,8 @@
 # VM. server.env (the server's OAuth settings and the two LAMBDARIA_* values
 # below) is not in the repository either: the workflow writes it on each
 # deploy from GitHub secrets, and install.sh moves it into place (mode 600).
+# backup.env (the R2 settings of the backup service) is written the same
+# way, and install.sh puts backup.sh in backup/.
 name: lambdaria
 
 services:
@@ -64,6 +66,56 @@ services:
       retries: 12
       start_period: 30s
 
+  # The daily database backup to Cloudflare R2 (deploy/staging/backup.sh,
+  # docs/deploy.md "Backups"). It runs in the same postgres image as the
+  # database, so pg_dump has exactly the server's version and no other
+  # image is pulled for it. The image has no S3 client, so the rclone
+  # binary (static, no libraries needed) is copied in from rclone's own
+  # image by backup-tools below. Simpler than building and publishing an
+  # image of our own, and both images stay pinned by digest.
+  backup:
+    image: postgres:18.4-alpine@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15
+    platform: linux/arm64
+    restart: unless-stopped
+    # Not root: the postgres user of the image is enough.
+    user: postgres
+    # A tiny init as PID 1, so a stop or restart ends the script's `sleep`
+    # at once instead of waiting 10 s for the kill.
+    init: true
+    # A backup at start, then one every 24 h (a sleep loop in the script).
+    entrypoint: ["sh", "/backup/backup.sh"]
+    environment:
+      BACKUP_RCLONE: /tools/rclone
+    # db.env: POSTGRES_USER, POSTGRES_PASSWORD and POSTGRES_DB, the
+    # database's own credentials (no new secret). backup.env: the four
+    # BACKUP_R2_* settings, written by the deploy from GitHub secrets (empty
+    # when unset: the script then only logs "backups not configured").
+    env_file:
+      - db.env
+      - backup.env
+    volumes:
+      # A directory, not the single file: install.sh replaces the script by
+      # renaming, which a single-file mount would not see.
+      - ./backup:/backup:ro
+      - backup_tools:/tools:ro
+    depends_on:
+      db:
+        condition: service_healthy
+      backup-tools:
+        condition: service_completed_successfully
+    # pg_dump and rclone of a small database need little; the VM's memory
+    # is for the server and PostgreSQL.
+    mem_limit: 256m
+
+  # Copies the rclone binary into the backup_tools volume and exits.
+  backup-tools:
+    image: rclone/rclone:1.76.0@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466
+    platform: linux/arm64
+    entrypoint: ["cp", "/usr/local/bin/rclone", "/tools/rclone"]
+    volumes:
+      - backup_tools:/tools
+    mem_limit: 64m
+
   caddy:
     image: caddy:2.11.9-alpine
     restart: unless-stopped
@@ -85,3 +137,5 @@ volumes:
   db_data:
   caddy_data:
   caddy_config:
+  # Only the rclone binary; refilled by backup-tools on every start.
+  backup_tools:
