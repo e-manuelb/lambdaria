@@ -152,10 +152,10 @@ impl Member {
     ///   never go faster than walking speed.
     /// - Standing: from where the member stands, now.
     // Book ch. 5 (methods): `&self` borrows the member to read it; the
-    // caller decides what to change. Book ch. 6 (match guards and
-    // `Option`): `if` on an arm picks it only while the walk is not on its
-    // last step, and `bool::then` turns the speed check into `Some` or
-    // `None`.
+    // caller decides what to change. Book ch. 19 (match guards) and
+    // ch. 6 (`Option`): `if` on an arm picks it only while the walk is not
+    // on its last step, and `bool::then` turns the speed check into `Some`
+    // or `None`.
     fn step_start(&self, now: Instant) -> Option<(TilePos, Instant)> {
         match &self.walk {
             Some(walk) if !walk.on_last_step(now) => {
@@ -389,7 +389,7 @@ impl Room {
     /// Stands a seated member up, back on their `view.pos`, and tells the
     /// room. Nothing happens for a member standing already.
     fn stand_up(&mut self, id: PlayerId) {
-        // Book ch. 6 (`Option::take`): takes the seat out and leaves `None`
+        // Book ch. 18 (`Option::take`): takes the seat out and leaves `None`
         // in its place, in one step.
         let stood = self
             .members

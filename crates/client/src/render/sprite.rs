@@ -90,8 +90,8 @@ pub enum Facing {
 impl Facing {
     /// The facing with these two sides.
     fn from_sides(front: bool, right: bool) -> Facing {
-        // Book ch. 6 (match): a tuple of two booleans has exactly four
-        // cases, one per facing.
+        // Book ch. 19 (destructuring tuples): a tuple of two booleans has
+        // exactly four cases, one per facing.
         match (front, right) {
             (true, true) => Facing::FrontRight,
             (true, false) => Facing::FrontLeft,

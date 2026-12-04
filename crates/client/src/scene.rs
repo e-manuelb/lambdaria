@@ -144,8 +144,8 @@ fn sprite_top(player: &Drawn, ground_y: i32, map: &Map) -> i32 {
 
 /// A player as the depth sort sees it: its footprint and where its sprite
 /// goes in the world.
-// Book ch. 5 (structs): a small struct that borrows a `Drawn` (the `'a`
-// lifetime) and adds the world position its sprite is drawn at.
+// Book ch. 10 (lifetimes in structs): a small struct that borrows a `Drawn`
+// (the `'a` lifetime) and adds the world position its sprite is drawn at.
 struct Standing<'a> {
     player: &'a Drawn,
     /// The ground point under the player, in world pixels.
@@ -1588,8 +1588,9 @@ fn draw_swaying(
 
 /// The text of a name pill: the name, and " +N" when `merged` other names
 /// went into it.
-// Book ch. 8 (strings): `Cow` (clone on write) lends the name as it is in
-// the common case and only builds a new `String` for a merged pill.
+// `Cow` (clone on write) is not taught in the Book; see the `std::borrow::Cow`
+// docs. It lends the name as it is in the common case and only builds a new
+// `String` (Book ch. 8, strings) for a merged pill.
 fn label<'a>(tag: &NameTag<'a>, merged: usize) -> std::borrow::Cow<'a, str> {
     if merged == 0 {
         std::borrow::Cow::Borrowed(tag.text)

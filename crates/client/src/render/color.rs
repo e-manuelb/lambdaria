@@ -2,8 +2,8 @@
 //! (towards white or black) and `mix` (between two colours).
 
 /// One colour with opacity, 0 to 255 per channel.
-// Book ch. 5 (structs): `Copy` is fine here: four bytes are cheaper to copy
-// than to borrow.
+// Book ch. 4 (the `Copy` trait): `Copy` is fine here: four bytes are
+// cheaper to copy than to borrow.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Rgba {
     pub r: u8,

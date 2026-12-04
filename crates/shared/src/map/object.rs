@@ -270,7 +270,7 @@ pub(super) fn parse_object_line(line: &str) -> Result<Object, MapError> {
     let (mut door, mut front, mut link) = (None, None, None);
 
     for part in parts {
-        // Book ch. 6 (match on a tuple): bare words and `key=value` pairs
+        // Book ch. 19 (destructuring tuples): bare words and `key=value` pairs
         // are told apart by `split_once`, then matched together.
         match part.split_once('=') {
             None => {

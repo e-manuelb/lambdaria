@@ -219,7 +219,7 @@
 - [ ] **Step 3: Verify.** Run the tests five times in a row with no flakes. Run clippy.
 - [ ] **Step 4: Commit.** `feat(server): plaza room with presence, validated movement and instances`
 
-**Rust Book:** ch. 16 (channels, `Send`), ch. 17 (async tasks and `select!`), ch. 8 (`HashMap`), ch. 16 (`Arc`), ch. 9.
+**Rust Book:** ch. 16 (channels, `Send`, `Arc`), ch. 17 (async tasks and `select!`), ch. 8 (`HashMap`), ch. 9.
 
 ### Task 5: Tile renderer (client)
 

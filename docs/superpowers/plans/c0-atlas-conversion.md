@@ -356,7 +356,7 @@ The island order and the Java island split depend on open questions 3 and 4.
   - `code_question_must_have_track_tag`;
   - `chapter_over_550_words_with_questions`;
   - `pair_is_seeded`.
-- [ ] **Step 2: Implement.** Teaching comments go at the `QuestionKind` enum and its `match` (ch. 6 and 18), `HashSet` lookups (ch. 8) and the `Report` `Display` impl (ch. 10).
+- [ ] **Step 2: Implement.** Teaching comments go at the `QuestionKind` enum and its `match` (ch. 6 and 19), `HashSet` lookups (ch. 8) and the `Report` `Display` impl (ch. 10).
 - [ ] **Step 3: Commit.** `feat(content): assessment format and cross-repository check`
 
 **Done when:** the tests pass, and `check-quiz` on the fixtures reports zero errors, and exactly the expected errors on the broken fixtures.

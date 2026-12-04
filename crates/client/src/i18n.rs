@@ -71,7 +71,7 @@ pub fn t(lang: Lang, key: &str) -> String {
 /// A missing key returns the key itself, so a gap shows up on screen instead
 /// of crashing the page.
 pub fn t_with(lang: Lang, key: &str, args: &[(&str, i64)]) -> String {
-    // Book ch. 16 (thread-local storage): a Fluent bundle is not `Sync`, so
+    // Book ch. 16 (`Send` and `Sync`): a Fluent bundle is not `Sync`, so
     // each thread (in the browser there is only one) builds its own, once,
     // the first time a text is needed.
     thread_local! {
