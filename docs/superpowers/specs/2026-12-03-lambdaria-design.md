@@ -365,6 +365,7 @@ The isometric references `assets/iso-village.html` and `assets/iso-java-island.h
 - **Bosses:** large figures built from the same shapes, each from its topic (the Heap Golem made of heap objects, the hollow NullPointer, the bean biting its own tail, the twins fighting over leadership), in an arena interior with a name and health bar.
 - **Camera:** follows the player. The camera and every character are placed on whole **screen** pixels, derived from the same rounded position, so the player never jitters against the scenery. No easing. Minimap in the corner.
 - **The reference is a prototype:** it is JavaScript; the implementation is in Rust (section 12).
+- **Art direction frozen** [owner, 2026-12-04]: after M1.6 the style above stays until M3 (lessons) is live. Fixes and polish are fine; a change of style (projection, tile size, character proportions) is not.
 
 ## 12. Technical architecture
 
