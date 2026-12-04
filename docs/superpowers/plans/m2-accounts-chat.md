@@ -307,7 +307,7 @@
 
 **Files:**
 - Create `crates/shared/src/chat.rs` (`ChatText`, `MessageId`, `ChatAccess`, `ChatRefusal`); modify `protocol.rs`, `crates/server/src/room.rs`, `rooms.rs`, `ws.rs`, `limit.rs`, `lib.rs` (`Settings`); create `crates/server/src/chat.rs` (store and purge); migration `0003_messages.sql`; tests in `crates/server/tests/chat.rs`.
-- Create `docs/adr/024-chat-messages-limits-retention.md`; update `docs/adr/README.md`.
+- Create `docs/adr/025-chat-messages-limits-retention.md`; update `docs/adr/README.md`.
 
 **Interfaces:**
 - `ChatText::parse(&str) -> Result<ChatText, ChatTextError>`: whitespace trimmed and runs collapsed, control characters removed, 1 to `MAX_CHAT_CHARS` (200) characters.
@@ -360,7 +360,7 @@
 
 **Files:**
 - Modify `protocol.rs`, `room.rs`, `rooms.rs` (mutes travel with the player through doors, like the outbox in ADR 020), `ws.rs`; create `crates/server/src/safety.rs`; migration `0004_mutes_blocks.sql`; tests in `crates/server/tests/safety.rs`.
-- Create `docs/adr/025-mute-block-report.md` (Task 12 completes it); update `docs/adr/README.md`.
+- Create `docs/adr/027-mute-block-report.md` (Task 12 completes it); update `docs/adr/README.md`.
 
 **Interfaces:**
 - `ClientMsg::Mute { id: PlayerId }`, `Unmute { id }`, `Block { id }`, `Unblock { id }`. Clients name players by their `PlayerId` in the room; the server maps it to an account. Account ids never reach clients.
@@ -386,7 +386,7 @@
 **Not visual:** QA only.
 
 **Files:**
-- Modify `protocol.rs`, `ws.rs`, `safety.rs`; migration `0005_reports.sql`; tests; complete `docs/adr/025-mute-block-report.md`.
+- Modify `protocol.rs`, `ws.rs`, `safety.rs`; migration `0005_reports.sql`; tests; complete `docs/adr/027-mute-block-report.md`.
 
 **Interfaces:**
 - `ClientMsg::Report { id: PlayerId, msg: Option<MessageId>, details: Option<String>, also_mute: bool }`; `details` up to 300 characters, same text rules as chat.
@@ -413,7 +413,7 @@
 
 **Files:**
 - Modify `auth/routes.rs`, `rooms.rs` (close an account's connections); create `crates/server/src/privacy.rs`; tests in `crates/server/tests/privacy.rs`.
-- Create `docs/adr/026-personal-data-export-deletion.md`; update `docs/adr/README.md`.
+- Create `docs/adr/028-personal-data-export-deletion.md`; update `docs/adr/README.md`.
 
 **Interfaces:**
 - `GET /me/export`: a JSON file (`Content-Disposition: attachment`) with everything stored about the account: the account row, session start and end times (not tokens), mutes, blocks, the account's messages still kept, and the reports it filed (with their details, without other people's messages).
