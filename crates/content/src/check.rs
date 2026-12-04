@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use lambdaria_shared::content::{Lang, is_kebab_case};
+use lambdaria_shared::content::{Lang, Track, is_kebab_case};
 use serde::Deserialize;
 
 use crate::error::{ContentError, ErrorKind};
@@ -232,6 +232,7 @@ fn check_island(island: &Island, needs_en: bool, report: &mut Report) {
     for master in &island.masters {
         check_folder_name(master, report);
         check_meta(master, report);
+        check_bound_chapters(island.track, master, report);
         for lesson in master.lessons.values() {
             check_lesson_against_meta(master, lesson, report);
             check_notes_and_lengths(master, lesson, report);
@@ -336,6 +337,29 @@ fn check_meta(master: &Master, report: &mut Report) {
                 &path,
                 None,
                 ErrorKind::Structure(format!("file `{}`: {message}", file.name)),
+            );
+        }
+    }
+}
+
+/// `bound` marks a language-bound chapter of the core (spec 7.1), so it
+/// names a language track, and only core masters use it: every chapter of
+/// a track is already bound to that track's language.
+fn check_bound_chapters(track: Track, master: &Master, report: &mut Report) {
+    for chapter in &master.meta.chapters {
+        let problem = match chapter.bound {
+            None => None,
+            Some(Track::Core) => Some("`bound` must name a language track, not `core`"),
+            Some(_) if track != Track::Core => {
+                Some("only core chapters are language-bound; a track's chapters already are")
+            }
+            Some(_) => None,
+        };
+        if let Some(message) = problem {
+            report.error(
+                master.dir.join("meta.toml"),
+                None,
+                ErrorKind::Structure(format!("chapter {}: {message}", chapter.index)),
             );
         }
     }

@@ -207,6 +207,27 @@ fn assessment_key_is_rejected() {
 }
 
 #[test]
+fn bound_chapter_names_a_language_track() {
+    let root = fresh_copy("bound_chapter_names_a_language_track");
+    let meta = root.join(RTT).join("meta.toml");
+    // Chapter 1 bound to Java is fine; chapter 2 bound to the core is not.
+    edit(&meta, "index = 1\n", "index = 1\nbound = \"java\"\n");
+    edit(&meta, "index = 2\n", "index = 2\nbound = \"core\"\n");
+
+    let tree = load(&root);
+    let chapters = &tree.tracks[0].islands[0].masters[0].meta.chapters;
+    assert_eq!(chapters[0].bound, Some(Track::Java));
+
+    let report = check_tree(&root);
+    assert_eq!(report.errors.len(), 1, "{:#?}", report.errors);
+    assert!(
+        report.errors[0].to_string().contains("chapter 2"),
+        "{}",
+        report.errors[0]
+    );
+}
+
+#[test]
 fn duplicate_slot_id() {
     let root = fresh_copy("duplicate_slot_id");
     let dir = root.join(RTT);

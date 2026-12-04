@@ -280,6 +280,27 @@ fn code_question_must_have_track_tag() {
 }
 
 #[test]
+fn question_in_bound_chapter_needs_its_track_tag() {
+    let trees = fresh_trees("question_in_bound_chapter_needs_its_track_tag");
+    // Chapter 1 of the lesson becomes Java-bound; its `c1-q1` is neutral.
+    edit(
+        &trees.content.join(RTT).join("meta.toml"),
+        "index = 1\n",
+        "index = 1\nbound = \"java\"\n",
+    );
+
+    let report = cross_check(&trees);
+    assert_eq!(
+        kinds(&report),
+        [ErrorKind::BoundChapterTag {
+            id: "c1-q1".to_string(),
+            chapter: 1,
+            track: Track::Java,
+        }]
+    );
+}
+
+#[test]
 fn stats_by_tag_totals_equal_questions() {
     let quiz = load_quiz(&good_trees().quiz);
     let stats = TagStats::of(&quiz);

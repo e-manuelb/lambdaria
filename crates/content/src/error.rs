@@ -70,6 +70,13 @@ pub enum ErrorKind {
     TechniqueNotTaught { attack: String, technique: String },
     /// A question with code that is not tagged with that code's track.
     TrackTag { id: String, track: Track },
+    /// A question in a language-bound chapter that is not tagged with that
+    /// chapter's track.
+    BoundChapterTag {
+        id: String,
+        chapter: u8,
+        track: Track,
+    },
 }
 
 impl fmt::Display for ErrorKind {
@@ -120,6 +127,10 @@ impl fmt::Display for ErrorKind {
             ErrorKind::TrackTag { id, track } => {
                 write!(f, "`{id}` has {track} code, so its tag must be \"{track}\"")
             }
+            ErrorKind::BoundChapterTag { id, chapter, track } => write!(
+                f,
+                "`{id}` is in chapter {chapter}, which is bound to {track}, so its tag must be \"{track}\""
+            ),
         }
     }
 }

@@ -255,6 +255,28 @@ fn check_master(
                     question.id
                 )),
             );
+            continue;
+        }
+        // A language-bound chapter (spec 7.1) is rewritten per track, its
+        // questions included, so each of them carries the chapter's track.
+        let bound = master
+            .meta
+            .chapters
+            .iter()
+            .find(|meta| meta.index == chapter)
+            .and_then(|meta| meta.bound);
+        if let Some(track) = bound
+            && question.tag != Tag::Track(track)
+        {
+            report.error(
+                &meta.path,
+                meta.key_line("id", question.id.as_str()),
+                ErrorKind::BoundChapterTag {
+                    id: question.id.to_string(),
+                    chapter,
+                    track,
+                },
+            );
         }
     }
 
