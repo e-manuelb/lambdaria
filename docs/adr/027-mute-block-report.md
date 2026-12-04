@@ -133,6 +133,15 @@ Added by M2 Task 12.
   error could quote the details; the client then gets no answer, as with
   an unstored chat message.
 
+## Reading the lists at join fails closed
+
+If the account's mutes and blocks cannot be read when a connection
+joins, the server closes it with WebSocket code 1011 (server error)
+before it enters any room, and logs a fixed text with no account data;
+the client reconnects. Joining with an empty list would deliver chat and
+gestures from players the account muted or blocked, so a database error
+must not do that. A failed reload after a change keeps the last list.
+
 ## Consequences
 
 - **Rule:** anything that delivers one player's content to others (chat,

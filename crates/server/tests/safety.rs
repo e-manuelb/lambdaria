@@ -7,6 +7,7 @@
 
 use std::time::Duration;
 
+use futures_util::StreamExt;
 use lambdaria_shared::protocol::{
     ChatRefusal, ClientMsg, Gesture, Lang, PlayerId, RoomKind, ServerMsg, TilePos,
 };
@@ -15,9 +16,11 @@ use sqlx::PgPool;
 mod support;
 
 use support::chat::{
-    Player, account, assert_nothing_from, hold_the_clock, join, next_hidden, next_msg, say,
-    say_and_read, send, settings, spawn_server,
+    Player, account, assert_nothing_from, connect, hold_the_clock, join, next_hidden, next_msg,
+    say, say_and_read, send, settings, spawn_server,
 };
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 
 /// The next `Said` or `Gesture` from `from`, skipping everything else.
 async fn next_from(player: &mut Player, from: PlayerId) -> ServerMsg {
@@ -502,4 +505,50 @@ async fn mute_hides_gestures_on_the_second_tab(pool: PgPool) {
     wave(&mut b).await;
     assert_nothing_from(&mut laptop, b.id).await;
     assert_nothing_from(&mut phone, b.id).await;
+}
+
+#[sqlx::test]
+async fn join_fails_closed_when_mutes_cannot_be_read(pool: PgPool) {
+    let (_, ana) = account(&pool, "Ana", Lang::Pt, 0).await;
+    let (_, bia) = account(&pool, "Bia", Lang::Pt, 0).await;
+    let addr = spawn_server(settings(), Some(pool.clone())).await;
+    let mut b = join(addr, Some(&bia), Lang::Pt).await;
+    // This test's own database: without the table, reading the mutes
+    // fails, and no other test sees it.
+    sqlx::query("ALTER TABLE mutes RENAME TO mutes_gone")
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    // A's connection gets its Hello, then a close with 1011 (an
+    // unexpected server error; the client reconnects), and never joins.
+    let mut a = connect(addr, Some(&ana), Lang::Pt).await;
+    assert!(matches!(next_msg(&mut a).await, ServerMsg::Hello { .. }));
+    let frame = tokio::time::timeout(Duration::from_secs(2), a.next())
+        .await
+        .expect("a frame within 2 s");
+    match frame {
+        Some(Ok(Message::Close(Some(close)))) => assert_eq!(close.code, CloseCode::Error),
+        other => panic!("expected a close with 1011, got {other:?}"),
+    }
+    // Nobody in the plaza saw A come in: B's refused move (water) comes
+    // back through the room with no `Joined` before it.
+    send(
+        &mut b,
+        ClientMsg::MoveTo {
+            to: TilePos { x: 500, y: 500 },
+        },
+    )
+    .await;
+    loop {
+        match next_msg(&mut b.client).await {
+            ServerMsg::Joined { player } => panic!("{player:?} joined"),
+            ServerMsg::Corrected { .. } => break,
+            _ => {}
+        }
+    }
+
+    // A guest, who reads no mutes, still joins.
+    let guest = join(addr, None, Lang::Pt).await;
+    assert!(guest.hidden.is_empty());
 }

@@ -406,8 +406,15 @@ async fn handle(
             hides.changes = Some(hides.watchers.watch(writer.account));
             match safety::hidden_for(&writer.pool, writer.account).await {
                 Ok(stored) => hides.stored = stored,
-                // Joining matters more: start with nobody hidden.
-                Err(error) => tracing::error!("reading mutes and blocks failed: {error}"),
+                // Fail closed (ADR 027): never join hearing someone the
+                // account muted or blocked. 1011 says the server failed;
+                // the client reconnects. The error is a fixed text, with
+                // no account data.
+                Err(error) => {
+                    tracing::error!("reading mutes and blocks at join failed, closing: {error}");
+                    close_socket(&mut socket, close_code::ERROR, "try again", write_timeout).await;
+                    return;
+                }
             }
             let member = rooms.join_as(lang, name, look, Some(writer.account), hides.all());
             (member, Some(writer))
