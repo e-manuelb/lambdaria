@@ -47,6 +47,26 @@ pub enum NameError {
 }
 
 impl NameError {
+    /// Every reason, so the client can check each one has a translated
+    /// text, and map a reason code back to its variant.
+    pub const ALL: [NameError; 6] = [
+        NameError::TooShort,
+        NameError::TooLong,
+        NameError::ControlChar,
+        NameError::DoubleSpace,
+        NameError::InvalidChar,
+        NameError::Filtered,
+    ];
+
+    /// The reason with this code (as [`NameError::reason`] writes it), or
+    /// `None` for any other text. The client reads the server's refusals
+    /// with it.
+    pub fn from_reason(code: &str) -> Option<NameError> {
+        NameError::ALL
+            .into_iter()
+            .find(|error| error.reason() == code)
+    }
+
     /// A stable code for the reason, as sent to the client.
     pub fn reason(self) -> &'static str {
         match self {
@@ -281,6 +301,16 @@ mod tests {
                 Err(NameError::TooShort),
                 "{empty:?}"
             );
+        }
+    }
+
+    #[test]
+    fn name_reasons_round_trip() {
+        for error in NameError::ALL {
+            assert_eq!(NameError::from_reason(error.reason()), Some(error));
+        }
+        for code in ["", "name", "terms", "Name_Too_Short"] {
+            assert_eq!(NameError::from_reason(code), None, "{code:?}");
         }
     }
 

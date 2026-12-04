@@ -1,19 +1,26 @@
 //! The root component: the game canvas filling the window, with the title
 //! and the connection status on top of it, the minimap in the corner, the
 //! wave and dance buttons at the bottom right and the notice of a refused
-//! door.
+//! door. Before the game, the entry screen or the first-login card shows
+//! over the darkened plaza (`ui/`), as `GET /me` decides.
 
 use std::rc::Rc;
 
 use leptos::html::Canvas;
 use leptos::prelude::*;
+use leptos::task::spawn_local;
+use wasm_bindgen::JsValue;
 
 use lambdaria_shared::protocol::{Gesture, RoomKind};
 
+use crate::api::{self, Me, MeAnswer};
 use crate::hud::Hud;
 use crate::i18n::{Lang, lang_from_tag, t, t_with};
-use crate::net::{self, ConnStatus};
+use crate::net::{self, ConnStatus, SERVER_URL};
 use crate::scene::{self, Scene, SceneHud};
+use crate::ui::entry::{Entry, Notice};
+use crate::ui::first_login::FirstLogin;
+use crate::ui::{Screen, query_without, screen_for};
 
 /// Text for each connection status, in the player's language.
 pub fn status_text(lang: Lang, status: &ConnStatus) -> String {
@@ -52,7 +59,11 @@ pub fn minimap_label(collapsed: bool) -> &'static str {
 /// panel is a button; a tap collapses it to a 44 px button with a map icon,
 /// and back. The scene paints the canvas (`scene.rs`).
 #[component]
-fn Minimap(lang: Lang, room: ReadSignal<RoomKind>, canvas: NodeRef<Canvas>) -> impl IntoView {
+fn Minimap(
+    lang: RwSignal<Lang>,
+    room: ReadSignal<RoomKind>,
+    canvas: NodeRef<Canvas>,
+) -> impl IntoView {
     let (collapsed, set_collapsed) = signal(false);
     view! {
         <button
@@ -60,13 +71,13 @@ fn Minimap(lang: Lang, room: ReadSignal<RoomKind>, canvas: NodeRef<Canvas>) -> i
             type="button"
             class:collapsed=move || collapsed.get()
             aria-expanded=move || (!collapsed.get()).to_string()
-            aria-label=move || t(lang, minimap_label(collapsed.get()))
+            aria-label=move || t(lang.get(), minimap_label(collapsed.get()))
             // Book ch. 13 (closures): `update` takes a closure that changes
             // the value in place.
             on:click=move |_| set_collapsed.update(|c| *c = !*c)
         >
             <canvas node_ref=canvas></canvas>
-            <span class="mt">{move || t(lang, minimap_title(room.get()))}</span>
+            <span class="mt">{move || t(lang.get(), minimap_title(room.get()))}</span>
             // Two stacked diamonds and a coral dot: the collapsed icon.
             <svg class="mi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                 stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -98,7 +109,7 @@ pub fn gesture_label(gesture: Gesture) -> &'static str {
 /// what each button shows (`hud.rs`); a press asks the scene to send the
 /// gesture.
 #[component]
-fn Gestures(lang: Lang, hud: ReadSignal<Hud>, scene: SceneSlot) -> impl IntoView {
+fn Gestures(lang: RwSignal<Lang>, hud: ReadSignal<Hud>, scene: SceneSlot) -> impl IntoView {
     // Book ch. 13 (closures): this closure captures only `scene`, which is
     // `Copy`, so the closure is `Copy` too and both buttons can use it.
     let press = move |gesture: Gesture| {
@@ -109,12 +120,13 @@ fn Gestures(lang: Lang, hud: ReadSignal<Hud>, scene: SceneSlot) -> impl IntoView
         });
     };
     let wave_bar = move || format!("scaleX({:.2})", f64::from(hud.get().wave_left) / 100.0);
+    let label = move |gesture: Gesture| move || t(lang.get(), gesture_label(gesture));
     view! {
-        <div class="gest" role="group" aria-label=t(lang, "gesture-group")>
+        <div class="gest" role="group" aria-label=move || t(lang.get(), "gesture-group")>
             <button
                 class="gb"
                 type="button"
-                aria-label=t(lang, gesture_label(Gesture::Wave))
+                aria-label=label(Gesture::Wave)
                 aria-keyshortcuts="1"
                 aria-pressed=move || hud.get().wave.active.to_string()
                 disabled=move || hud.get().wave.disabled
@@ -133,14 +145,14 @@ fn Gestures(lang: Lang, hud: ReadSignal<Hud>, scene: SceneSlot) -> impl IntoView
                     <path d="M19.6 4a4.5 4.5 0 0 1 1.6 3.4"></path>
                     <path d="M19.6 9.4a2.5 2.5 0 0 1 .7 1.6"></path>
                 </svg>
-                <span class="lbl">{t(lang, gesture_label(Gesture::Wave))}</span>
+                <span class="lbl">{label(Gesture::Wave)}</span>
                 <kbd aria-hidden="true">"1"</kbd>
                 <i class="prog" aria-hidden="true" style:transform=wave_bar></i>
             </button>
             <button
                 class="gb"
                 type="button"
-                aria-label=t(lang, gesture_label(Gesture::Dance))
+                aria-label=label(Gesture::Dance)
                 aria-keyshortcuts="2"
                 aria-pressed=move || hud.get().dance.active.to_string()
                 disabled=move || hud.get().dance.disabled
@@ -154,7 +166,7 @@ fn Gestures(lang: Lang, hud: ReadSignal<Hud>, scene: SceneSlot) -> impl IntoView
                     <path d="M11 4c1.4 2.4 5.5 2.6 5.5 6.6"></path>
                     <path d="M19.5 14.5v4M17.5 16.5h4"></path>
                 </svg>
-                <span class="lbl">{t(lang, gesture_label(Gesture::Dance))}</span>
+                <span class="lbl">{label(Gesture::Dance)}</span>
                 <kbd aria-hidden="true">"2"</kbd>
             </button>
         </div>
@@ -167,13 +179,30 @@ fn browser_lang() -> Lang {
     lang_from_tag(&tag)
 }
 
+/// Reads a `?login=<code>` the server sent the browser back with, and
+/// removes it from the address bar, so a reload does not show it again.
+fn take_login_notice() -> Option<Notice> {
+    let location = window().location();
+    let query = location.search().unwrap_or_default();
+    let notice = Notice::from_query(&query)?;
+    let path = location.pathname().unwrap_or_default();
+    let hash = location.hash().unwrap_or_default();
+    let url = format!("{path}{}{hash}", query_without(&query, "login"));
+    if let Ok(history) = window().history() {
+        let _ = history.replace_state_with_url(&JsValue::NULL, "", Some(&url));
+    }
+    Some(notice)
+}
+
 #[component]
 pub fn App() -> impl IntoView {
-    let lang = browser_lang();
-    if let Some(html) = document().document_element() {
-        let _ = html.set_attribute("lang", lang.tag());
-    }
-    document().set_title(&t(lang, "app-title"));
+    // Book ch. 15 (shared state): `RwSignal` is a handle to one value that
+    // every screen reads and the language buttons write; it is `Copy`, so
+    // each closure gets its own handle to the same value.
+    let lang = RwSignal::new(browser_lang());
+    let screen = RwSignal::new(Screen::Loading);
+    let notice = RwSignal::new(take_login_notice());
+    let login_available = RwSignal::new(true);
 
     // A signal is a value the UI reacts to: writing it re-renders only the
     // parts that read it, here the status line.
@@ -182,42 +211,122 @@ pub fn App() -> impl IntoView {
     let (room, set_room) = signal(RoomKind::Plaza);
     let (hud, set_hud) = signal(Hud::default());
     let scene_slot: SceneSlot = StoredValue::new_local(None);
+    let playing = StoredValue::new(false);
+
+    // The page's language follows the choice, and so do the canvas texts.
+    Effect::new(move |_| {
+        let lang = lang.get();
+        if let Some(html) = document().document_element() {
+            let _ = html.set_attribute("lang", lang.tag());
+        }
+        document().set_title(&t(lang, "app-title"));
+        scene_slot.with_value(|scene| {
+            if let Some(scene) = scene {
+                scene.set_lang(lang);
+            }
+        });
+    });
+
+    // Into the game in `chosen`: connect, handing every room message to
+    // the scene and the connection back to the scene for your moves. The
+    // server puts the player in a plaza of that language; a signed-in
+    // player joins as the account (the WebSocket carries the cookie).
+    let play = move |chosen: Lang| {
+        if playing.get_value() {
+            return;
+        }
+        playing.set_value(true);
+        lang.set(chosen);
+        screen.set(Screen::Plaza);
+        let scene = scene_slot.get_value();
+        let to_scene = scene.clone();
+        let link = net::connect(chosen, set_status, move |msg| {
+            if let Some(scene) = &to_scene {
+                scene.on_server_msg(msg);
+            }
+        });
+        // The scene sends your clicks and key steps on this link.
+        if let Some(scene) = &scene {
+            scene.set_link(link);
+        }
+    };
+    // Into the game as the account `me`, in its language.
+    let play_as = move |me: &Me| play(me.lang().unwrap_or_else(|| lang.get_untracked()));
 
     let canvas = NodeRef::<Canvas>::new();
     let minimap = NodeRef::<Canvas>::new();
-    // Runs once the `<canvas>` exists in the page: start the scene, then
-    // connect, handing every room message to the scene and the connection
-    // back to the scene for your moves.
+    // Runs once the `<canvas>` exists in the page: start the scene (the
+    // plaza behind the entry screen), then ask the server who we are.
     Effect::new(move |_| {
         if let (Some(canvas), Some(minimap)) = (canvas.get(), minimap.get()) {
             let to_hud = SceneHud {
                 set_room,
                 set_hud,
-                lang,
+                lang: lang.get_untracked(),
             };
-            let scene = scene::start(canvas, minimap, to_hud);
-            scene_slot.set_value(scene.clone());
-            let to_scene = scene.clone();
-            let link = net::connect(lang, set_status, move |msg| {
-                if let Some(scene) = &to_scene {
-                    scene.on_server_msg(msg);
+            scene_slot.set_value(scene::start(canvas, minimap, to_hud));
+            // Book ch. 17 (async): the request runs in the background; the
+            // plaza keeps drawing while it waits.
+            spawn_local(async move {
+                let answer = api::get_me(&api::api_base(SERVER_URL)).await;
+                if let Ok(MeAnswer::SignedOut {
+                    login_available: false,
+                }) = answer
+                {
+                    login_available.set(false);
+                }
+                match screen_for(&answer) {
+                    Screen::Plaza => {
+                        if let Ok(MeAnswer::SignedIn(me)) = &answer {
+                            play_as(me);
+                        }
+                    }
+                    Screen::FirstLogin(me) => {
+                        // The language picked on the entry screen came
+                        // through the login.
+                        if let Some(chosen) = me.lang() {
+                            lang.set(chosen);
+                        }
+                        screen.set(Screen::FirstLogin(me));
+                    }
+                    other => screen.set(other),
                 }
             });
-            // The scene sends your clicks and key steps on this link.
-            if let Some(scene) = &scene {
-                scene.set_link(link);
-            }
         }
     });
 
+    let on_guest = Callback::new(move |()| play(lang.get_untracked()));
+    let on_saved = Callback::new(move |me: Me| play_as(&me));
+    let on_signed_out = Callback::new(move |()| {
+        notice.set(Some(Notice::Expired));
+        screen.set(Screen::Entry);
+    });
+
+    // Book ch. 6 (match): one arm per screen; the view is rebuilt only when
+    // `screen` changes, not when the language does (each text follows
+    // `lang` by itself).
+    let front = move || match screen.get() {
+        Screen::Loading => view! { <div class="entry"></div> }.into_any(),
+        Screen::Entry => view! {
+            <Entry lang=lang login_available=login_available.get_untracked() notice=notice
+                on_guest=on_guest />
+        }
+        .into_any(),
+        Screen::FirstLogin(me) => view! {
+            <FirstLogin lang=lang me=me on_saved=on_saved on_signed_out=on_signed_out />
+        }
+        .into_any(),
+        Screen::Plaza => ().into_any(),
+    };
+
     view! {
-        <main>
+        <main class:front=move || screen.get() != Screen::Plaza>
             <canvas class="game" node_ref=canvas></canvas>
             <header>
-                <h1>{t(lang, "app-title")}</h1>
+                <h1>{move || t(lang.get(), "app-title")}</h1>
                 // Book ch. 13 (closures): passing a closure instead of a value
                 // makes this text update whenever `status` changes.
-                <p class="status" role="status">{move || status_text(lang, &status.get())}</p>
+                <p class="status" role="status">{move || status_text(lang.get(), &status.get())}</p>
             </header>
             <Minimap lang=lang room=room canvas=minimap />
             <Gestures lang=lang hud=hud scene=scene_slot />
@@ -225,8 +334,9 @@ pub fn App() -> impl IntoView {
             // and out with CSS (index.html).
             <div class="toast" class:show=move || hud.get().door_refused role="status"
                 aria-live="polite">
-                {t(lang, "door-rejected")}
+                {move || t(lang.get(), "door-rejected")}
             </div>
+            {front}
         </main>
     }
 }

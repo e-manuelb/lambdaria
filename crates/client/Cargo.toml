@@ -16,8 +16,15 @@ leptos = { version = "0.8", features = ["csr"] }
 fluent-bundle = "0.16"
 # Language identifiers (`pt`, `en`) that Fluent bundles are built for.
 unic-langid = "0.9"
+# JSON for the account API (`src/api.rs`). Both are already compiled in
+# through `lambdaria-shared`, which uses them for the WebSocket protocol.
+serde.workspace = true
+serde_json.workspace = true
 # JS interop: `Closure` turns a Rust closure into a JS callback.
 wasm-bindgen = "0.2"
+# Awaits a JavaScript `Promise` (here `fetch`) as a Rust `Future`. Already
+# compiled in through Leptos, which uses it for its own tasks.
+wasm-bindgen-futures = "0.4"
 # Browser APIs, one feature per API used, so only those are compiled in.
 web-sys = { version = "0.3", features = [
   "BinaryType",
@@ -30,6 +37,8 @@ web-sys = { version = "0.3", features = [
   "Event",
   "EventTarget",
   "HtmlCanvasElement",
+  # Removing `?login=` from the address bar (src/app.rs).
+  "History",
   "HtmlElement",
   "KeyboardEvent",
   "Location",
@@ -40,6 +49,14 @@ web-sys = { version = "0.3", features = [
   "Navigator",
   "Performance",
   "PointerEvent",
+  # `fetch` for the account API, with the session cookie (src/api.rs).
+  "Request",
+  "RequestCredentials",
+  "RequestInit",
+  "Response",
+  "Headers",
+  # The first-login form's submit event (src/ui/first_login.rs).
+  "SubmitEvent",
   "TextMetrics",
   "WebSocket",
   "Window",

@@ -28,6 +28,41 @@ const KEYS: &[&str] = &[
     "gesture-dance",
     "door-entering",
     "door-rejected",
+    "entry-tagline",
+    "entry-age",
+    "entry-github",
+    "entry-guest",
+    "entry-guest-note",
+    "entry-language",
+    "lang-pt",
+    "lang-en",
+    "link-privacy",
+    "link-terms",
+    "login-error-cancelled",
+    "login-error-allowlist",
+    "login-error-unavailable",
+    "login-error-generic",
+    "signed-out-expired",
+    "first-title",
+    "first-lead",
+    "first-name",
+    "first-name-hint",
+    "first-language-suggested",
+    "first-track",
+    "first-track-hint",
+    "first-terms-before",
+    "first-terms-and",
+    "first-privacy-link",
+    "first-age-done",
+    "first-start",
+    "profile-error-terms",
+    "profile-error-age",
+    "profile-error-lang",
+    "profile-error-track",
+    "profile-error-network",
+    "profile-error-generic",
+    "dev-login-name",
+    "dev-login",
 ];
 
 /// Languages the game is translated into. The same type names a plaza's
@@ -57,6 +92,23 @@ pub fn t(lang: Lang, key: &str) -> String {
 /// A missing key returns the key itself, so a gap shows up on screen instead
 /// of crashing the page.
 pub fn t_with(lang: Lang, key: &str, args: &[(&str, i64)]) -> String {
+    let mut fluent_args = FluentArgs::new();
+    for &(name, value) in args {
+        fluent_args.set(name, FluentValue::from(value));
+    }
+    translate(lang, key, &fluent_args)
+}
+
+/// Translates `key`, filling in text arguments such as `$login`.
+pub fn t_text(lang: Lang, key: &str, args: &[(&str, &str)]) -> String {
+    let mut fluent_args = FluentArgs::new();
+    for &(name, value) in args {
+        fluent_args.set(name, FluentValue::from(value));
+    }
+    translate(lang, key, &fluent_args)
+}
+
+fn translate(lang: Lang, key: &str, args: &FluentArgs) -> String {
     // Book ch. 16 (`Send` and `Sync`): a Fluent bundle is not `Sync`, so
     // each thread (in the browser there is only one) builds its own, once,
     // the first time a text is needed.
@@ -77,7 +129,8 @@ fn bundle(lang: Lang, source: &'static str) -> FluentBundle<FluentResource> {
     let id: LanguageIdentifier = lang.tag().parse().expect("valid language tag");
     let mut bundle = FluentBundle::new(vec![id]);
     // Fluent wraps arguments in invisible Unicode isolation marks by default;
-    // they are not needed for numbers and would break exact text checks.
+    // they are not needed for numbers or for GitHub logins (ASCII letters,
+    // digits and `-`), and would break exact text checks.
     bundle.set_use_isolating(false);
     let resource =
         FluentResource::try_new(source.to_string()).expect("locale files are checked by the tests");
@@ -87,19 +140,15 @@ fn bundle(lang: Lang, source: &'static str) -> FluentBundle<FluentResource> {
     bundle
 }
 
-fn format(bundle: &FluentBundle<FluentResource>, key: &str, args: &[(&str, i64)]) -> String {
+fn format(bundle: &FluentBundle<FluentResource>, key: &str, args: &FluentArgs) -> String {
     // Book ch. 6 (`let ... else`): take the message's text, or return early
     // with the key when the message or its value is missing.
     let Some(pattern) = bundle.get_message(key).and_then(|message| message.value()) else {
         return key.to_string();
     };
-    let mut fluent_args = FluentArgs::new();
-    for &(name, value) in args {
-        fluent_args.set(name, FluentValue::from(value));
-    }
     let mut errors = Vec::new();
     bundle
-        .format_pattern(pattern, Some(&fluent_args), &mut errors)
+        .format_pattern(pattern, Some(args), &mut errors)
         .into_owned()
 }
 
@@ -196,6 +245,48 @@ mod tests {
                 keys(EN_SOURCE).contains(track.key()),
                 "{track:?} missing in en"
             );
+        }
+    }
+
+    /// Every key the entry screen and the first-login card use, and the
+    /// text of every reason the server can refuse a name or a profile
+    /// with, exist in both languages.
+    #[test]
+    fn every_new_key_in_pt_and_en() {
+        use lambdaria_shared::account::NameError;
+
+        use crate::api::{ProfileRefusal, name_error_key};
+        use crate::ui::entry::{LoginError, Notice};
+
+        let pt = keys(PT_SOURCE);
+        let en = keys(EN_SOURCE);
+        let mut needed: Vec<&str> = KEYS.to_vec();
+        needed.extend(NameError::ALL.map(name_error_key));
+        needed.extend(
+            [
+                ProfileRefusal::Terms,
+                ProfileRefusal::Age,
+                ProfileRefusal::Lang,
+                ProfileRefusal::Track,
+                ProfileRefusal::SignedOut,
+                ProfileRefusal::Network,
+                ProfileRefusal::Unexpected,
+            ]
+            .map(ProfileRefusal::key),
+        );
+        needed.extend(
+            [
+                LoginError::Cancelled,
+                LoginError::NotAllowed,
+                LoginError::Unavailable,
+                LoginError::Failed,
+            ]
+            .map(|error| Notice::Login(error).key()),
+        );
+        needed.push(Notice::Expired.key());
+        for key in needed {
+            assert!(pt.contains(key), "{key} missing in pt");
+            assert!(en.contains(key), "{key} missing in en");
         }
     }
 

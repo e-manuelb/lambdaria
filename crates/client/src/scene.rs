@@ -250,7 +250,9 @@ pub struct Scene {
     /// last value sent, so it is only sent again when it changes.
     set_hud: WriteSignal<Hud>,
     hud: Cell<Hud>,
-    texts: Texts,
+    /// In a `RefCell`, so the entry screen's language choice can replace
+    /// them (`set_lang`) while the scene already runs behind it.
+    texts: RefCell<Texts>,
     /// The map you are on, and its id.
     map: Cell<&'static Map>,
     map_id: Cell<&'static str>,
@@ -407,7 +409,7 @@ impl Scene {
             set_room,
             set_hud,
             hud: Cell::new(Hud::default()),
-            texts: Texts::new(lang),
+            texts: RefCell::new(Texts::new(lang)),
             map: Cell::new(map),
             map_id: Cell::new(id),
             forced_map,
@@ -464,6 +466,11 @@ impl Scene {
     /// Whether the scene is a room (an interior), not an open map.
     fn in_room(&self) -> bool {
         self.map_id.get() != map::PLAZA
+    }
+
+    /// Draws the canvas texts in `lang` from now on.
+    pub fn set_lang(&self, lang: Lang) {
+        *self.texts.borrow_mut() = Texts::new(lang);
     }
 
     /// Gives the scene the connection to send your moves on.
@@ -1008,8 +1015,9 @@ impl Scene {
         if !veil.panel {
             return;
         }
-        let room = self.texts.room(trip.to);
-        let entering = self.texts.entering.as_str();
+        let texts = self.texts.borrow();
+        let room = texts.room(trip.to);
+        let entering = texts.entering.as_str();
         let width = |font: &str, text: &str| {
             ctx.set_font(font);
             ctx.measure_text(text).map_or(0.0, |m| m.width()).ceil() as i32

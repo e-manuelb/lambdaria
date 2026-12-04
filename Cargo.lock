@@ -1188,8 +1188,11 @@ dependencies = [
  "fluent-syntax",
  "lambdaria-shared",
  "leptos",
+ "serde",
+ "serde_json",
  "unic-langid",
  "wasm-bindgen",
+ "wasm-bindgen-futures",
  "web-sys",
 ]
 
