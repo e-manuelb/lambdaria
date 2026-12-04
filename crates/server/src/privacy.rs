@@ -153,12 +153,15 @@ pub(crate) struct SessionRow {
 #[derive(Debug, Serialize, sqlx::FromRow)]
 pub(crate) struct MuteRow {
     muted_id: i64,
+    /// The row's handle, as `GET /me/blocks` shows it (migration 0008).
+    handle: String,
     created_at: String,
 }
 
 #[derive(Debug, Serialize, sqlx::FromRow)]
 pub(crate) struct BlockRow {
     blocked_id: i64,
+    handle: String,
     created_at: String,
 }
 
@@ -278,14 +281,14 @@ pub(crate) async fn export(pool: &PgPool, account: i64) -> Result<Option<Export>
         .await?,
         mutes: rows(
             &mut tx,
-            "SELECT muted_id, to_char(created_at AT TIME ZONE 'UTC', $2) AS created_at
+            "SELECT muted_id, handle::text AS handle, to_char(created_at AT TIME ZONE 'UTC', $2) AS created_at
              FROM mutes WHERE muter_id = $1 ORDER BY created_at, muted_id",
             account,
         )
         .await?,
         blocks: rows(
             &mut tx,
-            "SELECT blocked_id, to_char(created_at AT TIME ZONE 'UTC', $2) AS created_at
+            "SELECT blocked_id, handle::text AS handle, to_char(created_at AT TIME ZONE 'UTC', $2) AS created_at
              FROM blocks WHERE blocker_id = $1 ORDER BY created_at, blocked_id",
             account,
         )

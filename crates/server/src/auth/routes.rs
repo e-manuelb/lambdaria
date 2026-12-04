@@ -18,7 +18,7 @@ use crate::AppState;
 use crate::privacy::{self, PrivacyError};
 
 /// `GET /me`, `POST /me/profile`, `GET /me/export`, `POST /me/delete`,
-/// `POST /auth/logout`, the GitHub login (`GET /auth/github/start` and `GET
+/// `GET /me/blocks`, `POST /me/blocks/{handle}/remove`, `POST /auth/logout`, the GitHub login (`GET /auth/github/start` and `GET
 /// /auth/github/callback`) and, with the `dev-login` feature only, `GET
 /// /auth/dev`.
 pub(crate) fn router() -> Router<AppState> {
@@ -27,6 +27,8 @@ pub(crate) fn router() -> Router<AppState> {
         .route("/me/profile", post(super::profile::save))
         .route("/me/export", get(export))
         .route("/me/delete", post(delete))
+        .route("/me/blocks", get(super::blocks::list))
+        .route("/me/blocks/{handle}/remove", post(super::blocks::remove))
         .route("/auth/logout", post(logout))
         .route("/auth/github/start", get(github_start))
         .route("/auth/github/callback", get(github_callback));
@@ -348,7 +350,7 @@ mod dev {
 /// it comes from a program, not a browser, and carries no victim's cookie,
 /// so it is let through. With no client origin configured, every `Origin`
 /// is foreign.
-fn from_other_origin(headers: &HeaderMap, client_origin: Option<&str>) -> bool {
+pub(super) fn from_other_origin(headers: &HeaderMap, client_origin: Option<&str>) -> bool {
     match headers.get(header::ORIGIN) {
         None => false,
         Some(origin) => client_origin.is_none_or(|allowed| origin.as_bytes() != allowed.as_bytes()),

@@ -305,6 +305,9 @@ async fn export_contains_every_table(pool: PgPool) {
     assert_eq!(export["mutes"][0]["muted_id"], w.bia);
     assert_eq!(export["blocks"].as_array().unwrap().len(), 1);
     assert_eq!(export["blocks"][0]["blocked_id"], w.caio);
+    // With their handles (migration 0008), as `GET /me/blocks` lists them.
+    assert!(export["mutes"][0]["handle"].is_string());
+    assert!(export["blocks"][0]["handle"].is_string());
 
     // Its messages still kept.
     let messages = export["messages"].as_array().unwrap();
