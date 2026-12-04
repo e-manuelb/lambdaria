@@ -426,8 +426,21 @@ async fn plazas_are_isolated() {
     assert_nothing_pending(&mut a.client).await;
 }
 
-#[tokio::test]
+/// Most walks `slow_client_is_dropped_not_blocking` sends before it gives
+/// up on `slow` being dropped. Each walk is about 1 KB, so this is far more
+/// than the socket buffers and the 8-message outbox can hold (the drop
+/// usually comes after one or two thousand walks).
+const MAX_WALKS: usize = 20_000;
+
+// Book ch. 17 (async and Tokio): with the clock paused and held, no timer
+// can fire while the test runs, not even the 120 s write timeout. So the
+// only thing that can drop `slow` is its full outbox, and every walk `a`
+// gets back was answered without the room waiting on any timer: the clock
+// still reads the instant the walk was sent. This proves the room does not
+// block, without measuring real time (which a busy CI machine stretches).
+#[tokio::test(start_paused = true)]
 async fn slow_client_is_dropped_not_blocking() {
+    let clock = hold_the_clock();
     let settings = Settings {
         outbox: 8,
         moves_per_second: 1_000_000,
@@ -443,22 +456,25 @@ async fn slow_client_is_dropped_not_blocking() {
     next_msg(&mut a.client).await; // Joined (slow)
 
     // `a` walks back and forth across the plaza. Every walk is about 1 KB
-    // and goes to both guests. `a` must keep getting its own walks quickly
-    // until the room drops `slow`.
+    // and goes to both guests. Each of `a`'s moves must be answered by its
+    // own walk, in order, until the room drops `slow`.
     let ends = [pos(0, 2), pos(38, 29)];
-    let started = Instant::now();
     let mut walks = 0;
     loop {
         assert!(
-            started.elapsed() < Duration::from_secs(60),
+            walks < MAX_WALKS,
             "slow client never dropped after {walks} walks"
         );
         let to = ends[walks % 2];
-        let sent = Instant::now();
+        let sent = tokio::time::Instant::now();
         send(&mut a.client, ClientMsg::MoveTo { to }).await;
         match next_msg(&mut a.client).await {
             ServerMsg::Walk { id, .. } if id == a.id => {
-                assert!(sent.elapsed() < Duration::from_secs(1), "the room blocked");
+                assert_eq!(
+                    sent.elapsed(),
+                    Duration::ZERO,
+                    "walk {walks} came only after a timer fired: the room blocked"
+                );
                 walks += 1;
             }
             ServerMsg::Left { id } if id == slow.id => break,
@@ -467,6 +483,7 @@ async fn slow_client_is_dropped_not_blocking() {
     }
     eprintln!("slow client dropped after {walks} walks");
     drop(slow);
+    drop(clock);
 }
 
 #[tokio::test]
