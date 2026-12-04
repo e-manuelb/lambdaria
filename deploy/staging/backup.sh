@@ -186,6 +186,20 @@ if [ "${1:-}" = fetch ]; then
   setup
   work=$(mktemp -d)
   status=0
+  # `rclone cat` of a missing object prints nothing and exits 0, so a wrong
+  # date would look like an empty dump. Check the object's size first.
+  # Listing the folder (not the object) works the same on every S3 backend.
+  if ! "$rclone" lsf --files-only --format ps "r2:$BACKUP_R2_BUCKET/$prefix/" > "$work/list" 2> "$work/err"; then
+    fail "listing $prefix/" "$work/err" >&2
+    rm -rf "$work"
+    exit 1
+  fi
+  size=$(grep "^lambdaria-$day\.sql\.gz;" "$work/list" | cut -d ';' -f 2)
+  if [ -z "$size" ] || [ "$size" -eq 0 ]; then
+    log "no dump for $day" >&2
+    rm -rf "$work"
+    exit 1
+  fi
   if ! "$rclone" cat "r2:$BACKUP_R2_BUCKET/$prefix/lambdaria-$day.sql.gz" 2> "$work/err"; then
     fail "fetching $prefix/lambdaria-$day.sql.gz" "$work/err" >&2
     status=1

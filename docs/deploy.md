@@ -275,6 +275,10 @@ docker compose exec -T db sh -c 'dropdb -U "$POSTGRES_USER" restore_check'
 rm restore.sql.gz
 ```
 
+If step 1 prints `no dump for <date>`, there is no backup for that day: stop
+there. If step 3 lists no tables, the restore failed, even when every
+command exited without an error.
+
 The live database changes after the dump, so its counts can be a little
 higher. To replace the live data with a backup (the owner's decision, after
 the check above): stop the server (`docker compose stop server`), drop and

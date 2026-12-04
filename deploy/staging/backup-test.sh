@@ -186,6 +186,12 @@ done
 docker exec "$db" sh -c 'dropdb -U "$POSTGRES_USER" restore_check'
 pass "every table has the same row count"
 
+if fetch_err=$(backup -- fetch 2020-01-01 2>&1 > /dev/null); then
+  die "fetch of a missing date exited 0"
+fi
+grep -q "no dump for 2020-01-01" <<< "$fetch_err" || die "no 'no dump' message: $fetch_err"
+pass "fetch of a missing date fails with 'no dump for 2020-01-01'"
+
 step "3. retention: 29 and 30 days stay, 31 goes, nothing else is touched"
 d29=$(days_ago 29)
 d30=$(days_ago 30)
