@@ -1,0 +1,331 @@
++++
+title = "Encurtador de URL"
+npc = "Síndico Wanderley Portaria"
+hello = [
+  "Neste prédio ninguém decora endereço. Decora o número da sala.",
+  "Senha de padaria nunca repete. Quer ver como eu distribuo os números?",
+]
+after = "Pode levar seu rolo de mil senhas. Não precisa me chamar a cada visitante."
+
+[techniques.base62-ranges]
+name = "Contador base62 em faixas"
+desc = "Um id único vira texto base62, e cada instância reserva 1.000 ids por ida à sequência: nunca colide e não vai à rede a cada link."
+
+[techniques.redirect-302]
+name = "302, não 301"
+desc = "Com 302, por padrão, todo acesso passa pelo servidor: dá para contar cliques, expirar e trocar o destino. O 301 o navegador pode guardar."
+
+[techniques.queued-clicks]
+name = "Clique na fila, sem esperar"
+desc = "O send do clique ao Kafka usa max.block.ms de poucos ms (o padrão é 60 s) e descarta o clique se falhar; gravar no banco antes do 302 multiplica as escritas por 100."
++++
+
+# O código curto: contador, não hash
+
+- Não derivo o código da URL: um id único vira base62, e sete caracteres dão 3,5 trilhões de códigos.
+- Hash truncado colide muito antes do que parece: colisões ≈ n² ÷ 2N.
+- Cada instância reserva uma faixa de 1.000 ids, e código de contador é previsível.
+
+## ideia.md
+
+```md
+# Contador, não hash
+A leitura é 100:1. O desafio é gerar códigos que nunca colidem.
+- **Hash** da **URL** (Uniform Resource Locator, Localizador Uniforme de Recursos) truncado, como o **MD5** (Message-Digest Algorithm 5, Algoritmo de Resumo de Mensagem 5): sem coordenação, mas colide cedo.
+- **Contador + base62**: um id único vira texto em 0-9, a-z, A-Z. Nunca colide.
+- Cada instância reserva uma **faixa** de 1.000 ids: uma ida ao banco por faixa.
+Cuidado: código de contador é adivinhável.
+```
+
+```notes
+3 = "Paradoxo do aniversário: o que cresce são os pares. Colisões esperadas ≈ n² ÷ 2N, com n links e N códigos possíveis."
+4 = "Base62 não leva +, / nem =, ao contrário do base64."
+6 = "Código curto não é senha: destino privado exige login, e código imprevisível sai de gerador aleatório seguro com checagem de unicidade."
+```
+
+```panel
+kind = "table"
+title = "Como gerar o código"
+header = ["Estratégia", "Colisão", "Coordenação", "Previsível?"]
+rows = [
+  ["hash truncado", "cresce com n²", "nenhuma; toda escrita consulta o banco", "não"],
+  ["contador + faixas", "nunca", "uma ida por faixa", "sim"],
+  ["chaves pré-geradas", "resolvida antes", "um serviço de chaves", "não"],
+  ["Snowflake (64 bits)", "nunca", "só o id da máquina", "em parte; 11 caracteres"],
+]
+```
+
+## Base62.java
+
+```java
+public class Base62 {
+    static final String A = "0123456789"
+        + "abcdefghijklmnopqrstuvwxyz"
+        + "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+
+    static String codificar(long n) {
+        var sb = new StringBuilder();
+        do {
+            sb.append(A.charAt((int) (n % 62)));
+            n /= 62;
+        } while (n > 0);
+        return sb.reverse().toString();
+    }
+
+    static long sequencia = 1; // SEQUENCE no banco
+    static long reservar(int tamanho) {
+        long ini = sequencia;  // 1 ida ao banco
+        sequencia += tamanho;
+        return ini;
+    }
+
+    public static void main(String[] args) {
+        for (long id : new long[]{61, 62, 1_000_000})
+            System.out.println(id + " -> "
+                + codificar(id));
+        long a = reservar(1000);
+        long b = reservar(1000);
+        System.out.println("api-1: " + a + " a "
+            + (a + 999) + ", sem rede");
+        System.out.println("api-2: " + b + " a "
+            + (b + 999) + ", sem rede");
+        System.out.println("62^7 = "
+            + (long) Math.pow(62, 7));
+    }
+}
+```
+
+```output
+61 -> Z
+62 -> 10
+1000000 -> 4c92
+api-1: 1 a 1000, sem rede
+api-2: 1001 a 2000, sem rede
+62^7 = 3521614606208
+```
+
+```notes
+9 = "O resto da divisão é o dígito menos significativo e sai primeiro: por isso o reverse."
+16 = "No JPA (Jakarta Persistence API, API de Persistência Jakarta) é o allocationSize do @SequenceGenerator. Reiniciar deixa buracos: num link, não importa."
+```
+
+```panel
+kind = "list"
+title = "Por que faixa e não um id por link"
+items = [
+  "Uma `SEQUENCE` ou um `INCR` aguentam dezenas de milhares de ids/s: vazão não é o motivo.",
+  "A faixa tira uma ida à rede e um ponto único de falha de cada criação.",
+]
+```
+
+## incidente-boletos.log
+
+{{quiz:c1-incident-1}}
+
+# Leitura manda: 302, cache e o clique fora do caminho
+
+- Redirecionar é o produto: cache-aside, Redis primeiro e banco na falta.
+- Uso 302, para todo acesso passar pelo servidor: contar, expirar e trocar o destino.
+- O clique vai como evento ao Kafka, com max.block.ms de poucos ms, e nunca vira escrita antes do 302.
+
+## ideia.md
+
+```md
+# Dois caminhos, um é o produto
+- **Criar** é raro: id da faixa, base62, grava.
+- **Redirecionar** é o produto: Redis primeiro e, na falta, o banco, com **TTL** (Time To Live, Tempo de Vida). É o cache-aside.
+- O 404 também vai ao cache, por pouco tempo.
+- **302**: todo acesso volta ao servidor. O 301 o navegador guarda.
+- O **clique** sai como evento, sem esperar.
+```
+
+```notes
+2 = "A **API** (Application Programming Interface, Interface de Programação de Aplicações) pega um id da faixa reservada."
+4 = "É o cache negativo da Usina. Um robô que chuta códigos não chega ao banco."
+6 = "O send() do Kafka devolve um futuro; .get() esperaria o broker. Antes, ele espera os metadados do tópico até max.block.ms (padrão 60.000 ms)."
+```
+
+```panel
+kind = "flow"
+title = "GET /{code}"
+caption = "O clique sai para o Kafka e um agregador, sem esperar."
+steps = [
+  "Cliente",
+  "API",
+  "Redis",
+  "Banco",
+  "302",
+]
+```
+
+```panel
+kind = "table"
+title = "301 × 302"
+header = ["", "O navegador guarda?", "O que você perde"]
+rows = [
+  ["301", "sim, pode", "cliques, e trocar ou revogar o destino"],
+  ["302", "não, por padrão", "nada: toda visita chega"],
+]
+```
+
+## armadilha.java
+
+{{quiz:c2-trap-1}}
+
+## CargaNoBanco.java
+
+```java
+public class CargaNoBanco {
+    static final int LER = 100_000, CRIAR = 1_000;
+
+    // operações no banco para LER redirecionamentos
+    static long banco(double acerto, boolean sync) {
+        long faltas = Math.round(LER * (1 - acerto));
+        long cliques = sync ? LER : 0;
+        return faltas + cliques + CRIAR;
+    }
+
+    public static void main(String[] args) {
+        System.out.println("sem cache, clique sincrono: "
+            + banco(0, true));
+        System.out.println("cache 95%, clique sincrono: "
+            + banco(0.95, true));
+        System.out.println("cache 95%, clique na fila:  "
+            + banco(0.95, false));
+    }
+}
+```
+
+```output
+sem cache, clique sincrono: 201000
+cache 95%, clique sincrono: 106000
+cache 95%, clique na fila:  6000
+```
+
+```notes
+7 = "Cada leitura vira uma escrita."
+17 = "O Kafka absorve, e o banco principal só vê faltas e criações."
+```
+
+## incidente-kafka.log
+
+{{quiz:c2-incident-1}}
+
+# Quando o cache cai ou uma chave esquenta
+
+- Com 95% de acerto o banco vê 5%. Sem o Redis, vê 20 vezes mais: dimensiono para o modo degradado.
+- Mais nós não dividem uma chave quente: copio o valor com cache local, réplicas ou CDN.
+- Desativar um link é limpar cada camada, e o shard é pelo próprio código.
+
+## incidente-redis.log
+
+{{quiz:c3-incident-1}}
+
+## ideia.md
+
+```md
+# Chave quente, invalidação, shard
+- **Chave quente**: um link viral cai inteiro num nó. Mais nós não ajudam. Copie o valor: cache local de segundos, réplicas ou **CDN** (Content Delivery Network, Rede de Distribuição de Conteúdo).
+- **Desativar** é limpar cada camada. O que escapar é limitado pelo TTL.
+- **Shard pelo código**: toda leitura é uma busca por código. O anel (Biblioteca) move cerca de 1/N das chaves ao entrar um shard; o hash % N, de 3 para 4, move 75%.
+```
+
+```notes
+4 = "Durante a migração, leia do dono novo e, se faltar, do antigo."
+```
+
+```panel
+kind = "table"
+title = "Desativar: camada por camada"
+header = ["Camada", "Como limpar", "Pior caso"]
+rows = [
+  ["Redis", "`DEL`", "nenhum"],
+  ["Caffeine", "evento de invalidação", "TTL de segundos"],
+  ["CDN", "purge", "TTL curto"],
+  ["navegador com 301", "impossível", "para sempre"],
+]
+```
+
+## ChaveQuente.java
+
+```java
+public class ChaveQuente {
+    static final int RPS = 200_000; // um link viral
+
+    // a chave mora em um nó só: os outros ficam livres
+    static long noMaisCheio(int nos) {
+        long[] carga = new long[nos];
+        int h = "aZ3k9Qx".hashCode();
+        carga[Math.floorMod(h, nos)] = RPS;
+        long max = 0;
+        for (long c : carga) max = Math.max(max, c);
+        return max;
+    }
+
+    // cada instância busca no Redis 1 vez por TTL
+    static long redisVe(int instancias, int ttlSeg) {
+        return instancias / ttlSeg;
+    }
+
+    public static void main(String[] args) {
+        for (int nos : new int[] {3, 12})
+            System.out.println(nos + " nós: mais cheio "
+                + noMaisCheio(nos) + " req/s");
+        System.out.println("cache local 1 s, 50 pods:");
+        System.out.println("  Redis vê " + redisVe(50, 1)
+            + " req/s");
+    }
+}
+```
+
+```output
+3 nós: mais cheio 200000 req/s
+12 nós: mais cheio 200000 req/s
+cache local 1 s, 50 pods:
+  Redis vê 50 req/s
+```
+
+```notes
+23 = "O preço: um link desativado segue redirecionando até o TTL vencer."
+```
+
+## armadilha.java
+
+{{quiz:c3-trap-1}}
+
+# Mais fundo: o que o entrevistador cava
+
+- O alias é o mesmo código na mesma chave primária: entra com escrita condicional, e o conflito vira 409.
+- Contador e alias têm espaços de chave separados por construção, e a criação de alias vai a uma região dona.
+- Cliques contam pela hora do evento, e a partição quente se resolve pré-agregando ou com sal na chave.
+
+## armadilha-alias.java
+
+{{quiz:c4-trap-1}}
+
+## incidente-alias.log
+
+{{quiz:c4-incident-1}}
+
+## fundo.md
+
+```md
+# Mais fundo
+- Duas regiões ativas e "a última escrita vence": o alias vai para um dos dois, em silêncio.
+- Cliques contam pela hora do evento, com tolerância a atraso (`TimeWindows.ofSizeAndGrace`).
+- Link viral: uma partição só. Mais partições não ajudam: pré-agregue por segundo ou ponha sal na chave.
+- Varredura: proporção de 404 por IP e por **ASN** (Autonomous System Number, Número de Sistema Autônomo). A defesa de fundo é o código imprevisível.
+```
+
+```notes
+3 = "Visitantes únicos usam HyperLogLog, já visto em Algoritmos."
+```
+
+```panel
+kind = "list"
+title = "Kafka fora por 10 min"
+items = [
+  "O redirecionamento nem percebe.",
+  "A janela do período sai marcada como incompleta, não como uma queda silenciosa.",
+]
+```

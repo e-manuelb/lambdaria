@@ -1,0 +1,95 @@
+id = "technical-leadership"
+atlas_id = "lideranca-tecnica"
+order = 4
+atlas_page = "modulos/arquitetura/lideranca-tecnica.html"
+techniques = ["range-estimate", "spike-on-uncertainty", "new-adr-supersedes"]
+
+[npc_look]
+skin = "#b97a52"
+hair = "#e6e6ea"
+shirt = "#26404a"
+pants = "#1e2a30"
+beard = true
+beard_color = "#e6e6ea"
+glasses = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Adrs.java"
+role = "example"
+lang = "java"
+command = "java Adrs.java"
+
+[[chapters.files]]
+name = "incidente-pr.txt"
+role = "incident"
+lang = "text"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incidente-review.txt"
+role = "incident"
+lang = "text"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "Estimativa.java"
+role = "example"
+lang = "java"
+command = "java Estimativa.java"
+
+[[chapters.files]]
+name = "incidente-data.txt"
+role = "incident"
+lang = "text"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+extra = true
+
+[[chapters.files]]
+name = "incidente-atraso.txt"
+role = "incident"
+lang = "text"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "entrevista.md"
+role = "idea"
+lang = "md"

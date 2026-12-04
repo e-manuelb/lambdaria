@@ -1,0 +1,367 @@
++++
+title = "Índices"
+npc = "Guardiã Clotilde das Lombadas"
+hello = [
+  "Sei de cor a ordem das lombadas: corredor, estante, prateleira. Em três passos chego a qualquer volume.",
+  "Mas a minha ordem só serve se você pergunta pelo começo dela, nunca pelo meio.",
+]
+after = "Antes de criar um índice, traga a consulta. A ordem das colunas sai dela."
+
+[techniques.leading-column]
+name = "Coluna do filtro na frente"
+desc = "No índice composto, a primeira coluna é a que a consulta filtra; sem ela, o banco varre o índice inteiro."
+
+[techniques.expression-index]
+name = "Índice na expressão"
+desc = "WHERE lower(email) só usa um índice criado em lower(email); a outra saída é gravar o valor já normalizado."
+
+[techniques.covering-index]
+name = "INCLUDE para cobrir"
+desc = "Ponha nas folhas (INCLUDE) as colunas que a consulta devolve, e o banco responde num Index Only Scan, sem ir à tabela."
++++
+
+# Ler pouco: a B-tree e o preço dela
+
+- Sem índice, achar uma linha é ler todas as páginas de 8 KB da tabela: Seq Scan.
+- A B-tree tem centenas de chaves ordenadas por página: 1 milhão cabe em 3 níveis, e a busca lê 4 páginas em vez de 12.346.
+- O preço é na escrita: todo INSERT grava em todas as árvores; o UPDATE também, salvo o HOT.
+
+## ideia.md
+
+```md
+# O índice remissivo do banco
+Para achar a moqueca no livro de receitas, você abre o índice do fim no M.
+- No PostgreSQL, a tabela é um **heap**: páginas de 8 KB, sem ordem nenhuma.
+- Sem índice, a consulta em **SQL** (Structured Query Language, Linguagem de Consulta Estruturada) lê todas as páginas e descarta o resto: **Seq Scan**.
+- A **B-tree** é uma árvore de páginas: raiz, nós internos e folhas.
+- Cada folha guarda a **chave + o endereço da linha** na tabela.
+- Cada nível multiplica o alcance por centenas: **1 milhão de chaves em 3 níveis**.
+- O preço: cada **INSERT** grava em todos os índices, e eles ocupam disco.
+```
+
+```panel
+kind = "bars"
+title = "Páginas lidas para achar 1 pedido"
+caption = "PostgreSQL 16, 1.000.000 de pedidos. `EXPLAIN` de `WHERE id = 500001`: `Buffers: shared hit=4`."
+items = [
+  { label = "Seq Scan", value = 12346.0, color = "erro", text = "12.346" },
+  { label = "Index Scan", value = 4.0, color = "ok", text = "3 do índice + 1 da tabela" },
+]
+```
+
+## BuscaComIndice.java
+
+```java
+import java.util.*;
+
+public class BuscaComIndice {
+    static final int LINHAS = 81;  // por página
+    static final int CHAVES = 366; // por página
+
+    record Pagina(long[] chaves, Pagina[] filhos) {
+        boolean folha() { return filhos == null; }
+    }
+
+    // de baixo para cima: folhas, depois internos
+    static Pagina construir(long[] ord) {
+        var nivel = new ArrayList<Pagina>();
+        for (int i = 0; i < ord.length; i += CHAVES)
+            nivel.add(new Pagina(Arrays.copyOfRange(
+                ord, i, Math.min(i + CHAVES,
+                ord.length)), null));
+        while (nivel.size() > 1) {
+            var acima = new ArrayList<Pagina>();
+            for (int i = 0; i < nivel.size();
+                    i += CHAVES) {
+                var g = nivel.subList(i, Math.min(
+                    i + CHAVES, nivel.size()));
+                long[] sep = g.stream()
+                    .mapToLong(p -> p.chaves()[0])
+                    .toArray();
+                acima.add(new Pagina(sep,
+                    g.toArray(Pagina[]::new)));
+            }
+            nivel = acima;
+        }
+        return nivel.get(0);
+    }
+
+    static int paginasParaAchar(Pagina p, long k) {
+        int lidas = 0;
+        while (true) {
+            lidas++;
+            int pos = Arrays.binarySearch(
+                p.chaves(), k);
+            if (p.folha()) return pos >= 0 ? lidas : -1;
+            int f = pos >= 0 ? pos : -pos - 2;
+            p = p.filhos()[Math.max(f, 0)];
+        }
+    }
+
+    public static void main(String[] args) {
+        Locale.setDefault(Locale.of("pt", "BR"));
+        int n = 1_000_000;
+        long[] ids = new long[n];
+        for (int i = 0; i < n; i++) ids[i] = i + 1;
+        int pags = (n + LINHAS - 1) / LINHAS;
+        System.out.printf("Tabela: %,d linhas"
+            + " em %,d páginas%n", n, pags);
+        int h = paginasParaAchar(
+            construir(ids), 500_000);
+        System.out.printf("B-tree: %d níveis%n", h);
+        System.out.printf("Index Scan: %d + 1"
+            + " = %d páginas%n", h, h + 1);
+    }
+}
+```
+
+```output
+Tabela: 1.000.000 linhas em 12.346 páginas
+B-tree: 3 níveis
+Index Scan: 3 + 1 = 4 páginas
+```
+
+```notes
+5 = "Medido no `pedido_pkey`: 1 milhão de chaves em ~2.745 páginas."
+39 = "Em cada página, a busca binária escolhe o filho certo: uma página lida por nível."
+```
+
+```panel
+kind = "table"
+title = "A altura cresce em log de base ~366"
+caption = "Páginas lidas. Multiplicar a tabela por 366 soma um nível."
+header = ["Linhas", "Índice", "Seq Scan"]
+rows = [
+  ["1 mil", "3", "13"],
+  ["1 milhão", "4", "12.346"],
+  ["100 milhões", "5", "1,2 milhão"],
+  ["10 bilhões", "5", "123 milhões"],
+]
+```
+
+## incidente-carga.log
+
+{{quiz:c1-incident-1}}
+
+# A ordem das colunas manda
+
+- Índice (a, b) é ordenado por a e, dentro de cada a, por b: só desce direto quando a consulta fixa a 1ª coluna.
+- Colunas de igualdade primeiro, depois a de faixa ou ordenação: assim o índice entrega em ordem, sem Sort.
+- "Index Scan" no plano não basta: olho os Buffers. Varrer o índice inteiro também aparece como Index Scan.
+- No Spring, @Table(indexes) só vale quando o Hibernate gera o esquema; em produção o índice nasce numa migration.
+
+## ideia.md
+
+```md
+# A lista telefônica
+Achar "Silva, Ana" é fácil; achar "todas as Anas" é ler a lista inteira.
+- Índice **composto** `(a, b)`: ordenado por `a` e, dentro de cada `a`, por `b`.
+- Só desce direto quem fixa a **1ª coluna** (prefixo à esquerda).
+- Regra: **igualdade primeiro, faixa ou ordenação depois**.
+```
+
+```notes
+4 = "O PostgreSQL 18 tem skip scan quando a 1ª coluna tem poucos valores distintos. Não substitui a ordem certa."
+```
+
+```panel
+kind = "table"
+title = "O índice (cliente_id, criado_em) serve?"
+header = ["Consulta", "Serve?"]
+rows = [
+  ["`cliente_id = ?`", "sim, desce"],
+  ["`cliente_id = ? AND criado_em >= ?`", "sim, lê um trecho"],
+  ["`cliente_id = ? ORDER BY criado_em DESC LIMIT 5`", "sim, sem Sort: 8 páginas, 0,010 ms"],
+  ["só `criado_em` entre 10:00 e 10:05", "não: 3.840 páginas, 16,8 ms"],
+]
+```
+
+## IndiceComposto.java
+
+```java
+import java.util.*;
+
+public class IndiceComposto {
+    static final long M = 1_000_000; // espaço p/ o id
+
+    public static void main(String[] args) {
+        int n = 100_000;
+        var cliHora = new TreeSet<Long>(); // B-tree
+        var horaCli = new TreeSet<Long>();
+        for (long id = 0; id < n; id++) {
+            long cli = id % 1000, hora = id % 24;
+            cliHora.add((cli * 100 + hora) * M + id);
+            horaCli.add((hora * 10_000 + cli) * M + id);
+        }
+        System.out.println("Seq Scan: " + (n + 80) / 81
+            + " páginas, " + n + " linhas lidas");
+        // (cliente_id, hora) WHERE cliente_id = 42
+        var a = cliHora.subSet(4200 * M, 4300 * M);
+        System.out.println("(cliente, hora) cliente=42: "
+            + a.size() + " entradas lidas");
+        // (cliente_id, hora) WHERE hora = 10:
+        // as horas 10 estão espalhadas, lê tudo
+        int lidas = 0, achou = 0;
+        for (long k : cliHora) {
+            lidas++;
+            if (k / M % 100 == 10) achou++;
+        }
+        System.out.println("(cliente, hora) hora=10: "
+            + lidas + " lidas, " + achou + " achadas");
+        // (hora, cliente_id) WHERE hora = 10
+        var c = horaCli.subSet(100_000 * M, 110_000 * M);
+        System.out.println("(hora, cliente) hora=10: "
+            + c.size() + " lidas");
+    }
+}
+```
+
+```output
+Seq Scan: 1235 páginas, 100000 linhas lidas
+(cliente, hora) cliente=42: 100 entradas lidas
+(cliente, hora) hora=10: 100000 lidas, 4167 achadas
+(hora, cliente) hora=10: 4167 lidas
+```
+
+```notes
+18 = "Descer e ler um trecho contíguo: é o que um Index Scan faz."
+24 = "Sem a 1ª coluna, não há trecho: lê tudo."
+```
+
+## incidente-relatorio.log
+
+{{quiz:c2-incident-1}}
+
+# O planner decide: seletividade e EXPLAIN
+
+- O planner estima quantas linhas o filtro deixa passar e escolhe o plano mais barato.
+- Pelo índice, cada linha é um salto aleatório (custo 4 contra 1): com muitas linhas, o Seq Scan ganha.
+- No EXPLAIN (ANALYZE, BUFFERS) comparo estimado com real, Index Cond com Filter e os Buffers.
+- Consulta lenta: acho pelo tempo total no pg_stat_statements, leio o plano, mudo uma coisa e confiro de novo.
+
+## ideia.md
+
+```md
+# A avenida ou as ruas
+O app de mapas pega ruas para a padaria e a avenida para cruzar a cidade.
+- **Seletividade**: quantas linhas o filtro deixa passar, estimada pelas estatísticas (`ANALYZE`, autovacuum).
+- Página em sequência custa **1**; aleatória custa **4** (`random_page_cost`).
+- **Bitmap Scan**: o índice marca as páginas e a tabela é lida em ordem física, cada página uma vez.
+```
+
+```panel
+kind = "table"
+title = "Custo estimado por fração das linhas"
+caption = "Menor custo vence. Com 1% das linhas, o Bitmap já tocou 6.938 das 12.346 páginas."
+header = ["Linhas", "Bitmap", "Index", "Seq"]
+rows = [
+  ["0,09%", "**3.507**", "4.513", "24.846"],
+  ["1%", "**13.048**", "31.893", "24.846"],
+  ["35%", "24.848", "60.920", "**24.846**"],
+]
+```
+
+## incidente-status.log
+
+{{quiz:c3-incident-1}}
+
+## plano-anotado.log
+
+```log
+# where cliente_id = 4242, índice em cliente_id
+Bitmap Heap Scan on pedido
+  (cost=4.51..47.66 rows=11) (actual rows=9)
+  Heap Blocks: exact=9
+  Buffers: shared hit=9 read=3
+  ->  Bitmap Index Scan on idx_pedido_cliente
+        (cost=0.00..4.51 rows=11)
+        Index Cond: (cliente_id = 4242)
+        Buffers: shared read=3
+Execution Time: 0.056 ms
+```
+
+```notes
+1 = "Saída de `EXPLAIN (ANALYZE, BUFFERS)`. Ache quem investigar no `pg_stat_statements`, por tempo total: 5 ms × 1 milhão de chamadas supera 2 s uma vez."
+3 = "`cost` = início..total. `rows=11` estimado contra 9 reais: estimativa boa."
+5 = "`hit` = cache do PostgreSQL; `read` = pedido ao sistema operacional."
+6 = "O nó mais recuado roda primeiro."
+8 = "Index Cond filtra dentro do índice; Filter, depois de ler a linha."
+9 = "Raiz, interno, folha: a altura."
+```
+
+# Quando o índice não serve, e os que resolvem
+
+- O índice guarda a coluna crua, em ordem: função na coluna, cast, LIKE começando por % ou pular a 1ª coluna escondem essa ordem.
+- Saída: escrever a consulta como o índice está, ou criar o índice como a consulta pergunta, como lower(email).
+- Índice parcial guarda só as linhas de um WHERE fixo; INCLUDE põe nas folhas o que a consulta devolve, num Index Only Scan.
+
+## ideia.md
+
+```md
+# Escreva o índice como a consulta pergunta
+- Escondem a ordem: **função** na coluna, **cast** de tipo, `LIKE` com **% no início**, **pular a 1ª coluna**.
+- **Expressão**: `(lower(email))`. Serve a quem escreve `lower(email)`.
+- **Parcial**: `(criado_em) WHERE status = 'PENDENTE'` guarda só 9% da tabela.
+- **INCLUDE**: `(cliente_id, criado_em) INCLUDE (valor)` cobre a consulta (**covering index**): **Index Only Scan**.
+- No PostgreSQL todo índice aponta para a linha no heap.
+```
+
+```notes
+5 = "Heap Fetches alto no plano: visibility map desatualizado. O VACUUM mantém."
+6 = "No InnoDB do MySQL a tabela mora na chave primária (clustered), e os secundários apontam para ela."
+```
+
+```panel
+kind = "table"
+title = "Medido na página"
+header = ["Caso", "Antes", "Depois"]
+rows = [
+  ["`lower(email) = ?`", "Seq Scan, 182 ms", "índice em `lower(email)`: 0,02 ms"],
+  ["`select criado_em, valor`", "Bitmap: 3 + 9 páginas", "Index Only Scan: 4 páginas, `Heap Fetches: 0`"],
+]
+```
+
+## incidente-login.log
+
+{{quiz:c4-incident-1}}
+
+## armadilha.sql
+
+{{quiz:c4-trap-1}}
+
+# Mais fundo: paginação, contagem e o que o entrevistador cava
+
+- OFFSET produz e joga fora as linhas puladas: a página 5000 é lenta mesmo com índice.
+- Keyset: WHERE (criado_em, id) < (:c, :id) com índice (criado_em, id). O id desempata; perde o salto para a página N, ganha estabilidade.
+- count(*) exato é varredura por causa do MVCC: mostre estimativa ou só "tem próxima".
+- E-mail único só entre ativos é índice único parcial WHERE deleted_at IS NULL.
+
+## incidente-paginacao.log
+
+{{quiz:c5-incident-1}}
+
+## keyset.md
+
+```md
+# Keyset: comece de onde parou
+`SELECT * FROM pedido`
+`WHERE (criado_em, id) < (:ultimoCriadoEm, :ultimoId)`
+`ORDER BY criado_em DESC, id DESC LIMIT 50;`
+No Spring Data 3: `Window<Pedido> findFirst50ByOrderByCriadoEmDescIdDesc(ScrollPosition pos)`, com `ScrollPosition.keyset()`.
+```
+
+```notes
+3 = "Plano: `Index Scan Backward`, `Index Cond: (ROW(criado_em, id) < ROW(...))`. O id desempata: criado_em não é único, e sem ele linhas são puladas ou repetidas."
+4 = "Com OFFSET, uma inserção durante a rolagem empurra tudo: duplicatas ou buracos. Com keyset, não."
+```
+
+```panel
+kind = "list"
+title = "O que mais cai"
+items = [
+  "**HOT**: `fillfactor = 90` deixa espaço na página, mas só vale para páginas novas. Compare `n_tup_hot_upd` com `n_tup_upd`.",
+  "**Colunas correlacionadas** (cidade e país): `CREATE STATISTICS` e `ANALYZE`.",
+  "**Índice único parcial**: a unicidade só vale entre as linhas que entram no índice. E em UNIQUE, NULL não é igual a outro NULL: (1, NULL) entra duas vezes.",
+  "**Sair do B-tree**: GIN (Generalized Inverted Index, Índice Invertido Generalizado) para jsonb e arrays, BRIN (Block Range Index, Índice por Faixa de Blocos) para log por data, GiST (Generalized Search Tree, Árvore de Busca Generalizada) para faixas sem sobreposição.",
+]
+```

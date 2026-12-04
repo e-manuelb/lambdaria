@@ -1,0 +1,379 @@
++++
+title = "Agendador de tarefas distribuído"
+npc = "Mestre de Obras Cândido Cronograma"
+hello = [
+  "Meia-noite é a hora em que cinco milhões de tarefas batem o ponto juntas.",
+  "No meu canteiro, o prazo do peão começa quando ele pega a ferramenta, não quando entra na fila.",
+]
+after = "Cronograma bom é o que aguenta a virada do dia."
+
+[techniques.skip-locked-batch]
+name = "Lote com SKIP LOCKED"
+desc = "Cada despachante pega um lote de vencidos com FOR UPDATE SKIP LOCKED: lotes diferentes, sem esperar o outro."
+
+[techniques.lease-on-claim]
+name = "Lease no claim, não na fila"
+desc = "QUEUED não tem prazo; o lease nasce no claim de QUEUED para RUNNING e o heartbeat o renova."
+
+[techniques.time-partitioning]
+name = "Partição por dia, sem DELETE"
+desc = "Jobs particionados por run_at; a retenção faz DROP da partição já encerrada, sem deixar tuplas mortas."
++++
+
+# A virada da meia-noite
+
+- Dimensiono pelo pico, não pela média: 1,16 mil/s no dia, mas 8,3 mil/s na virada. A melhor decisão é desfazer o pico, espalhando o run_at.
+- A tabela é cadastro e fila; vários despachantes pegam lotes com FOR UPDATE SKIP LOCKED, sem esperar um pelo outro.
+- Para poucas tarefas periódicas, @Scheduled com ShedLock basta; milhões de jobs com hora própria pedem tabela e despachante.
+
+## ideia.md
+
+```md
+# Agendador: o pico manda, não a média
+- Perto da hora, segundos de atraso sim, minutos não. Nenhum job perdido. Cobrar uma vez.
+- 100 milhões de execuções por dia dão 1,16 mil/s. Mas 5 milhões de renovações às 00:00, cobradas em 10 min, pedem 8,3 mil/s: fator 7,2.
+- O pico bate no banco, nos workers e no **PSP** (Payment Service Provider, Provedor de Serviços de Pagamento). Desfaça-o: espalhe o `run_at` com um deslocamento aleatório.
+- A tabela é cadastro e fila. O despachante lê o índice parcial `(run_at) where status = 'SCHEDULED'`.
+- Vários despachantes pegam lotes com `FOR UPDATE SKIP LOCKED`. Um job por consulta trava em ~200/s; lote de 500 dá ~5 mil/s.
+```
+
+```notes
+3 = "Gente e sistema agendam em hora redonda: meia-noite, hora cheia, dia 1º."
+5 = "Tabela e despachante se pagam com milhões de jobs de hora própria. Para poucas tarefas periódicas, o @Scheduled roda em cada pod: um lock compartilhado como o ShedLock escolhe um."
+6 = "FOR UPDATE trava as linhas lidas até o commit. Com SKIP LOCKED, quem chega depois pula as travadas em vez de esperar."
+```
+
+```panel
+kind = "bars"
+title = "Execuções por segundo"
+caption = "Meia-noite espalhada: depois do sorteio de até 2 h no run_at, o 429 do PSP sumiu."
+unit = "jobs/s"
+items = [
+  { label = "média do dia", value = 1160.0, color = "ok", text = "1.160" },
+  { label = "virada, em 10 min", value = 8330.0, color = "erro", text = "8.330" },
+  { label = "espalhado em 2 h", value = 690.0, color = "acento", text = "~690" },
+]
+```
+
+## armadilha.java
+
+{{quiz:c1-trap-1}}
+
+# O prazo nasce no claim
+
+- O ciclo é SCHEDULED, QUEUED, RUNNING, DONE; falhou, volta com novo run_at e, no limite, vai para a DLQ.
+- QUEUED não tem lease: o prazo mede quem executa, não quanto o job esperou na fila.
+- O lease nasce no claim atômico, e o heartbeat o renova; o varredor devolve RUNNING vencido e QUEUED velho de 1 h.
+
+## ideia.md
+
+```md
+# O prazo nasce no claim
+- Ciclo: `SCHEDULED`, `QUEUED`, `RUNNING`, `DONE`. Se falha, volta com novo `run_at` (backoff). Sem tentativas, vai para a **DLQ** (Dead Letter Queue, Fila de Mensagens Mortas).
+- `QUEUED` não tem lease: no pico, o job espera minutos na fila.
+- O lease nasce no claim atômico. Só um vence, e a mensagem duplicada recebe zero linhas.
+- A regra: o prazo mede quem executa. Como no consultório, a consulta conta quando o médico chama.
+- Durante a execução, um **heartbeat** renova o lease. No `scheduleAtFixedRate`, uma exceção não tratada suprime em silêncio as execuções seguintes: use try/catch.
+```
+
+```notes
+3 = "QUEUED volta só por idade na fila, ~1 h: o caso da mensagem perdida, que o outbox evita na origem."
+```
+
+```panel
+kind = "flow"
+title = "O ciclo de um job"
+steps = [
+  "SCHEDULED",
+  "QUEUED",
+  "RUNNING",
+  "DONE",
+]
+```
+
+## LeaseNaFila.java
+
+```java
+public class LeaseNaFila {
+    public static void main(String[] args) {
+        long jobs = 5_000_000;  // vencem 00:00
+        long janela = 600;      // aceito: 10 min
+        long media = 100_000_000L / 86_400;
+        long precisa = (jobs + janela - 1) / janela;
+        System.out.println("media: " + media + "/s, "
+            + "drena em " + jobs / media / 60 + " min");
+        System.out.println("para 10 min: "
+            + precisa + "/s");
+        // lease de 5 min desde o enfileiramento
+        long lease = 300;
+        for (long taxa : new long[]{media, precisa}) {
+            long aTempo = Math.min(jobs, taxa * lease);
+            System.out.println("a " + taxa
+                + "/s, vencem na fila: "
+                + (jobs - aTempo));
+        }
+        // lease no claim: mede so a execucao
+        long execMs = 200, leaseMs = 60_000;
+        System.out.println("lease no claim: "
+            + (execMs > leaseMs ? jobs : 0)
+            + " vencem");
+    }
+}
+```
+
+```output
+media: 1157/s, drena em 72 min
+para 10 min: 8334/s
+a 1157/s, vencem na fila: 4652900
+a 8334/s, vencem na fila: 2499800
+lease no claim: 0 vencem
+```
+
+```notes
+5 = "Drenar 5 milhões a 1,16 mil/s leva 72 min. O negócio aceita 10."
+20 = "O lease mede 200 ms de execução, não minutos de fila."
+```
+
+## incidente-meia-noite.log
+
+{{quiz:c2-incident-1}}
+
+# A proteção mora onde o efeito acontece
+
+- O dono pode estar vivo sem saber que o lease venceu, e checar o relógio antes de escrever não resolve.
+- O fencing token na linha do job protege o banco; a chave estável (job_id, scheduled_for) no PSP protege o que o rollback não desfaz.
+- Exatamente uma vez não existe na execução: entrego pelo menos uma vez com efeito idempotente.
+
+## ideia.md
+
+```md
+# A proteção mora onde o efeito acontece
+- O dono pode estar vivo e não saber: pausa de **GC** (Garbage Collector, Coletor de Lixo) da **JVM** (Java Virtual Machine, Máquina Virtual Java), **VM** (Virtual Machine, Máquina Virtual) congelada, rede fora.
+- Checar o relógio antes de escrever não salva: a pausa cabe entre a checagem e a escrita.
+- O token na linha protege o banco: `where fencing_token = :meu`, e zero linhas é rollback.
+- A chave no PSP protege o que o rollback não desfaz. Como o vigia que cochila: a fechadura só aceita a chave de número mais alto.
+```
+
+```panel
+kind = "table"
+title = "Onde marcar o job"
+header = ["Marca", "Garantia", "Risco"]
+rows = [
+  ["antes do efeito", "no máximo uma vez", "cobrança perdida"],
+  ["depois do efeito", "pelo menos uma vez", "cobrança dupla"],
+  ["depois, com chave no PSP", "executa pelo menos uma vez, efeito uma vez", "nenhum"],
+]
+```
+
+## FencingToken.java
+
+```java
+import java.util.*;
+
+public class FencingToken {
+    static long ultimoToken, venceEm, maiorToken;
+    static String dono;
+    static List<String> escritas = new ArrayList<>();
+
+    // lock com lease: token crescente por concessao
+    static Long adquirir(String quem, long agora) {
+        if (dono != null && agora < venceEm) return null;
+        dono = quem;
+        venceEm = agora + 10_000;
+        return ++ultimoToken;
+    }
+
+    static boolean escrever(long token, String v,
+            boolean fencing) {
+        if (fencing && token < maiorToken) return false;
+        maiorToken = Math.max(maiorToken, token);
+        escritas.add(v + " (token " + token + ")");
+        return true;
+    }
+
+    static void pausaDeGc(boolean fencing) {
+        dono = null;
+        ultimoToken = 32;
+        maiorToken = 0;
+        escritas.clear();
+        long a = adquirir("A", 0);
+        // t=1s: A entra numa pausa de GC de 15 s
+        long b = adquirir("B", 11_000);
+        escrever(b, "fatura por B", fencing);
+        // t=16s: A acorda achando que ainda tem o lock
+        boolean ok = escrever(a, "fatura por A", fencing);
+        System.out.println("fencing "
+            + (fencing ? "ligado" : "desligado")
+            + ": A " + (ok ? "aceita" : "RECUSADA"));
+        System.out.println(escritas);
+    }
+
+    public static void main(String[] args) {
+        pausaDeGc(false);
+        pausaDeGc(true);
+        var chavesNoPsp = new HashSet<String>();
+        var cobrancas = new ArrayList<String>();
+        var chave = "9912001:2026-11-01T03:00:00Z";
+        for (var w : List.of("worker-1", "worker-2")) {
+            boolean nova = chavesNoPsp.add(chave);
+            if (nova) cobrancas.add("R$ 39,90 de 4521");
+            System.out.println(w + ": " + (nova
+                ? "cobranca nova"
+                : "PSP devolve a original"));
+        }
+        System.out.println("cobrancas: " + cobrancas);
+    }
+}
+```
+
+```output
+fencing desligado: A aceita
+[fatura por B (token 34), fatura por A (token 33)]
+fencing ligado: A RECUSADA
+[fatura por B (token 34)]
+worker-1: cobranca nova
+worker-2: PSP devolve a original
+cobrancas: [R$ 39,90 de 4521]
+```
+
+```notes
+18 = "Quem recusa é quem guarda o dado, não o cliente."
+48 = "O PSP lembra a chave: a segunda tentativa devolve a cobrança original, sem cobrar de novo."
+```
+
+## incidente-gc.log
+
+{{quiz:c3-incident-1}}
+
+# A tabela-fila envelhece
+
+- Cada status e cada heartbeat deixam tupla morta; se o autovacuum não acompanha, a consulta do despachante passa de 2 ms para 400 ms.
+- A causa costuma ser uma transação longa segurando o xmin; outro índice não ajuda.
+- Retenção sem DELETE: partição diária por run_at e DROP da partição inteira, que é só metadado.
+
+## ideia.md
+
+```md
+# A tabela-fila envelhece
+- No PostgreSQL, um UPDATE grava uma versão nova e deixa a antiga morta: o **MVCC** (Multi-Version Concurrency Control, Controle de Concorrência Multiversão). Cada status e cada heartbeat deixa tupla morta na tabela e no índice parcial.
+- O autovacuum limpa, mas uma transação longa segura o horizonte `xmin`.
+- Correção: `autovacuum_vacuum_scale_factor` bem menor só nessa tabela, e caçar a transação longa.
+- Retenção sem `DELETE`: partição diária por `run_at` e `DROP` da partição inteira, que é só metadado.
+```
+
+```notes
+3 = "Um `hot_standby_feedback` numa réplica também segura o xmin."
+5 = "Um retry que move o run_at para outro dia muda a partição: só se dropa partição sem job vivo."
+```
+
+```panel
+kind = "table"
+title = "O que monitorar na tabela-fila"
+header = ["Sinal", "Por quê"]
+rows = [
+  ["razão dead/live", "o lixo que o índice carrega"],
+  ["tempo desde o último autovacuum", "ele está acompanhando?"],
+  ["idade da transação mais antiga", "quem segura o xmin"],
+  ["latência da consulta do despachante", "a CPU fica baixa"],
+]
+```
+
+## incidente-despachante.log
+
+{{quiz:c4-incident-1}}
+
+## Retencao.java
+
+```java
+public class Retencao {
+    public static void main(String[] args) {
+        long jobsPorDia = 100_000_000L;
+        // QUEUED, RUNNING, DONE e 1 heartbeat
+        long mudancas = 4;
+        long mortas = jobsPorDia * mudancas;
+        long delete = jobsPorDia; // limpa os DONE
+        System.out.println("versoes mortas por dia: "
+            + mortas);
+        System.out.println("limpeza por DELETE: +"
+            + delete);
+        System.out.println("limpeza por DROP: +0");
+    }
+}
+```
+
+```output
+versoes mortas por dia: 400000000
+limpeza por DELETE: +100000000
+limpeza por DROP: +0
+```
+
+```notes
+5 = "Cerca de 4 versões por job: o status muda 3 vezes, mais ao menos um heartbeat."
+7 = "O DELETE em massa ainda soma mais uma versão morta por job. O DROP não gera nenhuma."
+```
+
+# Mais fundo: o que o entrevistador cava
+
+- O lag é o SLI (Service Level Indicator, Indicador de Nível de Serviço) e o SLO (Service Level Objective, Objetivo de Nível de Serviço) é p99 abaixo de 5 s. Ponto cego: se nada executa, não há amostra.
+- Só a próxima ocorrência de cada cron existe como job. Misfire é política por tipo de job.
+- No horário de verão, declare a política e guarde scheduled_for em UTC (Coordinated Universal Time, Tempo Universal Coordenado).
+
+## incidente-painel-verde.log
+
+{{quiz:c5-incident-1}}
+
+## HorarioDeVerao.java
+
+```java
+import java.time.*;
+
+public class HorarioDeVerao {
+    static void mostra(String nome, ZonedDateTime z) {
+        System.out.println(nome + ": "
+            + z.toLocalDateTime() + z.getOffset()
+            + " = " + z.toInstant());
+    }
+
+    public static void main(String[] args) {
+        var lisboa = ZoneId.of("Europe/Lisbon");
+        var gap = ZonedDateTime.of(
+            2026, 3, 29, 1, 30, 0, 0, lisboa);
+        mostra("gap", gap);
+        var overlap = ZonedDateTime.of(
+            2026, 10, 25, 1, 30, 0, 0, lisboa);
+        mostra("overlap 1a", overlap);
+        mostra("overlap 2a",
+            overlap.withLaterOffsetAtOverlap());
+    }
+}
+```
+
+```output
+gap: 2026-03-29T02:30+01:00 = 2026-03-29T01:30:00Z
+overlap 1a: 2026-10-25T01:30+01:00 = 2026-10-25T00:30:00Z
+overlap 2a: 2026-10-25T01:30Z = 2026-10-25T01:30:00Z
+```
+
+```notes
+12 = "No **DST** (Daylight Saving Time, Horário de Verão), na primavera 1:30 não existe: o ZonedDateTime empurra para 2:30."
+15 = "No outono, 1:30 acontece duas vezes. Ele fica com o offset anterior; a segunda sai de withLaterOffsetAtOverlap."
+```
+
+## ideia.md
+
+```md
+# Crons, misfire, precisão e justiça
+- Milhões de crons: só a próxima ocorrência existe como job. Ao despachar, a mesma transação calcula a seguinte.
+- Uma unique em `(schedule_id, scheduled_for)` torna inofensiva a expansão repetida. Um ano de crons por hora seriam ~44 bilhões de linhas.
+- **Misfire**: o fechamento diário roda uma vez ao voltar; o lembrete velho é descartado. O backlog drena com limite de vazão.
+```
+
+```panel
+kind = "table"
+title = "Precisão e justiça"
+header = ["Problema", "Saída"]
+rows = [
+  ["precisão de 100 ms", "dois níveis: tabela durável e timer em memória, pelo mesmo claim"],
+  ["um tenant ocupa tudo", "cota na criação e rodízio no despacho, com limite de concorrência"],
+]
+```

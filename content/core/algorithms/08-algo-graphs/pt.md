@@ -1,0 +1,416 @@
++++
+title = "Pesquisa em largura e Dijkstra"
+npc = "Cartógrafo Arestides"
+hello = [
+  "Cada sala da torre é uma bolinha, cada escada uma linha.",
+  "Quer o caminho com menos escadas? Procure em ondas, como no lago.",
+]
+after = "Menos passos e menor custo são perguntas diferentes. Não confunda."
+
+[techniques.bfs-queue]
+name = "BFS com fila"
+desc = "Para o caminho com menos passos, use fila: todos os vizinhos de 1º grau saem antes dos de 2º."
+
+[techniques.mark-visited]
+name = "Marcar visitados"
+desc = "Marque quem já entrou na busca, senão o trabalho se repete e um ciclo vira loop infinito."
+
+[techniques.bellman-ford]
+name = "Bellman-Ford nos negativos"
+desc = "Com aresta de peso negativo o Dijkstra erra; o Bellman-Ford relaxa todas as arestas e acerta."
++++
+
+# O grafo é um Map, a BFS anda em ondas
+
+- Em Java, o grafo é uma lista de adjacência: um Map de cada nó para os vizinhos, com O(V + E) de memória.
+- A BFS tira da frente de um ArrayDeque e anda em ondas, então o 1º alcance é o caminho com menos arestas.
+- Com pollLast vira DFS, sem garantir o mais próximo. Sem Set de vistos, um ciclo não termina.
+
+## ideia.md
+
+```md
+# O grafo é um Map, a BFS anda em ondas
+- Em Java, o grafo é um `Map<String, List<String>>`: cada nó aponta para os vizinhos. É a **lista de adjacência**.
+- A **BFS** (Breadth-First Search, Busca em Largura) usa uma fila **FIFO** (First In, First Out, primeiro a entrar, primeiro a sair): `ArrayDeque` com `addLast` e `pollFirst`.
+- Ela anda em ondas: distância 1, depois 2. O 1º alcance de um nó é o caminho com **menos arestas**.
+- Tirar do fim (`pollLast`) vira pilha: a **DFS** (Depth-First Search, Busca em Profundidade), sem garantir o mais perto.
+- Um `Set` de vistos evita trabalho em dobro e laço infinito. Custo **O(V + E)**: V nós, E arestas.
+```
+
+```notes
+4 = "Map de pais: cada nó guarda quem o trouxe, e o caminho sai de trás para frente."
+```
+
+```panel
+kind = "table"
+title = "Lista ou matriz de adjacência"
+caption = "Nós de 0 a n − 1: `List<List<Integer>>`."
+header = ["", "Lista", "Matriz V × V"]
+rows = [
+  ["Memória", "O(V + E)", "O(V²), sempre"],
+  ["Há aresta de u para v?", "percorre os vizinhos de u", "O(1)"],
+  ["Listar vizinhos", "só os que existem", "varre V células"],
+  ["Compensa", "quase sempre (grafo esparso)", "grafo pequeno ou denso"],
+]
+```
+
+## Vendedor.java
+
+```java
+import java.util.*;
+
+public class Vendedor {
+    static Map<String, List<String>> grafo = Map.of(
+        "voce", List.of("alice", "bob", "claire"),
+        "alice", List.of("peggy"),
+        "bob", List.of("anuj", "peggy"),
+        "claire", List.of("thom", "jonny"),
+        "anuj", List.of(), "peggy", List.of(),
+        "thom", List.of(), "jonny", List.of());
+    // alice é amiga direta; thom, de 2º grau
+    static Set<String> vende = Set.of("alice", "thom");
+
+    static String procura(boolean fila) {
+        Deque<String> espera =
+            new ArrayDeque<>(grafo.get("voce"));
+        Set<String> vistos = new HashSet<>();
+        while (!espera.isEmpty()) {
+            String p = fila ? espera.pollFirst()
+                            : espera.pollLast();
+            if (!vistos.add(p)) continue; // já vi
+            if (vende.contains(p)) return p;
+            espera.addAll(grafo.get(p));
+        }
+        return "ninguém";
+    }
+
+    public static void main(String[] args) {
+        System.out.println("fila (BFS):  "
+            + procura(true));
+        System.out.println("pilha (DFS): "
+            + procura(false));
+    }
+}
+```
+
+```output
+fila (BFS):  alice
+pilha (DFS): thom
+```
+
+```notes
+19 = "A única diferença entre BFS e DFS: tirar da frente (fila) ou do fim (pilha)."
+21 = "Marca ao tirar: peggy, amiga de alice e de bob, entra duas vezes na fila. Marcar ao enfileirar evita."
+```
+
+## armadilha.java
+
+{{quiz:c1-trap-1}}
+
+## incidente-permissoes.log
+
+{{quiz:c1-incident-1}}
+
+# Menos passos ou menor custo: Dijkstra
+
+- Com peso nas arestas, menos passos e menor custo são perguntas diferentes: BFS para a primeira, Dijkstra para a segunda.
+- O Dijkstra tira o aberto mais barato de uma PriorityQueue, fecha esse nó e relaxa os vizinhos: O((V + E) log V).
+- Ele só fecha o nó ao tirar da fila; fechar ao descobrir congela um preço errado.
+- Peso negativo quebra o Dijkstra, porque nó fechado não volta: aí é Bellman-Ford, O(V·E).
+
+## ideia.md
+
+```md
+# Menos passos ou menor custo
+- Grafo com peso: `Map<String, Map<String, Integer>>`, de onde, para onde, quanto custa.
+- **Dijkstra**: pegue sempre o nó aberto mais barato, feche esse nó e olhe os vizinhos.
+- **Relaxar**: se `custo[u] + peso < custo[v]`, baixe `custo[v]` e anote u como pai de v.
+- O "mais barato" sai de uma `PriorityQueue`: **O((V + E) log V)**.
+- Pesos todos iguais? A BFS basta e é mais barata. Peso negativo? **Bellman-Ford**.
+```
+
+```notes
+4 = "Custo até u mais o peso, não só o peso: é o erro clássico."
+```
+
+```panel
+kind = "table"
+title = "Mapa com lama, da seção 5 da página"
+caption = "Com lama cara, o Dijkstra dá a volta. Quando a lama barateia, os dois concordam."
+header = ["Lama", "Algoritmo", "Passos", "Custo"]
+rows = [
+  ["5", "BFS", "10", "18"],
+  ["5", "Dijkstra", "16", "**16**"],
+  ["2", "BFS", "10", "12"],
+  ["2", "Dijkstra", "10", "12"],
+]
+```
+
+## Dijkstra.java
+
+```java
+import java.util.*;
+
+public class Dijkstra {
+    record No(String id, int custo) {}
+
+    static Map<String, Map<String, Integer>> g =
+        Map.of("livro", Map.of("poster", 0, "lp", 5),
+        "poster", Map.of("baixo", 30, "bateria", 35),
+        "lp", Map.of("baixo", 15, "bateria", 20),
+        "baixo", Map.of("piano", 20),
+        "bateria", Map.of("piano", 10),
+        "piano", Map.of());
+
+    public static void main(String[] args) {
+        var custos = new HashMap<String, Integer>();
+        var pais = new HashMap<String, String>();
+        var fechados = new HashSet<String>();
+        var fila = new PriorityQueue<No>(
+            Comparator.comparingInt(No::custo));
+        custos.put("livro", 0);
+        fila.add(new No("livro", 0));
+        while (!fila.isEmpty()) {
+            No u = fila.poll();
+            if (!fechados.add(u.id())) continue;
+            for (var e : g.get(u.id()).entrySet()) {
+                String v = e.getKey();
+                int novo = u.custo() + e.getValue();
+                if (novo < custos.getOrDefault(v,
+                        Integer.MAX_VALUE)) {
+                    custos.put(v, novo);
+                    pais.put(v, u.id());
+                    fila.add(new No(v, novo));
+                }
+            }
+        }
+        var rota = new ArrayList<String>();
+        for (String n = "piano"; n != null;
+                n = pais.get(n)) rota.add(0, n);
+        System.out.println("piano: "
+            + custos.get("piano")
+            + " via " + String.join(" → ", rota));
+    }
+}
+```
+
+```output
+piano: 35 via livro → lp → bateria → piano
+```
+
+```notes
+23 = "Só aqui o nó fecha: nenhum caminho futuro sai mais barato que o menor da fila."
+24 = "Entrada velha: a fila não atualiza preço, então ponho de novo e ignoro o repetido."
+```
+
+## armadilha.java
+
+{{quiz:c2-trap-1}}
+
+# Ciclos e ordem: o grafo que trava o deploy
+
+- Dependências são um grafo dirigido; uma ordem válida só existe se ele for um DAG, e ela é a ordenação topológica.
+- Kahn: enfileiro quem tem zero pendências, tiro, desconto dos dependentes e enfileiro quem zerar. O(V + E).
+- Se a ordem sai menor que o total, há ciclo: os que sobraram estão nele ou presos atrás dele.
+- Maven, Spring e PostgreSQL acham ciclos assim. A correção é quebrar o ciclo, não esconder.
+
+## ideia.md
+
+```md
+# Ciclos e ordem
+- Dependências formam um grafo dirigido. Só há ordem se ele for um **DAG** (Directed Acyclic Graph, Grafo Acíclico Dirigido).
+- Essa ordem é a **ordenação topológica**, e pode haver várias.
+- **Kahn**: conte as pendências de cada nó e enfileire quem tem zero.
+- Tire um, ponha na ordem e desconte dos dependentes; quem zerar entra na fila.
+- **Sobrou nó, há ciclo.** Ninguém num ciclo chega a zero pendências.
+```
+
+```panel
+kind = "table"
+title = "Onde o backend ordena grafos"
+caption = "Desde o Spring Boot 2.6, ciclo entre beans é proibido por padrão. Locks pegos sempre numa ordem fixa nunca fecham a volta."
+header = ["Onde", "Grafo", "Com ciclo"]
+rows = [
+  ["Maven, Gradle", "módulos", "\"cyclic reference\": o build falha"],
+  ["Spring", "beans", "a aplicação não sobe"],
+  ["PostgreSQL", "quem espera o lock de quem", "\"deadlock detected\": aborta uma transação"],
+]
+```
+
+## Kahn.java
+
+```java
+import java.util.*;
+
+public class Kahn {
+    static List<String> ordem(
+            Map<String, List<String>> dep) {
+        var pend = new HashMap<String, Integer>();
+        var libera = new HashMap<String, List<String>>();
+        for (var m : dep.keySet()) {
+            pend.put(m, dep.get(m).size());
+            libera.put(m, new ArrayList<>());
+        }
+        dep.forEach((m, ds) ->
+            ds.forEach(d -> libera.get(d).add(m)));
+        var prontos = new ArrayDeque<String>();
+        for (var m : dep.keySet())
+            if (pend.get(m) == 0) prontos.addLast(m);
+        var ordem = new ArrayList<String>();
+        while (!prontos.isEmpty()) {
+            String m = prontos.pollFirst();
+            ordem.add(m);
+            for (var x : libera.get(m)) {
+                pend.merge(x, -1, Integer::sum);
+                if (pend.get(x) == 0) prontos.addLast(x);
+            }
+        }
+        return ordem;
+    }
+
+    static void build(Map<String, List<String>> dep) {
+        var o = ordem(dep);
+        if (o.size() == dep.size()) {
+            System.out.println("build: " + o);
+        } else {
+            var sobra = new ArrayList<>(dep.keySet());
+            sobra.removeAll(o);
+            System.out.println("ciclo: sobraram "
+                + sobra);
+        }
+    }
+
+    public static void main(String[] args) {
+        // módulo -> de quem ele depende
+        var dep = new LinkedHashMap<String,
+            List<String>>();
+        dep.put("app", List.of("api", "infra"));
+        dep.put("api", List.of("dominio"));
+        dep.put("infra", List.of("dominio"));
+        dep.put("dominio", List.of());
+        build(dep);
+        dep.put("dominio", List.of("app"));
+        build(dep);
+    }
+}
+```
+
+```output
+build: [dominio, api, infra, app]
+ciclo: sobraram [app, api, infra, dominio]
+```
+
+```notes
+9 = "Pendências = setas de entrada: quantos módulos precisam vir antes."
+31 = "A detecção de ciclo sai de graça: basta comparar os tamanhos."
+50 = "Uma seta a mais fecha a volta dominio, app, api, dominio. Ninguém fica com zero."
+51 = "Sair do ciclo é tirar uma seta: o que os dois usam vai para um terceiro."
+```
+
+## incidente-startup.log
+
+{{quiz:c3-incident-1}}
+
+# Mais fundo: o que o entrevistador cava
+
+- Ciclo em grafo dirigido: DFS com três cores; seta para um cinza, que ainda está no caminho atual, é ciclo.
+- Bellman-Ford relaxa tudo V − 1 vezes; se a rodada V ainda melhora, há ciclo negativo.
+- Serviços que se chamam de forma síncrona na subida formam o mesmo ciclo, entre máquinas.
+- BFS com um bilhão de usuários: profundidade 2, store particionado por id, lotes paralelos e teto de fan-out.
+
+## Ciclo.java
+
+```java
+import java.util.*;
+
+public class Ciclo {
+    static List<List<Integer>> g;
+    static int[] cor; // 0 branco, 1 cinza, 2 preto
+    static Deque<Integer> trilha = new ArrayDeque<>();
+
+    static boolean temCiclo(int u) {
+        cor[u] = 1;
+        trilha.addLast(u);
+        for (int v : g.get(u)) {
+            if (cor[v] == 1) {
+                trilha.addLast(v);
+                return true;
+            }
+            if (cor[v] == 0 && temCiclo(v))
+                return true;
+        }
+        trilha.removeLast();
+        cor[u] = 2;
+        return false;
+    }
+
+    static void testar(String[] nome, int[][] setas) {
+        g = new ArrayList<>();
+        for (var n : nome) g.add(new ArrayList<>());
+        for (var s : setas) g.get(s[0]).add(s[1]);
+        cor = new int[nome.length];
+        trilha.clear();
+        for (int u = 0; u < nome.length; u++) {
+            if (cor[u] == 0 && temCiclo(u)) {
+                int fim = trilha.getLast();
+                var c = new ArrayList<String>();
+                for (int x : trilha)
+                    if (x == fim || !c.isEmpty())
+                        c.add(nome[x]);
+                System.out.println(
+                    String.join(" → ", c));
+                return;
+            }
+        }
+        System.out.println("sem ciclo");
+    }
+
+    public static void main(String[] args) {
+        String[] beans =
+            {"controller", "pedido", "pagamento"};
+        // controller usa os dois; pedido usa pagamento
+        testar(beans, new int[][] {{0, 1}, {0, 2},
+            {1, 2}});
+        // e agora pagamento usa pedido de volta
+        testar(beans, new int[][] {{0, 1}, {1, 2},
+            {2, 1}});
+    }
+}
+```
+
+```output
+sem ciclo
+pedido → pagamento → pedido
+```
+
+```notes
+12 = "Cinza = ainda no caminho atual: back edge, e isso é ciclo. É o bean \"currently in creation\" do Spring."
+20 = "Preto: chegar aqui de outro ramo não é volta. No 1º teste, pagamento já está preto."
+```
+
+```panel
+kind = "table"
+title = "Aresta negativa, exemplo da página"
+caption = "Cada rodada acerta caminhos com uma aresta a mais. Sem repetir ponto, um caminho usa no máximo V − 1 arestas. Se uma rodada a mais ainda baixa um custo, há um ciclo que barateia a cada volta: ciclo negativo."
+header = ["", "Dijkstra", "Bellman-Ford"]
+rows = [
+  ["Bateria", "R$ 35, errado", "R$ 33, certo"],
+  ["Como", "fecha o nó e não volta", "relaxa todas as arestas, rodada após rodada"],
+  ["Custo", "O((V + E) log V)", "O(V·E)"],
+]
+```
+
+```panel
+kind = "list"
+title = "Grafo em produção"
+items = [
+  "DFS recursiva num grafo de milhões de nós estoura a pilha da thread.",
+  "A versão com `ArrayDeque` explícito não estoura.",
+  "Um bilhão de usuários não cabe numa máquina: as listas de amigos ficam num store particionado pelo id.",
+  "Dois saltos: busque os amigos dos amigos em lotes paralelos e ponha teto de fan-out. Quem tem milhões de conexões explode o 2º nível.",
+]
+```
+
+## incidente-subida.log
+
+{{quiz:c4-incident-1}}

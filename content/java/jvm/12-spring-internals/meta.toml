@@ -1,0 +1,116 @@
+id = "spring-internals"
+atlas_id = "spring-por-dentro"
+order = 12
+atlas_page = "modulos/java/spring-por-dentro.html"
+techniques = ["call-through-proxy", "stateless-singleton", "object-provider"]
+topic = "backend"
+
+[npc_look]
+skin = "#d9a07a"
+hair = "#3a2418"
+shirt = "#5a9a4a"
+pants = "#2a3a2a"
+hair_style = "long"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ConteinerMinimo.java"
+role = "example"
+lang = "java"
+command = "java ConteinerMinimo.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c1-trap-1"
+
+[[chapters.files]]
+name = "incidente-subida.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ProxyTx.java"
+role = "example"
+lang = "java"
+command = "java ProxyTx.java"
+
+[[chapters.files]]
+name = "incidente-auditoria.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "Subida.java"
+role = "example"
+lang = "java"
+command = "java -cp \"libs/*\" Subida.java"
+deps = ["org.springframework:spring-context:6.2.12", "org.springframework:spring-aop:6.2.12", "org.springframework:spring-beans:6.2.12", "org.springframework:spring-core:6.2.12", "org.springframework:spring-jcl:6.2.12", "org.springframework:spring-expression:6.2.12", "org.springframework:spring-tx:6.2.12", "io.micrometer:micrometer-observation:1.15.5", "io.micrometer:micrometer-commons:1.15.5", "jakarta.annotation:jakarta.annotation-api:2.1.1"]
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-jackson.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "Recuo.java"
+role = "example"
+lang = "java"
+command = "java -cp \"libs/*\" Recuo.java"
+deps = ["org.springframework:spring-context:6.2.12", "org.springframework:spring-aop:6.2.12", "org.springframework:spring-beans:6.2.12", "org.springframework:spring-core:6.2.12", "org.springframework:spring-jcl:6.2.12", "org.springframework:spring-expression:6.2.12", "org.springframework:spring-tx:6.2.12", "io.micrometer:micrometer-observation:1.15.5", "io.micrometer:micrometer-commons:1.15.5", "jakarta.annotation:jakarta.annotation-api:2.1.1", "org.springframework.boot:spring-boot:3.5.7", "org.springframework.boot:spring-boot-autoconfigure:3.5.7", "org.springframework.boot:spring-boot-test:3.5.7", "org.assertj:assertj-core:3.27.6"]
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "configuracao.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-rollback.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

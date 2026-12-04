@@ -1,0 +1,429 @@
++++
+title = "Como a internet funciona"
+npc = "Seu Bento Estiva"
+hello = [
+  "Ô, novato! Pacote não voa sozinho, não.",
+  "Antes de descarregar, tem que achar o cais, amarrar o barco e conferir o lacre.",
+]
+after = "Conta as viagens, não o peso. Cada ida e volta é espera."
+
+[techniques.count-round-trips]
+name = "Contar idas e voltas"
+desc = "Tempo de rede é RTT vezes as esperas: TCP, TLS (1 no 1.3, 2 no 1.2) e o pedido."
+
+[techniques.shared-http-client]
+name = "Cliente HTTP compartilhado"
+desc = "Um cliente por destino, com pool e keep-alive, para só a primeira chamada pagar TCP e TLS."
+
+[techniques.refused-is-not-timeout]
+name = "Refused não é timeout"
+desc = "Recusa rápida costuma apontar processo fora da porta; timeout costuma apontar pacote sumindo na rede."
++++
+
+# A conta das idas e voltas
+
+- Uma conexão nova paga DNS, TCP e TLS antes do HTTP, e cada etapa espera um RTT.
+- Latência é RTT × esperas + servidor: 3 RTT numa conexão nova com TLS 1.3, 1 numa reaproveitada.
+- Se a dependência vai para longe, corto idas e voltas: join, lote, paralelo, cache ou dados perto.
+
+## ideia.md
+
+```md
+# A conta das idas e voltas
+- **DNS** (Domain Name System, Sistema de Nomes de Domínio) troca o nome pelo IP (Internet Protocol, Protocolo de Internet).
+- **TCP** (Transmission Control Protocol, Protocolo de Controle de Transmissão) abre a conexão.
+- **TLS** (Transport Layer Security, Segurança da Camada de Transporte) cifra e prova quem é o servidor.
+- Só então o **HTTP** (Hypertext Transfer Protocol, Protocolo de Transferência de Hipertexto) pede. Sobre TLS, é o **HTTPS** (HTTP Secure, HTTP Seguro).
+Cada etapa espera uma ida e volta, o **RTT** (Round-Trip Time, Tempo de Ida e Volta). Só o TLS 1.2 espera 2.
+**Latência = RTT × esperas + tempo do servidor.** Mais banda não encurta a distância.
+```
+
+```notes
+6 = "A luz na fibra anda uns 200 km por ms: um banco a 2.000 km dá no mínimo 20 ms."
+7 = "Uma resposta de 1 KB passa no fio em microssegundos: trocar 1 por 10 Gbit/s quase não muda a chamada."
+```
+
+```panel
+kind = "bars"
+title = "Medido com curl até a Wikipedia (TLS 1.3)"
+caption = "1º byte em 136 ms, RTT de ~34 ms: uns 11 ms do HTTP foram o servidor. O modelo a seguir ignora DNS e servidor."
+unit = "ms"
+stacked = true
+items = [
+  { label = "DNS", value = 15.5, color = "tipo", text = "15,5 ms" },
+  { label = "TCP", value = 33.8, color = "fn", text = "33,8 ms" },
+  { label = "TLS", value = 41.1, color = "ok", text = "41,1 ms" },
+  { label = "HTTP", value = 45.2, color = "acento", text = "45,2 ms" },
+]
+```
+
+## PrimeiroByte.java
+
+```java
+public class PrimeiroByte {
+    static final int RTT = 34; // ms, ida e volta
+
+    // ttfb = TTFB, Time To First Byte
+    // (tempo até o 1º byte) = RTT x esperas
+    static int ttfb(int tcp, int tls, int http) {
+        return RTT * (tcp + tls + http);
+    }
+
+    public static void main(String[] args) {
+        System.out.println("nova, TLS 1.3: "
+            + ttfb(1, 1, 1) + " ms");
+        System.out.println("nova, TLS 1.2: "
+            + ttfb(1, 2, 1) + " ms");
+        System.out.println("reaproveitada: "
+            + ttfb(0, 0, 1) + " ms");
+    }
+}
+```
+
+```output
+nova, TLS 1.3: 102 ms
+nova, TLS 1.2: 136 ms
+reaproveitada: 34 ms
+```
+
+```notes
+14 = "No TLS 1.2 o cliente espera saber a cifra escolhida para mandar a chave. No 1.3, a chave já vai no 1º pacote."
+```
+
+```panel
+kind = "list"
+title = "Meça na sua máquina"
+items = [
+  "`curl -so /dev/null -w 'dns=%{time_namelookup} tcp=%{time_connect} tls=%{time_appconnect} ttfb=%{time_starttransfer}\\n' https://www.wikipedia.org/`",
+  "Cada tempo é acumulado desde o início: subtraia o anterior para ter cada etapa.",
+]
+```
+
+## incidente-regiao.log
+
+{{quiz:c1-incident-1}}
+
+# O erro diz a camada
+
+- A exceção diz a camada: DNS, TCP, TLS ou aplicação.
+- Refused chega na hora: ninguém escuta, então olho o processo. Connect timeout é silêncio, então olho a rede.
+- O HTTP não guarda estado: a sessão vai no cookie ou token, e qualquer instância atende.
+
+## ideia.md
+
+```md
+# Cada camada cuida de uma parte
+- **IP** é o endereço do prédio: leva pacotes entre máquinas, sem garantia.
+- A **porta** é o apartamento: escolhe o programa que recebe.
+- **TCP** é a carta registrada: numera, confirma e reenvia o que se perdeu.
+- **UDP** (User Datagram Protocol, Protocolo de Datagramas do Usuário) manda solto, sem conexão nem handshake: DNS, voz, vídeo, jogo.
+- No topo, o HTTP/1.1 é **texto**: linha inicial, cabeçalhos, linha em branco e corpo.
+- O HTTP **não guarda estado**: a sessão é o cookie ou token reenviado em todo pedido.
+```
+
+```notes
+6 = "`Host` escolhe o site entre vários no mesmo IP. `Content-Length` diz quantos bytes de corpo ler, e a conexão pode seguir aberta."
+7 = "Por isso qualquer instância atrás do balanceador atende o próximo pedido, se o estado ficar fora dela. Conexão não é sessão."
+```
+
+```panel
+kind = "table"
+title = "Pedido e resposta lado a lado"
+caption = "É só texto, linha a linha, dentro da conexão TCP. O HTTP/2 manda o mesmo em quadros binários."
+header = ["Pedido", "Resposta"]
+rows = [
+  ["`GET /pedidos/42 HTTP/1.1`", "`HTTP/1.1 200 OK`"],
+  ["`Host: loja.exemplo.com.br`", "`Content-Type: application/json`"],
+  ["`Cookie: SESSION=8f3a...`", "`Content-Length: 9`"],
+  ["(linha em branco)", "(linha em branco)"],
+  ["(sem corpo num GET)", "`{\"id\":42}`"],
+]
+```
+
+## Recusa.java
+
+```java
+import java.net.*;
+
+public class Recusa {
+    public static void main(String[] a) throws Exception {
+        var ip = InetAddress.getLoopbackAddress();
+        int porta;
+        try (var srv = new ServerSocket(0, 50, ip)) {
+            porta = srv.getLocalPort();
+            try (var s = new Socket(ip, porta)) {
+                System.out.println("no ar: conectou");
+            }
+        } // servidor fechado: ninguém mais escuta
+
+        var alvo = new InetSocketAddress(ip, porta);
+        try (var s = new Socket()) {
+            s.connect(alvo, 2000); // connect timeout
+        } catch (ConnectException e) {
+            System.out.println("fora do ar: "
+                + e.getClass().getSimpleName());
+            System.out.println("msg: " + e.getMessage());
+        }
+    }
+}
+```
+
+```output
+no ar: conectou
+fora do ar: ConnectException
+msg: Connection refused
+```
+
+```notes
+17 = "Chegou na hora, sem esperar os 2 s: o destino respondeu com um RST (reset, reiniciar) do TCP. Ninguém escuta na porta."
+```
+
+```panel
+kind = "table"
+title = "A exceção diz a camada"
+header = ["Exceção", "Camada", "O que houve"]
+rows = [
+  ["`UnknownHostException`", "DNS", "o DNS não achou o IP"],
+  ["`ConnectException`", "TCP", "refused: ninguém escuta na porta"],
+  ["`SocketTimeoutException: Connect timed out`, `HttpConnectTimeoutException`", "TCP", "connect timeout: silêncio até o prazo"],
+  ["`SSLHandshakeException`", "TLS", "o handshake falhou, ex.: certificado"],
+  ["`SocketTimeoutException: Read timed out`, `HttpTimeoutException`", "resposta", "o servidor demorou"],
+  ["status 4xx/5xx", "aplicação", "o servidor respondeu com erro"],
+]
+```
+
+## incidente-deploy.log
+
+{{quiz:c2-incident-1}}
+
+# Reaproveitar a conexão
+
+- Conexão nova paga TCP e TLS; o pool paga isso uma vez por conexão, não por pedido.
+- Em Java o pool mora dentro do HttpClient, então eu crio um cliente por destino, como @Bean, e nunca um por chamada.
+- HTTP/1.1 trava na resposta lenta, HTTP/2 trava no TCP, HTTP/3 sobre QUIC não trava no transporte.
+
+## ideia.md
+
+```md
+# Abrir conexão é caro: reaproveite
+- **Keep-alive**: a conexão fica aberta depois da resposta. A próxima chamada não paga TCP nem TLS.
+- **Pool**: o cliente guarda conexões abertas e paga o handshake uma vez por conexão, não por pedido.
+- O pool mora dentro do cliente: **um HttpClient ou RestClient por destino**, como `@Bean`.
+- **HTTP/1.1**: uma resposta por vez em cada conexão. **HTTP/2**: vários streams **multiplexados** numa só.
+- **HTTP/3**: roda sobre QUIC, em UDP, e tira o bloqueio que o HTTP/2 ainda tem no TCP.
+```
+
+```notes
+5 = "Se a 1ª resposta demora, as outras da conexão esperam atrás dela: **bloqueio de cabeça de fila**."
+```
+
+```panel
+kind = "table"
+title = "As três versões"
+caption = "A semântica é a mesma nas três, definida na RFC (Request for Comments, Pedido de Comentários) 9110; muda o transporte."
+header = ["Versão", "Onde trava"]
+rows = [
+  ["HTTP/1.1", "na aplicação: resposta lenta trava a conexão; por isso abre várias"],
+  ["HTTP/2", "no TCP: um pacote perdido segura todos os streams"],
+  ["HTTP/3", "não trava no transporte; UDP bloqueado em algumas redes"],
+]
+```
+
+## armadilha.java
+
+{{quiz:c3-trap-1}}
+
+## Conexoes.java
+
+```java
+import com.sun.net.httpserver.HttpServer;
+import java.net.*;
+import java.net.http.*;
+import java.util.*;
+
+public class Conexoes {
+    static Set<Integer> portas =
+        Collections.synchronizedSet(new HashSet<>());
+
+    public static void main(String[] a) throws Exception {
+        var srv = HttpServer.create(
+            new InetSocketAddress("127.0.0.1", 0), 0);
+        srv.createContext("/", t -> {
+            portas.add(t.getRemoteAddress().getPort());
+            t.sendResponseHeaders(200, -1);
+            t.close();
+        });
+        srv.start();
+        var req = HttpRequest.newBuilder(URI.create(
+            "http://127.0.0.1:"
+            + srv.getAddress().getPort() + "/")).build();
+        var nada = HttpResponse.BodyHandlers.discarding();
+
+        for (int i = 0; i < 8; i++)
+            HttpClient.newHttpClient().send(req, nada);
+        System.out.println("cliente novo por chamada: "
+            + portas.size() + " conexões");
+
+        portas.clear();
+        var http = HttpClient.newHttpClient();
+        for (int i = 0; i < 8; i++) http.send(req, nada);
+        System.out.println("um cliente compartilhado: "
+            + portas.size() + " conexão");
+        srv.stop(0);
+    }
+}
+```
+
+```output
+cliente novo por chamada: 8 conexões
+um cliente compartilhado: 1 conexão
+```
+
+```notes
+14 = "Cada conexão TCP usa uma porta de origem diferente no cliente: contar portas é contar conexões."
+25 = "A armadilha na prática: 8 clientes, 8 pools vazios, 8 conexões."
+```
+
+# Prazos e incidentes
+
+- Todo cliente tem connect e read timeout abaixo do prazo de quem chama; sem eles, um parceiro lento prende as threads.
+- Em Java é um RestClient @Bean, e a falha de rede chega como ResourceAccessException, separada de 4xx e 5xx.
+- O ocioso do pool fica abaixo do tempo do balanceador, e retry só em pedido idempotente.
+
+## incidente-1.log
+
+{{quiz:c4-incident-1}}
+
+## ClienteHttp.java
+
+```java
+import com.sun.net.httpserver.HttpServer;
+import java.net.InetSocketAddress;
+import java.net.http.HttpClient;
+import java.time.Duration;
+import java.util.concurrent.Executors;
+import org.springframework.http.client.*;
+import org.springframework.web.client.*;
+
+public class ClienteHttp {
+    // no Spring Boot: um @Bean, criado uma vez
+    static RestClient frete(String url) {
+        var http = HttpClient.newBuilder()
+            .connectTimeout(Duration.ofSeconds(2))
+            .build();
+        var f = new JdkClientHttpRequestFactory(http);
+        f.setReadTimeout(Duration.ofSeconds(1));
+        return RestClient.builder()
+            .baseUrl(url)
+            .requestFactory(f)
+            .build();
+    }
+
+    public static void main(String[] a)
+            throws Exception {
+        var srv = HttpServer.create(
+            new InetSocketAddress("127.0.0.1", 0), 0);
+        srv.createContext("/", t -> {
+            if (t.getRequestURI().getPath()
+                    .equals("/lento")) dormir(3000);
+            byte[] b = "R$ 19,90".getBytes();
+            t.sendResponseHeaders(200, b.length);
+            t.getResponseBody().write(b);
+            t.close();
+        });
+        srv.setExecutor(Executors
+            .newVirtualThreadPerTaskExecutor());
+        srv.start();
+        var frete = frete("http://127.0.0.1:"
+            + srv.getAddress().getPort());
+
+        System.out.println("rápido: " + frete.get()
+            .uri("/rapido").retrieve()
+            .body(String.class));
+        long t0 = System.nanoTime();
+        try {
+            frete.get().uri("/lento").retrieve()
+                .body(String.class);
+        } catch (ResourceAccessException e) {
+            long s = Math.round(
+                (System.nanoTime() - t0) / 1e9);
+            System.out.println("lento: desistiu em "
+                + s + " s");
+            System.out.println("causa: " + e.getCause()
+                .getClass().getSimpleName());
+        }
+        srv.stop(0);
+    }
+
+    static void dormir(int ms) {
+        try { Thread.sleep(ms); }
+        catch (InterruptedException e) {}
+    }
+}
+```
+
+```output
+rápido: R$ 19,90
+lento: desistiu em 1 s
+causa: HttpTimeoutException
+```
+
+```notes
+13 = "**Connect timeout**: limita abrir a conexão, o TCP e, em HTTPS, o TLS."
+16 = "**Read timeout**: o prazo da resposta, contado até ler o corpo."
+48 = "Falha de entrada e saída (timeout, refused, reset) chega aqui, com a causa dentro. Status 4xx e 5xx chegam como `RestClientResponseException`."
+```
+
+```panel
+kind = "table"
+title = "Os dois prazos"
+caption = "O `/lento` leva 3 s; o read timeout de 1 s libera a thread em 1 s."
+header = ["Prazo", "Sem ele"]
+rows = [
+  ["connect", "o sistema operacional desiste em ~2 min, reenviando o SYN (synchronize, sincronizar)"],
+  ["read", "a thread fica presa para sempre"],
+]
+```
+
+## incidente-2.log
+
+{{quiz:c4-incident-2}}
+
+# Mais fundo: o que o entrevistador cava
+
+- Quem fecha primeiro deixa a porta de saída 60 s em TIME_WAIT: só ~470 conexões novas por segundo por destino. Quem corrige é o pool, não o kernel.
+- O 0-RTT poupa a volta do TLS, mas aceita replay: só pedidos seguros, como GET.
+- O HTTP/3 é descoberto, não negociado, cai para TCP se o UDP estiver bloqueado e, no HttpClient, só vale a partir do JDK 26, por opt-in.
+
+## incidente-portas.log
+
+{{quiz:c5-incident-1}}
+
+## protocolos.md
+
+```md
+# 0-RTT, HTTP/3 e o que vai em claro
+- **0-RTT**: quem volta ao servidor manda o pedido junto do 1º pacote do TLS 1.3.
+- O risco é **replay**: o pedido pode ser repetido. Só pedidos seguros, como GET.
+- O **HTTP/3** é descoberto, não negociado: `Alt-Svc: h3=":443"` na resposta ou um registro DNS HTTPS.
+- Com UDP bloqueado na 443, o cliente volta ao TCP: o HTTP/2 precisa seguir funcionando.
+- O HttpClient do JDK (Java Development Kit, Kit de Desenvolvimento Java) fala HTTP/3 só a partir do JDK 26; nas LTS (Long-Term Support, Suporte de Longo Prazo) 21 e 25, não.
+- O **SNI** (Server Name Indication, Indicação do Nome do Servidor) vai sem cifra no 1º pacote: diz qual site do IP o cliente quer.
+```
+
+```notes
+2 = "A chave vem do session ticket da conexão anterior, uma PSK (Pre-Shared Key, Chave Pré-Compartilhada). Sem ticket, não há 0-RTT; sobre TCP, o handshake do TCP continua."
+4 = "O HTTP/2 é combinado dentro do TLS, pelo ALPN. O HTTP/3 roda em UDP, então o cliente precisa saber antes."
+7 = "Quem está no meio vê só o IP, a porta e o SNI. É por ele que o servidor escolhe o certificado."
+```
+
+```panel
+kind = "list"
+title = "HTTP/2 em produção"
+items = [
+  "Atrás de balanceador **L4** (Layer 4, Camada 4), a conexão longa gruda num backend: pods novos ficam sem tráfego.",
+  "Limite de ~100 streams por conexão: passou, o cliente enfileira ou abre outra.",
+  "`server.http2.enabled=true` dá h2c, o HTTP/2 sem TLS, quando o TLS termina no proxy.",
+  "Rapid Reset: o atacante abre e cancela streams sem parar. A defesa é manter o servidor atualizado.",
+]
+```

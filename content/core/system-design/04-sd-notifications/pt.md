@@ -1,0 +1,407 @@
++++
+title = "Sistema de notificações"
+npc = "Engenheira Odília Antena"
+hello = [
+  "Desta torre saem push, e-mail e SMS para a cidade inteira.",
+  "Carta registrada não espera atrás do caminhão de panfletos.",
+]
+after = "Agora a mensagem chega uma vez, a tempo, e só para quem quer."
+
+[techniques.topic-per-priority]
+name = "Tópico por prioridade"
+desc = "Em cada canal, transacional e marketing em tópicos e workers separados: a campanha não atrasa o código de verificação."
+
+[techniques.collapse-id]
+name = "Collapse-id no aparelho"
+desc = "Toda tentativa da mesma notificação leva o mesmo apns-collapse-id (no Android, a mesma tag), e o aparelho mostra uma só."
+
+[techniques.delete-dead-tokens]
+name = "Só apagar token morto"
+desc = "Apague o token de push só em 404 UNREGISTERED (FCM) ou 410 (APNs); 429 e 5xx se retentam com backoff."
++++
+
+# O código não espera a campanha
+
+- Quem gera o evento só publica e recebe 202. O serviço de notificações cuida de preferências, template, canais e retentativas.
+- O pico define o desenho, não a média: a fila fica no centro.
+- Cada canal tem a sua fila, com tópicos transacional e marketing separados, porque dentro de um tópico não existe prioridade.
+
+## ideia.md
+
+```md
+# O pedido publica, a torre envia
+Quem gera o evento só publica e recebe 202. Preferências, template, canais e retentativas ficam no serviço de notificações.
+- Uma fila por **canal**. Dentro dele, um tópico transacional e outro de marketing, cada um com seus workers.
+- Dentro de um tópico não existe prioridade: o **OTP** (One-Time Password, Senha de Uso Único) espera atrás de tudo que entrou antes.
+- A cota do provedor é contratada: mais workers não a aumentam. O **SMS** (Short Message Service, Serviço de Mensagens Curtas) é o mais limitado.
+- O pico define o desenho, não a média.
+```
+
+```notes
+2 = "O pedido não espera o provedor: se o FCM (Firebase Cloud Messaging, Mensagens na Nuvem do Firebase) fica lento ou cai, só a notificação atrasa."
+6 = "50 milhões por dia dão ~600/s. Uma campanha de 10 milhões em 10 minutos dá ~16.700/s: quase 30 vezes."
+```
+
+```panel
+kind = "flow"
+title = "O caminho de uma notificação"
+caption = "As preferências (muita leitura, pouca escrita) vêm de um cache com TTL (Time To Live, Tempo de Vida) de minutos: o opt-out da LGPD (Lei Geral de Proteção de Dados) precisa valer rápido."
+steps = [
+  "Evento",
+  "Notificações",
+  "Tópico",
+  "Workers",
+  "Provedor",
+]
+```
+
+## Prioridade.java
+
+```java
+import java.util.List;
+
+public class Prioridade {
+    record Lote(String tipo, long qtd) {}
+    static final long ENVIOS_POR_SEG = 3_333;
+
+    // segundos ate o worker chegar no OTP
+    static long esperaDoOtp(List<Lote> fila) {
+        long antes = 0;
+        for (Lote l : fila) {
+            if (l.tipo().equals("otp")) break;
+            antes += l.qtd();
+        }
+        return antes / ENVIOS_POR_SEG;
+    }
+
+    public static void main(String[] args) {
+        var unico = List.of(
+            new Lote("campanha", 8_000_000),
+            new Lote("otp", 1));
+        long s = esperaDoOtp(unico);
+        System.out.println("um topico so: OTP espera "
+            + s + " s (" + s / 60 + " min)");
+
+        var transac = List.of(new Lote("otp", 1));
+        System.out.println("topico proprio: espera "
+            + esperaDoOtp(transac) + " s");
+        System.out.println("e a campanha segue no"
+            + " topico dela");
+    }
+}
+```
+
+```output
+um topico so: OTP espera 2400 s (40 min)
+topico proprio: espera 0 s
+e a campanha segue no topico dela
+```
+
+```notes
+5 = "3 a 4 workers. Mais workers não passam da cota do provedor."
+```
+
+```panel
+kind = "bars"
+title = "Espera do OTP"
+unit = "s"
+items = [
+  { label = "um tópico só", value = 2400.0, color = "erro", text = "2400 s" },
+  { label = "tópico próprio", value = 0.0, color = "ok", text = "0 s" },
+]
+```
+
+## incidente-preferencias.log
+
+{{quiz:c1-incident-1}}
+
+# Pelo menos uma vez, mostrada uma vez
+
+- Timeout no provedor é falha ambígua: pelo menos uma vez, com deduplicação no ponto que reconhece a repetição.
+- Dois pontos: no worker, a chave única (notification_id, channel); no aparelho, o collapse-id ou a tag.
+- O claim é SENDING com prazo, e SENT só depois do 200.
+
+## ideia.md
+
+```md
+# Falha ambígua
+Timeout no provedor: o push pode ter chegado ou não.
+- **No máximo uma vez**: não reenvia. Pode perder.
+- **Pelo menos uma vez**: reenvia. Pode duplicar.
+- "Exatamente uma vez" não existe nesse trecho. Deduplica quem consegue reconhecer a repetição.
+- O Kafka reentrega o que não teve o offset confirmado: deploy no meio do lote, rebalanceamento.
+- No aparelho, o **collapse-id** ou a **tag** mostram uma só.
+```
+
+```notes
+7 = "APNs (Apple Push Notification service, Serviço de Notificações Push da Apple): apns-collapse-id. No Android é a tag; o collapse_key só age em aparelho offline."
+```
+
+```panel
+kind = "table"
+title = "Onde a cópia é barrada"
+header = ["Ponto", "O que causa a cópia", "O que barra"]
+rows = [
+  ["worker", "reentrega do Kafka", "chave única + SENDING com prazo"],
+  ["aparelho", "retentativa após timeout", "collapse-id ou tag"],
+]
+```
+
+## incidente-deploy.log
+
+{{quiz:c2-incident-1}}
+
+## Claim.java
+
+```java
+public class Claim {
+    enum R { CLAIMED, IN_FLIGHT, ALREADY_SENT }
+    enum S { PENDING, SENDING, SENT }
+
+    static S status = S.PENDING;
+    static long leaseAte;
+
+    // UPDATE ... WHERE PENDING
+    //   OR (SENDING AND lease_until < agora)
+    static R claim(long agora) {
+        if (status == S.SENT) return R.ALREADY_SENT;
+        if (status == S.SENDING && leaseAte >= agora)
+            return R.IN_FLIGHT;
+        status = S.SENDING;
+        leaseAte = agora + 120; // 2 minutos
+        return R.CLAIMED;
+    }
+
+    static void ver(String quem, long t) {
+        System.out.println("t=" + t + " " + quem
+            + ": " + claim(t));
+    }
+
+    public static void main(String[] args) {
+        ver("worker A", 0); // A morre
+        ver("reentrega", 30);
+        ver("worker B", 121);
+        status = S.SENT; // SENT só depois do 200
+        ver("reentrega", 200);
+    }
+}
+```
+
+```output
+t=0 worker A: CLAIMED
+t=30 reentrega: IN_FLIGHT
+t=121 worker B: CLAIMED
+t=200 reentrega: ALREADY_SENT
+```
+
+```notes
+9 = "O UPDATE condicional é atômico no banco: só um worker vence."
+28 = "SENT só depois do 200 do provedor."
+```
+
+```panel
+kind = "text"
+title = "O UPDATE do claim"
+lines = [
+  "`UPDATE delivery SET status = 'SENDING', lease_until = now() + interval '2 minutes' WHERE notification_id = ? AND channel = 'PUSH' AND (status = 'PENDING' OR (status = 'SENDING' AND lease_until < now()))`",
+]
+```
+
+## armadilha.java
+
+{{quiz:c2-trap-1}}
+
+# Falhar sem travar a fila
+
+- Retentar na própria partição trava quem vem atrás: tópicos de retry liberam a partição.
+- Esgotadas as tentativas, a mensagem vai para a DLQ, e o replay descarta o que perdeu o sentido.
+- Erro permanente apaga o token (404 no FCM, 410 no APNs); 429 e 5xx retentam e nunca apagam.
+
+## Retentativa.java
+
+```java
+import java.util.List;
+
+public class Retentativa {
+    record Msg(String id, int falhas) {}
+    record Fim(boolean enviada, int t) {}
+
+    // até 5 tentativas; espera 1, 2, 4 e 8 s
+    static Fim tentar(Msg m, int t) {
+        for (int i = 0; i < 5; i++) {
+            if (i >= m.falhas())
+                return new Fim(true, t);
+            if (i < 4) t += 1 << i;
+        }
+        return new Fim(false, t);
+    }
+
+    public static void main(String[] args) {
+        var fila = List.of(new Msg("email-A", 3),
+            new Msg("otp-B", 0), new Msg("otp-C", 0));
+
+        System.out.println("-- retenta na partição");
+        int t = 0;
+        for (var m : fila) {
+            t = tentar(m, t).t(); // a partição espera
+            System.out.println(m.id() + " sai em t=" + t);
+        }
+        System.out.println("-- tópicos de retry");
+        for (var m : fila) {
+            int s = tentar(m, 0).t(); // cada uma no seu
+            System.out.println(m.id() + " sai em t=" + s);
+        }
+        var d = tentar(new Msg("email-D", 9), 0);
+        System.out.println("email-D esgota: "
+            + (d.enviada() ? "enviada" : "DLT")
+            + " em t=" + d.t());
+    }
+}
+```
+
+```output
+-- retenta na partição
+email-A sai em t=7
+otp-B sai em t=7
+otp-C sai em t=7
+-- tópicos de retry
+email-A sai em t=7
+otp-B sai em t=0
+otp-C sai em t=0
+email-D esgota: DLT em t=15
+```
+
+```notes
+12 = "Em produção soma jitter, como na Cidadela, para os workers não voltarem juntos."
+```
+
+```panel
+kind = "text"
+title = "No Spring Kafka"
+lines = [
+  "`@RetryableTopic(attempts = \"5\", backoff = @Backoff(delay = 1000, multiplier = 2, maxDelay = 60000, random = true))`",
+  "Esgotou: o tópico com sufixo `-dlt`.",
+]
+```
+
+## incidente-particao.log
+
+{{quiz:c3-incident-1}}
+
+## ideia.md
+
+```md
+# DLQ, token morto, provedor fora
+- Esgotadas as tentativas, a mensagem vai para a **DLQ** (Dead Letter Queue, Fila de Mensagens Mortas): sai do caminho sem se perder.
+- Reprocessar a DLQ não é às cegas: descarte o que perdeu o sentido, como um OTP de uma hora atrás.
+- Erro permanente apaga o token. Erro transitório retenta e nunca apaga.
+- Provedor fora: o circuit breaker para de insistir e o OTP desvia para um segundo provedor.
+```
+
+```panel
+kind = "table"
+title = "O que o provedor responde"
+caption = "No logout, apague a linha do aparelho."
+header = ["Resposta", "Significa", "Ação"]
+rows = [
+  ["FCM 404 UNREGISTERED", "registro não existe mais", "apagar o token"],
+  ["FCM 400 INVALID_ARGUMENT", "token ou payload inválido", "apagar só se o payload estiver certo"],
+  ["APNs 410", "token deixou de valer", "apagar o token"],
+  ["429 ou 5xx", "cota ou instabilidade", "retentar com backoff"],
+]
+```
+
+# Mais fundo: a campanha de 10 milhões
+
+- A campanha é um registro e um job paginado, com checkpoint por página e chave única que transforma o replay em no-op.
+- Cota escassa se divide por prioridade, não por ordem de chegada. Regra de produto também cria pico.
+- Alerto no lag do transacional em segundos, e toda campanha tem kill switch.
+
+## Campanha.java
+
+```java
+import java.util.*;
+
+public class Campanha {
+    static final int TOTAL = 100, PAGINA = 10;
+    static Set<String> unicas = new HashSet<>();
+    static int repetidas;
+
+    // chave única: campanha + usuário + canal
+    static void publicar(int usuario) {
+        if (!unicas.add("c7:" + usuario + ":push"))
+            repetidas++; // vira no-op
+    }
+
+    // roda páginas de ini; cai no usuário "cai"
+    static int rodar(int ini, int cai) {
+        int checkpoint = ini;
+        for (int p = ini; p < TOTAL; p += PAGINA) {
+            for (int u = p; u < p + PAGINA; u++) {
+                if (u == cai) return checkpoint;
+                publicar(u);
+            }
+            checkpoint = p + PAGINA; // a cada página
+        }
+        return checkpoint;
+    }
+
+    static void caso(String nome, boolean doZero) {
+        unicas.clear();
+        repetidas = 0;
+        int cp = rodar(0, 65);
+        rodar(doZero ? 0 : cp, -1);
+        int n = unicas.size();
+        System.out.println(nome + ": repetidas="
+            + repetidas + " recebidas=" + n
+            + " puladas=" + (TOTAL - n));
+    }
+
+    public static void main(String[] args) {
+        caso("do checkpoint", false);
+        caso("do zero", true);
+    }
+}
+```
+
+```output
+do checkpoint: repetidas=5 recebidas=100 puladas=0
+do zero: repetidas=65 recebidas=100 puladas=0
+```
+
+```notes
+10 = "Na vida real é uma restrição de unicidade no banco. Sem ela, cada repetida seria um push duplicado."
+22 = "Na mesma transação das entregas, ou logo depois de publicar."
+```
+
+## incidente-8h.log
+
+{{quiz:c4-incident-1}}
+
+## ideia.md
+
+```md
+# Cota, kill switch, alerta
+- Cota de 200/s contra demanda de 500: balde reservado para o OTP. O marketing consome o que sobra. Push antes, SMS de reserva.
+- **Kill switch**: uma flag de pausa entre páginas, e os workers descartam a campanha pausada.
+- Tempo para drenar = lag ÷ taxa de consumo.
+- Alerto no lag do transacional em segundos, não em número de mensagens.
+- Tópico do **FCM** (Firebase Cloud Messaging, Mensagens na Nuvem do Firebase): os aparelhos se inscrevem e uma chamada faz o próprio FCM entregar a todos, sem passar pelo meu serviço. Serve para broadcast de verdade.
+```
+
+```notes
+2 = "É o baldeDeFichas do rate limiter, sem reexplicar o algoritmo."
+5 = "SLI (Service Level Indicator, Indicador de Nível de Serviço): evento até o aceite do provedor. SLO (Service Level Objective, Objetivo de Nível de Serviço): p99 abaixo de 5 s."
+```
+
+```panel
+kind = "table"
+title = "O que vigiar"
+header = ["Sinal", "Por quê"]
+rows = [
+  ["lag do transacional, em segundos", "o código chega a tempo?"],
+  ["erros por código", "é o provedor ou somos nós?"],
+  ["crescimento da DLQ", "falha que não se resolve sozinha"],
+  ["opt-out depois da campanha", "o público gostou?"],
+]
+```

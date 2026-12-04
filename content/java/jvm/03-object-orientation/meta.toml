@@ -1,0 +1,110 @@
+id = "object-orientation"
+atlas_id = "orientacao-objetos"
+order = 3
+atlas_page = "modulos/java/orientacao-objetos.html"
+techniques = ["dynamic-dispatch", "overload-at-compile-time", "no-final-on-proxy"]
+topic = "fundamentals"
+
+[npc_look]
+skin = "#e8c4a0"
+hair = "#c9c4ba"
+shirt = "#4a6a3a"
+pants = "#2c2a26"
+beard = true
+beard_color = "#d8d2c8"
+glasses = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Despacho.java"
+role = "example"
+lang = "java"
+command = "java Despacho.java"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "Gateways.java"
+role = "example"
+lang = "java"
+command = "java Gateways.java"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ProxyComMetodoFinal.java"
+role = "example"
+lang = "java"
+command = "java ProxyComMetodoFinal.java"
+
+[[chapters.files]]
+name = "incidente-final.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Modelagem.java"
+role = "example"
+lang = "java"
+command = "java Modelagem.java"
+
+[[chapters.files]]
+name = "incidente-enum.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c5-trap-1"
+
+[[chapters.files]]
+name = "liskov-e-defaults.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Padroes.java"
+role = "example"
+lang = "java"
+command = "java Padroes.java"

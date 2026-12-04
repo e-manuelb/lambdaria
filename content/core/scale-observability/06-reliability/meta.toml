@@ -1,0 +1,96 @@
+id = "reliability"
+atlas_id = "confiabilidade"
+order = 6
+atlas_page = "modulos/observabilidade/confiabilidade.html"
+techniques = ["burn-rate", "mitigate-first", "blameless-postmortem"]
+
+[npc_look]
+skin = "#b07a52"
+hair = "#d8d0c0"
+shirt = "#2b3a4a"
+pants = "#20242a"
+beard = true
+beard_color = "#d8d0c0"
+glasses = true
+hair_style = "bald"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Orcamento.java"
+role = "example"
+lang = "java"
+command = "java Orcamento.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c1-trap-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Queima.java"
+role = "example"
+lang = "java"
+command = "java Queima.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incidente-degradacao.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "incidente-sem-processo.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "rascunho-postmortem.txt"
+role = "incident"
+lang = "text"
+slot = "c3-incident-2"
+
+[[chapters]]
+index = 4
+extra = true
+
+[[chapters.files]]
+name = "incidente-rollback.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "produto.md"
+role = "idea"
+lang = "md"

@@ -1,0 +1,4 @@
+id = "jvm"
+order = 1
+atlas_regions = ["jvm"]
+bosses = ["jvm-golem", "jvm-null-pointer"]

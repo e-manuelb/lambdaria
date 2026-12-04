@@ -1,0 +1,508 @@
++++
+title = "Estratégias de cache"
+npc = "Plantonista Jandira Pico"
+hello = [
+  "No plantão, ninguém desce até a turbina a cada pergunta.",
+  "A gente anota o valor e confia nele por um tempo. O perigo é a anotação vencer ao meio-dia em ponto.",
+]
+after = "Agora o ponteiro do banco não dispara quando a chave quente vence."
+
+[techniques.single-flight]
+name = "Single-flight na recarga"
+desc = "Quando a chave quente vence, só uma requisição vai ao banco; as outras esperam o mesmo CompletableFuture."
+
+[techniques.delete-on-write]
+name = "Apagar a chave na escrita"
+desc = "Grava no banco e apaga a chave do cache; reescrever o valor deixa a escrita mais velha vencer a corrida."
+
+[techniques.negative-cache]
+name = "Cache negativo curto"
+desc = "Guarda por pouco tempo que o id não existe, senão toda busca por ele atravessa o cache até o banco."
++++
+
+# Cópia com prazo de validade
+
+- Cache-aside: leio do cache; no miss, busco no banco e gravo com TTL. O banco segue como fonte da verdade.
+- O TTL é o atraso máximo que o negócio aceita; apagar a chave na escrita encurta isso.
+- O banco sente os misses: de 90% para 99% de acerto, a carga cai 10 vezes.
+- Caffeine é cópia por instância, sem rede. Redis é uma cópia só, a uma ida pela rede.
+
+## ideia.md
+
+```md
+# Cópia com prazo de validade
+- **Cache-aside**: a aplicação manda. Olha o cache; achou, responde (acerto).
+- Não achou (**miss**)? Busca no banco, grava com **TTL** (Time To Live, Tempo de Vida) e responde.
+- O cache só guarda o que alguém já pediu. O banco segue como fonte da verdade.
+- Mudou o preço? O TTL é o único limite. Ou a escrita **apaga a chave**, e o próximo leitor busca o novo.
+- É a folha de preços no balcão da padaria: vale até o meio-dia.
+- **O banco sente os misses, não os acertos.**
+```
+
+```notes
+3 = "TTL = atraso máximo que o negócio aceita, não um número mágico."
+7 = "Com 10.000 leituras/s, cada ponto de acerto a mais tira carga do banco."
+```
+
+```panel
+kind = "flow"
+title = "Uma leitura no cache-aside"
+steps = [
+  "GET produto:42",
+  "miss",
+  "SELECT no banco",
+  "SET produto:42 ... EX 300",
+  "responde",
+]
+```
+
+```panel
+kind = "bars"
+title = "10.000 leituras/s: o que chega ao banco"
+caption = "Nove pontos dividem a carga por dez."
+unit = "leituras/s"
+items = [
+  { label = "90% de acerto", value = 1000.0, color = "erro", text = "1.000" },
+  { label = "99% de acerto", value = 100.0, color = "ok", text = "100" },
+]
+```
+
+## CacheAside.java
+
+```java
+import java.util.*;
+
+public class CacheAside {
+    record Entrada(String valor, long venceEm) {}
+    static Map<String, Entrada> cache = new HashMap<>();
+    static String banco = "19.90";
+    static long agora = 0; // segundos "de mentira"
+
+    static String ler(String id, long ttl) {
+        var e = cache.get(id);
+        if (e != null && agora < e.venceEm())
+            return e.valor() + " (cache)";
+        cache.put(id, new Entrada(banco, agora + ttl));
+        return banco + " (banco)";
+    }
+
+    static void passo(long t, String nota) {
+        agora = t;
+        System.out.println("t=" + t + "s  "
+            + ler("42", 60) + nota);
+    }
+
+    public static void main(String[] args) {
+        passo(0, "");
+        passo(10, "");
+        banco = "21.90"; // ninguém apagou a chave
+        passo(30, "  <- dado velho");
+        passo(61, "");
+        banco = "18.90";
+        cache.remove("42"); // a escrita apaga a chave
+        passo(70, "  <- invalidado");
+    }
+}
+```
+
+```output
+t=0s  19.90 (banco)
+t=10s  19.90 (cache)
+t=30s  19.90 (cache)  <- dado velho
+t=61s  21.90 (banco)
+t=70s  18.90 (banco)  <- invalidado
+```
+
+```notes
+26 = "Mudou o banco e ninguém apagou a chave: o TTL é o único limite do dado velho."
+30 = "Invalidação: o próximo leitor dá miss e busca o valor novo."
+```
+
+```panel
+kind = "table"
+title = "Onde mora o cache"
+header = ["", "Caffeine", "Redis"]
+rows = [
+  ["Onde", "dentro da JVM (Java Virtual Machine, Máquina Virtual Java)", "processo à parte"],
+  ["Custo", "sem rede", "uma ida pela rede"],
+  ["Cópias", "uma por instância", "uma só, compartilhada"],
+]
+```
+
+## incidente-promocao.log
+
+{{quiz:c1-incident-1}}
+
+# Quando a chave quente vence
+
+- Chave quente que vence manda toda requisição ao banco: taxa × tempo da consulta. 2.000 req/s × 100 ms = 200 consultas iguais.
+- Single-flight: só um recalcula, os outros esperam. Na instância, um CompletableFuture por chave; entre instâncias, SET NX PX.
+- Jitter espalha vencimentos, servir velho troca atraso por zero pico, e cache negativo barra id que não existe.
+
+## ideia.md
+
+```md
+# Estampida: todo mundo ao banco ao mesmo tempo
+- A chave quente vence ou é apagada. Até a 1ª recarga terminar, **toda** requisição dá miss.
+- A conta: **taxa × tempo da consulta**. 2.000 req/s × 100 ms = 200 consultas iguais.
+- **Single-flight**: só uma recalcula; as outras esperam o mesmo resultado.
+- **Servir velho** enquanto recalcula: segundos de dado velho no lugar de um pico.
+- **Jitter**: TTL com variação aleatória, para chaves criadas juntas não vencerem juntas.
+- **Cache negativo**: guarda por pouco tempo que o id não existe.
+```
+
+```notes
+4 = "@Cacheable(sync = true) só segura com cache local (Caffeine). Com o RedisCacheManager padrão, desde o Spring Data Redis 3.4, não sincroniza nada."
+```
+
+```panel
+kind = "table"
+title = "Cada defesa, o seu problema"
+header = ["Defesa", "Problema"]
+rows = [
+  ["single-flight", "muitos recalculam a mesma chave"],
+  ["servir velho e recalcular", "pico na hora que vence"],
+  ["TTL com jitter", "milhares de chaves vencendo juntas"],
+  ["cache negativo", "id inexistente atravessa o cache"],
+]
+```
+
+## Estampida.java
+
+```java
+import java.util.*;
+
+public class Estampida {
+    record Entrada(String valor, long venceEm) {}
+    static final long TTL = 60_000, BANCO = 100;
+    static Map<String, Entrada> cache =
+        new HashMap<>();
+    static Map<String, Long> prontoEm =
+        new HashMap<>();
+    static int consultas;
+
+    // relógio simulado: t em ms
+    static void ler(String k, long t, boolean sf) {
+        Long p = prontoEm.get(k);
+        if (p != null && t >= p) { // voltou do banco
+            cache.put(k, new Entrada("9,90", p + TTL));
+            prontoEm.remove(k);
+        }
+        Entrada e = cache.get(k);
+        if (e != null && t < e.venceEm()) return;
+        // single-flight: espera a recarga em voo
+        if (sf && prontoEm.containsKey(k)) return;
+        consultas++; // vai ao banco (100 ms)
+        prontoEm.putIfAbsent(k, t + BANCO);
+    }
+
+    public static void main(String[] args) {
+        for (boolean sf : new boolean[] {false, true}) {
+            cache.clear(); prontoEm.clear();
+            consultas = 0;
+            // 1.000 req/s; a chave quente venceu
+            for (long t = 0; t < 1000; t++)
+                ler("vitrine", t, sf);
+            String modo = sf ? "single-flight"
+                : "sem proteção";
+            System.out.println(modo
+                + ": idas ao banco = " + consultas);
+        }
+    }
+}
+```
+
+```output
+sem proteção: idas ao banco = 100
+single-flight: idas ao banco = 1
+```
+
+```notes
+22 = "Quem chega durante a recarga espera, não vai ao banco."
+23 = "1.000 req/s × 100 ms = 100 idas sem proteção."
+24 = "Com um CompletableFuture por chave, o computeIfAbsent do ConcurrentHashMap roda a função só se a chave falta: quem chega depois recebe o mesmo future."
+```
+
+## incidente-jitter.log
+
+{{quiz:c2-incident-1}}
+
+# Escrever sem deixar velho
+
+- Na escrita, gravo no banco e apago a chave: reescrever o cache deixa a escrita mais velha vencer a corrida.
+- Com @CacheEvict dentro de @Transactional, o evict espera o commit (transactionAware), senão um leitor regrava o valor velho.
+- Write-through grava nos dois antes de responder. Write-behind grava só no cache e perde a fila se ele cair: nunca para dinheiro.
+
+## ideia.md
+
+```md
+# A leitura é igual; a escrita muda
+- **Cache-aside + DEL**: grava no banco e apaga a chave. O cache só esfria.
+- **Write-through**: grava no cache e no banco antes de responder. Leitura sempre fresca, escrita mais lenta.
+- **Write-behind**: grava só no cache; o banco recebe depois, em lote. Rápido, mas a fila some se o cache cair.
+- **Apagar > reescrever**: com duas escritas juntas, a mais velha pode chegar por último e ficar até o TTL.
+- É o caderno de fiado (cache) e o livro-caixa (banco).
+```
+
+```notes
+2 = "O DEL não fecha tudo: quem leu o velho antes do UPDATE e grava depois do DEL o deixa até o TTL. Raro; o TTL é a rede."
+```
+
+```panel
+kind = "table"
+title = "Caderno de fiado e livro-caixa"
+header = ["Estratégia", "A escrita espera", "Se o cache cair", "Serve para"]
+rows = [
+  ["cache-aside + DEL", "o banco (2 idas)", "só esfria", "quase tudo"],
+  ["write-through", "cache e banco", "nada se perde", "leitura que não pode errar"],
+  ["write-behind", "só o cache", "a fila some", "contador, métrica"],
+]
+```
+
+## armadilha.java
+
+{{quiz:c3-trap-1}}
+
+## incidente-commit.log
+
+{{quiz:c3-incident-1}}
+
+# O @Cacheable por dentro
+
+- @Cacheable funciona por um proxy na frente do bean: chamada via this passa reto, sem erro nem aviso.
+- Zero acertos? Confiro a chamada interna, depois @EnableCaching, método visível, chave estável e TTL.
+- A correção é mover o método para outro bean; um teste que conta idas ao repositório pega isso no 1º dia.
+
+## ProxyDeCache.java
+
+```java
+import java.lang.reflect.Proxy;
+import java.util.HashMap;
+import java.util.Map;
+
+public class ProxyDeCache {
+    interface Catalogo {
+        String preco(long id); // @Cacheable
+        String carrinho(long... ids);
+    }
+
+    static class CatalogoImpl implements Catalogo {
+        int idas = 0;
+        public String preco(long id) {
+            idas++; // a parte cara: SELECT no banco
+            return "R$ " + (10 + id) + ",90";
+        }
+        public String carrinho(long... ids) {
+            var sb = new StringBuilder();
+            for (long id : ids)
+                sb.append(this.preco(id)).append(" ");
+            return sb.toString();
+        }
+    }
+
+    // o que o Spring gera: um objeto na frente do bean
+    static Catalogo comCache(CatalogoImpl alvo) {
+        Map<Object, Object> cache = new HashMap<>();
+        return (Catalogo) Proxy.newProxyInstance(
+            Catalogo.class.getClassLoader(),
+            new Class<?>[] {Catalogo.class},
+            (proxy, m, args) -> {
+                if (!m.getName().equals("preco"))
+                    return m.invoke(alvo, args);
+                return cache.computeIfAbsent(args[0],
+                    k -> alvo.preco((Long) k));
+            });
+    }
+
+    public static void main(String[] args) {
+        var real = new CatalogoImpl();
+        var bean = comCache(real); // o injetado
+        bean.preco(1); bean.preco(1); bean.preco(1);
+        System.out.println("3 chamadas de fora: idas = "
+            + real.idas);
+        real.idas = 0;
+        bean.carrinho(1, 1, 1);
+        System.out.println("carrinho(1, 1, 1): idas = "
+            + real.idas + "  <- via this");
+    }
+}
+```
+
+```output
+3 chamadas de fora: idas = 1
+carrinho(1, 1, 1): idas = 3  <- via this
+```
+
+```notes
+20 = "this é o objeto real, não o proxy. O proxy é AOP (Aspect-Oriented Programming, Programação Orientada a Aspectos), e o @Transactional é aplicado pelo mesmo mecanismo."
+28 = "É o que o Spring gera: por interface aqui, por subclasse (CGLIB, Code Generation Library, Biblioteca de Geração de Código) no Boot."
+```
+
+```panel
+kind = "list"
+title = "Zero acertos: a ordem da checagem"
+items = [
+  "Chamada interna via `this`.",
+  "`@EnableCaching` ligado.",
+  "Método `public` (Spring 6: protected e package-private também; `private` e `final` nunca).",
+  "Chave sem parte mutável ou aleatória.",
+  "Valor `null` ou exceção não grava (`disableCachingNullValues`).",
+  "TTL e remoção no Redis.",
+]
+```
+
+## incidente-zero-hits.log
+
+{{quiz:c4-incident-1}}
+
+# Memória cheia e a thread única
+
+- O Redis vem sem limite e com noeviction: para cache, defino maxmemory e allkeys-lru ou allkeys-lfu, e ponho TTL em toda chave.
+- LRU perde as quentes numa varredura; LFU resiste e esquece aos poucos.
+- Uma thread executa os comandos: cada um é atômico, e um lento (KEYS *) trava todos. Uso SCAN.
+- Cache é otimização: erro de cache vira ida ao banco, não 500.
+
+## RemocaoLruLfu.java
+
+```java
+import java.util.*;
+
+public class RemocaoLruLfu {
+    // LRU: accessOrder=true move a chave lida para o fim
+    static class Lru<K, V> extends LinkedHashMap<K, V> {
+        final int cap;
+        final List<K> saiu = new ArrayList<>();
+        Lru(int cap) {
+            super(16, 0.75f, true);
+            this.cap = cap;
+        }
+        @Override
+        protected boolean removeEldestEntry(
+                Map.Entry<K, V> velha) {
+            boolean tira = size() > cap;
+            if (tira) saiu.add(velha.getKey());
+            return tira;
+        }
+    }
+
+    // LFU ingênuo: tira a menos usada
+    static class Lfu<K> {
+        final int cap;
+        final Map<K, Integer> usos =
+            new LinkedHashMap<>();
+        final List<K> saiu = new ArrayList<>();
+        Lfu(int cap) { this.cap = cap; }
+        boolean acessar(K k) {
+            if (usos.containsKey(k)) {
+                usos.merge(k, 1, Integer::sum);
+                return true;
+            }
+            if (usos.size() == cap) {
+                K v = Collections.min(usos.entrySet(),
+                    Map.Entry.comparingByValue())
+                    .getKey();
+                usos.remove(v);
+                saiu.add(v);
+            }
+            usos.put(k, 1);
+            return false;
+        }
+    }
+
+    public static void main(String[] args) {
+        // A e B vendem mais; um relatório lê C, D, E, F
+        String seq = "A B A B A B C D E F A B";
+        var lru = new Lru<String, String>(4);
+        var lfu = new Lfu<String>(4);
+        int hl = 0, hf = 0;
+        for (String k : seq.split(" ")) {
+            if (lru.get(k) != null) hl++;
+            else lru.put(k, "dados de " + k);
+            if (lfu.acessar(k)) hf++;
+        }
+        System.out.println("LRU: " + hl
+            + " acertos; saíram " + lru.saiu);
+        System.out.println("LFU: " + hf
+            + " acertos; saíram " + lfu.saiu);
+    }
+}
+```
+
+```output
+LRU: 4 acertos; saíram [A, B, C, D]
+LFU: 6 acertos; saíram [C, D]
+```
+
+```notes
+9 = "true = ordem de acesso: get move a chave para o fim."
+13 = "LRU em poucas linhas: pergunta comum em entrevista de código."
+```
+
+```panel
+kind = "table"
+title = "redis.conf de cache"
+caption = "O LRU (Least Recently Used, Menos Usada Recentemente) do Redis é aproximado: sorteia 5 chaves e tira a mais antiga."
+header = ["Linha", "Efeito"]
+rows = [
+  ["`maxmemory 2gb`", "põe o limite (o padrão é sem limite)"],
+  ["`maxmemory-policy allkeys-lfu`", "remove a menos usada (LFU, Least Frequently Used, Menos Frequentemente Usada)"],
+  ["`volatile-*`", "só remove chave com TTL"],
+  ["sem policy: `noeviction`", "o padrão: no limite, recusa escrita com erro"],
+]
+```
+
+```panel
+kind = "text"
+title = "A thread única"
+lines = [
+  "Uma thread executa os comandos, um de cada vez: cada um é atômico sem lock.",
+  "Um comando lento trava todos os clientes. `KEYS *` varre a base inteira; `SCAN` anda em pedaços.",
+]
+```
+
+## incidente-oom.log
+
+{{quiz:c5-incident-1}}
+
+# Mais fundo: o que o entrevistador cava
+
+- Lock entre instâncias: SET NX PX com token; a liberação confere o token numa operação atômica no servidor.
+- Lock com prazo serve para eficiência; para correção, fencing token ou o banco garantindo.
+- Caffeine na frente do Redis multiplica as cópias: TTL local curto, e pub/sub só como aviso.
+- No Redis Cluster uma chave mora num nó só: chave quente não escala com mais nós.
+
+## lock.md
+
+```md
+# Lock no Redis: três peças
+- `SET lock:k <token> NX PX 10000`.
+- **NX**: só um ganha. **PX**: solta sozinho se o dono morrer. **Token**: um UUID (Universally Unique Identifier, Identificador Único Universal) diz quem pegou.
+- Liberar com `DEL` puro apaga o lock de outro. `GET` + `DEL` no cliente deixa uma janela.
+- O prazo é o limite: uma pausa de GC (Garbage Collector, Coletor de Lixo) de 15 s passa dos 10 s, e dois viram donos.
+- Recalcular cache: trabalho em dobro. Cobrar um lote: precisa de **fencing token** ou do banco garantindo.
+```
+
+```notes
+4 = "Redis 8.4: DELEX lock:k IFEQ token. Valkey 9: DELIFEQ lock:k token. Antes deles, script Lua."
+```
+
+```panel
+kind = "flow"
+title = "O fencing token barra o dono velho"
+caption = "Redlock (maioria de 5 nós) não dá fencing token; o debate está em Consistência e consenso."
+steps = [
+  "A pega o lock (token 33)",
+  "A para 15 s",
+  "lock de 10 s vence",
+  "B pega (token 34)",
+  "A acorda e escreve",
+]
+```
+
+## incidente-replica.log
+
+{{quiz:c6-incident-1}}
+
+## incidente-chave-quente.log
+
+{{quiz:c6-incident-2}}

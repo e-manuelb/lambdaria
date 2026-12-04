@@ -1,0 +1,419 @@
++++
+title = "Resiliência"
+npc = "Odete Disjuntor"
+hello = [
+  "Cuidado com esse painel, que ele morde.",
+  "Turbina engasgou? Eu desarmo antes que a usina inteira apague.",
+]
+after = "Desarmar a tempo não é covardia. É o que deixa a luz acesa no resto."
+
+[techniques.open-circuit-breaker]
+name = "Abrir o circuit breaker"
+desc = "Dependência falhando acima do limite: o breaker abre, corta as chamadas a ela e vai ao fallback; depois testa no meio-aberto."
+
+[techniques.retry-in-one-layer]
+name = "Retry numa camada só"
+desc = "Só uma camada tenta de novo, poucas vezes, só em falha passageira e operação idempotente (timeout não diz se a cobrança aconteceu): 3 camadas com 3 tentativas viram 27 chamadas."
+
+[techniques.bounded-queue]
+name = "Fila limitada e 503"
+desc = "Excesso de chegada na entrada: a fila com teto devolve 503 ao que passa da capacidade, em vez de virar espera e memória."
++++
+
+# Lento derruba mais que fora do ar
+
+- Lento é pior que fora do ar: threads presas = chegadas/s × espera, e o pool é de todas as rotas.
+- Defesas em ordem: timeout, bulkhead, circuit breaker e fallback.
+- O timeout vem do p99 medido e cabe no prazo de quem me chama. O bulkhead é um semáforo: a 11ª chamada é recusada na hora.
+
+## ideia.md
+
+```md
+# Lento derruba mais que fora do ar
+- Fora do ar falha na hora. **Lento** prende a thread e a conexão até o fim da espera.
+- O pool de threads é de todas as rotas. Esgotou, até o catálogo, que nem usa o antifraude, para: **falha em cascata**.
+- **Threads presas = chegadas/s × espera.**
+- Defesas, nesta ordem: **timeout**, **bulkhead** (limite de chamadas simultâneas por dependência), **circuit breaker** (disjuntor), **fallback** (plano B).
+- O valor do timeout sai da latência medida, não de um número redondo.
+```
+
+```notes
+4 = "10 checkouts/s × 8 s = 80 das 200 threads do Tomcat. Com timeout de 1 s, 10."
+6 = "Connect, read e o RestClient como @Bean você viu com o Seu Bento (porto). Aqui a pergunta é quanto: read um pouco acima do p99, connect curto."
+```
+
+```panel
+kind = "bars"
+title = "Threads presas, de 200"
+caption = "10 checkouts/s e o antifraude respondendo em 8 s."
+unit = "threads"
+items = [
+  { label = "sem timeout", value = 80.0, color = "erro", text = "80" },
+  { label = "timeout 1 s", value = 10.0, color = "acento", text = "10" },
+  { label = "timeout 1 s + bulkhead 10", value = 10.0, color = "ok", text = "10, no teto" },
+]
+```
+
+## Bulkhead.java
+
+```java
+import java.util.concurrent.*;
+
+public class Bulkhead {
+    static final Semaphore vagas = new Semaphore(2);
+    static final CountDownLatch preso =
+        new CountDownLatch(1);
+
+    static String antifraude(int n) throws Exception {
+        if (!vagas.tryAcquire())
+            return n + ": recusado, fallback";
+        try {
+            preso.await(); // antifraude lento
+            return n + ": ok";
+        } finally {
+            vagas.release();
+        }
+    }
+
+    public static void main(String[] a) throws Exception {
+        var ex = Executors.newCachedThreadPool();
+        var f1 = ex.submit(() -> antifraude(1));
+        var f2 = ex.submit(() -> antifraude(2));
+        while (vagas.availablePermits() > 0)
+            Thread.sleep(5); // 1 e 2 ocupam as vagas
+        System.out.println(antifraude(3));
+        System.out.println(antifraude(4));
+        System.out.println("catalogo: atendido");
+        preso.countDown();
+        System.out.println(f1.get());
+        System.out.println(f2.get());
+        ex.shutdown();
+    }
+}
+```
+
+```output
+3: recusado, fallback
+4: recusado, fallback
+catalogo: atendido
+1: ok
+2: ok
+```
+
+```notes
+9 = "tryAcquire() não espera: é o maxWaitDuration: 0 do Resilience4j. A 3ª já é recusada."
+15 = "O release vai no finally, ou uma exceção vaza a vaga para sempre."
+```
+
+```panel
+kind = "list"
+title = "O mesmo no Resilience4j (application.yml)"
+items = [
+  "`maxConcurrentCalls: 10`: no máximo 10 chamadas ao antifraude ao mesmo tempo.",
+  "`maxWaitDuration: 0`: a 11ª é recusada na hora e vai ao fallback.",
+]
+```
+
+## incidente-timeout.log
+
+{{quiz:c1-incident-1}}
+
+# Desarmar o circuito
+
+- O breaker tem 3 estados: fechado conta, aberto rejeita na hora, meio-aberto testa com poucas chamadas.
+- Ele mede a taxa de falhas numa janela e só decide depois de um mínimo de chamadas. Os padrões servem para tráfego alto: ajusto à dependência.
+- Fallback é decisão de negócio: antifraude aceita e revisa depois, débito no PSP falha rápido.
+
+## ideia.md
+
+```md
+# O disjuntor da usina
+- Como o de casa: desarma no curto, antes de queimar a fiação.
+- **Fechado** passa e conta. **Aberto** rejeita na hora e vai ao fallback. **Meio-aberto** deixa passar poucas chamadas de teste.
+- Não conta falhas seguidas: mede a **taxa de falhas** nas últimas N chamadas (janela deslizante) e só decide com um mínimo de chamadas.
+- Chamada **lenta** também conta: pega a dependência que degrada sem dar erro.
+- **Fallback é regra de negócio**: o antifraude aceita e revisa depois. Débito no PSP (Payment Service Provider, Provedor de Serviços de Pagamento) não tem plano B honesto.
+```
+
+```notes
+4 = "Padrão: janela 100 e mínimo 100. Numa dependência de 12 chamadas por minuto, são mais de 8 min até decidir."
+```
+
+```panel
+kind = "flow"
+title = "Os estados"
+steps = [
+  "FECHADO",
+  "ABERTO",
+  "MEIO-ABERTO",
+  "FECHADO ou ABERTO",
+]
+```
+
+```panel
+kind = "table"
+title = "Resilience4j: padrão × exemplo"
+caption = "Os padrões pensam em tráfego alto."
+header = ["Parâmetro", "Padrão", "Aqui"]
+rows = [
+  ["`slidingWindowSize`", "100", "10"],
+  ["`minimumNumberOfCalls`", "100", "10"],
+  ["`failureRateThreshold`", "50%", "50%"],
+  ["`slowCallDurationThreshold`", "60 s", "800 ms"],
+  ["`waitDurationInOpenState`", "60 s", "5 s"],
+  ["`permittedNumberOfCallsInHalfOpenState`", "10", "3"],
+]
+```
+
+## Disjuntor.java
+
+```java
+import java.util.*;
+
+public class Disjuntor {
+    enum Estado { FECHADO, ABERTO, MEIO_ABERTO }
+    static Estado estado = Estado.FECHADO;
+    static final Deque<Boolean> janela =
+        new ArrayDeque<>();
+    static final int JANELA = 4, TESTES = 2;
+    static final double TAXA = 0.5;
+    static final long ESPERA = 5_000; // ms aberto
+    static long abriuEm = 0;
+
+    static String chamar(long t, boolean turbinaOk) {
+        if (estado == Estado.ABERTO) {
+            if (t - abriuEm < ESPERA)
+                return "fallback, nem chamou";
+            estado = Estado.MEIO_ABERTO; // testes
+            janela.clear();
+        }
+        janela.addLast(turbinaOk);
+        int n = estado == Estado.MEIO_ABERTO
+            ? TESTES : JANELA;
+        if (janela.size() > n) janela.removeFirst();
+        if (janela.size() == n) {
+            long ruins = janela.stream()
+                .filter(ok -> !ok).count();
+            if (ruins >= TAXA * n) {
+                estado = Estado.ABERTO;
+                abriuEm = t;
+            } else if (estado == Estado.MEIO_ABERTO) {
+                estado = Estado.FECHADO;
+            }
+            if (estado != Estado.MEIO_ABERTO)
+                janela.clear();
+        }
+        return turbinaOk ? "ok" : "falhou (timeout)";
+    }
+
+    public static void main(String[] args) {
+        // ok nos 2 primeiros segundos, cai, volta no 11
+        for (long t = 0; t <= 16_000; t += 1_000) {
+            boolean ok = t < 2_000 || t >= 11_000;
+            String r = chamar(t, ok);
+            System.out.printf("t=%2ds %-20s %s%n",
+                t / 1000, r, estado);
+        }
+    }
+}
+```
+
+```output
+t= 0s ok                   FECHADO
+t= 1s ok                   FECHADO
+t= 2s falhou (timeout)     FECHADO
+t= 3s falhou (timeout)     ABERTO
+t= 4s fallback, nem chamou ABERTO
+t= 5s fallback, nem chamou ABERTO
+t= 6s fallback, nem chamou ABERTO
+t= 7s fallback, nem chamou ABERTO
+t= 8s falhou (timeout)     MEIO_ABERTO
+t= 9s falhou (timeout)     ABERTO
+t=10s fallback, nem chamou ABERTO
+t=11s fallback, nem chamou ABERTO
+t=12s fallback, nem chamou ABERTO
+t=13s fallback, nem chamou ABERTO
+t=14s ok                   MEIO_ABERTO
+t=15s ok                   FECHADO
+t=16s ok                   FECHADO
+```
+
+```notes
+16 = "No Resilience4j, isto é uma CallNotPermittedException."
+27 = "Não é \"falhas seguidas\": 2 de 4 já abre. Foi o que houve no 3º segundo."
+```
+
+## incidente-breaker.log
+
+{{quiz:c2-incident-1}}
+
+# Tentar de novo sem afogar
+
+- Timeout é falha ambígua: retry só em operação idempotente, ou com chave de idempotência.
+- Só em falha passageira e rápida, numa camada só e com poucas tentativas. Contra lentidão, retry piora.
+- Espera crescente e sorteada (backoff com jitter) espalha as ondas. No Resilience4j, Retry fica por fora do CircuitBreaker.
+
+## ideia.md
+
+```md
+# Retry sem afogar
+- Timeout é **falha ambígua**: não diz se cobrou do outro lado. Só repita o que for **idempotente** (repetir dá o mesmo resultado) ou tiver chave de idempotência.
+- Só em falha passageira e rápida. Não em 400. Contra lentidão, segura a thread 3 vezes mais e triplica a carga de quem já está mal.
+- **Uma camada só**: app, gateway e serviço com 3 tentativas cada viram 27 chamadas.
+- **Backoff exponencial com jitter** (espera crescente e sorteada) tira os clientes das ondas. E um orçamento: no máximo 10% das chamadas são tentativas extras.
+```
+
+```notes
+5 = "A fórmula do full jitter você treinou na Cidadela. Aqui é onde ele mora na config."
+```
+
+```panel
+kind = "table"
+title = "O bloco retry do application.yml"
+caption = "Ordem dos aspectos: Retry por fora, CircuitBreaker por dentro."
+header = ["Chave", "Valor", "O que faz"]
+rows = [
+  ["`maxAttempts`", "3", "no total, contando a 1ª"],
+  ["`waitDuration`", "200ms", "espera base"],
+  ["`enableExponentialBackoff`", "true", "200, 300, 450 ms... (multiplicador padrão 1,5)"],
+  ["`enableRandomizedWait`", "true", "jitter parcial: ±50%"],
+  ["`ignoreExceptions`", "`CallNotPermittedException`", "circuito aberto não melhora tentando"],
+]
+```
+
+## armadilha.java
+
+{{quiz:c3-trap-1}}
+
+## incidente-volta.log
+
+{{quiz:c3-incident-1}}
+
+# Mais trabalho do que dá conta
+
+- Quando chega mais do que sai, o excesso vai para algum lugar: fila sem limite vira memória e latência.
+- Fila limitada recusa na hora (503 ou 429): descarte de carga. Backpressure faz o produtor desacelerar.
+- Executors.newFixedThreadPool usa fila sem limite. Com ThreadPoolExecutor eu escolho a fila e a política de rejeição.
+
+## ideia.md
+
+```md
+# Padaria das senhas
+- Chega mais do que se processa: o excesso vai para algum lugar.
+- Fila **sem limite**: vira memória e latência. Todos levam timeout, até quem chegou primeiro.
+- Fila **limitada**: recusa o excesso na hora (503, ou 429 por cliente). É o **descarte de carga** (load shedding).
+- **Backpressure**: o consumidor faz o produtor desacelerar, e o excesso espera num lugar feito para isso.
+- O que não é urgente sai do pico (**load shifting**): relatório e e-mail de madrugada.
+```
+
+```notes
+5 = "Rate limiting é o servidor recusando. Backpressure é o consumidor freando o produtor."
+```
+
+```panel
+kind = "table"
+title = "Aos 20 s de pico"
+caption = "150/s chegando, 100/s saindo. A diferença de 50/s vai para algum lugar."
+header = ["Modo", "Na fila", "Espera", "Recusados"]
+rows = [
+  ["sem limite", "1000", "10,0 s", "0"],
+  ["limitada", "190", "1,9 s", "810"],
+  ["backpressure", "190", "1,9 s", "0 (810 esperam no produtor)"],
+]
+```
+
+## Senhas.java
+
+```java
+import java.util.concurrent.*;
+
+public class Senhas {
+    static final CountDownLatch solta =
+        new CountDownLatch(1);
+
+    static void tarefa(int n, boolean espera) {
+        try {
+            if (espera) solta.await();
+        } catch (InterruptedException e) { }
+        System.out.println("tarefa " + n + " rodou em "
+            + Thread.currentThread().getName());
+    }
+
+    public static void main(String[] a) throws Exception {
+        var fila = new ArrayBlockingQueue<Integer>(3);
+        for (int i = 1; i <= 5; i++)
+            System.out.println("pedido " + i + ": "
+                + (fila.offer(i) ? "aceito"
+                                 : "recusado, 503"));
+
+        var pool = new ThreadPoolExecutor(1, 1, 0,
+            TimeUnit.SECONDS, new ArrayBlockingQueue<>(1),
+            new ThreadPoolExecutor.CallerRunsPolicy());
+        for (int i = 1; i <= 3; i++) {
+            int n = i;
+            pool.execute(() -> tarefa(n, n == 1));
+        }
+        solta.countDown();
+        pool.shutdown();
+        pool.awaitTermination(2, TimeUnit.SECONDS);
+    }
+}
+```
+
+```output
+pedido 1: aceito
+pedido 2: aceito
+pedido 3: aceito
+pedido 4: recusado, 503
+pedido 5: recusado, 503
+tarefa 3 rodou em main
+tarefa 1 rodou em pool-1-thread-1
+tarefa 2 rodou em pool-1-thread-1
+```
+
+```notes
+19 = "offer() devolve false na hora, sem esperar: é o descarte."
+22 = "O Executors.newFixedThreadPool põe uma LinkedBlockingQueue sem tamanho, que nunca enche. Aqui você escolhe a fila e a política de rejeição."
+24 = "Quem enviou executa a tarefa: backpressure sem perder tarefa."
+```
+
+## incidente-fila.log
+
+{{quiz:c4-incident-1}}
+
+# Mais fundo: o que o entrevistador cava
+
+- Virtual threads tiram o teto de 200 threads, não o problema: o limite passa para o Hikari, a memória e a dependência. Uso SemaphoreBulkhead.
+- O deadline é propagado: cada salto repassa o que resta e usa o menor entre o seu timeout e o restante.
+- Readiness não checa dependência compartilhada. Limite adaptativo (AIMD) segue a latência, e o descarte por prioridade protege o checkout.
+
+## incidente-virtual.log
+
+{{quiz:c5-incident-1}}
+
+## cadeia.md
+
+```md
+# Prazo, probe e limite
+- **Deadline propagado**: A tem 2 s e gastou 300 ms, então B recebe 1,7 s. B gasta 1 s, e C recebe 0,7 s.
+- Em HTTP é um cabeçalho que você propaga. Servidor sobrecarregado responde 503 com **Retry-After**.
+- **Readiness** não checa dependência que todos os pods compartilham: o banco cai, o Service fica sem endpoints, e quem chama não vê o fallback.
+- Rate limit fixo erra quando a capacidade muda. O limite **adaptativo** segue a latência: **AIMD** (Additive Increase, Multiplicative Decrease, aumento aditivo e redução multiplicativa).
+- Descarte por prioridade: corta prefetch e lote primeiro, e o checkout segue.
+```
+
+```notes
+4 = "A armadilha da liveness com /actuator/health completo você viu no Estaleiro."
+5 = "É a regra do controle de congestionamento do TCP."
+```
+
+```panel
+kind = "table"
+title = "As três probes do Kubernetes"
+header = ["Probe", "Pergunta", "Se falhar"]
+rows = [
+  ["liveness", "reiniciar resolve?", "o kubelet reinicia o pod"],
+  ["readiness", "pode receber tráfego?", "sai dos endpoints, sem reiniciar"],
+  ["startupProbe", "já terminou de subir?", "liveness e readiness esperam"],
+]
+```

@@ -1,0 +1,141 @@
+id = "io-dates-regex"
+atlas_id = "io-datas-regex"
+order = 10
+atlas_page = "modulos/java/io-datas-regex.html"
+techniques = ["instant-utc", "unambiguous-regex", "runtime-retention"]
+topic = "fundamentals"
+
+[npc_look]
+skin = "#7a4c34"
+hair = "#1b1410"
+shirt = "#5a6a8a"
+pants = "#2c2c36"
+glasses = true
+bun = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Momento.java"
+role = "example"
+lang = "java"
+command = "java Momento.java"
+
+[[chapters.files]]
+name = "incidente-boleto.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters.files]]
+name = "Vencimento.java"
+role = "example"
+lang = "java"
+command = "java Vencimento.java"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Telegrafo.java"
+role = "example"
+lang = "java"
+command = "java Telegrafo.java"
+
+[[chapters.files]]
+name = "incidente-lembrete.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "RegexCatastrofica.java"
+role = "example"
+lang = "java"
+command = "java RegexCatastrofica.java"
+
+[[chapters.files]]
+name = "incidente-cadastro.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Anotacoes.java"
+role = "example"
+lang = "java"
+command = "java Anotacoes.java"
+
+[[chapters]]
+index = 5
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Bytes.java"
+role = "example"
+lang = "java"
+command = "java Bytes.java"
+
+[[chapters.files]]
+name = "incidente-conciliacao.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters]]
+index = 6
+extra = true
+
+[[chapters.files]]
+name = "incidente-jackson.log"
+role = "incident"
+lang = "log"
+slot = "c6-incident-1"
+
+[[chapters.files]]
+name = "incidente-dois-pods.log"
+role = "incident"
+lang = "log"
+slot = "c6-incident-2"
+
+[[chapters.files]]
+name = "regex-blindada.md"
+role = "idea"
+lang = "md"

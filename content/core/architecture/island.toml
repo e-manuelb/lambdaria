@@ -1,0 +1,4 @@
+id = "architecture"
+order = 7
+atlas_regions = ["arquipelago"]
+bosses = ["archipelago-split-brain"]

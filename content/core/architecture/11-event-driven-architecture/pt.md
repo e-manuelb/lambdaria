@@ -1,0 +1,541 @@
++++
+title = "Arquitetura orientada a eventos"
+npc = "Pregoeiro Aristeu"
+hello = [
+  "Eu grito o que aconteceu, e quem quiser que escute.",
+  "Mas grito com os detalhes. Senão a ilha inteira vem me perguntar.",
+]
+after = "Notícia velha chegou tarde? Olhe o número da versão."
+
+[techniques.state-in-event]
+name = "Dados no evento"
+desc = "O evento leva os campos que os consumidores usam, e ninguém precisa chamar o produtor de volta."
+
+[techniques.field-with-default]
+name = "Campo novo com padrão"
+desc = "No schema do evento, campo novo entra com valor default, e mensagens antigas continuam legíveis."
+
+[techniques.newer-version-only]
+name = "Cópia local só aceita versão maior"
+desc = "No consumidor de um tópico, quando um evento velho chega depois do novo (DLT, reprocessamento): a cópia local só troca por um evento de versão maior. Não ajuda quando o próprio dono do dado escreve duas vezes."
++++
+
+# O que vai dentro do evento
+
+- "Orientado a eventos" esconde três estilos: notificação leva só o id, transferência de estado leva os dados que o consumidor usa, event sourcing faz dos eventos a fonte da verdade.
+- Na notificação, o produtor segue no caminho crítico: cada evento vira uma chamada de volta por consumidor, e se ele cai, todos param.
+- Na transferência de estado, cada consumidor guarda a sua cópia e funciona com o produtor fora do ar. O preço: cópias eventualmente consistentes e um contrato mais largo.
+- Para dados de cliente que muitos serviços leem, escolho transferência de estado. Event sourcing, só quando o histórico é o próprio negócio.
+
+## ideia.md
+
+```md
+# O que vai dentro do evento
+O porteiro pode avisar "chegou encomenda" (você desce para ver), mandar a foto da caixa (você decide sem descer) ou manter o livro de entradas (a história inteira).
+- **Notificação**: tipo e id. Quem precisa dos dados chama o produtor de volta.
+- **Transferência de estado**: os dados que os consumidores usam. Cada um guarda a sua cópia.
+- **Event sourcing**: os eventos são a fonte da verdade, e o estado é recalculado a partir deles.
+Na notificação, o produtor **continua no caminho crítico** de todos.
+```
+
+```notes
+4 = "Com a versão, o consumidor ignora evento velho que chega atrasado."
+5 = "Event sourcing e CQRS (Command Query Responsibility Segregation, Separação de Responsabilidade entre Comando e Consulta) ficam com o mestre de transações distribuídas."
+```
+
+```panel
+kind = "table"
+title = "Três coisas chamadas \"evento\""
+header = ["Estilo", "O que vai no evento", "Ganha", "Paga"]
+rows = [
+  ["Notificação", "tipo e id", "evento pequeno, dado fresco na fonte", "chamadas de volta; produtor precisa estar no ar"],
+  ["Transferência de estado", "os dados que os consumidores usam", "consumidor autônomo e rápido", "cópias eventualmente consistentes; contrato mais largo"],
+  ["Event sourcing", "cada fato, como fonte da verdade", "histórico completo, visões novas", "versionar eventos para sempre"],
+]
+```
+
+## NotificacaoVsEstado.java
+
+```java
+import java.util.*;
+
+public class NotificacaoVsEstado {
+    // o serviço de cadastro, dono dos dados
+    static class Cadastro {
+        Map<String, String> cidades = new HashMap<>();
+        boolean noAr = true;
+        int chamadas = 0;
+
+        String buscarPorApi(String id) {
+            chamadas++; // como um GET /clientes/{id}
+            if (!noAr) throw new IllegalStateException(
+                "cadastro fora do ar");
+            return cidades.get(id);
+        }
+    }
+
+    record ClienteAlterado(String clienteId) {}
+    record ClienteComDados(String clienteId,
+                           String cidade) {}
+
+    static Cadastro cad = new Cadastro();
+    static Map<String, String> copia = new HashMap<>();
+
+    static String porNotificacao(ClienteAlterado e) {
+        try {
+            return "recalcula frete para "
+                + cad.buscarPorApi(e.clienteId());
+        } catch (IllegalStateException ex) {
+            return "FALHOU (" + ex.getMessage() + ")";
+        }
+    }
+
+    static String porEstado(ClienteComDados e) {
+        copia.put(e.clienteId(), e.cidade());
+        return "recalcula frete para "
+            + copia.get(e.clienteId()) + " (cópia local)";
+    }
+
+    public static void main(String[] args) {
+        var out = System.out;
+        cad.cidades.put("c-1", "Recife");
+        for (int i = 0; i < 3; i++)
+            porNotificacao(new ClienteAlterado("c-1"));
+        out.println("chamadas de volta ao cadastro: "
+            + cad.chamadas);
+
+        cad.noAr = false;
+        out.println("cadastro fora do ar:");
+        out.println("  notificação: " + porNotificacao(
+            new ClienteAlterado("c-2")));
+        out.println("  estado: " + porEstado(
+            new ClienteComDados("c-2", "Porto Alegre")));
+    }
+}
+```
+
+```output
+chamadas de volta ao cadastro: 3
+cadastro fora do ar:
+  notificação: FALHOU (cadastro fora do ar)
+  estado: recalcula frete para Porto Alegre (cópia local)
+```
+
+```notes
+11 = "Como um GET no HTTP (Hypertext Transfer Protocol, Protocolo de Transferência de Hipertexto): uma chamada de volta por evento, por consumidor."
+19 = "Só os campos que o frete usa, não a tabela inteira."
+```
+
+## incidente-cadastro.log
+
+{{quiz:c1-incident-1}}
+
+# Repetido e fora de ordem
+
+- O Kafka só garante ordem dentro de uma partição. A chave do evento é o id da entidade, para tudo de um pedido cair na mesma partição.
+- Mesmo com a chave certa, o consumidor confere a versão ou a transição de estado: retry e reprocessamento trazem evento velho depois do novo.
+- A entrega é pelo menos uma vez. Todo evento tem um id único, e o consumidor grava os ids processados na mesma transação do efeito.
+- Gravar status é idempotente por natureza. Cobrar, gerar comissão e mandar e-mail não são.
+
+## ideia.md
+
+```md
+# Repetido e fora de ordem
+Cartas do mesmo dia chegam em dias diferentes, e "cancelei" pode chegar antes de "assinei". Por isso contrato tem número de protocolo.
+- **Ordem só dentro da partição**, e a partição sai da chave. **Chave = id da entidade.**
+- O consumidor **confere a versão ou a transição**, em vez de confiar na ordem.
+- Entrega **pelo menos uma vez**: depois de um rebalance, o que não foi confirmado volta.
+- Cada evento tem **id único**, gravado na **mesma transação** do efeito.
+```
+
+```notes
+3 = "A regra da chave e a deduplicação em detalhe estão nos mestres de Kafka e de entrega garantida."
+```
+
+```panel
+kind = "flow"
+title = "A versão protege a cópia"
+steps = [
+  "evento v2 aplicado",
+  "v1 reentregue",
+  "cópia fica com v2",
+]
+```
+
+## OrdemEIdempotencia.java
+
+```java
+import java.util.*;
+
+public class OrdemEIdempotencia {
+    record Evento(String id, String pedido,
+                  String tipo) {}
+    static final int PARTICOES = 3;
+    // o status exigido antes de cada transição
+    static final Map<String, String> ANTES = Map.of(
+        "CRIADO", "-", "PAGO", "CRIADO",
+        "ENVIADO", "PAGO");
+
+    // a partição de número maior é lida primeiro:
+    // consumidores andam em ritmos diferentes
+    static List<Evento> ler(List<Evento> evs,
+                            boolean chavePedido) {
+        var parts = new ArrayList<List<Evento>>();
+        for (int i = 0; i < PARTICOES; i++)
+            parts.add(new ArrayList<>());
+        for (Evento e : evs) {
+            String chave = chavePedido
+                ? e.pedido() : e.id();
+            int p = Math.floorMod(chave.hashCode(),
+                PARTICOES);
+            parts.get(p).add(e);
+        }
+        var lidos = new ArrayList<Evento>();
+        for (int p = PARTICOES - 1; p >= 0; p--)
+            lidos.addAll(parts.get(p));
+        return lidos;
+    }
+
+    static String aplicar(List<Evento> lidos,
+                          boolean deduplicar) {
+        String status = "-";
+        int comissoes = 0, recusados = 0;
+        Set<String> processados = new HashSet<>();
+        for (Evento e : lidos) {
+            if (deduplicar && !processados.add(e.id()))
+                continue;
+            String t = e.tipo();
+            // repetir o status atual é aceito
+            if (!ANTES.get(t).equals(status)
+                    && !t.equals(status)) {
+                recusados++;
+                continue;
+            }
+            status = t;
+            if (t.equals("PAGO")) comissoes++;
+        }
+        return "status = " + status + ", comissões = "
+            + comissoes + ", recusados = " + recusados;
+    }
+
+    static String tipos(List<Evento> l) {
+        return l.stream().map(Evento::tipo)
+            .toList().toString();
+    }
+
+    public static void main(String[] args) {
+        var out = System.out;
+        var fluxo = List.of(
+            new Evento("ev-1", "pedido-7", "CRIADO"),
+            new Evento("ev-2", "pedido-7", "PAGO"),
+            new Evento("ev-3", "pedido-7", "ENVIADO"));
+        var errado = ler(fluxo, false);
+        out.println("chave = id do evento: "
+            + tipos(errado));
+        out.println("  " + aplicar(errado, true));
+        var certo = ler(fluxo, true);
+        out.println("chave = id do pedido: "
+            + tipos(certo));
+        out.println("  " + aplicar(certo, true));
+
+        // rebalance: o PAGO chega de novo
+        var repetido = new ArrayList<>(certo);
+        repetido.add(1, fluxo.get(1));
+        out.println("PAGO duas vezes, sem deduplicar:");
+        out.println("  " + aplicar(repetido, false));
+        out.println("PAGO duas vezes, deduplicando:");
+        out.println("  " + aplicar(repetido, true));
+    }
+}
+```
+
+```output
+chave = id do evento: [PAGO, CRIADO, ENVIADO]
+  status = CRIADO, comissões = 0, recusados = 2
+chave = id do pedido: [CRIADO, PAGO, ENVIADO]
+  status = ENVIADO, comissões = 1, recusados = 0
+PAGO duas vezes, sem deduplicar:
+  status = ENVIADO, comissões = 2, recusados = 0
+PAGO duas vezes, deduplicando:
+  status = ENVIADO, comissões = 1, recusados = 0
+```
+
+```notes
+20 = "A chave errada: o id do evento espalha o mesmo pedido por partições. Publicar sem chave dá no mesmo."
+36 = "Em produção: tabela com chave única, na mesma transação da comissão. Um Set em memória some no restart."
+```
+
+## armadilha.java
+
+{{quiz:c2-trap-1}}
+
+# O evento é um contrato
+
+- Evento de domínio é interno; evento de integração é contrato público, lido por outros times. Nunca publico a classe interna.
+- Mensagens antigas são relidas: o schema registry recusa a versão que fere a regra do tópico.
+- BACKWARD, o padrão, protege o consumidor novo lendo dado velho: campo novo pede padrão, mas remover passa. Se produtores removem campos, FORWARD ou FULL.
+- Registro o schema no CI, para o incompatível quebrar o build. Mudança sem compatibilidade vira versão nova, em paralelo.
+- O dono do schema é o produtor, dono do fato. Consumidor não molda o evento.
+
+## ideia.md
+
+```md
+# O evento é um contrato
+- **Evento de domínio** é interno e muda com o código. **Evento de integração** vai para o broker: é **contrato público**.
+- Mensagens antigas ficam no tópico e são relidas. O **schema registry** recusa a versão que fere a regra.
+- Campo novo entra **com padrão**. Renomear é adicionar o novo e aposentar o velho.
+- Outro tipo ou outro significado: **versão nova do evento, em paralelo**.
+```
+
+```notes
+2 = "Entidade do banco também é interna: segue a refatoração."
+3 = "Tópico com retenção longa: use a variante _TRANSITIVE, que confere contra todas as versões."
+```
+
+```panel
+kind = "table"
+title = "Os modos de compatibilidade"
+header = ["Modo", "Garante", "Quem atualiza primeiro"]
+rows = [
+  ["BACKWARD (padrão)", "leitor novo lê dado velho", "consumidores"],
+  ["FORWARD", "leitor velho lê dado novo", "produtores"],
+  ["FULL", "os dois sentidos", "qualquer ordem"],
+]
+```
+
+## Compat.java
+
+```java
+import java.util.*;
+
+public class Compat {
+    // schema: campo -> tem valor padrão?
+    static boolean le(Map<String, Boolean> leitor,
+                      Map<String, Boolean> dado) {
+        for (var c : leitor.entrySet())
+            if (!dado.containsKey(c.getKey())
+                    && !c.getValue()) return false;
+        return true;
+    }
+
+    static String checar(String modo,
+            Map<String, Boolean> velho,
+            Map<String, Boolean> novo) {
+        boolean ok = switch (modo) {
+            // leitor novo, dado velho
+            case "BACKWARD" -> le(novo, velho);
+            // leitor velho, dado novo
+            case "FORWARD" -> le(velho, novo);
+            default -> le(novo, velho)
+                && le(velho, novo); // FULL
+        };
+        return ok ? "aceito" : "recusado";
+    }
+
+    public static void main(String[] a) {
+        var out = System.out;
+        var v1 = Map.of("pedidoId", false,
+            "cupom", false);
+        var comPadrao = Map.of("pedidoId", false,
+            "cupom", false, "canal", true);
+        var semPadrao = Map.of("pedidoId", false,
+            "cupom", false, "canal", false);
+        var semCupom = Map.of("pedidoId", false);
+
+        out.println("BACKWARD + canal com padrão: "
+            + checar("BACKWARD", v1, comPadrao));
+        out.println("BACKWARD + canal sem padrão: "
+            + checar("BACKWARD", v1, semPadrao));
+        out.println("BACKWARD + remover cupom: "
+            + checar("BACKWARD", v1, semCupom)
+            + (le(v1, semCupom) ? ""
+                : " (consumidor antigo quebra)"));
+        out.println("FORWARD + remover cupom"
+            + " sem padrão: "
+            + checar("FORWARD", v1, semCupom));
+    }
+}
+```
+
+```output
+BACKWARD + canal com padrão: aceito
+BACKWARD + canal sem padrão: recusado
+BACKWARD + remover cupom: aceito (consumidor antigo quebra)
+FORWARD + remover cupom sem padrão: recusado
+```
+
+```notes
+4 = "Simplificado: o registry real também confere tipos."
+13 = "Rode a checagem no CI (Continuous Integration, Integração Contínua), com `auto.register.schemas: false` na aplicação: o incompatível quebra o build."
+```
+
+## incidente-cupom.log
+
+{{quiz:c3-incident-1}}
+
+# Coreografia ou orquestração
+
+- Na coreografia, cada serviço publica o que fez e assina o que interessa. Um passo novo que só reage é um consumidor novo, sem mexer em ninguém.
+- O preço: o fluxo não está escrito em lugar nenhum, a falha é silenciosa (só aparece como lag) e ninguém diz em que passo está o cliente 123.
+- Na orquestração, um componente manda comandos e guarda estado, timeout e retry por instância. O preço: ele conhece todos os participantes.
+- Orquestração para processo com dono claro e passos dependentes; eventos para avisar o resto da empresa. E um id de correlação em todo evento.
+
+## ideia.md
+
+```md
+# Coreografia ou orquestração
+Na quadrilha de festa junina, cada um reage à música e ninguém manda. Na obra, o mestre de obras diz quem entra e quando.
+- **Coreografia**: cada serviço publica o que fez e assina o que interessa. Passo novo que só reage = consumidor novo.
+- O preço: o fluxo **não está escrito em lugar nenhum**, e a falha é silenciosa.
+- **Orquestração**: um componente manda comandos e guarda **estado, timeout e retry** por instância. O preço: conhece todos.
+- Na prática, misture: orquestração no processo com dono claro, eventos para avisar o resto da empresa.
+```
+
+```notes
+5 = "Saga e compensação ficam com o mestre de transações distribuídas. Aqui o foco é visibilidade e dono do fluxo."
+```
+
+```panel
+kind = "table"
+title = "Lado a lado"
+header = ["", "Coreografia", "Orquestração"]
+rows = [
+  ["Onde o fluxo está escrito", "espalhado nas assinaturas", "no orquestrador"],
+  ["Quem percebe a falha", "o alerta de lag, se existir", "o orquestrador, no timeout"],
+  ["Incluir um passo", "só o consumidor novo", "o serviço novo e o orquestrador"],
+  ["Quem conhece quem", "cada um, o evento anterior", "o orquestrador conhece todos"],
+]
+```
+
+## Onboarding.java
+
+```java
+import java.util.*;
+
+public class Onboarding {
+    static Set<String> foraDoAr = Set.of("antifraude");
+
+    // coreografia: serviço -> evento que assina
+    static Map<String, String> assina = Map.of(
+        "antifraude", "ClienteCadastrado",
+        "contas", "ClienteAprovado",
+        "boas-vindas", "ContaAberta");
+    static Map<String, List<String>> filas =
+        new TreeMap<>();
+    static int erros = 0;
+
+    static void publicar(String evento, String corr) {
+        // o broker aceita: quem publica não vê erro
+        for (var s : assina.entrySet())
+            if (s.getValue().equals(evento)
+                    && foraDoAr.contains(s.getKey()))
+                filas.computeIfAbsent(s.getKey(),
+                    k -> new ArrayList<>())
+                    .add(evento + " " + corr);
+    }
+
+    // orquestração: o fluxo escrito num lugar só
+    static List<String> passos = List.of(
+        "antifraude", "contas", "boas-vindas");
+
+    static String orquestrar(String cliente) {
+        for (String p : passos)
+            if (foraDoAr.contains(p))
+                return cliente + " parado em " + p
+                    + ": timeout 30 s, retry 1/3";
+        return cliente + " concluído";
+    }
+
+    static <V> Set<String> mudou(Map<String, V> a,
+                                 Map<String, V> d) {
+        var s = new TreeSet<String>();
+        for (var k : d.keySet())
+            if (!d.get(k).equals(a.get(k))) s.add(k);
+        return s;
+    }
+
+    public static void main(String[] x) {
+        var out = System.out;
+        publicar("ClienteCadastrado", "onb-123");
+        out.println("coreografia:");
+        out.println("  erros vistos: " + erros);
+        out.println("  onde está o 123? ninguém sabe");
+        out.println("  fila: " + filas);
+        out.println("orquestração:");
+        out.println("  " + orquestrar("123"));
+
+        var cor = new TreeMap<>(assina);
+        cor.put("crm", "ClienteAprovado");
+        var orq = Map.of("orquestrador", passos);
+        var orq2 = Map.of(
+            "orquestrador", List.of("antifraude",
+                "crm", "contas", "boas-vindas"),
+            "crm", List.of("CriarLead"));
+        out.println("incluir o CRM, quem muda:");
+        out.println("  coreografia: "
+            + mudou(assina, cor));
+        out.println("  orquestração: "
+            + mudou(orq, orq2));
+    }
+}
+```
+
+```output
+coreografia:
+  erros vistos: 0
+  onde está o 123? ninguém sabe
+  fila: {antifraude=[ClienteCadastrado onb-123]}
+orquestração:
+  123 parado em antifraude: timeout 30 s, retry 1/3
+incluir o CRM, quem muda:
+  coreografia: [crm]
+  orquestração: [crm, orquestrador]
+```
+
+```notes
+47 = "O id de correlação vai em todo evento: é ele que deixa o trace atravessar o broker."
+51 = "Ninguém recebe erro: a mensagem só espera. O sinal é o consumer lag, se houver alerta."
+56 = "CRM (Customer Relationship Management, Gestão de Relacionamento com o Cliente): o passo novo cria o lead quando o cliente é aprovado."
+```
+
+## ticket-onboarding.txt
+
+{{quiz:c4-incident-1}}
+
+# Mais fundo: o que o entrevistador cava
+
+- Lag crescendo numa partição só, com a mesma exceção: mensagem envenenada retentada no lugar. ErrorHandlingDeserializer mais DefaultErrorHandler com DeadLetterPublishingRecoverer mandam o registro para a DLT, e a partição anda.
+- @RetryableTopic não trava a partição, mas quebra a ordem da chave. Em tópico sensível à ordem, mantenho o retry bloqueante ou tolero reordenação pela versão.
+- Duplicatas depois de todo deploy vêm de rebalance. Static membership, assignor cooperativo (ou o protocolo do Kafka 4) e desligamento gracioso reduzem, mas não zeram.
+- Para o estado atual sem a história inteira: tópico compactado, chave = id, registro com o estado completo, tombstone para apagar, e o serviço novo lê desde o começo.
+- Envelope CloudEvents: id, source, type e specversion padronizados; source + id é chave natural de deduplicação.
+
+## incidente-particao7.log
+
+{{quiz:c5-incident-1}}
+
+## estado-atual.md
+
+```md
+# Dono, envelope e estado atual
+- Dono do schema: o **produtor**, dono do fato. O consumidor se protege com o registry e com testes de contrato que rodam no pipeline do produtor.
+- **Tópico compactado** (`cleanup.policy=compact`), com chave = id do cliente.
+- Cada registro traz o **estado completo**; a compactação guarda pelo menos o mais novo de cada chave.
+- Apagar é publicar um **tombstone**: valor null.
+- O serviço novo lê **desde o começo** e depois segue consumindo.
+- A compactação roda em segundo plano: o leitor tolera versões velhas da mesma chave.
+```
+
+```panel
+kind = "text"
+title = "Envelope CloudEvents"
+caption = "Especificação da CNCF (Cloud Native Computing Foundation, Fundação de Computação Nativa em Nuvem). A spec exige source + id único por evento."
+lines = [
+  "`\"specversion\": \"1.0\",`",
+  "`\"id\": \"ev-9f2c\",`",
+  "`\"source\": \"/pedidos\",`",
+  "`\"type\": \"br.com.loja.pedido.pago.v1\",`",
+  "`\"subject\": \"pedido-7\",`",
+  "`\"data\": { \"pedidoId\": \"pedido-7\", \"valorCentavos\": 15990 }`",
+]
+```

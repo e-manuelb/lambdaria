@@ -1,0 +1,123 @@
+id = "caching-strategies"
+atlas_id = "estrategias-cache"
+order = 1
+atlas_page = "modulos/cache/estrategias-cache.html"
+techniques = ["single-flight", "delete-on-write", "negative-cache"]
+
+[npc_look]
+skin = "#d9a07a"
+hair = "#3a2a1e"
+shirt = "#2f6b5a"
+pants = "#2a2f2c"
+hat = "#ffb627"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "CacheAside.java"
+role = "example"
+lang = "java"
+command = "java CacheAside.java"
+
+[[chapters.files]]
+name = "incidente-promocao.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Estampida.java"
+role = "example"
+lang = "java"
+command = "java Estampida.java"
+
+[[chapters.files]]
+name = "incidente-jitter.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente-commit.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ProxyDeCache.java"
+role = "example"
+lang = "java"
+command = "java ProxyDeCache.java"
+
+[[chapters.files]]
+name = "incidente-zero-hits.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+
+[[chapters.files]]
+name = "RemocaoLruLfu.java"
+role = "example"
+lang = "java"
+command = "java RemocaoLruLfu.java"
+
+[[chapters.files]]
+name = "incidente-oom.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters]]
+index = 6
+extra = true
+
+[[chapters.files]]
+name = "lock.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-replica.log"
+role = "incident"
+lang = "log"
+slot = "c6-incident-1"
+
+[[chapters.files]]
+name = "incidente-chave-quente.log"
+role = "incident"
+lang = "log"
+slot = "c6-incident-2"

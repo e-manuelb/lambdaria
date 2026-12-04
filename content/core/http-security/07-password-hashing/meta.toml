@@ -1,0 +1,107 @@
+id = "password-hashing"
+atlas_id = "hash-senhas"
+order = 7
+atlas_page = "modulos/seguranca/hash-senhas.html"
+techniques = ["constant-time-compare", "rehash-on-login", "pepper-in-vault"]
+
+[npc_look]
+skin = "#c99068"
+hair = "#3a2a20"
+shirt = "#7a5636"
+pants = "#2a2420"
+glasses = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "SaltContraTabela.java"
+role = "example"
+lang = "java"
+command = "java SaltContraTabela.java"
+
+[[chapters.files]]
+name = "incidente-code-review.txt"
+role = "incident"
+lang = "text"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Pbkdf2NaMao.java"
+role = "example"
+lang = "java"
+command = "java Pbkdf2NaMao.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incidente-login.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Cofre.java"
+role = "example"
+lang = "java"
+command = "java Cofre.java"
+
+[[chapters.files]]
+name = "SenhaConfig.java"
+role = "example"
+lang = "java"
+command = "java -cp \"libs/*\" SenhaConfig.java"
+deps = ["org.springframework.security:spring-security-crypto:6.5.9", "org.springframework:spring-jcl:6.2.12", "org.bouncycastle:bcprov-jdk18on:1.80"]
+
+[[chapters.files]]
+name = "incidente-migracao.txt"
+role = "incident"
+lang = "text"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+extra = true
+
+[[chapters.files]]
+name = "Bcrypt72.java"
+role = "example"
+lang = "java"
+command = "java -cp \"libs/*\" Bcrypt72.java"
+deps = ["org.springframework.security:spring-security-crypto:6.5.9", "org.springframework:spring-jcl:6.2.12"]
+
+[[chapters.files]]
+name = "pepper.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-stuffing.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"

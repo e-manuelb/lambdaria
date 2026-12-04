@@ -1,0 +1,118 @@
+id = "nosql-families"
+atlas_id = "familias-nosql"
+order = 7
+atlas_page = "modulos/nosql/familias-nosql.html"
+techniques = ["embed-bounded", "atomic-document-op", "write-majority"]
+
+[npc_look]
+skin = "#e8c4a0"
+hair = "#c8443a"
+shirt = "#8a7a3a"
+pants = "#2e2a20"
+hair_style = "long"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-filtering.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "Avaliacoes.java"
+role = "example"
+lang = "java"
+command = "java Avaliacoes.java"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "ItemPerdido.java"
+role = "example"
+lang = "java"
+command = "java ItemPerdido.java"
+
+[[chapters.files]]
+name = "incidente-indice.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "WriteConcernReplicaSet.java"
+role = "example"
+lang = "java"
+command = "java WriteConcernReplicaSet.java"
+
+[[chapters.files]]
+name = "incidente-rollback.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "lsm.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Fila.java"
+role = "example"
+lang = "java"
+command = "java Fila.java"
+
+[[chapters.files]]
+name = "incidente-zumbi.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "consistencia.md"
+role = "idea"
+lang = "md"

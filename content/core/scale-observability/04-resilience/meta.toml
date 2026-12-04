@@ -1,0 +1,108 @@
+id = "resilience"
+atlas_id = "resiliencia"
+order = 4
+atlas_page = "modulos/escala/resiliencia.html"
+techniques = ["open-circuit-breaker", "retry-in-one-layer", "bounded-queue"]
+
+[npc_look]
+skin = "#c99068"
+hair = "#2a2420"
+shirt = "#7a2e2a"
+pants = "#2a2a30"
+hat = "#d8d2c0"
+bun = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Bulkhead.java"
+role = "example"
+lang = "java"
+command = "java Bulkhead.java"
+
+[[chapters.files]]
+name = "incidente-timeout.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Disjuntor.java"
+role = "example"
+lang = "java"
+command = "java Disjuntor.java"
+
+[[chapters.files]]
+name = "incidente-breaker.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente-volta.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Senhas.java"
+role = "example"
+lang = "java"
+command = "java Senhas.java"
+
+[[chapters.files]]
+name = "incidente-fila.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "incidente-virtual.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "cadeia.md"
+role = "idea"
+lang = "md"

@@ -1,0 +1,4 @@
+id = "fintech"
+order = 8
+atlas_regions = ["fintech"]
+bosses = ["fin-incident"]

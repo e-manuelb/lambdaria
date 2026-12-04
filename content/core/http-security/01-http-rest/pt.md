@@ -1,0 +1,470 @@
++++
+title = "HTTP e REST de verdade"
+npc = "Arauto Clemente"
+hello = [
+  "Alto lá! Na Cidadela, todo pedido chega com verbo e endereço.",
+  "E toda resposta sai com um número no selo. Eu anuncio o número em voz alta.",
+]
+after = "Ler pode repetir. Mandar fazer, só com protocolo. E o número do selo nunca mente."
+
+[techniques.safe-get]
+name = "GET não muda estado"
+desc = "GET é seguro por contrato: robôs, caches e retries o repetem; confirmar ou cancelar vai em POST, PUT, PATCH ou DELETE."
+
+[techniques.error-in-status]
+name = "Erro no status, não no corpo"
+desc = "O número do status diz que falhou (404, 503), nunca 200 com \"erro\" escrito no corpo, que o cache guarda e o painel de erros conta como sucesso."
+
+[techniques.backoff-jitter]
+name = "Backoff com jitter"
+desc = "O teto da espera dobra a cada tentativa e a espera real é sorteada entre zero e o teto, para os clientes não voltarem juntos."
++++
+
+# O que pode ir duas vezes
+
+- Seguro só lê: GET, HEAD e OPTIONS. Idempotente tem o mesmo efeito se repetido: os seguros, mais PUT e DELETE. POST e PATCH não.
+- O pior caso é o servidor fazer e a resposta se perder. Num read timeout, o cliente só repete sozinho o que é idempotente.
+- Idempotência é efeito no servidor, não resposta: um DELETE repetido que responde 404 deu certo.
+- GET nunca muda estado, porque robô de prévia, cache e retry o repetem. Confirmar ou cancelar vai em POST, PUT, PATCH ou DELETE.
+
+## ideia.md
+
+```md
+# O que pode ir duas vezes
+- Pedido **HTTP** (Hypertext Transfer Protocol, Protocolo de Transferência de Hipertexto): método + caminho + cabeçalhos + corpo. Resposta: status + cabeçalhos + corpo.
+- A **API** (Application Programming Interface, Interface de Programação de Aplicações) é o contrato, e o corpo vai quase sempre em **JSON** (JavaScript Object Notation, Notação de Objetos JavaScript).
+- A **RFC** (Request for Comments, Pedido de Comentários) 9110: **seguro** só lê; **idempotente** tem o mesmo efeito se repetido.
+- Seguros: GET, HEAD, OPTIONS e TRACE. Idempotentes: os seguros, mais PUT e DELETE.
+- POST e PATCH não são idempotentes.
+- **Pior caso da rede**: o servidor fez, a resposta se perdeu. O cliente não sabe o que aconteceu.
+```
+
+```notes
+6 = "PATCH que define `valor = 110` é idempotente; um que soma 10, não. Quem decide é o significado da operação."
+7 = "Falha ao conectar repete até POST: nada chegou. Read timeout não diz se o servidor fez. É a regra do cap. 4 do Porto."
+```
+
+```panel
+kind = "table"
+title = "Os métodos"
+caption = "*Um PATCH que só define valores pode ser idempotente."
+header = ["Método", "Seguro", "Idempotente", "Uso típico"]
+rows = [
+  ["GET", "sim", "sim", "ler um recurso ou coleção"],
+  ["HEAD", "sim", "sim", "como GET, só cabeçalhos"],
+  ["PUT", "não", "sim", "substituir o estado inteiro"],
+  ["DELETE", "não", "sim", "remover"],
+  ["POST", "não", "não", "criar com id do servidor; disparar processo"],
+  ["PATCH", "não", "não*", "alterar parte do recurso"],
+]
+```
+
+## Repetir.java
+
+```java
+import java.util.*;
+
+public class Repetir {
+    record Resp(int status, String corpo) {}
+    static Map<Integer, String> cobrancas =
+        new TreeMap<>();
+    static int proximoId = 43;
+
+    static Resp servidor(String metodo, int id,
+            String corpo) {
+        if (metodo.equals("PUT")) {
+            cobrancas.put(id, corpo);
+            return new Resp(200, corpo);
+        }
+        if (metodo.equals("DELETE")) {
+            if (cobrancas.remove(id) != null)
+                return new Resp(204, "sem corpo");
+            return new Resp(404, "não existe");
+        }
+        int novo = proximoId++; // POST
+        cobrancas.put(novo, corpo);
+        return new Resp(201, "/cobrancas/" + novo);
+    }
+
+    // as 2 primeiras respostas se perdem na rede
+    static void comRetry(String metodo, int id,
+            String corpo) {
+        System.out.println(metodo + " /cobrancas"
+            + (id > 0 ? "/" + id : ""));
+        for (int t = 1; t <= 3; t++) {
+            var r = servidor(metodo, id, corpo);
+            System.out.println("  " + t + ": "
+                + r.status() + " " + r.corpo()
+                + (t < 3 ? " (perdida)" : " (recebida)"));
+        }
+        System.out.println("  estado: " + cobrancas);
+    }
+
+    public static void main(String[] args) {
+        cobrancas.put(42, "R$ 100,00 PENDENTE");
+        comRetry("PUT", 42, "R$ 100,00 PAGA");
+        comRetry("DELETE", 42, null);
+        comRetry("POST", 0, "R$ 250,00");
+    }
+}
+```
+
+```output
+PUT /cobrancas/42
+  1: 200 R$ 100,00 PAGA (perdida)
+  2: 200 R$ 100,00 PAGA (perdida)
+  3: 200 R$ 100,00 PAGA (recebida)
+  estado: {42=R$ 100,00 PAGA}
+DELETE /cobrancas/42
+  1: 204 sem corpo (perdida)
+  2: 404 não existe (perdida)
+  3: 404 não existe (recebida)
+  estado: {}
+POST /cobrancas
+  1: 201 /cobrancas/43 (perdida)
+  2: 201 /cobrancas/44 (perdida)
+  3: 201 /cobrancas/45 (recebida)
+  estado: {43=R$ 250,00, 44=R$ 250,00, 45=R$ 250,00}
+```
+
+```notes
+18 = "A resposta mudou, o efeito não: trate esse 404 como sucesso."
+20 = "Cada POST nasce com id novo: 3 tentativas, 3 cobranças."
+```
+
+## armadilha.java
+
+{{quiz:c1-trap-1}}
+
+# Protocolo no POST: a Idempotency-Key
+
+- Num POST que cobra, o cliente gera uma chave por operação, como o id do pedido, e reenvia a mesma em todo retry.
+- O servidor grava a chave com a resposta, sob chave única, na mesma transação da cobrança. A repetição recebe a resposta guardada.
+- Retry automático só em método idempotente ou POST com chave. Timeout maior só muda quando a duplicata acontece.
+
+## ideia.md
+
+```md
+# Uma chave por intenção
+- O cliente manda `Idempotency-Key` com **uma chave por operação**, não uma por tentativa.
+- O servidor grava chave e resposta sob **restrição de unicidade**, na **mesma transação** da cobrança.
+- Repetição com a mesma chave recebe a resposta guardada, igual, e nada é criado.
+- Retry automático (gateway, Resilience4j, Spring Retry) só em método idempotente ou POST com chave.
+```
+
+```notes
+3 = "Uma coluna `UNIQUE` no SQL (Structured Query Language, Linguagem de Consulta Estruturada). Na mesma transação: ou as duas gravam, ou nenhuma."
+5 = "Essas bibliotecas repetem qualquer falha se você deixar."
+```
+
+```panel
+kind = "flow"
+title = "A repetição reconhecida"
+steps = [
+  "tentativa 1",
+  "grava chave + 201",
+  "resposta se perde",
+  "tentativa 2, mesma chave",
+  "devolve o 201 guardado",
+]
+```
+
+```panel
+kind = "text"
+title = "Onde mora no Spring"
+lines = [
+  "`@PostMapping`",
+  "`criar(@RequestHeader(\"Idempotency-Key\") String chave,`",
+  "`      @RequestBody NovaCobranca nova)`",
+  "`→ ResponseEntity.created(location)`",
+]
+```
+
+## incidente-dobro.log
+
+{{quiz:c2-incident-1}}
+
+## RepetirComChave.java
+
+```java
+import java.util.*;
+
+public class RepetirComChave {
+    static Map<Integer, String> cobrancas =
+        new TreeMap<>();
+    static Map<String, String> respostasPorChave =
+        new HashMap<>();
+    static int proximoId = 43;
+
+    static String post(String chave, String corpo) {
+        var guardada = respostasPorChave.get(chave);
+        if (guardada != null) return guardada;
+        int id = proximoId++;
+        cobrancas.put(id, corpo);
+        var r = "201 Location: /cobrancas/" + id;
+        respostasPorChave.put(chave, r);
+        return r;
+    }
+
+    public static void main(String[] args) {
+        var chave = "7f3c9a10-pedido-981";
+        System.out.println("POST /cobrancas");
+        System.out.println("  Idempotency-Key: " + chave);
+        for (int t = 1; t <= 3; t++)
+            System.out.println("  " + t + ": "
+                + post(chave, "R$ 250,00"));
+        System.out.println("  estado: " + cobrancas);
+    }
+}
+```
+
+```output
+POST /cobrancas
+  Idempotency-Key: 7f3c9a10-pedido-981
+  1: 201 Location: /cobrancas/43
+  2: 201 Location: /cobrancas/43
+  3: 201 Location: /cobrancas/43
+  estado: {43=R$ 250,00}
+```
+
+```notes
+6 = "Aqui é um mapa. Em produção é uma tabela com chave única; o mapa só protege uma JVM (Java Virtual Machine, Máquina Virtual Java), como o Extra mostra."
+```
+
+# O número do selo
+
+- O 1º dígito diz quem age: 2xx certo, 3xx outro lugar, 4xx o cliente muda, 5xx o servidor falhou.
+- Gateway, cache, painel e circuit breaker decidem pelo número: 200 com erro no corpo esconde a falha.
+- 401 é "não sei quem você é"; 403 é "sei, e não pode"; 404 também esconde que o recurso existe.
+- 400 é "nem consigo ler", 422 "li, mas não vale", 409 "o estado não deixa", 412 "seu If-Match já mudou".
+- 201 com Location quando o recurso nasce; 202 quando o trabalho ainda vai acontecer.
+
+## ideia.md
+
+```md
+# O 1º dígito diz quem age
+- **2xx**: deu certo.
+- **3xx**: procure em outro lugar ou use o que já tem.
+- **4xx**: o cliente muda o pedido antes de tentar de novo.
+- **5xx**: o servidor falhou; talvez valha repetir depois.
+- **200 com erro no corpo** engana quem lê só o número.
+```
+
+```notes
+3 = "304 é \"use a sua cópia\". O detalhe fica no mestre de cache HTTP da Usina."
+```
+
+```panel
+kind = "table"
+title = "Os pares que confundem"
+caption = "Entre 400 e 422, ser consistente vale mais que a escolha. O corpo vai em Problem Details (RFC 9457)."
+header = ["Par", "Diferença"]
+rows = [
+  ["401 / 403", "não sei quem é (com `WWW-Authenticate`) / sei, e não pode"],
+  ["400 / 422", "nem consigo ler / li, mas não vale"],
+  ["409 / 412", "o estado não deixa / o `If-Match` falhou"],
+  ["201 / 202", "nasceu (com `Location`) / aceito, ainda vai acontecer"],
+  ["429 / 503", "você pede demais / fora do ar para todos; os dois com `Retry-After`"],
+]
+```
+
+## incidente-200.log
+
+{{quiz:c3-incident-1}}
+
+## armadilha.java
+
+{{quiz:c3-trap-1}}
+
+# REST não é JSON sobre HTTP
+
+- REST é o estilo de Fielding: recursos com URI, métodos com significado fixo, servidor sem estado, respostas que dizem se vão para cache e links para as próximas ações.
+- O nível 2 de Richardson (recursos, métodos e status) é onde está a maioria das APIs boas, e é ele que dá retry seguro, cache e métricas por recurso.
+- O nível 3 tira do cliente as regras de estado, ao custo de complexidade. Parar no nível 2 de propósito é resposta madura.
+
+## ideia.md
+
+```md
+# O que REST pede
+**REST** (Representational State Transfer, Transferência de Estado Representacional) é o estilo de Roy Fielding, de 2000:
+- Cada recurso tem uma **URI** (Uniform Resource Identifier, Identificador Uniforme de Recursos).
+- **Interface uniforme**: métodos com significado fixo.
+- **Sem estado**: cada pedido traz tudo o que precisa.
+- Respostas dizem se podem ir para **cache**.
+- **Links** para as próximas ações: HATEOAS (Hypermedia As The Engine Of Application State, Hipermídia como Motor do Estado da Aplicação).
+```
+
+```notes
+5 = "É a ideia do cookie ou token do Porto: qualquer instância atende."
+```
+
+```panel
+kind = "table"
+title = "Modelo de maturidade de Richardson"
+header = ["Nível", "Exemplo", "O que ganha"]
+rows = [
+  ["0", "`POST /api {\"acao\": \"pagarCobranca\"}`", "nada além do transporte: é RPC (Remote Procedure Call, Chamada de Procedimento Remoto)"],
+  ["1", "`POST /cobrancas/42/pagar`", "endereços estáveis, logs e métricas por recurso"],
+  ["2", "`GET /cobrancas/42`, `DELETE`, 201, 409", "cache, retry seguro, ferramentas que entendem o tráfego"],
+  ["3", "`\"_links\": {\"pagar\": ...}`", "cliente menos preso às URLs e às regras de estado"],
+]
+```
+
+## incidente-nivel0.log
+
+{{quiz:c4-incident-1}}
+
+## cobranca-hal.json
+
+```json
+{
+  "id": 42,
+  "valor": "100.00",
+  "status": "PENDENTE",
+  "_links": {
+    "self":     { "href": "/cobrancas/42" },
+    "pagar":    { "href": "/cobrancas/42/pagamento" },
+    "cancelar": { "href": "/cobrancas/42/cancelamento" },
+    "cliente":  { "href": "/clientes/7" }
+  }
+}
+```
+
+```notes
+5 = "Paga, a cobrança perde pagar e cancelar e ganha recibo: o servidor diz o que dá para fazer agora."
+```
+
+```panel
+kind = "text"
+title = "A mesma cobrança, PAGA"
+caption = "Formato HAL (Hypertext Application Language, Linguagem de Aplicação de Hipertexto), o que o Spring HATEOAS gera."
+lines = [
+  "`\"status\": \"PAGA\"`",
+  "`_links`: `self`, `recibo`, `cliente`",
+]
+```
+
+# Mais fundo: a chave sob fogo
+
+- Reserve a chave antes do trabalho, com INSERT sob unicidade e status "em andamento": a 2ª requisição simultânea leva 409. Com várias instâncias, quem trava é o banco.
+- Guarde com a chave um hash de método, caminho e corpo. Mesma chave com outro corpo é bug do cliente: 422.
+- Sua transação não desfaz uma cobrança no provedor: repasse a chave a ele e reconcilie as chaves presas com um job.
+- Guarde as chaves mais que a janela de retry (24 h é comum). Retry só em falha passageira: conectar, 408, 429, 502, 503, 504.
+
+## armadilha.java
+
+{{quiz:c5-trap-1}}
+
+## Reserva.java
+
+```java
+import java.util.*;
+import java.util.concurrent.*;
+
+public class Reserva {
+    static Map<String, String> chaves =
+        new ConcurrentHashMap<>();
+    static List<String> cobrancas =
+        new CopyOnWriteArrayList<>();
+    static CountDownLatch checaram, viu;
+
+    // checar e depois inserir: dois passos
+    static String ingenua(String chave)
+            throws InterruptedException {
+        boolean existe = chaves.containsKey(chave);
+        checaram.countDown();
+        checaram.await(); // as 2 já checaram
+        if (existe) return "guardada";
+        cobrancas.add("R$ 250,00");
+        chaves.put(chave, "CONCLUIDA");
+        return "201";
+    }
+
+    // reservar antes de cobrar: um passo só
+    static String comReserva(String chave)
+            throws InterruptedException {
+        checaram.countDown();
+        checaram.await(); // chegam juntas
+        var antes = chaves.putIfAbsent(chave,
+            "EM_ANDAMENTO");
+        if (antes != null) {
+            viu.countDown();
+            return "409 " + antes;
+        }
+        viu.await(); // a outra chega no meio
+        cobrancas.add("R$ 250,00");
+        chaves.put(chave, "CONCLUIDA");
+        return "201";
+    }
+
+    interface Rota {
+        String trata(String chave)
+            throws InterruptedException;
+    }
+
+    static void rodar(String nome, Rota rota)
+            throws Exception {
+        chaves.clear();
+        cobrancas.clear();
+        checaram = new CountDownLatch(2);
+        viu = new CountDownLatch(1);
+        var k = "pedido-981";
+        try (var ex = Executors
+                .newVirtualThreadPerTaskExecutor()) {
+            var a = ex.submit(() -> rota.trata(k));
+            var b = ex.submit(() -> rota.trata(k));
+            var r = List.of(a.get(), b.get())
+                .stream().sorted().toList();
+            System.out.println(nome + ": "
+                + cobrancas.size() + " cobrança(s) "
+                + r);
+        }
+    }
+
+    public static void main(String[] args)
+            throws Exception {
+        rodar("ingênua", Reserva::ingenua);
+        rodar("reserva", Reserva::comReserva);
+    }
+}
+```
+
+```output
+ingênua: 2 cobrança(s) [201, 201]
+reserva: 1 cobrança(s) [201, 409 EM_ANDAMENTO]
+```
+
+```notes
+16 = "O latch força as duas a checar antes de qualquer uma inserir: a corrida acontece em toda execução."
+28 = "putIfAbsent é a UNIQUE de uma JVM só. No banco, é o INSERT que falha."
+```
+
+## incidente-presa.log
+
+{{quiz:c5-incident-1}}
+
+## ideia.md
+
+```md
+# Fechar as pontas da chave
+- Guarde com a chave um **fingerprint**: hash de método, caminho e corpo. Mesma chave, outro fingerprint: **422**.
+- Endpoint que exige chave e não a recebeu: **400**.
+- Validade **maior que a janela de retry** do cliente: coluna de data + job de limpeza, ou TTL (Time To Live, Tempo de Vida) no Redis.
+- Expirou, a chave conta como nova: o cliente nunca reusa uma chave.
+```
+
+```notes
+2 = "Os códigos 409 e 422 vêm do rascunho da IETF (Internet Engineering Task Force, Força-Tarefa de Engenharia da Internet) do cabeçalho Idempotency-Key."
+```
+
+```panel
+kind = "table"
+title = "Quais falhas merecem retry"
+header = ["Falha", "Repetir?", "Por quê"]
+rows = [
+  ["falha ao conectar", "sim, até POST", "nada chegou ao servidor"],
+  ["read timeout", "só idempotente ou com chave", "o servidor pode ter feito"],
+  ["408, 429, 502, 503, 504", "sim, com espera; POST só com chave", "o proxy pode ter repassado e o servidor ter feito"],
+  ["outros 4xx", "não", "vão falhar igual"],
+]
+```

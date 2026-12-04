@@ -1,0 +1,461 @@
++++
+title = "Regulação de pagamentos na UE"
+npc = "Inês"
+hello = [
+  "Na Europa, código de pagamento tem regra de lei.",
+  "Não é burocracia: cada regra muda o seu sistema. Vem ver.",
+]
+after = "Classifique cedo: quem classifica tarde perde o prazo do regulador."
+
+[techniques.card-token]
+name = "Token no lugar do cartão"
+desc = "O backend guarda só o token; tela e log mostram no máximo 6 primeiros e 4 últimos dígitos."
+
+[techniques.dora-notification]
+name = "Notificação DORA"
+desc = "Incidente maior: avisar o supervisor em até 4 h da classificação, no máximo 24 h depois de saber dele."
+
+[techniques.exit-plan]
+name = "Plano de saída"
+desc = "Fornecedor de TIC com estratégia de saída e continuidade testada, para trocar a rota."
++++
+
+# O cartão que você não vê
+
+- Quanto menos o backend toca no cartão, menor o escopo PCI: o PAN vai direto ao provedor e eu guardo só o token.
+- O CVV nunca é guardado depois da autorização, nem criptografado. Tela e log mostram no máximo os 6 primeiros e os 4 últimos dígitos.
+- O vazamento mais comum vem do log: um toString gerado ou o log do corpo da requisição.
+
+## ideia.md
+
+```md
+# O cartão que você não vê
+- **PCI DSS** (Payment Card Industry Data Security Standard, Padrão de Segurança de Dados do Setor de Cartões) vale para quem guarda, processa ou transmite cartão. Menos contato, menos escopo de auditoria.
+- Como a portaria: ela guarda as chaves, você fica só com o número do armário. O armário é o **token**.
+- O cartão é digitado num **campo hospedado** do provedor (iframe ou **SDK**, Software Development Kit, Kit de Desenvolvimento de Software). O **PAN** (Primary Account Number, Número Principal da Conta) vai direto a ele.
+- O **CVV** (Card Verification Value, Valor de Verificação do Cartão) nunca é guardado depois da autorização, nem criptografado.
+- Na tela e no log: no máximo os 6 primeiros e os 4 últimos dígitos.
+```
+
+```notes
+2 = "Todo sistema conectado ao cartão também entra no escopo. O servidor de logs é um deles."
+```
+
+```panel
+kind = "flow"
+title = "O caminho do cartão"
+caption = "O PAN nunca passa pelo seu servidor."
+steps = [
+  "navegador",
+  "campo hospedado do provedor",
+  "token",
+  "seu backend",
+  "provedor cobra pelo token",
+]
+```
+
+## armadilha.java
+
+{{quiz:c1-trap-1}}
+
+## Cobranca.java
+
+```java
+public class Cobranca {
+    static String mascarar(String pan) {
+        int n = pan.length();
+        return pan.substring(0, 6)
+            + "*".repeat(n - 10) + pan.substring(n - 4);
+    }
+
+    record Vaza(String pan, long centavos) {}
+
+    record Limpa(String pan, long centavos) {
+        @Override
+        public String toString() {
+            return "Limpa[pan=" + mascarar(pan)
+                + ", centavos=" + centavos + "]";
+        }
+    }
+
+    public static void main(String[] args) {
+        var pan = "4111111111111111";
+        System.out.println(new Vaza(pan, 4_990));
+        System.out.println(new Limpa(pan, 4_990));
+    }
+}
+```
+
+```output
+Vaza[pan=4111111111111111, centavos=4990]
+Limpa[pan=411111******1111, centavos=4990]
+```
+
+```notes
+8 = "Record e @Data do Lombok geram um toString com todos os campos. Basta logar o objeto para vazar o PAN."
+12 = "Sobrescreva o toString de todo DTO (Data Transfer Object, Objeto de Transferência de Dados) com dado sensível."
+```
+
+```panel
+kind = "list"
+title = "Onde o cartão escapa"
+items = [
+  "O log da requisição. No Spring, `CommonsRequestLoggingFilter` com `includePayload` grava o corpo inteiro.",
+  "A mensagem de uma exceção.",
+  "O trace e o span.",
+  "O dump de uma fila.",
+]
+```
+
+# Autenticação forte no checkout
+
+- A SCA pede dois fatores de categorias diferentes, com dynamic linking ao valor e ao recebedor. No cartão online, é o 3-D Secure 2.
+- Isenção é um pedido, e o emissor decide. Soft decline é o emissor pedindo SCA: refaço a cobrança com 3-D Secure, não mostro recusa.
+- Na assinatura, só a 1ª cobrança tem SCA. As seguintes, iniciadas pelo comerciante, ficam fora.
+
+## ideia.md
+
+```md
+# Autenticação forte no checkout
+- A **PSD2** (Payment Services Directive 2, Segunda Diretiva de Serviços de Pagamento) exige **SCA** (Strong Customer Authentication, Autenticação Forte do Cliente) quando o cliente inicia o pagamento.
+- Dois fatores de categorias diferentes: o que **sei**, o que **tenho**, o que **sou**.
+- **Dynamic linking**: o código vale só para aquele valor e aquele recebedor.
+- No cartão online, a SCA é o **3-D Secure 2**. A **isenção** (baixo valor, análise de risco) é um pedido: o emissor decide.
+- **Soft decline** não é recusa: é o emissor pedindo SCA. Refaça a cobrança com 3-D Secure.
+- Na assinatura, a 1ª cobrança tem SCA e cria o **mandato**. As seguintes, iniciadas pelo comerciante (**MIT**, Merchant-Initiated Transaction, Transação Iniciada pelo Comerciante), ficam fora.
+```
+
+```notes
+5 = "Os limites (€ 30, faixas da análise de risco) variam e mudam. Para o código, vale que o emissor sempre pode exigir SCA."
+```
+
+```panel
+kind = "table"
+title = "Precisa de SCA?"
+header = ["Situação", "SCA"]
+rows = [
+  ["compra do cliente", "sim"],
+  ["isenção pedida", "o emissor decide"],
+  ["1ª cobrança da assinatura", "sim, cria o mandato"],
+  ["mensalidade seguinte", "fora do escopo"],
+]
+```
+
+## Checkout.java
+
+```java
+import java.util.List;
+
+public class Checkout {
+    sealed interface Resultado
+        permits Aprovada, SoftDecline, Recusada {}
+    record Aprovada(String id) implements Resultado {}
+    record SoftDecline(String codigo)
+        implements Resultado {}
+    record Recusada(String motivo)
+        implements Resultado {}
+
+    static String tratar(Resultado r) {
+        return switch (r) {
+            case Aprovada a -> "confirma " + a.id();
+            case SoftDecline s ->
+                "desafio 3DS e cobra de novo";
+            case Recusada x -> "mostra: " + x.motivo();
+        };
+    }
+
+    public static void main(String[] args) {
+        List<Resultado> casos = List.of(
+            new Aprovada("ch_1"),
+            new SoftDecline("authentication_required"),
+            new Recusada("saldo insuficiente"));
+        for (Resultado r : casos)
+            System.out.println(tratar(r));
+    }
+}
+```
+
+```output
+confirma ch_1
+desafio 3DS e cobra de novo
+mostra: saldo insuficiente
+```
+
+```notes
+7 = "O soft decline volta com código próprio, como authentication_required, separado de saldo e de suspeita."
+13 = "Sealed com switch: o compilador obriga a tratar o soft decline."
+```
+
+## incidente-conversao.log
+
+{{quiz:c2-incident-1}}
+
+# Dinheiro que sai em 10 segundos
+
+- No SEPA Instant, o banco credita ou rejeita em até 10 s, 24 horas por dia: sem lote noturno nem janela, e com deploy sem parada.
+- Antes de enviar, a VoP confere nome e IBAN. Timeout curto, sem cache, e o resultado fica gravado com o pagamento.
+- O EndToEndId do ISO 20022 atravessa todas as mensagens e é a chave da reconciliação.
+
+## ideia.md
+
+```md
+# Dinheiro que sai em 10 segundos
+- **SEPA Instant** (Single Euro Payments Area, Área Única de Pagamentos em Euro): o banco do recebedor credita ou rejeita em até **10 s**, **24/7**.
+- Acabam o lote noturno e a janela de manutenção. O deploy é sem parada.
+- Saldo e fraude viram checagens síncronas, em centenas de ms. Idempotência e reconciliação pesam mais: o dinheiro sai de verdade.
+- Antes de enviar, a **VoP** (Verification of Payee, Verificação do Beneficiário) confere o nome com o **IBAN** (International Bank Account Number, Número Internacional de Conta Bancária): bate, bate em parte, não bate ou indisponível.
+- **ISO 20022** é o formulário padrão das mensagens. O **EndToEndId** atravessa todas.
+```
+
+```notes
+5 = "IBAN válido só quer dizer que foi bem digitado: não prova que a conta existe nem que o nome bate."
+```
+
+```panel
+kind = "table"
+title = "Famílias do ISO 20022"
+caption = "O EndToEndId é o mesmo do pain ao camt."
+header = ["Família", "Exemplo", "Para quê"]
+rows = [
+  ["`pain`", "`pain.001`", "ordem do cliente ao banco"],
+  ["`pacs`", "`pacs.008`, `pacs.002`", "transferência e status entre bancos"],
+  ["`camt`", "`camt.053`, `camt.054`", "extrato e aviso, para reconciliar"],
+]
+```
+
+## Vop.java
+
+```java
+import java.util.concurrent.*;
+
+public class Vop {
+    enum Resultado {
+        BATE, PARCIAL, NAO_BATE, INDISPONIVEL
+    }
+
+    record Pagamento(String e2e, Resultado vop) {}
+
+    static Resultado consultar(long msDoBanco) {
+        return CompletableFuture.supplyAsync(() -> {
+                dormir(msDoBanco);
+                return Resultado.BATE;
+            })
+            .orTimeout(800, TimeUnit.MILLISECONDS)
+            .exceptionally(e -> Resultado.INDISPONIVEL)
+            .join();
+    }
+
+    static void dormir(long ms) {
+        try { Thread.sleep(ms); }
+        catch (InterruptedException e) { }
+    }
+
+    public static void main(String[] args) {
+        long t0 = System.currentTimeMillis();
+        var a = new Pagamento("E2E-1", consultar(50));
+        var b = new Pagamento("E2E-2", consultar(3_000));
+        long gasto = System.currentTimeMillis() - t0;
+        System.out.println(a.e2e() + " vop=" + a.vop());
+        System.out.println(b.e2e() + " vop=" + b.vop());
+        var rapido = gasto < 1_200;
+        System.out.println("menos de 1,2 s: " + rapido);
+    }
+}
+```
+
+```output
+E2E-1 vop=BATE
+E2E-2 vop=INDISPONIVEL
+menos de 1,2 s: true
+```
+
+```notes
+8 = "O vop gravado no record é a prova do que o cliente viu."
+15 = "Timeout curto: a VoP gasta o orçamento do usuário, não o dos 10 s."
+16 = "Indisponível é resultado, não erro. Sem cache: o titular muda, e um resultado velho é pior que nenhum."
+```
+
+## incidente-madrugada.log
+
+{{quiz:c3-incident-1}}
+
+# Incidente com relógio regulatório
+
+- Notificação inicial da DORA: 4 h depois de classificar e no máximo 24 h depois de detectar, o que vencer primeiro.
+- Primeira hora: declaro, nomeio um incident commander, mitigo antes de investigar e classifico em paralelo.
+- Terceirizar não terceiriza a responsabilidade: a queda da nuvem continua sendo risco meu.
+
+## ideia.md
+
+```md
+# O relógio da DORA
+- **DORA** (Digital Operational Resilience Act, Lei de Resiliência Operacional Digital) vale para bancos e instituições de pagamento. Incidente de **TIC** (Tecnologia da Informação e Comunicação) maior vai ao supervisor, com prazo.
+- Inicial: **4 h** depois de classificar, no máximo **24 h** depois de detectar. Vale o que vencer **primeiro**.
+- Intermediário: até **72 h** da inicial. Final: até **1 mês** do último intermediário.
+- Primeira hora: declare, nomeie um incident commander, mitigue antes de investigar e classifique em paralelo.
+- Terceirizar não terceiriza a responsabilidade: a nuvem que cai é risco seu. Peça registro, contrato com saída e continuidade testada.
+```
+
+```notes
+5 = "Os critérios de classificação ficam escritos antes, no runbook, com quem decide e quem notifica."
+```
+
+```panel
+kind = "flow"
+title = "Os prazos"
+steps = [
+  "detectado",
+  "classificado como maior",
+  "inicial",
+  "intermediário",
+  "final",
+]
+```
+
+## Regulacao.java
+
+```java
+import java.time.*;
+import java.time.format.DateTimeFormatter;
+
+public class Regulacao {
+    // DORA: 4 h da classificação, até 24 h da detecção
+    static ZonedDateTime prazoInicial(
+            ZonedDateTime detectado,
+            ZonedDateTime classificado) {
+        var porClassificacao = classificado.plusHours(4);
+        var porDeteccao = detectado.plusHours(24);
+        return porClassificacao.isBefore(porDeteccao)
+            ? porClassificacao : porDeteccao;
+    }
+
+    public static void main(String[] args) {
+        var lisboa = ZoneId.of("Europe/Lisbon");
+        var f = DateTimeFormatter
+            .ofPattern("dd/MM HH:mm");
+        var det = ZonedDateTime.of(
+            2026, 10, 29, 2, 10, 0, 0, lisboa);
+        System.out.println("detectado " + det.format(f));
+        for (int horas : new int[] {2, 21}) {
+            var cls = det.plusHours(horas);
+            var fim = prazoInicial(det, cls);
+            System.out.println("classificado "
+                + cls.format(f) + " -> avisar até "
+                + fim.format(f));
+        }
+    }
+}
+```
+
+```output
+detectado 29/10 02:10
+classificado 29/10 04:10 -> avisar até 29/10 08:10
+classificado 29/10 23:10 -> avisar até 30/10 02:10
+```
+
+```notes
+6 = "ZonedDateTime conta horas reais. Com LocalDateTime, uma troca de horário no meio do incidente erra o prazo em 1 h."
+```
+
+## incidente-nuvem.log
+
+{{quiz:c4-incident-1}}
+
+# Mais fundo: o que o entrevistador cava
+
+- Com a PSD3 e o PSR, o prestador responde pela fraude de personificação: controle técnico passa a ter peso financeiro.
+- ISO 20022 em Java: valido contra o XSD e converto para o domínio na fronteira, sem perder o EndToEndId.
+- Campo hospedado não zera o escopo PCI: a página que carrega o campo ainda pede controle de scripts.
+
+## ticket-golpe.txt
+
+{{quiz:c5-incident-1}}
+
+## Iso20022.java
+
+```java
+import java.io.StringReader;
+import javax.xml.XMLConstants;
+import javax.xml.parsers.DocumentBuilderFactory;
+import javax.xml.transform.stream.StreamSource;
+import javax.xml.validation.SchemaFactory;
+import javax.xml.xpath.XPathFactory;
+import org.xml.sax.InputSource;
+
+public class Iso20022 {
+    static final String XSD = """
+        <schema xmlns="http://www.w3.org/2001/XMLSchema">
+          <element name="pacs"><complexType><sequence>
+            <element name="EndToEndId" type="string"/>
+            <element name="Amt" type="decimal"/>
+            <element name="CdtrIBAN" type="string"/>
+          </sequence></complexType></element>
+        </schema>""";
+
+    record Recebida(
+        String e2e, String valor, String iban) {}
+
+    static Recebida ler(String xml) throws Exception {
+        var sf = SchemaFactory.newInstance(
+            XMLConstants.W3C_XML_SCHEMA_NS_URI);
+        var schema = sf.newSchema(src(XSD));
+        schema.newValidator().validate(src(xml));
+        var in = new InputSource(new StringReader(xml));
+        var doc = DocumentBuilderFactory.newInstance()
+            .newDocumentBuilder().parse(in);
+        var xp = XPathFactory.newInstance().newXPath();
+        return new Recebida(
+            xp.evaluate("/pacs/EndToEndId", doc),
+            xp.evaluate("/pacs/Amt", doc),
+            xp.evaluate("/pacs/CdtrIBAN", doc));
+    }
+
+    static StreamSource src(String s) {
+        return new StreamSource(new StringReader(s));
+    }
+
+    public static void main(String[] args)
+            throws Exception {
+        var ok = "<pacs><EndToEndId>E2E-9</EndToEndId>"
+            + "<Amt>8000.00</Amt>"
+            + "<CdtrIBAN>PT50000201231234567890154"
+            + "</CdtrIBAN></pacs>";
+        var sem = "<pacs><Amt>8000.00</Amt></pacs>";
+        System.out.println(ler(ok));
+        try {
+            ler(sem);
+        } catch (org.xml.sax.SAXException e) {
+            var msg = e.getMessage().split(":")[0];
+            System.out.println("rejeitada: " + msg);
+        }
+    }
+}
+```
+
+```output
+Recebida[e2e=E2E-9, valor=8000.00, iban=PT50000201231234567890154]
+rejeitada: cvc-complex-type.2.4.a
+```
+
+```notes
+10 = "Em produção, classes geradas do XSD (XML Schema Definition, Definição de Esquema XML) oficial, com JAXB (Jakarta XML Binding) ou Prowide."
+31 = "O tipo gerado não sai da fronteira: o resto do serviço vê o seu record."
+```
+
+## pci-v4.md
+
+```md
+# O escopo PCI não zera
+- Com campos hospedados, você cai no **SAQ A** (Self-Assessment Questionnaire A, Questionário de Autoavaliação A), o mais leve. Mas o escopo nunca zera.
+- A página que carrega o campo pode ser adulterada por script (skimming): a integridade dos scripts dela continua obrigatória.
+```
+
+```panel
+kind = "list"
+title = "O que puxa o escopo de volta"
+items = [
+  "Um proxy que lê o corpo da requisição.",
+  "Log no gateway.",
+  "PAN numa fila.",
+]
+```

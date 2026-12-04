@@ -1,0 +1,115 @@
+id = "transactions-acid"
+atlas_id = "transacoes-acid"
+order = 2
+atlas_page = "modulos/mais-bancos/transacoes.html"
+techniques = ["atomic-update", "optimistic-lock", "serializable-retry"]
+
+[npc_look]
+skin = "#c48a60"
+hair = "#2a1d16"
+shirt = "#5a2e2a"
+pants = "#221c18"
+beard = true
+beard_color = "#2a1d16"
+hair_style = "bald"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "WalAtomicidade.java"
+role = "example"
+lang = "java"
+command = "java WalAtomicidade.java"
+
+[[chapters.files]]
+name = "incidente-autocommit.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "DoisDepositos.java"
+role = "example"
+lang = "java"
+command = "java DoisDepositos.java"
+
+[[chapters.files]]
+name = "armadilha.sql"
+role = "trap"
+lang = "sql"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-saque-duplo.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters.files]]
+name = "Saques.java"
+role = "example"
+lang = "java"
+command = "java Saques.java"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-rollback-only.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c4-trap-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "incidente-reserva-dupla.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "Retentativa.java"
+role = "example"
+lang = "java"
+command = "java Retentativa.java"
+
+[[chapters.files]]
+name = "banco-segurado.md"
+role = "idea"
+lang = "md"

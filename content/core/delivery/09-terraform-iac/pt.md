@@ -1,0 +1,323 @@
++++
+title = "Terraform e infraestrutura como código"
+npc = "Seu Nanquim"
+hello = [
+  "Aqui nada se ergue sem planta, e nada se demole sem eu ver o risco.",
+  "Antes de cada obra, comparo a planta com o que já está de pé no pátio.",
+]
+after = "Leia a planta inteira. Um -/+ num banco é uma demolição."
+
+[techniques.read-the-plan]
+name = "Ler o -/+ do plan"
+desc = "Revise o plan, não só o diff do HCL, e bloqueie no pipeline qualquer destroy em produção sem aprovação."
+
+[techniques.moved-block]
+name = "Bloco moved"
+desc = "Renomeou recurso ou módulo? moved { from, to } muda só o endereço no state, sem destruir nada na nuvem."
+
+[techniques.state-lock]
+name = "State remoto com trava"
+desc = "State num backend compartilhado, criptografado e com lock, para dois applies não apagarem o trabalho um do outro."
++++
+
+# Planta, caderno e terreno: state e plan
+
+- Declaro o que quero; o Terraform compara código, state e nuvem real e calcula só o que falta.
+- O state liga endereço a identificador real. No plan: + cria, ~ altera, -/+ recria, - destrói.
+- Drift é a nuvem diferente do código. O plan agendado detecta, e a causa é escrita na console.
+
+## ideia.md
+
+```md
+# A lista, o caderno e a conta
+- O código é a **lista**, o state é o **caderno** do que já existe, o plan é a **conta** do que falta.
+- Você declara o que quer em **HCL** (HashiCorp Configuration Language, Linguagem de Configuração da HashiCorp). Cada recurso vem de um provider, como o da **AWS** (Amazon Web Services, Serviços Web da Amazon).
+- O **state** liga o endereço ao identificador real, com os atributos: `aws_db_instance.pagamentos` → `db-ABC123`.
+- O fluxo: refresh (a nuvem atualiza o state), diff, plan, apply, state gravado.
+- No plan: **+** cria, **~** altera no lugar, **-/+** destrói e recria, **-** destrói.
+```
+
+```notes
+4 = "O state guarda atributos, inclusive senhas: por isso ele é sensível."
+5 = "Um grafo de dependências decide a ordem e o que roda em paralelo."
+```
+
+```panel
+kind = "flow"
+title = "Um plan, passo a passo"
+steps = [
+  "código HCL",
+  "refresh",
+  "diff",
+  "plan",
+  "apply",
+]
+```
+
+## Plan.java
+
+```java
+import java.util.*;
+
+public class Plan {
+    // atributos que não mudam no lugar (ForceNew)
+    static Set<String> FORCE_NEW =
+        Set.of("availability_zone", "bucket");
+
+    // compara o state (tem) com o código (quer)
+    static String acao(Map<String, String> tem,
+                       Map<String, String> quer) {
+        if (tem == null) return "+   criar";
+        if (quer == null) return "-   destruir";
+        String acao = "    nada a fazer";
+        for (var e : quer.entrySet()) {
+            if (e.getValue().equals(tem.get(e.getKey())))
+                continue;
+            if (FORCE_NEW.contains(e.getKey()))
+                return "-/+ recriar (" + e.getKey() + ")";
+            acao = "~   alterar " + e.getKey();
+        }
+        return acao;
+    }
+
+    static Map<String, String> db(String cls, String az) {
+        return new TreeMap<>(Map.of("instance_class",
+            cls, "availability_zone", az));
+    }
+
+    static void caso(String nome,
+                     Map<String, String> tem,
+                     Map<String, String> quer) {
+        System.out.printf("%-14s %s%n",
+            nome, acao(tem, quer));
+    }
+
+    public static void main(String[] args) {
+        var st = db("db.t3.medium", "eu-west-1a");
+        caso("igual:", st,
+            db("db.t3.medium", "eu-west-1a"));
+        caso("classe maior:", st,
+            db("db.r6g.large", "eu-west-1a"));
+        caso("outra zona:", st,
+            db("db.t3.medium", "eu-west-1b"));
+        // renomeado no código, sem bloco moved:
+        caso("nome antigo:", st, null);
+        caso("nome novo:", null, st);
+    }
+}
+```
+
+```output
+igual:             nada a fazer
+classe maior:  ~   alterar instance_class
+outra zona:    -/+ recriar (availability_zone)
+nome antigo:   -   destruir
+nome novo:     +   criar
+```
+
+```notes
+5 = "Atributo que não muda num recurso existente, como a zona de um banco. O provider marca \"forces replacement\"."
+42 = "Mesma mudança de código, efeito oposto ao da classe: um banco novo nasce vazio."
+45 = "Renomear no código vira destruir o antigo e criar o novo. O capítulo 2 conserta isto."
+```
+
+```panel
+kind = "table"
+title = "Os símbolos num banco"
+caption = "Um -/+ aparece como 1 to add e 1 to destroy, com 0 to change."
+header = ["Símbolo", "Efeito", "Risco"]
+rows = [
+  ["+", "cria", "banco novo, vazio"],
+  ["~", "altera no lugar", "baixo: os dados ficam"],
+  ["-/+", "destrói e recria", "perde os dados"],
+  ["-", "destrói", "perde os dados"],
+]
+```
+
+## incidente-drift.log
+
+{{quiz:c1-incident-1}}
+
+# O que demole sem avisar: renomear e proteger
+
+- Endereço novo é recurso novo: renomear um recurso ou módulo vira destruir o antigo e criar o novo.
+- O bloco moved diz "é o mesmo recurso" e mexe só no state. Depois dele, o plan do banco mostra zero mudanças.
+- Recurso com dados tem camadas: prevent_destroy, deletion_protection, regra no pipeline e revisor que lê o plan.
+
+## ideia.md
+
+```md
+# O endereço é a identidade
+- O endereço é `[module.nome.]tipo.nome`. O nome na nuvem, como o identifier do banco, não é endereço.
+- Endereço novo é recurso novo: renomear vira destruir e criar.
+- O bloco **moved** diz "é o mesmo recurso" e mexe só no state. Vai no código, revisado no **PR** (Pull Request, Pedido de Mesclagem) e aplicado em cada ambiente.
+- Recurso com dados tem camadas de proteção: `prevent_destroy`, `deletion_protection`, regra no pipeline e quem lê o plan.
+```
+
+```notes
+4 = "Depois do moved, se o plan ainda mostra -/+, algum atributo ForceNew também mudou."
+5 = "O prevent_destroy faz o plan falhar. O deletion_protection é da AWS e barra até quem apaga pela console."
+```
+
+```panel
+kind = "text"
+title = "O bloco moved"
+caption = "Depois dele, o plan do banco mostra zero mudanças."
+lines = [
+  "`from = module.pagamentos.aws_db_instance.this`",
+  "`to   = module.payments.aws_db_instance.this`",
+]
+```
+
+## plan-rename.txt
+
+{{quiz:c2-incident-1}}
+
+## armadilha.java
+
+{{quiz:c2-trap-1}}
+
+# Em time: um caderno, uma caneta
+
+- O state fica num backend remoto com criptografia, versionamento e trava, nunca no laptop nem no Git.
+- Sem trava, dois applies partem do mesmo state e a última escrita vence: o recurso do outro fica órfão. O import traz o objeto de volta ao state.
+- Mudança em time: PR com plan comentado, apply pelo pipeline com credencial curta. Segredo fora do código.
+
+## ideia.md
+
+```md
+# Um caderno, uma caneta
+- O state fica num **backend remoto**: **S3** (Simple Storage Service, Serviço de Armazenamento Simples), com `encrypt`, versionamento e trava. Nunca no laptop nem no Git.
+- A trava é o `use_lockfile` (Terraform 1.10+). Sem ela, a última escrita vence.
+- O fluxo: PR, fmt e validate, plan comentado, merge, apply pelo pipeline.
+- O pipeline usa credencial curta via **OIDC** (OpenID Connect, Conexão OpenID), sem chave permanente de prod.
+- Segredo não vai no código nem no tfvars: o serviço gera e guarda, e a aplicação lê na subida.
+```
+
+```notes
+3 = "O arquivo .tflock é gravado com escrita condicional: só um consegue criá-lo."
+4 = "tflint, Checkov e Trivy pegam configuração insegura antes do plan."
+```
+
+```panel
+kind = "flow"
+title = "Mudança em time"
+caption = "Ninguém precisa de credencial permanente de prod na própria máquina."
+steps = [
+  "PR",
+  "fmt + validate",
+  "plan",
+  "revisão",
+  "merge",
+  "apply",
+]
+```
+
+## Trava.java
+
+```java
+import java.util.*;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+public class Trava {
+    record State(int v, List<String> itens) {}
+    static State state;
+    static List<String> nuvem;
+    static AtomicBoolean trava = new AtomicBoolean();
+
+    static void zera() {
+        state = new State(1, List.of("db", "api"));
+        nuvem = new ArrayList<>(state.itens());
+        trava.set(false);
+    }
+
+    // apply: cria na nuvem e grava um state novo
+    static void apply(State lido, String novo) {
+        nuvem.add(novo);
+        var itens = new ArrayList<>(lido.itens());
+        itens.add(novo);
+        state = new State(lido.v() + 1, itens);
+    }
+
+    static void mostra(String t) {
+        var orfaos = new ArrayList<>(nuvem);
+        orfaos.removeAll(state.itens());
+        System.out.println(t + state.itens()
+            + " órfãos: " + orfaos);
+    }
+
+    public static void main(String[] args) {
+        zera(); // sem trava: os dois leem a v1
+        var ana = state;
+        var bruno = state;
+        apply(ana, "fila");
+        apply(bruno, "bucket"); // grava por cima
+        mostra("sem trava: ");
+
+        zera(); // com trava: Ana pega primeiro
+        trava.compareAndSet(false, true);
+        ana = state;
+        if (!trava.compareAndSet(false, true))
+            System.out.println(
+                "Bruno: Error acquiring the state lock");
+        apply(ana, "fila");
+        trava.set(false); // Ana soltou
+        trava.compareAndSet(false, true);
+        apply(state, "bucket"); // relê a v2
+        mostra("com trava: ");
+    }
+}
+```
+
+```output
+sem trava: [db, api, bucket] órfãos: [fila]
+Bruno: Error acquiring the state lock
+com trava: [db, api, fila, bucket] órfãos: []
+```
+
+```notes
+26 = "Órfão: existe na nuvem e não no state. O refresh só atualiza o que o state conhece; o bloco import liga endereço a ID real."
+36 = "A última escrita vence: lost update, como duas transações sem @Version no JPA (Java Persistence API, API de Persistência Java)."
+42 = "O Terraform também não enfileira: falha, e quem rodou roda de novo, já com o state novo."
+```
+
+## incidente-orfao.log
+
+{{quiz:c3-incident-1}}
+
+# Mais fundo: o que o entrevistador cava
+
+- Recurso com estado muda por migração planejada: réplica na zona nova, sincronizar, trocar numa janela e remover o antigo por último.
+- Dez serviços e três ambientes: módulos versionados, uma raiz e um state por ambiente e por camada.
+- O moved é o caminho de time; o state mv é conserto pontual, à mão.
+
+## plan-zona.txt
+
+{{quiz:c4-incident-1}}
+
+## estrutura.md
+
+```md
+# Dez serviços, três ambientes
+- **Módulo**: pacote com variáveis e outputs, versionado como biblioteca. Ex.: serviço, fila, alarmes e role de **IAM** (Identity and Access Management, Gerenciamento de Identidade e Acesso).
+- Uma **raiz** por ambiente e por camada (rede, dados, cada serviço), cada uma com seu state. As diferenças vão em variáveis.
+- State pequeno: plan rápido e raio de impacto pequeno.
+- Pastas em vez de workspaces, quando os ambientes diferem muito.
+- **CDK** (Cloud Development Kit, Kit de Desenvolvimento de Nuvem) e Pulumi: infra em linguagem de programação, Java inclusive. Mais poder de abstração; mais fácil escrever algo difícil de revisar.
+```
+
+```notes
+3 = "Terraform para cluster, rede, bancos e IAM. Os manifests dos serviços ficam com Helm e GitOps, fora do state."
+5 = "Workspaces dividem o mesmo código, com states separados: servem a ambientes quase iguais. Se prod difere muito, pastas com raízes próprias mostram a diferença no PR."
+```
+
+```panel
+kind = "table"
+title = "moved × state mv"
+header = ["", "moved", "state mv"]
+rows = [
+  ["onde fica", "no código, revisado no PR", "comando à mão"],
+  ["quando age", "no próximo plan, em cada ambiente", "na hora, só no state em que rodou"],
+  ["bom para", "fluxo de time e pipeline", "conserto pontual"],
+]
+```

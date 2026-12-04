@@ -1,0 +1,87 @@
+id = "fin-idempotency"
+atlas_id = "fin-idempotencia"
+order = 3
+atlas_page = "modulos/fintech/idempotencia.html"
+techniques = ["idempotency-key", "dedupe-by-event-id", "state-machine"]
+
+[npc_look]
+skin = "#f0c9a0"
+hair = "#1b1b1b"
+shirt = "#d14b4b"
+pants = "#2a2a35"
+hat = "#222"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Idempotencia.java"
+role = "example"
+lang = "java"
+command = "java Idempotencia.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c1-trap-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-timeout.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters.files]]
+name = "QuedaNoMeio.java"
+role = "example"
+lang = "java"
+command = "java QuedaNoMeio.java"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Pagamento.java"
+role = "example"
+lang = "java"
+command = "java Pagamento.java"
+
+[[chapters.files]]
+name = "incidente-webhook.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+extra = true
+
+[[chapters.files]]
+name = "incidente-cobranca-dupla.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"

@@ -1,0 +1,140 @@
+id = "sd-payments"
+atlas_id = "sd-pagamentos"
+order = 5
+atlas_page = "modulos/system-design/pagamentos.html"
+techniques = ["psp-outside-transaction", "psp-quota-for-auth", "webhook-inbox"]
+
+[npc_look]
+skin = "#7a4d35"
+hair = "#d8d4cc"
+shirt = "#22253a"
+pants = "#22253a"
+glasses = true
+glasses_color = "#ffd23a"
+bun = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "CapacidadePsp.java"
+role = "example"
+lang = "java"
+command = "java CapacidadePsp.java"
+
+[[chapters.files]]
+name = "incidente-blackfriday.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-retry.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters.files]]
+name = "ChaveNoPsp.java"
+role = "example"
+lang = "java"
+command = "java ChaveNoPsp.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "Desfecho.java"
+role = "example"
+lang = "java"
+command = "java Desfecho.java"
+
+[[chapters.files]]
+name = "incidente-pool.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-conciliacao.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "Recuperacao.java"
+role = "example"
+lang = "java"
+command = "java Recuperacao.java"
+
+[[chapters]]
+index = 5
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-carteira.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters]]
+index = 6
+extra = true
+
+[[chapters.files]]
+name = "incidente-dia1.log"
+role = "incident"
+lang = "log"
+slot = "c6-incident-1"
+
+[[chapters.files]]
+name = "indice-parcial.sql"
+role = "example"
+lang = "sql"
+
+[[chapters.files]]
+name = "particionar.md"
+role = "idea"
+lang = "md"

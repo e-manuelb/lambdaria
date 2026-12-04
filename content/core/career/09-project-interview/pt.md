@@ -1,0 +1,450 @@
++++
+title = "Projeto: carga, resiliência e a história"
+npc = "Ruth Abernathy"
+hello = [
+  "Quinto andar. Nesta sala o seu projeto vira uma história.",
+  "Eu vou perguntar \"how did you measure that?\". Tenha a resposta pronta.",
+]
+after = "Números medidos, uma coisa que quebrou, uma mudança que você fez. Até a próxima fase."
+
+[techniques.open-model-load]
+name = "Carga em modelo aberto"
+desc = "O constant-arrival-rate do k6 mantém a taxa quando o sistema fica lento; VUs fixos com sleep mandam menos e escondem o problema."
+
+[techniques.one-change-per-run]
+name = "Uma mudança por rodada"
+desc = "Entre medições mude uma coisa só, mantenha a taxa e a máquina, anote e repita."
+
+[techniques.name-lab-shortcuts]
+name = "Dizer os atalhos do lab"
+desc = "Separe desenho de atalho: outbox e probes ficam; um broker vira três, com fator 3 e min.insync.replicas 2."
++++
+
+# Um teste de carga honesto
+
+- O modelo aberto (constant-arrival-rate) mantém a taxa quando o sistema fica lento; VUs fixos mandam menos justo aí.
+- Média e mediana escondem a cauda. Threshold de p99 e de erro faz o k6 sair com 99: um portão de CI.
+- dropped_iterations acima de 0 anula a rodada: falhou o gerador, não o serviço.
+- Capacidade: a taxa em que o p99 passa do alvo. Uma mudança por rodada, mesma taxa e máquina.
+
+## ideia.md
+
+```md
+# Meça com honestidade
+**Modelo aberto**: o `constant-arrival-rate` do k6 segue mandando quando o sistema fica lento. **Fechado**: **VUs** (Virtual Users, Usuários Virtuais) fixos esperam cada resposta, e a carga cai.
+Julgue pelo **p99**, não pela média: a média esconde a cauda.
+Os **thresholds** de p99 e de erro fazem o k6 sair com **99**: o portão de **CI** (Continuous Integration, Integração Contínua).
+`dropped_iterations` acima de 0: o gerador ficou sem VUs. Descarte a rodada.
+**Capacidade** = suba a taxa até o p99 passar do alvo.
+```
+
+```notes
+2 = "O nome do erro do modelo fechado é coordinated omission: o gerador espera o sistema e deixa de medir a espera."
+3 = "Uma tela que faz 50 chamadas cai no p99 de alguma em 1 − 0,99^50 ≈ 39% das vezes: a cauda vira a regra."
+6 = "Mude uma variável por rodada, na mesma taxa e máquina; mudou duas, não dá para saber qual ajudou."
+```
+
+```panel
+kind = "bars"
+title = "Saída real do k6 2.3.0, servidor falso"
+caption = "2 em cada 100 levaram 600 ms; só o p99 viu."
+unit = "ms"
+items = [
+  { label = "p50", value = 6.29, color = "ok", text = "6,29 ms" },
+  { label = "p95", value = 8.25, color = "ok", text = "8,25 ms" },
+  { label = "p99", value = 601.33, color = "erro", text = "601,33 ms" },
+]
+```
+
+## OpenVsClosed.java
+
+```java
+import java.util.Locale;
+
+public class OpenVsClosed {
+    public static void main(String[] args) {
+        int vus = 100;        // closed: fixed VUs
+        double sleep = 1.0;   // seconds between requests
+        int rate = 100;       // open: arrivals per second
+        for (double lat : new double[] {0.005, 0.5, 2.0}) {
+            // a VU waits for its answer, then sleeps
+            double closed = vus / (lat + sleep);
+            System.out.printf(Locale.ROOT,
+                "latency %4.0f ms: closed %5.1f/s,"
+                    + " open %d/s%n",
+                lat * 1000, closed, rate);
+        }
+        System.out.println("slower system, less load:"
+            + " the closed test looks fine");
+    }
+}
+```
+
+```output
+latency    5 ms: closed  99.5/s, open 100/s
+latency  500 ms: closed  66.7/s, open 100/s
+latency 2000 ms: closed  33.3/s, open 100/s
+slower system, less load: the closed test looks fine
+```
+
+```notes
+10 = "O ciclo é latência + sleep. É a fórmula que você completa no quiz."
+```
+
+## incidente-k6.log
+
+{{quiz:c1-incident-1}}
+
+## armadilha.java
+
+{{quiz:c1-trap-1}}
+
+# A conta do pool: lei de Little vezes pods
+
+- Conexões ocupadas = taxa × tempo segurando (Little): 200 req/s × 20 ms = 4.
+- Pool × maxReplicas do HPA, mais outros clientes, precisa caber no max_connections, senão o PostgreSQL recusa todos ("too many clients already").
+- Mais pods dividem a carga: pool por pod não cresce. Pool esgotado? Encurte o tempo com a conexão primeiro.
+- No limite: pool menor, maxReplicas menor ou PgBouncer.
+
+## ideia.md
+
+```md
+# Little para o pool, soma entre pods
+**Little**: conexões ocupadas = taxa × tempo com a conexão.
+Cada pod abre o próprio pool: o banco vê **pool × pods**, até o máximo do **HPA** (Horizontal Pod Autoscaler, Escalonador Horizontal de Pods).
+Mais pods dividem a carga: nada de pool maior por pod.
+Tempo longo com a conexão esgota o pool: conserte por aí primeiro.
+```
+
+```notes
+2 = "Little dá a média; picos curtos pedem folga, por isso alertar acima de ~50% de uso do pool."
+```
+
+```panel
+kind = "table"
+title = "Padrões que você herda"
+header = ["Peça", "Padrão"]
+rows = [
+  ["HikariCP", "`maximumPoolSize` 10, `connectionTimeout` 30 s"],
+  ["PostgreSQL", "`max_connections` 100 (confira com `SHOW max_connections`)"],
+]
+```
+
+## PoolMath.java
+
+```java
+public class PoolMath {
+    static final int OTHERS = 15, MAX_CONN = 100;
+
+    static void run(String name, double ms, int hpaMax) {
+        int rps = 200, pool = 10, pods = 2;
+        double busy = rps * ms / 1000;      // Little
+        int peak = hpaMax * pool + OTHERS; // sum
+        System.out.printf("%s busy %2.0f of %d (%3.0f%%),"
+            + " peak %3d/%d %s%n", name, busy,
+            pods * pool, 100 * busy / (pods * pool),
+            peak, MAX_CONN,
+            peak <= MAX_CONN ? "OK" : "OVER");
+    }
+
+    public static void main(String[] args) {
+        run("A  20 ms, HPA 4: ", 20, 4);
+        run("B  20 ms, HPA 12:", 20, 12);
+        run("C 150 ms, HPA 4: ", 150, 4);
+    }
+}
+```
+
+```output
+A  20 ms, HPA 4:  busy  4 of 20 ( 20%), peak  55/100 OK
+B  20 ms, HPA 12: busy  4 of 20 ( 20%), peak 135/100 OVER
+C 150 ms, HPA 4:  busy 30 of 20 (150%), peak  55/100 OK
+```
+
+```notes
+7 = "Cada pod abre o pool inteiro: 12 pods × 10 + 15 outros = 135 > 100."
+18 = "Com 150 ms com a conexão: 30 ocupadas contra 20 do pool, e o Hikari enfileira. Uma chamada HTTP dentro da transação faz isso (cap. 3)."
+```
+
+## incidente-campanha.log
+
+{{quiz:c2-incident-1}}
+
+# Quando o provedor fica lento
+
+- Chamada externa dentro da transação segura uma conexão: um PSP lento esgota o pool de todos os endpoints.
+- 3 tentativas de 1 s passam de 3 s, acima de um p99 de 500 ms: tire o PSP do POST (outbox + consumidor, alerta no lag).
+- Retry só para timeout e 5xx, com a SUA chave de idempotência (o id da cobrança), backoff e jitter.
+- Retry multiplica a carga; o circuit breaker abre por falhas e lentidão e responde na hora.
+
+## incidente-checkout.log
+
+{{quiz:c3-incident-1}}
+
+## ideia.md
+
+```md
+# Um PSP lento, passo a passo
+**PSP** (Payment Service Provider, Provedor de Serviços de Pagamento): a conta do orçamento vem primeiro. Retries no caminho síncrono estouram o p99.
+Tire do caminho síncrono: outbox mais consumidor, e alerte no consumer lag.
+Repita só o transitório (timeout, 5xx), com a chave de idempotência no PSP, backoff e jitter. Timeouts: veja o capítulo de prazos do porto.
+**Circuit breaker**: abre por falhas e por lentidão, sem contar 4xx.
+```
+
+```notes
+4 = "No RestTemplate: timeout → ResourceAccessException, 5xx → HttpServerErrorException, 4xx → HttpClientErrorException."
+5 = "Se precisar ser síncrono: uma tentativa curta e quase nenhum retry."
+```
+
+```panel
+kind = "bars"
+title = "Pior caso no caminho síncrono"
+caption = "3,6 s contra um alvo de p99 de 500 ms."
+unit = "ms"
+stacked = true
+items = [
+  { label = "tentativa 1", value = 1000.0, color = "erro", text = "1 s" },
+  { label = "espera", value = 200.0, color = "tipo", text = "200 ms" },
+  { label = "tentativa 2", value = 1000.0, color = "erro", text = "1 s" },
+  { label = "espera", value = 400.0, color = "tipo", text = "400 ms" },
+  { label = "tentativa 3", value = 1000.0, color = "erro", text = "1 s" },
+]
+```
+
+## PspResilient.java
+
+```java
+import io.github.resilience4j.circuitbreaker.*;
+import io.github.resilience4j.retry.*;
+import java.time.Duration;
+import java.util.concurrent.TimeoutException;
+
+public class PspResilient {
+    static int calls = 0, refused = 0;
+
+    static String psp() throws TimeoutException {
+        calls++;                  // always times out
+        throw new TimeoutException("PSP timeout");
+    }
+
+    static Retry retry() {
+        return Retry.of("psp", RetryConfig.custom()
+            .maxAttempts(3)
+            .waitDuration(Duration.ofMillis(10))
+            .retryExceptions(TimeoutException.class)
+            .build());
+    }
+
+    public static void main(String[] args) {
+        var retry = retry();
+        for (int i = 0; i < 20; i++) {
+            try { retry.executeCheckedSupplier(
+                PspResilient::psp); }
+            catch (Throwable e) { }
+        }
+        System.out.println("retry only: PSP got " + calls
+            + " calls for 20 orders");
+
+        calls = 0;
+        var cb = CircuitBreaker.of("psp",
+            CircuitBreakerConfig.custom()
+                .slidingWindowType(CircuitBreakerConfig
+                    .SlidingWindowType.COUNT_BASED)
+                .slidingWindowSize(10)
+                .minimumNumberOfCalls(10)
+                .failureRateThreshold(50)
+                .waitDurationInOpenState(
+                    Duration.ofSeconds(10))
+                .build());
+        var guarded = CircuitBreaker
+            .decorateCheckedSupplier(
+                cb, PspResilient::psp);
+        // retry outside: each attempt hits the circuit
+        var both = Retry.decorateCheckedSupplier(
+            retry(), guarded);
+        for (int i = 0; i < 20; i++) {
+            try { both.get(); }
+            catch (CallNotPermittedException e) {
+                refused++;
+            }
+            catch (Throwable e) { }
+        }
+        System.out.println("retry + circuit: PSP got "
+            + calls + " calls, " + refused
+            + " orders refused instantly, "
+            + cb.getState());
+    }
+}
+```
+
+```output
+retry only: PSP got 60 calls for 20 orders
+retry + circuit: PSP got 10 calls, 17 orders refused instantly, OPEN
+```
+
+```notes
+18 = "Só o transitório. Circuito aberto (CallNotPermittedException) não é repetido. Em produção, ligue o jitter; o demo não liga para a saída ser determinística."
+47 = "Retry por fora: cada tentativa conta na janela do circuito."
+59 = "OPEN responde em microssegundos: o PSP respira."
+```
+
+# Um pod morre sob carga
+
+- No delete, o SIGTERM e a saída dos endpoints do Service começam juntos: app que fecha na hora leva connection refused.
+- Correção: preStop com sleep e depois shutdown gracioso; o terminationGracePeriodSeconds cobre os dois, senão o SIGKILL corta no meio.
+- Prove: tipo de erro (refused/reset ou 5xx), horário colado ao delete, log do shutdown. Uma mudança, mesma taxa, repita.
+- Morte forçada derruba o que está em andamento de qualquer jeito: retry idempotente é a base, o shutdown é otimização.
+
+## ideia.md
+
+```md
+# A corrida do desligamento
+No delete, o **SIGTERM** (Signal Terminate, Sinal de Término) e a atualização dos endpoints começam juntos: o pod pode fechar antes de o tráfego parar.
+O `preStop` com um `sleep` de alguns segundos: o pod segue atendendo enquanto sai dos endpoints.
+O `terminationGracePeriodSeconds` precisa cobrir o sleep mais o desligamento do Spring, ou o **SIGKILL** (Signal Kill, Sinal de Encerramento) corta.
+Primeiro a evidência (tipo de erro, horário, log), depois uma mudança, repetida.
+```
+
+```notes
+3 = "Imagem distroless não tem o binário `sleep`. O Kubernetes 1.30+ tem `lifecycle.preStop.sleep` nativo; confira a sua versão."
+```
+
+```panel
+kind = "flow"
+title = "delete pod"
+caption = "Fechar a loja: tira a placa, espera quem está na porta, depois tranca."
+steps = [
+  "delete pod",
+  ["preStop: sleep 5 s", "continua atendendo"],
+  ["endpoints atualizados", "o kube-proxy para de mandar"],
+  ["SIGTERM", "o Spring termina o que está em andamento"],
+  ["SIGKILL", "só se passar do grace period"],
+]
+```
+
+## incidente-delete.log
+
+{{quiz:c4-incident-1}}
+
+## InFlight.java
+
+```java
+public class InFlight {
+    static void deadline(int preStop, int drain,
+                         int grace) {
+        boolean ok = preStop + drain <= grace;
+        System.out.println("preStop " + preStop
+            + " + drain " + drain + " vs grace " + grace
+            + ": " + (ok ? "OK" : "SIGKILL mid-flight"));
+    }
+
+    public static void main(String[] args) {
+        double rps = 100, latencyS = 0.05;
+        int pods = 2;
+        // Little again: requests in flight on one pod
+        double inFlight = rps * latencyS / pods;
+        System.out.println("in flight on the dead pod: "
+            + inFlight + " -> ~2 to 3 errors");
+        deadline(5, 20, 30);
+        deadline(10, 30, 30);
+    }
+}
+```
+
+```output
+in flight on the dead pod: 2.5 -> ~2 to 3 errors
+preStop 5 + drain 20 vs grace 30: OK
+preStop 10 + drain 30 vs grace 30: SIGKILL mid-flight
+```
+
+```notes
+14 = "Antes de consertar, explique o número que o k6 contou."
+```
+
+# A história de dois minutos
+
+- Diga que é projeto pessoal ("I built this to close a gap"), nunca produção.
+- Result: números medidos com o como, o que quebrou, o que mudou. Nunca diga número que não mediu.
+- O desenho fica (outbox, idempotência, probes); o atalho sai (1 broker vira 3 com min.insync.replicas 2).
+- ADR sem consequência ruim = decisão não pensada.
+
+## ideia.md
+
+```md
+# O esqueleto STAR do projeto
+**S**: um pequeno sistema de cobrança, feito para fechar lacunas. **STAR** (Situation, Task, Action, Result: Situação, Tarefa, Ação, Resultado).
+**T**: três propriedades: sem cobrança dupla, sem notificação perdida, deploy sem derrubar pedidos.
+**A**: uma frase de arquitetura: dois serviços Spring Boot, Kafka com outbox e inbox, num Kubernetes local.
+**R**: "[N] req/s, p99 [X] ms with two pods; killing a pod gave [Y] errors of [Z]; after [change], [new number]."
+```
+
+```notes
+5 = "Os colchetes vêm do seu docs/diario.md, não deste exemplo."
+```
+
+```panel
+kind = "table"
+title = "O que cada letra carrega"
+header = ["Letra", "Tempo", "Leva"]
+rows = [
+  ["Situation", "15 s", "o domínio e as lacunas"],
+  ["Task", "15 s", "as três propriedades"],
+  ["Action", "~60 s", "o desenho, em frases curtas"],
+  ["Result", "30 s", "números, e o que quebrou"],
+]
+```
+
+## incidente-entrevista.txt
+
+{{quiz:c5-incident-1}}
+
+## atalhos.md
+
+```md
+# Atalho de laboratório ou desenho?
+Cada decisão vai num **ADR** (Architecture Decision Record, Registro de Decisão de Arquitetura): título com número e verbo, contexto, decisão, alternativas, consequências (+ e −).
+O ADR 002 da outbox tem uma consequência ruim: "at-least-once: every consumer must be idempotent".
+```
+
+```panel
+kind = "table"
+title = "Laboratório × produção"
+header = ["Laboratório", "Produção", "Por quê"]
+rows = [
+  ["Kafka e Postgres por operador", "gerenciado", "outro cuida de upgrade e failover"],
+  ["1 broker", "3, RF 3, min.insync.replicas 2, acks=all", "perder um broker não perde dado"],
+  ["1 Postgres", "réplicas, backup testado por restore", "backup nunca restaurado é torcida"],
+  ["100% dos traces", "tail-based sampling", "guarda os lentos e os com erro"],
+  ["alerta por limite", "**SLO** (Service Level Objective, Objetivo de Nível de Serviço) com burn rate", "alerta no que o usuário sente"],
+]
+```
+
+# Mais fundo: o que o entrevistador cava
+
+- O retry budget limita os retries a uma fração das chamadas (ex.: no máximo 10% a mais): quando quase tudo falha, quase nada é repetido.
+- Com as anotações do Resilience4j no mesmo método, o Retry fica por fora do CircuitBreaker (confira a ordem na doc da sua versão). Com o circuito aberto, decida o que o POST faz: 503 com Retry-After, ou aceitar e registrar depois pela outbox.
+- O próprio teste mente se o gerador mente: port-forward fala com um pod só, k6 e cluster na mesma CPU pioram os números, e o k6 espera 60 s por padrão, bem mais que o seu prazo.
+
+## incidente-port-forward.log
+
+{{quiz:c6-incident-1}}
+
+## ideia.md
+
+```md
+# O que o aprofundamento acrescenta
+**Retry budget**: retries limitados a uma fração das chamadas.
+A ordem dos decoradores decide o que o circuito conta: com Retry por fora, cada tentativa conta na janela.
+Circuito aberto, duas respostas para o POST (tabela).
+O k6 tem timeout padrão de 60 s e divide a máquina com o cluster: pode distorcer o resultado.
+```
+
+```panel
+kind = "table"
+title = "Circuito aberto: duas respostas"
+header = ["Resposta", "Troca"]
+rows = [
+  ["503 + Retry-After", "simples, o cliente refaz"],
+  ["aceitar + outbox", "o cliente não vê o PSP, mas a cobrança fica pendente e precisa de estado"],
+]
+```

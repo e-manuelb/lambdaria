@@ -1,0 +1,100 @@
+id = "sd-notifications"
+atlas_id = "sd-notificacoes"
+order = 4
+atlas_page = "modulos/system-design/notificacoes.html"
+techniques = ["topic-per-priority", "collapse-id", "delete-dead-tokens"]
+
+[npc_look]
+skin = "#f0cba8"
+hair = "#c9472f"
+shirt = "#2f5fa8"
+pants = "#1f2a44"
+hat = "#2f5fa8"
+hair_style = "long"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Prioridade.java"
+role = "example"
+lang = "java"
+command = "java Prioridade.java"
+
+[[chapters.files]]
+name = "incidente-preferencias.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-deploy.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters.files]]
+name = "Claim.java"
+role = "example"
+lang = "java"
+command = "java Claim.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "Retentativa.java"
+role = "example"
+lang = "java"
+command = "java Retentativa.java"
+
+[[chapters.files]]
+name = "incidente-particao.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters]]
+index = 4
+extra = true
+
+[[chapters.files]]
+name = "Campanha.java"
+role = "example"
+lang = "java"
+command = "java Campanha.java"
+
+[[chapters.files]]
+name = "incidente-8h.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"

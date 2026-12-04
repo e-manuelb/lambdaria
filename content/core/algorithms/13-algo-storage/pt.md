@@ -1,0 +1,416 @@
++++
+title = "B-tree, LSM-tree e skip list"
+npc = "Coveiro Tombo"
+hello = [
+  "No porão da torre nada se apaga de verdade: anota-se uma tumba.",
+  "Arquivo de aço ou caderno? Depende de quanto você escreve.",
+]
+after = "Tumba só sai na compactação certa. Senão, o morto volta."
+
+[techniques.lsm-tombstone]
+name = "Tumba em vez de apagar"
+desc = "Na LSM, apagar é gravar uma tumba, que só some na compactação que inclui o arquivo mais velho."
+
+[techniques.uuid-v7]
+name = "Chave UUIDv7 ordenada"
+desc = "Id ordenado por tempo: inserts quase sequenciais no índice B-tree, e o id segue único e imprevisível."
+
+[techniques.skip-list]
+name = "Skip list com vias expressas"
+desc = "Lista ordenada com níveis sorteados: O(log n) esperado sem rotações, como no sorted set do Redis."
++++
+
+# Atualizar no lugar ou só acrescentar
+
+- A B-tree atualiza no lugar: grava no WAL, desce até a folha e regrava a página inteira.
+- A LSM só acrescenta: WAL e memtable; a memtable cheia vira um SSTable ordenado e imutável.
+- Ler na LSM é memtable e SSTables do mais novo ao mais velho; o primeiro que tem a chave decide.
+- A B-tree favorece leitura e latência estável; a LSM troca escrita aleatória por sequencial e empurra o custo para a compactação e a leitura.
+
+## ideia.md
+
+```md
+# Atualizar no lugar ou só acrescentar
+- **B-tree** é o arquivo de aço: acha a pasta certa, corrige e guarda.
+- Cada nó é uma página de disco. Mudar 100 bytes regrava a página inteira: **escrita aleatória**.
+- Antes, a mudança vai para o **WAL** (Write-Ahead Log, Log de Escrita Antecipada), para sobreviver a uma queda.
+- **LSM-tree** (Log-Structured Merge, Mesclagem Estruturada em Log) é o caderno: só acrescenta no fim do WAL e na **memtable**, ordenada em memória.
+- Memtable cheia vira **SSTable** (Sorted String Table, Tabela Ordenada de Strings): arquivo ordenado e **imutável**.
+```
+
+```notes
+3 = "8 KB no PostgreSQL, 16 KB no InnoDB, centenas de chaves por página. Ler ou escrever desce 3 a 4 níveis."
+5 = "Acrescentar no fim é **escrita sequencial**: nenhuma página é procurada nem regravada."
+```
+
+```panel
+kind = "table"
+title = "Arquivo de aço ou caderno"
+caption = "PostgreSQL e InnoDB são B-tree (na verdade B+tree). Cassandra, ScyllaDB e RocksDB são LSM."
+header = ["", "B-tree", "LSM-tree"]
+rows = [
+  ["escrita", "aleatória: regrava a página", "sequencial: log + memória"],
+  ["leitura por chave", "uma descida de 3 a 4 níveis", "memtable + vários SSTables"],
+  ["amplificação de escrita", "página inteira + WAL", "regrava a cada compactação"],
+  ["use quando", "leitura forte, transações", "escrita muito alta, séries temporais"],
+]
+```
+
+## MiniLsm.java
+
+```java
+import java.util.*;
+
+public class MiniLsm {
+    static final String TUMBA = "<tumba>";
+    static TreeMap<String, String> memtable =
+        new TreeMap<>();
+    // primeiro da fila = SSTable mais novo
+    static Deque<Map<String, String>> sstables =
+        new ArrayDeque<>();
+
+    static void put(String k, String v) {
+        memtable.put(k, v);
+        if (memtable.size() == 2) { // cheia: flush
+            sstables.addFirst(Map.copyOf(memtable));
+            memtable = new TreeMap<>();
+        }
+    }
+
+    static String get(String k) {
+        String v = memtable.get(k);
+        for (var t : sstables) { // do mais novo
+            if (v != null) break;
+            v = t.get(k);
+        }
+        return TUMBA.equals(v) ? null : v;
+    }
+
+    public static void main(String[] args) {
+        put("a", "1"); put("b", "1");
+        put("b", "2"); put("c", "1");
+        put("a", TUMBA); put("d", "1"); // apagar a
+        System.out.println("SSTables: "
+            + sstables.size());
+        for (String k : List.of("a", "b", "c"))
+            System.out.println(k + " = " + get(k));
+        System.out.println("b velho ainda no disco: "
+            + sstables.getLast().get("b"));
+        // compactação: do mais velho ao mais novo
+        var junto = new TreeMap<String, String>();
+        var it = sstables.descendingIterator();
+        while (it.hasNext()) junto.putAll(it.next());
+        junto.values().removeIf(TUMBA::equals);
+        System.out.println("compactado: " + junto);
+    }
+}
+```
+
+```output
+SSTables: 3
+a = null
+b = 2
+c = 1
+b velho ainda no disco: 1
+compactado: {b=2, c=1, d=1}
+```
+
+```notes
+14 = "**Flush**: `Map.copyOf` devolve um mapa imutável. Daqui em diante, ninguém altera este SSTable."
+21 = "Do mais novo ao mais velho; o primeiro que tem a chave decide. Um filtro de Bloom por arquivo pula os que certamente não a têm."
+31 = "Apagar não remove nada: grava uma tumba. O próximo capítulo explica por quê."
+```
+
+# Apagar é escrever uma tumba
+
+- SSTable não muda: atualizar grava a versão nova, apagar grava uma tumba.
+- A compactação junta SSTables como o merge do merge sort e fica com a versão mais nova de cada chave.
+- A tumba só some quando o merge inclui o arquivo mais velho que pode ter a chave; antes disso, o valor velho voltaria.
+- Regravar é a amplificação de escrita: entre escrita, leitura e espaço, nenhuma estrutura ganha nas três.
+
+## ideia.md
+
+```md
+# Apagar é escrever uma tumba
+- **Atualizar** grava a versão nova. A velha fica no SSTable antigo.
+- **Apagar** grava uma **tumba** (tombstone). Quem a acha responde "não existe".
+- A **compactação** junta SSTables como o merge do merge sort: fica a versão mais nova de cada chave.
+- A tumba só sai quando o merge inclui o arquivo mais velho que pode ter a chave. Antes disso, o valor velho **ressuscita**.
+- Gravar o mesmo dado várias vezes é a **amplificação de escrita**: 10x a 30x é comum.
+```
+
+```notes
+3 = "Até a compactação, a tumba ocupa espaço e toda leitura daquela chave passa por ela."
+6 = "Na bancada da página, 139.952 escritas do app viraram 1.490.082 registros gravados: 10,6x."
+```
+
+```panel
+kind = "flow"
+title = "Onde o mesmo dado é gravado"
+steps = [
+  "WAL",
+  "memtable",
+  "SSTable",
+  "SSTable maior",
+]
+```
+
+```panel
+kind = "text"
+title = "O triângulo"
+lines = [
+  "Escrita, leitura e espaço. A B-tree favorece leitura, a LSM favorece escrita; nenhuma ganha nas três.",
+]
+```
+
+## armadilha.java
+
+{{quiz:c2-trap-1}}
+
+## incidente-tumbas.log
+
+{{quiz:c2-incident-1}}
+
+# A chave primária numa B-tree
+
+- O índice da PK fica ordenado: chave crescente sempre cai na folha mais à direita, quente na memória.
+- UUID v4 cai numa folha qualquer: páginas sujas espalhadas, folhas meio vazias e cache ruim.
+- Id imprevisível gerado no cliente: UUIDv7, com o tempo na frente, ou bigint interno e um id aleatório só na API.
+- Para provar, comparo as duas chaves: vazão de insert, tamanho do índice, acerto do cache e WAL por insert.
+
+## ideia.md
+
+```md
+# A chave primária numa B-tree
+- O índice da **PK** (Primary Key, Chave Primária) fica ordenado pela chave.
+- Chave crescente (bigint de sequence): todo insert cai na **folha mais à direita**, quente na memória.
+- **UUID** (Universally Unique Identifier, Identificador Universalmente Único) v4 é aleatório: cada insert cai numa **folha qualquer**.
+- Em Java, `UUID.randomUUID()` é v4. O `GenerationType.UUID` do Hibernate 6 gera v4 por padrão.
+- Id difícil de adivinhar, gerado no cliente: **UUIDv7**, ou bigint interno e um id aleatório só na API.
+```
+
+```notes
+6 = "UUIDv7: 48 bits de tempo em ms na frente, o resto aleatório. Insere quase em ordem e segue imprevisível."
+```
+
+```panel
+kind = "table"
+title = "Onde cada insert cai"
+header = ["", "crescente", "UUID v4"]
+rows = [
+  ["folha", "a mais à direita", "qualquer uma"],
+  ["split", "só na ponta", "espalhado, folhas meio vazias"],
+]
+```
+
+## Folhas.java
+
+```java
+import java.util.*;
+
+public class Folhas {
+    static final int CAP = 100; // chaves/folha
+
+    static void inserir(String nome, long[] ks) {
+        // menor chave da folha -> a folha
+        var folhas =
+            new TreeMap<Long, TreeSet<Long>>();
+        folhas.put(Long.MIN_VALUE, new TreeSet<>());
+        var tocadas = new HashSet<Long>();
+        int n = ks.length;
+        for (int i = 0; i < n; i++) {
+            long k = ks[i];
+            var e = folhas.floorEntry(k);
+            var f = e.getValue();
+            f.add(k);
+            if (i >= n - 1000)
+                tocadas.add(e.getKey());
+            if (f.size() <= CAP) continue;
+            boolean ponta = k == f.last()
+                && f == folhas.lastEntry().getValue();
+            long meio = ponta ? k
+                : f.stream().skip(CAP / 2)
+                    .findFirst().get();
+            var nova = new TreeSet<>(f.tailSet(meio));
+            f.tailSet(meio).clear();
+            folhas.put(meio, nova);
+        }
+        long ocup = Math.round(100.0 * n
+            / (folhas.size() * CAP));
+        System.out.printf(
+            "%-9s %4d folhas, %3d%% cheias,"
+            + " %3d tocadas%n", nome,
+            folhas.size(), ocup, tocadas.size());
+    }
+
+    public static void main(String[] a) {
+        int n = 100_000;
+        var rnd = new Random(42);
+        long[] cresce = new long[n];
+        long[] sorteio = new long[n];
+        for (int i = 0; i < n; i++) {
+            cresce[i] = i;              // bigint, v7
+            sorteio[i] = rnd.nextLong(); // UUID v4
+        }
+        inserir("crescente", cresce);
+        inserir("aleatória", sorteio);
+    }
+}
+```
+
+```output
+crescente 1000 folhas, 100% cheias,  11 tocadas
+aleatória 1462 folhas,  68% cheias, 723 tocadas
+```
+
+```notes
+18 = "Folhas tocadas no fim: as páginas que precisam estar na memória."
+21 = "Split na ponta direita: a folha cheia fica cheia e a nova começa só com a chave nova. Sequência não deixa folha meio vazia."
+24 = "Split no meio: duas folhas pela metade, no índice todo."
+45 = "Semente fixa para repetir a saída; faz o papel do `UUID.randomUUID()`."
+```
+
+```panel
+kind = "bars"
+title = "Folhas tocadas nos últimos 1.000 inserts"
+caption = "E o índice aleatório tem 46% mais folhas."
+items = [
+  { label = "crescente", value = 11.0, color = "ok" },
+  { label = "aleatória", value = 723.0, color = "erro" },
+]
+```
+
+## incidente-insert.log
+
+{{quiz:c3-incident-1}}
+
+# Skip list: a lista com vias expressas
+
+- Skip list é uma lista ordenada com níveis sorteados no cara ou coroa: metade só no nível 1, um quarto sobe até o 2.
+- A busca anda à direita no nível de cima e desce quando passaria da chave: O(log n) esperado, sem rotação.
+- Inserir só mexe nos vizinhos do novo nó, por isso a versão concorrente é simples.
+- Mapa ordenado com várias threads em Java é ConcurrentSkipListMap; no Redis, é o sorted set.
+
+## ideia.md
+
+```md
+# Skip list: a lista com vias expressas
+- Metrô: você vai na linha expressa até perto do destino e desce para a comum.
+- Cada nó sobe de nível enquanto der cara: metade fica só no nível 1, um quarto sobe até o 2 e para, um oitavo até o 3.
+- Busca: anda para a direita enquanto o próximo é menor; desce quando passaria da chave.
+- Cerca de 2 × log₂ n passos: **O(log n) esperado**, sem rotação nem rebalanceamento.
+- Inserir só mexe nos ponteiros vizinhos do novo nó: a versão concorrente fica simples.
+- Está no sorted set do Redis (ZADD, ZRANGE) e na memtable do RocksDB e do Cassandra.
+```
+
+```notes
+5 = "Na bancada da página: 95.129 chaves, 33,4 passos por busca em média. A teoria dá 33,1."
+7 = "Faixa: acha o início e segue o nível 1, que liga todos em ordem. Rank: cada ponteiro guarda quantos nós pula (span); somar dá a posição."
+```
+
+```panel
+kind = "flow"
+title = "Buscar 50"
+caption = "O sorteio decide em que níveis cada nó aparece; os passos quase não mudam com outra semente."
+steps = [
+  "nível 3: 10 → 40",
+  "nível 2: 40 → 45",
+  "nível 1: 45 → 50",
+]
+```
+
+## Placar.java
+
+```java
+import java.util.*;
+import java.util.concurrent.*;
+
+public class Placar {
+    public static void main(String[] a) {
+        // pontos -> jogador, sempre em ordem
+        var placar = new ConcurrentSkipListMap<
+            Integer, String>();
+        var jogadas = Map.of("ana", 870,
+            "bia", 640, "caio", 910, "davi", 455,
+            "eva", 780, "fabio", 720, "gil", 505);
+        try (var ex = Executors
+                .newVirtualThreadPerTaskExecutor()) {
+            jogadas.forEach((nome, pts) -> ex.submit(
+                () -> placar.put(pts, nome)));
+        } // o close() espera todas as threads
+
+        var top = placar.descendingMap()
+            .entrySet().stream().limit(3).toList();
+        System.out.println("top 3: " + top);
+        System.out.println("de 600 a 800: "
+            + placar.subMap(600, true, 800, true));
+        System.out.println("abaixo de 600: "
+            + placar.headMap(600));
+        System.out.println("1º acima de 700: "
+            + placar.ceilingKey(700));
+    }
+}
+```
+
+```output
+top 3: [910=caio, 870=ana, 780=eva]
+de 600 a 800: {640=bia, 720=fabio, 780=eva}
+abaixo de 600: {455=davi, 505=gil}
+1º acima de 700: 720
+```
+
+```notes
+7 = "Uma skip list: ordenada e segura para várias threads. Inserir e buscar custam O(log n) esperado."
+15 = "Sete threads gravam ao mesmo tempo, sem trava global. Cada put só mexe nos vizinhos do novo nó."
+18 = "O mapa já está em ordem: o top 3 é andar de trás para a frente."
+```
+
+```panel
+kind = "list"
+title = "Qual mapa ordenado"
+items = [
+  "Uma thread: `TreeMap`, árvore rubro-negra.",
+  "Várias threads: `ConcurrentSkipListMap`.",
+  "`Collections.synchronizedSortedMap(new TreeMap<>())` trava o mapa inteiro a cada chamada.",
+  "O JDK (Java Development Kit, Kit de Desenvolvimento Java) não tem árvore rubro-negra concorrente.",
+]
+```
+
+# Mais fundo: o que o entrevistador cava
+
+- Série temporal numa LSM: partição por sensor e balde de tempo, para nenhuma partição crescer sem limite.
+- Se a compactação fica atrás da escrita, os SSTables se acumulam e o p99 de leitura sobe; vigio compactações pendentes e SSTables por leitura.
+- Size-tiered economiza escrita; leveled economiza leitura e espaço.
+- Apagar dado velho é TTL com compactação por janela de tempo, ou partição por tempo, nunca DELETE linha a linha.
+
+## incidente-p99.log
+
+{{quiz:c5-incident-1}}
+
+## compactacao.md
+
+```md
+# Compactação: a conta que a LSM adiou
+- **Size-tiered**: junta arquivos de tamanho parecido num maior.
+- **Leveled**: níveis sem chaves repetidas entre arquivos, cada um ~10x maior que o anterior.
+- A compactação disputa disco e CPU (Central Processing Unit, Unidade Central de Processamento): daí picos de latência.
+- Apagar o que venceu: **TTL** (Time To Live, Tempo de Vida) na escrita + compactação por **janela de tempo**.
+- Série temporal: partição = sensor + dia, para nenhuma partição crescer sem limite.
+- Rank no Redis: cada ponteiro guarda o **span**, quantos nós pula. Somando os spans da descida, o ZRANK sai em O(log n).
+```
+
+```notes
+5 = "Quando tudo num arquivo venceu, o arquivo inteiro sai, sem regravar. Outra saída: partição por tempo e drop da partição."
+```
+
+```panel
+kind = "table"
+title = "Tiered economiza escrita; leveled, leitura e espaço"
+header = ["", "Size-tiered", "Leveled"]
+rows = [
+  ["amplificação de escrita", "menor", "maior"],
+  ["arquivos por leitura", "vários", "cerca de um por nível"],
+  ["espaço", "folga temporária grande", "pouco lixo"],
+  ["bom para", "escrita pesada", "leitura e espaço"],
+]
+```

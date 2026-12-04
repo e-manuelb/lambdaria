@@ -1,0 +1,369 @@
++++
+title = "Project: Kafka events and observability"
+npc = "Tobias Lindqvist"
+hello = [
+  "Every screen on this floor is a Grafana panel. I like them boring.",
+  "An event that vanishes makes no noise. That's what keeps me up.",
+]
+after = "Kafka went down and no notification was lost. That's a story worth telling."
+
+[techniques.polling-before-cdc]
+name = "Polling relay before CDC"
+desc = "At this size a polling relay is simpler; Debezium pays off with high volume, at the cost of Kafka Connect and a replication slot to watch."
+
+[techniques.in-memory-gauge]
+name = "Gauge on an AtomicLong"
+desc = "The outbox gauge reads an AtomicLong the relay updates each round, so an export never runs a count(*)."
+
+[techniques.failure-criteria]
+name = "Failures as acceptance"
+desc = "Done means the failure cases pass: Kafka down, a repeated event, an invalid event. Not only the happy path."
++++
+
+# The event that vanished
+
+- The COMMIT and the Kafka send share no transaction: in any order, one can happen without the other.
+- Outbox: the event is a row in the same COMMIT; a relay publishes it, waits for the ack, then marks it published.
+- Kafka down only delays events, it does not lose them.
+
+## ideia.md
+
+```md
+# The event that vanished
+Dual write: the DB COMMIT and the Kafka send share no transaction.
+Send before the COMMIT: an event for a charge that does not exist. After: a dead pod or a broker down loses it.
+Outbox: the event is a row in the same COMMIT as the charge.
+Relay: lock a batch of pending rows (FOR UPDATE SKIP LOCKED), send, wait for the ack with a timeout, then UPDATE published_at.
+A failure leaves the row pending: Kafka down delays, never loses.
+Polling relay: simple at this size. CDC (Change Data Capture, Captura de Mudanças de Dados) reads the WAL (Write-Ahead Log, Log de Escrita Antecipada) and pays off at high volume.
+```
+
+```notes
+5 = "SKIP LOCKED: two replicas never take the same row. Each one skips what the other has locked."
+6 = "An outbox that is never cleaned grows. Add a partial index WHERE published_at IS NULL and a job that deletes old published rows."
+7 = "The WAL is the log the database writes before changing tables. CDC tools such as Debezium read it instead of querying."
+```
+
+```panel
+kind = "flow"
+title = "One charge, end to end"
+steps = [
+  "POST /charges",
+  "charge + outbox row",
+  "every 200 ms",
+  "ack",
+  "UPDATE published_at",
+]
+```
+
+```panel
+kind = "table"
+title = "Outbox columns"
+caption = "id comes back in chapter 2, traceparent in chapter 4."
+header = ["Column", "Holds"]
+rows = [
+  ["id", "the eventId"],
+  ["agregado_id", "the message key"],
+  ["tipo", "event type"],
+  ["payload", "event body"],
+  ["traceparent", "trace context"],
+]
+```
+
+## incidente-aviso.log
+
+{{quiz:c1-incident-1}}
+
+## armadilha.java
+
+{{quiz:c1-trap-1}}
+
+# Twice is fine, if it counts once
+
+- DB-to-Kafka exactly-once needs a shared transaction: pick at-least-once and an idempotent consumer.
+- A relay that dies between the ack and the UPDATE publishes twice; acks=all does not stop it.
+- Inbox: INSERT ... ON CONFLICT DO NOTHING in the effect's transaction; 0 rows = repeat.
+- Key = charge id: Kafka orders per partition.
+
+## ideia.md
+
+```md
+# Twice is fine, if it counts once
+Duplicates are born in two places: the relay dies between ack and UPDATE, or the consumer dies before committing the offset.
+DB-to-Kafka exactly-once needs a shared transaction. So: at-least-once relay, idempotent consumer.
+acks=all and the idempotent producer only dedupe the producer's own retries, not the relay's second publish.
+Inbox: INSERT the eventId ON CONFLICT DO NOTHING, in the effect's transaction. 1 row = new; 0 = repeat, just commit the offset.
+The external e-mail stays outside that COMMIT: send the eventId as its idempotency key.
+Message key = charge id: Kafka orders by partition, and a null key scatters the events of one charge.
+```
+
+```notes
+3 = "Kafka transactions stay inside Kafka: they leave out the Postgres COMMIT."
+4 = "The idempotent producer is the default since Kafka 3.0. It covers only the producer re-sending the same batch."
+```
+
+```panel
+kind = "table"
+title = "Who repeats and who holds"
+header = ["Where", "Repeats?", "Who holds it"]
+rows = [
+  ["producer retry", "yes", "idempotent producer"],
+  ["relay dies after ack", "yes", "inbox"],
+  ["consumer dies before offset", "yes", "inbox"],
+]
+```
+
+## incidente-inbox.log
+
+{{quiz:c2-incident-1}}
+
+## Outbox.java
+
+```java
+import java.util.*;
+import java.util.concurrent.atomic.AtomicLong;
+
+public class Outbox {
+    static List<String> outbox = new ArrayList<>();
+    static List<String> topic = new ArrayList<>();
+    static Set<String> inbox = new HashSet<>();
+    static AtomicLong pending = new AtomicLong();
+    static boolean kafkaUp = false;
+
+    // polling relay: one round
+    static void relay(boolean dieAfterAck) {
+        for (String ev : List.copyOf(outbox)) {
+            if (!kafkaUp) break;
+            topic.add(ev);             // broker ack
+            if (dieAfterAck) break;    // row not marked
+            outbox.remove(ev);
+        }
+        pending.set(outbox.size());    // the gauge
+    }
+
+    public static void main(String[] args) {
+        // same commit as the two charges
+        outbox.add("ev-1");
+        outbox.add("ev-2");
+        relay(false);
+        System.out.println("kafka down: pending="
+            + pending);
+        kafkaUp = true;
+        relay(true);
+        relay(false);
+        System.out.println("topic=" + topic
+            + " pending=" + pending);
+        int sent = 0;
+        for (String ev : topic) {
+            if (inbox.add(ev)) sent++; // dedupe by id
+        }
+        System.out.println("notifications sent=" + sent);
+    }
+}
+```
+
+```output
+kafka down: pending=2
+topic=[ev-1, ev-1, ev-2] pending=0
+notifications sent=2
+```
+
+```notes
+15 = "Broker ack: the event is safe in Kafka. But the row is not marked yet."
+16 = "Row not marked: this is where the duplicate is born. The next round publishes ev-1 again."
+36 = "In the database this is INSERT ... ON CONFLICT DO NOTHING, in the same COMMIT as the notification."
+```
+
+# The message that never gets better
+
+- A transient error (DB down) gets better with retry and backoff. A permanent one (invalid JSON, unknown event version) goes straight to the DLT.
+- Unconfigured, the DefaultErrorHandler tries 10 times with no pause, logs and moves on: the message vanishes silently.
+- Hand-made infinite retry is the opposite: the partition stops.
+- Done means the failures pass: Kafka down, repeated event, invalid event.
+
+## ideia.md
+
+```md
+# The message that never gets better
+Transient errors improve by waiting. Permanent ones do not.
+By default the DefaultErrorHandler retries 10 times with no pause, logs and moves on. The message is gone.
+Set a backoff and a DeadLetterPublishingRecoverer: the DLT (Dead Letter Topic, Tópico de Mensagens Mortas) keeps headers and exception, to inspect and replay. Alert on the DLT and on lag.
+addNotRetryableExceptions sends errors that will never pass straight to the DLT.
+Deserialization fails before the listener: wrap the real deserializer in an ErrorHandlingDeserializer.
+```
+
+```notes
+3 = "FixedBackOff(0, 9) means 10 attempts: the first plus 9 retries, no interval."
+4 = "The DLT uses the same partition as the original record, so create it with at least as many partitions."
+5 = "The event contract has eventId and versao. An unknown version is a permanent error."
+```
+
+```panel
+kind = "table"
+title = "Error to destination"
+header = ["Error", "Better by waiting?", "Destination"]
+rows = [
+  ["DB timeout", "yes", "backoff 0.5-1-2-4 s, then DLT"],
+  ["invalid JSON (JavaScript Object Notation, Notação de Objetos JavaScript)", "no", "straight to the DLT"],
+  ["unknown version", "no", "straight to the DLT"],
+  ["bug in the code", "no", "DLT, fix, replay"],
+]
+```
+
+## incidente-particao.log
+
+{{quiz:c3-incident-1}}
+
+## armadilha.java
+
+{{quiz:c3-trap-1}}
+
+# One trace, end to end
+
+- The trace crosses Kafka in the traceparent header; in Spring Kafka the observation is off on the template and on the listener.
+- With an outbox I save the traceparent in the row and restore it in the relay before the send.
+- Three metrics tell the story: pending outbox, events on the DLT, consumer lag. Ids go in trace and log, never in a metric tag.
+- JSON logs with traceId and no personal data.
+
+## ideia.md
+
+```md
+# One trace, end to end
+The trace travels in the traceparent header (W3C Trace Context).
+In Spring Kafka, observation-enabled is off by default on both template and listener. Without it, the consumer starts a new trace.
+The outbox adds a hop: save the traceparent in the row, restore it in the relay before the send. Otherwise the trace breaks in @Scheduled.
+Default sampling is 10% (local: 1.0).
+Metrics: pending outbox (a gauge on an AtomicLong, never count(*)), events on the DLT, consumer lag. Ids never go in a tag.
+JSON logs with traceId and spanId, no personal data: log the debtor id, not the tax ID or e-mail (LGPD, Lei Geral de Proteção de Dados, Brazil's data protection law).
+```
+
+```notes
+3 = "A KafkaTemplate or RestClient built by hand (RestClient.create()) does not propagate. Use the injected one."
+5 = "10% explains \"only some traces show up\", not a trace split in two."
+```
+
+```panel
+kind = "flow"
+title = "Where the trace can break"
+caption = "It breaks in two places if you forget: observation and relay."
+steps = [
+  "HTTP span",
+  "traceparent saved",
+  "restored",
+  "traceparent",
+  "consumer span",
+]
+```
+
+## Traceparent.java
+
+```java
+import java.util.*;
+import java.util.concurrent.*;
+
+public class Traceparent {
+    // plays the outbox row
+    static Map<String, String> row = new HashMap<>();
+
+    static String traceId(String tp) {
+        return tp.split("-")[1];
+    }
+
+    static void show(String label, String a, String b) {
+        System.out.println(label + ": same trace = "
+            + traceId(a).equals(traceId(b)));
+    }
+
+    public static void main(String[] x) throws Exception {
+        // request thread: current span, then save it
+        String tp = "00-4bf92f3577b34da6"
+            + "a3ce929d0e0e4736-00f067aa0ba902b7-01";
+        row.put("traceparent", tp);
+
+        var relay = Executors.newSingleThreadExecutor();
+        // other thread: nothing here knows the request
+        String fresh = relay.submit(() -> "00-"
+            + "0af7651916cd43dd8448eb211c80319c"
+            + "-b7ad6b7169203331-01").get();
+        show("without restore", tp, fresh);
+
+        String kept = relay.submit(
+            () -> row.get("traceparent")).get();
+        show("restored", tp, kept);
+        System.out.println(kept); // the header
+        relay.shutdown();
+    }
+}
+```
+
+```output
+without restore: same trace = false
+restored: same trace = true
+00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01
+```
+
+```notes
+19 = "Four fields: version, trace-id, parent-id, flags. Flag 01 means sampled."
+24 = "The relay's current span has nothing to do with the request."
+```
+
+```panel
+kind = "list"
+title = "In Spring"
+items = [
+  "`spring.kafka.template.observation-enabled: true`",
+  "`spring.kafka.listener.observation-enabled: true`",
+  "Propagator.inject when saving; extract + tracer.withSpan in the relay.",
+]
+```
+
+## incidente-lento.log
+
+{{quiz:c4-incident-1}}
+
+# Deeper: what the interviewer digs into
+
+- With several replicas, SKIP LOCKED can publish one charge's events out of order: one active relay at a time, or an outbox split by hash.
+- Debezium: near-zero latency and commit order, but Kafka Connect and a slot that can fill the disk.
+- Lag has a shape, and sampling has a trade-off.
+
+## incidente-rebalance.log
+
+{{quiz:c5-incident-1}}
+
+## ordem-e-cdc.md
+
+```md
+# Order and CDC
+Replica A takes ChargeCreated, replica B takes ChargePaid: either may publish first.
+Fix: one active relay (pg_try_advisory_lock) or an outbox split by hash of the id. Record it in an ADR (Architecture Decision Record, Registro de Decisão de Arquitetura).
+CDC reads the log and follows commit order, with no SELECT.
+The cost: Kafka Connect and a replication slot. With the connector stopped, the slot holds WAL until the disk is full.
+Polling at this size; CDC with high volume.
+```
+
+```notes
+3 = "pg_try_advisory_lock does not block: whoever fails to get it just skips the round."
+5 = "Monitor the WAL retained per slot."
+```
+
+```panel
+kind = "table"
+title = "Polling x CDC"
+header = ["", "Polling", "CDC (Debezium)"]
+rows = [
+  ["Latency", "up to one polling interval", "almost immediate"],
+  ["DB load", "one SELECT per round", "no query; reads the log"],
+  ["Order", "depends on how replicas split rows", "commit order"],
+  ["Operation", "a @Scheduled in the service", "Kafka Connect, connector, slot"],
+]
+```
+
+```panel
+kind = "list"
+title = "Sampling in production"
+items = [
+  "**Head-based** decides when the trace starts: cheap, but rare slow requests are lost.",
+  "**Tail-based** decides after the trace ends: the OpenTelemetry Collector holds the spans and keeps errors, slow traces and a small share of the rest. It costs Collector memory.",
+]
+```

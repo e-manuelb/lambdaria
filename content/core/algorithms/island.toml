@@ -1,0 +1,4 @@
+id = "algorithms"
+order = 2
+atlas_regions = ["algoritmos", "dojo"]
+bosses = ["algo-sphinx", "algo-dragon", "dojo-sensei"]

@@ -1,0 +1,96 @@
+id = "algo-graphs"
+atlas_id = "algo-grafos"
+order = 8
+atlas_page = "modulos/algoritmos/grafos.html"
+techniques = ["bfs-queue", "mark-visited", "bellman-ford"]
+
+[npc_look]
+skin = "#e8c4a0"
+hair = "#8a3a1c"
+shirt = "#2a3a7a"
+pants = "#1a1a35"
+glasses = true
+hair_style = "long"
+dress = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Vendedor.java"
+role = "example"
+lang = "java"
+command = "java Vendedor.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c1-trap-1"
+
+[[chapters.files]]
+name = "incidente-permissoes.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Dijkstra.java"
+role = "example"
+lang = "java"
+command = "java Dijkstra.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Kahn.java"
+role = "example"
+lang = "java"
+command = "java Kahn.java"
+
+[[chapters.files]]
+name = "incidente-startup.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+extra = true
+
+[[chapters.files]]
+name = "Ciclo.java"
+role = "example"
+lang = "java"
+command = "java Ciclo.java"
+
+[[chapters.files]]
+name = "incidente-subida.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"

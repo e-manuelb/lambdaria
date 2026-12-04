@@ -1,0 +1,109 @@
+id = "algo-sorting"
+atlas_id = "algo-ordenacao"
+order = 6
+atlas_page = "modulos/algoritmos/ordenacao.html"
+techniques = ["random-pivot", "stable-sort", "external-merge-sort"]
+
+[npc_look]
+skin = "#c98d62"
+hair = "#3a2418"
+shirt = "#d9b04a"
+pants = "#3a2a1c"
+beard = true
+beard_color = "#3a2418"
+hair_style = "bald"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Selecao.java"
+role = "example"
+lang = "java"
+command = "java Selecao.java"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "PivoSorteado.java"
+role = "example"
+lang = "java"
+command = "java PivoSorteado.java"
+
+[[chapters.files]]
+name = "incidente-pilha.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "MergeSort.java"
+role = "example"
+lang = "java"
+command = "java MergeSort.java"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Pedidos.java"
+role = "example"
+lang = "java"
+command = "java Pedidos.java"
+
+[[chapters.files]]
+name = "incidente-paginacao.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "incidente-explain.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-2"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "pivos.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "MergeK.java"
+role = "example"
+lang = "java"
+command = "java MergeK.java"

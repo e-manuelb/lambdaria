@@ -1,0 +1,101 @@
+id = "spring-jdbc"
+atlas_id = "spring-jdbc"
+order = 10
+atlas_page = "modulos/spring-dados/spring-jdbc.html"
+techniques = ["jdbc-optional", "batch-update", "small-aggregate"]
+topic = "backend"
+
+[npc_look]
+skin = "#7a4c34"
+hair = "#1b1410"
+shirt = "#f2e8c8"
+pants = "#5a3a24"
+hat = "#c8a050"
+beard = true
+beard_color = "#1b1410"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Consultas.java"
+role = "example"
+lang = "java"
+command = "java -cp \"libs/*\" Consultas.java"
+deps = ["org.springframework:spring-jdbc:6.2.12", "org.springframework:spring-tx:6.2.12", "org.springframework:spring-core:6.2.12", "org.springframework:spring-beans:6.2.12", "org.springframework:spring-jcl:6.2.12", "com.h2database:h2:2.3.232"]
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c1-trap-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "Lote.java"
+role = "example"
+lang = "java"
+command = "java -cp \"libs/*\" Lote.java"
+deps = ["org.springframework:spring-jdbc:6.2.12", "org.springframework:spring-tx:6.2.12", "org.springframework:spring-core:6.2.12", "org.springframework:spring-beans:6.2.12", "org.springframework:spring-jcl:6.2.12", "com.h2database:h2:2.3.232"]
+
+[[chapters.files]]
+name = "incidente-carga.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Agregado.java"
+role = "example"
+lang = "java"
+command = "java Agregado.java"
+
+[[chapters.files]]
+name = "incidente-carrinho.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-fechamento.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "incidente-pool.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "carga.md"
+role = "idea"
+lang = "md"

@@ -1,0 +1,107 @@
+id = "event-driven-architecture"
+atlas_id = "arquitetura-eventos"
+order = 11
+atlas_page = "modulos/distribuidos/arquitetura-eventos.html"
+techniques = ["state-in-event", "field-with-default", "newer-version-only"]
+
+[npc_look]
+skin = "#e8c4a0"
+hair = "#3a2a20"
+shirt = "#7b4fc9"
+pants = "#1e2436"
+bun = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "NotificacaoVsEstado.java"
+role = "example"
+lang = "java"
+command = "java NotificacaoVsEstado.java"
+
+[[chapters.files]]
+name = "incidente-cadastro.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "OrdemEIdempotencia.java"
+role = "example"
+lang = "java"
+command = "java OrdemEIdempotencia.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Compat.java"
+role = "example"
+lang = "java"
+command = "java Compat.java"
+
+[[chapters.files]]
+name = "incidente-cupom.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Onboarding.java"
+role = "example"
+lang = "java"
+command = "java Onboarding.java"
+
+[[chapters.files]]
+name = "ticket-onboarding.txt"
+role = "incident"
+lang = "text"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "incidente-particao7.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "estado-atual.md"
+role = "idea"
+lang = "md"

@@ -1,0 +1,113 @@
+id = "migrations"
+atlas_id = "migrations"
+order = 5
+atlas_page = "modulos/mais-bancos/migrations.html"
+techniques = ["immutable-migration", "lock-timeout", "concurrent-index"]
+
+[npc_look]
+skin = "#d9a07a"
+hair = "#5a3a26"
+shirt = "#b8702e"
+pants = "#3a3028"
+hat = "#7a5530"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Migrations.java"
+role = "example"
+lang = "java"
+command = "java Migrations.java"
+
+[[chapters.files]]
+name = "incidente-typo.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "FilaDeLocks.java"
+role = "example"
+lang = "java"
+command = "java FilaDeLocks.java"
+
+[[chapters.files]]
+name = "incidente-pg-locks.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.sql"
+role = "trap"
+lang = "sql"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente-tipo.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-rename.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "ExpandContract.java"
+role = "example"
+lang = "java"
+command = "java ExpandContract.java"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "incidente-indice-invalido.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-concurrently-preso.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-2"

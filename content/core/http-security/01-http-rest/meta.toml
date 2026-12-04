@@ -1,0 +1,118 @@
+id = "http-rest"
+atlas_id = "http-rest"
+order = 1
+atlas_page = "modulos/apis/http-rest.html"
+techniques = ["safe-get", "error-in-status", "backoff-jitter"]
+
+[npc_look]
+skin = "#d9a07a"
+hair = "#5a3a26"
+shirt = "#2f4f8a"
+pants = "#3a3028"
+hat = "#9e2530"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Repetir.java"
+role = "example"
+lang = "java"
+command = "java Repetir.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c1-trap-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-dobro.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters.files]]
+name = "RepetirComChave.java"
+role = "example"
+lang = "java"
+command = "java RepetirComChave.java"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-200.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-nivel0.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "cobranca-hal.json"
+role = "example"
+lang = "json"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c5-trap-1"
+
+[[chapters.files]]
+name = "Reserva.java"
+role = "example"
+lang = "java"
+command = "java Reserva.java"
+
+[[chapters.files]]
+name = "incidente-presa.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"

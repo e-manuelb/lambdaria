@@ -1,0 +1,110 @@
+id = "git-internals"
+atlas_id = "git-por-dentro"
+order = 1
+atlas_page = "modulos/git/git-por-dentro.html"
+techniques = ["force-with-lease", "revert-on-main", "reflog-rescue"]
+
+[npc_look]
+skin = "#e0b48c"
+hair = "#6a6f75"
+shirt = "#b0503a"
+pants = "#2d3440"
+beard = true
+beard_color = "#8a8f95"
+glasses = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ObjetosDoGit.java"
+role = "example"
+lang = "java"
+command = "java ObjetosDoGit.java"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "historico.sh"
+role = "example"
+lang = "bash"
+command = "bash historico.sh"
+
+[[chapters.files]]
+name = "incidente-pull.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters.files]]
+name = "armadilha.sh"
+role = "trap"
+lang = "bash"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "resgate.sh"
+role = "example"
+lang = "bash"
+command = "bash resgate.sh"
+
+[[chapters.files]]
+name = "incidente-chave.txt"
+role = "incident"
+lang = "text"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-flyway.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "TresVias.java"
+role = "example"
+lang = "java"
+command = "java TresVias.java"
+
+[[chapters.files]]
+name = "incidente-squash.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "bisect.sh"
+role = "example"
+lang = "bash"
+command = "bash bisect.sh"

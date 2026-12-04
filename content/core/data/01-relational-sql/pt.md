@@ -1,0 +1,436 @@
++++
+title = "SQL e modelo relacional"
+npc = "Fichária Rosalva"
+hello = [
+  "Cuidado com a gaveta, ela range. Cada ficha deste fichário tem um número carimbado, e nenhum se repete.",
+  "Quer o cliente de um pedido? Siga o número até o outro fichário. Só não confie no NULL.",
+]
+after = "Filtro do lado direito vai no ON. No WHERE, quem não tem par some sem fazer barulho."
+
+[techniques.filter-in-on]
+name = "Filtro no ON do LEFT JOIN"
+desc = "Condição sobre a tabela da direita vai no ON; no WHERE, as linhas sem par somem e o left vira inner."
+
+[techniques.not-exists]
+name = "NOT EXISTS no anti-join"
+desc = "Para achar quem não tem par, use NOT EXISTS: um NULL na subconsulta esvazia o NOT IN sem erro nenhum."
+
+[techniques.count-column]
+name = "count(coluna) e coalesce"
+desc = "Num LEFT JOIN, count(p.id) conta só os pares (0 para quem não tem) e coalesce(sum(...), 0) troca o NULL por zero."
++++
+
+# Join devolve pares, e o NULL não casa
+
+- As tabelas se ligam por valor: a PK identifica a linha e a FK guarda a PK da outra tabela. No JPA, o @ManyToOne é só a coluna cliente_id.
+- NULL é desconhecido: NULL = NULL não dá verdadeiro, e WHERE e ON só deixam passar o que é verdadeiro.
+- Cada linha do join é um par: INNER traz só os pares, LEFT também as sobras da esquerda com NULL, FULL as sobras dos dois lados.
+- Para quem não tem par, uso NOT EXISTS: basta um NULL na subconsulta para o NOT IN devolver zero linhas, sem erro.
+
+## ideia.md
+
+```md
+# Join devolve pares, e o NULL não casa
+- Em **SQL** (Structured Query Language, Linguagem de Consulta Estruturada), as tabelas se ligam por valor, não por ponteiro.
+- A **PK** (Primary Key, Chave Primária) identifica cada linha.
+- A **FK** (Foreign Key, Chave Estrangeira) guarda a PK de outra tabela, e o banco garante que ela exista.
+- **NULL** é desconhecido: `NULL = NULL` não é verdadeiro. WHERE e ON só deixam passar o verdadeiro.
+- **INNER** traz só os pares. **LEFT** traz também as sobras da esquerda; **FULL**, as dos dois lados.
+- Cada linha do resultado é **um par**, não um cliente.
+```
+
+```notes
+4 = "No JPA (Jakarta Persistence API, API de Persistência Jakarta), `@ManyToOne(optional = false)` vira `cliente_id not null references clientes(id)`."
+5 = "`x NOT IN (1, NULL)` é `x <> 1 AND x <> NULL`: a última é desconhecida, e a linha nunca passa. `NOT EXISTS` só pergunta se existe par."
+```
+
+```panel
+kind = "table"
+title = "Os dados do capítulo"
+caption = "Ana tem 2 pedidos, Bruno 1, Carla nenhum. O 13 é de convidado."
+header = ["clientes", "pedidos (id → cliente_id)"]
+rows = [
+  ["1 Ana", "10 → 1"],
+  ["2 Bruno", "11 → 1"],
+  ["3 Carla", "12 → 2"],
+  ["", "13 → NULL"],
+]
+```
+
+## JoinNaMao.java
+
+```java
+import java.util.*;
+
+public class JoinNaMao {
+    record Cliente(int id, String nome) {}
+    record Pedido(int id, Integer clienteId) {}
+    static final List<Cliente> CLIENTES = List.of(
+        new Cliente(1, "Ana"),
+        new Cliente(2, "Bruno"),
+        new Cliente(3, "Carla"));
+    static final List<Pedido> PEDIDOS = List.of(
+        new Pedido(10, 1), new Pedido(11, 1),
+        new Pedido(12, 2), new Pedido(13, null));
+
+    static List<String> nestedLoop(String tipo) {
+        var saida = new ArrayList<String>();
+        var casados = new HashSet<Integer>();
+        for (Cliente c : CLIENTES) {
+            boolean casou = false;
+            for (Pedido p : PEDIDOS) {
+                if (p.clienteId() != null
+                        && p.clienteId() == c.id()) {
+                    saida.add(c.nome() + " | " + p.id());
+                    casou = true;
+                    casados.add(p.id());
+                }
+            }
+            if (!casou && !tipo.equals("INNER"))
+                saida.add(c.nome() + " | NULL");
+        }
+        if (tipo.equals("FULL"))
+            for (Pedido p : PEDIDOS)
+                if (!casados.contains(p.id()))
+                    saida.add("NULL | " + p.id());
+        return saida;
+    }
+
+    public static void main(String[] args) {
+        for (var t : List.of("INNER", "LEFT", "FULL")) {
+            var r = nestedLoop(t);
+            System.out.println(t + ": " + r.size()
+                + " linhas");
+            r.forEach(l -> System.out.println("  " + l));
+        }
+    }
+}
+```
+
+```output
+INNER: 3 linhas
+  Ana | 10
+  Ana | 11
+  Bruno | 12
+LEFT: 4 linhas
+  Ana | 10
+  Ana | 11
+  Bruno | 12
+  Carla | NULL
+FULL: 5 linhas
+  Ana | 10
+  Ana | 11
+  Bruno | 12
+  Carla | NULL
+  NULL | 13
+```
+
+```notes
+20 = "NULL não é igual a nada, nem a outro NULL: o pedido 13 nunca casa."
+27 = "A sobra entra uma vez, com NULL do outro lado."
+```
+
+```panel
+kind = "table"
+title = "Quem aparece"
+caption = "O RIGHT é o espelho do LEFT: o banco o executa trocando os lados."
+header = ["Join", "Quem aparece", "Linhas"]
+rows = [
+  ["INNER", "só os pares", "3"],
+  ["LEFT", "pares + Carla", "4"],
+  ["FULL", "pares + Carla + pedido 13", "5"],
+]
+```
+
+# ON, WHERE e a ordem que o SQL segue
+
+- Ordem lógica: FROM e ON, WHERE, GROUP BY, HAVING, SELECT, ORDER BY. O apelido do SELECT não existe no WHERE, mas existe no ORDER BY.
+- O ON decide quem casa e o WHERE filtra depois: filtro na direita de um LEFT vai no ON, ou o left vira inner.
+- count(*) conta a sobra do LEFT como 1; count(p.id) ignora NULL e dá 0.
+- sum de nenhuma linha é NULL, não 0: uso coalesce(sum(...), 0) antes de o valor chegar num BigDecimal.
+
+## ideia.md
+
+```md
+# A ordem que o SQL segue
+- A ordem **lógica** não é a da escrita (veja ao lado).
+- O apelido nasce no SELECT: não existe no WHERE, existe no ORDER BY.
+- O **ON** decide quem casa. O **WHERE** filtra depois, e `NULL > 50` é desconhecido.
+- Agregados ignoram NULL: `sum` sem valor dá NULL; `coalesce(x, 0)` o troca por 0. Só `count(*)` conta a linha.
+```
+
+```panel
+kind = "table"
+title = "Ordem lógica"
+header = ["Ordem", "Cláusula", "Consequência"]
+rows = [
+  ["1", "FROM / JOIN ... ON", "o ON decide quem casa"],
+  ["2", "WHERE", "sem apelidos nem agregações"],
+  ["3", "GROUP BY", "depois, só colunas agrupadas ou agregadas"],
+  ["4", "HAVING", "filtra por sum, count"],
+  ["5", "SELECT", "os apelidos nascem aqui"],
+  ["6", "ORDER BY / LIMIT", "usa apelidos; sem ele, ordem não garantida"],
+]
+```
+
+## JoinFichas.java
+
+```java
+import java.util.*;
+import java.util.function.Predicate;
+
+public class JoinFichas {
+    record Pedido(int id, Integer cli, int valor) {}
+    record Linha(String nome, Pedido p) {
+        public String toString() {
+            return nome + " | "
+                + (p == null ? "NULL" : p.id());
+        }
+    }
+    static final Map<Integer, String> CLI = new TreeMap<>(
+        Map.of(1, "Ana", 2, "Bruno", 3, "Carla"));
+    static final List<Pedido> PEDS = List.of(
+        new Pedido(10, 1, 120), new Pedido(11, 1, 35),
+        new Pedido(12, 2, 80), new Pedido(13, null, 42));
+
+    static List<Linha> leftJoin(Predicate<Pedido> on) {
+        var r = new ArrayList<Linha>();
+        CLI.forEach((id, nome) -> {
+            int antes = r.size();
+            for (Pedido p : PEDS) // NULL não casa
+                if (id.equals(p.cli()) && on.test(p))
+                    r.add(new Linha(nome, p));
+            if (r.size() == antes) // sobra com NULL
+                r.add(new Linha(nome, null));
+        });
+        return r;
+    }
+
+    public static void main(String[] args) {
+        System.out.println("ON valor > 50:\n  "
+            + leftJoin(p -> p.valor() > 50));
+        // WHERE roda depois: NULL > 50 é desconhecido
+        System.out.println("WHERE valor > 50:\n  "
+            + leftJoin(p -> true).stream().filter(l ->
+                l.p() != null && l.p().valor() > 50)
+                .toList());
+    }
+}
+```
+
+```output
+ON valor > 50:
+  [Ana | 10, Bruno | 12, Carla | NULL]
+WHERE valor > 50:
+  [Ana | 10, Bruno | 12]
+```
+
+```notes
+37 = "O WHERE roda depois do join: para a Carla, `NULL > 50` é desconhecido e a linha cai."
+```
+
+## armadilha.sql
+
+{{quiz:c2-trap-1}}
+
+## incidente-total.log
+
+{{quiz:c2-incident-1}}
+
+# Normalizar: cada fato num lugar só
+
+- Normalizar é guardar cada fato uma vez, seguindo a dependência funcional: o que determina o quê.
+- 1FN: um valor por célula. 2FN: nada depende de só um pedaço da chave composta. 3FN: coluna não chave não depende de outra não chave.
+- Sem isso vêm as anomalias: um update que esquece uma cópia, um delete que leva junto outro fato, um insert impossível.
+- Desnormalizo de propósito, por leitura medida ou histórico. preco_pago no item não é cópia: é o fato da venda.
+
+## ideia.md
+
+```md
+# Cada fato num lugar só
+- **Dependência funcional**: A determina B. O sku determina o nome do produto, não o preço de uma venda já feita.
+- **1FN** (Primeira Forma Normal): um valor por célula, nada de lista.
+- **2FN**: numa chave composta, nada depende de só um pedaço dela.
+- **3FN**: coluna não chave não depende de outra não chave. Coluna UNIQUE também é chave (**chave candidata**).
+- Fora disso vêm as **anomalias** de update, delete e insert.
+- **Desnormalizar** é copiar um fato de propósito: só com ganho de leitura medido e alguém sincronizando as cópias.
+```
+
+```panel
+kind = "table"
+title = "Uma violação por forma"
+caption = "Na 3FN, a cidade mora em clientes e o pedido guarda só cliente_id."
+header = ["Forma", "Violação", "Anomalia"]
+rows = [
+  ["1FN", "`itens = \"Caneca x3; Boné x1\"` no pedido", "\"quantas canecas vendemos?\" exige quebrar texto"],
+  ["2FN", "`nome_produto` no item, chave `(pedido_id, sku)`", "renomear exige um update por item; produto sem venda não tem onde entrar"],
+  ["3FN", "`cidade` no pedido: depende do cliente", "Ana muda de cidade e uma linha esquecida dá duas cidades; apagar o pedido do Bruno apaga a cidade dele"],
+]
+```
+
+## incidente-preco.txt
+
+{{quiz:c3-incident-1}}
+
+# Como o banco executa: plano e algoritmos
+
+- O SQL diz o quê; o planejador escolhe o como pelas estatísticas, e o EXPLAIN mostra o plano.
+- Nested loop com índice ganha quando um lado é pequeno; hash join junta muitas linhas por igualdade; merge join junta entradas ordenadas.
+- Nem o PostgreSQL nem o Hibernate indexam a FK: toda FK consultada, ou com DELETE no pai, ganha índice numa migração.
+- Seq Scan com Filter na FK: o banco leu a tabela inteira para achar poucas linhas.
+
+## ideia.md
+
+```md
+# Como o banco executa
+- O SQL é **declarativo**: diz o quê, não o como.
+- O **planejador** escolhe o plano mais barato pelas **estatísticas** das tabelas.
+- A ordem lógica do cap. 2 define o resultado, não o trabalho.
+- Três algoritmos de join: **nested loop**, **hash join** e **merge join**.
+- O **EXPLAIN** mostra o plano escolhido.
+```
+
+```notes
+3 = "Estatística velha, plano ruim: o ANALYZE atualiza."
+```
+
+```panel
+kind = "table"
+title = "Os três algoritmos"
+header = ["Algoritmo", "Ganha quando", "No EXPLAIN"]
+rows = [
+  ["Nested loop", "um lado pequeno, índice no outro", "`Nested Loop`"],
+  ["Hash join", "muitas linhas por igualdade: hash com o menor, sonda com o maior", "`Hash Join`"],
+  ["Merge join", "entradas já ordenadas pela chave", "`Merge Join`"],
+]
+```
+
+## CustoDoJoin.java
+
+```java
+import java.util.*;
+
+public class CustoDoJoin {
+    public static void main(String[] args) {
+        int nCli = 1_000, nPed = 20_000;
+        int[] cliDoPedido = new int[nPed];
+        for (int i = 0; i < nPed; i++)
+            cliDoPedido[i] = 1 + (i % nCli);
+
+        // nested loop sem índice: cada cliente
+        // percorre todos os pedidos
+        long comparacoes = 0, pares = 0;
+        for (int c = 1; c <= nCli; c++)
+            for (int i = 0; i < nPed; i++) {
+                comparacoes++;
+                if (cliDoPedido[i] == c) pares++;
+            }
+
+        // hash join: constrói com o menor,
+        // sonda com o maior
+        var hash = new HashSet<Integer>();
+        long ops = 0, paresHash = 0;
+        for (int c = 1; c <= nCli; c++) {
+            hash.add(c);
+            ops++;
+        }
+        for (int i = 0; i < nPed; i++) {
+            ops++;
+            if (hash.contains(cliDoPedido[i]))
+                paresHash++;
+        }
+
+        var br = Locale.of("pt", "BR");
+        System.out.printf(br, "Nested loop: %,d"
+            + " comparações, %,d pares%n",
+            comparacoes, pares);
+        System.out.printf(br, "Hash join: %,d"
+            + " operações, %,d pares%n",
+            ops, paresHash);
+    }
+}
+```
+
+```output
+Nested loop: 20.000.000 comparações, 20.000 pares
+Hash join: 21.000 operações, 20.000 pares
+```
+
+```notes
+10 = "Com índice no lado de dentro, o nested loop não varre: desce direto. Por isso ganha para 1 cliente."
+```
+
+## incidente-fk.log
+
+{{quiz:c4-incident-1}}
+
+# Mais fundo: o que o entrevistador cava
+
+- Função de janela calcula por grupo sem colapsar as linhas. Top-N por grupo: row_number() numa subconsulta, filtrado por fora, porque a janela roda no SELECT, depois do WHERE.
+- Com 9000, 9000, 7000: row_number dá 1,2,3, rank 1,1,3 e dense_rank 1,1,2. "N primeiras linhas" é row_number com desempate; "N maiores valores" é dense_rank. offset 1 não dá o 2º maior valor.
+- CTE recursiva é âncora + UNION ALL + parte recursiva. Contra ciclo: caminho num array ou CYCLE, mais limite de profundidade; UNION não para se o level cresce.
+- Desde o PostgreSQL 12, CTE usada uma vez é embutida; MATERIALIZED força a barreira. NOT IN não vira anti-join: o padrão é NOT EXISTS. UNION deduplica e cobra; UNION ALL só concatena.
+
+## TopN.java
+
+```java
+import java.util.*;
+
+public class TopN {
+    record Emp(int id, String nome, int sal) {}
+
+    public static void main(String[] args) {
+        // já em order by sal desc, id
+        var dept = List.of(
+            new Emp(1, "Ana", 9000),
+            new Emp(2, "Bia", 9000),
+            new Emp(3, "Caio", 7000));
+        int rank = 0, dense = 0, anterior = -1;
+        System.out.println("nome  sal  row rank dense");
+        for (int i = 0; i < dept.size(); i++) {
+            var e = dept.get(i);
+            int row = i + 1;
+            if (e.sal() != anterior) {
+                rank = row; // pula os empatados
+                dense++;    // não pula
+                anterior = e.sal();
+            }
+            System.out.printf("%-4s %5d %3d %4d %5d%n",
+                e.nome(), e.sal(), row, rank, dense);
+        }
+    }
+}
+```
+
+```output
+nome  sal  row rank dense
+Ana   9000   1    1     1
+Bia   9000   2    1     1
+Caio  7000   3    3     2
+```
+
+```notes
+7 = "Sem o id de desempate no ORDER BY, qual dos 9000 leva o 1 é arbitrário e pode mudar entre execuções."
+```
+
+```panel
+kind = "text"
+title = "Top 2 por departamento, em SQL"
+caption = "A janela não colapsa as linhas, como faria o GROUP BY. O filtro fica por fora, numa subconsulta ou CTE (Common Table Expression, Expressão de Tabela Comum)."
+lines = [
+  "`select * from (`",
+  "`  select dept, name, salary,`",
+  "`    row_number() over (partition by dept`",
+  "`      order by salary desc, id) as rn`",
+  "`  from emp) t`",
+  "`where rn <= 2;`",
+]
+```
+
+## armadilha.sql
+
+{{quiz:c5-trap-1}}
+
+## incidente-hierarquia.log
+
+{{quiz:c5-incident-1}}

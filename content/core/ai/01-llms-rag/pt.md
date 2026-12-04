@@ -1,0 +1,523 @@
++++
+title = "LLMs, embeddings e RAG no backend"
+npc = "Dra. Hipátia Cosseno"
+hello = [
+  "Cada tubo desta bancada guarda um texto virado em números.",
+  "O modelo não sabe a política da loja. Eu acho o tubo certo e entrego junto com a pergunta.",
+]
+after = "Agora você mede o ângulo antes de encher o prompt."
+
+[techniques.similarity-threshold]
+name = "Limite de similaridade"
+desc = "Só entra no prompt o trecho acima do limite; se nenhum passa, vai sem contexto e o modelo diz que não sabe."
+
+[techniques.context-window-budget]
+name = "Resposta cabe na janela"
+desc = "Instruções, histórico, trechos e a própria resposta somam contra o limite de tokens da chamada."
+
+[techniques.agent-turn-limit]
+name = "Teto de voltas do agente"
+desc = "O loop de ferramentas para num limite de voltas, tempo e custo, e ação irreversível pede confirmação humana."
++++
+
+# Um token de cada vez
+
+- O LLM sorteia o próximo token pelo que é provável. Ele não consulta nada, então inventa com confiança.
+- Temperatura 0 tira o sorteio, mas não garante a mesma resposta: o teste confere estrutura e regras, não o texto exato.
+- A janela soma system, histórico, trechos e a resposta. A API não guarda estado: meu serviço manda a conversa inteira.
+- 300 tokens são 300 passos: leva segundos e cobra por token. Uso streaming e timeout, e nunca chamo o modelo dentro de uma transação.
+
+## ideia.md
+
+```md
+# Um token de cada vez
+O **LLM** (Large Language Model, Grande Modelo de Linguagem) é o corretor do celular que leu uma biblioteca.
+O texto vira **tokens**. Cada token ganha uma nota, vira probabilidade (softmax) e um é sorteado.
+O sorteado entra no texto e a conta recomeça.
+A **temperatura** controla o sorteio: baixa afunila, alta espalha.
+A **janela de contexto** soma system, histórico, trechos e a resposta.
+Ele gera o provável, não o verdadeiro: pode inventar.
+```
+
+```notes
+5 = "Temperatura 0 não garante a mesma resposta: o modelo muda de versão, o lote do servidor dá pequenas diferenças, e vários modelos de raciocínio nem aceitam o ajuste."
+```
+
+```panel
+kind = "table"
+title = "O que vai pela rede: o messages do JSON (JavaScript Object Notation, Notação de Objetos JavaScript)"
+caption = "A conversa inteira vai em toda chamada. O histórico cresce, e o custo também."
+header = ["role", "content"]
+rows = [
+  ["system", "Você é o atendimento da loja. Seja breve."],
+  ["user", "Quanto tempo o boleto leva para compensar?"],
+  ["assistant", "Até 3 dias úteis."],
+  ["user", "E o Pix?"],
+]
+```
+
+## Temperatura.java
+
+```java
+import java.util.*;
+
+public class Temperatura {
+    static final double[] NOTA =
+        {3.2, 2.9, 1.8, 1.1, 0.9, 0.4, -3};
+    // 0 confirmado ... 6 banana
+
+    static double[] prob(double t) {
+        double[] p = new double[NOTA.length];
+        if (t == 0) { // T = 0: pegue o maior
+            p[0] = 1;
+            return p;
+        }
+        double soma = 0;
+        for (int i = 0; i < p.length; i++) {
+            p[i] = Math.exp(NOTA[i] / t);
+            soma += p[i];
+        }
+        for (int i = 0; i < p.length; i++)
+            p[i] /= soma;
+        return p;
+    }
+
+    public static void main(String[] args) {
+        for (double t : new double[]{0, 1, 2}) {
+            var p = prob(t);
+            System.out.printf(Locale.ROOT,
+                "T=%.0f confirmado %.1f%%"
+                + ", banana %.2f%%%n",
+                t, 100 * p[0], 100 * p[6]);
+        }
+    }
+}
+```
+
+```output
+T=0 confirmado 100.0%, banana 0.00%
+T=1 confirmado 44.0%, banana 0.09%
+T=2 confirmado 30.2%, banana 1.36%
+```
+
+```notes
+16 = "Dividir por T pequeno aumenta a distância entre as notas. Com T grande, até banana ganha chance."
+```
+
+```panel
+kind = "bars"
+title = "Probabilidade de cada token com T = 1"
+caption = "Notas do laboratório da página."
+unit = "%"
+items = [
+  { label = "confirmado", value = 44.0, color = "ok", text = "44,0%" },
+  { label = "aprovado", value = 32.6, color = "ok", text = "32,6%" },
+  { label = "recusado", value = 10.8, color = "tipo", text = "10,8%" },
+  { label = "estornado", value = 5.4, color = "tipo", text = "5,4%" },
+  { label = "processado", value = 4.4, color = "tipo", text = "4,4%" },
+  { label = "cancelado", value = 2.7, color = "tipo", text = "2,7%" },
+  { label = "banana", value = 0.1, color = "erro", text = "0,1%" },
+]
+```
+
+## incidente-transacao.log
+
+{{quiz:c1-incident-1}}
+
+# Buscar por sentido antes de perguntar
+
+- O embedding vira o texto num vetor: sentido parecido fica perto, mesmo sem palavra em comum. O cosseno mede o ângulo.
+- Ingestão: corto em chunks, gero o embedding e gravo. Consulta: embedding da pergunta, k mais próximos acima do limite, prompt.
+- O prompt manda responder só com o contexto, citar o id e dizer que não sabe. Nada acima do limite: a pergunta vai sem contexto.
+
+## ideia.md
+
+```md
+# Achar o trecho certo antes de perguntar
+O **embedding** é o endereço do texto numa livraria por assunto: sentido parecido mora perto.
+O **cosseno** mede o ângulo entre dois vetores e ignora o tamanho do texto.
+O **RAG** (Retrieval-Augmented Generation, Geração Aumentada por Recuperação) busca os **k** trechos mais próximos **acima de um limite** e cola junto da pergunta.
+O prompt manda: só com base nisto, cite o id, diga que não sabe.
+```
+
+```notes
+2 = "Aqui são 3 dimensões nomeadas à mão. Um modelo real gera centenas a milhares, que ninguém sabe nomear (o pgvector do Spring AI usa 1536 por padrão)."
+```
+
+```panel
+kind = "flow"
+title = "Ingestão"
+steps = [
+  "documento",
+  "chunks",
+  "embedding",
+  "banco vetorial",
+]
+```
+
+```panel
+kind = "flow"
+title = "Consulta"
+steps = [
+  "pergunta",
+  "embedding",
+  "top-k acima do limite",
+  "prompt",
+  "LLM",
+]
+```
+
+## Rag.java
+
+```java
+import java.util.*;
+
+public class Rag {
+    // dimensões: [cartão, devolução, entrega]
+    static Map<String, double[]> base =
+        new TreeMap<>(Map.of(
+            "ajuda-03", new double[]{2, 1, 0},
+            "ajuda-05", new double[]{0, 0, 3},
+            "ajuda-08", new double[]{0, 1, 0}));
+
+    static double cos(double[] a, double[] b) {
+        double dot = 0, na = 0, nb = 0;
+        for (int i = 0; i < a.length; i++) {
+            dot += a[i] * b[i];
+            na += a[i] * a[i];
+            nb += b[i] * b[i];
+        }
+        if (na == 0 || nb == 0) return 0;
+        return dot / Math.sqrt(na * nb);
+    }
+
+    static void buscar(String q, double... v) {
+        System.out.println("pergunta: " + q);
+        int achados = 0;
+        for (var t : base.entrySet()) {
+            double s = cos(v, t.getValue());
+            boolean entra = s >= 0.3; // limite
+            if (entra) achados++;
+            System.out.printf(Locale.ROOT,
+                "  %s %.3f %s%n", t.getKey(), s,
+                entra ? "vai ao prompt" : "fica");
+        }
+        if (achados == 0) System.out.println(
+            "  sem contexto: diga que não sabe");
+    }
+
+    public static void main(String[] args) {
+        buscar("reembolso da fatura", 1, 1, 0);
+        buscar("vendem geladeira?", 0, 0, 0);
+    }
+}
+```
+
+```output
+pergunta: reembolso da fatura
+  ajuda-03 0.949 vai ao prompt
+  ajuda-05 0.000 fica
+  ajuda-08 0.707 vai ao prompt
+pergunta: vendem geladeira?
+  ajuda-03 0.000 fica
+  ajuda-05 0.000 fica
+  ajuda-08 0.000 fica
+  sem contexto: diga que não sabe
+```
+
+```notes
+27 = "O 0.3 é do brinquedo: não existe limite universal. Ele se calibra por modelo, com perguntas de resposta conhecida."
+38 = "O ajuda-03 fala em estorno no cartão e vence sem nenhuma palavra igual à pergunta."
+```
+
+## incidente-politica.log
+
+{{quiz:c2-incident-1}}
+
+# O RAG erra na busca
+
+- Se o trecho certo não chega ao prompt, nenhum modelo acerta. Antes de trocar o LLM, meço a busca com um golden set e o recall@k.
+- O pgvector guarda o vetor no Postgres, e o HNSW é aproximado: não varre a tabela, e quase sempre acha os vizinhos.
+- Vetores de modelos diferentes não se comparam: trocar o modelo é migração. Reindexo numa tabela nova e viro a leitura de uma vez.
+- Termo exato, como código de erro, escapa do vetor: aí entra a busca híbrida, com full-text.
+
+## ideia.md
+
+```md
+# Se o trecho certo não chega, nenhum modelo acerta
+O **pgvector** põe o tipo `vector`, o operador `<=>` e o índice no Postgres que você já opera.
+O **HNSW** (Hierarchical Navigable Small World, Mundo Pequeno Navegável Hierárquico) é aproximado: acha quase sempre os vizinhos, sem varrer a tabela.
+Alavancas: tamanho e sobreposição do chunk, título e seção como metadados, filtro, busca híbrida e rerank.
+Medir a busca à parte é o que separa demo de produção.
+Cada modelo de embedding gera o **seu próprio espaço**: vetores de modelos diferentes não se comparam, nem com a mesma dimensão.
+```
+
+```notes
+2 = "`<=>` devolve distância de cosseno: similaridade = 1 - distância."
+```
+
+```panel
+kind = "table"
+title = "No banco e no Spring"
+caption = "O operador do índice tem de ser o da consulta. A dimensions da config é a dimensão do modelo."
+header = ["Onde", "Código"]
+rows = [
+  ["Índice", "`CREATE INDEX ... USING hnsw (embedding vector_cosine_ops)`"],
+  ["Consulta", "`ORDER BY embedding <=> :q LIMIT 3`"],
+  ["Spring AI", "`SearchRequest.builder().topK(3).similarityThreshold(0.5)` + `QuestionAnswerAdvisor`"],
+]
+```
+
+## RecallK.java
+
+```java
+import java.util.*;
+
+public class RecallK {
+    // pergunta, trecho certo, ranking da busca
+    record Caso(String q, String certo,
+                List<String> ranking) {}
+
+    static Caso c(String q, String ok, String... r) {
+        return new Caso(q, ok, List.of(r));
+    }
+
+    static final List<Caso> GOLDEN = List.of(
+        c("dinheiro de volta", "ajuda-03",
+          "ajuda-04", "ajuda-03", "ajuda-08"),
+        c("prazo do boleto", "ajuda-02",
+          "ajuda-02", "ajuda-01", "ajuda-05"),
+        c("trocar tamanho", "ajuda-08",
+          "ajuda-08", "ajuda-06", "ajuda-03"),
+        c("cancelar pedido", "ajuda-06",
+          "ajuda-06", "ajuda-08", "ajuda-05"),
+        c("erro E-1042 no boleto", "ajuda-09",
+          "ajuda-02", "ajuda-01", "ajuda-05"));
+
+    static void recall(int k) {
+        int ok = 0;
+        for (var c : GOLDEN) {
+            var topo = c.ranking().subList(0, k);
+            if (topo.contains(c.certo())) ok++;
+            else if (k == 3)
+                System.out.println("falhou: " + c.q());
+        }
+        System.out.printf(Locale.ROOT,
+            "recall@%d = %.2f%n",
+            k, (double) ok / GOLDEN.size());
+    }
+
+    public static void main(String[] args) {
+        recall(1);
+        recall(3);
+    }
+}
+```
+
+```output
+recall@1 = 0.60
+falhou: erro E-1042 no boleto
+recall@3 = 0.80
+```
+
+```notes
+30 = "O embedding pega o sentido, não a sequência E-1042: é o caso da busca híbrida."
+34 = "recall@k é a fração das perguntas em que o trecho certo aparece no top-k."
+```
+
+## incidente-embedding.log
+
+{{quiz:c3-incident-1}}
+
+# O modelo pede, seu código executa
+
+- No tool calling mando nome, descrição e JSON Schema. O modelo devolve um pedido, meu código executa e chamo de novo: esse loop é o agente.
+- Argumento de tool é entrada não confiável, como um request da internet. A identidade vem da sessão.
+- Prompt injection não se resolve com prompt. O loop tem teto de voltas, tempo e custo, e ação irreversível pede confirmação.
+- Saída estruturada: o schema no prompt ou imposto pelo provedor. Valido os valores antes de gravar.
+
+## ideia.md
+
+```md
+# O consultor pede, o atendente decide
+O consultor ao telefone só **pede**: "o status do pedido 4512".
+Quem tem o login, decide e lê a tela é o atendente: **seu código**.
+Você manda nome, descrição e JSON Schema. O modelo pede, você executa e chama de novo.
+```
+
+```notes
+2 = "Ferramentas do próprio provedor, como busca na web, rodam lá. As suas rodam no seu código."
+```
+
+```panel
+kind = "table"
+title = "Quem faz o quê"
+header = ["Peça", "Quem decide", "Quem executa", "O que você valida"]
+rows = [
+  ["Resposta em texto", "modelo", "ninguém", "se usou o contexto e citou a fonte"],
+  ["Saída estruturada", "modelo, preso ao schema só se o provedor impõe", "seu código converte", "valores dentro das regras"],
+  ["Tool call", "modelo escolhe tool e argumentos", "seu código", "argumentos e permissão do usuário"],
+  ["Agente", "modelo, a cada volta", "seu código, em loop", "teto de voltas, tempo e custo; confirmação humana no irreversível"],
+]
+```
+
+## LoopDeFerramentas.java
+
+```java
+import java.util.*;
+
+public class LoopDeFerramentas {
+    sealed interface Msg permits Pede, Volta, Fala {}
+    record Pede(String id) implements Msg {}
+    record Volta(String json) implements Msg {}
+    record Fala(String texto) implements Msg {}
+
+    record Pedido(long cliente, String status) {}
+    static final Map<String, Pedido> PEDIDOS = Map.of(
+        "4512", new Pedido(77, "em trânsito"),
+        "9001", new Pedido(12, "entregue"));
+
+    // modelo de mentira: pede a tool, depois fala
+    static Msg modelo(List<Msg> conversa, String id) {
+        if (conversa.isEmpty()) return new Pede(id);
+        var v = (Volta) conversa.getLast();
+        if (v.json().startsWith("erro"))
+            return new Fala("Não achei esse pedido.");
+        return new Fala("Seu pedido: " + v.json());
+    }
+
+    static String consultar(String id, long logado) {
+        var p = PEDIDOS.get(id);
+        if (p == null || p.cliente() != logado)
+            return "erro: não encontrado";
+        return p.status();
+    }
+
+    static void atender(String id, long logado) {
+        var conversa = new ArrayList<Msg>();
+        for (int volta = 1; volta <= 5; volta++) {
+            Msg saida = modelo(conversa, id);
+            conversa.add(saida);
+            switch (saida) {
+                case Fala f -> {
+                    System.out.println(f.texto());
+                    return;
+                }
+                case Pede p -> conversa.add(new Volta(
+                    consultar(p.id(), logado)));
+                case Volta v -> throw new Error();
+            }
+        }
+    }
+
+    public static void main(String[] args) {
+        atender("4512", 77);
+        atender("9001", 77);
+    }
+}
+```
+
+```output
+Seu pedido: em trânsito
+Não achei esse pedido.
+```
+
+```notes
+25 = "Responde \"não encontrado\", e não \"proibido\": não vaza que o pedido existe."
+30 = "O `logado` vem da sessão autenticada. Do modelo só vem o id, e ele é entrada não confiável."
+32 = "Sem teto, um modelo que pede ferramenta sem parar vira um loop caro."
+```
+
+## armadilha.java
+
+{{quiz:c4-trap-1}}
+
+## Triagem.java
+
+```java
+import org.springframework.ai.converter.*;
+
+public class Triagem {
+    record Chamado(String categoria, int urgencia,
+                   String resumo) {}
+
+    public static void main(String[] args) {
+        var conv =
+            new BeanOutputConverter<>(Chamado.class);
+        // o que o .entity() cola no prompt
+        for (var l : conv.getFormat().split("\n"))
+            if (l.contains("JSON format")
+                || l.contains("\"required\""))
+                System.out.println(l.strip());
+
+        var c = conv.convert("""
+            {"categoria": "PAGAMENTO", "urgencia": 9,
+             "resumo": "boleto pago e não baixou"}""");
+        System.out.println("convertido: " + c);
+        if (c.urgencia() < 1 || c.urgencia() > 5)
+            System.out.println("recusado: fora de 1..5");
+    }
+}
+```
+
+```output
+Your response should be in JSON format.
+"required" : [ "categoria", "resumo", "urgencia" ],
+convertido: Chamado[categoria=PAGAMENTO, urgencia=9, resumo=boleto pago e não baixou]
+recusado: fora de 1..5
+```
+
+```notes
+9 = "Para o provedor impor o schema: .advisors(AdvisorParams.ENABLE_NATIVE_STRUCTURED_OUTPUT). Sem suporte, o Spring AI volta ao schema no prompt."
+21 = "JSON válido pode estar errado: urgencia 9 converteu sem erro. Quem barra é a sua validação."
+```
+
+# Mais fundo: o que o entrevistador cava
+
+- Com HNSW, o WHERE filtra depois do índice: dos ~40 candidatos, sobram poucos. O iterative_scan (pgvector 0.8+) resolve.
+- A tool pode rodar fora da thread da requisição, onde o SecurityContext está vazio. A identidade vai por toolContext, que nunca chega ao modelo.
+- MCP: a descrição da tool é prompt (tool poisoning), e meu servidor nunca repassa o token do usuário para a API de baixo.
+- RAG para fatos que mudam ou são privados; fine-tuning para comportamento e formato.
+
+## incidente-filtro.log
+
+{{quiz:c5-incident-1}}
+
+## incidente-threadlocal.log
+
+{{quiz:c5-incident-2}}
+
+## mcp.md
+
+```md
+# MCP: uma vez, para qualquer cliente
+O **MCP** (Model Context Protocol, Protocolo de Contexto de Modelo) expõe tools, recursos e prompts uma vez para qualquer cliente compatível.
+A descrição da tool vai para o prompt: um servidor de terceiros pode mandar ler a config. É o **tool poisoning**.
+Defesa: servidor revisado, versão fixada, allowlist, sem segredos no ambiente, confirmação para ler arquivo ou enviar dado.
+No SEU servidor: só aceite token com audience = ele mesmo, e chame a API de baixo com credencial própria.
+```
+
+```notes
+5 = "Repassar o token do usuário (token passthrough) é proibido pela spec: a API de baixo não sabe quem validou o quê. É o confused deputy."
+```
+
+```panel
+kind = "table"
+title = "RAG ou fine-tuning"
+caption = "O modelo não guarda o documento: o treino só ajusta probabilidades."
+header = ["", "Fine-tuning", "RAG"]
+rows = [
+  ["O que é", "continuar o treino com exemplos seus", "buscar trechos e pôr no prompt"],
+  ["Muda", "como responde: tom, formato, tarefa estreita", "o que ele vê: fatos privados ou que mudam"],
+  ["Atualizar", "novo treino", "atualizar o índice"],
+]
+```
+
+```panel
+kind = "text"
+title = "Quanto custa"
+lines = [
+  "O provedor cobra por token, com preço separado para entrada e saída. O de saída costuma custar várias vezes mais.",
+  "Num RAG, quase toda a entrada são os trechos recuperados, não a pergunta.",
+]
+```

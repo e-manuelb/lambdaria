@@ -1,0 +1,108 @@
+id = "advanced-testing"
+atlas_id = "testes-avancados"
+order = 3
+atlas_page = "modulos/testes/testes-avancados.html"
+techniques = ["general-property", "boundary-test"]
+
+[npc_look]
+skin = "#f0cfae"
+hair = "#b8442e"
+shirt = "#7a4fa0"
+pants = "#252a33"
+glasses = true
+hair_style = "long"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Propriedade.java"
+role = "example"
+lang = "java"
+command = "java Propriedade.java"
+
+[[chapters.files]]
+name = "incidente-jqwik.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incidente-fuso.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Mutacao.java"
+role = "example"
+lang = "java"
+command = "java Mutacao.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-pit.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "estado.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Sequencias.java"
+role = "example"
+lang = "java"
+command = "java Sequencias.java"
+
+[[chapters.files]]
+name = "incidente-semente.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

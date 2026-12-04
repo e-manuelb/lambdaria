@@ -1,0 +1,110 @@
+id = "aws-in-practice"
+atlas_id = "aws-pratica"
+order = 7
+atlas_page = "modulos/entrega/aws-pratica.html"
+techniques = ["query-sort-key", "write-sharding", "sns-fan-out"]
+
+[npc_look]
+skin = "#a8714c"
+hair = "#2a2a2a"
+shirt = "#ff9900"
+pants = "#232f3e"
+glasses = true
+hair_style = "bald"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "FanOut.java"
+role = "example"
+lang = "java"
+command = "java FanOut.java"
+
+[[chapters.files]]
+name = "incidente-pagamento.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-upload.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters.files]]
+name = "Assinar.java"
+role = "example"
+lang = "java"
+command = "java -cp \"libs/*\" Assinar.java"
+deps = ["software.amazon.awssdk:s3:2.41.14", "software.amazon.awssdk:auth:2.41.14", "software.amazon.awssdk:aws-core:2.41.14", "software.amazon.awssdk:sdk-core:2.41.14", "software.amazon.awssdk:regions:2.41.14", "software.amazon.awssdk:utils:2.41.14", "software.amazon.awssdk:annotations:2.41.14", "software.amazon.awssdk:http-client-spi:2.41.14", "software.amazon.awssdk:identity-spi:2.41.14", "software.amazon.awssdk:http-auth-spi:2.41.14", "software.amazon.awssdk:http-auth-aws:2.41.14", "software.amazon.awssdk:http-auth:2.41.14", "software.amazon.awssdk:endpoints-spi:2.41.14", "software.amazon.awssdk:metrics-spi:2.41.14", "software.amazon.awssdk:profiles:2.41.14", "software.amazon.awssdk:retries-spi:2.41.14", "software.amazon.awssdk:retries:2.41.14", "software.amazon.awssdk:checksums-spi:2.41.14", "software.amazon.awssdk:checksums:2.41.14", "software.amazon.awssdk:arns:2.41.14", "software.amazon.awssdk:aws-xml-protocol:2.41.14", "software.amazon.awssdk:protocol-core:2.41.14", "software.amazon.awssdk:json-utils:2.41.14", "software.amazon.awssdk:third-party-jackson-core:2.41.14", "software.amazon.awssdk:aws-query-protocol:2.41.14", "software.amazon.awssdk:utils-lite:2.41.14", "software.amazon.eventstream:eventstream:1.0.1", "org.reactivestreams:reactive-streams:1.0.4", "org.slf4j:slf4j-api:2.0.17"]
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Tabela.java"
+role = "example"
+lang = "java"
+command = "java Tabela.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "incidente-throttling.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "Particoes.java"
+role = "example"
+lang = "java"
+command = "java Particoes.java"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "incidente-fatura.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "borda-e-config.md"
+role = "idea"
+lang = "md"

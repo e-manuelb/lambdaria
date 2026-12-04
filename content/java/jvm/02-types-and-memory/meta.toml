@@ -1,0 +1,120 @@
+id = "types-and-memory"
+atlas_id = "tipos-memoria"
+order = 2
+atlas_page = "modulos/java/tipos-memoria.html"
+techniques = ["objects-equals", "reference-copy", "long-literal"]
+topic = "types-memory"
+
+[npc_look]
+skin = "#8a5a3c"
+hair = "#1b1410"
+shirt = "#b5402e"
+pants = "#3a2a20"
+hair_style = "long"
+dress = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "FichaDeEndereco.java"
+role = "example"
+lang = "java"
+command = "java FichaDeEndereco.java"
+
+[[chapters.files]]
+name = "incidente-frete.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "IgualdadeEmJava.java"
+role = "example"
+lang = "java"
+command = "java IgualdadeEmJava.java"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ConversoesDeTipo.java"
+role = "example"
+lang = "java"
+command = "java ConversoesDeTipo.java"
+
+[[chapters.files]]
+name = "incidente-ttl.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "Dinheiro.java"
+role = "example"
+lang = "java"
+command = "java Dinheiro.java"
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c4-trap-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "incidente-histograma.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "heap.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c5-trap-1"
+
+[[chapters.files]]
+name = "string.md"
+role = "idea"
+lang = "md"

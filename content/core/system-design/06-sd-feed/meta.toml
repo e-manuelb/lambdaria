@@ -1,0 +1,102 @@
+id = "sd-feed"
+atlas_id = "sd-feed"
+order = 6
+atlas_page = "modulos/system-design/feed.html"
+techniques = ["celebrity-hybrid-feed", "trimmed-timeline", "hysteresis"]
+
+[npc_look]
+skin = "#e6bf98"
+hair = "#1c1a24"
+shirt = "#e8427a"
+pants = "#3a3550"
+glasses = true
+bun = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "CustoDoFeed.java"
+role = "example"
+lang = "java"
+command = "java CustoDoFeed.java"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "FeedHibrido.java"
+role = "example"
+lang = "java"
+command = "java FeedHibrido.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "JuntarFeed.java"
+role = "example"
+lang = "java"
+command = "java JuntarFeed.java"
+
+[[chapters.files]]
+name = "incidente-timeline.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-particao.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "PaginaOffset.java"
+role = "example"
+lang = "java"
+command = "java PaginaOffset.java"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-curtidas.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

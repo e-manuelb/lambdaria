@@ -1,0 +1,90 @@
+id = "algo-binary-search"
+atlas_id = "algo-busca"
+order = 3
+atlas_page = "modulos/algoritmos/busca.html"
+techniques = ["cut-in-half", "midpoint-without-overflow", "real-n"]
+
+[npc_look]
+skin = "#d9a07a"
+hair = "#c9c4ba"
+shirt = "#3a4fb0"
+pants = "#22263e"
+beard = true
+beard_color = "#c9c4ba"
+glasses = true
+glasses_color = "#e8b84a"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Binaria.java"
+role = "example"
+lang = "java"
+command = "java Binaria.java"
+
+[[chapters.files]]
+name = "incidente-busca-cliente.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "OrdenarCompensa.java"
+role = "example"
+lang = "java"
+command = "java OrdenarCompensa.java"
+
+[[chapters.files]]
+name = "incidente-conciliacao.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "PrimeiraOcorrencia.java"
+role = "example"
+lang = "java"
+command = "java PrimeiraOcorrencia.java"
+
+[[chapters]]
+index = 4
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-plano.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"

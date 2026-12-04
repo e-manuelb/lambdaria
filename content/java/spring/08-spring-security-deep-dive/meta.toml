@@ -1,0 +1,110 @@
+id = "spring-security-deep-dive"
+atlas_id = "spring-security-a-fundo"
+order = 8
+atlas_page = "modulos/spring-boot/spring-security-a-fundo.html"
+techniques = ["specific-rule-first", "authorize-before-write", "closed-issuer-list"]
+topic = "backend"
+
+[npc_look]
+skin = "#a8724c"
+hair = "#4a2e1c"
+shirt = "#3a3a4a"
+pants = "#1e1e28"
+glasses = true
+hair_style = "long"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "PrimeiraQueCasa.java"
+role = "example"
+lang = "java"
+command = "java PrimeiraQueCasa.java"
+
+[[chapters.files]]
+name = "incidente-erro-publico.txt"
+role = "incident"
+lang = "text"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "DuasPortas.java"
+role = "example"
+lang = "java"
+command = "java DuasPortas.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Conversor.java"
+role = "example"
+lang = "java"
+command = "java -cp \"libs/*\" Conversor.java"
+deps = ["org.springframework.security:spring-security-core:6.2.0", "org.springframework.security:spring-security-oauth2-core:6.2.0", "org.springframework.security:spring-security-oauth2-jose:6.2.0", "org.springframework.security:spring-security-oauth2-resource-server:6.2.0", "org.springframework:spring-core:6.1.1", "org.springframework:spring-jcl:6.1.1"]
+
+[[chapters.files]]
+name = "incidente-papel-sumiu.txt"
+role = "incident"
+lang = "text"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "CrachaDeServico.java"
+role = "example"
+lang = "java"
+command = "java CrachaDeServico.java"
+
+[[chapters.files]]
+name = "incidente-job-noturno.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "incidente-replicas.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "bff.md"
+role = "idea"
+lang = "md"

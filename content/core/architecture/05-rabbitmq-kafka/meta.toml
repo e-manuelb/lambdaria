@@ -1,0 +1,112 @@
+id = "rabbitmq-kafka"
+atlas_id = "rabbitmq-kafka"
+order = 5
+atlas_page = "modulos/mensageria/rabbitmq-kafka.html"
+techniques = ["partition-key", "partitions-cap-parallelism", "log-replay"]
+
+[npc_look]
+skin = "#d9a07a"
+hair = "#2a1d16"
+shirt = "#ff8a5b"
+pants = "#2c3a55"
+hat = "#f8f3e6"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "FilaELog.java"
+role = "example"
+lang = "java"
+command = "java FilaELog.java"
+
+[[chapters.files]]
+name = "incidente-antifraude.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Topico.java"
+role = "example"
+lang = "java"
+command = "java Topico.java"
+
+[[chapters.files]]
+name = "incidente-pdf.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Particoes.java"
+role = "example"
+lang = "java"
+command = "java Particoes.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Lote.java"
+role = "example"
+lang = "java"
+command = "java Lote.java"
+
+[[chapters.files]]
+name = "incidente-rebalance.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "rebalance.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-retencao.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "share-groups.md"
+role = "idea"
+lang = "md"

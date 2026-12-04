@@ -1,0 +1,4 @@
+id = "system-design"
+order = 10
+atlas_regions = ["metropole"]
+bosses = ["metro-black-friday"]

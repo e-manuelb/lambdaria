@@ -1,0 +1,129 @@
+id = "api-design-openapi"
+atlas_id = "desenho-openapi"
+order = 2
+atlas_page = "modulos/apis/desenho-openapi.html"
+techniques = ["cursor-tiebreaker", "tolerant-enum", "problem-details"]
+
+[npc_look]
+skin = "#f0cfae"
+hair = "#c8c0b0"
+shirt = "#6a4a2a"
+pants = "#2e2620"
+glasses = true
+glasses_color = "#c9a227"
+hair_style = "long"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Paginas.java"
+role = "example"
+lang = "java"
+command = "java Paginas.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c1-trap-1"
+
+[[chapters.files]]
+name = "incidente-exportacao.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "CobrancaNaoEncontrada.java"
+role = "example"
+lang = "java"
+command = "java -cp \"libs/*\" CobrancaNaoEncontrada.java"
+deps = ["org.springframework:spring-web:6.2.12", "org.springframework:spring-core:6.2.12", "org.springframework:spring-jcl:6.2.12"]
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "EnumNovo.java"
+role = "example"
+lang = "java"
+command = "java -cp \"libs/*\" EnumNovo.java"
+deps = ["com.fasterxml.jackson.core:jackson-databind:2.19.2", "com.fasterxml.jackson.core:jackson-core:2.19.2", "com.fasterxml.jackson.core:jackson-annotations:2.19.2"]
+
+[[chapters.files]]
+name = "incidente-estornada.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "api-docs.yaml"
+role = "example"
+lang = "yaml"
+
+[[chapters.files]]
+name = "incidente-esquema.txt"
+role = "incident"
+lang = "text"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "contrato.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-cursor.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "Janela.java"
+role = "example"
+lang = "java"
+command = "java -cp \"libs/*\" Janela.java"
+deps = ["org.springframework.data:spring-data-commons:3.3.11", "org.springframework:spring-core:6.2.12", "org.springframework:spring-jcl:6.2.12", "org.springframework:spring-beans:6.2.12", "org.slf4j:slf4j-api:2.0.17"]

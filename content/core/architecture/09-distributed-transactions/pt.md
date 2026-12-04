@@ -1,0 +1,635 @@
++++
+title = "Transações distribuídas: saga, 2PC, event sourcing e CQRS"
+npc = "Piloto Lauro Cabotagem"
+hello = [
+  "Cada porto tem o seu livro, e nenhum apaga o do vizinho.",
+  "Se a viagem dá errado, eu volto porto por porto.",
+]
+after = "Desfazer é navegar de volta, do último porto ao primeiro."
+
+[techniques.compensate-in-reverse]
+name = "Compensar ao contrário"
+desc = "Se um passo da saga falha, as compensações rodam do último passo feito para o primeiro."
+
+[techniques.irreversible-last]
+name = "Irreversível por último"
+desc = "Passos que podem falhar por regra de negócio vêm antes; e-mail e nota fiscal só depois do ponto sem volta."
+
+[techniques.query-before-compensating]
+name = "Consultar antes de compensar"
+desc = "Prazo vencido é falha ambígua: pergunte o status ao participante antes de seguir ou compensar."
++++
+
+# Não existe rollback pela rede
+
+- O @Transactional cobre uma conexão com um banco só. HTTP, Kafka e e-mail ficam de fora e não voltam no rollback.
+- Escrita dupla erra dos dois jeitos: publicar antes do commit espalha evento falso; depois, perde o evento se o processo cair no meio.
+- Outbox: o evento vai para uma tabela no mesmo commit do dado, e um relay publica pelo menos uma vez. Por isso o consumidor é idempotente.
+- O AFTER_COMMIT evita o evento falso, mas ainda perde o envio se o processo cair. A outbox resolve os dois.
+
+## ideia.md
+
+```md
+# Sem borracha para dois livros
+O cartório recusou depois que o banco liberou o financiamento: o banco faz um lançamento novo, não apaga o antigo.
+O `@Transactional` abre uma transação **ACID** (Atomicity, Consistency, Isolation, Durability, Atomicidade, Consistência, Isolamento, Durabilidade) numa conexão, presa à thread, com um banco só.
+Chamada **HTTP** (Hypertext Transfer Protocol, Protocolo de Transferência de Hipertexto), mensagem no Kafka e e-mail ficam fora: o rollback não os desfaz.
+**Escrita dupla** (gravar e publicar) erra dos dois jeitos: antes do commit, espalha evento falso; depois, perde o evento se o processo cair no meio.
+**Outbox**: o evento vai para uma tabela no mesmo commit do dado, e um relay publica depois, pelo menos uma vez.
+```
+
+```notes
+5 = "O COMMIT pode falhar no fim, por deadlock, timeout ou constraint no flush."
+6 = "Como o relay busca o pendente é assunto da Entrega garantida."
+```
+
+```panel
+kind = "table"
+title = "Onde publicar o evento"
+header = ["Momento", "Se der errado"]
+rows = [
+  ["antes do commit", "evento de um pedido que não existe"],
+  ["depois do commit, direto", "some se o processo cair entre os dois"],
+  ["`@TransactionalEventListener(AFTER_COMMIT)`", "idem"],
+  ["outbox", "pode sair 2 vezes: o consumidor é idempotente"],
+]
+```
+
+## incidente-email.log
+
+{{quiz:c1-incident-1}}
+
+## EscritaDupla.java
+
+```java
+import java.util.*;
+
+public class EscritaDupla {
+    static List<String> banco = new ArrayList<>();
+    static List<String> outbox = new ArrayList<>();
+    static List<String> broker = new ArrayList<>();
+
+    // a transação: no fim, COMMIT ou ROLLBACK
+    static void tx(boolean commitOk, Runnable r) {
+        var b = new ArrayList<>(banco);
+        var o = new ArrayList<>(outbox);
+        r.run();
+        if (!commitOk) { // constraint no flush
+            banco = b;
+            outbox = o;
+        }
+    }
+
+    public static void main(String[] a) {
+        // A: publica antes do commit
+        tx(false, () -> {
+            banco.add("Pedido 42");
+            broker.add("PedidoFechado 42");
+        });
+        System.out.println("A broker: " + broker
+            + " | banco: " + banco);
+
+        broker.clear();
+        // B: evento na outbox, mesma transação
+        tx(false, () -> {
+            banco.add("Pedido 42");
+            outbox.add("PedidoFechado 42");
+        });
+        System.out.println("B outbox: " + outbox
+            + " | banco: " + banco);
+
+        // C: o commit passa; o relay publica depois
+        tx(true, () -> {
+            banco.add("Pedido 42");
+            outbox.add("PedidoFechado 42");
+        });
+        broker.addAll(outbox); // relay
+        outbox.clear();
+        System.out.println("C broker: " + broker
+            + " | banco: " + banco);
+    }
+}
+```
+
+```output
+A broker: [PedidoFechado 42] | banco: []
+B outbox: [] | banco: []
+C broker: [PedidoFechado 42] | banco: [Pedido 42]
+```
+
+```notes
+23 = "Publicado antes do commit: o mundo já ouviu, e o rollback não alcança o broker."
+32 = "Mesmo commit: os dois ou nenhum."
+```
+
+# 2PC: atômico, mas trava
+
+- No 2PC, o coordenador pede prepare. Quem vota SIM grava, segura os locks e não decide mais sozinho.
+- O coordenador grava a decisão no log antes de enviá-la. Se cai entre as fases, os participantes ficam em dúvida, com os locks presos.
+- Entre microsserviços quase não se usa: todos precisam falar XA, e Kafka e APIs REST não falam; e todos ficam presos ao coordenador.
+
+## ideia.md
+
+```md
+# Todos dizem sim, depois alguém decide
+Num casamento, o juiz desmaia entre o último "sim" e a declaração: ninguém sabe se casou.
+**2PC** (two-phase commit, confirmação em duas fases). Fase 1: o coordenador pede **prepare**. Quem vota SIM grava, segura os locks e não decide mais sozinho.
+Fase 2: o coordenador grava a decisão no log e só então a envia. Se ele cai no meio, o participante fica **em dúvida**.
+Todos precisam falar **XA** (eXtended Architecture, Arquitetura Estendida). Kafka e as **APIs** (Application Programming Interface, Interface de Programação de Aplicações) **REST** (Representational State Transfer, Transferência de Estado Representacional) não falam.
+Em Java, o XA vem pela **JTA** (Jakarta Transactions API, API de Transações Jakarta). E a disponibilidade de todos fica amarrada à do coordenador.
+```
+
+```panel
+kind = "flow"
+title = "Tudo certo, e mesmo assim trava"
+steps = [
+  "coordenador: PREPARE",
+  "estoque: SIM",
+  "pagamentos: SIM",
+  "log: COMMIT",
+  "fase 2: COMMIT",
+]
+```
+
+## DoisPCBloqueado.java
+
+```java
+import java.util.*;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
+
+public class DoisPCBloqueado {
+    static class Participante {
+        final String nome;
+        final ReentrantLock lockDaLinha =
+            new ReentrantLock();
+        String estado = "ATIVO";
+        Participante(String n) { nome = n; }
+
+        boolean preparar() { // fase 1
+            lockDaLinha.lock();
+            estado = "PREPARADO";
+            diz(nome + ": PREPARADO, vota SIM"
+                + " e segura o lock da linha");
+            return true;
+        }
+
+        void decidir(boolean commit) { // fase 2
+            estado = commit ? "CONFIRMADO" : "DESFEITO";
+            lockDaLinha.unlock();
+            diz(nome + ": " + estado + ", lock liberado");
+        }
+    }
+
+    static void diz(String s) {
+        System.out.println("  " + s);
+    }
+
+    // outra transação quer a mesma linha
+    static void outraTenta(Participante p)
+            throws InterruptedException {
+        var t = new Thread(() -> {
+            boolean pegou = false;
+            try {
+                pegou = p.lockDaLinha.tryLock(
+                    300, TimeUnit.MILLISECONDS);
+            } catch (InterruptedException e) {}
+            diz("outra transação em " + p.nome + ": "
+                + (pegou ? "conseguiu o lock"
+                : "esperou 300 ms e desistiu (linha"
+                + " travada, estado " + p.estado + ")"));
+            if (pegou) p.lockDaLinha.unlock();
+        });
+        t.start();
+        t.join();
+    }
+
+    public static void main(String[] a)
+            throws InterruptedException {
+        var estoque = new Participante("estoque-db");
+        var pagto = new Participante("pagamentos-db");
+        List<String> logDuravel = new ArrayList<>();
+        System.out.println("Fase 1 (prepare):");
+        boolean sim = estoque.preparar()
+            & pagto.preparar();
+        logDuravel.add(sim ? "COMMIT" : "ABORT");
+        diz("coordenador grava a decisão no log: "
+            + logDuravel);
+        System.out.println(
+            "Coordenador CAI antes de mandar a fase 2.");
+        outraTenta(estoque);
+        outraTenta(pagto);
+        diz("os participantes não podem desfazer "
+            + "sozinhos: o coordenador pode ter "
+            + "decidido COMMIT");
+        String d = logDuravel.get(0);
+        System.out.println("Coordenador volta, lê o "
+            + "log e termina a fase 2: " + d);
+        estoque.decidir(d.equals("COMMIT"));
+        pagto.decidir(d.equals("COMMIT"));
+        outraTenta(estoque);
+    }
+}
+```
+
+```output
+Fase 1 (prepare):
+  estoque-db: PREPARADO, vota SIM e segura o lock da linha
+  pagamentos-db: PREPARADO, vota SIM e segura o lock da linha
+  coordenador grava a decisão no log: [COMMIT]
+Coordenador CAI antes de mandar a fase 2.
+  outra transação em estoque-db: esperou 300 ms e desistiu (linha travada, estado PREPARADO)
+  outra transação em pagamentos-db: esperou 300 ms e desistiu (linha travada, estado PREPARADO)
+  os participantes não podem desfazer sozinhos: o coordenador pode ter decidido COMMIT
+Coordenador volta, lê o log e termina a fase 2: COMMIT
+  estoque-db: CONFIRMADO, lock liberado
+  pagamentos-db: CONFIRMADO, lock liberado
+  outra transação em estoque-db: conseguiu o lock
+```
+
+```notes
+14 = "É o lock de linha do banco, preso até a fase 2."
+38 = "Outro pedido da mesma camiseta desiste. Na vida real é timeout para o cliente."
+59 = "Gravada antes de enviar: ao voltar, o coordenador relê e termina."
+```
+
+```panel
+kind = "list"
+title = "No PostgreSQL"
+items = [
+  "`PREPARE TRANSACTION` sobrevive ao fim da sessão, com o lock.",
+  "`pg_prepared_xacts` lista as transações presas.",
+  "`max_prepared_transactions = 0` se você não tem gerenciador de transações.",
+]
+```
+
+# Saga: desfazer andando para trás
+
+- Saga é uma sequência de transações locais, uma por serviço. Cada uma tem uma compensação: uma ação de negócio nova, não um rollback.
+- Se um passo falha, as compensações rodam do último passo feito para o primeiro.
+- Não há isolamento: estados como PENDENTE avisam que o dado ainda pode voltar, e o sistema fica consistente no fim.
+- O que pode falhar por regra vem antes; o irreversível, como e-mail e nota fiscal, fica depois do ponto sem volta.
+
+## ideia.md
+
+```md
+# Desfazer andando para trás
+Saga: cada passo confirma no seu banco e tem uma compensação.
+Compensar é fato novo: o estorno fica no histórico, ao lado da cobrança.
+Como numa viagem: o carro falhou? Cancela passagem e hotel.
+Compensa do último passo feito para o primeiro.
+O que não tem volta (e-mail, nota fiscal) fica para o fim.
+Enquanto roda, o pedido fica PENDENTE: ninguém trata como definitivo. No fim, fica consistente: **consistência eventual**.
+```
+
+```notes
+6 = "O ponto sem volta é a transação pivô. Os passos depois dele são repetidos até dar certo."
+7 = "Chama-se semantic lock."
+```
+
+```panel
+kind = "flow"
+title = "O pedido quando a entrega falha"
+steps = [
+  "PENDENTE",
+  "reserva",
+  "cobra",
+  "entrega falha",
+  "estorna",
+  "libera",
+  "CANCELADO",
+]
+```
+
+## Saga.java
+
+```java
+import java.util.*;
+
+public class Saga {
+    record Etapa(String faz, String desfaz) {}
+
+    public static void main(String[] args) {
+        var etapas = List.of(
+            new Etapa("cria pedido PENDENTE",
+                "cancela o pedido"),
+            new Etapa("reserva 2 unidades",
+                "libera a reserva"),
+            new Etapa("cobra R$ 180,00",
+                "estorna R$ 180,00"),
+            new Etapa("agenda a entrega",
+                "cancela a coleta"));
+        Deque<Etapa> feitas = new ArrayDeque<>();
+        boolean falhou = false;
+        for (Etapa e : etapas) {
+            if (e.faz().startsWith("agenda")) {
+                System.out.println("FALHOU: "
+                    + "endereço sem transportadora");
+                falhou = true;
+                break;
+            }
+            System.out.println("ok: " + e.faz());
+            feitas.push(e); // a última fica no topo
+        }
+        // da última feita para a primeira
+        while (falhou && !feitas.isEmpty())
+            System.out.println("desfaz: "
+                + feitas.pop().desfaz());
+    }
+}
+```
+
+```output
+ok: cria pedido PENDENTE
+ok: reserva 2 unidades
+ok: cobra R$ 180,00
+FALHOU: endereço sem transportadora
+desfaz: estorna R$ 180,00
+desfaz: libera a reserva
+desfaz: cancela o pedido
+```
+
+```notes
+26 = "Pilha: a última feita fica no topo, e o pop devolve na ordem inversa."
+```
+
+## armadilha.java
+
+{{quiz:c3-trap-1}}
+
+# Saga em produção: repetição, prazo e quem coordena
+
+- A compensação pode chegar duas vezes: gravo a chave (id da saga + passo) na mesma transação do efeito e mando uma idempotency key ao provedor.
+- Prazo vencido não é falha: o passo pode ter dado certo e só a resposta se perdeu. Pergunto o status antes de seguir ou compensar.
+- Orquestração põe fluxo e estado num lugar só. Coreografia não tem centro e serve para 2 ou 3 passos.
+
+## ideia.md
+
+```md
+# Quem coordena a saga
+**Orquestração**: um orquestrador manda comandos ("reserve", "cobre") e grava o passo atual numa tabela.
+**Coreografia**: cada serviço ouve um evento e publica o próximo. Não há centro.
+O estado persistido sobrevive a restart: o orquestrador retoma de onde parou.
+Cada passo tem um prazo, gravado como deadline na tabela. Timer em memória morre no restart.
+Prazo vencido é ambíguo: o passo pode ter dado certo e só a resposta se perdeu.
+Comandos e compensações chegam **pelo menos uma vez**: num rebalance, o que não teve offset confirmado volta. Cada passo grava uma chave (id da saga + passo) na mesma transação do efeito e ignora a repetida.
+```
+
+```panel
+kind = "table"
+title = "Orquestração ou coreografia"
+caption = "Temporal e Camunda são orquestradores prontos, com estado, timers e retries."
+header = ["Critério", "Orquestração", "Coreografia"]
+rows = [
+  ["passos", "muitos, com regras", "2 ou 3"],
+  ["onde a saga está", "uma consulta", "juntar logs de vários serviços"],
+  ["acoplamento", "o orquestrador conhece todos", "sem centro, mas com risco de ciclo A→B→C→A"],
+]
+```
+
+## incidente-estorno.log
+
+{{quiz:c4-incident-1}}
+
+# Event sourcing e CQRS: guardar o extrato
+
+- Event sourcing guarda os fatos só acrescentando. O estado é a soma dos eventos, e "como estava no dia 4" sai relendo até ali.
+- O comando valida contra o estado atual e só acrescenta um evento. O estorno é um evento novo; o Pix continua lá.
+- CQRS separa o lado que valida comandos do lado de leitura, montado por projeções e eventualmente consistente.
+- Um não exige o outro. Uso event sourcing quando o histórico é o negócio, como conta e ledger, não num CRUD.
+
+## ideia.md
+
+```md
+# O extrato, não o saldo
+O extrato guarda cada depósito, Pix e estorno. O saldo é a conta feita em cima.
+**Event sourcing**: guarda os eventos (PixEnviado, PixEstornado), imutáveis, e só acrescenta.
+O estado é o **fold** dos eventos: aplicados em ordem. "Como estava no dia 4" sai relendo até o dia 4.
+Ganha auditoria, consulta no tempo e visões novas. Paga com esquema de evento, snapshots e consultas difíceis.
+**CQRS** (Command Query Responsibility Segregation, Separação de Responsabilidade entre Comando e Consulta): o lado que valida comandos fica separado do lado de leitura, feito de projeções e eventualmente consistente.
+```
+
+```notes
+5 = "Para só auditar, uma tabela de histórico (ou o Hibernate Envers, que versiona as entidades) basta. Event sourcing compensa quando o histórico é o negócio: conta, ledger, rastreio."
+```
+
+```panel
+kind = "table"
+title = "São coisas diferentes"
+header = ["", "Event sourcing", "CQRS"]
+rows = [
+  ["o que faz", "guarda os fatos como fonte da verdade", "separa escrita de leitura"],
+  ["precisa do outro?", "não: projeção simples basta", "não: tabela desnormalizada alimentada por eventos comuns"],
+]
+```
+
+## EventSourcingConta.java
+
+```java
+import static java.math.BigDecimal.ZERO;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.util.*;
+
+public class EventSourcingConta {
+    sealed interface Evento permits ContaAberta,
+            Depositado, PixEnviado, PixEstornado {
+        String conta();
+        LocalDate data();
+    }
+    record ContaAberta(String conta, LocalDate data)
+        implements Evento {}
+    record Depositado(String conta, LocalDate data,
+        BigDecimal valor) implements Evento {}
+    record PixEnviado(String conta, LocalDate data,
+        BigDecimal valor) implements Evento {}
+    record PixEstornado(String conta, LocalDate data,
+        BigDecimal valor) implements Evento {}
+
+    record Conta(BigDecimal saldo) {
+        Conta aplicar(Evento e) {
+            return switch (e) {
+                case ContaAberta c -> new Conta(ZERO);
+                case Depositado d -> mais(d.valor());
+                case PixEnviado p -> menos(p.valor());
+                case PixEstornado r -> mais(r.valor());
+            };
+        }
+        Conta mais(BigDecimal v) {
+            return new Conta(saldo.add(v));
+        }
+        Conta menos(BigDecimal v) {
+            return new Conta(saldo.subtract(v));
+        }
+    }
+
+    static final List<Evento> eventStore =
+        new ArrayList<>();
+
+    static Conta carregar(String id, LocalDate ate) {
+        var c = new Conta(ZERO);
+        for (Evento e : eventStore)
+            if (e.conta().equals(id)
+                    && !e.data().isAfter(ate))
+                c = c.aplicar(e);
+        return c;
+    }
+
+    static void enviarPix(String id, LocalDate dia,
+                          String valor) {
+        var c = carregar(id, LocalDate.MAX);
+        var v = new BigDecimal(valor);
+        if (c.saldo().compareTo(v) < 0) {
+            System.out.println("recusado: Pix de "
+                + valor + " com saldo " + c.saldo());
+            return;
+        }
+        eventStore.add(new PixEnviado(id, dia, v));
+    }
+
+    public static void main(String[] a) {
+        var d1 = LocalDate.of(2026, 10, 1);
+        eventStore.add(new ContaAberta("c-77", d1));
+        eventStore.add(new Depositado("c-77", d1,
+            new BigDecimal("500.00")));
+        enviarPix("c-77", d1.plusDays(2), "120.00");
+        enviarPix("c-77", d1.plusDays(4), "900.00");
+        eventStore.add(new PixEstornado("c-77",
+            d1.plusDays(5), new BigDecimal("120.00")));
+        System.out.println("saldo atual: "
+            + carregar("c-77", LocalDate.MAX).saldo());
+        var dia4 = d1.plusDays(3);
+        System.out.println("em " + dia4 + ": "
+            + carregar("c-77", dia4).saldo());
+    }
+}
+```
+
+```output
+recusado: Pix de 900.00 com saldo 380.00
+saldo atual: 500.00
+em 2026-10-04: 380.00
+```
+
+```notes
+23 = "Isto é o fold: estado = eventos aplicados em ordem."
+52 = "O comando valida contra o estado ATUAL. A data passada é só para leitura."
+59 = "Só acrescenta. Nada se edita nem se apaga."
+```
+
+## incidente-review.txt
+
+{{quiz:c5-incident-1}}
+
+# Mais fundo: o que o entrevistador cava
+
+- Só acrescentar não evita o gasto em dobro: o append leva a versão esperada, e o store recusa se o stream andou. Quem perde recarrega e valida de novo.
+- Snapshot é cache com versão; evento antigo se lê com upcaster; a LGPD se cumpre destruindo a chave do cliente.
+- Compensação não pode falhar: idempotente, retry com backoff, estado persistido e, no fim, DLQ com alerta e runbook.
+- Spanner e CockroachDB fazem 2PC sem o bloqueio do coordenador caído: cada participante é um grupo replicado por consenso e a decisão vai para um log replicado. Entre serviços, saga e outbox.
+
+## AppendOtimista.java
+
+```java
+import java.util.*;
+
+public class AppendOtimista {
+    record Evento(String tipo, int valor) {}
+    static class ConflitoDeVersao
+        extends RuntimeException {}
+
+    static Map<String, List<Evento>> store =
+        new HashMap<>();
+
+    static void append(String stream,
+            int versaoEsperada, Evento ev) {
+        var evs = store.computeIfAbsent(stream,
+            k -> new ArrayList<>());
+        if (evs.size() != versaoEsperada)
+            throw new ConflitoDeVersao();
+        evs.add(ev);
+    }
+
+    static int saldo(List<Evento> evs) {
+        return evs.stream()
+            .mapToInt(Evento::valor).sum();
+    }
+
+    // o comando lembra a versão que leu
+    static String pix(String id, int versao,
+                      int saldo, int valor) {
+        if (saldo < valor)
+            return "recusado, saldo " + saldo;
+        try {
+            append(id, versao,
+                new Evento("PixEnviado", -valor));
+            return "gravou a v" + (versao + 1);
+        } catch (ConflitoDeVersao e) {
+            var evs = store.get(id); // recarrega
+            System.out.println("  conflito: o stream"
+                + " já está na v" + evs.size());
+            return pix(id, evs.size(), saldo(evs),
+                valor);
+        }
+    }
+
+    public static void main(String[] a) {
+        append("c-77", 0, new Evento("Aberta", 0));
+        append("c-77", 1, new Evento("Deposito", 500));
+        // os dois comandos leram v2, saldo 500
+        var evs = store.get("c-77");
+        int v = evs.size(), s = saldo(evs);
+        System.out.println("1º Pix de 400: "
+            + pix("c-77", v, s, 400));
+        System.out.println("2º Pix de 400: "
+            + pix("c-77", v, s, 400));
+    }
+}
+```
+
+```output
+1º Pix de 400: gravou a v3
+  conflito: o stream já está na v3
+2º Pix de 400: recusado, saldo 100
+```
+
+```notes
+15 = "Mesma ideia do @Version do JPA (Jakarta Persistence API, API de Persistência Jakarta)."
+```
+
+```panel
+kind = "text"
+title = "No PostgreSQL"
+lines = [
+  "`PRIMARY KEY (stream_id, versao)` na tabela de eventos: o segundo INSERT com a mesma versão falha.",
+  "Basta uma restrição do **SQL** (Structured Query Language, Linguagem de Consulta Estruturada).",
+]
+```
+
+## com-o-tempo.md
+
+```md
+# Event sourcing com o tempo
+**Snapshot** a cada N eventos, com a versão que ele representa. É cache: pode ser refeito.
+Muitas vezes é melhor um stream mais curto: fechar o período e abrir outro com o saldo de abertura.
+**Upcasting**: cada evento tem versão de esquema, e o upcaster converte v1 em v2 na leitura. Para mudar o gravado, copia-se o stream.
+**Crypto-shredding**: uma chave por cliente, num store separado. Apagar é destruir a chave; as projeções que copiaram os dados são refeitas.
+É assim que se atende a **LGPD** (Lei Geral de Proteção de Dados) e a **GDPR** (General Data Protection Regulation, Regulamento Geral de Proteção de Dados).
+```
+
+```notes
+4 = "Aqui é o store lendo o próprio passado. O contrato entre serviços é o campo com padrão, de outro mestre."
+```
+
+```panel
+kind = "text"
+title = "2PC que não trava: Spanner e CockroachDB"
+lines = [
+  "Cada participante não é uma máquina, e sim um grupo replicado por consenso (Paxos no Spanner, Raft no CockroachDB). A decisão do coordenador vai para um log replicado: caiu um nó, outra réplica assume.",
+  "Só funciona dentro de um banco que controla locks e réplicas. Brokers e APIs de outros serviços não participam.",
+]
+```
+
+## incidente-compensacao.log
+
+{{quiz:c6-incident-1}}

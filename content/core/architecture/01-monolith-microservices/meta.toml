@@ -1,0 +1,101 @@
+id = "monolith-microservices"
+atlas_id = "monolito-microsservicos"
+order = 1
+atlas_page = "modulos/arquitetura/monolito-microsservicos.html"
+techniques = ["serial-multiplies", "team-boundary", "strangler-fig"]
+
+[npc_look]
+skin = "#c68a5e"
+hair = "#3a2a20"
+shirt = "#7d8a88"
+pants = "#3a3f48"
+hat = "#e0674a"
+beard = true
+beard_color = "#3a2a20"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Disponibilidade.java"
+role = "example"
+lang = "java"
+command = "java Disponibilidade.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c1-trap-1"
+
+[[chapters.files]]
+name = "incidente-reserva.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Fronteiras.java"
+role = "example"
+lang = "java"
+command = "java Fronteiras.java"
+
+[[chapters.files]]
+name = "incidente-ordem-de-deploy.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Fachada.java"
+role = "example"
+lang = "java"
+command = "java Fachada.java"
+
+[[chapters.files]]
+name = "incidente-duas-verdades.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+extra = true
+
+[[chapters.files]]
+name = "virada.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ParallelRun.java"
+role = "example"
+lang = "java"
+command = "java ParallelRun.java"
+
+[[chapters.files]]
+name = "incidente-p99.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"

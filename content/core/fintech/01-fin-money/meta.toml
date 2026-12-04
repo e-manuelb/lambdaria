@@ -1,0 +1,125 @@
+id = "fin-money"
+atlas_id = "fin-dinheiro"
+order = 1
+atlas_page = "modulos/fintech/dinheiro.html"
+techniques = ["bigdecimal-from-string", "round-half-even", "largest-remainder-split"]
+
+[npc_look]
+skin = "#e8b98f"
+hair = "#d9d9d9"
+shirt = "#2f5fbf"
+pants = "#2a2a35"
+hat = "#1e3f8a"
+glasses = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Dinheiro.java"
+role = "example"
+lang = "java"
+command = "java Dinheiro.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c1-trap-1"
+
+[[chapters.files]]
+name = "incidente-tarifa.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Arredondar.java"
+role = "example"
+lang = "java"
+command = "java Arredondar.java"
+
+[[chapters.files]]
+name = "incidente-parcelas.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "Rateio.java"
+role = "example"
+lang = "java"
+command = "java Rateio.java"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Moeda.java"
+role = "example"
+lang = "java"
+command = "java Moeda.java"
+
+[[chapters.files]]
+name = "incidente-iene.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "bordas.md"
+role = "idea"
+lang = "md"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "juros.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Juros.java"
+role = "example"
+lang = "java"
+command = "java Juros.java"
+
+[[chapters.files]]
+name = "incidente-planilha.txt"
+role = "incident"
+lang = "text"
+slot = "c5-incident-1"

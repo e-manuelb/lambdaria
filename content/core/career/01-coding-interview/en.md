@@ -1,0 +1,323 @@
++++
+title = "Coding interview"
+npc = "Priya Raman"
+hello = [
+  "First floor, coding room. Fresh marker, the whiteboard is yours.",
+  "Rule one in my room: no code before your first question.",
+]
+after = "See? You got stuck and I still had plenty to write down. Next room."
+
+[techniques.clarify-before-coding]
+name = "Clarify before coding"
+desc = "Ask about input size, sorting, duplicates and the empty case before any code."
+
+[techniques.brute-force-baseline]
+name = "Brute force as baseline"
+desc = "Say the obvious solution and its Big-O, then optimize from there."
+
+[techniques.say-the-invariant]
+name = "Say the invariant"
+desc = "One sentence true on every loop turn is your proof of correctness."
++++
+
+# The 45-minute script
+
+- The interviewer fills a signal sheet: understood, communicated, efficient, clean, tested. Silence leaves nothing to score.
+- The order: clarify, small example, brute force with Big-O, bottleneck and pattern, ask to code, narrate, trace by hand, state time and space.
+- Every clarifying question can change the algorithm.
+
+## ideia.md
+
+```md
+# Ask before you prescribe
+A good doctor asks before prescribing.
+Order: clarify, small example, brute force with Big-O, bottleneck and pattern, "Can I go ahead and code this?", code aloud, trace by hand, time and space.
+Each answer changes the algorithm: unsorted means HashMap, O(n) time and space; sorted means two pointers, O(n) time, O(1) space.
+Stuck at minute 12? Say you will code the brute force well and point where you would optimize.
+Silence leaves nothing to write.
+```
+
+```notes
+3 = "Meta's official 2022 guide mentions two problems in 35 minutes of coding: about half the time for each."
+```
+
+```panel
+kind = "table"
+title = "Where the minutes go"
+caption = "Illustrative minutes: ask the recruiter how many problems fit."
+header = ["Stage", "1 problem (45 min)", "2 problems (35 min)"]
+rows = [
+  ["Clarify", "4", "2"],
+  ["Example + brute force", "5", "2"],
+  ["Optimize", "6", "together"],
+  ["Code", "15", "9"],
+  ["Test + complexity", "5", "3"],
+]
+```
+
+## incidente-silencio.txt
+
+{{quiz:c1-incident-1}}
+
+## TwoSum.java
+
+```java
+import java.util.*;
+
+public class TwoSum {
+    // brute force: every pair, O(n^2)
+    static long pairs(long n) {
+        return n * (n - 1) / 2;
+    }
+
+    // one pass, O(n): look up the complement
+    // BEFORE storing the current value
+    static int[] twoSum(int[] nums, int target) {
+        Map<Integer, Integer> seen = new HashMap<>();
+        for (int i = 0; i < nums.length; i++) {
+            Integer j = seen.get(target - nums[i]);
+            if (j != null) return new int[] {j, i};
+            seen.put(nums[i], i);
+        }
+        return new int[0]; // no pair
+    }
+
+    public static void main(String[] args) {
+        int[] nums = {5, 9, 3, 7};
+        System.out.println("example: " + Arrays
+            .toString(twoSum(nums, 10)));
+        // edge case: 5 must not pair with itself
+        System.out.println("edge case: " + Arrays
+            .toString(twoSum(new int[] {5, 1}, 10)));
+        int n = 100_000;
+        System.out.println("n=" + n + " brute force: "
+            + pairs(n) + " pairs");
+        System.out.println("n=" + n + " hash map: "
+            + n + " lookups");
+    }
+}
+```
+
+```output
+example: [2, 3]
+edge case: []
+n=100000 brute force: 4999950000 pairs
+n=100000 hash map: 100000 lookups
+```
+
+```notes
+5 = "Say this number out loud: it is your baseline."
+14 = "Look up before storing, or 5 pairs with itself."
+```
+
+```panel
+kind = "list"
+title = "Questions that change the algorithm"
+items = [
+  "Is the input sorted? (two pointers, O(1) space)",
+  "Duplicates or negatives?",
+  "Empty input or no answer: what do I return?",
+  "How large is n? (it is already Big-O)",
+  "Can I modify the input?",
+]
+```
+
+# Hear the pattern in the prompt
+
+- One word in the prompt names the pattern: contiguous run, sorted pair, fewest steps, k largest, "smallest capacity that...".
+- Top k is a min-heap capped at k: O(m log k), the top is the worst of the best.
+- Binary search on the answer needs a monotonic condition, not sorted input.
+- A comparator is never (a, b) -> a - b: it overflows.
+
+## TopK.java
+
+```java
+import java.util.*;
+
+public class TopK {
+    static List<String> topK(List<String> sales, int k) {
+        Map<String, Integer> counts = new HashMap<>();
+        for (String p : sales)
+            counts.merge(p, 1, Integer::sum);
+        // min-heap: ties broken by name, stable output
+        Comparator<Map.Entry<String, Integer>> worst =
+            Map.Entry.<String, Integer>comparingByValue()
+                .thenComparing(Map.Entry
+                    .<String, Integer>comparingByKey()
+                    .reversed());
+        var heap = new PriorityQueue<>(worst);
+        for (var e : counts.entrySet()) {
+            heap.offer(e);
+            if (heap.size() > k) heap.poll();
+        }
+        LinkedList<String> top = new LinkedList<>();
+        while (!heap.isEmpty())
+            top.addFirst(heap.poll().getKey());
+        return top;
+    }
+
+    public static void main(String[] args) {
+        var sales = List.of("pao", "cafe", "pao", "leite",
+            "cafe", "pao", "cafe", "suco");
+        System.out.println(topK(sales, 2));
+    }
+}
+```
+
+```output
+[cafe, pao]
+```
+
+```notes
+7 = "Counts in one line, no containsKey."
+9 = "A ready-made comparator, not a - b: subtraction overflows near the int limits and flips the order."
+10 = "Min-heap by default; ties broken by name so the output is stable."
+17 = "The heap never holds more than k: O(m log k)."
+```
+
+```panel
+kind = "table"
+title = "Signal in the prompt, pattern"
+caption = "Each pattern's mechanism is in the Dojo; here it is about recognizing it under pressure."
+header = ["Signal in the prompt", "Pattern"]
+rows = [
+  ["contiguous run, window of k", "sliding window"],
+  ["sorted, pair that sums", "two pointers"],
+  ["fewest steps · explore every path", "BFS (Breadth-First Search, Busca em Largura) · DFS (Depth-First Search, Busca em Profundidade)"],
+  ["k largest, k most frequent", "heap"],
+  ["\"smallest capacity that...\"", "binary search on the answer (the \"does it fit?\" test flips from no to yes only once)"],
+  ["\"how many ways\", minimum with repeated subproblems", "DP (Dynamic Programming, Programação Dinâmica)"],
+  ["groups that merge", "union-find"],
+  ["\"list all\"", "backtracking"],
+]
+```
+
+```panel
+kind = "list"
+title = "The structure comes along"
+items = [
+  "\"Seen it already?\": HashMap",
+  "BFS queue: ArrayDeque",
+  "\"The smallest right now\": PriorityQueue",
+]
+```
+
+## armadilha.java
+
+{{quiz:c2-trap-1}}
+
+# Prove it: Big-O, invariant, tests
+
+- Sliding window is O(n): each index enters and leaves once, so the while inside the for adds up to O(2n).
+- "Can you do better?" Not if every element must be read.
+- The call stack is space: recursive DFS costs O(h), O(n) on a degenerate tree.
+- A hand trace proves one example; the invariant proves every input; a random test against brute force finds what nobody thought of.
+
+## Window.java
+
+```java
+import java.util.*;
+
+public class Window {
+    public static void main(String[] args) {
+        int[] ids = {7, 3, 7, 2, 5, 3, 8};
+        Map<Integer, Integer> last = new HashMap<>();
+        int start = 0, best = 0, moved = 0;
+        for (int end = 0; end < ids.length; end++) {
+            Integer seen = last.get(ids[end]);
+            if (seen != null && seen >= start) {
+                moved += seen + 1 - start;
+                start = seen + 1;
+            }
+            last.put(ids[end], end);
+            best = Math.max(best, end - start + 1);
+        }
+        System.out.println("longest: " + best);
+        System.out.println("start advanced " + moved
+            + " positions in total (<= n = "
+            + ids.length + ")");
+    }
+}
+```
+
+```output
+longest: 5
+start advanced 2 positions in total (<= n = 7)
+```
+
+```notes
+9 = "seen is an Integer object: >= unboxes to int, but == between two Integers compares references, and the cache only covers -128 to 127."
+10 = "The invariant: [start, end] never has a repeat. The second check keeps start from moving back."
+11 = "The start only moves forward: at most n in the whole run, so O(n), not O(n²)."
+```
+
+```panel
+kind = "list"
+title = "Say it out loud"
+items = [
+  "Each index enters and leaves the window once, so it's O(n).",
+  "We can't beat O(n): we must read every element.",
+  "The invariant is: the window never has a repeat.",
+  "Recursion costs space too: one call-stack frame per level.",
+]
+```
+
+## incidente-oraculo.log
+
+{{quiz:c3-incident-1}}
+
+# Deeper: what the interviewer digs into
+
+- The two sum chain: HashMap, then two pointers, then range partition for 200 GB, then preprocessing for many queries.
+- Top k over 1 TB: partition by product hash, count, local min-heap, merge the tops.
+- HashMap is O(1) expected, not worst case; ArrayDeque beats Stack and LinkedList.
+
+## ideia.md
+
+```md
+# The two sum chain
+Unsorted: HashMap, O(n) time, O(n) space.
+Sorted: two pointers, O(n) time, O(1) space.
+200 GB: partition by value RANGE, or external sort plus two pointers.
+Millions of queries: preprocess once. Ask n and the query volume before choosing.
+```
+
+```notes
+4 = "Hash partition works for top k (same key, same bucket), not here: x and its complement need to meet."
+```
+
+```panel
+kind = "flow"
+title = "Follow-up chain"
+steps = [
+  "unsorted: HashMap O(n)",
+  "sorted: two pointers, O(1) space",
+  ["200 GB: range partition", "x and target − x meet in 1 or 2 known buckets"],
+  ["millions of queries", "sort once, answer many"],
+]
+```
+
+## incidente-1tb.txt
+
+{{quiz:c4-incident-1}}
+
+## java-que-repara.md
+
+```md
+# Java details they notice
+HashMap is O(1) expected, not worst case. Since Java 8, a bucket with 8 entries becomes a tree if the table has 64+ slots: O(log n) per operation with comparable keys.
+ArrayDeque over Stack (legacy, synchronized) and LinkedList (one node per item): circular array, good locality. It rejects null.
+Formats change: ask the recruiter. In AI-assisted rounds (unofficial Meta reports): read code through its tests, decompose before prompting, review what the AI writes out loud, prove it with a test.
+```
+
+```panel
+kind = "table"
+title = "Format, how to prepare"
+header = ["Format", "How to prepare"]
+rows = [
+  ["Live coding", "this script, out loud"],
+  ["Online assessment", "practice against the clock; edge cases first"],
+  ["Take-home", "tests, short README, trade-offs"],
+  ["AI-assisted round", "decompose, review, prove"],
+]
+```

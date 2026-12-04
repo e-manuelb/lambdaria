@@ -1,0 +1,273 @@
++++
+title = "AWS para backend"
+npc = "Capitã Eclusa"
+hello = [
+  "Alto lá! Ninguém atraca no meu estaleiro sem passar pela portaria.",
+  "Cada cais tem a lista de quem pode entrar. E a minha lista de proibidos ninguém fura.",
+]
+after = "Nome na lista de proibidos, porta fechada. Nem o almirante passa."
+
+[techniques.explicit-deny-wins]
+name = "Deny explícito vence"
+desc = "O que nunca deve acontecer ganha um Deny explícito: nenhum Allow, nem AdministratorAccess, passa por cima dele."
+
+[techniques.generous-visibility-timeout]
+name = "Visibilidade acima do pior caso"
+desc = "Visibility timeout maior que o processamento mais lento (ou estendido durante ele), para a mensagem não voltar à fila no meio do trabalho."
+
+[techniques.source-security-group]
+name = "Security group como origem"
+desc = "O banco aceita a porta 5432 só de quem tem o sg-app, nunca de 0.0.0.0/0; a regra vale mesmo com IPs que mudam."
++++
+
+# O caminho do POST até o banco
+
+- Só o ALB fica na subnet pública; task e banco, nas privadas.
+- O security group só permite, cita outro security group e descarta em silêncio: sem regra, o pool espera 30 s.
+
+## ideia.md
+
+```md
+# O caminho do POST até o banco
+- Na **AWS** (Amazon Web Services, Serviços Web da Amazon), uma região tem várias **AZs** (Availability Zone, Zona de Disponibilidade): data centers com rede própria.
+- A **VPC** (Virtual Private Cloud, Nuvem Privada Virtual) é a sua rede, dividida em subnets por zona. Subnet **pública** tem rota para o internet gateway.
+- Só o **ALB** (Application Load Balancer, Balanceador de Carga de Aplicação) fica nas públicas.
+- A task do **ECS** (Elastic Container Service, Serviço de Contêineres Elástico) e o **RDS** (Relational Database Service, Serviço de Banco Relacional) ficam nas **privadas**, sem IP público.
+- **Security group** só permite, guarda estado e pode citar outro security group como origem.
+- O que não tem regra **some em silêncio**.
+```
+
+```notes
+5 = "Privada até o SQS (Simple Queue Service, Serviço de Fila Simples) exige NAT (Network Address Translation, Tradução de Endereços de Rede) ou VPC endpoint. O NAT cobra por GB."
+```
+
+```panel
+kind = "flow"
+title = "O POST /pedidos, seta por seta"
+caption = "Cada seta tem uma regra; a origem é um security group, não um IP. "
+steps = [
+  "cliente",
+  "Route 53",
+  "internet gateway",
+  "ALB (pública)",
+  "task ECS (privada)",
+  "RDS (privada)",
+]
+```
+
+## incidente-sg.log
+
+{{quiz:c1-incident-1}}
+
+# Quem pode fazer o quê: IAM
+
+- O IAM avalia em três passos: Deny que casa nega; senão Allow que casa permite; senão nega.
+- Não existe ordem entre políticas: nem AdministratorAccess passa por cima de um Deny.
+- O serviço assume uma role e recebe credencial temporária, nunca access key no código.
+- A execution role age antes do código (imagem, logs, segredos); a task role é a do código.
+
+## ideia.md
+
+```md
+# Quem pode fazer o quê
+- Toda chamada passa pelo **IAM** (Identity and Access Management, Gerenciamento de Identidade e Acesso).
+- Três passos: um **Deny** que casa nega; senão, um **Allow** que casa permite; senão, nega.
+- O serviço assume uma **role** e recebe credencial temporária. Nunca access key no código.
+- A **task role** é a do seu código. A **execution role** age antes dele: puxa a imagem do **ECR** (Elastic Container Registry, Registro de Contêineres Elástico) e manda logs.
+- **Menor privilégio**: ações e **ARNs** (Amazon Resource Name, Nome de Recurso da Amazon) específicos, nunca `s3:*` em `*`.
+```
+
+```notes
+3 = "Uma política de bucket pode negar quem não chega pelo VPC endpoint (aws:SourceVpce): protege até de chave vazada."
+```
+
+```panel
+kind = "list"
+title = "A ordem do IAM"
+caption = "Na mesma conta, basta um Allow na identidade OU no recurso."
+items = [
+  "1. Deny casa? **Nega.**",
+  "2. Allow casa? **Permite.**",
+  "3. Nada casou? **Nega.**",
+]
+```
+
+## armadilha.java
+
+{{quiz:c2-trap-1}}
+
+## incidente-ecs.log
+
+{{quiz:c2-incident-1}}
+
+# A fila entrega pelo menos uma vez
+
+- O SQS standard entrega pelo menos uma vez: receber esconde a mensagem, e só apagar a tira.
+- Passou do visibility timeout sem apagar, ela volta e o trabalho roda duas vezes.
+- Correção: timeout acima do pior caso e consumidor idempotente pelo id do pedido.
+- A DLQ recebe a mensagem após maxReceiveCount recebimentos, não quando o timeout estoura.
+
+## ideia.md
+
+```md
+# A fila entrega pelo menos uma vez
+- Como a bandeja da cozinha: o prato pego some da bandeja por um tempo, o **visibility timeout** (30 s por padrão).
+- O SQS standard entrega **pelo menos uma vez**, sem ordem garantida.
+- Terminou? **Apague**. Se não apagar a tempo, a mensagem volta para outro consumidor.
+- Falha sempre? Vai para a **DLQ** (Dead-Letter Queue, Fila de Mensagens Mortas) após `maxReceiveCount` recebimentos.
+- Trabalho duplicado é normal: o consumidor é **idempotente**, pela chave natural (id do pedido).
+```
+
+```notes
+4 = "@SqsListener do Spring Cloud AWS 3: apaga se o método termina sem exceção."
+```
+
+```panel
+kind = "table"
+title = "standard x FIFO"
+caption = "Nenhuma das duas dispensa o consumidor idempotente."
+header = ["", "standard", "FIFO"]
+rows = [
+  ["Ordem", "sem garantia", "por grupo de mensagens"],
+  ["Deduplicação", "nenhuma", "de envios, numa janela de 5 minutos"],
+  ["Vazão", "quase sem limite", "menor"],
+]
+```
+
+## Fila.java
+
+```java
+public class Fila {
+    // SQS: quem recebe deixa a mensagem invisível
+    // por "vis" segundos; se não apagar, ela volta.
+    static int entregas(int duracao, int vis) {
+        int n = 0, visivelEm = 0;
+        int apagaEm = Integer.MAX_VALUE;
+        for (int t = 0; t <= 120; t++) {
+            if (t == apagaEm) break; // apagada
+            if (t < visivelEm) continue;
+            n++; // um consumidor recebe
+            visivelEm = t + vis;
+            apagaEm = Math.min(apagaEm, t + duracao);
+            System.out.println("  t=" + t
+                + "s entrega " + n);
+        }
+        return n;
+    }
+
+    static void caso(int duracao, int vis) {
+        System.out.println("processa em " + duracao
+            + " s, visibilidade " + vis + " s:");
+        int n = entregas(duracao, vis);
+        System.out.println("  notas emitidas: " + n);
+    }
+
+    public static void main(String[] args) {
+        caso(12, 30);
+        caso(45, 30); // passou do timeout
+        caso(45, 90); // timeout > pior caso
+    }
+}
+```
+
+```output
+processa em 12 s, visibilidade 30 s:
+  t=0s entrega 1
+  notas emitidas: 1
+processa em 45 s, visibilidade 30 s:
+  t=0s entrega 1
+  t=30s entrega 2
+  notas emitidas: 2
+processa em 45 s, visibilidade 90 s:
+  t=0s entrega 1
+  notas emitidas: 1
+```
+
+```notes
+11 = "Receber esconde, não apaga: o SQS não sabe que o consumidor ainda trabalha."
+28 = "O SQS conta ApproximateReceiveCount: a 2ª entrega já é sinal de processamento lento."
+```
+
+## incidente-nota.log
+
+{{quiz:c3-incident-1}}
+
+# Onde roda e quando a zona cai
+
+- API Spring Boot estável roda em contêiner no ECS com Fargate: JVM quente e pool normal.
+- Lambda serve para evento, mas cobra partida a frio, 15 minutos por execução e rajada de conexões.
+- Multi-AZ é desenhar antes: cada zona precisa aguentar o tráfego inteiro sozinha.
+- No failover do RDS, o mesmo nome aponta para outro IP e o pool precisa reconectar.
+
+## ideia.md
+
+```md
+# Onde roda e quando a zona cai
+- **EC2** (Elastic Compute Cloud, Nuvem de Computação Elástica) é comprar o carro: o sistema operacional é seu.
+- **ECS com Fargate** é alugar com motorista: você entrega o contêiner. Serve a API estável.
+- **Lambda** é o aplicativo: bom para evento, mas com partida a frio da JVM, 15 minutos por execução e rajada de conexões no banco.
+- **Multi-AZ** é folga por zona: cada uma aguenta o tráfego todo, ou a que sobra cai por sobrecarga.
+- No failover do RDS, o mesmo nome aponta para outro IP: as conexões abertas morrem.
+```
+
+```notes
+6 = "O DNS da JVM em até 60 s e o maxLifetime do pool já foram vistos no porto: aqui é onde eles cobram."
+```
+
+```panel
+kind = "table"
+title = "Onde rodar"
+caption = "EKS (Elastic Kubernetes Service, Serviço Kubernetes Elástico): Kubernetes de verdade, só se a empresa já usa."
+header = ["", "Você cuida de", "Cuidado com"]
+rows = [
+  ["EC2", "sistema operacional, patch, escala", "instância ociosa custa igual"],
+  ["ECS + Fargate", "imagem e configuração da task", "preço por vCPU, acima do EC2 bem usado"],
+  ["Lambda", "só o código", "partida a frio, 15 min, conexões"],
+]
+```
+
+## incidente-zona.log
+
+{{quiz:c4-incident-1}}
+
+# Mais fundo: o que o entrevistador cava
+
+- Segredo na task definition é lido uma vez, quando o contêiner sobe: a rotação não chega às tasks antigas.
+- Entre contas os dois lados precisam permitir, e a SCP só limita.
+- Recuperação de desastre começa pelo RTO e RPO de cada serviço.
+
+## incidente-rotacao.log
+
+{{quiz:c5-incident-1}}
+
+## envelope.md
+
+```md
+# Cifrar documento grande: envelope
+- O **KMS** (Key Management Service, Serviço de Gerenciamento de Chaves) cifra até 4.096 bytes por chamada, e há cota de chamadas.
+- Então: `GenerateDataKey`, cifra local, guarda a chave de dados cifrada ao lado, `Decrypt` só dela na leitura.
+- A chave do KMS nunca sai do KMS.
+- A key policy e o CloudTrail dizem quem pode e quem decifrou.
+```
+
+```panel
+kind = "flow"
+title = "Criptografia de envelope"
+caption = "O AWS Encryption SDK e a criptografia do S3 e do RDS fazem isso por baixo."
+steps = [
+  "GenerateDataKey",
+  "cifra local",
+  "guarda",
+  "lê",
+]
+```
+
+```panel
+kind = "list"
+title = "O que mais ele cava"
+items = [
+  "**SCP** (Service Control Policy, Política de Controle de Serviço): teto para tudo que os principals de uma conta da organização podem fazer. Nunca concede, só limita. Entre contas, os dois lados precisam permitir.",
+  "O **RDS** (Relational Database Service, Serviço de Banco de Dados Relacional) Proxy empresta uma conexão real só durante a transação. Estado de sessão (SET, prepared statement no servidor, tabela temporária) prende o cliente à conexão: é o **pinning**. O **JDBC** (Java Database Connectivity, Conectividade Java com Banco de Dados) do PostgreSQL passa a usar prepared statement no servidor a partir da 5ª execução.",
+  "Região inteira fora: antes da arquitetura, dois números por serviço. **RTO** (Recovery Time Objective, Objetivo de Tempo de Recuperação) e **RPO** (Recovery Point Objective, Objetivo de Ponto de Recuperação). Quanto menores, mais cara a estratégia, de backup até ativo-ativo.",
+]
+```

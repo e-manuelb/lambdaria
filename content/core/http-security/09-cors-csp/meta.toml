@@ -1,0 +1,117 @@
+id = "cors-csp"
+atlas_id = "cors-csp"
+order = 9
+atlas_page = "modulos/seguranca/cors-csp.html"
+techniques = ["explicit-origins", "cors-before-auth", "csp-nonce"]
+
+[npc_look]
+skin = "#b07a52"
+hair = "#2a2420"
+shirt = "#3d5f7a"
+pants = "#2a2a35"
+hat = "#6b6f7a"
+beard = true
+beard_color = "#2a2420"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Origem.java"
+role = "example"
+lang = "java"
+command = "java Origem.java"
+
+[[chapters.files]]
+name = "incidente-frete.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Preflight.java"
+role = "example"
+lang = "java"
+command = "java -cp \"libs/*\" Preflight.java"
+deps = ["org.springframework:spring-web:6.2.12", "org.springframework:spring-core:6.2.12", "org.springframework:spring-jcl:6.2.12", "org.springframework:spring-test:6.2.12", "jakarta.servlet:jakarta.servlet-api:6.1.0"]
+
+[[chapters.files]]
+name = "incidente-header.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "Credenciais.java"
+role = "example"
+lang = "java"
+command = "java -cp \"libs/*\" Credenciais.java"
+deps = ["org.springframework:spring-web:6.2.12", "org.springframework:spring-core:6.2.12", "org.springframework:spring-jcl:6.2.12", "org.springframework:spring-test:6.2.12", "jakarta.servlet:jakarta.servlet-api:6.1.0"]
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Nonce.java"
+role = "example"
+lang = "java"
+command = "java Nonce.java"
+
+[[chapters.files]]
+name = "incidente-painel.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "incidente-total.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "site-origem.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c5-trap-1"

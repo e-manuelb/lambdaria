@@ -1,0 +1,386 @@
++++
+title = "Tempo real"
+npc = "Sinaleiro Eustáquio"
+hello = [
+  "Daqui da torre eu aviso as ilhas assim que o barco aparece no horizonte.",
+  "Ninguém precisa remar até aqui de hora em hora para perguntar. E quem perdeu um sinal me diz o último número que viu.",
+]
+after = "Quem só escuta, ganha alto-falante. Quem conversa, ganha rádio. E todo mundo ganha um ping."
+
+[techniques.sse-last-event-id]
+name = "SSE com Last-Event-ID"
+desc = "Quando só o servidor fala, use SSE com id em cada evento: o EventSource reconecta sozinho e manda o Last-Event-ID para retomar dali."
+
+[techniques.cross-instance-pubsub]
+name = "Pub/sub entre instâncias"
+desc = "Com várias instâncias, o evento vai para um canal que todas assinam (Redis Pub/Sub, fanout, grupo por instância) e cada uma entrega às conexões locais."
+
+[techniques.heartbeat-below-timeout]
+name = "Heartbeat abaixo do timeout"
+desc = "Conexão longa troca ping (: ping no SSE, ping/pong no WebSocket) em intervalo menor que o idle timeout do balanceador, senão cai sozinha."
++++
+
+# Quem fala, e com que frequência
+
+- A direção escolhe o canal: o cliente só escuta, SSE; os dois falam o tempo todo, WebSocket; muda pouco e pode atrasar, polling.
+- Short polling espera em média meio intervalo e custa N clientes ÷ intervalo em req/s, quase todas vazias.
+- Long polling segura a pergunta até ter evento: latência de uma ida pela rede, com uma requisição pendurada por cliente.
+- SSE e WebSocket têm a mesma latência. A diferença é operar: SSE é HTTP, reconecta sozinho e retoma com Last-Event-ID.
+
+## ideia.md
+
+```md
+# Quatro jeitos de saber da encomenda
+- **Short polling**: descer na portaria a cada meia hora. Em HTTP (Hypertext Transfer Protocol, Protocolo de Transferência de Hipertexto) comum.
+- **Long polling**: sentar na portaria até a encomenda chegar, e descer de novo.
+- **SSE** (Server-Sent Events, Eventos Enviados pelo Servidor): o interfone ligado; só o porteiro fala.
+- **WebSocket**: rádio de duas vias; os dois falam quando quiserem.
+**Regra prática**: o cliente só escuta, SSE. Os dois conversam o tempo todo, WebSocket. Muda pouco e pode atrasar, polling.
+```
+
+```notes
+2 = "Espera média de metade do intervalo: o evento cai em qualquer ponto entre duas perguntas. O intervalo inteiro é o pior caso."
+3 = "No Spring é um `DeferredResult`: libera a thread do servlet até alguém chamar `setResult`."
+```
+
+```panel
+kind = "table"
+title = "As quatro lado a lado"
+caption = "SSE é HTTP com `text/event-stream` e reconecta sozinho, informando o último id recebido (`Last-Event-ID`). WebSocket faz Upgrade (`101 Switching Protocols`), aceita binário, e reconectar é com você."
+header = ["Técnica", "Latência", "Bom para"]
+rows = [
+  ["Short polling", "meio intervalo", "status que muda pouco"],
+  ["Long polling", "uma ida", "rede que bloqueia conexão longa"],
+  ["SSE", "uma ida", "painel, rastreio, tokens de LLM (Large Language Model, Modelo de Linguagem Grande)"],
+  ["WebSocket", "uma ida", "chat, colaboração, jogo"],
+]
+```
+
+## Canais.java
+
+```java
+public class Canais {
+    // os cinco eventos do laboratório, em ms
+    static int[] EV = {2300, 7100, 7400,
+                       15800, 24000};
+    static int D = 100;     // uma ida pela rede
+    static int N = 100_000; // clientes
+
+    public static void main(String[] a) {
+        // short polling: pergunta a cada 5 s
+        int reqs = 0, soma = 0, i = 0;
+        for (int t = 0; t < 30_000; t += 5_000) {
+            reqs++;
+            while (i < EV.length && EV[i] <= t + D)
+                soma += t + 2 * D - EV[i++];
+        }
+        mostrar("polling 5 s", soma, reqs);
+
+        // long polling: segura até o evento
+        reqs = 0; soma = 0; i = 0;
+        for (int t = 0; t < 30_000; ) {
+            reqs++;
+            int resp = t + D + 20_000; // timeout
+            if (i < EV.length) resp = Math.min(
+                resp, Math.max(t + D, EV[i]));
+            while (i < EV.length && EV[i] <= resp)
+                soma += resp + D - EV[i++];
+            t = resp + D; // pede de novo na hora
+        }
+        mostrar("long polling", soma, reqs);
+
+        // SSE e WebSocket: conexão já aberta
+        System.out.println("SSE/WebSocket   "
+            + D + " ms  só a conexão inicial");
+    }
+
+    static void mostrar(String s, int soma, int r) {
+        int rps = r * N / 30; // = N / intervalo
+        System.out.printf("%-13s %5d ms  %d req  %d/s%n",
+            s, soma / EV.length, r, rps);
+    }
+}
+```
+
+```output
+polling 5 s    2880 ms  6 req  20000/s
+long polling    100 ms  6 req  20000/s
+SSE/WebSocket   100 ms  só a conexão inicial
+```
+
+```notes
+14 = "O evento espera a próxima pergunta, mais a volta: 2,3 s espera até 5,2 s."
+27 = "Uma requisição por evento ou por timeout, não por intervalo. Com eventos raros, sobra só a do timeout."
+37 = "6 perguntas em 30 s é uma a cada 5 s: 100 mil ÷ 5 = 20 mil req/s, quase todas vazias."
+```
+
+## incidente-decisao.txt
+
+{{quiz:c1-incident-1}}
+
+# SSE no Spring: retomar de onde parou
+
+- SSE é texto: blocos id, event e data, separados por linha em branco, numa resposta que não termina.
+- Ao reconectar, o EventSource manda Last-Event-ID, e o servidor reenvia o que veio depois, se guardou histórico.
+- No Spring MVC o endpoint devolve um SseEmitter com timeout explícito, guardado por pedido e removido em onCompletion, onTimeout e onError.
+- Conexão ociosa não segura thread, mas segura conexão, buffer e descritor de arquivo.
+
+## ideia.md
+
+```md
+# SSE no Spring
+- No Spring MVC (Model-View-Controller, Modelo-Visão-Controlador), o endpoint produz `text/event-stream` e devolve um **SseEmitter**.
+- O controller guarda o emitter por pedido e chama `send(event().id(v).name("status").data(s))`.
+- `IOException` no send: o cliente foi embora. Chame `completeWithError`.
+- Ao reconectar, o EventSource manda **Last-Event-ID**; o servidor relê o que veio depois.
+- **Timeout explícito** e remoção em `onCompletion`, `onTimeout` e `onError`, senão o emitter vaza.
+```
+
+```notes
+3 = "Use a versão do agregado ou o offset como id: é o que permite reler."
+6 = "Sem timeout, vale o do Tomcat: 30 s, e o navegador reconecta sem parar. Ocioso, não segura thread. No WebFlux: `Flux<ServerSentEvent<T>>`."
+```
+
+```panel
+kind = "text"
+title = "Como sai no fio"
+caption = "Linha que começa com `:` é comentário e serve de heartbeat. Sem flush, o evento fica no buffer."
+lines = [
+  "`id: 7`",
+  "`event: status`",
+  "`data: {\"pedido\":1001,\"status\":\"SAIU_PARA_ENTREGA\"}`",
+  "(linha em branco fecha o evento)",
+  "`: ping`",
+]
+```
+
+## Retomar.java
+
+```java
+import java.util.*;
+
+public class Retomar {
+    record Evento(int id, String dado) {}
+    static List<Evento> log = new ArrayList<>();
+
+    // um evento no formato text/event-stream
+    static String sse(Evento e) {
+        return "id: " + e.id() + "\ndata: "
+            + e.dado() + "\n";
+    }
+
+    // o servidor relê do log o que veio depois
+    static void conectar(int lastEventId) {
+        System.out.println("> GET /eventos"
+            + " Last-Event-ID: " + lastEventId);
+        for (Evento e : log)
+            if (e.id() > lastEventId)
+                System.out.println(sse(e));
+    }
+
+    static void publicar(String dado) {
+        log.add(new Evento(log.size() + 1, dado));
+    }
+
+    public static void main(String[] args) {
+        publicar("saiu para entrega");
+        publicar("na sua rua");
+        conectar(0);
+        // a conexão cai; chegam dois eventos
+        publicar("chegando");
+        publicar("entregue");
+        // EventSource reconecta com o último id
+        conectar(2);
+    }
+}
+```
+
+```output
+> GET /eventos Last-Event-ID: 0
+id: 1
+data: saiu para entrega
+
+id: 2
+data: na sua rua
+
+> GET /eventos Last-Event-ID: 2
+id: 3
+data: chegando
+
+id: 4
+data: entregue
+```
+
+```notes
+5 = "Sem histórico guardado, não há o que reler: o servidor só manda o novo."
+18 = "O id é o último que o cliente JÁ tem: maior estrito."
+```
+
+## armadilha.java
+
+{{quiz:c2-trap-1}}
+
+# O evento chegou na instância errada
+
+- Emitters e sessões WebSocket vivem na memória de uma instância; o evento pode cair noutra.
+- No mesmo consumer group, cada registro vai para uma instância só: em homologação funciona, em produção só parte recebe.
+- Correção: fan-out pub/sub entre instâncias, e cada uma entrega às suas conexões locais.
+- Sticky session não resolve: prende o cliente numa instância, não leva o evento até ela.
+- Com STOMP, enableSimpleBroker só enxerga a própria instância; enableStompBrokerRelay no RabbitMQ faz o fan-out.
+
+## ideia.md
+
+```md
+# O aviso caiu na mesa errada
+Central com dez atendentes: o aviso da dona Maria caiu no 3, e ela está na linha do 7.
+- Emitters e sessões WebSocket ficam na memória de **uma** instância. O evento cai numa; o cliente pode estar noutra.
+- **Correção**: quem recebe publica num canal que todas assinam (Redis Pub/Sub, fanout exchange do RabbitMQ). Cada uma entrega às conexões locais.
+- **Sticky session não resolve**: prende o cliente numa instância, não leva o evento até ela.
+```
+
+```panel
+kind = "table"
+title = "WebSocket no Spring vem com STOMP (Simple Text Oriented Messaging Protocol, Protocolo de Mensagens Simples Orientado a Texto)"
+caption = "O broker relay é o fan-out pronto: o RabbitMQ entrega a quem está inscrito em qualquer instância."
+header = ["Peça", "Faz"]
+rows = [
+  ["`@EnableWebSocketMessageBroker`", "liga o suporte"],
+  ["`@MessageMapping`", "recebe do cliente"],
+  ["`SimpMessagingTemplate`", "envia de qualquer lugar"],
+  ["`enableSimpleBroker(\"/topic\")`", "broker em memória: só esta instância"],
+  ["`enableStompBrokerRelay(\"/topic\")`", "RabbitMQ na porta 61613: todas as instâncias"],
+]
+```
+
+## armadilha.java
+
+{{quiz:c3-trap-1}}
+
+## Fanout.java
+
+```java
+import java.util.*;
+
+public class Fanout {
+    // conexões na memória de cada instância
+    static Map<String, List<String>> conexoes =
+        Map.of("A", List.of("Ana", "Davi"),
+               "B", List.of("Bruno", "Eva"),
+               "C", List.of("Carla"));
+    // instâncias que assinam o canal
+    static List<String> canal = List.of("A", "B", "C");
+
+    static List<String> entregarLocal(String inst) {
+        return conexoes.get(inst);
+    }
+
+    // o registro do Kafka caiu numa instância só
+    static void receber(String inst, boolean canalOn) {
+        var quem = new ArrayList<String>();
+        if (canalOn) // publica; todas entregam
+            for (String i : canal)
+                quem.addAll(entregarLocal(i));
+        else
+            quem.addAll(entregarLocal(inst));
+        System.out.println((canalOn ? "com" : "sem")
+            + " canal: " + quem.size()
+            + " de 5 receberam " + quem);
+    }
+
+    public static void main(String[] a) {
+        receber("A", false);
+        receber("A", true);
+    }
+}
+```
+
+```output
+sem canal: 2 de 5 receberam [Ana, Davi]
+com canal: 5 de 5 receberam [Ana, Davi, Bruno, Eva, Carla]
+```
+
+```notes
+10 = "Num group id por instância, cada uma lê todos os registros. O custo é cada instância processar 100% do tópico."
+```
+
+# Conexão longa também se opera
+
+- Proxy e balanceador cortam conexão ociosa, em geral aos 60 s: heartbeat abaixo disso.
+- Deploy derruba todos juntos: backoff exponencial com jitter, deploy gradual e limite de conexões novas por segundo.
+- Dimensiona-se por conexões simultâneas: com SseEmitter o limite é memória, ulimit -n e max-connections, não as threads do Tomcat.
+- No HTTP/1.1 o navegador abre só 6 conexões por domínio; o HTTP/2 multiplexa.
+
+## ideia.md
+
+```md
+# Cada conexão custa
+- Socket, memória e descritor de arquivo: dimensione por **conexões simultâneas**, não por req/s.
+- Com SseEmitter o limite não são as 200 threads do Tomcat: é memória, `ulimit -n` e `server.tomcat.max-connections` (8192 no Boot).
+- Proxy corta o ocioso: heartbeat abaixo dele. `: ping` no SSE, ping/pong no WebSocket.
+- Deploy derruba todos juntos: backoff exponencial com jitter, deploy gradual e limite de conexões novas por segundo.
+- HTTP/1.1: no máximo 6 conexões por domínio, e seis abas com SSE travam o site. O HTTP/2 multiplexa.
+```
+
+```notes
+3 = "Virtual threads barateiam a escrita bloqueante, mas não tiram memória nem descritor."
+4 = "Atrás de Nginx: `proxy_buffering off` ou o header `X-Accel-Buffering: no`, senão os eventos ficam presos."
+```
+
+```panel
+kind = "bars"
+title = "Quem corta a conexão ociosa"
+caption = "ALB (Application Load Balancer, Balanceador de Carga de Aplicação), da AWS (Amazon Web Services, Serviços Web da Amazon). Um terço do timeout dá folga."
+unit = "s"
+items = [
+  { label = "ALB", value = 60.0, color = "erro" },
+  { label = "Nginx proxy_read_timeout", value = 60.0, color = "erro" },
+  { label = "heartbeat", value = 20.0, color = "ok" },
+]
+```
+
+## incidente-60s.log
+
+{{quiz:c4-incident-1}}
+
+## incidente-manada.log
+
+{{quiz:c4-incident-2}}
+
+# Mais fundo: o que o entrevistador cava
+
+- Redis Pub/Sub não guarda nada: para replay, o fan-out passa por um log (Redis Streams ou Kafka) e o id do SSE vira o id da entrada.
+- O navegador não manda Authorization no WebSocket: cookie com Origin conferido, ticket curto na query ou token no CONNECT do STOMP.
+- A conexão vive mais que o token: guardo a expiração por sessão e fecho, ou peço token renovado.
+- Cliente lento enche o buffer do servidor: limites de tempo e de buffer fecham a sessão.
+- Deploy com 100 mil conexões: drenar, não cortar. Readiness falha, fecho aos poucos e troco poucos pods por vez.
+
+## incidente-pubsub.log
+
+{{quiz:c5-incident-1}}
+
+## seguranca.md
+
+```md
+# Autenticar e vigiar a conexão
+- O WebSocket do navegador não deixa mandar `Authorization` no handshake.
+- Caminhos: cookie de sessão, ticket curto de uso único na query, ou token no quadro CONNECT do STOMP, validado num `ChannelInterceptor`.
+- Com cookie, confira `Origin`: WebSocket não segue CORS (Cross-Origin Resource Sharing, Compartilhamento de Recursos entre Origens). O ataque é o cross-site WebSocket hijacking.
+- Token longo na query string acaba no log de acesso.
+- A conexão vive mais que o token: guarde a expiração por sessão e feche, ou peça token renovado. O mesmo registro fecha tudo no logout.
+```
+
+```notes
+3 = "O ticket vem de uma chamada autenticada e vale poucos segundos."
+4 = "O Spring aceita só a mesma origem por padrão; `setAllowedOriginPatterns` amplia."
+```
+
+```panel
+kind = "list"
+title = "Cliente lento"
+items = [
+  "O buffer que cresce é o do servidor, não o do cliente.",
+  "`WebSocketSession` crua não aceita envio concorrente.",
+  "`ConcurrentWebSocketSessionDecorator` enfileira e, ao estourar tempo ou buffer, fecha a sessão ou descarta.",
+  "Com STOMP: `setSendTimeLimit` e `setSendBufferSizeLimit`, padrão 10 s e 512 KB.",
+]
+```

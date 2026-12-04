@@ -1,0 +1,120 @@
+id = "search-inverted-index"
+atlas_id = "busca-indice-invertido"
+order = 8
+atlas_page = "modulos/busca/busca-indice-invertido.html"
+techniques = ["same-analyzer", "bm25-saturation"]
+
+[npc_look]
+skin = "#c99068"
+hair = "#3a2a20"
+shirt = "#2e6a4a"
+pants = "#1e2420"
+hat = "#2e6a4a"
+glasses = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "IndiceInvertido.java"
+role = "example"
+lang = "java"
+command = "java IndiceInvertido.java"
+
+[[chapters.files]]
+name = "incidente-campanha.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Analisador.java"
+role = "example"
+lang = "java"
+command = "java Analisador.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Busca.java"
+role = "example"
+lang = "java"
+command = "java Busca.java"
+
+[[chapters.files]]
+name = "incidente-ranking.txt"
+role = "incident"
+lang = "text"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Roteamento.java"
+role = "example"
+lang = "java"
+command = "java Roteamento.java"
+
+[[chapters.files]]
+name = "incidente-teste.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "incidente-dessincronia.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-2"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "segmentos.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-analyzer.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "incidente-carga.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-2"

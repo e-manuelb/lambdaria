@@ -1,0 +1,4 @@
+id = "http-security"
+order = 5
+atlas_regions = ["cidadela"]
+bosses = ["citadel-impostor"]

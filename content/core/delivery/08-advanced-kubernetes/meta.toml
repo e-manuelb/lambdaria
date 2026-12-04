@@ -1,0 +1,107 @@
+id = "advanced-kubernetes"
+atlas_id = "kubernetes-avancado"
+order = 8
+atlas_page = "modulos/entrega/kubernetes-avancado.html"
+techniques = ["readiness-rollout", "cpu-request", "prestop-sleep"]
+
+[npc_look]
+skin = "#f2d2b6"
+hair = "#d8c07a"
+shirt = "#326ce5"
+pants = "#1e2a44"
+hat = "#1e2a44"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Rollout.java"
+role = "example"
+lang = "java"
+command = "java Rollout.java"
+
+[[chapters.files]]
+name = "incidente-liveness.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-502.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters.files]]
+name = "pedidos.yaml"
+role = "example"
+lang = "yaml"
+command = "kubectl apply -f pedidos.yaml"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "CotaDeCpu.java"
+role = "example"
+lang = "java"
+command = "java CotaDeCpu.java"
+
+[[chapters.files]]
+name = "incidente-crashloop.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "HpaCalculo.java"
+role = "example"
+lang = "java"
+command = "java HpaCalculo.java"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "incidente-drain.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "config-viva.md"
+role = "idea"
+lang = "md"

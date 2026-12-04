@@ -1,0 +1,135 @@
+id = "project-interview"
+atlas_id = "projeto-entrevista"
+order = 9
+atlas_page = "modulos/projeto/carga-entrevista.html"
+techniques = ["open-model-load", "one-change-per-run", "name-lab-shortcuts"]
+
+[npc_look]
+skin = "#d9a07a"
+hair = "#2a2a33"
+shirt = "#1f2f52"
+pants = "#1f2f52"
+beard = true
+beard_color = "#2a2a33"
+glasses = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "OpenVsClosed.java"
+role = "example"
+lang = "java"
+command = "java OpenVsClosed.java"
+
+[[chapters.files]]
+name = "incidente-k6.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c1-trap-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "PoolMath.java"
+role = "example"
+lang = "java"
+command = "java PoolMath.java"
+
+[[chapters.files]]
+name = "incidente-campanha.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "incidente-checkout.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "PspResilient.java"
+role = "example"
+lang = "java"
+command = "java -cp \"libs/*\" PspResilient.java"
+deps = ["io.github.resilience4j:resilience4j-core:2.4.0", "io.github.resilience4j:resilience4j-circuitbreaker:2.4.0", "io.github.resilience4j:resilience4j-retry:2.4.0", "org.slf4j:slf4j-api:2.0.17"]
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-delete.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "InFlight.java"
+role = "example"
+lang = "java"
+command = "java InFlight.java"
+
+[[chapters]]
+index = 5
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-entrevista.txt"
+role = "incident"
+lang = "text"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "atalhos.md"
+role = "idea"
+lang = "md"
+
+[[chapters]]
+index = 6
+extra = true
+
+[[chapters.files]]
+name = "incidente-port-forward.log"
+role = "incident"
+lang = "log"
+slot = "c6-incident-1"
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"

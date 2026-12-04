@@ -1,0 +1,101 @@
+id = "testing"
+atlas_id = "testes"
+order = 2
+atlas_page = "modulos/testes/testes.html"
+techniques = ["real-database", "flush-in-test", "await-condition"]
+
+[npc_look]
+skin = "#c48a60"
+hair = "#2a1d16"
+shirt = "#3f8a5a"
+pants = "#2a3038"
+hat = "#ffd23f"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-sexta.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Bancada.java"
+role = "example"
+lang = "java"
+command = "java Bancada.java"
+
+[[chapters.files]]
+name = "incidente-refatoracao.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "EscritaAtrasada.java"
+role = "example"
+lang = "java"
+command = "java EscritaAtrasada.java"
+
+[[chapters.files]]
+name = "incidente-lazy.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incidente-relogio.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "incidente-suite.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "contratos.md"
+role = "idea"
+lang = "md"

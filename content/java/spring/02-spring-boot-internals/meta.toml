@@ -1,0 +1,106 @@
+id = "spring-boot-internals"
+atlas_id = "spring-boot-por-dentro"
+order = 2
+atlas_page = "modulos/spring-boot/spring-boot-por-dentro.html"
+techniques = ["customize-not-replace", "conditions-report", "early-listener"]
+topic = "backend"
+
+[npc_look]
+skin = "#8a5a3c"
+hair = "#1b1410"
+shirt = "#f07aae"
+pants = "#2e3a4a"
+hair_style = "long"
+dress = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Condicoes.java"
+role = "example"
+lang = "java"
+command = "java Condicoes.java"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "Recuo.java"
+role = "example"
+lang = "java"
+command = "java -cp \"libs/*\" Recuo.java"
+deps = ["org.springframework:spring-context:7.0.10", "org.springframework:spring-beans:7.0.10", "org.springframework:spring-core:7.0.10", "org.springframework:spring-aop:7.0.10", "org.springframework:spring-expression:7.0.10", "commons-logging:commons-logging:1.3.5", "io.micrometer:micrometer-observation:1.16.8", "io.micrometer:micrometer-commons:1.16.8", "org.springframework.boot:spring-boot:4.1.2", "org.springframework.boot:spring-boot-autoconfigure:4.1.2", "org.springframework.boot:spring-boot-jackson:4.1.2", "tools.jackson.core:jackson-databind:3.1.7", "tools.jackson.core:jackson-core:3.1.7", "com.fasterxml.jackson.core:jackson-annotations:2.21"]
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-flyway.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters.files]]
+name = "incidente-datasource.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-2"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Subida.java"
+role = "example"
+lang = "java"
+command = "java -cp \"libs/*\" Subida.java"
+deps = ["org.springframework:spring-context:7.0.10", "org.springframework:spring-beans:7.0.10", "org.springframework:spring-core:7.0.10", "org.springframework:spring-aop:7.0.10", "org.springframework:spring-expression:7.0.10", "commons-logging:commons-logging:1.3.5", "io.micrometer:micrometer-observation:1.16.8", "io.micrometer:micrometer-commons:1.16.8", "org.springframework.boot:spring-boot:4.1.2", "org.springframework.boot:spring-boot-autoconfigure:4.1.2"]
+
+[[chapters.files]]
+name = "incidente-probe.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "incidente-dois-bancos.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "incidente-imagem.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-2"

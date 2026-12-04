@@ -1,0 +1,429 @@
++++
+title = "Monólito, SOA e microsserviços"
+npc = "Construtor de Pontes Eleutério"
+hello = [
+  "Toda ponte que eu levanto é mais uma coisa que pode cair.",
+  "Antes de pedir ponte nova, me diga: quem cuida da ilha do outro lado?",
+]
+after = "Ponte boa liga times, não tabelas. E se levanta uma de cada vez."
+
+[techniques.serial-multiplies]
+name = "Série multiplica"
+desc = "Dependências síncronas em série multiplicam a disponibilidade; paralelo só encurta a latência, e réplica é que compensa a cadeia."
+
+[techniques.team-boundary]
+name = "Fronteira do time"
+desc = "O serviço segue a fronteira do time e do domínio, com banco próprio; fronteira que corta time ou divide tabela vira monólito distribuído."
+
+[techniques.strangler-fig]
+name = "Strangler fig"
+desc = "Uma fachada desvia uma capacidade por vez para o serviço novo, e o resto continua no monólito; voltar é apagar a rota."
++++
+
+# Cada ponte custa
+
+- Monólito é uma unidade de deploy: chamar outra parte é chamar um método, e uma transação cobre tudo.
+- Cada fronteira troca nanossegundos por rede: em série a latência soma e a disponibilidade multiplica. 3 de 99,9% dão 99,7%, uns 130 min fora por mês contra 43.
+- Paralelo só encurta a latência. Quem compensa a cadeia é réplica, ou tirar a dependência do caminho síncrono.
+- @Transactional não atravessa a rede: o que o outro serviço já confirmou, o rollback não desfaz.
+
+## ideia.md
+
+```md
+# Cada ponte custa
+- **Monólito**: um artefato, um processo, um banco. Chamar outra parte é chamar um método, e uma transação **ACID** (Atomicity, Consistency, Isolation, Durability; Atomicidade, Consistência, Isolamento, Durabilidade) cobre tudo.
+- **Microsserviços**: cada ilha com seu banco e sua transação, conversando pela rede, em geral por **HTTP** (Hypertext Transfer Protocol, Protocolo de Transferência de Hipertexto).
+- Cada fronteira troca um método de nanossegundos por uma chamada de rede, mais lenta e que falha.
+- **Em série**, latências somam e disponibilidades **multiplicam**. **Em paralelo**, vale a latência da mais lenta, mas a disponibilidade segue multiplicando.
+- A pergunta é qual conjunto de problemas a empresa prefere: código acoplado, ou rede, dados e operação.
+```
+
+```notes
+4 = "Medido na página: método ~137 ns, HTTP em localhost ~192 µs, uns 1.400x, sem rede real no meio."
+```
+
+```panel
+kind = "table"
+title = "Três estilos"
+header = ["Estilo", "Deploy", "Comunicação", "Dados"]
+rows = [
+  ["Monólito", "uma unidade", "chamada de método", "um banco, transação única"],
+  ["Monólito modular", "uma unidade", "interface pública do módulo, eventos internos", "um banco, tabelas por módulo"],
+  ["Microsserviços", "uma por serviço", "HTTP, eventos", "um banco por serviço"],
+]
+```
+
+## Disponibilidade.java
+
+```java
+import java.util.Locale;
+
+public class Disponibilidade {
+    static final double MIN_MES = 30 * 24 * 60;
+
+    // em série: só funciona se TODAS funcionarem
+    static double serie(double... partes) {
+        double a = 1;
+        for (double p : partes) a *= p;
+        return a;
+    }
+
+    static void mostrar(String nome, double a) {
+        System.out.printf(Locale.ROOT,
+            "%-13s %8.4f%% %6.1f min/mês fora%n",
+            nome, a * 100, (1 - a) * MIN_MES);
+    }
+
+    public static void main(String[] args) {
+        double s = 0.999;
+        mostrar("monólito", s);
+        mostrar("3 em série", serie(s, s, s));
+        mostrar("6 em série", serie(s, s, s, s, s, s));
+        double par = 1 - Math.pow(1 - s, 2);
+        mostrar("3 c/ réplica", serie(par, par, par));
+
+        // latência: série soma, paralelo vale a pior
+        int ped = 12, est = 18, pag = 25;
+        System.out.println("série:    "
+            + (ped + est + pag) + " ms");
+        System.out.println("paralelo: "
+            + (ped + Math.max(est, pag)) + " ms");
+    }
+}
+```
+
+```output
+monólito       99.9000%   43.2 min/mês fora
+3 em série     99.7003%  129.5 min/mês fora
+6 em série     99.4015%  258.6 min/mês fora
+3 c/ réplica   99.9997%    0.1 min/mês fora
+série:    55 ms
+paralelo: 37 ms
+```
+
+```notes
+24 = "Duas réplicas só caem juntas se as duas falharem. Supõe falhas independentes: réplicas na mesma zona ou com o mesmo bug caem juntas."
+```
+
+```panel
+kind = "bars"
+title = "Minutos fora do ar por mês"
+caption = "É esse número que entra no SLA (Service Level Agreement, Acordo de Nível de Serviço)."
+unit = "min"
+items = [
+  { label = "monólito", value = 43.2, color = "ok", text = "43,2" },
+  { label = "3 em série", value = 129.5, color = "num", text = "129,5" },
+  { label = "6 em série", value = 258.6, color = "erro", text = "258,6" },
+  { label = "3 c/ réplica", value = 0.1, color = "acento", text = "0,1" },
+]
+```
+
+## armadilha.java
+
+{{quiz:c1-trap-1}}
+
+## incidente-reserva.log
+
+{{quiz:c1-incident-1}}
+
+# Fronteira de time, não de tabela
+
+- O motivo bom para microsserviços é organizacional: times que publicam sem esperar os outros. Raramente é escala.
+- Pela Lei de Conway, fronteira que corta time vira reunião, e serviço que só sobe junto com outro é monólito distribuído.
+- Divido por capacidade de negócio, com banco próprio; por entidade ou camada, toda mudança atravessa vários serviços.
+- Com um ou dois times e domínio nebuloso, começo pelo monólito modular.
+- SOA buscava reuso, com regras num ESB e banco compartilhado; microsserviços buscam autonomia, com lógica nas pontas e banco por serviço.
+
+## ideia.md
+
+```md
+# Fronteira de time, não de tabela
+- O motivo bom é **deploy independente**: times que publicam sem esperar os outros.
+- **Lei de Conway**: o sistema copia a comunicação da organização. Fronteira que corta time vira reunião.
+- Serviço que só sobe junto com outro é **monólito distribuído**: rede sem autonomia.
+- Divida por **capacidade de negócio**, com banco próprio. Banco compartilhado é contrato implícito.
+- Um ou dois times e domínio nebuloso? **Monólito modular** primeiro, como no Vale; extraia depois.
+```
+
+```notes
+6 = "Prime Video, 2023: juntou num processo um fluxo distribuído e cortou mais de 90% do custo."
+```
+
+```panel
+kind = "table"
+title = "SOA (Service-Oriented Architecture, Arquitetura Orientada a Serviços) x microsserviços"
+header = ["", "SOA", "Microsserviços"]
+rows = [
+  ["Objetivo", "reuso corporativo", "autonomia dos times"],
+  ["Integração", "ESB (Enterprise Service Bus, Barramento de Serviços Corporativo) no meio, com regras", "pontas inteligentes, canais simples"],
+  ["Dados", "banco compartilhado", "um banco por serviço"],
+]
+```
+
+## Fronteiras.java
+
+```java
+import java.util.*;
+
+public class Fronteiras {
+    static List<String> MOD = List.of("pedidos",
+        "pagamento", "estoque", "frete",
+        "catalogo", "clientes", "nota");
+    static List<String> TIME = List.of(
+        "Checkout", "Checkout", "Logistica",
+        "Logistica", "Catalogo", "Cadastro",
+        "Cadastro");
+    // chamadas síncronas do checkout
+    static String[] CHECKOUT = {
+        "pedidos clientes", "pedidos catalogo",
+        "pedidos estoque", "pedidos frete",
+        "pedidos pagamento", "frete estoque",
+        "pagamento clientes"};
+    // módulos que cada funcionalidade muda
+    static String[] FUNCS = {
+        "pedidos pagamento catalogo", // cupom
+        "frete",           // nova transportadora
+        "pagamento",       // Pix parcelado
+        "estoque pedidos", // reserva por 15 min
+        "nota clientes",   // nota fiscal nova
+        "frete pedidos"};  // frete grátis
+
+    // em quantos serviços caem esses módulos
+    static int servicos(String mapa, String mods) {
+        Set<Character> s = new HashSet<>();
+        for (String m : mods.split(" "))
+            s.add(mapa.charAt(MOD.indexOf(m)));
+        return s.size();
+    }
+
+    static void corte(String nome, String mapa) {
+        int rede = 0, coord = 0, doisTimes = 0;
+        for (String c : CHECKOUT)
+            if (servicos(mapa, c) > 1) rede++;
+        for (String f : FUNCS)
+            if (servicos(mapa, f) > 1) coord++;
+        var times = new HashMap<Character,
+            Set<String>>();
+        for (int i = 0; i < MOD.size(); i++)
+            times.computeIfAbsent(mapa.charAt(i),
+                k -> new HashSet<>())
+                .add(TIME.get(i));
+        for (Set<String> t : times.values())
+            if (t.size() > 1) doisTimes++;
+        System.out.printf("%-11s %4d %6d %7d%n",
+            nome, rede, coord, doisTimes);
+    }
+
+    public static void main(String[] args) {
+        System.out.println(
+            "corte       rede  coord  2 times");
+        // dígito i = serviço do módulo i
+        corte("monólito", "1111111");
+        corte("entidade", "1234567");
+        corte("capacidade", "1122344");
+        corte("errado", "1221334");
+    }
+}
+```
+
+```output
+corte       rede  coord  2 times
+monólito       0      0       1
+entidade       7      4       0
+capacidade     5      3       0
+errado         6      3       3
+```
+
+```notes
+37 = "Chamada entre módulos de serviços diferentes vira rede: latência e mais um ponto de falha."
+47 = "Serviço com dois times donos: cada deploy vira negociação. No monólito, os quatro times dividem um deploy."
+57 = "Por entidade: 7 chamadas no checkout e 4 de 6 funcionalidades com deploy coordenado."
+```
+
+## incidente-ordem-de-deploy.log
+
+{{quiz:c2-incident-1}}
+
+# Uma ponte de cada vez
+
+- Strangler fig: uma fachada desvia uma capacidade por vez para o serviço novo, e o resto segue no monólito. Voltar é desligar a rota.
+- Começo pelo que muda muito e tem poucas dependências, nunca pela reescrita inteira nem por camada técnica.
+- Extrair o código é a parte fácil. Antes de mover os dados, o serviço novo vira o único que escreve, o monólito chama a API dele e perde os grants nas tabelas.
+
+## ideia.md
+
+```md
+# Uma ponte de cada vez
+- **Strangler fig**: uma fachada desvia **uma capacidade por vez** para o serviço novo. O resto segue no monólito.
+- A fachada pode ser o próprio proxy reverso. Cada passo entrega valor, e voltar é desligar a rota.
+- Comece pelo que **muda muito e tem poucas dependências**. Nunca a reescrita inteira, nem por camada técnica.
+- **Dono antes de mudança**: o serviço novo vira o único que escreve nas tabelas dele. O monólito chama a **API** (Application Programming Interface, Interface de Programação de Aplicações) e perde os grants.
+```
+
+```notes
+3 = "No nginx, um `location` por capacidade: `/api/pagamentos/` para o serviço novo, `/` para o monólito."
+```
+
+```panel
+kind = "flow"
+title = "O primeiro passo"
+steps = [
+  "cliente",
+  "fachada",
+  "serviço novo",
+  "monólito",
+]
+```
+
+## Fachada.java
+
+```java
+import java.util.*;
+
+public class Fachada {
+    static Map<String, String> ROTAS = Map.of(
+        "/", "monolito",
+        "/api/pagamentos/", "pagamentos");
+    static boolean pagamentosNoNovo = true;
+
+    static String destino(String caminho) {
+        String melhor = "/";
+        for (String p : ROTAS.keySet())
+            if (caminho.startsWith(p)
+                    && p.length() > melhor.length())
+                melhor = p;
+        String alvo = ROTAS.get(melhor);
+        if (alvo.equals("pagamentos")
+                && !pagamentosNoNovo)
+            return "monolito";
+        return alvo;
+    }
+
+    static void rotear(String caminho) {
+        System.out.printf("%-20s -> %s%n",
+            caminho, destino(caminho));
+    }
+
+    public static void main(String[] args) {
+        rotear("/api/pagamentos/42");
+        rotear("/api/pedidos/7");
+        rotear("/home");
+        pagamentosNoNovo = false; // deu ruim
+        rotear("/api/pagamentos/42");
+    }
+}
+```
+
+```output
+/api/pagamentos/42   -> pagamentos
+/api/pedidos/7       -> monolito
+/home                -> monolito
+/api/pagamentos/42   -> monolito
+```
+
+```notes
+13 = "Prefixo mais longo vence: `/api/pagamentos/42` casa com `/` e com `/api/pagamentos/`, e o mais específico ganha."
+31 = "Rollback é configuração, não deploy: a flag devolve pagamentos ao monólito."
+```
+
+## incidente-duas-verdades.log
+
+{{quiz:c3-incident-1}}
+
+# Mais fundo: o que o entrevistador cava
+
+- Para mover os dados sem parar, uso CDC: snapshot e depois o WAL ou o binlog alimentando o banco novo. Escrita dupla pela aplicação diverge na primeira falha parcial.
+- Viro a chave depois de um parallel run com divergência zero por um ciclo de negócio inteiro, fechamento de mês incluído, e só com sincronização reversa, flag na fachada e processamento idempotente.
+- Fan-out amplifica a cauda: com 5 chamadas, ~5% dos checkouts pegam o 1% mais lento de alguém. Meço do lado de quem chama.
+- Service mesh resolve transporte (mTLS, retries, timeouts, canary por peso), não consistência. E o Istio já faz 2 retries por padrão.
+
+## virada.md
+
+```md
+# Virar a chave dos dados
+1. **Dono antes de mudança**: só o serviço novo escreve (cap. 3).
+2. **Copiar sem parar**: **CDC** (Change Data Capture, Captura de Mudanças de Dados). Snapshot, depois o **WAL** (Write-Ahead Log, Log de Escrita Antecipada) do PostgreSQL ou o binlog do MySQL alimentam o banco novo.
+3. **Provar**: parallel run, mais reconciliação de contagens e checksums. Vira com divergência zero por um ciclo inteiro, fechamento de mês incluído.
+4. **Caminho de volta**: sincronização reversa para as tabelas antigas, rota atrás de flag, processamento idempotente.
+```
+
+```notes
+3 = "O Debezium faz isso. Escrita dupla pela aplicação, não: sem transação comum, a primeira falha parcial deixa os bancos diferentes."
+5 = "Sem caminho reverso, voltar é perder os pagamentos do período. O time diz isso em voz alta antes da virada."
+```
+
+```panel
+kind = "flow"
+title = "A ordem segura"
+steps = [
+  "dono",
+  "cópia",
+  "prova",
+  "volta",
+]
+```
+
+## ParallelRun.java
+
+```java
+import java.util.*;
+
+public class ParallelRun {
+    // 1ª parcela em centavos: o resto vai nela
+    static long monolito(long total, int n) {
+        return total / n + total % n;
+    }
+
+    // serviço novo: o resto ficou na última
+    static long novo(long total, int n) {
+        return total / n;
+    }
+
+    static List<String> divergencias =
+        new ArrayList<>();
+
+    static long fachada(long total, int n) {
+        long resposta = monolito(total, n);
+        long sombra = novo(total, n);
+        if (resposta != sombra)
+            divergencias.add(total + " em " + n
+                + "x: monólito " + resposta
+                + ", novo " + sombra);
+        return resposta;
+    }
+
+    public static void main(String[] args) {
+        long[][] pedidos = {{9000, 3}, {12000, 4},
+            {10000, 3}, {5990, 1}, {25000, 5}};
+        for (long[] p : pedidos)
+            fachada(p[0], (int) p[1]);
+        System.out.println("divergências: "
+            + divergencias.size() + " de "
+            + pedidos.length);
+        divergencias.forEach(System.out::println);
+    }
+}
+```
+
+```output
+divergências: 1 de 5
+10000 em 3x: monólito 3334, novo 3333
+```
+
+```notes
+3 = "O GitHub publicou esse padrão como a biblioteca Scientist."
+20 = "Na fachada real, a comparação roda em segundo plano."
+24 = "Quem responde ao usuário é sempre o monólito. O novo só é comparado."
+```
+
+```panel
+kind = "text"
+title = "Por que teste não pega"
+lines = [
+  "Só R$ 100,00 em 3x não divide exato. O teste com valores redondos passa; o dado real acha o centavo.",
+]
+```
+
+## incidente-p99.log
+
+{{quiz:c4-incident-1}}

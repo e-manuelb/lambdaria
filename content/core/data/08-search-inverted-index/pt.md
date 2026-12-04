@@ -1,0 +1,461 @@
++++
+title = "Busca e índice invertido"
+npc = "Mestre Bartolomeu Remissivo"
+hello = [
+  "Shhh. Ninguém aqui folheia as trezentas estantes.",
+  "A gente vai ao índice remissivo. Mas a palavra tem de estar escrita do jeito do índice.",
+]
+after = "Padronize na entrada e na pergunta. E não se impressione com quem repete a palavra."
+
+[techniques.same-analyzer]
+name = "Mesmo analyzer nos dois lados"
+desc = "Texto indexado e texto buscado passam pelo mesmo analyzer, senão \"Café\" nunca casa com \"cafe\"."
+
+[techniques.bm25-saturation]
+name = "BM25 com saturação"
+desc = "Termo raro vale mais, repetir a palavra satura e documento longo é normalizado pelo tamanho."
++++
+
+# Do LIKE ao índice invertido
+
+- LIKE com curinga no início não usa B-tree: lê a tabela inteira a cada busca, sem tratar acento e sem relevância.
+- O índice invertido guarda termo → lista ordenada de ids, a posting list, como o índice remissivo de um livro.
+- AND é cruzar listas ordenadas com dois ponteiros, em O(n + m), sem abrir nenhum texto.
+- Antes de subir um cluster, o PostgreSQL resolve muito: pg_trgm para trecho, tsvector para busca textual moderada.
+
+## ideia.md
+
+```md
+# Do LIKE ao índice invertido
+- No SQL (Structured Query Language, Linguagem de Consulta Estruturada), `LIKE '%cafe%'` com curinga no início lê a tabela inteira, a cada busca.
+- O B-tree só ajuda no prefixo, `LIKE 'cafe%'`. E o LIKE não trata acento nem ordena por relevância.
+- O **índice invertido** troca documento → palavras por **palavra → documentos**, como o índice remissivo do livro.
+- Cada termo tem uma **posting list**: os ids dos documentos que o contêm, **em ordem**.
+- Buscar vira ler poucas listas. AND é cruzá-las, sem abrir nenhum texto.
+```
+
+```notes
+5 = "A lista também guarda posições: é o que permite a phrase query \"café coado\", juntos e em ordem."
+```
+
+```panel
+kind = "table"
+title = "Banco ou motor?"
+caption = "A primeira pergunta é se o banco que você já tem resolve."
+header = ["Opção", "Serve para"]
+rows = [
+  ["`pg_trgm` + índice GIN (Generalized Inverted Index, Índice Invertido Generalizado)", "busca por trecho: LIKE rápido, sem ranking"],
+  ["`tsvector` + GIN", "índice invertido no banco, dicionário `portuguese`, ranking com `ts_rank`"],
+  ["Elasticsearch", "volume grande, relevância ajustável, facetas"],
+]
+```
+
+## IndiceInvertido.java
+
+```java
+import java.util.*;
+
+public class IndiceInvertido {
+    static Set<String> STOP = Set.of("de", "da",
+        "do", "e", "em", "para", "com", "o", "a");
+    // termo -> ids dos documentos, em ordem
+    static Map<String, List<Integer>> indice =
+        new TreeMap<>();
+
+    // analyzer mínimo: só minúsculas (cap. 2)
+    static List<String> analisar(String txt) {
+        String s = txt.toLowerCase(Locale.ROOT);
+        List<String> out = new ArrayList<>();
+        for (String t : s.split("[^\\p{L}\\p{N}]+"))
+            if (!t.isEmpty() && !STOP.contains(t))
+                out.add(t);
+        return out;
+    }
+
+    static void indexar(int id, String texto) {
+        var termos = analisar(texto);
+        for (String t : new HashSet<>(termos))
+            indice.computeIfAbsent(t,
+                k -> new ArrayList<>()).add(id);
+    }
+
+    static List<Integer> intersecao(
+            List<Integer> a, List<Integer> b) {
+        List<Integer> out = new ArrayList<>();
+        int i = 0, j = 0;
+        while (i < a.size() && j < b.size()) {
+            int da = a.get(i), db = b.get(j);
+            if (da == db) { out.add(da); i++; j++; }
+            else if (da < db) i++;
+            else j++;
+        }
+        return out;
+    }
+
+    public static void main(String[] args) {
+        String[] docs = {
+            "Café torrado em grãos 1kg",
+            "Cafeteira elétrica para café coado",
+            "Café solúvel tradicional",
+            "Filtro de papel para café coado",
+            "Chá verde orgânico",
+            "Caneca térmica para café e chá",
+            "Café café café: kit degustação"
+                + " com três cafés especiais",
+        };
+        for (int i = 0; i < docs.length; i++)
+            indexar(i + 1, docs[i]);
+        var cafe = indice.get("café");
+        var coado = indice.get("coado");
+        System.out.println("café → " + cafe);
+        System.out.println("coado → " + coado);
+        System.out.println("café AND coado → "
+            + intersecao(cafe, coado));
+        System.out.println("coado: LIKE lê "
+            + docs.length + " docs; o índice, "
+            + coado.size() + " postings");
+    }
+}
+```
+
+```output
+café → [1, 2, 3, 4, 6, 7]
+coado → [2, 4]
+café AND coado → [2, 4]
+coado: LIKE lê 7 docs; o índice, 2 postings
+```
+
+```notes
+24 = "Os ids chegam em ordem crescente: acrescentar no fim mantém a lista ordenada."
+34 = "Avança quem está atrás: cada lista é lida uma vez, O(n + m)."
+```
+
+## incidente-campanha.log
+
+{{quiz:c1-incident-1}}
+
+# O analyzer decide o que casa
+
+- O analyzer tokeniza, põe em minúsculas, tira acento e stopwords e, se quiser, faz stemming.
+- O mesmo analyzer roda na indexação e na consulta; senão "Café" nunca acha "cafe".
+- text é analisado para busca; keyword guarda o valor inteiro para filtro, ordenação e agregação.
+- match passa a consulta pelo analyzer; term procura o literal, então term só em keyword.
+
+## ideia.md
+
+```md
+# O analyzer decide o que casa
+Na indexação, o **analyzer** padroniza cada texto:
+- quebra em palavras (tokeniza) e põe em minúsculas;
+- tira acento (`asciifolding`) e stopwords como "de" e "para";
+- se quiser, **stemming**: plural e singular viram o mesmo termo.
+**Regra de ouro**: o mesmo analyzer roda na consulta.
+Campo **text** é analisado e vira termos. **keyword** guarda o valor inteiro: filtro, ordenação, agregação.
+**match** passa a consulta pelo analyzer; **term** procura o literal. Use term só em keyword.
+```
+
+```notes
+5 = "Sem stemming, \"cafe\" e \"cafes\" são termos diferentes."
+```
+
+```panel
+kind = "table"
+title = "Português na busca"
+caption = "No Spring: `@Field(type = FieldType.Text, analyzer = \"pt_busca\")` no nome; `FieldType.Keyword` no sku."
+header = ["Usuário digita", "Ferramenta"]
+rows = [
+  ["\"cafe\" sem acento", "`asciifolding`, na indexação e na consulta"],
+  ["\"pagamentos\" no plural", "analyzer `brazilian` ou stemmer leve"],
+  ["\"bolto\" com erro", "`match` com `fuzziness: AUTO`"],
+  ["\"bloqueto\" por \"boleto\"", "`synonym_graph` no analyzer de busca"],
+]
+```
+
+## Analisador.java
+
+```java
+import java.text.Normalizer;
+import java.util.*;
+
+public class Analisador {
+    static Set<String> STOP = Set.of("de", "para");
+
+    static List<String> analisar(String txt) {
+        String s = Normalizer
+            .normalize(txt, Normalizer.Form.NFD)
+            .replaceAll("\\p{M}", "")
+            .toLowerCase(Locale.ROOT);
+        List<String> out = new ArrayList<>();
+        for (String t : s.split("[^\\p{L}\\p{N}]+"))
+            if (!t.isEmpty() && !STOP.contains(t))
+                out.add(t);
+        return out;
+    }
+
+    public static void main(String[] args) {
+        var q = analisar("Café").get(0);
+        System.out.println("Café → " + q);
+        for (String txt : List.of(
+                "Filtro de Papel para CAFÉ",
+                "cafés", "cafeteira")) {
+            var t = analisar(txt);
+            String casa = t.contains(q)
+                ? "casa" : "não casa";
+            System.out.println(txt + " → " + t
+                + " " + casa);
+        }
+    }
+}
+```
+
+```output
+Café → cafe
+Filtro de Papel para CAFÉ → [filtro, papel, cafe] casa
+cafés → [cafes] não casa
+cafeteira → [cafeteira] não casa
+```
+
+```notes
+9 = "NFD (Normalization Form Decomposed, Forma de Normalização Decomposta) separa \"é\" em \"e\" + acento."
+10 = "Remove só as marcas: o acento que ficou solto."
+24 = "\"cafe\" não casa com pedaço de palavra, ao contrário do LIKE. Para plural, stemming."
+```
+
+## armadilha.java
+
+{{quiz:c2-trap-1}}
+
+# Relevância: termo raro vale mais
+
+- TF diz quanto o documento fala do termo; IDF diz quão raro ele é na coleção.
+- O TF-IDF puro premia repetir a palavra sem limite e favorece texto longo.
+- O BM25 satura a repetição com k1 e normaliza pelo tamanho com b; é o padrão do Lucene, logo do Elasticsearch.
+- Em produção, combino o score de texto com sinais de negócio e confiro a conta com explain.
+
+## ideia.md
+
+```md
+# Relevância: termo raro vale mais
+Pista "usa sapato" não separa ninguém; "tatuagem de âncora" separa um em mil.
+- **TF** (term frequency, frequência do termo): quanto o documento fala do termo.
+- **IDF** (inverse document frequency, frequência inversa nos documentos): quão raro o termo é na coleção.
+- O **TF-IDF** multiplica os dois: repetir sobe sem limite, e texto longo ganha.
+- O **BM25** (Best Matching 25, Melhor Correspondência 25) **satura** a repetição (k1 = 1,2) e **normaliza** pelo tamanho (b = 0,75).
+- É o padrão do Lucene, logo do Elasticsearch.
+BM25 só mede texto. Estoque, vendas e recência entram somados ao score, com `function_score` ou `rank_feature`.
+```
+
+```panel
+kind = "bars"
+title = "Score de \"cafe\" no Busca.java"
+caption = "3 ocorrências, só 13% a mais."
+items = [
+  { label = "doc 1 (tf 1, 2 termos)", value = 0.255, color = "tipo", text = "0,255" },
+  { label = "doc 3 (tf 3, 6 termos)", value = 0.287, color = "acento", text = "0,287" },
+]
+```
+
+## Busca.java
+
+```java
+import java.text.Normalizer;
+import java.util.*;
+
+public class Busca {
+    static Set<String> STOP = Set.of("de", "com");
+
+    // o MESMO analyzer indexa e consulta
+    static List<String> analisar(String txt) {
+        String s = Normalizer
+            .normalize(txt, Normalizer.Form.NFD)
+            .replaceAll("\\p{M}", "")
+            .toLowerCase(Locale.ROOT);
+        List<String> out = new ArrayList<>();
+        for (String t : s.split("[^\\p{L}\\p{N}]+"))
+            if (!t.isEmpty() && !STOP.contains(t))
+                out.add(t);
+        return out;
+    }
+
+    public static void main(String[] args) {
+        String[] docs = { "Café coado", "Chá verde",
+            "Café café café: kit com três cafés" };
+        String q = analisar("CAFÉ").get(0);
+        System.out.println("\"CAFÉ\" vira " + q);
+        var ts = new ArrayList<List<String>>();
+        double N = docs.length, n = 0, soma = 0;
+        for (String d : docs) {
+            var t = analisar(d);
+            ts.add(t);
+            soma += t.size();
+            if (t.contains(q)) n++;
+        }
+        double avg = soma / N, k1 = 1.2, b = 0.75;
+        double idf = Math.log(
+            1 + (N - n + 0.5) / (n + 0.5));
+        for (int i = 0; i < ts.size(); i++) {
+            var t = ts.get(i);
+            int f = Collections.frequency(t, q);
+            double s = idf * f / (f + k1
+                * (1 - b + b * t.size() / avg));
+            System.out.printf(Locale.ROOT,
+                "doc %d tf=%d dl=%d bm25=%.3f%n",
+                i + 1, f, t.size(), s);
+        }
+    }
+}
+```
+
+```output
+"CAFÉ" vira cafe
+doc 1 tf=1 dl=2 bm25=0.255
+doc 2 tf=0 dl=2 bm25=0.000
+doc 3 tf=3 dl=6 bm25=0.287
+```
+
+```notes
+35 = "Termo em quase todo documento tem idf perto de zero: não separa ninguém."
+40 = "Documento maior que a média aumenta o denominador: cada ocorrência vale menos."
+```
+
+## incidente-ranking.txt
+
+{{quiz:c3-incident-1}}
+
+# Elasticsearch: shards, refresh e quem manda
+
+- Documento vai para hash(_id) % primários: mudar o número move tudo, por isso é fixo.
+- Réplica em outro nó cobre queda; amarelo é réplica faltando, vermelho é primário sem cópia.
+- Busca é near real-time: vê o documento após o refresh de 1 s; GET por id não espera.
+- Banco é a fonte da verdade: sincronizo por outbox ou CDC, nunca dual write.
+
+## ideia.md
+
+```md
+# Shards, réplicas e refresh
+- Um índice se divide em **shards primários**, cada um um índice Lucene completo.
+- O documento vai para `hash(_id) % primários`: o nº de primários é **fixo** na criação.
+- **Réplica** é cópia em outro nó: cobre queda e divide leitura. Muda a qualquer hora.
+- A busca consulta uma cópia de cada shard e junta tudo (scatter/gather).
+- **Near real-time**: a busca só vê o documento após o **refresh** (1 s). O **translog** já garante a durabilidade.
+```
+
+```notes
+2 = "Padrão: 1 primário, 1 réplica. Shard demais (oversharding) gasta memória e threads à toa."
+```
+
+```panel
+kind = "flow"
+title = "Da escrita à busca"
+steps = [
+  "escrita",
+  "buffer + translog",
+  "refresh (1 s)",
+  "pesquisável",
+]
+```
+
+```panel
+kind = "list"
+title = "Status do cluster"
+items = [
+  "**green**: tudo alocado",
+  "**yellow**: alguma réplica sem nó",
+  "**red**: algum primário sem cópia viva",
+]
+```
+
+## Roteamento.java
+
+```java
+public class Roteamento {
+    // shard = hash(_id) % primários
+    static int shard(String id, int primarios) {
+        return Math.floorMod(id.hashCode(),
+            primarios);
+    }
+
+    public static void main(String[] args) {
+        int n = 1000, para5 = 0, fora6 = 0;
+        for (int i = 1; i <= n; i++) {
+            String id = "pedido-" + i;
+            int s3 = shard(id, 3);
+            if (shard(id, 5) != s3) para5++;
+            int s6 = shard(id, 6);
+            if (s6 != s3 && s6 != s3 + 3) fora6++;
+        }
+        var out = System.out;
+        out.println("3 → 5 primários: " + para5
+            + " de " + n + " mudam de shard");
+        out.println("3 → 6 primários: " + fora6
+            + " fora de s ou s + 3");
+        out.println("réplicas: não entram na conta");
+    }
+}
+```
+
+```output
+3 → 5 primários: 818 de 1000 mudam de shard
+3 → 6 primários: 0 fora de s ou s + 3
+réplicas: não entram na conta
+```
+
+```notes
+4 = "O Elasticsearch usa murmur3 sobre o _routing (por padrão, o _id)."
+15 = "Com múltiplos, o documento fica ou vai para um shard filho: é o que o _split exige."
+```
+
+## incidente-teste.log
+
+{{quiz:c4-incident-1}}
+
+## incidente-dessincronia.log
+
+{{quiz:c4-incident-2}}
+
+# Mais fundo: o que o entrevistador cava
+
+- Segmento do Lucene é imutável: update é delete + insert, e o merge limpa os apagados depois.
+- Refresh dá visibilidade, flush dá durabilidade no disco, merge controla segmentos e espaço.
+- Analyzer de campo existente não muda: índice novo, _reindex e troca atômica do alias, cobrindo as escritas do meio.
+- Carga em massa: refresh_interval -1, réplicas 0, _bulk em lotes paralelos, e restauro no fim.
+- No AND real, começo pela lista mais curta e salto na longa: termo raro deixa a busca barata.
+
+## segmentos.md
+
+```md
+# Segmentos imutáveis
+- Cada shard é feito de **segmentos**: pequenos índices invertidos que nunca mudam.
+- **Update é delete + insert**: a versão antiga é marcada em live docs, e o documento inteiro é indexado de novo.
+- Apagados ocupam espaço até o **merge** reescrever os segmentos sem eles.
+- Por isso um contador atualizado o tempo todo é caro num motor de busca.
+```
+
+```panel
+kind = "table"
+title = "Três operações"
+header = ["Operação", "O que faz", "Serve para"]
+rows = [
+  ["refresh", "abre um segmento novo para busca (1 s)", "visibilidade"],
+  ["flush", "commit do Lucene: fsync dos segmentos; o translog pode ser aparado", "durabilidade e recuperação"],
+  ["merge", "junta segmentos pequenos e descarta apagados", "controlar segmentos e espaço"],
+]
+```
+
+```panel
+kind = "list"
+title = "Também cai"
+items = [
+  "**Saltos** (skip lists): atalhos guardados na posting list a cada tantos ids. Dá para pular direto à vizinhança de um id, sem ler o meio.",
+  "**Edge n-gram** na indexação guarda os prefixos de cada palavra como termos: café vira c, ca, caf, cafe. O índice cresce.",
+  "**from + size** acima de 10.000 (`index.max_result_window`) é recusado: cada shard teria de ordenar e devolver tudo até ali. **search_after** continua do último resultado, com um campo de desempate.",
+]
+```
+
+## incidente-analyzer.log
+
+{{quiz:c5-incident-1}}
+
+## incidente-carga.log
+
+{{quiz:c5-incident-2}}

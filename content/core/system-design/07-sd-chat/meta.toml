@@ -1,0 +1,91 @@
+id = "sd-chat"
+atlas_id = "sd-chat"
+order = 7
+atlas_page = "modulos/system-design/chat.html"
+techniques = ["server-sequence", "cursor-per-device", "gateway-presence-lease"]
+
+[npc_look]
+skin = "#c48a62"
+hair = "#2a1d16"
+shirt = "#4cc3e0"
+pants = "#2c2a3c"
+hat = "#7a3fbf"
+beard = true
+beard_color = "#2a1d16"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Capacidade.java"
+role = "example"
+lang = "java"
+command = "java Capacidade.java"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-broker.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "OrdemMensagens.java"
+role = "example"
+lang = "java"
+command = "java OrdemMensagens.java"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Cursores.java"
+role = "example"
+lang = "java"
+command = "java Cursores.java"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "incidente-reconexao.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "e2e.md"
+role = "idea"
+lang = "md"

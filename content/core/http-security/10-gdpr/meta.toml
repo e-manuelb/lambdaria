@@ -1,0 +1,116 @@
+id = "gdpr"
+atlas_id = "gdpr"
+order = 10
+atlas_page = "modulos/seguranca/gdpr.html"
+techniques = ["hmac-pseudonym", "crypto-shredding", "anonymize-expired"]
+
+[npc_look]
+skin = "#f0cfae"
+hair = "#d8d0c0"
+shirt = "#4a3a6a"
+pants = "#2a2430"
+glasses = true
+glasses_color = "#c9a227"
+bun = true
+dress = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Pseudonimo.java"
+role = "example"
+lang = "java"
+command = "java Pseudonimo.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c1-trap-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Retencao.java"
+role = "example"
+lang = "java"
+command = "java Retencao.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-restore.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters.files]]
+name = "ApagamentoComChave.java"
+role = "example"
+lang = "java"
+command = "java ApagamentoComChave.java"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-bucket.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "Prazo.java"
+role = "example"
+lang = "java"
+command = "java Prazo.java"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "incidente-score.txt"
+role = "incident"
+lang = "text"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "transferencias.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-plantao.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-2"

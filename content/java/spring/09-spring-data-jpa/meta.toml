@@ -1,0 +1,114 @@
+id = "spring-data-jpa"
+atlas_id = "spring-data-jpa"
+order = 9
+atlas_page = "modulos/spring-dados/spring-data-jpa.html"
+techniques = ["persistable-new", "slice-without-count", "clear-after-modifying"]
+topic = "backend"
+
+[npc_look]
+skin = "#d9a07a"
+hair = "#6a3a1c"
+shirt = "#e86a3a"
+pants = "#3a5a8a"
+hat = "#e8c86a"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "RepositorioDerivado.java"
+role = "example"
+lang = "java"
+command = "java RepositorioDerivado.java"
+
+[[chapters.files]]
+name = "incidente-codigo-null.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "SaveNovo.java"
+role = "example"
+lang = "java"
+command = "java SaveNovo.java"
+
+[[chapters.files]]
+name = "incidente-importacao.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Paginas.java"
+role = "example"
+lang = "java"
+command = "java Paginas.java"
+
+[[chapters.files]]
+name = "incidente-admin.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incidente-limpeza.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "incidente-identity.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "IdsEmBloco.java"
+role = "example"
+lang = "java"
+command = "java IdsEmBloco.java"
+
+[[chapters.files]]
+name = "keyset.md"
+role = "idea"
+lang = "md"

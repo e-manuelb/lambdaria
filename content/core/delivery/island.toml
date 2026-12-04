@@ -1,0 +1,4 @@
+id = "delivery"
+order = 3
+atlas_regions = ["estaleiro"]
+bosses = ["shipyard-merge"]

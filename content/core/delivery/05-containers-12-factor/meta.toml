@@ -1,0 +1,103 @@
+id = "containers-12-factor"
+atlas_id = "conteineres-12-fatores"
+order = 5
+atlas_page = "modulos/entrega/conteineres-12-fatores.html"
+techniques = ["layer-order", "entrypoint-exec", "config-in-environment"]
+
+[npc_look]
+skin = "#d9a07a"
+hair = "#3a2a20"
+shirt = "#2f6fa8"
+pants = "#3a3f47"
+hat = "#e8eef3"
+beard = true
+beard_color = "#3a2a20"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "cgroup.sh"
+role = "example"
+lang = "bash"
+command = "bash cgroup.sh"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Camadas.java"
+role = "example"
+lang = "java"
+command = "java Camadas.java"
+
+[[chapters.files]]
+name = "Dockerfile"
+role = "trap"
+lang = "text"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Cabe.java"
+role = "example"
+lang = "java"
+command = "java Cabe.java"
+
+[[chapters.files]]
+name = "incidente-oom.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Dockerfile"
+role = "trap"
+lang = "text"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incidente-log.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "incidente-cpu.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "endurecer.md"
+role = "idea"
+lang = "md"

@@ -1,0 +1,96 @@
+id = "algo-storage"
+atlas_id = "algo-armazenamento"
+order = 13
+atlas_page = "modulos/algoritmos/armazenamento.html"
+techniques = ["lsm-tombstone", "uuid-v7", "skip-list"]
+
+[npc_look]
+skin = "#b97a52"
+hair = "#5a2e1a"
+shirt = "#8a6a4c"
+pants = "#2a2622"
+bun = true
+dress = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "MiniLsm.java"
+role = "example"
+lang = "java"
+command = "java MiniLsm.java"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incidente-tumbas.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Folhas.java"
+role = "example"
+lang = "java"
+command = "java Folhas.java"
+
+[[chapters.files]]
+name = "incidente-insert.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Placar.java"
+role = "example"
+lang = "java"
+command = "java Placar.java"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "incidente-p99.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "compactacao.md"
+role = "idea"
+lang = "md"

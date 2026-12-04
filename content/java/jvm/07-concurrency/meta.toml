@@ -1,0 +1,121 @@
+id = "concurrency"
+atlas_id = "concorrencia"
+order = 7
+atlas_page = "modulos/java/concorrencia.html"
+techniques = ["atomic-counter", "volatile-flag", "no-pinning"]
+topic = "concurrency"
+
+[npc_look]
+skin = "#a8724c"
+hair = "#2a1d16"
+shirt = "#c8a03a"
+pants = "#3a2a1c"
+hat = "#7a4a2c"
+beard = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Torrefacao.java"
+role = "example"
+lang = "java"
+command = "java Torrefacao.java"
+
+[[chapters.files]]
+name = "incidente-pix.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c1-trap-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Moinho.java"
+role = "example"
+lang = "java"
+command = "java Moinho.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Espera.java"
+role = "example"
+lang = "java"
+command = "java Espera.java"
+
+[[chapters.files]]
+name = "incidente-pinning.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-hikari.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "Vagas.java"
+role = "example"
+lang = "java"
+command = "java Vagas.java"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "incidente-deadlock.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "pool.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-traceid.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-2"

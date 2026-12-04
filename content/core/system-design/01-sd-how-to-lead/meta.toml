@@ -1,0 +1,109 @@
+id = "sd-how-to-lead"
+atlas_id = "sd-como-conduzir"
+order = 1
+atlas_page = "modulos/system-design/como-conduzir.html"
+techniques = ["requirement-as-number", "size-for-peak", "justified-component"]
+
+[npc_look]
+skin = "#e2b48c"
+hair = "#3a2a20"
+shirt = "#4f7fbf"
+pants = "#2c2c3a"
+hat = "#ffd23a"
+glasses = true
+hair_style = "long"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Noves.java"
+role = "example"
+lang = "java"
+command = "java Noves.java"
+
+[[chapters.files]]
+name = "incidente-entrevista.txt"
+role = "incident"
+lang = "text"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Estimativa.java"
+role = "example"
+lang = "java"
+command = "java Estimativa.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Gargalo.java"
+role = "example"
+lang = "java"
+command = "java Gargalo.java"
+
+[[chapters.files]]
+name = "incidente-black-friday.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-redis.txt"
+role = "incident"
+lang = "text"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-failback.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "Quorum.java"
+role = "example"
+lang = "java"
+command = "java Quorum.java"

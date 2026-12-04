@@ -1,0 +1,81 @@
+id = "oauth-oidc"
+atlas_id = "oauth-oidc"
+order = 5
+atlas_page = "modulos/autenticacao/oauth-oidc.html"
+techniques = ["pkce", "check-aud", "client-credentials"]
+
+[npc_look]
+skin = "#8a5a3c"
+hair = "#2a1d16"
+shirt = "#2f4f8a"
+pants = "#1e2436"
+bun = true
+dress = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Pkce.java"
+role = "example"
+lang = "java"
+command = "java Pkce.java"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incidente-jwks.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "application.yml"
+role = "example"
+lang = "yaml"
+
+[[chapters.files]]
+name = "incidente-redirect.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+extra = true
+
+[[chapters.files]]
+name = "regras.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-relay.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"

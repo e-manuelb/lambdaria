@@ -1,0 +1,109 @@
+id = "jvm-performance"
+atlas_id = "jvm-performance"
+order = 9
+atlas_page = "modulos/java/jvm-performance.html"
+techniques = ["measure-first", "flame-graph", "max-ram-percentage"]
+topic = "runtime-performance"
+
+[npc_look]
+skin = "#e8c4a0"
+hair = "#2a1d16"
+shirt = "#9a3a2a"
+pants = "#2a2622"
+glasses = true
+glasses_color = "#e0a052"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Fila.java"
+role = "example"
+lang = "java"
+command = "java Fila.java"
+
+[[chapters.files]]
+name = "incidente-p99.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incidente-blackfriday.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-gc.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters.files]]
+name = "incidente-histograma.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-2"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Caldeira.java"
+role = "example"
+lang = "java"
+command = "java Caldeira.java"
+
+[[chapters.files]]
+name = "incidente-oomkilled.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "incidente-throttling.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "medir-latencia.md"
+role = "idea"
+lang = "md"

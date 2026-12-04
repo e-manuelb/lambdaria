@@ -1,0 +1,116 @@
+id = "spring-batch"
+atlas_id = "spring-batch"
+order = 12
+atlas_page = "modulos/spring-dados/spring-batch.html"
+techniques = ["day-identifying-parameter", "retry-transient-only", "batch-jdbc-starter"]
+topic = "backend"
+
+[npc_look]
+skin = "#b97a52"
+hair = "#6a6a6a"
+shirt = "#3a6aa8"
+pants = "#3a3028"
+hat = "#e2b84a"
+beard = true
+beard_color = "#6a6a6a"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Chunks.java"
+role = "example"
+lang = "java"
+command = "java Chunks.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c1-trap-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Instancias.java"
+role = "example"
+lang = "java"
+command = "java Instancias.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Scan.java"
+role = "example"
+lang = "java"
+command = "java Scan.java"
+
+[[chapters.files]]
+name = "incidente-leiaute.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Regravar.java"
+role = "example"
+lang = "java"
+command = "java Regravar.java"
+
+[[chapters.files]]
+name = "incidente-already-running.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "incidente-unknown.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "escala.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c5-trap-1"

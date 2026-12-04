@@ -1,0 +1,106 @@
+id = "algo-java"
+atlas_id = "algo-java"
+order = 2
+atlas_page = "modulos/algoritmos/java.html"
+techniques = ["string-equals", "arraydeque-queue", "list-of-integer"]
+
+[npc_look]
+skin = "#b97a52"
+hair = "#2a1d16"
+shirt = "#c8553d"
+pants = "#3a2a20"
+glasses = true
+bun = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Tipos.java"
+role = "example"
+lang = "java"
+command = "java Tipos.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c1-trap-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Igualdade.java"
+role = "example"
+lang = "java"
+command = "java Igualdade.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incidente-dono.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Estouro.java"
+role = "example"
+lang = "java"
+command = "java Estouro.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente-relatorio.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "Faixas.java"
+role = "example"
+lang = "java"
+command = "java Faixas.java"

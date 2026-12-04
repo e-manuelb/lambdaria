@@ -1,0 +1,484 @@
++++
+title = "CI/CD"
+npc = "Seu Correia"
+hello = [
+  "Na minha esteira nada pula etapa: solda, teste, lacre, pátio.",
+  "E a carga que chega ao navio é a mesma que foi conferida no pátio.",
+]
+after = "Carga nova vai ao navio aos poucos. Balançou, volta para o pátio."
+
+[techniques.build-once]
+name = "Build once, deploy many"
+desc = "Construa a imagem uma vez, no commit, e promova o mesmo digest de staging até produção."
+
+[techniques.expand-contract]
+name = "Expand/contract no banco"
+desc = "Primeiro acrescenta, depois migra, só no fim remove: o esquema serve às duas versões durante o deploy."
+
+[techniques.canary-baseline]
+name = "Canary contra a estável"
+desc = "Compare o erro do canary com o da estável no mesmo intervalo, com amostra mínima, e não com um limite fixo."
++++
+
+# A esteira e o pacote único
+
+- CI integra pouco e sempre: cada push roda build e testes. Entrega contínua termina num botão humano; implantação contínua não tem botão.
+- Build once, deploy many: a imagem nasce uma vez, e o mesmo digest passa por staging e produção.
+- Reconstruir para produção, ou usar a tag latest, é rodar um artefato que ninguém testou.
+
+## ideia.md
+
+```md
+# A esteira leva um pacote só
+- **CI** (Continuous Integration, Integração Contínua): integrar na main com frequência. Cada push roda build e testes.
+- **Entrega contínua** termina num botão humano. **Implantação contínua** não tem botão. A sigla **CD** (Continuous Delivery ou Deployment, Entrega ou Implantação Contínua) serve para as duas.
+- **Build once, deploy many**: a imagem nasce uma vez, no commit. O mesmo digest vai para staging e produção.
+- Entre ambientes muda só a configuração, vinda de fora da imagem.
+```
+
+```notes
+2 = "Pipeline de 40 minutos faz o time juntar mudanças grandes. Mantenha a esteira rápida."
+4 = "Tag é nome que se move: `latest` muda a cada build e cada nó baixa a da hora em que sobe. O digest, hash do conteúdo, não muda."
+```
+
+```panel
+kind = "flow"
+title = "O pipeline de um serviço Spring Boot"
+caption = "Testcontainers no lugar do H2 é assunto do mestre de testes."
+steps = [
+  "build",
+  "testes",
+  "análise",
+  "imagem",
+  "staging",
+  "aprovação",
+  "produção",
+]
+```
+
+## Esteira.java
+
+```java
+import java.security.MessageDigest;
+import java.util.*;
+
+public class Esteira {
+    static String digest(String s) throws Exception {
+        var md = MessageDigest.getInstance("SHA-256");
+        byte[] h = md.digest(s.getBytes("UTF-8"));
+        return "sha256:" + HexFormat.of()
+            .formatHex(h, 0, 6);
+    }
+
+    static void rodar(String commit, Set<String> falha)
+            throws Exception {
+        System.out.println("== commit " + commit);
+        // build once: a imagem nasce uma vez só
+        String img = "pedidos@" + digest(commit);
+        for (String etapa : List.of("build",
+                "testes", "imagem", "staging",
+                "smoke", "producao")) {
+            if (falha.contains(etapa)) {
+                System.out.println("  X " + etapa
+                    + ": esteira para aqui");
+                return;
+            }
+            boolean deploy = etapa.equals("staging")
+                || etapa.equals("producao");
+            System.out.println("  ok " + etapa
+                + (deploy ? " <- " + img : ""));
+        }
+    }
+
+    public static void main(String[] a)
+            throws Exception {
+        rodar("a1b2c3d", Set.of());
+        rodar("e4f5a6b", Set.of("testes"));
+    }
+}
+```
+
+```output
+== commit a1b2c3d
+  ok build
+  ok testes
+  ok imagem
+  ok staging <- pedidos@sha256:c660617cef9b
+  ok smoke
+  ok producao <- pedidos@sha256:c660617cef9b
+== commit e4f5a6b
+  ok build
+  X testes: esteira para aqui
+```
+
+```notes
+16 = "A imagem nasce uma vez, antes de qualquer ambiente. O digest vem do commit."
+28 = "Staging e produção recebem o MESMO digest: o que foi testado é o que vai para o ar."
+```
+
+## incidente-imagem-reconstruida.log
+
+{{quiz:c1-incident-1}}
+
+# Quem vê a versão nova primeiro
+
+- Rolling é o padrão do Kubernetes: as duas versões atendem juntas, e voltar é outro rolling.
+- Blue-green vira e volta trocando a rota, em segundos, pelo dobro de capacidade.
+- Canary expõe uma fração e compara com a estável do mesmo intervalo, nunca com um limite fixo. O rollback é peso 0%.
+
+## ideia.md
+
+```md
+# Quem vê a versão nova primeiro
+- **Recreate**: derruba tudo e sobe. Tem queda.
+- **Rolling**: troca os pods aos poucos. As duas versões atendem juntas.
+- **Blue-green**: dois ambientes, e a virada é a rota. Volta em segundos, custa o dobro.
+- **Canary**: uma fração do tráfego, comparada com a estável.
+- A escolha é o tamanho do estrago contra a velocidade da virada.
+```
+
+```notes
+4 = "Blue-green e canary costumam dividir o mesmo banco. Guarde isso para o capítulo 3."
+```
+
+```panel
+kind = "table"
+title = "Estratégias"
+header = ["Estratégia", "Quem vê", "Rollback"]
+rows = [
+  ["Recreate", "todos, depois de uma queda", "outro deploy, com outra queda"],
+  ["Rolling", "fatia crescente", "outro rolling, no mesmo tempo"],
+  ["Blue-green", "todos, na virada", "rota de volta, em segundos"],
+  ["Canary", "fração escolhida", "peso volta a 0%"],
+]
+```
+
+## AnaliseCanary.java
+
+```java
+import java.util.List;
+import java.util.Locale;
+
+public class AnaliseCanary {
+    record Janela(int peso, long reqE, long errE,
+                  long reqC, long errC) {}
+
+    static final long AMOSTRA_MINIMA = 500;
+    static final double MARGEM = 0.01;
+    static final int FALHAS_TOLERADAS = 1;
+
+    static String avaliar(Janela j) {
+        if (j.reqC() < AMOSTRA_MINIMA)
+            return "INCONCLUSIVO";
+        double estavel = (double) j.errE() / j.reqE();
+        double canary = (double) j.errC() / j.reqC();
+        return canary <= estavel + MARGEM
+            ? "PASSOU" : "FALHOU";
+    }
+
+    static void executar(String nome, List<Janela> js) {
+        System.out.println("== " + nome);
+        int falhas = 0;
+        for (var j : js) {
+            var v = avaliar(j);
+            System.out.printf(Locale.ROOT,
+                "peso %2d%% | estável %.2f%% | "
+                + "canary %.2f%% (%d req) -> %s%n",
+                j.peso(), 100.0 * j.errE() / j.reqE(),
+                100.0 * j.errC() / j.reqC(),
+                j.reqC(), v);
+            if (v.equals("FALHOU")
+                    && ++falhas > FALHAS_TOLERADAS) {
+                System.out.println("ROLLBACK: peso 0%");
+                return;
+            }
+            if (v.equals("PASSOU")) falhas = 0;
+        }
+        System.out.println("PROMOVIDO");
+    }
+
+    public static void main(String[] a) {
+        executar("bug que só aparece com carga", List.of(
+            new Janela(5, 19_000, 95, 1_000, 7),
+            new Janela(25, 15_000, 75, 5_000, 160),
+            new Janela(25, 15_000, 78, 5_000, 410),
+            new Janela(50, 10_000, 50, 10_000, 1_200)));
+        executar("madrugada com pouco tráfego", List.of(
+            new Janela(5, 2_280, 11, 120, 3),
+            new Janela(5, 11_400, 57, 600, 3)));
+    }
+}
+```
+
+```output
+== bug que só aparece com carga
+peso  5% | estável 0.50% | canary 0.70% (1000 req) -> PASSOU
+peso 25% | estável 0.50% | canary 3.20% (5000 req) -> FALHOU
+peso 25% | estável 0.52% | canary 8.20% (5000 req) -> FALHOU
+ROLLBACK: peso 0%
+== madrugada com pouco tráfego
+peso  5% | estável 0.48% | canary 2.50% (120 req) -> INCONCLUSIVO
+peso  5% | estável 0.50% | canary 0.50% (600 req) -> PASSOU
+PROMOVIDO
+```
+
+```notes
+13 = "Com 120 requisições, 1 erro vale quase 1 ponto percentual. Amostra pequena engana."
+17 = "Compara com a estável do mesmo intervalo: banco lento para todos não é culpa do canary."
+34 = "A estável nunca saiu do ar. Rollback é só roteamento."
+45 = "O pool pequeno só estoura com carga: a 5% passa, a 25% falha. Por isso o peso sobe em etapas."
+```
+
+```panel
+kind = "list"
+title = "No cluster"
+items = [
+  "Argo Rollouts ou Flagger fazem isso com queries no Prometheus.",
+  "Olhe também a latência p99 e uma métrica de negócio: um bug pode devolver 200 com valor errado.",
+]
+```
+
+## incidente-limite-fixo.log
+
+{{quiz:c2-incident-1}}
+
+# Rollback volta o código, não o banco
+
+- Durante o rolling e o canary, versão nova e antiga leem o mesmo banco ao mesmo tempo.
+- O Flyway não desfaz migration: rollback de imagem com migration destrutiva quebra a versão antiga.
+- Expand/contract: acrescenta, grava nas duas, preenche, troca as leituras e só numa release posterior remove.
+
+## V23__release.sql
+
+{{quiz:c3-trap-1}}
+
+## ideia.md
+
+```md
+# O banco é um só para as duas versões
+- No rolling e no canary, versão nova e antiga leem o mesmo banco ao mesmo tempo.
+- O **Flyway** não desfaz migration: rollback de imagem com migration destrutiva quebra a versão antiga.
+- **Expand/contract**: acrescenta a coluna nova, grava nas duas, faz o **backfill** (preencher os dados antigos) em lotes e troca as leituras.
+- Só numa release posterior remove a coluna antiga. O passo destrutivo vem por último e sozinho.
+```
+
+```notes
+4 = "`cpf` passa a aceitar null já no 1º passo, para os INSERTs da v3 não quebrarem."
+```
+
+```panel
+kind = "flow"
+title = "Renomear cpf para documento"
+steps = [
+  "expand",
+  "v2 grava nas duas",
+  "backfill em lotes",
+  "v3 lê só documento",
+  "contract",
+]
+```
+
+## ExpandContract.java
+
+```java
+import java.util.*;
+
+public class ExpandContract {
+    static final Map<String, Set<String>> USA = Map.of(
+        "v1", Set.of("cpf"),
+        "v2", Set.of("cpf", "documento"),
+        "v3", Set.of("documento"));
+
+    record Passo(String nome, Set<String> esquema,
+            List<String> rodando, String volta) {}
+
+    static boolean serve(Passo p, String v) {
+        return p.esquema().containsAll(USA.get(v));
+    }
+
+    static void rodar(String nome, List<Passo> ps) {
+        System.out.println(nome);
+        for (var p : ps) {
+            var quebram = p.rodando().stream()
+                .filter(v -> !serve(p, v)).toList();
+            System.out.println("  " + p.nome()
+                + ": quebram " + quebram
+                + " | volta p/ " + p.volta() + ": "
+                + (serve(p, p.volta())
+                    ? "ok" : "QUEBRA"));
+        }
+    }
+
+    public static void main(String[] a) {
+        var cd = Set.of("cpf", "documento");
+        var d = Set.of("documento");
+        rodar("tudo de uma vez", List.of(
+            new Passo("RENAME cpf p/ documento", d,
+                List.of("v1", "v3"), "v1")));
+        rodar("expand/contract", List.of(
+            new Passo("ADD documento", cd,
+                List.of("v1"), "v1"),
+            new Passo("deploy v2", cd,
+                List.of("v1", "v2"), "v1"),
+            new Passo("deploy v3", cd,
+                List.of("v2", "v3"), "v2"),
+            new Passo("DROP cpf", d,
+                List.of("v3"), "v2")));
+    }
+}
+```
+
+```output
+tudo de uma vez
+  RENAME cpf p/ documento: quebram [v1] | volta p/ v1: QUEBRA
+expand/contract
+  ADD documento: quebram [] | volta p/ v1: ok
+  deploy v2: quebram [] | volta p/ v1: ok
+  deploy v3: quebram [] | volta p/ v2: ok
+  DROP cpf: quebram [] | volta p/ v2: QUEBRA
+```
+
+```notes
+13 = "O esquema serve à versão se tiver todas as colunas que ela usa."
+42 = "O passo destrutivo vem por último e sozinho: aqui o rollback para a v2 já não existe."
+```
+
+# Implantar não é liberar
+
+- Feature flag separa implantar (o código está em produção) de liberar (o cliente vê). Desligar a flag é mais rápido que qualquer rollback.
+- O balde vem de hash(nome da flag + id do cliente): subir de 10% para 50% só acrescenta clientes.
+- Flag desconhecida é desligada. Flag de liberação tem dono e prazo, e sai do código depois do 100%.
+
+## ideia.md
+
+```md
+# Implantar não é liberar
+- Uma **feature flag** é o disjuntor: o código novo vai para produção desligado.
+- **Implantar**: o código está lá. **Liberar**: o cliente vê.
+- **Kill switch**: zerar a flag em operação, sem build nem deploy.
+- Flag é dívida: cada flag dobra os caminhos do código.
+```
+
+```notes
+5 = "Knight Capital, 2012: código antigo reativado por um deploy incorreto, US$ 460 milhões em 45 minutos. Lição: remover flags e código morto."
+```
+
+```panel
+kind = "table"
+title = "Dois tipos de flag"
+header = ["Flag", "Vida"]
+rows = [
+  ["de liberação", "some depois do 100%"],
+  ["de operação (kill switch)", "pode ficar, com dono e teste dos dois lados"],
+]
+```
+
+## FeatureFlags.java
+
+```java
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.zip.CRC32;
+
+public class FeatureFlags {
+    // flag -> % liberado (vem de um serviço de flags)
+    static final Map<String, Integer> pct =
+        new ConcurrentHashMap<>();
+
+    // balde 0 a 99: depende da flag e do cliente
+    static int balde(String flag, String cli) {
+        var crc = new CRC32();
+        crc.update((flag + ":" + cli).getBytes());
+        return (int) (crc.getValue() % 100);
+    }
+
+    static boolean ligada(String flag, String cli) {
+        int p = pct.getOrDefault(flag, 0);
+        return balde(flag, cli) < p;
+    }
+
+    static int ligados(String flag) {
+        int n = 0;
+        for (int i = 1; i <= 10_000; i++)
+            if (ligada(flag, "cliente-" + i)) n++;
+        return n;
+    }
+
+    public static void main(String[] a) {
+        var f = "pix-parcelado";
+        pct.put(f, 10);
+        System.out.println("10%: " + ligados(f)
+            + " de 10000");
+        var antes = new boolean[10_001];
+        for (int i = 1; i <= 10_000; i++)
+            antes[i] = ligada(f, "cliente-" + i);
+        pct.put(f, 50);
+        int perderam = 0;
+        for (int i = 1; i <= 10_000; i++)
+            if (antes[i] && !ligada(f, "cliente-" + i))
+                perderam++;
+        System.out.println("50%: " + ligados(f)
+            + " de 10000, perderam: " + perderam);
+        var c = "cliente-42";
+        System.out.println(c + " no balde "
+            + balde(f, c) + ": " + ligada(f, c));
+        pct.put(f, 0);
+        System.out.println("kill switch: " + ligados(f));
+        System.out.println("flag que não existe: "
+            + ligada("flag-esquecida", c));
+    }
+}
+```
+
+```output
+10%: 981 de 10000
+50%: 5008 de 10000, perderam: 0
+cliente-42 no balde 50: false
+kill switch: 0
+flag que não existe: false
+```
+
+```notes
+13 = "O nome da flag espalha o risco entre os clientes. Sem ele, os mesmos 10% recebem todas as novidades primeiro."
+18 = "Flag desconhecida é desligada: padrão seguro."
+47 = "Nenhum build, nenhum deploy: só zerar o percentual."
+```
+
+## armadilha.java
+
+{{quiz:c4-trap-1}}
+
+# Mais fundo: o que o entrevistador cava
+
+- Flyway na subida de cada pod amarra a migration ao startup. Prefiro um Job antes do rollout, com spring.flyway.enabled=false na app.
+- Todo ALTER TABLE pede lock exclusivo e entra na fila: lock_timeout curto e retry. Índice grande é CREATE INDEX CONCURRENTLY, sozinho no arquivo.
+- No GitOps, o rollback é git revert. Para a nuvem, OIDC com sub exato, sem chave guardada.
+
+## incidente-flyway-startup.log
+
+{{quiz:c5-incident-1}}
+
+## gitops.md
+
+```md
+# GitOps, DORA e identidade sem chave
+- No **GitOps**, o CI abre um PR no repositório de configuração e o **Argo CD** puxa o estado para o cluster. O CI não guarda credencial do cluster.
+- Rollback é `git revert`. Com `selfHeal` ligado (vem desligado), o `kubectl rollout undo` é desfeito.
+- Para saber se a entrega melhorou, use as métricas **DORA** (DevOps Research and Assessment, Pesquisa e Avaliação de DevOps).
+- Para a nuvem, **OIDC** (OpenID Connect) troca um token curto por credencial temporária. A trust policy confere o `sub` exato.
+```
+
+```panel
+kind = "table"
+title = "Métricas DORA"
+caption = "Frequência sozinha engana: infla com deploys vazios."
+header = ["Grupo", "Métrica"]
+rows = [
+  ["vazão", "change lead time, deployment frequency, failed deployment recovery time"],
+  ["instabilidade", "change fail rate, deployment rework rate"],
+]
+```
+
+## incidente-lock-fila.log
+
+{{quiz:c5-incident-2}}

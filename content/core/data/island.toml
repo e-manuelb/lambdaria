@@ -1,0 +1,4 @@
+id = "data"
+order = 4
+atlas_regions = ["biblioteca"]
+bosses = ["library-n1"]

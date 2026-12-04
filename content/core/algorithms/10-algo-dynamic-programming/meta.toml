@@ -1,0 +1,95 @@
+id = "algo-dynamic-programming"
+atlas_id = "algo-dinamica"
+order = 10
+atlas_page = "modulos/algoritmos/dinamica.html"
+techniques = ["dp-table", "single-row-backwards", "backtrack-path"]
+
+[npc_look]
+skin = "#d9a07a"
+hair = "#4a2e1c"
+shirt = "#4a6ab0"
+pants = "#2a2a35"
+glasses = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Mochila.java"
+role = "example"
+lang = "java"
+command = "java Mochila.java"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Palavras.java"
+role = "example"
+lang = "java"
+command = "java Palavras.java"
+
+[[chapters.files]]
+name = "incidente-sugestao.txt"
+role = "incident"
+lang = "text"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "MochilaMemo.java"
+role = "example"
+lang = "java"
+command = "java MochilaMemo.java"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-orcamento.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "MochilaPorValor.java"
+role = "example"
+lang = "java"
+command = "java MochilaPorValor.java"
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"

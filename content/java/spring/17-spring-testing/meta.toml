@@ -1,0 +1,111 @@
+id = "spring-testing"
+atlas_id = "spring-testes"
+order = 17
+atlas_page = "modulos/spring-operacao/spring-testes.html"
+techniques = ["single-context-key", "cleanup-with-sql", "container-bean"]
+topic = "testing-tooling"
+
+[npc_look]
+skin = "#a8724c"
+hair = "#2a1d16"
+shirt = "#c8383a"
+pants = "#2a2a35"
+hat = "#e8f0f8"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "CacheReal.java"
+role = "example"
+lang = "java"
+command = "java -cp \"libs/*\" CacheReal.java"
+deps = ["org.springframework:spring-test:7.0.10", "org.springframework:spring-core:7.0.10", "org.springframework:spring-beans:7.0.10", "org.springframework:spring-context:7.0.10", "org.springframework:spring-aop:7.0.10", "org.springframework:spring-expression:7.0.10", "commons-logging:commons-logging:1.3.5", "io.micrometer:micrometer-observation:1.16.5", "io.micrometer:micrometer-commons:1.16.5", "org.jspecify:jspecify:1.0.0", "org.mockito:mockito-core:5.20.0", "net.bytebuddy:byte-buddy:1.17.7", "net.bytebuddy:byte-buddy-agent:1.17.7", "org.objenesis:objenesis:3.3"]
+
+[[chapters.files]]
+name = "incidente-suite.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Dubles.java"
+role = "example"
+lang = "java"
+command = "java -cp \"libs/*\" Dubles.java"
+deps = ["org.springframework:spring-test:7.0.10", "org.springframework:spring-core:7.0.10", "org.springframework:spring-beans:7.0.10", "org.springframework:spring-context:7.0.10", "org.springframework:spring-aop:7.0.10", "org.springframework:spring-expression:7.0.10", "commons-logging:commons-logging:1.3.5", "io.micrometer:micrometer-observation:1.16.5", "io.micrometer:micrometer-commons:1.16.5", "org.jspecify:jspecify:1.0.0", "org.mockito:mockito-core:5.20.0", "net.bytebuddy:byte-buddy:1.17.7", "net.bytebuddy:byte-buddy-agent:1.17.7", "org.objenesis:objenesis:3.3", "org.springframework:spring-tx:7.0.10"]
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "TransacaoPorThread.java"
+role = "example"
+lang = "java"
+command = "java TransacaoPorThread.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "incidente-refused.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "incidente-cascata.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "Rollback.java"
+role = "example"
+lang = "java"
+command = "java -cp \"libs/*\" Rollback.java"
+deps = ["org.springframework:spring-test:7.0.10", "org.springframework:spring-core:7.0.10", "org.springframework:spring-beans:7.0.10", "org.springframework:spring-context:7.0.10", "org.springframework:spring-aop:7.0.10", "org.springframework:spring-expression:7.0.10", "commons-logging:commons-logging:1.3.5", "io.micrometer:micrometer-observation:1.16.5", "io.micrometer:micrometer-commons:1.16.5", "org.jspecify:jspecify:1.0.0", "org.mockito:mockito-core:5.20.0", "net.bytebuddy:byte-buddy:1.17.7", "net.bytebuddy:byte-buddy-agent:1.17.7", "org.objenesis:objenesis:3.3", "org.springframework:spring-tx:7.0.10"]
+
+[[chapters.files]]
+name = "fundo.md"
+role = "idea"
+lang = "md"

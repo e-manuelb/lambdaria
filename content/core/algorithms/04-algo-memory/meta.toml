@@ -1,0 +1,93 @@
+id = "algo-memory"
+atlas_id = "algo-memoria"
+order = 4
+atlas_page = "modulos/algoritmos/memoria.html"
+techniques = ["adjacent-slots", "follow-pointers", "tortoise-and-hare"]
+
+[npc_look]
+skin = "#8a5a3c"
+hair = "#1b1410"
+shirt = "#5f8f6a"
+pants = "#2a3a32"
+hair_style = "long"
+dress = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Gavetas.java"
+role = "example"
+lang = "java"
+command = "java Gavetas.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c1-trap-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Crescimento.java"
+role = "example"
+lang = "java"
+command = "java Crescimento.java"
+
+[[chapters.files]]
+name = "incidente-fila.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Setas.java"
+role = "example"
+lang = "java"
+command = "java Setas.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-heap.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "ciclo.md"
+role = "idea"
+lang = "md"

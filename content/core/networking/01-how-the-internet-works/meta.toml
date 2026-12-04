@@ -1,0 +1,111 @@
+id = "how-the-internet-works"
+atlas_id = "internet-como-funciona"
+order = 1
+atlas_page = "modulos/internet/como-funciona.html"
+techniques = ["count-round-trips", "shared-http-client", "refused-is-not-timeout"]
+
+[npc_look]
+skin = "#b97a52"
+hair = "#3a2a20"
+shirt = "#d9a03a"
+pants = "#2c3a55"
+hat = "#c8553d"
+beard = true
+beard_color = "#3a2a20"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "PrimeiroByte.java"
+role = "example"
+lang = "java"
+command = "java PrimeiroByte.java"
+
+[[chapters.files]]
+name = "incidente-regiao.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Recusa.java"
+role = "example"
+lang = "java"
+command = "java Recusa.java"
+
+[[chapters.files]]
+name = "incidente-deploy.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "Conexoes.java"
+role = "example"
+lang = "java"
+command = "java Conexoes.java"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "incidente-1.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "ClienteHttp.java"
+role = "example"
+lang = "java"
+command = "java -cp \"libs/*\" ClienteHttp.java"
+deps = ["org.springframework:spring-web:6.2.12", "org.springframework:spring-core:6.2.12", "org.springframework:spring-jcl:6.2.12", "org.springframework:spring-beans:6.2.12", "io.micrometer:micrometer-observation:1.15.5", "io.micrometer:micrometer-commons:1.15.5"]
+
+[[chapters.files]]
+name = "incidente-2.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-2"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "incidente-portas.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "protocolos.md"
+role = "idea"
+lang = "md"

@@ -1,0 +1,91 @@
+id = "coding-bits"
+atlas_id = "coding-bits"
+order = 23
+atlas_page = "modulos/coding/bits.html"
+techniques = ["clear-lowest-bit", "xor-cancels-pairs", "byte-mask"]
+
+[npc_look]
+skin = "#e6bf98"
+hair = "#c9472f"
+shirt = "#2b2a33"
+pants = "#2b2a33"
+hat = "#e3b443"
+glasses = true
+glasses_color = "#8fc1c9"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Sinal.java"
+role = "example"
+lang = "java"
+command = "java Sinal.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c1-trap-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Bits.java"
+role = "example"
+lang = "java"
+command = "java Bits.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "Fronteira.java"
+role = "example"
+lang = "java"
+command = "java Fronteira.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente-rollout.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+extra = true
+
+[[chapters.files]]
+name = "Variacoes.java"
+role = "example"
+lang = "java"
+command = "java Variacoes.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c4-trap-1"
