@@ -22,7 +22,7 @@ use super::color::Rgba;
 use super::iso::{Rect, TILE_H, TILE_W};
 use super::paint::Paint;
 use super::palette::{Palette, building_colors};
-use super::solid::{self, Box3, Pen, Pt, Shape, bx};
+use super::solid::{self, Box3, Pen, Pt, Shape, Wall, bx};
 use super::tiles::hash01;
 
 /// The room walls' height, in pixels.
@@ -612,6 +612,20 @@ pub fn draw_effects<P: Paint>(pen: &mut Pen<P>, o: &Object, t: f64, pal: &Palett
     }
 }
 
+/// Where a tree's picture is cut so its canopy can sway: the screen row,
+/// relative to the object's top corner, between the still trunk below and
+/// the canopy above (`tree`: a broadleaf canopy hangs down to 35 px over
+/// the floor and its trunk ends at 30; a pine's lowest tier at 24, its
+/// trunk at 18). `None` for what does not sway.
+pub fn sway_split(o: &Object) -> Option<i32> {
+    let z = match (o.kind, o.variant.as_deref()) {
+        (K::Tree, Some("pine")) => 21,
+        (K::Tree, _) => 33,
+        _ => return None,
+    };
+    Some(TILE_H / 2 - z)
+}
+
 /// How high the top of the seat on tile `at` is, in pixels above the floor:
 /// where a seated character's hips go. The heights are the seat parts
 /// drawn in `part`.
@@ -794,7 +808,7 @@ pub fn room_wall_height() -> i32 {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Glow {
     Lamp(Pt),
-    Window(Pt),
+    Window(Pt, Wall),
 }
 
 /// The lights of an object: a lamp's glass, a building's windows.
@@ -814,7 +828,7 @@ pub fn glows(o: &Object) -> Vec<Glow> {
         | K::BuildingArena
         | K::HouseSmall => solid::window_glows(&Shape::of(o))
             .into_iter()
-            .map(Glow::Window)
+            .map(|(p, wall)| Glow::Window(p, wall))
             .collect(),
         _ => Vec::new(),
     }
@@ -911,5 +925,32 @@ mod tests {
             .find(|o| o.kind == K::LampPost)
             .unwrap();
         assert_eq!(depth_box(lamp).1, (1, 1));
+    }
+
+    #[test]
+    fn trees_are_cut_between_trunk_and_canopy() {
+        let pal = Palette::plaza();
+        let trees: Vec<&Object> = plaza()
+            .objects()
+            .iter()
+            .filter(|o| o.kind == K::Tree)
+            .collect();
+        assert!(!trees.is_empty());
+        for o in trees {
+            let cut = sway_split(o).expect("a tree sways");
+            let r = bounds(o);
+            assert!(cut > r.y && cut < r.y + r.h, "{cut} in {r:?}");
+            // On the cut row, only the narrow trunk is drawn: nothing as
+            // wide as a canopy crosses it.
+            let mut rec = Recorder::default();
+            draw_standing(&mut Pen::new(&mut rec, (0, 0)), o, 0, false, 0.0, &pal);
+            for q in rec.rects.iter().filter(|q| q.y < cut && q.y + q.h > cut) {
+                assert!(q.w <= 8, "{q:?} crosses the cut at {cut}");
+            }
+        }
+        assert_eq!(
+            sway_split(&plaza().objects()[0]).is_some(),
+            plaza().objects()[0].kind == K::Tree
+        );
     }
 }

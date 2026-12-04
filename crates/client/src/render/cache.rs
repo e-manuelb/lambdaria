@@ -9,7 +9,8 @@
 //!   plaza share two pictures, the 30 fence pieces three. Objects that can
 //!   be in front of a character are blitted one by one, in depth order.
 //! - **Animated objects** (the fountain) and chimney smoke are drawn every
-//!   frame, and only when on screen.
+//!   frame, and only when on screen; a tree's picture is blitted in two
+//!   slices so its canopy can sway (`Placed::sway`).
 //! - **Character sprites** and the glows of the layer of life, one small
 //!   canvas each.
 //!
@@ -31,7 +32,7 @@ use super::life;
 use super::paint::Paint;
 use super::palette::{CharacterPalette, Palette};
 use super::props::{self, Glow, Layer, Look};
-use super::solid::Pen;
+use super::solid::{self, Pen};
 use super::sprite::{self, SpriteKey};
 use super::tiles;
 
@@ -171,6 +172,12 @@ pub struct Placed {
     pub picture: Option<usize>,
     /// Whether it adds chimney smoke every frame.
     pub effects: bool,
+    /// For a tree, the row of its picture where the swaying canopy
+    /// is cut from the still trunk.
+    pub sway: Option<i32>,
+    /// Its lit windows, as indexes into `SceneArt::glows`: their halos are
+    /// drawn right after it, so whatever stands in front covers them.
+    pub windows: std::ops::Range<usize>,
     footprint: Footprint,
     bounds: Rect,
     tie: i32,
@@ -195,7 +202,8 @@ impl Drawable for Placed {
 /// A light at night, in world pixels.
 #[derive(Debug, Clone, Copy)]
 pub struct WorldGlow {
-    pub lamp: bool,
+    /// The wall of a lit window; `None` for a lamp.
+    pub window: Option<solid::Wall>,
     pub at: (i32, i32),
 }
 
@@ -246,7 +254,7 @@ impl SceneArt {
             }
         }
 
-        let (firsts, picture_of) = group_looks(map);
+        let (firsts, _) = group_looks(map);
         let objects = map.objects();
         // Book ch. 13 (closures and iterators): `map` draws each look's
         // picture; `collect` into `Option<Vec<_>>` gives `None` if any
@@ -255,49 +263,7 @@ impl SceneArt {
             .iter()
             .map(|&i| picture(map, &objects[i], night, pal))
             .collect::<Option<Vec<_>>>()?;
-
-        let mut placed = Vec::new();
-        let mut glows = Vec::new();
-        for (i, o) in objects.iter().enumerate() {
-            let at = iso::tile_to_screen(origin, (i32::from(o.origin.x), i32::from(o.origin.y)));
-            for g in props::glows(o) {
-                let (lamp, (gx, gy)) = match g {
-                    Glow::Lamp(p) => (true, p),
-                    Glow::Window(p) => (false, p),
-                };
-                glows.push(WorldGlow {
-                    lamp,
-                    at: (at.0 + gx.round() as i32, at.1 + gy.round() as i32),
-                });
-            }
-            if props::layer(o.kind) == Layer::Flat {
-                continue;
-            }
-            let r = props::bounds(o);
-            let (p, (w, d)) = props::depth_box(o);
-            let (x0, y0) = (i32::from(p.x), i32::from(p.y));
-            let bottom = iso::tile_to_screen(origin, (x0 + i32::from(w), y0 + i32::from(d))).1;
-            placed.push(Placed {
-                object: i,
-                at,
-                picture: picture_of[i],
-                effects: props::has_effects(o),
-                footprint: Footprint {
-                    x0,
-                    y0,
-                    x1: x0 + i32::from(w),
-                    y1: y0 + i32::from(d),
-                },
-                // Smoke rises above the picture: 40 px more for culling.
-                bounds: Rect {
-                    x: at.0 + r.x,
-                    y: at.1 + r.y - 40,
-                    w: r.w,
-                    h: r.h + 40,
-                },
-                tie: bottom,
-            });
-        }
+        let (placed, glows) = layout(map, origin);
         Some(SceneArt {
             floor,
             floor_at,
@@ -318,6 +284,65 @@ impl SceneArt {
         let (canvas, (dx, dy)) = self.pictures.get(p.picture?)?;
         Some((canvas, (p.at.0 + dx, p.at.1 + dy)))
     }
+}
+
+/// Where every object of `map` stands and what it needs each frame, and
+/// where its night lights are. Pure: no canvas, so the tests can check
+/// what a frame culls.
+pub fn layout(map: &Map, origin: Origin) -> (Vec<Placed>, Vec<WorldGlow>) {
+    let (_, picture_of) = group_looks(map);
+    let mut placed = Vec::new();
+    let mut glows = Vec::new();
+    for (i, o) in map.objects().iter().enumerate() {
+        let at = iso::tile_to_screen(origin, (i32::from(o.origin.x), i32::from(o.origin.y)));
+        let first = glows.len();
+        for g in props::glows(o) {
+            let (window, (gx, gy)) = match g {
+                Glow::Lamp(p) => (None, p),
+                Glow::Window(p, wall) => (Some(wall), p),
+            };
+            glows.push(WorldGlow {
+                window,
+                at: (at.0 + gx.round() as i32, at.1 + gy.round() as i32),
+            });
+        }
+        if props::layer(o.kind) == Layer::Flat {
+            continue;
+        }
+        let r = props::bounds(o);
+        let (p, (w, d)) = props::depth_box(o);
+        let (x0, y0) = (i32::from(p.x), i32::from(p.y));
+        let bottom = iso::tile_to_screen(origin, (x0 + i32::from(w), y0 + i32::from(d))).1;
+        let effects = props::has_effects(o);
+        // Smoke rises above the picture: its column counts for culling.
+        let smoke = if effects {
+            solid::SMOKE_RISE as i32 + 16
+        } else {
+            0
+        };
+        placed.push(Placed {
+            object: i,
+            at,
+            picture: picture_of[i],
+            effects,
+            sway: props::sway_split(o).map(|row| row - r.y),
+            windows: first..glows.len(),
+            footprint: Footprint {
+                x0,
+                y0,
+                x1: x0 + i32::from(w),
+                y1: y0 + i32::from(d),
+            },
+            bounds: Rect {
+                x: at.0 + r.x,
+                y: at.1 + r.y - smoke,
+                w: r.w,
+                h: r.h + smoke,
+            },
+            tie: bottom,
+        });
+    }
+    (placed, glows)
 }
 
 /// One object's picture, cropped to `props::bounds`.
@@ -420,7 +445,9 @@ impl SpriteCache {
 /// the night glows and the cloud shadow.
 pub struct LifeSprites {
     pub lamp_halo: HtmlCanvasElement,
-    pub window_halo: HtmlCanvasElement,
+    /// A window's halo, one per wall: each is cut along its wall's slope.
+    pub window_halo_front: HtmlCanvasElement,
+    pub window_halo_side: HtmlCanvasElement,
     pub cloud: HtmlCanvasElement,
 }
 
@@ -441,11 +468,24 @@ impl LifeSprites {
         let window = 2 * life::WINDOW_HALO_R;
         Some(LifeSprites {
             lamp_halo: sprite(lamp, lamp, &|c| life::draw_lamp_halo(c, pal))?,
-            window_halo: sprite(window, window, &|c| life::draw_window_halo(c, pal))?,
+            window_halo_front: sprite(window, window, &|c| {
+                life::draw_window_halo(c, solid::Wall::Front, pal)
+            })?,
+            window_halo_side: sprite(window, window, &|c| {
+                life::draw_window_halo(c, solid::Wall::Side, pal)
+            })?,
             cloud: sprite(life::CLOUD_SIZE.0, life::CLOUD_SIZE.1, &|c| {
                 life::draw_cloud(c, pal)
             })?,
         })
+    }
+
+    /// The halo sprite for a window on `wall`.
+    pub fn window_halo(&self, wall: solid::Wall) -> &HtmlCanvasElement {
+        match wall {
+            solid::Wall::Front => &self.window_halo_front,
+            solid::Wall::Side => &self.window_halo_side,
+        }
     }
 }
 

@@ -550,27 +550,61 @@ pub fn building<P: Paint>(
     roof.finish(pen);
 }
 
-/// Three puffs of smoke rising from a building's chimney at time `t`
-/// seconds. Drawn every frame over the cached building.
+/// How many puffs make the smoke column, and how high it rises above the
+/// chimney, in pixels.
+const SMOKE_PUFFS: i32 = 8;
+pub const SMOKE_RISE: f64 = 56.0;
+
+/// The column of smoke rising from a building's chimney at time `t`
+/// seconds: puffs that leave the chimney one after another, grow, drift
+/// with the wind and fade, close enough to overlap into one column. Each
+/// puff has a shadowed lower right side, so it reads against a light
+/// roof too. Drawn every frame over the cached building.
 pub fn chimney_smoke<P: Paint>(pen: &mut Pen<P>, s: &Shape, t: f64, pal: &Palette) {
     let Some(cx) = s.chimney else {
         return;
     };
     let (sx, sy) = pen.w(cx + 0.15, 0.65, s.chimney_top() + 2.0);
-    for i in 0..3 {
-        let i = f64::from(i);
-        let ph = (t * 0.45 + i / 3.0).rem_euclid(1.0);
-        let x = (sx + (t * 1.3 + i).sin() * 2.0 + ph * 6.0).round() as i32;
-        let y = (sy - ph * 26.0).round() as i32;
-        let r = 1 + (ph * 2.0).round() as i32;
-        let alpha = ((0.6 - ph * 0.55) * 255.0).round() as u8;
+    // The oldest (highest, faintest) puff first, so the young ones near the
+    // chimney are drawn on top.
+    // `cycle` counts the puffs let out so far; the one `k` puffs back is
+    // `k + f` puffs up the column, and keeps its number `id` all the way.
+    let n = f64::from(SMOKE_PUFFS);
+    let cycle = t * 0.35 * n;
+    let (base, f) = (cycle.floor(), cycle.rem_euclid(1.0));
+    for k in (0..SMOKE_PUFFS).rev() {
+        let k = f64::from(k);
+        let ph = (k + f) / n;
+        let id = base - k;
+        let x = (sx + (t * 1.3 + id).sin() * 1.5 + ph * ph * 12.0).round() as i32;
+        let y = (sy - ph * SMOKE_RISE).round() as i32;
+        let r = 2 + (ph * 5.0).round() as i32;
+        let alpha = ((0.9 - ph * 0.85) * 255.0).round() as u8;
+        pen.blob(
+            (x + 1, y + 1),
+            r,
+            r,
+            pal.life.smoke_shadow.alpha(alpha),
+            None,
+        );
         pen.blob((x, y), r, r, pal.life.smoke.alpha(alpha), None);
     }
 }
 
+/// The wall a window is on. On screen, the front wall's edges run down to
+/// the right and the side wall's down to the left, so a window's halo is
+/// cut along that slope (`life::draw_window_halo`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wall {
+    /// The wall at `y = rows`, facing the lower left.
+    Front,
+    /// The wall at `x = w`, facing the lower right.
+    Side,
+}
+
 /// The screen points, relative to the pen, where a building's windows glow
-/// at night.
-pub fn window_glows(s: &Shape) -> Vec<Pt> {
+/// at night, each with the wall it is on.
+pub fn window_glows(s: &Shape) -> Vec<(Pt, Wall)> {
     let (xb, yb) = (s.w - 0.1, s.rows - 0.1);
     let z = s.wall_h - 26.0;
     let w = |x: f64, y: f64| ((x - y) * HALF_W, (x + y) * HALF_H - z);
@@ -578,8 +612,8 @@ pub fn window_glows(s: &Shape) -> Vec<Pt> {
     // windows into one list.
     s.windows_front
         .iter()
-        .map(|&x| w(x + 0.5, yb))
-        .chain(s.windows_side.iter().map(|&y| w(xb, y + 0.5)))
+        .map(|&x| (w(x + 0.5, yb), Wall::Front))
+        .chain(s.windows_side.iter().map(|&y| (w(xb, y + 0.5), Wall::Side)))
         .collect()
 }
 
