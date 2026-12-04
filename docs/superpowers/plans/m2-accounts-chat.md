@@ -617,7 +617,7 @@
 - Create `deploy/staging/backup.sh`; modify `deploy/staging/compose.yml` (a small `backup` service, image pinned by digest, `linux/arm64`, that runs `pg_dump` once a day and uploads the gzip to R2 with an S3-compatible client), `.github/workflows/deploy-staging.yml` (writes `backup.env` from `STAGING_R2_ACCOUNT_ID`, `STAGING_R2_ACCESS_KEY_ID`, `STAGING_R2_SECRET_ACCESS_KEY`, `STAGING_R2_BUCKET`, like Task 19), `docs/deploy.md` (backup and restore steps).
 
 **Behavior:**
-- One dump a day, named by date; dumps older than 14 days are deleted from the bucket (stays far below R2's free 10 GB).
+- One dump a day, named by date; dumps older than 30 days are deleted from the bucket (stays far below R2's free 10 GB).
 - Without the R2 settings the service logs one line a day ("backups not configured") and does nothing else.
 - `docs/deploy.md` has a tested restore procedure (into a scratch database).
 
@@ -696,7 +696,7 @@ Each is the simplest and easiest to undo; the Tech Lead approved them provisiona
 21. **Deletion** removes the account and everything it owns, including its messages; reports about it keep their context copy (unlinked) until their own 30-day purge.
 22. **Privacy policy and terms** are drafts written by the Dev, marked "not reviewed by a lawyer", with placeholders for the controller's identity and contact.
 23. **Staging OAuth app only** now; the production app comes with M10.
-24. **Backups:** daily `pg_dump` to R2, 14 days kept, staging now (spec 12.5 makes backups mandatory).
+24. **Backups:** daily `pg_dump` to R2, 30 days kept, staging now (spec 12.5 makes backups mandatory).
 25. **Protocol stays at version 2** (additions only, as in ADR 020); `RoomName.lang` defaults to `pt` for old clients.
 26. **The entry screen shows on every load while signed out** (nothing remembered in the browser yet).
 

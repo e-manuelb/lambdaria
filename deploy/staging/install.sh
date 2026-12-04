@@ -3,7 +3,9 @@
 #
 # The deploy workflow uploads the new files to /opt/lambdaria/.incoming/:
 #   compose.yml, Caddyfile, certs/origin.pem, certs/origin-key.pem,
-#   server.env (the server's OAuth settings, mode 600; never printed)
+#   server.env (the server's OAuth settings, mode 600; never printed),
+#   backup.env (the R2 settings of the backup service, mode 600; never
+#   printed), backup.sh (the backup script)
 # and then runs this script from /opt/lambdaria. Caddy's files end up in
 # caddy/ (caddy/Caddyfile, caddy/certs/), mounted at /etc/caddy. It checks the new Caddyfile
 # together with the new certificate and key in a throwaway Caddy container
@@ -16,7 +18,8 @@
 #
 # Before the check it also makes sure db.env exists (the database password
 # and DATABASE_URL, see below); that file is created once and never changed.
-# server.env is replaced on every deploy, together with compose.yml.
+# server.env, backup.env and backup/backup.sh are replaced on every deploy,
+# together with compose.yml.
 set -euo pipefail
 
 incoming=.incoming
@@ -24,7 +27,7 @@ incoming=.incoming
 # caddy/certs/.
 trap 'rm -rf "$incoming" caddy/certs.new db.env.new' EXIT
 
-for file in compose.yml Caddyfile certs/origin.pem certs/origin-key.pem server.env; do
+for file in compose.yml Caddyfile certs/origin.pem certs/origin-key.pem server.env backup.env backup.sh; do
   if [ ! -s "$incoming/$file" ]; then
     echo "::error::missing or empty upload: $file; nothing was changed"
     exit 1
@@ -66,13 +69,16 @@ else
 fi
 
 # Compose refuses a file whose env_file is missing, even for the image list
-# below, and it reads ./server.env, the one in place. On the first deploy
-# with server.env there is none yet: an empty one stands in (empty means
-# login unavailable, as before this file existed). The new one replaces it
-# only after the check, with the other files.
-if [ ! -e server.env ]; then
-  (umask 077 && : > server.env)
-fi
+# below, and it reads ./server.env and ./backup.env, the ones in place. On
+# the first deploy with each file there is none yet: an empty one stands in
+# (empty server.env means login unavailable, empty backup.env means backups
+# not configured). The new ones replace them only after the check, with the
+# other files.
+for file in server.env backup.env; do
+  if [ ! -e "$file" ]; then
+    (umask 077 && : > "$file")
+  fi
+done
 
 # The Caddy image the new compose.yml uses, by repository name, with or
 # without a registry prefix (caddy:..., docker.io/library/caddy:...,
@@ -121,9 +127,18 @@ if ! mv caddy/certs.new caddy/certs; then
 fi
 rm -rf caddy/certs.old
 mv -f "$incoming/Caddyfile" caddy/Caddyfile
-# The server's settings change together with compose.yml, which reads them.
-chmod 600 "$incoming/server.env"
+# The server's and the backup's settings change together with compose.yml,
+# which reads them.
+chmod 600 "$incoming/server.env" "$incoming/backup.env"
 mv -f "$incoming/server.env" server.env
+mv -f "$incoming/backup.env" backup.env
+# backup/ is mounted read-only into the backup service, which runs as the
+# image's postgres user: the script must be readable by others (it holds no
+# secret).
+mkdir -p backup
+chmod 755 backup
+chmod 644 "$incoming/backup.sh"
+mv -f "$incoming/backup.sh" backup/backup.sh
 mv -f "$incoming/compose.yml" compose.yml
 # Layout before caddy/ existed: a single-file Caddyfile mount and certs/.
 rm -rf Caddyfile certs
