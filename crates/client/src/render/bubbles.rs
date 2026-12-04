@@ -136,8 +136,9 @@ impl Bubbles {
             }
         }
         b.shown = true;
-        // The tail leaves the bubble's bottom edge above the pill's middle.
-        let tx = anchor_x.clamp(rect.x + 4, rect.x + rect.w - 5);
+        // The tail leaves the bubble's bottom edge above the pill's middle,
+        // on its flat part.
+        let tx = bubble_layout::tail_x(anchor_x, rect);
         draw_tail(ctx, tx, rect.y + rect.h - 1, line.as_str(), fill.as_str());
         if lift > 0 {
             // The stem: straight down from the tail's tip to 1 pixel above
