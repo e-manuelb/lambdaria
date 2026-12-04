@@ -2,6 +2,7 @@
 
 use axum::Json;
 use axum::Router;
+use axum::body::Bytes;
 use axum::extract::{Query, Request, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::Next;
@@ -14,14 +15,18 @@ use super::oauth_state::{self, LoginStart, STATE_TTL};
 use super::session::Token;
 use super::{Account, AuthError, IdentityProvider, LoginRefusal, session, sign_in, signed_in};
 use crate::AppState;
+use crate::privacy::{self, PrivacyError};
 
-/// `GET /me`, `POST /me/profile`, `POST /auth/logout`, the GitHub login (`GET
-/// /auth/github/start` and `GET /auth/github/callback`) and, with the
-/// `dev-login` feature only, `GET /auth/dev`.
+/// `GET /me`, `POST /me/profile`, `GET /me/export`, `POST /me/delete`,
+/// `POST /auth/logout`, the GitHub login (`GET /auth/github/start` and `GET
+/// /auth/github/callback`) and, with the `dev-login` feature only, `GET
+/// /auth/dev`.
 pub(crate) fn router() -> Router<AppState> {
     let router = Router::new()
         .route("/me", get(me))
         .route("/me/profile", post(super::profile::save))
+        .route("/me/export", get(export))
+        .route("/me/delete", post(delete))
         .route("/auth/logout", post(logout))
         .route("/auth/github/start", get(github_start))
         .route("/auth/github/callback", get(github_callback));
@@ -94,6 +99,81 @@ async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Result<Res
     if let (Some(pool), Some(token)) = (state.pool.as_ref(), session::token_from(&headers)) {
         session::delete(pool, &token).await?;
     }
+    Ok((
+        StatusCode::NO_CONTENT,
+        [(header::SET_COOKIE, session::clear_cookie())],
+    )
+        .into_response())
+}
+
+/// `GET /me/export`: everything stored about the signed-in account, as a
+/// JSON file to download (ADR 028).
+///
+/// A `GET`, so the general `Origin` check lets it through; it checks the
+/// origin itself, because the answer is personal data: a page on another
+/// site gets 403 (CORS would already stop it from reading the answer).
+async fn export(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, PrivacyError> {
+    if from_other_origin(&headers, state.settings.client_origin.as_deref()) {
+        return Err(PrivacyError::OtherOrigin);
+    }
+    let account = signed_in(state.pool.as_ref(), &headers).await?;
+    // A signed-in account always comes with a pool.
+    let pool = state.pool.as_ref().ok_or(AuthError::NotSignedIn)?;
+    // `None`: deleted between the session check and the export.
+    let export = privacy::export(pool, account.id)
+        .await?
+        .ok_or(AuthError::NotSignedIn)?;
+    tracing::info!("exported an account's data");
+    let disposition = format!(
+        "attachment; filename=\"lambdaria-export-{}.json\"",
+        account.id
+    );
+    // `Json` sets `Content-Type: application/json`.
+    Ok((
+        [
+            (header::CONTENT_DISPOSITION, disposition),
+            // Personal data: no cache keeps a copy.
+            (header::CACHE_CONTROL, "no-store".to_string()),
+        ],
+        Json(export),
+    )
+        .into_response())
+}
+
+/// The body of `POST /me/delete`.
+#[derive(Debug, Deserialize)]
+struct DeleteForm {
+    confirm: bool,
+}
+
+/// `POST /me/delete` with `{"confirm": true}`: deletes the signed-in
+/// account (ADR 028), closes its open WebSocket connections and clears the
+/// session cookie. Anything else in the body is refused with 400.
+///
+/// The `Origin` check (`check_origin`) has already run, as for every
+/// `POST`.
+// Book ch. 9 (errors as values): the body is read as bytes and parsed
+// here, so a missing body, bad JSON, or `confirm` that is not `true` all
+// become the same `NotConfirmed`, rather than axum's own rejections.
+async fn delete(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, PrivacyError> {
+    let account = signed_in(state.pool.as_ref(), &headers).await?;
+    let confirmed = serde_json::from_slice::<DeleteForm>(&body).is_ok_and(|form| form.confirm);
+    if !confirmed {
+        return Err(PrivacyError::NotConfirmed);
+    }
+    let pool = state.pool.as_ref().ok_or(AuthError::NotSignedIn)?;
+    privacy::delete(pool, account.id).await?;
+    // After the commit: the account is gone, so its connections go too.
+    let closed = state.rooms.close_account(account.id);
+    // Counts only, never the id (ADR 010).
+    tracing::info!(connections = closed, "deleted an account");
     Ok((
         StatusCode::NO_CONTENT,
         [(header::SET_COOKIE, session::clear_cookie())],

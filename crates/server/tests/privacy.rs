@@ -1,0 +1,654 @@
+//! Data export and account deletion (M2 Task 13, ADR 028): `GET
+//! /me/export` hands an account everything stored about it, and `POST
+//! /me/delete {"confirm": true}` deletes it in one transaction, closes its
+//! open connections and clears the cookie. Reports about a deleted account
+//! stay, with the link to it set to NULL.
+//!
+//! The tests need a PostgreSQL through `DATABASE_URL`, as in
+//! `tests/chat.rs`; each gets a fresh database with the migrations applied.
+
+use std::net::SocketAddr;
+use std::time::Duration;
+
+use axum::Router;
+use axum::body::Body;
+use axum::http::{Request, StatusCode, header};
+use axum::response::Response;
+use futures_util::StreamExt;
+use lambdaria_server::auth::session::{self, COOKIE_NAME};
+use lambdaria_server::config::Allowlist;
+use lambdaria_server::{Settings, app_with, chat};
+use lambdaria_shared::protocol::Lang;
+use sha2::{Digest, Sha256};
+use sqlx::PgPool;
+use tokio::net::TcpListener;
+use tokio_tungstenite::tungstenite::Message;
+use tower::ServiceExt;
+
+mod support;
+
+use support::chat::{CLIENT_ORIGIN, Client, account, join, settings};
+
+const OTHER_ORIGIN: &str = "https://evil.example";
+const ROOM: &str = "plaza:pt:1";
+
+/// Sends one request to the router, without a socket.
+async fn send(app: &Router, request: Request<Body>) -> Response {
+    app.clone().oneshot(request).await.unwrap()
+}
+
+/// `GET /me/export` with the cookie and, if any, an `Origin`.
+fn export_req(cookie: Option<&str>, origin: Option<&str>) -> Request<Body> {
+    let mut request = Request::get("/me/export");
+    if let Some(cookie) = cookie {
+        request = request.header(header::COOKIE, cookie);
+    }
+    if let Some(origin) = origin {
+        request = request.header(header::ORIGIN, origin);
+    }
+    request.body(Body::empty()).unwrap()
+}
+
+/// `POST /me/delete` from the client's page, with the cookie and `body`.
+fn delete_req(cookie: Option<&str>, body: Option<&str>) -> Request<Body> {
+    delete_from(cookie, body, CLIENT_ORIGIN)
+}
+
+fn delete_from(cookie: Option<&str>, body: Option<&str>, origin: &str) -> Request<Body> {
+    let mut request = Request::post("/me/delete")
+        .header(header::ORIGIN, origin)
+        .header(header::CONTENT_TYPE, "application/json");
+    if let Some(cookie) = cookie {
+        request = request.header(header::COOKIE, cookie);
+    }
+    let body = body.map_or_else(Body::empty, |body| Body::from(body.to_string()));
+    request.body(body).unwrap()
+}
+
+const CONFIRM: Option<&str> = Some(r#"{"confirm": true}"#);
+
+async fn body_text(response: Response) -> String {
+    let bytes = axum::body::to_bytes(response.into_body(), 1 << 20)
+        .await
+        .unwrap();
+    String::from_utf8(bytes.to_vec()).unwrap()
+}
+
+fn header_of(response: &Response, name: header::HeaderName) -> String {
+    response.headers()[name].to_str().unwrap().to_string()
+}
+
+/// Ana, Bia and Caio, with something in every table that names an
+/// account, both ways where a table has two sides.
+struct World {
+    ana: i64,
+    ana_cookie: String,
+    bia: i64,
+    bia_cookie: String,
+    caio: i64,
+    /// The report Bia filed about Ana.
+    about_ana: i64,
+}
+
+async fn identity(pool: &PgPool, account: i64, provider_user_id: &str, login: &str) {
+    sqlx::query(
+        "INSERT INTO auth_identities (account_id, provider, provider_user_id, login)
+         VALUES ($1, 'github', $2, $3)",
+    )
+    .bind(account)
+    .bind(provider_user_id)
+    .bind(login)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+async fn message(pool: &PgPool, account: i64, text: &str) -> i64 {
+    let (id,): (i64,) = sqlx::query_as(
+        "INSERT INTO messages (room, account_id, text) VALUES ($1, $2, $3) RETURNING id",
+    )
+    .bind(ROOM)
+    .bind(account)
+    .bind(text)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    id
+}
+
+/// A report from `reporter` about `reported`, with `lines` as its context
+/// copy: `(message id, author, text)`.
+async fn report(
+    pool: &PgPool,
+    reporter: i64,
+    reported: i64,
+    details: &str,
+    lines: &[(i64, i64, &str)],
+) -> i64 {
+    let (id,): (i64,) = sqlx::query_as(
+        "INSERT INTO reports (reporter_id, reported_id, room, message_id, details)
+         VALUES ($1, $2, $3, $4, $5) RETURNING id",
+    )
+    .bind(reporter)
+    .bind(reported)
+    .bind(ROOM)
+    .bind(lines.last().map(|line| line.0))
+    .bind(details)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    for (message_id, author, text) in lines {
+        sqlx::query(
+            "INSERT INTO report_messages (report_id, message_id, account_id, text, sent_at)
+             VALUES ($1, $2, $3, $4, now())",
+        )
+        .bind(id)
+        .bind(message_id)
+        .bind(author)
+        .bind(text)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+    id
+}
+
+async fn world(pool: &PgPool) -> World {
+    let (ana, ana_cookie) = account(pool, "Ana", Lang::Pt, 0).await;
+    let (bia, bia_cookie) = account(pool, "Bia", Lang::Pt, 0).await;
+    let (caio, _) = account(pool, "Caio", Lang::Pt, 0).await;
+    identity(pool, ana, "9001", "ana-gh").await;
+    identity(pool, bia, "9002", "bia-gh").await;
+    // Mutes and blocks, from Ana and about Ana.
+    const MUTE: &str = "INSERT INTO mutes (muter_id, muted_id) VALUES ($1, $2)";
+    const BLOCK: &str = "INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)";
+    for (sql, by, of) in [
+        (MUTE, ana, bia),
+        (MUTE, bia, ana),
+        (BLOCK, ana, caio),
+        (BLOCK, caio, ana),
+    ] {
+        sqlx::query(sql)
+            .bind(by)
+            .bind(of)
+            .execute(pool)
+            .await
+            .unwrap();
+    }
+    let ana_line = message(pool, ana, "ana says hi").await;
+    let bia_line = message(pool, bia, "bia private words").await;
+    // Ana reports Bia; the copy holds both lines.
+    report(
+        pool,
+        ana,
+        bia,
+        "she was rude",
+        &[
+            (ana_line, ana, "ana says hi"),
+            (bia_line, bia, "bia private words"),
+        ],
+    )
+    .await;
+    // Bia reports Ana; the copy holds both lines too.
+    let about_ana = report(
+        pool,
+        bia,
+        ana,
+        "ana spammed",
+        &[
+            (bia_line, bia, "bia private words"),
+            (ana_line, ana, "ana says hi"),
+        ],
+    )
+    .await;
+    World {
+        ana,
+        ana_cookie,
+        bia,
+        bia_cookie,
+        caio,
+        about_ana,
+    }
+}
+
+async fn count(pool: &PgPool, sql: &'static str, id: i64) -> i64 {
+    let (n,): (i64,) = sqlx::query_as(sql).bind(id).fetch_one(pool).await.unwrap();
+    n
+}
+
+/// Rows that still name `id`, table by table.
+async fn rows_naming(pool: &PgPool, id: i64) -> Vec<(&'static str, i64)> {
+    let mut found = Vec::new();
+    for (table, sql) in [
+        ("accounts", "SELECT count(*) FROM accounts WHERE id = $1"),
+        (
+            "auth_identities",
+            "SELECT count(*) FROM auth_identities WHERE account_id = $1",
+        ),
+        (
+            "sessions",
+            "SELECT count(*) FROM sessions WHERE account_id = $1",
+        ),
+        (
+            "messages",
+            "SELECT count(*) FROM messages WHERE account_id = $1",
+        ),
+        (
+            "mutes",
+            "SELECT count(*) FROM mutes WHERE muter_id = $1 OR muted_id = $1",
+        ),
+        (
+            "blocks",
+            "SELECT count(*) FROM blocks WHERE blocker_id = $1 OR blocked_id = $1",
+        ),
+        (
+            "reports",
+            "SELECT count(*) FROM reports WHERE reporter_id = $1 OR reported_id = $1",
+        ),
+        (
+            "report_messages",
+            "SELECT count(*) FROM report_messages WHERE account_id = $1",
+        ),
+    ] {
+        found.push((table, count(pool, sql, id).await));
+    }
+    found
+}
+
+fn none_left(rows: &[(&'static str, i64)]) -> bool {
+    rows.iter().all(|(_, n)| *n == 0)
+}
+
+#[sqlx::test]
+async fn export_contains_every_table(pool: PgPool) {
+    let w = world(&pool).await;
+    let app = app_with(settings(), Some(pool.clone()));
+
+    let response = send(&app, export_req(Some(&w.ana_cookie), Some(CLIENT_ORIGIN))).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert!(header_of(&response, header::CONTENT_TYPE).starts_with("application/json"));
+    assert_eq!(
+        header_of(&response, header::CONTENT_DISPOSITION),
+        format!("attachment; filename=\"lambdaria-export-{}.json\"", w.ana)
+    );
+    let export: serde_json::Value = serde_json::from_str(&body_text(response).await).unwrap();
+
+    // The account row, with its profile and consents.
+    let account = &export["account"];
+    assert_eq!(account["id"], w.ana);
+    assert_eq!(account["display_name"], "Ana");
+    assert_eq!(account["lang"], "pt");
+    assert_eq!(account["track"], "rust");
+    assert!(account["look"].is_object(), "{account}");
+    assert!(account["age_confirmed_at"].is_string());
+    assert_eq!(account["terms_version"], "test");
+    assert!(account["terms_accepted_at"].is_string());
+    assert!(account["created_at"].as_str().unwrap().ends_with('Z'));
+
+    // Its login identities.
+    let identities = export["identities"].as_array().unwrap();
+    assert_eq!(identities.len(), 1);
+    assert_eq!(identities[0]["provider"], "github");
+    assert_eq!(identities[0]["provider_user_id"], "9001");
+    assert_eq!(identities[0]["login"], "ana-gh");
+    assert!(identities[0]["created_at"].is_string());
+
+    // Sessions: start and end times only.
+    let sessions = export["sessions"].as_array().unwrap();
+    assert_eq!(sessions.len(), 1);
+    assert!(sessions[0]["created_at"].is_string());
+    assert!(sessions[0]["expires_at"].is_string());
+    assert_eq!(sessions[0].as_object().unwrap().len(), 2);
+
+    // The mutes and blocks it made.
+    assert_eq!(export["mutes"].as_array().unwrap().len(), 1);
+    assert_eq!(export["mutes"][0]["muted_id"], w.bia);
+    assert_eq!(export["blocks"].as_array().unwrap().len(), 1);
+    assert_eq!(export["blocks"][0]["blocked_id"], w.caio);
+
+    // Its messages still kept.
+    let messages = export["messages"].as_array().unwrap();
+    assert_eq!(messages.len(), 1);
+    assert_eq!(messages[0]["text"], "ana says hi");
+    assert_eq!(messages[0]["room"], ROOM);
+
+    // The report it filed, with its details.
+    let reports = export["reports_filed"].as_array().unwrap();
+    assert_eq!(reports.len(), 1);
+    assert_eq!(reports[0]["reported_id"], w.bia);
+    assert_eq!(reports[0]["details"], "she was rude");
+    assert_eq!(reports[0]["status"], "open");
+
+    // Its own lines copied into reports' context.
+    let copies = export["report_context_lines"].as_array().unwrap();
+    assert_eq!(copies.len(), 2);
+    assert!(copies.iter().all(|line| line["text"] == "ana says hi"));
+}
+
+#[sqlx::test]
+async fn export_has_no_token_or_other_players_text(pool: PgPool) {
+    let w = world(&pool).await;
+    let app = app_with(settings(), Some(pool.clone()));
+
+    let response = send(&app, export_req(Some(&w.ana_cookie), None)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let text = body_text(response).await;
+    let token = w.ana_cookie.split_once('=').unwrap().1;
+    let hash: String = Sha256::digest(session::Token::from_hex(token).unwrap().as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    assert!(!text.contains(token), "the session token leaked");
+    assert!(!text.contains(&hash), "the token's hash leaked");
+    assert!(!text.contains("token"), "{text}");
+    // Bia's line is in Ana's report's copy, but it is Bia's text.
+    assert!(!text.contains("bia private words"), "{text}");
+    // Bia's report about Ana, and its details, are Bia's.
+    assert!(!text.contains("ana spammed"), "{text}");
+
+    // Without a session: 401. From another site's page: 403, so a page
+    // elsewhere cannot read it through the browser.
+    let response = send(&app, export_req(None, None)).await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    let response = send(&app, export_req(Some(&w.ana_cookie), Some(OTHER_ORIGIN))).await;
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+}
+
+#[sqlx::test]
+async fn delete_requires_confirm(pool: PgPool) {
+    let w = world(&pool).await;
+    let app = app_with(settings(), Some(pool.clone()));
+
+    for body in [
+        None,
+        Some("{}"),
+        Some(r#"{"confirm": false}"#),
+        Some(r#"{"confirm": "true"}"#),
+        Some("confirm"),
+    ] {
+        let response = send(&app, delete_req(Some(&w.ana_cookie), body)).await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{body:?}");
+        assert!(
+            response.headers().get(header::SET_COOKIE).is_none(),
+            "{body:?}"
+        );
+    }
+    // Without a session, or from another site's page.
+    let response = send(&app, delete_req(None, CONFIRM)).await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    let response = send(
+        &app,
+        delete_from(Some(&w.ana_cookie), CONFIRM, OTHER_ORIGIN),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+
+    // Nothing was deleted.
+    let rows = rows_naming(&pool, w.ana).await;
+    assert!(rows.iter().all(|(_, n)| *n > 0), "{rows:?}");
+}
+
+#[sqlx::test]
+async fn delete_removes_rows_in_every_table(pool: PgPool) {
+    let w = world(&pool).await;
+    let app = app_with(settings(), Some(pool.clone()));
+    let bia_before = rows_naming(&pool, w.bia).await;
+
+    let response = send(&app, delete_req(Some(&w.ana_cookie), CONFIRM)).await;
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    // The cookie is cleared with the same attributes it was set with.
+    assert_eq!(
+        header_of(&response, header::SET_COOKIE),
+        session::clear_cookie()
+    );
+    assert!(session::clear_cookie().contains("Max-Age=0"));
+
+    let rows = rows_naming(&pool, w.ana).await;
+    assert!(none_left(&rows), "{rows:?}");
+    // The old session no longer signs anyone in.
+    let response = send(&app, export_req(Some(&w.ana_cookie), None)).await;
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+
+    // Bia keeps her account, identity, session and message; she loses
+    // the rows she shared with Ana (her mute of Ana) and keeps her own
+    // report, now unlinked.
+    let bia_after = rows_naming(&pool, w.bia).await;
+    for ((table, before), (_, after)) in bia_before.iter().zip(&bia_after) {
+        let expected = match *table {
+            // Her mute of Ana, and Ana's mute of her.
+            "mutes" => 0,
+            // Her report about Ana stays; Ana's about her went with Ana.
+            "reports" => 1,
+            // Her line in Ana's report went with that report.
+            "report_messages" => 1,
+            _ => *before,
+        };
+        assert_eq!(*after, expected, "{table}: {bia_after:?}");
+    }
+    let response = send(&app, export_req(Some(&w.bia_cookie), None)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+}
+
+#[sqlx::test]
+async fn delete_keeps_reports_about_account_unlinked(pool: PgPool) {
+    let w = world(&pool).await;
+    let app = app_with(settings(), Some(pool.clone()));
+
+    let response = send(&app, delete_req(Some(&w.ana_cookie), CONFIRM)).await;
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+
+    // Bia's report about Ana is still there, with no link to Ana.
+    let reports: Vec<(i64, i64, Option<i64>, Option<String>)> =
+        sqlx::query_as("SELECT id, reporter_id, reported_id, details FROM reports")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        reports,
+        vec![(w.about_ana, w.bia, None, Some("ana spammed".to_string()))]
+    );
+    // Its context copy is whole: Ana's line stays, its author nulled.
+    let lines: Vec<(Option<i64>, String)> = sqlx::query_as(
+        "SELECT account_id, text FROM report_messages
+         WHERE report_id = $1 ORDER BY message_id",
+    )
+    .bind(w.about_ana)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        lines,
+        vec![
+            (None, "ana says hi".to_string()),
+            (Some(w.bia), "bia private words".to_string()),
+        ]
+    );
+    // Only that report remains; Ana's own report about Bia, and its copy,
+    // went with her.
+    let (copies,): (i64,) = sqlx::query_as("SELECT count(*) FROM report_messages")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(copies, 2);
+
+    // The 30-day purge still deletes an unlinked report, with its copy.
+    sqlx::query("UPDATE reports SET created_at = now() - interval '31 days'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let purged = chat::purge(&pool, chat::RETENTION).await.unwrap();
+    assert_eq!(purged.reports, 1);
+    let (left,): (i64,) = sqlx::query_as("SELECT count(*) FROM report_messages")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(left, 0);
+}
+
+/// Starts `app` on a random port; requests sent to clones of `app` share
+/// its state, so they reach the same rooms as the sockets.
+async fn serve(app: &Router) -> SocketAddr {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let app = app.clone();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    addr
+}
+
+/// Reads frames until the server closes the socket; returns the close
+/// code. Fails if the socket stays open for 2 s.
+async fn closed_with(client: &mut Client) -> u16 {
+    loop {
+        let frame = tokio::time::timeout(Duration::from_secs(2), client.next())
+            .await
+            .expect("the server closes the connection within 2 s");
+        match frame {
+            Some(Ok(Message::Close(Some(frame)))) => return frame.code.into(),
+            Some(Ok(Message::Close(None))) | None | Some(Err(_)) => return 1005,
+            Some(Ok(_)) => {}
+        }
+    }
+}
+
+#[sqlx::test]
+async fn delete_closes_open_connections(pool: PgPool) {
+    let w = world(&pool).await;
+    let app = app_with(settings(), Some(pool.clone()));
+    let addr = serve(&app).await;
+    // Ana on two devices, Bia on one.
+    let mut phone = join(addr, Some(&w.ana_cookie), Lang::Pt).await;
+    let mut laptop = join(addr, Some(&w.ana_cookie), Lang::Pt).await;
+    let mut bia = join(addr, Some(&w.bia_cookie), Lang::Pt).await;
+
+    let response = send(&app, delete_req(Some(&w.ana_cookie), CONFIRM)).await;
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+
+    assert_eq!(closed_with(&mut phone.client).await, 1000);
+    assert_eq!(closed_with(&mut laptop.client).await, 1000);
+    // Bia stays connected: she sees Ana leave, twice, and still chats.
+    support::chat::say(&mut bia, "still here").await;
+    match support::chat::next_chat(&mut bia.client).await {
+        lambdaria_shared::protocol::ServerMsg::Said { text, .. } => assert_eq!(text, "still here"),
+        other => panic!("expected Bia's Said, got {other:?}"),
+    }
+
+    // A connection that opens with the deleted account's old cookie joins
+    // as a guest.
+    let again = join(addr, Some(&w.ana_cookie), Lang::Pt).await;
+    assert_eq!(
+        again.access,
+        lambdaria_shared::protocol::ChatAccess::Guest,
+        "the old session is gone"
+    );
+}
+
+/// The GitHub login against the mock, as `tests/auth.rs` drives it.
+mod login {
+    use super::*;
+    use support::{github, spawn_mock_github};
+
+    const OAUTH_COOKIE: &str = "__Host-lambdaria_oauth";
+
+    pub async fn app(pool: PgPool) -> Router {
+        let settings = Settings {
+            login_allowlist: Allowlist::Ids([101].into()),
+            github: Some(github(spawn_mock_github().await)),
+            ..settings()
+        };
+        app_with(settings, Some(pool))
+    }
+
+    /// The `name=value` part of the `Set-Cookie` named `name`.
+    fn cookie_pair(response: &Response, name: &str) -> Option<String> {
+        response
+            .headers()
+            .get_all(header::SET_COOKIE)
+            .iter()
+            .map(|value| value.to_str().unwrap())
+            .find(|cookie| cookie.starts_with(&format!("{name}=")))
+            .map(|cookie| cookie.split(';').next().unwrap().to_string())
+    }
+
+    /// A full login with `code`; returns the session cookie.
+    pub async fn sign_in(app: &Router, code: &str) -> String {
+        let start = Request::get("/auth/github/start?age=1&lang=en")
+            .body(Body::empty())
+            .unwrap();
+        let response = send(app, start).await;
+        let location = header_of(&response, header::LOCATION);
+        let state = location
+            .split(['?', '&'])
+            .find_map(|part| part.strip_prefix("state="))
+            .unwrap()
+            .to_string();
+        let oauth = cookie_pair(&response, OAUTH_COOKIE).unwrap();
+        let callback = Request::get(format!("/auth/github/callback?code={code}&state={state}"))
+            .header(header::COOKIE, oauth)
+            .body(Body::empty())
+            .unwrap();
+        let response = send(app, callback).await;
+        cookie_pair(&response, COOKIE_NAME).expect("signed in")
+    }
+
+    pub async fn me(app: &Router, cookie: &str) -> (StatusCode, serde_json::Value) {
+        let request = Request::get("/me")
+            .header(header::COOKIE, cookie)
+            .body(Body::empty())
+            .unwrap();
+        let response = send(app, request).await;
+        let status = response.status();
+        (
+            status,
+            serde_json::from_str(&body_text(response).await).unwrap(),
+        )
+    }
+}
+
+#[sqlx::test]
+async fn login_after_delete_starts_fresh(pool: PgPool) {
+    let app = login::app(pool.clone()).await;
+    let cookie = login::sign_in(&app, "code-alice").await;
+    let (_, me) = login::me(&app, &cookie).await;
+    let old_id = me["id"].as_i64().unwrap();
+    // The first-login profile, done.
+    sqlx::query(
+        "UPDATE accounts SET display_name = 'Alice', track = 'rust', look = '{}'::jsonb,
+                             terms_version = 'test', terms_accepted_at = now(),
+                             profile_done_at = now()
+         WHERE id = $1",
+    )
+    .bind(old_id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert_eq!(login::me(&app, &cookie).await.1["needs_profile"], false);
+
+    let response = send(&app, delete_req(Some(&cookie), CONFIRM)).await;
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    assert_eq!(login::me(&app, &cookie).await.0, StatusCode::UNAUTHORIZED);
+
+    // The same GitHub user signs in again: a new account, back to the
+    // first-login screen.
+    let cookie = login::sign_in(&app, "code-alice").await;
+    let (status, me) = login::me(&app, &cookie).await;
+    assert_eq!(status, StatusCode::OK);
+    let new_id = me["id"].as_i64().unwrap();
+    assert_ne!(new_id, old_id);
+    assert_eq!(me["needs_profile"], true);
+    assert_eq!(me["name"], serde_json::Value::Null);
+    assert!(none_left(&rows_naming(&pool, old_id).await));
+    let (accounts,): (i64,) = sqlx::query_as("SELECT count(*) FROM accounts")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(accounts, 1);
+    assert_eq!(
+        count(
+            &pool,
+            "SELECT count(*) FROM auth_identities WHERE account_id = $1",
+            new_id
+        )
+        .await,
+        1
+    );
+}

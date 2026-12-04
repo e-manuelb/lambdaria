@@ -32,6 +32,24 @@ pub struct Rooms {
     /// Book ch. 16 (Mutex): one connection at a time changes the list. It
     /// is a plain `std` mutex because nothing awaits while holding it.
     plazas: Mutex<HashMap<PlazaKey, Plaza>>,
+    /// The open connections of each account, to close them when the
+    /// account is deleted (ADR 028).
+    closers: Mutex<Closers>,
+}
+
+/// How [`Rooms::close_account`] reaches every connection of an account.
+#[derive(Debug, Default)]
+struct Closers {
+    /// One sender per open connection of the account; the connection
+    /// holds the receiver ([`Membership::closed`]).
+    // Book ch. 8 (collections): a `HashMap` from the account id to a
+    // `Vec` of its connections, since one account may play on many tabs.
+    by_account: HashMap<i64, Vec<oneshot::Sender<()>>>,
+    /// Accounts deleted since the server started. A connection that read
+    /// its session just before the deletion may join just after it; it is
+    /// closed at once. Account ids are never reused, so the set stays
+    /// right, and deletions are rare, so it stays small.
+    deleted: HashSet<i64>,
 }
 
 /// Which plaza: its language and its number in that language.
@@ -79,6 +97,9 @@ pub struct Membership {
     inbox: mpsc::UnboundedSender<Command>,
     /// The name of that room, which the chat stores with each message.
     room: RoomName,
+    /// Gets a `()` when the account behind this player is deleted: the
+    /// connection then closes. `None` for a guest.
+    pub closed: Option<oneshot::Receiver<()>>,
     rooms: Arc<Rooms>,
 }
 
@@ -88,6 +109,7 @@ impl Rooms {
             settings,
             next_id: AtomicU32::new(1),
             plazas: Mutex::new(HashMap::new()),
+            closers: Mutex::default(),
         }
     }
 
@@ -120,6 +142,7 @@ impl Rooms {
         // Book ch. 6 (Option): `map_or` gives the guest variant when there
         // is no account.
         let who = account.map_or(Who::Guest(id), Who::Account);
+        let closed = account.map(|account| self.watch_account(account));
         // Book ch. 16 (channels): a bounded channel per guest, from the room
         // to the connection. The room holds the sender, the connection the
         // receiver.
@@ -191,8 +214,44 @@ impl Rooms {
             plaza: plaza_room.inbox.clone(),
             inbox: plaza_room.inbox.clone(),
             room: room_name,
+            closed,
             rooms: Arc::clone(self),
         }
+    }
+
+    /// Registers a new connection of `account`; the receiver gets a `()`
+    /// when the account is deleted, at once if it already was.
+    fn watch_account(&self, account: i64) -> oneshot::Receiver<()> {
+        let (tx, rx) = oneshot::channel();
+        let mut closers = self.closers.lock().unwrap_or_else(|e| e.into_inner());
+        if closers.deleted.contains(&account) {
+            // The receiver is right here, so this send cannot fail.
+            let _ = tx.send(());
+            return rx;
+        }
+        let senders = closers.by_account.entry(account).or_default();
+        // Forget connections that have ended.
+        senders.retain(|s| !s.is_closed());
+        senders.push(tx);
+        rx
+    }
+
+    /// Closes every open connection of a deleted account (ADR 028), and
+    /// any it opens later with a session read before the deletion.
+    /// Returns how many were open.
+    pub fn close_account(&self, account: i64) -> usize {
+        let mut closers = self.closers.lock().unwrap_or_else(|e| e.into_inner());
+        closers.deleted.insert(account);
+        // Book ch. 8 (HashMap::remove): takes the `Vec` out of the map,
+        // owned, so each sender can be consumed by `send`.
+        let senders = closers.by_account.remove(&account).unwrap_or_default();
+        // Book ch. 13 (iterators): `send` takes the sender by value and
+        // fails only if that connection already ended; count the rest.
+        senders
+            .into_iter()
+            .map(|sender| sender.send(()))
+            .filter(Result::is_ok)
+            .count()
     }
 
     /// Puts a guest who went through a door into the room it leads to, in
@@ -426,6 +485,33 @@ mod tests {
         let _third = rooms.join(Lang::Pt);
         tokio::time::sleep(Duration::from_millis(100)).await;
         assert_eq!(rooms.plaza_numbers(Lang::Pt), vec![1, 2]);
+    }
+
+    #[tokio::test]
+    async fn close_account_reaches_its_connections_only() {
+        let rooms = rooms(50, 60_000);
+        let join = |account| {
+            rooms.join_as(
+                Lang::Pt,
+                "x".into(),
+                guest::look(),
+                Some(account),
+                HashSet::new(),
+            )
+        };
+        let mut phone = join(1);
+        let mut laptop = join(1);
+        let mut other = join(2);
+        let guest = rooms.join(Lang::Pt);
+        assert!(guest.closed.is_none());
+
+        assert_eq!(rooms.close_account(1), 2);
+        assert_eq!(phone.closed.as_mut().unwrap().try_recv(), Ok(()));
+        assert_eq!(laptop.closed.as_mut().unwrap().try_recv(), Ok(()));
+        assert!(other.closed.as_mut().unwrap().try_recv().is_err());
+        // A late join of the deleted account is told at once.
+        let mut late = join(1);
+        assert_eq!(late.closed.as_mut().unwrap().try_recv(), Ok(()));
     }
 
     #[tokio::test]
