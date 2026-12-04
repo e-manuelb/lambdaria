@@ -17,7 +17,7 @@ mod support;
 
 use support::chat::{
     Player, account, assert_nothing_from, connect, hold_the_clock, join, next_hidden, next_msg,
-    say, say_and_read, send, settings, spawn_server,
+    pause_clock, say, say_and_read, send, settings, spawn_server,
 };
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
@@ -279,7 +279,7 @@ async fn enter_study(player: &mut Player) -> Vec<PlayerId> {
 async fn mutes_follow_through_door(pool: PgPool) {
     let (_, ana) = account(&pool, "Ana", Lang::Pt, 0).await;
     let (_, bia) = account(&pool, "Bia", Lang::Pt, 0).await;
-    tokio::time::pause();
+    let _clock = pause_clock();
     let clock = hold_the_clock();
     let addr = spawn_server(settings(), Some(pool.clone())).await;
     let mut a = join(addr, Some(&ana), Lang::Pt).await;

@@ -20,8 +20,8 @@ use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 mod support;
 
 use support::chat::{
-    Player, account, assert_no_chat_pending, hold_the_clock, join, next_chat, next_msg, say,
-    say_and_read, send, settings, spawn_server, stored,
+    Player, account, assert_no_chat_pending, hold_the_clock, join, next_chat, next_msg,
+    pause_clock, say, say_and_read, send, settings, spawn_server, stored,
 };
 
 /// The `Said` a player gets for a message from `from`.
@@ -71,7 +71,7 @@ async fn new_account_say_is_refused_until_wait_ends(pool: PgPool) {
     };
     let (_, fresh) = account(&pool, "Fresh", Lang::Pt, 0).await;
     let (_, old) = account(&pool, "Old", Lang::Pt, WAIT + 60).await;
-    tokio::time::pause();
+    let _clock = pause_clock();
     let clock = hold_the_clock();
     let addr = spawn_server(wait, Some(pool.clone())).await;
 
@@ -246,7 +246,7 @@ async fn enter_study(player: &mut Player) {
 async fn said_reaches_interior_only_inside(pool: PgPool) {
     let (_, ana) = account(&pool, "Ana", Lang::Pt, 0).await;
     let (_, bia) = account(&pool, "Bia", Lang::Pt, 0).await;
-    tokio::time::pause();
+    let _clock = pause_clock();
     let clock = hold_the_clock();
     let addr = spawn_server(settings(), Some(pool.clone())).await;
     let mut a = join(addr, Some(&ana), Lang::Pt).await;
@@ -281,7 +281,7 @@ async fn said_reaches_interior_only_inside(pool: PgPool) {
 #[sqlx::test]
 async fn slow_down_after_burst_with_retry_after(pool: PgPool) {
     let (_, ana) = account(&pool, "Ana", Lang::Pt, 0).await;
-    tokio::time::pause();
+    let _clock = pause_clock();
     let clock = hold_the_clock();
     let addr = spawn_server(settings(), Some(pool.clone())).await;
     let mut a = join(addr, Some(&ana), Lang::Pt).await;
@@ -321,7 +321,7 @@ async fn slow_down_after_burst_with_retry_after(pool: PgPool) {
 async fn limit_is_per_account_across_connections(pool: PgPool) {
     let (_, ana) = account(&pool, "Ana", Lang::Pt, 0).await;
     let (_, bia) = account(&pool, "Bia", Lang::Pt, 0).await;
-    tokio::time::pause();
+    let _clock = pause_clock();
     let clock = hold_the_clock();
     let addr = spawn_server(settings(), Some(pool.clone())).await;
     // The same account on two devices.
@@ -364,7 +364,7 @@ async fn limit_is_per_account_across_connections(pool: PgPool) {
 #[sqlx::test]
 async fn flood_closes_with_1008(pool: PgPool) {
     let (_, ana) = account(&pool, "Ana", Lang::Pt, 0).await;
-    tokio::time::pause();
+    let _clock = pause_clock();
     let clock = hold_the_clock();
     let addr = spawn_server(settings(), Some(pool.clone())).await;
     let mut a = join(addr, Some(&ana), Lang::Pt).await;
