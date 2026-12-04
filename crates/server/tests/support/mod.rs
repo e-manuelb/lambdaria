@@ -5,6 +5,8 @@
 // Each test binary uses a different part of this module.
 #![allow(dead_code, reason = "not every test file uses every helper")]
 
+pub mod chat;
+
 use std::collections::HashMap;
 use std::net::SocketAddr;
 

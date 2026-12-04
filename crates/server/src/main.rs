@@ -3,7 +3,7 @@
 use std::io::IsTerminal;
 use std::process::ExitCode;
 
-use lambdaria_server::{Settings, app_with, config::Config, db};
+use lambdaria_server::{Settings, app_with, chat, config::Config, db};
 use tracing_subscriber::filter::{LevelFilter, Targets};
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
@@ -49,8 +49,14 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         client_origin: config.client_origin.clone(),
         login_allowlist: config.login_allowlist.clone(),
         github: config.github(),
+        new_account_chat_wait: config.new_account_chat_wait,
         ..Settings::default()
     };
+    // Chat messages are deleted after 30 days, once an hour (ADR 025).
+    // Without a database there is nothing to purge.
+    if let Some(pool) = &pool {
+        chat::spawn_purge(pool.clone(), settings.message_retention);
+    }
     axum::serve(listener, app_with(settings, pool))
         .with_graceful_shutdown(shutdown_signal())
         .await?;

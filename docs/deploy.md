@@ -181,12 +181,13 @@ PostgreSQL runs next to the server in the same Compose stack (ADR 022).
 ## Server settings (not secrets)
 
 Set in `deploy/staging/compose.yml`, under the server's `environment:`
-(ADR 023):
+(ADR 023, ADR 025):
 
 | Variable | Staging value | Effect |
 |---|---|---|
 | `LAMBDARIA_CLIENT_ORIGIN` | `https://staging.lambdaria.dev` | The only origin whose pages may send `POST`s and open the WebSocket (others get 403), and the only one CORS lets read the account routes with the cookie. The client's page is served from there, so its `wss://api-staging.lambdaria.dev/ws` carries that `Origin`. |
 | `LAMBDARIA_LOGIN_ALLOWLIST` | not set | Who may sign in: GitHub numeric ids separated by commas, or `*`. Unset means nobody; guests still play. |
+| `LAMBDARIA_NEW_ACCOUNT_CHAT_WAIT_SECS` | `0` | Seconds a new account waits after its first-login profile before it may chat (ADR 025). Unset: 86 400 (24 h, spec 9). Staging uses 0 so the allowlisted test accounts chat at once. |
 
 The staging image is built without the `dev-login` feature; the deploy
 checks that `/auth/dev` answers 404.

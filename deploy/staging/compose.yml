@@ -21,6 +21,10 @@ services:
       # and allows CORS with credentials only for this one (ADR 023).
       # LAMBDARIA_LOGIN_ALLOWLIST is not set: nobody signs in, guests play.
       LAMBDARIA_CLIENT_ORIGIN: https://staging.lambdaria.dev
+      # No new-account chat wait on staging (not a secret; M2 plan choice
+      # 16): only allowlisted test accounts sign in there, and they must be
+      # able to chat at once. Unset, the wait is 24 h (spec 9, ADR 025).
+      LAMBDARIA_NEW_ACCOUNT_CHAT_WAIT_SECS: "0"
     # DATABASE_URL, pointing at the db service on the compose network.
     env_file: db.env
     # The server runs its migrations before it listens, so it starts only

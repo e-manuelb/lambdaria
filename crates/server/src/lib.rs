@@ -4,6 +4,7 @@
 //! the client claims.
 
 pub mod auth;
+pub mod chat;
 pub mod config;
 pub mod db;
 mod guest;
@@ -27,6 +28,7 @@ use sqlx::PgPool;
 use crate::auth::github::{GitHubProvider, GitHubSettings};
 use crate::auth::oauth_state::PendingLogins;
 use crate::config::Allowlist;
+use crate::limit::ChatBuckets;
 use crate::rooms::Rooms;
 
 /// Limits and timings of the game server. [`Settings::default`] holds the
@@ -69,6 +71,18 @@ pub struct Settings {
     /// The GitHub OAuth app (`LAMBDARIA_GITHUB_CLIENT_ID` and
     /// `LAMBDARIA_GITHUB_CLIENT_SECRET`). `None`: login is unavailable.
     pub github: Option<GitHubSettings>,
+    /// How long after its first-login profile a new account waits before
+    /// it may chat (`LAMBDARIA_NEW_ACCOUNT_CHAT_WAIT_SECS`; spec 9: 24 h).
+    pub new_account_chat_wait: Duration,
+    /// Chat messages one account may send in `chat_window`, from all its
+    /// connections together.
+    pub chat_messages: u32,
+    /// The window of that limit: the bucket refills `chat_messages` tokens
+    /// over it.
+    pub chat_window: Duration,
+    /// How long chat messages are kept before the hourly purge deletes
+    /// them (spec 9: 30 days).
+    pub message_retention: Duration,
 }
 
 impl Default for Settings {
@@ -86,6 +100,10 @@ impl Default for Settings {
             login_allowlist: Allowlist::Nobody,
             session_ttl: auth::session::SESSION_TTL,
             github: None,
+            new_account_chat_wait: config::DEFAULT_NEW_ACCOUNT_CHAT_WAIT,
+            chat_messages: 5,
+            chat_window: Duration::from_secs(10),
+            message_retention: chat::RETENTION,
         }
     }
 }
@@ -109,12 +127,19 @@ pub(crate) struct AppState {
     pub github: Option<GitHubProvider>,
     /// OAuth states handed out and not used yet.
     pub pending_logins: Arc<PendingLogins>,
+    /// The chat limit's buckets, one per account, shared by all of its
+    /// connections.
+    pub chat_buckets: Arc<ChatBuckets>,
 }
 
 impl AppState {
     pub(crate) fn new(settings: Settings, pool: Option<PgPool>) -> AppState {
         AppState {
             rooms: Arc::new(Rooms::new(settings.clone())),
+            chat_buckets: Arc::new(ChatBuckets::new(
+                settings.chat_messages,
+                settings.chat_window,
+            )),
             pool,
             github: settings.github.clone().map(GitHubProvider::new),
             settings: Arc::new(settings),

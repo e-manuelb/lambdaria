@@ -1,27 +1,30 @@
 //! The `/ws` WebSocket endpoint: one task per connected client. Each
 //! connection joins a plaza, passes the guest's moves, doors, seats and
-//! gestures to the room after the rate limit, and forwards what the room
-//! sends back.
+//! gestures to the room after the rate limit, checks and stores chat
+//! messages before the room broadcasts them (ADR 025), and forwards what
+//! the room sends back.
 
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade, close_code};
 use axum::extract::{Query, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
+use lambdaria_shared::chat::ChatText;
 use lambdaria_shared::crate_version;
 use lambdaria_shared::protocol::{
-    ClientMsg, DecodeError, ErrorCode, Lang, Look, MAX_FRAME_BYTES, PROTOCOL_VERSION, ServerMsg,
-    decode, encode,
+    ChatAccess, ChatRefusal, ClientMsg, DecodeError, ErrorCode, Lang, Look, MAX_FRAME_BYTES,
+    PROTOCOL_VERSION, ServerMsg, decode, encode,
 };
 use serde::Deserialize;
+use sqlx::PgPool;
 
-use crate::AppState;
 use crate::auth::{self, AuthError};
-use crate::limit::{RateLimit, Verdict};
+use crate::limit::{ChatBuckets, Flood, RateLimit, Verdict};
 use crate::room::Command;
 use crate::rooms::{Membership, Rooms};
+use crate::{AppState, chat};
 
 /// Close code sent when the client speaks another protocol version. Codes
 /// 4000-4999 are reserved for applications by RFC 6455.
@@ -50,7 +53,8 @@ impl WsQuery {
 }
 
 /// Who joins the plaza: a signed-in account with a finished profile plays
-/// with its own name, look and language; anyone else is a guest.
+/// with its own name, look and language, and may chat; anyone else is a
+/// guest.
 #[derive(Debug)]
 enum Player {
     Guest {
@@ -60,7 +64,26 @@ enum Player {
         name: String,
         look: Look,
         lang: Lang,
+        writer: Writer,
     },
+}
+
+/// What the connection of an account needs to chat.
+#[derive(Debug)]
+struct Writer {
+    account: i64,
+    pool: PgPool,
+    /// The rest of a new account's wait; `None` once it is over.
+    wait: Option<Wait>,
+}
+
+/// A new account's wait (spec 9): when it ends, as the client is told
+/// (unix seconds) and on the server's clock.
+#[derive(Debug, Clone, Copy)]
+struct Wait {
+    opens_at: u64,
+    // Tokio's clock, so a test can pause it and move it forward.
+    until: tokio::time::Instant,
 }
 
 /// `GET /ws`: switches the HTTP connection to the WebSocket protocol. The
@@ -76,10 +99,32 @@ pub async fn upgrade(
     // The session cookie, read before the upgrade: once the connection is
     // a WebSocket there are no more HTTP headers.
     let player = match auth::signed_in(state.pool.as_ref(), &headers).await {
-        Ok(account) => match account.player() {
-            Some((name, look, lang)) => Player::Account { name, look, lang },
-            // Signed in, but the first-login profile is not done yet.
-            None => Player::Guest { lang: query.lang() },
+        Ok(account) => match (account.player(), state.pool.clone()) {
+            (Some((name, look, lang)), Some(pool)) => {
+                let wait = state.settings.new_account_chat_wait;
+                match chat::wait_left(&pool, account.id, wait).await {
+                    Ok(wait) => Player::Account {
+                        name,
+                        look,
+                        lang,
+                        writer: Writer {
+                            account: account.id,
+                            pool,
+                            wait: wait.map(|(opens_at, left)| Wait {
+                                opens_at,
+                                until: tokio::time::Instant::now() + left,
+                            }),
+                        },
+                    },
+                    Err(error) => {
+                        tracing::error!("chat wait lookup failed, joining as a guest: {error}");
+                        Player::Guest { lang }
+                    }
+                }
+            }
+            // Signed in, but the first-login profile is not done yet (a
+            // signed-in account always comes with a database).
+            _ => Player::Guest { lang: query.lang() },
         },
         Err(AuthError::NotSignedIn) => Player::Guest { lang: query.lang() },
         // A database error must not lock anyone out: join as a guest.
@@ -89,6 +134,7 @@ pub async fn upgrade(
         }
     };
     let rooms = state.rooms;
+    let buckets = state.chat_buckets;
     // Frames or messages over the limit are rejected by the WebSocket layer
     // before they are buffered, so a client cannot make us hold a huge frame.
     ws.max_message_size(MAX_FRAME_BYTES)
@@ -102,7 +148,7 @@ pub async fn upgrade(
         // ownership of `socket`, which is what lets it outlive this function.
         .on_upgrade(move |socket| async move {
             tracing::info!("client connected");
-            handle(socket, rooms, player).await;
+            handle(socket, rooms, buckets, player).await;
             tracing::info!("client disconnected");
         })
 }
@@ -122,6 +168,115 @@ struct Session {
     /// Moves, doors and seats.
     limit: RateLimit,
     gesture_limit: RateLimit,
+    chat: Chat,
+}
+
+/// The chat side of one connection.
+struct Chat {
+    /// `None` for a guest, who reads but cannot write.
+    writer: Option<Writer>,
+    /// The per-account limit, shared by every connection.
+    buckets: Arc<ChatBuckets>,
+    /// Closes a connection whose messages keep being refused.
+    flood: Flood,
+    counts: ChatCounts,
+}
+
+/// What this connection did in the chat, logged when it ends: counts only,
+/// never text, names or ids (ADR 010).
+#[derive(Debug, Default)]
+struct ChatCounts {
+    sent: u64,
+    guest: u64,
+    waiting: u64,
+    slow_down: u64,
+    invalid: u64,
+}
+
+impl ChatCounts {
+    fn refused(&mut self, reason: ChatRefusal) {
+        // Book ch. 6 (match): one counter per refusal; a new kind of
+        // refusal will not compile until it is counted.
+        let counter = match reason {
+            ChatRefusal::Guest => &mut self.guest,
+            ChatRefusal::NewAccount { .. } => &mut self.waiting,
+            ChatRefusal::SlowDown { .. } => &mut self.slow_down,
+            ChatRefusal::Invalid => &mut self.invalid,
+        };
+        *counter += 1;
+    }
+
+    fn log(&self) {
+        let ChatCounts {
+            sent,
+            guest,
+            waiting,
+            slow_down,
+            invalid,
+        } = *self;
+        if sent + guest + waiting + slow_down + invalid > 0 {
+            tracing::info!(sent, guest, waiting, slow_down, invalid, "chat counts");
+        }
+    }
+}
+
+impl Chat {
+    /// Whether this connection may write now.
+    fn access(&self, now: tokio::time::Instant) -> ChatAccess {
+        match &self.writer {
+            None => ChatAccess::Guest,
+            Some(Writer {
+                wait: Some(wait), ..
+            }) if now < wait.until => ChatAccess::NewAccount {
+                opens_at: wait.opens_at,
+            },
+            Some(_) => ChatAccess::Open,
+        }
+    }
+
+    /// When a new account's wait ends, while it has not yet.
+    fn wait_until(&self) -> Option<tokio::time::Instant> {
+        self.writer.as_ref()?.wait.map(|wait| wait.until)
+    }
+
+    /// Checks one message in the plan's order: access, then the limit,
+    /// then the text. A message that passes takes a token from the
+    /// account's bucket; one with a bad text takes none.
+    fn judge(
+        &self,
+        raw: &str,
+        now: tokio::time::Instant,
+    ) -> Result<(&Writer, ChatText), ChatRefusal> {
+        if let Some(refusal) = self.access(now).refusal() {
+            return Err(refusal);
+        }
+        // `access` is `Open` only with a writer.
+        let Some(writer) = &self.writer else {
+            return Err(ChatRefusal::Guest);
+        };
+        self.buckets.check(writer.account, now).map_err(slow_down)?;
+        let text = ChatText::parse(raw).map_err(|_| ChatRefusal::Invalid)?;
+        // Another connection of the account may have taken the last token
+        // since `check`; `take` decides.
+        self.buckets.take(writer.account, now).map_err(slow_down)?;
+        Ok((writer, text))
+    }
+}
+
+/// `SlowDown` with the wait rounded up to whole seconds.
+fn slow_down(wait: Duration) -> ChatRefusal {
+    let secs = wait.as_secs() + u64::from(wait.subsec_nanos() > 0);
+    ChatRefusal::SlowDown {
+        retry_after_secs: u32::try_from(secs).unwrap_or(u32::MAX),
+    }
+}
+
+/// Completes when `until` comes, or never for `None`.
+async fn wait_ends(until: Option<tokio::time::Instant>) {
+    match until {
+        Some(until) => tokio::time::sleep_until(until).await,
+        None => std::future::pending().await,
+    }
 }
 
 /// What a client message asks the room for, once it passes its limit.
@@ -133,7 +288,12 @@ enum Request {
 }
 
 /// Runs one client session until it disconnects or must be closed.
-async fn handle(mut socket: WebSocket, rooms: Arc<Rooms>, player: Player) {
+async fn handle(
+    mut socket: WebSocket,
+    rooms: Arc<Rooms>,
+    buckets: Arc<ChatBuckets>,
+    player: Player,
+) {
     let hello = ServerMsg::Hello {
         protocol: PROTOCOL_VERSION,
         server_version: crate_version().to_string(),
@@ -147,9 +307,14 @@ async fn handle(mut socket: WebSocket, rooms: Arc<Rooms>, player: Player) {
     }
 
     let settings = rooms.settings().clone();
-    let member = match player {
-        Player::Guest { lang } => rooms.join(lang),
-        Player::Account { name, look, lang } => rooms.join_as(lang, name, look),
+    let (member, writer) = match player {
+        Player::Guest { lang } => (rooms.join(lang), None),
+        Player::Account {
+            name,
+            look,
+            lang,
+            writer,
+        } => (rooms.join_as(lang, name, look), Some(writer)),
     };
     let mut session = Session {
         socket,
@@ -164,6 +329,12 @@ async fn handle(mut socket: WebSocket, rooms: Arc<Rooms>, player: Player) {
             settings.over_limit_close_after,
             Instant::now(),
         ),
+        chat: Chat {
+            writer,
+            buckets,
+            flood: Flood::new(settings.over_limit_close_after),
+            counts: ChatCounts::default(),
+        },
         rooms,
     };
 
@@ -190,13 +361,15 @@ async fn handle(mut socket: WebSocket, rooms: Arc<Rooms>, player: Player) {
                 // broken connection or a frame over the size limit.
                 None | Some(Err(_)) => Next::Close,
             },
+            // A new account's wait ends while connected: say so at once.
+            () = wait_ends(session.chat.wait_until()) => session.wait_over().await,
             () = &mut idle => {
                 tracing::info!("closing an idle connection");
                 session.close(close_code::AWAY, "idle").await;
                 Next::Close
             }
             out = session.member.outbox.recv() => match out {
-                Some(msg) => session.send(&msg).await,
+                Some(msg) => session.forward(&msg).await,
                 // The room dropped this guest for being too slow.
                 None => {
                     session.close(close_code::AGAIN, "too slow").await;
@@ -208,6 +381,7 @@ async fn handle(mut socket: WebSocket, rooms: Arc<Rooms>, player: Player) {
             break;
         }
     }
+    session.chat.counts.log();
     // Dropping the session drops the membership, which tells the room this
     // guest left.
 }
@@ -244,6 +418,7 @@ impl Session {
             Ok(ClientMsg::Gesture { gesture }) => {
                 (Request::Room(Command::Gesture { id, gesture }), true)
             }
+            Ok(ClientMsg::Say { text }) => return self.on_say(&text).await,
             Err(DecodeError::Malformed) => return self.reply_error(ErrorCode::BadMessage).await,
             Err(DecodeError::Version { got }) => {
                 tracing::info!(got, "closing client with another protocol version");
@@ -278,6 +453,69 @@ impl Session {
             Request::Door => self.member.use_door().await,
         }
         Next::Continue
+    }
+
+    /// Handles one chat message (ADR 025). Everything that can wait happens
+    /// here, in the connection: the checks and the database write. The room
+    /// gets the stored message and only broadcasts it, so it never awaits
+    /// (ADR 010). The text is never logged.
+    async fn on_say(&mut self, raw: &str) -> Next {
+        let now = tokio::time::Instant::now();
+        let (account, pool, text) = match self.chat.judge(raw, now) {
+            Ok((writer, text)) => (writer.account, writer.pool.clone(), text),
+            Err(reason) => {
+                self.chat.counts.refused(reason);
+                if self.chat.flood.refused(now.into_std()) {
+                    tracing::info!("closing a client flooding the chat");
+                    self.close(close_code::POLICY, "rate limit").await;
+                    return Next::Close;
+                }
+                return self.send(&ServerMsg::ChatRefused { reason }).await;
+            }
+        };
+        let room = chat::room_key(self.member.room());
+        match chat::store(&pool, &room, account, &text).await {
+            Ok(stored) => {
+                self.chat.counts.sent += 1;
+                self.member.send(Command::Say {
+                    id: self.member.id,
+                    msg: stored.id,
+                    // Book ch. 4 (ownership): the text moves into the
+                    // command, with no copy.
+                    text: text.into_string(),
+                    at: stored.at,
+                });
+            }
+            // Nobody hears an unstored message: a report must be able to
+            // point at every message (Task 12). The error names the
+            // failure only.
+            Err(error) => tracing::error!("storing a message failed: {error}"),
+        }
+        Next::Continue
+    }
+
+    /// Sends a message from the room; after each `Welcome` (joining, or
+    /// going through a door) the chat access follows it.
+    async fn forward(&mut self, msg: &ServerMsg) -> Next {
+        if let Next::Close = self.send(msg).await {
+            return Next::Close;
+        }
+        if let ServerMsg::Welcome { .. } = msg {
+            let access = self.chat.access(tokio::time::Instant::now());
+            return self.send(&ServerMsg::ChatAccess { access }).await;
+        }
+        Next::Continue
+    }
+
+    /// A new account's wait is over: forget it and tell the client.
+    async fn wait_over(&mut self) -> Next {
+        if let Some(writer) = &mut self.chat.writer {
+            writer.wait = None;
+        }
+        self.send(&ServerMsg::ChatAccess {
+            access: ChatAccess::Open,
+        })
+        .await
     }
 
     /// Sends `Error { code }` and keeps the connection open if that worked.

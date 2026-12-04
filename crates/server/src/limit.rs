@@ -1,10 +1,16 @@
-//! The per-connection rate limit on movement messages (ADR 010).
+//! Rate limits.
 //!
-//! A token bucket: it holds up to one second's worth of tokens and refills
-//! at `per_second`. Each movement message takes a token; with none left the
-//! message is dropped. A connection that keeps being dropped for
-//! `close_after` is closed.
+//! - [`RateLimit`]: the per-connection limit on movement messages and
+//!   gestures (ADR 010). A token bucket: it holds up to one second's worth
+//!   of tokens and refills at `per_second`. Each message takes a token;
+//!   with none left the message is dropped.
+//! - [`ChatBuckets`]: the per-account limit on chat messages (ADR 025),
+//!   shared by all of an account's connections.
+//! - [`Flood`]: a connection that keeps going over a limit for
+//!   `close_after` is closed.
 
+use std::collections::HashMap;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// A connection with no drop for this long is back under the limit.
@@ -26,10 +32,7 @@ pub struct RateLimit {
     per_second: f64,
     tokens: f64,
     refilled_at: Instant,
-    close_after: Duration,
-    /// When the current stretch over the limit began.
-    over_since: Option<Instant>,
-    last_drop: Option<Instant>,
+    flood: Flood,
     /// Messages dropped on this connection, for the logs.
     dropped: u64,
 }
@@ -41,9 +44,7 @@ impl RateLimit {
             // Start full, so a fresh connection may send a short burst.
             tokens: f64::from(per_second),
             refilled_at: now,
-            close_after,
-            over_since: None,
-            last_drop: None,
+            flood: Flood::new(close_after),
             dropped: 0,
         }
     }
@@ -55,21 +56,12 @@ impl RateLimit {
         self.tokens = (self.tokens + elapsed.as_secs_f64() * self.per_second).min(self.per_second);
         self.refilled_at = now;
 
-        let calm = self
-            .last_drop
-            .is_none_or(|last| now.saturating_duration_since(last) >= CALM);
-        if calm {
-            self.over_since = None;
-        }
-
         if self.tokens >= 1.0 {
             self.tokens -= 1.0;
             return Verdict::Allow;
         }
         self.dropped += 1;
-        self.last_drop = Some(now);
-        let since = *self.over_since.get_or_insert(now);
-        if now.saturating_duration_since(since) >= self.close_after {
+        if self.flood.refused(now) {
             Verdict::Close
         } else {
             Verdict::Drop
@@ -79,6 +71,114 @@ impl RateLimit {
     /// How many messages this connection has had dropped.
     pub fn dropped(&self) -> u64 {
         self.dropped
+    }
+}
+
+/// Tells when a connection has been over a limit for too long: every
+/// refused message is reported to it, and a stretch of refusals with no
+/// calm second in between that lasts `close_after` means "close".
+#[derive(Debug)]
+pub struct Flood {
+    close_after: Duration,
+    /// When the current stretch over the limit began.
+    over_since: Option<Instant>,
+    last_refused: Option<Instant>,
+}
+
+impl Flood {
+    pub fn new(close_after: Duration) -> Flood {
+        Flood {
+            close_after,
+            over_since: None,
+            last_refused: None,
+        }
+    }
+
+    /// Records one refused message at `now`, and says whether the
+    /// connection has been over the limit for `close_after`.
+    pub fn refused(&mut self, now: Instant) -> bool {
+        let calm = self
+            .last_refused
+            .is_none_or(|last| now.saturating_duration_since(last) >= CALM);
+        if calm {
+            self.over_since = None;
+        }
+        self.last_refused = Some(now);
+        let since = *self.over_since.get_or_insert(now);
+        now.saturating_duration_since(since) >= self.close_after
+    }
+}
+
+/// The chat limit (M2 plan choice 15): `messages` per `window` for each
+/// account, counted over all of its connections, so a second tab does not
+/// double it.
+///
+/// Each account has a token bucket holding up to `messages` tokens, which
+/// refills one token every `window / messages`. Instead of a token count,
+/// the bucket keeps the moment it will be full again (`full_at`): a message
+/// adds one token's refill time to it, and a bucket whose `full_at` is more
+/// than `window - one token` away is empty. Durations stay exact, with no
+/// floating point, and a bucket that is full needs no entry at all.
+// The clock is Tokio's, so a test can pause it and move it forward.
+#[derive(Debug)]
+pub struct ChatBuckets {
+    window: Duration,
+    /// The refill time of one token.
+    per_token: Duration,
+    /// Book ch. 16 (Mutex): every connection of every account reads and
+    /// changes this map, from many threads. The lock makes them take
+    /// turns. It is a plain `std` mutex, locked only inside the synchronous
+    /// methods below: a guard held across an `.await` could keep the lock
+    /// while the task sleeps, and would make the future not `Send`.
+    full_at: Mutex<HashMap<i64, tokio::time::Instant>>,
+}
+
+impl ChatBuckets {
+    pub fn new(messages: u32, window: Duration) -> ChatBuckets {
+        ChatBuckets {
+            window,
+            per_token: window / messages.max(1),
+            full_at: Mutex::new(HashMap::new()),
+        }
+    }
+
+    /// Whether `account` has a token now, without taking it: `Err` holds
+    /// how long until the next one.
+    pub fn check(&self, account: i64, now: tokio::time::Instant) -> Result<(), Duration> {
+        self.use_bucket(account, now, false)
+    }
+
+    /// Takes one token from `account`'s bucket, or says how long until the
+    /// next one.
+    pub fn take(&self, account: i64, now: tokio::time::Instant) -> Result<(), Duration> {
+        self.use_bucket(account, now, true)
+    }
+
+    fn use_bucket(
+        &self,
+        account: i64,
+        now: tokio::time::Instant,
+        take: bool,
+    ) -> Result<(), Duration> {
+        // Book ch. 9 (errors): a poisoned lock (a thread panicked while
+        // holding it) still holds a usable map, so take it back.
+        let mut buckets = self.full_at.lock().unwrap_or_else(|e| e.into_inner());
+        // Full buckets carry no information: drop them, so the map only
+        // holds the accounts that chatted in the last `window`.
+        buckets.retain(|_, full_at| *full_at > now);
+        let full_at = buckets.get(&account).copied().unwrap_or(now);
+        let until_full = full_at - now;
+        // One token is missing per `per_token` until full; at least one
+        // must be left.
+        if until_full + self.per_token > self.window {
+            return Err(until_full + self.per_token - self.window);
+        }
+        if take {
+            buckets.insert(account, full_at + self.per_token);
+        }
+        Ok(())
+        // The guard is dropped here, at the end of the scope: the lock is
+        // held for a few map operations, never across an `.await`.
     }
 }
 
@@ -145,6 +245,26 @@ mod tests {
             ms(5_000),
             "dropped from {first_drop:?}"
         );
+    }
+
+    #[test]
+    fn chat_bucket_holds_five_per_ten_seconds() {
+        let t0 = tokio::time::Instant::now();
+        let buckets = ChatBuckets::new(5, ms(10_000));
+        for _ in 0..5 {
+            assert_eq!(buckets.take(1, t0), Ok(()));
+        }
+        // Empty: the next token is 2 s away. `check` takes nothing.
+        assert_eq!(buckets.check(1, t0), Err(ms(2_000)));
+        assert_eq!(buckets.take(1, t0 + ms(500)), Err(ms(1_500)));
+        // Another account has its own bucket.
+        assert_eq!(buckets.check(2, t0), Ok(()));
+        // One token back after 2 s, all five after 10 s.
+        assert_eq!(buckets.check(1, t0 + ms(2_000)), Ok(()));
+        for _ in 0..5 {
+            assert_eq!(buckets.take(1, t0 + ms(10_000)), Ok(()));
+        }
+        assert!(buckets.take(1, t0 + ms(10_000)).is_err());
     }
 
     #[test]

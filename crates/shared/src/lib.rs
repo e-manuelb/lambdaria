@@ -1,11 +1,12 @@
 //! Code shared by the Lambdaria server and client: today the protocol, the
-//! languages, the account rules, the maps, path finding and the content ids; game rules come
-//! later. It must stay free of runtime-specific dependencies.
+//! languages, the account and chat rules, the maps, path finding and the
+//! content ids; game rules come later. It must stay free of runtime-specific dependencies.
 
 // Book ch. 7 (modules): declares the modules that live in `src/account.rs`,
-// `src/content.rs`, `src/lang.rs`, `src/map.rs`, `src/path.rs` and
-// `src/protocol.rs`.
+// `src/chat.rs`, `src/content.rs`, `src/lang.rs`, `src/map.rs`,
+// `src/path.rs` and `src/protocol.rs`.
 pub mod account;
+pub mod chat;
 pub mod content;
 pub mod lang;
 pub mod map;

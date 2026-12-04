@@ -1,0 +1,209 @@
+//! Helpers for the chat tests (M2 Task 9): accounts with a finished
+//! profile, a server on a random port, and WebSocket players.
+
+use std::net::SocketAddr;
+use std::time::Duration;
+
+use axum::http::header;
+use futures_util::{SinkExt, StreamExt};
+use lambdaria_server::auth::session::{self, COOKIE_NAME};
+use lambdaria_server::{Settings, app_with};
+use lambdaria_shared::protocol::{
+    ChatAccess, ClientMsg, Lang, Look, PlayerId, RoomName, ServerMsg, TilePos, decode, encode,
+};
+use sqlx::PgPool;
+use tokio::net::{TcpListener, TcpStream};
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
+
+pub const CLIENT_ORIGIN: &str = "https://staging.lambdaria.dev";
+
+pub type Client = WebSocketStream<MaybeTlsStream<TcpStream>>;
+
+/// Settings for a chat test: the client origin, and no waiting period
+/// unless a test sets one.
+pub fn settings() -> Settings {
+    Settings {
+        client_origin: Some(CLIENT_ORIGIN.to_string()),
+        new_account_chat_wait: Duration::ZERO,
+        ..Settings::default()
+    }
+}
+
+/// An account with a finished profile (`name`, `lang`), done
+/// `done_secs_ago` seconds ago, and the cookie of a new session.
+/// Returns the account id and the cookie.
+pub async fn account(pool: &PgPool, name: &str, lang: Lang, done_secs_ago: u64) -> (i64, String) {
+    let look = Look {
+        hair: 0,
+        hair_color: 0,
+        skin: 0,
+        shirt: 0,
+        cap: false,
+        glasses: false,
+        beard: false,
+    };
+    // A GitHub id per name, so each call is its own account.
+    let github_id: i64 = name.bytes().map(i64::from).sum::<i64>() * 1_000 + name.len() as i64;
+    let (id,): (i64,) = sqlx::query_as(
+        "INSERT INTO accounts (github_id, github_login, display_name, lang, track, look,
+                               age_confirmed_at, terms_version, terms_accepted_at,
+                               profile_done_at)
+         VALUES ($1, $2, $2, $3, 'rust', $4::jsonb, now(), 'test', now(),
+                 now() - make_interval(secs => $5))
+         RETURNING id",
+    )
+    .bind(github_id)
+    .bind(name)
+    .bind(lang.tag())
+    .bind(serde_json::to_string(&look).unwrap())
+    .bind(done_secs_ago as f64)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    let token = session::create(pool, id, Duration::from_secs(3_600))
+        .await
+        .unwrap();
+    (id, format!("{COOKIE_NAME}={}", token.to_hex()))
+}
+
+/// Starts the real server on a random port.
+pub async fn spawn_server(settings: Settings, pool: Option<PgPool>) -> SocketAddr {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(listener, app_with(settings, pool))
+            .await
+            .unwrap();
+    });
+    addr
+}
+
+/// Keeps Tokio's paused clock from moving on its own while the test waits
+/// for the network or the database, so only `tokio::time::advance` moves
+/// it (as in `tests/plaza.rs`). It gives up after 10 real seconds.
+pub fn hold_the_clock() -> std::sync::mpsc::Sender<()> {
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    tokio::task::spawn_blocking(move || {
+        let _ = held.recv_timeout(Duration::from_secs(10));
+    });
+    release
+}
+
+/// One connected player, after the Hello, the Welcome and the chat
+/// access.
+pub struct Player {
+    pub client: Client,
+    pub id: PlayerId,
+    pub pos: TilePos,
+    pub room: RoomName,
+    pub access: ChatAccess,
+}
+
+/// Connects with the cookie (a guest without one), asking for `lang`.
+pub async fn join(addr: SocketAddr, cookie: Option<&str>, lang: Lang) -> Player {
+    let mut request = format!("ws://{addr}/ws?lang={}", lang.tag())
+        .into_client_request()
+        .unwrap();
+    let headers = request.headers_mut();
+    headers.insert(header::ORIGIN, CLIENT_ORIGIN.parse().unwrap());
+    if let Some(cookie) = cookie {
+        headers.insert(header::COOKIE, cookie.parse().unwrap());
+    }
+    let (mut client, _): (Client, _) = connect_async(request).await.unwrap();
+    let hello = next_msg(&mut client).await;
+    assert!(matches!(hello, ServerMsg::Hello { .. }), "{hello:?}");
+    let ServerMsg::Welcome { you, room, players } = next_msg(&mut client).await else {
+        panic!("expected a Welcome");
+    };
+    let pos = players.iter().find(|p| p.id == you).unwrap().pos;
+    let ServerMsg::ChatAccess { access } = next_msg(&mut client).await else {
+        panic!("expected ChatAccess right after the Welcome");
+    };
+    Player {
+        client,
+        id: you,
+        pos,
+        room,
+        access,
+    }
+}
+
+/// The next message, failing after 2 s instead of hanging.
+pub async fn next_msg(client: &mut Client) -> ServerMsg {
+    let frame = tokio::time::timeout(Duration::from_secs(2), client.next())
+        .await
+        .expect("a frame within 2 s");
+    match frame {
+        Some(Ok(Message::Text(text))) => decode(&text).unwrap(),
+        other => panic!("expected a text frame, got {other:?}"),
+    }
+}
+
+/// The next chat message (`Said`, `ChatAccess` or `ChatRefused`),
+/// skipping presence and movement.
+pub async fn next_chat(client: &mut Client) -> ServerMsg {
+    loop {
+        let msg = next_msg(client).await;
+        if matches!(
+            msg,
+            ServerMsg::Said { .. } | ServerMsg::ChatAccess { .. } | ServerMsg::ChatRefused { .. }
+        ) {
+            return msg;
+        }
+    }
+}
+
+pub async fn send(player: &mut Player, msg: ClientMsg) {
+    player
+        .client
+        .send(Message::text(encode(&msg)))
+        .await
+        .unwrap();
+}
+
+pub async fn say(player: &mut Player, text: &str) {
+    send(
+        player,
+        ClientMsg::Say {
+            text: text.to_string(),
+        },
+    )
+    .await;
+}
+
+/// Says `text` and returns the `Said` (or refusal) the sender gets back.
+pub async fn say_and_read(player: &mut Player, text: &str) -> ServerMsg {
+    say(player, text).await;
+    next_chat(&mut player.client).await
+}
+
+/// Water on the plaza, where no walk can end; off the study room's map.
+const NOWHERE: TilePos = TilePos { x: 500, y: 500 };
+
+/// Checks that the room has nothing waiting for this player: a refused
+/// move goes through the same room and outbox as a `Said`, so its
+/// `Corrected` must come first. Movement news about others is skipped;
+/// a `Said` fails the check.
+pub async fn assert_no_chat_pending(player: &mut Player) {
+    send(player, ClientMsg::MoveTo { to: NOWHERE }).await;
+    loop {
+        match next_msg(&mut player.client).await {
+            ServerMsg::Corrected { .. } => return,
+            msg @ (ServerMsg::Said { .. } | ServerMsg::ChatRefused { .. }) => {
+                panic!("unexpected chat: {msg:?}")
+            }
+            _ => {}
+        }
+    }
+}
+
+/// How many messages are stored.
+pub async fn stored(pool: &PgPool) -> i64 {
+    let (n,): (i64,) = sqlx::query_as("SELECT count(*) FROM messages")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    n
+}
