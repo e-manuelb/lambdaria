@@ -1,0 +1,42 @@
+# Synthetic test fixture: invented questions, none from the Atlas (ADR 004).
+master = "round-trip-time"
+
+[[questions]]
+id = "c1-q1"
+chapter = 1
+type = "choice"
+answer = 1
+tag = "neutral"
+
+[[questions]]
+id = "c1-q2"
+chapter = 1
+type = "bug"
+line = 4
+lang = "java"
+tag = "java"
+nature = "practice"
+
+[[questions]]
+id = "c1-q3"
+chapter = 1
+type = "complete"
+answer = 0
+lang = "java"
+tag = "java"
+
+[[questions]]
+id = "c2-q1"
+chapter = 2
+type = "choice"
+answer = 2
+tag = "neutral"
+
+[[traps]]
+slot = "c1-trap-1"
+line = 3
+nature = "practice"
+
+[[incidents]]
+slot = "c2-incident-1"
+answer = 0

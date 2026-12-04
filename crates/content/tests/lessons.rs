@@ -5,52 +5,26 @@
 //! Tests that need a broken tree copy the fixture into Cargo's temporary
 //! folder for integration tests and edit the copy.
 
+mod common;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use common::{copy_dir, edit, fresh_dir, line_of};
 use lambdaria_content::check::{self, I18nStatus, Report};
 use lambdaria_content::error::{ContentError, ErrorKind};
 use lambdaria_content::lesson::{self, ContentTree, FileRole, PanelContent};
 use lambdaria_shared::content::{Lang, Track};
 
 fn fixture() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/content")
-}
-
-fn copy_dir(from: &Path, to: &Path) {
-    fs::create_dir_all(to).unwrap();
-    for entry in fs::read_dir(from).unwrap() {
-        let entry = entry.unwrap();
-        let target = to.join(entry.file_name());
-        if entry.file_type().unwrap().is_dir() {
-            copy_dir(&entry.path(), &target);
-        } else {
-            fs::copy(entry.path(), target).unwrap();
-        }
-    }
+    common::fixtures().join("content")
 }
 
 /// A fresh copy of the fixture tree, named after the test.
 fn fresh_copy(name: &str) -> PathBuf {
-    let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
-    if root.exists() {
-        fs::remove_dir_all(&root).unwrap();
-    }
+    let root = fresh_dir(name);
     copy_dir(&fixture(), &root);
     root
-}
-
-/// Replaces the first `from` in the file with `to`; fails if it is absent.
-fn edit(path: &Path, from: &str, to: &str) {
-    let text = fs::read_to_string(path).unwrap();
-    assert!(text.contains(from), "{from:?} not in {}", path.display());
-    fs::write(path, text.replacen(from, to, 1)).unwrap();
-}
-
-/// The line, from 1, of the first line of `path` that contains `needle`.
-fn line_of(path: &Path, needle: &str) -> usize {
-    let text = fs::read_to_string(path).unwrap();
-    text.lines().position(|line| line.contains(needle)).unwrap() + 1
 }
 
 fn load(root: &Path) -> ContentTree {

@@ -1,0 +1,330 @@
+//! Tests of the assessment parser, the cross-repository check and `pair`,
+//! against the synthetic island in `tests/fixtures/content` and its
+//! synthetic assessment half in `tests/fixtures/quiz`. Every question in the
+//! fixtures is invented; nothing comes from the Atlas (ADR 004).
+//!
+//! Each broken case copies both fixtures into Cargo's temporary folder for
+//! integration tests, edits the copy, and checks that the cross check
+//! reports exactly the expected errors.
+
+mod common;
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use common::{copy_dir, edit, fresh_dir};
+use lambdaria_content::check::{self, I18nStatus, Report};
+use lambdaria_content::cross;
+use lambdaria_content::error::ErrorKind;
+use lambdaria_content::lesson::{self, ContentTree};
+use lambdaria_content::pair;
+use lambdaria_content::quiz::{self, QuestionKind, QuizTree, Tag};
+use lambdaria_shared::content::Track;
+
+const RTT: &str = "core/networking/01-round-trip-time";
+const LOSS: &str = "core/networking/02-packet-loss";
+const BOSS: &str = "bosses/lag-wraith";
+
+/// The two halves of one test case.
+struct Trees {
+    content: PathBuf,
+    quiz: PathBuf,
+}
+
+/// Fresh copies of both fixtures, in a folder named after the test.
+fn fresh_trees(name: &str) -> Trees {
+    let root = fresh_dir(name);
+    let trees = Trees {
+        content: root.join("content"),
+        quiz: root.join("quiz"),
+    };
+    copy_dir(&common::fixtures().join("content"), &trees.content);
+    copy_dir(&common::fixtures().join("quiz"), &trees.quiz);
+    trees
+}
+
+fn good_trees() -> Trees {
+    Trees {
+        content: common::fixtures().join("content"),
+        quiz: common::fixtures().join("quiz"),
+    }
+}
+
+fn load_content(root: &Path) -> ContentTree {
+    lesson::load_tree(root).unwrap_or_else(|errors| panic!("content: {errors:#?}"))
+}
+
+fn load_quiz(root: &Path) -> QuizTree {
+    quiz::load_tree(root).unwrap_or_else(|errors| panic!("quiz: {errors:#?}"))
+}
+
+fn cross_check(trees: &Trees) -> Report {
+    let content = load_content(&trees.content);
+    let quiz = load_quiz(&trees.quiz);
+    let i18n = I18nStatus::load(&trees.content).unwrap();
+    cross::check(&content, &quiz, &i18n)
+}
+
+/// The kinds of the report's errors, to compare with the expected list.
+fn kinds(report: &Report) -> Vec<ErrorKind> {
+    report
+        .errors
+        .iter()
+        .map(|error| error.kind.clone())
+        .collect()
+}
+
+/// Removes the text from `from` up to, not including, `to` (or to the end of
+/// the file when `to` is `None`).
+fn cut(path: &Path, from: &str, to: Option<&str>) {
+    let text = fs::read_to_string(path).unwrap();
+    let start = text
+        .find(from)
+        .unwrap_or_else(|| panic!("{from:?} not found"));
+    let end = match to {
+        Some(to) => start + text[start..].find(to).unwrap(),
+        None => text.len(),
+    };
+    fs::write(path, format!("{}{}", &text[..start], &text[end..])).unwrap();
+}
+
+// Book ch. 11 (writing tests): `#[test]` marks a function that `cargo test`
+// runs; it passes unless it panics, which is what the `assert!` macros do
+// when their condition is false.
+#[test]
+fn good_fixtures_load_and_pass() {
+    let quiz = load_quiz(&good_trees().quiz);
+    assert_eq!(quiz.masters.len(), 2);
+    let rtt = &quiz.masters[0];
+    assert_eq!(rtt.key, RTT);
+    assert_eq!(rtt.master.as_str(), "round-trip-time");
+    assert_eq!(rtt.questions.len(), 4);
+    assert_eq!(rtt.questions[0].kind, QuestionKind::Choice { answer: 1 });
+    assert_eq!(rtt.questions[1].kind, QuestionKind::Bug { line: 4 });
+    assert_eq!(rtt.questions[1].tag, Tag::Track(Track::Java));
+    assert_eq!(rtt.traps.len(), 1);
+    assert_eq!(rtt.incidents.len(), 1);
+    assert_eq!(quiz.masters[1].key, LOSS);
+    assert_eq!(quiz.bosses.len(), 1);
+    assert_eq!(quiz.bosses[0].requires[0].as_str(), "round-trip-time");
+    assert_eq!(quiz.bosses[0].attacks[0].right.as_str(), "set-timeouts");
+
+    let report = cross_check(&good_trees());
+    assert!(report.errors.is_empty(), "{:#?}", report.errors);
+    assert!(report.warnings.is_empty(), "{:#?}", report.warnings);
+}
+
+#[test]
+fn slot_without_trap() {
+    let trees = fresh_trees("slot_without_trap");
+    let dir = trees.quiz.join(RTT);
+    cut(&dir.join("meta.toml"), "[[traps]]", Some("[[incidents]]"));
+    for lang in ["pt.toml", "en.toml"] {
+        cut(&dir.join(lang), "[traps.c1-trap-1]", Some("[incidents."));
+    }
+
+    let report = cross_check(&trees);
+    assert_eq!(
+        kinds(&report),
+        [ErrorKind::SlotWithoutQuiz("c1-trap-1".to_string())]
+    );
+}
+
+#[test]
+fn trap_without_slot() {
+    let trees = fresh_trees("trap_without_slot");
+    // Remove the trap file from the lesson; the quiz still has its trap.
+    let dir = trees.content.join(RTT);
+    cut(
+        &dir.join("meta.toml"),
+        "[[chapters.files]]\nname = \"Wait.java\"",
+        Some("[[chapters]]"),
+    );
+    for lang in ["pt.md", "en.md"] {
+        cut(&dir.join(lang), "## Wait.java", Some("# Extra"));
+    }
+
+    let report = cross_check(&trees);
+    assert_eq!(
+        kinds(&report),
+        [ErrorKind::QuizWithoutSlot("c1-trap-1".to_string())]
+    );
+}
+
+#[test]
+fn answer_out_of_range_in_en() {
+    let trees = fresh_trees("answer_out_of_range_in_en");
+    // c2-q1's answer is option 2; EN loses its third option.
+    let en = trees.quiz.join(RTT).join("en.toml");
+    edit(&en, "  \"A clear error instead of waiting forever\",\n", "");
+
+    let report = cross_check(&trees);
+    let out_of_range = ErrorKind::AnswerOutOfRange {
+        id: "c2-q1".to_string(),
+        answer: 2,
+        options: 2,
+    };
+    let errors: Vec<_> = report
+        .errors
+        .iter()
+        .filter(|error| error.kind == out_of_range)
+        .collect();
+    assert_eq!(errors.len(), 1, "{:#?}", report.errors);
+    assert_eq!(errors[0].path, en);
+    // The PT/EN option counts now differ too, and nothing else is wrong.
+    assert_eq!(report.errors.len(), 2, "{:#?}", report.errors);
+    assert!(
+        matches!(&report.errors[1].kind, ErrorKind::Parity(message) if message.contains("c2-q1"))
+    );
+}
+
+#[test]
+fn option_count_differs_pt_en() {
+    let trees = fresh_trees("option_count_differs_pt_en");
+    let en = trees.quiz.join(RTT).join("en.toml");
+    edit(
+        &en,
+        "  \"The time the server spends on the request\",\n",
+        "  \"The time the server spends on the request\",\n  \"The time DNS takes\",\n",
+    );
+
+    let report = cross_check(&trees);
+    assert_eq!(report.errors.len(), 1, "{:#?}", report.errors);
+    let error = &report.errors[0];
+    assert!(
+        matches!(&error.kind, ErrorKind::Parity(message) if message.contains("c1-q1") && message.contains("options")),
+        "{error}"
+    );
+    assert_eq!(error.path, en);
+}
+
+#[test]
+fn bug_line_outside_code() {
+    let trees = fresh_trees("bug_line_outside_code");
+    edit(
+        &trees.quiz.join(RTT).join("meta.toml"),
+        "line = 4",
+        "line = 40",
+    );
+
+    let report = cross_check(&trees);
+    let expected = ErrorKind::LineOutsideCode {
+        id: "c1-q2".to_string(),
+        line: 40,
+        lines: 6,
+    };
+    // Once per language, each in its own file.
+    assert_eq!(kinds(&report), [expected.clone(), expected]);
+    assert!(report.errors[0].path.ends_with("pt.toml"));
+    assert!(report.errors[1].path.ends_with("en.toml"));
+}
+
+#[test]
+fn boss_requires_unknown_master() {
+    let trees = fresh_trees("boss_requires_unknown_master");
+    edit(
+        &trees.quiz.join(BOSS).join("meta.toml"),
+        "requires = [\"round-trip-time\"]",
+        "requires = [\"round-trip-time\", \"no-such-master\"]",
+    );
+
+    let report = cross_check(&trees);
+    assert_eq!(
+        kinds(&report),
+        [ErrorKind::UnknownMaster("no-such-master".to_string())]
+    );
+    assert_eq!(report.errors[0].line, Some(4));
+}
+
+#[test]
+fn right_technique_not_taught() {
+    let trees = fresh_trees("right_technique_not_taught");
+    // `retry-with-backoff` exists, but packet-loss teaches it, and the boss
+    // requires only round-trip-time.
+    edit(
+        &trees.quiz.join(BOSS).join("meta.toml"),
+        "right = \"set-timeouts\"",
+        "right = \"retry-with-backoff\"",
+    );
+
+    let report = cross_check(&trees);
+    assert_eq!(
+        kinds(&report),
+        [ErrorKind::TechniqueNotTaught {
+            attack: "endless-spinner".to_string(),
+            technique: "retry-with-backoff".to_string(),
+        }]
+    );
+}
+
+#[test]
+fn code_question_must_have_track_tag() {
+    let trees = fresh_trees("code_question_must_have_track_tag");
+    let meta = trees.quiz.join(RTT).join("meta.toml");
+    edit(
+        &meta,
+        "line = 4\nlang = \"java\"\ntag = \"java\"",
+        "line = 4\nlang = \"java\"\ntag = \"neutral\"",
+    );
+
+    let report = cross_check(&trees);
+    assert_eq!(
+        kinds(&report),
+        [ErrorKind::TrackTag {
+            id: "c1-q2".to_string(),
+            track: Track::Java,
+        }]
+    );
+    assert_eq!(report.errors[0].path, meta);
+}
+
+#[test]
+fn chapter_over_550_words_with_questions() {
+    let trees = fresh_trees("chapter_over_550_words_with_questions");
+    // 540 more words in one `why`: the lesson alone stays far under 550,
+    // lesson plus questions goes over.
+    let long_why = format!("why = \"{}\"", "word ".repeat(540).trim_end());
+    edit(
+        &trees.quiz.join(RTT).join("en.toml"),
+        "why = \"The round trip covers both directions, from send to reply.\"",
+        &long_why,
+    );
+
+    let content = load_content(&trees.content);
+    let i18n = I18nStatus::load(&trees.content).unwrap();
+    let lesson_only = check::lessons(&content, &i18n);
+    assert!(lesson_only.errors.is_empty() && lesson_only.warnings.is_empty());
+
+    let report = cross_check(&trees);
+    assert_eq!(report.errors.len(), 1, "{:#?}", report.errors);
+    let error = &report.errors[0];
+    assert!(
+        matches!(&error.kind, ErrorKind::TooLong { words, limit: 550, .. } if *words > 550),
+        "{error}"
+    );
+    assert!(error.path.ends_with("en.md"));
+}
+
+#[test]
+fn pair_is_seeded() {
+    let quiz = load_quiz(&good_trees().quiz);
+    let first = pair::render(&quiz, "core/networking", 3, 7).unwrap();
+    let again = pair::render(&quiz, "core/networking", 3, 7).unwrap();
+    assert_eq!(first, again, "the same seed gives the same sample");
+
+    // Every seed picks 3 of the island's 6 questions; not every seed picks
+    // the same ones in the same order.
+    let samples: Vec<String> = (0..8)
+        .map(|seed| pair::render(&quiz, "core/networking", 3, seed).unwrap())
+        .collect();
+    assert!(samples.iter().any(|sample| *sample != samples[0]));
+
+    // Side by side: each picked question shows its PT and EN text.
+    assert_eq!(first.matches("PT |").count(), first.matches("EN |").count());
+    assert_eq!(first.matches("\n== ").count() + 1, 3, "{first}");
+
+    // Asking for more questions than the island has gives all of them.
+    let all = pair::render(&quiz, "core/networking", 50, 1).unwrap();
+    assert_eq!(all.matches("== ").count(), 6);
+    assert!(pair::render(&quiz, "core/nowhere", 3, 1).is_err());
+}

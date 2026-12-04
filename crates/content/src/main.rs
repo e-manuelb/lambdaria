@@ -3,25 +3,85 @@
 //! ```text
 //! lambdaria-content check <content-dir>
 //! lambdaria-content stats <content-dir> [--json]
+//! lambdaria-content stats --content <dir> --quiz <dir> [--json]
+//! lambdaria-content check-quiz --content <dir> --quiz <dir>
+//! lambdaria-content pair --quiz <dir> --island <track>/<island> [--n 10] --seed <u64>
 //! ```
 
+use std::collections::BTreeMap;
 use std::env;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use lambdaria_content::check;
-use lambdaria_content::lesson;
-use lambdaria_content::stats::Stats;
+use lambdaria_content::check::{self, Report};
+use lambdaria_content::stats::{QuizStats, Stats};
+use lambdaria_content::{cross, lesson, pair, quiz};
 
 const USAGE: &str = "usage:
   lambdaria-content check <content-dir>          check the lessons; exit 1 on errors
-  lambdaria-content stats <content-dir> [--json] count tracks, islands, masters, ...";
+  lambdaria-content stats <content-dir> [--json] count tracks, islands, masters, ...
+  lambdaria-content stats --content <dir> --quiz <dir> [--json]
+                                                 the same, plus questions, traps, bosses, ...
+  lambdaria-content check-quiz --content <dir> --quiz <dir>
+                                                 check lambdaria-quiz against content/; exit 1 on errors
+  lambdaria-content pair --quiz <dir> --island <track>/<island> [--n 10] --seed <u64>
+                                                 print a seeded sample of questions, PT and EN paired";
 
 /// What the command line asked for.
 #[derive(Debug, PartialEq)]
 enum Command {
-    Check { dir: PathBuf },
-    Stats { dir: PathBuf, json: bool },
+    Check {
+        dir: PathBuf,
+    },
+    Stats {
+        dir: PathBuf,
+        quiz: Option<PathBuf>,
+        json: bool,
+    },
+    CheckQuiz {
+        content: PathBuf,
+        quiz: PathBuf,
+    },
+    Pair {
+        quiz: PathBuf,
+        island: String,
+        n: usize,
+        seed: u64,
+    },
+}
+
+/// Reads `--name value` options and `--name` switches into a map (a switch
+/// maps to `""`). `options` and `switches` list the accepted names.
+fn flags<'a>(
+    args: &[&'a str],
+    options: &[&str],
+    switches: &[&str],
+) -> Result<BTreeMap<&'a str, &'a str>, String> {
+    let mut found = BTreeMap::new();
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        let name = arg
+            .strip_prefix("--")
+            .ok_or_else(|| format!("unexpected argument `{arg}`"))?;
+        let value = if switches.contains(&name) {
+            ""
+        } else if options.contains(&name) {
+            args.next()
+                .ok_or_else(|| format!("`--{name}` needs a value"))?
+        } else {
+            return Err(format!("unknown option `--{name}`"));
+        };
+        found.insert(name, value);
+    }
+    Ok(found)
+}
+
+/// The value of a required option.
+fn required<'a>(flags: &BTreeMap<&str, &'a str>, name: &str) -> Result<&'a str, String> {
+    flags
+        .get(name)
+        .copied()
+        .ok_or_else(|| format!("missing `--{name} <value>`"))
 }
 
 /// Turns the arguments (without the program name) into a `Command`.
@@ -34,14 +94,49 @@ fn parse_args(args: &[String]) -> Result<Command, String> {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     match args.as_slice() {
         ["check", dir] => Ok(Command::Check { dir: dir.into() }),
+        // Book ch. 18 (patterns): `rest @ ..` binds the rest of the slice,
+        // and the guard after `if` picks this arm only for the named form.
+        ["stats", rest @ ..] if rest.contains(&"--content") => {
+            let flags = flags(rest, &["content", "quiz"], &["json"])?;
+            Ok(Command::Stats {
+                dir: required(&flags, "content")?.into(),
+                quiz: flags.get("quiz").map(PathBuf::from),
+                json: flags.contains_key("json"),
+            })
+        }
         ["stats", dir] => Ok(Command::Stats {
             dir: dir.into(),
+            quiz: None,
             json: false,
         }),
         ["stats", dir, "--json"] | ["stats", "--json", dir] => Ok(Command::Stats {
             dir: dir.into(),
+            quiz: None,
             json: true,
         }),
+        ["check-quiz", rest @ ..] => {
+            let flags = flags(rest, &["content", "quiz"], &[])?;
+            Ok(Command::CheckQuiz {
+                content: required(&flags, "content")?.into(),
+                quiz: required(&flags, "quiz")?.into(),
+            })
+        }
+        ["pair", rest @ ..] => {
+            let flags = flags(rest, &["quiz", "island", "n", "seed"], &[])?;
+            let n = match flags.get("n") {
+                None => 10,
+                Some(n) => n.parse().map_err(|_| format!("`--n {n}` is not a count"))?,
+            };
+            let seed = required(&flags, "seed")?;
+            Ok(Command::Pair {
+                quiz: required(&flags, "quiz")?.into(),
+                island: required(&flags, "island")?.to_string(),
+                n,
+                seed: seed
+                    .parse()
+                    .map_err(|_| format!("`--seed {seed}` is not a whole number"))?,
+            })
+        }
         [] => Err("missing command".to_string()),
         [command, ..] => Err(format!("unexpected arguments for `{command}`")),
     }
@@ -59,22 +154,33 @@ fn main() -> ExitCode {
         }
     };
     match command {
-        Command::Check { dir } => run_check(dir),
-        Command::Stats { dir, json } => run_stats(dir, json),
+        Command::Check { dir } => {
+            let report = check::run(&dir);
+            print_report(&format!("check {}", dir.display()), &report)
+        }
+        Command::Stats { dir, quiz, json } => run_stats(dir, quiz, json),
+        Command::CheckQuiz { content, quiz } => {
+            let report = cross::run(&content, &quiz);
+            print_report(
+                &format!("check-quiz {} {}", content.display(), quiz.display()),
+                &report,
+            )
+        }
+        Command::Pair {
+            quiz,
+            island,
+            n,
+            seed,
+        } => run_pair(quiz, &island, n, seed),
     }
 }
 
-fn run_check(dir: PathBuf) -> ExitCode {
-    let report = check::run(&dir);
-    for warning in &report.warnings {
-        eprintln!("warning: {warning}");
-    }
-    for error in &report.errors {
-        eprintln!("error: {error}");
-    }
+/// Prints the report's lines to stderr and a summary line to stdout.
+fn print_report(what: &str, report: &Report) -> ExitCode {
+    // `Report` implements `Display`, so `{report}` prints all its lines.
+    eprint!("{report}");
     println!(
-        "lambdaria-content check {}: {} errors, {} warnings",
-        dir.display(),
+        "lambdaria-content {what}: {} errors, {} warnings",
         report.errors.len(),
         report.warnings.len()
     );
@@ -85,17 +191,27 @@ fn run_check(dir: PathBuf) -> ExitCode {
     }
 }
 
-fn run_stats(dir: PathBuf, json: bool) -> ExitCode {
-    let tree = match lesson::load_tree(&dir) {
-        Ok(tree) => tree,
-        Err(errors) => {
-            for error in &errors {
-                eprintln!("error: {error}");
-            }
-            return ExitCode::FAILURE;
+fn run_stats(dir: PathBuf, quiz_dir: Option<PathBuf>, json: bool) -> ExitCode {
+    let mut errors = Vec::new();
+    let mut rows = match lesson::load_tree(&dir) {
+        Ok(tree) => Stats::of(&tree).rows(),
+        Err(found) => {
+            errors.extend(found);
+            Vec::new()
         }
     };
-    let rows = Stats::of(&tree).rows();
+    if let Some(quiz_dir) = quiz_dir {
+        match quiz::load_tree(&quiz_dir) {
+            Ok(tree) => rows.extend(QuizStats::of(&tree).rows()),
+            Err(found) => errors.extend(found),
+        }
+    }
+    if !errors.is_empty() {
+        for error in &errors {
+            eprintln!("error: {error}");
+        }
+        return ExitCode::FAILURE;
+    }
     if json {
         // The values are plain numbers and the names are fixed identifiers,
         // so the JSON can be written by hand without a JSON library.
@@ -110,6 +226,28 @@ fn run_stats(dir: PathBuf, json: bool) -> ExitCode {
         }
     }
     ExitCode::SUCCESS
+}
+
+fn run_pair(quiz_dir: PathBuf, island: &str, n: usize, seed: u64) -> ExitCode {
+    let tree = match quiz::load_tree(&quiz_dir) {
+        Ok(tree) => tree,
+        Err(errors) => {
+            for error in &errors {
+                eprintln!("error: {error}");
+            }
+            return ExitCode::FAILURE;
+        }
+    };
+    match pair::render(&tree, island, n, seed) {
+        Ok(text) => {
+            print!("{text}");
+            ExitCode::SUCCESS
+        }
+        Err(message) => {
+            eprintln!("error: {message}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 #[cfg(test)]
@@ -132,9 +270,50 @@ mod tests {
             parse_args(&args(&["stats", "content", "--json"])),
             Ok(Command::Stats {
                 dir: "content".into(),
+                quiz: None,
                 json: true
             })
         );
+        assert_eq!(
+            parse_args(&args(&["stats", "--content", "c", "--quiz", "q", "--json"])),
+            Ok(Command::Stats {
+                dir: "c".into(),
+                quiz: Some("q".into()),
+                json: true
+            })
+        );
+        assert_eq!(
+            parse_args(&args(&["check-quiz", "--quiz", "q", "--content", "c"])),
+            Ok(Command::CheckQuiz {
+                content: "c".into(),
+                quiz: "q".into()
+            })
+        );
+        assert_eq!(
+            parse_args(&args(&[
+                "pair",
+                "--quiz",
+                "q",
+                "--island",
+                "core/networking",
+                "--seed",
+                "7"
+            ])),
+            Ok(Command::Pair {
+                quiz: "q".into(),
+                island: "core/networking".to_string(),
+                n: 10,
+                seed: 7
+            })
+        );
+        assert!(parse_args(&args(&["check-quiz", "--content", "c"])).is_err());
+        assert!(
+            parse_args(&args(&[
+                "pair", "--quiz", "q", "--island", "i", "--seed", "x"
+            ]))
+            .is_err()
+        );
+        assert!(parse_args(&args(&["check-quiz", "--content", "c", "--quiz"])).is_err());
         assert!(parse_args(&args(&[])).is_err());
         assert!(parse_args(&args(&["check"])).is_err());
         assert!(parse_args(&args(&["check", "a", "b"])).is_err());
