@@ -64,8 +64,7 @@ archipelago per programming language.*
 
 ## Planned features
 
-None of these exist yet (the accounts, chat and safety parts of social play
-shipped in M2 and are listed under Status); they are **planned** in the
+None of these exist yet; they are **planned** in the
 [design spec](docs/superpowers/specs/2026-12-03-lambdaria-design.md) and
 delivered plan by plan ([roadmap](docs/superpowers/plans/2026-12-03-roadmap.md)).
 

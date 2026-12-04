@@ -166,7 +166,8 @@ entry screen stay disabled until then) and picks "Play as guest" (Portuguese:
    presses Enter.
    **Expected:** the line appears in the chat panel of Alice, Bob and Guest,
    and a speech bubble appears over Alice's name pill in all three views. The
-   bubble fades after about 6 s (longer for long text). Row in the database:
+   bubble fades after 6 s plus 40 ms per character, at most 10 s (here about
+   6.5 s). Row in the database:
    `select room, text from messages order by id desc limit 1;` gives
    `plaza:pt:1`, `oi do local 1`.
    - [ ] A3.1
