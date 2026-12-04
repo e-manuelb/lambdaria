@@ -1,0 +1,427 @@
+//! Views for screenshots and design review, compiled only into debug builds
+//! (`trunk serve`): `main.rs` loads this module under
+//! `#[cfg(debug_assertions)]`, so the release build has none of it.
+//!
+//! - `?sheet`: every walk frame and pose in each facing, and a few looks,
+//!   at 1:1 and at 2×, instead of the game.
+//! - `?demo`: guests placed around you on the plaza, client-side only:
+//!   pairs on one tile and on neighbouring tiles (the names), seated ones on
+//!   the benches, two walking up and down, one waving and one dancing. The
+//!   server knows nothing of them; they are for looking, not for playing.
+//!
+//! Player names are player data, not interface text, so the guests' names
+//! here need no translation keys. The sheet has no captions; the
+//! screenshot notes describe its layout.
+
+use lambdaria_shared::map::Map;
+use lambdaria_shared::path::find_path;
+use lambdaria_shared::protocol::{
+    Gesture, Look, MAX_PATH, PlayerId, PlayerView, ServerMsg, TilePos,
+};
+use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement};
+
+use crate::render::cache::{FramePaint, SpriteCache};
+use crate::render::color::Rgba;
+use crate::render::sprite::{self, Arm, Facing, Pose, SpriteKey};
+use crate::world::World;
+
+/// Which debug view the URL asks for.
+#[derive(Debug, Default)]
+pub struct Debug {
+    pub sheet: bool,
+    demo: Option<Demo>,
+}
+
+impl Debug {
+    /// Reads `?sheet` and `?demo` from a URL query.
+    pub fn from_query(query: &str) -> Debug {
+        let has = |name: &str| {
+            query
+                .trim_start_matches('?')
+                .split('&')
+                .any(|pair| pair == name || pair.starts_with(&format!("{name}=")))
+        };
+        Debug {
+            sheet: has("sheet"),
+            demo: has("demo").then(Demo::default),
+        }
+    }
+
+    /// After a `Welcome` to the plaza: puts the demo guests in the room.
+    pub fn on_welcome(&mut self, world: &mut World, map: &Map, now: f64) {
+        if let Some(demo) = &mut self.demo {
+            demo.populate(world, map, now);
+        }
+    }
+
+    /// Every frame: keeps the walkers walking and the gestures going.
+    pub fn tick(&mut self, world: &mut World, now: f64) {
+        if let Some(demo) = &mut self.demo {
+            demo.tick(world, now);
+        }
+    }
+}
+
+/// The first id of the demo guests, far above the server's.
+const FIRST_ID: u32 = 900_000;
+
+/// A walker going back and forth along a path.
+#[derive(Debug)]
+struct Walker {
+    id: PlayerId,
+    there: Vec<TilePos>,
+    back: Vec<TilePos>,
+    next_ms: f64,
+    out: bool,
+}
+
+#[derive(Debug, Default)]
+struct Demo {
+    walkers: Vec<Walker>,
+    wavers: Vec<PlayerId>,
+    dancers: Vec<PlayerId>,
+    next_wave_ms: f64,
+    next_dance_ms: f64,
+}
+
+/// A look from its parts: hair style and colour, skin, shirt, and which of
+/// cap, glasses and beard.
+fn look(hair: u8, hair_color: u8, skin: u8, shirt: u8, extras: (bool, bool, bool)) -> Look {
+    Look {
+        hair,
+        hair_color,
+        skin,
+        shirt,
+        cap: extras.0,
+        glasses: extras.1,
+        beard: extras.2,
+    }
+}
+
+const NONE: (bool, bool, bool) = (false, false, false);
+
+/// The tile one step before `at` when arriving facing `facing`: a guest
+/// joins there and walks one step onto `at`, so it ends up facing that way.
+fn before(at: TilePos, facing: Facing) -> TilePos {
+    let (dx, dy): (i32, i32) = match facing {
+        Facing::FrontRight => (-1, 0),
+        Facing::FrontLeft => (0, -1),
+        Facing::BackRight => (0, 1),
+        Facing::BackLeft => (1, 0),
+    };
+    TilePos {
+        x: at.x.saturating_add_signed(dx as i16),
+        y: at.y.saturating_add_signed(dy as i16),
+    }
+}
+
+impl Demo {
+    fn populate(&mut self, world: &mut World, map: &Map, now: f64) {
+        let t = |x, y| TilePos { x, y };
+        let mut id = FIRST_ID;
+        let mut join = |world: &mut World, name: &str, look: Look, pos: TilePos, seated: bool| {
+            id += 1;
+            let seat = if seated { map.seat_at(pos) } else { None };
+            if (seated && seat.is_none()) || (!seated && !map.is_walkable(pos)) {
+                web_sys::console::log_1(&format!("demo: no room for {name} at {pos:?}").into());
+                return None;
+            }
+            let player = PlayerView {
+                id: PlayerId(id),
+                name: name.to_string(),
+                look,
+                pos,
+                seat,
+            };
+            world.apply(ServerMsg::Joined { player }, now - 1000.0);
+            Some(PlayerId(id))
+        };
+        // Standing guests, each arriving with one step so it faces its way.
+        let standing = [
+            // (a) two on the same tile.
+            ("Bia", look(1, 3, 1, 0, NONE), t(15, 19), Facing::FrontRight),
+            (
+                "Caio",
+                look(0, 0, 6, 1, (true, false, false)),
+                t(15, 19),
+                Facing::FrontLeft,
+            ),
+            // (b) diagonal neighbours.
+            ("Duda", look(2, 1, 4, 3, NONE), t(23, 19), Facing::FrontLeft),
+            (
+                "Enzo",
+                look(0, 2, 2, 5, (false, true, true)),
+                t(24, 20),
+                Facing::BackLeft,
+            ),
+            // (c) a cluster near you.
+            (
+                "Gabi",
+                look(1, 4, 0, 6, (false, true, false)),
+                t(21, 20),
+                Facing::FrontLeft,
+            ),
+            (
+                "Hugo",
+                look(3, 5, 7, 2, (false, false, true)),
+                t(20, 21),
+                Facing::FrontRight,
+            ),
+            ("Iara", look(2, 0, 5, 4, NONE), t(21, 19), Facing::BackRight),
+            (
+                "João",
+                look(0, 1, 3, 7, (true, true, false)),
+                t(19, 21),
+                Facing::FrontRight,
+            ),
+            (
+                "Kai",
+                look(3, 0, 6, 1, (false, true, false)),
+                t(22, 21),
+                Facing::BackLeft,
+            ),
+        ];
+        for (name, l, at, facing) in standing {
+            let from = before(at, facing);
+            if let Some(pid) = join(world, name, l, from, false) {
+                world.apply(
+                    ServerMsg::Walk {
+                        id: pid,
+                        path: vec![at],
+                    },
+                    now - 1000.0,
+                );
+            }
+        }
+        // (d) seated, front and back.
+        let seated = [
+            ("Luna", look(1, 2, 2, 3, NONE), t(16, 22)),
+            ("Malu", look(2, 3, 5, 0, (false, true, false)), t(17, 23)),
+            ("Nara", look(0, 4, 1, 4, NONE), t(17, 16)),
+            ("Otto", look(3, 0, 7, 6, (false, false, true)), t(16, 17)),
+        ];
+        for (name, l, at) in seated {
+            join(world, name, l, at, true);
+        }
+        // A wave and a dance.
+        if let Some(pid) = join(world, "Pia", look(1, 1, 3, 2, NONE), t(23, 23), false) {
+            self.wavers.push(pid);
+        }
+        if let Some(pid) = join(
+            world,
+            "Rui",
+            look(0, 3, 4, 7, (true, false, false)),
+            t(19, 24),
+            false,
+        ) {
+            self.dancers.push(pid);
+        }
+        // Two walkers, one straight and one along a diagonal.
+        let walks = [
+            ("Sol", look(2, 2, 6, 5, NONE), t(25, 21), t(25, 25)),
+            (
+                "Téo",
+                look(0, 5, 0, 3, (false, true, true)),
+                t(17, 25),
+                t(20, 28),
+            ),
+        ];
+        for (name, l, a, b) in walks {
+            let (Some(there), Some(back)) = (
+                find_path(map, a, b, MAX_PATH),
+                find_path(map, b, a, MAX_PATH),
+            ) else {
+                continue;
+            };
+            if let Some(pid) = join(world, name, l, a, false) {
+                self.walkers.push(Walker {
+                    id: pid,
+                    there,
+                    back,
+                    next_ms: now,
+                    out: true,
+                });
+            }
+        }
+        self.next_wave_ms = now;
+        self.next_dance_ms = now;
+        self.tick(world, now);
+    }
+
+    fn tick(&mut self, world: &mut World, now: f64) {
+        for w in &mut self.walkers {
+            if now < w.next_ms {
+                continue;
+            }
+            let path = if w.out {
+                w.there.clone()
+            } else {
+                w.back.clone()
+            };
+            // A step takes 1 / TILES_PER_SEC seconds, straight or diagonal.
+            w.next_ms = now + path.len() as f64 * 1000.0 / crate::world::TILES_PER_SEC;
+            w.out = !w.out;
+            world.apply(ServerMsg::Walk { id: w.id, path }, now);
+        }
+        if now >= self.next_wave_ms {
+            self.next_wave_ms = now + sprite::WAVE_MS;
+            for &id in &self.wavers {
+                world.apply(
+                    ServerMsg::Gesture {
+                        id,
+                        gesture: Gesture::Wave,
+                    },
+                    now,
+                );
+            }
+        }
+        if now >= self.next_dance_ms {
+            self.next_dance_ms = now + sprite::DANCE_MS;
+            for &id in &self.dancers {
+                world.apply(
+                    ServerMsg::Gesture {
+                        id,
+                        gesture: Gesture::Dance,
+                    },
+                    now,
+                );
+            }
+        }
+    }
+}
+
+/// One cell of the sheet, in pixels at 1:1.
+const CELL: (i32, i32) = (48, 76);
+
+/// The sheet's columns: each walk frame, standing, standing with shut eyes,
+/// seated, the two hands of a wave, and the four beats of a dance.
+fn columns() -> Vec<(Pose, Arm, bool, i32)> {
+    let mut cols: Vec<(Pose, Arm, bool, i32)> = (0..sprite::WALK_FRAMES)
+        .map(|f| (Pose::Walk(f), Arm::Down, false, sprite::bob(Pose::Walk(f))))
+        .collect();
+    cols.push((Pose::Stand, Arm::Down, false, 0));
+    cols.push((Pose::Stand, Arm::Down, true, 0));
+    cols.push((Pose::Sit, Arm::Down, false, 0));
+    cols.push((Pose::Stand, sprite::wave_arm(0.0), false, 0));
+    cols.push((Pose::Stand, sprite::wave_arm(200.0), false, 0));
+    for beat in 0..4 {
+        let (pose, arm, _, _) = sprite::dance_frame(f64::from(beat) * 250.0 + 1.0);
+        cols.push((pose, arm, false, 0));
+    }
+    cols
+}
+
+/// The looks of the sheet's last rows: each hair style, cap, glasses,
+/// beard, and the range of skin tones.
+fn sheet_looks() -> Vec<Look> {
+    vec![
+        look(0, 1, 2, 0, NONE),
+        look(1, 3, 1, 1, NONE),
+        look(2, 0, 5, 2, NONE),
+        look(3, 0, 6, 3, NONE),
+        look(0, 2, 3, 4, (true, false, false)),
+        look(1, 4, 0, 5, (false, true, false)),
+        look(0, 5, 7, 6, (false, false, true)),
+        look(3, 1, 4, 7, (true, true, true)),
+        look(2, 2, 2, 1, (false, true, false)),
+        look(1, 0, 6, 0, (true, false, false)),
+        look(0, 0, 0, 2, NONE),
+        look(0, 0, 7, 2, NONE),
+    ]
+}
+
+/// Draws the sheet on `canvas`: one row per facing with every column of
+/// `columns`; two rows of looks (front-right and back-left); then three
+/// rows laid out like the reference `walk-frames.png` (short hair, long
+/// hair, a bun: the front-right walk and standing, then the back-right
+/// walk). All at 1:1, and the same again at 2× below.
+pub fn draw_sheet(
+    canvas: &HtmlCanvasElement,
+    ctx: &CanvasRenderingContext2d,
+    sprites: &mut SpriteCache,
+) {
+    let pal = *sprites.palette();
+    let _ = ctx.set_transform(1.0, 0.0, 0.0, 1.0, 0.0, 0.0);
+    ctx.set_image_smoothing_enabled(false);
+    ctx.set_fill_style_str(Rgba::hex(0x68a84e).css_hex().as_str());
+    ctx.fill_rect(0.0, 0.0, canvas.width().into(), canvas.height().into());
+    let facings = [
+        Facing::FrontRight,
+        Facing::FrontLeft,
+        Facing::BackRight,
+        Facing::BackLeft,
+    ];
+    let base = look(0, 1, 2, 0, NONE);
+    // Book ch. 8 (vectors): every cell to draw, as (column, row, key, bob,
+    // seated).
+    let mut cells: Vec<(i32, i32, SpriteKey, i32, bool)> = Vec::new();
+    for (row, &facing) in facings.iter().enumerate() {
+        for (col, &(pose, arm, blink, bob)) in columns().iter().enumerate() {
+            let key = SpriteKey::new(&base, facing, pose, arm, blink, &pal);
+            cells.push((col as i32, row as i32, key, bob, pose == Pose::Sit));
+        }
+    }
+    for (row, facing) in [Facing::FrontRight, Facing::BackLeft]
+        .into_iter()
+        .enumerate()
+    {
+        for (col, l) in sheet_looks().iter().enumerate() {
+            let key = SpriteKey::new(l, facing, Pose::Stand, Arm::Down, false, &pal);
+            cells.push((col as i32, 4 + row as i32, key, 0, false));
+        }
+    }
+    // The rows of `walk-frames.png`.
+    let reference = [
+        look(0, 1, 2, 0, NONE),
+        look(1, 3, 4, 4, NONE),
+        look(2, 0, 6, 3, NONE),
+    ];
+    for (row, l) in reference.iter().enumerate() {
+        let row = 6 + row as i32;
+        for col in 0..9 {
+            let (facing, pose) = match col {
+                0..=3 => (Facing::FrontRight, Pose::Walk(col as u8)),
+                4 => (Facing::FrontRight, Pose::Stand),
+                _ => (Facing::BackRight, Pose::Walk(col as u8 - 5)),
+            };
+            let key = SpriteKey::new(l, facing, pose, Arm::Down, false, &pal);
+            cells.push((col, row, key, sprite::bob(pose), false));
+        }
+    }
+    let rows = 9;
+    for scale in [1, 2] {
+        // Below the status panel of the HUD.
+        let top = if scale == 1 {
+            64
+        } else {
+            64 + rows * CELL.1 + 16
+        };
+        for &(col, row, key, bob, seated) in &cells {
+            let (x, y) = (8 + col * CELL.0 * scale, top + row * CELL.1 * scale);
+            // The ground point of the cell; a seated one sits on a seat
+            // 16 pixels high (a bench), with no seat drawn.
+            let ground = (x + CELL.0 * scale / 2, y + (CELL.1 - 6) * scale);
+            if !seated && scale == 1 {
+                sprite::draw_shadow(&mut FramePaint::new(ctx), ground, &pal);
+            }
+            let Some(picture) = sprites.get(key) else {
+                continue;
+            };
+            let anchor = if seated {
+                sprite::HIP_Y + 16
+            } else {
+                sprite::FOOT_Y
+            };
+            let (sw, sh) = (sprite::SPRITE_W * scale, sprite::SPRITE_H * scale);
+            let sx = ground.0 - sw / 2;
+            let sy = ground.1 - (anchor - bob) * scale;
+            let _ = ctx.draw_image_with_html_canvas_element_and_dw_and_dh(
+                picture,
+                sx.into(),
+                sy.into(),
+                sw.into(),
+                sh.into(),
+            );
+        }
+    }
+}

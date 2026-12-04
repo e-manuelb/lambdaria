@@ -466,8 +466,9 @@ mod tests {
         assert_eq!(session.status(), &ConnStatus::Connected { protocol: 1 });
     }
 
-    /// Seats and gestures (ADR 020) are not drawn yet: the session skips
-    /// them and stays connected.
+    /// Seats and gestures (ADR 020): the world can draw them (Task 8), but
+    /// the session skips them until their input arrives (Task 9), and stays
+    /// connected.
     #[test]
     fn seat_and_gesture_messages_are_skipped_for_now() {
         use lambdaria_shared::protocol::{Facing, Gesture, PlayerId, Seat, TilePos};

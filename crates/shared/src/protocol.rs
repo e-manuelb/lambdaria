@@ -87,7 +87,7 @@ impl<T> Envelope<T> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct PlayerId(pub u32);
 
-/// How a character looks, in the "A · Compact" style of spec section 11.
+/// How a character looks: the isometric characters of spec section 11.
 /// The numbers are indexes into palettes the client owns; the server picks
 /// them below the counts here.
 ///

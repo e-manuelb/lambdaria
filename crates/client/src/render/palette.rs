@@ -517,8 +517,8 @@ pub const LIFE: LifeColors = LifeColors {
     window_halo: Rgba::hex(0xffc870).alpha(22),
 };
 
-/// The colours of the "A · Compact" characters (spec 11, option A of
-/// `proporcoes-personagens.html`). A `Look` from the server picks one entry
+/// The colours of the isometric characters (spec 11, `iso-village.html`).
+/// A `Look` from the server picks one entry
 /// of each list by index; the lengths match the counts in
 /// `lambdaria_shared::protocol::Look` (a test checks it).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -530,19 +530,30 @@ pub struct CharacterPalette {
     pub shirts: [Rgba; 8],
     pub pants: Rgba,
     pub shoes: Rgba,
-    /// Dot eyes, and the frame of the glasses.
+    /// The light sole under each shoe.
+    pub sole: Rgba,
+    /// Dot eyes: the pupil and the lash line.
     pub eye: Rgba,
+    /// The white of the eyes.
+    pub eye_white: Rgba,
     /// The highlight in each eye.
     pub eye_glint: Rgba,
     /// Mixed into the skin for the blush on the cheeks.
     pub blush: Rgba,
+    /// Mixed into the skin for the small smile.
+    pub mouth: Rgba,
+    /// The frame of the glasses.
+    pub glasses: Rgba,
     /// The 1-pixel outline around the whole character.
     pub outline: Rgba,
     /// The soft shadow on the ground under the feet.
     pub ground_shadow: Rgba,
-    /// The backing behind a name, and the name itself.
+    /// The pill behind a name, your own name's pill, and the name itself.
     pub name_backing: Rgba,
+    pub name_you: Rgba,
     pub name_text: Rgba,
+    /// The thin line from a moved name to its player's head.
+    pub name_leader: Rgba,
 }
 
 pub const CHARACTERS: CharacterPalette = CharacterPalette {
@@ -574,15 +585,22 @@ pub const CHARACTERS: CharacterPalette = CharacterPalette {
         Rgba::hex(0xc8312a),
         Rgba::hex(0xf0ece0),
     ],
-    pants: Rgba::hex(0x2f3a56),
-    shoes: Rgba::hex(0x3e2a20),
+    pants: Rgba::hex(0x34426a),
+    shoes: Rgba::hex(0x4a3428),
+    sole: Rgba::hex(0xece6da),
     eye: Rgba::hex(0x231c22),
+    eye_white: Rgba::hex(0xfbf8f2),
     eye_glint: Rgba::WHITE,
     blush: Rgba::hex(0xe8606a),
+    mouth: Rgba::hex(0x7a2a30),
+    glasses: Rgba::hex(0x2a2430),
     outline: Rgba::hex(0x1d1a24),
     ground_shadow: Rgba::BLACK.alpha(64),
-    name_backing: Rgba::hex(0x0f0f19).alpha(184),
+    // The approved HUD reference: rgba(20, 16, 28, 0.78) and #d9534f.
+    name_backing: Rgba::hex(0x14101c).alpha(199),
+    name_you: Rgba::hex(0xd9534f),
     name_text: Rgba::WHITE,
+    name_leader: Rgba::WHITE.alpha(128),
 };
 
 impl Palette {

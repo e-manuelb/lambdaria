@@ -33,7 +33,7 @@ use super::palette::{CharacterPalette, Palette};
 use super::props::{self, Glow, Layer, Look};
 use super::solid::Pen;
 use super::sprite::{self, SpriteKey};
-use super::tiles::{self, TILE_PX};
+use super::tiles;
 
 // Book ch. 10 (implementing a trait on a foreign type): `Paint` is ours, so
 // we may implement it for the browser's 2D context even though that type
@@ -378,13 +378,15 @@ impl<K: Hash + Eq, V> Capped<K, V> {
 }
 
 /// The most character sprites kept at once. A full plaza (50 guests, each
-/// with its own look) walking in every direction uses 50 × 8 facings × 4
-/// frames = 1600, so a cap of 2048 is never hit in normal play; each sprite
-/// is a 32 × 32 canvas, about 4 KB, so the cache stays under 8 MB.
+/// with its own look) walking and standing in every facing, blinks
+/// included, uses about 50 × 30 = 1500 (see the test below), so a cap of
+/// 2048 is rarely hit; each sprite is a 40 × 66 canvas, about 10 KB, so the
+/// cache stays under 22 MB. When full it is emptied and refilled on demand.
 pub const SPRITE_CAP: usize = 2048;
 
-/// One 32 × 32 canvas per character look × facing × frame, drawn the first
-/// time it is asked for, at most `SPRITE_CAP` at once.
+/// One canvas per character look × facing × pose (walk frame, seated, a
+/// raised arm) × open or shut eyes, drawn the first time it is asked for,
+/// at most `SPRITE_CAP` at once.
 pub struct SpriteCache {
     palette: CharacterPalette,
     sprites: Capped<SpriteKey, HtmlCanvasElement>,
@@ -406,8 +408,8 @@ impl SpriteCache {
     pub fn get(&mut self, key: SpriteKey) -> Option<&HtmlCanvasElement> {
         let palette = &self.palette;
         self.sprites.get_or_make(key, || {
-            let side = TILE_PX as u32;
-            let (canvas, mut ctx) = offscreen(side, side)?;
+            let (w, h) = (sprite::SPRITE_W as u32, sprite::SPRITE_H as u32);
+            let (canvas, mut ctx) = offscreen(w, h)?;
             sprite::draw(&mut ctx, &key, palette);
             Some(canvas)
         })
@@ -451,11 +453,15 @@ impl LifeSprites {
 mod tests {
     use super::*;
 
-    /// Every sprite a full plaza can show fits under the cap at once.
+    /// Every sprite a full plaza shows while walking around fits under the
+    /// cap at once.
     #[test]
     fn sprite_cap_holds_a_full_plaza() {
-        // 50 guests a room (the server's capacity), 8 facings.
-        let full = 50 * 8 * usize::from(sprite::WALK_FRAMES);
+        // 50 guests a room (the server's capacity), 4 facings, each walk
+        // frame and standing, with eyes open; the two front facings also
+        // with eyes shut (the back has no eyes to shut).
+        let frames = usize::from(sprite::WALK_FRAMES) + 1;
+        let full = 50 * (4 * frames + 2 * frames);
         assert!(full <= SPRITE_CAP, "{full} sprites");
     }
 

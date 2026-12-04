@@ -7,11 +7,12 @@
 //! and `render/camera.rs` picks the part on screen. The floor and every
 //! static object are drawn once into offscreen canvases (`render/cache.rs`):
 //! a frame blits the floor, then the objects and players in view in depth
-//! order, redrawing only the animated objects. Until Tasks 8 and 10, the
-//! characters are the old top-down sprites standing on the projected tiles,
-//! and the layer of life still moves on the old top-down grid: its water,
-//! markers and cloud shadows are laid on the ground through a transform,
-//! its creatures stand upright (`Upright`).
+//! order, redrawing only the animated objects. The characters
+//! (`render/sprite.rs`) stand with their feet on the middle of their tile,
+//! or sit on their seat; their names go on a layer above everything
+//! (`render/names.rs`). Until Task 10, the layer of life still moves on the
+//! old top-down grid: its water, markers and cloud shadows are laid on the
+//! ground through a transform, its creatures stand upright (`Upright`).
 //!
 //! The layer of life (`render/life.rs`) always moves: birds, water and the
 //! night light. So a `requestAnimationFrame` loop runs as long as the tab is
@@ -47,36 +48,53 @@ use crate::render::life::night::{self, Lights};
 use crate::render::life::{self, Life, View};
 use crate::render::marker;
 use crate::render::minimap::{self, Minimap};
+use crate::render::names::{self, NameTag, PILL_H, PILL_RADIUS, Pill};
 use crate::render::paint::Paint;
 use crate::render::palette::Palette;
 use crate::render::props;
 use crate::render::solid::Pen;
-use crate::render::sprite::SpriteKey;
+use crate::render::sprite::{self, Pose, SpriteKey};
 use crate::render::tiles::TILE_PX;
 use crate::world::{Drawn, World};
 
 /// Names above the players, 12 CSS pixels: readable on a 360 pt phone.
 /// The names are drawn in CSS pixels (see `draw_names`), so the font is
 /// one fixed string, never built per frame.
-const NAME_FONT: &str = "600 12px system-ui, sans-serif";
-/// The font size in `NAME_FONT`, in CSS pixels.
-const NAME_FONT_PX: f64 = 12.0;
-/// Space between the name and the edge of its backing, in CSS pixels.
-const NAME_PAD_PX: f64 = 4.0;
-/// How far above the sprite's top the bottom of the name backing sits, in
-/// world pixels.
-const NAME_GAP_ART: i32 = 2;
+const NAME_FONT: &str = "600 12px system-ui, -apple-system, sans-serif";
 /// Where tile (0, 0)'s top corner is in the world. Any point works; the
 /// camera follows the player and clamps to the map wherever it is.
 const ORIGIN: Origin = Origin { x: 0, y: 0 };
-/// The old top-down sprite is `TILE_PX` square with the feet at its bottom.
-/// It is drawn with its feet this many pixels below the top corner of its
-/// tile's diamond: the middle of the diamond, a little lower so the feet
-/// sit on the tile, not on its far edge.
-const FEET_BELOW_CORNER: i32 = 20;
+/// A character's ground point, where its feet stand, is the middle of its
+/// tile's diamond: this many pixels below the diamond's top corner, as in
+/// the reference (`iso-village.html` draws the feet at the tile's centre).
+const GROUND_BELOW_CORNER: i32 = iso::TILE_H / 2;
+/// A seated character is drawn after the seat it sits on when it faces the
+/// viewer, and before it when it faces away, so the backrest is in front.
+/// They share a footprint, so only the tie key orders them.
+const SEATED_TIE: i32 = 64;
 /// The windows light up and the floor is redrawn once the night is this
 /// far in (see `Lights`).
 const LIT_FROM: f64 = 0.5;
+
+/// A player's ground point in the world: the middle of the diamond under
+/// `pos`, in whole world pixels. Whole pixels keep the sprite sharp while
+/// it walks, and match the camera, which rounds the same focus (see
+/// `Scene::draw`).
+fn ground_point(pos: (f64, f64)) -> (i32, i32) {
+    let (x, y) = iso::point_to_screen(ORIGIN, pos);
+    (x.round() as i32, y.round() as i32 + GROUND_BELOW_CORNER)
+}
+
+/// The world row of a player's sprite top, before the bob: the feet on the
+/// ground point, or the hips on the seat.
+fn sprite_top(player: &Drawn<'_>, ground_y: i32, map: &Map) -> i32 {
+    match player.seat {
+        Some(seat) if player.pose == Pose::Sit => {
+            ground_y - props::seat_height(map, seat.at) - sprite::HIP_Y
+        }
+        _ => ground_y - sprite::FOOT_Y,
+    }
+}
 
 /// A player as the depth sort sees it: its footprint and where its sprite
 /// goes in the world.
@@ -84,19 +102,20 @@ const LIT_FROM: f64 = 0.5;
 // lifetime) and adds the world position its sprite is drawn at.
 struct Standing<'a> {
     player: &'a Drawn<'a>,
-    /// The sprite's top-left corner, in whole world pixels.
+    /// The ground point under the player, in world pixels.
+    ground: (i32, i32),
+    /// The sprite's top-left corner, bob included, in world pixels.
     at: (i32, i32),
 }
 
 impl<'a> Standing<'a> {
-    fn new(player: &'a Drawn<'a>) -> Standing<'a> {
-        let (x, y) = iso::point_to_screen(ORIGIN, (player.pos.x, player.pos.y));
-        // Whole world pixels keep the sprite sharp while it walks, and match
-        // the camera, which rounds the same focus (see `Scene::draw`).
-        let (x, y) = (x.round() as i32, y.round() as i32);
+    fn new(player: &'a Drawn<'a>, map: &Map) -> Standing<'a> {
+        let ground = ground_point((player.pos.x, player.pos.y));
+        let top = sprite_top(player, ground.1, map) + player.bob;
         Standing {
             player,
-            at: (x - TILE_PX / 2, y + FEET_BELOW_CORNER - TILE_PX),
+            ground,
+            at: (ground.0 - sprite::SPRITE_W / 2, top),
         }
     }
 }
@@ -110,16 +129,26 @@ impl Drawable for Standing<'_> {
     }
 
     fn tie_key(&self) -> i32 {
-        // The feet's height on screen: the lower one is in front.
-        self.at.1
+        // The ground point's height on screen: the lower one is in front.
+        let seated = match self.player.seat {
+            Some(_) if self.player.facing.front() => SEATED_TIE,
+            Some(_) => -SEATED_TIE,
+            None => 0,
+        };
+        self.ground.1 + seated
     }
 
     fn bounds(&self) -> Rect {
+        // The whole sprite, raised arms and hops included (they are inside
+        // its picture and in `at`), and the shadow under the feet. The name
+        // is laid out on its own layer (`draw_names`), not culled here.
+        let shadow_bottom = self.ground.1 + 3;
+        let bottom = (self.at.1 + sprite::SPRITE_H).max(shadow_bottom);
         Rect {
             x: self.at.0,
             y: self.at.1,
-            w: TILE_PX,
-            h: TILE_PX,
+            w: sprite::SPRITE_W,
+            h: bottom - self.at.1,
         }
     }
 }
@@ -227,6 +256,12 @@ pub struct Scene {
     clock: Cell<Option<(f64, f64)>>,
     /// The hour forced by `?hour=H`, in debug builds only.
     forced_hour: Option<f64>,
+    /// The `?sheet` and `?demo` views, in debug builds only.
+    // `#[cfg(debug_assertions)]` is conditional compilation (not in the
+    // Book): in a release build this field, and every line marked the same
+    // way, is left out as if it were never written.
+    #[cfg(debug_assertions)]
+    debug: RefCell<crate::debug::Debug>,
 }
 
 /// The current time in milliseconds, on the same clock as the
@@ -315,6 +350,8 @@ impl Scene {
             life_sprites,
             clock: Cell::new(None),
             forced_hour: night::hour_override(&query),
+            #[cfg(debug_assertions)]
+            debug: RefCell::new(crate::debug::Debug::from_query(&query)),
             sprites: RefCell::new(SpriteCache::new(palette.character)),
             palette,
             art: RefCell::new(None),
@@ -452,8 +489,8 @@ impl Scene {
                     self.world.borrow_mut().predict(vec![to], at);
                 }
             }
-            KeyStep::Face(facing) => {
-                self.world.borrow_mut().face(facing, now);
+            KeyStep::Face(heading) => {
+                self.world.borrow_mut().face(heading.step(), now);
                 self.keys.borrow_mut().stall(heading, from);
             }
         }
@@ -469,10 +506,20 @@ impl Scene {
     /// Hands a room message from the server to the world and redraws. A
     /// `Welcome` may put you in another room, and so on another map.
     pub fn on_server_msg(self: &Rc<Self>, msg: ServerMsg) {
+        // In debug builds, `?demo` adds its guests after a `Welcome`.
+        #[cfg(debug_assertions)]
+        let welcome = matches!(msg, ServerMsg::Welcome { .. });
         if let ServerMsg::Welcome { room, .. } = &msg {
             self.enter(map_of(room.key));
         }
         self.world.borrow_mut().apply(msg, now_ms());
+        #[cfg(debug_assertions)]
+        if welcome && !self.in_room() {
+            let mut world = self.world.borrow_mut();
+            self.debug
+                .borrow_mut()
+                .on_welcome(&mut world, self.map.get(), now_ms());
+        }
         self.request_frame();
     }
 
@@ -505,6 +552,10 @@ impl Scene {
     fn frame(self: &Rc<Self>, now: f64) {
         self.frame_pending.set(false);
         self.step_keys(now);
+        #[cfg(debug_assertions)]
+        self.debug
+            .borrow_mut()
+            .tick(&mut self.world.borrow_mut(), now);
         self.world.borrow_mut().tick(now);
         self.draw(now);
         self.request_frame();
@@ -541,6 +592,13 @@ impl Scene {
             self.canvas.set_width(w);
             self.canvas.set_height(h);
         }
+        #[cfg(debug_assertions)]
+        if self.debug.borrow().sheet {
+            if let Some(ctx) = context(&self.canvas) {
+                crate::debug::draw_sheet(&self.canvas, &ctx, &mut self.sprites.borrow_mut());
+            }
+            return;
+        }
         let map = self.map.get();
         let world = self.world.borrow();
         // The camera looks at your feet: the same rounded point `Standing`
@@ -553,8 +611,8 @@ impl Scene {
             .map(|p| (p.x, p.y))
             .filter(|_| self.forced_map.is_none())
             .unwrap_or(fallback);
-        let (fx, fy) = iso::point_to_screen(ORIGIN, (fx, fy));
-        let focus = (fx.round(), fy.round() + f64::from(FEET_BELOW_CORNER));
+        let (fx, fy) = ground_point((fx, fy));
+        let focus = (f64::from(fx), f64::from(fy));
         let scale = pick_scale(dpr);
         let screen = (w as i32, h as i32);
         let map_size = (map.width(), map.height());
@@ -620,7 +678,7 @@ impl Scene {
             .placed
             .iter()
             .map(Item::Thing)
-            .chain(players.iter().map(|p| Item::Player(Standing::new(p))))
+            .chain(players.iter().map(|p| Item::Player(Standing::new(p, map))))
             .collect();
         let items = depth::cull(items, &cam.view());
         let order = depth::sort(&items);
@@ -643,7 +701,7 @@ impl Scene {
             set_world_transform(&ctx, &cam);
             self.draw_night(&ctx, art, &cam, lights, now);
         }
-        self.draw_names(&ctx, &items, &cam, dpr);
+        self.draw_names(&ctx, &players, &cam, dpr);
         ctx.set_global_alpha(1.0);
         self.draw_minimap(map, &world, now);
     }
@@ -711,13 +769,16 @@ impl Scene {
                 }
                 Some(Item::Player(st)) => {
                     let p = st.player;
-                    let key = SpriteKey::new(p.look, p.facing, p.frame, &pal);
-                    let Some(sprite) = sprites.get(key) else {
+                    ctx.set_global_alpha(p.alpha);
+                    if p.pose != Pose::Sit {
+                        sprite::draw_shadow(&mut FramePaint::new(ctx), st.ground, &pal);
+                    }
+                    let key = SpriteKey::new(p.look, p.facing, p.pose, p.arm, p.blink, &pal);
+                    let Some(picture) = sprites.get(key) else {
                         continue;
                     };
-                    ctx.set_global_alpha(p.alpha);
                     let (x, y) = st.at;
-                    let _ = ctx.draw_image_with_html_canvas_element(sprite, x.into(), y.into());
+                    let _ = ctx.draw_image_with_html_canvas_element(picture, x.into(), y.into());
                 }
                 None => {}
             }
@@ -824,52 +885,98 @@ impl Scene {
         ctx.set_global_alpha(1.0);
     }
 
-    /// The names, light text on a dark rounded backing, centred above each
-    /// player. Drawn in CSS pixels (scaled by the device pixel ratio), so
-    /// the text stays the same size at every scale.
+    /// The names: light text on a dark pill above each player (yours on a
+    /// red one), laid out by `names::layout` so that no pill covers another
+    /// or a head, with a thin leader from a moved pill to its head. Drawn in
+    /// CSS pixels (scaled by the device pixel ratio), so the text stays the
+    /// same size at every scale, after everything else.
     fn draw_names(
         &self,
         ctx: &CanvasRenderingContext2d,
-        items: &[Item<'_>],
+        players: &[Drawn<'_>],
         cam: &Camera,
         dpr: f64,
     ) {
         let pal = &self.palette.character;
+        let map = self.map.get();
         let _ = ctx.set_transform(dpr, 0.0, 0.0, dpr, 0.0, 0.0);
-        let box_h = NAME_FONT_PX + NAME_PAD_PX;
-        let pad = NAME_PAD_PX;
         ctx.set_font(NAME_FONT);
         ctx.set_text_align("center");
         ctx.set_text_baseline("middle");
         // World pixels to CSS pixels.
         let s = f64::from(cam.scale) / dpr;
-        let (backing, text) = (pal.name_backing.css_hex(), pal.name_text.css_hex());
-        // Book ch. 13 (iterators): `filter_map` keeps the players and
-        // drops the objects in one step.
-        let players = items.iter().filter_map(|item| match item {
-            Item::Player(st) => Some(st),
-            Item::Thing(_) => None,
-        });
-        for st in players {
-            let p = st.player;
-            let (x, y) = st.at;
-            let cx = f64::from(x + TILE_PX / 2 - cam.x) * s;
-            let bottom = f64::from(y - NAME_GAP_ART - cam.y) * s;
-            let text_w = ctx.measure_text(p.name).map_or(0.0, |m| m.width());
-            let box_w = text_w + 2.0 * pad;
-            ctx.set_global_alpha(p.alpha);
-            ctx.set_fill_style_str(backing.as_str());
+        let css = |v: i32| (f64::from(v) * s).round() as i32;
+        let (view_w, view_h) = (self.canvas.client_width(), self.canvas.client_height());
+        // Book ch. 8 (vectors) and ch. 13 (iterators): one tag per player
+        // whose head is on screen, with a margin; `filter_map` builds and
+        // filters in one pass. The hop of a dance is left out (`bob`), so
+        // names do not bounce.
+        let tags: Vec<(NameTag<'_>, f64)> = players
+            .iter()
+            .filter_map(|p| {
+                let (gx, gy) = ground_point((p.pos.x, p.pos.y));
+                let hair_top = sprite::hair_top(p.look);
+                let x = css(gx - cam.x);
+                let head_top = css(sprite_top(p, gy, map) + hair_top - cam.y);
+                let on_screen =
+                    (-30..=view_w + 30).contains(&x) && (-40..=view_h + 10).contains(&head_top);
+                let tag = NameTag {
+                    text: p.name,
+                    x,
+                    head_top,
+                    ground: css(gy - cam.y),
+                    tile: (p.pos.x.round() as i32, p.pos.y.round() as i32),
+                    you: p.you,
+                };
+                on_screen.then_some((tag, p.alpha))
+            })
+            .collect();
+        let list: Vec<NameTag<'_>> = tags.iter().map(|(t, _)| *t).collect();
+        let text_w = |i: usize, merged: usize| {
+            let text = label(&list[i], merged);
+            ctx.measure_text(&text).map_or(0.0, |m| m.width()).ceil() as i32
+        };
+        let pills = names::layout(&list, view_w, text_w);
+        let alpha = |pill: &Pill| tags.get(pill.owner).map_or(1.0, |t| t.1);
+        // The leaders first, under every pill.
+        ctx.set_fill_style_str(pal.name_leader.css_hex().as_str());
+        for pill in &pills {
+            ctx.set_global_alpha(alpha(pill));
+            for seg in &pill.leader {
+                ctx.fill_rect(seg.x.into(), seg.y.into(), seg.w.into(), seg.h.into());
+            }
+        }
+        let (backing, you, text) = (
+            pal.name_backing.css_hex(),
+            pal.name_you.css_hex(),
+            pal.name_text.css_hex(),
+        );
+        for pill in &pills {
+            let Some(tag) = list.get(pill.owner) else {
+                continue;
+            };
+            let r = pill.rect;
+            ctx.set_global_alpha(alpha(pill));
+            ctx.set_fill_style_str(if tag.you {
+                you.as_str()
+            } else {
+                backing.as_str()
+            });
             rounded_rect(
                 ctx,
-                cx - box_w / 2.0,
-                bottom - box_h,
-                box_w,
-                box_h,
-                box_h / 2.0,
+                r.x.into(),
+                r.y.into(),
+                r.w.into(),
+                PILL_H.into(),
+                PILL_RADIUS,
             );
             ctx.fill();
             ctx.set_fill_style_str(text.as_str());
-            let _ = ctx.fill_text(p.name, cx, bottom - box_h / 2.0);
+            let (cx, cy) = (
+                f64::from(r.x) + f64::from(r.w) / 2.0,
+                f64::from(r.y + PILL_H / 2 + 1),
+            );
+            let _ = ctx.fill_text(&label(tag, pill.merged), cx, cy);
         }
     }
 
@@ -958,6 +1065,18 @@ fn ground_view(cam: &Camera) -> View {
         y: v0,
         w: u1 - u0,
         h: v1 - v0,
+    }
+}
+
+/// The text of a name pill: the name, and " +N" when `merged` other names
+/// went into it.
+// Book ch. 8 (strings): `Cow` (clone on write) lends the name as it is in
+// the common case and only builds a new `String` for a merged pill.
+fn label<'a>(tag: &NameTag<'a>, merged: usize) -> std::borrow::Cow<'a, str> {
+    if merged == 0 {
+        std::borrow::Cow::Borrowed(tag.text)
+    } else {
+        std::borrow::Cow::Owned(format!("{} +{merged}", tag.text))
     }
 }
 
