@@ -1,0 +1,122 @@
+id = "llms-rag"
+atlas_id = "llms-rag"
+order = 1
+atlas_page = "modulos/ia/llms-rag.html"
+techniques = ["similarity-threshold", "context-window-budget", "agent-turn-limit"]
+
+[npc_look]
+skin = "#e8c4a0"
+hair = "#ff3fb0"
+shirt = "#e8f4f7"
+pants = "#2b3657"
+glasses = true
+glasses_color = "#22e0e8"
+hair_style = "long"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Temperatura.java"
+role = "example"
+lang = "java"
+command = "java Temperatura.java"
+
+[[chapters.files]]
+name = "incidente-transacao.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Rag.java"
+role = "example"
+lang = "java"
+command = "java Rag.java"
+
+[[chapters.files]]
+name = "incidente-politica.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "RecallK.java"
+role = "example"
+lang = "java"
+command = "java RecallK.java"
+
+[[chapters.files]]
+name = "incidente-embedding.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "LoopDeFerramentas.java"
+role = "example"
+lang = "java"
+command = "java LoopDeFerramentas.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "Triagem.java"
+role = "example"
+lang = "java"
+command = "java -cp \"libs/*\" Triagem.java"
+deps = ["org.springframework.ai:spring-ai-model:1.1.8", "org.springframework.ai:spring-ai-commons:1.1.8", "com.github.victools:jsonschema-generator:4.38.0", "com.github.victools:jsonschema-module-jackson:4.38.0", "com.fasterxml.jackson.core:jackson-databind:2.21.4", "com.fasterxml.jackson.core:jackson-core:2.21.4", "com.fasterxml.jackson.core:jackson-annotations:2.21", "org.springframework:spring-core:6.2.19", "org.springframework:spring-jcl:6.2.19", "org.slf4j:slf4j-api:2.0.17", "com.fasterxml:classmate:1.7.0"]
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "incidente-filtro.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "incidente-threadlocal.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-2"
+
+[[chapters.files]]
+name = "mcp.md"
+role = "idea"
+lang = "md"

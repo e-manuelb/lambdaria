@@ -1,0 +1,95 @@
+id = "spring-http-clients"
+atlas_id = "spring-http-clients"
+order = 13
+atlas_page = "modulos/spring-integracao/spring-http-clients.html"
+techniques = ["pool-wait-timeout", "uri-template", "upgrade-migrator"]
+topic = "backend"
+
+[npc_look]
+skin = "#c98d62"
+hair = "#3a2418"
+shirt = "#3a6aa8"
+pants = "#2a2a35"
+hat = "#3a6aa8"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "TemplateDaUri.java"
+role = "example"
+lang = "java"
+command = "java -cp \"libs/*\" TemplateDaUri.java"
+deps = ["org.springframework:spring-web:6.2.12", "org.springframework:spring-core:6.2.12", "org.springframework:spring-jcl:6.2.12", "org.springframework:spring-beans:6.2.12", "io.micrometer:micrometer-observation:1.15.5", "io.micrometer:micrometer-commons:1.15.5"]
+
+[[chapters.files]]
+name = "incidente-trace.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-pool.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters.files]]
+name = "TimeoutDeLeitura.java"
+role = "example"
+lang = "java"
+command = "java TimeoutDeLeitura.java"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "CobrancaDupla.java"
+role = "example"
+lang = "java"
+command = "java CobrancaDupla.java"
+
+[[chapters]]
+index = 4
+extra = true
+
+[[chapters.files]]
+name = "incidente-virtuais.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "FreteTimeoutTest.java"
+role = "trap"
+lang = "java"
+slot = "c4-trap-1"

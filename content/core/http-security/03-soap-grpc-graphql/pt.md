@@ -1,0 +1,390 @@
++++
+title = "SOAP, gRPC e GraphQL"
+npc = "Embaixador Fulgêncio"
+hello = [
+  "Saudações. Falo três línguas de corte, e cada reino exige a sua.",
+  "Ao banco, carta em XML com selo. Aos vizinhos, código curto. Ao povo, pergunta livre.",
+]
+after = "Diplomacia é saber qual língua cada reino fala, e o que ela custa."
+
+[techniques.field-number-contract]
+name = "Número de campo é o contrato"
+desc = "No .proto, nunca mude nem reaproveite o número de um campo; ao remover, marque-o como reserved."
+
+[techniques.always-deadline]
+name = "Deadline em toda chamada"
+desc = "Chamada gRPC sem withDeadlineAfter espera para sempre e prende as threads de quem chamou."
+
+[techniques.query-cost-limit]
+name = "Limite de profundidade e custo"
+desc = "GraphQL público analisa a consulta antes de executar e recusa a que é funda ou cara demais."
++++
+
+# Quem desenha a resposta
+
+- REST devolve recursos fixos: campos à toa e outra rodada pelos ligados.
+- SOAP e gRPC: operação sob medida. GraphQL: o cliente pergunta.
+- REST público, gRPC entre serviços, GraphQL como BFF, SOAP só se o parceiro exige.
+
+## ideia.md
+
+```md
+# Quem desenha a resposta
+- Tela "detalhe do pedido": **REST** (Representational State Transfer, Transferência de Estado Representacional) devolve cada recurso inteiro, com campos à toa (**over-fetching**).
+- O pedido traz só ids: mais uma rodada (**under-fetching**), e cada uma custa um RTT (Round-Trip Time, Tempo de Ida e Volta).
+- **RPC** (Remote Procedure Call, Chamada de Procedimento Remoto): uma operação devolve tudo de uma vez.
+- **SOAP** (Simple Object Access Protocol, Protocolo Simples de Acesso a Objetos) faz RPC em XML (Extensible Markup Language, Linguagem de Marcação Extensível). O contrato é o WSDL (Web Services Description Language, Linguagem de Descrição de Serviços Web).
+- **gRPC** (gRPC Remote Procedure Calls, Chamadas de Procedimento Remoto gRPC) faz RPC em binário. O contrato é um arquivo `.proto`.
+- **GraphQL**: o cliente escolhe os campos; resposta em JSON (JavaScript Object Notation, Notação de Objetos JavaScript).
+Tudo sobre HTTP (Hypertext Transfer Protocol, Protocolo de Transferência de Hipertexto). Muda quem desenha a resposta da API (Application Programming Interface, Interface de Programação de Aplicações).
+```
+
+```notes
+5 = "Vive onde contrato formal pesa mais: bancos, seguradoras, governo. É legado que se integra, não escolha para começar do zero."
+6 = "Brilha entre serviços: mensagem pequena, contrato gerado nos dois lados, streaming. O navegador precisa de proxy; binário é ruim de depurar."
+7 = "No laboratório da página, desmarcar campos encolhe o GraphQL, não o REST."
+```
+
+```panel
+kind = "bars"
+title = "Bytes da mesma tela"
+caption = "Saída do programa da página. O cap. 2 mostra por que o gRPC cabe em 53."
+unit = "bytes"
+items = [
+  { label = "REST (4 requisições, 2 rodadas)", value = 506.0, color = "num" },
+  { label = "GraphQL", value = 198.0, color = "fn" },
+  { label = "SOAP", value = 568.0, color = "erro" },
+  { label = "gRPC", value = 53.0, color = "ok" },
+]
+```
+
+## Rodadas.java
+
+```java
+public class Rodadas {
+    static final int CELULAR = 100; // ms
+    static final int INTERNO = 1; // datacenter
+
+    // cada rodada espera um RTT inteiro
+    static int esperas(int rodadas, int rtt) {
+        return rodadas * rtt;
+    }
+
+    public static void main(String[] args) {
+        // GET /pedidos/1001, depois cliente
+        // e produtos em paralelo
+        int rest = esperas(2, CELULAR);
+
+        // 1 POST /graphql; lá dentro, pedido,
+        // itens e produtos, um depois do outro
+        int bff = esperas(1, CELULAR)
+            + esperas(3, INTERNO);
+
+        System.out.println("REST pelo celular: "
+            + rest + " ms");
+        System.out.println("GraphQL/BFF: "
+            + bff + " ms");
+    }
+}
+```
+
+```output
+REST pelo celular: 200 ms
+GraphQL/BFF: 103 ms
+```
+
+```notes
+2 = "Valor ilustrativo, o mesmo da página. É a conta do porto: latência = RTT × esperas."
+13 = "A 2ª rodada espera a 1ª: os ids do cliente e dos produtos vêm nela."
+17 = "O **BFF** (Backend for Frontend, Backend para o Front-end) não elimina as buscas: leva-as para perto dos dados."
+```
+
+## incidente-wsdl.txt
+
+{{quiz:c1-incident-1}}
+
+# No gRPC, o número é o contrato
+
+- O contrato é o .proto; o protoc gera o stub do cliente e a base do servidor.
+- Na rede só viaja o número do campo: tag = (número << 3) | tipo de fio, e inteiros em varint, 7 bits por byte.
+- Campo novo ganha número novo; nunca mudo número nem tipo; o removido vira reserved.
+
+## ideia.md
+
+```md
+# O nome não viaja, só o número
+- O contrato é um `.proto`: serviços, métodos e mensagens. O `protoc` gera o **stub** do cliente e a base do servidor.
+- Cada campo vai como **tag** + valor. Tag = `(número << 3) | tipo de fio`.
+- Inteiros vão em **varint**: 7 bits por byte. 150 vira `08 96 01`; 1001 cabe em 2 bytes.
+- Cada chamada é um stream do HTTP/2, com 5 bytes na frente: 1 de "comprimida?" e 4 de tamanho.
+- O navegador não fala gRPC direto: precisa de **gRPC-Web** e de um proxy.
+```
+
+```notes
+3 = "O tipo de fio diz o tamanho do valor. Assim, quem lê salta um campo cujo número não conhece."
+5 = "Muitas chamadas correm juntas numa conexão só: é a multiplexação do HTTP/2, ensinada no porto."
+```
+
+```panel
+kind = "table"
+title = "Os bytes da resposta"
+caption = "Só quem tem o `.proto` sabe que o campo 1 é id. A resposta inteira: 48 bytes + 5 de moldura."
+header = ["Bytes", "Quer dizer"]
+rows = [
+  ["`08 e9 07`", "campo 1, varint: 1001"],
+  ["`12 04 50 41 47 4f`", "campo 2, tamanho 4: \"PAGO\""],
+  ["`18 fa 74`", "campo 3, varint: 14970"],
+]
+```
+
+## Protobuf.java
+
+```java
+import java.io.ByteArrayOutputStream;
+import java.util.HexFormat;
+
+public class Protobuf {
+    // 7 bits por byte; o bit 8 diz "tem mais"
+    static void varint(ByteArrayOutputStream out,
+                       long v) {
+        while ((v & ~0x7FL) != 0) {
+            out.write((int) ((v & 0x7F) | 0x80));
+            v >>>= 7;
+        }
+        out.write((int) v);
+    }
+
+    public static void main(String[] args) {
+        var pb = new ByteArrayOutputStream();
+        varint(pb, (1 << 3) | 0); // campo 1, varint
+        varint(pb, 150);
+        var hex = HexFormat.ofDelimiter(" ");
+        System.out.println("campo 1 = 150: "
+            + hex.formatHex(pb.toByteArray()));
+
+        var id = new ByteArrayOutputStream();
+        varint(id, 1001);
+        System.out.println("varint de 1001: "
+            + hex.formatHex(id.toByteArray()));
+
+        String json = "{\"id\":150}";
+        System.out.println("protobuf: " + pb.size()
+            + " bytes, JSON: " + json.length()
+            + " bytes");
+        // o nome "id" não viaja, só o número 1
+    }
+}
+```
+
+```output
+campo 1 = 150: 08 96 01
+varint de 1001: e9 07
+protobuf: 3 bytes, JSON: 10 bytes
+```
+
+```notes
+9 = "Guarda os 7 bits de baixo e liga o bit 8: \"tem mais byte\". O último byte sai sem ele."
+17 = "Número do campo deslocado 3 bits, mais o tipo de fio: 0 é varint, 2 é tamanho + bytes."
+```
+
+## armadilha.proto
+
+{{quiz:c2-trap-1}}
+
+# gRPC em produção: prazo e balanceamento
+
+- Sem deadline a chamada gRPC espera para sempre: withDeadlineAfter em toda chamada, menor que o prazo de quem chamou.
+- O código diz se repito: UNAVAILABLE sim, DEADLINE_EXCEEDED só se idempotente, NOT_FOUND nunca.
+- O canal usa uma conexão HTTP/2 longa, e o Service L4 balanceia conexões: balanceio por chamada, com round_robin e headless service ou proxy L7.
+- Com DNS puro, maxConnectionAge no servidor faz os pods novos receberem tráfego.
+
+## ideia.md
+
+```md
+# Um canal, muitas chamadas
+- O `ManagedChannel` mantém uma conexão HTTP/2 longa e multiplexa tudo nela. Um por destino, reaproveitado, como o HttpClient.
+- **Deadline** em toda chamada: o prazo viaja com ela, e o servidor sabe quanto ainda resta.
+- Sem deadline não há limite: um parceiro travado prende as threads de quem chamou.
+- Toda chamada termina com um **código de status**. É ele, não o texto, que diz se vale tentar de novo.
+```
+
+```panel
+kind = "table"
+title = "Vale tentar de novo?"
+caption = "Backoff com jitter fica com o mestre do HTTP e REST."
+header = ["Código", "Repetir?"]
+rows = [
+  ["`UNAVAILABLE`", "sim: em geral nem chegou; em pagamento, só com chave de idempotência"],
+  ["`DEADLINE_EXCEEDED`", "só se idempotente: o servidor pode ter executado"],
+  ["`NOT_FOUND`, `INVALID_ARGUMENT`", "nunca: a resposta não muda"],
+]
+```
+
+## armadilha.java
+
+{{quiz:c3-trap-1}}
+
+## incidente-pod.log
+
+{{quiz:c3-incident-1}}
+
+# GraphQL: o custo muda de lado
+
+- Esquema tipado, o cliente pede só os campos, um resolver por campo: bom para BFF.
+- Resolver por campo gera N+1: 50 pedidos viram 201 SELECTs. A correção é o DataLoader, o @BatchMapping do Spring.
+- No servidor ficam: cache HTTP difícil, erro com 200, limite de custo, autorização por campo.
+
+## ideia.md
+
+```md
+# O cliente pergunta, o servidor paga
+- O servidor publica um **esquema** tipado. O cliente manda, quase sempre num `POST /graphql`, só os campos que quer.
+- O servidor chama um **resolver** por campo. Uma rodada, só o pedido: por isso brilha como BFF.
+- **N+1**: cada resolver busca sozinho. O **DataLoader** junta as buscas num lote.
+- **Cache HTTP** quase some: tudo é POST no mesmo endereço.
+- Erro pode vir com status 200 e um array `errors`.
+- O cliente escreve a consulta: limite profundidade e custo **antes** de executar, e autorize por campo, não por endpoint.
+```
+
+```notes
+4 = "No Spring for GraphQL, o lote é o @BatchMapping: um método recebe todos os pais juntos."
+6 = "A spec GraphQL over HTTP pede 4xx só quando a consulta nem executa."
+7 = "O graphql-java traz a MaxQueryDepthInstrumentation e a MaxQueryComplexityInstrumentation; o Spring Boot aplica todo bean Instrumentation."
+```
+
+```panel
+kind = "flow"
+title = "Uma consulta, muitos resolvers"
+caption = "Se cada resolver for ao banco: 1 + 50 + 50 + 100 = 201 buscas."
+steps = [
+  "Query.pedidosRecentes",
+  "Pedido.cliente",
+  "Pedido.itens",
+  "Item.produto",
+]
+```
+
+## incidente-201.log
+
+{{quiz:c4-incident-1}}
+
+## Resolvers.java
+
+```java
+import static java.util.stream.Collectors.toSet;
+
+import java.util.*;
+
+public class Resolvers {
+    record Pedido(int id, int clienteId) {}
+    record Item(int pedidoId, int produtoId) {}
+
+    // repositório falso: cada chamada, 1 SELECT
+    static int selects;
+    static <T> T select(T linhas) {
+        selects++;
+        return linhas;
+    }
+
+    static List<Pedido> recentes() {
+        var l = new ArrayList<Pedido>();
+        for (int i = 1; i <= 50; i++)
+            l.add(new Pedido(i, i % 7));
+        return select(l);
+    }
+
+    static List<Item> itens(Collection<Integer> ps) {
+        var l = new ArrayList<Item>();
+        for (int p : ps) {
+            l.add(new Item(p, 1));
+            l.add(new Item(p, 2));
+        }
+        return select(l);
+    }
+
+    static Map<Integer, String> porId(
+            Collection<Integer> ids, String tabela) {
+        var m = new HashMap<Integer, String>();
+        for (int id : ids) m.put(id, tabela + id);
+        return select(m);
+    }
+
+    public static void main(String[] args) {
+        // um resolver por objeto: busca sozinho
+        for (var p : recentes()) {
+            porId(List.of(p.clienteId()), "cliente");
+            for (var i : itens(List.of(p.id())))
+                porId(List.of(i.produtoId()), "prod");
+        }
+        System.out.println("campo a campo: "
+            + selects + " SELECTs");
+
+        // um resolver por campo: a lista inteira
+        selects = 0;
+        var ps = recentes();
+        var clientes = porId(ps.stream()
+            .map(Pedido::clienteId).collect(toSet()),
+            "cliente");
+        var its = itens(ps.stream()
+            .map(Pedido::id).toList());
+        var prods = porId(its.stream()
+            .map(Item::produtoId).collect(toSet()),
+            "prod");
+        System.out.println("por lote: " + selects
+            + " SELECTs (" + clientes.size()
+            + " clientes, " + prods.size()
+            + " produtos)");
+    }
+}
+```
+
+```output
+campo a campo: 201 SELECTs
+por lote: 4 SELECTs (7 clientes, 2 produtos)
+```
+
+```notes
+42 = "É o @SchemaMapping comum: roda uma vez por pedido. 50 pedidos, 50 buscas de cliente."
+52 = "É o @BatchMapping: `Map<Pedido, Cliente> cliente(List<Pedido> lote)`, chamado uma vez com todos os pedidos."
+53 = "No Spring o mapa sai de um toMap, que não aceita null: deixe de fora o pedido sem cliente."
+```
+
+# Mais fundo: o que o entrevistador cava
+
+- Acima de 4 MB o receptor gRPC recusa com RESOURCE_EXHAUSTED: pagino ou faço streaming em pedaços, respeitando isReady.
+- Keepalive no cliente pede permitKeepAliveTime no servidor, senão vem GOAWAY too_many_pings.
+- Erro de negócio com dados vai num google.rpc.Status com detalhes tipados; hedging, só em idempotente.
+- GraphQL público: custo por pontos e trusted documents; APQ não protege; campo sai com @deprecated e medição.
+
+## incidente-grande.log
+
+{{quiz:c5-incident-1}}
+
+## graphql-publico.md
+
+```md
+# GraphQL público: uma requisição derruba o banco
+- O cliente aninha fundo, pede listas enormes, repete um campo caro com **aliases** ou manda várias operações num POST.
+- Rate limit por requisição vê uma só. Cobre **pontos de custo** por cliente, pesando listas por `first` ou `limit`, como a API do GitHub.
+- No seu app: **trusted documents** (persisted queries) registrados no build. O cliente manda só o hash, por GET, que a CDN cacheia.
+- **APQ** (Automatic Persisted Queries, Consultas Persistidas Automáticas) registra no 1º uso: poupa banda, não protege.
+- Esquema que não é público: `spring.graphql.schema.introspection.enabled=false`.
+- Sem /v2: marque o campo com `@deprecated`, meça quem ainda pede e só então remova.
+```
+
+```panel
+kind = "table"
+title = "Defesa: protege?"
+header = ["Defesa", "Protege?"]
+rows = [
+  ["rate limit por requisição", "não"],
+  ["timeout", "não: o banco já recebeu"],
+  ["`MaxQueryComplexityInstrumentation`", "sim"],
+  ["trusted documents", "sim"],
+  ["APQ", "não"],
+]
+```
+
+## incidente-ping.log
+
+{{quiz:c5-incident-2}}

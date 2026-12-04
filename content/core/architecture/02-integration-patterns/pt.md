@@ -1,0 +1,480 @@
++++
+title = "Padrões de integração"
+npc = "Pescadora Benvinda"
+hello = [
+  "Chegou a rede! Cada peixe vai para o seu cesto, com a etiqueta do barco.",
+  "Separar é fácil. Juntar a encomenda inteira de volta é que dá trabalho.",
+]
+after = "Cesto para o que não tem dono, prazo para a encomenda e etiqueta em tudo."
+
+[techniques.default-route]
+name = "Rota padrão no roteador"
+desc = "O roteador por conteúdo sempre tem um canal padrão de inválidas: tipo que ninguém previu não some nem trava o fluxo."
+
+[techniques.group-timeout]
+name = "Timeout do grupo"
+desc = "O agregador não espera para sempre: vencido o prazo, solta o resultado parcial para um fluxo de exceção."
+
+[techniques.canonical-model]
+name = "Modelo canônico"
+desc = "Cada sistema traduz só de e para um formato comum: N tradutores em vez de até N × (N − 1)."
++++
+
+# Separar e rotear sem perder ninguém
+
+- Integrar por mensagem é publicar cabeçalhos mais corpo num canal: desacopla no tempo (B pode estar fora) e no endereço (A não sabe quem é B).
+- Ponto a ponto entrega cada mensagem a um consumidor só; publish-subscribe entrega uma cópia a cada assinante.
+- O splitter quebra o pedido e carimba correlationId, sequenceNumber e sequenceSize.
+- O roteador por conteúdo escolhe o canal e sempre tem um canal padrão de inválidas.
+
+## ideia.md
+
+```md
+# Separar e rotear
+- Integrar por mensagem: A publica **cabeçalhos + corpo** num **canal**, e B lê de lá. A não chama B.
+- O canal desacopla no **tempo** (B pode estar fora do ar) e no **endereço** (A não sabe quem é B).
+- **Ponto a ponto**: cada mensagem vai a um consumidor só, como fila de trabalho. **Publish-subscribe**: cada assinante recebe sua cópia.
+- **Pipes and filters**: cada etapa faz uma coisa e passa adiante por um canal. Quem não fala mensagens entra por um **adaptador de canal**.
+- São os **EIP** (Enterprise Integration Patterns, Padrões de Integração Empresarial). "Põe um roteador aqui e um agregador ali" já explica o desenho.
+```
+
+```notes
+4 = "No Kafka, ponto a ponto é um consumer group lendo o tópico; publish-subscribe, um consumer group por assinante. No RabbitMQ: fila com consumidores competindo x exchange fanout."
+```
+
+```panel
+kind = "flow"
+title = "Pipes and filters"
+caption = "Cada caixa é um filtro; cada seta é um canal. Dá para trocar um filtro sem mexer nos outros."
+steps = [
+  "Adaptador",
+  "Tradutor",
+  "Enriquecedor",
+  "Roteador",
+]
+```
+
+## Separar.java
+
+```java
+import java.util.*;
+import java.util.function.Consumer;
+
+public class Separar {
+    record Item(String tipo, String nome) {}
+    record Mensagem(Map<String, Object> h,
+                    Item corpo) {}
+
+    // splitter: uma mensagem por item
+    static List<Mensagem> splitter(String id,
+            List<Item> itens) {
+        var saida = new ArrayList<Mensagem>();
+        for (int i = 0; i < itens.size(); i++)
+            saida.add(new Mensagem(Map.of(
+                "correlationId", id,
+                "sequenceNumber", i + 1,
+                "sequenceSize", itens.size()),
+                itens.get(i)));
+        return saida;
+    }
+
+    static List<Mensagem> invalidas =
+        new ArrayList<>();
+    static Map<String, Consumer<Mensagem>> rotas =
+        Map.of("fisico", canal("cd"),
+               "digital", canal("licencas"),
+               "servico", canal("agenda"));
+
+    // roteador por conteúdo: lê o tipo do item
+    static void roteador(Mensagem m) {
+        rotas.getOrDefault(m.corpo().tipo(),
+            invalidas::add).accept(m);
+    }
+
+    public static void main(String[] a) {
+        var p1 = splitter("P1", List.of(
+            new Item("fisico", "Notebook"),
+            new Item("digital", "Antivírus"),
+            new Item("servico", "Instalação")));
+        var p3 = splitter("P3", List.of(
+            new Item("digital", "E-book"),
+            new Item("vale-presente",
+                     "Cartão R$ 50")));
+        p1.forEach(Separar::roteador);
+        p3.forEach(Separar::roteador);
+        invalidas.forEach(m ->
+            mostrar(m, "invalidas"));
+    }
+
+    static Consumer<Mensagem> canal(String nome) {
+        return m -> mostrar(m, nome);
+    }
+
+    static void mostrar(Mensagem m, String c) {
+        System.out.println(m.h().get("correlationId")
+            + " " + m.h().get("sequenceNumber")
+            + "/" + m.h().get("sequenceSize")
+            + " " + m.corpo().nome() + " -> " + c);
+    }
+}
+```
+
+```output
+P1 1/3 Notebook -> cd
+P1 2/3 Antivírus -> licencas
+P1 3/3 Instalação -> agenda
+P3 1/2 E-book -> licencas
+P3 2/2 Cartão R$ 50 -> invalidas
+```
+
+```notes
+17 = "O agregador só consegue juntar porque o splitter disse de onde veio e quantas partes esperar."
+31 = "Tipo que ninguém previu cai em inválidas, com alerta. O vale-presente não some nem trava o resto do pedido."
+```
+
+## armadilha.java
+
+{{quiz:c1-trap-1}}
+
+# Juntar: o agregador é a peça com estado
+
+- O agregador responde três perguntas: correlação, condição de término e timeout.
+- O broker entrega pelo menos uma vez, então o grupo fecha pelo conjunto de ids de item, não por um contador.
+- Vencido o timeout do grupo, solto o parcial para um fluxo de exceção; nunca espero para sempre.
+- Estado em memória não escala: com várias instâncias, store compartilhado ou o id do pedido como chave das respostas.
+
+## ideia.md
+
+```md
+# Juntar: o agregador guarda estado
+Na expedição, o pacote só fecha com os itens da etiqueta. Meia hora faltando um, separa e avisa.
+- **Correlação**: de que pedido é esta resposta?
+- **Término**: quando o grupo está completo?
+- **Timeout**: o que faço se ele nunca completar?
+- **Duplicata**: e se a mesma resposta chegar duas vezes? O broker entrega pelo menos uma vez.
+É a peça mais difícil do fluxo porque é a única que guarda estado.
+```
+
+```notes
+5 = "Resposta depois do timeout abre um grupo novo; com expireGroupsUponTimeout(false), vai ao discard channel, que precisa levar a algum lugar útil."
+```
+
+```panel
+kind = "table"
+title = "As quatro perguntas no Spring Integration"
+caption = "O grupo fica, por padrão, num `SimpleMessageStore` em memória."
+header = ["Pergunta", "Onde mora"]
+rows = [
+  ["correlação", "`correlationId`, que o splitter já preenche"],
+  ["término", "`releaseStrategy`; o padrão, `SimpleSequenceSizeReleaseStrategy`, só conta"],
+  ["timeout", "`groupTimeout` + `sendPartialResultOnExpiry(true)`"],
+  ["duplicata", "`SequenceSizeReleaseStrategy` descarta `sequenceNumber` repetido"],
+]
+```
+
+## Agregador.java
+
+```java
+import java.util.*;
+
+public class Agregador {
+    record Resposta(String pedido, String itemId,
+                    int total, String corpo) {}
+
+    static class Grupo {
+        Set<String> itens = new HashSet<>();
+        List<String> corpos = new ArrayList<>();
+        int total;
+    }
+
+    static Map<String, Grupo> grupos =
+        new LinkedHashMap<>();
+    static boolean porConjunto;
+
+    static void receber(Resposta r) {
+        var g = grupos.computeIfAbsent(r.pedido(),
+            k -> new Grupo());
+        g.total = r.total();
+        if (porConjunto && !g.itens.add(r.itemId())) {
+            log("duplicada " + r.itemId()
+                + " ignorada");
+            return;
+        }
+        g.corpos.add(r.corpo());
+        int n = porConjunto ? g.itens.size()
+                            : g.corpos.size();
+        if (n == g.total) {
+            log(r.pedido() + " COMPLETO -> "
+                + g.corpos);
+            grupos.remove(r.pedido());
+        }
+    }
+
+    // venceu o timeout do grupo: solta o parcial
+    static void expirarGrupos() {
+        grupos.forEach((p, g) -> log(p
+            + " PARCIAL por timeout ("
+            + g.corpos.size() + " de " + g.total
+            + ") -> " + g.corpos));
+        grupos.clear();
+    }
+
+    public static void main(String[] a) {
+        // P2 = Cadeira + Mesa. A Mesa segue no cd;
+        // o broker entrega a Cadeira duas vezes.
+        var cadeira = new Resposta("P2", "P2-1", 2,
+            "cd:Cadeira");
+        for (boolean c : List.of(false, true)) {
+            porConjunto = c;
+            receber(cadeira);
+            receber(cadeira);
+            expirarGrupos();
+        }
+    }
+
+    static void log(String s) {
+        System.out.println((porConjunto
+            ? "conjunto: " : "contador: ") + s);
+    }
+}
+```
+
+```output
+contador: P2 COMPLETO -> [cd:Cadeira, cd:Cadeira]
+conjunto: duplicada P2-1 ignorada
+conjunto: P2 PARCIAL por timeout (1 de 2) -> [cd:Cadeira]
+```
+
+```notes
+18 = "Este mapa só agrupa o que este processo recebe. No Kafka, a mesma chave vai sempre à mesma partição, lida por um só consumidor do grupo."
+21 = "`add` devolve false se o id já estava: a reentrega não conta duas vezes."
+27 = "Contar não distingue duas respostas da mesma resposta duas vezes: duas cadeiras, nenhuma mesa."
+37 = "Aqui, à mão; no Spring Integration, é o `groupTimeout`."
+```
+
+## incidente-replicas.log
+
+{{quiz:c2-incident-1}}
+
+# Traduzir na fronteira
+
+- O tradutor converte o formato de um sistema para o do outro; o enriquecedor completa a mensagem com outra fonte; o wire tap copia para auditoria sem mexer no fluxo.
+- Par a par, N sistemas pedem até N × (N − 1) tradutores; com um modelo canônico, N.
+- O risco do canônico é virar o modelo da empresa inteira: mantenho pequeno, versionado, com dono no domínio, e uso camada anticorrupção no legado.
+- Com o legado atrás de adaptador e tradutor, trocar o ERP muda só essas duas peças.
+
+## ideia.md
+
+```md
+# Traduzir na fronteira
+Cinco escritórios: um intérprete por par de idiomas (10) ou tudo em inglês (5 tradutores). O 6º país custa mais 5, ou mais 1.
+- **Tradutor**: converte o formato de um sistema para o do outro.
+- **Enriquecedor**: completa a mensagem consultando outra fonte.
+- **Modelo canônico**: um formato comum; cada sistema traduz só de e para ele.
+- **Camada anticorrupção**: o tradutor na fronteira com o legado.
+- **Wire tap**: copia cada mensagem para auditoria, sem mexer no fluxo.
+```
+
+```notes
+5 = "O risco: virar o modelo único da empresa, que todo time precisa aprovar para mudar."
+6 = "É o tradutor do DDD (Domain-Driven Design, Projeto Orientado ao Domínio): impede que o modelo torto do legado vaze para o seu domínio."
+```
+
+```panel
+kind = "bars"
+title = "Tradutores necessários"
+caption = "Conta direcional, como a página: até N × (N − 1)."
+items = [
+  { label = "par a par, N=5", value = 20.0, color = "erro" },
+  { label = "canônico, N=5", value = 5.0, color = "ok" },
+  { label = "par a par, N=6", value = 30.0, color = "erro" },
+  { label = "canônico, N=6", value = 6.0, color = "ok" },
+]
+```
+
+## Fronteira.java
+
+```java
+import java.math.BigDecimal;
+import java.util.*;
+
+public class Fronteira {
+    // o evento canônico, que os serviços conhecem
+    record NotaFiscalEmitida(String numero,
+        String clienteId, BigDecimal valor,
+        String cidade) {}
+
+    static Map<String, String> cadastro = Map.of(
+        "C-42", "Recife", "C-7", "Natal");
+    static List<String> auditoria =
+        new ArrayList<>();
+
+    // tradutor: formato do ERP -> canônico
+    static NotaFiscalEmitida traduzir(String l) {
+        String[] c = l.split(";");
+        var valor = new BigDecimal(
+            c[2].replace(',', '.'));
+        return new NotaFiscalEmitida(
+            c[0], c[1], valor, null);
+    }
+
+    // enriquecedor: completa com outra fonte
+    static NotaFiscalEmitida enriquecer(
+            NotaFiscalEmitida n) {
+        String cidade = cadastro.get(n.clienteId());
+        if (cidade == null) return null;
+        return new NotaFiscalEmitida(n.numero(),
+            n.clienteId(), n.valor(), cidade);
+    }
+
+    public static void main(String[] a) {
+        // adaptador: o arquivo que o ERP deixou
+        String arquivo = """
+            NF-881;C-42;150,00
+            NF-882;C-7;89,90
+            NF-883;C-99;42,00
+            """;
+        // splitter: uma mensagem por linha
+        for (var linha : arquivo.lines().toList()) {
+            auditoria.add(linha); // wire tap
+            var n = enriquecer(traduzir(linha));
+            System.out.println(n == null
+                ? "inválida: " + linha
+                : n.numero() + " " + n.valor()
+                    + " " + n.cidade());
+        }
+        System.out.println("auditoria: "
+            + auditoria.size() + " mensagens");
+    }
+}
+```
+
+```output
+NF-881 150.00 Recife
+NF-882 89.90 Natal
+inválida: NF-883;C-99;42,00
+auditoria: 3 mensagens
+```
+
+```notes
+19 = "Dinheiro nunca em double: `BigDecimal` guarda 89,90 exato."
+27 = "A linha do ERP só traz o id do cliente; o enriquecedor busca a cidade no cadastro."
+42 = "Cópia de cada mensagem para auditoria: o fluxo principal não muda."
+```
+
+```panel
+kind = "table"
+title = "Onde o fluxo roda"
+header = ["Opção", "Ponto forte", "Cuidado"]
+rows = [
+  ["Spring Integration", "natural no Spring Boot", "agregador pede store compartilhado"],
+  ["Apache Camel", "maior catálogo de componentes", "mais uma abstração para o time"],
+  ["`@KafkaListener` direto", "sem framework", "você reimplementa correlação, timeout e deduplicação"],
+  ["ESB (Enterprise Service Bus, Barramento de Serviços Corporativo)", "conectores prontos, time central", "time vira gargalo e esconde regra de negócio"],
+]
+```
+
+# Mais fundo: resposta síncrona sobre fila
+
+- Request-reply sobre mensageria usa dois cabeçalhos, endereço de resposta e correlação; quem pede guarda um futuro pendente e desiste no timeout.
+- No RabbitMQ o direct reply-to volta à instância certa; no Kafka o consumer group espalha as respostas, e é preciso group id, tópico ou partição por instância.
+- Timeout não desfaz o trabalho remoto: chave de idempotência, resultado registrado do lado de lá e resposta tardia que atualiza o estado.
+- Payload grande vai por claim check: o objeto no armazenamento, a mensagem só com a referência.
+
+## ideia.md
+
+```md
+# Resposta síncrona sobre fila
+Sua API (Application Programming Interface, Interface de Programação de Aplicações) REST (Representational State Transfer, Transferência de Estado Representacional) responde na hora, mas o crédito legado só aceita pedidos numa fila.
+- O pedido leva dois cabeçalhos: **endereço de resposta** (replyTo) e **correlação**.
+- Quem responde copia a correlação e publica no endereço.
+- Quem pede guarda um **futuro pendente** por correlação: completa o certo ou desiste no timeout.
+- No Spring: `RabbitTemplate.sendAndReceive` e `ReplyingKafkaTemplate`, ambos com 5 s de timeout padrão. O do Rabbit devolve null.
+```
+
+```panel
+kind = "flow"
+title = "Ida e volta"
+steps = [
+  "API",
+  "fila do crédito",
+  "crédito",
+  "fila de resposta",
+  "API",
+]
+```
+
+## RequestReply.java
+
+```java
+import java.util.*;
+import java.util.concurrent.*;
+
+public class RequestReply {
+    static Map<String, CompletableFuture<String>>
+        pendentes = new ConcurrentHashMap<>();
+    static int agora; // relógio lógico, em s
+
+    // o pedido sai com replyTo e correlationId
+    static void pedir(String corr) {
+        var f = new CompletableFuture<String>();
+        f.whenComplete((r, e) -> log(corr
+            + (e == null ? " " + r + ": cliente ok"
+                         : ": cliente recebe erro")));
+        pendentes.put(corr, f);
+    }
+
+    // chega na fila de resposta, com a correlação
+    static void responder(String corr, String r) {
+        var f = pendentes.remove(corr);
+        if (f != null) f.complete(r);
+        else log(corr + " " + r
+            + " chegou tarde: descartada");
+    }
+
+    static void expirar(String corr) {
+        var f = pendentes.remove(corr);
+        if (f != null) f.completeExceptionally(
+            new TimeoutException());
+    }
+
+    public static void main(String[] a) {
+        pedir("C-1");
+        pedir("C-2");
+        agora = 2; responder("C-1", "APROVADO");
+        agora = 5; expirar("C-2"); // prazo de 5 s
+        agora = 7; responder("C-2", "APROVADO");
+        log("mas o crédito de C-2 foi aprovado");
+    }
+
+    static void log(String s) {
+        System.out.println("[" + agora + " s] " + s);
+    }
+}
+```
+
+```output
+[2 s] C-1 APROVADO: cliente ok
+[5 s] C-2: cliente recebe erro
+[7 s] C-2 APROVADO chegou tarde: descartada
+[7 s] mas o crédito de C-2 foi aprovado
+```
+
+```notes
+20 = "`null` = ninguém mais espera esta correlação."
+36 = "O erro para o cliente não cancela nada no crédito."
+37 = "A resposta tardia ainda vale: grave-a no estado do pedido. Com chave de idempotência, quem repete recebe a decisão já tomada."
+```
+
+```panel
+kind = "text"
+title = "Mensagem grande: claim check"
+lines = [
+  "O Kafka limita a mensagem em ~1 MB, no broker (`message.max.bytes`) e no produtor (`max.request.size`). Subir os dois pesa em memória e replicação.",
+  "**Claim check**: o conteúdo vai para um armazenamento de objetos, como o **S3** (Simple Storage Service, Serviço Simples de Armazenamento), e a mensagem leva só bucket, chave, tamanho e hash.",
+]
+```
+
+## incidente-reply.log
+
+{{quiz:c4-incident-1}}

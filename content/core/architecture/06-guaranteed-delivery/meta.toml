@@ -1,0 +1,113 @@
+id = "guaranteed-delivery"
+atlas_id = "entrega-garantida"
+order = 6
+atlas_page = "modulos/mensageria/entrega-garantida.html"
+techniques = ["absolute-value-effect", "kafka-exactly-once-boundary", "pending-by-state"]
+
+[npc_look]
+skin = "#a8714a"
+hair = "#2a1d16"
+shirt = "#e2574a"
+pants = "#2a2a35"
+bun = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Reentrega.java"
+role = "example"
+lang = "java"
+command = "java Reentrega.java"
+
+[[chapters.files]]
+name = "incidente-rebalance.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ConsumidorIdempotente.java"
+role = "example"
+lang = "java"
+command = "java ConsumidorIdempotente.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "OutboxRelay.java"
+role = "example"
+lang = "java"
+command = "java OutboxRelay.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Fronteira.java"
+role = "example"
+lang = "java"
+command = "java Fronteira.java"
+
+[[chapters.files]]
+name = "incidente-email.txt"
+role = "incident"
+lang = "text"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "incidente-lso.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-slot.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-2"

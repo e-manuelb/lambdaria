@@ -1,0 +1,486 @@
++++
+title = "Arrays e hash: prefixo, janela e contagem"
+npc = "Sensei Akemi do Placar"
+hello = [
+  "Bem-vindo ao tatame. Eu anoto cada golpe no placar, um por um.",
+  "Pergunta do dia: quantos trechos seguidos somam 7, com golpes negativos no meio?",
+]
+after = "Placar acumulado e um mapa: nunca mais um laço dentro do outro."
+
+[techniques.prefix-sum-zero-seed]
+name = "Prefixo com {0: 1}"
+desc = "Soma acumulada e um mapa prefixo → vezes que começa em {0: 1}: conta trechos de soma k mesmo com negativos."
+
+[techniques.count-as-key]
+name = "Contagem como chave"
+desc = "Anagramas caem no mesmo grupo quando a chave do mapa é a contagem das 26 letras."
+
+[techniques.window-start-never-moves-back]
+name = "Início da janela não volta"
+desc = "Ao achar uma repetição, só pule o início se ela está dentro da janela atual."
++++
+
+# O mapa que lembra
+
+- "Já vi?" é HashSet; "quantas vezes?" é HashMap com merge. Troco o laço de dentro por uma consulta O(1).
+- Anagramas: a chave é a contagem das 26 letras em String, porque int[] compara por identidade.
+- int[26] ganha do HashMap com alfabeto pequeno e conhecido; com Unicode, volto ao HashMap.
+- Contagem em Integer se compara com equals: o == só acerta até 127.
+
+## ideia.md
+
+```md
+# O mapa que lembra
+- **"Já vi?"** é `HashSet`: uma consulta O(1) no lugar do laço de dentro.
+- **"Quantas vezes?"** é `HashMap` com `merge(k, 1, Integer::sum)`.
+- Uma contagem pode ser a chave: anagramas têm a mesma, então caem no mesmo grupo.
+- Alfabeto pequeno e conhecido? `int[26]`, ou `int[128]` para **ASCII** (American Standard Code for Information Interchange, Código Padrão Americano para Troca de Informações).
+```
+
+```notes
+3 = "A contagem volta como Integer, um objeto: compare com equals. O == compara referência, e o Java só reaproveita os objetos de -128 a 127."
+```
+
+```panel
+kind = "table"
+title = "Como reconhecer o padrão"
+caption = "Este é o mapa do mestre: cada capítulo abre uma linha."
+header = ["O enunciado diz", "Pense em", "Por quê"]
+rows = [
+  ["já apareceu, duplicado, par que soma", "HashSet / HashMap", "troca o laço interno por consulta O(1)"],
+  ["agrupe, anagramas", "contagem como chave", "anagramas têm as mesmas contagens"],
+  ["subarray soma k, com negativos", "prefixo + HashMap", "a janela quebra (cap. 2)"],
+  ["ordenado, par ou trio que soma", "dois ponteiros", "a ordem diz quem anda (cap. 4)"],
+  ["maior trecho tal que...", "janela variável", "encolher só ajuda (cap. 3)"],
+  ["todo trecho de tamanho k", "janela fixa", "soma quem entra, subtrai quem sai"],
+  ["produto de todos menos eu", "prefixo e sufixo prontos", "cada consulta vira O(1)"],
+]
+```
+
+## Anagramas.java
+
+```java
+import java.util.*;
+
+public class Anagramas {
+    static List<List<String>> agrupar(String[] ws) {
+        var grupos = new LinkedHashMap<String,
+            List<String>>();
+        for (String w : ws) {
+            int[] cont = new int[26];
+            for (char c : w.toCharArray())
+                cont[c - 'a']++;
+            grupos.computeIfAbsent(
+                Arrays.toString(cont),
+                x -> new ArrayList<>()).add(w);
+        }
+        return new ArrayList<>(grupos.values());
+    }
+
+    public static void main(String[] args) {
+        System.out.println(agrupar(new String[] {
+            "eat", "tea", "tan", "ate", "nat", "bat"}));
+        var m = new HashMap<int[], String>();
+        m.put(new int[] {1, 0}, "a");
+        System.out.println(m.get(new int[] {1, 0}));
+    }
+}
+```
+
+```output
+[[eat, tea, ate], [tan, nat], [bat]]
+null
+```
+
+```notes
+10 = "O índice é a conta: sem hash nem boxing."
+23 = "int[] como chave não funciona: array não sobrescreve equals/hashCode."
+```
+
+```panel
+kind = "table"
+title = "Contar letras"
+header = ["Estrutura", "Quando", "Custo escondido"]
+rows = [
+  ["`int[26]`", "só minúsculas", "nenhum: contadores lado a lado; comparar duas é O(26)"],
+  ["`int[128]`", "ASCII", "igual, com mais espaço"],
+  ["`HashMap`", "Unicode, qualquer chave", "hash, boxing, nós no heap"],
+]
+```
+
+## incidente-contagem.log
+
+{{quiz:c1-incident-1}}
+
+# Soma do trecho é uma subtração
+
+- A soma de i..j é prefixo[j] − prefixo[i−1]: em cada posição pergunto ao mapa quantos prefixos anteriores valem prefixo − k.
+- O mapa começa com {0: 1} e eu consulto antes de registrar.
+- Com negativos a janela quebra, porque encolher pode aumentar a soma. Prefixo + mapa é O(n) e O(n) com qualquer sinal.
+- Com 10⁵ valores de até 10⁹, o prefixo estoura o int: uso long.
+
+## ideia.md
+
+```md
+# Soma do trecho é uma subtração
+Como o hodômetro: a distância entre paradas é chegada menos partida.
+Se `prefixo[j] − prefixo[i−1] = k`, procuro `prefixo − k` no mapa.
+O mapa conta prefixos e começa em `{0: 1}`. Consulto antes de registrar.
+Força bruta é O(n²); com o mapa, O(n).
+```
+
+```notes
+3 = "`SUM(valor) OVER (ORDER BY data)` do **SQL** (Structured Query Language, Linguagem de Consulta Estruturada) é prefix sum: saldo do período = prefixo de hoje − o de ontem."
+4 = "Com nums = [7], k = 7: o único trecho só é contado se o 0 estiver no mapa."
+```
+
+```panel
+kind = "table"
+title = "Rastro com nums = [1, 2, 3], k = 3"
+caption = "Total 2."
+header = ["i", "prefixo", "procuro", "mapa antes", "+total"]
+rows = [
+  ["0", "1", "-2", "{0: 1}", "0"],
+  ["1", "3", "0", "{0: 1, 1: 1}", "1 (trecho 1, 2)"],
+  ["2", "6", "3", "{0: 1, 1: 1, 3: 1}", "1 (trecho 3)"],
+]
+```
+
+## SomaK.java
+
+```java
+import java.util.*;
+
+public class SomaK {
+    static int prefixo(int[] a, int k) {
+        Map<Integer, Integer> m = new HashMap<>();
+        m.put(0, 1); // prefixo vazio
+        int p = 0, total = 0;
+        for (int x : a) {
+            p += x;
+            total += m.getOrDefault(p - k, 0);
+            m.merge(p, 1, Integer::sum);
+        }
+        return total;
+    }
+
+    static int janela(int[] a, int k) {
+        int ini = 0, soma = 0, total = 0;
+        for (int fim = 0; fim < a.length; fim++) {
+            soma += a[fim];
+            while (soma > k && ini <= fim)
+                soma -= a[ini++];
+            if (soma == k && ini <= fim) total++;
+        }
+        return total;
+    }
+
+    public static void main(String[] args) {
+        int[] golpes = {3, 4, -7, 1, 3, 3, 1, -4};
+        System.out.println("prefixo + mapa: "
+            + prefixo(golpes, 7) + " trechos");
+        System.out.println("janela:         "
+            + janela(golpes, 7) + " trechos");
+    }
+}
+```
+
+```output
+prefixo + mapa: 4 trechos
+janela:         2 trechos
+```
+
+```notes
+6 = "O prefixo vazio."
+7 = "Com 10⁵ valores de até 10⁹, use long: o int dá a volta sem aviso."
+10 = "Consulta ANTES de registrar."
+20 = "A premissa: tirar do início diminui a soma. O −7 quebra isso."
+```
+
+## incidente-conciliacao.log
+
+{{quiz:c2-incident-1}}
+
+# Janela: o início nunca volta
+
+- Na janela variável o fim sempre avança e o início só avança quando a condição quebra.
+- Ela só é correta se a condição for monotônica: toda janela menor dentro de uma válida também é válida.
+- O while dentro do for é O(n): cada índice entra uma vez e sai no máximo uma.
+- Janela fixa soma quem entra e subtrai quem sai.
+- Em "sem repetir", só pulo o início se a repetição está dentro da janela.
+
+## ideia.md
+
+```md
+# Janela: o início nunca volta
+- O **fim** sempre avança. O **início** só avança quando a condição quebra.
+- Serve se encolher nunca piora: janela válida tem só subjanelas válidas (**monotonicidade**).
+- Custo: conto movimentos dos ponteiros, não multiplico laços. No máximo 2n passos.
+- **Janela fixa**: soma quem entra, subtrai quem sai.
+```
+
+```notes
+2 = "Em \"sem repetir\", o mapa guarda a última posição de cada letra, e ela pode ser de antes do início. Pular para lá faria o início voltar."
+5 = "Painel de latência: média dos últimos 60 s a cada segundo. Refazer a soma é O(60) por ponto; a janela, O(1)."
+```
+
+```panel
+kind = "table"
+title = "A janela serve?"
+header = ["Problema", "Serve?"]
+rows = [
+  ["maior trecho sem repetir", "sim"],
+  ["maior trecho com no máximo k distintos", "sim"],
+  ["soma ≤ k, só com positivos", "sim"],
+  ["soma = k, com negativos", "não: volta ao cap. 2"],
+]
+```
+
+## armadilha.java
+
+{{quiz:c3-trap-1}}
+
+## SemRepetir.java
+
+```java
+import java.util.*;
+
+public class SemRepetir {
+    static int passos;
+
+    static int maior(String s) {
+        var ultima = new HashMap<Character, Integer>();
+        int ini = 0, melhor = 0;
+        passos = 0;
+        for (int fim = 0; fim < s.length(); fim++) {
+            Integer v = ultima.get(s.charAt(fim));
+            if (v != null && v >= ini) {
+                passos += v + 1 - ini;
+                ini = v + 1;
+            }
+            ultima.put(s.charAt(fim), fim);
+            melhor = Math.max(melhor, fim - ini + 1);
+        }
+        return melhor;
+    }
+
+    public static void main(String[] args) {
+        String[] casos = {"abcabcbb", "abba", ""};
+        for (String s : casos) {
+            int r = maior(s);
+            System.out.println("\"" + s + "\" -> " + r
+                + " (n=" + s.length()
+                + ", início andou " + passos + ")");
+        }
+    }
+}
+```
+
+```output
+"abcabcbb" -> 3 (n=8, início andou 7)
+"abba" -> 2 (n=4, início andou 2)
+"" -> 0 (n=0, início andou 0)
+```
+
+```notes
+12 = "A correção da armadilha: repetição fora da janela não move o início."
+17 = "Guarda o maior tamanho visto. O início andou no máximo n vezes no total: é isso que torna o laço O(n)."
+```
+
+```panel
+kind = "text"
+title = "Espaço"
+lines = [
+  "O(min(n, alfabeto)). Se só minúsculas, um `int[26]` de última posição serve (cap. 1).",
+]
+```
+
+# Dois ponteiros: a ordem decide quem anda
+
+- Ordenado: um ponteiro em cada ponta. Soma pequena, a esquerda anda; grande, a direita recua. O(n) e O(1) de memória.
+- Prova: se a soma com o maior que sobrou ainda é pequena, a esquerda não faz par com ninguém.
+- 3Sum é fixar um número e rodar dois ponteiros no resto: O(n²). Sem Set: pulo os repetidos depois de ordenar.
+- Hash é O(n) de tempo e de memória; ordenar + ponteiros é O(n log n) com O(1) extra.
+
+## ideia.md
+
+```md
+# Dois ponteiros: a ordem decide quem anda
+- Vale com entrada ordenada (ou ordenável) e uma regra que diz quem anda.
+- Um ponteiro em cada ponta: soma pequena, a esquerda anda; grande, a direita recua.
+- Prova: se a soma com o maior que sobrou ainda é pequena, a esquerda não faz par com ninguém que sobrou.
+- **3Sum**: fixo um número e rodo dois ponteiros no resto. Pulo os repetidos.
+```
+
+```notes
+4 = "Diga em voz alta, e em inglês: it can't pair with anything still in range."
+```
+
+```panel
+kind = "table"
+title = "Alternativas"
+caption = "A força bruta também é o oráculo para testar a otimizada com entradas aleatórias."
+header = ["Abordagem", "Tempo", "Espaço", "Prefira quando"]
+rows = [
+  ["HashMap / HashSet", "O(n) esperado", "O(n)", "padrão; entrada não ordenada"],
+  ["Ordenar + dois ponteiros", "O(n log n)", "O(1) extra", "memória apertada ou saída em ordem"],
+  ["Vetor de contagem", "O(n)", "O(alfabeto)", "alfabeto pequeno e conhecido"],
+  ["Força bruta", "O(n²)", "O(1)", "ponto de partida"],
+]
+```
+
+## TresSoma.java
+
+```java
+import java.util.*;
+
+public class TresSoma {
+    static int[] doisOrdenado(int[] a, int alvo) {
+        int esq = 0, dir = a.length - 1;
+        while (esq < dir) {
+            int soma = a[esq] + a[dir];
+            if (soma == alvo)
+                return new int[] {esq + 1, dir + 1};
+            if (soma < alvo) esq++; else dir--;
+        }
+        return new int[0];
+    }
+
+    static List<List<Integer>> tresSoma(int[] nums) {
+        int[] a = nums.clone(); // preserva o original
+        Arrays.sort(a);
+        var out = new ArrayList<List<Integer>>();
+        for (int i = 0; i < a.length - 2; i++) {
+            if (i > 0 && a[i] == a[i - 1]) continue;
+            int esq = i + 1, dir = a.length - 1;
+            while (esq < dir) {
+                int s = a[i] + a[esq] + a[dir];
+                if (s < 0) esq++;
+                else if (s > 0) dir--;
+                else {
+                    out.add(List.of(
+                        a[i], a[esq], a[dir]));
+                    while (esq < dir
+                        && a[esq] == a[esq + 1]) esq++;
+                    while (esq < dir
+                        && a[dir] == a[dir - 1]) dir--;
+                    esq++;
+                    dir--;
+                }
+            }
+        }
+        return out;
+    }
+
+    public static void main(String[] args) {
+        int[] par = {2, 7, 11, 15};
+        System.out.println(Arrays.toString(
+            doisOrdenado(par, 9)));
+        System.out.println(tresSoma(
+            new int[] {-1, 0, 1, 2, -1, -4}));
+        int[] zeros = {0, 0, 0, 0};
+        System.out.println(tresSoma(zeros));
+    }
+}
+```
+
+```output
+[1, 2]
+[[-1, -1, 2], [-1, 0, 1]]
+[[0, 0, 0]]
+```
+
+```notes
+10 = "Cada passo descarta um índice para sempre."
+16 = "Clone antes do sort: não ordene o array de quem chamou."
+20 = "Mesmo primeiro número, mesmos trios."
+29 = "Depois do acerto, os dois while passam por cima dos repetidos."
+```
+
+# Mais fundo: o que o entrevistador cava
+
+- Maior trecho com soma k: o mapa guarda a primeira posição (putIfAbsent) e começa em {0: -1}.
+- Soma divisível por k: conto restos, com Math.floorMod, porque -3 % 5 é -3 em Java.
+- O 3Sum não tem algoritmo prático abaixo de O(n²): otimizo com cortes.
+
+## ideia.md
+
+```md
+# Variações do prefixo
+- **"Quantos"**: o mapa conta. **"Maior"**: guarda a primeira posição e mede `i − p`.
+- **"Divisível por k"**: a chave é o resto do prefixo, com `Math.floorMod`.
+- Anagramas numa janela fixa: um `int[26]` de falta e um contador de letras que não batem, O(1) por passo.
+- 3Sum fica em O(n²): pela **conjectura do 3SUM**, não há algoritmo prático abaixo disso. Otimizo com cortes: pulo repetidos e paro quando `a[i] > 0`.
+```
+
+```notes
+2 = "O mesmo prefixo mais adiante daria um trecho mais curto."
+```
+
+```panel
+kind = "table"
+title = "O que o mapa guarda"
+header = ["Pergunta", "Guarda", "Começa em"]
+rows = [
+  ["quantos", "contagem", "{0: 1}"],
+  ["maior", "primeira posição", "{0: -1}"],
+  ["divisível por k", "contagem de restos", "{0: 1}"],
+]
+```
+
+## Variacoes.java
+
+```java
+import java.util.*;
+
+public class Variacoes {
+    static int maiorTrecho(int[] nums, int k) {
+        var primeira = new HashMap<Long, Integer>();
+        primeira.put(0L, -1);
+        long p = 0;
+        int melhor = 0;
+        for (int i = 0; i < nums.length; i++) {
+            p += nums[i];
+            Integer ini = primeira.get(p - k);
+            if (ini != null)
+                melhor = Math.max(melhor, i - ini);
+            primeira.putIfAbsent(p, i);
+        }
+        return melhor;
+    }
+
+    static int divisiveis(int[] nums, int k, boolean fm) {
+        var restos = new HashMap<Integer, Integer>();
+        restos.put(0, 1);
+        int p = 0, total = 0;
+        for (int x : nums) {
+            p = fm ? Math.floorMod(p + x, k)
+                : (p + x) % k;
+            total += restos.getOrDefault(p, 0);
+            restos.merge(p, 1, Integer::sum);
+        }
+        return total;
+    }
+
+    public static void main(String[] args) {
+        System.out.println("maior trecho: " + maiorTrecho(
+            new int[] {1, -1, 5, -2, 3}, 3));
+        int[] a = {4, 5, 0, -2, -3, 1};
+        System.out.println("floorMod: "
+            + divisiveis(a, 5, true));
+        System.out.println("%:        "
+            + divisiveis(a, 5, false));
+    }
+}
+```
+
+```output
+maior trecho: 4
+floorMod: 7
+%:        4
+```
+
+```notes
+6 = "O prefixo vazio fica \"antes\" do índice 0."
+24 = "Em Java, % segue o sinal do dividendo: -3 % 5 dá -3, não 2. O resto negativo vira outra chave: 4 em vez de 7."
+```

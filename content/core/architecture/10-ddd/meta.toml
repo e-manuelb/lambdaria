@@ -1,0 +1,112 @@
+id = "ddd"
+atlas_id = "ddd"
+order = 10
+atlas_page = "modulos/distribuidos/ddd.html"
+techniques = ["change-through-root", "value-object", "reference-by-id"]
+
+[npc_look]
+skin = "#c68a5e"
+hair = "#1b1b1b"
+shirt = "#26915a"
+pants = "#3a2a20"
+hat = "#a86f3e"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-clientes.txt"
+role = "incident"
+lang = "text"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Valores.java"
+role = "example"
+lang = "java"
+command = "java Valores.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "AgregadoAssinatura.java"
+role = "example"
+lang = "java"
+command = "java AgregadoAssinatura.java"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-fechamento.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "CamadaAnticorrupcao.java"
+role = "example"
+lang = "java"
+command = "java CamadaAnticorrupcao.java"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "incidente-empresa.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "regras-entre-agregados.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ReservaDeEmail.java"
+role = "example"
+lang = "java"
+command = "java ReservaDeEmail.java"
+
+[[chapters.files]]
+name = "evento-para-fora.md"
+role = "idea"
+lang = "md"

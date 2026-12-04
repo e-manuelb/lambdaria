@@ -1,0 +1,103 @@
+id = "java-code-to-jvm"
+atlas_id = "java-codigo-jvm"
+order = 1
+atlas_page = "modulos/java/codigo-jvm.html"
+techniques = ["aligned-release", "warm-up-before-ready", "floor-mod"]
+topic = "fundamentals"
+
+[npc_look]
+skin = "#c98d62"
+hair = "#3a2418"
+shirt = "#e8d7b5"
+pants = "#5a3a24"
+hat = "#d9b45a"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "PilhaDeOperandos.java"
+role = "example"
+lang = "java"
+command = "java PilhaDeOperandos.java"
+
+[[chapters.files]]
+name = "incidente-versao.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "Contas.java"
+role = "example"
+lang = "java"
+command = "java Contas.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Aquecimento.java"
+role = "example"
+lang = "java"
+command = "java Aquecimento.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "incidente-deploy.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "incidente-init.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "jit-volta-atras.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-codecache.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-2"

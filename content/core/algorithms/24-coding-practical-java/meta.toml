@@ -1,0 +1,134 @@
+id = "coding-practical-java"
+atlas_id = "coding-java-pratico"
+order = 24
+atlas_page = "modulos/coding/java-pratico.html"
+techniques = ["await-in-while", "injectable-clock", "cancel-on-timeout"]
+
+[npc_look]
+skin = "#c48a62"
+hair = "#3a2a20"
+shirt = "#b5552e"
+pants = "#3a2a22"
+beard = true
+beard_color = "#3a2a20"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Lru.java"
+role = "example"
+lang = "java"
+command = "java Lru.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c1-trap-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Contadores.java"
+role = "example"
+lang = "java"
+command = "java Contadores.java"
+
+[[chapters.files]]
+name = "incidente-metricas.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Balde.java"
+role = "example"
+lang = "java"
+command = "java Balde.java"
+
+[[chapters.files]]
+name = "incidente-relogio.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "FilaLimitada.java"
+role = "example"
+lang = "java"
+command = "java FilaLimitada.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c4-trap-1"
+
+[[chapters]]
+index = 5
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-cotacao.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "Cotacao.java"
+role = "example"
+lang = "java"
+command = "java Cotacao.java"
+
+[[chapters]]
+index = 6
+extra = true
+
+[[chapters.files]]
+name = "lru-concorrente.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-replicas.log"
+role = "incident"
+lang = "log"
+slot = "c6-incident-1"
+
+[[chapters.files]]
+name = "SingleFlight.java"
+role = "example"
+lang = "java"
+command = "java SingleFlight.java"

@@ -1,0 +1,102 @@
+id = "spring-mvc-internals"
+atlas_id = "spring-mvc-por-dentro"
+order = 4
+atlas_page = "modulos/spring-boot/spring-mvc-por-dentro.html"
+techniques = ["consumes-produces", "filter-error", "route-interceptor"]
+topic = "backend"
+
+[npc_look]
+skin = "#b97a52"
+hair = "#3a2418"
+shirt = "#e8d27a"
+pants = "#4a3a2a"
+bun = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Pipeline.java"
+role = "example"
+lang = "java"
+command = "java Pipeline.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c1-trap-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Resolvers.java"
+role = "example"
+lang = "java"
+command = "java Resolvers.java"
+
+[[chapters.files]]
+name = "incidente-dois-formatos.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Capacidade.java"
+role = "example"
+lang = "java"
+command = "java Capacidade.java"
+
+[[chapters.files]]
+name = "incidente-hikari.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "Argumentos.java"
+role = "example"
+lang = "java"
+command = "java Argumentos.java"
+
+[[chapters.files]]
+name = "mais-fundo.md"
+role = "idea"
+lang = "md"

@@ -1,0 +1,121 @@
+id = "spring-security"
+atlas_id = "spring-security"
+order = 7
+atlas_page = "modulos/spring-boot/spring-security.html"
+techniques = ["scope-authority", "anonymous-401", "csrf-bearer-only"]
+topic = "backend"
+
+[npc_look]
+skin = "#c98d62"
+hair = "#2a1d16"
+shirt = "#2f4a3a"
+pants = "#1e2622"
+hat = "#2f4a3a"
+beard = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Portaria.java"
+role = "example"
+lang = "java"
+command = "java Portaria.java"
+
+[[chapters.files]]
+name = "incidente-permitall.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Escopos.java"
+role = "example"
+lang = "java"
+command = "java -cp \"libs/*\" Escopos.java"
+deps = ["org.springframework.security:spring-security-core:6.2.0", "org.springframework.security:spring-security-oauth2-core:6.2.0", "org.springframework.security:spring-security-oauth2-jose:6.2.0", "org.springframework.security:spring-security-oauth2-resource-server:6.2.0", "org.springframework:spring-core:6.1.1", "org.springframework:spring-jcl:6.1.1"]
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Navegador.java"
+role = "example"
+lang = "java"
+command = "java Navegador.java"
+
+[[chapters.files]]
+name = "incidente-spa.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "EscolheCadeia.java"
+role = "example"
+lang = "java"
+command = "java EscolheCadeia.java"
+
+[[chapters.files]]
+name = "incidente-teste-verde.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "incidente-demissao.txt"
+role = "incident"
+lang = "text"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "chaves.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "KidDesconhecido.java"
+role = "example"
+lang = "java"
+command = "java KidDesconhecido.java"
+
+[[chapters.files]]
+name = "migracao.md"
+role = "idea"
+lang = "md"

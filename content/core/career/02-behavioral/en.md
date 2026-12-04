@@ -1,0 +1,381 @@
++++
+title = "Behavioral: STAR and story bank"
+npc = "Maggie Okafor"
+hello = [
+  "First floor, behavioral room. Coffee is on me. Every question starts with \"Tell me about a time\".",
+  "I hire people, not teams. So tell me what you did.",
+]
+after = "Now I can write three solid lines about you in the debrief. That's the job."
+
+[techniques.i-in-the-action]
+name = "\"I\" in the Action"
+desc = "Say what you did with \"I\"; keep \"we\" for the context and the team result."
+
+[techniques.measured-result]
+name = "Result with a number"
+desc = "Close with what changed, measured, or a concrete fact anyone can check."
+
+[techniques.two-stories-per-theme]
+name = "Two stories per theme"
+desc = "Map your story bank so every classic question has two candidates."
++++
+
+# STAR: the shape of the answer
+
+- STAR (Situation, Task, Action, Result) is the shape of the answer: a story of 2 to 3 minutes, about 280 to 420 words.
+- Situation and Task are short, a quarter of the time. The Action is the core: my decisions and why, told with "I".
+- "We" fits the context and the team result. In the Action it hides my part, and they are scoring me, not the team.
+- The Result closes with a number or a checkable fact. Technical detail is only context for the trade-off.
+
+## ideia.md
+
+```md
+# STAR: a fish story with a scale
+Without a scale, nobody believes the fish. Ten minutes about the river, nobody listens.
+**Situation** and **Task**: short.
+**Action**: the core. What **I** decided, and why.
+**Result**: a number or a fact someone can check.
+Out loud, it takes 2 to 3 minutes.
+```
+
+```notes
+4 = "\"We\" in the context and in the result is natural. The problem is the Action in the plural."
+```
+
+```panel
+kind = "bars"
+title = "Where the time of a 2 min story goes"
+caption = "A training heuristic, not a rule."
+unit = "%"
+stacked = true
+items = [
+  { label = "Situation", value = 10.0, color = "tipo", text = "~10%" },
+  { label = "Task", value = 15.0, color = "fn", text = "~15%" },
+  { label = "Action", value = 55.0, color = "acento", text = "~55%" },
+  { label = "Result", value = 20.0, color = "ok", text = "~20%" },
+]
+```
+
+## StarCheck.java
+
+```java
+import java.util.*;
+
+public class StarCheck {
+    static String[] words(String s) {
+        return s.toLowerCase().split("\\W+");
+    }
+
+    public static void main(String[] args) {
+        String[][] star = {
+          {"S", "Our nightly billing job took 6 hours."},
+          {"T", "I owned the job and had to fix it."},
+          {"A", "I profiled it and found one query per"
+              + " row. I rewrote the hot path with batch"
+              + " reads and paired with a junior on the"
+              + " tests."},
+          {"R", "The run dropped from 6 hours to 40"
+              + " minutes."}};
+        int total = 0;
+        for (String[] p : star)
+            total += words(p[1]).length;
+        for (String[] p : star) {
+            int w = words(p[1]).length;
+            System.out.printf("%s %2d words %3d%%%n",
+                p[0], w, 100 * w / total);
+        }
+        System.out.printf("~%d s at 140 words/min%n",
+            total * 60 / 140);
+        long we = Arrays.stream(words(star[2][1]))
+            .filter("we"::equals).count();
+        System.out.println("'we' in Action: " + we);
+        System.out.println("number in Result: "
+            + star[3][1].matches(".*\\d.*"));
+    }
+}
+```
+
+```output
+S  7 words  14%
+T  9 words  18%
+A 25 words  50%
+R  9 words  18%
+~21 s at 140 words/min
+'we' in Action: 0
+number in Result: true
+```
+
+```notes
+27 = "Speaking in a second language is slower: record yourself and measure your own pace."
+32 = "A number, or a fact someone can check."
+```
+
+## armadilha.java
+
+{{quiz:c1-trap-1}}
+
+## incidente-seis-minutos.log
+
+{{quiz:c1-incident-1}}
+
+# The story bank
+
+- Questions repeat: conflict, failure, influence, ambiguity, mentoring, deadline, disagreement. 6 to 8 real STAR stories cover almost all.
+- Every classic question needs at least two candidate stories: interviewers compare notes in the debrief, and one story three times looks like one experience.
+- Good senior material has a trade-off decision, people involved and a measurable result.
+- I note the date and reach of each story: last 2 or 3 years, and at least one beyond my team. Before each process I read the company values and pick the stories that talk to them.
+
+## ideia.md
+
+```md
+# A capsule wardrobe of stories
+12 pieces make 30 outfits. Nobody buys new clothes for each occasion.
+6 to 8 stories; each serves several questions, with a different emphasis.
+At least **two** candidates per classic question.
+Senior material: a trade-off decision, people, a measurable result.
+Write down the date and the reach of each one.
+```
+
+```panel
+kind = "list"
+title = "Where to mine"
+items = [
+  "The incident you led",
+  "The migration",
+  "The architecture argument you lost or won",
+  "The deadline you renegotiated",
+  "The junior you unblocked",
+]
+```
+
+## StoryBank.java
+
+```java
+import java.util.*;
+
+public class StoryBank {
+    record Story(String id, int year,
+                 String reach, Set<String> answers) {}
+
+    static long count(List<Story> bank, String q) {
+        return bank.stream()
+            .filter(s -> s.answers().contains(q))
+            .count();
+    }
+
+    public static void main(String[] args) {
+        var bank = List.of(
+            new Story("kafka-vs-polling", 2025, "team",
+                Set.of("conflict", "disagreement")),
+            new Story("boleto-deploy", 2024, "team",
+                Set.of("failure", "deadline")),
+            new Story("db-proxy-limit", 2025, "company",
+                Set.of("influence", "conflict")),
+            new Story("partner-503", 2025, "company",
+                Set.of("ambiguity", "failure")),
+            new Story("pr-reviews", 2021, "team",
+                Set.of("conflict", "disagreement")),
+            new Story("pix-launch", 2024, "team",
+                Set.of("ambiguity", "deadline")));
+        for (String q : List.of("conflict", "failure",
+                "influence", "ambiguity", "mentoring",
+                "deadline", "disagreement")) {
+            long n = count(bank, q);
+            System.out.println(q + ": " + n
+                + (n < 2 ? "  <- need 2" : ""));
+        }
+        var old = bank.stream()
+            .filter(s -> s.year() < 2023)
+            .map(Story::id).toList();
+        System.out.println("older than 3 years: " + old);
+        long wide = bank.stream()
+            .filter(s -> !s.reach().equals("team"))
+            .count();
+        System.out.println("beyond the team: " + wide);
+    }
+}
+```
+
+```output
+conflict: 3
+failure: 2
+influence: 1  <- need 2
+ambiguity: 2
+mentoring: 0  <- need 2
+deadline: 2
+disagreement: 2
+older than 3 years: [pr-reviews]
+beyond the team: 2
+```
+
+```notes
+4 = "\"Do you have a more recent example?\" is a common probe."
+5 = "A senior needs at least one story with another team or the whole company."
+```
+
+## incidente-debrief.log
+
+{{quiz:c2-incident-1}}
+
+# What the interviewer digs for
+
+- The first answer is the door. Four probes follow: what you gave up, what the other thought, how you measured, what you would change.
+- Measure: metric chosen before, checkable source, equivalent period. No metric? A verifiable fact, never an invented number.
+- Seniority is scope, not difficulty: how far the decision reached, the ambiguity resolved, people moved without authority.
+- A real criticism that changed you beats praise. "Differently" changes how you influence, not only the outcome.
+
+## ideia.md
+
+```md
+# The first answer is only the door
+1. What did you give up? Tests honesty about the trade-off.
+2. What did the other person think? Tests self-awareness.
+3. How did you measure? Tests data versus impression.
+4. What would you do differently? Tests maturity.
+Prepare each bank story with the four answers noted.
+```
+
+```notes
+4 = "For people stories, measure observable behavior. \"He thanked me\" measures politeness, not effect."
+5 = "More data, sooner, is more of the same. A real change speaks to what the other side is measured on."
+```
+
+```panel
+kind = "table"
+title = "The four probes"
+header = ["Probe", "Strong", "Trap"]
+rows = [
+  ["Gave up", "The price, named, and how I limited it", "\"No downside\""],
+  ["Other's view", "A real criticism that changed my behavior", "\"He liked it\""],
+  ["Measured", "Metric chosen before, checkable source", "A number made up on the spot"],
+  ["Differently", "A concrete change in how I influence", "\"Nothing\" / \"I'd communicate better\""],
+]
+```
+
+## Medida.java
+
+```java
+public class Medida {
+    public static void main(String[] args) {
+        int before = 11, after = 4;  // pages per week
+        int fixed = 7;               // noisy alerts fixed
+        int lastYear = 10;  // same weeks, last year
+        int drop = before - after;
+        System.out.println("drop: " + drop
+            + " pages/week");
+        System.out.println("explained by fixed sources: "
+            + Math.min(fixed, drop) + " of " + drop);
+        String season = lastYear >= before - 2
+            ? " -> not a quiet season" : "";
+        System.out.println("same weeks last year: "
+            + lastYear + season);
+        System.out.println("after-hours: 5 -> 1");
+    }
+}
+```
+
+```output
+drop: 7 pages/week
+explained by fixed sources: 7 of 7
+same weeks last year: 10 -> not a quiet season
+after-hours: 5 -> 1
+```
+
+```notes
+9 = "Ties the drop to its cause."
+11 = "Compare with an equivalent period: it rules out seasonality."
+```
+
+```panel
+kind = "list"
+title = "Where the number comes from"
+items = [
+  "The paging tool",
+  "A dashboard",
+  "A ticket count",
+  "Chosen BEFORE you start",
+]
+```
+
+## incidente-sonda.log
+
+{{quiz:c3-incident-1}}
+
+# Failure and disagreement
+
+- A good failure is my own real mistake, with a consequence, owned in first person, blaming nobody, and it ends in a mechanism, not in "I learned to be more careful". A fake flaw ("I'm a perfectionist") is a red flag.
+- In the order they want to hear: stop the damage first (safe rollback), confirm, then investigate; repair (re-issue) and write a blameless postmortem.
+- Disagree and commit: I disagree with data while the decision is open; once made, I execute it as mine, measure the risk and write in the ADR (Architecture Decision Record) when to revisit. The story does not end in "I was right".
+- Hard feedback to a peer: early, in private, about a concrete behavior, with an open question before concluding. Going to the manager first is the trap.
+
+## ideia.md
+
+```md
+# Three scripts they expect
+**Failure**: my mistake, owned, with a consequence.
+It ends in a mechanism that stops the next one.
+**Disagree and commit**: data while it is open.
+Decided: I execute it as mine and write when to revisit.
+**Feedback to a peer**: early, in private, concrete, ask first.
+```
+
+```notes
+3 = "A 5% canary and a contract test against each bank sandbox: the checklist decides, not my confidence."
+6 = "The cause is often overload or process, not carelessness."
+```
+
+```panel
+kind = "table"
+caption = "STAR + L (Learning): in a failure, the learning is the point."
+header = ["Question", "They want", "Trap"]
+rows = [
+  ["Failure", "Own mistake, mechanism", "Fake flaw, blaming others"],
+  ["Disagreement", "Data, then commit", "Fighting on, or going quiet"],
+  ["Peer feedback", "Private, concrete, open question", "Manager first"],
+]
+```
+
+## armadilha.java
+
+{{quiz:c4-trap-1}}
+
+## incidente-commit.log
+
+{{quiz:c4-incident-1}}
+
+# Deeper: saying no, deciding without certainty, and "why here?"
+
+- A senior says no to the deadline or the cost, never to the customer's problem, and brings alternatives with estimates ("this in 3 weeks, that in 2 months"). Risk goes in product language: trust, date, support.
+- I split reversible decisions (flag, retry queue: fast, alone) from irreversible ones or not mine (switch vendor, contract: take to who decides), and reduce uncertainty with evidence meanwhile. Amazon calls this Bias for Action.
+- "Why here, why now?" links my experience to that team's problem and speaks of what I seek, not what I flee, without criticizing my current job.
+- Amazon publishes 16 Leadership Principles and may put a Bar Raiser from another team in the loop; other companies have less public rubrics.
+
+## incidente-sexta.log
+
+{{quiz:c5-incident-1}}
+
+## ideia.md
+
+```md
+# Saying no without saying no to the customer
+No to the deadline. Not to the problem.
+Two options, each with an estimate.
+Name what is lost and the mitigation, in product language.
+Success: they reuse your argument with their boss.
+```
+
+```notes
+3 = "Real-time balance in 3 weeks was the ask. Option: a 30 s cache, with a forced refresh after the user's own transaction."
+4 = "Follow-up: \"what if you had said yes?\" Tell the risk as customer trust, launch date or support load, not as tech jargon."
+```
+
+```panel
+kind = "list"
+title = "Why here, why now"
+caption = "Amazon scores by its Leadership Principles; read the company's values and pick stories that speak to them."
+items = [
+  "Link your experience to their problem",
+  "The scope and culture you look for",
+  "What you seek, not what you flee",
+]
+```

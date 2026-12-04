@@ -1,6 +1,8 @@
 # Atlas id -> Lambdaria id (ADR 014, C0 plan Task 6). Reviewed by hand.
 # Ids are English kebab-case and are not answers, so this file is public.
 # The converter fails on any Atlas id missing here.
+# Java masters also carry their curriculum `topic` (spec 7.2, C0 owner
+# decision 4), so M4 can split the Java islands without touching the text.
 
 # ---- porto ----
 [[masters]]
@@ -19,58 +21,72 @@ id = "proxy-and-load-balancing"
 [[masters]]
 atlas_id = "java-codigo-jvm"
 id = "java-code-to-jvm"
+topic = "fundamentals"
 
 [[masters]]
 atlas_id = "tipos-memoria"
 id = "types-and-memory"
+topic = "types-memory"
 
 [[masters]]
 atlas_id = "orientacao-objetos"
 id = "object-orientation"
+topic = "fundamentals"
 
 [[masters]]
 atlas_id = "excecoes"
 id = "exceptions"
+topic = "errors"
 
 [[masters]]
 atlas_id = "colecoes-generics"
 id = "collections-and-generics"
+topic = "collections-generics"
 
 [[masters]]
 atlas_id = "lambdas-streams"
 id = "lambdas-and-streams"
+topic = "collections-generics"
 
 [[masters]]
 atlas_id = "concorrencia"
 id = "concurrency"
+topic = "concurrency"
 
 [[masters]]
 atlas_id = "jvm-gc"
 id = "jvm-gc"
+topic = "runtime-performance"
 
 [[masters]]
 atlas_id = "jvm-performance"
 id = "jvm-performance"
+topic = "runtime-performance"
 
 [[masters]]
 atlas_id = "io-datas-regex"
 id = "io-dates-regex"
+topic = "fundamentals"
 
 [[masters]]
 atlas_id = "build-modulos-logs"
 id = "build-modules-logs"
+topic = "testing-tooling"
 
 [[masters]]
 atlas_id = "spring-por-dentro"
 id = "spring-internals"
+topic = "backend"
 
 [[masters]]
 atlas_id = "java-21-ao-25"
 id = "java-21-to-25"
+topic = "fundamentals"
 
 [[masters]]
 atlas_id = "kotlin-para-java"
 id = "kotlin-for-java"
+topic = "fundamentals"
 
 # ---- algoritmos ----
 [[masters]]
@@ -281,78 +297,97 @@ id = "reliability"
 [[masters]]
 atlas_id = "spring-ecossistema"
 id = "spring-ecosystem"
+topic = "backend"
 
 [[masters]]
 atlas_id = "spring-boot-por-dentro"
 id = "spring-boot-internals"
+topic = "backend"
 
 [[masters]]
 atlas_id = "config-perfis-actuator"
 id = "config-profiles-actuator"
+topic = "backend"
 
 [[masters]]
 atlas_id = "spring-mvc-por-dentro"
 id = "spring-mvc-internals"
+topic = "backend"
 
 [[masters]]
 atlas_id = "spring-aop-eventos"
 id = "spring-aop-events"
+topic = "backend"
 
 [[masters]]
 atlas_id = "spring-webflux"
 id = "spring-webflux"
+topic = "backend"
 
 [[masters]]
 atlas_id = "spring-security"
 id = "spring-security"
+topic = "backend"
 
 [[masters]]
 atlas_id = "spring-security-a-fundo"
 id = "spring-security-deep-dive"
+topic = "backend"
 
 [[masters]]
 atlas_id = "spring-data-jpa"
 id = "spring-data-jpa"
+topic = "backend"
 
 [[masters]]
 atlas_id = "spring-jdbc"
 id = "spring-jdbc"
+topic = "backend"
 
 [[masters]]
 atlas_id = "spring-redis-mongo"
 id = "spring-redis-mongo"
+topic = "backend"
 
 [[masters]]
 atlas_id = "spring-batch"
 id = "spring-batch"
+topic = "backend"
 
 [[masters]]
 atlas_id = "spring-http-clients"
 id = "spring-http-clients"
+topic = "backend"
 
 [[masters]]
 atlas_id = "spring-amqp"
 id = "spring-amqp"
+topic = "backend"
 
 [[masters]]
 atlas_id = "spring-kafka"
 id = "spring-kafka"
+topic = "backend"
 
 [[masters]]
 atlas_id = "spring-cloud"
 id = "spring-cloud"
+topic = "backend"
 
 [[masters]]
 atlas_id = "spring-testes"
 id = "spring-testing"
+topic = "testing-tooling"
 
 [[masters]]
 atlas_id = "spring-modulith"
 id = "spring-modulith"
+topic = "backend"
 
 [[masters]]
 atlas_id = "spring-native-aot"
 id = "spring-native-aot"
+topic = "runtime-performance"
 
 # ---- arquipelago ----
 [[masters]]

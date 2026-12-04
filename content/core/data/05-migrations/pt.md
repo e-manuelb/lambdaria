@@ -1,0 +1,466 @@
++++
+title = "Migrations"
+npc = "Frei Anselmo Lacre"
+hello = [
+  "Psiu. Aqui embaixo, cada ata tem número e lacre.",
+  "Quem rasga uma ata velha para reescrever acorda a catacumba inteira.",
+]
+after = "Ata lacrada não se mexe. Errou? Escreva a próxima."
+
+[techniques.immutable-migration]
+name = "Migration aplicada é imutável"
+desc = "Script que já rodou não se edita: o checksum acusa, e a correção vira uma versão nova."
+
+[techniques.lock-timeout]
+name = "lock_timeout na migration"
+desc = "O DDL desiste do lock em poucos segundos, a fila atrás dele anda e o deploy tenta de novo."
+
+[techniques.concurrent-index]
+name = "Índice CONCURRENTLY"
+desc = "CREATE INDEX CONCURRENTLY constrói o índice sem travar INSERT e UPDATE, fora de transação."
++++
+
+# Ata lacrada: o esquema também é código
+
+- Migration é um script versionado da versão N para a N+1; o Flyway roda só os que faltam, em ordem numérica, e anota.
+- Migration aplicada é imutável: o checksum acusa qualquer edição, e a correção é sempre uma versão nova.
+- Em produção quem muda o esquema é o Flyway; o Hibernate só valida, porque o update não tem histórico nem revisão.
+
+## ideia.md
+
+```md
+# Ata lacrada: o esquema também é código
+- O **DDL** (Data Definition Language, Linguagem de Definição de Dados) é o SQL (Structured Query Language, Linguagem de Consulta Estruturada) que muda tabelas.
+- **Migration**: script que leva o banco da versão N para a N+1. No Flyway: `V<versão>__<descrição>.sql`.
+- Na subida, o Flyway compara a pasta com a `flyway_schema_history`, roda o que falta **em ordem numérica** e anota.
+- O histórico guarda um **checksum** do texto inteiro, comentários inclusive.
+- **Migration aplicada é imutável.** Errou? Escreva a próxima versão.
+- Em produção, quem muda o esquema é o Flyway. O Hibernate só confere: `ddl-auto: validate`.
+```
+
+```notes
+5 = "O checksum ignora só o fim de linha: salvar no Windows não dá alarme falso."
+7 = "O Spring Boot roda o Flyway antes do EntityManagerFactory: o Hibernate valida o esquema já migrado."
+```
+
+```panel
+kind = "table"
+title = "Quem mantém o esquema"
+caption = "Rollback em produção: migration nova para frente."
+header = ["Ferramenta", "Como descreve a mudança", "Cuidado"]
+rows = [
+  ["Flyway", "SQL numerado: o DDL exato", "rollback é você que escreve"],
+  ["Liquibase", "changeSets, rollback declarado, vários bancos", "esconde o DDL e o lock"],
+  ["`ddl-auto=update`", "compara entidades e altera na subida", "sem histórico, nunca remove nem renomeia"],
+]
+```
+
+```panel
+kind = "text"
+title = "application.yml"
+lines = [
+  "`spring.jpa.hibernate.ddl-auto: validate`",
+  "JPA (Jakarta Persistence API, API de Persistência Jakarta): o padrão que o Hibernate implementa.",
+]
+```
+
+## Migrations.java
+
+```java
+import java.util.TreeMap;
+import java.util.zip.CRC32;
+
+public class Migrations {
+    static int checksum(String sql) {
+        CRC32 crc = new CRC32();
+        crc.update(sql.getBytes());
+        return (int) crc.getValue();
+    }
+
+    public static void main(String[] args) {
+        // pasta: versão -> SQL, em ordem numérica
+        var pasta = new TreeMap<Integer, String>();
+        pasta.put(10, "create index ix on t(c);");
+        pasta.put(9, "alter table t add c int;");
+        pasta.put(1, "create table t(id int);");
+        // histórico no banco: versão -> checksum
+        var hist = new TreeMap<Integer, Integer>();
+        for (var m : pasta.entrySet()) {
+            hist.put(m.getKey(), checksum(m.getValue()));
+            System.out.println("aplicou V" + m.getKey());
+        }
+        // alguém "corrige" a V1, que já rodou
+        pasta.put(1, "create table t(id bigint);");
+        for (var m : pasta.entrySet()) {
+            int banco = hist.get(m.getKey());
+            if (banco != checksum(m.getValue()))
+                System.out.println("RECUSADO: V"
+                    + m.getKey() + " mudou depois"
+                    + " de aplicada");
+        }
+        System.out.println("correção: um V11 novo");
+    }
+}
+```
+
+```output
+aplicou V1
+aplicou V9
+aplicou V10
+RECUSADO: V1 mudou depois de aplicada
+correção: um V11 novo
+```
+
+```notes
+6 = "CRC32 (Cyclic Redundancy Check, 32 bits; Verificação de Redundância Cíclica de 32 bits): muda com qualquer byte."
+13 = "Como texto, \"V10\" viria antes de \"V9\" (compara \"1\" com \"9\"). Por isso a ferramenta extrai o número do nome."
+28 = "No Flyway real: `Migration checksum mismatch for migration version 1`."
+```
+
+## incidente-typo.log
+
+{{quiz:c1-incident-1}}
+
+# A fila atrás do ALTER
+
+- SELECT e escritas convivem; quase todo ALTER TABLE pede ACCESS EXCLUSIVE, que conflita com tudo.
+- Um pedido espera quem tem o lock e quem está na fila à frente: atrás de uma transação longa, um ALTER de milissegundos para a API inteira.
+- Contra a espera: lock_timeout de poucos segundos em toda migration e deploy com retry.
+
+## ideia.md
+
+```md
+# A fila atrás do ALTER
+- Todo comando pega lock de tabela. **SELECT**: ACCESS SHARE. **INSERT, UPDATE, DELETE**: ROW EXCLUSIVE. Eles convivem.
+- Quase todo **ALTER TABLE** pede **ACCESS EXCLUSIVE**, que conflita com tudo, inclusive com SELECT.
+- **A regra da fila**: o pedido espera quem tem o lock **e** quem está na fila à frente com modo conflitante.
+- Atrás de uma transação longa, o ALTER espera, e cada pedido da API (Application Programming Interface, Interface de Programação de Aplicações) para atrás dele.
+- Dois custos: a **espera** pelo lock (quem usa a tabela) e a **duração** do comando (o que ele faz).
+- Contra a espera: `SET lock_timeout = '3s'` em toda migration, via `spring.flyway.init-sqls`, e deploy com retry.
+```
+
+```notes
+4 = "O PostgreSQL não cancela o relatório sozinho; só um timeout tira alguém da fila."
+```
+
+```panel
+kind = "flow"
+title = "Quem espera quem"
+caption = "Pool de 10 conexões, o padrão do HikariCP: acaba em segundos."
+steps = [
+  "relatório",
+  "ALTER",
+  "SELECT, INSERT, SELECT",
+]
+```
+
+## FilaDeLocks.java
+
+```java
+import java.util.*;
+
+public class FilaDeLocks {
+    enum Modo { ACCESS_SHARE, ROW_EXCLUSIVE,
+        SHARE_UPDATE_EXCLUSIVE, SHARE,
+        ACCESS_EXCLUSIVE }
+
+    // com quem cada modo conflita (doc. do Postgres)
+    static Set<Modo> conflitos(Modo m) {
+        return switch (m) {
+            case ACCESS_SHARE ->
+                EnumSet.of(Modo.ACCESS_EXCLUSIVE);
+            case ROW_EXCLUSIVE -> EnumSet.of(
+                Modo.SHARE, Modo.ACCESS_EXCLUSIVE);
+            case SHARE_UPDATE_EXCLUSIVE -> EnumSet.of(
+                Modo.SHARE_UPDATE_EXCLUSIVE,
+                Modo.SHARE, Modo.ACCESS_EXCLUSIVE);
+            case SHARE -> EnumSet.of(
+                Modo.ROW_EXCLUSIVE,
+                Modo.SHARE_UPDATE_EXCLUSIVE,
+                Modo.ACCESS_EXCLUSIVE);
+            case ACCESS_EXCLUSIVE ->
+                EnumSet.allOf(Modo.class);
+        };
+    }
+
+    record Pedido(String quem, Modo modo) {}
+    static List<Pedido> tem = new ArrayList<>();
+    static List<Pedido> fila = new ArrayList<>();
+
+    // devolve quem bloqueia, ou null se roda
+    static String bloqueio(Pedido p) {
+        var c = conflitos(p.modo());
+        for (var t : tem)
+            if (c.contains(t.modo())) return t.quem();
+        for (var f : fila)
+            if (c.contains(f.modo()))
+                return f.quem() + ", na fila";
+        return null;
+    }
+
+    static void chegam(List<Pedido> pedidos) {
+        for (var p : pedidos) {
+            String b = bloqueio(p);
+            (b == null ? tem : fila).add(p);
+            System.out.printf("%-9s %-16s %s%n",
+                p.quem(), p.modo(),
+                b == null ? "roda" : "espera " + b);
+        }
+        System.out.println("esperando: "
+            + fila.size() + " de 5");
+    }
+
+    public static void main(String[] a) {
+        System.out.println("== ADD COLUMN");
+        chegam(List.of(
+            new Pedido("relatório", Modo.ACCESS_SHARE),
+            new Pedido("flyway", Modo.ACCESS_EXCLUSIVE),
+            new Pedido("api-1", Modo.ACCESS_SHARE),
+            new Pedido("api-2", Modo.ROW_EXCLUSIVE),
+            new Pedido("api-3", Modo.ACCESS_SHARE)));
+
+        System.out.println("== 3 s depois: lock_timeout");
+        var flyway = fila.remove(0);
+        System.out.println(flyway.quem() + "    canceling"
+            + " statement due to lock timeout");
+        var resto = List.copyOf(fila);
+        fila.clear();
+        chegam(resto);
+    }
+}
+```
+
+```output
+== ADD COLUMN
+relatório ACCESS_SHARE     roda
+flyway    ACCESS_EXCLUSIVE espera relatório
+api-1     ACCESS_SHARE     espera flyway, na fila
+api-2     ROW_EXCLUSIVE    espera flyway, na fila
+api-3     ACCESS_SHARE     espera flyway, na fila
+esperando: 4 de 5
+== 3 s depois: lock_timeout
+flyway    canceling statement due to lock timeout
+api-1     ACCESS_SHARE     roda
+api-2     ROW_EXCLUSIVE    roda
+api-3     ACCESS_SHARE     roda
+esperando: 0 de 5
+```
+
+```notes
+36 = "O SELECT não conflita com o relatório, mas conflita com o ACCESS EXCLUSIVE que pediu antes."
+65 = "A migration falhou, a API não."
+```
+
+## incidente-pg-locks.log
+
+{{quiz:c2-incident-1}}
+
+# O DDL que não trava
+
+- Contra a duração, escolho a forma: ADD COLUMN sem default volátil, DROP e RENAME só mexem no catálogo; troca de tipo e default volátil reescrevem a tabela segurando o lock.
+- CREATE INDEX comum pega SHARE e trava as escritas no build inteiro; o CONCURRENTLY não trava ninguém, mas não roda em transação e vai numa migration só dele.
+- NOT NULL em tabela grande: CHECK NOT VALID, VALIDATE, e só então SET NOT NULL, que não varre.
+
+## ideia.md
+
+```md
+# O DDL que não trava
+- Lock forte é aceitável **se dura milissegundos**. O que pesa é o comando varrer ou reescrever a tabela segurando o lock.
+- **Só catálogo**: ADD COLUMN sem default volátil (PostgreSQL 11+), DROP COLUMN, RENAME.
+- **Reescreve ou varre**: ALTER COLUMN TYPE, default volátil, SET NOT NULL direto.
+- **Índice**: `CREATE INDEX CONCURRENTLY`, sozinho numa migration, porque não roda dentro de transação.
+- **NOT NULL**: `CHECK (col IS NOT NULL) NOT VALID` é instantâneo; `VALIDATE` varre sem bloquear leitura nem escrita; `SET NOT NULL` aproveita o CHECK.
+```
+
+```notes
+5 = "O Flyway roda cada migration numa transação: ALTER seguido de CREATE INDEX no mesmo arquivo segura o ACCESS EXCLUSIVE até o índice acabar."
+6 = "Num milhão de linhas, o SET NOT NULL levou 59 ms varrendo e 0,7 ms com o CHECK validado antes (PostgreSQL 16)."
+```
+
+```panel
+kind = "table"
+title = "Lock e custo de cada DDL"
+header = ["Comando", "Lock", "Bloqueia", "Reescreve ou varre?"]
+rows = [
+  ["ADD COLUMN sem default", "ACCESS EXCLUSIVE", "tudo, por um instante", "não: só catálogo"],
+  ["ADD COLUMN DEFAULT clock_timestamp()", "ACCESS EXCLUSIVE", "tudo", "reescreve"],
+  ["ALTER COLUMN TYPE", "ACCESS EXCLUSIVE", "tudo", "reescreve"],
+  ["SET NOT NULL", "ACCESS EXCLUSIVE", "tudo", "varre, sem CHECK válido"],
+  ["CREATE INDEX", "SHARE", "INSERT, UPDATE, DELETE", "varre o build inteiro"],
+  ["CREATE INDEX CONCURRENTLY", "SHARE UPDATE EXCLUSIVE", "só outro DDL", "varre duas vezes"],
+]
+```
+
+## armadilha.sql
+
+{{quiz:c3-trap-1}}
+
+## incidente-tipo.log
+
+{{quiz:c3-incident-1}}
+
+# Expand/contract: duas versões, um banco
+
+- No rolling update e no rollback, duas versões do código usam o mesmo banco: toda migration serve à atual e à anterior.
+- Mudança que quebra vira releases: expand, grava nas duas, backfill, lê a nova e, depois, contract.
+- O backfill vai fora da migration, em lotes curtos e retomáveis.
+
+## ideia.md
+
+```md
+# Expand/contract: duas versões, um banco
+- No rolling update, nova e antiga atendem juntas; o rollback traz a antiga ao banco da nova.
+- Então **toda migration serve a duas versões**: a que roda e a anterior.
+- Mudança que quebra (renomear, remover, trocar tipo) vira várias releases.
+- **Expand**: coluna nova, nula. Código grava nas duas. Backfill. Leituras passam para a nova.
+- **Contract**: drop numa release posterior, quando nenhuma versão no ar nem alvo de rollback usa o velho.
+- **Backfill fora da migration**: lotes por faixa da PK (Primary Key, Chave Primária), pausa, retomável por `IS NULL`.
+- Um UPDATE único segura locks de linha e gera WAL (Write-Ahead Log, Log de Escrita Antecipada) de uma vez: réplicas atrasam.
+- Preço: 4 ou 5 deploys. Ganho: rollback seguro em cada passo.
+```
+
+```notes
+4 = "Trocar tipo também: coluna nova, em vez do ALTER COLUMN TYPE do V33."
+5 = "Alternativa: um trigger no banco copia de uma coluna para a outra."
+```
+
+```panel
+kind = "flow"
+title = "Os passos"
+steps = [
+  "expand: coluna nula",
+  "v2 grava nas duas",
+  "backfill",
+  "v3 lê a nova",
+  "contract: drop",
+]
+```
+
+```panel
+kind = "text"
+title = "Um lote do backfill (keyset)"
+lines = [
+  "`UPDATE pedido SET valor_centavos = (valor * 100)::bigint`",
+  "`WHERE id > :ultimo AND id <= :ultimo + 5000`",
+  "`AND valor_centavos IS NULL;`",
+]
+```
+
+## incidente-rename.log
+
+{{quiz:c4-incident-1}}
+
+## ExpandContract.java
+
+```java
+import java.util.List;
+import java.util.Set;
+
+public class ExpandContract {
+    record Versao(String nome, List<String> usa,
+                  List<String> grava) {}
+    static final String V = "valor";
+    static final String C = "valor_centavos";
+    // v2 lê valor, v3 lê valor_centavos
+    static final Versao
+        v1 = new Versao("v1", List.of(V), List.of(V)),
+        v2 = new Versao("v2",
+            List.of(V, C), List.of(V, C)),
+        v3 = new Versao("v3",
+            List.of(V, C), List.of(V, C)),
+        v4 = new Versao("v4", List.of(C), List.of(C));
+
+    // null se a versão funciona com o esquema
+    static String erro(Versao v, Set<String> cols,
+                       Set<String> notNull) {
+        for (var c : v.usa())
+            if (!cols.contains(c)) return "falta " + c;
+        for (var c : notNull)
+            if (!v.grava().contains(c))
+                return "INSERT sem " + c;
+        return null;
+    }
+
+    static void passo(String nome, Set<String> cols,
+            Set<String> notNull, Versao... noAr) {
+        var s = new StringBuilder(
+            "%-15s".formatted(nome));
+        for (var v : noAr) {
+            String e = erro(v, cols, notNull);
+            s.append(" " + v.nome()).append(
+                e == null ? " ok" : " QUEBRA: " + e);
+        }
+        System.out.println(s);
+    }
+
+    public static void main(String[] a) {
+        var vc = Set.of(V, C);
+        System.out.println("== uma migration só");
+        passo("V20 converte", Set.of(C), Set.of(C),
+            v1, v4);
+        System.out.println("== expand/contract");
+        passo("V20 expand", vc, Set.of(V), v1, v2);
+        passo("V21 not null", vc, vc, v2, v3);
+        passo("V22 valor nulo", vc, Set.of(C), v3, v4);
+        passo("V23 contract", Set.of(C), Set.of(C), v4);
+    }
+}
+```
+
+```output
+== uma migration só
+V20 converte    v1 QUEBRA: falta valor v4 ok
+== expand/contract
+V20 expand      v1 ok v2 ok
+V21 not null    v2 ok v3 ok
+V22 valor nulo  v3 ok v4 ok
+V23 contract    v4 ok
+```
+
+```notes
+23 = "NOT NULL que a versão não grava quebra o INSERT: por isso o V22 vem antes da v4."
+44 = "A v1 roda nos pods antigos e é o alvo do rollback."
+50 = "A v3 ainda grava valor: o contract espera ela sair do rollback."
+```
+
+# Mais fundo: o que o entrevistador cava
+
+- CONCURRENTLY que falha deixa o índice INVALID, e o IF NOT EXISTS esconde: o script refeito faz DROP INDEX CONCURRENTLY IF EXISTS antes.
+- lock_timeout limita a espera e statement_timeout a duração; o script do índice usa statement_timeout = 0.
+- Migration lenta na subida morre pelo probe: times maiores migram num Job. O advisory lock transacional do Flyway trava o CONCURRENTLY.
+- Branches paralelas: check no CI, versão por data e hora e renumerar antes do merge; outOfOrder em produção, não.
+
+## incidente-indice-invalido.log
+
+{{quiz:c5-incident-1}}
+
+## ideia.md
+
+```md
+# A migration fora da subida
+- Cinco pods sobem juntos: o **advisory lock** do Flyway deixa um migrar; os outros esperam e acham tudo feito.
+- Migration lenta na subida segura o pod até o probe matá-lo no meio.
+- Times maiores migram num **Job** do Kubernetes ou num passo do pipeline, com `spring.flyway.enabled=false` na aplicação.
+- Dois timeouts: `lock_timeout` limita a **espera**, `statement_timeout` limita a **duração**.
+- Um índice grande pode levar uma hora: um `statement_timeout` global o mataria no meio e deixaria outro INVALID.
+```
+
+```notes
+6 = "Só no script do índice: `SET statement_timeout = 0`, mantendo o `lock_timeout`."
+```
+
+```panel
+kind = "table"
+title = "Branches paralelas"
+caption = "O que funciona: check no CI (Continuous Integration, Integração Contínua), versão por data e hora (`V20261103_1412__…`), que deixa colisão rara, e renumerar antes do merge."
+header = ["Caso", "O que o Flyway faz"]
+rows = [
+  ["duas V31", "recusa versão duplicada e falha na subida"],
+  ["V31 entra depois da V32 aplicada", "não aplica; validate falha: Detected resolved migration not applied to database"],
+  ["`outOfOrder=true`", "aplica, e produção roda uma ordem que nenhum ambiente testou"],
+]
+```
+
+## incidente-concurrently-preso.log
+
+{{quiz:c5-incident-2}}

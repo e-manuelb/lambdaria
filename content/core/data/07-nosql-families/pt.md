@@ -1,0 +1,463 @@
++++
+title = "Famílias NoSQL"
+npc = "Agrimensora Nívea Trilha"
+hello = [
+  "Túnel bom é cavado para onde o povo mais anda.",
+  "Primeiro me diga quais perguntas você faz. Depois eu desenho o mapa.",
+]
+after = "Embuta o que anda junto. O que cresce sem fim ganha túnel próprio."
+
+[techniques.embed-bounded]
+name = "Embutir só o limitado"
+desc = "Embuta o que é lido junto e tem tamanho limitado; o que cresce sem fim vai para outra coleção."
+
+[techniques.atomic-document-op]
+name = "Um documento, uma operação"
+desc = "No MongoDB, $push e $inc no mesmo documento são atômicos, sem transação multi-documento."
+
+[techniques.write-majority]
+name = "Write concern majority"
+desc = "A escrita só é confirmada quando a maioria do replica set a tem, e sobrevive à troca de primário."
++++
+
+# A pergunta escolhe o banco
+
+- O relacional junta na hora da consulta; o NoSQL guarda já no formato da pergunta mais feita.
+- Cada família faz uma pergunta voar: chave-valor pela chave, documento pelo agregado, colunar larga pela chave de partição.
+- Começo pelos padrões de acesso, não pelo schema. PostgreSQL segue padrão no núcleo, e o jsonb cobre a parte flexível.
+- Pergunta nova em colunar larga é tabela nova, alimentada na escrita, nunca ALLOW FILTERING.
+
+## ideia.md
+
+```md
+# Modele pela pergunta, não pela moda
+- O relacional, de **SQL** (Structured Query Language, Linguagem de Consulta Estruturada), junta na hora da consulta.
+- O **NoSQL** (Not only SQL, Não Só SQL) guarda no formato da pergunta mais feita: a resposta é montada **na escrita**.
+- **Chave-valor** acha pela chave. **Documento** traz o agregado inteiro em **JSON** (JavaScript Object Notation, Notação de Objetos JavaScript).
+- **Colunar larga** só responde rápido com a chave de partição.
+- O preço: perder JOIN, transação entre registros, consulta livre e, às vezes, consistência forte.
+- O **PostgreSQL** segue como padrão do núcleo transacional.
+```
+
+```notes
+4 = "`$lookup` em toda tela é sinal de que o modelo foi desenhado como tabelas."
+7 = "`jsonb` com índice GIN (Generalized Inverted Index, Índice Invertido Generalizado) cobre a parte flexível sem sair do banco."
+```
+
+```panel
+kind = "table"
+title = "Cada família, uma pergunta"
+caption = "Grafo e série temporal: saiba reconhecer. O dia a dia em Java é documento e chave-valor."
+header = ["Família", "Voa", "Dói"]
+rows = [
+  ["Chave-valor (Redis)", "\"sessão 8f3a?\"", "busca fora da chave"],
+  ["Documento (MongoDB)", "\"o pedido 981 inteiro\"", "relatório entre coleções"],
+  ["Colunar larga (Cassandra)", "\"sensor 12 hoje\", milhões de escritas/s", "filtro fora da chave"],
+  ["Grafo (Neo4j)", "\"contas a 3 transferências desta\"", "somar milhões de registros"],
+  ["Série temporal (InfluxDB)", "\"latência por minuto\"", "mudar ponto antigo"],
+]
+```
+
+## incidente-filtering.log
+
+{{quiz:c1-incident-1}}
+
+# Embutir ou referenciar
+
+- Em documento a ordem inverte: listo as perguntas e a frequência delas, e desenho para a mais frequente ler um documento só.
+- Embuto o que é lido junto, pertence ao pai e tem tamanho limitado, como os itens do pedido.
+- Referencio o que é compartilhado, muda sozinho ou cresce sem limite, como o cadastro do cliente ou as avaliações.
+- Copiar um resumo é certo quando ele é fato congelado, como o preço pago, ou quase nunca muda.
+- Array sem limite fica lento muito antes do teto de 16 MiB: cada nova entrada regrava o documento inteiro.
+
+## ideia.md
+
+```md
+# Embutir ou referenciar
+- No relacional, normalizo e penso nas consultas depois. Em documento, a ordem **inverte**: primeiro as perguntas e quantas vezes rodam.
+- É a pasta do cliente: grampear a nota ou anotar "ver nota 4471".
+- **Embuta** o que é lido junto, é do pai e tem tamanho limitado: os itens do pedido.
+- **Referencie** o que é compartilhado, muda sozinho ou cresce sem limite: outra coleção, com o id do pai.
+- **Copie um resumo** se ele quase nunca muda ou deve ficar congelado: o preço pago é fato histórico, não referência ao preço atual.
+```
+
+```notes
+6 = "O e-mail copiado em cada pedido custou 4 escritas, e entre a 1ª e a 4ª alguém lê o velho. O pedido precisava do e-mail atual?"
+```
+
+```panel
+kind = "table"
+title = "Mesmo pedido, três modelos"
+caption = "Referência em documento é o relacional sem a ajuda do banco: a aplicação faz o JOIN."
+header = ["Padrão", "Embutido", "Referências", "Tabelas (SQL)"]
+rows = [
+  ["Tela do pedido 981", "1 lido, 1 ida", "8 lidos, 4 idas", "8 lidos, 1 ida (JOIN)"],
+  ["Ana trocou de e-mail", "4 escritos", "1 escrito", "1 escrito"],
+  ["Adicionar item", "1 documento, atômico", "2 registros, transação", "2 registros, transação"],
+]
+```
+
+## armadilha.java
+
+{{quiz:c2-trap-1}}
+
+## Avaliacoes.java
+
+```java
+public class Avaliacoes {
+    public static void main(String[] args) {
+        long kb = 1024, mb = kb * kb;
+        long porAval = 200;  // bytes (suposição)
+        long doc = 500;      // produto sem avaliações
+        long embutido = 0, separado = 0;
+        for (int n = 1; n <= 20_000; n++) {
+            doc += porAval;
+            embutido += doc;       // regrava tudo
+            separado += porAval;   // 1 doc novo
+            if (n == 1_000 || n == 20_000) {
+                System.out.println(n + " avaliações:");
+                System.out.println("  documento: "
+                    + doc / kb + " KB");
+                System.out.println("  embutido gravou "
+                    + embutido / mb + " MB");
+                System.out.println("  separado gravou "
+                    + separado / kb + " KB");
+            }
+        }
+        long teto = 16 * mb;   // 16 MiB por documento
+        System.out.println("teto: "
+            + (teto - 500) / porAval + " avaliações");
+        System.out.println("a tela mostra 5 e lê "
+            + doc / kb + " KB");
+    }
+}
+```
+
+```output
+1000 avaliações:
+  documento: 195 KB
+  embutido gravou 95 MB
+  separado gravou 195 KB
+20000 avaliações:
+  documento: 3906 KB
+  embutido gravou 38158 MB
+  separado gravou 3906 KB
+teto: 83883 avaliações
+a tela mostra 5 e lê 3906 KB
+```
+
+```notes
+9 = "Cada `$push` regrava o documento inteiro: o custo de uma avaliação nova cresce com o tamanho do produto."
+21 = "16 MiB é o limite do BSON (Binary JSON, JSON Binário), o formato do documento. A lentidão chega muito antes."
+24 = "A saída: coleção `avaliacoes` com `produtoId` indexado, mais um resumo no produto."
+```
+
+# Um documento, uma operação
+
+- Uma operação num documento só é atômica: $push e $inc na mesma updateOne vão juntos, sem transação.
+- Ler, mudar em Java e salvar o documento inteiro perde a escrita do vizinho: mando $push e $inc ao banco, ou uso @Version.
+- Entre documentos, transação multi-documento custa mais: embuto o que muda junto.
+- Índice composto pela regra ESR, conferido no explain: IXSCAN com chaves examinadas perto das devolvidas.
+- No Spring Data MongoDB, @CompoundIndex não cria índice desde a 3.0: o índice vai numa migração.
+
+## ideia.md
+
+```md
+# Um documento, uma operação
+- Uma operação num documento só é **atômica**, mesmo mexendo em vários campos.
+- Ler, mudar em Java e dar `save()` no documento inteiro **sobrescreve** quem gravou no meio.
+- Entre documentos, **transação multi-documento**: existe desde a 4.0 em replica set, e custa mais.
+- Índice composto pela regra **ESR** (Equality, Sort, Range: Igualdade, Ordenação, Intervalo).
+- No `explain`, **COLLSCAN** lê a coleção toda; **IXSCAN** vai pelo índice.
+```
+
+```notes
+4 = "Em cluster sharded, só desde a 4.2. Modelar para mudar um documento só sai mais barato."
+5 = "`@CompoundIndex` só declara: desde o Spring Data 3.0, `auto-index-creation` vem desligado."
+6 = "Compare chaves examinadas (totalKeysExamined) com devolvidos (nReturned): perto de 1 para 1 é bom."
+```
+
+```panel
+kind = "table"
+title = "ESR: pedidos da Ana, mais novos primeiro"
+caption = "Igualdade (cliente) primeiro, ordenação (data) depois: o índice já entrega em ordem, sem ordenar em memória."
+header = ["Índice", "Plano (mongosh)", "Examinados"]
+rows = [
+  ["nenhum", "`SORT <- COLLSCAN`", "4"],
+  ["`{ 'cliente.id': 1, criadoEm: -1 }`", "`FETCH <- IXSCAN`", "3"],
+]
+```
+
+## armadilha.java
+
+{{quiz:c3-trap-1}}
+
+## ItemPerdido.java
+
+```java
+import java.util.*;
+
+public class ItemPerdido {
+    record Pedido(List<String> itens, long total) {
+        Pedido com(String item, long v) {
+            var l = new ArrayList<>(itens);
+            l.add(item);
+            return new Pedido(l, total + v);
+        }
+    }
+
+    static Pedido banco; // o documento 981
+
+    public static void main(String[] a) {
+        long caneca = 4500; // centavos
+        // dois cliques em "Adicionar caneca"
+        banco = novo();
+        var r1 = banco; // findById do 1º clique
+        var r2 = banco; // findById do 2º clique
+        banco = r1.com("CAN-01", caneca); // save
+        banco = r2.com("CAN-01", caneca); // save
+        mostrar("save inteiro", banco);
+
+        banco = novo();
+        pushInc("CAN-01", caneca);
+        pushInc("CAN-01", caneca);
+        mostrar("push+inc no banco", banco);
+    }
+
+    // updateOne com $push e $inc: o servidor
+    // aplica a mudança na versão atual
+    static synchronized void pushInc(
+            String item, long v) {
+        banco = banco.com(item, v);
+    }
+
+    static Pedido novo() {
+        return new Pedido(List.of(
+            "CAF-500 x2", "FIL-103", "CAN-01"), 11730);
+    }
+
+    static void mostrar(String s, Pedido p) {
+        System.out.println(s + ": "
+            + p.itens().size() + " itens, R$ "
+            + p.total() / 100 + ","
+            + p.total() % 100);
+    }
+}
+```
+
+```output
+save inteiro: 4 itens, R$ 162,30
+push+inc no banco: 5 itens, R$ 207,30
+```
+
+```notes
+21 = "É o `findById` + `save` da armadilha: o 2º save grava a cópia lida antes do 1º. Esperado: 5 itens."
+32 = "O MongoDB garante isso por documento, sem você escrever lock."
+```
+
+## incidente-indice.log
+
+{{quiz:c3-incident-1}}
+
+# A escrita confirmada que sumiu
+
+- Num replica set, o primário grava no oplog e os secundários copiam depois; o write concern diz quando o cliente recebe OK.
+- Com w: 1, o OK sai só do primário. Se ele cai antes de replicar, o eleito não tem a escrita, e o antigo a desfaz no rollback ao voltar.
+- Com w: majority, o OK espera a maioria. Ninguém vota em candidato com oplog atrasado, então o eleito tem a escrita.
+- Majority é o padrão desde o MongoDB 5.0, menos com árbitro. Deixo explícito na conexão, com retryWrites e escrita idempotente.
+
+## ideia.md
+
+```md
+# A escrita confirmada que sumiu
+- Num **replica set**, o primário grava no **oplog** (log de operações), e os secundários o copiam depois.
+- O **write concern** diz quando o cliente recebe OK. Com `w: 1`, basta o primário.
+- Com `w: "majority"`, o OK espera a maioria: 2 de 3 nós.
+- Na eleição, ninguém vota em candidato com oplog atrasado: o eleito tem o que a maioria tem.
+- É o padrão desde o 5.0, menos com árbitro, no **PSA** (Primary-Secondary-Arbiter, primário, secundário e árbitro).
+```
+
+```notes
+3 = "Escrever com `w: 1` \"para ganhar desempenho\" troca alguns milissegundos por pedidos que podem sumir."
+```
+
+## WriteConcernReplicaSet.java
+
+```java
+import java.util.*;
+
+public class WriteConcernReplicaSet {
+    record No(String nome, List<String> oplog) {
+        public String toString() {
+            return nome + oplog;
+        }
+    }
+
+    public static void main(String[] args) {
+        cenario(false);
+        cenario(true);
+    }
+
+    static void cenario(boolean majority) {
+        System.out.println(majority
+            ? "== w: majority" : "== w: 1");
+        No a = no("A"), b = no("B"), c = no("C");
+        a.oplog().add("990"); // grava no primário
+        if (majority) b.oplog().add("990");
+        System.out.println("1. OK ao cliente: "
+            + List.of(a, b, c));
+        // 2. A cai antes de replicar mais
+        // 3. eleição entre B e C
+        No eleito = b.oplog().size()
+            >= c.oplog().size() ? b : c;
+        System.out.println("3. eleito: " + eleito);
+        // 4. o pedido 991 entra no novo primário
+        eleito.oplog().add("991");
+        // 5. A volta e compara com o primário
+        var desfeito = new ArrayList<>(a.oplog());
+        desfeito.removeAll(eleito.oplog());
+        System.out.println("5. rollback em A: "
+            + (desfeito.isEmpty() ? "nada" : desfeito));
+        System.out.println("6. pedido 990 existe? "
+            + eleito.oplog().contains("990"));
+    }
+
+    static No no(String nome) {
+        return new No(nome,
+            new ArrayList<>(List.of("980")));
+    }
+}
+```
+
+```output
+== w: 1
+1. OK ao cliente: [A[980, 990], B[980], C[980]]
+3. eleito: B[980]
+5. rollback em A: [990]
+6. pedido 990 existe? false
+== w: majority
+1. OK ao cliente: [A[980, 990], B[980, 990], C[980]]
+3. eleito: B[980, 990]
+5. rollback em A: nada
+6. pedido 990 existe? true
+```
+
+```notes
+20 = "Com majority, o OK espera B copiar: 2 de 3 nós têm o 990."
+25 = "Na vida real, quem tem o oplog mais novo vence porque os outros recusam o voto a quem está atrás."
+33 = "O MongoDB guarda o desfeito num arquivo .bson à parte. Ninguém avisa o cliente."
+```
+
+```panel
+kind = "flow"
+title = "Com w: 1"
+steps = [
+  "A grava 990 e confirma",
+  "A cai",
+  "B é eleito",
+  "pedido 991 segue em B",
+  "A volta",
+]
+```
+
+## incidente-rollback.log
+
+{{quiz:c4-incident-1}}
+
+# Mais fundo: o que o entrevistador cava
+
+- O Cassandra é LSM: a escrita vai ao commit log e à memtable, e nada é alterado no disco; a leitura e a compaction pagam a conta.
+- Apagar é escrever um tombstone. Fila no Cassandra faz a leitura atravessar milhares deles: aviso com 1.000, consulta abortada com 100.000.
+- O tombstone vive gc_grace_seconds (10 dias) para a réplica fora do ar não ressuscitar o dado; o repair roda dentro desse prazo.
+- Partição grande não se divide: ponho um balde na chave (cliente + mês, ou hash % N) e faço fan-out na leitura.
+- Escrever com majority e ler do secundário pode trazer o velho, porque o read concern padrão é local. No DynamoDB, o GSI só tem leitura eventual.
+
+## lsm.md
+
+```md
+# Por que escrever no Cassandra é barato
+- Um banco com **B-tree** (PostgreSQL) acha a página no disco e a reescreve no lugar.
+- O Cassandra é **LSM** (Log-Structured Merge, Mesclagem Estruturada em Log): nunca altera o disco.
+- A escrita vai ao fim do **commit log** e a uma tabela ordenada em memória, a **memtable**.
+- Cheia, a memtable vira uma **SSTable** (Sorted String Table, Tabela de Strings Ordenadas), imutável.
+- A **compaction** junta SSTables e fica com a versão mais nova de cada linha.
+```
+
+```notes
+5 = "Ler pode exigir várias SSTables. O bloom filter de cada uma diz \"com certeza não está\" ou \"talvez esteja\", e evita abrir a maioria."
+6 = "Write amplification: a compaction reescreve o mesmo dado várias vezes no disco."
+```
+
+```panel
+kind = "table"
+title = "B-tree x LSM"
+header = ["", "B-tree", "LSM"]
+rows = [
+  ["Escrita", "atualiza a página (aleatória)", "commit log + memtable (sequencial)"],
+  ["Leitura", "um caminho na árvore", "memtable + várias SSTables"],
+  ["Apagar", "remove a entrada", "grava um tombstone"],
+]
+```
+
+## Fila.java
+
+```java
+import java.util.*;
+
+public class Fila {
+    static final String MORTO = "tombstone";
+
+    public static void main(String[] a) {
+        for (int n : new int[] {500, 50_000, 150_000})
+            ler(n);
+    }
+
+    // n jobs inseridos, processados e apagados;
+    // 1 job novo espera na cabeça da fila
+    static void ler(int n) {
+        var particao =
+            new TreeMap<Integer, String>();
+        for (int id = 0; id < n; id++) {
+            particao.put(id, "job"); // INSERT
+            particao.put(id, MORTO); // DELETE
+        }
+        particao.put(n, "job");
+        int mortos = 0;
+        for (var v : particao.values()) {
+            if (v != MORTO) break;
+            if (++mortos > 100_000) {
+                System.out.println(n
+                    + ": ERROR consulta abortada");
+                return;
+            }
+        }
+        System.out.println(n + ": "
+            + (mortos > 1_000 ? "WARN " : "ok ")
+            + "1 vivo, " + mortos + " tombstones");
+    }
+}
+```
+
+```output
+500: ok 1 vivo, 500 tombstones
+50000: WARN 1 vivo, 50000 tombstones
+150000: ERROR consulta abortada
+```
+
+```notes
+18 = "O DELETE não tira a linha: grava um marcador. Só a compaction o descarta."
+24 = "Os padrões do Cassandra: tombstone_warn_threshold 1.000 (só avisa) e tombstone_failure_threshold 100.000 (aborta)."
+```
+
+## incidente-zumbi.log
+
+{{quiz:c5-incident-1}}
+
+## consistencia.md
+
+```md
+# Ler logo depois de escrever
+- No MongoDB, o **read preference** escolhe o nó; o **read concern** escolhe o que se vê: `local` ou `majority`.
+- Sessão causal com read e write concern majority: o secundário espera alcançar a sua escrita.
+- No DynamoDB, a tabela aceita **ConsistentRead**, ao dobro do custo de leitura. O **GSI** (Global Secondary Index, Índice Secundário Global) é atualizado de forma assíncrona e o recusa.
+```

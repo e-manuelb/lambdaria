@@ -1,0 +1,475 @@
++++
+title = "Dinheiro em Java"
+npc = "Seu Centavo"
+hello = [
+  "Ah, plantonista novo! Sente aí.",
+  "Trinta anos de agência me ensinaram: o computador também erra centavo.",
+]
+after = "Lembre: dinheiro não é double. Nunca."
+
+[techniques.bigdecimal-from-string]
+name = "BigDecimal de String"
+desc = "Criado de String (ou valueOf), nunca com new BigDecimal(double)."
+
+[techniques.round-half-even]
+name = "Arredondar no fim (HALF_EVEN)"
+desc = "Um arredondamento só, no resultado, com o modo do contrato, em geral HALF_EVEN."
+
+[techniques.largest-remainder-split]
+name = "Rateio pelo maior resto"
+desc = "Entrega os centavos que sobram por regra fixa, e a soma sempre fecha."
++++
+
+# Dinheiro não é double
+
+- O double guarda frações em base 2, então 0,1 vira dízima e 0.1 + 0.2 dá 0.30000000000000004.
+- Saldo em long de centavos, taxa e conta do meio em BigDecimal criado de String.
+- O equals do BigDecimal olha a escala (2.0 ≠ 2.00): comparo com compareTo e normalizo a escala.
+
+## ideia.md
+
+```md
+# Dinheiro não é double
+- **double** guarda frações em base 2: 0,1 vira dízima, como 1/3 em decimal.
+- Saldo e lançamento: **long** de centavos. É exato e cabe num BIGINT.
+- Taxa, juros e conta do meio: **BigDecimal**, sempre criado de String.
+- Compare com `compareTo`. O `equals` olha a escala também.
+- BigDecimal é imutável: `total.add(x)` sem atribuir não faz nada.
+```
+
+```notes
+2 = "A régua do double marca potências de 2. Um décimo não cai em marca nenhuma."
+3 = "`Math.addExact` e `multiplyExact` lançam ArithmeticException no estouro, em vez de virar lixo em silêncio."
+```
+
+```panel
+kind = "table"
+title = "Qual tipo, para quê"
+header = ["Tipo", "Use para"]
+rows = [
+  ["`long` de centavos", "saldo, lançamento, valor de pagamento"],
+  ["`BigDecimal`", "taxa, juros, câmbio, conta do meio"],
+  ["`double`", "nunca para valor; ok para métrica"],
+]
+```
+
+## Dinheiro.java
+
+```java
+import java.math.BigDecimal;
+import java.util.*;
+
+public class Dinheiro {
+    public static void main(String[] args) {
+        System.out.println(0.1 + 0.2);
+        System.out.println(new BigDecimal(0.1));
+        System.out.println(new BigDecimal("0.1"));
+
+        var a = new BigDecimal("2.0");
+        var b = new BigDecimal("2.00");
+        System.out.println(a.equals(b));
+        System.out.println(a.compareTo(b) == 0);
+        var set = new HashSet<>(List.of(a, b));
+        System.out.println(set.size());
+    }
+}
+```
+
+```output
+0.30000000000000004
+0.1000000000000000055511151231257827021181583404541015625
+0.1
+false
+true
+2
+```
+
+```notes
+7 = "O construtor de double herda o erro: o 0,1 que chegou torto da base 2 vira esses 55 dígitos."
+15 = "Dois elementos: `2.0` e `2.00` têm hash diferente. Um TreeSet usa compareTo e guardaria 1."
+```
+
+## armadilha.java
+
+{{quiz:c1-trap-1}}
+
+## incidente-tarifa.log
+
+{{quiz:c1-incident-1}}
+
+# Arredondar uma vez, com a regra do contrato
+
+- Toda conta que cria casas pede escala e modo explícitos: divide sem escala numa dízima lança ArithmeticException.
+- HALF_UP acumula viés numa soma. HALF_EVEN leva o empate ao par e o viés some.
+- O modo vem do contrato ou do regulador, e arredondo uma vez, no fim.
+
+## ideia.md
+
+```md
+# Uma casa nova pede escala e modo
+- Divisão, taxa, juros e câmbio criam casas: diga sempre a **escala** e o **modo**.
+- **HALF_UP** sobe todo empate e cria viés. **HALF_EVEN**, o do banqueiro, leva o empate ao par: 2,345 vira 2,34 e 2,355 vira 2,36.
+- O modo vem do **contrato** ou do regulador. Eu o deixo explícito, num lugar só, com teste.
+- Arredonde **uma vez, no fim**: arredondar a cada passo faz o erro render.
+```
+
+```notes
+2 = "`UNNECESSARY` lança exceção se precisar arredondar: bom para validar entrada."
+3 = "`DOWN` trunca rumo a zero. `FLOOR` desce até nos negativos: -2,345 vira -2,35."
+```
+
+```panel
+kind = "bars"
+title = "Somando 10.000 valores com meio centavo"
+caption = "Soma exata: 500.000,00. A cantina que sobe todo meio centavo ganha em cada troco."
+unit = "R$"
+items = [
+  { label = "HALF_UP", value = 50.0, color = "erro", text = "+50,00" },
+  { label = "HALF_EVEN", value = 0.0, color = "ok", text = "+0,00" },
+]
+```
+
+## Arredondar.java
+
+```java
+import java.math.*;
+import java.util.List;
+import static java.math.RoundingMode.*;
+
+public class Arredondar {
+    static String r(String v, RoundingMode m) {
+        var x = new BigDecimal(v);
+        return x.setScale(2, m).toString();
+    }
+
+    public static void main(String[] args) {
+        var casos = List.of("2.345", "2.355", "-2.345");
+        for (var v : casos) {
+            System.out.println(v
+                + " UP=" + r(v, HALF_UP)
+                + " EVEN=" + r(v, HALF_EVEN)
+                + " DOWN=" + r(v, DOWN)
+                + " FLOOR=" + r(v, FLOOR));
+        }
+        var dez = new BigDecimal("10");
+        var tres = new BigDecimal("3");
+        try {
+            dez.divide(tres);
+        } catch (ArithmeticException e) {
+            var msg = e.getMessage();
+            System.out.println(msg.split(";")[0]);
+        }
+        var q = dez.divide(tres, 2, HALF_EVEN);
+        System.out.println(q);
+    }
+}
+```
+
+```output
+2.345 UP=2.35 EVEN=2.34 DOWN=2.34 FLOOR=2.34
+2.355 UP=2.36 EVEN=2.36 DOWN=2.35 FLOOR=2.35
+-2.345 UP=-2.35 EVEN=-2.34 DOWN=-2.34 FLOOR=-2.35
+Non-terminating decimal expansion
+3.33
+```
+
+```notes
+18 = "DOWN e FLOOR só se separam nos negativos: -2,345 dá -2,34 com DOWN e -2,35 com FLOOR."
+23 = "Sem escala, 10/3 não tem fim e lança exceção."
+```
+
+## incidente-parcelas.log
+
+{{quiz:c2-incident-1}}
+
+# O centavo que sobra
+
+- Arredondar cada parte quase nunca fecha a soma: 100,00 em 3 dá 99,99.
+- Maior resto: trunco em centavos e entrego os centavos que faltam às partes de maior resto, com desempate fixo.
+- Defendo e testo o invariante: a soma das partes é o total, e cada parte fica a menos de 1 centavo do ideal.
+
+## ideia.md
+
+```md
+# O centavo que sobra
+- Três amigos, conta de 100,00: 33,33 cada e sobra 1 centavo. Alguém paga 33,34.
+- **Maior resto**: trunco cada parte em centavos e dou os centavos que faltam, um a um, às partes de maior resto.
+- O centavo extra vai para um lugar **fixo e documentado**: 1ª parcela, maior parte ou conta da casa. A auditoria refaz a conta.
+- Aparece em split entre lojistas, parcelas, frete e comissão.
+```
+
+```notes
+4 = "No parcelamento brasileiro, é comum a 1ª ou a última parcela absorver a diferença, conforme o contrato."
+```
+
+```panel
+kind = "table"
+title = "100,00 em pesos 1, 1 e 1"
+header = ["Parte", "Ideal", "Arredondado", "Maior resto"]
+rows = [
+  ["1", "33,3333", "33,33", "33,34"],
+  ["2", "33,3333", "33,33", "33,33"],
+  ["3", "33,3333", "33,33", "33,33"],
+  ["**Soma**", "100,00", "99,99", "100,00"],
+]
+```
+
+## armadilha.java
+
+{{quiz:c3-trap-1}}
+
+## Rateio.java
+
+```java
+import java.math.BigDecimal;
+import java.util.*;
+
+public class Rateio {
+    static long[] ratear(long total, long... pesos) {
+        int n = pesos.length;
+        long soma = Arrays.stream(pesos).sum();
+        long[] parte = new long[n], resto = new long[n];
+        long dado = 0;
+        for (int i = 0; i < n; i++) {
+            long v = Math.multiplyExact(total, pesos[i]);
+            parte[i] = v / soma;
+            resto[i] = v % soma;
+            dado += parte[i];
+        }
+        Integer[] ordem = new Integer[n];
+        for (int i = 0; i < n; i++) ordem[i] = i;
+        Arrays.sort(ordem,
+            (a, b) -> Long.compare(resto[b], resto[a]));
+        for (int k = 0; k < total - dado; k++)
+            parte[ordem[k]]++;
+        return parte;
+    }
+
+    static String r(long[] a) {
+        return Arrays.stream(a)
+            .mapToObj(c -> BigDecimal.valueOf(c, 2))
+            .toList().toString();
+    }
+
+    static boolean fecha(long total, long[] pesos) {
+        long[] p = ratear(total, pesos);
+        long soma = Arrays.stream(pesos).sum(), s = 0;
+        for (int i = 0; i < p.length; i++) {
+            double ideal = 1.0 * total * pesos[i] / soma;
+            if (Math.abs(p[i] - ideal) >= 1) return false;
+            s += p[i];
+        }
+        return s == total;
+    }
+
+    public static void main(String[] args) {
+        System.out.println(r(ratear(10_000, 1, 1, 1)));
+        System.out.println(r(ratear(10_000, 50, 30, 20)));
+        System.out.println(r(ratear(1_999, 85, 10, 5)));
+
+        var rnd = new Random(3);
+        boolean ok = true;
+        for (int t = 0; t < 100_000; t++) {
+            long total = rnd.nextInt(10_000_000);
+            int n = 1 + rnd.nextInt(12);
+            var pesos = rnd.longs(n, 1, 1000);
+            ok &= fecha(total, pesos.toArray());
+        }
+        var res = ok ? "ok" : "FALHOU";
+        System.out.println("100 mil rateios: " + res);
+    }
+}
+```
+
+```output
+[33.34, 33.33, 33.33]
+[50.00, 30.00, 20.00]
+[16.99, 2.00, 1.00]
+100 mil rateios: ok
+```
+
+```notes
+18 = "Arrays.sort de objetos é estável: no empate de resto, vence o menor índice. É o desempate fixo."
+47 = "Teste de propriedade: sorteia 100 mil casos e confere o invariante. É o teste que eu levaria para o projeto."
+```
+
+# Valor tem moeda, e a borda devolve o double
+
+- Valor sem moeda é número solto: o record Money recusa somar moedas diferentes.
+- Cada moeda tem suas casas (EUR 2, JPY 0, KWD 3): uso getDefaultFractionDigits, nunca × 100 fixo.
+- Na API o valor vai como inteiro na unidade menor mais a moeda, e no banco como NUMERIC ou BIGINT, nunca FLOAT.
+
+## ideia.md
+
+```md
+# Valor tem moeda
+- **Money** = valor em unidade menor + moeda, juntos num record.
+- Cada moeda tem suas casas. Pergunte à moeda, nunca assuma 2.
+- Moedas diferentes não se somam: o Money recusa.
+- Casas demais também: 10,005 em EUR é recusado.
+```
+
+```panel
+kind = "table"
+title = "Casas por moeda"
+header = ["Moeda", "Casas"]
+rows = [
+  ["EUR", "2"],
+  ["BRL", "2"],
+  ["JPY", "0"],
+  ["KWD", "3"],
+]
+```
+
+## Moeda.java
+
+```java
+import java.math.*;
+import java.util.Currency;
+import static java.math.RoundingMode.UNNECESSARY;
+
+public class Moeda {
+    record Money(long centavos, Currency moeda) {
+        static Money de(String valor, String cod) {
+            var c = Currency.getInstance(cod);
+            int casas = c.getDefaultFractionDigits();
+            var v = new BigDecimal(valor)
+                .setScale(casas, UNNECESSARY);
+            var un = v.movePointRight(casas);
+            return new Money(un.longValueExact(), c);
+        }
+
+        Money mais(Money o) {
+            if (!moeda.equals(o.moeda))
+                throw new IllegalArgumentException(
+                    "moedas diferentes");
+            long s = Math.addExact(centavos, o.centavos);
+            return new Money(s, moeda);
+        }
+
+        public String toString() {
+            int casas = moeda.getDefaultFractionDigits();
+            return BigDecimal.valueOf(centavos, casas)
+                + " " + moeda.getCurrencyCode();
+        }
+    }
+
+    static void tenta(String rotulo, Runnable r) {
+        try {
+            r.run();
+        } catch (RuntimeException e) {
+            var msg = e.getMessage();
+            System.out.println(rotulo + ": " + msg);
+        }
+    }
+
+    public static void main(String[] args) {
+        System.out.println(Money.de("1500", "JPY")
+            + " · " + Money.de("12.345", "KWD"));
+        tenta("10.005 EUR",
+            () -> Money.de("10.005", "EUR"));
+        tenta("EUR + BRL",
+            () -> Money.de("10", "EUR")
+                .mais(Money.de("10", "BRL")));
+    }
+}
+```
+
+```output
+1500 JPY · 12.345 KWD
+10.005 EUR: Rounding necessary
+EUR + BRL: moedas diferentes
+```
+
+```notes
+11 = "O UNNECESSARY recusa 10.005 em EUR: arredondar seria perder dinheiro em silêncio."
+13 = "O longValueExact estoura em vez de truncar."
+```
+
+## incidente-iene.log
+
+{{quiz:c4-incident-1}}
+
+## bordas.md
+
+```md
+# Na borda, o double volta
+- Na **API** (Application Programming Interface, Interface de Programação de Aplicações), o valor vai como inteiro na unidade menor mais a moeda: `{"amount": 1999, "currency": "BRL"}`.
+- Número **JSON** (JavaScript Object Notation, Notação de Objetos JavaScript) como `19.99` vira double no JavaScript e, sem configuração, também no Jackson.
+- No banco, `NUMERIC` ou `BIGINT` de centavos, com a moeda numa coluna ao lado. No **JPA** (Jakarta Persistence API, API de Persistência Jakarta), `BigDecimal` com precision e scale explícitos.
+```
+
+```panel
+kind = "table"
+title = "Na borda"
+header = ["Camada", "Faça", "Nunca"]
+rows = [
+  ["JSON", "`amount` inteiro + `currency`, ou string", "número 19.99"],
+  ["Jackson", "`USE_BIG_DECIMAL_FOR_FLOATS`", "DTO com `double`"],
+  ["Banco", "`NUMERIC(19,4)` ou `BIGINT` + moeda", "`FLOAT`"],
+  ["JPA", "`@Column(precision = 19, scale = 4)` ou `@Embeddable Money`", "`Double` na entidade"],
+]
+```
+
+# Mais fundo: juros, planilha e câmbio
+
+- Juros simples são uma conta e um setScale no fim. Nos compostos, o MathContext fixa a precisão do meio.
+- Diferença contra a planilha: compare a regra antes do código e uma amostra antes do total.
+- Câmbio é fato histórico: guardo taxa, fonte e momento, e nunca recalculo com a taxa de hoje.
+
+## juros.md
+
+```md
+# Juros: uma conta, um arredondamento
+- **Simples**: principal × taxa diária × dias, e um `setScale` no fim.
+- **Compostos**: principal × (1 + taxa)^n. Arredondar a cada dia faz o erro render.
+- `pow` sem limite cria casas sem fim. O **MathContext** fixa a precisão do meio: `DECIMAL128` dá 34 dígitos.
+- **Precisão** é o total de dígitos. **Escala** são as casas depois da vírgula, e só entra no resultado.
+- **Câmbio** é fato histórico: guarde origem, destino, taxa, fonte e hora.
+```
+
+```notes
+2 = "A taxa entra como String ou vem do banco como NUMERIC, nunca por double."
+6 = "O ledger lança as duas pernas, e a diferença vai para uma conta de ganho ou perda cambial."
+```
+
+## Juros.java
+
+```java
+import java.math.*;
+
+public class Juros {
+    public static void main(String[] args) {
+        var principal = new BigDecimal("1234.56");
+        var taxa = new BigDecimal("0.00033"); // ao dia
+        int dias = 47;
+
+        var simples = principal.multiply(taxa)
+            .multiply(BigDecimal.valueOf(dias))
+            .setScale(2, RoundingMode.HALF_EVEN);
+        var fator = BigDecimal.ONE.add(taxa);
+        var pot = fator.pow(dias, MathContext.DECIMAL128);
+        var composto = principal.multiply(pot)
+            .subtract(principal)
+            .setScale(2, RoundingMode.HALF_EVEN);
+        System.out.println("simples:  " + simples);
+        System.out.println("composto: " + composto);
+        System.out.println("escala sem MathContext: "
+            + fator.pow(dias).scale());
+    }
+}
+```
+
+```output
+simples:  19.15
+composto: 19.29
+escala sem MathContext: 235
+```
+
+```notes
+11 = "O modo vem do contrato, não do engenheiro."
+```
+
+## incidente-planilha.txt
+
+{{quiz:c5-incident-1}}

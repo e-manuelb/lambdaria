@@ -1,0 +1,473 @@
++++
+title = "Estruturas probabilísticas de fluxo"
+npc = "Vidente Bruma"
+hello = [
+  "Não conto cada grão que cai na ampulheta da torre. São bilhões.",
+  "Eu estimo. E sei exatamente para que lado e quanto posso errar.",
+]
+after = "Se o exato cabe na memória, use o exato. A névoa é só para o que não cabe."
+
+[techniques.count-min]
+name = "Count-Min Sketch"
+desc = "Conta frequências com d linhas de w contadores e fica com o menor: erra só para mais, com memória fixa."
+
+[techniques.bloom-filter]
+name = "Filtro de Bloom"
+desc = "Responde \"já vi?\" com poucos bits por item: o \"não\" é certo, o \"sim\" é talvez e vai ao banco confirmar."
+
+[techniques.hyperloglog]
+name = "HyperLogLog"
+desc = "Estima quantos distintos com cerca de 12 KB; para juntar dias, une os registradores pelo máximo em vez de somar contagens."
++++
+
+# Contar com memória fixa: Count-Min Sketch
+
+- Count-Min Sketch: d linhas de w contadores, uma função hash por linha. Somar põe +1 numa célula de cada linha; estimar pega a menor das d.
+- Colisões só somam, então ele erra só para mais, nunca para menos.
+- w = ⌈e/ε⌉ diminui o tamanho do erro (ε·N); d = ⌈ln(1/δ)⌉ diminui a chance de passar dele. ε = 0,1% e δ = 1% dão 5 × 2.719 contadores, uns 100 KB, para mil ou um bilhão de chaves.
+- O erro é absoluto: some nos itens pesados e pode dobrar os raros. Serve para achar os pesados, não para medir os leves.
+
+## ideia.md
+
+```md
+# Quantas vezes isso apareceu? Sem guardar as chaves
+- Uma tabela de **d linhas × w colunas** de contadores, uma função hash por linha.
+- **Somar**: +1 na célula do item em cada linha. **Estimar**: a menor das d células.
+- Como urnas de gavetas compartilhadas: as gavetas podem ter intrusos; a menor é a mais honesta.
+- Colisão só soma: erra **para mais, nunca para menos**.
+- **w = ⌈e/ε⌉** e **d = ⌈ln(1/δ)⌉**: passa de ε·N (N = total de eventos) com chance de no máximo δ.
+```
+
+```notes
+6 = "e ≈ 2,718; ln(1/0,01) ≈ 4,6, então 5 linhas."
+```
+
+```panel
+kind = "table"
+title = "O que cada dimensão faz"
+caption = "Na página: 5 × 2.719 = 13.595 contadores contra 47.496 chaves de um mapa exato."
+header = ["Dimensão", "Efeito"]
+rows = [
+  ["w (colunas)", "tamanho do erro: ε·N"],
+  ["d (linhas)", "chance δ de passar dele"],
+  ["memória", "w × d contadores"],
+]
+```
+
+## CountMin.java
+
+```java
+import java.util.*;
+
+public class CountMin {
+    static final int D = 3, W = 8; // 3 x 8
+    static final int[] SEM = {11, 23, 47};
+    static final long[][] t = new long[D][W];
+
+    static int pos(int l, String k) {
+        int h = (k.hashCode() ^ SEM[l]) * 0x9E3779B1;
+        return Math.floorMod(h ^ (h >>> 15), W);
+    }
+    static void somar(String k) {
+        for (int l = 0; l < D; l++) t[l][pos(l, k)]++;
+    }
+    static long estimar(String k) {
+        long m = Long.MAX_VALUE;
+        for (int l = 0; l < D; l++)
+            m = Math.min(m, t[l][pos(l, k)]);
+        return m;
+    }
+
+    public static void main(String[] a) {
+        String fluxo = "get get post get put get post"
+            + " del get patch get post head opt";
+        var real = new TreeMap<String, Integer>();
+        for (String k : fluxo.split(" ")) {
+            somar(k);
+            real.merge(k, 1, Integer::sum);
+        }
+        real.forEach((k, v) -> System.out.printf(
+            "%-6s real %d  estimado %d%n",
+            k, v, estimar(k)));
+    }
+}
+```
+
+```output
+del    real 1  estimado 1
+get    real 6  estimado 6
+head   real 1  estimado 4
+opt    real 1  estimado 2
+patch  real 1  estimado 1
+post   real 3  estimado 4
+put    real 1  estimado 1
+```
+
+```notes
+4 = "8 colunas é pouco de propósito: assim as colisões aparecem."
+18 = "Toda célula do item tem o real mais os intrusos. A menor é a que teve menos intrusos."
+30 = "head: real 1, estimado 4. O raro é quem mais sofre."
+```
+
+```panel
+kind = "bars"
+title = "Erro na página (1 milhão de acessos)"
+caption = "O mesmo erro absoluto, uns 100 a mais. Pesos opostos."
+unit = "%"
+items = [
+  { label = "rota-0", value = 0.1, color = "ok", text = "87.342 → 87.445 (+0,1%)" },
+  { label = "rota-1000", value = 98.0, color = "erro", text = "103 → 204 (+98%)" },
+]
+```
+
+## incidente-ratelimit.log
+
+{{quiz:c1-incident-1}}
+
+# Os mais frequentes num fluxo sem fim
+
+- Com uma lista finita, o top-k é exato: o HashMap conta e um heap de mínimo de tamanho k guarda os k maiores, em O(n log k).
+- Num fluxo sem fim o HashMap cresce sem limite: limito o tempo com janelas e o espaço com Space-Saving, ou com Count-Min e um heap.
+- Space-Saving: k contadores. Item novo sem vaga tira o menor (m) e entra com m + 1, anotando m como erro. contagem − erro ≤ real ≤ contagem.
+- Todo item acima de N/k está no mural. Para mostrar um top 10, uso centenas de contadores.
+- Top-k locais não se somam: a rota que é a 11ª em todas as máquinas pode ser a 1ª no total. Mesclo os resumos inteiros e só no fim tiro o top.
+
+## ideia.md
+
+```md
+# Top-k: do exato ao fluxo
+- **Lista finita**: HashMap conta, heap de mínimo de tamanho k guarda os k maiores. O(n log k).
+- **Fluxo sem fim**: o HashMap cresce sem limite. Janela limita o tempo; **Space-Saving**, o espaço.
+- É um mural com k vagas: quem está nele ganha um risquinho a cada pedido.
+- Novo e sem vaga: sai o de menor contagem m, e o novo entra com **m + 1**, erro anotado m.
+- **Garantia**: todo item acima de N/k está no mural. Abaixo disso, a cauda longa engana.
+```
+
+```notes
+2 = "Com várias máquinas, um nó central junta os resumos. O corte do top vale só no fim: quem é 11º em todas some das listas locais."
+5 = "Herdar m + 1 é pessimista de propósito: o item pesado que chega tarde não fica preso atrás dos antigos."
+```
+
+```panel
+kind = "bars"
+title = "Top 10 certos em 1 milhão de acessos (página)"
+caption = "Com 20, itens de passagem herdaram contagens e subiram ao topo."
+items = [
+  { label = "20 contadores", value = 5.0, color = "erro", text = "5 de 10 · N/k = 50.000" },
+  { label = "200 contadores", value = 10.0, color = "ok", text = "10 de 10 · N/k = 5.000" },
+]
+```
+
+## SpaceSaving.java
+
+```java
+import java.util.*;
+
+public class SpaceSaving {
+    static final int K = 3; // vagas no mural
+    // item -> {contagem, erro}
+    static Map<String, long[]> c = new HashMap<>();
+
+    static void add(String x) {
+        long[] v = c.get(x);
+        if (v != null) { v[0]++; return; }
+        if (c.size() < K) {
+            c.put(x, new long[]{1, 0});
+            return;
+        }
+        String menor = null;
+        long min = Long.MAX_VALUE;
+        for (var e : c.entrySet())
+            if (e.getValue()[0] < min) {
+                min = e.getValue()[0];
+                menor = e.getKey();
+            }
+        c.remove(menor);
+        c.put(x, new long[]{min + 1, min});
+    }
+
+    public static void main(String[] a) {
+        String fluxo = "cafe pao cafe suco cafe pao"
+            + " cafe suco cafe pao cafe"
+            + " bolo torta cha";
+        var real = new HashMap<String, Integer>();
+        for (String x : fluxo.split(" ")) {
+            add(x);
+            real.merge(x, 1, Integer::sum);
+        }
+        c.forEach((x, v) -> System.out.printf(
+            "%-5s %d (erro ≤ %d) · real %d%n",
+            x, v[0], v[1], real.get(x)));
+    }
+}
+```
+
+```output
+torta 4 (erro ≤ 3) · real 1
+cafe  6 (erro ≤ 0) · real 6
+cha   4 (erro ≤ 3) · real 1
+```
+
+```notes
+23 = "torta entrou com 4 e erro 3: o real fica entre 4 − 3 = 1 e 4."
+```
+
+```panel
+kind = "list"
+title = "Quem tem garantia"
+items = [
+  "N = 14 e k = 3: N/k ≈ 4,7.",
+  "`cafe` (6) passa de 4,7: garantido, e certo.",
+  "`pao` (3) não passa: saiu, e itens de passagem ocuparam o mural.",
+]
+```
+
+## armadilha.java
+
+{{quiz:c2-trap-1}}
+
+# Uma amostra justa sem saber o tamanho
+
+- Amostragem de reservatório (algoritmo R): guardo os k primeiros; o i-ésimo item, contando de 1, entra com chance k/i no lugar de um sorteado.
+- No fim, cada item está na amostra com chance exata k/n, sem conhecer n, numa passada e com memória O(k).
+- Prova: entra com k/i, sobrevive a cada item j seguinte com (j−1)/j, e o produto dá k/n.
+- Uso em amostras de logs, traces e linhas para análise. Amostra não conta nada: não substitui um resumo.
+
+## ideia.md
+
+```md
+# 10 fotos de uma viagem sem data para acabar
+- Guarde as k primeiras. Na foto i, jogue um dado de i faces: saiu de 1 a k, ela troca a foto daquela posição.
+- O i-ésimo item entra com chance **k/i**: no começo quase todos, no fim é raro.
+- No fim, cada um tem chance **k/n**, sem saber n. Uma passada, memória **O(k)**.
+- Uso: amostras de logs, traces e linhas para análise.
+```
+
+```panel
+kind = "flow"
+title = "A prova"
+steps = [
+  "entra: k/i",
+  "sobrevive ao i+1: i/(i+1)",
+  "... ao n: (n−1)/n",
+  "produto: k/n",
+]
+```
+
+## Reservatorio.java
+
+```java
+import java.util.*;
+
+public class Reservatorio {
+    // k itens uniformes de um fluxo de n itens
+    static int[] reservatorio(int n, int k,
+                              Random r) {
+        int[] res = new int[k];
+        for (int i = 0; i < n; i++) {
+            if (i < k) res[i] = i;
+            else {
+                int j = r.nextInt(i + 1);
+                if (j < k) res[j] = i;
+            }
+        }
+        return res;
+    }
+
+    public static void main(String[] a) {
+        var r = new Random(2026);
+        long[] vezes = new long[100];
+        for (int i = 0; i < 200_000; i++)
+            for (int x : reservatorio(100, 10, r))
+                vezes[x]++;
+        System.out.println("esperado: 20000 cada");
+        System.out.println("menor: " + Arrays
+            .stream(vezes).min().getAsLong());
+        System.out.println("maior: " + Arrays
+            .stream(vezes).max().getAsLong());
+        System.out.println("1º item: " + vezes[0]
+            + " · último: " + vezes[99]);
+    }
+}
+```
+
+```output
+esperado: 20000 cada
+menor: 19652
+maior: 20297
+1º item: 19893 · último: 20032
+```
+
+```notes
+11 = "i começa em 0: sortear entre i + 1 posições é o mesmo k/i contando de 1."
+29 = "O 1º e o último têm a mesma chance: é isso que \"uniforme\" quer dizer."
+```
+
+## armadilha.java
+
+{{quiz:c3-trap-1}}
+
+# Qual estrutura, e se o exato cabe
+
+- Escolho pela pergunta: "já vi?" é Bloom; "quantos distintos?", HyperLogLog; "quantas vezes?", Count-Min; "quais os mais frequentes?", Space-Saving; "uma amostra", reservatório.
+- Filtro de Bloom: o "não" é certo; o "sim" é talvez e vai ao banco. Num filtro padrão não dá para remover: reconstruo a partir do banco.
+- HyperLogLog: uns 12 KB por chave no Redis, erro de ~0,8%. Junto dias pelo máximo de cada registrador (PFMERGE), nunca somando contagens.
+- Decido pela conta: se o exato cabe (2 milhões de contadores são dezenas de MB), uso o exato, que não tem erro para explicar.
+
+## ideia.md
+
+```md
+# Escolha pela pergunta, decida pela conta
+- A pergunta escolhe a estrutura (tabela ao lado).
+- **Bloom**: o "não" é certo; o "sim" é talvez, e vai ao banco confirmar.
+- **HyperLogLog**: ~12 KB por chave, qualquer volume. Une pelo máximo de cada registrador.
+- A conta de memória decide: estrutura probabilística é para quando o exato **não cabe**.
+```
+
+```notes
+3 = "~10 bits por item para 1% de falso positivo. Zerar um bit apagaria outros nomes, então reconstrua."
+4 = "No Redis: PFADD, PFCOUNT, PFMERGE."
+```
+
+```panel
+kind = "table"
+title = "Escolha pela pergunta"
+header = ["Pergunta", "Estrutura", "Memória", "Como erra"]
+rows = [
+  ["\"Já vi?\"", "Bloom", "~10 bits por item", "falso positivo; nunca falso negativo"],
+  ["\"Quantas vezes?\"", "Count-Min", "d × w contadores", "só para mais, até ε·N"],
+  ["\"Os mais frequentes?\"", "Space-Saving", "k contadores", "infla; acima de N/k é garantido"],
+  ["\"Quantos distintos?\"", "HyperLogLog", "~12 KB", "~0,8%, para os dois lados"],
+  ["\"Uma amostra\"", "reservatório", "k itens", "é amostra, não resumo"],
+]
+```
+
+## armadilha.java
+
+{{quiz:c4-trap-1}}
+
+## incidente-repasse.txt
+
+{{quiz:c4-incident-1}}
+
+# Mais fundo: o que o entrevistador cava
+
+- Top 10 URLs a 1 milhão de eventos/s: por janela, Space-Saving com centenas de contadores ou Count-Min com heap; um resumo por nó, mesclado no centro; erro ~N/k, conferido em lote, offline.
+- Mesclar: Count-Min soma célula a célula (mesmos d, w e sementes), Space-Saving soma contagens e erros, HyperLogLog fica com o máximo, Bloom faz OU bit a bit.
+- Se contagem − erro de um item passa a contagem do 11º, ele está garantido no top 10; o resto é incerto. A conferência empírica é a contagem exata de uma janela, offline.
+- O W-TinyLFU do Caffeine decide quem entra no cache com um Count-Min de 4 bits, dividido ao meio de tempos em tempos. O Redis Stack traz CMS, TOPK e BF prontos.
+
+## Mesclar.java
+
+```java
+import java.util.*;
+
+public class Mesclar {
+    static final int D = 3, W = 8;
+
+    static class CountMin {
+        final long[][] t = new long[D][W];
+        final int[] sem = new int[D];
+        CountMin(long semente) {
+            var r = new Random(semente);
+            for (int l = 0; l < D; l++)
+                sem[l] = r.nextInt() | 1;
+        }
+        int pos(int l, String k) {
+            int h = k.hashCode() * sem[l];
+            h ^= h >>> 16; h *= 0x45d9f3b;
+            return Math.floorMod(h ^ (h >>> 16), W);
+        }
+        void add(String k) {
+            for (int l = 0; l < D; l++)
+                t[l][pos(l, k)]++;
+        }
+        long estimar(String k) {
+            long m = Long.MAX_VALUE;
+            for (int l = 0; l < D; l++)
+                m = Math.min(m, t[l][pos(l, k)]);
+            return m;
+        }
+        void mesclar(CountMin o) {
+            for (int l = 0; l < D; l++)
+                for (int c = 0; c < W; c++)
+                    t[l][c] += o.t[l][c];
+        }
+    }
+
+    public static void main(String[] a) {
+        String[] fluxo = ("home busca home pagar"
+            + " home login busca home carrinho"
+            + " home busca pagar home ajuda")
+            .split(" ");
+        var unico = new CountMin(1);
+        var m1 = new CountMin(1); // máquina 1
+        var m2 = new CountMin(1); // máquina 2
+        var m2x = new CountMin(2); // outra semente
+        for (int i = 0; i < fluxo.length; i++) {
+            unico.add(fluxo[i]);
+            if (i % 2 == 0) m1.add(fluxo[i]);
+            else {
+                m2.add(fluxo[i]);
+                m2x.add(fluxo[i]);
+            }
+        }
+        var igual = new CountMin(1);
+        igual.mesclar(m1); igual.mesclar(m2);
+        var torto = new CountMin(1);
+        torto.mesclar(m1); torto.mesclar(m2x);
+        System.out.println(
+            "rota   único mesmas outras");
+        for (String k : List.of("home", "busca",
+                "pagar", "ajuda"))
+            System.out.printf("%-6s %5d %6d %6d%n", k,
+                unico.estimar(k), igual.estimar(k),
+                torto.estimar(k));
+    }
+}
+```
+
+```output
+rota   único mesmas outras
+home       6      6      4
+busca      3      3      2
+pagar      2      2      0
+ajuda      1      1      0
+```
+
+```notes
+32 = "Só vale com o mesmo d, o mesmo w e as mesmas funções hash."
+44 = "Semente 2, outras funções hash: a soma junta células que não se correspondem, e pagar cai de 2 para 0."
+```
+
+```panel
+kind = "table"
+title = "Como cada resumo se mescla"
+header = ["Estrutura", "Como mescla", "Exige"]
+rows = [
+  ["Count-Min", "soma célula a célula", "mesmos d, w e funções hash"],
+  ["Space-Saving", "combina contadores e erros", "erro final é a soma dos erros"],
+  ["HyperLogLog", "máximo por registrador", "mesma precisão"],
+  ["Bloom", "OU bit a bit", "mesmo tamanho e funções hash"],
+  ["top-k locais", "não mescla", "perde o item mediano em todo lugar"],
+]
+```
+
+## incidente-validar.log
+
+{{quiz:c5-incident-1}}
+
+## producao.md
+
+```md
+# Em produção
+- **Caffeine**: o W-TinyLFU (LFU: Least Frequently Used, Menos Frequentemente Usado) decide quem entra no cache com um Count-Min de contadores de 4 bits.
+- De tempos em tempos, ele divide todos os contadores ao meio.
+- **Redis Stack**: `CMS.INCRBY` (CMS: Count-Min Sketch), `TOPK.ADD` e `BF.ADD` (BF: Bloom filter), prontos.
+- **Rate limiting** por janela: o Count-Min aponta candidatos a bloqueio.
+- **Tail sampling** em traces: primo da amostragem, que prioriza os lentos e com erro.
+```
+
+```notes
+3 = "Dividir ao meio dá peso ao recente: o que foi popular ontem não segura a vaga hoje."
+```

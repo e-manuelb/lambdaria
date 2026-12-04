@@ -1,0 +1,89 @@
+id = "terraform-iac"
+atlas_id = "terraform-iac"
+order = 9
+atlas_page = "modulos/entrega/terraform.html"
+techniques = ["read-the-plan", "moved-block", "state-lock"]
+
+[npc_look]
+skin = "#c99068"
+hair = "#5a3a26"
+shirt = "#7b42bc"
+pants = "#2a2238"
+beard = true
+beard_color = "#5a3a26"
+glasses = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Plan.java"
+role = "example"
+lang = "java"
+command = "java Plan.java"
+
+[[chapters.files]]
+name = "incidente-drift.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "plan-rename.txt"
+role = "incident"
+lang = "text"
+slot = "c2-incident-1"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Trava.java"
+role = "example"
+lang = "java"
+command = "java Trava.java"
+
+[[chapters.files]]
+name = "incidente-orfao.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+extra = true
+
+[[chapters.files]]
+name = "plan-zona.txt"
+role = "incident"
+lang = "text"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "estrutura.md"
+role = "idea"
+lang = "md"

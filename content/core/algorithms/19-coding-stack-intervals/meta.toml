@@ -1,0 +1,113 @@
+id = "coding-stack-intervals"
+atlas_id = "coding-pilha-intervalos"
+order = 19
+atlas_page = "modulos/coding/pilha-intervalos.html"
+techniques = ["waiting-stack", "merge-by-start", "end-time-heap"]
+
+[npc_look]
+skin = "#a8714f"
+hair = "#2a1d16"
+shirt = "#2f4a7a"
+pants = "#2b2a33"
+hair_style = "long"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Temperaturas.java"
+role = "example"
+lang = "java"
+command = "java Temperaturas.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c1-trap-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Histograma.java"
+role = "example"
+lang = "java"
+command = "java Histograma.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "Manutencao.java"
+role = "example"
+lang = "java"
+command = "java Manutencao.java"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Tatames.java"
+role = "example"
+lang = "java"
+command = "java Tatames.java"
+
+[[chapters.files]]
+name = "incidente-reserva.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "Span.java"
+role = "example"
+lang = "java"
+command = "java Span.java"
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Agenda.java"
+role = "example"
+lang = "java"
+command = "java Agenda.java"

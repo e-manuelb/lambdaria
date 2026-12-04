@@ -1,0 +1,106 @@
+id = "real-time"
+atlas_id = "tempo-real"
+order = 7
+atlas_page = "modulos/mensageria/tempo-real.html"
+techniques = ["sse-last-event-id", "cross-instance-pubsub", "heartbeat-below-timeout"]
+
+[npc_look]
+skin = "#f0c8a0"
+hair = "#f2d27a"
+shirt = "#3fd8c8"
+pants = "#24414a"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Canais.java"
+role = "example"
+lang = "java"
+command = "java Canais.java"
+
+[[chapters.files]]
+name = "incidente-decisao.txt"
+role = "incident"
+lang = "text"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Retomar.java"
+role = "example"
+lang = "java"
+command = "java Retomar.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "Fanout.java"
+role = "example"
+lang = "java"
+command = "java Fanout.java"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-60s.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "incidente-manada.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-2"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "incidente-pubsub.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "seguranca.md"
+role = "idea"
+lang = "md"

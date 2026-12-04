@@ -1,0 +1,113 @@
+id = "technical-english"
+atlas_id = "ingles-tecnico"
+order = 4
+atlas_page = "modulos/entrevista/ingles-tecnico.html"
+techniques = ["think-out-loud", "check-false-friends", "ask-to-rephrase"]
+
+[npc_look]
+skin = "#7a4d35"
+hair = "#14121a"
+shirt = "#c9a227"
+pants = "#24365e"
+bun = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-silencio.txt"
+role = "incident"
+lang = "text"
+slot = "c1-incident-1"
+
+[[chapters.files]]
+name = "armadilha.txt"
+role = "trap"
+lang = "text"
+slot = "c1-trap-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-eventually.txt"
+role = "incident"
+lang = "text"
+slot = "c2-incident-1"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "TwoSum.java"
+role = "example"
+lang = "java"
+command = "java TwoSum.java"
+
+[[chapters.files]]
+name = "incidente-tela.txt"
+role = "incident"
+lang = "text"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-postgres.txt"
+role = "incident"
+lang = "text"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "armadilha.txt"
+role = "trap"
+lang = "text"
+slot = "c4-trap-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.txt"
+role = "trap"
+lang = "text"
+slot = "c5-trap-1"
+
+[[chapters.files]]
+name = "incidente-oferta.txt"
+role = "incident"
+lang = "text"
+slot = "c5-incident-1"

@@ -1,0 +1,122 @@
+id = "distributed-transactions"
+atlas_id = "transacoes-distribuidas"
+order = 9
+atlas_page = "modulos/distribuidos/transacoes-distribuidas.html"
+techniques = ["compensate-in-reverse", "irreversible-last", "query-before-compensating"]
+
+[npc_look]
+skin = "#d9a07a"
+hair = "#5a2e1a"
+shirt = "#a86f3e"
+pants = "#2c3a55"
+glasses = true
+hair_style = "long"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-email.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters.files]]
+name = "EscritaDupla.java"
+role = "example"
+lang = "java"
+command = "java EscritaDupla.java"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "DoisPCBloqueado.java"
+role = "example"
+lang = "java"
+command = "java DoisPCBloqueado.java"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Saga.java"
+role = "example"
+lang = "java"
+command = "java Saga.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-estorno.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "EventSourcingConta.java"
+role = "example"
+lang = "java"
+command = "java EventSourcingConta.java"
+
+[[chapters.files]]
+name = "incidente-review.txt"
+role = "incident"
+lang = "text"
+slot = "c5-incident-1"
+
+[[chapters]]
+index = 6
+extra = true
+
+[[chapters.files]]
+name = "AppendOtimista.java"
+role = "example"
+lang = "java"
+command = "java AppendOtimista.java"
+
+[[chapters.files]]
+name = "com-o-tempo.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-compensacao.log"
+role = "incident"
+lang = "log"
+slot = "c6-incident-1"

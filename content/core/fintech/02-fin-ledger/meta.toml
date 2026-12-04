@@ -1,0 +1,114 @@
+id = "fin-ledger"
+atlas_id = "fin-ledger"
+order = 2
+atlas_page = "modulos/fintech/ledger.html"
+techniques = ["double-entry", "reversal-entry", "reconciliation"]
+
+[npc_look]
+skin = "#c98f6a"
+hair = "#4a2e1f"
+shirt = "#7a4a24"
+pants = "#3a2a20"
+glasses = true
+hair_style = "long"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Ledger.java"
+role = "example"
+lang = "java"
+command = "java Ledger.java"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "LivroImutavel.java"
+role = "example"
+lang = "java"
+command = "java LivroImutavel.java"
+
+[[chapters.files]]
+name = "incidente-ajuste.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-saldo-negativo.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters.files]]
+name = "LedgerJdbc.java"
+role = "example"
+lang = "java"
+command = "java -cp \"libs/*\" LedgerJdbc.java"
+deps = ["com.h2database:h2:2.3.232", "org.springframework:spring-jdbc:6.2.12", "org.springframework:spring-tx:6.2.12", "org.springframework:spring-core:6.2.12", "org.springframework:spring-beans:6.2.12", "org.springframework:spring-jcl:6.2.12"]
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Reconciliacao.java"
+role = "example"
+lang = "java"
+command = "java Reconciliacao.java"
+
+[[chapters.files]]
+name = "incidente-liquidacao.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "marketplace.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-conta-disputada.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "provar.md"
+role = "idea"
+lang = "md"

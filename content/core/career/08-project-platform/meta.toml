@@ -1,0 +1,120 @@
+id = "project-platform"
+atlas_id = "projeto-plataforma"
+order = 8
+atlas_page = "modulos/projeto/conteiner-kubernetes-ci.html"
+techniques = ["ask-for-g1", "hpa-owns-replicas", "pin-actions-by-sha"]
+
+[npc_look]
+skin = "#b97a55"
+hair = "#3a2a20"
+shirt = "#6b4a8a"
+pants = "#22253a"
+glasses = true
+glasses_color = "#0e1424"
+bun = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Ergonomics.java"
+role = "example"
+lang = "java"
+command = "java Ergonomics.java"
+
+[[chapters.files]]
+name = "incidente-oom.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Probes.java"
+role = "example"
+lang = "java"
+command = "java Probes.java"
+
+[[chapters.files]]
+name = "incidente-liveness.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Desligamento.java"
+role = "example"
+lang = "java"
+command = "java Desligamento.java"
+
+[[chapters.files]]
+name = "armadilha.dockerfile"
+role = "trap"
+lang = "text"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.yaml"
+role = "trap"
+lang = "yaml"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incidente-action.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "recursos.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-throttling.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "memoria-fora-do-heap.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-failover.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-2"

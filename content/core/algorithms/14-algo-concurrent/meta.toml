@@ -1,0 +1,103 @@
+id = "algo-concurrent"
+atlas_id = "algo-concorrentes"
+order = 14
+atlas_page = "modulos/algoritmos/concorrentes.html"
+techniques = ["cas-loop", "long-adder", "atomic-merge"]
+
+[npc_look]
+skin = "#c98d62"
+hair = "#2a1d16"
+shirt = "#6e7a9a"
+pants = "#22262e"
+hat = "#c8902e"
+glasses = true
+glasses_color = "#7fe0ff"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Placar.java"
+role = "example"
+lang = "java"
+command = "java Placar.java"
+
+[[chapters.files]]
+name = "incidente-contador.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Cas.java"
+role = "example"
+lang = "java"
+command = "java Cas.java"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Contagem.java"
+role = "example"
+lang = "java"
+command = "java Contagem.java"
+
+[[chapters.files]]
+name = "incidente-ids.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "UmaBusca.java"
+role = "example"
+lang = "java"
+command = "java UmaBusca.java"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "incidente-cotacao.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "aba.md"
+role = "idea"
+lang = "md"

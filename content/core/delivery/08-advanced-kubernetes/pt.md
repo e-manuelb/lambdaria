@@ -1,0 +1,367 @@
++++
+title = "Kubernetes além do básico"
+npc = "Dona Grua"
+hello = [
+  "Troco contêiner com o navio atracado, sem parar o cais.",
+  "Só solto o velho quando o novo está firme no gancho.",
+]
+after = "Novo firme primeiro, velho sai devagar. E ninguém apaga a luz com gente no convés."
+
+[techniques.readiness-rollout]
+name = "Readiness no rollout"
+desc = "Com readiness probe, o pod só entra no Service e conta como disponível quando o Spring subiu, e o antigo só sai depois."
+
+[techniques.cpu-request]
+name = "HPA mede pelo request"
+desc = "A utilização de CPU do HPA é o uso dividido pelo request; sem requests.cpu, o HPA não age."
+
+[techniques.prestop-sleep]
+name = "preStop antes do SIGTERM"
+desc = "Um preStop sleep de alguns segundos deixa o pod sair dos endpoints antes de o Spring parar de aceitar conexões."
++++
+
+# Trocar a versão sem derrubar ninguém
+
+- O rolling update vive entre maxSurge (pods a mais, arredonda para cima) e maxUnavailable (pods a menos, para baixo).
+- Pronto é quem passou na readiness: sem ela, o pod entra no Service com o Spring ainda subindo.
+- A liveness reinicia e olha só o processo, nunca o banco. A startup segura as duas enquanto a JVM sobe.
+
+## ideia.md
+
+```md
+# Trocar sem derrubar
+- No **rolling update**, o Deployment sobe pods novos e tira os velhos dentro de dois números.
+- **maxSurge**: quantos pods a mais. Arredonda para cima.
+- **maxUnavailable**: quantos a menos. Arredonda para baixo.
+- "Pronto" é quem passou na **readiness**. Só pod pronto conta como disponível. Sem readiness probe, basta o contêiner iniciar.
+- A **liveness** reinicia o travado. A **startup** segura as duas enquanto a **JVM** (Java Virtual Machine, Máquina Virtual Java) sobe.
+```
+
+```notes
+2 = "O Kubernetes não volta sozinho para a versão anterior: o `kubectl rollout undo` é você ou o pipeline quem roda."
+5 = "O Spring Boot liga sozinho os grupos liveness e readiness quando detecta que roda no Kubernetes."
+```
+
+```panel
+kind = "table"
+title = "As três probes"
+header = ["Probe", "Pergunta", "Se falhar", "No Spring Boot"]
+rows = [
+  ["startup", "Já subiu?", "reinicia, após o limite de tentativas", "caminho da liveness, com mais paciência"],
+  ["readiness", "Pode receber tráfego?", "sai do Service, sem reiniciar", "`/actuator/health/readiness`"],
+  ["liveness", "Está travado?", "reinicia o contêiner", "`/actuator/health/liveness`, sem checar o banco"],
+]
+```
+
+## Rollout.java
+
+```java
+public class Rollout {
+    // maxSurge arredonda para cima;
+    // maxUnavailable arredonda para baixo
+    static void limites(int replicas,
+                        int surgePct, int indispPct) {
+        int surge = (int) Math.ceil(
+            replicas * surgePct / 100.0);
+        int indisp = (int) Math.floor(
+            replicas * indispPct / 100.0);
+        System.out.printf(
+            "%2d réplicas (%d%%/%d%%): até %2d pods,"
+            + " no mínimo %2d prontos%n",
+            replicas, surgePct, indispPct,
+            replicas + surge, replicas - indisp);
+    }
+
+    public static void main(String[] args) {
+        limites(4, 25, 25);  // o padrão
+        limites(10, 25, 25); // 2,5 vira 3 e 2
+        limites(3, 25, 25);  // 0,75 vira 1 e 0
+        limites(4, 50, 0);   // nunca abaixo de 4
+    }
+}
+```
+
+```output
+ 4 réplicas (25%/25%): até  5 pods, no mínimo  3 prontos
+10 réplicas (25%/25%): até 13 pods, no mínimo  8 prontos
+ 3 réplicas (25%/25%): até  4 pods, no mínimo  3 prontos
+ 4 réplicas (50%/0%): até  6 pods, no mínimo  4 prontos
+```
+
+```notes
+20 = "0,75 vira 1 de surge e 0 de indisponível: com 3 réplicas, o padrão nunca baixa de 3 prontos."
+21 = "maxUnavailable 0 custa pods extras, mas nunca perde capacidade."
+```
+
+## incidente-liveness.log
+
+{{quiz:c1-incident-1}}
+
+# Desligar sem perder requisição
+
+- Ao sair, o pod deixa os endpoints e recebe SIGTERM ao mesmo tempo. Se a aplicação fecha antes de os proxies saberem, as requisições viram 502.
+- Ordem segura: preStop sleep de uns 5 s, depois shutdown gracioso, tudo dentro do terminationGracePeriodSeconds. O que sobra leva SIGKILL.
+- Zero downtime também pede schema compatível, porque as duas versões atendem juntas no rollout.
+
+## ideia.md
+
+```md
+# A ordem certa do desligamento
+- Ao sair, o pod deixa os **endpoints** do Service e recebe **SIGTERM** (Signal Terminate, Sinal de Término), ao mesmo tempo. Os proxies demoram a saber.
+- Um **preStop** com sleep de 5 s segura o SIGTERM nesse intervalo.
+- Depois, com `server.shutdown=graceful`, o Spring recusa pedidos novos e termina os em andamento.
+- Tudo cabe no **terminationGracePeriodSeconds** (30 s). O que sobrar leva **SIGKILL** (signal kill, sinal de matar).
+- As duas versões convivem no rollout: o schema do banco precisa ser compatível.
+```
+
+```notes
+2 = "O SIGTERM só chega à JVM se o ENTRYPOINT do contêiner estiver em forma exec. Veja Contêineres e 12 fatores."
+3 = "A ação nativa `sleep` é beta e ligada desde o Kubernetes 1.30, e estável no 1.34."
+```
+
+```panel
+kind = "flow"
+title = "A linha do tempo"
+caption = "Fechar a loja: vira a placa, atende quem já está dentro, apaga a luz."
+steps = [
+  "t = 0",
+  "0 a 5 s",
+  "5 s",
+  "30 s",
+]
+```
+
+## incidente-502.log
+
+{{quiz:c2-incident-1}}
+
+## pedidos.yaml
+
+```yaml
+# trecho do Deployment: o pod
+spec:
+  terminationGracePeriodSeconds: 30
+  containers:
+    - name: pedidos
+      lifecycle:
+        preStop:
+          sleep:
+            seconds: 5
+---
+# application.yml: o Spring Boot
+server:
+  shutdown: graceful   # padrão desde o Boot 3.4
+spring:
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+```
+
+```notes
+1 = "YAML (YAML Ain't Markup Language, YAML não é uma Linguagem de Marcação) é o formato dos manifestos do Kubernetes."
+16 = "5 s de preStop + 20 s de shutdown cabem nos 30 s do pod."
+```
+
+# Requests, limits e a cota da CPU
+
+- O scheduler escolhe o nó pelos requests; o limit só age quando o uso passa dele.
+- CPU acima do limit vira throttling, e a latência sobe. Memória acima vira OOMKilled 137.
+- Em Spring, meço sob carga: memória com request igual ao limit, CPU com request realista e limit alto ou nenhum.
+
+## ideia.md
+
+```md
+# Request reserva, limit corta
+- O scheduler escolhe o nó pelos **requests**. O **limit** só age quando o uso passa dele.
+- A **CPU** (Central Processing Unit, Unidade Central de Processamento) é compressível: o limit vira uma cota a cada 100 ms. Acabou, a thread espera. É o **throttling**.
+- A **memória** não é: passou do limit, o kernel mata o processo, o **OOMKilled** (OOM, Out Of Memory, Sem Memória), exit 137.
+- A JVM sofre mais: o **GC** (Garbage Collector, Coletor de Lixo) e o **JIT** (Just-In-Time, Bem na Hora) gastam a cota em várias threads.
+- Em Spring: memória com request igual ao limit; CPU com request realista e limit alto ou nenhum.
+```
+
+```notes
+2 = "QoS (Quality of Service, Qualidade de Serviço): requests iguais aos limits dão Guaranteed, o último a ser despejado."
+6 = "O heap sai do MaxRAMPercentage, com folga para o que fica fora dele. Veja Contêineres e 12 fatores."
+```
+
+```panel
+kind = "table"
+title = "Passou do limit"
+header = ["", "CPU", "Memória"]
+rows = [
+  ["o que acontece", "a thread espera o próximo período", "o kernel mata o processo"],
+  ["como aparece", "latência sobe, sem erro", "reinício, sem log da JVM"],
+  ["como descobrir", "métricas de throttling", "`kubectl describe pod`: OOMKilled, Exit Code: 137"],
+]
+```
+
+## CotaDeCpu.java
+
+```java
+import java.util.Locale;
+
+public class CotaDeCpu {
+    static final int PERIODO = 100; // ms
+
+    // relógio de um trabalho de cpuMs em n threads
+    static double relogio(double cpuMs, int n,
+                          double limit) {
+        double cota = limit * PERIODO;
+        double resta = cpuMs, t = 0;
+        while (true) {
+            double usa = Math.min(cota, resta);
+            resta -= usa;
+            if (resta <= 1e-9) return t + usa / n;
+            t += PERIODO; // cota acabou: espera
+        }
+    }
+
+    static void caso(String nome, double cpuMs,
+                     int n, double limit) {
+        System.out.printf(Locale.ROOT,
+            "%-18s %4.0f ms -> %4.0f ms (limit %.1f)%n",
+            nome, cpuMs / n, relogio(cpuMs, n, limit),
+            limit);
+    }
+
+    public static void main(String[] args) {
+        caso("requisição 120 ms", 120, 1, 0.5);
+        caso("GC 200 ms, 4 thr.", 200, 4, 1.0);
+        caso("subida 8 s, 1 CPU", 8000, 4, 1.0);
+        caso("subida 8 s, 4 CPU", 8000, 4, 4.0);
+    }
+}
+```
+
+```output
+requisição 120 ms   120 ms ->  220 ms (limit 0.5)
+GC 200 ms, 4 thr.    50 ms ->  125 ms (limit 1.0)
+subida 8 s, 1 CPU  2000 ms -> 7925 ms (limit 1.0)
+subida 8 s, 4 CPU  2000 ms -> 2000 ms (limit 4.0)
+```
+
+```notes
+15 = "Cota acabou: a thread fica parada até o próximo período. É isso que é throttling."
+29 = "4 threads gastam a cota de 1 CPU em 25 ms de relógio e esperam 75."
+```
+
+## incidente-crashloop.log
+
+{{quiz:c3-incident-1}}
+
+# O HPA é uma regra de três
+
+- réplicas = ceil(atuais × métrica / alvo), sem mexer se a razão fica a menos de 10% de 1.
+- A CPU é medida sobre o request, não sobre o limit. Sem request, o HPA não age por CPU.
+- Pods ainda não prontos contam como 0% na subida, e a descida espera uma janela de 5 minutos.
+
+## ideia.md
+
+```md
+# O HPA é uma regra de três
+- O **HPA** (Horizontal Pod Autoscaler, Autoescalador Horizontal de Pods) olha a métrica a cada 15 s.
+- **réplicas = ceil(atuais × métrica / alvo)**. A menos de 10% de 1, não mexe.
+- A CPU é medida sobre o **request**, não sobre o limit. Sem request, o HPA não age por CPU.
+- Na subida, pod ainda não pronto conta como 0%: não escala duas vezes pela mesma carga.
+- Na descida, espera 5 min e usa a maior recomendação. Tudo entre `minReplicas` e `maxReplicas`.
+```
+
+```notes
+4 = "Quando o HPA \"não escala\", olhe o request, o `kubectl describe hpa` e o maxReplicas antes de mexer no alvo."
+```
+
+```panel
+kind = "flow"
+title = "A conta de um caso"
+caption = "Caixa do supermercado: o caixa que acabou de abrir ainda não atendeu ninguém."
+steps = [
+  "uso",
+  "razão",
+  "réplicas",
+]
+```
+
+## armadilha.java
+
+{{quiz:c4-trap-1}}
+
+## HpaCalculo.java
+
+```java
+import java.util.Locale;
+
+public class HpaCalculo {
+    static final double TOLERANCIA = 0.1;
+
+    // uso e request: milicores por pod
+    static void calcular(int prontos, int subindo,
+                         int uso, int request) {
+        int alvo = 70, max = 10;
+        int atuais = prontos + subindo;
+        double util = 100.0 * uso / request;
+        double razao = util / alvo;
+        if (razao > 1 && subindo > 0)
+            razao = util * prontos / atuais / alvo;
+        int n = Math.abs(razao - 1) <= TOLERANCIA
+            ? atuais : (int) Math.ceil(atuais * razao);
+        System.out.printf(Locale.ROOT,
+            "%d+%d pods a %3.0f%%: pede %2d, fica %2d%n",
+            prontos, subindo, util, n,
+            Math.min(n, max));
+    }
+
+    public static void main(String[] args) {
+        calcular(3, 0, 700, 500);
+        calcular(4, 0, 370, 250);
+        calcular(3, 3, 700, 500);
+        calcular(5, 0, 1500, 500);
+    }
+}
+```
+
+```output
+3+0 pods a 140%: pede  6, fica  6
+4+0 pods a 148%: pede  9, fica  9
+3+3 pods a 140%: pede  6, fica  6
+5+0 pods a 300%: pede 22, fica 10
+```
+
+```notes
+13 = "Os pods novos ainda não recebem tráfego: contá-los como 0% evita escalar duas vezes."
+15 = "Sem os 10%, o ruído da métrica faria pods subirem e descerem o tempo todo."
+```
+
+# Mais fundo: o que o entrevistador cava
+
+- O PDB só vale para despejo voluntário pela Eviction API. Com minAvailable igual às réplicas, o upgrade de nós trava.
+- Variável de ambiente é lida uma vez; arquivo novo não muda o pool do Hikari. Rotação segura: duas credenciais e rolling restart.
+- Serviço preso em I/O escala por métrica por pod ou pelo lag com KEDA, nunca pela latência.
+
+## incidente-drain.log
+
+{{quiz:c5-incident-1}}
+
+## config-viva.md
+
+```md
+# Configuração e segredo no pod
+- **Variável de ambiente**: lida uma vez, quando o contêiner inicia. Só reiniciando.
+- **Volume montado**: atualiza depois de um tempo, menos com `subPath`.
+- O Spring Boot lê a pasta com `spring.config.import=configtree:/etc/config/`.
+- Arquivo novo não muda a JVM: o DataSource e o pool do Hikari nasceram com a senha antiga.
+- Rotação segura: duas credenciais válidas, rolling restart e só depois revogar a antiga.
+- Secret é só base64: cofre externo ou criptografia em repouso.
+```
+
+```notes
+6 = "Uma anotação com o checksum do Secret no pod muda o template, e o template mudado dispara o rollout."
+```
+
+```panel
+kind = "list"
+title = "O HPA além da CPU"
+items = [
+  "Métrica **Pods**: uma por pod, como requisições por segundo, com alvo AverageValue. Chega pela custom metrics API, via um adaptador como o Prometheus Adapter.",
+  "Métrica **External**: algo de fora, como o lag de uma fila, em geral via KEDA.",
+  "Latência é alvo ruim: mais pods não a reduzem na proporção, e se o gargalo é o banco, o HPA escala à toa.",
+]
+```

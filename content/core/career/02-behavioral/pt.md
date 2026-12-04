@@ -1,0 +1,381 @@
++++
+title = "Behavioral: STAR e banco de histórias"
+npc = "Maggie Okafor"
+hello = [
+  "Primeiro andar, sala de behavioral. O café é por minha conta. Toda pergunta começa com \"Tell me about a time\".",
+  "Eu contrato pessoas, não times. Então me conte o que você fez.",
+]
+after = "Agora consigo escrever três linhas firmes sobre você no debrief. É isso."
+
+[techniques.i-in-the-action]
+name = "\"I\" na Ação"
+desc = "Diga o que você fez com \"I\"; deixe \"we\" para o contexto e o time."
+
+[techniques.measured-result]
+name = "Resultado com número"
+desc = "Feche com o que mudou, medido, ou um fato concreto verificável."
+
+[techniques.two-stories-per-theme]
+name = "Duas histórias por tema"
+desc = "Mapeie o banco para cada pergunta clássica ter duas histórias."
++++
+
+# STAR: a forma da resposta
+
+- STAR (Situation, Task, Action, Result; Situação, Tarefa, Ação, Resultado) é a forma da resposta: uma história de 2 a 3 minutos, uns 280 a 420 palavras.
+- Situação e Tarefa são curtas, um quarto do tempo. A Ação é o centro: minhas decisões e os porquês, contadas com "I".
+- "We" cabe no contexto e no resultado do time. Na Ação ele esconde a minha parte, e quem é avaliado sou eu, não o time.
+- O Resultado fecha com número ou fato verificável. Detalhe técnico é só contexto do trade-off.
+
+## ideia.md
+
+```md
+# STAR: história de pescador com balança
+Sem balança, ninguém acredita no peixe. Dez minutos de rio, ninguém escuta.
+**Situação** e **Tarefa**: curtas.
+**Ação**: o centro. O que **eu** decidi, e por quê.
+**Resultado**: um número ou um fato que alguém confere.
+Em voz alta, leva de 2 a 3 minutos.
+```
+
+```notes
+4 = "\"We\" no contexto e no resultado é natural. O problema é a Ação no plural."
+```
+
+```panel
+kind = "bars"
+title = "Onde vai o tempo de uma história de 2 min"
+caption = "Heurística de treino, não regra."
+unit = "%"
+stacked = true
+items = [
+  { label = "Situação", value = 10.0, color = "tipo", text = "~10%" },
+  { label = "Tarefa", value = 15.0, color = "fn", text = "~15%" },
+  { label = "Ação", value = 55.0, color = "acento", text = "~55%" },
+  { label = "Resultado", value = 20.0, color = "ok", text = "~20%" },
+]
+```
+
+## StarCheck.java
+
+```java
+import java.util.*;
+
+public class StarCheck {
+    static String[] words(String s) {
+        return s.toLowerCase().split("\\W+");
+    }
+
+    public static void main(String[] args) {
+        String[][] star = {
+          {"S", "Our nightly billing job took 6 hours."},
+          {"T", "I owned the job and had to fix it."},
+          {"A", "I profiled it and found one query per"
+              + " row. I rewrote the hot path with batch"
+              + " reads and paired with a junior on the"
+              + " tests."},
+          {"R", "The run dropped from 6 hours to 40"
+              + " minutes."}};
+        int total = 0;
+        for (String[] p : star)
+            total += words(p[1]).length;
+        for (String[] p : star) {
+            int w = words(p[1]).length;
+            System.out.printf("%s %2d words %3d%%%n",
+                p[0], w, 100 * w / total);
+        }
+        System.out.printf("~%d s at 140 words/min%n",
+            total * 60 / 140);
+        long we = Arrays.stream(words(star[2][1]))
+            .filter("we"::equals).count();
+        System.out.println("'we' in Action: " + we);
+        System.out.println("number in Result: "
+            + star[3][1].matches(".*\\d.*"));
+    }
+}
+```
+
+```output
+S  7 words  14%
+T  9 words  18%
+A 25 words  50%
+R  9 words  18%
+~21 s at 140 words/min
+'we' in Action: 0
+number in Result: true
+```
+
+```notes
+27 = "Falar em segunda língua é mais lento: grave-se e meça o seu ritmo."
+32 = "Um número, ou um fato que alguém pode conferir."
+```
+
+## armadilha.java
+
+{{quiz:c1-trap-1}}
+
+## incidente-seis-minutos.log
+
+{{quiz:c1-incident-1}}
+
+# Banco de histórias
+
+- As perguntas se repetem: conflito, fracasso, influência, ambiguidade, mentoria, prazo, discordância. 6 a 8 histórias reais em STAR cobrem quase todas.
+- Toda pergunta clássica precisa de pelo menos duas histórias candidatas: os entrevistadores comparam notas no debrief, e a mesma história três vezes parece uma experiência só.
+- Boa matéria-prima de sênior tem decisão com trade-off, gente envolvida e resultado medível.
+- Anoto data e alcance de cada história: dos últimos 2 ou 3 anos, e ao menos uma além do meu time. Antes de cada processo, leio os valores da empresa e escolho as que conversam com eles.
+
+## ideia.md
+
+```md
+# Um guarda-roupa cápsula de histórias
+12 peças fazem 30 looks. Ninguém compra roupa nova para cada ocasião.
+6 a 8 histórias; cada uma serve a várias perguntas, com ênfase diferente.
+Pelo menos **duas** candidatas por pergunta clássica.
+Matéria-prima de sênior: decisão com trade-off, gente, resultado medível.
+Anote a data e o alcance de cada uma.
+```
+
+```panel
+kind = "list"
+title = "Onde garimpar"
+items = [
+  "O incidente que você conduziu",
+  "A migração",
+  "A discussão de arquitetura que você perdeu ou ganhou",
+  "O prazo que você renegociou",
+  "O júnior que você destravou",
+]
+```
+
+## StoryBank.java
+
+```java
+import java.util.*;
+
+public class StoryBank {
+    record Story(String id, int year,
+                 String reach, Set<String> answers) {}
+
+    static long count(List<Story> bank, String q) {
+        return bank.stream()
+            .filter(s -> s.answers().contains(q))
+            .count();
+    }
+
+    public static void main(String[] args) {
+        var bank = List.of(
+            new Story("kafka-vs-polling", 2025, "team",
+                Set.of("conflict", "disagreement")),
+            new Story("boleto-deploy", 2024, "team",
+                Set.of("failure", "deadline")),
+            new Story("db-proxy-limit", 2025, "company",
+                Set.of("influence", "conflict")),
+            new Story("partner-503", 2025, "company",
+                Set.of("ambiguity", "failure")),
+            new Story("pr-reviews", 2021, "team",
+                Set.of("conflict", "disagreement")),
+            new Story("pix-launch", 2024, "team",
+                Set.of("ambiguity", "deadline")));
+        for (String q : List.of("conflict", "failure",
+                "influence", "ambiguity", "mentoring",
+                "deadline", "disagreement")) {
+            long n = count(bank, q);
+            System.out.println(q + ": " + n
+                + (n < 2 ? "  <- need 2" : ""));
+        }
+        var old = bank.stream()
+            .filter(s -> s.year() < 2023)
+            .map(Story::id).toList();
+        System.out.println("older than 3 years: " + old);
+        long wide = bank.stream()
+            .filter(s -> !s.reach().equals("team"))
+            .count();
+        System.out.println("beyond the team: " + wide);
+    }
+}
+```
+
+```output
+conflict: 3
+failure: 2
+influence: 1  <- need 2
+ambiguity: 2
+mentoring: 0  <- need 2
+deadline: 2
+disagreement: 2
+older than 3 years: [pr-reviews]
+beyond the team: 2
+```
+
+```notes
+4 = "\"Do you have a more recent example?\" é uma sonda comum."
+5 = "Sênior precisa de pelo menos uma história com outro time ou a empresa."
+```
+
+## incidente-debrief.log
+
+{{quiz:c2-incident-1}}
+
+# O que o entrevistador cava
+
+- A 1ª resposta é a porta. Vêm quatro sondas: o que cedeu, o que o outro achou, como mediu, o que mudaria.
+- Medir: métrica escolhida antes, fonte verificável, período equivalente. Sem métrica? Fato verificável, nunca número inventado.
+- Sênior é escopo, não dificuldade: até onde a decisão chegou, a ambiguidade resolvida, pessoas movidas sem autoridade.
+- Crítica real que mudou você vale mais que elogio. "Diferente" muda como você influencia, não só o resultado.
+
+## ideia.md
+
+```md
+# A primeira resposta é só a porta
+1. O que você cedeu? Testa honestidade sobre o trade-off.
+2. O que o outro achou? Testa autoconsciência.
+3. Como você mediu? Testa dado versus impressão.
+4. O que faria diferente? Testa maturidade.
+Prepare cada história do banco com as quatro respostas anotadas.
+```
+
+```notes
+4 = "Em histórias de pessoas a medida pode ser comportamento observável. \"Ele agradeceu\" mede gentileza, não efeito."
+5 = "Mais dados, mais cedo, é mais do mesmo. Mudança real fala com aquilo pelo que o outro é cobrado."
+```
+
+```panel
+kind = "table"
+title = "As quatro sondas"
+header = ["Sonda", "Forte", "Armadilha"]
+rows = [
+  ["Cedeu", "O preço com nome e como limitei", "\"Não tinha desvantagem\""],
+  ["Visão do outro", "Crítica real que mudou meu comportamento", "\"Ele gostou\""],
+  ["Medido", "Métrica escolhida antes, fonte verificável", "Número criado na hora"],
+  ["Diferente", "Mudança concreta na forma de influenciar", "\"Nada\" / \"Comunicaria melhor\""],
+]
+```
+
+## Medida.java
+
+```java
+public class Medida {
+    public static void main(String[] args) {
+        int before = 11, after = 4;  // pages per week
+        int fixed = 7;               // noisy alerts fixed
+        int lastYear = 10;  // same weeks, last year
+        int drop = before - after;
+        System.out.println("drop: " + drop
+            + " pages/week");
+        System.out.println("explained by fixed sources: "
+            + Math.min(fixed, drop) + " of " + drop);
+        String season = lastYear >= before - 2
+            ? " -> not a quiet season" : "";
+        System.out.println("same weeks last year: "
+            + lastYear + season);
+        System.out.println("after-hours: 5 -> 1");
+    }
+}
+```
+
+```output
+drop: 7 pages/week
+explained by fixed sources: 7 of 7
+same weeks last year: 10 -> not a quiet season
+after-hours: 5 -> 1
+```
+
+```notes
+9 = "Liga a queda à causa."
+11 = "Compara com período equivalente: descarta a sazonalidade."
+```
+
+```panel
+kind = "list"
+title = "De onde vem o número"
+items = [
+  "A ferramenta de paging",
+  "Um dashboard",
+  "A contagem de tickets",
+  "Escolhida ANTES de começar",
+]
+```
+
+## incidente-sonda.log
+
+{{quiz:c3-incident-1}}
+
+# Fracasso e discordância
+
+- Fracasso bom é um erro meu, real e com consequência, assumido em 1ª pessoa sem culpar ninguém, e termina num mecanismo, não em "aprendi a ter mais cuidado". Falso defeito ("sou perfeccionista") é sinal vermelho.
+- Na ordem que o entrevistador quer ouvir: estancar primeiro (rollback seguro), confirmar, depois investigar; consertar o dano (reemitir) e escrever o postmortem sem culpados.
+- Disagree and commit: discordo com dados enquanto a decisão está aberta; tomada, executo como se fosse minha, meço o risco e deixo no ADR (Architecture Decision Record, Registro de Decisão de Arquitetura) quando revisitar. A história não termina em "eu estava certo".
+- Feedback difícil a um par: cedo, em particular, sobre um comportamento concreto, com uma pergunta aberta antes de concluir. Ir ao gestor primeiro é a armadilha.
+
+## ideia.md
+
+```md
+# Três roteiros que eles esperam
+**Fracasso**: meu erro, assumido, com consequência.
+Termina num mecanismo que impede o próximo.
+**Disagree and commit**: dados enquanto está aberto.
+Decidido: executo como minha e escrevo quando revisitar.
+**Feedback a um par**: cedo, em particular, concreto, pergunte antes.
+```
+
+```notes
+3 = "Canário de 5% e teste de contrato contra o sandbox de cada banco: o checklist decide, não a minha confiança."
+6 = "Muitas vezes a causa é sobrecarga ou processo."
+```
+
+```panel
+kind = "table"
+caption = "STAR + L (Learning): em fracasso, o aprendizado é o ponto."
+header = ["Pergunta", "Ele quer", "Armadilha"]
+rows = [
+  ["Fracasso", "Erro seu, mecanismo", "Falso defeito, culpar outros"],
+  ["Discordância", "Dados, depois executar", "Insistir, ou se calar"],
+  ["Feedback a um par", "Particular, concreto, pergunta aberta", "Gestor primeiro"],
+]
+```
+
+## armadilha.java
+
+{{quiz:c4-trap-1}}
+
+## incidente-commit.log
+
+{{quiz:c4-incident-1}}
+
+# Mais fundo: dizer não, decidir sem certeza e "por que aqui?"
+
+- O sênior diz não ao prazo ou ao custo, nunca ao problema do cliente, e leva alternativas com estimativa ("isto em 3 semanas, aquilo em 2 meses"). O risco vai na língua de produto: confiança, data, suporte.
+- Separo decisões reversíveis (flag, fila de retry: rápido, sozinho) das irreversíveis ou que não são minhas (trocar de fornecedor, contrato: levo a quem decide), e em paralelo reduzo a incerteza com evidência. A Amazon chama isso de Bias for Action.
+- "Why here, why now?" liga a minha experiência ao problema daquele time e fala do que busco, não do que fujo, sem criticar o emprego atual.
+- A Amazon publica 16 Leadership Principles e pode pôr um Bar Raiser de outro time no loop; outras empresas têm rubricas menos públicas.
+
+## incidente-sexta.log
+
+{{quiz:c5-incident-1}}
+
+## ideia.md
+
+```md
+# Dizer não sem dizer não ao cliente
+Não ao prazo. Não ao problema.
+Duas opções, cada uma com estimativa.
+Nomeie o que se perde e a mitigação, em língua de produto.
+Sinal de sucesso: a pessoa reusa seu argumento com o chefe dela.
+```
+
+```notes
+3 = "O pedido era saldo em tempo real em 3 semanas. Opção: cache de 30 s, com refresh forçado após a própria transação do usuário."
+4 = "Pergunta seguinte: \"e se tivesse dito sim?\". Conte o risco como confiança do cliente, data de lançamento ou suporte, não em jargão técnico."
+```
+
+```panel
+kind = "list"
+title = "Por que aqui, por que agora"
+caption = "A Amazon avalia pelos Leadership Principles; leia os valores da empresa e escolha histórias que conversem com eles."
+items = [
+  "Ligue sua experiência ao problema deles",
+  "O escopo e a cultura que você busca",
+  "O que você busca, não do que foge",
+]
+```

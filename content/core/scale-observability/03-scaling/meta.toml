@@ -1,0 +1,127 @@
+id = "scaling"
+atlas_id = "escalar"
+order = 3
+atlas_page = "modulos/escala/escalar.html"
+techniques = ["littles-law", "pods-times-pool", "amdahl-ceiling"]
+
+[npc_look]
+skin = "#8a5a3c"
+hair = "#1e1a16"
+shirt = "#c8701c"
+pants = "#2b2f36"
+hat = "#ffb627"
+beard = true
+beard_color = "#1e1a16"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Little.java"
+role = "example"
+lang = "java"
+command = "java Little.java"
+
+[[chapters.files]]
+name = "incidente-black-friday.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "PodsNoBanco.java"
+role = "example"
+lang = "java"
+command = "java PodsNoBanco.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incidente-rollout.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Carrinho.java"
+role = "example"
+lang = "java"
+command = "java Carrinho.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente-upload.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Amdahl.java"
+role = "example"
+lang = "java"
+command = "java Amdahl.java"
+
+[[chapters.files]]
+name = "incidente-linha-quente.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "sinais.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-hpa.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "incidente-pgbouncer.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-2"

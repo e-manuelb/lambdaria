@@ -1,0 +1,109 @@
+id = "proxy-and-load-balancing"
+atlas_id = "proxy-balanceamento"
+order = 3
+atlas_page = "modulos/web-servers/proxy-balanceamento.html"
+techniques = ["fewer-connections", "trusted-proxy-forwarded", "liveness-without-db"]
+
+[npc_look]
+skin = "#8a5a3c"
+hair = "#1b1b1b"
+shirt = "#2f4f8a"
+pants = "#1e2436"
+hat = "#f2f2f2"
+beard = true
+beard_color = "#d0d0d0"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-login.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c1-trap-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "MiniProxy.java"
+role = "example"
+lang = "java"
+command = "java MiniProxy.java"
+
+[[chapters.files]]
+name = "incidente-relatorio.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Balanceador.java"
+role = "example"
+lang = "java"
+command = "java Balanceador.java"
+
+[[chapters.files]]
+name = "upstream.conf"
+role = "trap"
+lang = "text"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-deploy.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "incidente-grpc.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "ip-e-tls.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "HashAnel.java"
+role = "example"
+lang = "java"
+command = "java HashAnel.java"

@@ -1,0 +1,102 @@
+id = "logs-metrics-traces"
+atlas_id = "logs-metricas-traces"
+order = 5
+atlas_page = "modulos/observabilidade/logs-metricas-traces.html"
+techniques = ["percentile-not-average", "propagate-traceparent", "low-cardinality-tags"]
+
+[npc_look]
+skin = "#e8c4a0"
+hair = "#5a4632"
+shirt = "#1f4f3a"
+pants = "#232a26"
+glasses = true
+glasses_color = "#5cff9d"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-checkout.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Traceparent.java"
+role = "example"
+lang = "java"
+command = "java Traceparent.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Medidor.java"
+role = "example"
+lang = "java"
+command = "java Medidor.java"
+
+[[chapters.files]]
+name = "incidente-prometheus.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-sem-trace.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c4-trap-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "incidente-painel.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"

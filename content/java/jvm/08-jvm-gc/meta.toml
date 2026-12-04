@@ -1,0 +1,100 @@
+id = "jvm-gc"
+atlas_id = "jvm-gc"
+order = 8
+atlas_page = "modulos/java/jvm-gc.html"
+techniques = ["bounded-cache", "zgc-latency", "no-finalize"]
+topic = "runtime-performance"
+
+[npc_look]
+skin = "#c98d62"
+hair = "#4a2e1c"
+shirt = "#3f7a8a"
+pants = "#2a3a42"
+hat = "#e0a052"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Faxina.java"
+role = "example"
+lang = "java"
+command = "java Faxina.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c1-trap-1"
+
+[[chapters.files]]
+name = "incidente-piso.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Geracoes.java"
+role = "example"
+lang = "java"
+command = "java Geracoes.java"
+
+[[chapters.files]]
+name = "incidente-log-real.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Regioes.java"
+role = "example"
+lang = "java"
+command = "java Regioes.java"
+
+[[chapters.files]]
+name = "incidente-18h.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+extra = true
+
+[[chapters.files]]
+name = "incidente-evacuacao.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "barreiras.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c4-trap-1"

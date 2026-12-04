@@ -1,0 +1,109 @@
+id = "java-21-to-25"
+atlas_id = "java-21-ao-25"
+order = 13
+atlas_page = "modulos/java/java-21-ao-25.html"
+techniques = ["jdk25-pinning", "scoped-value", "resource-limit"]
+topic = "fundamentals"
+
+[npc_look]
+skin = "#e0b48c"
+hair = "#e8c86a"
+shirt = "#e07a3a"
+pants = "#2a2a35"
+glasses = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-deploy.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Pinning.java"
+role = "example"
+lang = "java"
+command = "java -Djdk.virtualThreadScheduler.parallelism=2 Pinning.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Contexto.java"
+role = "example"
+lang = "java"
+command = "java Contexto.java"
+
+[[chapters.files]]
+name = "GatherersPedidos.java"
+role = "example"
+lang = "java"
+command = "java GatherersPedidos.java"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Json3.java"
+role = "example"
+lang = "java"
+command = "java -cp \"libs/*\" Json3.java"
+deps = ["tools.jackson.core:jackson-databind:3.1.7", "tools.jackson.core:jackson-core:3.1.7", "com.fasterxml.jackson.core:jackson-annotations:2.21"]
+
+[[chapters.files]]
+name = "incidente-mapper.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "incidente-hikari.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "subida.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-aot.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-2"

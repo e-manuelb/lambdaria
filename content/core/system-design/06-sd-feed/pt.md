@@ -1,0 +1,386 @@
++++
+title = "Feed de notícias"
+npc = "Urbanista Abigail Praça"
+hello = [
+  "Bem-vindo ao bairro do feed. Cada post é um panfleto.",
+  "Panfleto de vizinho vai em cada caixa de correio. O da estrela, não: fica no mural da praça.",
+]
+after = "Caixa de correio cheia a gente esvazia pelo fundo, nunca pela frente."
+
+[techniques.celebrity-hybrid-feed]
+name = "Celebridade puxada na leitura"
+desc = "Push para contas comuns; acima do limite de seguidores, os posts são buscados na leitura e juntados à timeline."
+
+[techniques.trimmed-timeline]
+name = "Timeline aparada, só ids"
+desc = "A timeline guarda só os ids mais recentes e corta os mais antigos a cada inserção; o corpo vem na hidratação."
+
+[techniques.hysteresis]
+name = "Dois limites para trocar"
+desc = "Vira pull acima de 1 milhão e só volta a push abaixo de 800 mil, para a conta na linha não ficar trocando."
++++
+
+# Pagar na escrita ou na leitura
+
+- A pergunta do feed é quando a lista é montada: ao publicar (push) ou ao abrir o app (pull).
+- Push custa posts × seguidores; pull custa aberturas × seguidos. Pago onde a operação é rara.
+- Com 20 leituras para cada escrita, o padrão é push, e a consistência eventual aceita o atraso de segundos.
+
+## ideia.md
+
+```md
+# Feed: quando montar a lista?
+- O feed é a lista dos posts recentes de quem você segue, do mais novo ao mais antigo.
+- **Push** (fan-out na escrita): ao publicar, copia o id do post para a timeline de cada seguidor.
+- **Pull** (fan-out na leitura): ao abrir, busca os posts de cada pessoa seguida e junta tudo.
+- Aviso de professor: ou uma cópia na mochila de cada aluno (push), ou escrito no quadro (pull).
+- Os requisitos permitem o push: p99 abaixo de 200 ms na leitura da **API** (Application Programming Interface, Interface de Programação de Aplicações) e post chegando segundos depois.
+```
+
+```panel
+kind = "bars"
+title = "Operações por segundo, 200 seguidores em média"
+caption = "200 milhões de usuários por dia: ~46 mil aberturas/s contra 2.300 posts/s."
+unit = "ops/s"
+items = [
+  { label = "push: escrita", value = 460000.0, color = "acento", text = "460 mil" },
+  { label = "push: leitura", value = 46000.0, color = "ok", text = "46 mil" },
+  { label = "pull: escrita", value = 2300.0, color = "ok", text = "2,3 mil" },
+  { label = "pull: leitura", value = 9200000.0, color = "erro", text = "9,2 milhões" },
+]
+```
+
+## CustoDoFeed.java
+
+```java
+public class CustoDoFeed {
+    public static void main(String[] args) {
+        long posts = 2_300;      // posts por segundo
+        long aberturas = 46_000; // aberturas do feed/s
+        long seguidores = 200;   // em media
+        long razao = aberturas / posts;
+
+        // push: o id vai para cada timeline
+        long pushEscritas = posts * seguidores;
+        // pull: cada abertura busca cada seguido
+        long pullLeituras = aberturas * seguidores;
+
+        System.out.println("push: " + pushEscritas
+            + " escritas/s, " + aberturas
+            + " leituras/s");
+        System.out.println("pull: " + posts
+            + " escritas/s, " + pullLeituras
+            + " leituras/s");
+        System.out.println("leitura por escrita: "
+            + razao + "x");
+    }
+}
+```
+
+```output
+push: 460000 escritas/s, 46000 leituras/s
+pull: 2300 escritas/s, 9200000 leituras/s
+leitura por escrita: 20x
+```
+
+```notes
+6 = "Abrir o feed é 20x mais frequente que postar."
+9 = "Push: 2.300 × 200 = 460 mil inserções/s, no lado raro."
+11 = "Pull: 46 mil × 200 = 9,2 milhões de buscas/s, no lado frequente."
+```
+
+# A celebridade e o híbrido
+
+- O custo do push é proporcional aos seguidores: uma conta de 50 milhões vira 50 milhões de inserções.
+- O híbrido faz push para contas comuns e pull só para as acima de um limite, que é parâmetro ajustável.
+- Dois limites (1 milhão para virar pull, 800 mil para voltar) evitam a troca de modo a cada seguidor.
+
+## ideia.md
+
+```md
+# Celebridade: o push não escala com seguidores
+- Um post de quem tem 50 milhões vira 50 milhões de inserções.
+- A 100 mil inserções/s, o último fã vê o post 500 s depois do primeiro.
+- **Híbrido**: push para contas comuns, pull só acima de um limite. O leitor junta a timeline pronta com os posts recentes das ~10 celebridades que segue.
+- As listas das celebridades são **chaves quentes**: ficam em cache, replicadas em vários nós.
+```
+
+```panel
+kind = "flow"
+title = "O que acontece ao publicar"
+steps = [
+  "Publica o post",
+  "Passa do limite?",
+  "Sim: só grava",
+  "Não: fan-out",
+]
+```
+
+## FeedHibrido.java
+
+```java
+import java.util.Map;
+import java.util.TreeMap;
+
+public class FeedHibrido {
+    static final long LIMITE = 1_000_000;
+    static final long VOLTA = 800_000;
+    static final long RITMO = 100_000; // ins./s
+
+    public static void main(String[] args) {
+        var autores = new TreeMap<>(Map.of(
+            "ana", 200L, "bia", 350L,
+            "cantora", 50_000_000L));
+        long push = 0, hibrido = 0;
+        for (long seg : autores.values()) {
+            push += seg;
+            if (seg < LIMITE) hibrido += seg;
+        }
+        System.out.println("so push: " + push);
+        System.out.println("hibrido: " + hibrido);
+        System.out.println("ultimo fa, so push: "
+            + autores.get("cantora") / RITMO + " s");
+        // histerese: dois limites, sem pisca-pisca
+        boolean pull = false;
+        for (long s : new long[]{990_000, 1_010_000,
+                950_000, 1_001_000, 790_000}) {
+            if (!pull && s > LIMITE) pull = true;
+            else if (pull && s < VOLTA) pull = false;
+            System.out.println(s + " -> "
+                + (pull ? "pull" : "push"));
+        }
+    }
+}
+```
+
+```output
+so push: 50000550
+hibrido: 550
+ultimo fa, so push: 500 s
+990000 -> push
+1010000 -> pull
+950000 -> pull
+1001000 -> pull
+790000 -> push
+```
+
+```notes
+7 = "Ilustrativo: 100 mil inserções por segundo no total, com poucos consumidores no post."
+22 = "Um limite só faz pisca-pisca: perto de 1 milhão, a conta trocaria de modo a cada seguidor."
+27 = "Só volta a push abaixo de 800 mil, não de 1 milhão."
+```
+
+## armadilha.java
+
+{{quiz:c2-trap-1}}
+
+# A timeline: só ids, aparada e derivada
+
+- A timeline guarda só os ~800 ids mais recentes, apara a cada inserção e o corpo do post vem depois, em lote.
+- O Redis cabe porque a estrutura é compacta: LIST ocupa ~10x menos que ZSET, e só quem está ativo tem timeline.
+- É dado derivado: se o Redis perde um shard, o feed é montado na leitura e a timeline é refeita no 1º acesso.
+
+## ideia.md
+
+```md
+# A timeline guarda ids, não posts
+- Só os ~800 ids mais recentes, aparados a cada inserção: `ZADD` e `ZREMRANGEBYRANK 0 -801`.
+- O corpo do post e os contadores vêm depois, numa busca em lote no cache de posts: a **hidratação**.
+- Timeline é dado **derivado**. A verdade são os posts e quem segue quem.
+- Se um shard do Redis cai, só se perde velocidade. A reconstrução limita quantas rodam juntas, para não derrubar o banco de posts.
+```
+
+```panel
+kind = "table"
+title = "Memória por timeline de 800 ids"
+caption = "Medido com MEMORY USAGE no Redis 7. Por isso: só quem está ativo tem timeline, ela é curta e compacta."
+header = ["Estrutura", "Por usuário", "200 milhões"]
+rows = [
+  ["ZSET", "~84 KB", "~17 TB"],
+  ["LIST", "~8 KB", "~1,7 TB"],
+  ["ZSET até 128 membros", "~3 KB", "só se for curta"],
+]
+```
+
+## JuntarFeed.java
+
+```java
+import java.util.*;
+
+public class JuntarFeed {
+    record Fonte(Iterator<Integer> it, int atual) {}
+
+    public static void main(String[] args) {
+        var listas = List.of(
+            List.of(90, 70, 50, 30), // timeline pronta
+            List.of(95, 60),         // celebridade A
+            List.of(80, 70));        // celebridade B
+        // heap: o id maior (mais novo) sai primeiro
+        var heap = new PriorityQueue<Fonte>(
+            (x, y) -> y.atual() - x.atual());
+        for (var l : listas) {
+            var it = l.iterator();
+            heap.add(new Fonte(it, it.next()));
+        }
+        var vistos = new HashSet<Integer>();
+        var feed = new ArrayList<Integer>();
+        while (feed.size() < 5 && !heap.isEmpty()) {
+            var f = heap.poll();
+            if (!vistos.add(f.atual()))
+                System.out.println("repetido descartado: "
+                    + f.atual());
+            else feed.add(f.atual());
+            if (f.it().hasNext()) {
+                int prox = f.it().next();
+                heap.add(new Fonte(f.it(), prox));
+            }
+        }
+        System.out.println("feed: " + feed);
+    }
+}
+```
+
+```output
+repetido descartado: 70
+feed: [95, 90, 80, 70, 60]
+```
+
+```notes
+12 = "Juntar k listas ordenadas com um heap custa O(n log k), sem reordenar tudo."
+18 = "O post empurrado antes da troca de modo pode chegar também pela celebridade: o Set descarta o repetido."
+```
+
+## incidente-timeline.log
+
+{{quiz:c3-incident-1}}
+
+# Publicar sem travar, paginar sem repetir
+
+- Quem publica grava o post e um evento; workers fazem o fan-out em lotes de 1.000, dimensionados pelo pico.
+- Seguir pede backfill dos últimos N posts; deixar de seguir filtra na leitura e limpa de forma assíncrona.
+- OFFSET repete posts num feed que muda; o cursor é o id do último post visto, com Slice no Spring Data.
+
+## ideia.md
+
+```md
+# Publicar sem travar
+- A API grava o post e publica um evento no Kafka. Quem publica não espera a entrega.
+- Workers leem os seguidores em páginas de mil e inserem os ids em lote, com pipeline no Redis.
+- Dimensione os workers pelo pico, não pela média: senão o atraso vira minutos.
+- Seguir: o push só cobre o futuro, então um job de backfill insere os últimos N posts.
+- Deixar de seguir: a leitura filtra pelo conjunto atual e a limpeza é assíncrona.
+```
+
+```notes
+3 = "No Kafka, a chave da mensagem decide a partição, e cada partição é lida por um só consumidor do grupo de cada vez."
+```
+
+```panel
+kind = "flow"
+title = "O caminho da escrita"
+caption = "Leitura: timeline + celebridades, hidratação, página."
+steps = [
+  "Publicar",
+  "Posts (banco)",
+  "evento no Kafka",
+  "workers",
+  "timelines no Redis",
+]
+```
+
+## incidente-particao.log
+
+{{quiz:c4-incident-1}}
+
+## PaginaOffset.java
+
+```java
+import java.util.*;
+
+public class PaginaOffset {
+    // ids crescem com o tempo; o mais novo vem primeiro
+    static List<Integer> feed = new ArrayList<>();
+
+    static List<Integer> offset(int off) {
+        return List.copyOf(feed.subList(off, off + 20));
+    }
+
+    static List<Integer> cursor(int ultimo) {
+        return feed.stream().filter(id -> id < ultimo)
+            .limit(20).toList();
+    }
+
+    static List<Integer> repetidos(List<Integer> a,
+            List<Integer> b) {
+        return b.stream().filter(a::contains).toList();
+    }
+
+    public static void main(String[] args) {
+        for (int id = 100; id >= 61; id--) feed.add(id);
+        var p1 = offset(0);
+        for (int id = 101; id <= 103; id++)
+            feed.add(0, id); // chegam 3 posts novos
+        var p2 = offset(20);
+        var c2 = cursor(p1.get(19));
+        System.out.println("offset: repetidos "
+            + repetidos(p1, p2));
+        System.out.println("cursor: repetidos "
+            + repetidos(p1, c2));
+    }
+}
+```
+
+```output
+offset: repetidos [83, 82, 81]
+cursor: repetidos []
+```
+
+```notes
+26 = "A página 1 tem os ids 100 a 81. Com 3 posts novos no topo, o OFFSET 20 começa três posições antes."
+27 = "Em **SQL** (Structured Query Language, Linguagem de Consulta Estruturada): `WHERE id < :ultimoVisto`. No Spring Data, `Slice<Post> findByIdLessThanOrderByIdDesc`, sem o COUNT que o Page faz."
+```
+
+# Mais fundo: o que o entrevistador cava
+
+- Ranking em dois estágios: a timeline gera candidatos, o ranking pontua, e a lista ranqueada fica em cache curto para as páginas serem fatias dela.
+- Contador quente: divida em subcontadores ou use buffer por instância; a curtida é a linha, com ON CONFLICT DO NOTHING.
+- Visualização não precisa ser exata: pré-agregue e use HyperLogLog. Exatidão fica para o que vira dinheiro.
+
+## ideia.md
+
+```md
+# Contador quente e precisão
+- O contador dividido tem N subcontadores, e a leitura soma. Ou um buffer por instância grava uma vez por segundo.
+- A curtida é a linha `(post_id, user_id)` com `ON CONFLICT DO NOTHING`. Só o insert que criou a linha emite +1.
+- Visualização não precisa ser exata: pré-agregue por post por segundo e conte únicos com **HyperLogLog**.
+- Ranking: a timeline gera centenas de candidatos e o ranking dá nota a cada um. As notas mudam a cada segundo: ranquear de novo a cada página faz posts pularem de uma página para outra.
+```
+
+```notes
+2 = "Uma chave única no Redis só muda o lugar da disputa: ela mora num nó só e recebe todos os incrementos."
+```
+
+```panel
+kind = "table"
+title = "Precisa ser exato?"
+header = ["Contagem", "Precisão"]
+rows = [
+  ["curtida exibida", "alguns segundos de atraso"],
+  ["visualização", "aproximada, HyperLogLog"],
+  ["visualização monetizada", "exata, pipeline deduplicado"],
+]
+```
+
+```panel
+kind = "list"
+title = "Mídia: os bytes não passam pela API"
+items = [
+  "O cliente sobe direto com uma presigned **URL** (Uniform Resource Locator, Localizador Uniforme de Recursos).",
+  "A entrega é por **CDN** (Content Delivery Network, Rede de Entrega de Conteúdo), com URL imutável e cache de um ano.",
+  "Apagar do **S3** (Simple Storage Service, Serviço de Armazenamento Simples) não tira a cópia da CDN: ela segue servindo até expirar, a menos que se chame a invalidação (purge) daqueles caminhos.",
+]
+```
+
+## incidente-curtidas.log
+
+{{quiz:c5-incident-1}}

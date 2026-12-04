@@ -1,0 +1,379 @@
++++
+title = "Project: container, Kubernetes and CI/CD"
+npc = "Amara Nwosu"
+hello = [
+  "Server room. Mind the cables, and mind the defaults.",
+  "Defaults pick your heap, your GC and your replica count. Unless you pick them yourself.",
+]
+after = "Every flag you set on purpose is an answer you can defend."
+
+[techniques.ask-for-g1]
+name = "Ask for G1"
+desc = "Below 2 CPUs or 1,792 MB the JVM picks Serial; in a small pod, set -XX:+UseG1GC on purpose."
+
+[techniques.hpa-owns-replicas]
+name = "HPA owns replicas"
+desc = "With an HPA, remove replicas from the Deployment; otherwise every kubectl apply resets the pod count."
+
+[techniques.pin-actions-by-sha]
+name = "Pin actions by SHA"
+desc = "uses: points to the full commit SHA, with the version in a comment; a tag can be moved, a SHA cannot."
++++
+
+# The JVM inside the pod
+
+- Final image: only the JRE and the layered jar, run as a numeric UID.
+- No flag: heap = 25% of the limit (247 MB in 1 GB). MaxRAMPercentage=75 gives 742 MB.
+- Under 2 CPUs or 1,792 MB the JVM picks Serial: ask for G1 and fix ActiveProcessorCount.
+- The kernel kills by the whole container, not the heap: a fixed -Xmx near the limit means OOMKilled.
+
+## ideia.md
+
+```md
+# The JVM inside the pod
+Multi-stage build: the final image holds only the **JRE** (Java Runtime Environment) and the layered jar.
+It runs with a numeric **UID** (User ID): `USER 10001`, not root.
+With no flags, the **JVM** (Java Virtual Machine) gives the heap 25% of the container limit.
+Set `-XX:MaxRAMPercentage=75`, never a fixed `-Xmx`: near the limit it causes OOMKilled (Out Of Memory killed) with heap to spare.
+Under 2 **CPUs** (Central Processing Units) or 1,792 MB the JVM picks Serial: ask for `-XX:+UseG1GC`.
+With no CPU limit the JVM sees the whole node: set `-XX:ActiveProcessorCount=2`.
+```
+
+```notes
+2 = "Moving house: the cement mixer stays behind. Dependencies go at the bottom of the truck: they change least."
+3 = "`runAsNonRoot` only checks a numeric UID. With a name, Kubernetes cannot verify it."
+4 = "Outside a container it would be 25% of the machine RAM."
+```
+
+```panel
+kind = "table"
+title = "Measured in a container, JDK (Java Development Kit) 25.0.4"
+caption = "Copy and MarkSweepCompact are the names of the Serial collector."
+header = ["Limit", "Flags", "CPUs", "Max heap", "Collector"]
+rows = [
+  ["1 GB, 0.5 CPU", "none", "1", "247 MB", "Serial"],
+  ["1 GB, 0.5 CPU", "MaxRAMPercentage=75", "1", "742 MB", "Serial"],
+  ["1 GB, 0.5 CPU", "75 + ActiveProcessorCount=2", "2", "742 MB", "Serial"],
+  ["2 GB, 2 CPUs", "MaxRAMPercentage=75", "2", "1,536 MB", "G1"],
+  ["1 GB, 0.5 CPU", "75 + ActiveProcessorCount=2 + UseG1GC", "2", "768 MB", "G1"],
+]
+```
+
+## Ergonomics.java
+
+```java
+public class Ergonomics {
+    // server-class: 2+ CPUs and 1792+ MB, else Serial
+    static String gc(int cpus, int mb, boolean g1) {
+        if (g1) return "G1 (asked for)";
+        boolean server = cpus >= 2 && mb >= 1792;
+        return server ? "G1" : "Serial";
+    }
+
+    static void pod(String flags, int cpus, int mb,
+                    boolean g1) {
+        System.out.printf("%-17s %d CPU %4d MB -> %s%n",
+            flags, cpus, mb, gc(cpus, mb, g1));
+    }
+
+    public static void main(String[] args) {
+        pod("(none)", 1, 1024, false);
+        pod("ProcessorCount=2", 2, 1024, false);
+        pod("(none), 2G pod", 2, 2048, false);
+        pod("+UseG1GC", 2, 1024, true);
+    }
+}
+```
+
+```output
+(none)            1 CPU 1024 MB -> Serial
+ProcessorCount=2  2 CPU 1024 MB -> Serial
+(none), 2G pod    2 CPU 2048 MB -> G1
++UseG1GC          2 CPU 1024 MB -> G1 (asked for)
+```
+
+```notes
+5 = "This is the threshold the JVM uses to consider itself a server machine."
+21 = "Seeing 2 CPUs is not enough: memory is still below the threshold."
+```
+
+## incidente-oom.log
+
+{{quiz:c1-incident-1}}
+
+# Liveness restarts, readiness removes
+
+- Liveness asks "is this process broken beyond repair?": if it fails, the kubelet restarts the container. Readiness asks "should I get traffic now?": if it fails, the pod leaves the Service and keeps running.
+- Liveness never looks at the database or any external system: with the DB down, every pod would restart together and come back opening connections at once.
+- The startup probe gives the JVM time to boot before liveness starts counting.
+- Putting the DB in readiness is an ADR choice: with it the client sees a refusal at the edge; without it the error goes up and the circuit breaker handles it.
+
+## ideia.md
+
+```md
+# Three probes, three effects
+**Liveness** restarts the container. **Readiness** takes the pod out of the Service. **Startup** waits for the boot.
+Liveness only looks at internal state, never the database.
+In Spring Boot: `/actuator/health/liveness` and `/actuator/health/readiness`, exposed over **HTTP** (Hypertext Transfer Protocol).
+The database in readiness is a choice for an **ADR** (Architecture Decision Record).
+```
+
+```notes
+3 = "Condo: the doorman (Service, readiness) stops visitors at a broken door; the caretaker (kubelet, liveness) fixes it. A broken elevator is no reason to break into every apartment."
+4 = "Plain `/actuator/health` aggregates every indicator, the database one included."
+```
+
+```panel
+kind = "table"
+title = "Three probes"
+header = ["Probe", "Question", "If it fails", "Spring path"]
+rows = [
+  ["Liveness", "Is it broken beyond repair?", "Container restarts", "/actuator/health/liveness"],
+  ["Readiness", "Should it get traffic now?", "Leaves the Service, keeps running", "/actuator/health/readiness"],
+  ["Startup", "Has it finished booting?", "Container restarts after 24 x 5 s", "/actuator/health/liveness"],
+]
+```
+
+## Probes.java
+
+```java
+public class Probes {
+    static final int PERIOD = 10, LIMIT = 3, POOL = 10;
+    static final int DOWN = 40; // DB out from 0 to 40 s
+
+    // second when liveness kills the pod, or -1
+    static int killedAt(boolean looksAtDb) {
+        int fails = 0;
+        for (int t = PERIOD; t <= DOWN; t += PERIOD) {
+            boolean ok = !looksAtDb || t >= DOWN;
+            fails = ok ? 0 : fails + 1;
+            if (fails == LIMIT) return t;
+        }
+        return -1;
+    }
+
+    public static void main(String[] args) {
+        System.out.println("A: liveness checks the DB");
+        int k = killedAt(true);
+        for (int p = 1; p <= 3; p++)
+            System.out.println("pod-" + p
+                + " restarted at " + k + " s");
+        System.out.println("at " + (k + 1)
+            + " s: 3 pods x " + POOL + " conns = "
+            + 3 * POOL + " at once");
+        System.out.println("B: liveness internal,"
+            + " readiness checks the DB");
+        int n = killedAt(false) < 0 ? 0 : 3;
+        System.out.println("restarts: " + n);
+        System.out.println("out of Service "
+            + PERIOD + " s to " + DOWN + " s");
+    }
+}
+```
+
+```output
+A: liveness checks the DB
+pod-1 restarted at 30 s
+pod-2 restarted at 30 s
+pod-3 restarted at 30 s
+at 31 s: 3 pods x 10 conns = 30 at once
+B: liveness internal, readiness checks the DB
+restarts: 0
+out of Service 10 s to 40 s
+```
+
+```notes
+11 = "Period x threshold = 30 s until the restart."
+24 = "These 30 connections are what knocks down the freshly promoted primary."
+```
+
+```panel
+kind = "text"
+title = "Simplified model"
+lines = [
+  "The manifest has other numbers (liveness every 10 s, readiness every 5 s). Here only the effect matters.",
+]
+```
+
+## incidente-liveness.log
+
+{{quiz:c2-incident-1}}
+
+# Shutting down without dropping requests
+
+- The pod leaves the endpoints at the same time shutdown starts; a 10 s preStop holds SIGTERM until traffic stops arriving.
+- SIGTERM starts Spring graceful shutdown, which finishes in-flight requests with a timeout per phase: web, Kafka listeners, relay.
+- terminationGracePeriodSeconds counts from the start of the preStop and must cover the preStop plus every phase, or SIGKILL lands mid-shutdown.
+- An exec-form ENTRYPOINT makes java PID 1, so it receives SIGTERM; in shell form, sh swallows the signal.
+- Rolling update with maxUnavailable 0, proved with k6 running during a rollout restart: zero errors.
+
+## ideia.md
+
+```md
+# Shutting down in order
+Rolling update with `maxUnavailable: 0`: capacity never drops.
+Leaving the endpoints is asynchronous: `preStop` sleeps 10 s so traffic stops first.
+Then **SIGTERM** (signal terminate): Spring drains per phase, `timeout-per-shutdown-phase` 20 s (default 30).
+The grace period counts from the preStop start: 60 s in the manifest (default 30). Past it, **SIGKILL** (signal kill, sinal de morte imediata).
+`ENTRYPOINT ["java", ...]` in exec form makes java **PID** (Process ID) 1, so it receives the signal.
+```
+
+```notes
+4 = "It is PER PHASE: add the worst cases of all phases."
+```
+
+```panel
+kind = "flow"
+title = "From kubectl rollout to SIGKILL"
+steps = [
+  "Pod marked Terminating",
+  ["Leaves the endpoints", "in parallel, takes a few s"],
+  ["preStop 10 s", "traffic stops arriving"],
+  ["SIGTERM", "Spring stops accepting connections"],
+  ["Spring phases", "web, Kafka, relay"],
+  ["SIGKILL", "only past the grace period"],
+]
+```
+
+## Desligamento.java
+
+```java
+public class Desligamento {
+    static void run(String name, int pre, int ep,
+                    int req, int tps, int other,
+                    int grace) {
+        int sigterm = Math.min(pre, grace);
+        int drained = sigterm + Math.min(req, tps);
+        int end = drained + other;
+        System.out.print(name + ": ");
+        if (ep > sigterm)
+            System.out.println("refused between "
+                + sigterm + " s and " + ep + " s");
+        else if (end > grace)
+            System.out.println("SIGKILL at " + grace
+                + " s, shutdown needed " + end + " s");
+        else
+            System.out.println("SIGTERM " + sigterm
+                + " s, done " + end + " s, "
+                + (grace - end) + " s to spare");
+    }
+
+    public static void main(String[] args) {
+        run("manifest", 10, 3, 2, 20, 3, 60);
+        run("preStop 0", 0, 3, 2, 20, 3, 60);
+        run("req 15, other 25", 10, 3, 15, 20, 25, 45);
+    }
+}
+```
+
+```output
+manifest: SIGTERM 10 s, done 15 s, 45 s to spare
+preStop 0: refused between 0 s and 3 s
+req 15, other 25: SIGKILL at 45 s, shutdown needed 50 s
+```
+
+```notes
+5 = "The grace period counts from the start, preStop included."
+9 = "Illustrative value: in your cluster, measure it with k6."
+```
+
+## armadilha.dockerfile
+
+{{quiz:c3-trap-1}}
+
+# Who owns the number: HPA, tag and pipeline
+
+- With an HPA, the Deployment has no replicas: the HPA owns it, scaling by the percentage of the CPU request. With no request, it does nothing.
+- Memory limit equals request; CPU has a request and no limit, so the JVM is not throttled at boot.
+- CI tests every PR; only the merge to main publishes the image, tagged sha-<commit>, never latest, so rollback is the previous tag.
+- The token starts with permissions: {} and each job asks only for what it uses: only the image job has packages: write.
+- Actions are pinned by full SHA, with Dependabot proposing the new one: a tag can be moved, a SHA cannot.
+
+## ideia.md
+
+```md
+# Nothing changes unless you decide
+The **HPA** (Horizontal Pod Autoscaler) owns the replicas, not the Deployment.
+Utilization is a % of the CPU request: 500m at 70% means 350m.
+Memory: limit = request. CPU: request, no limit.
+**CI** (Continuous Integration) tests each **PR** (Pull Request); only main publishes `sha-<commit>`.
+`permissions: {}` at the top; `packages: write` only in the image job.
+Pin actions by full **SHA** (Secure Hash Algorithm) plus Dependabot. No `pull_request_target` with fork code.
+```
+
+```notes
+5 = "With latest the rollout does not notice the new image, and rollback has nowhere to go back to."
+7 = "Factory: each batch has a number, each tool has a seal. A tag is a label you can peel off; a SHA is the seal."
+```
+
+```panel
+kind = "table"
+title = "Job | trigger | permissions"
+header = ["Job", "Triggers on", "Permissions"]
+rows = [
+  ["tests", "PR and main", "contents: read"],
+  ["manifests", "PR and main", "contents: read"],
+  ["image", "push to main only", "contents: read + packages: write"],
+]
+```
+
+## armadilha.yaml
+
+{{quiz:c4-trap-1}}
+
+## incidente-action.log
+
+{{quiz:c4-incident-1}}
+
+# Deeper: what the interviewer digs
+
+- CPU is compressible: short on it, the pod slows down (CFS throttling). Memory is not: past the limit, OOMKilled. So only memory gets a limit.
+- OOMKilled with heap to spare: compare the container working set with the heap, use NMT to find what grew, then lower MaxRAMPercentage or raise the limit.
+- An operator is a controller with CRDs: operations knowledge as code. Here they run in the cluster to learn state on Kubernetes; a small company would use the managed service, and the ADR says so.
+- On a PostgreSQL failover the Hikari connections break and some requests fail, no pod restarts, and the outbox guarantees no event is lost.
+
+## recursos.md
+
+```md
+# Compressible and not
+CPU is compressible; memory is not. That is why memory has a limit and CPU does not.
+The **CFS** (Completely Fair Scheduler) cuts CPU in short windows: the JVM suffers at boot (**JIT**, Just-In-Time compiler, and class loading) and in the GC (Garbage Collector).
+The CPU request still guarantees a slice, picks the node and is the HPA base.
+Exception: a multi-team cluster with a hard quota.
+```
+
+```panel
+kind = "table"
+title = "CPU x Memory"
+header = ["", "When it runs short", "In this project"]
+rows = [
+  ["CPU", "Slows down (throttling)", "Request, no limit"],
+  ["Memory", "OOMKilled", "Limit = request"],
+]
+```
+
+## incidente-throttling.log
+
+{{quiz:c5-incident-1}}
+
+## memoria-fora-do-heap.md
+
+```md
+# Memory outside the heap
+Compare the container working set (`container_memory_working_set_bytes`) with the heap.
+The **NMT** (Native Memory Tracking) breaks it down: Heap, Class, Thread, Code, GC, Other.
+```
+
+```panel
+kind = "list"
+title = "Commands"
+items = [
+  "`-XX:NativeMemoryTracking=summary`",
+  "`jcmd 1 VM.native_memory summary`",
+  "Use a debug image: the JRE does not ship jcmd.",
+]
+```
+
+## incidente-failover.log
+
+{{quiz:c5-incident-2}}

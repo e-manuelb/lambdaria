@@ -1,0 +1,107 @@
+id = "sd-url-shortener"
+atlas_id = "sd-encurtador"
+order = 2
+atlas_page = "modulos/system-design/encurtador-url.html"
+techniques = ["base62-ranges", "redirect-302", "queued-clicks"]
+
+[npc_look]
+skin = "#a8714f"
+hair = "#14121a"
+shirt = "#2fb38a"
+pants = "#24303a"
+beard = true
+beard_color = "#14121a"
+hair_style = "bald"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Base62.java"
+role = "example"
+lang = "java"
+command = "java Base62.java"
+
+[[chapters.files]]
+name = "incidente-boletos.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "CargaNoBanco.java"
+role = "example"
+lang = "java"
+command = "java CargaNoBanco.java"
+
+[[chapters.files]]
+name = "incidente-kafka.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "incidente-redis.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ChaveQuente.java"
+role = "example"
+lang = "java"
+command = "java ChaveQuente.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+extra = true
+
+[[chapters.files]]
+name = "armadilha-alias.java"
+role = "trap"
+lang = "java"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incidente-alias.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "fundo.md"
+role = "idea"
+lang = "md"

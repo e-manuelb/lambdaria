@@ -1,0 +1,108 @@
+id = "deep-dive"
+atlas_id = "deep-dive"
+order = 3
+atlas_page = "modulos/entrevista/deep-dive.html"
+techniques = ["project-you-decided", "numbers-that-add-up", "order-of-magnitude"]
+
+[npc_look]
+skin = "#e2b48c"
+hair = "#9aa0ab"
+shirt = "#2f6f73"
+pants = "#263040"
+beard = true
+beard_color = "#9aa0ab"
+glasses = true
+glasses_color = "#c9a227"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-kafka.txt"
+role = "incident"
+lang = "text"
+slot = "c1-incident-1"
+
+[[chapters.files]]
+name = "tradeoff.md"
+role = "idea"
+lang = "md"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "SanityCheck.java"
+role = "example"
+lang = "java"
+command = "java SanityCheck.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-parceiro.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "HeldPool.java"
+role = "example"
+lang = "java"
+command = "java HeldPool.java"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "migracao.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-slot.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "prova-p99.md"
+role = "idea"
+lang = "md"

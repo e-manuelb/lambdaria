@@ -1,0 +1,4 @@
+id = "scale-observability"
+order = 6
+atlas_regions = ["usina"]
+bosses = ["powerplant-herd"]

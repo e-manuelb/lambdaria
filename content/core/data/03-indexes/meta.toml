@@ -1,0 +1,108 @@
+id = "indexes"
+atlas_id = "indices"
+order = 3
+atlas_page = "modulos/mais-bancos/indices.html"
+techniques = ["leading-column", "expression-index", "covering-index"]
+
+[npc_look]
+skin = "#f0cfae"
+hair = "#8a4a2a"
+shirt = "#3fa07a"
+pants = "#2a2620"
+glasses = true
+glasses_color = "#c8902e"
+hair_style = "long"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "BuscaComIndice.java"
+role = "example"
+lang = "java"
+command = "java BuscaComIndice.java"
+
+[[chapters.files]]
+name = "incidente-carga.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "IndiceComposto.java"
+role = "example"
+lang = "java"
+command = "java IndiceComposto.java"
+
+[[chapters.files]]
+name = "incidente-relatorio.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-status.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters.files]]
+name = "plano-anotado.log"
+role = "idea"
+lang = "log"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-login.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "armadilha.sql"
+role = "trap"
+lang = "sql"
+slot = "c4-trap-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "incidente-paginacao.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "keyset.md"
+role = "idea"
+lang = "md"

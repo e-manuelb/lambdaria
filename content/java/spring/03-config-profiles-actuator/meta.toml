@@ -1,0 +1,111 @@
+id = "config-profiles-actuator"
+atlas_id = "config-perfis-actuator"
+order = 3
+atlas_page = "modulos/spring-boot/config-perfis-actuator.html"
+techniques = ["strongest-source-wins", "typed-properties", "internal-actuator-port"]
+topic = "backend"
+
+[npc_look]
+skin = "#d9a07a"
+hair = "#c9c4ba"
+shirt = "#4a7ab0"
+pants = "#2a2a35"
+beard = true
+beard_color = "#d8d2c8"
+glasses = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Fontes.java"
+role = "example"
+lang = "java"
+command = "java Fontes.java"
+
+[[chapters.files]]
+name = "incidente-env.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.yml"
+role = "trap"
+lang = "yaml"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Binding.java"
+role = "example"
+lang = "java"
+command = "java -cp \"libs/*\" Binding.java"
+deps = ["org.springframework:spring-context:7.0.10", "org.springframework:spring-beans:7.0.10", "org.springframework:spring-core:7.0.10", "org.springframework:spring-aop:7.0.10", "org.springframework:spring-expression:7.0.10", "commons-logging:commons-logging:1.3.5", "io.micrometer:micrometer-observation:1.16.8", "io.micrometer:micrometer-commons:1.16.8", "org.springframework.boot:spring-boot:4.1.2", "org.jspecify:jspecify:1.0.0"]
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-liveness.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "armadilha.yml"
+role = "trap"
+lang = "yaml"
+slot = "c4-trap-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "incidente-tool-options.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "segredos.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.yml"
+role = "trap"
+lang = "yaml"
+slot = "c5-trap-1"

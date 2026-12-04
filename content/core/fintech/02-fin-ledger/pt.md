@@ -1,0 +1,518 @@
++++
+title = "Ledger e reconciliação"
+npc = "Dona Razão"
+hello = [
+  "Neste cartório, nada se apaga. Nada.",
+  "Deixe a borracha na porta e pegue a caneta. Vou te mostrar por quê.",
+]
+after = "Errou? Lança um estorno. Borracha aqui é proibida."
+
+[techniques.double-entry]
+name = "Partidas dobradas"
+desc = "Todo lançamento tem pernas que somam zero, e o saldo é a soma delas."
+
+[techniques.reversal-entry]
+name = "Lançamento de estorno"
+desc = "Corrige o livro com uma linha nova de pernas invertidas, sem editar nem apagar."
+
+[techniques.reconciliation]
+name = "Reconciliação"
+desc = "Livro contra extrato todo dia; cada diferença vira lançamento explicado ou pendência."
++++
+
+# O lançamento que soma zero
+
+- Todo lançamento tem duas ou mais pernas que somam zero, por moeda: o dinheiro só muda de conta.
+- Débito é positivo e crédito é negativo. Ativo e despesa crescem com débito, passivo e receita com crédito.
+- A carteira do cliente é passivo: é dinheiro que a empresa deve a ele, e o ativo do outro lado é o banco.
+
+## ideia.md
+
+```md
+# O lançamento que soma zero
+- Dinheiro não aparece nem some. Como baldes com régua: tirar 1 litro de um é pôr 1 litro no outro.
+- Cada lançamento tem duas ou mais **pernas**, e a soma delas é **zero**, por moeda.
+- Convenção daqui: **débito positivo**, **crédito negativo**.
+- Ativo e despesa crescem com débito. Passivo e receita, com crédito.
+- A carteira da Ana é **passivo**: é dinheiro que devemos a ela. O banco é o ativo do outro lado.
+- Valores em **long** de centavos: assim "soma zero" é uma conta exata.
+```
+
+```notes
+6 = "A soma das carteiras é o dinheiro de clientes que seguramos. Na Europa, a lei exige protegê-lo à parte (safeguarding)."
+7 = "Com double, pernas balanceadas podem somar 1e-17. O porquê está em Dinheiro em Java."
+```
+
+```panel
+kind = "table"
+title = "Os quatro tipos de conta"
+header = ["Tipo", "O que é", "Cresce com", "Exemplo"]
+rows = [
+  ["Ativo", "o que a empresa tem", "débito", "dinheiro no banco"],
+  ["Passivo", "o que a empresa deve", "crédito", "carteira do cliente"],
+  ["Receita", "o que a empresa ganha", "crédito", "tarifas"],
+  ["Despesa", "o que a empresa gasta", "débito", "taxa do adquirente"],
+]
+```
+
+## Ledger.java
+
+```java
+import java.util.*;
+
+public class Ledger {
+    // débito +, crédito -, em centavos
+    record Perna(String conta, long centavos) {}
+    static List<List<Perna>> diario = new ArrayList<>();
+
+    static void lancar(Perna... pernas) {
+        long soma = 0;
+        for (Perna p : pernas) soma += p.centavos();
+        if (soma != 0) throw new IllegalArgumentException(
+            "desbalanceado, soma " + soma);
+        diario.add(List.of(pernas)); // só acrescenta
+    }
+
+    static long saldo(String conta) {
+        return diario.stream().flatMap(List::stream)
+            .filter(p -> p.conta().equals(conta))
+            .mapToLong(Perna::centavos).sum();
+    }
+
+    static Perna p(String conta, long c) {
+        return new Perna(conta, c);
+    }
+
+    public static void main(String[] args) {
+        // Ana deposita; pix-7: 30,00 e tarifa 1,00
+        lancar(p("banco", 10_000), p("ana", -10_000));
+        lancar(p("ana", 3_100), p("bruno", -3_000),
+               p("tarifas", -100));
+        try {
+            lancar(p("banco", 500), p("tarifas", -400));
+        } catch (IllegalArgumentException e) {
+            var msg = e.getMessage();
+            System.out.println("recusado: " + msg);
+        }
+        System.out.println("diário: " + diario.size());
+        var contas = List.of("banco", "ana",
+            "bruno", "tarifas");
+        for (var c : contas)
+            System.out.println(c + ": " + saldo(c));
+    }
+}
+```
+
+```output
+recusado: desbalanceado, soma 100
+diário: 2
+banco: 10000
+ana: -6900
+bruno: -3000
+tarifas: -100
+```
+
+```notes
+29 = "Três pernas, soma zero: 3.100 - 3.000 - 100."
+41 = "Negativo é crédito: a empresa deve à Ana, e a conta fecha em zero."
+```
+
+# Nada se apaga
+
+- O diário só cresce: o erro se corrige com estorno, um lançamento novo de pernas invertidas.
+- O saldo guardado é projeção do diário e um job confere que bate. O mesmo id com o mesmo conteúdo é retry, com outro conteúdo é erro.
+- Ajuste manual de saldo quebra a projeção: a correção certa é um lançamento explicado.
+
+## ideia.md
+
+```md
+# Nada se apaga
+- O diário é **append-only**: o livro só cresce. Erro vira **estorno**, um lançamento novo de pernas invertidas.
+- O saldo guardado é um atalho, uma **projeção** das pernas. Um job confere que ela bate com a soma do diário.
+- Todo lançamento tem **id único**: o retry com o mesmo id devolve o que já existe.
+- Ajuste manual de saldo (um `UPDATE` em **SQL**, Structured Query Language, Linguagem de Consulta Estruturada) quebra a projeção. Corrija com lançamento explicado.
+```
+
+```notes
+5 = "Para não se repetir, tire de pessoas a escrita direta nas tabelas: `REVOKE UPDATE, DELETE`. Só o serviço do ledger grava."
+```
+
+```panel
+kind = "flow"
+title = "Um erro e a correção"
+steps = [
+  "tar-erro: bruno +200",
+  "tar-erro-estorno: bruno -200",
+  "saldo de volta",
+]
+```
+
+## armadilha.java
+
+{{quiz:c2-trap-1}}
+
+## LivroImutavel.java
+
+```java
+import java.util.*;
+
+public class LivroImutavel {
+    record Perna(String conta, long v) {}
+
+    static Map<String, List<Perna>> diario =
+        new LinkedHashMap<>();
+    static Map<String, Long> saldos = new HashMap<>();
+
+    static void lancar(String id, Perna... pernas) {
+        var novas = List.of(pernas);
+        var antigas = diario.get(id);
+        if (antigas != null) {
+            if (antigas.equals(novas)) return;
+            throw new IllegalStateException(
+                "id " + id + " com outro conteúdo");
+        }
+        diario.put(id, novas);
+        for (var p : novas)
+            saldos.merge(p.conta(), p.v(), Long::sum);
+    }
+
+    static void estornar(String id) {
+        var inv = diario.get(id).stream()
+            .map(p -> new Perna(p.conta(), -p.v()))
+            .toArray(Perna[]::new);
+        lancar(id + "-estorno", inv);
+    }
+
+    static String conferir() {
+        var calc = new HashMap<String, Long>();
+        for (var l : diario.values())
+            for (var p : l)
+                calc.merge(p.conta(), p.v(), Long::sum);
+        for (var c : calc.keySet())
+            if (!calc.get(c).equals(saldos.get(c)))
+                return "projeção divergiu em " + c;
+        return "ok";
+    }
+
+    public static void main(String[] args) {
+        var pix = new Perna[] {
+            new Perna("ana", 3_100),
+            new Perna("bruno", -3_000),
+            new Perna("tarifas", -100)};
+        lancar("pix-7", pix);
+        lancar("pix-7", pix);
+        System.out.println("diário: " + diario.size());
+
+        lancar("tar-erro", new Perna("bruno", 200),
+            new Perna("tarifas", -200));
+        estornar("tar-erro");
+        System.out.println("diário: " + diario.size());
+        System.out.println("conferir: " + conferir());
+
+        saldos.put("bruno", -3_200L); // suporte ajusta
+        System.out.println("conferir: " + conferir());
+    }
+}
+```
+
+```output
+diário: 1
+diário: 3
+conferir: ok
+conferir: projeção divergiu em bruno
+```
+
+```notes
+15 = "Mesmo id com outro conteúdo é bug de quem chama, não retry."
+30 = "A semente do job noturno de invariantes: recalcula do diário e compara."
+```
+
+## incidente-ajuste.log
+
+{{quiz:c2-incident-1}}
+
+# O ledger no banco, sob concorrência
+
+- Pernas e saldo gravam na mesma transação, e a chave primária do lançamento faz a idempotência valer entre pods.
+- Contra saldo negativo, a checagem vai dentro do UPDATE ou sob SELECT FOR UPDATE, nunca num SELECT solto antes.
+- synchronized não resolve com mais de uma instância: quem serializa é o banco.
+
+## ideia.md
+
+```md
+# O ledger no banco
+- Quatro tabelas: **contas**, **lançamentos**, **pernas** e **saldos**, a projeção.
+- Pernas e saldo gravam na **mesma transação**: ou o lançamento entra inteiro, ou nada entra.
+- A checagem de saldo vai **dentro do UPDATE** ou sob `SELECT FOR UPDATE`. Nunca num SELECT solto antes.
+- `synchronized` só trava as threads de um processo. Com dois pods, cada um tem a sua trava: quem serializa é o banco.
+- A **chave primária** do lançamento faz a idempotência valer entre pods.
+- O `CHECK` é a última defesa. `REVOKE UPDATE, DELETE` protege o diário.
+```
+
+```panel
+kind = "table"
+title = "As tabelas"
+header = ["Tabela", "Colunas", "Regra"]
+rows = [
+  ["`lancamentos`", "`id`", "chave primária: id único"],
+  ["`pernas`", "`lancamento`, `conta`, `centavos`, `moeda`", "só `INSERT`"],
+  ["`saldos`", "`conta`, `centavos`", "projeção, na mesma transação"],
+]
+```
+
+## incidente-saldo-negativo.log
+
+{{quiz:c3-incident-1}}
+
+## LedgerJdbc.java
+
+```java
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.datasource.*;
+import org.springframework.transaction.support.*;
+
+public class LedgerJdbc {
+    record P(String conta, long v) {}
+
+    static final String MOVE =
+        "UPDATE saldos SET centavos = centavos + ? "
+        + "WHERE conta = ? "
+        + "AND (tipo <> 'PASSIVO' OR centavos + ? <= 0)";
+
+    static JdbcClient db;
+    static TransactionTemplate tx;
+
+    static final String LANC =
+        "INSERT INTO lancamentos VALUES (?)";
+    static final String PERNA =
+        "INSERT INTO pernas VALUES (?, ?, ?)";
+
+    static long conta(String tab, String col, String id) {
+        var sql = "SELECT count(*) FROM " + tab
+            + " WHERE " + col + " = ?";
+        return db.sql(sql).param(id)
+            .query(Long.class).single();
+    }
+
+    static String lancar(String id, P... pernas) {
+        try {
+            tx.executeWithoutResult(s -> {
+                db.sql(LANC).param(id).update();
+                for (var p : pernas) {
+                    db.sql(PERNA)
+                        .params(id, p.conta(), p.v())
+                        .update();
+                    int n = db.sql(MOVE)
+                        .params(p.v(), p.conta(), p.v())
+                        .update();
+                    if (n == 0)
+                        throw new IllegalStateException();
+                }
+            });
+            return id + ": lançado";
+        } catch (IllegalStateException e) {
+            long n = conta("pernas", "lancamento", id);
+            return id + ": recusado, " + n
+                + " pernas gravadas";
+        } catch (DuplicateKeyException e) {
+            long n = conta("lancamentos", "id", id);
+            return id + " de novo: já existia, " + n
+                + " lançamento";
+        }
+    }
+
+    public static void main(String[] args) {
+        var ds = new DriverManagerDataSource(
+            "jdbc:h2:mem:ledger;DB_CLOSE_DELAY=-1");
+        db = JdbcClient.create(ds);
+        tx = new TransactionTemplate(
+            new DataSourceTransactionManager(ds));
+        for (var s : new String[] {
+            "CREATE TABLE lancamentos("
+                + "id VARCHAR PRIMARY KEY)",
+            "CREATE TABLE pernas(lancamento VARCHAR, "
+                + "conta VARCHAR, centavos BIGINT)",
+            "CREATE TABLE saldos("
+                + "conta VARCHAR PRIMARY KEY, "
+                + "tipo VARCHAR, centavos BIGINT)",
+            "INSERT INTO saldos VALUES "
+                + "('banco', 'ATIVO', 10000), "
+                + "('ana', 'PASSIVO', -10000), "
+                + "('bruno', 'PASSIVO', 0), "
+                + "('tarifas', 'RECEITA', 0)"})
+            db.sql(s).update();
+
+        var pix = new P[] {
+            new P("ana", 3_100), new P("bruno", -3_000),
+            new P("tarifas", -100)};
+        System.out.println(lancar("pix-7", pix));
+        System.out.println(lancar("saque-9",
+            new P("ana", 8_000), new P("banco", -8_000)));
+        System.out.println(lancar("pix-7", pix));
+    }
+}
+```
+
+```output
+pix-7: lançado
+saque-9: recusado, 0 pernas gravadas
+pix-7 de novo: já existia, 1 lançamento
+```
+
+```notes
+12 = "Passivo: debitar a carteira sobe o saldo bruto rumo a zero. Passar de zero é saldo negativo do cliente."
+40 = "Zero linhas atualizadas: a exceção desfaz a transação inteira, e nenhuma perna fica gravada."
+49 = "A chave primária recusa o id repetido. Isso vale entre pods."
+```
+
+# Reconciliação: o livro contra o banco
+
+- Reconciliar é casar o livro com o extrato do banco e o relatório do adquirente, por referência e valor, todo dia.
+- Sobram quatro grupos: conferidos, só no livro, só no banco e valor diferente.
+- Diferença nunca se resolve editando o livro: vira lançamento explicado ou fica no suspense, com dono e prazo.
+
+## ideia.md
+
+```md
+# Livro contra mundo
+- Reconciliar é casar o livro com o extrato do banco e o relatório do adquirente, por **referência** e **valor**, todo dia.
+- Como conferir o extrato do cartão com as notas: o que sobra, falta ou difere vira pendência.
+- A diferença **nunca** se resolve editando o livro: vira lançamento explicado, ou fica na conta transitória (**suspense**), com dono e prazo.
+- Suspense crescendo é sinal de que a reconciliação falha: é alerta, não dashboard.
+```
+
+```notes
+2 = "A referência é o end-to-end id do pix ou o id do pagamento no adquirente."
+```
+
+```panel
+kind = "table"
+title = "Os quatro grupos"
+header = ["Grupo", "Causa típica", "O que fazer"]
+rows = [
+  ["Conferidos", "referência e valor iguais", "nada"],
+  ["Só no livro", "atraso, ou dinheiro perdido", "esperar o prazo, depois investigar"],
+  ["Só no banco", "chargeback, tarifa, depósito sem identificação", "lançamento explicado"],
+  ["Valor diferente", "tarifa, arredondamento, câmbio", "suspense com dono até explicar"],
+]
+```
+
+## Reconciliacao.java
+
+```java
+import java.util.*;
+
+public class Reconciliacao {
+    record Linha(String ref, long centavos) {}
+
+    public static void main(String[] args) {
+        var livro = new LinkedHashMap<String, Long>();
+        livro.put("dep-1", 10_000L);
+        livro.put("taxa-1", -50L);
+        livro.put("dep-2", 5_000L);
+        var extrato = List.of(
+            new Linha("dep-1", 10_000),
+            new Linha("taxa-1", -55),
+            new Linha("chargeback-9", -2_500));
+
+        var banco = new LinkedHashMap<String, Long>();
+        for (var l : extrato)
+            banco.merge(l.ref(), l.centavos(), Long::sum);
+
+        var ok = new ArrayList<String>();
+        var soLivro = new ArrayList<String>();
+        var soBanco = new ArrayList<String>();
+        var dif = new ArrayList<String>();
+        for (var e : livro.entrySet()) {
+            var b = banco.get(e.getKey());
+            if (b == null) soLivro.add(e.getKey());
+            else if (b.longValue() != e.getValue())
+                dif.add(e.getKey() + " (livro "
+                    + e.getValue() + ", banco "
+                    + b + ")");
+            else ok.add(e.getKey());
+        }
+        for (var ref : banco.keySet())
+            if (!livro.containsKey(ref)) soBanco.add(ref);
+
+        System.out.println("conferidos:      " + ok);
+        System.out.println("só no livro:     " + soLivro);
+        System.out.println("só no banco:     " + soBanco);
+        System.out.println("valor diferente: " + dif);
+    }
+}
+```
+
+```output
+conferidos:      [dep-1]
+só no livro:     [dep-2]
+só no banco:     [chargeback-9]
+valor diferente: [taxa-1 (livro -50, banco -55)]
+```
+
+```notes
+18 = "A mesma referência duas vezes no extrato soma e cai em valor diferente: é assim que aparece a duplicidade."
+34 = "O banco movimentou e o livro não sabe."
+```
+
+## incidente-liquidacao.log
+
+{{quiz:c4-incident-1}}
+
+# Mais fundo: o que o entrevistador cava
+
+- Marketplace: venda, liquidação e repasse são três lançamentos. O chargeback depois do repasse deixa o lojista devedor.
+- Conta disputada, como a receita de tarifas, não precisa de saldo travado: some sob demanda ou divide em subcontas.
+- Provo o livro todo dia: invariantes, reconciliação externa e alerta.
+
+## marketplace.md
+
+```md
+# Marketplace com split
+- **Venda** de 100: a receber +100, a pagar ao lojista -90, comissão -10.
+- **Liquidação**: banco +98 e taxa do adquirente +2, contra a receber -100.
+- **Repasse**: a pagar ao lojista +90, banco -90.
+- **Chargeback** depois do repasse: banco -100, comissão +10, a pagar ao lojista +90.
+- O lojista fica **devedor**. Desconta-se de vendas futuras ou baixa-se como perda.
+```
+
+```notes
+6 = "Write-off: débito em despesa de perdas, crédito na conta do lojista. O relatório mostra quanto o chargeback custou."
+```
+
+```panel
+kind = "flow"
+title = "Os quatro lançamentos"
+steps = [
+  "Venda",
+  "Liquidação",
+  "Repasse",
+  "Chargeback",
+]
+```
+
+## incidente-conta-disputada.log
+
+{{quiz:c5-incident-1}}
+
+## provar.md
+
+```md
+# Provar o livro todo dia
+- **Invariantes**: soma zero por moeda, cada lançamento balanceado, projeção igual ao diário, nenhuma perna órfã.
+- Depois, a **reconciliação** externa.
+- Invariante quebrada ou suspense diferente de zero **acorda alguém**.
+```
+
+```panel
+kind = "table"
+title = "Alternativas"
+header = ["Abordagem", "Quando serve", "Risco"]
+rows = [
+  ["Campo `saldo` com UPDATE", "protótipo, pontos sem valor financeiro", "sem histórico nem auditoria"],
+  ["Ledger próprio no Postgres", "a maioria das fintechs", "conta muito disputada pede desenho"],
+  ["Event sourcing", "o histórico já é o modelo", "mais complexo; o livro vira projeção"],
+  ["TigerBeetle ou ledger como serviço", "volume muito alto", "mais uma peça e dependência"],
+]
+```

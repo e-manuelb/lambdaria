@@ -1,0 +1,82 @@
+id = "coding-interview"
+atlas_id = "coding-interview"
+order = 1
+atlas_page = "modulos/entrevista/coding-interview.html"
+techniques = ["clarify-before-coding", "brute-force-baseline", "say-the-invariant"]
+
+[npc_look]
+skin = "#c48a62"
+hair = "#1c1a24"
+shirt = "#3b6fb6"
+pants = "#26324d"
+glasses = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-silencio.txt"
+role = "incident"
+lang = "text"
+slot = "c1-incident-1"
+
+[[chapters.files]]
+name = "TwoSum.java"
+role = "example"
+lang = "java"
+command = "java TwoSum.java"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "TopK.java"
+role = "example"
+lang = "java"
+command = "java TopK.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "Window.java"
+role = "example"
+lang = "java"
+command = "java Window.java"
+
+[[chapters.files]]
+name = "incidente-oraculo.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-1tb.txt"
+role = "incident"
+lang = "text"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "java-que-repara.md"
+role = "idea"
+lang = "md"

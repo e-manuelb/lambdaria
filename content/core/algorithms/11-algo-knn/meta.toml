@@ -1,0 +1,112 @@
+id = "algo-knn"
+atlas_id = "algo-knn"
+order = 11
+atlas_page = "modulos/algoritmos/knn.html"
+techniques = ["normalize-scale", "max-heap-k", "no-leakage"]
+
+[npc_look]
+skin = "#7a4c34"
+hair = "#1b1410"
+shirt = "#b07ae8"
+pants = "#2c2c46"
+hair_style = "long"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Vizinhos.java"
+role = "example"
+lang = "java"
+command = "java Vizinhos.java"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Escala.java"
+role = "example"
+lang = "java"
+command = "java Escala.java"
+
+[[chapters.files]]
+name = "incidente-similares.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters.files]]
+name = "cosseno.md"
+role = "idea"
+lang = "md"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "VizinhosHeap.java"
+role = "example"
+lang = "java"
+command = "java VizinhosHeap.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-previsao.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "Dimensoes.java"
+role = "example"
+lang = "java"
+command = "java Dimensoes.java"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ann.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-catalogo.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "Unitarios.java"
+role = "example"
+lang = "java"
+command = "java Unitarios.java"

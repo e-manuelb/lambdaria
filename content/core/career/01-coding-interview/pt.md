@@ -1,0 +1,323 @@
++++
+title = "Coding interview"
+npc = "Priya Raman"
+hello = [
+  "Primeiro andar, sala de coding. Caneta nova, o quadro é seu.",
+  "Regra um na minha sala: nada de código antes da sua primeira pergunta.",
+]
+after = "Viu? Você travou e eu ainda tive muito para anotar. Próxima sala."
+
+[techniques.clarify-before-coding]
+name = "Esclarecer antes de codar"
+desc = "Pergunte sobre o tamanho da entrada, a ordenação, as duplicatas e o caso vazio antes de codar."
+
+[techniques.brute-force-baseline]
+name = "Força bruta como base"
+desc = "Diga a solução óbvia e o Big-O dela, e otimize a partir daí."
+
+[techniques.say-the-invariant]
+name = "Dizer o invariante"
+desc = "Uma frase verdadeira a cada volta do laço é a prova de correção."
++++
+
+# O roteiro de 45 minutos
+
+- O entrevistador preenche uma ficha de sinais: entendeu, comunicou, foi eficiente, código limpo, testou. Silêncio não deixa nada para pontuar.
+- A ordem: esclarecer, exemplo pequeno, força bruta com Big-O, gargalo e padrão, pedir para codar, narrar, rodar à mão, dizer tempo e espaço.
+- Cada pergunta de esclarecimento pode mudar o algoritmo.
+
+## ideia.md
+
+```md
+# Pergunte antes de receitar
+Um bom médico pergunta antes de receitar.
+Ordem: esclarecer, exemplo pequeno, força bruta com Big-O, gargalo e padrão, "Can I go ahead and code this?", codar em voz alta, rodar à mão, tempo e espaço.
+Cada resposta muda o algoritmo: não ordenado pede HashMap, O(n) de tempo e espaço; ordenado pede dois ponteiros, O(n) de tempo, O(1) de espaço.
+Travou aos 12 minutos? Diga que vai codar bem a força bruta e aponte onde otimizaria.
+Silêncio não deixa nada para anotar.
+```
+
+```notes
+3 = "O guia oficial da Meta (2022) fala em dois problemas em 35 minutos de código: cerca de metade do tempo para cada."
+```
+
+```panel
+kind = "table"
+title = "Para onde vão os minutos"
+caption = "Minutos ilustrativos: pergunte ao recrutador quantos problemas cabem."
+header = ["Etapa", "1 problema (45 min)", "2 problemas (35 min)"]
+rows = [
+  ["Esclarecer", "4", "2"],
+  ["Exemplo + força bruta", "5", "2"],
+  ["Otimizar", "6", "junto"],
+  ["Codar", "15", "9"],
+  ["Testar + complexidade", "5", "3"],
+]
+```
+
+## incidente-silencio.txt
+
+{{quiz:c1-incident-1}}
+
+## TwoSum.java
+
+```java
+import java.util.*;
+
+public class TwoSum {
+    // brute force: every pair, O(n^2)
+    static long pairs(long n) {
+        return n * (n - 1) / 2;
+    }
+
+    // one pass, O(n): look up the complement
+    // BEFORE storing the current value
+    static int[] twoSum(int[] nums, int target) {
+        Map<Integer, Integer> seen = new HashMap<>();
+        for (int i = 0; i < nums.length; i++) {
+            Integer j = seen.get(target - nums[i]);
+            if (j != null) return new int[] {j, i};
+            seen.put(nums[i], i);
+        }
+        return new int[0]; // no pair
+    }
+
+    public static void main(String[] args) {
+        int[] nums = {5, 9, 3, 7};
+        System.out.println("example: " + Arrays
+            .toString(twoSum(nums, 10)));
+        // edge case: 5 must not pair with itself
+        System.out.println("edge case: " + Arrays
+            .toString(twoSum(new int[] {5, 1}, 10)));
+        int n = 100_000;
+        System.out.println("n=" + n + " brute force: "
+            + pairs(n) + " pairs");
+        System.out.println("n=" + n + " hash map: "
+            + n + " lookups");
+    }
+}
+```
+
+```output
+example: [2, 3]
+edge case: []
+n=100000 brute force: 4999950000 pairs
+n=100000 hash map: 100000 lookups
+```
+
+```notes
+5 = "Diga este número em voz alta: é a sua base de comparação."
+14 = "Consulte antes de guardar, ou o 5 forma par com ele mesmo."
+```
+
+```panel
+kind = "list"
+title = "Perguntas que mudam o algoritmo"
+items = [
+  "A entrada é ordenada? (dois ponteiros, O(1) de espaço)",
+  "Duplicatas ou negativos?",
+  "Entrada vazia ou sem resposta: o que devolvo?",
+  "Qual o tamanho de n? (já é Big-O)",
+  "Posso modificar a entrada?",
+]
+```
+
+# Ouvir o padrão no enunciado
+
+- Uma palavra do enunciado nomeia o padrão: trecho contíguo, par ordenado, menos passos, k maiores, "a menor capacidade que...".
+- Top k é um heap de mínimo limitado a k: O(m log k), e o topo é o pior dos melhores.
+- Busca binária na resposta exige condição monotônica, não entrada ordenada.
+- Um comparator nunca é (a, b) -> a - b: estoura.
+
+## TopK.java
+
+```java
+import java.util.*;
+
+public class TopK {
+    static List<String> topK(List<String> sales, int k) {
+        Map<String, Integer> counts = new HashMap<>();
+        for (String p : sales)
+            counts.merge(p, 1, Integer::sum);
+        // min-heap: ties broken by name, stable output
+        Comparator<Map.Entry<String, Integer>> worst =
+            Map.Entry.<String, Integer>comparingByValue()
+                .thenComparing(Map.Entry
+                    .<String, Integer>comparingByKey()
+                    .reversed());
+        var heap = new PriorityQueue<>(worst);
+        for (var e : counts.entrySet()) {
+            heap.offer(e);
+            if (heap.size() > k) heap.poll();
+        }
+        LinkedList<String> top = new LinkedList<>();
+        while (!heap.isEmpty())
+            top.addFirst(heap.poll().getKey());
+        return top;
+    }
+
+    public static void main(String[] args) {
+        var sales = List.of("pao", "cafe", "pao", "leite",
+            "cafe", "pao", "cafe", "suco");
+        System.out.println(topK(sales, 2));
+    }
+}
+```
+
+```output
+[cafe, pao]
+```
+
+```notes
+7 = "Conta em uma linha, sem containsKey."
+9 = "Comparador pronto, não a - b: a subtração estoura perto dos limites do int e inverte a ordem."
+10 = "Heap de mínimo por padrão; empate resolvido pelo nome, para a saída ser estável."
+17 = "O heap nunca passa de k: O(m log k)."
+```
+
+```panel
+kind = "table"
+title = "Sinal no enunciado, padrão"
+caption = "O mecanismo de cada padrão está no Dojo; aqui é reconhecer sob pressão."
+header = ["Sinal no enunciado", "Padrão"]
+rows = [
+  ["trecho contíguo, janela de k", "janela deslizante"],
+  ["ordenado, par que soma", "dois ponteiros"],
+  ["menos passos · explorar todos os caminhos", "BFS (Breadth-First Search, Busca em Largura) · DFS (Depth-First Search, Busca em Profundidade)"],
+  ["os k maiores, os k mais frequentes", "heap"],
+  ["\"a menor capacidade que...\"", "busca binária na resposta (o teste \"serve?\" vira de não para sim uma vez só)"],
+  ["\"de quantas formas\", mínimo com subproblemas repetidos", "DP (Dynamic Programming, Programação Dinâmica)"],
+  ["grupos que se juntam", "union-find"],
+  ["\"liste todas\"", "backtracking"],
+]
+```
+
+```panel
+kind = "list"
+title = "A estrutura vem junto"
+items = [
+  "\"Já vi isso?\": HashMap",
+  "Fila da BFS: ArrayDeque",
+  "\"O menor agora\": PriorityQueue",
+]
+```
+
+## armadilha.java
+
+{{quiz:c2-trap-1}}
+
+# Provar: Big-O, invariante e testes
+
+- Janela deslizante é O(n): cada índice entra e sai uma vez, então o while dentro do for soma O(2n).
+- "Can you do better?" Não, se todo elemento precisa ser lido.
+- A pilha de chamadas é espaço: DFS recursiva custa O(h), O(n) numa árvore degenerada.
+- Rodar à mão prova um exemplo; o invariante prova toda entrada; o teste aleatório contra a força bruta acha o que ninguém pensou.
+
+## Window.java
+
+```java
+import java.util.*;
+
+public class Window {
+    public static void main(String[] args) {
+        int[] ids = {7, 3, 7, 2, 5, 3, 8};
+        Map<Integer, Integer> last = new HashMap<>();
+        int start = 0, best = 0, moved = 0;
+        for (int end = 0; end < ids.length; end++) {
+            Integer seen = last.get(ids[end]);
+            if (seen != null && seen >= start) {
+                moved += seen + 1 - start;
+                start = seen + 1;
+            }
+            last.put(ids[end], end);
+            best = Math.max(best, end - start + 1);
+        }
+        System.out.println("longest: " + best);
+        System.out.println("start advanced " + moved
+            + " positions in total (<= n = "
+            + ids.length + ")");
+    }
+}
+```
+
+```output
+longest: 5
+start advanced 2 positions in total (<= n = 7)
+```
+
+```notes
+9 = "seen é um objeto Integer: >= desembrulha para int, mas == entre dois Integer compara referências, e o cache só vai de -128 a 127."
+10 = "O invariante: [start, end] nunca tem repetição. A segunda checagem impede o start de voltar."
+11 = "O início só anda para frente: no máximo n na execução toda, então O(n), não O(n²)."
+```
+
+```panel
+kind = "list"
+title = "Diga em voz alta"
+items = [
+  "Each index enters and leaves the window once, so it's O(n).",
+  "We can't beat O(n): we must read every element.",
+  "The invariant is: the window never has a repeat.",
+  "Recursão também gasta espaço: um quadro na pilha de chamadas por nível.",
+]
+```
+
+## incidente-oraculo.log
+
+{{quiz:c3-incident-1}}
+
+# Mais fundo: o que o entrevistador cava
+
+- A cadeia do two sum: HashMap, depois dois ponteiros, depois partição por faixa para 200 GB, depois pré-processamento para muitas consultas.
+- Top k com 1 TB: particionar pelo hash do produto, contar, heap de mínimo local, juntar os tops.
+- HashMap é O(1) esperado, não pior caso; ArrayDeque vence Stack e LinkedList.
+
+## ideia.md
+
+```md
+# A cadeia do two sum
+Não ordenado: HashMap, O(n) de tempo, O(n) de espaço.
+Ordenado: dois ponteiros, O(n) de tempo, O(1) de espaço.
+200 GB: particionar por FAIXA de valor, ou ordenação externa mais dois ponteiros.
+Milhões de consultas: pré-processe uma vez. Pergunte n e o volume antes de escolher.
+```
+
+```notes
+4 = "Partição por hash serve para top k (mesma chave, mesmo bucket), aqui não: x e o complemento precisam se encontrar."
+```
+
+```panel
+kind = "flow"
+title = "Cadeia de follow-ups"
+steps = [
+  "não ordenado: HashMap O(n)",
+  "ordenado: dois ponteiros, O(1) de espaço",
+  ["200 GB: partição por faixa", "x e alvo − x se encontram em 1 ou 2 buckets conhecidos"],
+  ["milhões de consultas", "ordene uma vez, responda muitas"],
+]
+```
+
+## incidente-1tb.txt
+
+{{quiz:c4-incident-1}}
+
+## java-que-repara.md
+
+```md
+# Detalhes de Java que reparam
+HashMap é O(1) esperado, não pior caso. Desde o Java 8, um bucket com 8 entradas vira árvore se a tabela tem 64+ posições: O(log n) por operação com chaves comparáveis.
+ArrayDeque no lugar de Stack (legada, sincronizada) e LinkedList (um nó por item): array circular, boa localidade. Não aceita null.
+Formatos mudam: pergunte ao recrutador. Em rodadas com assistente de IA (relatos não oficiais da Meta): leia o código pelos testes, decomponha antes de pedir, revise em voz alta o que a IA gera, prove com teste.
+```
+
+```panel
+kind = "table"
+title = "Formato, como se preparar"
+header = ["Formato", "Como se preparar"]
+rows = [
+  ["Live coding", "este roteiro, em voz alta"],
+  ["Teste online", "treine contra o relógio; casos de borda primeiro"],
+  ["Take-home", "testes, README curto, trade-offs"],
+  ["Rodada com IA", "decompor, revisar, provar"],
+]
+```

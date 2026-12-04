@@ -1,0 +1,110 @@
+id = "sd-job-scheduler"
+atlas_id = "sd-agendador"
+order = 8
+atlas_page = "modulos/system-design/agendador.html"
+techniques = ["skip-locked-batch", "lease-on-claim", "time-partitioning"]
+
+[npc_look]
+skin = "#dcb08a"
+hair = "#9a9aa6"
+shirt = "#6b4a8a"
+pants = "#2a2638"
+hat = "#3a384a"
+beard = true
+beard_color = "#9a9aa6"
+glasses = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c1-trap-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "LeaseNaFila.java"
+role = "example"
+lang = "java"
+command = "java LeaseNaFila.java"
+
+[[chapters.files]]
+name = "incidente-meia-noite.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "FencingToken.java"
+role = "example"
+lang = "java"
+command = "java FencingToken.java"
+
+[[chapters.files]]
+name = "incidente-gc.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-despachante.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "Retencao.java"
+role = "example"
+lang = "java"
+command = "java Retencao.java"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "incidente-painel-verde.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "HorarioDeVerao.java"
+role = "example"
+lang = "java"
+command = "java HorarioDeVerao.java"
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"

@@ -1,0 +1,113 @@
+id = "orm-jpa-n1"
+atlas_id = "orm-jpa-n1"
+order = 4
+atlas_page = "modulos/mais-bancos/orm-jpa-n1.html"
+techniques = ["join-fetch", "paginate-ids-first", "open-in-view-off"]
+
+[npc_look]
+skin = "#a8714c"
+hair = "#1b1b1b"
+shirt = "#6a3f8a"
+pants = "#24202c"
+glasses = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ContaConsultas.java"
+role = "example"
+lang = "java"
+command = "java ContaConsultas.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c1-trap-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Lotes.java"
+role = "example"
+lang = "java"
+command = "java Lotes.java"
+
+[[chapters.files]]
+name = "incidente-pagina.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ContextoDePersistencia.java"
+role = "example"
+lang = "java"
+command = "java ContextoDePersistencia.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-lazy.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "incidente-pool.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-2"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "incidente-bulk.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "IdNoHash.java"
+role = "example"
+lang = "java"
+command = "java IdNoHash.java"

@@ -1,0 +1,400 @@
++++
+title = "Projeto: o serviço de cobranças"
+npc = "Margot Lefèvre"
+hello = [
+  "Bem-vindo aos andares do projeto. Aqui em cima a gente constrói, não só lê.",
+  "A primeira pergunta de aprofundamento vai ser sobre retry. Vamos merecer essa resposta.",
+]
+after = "Um commit por critério, diário em dia. Próximo andar: eventos."
+
+[techniques.canonical-body-hash]
+name = "Hash do corpo canônico"
+desc = "Guarde junto da chave um SHA-256 do corpo com os campos em ordem; mesma chave com outro corpo recebe 422."
+
+[techniques.count-rows-not-409s]
+name = "Contar linhas, não 409"
+desc = "Não afirme contagens que dependem do tempo: 409 ou replay depende de quando cada requisição chega. Afirme a contagem de linhas."
+
+[techniques.build-diary]
+name = "Diário de bordo"
+desc = "Anote em docs/diario.md o que quebrou, quanto tempo levou e cada medição; a história de entrevista sai dali."
++++
+
+# Uma intenção, uma cobrança
+
+- O cliente manda uma Idempotency-Key por intenção do usuário; o servidor guarda status, resposta e o hash do corpo junto dela.
+- Mesma chave: concluída dá replay, em andamento dá 409, corpo diferente dá 422, sem chave dá 400.
+- As chaves valem por cliente e expiram em cerca de um dia.
+
+## ideia.md
+
+```md
+# Uma intenção, uma cobrança
+Como o protocolo do cartório: mesmo número, mesmo recibo.
+O cliente da **API** (Application Programming Interface, Interface de Programação de Aplicações) manda um **UUID** (Universally Unique Identifier, Identificador Único Universal) por intenção do usuário, no cabeçalho `Idempotency-Key` da requisição **HTTP** (Hypertext Transfer Protocol, Protocolo de Transferência de Hipertexto). É um rascunho da **IETF** (Internet Engineering Task Force, Força-Tarefa de Engenharia da Internet), ainda não é padrão.
+Junto da chave guardo o estado, o status e a resposta, e o **SHA**-256 (Secure Hash Algorithm, Algoritmo de Hash Seguro) do corpo em **JSON** (JavaScript Object Notation, Notação de Objeto JavaScript) com campos em ordem.
+Mesma chave, quatro respostas possíveis: veja a tabela.
+As chaves valem por cliente e expiram em cerca de 24 h; um job apaga as vencidas.
+```
+
+```notes
+4 = "Campos em ordem e sem espaços. String.hashCode() tem 32 bits e colide."
+6 = "Dois clientes podem gerar a mesma chave por acaso. A validade limita o tamanho da tabela."
+```
+
+```panel
+kind = "table"
+title = "Same key, which answer?"
+caption = "Os erros saem em application/problem+json, **RFC** (Request for Comments, Pedido de Comentários) 9457."
+header = ["Situação", "Status"]
+rows = [
+  ["Sem chave", "400"],
+  ["Concluída, mesmo corpo: replay", "201, mesmo id"],
+  ["A primeira ainda em andamento", "409"],
+  ["Corpo diferente", "422"],
+]
+```
+
+## incidente-boleto.log
+
+{{quiz:c1-incident-1}}
+
+## Charges.java
+
+```java
+import java.security.MessageDigest;
+import java.util.*;
+
+public class Charges {
+    record Key(String hash, String resp) {}
+    static Map<String, Key> keys = new HashMap<>();
+    static int rows = 0;
+
+    // SHA-256 of the body with sorted fields
+    static String hash(Map<?, ?> b) throws Exception {
+        var md = MessageDigest.getInstance("SHA-256");
+        String canon = new TreeMap<>(b).toString();
+        return HexFormat.of().formatHex(
+            md.digest(canon.getBytes()));
+    }
+
+    // phase 1: short commit, key IN_PROGRESS
+    static String phase1(Map<?, ?> b) throws Exception {
+        String h = hash(b);
+        Key old = keys.putIfAbsent("k1", new Key(h, null));
+        if (old == null) return "owner";
+        if (!old.hash().equals(h)) return "422";
+        if (old.resp() == null) return "409";
+        return "replay " + old.resp();
+    }
+
+    // phase 2: charge + outbox + key DONE, one commit
+    static String phase2() {
+        String r = "201 id=" + (++rows);
+        keys.put("k1", new Key(keys.get("k1").hash(), r));
+        return r;
+    }
+
+    public static void main(String[] a) throws Exception {
+        var body = Map.of("debtor", "d-42", "cents", 159);
+        var swap = Map.of("cents", 159, "debtor", "d-42");
+        var other = Map.of("debtor", "d-42", "cents", 999);
+        System.out.println("first:  " + phase1(body));
+        System.out.println("click2: " + phase1(body));
+        System.out.println("commit: " + phase2());
+        System.out.println("retry:  " + phase1(swap));
+        System.out.println("other:  " + phase1(other));
+        System.out.println("charges in DB: " + rows);
+    }
+}
+```
+
+```output
+first:  owner
+click2: 409
+commit: 201 id=1
+retry:  replay 201 id=1
+other:  422
+charges in DB: 1
+```
+
+```notes
+20 = "Aqui o mapa faz o papel da chave única do banco. No capítulo 2 isso vira INSERT ... ON CONFLICT."
+28 = "O porquê das duas fases é o capítulo 3."
+35 = "Dinheiro em centavos num long: double não guarda 0,10 exato e erra no arredondamento. BigDecimal também serve, mas nunca criado a partir de um double."
+36 = "Campos em outra ordem, mesmo hash: replay e não 422."
+```
+
+# Quem desempata é o banco
+
+- Checar e depois inserir tem janela de corrida; a chave única e o INSERT ... ON CONFLICT DO NOTHING fecham a janela.
+- Uma linha afetada significa que a chave é minha; zero, que eu leio a linha e respondo 409, 422 ou replay.
+- synchronized ou um mapa em memória só protegem uma JVM, não três réplicas.
+
+## ideia.md
+
+```md
+# Quem desempata é o banco
+Entre o SELECT e o INSERT em **SQL** (Structured Query Language, Linguagem de Consulta Estruturada) há uma janela: duas requisições passam juntas. Teste sequencial passa; o duplo clique falha.
+A chave primária é (client_id, key). O `INSERT ... ON CONFLICT DO NOTHING` informa as linhas afetadas.
+1 linha: a chave é minha e eu processo. 0 linhas: leio a linha existente e respondo 409, 422 ou replay.
+Gravar a chave só depois de processar também duplica: as duas processam, e a segunda só falha no fim.
+Um lock ou mapa na aplicação protege uma **JVM** (Java Virtual Machine, Máquina Virtual Java); só o banco enxerga todas as réplicas.
+```
+
+```notes
+3 = "No Spring, JdbcClient.sql(...).update() devolve as linhas afetadas: 1 ou 0."
+```
+
+```panel
+kind = "flow"
+title = "Duas requisições, no mesmo milissegundo"
+steps = [
+  "A: INSERT da chave → 1 linha",
+  "B: INSERT da chave → 0 linhas",
+  ["B: SELECT da chave", "IN_PROGRESS → 409"],
+  "A: processa e conclui",
+]
+```
+
+## armadilha.java
+
+{{quiz:c2-trap-1}}
+
+## incidente-replicas.log
+
+{{quiz:c2-incident-1}}
+
+# Duas fases e a chave presa
+
+- Uma transação só evita duplicata, mas o segundo insert bloqueia no índice único e prende uma conexão do pool.
+- A fase 1 confirma a chave como em andamento; a fase 2 grava cobrança, outbox e concluída num commit só; a chamada ao provedor fica entre as duas.
+- Uma chave presa é liberada no finally, ou retomada por um update que só uma requisição consegue ganhar.
+
+## ideia.md
+
+```md
+# Duas fases, uma chave presa
+Uma transação só não duplica, mas o segundo insert espera no índice único: sem 409 rápido, e uma conexão do pool fica presa.
+Fase 1: insere a chave IN_PROGRESS e faz COMMIT. Quem chega depois vê na hora: 409.
+Fase 2: cobrança + outbox + chave DONE num COMMIT só, então nunca existe cobrança com a chave em andamento. A chamada ao **PSP** (Payment Service Provider, Provedor de Serviços de Pagamento) fica entre as duas, fora de transação.
+O preço é a chave presa. Exceção: libere no `finally`. Processo morto: retome com um UPDATE que só uma requisição ganha.
+```
+
+```notes
+5 = "Quem retoma renova o updated_at; o teste de \"presa há N segundos\" lê esse campo, então um segundo que tente logo depois não casa."
+```
+
+```panel
+kind = "flow"
+title = "Onde cabe a chamada ao provedor"
+steps = [
+  "Fase 1: INSERT da chave IN_PROGRESS → COMMIT",
+  ["chama o PSP", "sem transação aberta"],
+  "Fase 2: cobrança + outbox + chave DONE → COMMIT",
+]
+```
+
+## incidente-pool.log
+
+{{quiz:c3-incident-1}}
+
+## DuasFases.java
+
+```java
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
+
+public class DuasFases {
+    record Row(boolean done) {}
+    static Map<String, Row> keys =
+        new ConcurrentHashMap<>();
+    static AtomicInteger charges =
+        new AtomicInteger();
+
+    static int create(String key, boolean fail)
+            throws Exception {
+        var mine = new Row(false);
+        var old = keys.putIfAbsent(key, mine);
+        if (old != null) return old.done() ? 201 : 409;
+        try {
+            Thread.sleep(50); // PSP call, no transaction
+            if (fail) throw new IllegalStateException();
+            charges.incrementAndGet();
+            keys.put(key, new Row(true));
+            return 201;
+        } catch (IllegalStateException e) {
+            return 503;
+        } finally {
+            keys.remove(key, mine);
+        }
+    }
+
+    public static void main(String[] a) throws Exception {
+        try (var ex = Executors
+                .newVirtualThreadPerTaskExecutor()) {
+            var fs = new ArrayList<Future<Integer>>();
+            for (int i = 0; i < 20; i++)
+                fs.add(ex.submit(
+                    () -> create("k1", false)));
+            var by = new TreeMap<Integer, Integer>();
+            for (var f : fs)
+                by.merge(f.get(), 1, Integer::sum);
+            System.out.println(by);
+        }
+        System.out.println("charges: " + charges);
+        System.out.println("phase 2 fails: "
+            + create("k2", true));
+        System.out.println("retry, same key: "
+            + create("k2", false));
+        System.out.println("charges: " + charges);
+    }
+}
+```
+
+```output
+{201=1, 409=19}
+charges: 1
+phase 2 fails: 503
+retry, same key: 201
+charges: 2
+```
+
+```notes
+15 = "Fase 1: transação curta, já confirmada."
+26 = "Remove só se ainda for a minha linha. Sem isso, o cliente recebe 409 para sempre."
+```
+
+# Prove no PostgreSQL de verdade
+
+- Testo no PostgreSQL com Testcontainers porque ON CONFLICT e locks são comportamento do banco; o H2 pode passar enquanto a produção falha.
+- Vinte tarefas com uma chave, soltas por um latch; afirmo uma linha, não quantos 409.
+- Vi o teste falhar contra o check-then-insert ingênuo antes de confiar nele.
+
+## ideia.md
+
+```md
+# Prove no banco de verdade
+Testo com PostgreSQL no Testcontainers, não H2: ON CONFLICT, chave única sob concorrência e as migrations são comportamento do PostgreSQL.
+`@ServiceConnection` liga o container ao DataSource com uma anotação.
+O teste: 20 virtual threads, uma chave, soltas por um latch; depois contar as linhas com JdbcClient.
+Afirmo o invariante (uma linha, um id de cobrança), não quantos 409: isso depende do tempo.
+Depois faço o teste falhar na versão ingênua. Um teste que nunca vi falhar não prova nada.
+O que quebrou, com os números, vai no docs/diario.md: é a história de entrevista.
+```
+
+```notes
+3 = "URL, usuário e senha do container viram o DataSource. O container é reaproveitado entre classes."
+5 = "Quem chega depois da 1ª terminar recebe replay, não 409."
+```
+
+```panel
+kind = "list"
+title = "Interleaving varies, the invariant does not"
+items = [
+  "Pode afirmar: 1 linha, 1 id de cobrança.",
+  "Não pode afirmar: o número exato de 409.",
+]
+```
+
+## VerFalhar.java
+
+```java
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
+
+public class VerFalhar {
+    static int run(Consumer<AtomicInteger> op)
+            throws Exception {
+        var rows = new AtomicInteger();
+        var go = new CountDownLatch(1);
+        try (var ex = Executors
+                .newVirtualThreadPerTaskExecutor()) {
+            for (int i = 0; i < 20; i++)
+                ex.submit(() -> {
+                    go.await(); // all leave together
+                    op.accept(rows);
+                    return null;
+                });
+            go.countDown();
+        }
+        return rows.get();
+    }
+
+    public static void main(String[] a) throws Exception {
+        var m1 = new ConcurrentHashMap<String, Boolean>();
+        int n = run(rows -> {
+            if (!m1.containsKey("k")) { // check...
+                pause(); // the race window
+                m1.put("k", true); // ...then insert
+                rows.incrementAndGet();
+            }
+        });
+        System.out.println(n > 1
+            ? "naive: duplicates found"
+            : "naive: no duplicate");
+
+        var m2 = new ConcurrentHashMap<String, Boolean>();
+        int r = run(rows -> {
+            if (m2.putIfAbsent("k", true) == null)
+                rows.incrementAndGet();
+        });
+        System.out.println("atomic: rows=" + r);
+    }
+
+    static void pause() {
+        try { Thread.sleep(20); }
+        catch (InterruptedException e) { }
+    }
+}
+```
+
+```output
+naive: duplicates found
+atomic: rows=1
+```
+
+```notes
+15 = "Todas esperam aqui e saem juntas. Sem ele, as primeiras terminam antes das últimas começarem."
+27 = "É o existsByKey + save do capítulo 2."
+```
+
+## incidente-ci.log
+
+{{quiz:c4-incident-1}}
+
+# Mais fundo: Spring Boot 4 e o que o entrevistador cava
+
+- O Boot 4 separou a autoconfiguração em módulos: sem o spring-boot-starter-flyway, a biblioteca está no classpath mas nada a executa.
+- O Flyway é dono do esquema; o Hibernate só valida.
+- Respondo o que mudou no Boot 4 com o que me mordeu, não com uma lista.
+
+## incidente-flyway.log
+
+{{quiz:c5-incident-1}}
+
+## ideia.md
+
+```md
+# O que mudou no Boot 4, com uma história
+A autoconfiguração agora é modular: um módulo e um starter por tecnologia.
+O Flyway pede `spring-boot-starter-flyway`, mais `flyway-database-postgresql`. O `flyway-core` sozinho é só um jar.
+Por baixo: Spring Framework 7, Jakarta EE 11, Jackson 3. Novos: `RestTestClient`, `@Retryable` e `@ConcurrencyLimit` no core.
+O Flyway é dono do esquema; o Hibernate só valida (`ddl-auto: validate`).
+`problemdetails.enabled=true` muda só os erros que o **MVC** (Model-View-Controller, Modelo-Visão-Controlador) trata sozinho; o `@RestControllerAdvice` segue com as exceções de domínio.
+Em entrevista, responda com o que mordeu você, não com uma lista.
+```
+
+```panel
+kind = "table"
+title = "Boot 3 → Boot 4"
+header = ["Boot 3", "Boot 4"]
+rows = [
+  ["flyway-core", "spring-boot-starter-flyway"],
+  ["TestRestTemplate / WebTestClient", "RestTestClient"],
+  ["Resilience4j para retry simples", "@Retryable no core"],
+]
+```

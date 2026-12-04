@@ -1,0 +1,470 @@
++++
+title = "Heap, busca binária e DP"
+npc = "Arqueira Noriko"
+hello = [
+  "Qual o arco mais leve que alcança o alvo? Não testo um por um.",
+  "Se o de 15 kg alcança, qualquer arco mais forte também alcança. Então corto ao meio.",
+]
+after = "Monotonia, dois heaps e um infinito que não estoura. Bom tiro."
+
+[techniques.binary-search-on-answer]
+name = "Busca binária na resposta"
+desc = "Se serve(x) vale para x e todo valor maior, ache o menor x cortando ao meio o intervalo de respostas."
+
+[techniques.two-heaps]
+name = "Dois heaps na mediana"
+desc = "Heap de máximo com a metade de baixo e de mínimo com a de cima, equilibrados: a mediana fica nos topos."
+
+[techniques.infinity-plus-one]
+name = "Infinito = valor + 1"
+desc = "No Coin Change, marque o impossível com valor + 1, não Integer.MAX_VALUE, que estoura ao somar 1."
++++
+
+# Heap de tamanho k: o pior dos melhores
+
+- Para os k maiores, um heap de mínimo com no máximo k itens: o topo é o pior dos melhores e sai quando chega alguém maior.
+- Custa O(n log k) de tempo e O(k) de memória, contra O(n log n) e O(n) de ordenar tudo; por isso serve para fluxo.
+- PriorityQueue só sai em ordem por poll(): iterar ou imprimir a fila não ordena. E ela não é thread-safe (PriorityBlockingQueue é).
+
+## ideia.md
+
+```md
+# Heap: o pior dos melhores
+Heap é uma árvore guardada num array: o pai é menor que os filhos, então o menor fica no topo.
+`peek()` olha o topo em O(1). `offer` e `poll` custam O(log n): só um caminho da árvore muda.
+**Para os k maiores: heap de MÍNIMO com no máximo k itens.** O topo é o pior dos melhores e é quem sai quando chega alguém maior.
+Custo: O(n log k) de tempo e O(k) de memória.
+Sempre o heap do tipo oposto ao pedido: k maiores ou mais frequentes, mínimo; k menores ou mais próximos, máximo.
+```
+
+```notes
+2 = "Em array, os filhos de i ficam em 2i + 1 e 2i + 2, e o pai em (i - 1) / 2. Sem ponteiros."
+5 = "Ordenar tudo custa O(n log n). Para só o k-ésimo, o quickselect dá O(n) em média."
+```
+
+```panel
+kind = "table"
+title = "O enunciado diz → pense em"
+caption = "Este é o mapa do mestre inteiro."
+header = ["O enunciado diz", "Pense em"]
+rows = [
+  ["k maiores, mais frequentes", "heap de tamanho k"],
+  ["mediana de um fluxo", "dois heaps"],
+  ["mescle k listas ordenadas", "heap com a cabeça de cada lista"],
+  ["menor capacidade que...", "busca binária na resposta"],
+  ["de quantas formas, mínimo de...", "DP (Dynamic Programming, Programação Dinâmica)"],
+]
+```
+
+## TopLentos.java
+
+```java
+import java.util.*;
+
+public class TopLentos {
+    record Chamada(String rota, int ms) {}
+
+    public static void main(String[] args) {
+        Chamada[] fluxo = {
+            new Chamada("/extrato", 120),
+            new Chamada("/login", 45),
+            new Chamada("/pix", 310),
+            new Chamada("/saldo", 30),
+            new Chamada("/boleto", 210),
+            new Chamada("/perfil", 60),
+            new Chamada("/pix", 95),
+            new Chamada("/extrato", 180),
+        };
+        int k = 3;
+        PriorityQueue<Chamada> top = new PriorityQueue<>(
+            Comparator.comparingInt(Chamada::ms));
+        for (Chamada c : fluxo) {
+            top.offer(c);
+            if (top.size() > k) top.poll();
+        }
+        List<Chamada> lentas = new ArrayList<>();
+        while (!top.isEmpty()) lentas.add(top.poll());
+        Collections.reverse(lentas);
+        for (Chamada c : lentas)
+            System.out.println(c.rota() + " " + c.ms());
+    }
+}
+```
+
+```output
+/pix 310
+/boleto 210
+/extrato 180
+```
+
+```notes
+19 = "Sem comparador ao contrário, a PriorityQueue é de mínimo. Comparator.reverseOrder() a vira de máximo."
+22 = "Sai o mais rápido dos lentos: o topo do heap de mínimo."
+25 = "Só poll() sai em ordem. println(top) mostraria a ordem do array interno."
+```
+
+```panel
+kind = "list"
+title = "Na vida real"
+items = [
+  "O `ScheduledThreadPoolExecutor` guarda as tarefas num heap pelo instante de execução: o próximo job é o topo.",
+  "Top 10 endpoints mais lentos por janela de tempo: este mesmo código, com k = 10.",
+  "`PriorityQueue` não é thread-safe. Entre threads, use `PriorityBlockingQueue`.",
+]
+```
+
+## armadilha.java
+
+{{quiz:c1-trap-1}}
+
+# Dois heaps: a mediana que anda
+
+- Mediana de um fluxo: heap de máximo com a metade de baixo, heap de mínimo com a de cima; o baixo tem o mesmo tamanho ou 1 a mais.
+- Cada add passa pelo baixo, manda o maior para o alto e reequilibra: O(log n) por inserção, mediana em O(1) olhando os topos.
+- A média dos topos vai em long ou double: dois Integer.MAX_VALUE somados em int estouram.
+- Em produção, percentil de latência usa histograma aproximado de memória fixa, não dois heaps que guardam tudo.
+
+## MedianFinder.java
+
+```java
+import java.util.*;
+
+public class MedianFinder {
+    private final PriorityQueue<Integer> baixo =
+        new PriorityQueue<>(Comparator.reverseOrder());
+    private final PriorityQueue<Integer> alto =
+        new PriorityQueue<>();
+
+    void addNum(int x) {
+        baixo.offer(x);
+        alto.offer(baixo.poll());
+        if (alto.size() > baixo.size())
+            baixo.offer(alto.poll());
+    }
+
+    double findMedian() {
+        if (baixo.size() > alto.size())
+            return baixo.peek();
+        return (baixo.peek() + (long) alto.peek()) / 2.0;
+    }
+
+    public static void main(String[] args) {
+        MedianFinder mf = new MedianFinder();
+        StringBuilder sb = new StringBuilder("medianas:");
+        for (int x : new int[] {5, 15, 1, 3}) {
+            mf.addNum(x);
+            sb.append(' ').append(mf.findMedian());
+        }
+        System.out.println(sb);
+    }
+}
+```
+
+```output
+medianas: 5.0 10.0 5.0 4.0
+```
+
+```notes
+11 = "Garante que tudo de baixo é menor ou igual a tudo de cima."
+19 = "Dois MAX_VALUE somados em int dão a volta e viram negativo."
+```
+
+```panel
+kind = "flow"
+title = "Entram 5, 15, 1, 3"
+caption = "Mediana = topos: 5, 10, 5 e (3 + 5) / 2 = 4."
+steps = [
+  "5",
+  "15",
+  "1",
+  "3",
+]
+```
+
+```panel
+kind = "list"
+title = "A memória"
+items = [
+  "Os dois heaps guardam todo valor do fluxo: memória O(n), crescendo sem parar.",
+  "Em escala, percentis saem de estruturas aproximadas, como histogramas, de memória fixa.",
+]
+```
+
+## incidente-percentil.log
+
+{{quiz:c2-incident-1}}
+
+# Busca binária na resposta
+
+- Se "dá com X" vale para X e para todo valor maior, procuro o menor X cortando o intervalo de respostas ao meio. Nem precisa existir array.
+- Cada palpite roda uma simulação serve(x) de O(n), e são O(log intervalo) palpites. No Koko: O(n log maior pilha).
+- Os limites saem do problema: Koko vai de 1 à maior pilha; Ship Within D Days vai do maior pacote à soma.
+- Um modelo só: [lo, hi) com mid = lo + (hi - lo) / 2. Serve, hi = mid. Não serve, lo = mid + 1. Termina porque o intervalo perde 1 a cada volta.
+- Produção: o menor número de réplicas que cumpre o SLA (Service Level Agreement, Acordo de Nível de Serviço) é a mesma forma, com o teste de carga como serve(x).
+
+## ideia.md
+
+```md
+# Busca binária na resposta
+Se "dá com X" vale para X e para todo valor maior, procure o menor X.
+Como o forno: assou a 200 graus? Tente 150. Não assou? Tente 175.
+Cada palpite roda `serve(x)`, uma simulação, e corta os candidatos ao meio.
+Modelo único: intervalo `[lo, hi)` e `mid = lo + (hi - lo) / 2`.
+Serve: `hi = mid`. Não serve: `lo = mid + 1`.
+Termina porque mid nunca é hi e o intervalo perde pelo menos 1 por volta.
+```
+
+```notes
+5 = "(lo + hi) / 2 estoura com índices grandes. A ideia meioSemOverflow, de Algoritmos, explica."
+6 = "lo = mid, com mid arredondado para baixo, é o laço infinito clássico."
+```
+
+```panel
+kind = "table"
+title = "Limites saem do problema"
+header = ["Problema", "lo", "hi"]
+rows = [
+  ["Koko (bananas)", "1", "maior pilha"],
+  ["Ship Within D Days", "maior pacote", "soma dos pacotes"],
+]
+```
+
+## Bananas.java
+
+```java
+import java.util.*;
+
+public class Bananas {
+    static long horas(int[] pilhas, int v) {
+        long t = 0;
+        for (int p : pilhas) t += (p - 1) / v + 1;
+        return t;
+    }
+
+    static int menorV(int[] pilhas, int h) {
+        int lo = 1;
+        int hi = Arrays.stream(pilhas).max().getAsInt();
+        while (lo < hi) {
+            int mid = lo + (hi - lo) / 2;
+            long t = horas(pilhas, mid);
+            System.out.println("[" + lo + ", " + hi
+                + "] v=" + mid + ": " + t + " h");
+            if (t <= h) hi = mid;   // serve: tenta menor
+            else lo = mid + 1;      // não serve: sobe
+        }
+        return lo;
+    }
+
+    public static void main(String[] args) {
+        int[] pilhas = {3, 6, 7, 11};
+        System.out.println("menor v = "
+            + menorV(pilhas, 8));
+    }
+}
+```
+
+```output
+[1, 11] v=6: 6 h
+[1, 6] v=3: 10 h
+[4, 6] v=5: 8 h
+[4, 5] v=4: 8 h
+menor v = 4
+```
+
+```notes
+6 = "Teto sem double. É long porque 1e5 pilhas de 1e9 com v = 1 estouram int."
+18 = "mid serve e pode ser a resposta: não descarte."
+```
+
+## armadilha.java
+
+{{quiz:c3-trap-1}}
+
+# DP: estado, transição, base e ordem
+
+- Numa DP nunca vista: recursão ingênua em voz alta, aponto os subproblemas repetidos, guardo (memo) e, se ajudar, viro tabela de baixo para cima.
+- Quatro perguntas montam a tabela: o que dp[i] significa numa frase, de onde ele sai, qual é a base e em que ordem preencher. Custo = estados × transição.
+- Guloso não serve no troco: moedas 1, 3, 4 e valor 6, o guloso dá 4 + 1 + 1, a DP acha 3 + 3, porque tenta cada moeda como a última.
+- "Impossível" é valor + 1, não Integer.MAX_VALUE: somar 1 a ele dá a volta para negativo.
+- Se cada valor depende só dos dois anteriores, duas variáveis bastam: O(1) de memória.
+
+## ideia.md
+
+```md
+# As quatro perguntas da DP
+Monte a tabela respondendo quatro perguntas. Exemplo, o troco mínimo (Coin Change):
+- **Estado:** `dp[v]` = menor número de moedas para formar `v`.
+- **Transição:** `dp[v] = 1 + min(dp[v - moeda])`, com cada moeda como a última.
+- **Base:** `dp[0] = 0`.
+- **Ordem:** de 0 até o valor, para o que se precisa já estar pronto.
+LCS (Longest Common Subsequence, Maior Subsequência Comum) em uma linha: estado = prefixos `i` e `j`. Letras iguais: diagonal + 1. Senão: o maior entre cima e esquerda.
+```
+
+```notes
+2 = "Memo e tabela têm a mesma complexidade. A tabela evita pilha funda de recursão."
+```
+
+```panel
+kind = "flow"
+title = "Do jeito natural ao enxuto"
+steps = [
+  "Recursão",
+  "Subproblemas repetidos",
+  "Memo",
+  "Tabela",
+  "Só a linha anterior",
+]
+```
+
+## Troco.java
+
+```java
+import java.util.*;
+
+public class Troco {
+    static String guloso(int[] moedas, int valor) {
+        List<Integer> usadas = new ArrayList<>();
+        for (int i = moedas.length - 1; i >= 0; i--)
+            while (moedas[i] <= valor) {
+                valor -= moedas[i];
+                usadas.add(moedas[i]);
+            }
+        return usadas.size() + " " + juntar(usadas);
+    }
+
+    static String juntar(List<Integer> l) {
+        var s = new StringJoiner(" + ", "(", ")");
+        for (int c : l) s.add("" + c);
+        return s.toString();
+    }
+
+    public static void main(String[] args) {
+        int[] moedas = {1, 3, 4};
+        int valor = 6;
+        int inf = valor + 1;
+        int[] dp = new int[valor + 1];
+        Arrays.fill(dp, inf);
+        dp[0] = 0;
+        for (int v = 1; v <= valor; v++)
+            for (int c : moedas)
+                if (c <= v && dp[v - c] + 1 < dp[v])
+                    dp[v] = dp[v - c] + 1;
+
+        System.out.println("guloso: "
+            + guloso(moedas, valor));
+        System.out.println("dp: " + Arrays.toString(dp)
+            .replaceAll("[\\[\\],]", ""));
+        List<Integer> usadas = new ArrayList<>();
+        for (int v = valor; v > 0; ) {
+            for (int c : moedas)
+                if (c <= v && dp[v - c] + 1 == dp[v]) {
+                    usadas.add(c);
+                    v -= c;
+                    break;
+                }
+        }
+        System.out.println("ótimo: " + dp[valor]
+            + " " + juntar(usadas));
+    }
+}
+```
+
+```output
+guloso: 3 (4 + 1 + 1)
+dp: 0 1 2 1 1 2 2
+ótimo: 2 (3 + 3)
+```
+
+```notes
+23 = "valor + 1 nunca é resposta real e somar 1 não dá a volta, ao contrário de MAX_VALUE."
+30 = "Cada moeda é testada como a última: é isso que o guloso não faz."
+```
+
+```panel
+kind = "text"
+title = "E o guloso?"
+lines = [
+  "O guloso acerta em sistemas canônicos, como o das moedas reais. Num conjunto qualquer, teste um contraexemplo pequeno antes de confiar.",
+]
+```
+
+## armadilha.java
+
+{{quiz:c4-trap-1}}
+
+# Mais fundo: o que o entrevistador cava
+
+- Quickselect acha o k-ésimo em O(n) médio, mas altera o array, serve uma consulta só e tem pior caso O(n²). O heap não mexe na entrada e serve para fluxo.
+- Top k frequentes sem heap: bucket sort pela contagem, que nunca passa de n: O(n).
+- Top k exato num fluxo sem fim guarda uma contagem por chave e cresce sem limite: janela de tempo com expiração ou estrutura aproximada.
+- Casas em círculo viram dois casos lineares (sem a primeira, sem a última). Saber QUAIS casas entraram exige a tabela inteira, O(n).
+
+## alem-do-heap.md
+
+```md
+# Além do heap
+- **Quickselect** é o quicksort que desce por um lado só: escolhe um pivô, particiona e segue onde o k-ésimo está.
+- Custo n + n/2 + n/4... ≈ 2n: O(n) em média. Pivô sempre ruim dá O(n²); pivô aleatório afasta o pior caso.
+- **Bucket sort por frequência:** a contagem nunca passa de n. Cada elemento vai no balde da sua contagem; varra do maior para o menor.
+- **Fluxo sem fim:** top k exato guarda uma contagem por chave distinta, e a cauda longa só cresce. Memória fixa pede janela de tempo com contagens que expiram, ou um **sketch**: matriz pequena de contadores com hashes, estimativa aproximada.
+- **Por que heap de mínimo:** no heap limitado, o topo é quem sai. O de máximo só vale sem limite: `new PriorityQueue<>(colecao)` faz heapify em O(m), e k `poll()` somam O(m + k log m).
+```
+
+```panel
+kind = "table"
+title = "Alternativas"
+header = ["Problema", "Da página", "Alternativa", "Quando"]
+rows = [
+  ["k-ésimo", "heap de tamanho k", "quickselect, O(n) em média", "array todo na memória, uma consulta"],
+  ["top k frequentes", "contagem + heap", "bucket sort, O(n)", "frequência limitada por n"],
+  ["DP", "tabela", "recursão + memo", "nem todos os estados são alcançados"],
+]
+```
+
+## incidente-trending.log
+
+{{quiz:c5-incident-1}}
+
+## Circulo.java
+
+```java
+import java.util.*;
+
+public class Circulo {
+    static int rob(int[] casas) {
+        int sem = 0, com = 0;
+        for (int c : casas) {
+            int novo = Math.max(com, sem + c);
+            sem = com;
+            com = novo;
+        }
+        return com;
+    }
+
+    static int robCirculo(int[] c) {
+        if (c.length == 1) return c[0];
+        return Math.max(
+            rob(Arrays.copyOfRange(c, 0, c.length - 1)),
+            rob(Arrays.copyOfRange(c, 1, c.length)));
+    }
+
+    public static void main(String[] args) {
+        int[] a = {2, 3, 2};     // A
+        int[] b = {1, 2, 3, 1};  // B
+        System.out.println("linear: " + rob(a));
+        System.out.println("A: " + robCirculo(a));
+        System.out.println("B: " + robCirculo(b));
+    }
+}
+```
+
+```output
+linear: 4
+A: 3
+B: 4
+```
+
+```notes
+8 = "A troca apaga o passado: as variáveis guardam o total, não as escolhas. Para dizer quais casas entraram, mantenha o dp[] inteiro e ande de trás para frente: memória O(n)."
+16 = "No máximo uma das pontas entra: reduza ao problema que você já sabe."
+```

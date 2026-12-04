@@ -1,0 +1,83 @@
+id = "algo-start-here"
+atlas_id = "algo-comece"
+order = 1
+atlas_page = "modulos/algoritmos/comece.html"
+techniques = ["count-steps", "contains-in-loop", "two-pointers"]
+
+[npc_look]
+skin = "#e8c4a0"
+hair = "#5a3a8a"
+shirt = "#7a4fc0"
+pants = "#2e2557"
+hat = "#7a4fc0"
+beard = true
+beard_color = "#d8d2e8"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ContarPassos.java"
+role = "example"
+lang = "java"
+command = "java ContarPassos.java"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Estimar.java"
+role = "example"
+lang = "java"
+command = "java Estimar.java"
+
+[[chapters.files]]
+name = "incidente-relatorio.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "Intersecao.java"
+role = "example"
+lang = "java"
+command = "java Intersecao.java"
+
+[[chapters]]
+index = 4
+extra = true
+
+[[chapters.files]]
+name = "pior-medio.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-hashcode.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"

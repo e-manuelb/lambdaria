@@ -1,0 +1,4 @@
+id = "career"
+order = 11
+atlas_regions = ["entrevista"]
+bosses = ["interview-interviewer"]

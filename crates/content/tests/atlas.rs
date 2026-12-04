@@ -193,6 +193,32 @@ fn converts_fixture_master() {
 }
 
 #[test]
+fn topic_from_the_id_mapping_goes_to_meta() {
+    // The fixture's masters are core masters, which have no topic. Give one
+    // a topic in a copy of the mapping, as the Java masters have in the
+    // bundled one (owner decision 4).
+    let mapping = fs::read_to_string(fixture("ids.toml")).unwrap().replacen(
+        "id = \"round-trip-time\"\n",
+        "id = \"round-trip-time\"\ntopic = \"runtime-performance\"\n",
+        1,
+    );
+    let ids = IdMap::parse(&mapping).unwrap();
+    let snapshot = Snapshot::from_json(&snapshot_text()).unwrap();
+    let output = atlas::convert(&snapshot, &ids, &layout(), None).unwrap();
+    let root = fresh_dir("topic_from_the_id_mapping_goes_to_meta");
+    let content = root.join("content");
+    atlas::write::write_output(&output, &content, &root.join("quiz")).unwrap();
+
+    let tree = load_content(&content);
+    assert_eq!(
+        rtt_master(&tree).meta.topic.as_deref(),
+        Some("runtime-performance")
+    );
+    let career = read(&content.join(TALK).join("meta.toml"));
+    assert!(!career.contains("topic"), "{career}");
+}
+
+#[test]
 fn trap_becomes_slot_and_quiz_entry() {
     let trees = write_fixture("trap_becomes_slot_and_quiz_entry");
 

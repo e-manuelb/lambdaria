@@ -1,0 +1,104 @@
+id = "spring-cloud"
+atlas_id = "spring-cloud"
+order = 16
+atlas_page = "modulos/spring-integracao/spring-cloud.html"
+techniques = ["cluster-service", "records-do-not-refresh", "boot-release-train"]
+topic = "backend"
+
+[npc_look]
+skin = "#d9a07a"
+hair = "#a8b8c8"
+shirt = "#7aa8d8"
+pants = "#3a4a5a"
+beard = true
+beard_color = "#c8d0d8"
+hair_style = "bald"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "QuemAindaChama.java"
+role = "example"
+lang = "java"
+command = "java QuemAindaChama.java"
+
+[[chapters.files]]
+name = "incidente-deploy.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "incidente-travada.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "PorConexao.java"
+role = "example"
+lang = "java"
+command = "java PorConexao.java"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "RefreshScope.java"
+role = "example"
+lang = "java"
+command = "java RefreshScope.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-subida.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "incidente-zona.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "flags.md"
+role = "idea"
+lang = "md"

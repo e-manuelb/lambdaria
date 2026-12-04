@@ -263,6 +263,9 @@ fn convert_master(
     kv(&mut files.meta, "atlas_page", &toml_str(&master.pagina));
     let technique_ids: Vec<&str> = techniques.iter().map(|(id, _)| *id).collect();
     kv(&mut files.meta, "techniques", &toml_list(&technique_ids));
+    if let Some(topic) = ids.topic(&master.id) {
+        kv(&mut files.meta, "topic", &toml_str(topic));
+    }
     let look = region
         .npcs
         .iter()

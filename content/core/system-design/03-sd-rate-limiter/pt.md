@@ -1,0 +1,277 @@
++++
+title = "Rate limiter"
+npc = "Fiscal Marlene Catraca"
+hello = [
+  "Fiscal de catraca não julga ninguém. Só conta, e conta rápido.",
+  "Quem passa da cota espera do lado de fora. O prédio fica de pé.",
+]
+after = "Balde cheio, placar único e, se o placar some, a catraca abre."
+
+[techniques.token-bucket]
+name = "Balde de fichas"
+desc = "Token bucket: capacidade C e reabastecimento r; aceita rajada até C, garante a média r e guarda só fichas e instante."
+
+[techniques.shared-atomic-counter]
+name = "Placar único e atômico"
+desc = "A cota de todas as instâncias mora num placar só, no Redis, e não em memória por pod; conta e decide num passo (INCR com TTL no mesmo MULTI ou script Lua)."
+
+[techniques.fail-open]
+name = "Fail-open no limitador"
+desc = "Redis fora ou lento: timeout curto e deixa passar, com métrica e alerta; fail-closed só em login e envio de SMS."
++++
+
+# Janela ou balde: como contar a cota
+
+- A janela fixa zera na virada do minuto, e passa até o dobro do limite em poucos segundos.
+- O token bucket guarda fichas e o instante da última conta: aceita rajada até C e garante a média r, sem nenhuma thread por fora.
+- Token bucket na maioria das APIs; o log é exato e caro; o contador ponderado é a aproximação barata.
+
+## ideia.md
+
+```md
+# Quatro jeitos de contar
+A catraca do brinquedo só conta, e conta rápido. Como as fichas de toalha da academia: ou renovam à meia-noite, ou o pote enche devagar.
+- **Janela fixa**: um contador zerado na virada do minuto.
+- **Janela deslizante com log**: guarda cada requisição aceita. Exata.
+- **Janela deslizante com contador**: dois contadores e uma média ponderada. Aproximada: a Cloudflare mediu 0,003% de erro.
+- **Token bucket** (balde de fichas): capacidade C, reabastece r por segundo. Aceita rajada até C e garante a média r.
+```
+
+```notes
+3 = "O defeito está na virada: 10 aos 59 s e mais 10 aos 61 s dão 20."
+6 = "Num minuto qualquer passam até C + r×60. \"Nunca N em qualquer minuto\" é contrato do log."
+```
+
+```panel
+kind = "table"
+title = "O que cada um guarda"
+caption = "10 milhões de chaves com balde cabem em 1 a 2 GB. O log, a 100 por minuto, guarda até 100 entradas por chave: duas ordens de grandeza a mais."
+header = ["Algoritmo", "Guarda por chave", "Onde erra"]
+rows = [
+  ["janela fixa", "1 contador", "2× na virada"],
+  ["log", "1 entrada por aceita", "em lugar nenhum"],
+  ["contador", "2 inteiros", "aproximado"],
+  ["balde", "2 valores", "rajada até C"],
+]
+```
+
+## Limitadores.java
+
+```java
+public class Limitadores {
+    static final int LIMITE = 10; // por minuto
+
+    // janela fixa: o contador zera na virada
+    static long janela = -1; static int cont;
+    static boolean fixa(long t) {
+        if (t / 60_000 != janela) {
+            janela = t / 60_000; cont = 0;
+        }
+        if (cont >= LIMITE) return false;
+        cont++;
+        return true;
+    }
+
+    // balde de 10 fichas, +1 ficha a cada 6 s
+    static double fichas = LIMITE; static long ult;
+    static boolean balde(long t) {
+        fichas = Math.min(LIMITE,
+            fichas + (t - ult) / 6_000.0);
+        ult = t;
+        if (fichas < 1) return false;
+        fichas--;
+        return true;
+    }
+
+    public static void main(String[] args) {
+        // 10 pedidos em t=59s e 10 em t=61s
+        int f = 0, b = 0;
+        for (int i = 0; i < 20; i++) {
+            long t = i < 10 ? 59_000 : 61_000;
+            if (fixa(t)) f++;
+            if (balde(t)) b++;
+        }
+        System.out.println("virada do minuto: fixa="
+            + f + " balde=" + b + " de 20");
+    }
+}
+```
+
+```output
+virada do minuto: fixa=20 balde=10 de 20
+```
+
+```notes
+18 = "O teto é a capacidade: sem ele, uma hora parado vira milhares de fichas."
+19 = "Reabastece pelo tempo que passou, calculado na chegada: nenhum agendador enche o balde."
+```
+
+# Um placar para todas as instâncias
+
+- Com N pods contando em memória, a cota vira N × limite. O Resilience4j é por instância.
+- A cota por cliente mora no Redis, e ler, decidir e gravar são um passo atômico: script Lua ou INCR com EXPIRE no mesmo MULTI.
+- INCR e EXPIRE soltos deixam a chave sem TTL se o pod cai entre os dois.
+
+## ideia.md
+
+```md
+# Um placar só
+Quatro portarias, limite de 1.000: cada uma conta a sua e entram 4.000. Precisam de um placar único.
+- Dividir a cota por N não resolve: o balanceador não espalha igual, e o N muda.
+- A corrida: **GET**, decide, **SET**. Duas requisições leem o mesmo número.
+- O passo atômico: **script Lua** (o Redis não intercala comandos), ou `INCR` e `EXPIRE` no mesmo `MULTI`.
+- Ou criar a chave com prazo: `SET chave 0 EX 60 NX`, e só então `INCR`.
+```
+
+```notes
+5 = "Use o `TIME` do próprio Redis, não o relógio de cada gateway."
+6 = "No Redis, chave sem TTL não expira nunca. INCR e EXPIRE soltos são duas idas: o pod que cai entre elas deixa a chave sem prazo."
+```
+
+```panel
+kind = "flow"
+title = "O balde dentro do Redis (Lua)"
+caption = "O mesmo balde do cap. 1, agora no Redis, numa ida só."
+steps = [
+  "HMGET",
+  "Reabastece",
+  "Decide",
+  "HSET + PEXPIRE",
+  "Responde",
+]
+```
+
+## PodsContando.java
+
+```java
+import io.github.resilience4j.ratelimiter.*;
+import java.time.Duration;
+
+public class PodsContando {
+    static RateLimiter novo(String nome) {
+        var cfg = RateLimiterConfig.custom()
+            .limitForPeriod(100)
+            .limitRefreshPeriod(Duration.ofMinutes(1))
+            .timeoutDuration(Duration.ZERO)
+            .build();
+        return RateLimiter.of(nome, cfg);
+    }
+
+    public static void main(String[] args) {
+        // 12 pods, cada um com o seu limitador
+        var pods = new RateLimiter[12];
+        for (int i = 0; i < 12; i++)
+            pods[i] = novo("pod-" + i);
+        int porPod = 0;
+        for (int i = 0; i < 1_500; i++) {
+            var pod = pods[i % 12]; // rodízio
+            if (pod.acquirePermission()) porPod++;
+        }
+        System.out.println("um por pod: "
+            + porPod + " aceitas");
+
+        // um placar só, que toda chamada consulta
+        var unico = novo("placar");
+        int placar = 0;
+        for (int i = 0; i < 1_500; i++)
+            if (unico.acquirePermission()) placar++;
+        System.out.println("placar único: "
+            + placar + " aceitas");
+    }
+}
+```
+
+```output
+um por pod: 1200 aceitas
+placar único: 100 aceitas
+```
+
+```notes
+21 = "Cada pod só conhece as suas chamadas: 12 contadores independentes."
+28 = "Aqui o compartilhado é um objeto na mesma JVM (Java Virtual Machine, Máquina Virtual Java). Entre pods, esse papel é do Redis."
+```
+
+## armadilha.java
+
+{{quiz:c2-trap-1}}
+
+# Quando o placar falha, e quem é o cliente
+
+- O limitador não pode derrubar a API: timeout curto e fail-open, com métrica e alerta. Fail-closed só em login e envio de SMS.
+- Passou da cota é 429 com Retry-After; 503 é "estou cheio".
+- A chave do balde é o cliente autenticado, e o IP é só proteção grosseira na borda.
+
+## incidente-redis.log
+
+{{quiz:c3-incident-1}}
+
+## ideia.md
+
+```md
+# A borda em Spring
+O limite mora no gateway ou num filtro do serviço. No cliente não adianta: ele é quem abusa.
+- Passou da cota: **429** com `Retry-After`, mais `X-RateLimit-Limit`, `Remaining` e `Reset`.
+- A chave é o **principal autenticado**. Sem login, o IP real.
+- O plano do cliente define C e r.
+```
+
+```notes
+3 = "X-RateLimit-* é convenção: a IETF (Internet Engineering Task Force, Força-Tarefa de Engenharia da Internet) só tem um rascunho."
+4 = "No X-Forwarded-For, `maxTrustedIndex(1)` confia só no nosso salto. `trustAll` pega o primeiro IP, que o cliente forja."
+```
+
+```panel
+kind = "table"
+title = "RequestRateLimiter (Spring Cloud Gateway)"
+caption = "Os mesmos C e r do cap. 1, com o script Lua do cap. 2 por baixo."
+header = ["Parâmetro", "Significa"]
+rows = [
+  ["`replenishRate`", "r: fichas por segundo"],
+  ["`burstCapacity`", "C: o tamanho da rajada"],
+  ["`requestedTokens`", "fichas por requisição: busca cara custa mais"],
+  ["`key-resolver`", "de quem é o balde"],
+]
+```
+
+# Mais fundo: o que o entrevistador cava
+
+- Taxa não limita trabalho em andamento: taxa × tempo = requisições em voo. Somo um limite de concorrência por cliente.
+- Cota por cliente não protege a frota: load shedding por prioridade, com 503.
+- O limitador tem gargalos: hot key e várias regiões. A exatidão não vale a latência.
+
+## incidente-relatorio.log
+
+{{quiz:c4-incident-1}}
+
+## ideia.md
+
+```md
+# Vagas em voo e frota cheia
+- Vagas no Redis: `ZREMRANGEBYSCORE` limpa as órfãs, `ZCARD` conta, `ZADD` entra, `ZREM` sai. Num script Lua.
+- **Load shedding** (Stripe): uma fatia reservada ao tráfego crítico. Sob saturação, descarta primeiro teste, depois leitura, depois escrita.
+- Conto recusas por motivo (cota, concorrência, shedding) e vigio o **goodput** e a latência do crítico contra o **SLO** (Service Level Objective, Objetivo de Nível de Serviço).
+```
+
+```notes
+2 = "Recurso emprestado tem prazo, como os leases da Metrópole: a vaga de um pod morto expira sozinha."
+```
+
+```panel
+kind = "list"
+title = "Chave em camadas no login"
+items = [
+  "IPv6 pelo prefixo /64, não pelo endereço inteiro.",
+  "Falhas por username, contra credential stuffing.",
+  "Um limite global no endpoint.",
+]
+```
+
+```panel
+kind = "list"
+title = "Os gargalos do próprio limitador"
+items = [
+  "**Hot key**: no Redis Cluster cada chave mora num único shard. Um cliente enorme põe toda a carga do balde dele num nó só.",
+  "**Várias regiões**: um contador global faz cada requisição cruzar regiões, dezenas de ms a mais. Um contador por região aceita passar do limite por instantes.",
+  "**Recusar custa**: cada recusada ainda é recebida, autenticada e consultada no Redis. Volume acima da capacidade se barra antes, na borda.",
+]
+```

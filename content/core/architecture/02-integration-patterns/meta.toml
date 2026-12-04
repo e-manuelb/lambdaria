@@ -1,0 +1,87 @@
+id = "integration-patterns"
+atlas_id = "padroes-integracao"
+order = 2
+atlas_page = "modulos/arquitetura/padroes-integracao.html"
+techniques = ["default-route", "group-timeout", "canonical-model"]
+
+[npc_look]
+skin = "#8a5a3c"
+hair = "#1b1b1b"
+shirt = "#2f9fb0"
+pants = "#2a3348"
+glasses = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Separar.java"
+role = "example"
+lang = "java"
+command = "java Separar.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c1-trap-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Agregador.java"
+role = "example"
+lang = "java"
+command = "java Agregador.java"
+
+[[chapters.files]]
+name = "incidente-replicas.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Fronteira.java"
+role = "example"
+lang = "java"
+command = "java Fronteira.java"
+
+[[chapters]]
+index = 4
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "RequestReply.java"
+role = "example"
+lang = "java"
+command = "java RequestReply.java"
+
+[[chapters.files]]
+name = "incidente-reply.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"

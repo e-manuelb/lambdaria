@@ -1,0 +1,409 @@
++++
+title = "Escalar: vertical, horizontal e sem estado"
+npc = "Despachante Conceição Carga"
+hello = [
+  "Pico das sete da noite. Todo mundo grita: liga mais turbina!",
+  "Mas se a linha de transmissão é uma só, turbina nova só esquenta.",
+]
+after = "Antes de ligar mais uma turbina, confira quanto a linha aguenta."
+
+[techniques.littles-law]
+name = "Lei de Little"
+desc = "Em uso ao mesmo tempo = taxa de chegada × tempo de cada uma; a vazão de uma instância se dimensiona por essa conta."
+
+[techniques.pods-times-pool]
+name = "Pods vezes pool"
+desc = "A soma das instâncias × pool precisa caber no max_connections menos as reservadas; o teto do autoscaling vem do banco."
+
+[techniques.amdahl-ceiling]
+name = "Teto de Amdahl"
+desc = "Com uma fração serial s, o ganho máximo é 1/s, por mais máquinas que se ponha; encolha o que todas disputam."
++++
+
+# Onde a fila se forma
+
+- Vertical é máquina maior: sem mexer no código, mas com teto e ponto único de falha. Horizontal são cópias iguais, e exige instância sem estado.
+- Lei de Little: em uso = chegada × tempo. 800 req/s × 50 ms = 40 conexões.
+- A instância entrega o menor entre CPU e pool. Mais cópias só ajudam se multiplicam a camada saturada.
+
+## ideia.md
+
+```md
+# Mais máquinas, o mesmo gargalo
+- Lanchonete: quatro chapeiros não adiantam com **um caixa só**. Olhe onde a fila se forma.
+- **Vertical**: máquina maior, com mais **CPU** (Central Processing Unit, Unidade Central de Processamento) e memória. Não muda código.
+- **Horizontal**: cópias iguais atrás de um balanceador. Banco, cache e fila recebem a soma de todas.
+- **Lei de Little**: em uso = chegada × tempo. 800 req/s × 50 ms = 40 conexões.
+- Ordem prática: aplicação na horizontal; banco na vertical, depois índice, cache e réplica. Sharding por último.
+```
+
+```notes
+5 = "Cada conexão é reaproveitada 20 vezes por segundo: por isso a conta multiplica, não divide."
+```
+
+```panel
+kind = "table"
+title = "Vertical ou horizontal"
+header = ["", "Vertical", "Horizontal"]
+rows = [
+  ["Custo", "cresce mais rápido que a capacidade", "linear"],
+  ["Teto", "existe uma máquina maior que todas", "sem teto prático"],
+  ["Falha", "ponto único", "tolera a queda de uma"],
+  ["Exige", "nada", "instância sem estado"],
+]
+```
+
+## Little.java
+
+```java
+import java.util.Locale;
+
+public class Little {
+    public static void main(String[] args) {
+        var br = Locale.of("pt", "BR");
+        double lambda = 800; // req/s
+        double w = 0.050;    // s com a conexão
+        System.out.printf(br, "conexões em uso: %.0f%n",
+            lambda * w);
+
+        int nucleos = 2;
+        double cpuPorReq = 0.020; // 20 ms de CPU
+        int pool = 10;
+        double cpu = nucleos / cpuPorReq;
+        double conexoes = pool / w;
+        System.out.printf(br,
+            "CPU da instância: %.0f req/s%n", cpu);
+        System.out.printf(br,
+            "pool da instância: %.0f req/s%n", conexoes);
+        System.out.printf(br,
+            "a instância entrega: %.0f req/s"
+            + " (limite: %s)%n",
+            Math.min(cpu, conexoes),
+            cpu < conexoes ? "CPU" : "pool");
+    }
+}
+```
+
+```output
+conexões em uso: 40
+CPU da instância: 100 req/s
+pool da instância: 200 req/s
+a instância entrega: 100 req/s (limite: CPU)
+```
+
+```notes
+9 = "L = λ × W: itens em andamento = taxa de chegada × tempo de cada um."
+15 = "L ÷ W: um pool de 10 a 50 ms aguenta no máximo 200 req/s. A instância entrega o menor número."
+```
+
+## incidente-black-friday.log
+
+{{quiz:c1-incident-1}}
+
+# A soma das conexões
+
+- O pool é por instância e não sabe das outras: N instâncias × pool chegam todas ao mesmo banco.
+- Do max_connections 100 do PostgreSQL, 3 são do superusuário: sobram 97. 10 × 10 já não cabem.
+- Teto: (maxReplicas + pods extras do rolling update) × pool + Flyway e jobs ≤ 97. Ele sai do banco, não do cluster.
+- Para caber mais: pool menor ou PgBouncer.
+
+## ideia.md
+
+```md
+# O pool é por instância; o banco é um só
+- Cada instância abre o **seu** pool no mesmo banco. Ninguém divide nada sozinho.
+- `max_connections` padrão 100 no PostgreSQL, 3 do superusuário: sobram **97**.
+- 10 instâncias × pool 10 = 100: da 11ª em diante a instância sobe sem conexão.
+- O **HPA** (Horizontal Pod Autoscaler, Escalonador Horizontal de Pods) tem teto que sai do banco.
+- Para caber mais pods: pool menor em cada um, ou um **PgBouncer** na frente, que reaproveita poucas conexões reais do banco para muitos clientes.
+```
+
+```notes
+4 = "Subir o max_connections a 1000 custa memória e troca de contexto: cada conexão no PostgreSQL é um processo."
+```
+
+```panel
+kind = "text"
+title = "A conta no YAML"
+caption = "O teto vem do banco, não do cluster."
+lines = [
+  "`hikari.maximum-pool-size: 5` (o padrão é 10)",
+  "`hikari.connection-timeout: 2000` (o padrão é 30000)",
+  "`maxReplicas: 14`: (14 + 4 do maxSurge) × 5 = 90 ≤ 97 - folga",
+]
+```
+
+## PodsNoBanco.java
+
+```java
+public class PodsNoBanco {
+    static void testar(int n, int pool) {
+        int livres = 100 - 3; // 3 são do superusuário
+        int pedidas = n * pool;
+        int faltam = Math.max(0, pedidas - livres);
+        System.out.println(n + " inst. x pool " + pool
+            + " pedem " + pedidas + ", faltam " + faltam);
+    }
+
+    public static void main(String[] args) {
+        for (int n : new int[] {8, 10, 12})
+            testar(n, 10); // HikariCP padrão
+        testar(12, 5);     // pool menor
+    }
+}
+```
+
+```output
+8 inst. x pool 10 pedem 80, faltam 0
+10 inst. x pool 10 pedem 100, faltam 3
+12 inst. x pool 10 pedem 120, faltam 23
+12 inst. x pool 5 pedem 60, faltam 0
+```
+
+```notes
+3 = "A 10ª instância fica com 7 das 10 conexões do pool (faltam 3); da 11ª em diante, sem nenhuma conexão."
+```
+
+## armadilha.java
+
+{{quiz:c2-trap-1}}
+
+## incidente-rollout.log
+
+{{quiz:c2-incident-1}}
+
+# Qualquer instância atende
+
+- Sem estado: a instância não guarda entre requisições nada que outra precise. O estado mora fora.
+- A HttpSession do Tomcat fica na memória. Sticky session só escolhe o destino e esconde o problema até a instância cair.
+- Estado escondido derruba mais: cache local, arquivo em disco, @Scheduled, rate limit e contador em memória.
+- Com Spring Session, só o que passa por setAttribute vai ao Redis.
+
+## ideia.md
+
+```md
+# Qualquer instância atende qualquer pedido
+- Garçom com bloquinho: a mesa fica presa a ele. Comanda no quadro da cozinha: qualquer garçom atende.
+- **Sem estado**: a instância não guarda entre pedidos nada que outra precise.
+- O estado mora fora: banco, Redis, armazenamento de objetos ou um token no cliente.
+- **Sticky session** só escolhe o destino: **esconde, não resolve**.
+```
+
+```notes
+4 = "No Spring, o Spring Session leva a HttpSession para o Redis. No save-mode padrão (on-set-attribute), só o que passa por setAttribute é gravado lá."
+```
+
+```panel
+kind = "table"
+title = "Estado escondido"
+header = ["Estado", "Com N instâncias", "Onde colocar"]
+rows = [
+  ["cache local", "cada instância tem a sua versão", "TTL (Time To Live, Tempo de Vida) curto ou Redis"],
+  ["arquivo em disco", "upload na app-2, download na app-3: 404", "S3 (Simple Storage Service, Serviço Simples de Armazenamento)"],
+  ["@Scheduled", "o job roda em todas ao mesmo tempo", "lock distribuído (ShedLock)"],
+  ["rate limit em memória", "100 por minuto vira 100 por instância", "contador no Redis"],
+  ["contador em memória", "dois pedidos com o mesmo número", "sequência do banco ou UUID (Universally Unique Identifier, Identificador Único Universal)"],
+]
+```
+
+## Carrinho.java
+
+```java
+import java.util.*;
+
+public class Carrinho {
+    static String[] app = {"app-1", "app-2", "app-3"};
+    static boolean[] noAr = {true, true, true};
+    static List<Map<String, List<String>>> local =
+        List.of(new HashMap<>(), new HashMap<>(),
+                new HashMap<>());
+    static Map<String, List<String>> redis =
+        new HashMap<>();
+    static int proxima = 0, fixa = -1;
+
+    // modo: 0 = memória, 1 = sticky, 2 = Redis
+    static int escolher(int modo) {
+        if (modo == 1 && fixa >= 0 && noAr[fixa])
+            return fixa; // só escolhe o destino
+        int i;
+        do {
+            i = proxima;
+            proxima = (proxima + 1) % 3;
+        } while (!noAr[i]);
+        if (modo == 1) fixa = i;
+        return i;
+    }
+
+    static void adicionar(int modo, String item) {
+        int i = escolher(modo);
+        var onde = modo == 2 ? redis : local.get(i);
+        var c = onde.computeIfAbsent("SESSION=8f3a",
+            k -> new ArrayList<>());
+        c.add(item);
+        System.out.println("POST " + item + " -> "
+            + app[i] + "  carrinho: " + c);
+    }
+
+    public static void main(String[] args) {
+        String[] nomes = {"em memória, round robin",
+            "em memória, sticky session",
+            "externa (Redis), round robin"};
+        for (int modo = 0; modo < 3; modo++) {
+            local.forEach(Map::clear);
+            redis.clear();
+            noAr = new boolean[] {true, true, true};
+            proxima = 0; fixa = -1;
+            System.out.println("== sessão "
+                + nomes[modo]);
+            adicionar(modo, "café");
+            adicionar(modo, "filtro");
+            adicionar(modo, "caneca");
+            noAr[0] = false;
+            System.out.println("   app-1 caiu");
+            adicionar(modo, "moedor");
+        }
+    }
+}
+```
+
+```output
+== sessão em memória, round robin
+POST café -> app-1  carrinho: [café]
+POST filtro -> app-2  carrinho: [filtro]
+POST caneca -> app-3  carrinho: [caneca]
+   app-1 caiu
+POST moedor -> app-2  carrinho: [filtro, moedor]
+== sessão em memória, sticky session
+POST café -> app-1  carrinho: [café]
+POST filtro -> app-1  carrinho: [café, filtro]
+POST caneca -> app-1  carrinho: [café, filtro, caneca]
+   app-1 caiu
+POST moedor -> app-2  carrinho: [moedor]
+== sessão externa (Redis), round robin
+POST café -> app-1  carrinho: [café]
+POST filtro -> app-2  carrinho: [café, filtro]
+POST caneca -> app-3  carrinho: [café, filtro, caneca]
+   app-1 caiu
+POST moedor -> app-2  carrinho: [café, filtro, caneca, moedor]
+```
+
+```notes
+16 = "Sticky só escolhe o destino, não copia a sessão."
+28 = "No modo Redis todas leem o mesmo lugar: o carrinho sobrevive à queda."
+```
+
+## armadilha.java
+
+{{quiz:c3-trap-1}}
+
+## incidente-upload.log
+
+{{quiz:c3-incident-1}}
+
+# A parte que não escala
+
+- Amdahl: com fração paralela p, o ganho é 1 / ((1 - p) + p / N). O teto é 1 / (1 - p): 5% serial nunca passa de 20x.
+- A parte serial é o que todas as instâncias disputam: uma linha quente, um lock global, um único primário de escrita.
+- Para escalar mais, encolho a parte serial: particiono, enfileiro, leio de réplica e de cache.
+
+## ideia.md
+
+```md
+# O elevador único
+- Mudança com 10 amigos: carregar caixas fica 10x mais rápido. Mas só há um elevador.
+- **Lei de Amdahl**: com fração paralela p, o ganho com N máquinas é 1 / ((1 - p) + p / N).
+- Com N infinito, o teto é 1 / (1 - p): **5% serial nunca passa de 20x**.
+- A parte serial é o que todas disputam: uma linha quente, um lock global, um único primário de escrita, um único consumidor de fila.
+- Para escalar mais, **encolha a parte serial**.
+```
+
+```notes
+3 = "A Lei Universal de Escalabilidade, de Gunther, soma o custo de coordenar: a curva pode descer."
+```
+
+```panel
+kind = "bars"
+title = "Ganho com 95% paralelo"
+caption = "Teto: 20x."
+unit = "x"
+items = [
+  { label = "N=2", value = 1.9, color = "ok", text = "1,90x" },
+  { label = "N=4", value = 3.48, color = "ok", text = "3,48x" },
+  { label = "N=8", value = 5.93, color = "ok", text = "5,93x" },
+  { label = "N=16", value = 9.14, color = "acento", text = "9,14x" },
+  { label = "N=64", value = 15.42, color = "acento", text = "15,42x" },
+  { label = "N=1024", value = 19.64, color = "erro", text = "19,64x" },
+]
+```
+
+## Amdahl.java
+
+```java
+import java.util.Locale;
+
+public class Amdahl {
+    public static void main(String[] args) {
+        var br = Locale.of("pt", "BR");
+        double p = 0.95; // 95% paraleliza, 5% é serial
+        for (int n : new int[] {16, 1024})
+            System.out.printf(br, "N=%d: %.2fx%n", n,
+                1 / ((1 - p) + p / n));
+        System.out.printf(br, "teto: %.0fx%n",
+            1 / (1 - p));
+    }
+}
+```
+
+```output
+N=16: 9,14x
+N=1024: 19,64x
+teto: 20x
+```
+
+```notes
+10 = "64 vezes mais máquinas que 16 rendem só o dobro: a parte serial manda."
+```
+
+## incidente-linha-quente.log
+
+{{quiz:c4-incident-1}}
+
+# Mais fundo: o que o entrevistador cava
+
+- O HPA decide em segundos, mas o pod novo só ajuda depois de um minuto ou mais: folga ou uma métrica que sobe antes da CPU.
+- Flapping se para no behavior: janela de estabilização e policies no scale-down.
+- Consumidor Kafka escala pelo lag; maxReplicas acima das partições cria consumidores parados.
+- PgBouncer em modo transaction quebra o prepared statement nomeado do PgJDBC.
+
+## sinais.md
+
+```md
+# Os sinais do autoscaling
+- O pod novo ajuda só depois de agendar, baixar a imagem, subir a **JVM** (Java Virtual Machine, Máquina Virtual Java), passar no readiness e aquecer o **JIT** (Just-In-Time, Bem na Hora): um minuto ou mais. Nesse tempo, os antigos seguram sozinhos: por isso se deixa folga, com `minReplicas` maior ou alvo de CPU mais baixo.
+- **Flapping**: tira pod, põe pod. A janela de estabilização do `scaleDown` (300 s) e as policies seguram. O scale-up segue rápido.
+- Consumidor Kafka escala pelo **lag**, não pela CPU, com o **KEDA** (Kubernetes Event-driven Autoscaling, Escalonamento do Kubernetes por Eventos).
+- `maxReplicas` acima do número de partições cria consumidores parados.
+```
+
+```notes
+2 = "A CPU da subida entra na média e pede mais pods. O JEP (JDK Enhancement Proposal, Proposta de Melhoria do JDK) 483, no Java 24, encurta a subida."
+```
+
+```panel
+kind = "text"
+title = "O behavior do HPA"
+caption = "Sobe na hora, desce devagar."
+lines = [
+  "`scaleDown.stabilizationWindowSeconds: 300`",
+  "`scaleDown.policies: 1 pod por 60 s`",
+  "`scaleUp.stabilizationWindowSeconds: 0`",
+]
+```
+
+## incidente-hpa.log
+
+{{quiz:c5-incident-1}}
+
+## incidente-pgbouncer.log
+
+{{quiz:c5-incident-2}}

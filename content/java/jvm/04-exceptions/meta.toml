@@ -1,0 +1,118 @@
+id = "exceptions"
+atlas_id = "excecoes"
+order = 4
+atlas_page = "modulos/java/excecoes.html"
+techniques = ["preserve-cause", "rollback-for", "try-with-resources"]
+topic = "errors"
+
+[npc_look]
+skin = "#b97a52"
+hair = "#5a2e1a"
+shirt = "#d9773a"
+pants = "#3a3028"
+bun = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ExcecaoSobeAPilha.java"
+role = "example"
+lang = "java"
+command = "java ExcecaoSobeAPilha.java"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Caldeira.java"
+role = "example"
+lang = "java"
+command = "java Caldeira.java"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-cobranca.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "RollbackPorTipo.java"
+role = "example"
+lang = "java"
+command = "java RollbackPorTipo.java"
+
+[[chapters]]
+index = 5
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-log-triplo.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "TratamentoDeErros.java"
+role = "example"
+lang = "java"
+command = "java -cp \"libs/*\" TratamentoDeErros.java"
+deps = ["org.springframework:spring-web:6.2.12", "org.springframework:spring-core:6.2.12", "org.springframework:spring-jcl:6.2.12", "org.springframework:spring-beans:6.2.12", "io.micrometer:micrometer-observation:1.15.5", "io.micrometer:micrometer-commons:1.15.5"]
+
+[[chapters]]
+index = 6
+extra = true
+
+[[chapters.files]]
+name = "incidente-desligar.log"
+role = "incident"
+lang = "log"
+slot = "c6-incident-1"
+
+[[chapters.files]]
+name = "Assincrono.java"
+role = "example"
+lang = "java"
+command = "java Assincrono.java"
+
+[[chapters.files]]
+name = "incidente-npe.log"
+role = "incident"
+lang = "log"
+slot = "c6-incident-2"

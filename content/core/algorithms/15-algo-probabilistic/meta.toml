@@ -1,0 +1,113 @@
+id = "algo-probabilistic"
+atlas_id = "algo-probabilisticas"
+order = 15
+atlas_page = "modulos/algoritmos/probabilisticas.html"
+techniques = ["count-min", "bloom-filter", "hyperloglog"]
+
+[npc_look]
+skin = "#e8c4a0"
+hair = "#c94a3a"
+shirt = "#3a5fc0"
+pants = "#1e2440"
+hair_style = "long"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "CountMin.java"
+role = "example"
+lang = "java"
+command = "java CountMin.java"
+
+[[chapters.files]]
+name = "incidente-ratelimit.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "SpaceSaving.java"
+role = "example"
+lang = "java"
+command = "java SpaceSaving.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Reservatorio.java"
+role = "example"
+lang = "java"
+command = "java Reservatorio.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incidente-repasse.txt"
+role = "incident"
+lang = "text"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "Mesclar.java"
+role = "example"
+lang = "java"
+command = "java Mesclar.java"
+
+[[chapters.files]]
+name = "incidente-validar.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "producao.md"
+role = "idea"
+lang = "md"

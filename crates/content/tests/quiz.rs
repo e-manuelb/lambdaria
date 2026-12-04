@@ -305,6 +305,89 @@ fn chapter_over_550_words_with_questions() {
     assert!(error.path.ends_with("en.md"));
 }
 
+/// Makes chapter 1 of `RTT` (EN) too long, as in the test above, and
+/// returns the word count the cross check reports for it.
+fn too_long_chapter(trees: &Trees) -> usize {
+    let long_why = format!("why = \"{}\"", "word ".repeat(540).trim_end());
+    edit(
+        &trees.quiz.join(RTT).join("en.toml"),
+        "why = \"The round trip covers both directions, from send to reply.\"",
+        &long_why,
+    );
+    let report = cross::run(&trees.content, &trees.quiz);
+    assert_eq!(report.errors.len(), 1, "{:#?}", report.errors);
+    match &report.errors[0].kind {
+        ErrorKind::TooLong { words, .. } => *words,
+        other => panic!("expected TooLong, got {other:?}"),
+    }
+}
+
+/// Writes `checks/length-baseline.toml` with one entry for `RTT` (EN).
+fn write_length_baseline(trees: &Trees, chapter: u8, words: usize) {
+    let dir = trees.quiz.join("checks");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(
+        dir.join("length-baseline.toml"),
+        format!(
+            "[[chapters]]\nmaster = \"{RTT}\"\nlang = \"en\"\nchapter = {chapter}\nwords = {words}\nreason = \"Synthetic: over the limit in the source.\"\n"
+        ),
+    )
+    .unwrap();
+}
+
+#[test]
+fn length_baseline_suppresses_known_findings() {
+    let trees = fresh_trees("length_baseline_suppresses_known_findings");
+    let words = too_long_chapter(&trees);
+
+    write_length_baseline(&trees, 1, words);
+    let report = cross::run(&trees.content, &trees.quiz);
+    assert!(report.is_ok(), "{:#?}", report.errors);
+}
+
+#[test]
+fn length_baseline_lets_new_findings_fail() {
+    let trees = fresh_trees("length_baseline_lets_new_findings_fail");
+    let words = too_long_chapter(&trees);
+
+    // The chapter grew past the recorded count: the finding is new again,
+    // and the entry that no longer matches is stale.
+    write_length_baseline(&trees, 1, words - 1);
+    let report = cross::run(&trees.content, &trees.quiz);
+    assert_eq!(report.errors.len(), 2, "{:#?}", report.errors);
+    assert!(matches!(report.errors[0].kind, ErrorKind::TooLong { .. }));
+    assert!(
+        report.errors[1]
+            .to_string()
+            .contains("stale length baseline entry")
+    );
+}
+
+#[test]
+fn stale_length_baseline_entry_fails() {
+    // The good fixtures have no finding, so any entry is stale.
+    let trees = fresh_trees("stale_length_baseline_entry_fails");
+    write_length_baseline(&trees, 1, 600);
+    let report = cross::run(&trees.content, &trees.quiz);
+    assert_eq!(report.errors.len(), 1, "{:#?}", report.errors);
+    assert!(
+        report.errors[0]
+            .path
+            .ends_with("checks/length-baseline.toml")
+    );
+}
+
+#[test]
+fn length_baseline_entry_needs_a_reason() {
+    let trees = fresh_trees("length_baseline_entry_needs_a_reason");
+    write_length_baseline(&trees, 1, 600);
+    let path = trees.quiz.join("checks/length-baseline.toml");
+    edit(&path, "Synthetic: over the limit in the source.", " ");
+    let report = cross::run(&trees.content, &trees.quiz);
+    assert_eq!(report.errors.len(), 1, "{:#?}", report.errors);
+    assert!(report.errors[0].to_string().contains("has no reason"));
+}
+
 #[test]
 fn pair_is_seeded() {
     let quiz = load_quiz(&good_trees().quiz);

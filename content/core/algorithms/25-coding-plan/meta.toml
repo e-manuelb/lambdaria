@@ -1,0 +1,89 @@
+id = "coding-plan"
+atlas_id = "coding-plano"
+order = 25
+atlas_page = "modulos/coding/plano-pratica.html"
+techniques = ["review-at-3-and-10", "time-limit-then-help", "due-before-new"]
+
+[npc_look]
+skin = "#dcb08a"
+hair = "#d8d4cc"
+shirt = "#f1ead8"
+pants = "#8e2a24"
+bun = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-caderno.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Plano.java"
+role = "example"
+lang = "java"
+command = "java Plano.java"
+
+[[chapters.files]]
+name = "incidente-semana.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-gravacao.txt"
+role = "incident"
+lang = "text"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "rodada-dupla.txt"
+role = "incident"
+lang = "text"
+slot = "c5-incident-1"

@@ -1,0 +1,96 @@
+id = "http-caching"
+atlas_id = "cache-http"
+order = 2
+atlas_page = "modulos/cache/cache-http.html"
+techniques = ["private-or-no-store", "version-etag", "vary-header"]
+
+[npc_look]
+skin = "#f0cfae"
+hair = "#b8562e"
+shirt = "#3a5f78"
+pants = "#252a33"
+glasses = true
+glasses_color = "#2a2420"
+hair_style = "long"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Revalida.java"
+role = "example"
+lang = "java"
+command = "java Revalida.java"
+
+[[chapters.files]]
+name = "incidente-catalogo.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Politicas.java"
+role = "example"
+lang = "java"
+command = "java -cp \"libs/*\" Politicas.java"
+deps = ["org.springframework:spring-web:6.2.12", "org.springframework:spring-core:6.2.12", "org.springframework:spring-jcl:6.2.12"]
+
+[[chapters.files]]
+name = "incidente-cdn.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente-security.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+extra = true
+
+[[chapters.files]]
+name = "incidente-vary.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "cdn.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-gzip.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-2"

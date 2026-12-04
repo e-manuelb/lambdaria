@@ -1,0 +1,400 @@
++++
+title = "Project: the charges service"
+npc = "Margot Lefèvre"
+hello = [
+  "Welcome to the project floors. Up here we build, not just read.",
+  "Your first deep-dive question will be about retries. Let's earn that answer.",
+]
+after = "One commit per criterion, diary up to date. Next floor: events."
+
+[techniques.canonical-body-hash]
+name = "Canonical body hash"
+desc = "Store a SHA-256 of the body with sorted fields next to the key; same key with another body gets 422."
+
+[techniques.count-rows-not-409s]
+name = "Count rows, not 409s"
+desc = "Don't assert counts that depend on timing: 409 or replay depends on when each request arrives. Assert the row count."
+
+[techniques.build-diary]
+name = "Keep a build diary"
+desc = "Write in docs/diario.md what broke, how long it took and every measurement; the interview story comes from it."
++++
+
+# One intent, one charge
+
+- The client sends one Idempotency-Key per user intent; the server stores status, response and a body hash next to it.
+- Same key: done gives replay, in progress gives 409, different body gives 422, missing key gives 400.
+- Keys are scoped per client and expire after about a day.
+
+## ideia.md
+
+```md
+# One intent, one charge
+Like the reference number at a notary's office: same number, same receipt.
+The **API** (Application Programming Interface) client sends a **UUID** (Universally Unique Identifier) per user intent, in the `Idempotency-Key` header of the **HTTP** (Hypertext Transfer Protocol) request. It is an **IETF** (Internet Engineering Task Force) draft, not a standard yet.
+Next to the key I store the state, status and response, and the **SHA**-256 (Secure Hash Algorithm) of the body as **JSON** (JavaScript Object Notation) with sorted fields.
+Same key, four possible answers: see the table.
+Keys are per client and expire after about 24 h; a job deletes them.
+```
+
+```notes
+4 = "Fields in order and no spaces. String.hashCode() has 32 bits and collides."
+6 = "Two clients can generate the same key by chance. The expiry limits the table size."
+```
+
+```panel
+kind = "table"
+title = "Same key, which answer?"
+caption = "Errors go out as application/problem+json, **RFC** (Request for Comments) 9457."
+header = ["Situation", "Status"]
+rows = [
+  ["No key", "400"],
+  ["Done, same body: replay", "201, same id"],
+  ["First still in progress", "409"],
+  ["Different body", "422"],
+]
+```
+
+## incidente-boleto.log
+
+{{quiz:c1-incident-1}}
+
+## Charges.java
+
+```java
+import java.security.MessageDigest;
+import java.util.*;
+
+public class Charges {
+    record Key(String hash, String resp) {}
+    static Map<String, Key> keys = new HashMap<>();
+    static int rows = 0;
+
+    // SHA-256 of the body with sorted fields
+    static String hash(Map<?, ?> b) throws Exception {
+        var md = MessageDigest.getInstance("SHA-256");
+        String canon = new TreeMap<>(b).toString();
+        return HexFormat.of().formatHex(
+            md.digest(canon.getBytes()));
+    }
+
+    // phase 1: short commit, key IN_PROGRESS
+    static String phase1(Map<?, ?> b) throws Exception {
+        String h = hash(b);
+        Key old = keys.putIfAbsent("k1", new Key(h, null));
+        if (old == null) return "owner";
+        if (!old.hash().equals(h)) return "422";
+        if (old.resp() == null) return "409";
+        return "replay " + old.resp();
+    }
+
+    // phase 2: charge + outbox + key DONE, one commit
+    static String phase2() {
+        String r = "201 id=" + (++rows);
+        keys.put("k1", new Key(keys.get("k1").hash(), r));
+        return r;
+    }
+
+    public static void main(String[] a) throws Exception {
+        var body = Map.of("debtor", "d-42", "cents", 159);
+        var swap = Map.of("cents", 159, "debtor", "d-42");
+        var other = Map.of("debtor", "d-42", "cents", 999);
+        System.out.println("first:  " + phase1(body));
+        System.out.println("click2: " + phase1(body));
+        System.out.println("commit: " + phase2());
+        System.out.println("retry:  " + phase1(swap));
+        System.out.println("other:  " + phase1(other));
+        System.out.println("charges in DB: " + rows);
+    }
+}
+```
+
+```output
+first:  owner
+click2: 409
+commit: 201 id=1
+retry:  replay 201 id=1
+other:  422
+charges in DB: 1
+```
+
+```notes
+20 = "Here the map plays the role of the database unique key. In chapter 2 this becomes INSERT ... ON CONFLICT."
+28 = "Why two phases is chapter 3."
+35 = "Money as cents in a long: double cannot hold 0.10 exactly. BigDecimal works too, never built from a double."
+36 = "Fields in another order, same hash: replay, not 422."
+```
+
+# The database breaks the tie
+
+- Check-then-insert has a race window; the unique key and INSERT ... ON CONFLICT DO NOTHING close it.
+- One affected row means I own the key; zero means I read it and answer 409, 422 or replay.
+- synchronized or an in-memory map only protect one JVM, not three replicas.
+
+## ideia.md
+
+```md
+# The database breaks the tie
+Between the **SQL** (Structured Query Language) SELECT and the INSERT there is a window: two requests pass together. Sequential tests pass; a double click fails.
+The primary key is (client_id, key). `INSERT ... ON CONFLICT DO NOTHING` reports the affected rows.
+1 row: I own the key and process. 0 rows: I read the existing row and answer 409, 422 or replay.
+Saving the key only after processing duplicates too: both process, and the second only fails at the end.
+A lock or map in the app protects one **JVM** (Java Virtual Machine); only the database sees every replica.
+```
+
+```notes
+3 = "In Spring, JdbcClient.sql(...).update() returns the affected rows: 1 or 0."
+```
+
+```panel
+kind = "flow"
+title = "Two requests, same millisecond"
+steps = [
+  "A: INSERT key → 1 row",
+  "B: INSERT key → 0 rows",
+  ["B: SELECT key", "IN_PROGRESS → 409"],
+  "A: processes and finishes",
+]
+```
+
+## armadilha.java
+
+{{quiz:c2-trap-1}}
+
+## incidente-replicas.log
+
+{{quiz:c2-incident-1}}
+
+# Two phases and the stuck key
+
+- One transaction prevents duplicates, but the second insert blocks on the unique index and holds a pooled connection.
+- Phase 1 commits the key as in progress; phase 2 writes charge, outbox and done in one commit; the provider call goes between.
+- A stuck key is released in finally, or reclaimed by an update that only one request can win.
+
+## ideia.md
+
+```md
+# Two phases, one stuck key
+One transaction does not duplicate, but the second insert waits on the unique index: no fast 409, and a pooled connection stays held.
+Phase 1: insert the key IN_PROGRESS and COMMIT. Whoever arrives next sees it at once: 409.
+Phase 2: charge + outbox + key DONE in one COMMIT, so a charge never exists with its key in progress. The **PSP** (Payment Service Provider) call goes between, outside any transaction.
+The price is a stuck key. Exception: release it in `finally`. Dead process: reclaim with an UPDATE that only one request wins.
+```
+
+```notes
+5 = "Reclaiming renews updated_at; the \"stuck N seconds\" test reads that field, so a second reclaimer no longer matches."
+```
+
+```panel
+kind = "flow"
+title = "Where the provider call fits"
+steps = [
+  "Phase 1: INSERT key IN_PROGRESS → COMMIT",
+  ["call PSP", "no transaction open"],
+  "Phase 2: charge + outbox + key DONE → COMMIT",
+]
+```
+
+## incidente-pool.log
+
+{{quiz:c3-incident-1}}
+
+## DuasFases.java
+
+```java
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
+
+public class DuasFases {
+    record Row(boolean done) {}
+    static Map<String, Row> keys =
+        new ConcurrentHashMap<>();
+    static AtomicInteger charges =
+        new AtomicInteger();
+
+    static int create(String key, boolean fail)
+            throws Exception {
+        var mine = new Row(false);
+        var old = keys.putIfAbsent(key, mine);
+        if (old != null) return old.done() ? 201 : 409;
+        try {
+            Thread.sleep(50); // PSP call, no transaction
+            if (fail) throw new IllegalStateException();
+            charges.incrementAndGet();
+            keys.put(key, new Row(true));
+            return 201;
+        } catch (IllegalStateException e) {
+            return 503;
+        } finally {
+            keys.remove(key, mine);
+        }
+    }
+
+    public static void main(String[] a) throws Exception {
+        try (var ex = Executors
+                .newVirtualThreadPerTaskExecutor()) {
+            var fs = new ArrayList<Future<Integer>>();
+            for (int i = 0; i < 20; i++)
+                fs.add(ex.submit(
+                    () -> create("k1", false)));
+            var by = new TreeMap<Integer, Integer>();
+            for (var f : fs)
+                by.merge(f.get(), 1, Integer::sum);
+            System.out.println(by);
+        }
+        System.out.println("charges: " + charges);
+        System.out.println("phase 2 fails: "
+            + create("k2", true));
+        System.out.println("retry, same key: "
+            + create("k2", false));
+        System.out.println("charges: " + charges);
+    }
+}
+```
+
+```output
+{201=1, 409=19}
+charges: 1
+phase 2 fails: 503
+retry, same key: 201
+charges: 2
+```
+
+```notes
+15 = "Phase 1: a short transaction, already committed."
+26 = "Removes only if the row is still mine. Without it, the client gets 409 forever."
+```
+
+# Prove it against real PostgreSQL
+
+- I test against PostgreSQL in Testcontainers because ON CONFLICT and locking are database behavior; H2 can pass while production fails.
+- Twenty tasks with one key, released by a latch; I assert one row, not how many 409s.
+- I watched the test fail against the naive check-then-insert before trusting it.
+
+## ideia.md
+
+```md
+# Prove it against the real database
+I test with PostgreSQL in Testcontainers, not H2: ON CONFLICT, unique keys under concurrency and the migrations are PostgreSQL behavior.
+`@ServiceConnection` wires the container to the DataSource with one annotation.
+The test: 20 virtual threads, one key, released by a latch; then count the rows with JdbcClient.
+I assert the invariant (one row, one charge id), not how many 409s: that depends on timing.
+Then I make the test fail on the naive version. A test I never saw fail proves nothing.
+What broke, with the numbers, goes in docs/diario.md: that is the interview story.
+```
+
+```notes
+3 = "The container URL, user and password become the DataSource. The container is reused across classes."
+5 = "Whoever arrives after the first finished gets a replay, not 409."
+```
+
+```panel
+kind = "list"
+title = "Interleaving varies, the invariant does not"
+items = [
+  "Can assert: 1 row, 1 charge id.",
+  "Cannot assert: the exact number of 409s.",
+]
+```
+
+## VerFalhar.java
+
+```java
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
+
+public class VerFalhar {
+    static int run(Consumer<AtomicInteger> op)
+            throws Exception {
+        var rows = new AtomicInteger();
+        var go = new CountDownLatch(1);
+        try (var ex = Executors
+                .newVirtualThreadPerTaskExecutor()) {
+            for (int i = 0; i < 20; i++)
+                ex.submit(() -> {
+                    go.await(); // all leave together
+                    op.accept(rows);
+                    return null;
+                });
+            go.countDown();
+        }
+        return rows.get();
+    }
+
+    public static void main(String[] a) throws Exception {
+        var m1 = new ConcurrentHashMap<String, Boolean>();
+        int n = run(rows -> {
+            if (!m1.containsKey("k")) { // check...
+                pause(); // the race window
+                m1.put("k", true); // ...then insert
+                rows.incrementAndGet();
+            }
+        });
+        System.out.println(n > 1
+            ? "naive: duplicates found"
+            : "naive: no duplicate");
+
+        var m2 = new ConcurrentHashMap<String, Boolean>();
+        int r = run(rows -> {
+            if (m2.putIfAbsent("k", true) == null)
+                rows.incrementAndGet();
+        });
+        System.out.println("atomic: rows=" + r);
+    }
+
+    static void pause() {
+        try { Thread.sleep(20); }
+        catch (InterruptedException e) { }
+    }
+}
+```
+
+```output
+naive: duplicates found
+atomic: rows=1
+```
+
+```notes
+15 = "All wait here and leave together. Without it, the first finish before the last start."
+27 = "This is the existsByKey + save from chapter 2."
+```
+
+## incidente-ci.log
+
+{{quiz:c4-incident-1}}
+
+# Deeper: Spring Boot 4 and what the interviewer digs
+
+- Boot 4 split auto-configuration into modules: without spring-boot-starter-flyway, the library is on the classpath but nothing runs it.
+- Flyway owns the schema; Hibernate only validates.
+- I answer what changed in Boot 4 with the thing that bit me, not a list.
+
+## incidente-flyway.log
+
+{{quiz:c5-incident-1}}
+
+## ideia.md
+
+```md
+# What changed in Boot 4, with one story
+Auto-configuration is modular now: one module and one starter per technology.
+Flyway needs `spring-boot-starter-flyway`, plus `flyway-database-postgresql`. `flyway-core` alone is just a jar.
+Underneath: Spring Framework 7, Jakarta EE 11, Jackson 3. New: `RestTestClient`, `@Retryable` and `@ConcurrencyLimit` in the core.
+Flyway owns the schema; Hibernate only validates (`ddl-auto: validate`).
+`problemdetails.enabled=true` changes only the errors **MVC** (Model-View-Controller) handles itself; `@RestControllerAdvice` keeps the domain exceptions.
+In an interview, answer with the thing that bit you, not a list.
+```
+
+```panel
+kind = "table"
+title = "Boot 3 → Boot 4"
+header = ["Boot 3", "Boot 4"]
+rows = [
+  ["flyway-core", "spring-boot-starter-flyway"],
+  ["TestRestTemplate / WebTestClient", "RestTestClient"],
+  ["Resilience4j for simple retry", "@Retryable in the core"],
+]
+```

@@ -1,0 +1,414 @@
++++
+title = "Git por dentro"
+npc = "Dona Quilha"
+hello = [
+  "Todo casco que sai daqui leva um número gravado a fogo.",
+  "Mudou um rebite, muda o número. E o número do casco anterior entra na conta.",
+]
+after = "Etiqueta se mexe à vontade. Casco gravado, ninguém regrava."
+
+[techniques.force-with-lease]
+name = "Force-with-lease, nunca force"
+desc = "Se precisar forçar um push, use --force-with-lease: ele recusa se o remoto tem commits que você não viu."
+
+[techniques.revert-on-main]
+name = "Revert no que é público"
+desc = "Para desfazer um commit que já está em main, git revert cria o commit inverso; reset fica para o que ninguém baixou."
+
+[techniques.reflog-rescue]
+name = "Resgate pelo reflog"
+desc = "Commit \"perdido\" com reset --hard ou branch -D continua no repositório e volta pelo reflog do HEAD, até a coleta de lixo."
++++
+
+# Fotos com nome de hash
+
+- Commit é uma foto do projeto inteiro: tree, pai, autor e mensagem. O diff é calculado na hora.
+- O nome de todo objeto é o SHA-1 do conteúdo: conteúdo igual, mesmo blob; um byte a mais, outro nome.
+- O hash do pai entra no commit. Mudar um commit antigo muda todos os seguintes: reescrever é criar commits novos.
+- Cada clone tem o banco inteiro, então commit, log e diff funcionam sem rede.
+
+## ideia.md
+
+```md
+# Um commit é uma foto com nome de hash
+- **Blob**: o conteúdo de um arquivo, sem nome.
+- **Tree**: uma pasta, com nomes apontando para blobs ou trees.
+- **Commit**: a tree da raiz + o pai + autor, data e mensagem.
+- O nome de cada objeto é o **SHA-1** (Secure Hash Algorithm 1, Algoritmo de Hash Seguro 1) do próprio conteúdo.
+- Cada **clone** tem o banco inteiro: commit, log e diff funcionam sem rede.
+```
+
+```notes
+6 = "O GitHub é só o clone que o time tratou como oficial. Por isso o reflog é local e um segredo enviado já vazou."
+```
+
+```panel
+kind = "table"
+title = "Os três objetos do exemplo a seguir"
+caption = "`git hash-object README.md` dá o mesmo `6306f476`."
+header = ["Objeto", "Guarda", "Hash real"]
+rows = [
+  ["blob", "`Cobrança via Pix`", "`6306f476`"],
+  ["tree", "`README.md` aponta para o blob", "`b5c4609b`"],
+  ["commit", "tree + autor + mensagem", "`ff58d21c`"],
+]
+```
+
+## ObjetosDoGit.java
+
+```java
+import java.io.ByteArrayOutputStream;
+import java.security.MessageDigest;
+import java.util.HexFormat;
+
+public class ObjetosDoGit {
+    // nome = SHA-1 de "tipo tamanho\0conteudo"
+    static byte[] sha1(String tipo, byte[] c)
+            throws Exception {
+        var b = new ByteArrayOutputStream();
+        b.write((tipo + " " + c.length + "\0")
+            .getBytes());
+        b.write(c);
+        return MessageDigest.getInstance("SHA-1")
+            .digest(b.toByteArray());
+    }
+
+    static String hex(byte[] b) {
+        return HexFormat.of().formatHex(b);
+    }
+
+    static String commit(String tree, String pai,
+            String msg) throws Exception {
+        var quem = "Ana Souza <ana@exemplo.com.br>"
+            + " 1700000000 -0300";
+        var t = "tree " + tree + "\n"
+            + (pai == null ? ""
+                : "parent " + pai + "\n")
+            + "author " + quem + "\n"
+            + "committer " + quem + "\n"
+            + "\n" + msg + "\n";
+        return hex(sha1("commit", t.getBytes()));
+    }
+
+    public static void main(String[] a)
+            throws Exception {
+        var blob = sha1("blob",
+            "Cobrança via Pix\n".getBytes());
+        var t = new ByteArrayOutputStream();
+        t.write("100644 README.md\0".getBytes());
+        t.write(blob); // hash em binário, não hex
+        var tree = hex(sha1("tree", t.toByteArray()));
+        var raiz = commit(tree, null, "Primeiro commit");
+        System.out.println("blob   " + hex(blob));
+        System.out.println("tree   " + tree);
+        System.out.println("commit " + raiz);
+
+        var outra = commit(tree, null, "Primeiro!");
+        var c = commit(tree, raiz, "C");
+        var c2 = commit(tree, outra, "C");
+        System.out.println("C  " + c);
+        System.out.println("C' " + c2);
+        System.out.println("C igual a C'? "
+            + c.equals(c2));
+    }
+}
+```
+
+```output
+blob   6306f476d441c232a5a9866b76b1da96a1f58abc
+tree   b5c4609b6569dc672b0099d5a1ce7da18ccfa160
+commit ff58d21c913bf6fc4bb6b80bb0a56fe08aa8dc67
+C  5ff9f5ac00f2f15182da1e22a46479476a1e3658
+C' cdf1c44480c2bf0fdb9a2d0c73c4e5ccd96817b2
+C igual a C'? false
+```
+
+```notes
+6 = "É isso que `git hash-object` calcula: o tipo, o tamanho, um byte zero e o conteúdo."
+27 = "Aqui nasce a cascata: o hash do pai é texto dentro do commit. Pai novo, hash novo."
+40 = "Na tree o hash entra em binário, 20 bytes, não em hexadecimal."
+52 = "Mesma tree, mesma mensagem, pais diferentes: commits diferentes. É o que o rebase faz."
+```
+
+```panel
+kind = "list"
+title = "Confira no terminal"
+caption = "Com o mesmo autor e data, o Git 2.49 dá exatamente estes hashes."
+items = [
+  "`git hash-object README.md` (o blob)",
+  "`git write-tree` (a tree)",
+  "`git cat-file -p HEAD` (o texto do commit)",
+]
+```
+
+# Etiquetas, merge e rebase
+
+- Branch é só uma etiqueta: um arquivo com o hash de um commit. O HEAD diz em qual estou.
+- Merge cria um commit com dois pais. Se a main não andou, é fast-forward: só a etiqueta avança.
+- Rebase copia meus commits sobre outra base: C vira C', hash novo.
+- Rebase só no que ninguém baixou. Se for forçar, --force-with-lease.
+
+## ideia.md
+
+```md
+# Branch é etiqueta; rebase é cópia
+- **Branch**: um arquivo de 41 bytes em `.git/refs/heads` com o hash de um commit.
+- **HEAD** diz onde estou: `ref: refs/heads/feature/pix`. Commit novo move essa etiqueta.
+- **Merge**: commit com dois pais. Se a main não andou, é **fast-forward**: só a etiqueta avança.
+- **Rebase**: reaplica meus commits sobre outra base. Pai novo, hash novo.
+- `push --force` troca a etiqueta do remoto pela sua sem olhar o que há lá. `--force-with-lease` recusa se o remoto tem commits que você não viu.
+```
+
+```panel
+kind = "table"
+title = "O que cada comando muda no .git"
+caption = "Hashes reais, em Git 2.49. Os commits nunca são editados: só as etiquetas mudam."
+header = ["Comando", "O que muda"]
+rows = [
+  ["`git switch main`", "só o `.git/HEAD`"],
+  ["`git merge feature/pix`", "main passa a `eb7ee7c`, commit de dois pais"],
+  ["`git rebase main`", "feature/pix passa a `46cbb77`; os C e D originais só no reflog"],
+  ["`git merge --ff-only feature/pix`", "main passa a `46cbb77`, sem commit novo"],
+]
+```
+
+## historico.sh
+
+```bash
+# A, B na main; C, D em feature/pix; E na main
+git merge feature/pix
+git log --graph --oneline --all
+# estratégia 2, a partir do mesmo ponto
+git switch feature/pix
+git rebase main
+git switch main
+git merge --ff-only feature/pix
+git log --graph --oneline
+```
+
+```output
+*   eb7ee7c Merge branch 'feature/pix'
+|\
+| * e520e41 D: webhook Pix
+| * 68648b4 C: gera QR Pix
+* | 513bda4 E: corrige boleto
+|/
+* e266add B: valida CPF
+* eaa3ea0 A: cria cobranca
+
+* 46cbb77 D: webhook Pix
+* 11aeb64 C: gera QR Pix
+* 513bda4 E: corrige boleto
+* e266add B: valida CPF
+* eaa3ea0 A: cria cobranca
+```
+
+```notes
+6 = "O C, 68648b4, virou 11aeb64: mesmo diff, pai novo, hash novo. Os originais ficam só no reflog."
+8 = "Nenhum commit novo: main só avança a etiqueta até o 46cbb77."
+```
+
+## incidente-pull.log
+
+{{quiz:c2-incident-1}}
+
+## armadilha.sh
+
+{{quiz:c2-trap-1}}
+
+# Desfazer sem quebrar o time
+
+- No que o time já baixou, desfaço com git revert: um commit novo, o push normal passa. Reset é para commits só meus.
+- Revert de merge pede -m 1. Para trazer a branch de novo, primeiro reverto o revert.
+- Commit "apagado" só perdeu a etiqueta: o reflog acha o hash, até o gc podar.
+- Segredo enviado já vazou: primeiro revogo e troco, depois limpo o histórico.
+
+## ideia.md
+
+```md
+# Público: commit novo. Local: mover a etiqueta
+- **revert**: commit com a mudança inversa. O histórico só cresce.
+- **reset**: move a etiqueta para trás. Só para commits que só eu tenho.
+- Revert de merge: `-m 1`, o pai 1 é a main. Os commits da branch seguem no histórico: reverta o revert antes de mergear de novo.
+- O **reflog** é o diário do HEAD. Até o **gc** (garbage collection, coleta de lixo) podar, o commit "apagado" está lá.
+```
+
+```notes
+5 = "Entradas vivem 90 dias por padrão, 30 para commits que nenhuma branch alcança. Não vai para o remoto."
+```
+
+```panel
+kind = "table"
+title = "Situação e comando"
+header = ["Situação", "Comando"]
+rows = [
+  ["commit ruim na main baixada", "`git revert <hash>`"],
+  ["meus 2 últimos commits locais", "`git reset HEAD~2`"],
+  ["merge ruim na main", "`git revert -m 1 <merge>`"],
+  ["perdi commit com reset --hard", "`git reflog` + `git branch resgate <hash>`"],
+]
+```
+
+## resgate.sh
+
+```bash
+# main tem A, B, C e D (D: webhook Pix)
+git reset --hard HEAD~1
+git log --oneline
+git reflog
+git branch resgate 80b419b
+git log --oneline resgate
+```
+
+```output
+HEAD is now at a0a6add C: gera QR Pix
+a0a6add C: gera QR Pix
+58b5d4d B: valida CPF
+cff7e29 A: cria cobranca
+a0a6add HEAD@{0}: reset: moving to HEAD~1
+80b419b HEAD@{1}: commit: D: webhook Pix
+a0a6add HEAD@{2}: commit: C: gera QR Pix
+58b5d4d HEAD@{3}: commit: B: valida CPF
+cff7e29 HEAD@{4}: commit (initial): A: cria cobranca
+80b419b D: webhook Pix
+a0a6add C: gera QR Pix
+58b5d4d B: valida CPF
+cff7e29 A: cria cobranca
+```
+
+```notes
+4 = "O objeto nunca saiu do banco: só a etiqueta andou. O reflog guarda o hash de antes."
+```
+
+## incidente-chave.txt
+
+{{quiz:c3-incident-1}}
+
+# Integrar cedo, em pedaços pequenos
+
+- Para deploy contínuo, trunk-based: branch de horas, PR pequeno, merge na main todo dia, feature flag para o que não está pronto.
+- Branch longa acumula conflito. Integrar cedo deixa conflito e bug pequenos.
+- O Git só vê conflito de texto, não de significado. Quem pega o resto é a CI obrigatória.
+
+## ideia.md
+
+```md
+# Integre cedo, em pedaços pequenos
+- **Trunk-based**: branch de horas ou poucos dias, PR pequeno, merge na main todo dia. Uma **feature flag** esconde o que não está pronto.
+- Branch longa vira PR que ninguém revisa de verdade.
+- **GitFlow** só se paga com várias versões no ar ao mesmo tempo.
+- A **branch protegida** exige check verde e aprovação: a **CI** (Continuous Integration, Integração Contínua) pega o que o Git não vê.
+```
+
+```panel
+kind = "table"
+title = "Fluxo e quando usar"
+header = ["Fluxo", "Quando usar"]
+rows = [
+  ["Trunk-based", "serviço web com deploy contínuo: o padrão de backend"],
+  ["GitHub Flow", "trunk-based com PR obrigatório; times pequenos e médios"],
+  ["GitFlow", "várias versões em uso: app instalado, biblioteca"],
+]
+```
+
+## incidente-flyway.log
+
+{{quiz:c4-incident-1}}
+
+# Mais fundo: o que o entrevistador cava
+
+- O merge é de três vias: compara a base com cada lado. Mudança de um lado só entra sozinha; diferente nos dois é conflito.
+- Merge, squash e rebase deixam a main diferente. Depois do squash, o colega usa git rebase --onto.
+- Bisect acha o commit que quebrou em log2(N) passos; cherry-pick -x leva a correção à release.
+
+## TresVias.java
+
+```java
+public class TresVias {
+    static String[] chave =
+        {"port", "pool", "log", "retry", "timeout"};
+    static String[] base =
+        {"8080", "10", "INFO", "3", "3s"};
+    static String[] nos =
+        {"8080", "20", "INFO", "5", "5s"};
+    static String[] eles =
+        {"8080", "10", "DEBUG", "5", "8s"};
+
+    static String mescla(String b, String n,
+            String e) {
+        if (n.equals(e))
+            return n + (n.equals(b)
+                ? " (ninguém mexeu)"
+                : " (os dois, igual)");
+        if (n.equals(b)) return e + " (só eles)";
+        if (e.equals(b)) return n + " (só nós)";
+        return "CONFLITO";
+    }
+
+    public static void main(String[] a) {
+        for (int i = 0; i < chave.length; i++)
+            System.out.println(chave[i] + "="
+                + mescla(base[i], nos[i], eles[i]));
+    }
+}
+```
+
+```output
+port=8080 (ninguém mexeu)
+pool=20 (só nós)
+log=DEBUG (só eles)
+retry=5 (os dois, igual)
+timeout=CONFLITO
+```
+
+```notes
+17 = "Sem a base, não dá para saber quem mudou: só a comparação com ela separa \"só nós\" de \"só eles\"."
+```
+
+```panel
+kind = "text"
+title = "Por que um lado só nunca conflita"
+lines = [
+  "Se só um lado difere da base, o outro não mexeu: o Git aceita a mudança sem perguntar. Só conflita quando os dois diferem da base e entre si. A estratégia padrão desde o Git 2.34 é a `ort`.",
+]
+```
+
+## incidente-squash.log
+
+{{quiz:c5-incident-1}}
+
+## bisect.sh
+
+```bash
+git bisect start
+git bisect bad HEAD
+git bisect good v2.3.0
+git bisect run ./test.sh
+git bisect reset
+```
+
+```output
+Bisecting: 5 revisions left to test after this (roughly 3 steps)
+running './test.sh'
+Bisecting: 2 revisions left to test after this (roughly 2 steps)
+running './test.sh'
+Bisecting: 0 revisions left to test after this (roughly 1 step)
+running './test.sh'
+Bisecting: 0 revisions left to test after this (roughly 0 steps)
+running './test.sh'
+2399821dbd431a2620004fa9c4b923656ce118a3 is the first bad commit
+bisect found first bad commit
+```
+
+```notes
+1 = "Busca binária no histórico: o Git testa o meio e metade dos candidatos cai a cada passo. São cerca de log₂(N) passos."
+4 = "0 é bom, 1 a 127 é ruim e 125 pula um commit que nem compila."
+```
+
+```panel
+kind = "text"
+title = "Levar uma correção para outra branch"
+lines = [
+  "`git cherry-pick <hash>` aplica a mesma mudança como commit novo, com outro pai e outro hash. O `-x` acrescenta \"cherry picked from commit ...\" e deixa o backport rastreável.",
+]
+```

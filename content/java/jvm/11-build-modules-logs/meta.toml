@@ -1,0 +1,130 @@
+id = "build-modules-logs"
+atlas_id = "build-modulos-logs"
+order = 11
+atlas_page = "modulos/java/build-modulos-logs.html"
+techniques = ["version-mediation", "parameterized-log", "mdc-across-threads"]
+topic = "testing-tooling"
+
+[npc_look]
+skin = "#b97a52"
+hair = "#6a6a6a"
+shirt = "#6a5a3a"
+pants = "#3a3a3a"
+hat = "#c8553d"
+beard = true
+beard_color = "#6a6a6a"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Mediacao.java"
+role = "example"
+lang = "java"
+command = "java Mediacao.java"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-sdk.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters.files]]
+name = "FixarVersao.java"
+role = "example"
+lang = "java"
+command = "java FixarVersao.java"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ModulosNaPratica.java"
+role = "example"
+lang = "java"
+command = "java ModulosNaPratica.java"
+
+[[chapters.files]]
+name = "incidente-jdk17.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "Parametrizado.java"
+role = "example"
+lang = "java"
+command = "java Parametrizado.java"
+
+[[chapters]]
+index = 5
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-async.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "LogComContexto.java"
+role = "example"
+lang = "java"
+command = "java LogComContexto.java"
+
+[[chapters]]
+index = 6
+extra = true
+
+[[chapters.files]]
+name = "sbom.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ticket-log4shell.txt"
+role = "incident"
+lang = "text"
+slot = "c6-incident-1"
+
+[[chapters.files]]
+name = "incidente-propriedade.log"
+role = "incident"
+lang = "log"
+slot = "c6-incident-2"

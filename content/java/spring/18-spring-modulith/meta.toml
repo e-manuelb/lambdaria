@@ -1,0 +1,104 @@
+id = "spring-modulith"
+atlas_id = "spring-modulith"
+order = 18
+atlas_page = "modulos/spring-operacao/spring-modulith.html"
+techniques = ["front-door-only", "event-between-modules", "publication-registry"]
+topic = "backend"
+
+[npc_look]
+skin = "#e0b48c"
+hair = "#5a2e1a"
+shirt = "#4a8a5a"
+pants = "#3a3028"
+hat = "#c8383a"
+beard = true
+beard_color = "#5a2e1a"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "VerificaModulos.java"
+role = "example"
+lang = "java"
+command = "java VerificaModulos.java"
+
+[[chapters.files]]
+name = "incidente-ci.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incidente-lote.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Registro.java"
+role = "example"
+lang = "java"
+command = "java Registro.java"
+
+[[chapters.files]]
+name = "incidente-deploy.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-teste.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "incidente-kafka.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "adocao.md"
+role = "idea"
+lang = "md"

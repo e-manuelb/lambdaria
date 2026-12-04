@@ -1,0 +1,140 @@
+id = "spring-kafka"
+atlas_id = "spring-kafka"
+order = 15
+atlas_page = "modulos/spring-integracao/spring-kafka.html"
+techniques = ["ack-after-effect", "blocking-retry", "safe-deserializer"]
+topic = "backend"
+
+[npc_look]
+skin = "#e8c4a0"
+hair = "#2a2a2a"
+shirt = "#2a2a2a"
+pants = "#5a4a3a"
+glasses = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Offsets.java"
+role = "example"
+lang = "java"
+command = "java Offsets.java"
+
+[[chapters.files]]
+name = "incidente-rollout.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c1-trap-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Laco.java"
+role = "example"
+lang = "java"
+command = "java Laco.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incidente-threads.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Seek.java"
+role = "example"
+lang = "java"
+command = "java Seek.java"
+
+[[chapters.files]]
+name = "incidente-poison.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Ordem.java"
+role = "example"
+lang = "java"
+command = "java Ordem.java"
+
+[[chapters.files]]
+name = "incidente-status.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c5-trap-1"
+
+[[chapters.files]]
+name = "incidente-review.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters]]
+index = 6
+extra = true
+
+[[chapters.files]]
+name = "incidente-dlt.log"
+role = "incident"
+lang = "log"
+slot = "c6-incident-1"
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"

@@ -1,0 +1,290 @@
++++
+title = "Algoritmos gulosos e NP-completos"
+npc = "Despenseiro Bocarra"
+hello = [
+  "Na ceia da torre eu pego sempre a maior fatia. Sem pensar.",
+  "Às vezes acerto o banquete inteiro. Às vezes não. Descubra quando.",
+]
+after = "Não acredite num guloso sem prova. Um contraexemplo derruba."
+
+[techniques.earliest-finish]
+name = "Termina mais cedo"
+desc = "Para encaixar o máximo de reuniões numa sala, ordene pelo término e pegue a próxima que não conflita."
+
+[techniques.counterexample]
+name = "Contraexemplo pequeno"
+desc = "Um caso pequeno derruba um guloso: moedas 1, 3 e 4 com troco 6 dão 4+1+1, mas 3+3 basta."
+
+[techniques.approximate]
+name = "Aproximar, não perfeito"
+desc = "Em problema NP-completo, use heurística rápida e meça a distância do ótimo, em vez de testar tudo."
++++
+
+# Pegar o melhor agora
+
+- Guloso escolhe, a cada passo, o que parece melhor naquele momento e nunca volta atrás; por isso é rápido.
+- Com as moedas do Real o troco guloso dá o mínimo; com 1, 3 e 4 ele dá 4+1+1 para 6, e 3+3 bastava.
+- Um contraexemplo pequeno derruba um guloso; quando ele erra, a resposta segura é a DP, em O(valor × moedas).
+
+## ideia.md
+
+```md
+# Pegue o melhor agora
+**Guloso**: a cada passo, a escolha que parece melhor agora. Nunca volta atrás.
+É o caixa dando troco: sempre a maior moeda que cabe no que falta.
+Por isso é rápido: uma passada, sem testar combinações.
+Com as moedas do Real, acerta. Com moedas de 1, 3 e 4, erra o troco de 6.
+"Parece certo" não é prova. **Um contraexemplo pequeno derruba um guloso.**
+```
+
+```notes
+2 = "O livro diz: ele escolhe o **ótimo local** (o melhor deste passo) esperando chegar ao **ótimo global** (a melhor resposta de todas)."
+```
+
+```panel
+kind = "table"
+title = "Mesma regra, dois resultados"
+header = ["Moedas", "Troco", "Guloso", "Mínimo"]
+rows = [
+  ["Real", "90", "50+25+10+5", "4 moedas: acertou"],
+  ["1, 3 e 4", "6", "4+1+1", "3+3: errou"],
+]
+```
+
+## Troco.java
+
+```java
+import java.util.*;
+
+public class Troco {
+    static List<Integer> guloso(int v, int[] moedas) {
+        List<Integer> dadas = new ArrayList<>();
+        for (int m : moedas) // da maior p/ a menor
+            while (m <= v) { dadas.add(m); v -= m; }
+        return dadas;
+    }
+
+    // gabarito: menor[v] = menos moedas para v
+    static int minimo(int valor, int[] moedas) {
+        int[] menor = new int[valor + 1];
+        for (int v = 1; v <= valor; v++) {
+            menor[v] = Integer.MAX_VALUE;
+            for (int m : moedas)
+                if (m <= v) menor[v] = Math.min(
+                    menor[v], 1 + menor[v - m]);
+        }
+        return menor[valor];
+    }
+
+    static void testar(int valor, int[] moedas) {
+        System.out.println("troco " + valor
+            + ": guloso " + guloso(valor, moedas)
+            + ", mínimo " + minimo(valor, moedas));
+    }
+
+    public static void main(String[] args) {
+        testar(90, new int[]{100, 50, 25, 10, 5, 1});
+        testar(6, new int[]{4, 3, 1});
+    }
+}
+```
+
+```output
+troco 90: guloso [50, 25, 10, 5], mínimo 4
+troco 6: guloso [4, 1, 1], mínimo 2
+```
+
+```notes
+6 = "As moedas precisam vir da maior para a menor."
+17 = "Isto é **DP** (Dynamic Programming, Programação Dinâmica): cada valor usa respostas menores. O(valor × moedas). Detalhes no próximo mestre."
+31 = "A moeda de 4 parecia ótima e deixou um resto de 2, que só sai com 1+1."
+```
+
+# A regra certa e a prova
+
+- Para encaixar o máximo de reuniões numa sala, ordeno pelo término e pego a próxima que começa quando a sala já está livre: O(n log n), por causa da ordenação.
+- Pelo início ou pela duração, o mesmo guloso erra: a palestra longa das 8h às 13h e a reunião curta que bate com duas aulas são os contraexemplos.
+- Provo com o argumento de troca: numa agenda ótima, troco a 1ª reunião pela que termina mais cedo sem criar conflito, e repito para o resto.
+
+## ideia.md
+
+```md
+# Termina mais cedo
+Problema: o máximo de reuniões numa sala que só comporta uma por vez.
+Regra: ordene pelo **término** e pegue a próxima que começa com a sala livre. Quem termina primeiro libera a sala o quanto antes.
+**Propriedade da escolha gulosa**: a escolha de agora sempre cabe em alguma resposta ótima.
+**Argumento de troca**: X termina primeiro; Y é a 1ª de uma agenda ótima. Troque Y por X.
+A agenda segue sem conflito e do mesmo tamanho. Repita para o que sobra depois de X.
+```
+
+```notes
+5 = "X termina antes ou junto de Y, então não bate com nada que vinha depois de Y."
+```
+
+```panel
+kind = "table"
+title = "Outras regras gulosas"
+header = ["Regra", "Contraexemplo"]
+rows = [
+  ["começa mais cedo", "palestra das 8h às 13h: reserva 1 aula em vez de 4"],
+  ["mais curta", "reunião das 10h30 às 11h30 bate com 2 aulas: reserva 2 em vez de 3"],
+  ["termina mais cedo", "nenhum: sempre ótimo"],
+]
+```
+
+## armadilha.java
+
+{{quiz:c2-trap-1}}
+
+## Agenda.java
+
+```java
+import java.util.*;
+
+public class Agenda {
+    record Aula(String nome, int inicio, int fim) {}
+
+    static int agenda(List<Aula> aulas,
+            Comparator<Aula> regra) {
+        var ordem = new ArrayList<>(aulas);
+        ordem.sort(regra);
+        int livreDesde = 0, n = 0;
+        for (Aula a : ordem)
+            if (a.inicio() >= livreDesde) {
+                n++;
+                livreDesde = a.fim();
+            }
+        return n;
+    }
+
+    static void testar(String nome,
+            List<Aula> aulas) {
+        int fim = agenda(aulas,
+            Comparator.comparingInt(Aula::fim));
+        int ini = agenda(aulas,
+            Comparator.comparingInt(Aula::inicio));
+        int curta = agenda(aulas,
+            Comparator.comparingInt(
+                a -> a.fim() - a.inicio()));
+        System.out.println(nome + ": fim " + fim
+            + ", início " + ini + ", curta " + curta);
+    }
+
+    // minutos desde 0h: 8h = 480, 8h30 = 510
+    public static void main(String[] args) {
+        testar("Armadilha 1", List.of(
+            new Aula("Palestra", 480, 780),
+            new Aula("Química", 510, 570),
+            new Aula("Física", 570, 630),
+            new Aula("História", 630, 690),
+            new Aula("Geografia", 690, 750)));
+        testar("Armadilha 2", List.of(
+            new Aula("Biologia", 480, 660),
+            new Aula("Reunião", 630, 690),
+            new Aula("Filosofia", 660, 840),
+            new Aula("Redação", 840, 900)));
+    }
+}
+```
+
+```output
+Armadilha 1: fim 4, início 1, curta 4
+Armadilha 2: fim 3, início 3, curta 2
+```
+
+```notes
+12 = "Aula que só encosta (uma termina às 10h, a outra começa às 10h) não bate horário."
+21 = "A ordenação domina: O(n log n). O laço depois é O(n)."
+```
+
+```panel
+kind = "text"
+title = "Outro problema"
+lines = [
+  "O **mínimo de salas** para todas as reuniões pede um heap de términos: está na página de pilha monotônica e intervalos.",
+]
+```
+
+# Problemas sem atalho
+
+- Testar todos os grupos custa 2ⁿ e todas as ordens custa n!: 30 itens já dão mais de 1 bilhão de grupos.
+- NP-completo quer dizer que ninguém conhece algoritmo polinomial exato, e um rápido para um daria para todos.
+- Se o problema vira cobertura de conjuntos ou caixeiro-viajante, eu não prometo o ótimo: uso heurística, aproximação com garantia ou solver com limite de tempo, e combino o "bom o bastante" com quem pediu.
+
+## ideia.md
+
+```md
+# Problemas sem atalho
+Todos os grupos: cada item a mais **dobra** a conta, 2ⁿ. Todas as ordens: **n!**.
+**Polinomial** (n, n², n³) roda. **Exponencial** (2ⁿ, n!) explode quando a entrada cresce.
+**NP** (Nondeterministic Polynomial, Polinomial Não Determinístico)**-completo**: ninguém conhece algoritmo polinomial exato. Eles se reescrevem uns nos outros: um rápido daria todos.
+Sinais: "todas as combinações de um conjunto" ou "a melhor ordem de uma sequência".
+Disfarces: menor grupo que cobre tudo = estações de rádio. Rota mais curta por várias paradas = caixeiro-viajante.
+```
+
+```notes
+4 = "NP é a classe cuja resposta se confere rápido. O entrevistador não quer mais teoria que isso."
+6 = "Dijkstra acha o caminho de A até B rápido. Passar por várias paradas já é o caixeiro."
+```
+
+```panel
+kind = "bars"
+title = "Grupos (2ⁿ) contra o guloso (n²)"
+caption = "O guloso cresce como n²: as barras verdes nem aparecem."
+items = [
+  { label = "2ⁿ, n = 10", value = 1024.0, color = "erro", text = "≈ 1 mil" },
+  { label = "2ⁿ, n = 20", value = 1048576.0, color = "erro", text = "≈ 1 milhão" },
+  { label = "2ⁿ, n = 30", value = 1073741824.0, color = "erro", text = "≈ 1 bilhão" },
+  { label = "n², n = 10", value = 100.0, color = "ok", text = "100" },
+  { label = "n², n = 20", value = 400.0, color = "ok", text = "400" },
+  { label = "n², n = 30", value = 900.0, color = "ok", text = "900" },
+]
+```
+
+```panel
+kind = "table"
+title = "As três saídas"
+header = ["Saída", "O que garante"]
+rows = [
+  ["heurística", "nada; costuma ir bem (ex.: vizinho mais próximo)"],
+  ["algoritmo de aproximação", "prova de \"no máximo X vezes pior que o ótimo\""],
+  ["solver exato com limite", "o ótimo em instância pequena, ou o melhor até o tempo máximo"],
+]
+```
+
+## incidente-combinacoes.log
+
+{{quiz:c3-incident-1}}
+
+# Mais fundo: o que o entrevistador cava
+
+- O scheduler do Kubernetes é guloso: escolhe o melhor nó para cada pod naquele instante, e o encaixe ótimo de todos seria empacotamento NP-difícil, por isso o cluster fragmenta.
+- Rotas de 200 paradas são roteamento de veículos, NP-difícil: rota inicial gulosa (vizinho mais próximo), busca local (2-opt) ou solver como o OR-Tools com limite de tempo.
+- Sem o ótimo, meço contra um limite inferior de uma relaxação: 1.050 km contra 1.000 km é no máximo 5% de gap; ao negócio, proponho gap aceitável e orçamento de tempo.
+
+## incidente-pending.log
+
+{{quiz:c4-incident-1}}
+
+## rotas.md
+
+```md
+# 200 entregas por dia
+Vários veículos, capacidade e janelas: **roteamento de veículos**, o caixeiro com mais regras.
+Fase 1: **vizinho mais próximo**, O(n²). O resultado depende da cidade de partida.
+Fase 2: **2-opt**: desfaz dois trechos e religa invertendo o meio. Tira os cruzamentos.
+Em produção: um solver pronto com limite de tempo devolve a melhor rota até ali.
+Medir: **limite inferior** de uma relaxação dá o **gap**. Compare também com o plano manual: distância, janelas cumpridas, horas de motorista.
+```
+
+```notes
+6 = "Relaxação: o mesmo problema com alguma regra afrouxada. É fácil de resolver e nunca pior que o real."
+```
+
+```panel
+kind = "list"
+title = "Guloso que é ótimo"
+items = [
+  "Raro, mas existe: os códigos de Huffman do gzip juntam sempre os dois símbolos menos frequentes, e têm prova.",
+]
+```

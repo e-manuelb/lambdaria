@@ -1,0 +1,115 @@
+id = "consistency-consensus"
+atlas_id = "consistencia-consenso"
+order = 8
+atlas_page = "modulos/distribuidos/consistencia-consenso.html"
+techniques = ["odd-cluster", "fencing-token", "vector-clock"]
+
+[npc_look]
+skin = "#6e4a32"
+hair = "#d0d0d0"
+shirt = "#f8f3e6"
+pants = "#26404a"
+hat = "#e2574a"
+beard = true
+beard_color = "#d0d0d0"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "SessaoReplicas.java"
+role = "example"
+lang = "java"
+command = "java SessaoReplicas.java"
+
+[[chapters.files]]
+name = "incidente-refresh.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "QuorumReplicas.java"
+role = "example"
+lang = "java"
+command = "java QuorumReplicas.java"
+
+[[chapters.files]]
+name = "RelogioVetorial.java"
+role = "example"
+lang = "java"
+command = "java RelogioVetorial.java"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Votacao.java"
+role = "example"
+lang = "java"
+command = "java Votacao.java"
+
+[[chapters.files]]
+name = "incidente-zona.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-cobranca.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "TokenDeCerca.java"
+role = "example"
+lang = "java"
+command = "java TokenDeCerca.java"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "incidente-mandato.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"

@@ -1,0 +1,478 @@
++++
+title = "Desenho de APIs e OpenAPI"
+npc = "Copista Hermengarda"
+hello = [
+  "Cuidado com a tinta, viajante. Este pergaminho é o contrato com os reinos vizinhos.",
+  "Uma vírgula fora do lugar e a carroça deles quebra na estrada.",
+]
+after = "Contrato se escreve antes, se lê com calma e só se muda com aviso."
+
+[techniques.cursor-tiebreaker]
+name = "Cursor com desempate"
+desc = "Pagine \"depois do último visto\" por (criada_em, id), não por offset: nada repete nem some quando a lista muda."
+
+[techniques.tolerant-enum]
+name = "Enum com valor padrão"
+desc = "O cliente mapeia valor de enum desconhecido para um padrão (DESCONHECIDO), e o contrato avisa que a lista cresce."
+
+[techniques.problem-details]
+name = "Erro em Problem Details"
+desc = "Com o status já certo, o corpo de todo erro tem um formato só: application/problem+json com um type estável, que o cliente trata em código sem ler a mensagem."
++++
+
+# Offset ou cursor
+
+- Offset diz "pule N": a lista muda, o cliente repete ou pula itens, e o banco relê o que pulou.
+- Cursor diz "depois do último que vi": (criada_em, id) não repete, não pula e custa o mesmo.
+- Sem salto para a página N: feed e exportação usam cursor; back-office pequeno pode usar offset.
+
+## ideia.md
+
+```md
+# Offset ou cursor
+Toda **API** (Application Programming Interface, Interface de Programação de Aplicações) que lista coisas pagina. A consulta em **SQL** (Structured Query Language, Linguagem de Consulta Estruturada) decide se sai certa.
+- **Offset**: `LIMIT 20 OFFSET 40` diz "pule 40". O banco lê e descarta o que pulou. Entrou item no topo: o cliente relê. Saiu item: ele pula.
+- **Cursor**: `WHERE (criada_em, id) < (:t, :id) ORDER BY criada_em DESC, id DESC LIMIT 20` diz "depois do último que vi".
+- Com índice nessas colunas: não repete, não pula, toda página custa o mesmo. O `id` desempata o mesmo instante.
+- Preço: sem salto para a página N. `Pageable` do Spring Data é offset.
+```
+
+```notes
+4 = "Como no mural de recados: anotar a hora do último recado lido, não quantos li."
+6 = "Cursor opaco: o cliente recebe a chave codificada e só a devolve, sem interpretar."
+```
+
+```panel
+kind = "bars"
+title = "Teste real: PostgreSQL 16, 1 milhão de linhas, offset 500.000"
+caption = "O índice entrega em ordem, mas não sabe onde fica a posição 500.000 sem contar."
+unit = "entradas do índice lidas"
+items = [
+  { label = "Offset", value = 500020.0, color = "erro", text = "500.020 entradas, ~36 ms" },
+  { label = "Cursor", value = 20.0, color = "ok", text = "20 entradas, 0,04 ms" },
+]
+```
+
+## Paginas.java
+
+```java
+import java.util.*;
+
+public class Paginas {
+    // ids crescem com o tempo: mais novas primeiro
+    static TreeSet<Integer> tabela =
+        new TreeSet<>(Comparator.reverseOrder());
+
+    static List<Integer> porOffset(int pular) {
+        return tabela.stream().skip(pular)
+            .limit(4).toList();
+    }
+
+    static List<Integer> porCursor(int ultimo) {
+        return tabela.stream()
+            .filter(id -> id < ultimo)
+            .limit(4).toList();
+    }
+
+    public static void main(String[] args) {
+        for (int i = 1; i <= 12; i++) tabela.add(i);
+        var p1 = porOffset(0);
+        System.out.println("página 1:       " + p1);
+        tabela.addAll(List.of(13, 14)); // 2 novas
+        System.out.println("offset 4:       "
+            + porOffset(4) + "  repete 10 e 9");
+        int ultimo = p1.get(p1.size() - 1);
+        System.out.println("cursor id < " + ultimo
+            + ": " + porCursor(ultimo));
+    }
+}
+```
+
+```output
+página 1:       [12, 11, 10, 9]
+offset 4:       [10, 9, 8, 7]  repete 10 e 9
+cursor id < 9: [8, 7, 6, 5]
+```
+
+```notes
+9 = "Remoção também desloca: sem 12 e 11 depois da página 1, o offset 4 pularia 8 e 7."
+23 = "As novas empurram tudo duas posições."
+```
+
+## armadilha.java
+
+{{quiz:c1-trap-1}}
+
+## incidente-exportacao.log
+
+{{quiz:c1-incident-1}}
+
+# Erro tem formato
+
+- Todo erro sai em Problem Details (RFC 9457, application/problem+json): type, title, status, detail e instance.
+- O type é uma URI estável que o cliente trata em código; detail explica este caso; extensões como traceId são permitidas.
+- No Spring, ProblemDetail e a propriedade problemdetails.enabled; stack trace, SQL e nome de tabela nunca vão no erro.
+
+## ideia.md
+
+```md
+# Erro tem formato
+Se cada endpoint **HTTP** (Hypertext Transfer Protocol, Protocolo de Transferência de Hipertexto) inventa o seu erro, o cliente não trata nenhum.
+- A **RFC** (Request for Comments, Pedido de Comentários) 9457 padroniza o corpo em **JSON** (JavaScript Object Notation, Notação de Objetos JavaScript): `application/problem+json`.
+- `type` é uma **URI** (Uniform Resource Identifier, Identificador Uniforme de Recursos) estável do tipo de problema. O padrão é `about:blank`.
+- `title`, `status`, `detail` e `instance` completam. Extensões como `traceId` são permitidas.
+- No Spring Boot, `spring.mvc.problemdetails.enabled=true` põe também os erros do framework (405, 415, corpo ilegível) nesse formato.
+- Nunca vai: stack trace, SQL, nome de tabela, que a mensagem da exceção do banco costuma trazer. Vai o `traceId`; o resto fica no log.
+```
+
+```notes
+3 = "A RFC 9457 substituiu a 7807: o entrevistador aceita os dois nomes."
+```
+
+```panel
+kind = "table"
+header = ["Campo", "Para quem", "Exemplo"]
+rows = [
+  ["`type`", "código do cliente (URI estável)", "`.../cobranca-nao-encontrada`"],
+  ["`title`", "resumo do tipo", "Cobrança não encontrada"],
+  ["`status`", "repete o status da resposta", "`404`"],
+  ["`detail`", "humano, este caso", "A cobrança 999 não existe."],
+  ["`instance`", "qual ocorrência", "`/v1/cobrancas/999`"],
+  ["extensão", "suporte e rastreio", "`cobrancaId`, `traceId`"],
+]
+```
+
+## CobrancaNaoEncontrada.java
+
+```java
+import java.net.URI;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
+import org.springframework.web.ErrorResponseException;
+
+public class CobrancaNaoEncontrada
+        extends ErrorResponseException {
+    CobrancaNaoEncontrada(long id) {
+        super(HttpStatus.NOT_FOUND, problema(id), null);
+    }
+
+    static ProblemDetail problema(long id) {
+        var p = ProblemDetail.forStatusAndDetail(
+            HttpStatus.NOT_FOUND,
+            "A cobrança " + id + " não existe.");
+        p.setType(URI.create("https://api.loja.com.br"
+            + "/problemas/cobranca-nao-encontrada"));
+        p.setTitle("Cobrança não encontrada");
+        p.setProperty("cobrancaId", id);
+        return p;
+    }
+
+    public static void main(String[] args) {
+        try {
+            throw new CobrancaNaoEncontrada(999);
+        } catch (ErrorResponseException e) {
+            var b = e.getBody();
+            System.out.println(b.getType());
+            System.out.println(b.getTitle());
+            System.out.println(b.getStatus());
+            System.out.println(b.getDetail());
+            System.out.println(b.getProperties());
+        }
+    }
+}
+```
+
+```output
+https://api.loja.com.br/problemas/cobranca-nao-encontrada
+Cobrança não encontrada
+404
+A cobrança 999 não existe.
+{cobrancaId=999}
+```
+
+```notes
+16 = "Estável e documentada: o cliente faz switch nela, nunca no detail."
+19 = "Extensão permitida pela RFC. No Spring Boot sai no nível de cima do JSON."
+```
+
+```panel
+kind = "table"
+title = "Respostas reais da aplicação"
+caption = "O 405 veio do próprio Spring porque spring.mvc.problemdetails.enabled=true."
+header = ["Pedido", "Resposta"]
+rows = [
+  ["`GET /v1/cobrancas/999`", "**404** `application/problem+json`: `{\"type\":\".../cobranca-nao-encontrada\",\"title\":\"Cobrança não encontrada\",\"status\":404,\"detail\":\"A cobrança 999 não existe.\",\"instance\":\"/v1/cobrancas/999\",\"cobrancaId\":999}`"],
+  ["`DELETE /v1/cobrancas/999`", "**405**, cabeçalho `Allow: GET`: `{\"type\":\"about:blank\",\"title\":\"Method Not Allowed\",\"status\":405,\"detail\":\"Method 'DELETE' is not supported.\",\"instance\":\"/v1/cobrancas/999\"}`"],
+]
+```
+
+## armadilha.java
+
+{{quiz:c2-trap-1}}
+
+# Mudar sem quebrar
+
+- Compatível é acrescentar; remover, renomear, trocar tipo, tornar obrigatório ou mandar null quebra.
+- Valor novo de enum quebra o leitor estrito: o contrato avisa que a lista cresce e o cliente mapeia o desconhecido para um padrão.
+- Quebra inevitável vira versão nova ao lado da antiga, com Deprecation e Sunset, medindo quem ainda chama.
+
+## ideia.md
+
+```md
+# Mudar sem quebrar
+- **Compatível** é acrescentar: campo opcional na resposta, endpoint novo, parâmetro opcional.
+- **Incompatível**: remover, renomear, trocar o tipo, tornar obrigatório, passar a mandar `null`.
+- Pegadinha: valor novo de enum na resposta. O Jackson falha em valor que não conhece.
+- Cliente bom é **leitor tolerante**: ignora o campo que não conhece e mapeia valor novo para um padrão.
+- Quebra inevitável: versão nova ao lado da antiga, avisos `Deprecation`, `Sunset` e `Link`, medir quem ainda chama, só então desligar.
+```
+
+```notes
+4 = "O schema continua válido, mas o cliente estrito não: por isso \"compatível\" depende de quem lê."
+6 = "Exemplo de cabeçalho: Sunset: Mon, 01 Feb 2027 00:00:00 GMT."
+```
+
+```panel
+kind = "table"
+caption = "Mais que o lugar, importa a disciplina de depreciação."
+header = ["Onde fica a versão", "Exemplo", "A favor", "Contra"]
+rows = [
+  ["Caminho", "`GET /v2/cobrancas`", "Visível em logs e no navegador; fácil de rotear no gateway", "A \"mesma\" cobrança tem duas URIs"],
+  ["Cabeçalho próprio", "`Api-Version: 2026-10-01`", "URIs estáveis; permite versão por data", "Invisível em links; o cache precisa de `Vary`"],
+  ["Tipo de mídia", "`Accept: application/vnd.loja.v2+json`", "Alinhado ao HTTP: a versão é da representação", "Mais difícil de testar e de documentar"],
+]
+```
+
+## EnumNovo.java
+
+```java
+import com.fasterxml.jackson.databind.*;
+import com.fasterxml.jackson.databind.exc.*;
+import com.fasterxml.jackson.databind.json.JsonMapper;
+
+public class EnumNovo {
+    enum Status { PENDENTE, PAGA }
+    record Cobranca(long id, Status status) {}
+
+    public static void main(String[] args)
+            throws Exception {
+        // é o que o Spring Boot já faz
+        var m = JsonMapper.builder().disable(
+            DeserializationFeature
+                .FAIL_ON_UNKNOWN_PROPERTIES).build();
+        System.out.println(m.readValue(
+            "{\"id\":1,\"status\":\"PAGA\","
+            + "\"campoNovo\":\"x\"}", Cobranca.class));
+        try {
+            m.readValue("{\"id\":1,"
+                + "\"status\":\"ESTORNADA\"}",
+                Cobranca.class);
+        } catch (InvalidFormatException e) {
+            var msg = e.getOriginalMessage();
+            System.out.println(msg.substring(
+                msg.indexOf("not one")));
+        }
+    }
+}
+```
+
+```output
+Cobranca[id=1, status=PAGA]
+not one of the values accepted for Enum class: [PAGA, PENDENTE]
+```
+
+```notes
+12 = "Um new ObjectMapper() puro falharia já no campo novo."
+22 = "Para o backend era só um valor a mais."
+```
+
+## incidente-estornada.log
+
+{{quiz:c3-incident-1}}
+
+# O contrato por escrito
+
+- O OpenAPI descreve a API em YAML ou JSON e dele saem documentação, clientes gerados, mocks e testes.
+- Code-first (springdoc lê os controllers) ou design-first (contrato revisado antes): escolho pelo consumidor.
+- O documento gerado mente se o código não diz tudo (404 sem @Content); a quebra de contrato se pega no CI, comparando com o publicado.
+
+## ideia.md
+
+```md
+# O contrato por escrito
+O **OpenAPI** descreve a API em **YAML** (YAML Ain't Markup Language, YAML Não É Linguagem de Marcação) ou JSON: caminhos, parâmetros, corpos, respostas, esquemas. Dele saem documentação, clientes, mocks e testes. Swagger hoje é o nome das ferramentas.
+- **Code-first**: o springdoc lê os controllers e publica `/v3/api-docs`. Resposta anotada sem `content` ganha o esquema do tipo de retorno.
+- **Design-first**: o time escreve e revisa o YAML antes do código.
+- Escolho pelo consumidor: API pública ou entre times, design-first; API interna de um time, code-first.
+- Nos dois, o documento gerado é artefato revisado. A **CI** (Continuous Integration, Integração Contínua) compara com o publicado e falha em quebra.
+```
+
+```notes
+3 = "O springdoc 2.x é a linha do Spring Boot 3; a 3.x acompanha o Boot 4."
+4 = "Code-first é a planta desenhada depois da obra: serve de manual, mas ninguém pôde dar palpite."
+```
+
+```panel
+kind = "table"
+header = ["", "Code-first", "Design-first"]
+rows = [
+  ["Quem escreve primeiro", "o código", "o contrato (YAML)"],
+  ["Ponto forte", "sempre atualizado; rápido", "consumidores opinam antes; mocks cedo"],
+  ["Risco", "contrato sem revisão, que pode mentir", "código se afasta sem validação no CI"],
+]
+```
+
+## armadilha.java
+
+{{quiz:c4-trap-1}}
+
+## api-docs.yaml
+
+```yaml
+openapi: 3.1.0
+paths:
+  /v1/cobrancas:
+    get:
+      parameters:
+      - name: cursor
+        in: query
+        description: Cursor opaco da página anterior
+        schema:
+          type: string
+      - name: limite
+        in: query
+        schema:
+          type: integer
+          default: 20
+  /v1/cobrancas/{id}:
+    get:
+      responses:
+        "200":
+          description: Cobrança encontrada
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Cobranca"
+        "404":
+          description: Cobrança não existe
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetail"
+```
+
+```notes
+1 = "Alimenta a tela do Swagger, o gerador de cliente e o diff no CI."
+8 = "O contrato diz opaco: o cliente devolve, não interpreta."
+24 = "Cada classe vira um esquema em components pelo nome simples, sem o pacote."
+25 = "Agora o erro do cap. 2 está documentado."
+```
+
+## incidente-esquema.txt
+
+{{quiz:c4-incident-1}}
+
+# Mais fundo: o que o entrevistador cava
+
+- Opaco é promessa, não proteção: assino o cursor com HMAC, amarro filtros e ordenação nele e respondo 400 se não conferir.
+- No Spring Data, ScrollPosition e Window fazem keyset sem SQL; total e "página 50" custam caro, então ofereço hasNext.
+- O diff de OpenAPI pega enum novo; o teste de contrato só se alguém exercitar o valor. O Spring 7 versiona no mapeamento.
+
+## contrato.md
+
+```md
+# O contrato no pipeline
+- **Diff no CI**: o `oasdiff` compara o OpenAPI novo com o publicado e falha em campo removido, parâmetro obrigatório novo ou tipo trocado.
+- A regra `response-property-enum-value-added` trata valor novo de enum em resposta como quebra.
+- **Teste de contrato do consumidor** (Pact, Spring Cloud Contract): cada consumidor registra o que espera. Só pega o enum se algum teste exercitar o valor.
+- **Spring 7 (Boot 4)** versiona no mapeamento: `@GetMapping(version = "1.1")`.
+- A versão vem de cabeçalho, query, tipo de mídia ou caminho: `configureApiVersioning` ou `spring.mvc.apiversion.use.header`.
+- Base `"1.2+"` casa 1.2 e as suportadas acima. Sem versão e sem padrão: 400. O `StandardApiVersionDeprecationHandler` põe `Deprecation`, `Sunset` e `Link`.
+```
+
+```panel
+kind = "flow"
+title = "Quebra de contrato no pipeline"
+steps = [
+  "Mudança no código",
+  "springdoc gera o YAML",
+  "oasdiff contra o publicado",
+  "Build falha em quebra",
+]
+```
+
+## incidente-cursor.log
+
+{{quiz:c5-incident-1}}
+
+## Janela.java
+
+```java
+import java.util.*;
+import org.springframework.data.domain.*;
+import org.springframework.data.support.WindowIterator;
+
+public class Janela {
+    record Cobranca(long id, String status) {}
+
+    static final List<Cobranca> TABELA = List.of(
+        new Cobranca(10, "PAID"),
+        new Cobranca(9, "PAID"),
+        new Cobranca(8, "PAID"),
+        new Cobranca(7, "PAID"),
+        new Cobranca(6, "PAID"),
+        new Cobranca(5, "PAID"));
+
+    // repositório de mentira: keyset pelo id
+    static Window<Cobranca> findFirst4ByStatusOrderById(
+            String status, ScrollPosition pos) {
+        long antes = Long.MAX_VALUE;
+        if (pos instanceof KeysetScrollPosition k
+                && !k.getKeys().isEmpty())
+            antes = (Long) k.getKeys().get("id");
+        long corte = antes;
+        var lista = TABELA.stream()
+            .filter(c -> c.status().equals(status))
+            .filter(c -> c.id() < corte)
+            .limit(4).toList();
+        return Window.from(lista, i -> ScrollPosition
+            .forward(Map.of("id", lista.get(i).id())),
+            lista.size() == 4);
+    }
+
+    public static void main(String[] args) {
+        var it = WindowIterator
+            .of(p -> findFirst4ByStatusOrderById(
+                "PAID", p))
+            .startingAt(ScrollPosition.keyset());
+        it.forEachRemaining(c ->
+            System.out.println("cobrança " + c.id()));
+    }
+}
+```
+
+```output
+cobrança 10
+cobrança 9
+cobrança 8
+cobrança 7
+cobrança 6
+cobrança 5
+```
+
+```notes
+17 = "No Spring Data, o findFirst4 do nome do método dá o limite da janela."
+26 = "Coluna de ordenação nula quebra a comparação de linha."
+29 = "O Spring acrescenta a chave primária ao fim da ordenação: o desempate do cap. 1."
+```
+
+```panel
+kind = "table"
+caption = "No PostgreSQL cada transação vê a sua versão das linhas, então não há contador barato: o COUNT varre tudo a cada pedido."
+header = ["", "Page", "Slice", "Window"]
+rows = [
+  ["Estratégia", "offset", "offset", "keyset"],
+  ["COUNT por página", "sim", "não", "não"],
+  ["Sabe se há mais", "sim", "sim (hasNext)", "sim (hasNext)"],
+]
+```

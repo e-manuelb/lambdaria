@@ -1,0 +1,110 @@
+id = "spring-ecosystem"
+atlas_id = "spring-ecossistema"
+order = 1
+atlas_page = "modulos/spring-boot/spring-ecossistema.html"
+techniques = ["boot-managed-versions", "mvc-wins-over-webflux", "jakarta-namespace"]
+topic = "backend"
+
+[npc_look]
+skin = "#e0b48c"
+hair = "#5a3a1c"
+shirt = "#6db33f"
+pants = "#3a4a2a"
+hat = "#f2c94a"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "SemBoot.java"
+role = "example"
+lang = "java"
+command = "java -cp \"libs/*\" SemBoot.java"
+deps = ["org.springframework:spring-context:7.0.10", "org.springframework:spring-beans:7.0.10", "org.springframework:spring-core:7.0.10", "org.springframework:spring-aop:7.0.10", "org.springframework:spring-expression:7.0.10", "commons-logging:commons-logging:1.3.5", "io.micrometer:micrometer-observation:1.16.8", "io.micrometer:micrometer-commons:1.16.8"]
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-datasource.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters.files]]
+name = "incidente-webflux.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-2"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Bom.java"
+role = "example"
+lang = "java"
+command = "java Bom.java"
+
+[[chapters.files]]
+name = "build.gradle.kts"
+role = "trap"
+lang = "kotlin"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Pacote.java"
+role = "example"
+lang = "java"
+command = "java Pacote.java"
+
+[[chapters.files]]
+name = "incidente-suporte.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "starter.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "AuditoriaStarter.java"
+role = "example"
+lang = "java"
+command = "java -cp \"libs/*\" AuditoriaStarter.java"
+deps = ["org.springframework:spring-context:7.0.10", "org.springframework:spring-beans:7.0.10", "org.springframework:spring-core:7.0.10", "org.springframework:spring-aop:7.0.10", "org.springframework:spring-expression:7.0.10", "commons-logging:commons-logging:1.3.5", "io.micrometer:micrometer-observation:1.16.8", "io.micrometer:micrometer-commons:1.16.8", "org.springframework.boot:spring-boot:4.1.2", "org.springframework.boot:spring-boot-autoconfigure:4.1.2", "org.springframework.boot:spring-boot-test:4.1.2", "org.assertj:assertj-core:3.27.7", "org.jspecify:jspecify:1.0.0"]
+
+[[chapters.files]]
+name = "incidente-boot4.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

@@ -1,0 +1,113 @@
+id = "soap-grpc-graphql"
+atlas_id = "soap-grpc-graphql"
+order = 3
+atlas_page = "modulos/apis/soap-grpc-graphql.html"
+techniques = ["field-number-contract", "always-deadline", "query-cost-limit"]
+
+[npc_look]
+skin = "#a8714c"
+hair = "#1b1b1b"
+shirt = "#2f6a5a"
+pants = "#20282a"
+hat = "#c9a227"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Rodadas.java"
+role = "example"
+lang = "java"
+command = "java Rodadas.java"
+
+[[chapters.files]]
+name = "incidente-wsdl.txt"
+role = "incident"
+lang = "text"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Protobuf.java"
+role = "example"
+lang = "java"
+command = "java Protobuf.java"
+
+[[chapters.files]]
+name = "armadilha.proto"
+role = "trap"
+lang = "text"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente-pod.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-201.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "Resolvers.java"
+role = "example"
+lang = "java"
+command = "java Resolvers.java"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "incidente-grande.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "graphql-publico.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-ping.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-2"

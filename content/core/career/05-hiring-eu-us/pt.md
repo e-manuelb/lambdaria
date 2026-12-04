@@ -1,0 +1,331 @@
++++
+title = "Processos na Europa e nos EUA"
+npc = "Camille Moreau"
+hello = [
+  "Terceiro andar. Daqui dá para ver Nova York e Berlim. Quase.",
+  "Antes de qualquer oferta, conheça o mapa: etapas, aviso, visto e fuso.",
+]
+after = "Agora peça a oferta por escrito, ano a ano. Sempre."
+
+[techniques.notice-period]
+name = "Saber o aviso prévio"
+desc = "Tenha o aviso prévio pronto na primeira ligação: ele define o início."
+
+[techniques.total-comp-by-year]
+name = "Total ano a ano"
+desc = "Compare base, bônus e ações por ano, com vesting e cliff."
+
+[techniques.line-up-offers]
+name = "Alinhar as ofertas"
+desc = "Comece os processos juntos e conte aos outros recrutadores o prazo da oferta, sem nomes."
++++
+
+# O mapa: triagem, loop e comitê
+
+- O processo é recruiter screen, tech screen, um loop de 4 a 5 entrevistas e, nas big techs, um comitê que decide sem mim.
+- O comitê lê notas escritas, então cada entrevista precisa deixar sinais explícitos: requisito, trade-off, resultado medido.
+- "Senior" é rótulo: no 1º contato pergunto para qual nível, pelo nome interno, estou sendo avaliado.
+
+## ideia.md
+
+```md
+# Olheiro, peneira, jogo-treino, diretoria
+Como a seleção de um clube: olheiro, peneira, jogo-treino e a diretoria.
+**Recruiter screen**, depois **tech screen**, depois um **loop** de 4 a 5 entrevistas.
+O loop mistura coding, system design, behavioral e um deep dive.
+Nas big techs, um **comitê** lê as notas e recomenda contratar **e o nível**. Algumas aprovam antes e fazem team matching depois.
+Quem entrevista não decide sozinho.
+```
+
+```notes
+5 = "Notas escritas decidem; o que você não disse em voz alta não existe no debrief."
+```
+
+```panel
+kind = "flow"
+title = "Caminho típico"
+steps = [
+  "Recruiter screen",
+  "Tech screen",
+  ["Loop", "coding · design · behavioral · deep dive"],
+  ["Debrief / comitê", "sem você: aprova e define o nível"],
+  "Team matching e oferta",
+]
+```
+
+```panel
+kind = "table"
+title = "O que mais pesa"
+header = ["Empresa", "O que mais pesa"]
+rows = [
+  ["Big tech", "Longo e padronizado: algoritmo e design em escala"],
+  ["Scale-up", "Take-home ou pair com código de produção"],
+  ["Startup", "Poucas conversas com fundador ou CTO (Chief Technology Officer, Diretor de Tecnologia), decisão em dias"],
+]
+```
+
+## recruiter-email.txt
+
+{{quiz:c1-incident-1}}
+
+# A primeira ligação: aviso, visto, dinheiro e fuso
+
+- Europa: semanas a meses de aviso definem o início. EUA: at-will.
+- Visto: a verdade e um caminho (escritório europeu e depois L-1, ou employer of record).
+- No salário peço a faixa da vaga; nunca ancoro no meu salário atual convertido.
+- Fuso se calcula com ZoneId, nunca com offset fixo.
+
+## ideia.md
+
+```md
+# Aviso, visto, dinheiro
+Os EUA são aluguel por temporada; a Europa é contrato de 30 meses, com regras próprias de saída.
+EUA: **at-will**, qualquer lado encerra quando quiser; duas semanas é costume. Europa: o aviso por lei e contrato define o início, por isso perguntam na 1ª ligação.
+**Visto**: um H-1B novo para quem mora fora é raro e incerto. Realista: escritório europeu e depois L-1 (exige 1 ano na empresa), ou remoto via **EOR** (Employer of Record, empregador registrado). Na Europa, o Blue Card.
+A autorização segue onde você trabalha fisicamente.
+**Dinheiro**: um número baixo dito cedo ancora a negociação. O comum é pedir antes a faixa da vaga.
+```
+
+```notes
+4 = "Seleção por nível de salário e taxa nova em disputa judicial: confira a situação na época; não decore números."
+```
+
+```panel
+kind = "table"
+title = "EUA x Europa"
+header = ["", "EUA", "Europa"]
+rows = [
+  ["Encerrar o contrato", "Qualquer lado, sem aviso (at-will)", "Aviso por lei e contrato"],
+  ["Aviso", "Duas semanas por costume", "Semanas a meses"],
+  ["Experiência", "Definida pela empresa", "Até 6 meses, em regra"],
+]
+```
+
+## screen-call.txt
+
+{{quiz:c2-incident-1}}
+
+## Overlap.java
+
+```java
+import java.time.*;
+
+public class Overlap {
+    static final ZoneId SP =
+        ZoneId.of("America/Sao_Paulo");
+    static final ZoneId BERLIN =
+        ZoneId.of("Europe/Berlin");
+
+    // Berlin team works 09:00-17:00 local time
+    static void day(LocalDate d) {
+        var start = ZonedDateTime.of(d,
+            LocalTime.of(9, 0), BERLIN);
+        LocalTime s = start.withZoneSameInstant(SP)
+            .toLocalTime();
+        LocalTime e = s.plusHours(8);
+        // you work 09:00-18:00 in Sao Paulo
+        int overlap = e.getHour() - 9;
+        System.out.println(d + ": their day is "
+            + s + "-" + e + " in SP, overlap "
+            + overlap + " h");
+    }
+
+    public static void main(String[] args) {
+        day(LocalDate.of(2026, 1, 15));   // winter
+        day(LocalDate.of(2026, 7, 15));   // summer
+        // contract says 3 months of notice
+        LocalDate resign = LocalDate.of(2026, 3, 2);
+        System.out.println("resign " + resign
+            + ", earliest start " + resign.plusMonths(3));
+    }
+}
+```
+
+```output
+2026-01-15: their day is 05:00-13:00 in SP, overlap 4 h
+2026-07-15: their day is 04:00-12:00 in SP, overlap 3 h
+resign 2026-03-02, earliest start 2026-06-02
+```
+
+```notes
+7 = "Use ZoneId, não ZoneOffset.ofHours(-3): o offset deles muda com o horário de verão, o seu não."
+29 = "Aviso conta em meses de calendário: plusMonths, não plusDays(90)."
+```
+
+```panel
+kind = "table"
+title = "O relógio deles contra São Paulo"
+caption = "Pergunte quantas horas de sobreposição a vaga exige."
+header = ["Lugar", "Inverno deles", "Verão deles"]
+rows = [
+  ["Nova York", "2 h atrás", "1 h atrás"],
+  ["São Francisco", "5 h atrás", "4 h atrás"],
+  ["Lisboa / Londres", "3 h à frente", "4 h à frente"],
+  ["Berlim / Amsterdã", "4 h à frente", "5 h à frente"],
+]
+```
+
+# Ler uma oferta: total, ano a ano
+
+- Comparo ofertas pela remuneração total, ano a ano, nunca pela base.
+- RSUs são entregues num calendário, em geral 4 anos, com cliff de 1 ano: saio no mês 11 e recebo zero.
+- O sign-on paga só o ano 1, e sem refresh grants a remuneração cai no ano 5.
+- CLT, PJ e EOR mudam a conta: comparo pelo custo anual completo.
+
+## ideia.md
+
+```md
+# Total, ano a ano
+**Remuneração total** = base + bônus + ações, ano a ano, nos dois primeiros anos ou nos quatro do vesting.
+**RSU** (Restricted Stock Units, ações restritas) de empresa aberta é dinheiro entregue num calendário, o **vesting**, em geral 4 anos.
+**Cliff** de 1 ano: sair com 11 meses dá zero; aos 12 entra a 1ª parcela de uma vez.
+O **sign-on** paga só o ano 1. Sem **refresh** grants, a remuneração cai no ano 5.
+Peça a oferta por escrito, ano a ano.
+```
+
+```notes
+4 = "Exemplo: 4.800 ações em 4 anos. Com 11 meses, 0 ação. Aos 12, um quarto (1.200) de uma vez."
+```
+
+```panel
+kind = "table"
+title = "Modalidade"
+caption = "PJ: fale com um contador antes."
+header = ["Tipo", "O que pesar"]
+rows = [
+  ["CLT", "CLT (Consolidação das Leis do Trabalho): 13º, férias e FGTS (Fundo de Garantia do Tempo de Serviço)"],
+  ["PJ", "PJ (Pessoa Jurídica, contractor): férias, saúde e previdência saem do seu bolso"],
+  ["EOR", "Mantém os direitos locais sem a empresa abrir filial"],
+  ["Contrato local + relocation", "Regras e impostos locais; confira os termos da mudança"],
+]
+```
+
+## armadilha.java
+
+{{quiz:c3-trap-1}}
+
+## Years.java
+
+```java
+public class Years {
+    record Offer(String name, int base,
+                 int signOn, int grant) {}
+
+    // 4-year vesting, sign-on only in year 1
+    static int year(Offer o, int y) {
+        return o.base()
+            + (y == 1 ? o.signOn() : 0)
+            + (y <= 4 ? o.grant() / 4 : 0);
+    }
+
+    public static void main(String[] args) {
+        var a = new Offer("A", 180_000, 0, 0);
+        var b = new Offer("B", 160_000, 20_000, 240_000);
+        for (var o : new Offer[] {a, b}) {
+            System.out.print(o.name() + ":");
+            for (int y = 1; y <= 5; y++)
+                System.out.print(" " + year(o, y));
+            System.out.println();
+        }
+    }
+}
+```
+
+```output
+A: 180000 180000 180000 180000 180000
+B: 240000 220000 220000 220000 160000
+```
+
+```notes
+8 = "Paga uma vez; às vezes devolve se sair antes de 1 ano."
+9 = "Sem refresh o 5º ano despenca: pergunte se há refresh e como é decidido."
+```
+
+```panel
+kind = "bars"
+title = "Oferta B, ano 1"
+unit = "k"
+stacked = true
+items = [
+  { label = "base", value = 160.0, color = "tipo", text = "160k" },
+  { label = "sign-on", value = 20.0, color = "fn", text = "20k" },
+  { label = "ações", value = 60.0, color = "ok", text = "60k" },
+]
+```
+
+```panel
+kind = "bars"
+title = "Oferta B, ano 5"
+caption = "O pacote acabou: B cai abaixo de A no ano 5."
+unit = "k"
+stacked = true
+items = [
+  { label = "base", value = 160.0, color = "tipo", text = "160k" },
+  { label = "sign-on", value = 0.0, color = "fn", text = "0" },
+  { label = "ações", value = 0.0, color = "ok", text = "0" },
+]
+```
+
+# Prazos e negociação
+
+- Processos de big tech levam semanas, então começo todos juntos para as ofertas chegarem juntas.
+- Com um prazo, conto às outras empresas que existe, a data e a minha fase, sem nomes, e nunca blefo nem escondo.
+- A base é a parte menos flexível; sign-on, ações e nível mexem mais, e o nível é a maior alavanca.
+
+## ideia.md
+
+```md
+# Comece junto, conte o prazo
+Comece todos os processos juntos: as ofertas chegam próximas no tempo.
+Com uma oferta na mão: diga que existe, o prazo e a sua fase, **sem nomes**, e peça para adiantar etapas.
+Nunca blefe uma oferta, nunca esconda o prazo.
+A **base** é rígida, presa à faixa do nível. O **sign-on** cobre o ano 1, as **ações** os seguintes, e o **nível** é a maior alavanca.
+```
+
+```notes
+4 = "O recrutador pode pedir detalhes da oferta; blefe descoberto encerra a confiança e às vezes o processo."
+```
+
+## calendar.txt
+
+{{quiz:c4-incident-1}}
+
+## recruiter-reply.txt
+
+{{quiz:c4-incident-2}}
+
+# Mais fundo: o que o entrevistador cava
+
+- Opção não é ação: é o direito de comprar pelo strike, e só paga com a ação acima dele e com liquidez.
+- Entre países comparo o líquido depois do imposto contra o custo de vida, não o bruto.
+- O background check compara títulos e datas, então uso títulos que consigo provar.
+
+## equity.md
+
+```md
+# RSU ou opção?
+Uma **RSU** é ação entregue num calendário.
+Uma **opção de compra** é o direito de comprar pelo **strike**. Só vale com a ação acima do strike e com liquidez: venda ou **IPO** (Initial Public Offering, oferta pública inicial).
+Exercer custa dinheiro. Uma janela de 90 dias depois de sair pode obrigar a pagar para não perder o que já ganhou.
+Pergunte sobre ações: calendário depois do cliff, refresh e como é decidido, quantidade. Sobre opções: strike, último valuation e janela de exercício.
+Entre países compare líquido e custo de vida. Holanda: 30% ruling (27% a partir de 2027). Portugal: IFICI, o regime que substituiu o antigo NHR, 20% fixo. Confirme a elegibilidade com um contador.
+```
+
+```notes
+3 = "Comparar o valor anunciado de opções com RSU de empresa aberta como se fossem iguais é o erro clássico."
+```
+
+```panel
+kind = "table"
+title = "RSU x Option"
+header = ["", "RSU", "Opção"]
+rows = [
+  ["O que é", "Ações entregues", "Direito de comprar pelo strike"],
+  ["Vale dinheiro quando", "É entregue", "Ação acima do strike e liquidez"],
+  ["Custo para exercer", "Nenhum", "Strike vezes ações, mais imposto"],
+]
+```
+
+## background-check.txt
+
+{{quiz:c5-incident-1}}

@@ -120,7 +120,7 @@ intro = "Pacotes, nomes e as máquinas que os passam adiante."
 | `order` | yes | Position inside the island, from 1, no gaps. |
 | `atlas_page` | no | Path of the Atlas reference page, relative to the Atlas site root. Drives the "Open in Atlas" link (spec 6.5); new masters leave it out. |
 | `techniques` | yes | Technique ids this master teaches (may be empty). |
-| `topic` | no | Curriculum topic for track masters (spec 7.2): `fundamentals`, `types-memory`, `collections-generics`, `errors`, `concurrency`, `backend`, `testing-tooling`, `runtime-performance`. |
+| `topic` | no | Curriculum topic for track masters (spec 7.2): `fundamentals`, `types-memory`, `collections-generics`, `errors`, `concurrency`, `backend`, `testing-tooling`, `runtime-performance`. The converter takes it from the master's entry in `crates/content/data/atlas-ids.toml`; core masters have none. |
 | `[npc_look]` | no | The master NPC's look from the Atlas map: `skin`, `hair`, `shirt`, `pants`, `hat` (colors); `beard` and `glasses` (`true`), each with an optional `beard_color` or `glasses_color`; `hair_style` (`bald` or `long`); `bun` and `dress` (`true`). |
 | `[[chapters]]` | yes | One entry per chapter, in order. |
 | `chapters.index` | yes | The chapter's id: its position, from 1. |
@@ -216,6 +216,8 @@ lambdaria-quiz/
 │       ├── meta.toml             island, required masters, right techniques
 │       ├── pt.toml               names, attack and phase 2 text, lines
 │       └── en.toml
+├── checks/
+│   └── length-baseline.toml      known Atlas length findings (ADR 017)
 └── import/
     └── atlas-snapshot.json       the one-shot Atlas export (ADR 016)
 ```
@@ -264,6 +266,25 @@ Same ids, same option counts and same code line counts in every language.
 `phase2`, `defeat`, `victory` and `locked`; `[attacks.<id>]` with `name`,
 `title`, `text` and `why`; `[phase2.<id>]` with `q`, `options`, `code` and
 `why`.
+
+### Length baseline (private)
+
+`checks/length-baseline.toml` records the chapters that were already over
+the length limit (550 words, 800 for the extra chapter, lesson and questions
+together) in the Atlas itself. The conversion keeps the Atlas text, so
+`check-quiz` skips these findings; any other finding fails (ADR 017).
+
+```toml
+[[chapters]]
+master = "core/networking/01-round-trip-time"   # the path in both trees
+lang = "pt"
+chapter = 1
+words = 568        # the count when recorded; a chapter that grows fails again
+reason = "Over the limit in the Atlas source; kept as-is by the faithful conversion."
+```
+
+Every entry needs a `reason`. An entry whose finding is gone is stale and
+fails the check, so a chapter that gets shortened also loses its entry.
 
 ## A complete example master (synthetic)
 

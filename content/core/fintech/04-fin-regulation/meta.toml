@@ -1,0 +1,113 @@
+id = "fin-regulation"
+atlas_id = "fin-regulacao"
+order = 4
+atlas_page = "modulos/fintech/regulacao.html"
+techniques = ["card-token", "dora-notification", "exit-plan"]
+
+[npc_look]
+skin = "#e0ac85"
+hair = "#a0522d"
+shirt = "#6b4fbf"
+pants = "#2a2440"
+hair_style = "long"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c1-trap-1"
+
+[[chapters.files]]
+name = "Cobranca.java"
+role = "example"
+lang = "java"
+command = "java Cobranca.java"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Checkout.java"
+role = "example"
+lang = "java"
+command = "java Checkout.java"
+
+[[chapters.files]]
+name = "incidente-conversao.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Vop.java"
+role = "example"
+lang = "java"
+command = "java Vop.java"
+
+[[chapters.files]]
+name = "incidente-madrugada.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Regulacao.java"
+role = "example"
+lang = "java"
+command = "java Regulacao.java"
+
+[[chapters.files]]
+name = "incidente-nuvem.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ticket-golpe.txt"
+role = "incident"
+lang = "text"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "Iso20022.java"
+role = "example"
+lang = "java"
+command = "java Iso20022.java"
+
+[[chapters.files]]
+name = "pci-v4.md"
+role = "idea"
+lang = "md"

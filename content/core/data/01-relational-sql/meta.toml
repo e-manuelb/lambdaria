@@ -1,0 +1,110 @@
+id = "relational-sql"
+atlas_id = "sql-relacional"
+order = 1
+atlas_page = "modulos/relacionais/sql-relacional.html"
+techniques = ["filter-in-on", "not-exists", "count-column"]
+
+[npc_look]
+skin = "#e0b48c"
+hair = "#d8d0c0"
+shirt = "#3f6a8a"
+pants = "#2a2620"
+beard = true
+beard_color = "#d8d0c0"
+glasses = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "JoinNaMao.java"
+role = "example"
+lang = "java"
+command = "java JoinNaMao.java"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "JoinFichas.java"
+role = "example"
+lang = "java"
+command = "java JoinFichas.java"
+
+[[chapters.files]]
+name = "armadilha.sql"
+role = "trap"
+lang = "sql"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incidente-total.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-preco.txt"
+role = "incident"
+lang = "text"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "CustoDoJoin.java"
+role = "example"
+lang = "java"
+command = "java CustoDoJoin.java"
+
+[[chapters.files]]
+name = "incidente-fk.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "TopN.java"
+role = "example"
+lang = "java"
+command = "java TopN.java"
+
+[[chapters.files]]
+name = "armadilha.sql"
+role = "trap"
+lang = "sql"
+slot = "c5-trap-1"
+
+[[chapters.files]]
+name = "incidente-hierarquia.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

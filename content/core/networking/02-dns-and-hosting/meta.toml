@@ -1,0 +1,102 @@
+id = "dns-and-hosting"
+atlas_id = "dns-hospedagem"
+order = 2
+atlas_page = "modulos/internet/dns-hospedagem.html"
+techniques = ["lower-ttl-first", "jvm-dns-ttl", "alias-at-apex"]
+
+[npc_look]
+skin = "#e8c4a0"
+hair = "#e6e6ea"
+shirt = "#e8c23a"
+pants = "#2a3348"
+glasses = true
+hair_style = "long"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Resolvedor.java"
+role = "example"
+lang = "java"
+command = "java Resolvedor.java"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "CacheDeDns.java"
+role = "example"
+lang = "java"
+command = "java CacheDeDns.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incidente-failover-banco.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-migracao.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-deploy-paas.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "incidente-failover-regiao.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "roteamento.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-ndots.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-2"

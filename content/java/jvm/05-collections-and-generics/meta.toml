@@ -1,0 +1,126 @@
+id = "collections-and-generics"
+atlas_id = "colecoes-generics"
+order = 5
+atlas_page = "modulos/java/colecoes-generics.html"
+techniques = ["equals-and-hashcode", "stable-hash", "remove-if"]
+topic = "collections-generics"
+
+[npc_look]
+skin = "#6e4630"
+hair = "#14100c"
+shirt = "#2f6a7a"
+pants = "#2a2418"
+hat = "#e8d7b5"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Conciliacao.java"
+role = "example"
+lang = "java"
+command = "java Conciliacao.java"
+
+[[chapters.files]]
+name = "incidente-fila.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Peneira.java"
+role = "example"
+lang = "java"
+command = "java Peneira.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incidente-lombok.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "Igualdade.java"
+role = "example"
+lang = "java"
+command = "java Igualdade.java"
+
+[[chapters.files]]
+name = "incidente-tolist.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Erasure.java"
+role = "example"
+lang = "java"
+command = "java Erasure.java"
+
+[[chapters.files]]
+name = "incidente-tipo-apagado.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "hashmap.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-recursive-update.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "Lru.java"
+role = "example"
+lang = "java"
+command = "java Lru.java"

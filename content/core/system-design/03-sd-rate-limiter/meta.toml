@@ -1,0 +1,77 @@
+id = "sd-rate-limiter"
+atlas_id = "sd-rate-limiter"
+order = 3
+atlas_page = "modulos/system-design/rate-limiter.html"
+techniques = ["token-bucket", "shared-atomic-counter", "fail-open"]
+
+[npc_look]
+skin = "#d9a07a"
+hair = "#5a3a24"
+shirt = "#ff6b1a"
+pants = "#2a2a35"
+hat = "#f2eee4"
+hair_style = "long"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Limitadores.java"
+role = "example"
+lang = "java"
+command = "java Limitadores.java"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "PodsContando.java"
+role = "example"
+lang = "java"
+command = "java -cp \"libs/*\" PodsContando.java"
+deps = ["io.github.resilience4j:resilience4j-ratelimiter:2.3.0", "io.github.resilience4j:resilience4j-core:2.3.0", "org.slf4j:slf4j-api:1.7.30"]
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "incidente-redis.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters]]
+index = 4
+extra = true
+
+[[chapters.files]]
+name = "incidente-relatorio.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"

@@ -1,0 +1,120 @@
+id = "session-token-jwt"
+atlas_id = "sessao-token-jwt"
+order = 4
+atlas_page = "modulos/autenticacao/sessao-token-jwt.html"
+techniques = ["fixed-algorithm", "short-access-token", "shared-session"]
+
+[npc_look]
+skin = "#e0b48c"
+hair = "#8a4a2a"
+shirt = "#9e2530"
+pants = "#2a1e22"
+beard = true
+beard_color = "#8a4a2a"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "SessaoEmTresInstancias.java"
+role = "example"
+lang = "java"
+command = "java SessaoEmTresInstancias.java"
+
+[[chapters.files]]
+name = "incidente-escalar.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Jwt.java"
+role = "example"
+lang = "java"
+command = "java Jwt.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incidente-homolog.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "incidente-pix.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "RefreshRotacao.java"
+role = "example"
+lang = "java"
+command = "java RefreshRotacao.java"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-xss.text"
+role = "incident"
+lang = "text"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "SecurityConfig.java"
+role = "trap"
+lang = "java"
+slot = "c4-trap-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "incidente-rotacao.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "header-atacante.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "RenovarRefresh.java"
+role = "trap"
+lang = "java"
+slot = "c5-trap-1"

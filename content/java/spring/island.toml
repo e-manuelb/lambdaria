@@ -1,0 +1,4 @@
+id = "spring"
+order = 2
+atlas_regions = ["vale"]
+bosses = ["valley-circular-bean", "valley-context"]

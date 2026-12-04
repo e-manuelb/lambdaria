@@ -1,0 +1,107 @@
+id = "https-tls"
+atlas_id = "https-tls"
+order = 6
+atlas_page = "modulos/seguranca/https-tls.html"
+techniques = ["full-chain", "dedicated-truststore", "acme-renewal"]
+
+[npc_look]
+skin = "#d9a07a"
+hair = "#e8e0cc"
+shirt = "#5b6270"
+pants = "#2a2a35"
+beard = true
+beard_color = "#e8e0cc"
+hair_style = "bald"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Aperto.java"
+role = "example"
+lang = "java"
+command = "java Aperto.java"
+
+[[chapters.files]]
+name = "incidente-mitm.log"
+role = "incident"
+lang = "text"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Linhagem.java"
+role = "example"
+lang = "java"
+command = "java Linhagem.java"
+
+[[chapters.files]]
+name = "incidente-parceiro.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "application.yml"
+role = "example"
+lang = "yaml"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-domingo.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "application.yml"
+role = "example"
+lang = "yaml"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "incidente-rotacao.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "retomada.md"
+role = "idea"
+lang = "md"

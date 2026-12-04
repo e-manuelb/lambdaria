@@ -1,0 +1,101 @@
+id = "coding-arrays-hash"
+atlas_id = "coding-arrays-hash"
+order = 18
+atlas_page = "modulos/coding/arrays-hash.html"
+techniques = ["prefix-sum-zero-seed", "count-as-key", "window-start-never-moves-back"]
+
+[npc_look]
+skin = "#e0b48a"
+hair = "#1c1a17"
+shirt = "#f1ead8"
+pants = "#f1ead8"
+hat = "#c8322b"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Anagramas.java"
+role = "example"
+lang = "java"
+command = "java Anagramas.java"
+
+[[chapters.files]]
+name = "incidente-contagem.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "SomaK.java"
+role = "example"
+lang = "java"
+command = "java SomaK.java"
+
+[[chapters.files]]
+name = "incidente-conciliacao.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "SemRepetir.java"
+role = "example"
+lang = "java"
+command = "java SemRepetir.java"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "TresSoma.java"
+role = "example"
+lang = "java"
+command = "java TresSoma.java"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Variacoes.java"
+role = "example"
+lang = "java"
+command = "java Variacoes.java"

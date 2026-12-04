@@ -1,0 +1,442 @@
++++
+title = "AWS na prática com Java"
+npc = "Seu Abílio Conferente"
+hello = [
+  "Todo contêiner que entra leva etiqueta, e a etiqueta diz em que pilha ele fica.",
+  "Se todo mundo etiqueta com a data de hoje, uma pilha tomba e as outras ficam vazias.",
+]
+after = "Etiqueta boa espalha a carga. Etiqueta ruim afunda uma pilha só."
+
+[techniques.query-sort-key]
+name = "Query por faixa de SK"
+desc = "Desenhe PK e SK a partir dos padrões de acesso, para uma Query ler só um trecho ordenado em vez de um Scan na tabela toda."
+
+[techniques.write-sharding]
+name = "Sufixo na chave quente"
+desc = "Espalhe um valor de PK quente com sufixo (MERCHANT#id#7) e leia consultando todos os sufixos."
+
+[techniques.sns-fan-out]
+name = "Fan-out SNS para filas"
+desc = "Um tópico SNS com uma fila SQS por consumidor: cada serviço no seu ritmo, com retry e DLQ próprios."
++++
+
+# Fila, tópico, barramento ou stream
+
+- Fila é trabalho para um consumidor; tópico é um fato com uma cópia por assinante; barramento roteia pelo conteúdo; stream guarda e deixa reler.
+- Para avisar vários serviços, uso um tópico com uma fila por consumidor: cada um tem seu ritmo, seu retry e sua DLQ.
+- Quem decide o resultado continua síncrono. E todo consumidor é idempotente, porque a entrega é pelo menos uma vez.
+
+## ideia.md
+
+```md
+# Quem recebe a mensagem?
+- **Fila**, a bandeja da cozinha: cada papel vai para um cozinheiro só. Na **AWS** (Amazon Web Services, Serviços Web da Amazon) é o **SQS** (Simple Queue Service, Serviço de Filas Simples).
+- **Tópico**, o alto-falante: todo assinante ouve. É o **SNS** (Simple Notification Service, Serviço de Notificação Simples).
+- **Barramento**, a recepção que lê o destinatário: regras roteiam pelo conteúdo. É o EventBridge.
+- **Stream**, o livro de registro: cada um relê no seu ritmo. É o Kafka no **MSK** (Managed Streaming for Apache Kafka, Kafka Gerenciado) ou o Kinesis.
+**Regra:** trabalho a fazer → fila; fato para vários → tópico com filas; rotear por conteúdo → barramento; ordem e releitura → stream.
+- Todos entregam **pelo menos uma vez**: o consumidor precisa ser idempotente.
+```
+
+```notes
+2 = "A fila FIFO (First In, First Out, primeiro a entrar, primeiro a sair) dá ordem por grupo e deduplicação, com vazão menor."
+5 = "O SQS apaga a mensagem ao consumir. O stream guarda o histórico, e cada consumidor relê no seu ritmo."
+```
+
+```panel
+kind = "table"
+title = "Quatro modelos"
+header = ["Modelo", "Serviço", "Quem recebe", "Escolha quando"]
+rows = [
+  ["fila", "SQS", "um consumidor por mensagem", "trabalho a fazer, com retry e DLQ (Dead-Letter Queue, Fila de Mensagens Mortas)"],
+  ["tópico", "SNS", "todos os assinantes", "avisar vários de um fato"],
+  ["barramento", "EventBridge", "quem casa com a regra", "rotear pelo conteúdo"],
+  ["stream", "MSK, Kinesis", "cada consumidor, relendo", "volume alto, ordem por chave"],
+]
+```
+
+## FanOut.java
+
+```java
+public class FanOut {
+    static final String[] S =
+        {"antifraude", "e-mail", "contabilidade"};
+
+    static void ver(String titulo, int[] n) {
+        System.out.println(titulo);
+        for (int i = 0; i < 3; i++)
+            System.out.println(
+                "  " + S[i] + ": " + n[i]);
+    }
+
+    public static void main(String[] args) {
+        // uma fila: cada mensagem vai para um só
+        int[] fila = new int[3];
+        for (int p = 0; p < 6; p++) fila[p % 3]++;
+        ver("uma fila (de 6):", fila);
+
+        // tópico + uma fila por serviço
+        int[] filas = new int[3];
+        long t0 = System.currentTimeMillis();
+        for (int p = 0; p < 6; p++)
+            for (int i = 0; i < 3; i++) filas[i]++;
+        long ms = System.currentTimeMillis() - t0;
+        ver("tópico + filas (de 6):", filas);
+
+        // o e-mail cai; os outros consomem tudo
+        filas[0] = 0;
+        filas[2] = 0;
+        ver("e-mail caiu (pendentes):", filas);
+        System.out.println("publicador esperou "
+            + ms + " ms");
+    }
+}
+```
+
+```output
+uma fila (de 6):
+  antifraude: 2
+  e-mail: 2
+  contabilidade: 2
+tópico + filas (de 6):
+  antifraude: 6
+  e-mail: 6
+  contabilidade: 6
+e-mail caiu (pendentes):
+  antifraude: 0
+  e-mail: 6
+  contabilidade: 0
+publicador esperou 0 ms
+```
+
+```notes
+22 = "Publica uma vez; o SNS copia para cada fila assinante."
+29 = "A mensagem espera na fila. Depois de N falhas, vai para a DLQ."
+```
+
+## incidente-pagamento.log
+
+{{quiz:c1-incident-1}}
+
+# Arquivo grande vai direto ao S3
+
+- O arquivo não passa pela API: ela autoriza e devolve uma URL pré-assinada curta, e o cliente envia direto ao S3.
+- O evento do bucket cai numa fila e um worker processa, então a API fica sem estado, sem heap estourado e sem timeout.
+- Crio um cliente do SDK por aplicação, como bean, e a credencial vem da cadeia padrão, nunca do código.
+
+## ideia.md
+
+```md
+# Quem assina, quem recebe
+- O **S3** (Simple Storage Service, Serviço de Armazenamento Simples) guarda o arquivo. A **API** (Application Programming Interface, Interface de Programação de Aplicações) só assina uma **URL** (Uniform Resource Locator, Localizador Uniforme de Recursos) pré-assinada.
+- A URL é uma permissão curta: vale poucos minutos.
+- Arquivo grande vai em **multipart**: partes em paralelo e retomada de falha. O **SDK** (Software Development Kit, Kit de Desenvolvimento de Software) faz isso por você.
+- **Block Public Access** ligado, sempre: bucket público por engano é vazamento clássico.
+- Uma regra de **ciclo de vida** apaga multipart incompleto, que cobra calado.
+- Objeto criado vira evento numa fila, e um worker processa.
+```
+
+```notes
+7 = "O worker é idempotente: o evento pode chegar duas vezes, como no capítulo 1."
+```
+
+```panel
+kind = "flow"
+title = "O caminho do comprovante"
+caption = "Com credencial de role, a validade da URL acaba junto com a da sessão."
+steps = [
+  "cliente pede a URL",
+  "API",
+  "cliente",
+  "S3",
+  "fila SQS",
+  "worker processa",
+]
+```
+
+## incidente-upload.log
+
+{{quiz:c2-incident-1}}
+
+## Assinar.java
+
+```java
+import java.net.URI;
+import java.time.Duration;
+import software.amazon.awssdk.auth.credentials.*;
+import software.amazon.awssdk.regions.Region;
+import software.amazon.awssdk.services.s3.presigner.*;
+
+public class Assinar {
+    public static void main(String[] args) {
+        // chaves falsas, só para rodar offline
+        var chave = AwsBasicCredentials
+            .create("AKIAFALSA", "segredo-falso");
+        var presigner = S3Presigner.builder()
+            .region(Region.EU_WEST_1)
+            .credentialsProvider(
+                StaticCredentialsProvider
+                    .create(chave))
+            .build();
+
+        var url = presigner.presignPutObject(r -> r
+            .signatureDuration(Duration.ofMinutes(10))
+            .putObjectRequest(b -> b
+                .bucket("acme-comprovantes")
+                .key("pagamentos/p233.pdf")));
+        var u = URI.create(url.url().toString());
+        p("método", url.httpRequest().method());
+        p("host", u.getHost());
+        p("caminho", u.getPath());
+        p("expira (s)", q(u, "X-Amz-Expires"));
+        p("assinados", q(u, "X-Amz-SignedHeaders"));
+        p("bytes do arquivo na API", 0);
+    }
+
+    static void p(String k, Object v) {
+        System.out.println(k + ": " + v);
+    }
+
+    static String q(URI u, String nome) {
+        for (var s : u.getQuery().split("&"))
+            if (s.startsWith(nome + "="))
+                return s.substring(nome.length() + 1);
+        return "?";
+    }
+}
+```
+
+```output
+método: PUT
+host: acme-comprovantes.s3.eu-west-1.amazonaws.com
+caminho: /pagamentos/p233.pdf
+expira (s): 600
+assinados: host
+bytes do arquivo na API: 0
+```
+
+```notes
+10 = "Em produção, nada de chave aqui: a cadeia padrão de credenciais acha a task role do ECS (Elastic Container Service, Serviço de Contêineres Elástico)."
+12 = "Um por aplicação, como @Bean. Vale para o S3Client: thread-safe, guarda o pool de conexões. Assinar é conta local: não chama a rede."
+```
+
+```panel
+kind = "table"
+title = "No Spring Boot (Spring Cloud AWS 3.x)"
+header = ["Preciso de", "Uso"]
+rows = [
+  ["URL pré-assinada", "`S3Template.createSignedPutURL`"],
+  ["fila", "`SqsTemplate` e `@SqsListener`"],
+  ["tópico", "`SnsTemplate`"],
+  ["segredo como propriedade", "`spring.config.import: aws-secretsmanager:/prod/pagamentos/db`"],
+]
+```
+
+## armadilha.java
+
+{{quiz:c2-trap-1}}
+
+# DynamoDB: a tabela nasce das perguntas
+
+- No DynamoDB começo pelos padrões de acesso: cada um vira uma Query com uma PK e uma faixa de SK.
+- A PK escolhe a partição por hash; a SK ordena os itens dela e permite faixa e prefixo.
+- Scan lê e cobra a tabela toda. Padrão novo ganha um GSI, e consulta ad hoc ou join é caso de banco relacional.
+
+## ideia.md
+
+```md
+# Etiqueta, gaveta e folha
+- O **DynamoDB** é um arquivo de pastas suspensas. A **PK** (Partition Key, Chave de Partição) é a etiqueta: por hash, escolhe a gaveta.
+- A **SK** (Sort Key, Chave de Ordenação) mantém as folhas da pasta em ordem.
+- **Query** abre uma pasta e lê um trecho seguido. **Scan** lê o arquivo todo.
+- Primeiro liste os padrões de acesso; depois desenhe as chaves.
+- Padrão que a chave não cobre ganha um **GSI** (Global Secondary Index, Índice Secundário Global).
+- Relatório, filtro livre e join: banco relacional.
+```
+
+```notes
+2 = "Cada valor de PK aguenta cerca de 1.000 escritas/s, por maior que seja a tabela. Se o tráfego todo cai numa PK, o excedente é rejeitado."
+6 = "Outra PK e SK sobre os mesmos itens, atualizada de forma assíncrona: a leitura nele pode vir atrasada."
+```
+
+```panel
+kind = "table"
+title = "Do padrão de acesso à chave"
+caption = "Item de no máximo 400 KB."
+header = ["Padrão de acesso", "Chave"]
+rows = [
+  ["pedidos do cliente em outubro", "PK `CLIENTE#42`, SK entre `PEDIDO#2026-10` e `PEDIDO#2026-10~`"],
+  ["perfil e pedidos numa ida", "PK `CLIENTE#42`, entidades por prefixo na mesma tabela"],
+  ["pendentes do dia", "GSI com PK `STATUS#PENDENTE`"],
+]
+```
+
+## Tabela.java
+
+```java
+import java.util.*;
+
+public class Tabela {
+    // PK -> (SK em ordem -> valor)
+    static Map<String, TreeMap<String, String>> t =
+        new HashMap<>();
+
+    static void put(String pk, String sk, String v) {
+        t.computeIfAbsent(pk, k -> new TreeMap<>())
+            .put(sk, v);
+    }
+
+    public static void main(String[] args) {
+        String pk = "CLIENTE#42";
+        put(pk, "PERFIL", "Ana");
+        put(pk, "PEDIDO#2026-09-12", "39,90");
+        put(pk, "PEDIDO#2026-10-01", "120,00");
+        put(pk, "PEDIDO#2026-10-15", "15,50");
+        put(pk, "PEDIDO#2026-11-02", "42,00");
+        for (int c = 1; c <= 2000; c++)
+            put("CLIENTE#" + (1000 + c),
+                "PEDIDO#2026-10-05", "10,00");
+
+        // Query: uma PK e uma faixa de SK
+        var outubro = t.get(pk).subMap(
+            "PEDIDO#2026-10", "PEDIDO#2026-11");
+        System.out.println("Query: " + outubro);
+        System.out.println("itens lidos: "
+            + outubro.size());
+
+        // Scan: lê a tabela toda e filtra depois
+        int lidos = t.values().stream()
+            .mapToInt(Map::size).sum();
+        System.out.println("Scan leria: " + lidos);
+    }
+}
+```
+
+```output
+Query: {PEDIDO#2026-10-01=120,00, PEDIDO#2026-10-15=15,50}
+itens lidos: 2
+Scan leria: 2005
+```
+
+```notes
+25 = "Isto é a Query: uma PK e uma faixa de SK. Lê só o que devolve."
+32 = "O filtro do Scan vem depois da leitura: você paga os 2.005 itens."
+```
+
+## armadilha.java
+
+{{quiz:c3-trap-1}}
+
+# Chave quente: tabela ociosa que rejeita
+
+- Cada valor de PK aguenta cerca de 1.000 escritas e 3.000 leituras por segundo, por mais capacidade que a tabela tenha.
+- Acho a chave com o CloudWatch Contributor Insights, que mostra as PKs mais acessadas e as mais rejeitadas.
+- Corrijo com sufixo na PK, pagando N Queries na leitura, ou com PK de alta cardinalidade e GSI. On-demand não resolve chave quente.
+
+## incidente-throttling.log
+
+{{quiz:c4-incident-1}}
+
+## Particoes.java
+
+```java
+import java.util.*;
+import java.util.function.*;
+
+public class Particoes {
+    static final int N = 10, LIMITE = 1000;
+
+    static int particao(String pk) {
+        return Math.floorMod(
+            pk.hashCode() * 0x9E3779B1, N);
+    }
+
+    static char barra(int x) {
+        if (x > LIMITE) return '█';
+        if (x > LIMITE / 2) return '▆';
+        return x > 0 ? '▂' : '·';
+    }
+
+    // 5.000 escritas/s; cada chave cai numa partição
+    static void carga(String nome,
+                      Supplier<String> chave) {
+        int[] p = new int[N];
+        var b = new StringBuilder();
+        for (int i = 0; i < 5000; i++)
+            p[particao(chave.get())]++;
+        int rej = 0;
+        for (int x : p) {
+            rej += Math.max(0, x - LIMITE);
+            b.append(barra(x));
+        }
+        System.out.printf("%-26s %s  rejeitadas %4d%n",
+            nome, b, rej);
+    }
+
+    public static void main(String[] args) {
+        var r = new Random(1);
+        // 200 lojas; a loja-1 tem 40% do tráfego
+        Supplier<String> loja = () ->
+            r.nextDouble() < 0.4 ? "loja-1"
+                : "loja-" + (2 + r.nextInt(199));
+        carga("PK = data", () -> "2026-10-29");
+        carga("PK = lojaId", loja);
+        carga("PK = lojaId + sufixo 0..9",
+            () -> loja.get() + "#" + r.nextInt(10));
+        carga("PK = pedidoId (UUID)", () ->
+            new UUID(r.nextLong(), r.nextLong())
+                .toString());
+    }
+}
+```
+
+```output
+PK = data                  ····█·····  rejeitadas 4000
+PK = lojaId                ▂▂▂▂█▂▂▂▂▂  rejeitadas 1287
+PK = lojaId + sufixo 0..9  ▂▂▂▂▆▆▆▆▂▆  rejeitadas    0
+PK = pedidoId (UUID)       ▂▂▆▆▂▆▂▂▆▂  rejeitadas    0
+```
+
+```notes
+40 = "Todas as escritas do dia na mesma chave: 80% rejeitadas."
+43 = "Aqui o sufixo é sorteado. Calcule-o de algo do item, como o id do pedido, para saber onde cada um está."
+45 = "Espalha bem, mas só responde \"o pedido X\"."
+```
+
+```panel
+kind = "table"
+title = "Dois caminhos"
+caption = "O modo on-demand ajusta a capacidade da tabela inteira, não o limite de cada chave."
+header = ["Correção", "Escrita", "Leitura"]
+rows = [
+  ["sufixo na PK quente", "espalha por N chaves", "N Queries em paralelo, e juntar"],
+  ["PK = pedidoId + GSI por loja", "espalha", "o GSI também tem partição e esquenta igual"],
+]
+```
+
+# Mais fundo: a conta dobrou e o resto do mapa
+
+- Conta alta: Cost Explorer por serviço e tag, depois por usage type. NAT, tráfego entre zonas, logs e Scans não aparecem no diagrama.
+- S3 e DynamoDB pelo NAT: gateway endpoint grátis. Os outros serviços: interface endpoint, que compensa com volume.
+- Na borda, ALB basta para Spring no ECS; API Gateway entra com Lambda, chaves e planos de uso.
+
+## incidente-fatura.log
+
+{{quiz:c5-incident-1}}
+
+## borda-e-config.md
+
+```md
+# Borda, segredos e custo de log
+- **ALB** (Application Load Balancer, Balanceador de Carga de Aplicação) basta para Spring no ECS. O API Gateway entra com Lambda, chaves e planos de uso por cliente, e corta em 29 s por padrão.
+- **Secrets Manager** tem rotação e cobra por segredo. O **Parameter Store** guarda configuração e SecureString, e o padrão é sem custo.
+- **CloudWatch Logs** cobra por GB ingerido e guarda para sempre sem retenção. DEBUG e corpo de requisição custam mais que servidor.
+- **LocalStack** exige conta e token desde março de 2026. Alternativas: ElasticMQ e Moto.
+- O melhor teste isola o SDK atrás de uma interface sua.
+- **DynamoDB**: on-demand é ótimo para carga irregular. Com carga alta e estável, capacidade provisionada com auto scaling sai bem mais barata.
+```
+
+```notes
+3 = "Leia uma vez e guarde em cache, respeitando a rotação; nunca a cada requisição."
+5 = "No CI (Continuous Integration, Integração Contínua) também: o token vira segredo do pipeline."
+```

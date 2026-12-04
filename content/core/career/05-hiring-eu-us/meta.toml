@@ -1,0 +1,102 @@
+id = "hiring-eu-us"
+atlas_id = "processos-eu-eua"
+order = 5
+atlas_page = "modulos/entrevista/processos.html"
+techniques = ["notice-period", "total-comp-by-year", "line-up-offers"]
+
+[npc_look]
+skin = "#dcb08a"
+hair = "#c9472f"
+shirt = "#f2f4f8"
+pants = "#243a66"
+glasses = true
+hair_style = "long"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "recruiter-email.txt"
+role = "incident"
+lang = "text"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "screen-call.txt"
+role = "incident"
+lang = "text"
+slot = "c2-incident-1"
+
+[[chapters.files]]
+name = "Overlap.java"
+role = "example"
+lang = "java"
+command = "java Overlap.java"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "Years.java"
+role = "example"
+lang = "java"
+command = "java Years.java"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "calendar.txt"
+role = "incident"
+lang = "text"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "recruiter-reply.txt"
+role = "incident"
+lang = "text"
+slot = "c4-incident-2"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "equity.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "background-check.txt"
+role = "incident"
+lang = "text"
+slot = "c5-incident-1"

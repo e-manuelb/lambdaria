@@ -1,0 +1,113 @@
+id = "behavioral"
+atlas_id = "behavioral"
+order = 2
+atlas_page = "modulos/entrevista/behavioral.html"
+techniques = ["i-in-the-action", "measured-result", "two-stories-per-theme"]
+
+[npc_look]
+skin = "#f0cba8"
+hair = "#7a4a2a"
+shirt = "#8a3b5c"
+pants = "#2a2f45"
+hair_style = "long"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "StarCheck.java"
+role = "example"
+lang = "java"
+command = "java StarCheck.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c1-trap-1"
+
+[[chapters.files]]
+name = "incidente-seis-minutos.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "StoryBank.java"
+role = "example"
+lang = "java"
+command = "java StoryBank.java"
+
+[[chapters.files]]
+name = "incidente-debrief.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Medida.java"
+role = "example"
+lang = "java"
+command = "java Medida.java"
+
+[[chapters.files]]
+name = "incidente-sonda.log"
+role = "incident"
+lang = "text"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incidente-commit.log"
+role = "incident"
+lang = "text"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "incidente-sexta.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"

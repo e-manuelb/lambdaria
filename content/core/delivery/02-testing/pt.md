@@ -1,0 +1,322 @@
++++
+title = "Unidade, integração e funcionais"
+npc = "Seu Brasa"
+hello = [
+  "Solda boa eu testo na bancada antes de ir para o navio.",
+  "Mas tem defeito que só aparece com o casco na água.",
+]
+after = "Bancada para a solda, doca para o encaixe. Cada teste no seu lugar."
+
+[techniques.real-database]
+name = "Banco real no teste"
+desc = "SQL nativo e migration testados no PostgreSQL de produção, não H2."
+
+[techniques.flush-in-test]
+name = "Flush antes do assert"
+desc = "Em teste transacional, chame flush para o INSERT chegar ao banco; sem isso, a constraint nunca é exercitada."
+
+[techniques.await-condition]
+name = "Esperar a condição, não dormir"
+desc = "Para algo assíncrono, espere a condição com timeout (Awaitility) no lugar de Thread.sleep."
++++
+
+# O teste mais barato que pega o bug
+
+- Unidade prova a regra, integração prova o encaixe com Spring e banco, ponta a ponta prova o fluxo visto de fora.
+- Subindo a pirâmide o teste pega mais tipos de bug, mas fica mais lento e só aponta o sintoma.
+- Pergunto qual o teste mais barato que pegaria este bug.
+- Configuração de produção nenhum teste pega: quem pega é o smoke test depois do deploy e o alerta.
+
+## ideia.md
+
+```md
+# Freio na bancada, carro na pista
+- **Unidade**: uma classe, sem Spring, dublês nas bordas.
+- **Fatia** (`@WebMvcTest`, `@DataJpaTest`): uma camada do Spring.
+- **Integração** (`@SpringBootTest` + banco real): o encaixe de tudo.
+- **Ponta a ponta**: app no ar, chamada por **HTTP** (Hypertext Transfer Protocol, Protocolo de Transferência de Hipertexto).
+Quanto mais alto, mais bug pega, mais lento e menos preciso o diagnóstico. Pergunte: **qual o teste mais barato que pegaria este bug?**
+```
+
+```notes
+5 = "Quando falha, diz o sintoma (veio 15.0, esperado 42.0), não a linha."
+6 = "É proporção, não lei: serviço com pouca regra e muita integração pode ter mais testes no meio."
+```
+
+```panel
+kind = "table"
+title = "Quem pega cada bug primeiro"
+caption = "Medido na página: unidade ~0,01 s; contexto inteiro ~1 s + contêiner ~0,7 s."
+header = ["Bug", "Camada mais barata", "Por quê"]
+rows = [
+  ["Frete do Norte com a tabela do Sul", "unidade", "é regra pura"],
+  ["Campo `valorTotal` virou `total` no **JSON** (JavaScript Object Notation, Notação de Objetos JavaScript)", "fatia web", "só quem passa pelo Jackson vê o JSON"],
+  ["Estorno aceita chamada sem token", "fatia web com a segurança importada", "o filtro é da camada web"],
+  ["Query nativa `ON CONFLICT` sem índice único", "integração com PostgreSQL", "o motor real recusa"],
+  ["Auditoria `REQUIRES_NEW` por self-invocation", "integração", "com mock não há proxy"],
+  ["URL do gateway errada só no `application-prod.yml`", "nenhuma", "smoke test depois do deploy"],
+]
+```
+
+## incidente-sexta.log
+
+{{quiz:c1-incident-1}}
+
+# Unidade: dublê na borda, assert no resultado
+
+- Unidade é arrange, act, assert, sem Spring; o JUnit 5 cria uma instância nova da classe por teste.
+- Stub devolve resposta pronta, mock também grava as chamadas, fake é uma implementação leve que funciona.
+- Mock sem roteiro devolve null, 0 ou false, e o erro aparece longe da causa.
+- Mocko nas bordas e confiro resultado e estado; verify de chamada interna quebra em toda refatoração.
+
+## ideia.md
+
+```md
+# O dublê cai do jeito combinado
+- Teste de unidade: arrange (monta), act (executa), assert (confere).
+- JUnit 5: instância nova por método, ordem não garantida.
+- Mockito: `when/thenReturn` e `verify`; sem roteiro, valor padrão.
+- Mock nas bordas (gateway, fila, e-mail); assert em resultado e estado.
+- Não mocke o que não é seu: envolva a biblioteca numa interface sua e prove o adaptador com integração.
+```
+
+```notes
+3 = "Por isso um campo comum nunca vaza entre testes; só static vaza, e aí o resultado depende da ordem."
+```
+
+```panel
+kind = "table"
+title = "Três dublês"
+caption = "Estado contra comportamento: Fowler, \"Mocks Aren't Stubs\"."
+header = ["Dublê", "O que faz", "O teste confere"]
+rows = [
+  ["Stub", "devolve resposta pronta", "o resultado"],
+  ["Mock", "devolve resposta e grava as chamadas", "as chamadas, com `verify`"],
+  ["Fake", "implementação leve que funciona (repositório num `HashMap`)", "o estado final"],
+]
+```
+
+## Bancada.java
+
+```java
+import java.util.*;
+
+public class Bancada {
+    interface Gateway { String autorizar(long c); }
+
+    record Cobranca(Gateway g) {
+        String cobrar(long c) {
+            if (c <= 0) throw new
+                IllegalArgumentException("valor <= 0");
+            return g.autorizar(c);
+        }
+    }
+    // dublê: devolve o combinado; senão, null
+    static Gateway dubla(Map<Long, String> m) {
+        return c -> m.get(c);
+    }
+    static void igual(Object esperado, Object v) {
+        if (!Objects.equals(esperado, v))
+            throw new AssertionError("esperado "
+                + esperado + ", veio " + v);
+    }
+    static void teste(String nome, Runnable r) {
+        try {
+            r.run();
+            System.out.println("ok    " + nome);
+        } catch (AssertionError e) {
+            System.out.println("FALHA " + nome
+                + ": " + e.getMessage());
+        }
+    }
+
+    public static void main(String[] a) {
+        // arrange, act, assert; cenário próprio
+        teste("autoriza 1990", () -> {
+            var g = dubla(Map.of(1990L, "AUT-7"));
+            var s = new Cobranca(g);
+            igual("AUT-7", s.cobrar(1990));
+        });
+        teste("roteiro esquecido", () -> {
+            var s = new Cobranca(dubla(Map.of()));
+            igual("AUT-1", s.cobrar(500));
+        });
+    }
+}
+```
+
+```output
+ok    autoriza 1990
+FALHA roteiro esquecido: esperado AUT-1, veio null
+```
+
+```notes
+15 = "É o que o Mockito faz sem when(...): devolve null, 0, false ou coleção vazia."
+39 = "O dublê devolveu null e o service repassou: o erro só aparece no assert. Com MockitoExtension (modo estrito), stub nunca usado reprova o teste: UnnecessaryStubbingException."
+```
+
+## incidente-refatoracao.log
+
+{{quiz:c2-incident-1}}
+
+# Integração: banco de verdade, transação de verdade
+
+- Fatia sobe só uma camada: @WebMvcTest prova controller, JSON e segurança; @DataJpaTest prova repositório e migration.
+- H2 não é PostgreSQL: ON CONFLICT, JSONB, lock e erro de constraint só se provam no banco de produção, com Testcontainers.
+- O Hibernate só manda o SQL no flush ou no commit; chamo flush antes do assert.
+- O @Transactional do teste deixa a sessão aberta o método inteiro: o lazy passa no teste e quebra em produção.
+
+## ideia.md
+
+```md
+# Ensaio geral no palco de verdade
+- `@WebMvcTest` com MockMvc: controller sem abrir porta.
+- `@DataJpaTest` com rollback no fim: **JPA** (Jakarta Persistence API, API de Persistência Jakarta).
+- `@MockitoBean` troca um bean por mock no contexto (Boot 3.4+, substitui `@MockBean`).
+- Testcontainers sobe o mesmo PostgreSQL de produção; `@ServiceConnection` liga o datasource.
+H2 é ensaiar na sala.
+```
+
+```notes
+4 = "Cada combinação diferente de mocks sobe outro contexto: padronize."
+```
+
+```panel
+kind = "table"
+title = "O que o H2 não prova"
+caption = "Testcontainers custa segundos por classe; reaproveite o contêiner (static)."
+header = ["Recurso", "No H2", "No PostgreSQL"]
+rows = [
+  ["`ON CONFLICT (chave)`", "recusa a sintaxe mesmo em MODE=PostgreSQL", "exige o índice único da migration"],
+  ["JSONB e operadores", "não tem", "tem"],
+  ["Lock (`FOR UPDATE SKIP LOCKED`)", "outro comportamento", "o de produção"],
+  ["Mensagem e código do erro de constraint", "outros", "os que o código trata"],
+]
+```
+
+## EscritaAtrasada.java
+
+```java
+import java.util.*;
+
+public class EscritaAtrasada {
+    static Set<String> banco = new HashSet<>();
+    static List<String> fila = new ArrayList<>();
+
+    static void save(String k) { fila.add(k); }
+
+    static void flush() {
+        for (var k : fila) {
+            if (!banco.add(k)) throw new
+                IllegalStateException("duplicate key "
+                + "value violates unique constraint");
+        }
+        fila.clear();
+    }
+    static void rollback() { fila.clear(); }
+
+    public static void main(String[] a) {
+        save("ana@x.com");
+        save("ana@x.com");
+        rollback();
+        System.out.println(
+            "verde: passou (falso positivo)");
+
+        save("ana@x.com");
+        save("ana@x.com");
+        try {
+            flush();
+        } catch (IllegalStateException e) {
+            System.out.println(
+                "vermelho: " + e.getMessage());
+        }
+    }
+}
+```
+
+```output
+verde: passou (falso positivo)
+vermelho: duplicate key value violates unique constraint
+```
+
+```notes
+7 = "Com id por sequence o Hibernate adia o INSERT; com IDENTITY ele precisa inserir na hora para saber o id."
+22 = "O @DataJpaTest termina assim: o INSERT nunca sai, e constraint, trigger e default do banco nunca rodam."
+29 = "em.flush() no teste: a doc do Spring chama o caso sem ele de falso positivo."
+```
+
+## incidente-lazy.log
+
+{{quiz:c3-incident-1}}
+
+# Ponta a ponta sem teste instável
+
+- Ponta a ponta é @SpringBootTest com RANDOM_PORT e REST Assured: HTTP de verdade, um teste por fluxo crítico.
+- Sem RANDOM_PORT o padrão é MOCK: não há servidor nem porta.
+- Para algo assíncrono, espero a condição com prazo, nunca Thread.sleep.
+- Teste instável é bug: quarentena, ticket com dono e caça às causas de sempre.
+
+## ideia.md
+
+```md
+# O cliente oculto
+- `@SpringBootTest(webEnvironment = RANDOM_PORT)` sobe a app numa porta livre; `@LocalServerPort` injeta.
+- REST Assured: given/when/then com status, `Location` e corpo.
+- O padrão MOCK não sobe servidor: para ele serve o MockMvc.
+- Poucos, só fluxos críticos. O primo é o smoke test, no ambiente real, depois do deploy.
+- Efeito assíncrono (fila, Kafka) não tem hora certa: tempo fixo às vezes falta, às vezes sobra. Espere a condição, com teto (Awaitility).
+- Teste instável é bug, não azar: rerun ensina o time a ignorar vermelho. Tire-o do pipeline que bloqueia (quarentena), dê um dono e ache a causa: estado compartilhado, relógio real, sleep.
+```
+
+```notes
+4 = "Chamar localhost:8080 aí dá Connection refused: ninguém escuta."
+```
+
+```panel
+kind = "flow"
+title = "O PedidoApiTest"
+steps = [
+  "POST /pedidos",
+  "201",
+  "GET /pedidos/{id}",
+  "200",
+]
+```
+
+## armadilha.java
+
+{{quiz:c4-trap-1}}
+
+## incidente-relogio.log
+
+{{quiz:c4-incident-1}}
+
+# Mais fundo: o que o entrevistador cava
+
+- Suíte lenta: conto quantos contextos sobem; cada combinação de @MockitoBean, propriedade ou perfil é um contexto novo.
+- Com RANDOM_PORT o servidor grava em outra thread e transação: o rollback do teste não alcança, então limpo à parte.
+- Entre dois times, teste de contrato pega a quebra de API antes do merge.
+
+## incidente-suite.log
+
+{{quiz:c5-incident-1}}
+
+## contratos.md
+
+```md
+# Contrato entre serviços
+Ponta a ponta entre serviços pega a quebra tarde, devagar e com ruído.
+Teste de contrato divide em duas metades que rodam sozinhas em segundos.
+- **Pact**: o consumidor roda contra servidor simulado e grava o que usa; o build do provedor reproduz contra o código real.
+- **Spring Cloud Contract**: contrato no repositório do provedor (proposto pelo consumidor num **PR**, Pull Request, Pedido de Integração); gera testes do provedor e publica stubs.
+```
+
+```panel
+kind = "table"
+header = ["", "Pact", "Spring Cloud Contract"]
+rows = [
+  ["Onde mora o contrato", "gerado pelo consumidor", "no repositório do provedor"],
+  ["Quem escreve", "o consumidor, a partir do que usa", "o provedor, a pedido do consumidor"],
+  ["O que o outro lado recebe", "o provedor reproduz os pedidos", "testes do provedor e stubs para o consumidor"],
+]
+```

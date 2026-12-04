@@ -1,0 +1,112 @@
+id = "spring-native-aot"
+atlas_id = "spring-native-aot"
+order = 19
+atlas_page = "modulos/spring-operacao/spring-native-aot.html"
+techniques = ["build-time-profiles", "reflection-hint", "extracted-app-cache"]
+topic = "runtime-performance"
+
+[npc_look]
+skin = "#6e4630"
+hair = "#14100c"
+shirt = "#5a6ad0"
+pants = "#22263a"
+hat = "#e8f0f8"
+hair_style = "long"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-autoscaling.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "MundoFechado.java"
+role = "example"
+lang = "java"
+command = "java MundoFechado.java"
+
+[[chapters.files]]
+name = "incidente-redis.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-json-vazio.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters.files]]
+name = "Dicas.java"
+role = "example"
+lang = "java"
+command = "java -cp \"libs/*\" Dicas.java"
+deps = ["org.springframework:spring-core:7.0.10", "commons-logging:commons-logging:1.3.5", "org.jspecify:jspecify:1.0.0"]
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-patch-jdk.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c5-trap-1"
+
+[[chapters]]
+index = 6
+extra = true
+
+[[chapters.files]]
+name = "jit-vs-aot.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-restore-frio.log"
+role = "incident"
+lang = "log"
+slot = "c6-incident-1"

@@ -1,0 +1,513 @@
++++
+title = "GDPR e dados pessoais"
+npc = "Notária Leocádia"
+hello = [
+  "Silêncio, por favor. No Arquivo guardo os registros de cada cidadão.",
+  "Cada pergaminho tem motivo e prazo. Venceu o prazo, o nome sai dele.",
+]
+after = "Nome trocado por sinal, prazo cumprido, chave queimada. O Arquivo fica em ordem."
+
+[techniques.hmac-pseudonym]
+name = "Pseudônimo HMAC no log"
+desc = "Log e evento levam o id ou o HMAC do e-mail, calculado com uma chave secreta e sem cofre de tokens, nunca o dado; ainda é pessoal, mas não se espalha."
+
+[techniques.crypto-shredding]
+name = "Queimar a chave do titular"
+desc = "Cifre por titular o que não se edita, como backup; destruir a chave apaga todas as cópias."
+
+[techniques.anonymize-expired]
+name = "Anonimizar o que venceu"
+desc = "Um job aplica o prazo de retenção: anonimiza o cliente e mantém só o que a lei manda guardar."
++++
+
+# Leva a uma pessoa?
+
+- Dado pessoal é o que leva a uma pessoa, direta ou indiretamente: até IP, cookie e o id interno.
+- Hash simples de e-mail se reverte com uma lista; quem tem o segredo do HMAC volta. Pseudonimizado continua pessoal.
+- Controlador decide e responde; operador trata em nome dele, com contrato. Quem vende para a UE está sujeito.
+
+## ideia.md
+
+```md
+# Leva a uma pessoa?
+- **Dado pessoal** leva a uma pessoa, direta ou indiretamente: nome, e-mail, CPF (Cadastro de Pessoas Físicas), IP (Internet Protocol, Protocolo de Internet), cookie e o id interno que o seu banco liga ao nome.
+- **Pseudonimizado** continua pessoal: o hash simples (SHA, Secure Hash Algorithm, Algoritmo de Hash Seguro) do e-mail se reverte com uma lista de e-mails. O HMAC (Hash-based Message Authentication Code, Código de Autenticação de Mensagem baseado em Hash) volta para quem tem o segredo, e o controlador tem.
+- Só o **anonimizado** de verdade sai do GDPR (General Data Protection Regulation, Regulamento Geral de Proteção de Dados).
+- **Sensível** (art. 9) é saúde, biometria para identificar, religião. Não é "perigoso de vazar": cartão é pessoal, não sensível.
+- O **controlador** decide por que e como e responde. O **operador** trata em nome dele (nuvem, SaaS (Software as a Service, Software como Serviço) de e-mail ou de logs) e precisa de contrato (art. 28).
+- Empresa brasileira que vende para pessoas na UE (União Europeia) está sujeita. A LGPD (Lei Geral de Proteção de Dados) segue quase as mesmas ideias.
+```
+
+```notes
+3 = "Considerando 26: conta o que é razoável para voltar à pessoa. Quem tem o e-mail ou o segredo tem o meio."
+4 = "Agregado pequeno reidentifica: vendas por bairro onde há 1 cliente apontam para ele."
+```
+
+```panel
+kind = "table"
+title = "Classifique o cadastro"
+caption = "Biometria só é sensível quando processada para identificar."
+header = ["Campo", "Classe"]
+rows = [
+  ["nome", "pessoal"],
+  ["IP", "pessoal"],
+  ["id interno (liga ao nome)", "pessoal"],
+  ["hash do e-mail", "pessoal (pseudônimo)"],
+  ["restrição alimentar", "sensível (indica saúde ou religião)"],
+  ["selfie com reconhecimento facial", "sensível (biometria)"],
+  ["a mesma selfie como foto de perfil", "pessoal"],
+  ["últimos 4 dígitos do cartão", "pessoal"],
+  ["vendas por bairro", "não pessoal, se o grupo for grande"],
+]
+```
+
+## Pseudonimo.java
+
+```java
+import java.security.MessageDigest;
+import java.util.*;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+
+public class Pseudonimo {
+    static String sha256(String email) throws Exception {
+        byte[] h = MessageDigest.getInstance("SHA-256")
+            .digest(email.getBytes());
+        return HexFormat.of().formatHex(h, 0, 5);
+    }
+
+    // mesmo e-mail, mesmo token; sem o segredo,
+    // não se volta ao e-mail. Ainda é pessoal.
+    static String pseudonimo(String email, String s)
+            throws Exception {
+        Mac mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec(s.getBytes(),
+            "HmacSHA256"));
+        byte[] h = mac.doFinal(
+            email.toLowerCase().getBytes());
+        return "usr_" + HexFormat.of()
+            .formatHex(h, 0, 5);
+    }
+
+    public static void main(String[] a)
+            throws Exception {
+        var conhecidos = List.of("bia@pix.com",
+            "ana@pix.com", "caio@pix.com");
+        String cofre = "segredo-no-cofre";
+
+        String h = sha256("ana@pix.com");
+        for (String e : conhecidos)
+            if (sha256(e).equals(h))
+                System.out.println(
+                    "sha256: reidentificou " + e);
+
+        String t = pseudonimo("ana@pix.com", cofre);
+        String achou = "nenhum";
+        for (String e : conhecidos)
+            if (pseudonimo(e, "palpite").equals(t))
+                achou = e;
+        System.out.println(
+            "hmac sem segredo: " + achou);
+        boolean igual = t.equals(
+            pseudonimo("ANA@pix.com", cofre));
+        System.out.println("hmac: " + t
+            + (igual ? " (mesmo token)" : ""));
+    }
+}
+```
+
+```output
+sha256: reidentificou ana@pix.com
+hmac sem segredo: nenhum
+hmac: usr_eb82940084 (mesmo token)
+```
+
+```notes
+8 = "Sem segredo, qualquer um que tenha uma lista de e-mails recalcula cada hash e acha a pessoa."
+17 = "HMAC reduz o risco, não tira do GDPR: o controlador tem o segredo e liga o token ao titular."
+41 = "Sem o segredo, nenhum e-mail da lista casa. ANA@ e ana@ dão o mesmo token."
+```
+
+## armadilha.java
+
+{{quiz:c1-trap-1}}
+
+# Motivo, mínimo e prazo
+
+- Todo tratamento precisa de uma base legal; consentimento é só uma, e retirá-lo tem de funcionar.
+- Minimização: coleto, mostro e logo só o necessário. O log leva o id.
+- O GDPR não fixa prazos: cada coluna pessoal tem base e prazo documentados e um job que apaga ou anonimiza o vencido.
+
+## ideia.md
+
+```md
+# Motivo, mínimo e prazo
+- Todo tratamento precisa de uma das **6 bases legais** (art. 6). Consentimento é só uma, e quem consentiu pode retirar: o sistema respeita.
+- **Minimização**: coletar, mostrar e logar só o necessário. O log leva o id; a tela de atendimento, o CPF mascarado.
+- **Conservação**: o GDPR não fixa prazos. Fixam a finalidade e outras leis, como a fiscal.
+- Cada coluna pessoal tem base e prazo documentados, e um job que apaga ou anonimiza o que venceu.
+- Anonimizar o cliente e manter o pedido: a contabilidade continua, a pessoa sai.
+```
+
+```notes
+2 = "Interesse legítimo, como antifraude com IP, exige um teste de ponderação escrito."
+3 = "O `toString()` de um record imprime todos os campos: logar o objeto inteiro leva CPF e e-mail junto."
+```
+
+```panel
+kind = "table"
+title = "Base legal e exemplo no delivery"
+caption = "Faltam interesses vitais e interesse público: quase não aparecem em backend privado."
+header = ["Base", "Exemplo"]
+rows = [
+  ["Consentimento", "newsletter e push, retirável tão fácil quanto foi dado"],
+  ["Contrato", "endereço para entregar o pedido"],
+  ["Obrigação legal", "nota fiscal, pelo prazo da lei fiscal"],
+  ["Interesse legítimo", "antifraude com IP, com teste de ponderação"],
+]
+```
+
+## Retencao.java
+
+```java
+import java.time.LocalDate;
+import java.util.*;
+
+public class Retencao {
+    record Pedido(int id, int clienteId, int valor,
+                  String endereco, String telefone,
+                  LocalDate entrega) {}
+    record Cliente(int id, String email,
+                   LocalDate ultimoAcesso) {}
+
+    public static void main(String[] a) {
+        LocalDate hoje = LocalDate.of(2026, 11, 12);
+        var pedidos = new ArrayList<>(List.of(
+            new Pedido(1, 41, 80, "Rua A, 10",
+                "1199-0001", LocalDate.of(2026, 11, 1)),
+            new Pedido(2, 42, 55, "Rua B, 20",
+                "1199-0002", LocalDate.of(2024, 3, 9))));
+        var clientes = new ArrayList<>(List.of(
+            new Cliente(41, "ana@pix.com",
+                LocalDate.of(2026, 10, 1)),
+            new Cliente(42, "bia@pix.com",
+                LocalDate.of(2024, 3, 9))));
+
+        int enderecos = 0, contas = 0;
+        for (int i = 0; i < pedidos.size(); i++) {
+            Pedido p = pedidos.get(i);
+            if (p.endereco() != null && p.entrega()
+                    .isBefore(hoje.minusDays(90))) {
+                pedidos.set(i, new Pedido(p.id(),
+                    p.clienteId(), p.valor(),
+                    null, null, p.entrega()));
+                enderecos++;
+            }
+        }
+        for (int i = 0; i < clientes.size(); i++) {
+            Cliente c = clientes.get(i);
+            if (c.ultimoAcesso()
+                    .isBefore(hoje.minusYears(2))) {
+                clientes.set(i, new Cliente(c.id(),
+                    "anon-" + c.id() + "@invalid",
+                    c.ultimoAcesso()));
+                contas++;
+            }
+        }
+        System.out.println("retenção: " + enderecos
+            + " endereço, " + contas + " conta");
+        System.out.println("pedido 2 segue: "
+            + pedidos.get(1).valor() + " reais, "
+            + clientes.get(1).email());
+    }
+}
+```
+
+```output
+retenção: 1 endereço, 1 conta
+pedido 2 segue: 55 reais, anon-42@invalid
+```
+
+```notes
+28 = "O prazo vem da política de retenção, não do gosto do dev: 90 dias depois da entrega."
+38 = "Cliente inativo há 2 anos vira anon-42@invalid. O pedido e o valor ficam para a contabilidade."
+```
+
+```panel
+kind = "list"
+title = "No Spring Boot"
+items = [
+  "`@Scheduled(cron = \"0 0 3 * * *\")` num método de um `@Component`, e `@EnableScheduling` numa `@Configuration`.",
+  "Dentro de `@Transactional`, o SQL (Structured Query Language, Linguagem de Consulta Estruturada) da política: `UPDATE pedidos SET endereco_entrega = NULL ...`.",
+  "O inventário vive no banco: `COMMENT ON COLUMN clientes.email IS 'pessoal; base: contrato; retenção: 2 anos'`.",
+]
+```
+
+## armadilha.java
+
+{{quiz:c2-trap-1}}
+
+# Apagar em todo lugar
+
+- O titular pede acesso, apagamento e portabilidade; a resposta vem em até 1 mês.
+- O difícil é "todo": começo pelo inventário de onde o dado mora e apago ou anonimizo, menos o que a lei obriga a guardar.
+- Backup não se edita: reaplico a lista de apagados, ou destruo a chave do titular.
+
+## ideia.md
+
+```md
+# Apagar é achar todas as cópias
+- O titular pede **acesso** (uma cópia), **apagamento** e **portabilidade**. A resposta vem em até 1 mês, prorrogável.
+- O difícil é a palavra **todo**. Comece pelo inventário de onde o dado mora.
+- Exceção do art. 17(3): fica só o que a lei obriga, como a nota fiscal. Nunca `DELETE` do cliente com `ON DELETE CASCADE`.
+- Três técnicas: **não espalhar** (eventos e logs levam o id), **pseudonimizar** o que precisa de id estável, **cifrar por titular** o que não se edita.
+- **Crypto-shredding**: destruir a chave do titular deixa todas as cópias ilegíveis. A chave mora num KMS (Key Management Service, Serviço de Gerenciamento de Chaves), longe do backup.
+```
+
+```notes
+4 = "O cascade levaria junto pedidos e notas fiscais, que a lei manda guardar."
+```
+
+```panel
+kind = "table"
+title = "Onde o dado mora e como apagar"
+header = ["Onde", "Como"]
+rows = [
+  ["Banco", "apagar ou anonimizar, menos o exigido por lei"],
+  ["Logs", "não logar e-mail nem CPF"],
+  ["Kafka", "evento só com id; tombstone na chave"],
+  ["Cache e busca", "evento de titular apagado"],
+  ["Backups", "crypto-shredding, ou reaplicar os apagamentos no restore"],
+  ["Operadores", "propagar o pedido; o contrato prevê"],
+]
+```
+
+```panel
+kind = "flow"
+title = "Um pedido, vários destinos"
+steps = [
+  "Pedido de apagamento",
+  "Evento TitularApagado",
+  "Cache",
+  "Busca",
+  "Warehouse",
+  "Operadores",
+]
+```
+
+## incidente-restore.log
+
+{{quiz:c3-incident-1}}
+
+## ApagamentoComChave.java
+
+```java
+import java.security.SecureRandom;
+import java.util.*;
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
+
+public class ApagamentoComChave {
+    // uma chave por titular; em produção, no KMS,
+    // longe do banco e dos backups
+    static final Map<String, SecretKey> chaves =
+        new HashMap<>();
+    static final SecureRandom RANDOM =
+        new SecureRandom();
+
+    record Cifrado(byte[] iv, byte[] dados) {}
+
+    static Cifrado cifrar(String id, String texto)
+            throws Exception {
+        SecretKey k = chaves.computeIfAbsent(id,
+            x -> novaChave());
+        byte[] iv = new byte[12];
+        RANDOM.nextBytes(iv); // IV novo a cada cifra
+        Cipher c = Cipher.getInstance(
+            "AES/GCM/NoPadding");
+        c.init(Cipher.ENCRYPT_MODE, k,
+            new GCMParameterSpec(128, iv));
+        return new Cifrado(iv,
+            c.doFinal(texto.getBytes()));
+    }
+
+    static String decifrar(String id, Cifrado x)
+            throws Exception {
+        SecretKey k = chaves.get(id);
+        if (k == null) return "(ilegível: sem chave)";
+        Cipher c = Cipher.getInstance(
+            "AES/GCM/NoPadding");
+        c.init(Cipher.DECRYPT_MODE, k,
+            new GCMParameterSpec(128, x.iv()));
+        return new String(c.doFinal(x.dados()));
+    }
+
+    static SecretKey novaChave() {
+        try {
+            var g = KeyGenerator.getInstance("AES");
+            g.init(256);
+            return g.generateKey();
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    public static void main(String[] a)
+            throws Exception {
+        Cifrado banco = cifrar("cliente-42",
+            "Ana Souza, 123.456.789-09");
+        Cifrado backup = new Cifrado(
+            banco.iv().clone(), banco.dados().clone());
+        System.out.println("antes, backup: "
+            + decifrar("cliente-42", backup));
+        chaves.remove("cliente-42");
+        System.out.println("depois, banco: "
+            + decifrar("cliente-42", banco));
+        System.out.println("depois, backup: "
+            + decifrar("cliente-42", backup));
+        System.out.println("bytes no backup: "
+            + backup.dados().length);
+    }
+}
+```
+
+```output
+antes, backup: Ana Souza, 123.456.789-09
+depois, banco: (ilegível: sem chave)
+depois, backup: (ilegível: sem chave)
+bytes no backup: 41
+```
+
+```notes
+11 = "A chave do titular fica no KMS, separada do banco e dos backups."
+23 = "IV novo a cada cifra: o AES (Advanced Encryption Standard, Padrão de Criptografia Avançada) com GCM (Galois/Counter Mode, Modo Galois/Contador) exige."
+61 = "Remove a chave, não mexe no backup. As cópias viram bytes sem sentido."
+```
+
+# Vazou: o relógio e a fronteira
+
+- Vazou com risco: aviso à autoridade em até 72 h corridas da ciência, fim de semana incluído.
+- Todo vazamento é documentado, até o que não se notifica. O operador avisa o controlador sem demora.
+- Dado que sai da UE precisa de adequação ou cláusulas-padrão; o melhor desenho é dados da UE em região da UE.
+
+## ideia.md
+
+```md
+# O relógio e a fronteira
+- Vazou com risco às pessoas: avise a **autoridade** sem demora e, se possível, em até **72 h corridas** da ciência (art. 33). Risco alto: avise também os titulares (art. 34).
+- O **operador** avisa o controlador sem demora. **Todo** vazamento é documentado, até o que não se notifica.
+- Dado que sai da UE precisa de mecanismo: decisão de adequação (EUA pelo DPF (Data Privacy Framework, Marco de Privacidade de Dados); Brasil desde 2026) ou SCC (Standard Contractual Clauses, Cláusulas Contratuais-Padrão).
+- No desenho: dados da UE em região da UE e lista de operadores com país e garantia. A melhor transferência é a que não acontece.
+```
+
+```notes
+4 = "Transferir sem mecanismo: até 20 milhões de euros ou 4%. Aviso de violação atrasado: até 10 milhões ou 2%."
+```
+
+```panel
+kind = "table"
+title = "GDPR e LGPD"
+header = ["", "GDPR", "LGPD"]
+rows = [
+  ["Aviso de incidente", "72 h corridas", "ANPD (Autoridade Nacional de Proteção de Dados): 3 dias úteis"],
+  ["Multa máxima", "20 milhões de euros ou 4% do faturamento mundial", "2% do faturamento no Brasil, até R$ 50 milhões por infração"],
+]
+```
+
+## incidente-bucket.log
+
+{{quiz:c4-incident-1}}
+
+## Prazo.java
+
+```java
+import java.time.*;
+import java.util.*;
+
+public class Prazo {
+    static ZonedDateTime diasUteis(ZonedDateTime t,
+                                   int n) {
+        while (n > 0) {
+            t = t.plusDays(1);
+            DayOfWeek d = t.getDayOfWeek();
+            if (d != DayOfWeek.SATURDAY
+                    && d != DayOfWeek.SUNDAY) n--;
+        }
+        return t;
+    }
+
+    public static void main(String[] a) {
+        var ciencia = ZonedDateTime.of(2026, 11, 13,
+            22, 0, 0, 0, ZoneId.of("Europe/Lisbon"));
+        System.out.println("GDPR 72 h: "
+            + ciencia.plusHours(72).toLocalDateTime());
+        System.out.println("ANPD 3 dias úteis: "
+            + diasUteis(ciencia, 3).toLocalDateTime());
+
+        // IP externo e titular de cada GET no bucket
+        var log = List.of("203.0.113.9 cli-7",
+            "10.0.0.5 cli-7", "203.0.113.9 cli-9",
+            "198.51.100.2 cli-7", "198.51.100.2 cli-12");
+        var titulares = new TreeSet<String>();
+        for (String l : log) {
+            String[] p = l.split(" ");
+            if (!p[0].startsWith("10."))
+                titulares.add(p[1]);
+        }
+        System.out.println("titulares expostos: "
+            + titulares.size() + " " + titulares);
+    }
+}
+```
+
+```output
+GDPR 72 h: 2026-11-16T22:00
+ANPD 3 dias úteis: 2026-11-18T22:00
+titulares expostos: 3 [cli-12, cli-7, cli-9]
+```
+
+```notes
+20 = "Quando possível: se atrasar, notifica com as razões do atraso."
+35 = "É essa contagem que decide se o risco é alto e se os titulares também são avisados."
+```
+
+# Mais fundo: o que o entrevistador cava
+
+- Decisão só automatizada com efeito significativo exige base e salvaguardas; carimbo de analista não vale.
+- Gerar o score já pode ser a decisão (SCHUFA): preciso explicar os fatores.
+- Acesso remoto de fora da UE é transferência; DPF pode cair, e SCC no contrato é o plano B.
+
+## incidente-score.txt
+
+{{quiz:c5-incident-1}}
+
+## transferencias.md
+
+```md
+# Transferir é mais que contrato
+- Logs com e-mail para um SaaS nos EUA têm **duas camadas**: contrato de operador, com lista de suboperadores, e mecanismo de transferência (DPF ou SCC).
+- O DPF pode cair: o Privacy Shield caiu no Schrems II (2020), e o DPF foi mantido em 2025, com recurso. **SCC no contrato é o plano B barato.**
+- Região da UE não resolve se o suporte acessa de fora: **acesso remoto é transferência**.
+- O DPIA vem antes de lançar tratamento de alto risco; todo tratamento entra no registro de atividades (art. 30). Os dois dependem de fluxos e campos que só a engenharia sabe.
+```
+
+```notes
+5 = "O COMMENT ON COLUMN do capítulo 2 é a matéria-prima do registro."
+```
+
+```panel
+kind = "table"
+title = "Camada e o que é preciso"
+header = ["Camada", "Preciso de"]
+rows = [
+  ["Contrato (art. 28)", "lista de suboperadores e direito de se opor"],
+  ["Transferência", "DPF, se certificado; senão SCC"],
+  ["O que sai", "remover ou pseudonimizar o e-mail antes"],
+]
+```
+
+## incidente-plantao.log
+
+{{quiz:c5-incident-2}}

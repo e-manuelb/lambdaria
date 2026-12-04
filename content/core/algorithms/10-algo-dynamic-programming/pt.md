@@ -1,0 +1,439 @@
++++
+title = "Programação dinâmica"
+npc = "Mestra Tábula"
+hello = [
+  "Shh. Neste andar da torre ninguém faz a mesma conta duas vezes.",
+  "Cada resposta pequena vira uma linha no meu caderno. Venha ver a mochila.",
+]
+after = "Anotou? Então nunca mais refaça. O próximo andar espera."
+
+[techniques.dp-table]
+name = "Tabela de subproblemas"
+desc = "Anota a melhor resposta de cada problema menor numa tabela e monta a grande a partir delas."
+
+[techniques.single-row-backwards]
+name = "Uma linha, de trás pra frente"
+desc = "Mochila com um array de W + 1 posições, percorrendo a capacidade da maior para a menor."
+
+[techniques.backtrack-path]
+name = "Caminho de volta na tabela"
+desc = "Da última célula para cima: se difere da de cima, o item entrou; desconte o peso e suba."
++++
+
+# A pergunta de cada célula
+
+- O guloso fica em R$ 3.000, a força bruta dobra a cada item e a tabela acha R$ 3.500 em n × W células.
+- Programação dinâmica pede subestrutura ótima e subproblemas que se repetem.
+- Cada célula é max(A, B): a de cima, ou o item mais o melhor da sobra na linha de cima.
+- Para qualquer tabela respondo: o que a célula guarda, a escolha, a borda, a ordem e onde fica a resposta.
+
+## ideia.md
+
+```md
+# A pergunta de cada célula
+- **Força bruta** testa as 8 combinações e acha R$ 3.500. Com 32 itens, são 4 bilhões.
+- **Guloso** pega o mais caro, o rádio, e para em R$ 3.000.
+- **Tabela** resolve antes as mochilas de 1, 2 e 3 kg e acha R$ 3.500.
+- **Subestrutura ótima** (optimal substructure): a melhor resposta grande usa as melhores pequenas.
+- **Subproblemas sobrepostos** (overlapping subproblems): as mesmas perguntas pequenas se repetem.
+**Célula = max(A, B)**. A: a de cima, sem o item. B: o item + o melhor da sobra, lido na linha de cima.
+```
+
+```notes
+3 = "Violão + notebook = 4 kg e R$ 3.500: o mais caro primeiro deixa o espaço errado."
+6 = "O merge sort parte em metades que nunca se repetem: divisão e conquista, sem caderno."
+```
+
+```panel
+kind = "table"
+title = "Três jeitos"
+caption = "Com 3 itens e 4 kg, a tabela tem 12 células; a força bruta testa 8 combinações, e cada item a mais dobra."
+header = ["Jeito", "Tempo", "Resultado"]
+rows = [
+  ["Força bruta", "O(2ⁿ)", "perfeito"],
+  ["Guloso", "O(n log n)", "pode errar"],
+  ["Tabela", "O(n × W)", "perfeito"],
+]
+```
+
+## Mochila.java
+
+```java
+public class Mochila {
+    public static void main(String[] args) {
+        String[] nome =
+            {"Violão", "Rádio", "Notebook"};
+        int[] peso = {1, 4, 3};
+        int[] valor = {1500, 3000, 2000};
+        int W = 4, n = nome.length;
+        // linha 0 e coluna 0 ficam com zero
+        int[][] t = new int[n + 1][W + 1];
+        for (int i = 1; i <= n; i++) {
+            int p = peso[i - 1];
+            for (int w = 1; w <= W; w++) {
+                int a = t[i - 1][w]; // (A) sem o item
+                if (p > w) { t[i][w] = a; continue; }
+                // (B) item + melhor da sobra
+                int b = valor[i - 1] + t[i - 1][w - p];
+                t[i][w] = Math.max(a, b);
+            }
+            System.out.printf("%-9s", nome[i - 1]);
+            for (int w = 1; w <= W; w++)
+                System.out.printf("%6d", t[i][w]);
+            System.out.println();
+        }
+        // caminho de volta: mudou? o item entrou
+        int w = W;
+        for (int i = n; i >= 1; i--) {
+            if (t[i][w] != t[i - 1][w]) {
+                System.out.println(
+                    "leva " + nome[i - 1]);
+                w -= peso[i - 1];
+            }
+        }
+        System.out.println("total: R$ " + t[n][W]);
+    }
+}
+```
+
+```output
+Violão     1500  1500  1500  1500
+Rádio      1500  1500  1500  3000
+Notebook   1500  1500  2000  3500
+leva Notebook
+leva Violão
+total: R$ 3500
+```
+
+```notes
+13 = "Sem este item: o melhor que as linhas de cima já acharam neste espaço."
+16 = "A sobra é lida em i - 1: a linha de cima ainda não usou este item."
+27 = "Mudou em relação à de cima? Então o item entrou: desconte o peso e suba."
+```
+
+```panel
+kind = "table"
+title = "A receita aplicada à mochila"
+caption = "As cinco perguntas montam qualquer tabela nova."
+header = ["Pergunta", "Na mochila"]
+rows = [
+  ["O que a célula guarda?", "o melhor valor com os i primeiros itens em w kg"],
+  ["Qual é a escolha?", "pular o item ou levá-lo"],
+  ["Qual é a borda?", "linha 0 e coluna 0 valem 0"],
+  ["Em que ordem preencho?", "linha por linha, de cima para baixo"],
+  ["Onde está a resposta?", "`t[n][W]`"],
+]
+```
+
+# Duas palavras, três regras
+
+- Duas palavras viram uma tabela (m + 1) × (n + 1), O(m × n), e letra igual pega a diagonal.
+- Letra diferente: subsequência copia o maior vizinho, substring zera, edição paga 1 + o menor dos três.
+- A resposta é o canto, menos na substring, que é o maior número da tabela.
+- git diff é subsequência; corretor e busca fuzzy são distância de edição.
+
+## ideia.md
+
+```md
+# Duas palavras, três regras
+- fish × fosh: o maior pedaço colado em comum é "sh", 2 letras. É a **substring**.
+- f-s-h na mesma ordem, pulando letras, dá 3. É a **subsequência**.
+- **Distância de edição** (Levenshtein): quantas inserções, remoções ou trocas levam A até B.
+Linhas são as letras de A, colunas as de B: (m + 1) × (n + 1) células, O(m × n).
+```
+
+```notes
+4 = "As três operações viram as três vizinhas: diagonal troca, de cima apaga a letra de A, da esquerda insere a de B."
+```
+
+```panel
+kind = "table"
+title = "Três regras, uma tabela"
+header = ["Problema", "Letra igual", "Letra diferente", "Borda", "Resposta"]
+rows = [
+  ["subsequência", "diagonal + 1", "maior entre cima e esquerda", "0", "canto"],
+  ["substring", "diagonal + 1", "0", "0", "maior número da tabela"],
+  ["edição", "diagonal", "1 + menor das três vizinhas", "0, 1, 2, 3…", "canto"],
+]
+```
+
+## Palavras.java
+
+```java
+public class Palavras {
+    static void comparar(String a, String b) {
+        int m = a.length(), n = b.length();
+        int[][] seq = new int[m + 1][n + 1];
+        int[][] sub = new int[m + 1][n + 1];
+        int[][] ed = new int[m + 1][n + 1];
+        for (int i = 0; i <= m; i++) ed[i][0] = i;
+        for (int j = 0; j <= n; j++) ed[0][j] = j;
+        int maior = 0;
+        for (int i = 1; i <= m; i++)
+        for (int j = 1; j <= n; j++) {
+            char x = a.charAt(i - 1);
+            char y = b.charAt(j - 1);
+            int diag = ed[i - 1][j - 1];
+            int cima = ed[i - 1][j];
+            int esq = ed[i][j - 1];
+            if (x == y) {
+                seq[i][j] = seq[i - 1][j - 1] + 1;
+                sub[i][j] = sub[i - 1][j - 1] + 1;
+                ed[i][j] = diag;
+            } else {
+                seq[i][j] = Math.max(
+                    seq[i - 1][j], seq[i][j - 1]);
+                sub[i][j] = 0;
+                ed[i][j] = 1 + Math.min(diag,
+                    Math.min(cima, esq));
+            }
+            maior = Math.max(maior, sub[i][j]);
+        }
+        System.out.println(a + " × " + b
+            + "  subseq=" + seq[m][n]
+            + " substring=" + maior
+            + " edicao=" + ed[m][n]);
+    }
+
+    public static void main(String[] args) {
+        comparar("fosh", "fish");
+        comparar("fosh", "fort");
+        comparar("hish", "fish");
+    }
+}
+```
+
+```output
+fosh × fish  subseq=3 substring=2 edicao=1
+fosh × fort  subseq=2 substring=2 edicao=2
+hish × fish  subseq=3 substring=3 edicao=1
+```
+
+```notes
+7 = "Transformar \"fos\", o começo de fosh, na palavra vazia custa 3 remoções."
+22 = "Subsequência: não ganha letra, mas não perde o que já tinha."
+24 = "Substring: o pedaço colado foi interrompido."
+25 = "Edição: paga 1 e fica com a operação mais barata."
+```
+
+```panel
+kind = "list"
+title = "No backend"
+items = [
+  "`git diff` é a subsequência comum entre linhas. O Git usa o algoritmo de Myers, a mesma ideia mais eficiente.",
+  "\"Você quis dizer\" e a busca fuzzy são distância de edição.",
+]
+```
+
+## incidente-sugestao.txt
+
+{{quiz:c2-incident-1}}
+
+# Uma linha só, de cima ou de baixo
+
+- Cada linha só lê a de cima: um array de W + 1, de trás para frente, dá memória O(W).
+- Da frente para trás a sobra já tem o item atual, e ele entra de novo.
+- Para saber quais itens entraram, guardo a tabela inteira e volto da última célula.
+- Top-down calcula só o que alcança mas usa pilha; bottom-up não tem pilha e deixa jogar linhas fora.
+
+## ideia.md
+
+```md
+# Uma linha só, de cima ou de baixo
+- Cada linha só lê a de cima: **um array de W + 1**, reescrito a cada item. Memória O(W).
+- Percorra w **da maior capacidade para a menor**, para a sobra ainda ser da linha de cima.
+- O preço: sem as linhas de cima, **não há caminho de volta**.
+- **Top-down**: a recursão natural, com um `Map` que anota cada resposta (memoização).
+- **Bottom-up**: laços da menor célula para a maior, como no `Mochila.java`.
+- No Spring, `@Cacheable` anota respostas de um serviço. Só é seguro se a resposta depende **apenas dos argumentos**.
+```
+
+```notes
+5 = "É o fib anotado da Mestra da recursão, agora com dois índices: a chave do Map é (i, w)."
+```
+
+```panel
+kind = "table"
+title = "Top-down ou bottom-up"
+caption = "Mesmo Big O. Em entrevista: explico top-down, depois converto."
+header = ["", "Top-down", "Bottom-up"]
+rows = [
+  ["Calcula", "só os estados alcançados", "a tabela toda"],
+  ["Pilha", "um nível por item: pode dar `StackOverflowError`", "nenhuma"],
+  ["Memória", "o Map dos estados", "pode descartar linhas"],
+  ["Quando", "muitos estados inalcançáveis", "tabela densa ou recursão funda"],
+]
+```
+
+## armadilha.java
+
+{{quiz:c3-trap-1}}
+
+## MochilaMemo.java
+
+```java
+import java.util.*;
+
+public class MochilaMemo {
+    static int[] peso = {1000, 4000, 3000}; // g
+    static int[] valor = {1500, 3000, 2000};
+    static Map<String, Integer> memo =
+        new HashMap<>();
+
+    // melhor valor com os i primeiros itens em w
+    static int melhor(int i, int w) {
+        if (i == 0 || w == 0) return 0; // borda
+        String chave = i + "," + w;
+        Integer anotado = memo.get(chave);
+        if (anotado != null) return anotado;
+        int p = peso[i - 1];
+        int r = melhor(i - 1, w);         // (A)
+        if (p <= w) r = Math.max(r,
+            valor[i - 1] + melhor(i - 1, w - p));
+        memo.put(chave, r);
+        return r;
+    }
+
+    public static void main(String[] args) {
+        int W = 4000, n = peso.length;
+        System.out.println("melhor: R$ "
+            + melhor(n, W));
+        System.out.println("estados calculados: "
+            + memo.size());
+        System.out.println(String.format(
+            Locale.of("pt", "BR"),
+            "células da tabela: %,d",
+            (n + 1) * (W + 1)));
+    }
+}
+```
+
+```output
+melhor: R$ 3500
+estados calculados: 5
+células da tabela: 16.004
+```
+
+```notes
+4 = "A mesma mochila, em gramas: a tabela teria 4.001 colunas por linha."
+14 = "Anotado? Devolve sem recalcular."
+16 = "Cada item é um nível de pilha: com dezenas de milhares de itens, StackOverflowError."
+```
+
+# Quando a tabela não cabe
+
+- Escolher o que cabe num orçamento ou numa janela de tempo é mochila: o limite vira coluna.
+- O(n × W) depende do valor de W, não do tamanho da entrada: é pseudo-polinomial.
+- Orçamento em centavos vira 800 GB e OutOfMemoryError; uso unidade mais grossa, a tabela pelo valor ou um solver.
+
+## ideia.md
+
+```md
+# Quando a tabela não cabe
+- Campanhas num orçamento, jobs numa janela de manutenção: é a **mochila com outro nome**.
+- A tabela tem n × W células, e W é o **valor** da capacidade, não quantos itens há.
+- Por isso O(n × W) é **pseudo-polinomial** (pseudo-polynomial).
+- Saídas: unidade mais grossa, aceitando arredondar; tabela pelo valor; ou um solver de otimização.
+```
+
+```notes
+4 = "Mais um dígito em W multiplica a tabela por 10; mais um item só soma uma linha."
+```
+
+```panel
+kind = "table"
+title = "A mesma mochila em três unidades"
+caption = "200 campanhas, int de 4 bytes. A linha única do cap. 3 divide por 200, mas perde a lista."
+header = ["Unidade", "Colunas por linha", "Memória da tabela"]
+rows = [
+  ["centavos", "1.000.000.001", "≈ 804 GB"],
+  ["reais", "10.000.001", "≈ 8 GB"],
+  ["milhares de reais", "10.001", "≈ 8 MB"],
+]
+```
+
+## incidente-orcamento.log
+
+{{quiz:c4-incident-1}}
+
+# Mais fundo: o que o entrevistador cava
+
+- Com valores pequenos e pesos enormes, a coluna vira o valor e a célula guarda o menor peso.
+- Se um item muda o custo de outro, os subproblemas deixam de ser independentes e a tabela erra.
+- Fracionária se resolve com guloso por valor/kg; a 0/1, não.
+
+## MochilaPorValor.java
+
+```java
+import java.util.*;
+
+public class MochilaPorValor {
+    public static void main(String[] args) {
+        // pesos em mg, valores em centenas de R$
+        int[] peso =
+            {1_000_000, 4_000_000, 3_000_000};
+        int[] valor = {15, 30, 20};
+        long W = 4_000_000;
+        int soma = Arrays.stream(valor).sum();
+        // minPeso[v]: menor peso que soma valor v
+        long[] minPeso = new long[soma + 1];
+        Arrays.fill(minPeso, Long.MAX_VALUE);
+        minPeso[0] = 0;
+        for (int i = 0; i < peso.length; i++)
+            for (int v = soma; v >= valor[i]; v--) {
+                long s = minPeso[v - valor[i]];
+                if (s == Long.MAX_VALUE) continue;
+                minPeso[v] = Math.min(minPeso[v],
+                    s + peso[i]);
+            }
+        int melhor = 0;
+        for (int v = 0; v <= soma; v++)
+            if (minPeso[v] <= W) melhor = v;
+        System.out.println(String.format(
+            Locale.of("pt", "BR"),
+            "colunas: %,d em vez de %,d",
+            soma + 1, W + 1));
+        System.out.println("melhor: R$ "
+            + melhor * 100);
+    }
+}
+```
+
+```output
+colunas: 66 em vez de 4.000.001
+melhor: R$ 3500
+```
+
+```notes
+14 = "Peso mínimo para atingir valor 0 é 0; o resto começa inalcançável."
+16 = "De trás para frente, como a linha única do cap. 3: cada item entra uma vez."
+24 = "A resposta: o maior v com minPeso[v] <= W."
+```
+
+## ideia.md
+
+```md
+# Quando a tabela erra, e quando nem precisa
+- **Itens dependentes**: a Torre Eiffel deixa o Louvre mais barato, de 1,5 dia para 1. A tabela erra.
+- Cada célula confia que o valor de um item não muda com os outros. Aí é solver, não tabela.
+- **Mochila fracionária** (dá para levar pedaço, como grãos): o guloso por valor/kg é ótimo.
+- **Busca fuzzy** não roda a tabela de edição contra cada palavra: o Elasticsearch (Lucene) usa autômatos de Levenshtein.
+- Lá, fuzziness vai até 2 edições. AUTO: 0 até 2 letras, 1 de 3 a 5, 2 acima. Transposição conta 1.
+```
+
+```notes
+4 = "Na 0/1 não: o item vai inteiro, e a melhor razão primeiro pode deixar capacidade que outra combinação preencheria."
+```
+
+```panel
+kind = "table"
+title = "Qual ferramenta"
+header = ["Situação", "Ferramenta"]
+rows = [
+  ["pesos inteiros moderados", "tabela por peso"],
+  ["valores pequenos, pesos enormes", "tabela por valor"],
+  ["itens fracionários", "guloso por valor/kg"],
+  ["itens dependentes ou várias restrições", "solver"],
+  ["\"você quis dizer\" num catálogo grande", "fuzzy do índice, não um laço de Levenshtein"],
+]
+```

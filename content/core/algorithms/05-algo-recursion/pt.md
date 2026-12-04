@@ -1,0 +1,329 @@
++++
+title = "Recursão e a pilha de chamada"
+npc = "Mago Eco"
+hello = [
+  "Eco... eco... Nesta escada em espiral, cada degrau chama o de baixo.",
+  "Mas todo eco termina em algum lugar. Quem esquece isso, a torre derruba.",
+]
+after = "Lembre: diga quando parar e chegue mais perto a cada chamada. O resto é eco."
+
+[techniques.base-case]
+name = "Caso-base e problema menor"
+desc = "Toda recursão precisa de quando parar e de uma chamada que chega mais perto disso."
+
+[techniques.explicit-stack]
+name = "Pilha explícita no heap"
+desc = "Recursão funda demais vira loop com ArrayDeque, que mora no heap e não estoura a pilha da thread."
+
+[techniques.memoized-fib]
+name = "Anotar as respostas"
+desc = "Fibonacci simples refaz contas, cerca de 1,6ⁿ chamadas; anotar cada fib(k) deixa O(n)."
++++
+
+# Quando parar e o que encolhe
+
+- Toda recursão tem caso-base, que responde direto, e caso recursivo, que chama a si mesma com uma entrada menor. Se a entrada não encolhe, nunca chega ao caso-base.
+- Cada chamada empilha um frame na pilha da thread: parâmetros, variáveis locais e endereço de retorno. Só o topo trabalha; os de baixo esperam pausados.
+- Quando o topo retorna, o frame dele sai e quem chamou continua da linha onde parou. Por isso as respostas descem a pilha.
+
+## ideia.md
+
+```md
+# Uma versão menor do mesmo problema
+- **Caso-base**: a entrada é tão simples que a resposta sai direto, sem chamar ninguém.
+- **Caso recursivo**: a função chama a si mesma com uma entrada **menor**, mais perto do caso-base.
+- Cada chamada ganha um **frame** na pilha da thread: parâmetros, variáveis locais e endereço de retorno.
+- **Só o topo trabalha.** Os frames de baixo esperam, pausados.
+```
+
+```notes
+4 = "O endereço de retorno é a linha exata de quem chamou onde a execução continua."
+```
+
+```panel
+kind = "flow"
+title = "fat(3) na pilha"
+caption = "A ida empilha, a volta multiplica."
+steps = [
+  "push fat(3)",
+  "push fat(2)",
+  "push fat(1)",
+  "pop fat(1) = 1",
+  "pop fat(2) = 2 × 1",
+  "pop fat(3) = 3 × 2 = 6",
+]
+```
+
+## Pilha.java
+
+```java
+public class Pilha {
+    static int fat(int x, String recuo) {
+        System.out.println(recuo + "push fat("
+            + x + ")");
+        int r = (x == 1) ? 1
+            : x * fat(x - 1, recuo + "  ");
+        System.out.println(recuo + "pop  fat(" + x
+            + ") = " + r);
+        return r;
+    }
+
+    public static void main(String[] args) {
+        fat(3, "");
+    }
+}
+```
+
+```output
+push fat(3)
+  push fat(2)
+    push fat(1)
+    pop  fat(1) = 1
+  pop  fat(2) = 2
+pop  fat(3) = 6
+```
+
+```notes
+5 = "Caso-base: responde sem chamar ninguém."
+6 = "fat(3) pausa aqui: o `x *` só roda quando fat(2) voltar."
+```
+
+## armadilha.java
+
+{{quiz:c1-trap-1}}
+
+# A pilha tem fundo
+
+- A pilha de cada thread tem tamanho fixo (-Xss, em geral 1 MB). Frames demais dão StackOverflowError, um Error, não uma Exception.
+- O Java não elimina chamada de cauda. Recursão só com profundidade pequena e limitada; lista longa ou árvore degenerada pede loop.
+- Recursão é uma pilha que a JVM cuida. Com ArrayDeque, eu cuido dela, no heap, muito maior.
+- Trace com o mesmo ciclo é recursão sem caso-base. No Spring: Jackson serializando entidade bidirecional; devolva DTO.
+
+## ideia.md
+
+```md
+# A pilha tem fundo
+- Cada thread tem a sua pilha, de tamanho fixo: `-Xss`, em geral 1 MB no Linux 64 bits.
+- Encheu: **StackOverflowError**. É um `Error`, não uma `Exception`.
+- Um loop infinito não enche a pilha: usa sempre o mesmo frame.
+- A JVM (Java Virtual Machine, Máquina Virtual Java) não elimina chamada de cauda: cada nível é um frame.
+- O **stack trace** é a pilha impressa, com o topo primeiro.
+```
+
+```panel
+kind = "table"
+title = "Recursão ou loop?"
+header = ["Entrada", "Profundidade", "Escolha"]
+rows = [
+  ["árvore balanceada", "log n", "recursão"],
+  ["lista ou árvore degenerada", "n", "loop com `ArrayDeque`"],
+  ["JSON (JavaScript Object Notation, Notação de Objetos JavaScript) aninhado de terceiro", "sem limite", "loop"],
+]
+```
+
+## incidente-json.log
+
+{{quiz:c2-incident-1}}
+
+## SomaAninhada.java
+
+```java
+import java.util.*;
+
+public class SomaAninhada {
+    static long recursiva(List<?> lista) {
+        long total = 0;
+        for (Object e : lista) {
+            if (e instanceof Integer n) total += n;
+            else total += recursiva((List<?>) e);
+        }
+        return total;
+    }
+
+    static long explicita(List<?> raiz) {
+        var pendentes = new ArrayDeque<Object>();
+        pendentes.push(raiz);
+        long total = 0;
+        while (!pendentes.isEmpty()) {
+            Object e = pendentes.pop();
+            if (e instanceof Integer n) total += n;
+            else ((List<?>) e)
+                .forEach(pendentes::push);
+        }
+        return total;
+    }
+
+    public static void main(String[] args) {
+        // [1, [1, [1, ...]]] com 100.000 níveis
+        List<Object> raiz = new ArrayList<>();
+        List<Object> atual = raiz;
+        for (int i = 0; i < 100_000; i++) {
+            var filha = new ArrayList<Object>();
+            atual.add(1);
+            atual.add(filha);
+            atual = filha;
+        }
+        try {
+            System.out.println("recursiva: "
+                + recursiva(raiz));
+        } catch (StackOverflowError e) {
+            System.out.println(
+                "recursiva: StackOverflowError");
+        }
+        System.out.println("pilha explícita: "
+            + explicita(raiz));
+    }
+}
+```
+
+```output
+recursiva: StackOverflowError
+pilha explícita: 100000
+```
+
+```notes
+18 = "O mesmo papel do pop da pilha de chamada, só que no heap."
+27 = "Não imprima a lista: o toString do ArrayList também é recursivo."
+39 = "Só para a demonstração: em produção não se captura Error."
+```
+
+# Fibonacci: o custo é tempo, não pilha
+
+- fib(n) = fib(n-1) + fib(n-2) chama duas vezes por chamada e refaz as mesmas contas: tempo exponencial, perto de O(2ⁿ).
+- A pilha do Fibonacci nunca passa de n frames. O problema é o tempo, não a memória.
+- Memoização cura sem sair da recursão: anoto cada fib(k) num array ou HashMap na 1ª vez e leio nas próximas. O tempo cai para O(n).
+
+## ideia.md
+
+```md
+# Duas chamadas por chamada
+- **fib(n) = fib(n-1) + fib(n-2)**, com fib(0) = 0 e fib(1) = 1.
+- Cada chamada dispara mais duas, e ninguém anota nada.
+- fib(5) calcula fib(3) duas vezes e fib(2) três vezes.
+- **A pilha cresce até n; as chamadas explodem.**
+```
+
+```panel
+kind = "bars"
+title = "Chamadas para calcular fib(n)"
+caption = "Cada 10 a mais multiplica a simples por ~123. A memoização soma 20."
+items = [
+  { label = "simples, n = 10", value = 177.0, color = "erro", text = "177" },
+  { label = "simples, n = 20", value = 21891.0, color = "erro", text = "21.891" },
+  { label = "simples, n = 30", value = 2692537.0, color = "erro", text = "2.692.537" },
+  { label = "memo, n = 10", value = 19.0, color = "ok", text = "19" },
+  { label = "memo, n = 20", value = 39.0, color = "ok", text = "39" },
+  { label = "memo, n = 30", value = 59.0, color = "ok", text = "59" },
+]
+```
+
+## Fibonacci.java
+
+```java
+import java.util.HashMap;
+
+public class Fibonacci {
+    static long chamadas = 0;
+
+    static long fib(int n) {
+        chamadas++;
+        if (n < 2) return n;      // caso-base
+        return fib(n - 1) + fib(n - 2);
+    }
+
+    static long fibComLoop(int n) {
+        long a = 0, b = 1;
+        for (int volta = 0; volta < n; volta++) {
+            long proximo = a + b;
+            a = b;
+            b = proximo;
+        }
+        return a;
+    }
+
+    static HashMap<Integer, Long> caderno =
+        new HashMap<>();
+
+    static long fibMemo(int n) {
+        chamadas++;
+        if (n < 2) return n;
+        if (caderno.containsKey(n)) {
+            return caderno.get(n);
+        }
+        long resposta =
+            fibMemo(n - 1) + fibMemo(n - 2);
+        caderno.put(n, resposta);
+        return resposta;
+    }
+
+    public static void main(String[] args) {
+        System.out.println(
+            " n | resposta | simples | memo | loop");
+        for (int n : new int[] {10, 20, 30}) {
+            chamadas = 0;
+            long r = fib(n);
+            long simples = chamadas;
+            chamadas = 0;
+            caderno.clear();
+            fibMemo(n);
+            System.out.printf(
+                "%2d | %8d | %7d | %4d | %d%n",
+                n, r, simples, chamadas, n);
+        }
+        System.out.println("fibComLoop(90) = "
+            + fibComLoop(90));
+    }
+}
+```
+
+```output
+ n | resposta | simples | memo | loop
+10 |       55 |     177 |   19 | 10
+20 |     6765 |   21891 |   39 | 20
+30 |   832040 | 2692537 |   59 | 30
+fibComLoop(90) = 2880067194370816120
+```
+
+```notes
+6 = "`long`: fib(47) já não cabe no int."
+9 = "Duas chamadas: a árvore dobra a cada nível."
+28 = "Já calculei? Só leio: cada fib(k) é calculado uma vez."
+```
+
+# Mais fundo: o que o entrevistador cava
+
+- O Fibonacci ingênuo faz 2·fib(n+1) − 1 chamadas, perto de 1,6ⁿ, a razão áurea: fib(50) passa de 40 bilhões.
+- A escada da programação dinâmica: recursiva simples, memoização (top-down), tabela (bottom-up) e duas variáveis, com O(1) de memória e sem pilha.
+- Chamada de cauda é quando chamar a si mesma é a última coisa que a função faz. A JVM não a elimina; Kotlin com `tailrec` e Scala com `@tailrec` viram loop no compilador.
+- Recursão mútua também estoura: @Data ou @ToString do Lombok em entidade bidirecional dão StackOverflowError fora do Jackson.
+
+## ideia.md
+
+```md
+# A conta exata e a cauda
+- São **2·fib(n+1) − 1** chamadas: crescem como o próprio Fibonacci, ~1,618 por degrau, a razão áurea.
+- 1,618¹⁰ ≈ 123: é o salto de 21.891 para 2.692.537 chamadas.
+- **Chamada de cauda**: chamar a si mesma é a última coisa que a função faz.
+- `return x * fat(x - 1)` não é de cauda: o `x *` roda depois. A de cauda leva um acumulador: `fat(x - 1, acc * x)`.
+```
+
+```notes
+4 = "A JVM não elimina, para manter o stack trace completo. Kotlin e Scala reescrevem como loop no compilador."
+```
+
+```panel
+kind = "table"
+title = "A escada da programação dinâmica"
+caption = "O fibComLoop do cap. 3 já é o último degrau."
+header = ["Versão", "Tempo", "Memória"]
+rows = [
+  ["recursiva simples", "≈ 1,6ⁿ", "pilha O(n)"],
+  ["memoização (top-down)", "O(n)", "O(n): cache e pilha"],
+  ["tabela (bottom-up)", "O(n)", "O(n), sem pilha"],
+  ["duas variáveis", "O(n)", "O(1)"],
+]
+```
+
+## incidente-lombok.log
+
+{{quiz:c4-incident-1}}

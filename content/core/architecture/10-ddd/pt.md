@@ -1,0 +1,545 @@
++++
+title = "DDD: domínio, agregados e contextos delimitados"
+npc = "Intérprete Ondina"
+hello = [
+  "Em cada ilha, \"cliente\" quer dizer uma coisa diferente.",
+  "Eu não misturo as línguas. Cada ilha fala a sua.",
+]
+after = "Quer mudar o bloco? Peça à raiz, nunca às peças."
+
+[techniques.change-through-root]
+name = "Só pela raiz"
+desc = "Os filhos do agregado entram e mudam só por métodos da raiz, que confere a invariante; nada de salvar o filho direto."
+
+[techniques.value-object]
+name = "Objeto de valor"
+desc = "Um record imutável que se valida no construtor troca a String solta por um tipo: CEP inválido nem chega a existir."
+
+[techniques.reference-by-id]
+name = "Outro agregado por id"
+desc = "Guarde Long clienteId, não @ManyToOne Cliente: a transação fica num agregado só e nada puxa meio banco."
++++
+
+# A mesma palavra, quatro modelos
+
+- Contexto delimitado é a fronteira onde um modelo e a sua linguagem valem: o Cliente da cobrança não é o Cliente do faturamento, e cada um tem o seu, ligado só por id.
+- Linguagem ubíqua: o nome que o negócio usa na reunião é o nome da classe (Titulo, ReguaDeCobranca); tradução é onde o requisito se perde.
+- Recorto serviço ou módulo por contexto, não por substantivo: o serviço Clientes de 80 campos é o erro clássico. O contexto é decisão de design; virar serviço é decisão de deploy.
+- O core domain (o que diferencia o negócio) merece o melhor modelo; o genérico (login, e-mail, gateway) se compra pronto.
+
+## ideia.md
+
+```md
+# A mesma palavra, quatro modelos
+- **DDD** (Domain-Driven Design, Projeto Orientado ao Domínio): o código fala a língua do negócio.
+- Para o comercial, **cliente** é quem assinou o plano. Para o financeiro, é quem está devendo.
+- **Linguagem ubíqua**: o nome da reunião é o nome da classe. O financeiro diz "título"? O código tem `Titulo`.
+- **Contexto delimitado**: a fronteira onde um modelo e a sua linguagem valem. Dentro dele, "cliente" tem um sentido só.
+- Cada contexto tem o seu `Cliente`, ligado aos outros pelo id, por eventos ou por uma **API** (Application Programming Interface, Interface de Programação de Aplicações) pequena. Nunca pelas tabelas.
+- Recorte serviço ou módulo **por contexto, não por substantivo**.
+- **Core domain**, o que diferencia o negócio, ganha o melhor modelo. O genérico (login, e-mail, gateway) se compra pronto.
+```
+
+```notes
+5 = "Monólito modular primeiro: um pacote por contexto. Virar serviço separado é decisão de deploy."
+```
+
+```panel
+kind = "table"
+title = "Cliente em quatro contextos"
+caption = "Quatro modelos, ligados só pelo id."
+header = ["Contexto", "O que \"cliente\" quer dizer"]
+rows = [
+  ["Assinaturas", "assinante: plano e período"],
+  ["Faturamento", "tomador: dados fiscais"],
+  ["Cobrança", "devedor: atraso, contato, acordos"],
+  ["Pagamentos", "pagador: cartão salvo (token)"],
+]
+```
+
+## incidente-clientes.txt
+
+{{quiz:c1-incident-1}}
+
+# Valor sem identidade
+
+- Entidade tem identidade que sobrevive à mudança dos atributos (o pedido 4512); objeto de valor é definido só pelos valores (Dinheiro, Email, Cpf), é imutável e dois iguais se trocam.
+- Em Java 21, objeto de valor é um record com construtor compacto: valida e normaliza ao nascer, então valor inválido não existe e o equals vem de graça.
+- Trocar String cpf por record Cpf tira validação espalhada e faz o compilador recusar um CEP onde se espera um CPF.
+
+## ideia.md
+
+```md
+# Valor sem identidade
+- **Entidade** tem identidade: o pedido 4512 segue sendo ele quando muda de endereço.
+- **Objeto de valor** é só os seus valores: `Dinheiro`, `Email`. Imutável; dois iguais se trocam.
+- Uma nota de R$ 20 vale qualquer outra. O seu carrinho é seu, mesmo trocando metade das compras.
+- Em Java 21: **record com construtor compacto**. Valida ao nascer, e o `equals` vem de graça.
+- `String cpf` em 40 métodos: valida aqui, esquece ali. O **CPF** (Cadastro de Pessoas Físicas) vira `record Cpf`, e o compilador recusa um **CEP** (Código de Endereçamento Postal) no lugar dele.
+```
+
+```panel
+kind = "table"
+title = "Os dois blocos"
+header = ["", "Entidade", "Objeto de valor"]
+rows = [
+  ["Define", "identidade", "os valores"],
+  ["Muda?", "sim", "não: troca por outro"],
+  ["Igual quando", "mesmo id", "mesmo conteúdo"],
+  ["Exemplos", "`Pedido`, `Usuario`", "`Dinheiro`, `Email`, `Cep`"],
+]
+```
+
+## Valores.java
+
+```java
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+
+public class Valores {
+    record Email(String valor) {
+        Email {
+            if (!valor.matches("[^@]+@[^@]+\\..+"))
+                throw new IllegalArgumentException(
+                    "e-mail inválido: " + valor);
+            valor = valor.toLowerCase();
+        }
+    }
+
+    record Dinheiro(BigDecimal valor) {
+        Dinheiro {
+            if (valor.signum() < 0)
+                throw new IllegalArgumentException(
+                    "valor negativo");
+            valor = valor.setScale(2,
+                RoundingMode.HALF_EVEN);
+        }
+        static Dinheiro reais(String v) {
+            return new Dinheiro(new BigDecimal(v));
+        }
+    }
+
+    record Cpf(String valor) {
+        Cpf {
+            valor = valor.replaceAll("\\D", "");
+            if (valor.length() != 11)
+                throw new IllegalArgumentException(
+                    "CPF inválido: " + valor);
+        }
+    }
+
+    record Cep(String valor) {}
+
+    static void cadastrar(Cpf cpf, Cep cep) {}
+    // cadastrar(cep, cpf); -> não compila
+
+    public static void main(String[] args) {
+        System.out.println(new Email("Ana@Loja.com")
+            .equals(new Email("ana@loja.com")));
+        System.out.println(Dinheiro.reais("19.9")
+            .equals(Dinheiro.reais("19.90")));
+        System.out.println(Dinheiro.reais("19.9"));
+        System.out.println(new Cpf("123.456.789-09"));
+        try {
+            new Email("bia@loja");
+        } catch (IllegalArgumentException e) {
+            System.out.println("recusado: "
+                + e.getMessage());
+        }
+    }
+}
+```
+
+```output
+true
+true
+Dinheiro[valor=19.90]
+Cpf[valor=12345678909]
+recusado: e-mail inválido: bia@loja
+```
+
+```notes
+6 = "Construtor compacto: roda antes de atribuir os campos. Dá para validar e reescrever o parâmetro."
+19 = "`BigDecimal.equals` compara a escala: sem isto, 19.9 e 19.90 seriam diferentes."
+39 = "Com `String, String`, a troca compilaria e o bug iria para produção."
+```
+
+## armadilha.java
+
+{{quiz:c2-trap-1}}
+
+# O agregado guarda a regra
+
+- Agregado é o grupo que muda junto para proteger uma invariante: a assinatura e os seus usuários, com no máximo N usuários.
+- A raiz é a única porta: ninguém salva um filho direto, e existe um repositório por raiz, não por tabela.
+- Contar e inserir por fora da raiz dá write skew: duas requisições leem 3, as duas gravam, e o plano de 4 fica com 5, sem erro no log.
+- Com @Version na raiz, a segunda gravação perde (ObjectOptimisticLockingFailureException), recarrega, tenta de novo e a regra enxerga o estado novo.
+
+## ideia.md
+
+```md
+# O agregado guarda a regra
+- **Agregado**: o grupo que muda junto para proteger uma **invariante**. A assinatura e os seus usuários: no máximo N.
+- No caixa rápido, "até 10 itens" se confere olhando o carrinho inteiro, não cada produto.
+- A **raiz** é a única porta. Ninguém de fora segura um usuário da assinatura nem o salva direto.
+- **Um repositório por raiz**, não por tabela: carrega e salva o agregado inteiro.
+- Agregado não é entidade **JPA** (Jakarta Persistence API, API de Persistência Jakarta). O JPA deixa navegar e salvar qualquer coisa; o DDD pede limites.
+```
+
+```panel
+kind = "flow"
+title = "Direto na tabela, plano de 4"
+caption = "Linhas diferentes: nada conflita no banco, nenhum erro no log. É **write skew**."
+steps = [
+  "Req A conta 3",
+  "Req B conta 3",
+  "A grava Davi",
+  "B grava Eva",
+]
+```
+
+## armadilha.java
+
+{{quiz:c3-trap-1}}
+
+## AgregadoAssinatura.java
+
+```java
+import java.util.*;
+
+public class AgregadoAssinatura {
+    record Email(String valor) {} // o do cap. 2
+
+    static final class Usuario { // entidade
+        final Email email;
+        String nome; // muda e segue o mesmo
+        Usuario(Email e, String n) {
+            email = e; nome = n;
+        }
+    }
+
+    static final class Assinatura { // a raiz
+        final String id;
+        final int limite;
+        private final List<Usuario> usuarios =
+            new ArrayList<>();
+        long versao; // o repositório controla
+
+        Assinatura(String id, int limite) {
+            this.id = id; this.limite = limite;
+        }
+
+        void adicionarUsuario(Email e, String n) {
+            if (usuarios.size() >= limite)
+                throw new IllegalStateException(
+                    "limite de " + limite
+                    + " usuários atingido");
+            usuarios.add(new Usuario(e, n));
+        }
+
+        Assinatura copia() { // "ler do banco"
+            var c = new Assinatura(id, limite);
+            c.usuarios.addAll(usuarios);
+            c.versao = versao;
+            return c;
+        }
+    }
+
+    static final class Repositorio {
+        final Map<String, Assinatura> banco =
+            new HashMap<>();
+
+        Assinatura buscar(String id) {
+            return banco.get(id).copia();
+        }
+
+        void salvar(Assinatura a) {
+            var atual = banco.get(a.id);
+            if (atual != null
+                    && atual.versao != a.versao)
+                throw new IllegalStateException(
+                    "conflito: lida na versão "
+                    + a.versao + ", banco está na "
+                    + atual.versao);
+            a.versao++;
+            banco.put(a.id, a.copia());
+        }
+    }
+
+    static Email email(String n) {
+        return new Email(n + "@loja.com");
+    }
+
+    public static void main(String[] args) {
+        var repo = new Repositorio();
+        var nova = new Assinatura("ass-1", 4);
+        for (var n : List.of("ana", "bia", "caio"))
+            nova.adicionarUsuario(email(n), n);
+        repo.salvar(nova);
+        System.out.println("3 usuários, versão "
+            + nova.versao);
+
+        var req1 = repo.buscar("ass-1");
+        var req2 = repo.buscar("ass-1");
+        req1.adicionarUsuario(email("davi"), "Davi");
+        req2.adicionarUsuario(email("eva"), "Eva");
+        repo.salvar(req1);
+        System.out.println("req1 salva → versão "
+            + req1.versao);
+        try {
+            repo.salvar(req2);
+        } catch (IllegalStateException e) {
+            System.out.println("req2 recusada → "
+                + e.getMessage());
+        }
+        var retry = repo.buscar("ass-1");
+        try {
+            retry.adicionarUsuario(
+                email("eva"), "Eva");
+        } catch (IllegalStateException e) {
+            System.out.println("req2 recarrega"
+                + " (versão " + retry.versao + ") → "
+                + e.getMessage());
+        }
+    }
+}
+```
+
+```output
+3 usuários, versão 1
+req1 salva → versão 2
+req2 recusada → conflito: lida na versão 1, banco está na 2
+req2 recarrega (versão 2) → limite de 4 usuários atingido
+```
+
+```notes
+25 = "A regra só pode morar aqui: só a raiz vê todos os usuários."
+51 = "É o `UPDATE ... WHERE id = ? AND versao = ?`: 0 linhas atualizadas = conflito."
+```
+
+```panel
+kind = "list"
+title = "No Spring Boot"
+items = [
+  "`@Version` na raiz.",
+  "Filhos com `@OneToMany(cascade = ALL, orphanRemoval = true)`.",
+  "Sem `UsuarioDaAssinaturaRepository`.",
+  "O conflito chega como `ObjectOptimisticLockingFailureException`: recarregue e tente de novo.",
+  "Editar campo de um filho existente não sobe a versão da raiz: use `OPTIMISTIC_FORCE_INCREMENT`.",
+]
+```
+
+# Fronteiras: id, evento e tradutor
+
+- Outro agregado eu referencio por id (Long clienteId), não por @ManyToOne: deixa claro que mudá-lo é outra transação e não puxa meio banco por lazy loading.
+- Uma transação muda um agregado; o resto reage a um evento de domínio (FaturaFechada), cada um em transação própria, com consistência eventual combinada com o negócio.
+- A camada anticorrupção traduz o modelo de fora (gateway, legado) para a minha língua num lugar só; sem ela, eu viro conformista sem ter escolhido.
+
+## ideia.md
+
+```md
+# Fronteiras: id, evento e tradutor
+- Outro agregado, **só pelo id**: `Long clienteId`, não `@ManyToOne Cliente`.
+- **Uma transação muda um agregado.** O resto muda depois, cada um na sua.
+- Quem avisa é o **evento de domínio**, no passado: `FaturaFechada`.
+- A demora entre os dois é **consistência eventual**, combinada com o negócio.
+- **Conformista**: adoto o modelo de fora como ele vem.
+- **Camada anticorrupção**: um tradutor na fronteira põe o modelo de fora na minha língua, num lugar só.
+```
+
+```notes
+4 = "No Spring Data, `AbstractAggregateRoot.registerEvent` publica no `save()`, em memória e dentro da transação. Só o `@TransactionalEventListener` espera o commit."
+```
+
+```panel
+kind = "flow"
+title = "Mapa de contextos da cobrança"
+steps = [
+  "Assinaturas",
+  "Faturamento",
+  "Cobrança",
+  "Pagamentos",
+]
+```
+
+## incidente-fechamento.log
+
+{{quiz:c4-incident-1}}
+
+## CamadaAnticorrupcao.java
+
+```java
+import java.math.BigDecimal;
+import java.util.List;
+
+public class CamadaAnticorrupcao {
+    // modelo do gateway: não controlamos
+    record GatewayCharge(String charge_id,
+        long amount_cents, String status,
+        String decline_code) {}
+
+    // a nossa língua, no contexto de Pagamentos
+    enum Situacao {
+        APROVADO, RECUSADO_SEM_SALDO, RECUSADO_OUTRO
+    }
+    record Pagamento(String idExterno,
+        BigDecimal valor, Situacao situacao) {}
+
+    // o único lugar que conhece o gateway
+    static Pagamento traduzir(GatewayCharge c) {
+        Situacao s = switch (c.status()) {
+            case "succeeded", "captured" ->
+                Situacao.APROVADO;
+            case "declined" -> "insufficient_funds"
+                    .equals(c.decline_code())
+                ? Situacao.RECUSADO_SEM_SALDO
+                : Situacao.RECUSADO_OUTRO;
+            default -> throw
+                new IllegalArgumentException(
+                "status desconhecido: " + c.status());
+        };
+        var valor = BigDecimal.valueOf(
+            c.amount_cents(), 2);
+        return new Pagamento(c.charge_id(), valor, s);
+    }
+
+    public static void main(String[] args) {
+        var respostas = List.of(
+            new GatewayCharge("ch_1", 18000,
+                "succeeded", null),
+            new GatewayCharge("ch_2", 18000,
+                "captured", null),
+            new GatewayCharge("ch_3", 4990,
+                "declined", "insufficient_funds"),
+            new GatewayCharge("ch_4", 100,
+                "chargeback_opened", null));
+        for (var c : respostas) {
+            try {
+                var p = traduzir(c);
+                System.out.println(c.status()
+                    + " → " + p.situacao()
+                    + " R$ " + p.valor());
+            } catch (IllegalArgumentException e) {
+                System.out.println("barrado: "
+                    + e.getMessage());
+            }
+        }
+    }
+}
+```
+
+```output
+succeeded → APROVADO R$ 180.00
+captured → APROVADO R$ 180.00
+declined → RECUSADO_SEM_SALDO R$ 49.90
+barrado: status desconhecido: chargeback_opened
+```
+
+```notes
+20 = "Duas versões da API do gateway, um conceito nosso."
+26 = "Novidade de fora é barrada aqui, não vaza para o domínio."
+30 = "Centavos viram `BigDecimal` com 2 casas: `amount_cents` não passa da fronteira."
+```
+
+# Mais fundo: o que o entrevistador cava
+
+- Regra que atravessa agregados não cabe numa raiz: e-mail único vira UNIQUE no banco traduzido para erro de domínio, ou um agregado de reserva com o e-mail como id.
+- Antes de decidir, pergunto ao negócio quão imediata a regra é: limite que nunca pode estourar vira agregado próprio (e ponto de disputa); estouro curto aceitável vira detecção por evento.
+- Agregado grande demais aparece como taxa alta de ObjectOptimisticLockingFailureException entre pedidos sem relação: quebro em pequenos e meço antes e depois.
+- Evento de domínio é interno; evento de integração é contrato. Publicar para fora pelo AbstractAggregateRoot sozinho é escrita dupla: uso outbox ou o registro do Spring Modulith (já visto em Entrega garantida).
+- Contextos se descobrem com quem conhece o negócio (Event Storming), não pelo esquema do banco; a outro time ofereço API ou eventos publicados, nunca as minhas tabelas.
+
+## incidente-empresa.log
+
+{{quiz:c5-incident-1}}
+
+## regras-entre-agregados.md
+
+```md
+# Regra que nenhuma raiz enxerga
+- **E-mail único**: cada usuário é um agregado. Consultar antes de inserir é o write skew do cap. 3.
+- Saída pragmática: `UNIQUE` no banco, com a violação traduzida para "e-mail já cadastrado".
+- No modelo: um **agregado de reserva**, com o e-mail como id, gravado na mesma transação do usuário.
+- **Crédito somado de 200 contas**: pergunto ao negócio de quem é a regra, e em quanto tempo.
+```
+
+```panel
+kind = "table"
+title = "Limite de crédito"
+header = ["A regra é", "Modelo"]
+rows = [
+  ["imediata", "agregado `LinhaDeCredito` reserva antes de cada gasto; vira ponto de disputa"],
+  ["aceita estouro curto", "contas livres; um processo lê os eventos, detecta e bloqueia"],
+]
+```
+
+```panel
+kind = "text"
+title = "Achar os contextos num monólito"
+lines = [
+  "O código e as tabelas mostram como o sistema foi escrito, não onde o negócio se divide.",
+  "**Event Storming**: os especialistas do negócio colam os eventos numa parede, em ordem. A fronteira aparece onde a mesma palavra muda de sentido.",
+]
+```
+
+## ReservaDeEmail.java
+
+```java
+import java.util.*;
+
+public class ReservaDeEmail {
+    public static void main(String[] args) {
+        String email = "ana@loja.com";
+
+        // consultar antes: tabela sem UNIQUE
+        List<String> usuarios = new ArrayList<>();
+        boolean livreA = !usuarios.contains(email);
+        boolean livreB = !usuarios.contains(email);
+        if (livreA) usuarios.add(email); // req A
+        if (livreB) usuarios.add(email); // req B
+        System.out.println("consulta antes: "
+            + usuarios);
+
+        // chave única: o e-mail é a identidade
+        Map<String, String> reservas =
+            new HashMap<>();
+        for (var req : List.of("req A", "req B")) {
+            var dono = reservas.putIfAbsent(email, req);
+            System.out.println(req + " → "
+                + (dono == null ? "reservou"
+                : "já cadastrado por " + dono));
+        }
+    }
+}
+```
+
+```output
+consulta antes: [ana@loja.com, ana@loja.com]
+req A → reservou
+req B → já cadastrado por req A
+```
+
+```notes
+20 = "É o papel do UNIQUE: a colisão acontece na gravação, não na consulta."
+```
+
+## evento-para-fora.md
+
+```md
+# Do evento de domínio ao outro serviço
+- **Evento de domínio** usa o modelo interno e muda com ele. **Evento de integração** é contrato: esquema, versão, consumidores que não controlo.
+- O `AbstractAggregateRoot` publica em memória no `save()`. Antes do commit, pode sair evento de rollback; depois, um crash perde o evento.
+- Saída: outbox na mesma transação, ou o registro de publicação do Spring Modulith. Detalhes em Entrega garantida.
+- "Deixa a gente ler suas tabelas?" Não: **serviço aberto com linguagem publicada**, uma API ou eventos com esquema documentado.
+```
+
+```panel
+kind = "flow"
+title = "Com outbox"
+steps = [
+  "save()",
+  "listener grava outbox",
+  "commit",
+  "publicador lê outbox",
+]
+```

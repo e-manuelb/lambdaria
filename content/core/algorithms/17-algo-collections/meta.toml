@@ -1,0 +1,116 @@
+id = "algo-collections"
+atlas_id = "algo-colecoes"
+order = 17
+atlas_page = "modulos/algoritmos/colecoes-complexidade.html"
+techniques = ["treemap-ceiling", "poll-in-order", "remove-by-value"]
+
+[npc_look]
+skin = "#d9a07a"
+hair = "#e8e0d0"
+shirt = "#5a3a8a"
+pants = "#2e2557"
+hat = "#5a3a8a"
+beard = true
+beard_color = "#e8e0d0"
+glasses = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Contagem.java"
+role = "example"
+lang = "java"
+command = "java Contagem.java"
+
+[[chapters.files]]
+name = "incidente-fila.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Agenda.java"
+role = "example"
+lang = "java"
+command = "java Agenda.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Mordidas.java"
+role = "example"
+lang = "java"
+command = "java Mordidas.java"
+
+[[chapters.files]]
+name = "incidente-tolist.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-hashmap.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "EventosRecentes.java"
+role = "example"
+lang = "java"
+command = "java EventosRecentes.java"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-benchmark.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "Colisao.java"
+role = "example"
+lang = "java"
+command = "java Colisao.java"
