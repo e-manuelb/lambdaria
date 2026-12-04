@@ -179,6 +179,10 @@ mod tests {
             "\u{200B}",
             "\u{200B}\u{200C}\u{200D}\u{2060}",
             " \u{FEFF} \u{202E} ",
+            // VS16 alone draws nothing either.
+            "\u{FE0F}\u{FE0F}\u{FE0F}",
+            "  \u{FE0F}  \u{FE0F} ",
+            "\u{FE0E}\u{FE0F}",
         ] {
             assert_eq!(parsed(empty), Err(ChatTextError::Empty), "{empty:?}");
         }

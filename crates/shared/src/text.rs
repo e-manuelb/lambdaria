@@ -62,6 +62,7 @@ pub fn strip_invisible(text: &str) -> String {
 
 /// `raw` cleaned as one line of chat (also used for report details):
 /// invisible format characters are removed (see [`is_invisible_format`]),
+/// a [`VS16`] that does not follow a visible character is removed too,
 /// every whitespace character (spaces, tabs, line breaks) becomes a space,
 /// other control characters are removed, the ends are trimmed and runs of
 /// spaces collapse to one.
@@ -70,11 +71,25 @@ pub fn clean_line(raw: &str) -> String {
     // done on `chars()`, one Unicode scalar value at a time. Whitespace
     // is also a control character (`\n`, `\t`), so it is kept here and
     // handled by `split_whitespace` below.
-    let visible: String = raw
-        .chars()
-        .filter(|&c| !is_invisible_format(c))
-        .filter(|c| c.is_whitespace() || !c.is_control())
-        .collect();
+    let mut visible = String::with_capacity(raw.len());
+    for c in raw.chars() {
+        if is_invisible_format(c) || (c.is_control() && !c.is_whitespace()) {
+            continue;
+        }
+        // VS16 draws nothing by itself: it only changes the character
+        // before it. Alone, after a space or after another VS16 it would
+        // let an invisible message through, so it is dropped there.
+        // Book ch. 6 (`Option`): `next_back()` gives the last character
+        // kept so far, or `None` at the start; `is_some_and` checks it.
+        let after_visible = visible
+            .chars()
+            .next_back()
+            .is_some_and(|prev| prev != VS16 && !prev.is_whitespace());
+        if c == VS16 && !after_visible {
+            continue;
+        }
+        visible.push(c);
+    }
     // `split_whitespace` skips leading, trailing and repeated
     // whitespace, so joining its words with one space trims and
     // collapses in one go.
@@ -133,6 +148,16 @@ mod tests {
             "oi! ❤\u{FE0F} ☀\u{FE0F}"
         );
         assert!(!is_invisible_format(VS16));
+    }
+
+    #[test]
+    fn drops_vs16_that_follows_nothing_visible() {
+        assert_eq!(clean_line("\u{FE0F}\u{FE0F}\u{FE0F}"), "");
+        assert_eq!(clean_line("  \u{FE0F}  \u{FE0F} "), "");
+        assert_eq!(clean_line("\u{FE0E}\u{FE0F}"), "");
+        assert_eq!(clean_line("oi \u{FE0F}"), "oi");
+        // Only the first VS16 after a symbol is kept.
+        assert_eq!(clean_line("❤\u{FE0F}\u{FE0F}"), "❤\u{FE0F}");
     }
 
     #[test]
