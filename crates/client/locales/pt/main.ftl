@@ -38,3 +38,60 @@ track-c-cpp = C · C++
 track-csharp = C#
 track-php = PHP
 track-swift = Swift
+
+# The entry screen (M2 Task 14): the 16+ box, the two ways in and the
+# language choice. Language names are written in their own language.
+entry-tagline = Aprenda programação num mundo de ilhas, junto com outras pessoas.
+entry-age = Tenho 16 anos ou mais
+entry-github = Entrar com GitHub
+entry-guest = Jogar como convidado
+entry-guest-note = Convidado não usa chat nem duelos. O progresso fica neste navegador e passa para a conta quando você entrar.
+entry-language = Idioma
+lang-pt = Português
+lang-en = English
+link-privacy = Privacidade
+link-terms = Termos de uso
+
+# Why a sign-in did not go through (`?login=` from the server), and the
+# notice when the session ended.
+login-error-cancelled = Você cancelou a entrada pelo GitHub. Tente de novo ou jogue como convidado.
+login-error-allowlist = Durante os testes, só contas convidadas podem entrar. Você pode jogar como convidado.
+login-error-unavailable = A entrada com GitHub está indisponível agora. Você pode jogar como convidado.
+login-error-generic = Algo deu errado ao entrar. Tente de novo.
+signed-out-expired = Sua sessão terminou. Entre de novo para continuar.
+
+# The first-login card: name, language, track and the terms.
+first-title = Olá, { $login }!
+first-lead = Falta pouco para entrar na praça.
+first-name = Nome no jogo
+first-name-hint = Os outros jogadores veem este nome. Até { $max } caracteres.
+first-language-suggested = (sugerido pelo navegador)
+first-track = Trilha
+first-track-hint = (dá para trocar depois)
+first-terms-before = Li e aceito os
+first-terms-and = e a
+first-privacy-link = Política de privacidade
+first-age-done = Você confirmou que tem 16 anos ou mais.
+first-start = Começar
+
+# Why a name is refused, by `NameError::reason` in crates/shared: shown
+# live under the name field, and when the server refuses the name.
+name-error-too-short = O nome precisa de pelo menos { $min } caracteres.
+name-error-too-long = O nome pode ter até { $max } caracteres.
+name-error-control-char = O nome não pode ter tabulação nem quebra de linha.
+name-error-double-space = O nome não pode ter dois espaços seguidos.
+name-error-invalid-char = Use só letras, números, espaços e _ - .
+name-error-filtered = Esse nome não é permitido. Escolha outro.
+
+# Why the server did not save the first-login profile. The server's own
+# texts never reach the screen.
+profile-error-terms = Os termos mudaram. Recarregue a página e aceite de novo.
+profile-error-age = Falta confirmar que você tem 16 anos ou mais. Entre de novo pela tela inicial.
+profile-error-lang = Escolha um dos idiomas.
+profile-error-track = Escolha uma das trilhas.
+profile-error-network = Sem conexão com o servidor. Tente de novo.
+profile-error-generic = Algo deu errado ao salvar. Tente de novo.
+
+# The test sign-in of a local debug build (`?dev`); never in a release.
+dev-login-name = Login de teste (só local)
+dev-login = Entrar com login de teste

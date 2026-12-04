@@ -1,0 +1,404 @@
+//! The account API over HTTP (ADR 023): `GET /me` and `POST /me/profile`.
+//!
+//! The request and response types and every decision about an answer
+//! (which screen, which error text) are plain Rust, tested on the host. The
+//! `browser` module at the bottom is a thin `fetch` wrapper that sends the
+//! session cookie (`credentials: include`).
+//!
+//! The server's own error texts never reach the screen: an answer is read
+//! only for its status and, at most, a stable `reason` code, which maps to
+//! a Fluent key here.
+
+use lambdaria_shared::Lang;
+use lambdaria_shared::account::{
+    MAX_DISPLAY_NAME_CHARS, MIN_DISPLAY_NAME_CHARS, NameError, TERMS_VERSION, Track,
+};
+use serde::{Deserialize, Serialize};
+
+/// The account API's address, from the game server's WebSocket address:
+/// `wss://host/ws` gives `https://host`, `ws://127.0.0.1:8080/ws` gives
+/// `http://127.0.0.1:8080`. The deploy needs no extra setting.
+pub fn api_base(ws_url: &str) -> String {
+    // Book ch. 6 (match on nested patterns): `split_once` returns
+    // `Some((scheme, rest))` when the URL has a `://`, and each arm matches
+    // a scheme inside it; without one the whole text is taken as the host.
+    let (scheme, rest) = match ws_url.split_once("://") {
+        Some(("wss", rest)) => ("https", rest),
+        Some(("ws", rest)) => ("http", rest),
+        Some((other, rest)) => (other, rest),
+        None => ("http", ws_url),
+    };
+    // The host (and port) ends at the first `/`, `?` or `#`.
+    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    format!("{scheme}://{host}")
+}
+
+/// Where the GitHub button sends the browser: the server's login start,
+/// with the 16+ confirmation and the language picked on the entry screen.
+pub fn github_start_url(base: &str, lang: Lang) -> String {
+    format!("{base}/auth/github/start?age=1&lang={}", lang.tag())
+}
+
+/// The signed-in account, as `GET /me` (and `POST /me/profile`) send it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct Me {
+    /// The user name at GitHub, from which the first-login card suggests a
+    /// display name.
+    pub login: String,
+    /// The display name, once the profile is done.
+    pub name: Option<String>,
+    /// The account's language (`pt` or `en`), once the profile is done.
+    pub lang: Option<String>,
+    /// The first-login profile is still to do.
+    pub needs_profile: bool,
+}
+
+impl Me {
+    /// The account's language, if it has a known one.
+    pub fn lang(&self) -> Option<Lang> {
+        self.lang.as_deref().and_then(Lang::from_tag)
+    }
+}
+
+/// What `GET /me` said.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MeAnswer {
+    SignedIn(Me),
+    /// No session. `login_available` says whether the GitHub login works on
+    /// this server.
+    SignedOut {
+        login_available: bool,
+    },
+}
+
+/// The body of `/me`'s 401.
+#[derive(Debug, Deserialize)]
+struct SignedOutBody {
+    login_available: bool,
+}
+
+/// Why a request did not give a usable answer.
+// Book ch. 9 (own error type): the ways a request can fail are a small
+// enum, so callers `match` on them instead of reading error messages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ApiError {
+    /// No answer at all: offline, the server is down, or CORS refused it.
+    Network,
+    /// An answer with a status this request does not expect.
+    Status(u16),
+    /// The status was fine but the body was not the expected JSON.
+    BadBody,
+}
+
+/// Reads the answer of `GET /me`.
+pub fn me_answer(status: u16, body: &str) -> Result<MeAnswer, ApiError> {
+    match status {
+        // Book ch. 9 (`map_err` and `?`): a body that does not parse becomes
+        // `BadBody`, and `?` returns it at once.
+        200 => Ok(MeAnswer::SignedIn(
+            serde_json::from_str(body).map_err(|_| ApiError::BadBody)?,
+        )),
+        401 => {
+            // An older server may send no body: then login is taken as
+            // available, and the GitHub button finds out for itself.
+            let login_available = serde_json::from_str::<SignedOutBody>(body)
+                .map_or(true, |body| body.login_available);
+            Ok(MeAnswer::SignedOut { login_available })
+        }
+        other => Err(ApiError::Status(other)),
+    }
+}
+
+/// The body of `POST /me/profile`.
+#[derive(Debug, Serialize)]
+pub struct ProfileForm<'a> {
+    pub name: &'a str,
+    pub lang: &'a str,
+    pub track: &'a str,
+    /// The terms version the player accepted.
+    pub accept_terms: &'a str,
+}
+
+/// The JSON body of a profile with these choices, accepting the current
+/// terms.
+pub fn profile_body(name: &str, lang: Lang, track: Track) -> String {
+    let form = ProfileForm {
+        name,
+        lang: lang.tag(),
+        track: track.id(),
+        accept_terms: TERMS_VERSION,
+    };
+    serde_json::to_string(&form).expect("a struct of strings always serializes")
+}
+
+/// Why `POST /me/profile` did not save the profile, as the player is told.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProfileRefusal {
+    /// The name breaks a rule, or the word filter caught it.
+    Name(NameError),
+    /// The terms version is not the current one.
+    Terms,
+    /// The account has no 16+ confirmation.
+    Age,
+    /// The language is not one the server knows.
+    Lang,
+    /// The track is not one the server knows.
+    Track,
+    /// The session is gone (401): sign in again.
+    SignedOut,
+    /// No answer from the server.
+    Network,
+    /// Anything else: a bare 400, 415 or 422 from the body parser, a 5xx,
+    /// a reason this client does not know. A client bug or a server fault,
+    /// never the player's: a generic text.
+    Unexpected,
+}
+
+/// The body of a profile refusal the server explains.
+#[derive(Debug, Deserialize)]
+struct RefusalBody {
+    reason: String,
+}
+
+/// Maps the answer of a failed `POST /me/profile` to what the player is
+/// told. Only a JSON `{"reason": ...}` with a known code is read; any other
+/// body (axum's plain-text rejections, for one) is ignored.
+pub fn profile_refusal(status: u16, body: &str) -> ProfileRefusal {
+    match status {
+        401 => ProfileRefusal::SignedOut,
+        400 | 403 => {
+            let Ok(refusal) = serde_json::from_str::<RefusalBody>(body) else {
+                return ProfileRefusal::Unexpected;
+            };
+            // Book ch. 6 (match on strings): each known code has an arm;
+            // the name codes come from `NameError` itself.
+            match refusal.reason.as_str() {
+                "terms" => ProfileRefusal::Terms,
+                "age" => ProfileRefusal::Age,
+                "lang" => ProfileRefusal::Lang,
+                "track" => ProfileRefusal::Track,
+                other => NameError::from_reason(other)
+                    .map_or(ProfileRefusal::Unexpected, ProfileRefusal::Name),
+            }
+        }
+        _ => ProfileRefusal::Unexpected,
+    }
+}
+
+impl ProfileRefusal {
+    /// The Fluent key of the text shown for this refusal.
+    pub fn key(self) -> &'static str {
+        match self {
+            ProfileRefusal::Name(error) => name_error_key(error),
+            ProfileRefusal::Terms => "profile-error-terms",
+            ProfileRefusal::Age => "profile-error-age",
+            ProfileRefusal::Lang => "profile-error-lang",
+            ProfileRefusal::Track => "profile-error-track",
+            ProfileRefusal::SignedOut => "signed-out-expired",
+            ProfileRefusal::Network => "profile-error-network",
+            ProfileRefusal::Unexpected => "profile-error-generic",
+        }
+    }
+}
+
+/// The Fluent key that explains a name rule.
+pub fn name_error_key(error: NameError) -> &'static str {
+    match error {
+        NameError::TooShort => "name-error-too-short",
+        NameError::TooLong => "name-error-too-long",
+        NameError::ControlChar => "name-error-control-char",
+        NameError::DoubleSpace => "name-error-double-space",
+        NameError::InvalidChar => "name-error-invalid-char",
+        NameError::Filtered => "name-error-filtered",
+    }
+}
+
+/// The numbers a name rule's text fills in (`$min`, `$max`).
+pub const NAME_LIMITS: [(&str, i64); 2] = [
+    ("min", MIN_DISPLAY_NAME_CHARS as i64),
+    ("max", MAX_DISPLAY_NAME_CHARS as i64),
+];
+
+pub use browser::{get_me, save_profile};
+
+/// The `fetch` calls. Not unit-tested: each one only moves bytes between
+/// the browser and the pure functions above.
+mod browser {
+    use wasm_bindgen::{JsCast, JsValue};
+    use wasm_bindgen_futures::JsFuture;
+    use web_sys::{Request, RequestCredentials, RequestInit, Response};
+
+    use super::{ApiError, Me, MeAnswer, ProfileRefusal, me_answer, profile_refusal};
+
+    /// `GET {base}/me`.
+    pub async fn get_me(base: &str) -> Result<MeAnswer, ApiError> {
+        let (status, body) = request("GET", &format!("{base}/me"), None).await?;
+        me_answer(status, &body)
+    }
+
+    /// `POST {base}/me/profile` with `body` (see `profile_body`). The
+    /// account as it is now, or why it was refused.
+    pub async fn save_profile(base: &str, body: &str) -> Result<Me, ProfileRefusal> {
+        let answer = request("POST", &format!("{base}/me/profile"), Some(body)).await;
+        let (status, text) = answer.map_err(|_| ProfileRefusal::Network)?;
+        if status != 200 {
+            return Err(profile_refusal(status, &text));
+        }
+        serde_json::from_str(&text).map_err(|_| ProfileRefusal::Unexpected)
+    }
+
+    /// Sends one request with the session cookie and reads the whole answer
+    /// as text.
+    // Book ch. 17 (async with wasm-bindgen-futures): `fetch` returns a
+    // JavaScript `Promise`; `JsFuture` turns it into a Rust `Future`, so
+    // `.await` waits for it without blocking the page's only thread.
+    async fn request(
+        method: &str,
+        url: &str,
+        json: Option<&str>,
+    ) -> Result<(u16, String), ApiError> {
+        let init = RequestInit::new();
+        init.set_method(method);
+        // Send and accept cookies on this cross-origin call: the API lives
+        // on the server's host, the page on the client's.
+        init.set_credentials(RequestCredentials::Include);
+        if let Some(json) = json {
+            init.set_body(&JsValue::from_str(json));
+        }
+        // Book ch. 9 (`?` with `map_err`): each browser call fails with a
+        // JavaScript value; `map_err` turns it into our `ApiError`, and `?`
+        // returns it to the caller at once.
+        let request = Request::new_with_str_and_init(url, &init).map_err(|_| ApiError::Network)?;
+        if json.is_some() {
+            request
+                .headers()
+                .set("Content-Type", "application/json")
+                .map_err(|_| ApiError::Network)?;
+        }
+        let window = web_sys::window().ok_or(ApiError::Network)?;
+        // A rejected promise means no answer at all (offline, CORS).
+        let response = JsFuture::from(window.fetch_with_request(&request))
+            .await
+            .map_err(|_| ApiError::Network)?;
+        let response: Response = response.dyn_into().map_err(|_| ApiError::Network)?;
+        let text = response.text().map_err(|_| ApiError::Network)?;
+        let text = JsFuture::from(text).await.map_err(|_| ApiError::Network)?;
+        Ok((response.status(), text.as_string().unwrap_or_default()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn api_base_from_ws_url() {
+        assert_eq!(
+            api_base("wss://api-staging.lambdaria.dev/ws"),
+            "https://api-staging.lambdaria.dev"
+        );
+        assert_eq!(api_base("ws://127.0.0.1:8080/ws"), "http://127.0.0.1:8080");
+        assert_eq!(
+            api_base("wss://example.test/ws?x=1"),
+            "https://example.test"
+        );
+        assert_eq!(api_base("wss://example.test"), "https://example.test");
+        assert_eq!(
+            github_start_url("https://example.test", Lang::En),
+            "https://example.test/auth/github/start?age=1&lang=en"
+        );
+    }
+
+    #[test]
+    fn me_answers() {
+        let signed_in = r#"{"id":7,"login":"lia-dev","name":null,"lang":null,
+            "track":null,"needs_profile":true,"login_available":true}"#;
+        assert_eq!(
+            me_answer(200, signed_in),
+            Ok(MeAnswer::SignedIn(Me {
+                login: "lia-dev".to_string(),
+                name: None,
+                lang: None,
+                needs_profile: true,
+            }))
+        );
+        assert_eq!(
+            me_answer(401, r#"{"login_available":false}"#),
+            Ok(MeAnswer::SignedOut {
+                login_available: false
+            })
+        );
+        assert_eq!(
+            me_answer(401, ""),
+            Ok(MeAnswer::SignedOut {
+                login_available: true
+            })
+        );
+        assert_eq!(me_answer(200, "<html>"), Err(ApiError::BadBody));
+        assert_eq!(me_answer(500, ""), Err(ApiError::Status(500)));
+    }
+
+    #[test]
+    fn profile_body_accepts_the_current_terms() {
+        let body = profile_body("Lia", Lang::Pt, Track::JsTs);
+        let json: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(json["name"], "Lia");
+        assert_eq!(json["lang"], "pt");
+        assert_eq!(json["track"], "js-ts");
+        assert_eq!(json["accept_terms"], TERMS_VERSION);
+    }
+
+    /// Every answer `POST /me/profile` can give maps to a translated text;
+    /// no server text is ever shown.
+    #[test]
+    fn profile_error_maps_every_status_to_key() {
+        let reason = |code: &str| format!(r#"{{"reason":"{code}"}}"#);
+        let cases = [
+            // The server's own refusals, with a reason.
+            (400, reason("terms"), "profile-error-terms"),
+            (403, reason("age"), "profile-error-age"),
+            (400, reason("lang"), "profile-error-lang"),
+            (400, reason("track"), "profile-error-track"),
+            (400, reason("name_too_short"), "name-error-too-short"),
+            (400, reason("name_too_long"), "name-error-too-long"),
+            (400, reason("name_control_char"), "name-error-control-char"),
+            (400, reason("name_double_space"), "name-error-double-space"),
+            (400, reason("name_invalid_char"), "name-error-invalid-char"),
+            (400, reason("name_filtered"), "name-error-filtered"),
+            // A reason this client does not know yet.
+            (400, reason("something_new"), "profile-error-generic"),
+            // axum's own rejections: plain text, never shown.
+            (
+                400,
+                "Failed to parse the request body as JSON".to_string(),
+                "profile-error-generic",
+            ),
+            (
+                415,
+                "Expected request with `Content-Type: application/json`".to_string(),
+                "profile-error-generic",
+            ),
+            (
+                422,
+                "Failed to deserialize the JSON body into the target type: missing field `name`"
+                    .to_string(),
+                "profile-error-generic",
+            ),
+            (403, String::new(), "profile-error-generic"),
+            // No session.
+            (401, String::new(), "signed-out-expired"),
+            // Server faults.
+            (500, String::new(), "profile-error-generic"),
+            (503, String::new(), "profile-error-generic"),
+            (
+                502,
+                "<html>Bad gateway</html>".to_string(),
+                "profile-error-generic",
+            ),
+        ];
+        for (status, body, key) in cases {
+            assert_eq!(profile_refusal(status, &body).key(), key, "{status} {body}");
+        }
+        assert_eq!(ProfileRefusal::Network.key(), "profile-error-network");
+    }
+}

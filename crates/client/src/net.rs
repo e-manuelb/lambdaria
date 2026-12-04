@@ -155,6 +155,14 @@ impl Default for Session {
     }
 }
 
+/// Server address, fixed at build time: `LAMBDARIA_WS_URL=wss://...
+/// trunk build`. Without it, the local development server. The account
+/// API's address comes from it too (`api::api_base`).
+pub const SERVER_URL: &str = match option_env!("LAMBDARIA_WS_URL") {
+    Some(url) => url,
+    None => "ws://127.0.0.1:8080/ws",
+};
+
 /// The WebSocket address for a player who speaks `lang`: the server puts
 /// them in a plaza of that language (ADR 021).
 pub fn ws_url(base: &str, lang: Lang) -> String {
@@ -177,14 +185,7 @@ mod browser {
     use wasm_bindgen::closure::Closure;
     use web_sys::{CloseEvent, MessageEvent, WebSocket};
 
-    use super::{Action, ConnStatus, Lang, Session, ws_url};
-
-    /// Server address, fixed at build time: `LAMBDARIA_WS_URL=wss://...
-    /// trunk build`. Without it, the local development server.
-    const SERVER_URL: &str = match option_env!("LAMBDARIA_WS_URL") {
-        Some(url) => url,
-        None => "ws://127.0.0.1:8080/ws",
-    };
+    use super::{Action, ConnStatus, Lang, SERVER_URL, Session, ws_url};
 
     /// Keep-alive interval, so idle proxies don't drop the connection.
     const PING_EVERY: Duration = Duration::from_secs(20);

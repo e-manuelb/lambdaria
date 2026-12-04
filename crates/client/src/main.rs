@@ -1,6 +1,7 @@
 //! The Lambdaria browser client, compiled to WebAssembly by Trunk.
 
 // Book ch. 7 (modules): each `mod` line loads `src/<name>.rs`.
+mod api;
 mod app;
 // Screenshot and review views, only in debug builds (`trunk serve`).
 #[cfg(debug_assertions)]
@@ -12,6 +13,7 @@ mod input;
 mod net;
 mod render;
 mod scene;
+mod ui;
 mod world;
 
 fn main() {

@@ -38,3 +38,60 @@ track-c-cpp = C · C++
 track-csharp = C#
 track-php = PHP
 track-swift = Swift
+
+# The entry screen (M2 Task 14): the 16+ box, the two ways in and the
+# language choice. Language names are written in their own language.
+entry-tagline = Learn programming in a world of islands, together with other people.
+entry-age = I am 16 or older
+entry-github = Sign in with GitHub
+entry-guest = Play as guest
+entry-guest-note = Guests cannot chat or duel. Progress stays in this browser and moves to your account when you sign in.
+entry-language = Language
+lang-pt = Português
+lang-en = English
+link-privacy = Privacy
+link-terms = Terms of use
+
+# Why a sign-in did not go through (`?login=` from the server), and the
+# notice when the session ended.
+login-error-cancelled = You cancelled the GitHub sign-in. Try again or play as a guest.
+login-error-allowlist = During testing, only invited accounts can sign in. You can play as a guest.
+login-error-unavailable = GitHub sign-in is unavailable right now. You can play as a guest.
+login-error-generic = Something went wrong while signing in. Try again.
+signed-out-expired = Your session ended. Sign in again to continue.
+
+# The first-login card: name, language, track and the terms.
+first-title = Hi, { $login }!
+first-lead = Almost ready for the plaza.
+first-name = Name in the game
+first-name-hint = Other players see this name. Up to { $max } characters.
+first-language-suggested = (suggested by your browser)
+first-track = Track
+first-track-hint = (you can switch later)
+first-terms-before = I have read and accept the
+first-terms-and = and the
+first-privacy-link = Privacy policy
+first-age-done = You confirmed you are 16 or older.
+first-start = Start
+
+# Why a name is refused, by `NameError::reason` in crates/shared: shown
+# live under the name field, and when the server refuses the name.
+name-error-too-short = The name needs at least { $min } characters.
+name-error-too-long = The name can have up to { $max } characters.
+name-error-control-char = The name can't have tabs or line breaks.
+name-error-double-space = The name can't have two spaces in a row.
+name-error-invalid-char = Use only letters, digits, spaces and _ - .
+name-error-filtered = That name isn't allowed. Pick another one.
+
+# Why the server did not save the first-login profile. The server's own
+# texts never reach the screen.
+profile-error-terms = The terms changed. Reload the page and accept them again.
+profile-error-age = Your 16+ confirmation is missing. Sign in again from the start screen.
+profile-error-lang = Pick one of the languages.
+profile-error-track = Pick one of the tracks.
+profile-error-network = Could not reach the server. Try again.
+profile-error-generic = Something went wrong while saving. Try again.
+
+# The test sign-in of a local debug build (`?dev`); never in a release.
+dev-login-name = Test login (local only)
+dev-login = Sign in with test login
