@@ -347,6 +347,10 @@ fn check_meta(master: &Master, report: &mut Report) {
 /// a track is already bound to that track's language.
 fn check_bound_chapters(track: Track, master: &Master, report: &mut Report) {
     for chapter in &master.meta.chapters {
+        // Book ch. 6 (enums and `match`): `bound` is an `Option<Track>`, and
+        // `match` must cover every case. Ch. 18 (patterns): `Some(_) if ...`
+        // is a match guard; arms are tried top to bottom, so `Some(Track::Core)`
+        // wins before the catch-all `Some(_)` arms.
         let problem = match chapter.bound {
             None => None,
             Some(Track::Core) => Some("`bound` must name a language track, not `core`"),

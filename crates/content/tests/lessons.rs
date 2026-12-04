@@ -214,6 +214,8 @@ fn bound_chapter_names_a_language_track() {
     edit(&meta, "index = 1\n", "index = 1\nbound = \"java\"\n");
     edit(&meta, "index = 2\n", "index = 2\nbound = \"core\"\n");
 
+    // Book ch. 11 (tests): `assert_eq!` compares with `PartialEq` and prints
+    // both sides with `Debug` when they differ.
     let tree = load(&root);
     let chapters = &tree.tracks[0].islands[0].masters[0].meta.chapters;
     assert_eq!(chapters[0].bound, Some(Track::Java));

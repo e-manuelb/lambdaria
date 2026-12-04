@@ -265,6 +265,9 @@ fn check_master(
             .iter()
             .find(|meta| meta.index == chapter)
             .and_then(|meta| meta.bound);
+        // Book ch. 18 (patterns): a let chain. `if let Some(track) = bound`
+        // binds `track` only when there is one, and `&&` adds a plain
+        // condition that can already use it (Rust 2024 edition).
         if let Some(track) = bound
             && question.tag != Tag::Track(track)
         {

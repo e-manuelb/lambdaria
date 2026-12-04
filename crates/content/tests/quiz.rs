@@ -304,6 +304,8 @@ fn question_in_bound_chapter_needs_its_track_tag() {
 fn stats_by_tag_totals_equal_questions() {
     let quiz = load_quiz(&good_trees().quiz);
     let stats = TagStats::of(&quiz);
+    // Book ch. 11 (tests): an integration test in `tests/` only sees the
+    // crate's public API, like any other user of the library.
     let questions: usize = quiz.masters.iter().map(|m| m.questions.len()).sum();
     assert_eq!(stats.total, questions);
     assert_eq!(stats.by_tag.values().sum::<usize>(), questions);

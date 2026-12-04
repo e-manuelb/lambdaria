@@ -25,8 +25,13 @@ a track writing its variant adapts that aside, not the chapter.
 Each core question in `lambdaria-quiz` is tagged by these rules
 ([format](content-format.md#master-metatoml-private)):
 
-- a question with code is tagged with that code's track (`java`; SQL, YAML
-  and shell code also count as `java`, as the converter does);
+- a question with Java or Kotlin code is tagged with that code's track
+  (`java`; SQL, YAML and shell code also count as `java`, as the converter
+  does);
+- a question whose code is not program source (plain text, HTTP, JSON,
+  properties, Dockerfile, Terraform, Nginx or DNS zone snippets) is tagged by
+  its content: `neutral`, unless answering needs Java, JVM or Spring
+  knowledge (a Spring property, for example), then `java`;
 - a question that needs a Java, JVM or Spring API, behavior or syntax to
   answer is tagged `java`, even without code;
 - every question of a language-bound chapter is tagged `java`;
@@ -35,7 +40,9 @@ Each core question in `lambdaria-quiz` is tagged by these rules
   `neutral`.
 
 `lambdaria-content stats --quiz <quiz> --by-tag` prints the counts per tag
-and per chapter. This table names chapters only; no question text is
+and per chapter.
+
+**Question totals:** 1,115 core questions, 362 `java`, 753 `neutral`. This table names chapters only; no question text is
 quoted here (ADR 004).
 
 ## Chapters
