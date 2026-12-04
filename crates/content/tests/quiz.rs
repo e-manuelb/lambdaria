@@ -458,6 +458,28 @@ fn pair_is_seeded() {
 }
 
 #[test]
+fn pair_skips_untranslated_masters() {
+    // An island translated in batches has masters with no EN yet; a parity
+    // sample drawn from them would only show "(missing)".
+    let trees = fresh_trees("pair_skips_untranslated_masters");
+    fs::remove_file(trees.quiz.join("core/networking/02-packet-loss/en.toml")).unwrap();
+    let quiz = load_quiz(&trees.quiz);
+    let all = pair::render(&quiz, "core/networking", 50, 1).unwrap();
+    assert!(!all.contains("02-packet-loss"), "{all}");
+    assert!(!all.contains("(missing)"), "{all}");
+    assert!(all.contains("01-round-trip-time"), "{all}");
+
+    fs::remove_file(
+        trees
+            .quiz
+            .join("core/networking/01-round-trip-time/en.toml"),
+    )
+    .unwrap();
+    let quiz = load_quiz(&trees.quiz);
+    assert!(pair::render(&quiz, "core/networking", 3, 1).is_err());
+}
+
+#[test]
 fn type_error_never_echoes_value() {
     // A wrong-typed value holding question text must never reach an error
     // message: CI logs of lambdaria-quiz could be read by anyone with access.

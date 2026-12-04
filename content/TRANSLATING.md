@@ -169,7 +169,9 @@ cargo run -p lambdaria-content -- check-quiz --content content --quiz ../lambdar
 cargo run -p lambdaria-content -- stats --content content --quiz ../lambdaria-quiz
 
 # A seeded sample of questions with PT and EN side by side, for the meaning
-# and difficulty review. Paste its output into the quiz PR.
+# and difficulty review. Paste its output into the quiz PR. It draws only
+# from masters that already have EN, so an island split across batches
+# samples the batch being reviewed (and the ones before it).
 cargo run -p lambdaria-content -- pair --quiz ../lambdaria-quiz --island <track>/<island> --n 10 --seed <PR number>
 
 # Every island name and NPC honorific has a glossary row.

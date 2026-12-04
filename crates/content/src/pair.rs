@@ -45,6 +45,8 @@ impl SplitMix64 {
 
 /// Picks `n` questions (or all, if there are fewer) of the island at
 /// `island` (`<track>/<island>`), in a random order given by `seed`.
+/// Only masters that already have EN text count: an island translated in
+/// batches would otherwise show untranslated questions as "(missing)".
 pub fn sample<'a>(
     quiz: &'a QuizTree,
     island: &str,
@@ -56,6 +58,7 @@ pub fn sample<'a>(
         .masters
         .iter()
         .filter(|master| master.key.starts_with(&prefix))
+        .filter(|master| master.texts.contains_key(&Lang::En))
         .flat_map(|master| {
             master
                 .questions
@@ -64,7 +67,7 @@ pub fn sample<'a>(
         })
         .collect();
     if pool.is_empty() {
-        return Err(format!("no questions under `{island}`"));
+        return Err(format!("no translated questions under `{island}`"));
     }
     // A partial Fisher-Yates shuffle: position `i` gets a random item from
     // the ones not picked yet.

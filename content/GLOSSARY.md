@@ -222,15 +222,17 @@ if the PT word has more than one meaning.
 | aplicação | application | `app` where the PT says `app` |
 | aquecimento | warm-up | the JIT warm-up before traffic |
 | árvore | tree | |
-| assinatura | signature | a cryptographic or method signature; a plan subscription is `subscription` |
+| assinatura | signature | a cryptographic or method signature; a plan subscription is `subscription`; a Reactor subscription is `subscription` |
 | auditoria | audit |  |
+| auto-invocação | self-invocation | a call through `this` that skips the proxy |
 | autoconfiguração | auto-configuration | Spring Boot |
+| balanceador de carga | load balancer | |
 | balde | bucket | `token bucket` for `balde de fichas` |
 | banco, banco de dados | database | a bank is `bank` (Fintech) |
 | busca | search | `lookup` for a key lookup; `busca binária` is `binary search` |
 | cabeçalho | header | HTTP header |
 | cadastro | sign-up | the flow or endpoint (`/signup`); a stored customer record is a `registration` |
-| cadeia | chain | `certificate chain` |
+| cadeia | chain | `certificate chain`; `cadeia de filtros` is a filter chain |
 | caminho | path | |
 | camada | layer | |
 | campo | field | |
@@ -247,12 +249,16 @@ if the PT word has more than one meaning.
 | coleção | collection | |
 | coleta | collection | garbage collection; `coleta mista` is `mixed collection` |
 | coluna | column | |
+| comando (SQL) | statement | `comandos em massa` are bulk statements |
+| condição | condition | Spring Boot conditions; `relatório de condições` is the conditions report |
 | conexão | connection | |
 | consulta | query | |
 | consumidor | consumer | |
 | contador | counter | |
 | contêiner | container | |
+| contexto de persistência | persistence context | JPA |
 | contrato | contract | |
+| conversor | converter | |
 | cópia | copy | |
 | cota | quota | |
 | cotação | quote | a price or freight quote |
@@ -260,17 +266,21 @@ if the PT word has more than one meaning.
 | custo | cost | |
 | dados | data | |
 | dependência | dependency | |
+| depreciado | deprecated | `depreciação` is deprecation |
 | desempate | tiebreaker | |
 | dinheiro | money | |
 | disco | disk | |
 | domínio | domain | |
 | efeito | effect | `side effect` for `efeito colateral` |
+| em massa | bulk | |
 | embrulhar | wrap | an exception inside another, keeping the cause |
+| emissor | issuer | a token issuer (OAuth2, JWT) |
 | endereço | address | |
 | entidade | entity | |
 | entrada | input | `entry` for an item in a log, map or ledger |
 | erro | error | |
 | escala | scale | |
+| escopo | scope | an OAuth2 scope or a bean scope |
 | escrita | write | `writes` in the plural |
 | espera | wait | |
 | estado | state | |
@@ -283,20 +293,25 @@ if the PT word has more than one meaning.
 | falha | failure | `fault` only in `fault tolerance` |
 | fatura | invoice |  |
 | fila | queue | |
+| fila limitada, fila sem limite | bounded queue, unbounded queue | |
 | filtro | filter | |
 | fixar, prender | pin | a dependency version; a virtual thread pinned to its carrier |
 | fluxo | flow | |
 | folga | headroom | spare memory or capacity |
 | fonte | source | |
+| foto | snapshot | the copy JPA keeps for dirty checking |
 | frete | shipping | the cost or the service |
 | fronteira | boundary | |
 | fuso, fuso horário | time zone |  |
+| gargalo | bottleneck | |
 | gaveta | slot | a hash table slot; literal `drawer` only in NPC lines |
 | geração jovem, geração velha | young generation, old generation | GC |
+| gerenciado, desanexado | managed, detached | JPA entity states |
 | histórico | history | |
 | horário de verão | daylight saving time |  |
 | ida e volta | round trip | |
 | índice | index | |
+| inicialização preguiçosa | lazy initialization | |
 | instância | instance | |
 | interpretador | interpreter |  |
 | intervalo | range | a time interval is `interval` |
@@ -319,6 +334,7 @@ if the PT word has more than one meaning.
 | métrica | metric | |
 | módulo | module | |
 | nível | level | |
+| norma | standard | a specification such as Jakarta EE |
 | objeto | object | |
 | operação | operation | |
 | ordem | order | sort order; `ordem de grandeza` is `order of magnitude` |
@@ -327,6 +343,7 @@ if the PT word has more than one meaning.
 | padrão | default | a design pattern is `pattern` |
 | página | page | |
 | pagamento | payment | |
+| papel | role | Spring Security (`ROLE_...`) |
 | parceiro | partner | an external partner system |
 | parcela | installment | a payment in parts |
 | partição | partition | |
@@ -346,7 +363,7 @@ if the PT word has more than one meaning.
 | provedor | provider | |
 | rateio | split | Fintech: splitting an amount |
 | raiz | root | |
-| recuo | back-off | retry back-off, as Spring names it |
+| recuo | back-off | retry back-off, as Spring names it; an auto-configuration that steps aside for a user bean "backs off" |
 | recurso | resource | |
 | rede | network | |
 | registro | record | `registry` for a service or publication registry |
@@ -355,6 +372,7 @@ if the PT word has more than one meaning.
 | réplica | replica | |
 | requisição | request | |
 | resposta | response | an HTTP response; the answer to a question is `answer` |
+| restrição | constraint | a database or Bean Validation constraint |
 | retentativa, nova tentativa | retry | |
 | rota | route | |
 | saca | sack | a sack of coffee or grain (JVM island imagery) |
@@ -381,6 +399,7 @@ if the PT word has more than one meaning.
 | trava | lock | |
 | usuário | user | |
 | valor | value | an amount of money is `amount` |
+| variável de ambiente | environment variable | |
 | vazamento | leak | a memory or connection leak |
 | vencimento | due date |  |
 | versão | version | |
@@ -408,6 +427,7 @@ into PT when editing PT text either.
 | cluster | |
 | commit | |
 | cookie | |
+| customizer | Spring Boot |
 | deadline | |
 | deploy | |
 | endpoint | |
@@ -442,6 +462,7 @@ into PT when editing PT text either.
 | singleton | |
 | span | |
 | spike | |
+| starter | Spring Boot |
 | stream | |
 | thread | |
 | timeout | |
