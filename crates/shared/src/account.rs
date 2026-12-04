@@ -7,6 +7,8 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+use crate::text::strip_invisible;
+
 /// The version of the terms of use and privacy policy a profile must
 /// accept. Raising it makes `POST /me/profile` refuse the old version.
 pub const TERMS_VERSION: &str = "2026-12-04";
@@ -39,6 +41,9 @@ pub enum NameError {
     DoubleSpace,
     /// A character other than a letter, a digit, a space, `_`, `-` or `.`.
     InvalidChar,
+    /// A word from the server's word filter. Only the server checks this
+    /// one, since the lists live there.
+    Filtered,
 }
 
 impl NameError {
@@ -50,6 +55,7 @@ impl NameError {
             NameError::ControlChar => "name_control_char",
             NameError::DoubleSpace => "name_double_space",
             NameError::InvalidChar => "name_invalid_char",
+            NameError::Filtered => "name_filtered",
         }
     }
 }
@@ -62,6 +68,7 @@ impl fmt::Display for NameError {
             NameError::ControlChar => "the name has a control character",
             NameError::DoubleSpace => "the name has two spaces in a row",
             NameError::InvalidChar => "the name has a character that is not allowed",
+            NameError::Filtered => "the name has a word that is not allowed",
         };
         f.write_str(text)
     }
@@ -70,11 +77,13 @@ impl fmt::Display for NameError {
 impl std::error::Error for NameError {}
 
 impl DisplayName {
-    /// Checks `input` against the name rules: trimmed, 2 to 16 characters,
-    /// only letters, digits, single spaces and `_ - .`, no control
-    /// characters.
+    /// Checks `input` against the name rules: bidirectional controls and
+    /// zero-width characters removed (see [`crate::text`]), trimmed, 2 to 16
+    /// characters, only letters, digits, single spaces and `_ - .`, no
+    /// control characters.
     pub fn parse(input: &str) -> Result<DisplayName, NameError> {
-        let name = input.trim();
+        let visible = strip_invisible(input);
+        let name = visible.trim();
         // Book ch. 8 (strings are UTF-8): `len()` counts bytes, and "João"
         // is 5 bytes but 4 characters. `chars().count()` counts Unicode
         // scalar values, which is what a player calls a character.
@@ -255,6 +264,23 @@ mod tests {
         ];
         for (input, expected) in invalid {
             assert_eq!(DisplayName::parse(input), Err(expected), "{input:?}");
+        }
+    }
+
+    #[test]
+    fn name_bidi_and_zero_width_are_stripped() {
+        let name = DisplayName::parse("\u{202E}Ana\u{200B} Cla\u{FEFF}ra\u{2069}").unwrap();
+        assert_eq!(name.as_str(), "Ana Clara");
+    }
+
+    #[test]
+    fn zero_width_only_name_is_refused() {
+        for empty in ["\u{200B}\u{200C}", " \u{202E}\u{FEFF} ", "A\u{200D}"] {
+            assert_eq!(
+                DisplayName::parse(empty),
+                Err(NameError::TooShort),
+                "{empty:?}"
+            );
         }
     }
 

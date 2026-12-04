@@ -1,0 +1,35 @@
+# Portuguese word filter (M2 Task 10): insults and slurs only.
+#
+# One lowercase whole word per line; `#` starts a comment and blank lines
+# are skipped. Accents are fine: matching folds them (and leet swaps and
+# repeated letters) on both sides, so "otário", "0t4r10" and "otaaario"
+# all match "otário". Words that are also ordinary words (a fish, a shoe,
+# a deer) are left out on purpose. Growing this list is a content change,
+# made by PR.
+
+# Insults
+arrombada
+arrombado
+babaca
+cuzão
+desgraçada
+desgraçado
+escrota
+escroto
+fdp
+filhodaputa
+idiota
+imbecil
+otária
+otário
+puta
+retardada
+retardado
+vadia
+vagabunda
+
+# Slurs
+baitola
+boiola
+traveco
+viado

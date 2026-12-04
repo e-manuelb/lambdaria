@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{AuthError, signed_in};
 use crate::AppState;
+use crate::filter;
 use crate::guest;
 
 /// The body of `POST /me/profile`. Every field is plain text, so an unknown
@@ -107,6 +108,9 @@ pub(crate) async fn save(
         return Err(ProfileError::Terms);
     }
     let name = DisplayName::parse(&form.name)?;
+    if filter::has_filtered_word(name.as_str()) {
+        return Err(NameError::Filtered.into());
+    }
     let lang = Lang::from_tag(&form.lang).ok_or(ProfileError::Lang)?;
     let track = Track::from_id(&form.track).ok_or(ProfileError::Track)?;
 
