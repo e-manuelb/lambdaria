@@ -3,6 +3,8 @@
 //! - `color`, `palette`: colours and each region's palette.
 //! - `paint`: the `Paint` trait the drawing code writes to.
 //! - `tiles`: every tile drawn by code at 32 × 32 (no browser APIs).
+//! - `stand_in`: the map's objects shown as M1 tiles, until objects are
+//!   drawn (no browser APIs).
 //! - `sprite`: the "A · Compact" characters, drawn by code (no browser
 //!   APIs).
 //! - `iso`: the isometric projection of spec 12.4, tile to screen and back
@@ -29,4 +31,5 @@ pub mod marker;
 pub mod paint;
 pub mod palette;
 pub mod sprite;
+pub mod stand_in;
 pub mod tiles;

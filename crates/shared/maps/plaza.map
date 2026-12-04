@@ -1,51 +1,259 @@
-# The lobby plaza (spec 6.2): players spawn here. Format: docs/adr/009-text-map-format.md
+# The lobby plaza (spec 6.2): the open map where players spawn, 40 x 40 tiles.
+# Layout approved in M1.5 Task 2 (docs/superpowers/specs/assets/map-layout.html).
 #
-# Legend: one symbol per tile type. `spawn` marks the one tile where new
-# players appear; that tile is the given type.
+# Format: docs/adr/009-text-map-format.md (legend and map) and
+# docs/adr/019-map-object-layer.md (objects).
+# legend: one symbol per floor type; `spawn` marks the tile where new players appear.
+# map: one character per tile; the character under an object is the floor beneath it.
+# objects: one line per object:
+#   <kind> <x>,<y> <w>x<h> h=<px> <solid|walk|seat> [variant=<v>] [facing=<se|sw|ne|nw>]
+#     [porch=<y>] [wall=<w|n>] [door=<x>,<y> front=<x>,<y> [to=<map>:<x>,<y>]]
+#     [seats=<x>,<y>:<facing>;...]
 legend
 . grass
-" flowers
 , path
 : cobble
-@ cobble spawn
+s sand
 ~ water
-= dock
-W wall
-^ roof
-D door
-A arena_gate
-b bench
-B board
-T tree
-L lamp
+= planks
+@ cobble spawn
 map
-TTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT
-T..................."..................T
-T..T......T...^^^^^^^^^^^^...T......T..T
-T...........".^^^^^^^^^^^^."...........T
-T..^^^^^^^^...^^^^^^^^^^^^...^^^^^^^^..T
-T..^^^^^^^^...WWWWWWWWWWWW...^^^^^^^^..T
-T..^^^^^^^^...WWWWWAAWWWWW...^^^^^^^^..T
-T..WWWWWWWW........,,........WWWWWWWW..T
-T..WWWDWWWW........,,........WWWWDWWW..T
-T.....,............,,............,.....T
-T.....,.."..L::::::BB::::::L.....,.....T
-T..T..,.....::::::::::::::::.....,..T..T
-T.....,.....:b::::::::::::b:.."..,.....T
-T.....,.....::::::::::::::::.....,.....T
-T.....,,,,,,:::::::@::::::::,,,,,,.....T
-T...........::::::::::::::::...........T
-T......."...:b::::::::::::b:...........T
-T...T.......::::::::::::::::.......T...T
-T...........L:::b::::::b:::L...........T
-T..................,,............".....T
-T.......T......."..,,.."...............T
-T....".............,,.........T........T
-T.............T....,,....T.............T
-T..........".......,,......."..........T
-T..................,,..................T
+........................................
+........................................
+........................................
+........................................
+........................................
+........................................
+........................................
+........................................
+........................................
+........................................
+................::::::::................
+...................,,...................
+........:::::......,,...................
+..........,........,,......::::.........
+..........,...::::::::::::...,..........
+..........,...::::::::::::...,..........
+..........,...::::::::::::...,..........
+..........,...::::::::::::...,..........
+..........,...::::::::::::...,..........
+..,,,,,,,,,,,,::::::::::::,,,,,,,,,,,,..
+..,,,,,,,,,,,,::::::::::::,,,,,,,,,,,,..
+..............::::::::::::..............
+..............:::::::@::::..............
+..............::::::::::::..............
+..............::::::::::::..............
+..............::::::::::::..............
+.....:::::.:::.....,,........:::.:::....
+.......,....,......,,.........,...,.....
+......,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,....
+...................,,...................
+...................,,...................
+..sssssssssssssssss,,sssssssssssssssss..
+..sssssssssssssssss,,sssssssssssssssss..
+~~~~~~~~~~~~~~~~~~~==~~~~~~~~~~~~~~~~~~~
 ~~~~~~~~~~~~~~~~~~~==~~~~~~~~~~~~~~~~~~~
 ~~~~~~~~~~~~~~~~~~~==~~~~~~~~~~~~~~~~~~~
 ~~~~~~~~~~~~~~~~~~~==~~~~~~~~~~~~~~~~~~~
 ~~~~~~~~~~~~~~~~~~~==~~~~~~~~~~~~~~~~~~~
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+objects
+# buildings (walls + porch row; door tile on the porch)
+building_study_room 8,8 5x5 h=168 solid porch=12 door=10,12 front=10,13 to=study_room:1,6
+building_cafe 27,9 4x5 h=140 solid porch=13 door=29,13 front=29,14
+building_arena 16,5 8x6 h=184 solid porch=10 door=19,10 front=19,11
+building_library 5,22 5x5 h=156 solid porch=26 door=7,26 front=7,27
+house_small 11,23 3x4 h=114 solid variant=rose porch=26 door=12,26 front=12,27
+house_small 29,23 3x4 h=132 solid variant=orange porch=26 door=30,26 front=30,27
+house_small 33,23 3x4 h=132 solid variant=green porch=26 door=34,26 front=34,27
+# plaza furniture
+fountain 19,19 2x2 h=54 solid
+bench 17,16 1x1 h=32 seat facing=sw seats=17,16:sw
+bench 22,16 1x1 h=32 seat facing=sw seats=22,16:sw
+bench 17,23 1x1 h=32 seat facing=ne seats=17,23:ne
+bench 22,23 1x1 h=32 seat facing=ne seats=22,23:ne
+bench 16,17 1x1 h=32 seat facing=se seats=16,17:se
+bench 16,22 1x1 h=32 seat facing=se seats=16,22:se
+bench 23,17 1x1 h=32 seat facing=nw seats=23,17:nw
+bench 23,22 1x1 h=32 seat facing=nw seats=23,22:nw
+lamp_post 14,14 1x1 h=86 solid
+lamp_post 25,14 1x1 h=86 solid
+lamp_post 14,25 1x1 h=86 solid
+lamp_post 25,25 1x1 h=86 solid
+lamp_post 9,18 1x1 h=86 solid
+lamp_post 30,18 1x1 h=86 solid
+lamp_post 5,21 1x1 h=86 solid
+lamp_post 34,21 1x1 h=86 solid
+lamp_post 18,29 1x1 h=86 solid
+lamp_post 21,29 1x1 h=86 solid
+notice_board 17,14 1x1 h=54 solid facing=sw
+signpost 21,27 1x1 h=54 solid
+flower_bed 15,14 1x1 h=18 solid
+flower_bed 24,14 1x1 h=18 solid
+flower_bed 12,13 1x1 h=18 solid
+flower_bed 31,14 1x1 h=18 solid
+# fences (rails join neighbour fences)
+fence 3,30 1x1 h=26 solid
+fence 4,30 1x1 h=26 solid
+fence 5,30 1x1 h=26 solid
+fence 6,30 1x1 h=26 solid
+fence 7,30 1x1 h=26 solid
+fence 8,30 1x1 h=26 solid
+fence 9,30 1x1 h=26 solid
+fence 10,30 1x1 h=26 solid
+fence 11,30 1x1 h=26 solid
+fence 12,30 1x1 h=26 solid
+fence 13,30 1x1 h=26 solid
+fence 14,30 1x1 h=26 solid
+fence 15,30 1x1 h=26 solid
+fence 16,30 1x1 h=26 solid
+fence 17,30 1x1 h=26 solid
+fence 22,30 1x1 h=26 solid
+fence 23,30 1x1 h=26 solid
+fence 24,30 1x1 h=26 solid
+fence 25,30 1x1 h=26 solid
+fence 26,30 1x1 h=26 solid
+fence 27,30 1x1 h=26 solid
+fence 28,30 1x1 h=26 solid
+fence 29,30 1x1 h=26 solid
+fence 30,30 1x1 h=26 solid
+fence 31,30 1x1 h=26 solid
+fence 32,30 1x1 h=26 solid
+fence 33,30 1x1 h=26 solid
+fence 34,30 1x1 h=26 solid
+fence 35,30 1x1 h=26 solid
+fence 36,30 1x1 h=26 solid
+# trees
+tree 4,0 1x1 h=78 solid variant=pine
+tree 5,0 1x1 h=84 solid variant=round
+tree 6,0 1x1 h=84 solid variant=round
+tree 8,0 1x1 h=78 solid variant=pine
+tree 9,0 1x1 h=84 solid variant=round
+tree 15,0 1x1 h=84 solid variant=round
+tree 18,0 1x1 h=78 solid variant=pine
+tree 19,0 1x1 h=84 solid variant=round
+tree 20,0 1x1 h=78 solid variant=pine
+tree 23,0 1x1 h=84 solid variant=round
+tree 25,0 1x1 h=84 solid variant=round
+tree 26,0 1x1 h=78 solid variant=pine
+tree 28,0 1x1 h=84 solid variant=round
+tree 29,0 1x1 h=84 solid variant=round
+tree 30,0 1x1 h=78 solid variant=pine
+tree 32,0 1x1 h=78 solid variant=pine
+tree 34,0 1x1 h=84 solid variant=round
+tree 35,0 1x1 h=84 solid variant=round
+tree 36,0 1x1 h=78 solid variant=pine
+tree 37,0 1x1 h=78 solid variant=pine
+tree 39,0 1x1 h=84 solid variant=round
+tree 1,1 1x1 h=78 solid variant=pine
+tree 2,1 1x1 h=78 solid variant=pine
+tree 3,1 1x1 h=84 solid variant=round
+tree 4,1 1x1 h=78 solid variant=pine
+tree 7,1 1x1 h=78 solid variant=pine
+tree 10,1 1x1 h=84 solid variant=round
+tree 11,1 1x1 h=78 solid variant=pine
+tree 12,1 1x1 h=84 solid variant=round
+tree 16,1 1x1 h=84 solid variant=round
+tree 17,1 1x1 h=84 solid variant=round
+tree 20,1 1x1 h=78 solid variant=pine
+tree 21,1 1x1 h=78 solid variant=pine
+tree 23,1 1x1 h=78 solid variant=pine
+tree 25,1 1x1 h=78 solid variant=pine
+tree 26,1 1x1 h=84 solid variant=round
+tree 27,1 1x1 h=78 solid variant=pine
+tree 28,1 1x1 h=84 solid variant=round
+tree 29,1 1x1 h=78 solid variant=pine
+tree 32,1 1x1 h=78 solid variant=pine
+tree 33,1 1x1 h=78 solid variant=pine
+tree 34,1 1x1 h=78 solid variant=pine
+tree 35,1 1x1 h=78 solid variant=pine
+tree 36,1 1x1 h=84 solid variant=round
+tree 38,2 1x1 h=78 solid variant=pine
+tree 39,2 1x1 h=78 solid variant=pine
+tree 0,3 1x1 h=78 solid variant=pine
+tree 38,3 1x1 h=84 solid variant=round
+tree 0,4 1x1 h=78 solid variant=pine
+tree 1,4 1x1 h=84 solid variant=round
+tree 38,4 1x1 h=84 solid variant=round
+tree 1,6 1x1 h=78 solid variant=pine
+tree 38,6 1x1 h=78 solid variant=pine
+tree 38,7 1x1 h=78 solid variant=pine
+tree 39,7 1x1 h=78 solid variant=pine
+tree 0,8 1x1 h=78 solid variant=pine
+tree 38,8 1x1 h=84 solid variant=round
+tree 39,9 1x1 h=78 solid variant=pine
+tree 0,10 1x1 h=78 solid variant=pine
+tree 38,10 1x1 h=84 solid variant=round
+tree 0,11 1x1 h=84 solid variant=round
+tree 1,11 1x1 h=84 solid variant=round
+tree 39,11 1x1 h=84 solid variant=round
+tree 1,12 1x1 h=78 solid variant=pine
+tree 39,12 1x1 h=84 solid variant=round
+tree 0,13 1x1 h=78 solid variant=pine
+tree 39,13 1x1 h=84 solid variant=round
+tree 0,14 1x1 h=78 solid variant=pine
+tree 1,14 1x1 h=84 solid variant=round
+tree 1,15 1x1 h=84 solid variant=round
+tree 39,15 1x1 h=78 solid variant=pine
+tree 1,16 1x1 h=78 solid variant=pine
+tree 0,17 1x1 h=78 solid variant=pine
+tree 1,17 1x1 h=78 solid variant=pine
+tree 0,18 1x1 h=84 solid variant=round
+tree 38,18 1x1 h=78 solid variant=pine
+tree 39,18 1x1 h=78 solid variant=pine
+tree 0,19 1x1 h=84 solid variant=round
+tree 1,19 1x1 h=84 solid variant=round
+tree 38,19 1x1 h=84 solid variant=round
+tree 39,20 1x1 h=78 solid variant=pine
+tree 0,21 1x1 h=84 solid variant=round
+tree 38,21 1x1 h=84 solid variant=round
+tree 39,21 1x1 h=84 solid variant=round
+tree 0,22 1x1 h=78 solid variant=pine
+tree 1,22 1x1 h=78 solid variant=pine
+tree 38,22 1x1 h=78 solid variant=pine
+tree 39,22 1x1 h=78 solid variant=pine
+tree 38,23 1x1 h=78 solid variant=pine
+tree 39,23 1x1 h=78 solid variant=pine
+tree 0,24 1x1 h=78 solid variant=pine
+tree 39,24 1x1 h=84 solid variant=round
+tree 0,25 1x1 h=84 solid variant=round
+tree 38,25 1x1 h=84 solid variant=round
+tree 39,25 1x1 h=84 solid variant=round
+tree 0,26 1x1 h=84 solid variant=round
+tree 1,26 1x1 h=84 solid variant=round
+tree 0,27 1x1 h=78 solid variant=pine
+tree 38,27 1x1 h=84 solid variant=round
+tree 0,28 1x1 h=78 solid variant=pine
+tree 1,28 1x1 h=84 solid variant=round
+tree 39,28 1x1 h=78 solid variant=pine
+tree 0,29 1x1 h=84 solid variant=round
+tree 1,30 1x1 h=84 solid variant=round
+tree 38,30 1x1 h=84 solid variant=round
+tree 39,30 1x1 h=78 solid variant=pine
+tree 28,3 1x1 h=84 solid variant=round
+tree 31,4 1x1 h=84 solid variant=round
+tree 3,6 1x1 h=78 solid variant=pine
+tree 12,6 1x1 h=84 solid variant=round
+tree 26,6 1x1 h=78 solid variant=pine
+tree 28,7 1x1 h=84 solid variant=round
+tree 34,7 1x1 h=84 solid variant=round
+tree 3,8 1x1 h=84 solid variant=round
+tree 36,9 1x1 h=84 solid variant=round
+tree 14,11 1x1 h=78 solid variant=pine
+tree 34,15 1x1 h=78 solid variant=pine
+tree 36,16 1x1 h=84 solid variant=round
+tree 12,17 1x1 h=84 solid variant=round
+tree 3,22 1x1 h=84 solid variant=round
+tree 27,23 1x1 h=84 solid variant=round
+tree 7,0 1x1 h=78 solid variant=pine
+tree 16,0 1x1 h=84 solid variant=round
+tree 17,0 1x1 h=78 solid variant=pine
+tree 27,0 1x1 h=84 solid variant=round
+tree 33,0 1x1 h=84 solid variant=round
+tree 39,8 1x1 h=78 solid variant=pine
+tree 39,10 1x1 h=78 solid variant=pine
+tree 0,12 1x1 h=84 solid variant=round
+tree 0,15 1x1 h=78 solid variant=pine
+tree 0,16 1x1 h=84 solid variant=round
+tree 39,19 1x1 h=84 solid variant=round

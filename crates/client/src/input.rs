@@ -498,8 +498,8 @@ mod tests {
 
     /// The plaza spawn, on the cobblestones; (13, 12) is a bench and (0, 0)
     /// a tree.
-    const SPAWN: TilePos = TilePos { x: 19, y: 14 };
-    const BENCH: TilePos = TilePos { x: 13, y: 12 };
+    const SPAWN: TilePos = TilePos { x: 21, y: 22 };
+    const BENCH: TilePos = TilePos { x: 22, y: 23 };
 
     #[test]
     fn wasd_and_arrows_map_to_directions() {
@@ -607,12 +607,12 @@ mod tests {
         let map = plaza();
         assert_eq!(plan_click(map, SPAWN, SPAWN, Some(BENCH)), Click::Refuse);
         assert_eq!(
-            plan_click(map, SPAWN, SPAWN, Some(tile(0, 0))),
+            plan_click(map, SPAWN, SPAWN, Some(tile(4, 0))),
             Click::Refuse,
             "tree"
         );
         assert_eq!(
-            plan_click(map, SPAWN, SPAWN, Some(tile(5, 27))),
+            plan_click(map, SPAWN, SPAWN, Some(tile(5, 35))),
             Click::Refuse,
             "water"
         );
@@ -656,15 +656,15 @@ mod tests {
     #[test]
     fn step_into_wall_is_not_sent() {
         let map = plaza();
-        // The bench is right of (12, 12).
-        let next_to_bench = tile(12, 12);
+        // The bench is right of (21, 23).
+        let next_to_bench = tile(21, 23);
         assert_eq!(
             plan_step(map, next_to_bench, RIGHT),
             KeyStep::Face(Facing::Right)
         );
         // The top-left corner of the map: up is past the edge.
         assert_eq!(plan_step(map, tile(0, 0), UP), KeyStep::Face(Facing::Up));
-        assert_eq!(plan_step(map, SPAWN, LEFT), KeyStep::Send(tile(18, 14)));
+        assert_eq!(plan_step(map, SPAWN, LEFT), KeyStep::Send(tile(20, 22)));
     }
 
     #[test]
@@ -697,7 +697,7 @@ mod tests {
         keys.press(Dir::Right, false, 10.0);
         assert_eq!(keys.heading(), Some(up_right));
         assert_eq!(up_right.facing(), Facing::UpRight);
-        assert_eq!(up_right.next(SPAWN), Some(tile(20, 13)));
+        assert_eq!(up_right.next(SPAWN), Some(tile(22, 21)));
         assert_eq!(keys.due(0.0, f64::NEG_INFINITY), Some((up_right, 0.0)));
         // Each pair, in either order, and WASD too.
         let table = [
@@ -726,12 +726,12 @@ mod tests {
         );
         // The plaza map: a diagonal onto open cobbles is sent...
         let map = plaza();
-        assert_eq!(plan_step(map, SPAWN, up_right), KeyStep::Send(tile(20, 13)));
-        // ...but one past the corner of the bench at (13, 12) is not, and
+        assert_eq!(plan_step(map, SPAWN, up_right), KeyStep::Send(tile(22, 21)));
+        // ...but one past the corner of the bench at (22, 23) is not, and
         // there is no sliding along it: only a turn to face that way.
         let down_right = Heading::new(1, 1).unwrap();
         assert_eq!(
-            plan_step(map, tile(12, 12), down_right),
+            plan_step(map, tile(21, 23), down_right),
             KeyStep::Face(Facing::DownRight)
         );
     }
@@ -842,12 +842,12 @@ mod tests {
     #[test]
     fn click_mid_walk_on_the_destination_stays() {
         let map = plaza();
-        let (now_on, dest) = (tile(18, 14), tile(15, 14));
+        let (now_on, dest) = (tile(18, 21), tile(15, 21));
         assert_eq!(plan_click(map, now_on, dest, Some(dest)), Click::Stay);
         assert_eq!(plan_click(map, now_on, dest, Some(now_on)), Click::Stay);
         assert_eq!(
-            plan_click(map, now_on, dest, Some(tile(18, 16))),
-            Click::Go(vec![tile(18, 15), tile(18, 16)]),
+            plan_click(map, now_on, dest, Some(tile(18, 23))),
+            Click::Go(vec![tile(18, 22), tile(18, 23)]),
             "planned from the tile you are on, not the destination"
         );
     }

@@ -6,7 +6,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::Duration;
 
-use lambdaria_shared::map::Map;
+use lambdaria_shared::map::{Map, spawn_of};
 use lambdaria_shared::path::{find_path, is_valid_step, steps_walked, tile_after};
 use lambdaria_shared::protocol::{
     MAX_PATH, PlayerId, PlayerView, RoomName, STEP_EARLY_SLACK_MS, ServerMsg, TILES_PER_SEC,
@@ -316,7 +316,9 @@ impl Room {
     /// nobody on it, searching outward step by step.
     fn free_tile(&self) -> TilePos {
         let taken: HashSet<TilePos> = self.members.values().map(|m| m.view.pos).collect();
-        let spawn = self.map.spawn();
+        // Rooms are only made for top-level maps (the plaza), and those
+        // always have a spawn (ADR 019).
+        let spawn = spawn_of(self.map);
         let mut seen = HashSet::from([spawn]);
         let mut queue = VecDeque::from([spawn]);
         while let Some(p) = queue.pop_front() {
@@ -407,17 +409,29 @@ fn too_slow(member: &Member, msg: ServerMsg) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use lambdaria_shared::map::plaza;
+    use std::sync::OnceLock;
+
     use lambdaria_shared::protocol::{RoomKind, STEP_CATCH_UP_MS};
 
     use super::*;
+
+    /// The map the room's rules are tested on: the M1 plaza, frozen as a
+    /// fixture so these tests do not move when the real plaza's layout
+    /// changes. The real plaza is exercised end to end in `tests/plaza.rs`.
+    fn m1_plaza() -> &'static Map {
+        static MAP: OnceLock<Map> = OnceLock::new();
+        MAP.get_or_init(|| {
+            Map::parse(include_str!("../tests/fixtures/m1-plaza.map"))
+                .expect("the fixture is valid")
+        })
+    }
 
     fn room() -> Room {
         let name = RoomName {
             key: RoomKind::Plaza,
             n: 1,
         };
-        Room::new(name, plaza())
+        Room::new(name, m1_plaza())
     }
 
     fn join(room: &mut Room, id: u32, capacity: usize) -> mpsc::Receiver<ServerMsg> {
@@ -449,7 +463,7 @@ mod tests {
                 panic!("no welcome");
             };
             let me = players.iter().find(|p| p.id == PlayerId(id)).unwrap();
-            assert!(plaza().is_walkable(me.pos));
+            assert!(m1_plaza().is_walkable(me.pos));
             assert!(seen.insert(me.pos), "two guests on {:?}", me.pos);
             outboxes.push(rx);
         }
@@ -886,7 +900,7 @@ mod tests {
         let seq = room.members[&PlayerId(1)].last_seq + 1;
         let id = PlayerId(1);
         let cut = TilePos { x: 13, y: 13 };
-        assert!(plaza().is_walkable(cut));
+        assert!(m1_plaza().is_walkable(cut));
         room.handle_at(Command::Step { id, to: cut, seq }, at);
         assert_eq!(
             drain(&mut rx),
@@ -942,7 +956,7 @@ mod tests {
         drain(&mut walker);
         drain(&mut other);
         let t0 = Instant::now();
-        let spawn = map.spawn();
+        let spawn = spawn_of(map);
         let row = |x: usize, y: u16| TilePos {
             x: u16::try_from(x).unwrap(),
             y,

@@ -585,7 +585,7 @@ mod tests {
                 .max_by_key(|p| costs[usize::from(p.y) * width + usize::from(p.x)])
                 .expect("the plaza has walkable tiles")
         };
-        let a = farthest(map.spawn());
+        let a = farthest(crate::map::spawn_of(map));
         (a, farthest(a))
     }
 

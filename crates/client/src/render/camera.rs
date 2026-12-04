@@ -134,8 +134,8 @@ fn axis(focus: f64, lo: i32, size: i32, view: i32) -> i32 {
 mod tests {
     use super::*;
 
-    /// The plaza: 40 × 30 tiles. Its diamond's box is 2240 × 1120 world
-    /// pixels, from x = -960 to 1280 with the origin at (0, 0).
+    /// A 40 × 30 map (the M1 plaza's size). Its diamond's box is 2240 ×
+    /// 1120 world pixels, from x = -960 to 1280 with the origin at (0, 0).
     const MAP: (u16, u16) = (40, 30);
     const O: Origin = Origin { x: 0, y: 0 };
 
