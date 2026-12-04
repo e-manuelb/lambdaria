@@ -832,6 +832,62 @@ mod tests {
     }
 
     #[test]
+    fn diagonal_step_is_accepted() {
+        let mut room = room();
+        let mut rx = join(&mut room, 1, 64);
+        drain(&mut rx);
+        let t0 = Instant::now();
+        // From spawn (19, 14) one tile up and right, onto open cobbles.
+        let to = TilePos { x: 20, y: 13 };
+        room.handle_at(
+            Command::Step {
+                id: PlayerId(1),
+                to,
+                seq: 1,
+            },
+            t0,
+        );
+        assert_eq!(walks(drain(&mut rx)), [vec![to]]);
+        // A diagonal step takes as long as a straight one.
+        assert_eq!(arrival(&room), t0 + ms(250));
+    }
+
+    #[test]
+    fn corner_cut_step_is_corrected() {
+        let mut room = room();
+        let mut rx = join(&mut room, 1, 64);
+        drain(&mut rx);
+        let t0 = Instant::now();
+        // Walk to (12, 12), just left of the bench at (13, 12).
+        let beside_bench = TilePos { x: 12, y: 12 };
+        move_to(&mut room, beside_bench, t0);
+        drain(&mut rx);
+        let at = arrival(&room);
+        // Down and right to (13, 13) is a walkable tile, but the step would
+        // cut the corner of the bench: refused, and the player stays put.
+        let seq = room.members[&PlayerId(1)].last_seq + 1;
+        let id = PlayerId(1);
+        let cut = TilePos { x: 13, y: 13 };
+        assert!(plaza().is_walkable(cut));
+        room.handle_at(Command::Step { id, to: cut, seq }, at);
+        assert_eq!(
+            drain(&mut rx),
+            [ServerMsg::Corrected {
+                pos: beside_bench,
+                seq
+            }]
+        );
+        // The same corner the long way round, one straight step at a time,
+        // is fine.
+        assert!(step_to(
+            &mut room,
+            &mut rx,
+            TilePos { x: 12, y: 13 },
+            at + ms(10)
+        ));
+    }
+
+    #[test]
     fn commands_from_unknown_ids_are_ignored() {
         let mut room = room();
         let mut rx = join(&mut room, 1, 64);

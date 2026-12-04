@@ -230,10 +230,10 @@ impl Scene {
             return;
         }
         let free = self.world.borrow().your_walk_end();
-        let Some((dir, at)) = self.keys.borrow_mut().due(now, free) else {
+        let Some((heading, at)) = self.keys.borrow_mut().due(now, free) else {
             return;
         };
-        match input::plan_step(self.map, from, dir) {
+        match input::plan_step(self.map, from, heading) {
             KeyStep::Send(to) => {
                 let seq = self.seq.borrow_mut().next();
                 if self.send(&ClientMsg::Step { to, seq }) {
@@ -242,7 +242,7 @@ impl Scene {
             }
             KeyStep::Face(facing) => {
                 self.world.borrow_mut().face(facing, now);
-                self.keys.borrow_mut().stall(dir, from);
+                self.keys.borrow_mut().stall(heading, from);
             }
         }
     }

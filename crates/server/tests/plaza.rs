@@ -150,7 +150,8 @@ async fn move_to_broadcasts_walk() {
             ServerMsg::Walk { id, path } => {
                 assert_eq!(id, a.id);
                 assert_eq!(path.last(), Some(&to));
-                assert_eq!(path.len(), 7, "the shortest walk from (19,14)");
+                // One diagonal and five straight steps (octile A*).
+                assert_eq!(path.len(), 6, "the cheapest walk from (19,14)");
             }
             other => panic!("expected Walk, got {other:?}"),
         }
@@ -217,7 +218,8 @@ async fn teleport_step_is_corrected() {
     let mut a = join(addr).await;
     let (x, y) = (a.pos.x, a.pos.y);
 
-    // Two tiles at once, then a diagonal: both refused, each with its seq.
+    // Two tiles at once, then a knight's move: both refused, each with its
+    // seq. (A one-tile diagonal is a legal step since Task 10.)
     send(
         &mut a.client,
         ClientMsg::Step {
@@ -233,7 +235,7 @@ async fn teleport_step_is_corrected() {
     send(
         &mut a.client,
         ClientMsg::Step {
-            to: pos(x + 1, y + 1),
+            to: pos(x + 2, y + 1),
             seq: 2,
         },
     )

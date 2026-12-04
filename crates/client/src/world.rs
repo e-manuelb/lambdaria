@@ -49,8 +49,12 @@ pub struct Point {
 }
 
 impl Point {
+    /// How far `to` is, in steps: the larger of the two distances, since a
+    /// diagonal step covers one tile on each axis in the time of a straight
+    /// one (spec 6.4). Walks are timed by it, so a diagonal tile takes as
+    /// long as a straight one, as on the server.
     fn distance(self, to: Point) -> f64 {
-        (to.x - self.x).hypot(to.y - self.y)
+        (to.x - self.x).abs().max((to.y - self.y).abs())
     }
 
     /// The point a fraction `t` of the way to `to`.
@@ -73,21 +77,25 @@ impl From<TilePos> for Point {
     }
 }
 
-/// Which way to face when moving from `from` to `to`. Mostly sideways
-/// segments face left or right, the rest up or down; no move gives `None`.
+/// tan(22.5°): a move whose smaller part is under this share of its larger
+/// part is closer to straight than to diagonal.
+const TAN_22_5: f64 = 0.414_213_56;
+
+/// Which way to face when moving from `from` to `to`, in eight directions:
+/// each takes the 45° around it. Path segments are straight or diagonal,
+/// but the first one may start between tiles (a re-route), a little off
+/// the grid lines. No move gives `None`.
 fn facing_between(from: Point, to: Point) -> Option<Facing> {
     let (dx, dy) = (to.x - from.x, to.y - from.y);
-    if dx == 0.0 && dy == 0.0 {
-        None
-    } else if dx.abs() > dy.abs() {
-        Some(if dx > 0.0 {
-            Facing::Right
+    // An axis counts only if it is a big enough part of the move.
+    let along = |d: f64, other: f64| {
+        if d.abs() > other.abs() * TAN_22_5 {
+            d.signum() as i32
         } else {
-            Facing::Left
-        })
-    } else {
-        Some(if dy > 0.0 { Facing::Down } else { Facing::Up })
-    }
+            0
+        }
+    };
+    Facing::toward(along(dx, dy), along(dy, dx))
 }
 
 /// A walk in progress: from a start point through the tiles of a `Walk`,
@@ -619,6 +627,44 @@ mod tests {
     }
 
     #[test]
+    fn facing_from_diagonal_segment() {
+        let mut w = room();
+        // Down-right, right, up-right, then up-left and down-left.
+        let path = [
+            tile(11, 11),
+            tile(12, 11),
+            tile(13, 10),
+            tile(12, 9),
+            tile(11, 10),
+        ];
+        walk(&mut w, &path, 0.0);
+        let facing = |now_ms: f64| w.get(ANA).unwrap().facing(now_ms);
+        assert_eq!(facing(100.0), Facing::DownRight);
+        assert_eq!(facing(350.0), Facing::Right);
+        assert_eq!(facing(600.0), Facing::UpRight);
+        assert_eq!(facing(850.0), Facing::UpLeft);
+        assert_eq!(facing(1100.0), Facing::DownLeft);
+        assert_eq!(facing(10_000.0), Facing::DownLeft, "kept once stopped");
+        // A diagonal step takes as long as a straight one (spec 6.4): half
+        // way after 125 ms, there after 250 ms.
+        assert!(close(pos(&w, 125.0), Point { x: 10.5, y: 10.5 }));
+        assert!(close(pos(&w, 250.0), Point { x: 11.0, y: 11.0 }));
+        assert!(close(pos(&w, 1250.0), Point { x: 11.0, y: 10.0 }));
+    }
+
+    #[test]
+    fn a_slightly_slanted_segment_faces_straight() {
+        // A walk that starts between tiles (a re-route) has a first segment
+        // a little off the grid lines; it still faces the main direction.
+        let a = Point { x: 10.0, y: 10.0 };
+        let b = |x: f64, y: f64| facing_between(a, Point { x, y });
+        assert_eq!(b(10.3, 11.0), Some(Facing::Down));
+        assert_eq!(b(9.0, 9.7), Some(Facing::Left));
+        assert_eq!(b(10.8, 11.0), Some(Facing::DownRight));
+        assert_eq!(b(10.0, 10.0), None);
+    }
+
+    #[test]
     fn finishes_at_destination() {
         let mut w = room();
         walk(&mut w, &[tile(10, 9), tile(10, 8)], 0.0);
@@ -640,9 +686,9 @@ mod tests {
         // Halfway along the first segment, a new walk goes down.
         walk(&mut w, &[tile(10, 11)], 125.0);
         assert!(close(pos(&w, 125.0), Point { x: 10.5, y: 10.0 }), "no jump");
-        // The segment from (10.5, 10) to (10, 11) is sqrt(1.25) tiles long,
-        // walked at the same speed.
-        let len = 1.25f64.sqrt();
+        // The segment from (10.5, 10) to (10, 11) is one step long (the
+        // larger of its two distances), walked at the same speed.
+        let len = 1.0;
         let mid = 125.0 + len / 2.0 * 250.0;
         assert!(close(pos(&w, mid), Point { x: 10.25, y: 10.5 }));
         assert!(close(

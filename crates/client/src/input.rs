@@ -50,38 +50,32 @@ impl Dir {
             _ => None,
         }
     }
+}
 
+/// Where the held keys walk: -1, 0 or 1 tile on each axis, so one of the
+/// eight directions (spec 6.4). Two keys held together give a diagonal.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Heading {
+    /// -1 is left, 1 is right.
+    pub dx: i8,
+    /// -1 is up, 1 is down.
+    pub dy: i8,
+}
+
+impl Heading {
     /// The neighbouring tile this way, or `None` past the top or left edge
     /// (the map check catches the other two edges).
     pub fn next(self, from: TilePos) -> Option<TilePos> {
-        let TilePos { x, y } = from;
-        Some(match self {
-            Dir::Up => TilePos {
-                x,
-                y: y.checked_sub(1)?,
-            },
-            Dir::Down => TilePos {
-                x,
-                y: y.checked_add(1)?,
-            },
-            Dir::Left => TilePos {
-                x: x.checked_sub(1)?,
-                y,
-            },
-            Dir::Right => TilePos {
-                x: x.checked_add(1)?,
-                y,
-            },
+        // `checked_add_signed` adds a signed offset to an unsigned number,
+        // and gives `None` instead of going below 0 or past `u16::MAX`.
+        Some(TilePos {
+            x: from.x.checked_add_signed(i16::from(self.dx))?,
+            y: from.y.checked_add_signed(i16::from(self.dy))?,
         })
     }
 
     pub fn facing(self) -> Facing {
-        match self {
-            Dir::Up => Facing::Up,
-            Dir::Down => Facing::Down,
-            Dir::Left => Facing::Left,
-            Dir::Right => Facing::Right,
-        }
+        Facing::toward(i32::from(self.dx), i32::from(self.dy)).unwrap_or_default()
     }
 }
 
@@ -151,24 +145,28 @@ pub enum KeyStep {
 /// of a walk from its end, once the walker gets there at walking speed
 /// (ADR 011). It uses the server's own step check, so the client never
 /// sends a step the server would refuse for the map's sake.
-pub fn plan_step(map: &Map, from: TilePos, dir: Dir) -> KeyStep {
-    match dir.next(from) {
+///
+/// A diagonal that would cut the corner of a wall is refused like a wall:
+/// the player turns to face it and does not slide along the wall.
+pub fn plan_step(map: &Map, from: TilePos, heading: Heading) -> KeyStep {
+    match heading.next(from) {
         Some(to) if is_valid_step(map, from, to) => KeyStep::Send(to),
-        _ => KeyStep::Face(dir.facing()),
+        _ => KeyStep::Face(heading.facing()),
     }
 }
 
 /// The held direction keys, and when the next step is due.
 #[derive(Debug, Default)]
 pub struct Keys {
-    // Book ch. 8 (vectors): the keys held now, in the order pressed. The last
-    // one wins, so releasing it goes back to the one held before.
+    // Book ch. 8 (vectors): the keys held now. Together they make the
+    // heading, so their order does not matter.
     held: Vec<Dir>,
     /// When the next step may start, in ms.
     next_ms: f64,
-    /// The key and the tile where it met a wall. While that key is still the
-    /// one held and you are still on that tile, nothing is tried again.
-    stalled: Option<(Dir, TilePos)>,
+    /// The heading and the tile where it met a wall. While the keys still
+    /// make that heading and you are still on that tile, nothing is tried
+    /// again.
+    stalled: Option<(Heading, TilePos)>,
 }
 
 impl Keys {
@@ -200,17 +198,27 @@ impl Keys {
         self.stalled = None;
     }
 
-    /// The held key `dir` met a wall at `at`: try nothing more until the
-    /// keys change or you are somewhere else.
-    pub fn stall(&mut self, dir: Dir, at: TilePos) {
-        self.stalled = Some((dir, at));
+    /// The held keys' `heading` met a wall at `at`: try nothing more until
+    /// the keys change or you are somewhere else.
+    pub fn stall(&mut self, heading: Heading, at: TilePos) {
+        self.stalled = Some((heading, at));
     }
 
-    /// Whether the held key is pushing against the wall it already met at
-    /// `at`, so a frame has nothing to do for it.
+    /// Whether the held keys are pushing against the wall they already met
+    /// at `at`, so a frame has nothing to do for them.
     pub fn stalled_at(&self, at: TilePos) -> bool {
         self.stalled
-            .is_some_and(|s| Some(&s.0) == self.held.last() && s.1 == at)
+            .is_some_and(|s| Some(s.0) == self.heading() && s.1 == at)
+    }
+
+    /// The way the held keys walk: each axis adds its two keys, so two keys
+    /// at right angles give a diagonal and opposite keys cancel out. `None`
+    /// when nothing is held or everything cancels.
+    pub fn heading(&self) -> Option<Heading> {
+        let held = |d: Dir| i8::from(self.held.contains(&d));
+        let dx = held(Dir::Right) - held(Dir::Left);
+        let dy = held(Dir::Down) - held(Dir::Up);
+        (dx != 0 || dy != 0).then_some(Heading { dx, dy })
     }
 
     // Only the tests ask now: the scene draws every frame anyway (Task 8).
@@ -219,7 +227,7 @@ impl Keys {
         !self.held.is_empty()
     }
 
-    /// The step due at `now_ms`, if any: its direction and the time it
+    /// The step due at `now_ms`, if any: its heading and the time it
     /// starts. `free_ms` is when your current walk ends, so steps queue
     /// behind a click walk instead of cutting across it.
     ///
@@ -229,8 +237,8 @@ impl Keys {
     /// hitch, a pause) starts the rhythm again from now: catching up more
     /// would send the next step so soon that the server, which starts the
     /// late step when it arrives, could refuse it.
-    pub fn due(&mut self, now_ms: f64, free_ms: f64) -> Option<(Dir, f64)> {
-        let dir = *self.held.last()?;
+    pub fn due(&mut self, now_ms: f64, free_ms: f64) -> Option<(Heading, f64)> {
+        let heading = self.heading()?;
         let at = self.next_ms.max(free_ms);
         if now_ms < at {
             return None;
@@ -243,7 +251,7 @@ impl Keys {
             at
         };
         self.next_ms = at + STEP_MS;
-        Some((dir, at))
+        Some((heading, at))
     }
 }
 
@@ -607,44 +615,110 @@ mod tests {
         );
     }
 
+    const UP: Heading = Heading { dx: 0, dy: -1 };
+    const LEFT: Heading = Heading { dx: -1, dy: 0 };
+    const RIGHT: Heading = Heading { dx: 1, dy: 0 };
+    const DOWN: Heading = Heading { dx: 0, dy: 1 };
+
     #[test]
     fn step_into_wall_is_not_sent() {
         let map = plaza();
         // The bench is right of (12, 12).
         let next_to_bench = tile(12, 12);
         assert_eq!(
-            plan_step(map, next_to_bench, Dir::Right),
+            plan_step(map, next_to_bench, RIGHT),
             KeyStep::Face(Facing::Right)
         );
         // The top-left corner of the map: up is past the edge.
-        assert_eq!(
-            plan_step(map, tile(0, 0), Dir::Up),
-            KeyStep::Face(Facing::Up)
-        );
-        assert_eq!(
-            plan_step(map, SPAWN, Dir::Left),
-            KeyStep::Send(tile(18, 14))
-        );
+        assert_eq!(plan_step(map, tile(0, 0), UP), KeyStep::Face(Facing::Up));
+        assert_eq!(plan_step(map, SPAWN, LEFT), KeyStep::Send(tile(18, 14)));
     }
 
     #[test]
     fn held_key_steps_at_walking_speed() {
         let mut keys = Keys::default();
         keys.press(Dir::Up, false, 1000.0);
-        assert_eq!(keys.due(1000.0, f64::NEG_INFINITY), Some((Dir::Up, 1000.0)));
+        assert_eq!(keys.due(1000.0, f64::NEG_INFINITY), Some((UP, 1000.0)));
         assert_eq!(keys.due(1100.0, f64::NEG_INFINITY), None);
         // Repeat events change nothing.
         keys.press(Dir::Up, true, 1200.0);
         // A frame a bit late still starts the step on the beat.
-        assert_eq!(keys.due(1260.0, 1250.0), Some((Dir::Up, 1250.0)));
-        // The newest key wins; releasing it returns to the older one.
+        assert_eq!(keys.due(1260.0, 1250.0), Some((UP, 1250.0)));
+        // A second key joins in on the next beat, as a diagonal; releasing
+        // it goes back to the first.
         keys.press(Dir::Left, false, 1300.0);
-        assert_eq!(keys.due(1500.0, 1500.0), Some((Dir::Left, 1500.0)));
+        let up_left = Heading { dx: -1, dy: -1 };
+        assert_eq!(keys.due(1500.0, 1500.0), Some((up_left, 1500.0)));
         keys.release(Dir::Left);
-        assert_eq!(keys.due(1750.0, 1750.0), Some((Dir::Up, 1750.0)));
+        assert_eq!(keys.due(1750.0, 1750.0), Some((UP, 1750.0)));
         keys.release(Dir::Up);
         assert!(!keys.any_held());
         assert_eq!(keys.due(5000.0, f64::NEG_INFINITY), None);
+    }
+
+    #[test]
+    fn two_keys_map_to_diagonal() {
+        let up_right = Heading { dx: 1, dy: -1 };
+        let mut keys = Keys::default();
+        keys.press(Dir::Up, false, 0.0);
+        keys.press(Dir::Right, false, 10.0);
+        assert_eq!(keys.heading(), Some(up_right));
+        assert_eq!(up_right.facing(), Facing::UpRight);
+        assert_eq!(up_right.next(SPAWN), Some(tile(20, 13)));
+        assert_eq!(keys.due(0.0, f64::NEG_INFINITY), Some((up_right, 0.0)));
+        // Each pair, in either order, and WASD too.
+        let table = [
+            (["ArrowDown", "ArrowLeft"], Facing::DownLeft),
+            (["ArrowRight", "ArrowDown"], Facing::DownRight),
+            (["a", "w"], Facing::UpLeft),
+            (["KeyW", "KeyD"], Facing::UpRight),
+        ];
+        for (pair, facing) in table {
+            let mut keys = Keys::default();
+            for key in pair {
+                keys.press(Dir::from_key(key).unwrap(), false, 0.0);
+            }
+            assert_eq!(
+                keys.heading().map(Heading::facing),
+                Some(facing),
+                "{pair:?}"
+            );
+        }
+        // Releasing one key of a diagonal keeps walking the other way.
+        keys.release(Dir::Up);
+        assert_eq!(keys.heading(), Some(Heading { dx: 1, dy: 0 }));
+        assert_eq!(
+            keys.due(250.0, f64::NEG_INFINITY).map(|d| d.0),
+            keys.heading()
+        );
+        // The plaza map: a diagonal onto open cobbles is sent...
+        let map = plaza();
+        assert_eq!(plan_step(map, SPAWN, up_right), KeyStep::Send(tile(20, 13)));
+        // ...but one past the corner of the bench at (13, 12) is not, and
+        // there is no sliding along it: only a turn to face that way.
+        let down_right = Heading { dx: 1, dy: 1 };
+        assert_eq!(
+            plan_step(map, tile(12, 12), down_right),
+            KeyStep::Face(Facing::DownRight)
+        );
+    }
+
+    #[test]
+    fn opposite_keys_cancel() {
+        let mut keys = Keys::default();
+        keys.press(Dir::Left, false, 0.0);
+        keys.press(Dir::Right, false, 0.0);
+        assert_eq!(keys.heading(), None);
+        assert_eq!(keys.due(0.0, f64::NEG_INFINITY), None, "standing still");
+        assert!(keys.any_held());
+        // A third key walks its own way; the cancelled pair adds nothing.
+        keys.press(Dir::Up, false, 10.0);
+        assert_eq!(keys.heading(), Some(Heading { dx: 0, dy: -1 }));
+        keys.press(Dir::Down, false, 20.0);
+        assert_eq!(keys.heading(), None, "all four cancel out");
+        // Letting go of one side walks the other.
+        keys.release(Dir::Left);
+        assert_eq!(keys.heading(), Some(Heading { dx: 1, dy: 0 }));
     }
 
     #[test]
@@ -653,10 +727,10 @@ mod tests {
         for hitch in [120.0, 200.0, 240.0] {
             let mut keys = Keys::default();
             keys.press(Dir::Left, false, 0.0);
-            assert_eq!(keys.due(0.0, f64::NEG_INFINITY), Some((Dir::Left, 0.0)));
+            assert_eq!(keys.due(0.0, f64::NEG_INFINITY), Some((LEFT, 0.0)));
             // The second step, due at 250 ms, is sent `hitch` ms late.
             let sent = STEP_MS + hitch;
-            assert_eq!(keys.due(sent, f64::NEG_INFINITY), Some((Dir::Left, sent)));
+            assert_eq!(keys.due(sent, f64::NEG_INFINITY), Some((LEFT, sent)));
             // The server takes the next one no sooner than `slack` before
             // that late step ends: it waits a whole step instead.
             let soonest = sent + STEP_MS - slack;
@@ -664,7 +738,7 @@ mod tests {
             assert_eq!(keys.due(sent + STEP_MS - 1.0, f64::NEG_INFINITY), None);
             assert_eq!(
                 keys.due(sent + STEP_MS, f64::NEG_INFINITY),
-                Some((Dir::Left, sent + STEP_MS))
+                Some((LEFT, sent + STEP_MS))
             );
         }
     }
@@ -674,7 +748,7 @@ mod tests {
         let mut keys = Keys::default();
         keys.press(Dir::Down, false, 0.0);
         assert_eq!(keys.due(10.0, 2000.0), None, "still walking a click path");
-        assert_eq!(keys.due(2005.0, 2000.0), Some((Dir::Down, 2000.0)));
+        assert_eq!(keys.due(2005.0, 2000.0), Some((DOWN, 2000.0)));
     }
 
     #[test]
@@ -711,12 +785,12 @@ mod tests {
         let mut keys = Keys::default();
         keys.press(Dir::Right, false, 0.0);
         let wall_side = tile(12, 12);
-        keys.stall(Dir::Right, wall_side);
+        keys.stall(RIGHT, wall_side);
         assert!(keys.stalled_at(wall_side));
         assert!(!keys.stalled_at(tile(12, 13)), "somewhere else");
         keys.press(Dir::Up, false, 10.0);
         assert!(!keys.stalled_at(wall_side), "another key");
-        keys.stall(Dir::Up, wall_side);
+        keys.stall(Heading { dx: 1, dy: -1 }, wall_side);
         keys.clear();
         assert!(!keys.stalled_at(wall_side), "nothing held");
     }

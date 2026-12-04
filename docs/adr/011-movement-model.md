@@ -125,6 +125,36 @@ click, a tap or a key press.
     `World::your_tile`, the same tile by the same count, and walks the new
     path from where it draws you. If the server's `Walk` differs because
     of timing, the client walks the server's path from where it draws you.
+- **Rule (M1 Task 10): eight directions** (spec 6.4, owner, 2026-12-03).
+  - **A step** is one tile up, down, left or right, or one tile
+    diagonally, onto a walkable tile (`path::is_valid_step`).
+  - **No corner cutting:** a diagonal step is valid only when both
+    orthogonal tiles beside it are walkable, so nobody slips through the
+    tip of a wall. The server refuses a corner-cutting `Step` with
+    `Corrected`, like a step into a wall.
+  - **Paths:** `find_path` is an 8-direction A* with the octile cost
+    (straight 10, diagonal 14) and the octile distance as its heuristic,
+    so click paths go straight where they can instead of zigzagging.
+    Diagonal neighbours obey the corner rule. Ties break the same way on
+    every machine (lowest estimate, then the tile closest to the target,
+    then the lowest position), so server and client still plan the same
+    path.
+  - **`max_len` counts steps, not cost:** the search finds the cheapest
+    walk and refuses it when it has more than `max_len` steps
+    (`MAX_PATH`).
+  - **Timing:** a diagonal step takes the same time as a straight one, 250
+    ms (`TILES_PER_SEC`); rate limits do not change. The client times a
+    walk by steps, the larger of a segment's two distances, not by its
+    length, so it draws diagonal steps at the server's pace.
+  - **Keyboard:** the held keys add up per axis: two keys at right angles
+    give a diagonal, opposite keys cancel out, and releasing one key of a
+    diagonal keeps walking in the other direction. A diagonal refused by
+    the corner rule does not slide along the wall: the character only
+    turns to face it (`input::plan_step`).
+  - **Facings:** the 8 directions of `Facing`; other players face each
+    path segment's direction.
+  - **No protocol bump:** `Step { to, seq }` and `Walk` already carry
+    tile positions. Deploy order stays server first, then client.
 - **Rule:** a `Walk` path never has more than `MAX_PATH` tiles, and a name
   never more than `MAX_NAME_CHARS` (24) characters. The client cuts a
   longer path after `MAX_PATH` tiles and a longer name after
@@ -140,10 +170,12 @@ click, a tap or a key press.
   `crates/shared/src/path.rs` (`find_path`, `is_valid_step`,
   `steps_walked`, `tile_after`), `crates/server/src/room.rs` (`Walk`),
   `crates/server/src/ws.rs` (`M0_RELOAD_NOTICE`) and
-  `crates/client/src/net.rs` (`Session::on_text`).
+  `crates/client/src/net.rs` (`Session::on_text`); for the eight
+  directions, `crates/client/src/input.rs` (`Keys::heading`, `plan_step`)
+  and `crates/client/src/world.rs` (`facing_between`).
 
 ## Links
 
 - Spec, sections 6.4, 9, 12.2 and 12.3.
-- M1 plan, Tasks 3 and 4 (`docs/superpowers/plans/m1-world-presence.md`).
+- M1 plan, Tasks 3, 4 and 10 (`docs/superpowers/plans/m1-world-presence.md`).
 - ADR 002 (JSON envelope protocol), ADR 009 (text map format).
