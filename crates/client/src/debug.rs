@@ -41,6 +41,14 @@
 //!   in it, and `chat=closed` collapses the chat first (`chat=open` and
 //!   `menu=` open it, on a phone too). Client-side only: the server never
 //!   hears of these guests, so acting on them goes nowhere.
+//! - `?social&account` (M2 Task 18): the account menu opens, its list
+//!   filled in here (Gabi and Caio muted, Duda blocked) instead of by
+//!   `GET /me/blocks`; a guest gets the made-up name "Lia" on the HUD
+//!   button. `blocks=empty` shows the empty list, `delete=confirm` the
+//!   question before deleting. The legal pages need no demo: add
+//!   `#privacy` or `#terms` to any address. The entry screen after
+//!   signing out is `?left=signed_out` (or `deleted`), as a real sign out
+//!   reloads to. Undo, sign out and delete still call the server.
 //!
 //! Player names are player data, not interface text, so the guests' names
 //! here need no translation keys. The sheet has no captions; the
@@ -55,6 +63,7 @@ use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement};
 
 use lambdaria_shared::Lang;
 
+use crate::api::{HiddenKind, HiddenRow};
 use crate::render::cache::{FramePaint, SpriteCache};
 use crate::render::color::Rgba;
 use crate::render::sprite::{self, Arm, Facing, Pose, SpriteKey};
@@ -668,7 +677,16 @@ pub struct Social {
     /// `longname`: the notices name a player with the longest name
     /// allowed (16 characters), to check how they wrap.
     pub long_name: bool,
+    /// `account`: open the account menu (M2 Task 18).
+    pub account: bool,
+    /// `blocks=empty`: the menu's list is empty.
+    pub blocks_empty: bool,
+    /// `delete=confirm`: the menu asks before deleting.
+    pub delete_confirm: bool,
 }
+
+/// The name on the account button when `?social&account` runs as a guest.
+pub const ACCOUNT_NAME: &str = "Lia";
 
 /// A display name of `MAX_DISPLAY_NAME_CHARS` (16) characters.
 pub const LONG_NAME: &str = "Maximiliano Lobo";
@@ -699,7 +717,32 @@ impl Social {
             closed: value("chat").as_deref() == Some("closed"),
             open: value("chat").as_deref() == Some("open"),
             long_name: pairs.contains(&"longname"),
+            account: pairs.contains(&"account"),
+            blocks_empty: value("blocks").as_deref() == Some("empty"),
+            delete_confirm: value("delete").as_deref() == Some("confirm"),
         })
+    }
+
+    /// The account menu's list for `?social&account`: three hidden
+    /// players (two muted, one blocked), or none with `blocks=empty`. The
+    /// handles have the server's shape but name no real row.
+    pub fn hidden_rows(&self) -> Vec<HiddenRow> {
+        if self.blocks_empty {
+            return Vec::new();
+        }
+        [
+            ("Gabi", HiddenKind::Mute),
+            ("Caio", HiddenKind::Mute),
+            ("Duda", HiddenKind::Block),
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(n, (name, kind))| HiddenRow {
+            name: Some(name.to_string()),
+            kind,
+            handle: format!("0000000{n}-0000-4000-8000-000000000000"),
+        })
+        .collect()
     }
 
     /// The guests, placed on free tiles around `you` on `map`.

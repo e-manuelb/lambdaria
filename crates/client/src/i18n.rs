@@ -113,6 +113,30 @@ const KEYS: &[&str] = &[
     "toast-unblocked",
     "toast-reported",
     "toast-report-failed",
+    "account-button",
+    "account-export",
+    "account-hidden-title",
+    "account-hidden-loading",
+    "account-hidden-empty",
+    "account-kind-mute",
+    "account-kind-block",
+    "account-undo-mute",
+    "account-undo-block",
+    "account-no-name",
+    "account-sign-out",
+    "account-delete",
+    "account-delete-title",
+    "account-delete-warning",
+    "account-delete-backups",
+    "account-delete-confirm",
+    "account-deleting",
+    "account-error-list",
+    "account-error-undo",
+    "account-error-sign-out",
+    "account-error-delete",
+    "signed-out-by-you",
+    "signed-out-deleted",
+    "legal-back",
 ];
 
 /// Languages the game is translated into. The same type names a plaza's
@@ -334,7 +358,19 @@ mod tests {
             ]
             .map(|error| Notice::Login(error).key()),
         );
-        needed.push(Notice::Expired.key());
+        needed.extend([Notice::Expired, Notice::SignedOut, Notice::Deleted].map(Notice::key));
+        // The account menu's kinds and undo buttons, and the legal pages'
+        // titles (M2 Task 18).
+        {
+            use crate::api::HiddenKind;
+            use crate::ui::account_menu::{kind_key, undo_keys};
+            use crate::ui::legal::Doc;
+            for kind in [HiddenKind::Mute, HiddenKind::Block] {
+                let (short, long) = undo_keys(kind);
+                needed.extend([kind_key(kind), short, long]);
+            }
+            needed.extend(Doc::ALL.map(Doc::title_key));
+        }
         // Every text the chat field can show, for every refusal.
         needed.extend(
             [

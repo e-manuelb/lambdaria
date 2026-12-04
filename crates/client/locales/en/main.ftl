@@ -150,6 +150,37 @@ toast-unblocked = You unblocked { $name }.
 toast-reported = Report sent. Thank you!
 toast-report-failed = Could not send the report. Try again.
 
+# The account menu (M2 Task 18): the HUD button with the signed-in name,
+# the menu, the list of muted and blocked players, and the question before
+# deleting the account. The texts never say the player's gender.
+account-button = Account menu, { $name }
+account-export = Download my data
+account-hidden-title = Muted and blocked players
+account-hidden-loading = Loading…
+account-hidden-empty = You haven't muted or blocked anyone.
+account-kind-mute = Muted
+account-kind-block = Blocked
+account-undo-mute = Unmute
+account-undo-block = Unblock
+account-no-name = Unnamed account
+account-sign-out = Sign out
+account-delete = Delete my account
+account-delete-title = Delete your account?
+account-delete-warning = This is permanent and can't be undone. We delete your account and everything in it: your name and profile, your chat messages, the people you muted or blocked and the reports you made.
+account-delete-backups = Backups may keep a copy for up to 30 days.
+account-delete-confirm = Delete account
+account-deleting = Deleting…
+account-error-list = Couldn't load the list. Try again later.
+account-error-undo = Couldn't undo it. Try again.
+account-error-sign-out = Couldn't sign out. Try again.
+account-error-delete = Couldn't delete the account. Nothing was deleted. Try again.
+# The entry screen's notice after leaving the account from the menu.
+signed-out-by-you = You signed out.
+signed-out-deleted = Your account was deleted and you were signed out.
+
+# The privacy policy and terms pages (their text is in docs/legal/).
+legal-back = Back
+
 # The test sign-in of a local debug build (`?dev`); never in a release.
 dev-login-name = Test login (local only)
 dev-login = Sign in with test login

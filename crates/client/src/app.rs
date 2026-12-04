@@ -4,7 +4,9 @@
 //! door, and the chat panel at the bottom left (`ui/chat.rs`). Before the
 //! game, the entry screen or the first-login card shows over the darkened
 //! plaza (`ui/`), as `GET /me` decides. Over the game: a player's card, a
-//! chat line's menu, the report dialog and their notices (M2 Task 17).
+//! chat line's menu, the report dialog and their notices (M2 Task 17), and
+//! for an account, the account menu (M2 Task 18). The privacy policy and
+//! the terms open over everything from their `#privacy` and `#terms` links.
 
 use std::rc::Rc;
 
@@ -22,14 +24,16 @@ use crate::i18n::{Lang, lang_from_tag, t, t_with};
 use crate::net::{self, ConnStatus, Link, SERVER_URL};
 use crate::safety::{REPORT_TIMEOUT_MS, Safety};
 use crate::scene::{self, Scene, SceneHud};
+use crate::ui::account_menu::{AccountButton, AccountMenu, DeleteStep, MenuState, load_rows};
 use crate::ui::chat::{ChatPanel, SheetLayout, go_sign_in, page_now_ms, unix_now};
-use crate::ui::entry::{Entry, Notice};
+use crate::ui::entry::{Entry, Notice, ONE_TIME_PARAMS, leave_query};
 use crate::ui::first_login::FirstLogin;
+use crate::ui::legal::{Doc, LegalPage};
 use crate::ui::message_menu::{MessageMenu, menu_model};
 use crate::ui::player_card::{Action, DrawPortrait, PlayerCard, card_model};
 use crate::ui::report::{ReportDialog, ReportForm, ReportTarget};
 use crate::ui::toast::{Shown, TOAST_MS, Toast, ToastLine, show};
-use crate::ui::{Pop, Screen, query_without, screen_for};
+use crate::ui::{Pop, Screen, query_param, query_without, screen_for};
 
 /// Text for each connection status, in the player's language.
 pub fn status_text(lang: Lang, status: &ConnStatus) -> String {
@@ -188,19 +192,42 @@ fn browser_lang() -> Lang {
     lang_from_tag(&tag)
 }
 
-/// Reads a `?login=<code>` the server sent the browser back with, and
-/// removes it from the address bar, so a reload does not show it again.
+/// The language to start in: the `?lang=` the page was reloaded with
+/// after leaving an account, or the browser's.
+fn start_lang() -> Lang {
+    let query = window().location().search().unwrap_or_default();
+    query_param(&query, "lang")
+        .and_then(Lang::from_tag)
+        .unwrap_or_else(browser_lang)
+}
+
+/// Reads the notice the address carries (the server's `?login=<code>`, or
+/// the client's own `?left=<code>`), and removes the one-time parameters
+/// from the address bar, so a reload does not show it again.
 fn take_login_notice() -> Option<Notice> {
     let location = window().location();
     let query = location.search().unwrap_or_default();
     let notice = Notice::from_query(&query)?;
     let path = location.pathname().unwrap_or_default();
     let hash = location.hash().unwrap_or_default();
-    let url = format!("{path}{}{hash}", query_without(&query, "login"));
+    let kept = ONE_TIME_PARAMS
+        .iter()
+        .fold(query.clone(), |q, name| query_without(&q, name));
+    let url = format!("{path}{kept}{hash}");
     if let Ok(history) = window().history() {
         let _ = history.replace_state_with_url(&JsValue::NULL, "", Some(&url));
     }
     Some(notice)
+}
+
+/// The page's address without its `#fragment`.
+fn url_without_hash() -> String {
+    let location = window().location();
+    format!(
+        "{}{}",
+        location.pathname().unwrap_or_default(),
+        location.search().unwrap_or_default()
+    )
 }
 
 #[component]
@@ -208,7 +235,7 @@ pub fn App() -> impl IntoView {
     // Book ch. 15 (shared state): `RwSignal` is a handle to one value that
     // every screen reads and the language buttons write; it is `Copy`, so
     // each closure gets its own handle to the same value.
-    let lang = RwSignal::new(browser_lang());
+    let lang = RwSignal::new(start_lang());
     let screen = RwSignal::new(Screen::Loading);
     let notice = RwSignal::new(take_login_notice());
     let login_available = RwSignal::new(true);
@@ -236,6 +263,19 @@ pub fn App() -> impl IntoView {
     let pop = RwSignal::new(None::<Pop>);
     let report = RwSignal::new(None::<ReportForm>);
     let toast = RwSignal::new(None::<Shown>);
+
+    // The account menu (M2 Task 18): the signed-in display name (`None`
+    // for a guest), whether the menu is open, and its state.
+    let account = RwSignal::new(None::<String>);
+    let menu_open = RwSignal::new(false);
+    let menu_state = MenuState::new();
+    // The legal page open over everything, from the `#privacy` and
+    // `#terms` links; `opened_here` says a link of this page opened it, so
+    // "Back" can step back in the history instead of leaving the site.
+    let legal = RwSignal::new(Doc::from_hash(
+        &window().location().hash().unwrap_or_default(),
+    ));
+    let opened_here = StoredValue::new(false);
     let notify = move |toasts: Vec<Toast>| {
         // Book ch. 13 (iterators): only the last notice stays on screen.
         if let Some(last) = toasts.into_iter().last() {
@@ -484,6 +524,21 @@ pub fn App() -> impl IntoView {
                 if let Some(shown) = shown {
                     show(toast, shown);
                 }
+                // `account` (M2 Task 18): the account menu, filled in here
+                // instead of by the server; a guest gets a made-up name.
+                if social.account {
+                    if account.with_untracked(Option::is_none) {
+                        account.set(Some(crate::debug::ACCOUNT_NAME.to_string()));
+                    }
+                    menu_state.reset();
+                    menu_state
+                        .rows
+                        .set(crate::ui::account_menu::Rows::Loaded(social.hidden_rows()));
+                    if social.delete_confirm {
+                        menu_state.step.set(DeleteStep::Confirming);
+                    }
+                    menu_open.set(true);
+                }
             };
             set_timeout(open, std::time::Duration::from_millis(700));
         };
@@ -532,7 +587,12 @@ pub fn App() -> impl IntoView {
         }
     };
     // Into the game as the account `me`, in its language.
-    let play_as = move |me: &Me| play(me.lang().unwrap_or_else(|| lang.get_untracked()));
+    let play_as = move |me: &Me| {
+        // Book ch. 6 (`Option::or_else`): the display name, or the GitHub
+        // login if the profile somehow has none.
+        account.set(me.name.clone().or_else(|| Some(me.login.clone())));
+        play(me.lang().unwrap_or_else(|| lang.get_untracked()));
+    };
 
     let canvas = NodeRef::<Canvas>::new();
     let minimap = NodeRef::<Canvas>::new();
@@ -640,11 +700,64 @@ pub fn App() -> impl IntoView {
             std::time::Duration::from_millis(REPORT_TIMEOUT_MS as u64 + 50),
         );
     });
-    // Esc closes the card, the menu and the dialog.
+    // Leaving the account (sign out, delete, or a session found ended):
+    // a fresh page on the entry screen, with the notice, in this language.
+    let on_leave = Callback::new(move |notice: Notice| {
+        let location = window().location();
+        let query = leave_query(
+            &location.search().unwrap_or_default(),
+            notice,
+            lang.get_untracked(),
+        );
+        let path = location.pathname().unwrap_or_default();
+        let _ = location.set_href(&format!("{path}{query}"));
+    });
+    let open_menu = Callback::new(move |()| {
+        pop.set(None);
+        menu_state.reset();
+        menu_open.set(true);
+        load_rows(menu_state, on_leave);
+    });
+    let close_menu = Callback::new(move |()| menu_open.set(false));
+    let on_undone = Callback::new(move |done: Toast| show(toast, done));
+    // The links change the fragment; the page follows it, and so does the
+    // browser's own back button.
+    let on_hash = window_event_listener(leptos::ev::hashchange, move |_| {
+        let doc = Doc::from_hash(&window().location().hash().unwrap_or_default());
+        opened_here.set_value(doc.is_some());
+        legal.set(doc);
+    });
+    on_cleanup(move || on_hash.remove());
+    let close_legal = move || {
+        if opened_here.get_value() {
+            // Back to the entry before the link: the hash goes, and the
+            // listener above closes the page.
+            let _ = window().history().and_then(|h| h.back());
+        } else {
+            // Opened from an address with the fragment: drop it in place.
+            if let Ok(history) = window().history() {
+                let _ =
+                    history.replace_state_with_url(&JsValue::NULL, "", Some(&url_without_hash()));
+            }
+            legal.set(None);
+        }
+    };
+    // Esc closes the legal page first; otherwise the card, the menu, the
+    // dialog and the account menu (or its question).
     let on_esc = window_event_listener(leptos::ev::keydown, move |e| {
-        if e.key() == "Escape" {
-            pop.set(None);
-            report.set(None);
+        if e.key() != "Escape" {
+            return;
+        }
+        if legal.with_untracked(Option::is_some) {
+            close_legal();
+            return;
+        }
+        pop.set(None);
+        report.set(None);
+        match menu_state.step.get_untracked() {
+            DeleteStep::Idle => menu_open.set(false),
+            DeleteStep::Confirming => menu_state.step.update(|s| *s = s.cancel()),
+            DeleteStep::Deleting => {}
         }
     });
     on_cleanup(move || on_esc.remove());
@@ -712,6 +825,28 @@ pub fn App() -> impl IntoView {
                     on_send=on_report />
             }
         })
+    };
+    // The HUD button of an account, while playing.
+    let account_view = move || {
+        let name = account.get()?;
+        (screen.get() == Screen::Plaza)
+            .then(|| view! { <AccountButton lang=lang name=name on_open=open_menu /> })
+    };
+    let menu_view = move || {
+        // Rebuilt only when the menu opens or closes.
+        menu_open.get().then(|| {
+            let name = account.get_untracked().unwrap_or_default();
+            view! {
+                <AccountMenu lang=lang name=name state=menu_state wide=is_wide()
+                    on_close=close_menu on_leave=on_leave on_toast=on_undone />
+            }
+        })
+    };
+    let on_legal_back = Callback::new(move |()| close_legal());
+    let legal_view = move || {
+        legal
+            .get()
+            .map(|doc| view! { <LegalPage lang=lang doc=doc on_close=on_legal_back /> })
     };
     let on_guest = Callback::new(move |()| play(lang.get_untracked()));
     let on_saved = Callback::new(move |me: Me| play_as(&me));
@@ -786,9 +921,12 @@ pub fn App() -> impl IntoView {
                 {move || t(lang.get(), "door-rejected")}
             </div>
             {front}
+            {account_view}
             {pop_view}
             {report_view}
+            {menu_view}
             <ToastLine lang=lang shown=toast stay_ms=toast_ms />
+            {legal_view}
         </main>
     }
 }

@@ -150,6 +150,37 @@ toast-unblocked = Você desbloqueou { $name }.
 toast-reported = Denúncia enviada. Obrigado!
 toast-report-failed = Não deu para enviar a denúncia. Tente de novo.
 
+# The account menu (M2 Task 18): the HUD button with the signed-in name,
+# the menu, the list of muted and blocked players, and the question before
+# deleting the account. The texts never say the player's gender.
+account-button = Menu da conta, { $name }
+account-export = Baixar meus dados
+account-hidden-title = Pessoas silenciadas e bloqueadas
+account-hidden-loading = Carregando…
+account-hidden-empty = Você não silenciou nem bloqueou ninguém.
+account-kind-mute = Silêncio
+account-kind-block = Bloqueio
+account-undo-mute = Tirar o silêncio
+account-undo-block = Desbloquear
+account-no-name = Conta sem nome
+account-sign-out = Sair da conta
+account-delete = Excluir minha conta
+account-delete-title = Excluir a sua conta?
+account-delete-warning = Isso é permanente e não dá para desfazer. Apagamos a sua conta e tudo o que ela tem: nome e perfil, mensagens do chat, quem você silenciou ou bloqueou e as denúncias que você fez.
+account-delete-backups = Os backups podem guardar uma cópia por até 30 dias.
+account-delete-confirm = Excluir a conta
+account-deleting = Excluindo…
+account-error-list = Não deu para carregar a lista. Tente mais tarde.
+account-error-undo = Não deu para desfazer. Tente de novo.
+account-error-sign-out = Não deu para sair. Tente de novo.
+account-error-delete = Não deu para excluir a conta. Nada foi apagado. Tente de novo.
+# The entry screen's notice after leaving the account from the menu.
+signed-out-by-you = Você saiu da sua conta.
+signed-out-deleted = A sua conta foi excluída e a sessão foi encerrada.
+
+# The privacy policy and terms pages (their text is in docs/legal/).
+legal-back = Voltar
+
 # The test sign-in of a local debug build (`?dev`); never in a release.
 dev-login-name = Login de teste (só local)
 dev-login = Entrar com login de teste

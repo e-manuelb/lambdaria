@@ -1,4 +1,5 @@
 Draft, not reviewed by a lawyer
+
 Rascunho, não revisado por advogado.
 
 # Política de Privacidade
