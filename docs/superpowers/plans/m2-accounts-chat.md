@@ -466,19 +466,19 @@
 
 ### Task 16: Speech bubbles (client)
 
-**Visual.** Done also needs "Designer approved the PR head" (same SHA as QA). Reference: `chat-ui.html` default scene and `?sheet=m2` (`sheet-bubbles-and-keys.png`), `LEIA.md` item 4.
+**Visual.** Done also needs "Designer approved the PR head" (same SHA as QA). Reference: the bubble style is **E · Chat colorido** in `docs/superpowers/specs/assets/speech-bubbles.html` (owner, 2026-12-04; spec section 11), which replaces the cream bubble of `chat-ui.html`; the layout rules below still follow `chat-ui.html` default scene and `?sheet=m2` (`sheet-bubbles-and-keys.png`), `LEIA.md` item 4.
 
 **Files:**
 - Create `crates/client/src/render/bubbles.rs` (drawing) and a pure layout module `render/bubble_layout.rs`; modify `scene.rs`, `world.rs`.
 
 **Behavior:**
-- A bubble sits over the speaker's name pill with its tip pointing at it (and follows the pill when the pill was moved aside): cream fill, 2 px dark outline, at most 160 px wide (132 on a phone), at most 3 lines with "…", a coral stroke on top for your own.
+- A bubble sits over the speaker's name pill with its tip pointing at it (and follows the pill when the pill was moved aside): style E (spec section 11): stepped rounded corners, 1 px dark outline, soft shadow, tail toward the speaker; fill pale yellow for your own, white for other players, warm cream with a gold outline for masters; at most 160 px wide (132 on a phone), at most 3 lines with "…". A new bubble pops in (one frame 1 px larger on each side).
 - It lasts 6 s + 0.04 s per character, at most 10 s.
 - Layout from front to back: the natural place, then sliding sideways, then up with a straight stem; never over another bubble, pill, head or HUD panel. With no clean place and the chat open, the bubble is skipped (the line is in the list).
 - Muted and blocked players (`Hidden`) get no bubble.
 - Bubbles are cached per message (text drawn once) and culled to the view, like the rest of the scene.
 
-- [ ] **Step 1: Failing tests (pure parts).** `bubble_lifetime_formula`, `wraps_to_three_lines_with_ellipsis`, `natural_place_when_free`, `slides_sideways_on_overlap`, `rises_with_stem_when_sides_blocked`, `never_overlaps_pill_head_or_hud`, `skipped_when_no_room_and_chat_open`, `hidden_player_has_no_bubble`.
+- [ ] **Step 1: Failing tests (pure parts).** `bubble_fill_by_speaker`, `bubble_lifetime_formula`, `wraps_to_three_lines_with_ellipsis`, `natural_place_when_free`, `slides_sideways_on_overlap`, `rises_with_stem_when_sides_blocked`, `never_overlaps_pill_head_or_hud`, `skipped_when_no_room_and_chat_open`, `hidden_player_has_no_bubble`.
 - [ ] **Step 2: Implement.**
 - [ ] **Step 3: Visual check.** Plaza with 5+ bubbles at desktop and phone sizes, day and night, next to the reference; the console check of the reference (`overlaps=0 underHud=0 cut=0`) reproduced by a debug overlay or a test log.
 - [ ] **Step 4: Commit.** `feat(client): speech bubbles over name pills`
@@ -486,6 +486,28 @@
 **Done when:** QA sees bubbles for each message on two browsers, gone after their time, none overlapping; the Designer approves the head.
 
 **Rust Book:** ch. 5, ch. 8, ch. 13 (iterators over placed rectangles).
+
+### Task 16b: Typing indicator (shared protocol, server, client)
+
+**Visual.** Done also needs "Designer approved the PR head" (same SHA as QA). Reference: the three bouncing dots of style E in `docs/superpowers/specs/assets/speech-bubbles.html`.
+
+**Files:**
+- Modify `crates/shared/src/protocol.rs` (client `ChatTyping`, server `Typing { player }`), the server's chat handler (relay to the room), `crates/client/src/net.rs`, `render/bubbles.rs` and the chat input.
+
+**Behavior:**
+- While a signed-in player has text in the chat input, the client sends `ChatTyping` at most once every 3 s; sending the message or clearing the input stops it.
+- The server relays `Typing` to the speaker's room only, ignores it from guests, counts it in the per-connection rate limit, and never stores it.
+- The client shows the speaker's bubble with three dots bouncing in turn; it goes away after 5 s without a new `Typing`, or when the message arrives (then the text pops in).
+- Muted and blocked players (`Hidden`) show no dots.
+
+- [ ] **Step 1: Failing tests.** `typing_relayed_to_room_only`, `typing_from_guest_ignored`, `typing_counts_in_rate_limit`, `dots_expire_after_5s`, `message_replaces_dots`, `hidden_player_shows_no_dots`.
+- [ ] **Step 2: Implement** (protocol change with both sides in the same PR).
+- [ ] **Step 3: Visual check** with two browsers, desktop and phone.
+- [ ] **Step 4: Commit.** `feat: typing indicator in speech bubbles`
+
+**Done when:** QA sees the dots on the other browser while typing, gone on send or after 5 s, never for guests or hidden players; the Designer approves the head.
+
+**Rust Book:** ch. 6 (enums for the new messages), ch. 8.
 
 ### Task 17: Player card, message menu, report dialog and toasts (client)
 
