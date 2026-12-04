@@ -120,7 +120,7 @@ intro = "Pacotes, nomes e as máquinas que os passam adiante."
 | `order` | yes | Position inside the island, from 1, no gaps. |
 | `atlas_page` | no | Path of the Atlas reference page, relative to the Atlas site root. Drives the "Open in Atlas" link (spec 6.5); new masters leave it out. |
 | `techniques` | yes | Technique ids this master teaches (may be empty). |
-| `topic` | no | Curriculum topic for track masters (spec 7.2): `fundamentals`, `types-memory`, `collections-generics`, `errors`, `concurrency`, `backend`, `testing-tooling`, `runtime-performance`. |
+| `topic` | no | Curriculum topic for track masters (spec 7.2): `fundamentals`, `types-memory`, `collections-generics`, `errors`, `concurrency`, `backend`, `testing-tooling`, `runtime-performance`. The converter takes it from the master's entry in `crates/content/data/atlas-ids.toml`; core masters have none. |
 | `[npc_look]` | no | The master NPC's look from the Atlas map: `skin`, `hair`, `shirt`, `pants`, `hat` (colors); `beard` and `glasses` (`true`), each with an optional `beard_color` or `glasses_color`; `hair_style` (`bald` or `long`); `bun` and `dress` (`true`). |
 | `[[chapters]]` | yes | One entry per chapter, in order. |
 | `chapters.index` | yes | The chapter's id: its position, from 1. |
