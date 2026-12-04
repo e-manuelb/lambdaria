@@ -95,6 +95,7 @@ slot = "c4-incident-1"
 
 [[chapters]]
 index = 5
+bound = "java"
 extra = true
 
 [[chapters.files]]

@@ -33,6 +33,7 @@ slot = "c1-incident-1"
 
 [[chapters]]
 index = 2
+bound = "java"
 
 [[chapters.files]]
 name = "Roteamento.java"

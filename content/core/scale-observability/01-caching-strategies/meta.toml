@@ -73,6 +73,7 @@ slot = "c3-incident-1"
 
 [[chapters]]
 index = 4
+bound = "java"
 
 [[chapters.files]]
 name = "ProxyDeCache.java"

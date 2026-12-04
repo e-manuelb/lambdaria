@@ -125,6 +125,7 @@ intro = "Pacotes, nomes e as máquinas que os passam adiante."
 | `[[chapters]]` | yes | One entry per chapter, in order. |
 | `chapters.index` | yes | The chapter's id: its position, from 1. |
 | `chapters.extra` | no | `true` for the optional last chapter. Defaults to `false`. |
+| `chapters.bound` | no | Core masters only: the language track (`java`, `kotlin`, ...) of a **language-bound** chapter (spec 7.1), one whose text is about that language, such as money with `BigDecimal`. Absent means **neutral**: the text is written once and only the code blocks vary per track. The check rejects `core` here and `bound` on a track master; `check-quiz` requires every question of a bound chapter to carry that track's tag. The C0 classification is in [content-tagging-c0.md](content-tagging-c0.md). |
 | `chapters.prerequisites` | no | Content taught elsewhere that this chapter builds on: `"<master-id>"` (the whole master) or `"<master-id>#<index>"` (one chapter), possibly from another track (spec 6.6). |
 | `[[chapters.files]]` | yes | The chapter's IDE files, in the order the IDE shows them. |
 | `files.name` | yes | File name as shown in the IDE, for example `Rtt.java`. |
@@ -234,7 +235,7 @@ lambdaria-quiz/
 | `questions.answer` | `choice`, `complete`: the right option index, from 0. |
 | `questions.line` | `bug`: the bug line, from 1. |
 | `questions.lang` | Language of the question's code, if it has code. |
-| `questions.tag` | `"neutral"` or a track id (`"java"`). A question with code is tagged with that code's track. |
+| `questions.tag` | `"neutral"` or a track id (`"java"`). A question with code is tagged with that code's track. A question that needs a language's API, runtime, framework or syntax to answer is tagged with that track even without code. Every question of a language-bound chapter (`chapters.bound`) carries the chapter's track. |
 | `questions.nature` | Optional: `practice` or `security`. |
 | `[[traps]]` | `slot`, `line` (the bug line, from 1), optional `nature`. |
 | `[[incidents]]` | `slot`, `answer` (the right option index of its question). |

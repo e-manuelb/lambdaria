@@ -14,6 +14,7 @@ bun = true
 
 [[chapters]]
 index = 1
+bound = "java"
 
 [[chapters.files]]
 name = "ideia.md"
@@ -34,6 +35,7 @@ slot = "c1-trap-1"
 
 [[chapters]]
 index = 2
+bound = "java"
 
 [[chapters.files]]
 name = "ideia.md"
@@ -60,6 +62,7 @@ slot = "c2-incident-1"
 
 [[chapters]]
 index = 3
+bound = "java"
 
 [[chapters.files]]
 name = "ideia.md"
@@ -86,6 +89,7 @@ slot = "c3-incident-1"
 
 [[chapters]]
 index = 4
+bound = "java"
 extra = true
 
 [[chapters.files]]

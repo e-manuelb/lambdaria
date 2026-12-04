@@ -35,6 +35,7 @@ slot = "c1-incident-1"
 
 [[chapters]]
 index = 2
+bound = "java"
 
 [[chapters.files]]
 name = "ideia.md"
@@ -49,6 +50,7 @@ command = "java Cas.java"
 
 [[chapters]]
 index = 3
+bound = "java"
 
 [[chapters.files]]
 name = "ideia.md"
@@ -69,6 +71,7 @@ slot = "c3-incident-1"
 
 [[chapters]]
 index = 4
+bound = "java"
 
 [[chapters.files]]
 name = "ideia.md"
@@ -89,6 +92,7 @@ command = "java UmaBusca.java"
 
 [[chapters]]
 index = 5
+bound = "java"
 extra = true
 
 [[chapters.files]]

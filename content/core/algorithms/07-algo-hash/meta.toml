@@ -27,6 +27,7 @@ command = "java Hash.java"
 
 [[chapters]]
 index = 2
+bound = "java"
 
 [[chapters.files]]
 name = "ideia.md"
@@ -41,6 +42,7 @@ slot = "c2-trap-1"
 
 [[chapters]]
 index = 3
+bound = "java"
 
 [[chapters.files]]
 name = "ideia.md"
