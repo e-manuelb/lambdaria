@@ -4,3 +4,7 @@
 .env
 .superpowers/
 .wrangler/
+
+# Atlas snapshot: holds answers, lives only in lambdaria-quiz (ADR 016)
+snapshot.json
+atlas-snapshot.json
