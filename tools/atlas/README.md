@@ -29,3 +29,19 @@ converter (`lambdaria-content convert-atlas`) reads it from there.
 
 **Never commit the snapshot to this repository.** `.gitignore` excludes
 `snapshot.json` and `atlas-snapshot.json` as a safety net.
+
+## Leak check
+
+`leak-check.mjs` checks that no Atlas explanation or hint (`why`, `porque`,
+`dica`) reached the public `content/` folder (ADR 004). It draws a seeded
+sample from the snapshot and runs `git grep -F` for each string under
+`content/`; it exits 1 on any hit, and it never prints the strings
+themselves:
+
+```sh
+node tools/atlas/leak-check.mjs ../lambdaria-quiz/import/atlas-snapshot.json --seed 7 --n 200
+```
+
+Strings that the Atlas also shows in a public field (one trap hint repeats
+the master's greeting) are excluded from the sample; the summary line says
+how many.
