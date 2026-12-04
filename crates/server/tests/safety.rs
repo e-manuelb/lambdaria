@@ -1,0 +1,437 @@
+//! Mute and block (M2 Task 11, ADR 027): applied by the room when it
+//! delivers chat and gestures, stored per account, kept for the
+//! connection only for guests, and carried through doors.
+//!
+//! The tests need a PostgreSQL through `DATABASE_URL`, as in
+//! `tests/chat.rs`; each gets a fresh database with the migrations applied.
+
+use std::time::Duration;
+
+use lambdaria_shared::protocol::{
+    ClientMsg, Gesture, Lang, PlayerId, RoomKind, ServerMsg, TilePos,
+};
+use sqlx::PgPool;
+
+mod support;
+
+use support::chat::{
+    Player, account, assert_nothing_from, hold_the_clock, join, next_hidden, next_msg, say,
+    say_and_read, send, settings, spawn_server,
+};
+
+/// The next `Said` or `Gesture` from `from`, skipping everything else.
+async fn next_from(player: &mut Player, from: PlayerId) -> ServerMsg {
+    loop {
+        let msg = next_msg(&mut player.client).await;
+        if let ServerMsg::Said { id, .. } | ServerMsg::Gesture { id, .. } = msg
+            && id == from
+        {
+            return msg;
+        }
+    }
+}
+
+/// `player` says `text` and reads it back.
+async fn speak(player: &mut Player, text: &str) {
+    let said = say_and_read(player, text).await;
+    assert!(
+        matches!(&said, ServerMsg::Said { id, .. } if *id == player.id),
+        "{said:?}"
+    );
+}
+
+/// `player` waves and reads its own gesture back.
+async fn wave(player: &mut Player) {
+    send(
+        player,
+        ClientMsg::Gesture {
+            gesture: Gesture::Wave,
+        },
+    )
+    .await;
+    let id = player.id;
+    next_from(player, id).await;
+}
+
+/// `(muter, muted)` rows of `mutes`, sorted.
+async fn mutes(pool: &PgPool) -> Vec<(i64, i64)> {
+    sqlx::query_as("SELECT muter_id, muted_id FROM mutes ORDER BY 1, 2")
+        .fetch_all(pool)
+        .await
+        .unwrap()
+}
+
+/// `(blocker, blocked)` rows of `blocks`, sorted.
+async fn blocks(pool: &PgPool) -> Vec<(i64, i64)> {
+    sqlx::query_as("SELECT blocker_id, blocked_id FROM blocks ORDER BY 1, 2")
+        .fetch_all(pool)
+        .await
+        .unwrap()
+}
+
+#[sqlx::test]
+async fn muted_player_said_not_delivered_to_muter(pool: PgPool) {
+    let (ana_id, ana) = account(&pool, "Ana", Lang::Pt, 0).await;
+    let (bia_id, bia) = account(&pool, "Bia", Lang::Pt, 0).await;
+    let addr = spawn_server(settings(), Some(pool.clone())).await;
+    let mut a = join(addr, Some(&ana), Lang::Pt).await;
+    let mut b = join(addr, Some(&bia), Lang::Pt).await;
+    assert!(a.hidden.is_empty());
+
+    send(&mut a, ClientMsg::Mute { id: b.id }).await;
+    assert_eq!(next_hidden(&mut a.client).await, vec![b.id]);
+    assert_eq!(mutes(&pool).await, vec![(ana_id, bia_id)]);
+
+    // Neither B's chat nor B's gestures reach A; B still gets its own.
+    speak(&mut b, "você me ouve?").await;
+    wave(&mut b).await;
+    assert_nothing_from(&mut a, b.id).await;
+
+    // A mute is one way: B still hears A.
+    speak(&mut a, "oi").await;
+    assert!(matches!(
+        next_from(&mut b, a.id).await,
+        ServerMsg::Said { .. }
+    ));
+}
+
+#[sqlx::test]
+async fn mute_persists_across_reconnect(pool: PgPool) {
+    let (_, ana) = account(&pool, "Ana", Lang::Pt, 0).await;
+    let (_, bia) = account(&pool, "Bia", Lang::Pt, 0).await;
+    let addr = spawn_server(settings(), Some(pool.clone())).await;
+    let mut a = join(addr, Some(&ana), Lang::Pt).await;
+    let mut b = join(addr, Some(&bia), Lang::Pt).await;
+    send(&mut a, ClientMsg::Mute { id: b.id }).await;
+    assert_eq!(next_hidden(&mut a.client).await, vec![b.id]);
+
+    // A reloads: the mute is stored, so the new connection starts with it.
+    drop(a);
+    let mut a = join(addr, Some(&ana), Lang::Pt).await;
+    assert_eq!(a.hidden, vec![b.id]);
+    speak(&mut b, "ainda aí?").await;
+    assert_nothing_from(&mut a, b.id).await;
+}
+
+#[sqlx::test]
+async fn unmute_restores_delivery(pool: PgPool) {
+    let (_, ana) = account(&pool, "Ana", Lang::Pt, 0).await;
+    let (_, bia) = account(&pool, "Bia", Lang::Pt, 0).await;
+    let addr = spawn_server(settings(), Some(pool.clone())).await;
+    let mut a = join(addr, Some(&ana), Lang::Pt).await;
+    let mut b = join(addr, Some(&bia), Lang::Pt).await;
+    send(&mut a, ClientMsg::Mute { id: b.id }).await;
+    assert_eq!(next_hidden(&mut a.client).await, vec![b.id]);
+
+    send(&mut a, ClientMsg::Unmute { id: b.id }).await;
+    assert_eq!(next_hidden(&mut a.client).await, Vec::<PlayerId>::new());
+    assert!(mutes(&pool).await.is_empty());
+    speak(&mut b, "de volta").await;
+    assert!(matches!(
+        next_from(&mut a, b.id).await,
+        ServerMsg::Said { .. }
+    ));
+}
+
+#[sqlx::test]
+async fn guest_mute_lasts_for_connection_only(pool: PgPool) {
+    let (_, bia) = account(&pool, "Bia", Lang::Pt, 0).await;
+    let (_, caio) = account(&pool, "Caio", Lang::Pt, 0).await;
+    let addr = spawn_server(settings(), Some(pool.clone())).await;
+    let mut b = join(addr, Some(&bia), Lang::Pt).await;
+    let mut c = join(addr, Some(&caio), Lang::Pt).await;
+    let mut guest = join(addr, None, Lang::Pt).await;
+
+    // A guest mutes an account: it works, for this connection.
+    send(&mut guest, ClientMsg::Mute { id: b.id }).await;
+    assert_eq!(next_hidden(&mut guest.client).await, vec![b.id]);
+    speak(&mut b, "olá").await;
+    assert_nothing_from(&mut guest, b.id).await;
+    assert!(mutes(&pool).await.is_empty(), "nothing stored for a guest");
+
+    // An account mutes the guest: also for this connection only, since a
+    // guest has no account to store it against.
+    send(&mut c, ClientMsg::Mute { id: guest.id }).await;
+    assert_eq!(next_hidden(&mut c.client).await, vec![guest.id]);
+    wave(&mut guest).await;
+    assert_nothing_from(&mut c, guest.id).await;
+    assert!(mutes(&pool).await.is_empty());
+
+    // The guest reloads: a new guest, who hears B again.
+    drop(guest);
+    let mut guest = join(addr, None, Lang::Pt).await;
+    assert!(guest.hidden.is_empty());
+    speak(&mut b, "olá de novo").await;
+    assert!(matches!(
+        next_from(&mut guest, b.id).await,
+        ServerMsg::Said { .. }
+    ));
+}
+
+#[sqlx::test]
+async fn block_hides_both_ways(pool: PgPool) {
+    let (ana_id, ana) = account(&pool, "Ana", Lang::Pt, 0).await;
+    let (bia_id, bia) = account(&pool, "Bia", Lang::Pt, 0).await;
+    let addr = spawn_server(settings(), Some(pool.clone())).await;
+    let mut a = join(addr, Some(&ana), Lang::Pt).await;
+    let mut b = join(addr, Some(&bia), Lang::Pt).await;
+
+    send(&mut a, ClientMsg::Block { id: b.id }).await;
+    assert_eq!(next_hidden(&mut a.client).await, vec![b.id]);
+    assert_eq!(next_hidden(&mut b.client).await, vec![a.id]);
+    assert_eq!(blocks(&pool).await, vec![(ana_id, bia_id)]);
+
+    speak(&mut b, "oi?").await;
+    wave(&mut b).await;
+    assert_nothing_from(&mut a, b.id).await;
+    speak(&mut a, "tchau").await;
+    wave(&mut a).await;
+    assert_nothing_from(&mut b, a.id).await;
+
+    // Stored: a reload of the blocked side starts hidden too.
+    drop(b);
+    let mut b = join(addr, Some(&bia), Lang::Pt).await;
+    assert_eq!(next_hidden(&mut a.client).await, vec![b.id]);
+    assert_eq!(b.hidden, vec![a.id]);
+
+    // Unblock: both hear each other again.
+    send(&mut a, ClientMsg::Unblock { id: b.id }).await;
+    assert_eq!(next_hidden(&mut a.client).await, Vec::<PlayerId>::new());
+    assert_eq!(next_hidden(&mut b.client).await, Vec::<PlayerId>::new());
+    assert!(blocks(&pool).await.is_empty());
+    speak(&mut a, "voltei").await;
+    assert!(matches!(
+        next_from(&mut b, a.id).await,
+        ServerMsg::Said { .. }
+    ));
+    speak(&mut b, "eu também").await;
+    assert!(matches!(
+        next_from(&mut a, b.id).await,
+        ServerMsg::Said { .. }
+    ));
+}
+
+#[sqlx::test]
+async fn block_of_guest_is_refused(pool: PgPool) {
+    let (_, ana) = account(&pool, "Ana", Lang::Pt, 0).await;
+    let addr = spawn_server(settings(), Some(pool.clone())).await;
+    let mut a = join(addr, Some(&ana), Lang::Pt).await;
+    let mut guest = join(addr, None, Lang::Pt).await;
+
+    // An account cannot block a guest, and a guest cannot block anyone:
+    // both are ignored, with no `Hidden` and nothing stored.
+    send(&mut a, ClientMsg::Block { id: guest.id }).await;
+    send(&mut guest, ClientMsg::Block { id: a.id }).await;
+    wave(&mut guest).await;
+    assert!(matches!(
+        next_from(&mut a, guest.id).await,
+        ServerMsg::Gesture { .. }
+    ));
+    speak(&mut a, "oi").await;
+    assert!(matches!(
+        next_from(&mut guest, a.id).await,
+        ServerMsg::Said { .. }
+    ));
+    assert_nothing_from(&mut a, guest.id).await;
+    assert_nothing_from(&mut guest, a.id).await;
+    assert!(blocks(&pool).await.is_empty());
+}
+
+/// The study room's door on the plaza (as in `tests/chat.rs`).
+const STUDY_DOOR: TilePos = TilePos { x: 10, y: 12 };
+/// One walking step at 4 tiles a second.
+const STEP: Duration = Duration::from_millis(250);
+
+/// Walks to the study room's door, goes in, and returns the hidden list
+/// that follows the room's Welcome and chat access.
+async fn enter_study(player: &mut Player) -> Vec<PlayerId> {
+    send(player, ClientMsg::MoveTo { to: STUDY_DOOR }).await;
+    loop {
+        if let ServerMsg::Walk { id, path } = next_msg(&mut player.client).await
+            && id == player.id
+        {
+            tokio::time::advance(STEP * path.len() as u32).await;
+            break;
+        }
+    }
+    send(player, ClientMsg::UseDoor).await;
+    loop {
+        if let ServerMsg::Welcome { room, .. } = next_msg(&mut player.client).await {
+            assert_eq!(room.key, RoomKind::StudyRoom);
+            player.room = room;
+            break;
+        }
+    }
+    assert!(matches!(
+        next_msg(&mut player.client).await,
+        ServerMsg::ChatAccess { .. }
+    ));
+    let ServerMsg::Hidden { ids } = next_msg(&mut player.client).await else {
+        panic!("expected Hidden after the chat access");
+    };
+    ids
+}
+
+#[sqlx::test]
+async fn mutes_follow_through_door(pool: PgPool) {
+    let (_, ana) = account(&pool, "Ana", Lang::Pt, 0).await;
+    let (_, bia) = account(&pool, "Bia", Lang::Pt, 0).await;
+    tokio::time::pause();
+    let clock = hold_the_clock();
+    let addr = spawn_server(settings(), Some(pool.clone())).await;
+    let mut a = join(addr, Some(&ana), Lang::Pt).await;
+    let mut b = join(addr, Some(&bia), Lang::Pt).await;
+    let mut guest = join(addr, None, Lang::Pt).await;
+    send(&mut a, ClientMsg::Mute { id: b.id }).await;
+    assert_eq!(next_hidden(&mut a.client).await, vec![b.id]);
+    // The guest's mute lives in its connection, and travels as well.
+    send(&mut guest, ClientMsg::Mute { id: b.id }).await;
+    assert_eq!(next_hidden(&mut guest.client).await, vec![b.id]);
+
+    // A and the guest go in first: B is not inside yet.
+    assert!(enter_study(&mut a).await.is_empty());
+    assert!(enter_study(&mut guest).await.is_empty());
+    // B comes in after them: both get a fresh list with B on it.
+    assert!(enter_study(&mut b).await.is_empty());
+    assert_eq!(next_hidden(&mut a.client).await, vec![b.id]);
+    assert_eq!(next_hidden(&mut guest.client).await, vec![b.id]);
+
+    speak(&mut b, "estudando?").await;
+    wave(&mut b).await;
+    assert_nothing_from(&mut a, b.id).await;
+    assert_nothing_from(&mut guest, b.id).await;
+    drop(clock);
+}
+
+#[sqlx::test]
+async fn hidden_list_sent_after_welcome(pool: PgPool) {
+    let (_, ana) = account(&pool, "Ana", Lang::Pt, 0).await;
+    let (_, bia) = account(&pool, "Bia", Lang::Pt, 0).await;
+    let (_, caio) = account(&pool, "Caio", Lang::Pt, 0).await;
+    let addr = spawn_server(settings(), Some(pool.clone())).await;
+    // Every join gets a list, empty when nobody is hidden; `join` checks
+    // it comes right after the chat access.
+    let mut a = join(addr, Some(&ana), Lang::Pt).await;
+    assert!(a.hidden.is_empty());
+    let mut b = join(addr, Some(&bia), Lang::Pt).await;
+    let mut c = join(addr, Some(&caio), Lang::Pt).await;
+    send(&mut a, ClientMsg::Mute { id: c.id }).await;
+    assert_eq!(next_hidden(&mut a.client).await, vec![c.id]);
+    send(&mut a, ClientMsg::Mute { id: b.id }).await;
+    // Sorted by id.
+    assert_eq!(next_hidden(&mut a.client).await, vec![b.id, c.id]);
+
+    // A reconnects: the Welcome's list names both, sorted.
+    drop(a);
+    let a = join(addr, Some(&ana), Lang::Pt).await;
+    assert_eq!(a.hidden, vec![b.id, c.id]);
+    // The others hide nobody.
+    assert_nothing_from(&mut b, a.id).await;
+    assert_nothing_from(&mut c, a.id).await;
+}
+
+#[sqlx::test]
+async fn unknown_player_id_is_ignored(pool: PgPool) {
+    let (_, ana) = account(&pool, "Ana", Lang::Pt, 0).await;
+    let (_, bia) = account(&pool, "Bia", Lang::Pt, 0).await;
+    let addr = spawn_server(settings(), Some(pool.clone())).await;
+    let mut a = join(addr, Some(&ana), Lang::Pt).await;
+    let mut b = join(addr, Some(&bia), Lang::Pt).await;
+
+    // An id nobody has, and A's own id: nothing changes.
+    let nobody = PlayerId(9_999);
+    let me = a.id;
+    for msg in [
+        ClientMsg::Mute { id: nobody },
+        ClientMsg::Block { id: nobody },
+        ClientMsg::Unmute { id: nobody },
+        ClientMsg::Unblock { id: nobody },
+        ClientMsg::Mute { id: me },
+        ClientMsg::Block { id: me },
+    ] {
+        send(&mut a, msg).await;
+    }
+    speak(&mut b, "oi").await;
+    assert!(matches!(
+        next_from(&mut a, b.id).await,
+        ServerMsg::Said { .. }
+    ));
+    assert_nothing_from(&mut a, b.id).await;
+    assert!(mutes(&pool).await.is_empty());
+    assert!(blocks(&pool).await.is_empty());
+}
+
+#[sqlx::test]
+async fn a_second_tab_of_the_muter_stops_hearing_too(pool: PgPool) {
+    let (_, ana) = account(&pool, "Ana", Lang::Pt, 0).await;
+    let (_, bia) = account(&pool, "Bia", Lang::Pt, 0).await;
+    let addr = spawn_server(settings(), Some(pool.clone())).await;
+    let mut phone = join(addr, Some(&ana), Lang::Pt).await;
+    let mut laptop = join(addr, Some(&ana), Lang::Pt).await;
+    let mut b = join(addr, Some(&bia), Lang::Pt).await;
+    let mut b_tab = join(addr, Some(&bia), Lang::Pt).await;
+
+    // A blocks B from the phone: every connection of both accounts updates.
+    send(&mut phone, ClientMsg::Block { id: b.id }).await;
+    let both_b = {
+        let mut ids = vec![b.id, b_tab.id];
+        ids.sort();
+        ids
+    };
+    let both_a = {
+        let mut ids = vec![phone.id, laptop.id];
+        ids.sort();
+        ids
+    };
+    assert_eq!(next_hidden(&mut phone.client).await, both_b);
+    assert_eq!(next_hidden(&mut laptop.client).await, both_b);
+    assert_eq!(next_hidden(&mut b.client).await, both_a);
+    assert_eq!(next_hidden(&mut b_tab.client).await, both_a);
+
+    say(&mut b, "alguém?").await;
+    let b_id = b.id;
+    next_from(&mut b, b_id).await;
+    assert_nothing_from(&mut laptop, b.id).await;
+    assert_nothing_from(&mut phone, b.id).await;
+    speak(&mut laptop, "não").await;
+    assert_nothing_from(&mut b_tab, laptop.id).await;
+}
+
+#[sqlx::test]
+async fn deleting_an_account_deletes_its_mutes_and_blocks(pool: PgPool) {
+    let (ana, _) = account(&pool, "Ana", Lang::Pt, 0).await;
+    let (bia, _) = account(&pool, "Bia", Lang::Pt, 0).await;
+    let (caio, _) = account(&pool, "Caio", Lang::Pt, 0).await;
+    let rows = [
+        ("mutes", ana, bia),
+        ("mutes", bia, ana),
+        ("mutes", bia, caio),
+        ("blocks", ana, caio),
+        ("blocks", caio, ana),
+        ("blocks", caio, bia),
+    ];
+    for (table, from, to) in rows {
+        // Book ch. 6 (match): one fixed query per table, so no SQL is
+        // built from strings.
+        let sql = match table {
+            "mutes" => "INSERT INTO mutes (muter_id, muted_id) VALUES ($1, $2)",
+            _ => "INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)",
+        };
+        sqlx::query(sql)
+            .bind(from)
+            .bind(to)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+
+    sqlx::query("DELETE FROM accounts WHERE id = $1")
+        .bind(ana)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    // Every row with Ana on either side is gone; the rest stay.
+    assert_eq!(mutes(&pool).await, vec![(bia, caio)]);
+    assert_eq!(blocks(&pool).await, vec![(caio, bia)]);
+}

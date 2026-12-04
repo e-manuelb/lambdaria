@@ -12,6 +12,7 @@ mod guest;
 mod limit;
 mod room;
 mod rooms;
+mod safety;
 mod ws;
 
 use std::sync::Arc;
@@ -31,6 +32,7 @@ use crate::auth::oauth_state::PendingLogins;
 use crate::config::Allowlist;
 use crate::limit::ChatBuckets;
 use crate::rooms::Rooms;
+use crate::safety::Watchers;
 
 /// Limits and timings of the game server. [`Settings::default`] holds the
 /// production values; tests shrink some of them so that a rule shows up
@@ -131,6 +133,9 @@ pub(crate) struct AppState {
     /// The chat limit's buckets, one per account, shared by all of its
     /// connections.
     pub chat_buckets: Arc<ChatBuckets>,
+    /// The live connections of each account, told when its mutes or
+    /// blocks change (ADR 027).
+    pub watchers: Arc<Watchers>,
 }
 
 impl AppState {
@@ -145,6 +150,7 @@ impl AppState {
             github: settings.github.clone().map(GitHubProvider::new),
             settings: Arc::new(settings),
             pending_logins: Arc::default(),
+            watchers: Arc::default(),
         }
     }
 

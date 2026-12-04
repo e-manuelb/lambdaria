@@ -20,7 +20,9 @@ pub use crate::map::{Facing, Seat, TilePos};
 /// version-2 client of M1 safely ignores (ADR 020). M2 adds the plaza's
 /// language to [`RoomName`] the same way (ADR 021), and room chat
 /// ([`ClientMsg::Say`], [`ServerMsg::Said`], [`ServerMsg::ChatAccess`] and
-/// [`ServerMsg::ChatRefused`], ADR 025): new messages an older client cannot
+/// [`ServerMsg::ChatRefused`], ADR 025), and mute and block
+/// ([`ClientMsg::Mute`], [`ClientMsg::Block`] and their undo, and
+/// [`ServerMsg::Hidden`], ADR 027): new messages an older client cannot
 /// decode and drops.
 pub const PROTOCOL_VERSION: u16 = 2;
 
@@ -234,6 +236,18 @@ pub enum ClientMsg {
     /// Say something in the room chat. The server cleans and checks `text`
     /// (`ChatText::parse`), whatever the client did.
     Say { text: String },
+    /// Stop hearing this player's chat and gestures. A signed-in player's
+    /// mute of another account is stored; any other mute lasts for this
+    /// connection only. Players are named by their id in the room; the
+    /// server finds the account behind it.
+    Mute { id: PlayerId },
+    /// Undo a [`ClientMsg::Mute`].
+    Unmute { id: PlayerId },
+    /// Accounts only: neither player hears the other's chat or gestures.
+    /// Stored. Ignored from a guest, or for a guest.
+    Block { id: PlayerId },
+    /// Undo a [`ClientMsg::Block`].
+    Unblock { id: PlayerId },
 }
 
 /// Messages the server sends to the client.
@@ -287,6 +301,10 @@ pub enum ServerMsg {
     ChatAccess { access: ChatAccess },
     /// Your last chat message was refused, and nobody else got it.
     ChatRefused { reason: ChatRefusal },
+    /// The players in your room you do not hear (muted, blocked or
+    /// blocking you), sorted. Sent after each `Welcome`, and again when it
+    /// changes, so the client can dim their name pills.
+    Hidden { ids: Vec<PlayerId> },
 }
 
 /// Why the server rejected a client frame.
@@ -662,6 +680,33 @@ mod tests {
                 reason: ChatRefusal::Guest,
             },
             r#"{"v":2,"msg":{"type":"chat_refused","reason":{"kind":"guest"}}}"#,
+        );
+    }
+
+    #[test]
+    fn mute_and_block_wire_format() {
+        let id = PlayerId(7);
+        pinned(
+            ClientMsg::Mute { id },
+            r#"{"v":2,"msg":{"type":"mute","id":7}}"#,
+        );
+        pinned(
+            ClientMsg::Unmute { id },
+            r#"{"v":2,"msg":{"type":"unmute","id":7}}"#,
+        );
+        pinned(
+            ClientMsg::Block { id },
+            r#"{"v":2,"msg":{"type":"block","id":7}}"#,
+        );
+        pinned(
+            ClientMsg::Unblock { id },
+            r#"{"v":2,"msg":{"type":"unblock","id":7}}"#,
+        );
+        pinned(
+            ServerMsg::Hidden {
+                ids: vec![PlayerId(3), id],
+            },
+            r#"{"v":2,"msg":{"type":"hidden","ids":[3,7]}}"#,
         );
     }
 

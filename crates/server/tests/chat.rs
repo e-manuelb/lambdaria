@@ -229,13 +229,17 @@ async fn enter_study(player: &mut Player) {
             break;
         }
     }
-    // The access comes again after every Welcome.
+    // The access and the hidden list come again after every Welcome.
     assert_eq!(
         next_msg(&mut player.client).await,
         ServerMsg::ChatAccess {
             access: player.access
         }
     );
+    let ServerMsg::Hidden { ids } = next_msg(&mut player.client).await else {
+        panic!("expected Hidden after the chat access");
+    };
+    player.hidden = ids;
 }
 
 #[sqlx::test]

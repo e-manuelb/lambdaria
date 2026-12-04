@@ -70,7 +70,8 @@ async fn next_server_msg(client: &mut Client) -> ServerMsg {
 const GREETING_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Reads the frames every connection starts with: the Hello, the plaza's
-/// Welcome and the chat access (a guest's, ADR 025). Fails after `GREETING_TIMEOUT` instead of hanging when the
+/// Welcome, the chat access (a guest's, ADR 025) and the empty hidden list
+/// (ADR 027). Fails after `GREETING_TIMEOUT` instead of hanging when the
 /// server stops sending.
 async fn greeting(client: &mut Client) {
     // Book ch. 17 (async): `timeout` races the whole `async` block against a
@@ -80,11 +81,13 @@ async fn greeting(client: &mut Client) {
         let hello = client.next().await;
         let welcome = client.next().await;
         let access = client.next().await;
-        (hello, welcome, access)
+        let hidden = client.next().await;
+        (hello, welcome, access, hidden)
     })
     .await
-    .expect("the Hello, the Welcome and the chat access in time");
-    let [hello, welcome, access] = [frames.0, frames.1, frames.2].map(|frame| match frame {
+    .expect("the Hello, the Welcome, the chat access and the hidden list in time");
+    let frames = [frames.0, frames.1, frames.2, frames.3];
+    let [hello, welcome, access, hidden] = frames.map(|frame| match frame {
         Some(Ok(Message::Text(text))) => decode::<ServerMsg>(&text).unwrap(),
         other => panic!("expected a text frame, got {other:?}"),
     });
@@ -96,6 +99,7 @@ async fn greeting(client: &mut Client) {
             access: lambdaria_shared::protocol::ChatAccess::Guest
         }
     );
+    assert_eq!(hidden, ServerMsg::Hidden { ids: Vec::new() });
 }
 
 async fn send(client: &mut Client, text: String) {
@@ -134,6 +138,8 @@ async fn hello_then_pong() {
     assert!(matches!(welcome, ServerMsg::Welcome { .. }), "{welcome:?}");
     let access = next_server_msg(&mut client).await;
     assert!(matches!(access, ServerMsg::ChatAccess { .. }), "{access:?}");
+    let hidden = next_server_msg(&mut client).await;
+    assert!(matches!(hidden, ServerMsg::Hidden { .. }), "{hidden:?}");
 
     send(&mut client, encode(&ClientMsg::Ping { nonce: 42 })).await;
     assert_eq!(
@@ -378,13 +384,18 @@ async fn read_welcome(guest: &mut Guest) {
     }
 }
 
-/// Reads the chat access that follows every `Welcome` (ADR 025).
+/// Reads the chat access (ADR 025) and the hidden list (ADR 027) that
+/// follow every `Welcome`.
 async fn read_chat_access(guest: &mut Guest) {
     assert_eq!(
         next_msg(&mut guest.client).await,
         ServerMsg::ChatAccess {
             access: lambdaria_shared::protocol::ChatAccess::Guest
         }
+    );
+    assert_eq!(
+        next_msg(&mut guest.client).await,
+        ServerMsg::Hidden { ids: Vec::new() }
     );
 }
 
