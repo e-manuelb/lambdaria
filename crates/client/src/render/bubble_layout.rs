@@ -1,0 +1,749 @@
+//! Where each speech bubble goes, and what it looks like, in screen
+//! rectangles only (spec 11, style "E · Chat colorido" of
+//! `speech-bubbles.html`; the arrangement of `chat-ui.html`, `LEIA.md`
+//! item 4).
+//!
+//! - A bubble sits over its speaker's name pill, its tail pointing at the
+//!   pill's middle; a pill moved aside takes its bubble along.
+//! - Front speakers (lowest on screen) are placed first. Each bubble tries
+//!   its natural spot, then slides sideways, then rises with a straight
+//!   stem down to the pill; it never covers another bubble, a pill, a head
+//!   or a HUD panel.
+//! - With no clean spot: skipped while the chat is open (the line is in
+//!   the list), otherwise drawn at its natural spot anyway.
+//!
+//! Pure, no browser APIs and no world or isometric types: the caller hands
+//! in rectangles on the screen (CSS pixels) and measures the text, so the
+//! tests run on the host and the top-down view of M1.6 can reuse it.
+
+use super::color::Rgba;
+use super::iso::Rect;
+
+/// The widest a bubble gets on a desktop and on a phone, border included.
+pub const MAX_W: i32 = 160;
+pub const MAX_W_PHONE: i32 = 132;
+/// The space between the border and the text, left and right, top and
+/// bottom; the height of one line of text; at most this many lines.
+pub const PAD_X: i32 = 6;
+pub const PAD_Y: i32 = 4;
+pub const LINE_H: i32 = 15;
+pub const MAX_LINES: usize = 3;
+/// The rows of the tail below the bubble, and the free row between its tip
+/// and the name pill.
+pub const TAIL: i32 = 2;
+const TIP_GAP: i32 = 1;
+/// How far the tail is from the bubble's left and right edges, at least.
+const TAIL_INSET: i32 = 6;
+/// The tail's (or the stem's) box for the overlap tests: 7 pixels wide.
+const TAIL_HALF: i32 = 3;
+/// Bubbles stay this far inside the screen.
+const EDGE: i32 = 4;
+/// The search: rise in steps of `LIFT_STEP` up to `MAX_LIFT`, and at each
+/// height slide sideways in steps of `SLIDE`, `SLIDES` tries in all.
+const LIFT_STEP: i32 = 6;
+const MAX_LIFT: i32 = 96;
+const SLIDE: i32 = 14;
+const SLIDES: i32 = 12;
+/// HUD panels are kept clear by this much on every side.
+pub const HUD_MARGIN: i32 = 4;
+
+/// Who is speaking; it picks the bubble's colours.
+// Book ch. 6 (enums): three kinds of speaker, no data needed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Speaker {
+    You,
+    Player,
+    /// A master (NPC). None stands in the plaza yet; they come with the
+    /// lessons (M3), and their colours are fixed now with the others.
+    #[allow(dead_code)]
+    Master,
+}
+
+/// The dark ink of the outline and the text.
+pub const INK: Rgba = Rgba::hex(0x1d1a24);
+/// The soft shadow under a bubble, 1 pixel right and 2 down.
+pub const SHADOW: Rgba = Rgba::BLACK.alpha(56);
+
+/// A bubble's fill and outline.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Colors {
+    pub fill: Rgba,
+    pub line: Rgba,
+}
+
+/// The colours of a bubble: pale yellow for your own, white for other
+/// players, warm cream with a gold outline for masters.
+pub fn colors(speaker: Speaker) -> Colors {
+    // Book ch. 6 (match): every kind of speaker must be handled, so a new
+    // one cannot be forgotten here.
+    match speaker {
+        Speaker::You => Colors {
+            fill: Rgba::hex(0xffe08a),
+            line: INK,
+        },
+        Speaker::Player => Colors {
+            fill: Rgba::WHITE,
+            line: INK,
+        },
+        Speaker::Master => Colors {
+            fill: Rgba::hex(0xfff6e0),
+            line: Rgba::hex(0xb8860b),
+        },
+    }
+}
+
+/// How long a bubble stays, in milliseconds: 6 s plus 0.04 s per
+/// character, at most 10 s.
+pub fn lifetime_ms(text: &str) -> f64 {
+    let chars = text.chars().count() as f64;
+    (6000.0 + 40.0 * chars).min(10_000.0)
+}
+
+/// `text` in lines at most `max_w` pixels wide (as `measure` says), at
+/// most `MAX_LINES` of them, the last one ending in "…" when text is left
+/// over. Words are kept whole; a word wider than a line is broken between
+/// characters.
+// Book ch. 13 (closures): `measure` is the canvas in the game and a
+// character count in the tests.
+pub fn wrap(text: &str, max_w: i32, mut measure: impl FnMut(&str) -> i32) -> Vec<String> {
+    let mut fits = |s: &str| measure(s) <= max_w;
+    let mut lines: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    for word in text.split_whitespace() {
+        let joined = if cur.is_empty() {
+            word.to_string()
+        } else {
+            format!("{cur} {word}")
+        };
+        if fits(&joined) {
+            cur = joined;
+            continue;
+        }
+        if !cur.is_empty() {
+            lines.push(std::mem::take(&mut cur));
+        }
+        cur = word.to_string();
+        // A word too long for one line: cut it at the last character that
+        // still fits, as many times as needed.
+        while !fits(&cur) {
+            // Book ch. 8 (strings): the cut must fall between characters,
+            // so it uses `char_indices`, never a raw byte count.
+            let mut cut = cur.len();
+            for (at, _) in cur.char_indices().rev() {
+                if at > 0 && fits(&cur[..at]) {
+                    cut = at;
+                    break;
+                }
+                cut = at;
+            }
+            if cut == 0 {
+                // Not even one character fits: keep one anyway.
+                cut = cur.chars().next().map_or(cur.len(), char::len_utf8);
+            }
+            let rest = cur.split_off(cut);
+            lines.push(std::mem::replace(&mut cur, rest));
+        }
+    }
+    if !cur.is_empty() {
+        lines.push(cur);
+    }
+    if lines.len() > MAX_LINES {
+        lines.truncate(MAX_LINES);
+        if let Some(last) = lines.last_mut() {
+            while !last.is_empty() && !fits(&format!("{last}…")) {
+                last.pop();
+            }
+            let kept = last.trim_end().len();
+            last.truncate(kept);
+            last.push('…');
+        }
+    }
+    lines
+}
+
+/// A bubble's size for its widest line, `text_w` pixels: the padding
+/// around the text, and one `LINE_H` per line.
+pub fn size(text_w: i32, lines: usize) -> (i32, i32) {
+    let lines = lines.clamp(1, MAX_LINES) as i32;
+    (text_w + 2 * PAD_X, lines * LINE_H + 2 * PAD_Y - 1)
+}
+
+/// One bubble to place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Ask {
+    /// Its speaker's head, as an index into `Scene::heads`; that head is
+    /// no obstacle for this bubble.
+    pub head: usize,
+    /// Its speaker's name pill, an index into `Scene::pills`, if it has
+    /// its own.
+    pub pill: Option<usize>,
+    /// Where the tail points: the middle of the pill, and the pill's top.
+    pub anchor_x: i32,
+    pub base: i32,
+    /// Where the speaker stands on screen, for the front-first order.
+    pub ground: i32,
+    pub w: i32,
+    pub h: i32,
+}
+
+/// What is already on the screen, and the screen's size.
+#[derive(Debug, Clone, Copy)]
+pub struct Scene<'a> {
+    pub pills: &'a [Rect],
+    pub heads: &'a [Rect],
+    /// The HUD panels, already grown by `HUD_MARGIN`.
+    pub hud: &'a [Rect],
+    pub view_w: i32,
+    pub view_h: i32,
+    /// Whether the chat list is open: a bubble with no clean spot is then
+    /// skipped.
+    pub chat_open: bool,
+}
+
+/// One bubble as placed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Placed {
+    /// The `Ask` it answers, as an index into the list given to `layout`.
+    pub ask: usize,
+    pub rect: Rect,
+    /// The tail, or the tail and the stem of a raised bubble: from the
+    /// bubble's bottom down to the tip, 1 pixel above the pill.
+    pub tail: Rect,
+    /// How far it rose above its natural spot (0: none, no stem).
+    pub lift: i32,
+}
+
+/// The tail's box under a bubble at `rect`, pointing at `ask`.
+fn tail_of(ask: &Ask, rect: Rect) -> Rect {
+    let top = rect.y + rect.h;
+    Rect {
+        x: ask.anchor_x - TAIL_HALF,
+        y: top,
+        w: 2 * TAIL_HALF + 1,
+        h: (ask.base - TIP_GAP - top).max(TAIL),
+    }
+}
+
+/// Every rectangle bubble `i` must stay off: the other pills and heads,
+/// the HUD panels, and the bubbles and tails placed so far.
+// Book ch. 13 (iterators): `chain` joins the lists lazily, without
+// copying them into a new vector; `filter` leaves out the speaker's own
+// pill and head.
+fn obstacles<'a>(
+    ask: &'a Ask,
+    scene: &'a Scene<'a>,
+    placed: &'a [Placed],
+) -> impl Iterator<Item = &'a Rect> + 'a {
+    let pills = scene
+        .pills
+        .iter()
+        .enumerate()
+        .filter(move |&(k, _)| Some(k) != ask.pill)
+        .map(|(_, r)| r);
+    let heads = scene
+        .heads
+        .iter()
+        .enumerate()
+        .filter(move |&(k, _)| k != ask.head)
+        .map(|(_, r)| r);
+    let bubbles = placed.iter().flat_map(|p| [&p.rect, &p.tail]);
+    pills.chain(heads).chain(scene.hud.iter()).chain(bubbles)
+}
+
+/// Places the bubbles of `asks`, front first. A bubble with no clean spot
+/// is left out while the chat is open; otherwise it goes to its natural
+/// spot even if that covers something (`check` counts it).
+pub fn layout(asks: &[Ask], scene: &Scene<'_>) -> Vec<Placed> {
+    // Front first: the lowest ground point on screen, then left to right.
+    let mut order: Vec<usize> = (0..asks.len()).collect();
+    order.sort_by(|&a, &b| {
+        asks[b]
+            .ground
+            .cmp(&asks[a].ground)
+            .then(asks[a].anchor_x.cmp(&asks[b].anchor_x))
+    });
+    let mut placed: Vec<Placed> = Vec::with_capacity(asks.len());
+    for i in order {
+        let ask = &asks[i];
+        let spot = find_spot(ask, scene, &placed).or_else(|| {
+            (!scene.chat_open).then(|| {
+                let rect = natural(ask, scene.view_w);
+                (rect, tail_of(ask, rect), 0)
+            })
+        });
+        if let Some((rect, tail, lift)) = spot {
+            placed.push(Placed {
+                ask: i,
+                rect,
+                tail,
+                lift,
+            });
+        }
+    }
+    placed
+}
+
+/// The natural spot: centred over the pill, its tail just above it, kept
+/// inside the screen.
+fn natural(ask: &Ask, view_w: i32) -> Rect {
+    Rect {
+        x: (ask.anchor_x - ask.w / 2).clamp(EDGE, (view_w - EDGE - ask.w).max(EDGE)),
+        y: (ask.base - TIP_GAP - TAIL - ask.h).max(EDGE),
+        w: ask.w,
+        h: ask.h,
+    }
+}
+
+/// The first clean spot for `ask`: at each height from the natural one up,
+/// centred first, then sliding left and right in turn.
+fn find_spot(ask: &Ask, scene: &Scene<'_>, placed: &[Placed]) -> Option<(Rect, Rect, i32)> {
+    let clear = |r: &Rect| !obstacles(ask, scene, placed).any(|o| o.intersects(r));
+    for lift in (0..=MAX_LIFT).step_by(LIFT_STEP as usize) {
+        let y = ask.base - TIP_GAP - TAIL - ask.h - lift;
+        if y < EDGE {
+            break;
+        }
+        // Below the screen's bottom (a speaker at the very edge): higher.
+        if y + ask.h > scene.view_h - EDGE {
+            continue;
+        }
+        for k in 0..=SLIDES {
+            // 0, -14, +14, -28, +28, ...
+            let side = if k % 2 == 1 { 1 } else { -1 };
+            let dx = side * (k + 1) / 2 * SLIDE;
+            if dx.abs() > ask.w / 2 - EDGE {
+                continue;
+            }
+            let x = (ask.anchor_x - ask.w / 2 + dx)
+                .clamp(EDGE, (scene.view_w - EDGE - ask.w).max(EDGE));
+            // The tail must leave from the bubble's bottom edge.
+            if ask.anchor_x < x + TAIL_INSET || ask.anchor_x > x + ask.w - TAIL_INSET {
+                continue;
+            }
+            let rect = Rect {
+                x,
+                y,
+                w: ask.w,
+                h: ask.h,
+            };
+            let tail = tail_of(ask, rect);
+            if clear(&rect) && clear(&tail) {
+                return Some((rect, tail, lift));
+            }
+        }
+    }
+    None
+}
+
+/// The reference's console check (`chat-ui.html`, `bubbles-check`).
+/// Only the tests and the debug log use it, so a release build leaves it
+/// out (`cfg`, as for `debug.rs`).
+#[cfg(any(test, debug_assertions))]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Check {
+    /// Bubbles shown.
+    pub n: usize,
+    /// Bubbles or tails over another bubble, a pill or a head.
+    pub overlaps: usize,
+    /// Bubbles risen with a stem.
+    pub lifted: usize,
+    /// Bubbles left out for want of room (chat open).
+    pub dropped: usize,
+    /// Bubbles under a HUD panel.
+    pub under_hud: usize,
+    /// Bubbles cut by the screen's edge.
+    pub cut: usize,
+}
+
+/// Checks the bubbles of `layout`: none covers another bubble, a pill, a
+/// head or a HUD panel, and none leaves the screen.
+#[cfg(any(test, debug_assertions))]
+pub fn check(asks: &[Ask], placed: &[Placed], scene: &Scene<'_>) -> Check {
+    let mut c = Check {
+        n: placed.len(),
+        dropped: asks.len() - placed.len(),
+        lifted: placed.iter().filter(|p| p.lift > 0).count(),
+        ..Check::default()
+    };
+    for (k, b) in placed.iter().enumerate() {
+        let ask = &asks[b.ask];
+        let hits = |r: &Rect| b.rect.intersects(r) || b.tail.intersects(r);
+        c.overlaps += placed[k + 1..]
+            .iter()
+            .filter(|o| hits(&o.rect) || o.tail.intersects(&b.rect))
+            .count();
+        c.overlaps += scene
+            .pills
+            .iter()
+            .enumerate()
+            .filter(|&(j, r)| Some(j) != ask.pill && hits(r))
+            .count();
+        c.overlaps += scene
+            .heads
+            .iter()
+            .enumerate()
+            .filter(|&(j, r)| j != ask.head && hits(r))
+            .count();
+        if scene.hud.iter().any(|r| b.rect.intersects(r)) {
+            c.under_hud += 1;
+        }
+        let r = b.rect;
+        if r.x < 0 || r.y < 0 || r.x + r.w > scene.view_w || r.y + r.h > scene.view_h {
+            c.cut += 1;
+        }
+    }
+    c
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// About 7 pixels a character, like 12 px system-ui.
+    fn chars(s: &str) -> i32 {
+        7 * s.chars().count() as i32
+    }
+
+    const PILL_H: i32 = 18;
+    const HEAD: (i32, i32) = (24, 26);
+
+    /// A speaker whose head's middle is at `x` and whose hair starts at
+    /// `head_top`, with a pill `pill_w` wide right above it; and a bubble
+    /// `w` × `h` for it.
+    struct Who {
+        x: i32,
+        head_top: i32,
+        w: i32,
+        h: i32,
+    }
+
+    fn who(x: i32, head_top: i32) -> Who {
+        Who {
+            x,
+            head_top,
+            w: 90,
+            h: 22,
+        }
+    }
+
+    /// The pills, heads and asks of `people`, each with its own pill.
+    fn scene_of(people: &[Who]) -> (Vec<Rect>, Vec<Rect>, Vec<Ask>) {
+        let heads: Vec<Rect> = people
+            .iter()
+            .map(|p| Rect {
+                x: p.x - HEAD.0 / 2,
+                y: p.head_top,
+                w: HEAD.0,
+                h: HEAD.1,
+            })
+            .collect();
+        let pills: Vec<Rect> = people
+            .iter()
+            .map(|p| Rect {
+                x: p.x - 20,
+                y: p.head_top - 6 - PILL_H,
+                w: 40,
+                h: PILL_H,
+            })
+            .collect();
+        let asks = people
+            .iter()
+            .enumerate()
+            .map(|(i, p)| Ask {
+                head: i,
+                pill: Some(i),
+                anchor_x: p.x,
+                base: pills[i].y,
+                ground: p.head_top + 60,
+                w: p.w,
+                h: p.h,
+            })
+            .collect();
+        (pills, heads, asks)
+    }
+
+    fn scene<'a>(
+        pills: &'a [Rect],
+        heads: &'a [Rect],
+        hud: &'a [Rect],
+        chat_open: bool,
+    ) -> Scene<'a> {
+        Scene {
+            pills,
+            heads,
+            hud,
+            view_w: 1000,
+            view_h: 800,
+            chat_open,
+        }
+    }
+
+    fn clean(c: Check) {
+        assert_eq!((c.overlaps, c.under_hud, c.cut), (0, 0, 0), "{c:?}");
+    }
+
+    #[test]
+    fn bubble_fill_by_speaker() {
+        assert_eq!(colors(Speaker::You).fill, Rgba::hex(0xffe08a));
+        assert_eq!(colors(Speaker::Player).fill, Rgba::hex(0xffffff));
+        assert_eq!(colors(Speaker::Master).fill, Rgba::hex(0xfff6e0));
+        // Players have the dark outline, masters a gold one.
+        assert_eq!(colors(Speaker::You).line, INK);
+        assert_eq!(colors(Speaker::Player).line, INK);
+        assert_eq!(colors(Speaker::Master).line, Rgba::hex(0xb8860b));
+    }
+
+    #[test]
+    fn bubble_lifetime_formula() {
+        assert_eq!(lifetime_ms(""), 6000.0);
+        assert_eq!(lifetime_ms("oi!"), 6120.0);
+        // 50 characters: 6 s + 2 s.
+        assert_eq!(lifetime_ms(&"a".repeat(50)), 8000.0);
+        // Characters, not bytes: "ção" is 3.
+        assert_eq!(lifetime_ms("ção"), 6120.0);
+        // Capped at 10 s from 100 characters on.
+        assert_eq!(lifetime_ms(&"a".repeat(100)), 10_000.0);
+        assert_eq!(lifetime_ms(&"a".repeat(200)), 10_000.0);
+    }
+
+    #[test]
+    fn wraps_to_three_lines_with_ellipsis() {
+        let max = MAX_W - 2 * PAD_X; // 148 px, 21 characters
+        // Short: one line.
+        assert_eq!(wrap("oi!", max, chars), vec!["oi!"]);
+        // Words stay whole across lines.
+        let two = wrap("fiz ontem! o mestre do borrow pega pesado", max, chars);
+        assert_eq!(two, vec!["fiz ontem! o mestre", "do borrow pega pesado"]);
+        // Too long: three lines, the last ending in "…", all within width.
+        let long = "quem quer revisar ownership comigo antes do duelo de amanhã na arena? \
+                    trago café e paciência para todo mundo";
+        let lines = wrap(long, max, chars);
+        assert_eq!(lines.len(), MAX_LINES);
+        assert!(lines[2].ends_with('…'), "{lines:?}");
+        assert!(lines.iter().all(|l| chars(l) <= max), "{lines:?}");
+        // One long word is broken between characters.
+        let word = wrap(
+            "supercalifragilisticexpialidocious_rust_ownership",
+            max,
+            chars,
+        );
+        assert_eq!(word.len(), 3);
+        assert!(word.iter().all(|l| chars(l) <= max));
+        assert_eq!(word[0], "supercalifragilistice");
+        // Multi-byte characters are never split.
+        let accents = wrap(&"ção ".repeat(30), max, chars);
+        assert_eq!(accents.len(), 3);
+        assert!(accents[2].ends_with('…'));
+        // Emoji with their variation selectors stay readable.
+        assert_eq!(wrap("❤️ ☀️", max, chars), vec!["❤️ ☀️"]);
+    }
+
+    #[test]
+    fn natural_place_when_free() {
+        let (pills, heads, asks) = scene_of(&[who(500, 400)]);
+        let s = scene(&pills, &heads, &[], false);
+        let placed = layout(&asks, &s);
+        assert_eq!(placed.len(), 1);
+        let b = placed[0];
+        assert_eq!(b.lift, 0);
+        // Centred over the pill, the tail's tip 1 pixel above it.
+        assert_eq!(b.rect.x, 500 - 45);
+        assert_eq!(b.rect.y + b.rect.h + TAIL + TIP_GAP, pills[0].y);
+        assert_eq!(b.tail.y + b.tail.h, pills[0].y - TIP_GAP);
+        clean(check(&asks, &placed, &s));
+    }
+
+    #[test]
+    fn slides_sideways_on_overlap() {
+        // A HUD panel over the left half of the natural spot.
+        let (pills, heads, asks) = scene_of(&[who(500, 400)]);
+        let natural = natural(&asks[0], 1000);
+        let hud = [Rect {
+            x: natural.x - 100,
+            y: natural.y - 10,
+            w: 110,
+            h: 40,
+        }];
+        let s = scene(&pills, &heads, &hud, false);
+        let placed = layout(&asks, &s);
+        assert_eq!(placed.len(), 1);
+        let b = placed[0];
+        assert_eq!(b.lift, 0, "same height");
+        assert!(b.rect.x > natural.x, "slid to the right");
+        // The tail still leaves from the bubble's bottom edge, at the pill.
+        assert!(b.rect.x + TAIL_INSET <= 500 && 500 <= b.rect.x + b.rect.w - TAIL_INSET);
+        clean(check(&asks, &placed, &s));
+    }
+
+    #[test]
+    fn rises_with_stem_when_sides_blocked() {
+        // Two panels over the natural row, left and right of the pill's
+        // column, too wide apart to slide past: only rising helps, with
+        // the stem going down between them.
+        let (pills, heads, asks) = scene_of(&[who(500, 400)]);
+        let natural = natural(&asks[0], 1000);
+        let row = |x: i32, w: i32| Rect {
+            x,
+            y: natural.y,
+            w,
+            h: natural.h - 4,
+        };
+        let hud = [row(300, 190), row(510, 190)];
+        let s = scene(&pills, &heads, &hud, false);
+        let placed = layout(&asks, &s);
+        assert_eq!(placed.len(), 1);
+        let b = placed[0];
+        assert!(b.lift > 0, "raised");
+        assert!(b.rect.y + b.rect.h <= hud[0].y, "above the panel");
+        // The stem runs straight from the bubble down to the pill.
+        assert_eq!(b.tail.y, b.rect.y + b.rect.h);
+        assert_eq!(b.tail.y + b.tail.h, pills[0].y - TIP_GAP);
+        assert_eq!(check(&asks, &placed, &s).lifted, 1);
+    }
+
+    /// Pills laid out by the name pills' own layout for speakers at
+    /// `(name, x, head_top, tile)`, their heads, and one ask per speaker
+    /// with its own pill, saying `say(owner)`.
+    fn crowd(
+        spots: &[(&'static str, i32, i32, (i32, i32))],
+        say: impl Fn(usize) -> &'static str,
+    ) -> (Vec<Rect>, Vec<Rect>, Vec<Ask>) {
+        use super::super::names::{self, HEAD_H, HEAD_W, NameTag};
+        let tags: Vec<NameTag<'_>> = spots
+            .iter()
+            .map(|&(text, x, head_top, tile)| NameTag {
+                text,
+                x,
+                head_top,
+                ground: head_top + 58,
+                tile,
+                you: false,
+            })
+            .collect();
+        let laid = names::layout(&tags, 1000, |i, merged| {
+            chars(tags[i].text) + if merged > 0 { 21 } else { 0 }
+        });
+        let pills = laid.iter().map(|p| p.rect).collect();
+        let heads = tags
+            .iter()
+            .map(|t| Rect {
+                x: t.x - HEAD_W / 2,
+                y: t.head_top,
+                w: HEAD_W,
+                h: HEAD_H,
+            })
+            .collect();
+        let asks = laid
+            .iter()
+            .enumerate()
+            .map(|(k, p)| {
+                let (w, h) = size(chars(say(p.owner)), 1);
+                Ask {
+                    head: p.owner,
+                    pill: Some(k),
+                    anchor_x: p.rect.x + p.rect.w / 2,
+                    base: p.rect.y,
+                    ground: tags[p.owner].ground,
+                    w,
+                    h,
+                }
+            })
+            .collect();
+        (pills, heads, asks)
+    }
+
+    #[test]
+    fn never_overlaps_pill_head_or_hud() {
+        let hud = [Rect {
+            x: 0,
+            y: 0,
+            w: 220,
+            h: 60,
+        }];
+        let texts = [
+            "oi!",
+            "eba",
+            "fiz ontem",
+            "❤️ ☀️",
+            "tô indo",
+            "sim",
+            "alguém?",
+            "bora estudar?",
+        ];
+        // A plaza scene: two rows of neighbours and one speaker right
+        // under a HUD panel. Everyone gets a clean bubble, chat open or
+        // not, some slid or raised.
+        let spaced = [
+            ("Ana", 300, 400, (18, 22)),
+            ("Bia", 400, 410, (19, 22)),
+            ("Caio", 500, 400, (20, 22)),
+            ("Duda", 600, 412, (21, 22)),
+            ("Enzo", 350, 345, (18, 20)),
+            ("Fê", 450, 352, (19, 20)),
+            ("Gabi", 550, 345, (20, 20)),
+            ("Lia", 90, 110, (5, 5)),
+        ];
+        let (pills, heads, asks) = crowd(&spaced, |i| texts[i]);
+        for chat_open in [false, true] {
+            let s = scene(&pills, &heads, &hud, chat_open);
+            let placed = layout(&asks, &s);
+            let c = check(&asks, &placed, &s);
+            clean(c);
+            assert_eq!(c.n, asks.len(), "room for everyone: {c:?}");
+            // Every bubble's tail points at its own pill.
+            for b in &placed {
+                let pill = pills[asks[b.ask].pill.unwrap()];
+                assert_eq!(b.tail.y + b.tail.h, pill.y - TIP_GAP);
+            }
+        }
+        // A tight crowd around one tile, all talking, with the chat open:
+        // the bubbles without a clean spot are left out, and none of the
+        // others covers anything.
+        let tight = [
+            ("Ana", 420, 400, (20, 20)),
+            ("Bia", 470, 410, (21, 20)),
+            ("Caio", 520, 400, (22, 20)),
+            ("Duda", 575, 412, (23, 20)),
+            ("Enzo", 450, 352, (20, 18)),
+            ("Fê", 545, 352, (22, 18)),
+            ("Gabi", 498, 380, (21, 19)),
+            ("Hugo", 498, 380, (21, 19)),
+        ];
+        let (pills, heads, asks) = crowd(&tight, |i| texts[i]);
+        let s = scene(&pills, &heads, &hud, true);
+        let placed = layout(&asks, &s);
+        let c = check(&asks, &placed, &s);
+        clean(c);
+        assert!(c.n >= 3, "the front ones still talk: {c:?}");
+        assert_eq!(c.n + c.dropped, asks.len());
+    }
+
+    #[test]
+    fn skipped_when_no_room_and_chat_open() {
+        // A speaker right under a panel that fills the top of the screen.
+        let (pills, heads, asks) = scene_of(&[who(500, 120)]);
+        let hud = [Rect {
+            x: 0,
+            y: 0,
+            w: 1000,
+            h: 80,
+        }];
+        // Chat open: the bubble is left out, its line is in the list.
+        let s = scene(&pills, &heads, &hud, true);
+        let placed = layout(&asks, &s);
+        assert!(placed.is_empty());
+        let c = check(&asks, &placed, &s);
+        assert_eq!((c.n, c.dropped), (0, 1));
+        // Chat closed: it shows at its natural spot anyway.
+        let s = scene(&pills, &heads, &hud, false);
+        let placed = layout(&asks, &s);
+        assert_eq!(placed.len(), 1);
+        assert_eq!(placed[0].rect, natural(&asks[0], 1000));
+    }
+
+    #[test]
+    fn size_adds_padding_and_lines() {
+        assert_eq!(size(20, 1), (32, 22));
+        assert_eq!(size(148, 3), (MAX_W, 52));
+    }
+}

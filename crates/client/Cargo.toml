@@ -33,6 +33,9 @@ web-sys = { version = "0.3", features = [
   # The scene cache logs each rebuild in debug builds (src/scene.rs).
   "console",
   "Document",
+  # The HUD panels' boxes, which speech bubbles stay clear of
+  # (src/scene.rs).
+  "DomRect",
   "Element",
   "Event",
   "EventTarget",

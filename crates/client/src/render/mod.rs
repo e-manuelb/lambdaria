@@ -10,6 +10,10 @@
 //! - `sprite`: the isometric characters, drawn by code.
 //! - `names`: where the players' name pills go, so none covers another
 //!   or a head.
+//! - `bubble_layout`: where the speech bubbles go over the name pills, and
+//!   their colours, wrapping and lifetime, in screen rectangles only.
+//! - `bubbles`: the browser side of the bubbles: each message's bubble
+//!   drawn once into an offscreen canvas, then placed every frame.
 //! - `depth`: footprints, the `Drawable` trait, culling and the back-to-front
 //!   order.
 //! - `camera`: which part of the world is on screen, on whole pixels.
@@ -19,11 +23,13 @@
 //! - `cache`: the browser side: the floor, the objects and the sprites drawn
 //!   once into offscreen canvases.
 //!
-//! Every module but `cache` is free of browser APIs, so its tests run on
+//! Every module but `cache` and `bubbles` is free of browser APIs, so its tests run on
 //! the host with `cargo test`.
 
 // Book ch. 7 (modules): `render/mod.rs` is the `render` module; each line
 // below loads a file from `render/`. `pub` lets `scene.rs` use them.
+pub mod bubble_layout;
+pub mod bubbles;
 pub mod cache;
 pub mod camera;
 pub mod color;

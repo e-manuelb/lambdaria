@@ -8,6 +8,11 @@
 //!   pairs on one tile and on neighbouring tiles (the names), seated ones on
 //!   the benches, two walking up and down, one waving and one dancing. The
 //!   server knows nothing of them; they are for looking, not for playing.
+//! - `?bubbles`: `?demo`, and six of its guests and you say a line every
+//!   10.5 s, so the plaza shows 5+ speech bubbles at once for
+//!   screenshots: short, two lines, three lines cut with "…", one long
+//!   word, emoji ("❤️ ☀️") and your own. Client-side only, like the
+//!   guests.
 //! - `?doorDelay=<ms>`: the door request goes out this long after the fade
 //!   starts, so the "Entering…" panel of a slow server can be seen.
 //! - `?tryDoor`: 1.5 s after the plaza's `Welcome`, asks for a door from
@@ -21,7 +26,7 @@
 use lambdaria_shared::map::Map;
 use lambdaria_shared::path::find_path;
 use lambdaria_shared::protocol::{
-    Gesture, Look, MAX_PATH, PlayerId, PlayerView, ServerMsg, TilePos,
+    Gesture, Look, MAX_PATH, MessageId, PlayerId, PlayerView, ServerMsg, TilePos,
 };
 use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement};
 
@@ -60,7 +65,10 @@ impl Debug {
             .unwrap_or(0.0);
         Debug {
             sheet: has("sheet"),
-            demo: has("demo").then(Demo::default),
+            demo: (has("demo") || has("bubbles")).then(|| Demo {
+                talk: has("bubbles"),
+                ..Demo::default()
+            }),
             door_delay_ms,
             try_door: has("tryDoor"),
             try_door_at: None,
@@ -115,7 +123,34 @@ struct Demo {
     dancers: Vec<PlayerId>,
     next_wave_ms: f64,
     next_dance_ms: f64,
+    /// `?bubbles`: whether the guests talk, when they next do, and the
+    /// guests by name.
+    talk: bool,
+    next_talk_ms: f64,
+    guests: Vec<(&'static str, PlayerId)>,
+    /// The id of the next line, far above the server's.
+    next_msg: i64,
 }
+
+/// What the talkers of `?bubbles` say; `None` is you. Player chat is
+/// player data, not interface text, so it needs no translation keys.
+const TALK: [(Option<&str>, &str); 7] = [
+    (Some("Caio"), "oi, gente!"),
+    (Some("Luna"), "fiz ontem! o mestre do borrow pega pesado"),
+    (Some("Duda"), "❤️ ☀️"),
+    (
+        Some("Nara"),
+        "quem topa um duelo depois da aula de lifetimes? prometo pegar leve com quem está começando agora",
+    ),
+    (
+        Some("Rui"),
+        "supercalifragilisticexpialidocious_rust_ownership",
+    ),
+    (Some("Téo"), "bora!"),
+    (None, "tô indo agora, bora junto?"),
+];
+/// How often the talkers speak again: a little over the longest bubble.
+const TALK_EVERY_MS: f64 = 10_500.0;
 
 /// A look from its parts: hair style and colour, skin, shirt, and which of
 /// cap, glasses and beard.
@@ -169,6 +204,7 @@ impl Demo {
             world.apply(ServerMsg::Joined { player }, now - 1000.0);
             Some(PlayerId(id))
         };
+        let mut guests = Vec::new();
         // Standing guests, each arriving with one step so it faces its way.
         let standing = [
             // (a) two on the same tile.
@@ -217,6 +253,7 @@ impl Demo {
         for (name, l, at, facing) in standing {
             let from = before(at, facing);
             if let Some(pid) = join(world, name, l, from, false) {
+                guests.push((name, pid));
                 world.apply(
                     ServerMsg::Walk {
                         id: pid,
@@ -234,10 +271,13 @@ impl Demo {
             ("Otto", look(3, 0, 7, 6, (false, false, true)), t(16, 17)),
         ];
         for (name, l, at) in seated {
-            join(world, name, l, at, true);
+            if let Some(pid) = join(world, name, l, at, true) {
+                guests.push((name, pid));
+            }
         }
         // A wave and a dance.
         if let Some(pid) = join(world, "Pia", look(1, 1, 3, 2, NONE), t(23, 23), false) {
+            guests.push(("Pia", pid));
             self.wavers.push(pid);
         }
         if let Some(pid) = join(
@@ -247,6 +287,7 @@ impl Demo {
             t(19, 24),
             false,
         ) {
+            guests.push(("Rui", pid));
             self.dancers.push(pid);
         }
         // Two walkers, one straight and one along a diagonal.
@@ -267,6 +308,7 @@ impl Demo {
                 continue;
             };
             if let Some(pid) = join(world, name, l, a, false) {
+                guests.push((name, pid));
                 self.walkers.push(Walker {
                     id: pid,
                     there,
@@ -276,12 +318,39 @@ impl Demo {
                 });
             }
         }
+        self.guests = guests;
         self.next_wave_ms = now;
         self.next_dance_ms = now;
+        self.next_talk_ms = now + 300.0;
+        self.next_msg = 1 << 40;
         self.tick(world, now);
     }
 
     fn tick(&mut self, world: &mut World, now: f64) {
+        if self.talk && now >= self.next_talk_ms {
+            self.next_talk_ms = now + TALK_EVERY_MS;
+            for (who, text) in TALK {
+                let id = match who {
+                    Some(name) => self
+                        .guests
+                        .iter()
+                        .find(|(n, _)| *n == name)
+                        .map(|&(_, id)| id),
+                    None => world.you(),
+                };
+                let Some(id) = id else {
+                    continue;
+                };
+                self.next_msg += 1;
+                let said = ServerMsg::Said {
+                    id,
+                    msg: MessageId(self.next_msg),
+                    text: text.to_string(),
+                    at: 0,
+                };
+                world.apply(said, now);
+            }
+        }
         for w in &mut self.walkers {
             if now < w.next_ms {
                 continue;
