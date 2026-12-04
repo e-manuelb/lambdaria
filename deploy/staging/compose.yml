@@ -16,6 +16,11 @@ services:
     environment:
       LAMBDARIA_BIND: 0.0.0.0:8080
       RUST_LOG: info
+      # The page the staging client is served from (not a secret). The
+      # server refuses POSTs and WebSocket upgrades from any other origin,
+      # and allows CORS with credentials only for this one (ADR 023).
+      # LAMBDARIA_LOGIN_ALLOWLIST is not set: nobody signs in, guests play.
+      LAMBDARIA_CLIENT_ORIGIN: https://staging.lambdaria.dev
     # DATABASE_URL, pointing at the db service on the compose network.
     env_file: db.env
     # The server runs its migrations before it listens, so it starts only

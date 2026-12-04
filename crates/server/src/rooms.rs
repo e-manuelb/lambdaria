@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use lambdaria_shared::map::{maps, plaza};
-use lambdaria_shared::protocol::{Lang, PlayerId, RoomKind, RoomName, ServerMsg};
+use lambdaria_shared::protocol::{Lang, Look, PlayerId, RoomKind, RoomName, ServerMsg};
 use tokio::sync::{mpsc, oneshot};
 
 use crate::room::{self, Command, Exit};
@@ -96,6 +96,12 @@ impl Rooms {
     // Book ch. 16 (Arc): `self: &Arc<Self>` lets the membership keep its
     // own handle on the directory, to leave when it is dropped.
     pub fn join(self: &Arc<Self>, lang: Lang) -> Membership {
+        self.join_as(lang, guest::name(), guest::look())
+    }
+
+    /// Like [`Rooms::join`], with a chosen name and look: a signed-in
+    /// account's (ADR 023) instead of a random guest's.
+    pub fn join_as(self: &Arc<Self>, lang: Lang, name: String, look: Look) -> Membership {
         let id = PlayerId(self.next_id.fetch_add(1, Ordering::Relaxed));
         // Book ch. 16 (channels): a bounded channel per guest, from the room
         // to the connection. The room holds the sender, the connection the
@@ -147,8 +153,8 @@ impl Rooms {
         // directory holds one, so this send can't fail.
         let _ = plaza_room.inbox.send(Command::Join {
             id,
-            name: guest::name(),
-            look: guest::look(),
+            name,
+            look,
             at: None,
             outbox: outbox_tx,
         });

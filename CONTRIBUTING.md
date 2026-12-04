@@ -30,8 +30,10 @@ and all of them must pass. From the repository root:
 ```sh
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
+cargo clippy -p lambdaria-server --all-targets --features dev-login -- -D warnings
 cargo clippy -p lambdaria-client --target wasm32-unknown-unknown -- -D warnings
 cargo test --workspace
+cargo test -p lambdaria-server --features dev-login
 ```
 
 ### Database tests
@@ -55,6 +57,35 @@ is taken (another PostgreSQL on your machine), set
 `LAMBDARIA_DEV_DB_PORT=55432` for the `docker compose` command and use that
 port in `DATABASE_URL`. `docker compose -f deploy/dev/compose.yml down -v`
 stops it and deletes its data.
+
+### Client origin and the dev login
+
+The server refuses `POST` requests and WebSocket upgrades whose `Origin`
+header is not `LAMBDARIA_CLIENT_ORIGIN` (ADR 023). When it is unset, every
+browser origin is refused (requests without an `Origin`, such as `curl` or
+the tests, still go through), and the server says so in one log line at
+startup. For the local client served by `trunk serve`:
+
+```sh
+export LAMBDARIA_CLIENT_ORIGIN=http://127.0.0.1:8081
+```
+
+To test accounts without GitHub, build the server with the `dev-login`
+feature. It adds `GET /auth/dev?login=<name>`, which signs in a fake user
+(a negative id, so never a real GitHub account) and redirects to the
+client origin. The release image and CI's main test run are built without
+it; there `/auth/dev` is 404. Fake users still need the allowlist, which is
+GitHub numeric ids separated by commas, or `*`; unset means nobody:
+
+```sh
+export DATABASE_URL=postgres://lambdaria:lambdaria-dev@127.0.0.1:5432/lambdaria
+export LAMBDARIA_LOGIN_ALLOWLIST='*'
+cargo run -p lambdaria-server --features dev-login
+# then, in the browser: http://127.0.0.1:8080/auth/dev?login=alice
+```
+
+The session cookie is `Secure`; browsers accept it over plain HTTP on
+`127.0.0.1` and `localhost` only.
 
 New migrations go in `crates/server/migrations/` as
 `NNNN_description.sql` and are only ever added, never edited

@@ -8,14 +8,17 @@ use std::time::Instant;
 
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade, close_code};
 use axum::extract::{Query, State};
+use axum::http::HeaderMap;
 use axum::response::Response;
 use lambdaria_shared::crate_version;
 use lambdaria_shared::protocol::{
-    ClientMsg, DecodeError, ErrorCode, Lang, MAX_FRAME_BYTES, PROTOCOL_VERSION, ServerMsg, decode,
-    encode,
+    ClientMsg, DecodeError, ErrorCode, Lang, Look, MAX_FRAME_BYTES, PROTOCOL_VERSION, ServerMsg,
+    decode, encode,
 };
 use serde::Deserialize;
 
+use crate::AppState;
+use crate::auth::{self, AuthError};
 use crate::limit::{RateLimit, Verdict};
 use crate::room::Command;
 use crate::rooms::{Membership, Rooms};
@@ -46,29 +49,60 @@ impl WsQuery {
     }
 }
 
-/// `GET /ws`: switches the HTTP connection to the WebSocket protocol.
-// Book ch. 16 (Arc): axum hands every request a clone of the `Arc`, so all
+/// Who joins the plaza: a signed-in account with a finished profile plays
+/// with its own name, look and language; anyone else is a guest.
+#[derive(Debug)]
+enum Player {
+    Guest {
+        lang: Lang,
+    },
+    Account {
+        name: String,
+        look: Look,
+        lang: Lang,
+    },
+}
+
+/// `GET /ws`: switches the HTTP connection to the WebSocket protocol. The
+/// `Origin` check has already run (`auth::routes::check_origin`).
+// Book ch. 16 (Arc): axum hands every request a clone of the state, so all
 // connections share the one plaza directory.
 pub async fn upgrade(
-    State(rooms): State<Arc<Rooms>>,
+    State(state): State<AppState>,
     Query(query): Query<WsQuery>,
+    headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> Response {
-    let lang = query.lang();
+    // The session cookie, read before the upgrade: once the connection is
+    // a WebSocket there are no more HTTP headers.
+    let player = match auth::signed_in(state.pool.as_ref(), &headers).await {
+        Ok(account) => match account.player() {
+            Some((name, look, lang)) => Player::Account { name, look, lang },
+            // Signed in, but the first-login profile is not done yet.
+            None => Player::Guest { lang: query.lang() },
+        },
+        Err(AuthError::NotSignedIn) => Player::Guest { lang: query.lang() },
+        // A database error must not lock anyone out: join as a guest.
+        Err(error) => {
+            tracing::error!("session lookup failed, joining as a guest: {error}");
+            Player::Guest { lang: query.lang() }
+        }
+    };
+    let rooms = state.rooms;
     // Frames or messages over the limit are rejected by the WebSocket layer
     // before they are buffered, so a client cannot make us hold a huge frame.
     ws.max_message_size(MAX_FRAME_BYTES)
         .max_frame_size(MAX_FRAME_BYTES)
         // Book ch. 13 (closures): `on_upgrade` takes a closure that runs once
         // the handshake is done; it receives the socket and returns a future.
-        // `move` hands it `rooms` and `lang`, as it runs after we return.
+        // `move` hands it `rooms` and `player`, as it runs after we return.
         // Book ch. 16 (concurrency): axum runs each connection as its own
         // Tokio task, so clients are served at the same time and one slow
         // client never blocks the others. `async move` gives the task
         // ownership of `socket`, which is what lets it outlive this function.
         .on_upgrade(move |socket| async move {
             tracing::info!("client connected");
-            handle(socket, rooms, lang).await;
+            handle(socket, rooms, player).await;
             tracing::info!("client disconnected");
         })
 }
@@ -99,7 +133,7 @@ enum Request {
 }
 
 /// Runs one client session until it disconnects or must be closed.
-async fn handle(mut socket: WebSocket, rooms: Arc<Rooms>, lang: Lang) {
+async fn handle(mut socket: WebSocket, rooms: Arc<Rooms>, player: Player) {
     let hello = ServerMsg::Hello {
         protocol: PROTOCOL_VERSION,
         server_version: crate_version().to_string(),
@@ -113,9 +147,13 @@ async fn handle(mut socket: WebSocket, rooms: Arc<Rooms>, lang: Lang) {
     }
 
     let settings = rooms.settings().clone();
+    let member = match player {
+        Player::Guest { lang } => rooms.join(lang),
+        Player::Account { name, look, lang } => rooms.join_as(lang, name, look),
+    };
     let mut session = Session {
         socket,
-        member: rooms.join(lang),
+        member,
         limit: RateLimit::new(
             settings.moves_per_second,
             settings.over_limit_close_after,

@@ -1,6 +1,7 @@
 //! Server configuration, read from environment variables (never from files
 //! in the repository, so no secret can be committed by accident).
 
+use std::collections::HashSet;
 use std::env::VarError;
 use std::fmt;
 use std::net::SocketAddr;
@@ -18,6 +19,62 @@ pub struct Config {
     /// password, so it is never printed. `None` (unset or empty) runs the
     /// server without a database: guests only, no accounts.
     pub database_url: Option<String>,
+    /// The browser client's origin from `LAMBDARIA_CLIENT_ORIGIN`, such as
+    /// `https://staging.lambdaria.dev`. Browser requests from any other
+    /// origin are refused on `POST` routes and the WebSocket upgrade; with
+    /// `None`, every browser origin is (ADR 023).
+    pub client_origin: Option<String>,
+    /// Who may sign in, from `LAMBDARIA_LOGIN_ALLOWLIST`.
+    pub login_allowlist: Allowlist,
+}
+
+/// Who may sign in: `LAMBDARIA_LOGIN_ALLOWLIST` holds GitHub numeric ids
+/// separated by commas, or `*` for everyone. Unset or empty means nobody,
+/// so a missing setting fails closed. Guests play either way.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Allowlist {
+    #[default]
+    Nobody,
+    Everyone,
+    /// GitHub numeric ids, which stay the same when a login is renamed.
+    Ids(HashSet<i64>),
+}
+
+impl Allowlist {
+    /// Whether the account with this GitHub id may sign in.
+    pub fn allows(&self, github_id: i64) -> bool {
+        match self {
+            Allowlist::Nobody => false,
+            Allowlist::Everyone => true,
+            Allowlist::Ids(ids) => ids.contains(&github_id),
+        }
+    }
+
+    /// Parses the variable's value: `*`, or ids separated by commas (spaces
+    /// around them are allowed). Empty means nobody.
+    fn parse(value: &str) -> Result<Allowlist, ConfigError> {
+        let value = value.trim();
+        if value.is_empty() {
+            return Ok(Allowlist::Nobody);
+        }
+        if value == "*" {
+            return Ok(Allowlist::Everyone);
+        }
+        // Book ch. 9 (collecting Results): `collect` into a `Result` stops at
+        // the first entry that is not a number and returns that error.
+        let ids = value
+            .split(',')
+            .map(|entry| {
+                let entry = entry.trim();
+                entry
+                    .parse::<i64>()
+                    .map_err(|_| ConfigError::InvalidAllowlist {
+                        entry: entry.to_string(),
+                    })
+            })
+            .collect::<Result<HashSet<i64>, ConfigError>>()?;
+        Ok(Allowlist::Ids(ids))
+    }
 }
 
 // Book ch. 10 (traits): implementing `Debug` ourselves instead of deriving
@@ -29,6 +86,8 @@ impl fmt::Debug for Config {
         f.debug_struct("Config")
             .field("bind", &self.bind)
             .field("database_url", &database_url)
+            .field("client_origin", &self.client_origin)
+            .field("login_allowlist", &self.login_allowlist)
             .finish()
     }
 }
@@ -41,6 +100,12 @@ pub enum ConfigError {
     /// `DATABASE_URL` is set but is not valid Unicode. The value is not
     /// kept: it may hold a password.
     InvalidDatabaseUrl,
+    /// `LAMBDARIA_CLIENT_ORIGIN` is not `http(s)://host[:port]`.
+    InvalidClientOrigin { value: String },
+    /// An entry of `LAMBDARIA_LOGIN_ALLOWLIST` is not a GitHub numeric id.
+    InvalidAllowlist { entry: String },
+    /// A text setting is not valid Unicode.
+    NotUnicode { name: &'static str },
 }
 
 // Book ch. 10 (traits): `Display` is the message people read; together with
@@ -52,6 +117,15 @@ impl fmt::Display for ConfigError {
                 write!(f, "LAMBDARIA_BIND={value:?} is not an ip:port address")
             }
             ConfigError::InvalidDatabaseUrl => write!(f, "DATABASE_URL is not valid Unicode"),
+            ConfigError::InvalidClientOrigin { value } => write!(
+                f,
+                "LAMBDARIA_CLIENT_ORIGIN={value:?} is not an origin such as https://staging.lambdaria.dev"
+            ),
+            ConfigError::InvalidAllowlist { entry } => write!(
+                f,
+                "LAMBDARIA_LOGIN_ALLOWLIST: {entry:?} is not a GitHub numeric id (or use *)"
+            ),
+            ConfigError::NotUnicode { name } => write!(f, "{name} is not valid Unicode"),
         }
     }
 }
@@ -63,6 +137,8 @@ impl Config {
     pub fn from_env() -> Result<Config, ConfigError> {
         let mut config = Self::from_var(std::env::var("LAMBDARIA_BIND"))?;
         config.database_url = database_url_from_var(std::env::var("DATABASE_URL"))?;
+        config.client_origin = client_origin_from(&text_var("LAMBDARIA_CLIENT_ORIGIN")?)?;
+        config.login_allowlist = Allowlist::parse(&text_var("LAMBDARIA_LOGIN_ALLOWLIST")?)?;
         Ok(config)
     }
 
@@ -93,6 +169,8 @@ impl Config {
         Ok(Config {
             bind,
             database_url: None,
+            client_origin: None,
+            login_allowlist: Allowlist::Nobody,
         })
     }
 }
@@ -106,6 +184,39 @@ fn database_url_from_var(var: Result<String, VarError>) -> Result<Option<String>
         Err(VarError::NotPresent) => Ok(None),
         Err(VarError::NotUnicode(_)) => Err(ConfigError::InvalidDatabaseUrl),
     }
+}
+
+/// Reads a variable that holds plain text: unset counts as empty.
+fn text_var(name: &'static str) -> Result<String, ConfigError> {
+    match std::env::var(name) {
+        Ok(value) => Ok(value),
+        Err(VarError::NotPresent) => Ok(String::new()),
+        Err(VarError::NotUnicode(_)) => Err(ConfigError::NotUnicode { name }),
+    }
+}
+
+/// Checks `LAMBDARIA_CLIENT_ORIGIN`: empty means none; otherwise a scheme
+/// and a host, with an optional port and no path, as browsers send it in
+/// the `Origin` header. A trailing `/` is dropped.
+fn client_origin_from(value: &str) -> Result<Option<String>, ConfigError> {
+    let value = value.trim().trim_end_matches('/');
+    if value.is_empty() {
+        return Ok(None);
+    }
+    let invalid = || ConfigError::InvalidClientOrigin {
+        value: value.to_string(),
+    };
+    // Book ch. 6 (let else): take the part after the scheme, or fail.
+    let Some(host) = value
+        .strip_prefix("https://")
+        .or_else(|| value.strip_prefix("http://"))
+    else {
+        return Err(invalid());
+    };
+    if host.is_empty() || host.contains(['/', '?', '#', '@', ' ']) {
+        return Err(invalid());
+    }
+    Ok(Some(value.to_string()))
 }
 
 #[cfg(test)]
@@ -161,6 +272,44 @@ mod tests {
             database_url_from_var(Ok("postgres://db/lambdaria".to_string())),
             Ok(Some("postgres://db/lambdaria".to_string()))
         );
+    }
+
+    #[test]
+    fn allowlist_parses_ids_star_and_unset() {
+        assert_eq!(Allowlist::parse(""), Ok(Allowlist::Nobody));
+        assert_eq!(Allowlist::parse("  "), Ok(Allowlist::Nobody));
+        assert_eq!(Allowlist::parse("*"), Ok(Allowlist::Everyone));
+        let list = Allowlist::parse("583231, 9919").unwrap();
+        assert!(list.allows(583231) && list.allows(9919));
+        assert!(!list.allows(1));
+        assert!(!Allowlist::Nobody.allows(583231));
+        assert_eq!(
+            Allowlist::parse("583231,octocat"),
+            Err(ConfigError::InvalidAllowlist {
+                entry: "octocat".to_string()
+            })
+        );
+    }
+
+    #[test]
+    fn client_origin_is_scheme_and_host_only() {
+        assert_eq!(client_origin_from(""), Ok(None));
+        assert_eq!(
+            client_origin_from("https://staging.lambdaria.dev/"),
+            Ok(Some("https://staging.lambdaria.dev".to_string()))
+        );
+        assert_eq!(
+            client_origin_from("http://127.0.0.1:8081"),
+            Ok(Some("http://127.0.0.1:8081".to_string()))
+        );
+        for bad in [
+            "staging.lambdaria.dev",
+            "https://",
+            "https://a.dev/play",
+            "ftp://a.dev",
+        ] {
+            assert!(client_origin_from(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

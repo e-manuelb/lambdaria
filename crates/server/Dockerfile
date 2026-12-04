@@ -16,6 +16,7 @@ WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
 COPY crates crates
 # Book ch. 14 (release profiles): `--release` builds with optimizations.
+# No `--features`: the image never contains the `dev-login` route (ADR 023).
 # The cache mounts keep downloaded crates and compiled dependencies between
 # local builds; they are not part of the image.
 RUN --mount=type=cache,target=/usr/local/cargo/registry \

@@ -78,6 +78,9 @@ You need [rustup](https://rustup.rs). The toolchain set in
 target, the first time you run `cargo`.
 
 ```sh
+# The page the local client is served from (trunk serve, below). Without it
+# the server refuses the browser's WebSocket (403), so even guests can't play.
+export LAMBDARIA_CLIENT_ORIGIN=http://127.0.0.1:8081
 cargo run -p lambdaria-server   # listens on 0.0.0.0:8080 (all interfaces)
 curl http://127.0.0.1:8080/health
 ```
@@ -114,12 +117,18 @@ With `DATABASE_URL` set, `cargo run -p lambdaria-server` also uses that
 database (it applies the migrations at startup); without it the server runs
 guests only and `/health` reports `"db":"off"`.
 
+To sign in locally without GitHub, build the server with the `dev-login`
+feature (never in the release image) and allow the fake users with
+`LAMBDARIA_LOGIN_ALLOWLIST=*` (unset means nobody signs in); then open
+`http://127.0.0.1:8080/auth/dev?login=alice` in the browser. See
+CONTRIBUTING.md and [ADR 023](docs/adr/023-accounts-sessions-github-login.md).
+
 ## Architecture
 
 | Piece | Path | What it is | Decision |
 |---|---|---|---|
 | Shared | `crates/shared` | Protocol types used by both sides; game rules and path finding are planned | [ADR 001](docs/adr/001-cargo-workspace-three-crates.md), [ADR 002](docs/adr/002-json-envelope-protocol.md) |
-| Server | `crates/server` | Axum and Tokio: `/health` and the WebSocket, PostgreSQL through sqlx; designed to judge every result | [ADR 002](docs/adr/002-json-envelope-protocol.md), [ADR 005](docs/adr/005-oci-arm64-server.md), [ADR 022](docs/adr/022-postgresql-and-migrations.md) |
+| Server | `crates/server` | Axum and Tokio: `/health` and the WebSocket, PostgreSQL through sqlx, sessions; designed to judge every result | [ADR 002](docs/adr/002-json-envelope-protocol.md), [ADR 005](docs/adr/005-oci-arm64-server.md), [ADR 022](docs/adr/022-postgresql-and-migrations.md), [ADR 023](docs/adr/023-accounts-sessions-github-login.md) |
 | Client | `crates/client` | Leptos and a canvas, compiled to WebAssembly with Trunk | [ADR 008](docs/adr/008-web-first-leptos-client.md), [ADR 007](docs/adr/007-static-assets-worker-client.md) |
 | Content | `content/` | Lessons under CC BY-SA 4.0 (files planned); assessment lives in a private repository | [ADR 003](docs/adr/003-content-in-git-imported-to-postgres.md), [ADR 004](docs/adr/004-assessment-in-private-repo.md) |
 | Deploy | `deploy/staging`, `.github/workflows` | Staging on an ARM64 VM behind Cloudflare, client on a static-assets Worker | [ADR 005](docs/adr/005-oci-arm64-server.md), [ADR 006](docs/adr/006-cloudflare-only-ingress.md), [ADR 007](docs/adr/007-static-assets-worker-client.md) |

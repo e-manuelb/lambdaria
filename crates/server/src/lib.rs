@@ -3,6 +3,7 @@
 //! The server is the judge: it decides every result and never trusts what
 //! the client claims.
 
+pub mod auth;
 pub mod config;
 pub mod db;
 mod guest;
@@ -15,12 +16,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
+use axum::extract::State;
+use axum::middleware;
 use axum::routing::get;
 use axum::{Json, response::IntoResponse};
 use lambdaria_shared::crate_version;
 use lambdaria_shared::protocol::PROTOCOL_VERSION;
 use sqlx::PgPool;
 
+use crate::config::Allowlist;
 use crate::rooms::Rooms;
 
 /// Limits and timings of the game server. [`Settings::default`] holds the
@@ -52,6 +56,14 @@ pub struct Settings {
     /// How long one write to a client may take before the connection is
     /// given up.
     pub write_timeout: Duration,
+    /// The browser client's origin (`LAMBDARIA_CLIENT_ORIGIN`). Browser
+    /// requests from any other origin are refused on `POST` routes and the
+    /// WebSocket upgrade; `None` refuses every browser origin (ADR 023).
+    pub client_origin: Option<String>,
+    /// Who may sign in (`LAMBDARIA_LOGIN_ALLOWLIST`); nobody by default.
+    pub login_allowlist: Allowlist,
+    /// How long a session lasts.
+    pub session_ttl: Duration,
 }
 
 impl Default for Settings {
@@ -65,6 +77,9 @@ impl Default for Settings {
             over_limit_close_after: Duration::from_secs(5),
             idle_timeout: Duration::from_secs(120),
             write_timeout: Duration::from_secs(10),
+            client_origin: None,
+            login_allowlist: Allowlist::Nobody,
+            session_ttl: auth::session::SESSION_TTL,
         }
     }
 }
@@ -75,31 +90,67 @@ pub fn app() -> Router {
     app_with(Settings::default(), None)
 }
 
+/// What every handler can reach: the plaza directory, the database pool
+/// (if there is one) and the settings.
+// Book ch. 16 (Arc): cloning the state for each request only copies
+// pointers; the directory and the settings are shared, not copied.
+#[derive(Debug, Clone)]
+pub(crate) struct AppState {
+    pub rooms: Arc<Rooms>,
+    pub pool: Option<PgPool>,
+    pub settings: Arc<Settings>,
+}
+
+impl AppState {
+    pub(crate) fn new(settings: Settings, pool: Option<PgPool>) -> AppState {
+        AppState {
+            rooms: Arc::new(Rooms::new(settings.clone())),
+            pool,
+            settings: Arc::new(settings),
+        }
+    }
+}
+
 /// Builds the router with the given settings and, if there is one, the
 /// database pool. Without a pool the server runs guests only, as in M1.5.
 pub fn app_with(settings: Settings, pool: Option<PgPool>) -> Router {
     if pool.is_none() {
         tracing::info!("no DATABASE_URL: accounts are off, guests only");
     }
+    if settings.client_origin.is_none() {
+        tracing::info!(
+            "no LAMBDARIA_CLIENT_ORIGIN: browser requests from any origin are refused on POST and /ws"
+        );
+    }
     // Book ch. 16 (Arc): every connection needs the same plaza directory.
     // `Arc` lets them share it, and is safe to send between threads,
     // unlike `Rc`.
-    let rooms = Arc::new(Rooms::new(settings));
+    let state = AppState::new(settings, pool);
+    // CORS only on the account routes; the WebSocket and `/health` don't
+    // need it.
+    let account_routes = auth::routes::router().layer(middleware::from_fn_with_state(
+        state.clone(),
+        auth::routes::cors,
+    ));
     Router::new()
-        // Book ch. 13 (closures): `move` gives the closure its own `pool`;
-        // it clones it for each request (a `PgPool` clone is a cheap
-        // handle to the same pool, not a new set of connections).
-        .route("/health", get(move || health(pool.clone())))
+        .route("/health", get(health))
         .route("/ws", get(ws::upgrade))
-        .with_state(rooms)
+        .merge(account_routes)
+        // Runs before every route: refuses POSTs and WebSocket upgrades
+        // from another site's page.
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            auth::routes::check_origin,
+        ))
+        .with_state(state)
 }
 
 /// `GET /health`: liveness check for the deploy, with the versions running
 /// and whether the database answers (`"ok"`, `"off"` or `"error"`).
 // Book ch. 17 (async): handlers are `async fn`s; axum awaits them for each
 // request, and this one awaits the database in turn.
-async fn health(pool: Option<PgPool>) -> impl IntoResponse {
-    let db = db::status(pool.as_ref()).await;
+async fn health(State(state): State<AppState>) -> impl IntoResponse {
+    let db = db::status(state.pool.as_ref()).await;
     // Book ch. 10 (traits): `impl IntoResponse` means "some type that can
     // become an HTTP response", here a JSON body with status 200.
     Json(serde_json::json!({

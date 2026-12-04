@@ -45,7 +45,12 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let listener = tokio::net::TcpListener::bind(config.bind).await?;
     tracing::info!(addr = %listener.local_addr()?, "listening");
 
-    axum::serve(listener, app_with(Settings::default(), pool))
+    let settings = Settings {
+        client_origin: config.client_origin.clone(),
+        login_allowlist: config.login_allowlist.clone(),
+        ..Settings::default()
+    };
+    axum::serve(listener, app_with(settings, pool))
         .with_graceful_shutdown(shutdown_signal())
         .await?;
     tracing::info!("shut down");
