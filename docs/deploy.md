@@ -57,6 +57,9 @@ Names only; the owner sets the values in the repository settings
 | `STAGING_SSH_KNOWN_HOSTS` | server job | the VM's SSH host key line, so the job connects with `StrictHostKeyChecking=yes` |
 | `STAGING_ORIGIN_CERT` | server job | Cloudflare Origin CA certificate for `api-staging.lambdaria.dev` (PEM) |
 | `STAGING_ORIGIN_KEY` | server job | private key of that certificate (PEM) |
+| `STAGING_GITHUB_CLIENT_ID` | server job | client ID of the staging GitHub OAuth app |
+| `STAGING_GITHUB_CLIENT_SECRET` | server job | client secret of that OAuth app |
+| `STAGING_LOGIN_ALLOWLIST` | server job | who may sign in: GitHub numeric ids separated by commas, or `*` for everyone; empty means nobody |
 
 GHCR needs no secret: the image job pushes with its own `GITHUB_TOKEN`
 (`packages: write`). The package `ghcr.io/e-manuelb/lambdaria-server` is
@@ -66,6 +69,28 @@ the VM in to `ghcr.io` with its own short-lived `GITHUB_TOKEN`
 (`packages: read`), pulls, and logs out again, so the deploy would keep
 working if the package were made private, and no credential is left on the
 VM.
+
+### The staging OAuth app
+
+Sign-in on staging uses the GitHub OAuth app "Lambdaria (staging)", with
+Device Flow off and:
+
+- Homepage URL: `https://staging.lambdaria.dev`
+- Authorization callback URL:
+  `https://api-staging.lambdaria.dev/auth/github/callback`
+
+The server does not send a `redirect_uri`, so GitHub always uses that
+callback URL. Its client ID and secret, and the allowlist, are the three
+`STAGING_GITHUB_*` and `STAGING_LOGIN_ALLOWLIST` secrets above. Each deploy
+writes them to `server.env` on the VM, on stdin only, never in the log; a
+value with an unexpected character (a newline, `$`, quotes, or an allowlist
+entry that is not a number) stops the deploy before anything changes, with
+an error that names the secret, not the value.
+
+If the client ID or the secret is missing, the server runs with login
+unavailable: `/me` reports `login_available:false` and guests still play.
+A changed secret takes effect on the next deploy: re-run the latest
+deploy-staging run (Actions › deploy-staging › Re-run all jobs).
 
 ### Creating `STAGING_SSH_KNOWN_HOSTS`
 
@@ -92,9 +117,10 @@ Paste the whole output line as the secret's value.
 
 Update the two secrets and re-run the latest deploy. Each deploy:
 
-1. uploads the certificate, the key, `compose.yml` and the `Caddyfile` to
-   `/opt/lambdaria/.incoming/` (created with `umask 077`, so the directories
-   are mode 700 and the PEM files mode 600);
+1. uploads the certificate, the key, `compose.yml`, the `Caddyfile` and
+   `server.env` to `/opt/lambdaria/.incoming/` (created with `umask 077`,
+   so the directories are mode 700 and the PEM files and `server.env`
+   mode 600);
 2. runs `install.sh`, which creates `db.env` if it is missing (see
    [The database](#the-database)) and asks Caddy to load the new `Caddyfile` with the
    new certificate and key in a throwaway container (`caddy validate`, no
@@ -137,6 +163,7 @@ expose the account name.
 | `caddy/certs/origin.pem`, `caddy/certs/origin-key.pem` | each deploy, from the secrets, after validation (directory mode 700, files mode 600) |
 | `install.sh` | each deploy, from `deploy/staging/` |
 | `.env` | each deploy: `IMAGE_TAG=<commit SHA>` |
+| `server.env` | each deploy, from the secrets `STAGING_GITHUB_CLIENT_ID`, `STAGING_GITHUB_CLIENT_SECRET` and `STAGING_LOGIN_ALLOWLIST` plus the two fixed values below, after validation (mode 600) |
 | `db.env` | `install.sh`, **once**, on the first deploy with the database; never overwritten (mode 600: `POSTGRES_USER`, `POSTGRES_DB`, `POSTGRES_PASSWORD`, `DATABASE_URL`) |
 
 The database data is not a file here but the Docker volume
@@ -173,20 +200,21 @@ PostgreSQL runs next to the server in the same Compose stack (ADR 022).
   by hand. An empty `db.env` stops the deploy at "Validate and install the
   configuration" instead of being replaced.
 - **Don't print it.** `docker compose config` (without `--images`) prints
-  the values from `db.env`; neither the workflow nor `install.sh` runs it.
+  the values from `db.env` (and `server.env`); neither the workflow nor `install.sh` runs it.
 - **Migrations are expand-only within M2:** a migration only adds tables,
   columns or indexes, and a migration file is never edited after merge.
   The previous server image then still runs on the newer schema.
 
 ## Server settings (not secrets)
 
-Set in `deploy/staging/compose.yml`, under the server's `environment:`
+Written to `server.env` by the server job of the workflow on each deploy,
+next to the OAuth secrets; `compose.yml` loads it with `env_file:`
 (ADR 023, ADR 025):
 
 | Variable | Staging value | Effect |
 |---|---|---|
 | `LAMBDARIA_CLIENT_ORIGIN` | `https://staging.lambdaria.dev` | The only origin whose pages may send `POST`s and open the WebSocket (others get 403), and the only one CORS lets read the account routes with the cookie. The client's page is served from there, so its `wss://api-staging.lambdaria.dev/ws` carries that `Origin`. |
-| `LAMBDARIA_LOGIN_ALLOWLIST` | not set | Who may sign in: GitHub numeric ids separated by commas, or `*`. Unset means nobody; guests still play. |
+| `LAMBDARIA_LOGIN_ALLOWLIST` | the secret `STAGING_LOGIN_ALLOWLIST` (empty while unset) | Who may sign in: GitHub numeric ids separated by commas, or `*`. Unset means nobody; guests still play. |
 | `LAMBDARIA_NEW_ACCOUNT_CHAT_WAIT_SECS` | `0` | Seconds a new account waits after its first-login profile before it may chat (ADR 025). Unset: 86 400 (24 h, spec 9). Staging uses 0 so the allowlisted test accounts chat at once. |
 
 The staging image is built without the `dev-login` feature; the deploy

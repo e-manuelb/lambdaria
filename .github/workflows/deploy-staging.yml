@@ -127,12 +127,59 @@ jobs:
           scp -q deploy/staging/compose.yml deploy/staging/Caddyfile staging:/opt/lambdaria/.incoming/
           scp -q deploy/staging/install.sh staging:/opt/lambdaria/install.sh
 
+      # The server's OAuth settings, as server.env, written on stdin only with
+      # umask 077 (mode 600); install.sh moves it into place. A missing secret
+      # gives an empty value: login unavailable, guests still play.
+      #
+      # Perl reads each value straight from the environment, so no value is
+      # ever on a command line, not even in a `bash -x` trace. A trailing
+      # newline (a pasted secret) is dropped; any other character the server
+      # or compose's env_file could misread (a newline, `$`, quotes) stops the
+      # deploy before anything is written. The allowlist pattern accepts what
+      # the server accepts: empty, `*`, or numeric ids separated by commas.
+      - name: Upload the server settings
+        env:
+          GH_CLIENT_ID: ${{ secrets.STAGING_GITHUB_CLIENT_ID }}
+          GH_CLIENT_SECRET: ${{ secrets.STAGING_GITHUB_CLIENT_SECRET }}
+          LOGIN_ALLOWLIST: ${{ secrets.STAGING_LOGIN_ALLOWLIST }}
+        run: |
+          # check <env var> <pattern> <secret name>
+          check() {
+            # shellcheck disable=SC2016 # Perl code, not shell.
+            if ! perl -e '$_ = $ENV{$ARGV[0]} // ""; s/[\r\n]+\z//;
+                exit(/\A(?:$ARGV[1])\z/ ? 0 : 1)' "$1" "$2"; then
+              echo "::error::$3 has an unexpected format; nothing was changed"
+              exit 1
+            fi
+          }
+          # setting <server variable> <env var>: prints one NAME=value line.
+          setting() {
+            # shellcheck disable=SC2016 # Perl code, not shell.
+            perl -e '$_ = $ENV{$ARGV[1]} // ""; s/[\r\n]+\z//;
+                print "$ARGV[0]=$_\n"' "$1" "$2"
+          }
+          check GH_CLIENT_ID '[A-Za-z0-9._-]*' STAGING_GITHUB_CLIENT_ID
+          check GH_CLIENT_SECRET '[A-Za-z0-9]*' STAGING_GITHUB_CLIENT_SECRET
+          check LOGIN_ALLOWLIST '[ \t]*(?:\*|[0-9]+(?:[ \t]*,[ \t]*[0-9]+)*)?[ \t]*' STAGING_LOGIN_ALLOWLIST
+          {
+            setting LAMBDARIA_GITHUB_CLIENT_ID GH_CLIENT_ID
+            setting LAMBDARIA_GITHUB_CLIENT_SECRET GH_CLIENT_SECRET
+            setting LAMBDARIA_LOGIN_ALLOWLIST LOGIN_ALLOWLIST
+            # Not secrets. The only origin allowed to POST, open the
+            # WebSocket and read the account routes with the cookie (ADR 023).
+            echo "LAMBDARIA_CLIENT_ORIGIN=https://staging.lambdaria.dev"
+            # No new-account chat wait on staging (M2 plan choice 16): only
+            # allowlisted test accounts sign in, and they chat at once.
+            echo "LAMBDARIA_NEW_ACCOUNT_CHAT_WAIT_SECS=0"
+          } | ssh staging 'umask 077 && cat > /opt/lambdaria/.incoming/server.env'
+
       # Caddy checks the new Caddyfile with the new certificate and key in a
       # throwaway container; only then are the files moved into place. On
       # failure this step fails and the running stack is left as it was.
       - name: Validate and install the configuration
         run: |
           ssh staging 'cd /opt/lambdaria && bash install.sh'
+          # shellcheck disable=SC2029 # SHA is meant to expand here, not on the VM.
           ssh staging "printf 'IMAGE_TAG=%s\n' '${SHA}' > /opt/lambdaria/.env"
 
       # The token reaches the VM only on stdin, for `docker login`, and the VM
@@ -141,6 +188,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          # shellcheck disable=SC2029 # GITHUB_ACTOR is meant to expand here.
           ssh staging "cd /opt/lambdaria \
             && docker login ghcr.io -u '${GITHUB_ACTOR}' --password-stdin >/dev/null \
             && docker compose pull --quiet \

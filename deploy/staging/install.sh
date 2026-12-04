@@ -2,7 +2,8 @@
 # Installs a new staging configuration on the VM, safely.
 #
 # The deploy workflow uploads the new files to /opt/lambdaria/.incoming/:
-#   compose.yml, Caddyfile, certs/origin.pem, certs/origin-key.pem
+#   compose.yml, Caddyfile, certs/origin.pem, certs/origin-key.pem,
+#   server.env (the server's OAuth settings, mode 600; never printed)
 # and then runs this script from /opt/lambdaria. Caddy's files end up in
 # caddy/ (caddy/Caddyfile, caddy/certs/), mounted at /etc/caddy. It checks the new Caddyfile
 # together with the new certificate and key in a throwaway Caddy container
@@ -15,6 +16,7 @@
 #
 # Before the check it also makes sure db.env exists (the database password
 # and DATABASE_URL, see below); that file is created once and never changed.
+# server.env is replaced on every deploy, together with compose.yml.
 set -euo pipefail
 
 incoming=.incoming
@@ -22,7 +24,7 @@ incoming=.incoming
 # caddy/certs/.
 trap 'rm -rf "$incoming" caddy/certs.new db.env.new' EXIT
 
-for file in compose.yml Caddyfile certs/origin.pem certs/origin-key.pem; do
+for file in compose.yml Caddyfile certs/origin.pem certs/origin-key.pem server.env; do
   if [ ! -s "$incoming/$file" ]; then
     echo "::error::missing or empty upload: $file; nothing was changed"
     exit 1
@@ -63,12 +65,21 @@ else
   echo "created db.env (new database password)"
 fi
 
+# Compose refuses a file whose env_file is missing, even for the image list
+# below, and it reads ./server.env, the one in place. On the first deploy
+# with server.env there is none yet: an empty one stands in (empty means
+# login unavailable, as before this file existed). The new one replaces it
+# only after the check, with the other files.
+if [ ! -e server.env ]; then
+  (umask 077 && : > server.env)
+fi
+
 # The Caddy image the new compose.yml uses, by repository name, with or
 # without a registry prefix (caddy:..., docker.io/library/caddy:...,
 # caddy@sha256:...). IMAGE_TAG only needs a value so that compose can read the
-# file. `--project-directory .` makes relative paths in the file (db.env)
-# resolve here, where they will be after the move, not in .incoming/. Exactly
-# one match is required.
+# file. `--project-directory .` makes relative paths in the file (db.env,
+# server.env) resolve here, where they will be after the move, not in
+# .incoming/. Exactly one match is required.
 images=$(IMAGE_TAG=validate docker compose --project-directory . -f "$incoming/compose.yml" config --images)
 caddy_image=$(grep -E '(^|/)caddy([:@]|$)' <<< "$images" || true)
 if [ -z "$caddy_image" ] || [ "$(wc -l <<< "$caddy_image")" -ne 1 ]; then
@@ -110,6 +121,9 @@ if ! mv caddy/certs.new caddy/certs; then
 fi
 rm -rf caddy/certs.old
 mv -f "$incoming/Caddyfile" caddy/Caddyfile
+# The server's settings change together with compose.yml, which reads them.
+chmod 600 "$incoming/server.env"
+mv -f "$incoming/server.env" server.env
 mv -f "$incoming/compose.yml" compose.yml
 # Layout before caddy/ existed: a single-file Caddyfile mount and certs/.
 rm -rf Caddyfile certs

@@ -6,7 +6,9 @@
 #
 # db.env (POSTGRES_* and DATABASE_URL) is not in the repository: install.sh
 # creates it once on the VM with a random password, and it never leaves the
-# VM.
+# VM. server.env (the server's OAuth settings and the two LAMBDARIA_* values
+# below) is not in the repository either: the workflow writes it on each
+# deploy from GitHub secrets, and install.sh moves it into place (mode 600).
 name: lambdaria
 
 services:
@@ -16,17 +18,20 @@ services:
     environment:
       LAMBDARIA_BIND: 0.0.0.0:8080
       RUST_LOG: info
-      # The page the staging client is served from (not a secret). The
-      # server refuses POSTs and WebSocket upgrades from any other origin,
-      # and allows CORS with credentials only for this one (ADR 023).
-      # LAMBDARIA_LOGIN_ALLOWLIST is not set: nobody signs in, guests play.
-      LAMBDARIA_CLIENT_ORIGIN: https://staging.lambdaria.dev
-      # No new-account chat wait on staging (not a secret; M2 plan choice
-      # 16): only allowlisted test accounts sign in there, and they must be
-      # able to chat at once. Unset, the wait is 24 h (spec 9, ADR 025).
-      LAMBDARIA_NEW_ACCOUNT_CHAT_WAIT_SECS: "0"
-    # DATABASE_URL, pointing at the db service on the compose network.
-    env_file: db.env
+    # db.env: DATABASE_URL, pointing at the db service on the compose network.
+    # server.env: LAMBDARIA_GITHUB_CLIENT_ID, LAMBDARIA_GITHUB_CLIENT_SECRET
+    # and LAMBDARIA_LOGIN_ALLOWLIST (empty when their secret is unset: login
+    # unavailable, guests play), plus two values that are not secrets:
+    # LAMBDARIA_CLIENT_ORIGIN=https://staging.lambdaria.dev, the page the
+    # client is served from (the server refuses POSTs and WebSocket upgrades
+    # from any other origin and allows CORS with credentials only for it,
+    # ADR 023), and LAMBDARIA_NEW_ACCOUNT_CHAT_WAIT_SECS=0, no new-account
+    # chat wait (M2 plan choice 16: only allowlisted test accounts sign in
+    # here, and they chat at once; unset, the wait is 24 h, spec 9, ADR 025).
+    # They are not under `environment:`, which would override env_file.
+    env_file:
+      - db.env
+      - server.env
     # The server runs its migrations before it listens, so it starts only
     # once PostgreSQL accepts connections.
     depends_on:
