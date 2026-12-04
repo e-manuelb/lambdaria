@@ -38,3 +38,8 @@ reason = "prints wall-clock timings of HTTP read timeouts, which depend on the m
 master = "java/jvm/07-concurrency"
 file = "Wait.java"
 reason = "prints wall-clock timings of thread pools, which depend on the machine's speed and load"
+
+[[examples]]
+master = "java/spring/13-spring-http-clients"
+file = "ReadTimeout.java"
+reason = "prints wall-clock timings of HTTP read timeouts, which depend on the machine's speed and load"
