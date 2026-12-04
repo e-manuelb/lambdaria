@@ -1,0 +1,240 @@
+//! Going through a door, as the player sees it (HUD sheet, M1.5 Task 3):
+//! the screen fades out while the server moves you, a panel with the
+//! room's name shows if the server takes a while, and the new room fades
+//! in from its snapshot. A refused door fades back in where you are.
+//!
+//! The server is the judge (ADR 020): the client only asks (`UseDoor`) and
+//! waits. You are drawn in the new room only from the server's `Welcome`;
+//! nothing here moves you.
+//!
+//! Pure logic, no browser APIs: time comes in as `now_ms`, so the tests
+//! need no clock.
+
+use lambdaria_shared::map::{Map, TilePos};
+use lambdaria_shared::protocol::RoomKind;
+
+/// The fade to dark before the door request is answered.
+pub const FADE_OUT_MS: f64 = 180.0;
+/// The fade back in, on the new room or, if refused, on the same one.
+pub const FADE_IN_MS: f64 = 220.0;
+/// With reduced motion there are no fades: the screen cuts to dark and
+/// stays dark at least this long, then cuts back.
+pub const CUT_MS: f64 = 100.0;
+/// The panel with the room's name shows once the server has taken this
+/// long to answer.
+pub const PANEL_AFTER_MS: f64 = 400.0;
+/// No answer after this long (the connection dropped, say): give up and
+/// show the room you are in again. A reconnect brings a fresh `Welcome`.
+pub const GIVE_UP_MS: f64 = 5000.0;
+/// How long the "the door didn't open" notice shows.
+pub const TOAST_MS: f64 = 2500.0;
+
+/// The room behind the door on tile `at`, if there is one there with a
+/// link the server can take you through.
+pub fn door_to(map: &Map, at: TilePos) -> Option<RoomKind> {
+    // Book ch. 13 (closures): each `and_then` runs only if the step before
+    // found something, so a door without a link, or a link to a map no
+    // room is made for, gives `None`.
+    map.door_at(at)
+        .and_then(|door| door.link.as_ref())
+        .and_then(|link| RoomKind::of_map(&link.map))
+}
+
+/// How the server answered the door request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Answer {
+    /// A `Welcome` in the new room.
+    Entered,
+    /// A `Corrected`: you stay where you are.
+    Refused,
+}
+
+/// What to draw over the scene at a moment: a dark veil and, maybe, the
+/// panel.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Veil {
+    /// 0 is clear, 1 is fully dark.
+    pub alpha: f64,
+    /// Whether the panel with the room's name and "Entering…" shows.
+    pub panel: bool,
+}
+
+/// One trip through a door, from the request to the end of the fade in.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DoorTrip {
+    /// Where the door leads, for the panel.
+    pub to: RoomKind,
+    start_ms: f64,
+    /// The answer and when it came.
+    answer: Option<(Answer, f64)>,
+    /// `prefers-reduced-motion`: cuts instead of fades.
+    reduced: bool,
+}
+
+impl DoorTrip {
+    /// The request for the door to `to` went out at `now_ms`.
+    pub fn start(to: RoomKind, now_ms: f64, reduced: bool) -> DoorTrip {
+        DoorTrip {
+            to,
+            start_ms: now_ms,
+            answer: None,
+            reduced,
+        }
+    }
+
+    fn fade_out_ms(&self) -> f64 {
+        if self.reduced { 0.0 } else { FADE_OUT_MS }
+    }
+
+    fn fade_in_ms(&self) -> f64 {
+        if self.reduced { 0.0 } else { FADE_IN_MS }
+    }
+
+    /// The server answered at `now_ms`. Only the first answer counts.
+    pub fn answer(&mut self, answer: Answer, now_ms: f64) {
+        if self.answer.is_none() {
+            self.answer = Some((answer, now_ms));
+        }
+    }
+
+    /// Whether the request still waits for its answer.
+    pub fn waiting(&self) -> bool {
+        self.answer.is_none()
+    }
+
+    /// Whether messages from the server should wait before reaching the
+    /// world: while the screen is still fading out, so a fast answer never
+    /// shows the new room through a half-dark veil.
+    pub fn holds_messages(&self, now_ms: f64) -> bool {
+        now_ms < self.start_ms + self.fade_out_ms()
+    }
+
+    /// No answer for too long at `now_ms`: time to give up.
+    pub fn timed_out(&self, now_ms: f64) -> bool {
+        self.waiting() && now_ms >= self.start_ms + GIVE_UP_MS
+    }
+
+    /// When the fade in starts: once answered, and never before the fade
+    /// out (or the cut) is over.
+    fn fade_in_from(&self) -> Option<f64> {
+        let shortest = if self.reduced { CUT_MS } else { FADE_OUT_MS };
+        self.answer.map(|(_, at)| at.max(self.start_ms + shortest))
+    }
+
+    /// The veil at `now_ms`, or `None` once the trip is over.
+    pub fn veil(&self, now_ms: f64) -> Option<Veil> {
+        // Book ch. 6 (match): the fade in, if it has begun, decides;
+        // otherwise the fade out (or the cut) does.
+        match self.fade_in_from() {
+            Some(from) if now_ms >= from => {
+                let t = (now_ms - from) / self.fade_in_ms();
+                // With no fade (`0 / 0` is NaN, `x / 0` infinite), the
+                // `t < 1` test fails and the trip ends at once.
+                (t < 1.0).then_some(Veil {
+                    alpha: 1.0 - t,
+                    panel: false,
+                })
+            }
+            _ => {
+                let out = self.fade_out_ms();
+                let alpha = if out > 0.0 {
+                    ((now_ms - self.start_ms) / out).clamp(0.0, 1.0)
+                } else {
+                    1.0
+                };
+                Some(Veil {
+                    alpha,
+                    panel: self.waiting() && now_ms - self.start_ms >= PANEL_AFTER_MS,
+                })
+            }
+        }
+    }
+}
+
+/// The panel's size and the gaps around its text, in CSS pixels (HUD
+/// sheet): as wide as its longer line plus 36, at least 64 for the text.
+pub const PANEL_H: i32 = 78;
+const PANEL_PAD_W: i32 = 36;
+const PANEL_MIN_TEXT_W: i32 = 64;
+
+/// Where the panel goes on a `view_w` × `view_h` screen, as `(x, y, w)`:
+/// in the middle, as wide as `text_w` (the longer of its two lines) needs.
+pub fn panel_box(view_w: i32, view_h: i32, text_w: i32) -> (i32, i32, i32) {
+    let w = text_w.max(PANEL_MIN_TEXT_W) + PANEL_PAD_W;
+    ((view_w - w) / 2, (view_h - PANEL_H) / 2, w)
+}
+
+#[cfg(test)]
+mod tests {
+    use lambdaria_shared::map::{STUDY_ROOM, maps, plaza};
+
+    use super::*;
+
+    fn tile(x: u16, y: u16) -> TilePos {
+        TilePos { x, y }
+    }
+
+    #[test]
+    fn only_linked_doors_lead_somewhere() {
+        let plaza = plaza();
+        assert_eq!(door_to(plaza, tile(10, 12)), Some(RoomKind::StudyRoom));
+        assert_eq!(door_to(plaza, tile(29, 13)), None, "the café is closed");
+        assert_eq!(door_to(plaza, tile(10, 13)), None, "in front of the door");
+        let room = maps().get(STUDY_ROOM).unwrap();
+        assert_eq!(door_to(room, tile(0, 6)), Some(RoomKind::Plaza));
+    }
+
+    #[test]
+    fn fades_out_waits_then_fades_in() {
+        let mut trip = DoorTrip::start(RoomKind::StudyRoom, 1000.0, false);
+        let veil = |trip: &DoorTrip, now: f64| trip.veil(now).unwrap();
+        assert_eq!(veil(&trip, 1000.0).alpha, 0.0);
+        assert!((veil(&trip, 1090.0).alpha - 0.5).abs() < 1e-9);
+        assert_eq!(veil(&trip, 1180.0).alpha, 1.0);
+        assert!(trip.holds_messages(1100.0) && !trip.holds_messages(1180.0));
+        // No panel for a quick answer, then the panel while it waits.
+        assert!(!veil(&trip, 1399.0).panel);
+        assert!(veil(&trip, 1400.0).panel);
+        trip.answer(Answer::Entered, 1500.0);
+        let v = veil(&trip, 1500.0);
+        assert_eq!((v.alpha, v.panel), (1.0, false));
+        assert!((veil(&trip, 1610.0).alpha - 0.5).abs() < 1e-9);
+        assert_eq!(trip.veil(1720.0), None, "over");
+        // A later answer changes nothing.
+        trip.answer(Answer::Refused, 1600.0);
+        assert_eq!(trip.veil(1720.0), None);
+    }
+
+    #[test]
+    fn a_fast_answer_still_waits_for_the_dark() {
+        let mut trip = DoorTrip::start(RoomKind::StudyRoom, 0.0, false);
+        trip.answer(Answer::Entered, 50.0);
+        assert!(trip.holds_messages(50.0), "the new room waits");
+        assert!((trip.veil(90.0).unwrap().alpha - 0.5).abs() < 1e-9);
+        assert_eq!(trip.veil(FADE_OUT_MS).unwrap().alpha, 1.0);
+        assert_eq!(trip.veil(FADE_OUT_MS + FADE_IN_MS), None);
+    }
+
+    #[test]
+    fn reduced_motion_cuts() {
+        let mut trip = DoorTrip::start(RoomKind::Plaza, 0.0, true);
+        assert_eq!(trip.veil(0.0).unwrap().alpha, 1.0, "dark at once");
+        assert!(!trip.holds_messages(0.0));
+        trip.answer(Answer::Entered, 10.0);
+        assert_eq!(trip.veil(CUT_MS - 1.0).unwrap().alpha, 1.0, "dark a while");
+        assert_eq!(trip.veil(CUT_MS), None, "then clear at once");
+    }
+
+    #[test]
+    fn the_panel_sits_in_the_middle() {
+        assert_eq!(panel_box(1000, 800, 100), (432, 361, 136));
+        assert_eq!(panel_box(360, 800, 10), (130, 361, 100), "never too narrow");
+    }
+
+    #[test]
+    fn gives_up_without_an_answer() {
+        let trip = DoorTrip::start(RoomKind::StudyRoom, 0.0, false);
+        assert!(!trip.timed_out(GIVE_UP_MS - 1.0));
+        assert!(trip.timed_out(GIVE_UP_MS));
+    }
+}

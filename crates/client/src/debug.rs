@@ -8,6 +8,11 @@
 //!   pairs on one tile and on neighbouring tiles (the names), seated ones on
 //!   the benches, two walking up and down, one waving and one dancing. The
 //!   server knows nothing of them; they are for looking, not for playing.
+//! - `?doorDelay=<ms>`: the door request goes out this long after the fade
+//!   starts, so the "Entering…" panel of a slow server can be seen.
+//! - `?tryDoor`: 1.5 s after the plaza's `Welcome`, asks for a door from
+//!   wherever you stand; the server refuses it (it is not a door tile), as
+//!   it would a forged request, and the notice shows.
 //!
 //! Player names are player data, not interface text, so the guests' names
 //! here need no translation keys. The sheet has no captions; the
@@ -30,6 +35,11 @@ use crate::world::World;
 pub struct Debug {
     pub sheet: bool,
     demo: Option<Demo>,
+    /// How long the door request waits after the fade starts, in ms.
+    pub door_delay_ms: f64,
+    try_door: bool,
+    /// When `?tryDoor` asks for its door.
+    try_door_at: Option<f64>,
 }
 
 impl Debug {
@@ -41,17 +51,40 @@ impl Debug {
                 .split('&')
                 .any(|pair| pair == name || pair.starts_with(&format!("{name}=")))
         };
+        let door_delay_ms = query
+            .trim_start_matches('?')
+            .split('&')
+            .find_map(|pair| pair.strip_prefix("doorDelay="))
+            .and_then(|v| v.parse::<f64>().ok())
+            .filter(|ms| ms.is_finite() && *ms >= 0.0)
+            .unwrap_or(0.0);
         Debug {
             sheet: has("sheet"),
             demo: has("demo").then(Demo::default),
+            door_delay_ms,
+            try_door: has("tryDoor"),
+            try_door_at: None,
         }
     }
 
-    /// After a `Welcome` to the plaza: puts the demo guests in the room.
+    /// After a `Welcome` to the plaza: puts the demo guests in the room,
+    /// and sets the time for `?tryDoor`.
     pub fn on_welcome(&mut self, world: &mut World, map: &Map, now: f64) {
         if let Some(demo) = &mut self.demo {
             demo.populate(world, map, now);
         }
+        if self.try_door {
+            self.try_door_at = Some(now + 1500.0);
+        }
+    }
+
+    /// Whether `?tryDoor`'s request is due at `now`; it is due once.
+    pub fn take_try_door(&mut self, now: f64) -> bool {
+        let due = self.try_door_at.is_some_and(|at| now >= at);
+        if due {
+            self.try_door_at = None;
+        }
+        due
     }
 
     /// Every frame: keeps the walkers walking and the gestures going.
@@ -275,8 +308,9 @@ impl Demo {
                 );
             }
         }
+        // A dance goes on until the dancer walks, so once is enough.
         if now >= self.next_dance_ms {
-            self.next_dance_ms = now + sprite::DANCE_MS;
+            self.next_dance_ms = f64::INFINITY;
             for &id in &self.dancers {
                 world.apply(
                     ServerMsg::Gesture {

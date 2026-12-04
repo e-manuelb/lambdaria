@@ -66,9 +66,9 @@ const BLINK_MIN_MS: f64 = BLINK_SLOT_MS / 2.0;
 #[cfg(test)]
 const BLINK_MAX_MS: f64 = BLINK_SLOT_MS * 1.5;
 
-/// How long a wave lasts, in milliseconds; a dance lasts `DANCE_MS`.
+/// How long a wave lasts, in milliseconds. A dance goes on until the
+/// player walks (`world.rs`).
 pub const WAVE_MS: f64 = 3000.0;
-pub const DANCE_MS: f64 = 6000.0;
 
 /// Which way a character looks on screen: one of the four tile diagonals
 /// (spec 11). "Front" faces the viewer (down the screen), "back" faces away;

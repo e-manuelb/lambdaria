@@ -11,9 +11,9 @@
 
 use std::collections::VecDeque;
 
-use lambdaria_shared::map::Map;
+use lambdaria_shared::map::{Facing as SeatFacing, Map, Seat};
 use lambdaria_shared::path::{find_path, is_valid_step};
-use lambdaria_shared::protocol::{MAX_PATH, STEP_CATCH_UP_MS, TilePos};
+use lambdaria_shared::protocol::{Gesture, MAX_PATH, STEP_CATCH_UP_MS, TilePos};
 
 use crate::world::TILES_PER_SEC;
 
@@ -48,6 +48,32 @@ impl Dir {
             "ArrowRight" | "d" | "D" | "KeyD" => Some(Dir::Right),
             _ => None,
         }
+    }
+
+    /// The grid step this key walks. The view is isometric, so the keys
+    /// follow the screen, not the grid (M1.5 plan, Global Constraints): Up
+    /// walks to the tile straight above on screen, which is one back on
+    /// both grid axes.
+    pub fn grid_step(self) -> (i8, i8) {
+        match self {
+            Dir::Up => (-1, -1),
+            Dir::Right => (1, -1),
+            Dir::Down => (1, 1),
+            Dir::Left => (-1, 1),
+        }
+    }
+}
+
+/// The gesture for a `KeyboardEvent.key` (`"1"`) or `KeyboardEvent.code`
+/// (`"Digit1"`, `"Numpad1"`): 1 waves, 2 dances, as the hints on the
+/// gesture buttons say.
+pub fn gesture_from_key(key: &str) -> Option<Gesture> {
+    // Book ch. 6 (match): the key names of the top row and the keypad
+    // share an arm; any other key is no gesture.
+    match key {
+        "1" | "Digit1" | "Numpad1" => Some(Gesture::Wave),
+        "2" | "Digit2" | "Numpad2" => Some(Gesture::Dance),
+        _ => None,
     }
 }
 
@@ -122,6 +148,11 @@ pub enum Click {
     Stay,
     /// Blocked, off the map or too far: show "can't go there", send nothing.
     Refuse,
+    /// A free seat: walk `path` (the same one the server will plan; empty
+    /// when the walk already ends next to the seat), and once there, ask
+    /// to sit on `seat`. The client never seats you itself: the server
+    /// answers with `Sat`, or refuses (ADR 020).
+    Sit { path: Vec<TilePos>, seat: TilePos },
 }
 
 /// The click decision. `from` is the tile you are on now by the server's
@@ -144,6 +175,127 @@ pub fn plan_click(map: &Map, from: TilePos, dest: TilePos, to: Option<TilePos>) 
     match find_path(map, from, to, MAX_PATH) {
         Some(path) => Click::Go(path),
         None => Click::Refuse,
+    }
+}
+
+/// The tap decision: a tap on a seat plans a walk next to it and then a
+/// sit; any other tile is a plain walk (`plan_click`). `taken` are the
+/// seats other players sit on, and `yours` the one you sit on, if any.
+pub fn plan_tap(
+    map: &Map,
+    from: TilePos,
+    dest: TilePos,
+    to: Option<TilePos>,
+    taken: &[TilePos],
+    yours: Option<TilePos>,
+) -> Click {
+    let Some(seat) = to.and_then(|t| map.seat_at(t)) else {
+        return plan_click(map, from, dest, to);
+    };
+    let at = seat.at;
+    if yours == Some(at) {
+        return Click::Stay;
+    }
+    if taken.contains(&at) {
+        return Click::Refuse;
+    }
+    // The server seats you from the tile you stand on once your walk is
+    // over, if the seat is next to it, diagonals included (ADR 020).
+    if is_next_to(dest, at) {
+        return Click::Sit {
+            path: Vec::new(),
+            seat: at,
+        };
+    }
+    // Book ch. 13 (iterators): every free tile around the seat with the
+    // walk there, keeping the shortest walk; among equal walks, the tile
+    // the seat faces comes first, then straight neighbours, then diagonal
+    // ones, so the choice never depends on the search order.
+    neighbours(at)
+        .filter(|&n| n != from && map.is_walkable(n))
+        .filter_map(|n| {
+            let path = find_path(map, from, n, MAX_PATH)?;
+            Some((path.len(), side_rank(seat, n), path))
+        })
+        .min_by_key(|(len, rank, _)| (*len, *rank))
+        .map_or(Click::Refuse, |(_, _, path)| Click::Sit { path, seat: at })
+}
+
+/// Whether `a` and `b` are neighbours, diagonals included.
+fn is_next_to(a: TilePos, b: TilePos) -> bool {
+    a != b && a.x.abs_diff(b.x) <= 1 && a.y.abs_diff(b.y) <= 1
+}
+
+/// The eight tiles around `at` that are on the grid (not past its top or
+/// left edge).
+fn neighbours(at: TilePos) -> impl Iterator<Item = TilePos> {
+    // Book ch. 13 (closures): `move` copies `at` into the closures, so the
+    // iterator can outlive this function call.
+    (-1i16..=1)
+        .flat_map(|dx| (-1i16..=1).map(move |dy| (dx, dy)))
+        .filter(|&d| d != (0, 0))
+        .filter_map(move |(dx, dy)| {
+            Some(TilePos {
+                x: at.x.checked_add_signed(dx)?,
+                y: at.y.checked_add_signed(dy)?,
+            })
+        })
+}
+
+/// How good a side of `seat` tile `n` is to sit down from: 0 for the tile
+/// the seat faces, 1 for another straight neighbour, 2 for a diagonal one.
+fn side_rank(seat: Seat, n: TilePos) -> u8 {
+    // On the grid: `Se` is +x, `Sw` is +y, `Ne` is -y and `Nw` is -x.
+    let front = match seat.facing {
+        SeatFacing::Se => (1, 0),
+        SeatFacing::Sw => (0, 1),
+        SeatFacing::Ne => (0, -1),
+        SeatFacing::Nw => (-1, 0),
+    };
+    let d = (
+        i32::from(n.x) - i32::from(seat.at.x),
+        i32::from(n.y) - i32::from(seat.at.y),
+    );
+    if d == front {
+        0
+    } else if d.0 == 0 || d.1 == 0 {
+        1
+    } else {
+        2
+    }
+}
+
+/// A sit asked for by a tap on a seat, sent once the walk next to it is
+/// over: the server only seats a player who has arrived (ADR 020).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PendingSit {
+    /// The tile the walk ends on, next to the seat.
+    pub stand: TilePos,
+    pub seat: TilePos,
+}
+
+/// What a pending sit does now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SitDue {
+    /// Still walking there.
+    Wait,
+    /// Arrived: send `Sit { at }` for this seat.
+    Send(TilePos),
+    /// You are going somewhere else now (another tap, a key, the
+    /// server's correction): forget it.
+    Drop,
+}
+
+impl PendingSit {
+    /// The decision, from where your walk ends (`dest`) and when.
+    pub fn due(&self, dest: TilePos, walk_end_ms: f64, now_ms: f64) -> SitDue {
+        if dest != self.stand {
+            SitDue::Drop
+        } else if now_ms >= walk_end_ms {
+            SitDue::Send(self.seat)
+        } else {
+            SitDue::Wait
+        }
     }
 }
 
@@ -227,14 +379,20 @@ impl Keys {
             .is_some_and(|s| Some(s.0) == self.heading() && s.1 == at)
     }
 
-    /// The way the held keys walk: each axis adds its two keys, so two keys
-    /// at right angles give a diagonal and opposite keys cancel out. `None`
+    /// The way the held keys walk: the grid steps of the held keys added
+    /// up, each axis then cut back to -1, 0 or 1. Each key alone walks a
+    /// grid diagonal (straight along the screen); two keys side by side
+    /// add up to a straight grid step, and opposite keys cancel out. `None`
     /// when nothing is held or everything cancels.
     pub fn heading(&self) -> Option<Heading> {
-        let held = |d: Dir| i8::from(self.held.contains(&d));
-        let dx = held(Dir::Right) - held(Dir::Left);
-        let dy = held(Dir::Down) - held(Dir::Up);
-        Heading::new(dx, dy)
+        // Book ch. 13 (iterators): `fold` carries the running sum through
+        // the held keys. A key is held once at most, so the sum stays
+        // within -2..=2 on each axis.
+        let (dx, dy) = self.held.iter().fold((0i8, 0i8), |(x, y), d| {
+            let (sx, sy) = d.grid_step();
+            (x + sx, y + sy)
+        });
+        Heading::new(dx.signum(), dy.signum())
     }
 
     // Only the tests ask now: the scene draws every frame anyway (Task 8).
@@ -492,6 +650,8 @@ mod tests {
     use lambdaria_shared::protocol::STEP_EARLY_SLACK_MS;
 
     use super::*;
+    use crate::render::camera::Camera;
+    use crate::render::iso::{Origin, tile_to_screen};
 
     fn tile(x: u16, y: u16) -> TilePos {
         TilePos { x, y }
@@ -526,6 +686,18 @@ mod tests {
         for key in ["q", "Enter", " ", "Shift", "KeyQ", "ArrowUpX", ""] {
             assert_eq!(Dir::from_key(key), None, "{key:?}");
         }
+        // The gesture keys are no directions, and the other way round.
+        for (key, gesture) in [
+            ("1", Gesture::Wave),
+            ("Digit1", Gesture::Wave),
+            ("Numpad2", Gesture::Dance),
+            ("2", Gesture::Dance),
+        ] {
+            assert_eq!(gesture_from_key(key), Some(gesture), "{key}");
+            assert_eq!(Dir::from_key(key), None, "{key}");
+        }
+        assert_eq!(gesture_from_key("3"), None);
+        assert_eq!(gesture_from_key("w"), None);
     }
 
     #[test]
@@ -637,7 +809,6 @@ mod tests {
     const UP: Heading = Heading { dx: 0, dy: -1 };
     const LEFT: Heading = Heading { dx: -1, dy: 0 };
     const RIGHT: Heading = Heading { dx: 1, dy: 0 };
-    const DOWN: Heading = Heading { dx: 0, dy: 1 };
 
     #[test]
     fn a_heading_is_one_of_the_eight_directions() {
@@ -669,55 +840,35 @@ mod tests {
     fn held_key_steps_at_walking_speed() {
         let mut keys = Keys::default();
         keys.press(Dir::Up, false, 1000.0);
-        assert_eq!(keys.due(1000.0, f64::NEG_INFINITY), Some((UP, 1000.0)));
+        assert_eq!(
+            keys.due(1000.0, f64::NEG_INFINITY),
+            Some((SCREEN_UP, 1000.0))
+        );
         assert_eq!(keys.due(1100.0, f64::NEG_INFINITY), None);
         // Repeat events change nothing.
         keys.press(Dir::Up, true, 1200.0);
         // A frame a bit late still starts the step on the beat.
-        assert_eq!(keys.due(1260.0, 1250.0), Some((UP, 1250.0)));
-        // A second key joins in on the next beat, as a diagonal; releasing
-        // it goes back to the first.
+        assert_eq!(keys.due(1260.0, 1250.0), Some((SCREEN_UP, 1250.0)));
+        // A second key joins in on the next beat, as a straight grid step;
+        // releasing it goes back to the first.
         keys.press(Dir::Left, false, 1300.0);
-        let up_left = Heading::new(-1, -1).unwrap();
-        assert_eq!(keys.due(1500.0, 1500.0), Some((up_left, 1500.0)));
+        assert_eq!(keys.due(1500.0, 1500.0), Some((LEFT, 1500.0)));
         keys.release(Dir::Left);
-        assert_eq!(keys.due(1750.0, 1750.0), Some((UP, 1750.0)));
+        assert_eq!(keys.due(1750.0, 1750.0), Some((SCREEN_UP, 1750.0)));
         keys.release(Dir::Up);
         assert!(!keys.any_held());
         assert_eq!(keys.due(5000.0, f64::NEG_INFINITY), None);
     }
 
     #[test]
-    fn two_keys_map_to_diagonal() {
-        let up_right = Heading::new(1, -1).unwrap();
+    fn diagonal_steps_do_not_cut_corners() {
+        // One key alone walks a grid diagonal now.
         let mut keys = Keys::default();
-        keys.press(Dir::Up, false, 0.0);
-        keys.press(Dir::Right, false, 10.0);
-        assert_eq!(keys.heading(), Some(up_right));
+        keys.press(Dir::Right, false, 0.0);
+        let up_right = keys.heading().unwrap();
         assert_eq!(up_right.step(), (1, -1));
         assert_eq!(up_right.next(SPAWN), Some(tile(22, 21)));
         assert_eq!(keys.due(0.0, f64::NEG_INFINITY), Some((up_right, 0.0)));
-        // Each pair, in either order, and WASD too.
-        let table = [
-            (["ArrowDown", "ArrowLeft"], (-1, 1)),
-            (["ArrowRight", "ArrowDown"], (1, 1)),
-            (["a", "w"], (-1, -1)),
-            (["KeyW", "KeyD"], (1, -1)),
-        ];
-        for (pair, step) in table {
-            let mut keys = Keys::default();
-            for key in pair {
-                keys.press(Dir::from_key(key).unwrap(), false, 0.0);
-            }
-            assert_eq!(keys.heading().map(Heading::step), Some(step), "{pair:?}");
-        }
-        // Releasing one key of a diagonal keeps walking the other way.
-        keys.release(Dir::Up);
-        assert_eq!(keys.heading(), Some(RIGHT));
-        assert_eq!(
-            keys.due(250.0, f64::NEG_INFINITY).map(|d| d.0),
-            keys.heading()
-        );
         // The plaza map: a diagonal onto open cobbles is sent...
         let map = plaza();
         assert_eq!(plan_step(map, SPAWN, up_right), KeyStep::Send(tile(22, 21)));
@@ -740,12 +891,12 @@ mod tests {
         assert!(keys.any_held());
         // A third key walks its own way; the cancelled pair adds nothing.
         keys.press(Dir::Up, false, 10.0);
-        assert_eq!(keys.heading(), Some(UP));
+        assert_eq!(keys.heading(), Some(SCREEN_UP));
         keys.press(Dir::Down, false, 20.0);
         assert_eq!(keys.heading(), None, "all four cancel out");
         // Letting go of one side walks the other.
         keys.release(Dir::Left);
-        assert_eq!(keys.heading(), Some(RIGHT));
+        assert_eq!(keys.heading(), Some(SCREEN_RIGHT));
     }
 
     #[test]
@@ -755,13 +906,13 @@ mod tests {
         for hitch in [0.0, 1.0, 16.0, catch_up - 0.5, catch_up] {
             let mut keys = Keys::default();
             keys.press(Dir::Left, false, 0.0);
-            assert_eq!(keys.due(0.0, f64::NEG_INFINITY), Some((LEFT, 0.0)));
+            assert_eq!(keys.due(0.0, f64::NEG_INFINITY), Some((SCREEN_LEFT, 0.0)));
             // The second step, due at `STEP_MS`, is noticed `hitch` ms late
             // but still starts on the beat...
             let noticed = STEP_MS + hitch;
             assert_eq!(
                 keys.due(noticed, f64::NEG_INFINITY),
-                Some((LEFT, STEP_MS)),
+                Some((SCREEN_LEFT, STEP_MS)),
                 "{hitch}"
             );
             // ...so the third is due one step after the beat, not after the
@@ -769,7 +920,7 @@ mod tests {
             assert_eq!(keys.due(2.0 * STEP_MS - 1.0, f64::NEG_INFINITY), None);
             assert_eq!(
                 keys.due(2.0 * STEP_MS, f64::NEG_INFINITY),
-                Some((LEFT, 2.0 * STEP_MS)),
+                Some((SCREEN_LEFT, 2.0 * STEP_MS)),
                 "{hitch}"
             );
         }
@@ -793,10 +944,10 @@ mod tests {
         ] {
             let mut keys = Keys::default();
             keys.press(Dir::Left, false, 0.0);
-            assert_eq!(keys.due(0.0, f64::NEG_INFINITY), Some((LEFT, 0.0)));
+            assert_eq!(keys.due(0.0, f64::NEG_INFINITY), Some((SCREEN_LEFT, 0.0)));
             // The second step, due at `STEP_MS`, is sent `hitch` ms late.
             let sent = STEP_MS + hitch;
-            assert_eq!(keys.due(sent, f64::NEG_INFINITY), Some((LEFT, sent)));
+            assert_eq!(keys.due(sent, f64::NEG_INFINITY), Some((SCREEN_LEFT, sent)));
             // The server takes the next one no sooner than `slack` before
             // that late step ends: it waits a whole step instead.
             let soonest = sent + STEP_MS - slack;
@@ -804,7 +955,7 @@ mod tests {
             assert_eq!(keys.due(sent + STEP_MS - 1.0, f64::NEG_INFINITY), None);
             assert_eq!(
                 keys.due(sent + STEP_MS, f64::NEG_INFINITY),
-                Some((LEFT, sent + STEP_MS))
+                Some((SCREEN_LEFT, sent + STEP_MS))
             );
         }
     }
@@ -814,7 +965,7 @@ mod tests {
         let mut keys = Keys::default();
         keys.press(Dir::Down, false, 0.0);
         assert_eq!(keys.due(10.0, 2000.0), None, "still walking a click path");
-        assert_eq!(keys.due(2005.0, 2000.0), Some((DOWN, 2000.0)));
+        assert_eq!(keys.due(2005.0, 2000.0), Some((SCREEN_DOWN, 2000.0)));
     }
 
     #[test]
@@ -851,7 +1002,7 @@ mod tests {
         let mut keys = Keys::default();
         keys.press(Dir::Right, false, 0.0);
         let wall_side = tile(12, 12);
-        keys.stall(RIGHT, wall_side);
+        keys.stall(SCREEN_RIGHT, wall_side);
         assert!(keys.stalled_at(wall_side));
         assert!(!keys.stalled_at(tile(12, 13)), "somewhere else");
         keys.press(Dir::Up, false, 10.0);
@@ -910,5 +1061,204 @@ mod tests {
         assert_eq!(taps.up(3, 0.0, 0.0, 10.0), None);
         taps.down(4, 0.0, 0.0, true, 0.0);
         assert_eq!(taps.up(4, 0.0, 0.0, 10.0), Some((0.0, 0.0)));
+    }
+
+    /// The headings of the four keys alone: each one walks along the
+    /// screen, so on screen it moves straight up, right, down or left.
+    const SCREEN_UP: Heading = Heading { dx: -1, dy: -1 };
+    const SCREEN_RIGHT: Heading = Heading { dx: 1, dy: -1 };
+    const SCREEN_DOWN: Heading = Heading { dx: 1, dy: 1 };
+    const SCREEN_LEFT: Heading = Heading { dx: -1, dy: 1 };
+
+    #[test]
+    fn arrow_keys_map_to_screen_aligned_grid_steps() {
+        let table = [
+            ("ArrowUp", SCREEN_UP),
+            ("ArrowRight", SCREEN_RIGHT),
+            ("ArrowDown", SCREEN_DOWN),
+            ("ArrowLeft", SCREEN_LEFT),
+            ("w", SCREEN_UP),
+            ("KeyD", SCREEN_RIGHT),
+            ("s", SCREEN_DOWN),
+            ("A", SCREEN_LEFT),
+        ];
+        for (key, heading) in table {
+            let mut keys = Keys::default();
+            keys.press(Dir::from_key(key).unwrap(), false, 0.0);
+            assert_eq!(keys.heading(), Some(heading), "{key}");
+        }
+        // On screen (spec 12.4), each one moves the tile's top corner
+        // straight along one screen axis.
+        let o = Origin { x: 0, y: 0 };
+        let at = |h: Heading| {
+            let (dx, dy) = h.step();
+            tile_to_screen(o, (21 + dx, 22 + dy))
+        };
+        let (x0, y0) = tile_to_screen(o, (21, 22));
+        assert_eq!(at(SCREEN_UP), (x0, y0 - 32), "up");
+        assert_eq!(at(SCREEN_RIGHT), (x0 + 64, y0), "right");
+        assert_eq!(at(SCREEN_DOWN), (x0, y0 + 32), "down");
+        assert_eq!(at(SCREEN_LEFT), (x0 - 64, y0), "left");
+        // The map's own rules still decide: one screen-up step from the
+        // spawn onto open cobbles is sent.
+        assert_eq!(
+            plan_step(plaza(), SPAWN, SCREEN_UP),
+            KeyStep::Send(tile(20, 21))
+        );
+    }
+
+    #[test]
+    fn two_keys_give_straight_grid_step() {
+        // Two neighbouring keys add up to a straight grid step, in either
+        // order (a diagonal on screen).
+        let table = [
+            (["ArrowUp", "ArrowRight"], (0, -1)),
+            (["ArrowRight", "ArrowDown"], (1, 0)),
+            (["ArrowDown", "ArrowLeft"], (0, 1)),
+            (["ArrowLeft", "ArrowUp"], (-1, 0)),
+            (["d", "w"], (0, -1)),
+            (["KeyA", "KeyS"], (0, 1)),
+        ];
+        for (pair, step) in table {
+            for order in [pair, [pair[1], pair[0]]] {
+                let mut keys = Keys::default();
+                for key in order {
+                    keys.press(Dir::from_key(key).unwrap(), false, 0.0);
+                }
+                assert_eq!(keys.heading().map(Heading::step), Some(step), "{order:?}");
+            }
+        }
+        // Opposite keys cancel out; a third key wins over a cancelled pair.
+        let mut keys = Keys::default();
+        keys.press(Dir::Up, false, 0.0);
+        keys.press(Dir::Down, false, 0.0);
+        assert_eq!(keys.heading(), None);
+        keys.press(Dir::Right, false, 0.0);
+        assert_eq!(keys.heading(), Some(SCREEN_RIGHT));
+        // Releasing one key of a pair walks the other key's way again.
+        let mut keys = Keys::default();
+        keys.press(Dir::Up, false, 0.0);
+        keys.press(Dir::Right, false, 0.0);
+        keys.release(Dir::Up);
+        assert_eq!(keys.heading(), Some(SCREEN_RIGHT));
+    }
+
+    #[test]
+    fn a_pending_sit_goes_out_on_arrival() {
+        let sit = PendingSit {
+            stand: tile(4, 2),
+            seat: tile(3, 1),
+        };
+        assert_eq!(sit.due(tile(4, 2), 1000.0, 999.0), SitDue::Wait);
+        assert_eq!(
+            sit.due(tile(4, 2), 1000.0, 1000.0),
+            SitDue::Send(tile(3, 1))
+        );
+        assert_eq!(sit.due(tile(5, 5), 1000.0, 2000.0), SitDue::Drop);
+    }
+
+    #[test]
+    fn tap_on_building_face_targets_floor_tile() {
+        use lambdaria_shared::map::ObjectKind;
+
+        let map = plaza();
+        let academy = map
+            .objects()
+            .iter()
+            .find(|o| o.kind == ObjectKind::BuildingStudyRoom)
+            .expect("the academy is on the plaza");
+        // The camera on the academy, desktop size, scale 1.
+        let o = Origin { x: 0, y: 0 };
+        let cam = Camera::follow((0.0, 400.0), o, (40, 40), (1000, 800), 1);
+        // A world pixel on the academy's right wall: inside the box its
+        // walls and roof are drawn in (the footprint's diamond, raised by
+        // the building's height), and right of the footprint's top corner.
+        let (wx, wy) = (96, 288);
+        let (ox, oy) = (i32::from(academy.origin.x), i32::from(academy.origin.y));
+        let (w, d) = (i32::from(academy.width), i32::from(academy.depth));
+        let top = tile_to_screen(o, (ox, oy));
+        let right = tile_to_screen(o, (ox + w, oy));
+        let bottom = tile_to_screen(o, (ox + w, oy + d));
+        let height = i32::from(academy.height_px);
+        assert!(
+            wx > top.0 && wx < right.0,
+            "between the top and right corners"
+        );
+        assert!(
+            wy > top.1 - height && wy < bottom.1,
+            "within the walls' height"
+        );
+        // The tile under that pixel by the projection is the grass behind
+        // the building, which its walls cover on screen: the tap targets
+        // that floor tile, never a tile of the building.
+        let (sx, sy) = (wx - cam.x, wy - cam.y);
+        let under = cam.screen_to_tile(sx, sy).expect("on the map");
+        assert_eq!(under, tile(10, 7));
+        assert!(!academy.covers(under), "not the building's footprint");
+        assert!(map.is_walkable(under));
+        let Click::Go(path) = plan_tap(map, SPAWN, SPAWN, Some(under), &[], None) else {
+            panic!("a walk to the covered tile");
+        };
+        assert_eq!(path.last(), Some(&under));
+        assert_eq!(path, find_path(map, SPAWN, under, MAX_PATH).unwrap());
+    }
+
+    #[test]
+    fn click_on_chair_plans_walk_then_sit() {
+        let room = lambdaria_shared::map::maps()
+            .get(lambdaria_shared::map::STUDY_ROOM)
+            .unwrap();
+        let entry = tile(1, 6);
+        let chair = tile(3, 1);
+        assert!(room.seat_at(chair).is_some() && !room.is_walkable(chair));
+        // From the entry: walk to the free tile next to the chair with the
+        // shortest walk, the very path the server will plan, then sit.
+        let Click::Sit { path, seat } = plan_tap(room, entry, entry, Some(chair), &[], None) else {
+            panic!("a walk, then a sit");
+        };
+        assert_eq!(seat, chair);
+        let stand = *path.last().expect("the chair is not next to the entry");
+        assert!(stand.x.abs_diff(chair.x) <= 1 && stand.y.abs_diff(chair.y) <= 1);
+        assert!(room.is_walkable(stand));
+        assert_eq!(path, find_path(room, entry, stand, MAX_PATH).unwrap());
+        let shortest = (-1i16..=1)
+            .flat_map(|dx| (-1i16..=1).map(move |dy| (dx, dy)))
+            .filter_map(|(dx, dy)| {
+                let n = tile(
+                    chair.x.checked_add_signed(dx)?,
+                    chair.y.checked_add_signed(dy)?,
+                );
+                find_path(room, entry, n, MAX_PATH).map(|p| p.len())
+            })
+            .min()
+            .unwrap();
+        assert_eq!(path.len(), shortest, "no free neighbour is nearer");
+        // A walk that already ends next to the seat sits there with no
+        // new walk.
+        assert_eq!(
+            plan_tap(room, stand, stand, Some(chair), &[], None),
+            Click::Sit {
+                path: vec![],
+                seat: chair
+            }
+        );
+        // On the plaza, the bench next to the spawn (diagonally).
+        assert_eq!(
+            plan_tap(plaza(), SPAWN, SPAWN, Some(BENCH), &[], None),
+            Click::Sit {
+                path: vec![],
+                seat: BENCH
+            }
+        );
+        // Someone else sits there: refused, nothing is sent. Your own
+        // seat: nothing to do.
+        assert_eq!(
+            plan_tap(room, entry, entry, Some(chair), &[chair], None),
+            Click::Refuse
+        );
+        assert_eq!(
+            plan_tap(room, stand, stand, Some(chair), &[], Some(chair)),
+            Click::Stay
+        );
     }
 }

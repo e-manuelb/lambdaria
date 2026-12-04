@@ -288,11 +288,13 @@ impl Player {
     }
 
     /// The gesture going on at `now_ms` and how long ago it began, if any.
+    /// A wave lasts `WAVE_MS`; a dance goes on until the player walks
+    /// (`start_walk` ends it) or sits.
     fn gesturing(&self, now_ms: f64) -> Option<(Gesture, f64)> {
         let (gesture, start_ms) = self.gesture?;
         let lasts = match gesture {
             Gesture::Wave => sprite::WAVE_MS,
-            Gesture::Dance => sprite::DANCE_MS,
+            Gesture::Dance => f64::INFINITY,
         };
         let elapsed = now_ms - start_ms;
         (0.0..lasts)
@@ -615,6 +617,31 @@ impl World {
     #[cfg(test)]
     pub fn get(&self, id: PlayerId) -> Option<&Player> {
         self.players.get(&id)
+    }
+
+    /// Your gesture going on at `now_ms`, and how long ago it began.
+    pub fn your_gesture(&self, now_ms: f64) -> Option<(Gesture, f64)> {
+        self.you
+            .and_then(|id| self.players.get(&id))
+            .and_then(|p| p.gesturing(now_ms))
+    }
+
+    /// The seat the server has you on, if any.
+    pub fn your_seat(&self) -> Option<Seat> {
+        self.you
+            .and_then(|id| self.players.get(&id))
+            .and_then(|p| p.seat)
+    }
+
+    /// The seats other players sit on, so a tap on one is refused at once.
+    pub fn seats_taken(&self) -> Vec<TilePos> {
+        // Book ch. 13 (iterators): `filter_map` skips you and everyone
+        // standing, and keeps the seat tile of the others.
+        self.players
+            .iter()
+            .filter(|(id, _)| Some(**id) != self.you)
+            .filter_map(|(_, p)| p.seat.map(|s| s.at))
+            .collect()
     }
 
     /// Your own player's id; `None` before `Welcome`.
@@ -1120,6 +1147,51 @@ mod tests {
         w.apply(ServerMsg::Joined { player: seated }, 8000.0);
         let bia = w.drawn(8100.0).into_iter().find(|d| d.id == BIA).unwrap();
         assert_eq!((bia.pose, bia.facing), (Pose::Sit, Facing::BackRight));
+    }
+
+    /// A dance goes on until a walk; the helpers see your seat, your
+    /// gesture and the seats of the others.
+    #[test]
+    fn dance_lasts_until_a_walk_and_seats_are_seen() {
+        use lambdaria_shared::map::Facing as SeatFacing;
+
+        let mut w = room();
+        w.apply(
+            ServerMsg::Gesture {
+                id: ANA,
+                gesture: Gesture::Dance,
+            },
+            0.0,
+        );
+        assert!(matches!(
+            w.your_gesture(600_000.0),
+            Some((Gesture::Dance, _))
+        ));
+        walk(&mut w, &[tile(11, 10)], 600_000.0);
+        assert_eq!(w.your_gesture(600_001.0), None, "a walk ends it");
+
+        let seat = Seat {
+            at: tile(3, 3),
+            facing: SeatFacing::Se,
+        };
+        let mut bia = view(BIA, tile(4, 3));
+        bia.seat = Some(seat);
+        w.apply(ServerMsg::Joined { player: bia }, 0.0);
+        assert_eq!(w.seats_taken(), vec![tile(3, 3)]);
+        assert_eq!(w.your_seat(), None);
+        let mine = Seat {
+            at: tile(12, 11),
+            facing: SeatFacing::Nw,
+        };
+        w.apply(
+            ServerMsg::Sat {
+                id: ANA,
+                seat: mine,
+            },
+            700_000.0,
+        );
+        assert_eq!(w.your_seat(), Some(mine));
+        assert_eq!(w.seats_taken(), vec![tile(3, 3)], "yours is not taken");
     }
 
     #[test]

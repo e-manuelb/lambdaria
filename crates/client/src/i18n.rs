@@ -23,6 +23,11 @@ const KEYS: &[&str] = &[
     "minimap-study-room",
     "minimap-show",
     "minimap-hide",
+    "gesture-group",
+    "gesture-wave",
+    "gesture-dance",
+    "door-entering",
+    "door-rejected",
 ];
 
 /// Languages the game is translated into.

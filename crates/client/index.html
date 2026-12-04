@@ -113,6 +113,128 @@
         outline: 3px solid #ffd75e;
         outline-offset: 2px;
       }
+      /* The gesture buttons (HUD sheet of M1.5 Task 3): bottom right, 12 px
+         from the edges and the safe area. On a phone, 52 px squares with an
+         icon; from 700 px wide, also the label and the key hint. Gold while
+         the gesture goes on; the wave's bar drains along the bottom. */
+      .gest {
+        position: fixed;
+        right: calc(12px + env(safe-area-inset-right, 0px));
+        bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+        display: flex;
+        gap: 8px;
+      }
+      .gb {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        min-width: 52px;
+        height: 52px;
+        margin: 0;
+        padding: 0;
+        border-radius: 14px;
+        background: rgba(20, 16, 28, 0.78);
+        border: 2px solid #3a3346;
+        color: #f4efe4;
+        font: 600 14px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
+        cursor: pointer;
+        touch-action: manipulation;
+        -webkit-tap-highlight-color: transparent;
+      }
+      .gb svg {
+        width: 24px;
+        height: 24px;
+        flex: none;
+      }
+      .gb .lbl,
+      .gb kbd {
+        display: none;
+      }
+      @media (min-width: 700px) {
+        .gb {
+          padding: 0 12px;
+        }
+        .gb .lbl {
+          display: inline;
+          white-space: nowrap;
+        }
+        .gb kbd {
+          display: inline-flex;
+          align-items: center;
+          justify-content: center;
+          min-width: 18px;
+          height: 18px;
+          padding: 0 5px;
+          border-radius: 5px;
+          border: 1px solid rgba(244, 239, 228, 0.35);
+          background: rgba(255, 255, 255, 0.06);
+          color: #cfc8dc;
+          font: 600 11px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
+        }
+      }
+      .gb[aria-pressed="true"] {
+        background: #ffd75e;
+        border-color: #ffd75e;
+        color: #1d1a24;
+      }
+      .gb[aria-pressed="true"] kbd {
+        color: #1d1a24;
+        border-color: rgba(29, 26, 36, 0.45);
+        background: rgba(29, 26, 36, 0.08);
+      }
+      .gb:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+      .gb:focus {
+        outline: none;
+      }
+      .gb:focus-visible {
+        outline: 3px solid #ffd75e;
+        outline-offset: 2px;
+      }
+      .gb .prog {
+        position: absolute;
+        left: 8px;
+        right: 8px;
+        bottom: 4px;
+        height: 3px;
+        border-radius: 2px;
+        background: rgba(29, 26, 36, 0.62);
+        transform-origin: left center;
+        transform: scaleX(0);
+        pointer-events: none;
+      }
+      /* The notice of a refused door: 80 px above the bottom, over the
+         buttons, fading in and out (at once with reduced motion). */
+      .toast {
+        position: fixed;
+        left: 50%;
+        bottom: calc(80px + env(safe-area-inset-bottom, 0px));
+        transform: translateX(-50%);
+        max-width: calc(100vw - 24px);
+        padding: 8px 14px;
+        font: 600 13px/18px system-ui, -apple-system, "Segoe UI", sans-serif;
+        text-align: center;
+        white-space: nowrap;
+        color: #f4efe4;
+        background: rgba(20, 16, 28, 0.78);
+        border: 2px solid #3a3346;
+        border-radius: 12px;
+        opacity: 0;
+        transition: opacity 0.18s;
+        pointer-events: none;
+      }
+      .toast.show {
+        opacity: 1;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .toast {
+          transition: none;
+        }
+      }
     </style>
   </head>
   <body></body>

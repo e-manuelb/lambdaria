@@ -19,15 +19,18 @@
 //! visible, and stops while it is hidden.
 //!
 //! It also turns browser input into moves: a click or tap on a tile (pointer
-//! events cover mouse and touch together) and the arrows or WASD. The
-//! decisions are in `input.rs`; this file only wires the events. And it
-//! paints the minimap the HUD shows (`app.rs`).
+//! events cover mouse and touch together), the arrows or WASD, a tap on a
+//! seat (walk next to it, then ask to sit) and the gesture keys 1 and 2.
+//! Walking onto a door asks the server to go through it, under a short
+//! fade (`door.rs`). The decisions are in `input.rs`, `door.rs` and
+//! `hud.rs`; this file only wires the events. And it paints the minimap
+//! and works out the gesture buttons the HUD shows (`app.rs`).
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use lambdaria_shared::map::{self, Map, maps, spawn_of};
-use lambdaria_shared::protocol::{ClientMsg, RoomKind, ServerMsg};
+use lambdaria_shared::map::{self, Map, TilePos, maps, spawn_of};
+use lambdaria_shared::protocol::{ClientMsg, Gesture, RoomKind, ServerMsg};
 use leptos::prelude::{Set, WriteSignal};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
@@ -36,7 +39,11 @@ use web_sys::{
     PointerEvent,
 };
 
-use crate::input::{self, Click, Dir, KeyStep, Keys, Markers, Seq, Taps};
+use crate::app::minimap_title;
+use crate::door::{self, Answer, DoorTrip, Veil};
+use crate::hud::{self, GestureGate, Hud};
+use crate::i18n::{Lang, t};
+use crate::input::{self, Click, Dir, KeyStep, Keys, Markers, PendingSit, Seq, SitDue, Taps};
 use crate::net::Link;
 use crate::render::cache::{
     FramePaint, Freshness, LifeSprites, Placed, SceneArt, SpriteCache, context, offscreen,
@@ -75,6 +82,44 @@ const SEATED_TIE: i32 = 64;
 /// The windows light up and the floor is redrawn once the night is this
 /// far in (see `Lights`).
 const LIT_FROM: f64 = 0.5;
+/// The door veil and its panel (HUD sheet, M1.5 Task 3): the veil's dark,
+/// the panel's fill and border, its two lines of text and the dot that
+/// marks the wait.
+const VEIL: &str = "#120f18";
+const PANEL_FILL: &str = "rgba(20, 16, 28, 0.78)";
+const PANEL_LINE: &str = "#3a3346";
+const PANEL_TITLE: &str = "#f4efe4";
+const PANEL_TEXT: &str = "#cfc8dc";
+const PANEL_DOT_ON: &str = "#ffd75e";
+const PANEL_DOT_OFF: &str = "rgba(207, 200, 220, 0.4)";
+const PANEL_TITLE_FONT: &str = "600 14px system-ui, -apple-system, sans-serif";
+const PANEL_TEXT_FONT: &str = "400 13px system-ui, -apple-system, sans-serif";
+
+/// The texts the canvas draws, translated once when the scene starts.
+struct Texts {
+    /// "Entering…", under the room's name on the door panel.
+    entering: String,
+    /// Each room's name, for the door panel.
+    plaza: String,
+    study_room: String,
+}
+
+impl Texts {
+    fn new(lang: Lang) -> Texts {
+        Texts {
+            entering: t(lang, "door-entering"),
+            plaza: t(lang, minimap_title(RoomKind::Plaza)),
+            study_room: t(lang, minimap_title(RoomKind::StudyRoom)),
+        }
+    }
+
+    fn room(&self, room: RoomKind) -> &str {
+        match room {
+            RoomKind::Plaza => &self.plaza,
+            RoomKind::StudyRoom => &self.study_room,
+        }
+    }
+}
 
 /// A player's ground point in the world: the middle of the diamond under
 /// `pos`, in whole world pixels. Whole pixels keep the sprite sharp while
@@ -219,6 +264,11 @@ pub struct Scene {
     minimap: HtmlCanvasElement,
     /// Tells the HUD which room you are in, for the minimap's title.
     set_room: WriteSignal<RoomKind>,
+    /// Tells the HUD how the gesture buttons and the door notice look; the
+    /// last value sent, so it is only sent again when it changes.
+    set_hud: WriteSignal<Hud>,
+    hud: Cell<Hud>,
+    texts: Texts,
     /// The map you are on, and its id.
     map: Cell<&'static Map>,
     map_id: Cell<&'static str>,
@@ -247,6 +297,21 @@ pub struct Scene {
     taps: RefCell<Taps>,
     seq: RefCell<Seq>,
     markers: RefCell<Markers>,
+    /// A sit asked for by a tap on a seat, sent once the walk there ends.
+    pending_sit: Cell<Option<PendingSit>>,
+    /// The door trip going on, from the request to the end of the fade in.
+    door: Cell<Option<DoorTrip>>,
+    /// When the door request goes out, while it has not yet: at once,
+    /// except with the debug `?doorDelay`.
+    door_send_at: Cell<Option<f64>>,
+    /// The door tile you last asked to go through. Standing on it after a
+    /// refusal does not ask again; walking off it forgets it.
+    door_tried: Cell<Option<TilePos>>,
+    /// Server messages held back while the screen fades out for a door.
+    held: RefCell<Vec<ServerMsg>>,
+    /// Until when the "the door didn't open" notice shows.
+    toast_until: Cell<f64>,
+    gestures: Cell<GestureGate>,
     /// The ambient particles and where they come from.
     life: RefCell<Life>,
     /// The glows and cloud shadow, drawn once.
@@ -286,6 +351,15 @@ fn tab_hidden() -> bool {
         .is_some_and(|d| d.hidden())
 }
 
+/// Whether the player asked the system for less motion: the door then
+/// cuts instead of fading.
+fn reduced_motion() -> bool {
+    web_sys::window()
+        .and_then(|w| w.match_media("(prefers-reduced-motion: reduce)").ok())
+        .flatten()
+        .is_some_and(|m| m.matches())
+}
+
 /// A different sky on every load; the tests seed `Life` themselves.
 fn life_seed() -> u64 {
     (web_sys::js_sys::Math::random() * 9_007_199_254_740_992.0) as u64
@@ -323,11 +397,12 @@ fn map_override(query: &str) -> Option<&'static str> {
 }
 
 impl Scene {
-    fn new(
-        canvas: HtmlCanvasElement,
-        minimap: HtmlCanvasElement,
-        set_room: WriteSignal<RoomKind>,
-    ) -> Option<Scene> {
+    fn new(canvas: HtmlCanvasElement, minimap: HtmlCanvasElement, hud: SceneHud) -> Option<Scene> {
+        let SceneHud {
+            set_room,
+            set_hud,
+            lang,
+        } = hud;
         let palette = Palette::plaza();
         let life_sprites = LifeSprites::new(&palette)?;
         let query = web_sys::window()
@@ -343,6 +418,9 @@ impl Scene {
             canvas,
             minimap,
             set_room,
+            set_hud,
+            hud: Cell::new(Hud::default()),
+            texts: Texts::new(lang),
             map: Cell::new(map),
             map_id: Cell::new(id),
             forced_map,
@@ -365,6 +443,13 @@ impl Scene {
             taps: RefCell::new(Taps::default()),
             seq: RefCell::new(Seq::default()),
             markers: RefCell::new(Markers::default()),
+            pending_sit: Cell::new(None),
+            door: Cell::new(None),
+            door_send_at: Cell::new(None),
+            door_tried: Cell::new(None),
+            held: RefCell::new(Vec::new()),
+            toast_until: Cell::new(f64::NEG_INFINITY),
+            gestures: Cell::new(GestureGate::default()),
         })
     }
 
@@ -423,25 +508,44 @@ impl Scene {
         let sx = (x * ratio(self.canvas.width(), self.canvas.client_width())).floor() as i32;
         let sy = (y * ratio(self.canvas.height(), self.canvas.client_height())).floor() as i32;
         let now = now_ms();
+        // Nothing moves while the server takes you through a door.
+        if self.door_busy() {
+            return;
+        }
         // Mid-walk, plan from the tile reached by time, as the server does.
-        let (from, dest) = {
+        let (from, dest, taken, yours) = {
             let world = self.world.borrow();
             match (world.your_tile(now), world.your_dest()) {
-                (Some(from), Some(dest)) => (from, dest),
+                (Some(from), Some(dest)) => (
+                    from,
+                    dest,
+                    world.seats_taken(),
+                    world.your_seat().map(|s| s.at),
+                ),
                 _ => return,
             }
         };
-        match input::plan_click(self.map.get(), from, dest, cam.screen_to_tile(sx, sy)) {
+        // The tile the projection puts under the pointer (spec 12.4), even
+        // where a building's wall is drawn over it.
+        let to = cam.screen_to_tile(sx, sy);
+        // Book ch. 6 (match): each kind of tap is one arm; `Sit` binds its
+        // path and seat in the pattern.
+        match input::plan_tap(self.map.get(), from, dest, to, &taken, yours) {
             Click::Go(path) => {
-                let Some(&to) = path.last() else {
-                    return;
+                self.pending_sit.set(None);
+                self.walk_to(path, now);
+            }
+            Click::Sit { path, seat } => {
+                // Already walking (or standing) next to the seat: sit once
+                // there. Otherwise walk next to it first.
+                let stand = match path.last() {
+                    Some(&last) => last,
+                    None => dest,
                 };
-                if self.send(&ClientMsg::MoveTo { to }) {
-                    let mut world = self.world.borrow_mut();
-                    world.predict(path, now);
-                    let arrive = world.your_walk_end();
-                    self.markers.borrow_mut().set_target(to, now, arrive);
+                if path.is_empty() || self.walk_to(path, now) {
+                    self.pending_sit.set(Some(PendingSit { stand, seat }));
                 }
+                self.arrivals(now);
             }
             Click::Stay => {}
             Click::Refuse => {
@@ -450,6 +554,136 @@ impl Scene {
             }
         }
         self.request_frame();
+    }
+
+    /// Sends a walk along `path` and walks it at once (local prediction),
+    /// with the target marker. Returns whether it went out.
+    fn walk_to(&self, path: Vec<TilePos>, now: f64) -> bool {
+        let Some(&to) = path.last() else {
+            return false;
+        };
+        if !self.send(&ClientMsg::MoveTo { to }) {
+            return false;
+        }
+        let mut world = self.world.borrow_mut();
+        world.predict(path, now);
+        let arrive = world.your_walk_end();
+        self.markers.borrow_mut().set_target(to, now, arrive);
+        true
+    }
+
+    /// Whether a door trip is going on: input waits until it is over.
+    fn door_busy(&self) -> bool {
+        self.door.get().is_some()
+    }
+
+    /// What happens when your walk is over: a pending sit is sent, and a
+    /// door under your feet is asked for. Only a door that is where your
+    /// walk ends counts, not one a walk passes over (HUD sheet, Task 3).
+    fn arrivals(&self, now: f64) {
+        if self.door_busy() || self.forced_map.is_some() {
+            return;
+        }
+        let (dest, end) = {
+            let world = self.world.borrow();
+            match world.your_dest() {
+                Some(dest) => (dest, world.your_walk_end()),
+                None => return,
+            }
+        };
+        if let Some(sit) = self.pending_sit.get() {
+            match sit.due(dest, end, now) {
+                SitDue::Wait => {}
+                SitDue::Drop => self.pending_sit.set(None),
+                SitDue::Send(at) => {
+                    self.pending_sit.set(None);
+                    self.send(&ClientMsg::Sit { at });
+                }
+            }
+        }
+        if self.door_tried.get().is_some_and(|tried| tried != dest) {
+            self.door_tried.set(None);
+        }
+        if now < end || self.door_tried.get() == Some(dest) {
+            return;
+        }
+        if let Some(to) = door::door_to(self.map.get(), dest) {
+            self.door_tried.set(Some(dest));
+            self.start_door(to, now);
+        }
+    }
+
+    /// Starts a door trip to `to`: the fade begins, and the request goes
+    /// out now (or after the debug `?doorDelay`).
+    fn start_door(&self, to: RoomKind, now: f64) {
+        #[cfg(debug_assertions)]
+        let delay = self.debug.borrow().door_delay_ms;
+        #[cfg(not(debug_assertions))]
+        let delay = 0.0;
+        self.pending_sit.set(None);
+        self.keys.borrow_mut().clear();
+        self.door
+            .set(Some(DoorTrip::start(to, now, reduced_motion())));
+        self.door_send_at.set(Some(now + delay));
+        self.send_door(now);
+    }
+
+    /// Sends the door request once it is due. If it cannot go out (not
+    /// connected), the trip ends.
+    fn send_door(&self, now: f64) {
+        if !self.door_send_at.get().is_some_and(|at| now >= at) {
+            return;
+        }
+        self.door_send_at.set(None);
+        if !self.send(&ClientMsg::UseDoor) {
+            self.door.set(None);
+        }
+    }
+
+    /// Moves the door trip along at `now`: sends a delayed request, lets
+    /// held messages through once the screen is dark, gives up on a
+    /// request with no answer, and ends the trip after the fade in.
+    fn tick_door(&self, now: f64) {
+        let Some(mut trip) = self.door.get() else {
+            return;
+        };
+        self.send_door(now);
+        if trip.timed_out(now) {
+            trip.answer(Answer::Refused, now);
+            self.door.set(Some(trip));
+        }
+        self.release_held(now);
+        // The trip may have changed while the messages went through.
+        if let Some(trip) = self.door.get()
+            && trip.veil(now).is_none()
+        {
+            self.door.set(None);
+        }
+    }
+
+    /// Hands the held messages to the world once the door no longer holds
+    /// them back.
+    fn release_held(&self, now: f64) {
+        if self.door.get().is_some_and(|trip| trip.holds_messages(now)) {
+            return;
+        }
+        let held = std::mem::take(&mut *self.held.borrow_mut());
+        for msg in held {
+            self.apply_msg(msg, now);
+        }
+    }
+
+    /// A gesture button or key: sends the gesture, unless its button is
+    /// disabled, it would change nothing, or the last one went out too
+    /// recently. It shows once the server sends it back.
+    pub fn gesture(&self, gesture: Gesture) {
+        if !hud::should_send(gesture, &self.hud.get()) {
+            return;
+        }
+        let mut gate = self.gestures.get();
+        if gate.pass(now_ms()) && self.send(&ClientMsg::Gesture { gesture }) {
+            self.gestures.set(gate);
+        }
     }
 
     /// A direction key went down (`down`) or up.
@@ -472,6 +706,9 @@ impl Scene {
     /// it, or only turns to face a wall. A key held against a wall stalls:
     /// after the first try, each frame only compares two values.
     fn step_keys(&self, now: f64) {
+        if self.door_busy() {
+            return;
+        }
         let Some(from) = self.world.borrow().your_dest() else {
             return;
         };
@@ -503,24 +740,62 @@ impl Scene {
         self.taps.borrow_mut().clear();
     }
 
-    /// Hands a room message from the server to the world and redraws. A
-    /// `Welcome` may put you in another room, and so on another map.
+    /// Hands a room message from the server to the world and redraws.
+    /// While the screen fades out for a door, messages wait (`held`), so
+    /// the new room never shows through a half-dark veil.
     pub fn on_server_msg(self: &Rc<Self>, msg: ServerMsg) {
+        let now = now_ms();
+        self.release_held(now);
+        if self.door.get().is_some_and(|trip| trip.holds_messages(now)) {
+            self.held.borrow_mut().push(msg);
+        } else {
+            self.apply_msg(msg, now);
+        }
+        self.request_frame();
+    }
+
+    /// Applies one server message. A `Welcome` is a fresh snapshot, maybe
+    /// of another room and so another map: after a door, or after a
+    /// reconnect, which always lands in the plaza (ADR 020). Nothing from
+    /// the room before stays: no sit or door waiting, no marker. A
+    /// `Corrected` while a door request waits is the server refusing it.
+    fn apply_msg(&self, msg: ServerMsg, now: f64) {
         // In debug builds, `?demo` adds its guests after a `Welcome`.
         #[cfg(debug_assertions)]
         let welcome = matches!(msg, ServerMsg::Welcome { .. });
-        if let ServerMsg::Welcome { room, .. } = &msg {
-            self.enter(map_of(room.key));
+        match &msg {
+            ServerMsg::Welcome { room, .. } => {
+                self.enter(map_of(room.key));
+                if let Some(mut trip) = self.door.get() {
+                    trip.answer(Answer::Entered, now);
+                    self.door.set(Some(trip));
+                }
+                self.door_send_at.set(None);
+                self.door_tried.set(None);
+                self.pending_sit.set(None);
+                *self.markers.borrow_mut() = Markers::default();
+                self.keys.borrow_mut().clear();
+            }
+            ServerMsg::Corrected { .. } => {
+                if let Some(mut trip) = self.door.get()
+                    && trip.waiting()
+                    && self.door_send_at.get().is_none()
+                {
+                    trip.answer(Answer::Refused, now);
+                    self.door.set(Some(trip));
+                    self.toast_until.set(now + door::TOAST_MS);
+                }
+            }
+            _ => {}
         }
-        self.world.borrow_mut().apply(msg, now_ms());
+        self.world.borrow_mut().apply(msg, now);
         #[cfg(debug_assertions)]
         if welcome && !self.in_room() {
             let mut world = self.world.borrow_mut();
             self.debug
                 .borrow_mut()
-                .on_welcome(&mut world, self.map.get(), now_ms());
+                .on_welcome(&mut world, self.map.get(), now);
         }
-        self.request_frame();
     }
 
     /// Asks the browser for one animation frame, unless one is pending or
@@ -551,6 +826,10 @@ impl Scene {
     /// `visibilitychange` listener in `start` brings it back.
     fn frame(self: &Rc<Self>, now: f64) {
         self.frame_pending.set(false);
+        self.tick_door(now);
+        #[cfg(debug_assertions)]
+        self.debug_door(now);
+        self.arrivals(now);
         self.step_keys(now);
         #[cfg(debug_assertions)]
         self.debug
@@ -558,7 +837,41 @@ impl Scene {
             .tick(&mut self.world.borrow_mut(), now);
         self.world.borrow_mut().tick(now);
         self.draw(now);
+        self.update_hud(now);
         self.request_frame();
+    }
+
+    /// `?tryDoor`, in debug builds: asks for a door from wherever you
+    /// stand, a while after the `Welcome`, so the server refuses it and
+    /// the notice shows, as for a forged request.
+    #[cfg(debug_assertions)]
+    fn debug_door(&self, now: f64) {
+        let due = self.debug.borrow_mut().take_try_door(now);
+        if due && !self.door_busy() {
+            self.start_door(RoomKind::StudyRoom, now);
+        }
+    }
+
+    /// Works out the HUD at `now` and hands it to the view if it changed.
+    fn update_hud(&self, now: f64) {
+        let next = {
+            let world = self.world.borrow();
+            let you = hud::You {
+                known: world.you().is_some(),
+                gesture: world.your_gesture(now),
+                seated: world.your_seat().is_some(),
+            };
+            let (wave, dance, wave_left) = hud::buttons(you, self.door_busy());
+            Hud {
+                wave,
+                dance,
+                wave_left,
+                door_refused: now < self.toast_until.get(),
+            }
+        };
+        if next != self.hud.replace(next) {
+            self.set_hud.set(next);
+        }
     }
 
     /// The hour for the night: forced by `?hour=H` in a debug build, or the
@@ -703,7 +1016,69 @@ impl Scene {
         }
         self.draw_names(&ctx, &players, &cam, dpr);
         ctx.set_global_alpha(1.0);
+        if let Some(veil) = self.door.get().and_then(|trip| trip.veil(now)) {
+            self.draw_veil(&ctx, veil, dpr, now);
+        }
         self.draw_minimap(map, &world, now);
+    }
+
+    /// The door veil over the whole scene (the HUD stays above it, in the
+    /// page), and the panel with the room's name and "Entering…" while
+    /// the server takes long. Drawn in CSS pixels, like the names.
+    fn draw_veil(&self, ctx: &CanvasRenderingContext2d, veil: Veil, dpr: f64, now: f64) {
+        let Some(trip) = self.door.get() else {
+            return;
+        };
+        let (w, h) = (self.canvas.client_width(), self.canvas.client_height());
+        let _ = ctx.set_transform(dpr, 0.0, 0.0, dpr, 0.0, 0.0);
+        ctx.set_global_alpha(veil.alpha);
+        ctx.set_fill_style_str(VEIL);
+        ctx.fill_rect(0.0, 0.0, w.into(), h.into());
+        ctx.set_global_alpha(1.0);
+        if !veil.panel {
+            return;
+        }
+        let room = self.texts.room(trip.to);
+        let entering = self.texts.entering.as_str();
+        let width = |font: &str, text: &str| {
+            ctx.set_font(font);
+            ctx.measure_text(text).map_or(0.0, |m| m.width()).ceil() as i32
+        };
+        let text_w = width(PANEL_TITLE_FONT, room).max(width(PANEL_TEXT_FONT, entering));
+        let (x, y, pw) = door::panel_box(w, h, text_w);
+        let (x, y, pw, ph) = (
+            f64::from(x),
+            f64::from(y),
+            f64::from(pw),
+            f64::from(door::PANEL_H),
+        );
+        ctx.set_fill_style_str(PANEL_FILL);
+        rounded_rect(ctx, x, y, pw, ph, 12.0);
+        ctx.fill();
+        ctx.set_line_width(2.0);
+        ctx.set_stroke_style_str(PANEL_LINE);
+        rounded_rect(ctx, x + 1.0, y + 1.0, pw - 2.0, ph - 2.0, 11.0);
+        ctx.stroke();
+        ctx.set_text_align("center");
+        ctx.set_text_baseline("middle");
+        let cx = x + pw / 2.0;
+        ctx.set_font(PANEL_TITLE_FONT);
+        ctx.set_fill_style_str(PANEL_TITLE);
+        let _ = ctx.fill_text(room, cx, y + 22.0);
+        ctx.set_font(PANEL_TEXT_FONT);
+        ctx.set_fill_style_str(PANEL_TEXT);
+        let _ = ctx.fill_text(entering, cx, y + 42.0);
+        // Three dots under the text, one lit in turn, three times a second.
+        let lit = (now / 1000.0 * 3.0) as i64 % 3;
+        for i in 0..3 {
+            ctx.set_fill_style_str(if i == lit {
+                PANEL_DOT_ON
+            } else {
+                PANEL_DOT_OFF
+            });
+            let dx = cx.round() - 14.0 + 10.0 * i as f64;
+            ctx.fill_rect(dx, y + 58.0, 4.0, 4.0);
+        }
     }
 
     /// Draws the floor and the object pictures again if the scene or the
@@ -1092,16 +1467,25 @@ fn rounded_rect(ctx: &CanvasRenderingContext2d, x: f64, y: f64, w: f64, h: f64, 
     ctx.close_path();
 }
 
+/// What the scene tells the HUD (`app.rs`), and the language its own
+/// texts are in.
+pub struct SceneHud {
+    /// Which room you are in, for the minimap's title.
+    pub set_room: WriteSignal<RoomKind>,
+    /// The gesture buttons and the door notice.
+    pub set_hud: WriteSignal<Hud>,
+    pub lang: Lang,
+}
+
 /// Draws the scene on `canvas` and the minimap on `minimap`, and redraws
-/// them whenever the window changes size. `set_room` tells the HUD which
-/// room you are in. Returns the scene, so the network can hand it room
-/// messages.
+/// them whenever the window changes size. Returns the scene, so the
+/// network can hand it room messages and the gesture buttons can reach it.
 pub fn start(
     canvas: HtmlCanvasElement,
     minimap: HtmlCanvasElement,
-    set_room: WriteSignal<RoomKind>,
+    hud: SceneHud,
 ) -> Option<Rc<Scene>> {
-    let scene = Scene::new(canvas, minimap, set_room)?;
+    let scene = Scene::new(canvas, minimap, hud)?;
     // Book ch. 15 (`Rc`): the resize handler, the frame callbacks and the
     // network all need the scene. `Rc` lets them share one value, freed
     // when the last owner goes.
@@ -1169,6 +1553,15 @@ pub fn start(
             // Keys typed into a text field (a chat box, later) are text, not
             // steps. A key-up still counts, as above.
             if down && typing(&e) {
+                return;
+            }
+            // 1 waves and 2 dances, on a fresh press only.
+            let gesture =
+                input::gesture_from_key(&e.key()).or_else(|| input::gesture_from_key(&e.code()));
+            if let Some(gesture) = gesture {
+                if down && !e.repeat() {
+                    s.gesture(gesture);
+                }
                 return;
             }
             // `key` follows the keyboard layout; `code` is the physical
