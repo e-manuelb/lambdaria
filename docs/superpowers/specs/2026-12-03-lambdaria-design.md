@@ -59,7 +59,7 @@ Study is at the center [owner]: people come to learn, and the social side suppor
 - **Law:** GDPR (European Union) and LGPD (Brazil). Minimum age 16.
 - **Repository:** `github.com/e-manuelb/lambdaria`. Code, comments, docs, README, commits and PRs are all **in English** [owner].
 - **Workflow:**
-  - three bots take part: Tech Lead, Dev and QA;
+  - four bots take part: Tech Lead, Dev, QA and Designer;
   - nothing reaches `main` unless the owner approves and merges it.
 - **Source content:** the Atlas RPG's 128 masters, with about 1,200 questions, traps and bosses, from the Atlas RPG source repository (lesson files `staging/<region>/capitulos/*.js`, engine in `atlas/assets/rpg/`).
 
@@ -469,14 +469,16 @@ Each delivery ends working and deployed to staging. The **public launch** (annou
 - **Recurring news:** seasonal events and new tracks.
 
 ## 15. How the work flows
-- **Three bots:**
+- **Four bots:**
   - **Tech Lead** keeps this spec and the plans, breaks work into tasks and delegates;
   - **Dev** implements in its own workspace and branch, and opens the PR;
-  - **QA** validates at the exact SHA.
+  - **QA** validates function at the exact SHA (not the visual review);
+  - **Designer** reviews every PR that changes anything visible, at the exact SHA, against section 11 and the references, and draws design references before new visuals are implemented.
+- **New visuals:** a new visual without an approved reference starts with a Designer task: the Designer draws the reference, the owner approves it, and only then does the code task start.
 - **Merging:** only the owner merges.
 - **Study note:** each delivery produces a note for the owner that maps the code to Rust Book chapters.
 - **Teaching comments:** short and in English, as `// Book ch. N (topic): ...`, only where a Rust Book concept appears.
-- **Definition of done:** `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, and the WASM build.
+- **Definition of done:** `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`, and the WASM build. A task that changes anything visible (canvas, sprites, tiles, animation, screen layout, colours, on-screen text) also needs the Designer's approval of the PR head, on the same SHA as QA's.
 
 ## 16. Left to the builder
 - **Dependencies:** exact versions and supporting libraries. Justify each new dependency in its PR, watching the `.wasm` size.

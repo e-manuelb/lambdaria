@@ -60,6 +60,9 @@ cargo tree -p lambdaria-shared -e normal   # purity: must not list the crates ab
   positions or permissions. Answers never reach the client
   ([ADR 004](docs/adr/004-assessment-in-private-repo.md)).
 - **No third-party art:** all art is pixel art drawn by code.
+- **Visible changes:** a pull request that changes anything visible is
+  reviewed against [spec section 11](docs/superpowers/specs/2026-12-03-lambdaria-design.md#11-visual-style-owner)
+  and its references; include screenshots in the pull request.
 - **Dependencies:** explain each new one in the pull request; for the
   client, mention its `.wasm` size cost.
 - **Decisions:** a change that takes an architecture decision adds an ADR
