@@ -22,7 +22,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use lambdaria_shared::map::{Map, plaza};
+use lambdaria_shared::map::{Map, plaza, spawn_of};
 use lambdaria_shared::protocol::{ClientMsg, ServerMsg};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
@@ -42,6 +42,7 @@ use crate::render::life::{self, Life, View};
 use crate::render::marker;
 use crate::render::palette::Palette;
 use crate::render::sprite::SpriteKey;
+use crate::render::stand_in::display_map;
 use crate::render::tiles::TILE_PX;
 use crate::world::{Drawn, World};
 
@@ -174,11 +175,14 @@ fn tab_hidden() -> bool {
 impl Scene {
     fn new(canvas: HtmlCanvasElement) -> Option<Scene> {
         let map = plaza();
+        // Drawn with the objects shown as M1 tiles; moves are planned on
+        // the real map.
+        let shown = display_map(map);
         let palette = Palette::plaza();
         let mut cache = TileCache::new(palette.clone());
-        let layer = draw_map(map, &mut cache)?;
+        let layer = draw_map(&shown, &mut cache)?;
         let life_sprites = LifeSprites::new(&palette)?;
-        let spawn = map.spawn();
+        let spawn = spawn_of(map);
         // A different sky on every load; the tests seed `Life` themselves.
         let seed = (web_sys::js_sys::Math::random() * 9_007_199_254_740_992.0) as u64;
         let query = web_sys::window()
@@ -187,7 +191,7 @@ impl Scene {
         Some(Scene {
             canvas,
             map,
-            life: RefCell::new(Life::new(map, seed)),
+            life: RefCell::new(Life::new(&shown, seed)),
             life_sprites,
             clock: Cell::new(None),
             forced_hour: night::hour_override(&query),

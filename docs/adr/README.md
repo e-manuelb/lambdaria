@@ -27,7 +27,7 @@ Decisions are not deleted; when one changes, a new ADR supersedes the old one.
 | 006 | [Ingress only through Cloudflare](006-cloudflare-only-ingress.md) | Accepted | 2026-12-03 |
 | 007 | [Client on a static-assets Worker](007-static-assets-worker-client.md) | Accepted | 2026-12-03 |
 | 008 | [Web-first Leptos client](008-web-first-leptos-client.md) | Accepted | 2026-12-03 |
-| 009 | [Text map format](009-text-map-format.md) | Accepted | 2026-12-03 |
+| 009 | [Text map format](009-text-map-format.md) | Accepted, partly superseded by 019 | 2026-12-03 |
 | 010 | [Rooms as Tokio tasks](010-rooms-as-tasks.md) | Accepted | 2026-12-03 |
 | 011 | [Movement model](011-movement-model.md) | Accepted | 2026-12-03 |
 | 012 | [Guest identity](012-guest-identity.md) | Accepted | 2026-12-03 |
@@ -37,3 +37,4 @@ Decisions are not deleted; when one changes, a new ADR supersedes the old one.
 | 016 | [One-shot Atlas import](016-atlas-import.md) | Accepted | 2026-12-04 |
 | 017 | [Content checks in CI](017-content-checks.md) | Accepted | 2026-12-04 |
 | 018 | [Isometric view with open maps and interiors](018-isometric-view.md) | Accepted | 2026-12-04 |
+| 019 | [Map object layer: footprints, heights, doors and interior links](019-map-object-layer.md) | Accepted | 2026-12-04 |

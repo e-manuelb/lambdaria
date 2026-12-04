@@ -1,0 +1,50 @@
+# The study room behind the Rust Academy's door, 9 x 8 tiles, walls on the
+# north (y = 0) and west (x = 0) edges. No spawn: players arrive through the
+# plaza door and appear on (1,6).
+# Layout approved in M1.5 Task 2 (docs/superpowers/specs/assets/map-layout.html).
+#
+# Format: docs/adr/009-text-map-format.md (legend and map) and
+# docs/adr/019-map-object-layer.md (objects).
+# legend: one symbol per floor type; `spawn` marks the tile where new players appear.
+# map: one character per tile; the character under an object is the floor beneath it.
+# objects: one line per object:
+#   <kind> <x>,<y> <w>x<h> h=<px> <solid|walk|seat> [variant=<v>] [facing=<se|sw|ne|nw>]
+#     [porch=<y>] [wall=<w|n>] [door=<x>,<y> front=<x>,<y> [to=<map>:<x>,<y>]]
+#     [seats=<x>,<y>:<facing>;...]
+legend
+- planks
+map
+---------
+---------
+---------
+---------
+---------
+---------
+---------
+---------
+objects
+# wall pieces and the door
+door_interior 0,6 1x1 h=94 walk wall=w door=0,6 front=1,6 to=plaza:10,13
+blackboard 0,1 1x2 h=104 walk wall=w
+window 3,0 2x1 h=110 walk wall=n
+poster 6,0 1x1 h=106 walk wall=n
+# furniture
+desk_study 2,1 1x1 h=44 solid
+desk_study 2,2 1x1 h=44 solid
+desk_study 5,1 1x1 h=44 solid
+desk_study 5,2 1x1 h=44 solid
+chair_wood 3,1 1x1 h=48 seat facing=nw seats=3,1:nw
+chair_wood 3,2 1x1 h=48 seat facing=nw seats=3,2:nw
+chair_wood 6,1 1x1 h=48 seat facing=nw seats=6,1:nw
+chair_wood 6,2 1x1 h=48 seat facing=nw seats=6,2:nw
+bookshelf 7,0 1x1 h=96 solid facing=sw
+bookshelf 8,0 1x1 h=96 solid facing=sw
+floor_lamp 8,2 1x1 h=88 solid
+plant_pot 0,0 1x1 h=62 solid
+table_study 3,5 2x1 h=41 solid variant=along_x
+chair_wood 3,4 1x1 h=48 seat facing=sw seats=3,4:sw
+chair_wood 4,4 1x1 h=48 seat facing=sw seats=4,4:sw
+chair_wood 3,6 1x1 h=48 seat facing=ne seats=3,6:ne
+chair_wood 4,6 1x1 h=48 seat facing=ne seats=4,6:ne
+sofa 0,3 1x2 h=40 seat facing=se seats=0,3:se;0,4:se
+rug 5,4 4x4 h=0 walk

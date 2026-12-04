@@ -72,7 +72,7 @@ from 10 to 99 (ADR 012). With the browser in English the status line reads
 
 **Steps**
 1. On desktop, walk with the arrows and with WASD in all four directions.
-2. Walk into a house wall, the water and the tree border, and hold the key
+2. Walk into a building wall, the water and a tree, and hold the key
    for 3 s. Release, then press it again a few times.
 3. Hold a key along a wall, then turn into it.
 
@@ -94,9 +94,9 @@ from 10 to 99 (ADR 012). With the browser in English the status line reads
    each. While holding a pair, release one of the two keys. Then hold ← and
    → together.
 3. **Corner-cut attempt.** Stand just left of a bench (for example the one
-   at tile (13, 12), left of the fountain square: stand on (12, 12)) and
+   at tile (22, 23), just below and right of spawn: stand on (21, 23)) and
    hold ↓+→, which would cut the bench's corner. Repeat at the corner of a
-   house wall and of a tree.
+   building and of a tree.
 4. Watch all of it from the other browser too.
 
 **Expected**
@@ -114,7 +114,7 @@ from 10 to 99 (ADR 012). With the browser in English the status line reads
   the obstacle goes down first), the character does not move or slide
   along the bench or wall: it only turns to face the diagonal.
 - A single fresh key steps at once, so pressing ↓ a moment before → first
-  steps down to (12, 13), and from there walks diagonally down-right; that
+  steps down to (21, 24), and from there walks diagonally down-right; that
   is expected. In every case the character never cuts the corner, never
   passes through it, and the server never corrects it (no jump back).
 - The other browser sees the same diagonal walks and facings.

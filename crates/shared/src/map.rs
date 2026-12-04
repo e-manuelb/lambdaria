@@ -1,14 +1,21 @@
-//! Tile maps written as text, one character per tile, and the lobby plaza.
+//! Tile maps written as text: the floor, one character per tile, and an
+//! object layer on top (buildings, trees, benches, furniture). The open
+//! plaza and the study room are built in.
 //!
-//! A map file has two sections: a `legend` that gives each symbol a tile
-//! type, then the `map` itself, one line per row. The format and why it is
-//! text are in `docs/adr/009-text-map-format.md`.
+//! A map file has up to three sections: a `legend` that gives each symbol a
+//! floor type, the `map` itself, one line per row, and an optional list of
+//! `objects`. The format is in `docs/adr/009-text-map-format.md` and
+//! `docs/adr/019-map-object-layer.md`.
+
+mod object;
 
 use std::collections::HashMap;
 use std::fmt;
 use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
+
+pub use object::{Door, Facing, Link, Object, ObjectKind, Seat, WallSide};
 
 /// A tile's column (`x`) and row (`y`), counted from the top-left corner.
 ///
@@ -23,6 +30,10 @@ pub struct TilePos {
 
 /// What a tile is. Drawing (colours, detail) is the client's job; the map
 /// only says what is where.
+///
+/// The maps only use floors (`Grass` to `Sand`). The other tiles are the
+/// looks of the M1 top-down renderer: the client still uses them to show
+/// objects until it draws objects itself (ADR 019).
 // Book ch. 6 (enums): each kind of tile is one variant, and every `match` on
 // a `Tile` must handle all of them, so adding a variant makes the compiler
 // point at every place that needs updating.
@@ -33,12 +44,12 @@ pub enum Tile {
     Path,
     Cobble,
     Water,
-    Dock,
+    /// Wooden planks: the dock, and the study room's floor.
+    Planks,
+    Sand,
     Wall,
     Roof,
-    /// A study-room door. Decoration only in M1.
     Door,
-    /// The Duel Arena entrance. Decoration only in M1.
     ArenaGate,
     Bench,
     /// The notice board.
@@ -48,11 +59,13 @@ pub enum Tile {
 }
 
 impl Tile {
-    /// Whether a player can stand on this tile.
+    /// Whether a player can stand on this tile, before objects are added.
     pub fn walkable(&self) -> bool {
         // Book ch. 6 (match): `|` joins several patterns into one arm.
         match self {
-            Tile::Grass | Tile::Flowers | Tile::Path | Tile::Cobble | Tile::Dock => true,
+            Tile::Grass | Tile::Flowers | Tile::Path | Tile::Cobble | Tile::Planks | Tile::Sand => {
+                true
+            }
             Tile::Water
             | Tile::Wall
             | Tile::Roof
@@ -73,7 +86,8 @@ impl Tile {
             "path" => Tile::Path,
             "cobble" => Tile::Cobble,
             "water" => Tile::Water,
-            "dock" => Tile::Dock,
+            "planks" => Tile::Planks,
+            "sand" => Tile::Sand,
             "wall" => Tile::Wall,
             "roof" => Tile::Roof,
             "door" => Tile::Door,
@@ -88,14 +102,22 @@ impl Tile {
     }
 }
 
-/// A rectangular grid of tiles with one spawn tile.
+/// A rectangular grid of floor tiles, the objects standing on it, and at
+/// most one spawn tile.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Map {
     width: u16,
     height: u16,
     /// Row by row: the tile at `(x, y)` is at index `y * width + x`.
     tiles: Vec<Tile>,
-    spawn: TilePos,
+    /// The pathfinding grid, indexed like `tiles`: `true` where nobody can
+    /// stand, because of the floor or an object's footprint. Built once at
+    /// load, so A* and the server only ever read it.
+    blocked: Vec<bool>,
+    objects: Vec<Object>,
+    /// Where new players appear. Only top-level maps have one; interiors
+    /// are entered through a door.
+    spawn: Option<TilePos>,
 }
 
 /// Why [`Map::parse`] rejected a map.
@@ -123,10 +145,33 @@ pub enum MapError {
     },
     /// A map character is not in the legend.
     UnknownSymbol { symbol: char, at: TilePos },
-    /// No tile is marked `spawn`.
-    NoSpawn,
     /// More than one tile is marked `spawn`.
     SeveralSpawns,
+    /// The spawn tile is covered by an object that blocks it.
+    SpawnBlocked { at: TilePos },
+    /// A line of the `objects` section is not in the object format.
+    BadObjectLine { line: String },
+    /// An object line names a kind that does not exist.
+    UnknownObjectKind { name: String },
+    /// Part of an object's footprint is off the map.
+    FootprintOutsideMap { kind: ObjectKind, origin: TilePos },
+    /// Two objects that block their tiles share a tile.
+    OverlappingSolids {
+        first: ObjectKind,
+        second: ObjectKind,
+        at: TilePos,
+    },
+    /// A seat tile is not on its object's footprint.
+    SeatOutsideFootprint { kind: ObjectKind, at: TilePos },
+    /// A door tile is not on its object's footprint.
+    DoorOutsideFootprint { kind: ObjectKind, door: TilePos },
+    /// The tile in front of a door is not right beside it, outside the
+    /// footprint (so the door is not on the footprint's edge).
+    DoorFrontNotBeside { door: TilePos, front: TilePos },
+    /// Nobody can stand on a door tile.
+    DoorBlocked { door: TilePos },
+    /// Nobody can stand on the tile in front of a door.
+    DoorFrontBlocked { door: TilePos, front: TilePos },
 }
 
 /// One legend entry: the tile a symbol stands for, and whether it is spawn.
@@ -149,7 +194,7 @@ impl Map {
             // editor that leaves them does not break the file.
             match lines.next().map(str::trim_end) {
                 Some("legend") => break,
-                Some(line) if line.starts_with('#') || line.trim().is_empty() => continue,
+                Some(line) if is_comment(line) => continue,
                 _ => return Err(MapError::NoLegendSection),
             }
         }
@@ -162,7 +207,7 @@ impl Map {
             if line.trim_end() == "map" {
                 break;
             }
-            if line.starts_with('#') || line.trim().is_empty() {
+            if is_comment(line) {
                 continue;
             }
             // Book ch. 9 (the ? operator): `parse_legend_line` returns a
@@ -173,12 +218,26 @@ impl Map {
             }
         }
 
-        // Blank or whitespace-only lines at the end of the file are not rows.
-        let rows: Vec<&str> = lines.collect();
+        // The grid runs until an `objects` line or the end of the file.
+        // Book ch. 13 (iterators): `by_ref` borrows the iterator, so
+        // `take_while` stops at `objects` and `lines` goes on after it.
+        let rows: Vec<&str> = lines
+            .by_ref()
+            .take_while(|line| line.trim_end() != "objects")
+            .collect();
+        // Blank or whitespace-only lines at the end of the grid are not rows.
         let rows = match rows.iter().rposition(|r| !r.trim().is_empty()) {
             Some(last) => &rows[..=last],
             None => return Err(MapError::EmptyMap),
         };
+
+        let mut objects = Vec::new();
+        for line in lines {
+            if is_comment(line) {
+                continue;
+            }
+            objects.push(object::parse_object_line(line)?);
+        }
 
         let expected = rows[0].chars().count();
         let width = u16::try_from(expected).map_err(|_| MapError::TooLarge)?;
@@ -215,15 +274,102 @@ impl Map {
             }
         }
 
-        Ok(Map {
+        let blocked = tiles.iter().map(|t| !t.walkable()).collect();
+        let mut map = Map {
             width,
             height,
             tiles,
-            spawn: spawn.ok_or(MapError::NoSpawn)?,
-        })
+            blocked,
+            objects: Vec::new(),
+            spawn,
+        };
+        map.add_objects(objects)?;
+        if let Some(at) = map.spawn
+            && !map.is_walkable(at)
+        {
+            return Err(MapError::SpawnBlocked { at });
+        }
+        Ok(map)
     }
 
-    /// The tile at `p`, or `None` outside the map.
+    /// Checks the objects against the floor and each other, marks the
+    /// tiles they block, and keeps them.
+    fn add_objects(&mut self, objects: Vec<Object>) -> Result<(), MapError> {
+        // Book ch. 8 (vectors): which blocking object stands on each tile,
+        // by its index in `objects`; a second one on the same tile is an
+        // overlap.
+        let mut owner: Vec<Option<usize>> = vec![None; self.tiles.len()];
+        for (i, o) in objects.iter().enumerate() {
+            let far_x = u32::from(o.origin.x) + u32::from(o.width);
+            let far_y = u32::from(o.origin.y) + u32::from(o.depth);
+            if far_x > u32::from(self.width) || far_y > u32::from(self.height) {
+                return Err(MapError::FootprintOutsideMap {
+                    kind: o.kind,
+                    origin: o.origin,
+                });
+            }
+            if let Some(seat) = o.seats.iter().find(|s| !o.covers(s.at)) {
+                return Err(MapError::SeatOutsideFootprint {
+                    kind: o.kind,
+                    at: seat.at,
+                });
+            }
+            if o.walkable {
+                continue;
+            }
+            for p in o.tiles() {
+                let index = self.index(p);
+                if let Some(first) = owner[index] {
+                    return Err(MapError::OverlappingSolids {
+                        first: objects[first].kind,
+                        second: o.kind,
+                        at: p,
+                    });
+                }
+                owner[index] = Some(i);
+                if o.blocks(p) {
+                    self.blocked[index] = true;
+                }
+            }
+        }
+
+        // Doors last: whether a tile is walkable depends on every object.
+        for o in &objects {
+            let Some(door) = &o.door else { continue };
+            if !o.covers(door.at) {
+                return Err(MapError::DoorOutsideFootprint {
+                    kind: o.kind,
+                    door: door.at,
+                });
+            }
+            let dx = i32::from(door.front.x) - i32::from(door.at.x);
+            let dy = i32::from(door.front.y) - i32::from(door.at.y);
+            if dx.abs() + dy.abs() != 1 || o.covers(door.front) {
+                return Err(MapError::DoorFrontNotBeside {
+                    door: door.at,
+                    front: door.front,
+                });
+            }
+            if !self.is_walkable(door.at) {
+                return Err(MapError::DoorBlocked { door: door.at });
+            }
+            if !self.is_walkable(door.front) {
+                return Err(MapError::DoorFrontBlocked {
+                    door: door.at,
+                    front: door.front,
+                });
+            }
+        }
+        self.objects = objects;
+        Ok(())
+    }
+
+    /// The index of `p` in `tiles` and `blocked`. `p` must be on the map.
+    fn index(&self, p: TilePos) -> usize {
+        usize::from(p.y) * usize::from(self.width) + usize::from(p.x)
+    }
+
+    /// The floor tile at `p`, or `None` outside the map.
     pub fn tile(&self, p: TilePos) -> Option<Tile> {
         if p.x >= self.width || p.y >= self.height {
             return None;
@@ -231,15 +377,16 @@ impl Map {
         // Book ch. 8 (vectors): the grid is one flat `Vec`, row after row.
         // `get` returns `None` instead of panicking on a bad index; the check
         // above already rules that out, but a map must never crash the server.
-        let index = usize::from(p.y) * usize::from(self.width) + usize::from(p.x);
-        self.tiles.get(index).copied()
+        self.tiles.get(self.index(p)).copied()
     }
 
-    /// Whether a player can stand at `p`. Outside the map is never walkable.
+    /// Whether a player can stand at `p`: a walkable floor that no object
+    /// blocks. Outside the map is never walkable.
     pub fn is_walkable(&self, p: TilePos) -> bool {
-        // Book ch. 6 (Option): `is_some_and` is true only for `Some` with a
-        // walkable tile.
-        self.tile(p).is_some_and(|t| t.walkable())
+        if p.x >= self.width || p.y >= self.height {
+            return false;
+        }
+        self.blocked.get(self.index(p)) == Some(&false)
     }
 
     /// Width in tiles.
@@ -252,10 +399,35 @@ impl Map {
         self.height
     }
 
-    /// Where new players appear.
-    pub fn spawn(&self) -> TilePos {
+    /// Where new players appear, if this is a top-level map. Interiors
+    /// have none: players arrive through a door.
+    pub fn spawn(&self) -> Option<TilePos> {
         self.spawn
     }
+
+    /// The objects, in file order.
+    pub fn objects(&self) -> &[Object] {
+        &self.objects
+    }
+
+    /// A copy of this map with some floor tiles swapped for others, for a
+    /// renderer that shows objects as tiles. What is walkable stays exactly
+    /// as on this map. Positions off the map are ignored.
+    pub fn with_tiles(&self, swaps: impl IntoIterator<Item = (TilePos, Tile)>) -> Map {
+        let mut copy = self.clone();
+        for (p, tile) in swaps {
+            if p.x < self.width && p.y < self.height {
+                let index = self.index(p);
+                copy.tiles[index] = tile;
+            }
+        }
+        copy
+    }
+}
+
+/// Comments (`#`) and blank lines, allowed outside the grid.
+fn is_comment(line: &str) -> bool {
+    line.starts_with('#') || line.trim().is_empty()
 }
 
 /// Parses `<symbol> <tile>` or `<symbol> <tile> spawn`.
@@ -302,257 +474,209 @@ impl fmt::Display for MapError {
                 write!(f, "row {row} has {len} tiles, expected {expected}")
             }
             MapError::UnknownSymbol { symbol, at } => {
-                write!(
-                    f,
-                    "symbol {symbol:?} at ({}, {}) is not in the legend",
-                    at.x, at.y
-                )
+                write!(f, "symbol {symbol:?} at {} is not in the legend", xy(*at))
             }
-            MapError::NoSpawn => write!(f, "no tile is marked spawn"),
             MapError::SeveralSpawns => write!(f, "more than one tile is marked spawn"),
+            MapError::SpawnBlocked { at } => {
+                write!(f, "an object blocks the spawn tile {}", xy(*at))
+            }
+            MapError::BadObjectLine { line } => write!(f, "bad object line: {line:?}"),
+            MapError::UnknownObjectKind { name } => write!(f, "unknown object kind {name:?}"),
+            MapError::FootprintOutsideMap { kind, origin } => {
+                write!(f, "{kind} at {} does not fit on the map", xy(*origin))
+            }
+            MapError::OverlappingSolids { first, second, at } => {
+                write!(f, "{first} and {second} both stand on {}", xy(*at))
+            }
+            MapError::SeatOutsideFootprint { kind, at } => {
+                write!(f, "seat {} is not on the {kind}", xy(*at))
+            }
+            MapError::DoorOutsideFootprint { kind, door } => {
+                write!(f, "door {} is not on the {kind}", xy(*door))
+            }
+            MapError::DoorFrontNotBeside { door, front } => write!(
+                f,
+                "the front {} of door {} is not beside it, outside the footprint",
+                xy(*front),
+                xy(*door)
+            ),
+            MapError::DoorBlocked { door } => {
+                write!(f, "nobody can stand on door {}", xy(*door))
+            }
+            MapError::DoorFrontBlocked { door, front } => write!(
+                f,
+                "nobody can stand on {}, in front of door {}",
+                xy(*front),
+                xy(*door)
+            ),
         }
     }
 }
 
 impl std::error::Error for MapError {}
 
-/// The lobby plaza, where every player spawns (spec 6.2).
-///
-/// The map text is built into the binary, and parsed the first time this is
-/// called.
-pub fn plaza() -> &'static Map {
+/// `(x, y)`, for error messages.
+fn xy(p: TilePos) -> String {
+    format!("({}, {})", p.x, p.y)
+}
+
+/// Every map of the game, by id, checked together: the door links between
+/// them point at maps that exist and at tiles a player can stand on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MapSet {
+    // Book ch. 8 (HashMap): maps are looked up by id, the name a door link
+    // uses (`to=study_room:1,6`).
+    maps: HashMap<String, Map>,
+}
+
+/// Why [`MapSet::load`] rejected a set of maps.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LoadError {
+    /// One map file is wrong on its own.
+    Map { id: String, error: MapError },
+    /// Two maps have the same id.
+    DuplicateId { id: String },
+    /// A door leads to a map that is not in the set.
+    UnknownLink {
+        from: String,
+        door: TilePos,
+        to: String,
+    },
+    /// A door leads to a tile nobody can stand on.
+    LinkTargetBlocked {
+        from: String,
+        door: TilePos,
+        to: String,
+        at: TilePos,
+    },
+    /// A map has no spawn and no door leads into it, so nobody could ever
+    /// get there.
+    NoWayIn { id: String },
+}
+
+impl MapSet {
+    /// Parses every `(id, text)` pair and checks the links between them.
+    pub fn load<'a>(
+        files: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) -> Result<MapSet, LoadError> {
+        let mut maps = HashMap::new();
+        for (id, text) in files {
+            // Book ch. 9 (map_err): wraps the `MapError` with the map's id,
+            // so the message says which file is wrong.
+            let map = Map::parse(text).map_err(|error| LoadError::Map {
+                id: id.to_string(),
+                error,
+            })?;
+            if maps.insert(id.to_string(), map).is_some() {
+                return Err(LoadError::DuplicateId { id: id.to_string() });
+            }
+        }
+        let set = MapSet { maps };
+        set.check_links()?;
+        Ok(set)
+    }
+
+    /// Every door link points at an existing map and a walkable tile, and
+    /// every map without a spawn has a door leading in.
+    fn check_links(&self) -> Result<(), LoadError> {
+        let mut entered: Vec<&str> = Vec::new();
+        for (from, map) in &self.maps {
+            for door in map.objects().iter().filter_map(|o| o.door.as_ref()) {
+                let Some(link) = &door.link else { continue };
+                let Some(target) = self.maps.get(&link.map) else {
+                    return Err(LoadError::UnknownLink {
+                        from: from.clone(),
+                        door: door.at,
+                        to: link.map.clone(),
+                    });
+                };
+                if !target.is_walkable(link.at) {
+                    return Err(LoadError::LinkTargetBlocked {
+                        from: from.clone(),
+                        door: door.at,
+                        to: link.map.clone(),
+                        at: link.at,
+                    });
+                }
+                entered.push(&link.map);
+            }
+        }
+        for (id, map) in &self.maps {
+            if map.spawn().is_none() && !entered.contains(&id.as_str()) {
+                return Err(LoadError::NoWayIn { id: id.clone() });
+            }
+        }
+        Ok(())
+    }
+
+    /// The map with this id.
+    pub fn get(&self, id: &str) -> Option<&Map> {
+        self.maps.get(id)
+    }
+}
+
+impl fmt::Display for LoadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            LoadError::Map { id, error } => write!(f, "map {id:?}: {error}"),
+            LoadError::DuplicateId { id } => write!(f, "two maps are called {id:?}"),
+            LoadError::UnknownLink { from, door, to } => write!(
+                f,
+                "map {from:?}: door {} leads to {to:?}, which does not exist",
+                xy(*door)
+            ),
+            LoadError::LinkTargetBlocked { from, door, to, at } => write!(
+                f,
+                "map {from:?}: door {} leads to {} on {to:?}, where nobody can stand",
+                xy(*door),
+                xy(*at)
+            ),
+            LoadError::NoWayIn { id } => {
+                write!(f, "map {id:?} has no spawn and no door leads into it")
+            }
+        }
+    }
+}
+
+impl std::error::Error for LoadError {}
+
+/// The id of the lobby plaza, where every player spawns.
+pub const PLAZA: &str = "plaza";
+/// The id of the study room, the interior behind the Rust Academy's door.
+pub const STUDY_ROOM: &str = "study_room";
+
+/// Every map of the game, built into the binary and loaded the first time
+/// this is called.
+pub fn maps() -> &'static MapSet {
     // Book ch. 16 (shared state): `OnceLock` runs the closure once, even if
-    // several threads call `plaza()` at the same time, and hands every caller
-    // a reference to the same `Map`. That is why the result can be
-    // `&'static`: the map lives as long as the program.
-    static PLAZA: OnceLock<Map> = OnceLock::new();
-    PLAZA.get_or_init(|| {
-        // `include_str!` reads the file at compile time. A broken plaza is a
+    // several threads call `maps()` at the same time, and hands every caller
+    // a reference to the same `MapSet`. That is why the result can be
+    // `&'static`: the maps live as long as the program.
+    static MAPS: OnceLock<MapSet> = OnceLock::new();
+    MAPS.get_or_init(|| {
+        // `include_str!` reads the files at compile time. A broken map is a
         // bug in this repository, caught by the tests, so `expect` is right.
-        Map::parse(include_str!("../maps/plaza.map")).expect("maps/plaza.map is valid")
+        MapSet::load([
+            (PLAZA, include_str!("../maps/plaza.map")),
+            (STUDY_ROOM, include_str!("../maps/study_room.map")),
+        ])
+        .unwrap_or_else(|e| panic!("the built-in maps are invalid: {e}"))
     })
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const SMALL: &str = "\
-# A comment.
-legend
-. grass
-@ cobble spawn
-W wall
-map
-.@W
-W..
-";
-
-    fn pos(x: u16, y: u16) -> TilePos {
-        TilePos { x, y }
-    }
-
-    #[test]
-    fn parse_small_map() {
-        let map = Map::parse(SMALL).unwrap();
-        assert_eq!((map.width(), map.height()), (3, 2));
-        assert_eq!(map.spawn(), pos(1, 0));
-        assert_eq!(map.tile(pos(0, 0)), Some(Tile::Grass));
-        assert_eq!(map.tile(pos(1, 0)), Some(Tile::Cobble));
-        assert_eq!(map.tile(pos(2, 0)), Some(Tile::Wall));
-        assert_eq!(map.tile(pos(0, 1)), Some(Tile::Wall));
-        assert_eq!(map.tile(pos(3, 0)), None);
-        assert_eq!(map.tile(pos(0, 2)), None);
-        assert!(map.is_walkable(pos(0, 0)));
-        assert!(!map.is_walkable(pos(2, 0)));
-        assert!(!map.is_walkable(pos(9, 9)));
-    }
-
-    #[test]
-    fn unknown_symbol_is_error() {
-        let text = SMALL.replace("W..", "W.?");
-        assert_eq!(
-            Map::parse(&text),
-            Err(MapError::UnknownSymbol {
-                symbol: '?',
-                at: pos(2, 1)
-            })
-        );
-    }
-
-    #[test]
-    fn ragged_rows_are_error() {
-        let text = SMALL.replace("W..", "W.");
-        assert_eq!(
-            Map::parse(&text),
-            Err(MapError::RaggedRow {
-                row: 1,
-                len: 2,
-                expected: 3
-            })
-        );
-    }
-
-    #[test]
-    fn spawn_must_appear_once() {
-        let none = SMALL.replace(".@W", "..W");
-        assert_eq!(Map::parse(&none), Err(MapError::NoSpawn));
-        let two = SMALL.replace("W..", "W.@");
-        assert_eq!(Map::parse(&two), Err(MapError::SeveralSpawns));
-    }
-
-    #[test]
-    fn bad_legend_is_error() {
-        let unknown_tile = SMALL.replace(". grass", ". lava");
-        assert_eq!(
-            Map::parse(&unknown_tile),
-            Err(MapError::UnknownTile {
-                name: "lava".to_string()
-            })
-        );
-        let duplicate = SMALL.replace("W wall", ". wall");
-        assert_eq!(
-            Map::parse(&duplicate),
-            Err(MapError::DuplicateSymbol { symbol: '.' })
-        );
-        assert_eq!(Map::parse("legend\n. grass\n"), Err(MapError::NoMapSection));
-        assert_eq!(
-            Map::parse("legend\n. grass\nmap\n"),
-            Err(MapError::EmptyMap)
-        );
-    }
-
-    /// Pins which tiles a player can stand on. The server judges moves with
-    /// this table, so changing it must be a deliberate edit here too.
-    #[test]
-    fn walkable_table() {
-        let table = [
-            (Tile::Grass, true),
-            (Tile::Flowers, true),
-            (Tile::Path, true),
-            (Tile::Cobble, true),
-            (Tile::Dock, true),
-            (Tile::Water, false),
-            (Tile::Wall, false),
-            (Tile::Roof, false),
-            (Tile::Door, false),
-            (Tile::ArenaGate, false),
-            (Tile::Bench, false),
-            (Tile::Board, false),
-            (Tile::Tree, false),
-            (Tile::Lamp, false),
-        ];
-        for (tile, walkable) in table {
-            assert_eq!(tile.walkable(), walkable, "{tile:?}");
-        }
-        // Every variant is in the table: this `match` stops compiling when a
-        // variant is added, as a reminder to add it above.
-        for (tile, _) in table {
-            match tile {
-                Tile::Grass
-                | Tile::Flowers
-                | Tile::Path
-                | Tile::Cobble
-                | Tile::Dock
-                | Tile::Water
-                | Tile::Wall
-                | Tile::Roof
-                | Tile::Door
-                | Tile::ArenaGate
-                | Tile::Bench
-                | Tile::Board
-                | Tile::Tree
-                | Tile::Lamp => {}
-            }
-        }
-    }
-
-    /// Trailing spaces after a section name, and blank or whitespace-only
-    /// lines after the last row, are ignored.
-    #[test]
-    fn trailing_whitespace_is_ignored() {
-        let text = SMALL
-            .replace("legend\n", "legend \t\n")
-            .replace("map\n", "map  \n")
-            + "   \n\t\n";
-        assert_eq!(Map::parse(&text), Map::parse(SMALL));
-        assert!(Map::parse(&text).is_ok());
-    }
-
-    #[test]
-    fn plaza_spawn_is_walkable() {
-        let map = plaza();
-        assert!(map.is_walkable(map.spawn()));
-    }
-
-    #[test]
-    fn plaza_is_about_40_by_30() {
-        let map = plaza();
-        assert_eq!((map.width(), map.height()), (40, 30));
-    }
-
-    /// Every walkable tile can be reached from spawn, walking one tile up,
-    /// down, left or right at a time.
-    #[test]
-    fn plaza_is_connected() {
-        let map = plaza();
-        let (w, h) = (usize::from(map.width()), usize::from(map.height()));
-        let mut seen = vec![false; w * h];
-        let mut todo = vec![map.spawn()];
-        seen[usize::from(map.spawn().y) * w + usize::from(map.spawn().x)] = true;
-        while let Some(p) = todo.pop() {
-            let neighbours = [
-                (p.x.checked_sub(1), Some(p.y)),
-                (p.x.checked_add(1), Some(p.y)),
-                (Some(p.x), p.y.checked_sub(1)),
-                (Some(p.x), p.y.checked_add(1)),
-            ];
-            for (x, y) in neighbours {
-                let (Some(x), Some(y)) = (x, y) else { continue };
-                let n = pos(x, y);
-                if map.is_walkable(n) {
-                    let i = usize::from(y) * w + usize::from(x);
-                    if !seen[i] {
-                        seen[i] = true;
-                        todo.push(n);
-                    }
-                }
-            }
-        }
-        for y in 0..map.height() {
-            for x in 0..map.width() {
-                let p = pos(x, y);
-                let i = usize::from(y) * w + usize::from(x);
-                assert!(
-                    !map.is_walkable(p) || seen[i],
-                    "walkable tile {p:?} can't be reached from spawn"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn plaza_has_the_spec_6_2_elements() {
-        let map = plaza();
-        let mut found = Vec::new();
-        for y in 0..map.height() {
-            for x in 0..map.width() {
-                found.push(map.tile(pos(x, y)).unwrap());
-            }
-        }
-        for tile in [
-            Tile::Dock,
-            Tile::ArenaGate,
-            Tile::Board,
-            Tile::Bench,
-            Tile::Door,
-            Tile::Grass,
-            Tile::Path,
-            Tile::Cobble,
-            Tile::Water,
-        ] {
-            assert!(found.contains(&tile), "{tile:?} missing from the plaza");
-        }
-        assert_eq!(found.iter().filter(|t| **t == Tile::Door).count(), 2);
-    }
+/// The lobby plaza, where every player spawns (spec 6.2).
+pub fn plaza() -> &'static Map {
+    maps()
+        .get(PLAZA)
+        .expect("the plaza is in the built-in maps")
 }
+
+/// The spawn of a top-level map such as the plaza. Only for maps that are
+/// known to have one: every built-in top-level map does (checked by the
+/// tests), so a missing spawn is a bug in this repository.
+pub fn spawn_of(map: &Map) -> TilePos {
+    map.spawn().expect("a top-level map has a spawn")
+}
+
+#[cfg(test)]
+mod tests;

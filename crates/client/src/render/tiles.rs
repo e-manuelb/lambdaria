@@ -93,7 +93,7 @@ fn is_grass(t: Option<Tile>) -> bool {
 
 /// Hard floors, where grass creeps in from the edges.
 fn is_hard_floor(t: Tile) -> bool {
-    matches!(t, Tile::Path | Tile::Cobble | Tile::Dock)
+    matches!(t, Tile::Path | Tile::Cobble | Tile::Planks)
 }
 
 /// Objects drawn on top of a floor picked from their neighbours.
@@ -112,8 +112,14 @@ fn neighbor(map: &Map, pos: TilePos, dx: i32, dy: i32) -> Option<Tile> {
 /// Side neighbours count twice, corners once. Grass when none is a floor.
 fn floor_under(map: &Map, pos: TilePos) -> Tile {
     // Fixed order, so a tie always picks the same floor.
-    const FLOORS: [Tile; 4] = [Tile::Cobble, Tile::Path, Tile::Grass, Tile::Dock];
-    let mut votes = [0u32; 4];
+    const FLOORS: [Tile; 5] = [
+        Tile::Cobble,
+        Tile::Path,
+        Tile::Grass,
+        Tile::Planks,
+        Tile::Sand,
+    ];
+    let mut votes = [0u32; 5];
     for dy in -1..=1 {
         for dx in -1..=1 {
             if (dx, dy) == (0, 0) {
@@ -368,7 +374,8 @@ impl<'a, P: Paint> Brush<'a, P> {
             Tile::Flowers => self.flowers(pal),
             Tile::Path => self.path(pal),
             Tile::Cobble => self.cobble(pal),
-            Tile::Dock => self.dock(pal),
+            Tile::Planks => self.dock(pal),
+            Tile::Sand => self.sand(pal),
             Tile::Water => self.water(pal),
             Tile::Wall => self.wall(pal),
             Tile::Roof => self.roof(pal),
@@ -543,6 +550,20 @@ impl<'a, P: Paint> Brush<'a, P> {
         }
     }
 
+    /// Light sand with a few darker grains. A plain stand-in until the
+    /// isometric floors are drawn.
+    fn sand(&mut self, pal: &Palette) {
+        let a = pal.region.ground;
+        self.r(0, 0, 16, 16, a);
+        for j in 0..4 {
+            for i in 0..4 {
+                if self.h(i * 4, j * 4, 23) > 0.7 {
+                    self.r(i * 4 + 1, j * 4 + 2, 1, 1, a.shade(-0.15));
+                }
+            }
+        }
+    }
+
     /// Still water with a dark rim along the shore. The ripples, the foam
     /// and the sparkles move, so the layer of life draws them every frame
     /// (`life::draw_water`).
@@ -550,7 +571,7 @@ impl<'a, P: Paint> Brush<'a, P> {
         let a = pal.region.water;
         self.r(0, 0, 16, 16, a);
         // Land is anything but water and the dock, which stands over water.
-        let land = |t: Option<Tile>| matches!(t, Some(t) if t != Tile::Water && t != Tile::Dock);
+        let land = |t: Option<Tile>| matches!(t, Some(t) if t != Tile::Water && t != Tile::Planks);
         let rim = a.shade(-0.32);
         let near = self.key.near;
         if land(near.up) {
@@ -882,11 +903,17 @@ impl<'a, P: Paint> Brush<'a, P> {
 mod tests {
     use super::*;
     use crate::render::paint::Recorder;
-    use lambdaria_shared::map::plaza;
+    use crate::render::stand_in::display_map;
+    use lambdaria_shared::map::{plaza, spawn_of};
+
+    /// The plaza as drawn: objects shown as M1 tiles.
+    fn shown() -> Map {
+        display_map(plaza())
+    }
     use std::collections::HashSet;
 
     fn plaza_keys() -> Vec<TileKey> {
-        let map = plaza();
+        let map = &shown();
         let mut keys = Vec::new();
         for y in 0..map.height() {
             for x in 0..map.width() {
@@ -898,7 +925,7 @@ mod tests {
 
     #[test]
     fn tile_variant_is_deterministic() {
-        let map = plaza();
+        let map = &shown();
         for y in 0..map.height() {
             for x in 0..map.width() {
                 let pos = TilePos { x, y };
@@ -965,28 +992,27 @@ mod tests {
 
     #[test]
     fn objects_stand_on_the_floor_around_them() {
-        let map = plaza();
-        // The benches of the plaza stand on cobblestones, and every tree on
-        // grass.
+        let map = &shown();
+        // The benches of the plaza stand on cobblestones, and every tree
+        // (and every fence, shown as a hedge) on a floor picked from its
+        // neighbours.
         let keys = plaza_keys();
         assert!(
             keys.iter()
                 .filter(|k| k.tile == Tile::Bench)
                 .all(|k| k.floor == Tile::Cobble)
         );
-        assert!(
-            keys.iter()
-                .filter(|k| k.tile == Tile::Tree)
-                .all(|k| k.floor == Tile::Grass)
-        );
+        for k in keys.iter().filter(|k| k.tile == Tile::Tree) {
+            assert!(k.floor.walkable() && !is_object(k.floor), "{k:?}");
+        }
         // Floors stand on themselves.
-        let spawn = key_at(map, map.spawn()).expect("spawn is on the map");
+        let spawn = key_at(map, spawn_of(map)).expect("spawn is on the map");
         assert_eq!(spawn.floor, spawn.tile);
     }
 
     #[test]
     fn chimneys_rise_above_their_roof() {
-        let map = plaza();
+        let map = &shown();
         let pal = Palette::plaza();
         let mut chimneys = 0;
         for y in 0..map.height() {
@@ -1008,12 +1034,12 @@ mod tests {
                 assert_eq!(top, -10, "ten art pixels above the roof edge");
             }
         }
-        assert_eq!(chimneys, 3, "one per house");
+        assert_eq!(chimneys, 7, "one per building");
     }
 
     #[test]
     fn barrels_and_pots_stand_by_the_houses() {
-        let map = plaza();
+        let map = &shown();
         let mut found = Vec::new();
         for y in 0..map.height() {
             for x in 0..map.width() {
@@ -1025,8 +1051,20 @@ mod tests {
                 }
             }
         }
-        assert!(found.contains(&Decor::Barrel));
-        assert!(found.contains(&Decor::Pot));
+        // The plaza's buildings have a porch row in front of their walls
+        // (ADR 019), so there may be none there; a long wall over grass
+        // shows both kinds.
+        let row = "W".repeat(40);
+        let text = format!(
+            "legend\n. grass\n@ grass spawn\nW wall\nmap\n{row}\n@{}\n",
+            ".".repeat(39)
+        );
+        let wall = Map::parse(&text).unwrap();
+        let decor: Vec<Decor> = (0..40)
+            .filter_map(|x| decor_at(&wall, TilePos { x, y: 1 }))
+            .collect();
+        assert!(decor.contains(&Decor::Barrel));
+        assert!(decor.contains(&Decor::Pot));
         // Drawn into the map once: all inside the map.
         let mut rec = Recorder::default();
         draw_extras(&mut rec, map, &Palette::plaza());
@@ -1056,7 +1094,7 @@ mod tests {
     #[test]
     #[ignore = "writes target/plaza.ppm; run it only for a visual review"]
     fn write_plaza_picture() {
-        let map = plaza();
+        let map = &shown();
         let pal = Palette::plaza();
         let (w, h) = (
             usize::from(map.width()) * 32,

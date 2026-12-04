@@ -1,6 +1,7 @@
 # 009. Text map format
 
-- **Status:** Accepted
+- **Status:** Accepted; partly superseded by [019](019-map-object-layer.md)
+  (objects, optional spawn, map sets)
 - **Date:** 2026-12-03
 
 ## Context

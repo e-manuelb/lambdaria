@@ -1,9 +1,10 @@
 //! Integration tests for the plaza room: real WebSocket clients talking to
 //! the real server, as browsers would (M1 Task 4).
 //!
-//! Positions refer to `crates/shared/maps/plaza.map`. Spawn is (19, 14) on
-//! the cobbled square; the notice board is at (19, 10) and (20, 10); water
-//! fills rows 25 to 29 except the dock.
+//! Positions refer to `crates/shared/maps/plaza.map` (the 40 × 40 open
+//! plaza, ADR 019). Spawn is (21, 22) on the cobbled square; the notice
+//! board is the object on (17, 14), a bench stands on (22, 23), and water
+//! fills rows 33 to 39 except the dock.
 
 use std::net::SocketAddr;
 use std::time::{Duration, Instant};
@@ -101,7 +102,7 @@ async fn send(client: &mut Client, msg: ClientMsg) {
 }
 
 /// Water, where no walk can end.
-const WATER: TilePos = TilePos { x: 5, y: 27 };
+const WATER: TilePos = TilePos { x: 5, y: 35 };
 
 /// Checks that the room has nothing waiting for this client. A refused
 /// `MoveTo` goes through the same room and outbox as every other room
@@ -122,7 +123,7 @@ async fn two_guests_see_each_other() {
     let addr = spawn_server(Settings::default()).await;
     let mut a = join(addr).await;
     assert_eq!(a.players, vec![a.id]);
-    assert_eq!(a.pos, pos(19, 14), "the first guest appears at spawn");
+    assert_eq!(a.pos, pos(21, 22), "the first guest appears at spawn");
 
     let b = join(addr).await;
     assert_eq!(b.players.len(), 2);
@@ -145,7 +146,7 @@ async fn move_to_broadcasts_walk() {
     let mut b = join(addr).await;
     next_msg(&mut a.client).await; // Joined (b)
 
-    let to = pos(25, 15);
+    let to = pos(27, 21);
     send(&mut a.client, ClientMsg::MoveTo { to }).await;
     for client in [&mut a.client, &mut b.client] {
         match next_msg(client).await {
@@ -153,7 +154,7 @@ async fn move_to_broadcasts_walk() {
                 assert_eq!(id, a.id);
                 assert_eq!(path.last(), Some(&to));
                 // One diagonal and five straight steps (octile A*).
-                assert_eq!(path.len(), 6, "the cheapest walk from (19,14)");
+                assert_eq!(path.len(), 6, "the cheapest walk from (21,22)");
             }
             other => panic!("expected Walk, got {other:?}"),
         }
@@ -177,12 +178,12 @@ async fn others_never_get_a_walk_longer_than_max_path() {
     let mut b = join(addr).await;
     next_msg(&mut a.client).await; // Joined (b)
 
-    // The plaza corners, the longest walks there are. (The plaza's longest
-    // walk is 39 steps, under the cap; the room's unit test
+    // Far corners of the plaza, among the longest walks there are. (They
+    // stay under the cap; the room's unit test
     // `no_walk_longer_than_max_path_is_ever_broadcast` uses a wider map to
     // cross it.) Every `Walk` `b` gets for `a` is at most `MAX_PATH`
     // tiles, and the very path `a` got.
-    for to in [pos(1, 24), pos(38, 1), pos(1, 1), pos(38, 24)] {
+    for to in [pos(2, 32), pos(37, 2), pos(0, 2), pos(38, 29)] {
         let path = walk_to(&mut a, to).await;
         match next_msg(&mut b.client).await {
             ServerMsg::Walk { id, path: seen } => {
@@ -196,7 +197,7 @@ async fn others_never_get_a_walk_longer_than_max_path() {
 
     // Destinations more than `MAX_PATH` steps away: refused to `a`, and `b`
     // never hears of them.
-    let from = pos(38, 24);
+    let from = pos(38, 29);
     let far = u16::try_from(MAX_PATH + 1).unwrap();
     for to in [pos(from.x + far, from.y), pos(from.x, from.y + far)] {
         send(&mut a.client, ClientMsg::MoveTo { to }).await;
@@ -216,7 +217,8 @@ async fn blocked_destination_is_corrected() {
     let mut b = join(addr).await;
     next_msg(&mut a.client).await; // Joined (b)
 
-    for to in [WATER, pos(19, 10), pos(500, 500), pos(u16::MAX, 0)] {
+    // The notice board (17, 14) is an object: its footprint blocks.
+    for to in [WATER, pos(17, 14), pos(500, 500), pos(u16::MAX, 0)] {
         send(&mut a.client, ClientMsg::MoveTo { to }).await;
         assert_eq!(
             next_msg(&mut a.client).await,
@@ -235,7 +237,8 @@ async fn step_through_wall_is_corrected() {
     let mut b = join(addr).await;
     next_msg(&mut a.client).await; // Joined (b)
 
-    let below_board = pos(19, 11);
+    // The notice board stands on (17, 14).
+    let below_board = pos(17, 15);
     send(&mut a.client, ClientMsg::MoveTo { to: below_board }).await;
     assert!(matches!(
         next_msg(&mut a.client).await,
@@ -246,7 +249,7 @@ async fn step_through_wall_is_corrected() {
         ServerMsg::Walk { .. }
     ));
 
-    let board = pos(19, 10);
+    let board = pos(17, 14);
     send(&mut a.client, ClientMsg::Step { to: board, seq: 1 }).await;
     assert_eq!(
         next_msg(&mut a.client).await,
@@ -398,7 +401,7 @@ async fn fifty_first_goes_to_plaza_2() {
     let c = join(addr).await;
     assert_eq!((a.room_n, b.room_n, c.room_n), (1, 1, 2));
     assert_eq!(c.players, vec![c.id], "plaza 2 starts empty");
-    assert_eq!(c.pos, pos(19, 14), "spawn is free in plaza 2");
+    assert_eq!(c.pos, pos(21, 22), "spawn is free in plaza 2");
 }
 
 #[tokio::test]
@@ -412,7 +415,7 @@ async fn plazas_are_isolated() {
     let mut b = join(addr).await;
     assert_eq!((a.room_n, b.room_n), (1, 2));
 
-    send(&mut b.client, ClientMsg::MoveTo { to: pos(25, 15) }).await;
+    send(&mut b.client, ClientMsg::MoveTo { to: pos(27, 21) }).await;
     assert!(matches!(
         next_msg(&mut b.client).await,
         ServerMsg::Walk { .. }
@@ -442,7 +445,7 @@ async fn slow_client_is_dropped_not_blocking() {
     // `a` walks back and forth across the plaza. Every walk is about 1 KB
     // and goes to both guests. `a` must keep getting its own walks quickly
     // until the room drops `slow`.
-    let ends = [pos(1, 1), pos(38, 24)];
+    let ends = [pos(0, 2), pos(38, 29)];
     let started = Instant::now();
     let mut walks = 0;
     loop {
@@ -482,7 +485,7 @@ async fn idle_connection_is_closed() {
 
     // `b` reads but says nothing. `a` keeps walking, so `b` keeps getting
     // room messages: those must not count as `b` being active.
-    let ends = [pos(25, 15), pos(13, 15)];
+    let ends = [pos(27, 21), pos(13, 21)];
     let started = Instant::now();
     let mut walks = 0;
     loop {
@@ -537,14 +540,15 @@ async fn walk_to(guest: &mut Guest, to: TilePos) -> Vec<TilePos> {
 async fn reroute_mid_walk_starts_from_current_tile() {
     let addr = spawn_server(Settings::default()).await;
     let mut a = join(addr).await;
-    assert_eq!(a.pos, pos(19, 14));
+    assert_eq!(a.pos, pos(21, 22));
 
-    // West along row 14: 17 tiles, over 4 s at 4 tiles a second.
+    // North along column 21 to the arena's porch: 12 tiles, over 3 s at 4
+    // tiles a second.
     let sent = Instant::now();
-    let first = walk_to(&mut a, pos(2, 14)).await;
-    assert_eq!(first.len(), 17);
+    let first = walk_to(&mut a, pos(21, 10)).await;
+    assert_eq!(first.len(), 12);
     tokio::time::sleep(Duration::from_millis(600)).await;
-    let second = walk_to(&mut a, pos(19, 20)).await;
+    let second = walk_to(&mut a, pos(19, 26)).await;
     let elapsed = sent.elapsed().as_secs_f64();
 
     // The tile reached by time, as the server counts it: 2 steps after
@@ -560,10 +564,10 @@ async fn reroute_mid_walk_starts_from_current_tile() {
         reached(steps)
     );
     assert!(
-        !next_to(second[0], pos(2, 14)),
+        !next_to(second[0], pos(21, 10)),
         "not from the old destination"
     );
-    assert_eq!(second.last(), Some(&pos(19, 20)));
+    assert_eq!(second.last(), Some(&pos(19, 26)));
 }
 
 /// Keeps Tokio's paused clock from moving on its own until the returned
@@ -598,17 +602,17 @@ async fn invalid_reroute_is_corrected_without_panic() {
     let mut b = join(addr).await;
     next_msg(&mut a.client).await; // Joined (b)
 
-    assert_eq!(a.pos, pos(19, 14));
-    let dest = pos(2, 14);
+    assert_eq!(a.pos, pos(21, 22));
+    let dest = pos(21, 10);
     let sent = tokio::time::Instant::now();
     let first = walk_to(&mut a, dest).await;
-    assert_eq!(first.len(), 17);
+    assert_eq!(first.len(), 12);
     next_msg(&mut b.client).await; // a's Walk
     tokio::time::advance(Duration::from_millis(300)).await;
 
     // Mid-walk: a bench, water, off the map. Each is refused; the walk goes
     // on, so the position given is still where it ends.
-    for to in [pos(13, 12), WATER, pos(500, 500), pos(u16::MAX, u16::MAX)] {
+    for to in [pos(22, 23), WATER, pos(500, 500), pos(u16::MAX, u16::MAX)] {
         send(&mut a.client, ClientMsg::MoveTo { to }).await;
         assert_eq!(
             next_msg(&mut a.client).await,
@@ -625,7 +629,7 @@ async fn invalid_reroute_is_corrected_without_panic() {
     // well past `first[0]`, where the refusals came. The next move is
     // planned from exactly there.
     tokio::time::advance(Duration::from_millis(1_000)).await;
-    let path = walk_to(&mut a, pos(19, 20)).await;
+    let path = walk_to(&mut a, pos(19, 26)).await;
     assert_eq!(
         sent.elapsed(),
         Duration::from_millis(1_300),
@@ -634,7 +638,7 @@ async fn invalid_reroute_is_corrected_without_panic() {
     let reached = first[4];
     assert_eq!(
         Some(path.clone()),
-        find_path(plaza(), reached, pos(19, 20), MAX_PATH),
+        find_path(plaza(), reached, pos(19, 26), MAX_PATH),
         "the next walk starts from {reached:?}"
     );
 
@@ -655,10 +659,10 @@ async fn reroute_after_walk_finished_starts_at_destination() {
     let mut a = join(addr).await;
 
     // Two tiles: done after 500 ms; wait well past that.
-    let dest = pos(21, 14);
+    let dest = pos(21, 20);
     assert_eq!(walk_to(&mut a, dest).await.len(), 2);
     tokio::time::sleep(Duration::from_millis(900)).await;
-    let path = walk_to(&mut a, pos(21, 18)).await;
-    assert_eq!(path[0], pos(21, 15), "from the end of the walk");
+    let path = walk_to(&mut a, pos(21, 16)).await;
+    assert_eq!(path[0], pos(21, 19), "from the end of the walk");
     assert_eq!(path.len(), 4);
 }

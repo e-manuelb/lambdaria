@@ -972,27 +972,27 @@ mod tests {
         use lambdaria_shared::path::find_path;
 
         let map = plaza();
-        let spawn = tile(19, 14);
+        let spawn = tile(21, 21);
         let mut w = World::new();
         w.apply(welcome(vec![view(ANA, spawn)]), 0.0);
-        let west = find_path(map, spawn, tile(9, 14), MAX_PATH).unwrap();
+        let west = find_path(map, spawn, tile(11, 21), MAX_PATH).unwrap();
         w.predict(west, 0.0);
 
-        // 600 ms in: 2.4 tiles walked, so the tile entered is (17, 14).
+        // 600 ms in: 2.4 tiles walked, so the tile entered is (19, 21).
         let now = 600.0;
         let from = w.your_tile(now).unwrap();
-        assert_eq!(from, tile(17, 14));
+        assert_eq!(from, tile(19, 21));
         let drawn = pos(&w, now);
-        assert!(close(drawn, Point { x: 16.6, y: 14.0 }));
+        assert!(close(drawn, Point { x: 18.6, y: 21.0 }));
         let dest = w.your_dest().unwrap();
-        let Click::Go(path) = plan_click(map, from, dest, Some(tile(17, 20))) else {
+        let Click::Go(path) = plan_click(map, from, dest, Some(tile(19, 27))) else {
             panic!("reachable");
         };
-        assert_eq!(path[0], tile(17, 15), "next to the current tile");
+        assert_eq!(path[0], tile(19, 22), "next to the current tile");
         w.predict(path, now);
         assert!(close(pos(&w, now), drawn), "turns where it is drawn");
-        assert_eq!(w.your_dest(), Some(tile(17, 20)));
-        assert_eq!(w.your_tile(now), Some(tile(17, 14)));
+        assert_eq!(w.your_dest(), Some(tile(19, 27)));
+        assert_eq!(w.your_tile(now), Some(tile(19, 21)));
     }
 
     #[test]

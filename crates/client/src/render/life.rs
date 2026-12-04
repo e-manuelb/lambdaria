@@ -79,7 +79,7 @@ pub struct Anchors {
 impl Anchors {
     pub fn new(map: &Map) -> Anchors {
         let mut a = Anchors::default();
-        let land = |t: Option<Tile>| matches!(t, Some(t) if t != Tile::Water && t != Tile::Dock);
+        let land = |t: Option<Tile>| matches!(t, Some(t) if t != Tile::Water && t != Tile::Planks);
         for y in 0..map.height() {
             for x in 0..map.width() {
                 let pos = TilePos { x, y };
@@ -573,11 +573,17 @@ pub fn draw_window_panes<P: Paint>(out: &mut P, pal: &Palette) {
 mod tests {
     use super::*;
     use crate::render::paint::Recorder;
-    use lambdaria_shared::map::plaza;
+    use crate::render::stand_in::display_map;
+    use lambdaria_shared::map::{Map, plaza};
+
+    /// The plaza as drawn: objects shown as M1 tiles (see `scene.rs`).
+    fn shown() -> Map {
+        display_map(plaza())
+    }
 
     /// The whole plaza on screen, so every anchor can spawn.
     fn whole_map() -> View {
-        let map = plaza();
+        let map = &shown();
         View {
             x: 0,
             y: 0,
@@ -597,7 +603,7 @@ mod tests {
 
     #[test]
     fn spawn_is_seeded() {
-        let map = plaza();
+        let map = &shown();
         let snapshot = |seed: u64| {
             let mut life = Life::new(map, seed);
             run(&mut life, 20_000.0, whole_map());
@@ -611,7 +617,7 @@ mod tests {
 
     #[test]
     fn life_stays_within_budget_and_spawns_every_kind() {
-        let map = plaza();
+        let map = &shown();
         let mut life = Life::new(map, 7);
         let cap = life.pool().capacity();
         let mut seen = Vec::new();
@@ -640,13 +646,13 @@ mod tests {
 
     #[test]
     fn nothing_spawns_far_from_the_screen() {
-        let map = plaza();
+        let map = &shown();
         let mut life = Life::new(map, 1);
         // A small view on the open water, far from chimneys, trees and
         // flowers: only fish and birds may come.
         let view = View {
             x: 8 * TILE_PX,
-            y: 27 * TILE_PX,
+            y: 35 * TILE_PX,
             w: 4 * TILE_PX,
             h: 2 * TILE_PX,
         };
@@ -659,8 +665,8 @@ mod tests {
 
     #[test]
     fn plaza_has_anchors_for_life() {
-        let a = Anchors::new(plaza());
-        assert_eq!(a.chimneys.len(), 3, "one per house");
+        let a = Anchors::new(&shown());
+        assert_eq!(a.chimneys.len(), 7, "one per building");
         assert!(!a.flowers.is_empty());
         assert!(!a.trees.is_empty());
         assert!(!a.lamps.is_empty());
@@ -671,7 +677,7 @@ mod tests {
 
     #[test]
     fn ripples_move_with_time() {
-        let a = Anchors::new(plaza());
+        let a = Anchors::new(&shown());
         let pal = Palette::plaza();
         let view = whole_map();
         let draw = |t: f64| {
