@@ -31,3 +31,4 @@ Decisions are not deleted; when one changes, a new ADR supersedes the old one.
 | 010 | [Rooms as Tokio tasks](010-rooms-as-tasks.md) | Accepted | 2026-12-03 |
 | 011 | [Movement model](011-movement-model.md) | Accepted | 2026-12-03 |
 | 012 | [Guest identity](012-guest-identity.md) | Accepted | 2026-12-03 |
+| 018 | [Isometric view with open maps and interiors](018-isometric-view.md) | Accepted | 2026-12-04 |
