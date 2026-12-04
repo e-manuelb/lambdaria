@@ -2,22 +2,28 @@
 
 use axum::Json;
 use axum::Router;
-use axum::extract::{Request, State};
+use axum::extract::{Query, Request, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::Next;
-use axum::response::{IntoResponse, Response};
+use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
-use serde::Serialize;
+use lambdaria_shared::protocol::Lang;
+use serde::{Deserialize, Serialize};
 
-use super::{AuthError, session, signed_in};
+use super::oauth_state::{self, LoginStart, STATE_TTL};
+use super::session::Token;
+use super::{AuthError, IdentityProvider, LoginRefusal, session, sign_in, signed_in};
 use crate::AppState;
 
-/// `GET /me`, `POST /auth/logout` and, with the `dev-login` feature only,
-/// `GET /auth/dev`.
+/// `GET /me`, `POST /auth/logout`, the GitHub login (`GET
+/// /auth/github/start` and `GET /auth/github/callback`) and, with the
+/// `dev-login` feature only, `GET /auth/dev`.
 pub(crate) fn router() -> Router<AppState> {
     let router = Router::new()
         .route("/me", get(me))
-        .route("/auth/logout", post(logout));
+        .route("/auth/logout", post(logout))
+        .route("/auth/github/start", get(github_start))
+        .route("/auth/github/callback", get(github_callback));
     // Book ch. 14 (features): this line is compiled only when the crate is
     // built with `--features dev-login`. Without it the route does not
     // exist at all, so `/auth/dev` answers 404.
@@ -37,14 +43,31 @@ struct MeView {
     track: Option<String>,
     /// The first-login profile is not done yet (Task 8).
     needs_profile: bool,
+    /// Whether the GitHub login works on this server.
+    login_available: bool,
 }
 
-/// `GET /me`: the signed-in account, or 401.
+/// The body of `/me`'s 401: no account, but the client still learns
+/// whether to offer the GitHub button or show "login unavailable".
+#[derive(Debug, Serialize)]
+struct SignedOutView {
+    login_available: bool,
+}
+
+/// `GET /me`: the signed-in account, or 401 with `login_available`.
 // Book ch. 9 (? in handlers): the handler returns `Result`, and axum turns
 // an `Err(AuthError)` into a response through `IntoResponse`, so `?`
-// answers 401 or 500 by itself.
-async fn me(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<MeView>, AuthError> {
-    let account = signed_in(state.pool.as_ref(), &headers).await?;
+// answers 500 by itself. "Not signed in" is matched first, to add a body.
+async fn me(State(state): State<AppState>, headers: HeaderMap) -> Result<Response, AuthError> {
+    let login_available = state.login_available();
+    let account = match signed_in(state.pool.as_ref(), &headers).await {
+        Ok(account) => account,
+        Err(AuthError::NotSignedIn) => {
+            let body = Json(SignedOutView { login_available });
+            return Ok((StatusCode::UNAUTHORIZED, body).into_response());
+        }
+        Err(error) => return Err(error),
+    };
     Ok(Json(MeView {
         id: account.id,
         login: account.github_login,
@@ -52,7 +75,9 @@ async fn me(State(state): State<AppState>, headers: HeaderMap) -> Result<Json<Me
         lang: account.lang,
         track: account.track,
         needs_profile: !account.profile_done,
-    }))
+        login_available,
+    })
+    .into_response())
 }
 
 /// `POST /auth/logout`: ends the session, if there is one, and deletes the
@@ -66,6 +91,133 @@ async fn logout(State(state): State<AppState>, headers: HeaderMap) -> Result<Res
         [(header::SET_COOKIE, session::clear_cookie())],
     )
         .into_response())
+}
+
+/// The query of `/auth/github/start`. Every field is optional text, so a
+/// missing or odd value is refused by the handler, not by a parse error.
+#[derive(Debug, Deserialize)]
+struct StartQuery {
+    /// `1` when the 16+ box of the entry screen is ticked.
+    age: Option<String>,
+    /// The language picked on the entry screen: `pt` or `en`.
+    lang: Option<String>,
+}
+
+/// `GET /auth/github/start?age=1&lang=pt|en`: starts a GitHub login.
+///
+/// 503 when login is unavailable, 400 without the 16+ confirmation;
+/// otherwise sets the state cookie and redirects to GitHub.
+async fn github_start(
+    State(state): State<AppState>,
+    Query(query): Query<StartQuery>,
+) -> Result<Response, AuthError> {
+    // Book ch. 6 (let else): take the provider out of the `Option`, or
+    // answer 503 right away.
+    let Some(github) = state.github.as_ref().filter(|_| state.login_available()) else {
+        return Ok(StatusCode::SERVICE_UNAVAILABLE.into_response());
+    };
+    if query.age.as_deref() != Some("1") {
+        return Ok(StatusCode::BAD_REQUEST.into_response());
+    }
+    // An unknown or missing language falls back to the default plaza's.
+    let lang = query
+        .lang
+        .as_deref()
+        .and_then(Lang::from_tag)
+        .unwrap_or(Lang::Pt);
+    let start = LoginStart {
+        state: Token::generate()?,
+        lang,
+    };
+    if !state.pending_logins.insert(start.state.clone(), STATE_TTL) {
+        tracing::warn!("too many logins in progress");
+        return Ok(StatusCode::SERVICE_UNAVAILABLE.into_response());
+    }
+    tracing::info!("login started");
+    let location = github.authorize_url(&start.state.to_hex());
+    Ok((
+        [(header::SET_COOKIE, start.set_cookie())],
+        Redirect::to(&location),
+    )
+        .into_response())
+}
+
+/// The query GitHub sends back to the callback: `code` and `state` on
+/// success, `error` (such as `access_denied`) and `state` when the player
+/// cancelled.
+// No `Debug`: the code must never end up in a log line.
+#[derive(Deserialize)]
+struct CallbackQuery {
+    code: Option<String>,
+    state: Option<String>,
+    error: Option<String>,
+}
+
+/// `GET /auth/github/callback?code&state`: finishes a GitHub login and
+/// sends the browser back to the client, signed in, or with
+/// `?login=cancelled|not_allowed|unavailable|failed`. The state cookie is
+/// deleted either way.
+async fn github_callback(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Query(query): Query<CallbackQuery>,
+) -> Response {
+    let Some(origin) = state.settings.client_origin.as_deref() else {
+        // Nowhere to send the browser back to: login is unavailable.
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    };
+    let clear_state = (header::SET_COOKIE, oauth_state::clear_cookie());
+    match finish_github_login(&state, &headers, query).await {
+        Ok(session_cookie) => (
+            // Two `Set-Cookie` headers: an array of pairs appends both.
+            [clear_state, (header::SET_COOKIE, session_cookie)],
+            Redirect::to(&format!("{origin}/")),
+        )
+            .into_response(),
+        Err(refusal) => {
+            tracing::info!(reason = refusal.as_str(), "login refused");
+            (
+                [clear_state],
+                Redirect::to(&format!("{origin}/?login={}", refusal.as_str())),
+            )
+                .into_response()
+        }
+    }
+}
+
+/// The checks of the callback, in order; the first that fails decides the
+/// reason. Returns the session cookie.
+// Book ch. 9 (the ? operator): `Option`s become a refusal with
+// `ok_or(..)?`, and `sign_in`'s `AuthError` becomes one through
+// `From<AuthError> for LoginRefusal`, so the flow reads top to bottom.
+async fn finish_github_login(
+    state: &AppState,
+    headers: &HeaderMap,
+    query: CallbackQuery,
+) -> Result<String, LoginRefusal> {
+    let github = state
+        .github
+        .as_ref()
+        .filter(|_| state.login_available())
+        .ok_or(LoginRefusal::Unavailable)?;
+    // The state must match this browser's cookie (it started the login)
+    // and still be pending on the server (single use, not expired).
+    let started = LoginStart::from_headers(headers).ok_or(LoginRefusal::Failed)?;
+    let returned = query
+        .state
+        .as_deref()
+        .and_then(Token::from_hex)
+        .ok_or(LoginRefusal::Failed)?;
+    if returned != started.state || !state.pending_logins.take(&started.state) {
+        return Err(LoginRefusal::Failed);
+    }
+    if query.error.is_some() {
+        return Err(LoginRefusal::Cancelled);
+    }
+    let code = query.code.ok_or(LoginRefusal::Failed)?;
+    // Book ch. 17 (async): this await covers both calls to GitHub and the
+    // database writes; the task waits here without blocking a thread.
+    Ok(sign_in(state, github, &code, Some(started.lang)).await?)
 }
 
 /// The local-only dev login (`dev-login` feature).
@@ -92,7 +244,7 @@ mod dev {
         State(state): State<AppState>,
         Query(query): Query<DevQuery>,
     ) -> Result<Response, AuthError> {
-        let cookie = sign_in(&state, &FakeProvider, &query.login).await?;
+        let cookie = sign_in(&state, &FakeProvider, &query.login, None).await?;
         let headers = [(header::SET_COOKIE, cookie)];
         Ok(match &state.settings.client_origin {
             Some(origin) => (headers, Redirect::to(origin)).into_response(),

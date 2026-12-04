@@ -87,6 +87,14 @@ cargo run -p lambdaria-server --features dev-login
 The session cookie is `Secure`; browsers accept it over plain HTTP on
 `127.0.0.1` and `localhost` only.
 
+The GitHub login (`/auth/github/start?age=1&lang=pt|en`, then GitHub, then
+`/auth/github/callback`) needs an OAuth app: `LAMBDARIA_GITHUB_CLIENT_ID`
+and `LAMBDARIA_GITHUB_CLIENT_SECRET`. Without either one, `start` answers
+503 and `/me` reports `login_available: false`. The secret goes only in the
+environment, never in a file of the repository. The tests need neither:
+they point the provider at a mock GitHub on `127.0.0.1`
+(`crates/server/tests/support/mod.rs`).
+
 New migrations go in `crates/server/migrations/` as
 `NNNN_description.sql` and are only ever added, never edited
 ([ADR 022](docs/adr/022-postgresql-and-migrations.md)).

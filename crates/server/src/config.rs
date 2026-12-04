@@ -6,6 +6,8 @@ use std::env::VarError;
 use std::fmt;
 use std::net::SocketAddr;
 
+use crate::auth::github::GitHubSettings;
+
 /// Address used when `LAMBDARIA_BIND` is not set.
 pub const DEFAULT_BIND: &str = "0.0.0.0:8080";
 
@@ -26,6 +28,24 @@ pub struct Config {
     pub client_origin: Option<String>,
     /// Who may sign in, from `LAMBDARIA_LOGIN_ALLOWLIST`.
     pub login_allowlist: Allowlist,
+    /// The GitHub OAuth app's client id, from `LAMBDARIA_GITHUB_CLIENT_ID`
+    /// (public: it shows in the sign-in URL). Unset or empty: `None`.
+    pub github_client_id: Option<String>,
+    /// Its client secret, from `LAMBDARIA_GITHUB_CLIENT_SECRET`. Never
+    /// printed. Unset or empty: `None`.
+    pub github_client_secret: Option<String>,
+}
+
+impl Config {
+    /// The GitHub login settings, when both the client id and the secret
+    /// are set; with either missing, login is unavailable.
+    pub fn github(&self) -> Option<GitHubSettings> {
+        // Book ch. 6 (matching a tuple): both must be `Some` at once.
+        match (&self.github_client_id, &self.github_client_secret) {
+            (Some(id), Some(secret)) => Some(GitHubSettings::new(id.clone(), secret.clone())),
+            _ => None,
+        }
+    }
 }
 
 /// Who may sign in: `LAMBDARIA_LOGIN_ALLOWLIST` holds GitHub numeric ids
@@ -79,15 +99,18 @@ impl Allowlist {
 
 // Book ch. 10 (traits): implementing `Debug` ourselves instead of deriving
 // it, so `{:?}` on a `Config` (in a log line or a failed test) shows that a
-// URL is set without showing it.
+// URL or a secret is set without showing it.
 impl fmt::Debug for Config {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let database_url = self.database_url.as_ref().map(|_| "<redacted>");
+        let github_client_secret = self.github_client_secret.as_ref().map(|_| "<redacted>");
         f.debug_struct("Config")
             .field("bind", &self.bind)
             .field("database_url", &database_url)
             .field("client_origin", &self.client_origin)
             .field("login_allowlist", &self.login_allowlist)
+            .field("github_client_id", &self.github_client_id)
+            .field("github_client_secret", &github_client_secret)
             .finish()
     }
 }
@@ -139,6 +162,8 @@ impl Config {
         config.database_url = database_url_from_var(std::env::var("DATABASE_URL"))?;
         config.client_origin = client_origin_from(&text_var("LAMBDARIA_CLIENT_ORIGIN")?)?;
         config.login_allowlist = Allowlist::parse(&text_var("LAMBDARIA_LOGIN_ALLOWLIST")?)?;
+        config.github_client_id = non_empty(text_var("LAMBDARIA_GITHUB_CLIENT_ID")?);
+        config.github_client_secret = non_empty(text_var("LAMBDARIA_GITHUB_CLIENT_SECRET")?);
         Ok(config)
     }
 
@@ -171,8 +196,17 @@ impl Config {
             database_url: None,
             client_origin: None,
             login_allowlist: Allowlist::Nobody,
+            github_client_id: None,
+            github_client_secret: None,
         })
     }
+}
+
+/// `None` for an empty (or blank) value, so an empty variable counts as
+/// unset, as the staging deploy writes it before the owner sets the secret.
+fn non_empty(value: String) -> Option<String> {
+    let trimmed = value.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_string())
 }
 
 /// Interprets the result of reading `DATABASE_URL`: unset or empty means no
@@ -262,6 +296,27 @@ mod tests {
         assert!(!printed.contains("s3cret-pw"), "{printed}");
         assert!(!printed.contains("postgres://"), "{printed}");
         assert!(printed.contains("<redacted>"), "{printed}");
+    }
+
+    #[test]
+    fn github_secret_is_not_in_debug_and_needs_both_values() {
+        let config = Config {
+            github_client_id: Some("Iv1.public-id".to_string()),
+            github_client_secret: Some("not-a-real-secret".to_string()),
+            ..Config::from_bind(None).unwrap()
+        };
+        let printed = format!("{config:?}");
+        assert!(!printed.contains("not-a-real-secret"), "{printed}");
+        assert!(printed.contains("Iv1.public-id"), "{printed}");
+        let github = config.github().unwrap();
+        assert!(!format!("{github:?}").contains("not-a-real-secret"));
+
+        let no_secret = Config {
+            github_client_secret: None,
+            ..config.clone()
+        };
+        assert_eq!(no_secret.github(), None);
+        assert_eq!(non_empty("  ".to_string()), None);
     }
 
     #[test]

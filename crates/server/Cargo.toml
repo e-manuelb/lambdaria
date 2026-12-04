@@ -43,6 +43,19 @@ sha2 = { version = "0.11", default-features = false }
 # build through sqlx's `rand` (same version). The guests' `RandomState`
 # trick (ADR 012) is not meant for secrets.
 getrandom = "0.4"
+# Outbound HTTPS to GitHub for the OAuth code exchange (ADR 023, M2 Task 7).
+# hyper and hyper-util are already in the build through axum; only their
+# client parts are switched on (HTTP/1.1 only, as GitHub's two endpoints
+# need nothing more). `http-body-util` (also already in the build) reads the
+# answer with a size limit.
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["client-legacy", "http1", "tokio"] }
+http-body-util = "0.1"
+# TLS for that client, in pure Rust. Default features off: `ring` as the
+# crypto provider (no CMake or aws-lc build) and `webpki-roots`, Mozilla's
+# root certificates compiled into the binary, because the runtime image
+# (debian slim) has no CA certificates. No proxy, HTTP/2 or system roots.
+hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "tls12", "ring", "webpki-roots"] }
 
 [dev-dependencies]
 # WebSocket client for the integration tests.
