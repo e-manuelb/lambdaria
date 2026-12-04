@@ -20,6 +20,13 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # the build through `shared` and axum.
 serde.workspace = true
 serde_json.workspace = true
+# PostgreSQL: a connection pool, runtime queries (`query`/`query_as`) and
+# migrations embedded in the binary (`migrate!`). Default features off, so
+# only Postgres, Tokio and migrations are built: no MySQL or SQLite drivers,
+# no TLS (the database is on the Compose network, never on the internet).
+# `macros` brings `migrate!` and `#[sqlx::test]`; the compile-time checked
+# `query!` macros are not used (ADR 022), so builds need no database.
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "postgres", "migrate", "macros"] }
 
 [dev-dependencies]
 # WebSocket client for the integration tests.
@@ -30,3 +37,6 @@ futures-util = { version = "0.3", default-features = false, features = ["sink"] 
 # (`start_paused`), so timing tests are exact. Tests only; the server
 # binary is built without it.
 tokio = { version = "1", features = ["test-util"] }
+# `ServiceExt::oneshot` sends one request to the router without opening a
+# socket. Already in the build through axum.
+tower = { version = "0.5", features = ["util"] }

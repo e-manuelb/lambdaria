@@ -34,6 +34,32 @@ cargo clippy -p lambdaria-client --target wasm32-unknown-unknown -- -D warnings
 cargo test --workspace
 ```
 
+### Database tests
+
+The tests in `crates/server/tests/db.rs` use `#[sqlx::test]`: each one
+creates a fresh database on the PostgreSQL that `DATABASE_URL` points to,
+and drops it afterwards. Without `DATABASE_URL` they fail instead of being
+skipped, so a run that missed them never looks green. CI starts its own
+PostgreSQL service and sets the variable. Locally, start the development
+database from the repository root:
+
+```sh
+docker compose -f deploy/dev/compose.yml up -d
+export DATABASE_URL=postgres://lambdaria:lambdaria-dev@127.0.0.1:5432/lambdaria
+cargo test --workspace
+```
+
+Its password is a fixed throwaway, documented on purpose and good only for
+this local container, whose port listens on `127.0.0.1` only. If port 5432
+is taken (another PostgreSQL on your machine), set
+`LAMBDARIA_DEV_DB_PORT=55432` for the `docker compose` command and use that
+port in `DATABASE_URL`. `docker compose -f deploy/dev/compose.yml down -v`
+stops it and deletes its data.
+
+New migrations go in `crates/server/migrations/` as
+`NNNN_description.sql` and are only ever added, never edited
+([ADR 022](docs/adr/022-postgresql-and-migrations.md)).
+
 The shared crate purity check:
 
 ```sh

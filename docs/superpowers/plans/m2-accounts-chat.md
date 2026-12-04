@@ -391,7 +391,7 @@
 
 **Done when:** the tests pass; locally, a report shows up in the `reports` table with its context copy.
 
-**Rust Book:** ch. 5, ch. 9, ch. 17 (a transaction for the report and its mute).
+**Rust Book:** ch. 5, ch. 9, ch. 17 (async).
 
 ### Task 13: Data export and account deletion (server)
 
@@ -416,7 +416,7 @@
 
 **Done when:** the tests pass; locally, export downloads a file QA can read, and after deletion a query on every table finds nothing for that account.
 
-**Rust Book:** ch. 8, ch. 9, ch. 17 (transactions with `sqlx`).
+**Rust Book:** ch. 8, ch. 9, ch. 17 (async).
 
 ### Task 14: Entry screen, first login and the HTTP layer (client)
 

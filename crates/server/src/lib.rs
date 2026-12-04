@@ -4,6 +4,7 @@
 //! the client claims.
 
 pub mod config;
+pub mod db;
 mod guest;
 mod limit;
 mod room;
@@ -18,6 +19,7 @@ use axum::routing::get;
 use axum::{Json, response::IntoResponse};
 use lambdaria_shared::crate_version;
 use lambdaria_shared::protocol::PROTOCOL_VERSION;
+use sqlx::PgPool;
 
 use crate::rooms::Rooms;
 
@@ -68,32 +70,42 @@ impl Default for Settings {
 }
 
 /// Builds the router with every route the server exposes, with the
-/// production [`Settings`].
+/// production [`Settings`] and no database (guests only).
 pub fn app() -> Router {
-    app_with(Settings::default())
+    app_with(Settings::default(), None)
 }
 
-/// Builds the router with the given settings.
-pub fn app_with(settings: Settings) -> Router {
+/// Builds the router with the given settings and, if there is one, the
+/// database pool. Without a pool the server runs guests only, as in M1.5.
+pub fn app_with(settings: Settings, pool: Option<PgPool>) -> Router {
+    if pool.is_none() {
+        tracing::info!("no DATABASE_URL: accounts are off, guests only");
+    }
     // Book ch. 16 (Arc): every connection needs the same plaza directory.
     // `Arc` lets them share it, and is safe to send between threads,
     // unlike `Rc`.
     let rooms = Arc::new(Rooms::new(settings));
     Router::new()
-        .route("/health", get(health))
+        // Book ch. 13 (closures): `move` gives the closure its own `pool`;
+        // it clones it for each request (a `PgPool` clone is a cheap
+        // handle to the same pool, not a new set of connections).
+        .route("/health", get(move || health(pool.clone())))
         .route("/ws", get(ws::upgrade))
         .with_state(rooms)
 }
 
-/// `GET /health`: liveness check for the deploy, with the versions running.
+/// `GET /health`: liveness check for the deploy, with the versions running
+/// and whether the database answers (`"ok"`, `"off"` or `"error"`).
 // Book ch. 17 (async): handlers are `async fn`s; axum awaits them for each
-// request.
-async fn health() -> impl IntoResponse {
+// request, and this one awaits the database in turn.
+async fn health(pool: Option<PgPool>) -> impl IntoResponse {
+    let db = db::status(pool.as_ref()).await;
     // Book ch. 10 (traits): `impl IntoResponse` means "some type that can
     // become an HTTP response", here a JSON body with status 200.
     Json(serde_json::json!({
         "status": "ok",
         "version": crate_version(),
         "protocol": PROTOCOL_VERSION,
+        "db": db.as_str(),
     }))
 }
