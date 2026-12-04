@@ -140,12 +140,14 @@ Table names used below: `accounts`, `auth_identities`, `sessions`,
 1. Sign in as Alice (first time). **Expected:** the first-login card: "Hi,
    alice!", a name field, language (PT or EN), track (ten tracks) and the
    terms box, with links to the privacy policy.
-2. Try the name `asshole`, then `a`, then a 17-character name, then `x  y`
-   (two spaces), then `x/y`. **Expected:** a message under the field each
-   time ("That name isn't allowed. Pick another one.", "The name needs at
-   least 2 characters.", "The name can have up to 16 characters.", "The name
-   can't have two spaces in a row.", "Use only letters, digits, spaces and _
-   - ."), and "Start" stays unavailable.
+2. Try the name `a`, then `x  y` (two spaces), then `x/y`, then `asshole`.
+   **Expected:** a message under the field each time ("The name needs at
+   least 2 characters.", "The name can't have two spaces in a row.", "Use
+   only letters, digits, spaces and _ - .", and, for `asshole`, "That name
+   isn't allowed. Pick another one."). The first three keep "Start"
+   unavailable; `asshole` is only refused by the server after you press
+   Start, and the message shows under the field. The field stops at 16
+   characters (`maxlength=16`), so a longer name cannot be typed.
 3. Use the name `Alice`, language PT, any track, tick the terms, press
    Start. **Expected:** the plaza opens; Alice's name is above her
    character.
@@ -193,10 +195,17 @@ entry screen stay disabled until then) and picks "Play as guest" (Portuguese:
    After N seconds the next message goes through. Then open Alice in a second
    tab (same profile) and send from both: the limit counts both tabs
    together (five in 10 s in total).
-   **Flood close:** keep pressing Enter on a refused message for more than 5
-   seconds. **Expected:** the connection closes (status "Offline. Retrying...")
-   and the client reconnects by itself; the server log says `closing a client
-   flooding the chat`.
+   **Flood close:** pressing Enter on a refused message does not get here,
+   because the client waits out the countdown before it sends again. The
+   close needs forged `say` frames: from a raw WebSocket client (for
+   example `websocat` with Alice's session cookie, or the devtools console
+   of Alice's tab, using `new WebSocket("ws://127.0.0.1:8080/ws")` from the
+   page so the cookie goes along), send `{"type":"say","text":"x"}` over and
+   over (every 100 ms) for more than 5 seconds after the limit is reached.
+   **Expected:** the server closes the connection with code 1008 ("rate
+   limit"); the server log says `closing a client flooding the chat`. The
+   game tab, if it was the one used, shows "Offline. Retrying..." and
+   reconnects by itself.
    - [ ] A3.4
 5. **Waiting period for new accounts.** Stop the server and start it with
    `unset LAMBDARIA_NEW_ACCOUNT_CHAT_WAIT_SECS` (24 h is the default). Reload
@@ -232,14 +241,17 @@ entry screen stay disabled until then) and picks "Play as guest" (Portuguese:
    view, look at Bob's name pill.
    **Expected:** three animated dots appear over it within a moment, stay
    while Bob keeps typing, and disappear about 5 s after his last key, at
-   once if he sends the line (the line takes the dots' place) or clears the
-   field. Guest's keystrokes (locked field) show nothing. Mute Bob (A5):
+   once if he sends the line (the line takes the dots' place). Clearing the
+   field sends no stop frame, so the dots still expire only about 5 s after
+   the last key. Guest's keystrokes (locked field) show nothing. Mute Bob (A5):
    Alice no longer sees his dots.
    - [ ] A3.8
 9. **Rooms and languages.** (a) Alice walks to the door of the study room (the
    plaza door at (10, 12)) and goes in; Bob stays on the plaza. Alice writes
-   `so na sala`. **Expected:** the chat panel of Alice is titled for the room
-   and shows "Alice arrived in the room"; Bob and Guest do not get the line;
+   `so na sala`. **Expected:** the chat panel of Alice is titled for the room;
+   "Alice arrived in the room" shows to the others already in that room
+   (not in Alice's own panel; to see it, have another player in the room
+   first); Bob and Guest, on the plaza, do not get the line;
    `select room from messages order by id desc limit 1;` is `study:pt:1`.
    (b) Open another Guest at `http://127.0.0.1:8081/?lang=en`, tick the 16+
    box and "Play as guest". **Expected:** it lands in an English plaza ("Plaza 1", badge EN,
@@ -282,8 +294,9 @@ Use the card or the line menu.
 3. **Guest mute.** Guest mutes Bob ("Mute Bob for this visit"; toast "You
    muted Bob until you leave the game.").
    **Expected:** Guest stops seeing Bob's lines; `select count(*) from
-   mutes;` does not change; after Guest reloads the page, Bob is audible
-   again.
+   mutes;` does not change; after Guest reloads the page it is back on
+   the entry screen (the guest mute is not kept), and after "Play as guest"
+   again Bob is audible.
    - [ ] A5.3
 4. **Block.** Alice blocks Bob (toast "You blocked Bob."). Both write a line.
    **Expected:** neither sees the other's lines, bubbles or gestures (both
@@ -407,7 +420,9 @@ the first-login card.
 "Back" link that returns to where you were, and the draft notice ("not
 reviewed by a lawyer", placeholders for the controller's identity and contact
 are expected in this draft). Readable on desktop and a phone-sized window; no
-Portuguese text on the English page or the reverse.
+Portuguese text on the English page or the reverse, except that every page
+starts on purpose with the English draft marker "Draft, not reviewed by a
+lawyer" (also on the Portuguese pages; the `legal.rs` test enforces it).
 - [ ] A7.1 PT privacy, PT terms
 - [ ] A7.2 EN privacy, EN terms
 
@@ -415,13 +430,16 @@ Portuguese text on the English page or the reverse.
 
 The purge runs once when the server starts and then every hour, and deletes
 messages and reports older than 30 days (reports go with their context copy).
-1. Make three messages and a report exist (A3, A5), then in `psql`:
+1. Make three messages and a report exist (A3, A5). Ids have gaps after
+   deletions, so pick explicit ids first: `select id from messages order by
+   id limit 2;` (call them `m1` and `m2`) and `select max(id) from reports;`
+   (`r`). Then in `psql`:
    `update messages set created_at = now() - interval '31 days' where id =
-   (select min(id) from messages);` and
+   <m1>;` and
    `update messages set created_at = now() - interval '29 days' where id =
-   (select min(id) + 1 from messages);` and
+   <m2>;` and
    `update reports set created_at = now() - interval '31 days' where id =
-   (select max(id) from reports);`.
+   <r>;`.
 2. Stop and start the server (same command and log file as A0, with `tee -a`).
 **Expected:** the log line `purged old chat messages and reports` with
 `messages=1 reports=1` (counts only); the 31-day-old message is gone, the
@@ -457,7 +475,9 @@ grep -n -E '127\.0\.0\.1|::1' "$LOG"
 
 **Expected:** items 1, 2 and 4 print `0` or nothing; item 3 prints nothing
 that is an account id (counts such as `connections=2` or `messages=1` are
-fine); item 5 shows only the `listening addr=0.0.0.0:8080` startup line (or
+fine; under `RUST_LOG=debug` the grep also matches SQL text with column names
+such as `account_id`, which is fine: only values count, that is a text, a
+name, an id, the cookie or an address); item 5 shows only the `listening addr=0.0.0.0:8080` startup line (or
 nothing). The log lines you do see are fixed texts and counts (`client
 connected`, `chat counts`, `signed in`, `exported an account's data`, ...).
 Any hit with a text, a name or an id is a fail: write the line in the note.
