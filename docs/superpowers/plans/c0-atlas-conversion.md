@@ -62,7 +62,7 @@ The master order of each region is in `atlas/assets/rpg/mundo.js`. The `backup-*
 | Incident questions | 359 | 135 | 494 |
 | Traps | 153 | 54 | 207 |
 | Techniques | 282 | 99 | 381 |
-| Bosses (phase 1 attacks / phase 2 items) | 12 (123 / 62) | 4 (35 / 18) | 16 (158 / 80) |
+| Bosses (phase 1 attacks / phase 2 items) | 13 (123 / 62) | 4 (35 / 18) | 17 (158 / 80) |
 | Java examples with a real output | ≈330 | 128 | ≈460 |
 | Examples with Maven deps (Spring) | 15 | 24 | 39 |
 | PT prose words, public side | ≈135k | ≈45k | ≈180k |
@@ -415,8 +415,8 @@ The island order and the Java island split depend on open questions 3 and 4.
 
 **Done when:**
 - Both runs are byte-identical.
-- The snapshot holds 14 regions, 128 masters and 16 bosses: `jq '[.regions[].masters|length]|add'` prints 128.
-- `git -C lambdaria grep -n "atlas-snapshot" -- ':!tools' ':!.gitignore'` prints nothing.
+- The snapshot holds 14 regions, 128 masters and 17 bosses (14 finals plus the middle bosses `algo-esfinge`, `jvm-golem` and `vale-bean-circular`): `jq '[.regions[].masters|length]|add'` prints 128.
+- `git -C lambdaria grep -n "atlas-snapshot" -- ':!tools' ':!.gitignore' ':!docs'` prints nothing (the docs mention the file name; the file itself is never tracked).
 
 ### Task 6: The converter (`lambdaria-content convert-atlas`)
 
@@ -484,7 +484,7 @@ The island order and the Java island split depend on open questions 3 and 4.
 
 **Done when:**
 - Both CIs are green.
-- `stats` matches the counts table (128 masters, 624 chapters, 1,488 + 494 questions, 207 traps, 381 techniques, 16 bosses), or each difference is explained.
+- `stats` matches the counts table (128 masters, 624 chapters, 1,488 + 494 questions, 207 traps, 381 techniques, 17 bosses), or each difference is explained.
 - The rerun gives zero diff.
 - The leak sample finds nothing.
 
@@ -659,7 +659,7 @@ Career needs no batch: its EN comes from the Atlas (Task 7). Task 7's QA review 
 
 **Done when:**
 - Both CIs and `content.yml` are green on `main`.
-- `lambdaria-content stats --content content --quiz ../lambdaria-quiz` reports, for PT and EN alike: 128 masters, 624 chapters, 1,982 questions, 207 traps, 381 techniques and 16 bosses, or the reconciled numbers from Task 7.
+- `lambdaria-content stats --content content --quiz ../lambdaria-quiz` reports, for PT and EN alike: 128 masters, 624 chapters, 1,982 questions, 207 traps, 381 techniques and 17 bosses, or the reconciled numbers from Task 7.
 - The `deploy-staging` run of the merge commit is green, and staging behaves exactly as after M1 (`docs/manual-tests/m1-presence.md` smoke: two browsers, one walk).
 
 ---
