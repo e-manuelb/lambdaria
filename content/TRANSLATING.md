@@ -93,7 +93,7 @@ by **running the EN code**, never by translating the PT output.
   example's Maven `deps` on the classpath.
 - `run-examples` runs every Java example of a language and compares what it
   prints with its `output` block; the `content` workflow runs it on the PT
-  examples of every PR that touches `content/`. It needs a JDK 25 (from
+  and the EN examples of every PR that touches `content/`. It needs a JDK 25 (from
   `JAVA_HOME`, or `java` on the `PATH`) and, for examples with `deps`,
   Maven (`mvn`):
 

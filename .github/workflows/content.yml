@@ -74,3 +74,9 @@ jobs:
 
       - name: Run the PT examples
         run: cargo run -p lambdaria-content --release --locked -- run-examples content --lang pt
+
+      # The EN code is a translated copy with its own re-run outputs (owner
+      # decision 1 of the C0 plan). Only masters with an `en.md` have EN
+      # examples, so islands without English yet are skipped, not failed.
+      - name: Run the EN examples
+        run: cargo run -p lambdaria-content --release --locked -- run-examples content --lang en
