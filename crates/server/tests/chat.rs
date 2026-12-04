@@ -151,6 +151,33 @@ async fn said_reaches_only_same_room(pool: PgPool) {
 }
 
 #[sqlx::test]
+async fn filtered_words_arrive_masked_and_bidi_is_stripped(pool: PgPool) {
+    let (_, ana) = account(&pool, "Ana", Lang::Pt, 0).await;
+    let (_, bia) = account(&pool, "Bia", Lang::Pt, 0).await;
+    let addr = spawn_server(settings(), Some(pool.clone())).await;
+    let mut a = join(addr, Some(&ana), Lang::Pt).await;
+    let mut b = join(addr, Some(&bia), Lang::Pt).await;
+
+    // A listed word, a leet variant and an accented one, in both
+    // languages: masked for the sender, the room and the database alike.
+    // A zero-width space cannot split a word to slip it through.
+    let said = say_and_read(&mut a, "oi idiota, 0T4R10 otário i\u{200B}diot!").await;
+    let masked = "oi ••••••, •••••• •••••• •••••!";
+    assert_eq!(said_text(&said, &a), masked);
+    assert_eq!(next_chat(&mut b.client).await, said);
+    let (text,): (String,) = sqlx::query_as("SELECT text FROM messages")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(text, masked);
+
+    // A right-to-left override arrives without the control.
+    let said = say_and_read(&mut a, "\u{202E}hello").await;
+    assert_eq!(said_text(&said, &a), "hello");
+    assert_eq!(next_chat(&mut b.client).await, said);
+}
+
+#[sqlx::test]
 async fn said_does_not_cross_languages(pool: PgPool) {
     let (_, ana) = account(&pool, "Ana", Lang::Pt, 0).await;
     let (_, eve) = account(&pool, "Eve", Lang::En, 0).await;

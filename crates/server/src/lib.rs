@@ -7,6 +7,7 @@ pub mod auth;
 pub mod chat;
 pub mod config;
 pub mod db;
+mod filter;
 mod guest;
 mod limit;
 mod room;

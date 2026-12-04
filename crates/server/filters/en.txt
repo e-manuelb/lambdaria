@@ -1,0 +1,34 @@
+# English word filter (M2 Task 10): insults and slurs only.
+#
+# One lowercase whole word per line; `#` starts a comment and blank lines
+# are skipped. Matching folds case, leet swaps and repeated letters on both
+# sides, so "a55hole" and "asssshole" match "asshole". Words that are also
+# ordinary words are left out on purpose; since repeated letters collapse,
+# that includes entries that would collapse into one (one slur would become
+# the name of a country). Growing this list is a content change, made by PR.
+
+# Insults
+asshole
+bastard
+bitch
+cunt
+dickhead
+douchebag
+dumbass
+idiot
+imbecile
+moron
+motherfucker
+shithead
+slut
+twat
+wanker
+whore
+
+# Slurs
+faggot
+kike
+nigga
+spic
+tranny
+wetback

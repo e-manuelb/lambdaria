@@ -4,7 +4,7 @@
 
 // Book ch. 7 (modules): declares the modules that live in `src/account.rs`,
 // `src/chat.rs`, `src/content.rs`, `src/lang.rs`, `src/map.rs`,
-// `src/path.rs` and `src/protocol.rs`.
+// `src/path.rs`, `src/protocol.rs` and `src/text.rs`.
 pub mod account;
 pub mod chat;
 pub mod content;
@@ -12,6 +12,7 @@ pub mod lang;
 pub mod map;
 pub mod path;
 pub mod protocol;
+pub mod text;
 
 // Book ch. 7 (re-exports): `pub use` makes `lambdaria_shared::Lang` a
 // shorter path to the same type as `lambdaria_shared::lang::Lang`.

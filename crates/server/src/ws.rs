@@ -24,7 +24,7 @@ use crate::auth::{self, AuthError};
 use crate::limit::{ChatBuckets, Flood, RateLimit, Verdict};
 use crate::room::Command;
 use crate::rooms::{Membership, Rooms};
-use crate::{AppState, chat};
+use crate::{AppState, chat, filter};
 
 /// Close code sent when the client speaks another protocol version. Codes
 /// 4000-4999 are reserved for applications by RFC 6455.
@@ -256,6 +256,13 @@ impl Chat {
         };
         self.buckets.check(writer.account, now).map_err(slow_down)?;
         let text = ChatText::parse(raw).map_err(|_| ChatRefusal::Invalid)?;
+        // The word filter runs on the cleaned text, so a zero-width
+        // character can no longer split a word to slip it through. Book
+        // ch. 5 (newtype): the masked text is a new `String`, and `parse`
+        // is the only way back to a `ChatText`. Masking keeps the length
+        // and the spaces, so it passes again.
+        let text =
+            ChatText::parse(&filter::mask(text.as_str())).map_err(|_| ChatRefusal::Invalid)?;
         // Another connection of the account may have taken the last token
         // since `check`; `take` decides.
         self.buckets.take(writer.account, now).map_err(slow_down)?;
@@ -458,7 +465,8 @@ impl Session {
     /// Handles one chat message (ADR 025). Everything that can wait happens
     /// here, in the connection: the checks and the database write. The room
     /// gets the stored message and only broadcasts it, so it never awaits
-    /// (ADR 010). The text is never logged.
+    /// (ADR 010). Filtered words are masked before the text is stored or
+    /// sent (see `judge` and [`filter`]). The text is never logged.
     async fn on_say(&mut self, raw: &str) -> Next {
         let now = tokio::time::Instant::now();
         let (account, pool, text) = match self.chat.judge(raw, now) {

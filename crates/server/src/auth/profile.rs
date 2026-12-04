@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{AuthError, signed_in};
 use crate::AppState;
+use crate::filter;
 use crate::guest;
 
 /// The body of `POST /me/profile`. Every field is plain text, so an unknown
@@ -105,6 +106,12 @@ pub(crate) async fn save(
     // `NameError` into a `ProfileError` through the `From` impl above.
     if form.accept_terms != TERMS_VERSION {
         return Err(ProfileError::Terms);
+    }
+    // The filter looks at the name as sent, before the format rules: a
+    // filtered word with an accent typed as its own combining mark would
+    // otherwise be refused only as an invalid character.
+    if filter::has_filtered_word(&form.name) {
+        return Err(NameError::Filtered.into());
     }
     let name = DisplayName::parse(&form.name)?;
     let lang = Lang::from_tag(&form.lang).ok_or(ProfileError::Lang)?;

@@ -206,6 +206,40 @@ async fn profile_refuses_bad_fields(pool: PgPool) {
 }
 
 #[sqlx::test]
+async fn filtered_name_is_refused(pool: PgPool) {
+    let cookie = signed_in_account(&pool, true).await;
+    // A filtered word in either language, accented, leet or inside a name
+    // with other words: 400 with its own reason.
+    // Also with a soft hyphen hidden inside, or with the accent as a
+    // separate combining mark (NFD form).
+    for name in [
+        "idiota",
+        "Ana Babaca",
+        "dev_m0r0n",
+        "Otááário",
+        "idi\u{00AD}ota",
+        "Ota\u{0301}rio",
+        "idi\u{2064}ota",
+        "idio\u{0336}ta",
+    ] {
+        let mut body = profile();
+        body["name"] = json!(name);
+        let (status, reply) = post_profile(&pool, &cookie, &body).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{name}");
+        assert_eq!(reply["reason"], "name_filtered", "{name}");
+    }
+    assert_eq!(me(&pool, &cookie).await["needs_profile"], true);
+
+    // A longer word that merely contains one is fine, and invisible
+    // characters are dropped from the name before it is stored.
+    let mut body = profile();
+    body["name"] = json!("\u{202E}Scunthorpe\u{200B}");
+    let (status, reply) = post_profile(&pool, &cookie, &body).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(reply["name"], "Scunthorpe");
+}
+
+#[sqlx::test]
 async fn profile_needs_session_and_client_origin(pool: PgPool) {
     let cookie = signed_in_account(&pool, true).await;
     // No session: 401.

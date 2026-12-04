@@ -8,6 +8,8 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+use crate::text::is_invisible_format;
+
 /// The longest chat message, counted in `char`s (Unicode scalar values,
 /// what `str::chars` yields), not in bytes.
 pub const MAX_CHAT_CHARS: usize = 200;
@@ -23,7 +25,8 @@ pub struct ChatText(String);
 /// Why a text is not a valid chat message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ChatTextError {
-    /// Nothing left once whitespace and control characters are removed.
+    /// Nothing left once whitespace, control characters, bidirectional
+    /// controls and zero-width characters are removed.
     Empty,
     /// More than [`MAX_CHAT_CHARS`] characters once cleaned.
     TooLong,
@@ -43,9 +46,11 @@ impl fmt::Display for ChatTextError {
 impl std::error::Error for ChatTextError {}
 
 impl ChatText {
-    /// Cleans `raw` and checks its length: every whitespace character
-    /// (spaces, tabs, line breaks) becomes a space, other control characters
-    /// are removed, the ends are trimmed and runs of spaces collapse to one.
+    /// Cleans `raw` and checks its length: bidirectional controls and
+    /// zero-width characters are removed (see [`crate::text`]), every
+    /// whitespace character (spaces, tabs, line breaks) becomes a space,
+    /// other control characters are removed, the ends are trimmed and runs
+    /// of spaces collapse to one.
     pub fn parse(raw: &str) -> Result<ChatText, ChatTextError> {
         // Book ch. 8 (strings): a `String` is UTF-8 bytes, so the work is
         // done on `chars()`, one Unicode scalar value at a time. Whitespace
@@ -53,6 +58,7 @@ impl ChatText {
         // handled by `split_whitespace` below.
         let visible: String = raw
             .chars()
+            .filter(|&c| !is_invisible_format(c))
             .filter(|c| c.is_whitespace() || !c.is_control())
             .collect();
         // `split_whitespace` skips leading, trailing and repeated
@@ -164,6 +170,30 @@ mod tests {
         );
         // Emoji and accents are ordinary characters.
         assert_eq!(parsed("olá 👋"), Ok("olá 👋".to_string()));
+    }
+
+    #[test]
+    fn rtl_override_is_removed() {
+        // U+202E would show "olleh" for "hello"; it is dropped, as are the
+        // other bidirectional controls.
+        assert_eq!(parsed("\u{202E}hello"), Ok("hello".to_string()));
+        assert_eq!(
+            parsed("a\u{202A}b\u{2066}c\u{2069}d\u{200E}e\u{200F}"),
+            Ok("abcde".to_string())
+        );
+        // Zero-width characters inside a word are dropped too.
+        assert_eq!(parsed("pa\u{200B}la\u{FEFF}vra"), Ok("palavra".to_string()));
+    }
+
+    #[test]
+    fn zero_width_only_message_is_refused() {
+        for empty in [
+            "\u{200B}",
+            "\u{200B}\u{200C}\u{200D}\u{2060}",
+            " \u{FEFF} \u{202E} ",
+        ] {
+            assert_eq!(parsed(empty), Err(ChatTextError::Empty), "{empty:?}");
+        }
     }
 
     #[test]
