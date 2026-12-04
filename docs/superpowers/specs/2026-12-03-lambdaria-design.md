@@ -59,7 +59,7 @@ Study is at the center [owner]: people come to learn, and the social side suppor
 - **Law:** GDPR (European Union) and LGPD (Brazil). Minimum age 16.
 - **Repository:** `github.com/e-manuelb/lambdaria`. Code, comments, docs, README, commits and PRs are all **in English** [owner].
 - **Workflow:**
-  - three bots take part: Tech Lead, Dev and QA;
+  - four bots take part: Tech Lead, Dev, QA and Designer;
   - nothing reaches `main` unless the owner approves and merges it.
 - **Source content:** the Atlas RPG's 128 masters, with about 1,200 questions, traps and bosses, from the Atlas RPG source repository (lesson files `staging/<region>/capitulos/*.js`, engine in `atlas/assets/rpg/`).
 
