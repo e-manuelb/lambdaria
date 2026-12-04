@@ -120,7 +120,11 @@ async fn migrator_up_to_0001(dir_name: &str) -> Migrator {
     let dir = std::env::temp_dir().join(dir_name);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::copy(source, dir.join("0001_accounts.sql")).unwrap();
-    Migrator::new(dir.as_path()).await.unwrap()
+    let migrator = Migrator::new(dir.as_path()).await;
+    // `Migrator::new` reads the SQL into memory, so the directory can go
+    // now, before any `unwrap` below could leave it behind.
+    std::fs::remove_dir_all(&dir).unwrap();
+    migrator.unwrap()
 }
 
 /// `(provider, provider_user_id, login)` of every identity, by account id.
