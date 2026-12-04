@@ -43,13 +43,13 @@ async fn migrations_apply_on_empty_db(pool: PgPool) {
     db::migrate(&pool).await.unwrap();
 
     let tables = tables(&pool).await;
-    for table in ["accounts", "sessions", "_sqlx_migrations"] {
+    for table in ["accounts", "sessions", "messages", "_sqlx_migrations"] {
         assert!(
             tables.contains(&table.to_string()),
             "{table} missing: {tables:?}"
         );
     }
-    assert_eq!(applied(&pool).await, vec![1]);
+    assert_eq!(applied(&pool).await, vec![1, 3]);
 }
 
 #[sqlx::test(migrations = false)]
@@ -57,7 +57,7 @@ async fn migrations_are_idempotent(pool: PgPool) {
     db::migrate(&pool).await.unwrap();
     // A restart runs the migrator again: nothing new to apply, no error.
     db::migrate(&pool).await.unwrap();
-    assert_eq!(applied(&pool).await, vec![1]);
+    assert_eq!(applied(&pool).await, vec![1, 3]);
 }
 
 #[sqlx::test(migrations = false)]
@@ -73,7 +73,7 @@ async fn old_binary_ignores_newer_migration(pool: PgPool) {
     let mut newer = Migrator::new(std::path::Path::new(future)).await.unwrap();
     newer.set_ignore_missing(true);
     newer.run(&pool).await.unwrap();
-    assert_eq!(applied(&pool).await, vec![1, 9999]);
+    assert_eq!(applied(&pool).await, vec![1, 3, 9999]);
 
     // A strict migrator built from the first N files refuses that database...
     let strict: Migrator = sqlx::migrate!("./migrations");

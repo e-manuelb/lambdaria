@@ -9,8 +9,8 @@ use std::time::Duration;
 use lambdaria_shared::map::{Link, Map, spawn_of};
 use lambdaria_shared::path::{find_path, is_valid_step, steps_walked, tile_after};
 use lambdaria_shared::protocol::{
-    Gesture, Look, MAX_PATH, PlayerId, PlayerView, RoomKind, RoomName, STEP_EARLY_SLACK_MS,
-    ServerMsg, TILES_PER_SEC, TilePos,
+    Gesture, Look, MAX_PATH, MessageId, PlayerId, PlayerView, RoomKind, RoomName,
+    STEP_EARLY_SLACK_MS, ServerMsg, TILES_PER_SEC, TilePos,
 };
 use tokio::sync::mpsc::error::TrySendError;
 use tokio::sync::{mpsc, oneshot};
@@ -60,6 +60,15 @@ pub enum Command {
     Gesture {
         id: PlayerId,
         gesture: Gesture,
+    },
+    /// A chat message the connection has already checked and stored
+    /// (ADR 025): the room only broadcasts it, so it never waits for the
+    /// database.
+    Say {
+        id: PlayerId,
+        msg: MessageId,
+        text: String,
+        at: u64,
     },
 }
 
@@ -270,6 +279,13 @@ impl Room {
             Command::Gesture { id, gesture } => {
                 if self.members.contains_key(&id) {
                     self.broadcast(ServerMsg::Gesture { id, gesture });
+                }
+            }
+            // To everyone in this room, the sender too, with `try_send`
+            // like every broadcast: no backlog, and nobody outside hears it.
+            Command::Say { id, msg, text, at } => {
+                if self.members.contains_key(&id) {
+                    self.broadcast(ServerMsg::Said { id, msg, text, at });
                 }
             }
         }
@@ -1178,6 +1194,12 @@ mod tests {
         room.handle(Command::Gesture {
             id: ghost,
             gesture: Gesture::Wave,
+        });
+        room.handle(Command::Say {
+            id: ghost,
+            msg: MessageId(1),
+            text: "boo".to_string(),
+            at: 0,
         });
         let (reply, mut answer) = oneshot::channel();
         room.handle(Command::UseDoor { id: ghost, reply });

@@ -56,7 +56,8 @@ struct Guest {
     players: Vec<PlayerId>,
 }
 
-/// Connects and reads the greeting, up to and including `Welcome`.
+/// Connects and reads the greeting, up to and including `Welcome` and the
+/// chat access that follows it (ADR 025).
 async fn join(addr: SocketAddr) -> Guest {
     join_at(addr, "/ws").await
 }
@@ -79,6 +80,12 @@ async fn join_at(addr: SocketAddr, path: &str) -> Guest {
                 .iter()
                 .find(|p| p.id == you)
                 .expect("you are listed");
+            assert_eq!(
+                next_msg(&mut client).await,
+                ServerMsg::ChatAccess {
+                    access: lambdaria_shared::protocol::ChatAccess::Guest
+                }
+            );
             Guest {
                 id: you,
                 pos: me.pos,

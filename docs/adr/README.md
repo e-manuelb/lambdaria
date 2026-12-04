@@ -43,3 +43,4 @@ Decisions are not deleted; when one changes, a new ADR supersedes the old one.
 | 022 | [PostgreSQL and migrations](022-postgresql-and-migrations.md) | Accepted | 2026-12-04 |
 | 023 | [Accounts, sessions and the GitHub login](023-accounts-sessions-github-login.md) | Accepted | 2026-12-04 |
 | 024 | [Top-down 2D view: the Atlas look, refined](024-top-down-view.md) | Accepted | 2026-12-04 |
+| 025 | [Room chat: messages, limits, waiting period and retention](025-chat-messages-limits-retention.md) | Accepted | 2026-12-04 |

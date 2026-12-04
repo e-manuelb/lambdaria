@@ -74,6 +74,8 @@ pub struct Membership {
     /// The inbox of the room the guest is in now: the plaza, or one of its
     /// interiors.
     inbox: mpsc::UnboundedSender<Command>,
+    /// The name of that room, which the chat stores with each message.
+    room: RoomName,
     rooms: Arc<Rooms>,
 }
 
@@ -133,15 +135,15 @@ impl Rooms {
         });
         // Book ch. 8 (entry API): `entry` looks the key up once, and
         // `or_insert_with` makes the plaza only if it is not there yet.
+        let room_name = RoomName {
+            key: RoomKind::Plaza,
+            n: key.1,
+            lang,
+        };
         let plaza_room = plazas.entry(key).or_insert_with(|| {
             tracing::info!(lang = lang.tag(), plaza = key.1, "opened a plaza");
-            let name = RoomName {
-                key: RoomKind::Plaza,
-                n: key.1,
-                lang,
-            };
             Plaza {
-                inbox: room::spawn(name, plaza()),
+                inbox: room::spawn(room_name.clone(), plaza()),
                 members: 0,
                 empty_since: None,
                 interiors: Vec::new(),
@@ -170,6 +172,7 @@ impl Rooms {
             key,
             plaza: plaza_room.inbox.clone(),
             inbox: plaza_room.inbox.clone(),
+            room: room_name,
             rooms: Arc::clone(self),
         }
     }
@@ -232,6 +235,7 @@ impl Rooms {
             outbox,
         });
         member.inbox = inbox;
+        member.room = RoomName { key: kind, n, lang };
         tracing::info!(lang = lang.tag(), plaza = n, "guest went through a door");
     }
 
@@ -296,6 +300,11 @@ impl Rooms {
 }
 
 impl Membership {
+    /// The room this guest is in now.
+    pub fn room(&self) -> &RoomName {
+        &self.room
+    }
+
     /// Passes a command for this guest to the room they are in.
     pub fn send(&self, command: Command) {
         // Fails only if the room task is gone, and then there is nobody to

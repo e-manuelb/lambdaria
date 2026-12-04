@@ -5,6 +5,7 @@ use std::collections::HashSet;
 use std::env::VarError;
 use std::fmt;
 use std::net::SocketAddr;
+use std::time::Duration;
 
 use crate::auth::github::GitHubSettings;
 
@@ -34,7 +35,15 @@ pub struct Config {
     /// Its client secret, from `LAMBDARIA_GITHUB_CLIENT_SECRET`. Never
     /// printed. Unset or empty: `None`.
     pub github_client_secret: Option<String>,
+    /// How long a new account waits before it may chat, from
+    /// `LAMBDARIA_NEW_ACCOUNT_CHAT_WAIT_SECS` (seconds). Unset or empty:
+    /// [`DEFAULT_NEW_ACCOUNT_CHAT_WAIT`], 24 h (spec 9).
+    pub new_account_chat_wait: Duration,
 }
+
+/// The new-account chat wait when `LAMBDARIA_NEW_ACCOUNT_CHAT_WAIT_SECS` is
+/// not set: 24 hours (spec 9).
+pub const DEFAULT_NEW_ACCOUNT_CHAT_WAIT: Duration = Duration::from_secs(24 * 60 * 60);
 
 impl Config {
     /// The GitHub login settings, when both the client id and the secret
@@ -111,6 +120,7 @@ impl fmt::Debug for Config {
             .field("login_allowlist", &self.login_allowlist)
             .field("github_client_id", &self.github_client_id)
             .field("github_client_secret", &github_client_secret)
+            .field("new_account_chat_wait", &self.new_account_chat_wait)
             .finish()
     }
 }
@@ -129,6 +139,9 @@ pub enum ConfigError {
     InvalidAllowlist { entry: String },
     /// A text setting is not valid Unicode.
     NotUnicode { name: &'static str },
+    /// `LAMBDARIA_NEW_ACCOUNT_CHAT_WAIT_SECS` is not a whole number of
+    /// seconds.
+    InvalidChatWait { value: String },
 }
 
 // Book ch. 10 (traits): `Display` is the message people read; together with
@@ -149,6 +162,10 @@ impl fmt::Display for ConfigError {
                 "LAMBDARIA_LOGIN_ALLOWLIST: {entry:?} is not a GitHub numeric id (or use *)"
             ),
             ConfigError::NotUnicode { name } => write!(f, "{name} is not valid Unicode"),
+            ConfigError::InvalidChatWait { value } => write!(
+                f,
+                "LAMBDARIA_NEW_ACCOUNT_CHAT_WAIT_SECS={value:?} is not a whole number of seconds"
+            ),
         }
     }
 }
@@ -164,6 +181,8 @@ impl Config {
         config.login_allowlist = Allowlist::parse(&text_var("LAMBDARIA_LOGIN_ALLOWLIST")?)?;
         config.github_client_id = non_empty(text_var("LAMBDARIA_GITHUB_CLIENT_ID")?);
         config.github_client_secret = non_empty(text_var("LAMBDARIA_GITHUB_CLIENT_SECRET")?);
+        config.new_account_chat_wait =
+            chat_wait_from(&text_var("LAMBDARIA_NEW_ACCOUNT_CHAT_WAIT_SECS")?)?;
         Ok(config)
     }
 
@@ -198,8 +217,24 @@ impl Config {
             login_allowlist: Allowlist::Nobody,
             github_client_id: None,
             github_client_secret: None,
+            new_account_chat_wait: DEFAULT_NEW_ACCOUNT_CHAT_WAIT,
         })
     }
+}
+
+/// Reads `LAMBDARIA_NEW_ACCOUNT_CHAT_WAIT_SECS`: empty means the default,
+/// `0` means no wait (staging, M2 plan choice 16).
+fn chat_wait_from(value: &str) -> Result<Duration, ConfigError> {
+    let value = value.trim();
+    if value.is_empty() {
+        return Ok(DEFAULT_NEW_ACCOUNT_CHAT_WAIT);
+    }
+    value
+        .parse::<u64>()
+        .map(Duration::from_secs)
+        .map_err(|_| ConfigError::InvalidChatWait {
+            value: value.to_string(),
+        })
 }
 
 /// `None` for an empty (or blank) value, so an empty variable counts as
@@ -364,6 +399,16 @@ mod tests {
             "ftp://a.dev",
         ] {
             assert!(client_origin_from(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn chat_wait_defaults_to_a_day_and_reads_seconds() {
+        assert_eq!(chat_wait_from(""), Ok(Duration::from_secs(86_400)));
+        assert_eq!(chat_wait_from(" 0 "), Ok(Duration::ZERO));
+        assert_eq!(chat_wait_from("3600"), Ok(Duration::from_secs(3_600)));
+        for bad in ["-1", "1h", "1.5"] {
+            assert!(chat_wait_from(bad).is_err(), "{bad}");
         }
     }
 

@@ -69,8 +69,8 @@ async fn next_server_msg(client: &mut Client) -> ServerMsg {
 /// How long `greeting()` may take, all frames together.
 const GREETING_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Reads the frames every connection starts with: the Hello and the plaza's
-/// Welcome. Fails after `GREETING_TIMEOUT` instead of hanging when the
+/// Reads the frames every connection starts with: the Hello, the plaza's
+/// Welcome and the chat access (a guest's, ADR 025). Fails after `GREETING_TIMEOUT` instead of hanging when the
 /// server stops sending.
 async fn greeting(client: &mut Client) {
     // Book ch. 17 (async): `timeout` races the whole `async` block against a
@@ -79,16 +79,23 @@ async fn greeting(client: &mut Client) {
     let frames = tokio::time::timeout(GREETING_TIMEOUT, async {
         let hello = client.next().await;
         let welcome = client.next().await;
-        (hello, welcome)
+        let access = client.next().await;
+        (hello, welcome, access)
     })
     .await
-    .expect("the Hello and the Welcome in time");
-    let [hello, welcome] = [frames.0, frames.1].map(|frame| match frame {
+    .expect("the Hello, the Welcome and the chat access in time");
+    let [hello, welcome, access] = [frames.0, frames.1, frames.2].map(|frame| match frame {
         Some(Ok(Message::Text(text))) => decode::<ServerMsg>(&text).unwrap(),
         other => panic!("expected a text frame, got {other:?}"),
     });
     assert!(matches!(hello, ServerMsg::Hello { .. }), "{hello:?}");
     assert!(matches!(welcome, ServerMsg::Welcome { .. }), "{welcome:?}");
+    assert_eq!(
+        access,
+        ServerMsg::ChatAccess {
+            access: lambdaria_shared::protocol::ChatAccess::Guest
+        }
+    );
 }
 
 async fn send(client: &mut Client, text: String) {
@@ -125,6 +132,8 @@ async fn hello_then_pong() {
     );
     let welcome = next_server_msg(&mut client).await;
     assert!(matches!(welcome, ServerMsg::Welcome { .. }), "{welcome:?}");
+    let access = next_server_msg(&mut client).await;
+    assert!(matches!(access, ServerMsg::ChatAccess { .. }), "{access:?}");
 
     send(&mut client, encode(&ClientMsg::Ping { nonce: 42 })).await;
     assert_eq!(
@@ -355,7 +364,7 @@ async fn next_msg(client: &mut Client) -> ServerMsg {
 }
 
 /// Reads messages until `Welcome`, skipping the rest, and takes in what
-/// it says.
+/// it says. The chat access that follows every `Welcome` is read too.
 async fn read_welcome(guest: &mut Guest) {
     loop {
         if let ServerMsg::Welcome { you, room, players } = next_msg(&mut guest.client).await {
@@ -363,9 +372,20 @@ async fn read_welcome(guest: &mut Guest) {
             guest.pos = players.iter().find(|p| p.id == you).expect("listed").pos;
             guest.room = room;
             guest.players = players;
+            read_chat_access(guest).await;
             return;
         }
     }
+}
+
+/// Reads the chat access that follows every `Welcome` (ADR 025).
+async fn read_chat_access(guest: &mut Guest) {
+    assert_eq!(
+        next_msg(&mut guest.client).await,
+        ServerMsg::ChatAccess {
+            access: lambdaria_shared::protocol::ChatAccess::Guest
+        }
+    );
 }
 
 /// Connects and reads up to the plaza's `Welcome`.
@@ -378,13 +398,15 @@ async fn join(addr: SocketAddr) -> Guest {
     match next_msg(&mut client).await {
         ServerMsg::Welcome { you, room, players } => {
             let pos = players.iter().find(|p| p.id == you).expect("listed").pos;
-            Guest {
+            let mut guest = Guest {
                 client,
                 id: you,
                 pos,
                 room,
                 players,
-            }
+            };
+            read_chat_access(&mut guest).await;
+            guest
         }
         other => panic!("expected Welcome, got {other:?}"),
     }

@@ -9,6 +9,7 @@ use std::fmt;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
+pub use crate::chat::{ChatAccess, ChatRefusal, MessageId};
 pub use crate::lang::Lang;
 pub use crate::map::{Facing, Seat, TilePos};
 
@@ -17,7 +18,10 @@ pub use crate::map::{Facing, Seat, TilePos};
 /// Version 2 (M1) adds presence and movement in the plaza. M1.5 adds doors,
 /// seats and gestures without a bump: every change is an addition a
 /// version-2 client of M1 safely ignores (ADR 020). M2 adds the plaza's
-/// language to [`RoomName`] the same way (ADR 021).
+/// language to [`RoomName`] the same way (ADR 021), and room chat
+/// ([`ClientMsg::Say`], [`ServerMsg::Said`], [`ServerMsg::ChatAccess`] and
+/// [`ServerMsg::ChatRefused`], ADR 025): new messages an older client cannot
+/// decode and drops.
 pub const PROTOCOL_VERSION: u16 = 2;
 
 /// The longest walk, in steps, the server accepts for one
@@ -227,6 +231,9 @@ pub enum ClientMsg {
     Sit { at: TilePos },
     /// Make a gesture. Limited per connection, like moves.
     Gesture { gesture: Gesture },
+    /// Say something in the room chat. The server cleans and checks `text`
+    /// (`ChatText::parse`), whatever the client did.
+    Say { text: String },
 }
 
 /// Messages the server sends to the client.
@@ -267,6 +274,19 @@ pub enum ServerMsg {
     Stood { id: PlayerId },
     /// A player made a gesture.
     Gesture { id: PlayerId, gesture: Gesture },
+    /// A chat message, to everyone in the room (the sender too). `msg` is
+    /// its stored id, `at` when it was stored (unix seconds).
+    Said {
+        id: PlayerId,
+        msg: MessageId,
+        text: String,
+        at: u64,
+    },
+    /// Whether you may write in the chat. Sent after each `Welcome`, and
+    /// again when it changes (a new account's wait ends).
+    ChatAccess { access: ChatAccess },
+    /// Your last chat message was refused, and nobody else got it.
+    ChatRefused { reason: ChatRefusal },
 }
 
 /// Why the server rejected a client frame.
@@ -598,6 +618,51 @@ mod tests {
             Some(RoomKind::StudyRoom)
         );
         assert_eq!(RoomKind::of_map("moon"), None);
+    }
+
+    #[test]
+    fn chat_wire_format() {
+        pinned(
+            ClientMsg::Say {
+                text: "oi".to_string(),
+            },
+            r#"{"v":2,"msg":{"type":"say","text":"oi"}}"#,
+        );
+        pinned(
+            ServerMsg::Said {
+                id: PlayerId(7),
+                msg: MessageId(41),
+                text: "oi".to_string(),
+                at: 1_764_806_400,
+            },
+            r#"{"v":2,"msg":{"type":"said","id":7,"msg":41,"text":"oi","at":1764806400}}"#,
+        );
+        pinned(
+            ServerMsg::ChatAccess {
+                access: ChatAccess::Open,
+            },
+            r#"{"v":2,"msg":{"type":"chat_access","access":{"kind":"open"}}}"#,
+        );
+        pinned(
+            ServerMsg::ChatAccess {
+                access: ChatAccess::NewAccount { opens_at: 9 },
+            },
+            r#"{"v":2,"msg":{"type":"chat_access","access":{"kind":"new_account","opens_at":9}}}"#,
+        );
+        pinned(
+            ServerMsg::ChatRefused {
+                reason: ChatRefusal::SlowDown {
+                    retry_after_secs: 2,
+                },
+            },
+            r#"{"v":2,"msg":{"type":"chat_refused","reason":{"kind":"slow_down","retry_after_secs":2}}}"#,
+        );
+        pinned(
+            ServerMsg::ChatRefused {
+                reason: ChatRefusal::Guest,
+            },
+            r#"{"v":2,"msg":{"type":"chat_refused","reason":{"kind":"guest"}}}"#,
+        );
     }
 
     #[test]
