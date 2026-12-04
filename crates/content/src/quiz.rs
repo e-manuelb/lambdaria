@@ -113,7 +113,7 @@ pub enum QuestionKind {
 impl QuestionKind {
     /// The right option index, for the kinds that have options.
     pub fn answer(self) -> Option<u8> {
-        // Book ch. 18 (patterns): `|` lets one arm match two variants, and
+        // Book ch. 19 (patterns): `|` lets one arm match two variants, and
         // since both bind a field called `answer`, the arm can use it.
         // `{ .. }` ignores the fields of `Bug`.
         match self {
@@ -419,7 +419,7 @@ enum RawKind {
 
 impl RawQuestion {
     fn into_question(self) -> Result<Question, String> {
-        // Book ch. 18 (patterns): matching on a tuple checks the type and
+        // Book ch. 19 (patterns): matching on a tuple checks the type and
         // which of `answer` and `line` are set, all in one place. The match
         // guard `if line >= 1` adds a condition the pattern cannot express.
         let kind = match (self.kind, self.answer, self.line) {

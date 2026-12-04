@@ -111,7 +111,7 @@ fn parse_args(args: &[String]) -> Result<Command, String> {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
     match args.as_slice() {
         ["check", dir] => Ok(Command::Check { dir: dir.into() }),
-        // Book ch. 18 (patterns): `rest @ ..` binds the rest of the slice,
+        // Book ch. 19 (patterns): `rest @ ..` binds the rest of the slice,
         // and the guard after `if` picks this arm only for the named form.
         ["stats", rest @ ..] if rest.contains(&"--by-tag") => {
             let flags = flags(rest, &["quiz"], &["by-tag", "json"])?;

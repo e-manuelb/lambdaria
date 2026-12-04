@@ -30,7 +30,7 @@ pub const CLOSE_PROTOCOL_MISMATCH: u16 = 4001;
 const M0_RELOAD_NOTICE: &str = r#"{"v":1,"msg":{"type":"error","code":"protocol_mismatch"}}"#;
 
 /// `GET /ws`: switches the HTTP connection to the WebSocket protocol.
-// Book ch. 15 (Arc): axum hands every request a clone of the `Arc`, so all
+// Book ch. 16 (Arc): axum hands every request a clone of the `Arc`, so all
 // connections share the one plaza directory.
 pub async fn upgrade(State(rooms): State<Arc<Rooms>>, ws: WebSocketUpgrade) -> Response {
     // Frames or messages over the limit are rejected by the WebSocket layer

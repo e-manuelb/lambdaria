@@ -361,7 +361,7 @@ The island order and the Java island split depend on open questions 3 and 4.
 
 **Done when:** the tests pass, and `check-quiz` on the fixtures reports zero errors, and exactly the expected errors on the broken fixtures.
 
-**Rust Book:** ch. 6, 8, 10, 11, 18 (patterns).
+**Rust Book:** ch. 6, 8, 10, 11, 19 (patterns).
 
 ### Task 4: Bootstrap `lambdaria-quiz` (private repository)
 

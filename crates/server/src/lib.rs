@@ -75,7 +75,7 @@ pub fn app() -> Router {
 
 /// Builds the router with the given settings.
 pub fn app_with(settings: Settings) -> Router {
-    // Book ch. 15 (Arc): every connection needs the same plaza directory.
+    // Book ch. 16 (Arc): every connection needs the same plaza directory.
     // `Arc` lets them share it, and is safe to send between threads,
     // unlike `Rc`.
     let rooms = Arc::new(Rooms::new(settings));
