@@ -31,4 +31,9 @@ Decisions are not deleted; when one changes, a new ADR supersedes the old one.
 | 010 | [Rooms as Tokio tasks](010-rooms-as-tasks.md) | Accepted | 2026-12-03 |
 | 011 | [Movement model](011-movement-model.md) | Accepted | 2026-12-03 |
 | 012 | [Guest identity](012-guest-identity.md) | Accepted | 2026-12-03 |
+| 013 | [Content crate: a library plus the `lambdaria-content` binary](013-content-crate.md) | Accepted | 2026-12-04 |
+| 014 | [Lesson format: neutral `meta.toml` plus one Markdown file per language](014-lesson-format.md) | Accepted | 2026-12-04 |
+| 015 | [Assessment format and the cross-repository check](015-assessment-format.md) | Accepted | 2026-12-04 |
+| 016 | [One-shot Atlas import](016-atlas-import.md) | Accepted | 2026-12-04 |
+| 017 | [Content checks in CI](017-content-checks.md) | Accepted | 2026-12-04 |
 | 018 | [Isometric view with open maps and interiors](018-isometric-view.md) | Accepted | 2026-12-04 |
