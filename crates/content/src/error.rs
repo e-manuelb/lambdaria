@@ -4,6 +4,8 @@
 use std::fmt;
 use std::path::PathBuf;
 
+use lambdaria_shared::content::Track;
+
 /// A problem in a content file. Loading and checking report a list of
 /// these, never only the first one, so a writer can fix them all at once.
 #[derive(Debug, Clone, PartialEq)]
@@ -49,6 +51,25 @@ pub enum ErrorKind {
     },
     /// The English file or text is missing.
     MissingEn,
+    /// A lesson slot with no trap or incident in lambdaria-quiz.
+    SlotWithoutQuiz(String),
+    /// A trap or incident whose slot no lesson has.
+    QuizWithoutSlot(String),
+    /// An answer index past the end of the options in one language.
+    AnswerOutOfRange {
+        id: String,
+        answer: u8,
+        options: usize,
+    },
+    /// A bug line that the code of one language does not have.
+    LineOutsideCode { id: String, line: u16, lines: usize },
+    /// A master id that content/ does not have.
+    UnknownMaster(String),
+    /// A boss attack whose right technique none of the boss's required
+    /// masters teaches.
+    TechniqueNotTaught { attack: String, technique: String },
+    /// A question with code that is not tagged with that code's track.
+    TrackTag { id: String, track: Track },
 }
 
 impl fmt::Display for ErrorKind {
@@ -74,6 +95,31 @@ impl fmt::Display for ErrorKind {
                 write!(f, "{what} has {words} words (limit {limit})")
             }
             ErrorKind::MissingEn => f.write_str("English version missing"),
+            ErrorKind::SlotWithoutQuiz(slot) => {
+                write!(f, "slot `{slot}` has no trap or incident in lambdaria-quiz")
+            }
+            ErrorKind::QuizWithoutSlot(slot) => {
+                write!(f, "`{slot}` is not a slot of the lesson in content/")
+            }
+            ErrorKind::AnswerOutOfRange {
+                id,
+                answer,
+                options,
+            } => write!(
+                f,
+                "`{id}`: answer {answer} (from 0), but there are {options} options"
+            ),
+            ErrorKind::LineOutsideCode { id, line, lines } => {
+                write!(f, "`{id}`: bug line {line}, but the code has {lines} lines")
+            }
+            ErrorKind::UnknownMaster(id) => write!(f, "no master `{id}` in content/"),
+            ErrorKind::TechniqueNotTaught { attack, technique } => write!(
+                f,
+                "attack `{attack}`: right technique `{technique}` is not taught by any required master"
+            ),
+            ErrorKind::TrackTag { id, track } => {
+                write!(f, "`{id}` has {track} code, so its tag must be \"{track}\"")
+            }
         }
     }
 }

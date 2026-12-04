@@ -1,0 +1,27 @@
+# Fixture de teste sintética: texto inventado, nada vem do Atlas (ADR 004).
+[questions.c1-q1]
+q = "Por que esperar mais depois de cada tentativa que falha?"
+options = [
+  "Para as repetições não inundarem uma rede ocupada",
+  "Porque os pacotes ficam mais rápidos com o tempo",
+]
+why = "Uma espera crescente dá espaço para a rede se recuperar."
+
+[questions.c1-q2]
+q = "Complete a linha para a espera dobrar."
+code = """
+esperaMs ____ 2;
+"""
+options = ["+=", "*=", "-="]
+why = "Multiplicar por dois dobra a espera."
+
+[incidents.c1-incident-1]
+log = """
+09:12:00 pedido 17 enviado
+09:12:05 pedido 17 enviado
+09:12:05 pedido 17 enviado
+"""
+q = "O que há de errado com estas repetições?"
+options = ["Nada", "São lentas demais", "Não esperam mais a cada vez"]
+hint = "Compare os tempos entre as tentativas."
+why = "A segunda e a terceira tentativas saem juntas, sem espera crescente."

@@ -1,0 +1,27 @@
+# Synthetic test fixture: invented text, none from the Atlas (ADR 004).
+[questions.c1-q1]
+q = "Why wait longer after each failed try?"
+options = [
+  "So the retries do not flood a busy network",
+  "Because packets get faster over time",
+]
+why = "A growing wait gives the network room to recover."
+
+[questions.c1-q2]
+q = "Complete the line so the wait doubles."
+code = """
+waitMs ____ 2;
+"""
+options = ["+=", "*=", "-="]
+why = "Multiplying by two doubles the wait."
+
+[incidents.c1-incident-1]
+log = """
+09:12:00 order 17 sent
+09:12:05 order 17 sent
+09:12:05 order 17 sent
+"""
+q = "What is wrong with these retries?"
+options = ["Nothing", "They are too slow", "They do not wait longer each time"]
+hint = "Compare the times between tries."
+why = "The second and third tries go out together, with no growing wait."

@@ -1,0 +1,62 @@
+# Fixture de teste sintética: texto inventado, nada vem do Atlas (ADR 004).
+[questions.c1-q1]
+q = "O que o tempo de ida e volta mede?"
+options = [
+  "Só o tempo do cliente até o servidor",
+  "O tempo entre enviar um pedido e receber a resposta",
+  "O tempo que o servidor gasta no pedido",
+]
+why = "A ida e volta cobre os dois sentidos, do envio até a resposta."
+
+[questions.c1-q2]
+q = "Qual linha deixa este RTT negativo?"
+code = """
+public class Ruim {
+    public static void main(String[] args) {
+        long enviadoEm = 100, respostaEm = 160;
+        System.out.println(enviadoEm - respostaEm);
+    }
+}
+"""
+why = "A linha 4 subtrai na ordem errada; o RTT é a hora da resposta menos a do envio."
+
+[questions.c1-q3]
+q = "Complete a linha para imprimir o RTT."
+code = """
+long rtt = respostaEm ____ enviadoEm;
+"""
+options = ["-", "+", "*"]
+why = "O RTT é a hora da resposta menos a hora do envio."
+
+[questions.c2-q1]
+q = "O que um timeout te dá?"
+options = [
+  "Uma rede mais rápida",
+  "Uma resposta mais longa",
+  "Um erro claro em vez de esperar para sempre",
+]
+why = "Ele limita a espera e avisa."
+
+[traps.c1-trap-1]
+code = """
+public class Espera {
+    public static void main(String[] args) {
+        int timeoutMs = 3;
+        System.out.println("esperando " + timeoutMs + " ms");
+    }
+}
+"""
+hint = "Três de quê?"
+why = "O autor quis dizer três segundos, mas a variável está em milissegundos."
+
+[incidents.c2-incident-1]
+log = """
+10:00:01 pedido de login enviado
+10:00:31 pedido de login ainda esperando
+10:00:31 usuário desistiu
+"""
+notes = { 2 = "Trinta segundos e nenhuma resposta." }
+q = "O que teria transformado isto em um erro claro?"
+options = ["Um timeout", "Um log maior", "Um segundo botão de login"]
+hint = "Veja quanto tempo ele esperou."
+why = "Com um timeout o cliente para depois de um tempo conhecido e avisa."

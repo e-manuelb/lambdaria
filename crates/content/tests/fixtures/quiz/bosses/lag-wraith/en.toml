@@ -1,0 +1,20 @@
+# Synthetic test fixture: invented text, none from the Atlas (ADR 004).
+name = "The Lag Wraith"
+
+[lines]
+start = "Wait for me. Forever."
+phase2 = "You cut me short? Then answer this."
+defeat = "Three seconds... was all I had."
+victory = "Still waiting? Good."
+locked = "Learn to time a round trip first."
+
+[attacks.endless-spinner]
+name = "Endless Spinner"
+title = "Support · checkout page spins forever"
+text = "TICKET-1 · The checkout page spins for minutes when the payment service is slow."
+why = "Without a timeout the page waits forever; set one and show an error."
+
+[phase2.p2-1]
+q = "Which part of the RTT does a slow server add to?"
+options = ["The wait for the reply", "The DNS lookup", "Neither"]
+why = "The server's work happens between the request arriving and the reply leaving."

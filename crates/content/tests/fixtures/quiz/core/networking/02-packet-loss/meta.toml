@@ -1,0 +1,21 @@
+# Synthetic test fixture: invented questions, none from the Atlas (ADR 004).
+master = "packet-loss"
+
+[[questions]]
+id = "c1-q1"
+chapter = 1
+type = "choice"
+answer = 0
+tag = "neutral"
+
+[[questions]]
+id = "c1-q2"
+chapter = 1
+type = "complete"
+answer = 1
+lang = "java"
+tag = "java"
+
+[[incidents]]
+slot = "c1-incident-1"
+answer = 2

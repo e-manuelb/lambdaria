@@ -1,0 +1,62 @@
+# Synthetic test fixture: invented text, none from the Atlas (ADR 004).
+[questions.c1-q1]
+q = "What does a round-trip time measure?"
+options = [
+  "Only the time from client to server",
+  "The time from sending a request to receiving its reply",
+  "The time the server spends on the request",
+]
+why = "The round trip covers both directions, from send to reply."
+
+[questions.c1-q2]
+q = "Which line makes this RTT negative?"
+code = """
+public class Bad {
+    public static void main(String[] args) {
+        long sentAt = 100, replyAt = 160;
+        System.out.println(sentAt - replyAt);
+    }
+}
+"""
+why = "Line 4 subtracts in the wrong order; the RTT is reply time minus send time."
+
+[questions.c1-q3]
+q = "Complete the line so it prints the RTT."
+code = """
+long rtt = replyAt ____ sentAt;
+"""
+options = ["-", "+", "*"]
+why = "The RTT is reply time minus send time."
+
+[questions.c2-q1]
+q = "What does a timeout give you?"
+options = [
+  "A faster network",
+  "A longer reply",
+  "A clear error instead of waiting forever",
+]
+why = "It caps the wait and reports it."
+
+[traps.c1-trap-1]
+code = """
+public class Wait {
+    public static void main(String[] args) {
+        int timeoutMs = 3;
+        System.out.println("waiting " + timeoutMs + " ms");
+    }
+}
+"""
+hint = "Three of what?"
+why = "The author meant three seconds, but the variable is in milliseconds."
+
+[incidents.c2-incident-1]
+log = """
+10:00:01 login request sent
+10:00:31 login request still waiting
+10:00:31 user gave up
+"""
+notes = { 2 = "Thirty seconds and no reply." }
+q = "What would have turned this into a clear error?"
+options = ["A timeout", "A bigger log", "A second login button"]
+hint = "Look at how long it waited."
+why = "With a timeout the client stops after a known time and says so."

@@ -6,6 +6,7 @@
 //! the typed structs could not even hold them.
 
 use std::collections::BTreeSet;
+use std::fmt;
 use std::path::{Path, PathBuf};
 
 use lambdaria_shared::content::{Lang, is_kebab_case};
@@ -46,7 +47,8 @@ impl I18nStatus {
         })
     }
 
-    fn requires_en(&self, island: &Island) -> bool {
+    /// Whether `island` is listed, so its English must be complete.
+    pub fn requires_en(&self, island: &Island) -> bool {
         self.islands.contains(&island.key())
     }
 }
@@ -64,12 +66,35 @@ impl Report {
         self.errors.is_empty()
     }
 
-    fn error(&mut self, path: impl Into<PathBuf>, line: Option<usize>, kind: ErrorKind) {
+    pub(crate) fn error(&mut self, path: impl Into<PathBuf>, line: Option<usize>, kind: ErrorKind) {
         self.errors.push(ContentError::new(path, line, kind));
     }
 
-    fn warning(&mut self, path: impl Into<PathBuf>, line: Option<usize>, kind: ErrorKind) {
+    pub(crate) fn warning(
+        &mut self,
+        path: impl Into<PathBuf>,
+        line: Option<usize>,
+        kind: ErrorKind,
+    ) {
         self.warnings.push(ContentError::new(path, line, kind));
+    }
+}
+
+// Book ch. 10 (traits): `Display` is a trait from the standard library.
+// Implementing its one method, `fmt`, for `Report` is what lets the CLI
+// print a whole report with `{report}`, the same way as a number or a
+// string. Each `ContentError` inside is printed through its own `Display`.
+impl fmt::Display for Report {
+    /// One `warning: ...` line per warning, then one `error: ...` line per
+    /// error.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for warning in &self.warnings {
+            writeln!(f, "warning: {warning}")?;
+        }
+        for error in &self.errors {
+            writeln!(f, "error: {error}")?;
+        }
+        Ok(())
     }
 }
 
@@ -191,7 +216,7 @@ fn i18n_islands_exist(tree: &ContentTree, i18n: &I18nStatus, report: &mut Report
     }
 }
 
-fn missing_en(path: PathBuf, required: bool, report: &mut Report) {
+pub(crate) fn missing_en(path: PathBuf, required: bool, report: &mut Report) {
     if required {
         report.error(path, None, ErrorKind::MissingEn);
     } else {

@@ -1,0 +1,15 @@
+# Synthetic test fixture: an invented boss, not from the Atlas (ADR 004).
+id = "lag-wraith"
+island = "core/networking"
+requires = ["round-trip-time"]
+
+[[attacks]]
+id = "endless-spinner"
+format = "ticket"
+right = "set-timeouts"
+
+[[phase2]]
+id = "p2-1"
+type = "choice"
+answer = 0
+tag = "neutral"

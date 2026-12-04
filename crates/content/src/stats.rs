@@ -1,10 +1,12 @@
-//! Counts of a content tree, for `lambdaria-content stats`.
+//! Counts of a content tree and of an assessment tree, for
+//! `lambdaria-content stats`.
 
 use std::collections::BTreeMap;
 
 use lambdaria_shared::content::Lang;
 
 use crate::lesson::{ContentTree, MetaRole};
+use crate::quiz::QuizTree;
 
 /// Counts for `lambdaria-content stats`, from `meta.toml` files.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -67,6 +69,58 @@ impl Stats {
             rows.push((format!("files_{role}"), count));
         }
         rows.push(("missing_en".to_string(), self.missing_en));
+        rows
+    }
+}
+
+/// Counts of an assessment tree, for `lambdaria-content stats --quiz`.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct QuizStats {
+    pub masters: usize,
+    /// Chapter questions by type: choice, bug, complete.
+    pub questions: BTreeMap<&'static str, usize>,
+    pub traps: usize,
+    pub incidents: usize,
+    pub bosses: usize,
+    pub attacks: usize,
+    pub phase2: usize,
+}
+
+impl QuizStats {
+    pub fn of(tree: &QuizTree) -> QuizStats {
+        let mut stats = QuizStats {
+            masters: tree.masters.len(),
+            bosses: tree.bosses.len(),
+            ..QuizStats::default()
+        };
+        for master in &tree.masters {
+            for question in &master.questions {
+                *stats.questions.entry(question.kind.name()).or_insert(0) += 1;
+            }
+            stats.traps += master.traps.len();
+            stats.incidents += master.incidents.len();
+        }
+        for boss in &tree.bosses {
+            stats.attacks += boss.attacks.len();
+            stats.phase2 += boss.phase2.len();
+        }
+        stats
+    }
+
+    /// The counts as `(name, value)` pairs, in a fixed order.
+    pub fn rows(&self) -> Vec<(String, usize)> {
+        let mut rows = vec![("quiz_masters".to_string(), self.masters)];
+        for kind in ["choice", "bug", "complete"] {
+            let count = self.questions.get(kind).copied().unwrap_or(0);
+            rows.push((format!("questions_{kind}"), count));
+        }
+        rows.extend([
+            ("traps".to_string(), self.traps),
+            ("incidents".to_string(), self.incidents),
+            ("bosses".to_string(), self.bosses),
+            ("boss_attacks".to_string(), self.attacks),
+            ("boss_phase2".to_string(), self.phase2),
+        ]);
         rows
     }
 }

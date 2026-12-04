@@ -299,7 +299,7 @@ pub struct Bar {
 }
 
 /// Serde helper: a `String` field that must be a kebab-case id.
-fn kebab_id<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+pub(crate) fn kebab_id<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
     let id = String::deserialize(deserializer)?;
     if is_kebab_case(&id) {
         Ok(id)
@@ -309,7 +309,9 @@ fn kebab_id<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Err
 }
 
 /// Serde helper: a list of kebab-case ids.
-fn kebab_ids<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<String>, D::Error> {
+pub(crate) fn kebab_ids<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<String>, D::Error> {
     let ids = Vec::<String>::deserialize(deserializer)?;
     match ids.iter().find(|id| !is_kebab_case(id)) {
         Some(bad) => Err(D::Error::custom(InvalidId(bad.clone()))),
@@ -375,14 +377,14 @@ pub fn load_tree(root: &Path) -> Result<ContentTree, Vec<ContentError>> {
     }
 }
 
-fn folder_name(path: &Path) -> String {
+pub(crate) fn folder_name(path: &Path) -> String {
     path.file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default()
 }
 
 /// The subfolders of `dir`, sorted by name, without hidden ones.
-fn subdirs(dir: &Path, errors: &mut Vec<ContentError>) -> Vec<PathBuf> {
+pub(crate) fn subdirs(dir: &Path, errors: &mut Vec<ContentError>) -> Vec<PathBuf> {
     let entries = match fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(err) => {
@@ -399,7 +401,7 @@ fn subdirs(dir: &Path, errors: &mut Vec<ContentError>) -> Vec<PathBuf> {
     dirs
 }
 
-fn read_file(path: &Path, errors: &mut Vec<ContentError>) -> Option<String> {
+pub(crate) fn read_file(path: &Path, errors: &mut Vec<ContentError>) -> Option<String> {
     match fs::read_to_string(path) {
         Ok(text) => Some(text),
         Err(err) => {
@@ -467,7 +469,12 @@ fn parse_toml<T: DeserializeOwned>(
     }
 }
 
-fn toml_error(path: &Path, src: &str, first_line: usize, err: &toml::de::Error) -> ContentError {
+pub(crate) fn toml_error(
+    path: &Path,
+    src: &str,
+    first_line: usize,
+    err: &toml::de::Error,
+) -> ContentError {
     let line = err
         .span()
         .and_then(|span| src.get(..span.start))
