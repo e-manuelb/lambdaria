@@ -29,8 +29,23 @@ containers
 # The backup script is a mounted file, so `up -d` does not restart the backup
 # service when only the script changed. Restart it: it then also makes a
 # backup at once (overwriting today's dump).
+since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 if docker compose up -d backup-tools backup && docker compose restart backup; then
   echo "backup service started"
+  # Wait up to 2 minutes for the result of the backup made at start, so the
+  # deploy log shows it: `uploaded <object> <size>`, `FAILED: ...` (secrets
+  # redacted by backup.sh) or `backups not configured`. Only a report: the
+  # exit status stays 0 either way.
+  for _ in $(seq 1 24); do
+    result=$(docker compose logs --no-color --no-log-prefix --since "$since" backup 2>/dev/null \
+      | grep -E 'backup: (uploaded|FAILED|backups not configured)' | tail -n 1)
+    if [ -n "$result" ]; then
+      echo "$result"
+      exit 0
+    fi
+    sleep 5
+  done
+  echo "no backup result in the log after 2 minutes"
   exit 0
 fi
 
