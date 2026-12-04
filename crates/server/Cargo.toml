@@ -56,6 +56,11 @@ http-body-util = "0.1"
 # root certificates compiled into the binary, because the runtime image
 # (debian slim) has no CA certificates. No proxy, HTTP/2 or system roots.
 hyper-rustls = { version = "0.27", default-features = false, features = ["http1", "tls12", "ring", "webpki-roots"] }
+# Unicode normalization for the word filter: NFD splits accents off their
+# letters, so "otário" typed precomposed or decomposed compares the same,
+# and its combining-mark table lets marks stay inside a word. Already in
+# the build through sqlx (Postgres' `stringprep`, same version).
+unicode-normalization = "0.1"
 
 [dev-dependencies]
 # WebSocket client for the integration tests.

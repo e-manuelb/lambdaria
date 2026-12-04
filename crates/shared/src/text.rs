@@ -5,8 +5,9 @@
 //! backwards, and zero-width characters can hide inside a word. Both chat
 //! messages and display names remove them before any other check.
 
-/// Whether `c` is a bidirectional control or a zero-width character:
-/// invisible, but able to reorder or split the text around it.
+/// Whether `c` is a bidirectional control, a zero-width character or
+/// another invisible format character: it draws nothing, but can reorder
+/// or split the text around it.
 pub fn is_invisible_format(c: char) -> bool {
     // Book ch. 6 (`matches!` and patterns): ranges of `char`s work as
     // patterns, like ranges of numbers.
@@ -24,10 +25,30 @@ pub fn is_invisible_format(c: char) -> bool {
             | '\u{200B}'..='\u{200D}'
             | '\u{2060}'
             | '\u{FEFF}'
+            // Other format characters (Unicode category Cf) that draw
+            // nothing and could hide inside a word: soft hyphen, combining
+            // grapheme joiner, Arabic letter mark...
+            | '\u{00AD}'
+            | '\u{034F}'
+            | '\u{061C}'
+            // ...Mongolian variation selectors and vowel separator...
+            | '\u{180B}'..='\u{180F}'
+            // ...invisible math operators (function application, invisible
+            // times, separator and plus)...
+            | '\u{2061}'..='\u{2064}'
+            // ...deprecated shaping controls...
+            | '\u{206A}'..='\u{206F}'
+            // ...variation selectors 1 to 16...
+            | '\u{FE00}'..='\u{FE0F}'
+            // ...interlinear annotation marks...
+            | '\u{FFF9}'..='\u{FFFB}'
+            // ...and the tag characters.
+            | '\u{E0000}'..='\u{E007F}'
     )
 }
 
-/// `text` without its bidirectional controls and zero-width characters.
+/// `text` without its invisible format characters (see
+/// [`is_invisible_format`]).
 pub fn strip_invisible(text: &str) -> String {
     // Book ch. 13 (iterators): `filter` keeps the characters that pass and
     // `collect` builds a new `String` from them.
@@ -44,5 +65,32 @@ mod tests {
         assert_eq!(strip_invisible("\u{2066}x\u{2069}\u{200E}\u{200F}"), "x");
         // Ordinary text, accents and emoji are untouched.
         assert_eq!(strip_invisible("olá 👋 ç"), "olá 👋 ç");
+    }
+
+    #[test]
+    fn strips_format_characters_that_hide_in_a_word() {
+        for hidden in [
+            '\u{00AD}',  // soft hyphen
+            '\u{034F}',  // combining grapheme joiner
+            '\u{061C}',  // Arabic letter mark
+            '\u{180B}',  // Mongolian free variation selector one
+            '\u{180E}',  // Mongolian vowel separator
+            '\u{2061}',  // function application
+            '\u{2064}',  // invisible plus
+            '\u{206A}',  // inhibit symmetric swapping
+            '\u{206F}',  // nominal digit shapes
+            '\u{FE00}',  // variation selector 1
+            '\u{FE0F}',  // variation selector 16
+            '\u{FFF9}',  // interlinear annotation anchor
+            '\u{FFFB}',  // interlinear annotation terminator
+            '\u{E0001}', // language tag
+            '\u{E007F}', // cancel tag
+        ] {
+            let text = format!("idi{hidden}ota");
+            assert_eq!(strip_invisible(&text), "idiota", "U+{:04X}", hidden as u32);
+        }
+        // Combining accents are visible: they stay (the word filter folds
+        // them itself).
+        assert_eq!(strip_invisible("ota\u{0301}rio"), "ota\u{0301}rio");
     }
 }

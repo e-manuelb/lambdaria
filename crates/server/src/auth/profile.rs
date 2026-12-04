@@ -107,10 +107,13 @@ pub(crate) async fn save(
     if form.accept_terms != TERMS_VERSION {
         return Err(ProfileError::Terms);
     }
-    let name = DisplayName::parse(&form.name)?;
-    if filter::has_filtered_word(name.as_str()) {
+    // The filter looks at the name as sent, before the format rules: a
+    // filtered word with an accent typed as its own combining mark would
+    // otherwise be refused only as an invalid character.
+    if filter::has_filtered_word(&form.name) {
         return Err(NameError::Filtered.into());
     }
+    let name = DisplayName::parse(&form.name)?;
     let lang = Lang::from_tag(&form.lang).ok_or(ProfileError::Lang)?;
     let track = Track::from_id(&form.track).ok_or(ProfileError::Track)?;
 

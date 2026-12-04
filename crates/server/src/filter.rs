@@ -5,13 +5,21 @@
 //! binary. Both lists apply everywhere, since players mix languages.
 //!
 //! Matching works on whole words only, after normalizing both the word and
-//! the list entry the same way: lowercase, Portuguese accents folded,
-//! common "leet" swaps undone (`0` → `o`, `@` → `a`...) and repeated letters
-//! collapsed. So "0T4ÁÁRIO" matches "otário", but "computador" does not
-//! match "puta": a longer word that merely contains a listed one is fine.
+//! the list entry the same way: lowercase, accents and other combining marks
+//! dropped, invisible format characters dropped, common "leet" swaps undone
+//! (`0` → `o`, `@` → `a`...) and repeated letters collapsed. So "0T4ÁÁRIO"
+//! matches "otário", but "computador" does not match "puta": a longer word
+//! that merely contains a listed one is fine.
 
 use std::collections::HashSet;
 use std::sync::OnceLock;
+
+use lambdaria_shared::text::is_invisible_format;
+// Book ch. 10 (traits): `UnicodeNormalization` is a trait the crate
+// implements for every `char` iterator; importing it is what adds the
+// `.nfd()` method to them.
+use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::char::is_combining_mark;
 
 // Book ch. 7 (paths): `include_str!` reads the file at compile time,
 // relative to this source file, and embeds it as a `&'static str`.
@@ -46,33 +54,45 @@ fn parse_list(source: &str) -> impl Iterator<Item = String> + '_ {
 }
 
 /// Whether `c` belongs to a word. Digits, `@` and `$` do, because they stand
-/// in for letters ("@sshole", "a$$hole").
+/// in for letters ("@sshole", "a$$hole"). So do combining marks (an accent
+/// typed as its own character) and invisible format characters, so neither
+/// can split a word in two; `normalize` drops them before comparing.
 fn is_word_char(c: char) -> bool {
-    c.is_alphanumeric() || c == '@' || c == '$'
+    c.is_alphanumeric() || c == '@' || c == '$' || is_combining_mark(c) || is_invisible_format(c)
 }
 
-/// One character with its accent folded and its leet swap undone.
+/// One character with its leet swap undone. Accents need no entry here:
+/// `normalize` has already split them off and dropped them.
 fn fold(c: char) -> char {
     match c {
-        'á' | 'à' | 'â' | 'ã' | 'ä' | '4' | '@' => 'a',
-        'é' | 'ê' | '3' => 'e',
-        'í' | '1' => 'i',
-        'ó' | 'ô' | 'õ' | '0' => 'o',
-        'ú' | 'ü' => 'u',
-        'ç' => 'c',
+        '4' | '@' => 'a',
+        '3' => 'e',
+        '1' => 'i',
+        '0' => 'o',
         '5' | '$' => 's',
         other => other,
     }
 }
 
-/// The form a word is compared in: lowercase, folded, and with each run of
-/// the same letter collapsed to one ("otaaario" → "otario").
+/// The form a word is compared in: lowercase, without accents or invisible
+/// characters, folded, and with each run of the same letter collapsed to
+/// one ("otaaario" → "otario").
 fn normalize(word: &str) -> String {
     let mut normal = String::with_capacity(word.len());
     // Book ch. 8 (strings): lowercasing one `char` may give more than one
     // (`'İ'` gives two), so `to_lowercase` returns an iterator and
     // `flat_map` flattens them all into one stream.
-    for c in word.chars().flat_map(char::to_lowercase).map(fold) {
+    // Book ch. 13 (iterator adapters): `nfd()` decomposes each letter into
+    // its base and its marks ("á" → "a" + U+0301), so the precomposed (NFC)
+    // and decomposed (NFD) forms of a word come out the same once the
+    // marks are filtered away.
+    let letters = word
+        .chars()
+        .flat_map(char::to_lowercase)
+        .nfd()
+        .filter(|&c| !is_combining_mark(c) && !is_invisible_format(c))
+        .map(fold);
+    for c in letters {
         if !normal.ends_with(c) {
             normal.push(c);
         }
@@ -160,6 +180,37 @@ mod tests {
     }
 
     #[test]
+    fn masks_word_split_by_invisible_character() {
+        for text in [
+            "idi\u{00AD}ota", // soft hyphen
+            "idi\u{2061}ota", // function application
+            "idi\u{2064}ota", // invisible plus
+            "idi\u{180E}ota", // Mongolian vowel separator
+            "idi\u{034F}ota", // combining grapheme joiner
+        ] {
+            // Every character of the word is masked, the hidden one too.
+            assert_eq!(mask(text), dots(7), "{text:?}");
+            assert!(has_filtered_word(text), "{text:?}");
+        }
+    }
+
+    #[test]
+    fn masks_decomposed_and_marked_variants() {
+        for text in [
+            "ota\u{0301}rio", // "otário" in NFD form
+            "idio\u{0336}ta", // combining long stroke overlay
+            "OTA\u{0301}RIO", // NFD and uppercase
+        ] {
+            // The combining mark is masked along with its letter.
+            assert_eq!(mask(text), dots(7), "{text:?}");
+            assert!(has_filtered_word(text), "{text:?}");
+        }
+        // NFC and NFD forms of a clean accented word stay as they are.
+        assert_eq!(mask("ação"), "ação");
+        assert_eq!(mask("ac\u{0327}a\u{0303}o"), "ac\u{0327}a\u{0303}o");
+    }
+
+    #[test]
     fn does_not_mask_inside_longer_word() {
         // "puta", "cunt", "spic" and "imbecil" each hide inside these.
         for clean in [
@@ -203,7 +254,15 @@ mod tests {
     fn filtered_name_is_refused() {
         // The profile route refuses these (see `tests/profile.rs`); names
         // are checked word by word, with `_ - .` and spaces between.
-        for name in ["idiota", "Ana Babaca", "dev_moron", "m0r0n.42", "Otário"] {
+        for name in [
+            "idiota",
+            "Ana Babaca",
+            "dev_moron",
+            "m0r0n.42",
+            "Otário",
+            "idi\u{00AD}ota",
+            "Ota\u{0301}rio",
+        ] {
             assert!(has_filtered_word(name), "{name}");
         }
         for name in ["Ana Clara", "dev_42", "Scunthorpe", "computador"] {

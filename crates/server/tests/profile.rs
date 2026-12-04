@@ -210,7 +210,18 @@ async fn filtered_name_is_refused(pool: PgPool) {
     let cookie = signed_in_account(&pool, true).await;
     // A filtered word in either language, accented, leet or inside a name
     // with other words: 400 with its own reason.
-    for name in ["idiota", "Ana Babaca", "dev_m0r0n", "Otááário"] {
+    // Also with a soft hyphen hidden inside, or with the accent as a
+    // separate combining mark (NFD form).
+    for name in [
+        "idiota",
+        "Ana Babaca",
+        "dev_m0r0n",
+        "Otááário",
+        "idi\u{00AD}ota",
+        "Ota\u{0301}rio",
+        "idi\u{2064}ota",
+        "idio\u{0336}ta",
+    ] {
         let mut body = profile();
         body["name"] = json!(name);
         let (status, reply) = post_profile(&pool, &cookie, &body).await;
