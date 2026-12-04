@@ -44,9 +44,10 @@ screenshots. Their labels are in Portuguese, the language they were drawn in.
 ![Concept art: a village island with houses, a crop field, a path and players](docs/images/concept-scene.png)
 
 *Concept: an early island scene, drawn by code in the top-down 32×32 style
-that M1 shipped. The game is now isometric (spec section 11,
-[ADR 018](docs/adr/018-isometric-view.md)): 64×32 diamond tiles and
-characters of about 40×66 px, as in the screenshot above.*
+that M1 shipped. The staging build above is isometric (M1.5,
+[ADR 018](docs/adr/018-isometric-view.md)); the game goes back to a refined
+top-down 32×32 view in M1.6 (spec section 11,
+[ADR 024](docs/adr/024-top-down-view.md)).*
 
 ![Concept art: the world map, with a shared core island and one archipelago per language](docs/images/concept-world-map.png)
 
