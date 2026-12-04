@@ -131,6 +131,11 @@ Reference: `assets/mapa-mundi.html`, `assets/mapa-mundi.png`.
 ### 6.4 Movement [owner]
 - **Click or tap:** moves the character there, pathfinding around obstacles. This is the primary input.
 - **Keyboard:** arrows and WASD still work on desktop.
+- **Eight directions** [owner, 2026-12-03]: players walk on the tile grid in eight directions, diagonals included, like tile-based social avatar games. Only the mechanic is borrowed; the look stays the one in section 11.
+  - **No corner cutting:** a diagonal step is valid only when both orthogonal tiles beside it are walkable, so nobody slips through the tip of a wall.
+  - **Timing:** a diagonal step takes the same time as a straight one.
+  - **Paths:** A* uses an octile cost (straight 10, diagonal 14), so click paths go straight where they can instead of zigzagging.
+  - **Keyboard:** two held keys (↑+→, W+D, and so on) walk diagonally. Opposite keys cancel out.
 - **Phones:** the on-screen D-pad goes away.
 - **Clicking people and masters:**
   - clicking a player opens their profile (add friend, challenge, chat);
@@ -351,7 +356,7 @@ The style is the Atlas RPG's, with more detail and polish. It is pixel art **dra
 - **Characters in the "A · Compact" proportions** [owner]. Reference: `assets/proporcoes-personagens.html`, option A.
   - About 22×28 px, fitting in one tile.
   - Round head, dot eyes with a highlight, blush.
-  - Dark outline, top light, 4-step walk with a bob.
+  - Dark outline, top light, 4-step walk with a bob, facing 8 directions (the four diagonals drawn by code too) [owner, 2026-12-03].
   - Name above players.
   - Looks: short, long, bun and bald hair; cap, glasses, beard; a range of skin tones.
   - **Rejected:** a large character (32×48) with irises and a drawn mouth, and the 16 px character simply upscaled.
@@ -432,7 +437,7 @@ Each delivery ends working and deployed to staging. The **public launch** (annou
 | # | Delivery | Done when |
 |---|---|---|
 | M0 | Foundation | workspace with the 3 crates; CI with `fmt`, `clippy -D warnings`, `test` and the WASM build; staging deploy working; first README |
-| M1 | World and presence | plaza in 32×32 with the layer of life; click and keyboard movement; two browsers see each other walking; guest mode |
+| M1 | World and presence | plaza in 32×32 with the layer of life; click and keyboard movement; two browsers see each other walking; guest mode; eight-direction movement with diagonal facings |
 | M2 | Accounts and chat | GitHub login; first-login flow (16+, terms, name, language, track); bubbles and room chat; limits and filter; block, mute, report |
 | M3 | Lessons | `content/` format and converter; core and Java track loaded; lesson screen with the IDE; techniques and backpack; dialogue; progress and unlocking; spaced review; reviews checked on the server; solo boss; PT/EN UI |
 | M4 | World map and tracks | world map; boats; choosing and switching tracks; per-island scenes; minimap |
