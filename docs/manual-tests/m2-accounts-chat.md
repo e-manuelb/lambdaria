@@ -486,7 +486,7 @@ Any hit with a text, a name or an id is a fail: write the line in the note.
 
 ### A10. M1 and M1.5 on the local build
 
-Run the local items of [`m1-presence.md`](m1-presence.md) (5, 6, 8b) once on
+Run the local items of [`m1-presence.md`](m1-presence.md) (5, 6; 8b is retired) once on
 this build. Guests still connect with `DATABASE_URL` unset
 (`/health` says `"db":"off"`).
 - [ ] A10.1
