@@ -21,6 +21,14 @@ cannot all run in the same place.
 - **Gap baseline:** findings that already exist in the Atlas are recorded in
   `checks/gaps-baseline.toml` in `lambdaria-quiz`, keyed by question id and
   term. Only a new finding fails; a stale baseline entry also fails.
+- **Length baseline:** the same idea for the length limits. Some chapters
+  are over the limit in the Atlas text itself (counted with their
+  questions, as `check-quiz` does): 4 in the Porto pilot master and 17 in
+  Career. The faithful conversion (ADR 016) does not shorten them, so they
+  are recorded in `checks/length-baseline.toml` in `lambdaria-quiz`, keyed
+  by master path, language and chapter, each with its word count and reason.
+  `check-quiz` skips a recorded finding while the chapter does not grow past
+  its recorded count; any other finding fails, and so does a stale entry.
 - **Where each check runs:**
   - public `ci`: structure, lesson-only lengths and EN completeness
     (`lambdaria-content check content`);
@@ -43,16 +51,16 @@ cannot all run in the same place.
 
 ## Consequences
 
-- **Rule:** a new gap finding is fixed in the content, not added to the
-  baseline; the baseline only shrinks.
+- **Rule:** a new gap or length finding is fixed in the content, not added
+  to a baseline; the baselines only shrink.
 - **Rule:** an island is added to `i18n.toml` in the same PR that completes
   its EN, and from then on its EN is mandatory.
-- The checks live in `crates/content/src/check.rs`, `cross.rs`, `gaps.rs` and
-  `run.rs`; the workflows are `.github/workflows/ci.yml`, `content.yml` and
+- The checks live in `crates/content/src/check.rs`, `cross.rs`,
+  `baseline.rs`, `gaps.rs` and `run.rs`; the workflows are `.github/workflows/ci.yml`, `content.yml` and
   the quiz repository's `check.yml`.
 
 ## Links
 
 - Spec, sections 7.1, 7.3 and 10.
-- [C0 plan](../superpowers/plans/c0-atlas-conversion.md), Tasks 2, 3, 10 and
-  11.
+- [C0 plan](../superpowers/plans/c0-atlas-conversion.md), Tasks 2, 3, 7, 10
+  and 11.

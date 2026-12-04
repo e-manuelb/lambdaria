@@ -470,8 +470,9 @@ pub fn load_tree(root: &Path) -> Result<QuizTree, Vec<ContentError>> {
                     bosses.extend(load_boss(&boss, &mut errors));
                 }
             }
-            // The one-shot Atlas snapshot (ADR 016); not part of the format.
-            "import" => {}
+            // The one-shot Atlas snapshot (ADR 016) and the check baselines
+            // (ADR 017), which `check-quiz` reads on its own.
+            "import" | "checks" => {}
             _ if Track::from_id(&name).is_some() => {
                 for island in subdirs(&dir, &mut errors) {
                     for master in subdirs(&island, &mut errors) {
@@ -484,7 +485,9 @@ pub fn load_tree(root: &Path) -> Result<QuizTree, Vec<ContentError>> {
             _ => errors.push(ContentError::new(
                 &dir,
                 None,
-                ErrorKind::Naming(format!("`{name}` is not a track id, `bosses` or `import`")),
+                ErrorKind::Naming(format!(
+                    "`{name}` is not a track id, `bosses`, `checks` or `import`"
+                )),
             )),
         }
     }

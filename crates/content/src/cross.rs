@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 
 use lambdaria_shared::content::Lang;
 
+use crate::baseline::LengthBaseline;
 use crate::check::{
     CHAPTER_WORDS, EXTRA_CHAPTER_WORDS, I18nStatus, NOTE_WORDS, Report, missing_en,
 };
@@ -23,8 +24,9 @@ use crate::quiz::{
     Source, Tag,
 };
 
-/// Loads both trees and `content/i18n.toml` and runs the cross check. Load
-/// errors of either tree come back as the report's errors.
+/// Loads both trees, `content/i18n.toml` and the quiz repository's length
+/// baseline, and runs the cross check. Load errors come back as the
+/// report's errors.
 pub fn run(content_dir: &Path, quiz_dir: &Path) -> Report {
     let mut report = Report::default();
     let i18n = match I18nStatus::load(content_dir) {
@@ -34,9 +36,16 @@ pub fn run(content_dir: &Path, quiz_dir: &Path) -> Report {
             I18nStatus::default()
         }
     };
+    let baseline = match LengthBaseline::load(quiz_dir) {
+        Ok(baseline) => baseline,
+        Err(errors) => {
+            report.errors.extend(errors);
+            LengthBaseline::default()
+        }
+    };
     match (lesson::load_tree(content_dir), quiz::load_tree(quiz_dir)) {
         (Ok(content), Ok(quiz)) => {
-            let checked = check(&content, &quiz, &i18n);
+            let checked = check_with_baseline(&content, &quiz, &i18n, &baseline);
             report.errors.extend(checked.errors);
             report.warnings.extend(checked.warnings);
         }
@@ -54,10 +63,25 @@ pub fn run(content_dir: &Path, quiz_dir: &Path) -> Report {
     report
 }
 
-/// Runs every cross-repository check.
+/// Runs every cross-repository check, with no length baseline.
 pub fn check(content: &ContentTree, quiz: &QuizTree, i18n: &I18nStatus) -> Report {
+    check_with_baseline(content, quiz, i18n, &LengthBaseline::default())
+}
+
+/// Runs every cross-repository check. A length finding that `baseline`
+/// records is not reported; a baseline entry that hides nothing is.
+pub fn check_with_baseline(
+    content: &ContentTree,
+    quiz: &QuizTree,
+    i18n: &I18nStatus,
+    baseline: &LengthBaseline,
+) -> Report {
     let mut report = Report::default();
     let index = Index::new(content);
+    let mut lengths = Lengths {
+        baseline,
+        used: BTreeSet::new(),
+    };
 
     let mut with_quiz = HashSet::new();
     for quiz_master in &quiz.masters {
@@ -65,7 +89,7 @@ pub fn check(content: &ContentTree, quiz: &QuizTree, i18n: &I18nStatus) -> Repor
             Some(&(island, master)) => {
                 with_quiz.insert(quiz_master.key.as_str());
                 let needs_en = i18n.requires_en(island);
-                check_master(master, quiz_master, needs_en, &mut report);
+                check_master(master, quiz_master, needs_en, &mut lengths, &mut report);
             }
             None => report.error(
                 &quiz_master.meta.path,
@@ -92,6 +116,8 @@ pub fn check(content: &ContentTree, quiz: &QuizTree, i18n: &I18nStatus) -> Repor
             );
         }
     }
+
+    baseline.report_stale(&lengths.used, &mut report);
 
     for boss in &quiz.bosses {
         check_boss(boss, &index, i18n, &mut report);
@@ -198,7 +224,13 @@ fn role_name(role: MetaRole) -> &'static str {
 // Masters
 // ---------------------------------------------------------------------------
 
-fn check_master(master: &Master, quiz: &QuizMaster, needs_en: bool, report: &mut Report) {
+fn check_master(
+    master: &Master,
+    quiz: &QuizMaster,
+    needs_en: bool,
+    lengths: &mut Lengths,
+    report: &mut Report,
+) {
     let meta = &quiz.meta;
     if quiz.master != master.meta.id {
         report.error(
@@ -247,7 +279,7 @@ fn check_master(master: &Master, quiz: &QuizMaster, needs_en: bool, report: &mut
     if let (Some(pt), Some(en)) = (quiz.texts.get(&Lang::Pt), quiz.texts.get(&Lang::En)) {
         slot_parity(&pt.data, &en.data, &en.source, report);
     }
-    check_lengths(master, quiz, report);
+    check_lengths(master, quiz, lengths, report);
 }
 
 /// Every lesson slot has exactly one trap or incident of its role, and
@@ -578,6 +610,12 @@ fn slot_parity(pt: &MasterText, en: &MasterText, source: &Source, report: &mut R
 // Length limits, lesson and questions together
 // ---------------------------------------------------------------------------
 
+/// The length baseline and the indexes of its entries that hid a finding.
+struct Lengths<'a> {
+    baseline: &'a LengthBaseline,
+    used: BTreeSet<usize>,
+}
+
 /// The Atlas word count (`medir-mestre.js`): words split on whitespace,
 /// where a word made only of `*` and backticks does not count.
 fn words(text: &str) -> usize {
@@ -595,8 +633,8 @@ fn words_of<'a>(texts: impl IntoIterator<Item = &'a str>) -> usize {
 /// 30 per note. As in `medir-mestre.js`, the count covers the summary, idea
 /// files, panels, notes, questions (`q`, options, `why`), the trap's `why`
 /// and the incident's log, question, options, `why` and hint. Code does not
-/// count.
-fn check_lengths(master: &Master, quiz: &QuizMaster, report: &mut Report) {
+/// count. A chapter finding recorded in the length baseline is skipped.
+fn check_lengths(master: &Master, quiz: &QuizMaster, lengths: &mut Lengths, report: &mut Report) {
     for (lang, lesson) in &master.lessons {
         let Some(text) = quiz.texts.get(lang) else {
             continue;
@@ -626,15 +664,26 @@ fn check_lengths(master: &Master, quiz: &QuizMaster, report: &mut Report) {
                 CHAPTER_WORDS
             };
             if total > limit {
-                report.error(
-                    &lesson.path,
-                    Some(chapter.line),
-                    ErrorKind::TooLong {
-                        what: format!("chapter {} with its questions", chapter_meta.index),
-                        words: total,
-                        limit,
-                    },
-                );
+                // Book ch. 6 (`Option` and `match`): `covers` returns the
+                // index of the baseline entry that records this finding, or
+                // `None` for a new finding, which is an error.
+                match lengths
+                    .baseline
+                    .covers(&quiz.key, *lang, chapter_meta.index, total)
+                {
+                    Some(entry) => {
+                        lengths.used.insert(entry);
+                    }
+                    None => report.error(
+                        &lesson.path,
+                        Some(chapter.line),
+                        ErrorKind::TooLong {
+                            what: format!("chapter {} with its questions", chapter_meta.index),
+                            words: total,
+                            limit,
+                        },
+                    ),
+                }
             }
             for (note, path) in notes {
                 let count = words(note);

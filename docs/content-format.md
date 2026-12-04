@@ -216,6 +216,8 @@ lambdaria-quiz/
 │       ├── meta.toml             island, required masters, right techniques
 │       ├── pt.toml               names, attack and phase 2 text, lines
 │       └── en.toml
+├── checks/
+│   └── length-baseline.toml      known Atlas length findings (ADR 017)
 └── import/
     └── atlas-snapshot.json       the one-shot Atlas export (ADR 016)
 ```
@@ -264,6 +266,25 @@ Same ids, same option counts and same code line counts in every language.
 `phase2`, `defeat`, `victory` and `locked`; `[attacks.<id>]` with `name`,
 `title`, `text` and `why`; `[phase2.<id>]` with `q`, `options`, `code` and
 `why`.
+
+### Length baseline (private)
+
+`checks/length-baseline.toml` records the chapters that were already over
+the length limit (550 words, 800 for the extra chapter, lesson and questions
+together) in the Atlas itself. The conversion keeps the Atlas text, so
+`check-quiz` skips these findings; any other finding fails (ADR 017).
+
+```toml
+[[chapters]]
+master = "core/networking/01-round-trip-time"   # the path in both trees
+lang = "pt"
+chapter = 1
+words = 568        # the count when recorded; a chapter that grows fails again
+reason = "Over the limit in the Atlas source; kept as-is by the faithful conversion."
+```
+
+Every entry needs a `reason`. An entry whose finding is gone is stale and
+fails the check, so a chapter that gets shortened also loses its entry.
 
 ## A complete example master (synthetic)
 

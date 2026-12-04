@@ -5,6 +5,7 @@
 
 // Book ch. 7 (modules): one file per part of the crate.
 pub mod atlas;
+pub mod baseline;
 pub mod check;
 pub mod cross;
 pub mod error;
