@@ -8,7 +8,7 @@
 use std::time::Duration;
 
 use lambdaria_shared::protocol::{
-    ClientMsg, Gesture, Lang, PlayerId, RoomKind, ServerMsg, TilePos,
+    ChatRefusal, ClientMsg, Gesture, Lang, PlayerId, RoomKind, ServerMsg, TilePos,
 };
 use sqlx::PgPool;
 
@@ -434,4 +434,72 @@ async fn deleting_an_account_deletes_its_mutes_and_blocks(pool: PgPool) {
     // Every row with Ana on either side is gone; the rest stay.
     assert_eq!(mutes(&pool).await, vec![(bia, caio)]);
     assert_eq!(blocks(&pool).await, vec![(caio, bia)]);
+}
+
+#[sqlx::test]
+async fn forged_ids_from_another_room_are_refused(pool: PgPool) {
+    let (_, ana) = account(&pool, "Ana", Lang::Pt, 0).await;
+    let (_, bia) = account(&pool, "Bia", Lang::Pt, 0).await;
+    let (_, caio) = account(&pool, "Caio", Lang::En, 0).await;
+    let addr = spawn_server(settings(), Some(pool.clone())).await;
+    let mut a = join(addr, Some(&ana), Lang::Pt).await;
+    let mut b = join(addr, Some(&bia), Lang::Pt).await;
+    // A real player id, but in the English plaza, not in A's room.
+    let c = join(addr, Some(&caio), Lang::En).await;
+    assert_ne!(c.room, a.room);
+
+    for msg in [ClientMsg::Mute { id: c.id }, ClientMsg::Block { id: c.id }] {
+        send(&mut a, msg).await;
+    }
+    send(
+        &mut a,
+        ClientMsg::Report {
+            id: c.id,
+            msg: None,
+            details: None,
+            also_mute: true,
+        },
+    )
+    .await;
+    // The report is refused; the mute and block are ignored, with no
+    // `Hidden` (which `assert_nothing_from` would fail on).
+    loop {
+        match next_msg(&mut a.client).await {
+            ServerMsg::ChatRefused { reason } => {
+                assert_eq!(reason, ChatRefusal::Invalid);
+                break;
+            }
+            msg @ (ServerMsg::Hidden { .. } | ServerMsg::Reported) => panic!("{msg:?}"),
+            _ => {}
+        }
+    }
+    assert_nothing_from(&mut a, b.id).await;
+    assert_nothing_from(&mut b, a.id).await;
+    assert!(mutes(&pool).await.is_empty());
+    assert!(blocks(&pool).await.is_empty());
+    let (reports,): (i64,) = sqlx::query_as("SELECT count(*) FROM reports")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(reports, 0);
+}
+
+#[sqlx::test]
+async fn mute_hides_gestures_on_the_second_tab(pool: PgPool) {
+    let (_, ana) = account(&pool, "Ana", Lang::Pt, 0).await;
+    let (_, bia) = account(&pool, "Bia", Lang::Pt, 0).await;
+    let addr = spawn_server(settings(), Some(pool.clone())).await;
+    let mut phone = join(addr, Some(&ana), Lang::Pt).await;
+    let mut laptop = join(addr, Some(&ana), Lang::Pt).await;
+    let mut b = join(addr, Some(&bia), Lang::Pt).await;
+
+    // A mutes B from the phone; the laptop gets the new list too.
+    send(&mut phone, ClientMsg::Mute { id: b.id }).await;
+    assert_eq!(next_hidden(&mut phone.client).await, vec![b.id]);
+    assert_eq!(next_hidden(&mut laptop.client).await, vec![b.id]);
+
+    // B waves: neither of A's tabs gets the gesture.
+    wave(&mut b).await;
+    assert_nothing_from(&mut laptop, b.id).await;
+    assert_nothing_from(&mut phone, b.id).await;
 }
