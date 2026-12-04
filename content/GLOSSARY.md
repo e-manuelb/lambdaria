@@ -216,21 +216,27 @@ if the PT word has more than one meaning.
 | PT | EN | Notes |
 |---|---|---|
 | acesso | access | |
+| adquirente | acquirer | card payments: the acquiring bank or processor |
 | agregado | aggregate | DDD |
 | alvo | target | |
 | aplicação | application | `app` where the PT says `app` |
+| aquecimento | warm-up | the JIT warm-up before traffic |
 | árvore | tree | |
 | assinatura | signature | a cryptographic or method signature; a plan subscription is `subscription` |
+| auditoria | audit |  |
+| autoconfiguração | auto-configuration | Spring Boot |
 | balde | bucket | `token bucket` for `balde de fichas` |
 | banco, banco de dados | database | a bank is `bank` (Fintech) |
 | busca | search | `lookup` for a key lookup; `busca binária` is `binary search` |
 | cabeçalho | header | HTTP header |
+| cadastro | sign-up | the flow or endpoint (`/signup`); a stored customer record is a `registration` |
 | cadeia | chain | `certificate chain` |
 | caminho | path | |
 | camada | layer | |
 | campo | field | |
 | capacidade | capacity | |
 | carga | load | `teste de carga` is `load test` |
+| CEP | ZIP code | Brazil's postal code; `zip` in code |
 | chamada | call | |
 | chave | key | |
 | ciclo | cycle | |
@@ -239,6 +245,7 @@ if the PT word has more than one meaning.
 | cobrança | charge | Fintech: a charge to a customer |
 | código | code | |
 | coleção | collection | |
+| coleta | collection | garbage collection; `coleta mista` is `mixed collection` |
 | coluna | column | |
 | conexão | connection | |
 | consulta | query | |
@@ -248,6 +255,8 @@ if the PT word has more than one meaning.
 | contrato | contract | |
 | cópia | copy | |
 | cota | quota | |
+| cotação | quote | a price or freight quote |
+| CPF | CPF | Brazil's individual taxpayer ID; explain it once in EN where it first appears |
 | custo | cost | |
 | dados | data | |
 | dependência | dependency | |
@@ -256,6 +265,7 @@ if the PT word has more than one meaning.
 | disco | disk | |
 | domínio | domain | |
 | efeito | effect | `side effect` for `efeito colateral` |
+| embrulhar | wrap | an exception inside another, keeping the cause |
 | endereço | address | |
 | entidade | entity | |
 | entrada | input | `entry` for an item in a log, map or ledger |
@@ -264,21 +274,31 @@ if the PT word has more than one meaning.
 | escrita | write | `writes` in the plural |
 | espera | wait | |
 | estado | state | |
+| estoque | inventory | the system or service (`InventoryService`); `stock` for the quantity on hand (`insufficient stock`) |
 | estorno | reversal | Fintech: `reversal entry`; a card dispute is `chargeback` |
 | estouro | overflow | |
 | evento | event | |
 | exceção | exception | |
+| extrato | statement | a bank statement |
 | falha | failure | `fault` only in `fault tolerance` |
+| fatura | invoice |  |
 | fila | queue | |
 | filtro | filter | |
+| fixar, prender | pin | a dependency version; a virtual thread pinned to its carrier |
 | fluxo | flow | |
+| folga | headroom | spare memory or capacity |
 | fonte | source | |
+| frete | shipping | the cost or the service |
 | fronteira | boundary | |
+| fuso, fuso horário | time zone |  |
 | gaveta | slot | a hash table slot; literal `drawer` only in NPC lines |
+| geração jovem, geração velha | young generation, old generation | GC |
 | histórico | history | |
+| horário de verão | daylight saving time |  |
 | ida e volta | round trip | |
 | índice | index | |
 | instância | instance | |
+| interpretador | interpreter |  |
 | intervalo | range | a time interval is `interval` |
 | janela | window | |
 | laço | loop | |
@@ -286,6 +306,7 @@ if the PT word has more than one meaning.
 | leitura | read | `reads` in the plural |
 | limite | limit | `threshold` for an alert or similarity limit |
 | linha | line | `row` for a table or database row |
+| linha digitável | digitable line | the typed number of a boleto |
 | lista | list | |
 | livro-razão | ledger | |
 | lote | batch | |
@@ -306,13 +327,17 @@ if the PT word has more than one meaning.
 | padrão | default | a design pattern is `pattern` |
 | página | page | |
 | pagamento | payment | |
+| parceiro | partner | an external partner system |
+| parcela | installment | a payment in parts |
 | partição | partition | |
 | partidas dobradas | double-entry | `double-entry bookkeeping` |
 | pedido | request | an HTTP or API request; a customer's purchase is `order` |
 | perfil | profile | |
 | pico | peak | |
 | pilha | stack | |
+| piso | floor | the heap floor (`-Xms`) |
 | plano | plan | |
+| plantão | on call | incident titles `Plantão · ...` become `On Call · ...` |
 | porta | port | a network port; a building's door is `door` |
 | prazo | deadline | `estimate` when it is a project estimate |
 | produtor | producer | |
@@ -321,6 +346,7 @@ if the PT word has more than one meaning.
 | provedor | provider | |
 | rateio | split | Fintech: splitting an amount |
 | raiz | root | |
+| recuo | back-off | retry back-off, as Spring names it |
 | recurso | resource | |
 | rede | network | |
 | registro | record | `registry` for a service or publication registry |
@@ -331,6 +357,7 @@ if the PT word has more than one meaning.
 | resposta | response | an HTTP response; the answer to a question is `answer` |
 | retentativa, nova tentativa | retry | |
 | rota | route | |
+| saca | sack | a sack of coffee or grain (JVM island imagery) |
 | saldo | balance | |
 | segredo | secret | |
 | segurança | security | |
@@ -339,6 +366,8 @@ if the PT word has more than one meaning.
 | serviço | service | |
 | sessão | session | |
 | sobrecarga | overload | Java method overloading is `overloading` |
+| sobrescrever, sobrescrita | override, overriding | Java method overriding; overloading is `sobrecarga` |
+| subida | startup | an application starting up |
 | tabela | table | |
 | tamanho | size | |
 | tarefa | task | |
@@ -352,6 +381,8 @@ if the PT word has more than one meaning.
 | trava | lock | |
 | usuário | user | |
 | valor | value | an amount of money is `amount` |
+| vazamento | leak | a memory or connection leak |
+| vencimento | due date |  |
 | versão | version | |
 
 ## Terms that stay in English
@@ -371,6 +402,7 @@ into PT when editing PT text either.
 | build | |
 | bytecode | |
 | cache | |
+| carrier | the platform thread that runs a virtual thread |
 | checkpoint | |
 | circuit breaker | |
 | cluster | |
