@@ -127,11 +127,14 @@ Reference: `assets/mapa-mundi.html`, `assets/mapa-mundi.png`.
 - **What an island is:** a scene with masters (NPCs who give lessons), signs, ports and, on some, a boss room.
 - **Where scenes come from:** the Atlas text maps (`RPG.regiao({ mapa, legenda, paleta, npcs })`), converted to the new format.
 - **New islands:** the new tracks' islands use the same format.
+- **Open map plus interiors** [owner, 2026-12-04]: each island and the lobby plaza is one open map, larger than the screen, with the camera following the player.
+  Buildings have doors; walking into a marked door loads the building's interior, a small room map (study rooms, the boss arena, shops).
+  Leaving through the interior's door returns the player to the tile in front of the outside door.
 
 ### 6.4 Movement [owner]
 - **Click or tap:** moves the character there, pathfinding around obstacles. This is the primary input.
 - **Keyboard:** arrows and WASD still work on desktop.
-- **Eight directions** [owner, 2026-12-03]: players walk on the tile grid in eight directions, diagonals included, like tile-based social avatar games. Only the mechanic is borrowed; the look stays the one in section 11.
+- **Eight directions** [owner, 2026-12-03]: unchanged on the grid. On screen, characters face one of the four tile diagonals (section 11); a step along a grid diagonal keeps the previous facing's front/back and left/right where the step does not decide it.
   - **No corner cutting:** a diagonal step is valid only when both orthogonal tiles beside it are walkable, so nobody slips through the tip of a wall.
   - **Timing:** a diagonal step takes the same time as a straight one.
   - **Paths:** A* uses an octile cost (straight 10, diagonal 14), so click paths go straight where they can instead of zigzagging.
@@ -338,30 +341,29 @@ Each track has at least one boss. The Java track already exceeds this minimum.
 
 ## 11. Visual style [owner]
 
-The style is the Atlas RPG's, with more detail and polish. It is pixel art **drawn by code**, top-down, with one palette per region, and **no ready-made art packs**. The starting reference is the Atlas engine's `atlas/assets/rpg/tiles.js`.
+The style is pixel art **drawn by code**, with one palette per region and **no ready-made art packs**, in an **isometric view** [owner, 2026-12-04].
+It borrows only the conventions of the isometric social-game genre: diamond tiles, characters facing the tile diagonals, rooms you walk into.
+It copies no specific game's characters, heads, eyes, palette or interface.
+References: `assets/iso-village.html` (open map, interior, characters) and `assets/iso-java-island.html` (an island, masters, boss arena).
+They replace the top-down references `assets/cena-32x32.html` and `assets/proporcoes-personagens.html`, which stay only as history.
 
-- **32×32 tiles** [owner]. Reference: `assets/cena-32x32.html`.
-  - Grass with tufts.
-  - Cobblestones with volume and moss.
-  - Roof tiles drawn one by one.
-  - Windows with flower boxes.
-  - Plank doors.
-  - Contact shadows next to walls.
-  - Grass creeping over path edges.
-- **A layer of life:**
-  - chimney smoke, butterflies, falling leaves, jumping fish, birds;
-  - cloud shadows, ripples and shore foam;
-  - lamp and window light at night;
-  - barrels and pots beside houses.
-- **Characters in the "A · Compact" proportions** [owner]. Reference: `assets/proporcoes-personagens.html`, option A.
-  - About 22×28 px, fitting in one tile.
-  - Round head, dot eyes with a highlight, blush.
-  - Dark outline, top light, 4-step walk with a bob, facing 8 directions (the four diagonals drawn by code too) [owner, 2026-12-03].
-  - Name above players.
+- **Tiles:** 2:1 diamonds of **64×32 px**, drawn at 1:1 with no upscaling.
+  - Floors per region: grass with tufts, cobblestones, planks, sand, water with foam, field soil with furrows.
+  - Buildings and furniture are **multi-tile solids** with a footprint and a height: left face, right face and top, each with its own shade, a dark outline and a light front edge. Roofs are drawn as slopes with tile rows, flat roofs as parapets.
+  - Every object stands on the tiles of its footprint; nothing floats or covers a tile it does not use.
+- **Depth:** objects and characters are ordered by their footprints, not by a single number, so a character beside or in front of a large building is never drawn behind it.
+- **A layer of life:** chimney smoke, swaying trees, fountain jets, water sparkles, lamps and windows that light up at night, glows around light sources.
+- **Characters** [owner, 2026-12-04]: Lambdaria's own face and finish (round head, dot eyes with a white and a highlight, blush, small smile, dark outline) on a taller, slimmer body.
+  - About 40×66 px, drawn at the same pixel scale as the scenery.
+  - Four facings along the tile diagonals: front-right and back-right are drawn; front-left and back-left are mirrored.
+  - Eyes have a white and a dark pupil that looks toward the facing, and blink now and then.
+  - Walk in 4 frames: step, passing, step with the other leg, passing. Arms keep the same length in every frame and swing opposite to the legs; the forearm goes 1 px further than the sleeve. The body is 1 px lower on steps than on passing frames.
+  - A standing pose with feet together; a seated pose facing front (thighs along the floor diagonal, shins down to the floor) and facing away (legs hidden); wave and dance.
   - Looks: short, long, bun and bald hair; cap, glasses, beard; a range of skin tones.
-  - **Rejected:** a large character (32×48) with irises and a drawn mouth, and the 16 px character simply upscaled.
-- **World map:** `assets/mapa-mundi.html`.
-- **The references are prototypes:** the files in `assets/` are JavaScript, and the implementation is in Rust (section 12).
+  - Name above players; masters have a gold name tag and a yellow "!" above them.
+- **Bosses:** large figures built from the same solids and shapes, each from its topic (the Heap Golem made of heap objects, the hollow NullPointer, the bean biting its own tail, the twins fighting over leadership), in an arena interior with a name and health bar.
+- **Camera:** follows the player, locked to whole pixels (no easing that makes the character jitter against the scenery). Minimap in the corner.
+- **The references are prototypes:** they are JavaScript; the implementation is in Rust (section 12).
 
 ## 12. Technical architecture
 
@@ -404,6 +406,8 @@ lambdaria/
 - **Canvas:** map, characters, world map, battles.
   - Drawn by code, as in the Atlas.
   - Tiles and sprites are generated once and cached.
+  - Isometric projection: tile (x, y) has its top corner at `(ox + (x − y)·32, oy + (x + y)·16)`; a click maps back with `a = (mx − ox)/32`, `b = (my − oy)/16`, tile = `(⌊(a + b)/2⌋, ⌊(b − a)/2⌋)`.
+  - The static floor is drawn once per scene (and again when night changes) into an offscreen canvas; static objects are cached per object; only characters and animated objects are redrawn each frame, and only those in view.
 - **Content on demand:** each master is fetched when opened, to keep the initial download light. CI tracks the `.wasm` size.
 - **Phones:** the game must work well in a phone browser, with touch.
 
@@ -438,9 +442,10 @@ Each delivery ends working and deployed to staging. The **public launch** (annou
 |---|---|---|
 | M0 | Foundation | workspace with the 3 crates; CI with `fmt`, `clippy -D warnings`, `test` and the WASM build; staging deploy working; first README |
 | M1 | World and presence | plaza in 32×32 with the layer of life; click and keyboard movement; two browsers see each other walking; guest mode; eight-direction movement with diagonal facings |
+| M1.5 | Isometric world | section 11 in Rust: 64×32 tiles, footprint depth order, camera and minimap, the new characters with 4 facings, walk, sit and gestures; the plaza as an open map; one interior (a study room) entered through a door; M1's movement and presence keep working |
 | M2 | Accounts and chat | GitHub login; first-login flow (16+, terms, name, language, track); bubbles and room chat; limits and filter; block, mute, report |
 | M3 | Lessons | `content/` format and converter; core and Java track loaded; lesson screen with the IDE; techniques and backpack; dialogue; progress and unlocking; spaced review; reviews checked on the server; solo boss; PT/EN UI |
-| M4 | World map and tracks | world map; boats; choosing and switching tracks; per-island scenes; minimap |
+| M4 | World map and tracks | world map; boats; choosing and switching tracks; per-island open maps with interiors, starting with the Java island and its boss arena; minimap |
 | M5 | Friendship | requests, list, presence, invites |
 | M6 | Duel | invite and queue; pick and ban; rounds; rating; Arena with spectators |
 | M7 | Studying together | see who is at each master; join the same room; ask for help |
