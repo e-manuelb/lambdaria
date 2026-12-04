@@ -496,7 +496,10 @@ async fn purge_deletes_older_than_30_days(pool: PgPool) {
     }
     // 31 and 30 days (and a minute) are over the 30 days; 29 and today
     // stay.
-    assert_eq!(chat::purge(&pool, chat::RETENTION).await.unwrap(), 2);
+    assert_eq!(
+        chat::purge(&pool, chat::RETENTION).await.unwrap().messages,
+        2
+    );
     let left: Vec<(String,)> = sqlx::query_as("SELECT text FROM messages ORDER BY id")
         .fetch_all(&pool)
         .await

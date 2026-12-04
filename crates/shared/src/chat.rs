@@ -8,7 +8,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::text::is_invisible_format;
+use crate::text::clean_line;
 
 /// The longest chat message, counted in `char`s (Unicode scalar values,
 /// what `str::chars` yields), not in bytes.
@@ -52,19 +52,7 @@ impl ChatText {
     /// other control characters are removed, the ends are trimmed and runs
     /// of spaces collapse to one.
     pub fn parse(raw: &str) -> Result<ChatText, ChatTextError> {
-        // Book ch. 8 (strings): a `String` is UTF-8 bytes, so the work is
-        // done on `chars()`, one Unicode scalar value at a time. Whitespace
-        // is also a control character (`\n`, `\t`), so it is kept here and
-        // handled by `split_whitespace` below.
-        let visible: String = raw
-            .chars()
-            .filter(|&c| !is_invisible_format(c))
-            .filter(|c| c.is_whitespace() || !c.is_control())
-            .collect();
-        // `split_whitespace` skips leading, trailing and repeated
-        // whitespace, so joining its words with one space trims and
-        // collapses in one go.
-        let text = visible.split_whitespace().collect::<Vec<&str>>().join(" ");
+        let text = clean_line(raw);
         // Book ch. 8 (strings): `len()` counts bytes ("é" is 2), the limit
         // counts characters, hence `chars().count()`.
         match text.chars().count() {

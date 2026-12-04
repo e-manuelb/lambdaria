@@ -77,7 +77,61 @@ Alternatives that lost:
 
 ## Reports
 
-See M2 Task 12, which completes this section.
+Added by M2 Task 12.
+
+- **Protocol (version 2, additions only):** `ClientMsg::Report { id, msg,
+  details, also_mute }` names the player by their `PlayerId` in the
+  sender's room and maybe one of their messages by its `MessageId`.
+  `msg` and `details` may be `null` or left out. The server answers
+  `ServerMsg::Reported` (the client's "Report sent" toast) or
+  `ChatRefused`, reusing the chat's reasons rather than adding new ones:
+  - `Guest` when a guest reports: the reason chat already gives guests,
+    who have no account to report from (and no report button);
+  - `SlowDown { retry_after_secs }` over the limit, with the time until
+    the oldest report counted leaves the hour;
+  - `Invalid` for anything else: a target that is a guest, not in the
+    sender's room (a forged id), or the sender's own account; a message
+    that is not the target's in that room, or does not exist; details over
+    300 characters.
+- **Accounts only, both sides.** A guest cannot be reported: guests
+  cannot write, so there is nothing of theirs to report; a mute is enough.
+  A new account still waiting to chat (ADR 025) may report.
+- **Details** follow the chat's text rules (`text::clean_line`, shared by
+  `ChatText` and `ReportDetails`), up to 300 characters. Blank details
+  are no details. Filtered words are masked before storing, as chat masks
+  them (ADR 025): moderators still see the reported line in the context
+  copy, and nothing unmasked is stored that chat would not store.
+- **Storage:** migration `0006_reports.sql`, expand-only (ADR 022).
+  `reports` holds reporter, reported, the reporter's room, the message id,
+  the details and `status` (`open`; the moderation panel of M9 reads it).
+  The context copy is a child table, `report_messages` (message id,
+  author, text, time), filled by one `INSERT ... SELECT` from `messages`
+  in the same transaction as the report, so no text passes through the
+  server. A child table rather than a JSON column: deleting an account
+  deletes its own lines from every copy through `ON DELETE CASCADE`
+  (Task 13), and sqlx needs no JSON feature. Both account columns of
+  `reports` cascade too. The message ids carry no foreign key, since the
+  purge may delete a message before a report that copied it.
+- **The context:** with a message, that message and up to 20 messages
+  before it in the same room, sent in the 30 minutes before it. Without a
+  message, the room's 20 latest messages of the last 30 minutes, from
+  everyone, since a report is about behavior in a conversation. Messages
+  of other rooms never enter it.
+- **`also_mute`** stores the same mute as `ClientMsg::Mute` (`safety::apply`)
+  and tells every tab of the reporter, after `Reported` is sent. A refused
+  report mutes nothing.
+- **Limit:** 10 reports per account in a rolling hour, counted in the
+  database, so it holds across tabs and reconnects. The count and the
+  insert run in one transaction that first locks the reporter's account
+  row, so two tabs cannot both pass. Reports also count as moves for the
+  connection's rate limit.
+- **Retention:** reports are deleted after 30 days by the hourly chat
+  purge (`chat::purge`, no second timer), with their copy, until M9
+  decides how long moderation keeps them.
+- **Logs:** never the details, the copied text, names or ids. A database
+  error logs a fixed text (`ReportError`'s `Display`), as a constraint
+  error could quote the details; the client then gets no answer, as with
+  an unstored chat message.
 
 ## Consequences
 
@@ -89,12 +143,17 @@ See M2 Task 12, which completes this section.
 - Unmuting or unblocking takes a `PlayerId` in the same room, so a player
   who left cannot be unblocked yet; the account menu's list (Task 18) will
   need a way to name them.
+- Reports answer with `ChatRefused` too, so the report dialog (Task 17)
+  reads the answer that follows its own `Report` rather than any refusal.
 - The code: `crates/shared/src/protocol.rs` (messages),
-  `crates/server/src/safety.rs` (`Who`, queries, `Watchers`),
+  `crates/shared/src/report.rs` (`ReportDetails`),
+  `crates/server/src/safety.rs` (`Who`, queries, `Watchers`, `report`),
   `crates/server/src/room.rs` (`Member::hides`, `broadcast_from`,
   `send_hidden`), `crates/server/src/rooms.rs` (the door carries the set),
-  `crates/server/src/ws.rs` (`Session::on_hide`, `reload_hides`),
-  `crates/server/migrations/0005_mutes_blocks.sql`.
+  `crates/server/src/ws.rs` (`Session::on_hide`, `reload_hides`,
+  `on_report`), `crates/server/src/chat.rs` (`purge`),
+  `crates/server/migrations/0005_mutes_blocks.sql`,
+  `crates/server/migrations/0006_reports.sql`.
 
 ## Links
 

@@ -22,7 +22,8 @@ pub use crate::map::{Facing, Seat, TilePos};
 /// ([`ClientMsg::Say`], [`ServerMsg::Said`], [`ServerMsg::ChatAccess`] and
 /// [`ServerMsg::ChatRefused`], ADR 025), and mute and block
 /// ([`ClientMsg::Mute`], [`ClientMsg::Block`] and their undo, and
-/// [`ServerMsg::Hidden`], ADR 027): new messages an older client cannot
+/// [`ServerMsg::Hidden`], ADR 027), and reports ([`ClientMsg::Report`]
+/// and [`ServerMsg::Reported`], ADR 027): new messages an older client cannot
 /// decode and drops.
 pub const PROTOCOL_VERSION: u16 = 2;
 
@@ -248,6 +249,18 @@ pub enum ClientMsg {
     Block { id: PlayerId },
     /// Undo a [`ClientMsg::Block`].
     Unblock { id: PlayerId },
+    /// Accounts only: report the player `id` in the sender's room, and
+    /// maybe one of their messages, `msg`. `details` are optional, up to
+    /// 300 characters, cleaned as chat is
+    /// ([`crate::report::ReportDetails`]). With `also_mute`, the sender
+    /// also mutes them, as [`ClientMsg::Mute`] does. The server answers
+    /// [`ServerMsg::Reported`] or [`ServerMsg::ChatRefused`].
+    Report {
+        id: PlayerId,
+        msg: Option<MessageId>,
+        details: Option<String>,
+        also_mute: bool,
+    },
 }
 
 /// Messages the server sends to the client.
@@ -305,6 +318,8 @@ pub enum ServerMsg {
     /// blocking you), sorted. Sent after each `Welcome`, and again when it
     /// changes, so the client can dim their name pills.
     Hidden { ids: Vec<PlayerId> },
+    /// Your last [`ClientMsg::Report`] was stored.
+    Reported,
 }
 
 /// Why the server rejected a client frame.
@@ -708,6 +723,39 @@ mod tests {
             },
             r#"{"v":2,"msg":{"type":"hidden","ids":[3,7]}}"#,
         );
+    }
+
+    #[test]
+    fn report_wire_format() {
+        pinned(
+            ClientMsg::Report {
+                id: PlayerId(7),
+                msg: Some(MessageId(41)),
+                details: Some("rude".to_string()),
+                also_mute: true,
+            },
+            r#"{"v":2,"msg":{"type":"report","id":7,"msg":41,"details":"rude","also_mute":true}}"#,
+        );
+        pinned(
+            ClientMsg::Report {
+                id: PlayerId(7),
+                msg: None,
+                details: None,
+                also_mute: false,
+            },
+            r#"{"v":2,"msg":{"type":"report","id":7,"msg":null,"details":null,"also_mute":false}}"#,
+        );
+        // A client may leave the optional fields out.
+        assert_eq!(
+            decode::<ClientMsg>(r#"{"v":2,"msg":{"type":"report","id":7,"also_mute":false}}"#),
+            Ok(ClientMsg::Report {
+                id: PlayerId(7),
+                msg: None,
+                details: None,
+                also_mute: false,
+            })
+        );
+        pinned(ServerMsg::Reported, r#"{"v":2,"msg":{"type":"reported"}}"#);
     }
 
     #[test]
