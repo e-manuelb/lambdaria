@@ -5,7 +5,12 @@
 //! - `tiles`: every tile drawn by code at 32 × 32 (no browser APIs).
 //! - `sprite`: the "A · Compact" characters, drawn by code (no browser
 //!   APIs).
-//! - `camera`: which part of the map is on screen (no browser APIs).
+//! - `iso`: the isometric projection of spec 12.4, tile to screen and back
+//!   (no browser APIs).
+//! - `depth`: footprints, the `Drawable` trait, culling and the back-to-front
+//!   order (no browser APIs).
+//! - `camera`: which part of the world is on screen, on whole pixels (no
+//!   browser APIs).
 //! - `marker`: the click target and "can't go there" markers (no browser
 //!   APIs).
 //! - `life`: the layer of life, ambient creatures, moving water and the
@@ -17,6 +22,8 @@
 pub mod cache;
 pub mod camera;
 pub mod color;
+pub mod depth;
+pub mod iso;
 pub mod life;
 pub mod marker;
 pub mod paint;
