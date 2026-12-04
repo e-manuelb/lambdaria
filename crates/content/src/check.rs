@@ -38,13 +38,7 @@ impl I18nStatus {
         let path = root.join("i18n.toml");
         let text = std::fs::read_to_string(&path)
             .map_err(|err| ContentError::new(&path, None, ErrorKind::Io(err.to_string())))?;
-        toml::from_str(&text).map_err(|err| {
-            let line = err
-                .span()
-                .and_then(|span| text.get(..span.start))
-                .map(|before| before.matches('\n').count() + 1);
-            ContentError::new(&path, line, ErrorKind::Toml(err.message().to_string()))
-        })
+        toml::from_str(&text).map_err(|err| crate::lesson::toml_error(&path, &text, 1, &err))
     }
 
     /// Whether `island` is listed, so its English must be complete.

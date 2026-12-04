@@ -328,3 +328,40 @@ fn pair_is_seeded() {
     assert_eq!(all.matches("== ").count(), 6);
     assert!(pair::render(&quiz, "core/nowhere", 3, 1).is_err());
 }
+
+#[test]
+fn type_error_never_echoes_value() {
+    // A wrong-typed value holding question text must never reach an error
+    // message: CI logs of lambdaria-quiz could be read by anyone with access.
+    let marker = "SECRET-QUESTION-TEXT-42";
+    let trees = fresh_trees("quiz_type_error_never_echoes_value");
+    let dir = trees.quiz.join(RTT);
+    edit(
+        &dir.join("pt.toml"),
+        "options = [\n  \"Só o tempo do cliente até o servidor\",\n  \"O tempo entre enviar um pedido e receber a resposta\",\n  \"O tempo que o servidor gasta no pedido\",\n]",
+        &format!("options = \"{marker}\""),
+    );
+    edit(
+        &dir.join("en.toml"),
+        "options = [\n  \"Only the time from client to server\",\n  \"The time from sending a request to receiving its reply\",\n  \"The time the server spends on the request\",\n]",
+        &format!("options = \"{marker}\""),
+    );
+
+    let errors = match quiz::load_tree(&trees.quiz) {
+        Ok(_) => panic!("expected load errors"),
+        Err(errors) => errors,
+    };
+    assert_eq!(errors.len(), 2, "{errors:#?}");
+    for (error, file) in errors.iter().zip(["pt.toml", "en.toml"]) {
+        let message = error.to_string();
+        assert!(error.path.ends_with(file), "{message}");
+        assert!(matches!(error.kind, ErrorKind::Toml(_)), "{message}");
+        assert_eq!(
+            error.line,
+            Some(common::line_of(&dir.join(file), marker)),
+            "{message}"
+        );
+        assert!(message.contains("`options`"), "{message}");
+        assert!(!message.contains(marker), "{message}");
+    }
+}
