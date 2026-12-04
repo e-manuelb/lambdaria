@@ -121,7 +121,7 @@ intro = "Pacotes, nomes e as máquinas que os passam adiante."
 | `atlas_page` | no | Path of the Atlas reference page, relative to the Atlas site root. Drives the "Open in Atlas" link (spec 6.5); new masters leave it out. |
 | `techniques` | yes | Technique ids this master teaches (may be empty). |
 | `topic` | no | Curriculum topic for track masters (spec 7.2): `fundamentals`, `types-memory`, `collections-generics`, `errors`, `concurrency`, `backend`, `testing-tooling`, `runtime-performance`. |
-| `[npc_look]` | no | The master NPC's look from the Atlas map: `skin`, `hair`, `shirt`, `pants`, `hat` (colors). |
+| `[npc_look]` | no | The master NPC's look from the Atlas map: `skin`, `hair`, `shirt`, `pants`, `hat` (colors); `beard` and `glasses` (`true`), each with an optional `beard_color` or `glasses_color`; `hair_style` (`bald` or `long`); `bun` and `dress` (`true`). |
 | `[[chapters]]` | yes | One entry per chapter, in order. |
 | `chapters.index` | yes | The chapter's id: its position, from 1. |
 | `chapters.extra` | no | `true` for the optional last chapter. Defaults to `false`. |
@@ -243,7 +243,7 @@ lambdaria-quiz/
 |---|---|
 | `[questions.<id>]` | `q`, `options` (`choice`, `complete`), `code` (`bug`, `complete`), `why` |
 | `[traps.<slot>]` | `code`, `hint`, `why`, optional `[[traps.<slot>.panels]]` |
-| `[incidents.<slot>]` | `log`, optional `notes` (line → text), `q`, `options`, `hint`, `why`, optional `[[incidents.<slot>.panels]]` |
+| `[incidents.<slot>]` | `log`, optional `notes` (line → text), `q`, `options`, optional `hint` (a few Atlas incidents have none), `why`, optional `[[incidents.<slot>.panels]]` |
 
 Same ids, same option counts and same code line counts in every language.
 
@@ -256,6 +256,7 @@ Same ids, same option counts and same code line counts in every language.
 | `id`, `atlas_id` | Boss id and its Atlas id. |
 | `island` | `<track>/<island>`. The island's `island.toml` lists the boss id. |
 | `requires` | The master ids that must be done before the fight. |
+| `requires_bosses` | Optional: boss ids that must be beaten first (an Atlas final boss may require the island's middle boss). |
 | `[[attacks]]` | Phase 1: `id`, `format` (`stack`, `log` or `ticket`), `right` (the right technique id). |
 | `[[phase2]]` | Phase 2 items: `id` (`p2-<n>`), `type`, `answer` or `line`, `lang`, `tag`, optional `nature`, as for questions. |
 
@@ -716,7 +717,7 @@ fails on any field not in this table. Where an Atlas value is bilingual
 | `pergunta.q` | private | `[incidents.<slot>]` `q` |
 | `pergunta.o` | private | `[incidents.<slot>]` `options` |
 | `pergunta.a` | private | quiz `meta.toml` `[[incidents]]` `answer` |
-| `pergunta.dica` | private | `[incidents.<slot>]` `hint` |
+| `pergunta.dica` | private | `[incidents.<slot>]` `hint` (absent when the Atlas has none) |
 | `pergunta.why` | private | `[incidents.<slot>]` `why` |
 | `notas` (not in the survey) | private | `[incidents.<slot>]` `notes`; notes on the log explain the incident |
 
@@ -741,7 +742,7 @@ fails on any field not in this table. Where an Atlas value is bilingual
 | `lang` (not in the survey) | private | quiz `meta.toml` `questions.lang` |
 | `natureza` (not in the survey) | private | quiz `meta.toml` `questions.nature` |
 | (position in `perguntas[]`) | private | `questions.id` = `c<chapter>-q<n>` |
-| (none: new) | private | `questions.tag`: `java` if the question has code, else `neutral`; reviewed in Task 8 |
+| (none: new) | private | `questions.tag`: `neutral` without code; with code, the track of its `lang` (`java`, `kotlin`), or `java` when `lang` is not a track language (`sql`, `yaml`, `bash`, ...); reviewed in Task 8 |
 
 ### Side panels: `lado[]` fields (not in the survey)
 
@@ -775,18 +776,19 @@ fails on any field not in this table. Where an Atlas value is bilingual
 | `id` | public | `island.toml` `atlas_regions` |
 | the map (`mapa`, `legenda`, `inicio`) | dropped | Lambdaria draws its own isometric maps (spec 11, ADR 018) |
 | NPC positions (`npcs[].x`, `y`, `dir`) | dropped | same reason: the maps are redrawn |
-| `npcs[].look` of a master NPC | public | master `meta.toml` `[npc_look]` |
+| `npcs[].look` of a master NPC | public | master `meta.toml` `[npc_look]`: `skin`, `hair`, `shirt`, `pants`, `hat` as they are; `beard` and `glasses` (`true` or a color) → `beard`/`glasses = true` plus `beard_color`/`glasses_color` for a color; `cabelo` → `hair_style` (`careca` → `bald`, `longo` → `long`); `coque` → `bun`; `vestido` → `dress` |
+| `npcs[].look.cor`, `look.gato` | dropped | only side characters have them (see below) |
 | `npcs[].id` of a master NPC | used, not stored | links the look to its master |
 | `npcs[].nome` of a master NPC | dropped | the master NPC's name comes from the chapter master's `nome` (`<lang>.md` front matter `npc`) |
 | `npcs[].tipo` | used, not stored | `mestre` picks the master NPCs; the other values are the NPCs and signs below |
 | other NPCs and signs (`npcs[]` with `tipo` `npc` or `placa`: `nome`, `falas`, `texto`) | dropped | island scenery and side characters come with Lambdaria's own maps; not part of the survey's content |
 | boss list `chefes[].id` | public + private | `island.toml` `bosses` (id only) and `bosses/<id>/meta.toml` `atlas_id` |
-| `chefes[].requer` | private | boss `meta.toml` `requires` (English master ids) |
+| `chefes[].requer` | private | boss `meta.toml` `requires` (English master ids); an id that is a boss goes to `requires_bosses` |
 | `chefes[].nome` | private | boss `<lang>.toml` `name` |
 | `chefes[].falas` (`inicio`, `fase2`, `derrota`, `vitoria`, `bloqueio`) | private | boss `<lang>.toml` `[lines]` `start`, `phase2`, `defeat`, `victory`, `locked` |
 | `chefes[].tipo`, `x`, `y` | dropped | map placement; the maps are redrawn |
 | `chefes[].sprite` | dropped | bosses are redrawn in Lambdaria's style (spec 11) |
-| `nome` (region name) | dropped | Lambdaria islands are not one-to-one with regions; their names follow spec 7.1 and 7.2 |
+| `nome` (region name) | dropped | Lambdaria islands are not one-to-one with regions; their names follow spec 7.1 and 7.2 and come from `crates/content/data/atlas-islands.toml` |
 | `idioma` | used, not stored | tells the converter the source is bilingual (Career) |
 | `insignia`, `paleta`, `temaIDE`, `musica` | dropped | rewards and visuals are Lambdaria's own (spec 11) |
 | `intro` | dropped | island intros are written for Lambdaria's islands, which merge regions |
@@ -816,6 +818,25 @@ fails on any field not in this table. Where an Atlas value is bilingual
 | region `ordem` | public | `island.toml` `order`, in the Atlas order (owner decision 3) |
 | region `id` | public | `island.toml` `atlas_regions` |
 | `nome`, `cor`, `pos`, `pronta`, `abre` | dropped | world map and unlocking are Lambdaria's own (spec 6.1 and 6.6) |
+
+### What the converter adds
+
+The converter (`lambdaria-content convert-atlas`, Task 6) also writes what
+the Atlas does not have:
+
+- `content/<track>/track.toml`, `island.toml` and the track and island
+  `pt.toml` (and `en.toml` where it is ready: the core track and Career),
+  from `crates/content/data/atlas-islands.toml`: the region → island
+  mapping, the island order (owner decision 3) and the names (spec 7.1 and
+  7.2);
+- slot ids: `c<chapter>-trap-<n>` and `c<chapter>-incident-<n>`, numbered
+  per chapter in file order; phase 2 ids: `p2-<n>`;
+- `content/i18n.toml` with an empty `islands` list, only if the content
+  folder has none.
+
+The English of a bilingual source (Career) goes to `en.md` and `en.toml`; a
+plain string in a bilingual source (a name, a code line) is the same in
+both languages. The other masters are written in Portuguese only.
 
 ### Files that are not content
 

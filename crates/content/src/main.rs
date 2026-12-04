@@ -6,6 +6,7 @@
 //! lambdaria-content stats --content <dir> --quiz <dir> [--json]
 //! lambdaria-content check-quiz --content <dir> --quiz <dir>
 //! lambdaria-content pair --quiz <dir> --island <track>/<island> [--n 10] --seed <u64>
+//! lambdaria-content convert-atlas --snapshot <file> --content <dir> --quiz <dir> [--only <track>/<island>]
 //! ```
 
 use std::collections::BTreeMap;
@@ -15,7 +16,7 @@ use std::process::ExitCode;
 
 use lambdaria_content::check::{self, Report};
 use lambdaria_content::stats::{QuizStats, Stats};
-use lambdaria_content::{cross, lesson, pair, quiz};
+use lambdaria_content::{atlas, cross, lesson, pair, quiz};
 
 const USAGE: &str = "usage:
   lambdaria-content check <content-dir>          check the lessons; exit 1 on errors
@@ -25,7 +26,9 @@ const USAGE: &str = "usage:
   lambdaria-content check-quiz --content <dir> --quiz <dir>
                                                  check lambdaria-quiz against content/; exit 1 on errors
   lambdaria-content pair --quiz <dir> --island <track>/<island> [--n 10] --seed <u64>
-                                                 print a seeded sample of questions, PT and EN paired";
+                                                 print a seeded sample of questions, PT and EN paired
+  lambdaria-content convert-atlas --snapshot <file> --content <dir> --quiz <dir> [--only <track>/<island>]
+                                                 convert the Atlas snapshot into both trees (ADR 016)";
 
 /// What the command line asked for.
 #[derive(Debug, PartialEq)]
@@ -47,6 +50,12 @@ enum Command {
         island: String,
         n: usize,
         seed: u64,
+    },
+    ConvertAtlas {
+        snapshot: PathBuf,
+        content: PathBuf,
+        quiz: PathBuf,
+        only: Option<String>,
     },
 }
 
@@ -137,6 +146,15 @@ fn parse_args(args: &[String]) -> Result<Command, String> {
                     .map_err(|_| format!("`--seed {seed}` is not a whole number"))?,
             })
         }
+        ["convert-atlas", rest @ ..] => {
+            let flags = flags(rest, &["snapshot", "content", "quiz", "only"], &[])?;
+            Ok(Command::ConvertAtlas {
+                snapshot: required(&flags, "snapshot")?.into(),
+                content: required(&flags, "content")?.into(),
+                quiz: required(&flags, "quiz")?.into(),
+                only: flags.get("only").map(|only| only.to_string()),
+            })
+        }
         [] => Err("missing command".to_string()),
         [command, ..] => Err(format!("unexpected arguments for `{command}`")),
     }
@@ -172,6 +190,29 @@ fn main() -> ExitCode {
             n,
             seed,
         } => run_pair(quiz, &island, n, seed),
+        Command::ConvertAtlas {
+            snapshot,
+            content,
+            quiz,
+            only,
+        } => match atlas::run(&snapshot, &content, &quiz, only.as_deref()) {
+            Ok(output) => {
+                println!(
+                    "lambdaria-content convert-atlas: {} masters, {} bosses; {} files in {}, {} files in {}",
+                    output.masters,
+                    output.bosses,
+                    output.content.len(),
+                    content.display(),
+                    output.quiz.len(),
+                    quiz.display()
+                );
+                ExitCode::SUCCESS
+            }
+            Err(err) => {
+                eprintln!("error: {err}");
+                ExitCode::FAILURE
+            }
+        },
     }
 }
 
@@ -314,6 +355,26 @@ mod tests {
             .is_err()
         );
         assert!(parse_args(&args(&["check-quiz", "--content", "c", "--quiz"])).is_err());
+        assert_eq!(
+            parse_args(&args(&[
+                "convert-atlas",
+                "--snapshot",
+                "s.json",
+                "--content",
+                "c",
+                "--quiz",
+                "q",
+                "--only",
+                "java/jvm"
+            ])),
+            Ok(Command::ConvertAtlas {
+                snapshot: "s.json".into(),
+                content: "c".into(),
+                quiz: "q".into(),
+                only: Some("java/jvm".to_string())
+            })
+        );
+        assert!(parse_args(&args(&["convert-atlas", "--snapshot", "s.json"])).is_err());
         assert!(parse_args(&args(&[])).is_err());
         assert!(parse_args(&args(&["check"])).is_err());
         assert!(parse_args(&args(&["check", "a", "b"])).is_err());

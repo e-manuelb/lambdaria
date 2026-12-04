@@ -11,6 +11,9 @@ lambdaria-shared = { path = "../shared" }
 # Serialization framework; `derive` turns the format's TOML tables into
 # Rust structs and enums.
 serde.workspace = true
+# JSON parser: reads the one-shot Atlas snapshot (`convert-atlas`, ADR 016).
+# Already in the workspace (shared and server use it).
+serde_json.workspace = true
 # TOML parser: `meta.toml`, the front matter and the TOML blocks of a lesson.
 toml = { version = "1", default-features = false, features = ["std", "serde", "parse"] }
 # Markdown parser: walks the headings, lists and fenced blocks of `pt.md`

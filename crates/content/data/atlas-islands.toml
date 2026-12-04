@@ -1,0 +1,162 @@
+# Where each Atlas region goes in Lambdaria, and the names of the tracks and
+# islands the converter writes (C0 plan: island mapping table and owner
+# decisions 3 and 4). The names follow spec 7.1 and 7.2, not the Atlas region
+# names. `en` is written only where the English is ready (Career, whose
+# Atlas source is bilingual, and its track); the other islands get their
+# `en.toml` in the translation batches (C0 plan, Tasks 12-23).
+
+[[tracks]]
+id = "core"
+
+[tracks.pt]
+name = "Núcleo comum"
+intro = "Temas que todo desenvolvedor backend encontra, qualquer que seja a linguagem."
+
+[tracks.en]
+name = "Shared core"
+intro = "Topics every backend developer meets, whatever the language."
+
+[[tracks]]
+id = "java"
+
+[tracks.pt]
+name = "Java"
+intro = "A JVM, a linguagem Java e o ecossistema Spring."
+
+# The core, in the Atlas order (owner decision 3).
+
+[[islands]]
+track = "core"
+id = "networking"
+order = 1
+atlas_regions = ["porto"]
+
+[islands.pt]
+name = "Redes"
+intro = "DNS, proxies e balanceamento de carga."
+
+[[islands]]
+track = "core"
+id = "algorithms"
+order = 2
+atlas_regions = ["algoritmos", "dojo"]
+
+[islands.pt]
+name = "Algoritmos"
+intro = "Estruturas de dados, técnicas e entrevistas de código."
+
+[[islands]]
+track = "core"
+id = "delivery"
+order = 3
+atlas_regions = ["estaleiro"]
+
+[islands.pt]
+name = "Entrega"
+intro = "Git, testes, CI/CD, contêineres, nuvem e infraestrutura como código."
+
+[[islands]]
+track = "core"
+id = "data"
+order = 4
+atlas_regions = ["biblioteca"]
+
+[islands.pt]
+name = "Dados"
+intro = "SQL, índices, transações, NoSQL e replicação."
+
+[[islands]]
+track = "core"
+id = "http-security"
+order = 5
+atlas_regions = ["cidadela"]
+
+[islands.pt]
+name = "HTTP e Segurança"
+intro = "HTTP/REST, TLS, OAuth/OIDC, JWT, OWASP, CORS e GDPR."
+
+[[islands]]
+track = "core"
+id = "scale-observability"
+order = 6
+atlas_regions = ["usina"]
+
+[islands.pt]
+name = "Escala e Observabilidade"
+intro = "Cache, resiliência, logs, métricas e traces."
+
+[[islands]]
+track = "core"
+id = "architecture"
+order = 7
+atlas_regions = ["arquipelago"]
+
+[islands.pt]
+name = "Arquitetura"
+intro = "Eventos, mensageria, consistência, DDD, microsserviços e tempo real."
+
+[[islands]]
+track = "core"
+id = "fintech"
+order = 8
+atlas_regions = ["fintech"]
+
+[islands.pt]
+name = "Fintech"
+intro = "Dinheiro, livros-razão e idempotência."
+
+[[islands]]
+track = "core"
+id = "ai"
+order = 9
+atlas_regions = ["lab"]
+
+[islands.pt]
+name = "IA"
+intro = "LLMs, RAG e o uso no dia a dia."
+
+[[islands]]
+track = "core"
+id = "system-design"
+order = 10
+atlas_regions = ["metropole"]
+
+[islands.pt]
+name = "Design de Sistemas"
+intro = "Estudos de caso de sistemas reais."
+
+[[islands]]
+track = "core"
+id = "career"
+order = 11
+atlas_regions = ["entrevista"]
+
+[islands.pt]
+name = "Carreira"
+intro = "Entrevistas, inglês técnico e processos seletivos."
+
+[islands.en]
+name = "Career"
+intro = "Interviews, technical English and hiring processes."
+
+# The Java track: the two Atlas regions (owner decision 4).
+
+[[islands]]
+track = "java"
+id = "jvm"
+order = 1
+atlas_regions = ["jvm"]
+
+[islands.pt]
+name = "JVM"
+intro = "Do código Java à JVM: tipos, memória, coleções, exceções e concorrência."
+
+[[islands]]
+track = "java"
+id = "spring"
+order = 2
+atlas_regions = ["vale"]
+
+[islands.pt]
+name = "Spring"
+intro = "Spring Boot, injeção de dependências, web, dados e testes."

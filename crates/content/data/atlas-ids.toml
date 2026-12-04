@@ -1,0 +1,2149 @@
+# Atlas id -> Lambdaria id (ADR 014, C0 plan Task 6). Reviewed by hand.
+# Ids are English kebab-case and are not answers, so this file is public.
+# The converter fails on any Atlas id missing here.
+
+# ---- porto ----
+[[masters]]
+atlas_id = "internet-como-funciona"
+id = "how-the-internet-works"
+
+[[masters]]
+atlas_id = "dns-hospedagem"
+id = "dns-and-hosting"
+
+[[masters]]
+atlas_id = "proxy-balanceamento"
+id = "proxy-and-load-balancing"
+
+# ---- jvm ----
+[[masters]]
+atlas_id = "java-codigo-jvm"
+id = "java-code-to-jvm"
+
+[[masters]]
+atlas_id = "tipos-memoria"
+id = "types-and-memory"
+
+[[masters]]
+atlas_id = "orientacao-objetos"
+id = "object-orientation"
+
+[[masters]]
+atlas_id = "excecoes"
+id = "exceptions"
+
+[[masters]]
+atlas_id = "colecoes-generics"
+id = "collections-and-generics"
+
+[[masters]]
+atlas_id = "lambdas-streams"
+id = "lambdas-and-streams"
+
+[[masters]]
+atlas_id = "concorrencia"
+id = "concurrency"
+
+[[masters]]
+atlas_id = "jvm-gc"
+id = "jvm-gc"
+
+[[masters]]
+atlas_id = "jvm-performance"
+id = "jvm-performance"
+
+[[masters]]
+atlas_id = "io-datas-regex"
+id = "io-dates-regex"
+
+[[masters]]
+atlas_id = "build-modulos-logs"
+id = "build-modules-logs"
+
+[[masters]]
+atlas_id = "spring-por-dentro"
+id = "spring-internals"
+
+[[masters]]
+atlas_id = "java-21-ao-25"
+id = "java-21-to-25"
+
+[[masters]]
+atlas_id = "kotlin-para-java"
+id = "kotlin-for-java"
+
+# ---- algoritmos ----
+[[masters]]
+atlas_id = "algo-comece"
+id = "algo-start-here"
+
+[[masters]]
+atlas_id = "algo-java"
+id = "algo-java"
+
+[[masters]]
+atlas_id = "algo-busca"
+id = "algo-binary-search"
+
+[[masters]]
+atlas_id = "algo-memoria"
+id = "algo-memory"
+
+[[masters]]
+atlas_id = "algo-recursao"
+id = "algo-recursion"
+
+[[masters]]
+atlas_id = "algo-ordenacao"
+id = "algo-sorting"
+
+[[masters]]
+atlas_id = "algo-hash"
+id = "algo-hash"
+
+[[masters]]
+atlas_id = "algo-grafos"
+id = "algo-graphs"
+
+[[masters]]
+atlas_id = "algo-gulosos"
+id = "algo-greedy"
+
+[[masters]]
+atlas_id = "algo-dinamica"
+id = "algo-dynamic-programming"
+
+[[masters]]
+atlas_id = "algo-knn"
+id = "algo-knn"
+
+[[masters]]
+atlas_id = "algo-proximos"
+id = "algo-next-steps"
+
+[[masters]]
+atlas_id = "algo-armazenamento"
+id = "algo-storage"
+
+[[masters]]
+atlas_id = "algo-concorrentes"
+id = "algo-concurrent"
+
+[[masters]]
+atlas_id = "algo-probabilisticas"
+id = "algo-probabilistic"
+
+[[masters]]
+atlas_id = "algo-hash-rolante"
+id = "algo-rolling-hash"
+
+[[masters]]
+atlas_id = "algo-colecoes"
+id = "algo-collections"
+
+# ---- estaleiro ----
+[[masters]]
+atlas_id = "git-por-dentro"
+id = "git-internals"
+
+[[masters]]
+atlas_id = "testes"
+id = "testing"
+
+[[masters]]
+atlas_id = "testes-avancados"
+id = "advanced-testing"
+
+[[masters]]
+atlas_id = "ci-cd"
+id = "ci-cd"
+
+[[masters]]
+atlas_id = "conteineres-12-fatores"
+id = "containers-12-factor"
+
+[[masters]]
+atlas_id = "aws-backend"
+id = "aws-backend"
+
+[[masters]]
+atlas_id = "aws-pratica"
+id = "aws-in-practice"
+
+[[masters]]
+atlas_id = "kubernetes-avancado"
+id = "advanced-kubernetes"
+
+[[masters]]
+atlas_id = "terraform-iac"
+id = "terraform-iac"
+
+# ---- biblioteca ----
+[[masters]]
+atlas_id = "sql-relacional"
+id = "relational-sql"
+
+[[masters]]
+atlas_id = "transacoes-acid"
+id = "transactions-acid"
+
+[[masters]]
+atlas_id = "indices"
+id = "indexes"
+
+[[masters]]
+atlas_id = "orm-jpa-n1"
+id = "orm-jpa-n1"
+
+[[masters]]
+atlas_id = "migrations"
+id = "migrations"
+
+[[masters]]
+atlas_id = "replicacao-sharding-cap"
+id = "replication-sharding-cap"
+
+[[masters]]
+atlas_id = "familias-nosql"
+id = "nosql-families"
+
+[[masters]]
+atlas_id = "busca-indice-invertido"
+id = "search-inverted-index"
+
+# ---- cidadela ----
+[[masters]]
+atlas_id = "http-rest"
+id = "http-rest"
+
+[[masters]]
+atlas_id = "desenho-openapi"
+id = "api-design-openapi"
+
+[[masters]]
+atlas_id = "soap-grpc-graphql"
+id = "soap-grpc-graphql"
+
+[[masters]]
+atlas_id = "sessao-token-jwt"
+id = "session-token-jwt"
+
+[[masters]]
+atlas_id = "oauth-oidc"
+id = "oauth-oidc"
+
+[[masters]]
+atlas_id = "https-tls"
+id = "https-tls"
+
+[[masters]]
+atlas_id = "hash-senhas"
+id = "password-hashing"
+
+[[masters]]
+atlas_id = "owasp"
+id = "owasp"
+
+[[masters]]
+atlas_id = "cors-csp"
+id = "cors-csp"
+
+[[masters]]
+atlas_id = "gdpr"
+id = "gdpr"
+
+# ---- usina ----
+[[masters]]
+atlas_id = "estrategias-cache"
+id = "caching-strategies"
+
+[[masters]]
+atlas_id = "cache-http"
+id = "http-caching"
+
+[[masters]]
+atlas_id = "escalar"
+id = "scaling"
+
+[[masters]]
+atlas_id = "resiliencia"
+id = "resilience"
+
+[[masters]]
+atlas_id = "logs-metricas-traces"
+id = "logs-metrics-traces"
+
+[[masters]]
+atlas_id = "confiabilidade"
+id = "reliability"
+
+# ---- vale ----
+[[masters]]
+atlas_id = "spring-ecossistema"
+id = "spring-ecosystem"
+
+[[masters]]
+atlas_id = "spring-boot-por-dentro"
+id = "spring-boot-internals"
+
+[[masters]]
+atlas_id = "config-perfis-actuator"
+id = "config-profiles-actuator"
+
+[[masters]]
+atlas_id = "spring-mvc-por-dentro"
+id = "spring-mvc-internals"
+
+[[masters]]
+atlas_id = "spring-aop-eventos"
+id = "spring-aop-events"
+
+[[masters]]
+atlas_id = "spring-webflux"
+id = "spring-webflux"
+
+[[masters]]
+atlas_id = "spring-security"
+id = "spring-security"
+
+[[masters]]
+atlas_id = "spring-security-a-fundo"
+id = "spring-security-deep-dive"
+
+[[masters]]
+atlas_id = "spring-data-jpa"
+id = "spring-data-jpa"
+
+[[masters]]
+atlas_id = "spring-jdbc"
+id = "spring-jdbc"
+
+[[masters]]
+atlas_id = "spring-redis-mongo"
+id = "spring-redis-mongo"
+
+[[masters]]
+atlas_id = "spring-batch"
+id = "spring-batch"
+
+[[masters]]
+atlas_id = "spring-http-clients"
+id = "spring-http-clients"
+
+[[masters]]
+atlas_id = "spring-amqp"
+id = "spring-amqp"
+
+[[masters]]
+atlas_id = "spring-kafka"
+id = "spring-kafka"
+
+[[masters]]
+atlas_id = "spring-cloud"
+id = "spring-cloud"
+
+[[masters]]
+atlas_id = "spring-testes"
+id = "spring-testing"
+
+[[masters]]
+atlas_id = "spring-modulith"
+id = "spring-modulith"
+
+[[masters]]
+atlas_id = "spring-native-aot"
+id = "spring-native-aot"
+
+# ---- arquipelago ----
+[[masters]]
+atlas_id = "monolito-microsservicos"
+id = "monolith-microservices"
+
+[[masters]]
+atlas_id = "padroes-integracao"
+id = "integration-patterns"
+
+[[masters]]
+atlas_id = "padroes-projeto"
+id = "design-patterns"
+
+[[masters]]
+atlas_id = "lideranca-tecnica"
+id = "technical-leadership"
+
+[[masters]]
+atlas_id = "rabbitmq-kafka"
+id = "rabbitmq-kafka"
+
+[[masters]]
+atlas_id = "entrega-garantida"
+id = "guaranteed-delivery"
+
+[[masters]]
+atlas_id = "tempo-real"
+id = "real-time"
+
+[[masters]]
+atlas_id = "consistencia-consenso"
+id = "consistency-consensus"
+
+[[masters]]
+atlas_id = "transacoes-distribuidas"
+id = "distributed-transactions"
+
+[[masters]]
+atlas_id = "ddd"
+id = "ddd"
+
+[[masters]]
+atlas_id = "arquitetura-eventos"
+id = "event-driven-architecture"
+
+# ---- fintech ----
+[[masters]]
+atlas_id = "fin-dinheiro"
+id = "fin-money"
+
+[[masters]]
+atlas_id = "fin-ledger"
+id = "fin-ledger"
+
+[[masters]]
+atlas_id = "fin-idempotencia"
+id = "fin-idempotency"
+
+[[masters]]
+atlas_id = "fin-regulacao"
+id = "fin-regulation"
+
+# ---- lab ----
+[[masters]]
+atlas_id = "llms-rag"
+id = "llms-rag"
+
+[[masters]]
+atlas_id = "ia-dia-a-dia"
+id = "ai-day-to-day"
+
+# ---- metropole ----
+[[masters]]
+atlas_id = "sd-como-conduzir"
+id = "sd-how-to-lead"
+
+[[masters]]
+atlas_id = "sd-encurtador"
+id = "sd-url-shortener"
+
+[[masters]]
+atlas_id = "sd-rate-limiter"
+id = "sd-rate-limiter"
+
+[[masters]]
+atlas_id = "sd-notificacoes"
+id = "sd-notifications"
+
+[[masters]]
+atlas_id = "sd-pagamentos"
+id = "sd-payments"
+
+[[masters]]
+atlas_id = "sd-feed"
+id = "sd-feed"
+
+[[masters]]
+atlas_id = "sd-chat"
+id = "sd-chat"
+
+[[masters]]
+atlas_id = "sd-agendador"
+id = "sd-job-scheduler"
+
+# ---- dojo ----
+[[masters]]
+atlas_id = "coding-arrays-hash"
+id = "coding-arrays-hash"
+
+[[masters]]
+atlas_id = "coding-pilha-intervalos"
+id = "coding-stack-intervals"
+
+[[masters]]
+atlas_id = "coding-arvores-grafos"
+id = "coding-trees-graphs"
+
+[[masters]]
+atlas_id = "coding-heap-busca-dp"
+id = "coding-heap-search-dp"
+
+[[masters]]
+atlas_id = "coding-backtracking"
+id = "coding-backtracking"
+
+[[masters]]
+atlas_id = "coding-bits"
+id = "coding-bits"
+
+[[masters]]
+atlas_id = "coding-java-pratico"
+id = "coding-practical-java"
+
+[[masters]]
+atlas_id = "coding-plano"
+id = "coding-plan"
+
+# ---- entrevista ----
+[[masters]]
+atlas_id = "coding-interview"
+id = "coding-interview"
+
+[[masters]]
+atlas_id = "behavioral"
+id = "behavioral"
+
+[[masters]]
+atlas_id = "deep-dive"
+id = "deep-dive"
+
+[[masters]]
+atlas_id = "ingles-tecnico"
+id = "technical-english"
+
+[[masters]]
+atlas_id = "processos-eu-eua"
+id = "hiring-eu-us"
+
+[[masters]]
+atlas_id = "projeto-servico"
+id = "project-service"
+
+[[masters]]
+atlas_id = "projeto-eventos"
+id = "project-events"
+
+[[masters]]
+atlas_id = "projeto-plataforma"
+id = "project-platform"
+
+[[masters]]
+atlas_id = "projeto-entrevista"
+id = "project-interview"
+
+# ---- porto ----
+[[techniques]]
+atlas_id = "rtt"
+id = "count-round-trips"
+
+[[techniques]]
+atlas_id = "pool"
+id = "shared-http-client"
+
+[[techniques]]
+atlas_id = "refused"
+id = "refused-is-not-timeout"
+
+[[techniques]]
+atlas_id = "ttlCurto"
+id = "lower-ttl-first"
+
+[[techniques]]
+atlas_id = "cacheJvm"
+id = "jvm-dns-ttl"
+
+[[techniques]]
+atlas_id = "alias"
+id = "alias-at-apex"
+
+[[techniques]]
+atlas_id = "menosConexoes"
+id = "fewer-connections"
+
+[[techniques]]
+atlas_id = "forwarded"
+id = "trusted-proxy-forwarded"
+
+[[techniques]]
+atlas_id = "liveness"
+id = "liveness-without-db"
+
+# ---- jvm ----
+[[techniques]]
+atlas_id = "releaseAlinhado"
+id = "aligned-release"
+
+[[techniques]]
+atlas_id = "aquecerAntesPronto"
+id = "warm-up-before-ready"
+
+[[techniques]]
+atlas_id = "floorMod"
+id = "floor-mod"
+
+[[techniques]]
+atlas_id = "objectsEquals"
+id = "objects-equals"
+
+[[techniques]]
+atlas_id = "copiaDaReferencia"
+id = "reference-copy"
+
+[[techniques]]
+atlas_id = "longComL"
+id = "long-literal"
+
+[[techniques]]
+atlas_id = "despachoDinamico"
+id = "dynamic-dispatch"
+
+[[techniques]]
+atlas_id = "sobrecargaCompila"
+id = "overload-at-compile-time"
+
+[[techniques]]
+atlas_id = "proxySemFinal"
+id = "no-final-on-proxy"
+
+[[techniques]]
+atlas_id = "causaPreservada"
+id = "preserve-cause"
+
+[[techniques]]
+atlas_id = "rollbackFor"
+id = "rollback-for"
+
+[[techniques]]
+atlas_id = "tryComRecursos"
+id = "try-with-resources"
+
+[[techniques]]
+atlas_id = "equalsHashCode"
+id = "equals-and-hashcode"
+
+[[techniques]]
+atlas_id = "hashEstavel"
+id = "stable-hash"
+
+[[techniques]]
+atlas_id = "removeIf"
+id = "remove-if"
+
+[[techniques]]
+atlas_id = "orElseGet"
+id = "or-else-get"
+
+[[techniques]]
+atlas_id = "streamPreguicoso"
+id = "lazy-stream"
+
+[[techniques]]
+atlas_id = "toMapMerge"
+id = "to-map-merge"
+
+[[techniques]]
+atlas_id = "contadorAtomico"
+id = "atomic-counter"
+
+[[techniques]]
+atlas_id = "flagVolatile"
+id = "volatile-flag"
+
+[[techniques]]
+atlas_id = "semPinning"
+id = "no-pinning"
+
+[[techniques]]
+atlas_id = "cacheComLimite"
+id = "bounded-cache"
+
+[[techniques]]
+atlas_id = "zgcLatencia"
+id = "zgc-latency"
+
+[[techniques]]
+atlas_id = "semFinalize"
+id = "no-finalize"
+
+[[techniques]]
+atlas_id = "medirAntes"
+id = "measure-first"
+
+[[techniques]]
+atlas_id = "flameGraph"
+id = "flame-graph"
+
+[[techniques]]
+atlas_id = "maxRamPercentage"
+id = "max-ram-percentage"
+
+[[techniques]]
+atlas_id = "instantUtc"
+id = "instant-utc"
+
+[[techniques]]
+atlas_id = "regexSemAmbiguidade"
+id = "unambiguous-regex"
+
+[[techniques]]
+atlas_id = "retencaoRuntime"
+id = "runtime-retention"
+
+[[techniques]]
+atlas_id = "mediacaoVersao"
+id = "version-mediation"
+
+[[techniques]]
+atlas_id = "logParametrizado"
+id = "parameterized-log"
+
+[[techniques]]
+atlas_id = "mdcThread"
+id = "mdc-across-threads"
+
+[[techniques]]
+atlas_id = "proxyExterno"
+id = "call-through-proxy"
+
+[[techniques]]
+atlas_id = "singletonSemEstado"
+id = "stateless-singleton"
+
+[[techniques]]
+atlas_id = "objectProvider"
+id = "object-provider"
+
+[[techniques]]
+atlas_id = "jdk25Pinning"
+id = "jdk25-pinning"
+
+[[techniques]]
+atlas_id = "scopedValue"
+id = "scoped-value"
+
+[[techniques]]
+atlas_id = "limiteRecurso"
+id = "resource-limit"
+
+[[techniques]]
+atlas_id = "fronteiraNulavel"
+id = "nullable-boundary"
+
+[[techniques]]
+atlas_id = "entidadeSemData"
+id = "entity-without-data-class"
+
+[[techniques]]
+atlas_id = "dispatcherIO"
+id = "dispatcher-io"
+
+# ---- algoritmos ----
+[[techniques]]
+atlas_id = "contarPassos"
+id = "count-steps"
+
+[[techniques]]
+atlas_id = "containsNoLaco"
+id = "contains-in-loop"
+
+[[techniques]]
+atlas_id = "doisPonteiros"
+id = "two-pointers"
+
+[[techniques]]
+atlas_id = "equalsNoTexto"
+id = "string-equals"
+
+[[techniques]]
+atlas_id = "filaArrayDeque"
+id = "arraydeque-queue"
+
+[[techniques]]
+atlas_id = "listInteger"
+id = "list-of-integer"
+
+[[techniques]]
+atlas_id = "cortarAoMeio"
+id = "cut-in-half"
+
+[[techniques]]
+atlas_id = "meioSemOverflow"
+id = "midpoint-without-overflow"
+
+[[techniques]]
+atlas_id = "nReal"
+id = "real-n"
+
+[[techniques]]
+atlas_id = "gavetasVizinhas"
+id = "adjacent-slots"
+
+[[techniques]]
+atlas_id = "seguirSetas"
+id = "follow-pointers"
+
+[[techniques]]
+atlas_id = "tartarugaLebre"
+id = "tortoise-and-hare"
+
+[[techniques]]
+atlas_id = "casoBase"
+id = "base-case"
+
+[[techniques]]
+atlas_id = "pilhaExplicita"
+id = "explicit-stack"
+
+[[techniques]]
+atlas_id = "fibAnotado"
+id = "memoized-fib"
+
+[[techniques]]
+atlas_id = "pivoSorteado"
+id = "random-pivot"
+
+[[techniques]]
+atlas_id = "sortEstavel"
+id = "stable-sort"
+
+[[techniques]]
+atlas_id = "mergeExterno"
+id = "external-merge-sort"
+
+[[techniques]]
+atlas_id = "hashEspalha"
+id = "spreading-hash"
+
+[[techniques]]
+atlas_id = "fatorCarga"
+id = "load-factor"
+
+[[techniques]]
+atlas_id = "cacheLru"
+id = "lru-cache"
+
+[[techniques]]
+atlas_id = "bfsFila"
+id = "bfs-queue"
+
+[[techniques]]
+atlas_id = "marcarVisitados"
+id = "mark-visited"
+
+[[techniques]]
+atlas_id = "bellmanFord"
+id = "bellman-ford"
+
+[[techniques]]
+atlas_id = "terminaMaisCedo"
+id = "earliest-finish"
+
+[[techniques]]
+atlas_id = "contraexemplo"
+id = "counterexample"
+
+[[techniques]]
+atlas_id = "aproximar"
+id = "approximate"
+
+[[techniques]]
+atlas_id = "tabelaDp"
+id = "dp-table"
+
+[[techniques]]
+atlas_id = "linhaDeTras"
+id = "single-row-backwards"
+
+[[techniques]]
+atlas_id = "caminhoDeVolta"
+id = "backtrack-path"
+
+[[techniques]]
+atlas_id = "normalizarEscala"
+id = "normalize-scale"
+
+[[techniques]]
+atlas_id = "heapMaxK"
+id = "max-heap-k"
+
+[[techniques]]
+atlas_id = "semVazamento"
+id = "no-leakage"
+
+[[techniques]]
+atlas_id = "abbBalanceada"
+id = "balanced-bst"
+
+[[techniques]]
+atlas_id = "indiceInvertido"
+id = "inverted-index"
+
+[[techniques]]
+atlas_id = "senhaLenta"
+id = "slow-password-hash"
+
+[[techniques]]
+atlas_id = "tumbaLsm"
+id = "lsm-tombstone"
+
+[[techniques]]
+atlas_id = "uuidV7"
+id = "uuid-v7"
+
+[[techniques]]
+atlas_id = "skipList"
+id = "skip-list"
+
+[[techniques]]
+atlas_id = "lacoCas"
+id = "cas-loop"
+
+[[techniques]]
+atlas_id = "longAdder"
+id = "long-adder"
+
+[[techniques]]
+atlas_id = "mergeAtomico"
+id = "atomic-merge"
+
+[[techniques]]
+atlas_id = "countMin"
+id = "count-min"
+
+[[techniques]]
+atlas_id = "filtroBloom"
+id = "bloom-filter"
+
+[[techniques]]
+atlas_id = "hyperLogLog"
+id = "hyperloglog"
+
+[[techniques]]
+atlas_id = "janelaRolante"
+id = "rolling-window"
+
+[[techniques]]
+atlas_id = "conferirColisao"
+id = "check-collision"
+
+[[techniques]]
+atlas_id = "corteConteudo"
+id = "content-defined-chunking"
+
+[[techniques]]
+atlas_id = "tetoNoTreeMap"
+id = "treemap-ceiling"
+
+[[techniques]]
+atlas_id = "pollEmOrdem"
+id = "poll-in-order"
+
+[[techniques]]
+atlas_id = "removePorValor"
+id = "remove-by-value"
+
+# ---- estaleiro ----
+[[techniques]]
+atlas_id = "forceWithLease"
+id = "force-with-lease"
+
+[[techniques]]
+atlas_id = "revertNaMain"
+id = "revert-on-main"
+
+[[techniques]]
+atlas_id = "resgateReflog"
+id = "reflog-rescue"
+
+[[techniques]]
+atlas_id = "bancoReal"
+id = "real-database"
+
+[[techniques]]
+atlas_id = "flushNoTeste"
+id = "flush-in-test"
+
+[[techniques]]
+atlas_id = "esperarCondicao"
+id = "await-condition"
+
+[[techniques]]
+atlas_id = "propriedadeGeral"
+id = "general-property"
+
+[[techniques]]
+atlas_id = "testeDeFronteira"
+id = "boundary-test"
+
+[[techniques]]
+atlas_id = "buildUnico"
+id = "build-once"
+
+[[techniques]]
+atlas_id = "expandContract"
+id = "expand-contract"
+
+[[techniques]]
+atlas_id = "canaryBaseline"
+id = "canary-baseline"
+
+[[techniques]]
+atlas_id = "ordemDasCamadas"
+id = "layer-order"
+
+[[techniques]]
+atlas_id = "entrypointExec"
+id = "entrypoint-exec"
+
+[[techniques]]
+atlas_id = "configNoAmbiente"
+id = "config-in-environment"
+
+[[techniques]]
+atlas_id = "denyVence"
+id = "explicit-deny-wins"
+
+[[techniques]]
+atlas_id = "visibilidadeFolgada"
+id = "generous-visibility-timeout"
+
+[[techniques]]
+atlas_id = "sgDeOrigem"
+id = "source-security-group"
+
+[[techniques]]
+atlas_id = "querySk"
+id = "query-sort-key"
+
+[[techniques]]
+atlas_id = "writeSharding"
+id = "write-sharding"
+
+[[techniques]]
+atlas_id = "fanOut"
+id = "sns-fan-out"
+
+[[techniques]]
+atlas_id = "readinessRollout"
+id = "readiness-rollout"
+
+[[techniques]]
+atlas_id = "requestDeCpu"
+id = "cpu-request"
+
+[[techniques]]
+atlas_id = "preStopSleep"
+id = "prestop-sleep"
+
+[[techniques]]
+atlas_id = "lerPlan"
+id = "read-the-plan"
+
+[[techniques]]
+atlas_id = "blocoMoved"
+id = "moved-block"
+
+[[techniques]]
+atlas_id = "travaState"
+id = "state-lock"
+
+# ---- biblioteca ----
+[[techniques]]
+atlas_id = "filtroNoOn"
+id = "filter-in-on"
+
+[[techniques]]
+atlas_id = "notExists"
+id = "not-exists"
+
+[[techniques]]
+atlas_id = "countDaColuna"
+id = "count-column"
+
+[[techniques]]
+atlas_id = "updateAtomico"
+id = "atomic-update"
+
+[[techniques]]
+atlas_id = "lockOtimista"
+id = "optimistic-lock"
+
+[[techniques]]
+atlas_id = "serializavelRetry"
+id = "serializable-retry"
+
+[[techniques]]
+atlas_id = "colunaLider"
+id = "leading-column"
+
+[[techniques]]
+atlas_id = "indiceExpressao"
+id = "expression-index"
+
+[[techniques]]
+atlas_id = "indiceCobertura"
+id = "covering-index"
+
+[[techniques]]
+atlas_id = "joinFetch"
+id = "join-fetch"
+
+[[techniques]]
+atlas_id = "paginarIds"
+id = "paginate-ids-first"
+
+[[techniques]]
+atlas_id = "openInViewOff"
+id = "open-in-view-off"
+
+[[techniques]]
+atlas_id = "migracaoImutavel"
+id = "immutable-migration"
+
+[[techniques]]
+atlas_id = "lockTimeout"
+id = "lock-timeout"
+
+[[techniques]]
+atlas_id = "indiceConcorrente"
+id = "concurrent-index"
+
+[[techniques]]
+atlas_id = "lerDoPrimario"
+id = "read-your-writes"
+
+[[techniques]]
+atlas_id = "anelConsistente"
+id = "consistent-hash-ring"
+
+[[techniques]]
+atlas_id = "embutirLimitado"
+id = "embed-bounded"
+
+[[techniques]]
+atlas_id = "opAtomicaDoc"
+id = "atomic-document-op"
+
+[[techniques]]
+atlas_id = "writeMajority"
+id = "write-majority"
+
+[[techniques]]
+atlas_id = "mesmoAnalyzer"
+id = "same-analyzer"
+
+[[techniques]]
+atlas_id = "bm25Satura"
+id = "bm25-saturation"
+
+# ---- cidadela ----
+[[techniques]]
+atlas_id = "getSemEfeito"
+id = "safe-get"
+
+[[techniques]]
+atlas_id = "statusNoNumero"
+id = "error-in-status"
+
+[[techniques]]
+atlas_id = "jitter"
+id = "backoff-jitter"
+
+[[techniques]]
+atlas_id = "cursorComDesempate"
+id = "cursor-tiebreaker"
+
+[[techniques]]
+atlas_id = "enumTolerante"
+id = "tolerant-enum"
+
+[[techniques]]
+atlas_id = "problemDetails"
+id = "problem-details"
+
+[[techniques]]
+atlas_id = "numeroReservado"
+id = "field-number-contract"
+
+[[techniques]]
+atlas_id = "deadlineSempre"
+id = "always-deadline"
+
+[[techniques]]
+atlas_id = "limiteDeCusto"
+id = "query-cost-limit"
+
+[[techniques]]
+atlas_id = "algFixo"
+id = "fixed-algorithm"
+
+[[techniques]]
+atlas_id = "accessCurto"
+id = "short-access-token"
+
+[[techniques]]
+atlas_id = "sessaoCompartilhada"
+id = "shared-session"
+
+[[techniques]]
+atlas_id = "pkce"
+id = "pkce"
+
+[[techniques]]
+atlas_id = "audDaApi"
+id = "check-aud"
+
+[[techniques]]
+atlas_id = "clientCredentials"
+id = "client-credentials"
+
+[[techniques]]
+atlas_id = "cadeiaCompleta"
+id = "full-chain"
+
+[[techniques]]
+atlas_id = "truststoreProprio"
+id = "dedicated-truststore"
+
+[[techniques]]
+atlas_id = "renovarComAcme"
+id = "acme-renewal"
+
+[[techniques]]
+atlas_id = "tempoConstante"
+id = "constant-time-compare"
+
+[[techniques]]
+atlas_id = "rehashNoLogin"
+id = "rehash-on-login"
+
+[[techniques]]
+atlas_id = "pepperNoCofre"
+id = "pepper-in-vault"
+
+[[techniques]]
+atlas_id = "bindNoSql"
+id = "sql-bind"
+
+[[techniques]]
+atlas_id = "donoNoWhere"
+id = "owner-in-where"
+
+[[techniques]]
+atlas_id = "ipResolvido"
+id = "check-resolved-ip"
+
+[[techniques]]
+atlas_id = "origemExplicita"
+id = "explicit-origins"
+
+[[techniques]]
+atlas_id = "corsNaCadeia"
+id = "cors-before-auth"
+
+[[techniques]]
+atlas_id = "cspComNonce"
+id = "csp-nonce"
+
+[[techniques]]
+atlas_id = "pseudonimoHmac"
+id = "hmac-pseudonym"
+
+[[techniques]]
+atlas_id = "cryptoShredding"
+id = "crypto-shredding"
+
+[[techniques]]
+atlas_id = "anonimizarVencido"
+id = "anonymize-expired"
+
+# ---- usina ----
+[[techniques]]
+atlas_id = "singleFlight"
+id = "single-flight"
+
+[[techniques]]
+atlas_id = "apagarNaEscrita"
+id = "delete-on-write"
+
+[[techniques]]
+atlas_id = "cacheNegativo"
+id = "negative-cache"
+
+[[techniques]]
+atlas_id = "privadoNoStore"
+id = "private-or-no-store"
+
+[[techniques]]
+atlas_id = "etagDaVersao"
+id = "version-etag"
+
+[[techniques]]
+atlas_id = "varyNaChave"
+id = "vary-header"
+
+[[techniques]]
+atlas_id = "leiDeLittle"
+id = "littles-law"
+
+[[techniques]]
+atlas_id = "podsVezesPool"
+id = "pods-times-pool"
+
+[[techniques]]
+atlas_id = "tetoAmdahl"
+id = "amdahl-ceiling"
+
+[[techniques]]
+atlas_id = "breakerAberto"
+id = "open-circuit-breaker"
+
+[[techniques]]
+atlas_id = "retryUmaCamada"
+id = "retry-in-one-layer"
+
+[[techniques]]
+atlas_id = "filaLimitada"
+id = "bounded-queue"
+
+[[techniques]]
+atlas_id = "percentilNaoMedia"
+id = "percentile-not-average"
+
+[[techniques]]
+atlas_id = "propagarTraceparent"
+id = "propagate-traceparent"
+
+[[techniques]]
+atlas_id = "tagPoucosValores"
+id = "low-cardinality-tags"
+
+[[techniques]]
+atlas_id = "burnRate"
+id = "burn-rate"
+
+[[techniques]]
+atlas_id = "mitigarPrimeiro"
+id = "mitigate-first"
+
+[[techniques]]
+atlas_id = "semCulpados"
+id = "blameless-postmortem"
+
+# ---- vale ----
+[[techniques]]
+atlas_id = "versaoSoDoBoot"
+id = "boot-managed-versions"
+
+[[techniques]]
+atlas_id = "mvcVenceWebflux"
+id = "mvc-wins-over-webflux"
+
+[[techniques]]
+atlas_id = "jakartaNoPacote"
+id = "jakarta-namespace"
+
+[[techniques]]
+atlas_id = "ajustarSemSubstituir"
+id = "customize-not-replace"
+
+[[techniques]]
+atlas_id = "relatorioCondicoes"
+id = "conditions-report"
+
+[[techniques]]
+atlas_id = "listenerCedo"
+id = "early-listener"
+
+[[techniques]]
+atlas_id = "fonteMaisForte"
+id = "strongest-source-wins"
+
+[[techniques]]
+atlas_id = "propsTipadas"
+id = "typed-properties"
+
+[[techniques]]
+atlas_id = "actuatorFechado"
+id = "internal-actuator-port"
+
+[[techniques]]
+atlas_id = "producesNaRota"
+id = "consumes-produces"
+
+[[techniques]]
+atlas_id = "erroDeFiltro"
+id = "filter-error"
+
+[[techniques]]
+atlas_id = "interceptorPorRota"
+id = "route-interceptor"
+
+[[techniques]]
+atlas_id = "aposCommit"
+id = "after-commit"
+
+[[techniques]]
+atlas_id = "futureNoAsync"
+id = "async-completable-future"
+
+[[techniques]]
+atlas_id = "lockNoAgendado"
+id = "scheduled-shedlock"
+
+[[techniques]]
+atlas_id = "fromCallableAdia"
+id = "from-callable-defers"
+
+[[techniques]]
+atlas_id = "flatMapComTeto"
+id = "bounded-flat-map"
+
+[[techniques]]
+atlas_id = "vazioViraErro"
+id = "empty-becomes-error"
+
+[[techniques]]
+atlas_id = "scopeNaAuthority"
+id = "scope-authority"
+
+[[techniques]]
+atlas_id = "anonimo401"
+id = "anonymous-401"
+
+[[techniques]]
+atlas_id = "csrfSoBearer"
+id = "csrf-bearer-only"
+
+[[techniques]]
+atlas_id = "especificaPrimeiro"
+id = "specific-rule-first"
+
+[[techniques]]
+atlas_id = "autorizarAntes"
+id = "authorize-before-write"
+
+[[techniques]]
+atlas_id = "emissorFechado"
+id = "closed-issuer-list"
+
+[[techniques]]
+atlas_id = "persistableNovo"
+id = "persistable-new"
+
+[[techniques]]
+atlas_id = "sliceSemCount"
+id = "slice-without-count"
+
+[[techniques]]
+atlas_id = "clearAposModifying"
+id = "clear-after-modifying"
+
+[[techniques]]
+atlas_id = "optionalNoJdbc"
+id = "jdbc-optional"
+
+[[techniques]]
+atlas_id = "batchUpdateLote"
+id = "batch-update"
+
+[[techniques]]
+atlas_id = "agregadoPequeno"
+id = "small-aggregate"
+
+[[techniques]]
+atlas_id = "tokenNaTrava"
+id = "lock-token"
+
+[[techniques]]
+atlas_id = "jsonComPrefixo"
+id = "typed-json-prefix"
+
+[[techniques]]
+atlas_id = "indiceExplicito"
+id = "explicit-index"
+
+[[techniques]]
+atlas_id = "diaIdentificador"
+id = "day-identifying-parameter"
+
+[[techniques]]
+atlas_id = "retrySoPassageiro"
+id = "retry-transient-only"
+
+[[techniques]]
+atlas_id = "repoBatchJdbc"
+id = "batch-jdbc-starter"
+
+[[techniques]]
+atlas_id = "esperaPeloPool"
+id = "pool-wait-timeout"
+
+[[techniques]]
+atlas_id = "uriComTemplate"
+id = "uri-template"
+
+[[techniques]]
+atlas_id = "migratorNoUpgrade"
+id = "upgrade-migrator"
+
+[[techniques]]
+atlas_id = "rejeitarSemRequeue"
+id = "reject-without-requeue"
+
+[[techniques]]
+atlas_id = "dlxNaFila"
+id = "dead-letter-exchange"
+
+[[techniques]]
+atlas_id = "publisherReturns"
+id = "publisher-returns"
+
+[[techniques]]
+atlas_id = "ackDepoisDoEfeito"
+id = "ack-after-effect"
+
+[[techniques]]
+atlas_id = "retryBloqueante"
+id = "blocking-retry"
+
+[[techniques]]
+atlas_id = "desserializarSeguro"
+id = "safe-deserializer"
+
+[[techniques]]
+atlas_id = "serviceNoCluster"
+id = "cluster-service"
+
+[[techniques]]
+atlas_id = "recordNaoRecarrega"
+id = "records-do-not-refresh"
+
+[[techniques]]
+atlas_id = "trainDoBoot"
+id = "boot-release-train"
+
+[[techniques]]
+atlas_id = "chaveUnica"
+id = "single-context-key"
+
+[[techniques]]
+atlas_id = "limparSemTx"
+id = "cleanup-with-sql"
+
+[[techniques]]
+atlas_id = "conteinerBean"
+id = "container-bean"
+
+[[techniques]]
+atlas_id = "portaDaFrente"
+id = "front-door-only"
+
+[[techniques]]
+atlas_id = "eventoEntreModulos"
+id = "event-between-modules"
+
+[[techniques]]
+atlas_id = "registroPublicacao"
+id = "publication-registry"
+
+[[techniques]]
+atlas_id = "perfilNoBuild"
+id = "build-time-profiles"
+
+[[techniques]]
+atlas_id = "dicaReflexao"
+id = "reflection-hint"
+
+[[techniques]]
+atlas_id = "cacheExtraido"
+id = "extracted-app-cache"
+
+# ---- arquipelago ----
+[[techniques]]
+atlas_id = "serieMultiplica"
+id = "serial-multiplies"
+
+[[techniques]]
+atlas_id = "fronteiraDoTime"
+id = "team-boundary"
+
+[[techniques]]
+atlas_id = "stranglerFig"
+id = "strangler-fig"
+
+[[techniques]]
+atlas_id = "rotaPadrao"
+id = "default-route"
+
+[[techniques]]
+atlas_id = "timeoutDeGrupo"
+id = "group-timeout"
+
+[[techniques]]
+atlas_id = "modeloCanonico"
+id = "canonical-model"
+
+[[techniques]]
+atlas_id = "classePorCaso"
+id = "class-per-case"
+
+[[techniques]]
+atlas_id = "sealedParaOperacoes"
+id = "sealed-operations"
+
+[[techniques]]
+atlas_id = "injecaoNoConstrutor"
+id = "constructor-injection"
+
+[[techniques]]
+atlas_id = "prazoEmIntervalo"
+id = "range-estimate"
+
+[[techniques]]
+atlas_id = "spikeNaIncerteza"
+id = "spike-on-uncertainty"
+
+[[techniques]]
+atlas_id = "adrNovoSubstitui"
+id = "new-adr-supersedes"
+
+[[techniques]]
+atlas_id = "chaveDaParticao"
+id = "partition-key"
+
+[[techniques]]
+atlas_id = "particoesTeto"
+id = "partitions-cap-parallelism"
+
+[[techniques]]
+atlas_id = "logComReplay"
+id = "log-replay"
+
+[[techniques]]
+atlas_id = "efeitoAbsoluto"
+id = "absolute-value-effect"
+
+[[techniques]]
+atlas_id = "fronteiraDoKafka"
+id = "kafka-exactly-once-boundary"
+
+[[techniques]]
+atlas_id = "pendentePorEstado"
+id = "pending-by-state"
+
+[[techniques]]
+atlas_id = "sseLastEventId"
+id = "sse-last-event-id"
+
+[[techniques]]
+atlas_id = "pubsubEntreInstancias"
+id = "cross-instance-pubsub"
+
+[[techniques]]
+atlas_id = "heartbeatAbaixo"
+id = "heartbeat-below-timeout"
+
+[[techniques]]
+atlas_id = "clusterImpar"
+id = "odd-cluster"
+
+[[techniques]]
+atlas_id = "fencingToken"
+id = "fencing-token"
+
+[[techniques]]
+atlas_id = "relogioVetorial"
+id = "vector-clock"
+
+[[techniques]]
+atlas_id = "compensarAoContrario"
+id = "compensate-in-reverse"
+
+[[techniques]]
+atlas_id = "irreversivelNoFim"
+id = "irreversible-last"
+
+[[techniques]]
+atlas_id = "consultarAntes"
+id = "query-before-compensating"
+
+[[techniques]]
+atlas_id = "mudarPelaRaiz"
+id = "change-through-root"
+
+[[techniques]]
+atlas_id = "objetoDeValor"
+id = "value-object"
+
+[[techniques]]
+atlas_id = "referenciaPorId"
+id = "reference-by-id"
+
+[[techniques]]
+atlas_id = "estadoNoEvento"
+id = "state-in-event"
+
+[[techniques]]
+atlas_id = "campoComPadrao"
+id = "field-with-default"
+
+[[techniques]]
+atlas_id = "versaoMaisNova"
+id = "newer-version-only"
+
+# ---- fintech ----
+[[techniques]]
+atlas_id = "bigdecimal"
+id = "bigdecimal-from-string"
+
+[[techniques]]
+atlas_id = "arredondar"
+id = "round-half-even"
+
+[[techniques]]
+atlas_id = "rateio"
+id = "largest-remainder-split"
+
+[[techniques]]
+atlas_id = "partidas"
+id = "double-entry"
+
+[[techniques]]
+atlas_id = "estorno"
+id = "reversal-entry"
+
+[[techniques]]
+atlas_id = "reconciliacao"
+id = "reconciliation"
+
+[[techniques]]
+atlas_id = "chave"
+id = "idempotency-key"
+
+[[techniques]]
+atlas_id = "dedupe"
+id = "dedupe-by-event-id"
+
+[[techniques]]
+atlas_id = "estados"
+id = "state-machine"
+
+[[techniques]]
+atlas_id = "token"
+id = "card-token"
+
+[[techniques]]
+atlas_id = "dora"
+id = "dora-notification"
+
+[[techniques]]
+atlas_id = "saida"
+id = "exit-plan"
+
+# ---- lab ----
+[[techniques]]
+atlas_id = "limiarSimilaridade"
+id = "similarity-threshold"
+
+[[techniques]]
+atlas_id = "orcamentoJanela"
+id = "context-window-budget"
+
+[[techniques]]
+atlas_id = "tetoDeVoltas"
+id = "agent-turn-limit"
+
+[[techniques]]
+atlas_id = "caracterizarAntes"
+id = "characterize-first"
+
+[[techniques]]
+atlas_id = "pedidoComPronto"
+id = "definition-of-done"
+
+[[techniques]]
+atlas_id = "conferirDependencia"
+id = "verify-dependency"
+
+# ---- metropole ----
+[[techniques]]
+atlas_id = "requisitoEmNumero"
+id = "requirement-as-number"
+
+[[techniques]]
+atlas_id = "dimensionarPico"
+id = "size-for-peak"
+
+[[techniques]]
+atlas_id = "pecaComMotivo"
+id = "justified-component"
+
+[[techniques]]
+atlas_id = "base62DeFaixa"
+id = "base62-ranges"
+
+[[techniques]]
+atlas_id = "redirecionar302"
+id = "redirect-302"
+
+[[techniques]]
+atlas_id = "cliqueNaFila"
+id = "queued-clicks"
+
+[[techniques]]
+atlas_id = "baldeDeFichas"
+id = "token-bucket"
+
+[[techniques]]
+atlas_id = "placarAtomico"
+id = "shared-atomic-counter"
+
+[[techniques]]
+atlas_id = "failOpen"
+id = "fail-open"
+
+[[techniques]]
+atlas_id = "topicoPorPrioridade"
+id = "topic-per-priority"
+
+[[techniques]]
+atlas_id = "collapseNoAparelho"
+id = "collapse-id"
+
+[[techniques]]
+atlas_id = "apagarTokenMorto"
+id = "delete-dead-tokens"
+
+[[techniques]]
+atlas_id = "pspForaDaTx"
+id = "psp-outside-transaction"
+
+[[techniques]]
+atlas_id = "cotaSoAutorizacao"
+id = "psp-quota-for-auth"
+
+[[techniques]]
+atlas_id = "inboxDoWebhook"
+id = "webhook-inbox"
+
+[[techniques]]
+atlas_id = "hibridoCelebridade"
+id = "celebrity-hybrid-feed"
+
+[[techniques]]
+atlas_id = "timelineAparada"
+id = "trimmed-timeline"
+
+[[techniques]]
+atlas_id = "histerese"
+id = "hysteresis"
+
+[[techniques]]
+atlas_id = "seqDoServidor"
+id = "server-sequence"
+
+[[techniques]]
+atlas_id = "cursorPorAparelho"
+id = "cursor-per-device"
+
+[[techniques]]
+atlas_id = "leaseDoGateway"
+id = "gateway-presence-lease"
+
+[[techniques]]
+atlas_id = "skipLockedNoLote"
+id = "skip-locked-batch"
+
+[[techniques]]
+atlas_id = "leaseNoClaim"
+id = "lease-on-claim"
+
+[[techniques]]
+atlas_id = "particaoPorTempo"
+id = "time-partitioning"
+
+# ---- dojo ----
+[[techniques]]
+atlas_id = "prefixoComZero"
+id = "prefix-sum-zero-seed"
+
+[[techniques]]
+atlas_id = "contagemComoChave"
+id = "count-as-key"
+
+[[techniques]]
+atlas_id = "inicioNaoVolta"
+id = "window-start-never-moves-back"
+
+[[techniques]]
+atlas_id = "pilhaDeEspera"
+id = "waiting-stack"
+
+[[techniques]]
+atlas_id = "mesclarPeloInicio"
+id = "merge-by-start"
+
+[[techniques]]
+atlas_id = "heapDeFins"
+id = "end-time-heap"
+
+[[techniques]]
+atlas_id = "faixaHerdada"
+id = "inherited-range"
+
+[[techniques]]
+atlas_id = "kahnGrauZero"
+id = "kahn-zero-in-degree"
+
+[[techniques]]
+atlas_id = "entradaVelha"
+id = "skip-stale-entry"
+
+[[techniques]]
+atlas_id = "buscaNaResposta"
+id = "binary-search-on-answer"
+
+[[techniques]]
+atlas_id = "doisHeaps"
+id = "two-heaps"
+
+[[techniques]]
+atlas_id = "infinitoMaisUm"
+id = "infinity-plus-one"
+
+[[techniques]]
+atlas_id = "escolherDesfazer"
+id = "choose-explore-undo"
+
+[[techniques]]
+atlas_id = "copiarResposta"
+id = "copy-the-answer"
+
+[[techniques]]
+atlas_id = "pularIgualNoNivel"
+id = "skip-duplicates-at-level"
+
+[[techniques]]
+atlas_id = "apagarBitBaixo"
+id = "clear-lowest-bit"
+
+[[techniques]]
+atlas_id = "xorCancelaPares"
+id = "xor-cancels-pairs"
+
+[[techniques]]
+atlas_id = "mascaraDoByte"
+id = "byte-mask"
+
+[[techniques]]
+atlas_id = "whileNoAwait"
+id = "await-in-while"
+
+[[techniques]]
+atlas_id = "relogioInjetavel"
+id = "injectable-clock"
+
+[[techniques]]
+atlas_id = "cancelarNoTimeout"
+id = "cancel-on-timeout"
+
+[[techniques]]
+atlas_id = "revisao3e10"
+id = "review-at-3-and-10"
+
+[[techniques]]
+atlas_id = "tempoLimiteComAjuda"
+id = "time-limit-then-help"
+
+[[techniques]]
+atlas_id = "vencidaAntesDeNova"
+id = "due-before-new"
+
+# ---- entrevista ----
+[[techniques]]
+atlas_id = "esclarecerAntes"
+id = "clarify-before-coding"
+
+[[techniques]]
+atlas_id = "forcaBrutaPrimeiro"
+id = "brute-force-baseline"
+
+[[techniques]]
+atlas_id = "invarianteEmVozAlta"
+id = "say-the-invariant"
+
+[[techniques]]
+atlas_id = "euNaAcao"
+id = "i-in-the-action"
+
+[[techniques]]
+atlas_id = "resultadoMedido"
+id = "measured-result"
+
+[[techniques]]
+atlas_id = "duasHistoriasPorTema"
+id = "two-stories-per-theme"
+
+[[techniques]]
+atlas_id = "projetoQueDecidiu"
+id = "project-you-decided"
+
+[[techniques]]
+atlas_id = "numerosQueFecham"
+id = "numbers-that-add-up"
+
+[[techniques]]
+atlas_id = "ordemDeGrandeza"
+id = "order-of-magnitude"
+
+[[techniques]]
+atlas_id = "pensarEmVozAlta"
+id = "think-out-loud"
+
+[[techniques]]
+atlas_id = "conferirFalsoAmigo"
+id = "check-false-friends"
+
+[[techniques]]
+atlas_id = "pedirReformular"
+id = "ask-to-rephrase"
+
+[[techniques]]
+atlas_id = "avisoPrevioCedo"
+id = "notice-period"
+
+[[techniques]]
+atlas_id = "totalAnoAAno"
+id = "total-comp-by-year"
+
+[[techniques]]
+atlas_id = "alinharPrazos"
+id = "line-up-offers"
+
+[[techniques]]
+atlas_id = "hashCanonico"
+id = "canonical-body-hash"
+
+[[techniques]]
+atlas_id = "contarLinhasNao409"
+id = "count-rows-not-409s"
+
+[[techniques]]
+atlas_id = "diarioDeBordo"
+id = "build-diary"
+
+[[techniques]]
+atlas_id = "pollingAntesCdc"
+id = "polling-before-cdc"
+
+[[techniques]]
+atlas_id = "gaugeEmMemoria"
+id = "in-memory-gauge"
+
+[[techniques]]
+atlas_id = "criterioDeFalha"
+id = "failure-criteria"
+
+[[techniques]]
+atlas_id = "g1Pedido"
+id = "ask-for-g1"
+
+[[techniques]]
+atlas_id = "hpaDonoReplicas"
+id = "hpa-owns-replicas"
+
+[[techniques]]
+atlas_id = "actionPorSha"
+id = "pin-actions-by-sha"
+
+[[techniques]]
+atlas_id = "modeloAberto"
+id = "open-model-load"
+
+[[techniques]]
+atlas_id = "umaMudancaPorVez"
+id = "one-change-per-run"
+
+[[techniques]]
+atlas_id = "atalhoDeLab"
+id = "name-lab-shortcuts"
+
+# ---- porto ----
+[[bosses]]
+atlas_id = "porto-timeout"
+id = "harbor-timeout"
+
+# ---- jvm ----
+[[bosses]]
+atlas_id = "jvm-golem"
+id = "jvm-golem"
+
+[[bosses]]
+atlas_id = "jvm-nullpointer"
+id = "jvm-null-pointer"
+
+# ---- algoritmos ----
+[[bosses]]
+atlas_id = "algo-esfinge"
+id = "algo-sphinx"
+
+[[bosses]]
+atlas_id = "algo-dragao"
+id = "algo-dragon"
+
+# ---- estaleiro ----
+[[bosses]]
+atlas_id = "estaleiro-merge"
+id = "shipyard-merge"
+
+# ---- biblioteca ----
+[[bosses]]
+atlas_id = "biblio-n1"
+id = "library-n1"
+
+# ---- cidadela ----
+[[bosses]]
+atlas_id = "cidadela-impostor"
+id = "citadel-impostor"
+
+# ---- usina ----
+[[bosses]]
+atlas_id = "usina-manada"
+id = "powerplant-herd"
+
+# ---- vale ----
+[[bosses]]
+atlas_id = "vale-bean-circular"
+id = "valley-circular-bean"
+
+[[bosses]]
+atlas_id = "vale-contexto"
+id = "valley-context"
+
+# ---- arquipelago ----
+[[bosses]]
+atlas_id = "arq-split-brain"
+id = "archipelago-split-brain"
+
+# ---- fintech ----
+[[bosses]]
+atlas_id = "fin-incidente"
+id = "fin-incident"
+
+# ---- lab ----
+[[bosses]]
+atlas_id = "lab-alucinacao"
+id = "lab-hallucination"
+
+# ---- metropole ----
+[[bosses]]
+atlas_id = "metro-black-friday"
+id = "metro-black-friday"
+
+# ---- dojo ----
+[[bosses]]
+atlas_id = "dojo-sensei"
+id = "dojo-sensei"
+
+# ---- entrevista ----
+[[bosses]]
+atlas_id = "entrevista-entrevistador"
+id = "interview-interviewer"

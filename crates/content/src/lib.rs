@@ -4,6 +4,7 @@
 //! library to import the content; the client never depends on it.
 
 // Book ch. 7 (modules): one file per part of the crate.
+pub mod atlas;
 pub mod check;
 pub mod cross;
 pub mod error;
