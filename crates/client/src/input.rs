@@ -755,13 +755,52 @@ mod tests {
     }
 
     #[test]
-    fn a_frame_hitch_restarts_the_beat_instead_of_catching_up() {
-        let slack = STEP_EARLY_SLACK_MS as f64;
-        for hitch in [120.0, 200.0, 240.0] {
+    fn a_frame_at_most_catch_up_late_keeps_the_beat() {
+        let catch_up = STEP_CATCH_UP_MS as f64;
+        // Up to and exactly at the `STEP_CATCH_UP_MS` boundary.
+        for hitch in [0.0, 1.0, 16.0, catch_up - 0.5, catch_up] {
             let mut keys = Keys::default();
             keys.press(Dir::Left, false, 0.0);
             assert_eq!(keys.due(0.0, f64::NEG_INFINITY), Some((LEFT, 0.0)));
-            // The second step, due at 250 ms, is sent `hitch` ms late.
+            // The second step, due at `STEP_MS`, is noticed `hitch` ms late
+            // but still starts on the beat...
+            let noticed = STEP_MS + hitch;
+            assert_eq!(
+                keys.due(noticed, f64::NEG_INFINITY),
+                Some((LEFT, STEP_MS)),
+                "{hitch}"
+            );
+            // ...so the third is due one step after the beat, not after the
+            // late frame.
+            assert_eq!(keys.due(2.0 * STEP_MS - 1.0, f64::NEG_INFINITY), None);
+            assert_eq!(
+                keys.due(2.0 * STEP_MS, f64::NEG_INFINITY),
+                Some((LEFT, 2.0 * STEP_MS)),
+                "{hitch}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_frame_hitch_restarts_the_beat_instead_of_catching_up() {
+        let slack = STEP_EARLY_SLACK_MS as f64;
+        let catch_up = STEP_CATCH_UP_MS as f64;
+        // Just past the `STEP_CATCH_UP_MS` boundary, around the server's
+        // `STEP_EARLY_SLACK_MS`, and longer hitches up to almost a step.
+        for hitch in [
+            catch_up + 0.5,
+            catch_up + 1.0,
+            slack - 1.0,
+            slack,
+            slack + 1.0,
+            120.0,
+            200.0,
+            240.0,
+        ] {
+            let mut keys = Keys::default();
+            keys.press(Dir::Left, false, 0.0);
+            assert_eq!(keys.due(0.0, f64::NEG_INFINITY), Some((LEFT, 0.0)));
+            // The second step, due at `STEP_MS`, is sent `hitch` ms late.
             let sent = STEP_MS + hitch;
             assert_eq!(keys.due(sent, f64::NEG_INFINITY), Some((LEFT, sent)));
             // The server takes the next one no sooner than `slack` before

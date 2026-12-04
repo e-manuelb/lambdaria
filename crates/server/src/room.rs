@@ -780,12 +780,30 @@ mod tests {
     #[test]
     fn honest_key_steps_after_a_frame_hitch_are_never_refused() {
         // The send times of a held key in a real client (`Keys::due`): one
-        // step every 250 ms, on the beat while a frame is at most
+        // step every `STEP_MS`, on the beat while a frame is at most
         // `STEP_CATCH_UP_MS` late; one step sent `hitch` ms late restarts
         // the beat from when it was sent. Each step then crosses the network
         // with its own delay of up to 80 ms.
+        // One walking step in whole ms (250 at 4 tiles a second).
+        // Book ch. 3 (constants): a `const` may cast a float to an integer;
+        // it is worked out at compile time.
+        const STEP_MS: u64 = (1000.0 / TILES_PER_SEC) as u64;
         let delays = [0, 80, 10, 60, 0, 40, 80, 0, 25];
-        for hitch in [16, 50, 100, 120, 200, 240] {
+        let catch_up = STEP_CATCH_UP_MS;
+        let hitches = [
+            16,
+            catch_up - 1,
+            catch_up,
+            catch_up + 1,
+            50,
+            99,
+            100,
+            101,
+            120,
+            200,
+            240,
+        ];
+        for hitch in hitches {
             for shift in 0..delays.len() {
                 let mut room = room();
                 let mut rx = join(&mut room, 1, 64);
@@ -795,7 +813,7 @@ mod tests {
                 for k in 0..16u64 {
                     let late = if k == 2 { hitch } else { 0 };
                     let sent = beat + late;
-                    beat = if late > STEP_CATCH_UP_MS { sent } else { beat } + 250;
+                    beat = if late > catch_up { sent } else { beat } + STEP_MS;
                     let delay = delays[(k as usize + shift) % delays.len()];
                     assert!(
                         step_on(&mut room, &mut rx, -1, t0 + ms(sent + delay)),
