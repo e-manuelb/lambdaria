@@ -43,13 +43,19 @@ async fn migrations_apply_on_empty_db(pool: PgPool) {
     db::migrate(&pool).await.unwrap();
 
     let tables = tables(&pool).await;
-    for table in ["accounts", "sessions", "messages", "_sqlx_migrations"] {
+    for table in [
+        "accounts",
+        "auth_identities",
+        "sessions",
+        "messages",
+        "_sqlx_migrations",
+    ] {
         assert!(
             tables.contains(&table.to_string()),
             "{table} missing: {tables:?}"
         );
     }
-    assert_eq!(applied(&pool).await, vec![1, 3]);
+    assert_eq!(applied(&pool).await, vec![1, 3, 4]);
 }
 
 #[sqlx::test(migrations = false)]
@@ -57,7 +63,7 @@ async fn migrations_are_idempotent(pool: PgPool) {
     db::migrate(&pool).await.unwrap();
     // A restart runs the migrator again: nothing new to apply, no error.
     db::migrate(&pool).await.unwrap();
-    assert_eq!(applied(&pool).await, vec![1, 3]);
+    assert_eq!(applied(&pool).await, vec![1, 3, 4]);
 }
 
 #[sqlx::test(migrations = false)]
@@ -73,7 +79,7 @@ async fn old_binary_ignores_newer_migration(pool: PgPool) {
     let mut newer = Migrator::new(std::path::Path::new(future)).await.unwrap();
     newer.set_ignore_missing(true);
     newer.run(&pool).await.unwrap();
-    assert_eq!(applied(&pool).await, vec![1, 3, 9999]);
+    assert_eq!(applied(&pool).await, vec![1, 3, 4, 9999]);
 
     // A strict migrator built from the first N files refuses that database...
     let strict: Migrator = sqlx::migrate!("./migrations");
@@ -98,4 +104,130 @@ async fn health_reports_db_ok_with_pool(pool: PgPool) {
         .unwrap();
     let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(json["db"], "ok");
+}
+
+// ---------------------------------------------------------------------------
+// Login identities (M2 Task 8b, ADR 026): migration 0004 moves "who signed
+// in with which provider" out of `accounts` into `auth_identities`.
+// ---------------------------------------------------------------------------
+
+/// A migrator with only the first migration, `0001_accounts.sql`: the
+/// schema a server from before Task 8b left behind. The file is copied into
+/// a directory of its own, so the checksum is the real one and the full
+/// migrator accepts the database afterwards.
+async fn migrator_up_to_0001(dir_name: &str) -> Migrator {
+    let source = concat!(env!("CARGO_MANIFEST_DIR"), "/migrations/0001_accounts.sql");
+    let dir = std::env::temp_dir().join(dir_name);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::copy(source, dir.join("0001_accounts.sql")).unwrap();
+    Migrator::new(dir.as_path()).await.unwrap()
+}
+
+/// `(provider, provider_user_id, login)` of every identity, by account id.
+async fn identities(pool: &PgPool) -> Vec<(i64, String, String, String)> {
+    sqlx::query_as(
+        "SELECT account_id, provider, provider_user_id, login
+         FROM auth_identities ORDER BY account_id, id",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
+
+/// Inserts an account the old way (GitHub columns only); returns its id.
+async fn insert_old_account(pool: &PgPool, github_id: i64, login: &str) -> i64 {
+    let (id,): (i64,) = sqlx::query_as(
+        "INSERT INTO accounts (github_id, github_login) VALUES ($1, $2) RETURNING id",
+    )
+    .bind(github_id)
+    .bind(login)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    id
+}
+
+#[sqlx::test(migrations = false)]
+async fn backfill_gives_each_old_account_one_github_identity(pool: PgPool) {
+    // The database as staging has it before Task 8b: only 0001, with a
+    // GitHub user and a dev-login user (negative id, Task 6).
+    let dir = format!("lambdaria-0001-only-{}", std::process::id());
+    migrator_up_to_0001(&dir).await.run(&pool).await.unwrap();
+    let alice = insert_old_account(&pool, 101, "alice").await;
+    let dev = insert_old_account(&pool, -42, "dev-bob").await;
+
+    // The new server starts and applies 0003 and 0004.
+    db::migrate(&pool).await.unwrap();
+    assert_eq!(applied(&pool).await, vec![1, 3, 4]);
+
+    assert_eq!(
+        identities(&pool).await,
+        vec![
+            (alice, "github".into(), "101".into(), "alice".into()),
+            (dev, "github".into(), "-42".into(), "dev-bob".into()),
+        ]
+    );
+    // The backfilled identity keeps the account's creation time.
+    let (same_time,): (bool,) = sqlx::query_as(
+        "SELECT bool_and(i.created_at = a.created_at)
+         FROM auth_identities i JOIN accounts a ON a.id = i.account_id",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(same_time);
+}
+
+#[sqlx::test]
+async fn deleting_an_account_deletes_its_identities(pool: PgPool) {
+    let alice = insert_old_account(&pool, 101, "alice").await;
+    let bob = insert_old_account(&pool, 102, "bob").await;
+    for (account, id, login) in [(alice, "101", "alice"), (bob, "102", "bob")] {
+        sqlx::query(
+            "INSERT INTO auth_identities (account_id, provider, provider_user_id, login)
+             VALUES ($1, 'github', $2, $3)",
+        )
+        .bind(account)
+        .bind(id)
+        .bind(login)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+
+    sqlx::query("DELETE FROM accounts WHERE id = $1")
+        .bind(alice)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        identities(&pool).await,
+        vec![(bob, "github".into(), "102".into(), "bob".into())]
+    );
+}
+
+#[sqlx::test]
+async fn identity_is_unique_per_provider_user(pool: PgPool) {
+    let alice = insert_old_account(&pool, 101, "alice").await;
+    let other = insert_old_account(&pool, 102, "other").await;
+    let insert = |account: i64, provider: &'static str| {
+        sqlx::query(
+            "INSERT INTO auth_identities (account_id, provider, provider_user_id, login)
+             VALUES ($1, $2, '101', 'alice')",
+        )
+        .bind(account)
+        .bind(provider)
+    };
+    insert(alice, "github").execute(&pool).await.unwrap();
+
+    // The same GitHub user again, even for another account: refused.
+    let duplicate = insert(other, "github").execute(&pool).await.unwrap_err();
+    let code = duplicate.as_database_error().and_then(|e| e.code());
+    assert_eq!(code.as_deref(), Some("23505"), "{duplicate}"); // unique_violation
+
+    // A provider the schema does not know yet: refused by the CHECK.
+    let unknown = insert(other, "gitlab").execute(&pool).await.unwrap_err();
+    let code = unknown.as_database_error().and_then(|e| e.code());
+    assert_eq!(code.as_deref(), Some("23514"), "{unknown}"); // check_violation
 }

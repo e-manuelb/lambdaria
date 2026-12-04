@@ -37,7 +37,8 @@ pub(crate) fn router() -> Router<AppState> {
 #[derive(Debug, Serialize)]
 pub(crate) struct MeView {
     id: i64,
-    /// The GitHub login, from which the first-login screen suggests a name.
+    /// The user name at the identity provider (GitHub for now), from which
+    /// the first-login screen suggests a name.
     login: String,
     name: Option<String>,
     lang: Option<String>,
@@ -53,7 +54,7 @@ impl MeView {
     pub(crate) fn new(account: Account, login_available: bool) -> MeView {
         MeView {
             id: account.id,
-            login: account.github_login,
+            login: account.login,
             name: account.display_name,
             lang: account.lang,
             track: account.track,

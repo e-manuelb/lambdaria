@@ -287,6 +287,20 @@
 
 **Rust Book:** ch. 5 (newtype structs), ch. 6 (`Track` enum), ch. 8 (strings and `chars()`), ch. 9 (validation errors as `Result`).
 
+### Task 8b: Provider-agnostic login identities (server)
+
+**Not visual:** QA only.
+
+**Files:** migration `crates/server/migrations/0004_auth_identities.sql` (0003 is Task 9's); modify `crates/server/src/auth/mod.rs`, `auth/provider.rs`, `auth/github.rs`, `auth/routes.rs`; tests in `crates/server/tests/db.rs` and `tests/auth.rs`; `docs/adr/026-provider-agnostic-identities.md`.
+
+**Behavior:** a new `auth_identities` table (provider, provider user id, login, account with `ON DELETE CASCADE`, unique per provider user), backfilled from `accounts`. The login looks up and writes identities in one transaction with the account; `/me` reads the login from the identity. `accounts.github_id` and `github_login` are deprecated but still written (expand-only); M3 drops them. GitHub stays the only provider.
+
+- [ ] **Step 1: Failing tests.** `backfill_gives_each_old_account_one_github_identity`, `first_login_creates_account_and_github_identity`, `renamed_login_updates_identity_and_keeps_account`, `deleting_an_account_deletes_its_identities`, `identity_is_unique_per_provider_user`, `failed_identity_insert_leaves_no_account`; `old_binary_ignores_newer_migration` updated.
+- [ ] **Step 2: Implement.**
+- [ ] **Step 3: Commit.** `feat(server): provider-agnostic login identities`
+
+**Rust Book:** ch. 6 (`Provider` enum and `match`), ch. 9 (`?` inside a transaction).
+
 ### Task 9: Chat in rooms: messages, limits, waiting period and retention (shared, server)
 
 **Not visual:** QA only.

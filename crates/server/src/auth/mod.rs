@@ -2,7 +2,8 @@
 //!
 //! - [`session`]: the session token, its cookie and its row in `sessions`.
 //! - [`provider`]: the [`IdentityProvider`] trait that the GitHub login
-//!   and the fake login for tests and `dev-login` implement.
+//!   and the fake login for tests and `dev-login` implement, and the
+//!   [`Provider`] names stored in `auth_identities` (ADR 026).
 //! - [`github`]: the GitHub provider (Task 7).
 //! - [`oauth_state`]: the single-use OAuth `state` of a login in progress.
 //! - `profile`: `POST /me/profile`, the first-login profile (Task 8).
@@ -22,9 +23,9 @@ use std::fmt;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use lambdaria_shared::protocol::{Lang, Look};
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 
-pub use provider::{IdentityProvider, ProviderUser};
+pub use provider::{IdentityProvider, Provider, ProviderUser};
 
 /// Why an account request failed.
 // Book ch. 9 (errors): one error type for the whole login and session
@@ -162,7 +163,8 @@ impl From<AuthError> for LoginRefusal {
 #[derive(Debug, sqlx::FromRow)]
 pub(crate) struct Account {
     pub id: i64,
-    pub github_login: String,
+    /// The user name at the identity provider (ADR 026).
+    pub login: String,
     pub display_name: Option<String>,
     pub lang: Option<String>,
     pub track: Option<String>,
@@ -174,11 +176,21 @@ pub(crate) struct Account {
 
 impl Account {
     /// Loads the account with this id.
+    ///
+    /// The login comes from the account's first identity. An account an
+    /// older server created after migration 0004 has none until its next
+    /// login, so the deprecated `github_login` column stands in for it.
     pub async fn load(pool: &PgPool, id: i64) -> Result<Option<Account>, AuthError> {
         let account = sqlx::query_as(
-            "SELECT id, github_login, display_name, lang, track, look::text AS look,
-                    profile_done_at IS NOT NULL AS profile_done
-             FROM accounts WHERE id = $1",
+            "SELECT a.id,
+                    COALESCE(
+                        (SELECT i.login FROM auth_identities i
+                         WHERE i.account_id = a.id ORDER BY i.id LIMIT 1),
+                        a.github_login
+                    ) AS login,
+                    a.display_name, a.lang, a.track, a.look::text AS look,
+                    a.profile_done_at IS NOT NULL AS profile_done
+             FROM accounts a WHERE a.id = $1",
         )
         .bind(id)
         .fetch_optional(pool)
@@ -239,27 +251,122 @@ pub(crate) async fn sign_in<P: IdentityProvider>(
     // Book ch. 17 (.await on a trait method): the provider's `async fn`
     // returns a future; `.await` runs it, here without leaving the task.
     let user = provider.exchange(code).await?;
-    if !state.settings.login_allowlist.allows(user.id) {
+    // Book ch. 6 (match on an enum): each provider has its own allowlist
+    // rule. Only GitHub exists, and its allowlist holds GitHub numeric ids
+    // (the identity's `provider_user_id`).
+    let allowed = match provider.provider() {
+        Provider::Github => state.settings.login_allowlist.allows(user.id),
+    };
+    if !allowed {
         return Err(AuthError::NotAllowed);
     }
-    // One statement for both cases: a new account, or the same GitHub id
-    // again with a login that may have been renamed (the id never changes).
-    let (account_id,): (i64,) = sqlx::query_as(
-        "INSERT INTO accounts (github_id, github_login, lang, age_confirmed_at)
-         VALUES ($1, $2, $3, now())
-         ON CONFLICT (github_id) DO UPDATE SET
-             github_login = EXCLUDED.github_login,
-             age_confirmed_at = COALESCE(accounts.age_confirmed_at, EXCLUDED.age_confirmed_at)
-         RETURNING id",
-    )
-    .bind(user.id)
-    .bind(&user.login)
-    .bind(lang.map(Lang::tag))
-    .fetch_one(pool)
-    .await?;
+    // Book ch. 9 (? in a transaction): every `?` below returns early on an
+    // error. `tx` is then dropped without `commit`, and sqlx rolls the
+    // transaction back, so a failed login never leaves an account without
+    // its identity.
+    let mut tx = pool.begin().await?;
+    let account_id = upsert_account(&mut tx, provider.provider(), &user, lang).await?;
+    tx.commit().await?;
     let token = session::create(pool, account_id, state.settings.session_ttl).await?;
     tracing::info!("signed in");
     Ok(session::set_cookie(&token, state.settings.session_ttl))
+}
+
+/// Finds or creates the account of `user` at `provider`, inside the
+/// caller's transaction, and returns its id.
+///
+/// - Known identity: refreshes its login (it may have been renamed; the id
+///   never changes) and the account's deprecated `github_login`.
+/// - Unknown identity: creates the account and its identity. If an older
+///   server already made the account (same `github_id`, no identity), that
+///   account is reused and gets its identity now.
+///
+/// A new account records `age_confirmed_at` and `lang`, as [`sign_in`]
+/// explains.
+// Book ch. 15 (deref coercion): `sign_in` passes `&mut tx`, a transaction;
+// it derefs to its `PgConnection`, so the compiler turns it into the
+// `&mut PgConnection` asked for here, and every query runs inside it.
+// Each query takes `&mut *conn`, a fresh short borrow (Book ch. 4), so
+// `conn` can be used again by the next one.
+async fn upsert_account(
+    conn: &mut PgConnection,
+    provider: Provider,
+    user: &ProviderUser,
+    lang: Option<Lang>,
+) -> Result<i64, AuthError> {
+    let provider_user_id = user.provider_user_id();
+    // `FOR UPDATE` locks the identity row until the commit, so two logins
+    // of the same user at once update it one after the other.
+    let known: Option<(i64,)> = sqlx::query_as(
+        "SELECT account_id FROM auth_identities
+         WHERE provider = $1 AND provider_user_id = $2
+         FOR UPDATE",
+    )
+    .bind(provider.as_str())
+    .bind(&provider_user_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+
+    // Book ch. 6 (match on Option): the two cases of a login, each with
+    // its own queries.
+    let account_id = match known {
+        Some((account_id,)) => {
+            sqlx::query(
+                "UPDATE auth_identities SET login = $3
+                 WHERE provider = $1 AND provider_user_id = $2",
+            )
+            .bind(provider.as_str())
+            .bind(&provider_user_id)
+            .bind(&user.login)
+            .execute(&mut *conn)
+            .await?;
+            // The deprecated columns are kept in step until M3 drops them,
+            // because an older server still reads them (ADR 026).
+            sqlx::query(
+                "UPDATE accounts SET
+                     github_login = $2,
+                     age_confirmed_at = COALESCE(age_confirmed_at, now())
+                 WHERE id = $1",
+            )
+            .bind(account_id)
+            .bind(&user.login)
+            .execute(&mut *conn)
+            .await?;
+            account_id
+        }
+        None => {
+            // `github_id` is still NOT NULL UNIQUE (0001), so it is filled
+            // too. ON CONFLICT reuses an account an older server created.
+            let (account_id,): (i64,) = sqlx::query_as(
+                "INSERT INTO accounts (github_id, github_login, lang, age_confirmed_at)
+                 VALUES ($1, $2, $3, now())
+                 ON CONFLICT (github_id) DO UPDATE SET
+                     github_login = EXCLUDED.github_login,
+                     age_confirmed_at = COALESCE(accounts.age_confirmed_at, EXCLUDED.age_confirmed_at)
+                 RETURNING id",
+            )
+            .bind(user.id)
+            .bind(&user.login)
+            .bind(lang.map(Lang::tag))
+            .fetch_one(&mut *conn)
+            .await?;
+            // A login of the same user at the same moment may have created
+            // the identity since the SELECT; then only its login changes.
+            sqlx::query(
+                "INSERT INTO auth_identities (account_id, provider, provider_user_id, login)
+                 VALUES ($1, $2, $3, $4)
+                 ON CONFLICT (provider, provider_user_id) DO UPDATE SET login = EXCLUDED.login",
+            )
+            .bind(account_id)
+            .bind(provider.as_str())
+            .bind(&provider_user_id)
+            .bind(&user.login)
+            .execute(&mut *conn)
+            .await?;
+            account_id
+        }
+    };
+    Ok(account_id)
 }
 
 #[cfg(test)]
