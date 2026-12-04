@@ -612,6 +612,24 @@ pub fn draw_effects<P: Paint>(pen: &mut Pen<P>, o: &Object, t: f64, pal: &Palett
     }
 }
 
+/// How high the top of the seat on tile `at` is, in pixels above the floor:
+/// where a seated character's hips go. The heights are the seat parts
+/// drawn in `part`.
+pub fn seat_height(map: &Map, at: TilePos) -> i32 {
+    let kind = map
+        .objects()
+        .iter()
+        .find(|o| o.seats.iter().any(|s| s.at == at))
+        .map(|o| o.kind);
+    // Book ch. 6 (match on `Option`): a seat the map does not know (a bad
+    // server) still gets a height, the bench's.
+    match kind {
+        Some(K::ChairWood | K::ChairOffice) => 20,
+        Some(K::Sofa) => 19,
+        _ => 16,
+    }
+}
+
 /// Whether an object has an animated part (`draw_effects`).
 pub fn has_effects(o: &Object) -> bool {
     matches!(

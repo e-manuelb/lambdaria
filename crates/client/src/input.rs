@@ -15,7 +15,6 @@ use lambdaria_shared::map::Map;
 use lambdaria_shared::path::{find_path, is_valid_step};
 use lambdaria_shared::protocol::{MAX_PATH, STEP_CATCH_UP_MS, TilePos};
 
-use crate::render::sprite::Facing;
 use crate::world::TILES_PER_SEC;
 
 /// Time to walk one tile: a held key sends one step this often.
@@ -89,8 +88,10 @@ impl Heading {
         })
     }
 
-    pub fn facing(self) -> Facing {
-        Facing::toward(i32::from(self.dx), i32::from(self.dy)).unwrap_or_default()
+    /// The grid step this way, `(dx, dy)`, for turning to face it
+    /// (`World::face`).
+    pub fn step(self) -> (i32, i32) {
+        (i32::from(self.dx), i32::from(self.dy))
     }
 }
 
@@ -152,7 +153,7 @@ pub enum KeyStep {
     /// A legal step: send `Step { to, seq }` and walk there.
     Send(TilePos),
     /// A wall or the map edge that way: only turn to face it, send nothing.
-    Face(Facing),
+    Face(Heading),
 }
 
 /// The key decision, from the tile your player is heading to: key steps
@@ -166,7 +167,7 @@ pub enum KeyStep {
 pub fn plan_step(map: &Map, from: TilePos, heading: Heading) -> KeyStep {
     match heading.next(from) {
         Some(to) if is_valid_step(map, from, to) => KeyStep::Send(to),
-        _ => KeyStep::Face(heading.facing()),
+        _ => KeyStep::Face(heading),
     }
 }
 
@@ -658,12 +659,9 @@ mod tests {
         let map = plaza();
         // The bench is right of (21, 23).
         let next_to_bench = tile(21, 23);
-        assert_eq!(
-            plan_step(map, next_to_bench, RIGHT),
-            KeyStep::Face(Facing::Right)
-        );
+        assert_eq!(plan_step(map, next_to_bench, RIGHT), KeyStep::Face(RIGHT));
         // The top-left corner of the map: up is past the edge.
-        assert_eq!(plan_step(map, tile(0, 0), UP), KeyStep::Face(Facing::Up));
+        assert_eq!(plan_step(map, tile(0, 0), UP), KeyStep::Face(UP));
         assert_eq!(plan_step(map, SPAWN, LEFT), KeyStep::Send(tile(20, 22)));
     }
 
@@ -696,26 +694,22 @@ mod tests {
         keys.press(Dir::Up, false, 0.0);
         keys.press(Dir::Right, false, 10.0);
         assert_eq!(keys.heading(), Some(up_right));
-        assert_eq!(up_right.facing(), Facing::UpRight);
+        assert_eq!(up_right.step(), (1, -1));
         assert_eq!(up_right.next(SPAWN), Some(tile(22, 21)));
         assert_eq!(keys.due(0.0, f64::NEG_INFINITY), Some((up_right, 0.0)));
         // Each pair, in either order, and WASD too.
         let table = [
-            (["ArrowDown", "ArrowLeft"], Facing::DownLeft),
-            (["ArrowRight", "ArrowDown"], Facing::DownRight),
-            (["a", "w"], Facing::UpLeft),
-            (["KeyW", "KeyD"], Facing::UpRight),
+            (["ArrowDown", "ArrowLeft"], (-1, 1)),
+            (["ArrowRight", "ArrowDown"], (1, 1)),
+            (["a", "w"], (-1, -1)),
+            (["KeyW", "KeyD"], (1, -1)),
         ];
-        for (pair, facing) in table {
+        for (pair, step) in table {
             let mut keys = Keys::default();
             for key in pair {
                 keys.press(Dir::from_key(key).unwrap(), false, 0.0);
             }
-            assert_eq!(
-                keys.heading().map(Heading::facing),
-                Some(facing),
-                "{pair:?}"
-            );
+            assert_eq!(keys.heading().map(Heading::step), Some(step), "{pair:?}");
         }
         // Releasing one key of a diagonal keeps walking the other way.
         keys.release(Dir::Up);
@@ -732,7 +726,7 @@ mod tests {
         let down_right = Heading::new(1, 1).unwrap();
         assert_eq!(
             plan_step(map, tile(21, 23), down_right),
-            KeyStep::Face(Facing::DownRight)
+            KeyStep::Face(down_right)
         );
     }
 

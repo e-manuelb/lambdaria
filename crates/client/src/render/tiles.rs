@@ -16,9 +16,8 @@ use super::paint::Paint;
 use super::palette::{FloorColors, Palette};
 use super::solid::{Pen, bx};
 
-/// The size of a tile in the old top-down grid. The layer of life, the
-/// click markers and the "A · Compact" characters still use it until
-/// Tasks 8 and 10 redraw them.
+/// The size of a tile in the old top-down grid. The layer of life and the
+/// click markers still use it until Task 10 redraws them.
 pub const TILE_PX: i32 = 32;
 
 /// How deep the slab the map stands on is, outdoors and in a room.

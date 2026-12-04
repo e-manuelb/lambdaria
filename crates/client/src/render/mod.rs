@@ -7,7 +7,9 @@
 //! - `tiles`: the floors on 64 × 32 diamonds.
 //! - `props`: every object of the plaza and the study room.
 //! - `minimap`: the map in the corner, in flat colours.
-//! - `sprite`: the "A · Compact" characters, drawn by code.
+//! - `sprite`: the isometric characters, drawn by code.
+//! - `names`: where the players' name pills go, so none covers another
+//!   or a head.
 //! - `depth`: footprints, the `Drawable` trait, culling and the back-to-front
 //!   order.
 //! - `camera`: which part of the world is on screen, on whole pixels.
@@ -30,6 +32,7 @@ pub mod iso;
 pub mod life;
 pub mod marker;
 pub mod minimap;
+pub mod names;
 pub mod paint;
 pub mod palette;
 pub mod props;
