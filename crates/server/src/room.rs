@@ -6,25 +6,28 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::Duration;
 
-use lambdaria_shared::map::{Map, spawn_of};
+use lambdaria_shared::map::{Link, Map, spawn_of};
 use lambdaria_shared::path::{find_path, is_valid_step, steps_walked, tile_after};
 use lambdaria_shared::protocol::{
-    MAX_PATH, PlayerId, PlayerView, RoomName, STEP_EARLY_SLACK_MS, ServerMsg, TILES_PER_SEC,
-    TilePos,
+    Gesture, Look, MAX_PATH, PlayerId, PlayerView, RoomKind, RoomName, STEP_EARLY_SLACK_MS,
+    ServerMsg, TILES_PER_SEC, TilePos,
 };
-use tokio::sync::mpsc;
 use tokio::sync::mpsc::error::TrySendError;
+use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 
-use crate::guest;
-
 /// What a connection asks the room to do.
+// Book ch. 6 (enums): one variant per request, each carrying exactly the
+// data that request needs; `Room::handle_at` must match every one.
 #[derive(Debug)]
 pub enum Command {
-    /// A guest arrives. The room answers through `outbox`, starting with
-    /// `Welcome`.
+    /// A guest arrives, at the free tile nearest `at` (the room's spawn when
+    /// `None`). The room answers through `outbox`, starting with `Welcome`.
     Join {
         id: PlayerId,
+        name: String,
+        look: Look,
+        at: Option<TilePos>,
         outbox: mpsc::Sender<ServerMsg>,
     },
     /// The guest's connection closed.
@@ -40,6 +43,38 @@ pub enum Command {
         to: TilePos,
         seq: u32,
     },
+    /// Go through the door on the tile the room has the guest on. On a
+    /// linked door the room lets the guest go and hands them back through
+    /// `reply` as an [`Exit`]; otherwise it sends `Corrected` and replies
+    /// `None`.
+    UseDoor {
+        id: PlayerId,
+        // Book ch. 16 (channels): a oneshot channel carries exactly one
+        // answer back to the one connection waiting for it.
+        reply: oneshot::Sender<Option<Exit>>,
+    },
+    Sit {
+        id: PlayerId,
+        at: TilePos,
+    },
+    Gesture {
+        id: PlayerId,
+        gesture: Gesture,
+    },
+}
+
+/// A guest who went through a door: who they are, their outbox, and where
+/// the door leads. The connection takes it to the directory, which puts the
+/// guest in the next room (`Rooms::go_through`).
+// Book ch. 4 (ownership): the outbox's sender moves out of the room inside
+// this struct, so the guest's connection keeps the same queue, and the old
+// room can no longer send to it.
+#[derive(Debug)]
+pub struct Exit {
+    pub name: String,
+    pub look: Look,
+    pub outbox: mpsc::Sender<ServerMsg>,
+    pub to: Link,
 }
 
 /// Starts a room task and returns its inbox. The task ends when every
@@ -91,6 +126,16 @@ impl Member {
     /// to that walk's first tile, so nothing may leave from there sooner.
     fn earliest_start(&self, now: Instant) -> Instant {
         self.walk.as_ref().map_or(now, |walk| walk.start.max(now))
+    }
+
+    /// Whether the member has finished their walk at `now` and stands on
+    /// `view.pos`, give or take `STEP_EARLY_SLACK`, as for a key step: the
+    /// client sends a door or a seat request when its own animation
+    /// arrives, a little ahead of the server's clock.
+    fn arrived(&self, now: Instant) -> bool {
+        self.walk
+            .as_ref()
+            .is_none_or(|walk| now + STEP_EARLY_SLACK >= walk.arrival())
     }
 
     /// Where and when a key step arriving at `now` starts, or `None` when
@@ -201,20 +246,37 @@ impl Room {
     /// the time.
     pub fn handle_at(&mut self, command: Command, now: Instant) {
         match command {
-            Command::Join { id, outbox } => self.join(id, outbox),
+            Command::Join {
+                id,
+                name,
+                look,
+                at,
+                outbox,
+            } => {
+                let view = PlayerView {
+                    id,
+                    name,
+                    look,
+                    pos: self.free_tile(at),
+                    seat: None,
+                };
+                self.join(view, outbox);
+            }
             Command::Leave { id } => self.leave(id),
             Command::MoveTo { id, to } => self.move_to(id, to, now),
             Command::Step { id, to, seq } => self.step(id, to, seq, now),
+            Command::UseDoor { id, reply } => self.use_door(id, reply, now),
+            Command::Sit { id, at } => self.sit(id, at, now),
+            Command::Gesture { id, gesture } => {
+                if self.members.contains_key(&id) {
+                    self.broadcast(ServerMsg::Gesture { id, gesture });
+                }
+            }
         }
     }
 
-    fn join(&mut self, id: PlayerId, outbox: mpsc::Sender<ServerMsg>) {
-        let view = PlayerView {
-            id,
-            name: guest::name(),
-            look: guest::look(),
-            pos: self.free_tile(),
-        };
+    fn join(&mut self, view: PlayerView, outbox: mpsc::Sender<ServerMsg>) {
+        let id = view.id;
         self.broadcast(ServerMsg::Joined {
             player: view.clone(),
         });
@@ -250,20 +312,20 @@ impl Room {
     /// step back by up to just under one tile from where the walker is
     /// drawn (ADR 011).
     fn move_to(&mut self, id: PlayerId, to: TilePos, now: Instant) {
-        let Some(member) = self.members.get_mut(&id) else {
+        let Some(member) = self.members.get(&id) else {
             return;
         };
         let from = member.tile(now);
         if to == from || to == member.view.pos {
             // Already there, or already heading there: a no-op, with no
-            // empty Walk and no Corrected.
+            // empty Walk and no Corrected. A seated player stands up.
+            self.stand_up(id);
             return;
         }
         match find_path(self.map, from, to, MAX_PATH) {
             Some(path) => {
-                member.view.pos = to;
                 let start = member.earliest_start(now);
-                self.start_walk(id, from, path, start);
+                self.start_walk(id, from, to, path, start);
             }
             None => {
                 // Refused: the walk in progress, if any, goes on, so the
@@ -287,8 +349,7 @@ impl Room {
         if let Some((from, start)) = member.step_start(now)
             && is_valid_step(self.map, from, to)
         {
-            member.view.pos = to;
-            self.start_walk(id, from, vec![to], start);
+            self.start_walk(id, from, to, vec![to], start);
         } else {
             // Too early or not one legal tile: refused, and the walk in
             // progress, if any, goes on.
@@ -297,28 +358,130 @@ impl Room {
         }
     }
 
-    /// Remembers the accepted walk, starting at `start`, and tells the
-    /// whole room.
-    fn start_walk(&mut self, id: PlayerId, from: TilePos, path: Vec<TilePos>, start: Instant) {
-        if let Some(member) = self.members.get_mut(&id) {
-            // Book ch. 4 (ownership): the room keeps one copy of the path
-            // and the message takes the other; at most `MAX_PATH` tiles.
-            member.walk = Some(Walk {
-                from,
-                path: path.clone(),
-                start,
-            });
-        }
+    /// Remembers the accepted walk to `to`, starting at `start`, and tells
+    /// the whole room. Any move stands a seated player up first, so the
+    /// room hears `Stood` before the `Walk`.
+    fn start_walk(
+        &mut self,
+        id: PlayerId,
+        from: TilePos,
+        to: TilePos,
+        path: Vec<TilePos>,
+        start: Instant,
+    ) {
+        self.stand_up(id);
+        // Telling the room about `Stood` may have dropped this very member
+        // as too slow; then there is nobody left to walk.
+        let Some(member) = self.members.get_mut(&id) else {
+            return;
+        };
+        member.view.pos = to;
+        // Book ch. 4 (ownership): the room keeps one copy of the path and
+        // the message takes the other; at most `MAX_PATH` tiles.
+        member.walk = Some(Walk {
+            from,
+            path: path.clone(),
+            start,
+        });
         self.broadcast(ServerMsg::Walk { id, path });
     }
 
-    /// Spawn if nobody stands there, or else the nearest walkable tile with
-    /// nobody on it, searching outward step by step.
-    fn free_tile(&self) -> TilePos {
+    /// Stands a seated member up, back on their `view.pos`, and tells the
+    /// room. Nothing happens for a member standing already.
+    fn stand_up(&mut self, id: PlayerId) {
+        // Book ch. 6 (`Option::take`): takes the seat out and leaves `None`
+        // in its place, in one step.
+        let stood = self
+            .members
+            .get_mut(&id)
+            .and_then(|member| member.view.seat.take());
+        if stood.is_some() {
+            self.broadcast(ServerMsg::Stood { id });
+        }
+    }
+
+    /// A door: only from a door tile with a link, after the walk there is
+    /// over (ADR 020). The member leaves this room (the others get `Left`)
+    /// and goes back to their connection through `reply`, which takes them
+    /// to the linked room. Anything else is refused with `Corrected`, and
+    /// the member stays.
+    fn use_door(&mut self, id: PlayerId, reply: oneshot::Sender<Option<Exit>>, now: Instant) {
+        let Some(member) = self.members.get(&id) else {
+            // Unknown here (dropped as too slow): dropping `reply` tells
+            // the connection nothing happened.
+            return;
+        };
+        // `self.map` is `&'static`, so the link borrowed from it does not
+        // keep `self` borrowed.
+        let map = self.map;
+        let link = map
+            .door_at(member.view.pos)
+            .filter(|_| member.arrived(now))
+            .and_then(|door| door.link.as_ref())
+            .filter(|link| RoomKind::of_map(&link.map).is_some());
+        let Some(link) = link else {
+            let (pos, seq) = (member.view.pos, member.last_seq);
+            self.send_to(id, ServerMsg::Corrected { pos, seq });
+            let _ = reply.send(None);
+            return;
+        };
+        let Some(member) = self.members.remove(&id) else {
+            return;
+        };
+        self.broadcast(ServerMsg::Left { id });
+        let exit = Exit {
+            name: member.view.name,
+            look: member.view.look,
+            outbox: member.outbox,
+            to: link.clone(),
+        };
+        // Fails only if the connection is gone; the exit, with the outbox,
+        // is dropped with the error, and so is the guest.
+        let _ = reply.send(Some(exit));
+    }
+
+    /// A seat: only a free seat tile next to the tile the member stands on
+    /// (diagonals count) or under it, once their walk is over. The room
+    /// sees the seat and its facing in `Sat`; anything else is refused with
+    /// `Corrected`.
+    fn sit(&mut self, id: PlayerId, at: TilePos, now: Instant) {
+        let Some(member) = self.members.get(&id) else {
+            return;
+        };
+        let stand = member.view.pos;
+        if member.view.seat.is_some_and(|seat| seat.at == at) {
+            // Already sitting there: a no-op.
+            return;
+        }
+        let taken = self
+            .members
+            .values()
+            .any(|m| m.view.seat.is_some_and(|seat| seat.at == at));
+        let near = stand.x.abs_diff(at.x) <= 1 && stand.y.abs_diff(at.y) <= 1;
+        // Book ch. 6 (`if let` chains): every condition must hold, and the
+        // seat found on the way is bound for the body.
+        if let Some(seat) = self.map.seat_at(at)
+            && near
+            && !taken
+            && member.arrived(now)
+        {
+            if let Some(member) = self.members.get_mut(&id) {
+                member.view.seat = Some(seat);
+            }
+            self.broadcast(ServerMsg::Sat { id, seat });
+        } else {
+            let seq = member.last_seq;
+            self.send_to(id, ServerMsg::Corrected { pos: stand, seq });
+        }
+    }
+
+    /// `near` if nobody stands there, or else the nearest walkable tile
+    /// with nobody on it, searching outward step by step. Without `near`,
+    /// the map's spawn (`spawn_of` never panics, even on an interior,
+    /// whose guests always come with the tile their door leads to).
+    fn free_tile(&self, near: Option<TilePos>) -> TilePos {
         let taken: HashSet<TilePos> = self.members.values().map(|m| m.view.pos).collect();
-        // Rooms are only made for top-level maps (the plaza), and those
-        // always have a spawn (ADR 019).
-        let spawn = spawn_of(self.map);
+        let spawn = near.unwrap_or_else(|| spawn_of(self.map));
         let mut seen = HashSet::from([spawn]);
         let mut queue = VecDeque::from([spawn]);
         while let Some(p) = queue.pop_front() {
@@ -438,6 +601,9 @@ mod tests {
         let (outbox, rx) = mpsc::channel(capacity);
         room.handle(Command::Join {
             id: PlayerId(id),
+            name: crate::guest::name(),
+            look: crate::guest::look(),
+            at: None,
             outbox,
         });
         rx
@@ -1006,7 +1172,74 @@ mod tests {
             to,
             seq: 1,
         });
+        room.handle(Command::Sit { id: ghost, at: to });
+        room.handle(Command::Gesture {
+            id: ghost,
+            gesture: Gesture::Wave,
+        });
+        let (reply, mut answer) = oneshot::channel();
+        room.handle(Command::UseDoor { id: ghost, reply });
+        assert!(answer.try_recv().is_err(), "no exit for a ghost");
         room.handle(Command::Leave { id: ghost });
         assert!(drain(&mut rx).is_empty());
+    }
+
+    /// On a map without a spawn (board row 69), a guest with no tile to
+    /// go to still gets one, and nothing panics.
+    #[test]
+    fn a_room_on_a_map_without_spawn_never_panics() {
+        let name = RoomName {
+            key: RoomKind::StudyRoom,
+            n: 1,
+        };
+        let map = lambdaria_shared::map::maps()
+            .get(lambdaria_shared::map::STUDY_ROOM)
+            .expect("the study room");
+        let mut room = Room::new(name, map);
+        let mut rx = join(&mut room, 1, 64);
+        let Some(ServerMsg::Welcome { players, .. }) = drain(&mut rx).pop() else {
+            panic!("no welcome");
+        };
+        assert!(map.is_walkable(players[0].pos));
+    }
+
+    /// A door hands the member back with their name, look and outbox; the
+    /// others hear `Left`.
+    #[test]
+    fn a_door_hands_the_member_back() {
+        let name = RoomName {
+            key: RoomKind::StudyRoom,
+            n: 1,
+        };
+        let map = lambdaria_shared::map::maps()
+            .get(lambdaria_shared::map::STUDY_ROOM)
+            .expect("the study room");
+        let mut room = Room::new(name, map);
+        let door = TilePos { x: 0, y: 6 };
+        let (outbox, mut rx) = mpsc::channel(64);
+        room.handle(Command::Join {
+            id: PlayerId(1),
+            name: "Kiwi 12".to_string(),
+            look: crate::guest::look(),
+            at: Some(door),
+            outbox,
+        });
+        let mut other = join(&mut room, 2, 64);
+        drain(&mut rx);
+        drain(&mut other);
+
+        let (reply, mut answer) = oneshot::channel();
+        room.handle(Command::UseDoor {
+            id: PlayerId(1),
+            reply,
+        });
+        let exit = answer.try_recv().unwrap().expect("through the door");
+        assert_eq!(exit.name, "Kiwi 12");
+        assert_eq!(exit.to.map, lambdaria_shared::map::PLAZA);
+        assert_eq!(drain(&mut other), [ServerMsg::Left { id: PlayerId(1) }]);
+        assert_eq!(room.len(), 1);
+        // The outbox is the same queue: what the next room sends arrives.
+        exit.outbox.try_send(ServerMsg::Pong { nonce: 1 }).unwrap();
+        assert_eq!(drain(&mut rx), [ServerMsg::Pong { nonce: 1 }]);
     }
 }

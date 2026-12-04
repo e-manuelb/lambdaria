@@ -1,17 +1,22 @@
 //! The plaza directory: which plaza instances exist and how full they are.
 //! A new guest goes to the first plaza with room, or opens the next one
 //! (spec 6.2: at most 50 per plaza).
+//!
+//! Each plaza has its own interiors (ADR 020): Plaza 2's study room is
+//! "Study room 2", a room task of its own, opened when the first guest goes
+//! in. The cap counts a plaza together with its interiors, so a guest who
+//! comes back out always fits.
 
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
-use lambdaria_shared::map::plaza;
+use lambdaria_shared::map::{maps, plaza};
 use lambdaria_shared::protocol::{PlayerId, RoomKind, RoomName, ServerMsg};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 
-use crate::Settings;
-use crate::room::{self, Command};
+use crate::room::{self, Command, Exit};
+use crate::{Settings, guest};
 
 /// Every plaza instance, shared by all connections.
 #[derive(Debug)]
@@ -29,19 +34,36 @@ pub struct Rooms {
 struct Plaza {
     n: u32,
     inbox: mpsc::UnboundedSender<Command>,
+    /// Guests in this plaza or in one of its interiors.
     members: usize,
     /// When the last member left, for dropping empty plazas above #1.
     empty_since: Option<Instant>,
+    /// The interiors opened so far, each its own room task. They are
+    /// dropped with the plaza.
+    interiors: Vec<Interior>,
 }
 
-/// A guest's place in a plaza. Dropping it leaves the plaza.
+#[derive(Debug)]
+struct Interior {
+    kind: RoomKind,
+    inbox: mpsc::UnboundedSender<Command>,
+}
+
+/// A guest's place in a plaza, or in one of its interiors. Dropping it
+/// leaves the room the guest is in.
 #[derive(Debug)]
 pub struct Membership {
     pub id: PlayerId,
     /// Messages from the room to this guest. It ends (`None`) when the room
-    /// drops the guest for being too slow.
+    /// drops the guest for being too slow. Going through a door keeps it:
+    /// the next room sends into the same queue.
     pub outbox: mpsc::Receiver<ServerMsg>,
     room_n: u32,
+    /// The plaza's inbox, which tells the directory whose cap the guest
+    /// counts in, wherever they are.
+    plaza: mpsc::UnboundedSender<Command>,
+    /// The inbox of the room the guest is in now: the plaza, or one of its
+    /// interiors.
     inbox: mpsc::UnboundedSender<Command>,
     rooms: Arc<Rooms>,
 }
@@ -95,6 +117,7 @@ impl Rooms {
                     inbox: room::spawn(name, plaza()),
                     members: 0,
                     empty_since: None,
+                    interiors: Vec::new(),
                 };
                 // Keep the list in number order, so guests fill Plaza 1
                 // first.
@@ -111,6 +134,9 @@ impl Rooms {
         // directory holds one, so this send can't fail.
         let _ = plaza_room.inbox.send(Command::Join {
             id,
+            name: guest::name(),
+            look: guest::look(),
+            at: None,
             outbox: outbox_tx,
         });
         tracing::info!(
@@ -122,9 +148,73 @@ impl Rooms {
             id,
             outbox,
             room_n: plaza_room.n,
+            plaza: plaza_room.inbox.clone(),
             inbox: plaza_room.inbox.clone(),
             rooms: Arc::clone(self),
         }
+    }
+
+    /// Puts a guest who went through a door into the room it leads to, in
+    /// the same plaza: the plaza itself, or its interior of that kind,
+    /// opened now if it is the first time. The guest already left the old
+    /// room, and still counts in the same plaza, so there is always room.
+    ///
+    /// Should the target be gone (a room task that panicked and was
+    /// forgotten), the exit is dropped with its outbox, so the connection
+    /// closes as for a slow guest and the browser reconnects to a plaza.
+    fn go_through(&self, member: &mut Membership, exit: Exit) {
+        let Exit {
+            name,
+            look,
+            outbox,
+            to,
+        } = exit;
+        // The room only lets a guest through a door to a map with a room
+        // kind, and the built-in maps are checked at load, so neither of
+        // these fails.
+        let (Some(kind), Some(map)) = (RoomKind::of_map(&to.map), maps().get(&to.map)) else {
+            return;
+        };
+        let mut plazas = self.plazas.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(plaza_room) = plazas
+            .iter_mut()
+            .find(|p| p.inbox.same_channel(&member.plaza))
+        else {
+            return;
+        };
+        let inbox = if kind == RoomKind::Plaza {
+            plaza_room.inbox.clone()
+        } else {
+            // An interior whose task ended (it can only panic) is opened
+            // again, like a plaza.
+            plaza_room.interiors.retain(|i| !i.inbox.is_closed());
+            match plaza_room.interiors.iter().find(|i| i.kind == kind) {
+                Some(interior) => interior.inbox.clone(),
+                None => {
+                    let name = RoomName {
+                        key: kind,
+                        n: plaza_room.n,
+                    };
+                    let inbox = room::spawn(name, map);
+                    plaza_room.interiors.push(Interior {
+                        kind,
+                        inbox: inbox.clone(),
+                    });
+                    tracing::info!(plaza = plaza_room.n, "opened an interior");
+                    inbox
+                }
+            }
+        };
+        // The room task lives while the directory holds its inbox.
+        let _ = inbox.send(Command::Join {
+            id: member.id,
+            name,
+            look,
+            at: Some(to.at),
+            outbox,
+        });
+        member.inbox = inbox;
+        tracing::info!(plaza = plaza_room.n, "guest went through a door");
     }
 
     /// Counts a guest out, and schedules an empty plaza above #1 to close.
@@ -173,20 +263,37 @@ impl Rooms {
 }
 
 impl Membership {
-    /// Passes a movement command for this guest to their room.
+    /// Passes a command for this guest to the room they are in.
     pub fn send(&self, command: Command) {
         // Fails only if the room task is gone, and then there is nobody to
         // tell.
         let _ = self.inbox.send(command);
     }
+
+    /// Asks the room to let this guest through the door they stand on, and
+    /// if it does, moves them into the room the door leads to. A refused
+    /// door changes nothing here: the room has sent `Corrected`.
+    // Book ch. 17 (async): the connection waits for the room's answer
+    // with `.await`, which frees its thread for other tasks meanwhile. The
+    // room answers at once, since it never waits on anyone.
+    pub async fn use_door(&mut self) {
+        let (reply, answer) = oneshot::channel();
+        self.send(Command::UseDoor { id: self.id, reply });
+        // `Err`: the room dropped the question (it no longer knows this
+        // guest, or its task ended); there is nothing to do.
+        if let Ok(Some(exit)) = answer.await {
+            let rooms = Arc::clone(&self.rooms);
+            rooms.go_through(self, exit);
+        }
+    }
 }
 
 // Book ch. 15 (Drop): this runs however the connection ends (a close, an
-// error, a panic), so a guest can never stay in a plaza after leaving.
+// error, a panic), so a guest can never stay in a room after leaving.
 impl Drop for Membership {
     fn drop(&mut self) {
         let _ = self.inbox.send(Command::Leave { id: self.id });
-        self.rooms.leave(self.room_n, &self.inbox);
+        self.rooms.leave(self.room_n, &self.plaza);
     }
 }
 

@@ -8,8 +8,12 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
+use lambdaria_shared::map::{maps, plaza};
+use lambdaria_shared::path::find_path;
 use lambdaria_shared::protocol::{
-    ClientMsg, DecodeError, Envelope, ErrorCode, MAX_FRAME_BYTES, ServerMsg, decode, encode,
+    ClientMsg, DecodeError, Envelope, ErrorCode, Facing, Gesture, MAX_FRAME_BYTES, MAX_PATH,
+    PROTOCOL_VERSION, PlayerId, PlayerView, RoomKind, RoomName, Seat, ServerMsg, TilePos, decode,
+    encode,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -252,4 +256,642 @@ async fn client_close_is_echoed() {
         Some(Ok(Message::Close(Some(frame)))) => assert_eq!(frame.code, CloseCode::Normal),
         other => panic!("expected the close frame echoed, got {other:?}"),
     }
+}
+
+// ---------------------------------------------------------------------
+// Interiors, doors, seats and gestures (M1.5 Task 5, ADR 020).
+//
+// Positions refer to `crates/shared/maps/plaza.map` and `study_room.map`:
+// the study room's door is on (10, 12) on the plaza, with (10, 13) in
+// front of it, and leads to (1, 6) in the room; the room's door is on
+// (0, 6) and leads back to (10, 13).
+// ---------------------------------------------------------------------
+
+/// The study room's door on the plaza.
+const STUDY_DOOR: TilePos = TilePos { x: 10, y: 12 };
+/// The plaza tile in front of it.
+const STUDY_FRONT: TilePos = TilePos { x: 10, y: 13 };
+/// Where the plaza door leads, inside the room.
+const ROOM_ENTRY: TilePos = TilePos { x: 1, y: 6 };
+/// The room's own door, back to the plaza.
+const ROOM_DOOR: TilePos = TilePos { x: 0, y: 6 };
+/// The plaza's spawn.
+const SPAWN: TilePos = TilePos { x: 21, y: 22 };
+/// Water on the plaza, where no walk can end.
+const WATER: TilePos = TilePos { x: 5, y: 35 };
+
+fn pos(x: u16, y: u16) -> TilePos {
+    TilePos { x, y }
+}
+
+/// One walking step at 4 tiles a second.
+const STEP: Duration = Duration::from_millis(250);
+
+/// Keeps Tokio's paused clock from moving on its own, so only
+/// `tokio::time::advance` moves it (the same helper as in `plaza.rs`,
+/// where it is explained). It gives up after 10 real seconds.
+fn hold_the_clock() -> std::sync::mpsc::Sender<()> {
+    let (release, held) = std::sync::mpsc::channel::<()>();
+    tokio::task::spawn_blocking(move || {
+        let _ = held.recv_timeout(Duration::from_secs(10));
+    });
+    release
+}
+
+/// One connected guest, as the last `Welcome` it got describes it.
+struct Guest {
+    client: Client,
+    id: PlayerId,
+    pos: TilePos,
+    room: RoomName,
+    players: Vec<PlayerView>,
+}
+
+/// The next message for a current client, skipping frames for older
+/// clients (the M0 reload notice). Fails after 2 s.
+async fn next_msg(client: &mut Client) -> ServerMsg {
+    loop {
+        match next_frame(client).await {
+            Some(Ok(Message::Text(text))) => match decode::<ServerMsg>(&text) {
+                Ok(msg) => return msg,
+                Err(DecodeError::Version { got }) if got < PROTOCOL_VERSION => continue,
+                Err(e) => panic!("bad frame {text}: {e}"),
+            },
+            other => panic!("expected a text frame, got {other:?}"),
+        }
+    }
+}
+
+/// Reads messages until `Welcome`, skipping the rest, and takes in what
+/// it says.
+async fn read_welcome(guest: &mut Guest) {
+    loop {
+        if let ServerMsg::Welcome { you, room, players } = next_msg(&mut guest.client).await {
+            assert_eq!(you, guest.id);
+            guest.pos = players.iter().find(|p| p.id == you).expect("listed").pos;
+            guest.room = room;
+            guest.players = players;
+            return;
+        }
+    }
+}
+
+/// Connects and reads up to the plaza's `Welcome`.
+async fn join(addr: SocketAddr) -> Guest {
+    let mut client = connect(addr).await;
+    assert!(matches!(
+        next_msg(&mut client).await,
+        ServerMsg::Hello { .. }
+    ));
+    match next_msg(&mut client).await {
+        ServerMsg::Welcome { you, room, players } => {
+            let pos = players.iter().find(|p| p.id == you).expect("listed").pos;
+            Guest {
+                client,
+                id: you,
+                pos,
+                room,
+                players,
+            }
+        }
+        other => panic!("expected Welcome, got {other:?}"),
+    }
+}
+
+async fn send_msg(guest: &mut Guest, msg: ClientMsg) {
+    send(&mut guest.client, encode(&msg)).await;
+}
+
+/// The next message about `id` (a `Walk`, `Sat`, `Stood`, `Gesture`,
+/// `Joined` or `Left`), skipping messages about others.
+async fn next_about(client: &mut Client, id: PlayerId) -> ServerMsg {
+    loop {
+        let msg = next_msg(client).await;
+        let about = match &msg {
+            ServerMsg::Walk { id: who, .. }
+            | ServerMsg::Sat { id: who, .. }
+            | ServerMsg::Stood { id: who }
+            | ServerMsg::Gesture { id: who, .. }
+            | ServerMsg::Left { id: who } => *who,
+            ServerMsg::Joined { player } => player.id,
+            _ => id,
+        };
+        if about == id {
+            return msg;
+        }
+    }
+}
+
+/// Walks to `to` and lets the paused clock run until the walk is over.
+async fn walk_to(guest: &mut Guest, to: TilePos) -> Vec<TilePos> {
+    send_msg(guest, ClientMsg::MoveTo { to }).await;
+    let id = guest.id;
+    loop {
+        match next_about(&mut guest.client, id).await {
+            // Earlier news about this guest (a seat, a gesture), and the
+            // `Stood` of a seated guest, come before the walk.
+            ServerMsg::Sat { .. } | ServerMsg::Stood { .. } | ServerMsg::Gesture { .. } => {
+                continue;
+            }
+            ServerMsg::Walk { path, .. } => {
+                assert_eq!(path.last(), Some(&to));
+                tokio::time::advance(STEP * path.len() as u32).await;
+                guest.pos = to;
+                return path;
+            }
+            other => panic!("expected Walk, got {other:?}"),
+        }
+    }
+}
+
+/// From the plaza, walks onto the study room's door and goes in.
+async fn enter_study(guest: &mut Guest) {
+    walk_to(guest, STUDY_DOOR).await;
+    send_msg(guest, ClientMsg::UseDoor).await;
+    read_welcome(guest).await;
+    assert_eq!(guest.room.key, RoomKind::StudyRoom);
+}
+
+/// Checks that the room has nothing waiting for this guest: a refused
+/// move goes through the same room and outbox, so its `Corrected` must
+/// come next. `far` is a tile no walk can reach in the guest's room.
+async fn assert_nothing_pending(guest: &mut Guest, far: TilePos) {
+    send_msg(guest, ClientMsg::MoveTo { to: far }).await;
+    let next = next_msg(&mut guest.client).await;
+    assert!(
+        matches!(next, ServerMsg::Corrected { .. }),
+        "pending: {next:?}"
+    );
+}
+
+/// Off every map: a refused move in any room.
+const OFF_MAP: TilePos = TilePos { x: 500, y: 500 };
+
+#[test]
+fn the_door_tiles_match_the_maps() {
+    let door = plaza().door_at(STUDY_DOOR).expect("the plaza door");
+    assert_eq!(door.front, STUDY_FRONT);
+    assert_eq!(door.link.as_ref().map(|l| l.at), Some(ROOM_ENTRY));
+    let room = maps().get("study_room").expect("the study room");
+    let back = room.door_at(ROOM_DOOR).expect("the room door");
+    assert_eq!(back.link.as_ref().map(|l| l.at), Some(STUDY_FRONT));
+    let walk = find_path(plaza(), SPAWN, STUDY_DOOR, MAX_PATH).expect("reachable");
+    assert!(walk.len() <= MAX_PATH);
+}
+
+#[tokio::test(start_paused = true)]
+async fn door_from_door_tile_moves_room() {
+    let clock = hold_the_clock();
+    let addr = spawn_server().await;
+    let mut a = join(addr).await;
+    assert_eq!(a.room.key, RoomKind::Plaza);
+
+    enter_study(&mut a).await;
+    assert_eq!(a.room.n, 1, "the study room of plaza 1");
+    assert_eq!(a.pos, ROOM_ENTRY, "on the tile the door leads to");
+    assert_eq!(a.players.len(), 1, "a fresh snapshot of the room");
+    assert_eq!(a.players[0].id, a.id);
+
+    // Moves now go to the room: walk to the room's own door.
+    walk_to(&mut a, ROOM_DOOR).await;
+    drop(clock);
+}
+
+#[tokio::test(start_paused = true)]
+async fn door_from_other_tile_rejected() {
+    let clock = hold_the_clock();
+    let addr = spawn_server().await;
+    let mut a = join(addr).await;
+    let mut b = join(addr).await;
+    next_msg(&mut a.client).await; // Joined (b)
+
+    // From spawn, far from any door.
+    send_msg(&mut a, ClientMsg::UseDoor).await;
+    assert_eq!(
+        next_msg(&mut a.client).await,
+        ServerMsg::Corrected { pos: SPAWN, seq: 0 }
+    );
+
+    // Mid-walk to the door, before getting there: refused, with the walk's
+    // end as the position, and the walk goes on.
+    send_msg(&mut a, ClientMsg::MoveTo { to: STUDY_DOOR }).await;
+    let ServerMsg::Walk { path, .. } = next_msg(&mut a.client).await else {
+        panic!("expected Walk");
+    };
+    tokio::time::advance(STEP * (path.len() as u32 - 1)).await;
+    send_msg(&mut a, ClientMsg::UseDoor).await;
+    assert_eq!(
+        next_msg(&mut a.client).await,
+        ServerMsg::Corrected {
+            pos: STUDY_DOOR,
+            seq: 0
+        }
+    );
+
+    // In front of the door is not the door either.
+    tokio::time::advance(STEP).await;
+    walk_to(&mut a, STUDY_FRONT).await;
+    send_msg(&mut a, ClientMsg::UseDoor).await;
+    assert_eq!(
+        next_msg(&mut a.client).await,
+        ServerMsg::Corrected {
+            pos: STUDY_FRONT,
+            seq: 0
+        }
+    );
+
+    // A closed door (the café's, no link) is refused too.
+    walk_to(&mut a, pos(29, 13)).await;
+    send_msg(&mut a, ClientMsg::UseDoor).await;
+    assert_eq!(
+        next_msg(&mut a.client).await,
+        ServerMsg::Corrected {
+            pos: pos(29, 13),
+            seq: 0
+        }
+    );
+
+    // `a` is still in the plaza: `b` saw its walks, never a `Left`.
+    loop {
+        match next_msg(&mut b.client).await {
+            ServerMsg::Walk { id, path } if id == a.id && path.last() == Some(&pos(29, 13)) => {
+                break;
+            }
+            ServerMsg::Walk { id, .. } if id == a.id => {}
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+    assert_nothing_pending(&mut b, WATER).await;
+    assert_nothing_pending(&mut a, WATER).await;
+    drop(clock);
+}
+
+#[tokio::test(start_paused = true)]
+async fn others_see_left_and_joined_on_door() {
+    let clock = hold_the_clock();
+    let addr = spawn_server().await;
+    let mut c = join(addr).await;
+    enter_study(&mut c).await;
+
+    let mut a = join(addr).await;
+    let mut b = join(addr).await;
+    next_msg(&mut a.client).await; // Joined (b)
+    enter_study(&mut a).await;
+
+    // `b` saw `a` walk to the door, then leave; `next_msg` fails after
+    // 2 s, the limit of the Review Focus.
+    assert!(matches!(
+        next_about(&mut b.client, a.id).await,
+        ServerMsg::Walk { .. }
+    ));
+    assert_eq!(
+        next_about(&mut b.client, a.id).await,
+        ServerMsg::Left { id: a.id }
+    );
+    match next_about(&mut c.client, a.id).await {
+        ServerMsg::Joined { player } => {
+            assert_eq!(player.pos, a.pos);
+            assert_eq!(player.seat, None);
+        }
+        other => panic!("expected Joined, got {other:?}"),
+    }
+    let ids: Vec<PlayerId> = a.players.iter().map(|p| p.id).collect();
+    assert!(ids.contains(&c.id) && ids.contains(&a.id) && ids.len() == 2);
+
+    // From now on the plaza and the room only see their own members.
+    walk_to(&mut a, pos(2, 6)).await;
+    assert!(matches!(
+        next_about(&mut c.client, a.id).await,
+        ServerMsg::Walk { .. }
+    ));
+    assert_nothing_pending(&mut b, WATER).await;
+    drop(clock);
+}
+
+#[tokio::test(start_paused = true)]
+async fn leaving_interior_lands_in_front_of_door() {
+    let clock = hold_the_clock();
+    let addr = spawn_server().await;
+    let mut a = join(addr).await;
+    let mut b = join(addr).await;
+    next_msg(&mut a.client).await; // Joined (b)
+    enter_study(&mut a).await;
+    assert!(matches!(
+        next_about(&mut b.client, a.id).await,
+        ServerMsg::Walk { .. }
+    ));
+    assert_eq!(
+        next_about(&mut b.client, a.id).await,
+        ServerMsg::Left { id: a.id }
+    );
+
+    walk_to(&mut a, ROOM_DOOR).await;
+    send_msg(&mut a, ClientMsg::UseDoor).await;
+    read_welcome(&mut a).await;
+    assert_eq!(a.room.key, RoomKind::Plaza);
+    assert_eq!(a.room.n, 1, "back in the same plaza");
+    assert_eq!(a.pos, STUDY_FRONT, "on the tile in front of the door");
+
+    match next_about(&mut b.client, a.id).await {
+        ServerMsg::Joined { player } => assert_eq!(player.pos, STUDY_FRONT),
+        other => panic!("expected Joined, got {other:?}"),
+    }
+    drop(clock);
+}
+
+#[tokio::test(start_paused = true)]
+async fn sit_only_on_free_seat() {
+    let clock = hold_the_clock();
+    let addr = spawn_server().await;
+    let mut a = join(addr).await;
+    let mut b = join(addr).await;
+    next_msg(&mut a.client).await; // Joined (b)
+    enter_study(&mut a).await;
+    enter_study(&mut b).await;
+    next_about(&mut a.client, b.id).await; // Joined (b)
+
+    // The chair on (3, 6) faces north-east; `a` stands on (1, 6), two
+    // tiles away: too far.
+    let chair = pos(3, 6);
+    let seat = Seat {
+        at: chair,
+        facing: Facing::Ne,
+    };
+    for at in [chair, pos(3, 1), pos(2, 6), pos(1, 6), OFF_MAP] {
+        send_msg(&mut a, ClientMsg::Sit { at }).await;
+        assert_eq!(
+            next_msg(&mut a.client).await,
+            ServerMsg::Corrected { pos: a.pos, seq: 0 },
+            "{at:?}"
+        );
+    }
+
+    // Next to it, `a` sits, and both see it.
+    walk_to(&mut a, pos(2, 6)).await;
+    send_msg(&mut a, ClientMsg::Sit { at: chair }).await;
+    let sat = ServerMsg::Sat { id: a.id, seat };
+    assert_eq!(next_about(&mut a.client, a.id).await, sat);
+    assert!(matches!(
+        next_about(&mut b.client, a.id).await,
+        ServerMsg::Walk { .. }
+    ));
+    assert_eq!(next_about(&mut b.client, a.id).await, sat);
+
+    // The seat is taken: `b`, next to it too, is refused.
+    walk_to(&mut b, pos(2, 7)).await;
+    send_msg(&mut b, ClientMsg::Sit { at: chair }).await;
+    assert_eq!(
+        next_msg(&mut b.client).await,
+        ServerMsg::Corrected {
+            pos: pos(2, 7),
+            seq: 0
+        }
+    );
+
+    // A newcomer's snapshot shows `a` seated.
+    let mut c = join(addr).await;
+    enter_study(&mut c).await;
+    let seen = c.players.iter().find(|p| p.id == a.id).expect("a is there");
+    assert_eq!(seen.seat, Some(seat));
+    assert_eq!(seen.pos, pos(2, 6), "a stands up where it sat down from");
+
+    // Once `a` stands up, the seat is free for `b`.
+    walk_to(&mut a, pos(1, 7)).await;
+    send_msg(&mut b, ClientMsg::Sit { at: chair }).await;
+    assert_eq!(
+        next_about(&mut b.client, b.id).await,
+        ServerMsg::Sat { id: b.id, seat }
+    );
+    drop(clock);
+}
+
+#[tokio::test(start_paused = true)]
+async fn move_stands_up() {
+    let clock = hold_the_clock();
+    let addr = spawn_server().await;
+    let mut a = join(addr).await;
+    let mut b = join(addr).await;
+    next_msg(&mut a.client).await; // Joined (b)
+
+    // A bench on the plaza: (22, 23), next to spawn.
+    let bench = pos(22, 23);
+    let seat = plaza().seat_at(bench).expect("the bench is a seat");
+    send_msg(&mut a, ClientMsg::Sit { at: bench }).await;
+    assert_eq!(
+        next_about(&mut b.client, a.id).await,
+        ServerMsg::Sat { id: a.id, seat }
+    );
+
+    // A click stands `a` up, then walks: `Stood` comes before the `Walk`.
+    walk_to(&mut a, pos(21, 20)).await;
+    assert_eq!(
+        next_about(&mut b.client, a.id).await,
+        ServerMsg::Stood { id: a.id }
+    );
+    assert!(matches!(
+        next_about(&mut b.client, a.id).await,
+        ServerMsg::Walk { .. }
+    ));
+
+    // A key step stands up too.
+    walk_to(&mut a, SPAWN).await;
+    next_about(&mut b.client, a.id).await; // Walk
+    send_msg(&mut a, ClientMsg::Sit { at: bench }).await;
+    next_about(&mut b.client, a.id).await; // Sat
+    send_msg(
+        &mut a,
+        ClientMsg::Step {
+            to: pos(20, 22),
+            seq: 1,
+        },
+    )
+    .await;
+    assert_eq!(
+        next_about(&mut b.client, a.id).await,
+        ServerMsg::Stood { id: a.id }
+    );
+    let walk = ServerMsg::Walk {
+        id: a.id,
+        path: vec![pos(20, 22)],
+    };
+    assert_eq!(next_about(&mut b.client, a.id).await, walk);
+    // `a` gets the same, after its own `Sat` and `Stood`.
+    while next_about(&mut a.client, a.id).await != walk {}
+    tokio::time::advance(STEP).await;
+
+    // A click on the tile `a` stands on, while seated, stands up without a
+    // walk.
+    walk_to(&mut a, SPAWN).await;
+    next_about(&mut b.client, a.id).await; // Walk
+    send_msg(&mut a, ClientMsg::Sit { at: bench }).await;
+    next_about(&mut b.client, a.id).await; // Sat
+    send_msg(&mut a, ClientMsg::MoveTo { to: SPAWN }).await;
+    assert_eq!(
+        next_about(&mut b.client, a.id).await,
+        ServerMsg::Stood { id: a.id }
+    );
+    assert_nothing_pending(&mut b, WATER).await;
+
+    // A refused move leaves `a` seated: no `Stood`.
+    send_msg(&mut a, ClientMsg::Sit { at: bench }).await;
+    next_about(&mut b.client, a.id).await; // Sat
+    send_msg(&mut a, ClientMsg::MoveTo { to: WATER }).await;
+    loop {
+        match next_msg(&mut a.client).await {
+            ServerMsg::Corrected { pos, .. } => {
+                assert_eq!(pos, SPAWN);
+                break;
+            }
+            ServerMsg::Sat { .. } | ServerMsg::Stood { .. } => {}
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+    assert_nothing_pending(&mut b, WATER).await;
+    drop(clock);
+}
+
+#[tokio::test]
+async fn gesture_rate_limited() {
+    let addr = spawn_server().await;
+    let mut a = join(addr).await;
+    let mut b = join(addr).await;
+    next_msg(&mut a.client).await; // Joined (b)
+
+    // One wave reaches everyone in the room, the sender too.
+    let wave = ClientMsg::Gesture {
+        gesture: Gesture::Wave,
+    };
+    send_msg(&mut a, wave.clone()).await;
+    let waved = ServerMsg::Gesture {
+        id: a.id,
+        gesture: Gesture::Wave,
+    };
+    assert_eq!(next_msg(&mut a.client).await, waved);
+    assert_eq!(next_msg(&mut b.client).await, waved);
+
+    // A burst of 20 dances: only what the gesture limit allows gets
+    // through. A key step after them still passes (moves have their own
+    // limit), and marks the end of the burst for `b`.
+    for _ in 0..20 {
+        send_msg(
+            &mut a,
+            ClientMsg::Gesture {
+                gesture: Gesture::Dance,
+            },
+        )
+        .await;
+    }
+    let to = pos(SPAWN.x - 1, SPAWN.y);
+    send_msg(&mut a, ClientMsg::Step { to, seq: 1 }).await;
+    let mut dances = 0;
+    loop {
+        match next_msg(&mut b.client).await {
+            ServerMsg::Gesture { id, .. } if id == a.id => dances += 1,
+            ServerMsg::Walk { id, .. } if id == a.id => break,
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+    // The bucket holds 2 a second and the first wave took one; allow one
+    // more for what refills while the burst is sent.
+    assert!((1..=2).contains(&dances), "{dances} dances got through");
+}
+
+#[tokio::test(start_paused = true)]
+async fn reconnect_lands_in_plaza() {
+    let clock = hold_the_clock();
+    let addr = spawn_server().await;
+    let mut c = join(addr).await;
+    enter_study(&mut c).await;
+    let mut a = join(addr).await;
+    enter_study(&mut a).await;
+    next_about(&mut c.client, a.id).await; // Joined (a)
+
+    // `a`'s connection drops while inside, and the browser reconnects.
+    a.client.close(None).await.unwrap();
+    assert_eq!(
+        next_about(&mut c.client, a.id).await,
+        ServerMsg::Left { id: a.id }
+    );
+    let again = join(addr).await;
+    assert_eq!(again.room.key, RoomKind::Plaza);
+    assert_eq!(again.pos, SPAWN, "a fresh snapshot, at spawn");
+    assert!(again.players.iter().all(|p| p.id != a.id));
+
+    // No ghost in the room: a newcomer sees only `c` there.
+    let mut d = join(addr).await;
+    enter_study(&mut d).await;
+    let ids: Vec<PlayerId> = d.players.iter().map(|p| p.id).collect();
+    assert_eq!(ids.len(), 2, "{ids:?}");
+    assert!(ids.contains(&c.id) && ids.contains(&d.id));
+    drop(clock);
+}
+
+/// Forged door, seat and gesture messages, from bad tiles or plain
+/// garbage, are refused or ignored, and never take the server down.
+#[tokio::test(start_paused = true)]
+async fn forged_door_seat_and_gesture_never_panic() {
+    let clock = hold_the_clock();
+    let addr = spawn_server().await;
+    let mut a = join(addr).await;
+
+    let forged = [
+        r#"{"v":2,"msg":{"type":"use_door","at":{"x":10,"y":12}}}"#,
+        r#"{"v":2,"msg":{"type":"sit","at":{"x":65535,"y":65535}}}"#,
+        r#"{"v":2,"msg":{"type":"sit","at":{"x":17,"y":14}}}"#,
+        r#"{"v":2,"msg":{"type":"sit","at":{"x":21,"y":22}}}"#,
+    ];
+    for text in forged {
+        send(&mut a.client, text.to_string()).await;
+        match next_msg(&mut a.client).await {
+            ServerMsg::Corrected { pos, .. } => assert_eq!(pos, SPAWN, "{text}"),
+            ServerMsg::Error {
+                code: ErrorCode::BadMessage,
+            } => {}
+            other => panic!("{text}: unexpected {other:?}"),
+        }
+    }
+    let garbage = [
+        r#"{"v":2,"msg":{"type":"sit"}}"#,
+        r#"{"v":2,"msg":{"type":"sit","at":{"x":-1,"y":3}}}"#,
+        r#"{"v":2,"msg":{"type":"gesture","gesture":"fly"}}"#,
+        r#"{"v":2,"msg":{"type":"gesture"}}"#,
+        r#"{"v":2,"msg":{"type":"use_door","door":"study_room"}}"#,
+    ];
+    for text in garbage.iter().take(4) {
+        send(&mut a.client, text.to_string()).await;
+        assert_eq!(
+            next_msg(&mut a.client).await,
+            ServerMsg::Error {
+                code: ErrorCode::BadMessage
+            },
+            "{text}"
+        );
+    }
+    // Extra fields are ignored, like everywhere in the protocol: it is
+    // still just "use the door I stand on", refused at spawn.
+    send(&mut a.client, garbage[4].to_string()).await;
+    assert_eq!(
+        next_msg(&mut a.client).await,
+        ServerMsg::Corrected { pos: SPAWN, seq: 0 }
+    );
+
+    // Inside the room, the same forgeries, and a door message mid-walk.
+    enter_study(&mut a).await;
+    send_msg(&mut a, ClientMsg::Sit { at: pos(0, 0) }).await;
+    assert!(matches!(
+        next_msg(&mut a.client).await,
+        ServerMsg::Corrected { .. }
+    ));
+    send_msg(&mut a, ClientMsg::UseDoor).await;
+    assert!(matches!(
+        next_msg(&mut a.client).await,
+        ServerMsg::Corrected { .. }
+    ));
+
+    // The server is still up for this guest and for a new one.
+    send_msg(&mut a, ClientMsg::Ping { nonce: 5 }).await;
+    assert_eq!(next_msg(&mut a.client).await, ServerMsg::Pong { nonce: 5 });
+    let b = join(addr).await;
+    assert_eq!(b.room.key, RoomKind::Plaza);
+    drop(clock);
 }

@@ -483,3 +483,37 @@ fn with_tiles_keeps_walkability() {
     );
     assert!(!copy.is_walkable(pos(3, 3)));
 }
+
+/// Board row 69: an interior has no spawn, and asking for one must not
+/// panic. It gives the first walkable tile; a map with none gives (0, 0).
+#[test]
+fn spawn_of_a_map_without_spawn_does_not_panic() {
+    let room = maps().get(STUDY_ROOM).expect("the study room");
+    assert_eq!(room.spawn(), None);
+    let p = spawn_of(room);
+    assert!(room.is_walkable(p), "{p:?}");
+    assert_eq!(spawn_of(plaza()), pos(21, 22), "the plaza keeps its spawn");
+
+    let walls = Map::parse("legend\nW wall\nmap\nWW\nWW\n").expect("valid");
+    assert_eq!(spawn_of(&walls), pos(0, 0));
+}
+
+#[test]
+fn seats_and_doors_are_found_by_tile() {
+    let room = maps().get(STUDY_ROOM).expect("the study room");
+    assert_eq!(
+        room.seat_at(pos(3, 1)),
+        Some(Seat {
+            at: pos(3, 1),
+            facing: Facing::Nw
+        })
+    );
+    // The sofa has two seats.
+    assert_eq!(room.seat_at(pos(0, 4)).map(|s| s.facing), Some(Facing::Se));
+    assert_eq!(room.seat_at(pos(1, 6)), None);
+
+    let door = room.door_at(pos(0, 6)).expect("the interior door");
+    assert_eq!(door.front, pos(1, 6));
+    assert!(room.door_at(pos(1, 6)).is_none());
+    assert!(plaza().door_at(pos(10, 12)).is_some());
+}

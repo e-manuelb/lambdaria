@@ -34,7 +34,12 @@ pub struct Settings {
     /// slow to keep up, and the room drops them instead of waiting.
     pub outbox: usize,
     /// Movement messages a connection may send per second, on average.
+    /// Door and seat requests count as movement too (ADR 020).
     pub moves_per_second: u32,
+    /// Gestures a connection may send per second, on average, apart from
+    /// moves: a wave or a dance lasts longer than a step, and goes to the
+    /// whole room.
+    pub gestures_per_second: u32,
     /// How long a connection may keep going over that limit before the
     /// server closes it.
     pub over_limit_close_after: Duration,
@@ -54,6 +59,7 @@ impl Default for Settings {
             empty_plaza_ttl: Duration::from_secs(60),
             outbox: 64,
             moves_per_second: 10,
+            gestures_per_second: 2,
             over_limit_close_after: Duration::from_secs(5),
             idle_timeout: Duration::from_secs(120),
             write_timeout: Duration::from_secs(10),

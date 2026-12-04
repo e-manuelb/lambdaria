@@ -38,3 +38,4 @@ Decisions are not deleted; when one changes, a new ADR supersedes the old one.
 | 017 | [Content checks in CI](017-content-checks.md) | Accepted | 2026-12-04 |
 | 018 | [Isometric view with open maps and interiors](018-isometric-view.md) | Accepted | 2026-12-04 |
 | 019 | [Map object layer: footprints, heights, doors and interior links](019-map-object-layer.md) | Accepted | 2026-12-04 |
+| 020 | [Interiors as rooms and the door transfer](020-interiors-as-rooms.md) | Accepted | 2026-12-04 |
