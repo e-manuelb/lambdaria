@@ -319,10 +319,127 @@ async fn export_contains_every_table(pool: PgPool) {
     assert_eq!(reports[0]["details"], "she was rude");
     assert_eq!(reports[0]["status"], "open");
 
-    // Its own lines copied into reports' context.
+    // Its own line copied into the context of the report it filed; the
+    // same line in Bia's report about it stays out.
     let copies = export["report_context_lines"].as_array().unwrap();
-    assert_eq!(copies.len(), 2);
-    assert!(copies.iter().all(|line| line["text"] == "ana says hi"));
+    assert_eq!(copies.len(), 1);
+    assert_eq!(copies[0]["report_id"], reports[0]["id"]);
+    assert_eq!(copies[0]["text"], "ana says hi");
+}
+
+/// The `(report_id, message_id)` of every line in `export`'s
+/// `report_context_lines`, in order.
+fn context_keys(export: &serde_json::Value) -> Vec<(i64, i64)> {
+    export["report_context_lines"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|line| {
+            (
+                line["report_id"].as_i64().unwrap(),
+                line["message_id"].as_i64().unwrap(),
+            )
+        })
+        .collect()
+}
+
+async fn export_of(app: &Router, cookie: &str) -> (String, serde_json::Value) {
+    let response = send(app, export_req(Some(cookie), None)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let text = body_text(response).await;
+    let json = serde_json::from_str(&text).unwrap();
+    (text, json)
+}
+
+#[sqlx::test]
+async fn export_does_not_reveal_reports_about_account(pool: PgPool) {
+    let (ana, ana_cookie) = account(&pool, "Ana", Lang::Pt, 0).await;
+    let (bia, _) = account(&pool, "Bia", Lang::Pt, 0).await;
+    let ana_line = message(&pool, ana, "ana line one").await;
+    let bia_line = message(&pool, bia, "bia line").await;
+    // Bia reports Ana; the copy holds Ana's own line.
+    report(
+        &pool,
+        bia,
+        ana,
+        "reported ana",
+        &[(bia_line, bia, "bia line"), (ana_line, ana, "ana line one")],
+    )
+    .await;
+    let app = app_with(settings(), Some(pool.clone()));
+
+    let (text, export) = export_of(&app, &ana_cookie).await;
+    // No report row, no context line, no report id.
+    assert_eq!(export["reports_filed"].as_array().unwrap().len(), 0);
+    assert_eq!(export["report_context_lines"].as_array().unwrap().len(), 0);
+    assert!(!text.contains("reported ana"), "{text}");
+    assert!(!text.contains("report_id"), "{text}");
+    // Her messages from the chat stay, once.
+    let messages = export["messages"].as_array().unwrap();
+    assert_eq!(messages.len(), 1);
+    assert_eq!(messages[0]["id"], ana_line);
+    assert_eq!(text.matches("ana line one").count(), 1, "{text}");
+}
+
+#[sqlx::test]
+async fn export_report_context_grouped_by_report(pool: PgPool) {
+    let (ana, ana_cookie) = account(&pool, "Ana", Lang::Pt, 0).await;
+    let (bia, _) = account(&pool, "Bia", Lang::Pt, 0).await;
+    let (caio, _) = account(&pool, "Caio", Lang::Pt, 0).await;
+    let one = message(&pool, ana, "ana one").await;
+    let two = message(&pool, ana, "ana two").await;
+    let bia_line = message(&pool, bia, "bia words").await;
+    let three = message(&pool, ana, "ana three").await;
+    let caio_line = message(&pool, caio, "caio words").await;
+    // Ana files two reports; line `two` is in both copies.
+    let first = report(
+        &pool,
+        ana,
+        bia,
+        "first",
+        &[
+            (one, ana, "ana one"),
+            (two, ana, "ana two"),
+            (bia_line, bia, "bia words"),
+        ],
+    )
+    .await;
+    let second = report(
+        &pool,
+        ana,
+        caio,
+        "second",
+        &[
+            (two, ana, "ana two"),
+            (three, ana, "ana three"),
+            (caio_line, caio, "caio words"),
+        ],
+    )
+    .await;
+    // And Bia reports Ana with line `one`: not Ana's to see.
+    report(&pool, bia, ana, "about ana", &[(one, ana, "ana one")]).await;
+    let app = app_with(settings(), Some(pool.clone()));
+
+    let (text, export) = export_of(&app, &ana_cookie).await;
+    // Each line under the report it was copied into, in order, once.
+    assert_eq!(
+        context_keys(&export),
+        vec![(first, one), (first, two), (second, two), (second, three)]
+    );
+    let lines = export["report_context_lines"].as_array().unwrap();
+    let texts: Vec<&str> = lines.iter().map(|l| l["text"].as_str().unwrap()).collect();
+    assert_eq!(texts, ["ana one", "ana two", "ana two", "ana three"]);
+    let reports: Vec<i64> = export["reports_filed"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["id"].as_i64().unwrap())
+        .collect();
+    assert_eq!(reports, [first, second]);
+    // Other players' lines stay out.
+    assert!(!text.contains("bia words"), "{text}");
+    assert!(!text.contains("caio words"), "{text}");
+    assert!(!text.contains("about ana"), "{text}");
 }
 
 #[sqlx::test]

@@ -37,9 +37,10 @@ expand-only within M2 (ADR 022).
   - `reports_filed`: id, reported account, room, message id, details,
     status and time, but not the context copy, which holds other
     people's lines.
-  - `report_context_lines`: the account's own lines copied into any
-    report's context (message id, text, time), kept until that report's
-    purge.
+  - `report_context_lines`: the account's own lines copied into the
+    context of a report it filed (report id, message id, text, time),
+    kept until that report's purge. Its lines in a report *about* it stay
+    out, since they would show it was reported.
 
   Left out as other people's data: mutes and blocks *of* this account,
   reports *about* it, and other players' lines in any copy. Times are ISO
