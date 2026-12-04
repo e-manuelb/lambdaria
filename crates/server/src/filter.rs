@@ -187,6 +187,7 @@ mod tests {
             "idi\u{2064}ota", // invisible plus
             "idi\u{180E}ota", // Mongolian vowel separator
             "idi\u{034F}ota", // combining grapheme joiner
+            "idi\u{FE0F}ota", // variation selector 16, kept by the chat
         ] {
             // Every character of the word is masked, the hidden one too.
             assert_eq!(mask(text), dots(7), "{text:?}");

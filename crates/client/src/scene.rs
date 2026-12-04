@@ -10,7 +10,8 @@
 //! order, redrawing only the animated objects. The characters
 //! (`render/sprite.rs`) stand with their feet on the middle of their tile,
 //! or sit on their seat; their names go on a layer above everything
-//! (`render/names.rs`). The layer of life (`render/life.rs`) lives in the
+//! (`render/names.rs`), and what they say goes in speech bubbles over the
+//! names (`render/bubble_layout.rs`, drawn by `render/bubbles.rs`). The layer of life (`render/life.rs`) lives in the
 //! same world pixels: the moving water and the fish under the objects, the
 //! leaves, butterflies and birds over them, the trees' canopies swaying,
 //! and the night (`render/life/night.rs`) laid over everything with the
@@ -35,7 +36,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use lambdaria_shared::map::{self, Map, TilePos, maps, spawn_of};
-use lambdaria_shared::protocol::{ClientMsg, Gesture, RoomKind, ServerMsg};
+use lambdaria_shared::protocol::{ClientMsg, Gesture, MessageId, RoomKind, ServerMsg};
 use leptos::prelude::{Set, WriteSignal};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
@@ -45,6 +46,7 @@ use web_sys::{
 };
 
 use crate::app::minimap_title;
+use crate::chat_log::WIDE_PX;
 use crate::door::{self, Answer, DoorTrip, Veil};
 use crate::hud::{self, GestureGate, Hud};
 use crate::i18n::{Lang, t};
@@ -52,6 +54,8 @@ use crate::input::{
     self, Click, Dir, KeyIntent, KeyStep, Keys, Markers, PendingSit, Seq, SitDue, Taps,
 };
 use crate::net::Link;
+use crate::render::bubble_layout::{self, Ask, HUD_MARGIN, MAX_W, MAX_W_PHONE, Speaker};
+use crate::render::bubbles::{self, BUBBLE_FONT, Bubbles};
 use crate::render::cache::{
     FramePaint, Freshness, LifeSprites, Placed, SceneArt, SpriteCache, context, offscreen,
 };
@@ -62,7 +66,7 @@ use crate::render::life::night::{self, Lights, SHADE};
 use crate::render::life::{self, Life};
 use crate::render::marker;
 use crate::render::minimap::{self, Minimap};
-use crate::render::names::{self, NameTag, PILL_H, PILL_RADIUS, Pill};
+use crate::render::names::{self, HEAD_H, HEAD_W, NameTag, PILL_H, PILL_RADIUS, Pill};
 use crate::render::palette::Palette;
 use crate::render::props;
 use crate::render::solid::Pen;
@@ -275,6 +279,11 @@ pub struct Scene {
     /// The players drawn this frame, refilled in place every frame.
     drawn: RefCell<Vec<Drawn>>,
     sprites: RefCell<SpriteCache>,
+    /// The speech bubbles of the lines being said, each drawn once.
+    bubbles: RefCell<Bubbles>,
+    /// The last bubble check logged (`bubbles-check`), in debug builds.
+    #[cfg(debug_assertions)]
+    bubble_check: Cell<Option<bubble_layout::Check>>,
     /// Whether a frame is already requested, so a burst of messages asks
     /// for only one.
     frame_pending: Cell<bool>,
@@ -425,6 +434,9 @@ impl Scene {
             #[cfg(debug_assertions)]
             debug: RefCell::new(crate::debug::Debug::from_query(&query)),
             sprites: RefCell::new(SpriteCache::new(palette.character)),
+            bubbles: RefCell::new(Bubbles::default()),
+            #[cfg(debug_assertions)]
+            bubble_check: Cell::new(None),
             palette,
             art: RefCell::new(None),
             fresh: RefCell::new(Freshness::default()),
@@ -1009,7 +1021,7 @@ impl Scene {
             set_world_transform(&ctx, &cam);
             self.draw_night(&ctx, art, &cam, lights, (&items, &order), now);
         }
-        self.draw_names(&ctx, &players, &cam, dpr);
+        self.draw_names(&ctx, (&world, &players), &cam, dpr, now);
         ctx.set_global_alpha(1.0);
         if let Some(veil) = self.door.get().and_then(|trip| trip.veil(now)) {
             self.draw_veil(&ctx, veil, dpr, now);
@@ -1395,13 +1407,15 @@ impl Scene {
     /// red one), laid out by `names::layout` so that no pill covers another
     /// or a head, with a thin leader from a moved pill to its head. Drawn in
     /// CSS pixels (scaled by the device pixel ratio), so the text stays the
-    /// same size at every scale, after everything else.
+    /// same size at every scale, after everything else. The speech bubbles
+    /// go over them (`draw_bubbles`).
     fn draw_names(
         &self,
         ctx: &CanvasRenderingContext2d,
-        players: &[Drawn],
+        (world, players): (&World, &[Drawn]),
         cam: &Camera,
         dpr: f64,
+        now: f64,
     ) {
         let pal = &self.palette.character;
         let map = self.map.get();
@@ -1417,7 +1431,7 @@ impl Scene {
         // whose head is on screen, with a margin; `filter_map` builds and
         // filters in one pass. The hop of a dance is left out (`bob`), so
         // names do not bounce.
-        let tags: Vec<(NameTag<'_>, f64)> = players
+        let tags: Vec<(NameTag<'_>, &Drawn)> = players
             .iter()
             .filter_map(|p| {
                 let (gx, gy) = ground_point((p.pos.x, p.pos.y));
@@ -1434,7 +1448,7 @@ impl Scene {
                     tile: (p.pos.x.round() as i32, p.pos.y.round() as i32),
                     you: p.you,
                 };
-                on_screen.then_some((tag, p.alpha))
+                on_screen.then_some((tag, p))
             })
             .collect();
         let list: Vec<NameTag<'_>> = tags.iter().map(|(t, _)| *t).collect();
@@ -1443,7 +1457,7 @@ impl Scene {
             ctx.measure_text(&text).map_or(0.0, |m| m.width()).ceil() as i32
         };
         let pills = names::layout(&list, view_w, text_w);
-        let alpha = |pill: &Pill| tags.get(pill.owner).map_or(1.0, |t| t.1);
+        let alpha = |pill: &Pill| tags.get(pill.owner).map_or(1.0, |t| t.1.alpha);
         // The leaders first, under every pill.
         ctx.set_fill_style_str(pal.name_leader.css_hex().as_str());
         for pill in &pills {
@@ -1483,6 +1497,138 @@ impl Scene {
                 f64::from(r.y + PILL_H / 2 + 1),
             );
             let _ = ctx.fill_text(&label(tag, pill.merged), cx, cy);
+        }
+        self.draw_bubbles(ctx, world, &tags, &pills, dpr, now);
+        #[cfg(debug_assertions)]
+        if self.debug.borrow().pop_sheet {
+            bubbles::draw_pop_sheet(ctx, view_w);
+        }
+    }
+
+    /// The speech bubbles of the players on screen who are saying
+    /// something, over their name pills, laid out by `bubble_layout` so
+    /// that none covers another bubble, a pill, a head or a HUD panel.
+    /// `tags` are the names on screen and `pills` their pills, as
+    /// `draw_names` laid them out; the transform is already in CSS pixels.
+    fn draw_bubbles(
+        &self,
+        ctx: &CanvasRenderingContext2d,
+        world: &World,
+        tags: &[(NameTag<'_>, &Drawn)],
+        pills: &[Pill],
+        dpr: f64,
+        now: f64,
+    ) {
+        let mut bubbles = self.bubbles.borrow_mut();
+        // A bubble's picture is kept while its line lasts, even off screen.
+        bubbles.retain(|msg| world.says(msg));
+        if !world.anyone_saying() {
+            #[cfg(debug_assertions)]
+            self.report_bubbles(bubble_layout::Check::default());
+            return;
+        }
+        let (view_w, view_h) = (self.canvas.client_width(), self.canvas.client_height());
+        let max_w = if f64::from(view_w) < WIDE_PX {
+            MAX_W_PHONE
+        } else {
+            MAX_W
+        };
+        let still = reduced_motion();
+        ctx.set_font(BUBBLE_FONT);
+        // Book ch. 13 (iterators): each list is built from the names in
+        // one pass, in the same order, so index `i` is the same player in
+        // all of them.
+        let heads: Vec<Rect> = tags
+            .iter()
+            .map(|(t, _)| Rect {
+                x: t.x - HEAD_W / 2,
+                y: t.head_top,
+                w: HEAD_W,
+                h: HEAD_H,
+            })
+            .collect();
+        let pill_rects: Vec<Rect> = pills.iter().map(|p| p.rect).collect();
+        // One ask per speaker on screen, and what drawing it needs: the
+        // key of its picture and how opaque it is.
+        let mut asks: Vec<Ask> = Vec::new();
+        let mut looks: Vec<((MessageId, i32), f64)> = Vec::new();
+        for (i, (tag, p)) in tags.iter().enumerate() {
+            let Some(said) = world.saying(p.id, now) else {
+                continue;
+            };
+            // `?bubbles` lets one guest speak as a master, in debug builds.
+            #[cfg(debug_assertions)]
+            let master = self.debug.borrow().is_master(p.id);
+            #[cfg(not(debug_assertions))]
+            let master = false;
+            let speaker = match (p.you, master) {
+                (true, _) => Speaker::You,
+                (false, true) => Speaker::Master,
+                (false, false) => Speaker::Player,
+            };
+            let colors = bubble_layout::colors(speaker);
+            let (w, h) = bubbles.size(ctx, said.msg, &said.text, max_w, colors);
+            // The bubble points at the player's own pill; a name merged
+            // into another pill points at the head instead.
+            let pill = pills.iter().position(|q| q.owner == i);
+            let (anchor_x, base) = match pill.map(|k| pills[k].rect) {
+                Some(r) => (r.x + r.w / 2, r.y),
+                None => (tag.x, tag.head_top - 3),
+            };
+            asks.push(Ask {
+                head: i,
+                pill,
+                anchor_x,
+                base,
+                ground: tag.ground,
+                w,
+                h,
+                shown: bubbles.shown((said.msg, max_w)),
+                own: p.you,
+                seq: said.msg.0,
+            });
+            let alpha = p.alpha * bubbles::fade(said.until_ms - now, still);
+            looks.push(((said.msg, max_w), alpha));
+        }
+        let (hud, chat_open) = hud_panels();
+        let scene = bubble_layout::Scene {
+            pills: &pill_rects,
+            heads: &heads,
+            hud: &hud,
+            view_w,
+            view_h,
+            chat_open,
+        };
+        let placed = bubble_layout::layout(&asks, &scene);
+        #[cfg(debug_assertions)]
+        self.report_bubbles(bubble_layout::check(&asks, &placed, &scene));
+        // Back to front: the front ones were placed first.
+        for b in placed.iter().rev() {
+            let (key, alpha) = looks[b.ask];
+            bubbles.draw(
+                ctx,
+                key,
+                (b.rect, b.tail, b.lift),
+                asks[b.ask].anchor_x,
+                dpr,
+                alpha,
+                !still,
+            );
+        }
+        ctx.set_global_alpha(1.0);
+    }
+
+    /// Logs the bubble check of the reference (`chat-ui.html`) to the
+    /// console whenever it changes, for QA: `bubbles-check n=… overlaps=…
+    /// lifted=… dropped=… queued=… underHud=… cut=…`. Debug builds only.
+    #[cfg(debug_assertions)]
+    fn report_bubbles(&self, c: bubble_layout::Check) {
+        if self.bubble_check.replace(Some(c)) != Some(c) {
+            let line = format!(
+                "bubbles-check n={} overlaps={} lifted={} dropped={} queued={} underHud={} cut={}",
+                c.n, c.overlaps, c.lifted, c.dropped, c.queued, c.under_hud, c.cut
+            );
+            web_sys::console::log_1(&line.into());
         }
     }
 
@@ -1610,6 +1756,42 @@ fn draw_swaying(
             h - cut,
         );
     }
+}
+
+/// The HUD panels on screen, grown by `HUD_MARGIN` on every side, in CSS
+/// pixels (the canvas fills the window), and whether the chat panel is
+/// open. A hidden panel has an empty box and is left out.
+fn hud_panels() -> (Vec<Rect>, bool) {
+    const PANELS: [&str; 6] = [
+        "main > header",
+        ".mini",
+        ".gest",
+        ".chat",
+        ".chat-btn",
+        ".toast.show",
+    ];
+    let Some(doc) = web_sys::window().and_then(|w| w.document()) else {
+        return (Vec::new(), false);
+    };
+    let mut chat_open = false;
+    let mut rects = Vec::with_capacity(PANELS.len());
+    for selector in PANELS {
+        let Ok(Some(el)) = doc.query_selector(selector) else {
+            continue;
+        };
+        let r = el.get_bounding_client_rect();
+        if r.width() <= 0.0 || r.height() <= 0.0 {
+            continue;
+        }
+        chat_open |= selector == ".chat";
+        rects.push(Rect {
+            x: r.left().floor() as i32 - HUD_MARGIN,
+            y: r.top().floor() as i32 - HUD_MARGIN,
+            w: r.width().ceil() as i32 + 2 * HUD_MARGIN,
+            h: r.height().ceil() as i32 + 2 * HUD_MARGIN,
+        });
+    }
+    (rects, chat_open)
 }
 
 /// The text of a name pill: the name, and " +N" when `merged` other names

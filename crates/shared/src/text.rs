@@ -5,6 +5,11 @@
 //! backwards, and zero-width characters can hide inside a word. Both chat
 //! messages and display names remove them before any other check.
 
+/// Variation selector 16: after an emoji such as "❤" or "☀" it asks for
+/// the colour emoji form instead of the plain text symbol. It is kept, so
+/// "❤️" stays red; the other variation selectors are removed.
+pub const VS16: char = '\u{FE0F}';
+
 /// Whether `c` is a bidirectional control, a zero-width character or
 /// another invisible format character: it draws nothing, but can reorder
 /// or split the text around it.
@@ -38,8 +43,8 @@ pub fn is_invisible_format(c: char) -> bool {
             | '\u{2061}'..='\u{2064}'
             // ...deprecated shaping controls...
             | '\u{206A}'..='\u{206F}'
-            // ...variation selectors 1 to 16...
-            | '\u{FE00}'..='\u{FE0F}'
+            // ...variation selectors 1 to 15 (16, `VS16`, is kept)...
+            | '\u{FE00}'..='\u{FE0E}'
             // ...interlinear annotation marks...
             | '\u{FFF9}'..='\u{FFFB}'
             // ...and the tag characters.
@@ -57,6 +62,7 @@ pub fn strip_invisible(text: &str) -> String {
 
 /// `raw` cleaned as one line of chat (also used for report details):
 /// invisible format characters are removed (see [`is_invisible_format`]),
+/// a [`VS16`] that does not follow a visible character is removed too,
 /// every whitespace character (spaces, tabs, line breaks) becomes a space,
 /// other control characters are removed, the ends are trimmed and runs of
 /// spaces collapse to one.
@@ -65,11 +71,25 @@ pub fn clean_line(raw: &str) -> String {
     // done on `chars()`, one Unicode scalar value at a time. Whitespace
     // is also a control character (`\n`, `\t`), so it is kept here and
     // handled by `split_whitespace` below.
-    let visible: String = raw
-        .chars()
-        .filter(|&c| !is_invisible_format(c))
-        .filter(|c| c.is_whitespace() || !c.is_control())
-        .collect();
+    let mut visible = String::with_capacity(raw.len());
+    for c in raw.chars() {
+        if is_invisible_format(c) || (c.is_control() && !c.is_whitespace()) {
+            continue;
+        }
+        // VS16 draws nothing by itself: it only changes the character
+        // before it. Alone, after a space or after another VS16 it would
+        // let an invisible message through, so it is dropped there.
+        // Book ch. 6 (`Option`): `next_back()` gives the last character
+        // kept so far, or `None` at the start; `is_some_and` checks it.
+        let after_visible = visible
+            .chars()
+            .next_back()
+            .is_some_and(|prev| prev != VS16 && !prev.is_whitespace());
+        if c == VS16 && !after_visible {
+            continue;
+        }
+        visible.push(c);
+    }
     // `split_whitespace` skips leading, trailing and repeated
     // whitespace, so joining its words with one space trims and
     // collapses in one go.
@@ -101,7 +121,7 @@ mod tests {
             '\u{206A}',  // inhibit symmetric swapping
             '\u{206F}',  // nominal digit shapes
             '\u{FE00}',  // variation selector 1
-            '\u{FE0F}',  // variation selector 16
+            '\u{FE0E}',  // variation selector 15 (text presentation)
             '\u{FFF9}',  // interlinear annotation anchor
             '\u{FFFB}',  // interlinear annotation terminator
             '\u{E0001}', // language tag
@@ -113,5 +133,38 @@ mod tests {
         // Combining accents are visible: they stay (the word filter folds
         // them itself).
         assert_eq!(strip_invisible("ota\u{0301}rio"), "ota\u{0301}rio");
+    }
+
+    #[test]
+    fn keeps_vs16_emoji_presentation() {
+        // VS16 asks for the colour emoji form: "❤️" without it is a plain
+        // black heart in most fonts.
+        assert_eq!(
+            strip_invisible("❤\u{FE0F} ☀\u{FE0F}"),
+            "❤\u{FE0F} ☀\u{FE0F}"
+        );
+        assert_eq!(
+            clean_line("oi! ❤\u{FE0F}  ☀\u{FE0F}"),
+            "oi! ❤\u{FE0F} ☀\u{FE0F}"
+        );
+        assert!(!is_invisible_format(VS16));
+    }
+
+    #[test]
+    fn drops_vs16_that_follows_nothing_visible() {
+        assert_eq!(clean_line("\u{FE0F}\u{FE0F}\u{FE0F}"), "");
+        assert_eq!(clean_line("  \u{FE0F}  \u{FE0F} "), "");
+        assert_eq!(clean_line("\u{FE0E}\u{FE0F}"), "");
+        assert_eq!(clean_line("oi \u{FE0F}"), "oi");
+        // Only the first VS16 after a symbol is kept.
+        assert_eq!(clean_line("❤\u{FE0F}\u{FE0F}"), "❤\u{FE0F}");
+    }
+
+    #[test]
+    fn still_strips_other_variation_selectors() {
+        for c in '\u{FE00}'..='\u{FE0E}' {
+            assert!(is_invisible_format(c), "U+{:04X}", c as u32);
+            assert_eq!(strip_invisible(&format!("a{c}b")), "ab");
+        }
     }
 }

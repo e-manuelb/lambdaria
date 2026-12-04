@@ -1,6 +1,7 @@
 //! The client's view of the room: who is here, where each player is at any
-//! moment, which way they face, what they do (walk, sit, wave, dance, blink)
-//! and how faded in they are.
+//! moment, which way they face, what they do (walk, sit, wave, dance, blink),
+//! how faded in they are, and what each one just said (a speech bubble,
+//! unless you do not hear them: `ServerMsg::Hidden`).
 //!
 //! The server is the judge: everything here comes from its messages. The
 //! client animates between the tiles the server sent; the one exception is
@@ -10,15 +11,17 @@
 //! Pure logic, no browser APIs: time comes in as `now_ms` (milliseconds,
 //! as `performance.now()` gives them), so the tests need no clock.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use lambdaria_shared::path::{steps_walked, tile_after};
 use lambdaria_shared::protocol::{
-    Gesture, Look, MAX_NAME_CHARS, MAX_PATH, PlayerId, PlayerView, Seat, ServerMsg, TilePos,
+    Gesture, Look, MAX_NAME_CHARS, MAX_PATH, MessageId, PlayerId, PlayerView, Seat, ServerMsg,
+    TilePos,
 };
 
 use crate::input::{Prediction, Reconcile};
+use crate::render::bubble_layout::lifetime_ms;
 use crate::render::sprite::{self, Arm, Facing, Pose};
 
 /// Walking speed: every walk moves at a constant 4 tiles per second, the
@@ -438,6 +441,17 @@ pub struct Drawn {
     pub alpha: f64,
 }
 
+/// A line a player said, shown as a speech bubble over their name until
+/// `until_ms`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Saying {
+    /// The message's id: the bubble's picture is drawn once per message.
+    pub msg: MessageId,
+    pub text: Rc<str>,
+    pub start_ms: f64,
+    pub until_ms: f64,
+}
+
 /// Everyone in the room, as the client sees it.
 #[derive(Debug, Default)]
 pub struct World {
@@ -448,6 +462,12 @@ pub struct World {
     you: Option<PlayerId>,
     /// Your moves sent but not yet answered by the server.
     prediction: Prediction,
+    /// The last line each player said, while its bubble lasts.
+    said: HashMap<PlayerId, Saying>,
+    // Book ch. 8 (hash sets): the players you do not hear, as the server
+    // last listed them; asking whether one is in it is one lookup.
+    /// The players you muted or blocked, or who blocked you.
+    hidden: HashSet<PlayerId>,
 }
 
 impl World {
@@ -464,6 +484,10 @@ impl World {
             ServerMsg::Welcome { you, players, .. } => {
                 self.you = Some(you);
                 self.prediction.reset();
+                // A new room: no bubbles from the last one. The server
+                // sends this room's hidden list right after.
+                self.said.clear();
+                self.hidden.clear();
                 // Book ch. 13 (iterators): each view becomes an `(id,
                 // player)` pair, and `collect` builds the map from them.
                 self.players = players
@@ -477,6 +501,7 @@ impl World {
                     .insert(id, Player::new(player, Fade::In { start_ms: now_ms }));
             }
             ServerMsg::Left { id } => {
+                self.said.remove(&id);
                 if let Some(p) = self.players.get_mut(&id)
                     && !matches!(p.fade, Fade::Out { .. })
                 {
@@ -509,13 +534,34 @@ impl World {
                 self.reconcile(decision, now_ms);
             }
             ServerMsg::Hello { .. } | ServerMsg::Pong { .. } | ServerMsg::Error { .. } => {}
-            // Chat and the hidden list are the chat panel's (`chat_log.rs`);
-            // bubbles and dimmed name pills come with M2 Tasks 16 and 17.
-            ServerMsg::Said { .. }
-            | ServerMsg::ChatAccess { .. }
-            | ServerMsg::ChatRefused { .. }
-            | ServerMsg::Hidden { .. }
-            | ServerMsg::Reported => {}
+            // A line in the room: a bubble over the speaker, replacing
+            // their last one. The chat panel keeps the lines themselves
+            // (`chat_log.rs`). The server already leaves out the players
+            // you do not hear; the check here only covers a `Said` that
+            // crossed a fresh `Hidden` on the way.
+            ServerMsg::Said { id, msg, text, .. } => {
+                if self.players.contains_key(&id) && !self.hidden.contains(&id) {
+                    let until_ms = now_ms + lifetime_ms(&text);
+                    let saying = Saying {
+                        msg,
+                        text: Rc::from(text),
+                        start_ms: now_ms,
+                        until_ms,
+                    };
+                    self.said.insert(id, saying);
+                }
+            }
+            // Book ch. 13 (iterators): `collect` builds the set straight
+            // from the list; `retain` then drops the bubbles of everyone
+            // in it.
+            ServerMsg::Hidden { ids } => {
+                self.hidden = ids.into_iter().collect();
+                let hidden = &self.hidden;
+                self.said.retain(|id, _| !hidden.contains(id));
+            }
+            // The chat's access and refusals are the chat panel's; dimmed
+            // name pills come with M2 Task 17.
+            ServerMsg::ChatAccess { .. } | ServerMsg::ChatRefused { .. } | ServerMsg::Reported => {}
             // Seats and gestures (ADR 020). The snapshot already seats
             // players; `Session::on_text` hands these three over once the
             // input for them arrives (M1.5 Task 9).
@@ -617,6 +663,7 @@ impl World {
         // Book ch. 13 (closures): `retain` keeps the players for which the
         // closure returns `true`.
         self.players.retain(|_, p| !p.gone(now_ms));
+        self.said.retain(|_, s| s.until_ms > now_ms);
         let mut busy = false;
         for p in self.players.values_mut() {
             if p.walk.is_some() && !p.walking(now_ms) {
@@ -625,6 +672,21 @@ impl World {
             busy |= p.walking(now_ms) || p.fading(now_ms) || p.gesturing(now_ms).is_some();
         }
         busy
+    }
+
+    /// The line `id` is saying at `now_ms`, while its bubble lasts.
+    pub fn saying(&self, id: PlayerId, now_ms: f64) -> Option<&Saying> {
+        self.said.get(&id).filter(|s| now_ms < s.until_ms)
+    }
+
+    /// Whether message `msg` is still on someone's bubble.
+    pub fn says(&self, msg: MessageId) -> bool {
+        self.said.values().any(|s| s.msg == msg)
+    }
+
+    /// Whether anyone has a bubble up.
+    pub fn anyone_saying(&self) -> bool {
+        !self.said.is_empty()
     }
 
     /// One player, for the tests.
@@ -1349,5 +1411,78 @@ mod tests {
         assert!(Rc::ptr_eq(&first.name, &player.name), "the name is shared");
         // Sorted back to front, as before.
         assert!(out.windows(2).all(|p| p[0].pos.y <= p[1].pos.y));
+    }
+
+    fn said(id: PlayerId, msg: i64, text: &str) -> ServerMsg {
+        ServerMsg::Said {
+            id,
+            msg: MessageId(msg),
+            text: text.to_string(),
+            at: 0,
+        }
+    }
+
+    #[test]
+    fn bubble_lasts_its_lifetime() {
+        let mut w = room();
+        w.apply(said(ANA, 1, "oi!"), 1000.0);
+        let s = w.saying(ANA, 1000.0).expect("a bubble");
+        assert_eq!(&*s.text, "oi!");
+        assert_eq!(s.until_ms, 1000.0 + 6120.0);
+        assert!(w.saying(ANA, 7119.0).is_some());
+        assert!(w.saying(ANA, 7120.0).is_none());
+        // A new line replaces the last one.
+        w.apply(said(ANA, 2, "tchau"), 2000.0);
+        assert_eq!(w.saying(ANA, 2000.0).unwrap().msg, MessageId(2));
+        // `tick` forgets it once it is over.
+        w.tick(20_000.0);
+        assert!(!w.anyone_saying());
+    }
+
+    #[test]
+    fn queued_bubble_dropped_after_lifetime() {
+        // A bubble with no room waits in the layout's queue, but its time
+        // runs from the moment the line arrived, drawn or not: once over,
+        // it is gone for good (the line stays in the chat list).
+        let mut w = room();
+        w.apply(said(ANA, 1, "oi!"), 1000.0);
+        let until = w.saying(ANA, 1000.0).unwrap().until_ms;
+        assert_eq!(until, 1000.0 + lifetime_ms("oi!"));
+        assert!(w.saying(ANA, until - 1.0).is_some());
+        assert!(w.saying(ANA, until).is_none());
+        w.tick(until);
+        assert!(!w.says(MessageId(1)));
+    }
+
+    #[test]
+    fn hidden_player_has_no_bubble() {
+        let mut w = room();
+        w.apply(
+            ServerMsg::Joined {
+                player: view(BIA, tile(12, 10)),
+            },
+            0.0,
+        );
+        // Bia talks, then you mute her: her bubble goes at once.
+        w.apply(said(BIA, 1, "oi"), 100.0);
+        assert!(w.saying(BIA, 100.0).is_some());
+        w.apply(ServerMsg::Hidden { ids: vec![BIA] }, 200.0);
+        assert!(w.saying(BIA, 200.0).is_none());
+        // A line from her that crossed the `Hidden` shows no bubble.
+        w.apply(said(BIA, 2, "ei"), 300.0);
+        assert!(w.saying(BIA, 300.0).is_none());
+        // Others still have theirs.
+        w.apply(said(ANA, 3, "oi Bia"), 300.0);
+        assert!(w.saying(ANA, 300.0).is_some());
+        // Unmuted: her next line has a bubble again.
+        w.apply(ServerMsg::Hidden { ids: vec![] }, 400.0);
+        w.apply(said(BIA, 4, "voltei"), 500.0);
+        assert!(w.saying(BIA, 500.0).is_some());
+        // Someone not in the room gets none.
+        w.apply(said(PlayerId(99), 5, "?"), 500.0);
+        assert!(w.saying(PlayerId(99), 500.0).is_none());
+        // Leaving takes the bubble along.
+        w.apply(ServerMsg::Left { id: BIA }, 600.0);
+        assert!(w.saying(BIA, 600.0).is_none());
     }
 }
