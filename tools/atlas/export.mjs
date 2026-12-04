@@ -43,7 +43,14 @@ function exportRegion({ id, masters }) {
     }
   }
   // Same merge as the Atlas build: boss files add attacks, phase 2 and extra lines.
-  const bossFiles = Object.assign({}, ...files(join(staging, id), /^chefe.*\.js$/).map((f) => load(id, f).chefes));
+  // A boss id in two files would silently overwrite the first, so it fails instead.
+  const bossFiles = {};
+  for (const f of files(join(staging, id), /^chefe.*\.js$/)) {
+    for (const [key, value] of Object.entries(load(id, f).chefes ?? {})) {
+      if (key in bossFiles) fail(`${id}/${f}: boss ${key} repeated`);
+      bossFiles[key] = value;
+    }
+  }
   const bosses = map.chefes.map(({ id: boss, nome, tipo, requer, falas }) => {
     const extra = bossFiles[boss] ?? fail(`${id}: boss ${boss} has no chefe*.js entry`);
     return { ...extra, id: boss, nome, tipo, requer, falas: { ...falas, ...extra.falas } };

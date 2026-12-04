@@ -111,7 +111,8 @@ pub struct MasterMeta {
     pub chapters: Vec<ChapterMeta>,
 }
 
-/// The master NPC's colors, from the Atlas map.
+/// The master NPC's look, from the Atlas map: colors (CSS strings) and a
+/// few shape hints.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NpcLook {
@@ -120,6 +121,18 @@ pub struct NpcLook {
     pub shirt: Option<String>,
     pub pants: Option<String>,
     pub hat: Option<String>,
+    pub beard: Option<bool>,
+    /// The beard's color; absent means the default.
+    pub beard_color: Option<String>,
+    pub glasses: Option<bool>,
+    /// The frame's color; absent means the default.
+    pub glasses_color: Option<String>,
+    /// `bald` or `long`; absent means short hair.
+    pub hair_style: Option<String>,
+    /// A hair bun.
+    pub bun: Option<bool>,
+    /// A dress instead of shirt and pants.
+    pub dress: Option<bool>,
 }
 
 /// One `[[chapters]]` entry of `meta.toml`.

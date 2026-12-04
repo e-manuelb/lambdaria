@@ -147,3 +147,70 @@ impl ContentError {
         }
     }
 }
+
+/// A problem while converting the Atlas snapshot (`convert-atlas`, ADR 016).
+///
+/// The converter stops at the first one: unlike a content check, there is
+/// nothing useful to write from a snapshot it does not fully understand.
+#[derive(Debug, Clone, PartialEq)]
+pub enum AtlasError {
+    /// A file could not be read or written.
+    Io { path: PathBuf, message: String },
+    /// The snapshot is not valid JSON, or has a field or value the converter
+    /// does not know (`deny_unknown_fields`).
+    Snapshot(String),
+    /// A data file of the converter (`atlas-ids.toml`, `atlas-islands.toml`)
+    /// is not valid.
+    Data(String),
+    /// An Atlas id with no English id in `atlas-ids.toml`.
+    MissingId {
+        kind: &'static str,
+        atlas_id: String,
+    },
+    /// The snapshot does not fit the format, such as a technique that its
+    /// region does not define or a region with no island.
+    Convert(String),
+}
+
+impl AtlasError {
+    /// An I/O error on `path`.
+    pub fn io(path: &std::path::Path, err: &std::io::Error) -> AtlasError {
+        AtlasError::Io {
+            path: path.to_path_buf(),
+            message: err.to_string(),
+        }
+    }
+}
+
+impl fmt::Display for AtlasError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            AtlasError::Io { path, message } => write!(f, "{}: {message}", path.display()),
+            AtlasError::Snapshot(message) => write!(f, "snapshot: {message}"),
+            AtlasError::Data(message) => write!(f, "converter data: {message}"),
+            AtlasError::MissingId { kind, atlas_id } => write!(
+                f,
+                "Atlas {kind} `{atlas_id}` has no English id in crates/content/data/atlas-ids.toml"
+            ),
+            AtlasError::Convert(message) => f.write_str(message),
+        }
+    }
+}
+
+impl std::error::Error for AtlasError {}
+
+// Book ch. 10 (traits): implementing `From<serde_json::Error>` tells the `?`
+// operator how to turn a JSON error into an `AtlasError`, so a function that
+// returns `Result<_, AtlasError>` can write `serde_json::from_str(..)?`.
+impl From<serde_json::Error> for AtlasError {
+    fn from(err: serde_json::Error) -> AtlasError {
+        AtlasError::Snapshot(err.to_string())
+    }
+}
+
+// Book ch. 10 (traits): the same conversion for the TOML data files.
+impl From<toml::de::Error> for AtlasError {
+    fn from(err: toml::de::Error) -> AtlasError {
+        AtlasError::Data(err.to_string())
+    }
+}

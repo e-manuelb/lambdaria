@@ -1,0 +1,37 @@
+# Synthetic layout for the converter tests: two core islands, so the island
+# order has no gaps. The real layout is crates/content/data/atlas-islands.toml.
+
+[[tracks]]
+id = "core"
+
+[tracks.pt]
+name = "Núcleo de teste"
+intro = "Ilhas inventadas para os testes."
+
+[tracks.en]
+name = "Test core"
+intro = "Invented islands for the tests."
+
+[[islands]]
+track = "core"
+id = "networking"
+order = 1
+atlas_regions = ["porto"]
+
+[islands.pt]
+name = "Redes de teste"
+intro = "Uma ilha inventada."
+
+[[islands]]
+track = "core"
+id = "career"
+order = 2
+atlas_regions = ["entrevista"]
+
+[islands.pt]
+name = "Carreira de teste"
+intro = "Outra ilha inventada."
+
+[islands.en]
+name = "Test career"
+intro = "Another invented island."

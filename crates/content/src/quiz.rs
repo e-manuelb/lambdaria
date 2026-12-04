@@ -14,7 +14,9 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
 use crate::error::{ContentError, ErrorKind};
-use crate::lesson::{PanelContent, folder_name, kebab_id, read_file, subdirs, toml_error};
+use crate::lesson::{
+    PanelContent, folder_name, kebab_id, kebab_ids, read_file, subdirs, toml_error,
+};
 
 /// Everything in a `lambdaria-quiz` checkout.
 #[derive(Debug)]
@@ -227,6 +229,8 @@ pub struct Boss {
     /// `<track>/<island>`, such as `"core/networking"`.
     pub island: String,
     pub requires: Vec<MasterId>,
+    /// Bosses that must be beaten before this one.
+    pub requires_bosses: Vec<String>,
     pub attacks: Vec<Attack>,
     pub phase2: Vec<Question>,
     /// `meta.toml`.
@@ -303,7 +307,8 @@ pub struct IncidentText {
     pub notes: BTreeMap<String, String>,
     pub q: String,
     pub options: Vec<String>,
-    pub hint: String,
+    /// A few Atlas incidents have no hint.
+    pub hint: Option<String>,
     pub why: String,
     #[serde(default)]
     pub panels: Vec<QuizPanel>,
@@ -379,6 +384,8 @@ struct BossMeta {
     atlas_id: Option<String>,
     island: String,
     requires: Vec<MasterId>,
+    #[serde(default, deserialize_with = "kebab_ids")]
+    requires_bosses: Vec<String>,
     #[serde(default)]
     attacks: Vec<Attack>,
     #[serde(default)]
@@ -639,6 +646,7 @@ fn load_boss(dir: &Path, errors: &mut Vec<ContentError>) -> Option<Boss> {
         atlas_id: data.atlas_id,
         island: data.island,
         requires: data.requires,
+        requires_bosses: data.requires_bosses,
         attacks: data.attacks,
         phase2,
         meta: source,

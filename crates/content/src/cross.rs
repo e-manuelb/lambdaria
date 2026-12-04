@@ -15,7 +15,7 @@ use crate::check::{
 };
 use crate::error::ErrorKind;
 use crate::lesson::{
-    self, Chapter, ChapterMeta, ContentTree, FileRole, FlowStep, Island, Master, MetaRole,
+    self, Bar, Chapter, ChapterMeta, ContentTree, FileRole, FlowStep, Island, Master, MetaRole,
     PanelContent, track_for_lang,
 };
 use crate::quiz::{
@@ -100,6 +100,19 @@ pub fn check(content: &ContentTree, quiz: &QuizTree, i18n: &I18nStatus) -> Repor
     // set?" in constant time, however many bosses there are, instead of
     // scanning a list for every lookup.
     let boss_ids: HashSet<&str> = quiz.bosses.iter().map(|boss| boss.id.as_str()).collect();
+    for boss in &quiz.bosses {
+        for id in boss
+            .requires_bosses
+            .iter()
+            .filter(|id| !boss_ids.contains(id.as_str()))
+        {
+            report.error(
+                &boss.meta.path,
+                boss.meta.line_of("requires_bosses ="),
+                ErrorKind::Structure(format!("required boss `{id}` has no folder")),
+            );
+        }
+    }
     for island in index.islands.values() {
         for id in island
             .meta
@@ -683,12 +696,23 @@ fn panel_words(title: Option<&str>, caption: Option<&str>, content: &PanelConten
             })
             .collect(),
         PanelContent::Table { rows, .. } => rows.iter().flatten().map(String::as_str).collect(),
-        PanelContent::Bars { items, .. } => items
-            .iter()
-            .flat_map(|bar| std::iter::once(bar.label.as_str()).chain(bar.text.as_deref()))
-            .collect(),
+        PanelContent::Bars { items, .. } => {
+            return words_of(title.into_iter().chain(caption))
+                + items.iter().map(bar_words).sum::<usize>();
+        }
     };
     words_of(title.into_iter().chain(caption).chain(texts))
+}
+
+/// The words of one bar, as `medir-mestre.js` counts them: it counts the
+/// bar's JSON text (`{"label":"a b","text":"c d"}`), so the label and the
+/// text are glued into one word where the JSON joins them. That is one
+/// word, plus one for each space inside the label and the text.
+fn bar_words(bar: &Bar) -> usize {
+    1 + std::iter::once(bar.label.as_str())
+        .chain(bar.text.as_deref())
+        .map(|text| words(text).saturating_sub(1))
+        .sum::<usize>()
 }
 
 /// The assessment words of one chapter in one language, and its notes.
@@ -732,9 +756,9 @@ fn chapter_assessment<'a>(
                     incident.log.as_str(),
                     incident.q.as_str(),
                     incident.why.as_str(),
-                    incident.hint.as_str(),
                 ]
                 .into_iter()
+                .chain(incident.hint.as_deref())
                 .chain(incident.options.iter().map(String::as_str)),
             ) + panels_words(&incident.panels);
             assessment
@@ -840,4 +864,26 @@ fn check_boss(boss: &Boss, index: &Index, i18n: &I18nStatus, report: &mut Report
         })
         .collect();
     check_questions("phase2", &boss.phase2, meta, &langs, report);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bar(label: &str, text: Option<&str>) -> Bar {
+        Bar {
+            label: label.to_string(),
+            value: 1.0,
+            color: None,
+            text: text.map(str::to_string),
+        }
+    }
+
+    #[test]
+    fn bar_words_match_the_atlas_count() {
+        // `{"label":"one two","text":"three four"}` splits into 3 words.
+        assert_eq!(bar_words(&bar("one two", Some("three four"))), 3);
+        assert_eq!(bar_words(&bar("one", Some("two"))), 1);
+        assert_eq!(bar_words(&bar("one two", None)), 2);
+    }
 }

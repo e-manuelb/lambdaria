@@ -1,0 +1,29 @@
+# Synthetic id mapping for the converter tests. Invented ids, not the Atlas.
+
+[[masters]]
+atlas_id = "tempo-ida-volta"
+id = "round-trip-time"
+
+[[masters]]
+atlas_id = "conversa-tecnica"
+id = "tech-talk"
+
+[[techniques]]
+atlas_id = "medirRtt"
+id = "measure-rtt"
+
+[[techniques]]
+atlas_id = "definirTimeout"
+id = "set-timeouts"
+
+[[techniques]]
+atlas_id = "ouvirPrimeiro"
+id = "listen-first"
+
+[[bosses]]
+atlas_id = "porto-espectro"
+id = "harbor-lag-wraith"
+
+[[bosses]]
+atlas_id = "entrevista-banca"
+id = "interview-panel"

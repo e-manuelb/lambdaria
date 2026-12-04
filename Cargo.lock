@@ -919,6 +919,7 @@ dependencies = [
  "lambdaria-shared",
  "pulldown-cmark",
  "serde",
+ "serde_json",
  "toml",
 ]
 
