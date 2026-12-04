@@ -1,0 +1,1011 @@
+//! The lesson half of the content (`content/`): its types and the parser
+//! that loads a whole tree. The format is described in
+//! `docs/content-format.md` and ADR 014.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::ops::Range;
+use std::path::{Path, PathBuf};
+
+use lambdaria_shared::content::{InvalidId, Lang, MasterId, Track, is_kebab_case};
+use pulldown_cmark::{CodeBlockKind, Event, HeadingLevel, Parser, Tag};
+use serde::de::{DeserializeOwned, Error as _};
+use serde::{Deserialize, Deserializer};
+
+use crate::error::{ContentError, ErrorKind};
+
+/// Keys that only the assessment half uses. None of them may appear in
+/// `content/` (ADR 004 and ADR 014).
+pub const ASSESSMENT_KEYS: [&str; 9] = [
+    "answer", "correct", "line", "bug_line", "right", "q", "options", "why", "hint",
+];
+
+/// Everything under `content/`.
+#[derive(Debug)]
+pub struct ContentTree {
+    pub root: PathBuf,
+    pub tracks: Vec<TrackContent>,
+}
+
+/// A track folder, such as `content/core/`.
+#[derive(Debug)]
+pub struct TrackContent {
+    pub dir: PathBuf,
+    pub track: Track,
+    /// Name and intro per language; English may be missing.
+    pub texts: BTreeMap<Lang, NameText>,
+    pub islands: Vec<Island>,
+}
+
+/// The `name` and `intro` of a track or island in one language.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NameText {
+    pub name: String,
+    pub intro: String,
+}
+
+/// An island folder, such as `content/core/networking/`.
+#[derive(Debug)]
+pub struct Island {
+    pub dir: PathBuf,
+    pub track: Track,
+    pub meta: IslandMeta,
+    pub texts: BTreeMap<Lang, NameText>,
+    /// In folder order.
+    pub masters: Vec<Master>,
+}
+
+impl Island {
+    /// The island's key in `i18n.toml`, such as `"core/networking"`.
+    pub fn key(&self) -> String {
+        format!("{}/{}", self.track, self.meta.id)
+    }
+}
+
+/// `island.toml`: neutral island data.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IslandMeta {
+    #[serde(deserialize_with = "kebab_id")]
+    pub id: String,
+    pub order: u16,
+    #[serde(default)]
+    pub atlas_regions: Vec<String>,
+    /// Boss ids only; the bosses live in lambdaria-quiz.
+    #[serde(default, deserialize_with = "kebab_ids")]
+    pub bosses: Vec<String>,
+}
+
+/// A master folder, such as `01-round-trip-time/`.
+#[derive(Debug)]
+pub struct Master {
+    pub dir: PathBuf,
+    pub meta: MasterMeta,
+    /// The lesson in each language found; English may be missing.
+    pub lessons: BTreeMap<Lang, Lesson>,
+}
+
+impl Master {
+    /// The folder name, such as `"01-round-trip-time"`.
+    pub fn folder(&self) -> &str {
+        self.dir
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("")
+    }
+}
+
+/// A master's `meta.toml`: the data that is the same in every language.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MasterMeta {
+    pub id: MasterId,
+    pub atlas_id: Option<String>,
+    pub order: u16,
+    pub atlas_page: Option<String>,
+    #[serde(deserialize_with = "kebab_ids")]
+    pub techniques: Vec<String>,
+    pub topic: Option<String>,
+    pub npc_look: Option<NpcLook>,
+    pub chapters: Vec<ChapterMeta>,
+}
+
+/// The master NPC's colors, from the Atlas map.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NpcLook {
+    pub skin: Option<String>,
+    pub hair: Option<String>,
+    pub shirt: Option<String>,
+    pub pants: Option<String>,
+    pub hat: Option<String>,
+}
+
+/// One `[[chapters]]` entry of `meta.toml`.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChapterMeta {
+    pub index: u8,
+    #[serde(default)]
+    pub extra: bool,
+    #[serde(default)]
+    pub prerequisites: Vec<String>,
+    pub files: Vec<FileMeta>,
+}
+
+/// One `[[chapters.files]]` entry of `meta.toml`: an IDE file.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FileMeta {
+    pub name: String,
+    pub role: MetaRole,
+    pub lang: String,
+    pub command: Option<String>,
+    #[serde(default)]
+    pub deps: Vec<String>,
+    pub slot: Option<String>,
+}
+
+/// `files.role` in `meta.toml`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MetaRole {
+    Idea,
+    Example,
+    Trap,
+    Incident,
+}
+
+/// One language file of a master, `pt.md` or `en.md`.
+#[derive(Debug)]
+pub struct Lesson {
+    pub path: PathBuf,
+    pub lang: Lang,
+    pub front: FrontMatter,
+    pub chapters: Vec<Chapter>,
+}
+
+/// `track.toml`: neutral track data.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TrackMeta {
+    id: Track,
+}
+
+/// The TOML front matter of a lesson, between the `+++` lines.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FrontMatter {
+    pub title: String,
+    pub npc: String,
+    pub hello: Vec<String>,
+    pub after: String,
+    #[serde(default)]
+    pub techniques: BTreeMap<String, TechniqueText>,
+}
+
+/// A technique's `name` and `desc` in one language.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TechniqueText {
+    pub name: String,
+    pub desc: String,
+}
+
+/// One chapter of a lesson: a `#` heading and what follows it.
+#[derive(Debug)]
+pub struct Chapter {
+    pub title: String,
+    /// The line of the `#` heading.
+    pub line: usize,
+    /// The bullet list under the heading.
+    pub summary: Vec<String>,
+    pub files: Vec<IdeFile>,
+}
+
+/// One IDE file of a chapter: a `##` heading and its blocks.
+#[derive(Debug)]
+pub struct IdeFile {
+    /// The file name in this language (the heading text).
+    pub name: String,
+    /// The line of the `##` heading.
+    pub line: usize,
+    pub role: FileRole,
+    /// The content blocks: one per track variant. Empty for a quiz slot.
+    pub body: Vec<CodeBlock>,
+    pub panels: Vec<Panel>,
+}
+
+/// What an IDE file is, as the lesson sees it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FileRole {
+    Idea,
+    Example,
+    /// A trap or incident: only its slot id is public.
+    QuizSlot(String),
+}
+
+/// A fenced content block with its `output` and `notes`.
+#[derive(Debug)]
+pub struct CodeBlock {
+    /// The info string, such as `"java"` or `"md"`.
+    pub lang: String,
+    /// The track this block is a variant for; `None` means every track.
+    pub track: Option<Track>,
+    pub code: String,
+    /// The line of the opening fence.
+    pub line: usize,
+    pub output: Option<String>,
+    // Book ch. 8 (collections): a `BTreeMap` keeps its keys sorted, so notes
+    // come out in line order and two maps compare key by key, which the
+    // PT/EN parity check relies on.
+    pub notes: BTreeMap<u16, String>,
+    /// The line of each note key, for error messages.
+    pub note_lines: BTreeMap<u16, usize>,
+}
+
+/// A side panel next to an IDE file.
+#[derive(Debug)]
+pub struct Panel {
+    pub title: Option<String>,
+    pub caption: Option<String>,
+    pub content: PanelContent,
+    /// The line of the opening fence.
+    pub line: usize,
+}
+
+/// The kind of a panel, with its fields.
+#[derive(Debug, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum PanelContent {
+    Text {
+        lines: Vec<String>,
+    },
+    List {
+        items: Vec<String>,
+    },
+    Flow {
+        steps: Vec<FlowStep>,
+    },
+    Table {
+        header: Vec<String>,
+        rows: Vec<Vec<String>>,
+    },
+    Bars {
+        unit: Option<String>,
+        #[serde(default)]
+        stacked: bool,
+        items: Vec<Bar>,
+    },
+}
+
+/// One step of a `flow` panel: a single step or steps that run in parallel.
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+pub enum FlowStep {
+    One(String),
+    Parallel(Vec<String>),
+}
+
+/// One bar of a `bars` panel.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Bar {
+    pub label: String,
+    pub value: f64,
+    pub color: Option<String>,
+    pub text: Option<String>,
+}
+
+/// Serde helper: a `String` field that must be a kebab-case id.
+fn kebab_id<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    let id = String::deserialize(deserializer)?;
+    if is_kebab_case(&id) {
+        Ok(id)
+    } else {
+        Err(D::Error::custom(InvalidId(id)))
+    }
+}
+
+/// Serde helper: a list of kebab-case ids.
+fn kebab_ids<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<String>, D::Error> {
+    let ids = Vec::<String>::deserialize(deserializer)?;
+    match ids.iter().find(|id| !is_kebab_case(id)) {
+        Some(bad) => Err(D::Error::custom(InvalidId(bad.clone()))),
+        None => Ok(ids),
+    }
+}
+
+/// The track that a code block's info string makes it a variant for, or
+/// `None` for a language every track sees (`md`, `sql`, `yaml`, ...).
+pub fn track_for_lang(lang: &str) -> Option<Track> {
+    let track = match lang {
+        "java" => Track::Java,
+        "kotlin" | "kt" => Track::Kotlin,
+        "python" | "py" => Track::Python,
+        "javascript" | "js" | "typescript" | "ts" => Track::JsTs,
+        "go" => Track::Go,
+        "rust" | "rs" => Track::Rust,
+        "c" | "cpp" | "c++" => Track::CCpp,
+        "csharp" | "cs" => Track::CSharp,
+        "php" => Track::Php,
+        "swift" => Track::Swift,
+        _ => return None,
+    };
+    Some(track)
+}
+
+// ---------------------------------------------------------------------------
+// Loading the tree
+// ---------------------------------------------------------------------------
+
+/// Loads every track, island and master under `root`.
+///
+/// It reads the whole tree even after a problem, so the caller gets every
+/// error with its file and line, not only the first one.
+// Book ch. 9 (error handling): instead of returning at the first `Err` with
+// `?`, each loader pushes its problems into one `Vec<ContentError>` and goes
+// on. The `Result` at the end is `Ok` only if that list stayed empty.
+pub fn load_tree(root: &Path) -> Result<ContentTree, Vec<ContentError>> {
+    let mut errors = Vec::new();
+    let mut tracks = Vec::new();
+    for dir in subdirs(root, &mut errors) {
+        let name = folder_name(&dir);
+        match Track::from_id(&name) {
+            Some(track) => {
+                if let Some(content) = load_track(&dir, track, &mut errors) {
+                    tracks.push(content);
+                }
+            }
+            None => errors.push(ContentError::new(
+                &dir,
+                None,
+                ErrorKind::Naming(format!("`{name}` is not a track id")),
+            )),
+        }
+    }
+    if errors.is_empty() {
+        Ok(ContentTree {
+            root: root.to_path_buf(),
+            tracks,
+        })
+    } else {
+        Err(errors)
+    }
+}
+
+fn folder_name(path: &Path) -> String {
+    path.file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default()
+}
+
+/// The subfolders of `dir`, sorted by name, without hidden ones.
+fn subdirs(dir: &Path, errors: &mut Vec<ContentError>) -> Vec<PathBuf> {
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(err) => {
+            errors.push(ContentError::new(dir, None, ErrorKind::Io(err.to_string())));
+            return Vec::new();
+        }
+    };
+    let mut dirs: Vec<PathBuf> = entries
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| path.is_dir() && !folder_name(path).starts_with('.'))
+        .collect();
+    dirs.sort();
+    dirs
+}
+
+fn read_file(path: &Path, errors: &mut Vec<ContentError>) -> Option<String> {
+    match fs::read_to_string(path) {
+        Ok(text) => Some(text),
+        Err(err) => {
+            errors.push(ContentError::new(
+                path,
+                None,
+                ErrorKind::Io(err.to_string()),
+            ));
+            None
+        }
+    }
+}
+
+/// Reads and parses the required TOML file `dir/name`.
+fn read_toml<T: DeserializeOwned>(
+    dir: &Path,
+    name: &'static str,
+    errors: &mut Vec<ContentError>,
+) -> Option<T> {
+    let path = dir.join(name);
+    if !path.exists() {
+        errors.push(ContentError::new(dir, None, ErrorKind::MissingFile(name)));
+        return None;
+    }
+    let text = read_file(&path, errors)?;
+    parse_toml(&path, &text, 1, errors)
+}
+
+/// Parses TOML that starts on line `first_line` of `path`: first as a plain
+/// table, to reject assessment keys by name, then as `T`.
+fn parse_toml<T: DeserializeOwned>(
+    path: &Path,
+    src: &str,
+    first_line: usize,
+    errors: &mut Vec<ContentError>,
+) -> Option<T> {
+    let table: toml::Table = match toml::from_str(src) {
+        Ok(table) => table,
+        Err(err) => {
+            errors.push(toml_error(path, src, first_line, &err));
+            return None;
+        }
+    };
+    let mut found = Vec::new();
+    assessment_keys(&table, &mut found);
+    if !found.is_empty() {
+        found.sort();
+        found.dedup();
+        for key in found {
+            let line = first_line + key_line(src, &key).unwrap_or(0);
+            errors.push(ContentError::new(
+                path,
+                Some(line),
+                ErrorKind::AssessmentKey(key),
+            ));
+        }
+        return None;
+    }
+    match toml::from_str(src) {
+        Ok(value) => Some(value),
+        Err(err) => {
+            errors.push(toml_error(path, src, first_line, &err));
+            None
+        }
+    }
+}
+
+fn toml_error(path: &Path, src: &str, first_line: usize, err: &toml::de::Error) -> ContentError {
+    let line = err
+        .span()
+        .and_then(|span| src.get(..span.start))
+        .map(|before| first_line + before.matches('\n').count());
+    ContentError::new(path, line, ErrorKind::Toml(err.message().to_string()))
+}
+
+/// Collects the assessment keys anywhere in `table`, nested tables included.
+fn assessment_keys(table: &toml::Table, found: &mut Vec<String>) {
+    for (key, value) in table {
+        if ASSESSMENT_KEYS.contains(&key.as_str()) {
+            found.push(key.clone());
+        }
+        match value {
+            toml::Value::Table(inner) => assessment_keys(inner, found),
+            toml::Value::Array(items) => {
+                for item in items {
+                    if let toml::Value::Table(inner) = item {
+                        assessment_keys(inner, found);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// The index, from 0, of the first line of `src` that sets `key`.
+fn key_line(src: &str, key: &str) -> Option<usize> {
+    let sets_key = |line: &str| {
+        line.trim_start().strip_prefix(key).is_some_and(|rest| {
+            let rest = rest.trim_start();
+            rest.starts_with('=') || rest.starts_with('.')
+        })
+    };
+    let inline = format!("{key} =");
+    src.lines()
+        .position(sets_key)
+        .or_else(|| src.lines().position(|line| line.contains(&inline)))
+}
+
+fn load_track(dir: &Path, track: Track, errors: &mut Vec<ContentError>) -> Option<TrackContent> {
+    let island_dirs = subdirs(dir, errors);
+    // A track folder with no island and no `track.toml` (only a `.gitkeep`)
+    // is a placeholder for content to come.
+    if island_dirs.is_empty() && !dir.join("track.toml").exists() {
+        return None;
+    }
+    if let Some(meta) = read_toml::<TrackMeta>(dir, "track.toml", errors)
+        && meta.id != track
+    {
+        errors.push(ContentError::new(
+            dir.join("track.toml"),
+            Some(1),
+            ErrorKind::Naming(format!("track id `{}` does not match its folder", meta.id)),
+        ));
+    }
+    let texts = load_texts(dir, errors);
+    let islands = island_dirs
+        .iter()
+        .filter_map(|island| load_island(island, track, errors))
+        .collect();
+    Some(TrackContent {
+        dir: dir.to_path_buf(),
+        track,
+        texts,
+        islands,
+    })
+}
+
+/// Loads `pt.toml` (required) and `en.toml` (may be missing) of a track or
+/// island.
+fn load_texts(dir: &Path, errors: &mut Vec<ContentError>) -> BTreeMap<Lang, NameText> {
+    let mut texts = BTreeMap::new();
+    for lang in Lang::ALL {
+        let name = match lang {
+            Lang::Pt => "pt.toml",
+            Lang::En => "en.toml",
+        };
+        // Only `pt.toml` is required: a missing English file is reported by
+        // the checks, not here.
+        let required = lang == Lang::Pt;
+        if (required || dir.join(name).exists())
+            && let Some(text) = read_toml(dir, name, errors)
+        {
+            texts.insert(lang, text);
+        }
+    }
+    texts
+}
+
+fn load_island(dir: &Path, track: Track, errors: &mut Vec<ContentError>) -> Option<Island> {
+    let meta: Option<IslandMeta> = read_toml(dir, "island.toml", errors);
+    if let Some(meta) = &meta
+        && meta.id != folder_name(dir)
+    {
+        errors.push(ContentError::new(
+            dir.join("island.toml"),
+            Some(1),
+            ErrorKind::Naming(format!(
+                "island id `{}` does not match its folder `{}`",
+                meta.id,
+                folder_name(dir)
+            )),
+        ));
+    }
+    let texts = load_texts(dir, errors);
+    let masters = subdirs(dir, errors)
+        .iter()
+        .filter_map(|master| load_master(master, errors))
+        .collect();
+    Some(Island {
+        dir: dir.to_path_buf(),
+        track,
+        meta: meta?,
+        texts,
+        masters,
+    })
+}
+
+fn load_master(dir: &Path, errors: &mut Vec<ContentError>) -> Option<Master> {
+    let meta: Option<MasterMeta> = read_toml(dir, "meta.toml", errors);
+    let mut lessons = BTreeMap::new();
+    for lang in Lang::ALL {
+        let path = dir.join(format!("{lang}.md"));
+        if !path.exists() {
+            if lang == Lang::Pt {
+                errors.push(ContentError::new(
+                    dir,
+                    None,
+                    ErrorKind::MissingFile("pt.md"),
+                ));
+            }
+            continue;
+        }
+        let Some(src) = read_file(&path, errors) else {
+            continue;
+        };
+        if let Some(lesson) = parse_lesson(&path, lang, &src, meta.as_ref(), errors) {
+            lessons.insert(lang, lesson);
+        }
+    }
+    Some(Master {
+        dir: dir.to_path_buf(),
+        meta: meta?,
+        lessons,
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Parsing one lesson file
+// ---------------------------------------------------------------------------
+
+/// Parses `pt.md` or `en.md`. `meta` (if it loaded) tells idea files from
+/// example files.
+pub fn parse_lesson(
+    path: &Path,
+    lang: Lang,
+    src: &str,
+    meta: Option<&MasterMeta>,
+    errors: &mut Vec<ContentError>,
+) -> Option<Lesson> {
+    let format_error = |line, message: &str| {
+        ContentError::new(path, Some(line), ErrorKind::Format(message.to_string()))
+    };
+    let Some(rest) = src.strip_prefix("+++\n") else {
+        errors.push(format_error(
+            1,
+            "a lesson starts with a `+++` line and TOML front matter",
+        ));
+        return None;
+    };
+    let Some(end) = rest.find("\n+++\n") else {
+        errors.push(format_error(
+            1,
+            "the front matter has no closing `+++` line",
+        ));
+        return None;
+    };
+    let front_src = &rest[..=end];
+    let body = &rest[end + 5..];
+    // Line 1 is `+++`, the front matter follows, then the closing `+++`.
+    let body_first_line = front_src.matches('\n').count() + 3;
+
+    let errors_before = errors.len();
+    let front: Option<FrontMatter> = parse_toml(path, front_src, 2, errors);
+    let mut chapters = BodyParser {
+        path,
+        body,
+        first_line: body_first_line,
+        errors,
+        chapters: Vec::new(),
+    }
+    .parse();
+
+    if let Some(meta) = meta {
+        for (chapter, chapter_meta) in chapters.iter_mut().zip(&meta.chapters) {
+            for (file, file_meta) in chapter.files.iter_mut().zip(&chapter_meta.files) {
+                if file.role == FileRole::Idea && file_meta.role == MetaRole::Example {
+                    file.role = FileRole::Example;
+                }
+            }
+        }
+    }
+
+    if errors.len() > errors_before {
+        return None;
+    }
+    Some(Lesson {
+        path: path.to_path_buf(),
+        lang,
+        front: front?,
+        chapters,
+    })
+}
+
+/// Walks the Markdown body of a lesson, block by block.
+struct BodyParser<'a> {
+    path: &'a Path,
+    body: &'a str,
+    /// The line of the file where `body` starts.
+    first_line: usize,
+    errors: &'a mut Vec<ContentError>,
+    chapters: Vec<Chapter>,
+}
+
+const UNEXPECTED: &str = "unexpected Markdown here: a lesson body holds only `#` and `##` \
+     headings, the summary list, fenced blocks and `{{quiz:<slot>}}` lines";
+
+impl BodyParser<'_> {
+    fn parse(mut self) -> Vec<Chapter> {
+        let body = self.body;
+        let mut events = Parser::new(body).into_offset_iter();
+        while let Some((event, range)) = events.next() {
+            let Event::Start(tag) = event else {
+                self.error(range.start, UNEXPECTED);
+                continue;
+            };
+            // Every block is handled as a whole: its inner events are taken
+            // out of the iterator here.
+            let inner = take_inner(&mut events);
+            match tag {
+                Tag::Heading { level, .. } => self.heading(level, range),
+                Tag::List(None) => self.summary(&inner, range),
+                Tag::CodeBlock(CodeBlockKind::Fenced(info)) => {
+                    let lang = info.split_whitespace().next().unwrap_or("").to_string();
+                    let code: String = inner
+                        .iter()
+                        .filter_map(|(event, _)| match event {
+                            Event::Text(text) => Some(text.as_ref()),
+                            _ => None,
+                        })
+                        .collect();
+                    self.fenced(lang, code, range.start);
+                }
+                Tag::Paragraph => {
+                    let raw = body[range.clone()].trim();
+                    match raw
+                        .strip_prefix("{{quiz:")
+                        .and_then(|r| r.strip_suffix("}}"))
+                    {
+                        Some(slot) => self.slot(slot, range.start),
+                        None => self.error(range.start, UNEXPECTED),
+                    }
+                }
+                _ => self.error(range.start, UNEXPECTED),
+            }
+        }
+        self.chapters
+    }
+
+    /// The file line of a byte offset in the body.
+    fn line(&self, offset: usize) -> usize {
+        self.first_line + self.body[..offset].matches('\n').count()
+    }
+
+    fn error(&mut self, offset: usize, message: &str) {
+        let line = self.line(offset);
+        self.errors.push(ContentError::new(
+            self.path,
+            Some(line),
+            ErrorKind::Format(message.to_string()),
+        ));
+    }
+
+    fn heading(&mut self, level: HeadingLevel, range: Range<usize>) {
+        let raw = self.body[range.clone()].trim();
+        if !raw.starts_with('#') {
+            self.error(range.start, "use `#` headings, not underlined ones");
+            return;
+        }
+        let title = raw.trim_start_matches('#').trim().to_string();
+        let line = self.line(range.start);
+        match level {
+            HeadingLevel::H1 => self.chapters.push(Chapter {
+                title,
+                line,
+                summary: Vec::new(),
+                files: Vec::new(),
+            }),
+            HeadingLevel::H2 => match self.chapters.last_mut() {
+                Some(chapter) => chapter.files.push(IdeFile {
+                    name: title,
+                    line,
+                    role: FileRole::Idea,
+                    body: Vec::new(),
+                    panels: Vec::new(),
+                }),
+                None => self.error(range.start, "a `##` file heading needs a `#` chapter first"),
+            },
+            _ => self.error(
+                range.start,
+                "only `#` (chapter) and `##` (file) headings are allowed",
+            ),
+        }
+    }
+
+    /// The bullet list right under a chapter heading.
+    fn summary(&mut self, inner: &[(Event<'_>, Range<usize>)], range: Range<usize>) {
+        let body = self.body;
+        let Some(chapter) = self
+            .chapters
+            .last_mut()
+            .filter(|chapter| chapter.files.is_empty() && chapter.summary.is_empty())
+        else {
+            self.error(
+                range.start,
+                "a list is allowed only right under a `#` chapter heading",
+            );
+            return;
+        };
+        // Only the list's own items, not the items of a nested list.
+        let mut depth = 0;
+        for (event, item_range) in inner {
+            match event {
+                Event::Start(tag) => {
+                    if depth == 0 && matches!(tag, Tag::Item) {
+                        let raw = body[item_range.clone()].trim();
+                        let raw = raw
+                            .strip_prefix(['-', '*', '+'])
+                            .unwrap_or(raw)
+                            .trim_start();
+                        let text: Vec<&str> = raw.lines().map(str::trim).collect();
+                        chapter.summary.push(text.join(" "));
+                    }
+                    depth += 1;
+                }
+                Event::End(_) => depth -= 1,
+                _ => {}
+            }
+        }
+    }
+
+    fn fenced(&mut self, lang: String, code: String, offset: usize) {
+        let fence_line = self.line(offset);
+        let Some(file) = self.chapters.last_mut().and_then(|c| c.files.last_mut()) else {
+            self.error(
+                offset,
+                "a fenced block belongs to a file section (`##` heading)",
+            );
+            return;
+        };
+        let problem = if let FileRole::QuizSlot(_) = file.role {
+            Some("a quiz slot section holds only its `{{quiz:<slot>}}` line")
+        } else if lang.is_empty() {
+            Some("a fenced block needs an info string: its language")
+        } else if lang == "panel" {
+            if let Some(panel) = parse_panel(self.path, &code, fence_line, self.errors) {
+                file.panels.push(panel);
+            }
+            None
+        } else if !file.panels.is_empty() {
+            Some("`panel` blocks come last in a file section")
+        } else if lang == "output" {
+            match file.body.last_mut() {
+                None => Some("an `output` block follows a content block"),
+                Some(block) if block.output.is_some() => {
+                    Some("a content block has at most one `output` block")
+                }
+                Some(block) if !block.notes.is_empty() => {
+                    Some("the `output` block comes before the `notes` block")
+                }
+                Some(block) => {
+                    block.output = Some(code);
+                    None
+                }
+            }
+        } else if lang == "notes" {
+            match file.body.last_mut() {
+                None => Some("a `notes` block follows a content block"),
+                Some(block) if !block.notes.is_empty() => {
+                    Some("a content block has at most one `notes` block")
+                }
+                Some(block) => {
+                    parse_notes(self.path, &code, fence_line + 1, block, self.errors);
+                    None
+                }
+            }
+        } else {
+            file.body.push(CodeBlock {
+                track: track_for_lang(&lang),
+                lang,
+                code,
+                line: fence_line,
+                output: None,
+                notes: BTreeMap::new(),
+                note_lines: BTreeMap::new(),
+            });
+            None
+        };
+        if let Some(message) = problem {
+            self.error(offset, message);
+        }
+    }
+
+    fn slot(&mut self, slot: &str, offset: usize) {
+        let problem = match self.chapters.last_mut().and_then(|c| c.files.last_mut()) {
+            None => Some("a `{{quiz:<slot>}}` line belongs to a file section".to_string()),
+            Some(file) if !file.body.is_empty() || file.role != FileRole::Idea => {
+                Some("a quiz slot section holds only its `{{quiz:<slot>}}` line".to_string())
+            }
+            Some(_) if !is_kebab_case(slot) => Some(InvalidId(slot.to_string()).to_string()),
+            Some(file) => {
+                file.role = FileRole::QuizSlot(slot.to_string());
+                None
+            }
+        };
+        if let Some(message) = problem {
+            self.error(offset, &message);
+        }
+    }
+}
+
+/// Takes the events inside the block that just started, up to and
+/// including its end, out of `events`.
+fn take_inner<'a>(
+    events: &mut impl Iterator<Item = (Event<'a>, Range<usize>)>,
+) -> Vec<(Event<'a>, Range<usize>)> {
+    let mut depth = 1;
+    let mut inner = Vec::new();
+    for (event, range) in events.by_ref() {
+        match event {
+            Event::Start(_) => depth += 1,
+            Event::End(_) => {
+                depth -= 1;
+                if depth == 0 {
+                    break;
+                }
+            }
+            _ => {}
+        }
+        inner.push((event, range));
+    }
+    inner
+}
+
+/// Parses a `notes` block (TOML, line number → note) into `block`.
+fn parse_notes(
+    path: &Path,
+    src: &str,
+    first_line: usize,
+    block: &mut CodeBlock,
+    errors: &mut Vec<ContentError>,
+) {
+    let Some(notes) = parse_toml::<BTreeMap<String, String>>(path, src, first_line, errors) else {
+        return;
+    };
+    for (key, note) in notes {
+        let line = first_line + key_line(src, &key).unwrap_or(0);
+        match key.parse::<u16>() {
+            Ok(number) => {
+                block.notes.insert(number, note);
+                block.note_lines.insert(number, line);
+            }
+            Err(_) => errors.push(ContentError::new(
+                path,
+                Some(line),
+                ErrorKind::Format(format!("note key `{key}` is not a line number")),
+            )),
+        }
+    }
+}
+
+/// Parses a `panel` block whose fence is on `fence_line`.
+fn parse_panel(
+    path: &Path,
+    src: &str,
+    fence_line: usize,
+    errors: &mut Vec<ContentError>,
+) -> Option<Panel> {
+    let mut table: toml::Table = parse_toml(path, src, fence_line + 1, errors)?;
+    let mut problem = |message: String| {
+        errors.push(ContentError::new(
+            path,
+            Some(fence_line),
+            ErrorKind::Format(message),
+        ));
+    };
+    let fields: &[&str] = match table.get("kind").and_then(toml::Value::as_str) {
+        Some("text") => &["lines"],
+        Some("list") => &["items"],
+        Some("flow") => &["steps"],
+        Some("table") => &["header", "rows"],
+        Some("bars") => &["unit", "stacked", "items"],
+        _ => {
+            problem("a panel needs `kind`: text, list, flow, table or bars".to_string());
+            return None;
+        }
+    };
+    let mut text_field = |name: &str| match table.remove(name) {
+        None => Ok(None),
+        Some(toml::Value::String(text)) => Ok(Some(text)),
+        Some(_) => Err(format!("panel `{name}` must be a string")),
+    };
+    let (title, caption) = match (text_field("title"), text_field("caption")) {
+        (Ok(title), Ok(caption)) => (title, caption),
+        (Err(message), _) | (_, Err(message)) => {
+            problem(message);
+            return None;
+        }
+    };
+    if let Some(key) = table
+        .keys()
+        .find(|key| *key != "kind" && !fields.contains(&key.as_str()))
+    {
+        problem(format!("unknown panel key `{key}`"));
+        return None;
+    }
+    match toml::Value::Table(table).try_into::<PanelContent>() {
+        Ok(content) => Some(Panel {
+            title,
+            caption,
+            content,
+            line: fence_line,
+        }),
+        Err(err) => {
+            problem(format!("panel: {}", err.message()));
+            None
+        }
+    }
+}

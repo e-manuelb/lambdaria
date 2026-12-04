@@ -2,7 +2,7 @@
 # shared by every crate listed under `members`.
 [workspace]
 resolver = "3"
-members = ["crates/shared", "crates/server", "crates/client"]
+members = ["crates/shared", "crates/server", "crates/client", "crates/content"]
 
 # Values that member crates inherit with `field.workspace = true`.
 [workspace.package]

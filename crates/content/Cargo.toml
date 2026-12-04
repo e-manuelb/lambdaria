@@ -1,0 +1,19 @@
+[package]
+name = "lambdaria-content"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+lambdaria-shared = { path = "../shared" }
+# Serialization framework; `derive` turns the format's TOML tables into
+# Rust structs and enums.
+serde.workspace = true
+# TOML parser: `meta.toml`, the front matter and the TOML blocks of a lesson.
+toml = { version = "1", default-features = false, features = ["std", "serde", "parse"] }
+# Markdown parser: walks the headings, lists and fenced blocks of `pt.md`
+# and `en.md`, with byte offsets for line numbers. Default features off: the
+# HTML renderer is not needed.
+pulldown-cmark = { version = "0.13", default-features = false }

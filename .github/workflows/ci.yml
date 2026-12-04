@@ -69,6 +69,11 @@ jobs:
             exit 1
           fi
 
+      # The lesson format, PT/EN parity and EN completeness of content/
+      # (ADR 017). Assessment keys in content/ fail here too (ADR 004).
+      - name: Content check
+        run: cargo run -p lambdaria-content --locked -- check content
+
       - name: Install trunk
         run: |
           curl -fsSL -o trunk.tar.gz \
