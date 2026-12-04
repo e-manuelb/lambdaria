@@ -23,7 +23,7 @@ pub const COOKIE_NAME: &str = "__Host-lambdaria_session";
 pub const SESSION_TTL: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
 /// A session token. Only the browser has it; the server keeps its hash.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, Hash)]
 pub struct Token([u8; 32]);
 
 // Book ch. 10 (traits): a hand-written `Debug` that never prints the bytes,
@@ -143,16 +143,23 @@ pub fn clear_cookie() -> String {
 /// The session token in the request's `Cookie` headers, if there is a
 /// well-formed one.
 pub fn token_from(headers: &HeaderMap) -> Option<Token> {
+    cookie_value(headers, COOKIE_NAME).and_then(Token::from_hex)
+}
+
+/// The value of the cookie `name` in the request's `Cookie` headers.
+pub(crate) fn cookie_value<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     // A request may carry several `Cookie` headers, each with several
     // `name=value` pairs separated by `;`.
+    // Book ch. 10 (lifetimes): the `&str` returned points into `headers`,
+    // so `'a` ties it to them: it can't outlive the request.
     headers
         .get_all(header::COOKIE)
         .iter()
         .filter_map(|value| value.to_str().ok())
         .flat_map(|value| value.split(';'))
         .filter_map(|pair| pair.trim().split_once('='))
-        .find(|(name, _)| *name == COOKIE_NAME)
-        .and_then(|(_, value)| Token::from_hex(value))
+        .find(|(cookie, _)| *cookie == name)
+        .map(|(_, value)| value)
 }
 
 #[cfg(test)]

@@ -24,6 +24,8 @@ use lambdaria_shared::crate_version;
 use lambdaria_shared::protocol::PROTOCOL_VERSION;
 use sqlx::PgPool;
 
+use crate::auth::github::{GitHubProvider, GitHubSettings};
+use crate::auth::oauth_state::PendingLogins;
 use crate::config::Allowlist;
 use crate::rooms::Rooms;
 
@@ -64,6 +66,9 @@ pub struct Settings {
     pub login_allowlist: Allowlist,
     /// How long a session lasts.
     pub session_ttl: Duration,
+    /// The GitHub OAuth app (`LAMBDARIA_GITHUB_CLIENT_ID` and
+    /// `LAMBDARIA_GITHUB_CLIENT_SECRET`). `None`: login is unavailable.
+    pub github: Option<GitHubSettings>,
 }
 
 impl Default for Settings {
@@ -80,6 +85,7 @@ impl Default for Settings {
             client_origin: None,
             login_allowlist: Allowlist::Nobody,
             session_ttl: auth::session::SESSION_TTL,
+            github: None,
         }
     }
 }
@@ -91,7 +97,7 @@ pub fn app() -> Router {
 }
 
 /// What every handler can reach: the plaza directory, the database pool
-/// (if there is one) and the settings.
+/// (if there is one), the settings and the login in progress.
 // Book ch. 16 (Arc): cloning the state for each request only copies
 // pointers; the directory and the settings are shared, not copied.
 #[derive(Debug, Clone)]
@@ -99,6 +105,10 @@ pub(crate) struct AppState {
     pub rooms: Arc<Rooms>,
     pub pool: Option<PgPool>,
     pub settings: Arc<Settings>,
+    /// The GitHub provider, built once so its connection pool is shared.
+    pub github: Option<GitHubProvider>,
+    /// OAuth states handed out and not used yet.
+    pub pending_logins: Arc<PendingLogins>,
 }
 
 impl AppState {
@@ -106,8 +116,17 @@ impl AppState {
         AppState {
             rooms: Arc::new(Rooms::new(settings.clone())),
             pool,
+            github: settings.github.clone().map(GitHubProvider::new),
             settings: Arc::new(settings),
+            pending_logins: Arc::default(),
         }
+    }
+
+    /// Whether players can sign in with GitHub here: it takes the OAuth
+    /// app, a database for the accounts and a client origin to send the
+    /// browser back to.
+    pub(crate) fn login_available(&self) -> bool {
+        self.github.is_some() && self.pool.is_some() && self.settings.client_origin.is_some()
     }
 }
 
@@ -116,6 +135,9 @@ impl AppState {
 pub fn app_with(settings: Settings, pool: Option<PgPool>) -> Router {
     if pool.is_none() {
         tracing::info!("no DATABASE_URL: accounts are off, guests only");
+    }
+    if settings.github.is_none() {
+        tracing::info!("no GitHub OAuth app configured: login is unavailable");
     }
     if settings.client_origin.is_none() {
         tracing::info!(

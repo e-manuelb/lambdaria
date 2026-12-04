@@ -21,6 +21,10 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
 use tower::ServiceExt;
 
+// Book ch. 11 (integration tests): `tests/support/mod.rs` is a module
+// shared by several test files, not a test binary of its own.
+mod support;
+
 /// The client origin the tests configure, as staging does.
 const CLIENT_ORIGIN: &str = "https://staging.lambdaria.dev";
 const OTHER_ORIGIN: &str = "https://evil.example";
@@ -430,4 +434,378 @@ async fn dev_login_signs_in_allowed_users_only(pool: PgPool) {
     let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(json["login"], "alice");
     assert_eq!(json["needs_profile"], true);
+}
+
+// ---------------------------------------------------------------------------
+// The GitHub login (M2 Task 7). GitHub's two endpoints are a mock server on
+// 127.0.0.1, so these tests never reach the network.
+// ---------------------------------------------------------------------------
+
+mod github_login {
+    use std::collections::HashMap;
+
+    use axum::Router;
+    use axum::response::Response;
+    use lambdaria_server::auth::github::AUTHORIZE_URL;
+    use lambdaria_server::config::Allowlist;
+
+    use super::support::{self, CLIENT_ID, FAKE_SECRET, spawn_mock_github};
+    use super::*;
+
+    const OAUTH_COOKIE: &str = "__Host-lambdaria_oauth";
+
+    /// Settings with the OAuth app pointed at the mock and only Alice
+    /// (101) on the allowlist.
+    fn github_settings(mock: SocketAddr) -> Settings {
+        Settings {
+            login_allowlist: Allowlist::Ids([101].into()),
+            github: Some(support::github(mock)),
+            ..settings()
+        }
+    }
+
+    /// One router per test: `start` and `callback` must share its pending
+    /// states, so each request goes to a clone of the same router.
+    async fn send(app: &Router, request: Request<Body>) -> Response {
+        app.clone().oneshot(request).await.unwrap()
+    }
+
+    fn get_req(uri: &str, cookie: Option<&str>) -> Request<Body> {
+        let mut request = Request::get(uri);
+        if let Some(cookie) = cookie {
+            request = request.header(header::COOKIE, cookie);
+        }
+        request.body(Body::empty()).unwrap()
+    }
+
+    fn location(response: &Response) -> String {
+        response.headers()[header::LOCATION]
+            .to_str()
+            .unwrap()
+            .to_string()
+    }
+
+    /// Every `Set-Cookie` of a response.
+    fn set_cookies(response: &Response) -> Vec<String> {
+        response
+            .headers()
+            .get_all(header::SET_COOKIE)
+            .iter()
+            .map(|value| value.to_str().unwrap().to_string())
+            .collect()
+    }
+
+    /// The `name=value` part of the `Set-Cookie` named `name`, if any.
+    fn cookie_pair(response: &Response, name: &str) -> Option<String> {
+        set_cookies(response)
+            .into_iter()
+            .find(|cookie| cookie.starts_with(&format!("{name}=")))
+            .map(|cookie| cookie.split(';').next().unwrap().to_string())
+    }
+
+    /// Starts a login; returns the state from GitHub's URL and the state
+    /// cookie as the browser would send it back.
+    async fn start(app: &Router) -> (String, String) {
+        let response = send(app, get_req("/auth/github/start?age=1&lang=en", None)).await;
+        assert_eq!(response.status(), StatusCode::SEE_OTHER);
+        let location = location(&response);
+        let state = location
+            .split(['?', '&'])
+            .find_map(|part| part.strip_prefix("state="))
+            .unwrap()
+            .to_string();
+        (state, cookie_pair(&response, OAUTH_COOKIE).unwrap())
+    }
+
+    async fn callback(app: &Router, code: &str, state: &str, cookie: Option<&str>) -> Response {
+        let uri = format!("/auth/github/callback?code={code}&state={state}");
+        send(app, get_req(&uri, cookie)).await
+    }
+
+    /// A full login with `code`; returns the callback's response.
+    async fn login(app: &Router, code: &str) -> Response {
+        let (state, cookie) = start(app).await;
+        callback(app, code, &state, Some(&cookie)).await
+    }
+
+    fn refused_with(response: &Response, reason: &str) {
+        assert_eq!(response.status(), StatusCode::SEE_OTHER);
+        assert_eq!(
+            location(response),
+            format!("{CLIENT_ORIGIN}/?login={reason}")
+        );
+        assert!(cookie_pair(response, COOKIE_NAME).is_none());
+        // The state cookie is deleted whatever happened.
+        assert!(
+            set_cookies(response)
+                .iter()
+                .any(|c| c.starts_with(&format!("{OAUTH_COOKIE}=;")) && c.contains("Max-Age=0")),
+            "{:?}",
+            set_cookies(response)
+        );
+    }
+
+    async fn accounts(pool: &PgPool) -> Vec<(i64, String)> {
+        sqlx::query_as("SELECT github_id, github_login FROM accounts ORDER BY id")
+            .fetch_all(pool)
+            .await
+            .unwrap()
+    }
+
+    async fn json(response: Response) -> serde_json::Value {
+        let body = axum::body::to_bytes(response.into_body(), 4096)
+            .await
+            .unwrap();
+        serde_json::from_slice(&body).unwrap()
+    }
+
+    #[sqlx::test]
+    async fn start_without_age_is_refused(pool: PgPool) {
+        let app = app_with(github_settings(spawn_mock_github().await), Some(pool));
+        for uri in [
+            "/auth/github/start",
+            "/auth/github/start?lang=pt",
+            "/auth/github/start?age=0&lang=pt",
+            "/auth/github/start?age=yes",
+        ] {
+            let response = send(&app, get_req(uri, None)).await;
+            assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{uri}");
+            assert!(set_cookies(&response).is_empty(), "{uri}");
+        }
+    }
+
+    #[sqlx::test]
+    async fn start_without_config_is_503(pool: PgPool) {
+        // No OAuth app (client id or secret missing).
+        let app = app_with(settings(), Some(pool.clone()));
+        let response = send(&app, get_req("/auth/github/start?age=1", None)).await;
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let me = send(&app, get_req("/me", None)).await;
+        assert_eq!(me.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(json(me).await["login_available"], false);
+
+        // An OAuth app but no database: no accounts, so no login either.
+        let app = app_with(github_settings(spawn_mock_github().await), None);
+        let response = send(&app, get_req("/auth/github/start?age=1", None)).await;
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(
+            json(send(&app, get_req("/me", None)).await).await["login_available"],
+            false
+        );
+    }
+
+    #[sqlx::test]
+    async fn start_sets_state_cookie_and_redirects_without_scopes(pool: PgPool) {
+        let app = app_with(github_settings(spawn_mock_github().await), Some(pool));
+        let response = send(&app, get_req("/auth/github/start?age=1&lang=en", None)).await;
+        assert_eq!(response.status(), StatusCode::SEE_OTHER);
+
+        let location = location(&response);
+        let (base, query) = location.split_once('?').unwrap();
+        assert_eq!(base, AUTHORIZE_URL);
+        let params: HashMap<&str, &str> = query
+            .split('&')
+            .map(|pair| pair.split_once('=').unwrap())
+            .collect();
+        assert_eq!(params["client_id"], CLIENT_ID);
+        let state = params["state"];
+        assert_eq!(state.len(), 64);
+        // No scopes: public profile only, no e-mail.
+        assert!(!location.contains("scope"), "{location}");
+        assert!(!location.contains(FAKE_SECRET));
+
+        let cookies = set_cookies(&response);
+        assert_eq!(cookies.len(), 1);
+        let parts: Vec<&str> = cookies[0].split("; ").collect();
+        assert_eq!(parts[0], format!("{OAUTH_COOKIE}={state}.1.en"));
+        for flag in [
+            "HttpOnly",
+            "Secure",
+            "SameSite=Lax",
+            "Path=/",
+            "Max-Age=600",
+        ] {
+            assert!(parts.contains(&flag), "{flag} missing in {}", cookies[0]);
+        }
+        assert!(!cookies[0].to_ascii_lowercase().contains("domain"));
+
+        // Two starts never share a state.
+        let (other, _) = start(&app).await;
+        assert_ne!(other, state);
+        // And the client is told login is on.
+        let me = send(&app, get_req("/me", None)).await;
+        assert_eq!(json(me).await["login_available"], true);
+    }
+
+    #[sqlx::test]
+    async fn callback_with_wrong_state_is_refused(pool: PgPool) {
+        let app = app_with(
+            github_settings(spawn_mock_github().await),
+            Some(pool.clone()),
+        );
+        let (state, cookie) = start(&app).await;
+        let wrong = "0".repeat(64);
+
+        // Another state than the cookie's.
+        refused_with(
+            &callback(&app, "code-alice", &wrong, Some(&cookie)).await,
+            "failed",
+        );
+        // No state at all.
+        let response = send(
+            &app,
+            get_req("/auth/github/callback?code=code-alice", Some(&cookie)),
+        )
+        .await;
+        refused_with(&response, "failed");
+        // The right state, but not from this browser (no cookie): a forged
+        // login link.
+        refused_with(&callback(&app, "code-alice", &state, None).await, "failed");
+        // A cookie with a state the server never handed out.
+        let forged = format!("{OAUTH_COOKIE}={wrong}.1.en");
+        refused_with(
+            &callback(&app, "code-alice", &wrong, Some(&forged)).await,
+            "failed",
+        );
+
+        assert!(accounts(&pool).await.is_empty());
+        assert_eq!(session_count(&pool).await, 0);
+    }
+
+    #[sqlx::test]
+    async fn callback_state_is_single_use(pool: PgPool) {
+        let app = app_with(
+            github_settings(spawn_mock_github().await),
+            Some(pool.clone()),
+        );
+        let (state, cookie) = start(&app).await;
+        let first = callback(&app, "code-alice", &state, Some(&cookie)).await;
+        assert_eq!(location(&first), format!("{CLIENT_ORIGIN}/"));
+
+        // Replaying the same callback, cookie included, is refused.
+        let replay = callback(&app, "code-alice", &state, Some(&cookie)).await;
+        refused_with(&replay, "failed");
+        assert_eq!(session_count(&pool).await, 1);
+
+        // A failed callback uses the state up too.
+        let (state, cookie) = start(&app).await;
+        refused_with(
+            &callback(&app, "bad", &state, Some(&cookie)).await,
+            "failed",
+        );
+        refused_with(
+            &callback(&app, "code-alice", &state, Some(&cookie)).await,
+            "failed",
+        );
+        assert_eq!(session_count(&pool).await, 1);
+    }
+
+    #[sqlx::test]
+    async fn callback_creates_account_and_session(pool: PgPool) {
+        let app = app_with(
+            github_settings(spawn_mock_github().await),
+            Some(pool.clone()),
+        );
+        let response = login(&app, "code-alice").await;
+        assert_eq!(response.status(), StatusCode::SEE_OTHER);
+        assert_eq!(location(&response), format!("{CLIENT_ORIGIN}/"));
+        let session = cookie_pair(&response, COOKIE_NAME).expect("a session cookie");
+
+        assert_eq!(accounts(&pool).await, vec![(101, "alice".to_string())]);
+        let (age_confirmed, lang): (bool, Option<String>) = sqlx::query_as(
+            "SELECT age_confirmed_at IS NOT NULL, lang FROM accounts WHERE github_id = 101",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert!(age_confirmed);
+        assert_eq!(lang.as_deref(), Some("en"));
+        assert_eq!(session_count(&pool).await, 1);
+
+        let me = send(&app, get_req("/me", Some(&session))).await;
+        assert_eq!(me.status(), StatusCode::OK);
+        let me = json(me).await;
+        assert_eq!(me["login"], "alice");
+        assert_eq!(me["needs_profile"], true);
+        assert_eq!(me["login_available"], true);
+    }
+
+    #[sqlx::test]
+    async fn second_login_reuses_account_and_updates_login(pool: PgPool) {
+        let app = app_with(
+            github_settings(spawn_mock_github().await),
+            Some(pool.clone()),
+        );
+        assert!(cookie_pair(&login(&app, "code-alice").await, COOKIE_NAME).is_some());
+        // Same GitHub id, renamed login.
+        assert!(cookie_pair(&login(&app, "code-alice-renamed").await, COOKIE_NAME).is_some());
+
+        assert_eq!(
+            accounts(&pool).await,
+            vec![(101, "alice-renamed".to_string())]
+        );
+        assert_eq!(session_count(&pool).await, 2);
+    }
+
+    #[sqlx::test]
+    async fn not_on_allowlist_gets_no_account(pool: PgPool) {
+        let app = app_with(
+            github_settings(spawn_mock_github().await),
+            Some(pool.clone()),
+        );
+        // Bob (102) is not on the allowlist (101 only).
+        refused_with(&login(&app, "code-bob").await, "not_allowed");
+        assert!(accounts(&pool).await.is_empty());
+        assert_eq!(session_count(&pool).await, 0);
+    }
+
+    #[sqlx::test]
+    async fn unset_allowlist_refuses_everyone(pool: PgPool) {
+        let unset = Settings {
+            login_allowlist: Allowlist::Nobody,
+            ..github_settings(spawn_mock_github().await)
+        };
+        let app = app_with(unset, Some(pool.clone()));
+        refused_with(&login(&app, "code-alice").await, "not_allowed");
+        refused_with(&login(&app, "code-bob").await, "not_allowed");
+        assert!(accounts(&pool).await.is_empty());
+        assert_eq!(session_count(&pool).await, 0);
+    }
+
+    #[sqlx::test]
+    async fn github_error_redirects_with_failed(pool: PgPool) {
+        let mock = spawn_mock_github().await;
+        let app = app_with(github_settings(mock), Some(pool.clone()));
+        // A code GitHub refuses (200 with `error`) and a GitHub error (500).
+        refused_with(&login(&app, "bad").await, "failed");
+        refused_with(&login(&app, "boom").await, "failed");
+
+        // Wrong client secret: GitHub refuses the exchange.
+        let mut wrong_secret = github_settings(mock);
+        wrong_secret.github.as_mut().unwrap().client_secret = "another-fake".to_string();
+        let app = app_with(wrong_secret, Some(pool.clone()));
+        refused_with(&login(&app, "code-alice").await, "failed");
+
+        // GitHub unreachable (nothing listens on the port).
+        let closed = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let closed_addr = closed.local_addr().unwrap();
+        drop(closed);
+        let app = app_with(github_settings(closed_addr), Some(pool.clone()));
+        refused_with(&login(&app, "code-alice").await, "failed");
+
+        assert!(accounts(&pool).await.is_empty());
+        assert_eq!(session_count(&pool).await, 0);
+    }
+
+    #[sqlx::test]
+    async fn cancelled_on_github_redirects_with_cancelled(pool: PgPool) {
+        let app = app_with(
+            github_settings(spawn_mock_github().await),
+            Some(pool.clone()),
+        );
+        let (state, cookie) = start(&app).await;
+        let uri = format!("/auth/github/callback?error=access_denied&state={state}");
+        refused_with(&send(&app, get_req(&uri, Some(&cookie))).await, "cancelled");
+        assert!(accounts(&pool).await.is_empty());
+    }
 }

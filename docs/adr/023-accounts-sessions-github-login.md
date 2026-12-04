@@ -62,6 +62,32 @@ GitHub OAuth app, and the login must be testable without the network.
   redirects to the client origin (204 without one). The release image is
   built without it; CI runs a named test that gets 404 from `/auth/dev`
   without the feature, and the staging deploy checks that `/auth/dev` is 404.
+- **GitHub login (Task 7).** `GET /auth/github/start?age=1&lang=pt|en`
+  refuses without `age=1` (400) and answers 503 while login is
+  unavailable (no `LAMBDARIA_GITHUB_CLIENT_ID` or
+  `LAMBDARIA_GITHUB_CLIENT_SECRET`, no database or no client origin; `/me`
+  then reports `login_available: false`, also in its 401 body). Otherwise
+  it draws a random 32-byte `state`, keeps it in the 10-minute
+  `__Host-lambdaria_oauth` cookie (`HttpOnly; Secure; SameSite=Lax;
+  Path=/`, value `<state>.1.<lang>`) and in an in-memory set of pending
+  states (capped at 10 000), and redirects to GitHub with no `scope`.
+  `GET /auth/github/callback` accepts the state only if it equals the
+  cookie's (the same browser) and is still pending (taken out on first
+  use, so a replayed callback fails), exchanges the code, reads the
+  numeric id and login, and calls `sign_in`; a new account records
+  `age_confirmed_at` and the entry screen's language. Every outcome
+  deletes the state cookie and redirects to the client origin, with
+  `?login=cancelled|not_allowed|unavailable|failed` on refusal and nothing
+  more. Pending states live in memory: a restart only fails the logins in
+  progress.
+- **HTTPS client:** `hyper-util`'s client (hyper is already in the build
+  through axum) with `hyper-rustls`, the `ring` provider and
+  `webpki-roots` compiled in, since the runtime image has no CA
+  certificates. HTTP/1.1 only, a 10 s timeout per call and a 64 KiB limit
+  on answers. The token and user URLs are settings, so tests use a mock on
+  `127.0.0.1`. Rejected: `reqwest` (its rustls setup brings aws-lc-rs and
+  the platform verifier, which needs system roots), and installing
+  `ca-certificates` in the image (one more moving part for two URLs).
 - Rejected: a JWT or signed cookie (cannot be revoked at logout without a
   table anyway); `rand` for tokens (more than needed: one OS read);
   `axum-extra` cookies and `tower-http` CORS (two crates for a header each);
@@ -72,6 +98,12 @@ GitHub OAuth app, and the login must be testable without the network.
 
 - Rule: no token, login, name or account id is ever logged; the `Token`
   type's `Debug` prints `<redacted>`, and sign-in logs only "signed in".
+  Neither are the client secret, the OAuth code, the access token or the
+  state: `GitHubSettings`' `Debug` hides the secret, provider errors carry
+  no text from GitHub, and `tests/login_logs.rs` runs the flow at `TRACE`
+  and checks the captured logs.
+- GitHub's root certificates come with `webpki-roots` updates
+  (`cargo update`), not from the image.
 - Rule: every new state-changing route is a `POST` (or another non-`GET`
   method), so the `Origin` check covers it without more code. A `GET` must
   never change state, except the local-only `/auth/dev`.
@@ -83,13 +115,15 @@ GitHub OAuth app, and the login must be testable without the network.
   signs in again or is deleted; a periodic purge can join the daily message
   purge (Task 9).
 - Code: `crates/server/src/auth/` (`session.rs`, `provider.rs`,
-  `routes.rs`, `mod.rs`), `client_origin` and `login_allowlist` in
+  `github.rs`, `oauth_state.rs`, `routes.rs`, `mod.rs`), `client_origin`,
+  `login_allowlist` and the GitHub credentials in
   `crates/server/src/config.rs` and `Settings`, `ws::upgrade`,
-  `crates/server/tests/auth.rs`, `deploy/staging/compose.yml` and the CI and
-  deploy steps that check `/auth/dev`.
+  `crates/server/tests/auth.rs`, `login_logs.rs` and `support/`,
+  `deploy/staging/compose.yml` and the CI and deploy steps that check
+  `/auth/dev`.
 
 ## Links
 
-- Spec 9 and 12.2; M2 plan, Task 6 and "Choices made where the spec is
-  silent" 5, 6, 8 and 9 (`docs/superpowers/plans/m2-accounts-chat.md`).
+- Spec 9 and 12.2; M2 plan, Tasks 6 and 7 and "Choices made where the
+  spec is silent" 5 to 10 (`docs/superpowers/plans/m2-accounts-chat.md`).
 - ADR 012 (guest identity), ADR 022 (PostgreSQL and migrations).
