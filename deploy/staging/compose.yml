@@ -2,7 +2,8 @@
 # uploads this file, the Caddyfile and the origin certificate, installs them
 # with install.sh (only if Caddy accepts them), writes IMAGE_TAG (the commit
 # SHA) to /opt/lambdaria/.env, runs `docker compose pull && docker compose
-# up -d` and reloads Caddy. See docs/deploy.md.
+# up -d server db caddy`, reloads Caddy and then starts the backup services
+# with start-backup.sh, where a failure is only a warning. See docs/deploy.md.
 #
 # db.env (POSTGRES_* and DATABASE_URL) is not in the repository: install.sh
 # creates it once on the VM with a random password, and it never leaves the
@@ -108,13 +109,23 @@ services:
     mem_limit: 256m
 
   # Copies the rclone binary into the backup_tools volume and exits.
+  #
+  # The deploy starts this service and `backup` in a separate step
+  # (start-backup.sh) after the server, the database and Caddy, and a failure
+  # there is only a warning: no service above depends on the backup, so a
+  # backup problem never blocks the server.
   backup-tools:
     image: rclone/rclone:1.76.0@sha256:7cbeec24a44f206067597c0368be4de90ae19a64d5113c7d1938bd737a81e466
     platform: linux/arm64
     entrypoint: ["cp", "/usr/local/bin/rclone", "/tools/rclone"]
     volumes:
       - backup_tools:/tools
-    mem_limit: 64m
+    # The binary is 78 MB, and the page cache of the copy counts against the
+    # container's memory limit. With 64m, below the file size, the copy was
+    # killed on the VM (exit 137, SIGKILL) 1.5 s after it started; locally a
+    # limit below the working set reproduces the OOM kill. 256m, like
+    # `backup`, leaves room; the container lives about a second.
+    mem_limit: 256m
 
   caddy:
     image: caddy:2.11.9-alpine
