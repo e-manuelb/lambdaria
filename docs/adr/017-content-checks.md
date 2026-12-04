@@ -44,7 +44,9 @@ cannot all run in the same place.
   must be complete. The check reports every missing EN file (spec 10) and
   fails only for listed islands.
 - **Real outputs:** each Java block with an `output` runs with
-  `java --source 21`, classpath from its Maven `deps`, 30 s timeout. The
+  `java --source 21` on JDK 25 (the JDK the Atlas recorded the outputs on;
+  JDK 21 differs for 9 examples), classpath from its Maven `deps`, 30 s
+  timeout. The
   comparison drops carriage returns and ignores trailing whitespace on each
   line and trailing newlines,
   and includes stderr only when the expected output shows an exception, as

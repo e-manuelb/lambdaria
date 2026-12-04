@@ -1,7 +1,7 @@
 name: content
 
 # The real outputs check (ADR 017): every Java example in content/ runs with
-# Java 21 and must print its recorded `output`. It is slow, so it runs only
+# `java --source 21` on JDK 25 and must print its recorded `output`. It is slow, so it runs only
 # when the content, the content tool or this workflow changes.
 on:
   push:
@@ -41,12 +41,13 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # Sets JAVA_HOME to Temurin 21, the version the outputs are recorded
-      # with (spec 7.1). Maven is already on the runner image.
+      # Sets JAVA_HOME to Temurin 25: the Atlas recorded the outputs running
+      # Java 21 source on JDK 25 (spec 7.1, ADR 017). Maven is already on the
+      # runner image.
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: "21"
+          java-version: "25"
 
       # The examples' Maven dependencies. The key is the list of `deps` in
       # content/, so the cache is rebuilt only when that list changes.
