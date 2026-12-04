@@ -357,7 +357,9 @@ pub fn ChatPanel(
                 <input
                     id="chat-in"
                     node_ref=input
-                    maxlength=MAX_CHAT_CHARS
+                    // The browser counts UTF-16 units, the server counts chars; a
+                    // char is at most 2 units, so every accepted message fits.
+                    maxlength=MAX_CHAT_CHARS * 2
                     enterkeyhint="send"
                     aria-label=move || t(lang.get(), room_keys(room()).input)
                     placeholder=move || {
