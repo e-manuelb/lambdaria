@@ -167,10 +167,10 @@ impl<K: Hash + Eq, V> Capped<K, V> {
 }
 
 /// The most character sprites kept at once. A full plaza (50 guests, each
-/// with its own look) walking in every direction uses 50 × 4 facings × 4
-/// frames = 800, so a cap of 1024 is never hit in normal play; each sprite
-/// is a 32 × 32 canvas, about 4 KB, so the cache stays under 4 MB.
-pub const SPRITE_CAP: usize = 1024;
+/// with its own look) walking in every direction uses 50 × 8 facings × 4
+/// frames = 1600, so a cap of 2048 is never hit in normal play; each sprite
+/// is a 32 × 32 canvas, about 4 KB, so the cache stays under 8 MB.
+pub const SPRITE_CAP: usize = 2048;
 
 /// One 32 × 32 canvas per character look × facing × frame, drawn the first
 /// time it is asked for, at most `SPRITE_CAP` at once.
@@ -271,6 +271,14 @@ impl LifeSprites {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Every sprite a full plaza can show fits under the cap at once.
+    #[test]
+    fn sprite_cap_holds_a_full_plaza() {
+        // 50 guests a room (the server's capacity), 8 facings.
+        let full = 50 * 8 * usize::from(sprite::WALK_FRAMES);
+        assert!(full <= SPRITE_CAP, "{full} sprites");
+    }
 
     #[test]
     fn capped_map_never_grows_past_its_cap() {

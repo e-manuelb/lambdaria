@@ -8,7 +8,7 @@ delivery from M1 on. An item passes only if every **Expected** line holds.
 
 | Items | Where |
 |---|---|
-| 1, 2, 3, 4, 7, 8a | Staging: client <https://staging.lambdaria.dev>, server `https://api-staging.lambdaria.dev` |
+| 1, 2, 3, 3b, 4, 7, 8a | Staging: client <https://staging.lambdaria.dev>, server `https://api-staging.lambdaria.dev` |
 | 5, 6, 8b | Local: they stop the server or need its logs, which only a local run shows |
 
 **Running locally** (from the repository root; details in the README):
@@ -82,6 +82,36 @@ from 10 to 99 (ADR 012). With the browser in English the status line reads
   to another tile (no jitter, no snap).
 - Arrow keys never scroll the page.
 - The other browser sees the same steps.
+
+## 3b. Eight directions
+
+**Steps**
+1. **Diagonal click.** Click a tile 4 tiles right and 4 tiles down of your
+   character on open cobbles, then one 6 right and 2 up.
+2. **Two-key diagonal.** Hold ↑+→ (and then W+D, ↓+← and S+A) for 2 s
+   each. While holding a pair, release one of the two keys. Then hold ← and
+   → together.
+3. **Corner-cut attempt.** Stand just left of a bench (for example the one
+   at tile (13, 12), left of the fountain square: stand on (12, 12)) and
+   hold ↓+→, which would cut the bench's corner. Repeat at the corner of a
+   house wall and of a tree.
+4. Watch all of it from the other browser too.
+
+**Expected**
+- The first click walks a straight diagonal line; the second goes diagonal
+  for 2 steps and straight for the rest, with one bend and no zigzag.
+- A diagonal tile takes as long as a straight one (4 tiles per second
+  either way, not slower on diagonals).
+- Two held keys walk diagonally; releasing one keeps walking in the other
+  direction without stopping; ← and → together stand still.
+- On a diagonal the character faces that diagonal (down-left, down-right,
+  up-left or up-right): a three-quarter view, the face turned that way
+  from the front or the back, with the same 4-step walk and bob as the
+  straight facings.
+- At the corner the character does not move or slide along the bench or
+  wall: it only turns to face the diagonal. It never passes through the
+  corner, and the server never corrects it (no jump back).
+- The other browser sees the same diagonal walks and facings.
 
 ## 4. Closing a tab
 

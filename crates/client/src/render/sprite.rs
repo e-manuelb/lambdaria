@@ -10,7 +10,9 @@
 //!
 //! How a sprite is drawn:
 //! 1. The body is painted into a small grid of pixels, facing down, up or
-//!    left. A character facing right is the left one, mirrored.
+//!    left, or turned a quarter to the left from the front (down-left) or
+//!    the back (up-left). Every view that looks right is its left one,
+//!    mirrored.
 //! 2. The outline pass lights every pixel with nothing above it, darkens the
 //!    right edge and draws a 1-pixel dark outline around the whole shape.
 //! 3. The grid goes out as one rectangle per run of same-coloured pixels,
@@ -27,9 +29,10 @@ use super::tiles::{TILE_PX, hash01};
 /// the odd frames also bob the body up by one pixel.
 pub const WALK_FRAMES: u8 = 4;
 
-/// Which way a character looks.
-// Book ch. 6 (enums): four directions and nothing else; every `match` on
-// `Facing` below must handle all four.
+/// Which way a character looks: the four straight directions and the four
+/// diagonals (spec 11).
+// Book ch. 6 (enums): eight directions and nothing else; every `match` on
+// `Facing` below must handle all eight.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Facing {
     #[default]
@@ -37,6 +40,36 @@ pub enum Facing {
     Up,
     Left,
     Right,
+    UpLeft,
+    UpRight,
+    DownLeft,
+    DownRight,
+}
+
+impl Facing {
+    /// The facing for a move of `dx` tiles right and `dy` tiles down; only
+    /// the signs count. No move gives `None`.
+    pub fn toward(dx: i32, dy: i32) -> Option<Facing> {
+        // Book ch. 6 (match): a tuple of the two signs covers all nine
+        // cases, and the compiler checks that none is missing.
+        match (dx.signum(), dy.signum()) {
+            (0, 0) => None,
+            (0, -1) => Some(Facing::Up),
+            (0, _) => Some(Facing::Down),
+            (-1, 0) => Some(Facing::Left),
+            (_, 0) => Some(Facing::Right),
+            (-1, -1) => Some(Facing::UpLeft),
+            (_, -1) => Some(Facing::UpRight),
+            (-1, _) => Some(Facing::DownLeft),
+            (_, _) => Some(Facing::DownRight),
+        }
+    }
+
+    /// Whether the sprite is the left-facing drawing mirrored: every view
+    /// that looks right is.
+    fn mirrored(self) -> bool {
+        matches!(self, Facing::Right | Facing::UpRight | Facing::DownRight)
+    }
 }
 
 /// The hair styles of `Look::hair`, in the order of its numbers.
@@ -192,8 +225,9 @@ impl Grid {
         }
     }
 
-    /// Light from the top, a darker right edge, and the dark outline.
-    fn outline(&mut self, facing: Facing, ink: Rgba) {
+    /// Light from the top, a darker right edge (unless the grid was
+    /// `mirrored`), and the dark outline.
+    fn outline(&mut self, mirrored: bool, ink: Rgba) {
         let old = Grid { px: self.px };
         // Book ch. 13 (closures): `solid` borrows `old` and answers for any
         // position, also the ones off the grid.
@@ -203,7 +237,7 @@ impl Grid {
                 let new = match old.get(x, y) {
                     Some(c) => {
                         let mut k = if solid(x, y - 1) { 1.0 } else { 1.15 };
-                        if !solid(x + 1, y) && facing != Facing::Right {
+                        if !solid(x + 1, y) && !mirrored {
                             k *= 0.85;
                         }
                         Some(scale(c, k))
@@ -306,15 +340,20 @@ pub fn draw<P: Paint>(out: &mut P, key: &SpriteKey, pal: &CharacterPalette) {
     let colors = Colors::new(key, pal);
     let mut grid = Grid::new();
     // Book ch. 6 (match): the side views share one drawing, mirrored for
-    // the right; front and back share another.
+    // the right; front, back and the four diagonals share another, the
+    // diagonals turned a quarter.
     match key.facing {
         Facing::Left | Facing::Right => side(&mut grid, key, &colors),
-        Facing::Down | Facing::Up => front_or_back(&mut grid, key, &colors),
+        Facing::Down | Facing::Up => front_or_back(&mut grid, key, &colors, false),
+        Facing::UpLeft | Facing::UpRight | Facing::DownLeft | Facing::DownRight => {
+            front_or_back(&mut grid, key, &colors, true)
+        }
     }
-    if key.facing == Facing::Right {
+    let mirrored = key.facing.mirrored();
+    if mirrored {
         grid.mirror();
     }
-    grid.outline(key.facing, pal.outline);
+    grid.outline(mirrored, pal.outline);
 
     // The shadow on the ground stays put while the body bobs.
     let sx = TILE_PX / 2 - W / 2;
@@ -348,9 +387,18 @@ fn step(frame: u8) -> i32 {
     }
 }
 
-/// The body seen from the front (facing down) or from the back (up).
-fn front_or_back(g: &mut Grid, key: &SpriteKey, c: &Colors) {
-    let down = key.facing == Facing::Down;
+/// The body seen from the front (facing down) or from the back (up). When
+/// `turned`, it is turned a quarter to the left: the face (or the back of
+/// the head) slides left, a cheek sticks out on that side and the ear
+/// shows on the other, for the down-left and up-left views.
+fn front_or_back(g: &mut Grid, key: &SpriteKey, c: &Colors, turned: bool) {
+    let down = matches!(
+        key.facing,
+        Facing::Down | Facing::DownLeft | Facing::DownRight
+    );
+    // Book ch. 3 (data types): `i32::from(bool)` is 1 for `true` and 0 for
+    // `false`, so `turn` shifts the features only in the turned views.
+    let turn = i32::from(turned);
     let (cx, hx, hy) = (W / 2, W / 2 - HEAD_W / 2, 1);
     let ty = hy + HEAD_H - 1;
     let ly = ty + TORSO_H;
@@ -369,53 +417,78 @@ fn front_or_back(g: &mut Grid, key: &SpriteKey, c: &Colors) {
     g.r(cx + 1, ly, lw, LEG_H + short(-1), c.pants);
     g.r(cx - 1, ly, 2, 1, c.pants);
     g.r(cx + lw, ly + 1, 1, LEG_H - 2, c.pants_dark);
-    g.r(cx - lw - 1, ly + LEG_H + short(1), lw + 1, 2, c.shoes);
-    g.r(cx + 1, ly + LEG_H + short(-1), lw + 1, 2, c.shoes);
+    g.r(
+        cx - lw - 1 - turn,
+        ly + LEG_H + short(1),
+        lw + 1,
+        2,
+        c.shoes,
+    );
+    g.r(cx + 1 - turn, ly + LEG_H + short(-1), lw + 1, 2, c.shoes);
     // Arms swing opposite to each other.
     g.r(tx - ARM_W, ty + 1 - pe, ARM_W, TORSO_H - 2, c.shirt);
     g.r(tx - ARM_W, ty + TORSO_H - 1 - pe, ARM_W, 2, c.skin);
     g.r(tx + TORSO_W, ty + 1 + pe, ARM_W, TORSO_H - 2, c.shirt_dark);
     g.r(tx + TORSO_W, ty + TORSO_H - 1 + pe, ARM_W, 2, c.skin_dark);
-    // Torso.
+    // Torso; turned, more of its shaded side shows.
     g.r(tx, ty, TORSO_W, TORSO_H, c.shirt);
     g.r(tx, ty, TORSO_W, 1, c.shirt_lit);
-    g.r(tx + TORSO_W - 2, ty + 1, 2, TORSO_H - 1, c.shirt_dark);
+    g.r(
+        tx + TORSO_W - 2 - turn,
+        ty + 1,
+        2 + turn,
+        TORSO_H - 1,
+        c.shirt_dark,
+    );
     if down {
-        g.r(cx - 1, ty, 2, 1, c.skin_dark);
+        g.r(cx - 1 - turn * 2, ty, 2, 1, c.skin_dark);
     }
     // Head.
     g.blob(hx, hy, HEAD_W, HEAD_H, c.skin);
     g.r(hx + HEAD_W - 2, hy + 3, 1, HEAD_H - 5, c.skin_dark);
     let fringe = part(HEAD_H, 0.45);
+    let ey = hy + part(HEAD_H, 0.55);
+    if turned {
+        // The cheek on the near side, as the side view's nose, and the ear
+        // on the far side.
+        g.r(hx - 1, hy + part(HEAD_H, 0.6), 1, 2, c.skin);
+        g.r(hx + HEAD_W - 4, ey, 2, 3, c.skin_dark);
+    }
     if down {
         // The face: two dot eyes with a highlight, and a blush under each.
-        let ey = hy + part(HEAD_H, 0.55);
+        // Turned, the eyes slide left and the far one comes closer.
         let ex = part(HEAD_W, 0.2).max(2);
-        g.r(cx - ex - EYE_W, ey, EYE_W, EYE_H, c.eye);
-        g.r(cx + ex, ey, EYE_W, EYE_H, c.eye);
-        g.r(cx - ex - EYE_W, ey, 1, 1, c.glint);
-        g.r(cx + ex, ey, 1, 1, c.glint);
-        g.r(cx - ex - EYE_W - 2, ey + EYE_H, 2, 1, c.blush);
-        g.r(cx + ex + EYE_W, ey + EYE_H, 2, 1, c.blush);
+        let le = cx - ex - EYE_W - turn;
+        let re = cx + ex - turn * 3;
+        g.r(le, ey, EYE_W, EYE_H, c.eye);
+        g.r(re, ey, EYE_W, EYE_H, c.eye);
+        g.r(le, ey, 1, 1, c.glint);
+        g.r(re, ey, 1, 1, c.glint);
+        g.r(le - 2 + turn, ey + EYE_H, 2 - turn, 1, c.blush);
+        g.r(re + EYE_W, ey + EYE_H, 2, 1, c.blush);
         if key.glasses {
-            g.r(cx - ex - EYE_W - 1, ey - 1, EYE_W + 2, 1, c.eye);
-            g.r(cx + ex - 1, ey - 1, EYE_W + 2, 1, c.eye);
-            g.r(cx - ex, ey - 1, ex * 2, 1, c.eye);
+            g.r(le - 1, ey - 1, EYE_W + 2, 1, c.eye);
+            g.r(re - 1, ey - 1, EYE_W + 2, 1, c.eye);
+            g.r(le + EYE_W, ey - 1, re - le - EYE_W, 1, c.eye);
         }
         if key.beard {
             g.r(
-                hx + 1,
+                hx + 1 - turn,
                 ey + EYE_H,
-                HEAD_W - 2,
+                HEAD_W - 2 - turn * 2,
                 hy + HEAD_H - ey - EYE_H - 1,
                 c.hair,
             );
-            g.r(hx + 3, hy + HEAD_H - 1, HEAD_W - 6, 1, c.hair);
+            g.r(hx + 3 - turn, hy + HEAD_H - 1, HEAD_W - 6, 1, c.hair);
         }
         if !bald {
             g.blob(hx - 1, hy - 1, HEAD_W + 2, fringe, c.hair);
             g.r(hx - 1, hy + 2, 2, fringe, c.hair);
             g.r(hx + HEAD_W - 1, hy + 2, 2, fringe, c.hair_dark);
+            if turned {
+                // More of the hair at the back of the head shows.
+                g.r(hx + HEAD_W - 4, hy + 2, 3, fringe - 2, c.hair);
+            }
             // A ragged fringe: the same pixels on every character.
             for x in hx + 1..hx + HEAD_W - 1 {
                 if hash01(x, 7, 0) > 0.45 {
@@ -425,19 +498,32 @@ fn front_or_back(g: &mut Grid, key: &SpriteKey, c: &Colors) {
             g.r(hx + 2, hy, part(HEAD_W, 0.4), 1, c.hair_lit);
         }
     } else if !bald {
-        // The back of the head is all hair.
+        // The back of the head is all hair, the parting a little to the
+        // right when turned.
         g.blob(hx - 1, hy - 1, HEAD_W + 2, HEAD_H, c.hair);
         g.r(hx + 2, hy, part(HEAD_W, 0.4), 1, c.hair_lit);
-        g.r(cx, hy + 2, 1, HEAD_H - 5, c.hair_dark);
+        g.r(cx + turn * 2, hy + 2, 1, HEAD_H - 5, c.hair_dark);
+    }
+    if turned && !down {
+        // Seen from behind and turned, the near cheek and ear show.
+        g.r(hx, hy + 5, 3, HEAD_H - 7, c.skin);
+        g.r(hx + 2, hy + 6, 2, 3, c.skin_dark);
     }
     if key.hair == HairStyle::Bun {
-        g.blob(cx - 3, hy - 3, 6, 4, c.hair);
+        g.blob(cx - 3 + turn * 2, hy - 3, 6, 4, c.hair);
     }
     if key.cap {
         g.blob(hx - 1, hy - 2, HEAD_W + 2, fringe, c.cap);
         g.r(hx + 1, hy - 1, 4, 1, c.cap.shade(0.25));
         if down {
-            g.r(hx, hy - 2 + fringe, HEAD_W, 1, c.cap.shade(-0.3));
+            // The peak; turned, it points a little to the left.
+            g.r(
+                hx - turn * 2,
+                hy - 2 + fringe,
+                HEAD_W - turn * 3,
+                1,
+                c.cap.shade(-0.3),
+            );
         }
     }
 }
@@ -510,7 +596,16 @@ mod tests {
     use crate::render::paint::{Recorder, Rect};
     use crate::render::palette::CHARACTERS;
 
-    const FACINGS: [Facing; 4] = [Facing::Down, Facing::Up, Facing::Left, Facing::Right];
+    const FACINGS: [Facing; 8] = [
+        Facing::Down,
+        Facing::Up,
+        Facing::Left,
+        Facing::Right,
+        Facing::UpLeft,
+        Facing::UpRight,
+        Facing::DownLeft,
+        Facing::DownRight,
+    ];
 
     fn look(hair: u8) -> Look {
         Look {
@@ -641,6 +736,32 @@ mod tests {
         assert_ne!(rects(&l, Facing::Down, 0), rects(&l, Facing::Down, 1));
         assert_ne!(rects(&l, Facing::Down, 1), rects(&l, Facing::Down, 3));
         assert_ne!(rects(&l, Facing::Left, 0), rects(&l, Facing::Right, 0));
+        // Each of the eight facings is a picture of its own.
+        let pictures: Vec<Vec<Rect>> = FACINGS.iter().map(|&f| rects(&l, f, 0)).collect();
+        for (i, a) in pictures.iter().enumerate() {
+            for (j, b) in pictures.iter().enumerate().skip(i + 1) {
+                assert_ne!(a, b, "{:?} and {:?}", FACINGS[i], FACINGS[j]);
+            }
+        }
+    }
+
+    #[test]
+    fn facing_toward_each_direction() {
+        let table = [
+            ((0, -1), Facing::Up),
+            ((0, 1), Facing::Down),
+            ((-1, 0), Facing::Left),
+            ((1, 0), Facing::Right),
+            ((-1, -1), Facing::UpLeft),
+            ((1, -1), Facing::UpRight),
+            ((-1, 1), Facing::DownLeft),
+            ((1, 1), Facing::DownRight),
+            ((5, -3), Facing::UpRight),
+        ];
+        for ((dx, dy), facing) in table {
+            assert_eq!(Facing::toward(dx, dy), Some(facing), "{dx} {dy}");
+        }
+        assert_eq!(Facing::toward(0, 0), None);
     }
 
     #[test]

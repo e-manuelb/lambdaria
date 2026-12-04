@@ -10,15 +10,24 @@ use std::collections::BinaryHeap;
 use crate::map::{Map, TilePos};
 use crate::protocol::TILES_PER_SEC;
 
-/// The shortest walk from `from` to `to`, one tile up, down, left or right
-/// at a time.
+/// What a straight step (up, down, left or right) costs in A*.
+const STRAIGHT: usize = 10;
+/// What a diagonal step costs: about `STRAIGHT` × √2, so paths go straight
+/// where they can instead of zigzagging (spec 6.4).
+const DIAGONAL: usize = 14;
+
+/// The cheapest walk from `from` to `to`, one tile at a time in any of the
+/// eight directions, by the octile cost: 10 for a straight step, 14 for a
+/// diagonal one. A diagonal step never cuts the corner of a wall (see
+/// [`is_valid_step`]).
 ///
 /// The path leaves out `from` and ends with `to`, so its length is the
 /// number of steps; when `from == to` it is empty. It returns `None` when
-/// `from` or `to` is not a walkable tile on the map, or when every walk is
-/// longer than `max_len` steps.
+/// `from` or `to` is not a walkable tile on the map, when no walk gets
+/// there, or when the cheapest walk is longer than `max_len` steps.
+/// (`max_len` counts steps, not cost.)
 ///
-/// Ties between paths of the same length are broken the same way on every
+/// Ties between walks of the same cost are broken the same way on every
 /// run and every machine, so the server and the client always agree.
 // Book ch. 4 (borrowing): `&Map` lends the map to the function; it reads the
 // tiles without taking ownership, so the caller keeps using the map after.
@@ -29,16 +38,19 @@ pub fn find_path(map: &Map, from: TilePos, to: TilePos, max_len: usize) -> Optio
     if from == to {
         return Some(Vec::new());
     }
-    if distance(from, to) > max_len {
+    if steps_at_least(from, to) > max_len {
         return None;
     }
+    // A walk of at most `max_len` steps costs at most this much, so a tile
+    // whose estimate is already higher cannot be on one.
+    let max_cost = max_len.saturating_mul(DIAGONAL);
 
     let width = usize::from(map.width());
     let index = |p: TilePos| usize::from(p.y) * width + usize::from(p.x);
     let tiles = width * usize::from(map.height());
 
     // Book ch. 8 (vectors): one slot per tile, indexed like the map's own
-    // grid. `cost[i]` is the fewest steps found so far to tile `i`, and
+    // grid. `cost[i]` is the cheapest cost found so far to tile `i`, and
     // `came_from[i]` is the tile that walk arrived from.
     let mut cost: Vec<Option<usize>> = vec![None; tiles];
     let mut came_from: Vec<Option<TilePos>> = vec![None; tiles];
@@ -52,25 +64,26 @@ pub fn find_path(map: &Map, from: TilePos, to: TilePos, max_len: usize) -> Optio
 
     while let Some(Reverse(current)) = open.pop() {
         if current.at == to {
-            return Some(walk_back(&came_from, index, from, to));
+            let path = walk_back(&came_from, index, from, to);
+            return (path.len() <= max_len).then_some(path);
         }
-        let steps = current.steps();
-        // The heap may still hold an older, longer entry for a tile that a
-        // shorter walk reached since; skip it.
-        if cost[index(current.at)].is_some_and(|best| best < steps) {
+        let spent = current.cost();
+        // The heap may still hold an older, dearer entry for a tile that a
+        // cheaper walk reached since; skip it.
+        if cost[index(current.at)].is_some_and(|best| best < spent) {
             continue;
         }
-        for next in neighbours(current.at).filter(|&p| map.is_walkable(p)) {
-            let next_steps = steps + 1;
-            let entry = Open::new(next, next_steps, to);
-            // `estimate` never overstates the remaining steps, so a walk
+        for next in neighbours(current.at).filter(|&p| is_valid_step(map, current.at, p)) {
+            let next_cost = spent + step_cost(current.at, next);
+            let entry = Open::new(next, next_cost, to);
+            // `estimate` never overstates the cost still to pay, so a walk
             // whose estimate is already over the limit can be dropped.
-            if entry.estimate > max_len {
+            if entry.estimate > max_cost {
                 continue;
             }
             let slot = &mut cost[index(next)];
-            if slot.is_none_or(|best| next_steps < best) {
-                *slot = Some(next_steps);
+            if slot.is_none_or(|best| next_cost < best) {
+                *slot = Some(next_cost);
                 came_from[index(next)] = Some(current.at);
                 open.push(Reverse(entry));
             }
@@ -79,10 +92,25 @@ pub fn find_path(map: &Map, from: TilePos, to: TilePos, max_len: usize) -> Optio
     None
 }
 
-/// Whether moving from `from` to `to` is one legal step: exactly one tile
-/// up, down, left or right, onto a walkable tile.
+/// Whether moving from `from` to `to` is one legal step onto a walkable
+/// tile: one tile up, down, left or right, or one tile diagonally.
+///
+/// No corner cutting (spec 6.4): a diagonal step is legal only when both
+/// tiles beside it, the two straight steps it skips, are walkable too, so
+/// nobody slips through the tip of a wall.
 pub fn is_valid_step(map: &Map, from: TilePos, to: TilePos) -> bool {
-    distance(from, to) == 1 && map.is_walkable(to)
+    // Book ch. 6 (match): a tuple of the two distances, matched against the
+    // shapes of a legal step; `_` is everything else (standing still, two
+    // tiles away, a knight's move).
+    match (from.x.abs_diff(to.x), from.y.abs_diff(to.y)) {
+        (1, 0) | (0, 1) => map.is_walkable(to),
+        (1, 1) => {
+            map.is_walkable(to)
+                && map.is_walkable(TilePos { x: to.x, y: from.y })
+                && map.is_walkable(TilePos { x: from.x, y: to.y })
+        }
+        _ => false,
+    }
 }
 
 /// How many whole steps a walk has taken `elapsed_secs` seconds after it
@@ -118,43 +146,69 @@ pub fn tile_after(from: TilePos, path: &[TilePos], steps: usize) -> TilePos {
 /// the search is deterministic.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct Open {
-    /// Steps taken so far plus `remaining`: the length of the best walk
+    /// Cost paid so far plus `remaining`: the cost of the cheapest walk
     /// through this tile that can still exist.
     estimate: usize,
-    /// A lower bound for the steps still needed to reach the target.
+    /// A lower bound for the cost still to pay to reach the target.
     remaining: usize,
     at: TilePos,
 }
 
 impl Open {
-    fn new(at: TilePos, steps: usize, to: TilePos) -> Open {
-        let remaining = distance(at, to);
+    fn new(at: TilePos, cost: usize, to: TilePos) -> Open {
+        let remaining = octile(at, to);
         Open {
-            estimate: steps + remaining,
+            estimate: cost + remaining,
             remaining,
             at,
         }
     }
 
-    fn steps(&self) -> usize {
+    fn cost(&self) -> usize {
         self.estimate - self.remaining
     }
 }
 
-/// The Manhattan distance: the fewest steps between two tiles if nothing is
-/// in the way.
-fn distance(a: TilePos, b: TilePos) -> usize {
-    usize::from(a.x.abs_diff(b.x)) + usize::from(a.y.abs_diff(b.y))
+/// The octile distance: the cost from `a` to `b` if nothing is in the way,
+/// taking as many diagonal steps as fit and going straight for the rest.
+fn octile(a: TilePos, b: TilePos) -> usize {
+    let (dx, dy) = (
+        usize::from(a.x.abs_diff(b.x)),
+        usize::from(a.y.abs_diff(b.y)),
+    );
+    let diagonals = dx.min(dy);
+    DIAGONAL * diagonals + STRAIGHT * (dx.max(dy) - diagonals)
 }
 
-/// The tiles one step up, left, right and down from `p`, leaving out those
-/// that would fall off the top or left edge.
+/// The fewest steps between two tiles if nothing is in the way: with
+/// diagonals, the larger of the two distances.
+fn steps_at_least(a: TilePos, b: TilePos) -> usize {
+    usize::from(a.x.abs_diff(b.x).max(a.y.abs_diff(b.y)))
+}
+
+/// What one step from `a` to its neighbour `b` costs.
+fn step_cost(a: TilePos, b: TilePos) -> usize {
+    if a.x != b.x && a.y != b.y {
+        DIAGONAL
+    } else {
+        STRAIGHT
+    }
+}
+
+/// The tiles one step from `p` in the eight directions, straight ones
+/// first, leaving out those that would fall off the top or left edge.
 fn neighbours(p: TilePos) -> impl Iterator<Item = TilePos> {
+    let (up, down) = (p.y.checked_sub(1), p.y.checked_add(1));
+    let (left, right) = (p.x.checked_sub(1), p.x.checked_add(1));
     let steps = [
-        (Some(p.x), p.y.checked_sub(1)),
-        (p.x.checked_sub(1), Some(p.y)),
-        (p.x.checked_add(1), Some(p.y)),
-        (Some(p.x), p.y.checked_add(1)),
+        (Some(p.x), up),
+        (left, Some(p.y)),
+        (right, Some(p.y)),
+        (Some(p.x), down),
+        (left, up),
+        (right, up),
+        (left, down),
+        (right, down),
     ];
     // Book ch. 13 (iterators and closures): `filter_map` runs the closure on
     // each candidate and keeps only the `Some` results. Tiles past the right
@@ -189,6 +243,7 @@ fn walk_back(
 mod tests {
     use super::*;
     use crate::map::plaza;
+    use crate::protocol::MAX_PATH;
     use std::time::Instant;
 
     fn pos(x: u16, y: u16) -> TilePos {
@@ -219,24 +274,54 @@ mod tests {
         }
     }
 
-    /// The fewest steps from `from` to every tile, by breadth-first search:
-    /// an independent answer to check A* against.
-    fn steps_from(map: &Map, from: TilePos) -> Vec<Option<usize>> {
-        let width = usize::from(map.width());
-        let index = |p: TilePos| usize::from(p.y) * width + usize::from(p.x);
-        let mut steps = vec![None; width * usize::from(map.height())];
-        let mut queue = std::collections::VecDeque::from([from]);
-        steps[index(from)] = Some(0);
-        while let Some(p) = queue.pop_front() {
-            let here = steps[index(p)].expect("queued tiles have a count");
-            for n in neighbours(p).filter(|&n| map.is_walkable(n)) {
-                if steps[index(n)].is_none() {
-                    steps[index(n)] = Some(here + 1);
-                    queue.push_back(n);
+    /// The octile cost of a walk: 10 per straight step, 14 per diagonal.
+    fn cost_of(from: TilePos, path: &[TilePos]) -> u32 {
+        let mut at = from;
+        let mut cost = 0;
+        for &p in path {
+            cost += if at.x != p.x && at.y != p.y { 14 } else { 10 };
+            at = p;
+        }
+        cost
+    }
+
+    /// The legal steps out of `p`, found by trying all eight offsets with
+    /// `is_valid_step`: written apart from the A* code, to check it.
+    fn legal_steps(map: &Map, p: TilePos) -> Vec<TilePos> {
+        let mut out = Vec::new();
+        for dy in -1..=1 {
+            for dx in -1..=1 {
+                let x = u16::try_from(i32::from(p.x) + dx);
+                let y = u16::try_from(i32::from(p.y) + dy);
+                if let (Ok(x), Ok(y)) = (x, y)
+                    && is_valid_step(map, p, pos(x, y))
+                {
+                    out.push(pos(x, y));
                 }
             }
         }
-        steps
+        out
+    }
+
+    /// The cheapest octile cost from `from` to every tile, by Dijkstra's
+    /// search: an independent answer to check A* against.
+    fn costs_from(map: &Map, from: TilePos) -> Vec<Option<u32>> {
+        let width = usize::from(map.width());
+        let index = |p: TilePos| usize::from(p.y) * width + usize::from(p.x);
+        let mut costs = vec![None; width * usize::from(map.height())];
+        let mut open = BinaryHeap::from([Reverse((0, from))]);
+        while let Some(Reverse((cost, p))) = open.pop() {
+            if costs[index(p)].is_some() {
+                continue;
+            }
+            costs[index(p)] = Some(cost);
+            for n in legal_steps(map, p) {
+                if costs[index(n)].is_none() {
+                    open.push(Reverse((cost + cost_of(p, &[n]), n)));
+                }
+            }
+        }
+        costs
     }
 
     fn walkable_tiles(map: &Map) -> Vec<TilePos> {
@@ -267,6 +352,65 @@ mod tests {
     }
 
     #[test]
+    fn diagonal_line() {
+        let map = grid(&["@...", "....", "....", "...."]);
+        let path = find_path(&map, pos(0, 0), pos(3, 3), 10).unwrap();
+        assert_eq!(path, vec![pos(1, 1), pos(2, 2), pos(3, 3)]);
+        // And back up the other diagonal.
+        let path = find_path(&map, pos(0, 3), pos(3, 0), 10).unwrap();
+        assert_eq!(path, vec![pos(1, 2), pos(2, 1), pos(3, 0)]);
+    }
+
+    #[test]
+    fn no_corner_cutting() {
+        // The diagonal from (0, 0) to (1, 1) would slip past the tip of the
+        // wall at (1, 0), so the walk goes down first and then across.
+        let map = grid(&[
+            "@W", //
+            "..",
+        ]);
+        let path = find_path(&map, pos(0, 0), pos(1, 1), 10).unwrap();
+        assert_eq!(path, vec![pos(0, 1), pos(1, 1)]);
+        // Between two walls that touch at a corner there is no way through.
+        let map = grid(&[
+            "@W", //
+            "W.",
+        ]);
+        assert_eq!(find_path(&map, pos(0, 0), pos(1, 1), 10), None);
+    }
+
+    #[test]
+    fn prefers_straight_when_equal() {
+        // Along a row, a zigzag of diagonals takes as many steps as the
+        // straight line; the octile cost makes the straight line cheaper.
+        let map = grid(&["@.....", "......", "......"]);
+        let path = find_path(&map, pos(0, 1), pos(5, 1), 10).unwrap();
+        assert_eq!(path, (1..=5).map(|x| pos(x, 1)).collect::<Vec<_>>());
+        // Off the row, the walk uses only the diagonals it needs and bends
+        // once: straight and diagonal steps are not mixed into a zigzag.
+        let (from, to) = (pos(0, 0), pos(5, 2));
+        let path = find_path(&map, from, to, 10).unwrap();
+        assert_walk(&map, from, to, &path);
+        assert_eq!(path.len(), 5);
+        assert_eq!(cost_of(from, &path), 3 * 10 + 2 * 14);
+        let mut at = from;
+        let mut turns = 0;
+        let mut last = None;
+        for &p in &path {
+            let dir = (
+                i32::from(p.x) - i32::from(at.x),
+                i32::from(p.y) - i32::from(at.y),
+            );
+            if last.is_some_and(|d| d != dir) {
+                turns += 1;
+            }
+            last = Some(dir);
+            at = p;
+        }
+        assert_eq!(turns, 1, "{path:?}");
+    }
+
+    #[test]
     fn same_tile_is_an_empty_path() {
         let map = grid(&["@.."]);
         assert_eq!(find_path(&map, pos(1, 0), pos(1, 0), 0), Some(vec![]));
@@ -281,8 +425,9 @@ mod tests {
         let (from, to) = (pos(0, 0), pos(4, 0));
         let path = find_path(&map, from, to, 20).unwrap();
         assert_walk(&map, from, to, &path);
-        // Down two, across four, up two.
-        assert_eq!(path.len(), 8);
+        // Round the foot of the wall: two diagonals, four straight steps.
+        assert_eq!(path.len(), 6);
+        assert_eq!(cost_of(from, &path), 4 * 10 + 2 * 14);
     }
 
     #[test]
@@ -315,22 +460,40 @@ mod tests {
             "..W..", ".....",
         ]);
         let (from, to) = (pos(0, 0), pos(4, 0));
-        assert_eq!(find_path(&map, from, to, 7), None);
-        assert_eq!(find_path(&map, from, to, 8).map(|p| p.len()), Some(8));
+        assert_eq!(find_path(&map, from, to, 5), None);
+        assert_eq!(find_path(&map, from, to, 6).map(|p| p.len()), Some(6));
         assert_eq!(find_path(&map, pos(0, 0), pos(1, 0), 0), None);
+        // `max_len` counts steps, not cost: three diagonals fit in three.
+        let open = grid(&["@...", "....", "....", "...."]);
+        assert_eq!(find_path(&open, pos(0, 0), pos(3, 3), 2), None);
+        assert_eq!(
+            find_path(&open, pos(0, 0), pos(3, 3), 3).map(|p| p.len()),
+            Some(3)
+        );
     }
 
     #[test]
     fn deterministic() {
-        // An open field has many shortest paths; every call must pick the
-        // same one.
+        // An open field has many cheapest paths, now with diagonals too;
+        // every call must pick the same one.
         let map = grid(&["@.....", "......", "......", "......"]);
         let (from, to) = (pos(0, 0), pos(5, 3));
         let first = find_path(&map, from, to, 50).unwrap();
         assert_walk(&map, from, to, &first);
-        assert_eq!(first.len(), 8);
+        // Three diagonals and two straight steps.
+        assert_eq!(first.len(), 5);
+        assert_eq!(cost_of(from, &first), 2 * 10 + 3 * 14);
         for _ in 0..100 {
             assert_eq!(find_path(&map, from, to, 50).as_ref(), Some(&first));
+        }
+        // The same for every direction: one fixed path each way.
+        let centre = pos(3, 2);
+        for to in [pos(0, 0), pos(5, 0), pos(0, 3), pos(5, 3), pos(1, 3)] {
+            let first = find_path(&map, centre, to, 50).unwrap();
+            assert_walk(&map, centre, to, &first);
+            for _ in 0..10 {
+                assert_eq!(find_path(&map, centre, to, 50).as_ref(), Some(&first));
+            }
         }
     }
 
@@ -340,23 +503,58 @@ mod tests {
         assert!(is_valid_step(&map, pos(0, 0), pos(1, 0)));
         assert!(is_valid_step(&map, pos(0, 0), pos(0, 1)));
         assert!(is_valid_step(&map, pos(1, 0), pos(0, 0)));
-        // Onto a wall, diagonal, two tiles, standing still, off the map.
+        // Onto a wall, two tiles, a knight's move, standing still, off the
+        // map.
         assert!(!is_valid_step(&map, pos(1, 0), pos(2, 0)));
-        assert!(!is_valid_step(&map, pos(0, 0), pos(1, 1)));
         assert!(!is_valid_step(&map, pos(0, 1), pos(2, 1)));
+        assert!(!is_valid_step(&map, pos(0, 0), pos(2, 1)));
         assert!(!is_valid_step(&map, pos(0, 0), pos(0, 0)));
         assert!(!is_valid_step(&map, pos(2, 1), pos(3, 1)));
         assert!(!is_valid_step(&map, pos(0, 1), pos(0, 2)));
     }
 
+    #[test]
+    fn is_valid_step_diagonal() {
+        let map = grid(&["@..", "...", "..."]);
+        let centre = pos(1, 1);
+        for to in [pos(0, 0), pos(2, 0), pos(0, 2), pos(2, 2)] {
+            assert!(is_valid_step(&map, centre, to), "{to:?}");
+            assert!(is_valid_step(&map, to, centre), "back from {to:?}");
+        }
+        // Two tiles diagonally is still too far, and off the map is no tile.
+        assert!(!is_valid_step(&map, pos(0, 0), pos(2, 2)));
+        assert!(!is_valid_step(&map, pos(2, 2), pos(3, 3)));
+        // A diagonal onto a wall is refused like any step onto a wall.
+        let map = grid(&["@.", ".W"]);
+        assert!(!is_valid_step(&map, pos(0, 0), pos(1, 1)));
+    }
+
+    #[test]
+    fn is_valid_step_refuses_corner_cut() {
+        // A wall at (1, 0): the diagonals that pass its corner are refused
+        // both ways, while the ones clear of it are fine.
+        let map = grid(&["@W.", "...", "..."]);
+        assert!(!is_valid_step(&map, pos(0, 0), pos(1, 1)));
+        assert!(!is_valid_step(&map, pos(1, 1), pos(0, 0)));
+        assert!(!is_valid_step(&map, pos(1, 1), pos(2, 0)));
+        assert!(!is_valid_step(&map, pos(2, 0), pos(1, 1)));
+        assert!(is_valid_step(&map, pos(1, 1), pos(0, 2)));
+        assert!(is_valid_step(&map, pos(1, 1), pos(2, 2)));
+        // The tip of the wall on the other side counts too.
+        let map = grid(&["@.", "W."]);
+        assert!(!is_valid_step(&map, pos(0, 0), pos(1, 1)));
+    }
+
     /// About 200 random pairs of walkable plaza tiles: each has a path, the
-    /// path is a legal walk, and it is as short as breadth-first search says.
+    /// path is a legal walk, and it costs as little as Dijkstra's search
+    /// says.
     #[test]
     fn plaza_every_pair_sample() {
         let map = plaza();
         let tiles = walkable_tiles(map);
         let mut rng = Rng(0x1A3B_DA5A_2026_1203);
         let max_len = usize::from(map.width()) * usize::from(map.height());
+        let width = usize::from(map.width());
         for _ in 0..200 {
             let from = tiles[rng.below(tiles.len())];
             let to = tiles[rng.below(tiles.len())];
@@ -367,31 +565,36 @@ mod tests {
                 continue;
             }
             assert_walk(map, from, to, &path);
-            let width = usize::from(map.width());
-            let shortest = steps_from(map, from)[usize::from(to.y) * width + usize::from(to.x)];
-            assert_eq!(Some(path.len()), shortest, "{from:?} -> {to:?}");
+            let cheapest = costs_from(map, from)[usize::from(to.y) * width + usize::from(to.x)];
+            assert_eq!(Some(cost_of(from, &path)), cheapest, "{from:?} -> {to:?}");
         }
     }
 
-    /// Times the longest walk on the plaza. Its two ends are found by two
-    /// breadth-first sweeps: the tile farthest from spawn, then the tile
-    /// farthest from that one. Run with `-- --nocapture` to see the number.
-    #[test]
-    fn plaza_worst_path_is_fast() {
-        let map = plaza();
+    /// The two ends of the most expensive walk on the plaza, found by two
+    /// Dijkstra sweeps: the tile farthest from spawn, then the tile
+    /// farthest from that one.
+    fn plaza_far_pair(map: &Map) -> (TilePos, TilePos) {
         let width = usize::from(map.width());
         let farthest = |from: TilePos| {
-            let steps = steps_from(map, from);
+            let costs = costs_from(map, from);
             // Book ch. 13 (iterators): `max_by_key` keeps the tile with the
-            // most steps; ties go to the last one, which is fixed for a
+            // highest cost; ties go to the last one, which is fixed for a
             // given map.
             walkable_tiles(map)
                 .into_iter()
-                .max_by_key(|p| steps[usize::from(p.y) * width + usize::from(p.x)])
+                .max_by_key(|p| costs[usize::from(p.y) * width + usize::from(p.x)])
                 .expect("the plaza has walkable tiles")
         };
         let a = farthest(map.spawn());
-        let b = farthest(a);
+        (a, farthest(a))
+    }
+
+    /// Times the longest walk on the plaza. Run with `-- --nocapture` to
+    /// see the number.
+    #[test]
+    fn plaza_worst_path_is_fast() {
+        let map = plaza();
+        let (a, b) = plaza_far_pair(map);
         let max_len = usize::from(map.width()) * usize::from(map.height());
 
         const RUNS: u32 = 100;
@@ -405,6 +608,51 @@ mod tests {
         let each = start.elapsed() / RUNS;
         println!("worst plaza path: {a:?} -> {b:?}, {len} steps, {each:?} per search");
         assert!(each.as_micros() < 1000, "{each:?} per search");
+    }
+
+    /// The benchmark for the PR: every pair of walkable plaza tiles, with
+    /// the server's limit (`MAX_PATH`), timed once each; then the slowest
+    /// pair again, 1000 times, for a steady number. Release build:
+    ///   cargo test --release -p lambdaria-shared plaza_worst_path_benchmark -- --ignored --nocapture
+    #[test]
+    #[ignore = "benchmark; run it in a release build for the number"]
+    fn plaza_worst_path_benchmark() {
+        let map = plaza();
+        let tiles = walkable_tiles(map);
+        let mut worst = (std::time::Duration::ZERO, tiles[0], tiles[0]);
+        for &from in &tiles {
+            for &to in &tiles {
+                let start = Instant::now();
+                let path = find_path(map, from, to, MAX_PATH);
+                let took = start.elapsed();
+                std::hint::black_box(path);
+                if took > worst.0 {
+                    worst = (took, from, to);
+                }
+            }
+        }
+        let (_, a, b) = worst;
+        const RUNS: u32 = 1000;
+        let start = Instant::now();
+        let mut found = None;
+        for _ in 0..RUNS {
+            found = std::hint::black_box(find_path(map, a, b, MAX_PATH));
+        }
+        let each = start.elapsed() / RUNS;
+        let steps = found.map(|p| p.len());
+        println!(
+            "{} pairs; slowest {a:?} -> {b:?} ({steps:?} steps): {each:?} per search",
+            tiles.len() * tiles.len()
+        );
+        let (far_a, far_b) = plaza_far_pair(map);
+        let start = Instant::now();
+        for _ in 0..RUNS {
+            std::hint::black_box(find_path(map, far_a, far_b, usize::MAX));
+        }
+        println!(
+            "most expensive walk {far_a:?} -> {far_b:?}: {:?} per search",
+            start.elapsed() / RUNS
+        );
     }
 
     #[test]
