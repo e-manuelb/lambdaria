@@ -616,19 +616,35 @@ impl Scene {
         })
     }
 
-    /// Where player `id`'s body was drawn in the last frame, in CSS
-    /// pixels, if on screen. The body comes first in `hits`.
+    /// Where player `id` was drawn in the last frame, in CSS pixels, if on
+    /// screen: the box around their body and their name pill together, so
+    /// the card beside it covers neither (a moved pill can stick out past
+    /// the body).
     pub fn anchor_of(&self, id: PlayerId) -> Option<Anchor> {
-        self.hits
-            .borrow()
+        // Book ch. 13 (iterators): `filter` keeps this player's boxes and
+        // `reduce` folds them into one box around them all.
+        let hits = self.hits.borrow();
+        let r = hits
             .iter()
-            .find(|h| h.id == id)
-            .map(|h| Anchor {
-                x: f64::from(h.rect.x),
-                y: f64::from(h.rect.y),
-                w: f64::from(h.rect.w),
-                h: f64::from(h.rect.h),
-            })
+            .filter(|h| h.id == id)
+            .map(|h| h.rect)
+            .reduce(|a, b| {
+                let (x, y) = (a.x.min(b.x), a.y.min(b.y));
+                let right = (a.x + a.w).max(b.x + b.w);
+                let bottom = (a.y + a.h).max(b.y + b.h);
+                Rect {
+                    x,
+                    y,
+                    w: right - x,
+                    h: bottom - y,
+                }
+            })?;
+        Some(Anchor {
+            x: f64::from(r.x),
+            y: f64::from(r.y),
+            w: f64::from(r.w),
+            h: f64::from(r.h),
+        })
     }
 
     /// Draws `look` standing, facing the viewer, into `canvas` at 1:1 (one
@@ -1082,7 +1098,7 @@ impl Scene {
             life::draw_water(&mut out, life.anchors(), &view, now, &self.palette);
             life::draw_low(&mut out, &life, &view, now, &self.palette);
         }
-        // The click markers lie on the ground: from here, one unit is one
+        // The target marker lies on the ground: from here, one unit is one
         // pixel of a top-down grid, laid on the diamonds by the transform.
         set_ground_transform(&ctx, &cam);
         self.draw_markers(&mut ctx, &world, now);
@@ -1115,6 +1131,11 @@ impl Scene {
             set_world_transform(&ctx, &cam);
             self.draw_night(&ctx, art, &cam, lights, (&items, &order), now);
         }
+        // The "can't go there" cross goes over everything in the world: a
+        // click on the fountain or a house wall must show it, not hide it
+        // behind what was clicked.
+        set_ground_transform(&ctx, &cam);
+        self.draw_refused(&mut ctx, now);
         self.draw_names(&ctx, (&world, &players), &cam, dpr, now);
         ctx.set_global_alpha(1.0);
         if let Some(veil) = self.door.get().and_then(|trip| trip.veil(now)) {
@@ -1468,9 +1489,9 @@ impl Scene {
         ctx.set_global_alpha(1.0);
     }
 
-    /// The click markers, on the ground under the players. The target only
-    /// shows while you still head for it: once the server sends you
-    /// elsewhere, it goes.
+    /// The target marker, on the ground under the players. It only shows
+    /// while you still head for it: once the server sends you elsewhere,
+    /// it goes. The refused cross is drawn later (`draw_refused`).
     fn draw_markers(&self, ctx: &mut CanvasRenderingContext2d, world: &World, now: f64) {
         let markers = self.markers.borrow();
         let art = |(x, y): (i32, i32)| (x * TILE_PX, y * TILE_PX);
@@ -1487,14 +1508,22 @@ impl Scene {
             ctx.set_global_alpha(1.0);
             marker::draw_target(ctx, art(m.cell), now - m.start_ms, &self.palette);
         }
+        ctx.set_global_alpha(1.0);
+    }
+
+    /// The red cross on a tile you can't walk to, over the objects and
+    /// players (the ground transform is set).
+    fn draw_refused(&self, ctx: &mut CanvasRenderingContext2d, now: f64) {
+        let markers = self.markers.borrow();
         if let Some(m) = markers.refused
             && let Some(t) = m.progress(now)
         {
             // Full strength at first, then fades out.
             ctx.set_global_alpha(1.0 - t * t);
-            marker::draw_refused(ctx, art(m.cell), now - m.start_ms, &self.palette);
+            let at = (m.cell.0 * TILE_PX, m.cell.1 * TILE_PX);
+            marker::draw_refused(ctx, at, now - m.start_ms, &self.palette);
+            ctx.set_global_alpha(1.0);
         }
-        ctx.set_global_alpha(1.0);
     }
 
     /// The names: light text on a dark pill above each player (yours on a
@@ -1599,9 +1628,17 @@ impl Scene {
             tags.get(pill.owner)
                 .map_or(1.0, |t| pill_alpha(t.1.alpha, t.1.hidden))
         };
+        // The HUD panels on screen. A pill that would sit under one is not
+        // drawn (the reference's world labels do the same), so no panel
+        // ever hides part of a name; the bubbles keep off them too.
+        let (hud, chat_open) = hud_panels();
+        let shown: Vec<&Pill> = pills
+            .iter()
+            .filter(|pill| !hud.iter().any(|h| h.intersects(&pill.rect)))
+            .collect();
         // The leaders first, under every pill.
         ctx.set_fill_style_str(pal.name_leader.css_hex().as_str());
-        for pill in &pills {
+        for &pill in &shown {
             ctx.set_global_alpha(alpha(pill));
             for seg in &pill.leader {
                 ctx.fill_rect(seg.x.into(), seg.y.into(), seg.w.into(), seg.h.into());
@@ -1612,7 +1649,7 @@ impl Scene {
             pal.name_you.css_hex(),
             pal.name_text.css_hex(),
         );
-        for pill in &pills {
+        for &pill in &shown {
             let Some(tag) = list.get(pill.owner) else {
                 continue;
             };
@@ -1639,7 +1676,7 @@ impl Scene {
             );
             let _ = ctx.fill_text(&label(tag, pill.merged), cx, cy);
         }
-        self.draw_bubbles(ctx, world, &tags, &pills, dpr, now);
+        self.draw_bubbles(ctx, world, (&tags, &pills), (&hud, chat_open), dpr, now);
         #[cfg(debug_assertions)]
         if self.debug.borrow().pop_sheet {
             bubbles::draw_pop_sheet(ctx, view_w);
@@ -1650,13 +1687,14 @@ impl Scene {
     /// something, over their name pills, laid out by `bubble_layout` so
     /// that none covers another bubble, a pill, a head or a HUD panel.
     /// `tags` are the names on screen and `pills` their pills, as
-    /// `draw_names` laid them out; the transform is already in CSS pixels.
+    /// `draw_names` laid them out, with the HUD panels and whether the chat
+    /// is open; the transform is already in CSS pixels.
     fn draw_bubbles(
         &self,
         ctx: &CanvasRenderingContext2d,
         world: &World,
-        tags: &[(NameTag<'_>, &Drawn)],
-        pills: &[Pill],
+        (tags, pills): (&[(NameTag<'_>, &Drawn)], &[Pill]),
+        (hud, chat_open): (&[Rect], bool),
         dpr: f64,
         now: f64,
     ) {
@@ -1748,11 +1786,10 @@ impl Scene {
             });
             looks.push((key, p.alpha * fade));
         }
-        let (hud, chat_open) = hud_panels();
         let scene = bubble_layout::Scene {
             pills: &pill_rects,
             heads: &heads,
-            hud: &hud,
+            hud,
             view_w,
             view_h,
             chat_open,
@@ -1925,8 +1962,10 @@ fn draw_swaying(
 /// pixels (the canvas fills the window), and whether the chat panel is
 /// open. A hidden panel has an empty box and is left out.
 fn hud_panels() -> (Vec<Rect>, bool) {
-    const PANELS: [&str; 6] = [
+    // `.acct` is the round account button under the title (M2 Task 18).
+    const PANELS: [&str; 7] = [
         "main > header",
+        ".acct",
         ".mini",
         ".gest",
         ".chat",

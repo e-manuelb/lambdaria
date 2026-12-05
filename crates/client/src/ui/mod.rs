@@ -102,16 +102,36 @@ const POP_MARGIN: f64 = 12.0;
 
 /// Where a card or menu of `size` goes on a wide screen `view`: to the
 /// right of `anchor`, or to its left when the right has no room, centred
-/// on it and kept inside the window, as in the reference.
+/// on it and kept inside the window, as in the reference. When neither
+/// side has room, below the anchor, or above it. For a player the anchor
+/// is the body and the name pill together (`Scene::anchor_of`), so the
+/// card never covers the player or their name.
 pub fn place_beside(anchor: Anchor, (w, h): (f64, f64), (vw, vh): (f64, f64)) -> (f64, f64) {
-    let mut x = anchor.x + anchor.w + POP_GAP;
-    if x + w > vw - POP_MARGIN {
-        x = anchor.x - POP_GAP - w;
-    }
-    let x = x.max(POP_MARGIN);
-    let y = (anchor.y + anchor.h / 2.0 - h / 2.0)
-        .min(vh - POP_MARGIN - h)
-        .max(POP_MARGIN);
+    // Book ch. 13 (closures): small helpers that capture the sizes; `fits`
+    // says whether a left edge keeps the whole box inside the margins.
+    let fits = |x: f64, size: f64, room: f64| x >= POP_MARGIN && x + size <= room - POP_MARGIN;
+    let clamp = |v: f64, size: f64, room: f64| v.min(room - POP_MARGIN - size).max(POP_MARGIN);
+    let right = anchor.x + anchor.w + POP_GAP;
+    let left = anchor.x - POP_GAP - w;
+    let middle_y = clamp(anchor.y + anchor.h / 2.0 - h / 2.0, h, vh);
+    let (x, y) = if fits(right, w, vw) {
+        (right, middle_y)
+    } else if fits(left, w, vw) {
+        (left, middle_y)
+    } else {
+        // Too wide for either side: under the anchor, or over it.
+        let x = clamp(anchor.x + anchor.w / 2.0 - w / 2.0, w, vw);
+        let below = anchor.y + anchor.h + POP_GAP;
+        let above = anchor.y - POP_GAP - h;
+        if fits(below, h, vh) {
+            (x, below)
+        } else if fits(above, h, vh) {
+            (x, above)
+        } else {
+            // A window too small for any clean spot: inside it at least.
+            (clamp(right, w, vw), middle_y)
+        }
+    };
     (x.round(), y.round())
 }
 
@@ -282,6 +302,56 @@ mod tests {
         assert_eq!(place_beside(low, (250.0, 200.0), view).1, 588.0);
         let high = Anchor { y: 0.0, ..body };
         assert_eq!(place_beside(high, (250.0, 200.0), view).1, 12.0);
+    }
+
+    /// Whether two boxes share any point.
+    fn overlap(a: Anchor, (x, y, w, h): (f64, f64, f64, f64)) -> bool {
+        a.x < x + w && x < a.x + a.w && a.y < y + h && y < a.y + a.h
+    }
+
+    #[test]
+    fn card_never_covers_the_player_or_leaves_the_window() {
+        // A player (body and name pill: "Zebra 60" is wider than the
+        // body) anywhere on a 1000 x 800 screen, the card 250 x 230.
+        let view = (1000.0, 800.0);
+        let size = (250.0, 230.0);
+        for x in (0..=940).step_by(10) {
+            for y in (0..=720).step_by(20) {
+                let player = Anchor {
+                    x: f64::from(x),
+                    y: f64::from(y),
+                    w: 60.0,
+                    h: 80.0,
+                };
+                let (cx, cy) = place_beside(player, size, view);
+                let card = (cx, cy, size.0, size.1);
+                assert!(!overlap(player, card), "{player:?} -> {card:?}");
+                assert!(cx >= 12.0 && cx + size.0 <= view.0 - 12.0, "{card:?}");
+                assert!(cy >= 12.0 && cy + size.1 <= view.1 - 12.0, "{card:?}");
+            }
+        }
+        // Near the right edge it flips to the left; near the left edge it
+        // stays on the right.
+        let near_right = Anchor {
+            x: 800.0,
+            y: 300.0,
+            w: 60.0,
+            h: 80.0,
+        };
+        assert!(place_beside(near_right, size, view).0 < near_right.x);
+        let near_left = Anchor {
+            x: 20.0,
+            ..near_right
+        };
+        assert!(place_beside(near_left, size, view).0 > near_left.x + near_left.w);
+        // A screen too narrow for either side: under the player.
+        let narrow = (400.0, 800.0);
+        let mid = Anchor {
+            x: 170.0,
+            ..near_right
+        };
+        let (_, y) = place_beside(mid, size, narrow);
+        assert!(y >= mid.y + mid.h, "{y}");
     }
 
     #[test]

@@ -1210,6 +1210,56 @@ mod tests {
     }
 
     #[test]
+    fn never_under_the_account_button_on_a_360_phone() {
+        // A 360 × 800 phone with the chat sheet open (M2 Task 18b): the
+        // title panel, the round account button under it, the minimap, the
+        // gestures and the sheet, grown by `HUD_MARGIN`. The plaza crowd
+        // of the Designer's shot: Caio stands right under the account
+        // button and says the longest line.
+        let grow = |x: i32, y: i32, w: i32, h: i32| Rect {
+            x: x - HUD_MARGIN,
+            y: y - HUD_MARGIN,
+            w: w + 2 * HUD_MARGIN,
+            h: h + 2 * HUD_MARGIN,
+        };
+        let hud = [
+            grow(8, 8, 170, 48),
+            grow(8, 60, 44, 44),
+            grow(213, 12, 135, 93),
+            grow(236, 400, 112, 52),
+            grow(0, 460, 360, 340),
+        ];
+        let spots = [
+            ("Caio", 84, 152, (4, 5)),
+            ("Bia", 148, 88, (6, 3)),
+            ("Alice", 180, 168, (7, 6)),
+            ("Enzo", 308, 136, (11, 5)),
+            ("Gabi", 305, 200, (11, 7)),
+            ("Duda", 180, 228, (7, 8)),
+        ];
+        let texts = [
+            "alguém topa um duelo de Rust depois?",
+            "oi!",
+            "tô indo agora, bora junto?",
+            "fiz ontem! o mestre do borrow pega pesado",
+            "bora! encontro vocês no chafariz",
+            "dica: leiam o porquê das questões",
+        ];
+        let (pills, heads, asks) = crowd(&spots, |i| texts[i]);
+        let s = Scene {
+            view_w: 360,
+            view_h: 800,
+            ..scene(&pills, &heads, &hud, true)
+        };
+        let placed = layout(&asks, &s);
+        for b in &placed {
+            assert!(!hud.iter().any(|h| h.intersects(&b.rect)), "{b:?}");
+            assert!(!hud.iter().any(|h| h.intersects(&b.tail)), "{b:?}");
+        }
+        clean(check(&asks, &placed, &s));
+    }
+
+    #[test]
     fn vs16_not_counted_toward_width_or_cut() {
         let max = MAX_W - 2 * PAD_X; // 148 px, 21 characters
         // 21 coloured hearts fill one line: their VS16s take no room.
