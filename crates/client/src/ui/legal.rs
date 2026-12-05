@@ -6,11 +6,13 @@
 //! The texts are the Markdown drafts in `docs/legal/`, compiled into the
 //! client. A small parser turns the part of Markdown they use (`#` and `##`
 //! headings, paragraphs, `-` lists, `**bold**` and links) into [`Block`]s,
-//! which the view draws as elements, never as raw HTML.
+//! which the view draws as elements, never as raw HTML. The layout is the
+//! approved reference `m2-accounts-extra` (`?page=privacy`, `?page=terms`).
 
 use leptos::prelude::*;
 
-use crate::i18n::{Lang, t};
+use crate::i18n::{Lang, t, t_text};
+use crate::ui::Logo;
 
 // `include_str!` (a standard macro) reads the file at compile time, from a
 // path relative to this source file, so the four drafts live in the `.wasm`
@@ -49,14 +51,6 @@ impl Doc {
             (Doc::Privacy, Lang::En) => PRIVACY_EN,
             (Doc::Terms, Lang::Pt) => TERMS_PT,
             (Doc::Terms, Lang::En) => TERMS_EN,
-        }
-    }
-
-    /// The Fluent key of the page's name, the same as its links.
-    pub fn title_key(self) -> &'static str {
-        match self {
-            Doc::Privacy => "link-privacy",
-            Doc::Terms => "link-terms",
         }
     }
 }
@@ -229,25 +223,65 @@ fn spans_view(spans: Vec<Span>) -> impl IntoView {
         .collect_view()
 }
 
-/// Draws the blocks of a page. The paragraphs before the title (the
-/// "Draft" lines) get their own quiet style.
+/// A page cut into the parts the reference lays out apart: the draft
+/// notice (the paragraphs before the title), the title, and the rest.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Page {
+    pub notice: Vec<Vec<Span>>,
+    pub title: Vec<Span>,
+    pub body: Vec<Block>,
+}
+
+/// Cuts `blocks` at the first heading: the paragraphs before it are the
+/// draft notice, the heading is the title, and the rest is the body.
+pub fn split_page(blocks: Vec<Block>) -> Page {
+    let mut page = Page {
+        notice: Vec::new(),
+        title: Vec::new(),
+        body: Vec::new(),
+    };
+    // Book ch. 13 (iterators): `into_iter` hands each block over by value,
+    // so it moves into its part without a copy.
+    for block in blocks {
+        match block {
+            Block::Heading { spans, .. } if page.title.is_empty() => page.title = spans,
+            Block::Paragraph(spans) if page.title.is_empty() => page.notice.push(spans),
+            other => page.body.push(other),
+        }
+    }
+    page
+}
+
+/// The day the drafts were last changed, as (year, month, day). The
+/// drafts carry no date of their own; this is the reference's
+/// ("4 de dezembro de 2026").
+pub const UPDATED: (u16, u8, u8) = (2026, 12, 4);
+
+/// A date in `lang`'s words: "4 de dezembro de 2026", "December 4, 2026".
+pub fn date_text(lang: Lang, (year, month, day): (u16, u8, u8)) -> String {
+    let month = t(lang, &format!("month-{month}"));
+    t_text(
+        lang,
+        "legal-date",
+        &[
+            ("day", &day.to_string()),
+            ("month", &month),
+            ("year", &year.to_string()),
+        ],
+    )
+}
+
+/// Draws the blocks of a page's body.
 fn blocks_view(blocks: Vec<Block>) -> impl IntoView {
-    // Book ch. 13 (iterators): `position` finds the index of the first
-    // heading; `enumerate` pairs each block with its index to compare.
-    let title_at = blocks
-        .iter()
-        .position(|b| matches!(b, Block::Heading { .. }))
-        .unwrap_or(0);
     blocks
         .into_iter()
-        .enumerate()
-        .map(|(n, block)| match block {
-            Block::Heading { level: 1, spans } => view! { <h1>{spans_view(spans)}</h1> }.into_any(),
-            Block::Heading { level: 2, spans } => view! { <h2>{spans_view(spans)}</h2> }.into_any(),
+        .map(|block| match block {
+            Block::Heading {
+                level: 1 | 2,
+                spans,
+            } => view! { <h2>{spans_view(spans)}</h2> }.into_any(),
             Block::Heading { spans, .. } => view! { <h3>{spans_view(spans)}</h3> }.into_any(),
-            Block::Paragraph(spans) => {
-                view! { <p class:draft={n < title_at}>{spans_view(spans)}</p> }.into_any()
-            }
+            Block::Paragraph(spans) => view! { <p>{spans_view(spans)}</p> }.into_any(),
             Block::List(items) => view! {
                 <ul>
                     {items
@@ -261,26 +295,76 @@ fn blocks_view(blocks: Vec<Block>) -> impl IntoView {
         .collect_view()
 }
 
-/// The page `doc` over everything else, in the UI language; `on_close`
-/// runs on "Back".
+/// The page in `lang`: "Back to the game", the title, the date, the draft
+/// notice in its dashed box, and the text.
+fn page_view(lang: Lang, doc: Doc, on_close: Callback<()>) -> impl IntoView {
+    let Page {
+        notice,
+        title,
+        body,
+    } = split_page(parse(doc.source(lang)));
+    let notice = notice
+        .into_iter()
+        .map(|spans| view! { <span>{spans_view(spans)}</span> })
+        .collect_view();
+    view! {
+        <main>
+            <button type="button" class="back" on:click=move |_| on_close.run(())>
+                // An arrow pointing back.
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M19 12H5M11 6l-6 6 6 6"></path>
+                </svg>
+                <span>{t(lang, "legal-back")}</span>
+            </button>
+            <h1 id="legal-title">{spans_view(title)}</h1>
+            <p class="upd">
+                {t_text(lang, "legal-updated", &[("date", &date_text(lang, UPDATED))])}
+            </p>
+            <div class="draft" role="note">
+                // An "i" in a circle.
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+                    stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="8.5"></circle>
+                    <path d="M12 11v5.5"></path>
+                    <circle cx="12" cy="7.8" r=".9" fill="currentColor" stroke="none"></circle>
+                </svg>
+                <p>{notice}</p>
+            </div>
+            {blocks_view(body)}
+        </main>
+    }
+}
+
+/// The page `doc` over everything else, in the UI language, as the
+/// reference draws it (`accounts-extra.html`, `?page=`): a header with the
+/// Lambdaria logo, then the page in a column of about 68 characters.
+/// `on_close` runs on "Back to the game".
 #[component]
 pub fn LegalPage(lang: RwSignal<Lang>, doc: Doc, on_close: Callback<()>) -> impl IntoView {
+    // Every page opens at its top. Leptos may reuse the page's element when
+    // one page follows another (Privacy, Back, Terms), and the browser
+    // would keep the old scroll; so each time this runs (a page opens, or
+    // the language changes) the page goes back to the top once drawn.
+    // Book ch. 13 (closures): the effect reruns when a signal it read
+    // (`lang`) changes.
+    Effect::new(move |_| {
+        lang.track();
+        request_animation_frame(|| {
+            if let Ok(Some(el)) = document().query_selector(".legal") {
+                el.set_scroll_top(0);
+            }
+        });
+    });
     view! {
         <div class="legal" role="dialog" aria-modal="true" aria-labelledby="legal-title">
-            <div class="lbar">
-                <button type="button" class="btn ghost" on:click=move |_| on_close.run(())>
-                    // An arrow pointing back.
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-                        stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M19 12H5M11 6l-6 6 6 6"></path>
-                    </svg>
-                    <span>{move || t(lang.get(), "legal-back")}</span>
-                </button>
-                <span id="legal-title" class="lt">{move || t(lang.get(), doc.title_key())}</span>
-            </div>
-            <div class="ldoc">
+            <div class="lwrap">
+                <header class="lhead">
+                    <Logo />
+                    <b>{move || t(lang.get(), "app-title")}</b>
+                </header>
                 // The page follows the language choice at once.
-                <article>{move || blocks_view(parse(doc.source(lang.get())))}</article>
+                {move || page_view(lang.get(), doc, on_close)}
             </div>
         </div>
     }
@@ -291,7 +375,8 @@ mod tests {
     use super::*;
 
     const DRAFT: &str = "Draft, not reviewed by a lawyer";
-    const OWNER: &str = "TO BE FILLED BY THE OWNER";
+    const OWNER_EN: &str = "TO BE FILLED BY THE OWNER";
+    const OWNER_PT: &str = "A PREENCHER PELO DONO";
 
     fn text(s: &str) -> Span {
         Span::Text(s.to_string())
@@ -332,7 +417,13 @@ mod tests {
                 let source = doc.source(lang);
                 assert!(!source.trim().is_empty(), "{doc:?} {lang:?} is empty");
                 assert_eq!(source.lines().next(), Some(DRAFT), "{doc:?} {lang:?}");
-                assert!(source.contains(OWNER), "{doc:?} {lang:?}");
+                // Each language marks what the owner fills in its own words.
+                let (own, other) = match lang {
+                    Lang::Pt => (OWNER_PT, OWNER_EN),
+                    Lang::En => (OWNER_EN, OWNER_PT),
+                };
+                assert!(source.contains(own), "{doc:?} {lang:?}");
+                assert!(!source.contains(other), "{doc:?} {lang:?}");
                 assert!(!parse(source).is_empty(), "{doc:?} {lang:?} parses");
             }
         }
@@ -374,6 +465,40 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn page_splits_into_notice_title_and_body() {
+        let page = split_page(parse("Draft\n\nRascunho\n\n# Title\n\nText\n\n## 1. Part"));
+        assert_eq!(
+            page.notice,
+            vec![vec![text("Draft")], vec![text("Rascunho")]]
+        );
+        assert_eq!(page.title, vec![text("Title")]);
+        assert_eq!(page.body.len(), 2);
+        // Every draft starts with its notice, then its title.
+        for doc in Doc::ALL {
+            for lang in [Lang::Pt, Lang::En] {
+                let page = split_page(parse(doc.source(lang)));
+                assert_eq!(page.notice[0], vec![text(DRAFT)], "{doc:?} {lang:?}");
+                assert!(!page.title.is_empty(), "{doc:?} {lang:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn update_date_per_language() {
+        assert_eq!(date_text(Lang::Pt, UPDATED), "4 de dezembro de 2026");
+        assert_eq!(date_text(Lang::En, UPDATED), "December 4, 2026");
+        assert_eq!(
+            t_text(
+                Lang::Pt,
+                "legal-updated",
+                &[("date", &date_text(Lang::Pt, UPDATED))]
+            ),
+            "Última atualização: 4 de dezembro de 2026"
+        );
+        assert_eq!(t(Lang::Pt, "legal-back"), "Voltar ao jogo");
     }
 
     #[test]

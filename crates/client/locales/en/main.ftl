@@ -150,14 +150,17 @@ toast-unblocked = You unblocked { $name }.
 toast-reported = Report sent. Thank you!
 toast-report-failed = Could not send the report. Try again.
 
-# The account menu (M2 Task 18): the HUD button with the signed-in name,
+# The account menu (M2 Task 18, reference m2-accounts-extra): the round HUD button,
 # the menu, the list of muted and blocked players, and the question before
 # deleting the account. The texts never say the player's gender.
-account-button = Account menu, { $name }
+account-open = Open your account
+account-title = Your account
+account-via-github = via GitHub · @{ $login }
 account-export = Download my data
-account-hidden-title = Muted and blocked players
+account-export-hint = A JSON file with your account, settings, mutes, blocks and your messages.
+account-hidden-title = Blocked and muted
 account-hidden-loading = Loading…
-account-hidden-empty = You haven't muted or blocked anyone.
+account-hidden-empty = You have not blocked or muted anyone.
 account-kind-mute = Muted
 account-kind-block = Blocked
 account-undo-mute = Unmute
@@ -165,10 +168,15 @@ account-undo-block = Unblock
 account-no-name = Unnamed account
 account-sign-out = Sign out
 account-delete = Delete my account
-account-delete-title = Delete your account?
-account-delete-warning = This is permanent and can't be undone. We delete your account and everything in it: your name and profile, your chat messages, the people you muted or blocked and the reports you made.
-account-delete-backups = Backups may keep a copy for up to 30 days.
-account-delete-confirm = Delete account
+delete-title = Delete your account?
+delete-lead = This deletes from Lambdaria:
+delete-item-account = your account and its GitHub link
+delete-item-profile = your name in the game, language and track
+delete-item-consent = your 16+ confirmation and your terms acceptance
+delete-item-lists = the people you muted and blocked
+delete-item-messages = your chat messages
+delete-cannot-undo = This cannot be undone.
+delete-confirm = I understand this cannot be undone
 account-deleting = Deleting…
 account-error-list = Couldn't load the list. Try again later.
 account-error-undo = Couldn't undo it. Try again.
@@ -179,7 +187,22 @@ signed-out-by-you = You signed out.
 signed-out-deleted = Your account was deleted and you were signed out.
 
 # The privacy policy and terms pages (their text is in docs/legal/).
-legal-back = Back
+legal-back = Back to the game
+legal-updated = Last updated: { $date }
+# A date in the text, such as "December 4, 2026".
+legal-date = { $month } { $day }, { $year }
+month-1 = January
+month-2 = February
+month-3 = March
+month-4 = April
+month-5 = May
+month-6 = June
+month-7 = July
+month-8 = August
+month-9 = September
+month-10 = October
+month-11 = November
+month-12 = December
 
 # The test sign-in of a local debug build (`?dev`); never in a release.
 dev-login-name = Test login (local only)

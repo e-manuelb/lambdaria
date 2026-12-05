@@ -44,8 +44,9 @@
 //! - `?social&account` (M2 Task 18): the account menu opens, its list
 //!   filled in here (Gabi and Caio muted, Duda blocked) instead of by
 //!   `GET /me/blocks`; a guest gets the made-up name "Lia" on the HUD
-//!   button. `blocks=empty` shows the empty list, `delete=confirm` the
-//!   question before deleting. The legal pages need no demo: add
+//!   button (login "lia-dev"). `blocks=empty` shows the empty list,
+//!   `delete=confirm` the delete window with its box not ticked and
+//!   `delete=checked` with it ticked. The legal pages need no demo: add
 //!   `#privacy` or `#terms` to any address. The entry screen after
 //!   signing out is `?left=signed_out` (or `deleted`), as a real sign out
 //!   reloads to. Undo, sign out and delete still call the server.
@@ -681,12 +682,15 @@ pub struct Social {
     pub account: bool,
     /// `blocks=empty`: the menu's list is empty.
     pub blocks_empty: bool,
-    /// `delete=confirm`: the menu asks before deleting.
-    pub delete_confirm: bool,
+    /// `delete=confirm`: the delete window, its box not ticked
+    /// (`Some(false)`); `delete=checked`: ticked (`Some(true)`).
+    pub delete: Option<bool>,
 }
 
 /// The name on the account button when `?social&account` runs as a guest.
 pub const ACCOUNT_NAME: &str = "Lia";
+/// The GitHub login the menu shows for that made-up account.
+pub const ACCOUNT_LOGIN: &str = "lia-dev";
 
 /// A display name of `MAX_DISPLAY_NAME_CHARS` (16) characters.
 pub const LONG_NAME: &str = "Maximiliano Lobo";
@@ -719,7 +723,11 @@ impl Social {
             long_name: pairs.contains(&"longname"),
             account: pairs.contains(&"account"),
             blocks_empty: value("blocks").as_deref() == Some("empty"),
-            delete_confirm: value("delete").as_deref() == Some("confirm"),
+            delete: match value("delete").as_deref() {
+                Some("confirm") => Some(false),
+                Some("checked") => Some(true),
+                _ => None,
+            },
         })
     }
 
