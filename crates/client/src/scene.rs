@@ -872,8 +872,6 @@ impl Scene {
     /// the room before stays: no sit or door waiting, no marker. A
     /// `Corrected` while a door request waits is the server refusing it.
     fn apply_msg(&self, msg: ServerMsg, now: f64) {
-        // In debug builds, `?demo` adds its guests after a `Welcome`.
-        #[cfg(debug_assertions)]
         let welcome = matches!(msg, ServerMsg::Welcome { .. });
         match &msg {
             ServerMsg::Welcome { room, .. } => {
@@ -883,7 +881,6 @@ impl Scene {
                     self.door.set(Some(trip));
                 }
                 self.door_send_at.set(None);
-                self.door_tried.set(None);
                 self.pending_sit.set(None);
                 *self.markers.borrow_mut() = Markers::default();
                 self.keys.borrow_mut().clear();
@@ -901,6 +898,13 @@ impl Scene {
             _ => {}
         }
         self.world.borrow_mut().apply(msg, now);
+        if welcome {
+            // The tile you land on counts as a door already tried: only a
+            // walk of yours that ends on a door asks for it (QA, PR #92),
+            // never the spot the server put you on.
+            self.door_tried.set(self.world.borrow().your_dest());
+        }
+        // In debug builds, `?demo` adds its guests after a `Welcome`.
         #[cfg(debug_assertions)]
         if welcome && !self.in_room() {
             let mut world = self.world.borrow_mut();
