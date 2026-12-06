@@ -8,7 +8,7 @@ Estes termos explicam as regras para jogar o Lambdaria, um jogo de navegador de 
 
 ## 1. Quem mantém o jogo
 
-O Lambdaria é mantido por: **TO BE FILLED BY THE OWNER**
+O Lambdaria é mantido por: **A PREENCHER PELO DONO**
 
 ## 2. Idade
 
@@ -50,4 +50,4 @@ Podemos mudar estes termos. A nova versão aparece nesta página. Se a mudança 
 
 ## 10. Contato
 
-Para dúvidas sobre estes termos: **TO BE FILLED BY THE OWNER**
+Para dúvidas sobre estes termos: **A PREENCHER PELO DONO**

@@ -8,7 +8,9 @@
 //! - Front speakers (lowest on screen) are placed first. Each bubble tries
 //!   its natural spot, then slides sideways, then rises with a straight
 //!   stem down to the pill; it never covers another bubble, a pill, a head
-//!   or a HUD panel.
+//!   or a HUD panel. On a phone, at each height it also tries finer slides
+//!   and its line wrapped narrower (`NARROW_W`) before rising, so a crowd
+//!   on a narrow screen keeps its bubbles in the scene.
 //! - With no clean spot, chat open or closed, a bubble is never drawn
 //!   over anything: it waits in a queue and shows when a spot frees up,
 //!   within its own lifetime (the line is in the chat list either way).
@@ -38,6 +40,9 @@ use super::iso::Rect;
 /// The widest a bubble gets on a desktop and on a phone, border included.
 pub const MAX_W: i32 = 160;
 pub const MAX_W_PHONE: i32 = 132;
+/// The narrower wrap a bubble tries when it finds no spot at its full
+/// width (a crowd on a phone), border included.
+pub const NARROW_W: i32 = 120;
 /// The space between the border and the text, left and right, top and
 /// bottom; the height of one line of text; at most this many lines.
 pub const PAD_X: i32 = 6;
@@ -268,6 +273,9 @@ pub struct Ask {
     pub ground: i32,
     pub w: i32,
     pub h: i32,
+    /// The size of the same line wrapped narrower ([`NARROW_W`]), if that
+    /// differs: tried when the bubble finds no spot at full width.
+    pub narrow: Option<(i32, i32)>,
     /// Whether it was on screen before: it keeps its turn over the queue.
     pub shown: bool,
     /// Whether it is your own: first, always.
@@ -304,6 +312,8 @@ pub struct Placed {
     pub tail: Rect,
     /// How far it rose above its natural spot (0: none, no stem).
     pub lift: i32,
+    /// It uses the narrow wrap (`Ask::narrow`), not the full one.
+    pub narrow: bool,
 }
 
 /// The tail's box under a bubble at `rect`, pointing at `ask`.
@@ -368,12 +378,33 @@ pub fn layout(asks: &[Ask], scene: &Scene<'_>) -> Vec<Placed> {
     });
     let mut placed: Vec<Placed> = Vec::with_capacity(asks.len());
     for i in order {
-        if let Some((rect, tail, lift)) = find_spot(&asks[i], scene, &placed) {
+        let ask = &asks[i];
+        let full = (ask.w, ask.h);
+        // Book ch. 6 (`match` on an `Option`): a bubble with a narrow wrap
+        // (on a phone) tries, at each height in turn, its full width in
+        // steps of `SLIDE`, then of 1 pixel, then the narrow wrap, so it
+        // keeps low rather than rising into its neighbours' room. Without
+        // one (a desktop), the usual search over every height first, and
+        // only then the 1-pixel steps.
+        let found = match ask.narrow {
+            Some(narrow) => find_spot(
+                ask,
+                &[(full, SLIDE), (full, 1), (narrow, 1)],
+                scene,
+                &placed,
+            )
+            .map(|(spot, n)| (spot, n == 2)),
+            None => find_spot(ask, &[(full, SLIDE)], scene, &placed)
+                .or_else(|| find_spot(ask, &[(full, 1)], scene, &placed))
+                .map(|(spot, _)| (spot, false)),
+        };
+        if let Some(((rect, tail, lift), narrow)) = found {
             placed.push(Placed {
                 ask: i,
                 rect,
                 tail,
                 lift,
+                narrow,
             });
         }
     }
@@ -392,47 +423,46 @@ fn natural(ask: &Ask, view_w: i32) -> Rect {
     }
 }
 
-/// The first clean spot for `ask`: at each height from the natural one up,
-/// centred first, then sliding left and right in turn.
-fn find_spot(ask: &Ask, scene: &Scene<'_>, placed: &[Placed]) -> Option<(Rect, Rect, i32)> {
+/// The first clean spot for `ask`, trying each of `tries` (a size and a
+/// slide step) at each height from the natural one up: centred first,
+/// then sliding left and right in turn, as far as the tail stays on the
+/// flat part. Returns the spot and which try found it.
+fn find_spot(
+    ask: &Ask,
+    tries: &[((i32, i32), i32)],
+    scene: &Scene<'_>,
+    placed: &[Placed],
+) -> Option<((Rect, Rect, i32), usize)> {
     let clear = |r: &Rect| !obstacles(ask, scene, placed).any(|o| o.intersects(r));
-    let rect_size = Rect {
-        x: 0,
-        y: 0,
-        w: ask.w,
-        h: ask.h,
-    };
     for lift in (0..=MAX_LIFT).step_by(LIFT_STEP as usize) {
-        let y = ask.base - TIP_GAP - TAIL - ask.h - lift;
-        if y < EDGE {
-            break;
-        }
-        // Below the screen's bottom (a speaker at the very edge): higher.
-        if y + ask.h > scene.view_h - EDGE {
-            continue;
-        }
-        for k in 0..=SLIDES {
-            // 0, -14, +14, -28, +28, ...
-            let side = if k % 2 == 1 { 1 } else { -1 };
-            let dx = side * (k + 1) / 2 * SLIDE;
-            if dx.abs() > ask.w / 2 - EDGE {
+        // Book ch. 13 (iterators): `enumerate` numbers the tries, so the
+        // caller learns which size won.
+        for (n, &((w, h), slide)) in tries.iter().enumerate() {
+            let y = ask.base - TIP_GAP - TAIL - h - lift;
+            // Off the top, or below the screen's bottom (a speaker at the
+            // very edge, who needs to go higher).
+            if y < EDGE || y + h > scene.view_h - EDGE {
                 continue;
             }
-            let x = (ask.anchor_x - ask.w / 2 + dx)
-                .clamp(EDGE, (scene.view_w - EDGE - ask.w).max(EDGE));
-            // The tail must leave from the flat part of the bottom edge.
-            if tail_x(ask.anchor_x, Rect { x, y, ..rect_size }) != ask.anchor_x {
-                continue;
-            }
-            let rect = Rect {
-                x,
-                y,
-                w: ask.w,
-                h: ask.h,
-            };
-            let tail = tail_of(ask, rect);
-            if clear(&rect) && clear(&tail) {
-                return Some((rect, tail, lift));
+            // As many slides as reach `SLIDES * SLIDE` pixels to each side.
+            for k in 0..=SLIDES * SLIDE / slide {
+                // 0, -slide, +slide, -2 slide, +2 slide, ...
+                let side = if k % 2 == 1 { 1 } else { -1 };
+                let dx = side * (k + 1) / 2 * slide;
+                if dx.abs() > w / 2 - EDGE {
+                    continue;
+                }
+                let x =
+                    (ask.anchor_x - w / 2 + dx).clamp(EDGE, (scene.view_w - EDGE - w).max(EDGE));
+                let rect = Rect { x, y, w, h };
+                // The tail must leave from the flat part of the bottom edge.
+                if tail_x(ask.anchor_x, rect) != ask.anchor_x {
+                    continue;
+                }
+                let tail = tail_of(ask, rect);
+                if clear(&rect) && clear(&tail) {
+                    return Some(((rect, tail, lift), n));
+                }
             }
         }
     }
@@ -1210,6 +1240,56 @@ mod tests {
     }
 
     #[test]
+    fn never_under_the_account_button_on_a_360_phone() {
+        // A 360 × 800 phone with the chat sheet open (M2 Task 18b): the
+        // title panel, the round account button under it, the minimap, the
+        // gestures and the sheet, grown by `HUD_MARGIN`. The plaza crowd
+        // of the Designer's shot: Caio stands right under the account
+        // button and says the longest line.
+        let grow = |x: i32, y: i32, w: i32, h: i32| Rect {
+            x: x - HUD_MARGIN,
+            y: y - HUD_MARGIN,
+            w: w + 2 * HUD_MARGIN,
+            h: h + 2 * HUD_MARGIN,
+        };
+        let hud = [
+            grow(8, 8, 170, 48),
+            grow(8, 60, 44, 44),
+            grow(213, 12, 135, 93),
+            grow(236, 400, 112, 52),
+            grow(0, 460, 360, 340),
+        ];
+        let spots = [
+            ("Caio", 84, 152, (4, 5)),
+            ("Bia", 148, 88, (6, 3)),
+            ("Alice", 180, 168, (7, 6)),
+            ("Enzo", 308, 136, (11, 5)),
+            ("Gabi", 305, 200, (11, 7)),
+            ("Duda", 180, 228, (7, 8)),
+        ];
+        let texts = [
+            "alguém topa um duelo de Rust depois?",
+            "oi!",
+            "tô indo agora, bora junto?",
+            "fiz ontem! o mestre do borrow pega pesado",
+            "bora! encontro vocês no chafariz",
+            "dica: leiam o porquê das questões",
+        ];
+        let (pills, heads, asks) = crowd(&spots, |i| texts[i]);
+        let s = Scene {
+            view_w: 360,
+            view_h: 800,
+            ..scene(&pills, &heads, &hud, true)
+        };
+        let placed = layout(&asks, &s);
+        for b in &placed {
+            assert!(!hud.iter().any(|h| h.intersects(&b.rect)), "{b:?}");
+            assert!(!hud.iter().any(|h| h.intersects(&b.tail)), "{b:?}");
+        }
+        clean(check(&asks, &placed, &s));
+    }
+
+    #[test]
     fn vs16_not_counted_toward_width_or_cut() {
         let max = MAX_W - 2 * PAD_X; // 148 px, 21 characters
         // 21 coloured hearts fill one line: their VS16s take no room.
@@ -1248,5 +1328,192 @@ mod tests {
     fn size_adds_padding_and_lines() {
         assert_eq!(size(20, 1), (32, 22));
         assert_eq!(size(148, 3), (MAX_W, 52));
+    }
+}
+/// The `?social` crowd on a phone with the chat open (M2 Task 18b): the
+/// reference's four bubbles must stay in the scene, clear of the HUD.
+#[cfg(test)]
+mod phone_crowd {
+    use super::super::names::{self, HEAD_H, HEAD_W, NameTag};
+    use super::*;
+
+    /// The test font: 7 pixels a character.
+    fn chars(s: &str) -> i32 {
+        7 * s.chars().count() as i32
+    }
+
+    /// A bubble's size for `text` wrapped at `max_w`, border included.
+    fn sized(text: &str, max_w: i32) -> (i32, i32) {
+        let lines = wrap(text, max_w - 2 * PAD_X, chars);
+        let widest = lines.iter().map(|l| chars(l)).max().unwrap_or(0);
+        size(widest, lines.len())
+    }
+
+    /// One person: name, tile offset from you, line (if any), message id.
+    type Person = (&'static str, (i32, i32), Option<&'static str>, i64);
+
+    /// The crowd of `debug.rs` (`?social`) around you, where the game
+    /// puts it: Duda asks for (2, -5) and stands on the nearest free tile.
+    const CROWD: [Person; 6] = [
+        ("Lia", (0, 0), Some("tô indo agora, bora junto?"), -10),
+        (
+            "Caio",
+            (1, 3),
+            Some("alguém topa um duelo de Rust depois?"),
+            -4,
+        ),
+        (
+            "Enzo",
+            (3, 2),
+            Some("fiz ontem! o mestre do borrow pega pesado"),
+            -1,
+        ),
+        (
+            "Gabi",
+            (3, -2),
+            Some("bora! encontro vocês no chafariz"),
+            -2,
+        ),
+        (
+            "Duda",
+            (1, -5),
+            Some("dica: leiam o porquê das questões que errarem, ajuda muito"),
+            -3,
+        ),
+        ("Bia", (-4, -6), None, 0),
+    ];
+
+    /// The HUD on a phone `w` wide whose chat sheet starts at `sheet`: the
+    /// title, the round account button, the minimap, the gestures and the
+    /// sheet, as `hud_panels` measures them in the game.
+    fn hud(w: i32, sheet: i32) -> [Rect; 5] {
+        let grow = |x: i32, y: i32, rw: i32, rh: i32| Rect {
+            x: x - HUD_MARGIN,
+            y: y - HUD_MARGIN,
+            w: rw + 2 * HUD_MARGIN,
+            h: rh + 2 * HUD_MARGIN,
+        };
+        [
+            grow(8, 8, 169, 49),
+            grow(8, 60, 44, 44),
+            grow(w - 148, 12, 136, 93),
+            grow(w - 124, sheet - 100, 112, 52),
+            grow(0, sheet, w, 300),
+        ]
+    }
+
+    /// Lays the crowd out for a few frames (the queue: shown bubbles keep
+    /// their turn), you at `you` (your head's middle and top).
+    fn frames(view: (i32, i32), you: (i32, i32), hud: &[Rect]) -> (Vec<Ask>, Vec<Placed>, Check) {
+        let tags: Vec<NameTag<'_>> = CROWD
+            .iter()
+            .enumerate()
+            .map(|(i, &(text, (dx, dy), _, _))| {
+                let head_top = you.1 + 16 * (dx + dy);
+                NameTag {
+                    text,
+                    x: you.0 + 32 * (dx - dy),
+                    head_top,
+                    ground: head_top + 58,
+                    tile: (i as i32, i as i32),
+                    you: i == 0,
+                }
+            })
+            .filter(|t| t.x > -14 && t.x < view.0 + 14 && t.head_top > -26)
+            .collect();
+        let pills = names::layout(&tags, view.0, |i, _| chars(tags[i].text));
+        let pill_rects: Vec<Rect> = pills.iter().map(|p| p.rect).collect();
+        let heads: Vec<Rect> = tags
+            .iter()
+            .map(|t| Rect {
+                x: t.x - HEAD_W / 2,
+                y: t.head_top,
+                w: HEAD_W,
+                h: HEAD_H,
+            })
+            .collect();
+        let mut asks: Vec<Ask> = Vec::new();
+        for (k, p) in pills.iter().enumerate() {
+            let tag = &tags[p.owner];
+            let Some(&(_, _, Some(text), seq)) = CROWD.iter().find(|c| c.0 == tag.text) else {
+                continue;
+            };
+            let (w, h) = sized(text, MAX_W_PHONE);
+            asks.push(Ask {
+                head: p.owner,
+                pill: Some(k),
+                anchor_x: p.rect.x + p.rect.w / 2,
+                base: p.rect.y,
+                ground: tag.ground,
+                w,
+                h,
+                narrow: Some(sized(text, NARROW_W)).filter(|&n| n != (w, h)),
+                own: tag.you,
+                seq,
+                ..Ask::default()
+            });
+        }
+        let scene = Scene {
+            pills: &pill_rects,
+            heads: &heads,
+            hud,
+            view_w: view.0,
+            view_h: view.1,
+            chat_open: true,
+        };
+        let mut placed = Vec::new();
+        for _ in 0..4 {
+            placed = layout(&asks, &scene);
+            for b in &placed {
+                asks[b.ask].shown = true;
+            }
+        }
+        let c = check(&asks, &placed, &scene);
+        (asks, placed, c)
+    }
+
+    #[test]
+    fn four_bubbles_stay_in_the_scene_on_phones() {
+        // 360 x 800 and 390 x 844, the chat sheet open, you where the
+        // game's camera puts you.
+        for (view, you, sheet) in [((360, 800), (180, 172), 500), ((390, 844), (195, 194), 544)] {
+            let hud = hud(view.0, sheet);
+            let (_, placed, c) = frames(view, you, &hud);
+            assert!(placed.len() >= 4, "{view:?}: {placed:?}");
+            for b in &placed {
+                assert!(!hud.iter().any(|h| h.intersects(&b.rect)), "{view:?} {b:?}");
+                assert!(!hud.iter().any(|h| h.intersects(&b.tail)), "{view:?} {b:?}");
+            }
+            assert_eq!(
+                (c.overlaps, c.under_hud, c.cut),
+                (0, 0, 0),
+                "{view:?} {c:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn narrow_wrap_only_without_room() {
+        // One speaker alone: the full-width bubble, at its natural spot.
+        let ask = Ask {
+            anchor_x: 180,
+            base: 300,
+            w: 120,
+            h: 37,
+            narrow: Some((96, 52)),
+            ..Ask::default()
+        };
+        let scene = Scene {
+            pills: &[],
+            heads: &[],
+            hud: &[],
+            view_w: 360,
+            view_h: 800,
+            chat_open: true,
+        };
+        let placed = layout(&[ask], &scene);
+        assert_eq!(placed.len(), 1);
+        assert!(!placed[0].narrow && placed[0].lift == 0, "{placed:?}");
+        assert_eq!(placed[0].rect.w, 120);
     }
 }

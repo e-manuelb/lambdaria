@@ -150,25 +150,33 @@ toast-unblocked = Você desbloqueou { $name }.
 toast-reported = Denúncia enviada. Obrigado!
 toast-report-failed = Não deu para enviar a denúncia. Tente de novo.
 
-# The account menu (M2 Task 18): the HUD button with the signed-in name,
+# The account menu (M2 Task 18, reference m2-accounts-extra): the round HUD button,
 # the menu, the list of muted and blocked players, and the question before
 # deleting the account. The texts never say the player's gender.
-account-button = Menu da conta, { $name }
+account-open = Abrir sua conta
+account-title = Sua conta
+account-via-github = via GitHub · @{ $login }
 account-export = Baixar meus dados
-account-hidden-title = Pessoas silenciadas e bloqueadas
+account-export-hint = Um arquivo JSON com sua conta, configurações, silêncios, bloqueios e suas mensagens.
+account-hidden-title = Bloqueios e silêncios
 account-hidden-loading = Carregando…
-account-hidden-empty = Você não silenciou nem bloqueou ninguém.
+account-hidden-empty = Você não bloqueou nem silenciou ninguém.
 account-kind-mute = Silêncio
 account-kind-block = Bloqueio
 account-undo-mute = Tirar o silêncio
 account-undo-block = Desbloquear
 account-no-name = Conta sem nome
-account-sign-out = Sair da conta
+account-sign-out = Sair
 account-delete = Excluir minha conta
-account-delete-title = Excluir a sua conta?
-account-delete-warning = Isso é permanente e não dá para desfazer. Apagamos a sua conta e tudo o que ela tem: nome e perfil, mensagens do chat, quem você silenciou ou bloqueou e as denúncias que você fez.
-account-delete-backups = Os backups podem guardar uma cópia por até 30 dias.
-account-delete-confirm = Excluir a conta
+delete-title = Excluir sua conta?
+delete-lead = Isto apaga do Lambdaria:
+delete-item-account = sua conta e o vínculo com o GitHub
+delete-item-profile = seu nome no jogo, idioma e trilha
+delete-item-consent = a confirmação dos 16+ e o aceite dos termos
+delete-item-lists = quem você silenciou e bloqueou
+delete-item-messages = suas mensagens no chat
+delete-cannot-undo = Não dá para desfazer.
+delete-confirm = Entendo que isso não pode ser desfeito
 account-deleting = Excluindo…
 account-error-list = Não deu para carregar a lista. Tente mais tarde.
 account-error-undo = Não deu para desfazer. Tente de novo.
@@ -179,7 +187,22 @@ signed-out-by-you = Você saiu da sua conta.
 signed-out-deleted = A sua conta foi excluída e a sessão foi encerrada.
 
 # The privacy policy and terms pages (their text is in docs/legal/).
-legal-back = Voltar
+legal-back = Voltar ao jogo
+legal-updated = Última atualização: { $date }
+# A date in the text, such as "4 de dezembro de 2026".
+legal-date = { $day } de { $month } de { $year }
+month-1 = janeiro
+month-2 = fevereiro
+month-3 = março
+month-4 = abril
+month-5 = maio
+month-6 = junho
+month-7 = julho
+month-8 = agosto
+month-9 = setembro
+month-10 = outubro
+month-11 = novembro
+month-12 = dezembro
 
 # The test sign-in of a local debug build (`?dev`); never in a release.
 dev-login-name = Login de teste (só local)

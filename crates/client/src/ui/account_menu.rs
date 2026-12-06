@@ -1,13 +1,17 @@
-//! The account menu (M2 Task 18): a button in the HUD with the signed-in
-//! name opens it (accounts only, never guests). It offers "Download my
-//! data", the list of muted and blocked players with an undo for each,
-//! links to the privacy policy and the terms, "Sign out", and "Delete my
-//! account", which asks a second time before anything is deleted.
+//! The account menu (M2 Task 18), as the approved reference
+//! `m2-accounts-extra` draws it (`accounts-extra.html`, `?account` and
+//! `?account=delete`): a round button with the player's initial, just
+//! below the status panel, opens it (accounts only, never guests). At the
+//! top the avatar, the name and "via GitHub · @login"; then the list of
+//! blocked and muted players with an undo for each, "Download my data"
+//! with what the file holds, the privacy policy and the terms, "Sign out"
+//! and, last, "Delete my account". On a wide screen the menu hangs under
+//! the button; on a phone it is a sheet at the bottom.
 //!
-//! No reference draws this menu; it reuses the report dialog's window (a
-//! sheet at the bottom on a phone) and the card's action rows. The rules
-//! (the delete steps, the rows) are plain Rust tested on the host; the
-//! server checks every request again.
+//! "Delete my account" opens its own window with what is deleted, "This
+//! cannot be undone." and a box to tick: the delete button stays off
+//! until the box is ticked. The rules (the delete steps, the initial) are
+//! plain Rust tested on the host; the server checks every request again.
 
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -15,72 +19,127 @@ use leptos::task::spawn_local;
 use crate::api::{self, ApiError, HiddenKind, HiddenRow, api_base, export_url, remove_block_url};
 use crate::i18n::{Lang, t, t_text};
 use crate::net::SERVER_URL;
-use crate::ui::Banner;
 use crate::ui::entry::Notice;
 use crate::ui::player_card::{CLOSE_ICON, Icon};
 use crate::ui::toast::Toast;
+use crate::ui::{Banner, CheckIcon};
 
-/// A head and shoulders: the account.
+/// A head and shoulders: the account, for a name with no letter to show.
 const PERSON_ICON: &str =
     r#"<circle cx="12" cy="8.5" r="3.5"/><path d="M5 20c.8-3.8 3.6-6 7-6s6.2 2.2 7 6"/>"#;
 /// An arrow down into a tray: download.
 const DOWNLOAD_ICON: &str = r#"<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5"/><path d="M5 19.5h14"/>"#;
+/// A page with a folded corner: the privacy policy and the terms.
+const DOC_ICON: &str =
+    r#"<path d="M6 3.5h8.5L18.5 7.5V20.5H6z"/><path d="M14 3.5V8h4.5M9 12h6M9 15.5h6"/>"#;
 /// An arrow out of a door: sign out (the sign-in icon, mirrored).
 const EXIT_ICON: &str =
     r#"<path d="M14 4H5.5v16H14"/><path d="M10 12h10M16.5 8.5 20 12l-3.5 3.5"/>"#;
 /// A bin: delete.
 const TRASH_ICON: &str = concat!(
-    r#"<path d="M4.5 7h15M9.5 7V4.5h5V7"/><path d="M6.5 7l1 12.5h9l1-12.5"/>"#,
-    r#"<path d="M10 11v5M14 11v5"/>"#
+    r#"<path d="M4.5 7h15M9.5 7V4.5h5V7"/><path d="M6.5 7l1 13h9l1-13"/>"#,
+    r#"<path d="M10.5 11v5.5M13.5 11v5.5"/>"#
 );
+/// A warning triangle: "This cannot be undone."
+const WARN_ICON: &str = concat!(
+    r#"<path d="M12 3.8 21.2 19.5H2.8z"/><path d="M12 9.5v4.8"/>"#,
+    r#"<circle cx="12" cy="16.9" r=".9" fill="currentColor" stroke="none"/>"#
+);
+
+/// The signed-in account, as the menu shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Account {
+    /// The display name in the game.
+    pub name: String,
+    /// The user name at GitHub, for "via GitHub · @login".
+    pub login: String,
+}
+
+/// The letter on the round account button: the name's first character in
+/// upper case, or `None` for a name with nothing to show (the button then
+/// shows the person icon).
+pub fn initial(name: &str) -> Option<String> {
+    // Book ch. 8 (strings): a `String` is UTF-8, so it is not indexed by
+    // position; `chars()` walks it one Unicode scalar value at a time, and
+    // `next()` takes the first. An emoji is one such value (or starts with
+    // one), so it is never cut in the middle of its bytes.
+    let first = name.trim().chars().next()?;
+    // Some letters turn into two in upper case ("ß" is "SS"), so
+    // `to_uppercase` gives an iterator of characters, collected here.
+    Some(first.to_uppercase().collect())
+}
 
 /// Where "Delete my account" is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum DeleteStep {
     #[default]
     Idle,
-    Confirming,
+    /// The window is open; `understood` is the box "I understand this
+    /// cannot be undone".
+    Confirming {
+        understood: bool,
+    },
     Deleting,
 }
 
 // Book ch. 6 (enums and match): each transition is a plain function from
 // one step to the next; a press that makes no sense in a step leaves it as
-// it is, so no click order can skip the question.
+// it is, so no click order can skip the question or the box.
 impl DeleteStep {
-    /// "Delete my account" was pressed: ask first.
+    /// "Delete my account" in the menu was pressed: ask first, with the
+    /// box not ticked.
     pub fn press_delete(self) -> DeleteStep {
         match self {
-            DeleteStep::Idle => DeleteStep::Confirming,
+            DeleteStep::Idle => DeleteStep::Confirming { understood: false },
             other => other,
         }
+    }
+
+    /// The box was ticked or unticked.
+    pub fn set_understood(self, on: bool) -> DeleteStep {
+        match self {
+            DeleteStep::Confirming { .. } => DeleteStep::Confirming { understood: on },
+            other => other,
+        }
+    }
+
+    /// The window's delete button can be pressed: only with the box
+    /// ticked, and not while the delete is on its way.
+    pub fn can_confirm(self) -> bool {
+        self == DeleteStep::Confirming { understood: true }
     }
 
     /// "Cancel" on the question: back to the menu. Too late once the
     /// request is on its way.
     pub fn cancel(self) -> DeleteStep {
         match self {
-            DeleteStep::Confirming => DeleteStep::Idle,
+            DeleteStep::Confirming { .. } => DeleteStep::Idle,
             other => other,
         }
     }
 
-    /// The question's "Delete account" was pressed: the next step, and
-    /// whether to send the delete now. Only the question sends it, and
-    /// only once.
+    /// The window's "Delete my account" was pressed: the next step, and
+    /// whether to send the delete now. Only the window with its box ticked
+    /// sends it, and only once.
     pub fn confirm(self) -> (DeleteStep, bool) {
         match self {
-            DeleteStep::Confirming => (DeleteStep::Deleting, true),
+            DeleteStep::Confirming { understood: true } => (DeleteStep::Deleting, true),
             other => (other, false),
         }
     }
 
-    /// The delete did not go through: back to the question, to try again
-    /// or cancel.
+    /// The delete did not go through: back to the window, box still
+    /// ticked, to try again or cancel.
     pub fn failed(self) -> DeleteStep {
         match self {
-            DeleteStep::Deleting => DeleteStep::Confirming,
+            DeleteStep::Deleting => DeleteStep::Confirming { understood: true },
             other => other,
         }
+    }
+
+    /// The window is showing (or the delete is on its way from it).
+    pub fn asking(self) -> bool {
+        self != DeleteStep::Idle
     }
 }
 
@@ -171,29 +230,56 @@ pub fn kind_key(kind: HiddenKind) -> &'static str {
     }
 }
 
-/// The HUD button that opens the menu: an icon and the signed-in name.
+/// The Fluent keys of the list of what a deleted account loses, in the
+/// reference's order.
+pub const DELETE_ITEMS: [&str; 5] = [
+    "delete-item-account",
+    "delete-item-profile",
+    "delete-item-consent",
+    "delete-item-lists",
+    "delete-item-messages",
+];
+
+/// The coral disc with the initial (or the person icon); `big` in the
+/// menu's head.
 #[component]
-pub fn AccountButton(lang: RwSignal<Lang>, name: String, on_open: Callback<()>) -> impl IntoView {
-    let label = {
-        let name = name.clone();
-        move || t_text(lang.get(), "account-button", &[("name", &name)])
+fn Avatar(name: String, #[prop(optional)] big: bool) -> impl IntoView {
+    let face = match initial(&name) {
+        Some(letter) => letter.into_any(),
+        None => view! { <Icon paths=PERSON_ICON /> }.into_any(),
     };
+    view! { <span class="av" class:big=big aria-hidden="true">{face}</span> }
+}
+
+/// The round HUD button that opens the menu, with the player's initial.
+#[component]
+pub fn AccountButton(
+    lang: RwSignal<Lang>,
+    name: String,
+    /// The menu is open: the ring turns gold.
+    open: Signal<bool>,
+    on_open: Callback<()>,
+) -> impl IntoView {
     view! {
-        <button class="acct" type="button" aria-haspopup="dialog" aria-label=label
+        <button class="acct" type="button" aria-haspopup="dialog"
+            aria-expanded=move || open.get().to_string()
+            aria-label=move || t(lang.get(), "account-open")
+            title=move || t(lang.get(), "account-title")
             on:click=move |_| on_open.run(())>
-            <Icon paths=PERSON_ICON />
-            <span>{name}</span>
+            <Avatar name=name />
         </button>
     }
 }
 
-/// The account menu, over a dark veil: a window in the middle on a wide
-/// screen, a sheet at the bottom on a phone. `on_leave` reloads to the
-/// entry screen with its notice; `on_toast` shows the undo notices.
+/// The account menu over a dark veil: hung under the account button on a
+/// wide screen, a sheet at the bottom on a phone. "Delete my account"
+/// swaps it for the delete window (in the middle, or a sheet).
+/// `on_leave` reloads to the entry screen with its notice; `on_toast`
+/// shows the undo notices.
 #[component]
 pub fn AccountMenu(
     lang: RwSignal<Lang>,
-    name: String,
+    account: Account,
     state: MenuState,
     wide: bool,
     on_close: Callback<()>,
@@ -212,10 +298,10 @@ pub fn AccountMenu(
     };
     let deleting = move || state.step.get() == DeleteStep::Deleting;
     // The veil and the close button close the menu, except while the
-    // delete is on its way; on the question they go back to the menu.
+    // delete is on its way; on the delete window they close it.
     let close = move || match state.step.get_untracked() {
         DeleteStep::Idle => on_close.run(()),
-        DeleteStep::Confirming => state.step.update(|s| *s = s.cancel()),
+        DeleteStep::Confirming { .. } => on_close.run(()),
         DeleteStep::Deleting => {}
     };
     let sign_out = move |_| {
@@ -239,6 +325,8 @@ pub fn AccountMenu(
         state.step.update(|s| *s = s.press_delete());
     };
     let confirm = move |_| {
+        // The step decides, not the button: with the box unticked nothing
+        // is sent, even if a click reaches the button.
         let (next, send) = state.step.get_untracked().confirm();
         state.step.set(next);
         if !send {
@@ -299,10 +387,10 @@ pub fn AccountMenu(
         view! {
             <li>
                 <span class="nm">{name}</span>
-                <span class="chip" class:block={kind == HiddenKind::Block}>
+                <span class="ptag" class:blocked={kind == HiddenKind::Block}>
                     {move || t(lang.get(), kind_key(kind))}
                 </span>
-                <button type="button" class="btn ghost" aria-label=label
+                <button type="button" class="btn small" aria-label=label
                     disabled=move || state.busy.get() on:click=move |_| undo(row.clone())>
                     {move || t(lang.get(), short)}
                 </button>
@@ -324,7 +412,9 @@ pub fn AccountMenu(
                 .into_any()
         }
         Rows::Loaded(rows) => view! {
-            <ul class="hl">{rows.into_iter().map(row_view).collect_view()}</ul>
+            <ul class="blist" aria-labelledby="acct-list">
+                {rows.into_iter().map(row_view).collect_view()}
+            </ul>
         }
         .into_any(),
     };
@@ -343,14 +433,20 @@ pub fn AccountMenu(
         }
     };
     let menu = move || {
-        let name = name.clone();
+        let Account { name, login } = account.clone();
         view! {
-            <div class="dh">
-                <span class="acct-ic"><Icon paths=PERSON_ICON /></span>
-                <h3 id="acct-title">{name}</h3>
+            <div class="acc-head">
+                <Avatar name=name.clone() big=true />
+                <div class="who">
+                    <h3 id="acct-title">{name}</h3>
+                    <p>{move || t_text(lang.get(), "account-via-github", &[("login", &login)])}</p>
+                </div>
                 {close_button()}
             </div>
             {error_view}
+            <h4 id="acct-list">{move || t(lang.get(), "account-hidden-title")}</h4>
+            {rows_view}
+            <hr class="sep" />
             <div class="acts">
                 // A plain link: the answer is a file to save, so the game
                 // stays open (`Content-Disposition: attachment`).
@@ -358,10 +454,18 @@ pub fn AccountMenu(
                     <Icon paths=DOWNLOAD_ICON />
                     <span>{move || t(lang.get(), "account-export")}</span>
                 </a>
+                <p class="xhint">{move || t(lang.get(), "account-export-hint")}</p>
+                <a href="#privacy">
+                    <Icon paths=DOC_ICON />
+                    <span>{move || t(lang.get(), "first-privacy-link")}</span>
+                </a>
+                <a href="#terms">
+                    <Icon paths=DOC_ICON />
+                    <span>{move || t(lang.get(), "link-terms")}</span>
+                </a>
             </div>
-            <h4>{move || t(lang.get(), "account-hidden-title")}</h4>
-            {rows_view}
-            <div class="acts sep">
+            <hr class="sep" />
+            <div class="acts">
                 <button type="button" disabled=move || state.busy.get() on:click=sign_out>
                     <Icon paths=EXIT_ICON />
                     <span>{move || t(lang.get(), "account-sign-out")}</span>
@@ -371,34 +475,47 @@ pub fn AccountMenu(
                     <span>{move || t(lang.get(), "account-delete")}</span>
                 </button>
             </div>
-            <nav class="links">
-                <a href="#privacy">{move || t(lang.get(), "link-privacy")}</a>
-                <span aria-hidden="true">"·"</span>
-                <a href="#terms">{move || t(lang.get(), "link-terms")}</a>
-            </nav>
         }
     };
     let question = move || {
+        let items = DELETE_ITEMS
+            .iter()
+            .map(|key| view! { <li>{move || t(lang.get(), key)}</li> })
+            .collect_view();
         view! {
             <div class="dh">
-                <h3 id="acct-title">{move || t(lang.get(), "account-delete-title")}</h3>
+                <h3 id="acct-title">{move || t(lang.get(), "delete-title")}</h3>
                 {close_button()}
             </div>
-            <p class="sub">{move || t(lang.get(), "account-delete-warning")}</p>
-            <p class="fine">{move || t(lang.get(), "account-delete-backups")}</p>
+            <p class="sub">{move || t(lang.get(), "delete-lead")}</p>
+            <ul class="dlist">{items}</ul>
+            <p class="warnline">
+                <Icon paths=WARN_ICON />
+                <span>{move || t(lang.get(), "delete-cannot-undo")}</span>
+            </p>
+            <label class="chk">
+                <input type="checkbox" disabled=deleting
+                    prop:checked=move || {
+                        matches!(state.step.get(), DeleteStep::Confirming { understood: true })
+                            || deleting()
+                    }
+                    on:change=move |ev| {
+                        let on = event_target_checked(&ev);
+                        state.step.update(|s| *s = s.set_understood(on));
+                    } />
+                <span class="box"><CheckIcon /></span>
+                <span>{move || t(lang.get(), "delete-confirm")}</span>
+            </label>
             {error_view}
-            <div class="row-btns">
+            <div class="row-btns del">
                 <button type="button" class="btn ghost" disabled=deleting
                     on:click=move |_| state.step.update(|s| *s = s.cancel())>
                     {move || t(lang.get(), "dialog-cancel")}
                 </button>
-                <button type="button" class="btn danger" disabled=deleting on:click=confirm>
+                <button type="button" class="btn danger"
+                    disabled=move || !state.step.get().can_confirm() on:click=confirm>
                     {move || {
-                        let key = if deleting() {
-                            "account-deleting"
-                        } else {
-                            "account-delete-confirm"
-                        };
+                        let key = if deleting() { "account-deleting" } else { "account-delete" };
                         t(lang.get(), key)
                     }}
                 </button>
@@ -406,11 +523,11 @@ pub fn AccountMenu(
         }
     };
     // Rebuilt only when the menu and the question swap, not on each step.
-    let asking = Memo::new(move |_| state.step.get() != DeleteStep::Idle);
+    let asking = Memo::new(move |_| state.step.get().asking());
     view! {
         <div class="scrim" on:click=move |_| close()></div>
-        <div class="dlg acct-menu" class:sheetpop=!wide role="dialog" aria-modal="true"
-            aria-labelledby="acct-title">
+        <div class="dlg" class:acc=move || !asking.get() class:anchored=move || wide && !asking.get()
+            class:sheetpop=!wide role="dialog" aria-modal="true" aria-labelledby="acct-title">
             {move || if asking.get() { question().into_any() } else { menu().into_any() }}
         </div>
     }
@@ -423,23 +540,92 @@ mod tests {
 
     #[test]
     fn delete_needs_second_confirmation() {
-        // The first press only asks.
+        // The first press only asks, with the box not ticked.
         let step = DeleteStep::Idle.press_delete();
-        assert_eq!(step, DeleteStep::Confirming);
+        assert_eq!(step, DeleteStep::Confirming { understood: false });
+        assert!(step.asking());
         // Confirming from anywhere else sends nothing.
         assert_eq!(DeleteStep::Idle.confirm(), (DeleteStep::Idle, false));
-        // Only the confirm from the confirmation step sends the delete.
+        // Only the confirm from the window, box ticked, sends the delete.
+        let step = step.set_understood(true);
         let (step, send) = step.confirm();
         assert_eq!((step, send), (DeleteStep::Deleting, true));
         // A second confirm while it is on its way sends nothing more.
         assert_eq!(step.confirm(), (DeleteStep::Deleting, false));
-        // Pressing delete again while deleting changes nothing.
+        assert!(!step.can_confirm());
+        // Pressing delete again or unticking while deleting changes nothing.
         assert_eq!(step.press_delete(), DeleteStep::Deleting);
+        assert_eq!(step.set_understood(false), DeleteStep::Deleting);
         // Cancel returns to the menu.
-        assert_eq!(DeleteStep::Confirming.cancel(), DeleteStep::Idle);
-        // A failed delete returns to the question, to retry or cancel.
-        assert_eq!(step.failed(), DeleteStep::Confirming);
+        assert_eq!(
+            DeleteStep::Confirming { understood: true }.cancel(),
+            DeleteStep::Idle
+        );
+        // A failed delete returns to the window, to retry or cancel.
+        assert_eq!(step.failed(), DeleteStep::Confirming { understood: true });
         assert_eq!(DeleteStep::Idle.failed(), DeleteStep::Idle);
+    }
+
+    #[test]
+    fn delete_needs_checkbox() {
+        let open = DeleteStep::Idle.press_delete();
+        // Box not ticked: the button is off, and a press sends nothing.
+        assert!(!open.can_confirm());
+        assert_eq!(open.confirm(), (open, false));
+        // Ticked, the button works; unticked again, it is off again.
+        let ticked = open.set_understood(true);
+        assert!(ticked.can_confirm());
+        let unticked = ticked.set_understood(false);
+        assert!(!unticked.can_confirm());
+        assert_eq!(unticked.confirm(), (unticked, false));
+        // The box means nothing outside the window.
+        assert_eq!(DeleteStep::Idle.set_understood(true), DeleteStep::Idle);
+        assert!(!DeleteStep::Idle.can_confirm());
+        // Cancel and open again: the box starts unticked.
+        let again = ticked.cancel().press_delete();
+        assert_eq!(again, DeleteStep::Confirming { understood: false });
+    }
+
+    #[test]
+    fn delete_window_texts_in_both_languages() {
+        for lang in [Lang::Pt, Lang::En] {
+            for key in DELETE_ITEMS {
+                assert_ne!(t(lang, key), key, "{key} {lang:?}");
+            }
+        }
+        assert_eq!(t(Lang::Pt, "delete-cannot-undo"), "Não dá para desfazer.");
+        assert_eq!(
+            t(Lang::Pt, "delete-confirm"),
+            "Entendo que isso não pode ser desfeito"
+        );
+        assert_eq!(t(Lang::En, "delete-title"), "Delete your account?");
+    }
+
+    #[test]
+    fn account_button_initial() {
+        assert_eq!(initial("lia").as_deref(), Some("L"));
+        assert_eq!(initial("  Zebra 60").as_deref(), Some("Z"));
+        assert_eq!(initial("ícaro").as_deref(), Some("Í"));
+        // A letter that is two in upper case stays whole.
+        assert_eq!(initial("ßeta").as_deref(), Some("SS"));
+        // An emoji is kept whole, never cut inside its bytes.
+        assert_eq!(initial("☀️ sol").as_deref(), Some("☀"));
+        assert_eq!(initial("🦀").as_deref(), Some("🦀"));
+        // Nothing to show: the button shows the person icon instead.
+        assert_eq!(initial(""), None);
+        assert_eq!(initial("   "), None);
+    }
+
+    #[test]
+    fn menu_head_shows_the_github_login() {
+        assert_eq!(
+            t_text(Lang::Pt, "account-via-github", &[("login", "lia-dev")]),
+            "via GitHub · @lia-dev"
+        );
+        assert_eq!(
+            t(Lang::Pt, "account-export-hint"),
+            "Um arquivo JSON com sua conta, configurações, silêncios, bloqueios e suas mensagens."
+        );
     }
 
     #[test]

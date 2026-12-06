@@ -1210,41 +1210,35 @@
         border-color: #a83b38;
         box-shadow: 0 3px 0 #7d2a28;
       }
-      /* M2 Task 18: the account button, the account menu and the legal
-         pages. No reference draws them; they reuse the panel, colours,
-         fonts and buttons of the card and the report dialog (44 px
-         targets, a sheet at the bottom on a phone). */
-      /* The account button, under the title and status, top left. */
+      /* M2 Task 18: the account button, the account menu, the delete
+         window and the legal pages, as the approved reference
+         `m2-accounts-extra` draws them (`extra.js`: `#acct`, `.acc`,
+         `.dlist`, `.warnline`, `.legal`); the sizes and colours are its
+         own. */
+      /* The account button: a 44 x 44 round button with the player's
+         initial on a coral disc, just below the status panel, top left.
+         The scene keeps bubbles and names off it (`hud_panels`). */
       .acct {
         position: fixed;
-        top: calc(58px + env(safe-area-inset-top, 0px));
+        top: calc(60px + env(safe-area-inset-top, 0px));
         left: 8px;
-        z-index: 5;
+        z-index: 4;
         box-sizing: border-box;
         display: flex;
         align-items: center;
-        gap: 8px;
-        min-height: 44px;
-        max-width: min(240px, calc(100vw - 140px));
+        justify-content: center;
+        width: 44px;
+        height: 44px;
         margin: 0;
-        padding: 0 12px 0 10px;
+        padding: 0;
         border: 2px solid #3a3346;
-        border-radius: 12px;
-        background: rgba(24, 20, 33, 0.9);
-        color: #f4efe4;
-        font: 700 14px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif;
+        border-radius: 50%;
+        background: rgba(29, 26, 36, 0.75);
         cursor: pointer;
+        touch-action: manipulation;
       }
-      .acct svg {
-        width: 20px;
-        height: 20px;
-        flex: none;
-        color: #ffd75e;
-      }
-      .acct span {
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
+      .acct[aria-expanded="true"] {
+        border-color: #ffd75e;
       }
       .acct:focus {
         outline: none;
@@ -1256,21 +1250,134 @@
       main.front .acct {
         display: none;
       }
+      .av {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex: none;
+        width: 30px;
+        height: 30px;
+        border-radius: 50%;
+        background: #d9534f;
+        color: #fff;
+        font: 800 15px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
+      }
+      .av svg {
+        width: 18px;
+        height: 18px;
+      }
+      .av.big {
+        width: 40px;
+        height: 40px;
+        font-size: 19px;
+        border: 2px solid #1d1a24;
+        box-shadow: 0 0 0 2px #d9534f;
+      }
       /* The undo notices show over the menu's veil. */
       .toast.safety {
         z-index: 11;
       }
-      .acct-menu .dh {
-        margin-top: 4px;
+      /* The menu: hung under the button on a wide screen (`anchored`),
+         a sheet at the bottom on a phone (`sheetpop`). */
+      .dlg.acc {
+        width: auto;
+        padding: 6px 12px calc(12px + env(safe-area-inset-bottom, 0px));
       }
-      .acct-ic svg {
-        display: block;
-        width: 22px;
-        height: 22px;
-        color: #ffd75e;
+      .dlg.acc.anchored {
+        left: 8px;
+        top: calc(112px + env(safe-area-inset-top, 0px));
+        transform: none;
+        width: 340px;
+        max-height: calc(100vh - 124px - env(safe-area-inset-top, 0px));
+        padding: 8px;
+        overscroll-behavior: contain;
       }
-      .acct-menu .dh h3 {
+      .acc-head {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 2px 0 8px 6px;
+        border-bottom: 1px solid #3a3346;
+      }
+      .acc-head .who {
+        flex: 1;
+        min-width: 0;
+      }
+      .acc-head h3 {
+        margin: 0;
+        font: 800 15px/1.2 system-ui, sans-serif;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .acc-head p {
+        margin: 2px 0 0;
+        font: 12px/1.3 system-ui, sans-serif;
+        color: #cfc8dc;
         overflow-wrap: anywhere;
+      }
+      .acc-head .icon-btn {
+        align-self: flex-start;
+      }
+      .acc h4 {
+        margin: 10px 6px 2px;
+        font: 700 12px/1.3 system-ui, sans-serif;
+        color: #cfc8dc;
+      }
+      .acc .empty {
+        margin: 4px 6px 6px;
+        font: 12.5px/1.4 system-ui, sans-serif;
+        color: #cfc8dc;
+      }
+      .acc .banner {
+        margin: 6px 0;
+      }
+      .blist {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      .blist li {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 48px;
+        padding: 2px 0 2px 6px;
+      }
+      .blist .nm {
+        flex: 1;
+        min-width: 0;
+        font: 700 14px/1.2 system-ui, sans-serif;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .ptag {
+        flex: none;
+        padding: 4px 6px;
+        border-radius: 5px;
+        background: #3a3346;
+        color: #cfc8dc;
+        font: 700 11px/1 system-ui, sans-serif;
+      }
+      .ptag.blocked {
+        background: #5a2b33;
+        color: #ffb3a8;
+      }
+      .blist .btn.small {
+        flex: none;
+        width: auto;
+        min-width: 128px;
+        min-height: 44px;
+        padding: 0 12px;
+        border-color: #5a5168;
+        background: transparent;
+        color: #f4efe4;
+        font-size: 14px;
+      }
+      .sep {
+        margin: 6px 0;
+        border: 0;
+        border-top: 1px solid #3a3346;
       }
       .acts a {
         display: flex;
@@ -1294,169 +1401,206 @@
       .acts a:focus {
         outline: none;
       }
-      .acts a:focus-visible,
-      .acct-menu .links a:focus-visible {
+      .acts a:focus-visible {
         outline: 3px solid #ffd75e;
         outline-offset: 2px;
+      }
+      .acts .xhint {
+        margin: -6px 0 4px;
+        padding: 0 10px 0 40px;
+        font: 12px/1.35 system-ui, sans-serif;
+        color: #cfc8dc;
       }
       .acts button:disabled {
         opacity: 0.42;
         cursor: not-allowed;
       }
-      .acts.sep {
-        margin-top: 8px;
-        padding-top: 6px;
-        border-top: 1px solid #3a3346;
+      /* The delete window: what is deleted, the red "cannot be undone"
+         strip, the box, and the delete button, off and dimmed until the
+         box is ticked. */
+      .dlist {
+        margin: 6px 0 0;
+        padding: 0 0 0 22px;
+        font: 13.5px/1.45 system-ui, sans-serif;
+        color: #f4efe4;
       }
-      .acct-menu h4 {
-        margin: 10px 10px 4px;
-        font: 700 12.5px/1.3 system-ui, sans-serif;
-        color: #cfc8dc;
+      .dlist li {
+        margin: 2px 0;
       }
-      .acct-menu .empty {
-        margin: 2px 10px 6px;
-        font: 13px/1.4 system-ui, sans-serif;
-        color: #cfc8dc;
-      }
-      .acct-menu .banner {
-        margin: 4px 0 8px;
-      }
-      .hl {
-        margin: 0;
-        padding: 0;
-        list-style: none;
-      }
-      .hl li {
+      .warnline {
         display: flex;
         align-items: center;
         gap: 8px;
-        min-height: 48px;
-        padding: 2px 0 2px 10px;
+        margin: 10px 0 0;
+        padding: 8px 10px;
+        border-radius: 8px;
+        background: rgba(217, 83, 79, 0.14);
+        color: #ffc2b8;
+        font: 700 13.5px/1.3 system-ui, sans-serif;
       }
-      .hl .nm {
-        flex: 1;
-        min-width: 0;
-        font: 600 14px/1.25 system-ui, sans-serif;
-        overflow-wrap: anywhere;
-      }
-      .chip {
+      .warnline svg {
+        width: 20px;
+        height: 20px;
         flex: none;
-        padding: 3px 8px;
-        border: 1.5px solid #5a5168;
-        border-radius: 999px;
-        font: 700 11.5px/1.2 system-ui, sans-serif;
-        color: #cfc8dc;
+        color: #ff8a6a;
       }
-      .chip.block {
-        border-color: #a83b38;
-        color: #ff8a7a;
-      }
-      .hl .btn {
+      .row-btns.del .btn.ghost {
+        flex: 0 0 auto;
         width: auto;
-        flex: none;
-        min-height: 44px;
-        padding: 0 12px;
-        font-size: 13.5px;
+        padding: 0 18px;
       }
-      .acct-menu .links {
-        justify-content: center;
-        margin-top: 2px;
+      .row-btns.del .btn.danger {
+        flex: 1 1 auto;
+        white-space: nowrap;
       }
-      /* A legal page covers the whole window: a bar with "Back" and the
-         page's name, and the text below in a readable column. */
+      /* A legal page covers the whole window and scrolls by itself: the
+         header with the logo, "Back to the game", the title, the date,
+         the draft notice in a dashed box, and the text in a column of
+         550 px (about 68 characters of 17 px text). */
       .legal {
         position: fixed;
         inset: 0;
         z-index: 30;
-        display: flex;
-        flex-direction: column;
-        background: #181421;
+        overflow-y: auto;
+        overflow-x: hidden;
+        overscroll-behavior: contain;
+        background: #1d1a24;
         color: #f4efe4;
-        font: 15px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif;
+        font: 17px/1.65 system-ui, -apple-system, "Segoe UI", sans-serif;
       }
       .legal *,
       .legal *::before,
       .legal *::after {
         box-sizing: border-box;
       }
-      .lbar {
+      .lwrap {
+        max-width: 598px;
+        margin: 0 auto;
+        padding: env(safe-area-inset-top, 0px) 24px
+          calc(72px + env(safe-area-inset-bottom, 0px));
+      }
+      .lhead {
+        /* Not the game's fixed title panel (the bare `header` rule). */
+        position: static;
+        padding: 0;
+        border-radius: 0;
+        background: none;
         display: flex;
         align-items: center;
-        gap: 12px;
-        padding: calc(8px + env(safe-area-inset-top, 0px)) 12px 8px;
-        border-bottom: 2px solid #3a3346;
-        background: rgba(24, 20, 33, 0.97);
+        gap: 10px;
+        min-height: 64px;
+        border-bottom: 1px solid #3a3346;
       }
-      .lbar .btn {
-        width: auto;
+      .lhead .logo {
+        width: 40px;
+        height: 36px;
+      }
+      .lhead b {
+        font: 900 20px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
+        color: #fff3c4;
+        letter-spacing: 0.3px;
+      }
+      .legal .back {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
         min-height: 44px;
-        padding: 0 14px 0 10px;
-        font-size: 14px;
+        margin: 12px 0 0 -8px;
+        padding: 0 10px;
+        border: 0;
+        border-radius: 10px;
+        background: none;
+        color: #ffd75e;
+        font: 700 16px/1 system-ui, sans-serif;
+        cursor: pointer;
       }
-      .lbar .btn:focus {
+      .legal .back:hover {
+        background: rgba(255, 255, 255, 0.06);
+      }
+      .legal .back svg {
+        width: 20px;
+        height: 20px;
+      }
+      .legal .back:focus {
         outline: none;
       }
-      .lbar .btn:focus-visible,
-      .ldoc a:focus-visible {
+      .legal .back:focus-visible,
+      .legal a:focus-visible {
         outline: 3px solid #ffd75e;
         outline-offset: 2px;
       }
-      .lbar .lt {
-        min-width: 0;
-        font: 800 15px/1.2 system-ui, sans-serif;
+      .legal h1 {
+        margin: 12px 0 6px;
+        font: 800 32px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif;
+        color: #fff3c4;
+      }
+      .legal .upd {
+        margin: 0 0 18px;
+        font: 15px/1.4 system-ui, sans-serif;
         color: #cfc8dc;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
       }
-      .ldoc {
-        flex: 1;
-        overflow-y: auto;
-        overscroll-behavior: contain;
-        padding: 16px 20px calc(40px + env(safe-area-inset-bottom, 0px));
+      .legal .draft {
+        margin: 0 0 22px;
+        display: flex;
+        gap: 10px;
+        align-items: flex-start;
+        padding: 12px 14px;
+        border-radius: 10px;
+        border: 2px dashed #b8962e;
+        background: rgba(255, 215, 94, 0.08);
+        color: #ffe7a3;
+        font: 600 16px/1.45 system-ui, sans-serif;
       }
-      .ldoc article {
-        max-width: 680px;
-        margin: 0 auto;
+      .legal .draft svg {
+        width: 22px;
+        height: 22px;
+        flex: none;
       }
-      .ldoc h1 {
-        margin: 14px 0 10px;
-        font: 800 24px/1.25 system-ui, sans-serif;
-        color: #ffd75e;
+      .legal .draft p {
+        margin: 0;
+        color: inherit;
       }
-      .ldoc h2 {
-        margin: 26px 0 6px;
-        font: 800 17px/1.3 system-ui, sans-serif;
-        color: #ffd75e;
+      .legal .draft span {
+        display: block;
       }
-      .ldoc h3 {
-        margin: 18px 0 6px;
-        font: 800 15px/1.3 system-ui, sans-serif;
+      .legal h2 {
+        margin: 34px 0 10px;
+        font: 800 22px/1.3 system-ui, -apple-system, "Segoe UI", sans-serif;
+        color: #f4efe4;
       }
-      .ldoc p,
-      .ldoc ul {
-        margin: 0 0 10px;
+      .legal h3 {
+        margin: 22px 0 8px;
+        font: 800 18px/1.3 system-ui, sans-serif;
       }
-      .ldoc ul {
+      .legal main p,
+      .legal main ul {
+        margin: 0 0 14px;
+        color: #e6e0d4;
+        overflow-wrap: break-word;
+      }
+      .legal main ul {
         padding-left: 22px;
       }
-      .ldoc li {
+      .legal main li {
         margin: 4px 0;
       }
-      .ldoc strong {
+      .legal strong {
         color: #fff;
       }
-      .ldoc a {
+      .legal main a {
         color: #ffd75e;
       }
-      .ldoc p.draft {
-        margin: 0 0 6px;
-        padding: 6px 10px;
-        border-left: 3px solid #ffd75e;
-        border-radius: 6px;
-        background: rgba(0, 0, 0, 0.25);
-        font: 13px/1.4 system-ui, sans-serif;
-        color: #cfc8dc;
+      @media (max-width: 560px) {
+        .lwrap {
+          padding-left: 18px;
+          padding-right: 18px;
+        }
+        .legal h1 {
+          font-size: 27px;
+        }
+        .legal h2 {
+          font-size: 20px;
+        }
       }
       @media (max-width: 699px) {
         /* 16 px: iOS does not zoom the page into the field. */

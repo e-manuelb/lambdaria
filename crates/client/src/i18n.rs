@@ -113,8 +113,11 @@ const KEYS: &[&str] = &[
     "toast-unblocked",
     "toast-reported",
     "toast-report-failed",
-    "account-button",
+    "account-open",
+    "account-title",
+    "account-via-github",
     "account-export",
+    "account-export-hint",
     "account-hidden-title",
     "account-hidden-loading",
     "account-hidden-empty",
@@ -125,10 +128,15 @@ const KEYS: &[&str] = &[
     "account-no-name",
     "account-sign-out",
     "account-delete",
-    "account-delete-title",
-    "account-delete-warning",
-    "account-delete-backups",
-    "account-delete-confirm",
+    "delete-title",
+    "delete-lead",
+    "delete-item-account",
+    "delete-item-profile",
+    "delete-item-consent",
+    "delete-item-lists",
+    "delete-item-messages",
+    "delete-cannot-undo",
+    "delete-confirm",
     "account-deleting",
     "account-error-list",
     "account-error-undo",
@@ -137,6 +145,20 @@ const KEYS: &[&str] = &[
     "signed-out-by-you",
     "signed-out-deleted",
     "legal-back",
+    "legal-updated",
+    "legal-date",
+    "month-1",
+    "month-2",
+    "month-3",
+    "month-4",
+    "month-5",
+    "month-6",
+    "month-7",
+    "month-8",
+    "month-9",
+    "month-10",
+    "month-11",
+    "month-12",
 ];
 
 /// Languages the game is translated into. The same type names a plaza's
@@ -359,17 +381,16 @@ mod tests {
             .map(|error| Notice::Login(error).key()),
         );
         needed.extend([Notice::Expired, Notice::SignedOut, Notice::Deleted].map(Notice::key));
-        // The account menu's kinds and undo buttons, and the legal pages'
-        // titles (M2 Task 18).
+        // The account menu's kinds, undo buttons and delete list (M2
+        // Task 18).
         {
             use crate::api::HiddenKind;
-            use crate::ui::account_menu::{kind_key, undo_keys};
-            use crate::ui::legal::Doc;
+            use crate::ui::account_menu::{DELETE_ITEMS, kind_key, undo_keys};
             for kind in [HiddenKind::Mute, HiddenKind::Block] {
                 let (short, long) = undo_keys(kind);
                 needed.extend([kind_key(kind), short, long]);
             }
-            needed.extend(Doc::ALL.map(Doc::title_key));
+            needed.extend(DELETE_ITEMS);
         }
         // Every text the chat field can show, for every refusal.
         needed.extend(

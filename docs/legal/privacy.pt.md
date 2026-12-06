@@ -8,9 +8,9 @@ O Lambdaria é um jogo de navegador de código aberto para aprender a programar.
 
 ## 1. Quem é responsável
 
-Quem responde pelos seus dados (o controlador) é: **TO BE FILLED BY THE OWNER**
+Quem responde pelos seus dados (o controlador) é: **A PREENCHER PELO DONO**
 
-Contato para qualquer dúvida ou pedido sobre os seus dados: **TO BE FILLED BY THE OWNER**
+Contato para qualquer dúvida ou pedido sobre os seus dados: **A PREENCHER PELO DONO**
 
 ## 2. Quais dados coletamos
 

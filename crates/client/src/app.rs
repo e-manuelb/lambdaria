@@ -24,7 +24,9 @@ use crate::i18n::{Lang, lang_from_tag, t, t_with};
 use crate::net::{self, ConnStatus, Link, SERVER_URL};
 use crate::safety::{REPORT_TIMEOUT_MS, Safety};
 use crate::scene::{self, Scene, SceneHud};
-use crate::ui::account_menu::{AccountButton, AccountMenu, DeleteStep, MenuState, load_rows};
+use crate::ui::account_menu::{
+    Account, AccountButton, AccountMenu, DeleteStep, MenuState, load_rows,
+};
 use crate::ui::chat::{ChatPanel, SheetLayout, go_sign_in, page_now_ms, unix_now};
 use crate::ui::entry::{Entry, Notice, ONE_TIME_PARAMS, leave_query};
 use crate::ui::first_login::FirstLogin;
@@ -264,9 +266,9 @@ pub fn App() -> impl IntoView {
     let report = RwSignal::new(None::<ReportForm>);
     let toast = RwSignal::new(None::<Shown>);
 
-    // The account menu (M2 Task 18): the signed-in display name (`None`
-    // for a guest), whether the menu is open, and its state.
-    let account = RwSignal::new(None::<String>);
+    // The account menu (M2 Task 18): the signed-in account (`None` for a
+    // guest), whether the menu is open, and its state.
+    let account = RwSignal::new(None::<Account>);
     let menu_open = RwSignal::new(false);
     let menu_state = MenuState::new();
     // The legal page open over everything, from the `#privacy` and
@@ -385,7 +387,8 @@ pub fn App() -> impl IntoView {
     #[cfg(debug_assertions)]
     let social_done = StoredValue::new(false);
     #[cfg(debug_assertions)]
-    let social_demo = move |at: lambdaria_shared::protocol::TilePos| {
+    let social_demo = move |at: lambdaria_shared::protocol::TilePos,
+                            you: lambdaria_shared::protocol::PlayerId| {
         use crate::debug::Social;
         use crate::safety::Ask;
         use crate::ui::report::{Quoted, ReportTarget};
@@ -411,7 +414,7 @@ pub fn App() -> impl IntoView {
             for p in &players {
                 on_room(ServerMsg::Joined { player: p.clone() });
             }
-            for msg in Social::said(&players, lang.get_untracked(), unix_now()) {
+            for msg in Social::said(&players, you, lang.get_untracked(), unix_now()) {
                 on_room(msg);
             }
             let find = move |name: &Option<String>| {
@@ -528,14 +531,17 @@ pub fn App() -> impl IntoView {
                 // instead of by the server; a guest gets a made-up name.
                 if social.account {
                     if account.with_untracked(Option::is_none) {
-                        account.set(Some(crate::debug::ACCOUNT_NAME.to_string()));
+                        account.set(Some(Account {
+                            name: crate::debug::ACCOUNT_NAME.to_string(),
+                            login: crate::debug::ACCOUNT_LOGIN.to_string(),
+                        }));
                     }
                     menu_state.reset();
                     menu_state
                         .rows
                         .set(crate::ui::account_menu::Rows::Loaded(social.hidden_rows()));
-                    if social.delete_confirm {
-                        menu_state.step.set(DeleteStep::Confirming);
+                    if let Some(understood) = social.delete {
+                        menu_state.step.set(DeleteStep::Confirming { understood });
                     }
                     menu_open.set(true);
                 }
@@ -571,13 +577,13 @@ pub fn App() -> impl IntoView {
                 } => players
                     .iter()
                     .find(|p| p.id == *you)
-                    .map(|p| (p.pos, room.key)),
+                    .map(|p| (p.pos, room.key, *you)),
                 _ => None,
             };
             on_room(msg);
             #[cfg(debug_assertions)]
-            if let Some((at, RoomKind::Plaza)) = welcome {
-                social_demo(at);
+            if let Some((at, RoomKind::Plaza, you)) = welcome {
+                social_demo(at, you);
             }
         });
         link_slot.set_value(Some(link.clone()));
@@ -588,9 +594,12 @@ pub fn App() -> impl IntoView {
     };
     // Into the game as the account `me`, in its language.
     let play_as = move |me: &Me| {
-        // Book ch. 6 (`Option::or_else`): the display name, or the GitHub
-        // login if the profile somehow has none.
-        account.set(me.name.clone().or_else(|| Some(me.login.clone())));
+        // Book ch. 6 (`Option::unwrap_or_else`): the display name, or the
+        // GitHub login if the profile somehow has none.
+        account.set(Some(Account {
+            name: me.name.clone().unwrap_or_else(|| me.login.clone()),
+            login: me.login.clone(),
+        }));
         play(me.lang().unwrap_or_else(|| lang.get_untracked()));
     };
 
@@ -756,7 +765,7 @@ pub fn App() -> impl IntoView {
         report.set(None);
         match menu_state.step.get_untracked() {
             DeleteStep::Idle => menu_open.set(false),
-            DeleteStep::Confirming => menu_state.step.update(|s| *s = s.cancel()),
+            DeleteStep::Confirming { .. } => menu_state.step.update(|s| *s = s.cancel()),
             DeleteStep::Deleting => {}
         }
     });
@@ -828,16 +837,21 @@ pub fn App() -> impl IntoView {
     };
     // The HUD button of an account, while playing.
     let account_view = move || {
-        let name = account.get()?;
-        (screen.get() == Screen::Plaza)
-            .then(|| view! { <AccountButton lang=lang name=name on_open=open_menu /> })
+        let name = account.with(|a| a.as_ref().map(|a| a.name.clone()))?;
+        let open = Signal::derive(move || menu_open.get());
+        (screen.get() == Screen::Plaza).then(|| {
+            view! { <AccountButton lang=lang name=name open=open on_open=open_menu /> }
+        })
     };
     let menu_view = move || {
         // Rebuilt only when the menu opens or closes.
         menu_open.get().then(|| {
-            let name = account.get_untracked().unwrap_or_default();
+            let account = account.get_untracked().unwrap_or(Account {
+                name: String::new(),
+                login: String::new(),
+            });
             view! {
-                <AccountMenu lang=lang name=name state=menu_state wide=is_wide()
+                <AccountMenu lang=lang account=account state=menu_state wide=is_wide()
                     on_close=close_menu on_leave=on_leave on_toast=on_undone />
             }
         })
