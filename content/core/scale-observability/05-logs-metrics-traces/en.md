@@ -210,10 +210,10 @@ public class LatencyMeter {
 
         long[] sorted = ms.clone();
         Arrays.sort(sorted);
-        double mean = Arrays.stream(ms)
+        double average = Arrays.stream(ms)
             .average().orElse(0);
 
-        System.out.printf("mean %.0f ms%n", mean);
+        System.out.printf("average %.0f ms%n", average);
         for (int p : new int[] {50, 95, 99})
             System.out.println("p" + p + "   "
                 + pct(sorted, p / 100.0) + " ms");
@@ -222,7 +222,7 @@ public class LatencyMeter {
 ```
 
 ```output
-mean 224 ms
+average 224 ms
 p50   184 ms
 p95   189 ms
 p99   1500 ms
@@ -230,7 +230,7 @@ p99   1500 ms
 
 ```notes
 6 = "It is the exact percentile because we have every reading. Prometheus only has buckets and estimates."
-20 = "3 slow ones in 100 raise the mean by only 40 ms. The p99 shows 1.5 s."
+20 = "3 slow ones in 100 raise the average by only 40 ms. The p99 shows 1.5 s."
 ```
 
 ## incidente-prometheus.log
@@ -241,7 +241,7 @@ p99   1500 ms
 
 - An Observation gives me a timer and a span at once; what has many values goes as highCardinality, only on the span.
 - Boot's default keeps 10% of traces, decided at the head: an error may be left out.
-- To keep every error, I send 100% to the Collector and sample at the tail.
+- To keep every error, I send 100% to the Collector and do tail sampling.
 
 ## ideia.md
 

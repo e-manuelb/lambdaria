@@ -103,8 +103,8 @@ the instance delivers: 100 req/s (limit: CPU)
 # The sum of the connections
 
 - The pool is per instance and doesn't know about the others: N instances × pool all reach the same database.
-- Of PostgreSQL's max_connections 100, 3 belong to the superuser: 97 are left. 10 × 10 no longer fit.
-- Ceiling: (maxReplicas + extra pods from the rolling update) × pool + Flyway and jobs ≤ 97. It comes from the database.
+- Of PostgreSQL's max_connections 100, 3 belong to the superuser: 97 remain. 10 × 10 no longer fit.
+- Ceiling: (maxReplicas + extra pods from the rolling update) × pool + Flyway and jobs ≤ 97. It comes from the database, not from the cluster.
 - To fit more: a smaller pool or PgBouncer.
 
 ## ideia.md
@@ -202,7 +202,7 @@ rows = [
   ["file on disk", "upload on app-2, download on app-3: 404", "S3 (Simple Storage Service)"],
   ["@Scheduled", "the job runs on all of them at the same time", "distributed lock (ShedLock)"],
   ["rate limit in memory", "100 per minute becomes 100 per instance", "counter in Redis"],
-  ["counter in memory", "two requests with the same number", "database sequence or UUID (Universally Unique Identifier)"],
+  ["counter in memory", "two orders with the same number", "database sequence or UUID (Universally Unique Identifier)"],
 ]
 ```
 

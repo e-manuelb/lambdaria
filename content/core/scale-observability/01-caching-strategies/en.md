@@ -5,7 +5,7 @@ hello = [
   "On call, nobody walks down to the turbine for every question.",
   "We write the value down and trust it for a while. The danger is the note expiring at noon sharp.",
 ]
-after = "Now the database needle doesn't spike when the hot key expires."
+after = "Now the database needle doesn't peak when the hot key expires."
 
 [techniques.single-flight]
 name = "Single-flight on reload"
@@ -137,7 +137,7 @@ rows = [
 
 - A hot key that expires sends every request to the database: rate × query time. 2,000 req/s × 100 ms = 200 identical queries.
 - Single-flight: one recomputes, the others wait. In an instance, a CompletableFuture per key; across instances, SET NX PX.
-- Jitter spreads expirations, serving stale trades delay for no spike, and a negative cache blocks nonexistent ids.
+- Jitter spreads expirations, serving stale trades delay for no peak, and a negative cache blocks nonexistent ids.
 
 ## ideia.md
 
@@ -146,7 +146,7 @@ rows = [
 - The hot key expires or is deleted. Until the 1st reload finishes, **every** request misses.
 - The math: **rate × query time**. 2,000 req/s × 100 ms = 200 identical queries.
 - **Single-flight**: only one recomputes; the others wait for the same result.
-- **Serve stale** while recomputing: seconds of old data instead of a spike.
+- **Serve stale** while recomputing: seconds of old data instead of a peak.
 - **Jitter**: a TTL with random variation, so keys created together don't expire together.
 - **Negative cache**: remember for a short time that the id doesn't exist.
 ```
@@ -161,7 +161,7 @@ title = "Each defense, its problem"
 header = ["Defense", "Problem"]
 rows = [
   ["single-flight", "many recompute the same key"],
-  ["serve stale and recompute", "spike the moment it expires"],
+  ["serve stale and recompute", "peak the moment it expires"],
   ["TTL with jitter", "thousands of keys expiring together"],
   ["negative cache", "nonexistent id goes through the cache"],
 ]
