@@ -34,6 +34,24 @@ The project has no releases yet; entries are grouped by delivery (see the
 - The staging deploy checks `/health` against the protocol version of the
   commit it deploys, instead of a fixed 1 (#22).
 
+### C0 · Atlas conversion
+
+#### Added
+
+- The `lambdaria-content` crate: the lesson format, the checks (format,
+  PT/EN parity, length limits, "only asks what was taught before"), `stats`,
+  `pair` and `run-examples`, with ADRs 013 to 017.
+- The 128 masters of the shared core and the Java track, in Portuguese and
+  English, in `content/`: 13 islands, 624 chapters and 381 techniques.
+  They were converted from the Atlas RPG by its author. Questions, traps,
+  incidents and bosses (1,488 chapter questions, 494 incident questions,
+  207 traps, 17 bosses) live in the private quiz repository, so answers
+  are never published (ADR 004).
+- CI: the `content` workflow runs every Java example with a real JDK and
+  compares it with its recorded output, in PT and EN; the main CI runs
+  the content check.
+- A manual test for content changes: `docs/manual-tests/c0-content.md`.
+
 ### R0 · Public repository
 
 #### Added

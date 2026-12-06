@@ -22,8 +22,10 @@ quickly at runtime.
 
 ## Consequences
 
-- Today `content/` holds only its README and license. The lesson files, the
-  Atlas converter and the import step are planned (plans C0 and M3 in the
+- The lesson files and the Atlas converter exist now (plan C0, done):
+  `content/` holds the 128 masters of the core and Java tracks in PT and
+  EN, and `crates/content` checks them (ADRs 013 to 017). The import step
+  into PostgreSQL does not exist yet; it is planned for M3 (see the
   roadmap).
 - **Rule:** lessons are changed only through pull requests to `content/`,
   never by editing the database. Contributions there are CC BY-SA 4.0.

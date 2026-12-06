@@ -18,7 +18,9 @@ not on `main` yet is planned, not built: do not describe it as existing.
 | `crates/shared` | `lambdaria-shared` | Protocol types (`src/protocol.rs`), used by server and client |
 | `crates/server` | `lambdaria-server` | Axum and Tokio: `/health` and the WebSocket |
 | `crates/client` | `lambdaria-client` | Leptos (CSR) and a canvas, built to WebAssembly with Trunk |
-| `content/` | — | Lessons, CC BY-SA 4.0 (files planned) |
+| `crates/content` | `lambdaria-content` | Content tool: checks the lessons and the private quiz repository, counts, and runs the Java examples (ADR 013) |
+| `content/` | — | Lessons for the core and Java tracks in PT and EN, CC BY-SA 4.0 (ADR 014) |
+| `tools/atlas`, `tools/content`, `tools/dev` | — | The one-shot Atlas exporter and leak check, the glossary coverage check, and local dev helpers |
 | `deploy/staging`, `.github/workflows` | — | Staging deploy and CI |
 
 **Purity rule:** `lambdaria-shared` must not depend on `tokio`, `sqlx`,
