@@ -6,6 +6,7 @@
 pub mod auth;
 pub mod chat;
 pub mod config;
+pub mod content;
 pub mod db;
 mod filter;
 mod guest;
@@ -31,6 +32,8 @@ use sqlx::PgPool;
 use crate::auth::github::{GitHubProvider, GitHubSettings};
 use crate::auth::oauth_state::PendingLogins;
 use crate::config::Allowlist;
+use crate::content::ContentState;
+use crate::content::store::Catalog;
 use crate::limit::ChatBuckets;
 use crate::rooms::Rooms;
 use crate::safety::Watchers;
@@ -137,10 +140,16 @@ pub(crate) struct AppState {
     /// The live connections of each account, told when its mutes or
     /// blocks change (ADR 027).
     pub watchers: Arc<Watchers>,
+    /// The active content version, if one was loaded at startup.
+    pub catalog: Option<Arc<Catalog>>,
 }
 
 impl AppState {
-    pub(crate) fn new(settings: Settings, pool: Option<PgPool>) -> AppState {
+    pub(crate) fn new(
+        settings: Settings,
+        pool: Option<PgPool>,
+        catalog: Option<Arc<Catalog>>,
+    ) -> AppState {
         AppState {
             rooms: Arc::new(Rooms::new(settings.clone())),
             chat_buckets: Arc::new(ChatBuckets::new(
@@ -152,6 +161,7 @@ impl AppState {
             settings: Arc::new(settings),
             pending_logins: Arc::default(),
             watchers: Arc::default(),
+            catalog,
         }
     }
 
@@ -166,6 +176,16 @@ impl AppState {
 /// Builds the router with the given settings and, if there is one, the
 /// database pool. Without a pool the server runs guests only, as in M1.5.
 pub fn app_with(settings: Settings, pool: Option<PgPool>) -> Router {
+    app_with_content(settings, pool, None)
+}
+
+/// [`app_with`], plus the content catalog loaded at startup
+/// (`ContentStore::load_active`). Without one, lessons are off.
+pub fn app_with_content(
+    settings: Settings,
+    pool: Option<PgPool>,
+    catalog: Option<Arc<Catalog>>,
+) -> Router {
     if pool.is_none() {
         tracing::info!("no DATABASE_URL: accounts are off, guests only");
     }
@@ -180,7 +200,7 @@ pub fn app_with(settings: Settings, pool: Option<PgPool>) -> Router {
     // Book ch. 16 (Arc): every connection needs the same plaza directory.
     // `Arc` lets them share it, and is safe to send between threads,
     // unlike `Rc`.
-    let state = AppState::new(settings, pool);
+    let state = AppState::new(settings, pool, catalog);
     // CORS only on the account routes; the WebSocket and `/health` don't
     // need it.
     let account_routes = auth::routes::router().layer(middleware::from_fn_with_state(
@@ -200,12 +220,18 @@ pub fn app_with(settings: Settings, pool: Option<PgPool>) -> Router {
         .with_state(state)
 }
 
-/// `GET /health`: liveness check for the deploy, with the versions running
-/// and whether the database answers (`"ok"`, `"off"` or `"error"`).
+/// `GET /health`: liveness check for the deploy, with the versions running,
+/// whether the database answers (`"ok"`, `"off"` or `"error"`) and the
+/// content loaded (`"ok"`, `"lessons-only"` or `"off"`, with its version).
 // Book ch. 17 (async): handlers are `async fn`s; axum awaits them for each
 // request, and this one awaits the database in turn.
 async fn health(State(state): State<AppState>) -> impl IntoResponse {
     let db = db::status(state.pool.as_ref()).await;
+    let content = state
+        .catalog
+        .as_ref()
+        .map_or(ContentState::Off, |catalog| catalog.state());
+    let content_version = state.catalog.as_ref().map(|catalog| catalog.version());
     // Book ch. 10 (traits): `impl IntoResponse` means "some type that can
     // become an HTTP response", here a JSON body with status 200.
     Json(serde_json::json!({
@@ -213,5 +239,7 @@ async fn health(State(state): State<AppState>) -> impl IntoResponse {
         "version": crate_version(),
         "protocol": PROTOCOL_VERSION,
         "db": db.as_str(),
+        "content": content.as_str(),
+        "content_version": content_version,
     }))
 }

@@ -1,0 +1,630 @@
+//! Everything the server's importer writes for one content version
+//! (ADR 029): the public lesson views per language, the private assessment
+//! and a SHA-256 digest of each tree.
+//!
+//! `build` runs the same checks as `lambdaria-content check` and, when the
+//! quiz is given, `check-quiz` (with its baselines). Nothing is built from
+//! trees that fail them.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use lambdaria_shared::content::{IslandRef, Lang, MasterId, QuestionId, TechniqueId, Track};
+use lambdaria_shared::lesson::{LessonView, Outline, PanelView};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+use crate::check::{self, I18nStatus};
+use crate::cross::{self, Baselines};
+use crate::error::{ContentError, ErrorKind};
+use crate::lesson::{self, ContentTree};
+use crate::quiz::{
+    self, AttackFormat, Boss, Nature, QuestionKind, QuestionText, QuizMaster, QuizPanel, QuizTree,
+    Text,
+};
+use crate::view;
+
+/// One content version, ready to be written.
+#[derive(Debug)]
+pub struct Bundle {
+    /// SHA-256 of the content tree, in lowercase hex.
+    pub content_digest: String,
+    /// SHA-256 of the quiz tree; `None` when the import has no quiz.
+    pub quiz_digest: Option<String>,
+    /// The public views, per language.
+    pub views: BTreeMap<Lang, LangViews>,
+    /// The private half; `None` without the quiz. Never served (ADR 004).
+    pub assessment: Option<Assessment>,
+}
+
+/// The public views of one language.
+#[derive(Debug)]
+pub struct LangViews {
+    /// Its `version` is 0: the importer sets it.
+    pub outline: Outline,
+    /// One per master, in the tree's order.
+    pub lessons: Vec<LessonEntry>,
+}
+
+/// One master's lesson in one language, with where it lives.
+#[derive(Debug)]
+pub struct LessonEntry {
+    pub master: MasterId,
+    pub track: Track,
+    pub island: IslandRef,
+    pub view: LessonView,
+}
+
+/// What the import log reports for each language: counts only (ADR 015).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Counts {
+    pub masters: usize,
+    pub chapters: usize,
+    pub questions: usize,
+    pub traps: usize,
+    pub incidents: usize,
+    pub bosses: usize,
+}
+
+impl Bundle {
+    /// Whether this version has the assessment (`has_quiz` in the
+    /// database).
+    pub fn has_quiz(&self) -> bool {
+        self.assessment.is_some()
+    }
+
+    /// The counts of `lang`: the masters and chapters of its lessons and
+    /// the questions, traps, incidents and bosses that have its text.
+    pub fn counts(&self, lang: Lang) -> Counts {
+        let mut counts = Counts::default();
+        if let Some(views) = self.views.get(&lang) {
+            counts.masters = views.lessons.len();
+            counts.chapters = views
+                .lessons
+                .iter()
+                .map(|entry| entry.view.chapters.len())
+                .sum();
+        }
+        if let Some(assessment) = &self.assessment {
+            for master in &assessment.masters {
+                counts.questions += master
+                    .questions
+                    .iter()
+                    .filter(|item| item.texts.contains_key(&lang))
+                    .count();
+                counts.traps += master
+                    .traps
+                    .iter()
+                    .filter(|item| item.texts.contains_key(&lang))
+                    .count();
+                counts.incidents += master
+                    .incidents
+                    .iter()
+                    .filter(|item| item.texts.contains_key(&lang))
+                    .count();
+            }
+            counts.bosses = assessment
+                .bosses
+                .iter()
+                .filter(|boss| boss.texts.contains_key(&lang))
+                .count();
+        }
+        counts
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The private assessment
+// ---------------------------------------------------------------------------
+//
+// These types are what the server keeps in `content_assessment` and in
+// memory to judge answers. They hold the keys and every text, in each
+// language (Portuguese where English is missing), so the server never reads
+// the quiz files at runtime. No route ever serves them.
+
+/// The answers of a content version: every master's questions, traps and
+/// incidents, and every boss, each list sorted by id.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Assessment {
+    pub masters: Vec<MasterAssessment>,
+    pub bosses: Vec<BossAssessment>,
+}
+
+/// One master's assessment.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MasterAssessment {
+    pub master: MasterId,
+    pub questions: Vec<QuestionItem>,
+    pub traps: Vec<TrapItem>,
+    pub incidents: Vec<IncidentItem>,
+}
+
+/// A chapter question or a boss's phase 2 item, with its key.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct QuestionItem {
+    pub id: QuestionId,
+    /// From 1; `None` for a boss's phase 2 item.
+    pub chapter: Option<u8>,
+    pub key: AnswerKey,
+    /// `neutral` or a language track id (spec 7.1).
+    pub tag: String,
+    pub lang: Option<String>,
+    pub nature: Option<Nature>,
+    pub texts: BTreeMap<Lang, QuestionItemText>,
+}
+
+/// The right answer of a question.
+// Book ch. 6 (enums): as in `quiz::QuestionKind`, each kind carries only
+// its own key; `tag = "type"` writes it as `{"type": "bug", "line": 4}`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "lowercase")]
+pub enum AnswerKey {
+    Choice { answer: u8 },
+    Bug { line: u16 },
+    Complete { answer: u8 },
+}
+
+/// A question's text in one language.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct QuestionItemText {
+    pub q: Option<String>,
+    pub options: Vec<String>,
+    pub code: Option<String>,
+    pub why: String,
+}
+
+/// A trap ("find the line") and its key.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TrapItem {
+    pub slot: String,
+    /// The bug line, from 1.
+    pub line: u16,
+    pub nature: Option<Nature>,
+    pub texts: BTreeMap<Lang, TrapItemText>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TrapItemText {
+    pub code: String,
+    pub hint: String,
+    pub why: String,
+    pub panels: Vec<PanelView>,
+}
+
+/// An incident and its right option.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct IncidentItem {
+    pub slot: String,
+    pub answer: u8,
+    pub texts: BTreeMap<Lang, IncidentItemText>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct IncidentItemText {
+    pub log: String,
+    /// Line number (as written in TOML) → note.
+    pub notes: BTreeMap<String, String>,
+    pub q: String,
+    pub options: Vec<String>,
+    pub hint: Option<String>,
+    pub why: String,
+    pub panels: Vec<PanelView>,
+}
+
+/// A boss: its requirements, attacks and phase 2 items.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BossAssessment {
+    pub id: String,
+    /// `<track>/<island>`.
+    pub island: String,
+    pub requires: Vec<MasterId>,
+    pub requires_bosses: Vec<String>,
+    pub attacks: Vec<AttackItem>,
+    pub phase2: Vec<QuestionItem>,
+    pub texts: BTreeMap<Lang, BossItemText>,
+}
+
+/// A phase 1 attack and the technique that answers it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AttackItem {
+    pub id: String,
+    pub format: AttackFormat,
+    pub right: TechniqueId,
+    pub texts: BTreeMap<Lang, AttackItemText>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AttackItemText {
+    pub name: String,
+    pub title: String,
+    pub text: String,
+    pub why: String,
+}
+
+/// A boss's name and lines in one language.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BossItemText {
+    pub name: String,
+    pub start: String,
+    pub phase2: String,
+    pub defeat: String,
+    pub victory: String,
+    pub locked: String,
+}
+
+// ---------------------------------------------------------------------------
+// Building
+// ---------------------------------------------------------------------------
+
+/// Loads and checks both trees and builds the bundle. `quiz` is `None` or
+/// an empty folder for an import without the assessment. `atlas_base` is
+/// the "Open in Atlas" base URL, if one is configured (spec 6.5).
+// Book ch. 9 (error handling): every load and check error of both trees is
+// collected into one `Vec` before returning, instead of stopping at the
+// first `Err`, so one run shows a writer everything to fix.
+pub fn build(
+    content: &Path,
+    quiz: Option<&Path>,
+    atlas_base: Option<&str>,
+) -> Result<Bundle, Vec<ContentError>> {
+    let mut errors = Vec::new();
+    let quiz = match quiz {
+        Some(dir) => match is_empty_dir(dir) {
+            Ok(true) => None,
+            Ok(false) => Some(dir),
+            Err(err) => {
+                errors.push(err);
+                None
+            }
+        },
+        None => None,
+    };
+
+    // The checks of `lambdaria-content check`.
+    let i18n = I18nStatus::load(content).unwrap_or_else(|err| {
+        errors.push(err);
+        I18nStatus::default()
+    });
+    let tree = match lesson::load_tree(content) {
+        Ok(tree) => {
+            errors.extend(check::lessons(&tree, &i18n).errors);
+            Some(tree)
+        }
+        Err(found) => {
+            errors.extend(found);
+            None
+        }
+    };
+
+    // The checks of `lambdaria-content check-quiz`, with the baselines.
+    let quiz_tree = quiz.and_then(|dir| {
+        let mut report = check::Report::default();
+        let baselines = Baselines::load(dir, &mut report);
+        errors.extend(report.errors);
+        match quiz::load_tree(dir) {
+            Ok(quiz_tree) => {
+                if let Some(tree) = &tree {
+                    let checked = cross::check_with_baselines(tree, &quiz_tree, &i18n, &baselines);
+                    errors.extend(checked.errors);
+                }
+                Some(quiz_tree)
+            }
+            Err(found) => {
+                errors.extend(found);
+                None
+            }
+        }
+    });
+
+    let content_digest = digest(content).unwrap_or_else(|err| {
+        errors.push(err);
+        String::new()
+    });
+    let quiz_digest = match quiz.map(digest) {
+        Some(Ok(digest)) => Some(digest),
+        Some(Err(err)) => {
+            errors.push(err);
+            None
+        }
+        None => None,
+    };
+
+    // Book ch. 6 (`let ... else`): past this point the tree is there and
+    // no check failed; otherwise every error goes back at once.
+    let (Some(tree), true) = (tree, errors.is_empty()) else {
+        return Err(errors);
+    };
+
+    let bosses = quiz_tree.as_ref().map_or(&[][..], |q| &q.bosses[..]);
+    let views = Lang::ALL
+        .into_iter()
+        .map(|lang| (lang, lang_views(&tree, bosses, lang, atlas_base)))
+        .collect();
+    Ok(Bundle {
+        content_digest,
+        quiz_digest,
+        views,
+        assessment: quiz_tree.as_ref().map(assessment),
+    })
+}
+
+fn lang_views(
+    tree: &ContentTree,
+    bosses: &[Boss],
+    lang: Lang,
+    atlas_base: Option<&str>,
+) -> LangViews {
+    let mut lessons = Vec::new();
+    for track in &tree.tracks {
+        for island in &track.islands {
+            // The loader checked the island id, so this only skips an
+            // island of a tree that did not come from `lesson::load_tree`.
+            let Ok(island_ref) = IslandRef::new(island.track, island.meta.id.clone()) else {
+                continue;
+            };
+            for master in &island.masters {
+                lessons.push(LessonEntry {
+                    master: master.meta.id.clone(),
+                    track: island.track,
+                    island: island_ref.clone(),
+                    view: view::lesson(master, lang, atlas_base),
+                });
+            }
+        }
+    }
+    LangViews {
+        outline: view::outline(tree, bosses, lang),
+        lessons,
+    }
+}
+
+/// Whether `dir` has nothing in it but hidden entries (such as `.git`).
+fn is_empty_dir(dir: &Path) -> Result<bool, ContentError> {
+    let entries = fs::read_dir(dir)
+        .map_err(|err| ContentError::new(dir, None, ErrorKind::Io(err.to_string())))?;
+    Ok(entries
+        .filter_map(Result::ok)
+        .all(|entry| entry.file_name().to_string_lossy().starts_with('.')))
+}
+
+// ---------------------------------------------------------------------------
+// The digest
+// ---------------------------------------------------------------------------
+
+/// SHA-256 of every file under `root`, in lowercase hex. Files are taken in
+/// the order of their relative paths, and each one adds its path, its
+/// length and its bytes, so the digest depends only on names and contents:
+/// not on modification times or on the order the folder lists them in.
+/// Hidden files and folders (such as `.git`) are left out.
+pub fn digest(root: &Path) -> Result<String, ContentError> {
+    let mut files = Vec::new();
+    collect_files(root, root, &mut files)?;
+    files.sort();
+    let mut hasher = Sha256::new();
+    for (relative, path) in &files {
+        let bytes = fs::read(path)
+            .map_err(|err| ContentError::new(path, None, ErrorKind::Io(err.to_string())))?;
+        hasher.update(relative.as_bytes());
+        // The separators keep "ab" + "c" apart from "a" + "bc".
+        hasher.update([0]);
+        hasher.update((bytes.len() as u64).to_le_bytes());
+        hasher.update(&bytes);
+    }
+    let hash = hasher.finalize();
+    Ok(hash.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
+/// Adds `(relative path with '/', full path)` for every file under `dir`.
+fn collect_files(
+    root: &Path,
+    dir: &Path,
+    files: &mut Vec<(String, PathBuf)>,
+) -> Result<(), ContentError> {
+    let io = |err: std::io::Error| ContentError::new(dir, None, ErrorKind::Io(err.to_string()));
+    for entry in fs::read_dir(dir).map_err(io)? {
+        let path = entry.map_err(io)?.path();
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        if name.starts_with('.') {
+            continue;
+        }
+        if path.is_dir() {
+            collect_files(root, &path, files)?;
+        } else {
+            let relative = path.strip_prefix(root).unwrap_or(&path);
+            // The same string on every OS, whatever its path separator.
+            let relative: Vec<_> = relative
+                .components()
+                .map(|part| part.as_os_str().to_string_lossy().into_owned())
+                .collect();
+            files.push((relative.join("/"), path));
+        }
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// From the quiz tree to the assessment
+// ---------------------------------------------------------------------------
+
+/// The assessment of the quiz tree, masters and bosses sorted by id: the
+/// order the server reads them back in.
+fn assessment(tree: &QuizTree) -> Assessment {
+    let mut masters: Vec<MasterAssessment> = tree.masters.iter().map(master_assessment).collect();
+    masters.sort_by(|a, b| a.master.cmp(&b.master));
+    let mut bosses: Vec<BossAssessment> = tree.bosses.iter().map(boss_assessment).collect();
+    bosses.sort_by(|a, b| a.id.cmp(&b.id));
+    Assessment { masters, bosses }
+}
+
+/// For each language, the text of that language, or the Portuguese one;
+/// a language with neither is left out.
+// Book ch. 13 (closures): `pick` says where an item's text is inside one
+// language file; `convert` turns it into the assessment's shape. Each
+// caller passes its own two closures.
+fn per_lang<F, T, U>(
+    texts: &BTreeMap<Lang, Text<F>>,
+    pick: impl Fn(&F) -> Option<&T>,
+    convert: impl Fn(&T) -> U,
+) -> BTreeMap<Lang, U> {
+    Lang::ALL
+        .into_iter()
+        .filter_map(|lang| {
+            let found = texts
+                .get(&lang)
+                .and_then(|text| pick(&text.data))
+                .or_else(|| texts.get(&Lang::Pt).and_then(|text| pick(&text.data)))?;
+            Some((lang, convert(found)))
+        })
+        .collect()
+}
+
+fn master_assessment(master: &QuizMaster) -> MasterAssessment {
+    let texts = &master.texts;
+    MasterAssessment {
+        master: master.master.clone(),
+        questions: master
+            .questions
+            .iter()
+            .map(|question| {
+                let id = question.id.as_str();
+                question_item(
+                    question,
+                    per_lang(texts, |t| t.questions.get(id), question_text),
+                )
+            })
+            .collect(),
+        traps: master
+            .traps
+            .iter()
+            .map(|trap| TrapItem {
+                slot: trap.slot.clone(),
+                line: trap.line,
+                nature: trap.nature,
+                texts: per_lang(
+                    texts,
+                    |t| t.traps.get(&trap.slot),
+                    |text| TrapItemText {
+                        code: text.code.clone(),
+                        hint: text.hint.clone(),
+                        why: text.why.clone(),
+                        panels: panels(&text.panels),
+                    },
+                ),
+            })
+            .collect(),
+        incidents: master
+            .incidents
+            .iter()
+            .map(|incident| IncidentItem {
+                slot: incident.slot.clone(),
+                answer: incident.answer,
+                texts: per_lang(
+                    texts,
+                    |t| t.incidents.get(&incident.slot),
+                    |text| IncidentItemText {
+                        log: text.log.clone(),
+                        notes: text.notes.clone(),
+                        q: text.q.clone(),
+                        options: text.options.clone(),
+                        hint: text.hint.clone(),
+                        why: text.why.clone(),
+                        panels: panels(&text.panels),
+                    },
+                ),
+            })
+            .collect(),
+    }
+}
+
+fn boss_assessment(boss: &Boss) -> BossAssessment {
+    let texts = &boss.texts;
+    BossAssessment {
+        id: boss.id.clone(),
+        island: boss.island.clone(),
+        requires: boss.requires.clone(),
+        requires_bosses: boss.requires_bosses.clone(),
+        attacks: boss
+            .attacks
+            .iter()
+            .map(|attack| AttackItem {
+                id: attack.id.clone(),
+                format: attack.format,
+                right: attack.right.clone(),
+                texts: per_lang(
+                    texts,
+                    |t| t.attacks.get(&attack.id),
+                    |text| AttackItemText {
+                        name: text.name.clone(),
+                        title: text.title.clone(),
+                        text: text.text.clone(),
+                        why: text.why.clone(),
+                    },
+                ),
+            })
+            .collect(),
+        phase2: boss
+            .phase2
+            .iter()
+            .map(|question| {
+                let id = question.id.as_str();
+                question_item(
+                    question,
+                    per_lang(texts, |t| t.phase2.get(id), question_text),
+                )
+            })
+            .collect(),
+        texts: per_lang(
+            texts,
+            |text| Some(text),
+            |text| BossItemText {
+                name: text.name.clone(),
+                start: text.lines.start.clone(),
+                phase2: text.lines.phase2.clone(),
+                defeat: text.lines.defeat.clone(),
+                victory: text.lines.victory.clone(),
+                locked: text.lines.locked.clone(),
+            },
+        ),
+    }
+}
+
+fn question_item(
+    question: &quiz::Question,
+    texts: BTreeMap<Lang, QuestionItemText>,
+) -> QuestionItem {
+    let key = match question.kind {
+        QuestionKind::Choice { answer } => AnswerKey::Choice { answer },
+        QuestionKind::Bug { line } => AnswerKey::Bug { line },
+        QuestionKind::Complete { answer } => AnswerKey::Complete { answer },
+    };
+    QuestionItem {
+        id: question.id.clone(),
+        chapter: question.chapter,
+        key,
+        tag: question.tag.to_string(),
+        lang: question.lang.clone(),
+        nature: question.nature,
+        texts,
+    }
+}
+
+fn question_text(text: &QuestionText) -> QuestionItemText {
+    QuestionItemText {
+        q: text.q.clone(),
+        options: text.options.clone(),
+        code: text.code.clone(),
+        why: text.why.clone(),
+    }
+}
+
+fn panels(panels: &[QuizPanel]) -> Vec<PanelView> {
+    panels
+        .iter()
+        .map(|panel| PanelView {
+            title: panel.title.clone(),
+            caption: panel.caption.clone(),
+            content: view::panel_content(&panel.content),
+        })
+        .collect()
+}

@@ -16,6 +16,11 @@ dev-login = []
 
 [dependencies]
 lambdaria-shared = { path = "../shared" }
+# The content format, its checks and the view builder (ADR 013): the
+# `import` subcommand builds the bundle with it and the content store reads
+# its assessment types back. A workspace crate; the client never depends on
+# it, so nothing from it reaches the WebAssembly build.
+lambdaria-content = { path = "../content" }
 # HTTP routing and the WebSocket upgrade (`ws` feature).
 axum = { version = "0.8", features = ["ws"] }
 # Async runtime: TCP listener, tasks and OS signals for graceful shutdown;

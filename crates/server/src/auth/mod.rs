@@ -417,6 +417,7 @@ mod tests {
                 ..Settings::default()
             },
             Some(pool),
+            None,
         )
     }
 

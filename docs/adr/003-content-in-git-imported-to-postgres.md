@@ -24,9 +24,11 @@ quickly at runtime.
 
 - The lesson files and the Atlas converter exist now (plan C0, done):
   `content/` holds the 128 masters of the core and Java tracks in PT and
-  EN, and `crates/content` checks them (ADRs 013 to 017). The import step
-  into PostgreSQL does not exist yet; it is planned for M3 (see the
-  roadmap).
+  EN, and `crates/content` checks them (ADRs 013 to 017).
+- The import step exists since M3 Task 6: `lambdaria-server import`
+  checks both trees and writes a new active version in one transaction;
+  the server loads it into memory at startup (see
+  [ADR 029](029-content-import-and-store.md)).
 - **Rule:** lessons are changed only through pull requests to `content/`,
   never by editing the database. Contributions there are CC BY-SA 4.0.
 - **Rule:** no question, trap or answer goes into `content/`; see

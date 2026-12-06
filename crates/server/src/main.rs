@@ -1,9 +1,17 @@
 //! Entry point of the `lambdaria-server` binary.
+//!
+//! ```text
+//! lambdaria-server                                     serve
+//! lambdaria-server import --content <dir> [--quiz <dir>] import a content version
+//! ```
 
 use std::io::IsTerminal;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use lambdaria_server::{Settings, app_with, chat, config::Config, db};
+use lambdaria_server::content::import;
+use lambdaria_server::content::store::ContentStore;
+use lambdaria_server::{Settings, app_with_content, chat, config::Config, db};
 use tracing_subscriber::filter::{LevelFilter, Targets};
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
@@ -14,7 +22,23 @@ use tracing_subscriber::{EnvFilter, Layer};
 #[tokio::main]
 async fn main() -> ExitCode {
     init_logging();
-    match run().await {
+    // Book ch. 12 (an I/O project): `env::args` yields the program name
+    // first; `skip(1)` drops it.
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let command = match parse_args(&args) {
+        Ok(command) => command,
+        Err(message) => {
+            eprintln!("error: {message}\n{USAGE}");
+            // Book ch. 12: a non-zero exit code tells the shell (and the
+            // deploy script) that the command failed; 2 is a usage error.
+            return ExitCode::from(2);
+        }
+    };
+    let result = match command {
+        Command::Serve => run().await,
+        Command::Import { content, quiz } => run_import(&content, quiz.as_deref()).await,
+    };
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             // `{error}` uses `Display`, the readable message, not `Debug`.
@@ -22,6 +46,70 @@ async fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+const USAGE: &str = "usage:
+  lambdaria-server                                       serve (configured by environment variables)
+  lambdaria-server import --content <dir> [--quiz <dir>] check and import the content into DATABASE_URL;
+                                                         without --quiz (or with an empty folder) the
+                                                         lessons are imported without the assessment";
+
+/// What the command line asked for.
+#[derive(Debug, PartialEq)]
+enum Command {
+    Serve,
+    Import {
+        content: PathBuf,
+        quiz: Option<PathBuf>,
+    },
+}
+
+/// Turns the arguments (without the program name) into a `Command`.
+// Book ch. 12 (an I/O project): the arguments are read by hand, as
+// `lambdaria-content` does: two shapes are few enough for a `match` and a
+// loop, without an argument-parsing crate.
+fn parse_args(args: &[String]) -> Result<Command, String> {
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    match args.as_slice() {
+        [] => Ok(Command::Serve),
+        ["import", rest @ ..] => {
+            let (mut content, mut quiz) = (None, None);
+            let mut rest = rest.iter();
+            while let Some(arg) = rest.next() {
+                let slot = match *arg {
+                    "--content" => &mut content,
+                    "--quiz" => &mut quiz,
+                    other => return Err(format!("unexpected argument `{other}`")),
+                };
+                let value = rest
+                    .next()
+                    .ok_or_else(|| format!("`{arg}` needs a value"))?;
+                *slot = Some(PathBuf::from(value));
+            }
+            Ok(Command::Import {
+                content: content.ok_or("missing `--content <dir>`")?,
+                quiz,
+            })
+        }
+        [command, ..] => Err(format!("unknown command `{command}`")),
+    }
+}
+
+/// `import`: connects with `DATABASE_URL`, runs the migrations and imports
+/// the content. "Open in Atlas" links use `LAMBDARIA_ATLAS_BASE_URL` when it
+/// is set (spec 6.5).
+async fn run_import(content: &Path, quiz: Option<&Path>) -> Result<(), Box<dyn std::error::Error>> {
+    let config = Config::from_env()?;
+    let Some(url) = &config.database_url else {
+        return Err("import needs DATABASE_URL".into());
+    };
+    let pool = db::connect(url).await?;
+    db::migrate(&pool).await?;
+    let atlas_base = std::env::var("LAMBDARIA_ATLAS_BASE_URL")
+        .ok()
+        .filter(|base| !base.is_empty());
+    import::run(&pool, content, quiz, atlas_base.as_deref()).await?;
+    Ok(())
 }
 
 /// Reads the config, serves until a shutdown signal arrives, then returns.
@@ -42,6 +130,12 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         }
         None => None,
     };
+    // The active content version, loaded once; without a database, or
+    // with nothing imported, lessons are off.
+    let catalog = match &pool {
+        Some(pool) => ContentStore::load_active(pool).await,
+        None => None,
+    };
     let listener = tokio::net::TcpListener::bind(config.bind).await?;
     tracing::info!(addr = %listener.local_addr()?, "listening");
 
@@ -57,7 +151,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(pool) = &pool {
         chat::spawn_purge(pool.clone(), settings.message_retention);
     }
-    axum::serve(listener, app_with(settings, pool))
+    axum::serve(listener, app_with_content(settings, pool, catalog))
         .with_graceful_shutdown(shutdown_signal())
         .await?;
     tracing::info!("shut down");
@@ -113,4 +207,37 @@ async fn shutdown_signal() {
         () = terminate => {},
     }
     tracing::info!("shutdown signal received");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(|arg| arg.to_string()).collect()
+    }
+
+    #[test]
+    fn parses_the_commands() {
+        assert_eq!(parse_args(&args(&[])), Ok(Command::Serve));
+        assert_eq!(
+            parse_args(&args(&["import", "--content", "c"])),
+            Ok(Command::Import {
+                content: "c".into(),
+                quiz: None
+            })
+        );
+        assert_eq!(
+            parse_args(&args(&["import", "--quiz", "q", "--content", "c"])),
+            Ok(Command::Import {
+                content: "c".into(),
+                quiz: Some("q".into())
+            })
+        );
+        assert!(parse_args(&args(&["import"])).is_err());
+        assert!(parse_args(&args(&["import", "--quiz", "q"])).is_err());
+        assert!(parse_args(&args(&["import", "--content"])).is_err());
+        assert!(parse_args(&args(&["import", "--content", "c", "--json"])).is_err());
+        assert!(parse_args(&args(&["serve"])).is_err());
+    }
 }
