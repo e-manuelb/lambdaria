@@ -176,6 +176,7 @@ delete-item-consent = your 16+ confirmation and your terms acceptance
 delete-item-lists = the people you muted and blocked
 delete-item-messages = your chat messages
 delete-cannot-undo = This cannot be undone.
+delete-backups = Backups may keep a copy for up to 30 days.
 delete-confirm = I understand this cannot be undone
 account-deleting = Deleting…
 account-error-list = Couldn't load the list. Try again later.

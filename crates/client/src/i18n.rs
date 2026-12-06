@@ -136,6 +136,7 @@ const KEYS: &[&str] = &[
     "delete-item-lists",
     "delete-item-messages",
     "delete-cannot-undo",
+    "delete-backups",
     "delete-confirm",
     "account-deleting",
     "account-error-list",

@@ -176,6 +176,7 @@ delete-item-consent = a confirmação dos 16+ e o aceite dos termos
 delete-item-lists = quem você silenciou e bloqueou
 delete-item-messages = suas mensagens no chat
 delete-cannot-undo = Não dá para desfazer.
+delete-backups = Os backups podem guardar uma cópia por até 30 dias.
 delete-confirm = Entendo que isso não pode ser desfeito
 account-deleting = Excluindo…
 account-error-list = Não deu para carregar a lista. Tente mais tarde.

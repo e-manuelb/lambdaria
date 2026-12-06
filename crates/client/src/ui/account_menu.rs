@@ -493,6 +493,7 @@ pub fn AccountMenu(
                 <Icon paths=WARN_ICON />
                 <span>{move || t(lang.get(), "delete-cannot-undo")}</span>
             </p>
+            <p class="delnote">{move || t(lang.get(), "delete-backups")}</p>
             <label class="chk">
                 <input type="checkbox" disabled=deleting
                     prop:checked=move || {
@@ -599,6 +600,15 @@ mod tests {
             "Entendo que isso não pode ser desfeito"
         );
         assert_eq!(t(Lang::En, "delete-title"), "Delete your account?");
+        // The privacy policy keeps backups for up to 30 days; the window says so.
+        assert_eq!(
+            t(Lang::En, "delete-backups"),
+            "Backups may keep a copy for up to 30 days."
+        );
+        assert_eq!(
+            t(Lang::Pt, "delete-backups"),
+            "Os backups podem guardar uma cópia por até 30 dias."
+        );
     }
 
     #[test]
