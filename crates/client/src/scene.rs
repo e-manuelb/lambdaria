@@ -348,6 +348,9 @@ pub struct Scene {
     /// The camera of the last frame drawn: a click means the tile shown
     /// under it.
     camera: Cell<Option<Camera>>,
+    /// The same for the top-down view (`?view=topdown`): its inverse
+    /// projection reads a click. At most one of the two is set.
+    top_camera: Cell<Option<TopDownCamera>>,
     /// CSS pixels at the bottom covered by the phone's chat sheet: the
     /// camera keeps the player in the middle of the part above it.
     bottom_inset: Cell<f64>,
@@ -487,6 +490,7 @@ impl Scene {
         if let Some(room) = RoomKind::of_map(id) {
             set_room.set(room);
         }
+        let view = View::from_query(&query);
         Some(Scene {
             canvas,
             minimap,
@@ -501,7 +505,7 @@ impl Scene {
             life_sprites,
             clock: Cell::new(None),
             forced_hour: night::hour_override(&query),
-            view: View::from_query(&query),
+            view,
             topdown: RefCell::new(TopDownState::default()),
             footprints: topdown::footprints_flag(&query),
             #[cfg(debug_assertions)]
@@ -519,9 +523,10 @@ impl Scene {
             scratch: RefCell::new(None),
             frame_pending: Cell::new(false),
             camera: Cell::new(None),
+            top_camera: Cell::new(None),
             bottom_inset: Cell::new(0.0),
             link: RefCell::new(None),
-            keys: RefCell::new(Keys::default()),
+            keys: RefCell::new(Keys::for_view(view)),
             taps: RefCell::new(Taps::default()),
             hits: RefCell::new(Vec::new()),
             on_pick,
@@ -589,8 +594,12 @@ impl Scene {
 
     /// A click or tap at `(x, y)` CSS pixels from the canvas corner.
     fn on_point(self: &Rc<Self>, x: f64, y: f64) {
-        let Some(cam) = self.camera.get() else {
-            return;
+        // Book ch. 6 (enums/match): whichever view drew the last frame
+        // reads the click with its own projection.
+        let cam = match (self.camera.get(), self.top_camera.get()) {
+            (Some(iso), _) => PointCamera::Iso(iso),
+            (None, Some(top)) => PointCamera::Top(top),
+            (None, None) => return,
         };
         // The canvas buffer is in device pixels and the event in CSS
         // pixels; their ratio is the device pixel ratio as the last frame
@@ -635,8 +644,9 @@ impl Scene {
                 _ => return,
             }
         };
-        // The tile the projection puts under the pointer (spec 12.4), even
-        // where a building's wall is drawn over it.
+        // The tile the projection puts under the pointer (spec 12.4 and,
+        // top-down, spec 11), even where a building's wall, a roof or a
+        // canopy is drawn over it.
         let to = cam.screen_to_tile(sx, sy);
         // Book ch. 6 (match): each kind of tap is one arm; `Sit` binds its
         // path and seat in the pattern.
@@ -905,7 +915,9 @@ impl Scene {
         let Some((heading, at)) = self.keys.borrow_mut().due(now, free) else {
             return;
         };
-        match input::plan_step(self.map.get(), from, heading) {
+        // Book ch. 6 (enums/match): `plan_key_step` matches on the view, and
+        // here each kind of step is one arm.
+        match input::plan_key_step(self.view, self.map.get(), from, heading) {
             KeyStep::Send(to) => {
                 let seq = self.seq.borrow_mut().next();
                 if self.send(&ClientMsg::Step { to, seq }) {
@@ -913,7 +925,14 @@ impl Scene {
                 }
             }
             KeyStep::Face(heading) => {
-                self.world.borrow_mut().face(heading.step(), now);
+                // Seated in the top-down view, a key that cannot move you
+                // leaves you sitting as you are: the server only stands
+                // you up for a step it accepts, and spec 11 draws the
+                // seated poses front and back only.
+                let seated = self.world.borrow().your_seat().is_some();
+                if !(seated && self.view == View::TopDown) {
+                    self.world.borrow_mut().face(heading.step(), now);
+                }
                 self.keys.borrow_mut().stall(heading, from);
             }
         }
@@ -1140,6 +1159,7 @@ impl Scene {
         let free = (screen.0, (screen.1 - inset).max(screen.1 / 4));
         let cam = Camera::follow(focus, ORIGIN, map_size, free, scale).reach_down(screen.1);
         self.camera.set(Some(cam));
+        self.top_camera.set(None);
 
         let lights = Lights::at(self.hour(now));
         self.refresh_art(lights.lit);
@@ -1223,7 +1243,7 @@ impl Scene {
     /// The characters are the square-headed sprites of spec 11
     /// (`topdown::sprite`), each picture cached once; their names, bubbles
     /// and typing dots go on top (`draw_topdown_names`). The layer of life
-    /// follows in Task 8, the top-down input in Task 7.
+    /// follows in Task 8. The camera is kept for clicks (`top_camera`).
     fn draw_topdown(&self, now: f64, dpr: f64, (w, h): (u32, u32)) {
         // No iso camera: a click must not be read with the wrong projection.
         self.camera.set(None);
@@ -1231,24 +1251,26 @@ impl Scene {
         let interior = self.in_room();
         let world = self.world.borrow();
         let spawn = spawn_of(map);
+        // Your pixel-locked position (`World::your_px`), the very pixel your
+        // sprite is drawn from, so the scenery moves under you by the same
+        // whole pixels on both axes of a diagonal.
         let (fx, fy) = world
-            .your_pos(now)
-            .map(|p| (p.x, p.y))
+            .your_px(now)
             .filter(|_| self.forced_map.is_none())
-            .unwrap_or((f64::from(spawn.x), f64::from(spawn.y)));
+            .unwrap_or((i32::from(spawn.x) * TILE, i32::from(spawn.y) * TILE));
         let zoom = topdown::pick_zoom(f64::from(self.canvas.client_width()), dpr);
         let screen = (w as i32, h as i32);
         let inset = (self.bottom_inset.get() * dpr).round() as i32;
         let free = (screen.0, (screen.1 - inset).max(screen.1 / 4));
         // The camera looks a little above your feet, as the maps sheet
         // frames it, from the same rounded position as your sprite.
-        let tile = f64::from(TILE);
-        let focus = (fx * tile + 16.0, fy * tile + 8.0);
+        let focus = (f64::from(fx + 16), f64::from(fy + 8));
         let bounds = floors::camera_bounds(map, interior);
         let mut cam =
             TopDownCamera::follow_in(focus, bounds, (map.width(), map.height()), free, zoom);
         // Drawn down to the screen's bottom, under the chat sheet too.
         cam.h = (screen.1 + zoom - 1) / zoom;
+        self.top_camera.set(Some(cam));
 
         let lit = Lights::at(self.hour(now)).lit;
         let mut td = self.topdown.borrow_mut();
@@ -2278,15 +2300,41 @@ enum TopItem<'a> {
     },
 }
 
+/// The camera that drew the last frame, as a click reads it: each view
+/// turns a screen pixel back into a tile with its own projection.
+#[derive(Debug, Clone, Copy)]
+enum PointCamera {
+    Iso(Camera),
+    Top(TopDownCamera),
+}
+
+impl PointCamera {
+    /// The tile under a screen pixel, or `None` off the map.
+    fn screen_to_tile(&self, sx: i32, sy: i32) -> Option<TilePos> {
+        match self {
+            PointCamera::Iso(cam) => cam.screen_to_tile(sx, sy),
+            PointCamera::Top(cam) => cam.screen_to_tile(sx, sy),
+        }
+    }
+
+    /// The tile cell under a screen pixel, on or off the map.
+    fn screen_to_cell(&self, sx: i32, sy: i32) -> (i32, i32) {
+        match self {
+            PointCamera::Iso(cam) => cam.screen_to_cell(sx, sy),
+            PointCamera::Top(cam) => cam.screen_to_cell(sx, sy),
+        }
+    }
+}
+
 /// Where a standing character's feet go below its tile's top edge (the
 /// maps sheet: `y·32 + 29`).
 const TOP_FEET_Y: i32 = 29;
 
-/// A player as the top-down depth sort sees it. Its position is rounded
-/// once (`round_focus`), as the camera's, so it never jitters.
+/// A player as the top-down depth sort sees it, from its pixel-locked
+/// position (`Drawn::px`), the same the camera follows, so it never jitters
+/// and walks a diagonal without a staircase.
 fn top_player(p: &Drawn) -> order::Drawn<TopItem<'_>> {
-    let tile = f64::from(TILE);
-    let (bx, by) = crate::render::camera::round_focus((p.pos.x * tile, p.pos.y * tile));
+    let (bx, by) = p.px;
     let feet = (bx + TILE / 2, by + TOP_FEET_Y);
     let id = (1u64 << 32) | u64::from(p.id.0);
     let seated = p
