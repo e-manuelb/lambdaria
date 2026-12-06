@@ -2,7 +2,7 @@
 //! (`scene.rs`) handed to the browser once, as offscreen canvases.
 //!
 //! - **The floor** of a scene is one canvas, made when the scene starts
-//!   (`Freshness`, shared with the isometric cache).
+//!   (`Freshness`, from `render/cache.rs`).
 //! - **Each standing look** is one canvas per frame of its animation,
 //!   shared by every object with that look (the plaza's 132 trees share
 //!   two looks, in three sway frames each).
@@ -27,10 +27,10 @@ use super::minimap::TopMinimap;
 use super::scene::{self, Anim, Stage};
 use super::sprite::{self, SpriteKey};
 use crate::render::cache::{Capped, Freshness, SPRITE_CAP, offscreen};
-use crate::render::iso::Rect;
 use crate::render::life::top::{Fade, TopLife};
 use crate::render::order::DepthKey;
 use crate::render::palette::CHARACTERS;
+use crate::render::rect::Rect;
 use lambdaria_shared::map::Map;
 
 /// A pixel buffer as a canvas of the same size.

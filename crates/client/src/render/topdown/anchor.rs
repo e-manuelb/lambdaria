@@ -71,8 +71,8 @@ pub fn head_size(zoom: i32, dpr: f64) -> (i32, i32) {
 mod tests {
     use super::*;
     use crate::render::bubble_layout::{self, Ask, Scene};
-    use crate::render::iso::Rect;
     use crate::render::names::{self, NameTag, PILL_H, Pill};
+    use crate::render::rect::Rect;
     use crate::render::topdown::TILE;
     use crate::render::topdown::sprite::{Heading, top_left};
 

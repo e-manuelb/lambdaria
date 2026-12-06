@@ -2,15 +2,14 @@
 //! and the whole-number zoom. Pure arithmetic, no browser APIs, so it is
 //! tested on the host.
 //!
-//! Three kinds of coordinates meet here, as in `iso.rs`:
+//! Three kinds of coordinates meet here:
 //! - **tiles**, `(x, y)` on the map;
 //! - **world pixels**: tile `(x, y)` is the 32 × 32 square whose top-left
 //!   corner is at `(32·x, 32·y)`;
 //! - **screen pixels**, the device pixels of the canvas:
 //!   `screen = (world − camera) · zoom`.
 //!
-//! Until Task 9 this view is chosen with `?view=topdown`; the isometric
-//! view stays the default.
+//! It is the only view since M1.6 Task 9: no URL flag picks it.
 //!
 //! The drawing of the view lives in the submodules:
 //! - `art`: the pixel buffer everything is painted into, and the shared
@@ -56,29 +55,6 @@ pub const TILES_ACROSS_WIDE: i32 = 17;
 /// About how many tiles fit across the screen on a phone (spec 11).
 pub const TILES_ACROSS_PHONE: i32 = 11;
 
-/// Which renderer draws the world.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum View {
-    /// The isometric view of M1.5 (ADR 018), the default until Task 9.
-    #[default]
-    Iso,
-    /// The top-down view of spec 11 and ADR 024, behind `?view=topdown`.
-    TopDown,
-}
-
-impl View {
-    /// Reads `?view=topdown` from a URL query. Anything else, or no flag,
-    /// is the isometric view. Unlike `?debug`, it works in release builds,
-    /// so the new view can be tried on staging.
-    pub fn from_query(query: &str) -> View {
-        let topdown = query
-            .trim_start_matches('?')
-            .split('&')
-            .any(|pair| pair == "view=topdown");
-        if topdown { View::TopDown } else { View::Iso }
-    }
-}
-
 /// Whether `?footprints` asks for the footprint overlay (Review Focus 2):
 /// each object's footprint outlined and the top of its rise marked. Only
 /// debug builds honour it, like `?hour=` and `?map=`.
@@ -102,7 +78,9 @@ pub fn world_to_tile((x, y): (i32, i32)) -> (i32, i32) {
 }
 
 /// `screen = (world − camera) · zoom`, with `camera` the world pixel at the
-/// screen's top-left corner.
+/// screen's top-left corner. The game lets the canvas transform do it;
+/// the tests check the inverse against it.
+#[cfg(test)]
 pub fn world_to_screen((x, y): (i32, i32), camera: (i32, i32), zoom: i32) -> (i32, i32) {
     ((x - camera.0) * zoom, (y - camera.1) * zoom)
 }
@@ -219,15 +197,5 @@ mod tests {
         assert_eq!(pick_zoom(-5.0, 1.0), 1);
         assert_eq!(pick_zoom(1000.0, f64::NAN), 1);
         assert_eq!(pick_zoom(f64::INFINITY, 1.0), 1);
-    }
-
-    #[test]
-    fn view_flag_from_query() {
-        assert_eq!(View::from_query(""), View::Iso);
-        assert_eq!(View::from_query("?debug"), View::Iso);
-        assert_eq!(View::from_query("?view=topdown"), View::TopDown);
-        assert_eq!(View::from_query("?hour=22&view=topdown"), View::TopDown);
-        assert_eq!(View::from_query("?view=iso"), View::Iso);
-        assert_eq!(View::from_query("?view=topdownx"), View::Iso);
     }
 }

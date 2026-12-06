@@ -4,11 +4,36 @@
 //!
 //! Seen from above, one sort key is enough: every drawable gets a
 //! `DepthKey` (a screen height, then x, then a stable id) and the list is
-//! sorted by it. No topological sort, unlike the isometric `depth.rs`.
+//! sorted by it. No topological sort.
 
-use super::depth::Footprint;
-use super::iso::Rect;
+use super::rect::Rect;
 use super::topdown::TILE;
+
+/// The tiles an object stands on, in grid units: `x0..x1` by `y0..y1`
+/// (the ends are not included). A 1 × 1 object on tile (2, 3) is
+/// `2..3` by `3..4`.
+// Book ch. 5 (structs): four named fields read better than a tuple of four
+// numbers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Footprint {
+    pub x0: i32,
+    pub y0: i32,
+    pub x1: i32,
+    pub y1: i32,
+}
+
+impl Footprint {
+    /// One tile, for the tests.
+    #[cfg(test)]
+    pub fn tile(x: i32, y: i32) -> Footprint {
+        Footprint {
+            x0: x,
+            y0: y,
+            x1: x + 1,
+            y1: y + 1,
+        }
+    }
+}
 
 /// How far a seated character's key sits from its seat's bottom edge, in
 /// world pixels. One pixel is the smallest step that puts the sitter on

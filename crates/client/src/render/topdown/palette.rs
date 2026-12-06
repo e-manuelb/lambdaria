@@ -119,8 +119,8 @@ pub fn roof(kind: ObjectKind, variant: Option<&str>) -> Option<Rgba> {
 }
 
 /// An object's flat colour on the top-down minimap: the roof for a
-/// building, the isometric minimap's colour for the rest, and `None` for
-/// what lies flat on a wall or the floor.
+/// building, the shared minimap colour (`palette::minimap_object`) for the
+/// rest, and `None` for what lies flat on a wall or the floor.
 pub fn minimap_color(kind: ObjectKind, variant: Option<&str>) -> Option<Rgba> {
     roof(kind, variant).or_else(|| minimap_object(kind))
 }

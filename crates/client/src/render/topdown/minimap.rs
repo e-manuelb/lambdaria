@@ -1,17 +1,37 @@
 //! The minimap of the top-down view: the map seen from above, as the game
 //! is, in flat colours, one square per tile, with your coral dot, the
-//! others' white dots and the doors that lead somewhere in gold. It fills
-//! the same corner panel as the isometric minimap (`render/minimap.rs`),
-//! the biggest whole number of pixels per tile that fits, centred.
+//! others' white dots and the doors that lead somewhere in gold (spec 11;
+//! HUD sheet of M1.5 Task 3, choice 2). It fills the corner panel with the
+//! biggest whole number of pixels per tile that fits, centred.
 //!
-//! Pure: `scene.rs` paints it on the HUD's canvas.
+//! Pure: `app.rs` holds the button around it and `scene.rs` paints it on
+//! the HUD's canvas.
 
 use lambdaria_shared::map::{Map, Tile, TilePos};
 
 use super::palette::minimap_color;
-use crate::render::minimap::{NARROW, WIDE};
 use crate::render::paint::Paint;
 use crate::render::palette::Palette;
+
+/// The panel's canvas on a wide screen and on a phone, in CSS pixels.
+pub const WIDE: (i32, i32) = (160, 80);
+pub const NARROW: (i32, i32) = (120, 60);
+/// From this window width on (CSS pixels), the wide minimap is used.
+pub const WIDE_FROM: i32 = 700;
+/// The panel around the canvas, as `index.html` styles it: 12 px from the
+/// window's corner, 6 px of padding, a 2 px border and the title line under
+/// the map (16 + 3 + 4). Only the tests measure it.
+#[cfg(test)]
+const MARGIN: i32 = 12;
+#[cfg(test)]
+const PAD_X: i32 = 6 + 2;
+#[cfg(test)]
+const TITLE_H: i32 = 6 + 3 + 16 + 4 + 2 * 2;
+
+/// Whether a window `css_w` CSS pixels wide gets the wide minimap.
+pub fn is_wide(css_w: i32) -> bool {
+    css_w >= WIDE_FROM
+}
 
 /// Where each tile lands on the minimap.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -40,6 +60,12 @@ impl TopMinimap {
             ox: (w - mw * k) / 2,
             oy: (h - mh * k) / 2,
         }
+    }
+
+    /// The panel's whole size on screen, border and title included.
+    #[cfg(test)]
+    fn panel(&self) -> (i32, i32) {
+        (self.w + 2 * PAD_X, self.h + TITLE_H)
     }
 
     /// The pixel in the middle of a point of the map (a player between
@@ -134,7 +160,6 @@ impl TopMinimap {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::render::minimap::{MARGIN, Minimap, is_wide};
     use crate::render::paint::Recorder;
     use lambdaria_shared::map::{STUDY_ROOM, maps, plaza};
 
@@ -146,8 +171,8 @@ mod tests {
             let (mw, mh) = (i32::from(map.width()), i32::from(map.height()));
             for wide in [true, false] {
                 let mini = TopMinimap::new((map.width(), map.height()), wide);
-                // The same panel as the isometric minimap, so it stays in
-                // its corner on every screen.
+                // The panel's canvas size, so it stays in its corner on
+                // every screen.
                 assert_eq!((mini.w, mini.h), if wide { WIDE } else { NARROW });
                 // Square tiles, the biggest whole size that fits, centred.
                 assert!(mini.k >= 1 && mw * mini.k <= mini.w && mh * mini.k <= mini.h);
@@ -173,12 +198,11 @@ mod tests {
             }
         }
         // On the narrowest phone and the narrowest wide window the panel
-        // takes at most half the width, as the isometric one.
-        for css_w in [360, 390, 699, 700, 1000] {
-            let iso = Minimap::new((40, 40), false, is_wide(css_w));
-            let top = TopMinimap::new((40, 40), is_wide(css_w));
-            assert_eq!((top.w, top.h), (iso.w, iso.h));
-            assert!(MARGIN + iso.panel().0 <= css_w / 2);
+        // takes at most half the width, and stays short.
+        for css_w in [360, 390, WIDE_FROM - 1, WIDE_FROM, 1000] {
+            let (pw, ph) = TopMinimap::new((40, 40), is_wide(css_w)).panel();
+            assert!(MARGIN + pw <= css_w / 2, "{css_w}: {pw}");
+            assert!(MARGIN + ph <= 200, "{css_w}: {ph}");
         }
     }
 

@@ -1,22 +1,19 @@
-//! The game canvas: the scene's floor and objects from the cache, the
-//! players on them and their names, at 1:1 (one world pixel is one CSS
-//! pixel, `dpr` device pixels), with the camera on your own player.
+//! The game canvas: the world seen from above (spec 11, ADR 024), with
+//! the camera on your own player at a whole-number zoom
+//! (`topdown::pick_zoom`).
 //!
-//! The view is isometric (spec 11, ADR 018): `render/iso.rs` places each
-//! tile's 64 × 32 diamond, `render/depth.rs` orders what stands on the map
-//! and `render/camera.rs` picks the part on screen. The floor and every
-//! static object are drawn once into offscreen canvases (`render/cache.rs`):
-//! a frame blits the floor, then the objects and players in view in depth
-//! order, redrawing only the animated objects. The characters
-//! (`render/sprite.rs`) stand with their feet on the middle of their tile,
-//! or sit on their seat; their names go on a layer above everything
-//! (`render/names.rs`), and what they say goes in speech bubbles over the
-//! names (`render/bubble_layout.rs`, drawn by `render/bubbles.rs`). The layer of life (`render/life.rs`) lives in the
-//! same world pixels: the moving water and the fish under the objects, the
-//! leaves, butterflies and birds over them, the trees' canopies swaying,
-//! and the night (`render/life/night.rs`) laid over everything with the
-//! halos of the lamps and windows. The click markers and the cloud shadows
-//! are drawn on a top-down grid laid flat on the ground by a transform.
+//! The floor and every standing object are drawn once into offscreen
+//! canvases (`render/topdown/cache.rs`): a frame blits the floor, then the
+//! objects and players in view in depth order (`render/order.rs`, lower on
+//! the screen is in front). The characters are the square-headed sprites
+//! of `render/topdown/sprite.rs`, each picture cached once; their names go
+//! on a layer above everything (`render/names.rs`), and what they say goes
+//! in speech bubbles over the names (`render/bubble_layout.rs`, drawn by
+//! `render/bubbles.rs`). The layer of life (`render/life/top.rs`): the
+//! water's glints on the floor, the swaying trees and the fountain among
+//! the objects, the smoke, butterflies and fireflies over them; by night
+//! the night art laid over the day art with the night's opacity. The click
+//! markers lie on the ground, the "can't go there" cross over everything.
 //!
 //! The layer of life always moves, so a `requestAnimationFrame` loop runs
 //! as long as the tab is visible, and stops while it is hidden. Only what
@@ -58,34 +55,25 @@ use crate::input::{
 use crate::net::Link;
 use crate::render::bubble_layout::{self, Ask, HUD_MARGIN, MAX_W, MAX_W_PHONE, NARROW_W, Speaker};
 use crate::render::bubbles::{self, BUBBLE_FONT, Bubbles, Content};
-use crate::render::cache::{
-    FramePaint, Freshness, LifeSprites, Placed, SceneArt, SpriteCache, context, offscreen,
-};
-use crate::render::camera::{Camera, TopDownCamera, pick_scale};
+use crate::render::cache::{FramePaint, context, offscreen};
+use crate::render::camera::{Camera, pick_scale};
 use crate::render::color::Rgba;
-use crate::render::depth::{self, Drawable, Footprint};
-use crate::render::iso::{self, Origin, Rect};
-use crate::render::life::night::{self, Lights, SHADE};
+use crate::render::life::night;
 use crate::render::life::top::{self, Fade};
-use crate::render::life::{self, Life};
 use crate::render::marker;
-use crate::render::minimap::{self, Minimap};
-use crate::render::names::{self, HEAD_H, HEAD_W, NameTag, PILL_H, PILL_RADIUS, Pill, pill_alpha};
-use crate::render::order::{self, Backrest, DepthKey};
+use crate::render::names::{self, NameTag, PILL_H, PILL_RADIUS, Pill, pill_alpha};
+use crate::render::order::{self, Backrest, DepthKey, Footprint};
 use crate::render::paint::Paint;
 use crate::render::palette::Palette;
-use crate::render::props;
-use crate::render::solid::Pen;
-use crate::render::sprite::{self, Arm, Facing, Pose, SpriteKey};
-use crate::render::tiles::TILE_PX;
+use crate::render::rect::Rect;
 use crate::render::topdown::anchor;
 use crate::render::topdown::cache::{MiniArt, TopDownState};
-use crate::render::topdown::minimap::TopMinimap;
+use crate::render::topdown::minimap::{self, TopMinimap};
 use crate::render::topdown::palette::VOID;
 use crate::render::topdown::sprite::{
-    self as top_sprite, Heading, Pose as TopPose, SpriteKey as TopKey,
+    self as top_sprite, Act, Heading, Pose as TopPose, SpriteKey as TopKey,
 };
-use crate::render::topdown::{self, TILE, View, floors};
+use crate::render::topdown::{self, TILE, floors};
 use crate::ui::{Anchor, Picked};
 use crate::world::{Drawn, World};
 
@@ -100,26 +88,14 @@ const MASTER_GOLD: &str = "#f2c14a";
 const MASTER_TEXT: &str = "#ffe08a";
 const BANG_INK: &str = "#1d1a24";
 
-/// How the name layer measures heads and bodies, per view.
-// Book ch. 5 (structs): a few settings passed as one value; `ISO` is a
-// constant of the struct's type.
+/// How the name layer measures heads and bodies at the current zoom.
+// Book ch. 5 (structs): two settings passed as one value.
 #[derive(Debug, Clone, Copy)]
 struct NameStyle {
     /// A head's box on screen (CSS pixels), which no pill or bubble covers.
     head: (i32, i32),
     /// Half a body's width on screen, for taps.
     body_half: i32,
-    /// Whether masters get the gold tag and the "!".
-    masters: bool,
-}
-
-impl NameStyle {
-    /// The isometric view, as in M1.5 and M2.
-    const ISO: NameStyle = NameStyle {
-        head: (HEAD_W, HEAD_H),
-        body_half: 14,
-        masters: false,
-    };
 }
 
 /// A master's yellow "!" in its dark outline, its top at `top`, centred on
@@ -137,17 +113,6 @@ fn draw_bang(ctx: &CanvasRenderingContext2d, cx: i32, top: i32, now: f64) {
     rect(cx - 1, y + h - 3, 3, 2, BANG_INK);
 }
 
-/// Where tile (0, 0)'s top corner is in the world. Any point works; the
-/// camera follows the player and clamps to the map wherever it is.
-const ORIGIN: Origin = Origin { x: 0, y: 0 };
-/// A character's ground point, where its feet stand, is the middle of its
-/// tile's diamond: this many pixels below the diamond's top corner, as in
-/// the reference (`iso-village.html` draws the feet at the tile's centre).
-const GROUND_BELOW_CORNER: i32 = iso::TILE_H / 2;
-/// A seated character is drawn after the seat it sits on when it faces the
-/// viewer, and before it when it faces away, so the backrest is in front.
-/// They share a footprint, so only the tie key orders them.
-const SEATED_TIE: i32 = 64;
 /// The door veil and its panel (HUD sheet, M1.5 Task 3): the veil's dark,
 /// the panel's fill and border, its two lines of text and the dot that
 /// marks the wait.
@@ -187,123 +152,6 @@ impl Texts {
     }
 }
 
-/// A player's ground point in the world: the middle of the diamond under
-/// `pos`, in whole world pixels. Whole pixels keep the sprite sharp while
-/// it walks, and match the camera, which rounds the same focus (see
-/// `Scene::draw`).
-fn ground_point(pos: (f64, f64)) -> (i32, i32) {
-    let (x, y) = iso::point_to_screen(ORIGIN, pos);
-    (x.round() as i32, y.round() as i32 + GROUND_BELOW_CORNER)
-}
-
-/// The world row of a player's sprite top, before the bob: the feet on the
-/// ground point, or the hips on the seat.
-fn sprite_top(player: &Drawn, ground_y: i32, map: &Map) -> i32 {
-    match player.seat {
-        Some(seat) if player.pose == Pose::Sit => {
-            ground_y - props::seat_height(map, seat.at) - sprite::HIP_Y
-        }
-        _ => ground_y - sprite::FOOT_Y,
-    }
-}
-
-/// A player as the depth sort sees it: its footprint and where its sprite
-/// goes in the world.
-// Book ch. 10 (lifetimes in structs): a small struct that borrows a `Drawn`
-// (the `'a` lifetime) and adds the world position its sprite is drawn at.
-struct Standing<'a> {
-    player: &'a Drawn,
-    /// The ground point under the player, in world pixels.
-    ground: (i32, i32),
-    /// The sprite's top-left corner, bob included, in world pixels.
-    at: (i32, i32),
-}
-
-impl<'a> Standing<'a> {
-    fn new(player: &'a Drawn, map: &Map) -> Standing<'a> {
-        let ground = ground_point((player.pos.x, player.pos.y));
-        let top = sprite_top(player, ground.1, map) + player.bob;
-        Standing {
-            player,
-            ground,
-            at: (ground.0 - sprite::SPRITE_W / 2, top),
-        }
-    }
-}
-
-// Book ch. 10 (traits): implementing `Drawable` is all it takes for the
-// depth sort and the culling to handle players.
-impl Drawable for Standing<'_> {
-    fn footprint(&self) -> Footprint {
-        // A walking player covers both tiles it is between.
-        Footprint::at(self.player.pos.x, self.player.pos.y)
-    }
-
-    fn tie_key(&self) -> i32 {
-        // The ground point's height on screen: the lower one is in front.
-        let seated = match self.player.seat {
-            Some(_) if self.player.facing.front() => SEATED_TIE,
-            Some(_) => -SEATED_TIE,
-            None => 0,
-        };
-        self.ground.1 + seated
-    }
-
-    fn bounds(&self) -> Rect {
-        // The whole sprite, raised arms and hops included (they are inside
-        // its picture and in `at`), and the shadow under the feet. The name
-        // is laid out on its own layer (`draw_names`), not culled here.
-        let shadow_bottom = self.ground.1 + 3;
-        let bottom = (self.at.1 + sprite::SPRITE_H).max(shadow_bottom);
-        Rect {
-            x: self.at.0,
-            y: self.at.1,
-            w: sprite::SPRITE_W,
-            h: bottom - self.at.1,
-        }
-    }
-}
-
-/// One thing the depth sort orders: an object or a player.
-// Book ch. 6 (enums with data): each variant carries what it needs, and
-// `match` picks the right drawing for each.
-enum Item<'a> {
-    Thing(&'a Placed),
-    Player(Standing<'a>),
-}
-
-// Book ch. 10 (traits): `Item` answers the depth sort's questions by
-// asking whichever drawable it holds.
-impl Drawable for Item<'_> {
-    fn footprint(&self) -> Footprint {
-        match self {
-            Item::Thing(p) => p.footprint(),
-            Item::Player(s) => s.footprint(),
-        }
-    }
-
-    fn tie_key(&self) -> i32 {
-        match self {
-            Item::Thing(p) => p.tie_key(),
-            Item::Player(s) => s.tie_key(),
-        }
-    }
-
-    fn bounds(&self) -> Rect {
-        match self {
-            Item::Thing(p) => p.bounds(),
-            Item::Player(s) => s.bounds(),
-        }
-    }
-}
-
-/// The minimap's still picture for one map and size, drawn once.
-struct MiniBase {
-    key: (&'static str, bool),
-    layout: Minimap,
-    canvas: HtmlCanvasElement,
-}
-
 /// The scene on the canvas: the map you are on, drawn from the cache.
 pub struct Scene {
     canvas: HtmlCanvasElement,
@@ -327,17 +175,9 @@ pub struct Scene {
     // Book ch. 15 (`RefCell`): the scene is shared through an `Rc`, which
     // only hands out `&Scene`. `RefCell` still lets the world and the cache
     // change, with the borrow rules checked at run time.
-    /// The floor and the objects, drawn once per scene and night.
-    art: RefCell<Option<SceneArt>>,
-    fresh: RefCell<Freshness>,
-    mini: RefCell<Option<MiniBase>>,
     world: RefCell<World>,
-    /// A small canvas for laying objects back over a window halo, made
-    /// the first night it is needed.
-    scratch: RefCell<Option<(HtmlCanvasElement, CanvasRenderingContext2d)>>,
     /// The players drawn this frame, refilled in place every frame.
     drawn: RefCell<Vec<Drawn>>,
-    sprites: RefCell<SpriteCache>,
     /// The speech bubbles of the lines being said, each drawn once.
     bubbles: RefCell<Bubbles>,
     /// The last bubble check logged (`bubbles-check`), in debug builds.
@@ -347,11 +187,8 @@ pub struct Scene {
     /// for only one.
     frame_pending: Cell<bool>,
     /// The camera of the last frame drawn: a click means the tile shown
-    /// under it.
+    /// under it, by its inverse projection.
     camera: Cell<Option<Camera>>,
-    /// The same for the top-down view (`?view=topdown`): its inverse
-    /// projection reads a click. At most one of the two is set.
-    top_camera: Cell<Option<TopDownCamera>>,
     /// CSS pixels at the bottom covered by the phone's chat sheet: the
     /// camera keeps the player in the middle of the part above it.
     bottom_inset: Cell<f64>,
@@ -382,23 +219,18 @@ pub struct Scene {
     /// Until when the "the door didn't open" notice shows.
     toast_until: Cell<f64>,
     gestures: Cell<GestureGate>,
-    /// The ambient particles and where they come from.
-    life: RefCell<Life>,
-    /// The glows and cloud shadow, drawn once.
-    life_sprites: LifeSprites,
     /// The local hour and when it was read (`performance.now()`), so the
     /// clock is read about once a second, not every frame.
     clock: Cell<Option<(f64, f64)>>,
     /// The hour forced by `?hour=H`, in debug builds only.
     forced_hour: Option<f64>,
-    /// The renderer chosen by `?view=topdown` (M1.6), in every build.
-    view: View,
-    /// The top-down view's cached art, minimap and scratch canvas.
+    /// The cached art, character pictures, layer of life, minimap and
+    /// scratch canvas.
     topdown: RefCell<TopDownState>,
-    /// The top-down view's drawn list (objects and players in view, back
-    /// to front), refilled in place every frame.
+    /// The drawn list (objects and players in view, back to front),
+    /// refilled in place every frame.
     top_drawn: RefCell<Vec<order::Drawn<TopItem>>>,
-    /// `?footprints`, in debug builds: the top-down footprint overlay.
+    /// `?footprints`, in debug builds: the footprint overlay.
     footprints: bool,
     /// The `?sheet` and `?demo` views, in debug builds only.
     // `#[cfg(debug_assertions)]` is conditional compilation (not in the
@@ -439,7 +271,7 @@ fn reduced_motion() -> bool {
         .is_some_and(|m| m.matches())
 }
 
-/// A different sky on every load; the tests seed `Life` themselves.
+/// Different butterflies on every load; the tests seed `Life` themselves.
 fn life_seed() -> u64 {
     (web_sys::js_sys::Math::random() * 9_007_199_254_740_992.0) as u64
 }
@@ -484,7 +316,6 @@ impl Scene {
             on_pick,
         } = hud;
         let palette = Palette::plaza();
-        let life_sprites = LifeSprites::new(&palette)?;
         let query = web_sys::window()
             .and_then(|w| w.location().search().ok())
             .unwrap_or_default();
@@ -494,7 +325,6 @@ impl Scene {
         if let Some(room) = RoomKind::of_map(id) {
             set_room.set(room);
         }
-        let view = View::from_query(&query);
         Some(Scene {
             canvas,
             minimap,
@@ -505,33 +335,24 @@ impl Scene {
             map: Cell::new(map),
             map_id: Cell::new(id),
             forced_map,
-            life: RefCell::new(Life::new(map, ORIGIN, life_seed())),
-            life_sprites,
             clock: Cell::new(None),
             forced_hour: night::hour_override(&query),
-            view,
             topdown: RefCell::new(TopDownState::default()),
             top_drawn: RefCell::new(Vec::new()),
             footprints: topdown::footprints_flag(&query),
             #[cfg(debug_assertions)]
             debug: RefCell::new(crate::debug::Debug::from_query(&query)),
-            sprites: RefCell::new(SpriteCache::new(palette.character)),
             bubbles: RefCell::new(Bubbles::default()),
             #[cfg(debug_assertions)]
             bubble_check: Cell::new(None),
             palette,
-            art: RefCell::new(None),
-            fresh: RefCell::new(Freshness::default()),
-            mini: RefCell::new(None),
             world: RefCell::new(World::new()),
             drawn: RefCell::new(Vec::new()),
-            scratch: RefCell::new(None),
             frame_pending: Cell::new(false),
             camera: Cell::new(None),
-            top_camera: Cell::new(None),
             bottom_inset: Cell::new(0.0),
             link: RefCell::new(None),
-            keys: RefCell::new(Keys::for_view(view)),
+            keys: RefCell::new(Keys::default()),
             taps: RefCell::new(Taps::default()),
             hits: RefCell::new(Vec::new()),
             on_pick,
@@ -548,8 +369,8 @@ impl Scene {
     }
 
     /// Moves the scene to map `id`: the next frame draws its floor and
-    /// objects, the layer of life starts again there, and the minimap's
-    /// title follows.
+    /// objects and starts its layer of life, and the minimap's title
+    /// follows.
     fn enter(&self, id: &'static str) {
         let id = self.forced_map.unwrap_or(id);
         if id == self.map_id.get() {
@@ -560,7 +381,6 @@ impl Scene {
         };
         self.map.set(map);
         self.map_id.set(id);
-        *self.life.borrow_mut() = Life::new(map, ORIGIN, life_seed());
         if let Some(room) = RoomKind::of_map(id) {
             self.set_room.set(room);
         }
@@ -599,12 +419,8 @@ impl Scene {
 
     /// A click or tap at `(x, y)` CSS pixels from the canvas corner.
     fn on_point(self: &Rc<Self>, x: f64, y: f64) {
-        // Book ch. 6 (enums/match): whichever view drew the last frame
-        // reads the click with its own projection.
-        let cam = match (self.camera.get(), self.top_camera.get()) {
-            (Some(iso), _) => PointCamera::Iso(iso),
-            (None, Some(top)) => PointCamera::Top(top),
-            (None, None) => return,
+        let Some(cam) = self.camera.get() else {
+            return;
         };
         // The canvas buffer is in device pixels and the event in CSS
         // pixels; their ratio is the device pixel ratio as the last frame
@@ -649,9 +465,8 @@ impl Scene {
                 _ => return,
             }
         };
-        // The tile the projection puts under the pointer (spec 12.4 and,
-        // top-down, spec 11), even where a building's wall, a roof or a
-        // canopy is drawn over it.
+        // The tile the projection puts under the pointer (spec 11), even
+        // where a roof or a canopy is drawn over it.
         let to = cam.screen_to_tile(sx, sy);
         // Book ch. 6 (match): each kind of tap is one arm; `Sit` binds its
         // path and seat in the pattern.
@@ -727,8 +542,8 @@ impl Scene {
     }
 
     /// Draws `look` standing, facing the viewer, into `canvas` at 1:1 (one
-    /// character pixel per CSS pixel, as on the map), its feet near the
-    /// bottom of a `w` × `h` CSS pixel frame: the player card's portrait.
+    /// character pixel per CSS pixel), its feet near the bottom of a
+    /// `w` × `h` CSS pixel frame: the player card's portrait.
     pub fn draw_portrait(&self, canvas: &HtmlCanvasElement, look: &Look, (w, h): (u32, u32)) {
         let dpr = web_sys::window().map_or(1.0, |w| w.device_pixel_ratio());
         let scale = pick_scale(dpr).unsigned_abs();
@@ -740,19 +555,12 @@ impl Scene {
         ctx.set_image_smoothing_enabled(false);
         let s = f64::from(scale);
         let _ = ctx.set_transform(s, 0.0, 0.0, s, 0.0, 0.0);
-        let mut sprites = self.sprites.borrow_mut();
-        let key = SpriteKey::new(
-            look,
-            Facing::FrontRight,
-            Pose::Stand,
-            Arm::Down,
-            false,
-            sprites.palette(),
-        );
-        if let Some(sprite) = sprites.get(key) {
+        let key = TopKey::new(look, Act::default(), &self.palette.character);
+        let mut td = self.topdown.borrow_mut();
+        if let Some(sprite) = td.sprites.get(key) {
             // Centred, with the feet 2 pixels above the frame's bottom.
-            let x = (f64::from(w) - f64::from(sprite::SPRITE_W)) / 2.0;
-            let y = f64::from(h) - 2.0 - f64::from(sprite::FOOT_Y);
+            let x = (f64::from(w) - f64::from(top_sprite::SPRITE_W)) / 2.0;
+            let y = f64::from(h) - 2.0 - f64::from(top_sprite::FOOT_ROW);
             let _ = ctx.draw_image_with_html_canvas_element(sprite, x.round(), y);
         }
     }
@@ -920,9 +728,8 @@ impl Scene {
         let Some((heading, at)) = self.keys.borrow_mut().due(now, free) else {
             return;
         };
-        // Book ch. 6 (enums/match): `plan_key_step` matches on the view, and
-        // here each kind of step is one arm.
-        match input::plan_key_step(self.view, self.map.get(), from, heading) {
+        // Book ch. 6 (enums/match): each kind of step is one arm.
+        match input::plan_step_sliding(self.map.get(), from, heading) {
             KeyStep::Send(to) => {
                 let seq = self.seq.borrow_mut().next();
                 if self.send(&ClientMsg::Step { to, seq }) {
@@ -930,12 +737,12 @@ impl Scene {
                 }
             }
             KeyStep::Face(heading) => {
-                // Seated in the top-down view, a key that cannot move you
-                // leaves you sitting as you are: the server only stands
-                // you up for a step it accepts, and spec 11 draws the
-                // seated poses front and back only.
+                // Seated, a key that cannot move you leaves you sitting as
+                // you are: the server only stands you up for a step it
+                // accepts, and spec 11 draws the seated poses front and
+                // back only.
                 let seated = self.world.borrow().your_seat().is_some();
-                if !(seated && self.view == View::TopDown) {
+                if !seated {
                     self.world.borrow_mut().face(heading.step(), now);
                 }
                 self.keys.borrow_mut().stall(heading, from);
@@ -1128,123 +935,17 @@ impl Scene {
         #[cfg(debug_assertions)]
         if self.debug.borrow().sheet {
             if let Some(ctx) = context(&self.canvas) {
-                if self.view == View::TopDown {
-                    let sprites = &mut self.topdown.borrow_mut().sprites;
-                    crate::debug::draw_topdown_sheet(&self.canvas, &ctx, sprites);
-                } else {
-                    crate::debug::draw_sheet(&self.canvas, &ctx, &mut self.sprites.borrow_mut());
-                }
+                let sprites = &mut self.topdown.borrow_mut().sprites;
+                crate::debug::draw_sheet(&self.canvas, &ctx, sprites);
             }
             return;
         }
-        if self.view == View::TopDown {
-            self.draw_topdown(now, dpr, (w, h));
-            return;
-        }
-        let map = self.map.get();
-        let world = self.world.borrow();
-        // The camera looks at your feet: the same rounded point `Standing`
-        // draws your sprite from, so you never jitter against the ground. In
-        // a room you are not in (`?map=`), it looks at the room's door.
-        let spawn = spawn_of(map);
-        let fallback = (f64::from(spawn.x), f64::from(spawn.y));
-        let (fx, fy) = world
-            .your_pos(now)
-            .map(|p| (p.x, p.y))
-            .filter(|_| self.forced_map.is_none())
-            .unwrap_or(fallback);
-        let (fx, fy) = ground_point((fx, fy));
-        let focus = (f64::from(fx), f64::from(fy));
-        let scale = pick_scale(dpr);
-        let screen = (w as i32, h as i32);
-        let map_size = (map.width(), map.height());
-        // The player stays in the middle of the part the chat sheet leaves
-        // free, and the scene still draws under the sheet.
-        let inset = (self.bottom_inset.get() * dpr).round() as i32;
-        let free = (screen.0, (screen.1 - inset).max(screen.1 / 4));
-        let cam = Camera::follow(focus, ORIGIN, map_size, free, scale).reach_down(screen.1);
-        self.camera.set(Some(cam));
-        self.top_camera.set(None);
-
-        let lights = Lights::at(self.hour(now));
-        self.refresh_art(lights.lit);
-        let art = self.art.borrow();
-        let Some(art) = art.as_ref() else {
-            return;
-        };
-
-        let Some(mut ctx) = context(&self.canvas) else {
-            return;
-        };
-        let _ = ctx.set_transform(1.0, 0.0, 0.0, 1.0, 0.0, 0.0);
-        ctx.set_global_alpha(1.0);
-        ctx.set_fill_style_str(self.palette.ink.css_hex().as_str());
-        ctx.fill_rect(0.0, 0.0, w.into(), h.into());
-        // Without smoothing, scaling keeps every art pixel a sharp square.
-        ctx.set_image_smoothing_enabled(false);
-        set_world_transform(&ctx, &cam);
-        let (x, y) = art.floor_at;
-        let _ = ctx.draw_image_with_html_canvas_element(&art.floor, x.into(), y.into());
-
-        let view = cam.view();
-        // Indoors there is no sky: no birds, no cloud shadows, no water.
-        let outdoors = !self.in_room();
-        let mut life = self.life.borrow_mut();
-        if outdoors {
-            life.tick(now, &view);
-            let mut out = FramePaint::new(&ctx);
-            life::draw_water(&mut out, life.anchors(), &view, now, &self.palette);
-            life::draw_low(&mut out, &life, &view, now, &self.palette);
-        }
-        // The target marker lies on the ground: from here, one unit is one
-        // pixel of a top-down grid, laid on the diamonds by the transform.
-        set_ground_transform(&ctx, &cam);
-        self.draw_markers(&mut ctx, &world, now);
-        set_world_transform(&ctx, &cam);
-
-        // The players of this frame, in the buffer kept from the last one.
-        let mut players = self.drawn.borrow_mut();
-        world.drawn_into(now, &mut players);
-        // Book ch. 13 (iterators): `chain` joins the objects and the players
-        // into one list for the depth sort.
-        let items: Vec<Item<'_>> = art
-            .placed
-            .iter()
-            .map(Item::Thing)
-            .chain(players.iter().map(|p| Item::Player(Standing::new(p, map))))
-            .collect();
-        // Only what reaches into the view is sorted and drawn, so the
-        // animated objects (fountain, smoke, swaying trees) off screen cost
-        // nothing.
-        let items = depth::cull(items, &view);
-        let order = depth::sort(&items);
-        self.draw_items(&ctx, art, &items, &order, now);
-        ctx.set_global_alpha(1.0);
-        if outdoors {
-            life::draw_high(&mut FramePaint::new(&ctx), &life, &view, now, &self.palette);
-            set_ground_transform(&ctx, &cam);
-            self.draw_clouds(&ctx, ground_view(&cam), now);
-        }
-        if lights.any() {
-            set_world_transform(&ctx, &cam);
-            self.draw_night(&ctx, art, &cam, lights, (&items, &order), now);
-        }
-        // The "can't go there" cross goes over everything in the world: a
-        // click on the fountain or a house wall must show it, not hide it
-        // behind what was clicked.
-        set_ground_transform(&ctx, &cam);
-        self.draw_refused(&mut ctx, now);
-        self.draw_names(&ctx, (&world, &players), &cam, dpr, now);
-        ctx.set_global_alpha(1.0);
-        if let Some(veil) = self.door.get().and_then(|trip| trip.veil(now)) {
-            self.draw_veil(&ctx, veil, dpr, now);
-        }
-        self.draw_minimap(map, &world, &players, now);
+        self.draw_world(now, dpr, (w, h));
     }
 
-    /// One frame of the top-down view (spec 11, ADR 024), behind
-    /// `?view=topdown`: the cached floor, then the standing objects and the
-    /// players back to front, each object a blit of its cached picture.
+    /// One frame of the world (spec 11, ADR 024): the cached floor, the
+    /// target marker on it, then the standing objects and the players back
+    /// to front, each object a blit of its cached picture.
     /// The characters are the square-headed sprites of spec 11
     /// (`topdown::sprite`), each picture cached once; their names, bubbles
     /// and typing dots go on top (`draw_topdown_names`). The layer of life
@@ -1252,10 +953,8 @@ impl Scene {
     /// and the fountain among the objects, the smoke, butterflies and
     /// fireflies over them; by night the night art laid over the day art
     /// with the night's opacity. The camera is kept for clicks
-    /// (`top_camera`).
-    fn draw_topdown(&self, now: f64, dpr: f64, (w, h): (u32, u32)) {
-        // No iso camera: a click must not be read with the wrong projection.
-        self.camera.set(None);
+    /// (`camera`).
+    fn draw_world(&self, now: f64, dpr: f64, (w, h): (u32, u32)) {
         let map = self.map.get();
         let interior = self.in_room();
         let world = self.world.borrow();
@@ -1275,11 +974,10 @@ impl Scene {
         // frames it, from the same rounded position as your sprite.
         let focus = (f64::from(fx + 16), f64::from(fy + 8));
         let bounds = floors::camera_bounds(map, interior);
-        let mut cam =
-            TopDownCamera::follow_in(focus, bounds, (map.width(), map.height()), free, zoom);
+        let mut cam = Camera::follow_in(focus, bounds, (map.width(), map.height()), free, zoom);
         // Drawn down to the screen's bottom, under the chat sheet too.
         cam.h = (screen.1 + zoom - 1) / zoom;
-        self.top_camera.set(Some(cam));
+        self.camera.set(Some(cam));
 
         let fade = Fade::at(self.hour(now));
         let mut td = self.topdown.borrow_mut();
@@ -1324,7 +1022,7 @@ impl Scene {
         let Some(base) = layers.iter().flatten().map(|(art, _)| *art).next() else {
             return;
         };
-        let Some(ctx) = context(&self.canvas) else {
+        let Some(mut ctx) = context(&self.canvas) else {
             return;
         };
         let _ = ctx.set_transform(1.0, 0.0, 0.0, 1.0, 0.0, 0.0);
@@ -1352,6 +1050,10 @@ impl Scene {
                 fade.night,
             );
         }
+        // The target marker lies on the ground, under the objects and
+        // players.
+        ctx.set_global_alpha(1.0);
+        self.draw_markers(&mut ctx, &world, now);
 
         let mut players = self.drawn.borrow_mut();
         world.drawn_into(now, &mut players);
@@ -1439,22 +1141,30 @@ impl Scene {
             draw_footprints(&ctx, map);
         }
         drop(td);
-        self.draw_topdown_names(&ctx, (&world, &players), &cam, dpr, now);
+        // The "can't go there" cross goes over everything in the world: a
+        // click on the fountain or a roof must show it, not hide it behind
+        // what was clicked.
+        self.draw_refused(&mut ctx, now);
+        self.draw_names(&ctx, (&world, &players), &cam, dpr, now);
         ctx.set_global_alpha(1.0);
         if let Some(veil) = self.door.get().and_then(|trip| trip.veil(now)) {
             self.draw_veil(&ctx, veil, dpr, now);
         }
-        self.draw_topdown_minimap(map, &world, &players, now);
+        self.draw_minimap(map, &world, &players, now);
     }
 
-    /// The names, bubbles, typing dots and masters' "!" of the top-down
-    /// view, anchored to the new sprites (`topdown::anchor`), laid out and
-    /// drawn as in the isometric view.
-    fn draw_topdown_names(
+    /// The names: light text on a dark pill above each player (yours on a
+    /// red one, a master's gold with a "!"), anchored to the sprites
+    /// (`topdown::anchor`) and laid out by `names::layout` so that no pill
+    /// covers another or a head. Drawn in CSS pixels (scaled by the device
+    /// pixel ratio), so the text stays the same size at every zoom, after
+    /// everything else. The speech bubbles and typing dots go over them
+    /// (`draw_bubbles`).
+    fn draw_names(
         &self,
         ctx: &CanvasRenderingContext2d,
         (world, players): (&World, &[Drawn]),
-        cam: &TopDownCamera,
+        cam: &Camera,
         dpr: f64,
         now: f64,
     ) {
@@ -1493,7 +1203,6 @@ impl Scene {
         let style = NameStyle {
             head: anchor::head_size(cam.zoom, dpr),
             body_half: anchor::to_css(anchor::BODY_ART_HALF_W, cam.zoom, dpr),
-            masters: true,
         };
         self.draw_name_layer(ctx, world, &tags, style, dpr, now);
     }
@@ -1510,9 +1219,11 @@ impl Scene {
         false
     }
 
-    /// The top-down minimap: its still picture, drawn once per map and
-    /// panel size, and the players' dots.
-    fn draw_topdown_minimap(&self, map: &Map, world: &World, players: &[Drawn], now: f64) {
+    /// Paints the minimap: its still picture, drawn once per map and panel
+    /// size, and the players' dots. Nothing while it is collapsed.
+    fn draw_minimap(&self, map: &Map, world: &World, players: &[Drawn], now: f64) {
+        // A collapsed minimap hides its canvas (`display: none`), which then
+        // has no width.
         if self.minimap.client_width() == 0 {
             return;
         }
@@ -1617,297 +1328,12 @@ impl Scene {
         }
     }
 
-    /// Draws the floor and the object pictures again if the scene or the
-    /// night changed since they were drawn; otherwise does nothing.
-    fn refresh_art(&self, lit: bool) {
-        let id = self.map_id.get();
-        if !self.fresh.borrow().stale(id, lit) {
-            return;
-        }
-        let art = SceneArt::draw(self.map.get(), self.in_room(), ORIGIN, lit, &self.palette);
-        let pictures = art.as_ref().map_or(0, SceneArt::pictures);
-        let mut fresh = self.fresh.borrow_mut();
-        fresh.drawn(id, lit, pictures);
-        // How the cache is checked: in a debug build, the console shows one
-        // line per rebuild, so a session by day shows exactly one.
-        if cfg!(debug_assertions) {
-            let objects = self.map.get().objects().len();
-            let line = format!(
-                "scene cache: drew the floor of {id} ({}) and {pictures} pictures for {objects} objects; floors drawn so far: {}, pictures: {}",
-                if lit { "night" } else { "day" },
-                fresh.floors,
-                fresh.pictures,
-            );
-            web_sys::console::log_1(&line.into());
-        }
-        *self.art.borrow_mut() = art;
-    }
-
-    /// The objects and players in view, back to front: a cached picture
-    /// per static object, the animated ones drawn now, one sprite per
-    /// player.
-    fn draw_items(
-        &self,
-        ctx: &CanvasRenderingContext2d,
-        art: &SceneArt,
-        items: &[Item<'_>],
-        order: &[usize],
-        now: f64,
-    ) {
-        let mut sprites = self.sprites.borrow_mut();
-        let pal = *sprites.palette();
-        let objects = self.map.get().objects();
-        let t = now / 1000.0;
-        for &i in order {
-            match items.get(i) {
-                Some(Item::Thing(p)) => {
-                    ctx.set_global_alpha(1.0);
-                    if let Some((picture, (x, y))) = art.picture(p) {
-                        match p.sway {
-                            Some(cut) => {
-                                draw_swaying(ctx, picture, (x, y), cut, life::sway(now, p.at));
-                            }
-                            None => {
-                                let _ = ctx.draw_image_with_html_canvas_element(
-                                    picture,
-                                    x.into(),
-                                    y.into(),
-                                );
-                            }
-                        }
-                    }
-                    let Some(o) = objects.get(p.object) else {
-                        continue;
-                    };
-                    let mut out = FramePaint::new(ctx);
-                    let mut pen = Pen::new(&mut out, p.at);
-                    if p.picture.is_none() {
-                        props::draw_standing(&mut pen, o, 0, false, t, &self.palette);
-                    }
-                    if p.effects {
-                        props::draw_effects(&mut pen, o, t, &self.palette);
-                    }
-                }
-                Some(Item::Player(st)) => {
-                    let p = st.player;
-                    ctx.set_global_alpha(p.alpha);
-                    if p.pose != Pose::Sit {
-                        sprite::draw_shadow(&mut FramePaint::new(ctx), st.ground, &pal);
-                    }
-                    let key = SpriteKey::new(&p.look, p.facing, p.pose, p.arm, p.blink, &pal);
-                    let Some(picture) = sprites.get(key) else {
-                        continue;
-                    };
-                    let (x, y) = st.at;
-                    let _ = ctx.draw_image_with_html_canvas_element(picture, x.into(), y.into());
-                }
-                None => {}
-            }
-        }
-    }
-
-    /// The cloud shadows drifting over the part of the map on screen.
-    fn draw_clouds(&self, ctx: &CanvasRenderingContext2d, view: Rect, now: f64) {
-        let map_px = life::cloud_map(self.map.get());
-        let (cw, ch) = (f64::from(life::CLOUD_SIZE.0), f64::from(life::CLOUD_SIZE.1));
-        for (x, y) in life::clouds(now, map_px) {
-            let seen = x < f64::from(view.x + view.w)
-                && x + cw > f64::from(view.x)
-                && y < f64::from(view.y + view.h)
-                && y + ch > f64::from(view.y);
-            if seen {
-                let (x, y) = (x.round(), y.round());
-                let _ = ctx.draw_image_with_html_canvas_element(&self.life_sprites.cloud, x, y);
-            }
-        }
-    }
-
-    /// The halos of the lit windows of the buildings in view, after the
-    /// night shade. Each halo is added (`lighter`), then the objects drawn
-    /// after its building that reach into it are laid over it again.
-    fn draw_window_halos(
-        &self,
-        ctx: &CanvasRenderingContext2d,
-        art: &SceneArt,
-        view: &Rect,
-        lights: Lights,
-        (items, order): (&[Item<'_>], &[usize]),
-        now: f64,
-    ) {
-        let r = life::WINDOW_HALO_R;
-        // Book ch. 13 (iterators): `enumerate` gives each item's place in
-        // the draw order; whatever comes later is in front of it.
-        for (k, &i) in order.iter().enumerate() {
-            let Some(Item::Thing(building)) = items.get(i) else {
-                continue;
-            };
-            for g in art.glows.get(building.windows.clone()).unwrap_or_default() {
-                let Some(wall) = g.window else {
-                    continue;
-                };
-                let (x, y) = g.at;
-                // The halo sprite: its cut slopes with the wall, so its lit
-                // part reaches the sprite's top on one side.
-                let lit = Rect {
-                    x: x - r,
-                    y: y - r,
-                    w: 2 * r,
-                    h: 2 * r,
-                };
-                if !lit.intersects(view) {
-                    continue;
-                }
-                let _ = ctx.set_global_composite_operation("lighter");
-                ctx.set_global_alpha(lights.windows);
-                let _ = ctx.draw_image_with_html_canvas_element(
-                    self.life_sprites.window_halo(wall),
-                    f64::from(x - r),
-                    f64::from(y - r),
-                );
-                let _ = ctx.set_global_composite_operation("source-over");
-                ctx.set_global_alpha(1.0);
-                // Book ch. 13 (closures): `in_front` keeps what is drawn after
-                // the building and reaches into the halo, in draw order.
-                let in_front = order[k + 1..]
-                    .iter()
-                    .filter_map(|&j| items.get(j))
-                    .filter(|item| item.bounds().intersects(&lit));
-                self.cover_window(ctx, art, lit, in_front, lights, now);
-            }
-        }
-    }
-
-    /// Lays the objects and players `in_front` over the halo area `lit`
-    /// again, shaded for the night like the rest of the scene. They are
-    /// drawn into a small scratch canvas, shaded there (`source-atop`
-    /// shades only their own pixels), and that canvas is laid on the scene.
-    fn cover_window<'i, 'a: 'i>(
-        &self,
-        ctx: &CanvasRenderingContext2d,
-        art: &SceneArt,
-        lit: Rect,
-        in_front: impl Iterator<Item = &'i Item<'a>>,
-        lights: Lights,
-        now: f64,
-    ) {
-        let mut in_front = in_front.peekable();
-        if in_front.peek().is_none() {
-            return;
-        }
-        let mut scratch = self.scratch.borrow_mut();
-        if scratch.is_none() {
-            *scratch = offscreen(lit.w as u32, lit.h as u32);
-        }
-        let Some((canvas, sc)) = scratch.as_ref() else {
-            return;
-        };
-        let (w, h) = (f64::from(lit.w), f64::from(lit.h));
-        let _ = sc.set_transform(1.0, 0.0, 0.0, 1.0, 0.0, 0.0);
-        sc.clear_rect(0.0, 0.0, w, h);
-        let _ = sc.set_transform(1.0, 0.0, 0.0, 1.0, f64::from(-lit.x), f64::from(-lit.y));
-        let mut sprites = self.sprites.borrow_mut();
-        let pal = *sprites.palette();
-        for item in in_front {
-            match item {
-                Item::Thing(p) => {
-                    if let Some((picture, (x, y))) = art.picture(p) {
-                        match p.sway {
-                            Some(cut) => {
-                                draw_swaying(sc, picture, (x, y), cut, life::sway(now, p.at));
-                            }
-                            None => {
-                                let _ = sc.draw_image_with_html_canvas_element(
-                                    picture,
-                                    x.into(),
-                                    y.into(),
-                                );
-                            }
-                        }
-                    }
-                }
-                Item::Player(st) => {
-                    let p = st.player;
-                    let key = SpriteKey::new(&p.look, p.facing, p.pose, p.arm, p.blink, &pal);
-                    if let Some(picture) = sprites.get(key) {
-                        sc.set_global_alpha(p.alpha);
-                        let (x, y) = st.at;
-                        let _ = sc.draw_image_with_html_canvas_element(picture, x.into(), y.into());
-                        sc.set_global_alpha(1.0);
-                    }
-                }
-            }
-        }
-        let _ = sc.set_transform(1.0, 0.0, 0.0, 1.0, 0.0, 0.0);
-        let _ = sc.set_global_composite_operation("source-atop");
-        sc.set_global_alpha(lights.shade);
-        sc.set_fill_style_str(SHADE.css_hex().as_str());
-        sc.fill_rect(0.0, 0.0, w, h);
-        let _ = sc.set_global_composite_operation("source-over");
-        sc.set_global_alpha(1.0);
-        let _ = ctx.draw_image_with_html_canvas_element(canvas, lit.x.into(), lit.y.into());
-    }
-
-    /// The night: a dark blue shade laid over the scene, then the halos of
-    /// the lamps and of the lit windows (the panes themselves are lit in the
-    /// cached pictures), each a blit of a cached sprite in view. A window's
-    /// halo stops below the window's top, cut along its wall (no light on
-    /// its own roof), and whatever stands in front of the window is laid
-    /// over its halo again (`cover_window`), so no halo shines on a nearer
-    /// roof (board row 82).
-    fn draw_night(
-        &self,
-        ctx: &CanvasRenderingContext2d,
-        art: &SceneArt,
-        cam: &Camera,
-        lights: Lights,
-        drawn: (&[Item<'_>], &[usize]),
-        now: f64,
-    ) {
-        let sprites = &self.life_sprites;
-        let view = cam.view();
-        // The shade is laid over the scene (`source-over`, as in the
-        // reference), so a light colour dims towards a grey and keeps its
-        // warmth: cream walls do not turn blue (`night::shaded`).
-        ctx.set_global_alpha(lights.shade);
-        ctx.set_fill_style_str(SHADE.css_hex().as_str());
-        ctx.fill_rect(view.x.into(), view.y.into(), view.w.into(), view.h.into());
-        if lights.windows > 0.0 {
-            self.draw_window_halos(ctx, art, &view, lights, drawn, now);
-        }
-        // `lighter` adds the glow's light to what is under it.
-        let _ = ctx.set_global_composite_operation("lighter");
-        let r = life::LAMP_HALO_R;
-        for g in art.glows.iter().filter(|g| g.window.is_none()) {
-            let (x, y) = g.at;
-            let seen = Rect {
-                x: x - r,
-                y: y - r,
-                w: 2 * r,
-                h: 2 * r,
-            }
-            .intersects(&view);
-            if !seen {
-                continue;
-            }
-            // A slow, slight flicker, each lamp in its own phase.
-            let flicker = 0.9 + 0.1 * (now / 300.0 + f64::from(x)).sin();
-            ctx.set_global_alpha(lights.lamps * flicker);
-            let _ = ctx.draw_image_with_html_canvas_element(
-                &sprites.lamp_halo,
-                f64::from(x - r),
-                f64::from(y - r),
-            );
-        }
-        let _ = ctx.set_global_composite_operation("source-over");
-        ctx.set_global_alpha(1.0);
-    }
-
     /// The target marker, on the ground under the players. It only shows
     /// while you still head for it: once the server sends you elsewhere,
     /// it goes. The refused cross is drawn later (`draw_refused`).
     fn draw_markers(&self, ctx: &mut CanvasRenderingContext2d, world: &World, now: f64) {
         let markers = self.markers.borrow();
-        let art = |(x, y): (i32, i32)| (x * TILE_PX, y * TILE_PX);
+        let art = |(x, y): (i32, i32)| (x * TILE, y * TILE);
         // Book ch. 6 (`if let` chains): `if let Some(m) = ... && ...` binds
         // `m` and goes on testing it in the same condition; the block runs
         // only if every part holds. The Book's ch. 6 shows `if let` alone;
@@ -1925,7 +1351,7 @@ impl Scene {
     }
 
     /// The red cross on a tile you can't walk to, over the objects and
-    /// players (the ground transform is set).
+    /// players (the world transform is set).
     fn draw_refused(&self, ctx: &mut CanvasRenderingContext2d, now: f64) {
         let markers = self.markers.borrow();
         if let Some(m) = markers.refused
@@ -1933,62 +1359,14 @@ impl Scene {
         {
             // Full strength at first, then fades out.
             ctx.set_global_alpha(1.0 - t * t);
-            let at = (m.cell.0 * TILE_PX, m.cell.1 * TILE_PX);
+            let at = (m.cell.0 * TILE, m.cell.1 * TILE);
             marker::draw_refused(ctx, at, now - m.start_ms, &self.palette);
             ctx.set_global_alpha(1.0);
         }
     }
 
-    /// The names: light text on a dark pill above each player (yours on a
-    /// red one), laid out by `names::layout` so that no pill covers another
-    /// or a head, with a thin leader from a moved pill to its head. Drawn in
-    /// CSS pixels (scaled by the device pixel ratio), so the text stays the
-    /// same size at every scale, after everything else. The speech bubbles
-    /// go over them (`draw_bubbles`).
-    fn draw_names(
-        &self,
-        ctx: &CanvasRenderingContext2d,
-        (world, players): (&World, &[Drawn]),
-        cam: &Camera,
-        dpr: f64,
-        now: f64,
-    ) {
-        let map = self.map.get();
-        // World pixels to CSS pixels.
-        let s = f64::from(cam.scale) / dpr;
-        let css = |v: i32| (f64::from(v) * s).round() as i32;
-        let (view_w, view_h) = (self.canvas.client_width(), self.canvas.client_height());
-        // Book ch. 8 (vectors) and ch. 13 (iterators): one tag per player
-        // whose head is on screen, with a margin; `filter_map` builds and
-        // filters in one pass. The hop of a dance is left out (`bob`), so
-        // names do not bounce.
-        let tags: Vec<(NameTag<'_>, &Drawn)> = players
-            .iter()
-            .filter_map(|p| {
-                let (gx, gy) = ground_point((p.pos.x, p.pos.y));
-                let hair_top = sprite::hair_top(&p.look);
-                let x = css(gx - cam.x);
-                let head_top = css(sprite_top(p, gy, map) + hair_top - cam.y);
-                let on_screen =
-                    (-30..=view_w + 30).contains(&x) && (-40..=view_h + 10).contains(&head_top);
-                let tag = NameTag {
-                    text: &p.name,
-                    x,
-                    head_top,
-                    ground: css(gy - cam.y),
-                    tile: (p.pos.x.round() as i32, p.pos.y.round() as i32),
-                    you: p.you,
-                    crown: 0,
-                };
-                on_screen.then_some((tag, p))
-            })
-            .collect();
-        self.draw_name_layer(ctx, world, &tags, NameStyle::ISO, dpr, now);
-    }
-
-    /// The names of `tags`, laid out and drawn, then their bubbles: the
-    /// part of `draw_names` both views share. `style` says how big the
-    /// heads are on screen and whether masters get their gold tag.
+    /// The names of `tags`, laid out and drawn, then their bubbles. `style`
+    /// says how big the heads are and the bodies are wide on screen.
     fn draw_name_layer(
         &self,
         ctx: &CanvasRenderingContext2d,
@@ -2089,8 +1467,7 @@ impl Scene {
             // The pill is the bottom of its rectangle; a master's "!"
             // stands in the room above it (`NameTag::crown`).
             let y = r.y + r.h - PILL_H;
-            let master =
-                style.masters && tags.get(pill.owner).is_some_and(|t| self.is_master(t.1.id));
+            let master = tags.get(pill.owner).is_some_and(|t| self.is_master(t.1.id));
             ctx.set_global_alpha(alpha(pill));
             ctx.set_fill_style_str(if master {
                 MASTER_PILL
@@ -2294,58 +1671,9 @@ impl Scene {
             web_sys::console::log_1(&line.into());
         }
     }
-
-    /// Paints the minimap: its still picture (drawn once per map and
-    /// size) and the dots of the players. Nothing while it is collapsed.
-    fn draw_minimap(&self, map: &Map, world: &World, players: &[Drawn], now: f64) {
-        // A collapsed minimap hides its canvas (`display: none`), which then
-        // has no width.
-        if self.minimap.client_width() == 0 {
-            return;
-        }
-        let wide = minimap::is_wide(self.canvas.client_width());
-        let key = (self.map_id.get(), wide);
-        let mut mini = self.mini.borrow_mut();
-        if mini.as_ref().is_none_or(|m| m.key != key) {
-            let layout = Minimap::new((map.width(), map.height()), self.in_room(), wide);
-            let Some((canvas, ctx)) = offscreen(layout.w as u32, layout.h as u32) else {
-                return;
-            };
-            layout.draw_base(&mut FramePaint::new(&ctx), map, &self.palette);
-            *mini = Some(MiniBase {
-                key,
-                layout,
-                canvas,
-            });
-        }
-        let Some(base) = mini.as_ref() else {
-            return;
-        };
-        let layout = base.layout;
-        let (w, h) = (layout.w as u32, layout.h as u32);
-        if self.minimap.width() != w || self.minimap.height() != h {
-            self.minimap.set_width(w);
-            self.minimap.set_height(h);
-        }
-        let Some(ctx) = context(&self.minimap) else {
-            return;
-        };
-        ctx.clear_rect(0.0, 0.0, w.into(), h.into());
-        let _ = ctx.draw_image_with_html_canvas_element(&base.canvas, 0.0, 0.0);
-        if self.forced_map.is_some() {
-            return;
-        }
-        let you = world.you();
-        let others = players
-            .iter()
-            .filter(|p| Some(p.id) != you)
-            .map(|p| (p.pos.x, p.pos.y));
-        let mine = world.your_pos(now).map(|p| (p.x, p.y));
-        layout.draw_dots(&mut FramePaint::new(&ctx), others, mine, &self.palette);
-    }
 }
 
-/// One thing the top-down view draws in depth order.
+/// One thing the frame draws in depth order.
 // Book ch. 6 (enums with data): an object carries its cached piece, a
 // player where its sprite and its feet go.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -2364,37 +1692,11 @@ enum TopItem {
     },
 }
 
-/// The camera that drew the last frame, as a click reads it: each view
-/// turns a screen pixel back into a tile with its own projection.
-#[derive(Debug, Clone, Copy)]
-enum PointCamera {
-    Iso(Camera),
-    Top(TopDownCamera),
-}
-
-impl PointCamera {
-    /// The tile under a screen pixel, or `None` off the map.
-    fn screen_to_tile(&self, sx: i32, sy: i32) -> Option<TilePos> {
-        match self {
-            PointCamera::Iso(cam) => cam.screen_to_tile(sx, sy),
-            PointCamera::Top(cam) => cam.screen_to_tile(sx, sy),
-        }
-    }
-
-    /// The tile cell under a screen pixel, on or off the map.
-    fn screen_to_cell(&self, sx: i32, sy: i32) -> (i32, i32) {
-        match self {
-            PointCamera::Iso(cam) => cam.screen_to_cell(sx, sy),
-            PointCamera::Top(cam) => cam.screen_to_cell(sx, sy),
-        }
-    }
-}
-
 /// Where a standing character's feet go below its tile's top edge (the
 /// maps sheet: `y·32 + 29`).
 const TOP_FEET_Y: i32 = 29;
 
-/// A player as the top-down depth sort sees it, from its pixel-locked
+/// A player as the depth sort sees it, from its pixel-locked
 /// position (`Drawn::px`), the same the camera follows, so it never jitters
 /// and walks a diagonal without a staircase.
 fn top_player(index: usize, p: &Drawn) -> order::Drawn<TopItem> {
@@ -2493,82 +1795,6 @@ fn draw_footprints(ctx: &CanvasRenderingContext2d, map: &Map) {
                 out.fill_rect(x + k, y - rise - 1, 2, 1, magenta);
             }
         }
-    }
-}
-
-/// One unit is one world pixel, with the camera's corner at 0, 0.
-fn set_world_transform(ctx: &CanvasRenderingContext2d, cam: &Camera) {
-    let s = f64::from(cam.scale);
-    let _ = ctx.set_transform(s, 0.0, 0.0, s, f64::from(-cam.x) * s, f64::from(-cam.y) * s);
-}
-
-/// Lays the old top-down grid of the layer of life on the isometric ground: a point `(u, v)` of the
-/// 32-pixels-per-tile map goes to world `(u − v, (u + v) / 2)`, which puts
-/// each tile's square exactly on its 64 × 32 diamond (`iso::tile_to_screen`
-/// with `ORIGIN`), then the camera and the scale apply.
-fn set_ground_transform(ctx: &CanvasRenderingContext2d, cam: &Camera) {
-    let s = f64::from(cam.scale);
-    let o = cam.origin();
-    let (ex, ey) = (f64::from(o.x - cam.x) * s, f64::from(o.y - cam.y) * s);
-    let _ = ctx.set_transform(s, s / 2.0, -s, s / 2.0, ex, ey);
-}
-
-/// The part of the old top-down map that can be on screen: the box, in its
-/// pixels, around the screen's corners taken back through the ground
-/// transform (`u = y + x / 2`, `v = y − x / 2`). The layer of life culls
-/// its particles with it.
-fn ground_view(cam: &Camera) -> Rect {
-    let o = cam.origin();
-    let (x0, y0) = (cam.x - o.x, cam.y - o.y);
-    let (x1, y1) = (x0 + cam.w, y0 + cam.h);
-    let u0 = y0 + x0.div_euclid(2);
-    let u1 = y1 + x1.div_euclid(2) + 1;
-    let v0 = y0 - x1.div_euclid(2) - 1;
-    let v1 = y1 - x0.div_euclid(2) + 1;
-    Rect {
-        x: u0,
-        y: v0,
-        w: u1 - u0,
-        h: v1 - v0,
-    }
-}
-
-/// A tree's cached picture blitted in two slices: the trunk below row
-/// `cut` where it stands, the canopy above it moved `dx` pixels by the
-/// wind.
-fn draw_swaying(
-    ctx: &CanvasRenderingContext2d,
-    picture: &HtmlCanvasElement,
-    (x, y): (i32, i32),
-    cut: i32,
-    dx: i32,
-) {
-    let (w, h) = (f64::from(picture.width()), f64::from(picture.height()));
-    let cut = f64::from(cut).clamp(0.0, h);
-    let (x, y) = (f64::from(x), f64::from(y));
-    let _ = ctx.draw_image_with_html_canvas_element_and_sw_and_sh_and_dx_and_dy_and_dw_and_dh(
-        picture,
-        0.0,
-        0.0,
-        w,
-        cut,
-        x + f64::from(dx),
-        y,
-        w,
-        cut,
-    );
-    if cut < h {
-        let _ = ctx.draw_image_with_html_canvas_element_and_sw_and_sh_and_dx_and_dy_and_dw_and_dh(
-            picture,
-            0.0,
-            cut,
-            w,
-            h - cut,
-            x,
-            y + cut,
-            w,
-            h - cut,
-        );
     }
 }
 
@@ -2785,71 +2011,6 @@ fn listen<E: JsCast>(target: &EventTarget, kind: &str, handler: impl Fn(E) + 'st
 #[cfg(test)]
 mod tests {
     use super::parse_map;
-    use crate::render::paint::Recorder;
-    use crate::render::palette::Palette;
-    use crate::render::solid::Pen;
-    use crate::render::tiles::{self, Floor};
-
-    /// The favicon: one plaza grass tile, its 64 × 32 diamond in a 64 × 64
-    /// square, as an SVG with one `<rect>` per rectangle, drawn by the same
-    /// code as the floor.
-    fn grass_favicon_svg() -> String {
-        let mut rec = Recorder::default();
-        let mut pen = Pen::new(&mut rec, (32, 16));
-        tiles::draw_floor(
-            &mut pen,
-            (0, 0),
-            Floor::Grass { flowers: false },
-            &Palette::plaza(),
-        );
-        // Book ch. 13 (iterators): `map` turns each rectangle into a line of
-        // SVG and `collect` joins them into one `String`.
-        let rects: String = rec
-            .rects
-            .iter()
-            .map(|r| {
-                format!(
-                    "  <rect x=\"{}\" y=\"{}\" width=\"{}\" height=\"{}\" fill=\"{}\"/>\n",
-                    r.x,
-                    r.y,
-                    r.w,
-                    r.h,
-                    r.color.css()
-                )
-            })
-            .collect();
-        format!(
-            "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 64 64\" \
-             shape-rendering=\"crispEdges\">\n{rects}</svg>\n"
-        )
-    }
-
-    // The favicon is the grass tile, written as SVG. If the tile changes,
-    // regenerate the file with the ignored test below:
-    //   cargo test -p lambdaria-client write_favicon -- --ignored
-    #[test]
-    fn favicon_is_the_grass_tile() {
-        assert_eq!(include_str!("../favicon.svg"), grass_favicon_svg());
-    }
-
-    #[test]
-    #[ignore = "writes crates/client/favicon.svg; run it only to regenerate"]
-    fn write_favicon() {
-        // `CARGO_MANIFEST_DIR` is this crate's folder, set by Cargo at
-        // compile time.
-        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/favicon.svg");
-        std::fs::write(path, grass_favicon_svg()).expect("write favicon.svg");
-    }
-
-    #[test]
-    fn favicon_svg_is_opaque_grass() {
-        let svg = grass_favicon_svg();
-        assert!(svg.starts_with("<svg "));
-        assert!(
-            !svg.contains("rgba("),
-            "the favicon has no see-through parts"
-        );
-    }
 
     #[test]
     fn map_parameter_names_a_built_in_map() {

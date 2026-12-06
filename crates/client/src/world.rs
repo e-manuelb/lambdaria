@@ -23,7 +23,6 @@ use lambdaria_shared::protocol::{
 
 use crate::input::{Prediction, Reconcile};
 use crate::render::bubble_layout::lifetime_ms;
-use crate::render::sprite::{self, Arm, Facing, Pose};
 use crate::render::topdown::TILE;
 use crate::render::topdown::sprite::{self as top, Act, Heading};
 use crate::typing::DOTS_MS;
@@ -111,35 +110,6 @@ fn step_between(from: Point, to: Point) -> (i32, i32) {
     (along(dx, dy), along(dy, dx))
 }
 
-/// Which way a player faces, in both views: the isometric facing (four
-/// tile diagonals) and the top-down heading (eight facings, spec 11). Both
-/// turn with every grid step; each renderer reads its own.
-// Book ch. 5 (structs): two values that always change together, kept in
-// one small `Copy` struct so no code path can turn one and forget the other.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct Facings {
-    pub iso: Facing,
-    pub top: Heading,
-}
-
-impl Facings {
-    /// Both facings after a grid step of `dx`, `dy`.
-    fn after_step(self, dx: i32, dy: i32) -> Facings {
-        Facings {
-            iso: self.iso.after_step(dx, dy),
-            top: self.top.after_step(dx, dy),
-        }
-    }
-
-    /// Facing a seat's way.
-    fn seated(f: lambdaria_shared::map::Facing) -> Facings {
-        Facings {
-            iso: f.into(),
-            top: f.into(),
-        }
-    }
-}
-
 /// A walk in progress: from a start point through the tiles of a `Walk`,
 /// at `TILES_PER_SEC`.
 #[derive(Debug, Clone, PartialEq)]
@@ -150,7 +120,7 @@ struct Walk {
     start_ms: f64,
     /// The facing when the walk starts: each segment turns from the one
     /// before (spec 6.4).
-    facing: Facings,
+    facing: Heading,
     /// The tile the path was planned from, and the path: what the server
     /// counts steps along to know the tile you are on (ADR 011).
     from: TilePos,
@@ -161,7 +131,7 @@ struct Walk {
 }
 
 impl Walk {
-    fn new(start: Point, from: TilePos, path: &[TilePos], start_ms: f64, facing: Facings) -> Walk {
+    fn new(start: Point, from: TilePos, path: &[TilePos], start_ms: f64, facing: Heading) -> Walk {
         // Book ch. 13 (iterators): `once` puts the start in front, `chain`
         // adds the path tiles turned into points by `map`.
         let points = std::iter::once(start)
@@ -197,7 +167,7 @@ impl Walk {
 
     /// Where the walk is at `now_ms`, which way it faces there, and whether
     /// it has reached the end.
-    fn at(&self, now_ms: f64) -> (Point, Facings, bool) {
+    fn at(&self, now_ms: f64) -> (Point, Heading, bool) {
         let mut left = self.walked(now_ms);
         let mut facing = self.facing;
         // Book ch. 13 (iterators): `windows(2)` gives each segment as a
@@ -288,7 +258,7 @@ pub struct Player {
     /// The tile the player stands on or walks to: where the server has them.
     dest: TilePos,
     walk: Option<Walk>,
-    facing: Facings,
+    facing: Heading,
     fade: Fade,
     /// The seat the server has the player on, if any.
     seat: Option<Seat>,
@@ -325,7 +295,7 @@ impl Player {
             // A seated player faces the seat's way.
             facing: view
                 .seat
-                .map_or(Facings::default(), |s| Facings::seated(s.facing)),
+                .map_or(Heading::default(), |s| Heading::from(s.facing)),
             fade,
             seat: view.seat,
             gesture: None,
@@ -363,12 +333,7 @@ impl Player {
 
     /// The facing on the current segment; when the player stops, the last
     /// facing stays.
-    pub fn facing(&self, now_ms: f64) -> Facing {
-        self.facings(now_ms).iso
-    }
-
-    /// Both facings on the current segment.
-    fn facings(&self, now_ms: f64) -> Facings {
+    pub fn facing(&self, now_ms: f64) -> Heading {
         self.walk
             .as_ref()
             .map_or(self.facing, |walk| walk.at(now_ms).1)
@@ -377,9 +342,8 @@ impl Player {
     /// What the top-down sprite shows at `now_ms`: the heading, the pose
     /// (walk frame, seated, wave or dance) and the blink.
     fn act(&self, now_ms: f64) -> Act {
-        // The top-down legs count their frames from the walk cycle's
-        // start, so chained key steps run through all four frames
-        // (`CHAIN_SLACK_MS`); the isometric view keeps its own count.
+        // The legs count their frames from the walk cycle's start, so
+        // chained key steps run through all four frames (`CHAIN_SLACK_MS`).
         let walk_frame = match &self.walk {
             Some(walk) if self.walking(now_ms) => {
                 Some((((now_ms - walk.cycle_ms).max(0.0) / FRAME_MS) as u64 % 4) as u8)
@@ -387,7 +351,7 @@ impl Player {
             _ => None,
         };
         Act {
-            heading: self.facings(now_ms).top,
+            heading: self.facing(now_ms),
             pose: top::pose_of(walk_frame, self.seat.is_some(), self.gesturing(now_ms)),
             blink: top::blinking(now_ms, self.blink_seed),
         }
@@ -397,59 +361,19 @@ impl Player {
         self.walk.as_ref().is_some_and(|walk| !walk.at(now_ms).2)
     }
 
-    /// The walk frame: walking players cycle through the frames every
-    /// `FRAME_MS`; a player standing still shows frame 0.
-    #[cfg(test)]
-    pub fn frame(&self, now_ms: f64) -> u8 {
-        match self.pose(now_ms) {
-            Pose::Walk(f) => f,
-            Pose::Stand | Pose::Sit => 0,
-        }
-    }
-
-    /// The legs' pose at `now_ms`: walking, seated or standing.
-    fn pose(&self, now_ms: f64) -> Pose {
-        // Book ch. 19 (match guards): `if` guards pick the arm only while
-        // walking.
-        match &self.walk {
-            Some(walk) if self.walking(now_ms) => {
-                Pose::walk(((now_ms - walk.start_ms).max(0.0) / FRAME_MS) as u64)
-            }
-            _ if self.seat.is_some() => Pose::Sit,
-            _ => Pose::Stand,
-        }
-    }
-
     /// The gesture going on at `now_ms` and how long ago it began, if any.
     /// A wave lasts `WAVE_MS`; a dance goes on until the player walks
     /// (`start_walk` ends it) or sits.
     fn gesturing(&self, now_ms: f64) -> Option<(Gesture, f64)> {
         let (gesture, start_ms) = self.gesture?;
         let lasts = match gesture {
-            Gesture::Wave => sprite::WAVE_MS,
+            Gesture::Wave => top::WAVE_MS,
             Gesture::Dance => f64::INFINITY,
         };
         let elapsed = now_ms - start_ms;
         (0.0..lasts)
             .contains(&elapsed)
             .then_some((gesture, elapsed))
-    }
-
-    /// What the sprite shows at `now_ms`: the pose, the arms, the facing
-    /// and the bob. A walk shows the walk, a gesture shows while standing
-    /// (a wave also while seated), otherwise the player stands or sits.
-    fn looks(&self, now_ms: f64) -> (Pose, Arm, Facing, i32) {
-        let pose = self.pose(now_ms);
-        let facing = self.facing(now_ms);
-        // Book ch. 19 (destructuring): a tuple of the pose and the gesture,
-        // so each combination that matters gets its own arm.
-        match (pose, self.gesturing(now_ms)) {
-            (Pose::Walk(_), _) => (pose, Arm::Down, facing, sprite::bob(pose)),
-            (Pose::Sit, Some((Gesture::Wave, t))) => (pose, sprite::wave_arm(t), facing, 0),
-            (Pose::Stand, Some((Gesture::Wave, t))) => (pose, sprite::wave_arm(t), facing, 0),
-            (Pose::Stand, Some((Gesture::Dance, t))) => sprite::dance_frame(t),
-            _ => (pose, Arm::Down, facing, 0),
-        }
     }
 
     /// How visible the player is, from 0 (gone) to 1.
@@ -545,7 +469,7 @@ impl Player {
 
     /// Stops any walk where it is at `now_ms`, keeping the facing.
     fn settle(&mut self, now_ms: f64) {
-        self.facing = self.facings(now_ms);
+        self.facing = self.facing(now_ms);
         self.rest = self.pos(now_ms);
         if let Some(walk) = self.walk.take() {
             self.stride = Some((walk.cycle_ms, walk.end_ms()));
@@ -563,17 +487,9 @@ pub struct Drawn {
     pub look: Look,
     /// Where the player is drawn: on the seat while seated.
     pub pos: Point,
-    /// The same in whole world pixels of the top-down view
-    /// (`Player::drawn_px`).
+    /// The same in whole world pixels (`Player::drawn_px`).
     pub px: (i32, i32),
-    pub facing: Facing,
-    pub pose: Pose,
-    pub arm: Arm,
-    /// How far the body moves down (negative is up): the walk's bob or
-    /// the dance's hop.
-    pub bob: i32,
-    pub blink: bool,
-    /// What the top-down sprite shows (M1.6, `?view=topdown`).
+    /// What the sprite shows: facing, pose and blink.
     pub act: Act,
     /// The seat, while seated.
     pub seat: Option<Seat>,
@@ -723,7 +639,7 @@ impl World {
                 if let Some(p) = self.players.get_mut(&id) {
                     p.settle(now_ms);
                     p.seat = Some(seat);
-                    p.facing = Facings::seated(seat.facing);
+                    p.facing = Heading::from(seat.facing);
                     p.gesture = None;
                 }
             }
@@ -942,25 +858,17 @@ impl World {
         out.extend(
             self.players
                 .iter()
-                .map(|(&id, p)| {
-                    let (pose, arm, facing, bob) = p.looks(now_ms);
-                    Drawn {
-                        id,
-                        name: Rc::clone(&p.name),
-                        look: p.look,
-                        pos: p.drawn_pos(now_ms),
-                        px: p.drawn_px(now_ms),
-                        facing,
-                        pose,
-                        arm,
-                        bob,
-                        blink: sprite::blinking(now_ms, p.blink_seed),
-                        act: p.act(now_ms),
-                        seat: p.seat,
-                        you: Some(id) == self.you,
-                        alpha: p.alpha(now_ms),
-                        hidden: self.hidden.contains(&id),
-                    }
+                .map(|(&id, p)| Drawn {
+                    id,
+                    name: Rc::clone(&p.name),
+                    look: p.look,
+                    pos: p.drawn_pos(now_ms),
+                    px: p.drawn_px(now_ms),
+                    act: p.act(now_ms),
+                    seat: p.seat,
+                    you: Some(id) == self.you,
+                    alpha: p.alpha(now_ms),
+                    hidden: self.hidden.contains(&id),
                 })
                 .filter(|d| d.alpha > 0.0),
         );
@@ -1059,16 +967,15 @@ mod tests {
         assert!(close(pos(&w, 1375.0), Point { x: 11.5, y: 10.0 }));
         // The third segment turns down.
         assert!(close(pos(&w, 1625.0), Point { x: 12.0, y: 10.5 }));
-        // +x faces front-right; the turn to +y faces front-left.
-        assert_eq!(w.get(ANA).unwrap().facing(1100.0), Facing::FrontRight);
-        assert_eq!(w.get(ANA).unwrap().facing(1600.0), Facing::FrontLeft);
+        // +x faces right; the turn to +y faces the front.
+        assert_eq!(w.get(ANA).unwrap().facing(1100.0), Heading::Right);
+        assert_eq!(w.get(ANA).unwrap().facing(1600.0), Heading::Front);
     }
 
     #[test]
     fn facing_from_diagonal_segment() {
         let mut w = room();
-        // Grid steps (+1, +1), (+1, 0), (+1, -1), (-1, -1), (-1, +1): on
-        // screen down, down-right, right, up and left.
+        // Grid steps (+1, +1), (+1, 0), (+1, -1), (-1, -1), (-1, +1).
         let path = [
             tile(11, 11),
             tile(12, 11),
@@ -1077,17 +984,8 @@ mod tests {
             tile(11, 10),
         ];
         walk(&mut w, &path, 0.0);
-        let facing = |now_ms: f64| w.get(ANA).unwrap().facing(now_ms);
-        // Down keeps the start's right side; up turns to the back and keeps
-        // it; left keeps the back (spec 6.4).
-        assert_eq!(facing(100.0), Facing::FrontRight);
-        assert_eq!(facing(350.0), Facing::FrontRight);
-        assert_eq!(facing(600.0), Facing::FrontRight);
-        assert_eq!(facing(850.0), Facing::BackRight);
-        assert_eq!(facing(1100.0), Facing::BackLeft);
-        assert_eq!(facing(10_000.0), Facing::BackLeft, "kept once stopped");
-        // The top-down heading follows each step with its own facing,
-        // the diagonals with the three-quarter ones (spec 11).
+        // The heading follows each step with its own facing, the
+        // diagonals with the three-quarter ones (spec 11).
         let heading = |now_ms: f64| {
             let d = w.drawn(now_ms).into_iter().find(|d| d.id == ANA).unwrap();
             d.act.heading
@@ -1127,9 +1025,10 @@ mod tests {
         assert!(!w.tick(500.0), "nothing moves once there");
         let ana = w.get(ANA).unwrap();
         assert!(close(ana.pos(10_000.0), Point { x: 10.0, y: 8.0 }));
-        // The facing stays the one of the last segment.
-        assert_eq!(ana.facing(10_000.0), Facing::BackRight);
-        assert_eq!(ana.frame(10_000.0), 0);
+        // The facing stays the one of the last segment, standing.
+        assert_eq!(ana.facing(10_000.0), Heading::Back);
+        let d = w.drawn(10_000.0).into_iter().find(|d| d.id == ANA).unwrap();
+        assert_eq!(d.act.pose, TopPose::Stand);
     }
 
     #[test]
@@ -1155,15 +1054,23 @@ mod tests {
         let mut w = room();
         let path: Vec<TilePos> = (11..30).map(|x| tile(x, 10)).collect();
         walk(&mut w, &path, 1000.0);
-        let ana = w.get(ANA).unwrap();
-        let frames: Vec<u8> = (0..9)
-            .map(|i| ana.frame(1000.0 + f64::from(i) * FRAME_MS + 1.0))
+        // The walk frame Ana is drawn with, or `None` standing.
+        let frame = |w: &World, now: f64| {
+            let d = w.drawn(now).into_iter().find(|d| d.id == ANA).unwrap();
+            match d.act.pose {
+                TopPose::Walk(f) => Some(f),
+                _ => None,
+            }
+        };
+        let frames: Vec<Option<u8>> = (0..9)
+            .map(|i| frame(&w, 1000.0 + f64::from(i) * FRAME_MS + 1.0))
             .collect();
-        assert_eq!(frames, [0, 1, 2, 3, 0, 1, 2, 3, 0]);
-        assert_eq!(ana.frame(1000.0 + FRAME_MS - 1.0), 0);
-        // Standing still: the standing frame, however much time passes.
+        let cycle = [0, 1, 2, 3, 0, 1, 2, 3, 0].map(Some);
+        assert_eq!(frames, cycle);
+        assert_eq!(frame(&w, 1000.0 + FRAME_MS - 1.0), Some(0));
+        // Standing still: no walk frame, however much time passes.
         let idle = room();
-        assert_eq!(idle.get(ANA).unwrap().frame(1000.0 + FRAME_MS * 3.0), 0);
+        assert_eq!(frame(&idle, 1000.0 + FRAME_MS * 3.0), None);
     }
 
     #[test]
@@ -1377,7 +1284,7 @@ mod tests {
         let mut w = room();
         w.face((-1, 0), 0.0);
         let ana = w.get(ANA).unwrap();
-        assert_eq!(ana.facing(10.0), Facing::BackLeft);
+        assert_eq!(ana.facing(10.0), Heading::Left);
         assert!(close(ana.pos(10.0), Point { x: 10.0, y: 10.0 }));
         assert!(!w.tick(10.0), "nothing to animate");
     }
@@ -1400,11 +1307,10 @@ mod tests {
         w.apply(ServerMsg::Sat { id: ANA, seat }, 0.0);
         let d = drawn(&w, 10.0);
         assert_eq!(
-            (d.pose, d.facing, d.seat),
-            (Pose::Sit, Facing::BackRight, Some(seat))
+            (d.act.pose, d.act.heading, d.seat),
+            (TopPose::Sit, Heading::Back, Some(seat))
         );
         assert!(close(d.pos, Point { x: 11.0, y: 10.0 }), "on the seat");
-        assert_eq!((d.act.pose, d.act.heading), (TopPose::Sit, Heading::Back));
         assert_eq!(
             w.your_dest(),
             Some(tile(10, 10)),
@@ -1417,12 +1323,13 @@ mod tests {
             },
             100.0,
         );
-        assert!(matches!(
-            drawn(&w, 200.0).arm,
-            Arm::Raised { near: true, .. }
-        ));
+        assert!(matches!(drawn(&w, 200.0).act.pose, TopPose::SitWave(_)));
         assert!(w.tick(200.0), "a wave animates");
-        assert_eq!(drawn(&w, 100.0 + sprite::WAVE_MS).arm, Arm::Down, "over");
+        assert_eq!(
+            drawn(&w, 100.0 + top::WAVE_MS).act.pose,
+            TopPose::Sit,
+            "over"
+        );
         w.apply(
             ServerMsg::Gesture {
                 id: ANA,
@@ -1430,8 +1337,11 @@ mod tests {
             },
             5000.0,
         );
-        assert_eq!(drawn(&w, 5100.0).pose, Pose::Sit, "no dancing seated");
-        assert_eq!(drawn(&w, 5100.0).act.pose, TopPose::Sit);
+        assert_eq!(
+            drawn(&w, 5100.0).act.pose,
+            TopPose::Sit,
+            "no dancing seated"
+        );
         w.apply(ServerMsg::Stood { id: ANA }, 6000.0);
         let d = drawn(&w, 6000.0);
         assert!(d.seat.is_none() && close(d.pos, Point { x: 10.0, y: 10.0 }));
@@ -1444,22 +1354,20 @@ mod tests {
             7000.0,
         );
         let d = drawn(&w, 7300.0);
-        assert!(matches!(d.pose, Pose::Walk(_)) && matches!(d.arm, Arm::Raised { .. }));
-        assert!(
-            matches!(d.act.pose, TopPose::Dance(_)),
-            "top-down: the dance"
-        );
+        assert!(matches!(d.act.pose, TopPose::Dance(_)), "the dance");
         // A walk ends the gesture.
         walk(&mut w, &[tile(11, 10)], 7400.0);
         let d = drawn(&w, 7500.0);
-        assert_eq!(d.arm, Arm::Down);
-        assert!(matches!(d.pose, Pose::Walk(_)));
+        assert!(matches!(d.act.pose, TopPose::Walk(_)));
         // A snapshot seats players at once.
         let mut seated = view(BIA, tile(3, 4));
         seated.seat = Some(seat);
         w.apply(ServerMsg::Joined { player: seated }, 8000.0);
         let bia = w.drawn(8100.0).into_iter().find(|d| d.id == BIA).unwrap();
-        assert_eq!((bia.pose, bia.facing), (Pose::Sit, Facing::BackRight));
+        assert_eq!(
+            (bia.act.pose, bia.act.heading),
+            (TopPose::Sit, Heading::Back)
+        );
     }
 
     /// A dance goes on until a walk; the helpers see your seat, your
@@ -1872,11 +1780,10 @@ mod tests {
     #[test]
     fn held_key_chains_without_idle_frame() {
         use crate::input::{Dir, Keys};
-        use crate::render::topdown::View;
 
         let map = field();
         let mut w = room();
-        let mut keys = Keys::for_view(View::TopDown);
+        let mut keys = Keys::default();
         keys.press(Dir::Right, false, 0.0);
         // Five steps at 60 frames a second, a frame every 16.7 ms.
         let frame_ms = 1000.0 / 60.0;

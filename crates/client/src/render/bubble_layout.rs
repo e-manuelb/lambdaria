@@ -26,16 +26,16 @@
 //!   of the stepped corners, and the bubble and its shadow keep a gap
 //!   above the pill, however tall the bubble (row 240).
 //!
-//! Pure, no browser APIs and no world or isometric types: the caller hands
+//! Pure, no browser APIs and no world or sprite types: the caller hands
 //! in rectangles on the screen (CSS pixels) and measures the text, so the
-//! tests run on the host and the top-down view of M1.6 can reuse it.
+//! tests run on the host.
 
 use std::cmp::Reverse;
 
 use lambdaria_shared::text::VS16;
 
 use super::color::Rgba;
-use super::iso::Rect;
+use super::rect::Rect;
 
 /// The widest a bubble gets on a desktop and on a phone, border included.
 pub const MAX_W: i32 = 160;

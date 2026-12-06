@@ -11,7 +11,7 @@
 
 use lambdaria_shared::protocol::Gesture;
 
-use crate::render::sprite::WAVE_MS;
+use crate::render::topdown::sprite::WAVE_MS;
 
 /// The server takes 2 gestures a second from a connection and closes one
 /// that keeps sending more (ADR 020). The buttons never send faster than

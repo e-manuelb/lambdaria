@@ -58,19 +58,6 @@ impl Rgba {
         }
     }
 
-    /// Every channel multiplied by `f` (`0.78` is 78 % as bright), the
-    /// opacity kept. The references call it `sh`: a face turned away from
-    /// the light, or an outline, in the same hue.
-    pub fn scale(self, f: f64) -> Rgba {
-        let step = |v: u8| (f64::from(v) * f).round().clamp(0.0, 255.0) as u8;
-        Rgba {
-            r: step(self.r),
-            g: step(self.g),
-            b: step(self.b),
-            a: self.a,
-        }
-    }
-
     /// How bright the colour looks, `0.0..=255.0` (the Rec. 601 weights).
     /// Only the tests compare it.
     #[cfg(test)]

@@ -16,10 +16,10 @@ use super::art::{Light, Pixels};
 use super::objects::{self, Layers, Look};
 use super::palette::{NIGHT_PLAZA, NIGHT_ROOM};
 use super::{floors, night, tile_to_world};
-use crate::render::depth::Footprint;
-use crate::render::iso::Rect;
 use crate::render::life::top;
 use crate::render::order::DepthKey;
+use crate::render::order::Footprint;
+use crate::render::rect::Rect;
 
 /// How a standing object moves (spec 11, the layer of life). Its pictures
 /// are all drawn once; a frame only picks which one to show.

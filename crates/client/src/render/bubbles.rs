@@ -20,7 +20,7 @@ use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement};
 
 use super::bubble_layout::{self, Colors, DOTS, LINE_H, PAD_X, PAD_Y, SHADOW};
 use super::cache::offscreen;
-use super::iso::Rect;
+use super::rect::Rect;
 
 /// The text of a bubble: 12 CSS pixels, like the names.
 pub const BUBBLE_FONT: &str = "600 12px system-ui, -apple-system, sans-serif";

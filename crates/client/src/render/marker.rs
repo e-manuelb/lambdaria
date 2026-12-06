@@ -6,7 +6,7 @@
 use super::color::Rgba;
 use super::paint::Paint;
 use super::palette::Palette;
-use super::tiles::TILE_PX;
+use super::topdown::TILE;
 
 /// How long the brackets take to close in, in ms.
 const CLOSE_IN_MS: f64 = 180.0;
@@ -28,8 +28,8 @@ pub fn draw_target<P: Paint>(out: &mut P, (x, y): (i32, i32), age_ms: f64, pal: 
     let t = (age_ms / CLOSE_IN_MS).clamp(0.0, 1.0);
     // Starts a few pixels outside the tile and closes in to its place.
     let inset = BRACKET_INSET - ((1.0 - t) * 4.0).round() as i32;
-    let (l, r) = (x + inset, x + TILE_PX - inset);
-    let (top, bottom) = (y + inset, y + TILE_PX - inset);
+    let (l, r) = (x + inset, x + TILE - inset);
+    let (top, bottom) = (y + inset, y + TILE - inset);
     // Each corner as (corner x, corner y, which way the arms go).
     let corners = [
         (l, top, 1, 1),
@@ -60,8 +60,8 @@ fn arm<P: Paint>(out: &mut P, cx: i32, cy: i32, sx: i32, sy: i32, color: Rgba) {
 pub fn draw_refused<P: Paint>(out: &mut P, (x, y): (i32, i32), age_ms: f64, pal: &Palette) {
     let step = (age_ms.max(0.0) / (SHAKE_MS / SHAKE.len() as f64)) as usize;
     let shake = SHAKE.get(step).copied().unwrap_or(0);
-    let cx = x + TILE_PX / 2 + shake;
-    let cy = y + TILE_PX / 2;
+    let cx = x + TILE / 2 + shake;
+    let cy = y + TILE / 2;
     for (d, color) in [(1, pal.ink), (0, pal.accent)] {
         // Two diagonals of 2 × 2 squares.
         for i in -CROSS_HALF..CROSS_HALF {
@@ -80,8 +80,8 @@ mod tests {
         rec.rects.iter().all(|r| {
             r.x >= -slack
                 && r.y >= -slack
-                && r.x + r.w <= TILE_PX + slack + 1
-                && r.y + r.h <= TILE_PX + slack + 1
+                && r.x + r.w <= TILE + slack + 1
+                && r.y + r.h <= TILE + slack + 1
         })
     }
 
