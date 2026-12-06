@@ -122,10 +122,10 @@ pub fn camera_bounds(map: &Map, interior: bool) -> Rect {
 /// `frame(map, interior)` in world pixels.
 pub fn draw_floor(map: &Map, interior: bool) -> Pixels {
     let f = frame(map, interior);
+    // The margin around a room's walls stays transparent: the canvas under
+    // it is already filled with VOID, and a filled margin would be tinted
+    // by the night pass into a second, lighter dark around the room.
     let mut px = Pixels::new(f.w, f.h, (-f.x, -f.y));
-    if interior {
-        px.rect(f.x, f.y, f.w, f.h, VOID);
-    }
     for y in 0..i32::from(map.height()) {
         for x in 0..i32::from(map.width()) {
             draw_tile(&mut px, map, x, y, interior);
@@ -428,6 +428,18 @@ mod tests {
         assert_eq!(draw_floor(map, false), draw_floor(map, false));
         let room = maps().get(STUDY_ROOM).expect("the study room");
         assert_eq!(draw_floor(room, true), draw_floor(room, true));
+    }
+
+    #[test]
+    fn room_margin_stays_transparent_at_night() {
+        // The frame's top-left corner lies outside the walls. It must stay
+        // transparent, even after the night pass, so the canvas's own VOID
+        // shows through and the dark around the room is one single tone.
+        let room = maps().get(STUDY_ROOM).expect("the study room");
+        let mut px = draw_floor(room, true);
+        assert_eq!(px.get_buf(0, 0).a, 0);
+        super::super::night::apply(&mut px, &[], NIGHT_ROOM);
+        assert_eq!(px.get_buf(0, 0).a, 0);
     }
 
     #[test]
