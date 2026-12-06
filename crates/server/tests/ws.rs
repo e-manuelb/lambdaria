@@ -310,8 +310,8 @@ async fn client_close_is_echoed() {
 //
 // Positions refer to `crates/shared/maps/plaza.map` and `study_room.map`:
 // the study room's door is on (10, 12) on the plaza, with (10, 13) in
-// front of it, and leads to (1, 6) in the room; the room's door is on
-// (0, 6) and leads back to (10, 13).
+// front of it, and leads to (2, 6) in the room; the room's door is on
+// (2, 7), on its bottom wall, and leads back to (10, 13).
 // ---------------------------------------------------------------------
 
 /// The study room's door on the plaza.
@@ -319,9 +319,9 @@ const STUDY_DOOR: TilePos = TilePos { x: 10, y: 12 };
 /// The plaza tile in front of it.
 const STUDY_FRONT: TilePos = TilePos { x: 10, y: 13 };
 /// Where the plaza door leads, inside the room.
-const ROOM_ENTRY: TilePos = TilePos { x: 1, y: 6 };
+const ROOM_ENTRY: TilePos = TilePos { x: 2, y: 6 };
 /// The room's own door, back to the plaza.
-const ROOM_DOOR: TilePos = TilePos { x: 0, y: 6 };
+const ROOM_DOOR: TilePos = TilePos { x: 2, y: 7 };
 /// The plaza's spawn.
 const SPAWN: TilePos = TilePos { x: 21, y: 22 };
 /// Water on the plaza, where no walk can end.
@@ -624,7 +624,7 @@ async fn others_see_left_and_joined_on_door() {
     assert!(ids.contains(&c.id) && ids.contains(&a.id) && ids.len() == 2);
 
     // From now on the plaza and the room only see their own members.
-    walk_to(&mut a, pos(2, 6)).await;
+    walk_to(&mut a, pos(1, 6)).await;
     assert!(matches!(
         next_about(&mut c.client, a.id).await,
         ServerMsg::Walk { .. }
@@ -675,9 +675,9 @@ async fn sit_only_on_free_seat() {
     enter_study(&mut b).await;
     next_about(&mut a.client, b.id).await; // Joined (b)
 
-    // The chair on (3, 6) faces north-east; `a` stands on (1, 6), two
+    // The chair on (4, 6) faces north-east; `a` stands on (2, 6), two
     // tiles away: too far.
-    let chair = pos(3, 6);
+    let chair = pos(4, 6);
     let seat = Seat {
         at: chair,
         facing: Facing::Ne,
@@ -692,7 +692,7 @@ async fn sit_only_on_free_seat() {
     }
 
     // Next to it, `a` sits, and both see it.
-    walk_to(&mut a, pos(2, 6)).await;
+    walk_to(&mut a, pos(5, 6)).await;
     send_msg(&mut a, ClientMsg::Sit { at: chair }).await;
     let sat = ServerMsg::Sat { id: a.id, seat };
     assert_eq!(next_about(&mut a.client, a.id).await, sat);
@@ -703,12 +703,12 @@ async fn sit_only_on_free_seat() {
     assert_eq!(next_about(&mut b.client, a.id).await, sat);
 
     // The seat is taken: `b`, next to it too, is refused.
-    walk_to(&mut b, pos(2, 7)).await;
+    walk_to(&mut b, pos(4, 7)).await;
     send_msg(&mut b, ClientMsg::Sit { at: chair }).await;
     assert_eq!(
         next_msg(&mut b.client).await,
         ServerMsg::Corrected {
-            pos: pos(2, 7),
+            pos: pos(4, 7),
             seq: 0
         }
     );
@@ -718,7 +718,7 @@ async fn sit_only_on_free_seat() {
     enter_study(&mut c).await;
     let seen = c.players.iter().find(|p| p.id == a.id).expect("a is there");
     assert_eq!(seen.seat, Some(seat));
-    assert_eq!(seen.pos, pos(2, 6), "a stands up where it sat down from");
+    assert_eq!(seen.pos, pos(5, 6), "a stands up where it sat down from");
 
     // Once `a` stands up, the seat is free for `b`.
     walk_to(&mut a, pos(1, 7)).await;
