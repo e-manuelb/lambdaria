@@ -1,0 +1,488 @@
++++
+title = "Session, token and JWT"
+npc = "Sealer Teobaldo"
+hello = [
+  "Royal Sealer, at your service. Show me your safe-conduct.",
+  "Anyone can read what's written on it. Forge my seal? No one.",
+]
+after = "A good seal can't be canceled. That's why mine is valid only until the change of the guard."
+
+[techniques.fixed-algorithm]
+name = "Fixed algorithm on the server"
+desc = "The verifier uses the algorithm from its configuration, never the header's alg: none and algorithm swaps die there."
+
+[techniques.short-access-token]
+name = "Short access, revocable refresh"
+desc = "The user's access JWT expires in 5 to 15 minutes, and the refresh token stays on the server: block the account, revoke the refresh and the session drops."
+
+[techniques.shared-session]
+name = "Session in a common place"
+desc = "With several replicas, the session goes to a store they all read (Spring Session with Redis), not into one replica's memory."
++++
+
+# Where the proof of login lives
+
+- After login, either the server keeps the state and gives me an id (session), or it gives me a signed token that carries the state (JWT).
+- An in-memory session breaks with replicas: each heap only knows the logins born in it. The fix is Spring Session with Redis.
+- The question that decides: where does the state live, and how much does revoking cost.
+
+## ideia.md
+
+```md
+# Where the proof of login lives
+- **Basic** sends user and password on every **HTTP** (Hypertext Transfer Protocol) request. Base64 hides nothing.
+- **Session**: a random id in the cookie. The state stays on the server.
+- **Opaque token**: a random bearer that the server looks up.
+- **JWT** (JSON Web Token): the state goes inside the token, signed.
+**Where does the state live, and how much does revoking cost?**
+```
+
+```notes
+2 = "Basic survives between internal systems, always over **HTTPS** (HTTP Secure), in an **API** (Application Programming Interface)."
+3 = "Authentication is who you are. Authorization is what you can do."
+```
+
+```panel
+kind = "table"
+title = "The four schemes"
+header = ["Scheme", "Where the state lives", "Revoking"]
+rows = [
+  ["Basic", "nowhere: the password goes every time", "change the password"],
+  ["Session", "on the server (memory, Redis)", "instantly: delete the record"],
+  ["Opaque token", "on the server, looked up on every use", "instantly: delete the record"],
+  ["JWT", "inside the token", "only at `exp`, with no extra state"],
+]
+```
+
+## SessionOnThreeInstances.java
+
+```java
+import java.util.*;
+
+public class SessionOnThreeInstances {
+    record Inst(String name, Map<String, String> mem) {}
+
+    interface Strategy {
+        String login(Inst i, String user);
+        Optional<String> whoIs(Inst i, String cred);
+        void logout(Inst i, String cred);
+    }
+
+    // in memory: only the login's replica knows it
+    static class InMemory implements Strategy {
+        public String login(Inst i, String u) {
+            i.mem().put("JSESSIONID=s1", u);
+            return "JSESSIONID=s1";
+        }
+        public Optional<String> whoIs(Inst i, String c) {
+            return Optional.ofNullable(i.mem().get(c));
+        }
+        public void logout(Inst i, String c) {
+            i.mem().remove(c);
+        }
+    }
+
+    // what Spring Session with Redis does
+    static class Shared implements Strategy {
+        final Map<String, String> redis = new HashMap<>();
+        public String login(Inst i, String u) {
+            redis.put("SESSION=r1", u);
+            return "SESSION=r1";
+        }
+        public Optional<String> whoIs(Inst i, String c) {
+            return Optional.ofNullable(redis.get(c));
+        }
+        public void logout(Inst i, String c) {
+            redis.remove(c);
+        }
+    }
+
+    // token: nobody stores anything, everyone has the key
+    static class SignedToken implements Strategy {
+        static String seal(String u) {
+            return Integer.toHexString(
+                (u + "key").hashCode());
+        }
+        public String login(Inst i, String u) {
+            return u + "." + seal(u);
+        }
+        public Optional<String> whoIs(Inst i, String c) {
+            String[] p = c.split("\\.");
+            return p[1].equals(seal(p[0]))
+                ? Optional.of(p[0]) : Optional.empty();
+        }
+        public void logout(Inst i, String c) { }
+    }
+
+    static void run(String title, Strategy s) {
+        var pool = List.of(
+            new Inst("A", new HashMap<>()),
+            new Inst("B", new HashMap<>()),
+            new Inst("C", new HashMap<>()));
+        String order = "ABCBA"; // the load balancer
+        System.out.println("== " + title);
+        String c = s.login(pool.get(0), "ana");
+        System.out.println("login  A  " + c);
+        for (int k = 1; k < 5; k++) {
+            var i = pool.get(order.charAt(k) - 'A');
+            if (k == 3) {
+                s.logout(i, c);
+                System.out.println("logout " + i.name());
+                continue;
+            }
+            String r = s.whoIs(i, c)
+                .map(u -> "200 " + u).orElse("401");
+            System.out.println("GET    "
+                + i.name() + "  " + r);
+        }
+    }
+
+    public static void main(String[] args) {
+        run("memory", new InMemory());
+        run("Redis", new Shared());
+        run("token", new SignedToken());
+    }
+}
+```
+
+```output
+== memory
+login  A  JSESSIONID=s1
+GET    B  401
+GET    C  401
+logout B
+GET    A  200 ana
+== Redis
+login  A  SESSION=r1
+GET    B  200 ana
+GET    C  200 ana
+logout B
+GET    A  401
+== token
+login  A  ana.abc1e40b
+GET    B  200 ana
+GET    C  200 ana
+logout B
+GET    A  200 ana
+```
+
+```notes
+4 = "It's Tomcat's default HttpSession: it lives in the replica's heap. Restart the replica and the session vanishes with it."
+45 = "hashCode in place of a signature just to keep it short; ch. 2 signs for real."
+55 = "Nothing to delete: ch. 3 solves that."
+```
+
+## incidente-escalar.log
+
+{{quiz:c1-incident-1}}
+
+# Read by everyone, forged by no one
+
+- The JWT is header.payload.signature; header and payload are base64url: anyone can read them, nothing sensitive goes there.
+- The signature covers header and payload: change one byte and it doesn't match.
+- The server fixes the algorithm and checks the signature before the claims.
+- HS256 signs and verifies with the same key; in RS256, only the issuer signs.
+
+## ideia.md
+
+```md
+# Read by everyone, forged by no one
+- The JWT has three pieces separated by dots: `header.payload.signature`.
+- Header and payload are **base64url**: an encoding, not encryption.
+- The signature is an **HMAC** (Hash-based Message Authentication Code): the **SHA** (Secure Hash Algorithm) hash of the content, mixed with the key.
+- Validation order: algorithm from the configuration, signature, `exp` and `nbf`, `iss`, `aud`.
+- In **HS256** (HMAC with SHA-256), the key has 256 random bits. Without it, the service fails at startup.
+```
+
+```notes
+2 = "Registered claims: `sub` (who), `iat` (issued), `exp` (expires), `jti` (token id, used in ch. 3)."
+3 = "Need to hide it? **JWE** (JSON Web Encryption) encrypts, but it's rare: keep sensitive data out of the token."
+6 = "With one valid token, keys are tested outside the API, with no requests: a short or sample key falls to a dictionary."
+```
+
+```panel
+kind = "flow"
+title = "What the server checks, in order"
+steps = [
+  "format",
+  "alg",
+  "signature",
+  "exp and nbf",
+  "iss",
+  "aud",
+]
+```
+
+## Jwt.java
+
+```java
+import static java.nio.charset.StandardCharsets.UTF_8;
+
+import java.security.MessageDigest;
+import java.util.Base64;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+
+public class Jwt {
+    static final byte[] KEY = // 256 bits
+        "example-secret-with-32-bytes-ok!"
+            .getBytes(UTF_8);
+    static final Base64.Encoder B64 =
+        Base64.getUrlEncoder().withoutPadding();
+
+    static String b64(String json) {
+        return B64.encodeToString(json.getBytes(UTF_8));
+    }
+
+    static String hmac(String data)
+            throws Exception {
+        Mac mac = Mac.getInstance("HmacSHA256");
+        mac.init(new SecretKeySpec(KEY, "HmacSHA256"));
+        return B64.encodeToString(
+            mac.doFinal(data.getBytes(UTF_8)));
+    }
+
+    static boolean verify(String jwt)
+            throws Exception {
+        int i = jwt.lastIndexOf('.');
+        String expected = hmac(jwt.substring(0, i));
+        return MessageDigest.isEqual(
+            expected.getBytes(UTF_8),
+            jwt.substring(i + 1).getBytes(UTF_8));
+    }
+
+    public static void main(String[] args)
+            throws Exception {
+        String h = b64("{\"alg\":\"HS256\"}");
+        String p = b64("{\"sub\":\"ana\","
+            + "\"role\":\"customer\"}");
+        String jwt = h + "." + p + "."
+            + hmac(h + "." + p);
+        for (String part : jwt.split("\\."))
+            System.out.println(part);
+        System.out.println("original: "
+            + verify(jwt));
+
+        String admin = b64("{\"sub\":\"ana\","
+            + "\"role\":\"admin\"}");
+        System.out.println("became admin: "
+            + verify(jwt.replace(p, admin)));
+    }
+}
+```
+
+```output
+eyJhbGciOiJIUzI1NiJ9
+eyJzdWIiOiJhbmEiLCJyb2xlIjoiY3VzdG9tZXIifQ
+WcJA6ukJkpf1UfLujSktCVdP-KLzIXw4l3k4VLUw4xA
+original: true
+became admin: false
+```
+
+```notes
+30 = "Verifying is redoing the signature with the same key: whoever verifies can sign. In **RS256** (RSA with SHA-256), the private key signs and the public one verifies."
+31 = "Compares in constant time: it doesn't leak how many bytes matched."
+51 = "The attacker swaps the payload and keeps the old signature: they don't have the key."
+```
+
+## armadilha.java
+
+{{quiz:c2-trap-1}}
+
+## incidente-homolog.log
+
+{{quiz:c2-incident-1}}
+
+# Revoking the ticket nobody kept
+
+- Logging out of a stateless JWT revokes nothing: the copy is valid until exp. That's why the access token lasts 5 to 15 minutes.
+- The refresh token, long-lived, is opaque, stays on the server only as a hash, and is the revocable part.
+- With rotation, an old refresh that reappears is a copy, and the whole family falls.
+- Revoking before exp brings state back: a deny list by jti or a version per user.
+
+## incidente-pix.log
+
+{{quiz:c3-incident-1}}
+
+## ideia.md
+
+```md
+# Short access, a refresh you can revoke
+- **Access token**: the 5-to-15-minute JWT that reaches the API.
+- **Refresh token**: long-lived, only good for asking for a new access token.
+- The refresh is **opaque** (256 random bits), and the database stores only the hash.
+- **Rotation**: each use returns a new refresh and marks the old one as used. All belong to the same **family**.
+- An old refresh that reappears is a copy: **the whole family falls.**
+```
+
+```notes
+2 = "A claim is a snapshot from issuance: a role removed now stays valid until exp. A data rule (owner of account 43) is checked in the database."
+5 = "Two tabs renewing together look like reuse: many systems briefly accept the previous refresh."
+```
+
+```panel
+kind = "table"
+title = "How to revoke a JWT"
+header = ["Way", "Cost"]
+rows = [
+  ["Short expiration", "no state, but blocking takes until exp"],
+  ["Deny list by `jti`", "one lookup per request; **TTL** (Time To Live) = what's left until exp"],
+  ["Version per user", "one lookup per request; bump the version and all old tokens fall"],
+  ["Rotate the key", "logs everyone out"],
+]
+```
+
+## RefreshRotation.java
+
+```java
+import java.security.*;
+import java.util.*;
+
+public class RefreshRotation {
+    record Reg(String family, boolean used) {}
+    static Map<String, Reg> db = new HashMap<>();
+    static Set<String> revoked = new HashSet<>();
+
+    static String sha256(String s) throws Exception {
+        var d = MessageDigest.getInstance("SHA-256")
+            .digest(s.getBytes());
+        return HexFormat.of().formatHex(d);
+    }
+
+    static String issue(String fam) throws Exception {
+        var b = new byte[32]; // 256 random bits
+        new SecureRandom().nextBytes(b);
+        String refresh =
+            HexFormat.of().formatHex(b);
+        db.put(sha256(refresh),
+            new Reg(fam, false));
+        return refresh;
+    }
+
+    static String renew(String refresh)
+            throws Exception {
+        String hash = sha256(refresh);
+        Reg r = db.get(hash);
+        if (revoked.contains(r.family())) {
+            System.out.println(
+                "denied: session revoked");
+            return null;
+        }
+        if (r.used()) {
+            revoked.add(r.family());
+            System.out.println(
+                "reuse: family revoked");
+            return null;
+        }
+        db.put(hash,
+            new Reg(r.family(), true));
+        System.out.println("renewed: new refresh");
+        return issue(r.family());
+    }
+
+    public static void main(String[] a)
+            throws Exception {
+        String r1 = issue("family-1");
+        System.out.println("login: issues r1");
+        String r2 = renew(r1); // the user
+        renew(r1); // attacker, with the copy
+        renew(r2); // the user, again
+    }
+}
+```
+
+```output
+login: issues r1
+renewed: new refresh
+reuse: family revoked
+denied: session revoked
+```
+
+```notes
+20 = "If the database leaks, refresh tokens don't: only the hash is stored, like a password."
+40 = "In the database it's UPDATE ... SET used = true WHERE hash = ? AND used = false: with two simultaneous requests, only one wins."
+```
+
+# Cookie, header and the browser
+
+- The browser sends the cookie by itself, which is why the cookie brings CSRF. It doesn't invent the Authorization header.
+- The session cookie goes out with HttpOnly, Secure and SameSite=Lax.
+- csrf(c -> c.disable()) only on an API that authenticates by Bearer and is STATELESS.
+- A token in localStorage is read by any script on the page: in the browser, I prefer a BFF with an HttpOnly cookie.
+
+## ideia.md
+
+```md
+# The browser sends the cookie by itself
+- A cookie is automatic: another site fires the request carrying your session. That's **CSRF** (Cross-Site Request Forgery).
+- The Bearer in `Authorization` doesn't go by itself: the code chooses to send it.
+- Token in `localStorage` + **XSS** (Cross-Site Scripting) = token taken away.
+- The **SPA** (Single-Page Application) talks to a **BFF** (Backend for Frontend): it keeps the tokens and hands the browser only an HttpOnly cookie.
+```
+
+```notes
+2 = "SameSite looks at the site, not the origin: app.example.com and blog.example.com are the same site, and Lax lets GET navigation through."
+4 = "XSS with HttpOnly still acts as the user while the page is open, but doesn't take the credential away."
+```
+
+```panel
+kind = "table"
+title = "Session cookie attributes"
+header = ["Attribute", "What it does"]
+rows = [
+  ["`HttpOnly`", "hides the cookie from JavaScript: XSS can't read it"],
+  ["`Secure`", "only sends over HTTPS"],
+  ["`SameSite=Lax`", "doesn't go on a request from another site, except GET navigation; cuts most CSRF"],
+  ["`SameSite=Strict`", "never goes from another site: whoever arrives by an external link shows up logged out"],
+  ["`SameSite=None`", "always goes and requires Secure; only for an iframe or single sign-on"],
+]
+```
+
+## incidente-xss.text
+
+{{quiz:c4-incident-1}}
+
+## SecurityConfig.java
+
+{{quiz:c4-trap-1}}
+
+# Going deeper: what the interviewer digs into
+
+- Key rotation: publish, wait longer than the cache, sign with the new one and retire the old one only after the last exp.
+- Everything in the header belongs to the attacker until the signature: alg, kid, jku and x5u stay bound to the configuration.
+- Revoking and throwing an exception in a @Transactional undoes the revocation on rollback.
+- Boot's session timeout is idle, not absolute; maximumSessions with replicas needs a shared registry.
+
+## incidente-rotacao.log
+
+{{quiz:c5-incident-1}}
+
+## header-atacante.md
+
+```md
+# The header belongs to the attacker
+- Until the signature is checked, everything in the header is attacker input.
+- `alg`: swap RS256 for HS256 and use the public key as the HMAC secret. That's algorithm confusion.
+- `kid` used to build a path or **SQL** (Structured Query Language) has led to path traversal and SQL injection.
+- `jku` and `x5u` point to the **URL** (Uniform Resource Locator) with the attacker's key.
+- Rule: the algorithm and the key source come from the configuration (**RFC** (Request for Comments) 8725). NimbusJwtDecoder already does this.
+```
+
+```notes
+6 = "Private key leaked? Removing it from the JWKS doesn't revoke: each service trusts its cached copy until it expires. A cache of minutes and a way to force a refresh."
+```
+
+```panel
+kind = "table"
+title = "What the attacker changes in the header"
+header = ["Field", "Attack", "Defense"]
+rows = [
+  ["`alg`", "none, or RS256 turned into HS256 with the public key", "algorithm fixed in the configuration"],
+  ["`kid`", "a file path or SQL built from the value", "resolve only inside your own key set"],
+  ["`jku`, `x5u`", "URL with the attacker's key", "ignore, or an allow list of URLs"],
+]
+```
+
+## RenewRefresh.java
+
+{{quiz:c5-trap-1}}

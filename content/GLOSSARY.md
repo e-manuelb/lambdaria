@@ -202,6 +202,24 @@ Delivery.
 | Guardiã Clotilde das Lombadas | Guardian Clotilde of the Book Spines | the epithet is in the table below |
 | Mestre Bartolomeu Remissivo | Master Bartolomeu Remissivo | `Remissivo` comes from `índice remissivo`; kept as his surname |
 
+### Named NPCs of the HTTP & Security island
+
+Honorific plus a personal name, shown in full as for Delivery and Data. The
+honorifics are in the table above.
+
+| PT | EN | Notes |
+|---|---|---|
+| Arauto Clemente | Herald Clemente | |
+| Chanceler Aurélia | Chancellor Aurélia | |
+| Copista Hermengarda | Copyist Hermengarda | |
+| Embaixador Fulgêncio | Ambassador Fulgêncio | |
+| Mestra de Armas Rosália | Master-at-Arms Rosália | |
+| Mestre Ferrabrás | Master Ferrabrás | |
+| Notária Leocádia | Notary Leocádia | |
+| Selador Teobaldo | Sealer Teobaldo | |
+| Sentinela Bráulio | Sentinel Bráulio | |
+| Tesoureiro Otávio | Treasurer Otávio | |
+
 ### Epithets and qualifiers
 
 | PT | EN | Used in |
@@ -264,13 +282,20 @@ if the PT word has more than one meaning.
 | aquecimento | warm-up | the JIT warm-up before traffic |
 | árbitro | arbiter | the member of a replica set that only votes |
 | aresta | edge | graphs |
+| Arquivo (a place) | Archive | the Notary's records room in the GDPR master; `arquivo` as a file stays `file` |
 | ata (lacrada) | record (sealed record) | a migration file in Friar Anselmo Lacre's lines |
 | cabeça (de chefe) | head | the Delivery boss's two heads: `Cabeça HEAD` → `HEAD head` |
 | caderno | notebook | Terraform state metaphor: "list, notebook and bill" |
 | cartório | registry office | flavor: `Cartório:` in an `ideia.md` |
+| chamado | ticket | a support ticket |
 | chave candidata | candidate key | |
+| Cidadela | Citadel | the HTTP & Security island's setting |
+| ciência | awareness | GDPR: `72 h from awareness` of a breach |
+| Cofre (a place) | Vault | the Treasurer's vault in the Password hashing master |
 | colunar larga | wide-column | the NoSQL family |
+| controlador | data controller | GDPR; plain `controller` is a Spring controller |
 | dependência funcional | functional dependency | |
+| dias úteis | business days | |
 | escrevente | scribe | a clerk's assistant; flavor in the transactions master |
 | escrita confirmada | acknowledged write | |
 | esteira | pipeline | CI/CD; an NPC may say "line" in a voice line |
@@ -284,13 +309,18 @@ if the PT word has more than one meaning.
 | lista de proibidos | deny list | not `blocklist` |
 | livro de protocolo | logbook | the write-ahead log metaphor |
 | nota (fiscal) | invoice | the Brazilian tax invoice issued after an order |
+| operador | processor | GDPR; `suboperador` is `sub-processor` |
 | padrão de acesso | access pattern | |
 | par (de um join) | pair | a pair of rows the join produces |
+| Porto | Harbor | the Networking region, referenced from other masters |
 | prefeitura | city hall | the municipal system a consumer calls |
 | primário, secundário | primary, secondary | leader-follower roles |
+| Quartel | Barracks | the Master-at-Arms' post in the OWASP master |
 | réplica síncrona, réplica assíncrona | synchronous replica, asynchronous replica | |
 | roteiro (mock) | script | Mockito stubbing: a mock follows a script |
+| salvo-conduto | safe-conduct | a pass that travels with the bearer; OAuth/JWT imagery |
 | sessão causal | causal session | MongoDB |
+| sigilo futuro | forward secrecy | TLS |
 | simulado | mock interview | the timed practice interview |
 | árvore | tree | |
 | assinatura | signature | a cryptographic or method signature; a plan subscription is `subscription`; a Reactor subscription is `subscription` |
@@ -476,7 +506,7 @@ if the PT word has more than one meaning.
 | plantão | on call | incident titles `Plantão · ...` become `On Call · ...` |
 | ponteiro | pointer | `dois ponteiros` is `two pointers` |
 | porta | port | a network port; a building's door is `door` |
-| prazo | deadline | `estimate` when it is a project estimate |
+| prazo | deadline | `estimate` when it is a project estimate; `lifetime` when it is a validity span (certificate validity, cache TTL) |
 | produtor | producer | |
 | programação dinâmica | dynamic programming |  |
 | projeção | projection | a balance or view computed from the journal |
@@ -525,6 +555,7 @@ if the PT word has more than one meaning.
 | teste | test | |
 | teto | ceiling | `cap` for a limit set on purpose |
 | tipo | type | |
+| titular | data subject | GDPR; an account owner is `holder` |
 | tópico | topic | |
 | tráfego | traffic | |
 | transação | transaction | |
@@ -534,6 +565,7 @@ if the PT word has more than one meaning.
 | troca de primário | primary switch | |
 | troco | change | money given back; the coin-change problem |
 | tumba | tombstone | an LSM delete marker |
+| Usina | Plant | the Scale & Observability region, referenced from other masters |
 | usuário | user | |
 | valor | value | an amount of money is `amount` |
 | variável de ambiente | environment variable | |

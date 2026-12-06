@@ -1,0 +1,390 @@
++++
+title = "SOAP, gRPC and GraphQL"
+npc = "Ambassador Fulgêncio"
+hello = [
+  "Greetings. I speak three court languages, and each kingdom demands its own.",
+  "To the bank, a sealed letter in XML. To the neighbors, short code. To the people, a free question.",
+]
+after = "Diplomacy is knowing which language each kingdom speaks, and what it costs."
+
+[techniques.field-number-contract]
+name = "The field number is the contract"
+desc = "In the .proto, never change or reuse a field's number; when you remove it, mark it as reserved."
+
+[techniques.always-deadline]
+name = "A deadline on every call"
+desc = "A gRPC call without withDeadlineAfter waits forever and ties up the caller's threads."
+
+[techniques.query-cost-limit]
+name = "Depth and cost limits"
+desc = "A public GraphQL API analyzes the query before running it and refuses one that is too deep or too expensive."
++++
+
+# Who designs the response
+
+- REST returns fixed resources: useless fields, and another round for the linked ones.
+- SOAP and gRPC: a made-to-measure operation. GraphQL: the client asks.
+- Public REST, gRPC between services, GraphQL as a BFF, SOAP only if the partner demands it.
+
+## ideia.md
+
+```md
+# Who designs the response
+- "Order detail" screen: **REST** (Representational State Transfer) returns each resource whole, with useless fields (**over-fetching**).
+- The order carries only ids: one more round (**under-fetching**), and each one costs an RTT (Round-Trip Time).
+- **RPC** (Remote Procedure Call): one operation returns everything at once.
+- **SOAP** (Simple Object Access Protocol) does RPC in XML (Extensible Markup Language). The contract is the WSDL (Web Services Description Language).
+- **gRPC** (gRPC Remote Procedure Calls) does RPC in binary. The contract is a `.proto` file.
+- **GraphQL**: the client picks the fields; the response is JSON (JavaScript Object Notation).
+All over HTTP (Hypertext Transfer Protocol). What changes is who designs the API's (Application Programming Interface) response.
+```
+
+```notes
+5 = "Lives where a formal contract weighs more: banks, insurers, government. It's legacy you integrate with, not a choice for starting from scratch."
+6 = "Shines between services: small messages, a contract generated on both sides, streaming. The browser needs a proxy; binary is hard to debug."
+7 = "In the page's lab, unchecking fields shrinks the GraphQL response, not the REST one."
+```
+
+```panel
+kind = "bars"
+title = "Bytes for the same screen"
+caption = "Output of the page's program. Ch. 2 shows why gRPC fits in 53."
+unit = "bytes"
+items = [
+  { label = "REST (4 requests, 2 rounds)", value = 506.0, color = "num" },
+  { label = "GraphQL", value = 198.0, color = "fn" },
+  { label = "SOAP", value = 568.0, color = "erro" },
+  { label = "gRPC", value = 53.0, color = "ok" },
+]
+```
+
+## Rounds.java
+
+```java
+public class Rounds {
+    static final int MOBILE = 100; // ms
+    static final int INTERNAL = 1; // datacenter
+
+    // each round waits one whole RTT
+    static int waits(int rounds, int rtt) {
+        return rounds * rtt;
+    }
+
+    public static void main(String[] args) {
+        // GET /orders/1001, then customer
+        // and products in parallel
+        int rest = waits(2, MOBILE);
+
+        // 1 POST /graphql; inside, order,
+        // items and products, one after another
+        int bff = waits(1, MOBILE)
+            + waits(3, INTERNAL);
+
+        System.out.println("REST over mobile: "
+            + rest + " ms");
+        System.out.println("GraphQL/BFF: "
+            + bff + " ms");
+    }
+}
+```
+
+```output
+REST over mobile: 200 ms
+GraphQL/BFF: 103 ms
+```
+
+```notes
+2 = "Illustrative value, the same as on the page. It's the Harbor's math: latency = RTT × waits."
+13 = "The 2nd round waits for the 1st: the customer and product ids come in it."
+17 = "The **BFF** (Backend for Frontend) doesn't eliminate the lookups: it moves them close to the data."
+```
+
+## incidente-wsdl.txt
+
+{{quiz:c1-incident-1}}
+
+# In gRPC, the number is the contract
+
+- The contract is the .proto; protoc generates the client stub and the server base.
+- Only the field number travels on the wire: tag = (number << 3) | wire type, and integers in varint, 7 bits per byte.
+- A new field gets a new number; I never change a number or a type; a removed one becomes reserved.
+
+## ideia.md
+
+```md
+# The name doesn't travel, only the number
+- The contract is a `.proto`: services, methods and messages. `protoc` generates the client **stub** and the server base.
+- Each field goes as **tag** + value. Tag = `(number << 3) | wire type`.
+- Integers go in **varint**: 7 bits per byte. 150 becomes `08 96 01`; 1001 fits in 2 bytes.
+- Each call is an HTTP/2 stream, with 5 bytes in front: 1 for "compressed?" and 4 for the length.
+- The browser doesn't speak gRPC directly: it needs **gRPC-Web** and a proxy.
+```
+
+```notes
+3 = "The wire type tells the size of the value. That way the reader skips a field whose number it doesn't know."
+5 = "Many calls run together on a single connection: that's HTTP/2 multiplexing, taught at the Harbor."
+```
+
+```panel
+kind = "table"
+title = "The response's bytes"
+caption = "Only whoever has the `.proto` knows field 1 is id. The whole response: 48 bytes + 5 of framing."
+header = ["Bytes", "Meaning"]
+rows = [
+  ["`08 e9 07`", "field 1, varint: 1001"],
+  ["`12 04 50 41 49 44`", "field 2, length 4: \"PAID\""],
+  ["`18 fa 74`", "field 3, varint: 14970"],
+]
+```
+
+## Protobuf.java
+
+```java
+import java.io.ByteArrayOutputStream;
+import java.util.HexFormat;
+
+public class Protobuf {
+    // 7 bits per byte; bit 8 says "more follows"
+    static void varint(ByteArrayOutputStream out,
+                       long v) {
+        while ((v & ~0x7FL) != 0) {
+            out.write((int) ((v & 0x7F) | 0x80));
+            v >>>= 7;
+        }
+        out.write((int) v);
+    }
+
+    public static void main(String[] args) {
+        var pb = new ByteArrayOutputStream();
+        varint(pb, (1 << 3) | 0); // field 1, varint
+        varint(pb, 150);
+        var hex = HexFormat.ofDelimiter(" ");
+        System.out.println("field 1 = 150: "
+            + hex.formatHex(pb.toByteArray()));
+
+        var id = new ByteArrayOutputStream();
+        varint(id, 1001);
+        System.out.println("varint of 1001: "
+            + hex.formatHex(id.toByteArray()));
+
+        String json = "{\"id\":150}";
+        System.out.println("protobuf: " + pb.size()
+            + " bytes, JSON: " + json.length()
+            + " bytes");
+        // the name "id" doesn't travel, only the number 1
+    }
+}
+```
+
+```output
+field 1 = 150: 08 96 01
+varint of 1001: e9 07
+protobuf: 3 bytes, JSON: 10 bytes
+```
+
+```notes
+9 = "Keeps the low 7 bits and sets bit 8: \"another byte follows\". The last byte goes out without it."
+17 = "The field number shifted 3 bits, plus the wire type: 0 is varint, 2 is length + bytes."
+```
+
+## armadilha.proto
+
+{{quiz:c2-trap-1}}
+
+# gRPC in production: deadline and balancing
+
+- Without a deadline a gRPC call waits forever: withDeadlineAfter on every call, shorter than the caller's own deadline.
+- The code says whether I retry: UNAVAILABLE yes, DEADLINE_EXCEEDED only if idempotent, NOT_FOUND never.
+- The channel uses one long HTTP/2 connection, and an L4 Service balances connections: per-call balancing, with round_robin and a headless service or an L7 proxy.
+- With plain DNS, maxConnectionAge on the server makes new pods receive traffic.
+
+## ideia.md
+
+```md
+# One channel, many calls
+- The `ManagedChannel` keeps one long HTTP/2 connection and multiplexes everything on it. One per destination, reused, like the HttpClient.
+- A **deadline** on every call: the deadline travels with it, and the server knows how much is left.
+- Without a deadline there's no limit: a stuck partner ties up the caller's threads.
+- Every call ends with a **status code**. It, not the text, says whether it's worth retrying.
+```
+
+```panel
+kind = "table"
+title = "Worth retrying?"
+caption = "Backoff with jitter belongs to the HTTP and REST master."
+header = ["Code", "Retry?"]
+rows = [
+  ["`UNAVAILABLE`", "yes: it usually never even arrived; in payments, only with an idempotency key"],
+  ["`DEADLINE_EXCEEDED`", "only if idempotent: the server may have executed it"],
+  ["`NOT_FOUND`, `INVALID_ARGUMENT`", "never: the response won't change"],
+]
+```
+
+## armadilha.java
+
+{{quiz:c3-trap-1}}
+
+## incidente-pod.log
+
+{{quiz:c3-incident-1}}
+
+# GraphQL: the cost changes sides
+
+- A typed schema, the client asks only for the fields, one resolver per field: good for a BFF.
+- A resolver per field causes N+1: 50 orders become 201 SELECTs. The fix is the DataLoader, Spring's @BatchMapping.
+- What stays on the server: hard HTTP caching, errors with 200, a cost limit, per-field authorization.
+
+## ideia.md
+
+```md
+# The client asks, the server pays
+- The server publishes a typed **schema**. The client sends, almost always in a `POST /graphql`, only the fields it wants.
+- The server calls one **resolver** per field. One round, just the order: that's why it shines as a BFF.
+- **N+1**: each resolver fetches on its own. The **DataLoader** gathers the lookups into a batch.
+- **HTTP caching** almost disappears: everything is a POST to the same address.
+- An error can come with status 200 and an `errors` array.
+- The client writes the query: limit depth and cost **before** running it, and authorize per field, not per endpoint.
+```
+
+```notes
+4 = "In Spring for GraphQL, the batch is @BatchMapping: one method receives all the parents together."
+6 = "The GraphQL over HTTP spec asks for a 4xx only when the query doesn't even run."
+7 = "graphql-java ships MaxQueryDepthInstrumentation and MaxQueryComplexityInstrumentation; Spring Boot applies every Instrumentation bean."
+```
+
+```panel
+kind = "flow"
+title = "One query, many resolvers"
+caption = "If each resolver goes to the database: 1 + 50 + 50 + 100 = 201 lookups."
+steps = [
+  "Query.recentOrders",
+  "Order.customer",
+  "Order.items",
+  "Item.product",
+]
+```
+
+## incidente-201.log
+
+{{quiz:c4-incident-1}}
+
+## Resolvers.java
+
+```java
+import static java.util.stream.Collectors.toSet;
+
+import java.util.*;
+
+public class Resolvers {
+    record Order(int id, int customerId) {}
+    record Item(int orderId, int productId) {}
+
+    // fake repository: each call, 1 SELECT
+    static int selects;
+    static <T> T select(T rows) {
+        selects++;
+        return rows;
+    }
+
+    static List<Order> recent() {
+        var l = new ArrayList<Order>();
+        for (int i = 1; i <= 50; i++)
+            l.add(new Order(i, i % 7));
+        return select(l);
+    }
+
+    static List<Item> items(Collection<Integer> os) {
+        var l = new ArrayList<Item>();
+        for (int o : os) {
+            l.add(new Item(o, 1));
+            l.add(new Item(o, 2));
+        }
+        return select(l);
+    }
+
+    static Map<Integer, String> byId(
+            Collection<Integer> ids, String table) {
+        var m = new HashMap<Integer, String>();
+        for (int id : ids) m.put(id, table + id);
+        return select(m);
+    }
+
+    public static void main(String[] args) {
+        // one resolver per object: fetches on its own
+        for (var o : recent()) {
+            byId(List.of(o.customerId()), "customer");
+            for (var i : items(List.of(o.id())))
+                byId(List.of(i.productId()), "prod");
+        }
+        System.out.println("field by field: "
+            + selects + " SELECTs");
+
+        // one resolver per field: the whole list
+        selects = 0;
+        var os = recent();
+        var customers = byId(os.stream()
+            .map(Order::customerId).collect(toSet()),
+            "customer");
+        var its = items(os.stream()
+            .map(Order::id).toList());
+        var prods = byId(its.stream()
+            .map(Item::productId).collect(toSet()),
+            "prod");
+        System.out.println("by batch: " + selects
+            + " SELECTs (" + customers.size()
+            + " customers, " + prods.size()
+            + " products)");
+    }
+}
+```
+
+```output
+field by field: 201 SELECTs
+by batch: 4 SELECTs (7 customers, 2 products)
+```
+
+```notes
+42 = "It's the plain @SchemaMapping: runs once per order. 50 orders, 50 customer lookups."
+52 = "It's the @BatchMapping: `Map<Order, Customer> customer(List<Order> batch)`, called once with all orders."
+53 = "In Spring the map comes from toMap, which rejects null: leave out the order with no customer."
+```
+
+# Going deeper: what the interviewer digs into
+
+- Above 4 MB the gRPC receiver refuses with RESOURCE_EXHAUSTED: I paginate or stream in chunks, respecting isReady.
+- Keepalive on the client needs permitKeepAliveTime on the server, or you get GOAWAY too_many_pings.
+- A business error with data goes in a google.rpc.Status with typed details; hedging, only on idempotent calls.
+- Public GraphQL: cost by points and trusted documents; APQ doesn't protect; a field leaves with @deprecated and measurement.
+
+## incidente-grande.log
+
+{{quiz:c5-incident-1}}
+
+## graphql-publico.md
+
+```md
+# Public GraphQL: one request takes down the database
+- The client nests deep, asks for huge lists, repeats an expensive field with **aliases** or sends several operations in one POST.
+- A per-request rate limit sees just one. Charge **cost points** per client, weighting lists by `first` or `limit`, like the GitHub API.
+- In your own app: **trusted documents** (persisted queries) registered at build time. The client sends only the hash, by GET, which the CDN caches.
+- **APQ** (Automatic Persisted Queries) registers on first use: saves bandwidth, doesn't protect.
+- A schema that isn't public: `spring.graphql.schema.introspection.enabled=false`.
+- No /v2: mark the field `@deprecated`, measure who still asks for it, and only then remove it.
+```
+
+```panel
+kind = "table"
+title = "Defense: does it protect?"
+header = ["Defense", "Protects?"]
+rows = [
+  ["per-request rate limit", "no"],
+  ["timeout", "no: the database already got it"],
+  ["`MaxQueryComplexityInstrumentation`", "yes"],
+  ["trusted documents", "yes"],
+  ["APQ", "no"],
+]
+```
+
+## incidente-ping.log
+
+{{quiz:c5-incident-2}}
