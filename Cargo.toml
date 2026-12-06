@@ -17,11 +17,27 @@ repository = "https://github.com/e-manuelb/lambdaria"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
-# The browser client ships as WebAssembly, where download size matters more
-# than the last bit of speed: optimize its own code for size. Only this
-# crate; the server and the dependencies keep the default release settings.
-# "z" (smallest) since the M1 polish, which went past the M1 size budget
-# with "s"; measured with 20 walking guests at 360 x 800 @3 and 4x CPU, the
-# frame rate and the script time per frame did not change.
-[profile.release.package.lambdaria-client]
+# Book ch. 14 (release profiles): a profile is a set of compiler settings;
+# `--release` picks `release`. The browser client ships as WebAssembly,
+# where download size matters more than the last bit of speed, so it gets
+# a profile of its own, `wasm-release`, which starts from `release`
+# (`inherits`) and changes only what follows. `index.html` asks Trunk for
+# it (`data-cargo-profile-release`); the server keeps plain `release`.
+# - `lto = true`: link-time optimization looks across every crate at once,
+#   so code no path reaches is dropped and small functions are inlined
+#   across crate borders (M1.6 Task 9: about 32 KB less gzip).
+# - `codegen-units = 1`: the crate is compiled as one unit, which builds
+#   slower but lets the optimizer see all of it.
+# - No `panic = "abort"`: the wasm32 target already aborts on a panic.
+[profile.wasm-release]
+inherits = "release"
+lto = true
+codegen-units = 1
+
+# Only the client's own code is optimized for size, the dependencies keep
+# the release settings. "z" (smallest) since the M1 polish, which went past
+# the M1 size budget with "s"; measured with 20 walking guests at 360 x 800
+# @3 and 4x CPU, the frame rate and the script time per frame did not
+# change.
+[profile.wasm-release.package.lambdaria-client]
 opt-level = "z"

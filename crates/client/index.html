@@ -7,8 +7,11 @@
          field stays above it; iOS is handled in src/ui/chat.rs. -->
     <meta name="viewport"
       content="width=device-width, initial-scale=1, interactive-widget=resizes-content" />
-    <!-- Trunk builds the Rust crate here; `wasm-opt -Oz` shrinks the .wasm. -->
-    <link data-trunk rel="rust" data-wasm-opt="z" />
+    <!-- Trunk builds the Rust crate here; `wasm-opt -Oz` shrinks the .wasm.
+         `trunk build --release` uses the `wasm-release` profile of the
+         workspace Cargo.toml (link-time optimization); `trunk serve` keeps
+         the debug build. -->
+    <link data-trunk rel="rust" data-wasm-opt="z" data-cargo-profile-release="wasm-release" />
     <!-- Copied into dist/ as they are: the favicon (a grass tile, kept
          from the M1.5 art), the Worker's response headers and the list of
          files Wrangler must not upload. -->
