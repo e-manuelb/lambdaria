@@ -218,7 +218,17 @@ fn code_variant(block: &CodeBlock) -> CodeVariant {
 }
 
 fn panel_view(panel: &Panel) -> PanelView {
-    let content = match &panel.content {
+    PanelView {
+        title: panel.title.clone(),
+        caption: panel.caption.clone(),
+        content: panel_content(&panel.content),
+    }
+}
+
+/// A panel's kind and fields. The bundle uses it for the panels next to a
+/// trap or incident too, which have the same kinds.
+pub(crate) fn panel_content(content: &PanelContent) -> PanelKindView {
+    match content {
         PanelContent::Text { lines } => PanelKindView::Text {
             lines: lines.clone(),
         },
@@ -241,11 +251,6 @@ fn panel_view(panel: &Panel) -> PanelView {
             stacked: *stacked,
             items: items.iter().map(bar_view).collect(),
         },
-    };
-    PanelView {
-        title: panel.title.clone(),
-        caption: panel.caption.clone(),
-        content,
     }
 }
 

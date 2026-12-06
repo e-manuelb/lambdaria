@@ -10,8 +10,8 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 
 use lambdaria_shared::content::{Lang, MasterId, QuestionId, Track};
-use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 
 use crate::error::{ContentError, ErrorKind};
 use crate::lesson::{
@@ -169,7 +169,7 @@ impl fmt::Display for Tag {
 }
 
 /// The Atlas `natureza` of a question or trap.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Nature {
     Practice,
@@ -227,7 +227,7 @@ pub struct Attack {
 }
 
 /// How an attack is shown.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum AttackFormat {
     Stack,

@@ -47,3 +47,4 @@ Decisions are not deleted; when one changes, a new ADR supersedes the old one.
 | 026 | [Provider-agnostic login identities](026-provider-agnostic-identities.md) | Accepted | 2026-12-04 |
 | 027 | [Mute, block and report](027-mute-block-report.md) | Accepted | 2026-12-04 |
 | 028 | [Personal data: export and deletion](028-personal-data-export-deletion.md) | Accepted | 2026-12-04 |
+| 029 | [Content import and the runtime content store](029-content-import-and-store.md) | Accepted | 2026-12-06 |

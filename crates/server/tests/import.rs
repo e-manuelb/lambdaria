@@ -1,0 +1,462 @@
+//! The content importer and the runtime content store (M3 Task 6, ADR 029),
+//! against the synthetic fixtures of `crates/content/tests/fixtures`. Every
+//! text there is invented; nothing comes from `lambdaria-quiz` (ADR 004).
+//!
+//! Every test captures the logs (see `capture`): `tracing` decides per log
+//! call site whether anyone listens, so a test binary where some tests
+//! listen and others do not could miss lines at random.
+
+use std::io::Write;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use lambdaria_content::bundle;
+use lambdaria_content::quiz::{self, QuizTree};
+use lambdaria_server::content::ContentState;
+use lambdaria_server::content::import::{self, ImportOutcome};
+use lambdaria_server::content::store::ContentStore;
+use lambdaria_server::{Settings, app_with_content};
+use lambdaria_shared::content::Lang;
+use lambdaria_shared::lesson::{LessonView, Outline};
+use sqlx::PgPool;
+use tower::ServiceExt;
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+/// The content crate's synthetic fixtures.
+fn fixtures() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../content/tests/fixtures")
+}
+
+fn content_dir() -> PathBuf {
+    fixtures().join("content")
+}
+
+fn quiz_dir() -> PathBuf {
+    fixtures().join("quiz")
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            copy_dir(&entry.path(), &target);
+        } else {
+            std::fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+/// A copy of a fixture tree in a fresh folder named after the test.
+fn copy_of(tree: &Path, name: &str) -> PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("import-{name}"));
+    if dir.exists() {
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+    copy_dir(tree, &dir);
+    dir
+}
+
+/// Replaces the first `from` in the file with `to`; fails if it is absent.
+fn edit(path: &Path, from: &str, to: &str) {
+    let text = std::fs::read_to_string(path).unwrap();
+    assert!(text.contains(from), "{from:?} not in {}", path.display());
+    std::fs::write(path, text.replacen(from, to, 1)).unwrap();
+}
+
+/// A `Write` that appends to a shared buffer, to read the logs back.
+#[derive(Clone, Default)]
+struct Captured(Arc<Mutex<Vec<u8>>>);
+
+impl Write for Captured {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Captured {
+    fn text(&self) -> String {
+        String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
+    }
+}
+
+/// Sends this thread's logs to a buffer until the guard is dropped.
+/// `#[sqlx::test]` runs on a single-thread runtime, so the importer's
+/// logs land here.
+fn capture() -> (tracing::subscriber::DefaultGuard, Captured) {
+    let captured = Captured::default();
+    let writer = captured.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::TRACE)
+        .with_ansi(false)
+        .with_writer(move || writer.clone())
+        .finish();
+    (tracing::subscriber::set_default(subscriber), captured)
+}
+
+/// `(id, active, has_quiz)` of every content version, by id.
+async fn versions(pool: &PgPool) -> Vec<(i64, bool, bool)> {
+    sqlx::query_as("SELECT id, active, has_quiz FROM content_versions ORDER BY id")
+        .fetch_all(pool)
+        .await
+        .unwrap()
+}
+
+async fn import_fixtures(pool: &PgPool) -> ImportOutcome {
+    import::run(pool, &content_dir(), Some(&quiz_dir()), None)
+        .await
+        .expect("the fixtures import")
+}
+
+/// `GET /health` as JSON, with the given catalog.
+async fn health(
+    pool: &PgPool,
+    catalog: Option<Arc<lambdaria_server::content::store::Catalog>>,
+) -> serde_json::Value {
+    let response = app_with_content(Settings::default(), Some(pool.clone()), catalog)
+        .oneshot(Request::get("/health").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(response.into_body(), 4096)
+        .await
+        .unwrap();
+    serde_json::from_slice(&body).unwrap()
+}
+
+/// Every text of the fixture quiz files: questions, options, code, hints,
+/// explanations, logs, notes and the bosses' lines and attacks.
+fn quiz_strings(quiz: &QuizTree) -> Vec<String> {
+    let mut out = Vec::new();
+    for master in &quiz.masters {
+        for text in master.texts.values() {
+            let data = &text.data;
+            for question in data.questions.values() {
+                out.extend(question.q.clone());
+                out.extend(question.options.clone());
+                out.extend(question.code.clone());
+                out.push(question.why.clone());
+            }
+            for trap in data.traps.values() {
+                out.extend([trap.code.clone(), trap.hint.clone(), trap.why.clone()]);
+            }
+            for incident in data.incidents.values() {
+                out.extend([
+                    incident.log.clone(),
+                    incident.q.clone(),
+                    incident.why.clone(),
+                ]);
+                out.extend(incident.options.clone());
+                out.extend(incident.hint.clone());
+                out.extend(incident.notes.values().cloned());
+            }
+        }
+    }
+    for boss in &quiz.bosses {
+        for text in boss.texts.values() {
+            let data = &text.data;
+            let lines = &data.lines;
+            out.extend([
+                data.name.clone(),
+                lines.start.clone(),
+                lines.phase2.clone(),
+                lines.defeat.clone(),
+                lines.victory.clone(),
+                lines.locked.clone(),
+            ]);
+            for attack in data.attacks.values() {
+                out.extend([
+                    attack.name.clone(),
+                    attack.title.clone(),
+                    attack.text.clone(),
+                    attack.why.clone(),
+                ]);
+            }
+            for question in data.phase2.values() {
+                out.extend(question.q.clone());
+                out.extend(question.options.clone());
+                out.extend(question.code.clone());
+                out.push(question.why.clone());
+            }
+        }
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
+#[sqlx::test]
+async fn import_writes_active_version(pool: PgPool) {
+    let (_guard, _logs) = capture();
+    let outcome = import_fixtures(&pool).await;
+    let ImportOutcome::Imported { version } = outcome else {
+        panic!("first import writes a version: {outcome:?}");
+    };
+    assert_eq!(versions(&pool).await, vec![(version, true, true)]);
+
+    // One lesson per master and language, one outline per language and one
+    // assessment row per master and boss.
+    let count = |table: &'static str| {
+        let pool = pool.clone();
+        async move {
+            // The table name is one of the fixed names below, never input.
+            let sql = format!("SELECT count(*) FROM {table} WHERE version_id = $1");
+            let (n,): (i64,) = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+                .bind(version)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+            n
+        }
+    };
+    assert_eq!(count("content_lessons").await, 2 * 2);
+    assert_eq!(count("content_outline").await, 2);
+    assert_eq!(count("content_assessment").await, 2 + 1);
+
+    let (digest, quiz_digest): (String, Option<String>) =
+        sqlx::query_as("SELECT content_digest, quiz_digest FROM content_versions WHERE id = $1")
+            .bind(version)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    let built = bundle::build(&content_dir(), Some(&quiz_dir()), None).unwrap();
+    assert_eq!(digest, built.content_digest);
+    assert_eq!(quiz_digest, built.quiz_digest);
+}
+
+#[sqlx::test]
+async fn second_import_of_same_trees_is_a_no_op(pool: PgPool) {
+    let (_guard, logs) = capture();
+    let first = import_fixtures(&pool).await;
+    let second = import_fixtures(&pool).await;
+    assert_eq!(
+        second,
+        ImportOutcome::Unchanged {
+            version: first.version()
+        }
+    );
+    assert_eq!(versions(&pool).await.len(), 1);
+    assert!(logs.text().contains("no-op"), "{}", logs.text());
+}
+
+#[sqlx::test]
+async fn failed_check_keeps_previous_version(pool: PgPool) {
+    let (_guard, _logs) = capture();
+    let good = import_fixtures(&pool).await.version();
+
+    // A lesson without its Portuguese file fails to load.
+    let broken = copy_of(&content_dir(), "failed-check-content");
+    std::fs::remove_file(broken.join("core/networking/01-round-trip-time/pt.md")).unwrap();
+    let result = import::run(&pool, &broken, Some(&quiz_dir()), None).await;
+    assert!(result.is_err(), "{result:?}");
+
+    // An answer index past the options fails `check-quiz`.
+    let broken_quiz = copy_of(&quiz_dir(), "failed-check-quiz");
+    edit(
+        &broken_quiz.join("core/networking/01-round-trip-time/meta.toml"),
+        "answer = 1",
+        "answer = 9",
+    );
+    let result = import::run(&pool, &content_dir(), Some(&broken_quiz), None).await;
+    assert!(result.is_err(), "{result:?}");
+
+    assert_eq!(versions(&pool).await, vec![(good, true, true)]);
+}
+
+#[sqlx::test]
+async fn only_two_versions_kept(pool: PgPool) {
+    let (_guard, _logs) = capture();
+    // Three different pairs of trees: lessons only, with the quiz, and
+    // with a changed content tree (one more line in `i18n.toml`).
+    let first = import::run(&pool, &content_dir(), None, None)
+        .await
+        .unwrap()
+        .version();
+    let second = import_fixtures(&pool).await.version();
+    let changed = copy_of(&content_dir(), "two-versions");
+    edit(&changed.join("i18n.toml"), "islands = []", "islands = []\n");
+    let third = import::run(&pool, &changed, Some(&quiz_dir()), None)
+        .await
+        .unwrap()
+        .version();
+
+    assert!(first < second && second < third);
+    // The new active version and the one before it, for a rollback; the
+    // oldest is gone with its rows (ON DELETE CASCADE).
+    assert_eq!(
+        versions(&pool).await,
+        vec![(second, false, true), (third, true, true)]
+    );
+    let (orphans,): (i64,) =
+        sqlx::query_as("SELECT count(*) FROM content_lessons WHERE version_id = $1")
+            .bind(first)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(orphans, 0);
+}
+
+#[sqlx::test]
+async fn import_without_quiz_is_lessons_only(pool: PgPool) {
+    let (_guard, _logs) = capture();
+    // No `--quiz`.
+    let version = import::run(&pool, &content_dir(), None, None)
+        .await
+        .unwrap()
+        .version();
+    assert_eq!(versions(&pool).await, vec![(version, true, false)]);
+    let (rows,): (i64,) = sqlx::query_as("SELECT count(*) FROM content_assessment")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(rows, 0);
+
+    // An empty quiz folder is the same as no quiz: same digests, no-op.
+    let empty = Path::new(env!("CARGO_TARGET_TMPDIR")).join("import-empty-quiz");
+    if empty.exists() {
+        std::fs::remove_dir_all(&empty).unwrap();
+    }
+    std::fs::create_dir_all(&empty).unwrap();
+    let again = import::run(&pool, &content_dir(), Some(&empty), None)
+        .await
+        .unwrap();
+    assert_eq!(again, ImportOutcome::Unchanged { version });
+
+    let catalog = ContentStore::load_active(&pool).await.unwrap();
+    assert_eq!(catalog.state(), ContentState::LessonsOnly);
+    assert!(catalog.assessment().is_none());
+}
+
+#[sqlx::test]
+async fn catalog_loads_active_version(pool: PgPool) {
+    let (_guard, _logs) = capture();
+    assert!(ContentStore::load_active(&pool).await.is_none());
+
+    let version = import_fixtures(&pool).await.version();
+    let catalog = ContentStore::load_active(&pool).await.unwrap();
+    assert_eq!(catalog.version(), version);
+    assert_eq!(catalog.state(), ContentState::Ok);
+
+    let built = bundle::build(&content_dir(), Some(&quiz_dir()), None).unwrap();
+    for lang in Lang::ALL {
+        let views = &built.views[&lang];
+        // The outline carries the version the importer gave it.
+        let outline: Outline = serde_json::from_slice(catalog.outline(lang).unwrap()).unwrap();
+        assert_eq!(outline.version, u32::try_from(version).unwrap());
+        assert_eq!(outline.tracks, views.outline.tracks);
+        // Each master's lesson, as bytes ready for HTTP.
+        for entry in &views.lessons {
+            let bytes = catalog.lesson(&entry.master, lang).unwrap();
+            let view: LessonView = serde_json::from_slice(bytes).unwrap();
+            assert_eq!(view, entry.view);
+        }
+    }
+    // The private half, in memory, never served (Task 7 serves views only).
+    assert_eq!(catalog.assessment(), built.assessment.as_ref());
+}
+
+#[sqlx::test]
+async fn health_reports_content_state(pool: PgPool) {
+    let (_guard, _logs) = capture();
+    let json = health(&pool, None).await;
+    assert_eq!(json["content"], "off");
+    assert_eq!(json["content_version"], serde_json::Value::Null);
+
+    let lessons_only = import::run(&pool, &content_dir(), None, None)
+        .await
+        .unwrap()
+        .version();
+    let json = health(&pool, ContentStore::load_active(&pool).await).await;
+    assert_eq!(json["content"], "lessons-only");
+    assert_eq!(json["content_version"], lessons_only);
+
+    let full = import_fixtures(&pool).await.version();
+    let json = health(&pool, ContentStore::load_active(&pool).await).await;
+    assert_eq!(json["content"], "ok");
+    assert_eq!(json["content_version"], full);
+    // The fields from before are still there.
+    assert_eq!(json["db"], "ok");
+    assert_eq!(json["status"], "ok");
+}
+
+#[sqlx::test]
+async fn import_log_has_no_quiz_text(pool: PgPool) {
+    let (_guard, logs) = capture();
+    let version = import_fixtures(&pool).await.version();
+    import_fixtures(&pool).await;
+    // A failing import logs its errors: paths, lines and ids only.
+    let broken_quiz = copy_of(&quiz_dir(), "log-no-quiz-text");
+    edit(
+        &broken_quiz.join("core/networking/01-round-trip-time/meta.toml"),
+        "answer = 1",
+        "answer = 9",
+    );
+    assert!(
+        import::run(&pool, &content_dir(), Some(&broken_quiz), None)
+            .await
+            .is_err()
+    );
+
+    let text = logs.text();
+    let built = bundle::build(&content_dir(), Some(&quiz_dir()), None).unwrap();
+    // What the log must carry: the version id, both digests and the counts.
+    assert!(text.contains(&format!("version={version}")), "{text}");
+    assert!(text.contains(&built.content_digest), "{text}");
+    assert!(
+        text.contains(built.quiz_digest.as_deref().unwrap()),
+        "{text}"
+    );
+    assert!(text.contains("questions=6"), "{text}");
+    assert!(text.contains("c1-q1"), "the failing id is named: {text}");
+
+    let quiz = quiz::load_tree(&quiz_dir()).unwrap();
+    let strings = quiz_strings(&quiz);
+    assert!(strings.len() > 40, "the fixture quiz texts were collected");
+    for string in strings
+        .iter()
+        .flat_map(|s| s.lines())
+        .map(str::trim)
+        // A short text (an option such as "-") may well be part of a path
+        // or a field name, so only distinctive lines count.
+        .filter(|line| line.chars().count() >= 12)
+    {
+        assert!(!text.contains(string), "quiz text {string:?} in the log");
+    }
+}
+
+#[test]
+fn bundle_digest_is_stable() {
+    let first = bundle::build(&content_dir(), Some(&quiz_dir()), None).unwrap();
+    // A copy of the same files, written in another order and at another
+    // time, has the same digests.
+    let copy = copy_of(&content_dir(), "digest-content");
+    let quiz_copy = copy_of(&quiz_dir(), "digest-quiz");
+    let second = bundle::build(&copy, Some(&quiz_copy), None).unwrap();
+    assert_eq!(first.content_digest, second.content_digest);
+    assert_eq!(first.quiz_digest, second.quiz_digest);
+    assert_eq!(first.content_digest.len(), 64, "SHA-256 in hex");
+    assert!(first.content_digest.bytes().all(|b| b.is_ascii_hexdigit()));
+
+    // One changed byte changes the digest of that tree only.
+    edit(&copy.join("i18n.toml"), "islands = []", "islands = [ ]");
+    let third = bundle::build(&copy, Some(&quiz_copy), None).unwrap();
+    assert_ne!(first.content_digest, third.content_digest);
+    assert_eq!(first.quiz_digest, third.quiz_digest);
+
+    // Without the quiz there is no quiz digest.
+    let lessons_only = bundle::build(&content_dir(), None, None).unwrap();
+    assert_eq!(lessons_only.quiz_digest, None);
+    assert_eq!(lessons_only.content_digest, first.content_digest);
+}

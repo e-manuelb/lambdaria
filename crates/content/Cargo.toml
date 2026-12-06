@@ -25,3 +25,8 @@ pulldown-cmark = { version = "0.13", default-features = false }
 # client's dependencies, so nothing new is downloaded; this crate never goes
 # into the WebAssembly build.
 regex = "1"
+# SHA-256 for the digest of each tree in the import bundle (ADR 029), so a
+# second import of the same files is a no-op. The same version the server
+# already uses for session tokens, and already in Cargo.lock through sqlx;
+# default features off, so nothing new is downloaded.
+sha2 = { version = "0.11", default-features = false }
