@@ -21,8 +21,9 @@ drawing items are history) and [`m2-accounts-chat.md`](m2-accounts-chat.md)
   on), in separate browser contexts so they are two different guests. Both
   show "Connected (protocol 2)" and see each other.
 - The night comes from the browser's local clock (full night from 19:30 to
-  05:30): change the OS clock or the browser's time zone. `?hour=H` and
-  `?debug` work only in a debug build (`trunk serve`).
+  05:30): change the OS clock or the browser's time zone. The debug flags
+  `?hour=H`, `?footprints` (RF2) and `?sheet` (RF5) work only in a debug
+  build (`trunk serve`).
 - Local runs (M2 part A, chat with accounts) follow the setup of
   `m2-accounts-chat.md`.
 - Coordinates are `(x, y)` tiles of `crates/shared/maps/plaza.map` (40x40) and
