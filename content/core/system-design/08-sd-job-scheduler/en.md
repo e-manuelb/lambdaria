@@ -1,0 +1,379 @@
++++
+title = "Distributed job scheduler"
+npc = "Foreman Cândido Cronograma"
+hello = [
+  "Midnight is when five million jobs clock in together.",
+  "On my site, the worker's deadline starts when he picks up the tool, not when he joins the line.",
+]
+after = "A good schedule is one that survives the turn of the day."
+
+[techniques.skip-locked-batch]
+name = "Batch with SKIP LOCKED"
+desc = "Each dispatcher takes a batch of due jobs with FOR UPDATE SKIP LOCKED: different batches, no waiting on each other."
+
+[techniques.lease-on-claim]
+name = "Lease on the claim, not in the queue"
+desc = "QUEUED has no deadline; the lease is born at the claim from QUEUED to RUNNING and the heartbeat renews it."
+
+[techniques.time-partitioning]
+name = "Partition by day, no DELETE"
+desc = "Jobs partitioned by run_at; retention does a DROP of the finished partition, leaving no dead tuples."
++++
+
+# The turn of midnight
+
+- I size for the peak, not the average: 1.16k/s over the day, but 8.3k/s at midnight. The best decision is to undo the peak by spreading run_at.
+- The table is both registry and queue; several dispatchers take batches with FOR UPDATE SKIP LOCKED, without waiting on each other.
+- For a few periodic tasks, @Scheduled with ShedLock is enough; millions of jobs with their own time call for a table and a dispatcher.
+
+## ideia.md
+
+```md
+# Scheduler: the peak rules, not the average
+- Close to the time, seconds of delay yes, minutes no. No job lost. Charge once.
+- 100 million executions a day give 1.16k/s. But 5 million renewals at 00:00, charged within 10 min, need 8.3k/s: a factor of 7.2.
+- The peak hits the database, the workers and the **PSP** (Payment Service Provider). Undo it: spread `run_at` with a random offset.
+- The table is registry and queue. The dispatcher reads the partial index `(run_at) where status = 'SCHEDULED'`.
+- Several dispatchers take batches with `FOR UPDATE SKIP LOCKED`. One job per query stalls at ~200/s; a batch of 500 gives ~5k/s.
+```
+
+```notes
+3 = "People and systems schedule on round times: midnight, the top of the hour, the 1st of the month."
+5 = "A table and dispatcher pay off with millions of jobs on their own time. For a few periodic tasks, @Scheduled runs on every pod: a shared lock (ShedLock) picks one."
+6 = "FOR UPDATE locks the rows it reads until commit. With SKIP LOCKED, whoever arrives later skips the locked ones instead of waiting."
+```
+
+```panel
+kind = "bars"
+title = "Executions per second"
+caption = "Midnight spread out: after drawing up to 2 h on run_at, the PSP's 429 is gone."
+unit = "jobs/s"
+items = [
+  { label = "daily average", value = 1160.0, color = "ok", text = "1,160" },
+  { label = "midnight, in 10 min", value = 8330.0, color = "erro", text = "8,330" },
+  { label = "spread over 2 h", value = 690.0, color = "acento", text = "~690" },
+]
+```
+
+## armadilha.java
+
+{{quiz:c1-trap-1}}
+
+# The deadline starts at the claim
+
+- The cycle is SCHEDULED, QUEUED, RUNNING, DONE; on failure it goes back with a new run_at and, at the limit, goes to the DLQ.
+- QUEUED has no lease: the deadline measures whoever executes, not how long the job waited in the queue.
+- The lease is born at the atomic claim, and the heartbeat renews it; the sweeper returns expired RUNNING and QUEUED older than 1 h.
+
+## ideia.md
+
+```md
+# The deadline starts at the claim
+- Cycle: `SCHEDULED`, `QUEUED`, `RUNNING`, `DONE`. On failure, it goes back with a new `run_at` (backoff). Out of attempts, it goes to the **DLQ** (Dead Letter Queue).
+- `QUEUED` has no lease: at the peak, the job waits minutes in the queue.
+- The lease is born at the atomic claim. Only one wins, and the duplicate message gets zero rows.
+- The rule: the deadline measures whoever executes. Like at the doctor's office, the appointment counts when the doctor calls you in.
+- During execution, a **heartbeat** renews the lease. In `scheduleAtFixedRate`, an unhandled exception silently suppresses the following runs: use try/catch.
+```
+
+```notes
+3 = "QUEUED comes back only by age in the queue, ~1 h: the lost-message case, which the outbox avoids at the source."
+```
+
+```panel
+kind = "flow"
+title = "A job's cycle"
+steps = [
+  "SCHEDULED",
+  "QUEUED",
+  "RUNNING",
+  "DONE",
+]
+```
+
+## LeaseInQueue.java
+
+```java
+public class LeaseInQueue {
+    public static void main(String[] args) {
+        long jobs = 5_000_000;  // due 00:00
+        long window = 600;      // accepted: 10 min
+        long average = 100_000_000L / 86_400;
+        long needed = (jobs + window - 1) / window;
+        System.out.println("average: " + average + "/s, "
+            + "drains in " + jobs / average / 60 + " min");
+        System.out.println("for 10 min: "
+            + needed + "/s");
+        // 5 min lease from enqueueing
+        long lease = 300;
+        for (long rate : new long[]{average, needed}) {
+            long onTime = Math.min(jobs, rate * lease);
+            System.out.println("at " + rate
+                + "/s, expire in the queue: "
+                + (jobs - onTime));
+        }
+        // lease on the claim: measures only the execution
+        long execMs = 200, leaseMs = 60_000;
+        System.out.println("lease on the claim: "
+            + (execMs > leaseMs ? jobs : 0)
+            + " expire");
+    }
+}
+```
+
+```output
+average: 1157/s, drains in 72 min
+for 10 min: 8334/s
+at 1157/s, expire in the queue: 4652900
+at 8334/s, expire in the queue: 2499800
+lease on the claim: 0 expire
+```
+
+```notes
+5 = "Draining 5 million at 1.16k/s takes 72 min. The business accepts 10."
+20 = "The lease measures 200 ms of execution, not minutes of queue."
+```
+
+## incidente-meia-noite.log
+
+{{quiz:c2-incident-1}}
+
+# The protection lives where the effect happens
+
+- The owner may be alive without knowing the lease expired, and checking the clock before writing does not solve it.
+- The fencing token on the job row protects the database; the stable key (job_id, scheduled_for) at the PSP protects what a rollback can't undo.
+- Exactly once does not exist in execution: I deliver at least once with an idempotent effect.
+
+## ideia.md
+
+```md
+# The protection lives where the effect happens
+- The owner may be alive and not know it: **GC** (Garbage Collector) pause of the **JVM** (Java Virtual Machine), frozen **VM** (Virtual Machine), network down.
+- Checking the clock before writing doesn't save you: the pause fits between the check and the write.
+- The token on the row protects the database: `where fencing_token = :mine`, and zero rows is a rollback.
+- The key at the PSP protects what the rollback can't undo. Like the dozing night watchman: the lock only accepts the key with the highest number.
+```
+
+```panel
+kind = "table"
+title = "Where to mark the job"
+header = ["Mark", "Guarantee", "Risk"]
+rows = [
+  ["before the effect", "at most once", "lost charge"],
+  ["after the effect", "at least once", "double charge"],
+  ["after, with a key at the PSP", "runs at least once, effect once", "none"],
+]
+```
+
+## FencingToken.java
+
+```java
+import java.util.*;
+
+public class FencingToken {
+    static long lastToken, expiresAt, highestToken;
+    static String owner;
+    static List<String> writes = new ArrayList<>();
+
+    // lock with lease: increasing token per grant
+    static Long acquire(String who, long now) {
+        if (owner != null && now < expiresAt) return null;
+        owner = who;
+        expiresAt = now + 10_000;
+        return ++lastToken;
+    }
+
+    static boolean write(long token, String v,
+            boolean fencing) {
+        if (fencing && token < highestToken) return false;
+        highestToken = Math.max(highestToken, token);
+        writes.add(v + " (token " + token + ")");
+        return true;
+    }
+
+    static void gcPause(boolean fencing) {
+        owner = null;
+        lastToken = 32;
+        highestToken = 0;
+        writes.clear();
+        long a = acquire("A", 0);
+        // t=1s: A enters a 15 s GC pause
+        long b = acquire("B", 11_000);
+        write(b, "invoice by B", fencing);
+        // t=16s: A wakes up thinking it still has the lock
+        boolean ok = write(a, "invoice by A", fencing);
+        System.out.println("fencing "
+            + (fencing ? "on" : "off")
+            + ": A " + (ok ? "accepted" : "REFUSED"));
+        System.out.println(writes);
+    }
+
+    public static void main(String[] args) {
+        gcPause(false);
+        gcPause(true);
+        var pspKeys = new HashSet<String>();
+        var charges = new ArrayList<String>();
+        var key = "9912001:2026-11-01T03:00:00Z";
+        for (var w : List.of("worker-1", "worker-2")) {
+            boolean isNew = pspKeys.add(key);
+            if (isNew) charges.add("R$ 39.90 of 4521");
+            System.out.println(w + ": " + (isNew
+                ? "new charge"
+                : "PSP returns the original"));
+        }
+        System.out.println("charges: " + charges);
+    }
+}
+```
+
+```output
+fencing off: A accepted
+[invoice by B (token 34), invoice by A (token 33)]
+fencing on: A REFUSED
+[invoice by B (token 34)]
+worker-1: new charge
+worker-2: PSP returns the original
+charges: [R$ 39.90 of 4521]
+```
+
+```notes
+18 = "The one who refuses is the one who holds the data, not the client."
+48 = "The PSP remembers the key: the second attempt returns the original charge, without charging again."
+```
+
+## incidente-gc.log
+
+{{quiz:c3-incident-1}}
+
+# The queue table ages
+
+- Every status and every heartbeat leaves a dead tuple; if autovacuum can't keep up, the dispatcher's query goes from 2 ms to 400 ms.
+- The cause is usually a long transaction holding the xmin; another index doesn't help.
+- Retention without DELETE: a daily partition by run_at and a DROP of the whole partition, which is only metadata.
+
+## ideia.md
+
+```md
+# The queue table ages
+- In PostgreSQL, an UPDATE writes a new version and leaves the old one dead: that is **MVCC** (Multi-Version Concurrency Control). Every status and every heartbeat leaves a dead tuple in the table and in the partial index.
+- Autovacuum cleans up, but a long transaction holds the `xmin` horizon.
+- Fix: a much smaller `autovacuum_vacuum_scale_factor` on this table only, and hunt the long transaction.
+- Retention without `DELETE`: a daily partition by `run_at` and a `DROP` of the whole partition, which is only metadata.
+```
+
+```notes
+3 = "A `hot_standby_feedback` on a replica also holds the xmin."
+5 = "A retry that moves run_at to another day changes the partition: only drop a partition with no live job."
+```
+
+```panel
+kind = "table"
+title = "What to monitor on the queue table"
+header = ["Signal", "Why"]
+rows = [
+  ["dead/live ratio", "the garbage the index carries"],
+  ["time since the last autovacuum", "is it keeping up?"],
+  ["age of the oldest transaction", "who holds the xmin"],
+  ["dispatcher query latency", "the CPU stays low"],
+]
+```
+
+## incidente-despachante.log
+
+{{quiz:c4-incident-1}}
+
+## Retention.java
+
+```java
+public class Retention {
+    public static void main(String[] args) {
+        long jobsPerDay = 100_000_000L;
+        // QUEUED, RUNNING, DONE and 1 heartbeat
+        long changes = 4;
+        long dead = jobsPerDay * changes;
+        long delete = jobsPerDay; // cleans up the DONE
+        System.out.println("dead versions per day: "
+            + dead);
+        System.out.println("cleanup by DELETE: +"
+            + delete);
+        System.out.println("cleanup by DROP: +0");
+    }
+}
+```
+
+```output
+dead versions per day: 400000000
+cleanup by DELETE: +100000000
+cleanup by DROP: +0
+```
+
+```notes
+5 = "About 4 versions per job: the status changes 3 times, plus at least one heartbeat."
+7 = "A mass DELETE still adds one more dead version per job. DROP generates none."
+```
+
+# Going deeper: what the interviewer digs into
+
+- Lag is the SLI (Service Level Indicator) and the SLO (Service Level Objective) is p99 under 5 s. Blind spot: if nothing executes, there is no sample.
+- Only the next occurrence of each cron exists as a job. Misfire is a policy per job type.
+- For daylight saving time, declare the policy and store scheduled_for in UTC (Coordinated Universal Time).
+
+## incidente-painel-verde.log
+
+{{quiz:c5-incident-1}}
+
+## DaylightSaving.java
+
+```java
+import java.time.*;
+
+public class DaylightSaving {
+    static void show(String name, ZonedDateTime z) {
+        System.out.println(name + ": "
+            + z.toLocalDateTime() + z.getOffset()
+            + " = " + z.toInstant());
+    }
+
+    public static void main(String[] args) {
+        var lisbon = ZoneId.of("Europe/Lisbon");
+        var gap = ZonedDateTime.of(
+            2026, 3, 29, 1, 30, 0, 0, lisbon);
+        show("gap", gap);
+        var overlap = ZonedDateTime.of(
+            2026, 10, 25, 1, 30, 0, 0, lisbon);
+        show("overlap 1st", overlap);
+        show("overlap 2nd",
+            overlap.withLaterOffsetAtOverlap());
+    }
+}
+```
+
+```output
+gap: 2026-03-29T02:30+01:00 = 2026-03-29T01:30:00Z
+overlap 1st: 2026-10-25T01:30+01:00 = 2026-10-25T00:30:00Z
+overlap 2nd: 2026-10-25T01:30Z = 2026-10-25T01:30:00Z
+```
+
+```notes
+12 = "At **DST** (Daylight Saving Time), in spring 1:30 doesn't exist: ZonedDateTime pushes it to 2:30."
+15 = "In autumn, 1:30 happens twice. It keeps the earlier offset; the second comes from withLaterOffsetAtOverlap."
+```
+
+## ideia.md
+
+```md
+# Crons, misfire, precision and fairness
+- Millions of crons: only the next occurrence exists as a job. On dispatch, the same transaction computes the following one.
+- A unique on `(schedule_id, scheduled_for)` makes a repeated expansion harmless. A year of hourly crons would be ~44 billion rows.
+- **Misfire**: the daily close runs once on return; the stale reminder is discarded. The backlog drains with a throughput limit.
+```
+
+```panel
+kind = "table"
+title = "Precision and fairness"
+header = ["Problem", "Way out"]
+rows = [
+  ["100 ms precision", "two levels: durable table and in-memory timer, through the same claim"],
+  ["one tenant takes everything", "quota at creation and round-robin at dispatch, with a concurrency limit"],
+]
+```

@@ -220,6 +220,22 @@ honorifics are in the table above.
 | Sentinela Bráulio | Sentinel Bráulio | |
 | Tesoureiro Otávio | Treasurer Otávio | |
 
+### Named NPCs of the System Design island
+
+Honorific plus a personal name or nickname-surname, shown in full as for
+Delivery. The honorifics are in the table above; `Engenheira Odília Antena`
+needs no row of its own (`Engineer Odília Antena`).
+
+| PT | EN | Notes |
+|---|---|---|
+| Arquiteta Laudelina Prancheta | Architect Laudelina Prancheta | `Prancheta` is a clipboard; kept as her surname |
+| Calculista Graciete Viga | Structural Engineer Graciete Viga | `Viga` is a beam; kept as her surname |
+| Fiscal Marlene Catraca | Inspector Marlene Catraca | `Catraca` is a turnstile; kept as her surname |
+| Mestre de Obras Cândido Cronograma | Foreman Cândido Cronograma | `Cronograma` is a schedule; kept as his surname |
+| Síndico Wanderley Portaria | Building Manager Wanderley Portaria | `Portaria` is a front desk; kept as his surname |
+| Urbanista Abigail Praça | Urban Planner Abigail Praça | `Praça` is a square; kept as her surname |
+| Zelador Adamastor Interfone | Caretaker Adamastor Interfone | `Interfone` is an intercom; kept as his surname |
+
 ### Epithets and qualifiers
 
 | PT | EN | Used in |
@@ -275,6 +291,7 @@ if the PT word has more than one meaning.
 | alvo | target | |
 | amortizado | amortized | cost averaged over many operations, as in `ArrayList.add` |
 | antifraude | anti-fraud | `antifraud` as a log tag or service name |
+| aparelho | device | a user's phone or laptop |
 | apelido | alias | a SQL `AS` name, not `nickname` |
 | aplicação | application | `app` where the PT says `app` |
 | aprendiz | apprentice | how some masters address the player, like `novato` (`newcomer`) |
@@ -282,13 +299,16 @@ if the PT word has more than one meaning.
 | aquecimento | warm-up | the JIT warm-up before traffic |
 | árbitro | arbiter | the member of a replica set that only votes |
 | aresta | edge | graphs |
+| Arquipélago | Architecture island | the Architecture region in prose (`the Architecture island`), as in the Fintech and Spring masters |
 | Arquivo (a place) | Archive | the Notary's records room in the GDPR master; `arquivo` as a file stays `file` |
 | ata (lacrada) | record (sealed record) | a migration file in Friar Anselmo Lacre's lines |
+| Biblioteca | Library | the Data region, referenced from other masters; a software library stays `library` |
 | cabeça (de chefe) | head | the Delivery boss's two heads: `Cabeça HEAD` → `HEAD head` |
 | caderno | notebook | Terraform state metaphor: "list, notebook and bill" |
 | cartório | registry office | flavor: `Cartório:` in an `ideia.md` |
 | chamado | ticket | a support ticket |
 | chave candidata | candidate key | |
+| chave quente | hot key | a key that takes a disproportionate share of the load; `sal na chave` is `salt the key` |
 | Cidadela | Citadel | the HTTP & Security island's setting |
 | ciência | awareness | GDPR: `72 h from awareness` of a breach |
 | Cofre (a place) | Vault | the Treasurer's vault in the Password hashing master |
@@ -300,20 +320,25 @@ if the PT word has more than one meaning.
 | escrita confirmada | acknowledged write | |
 | esteira | pipeline | CI/CD; an NPC may say "line" in a voice line |
 | etiqueta | label | a Git branch or ref pointer, as a lesson metaphor |
-| ficha | card | an index card, as a lesson metaphor |
+| ficha | card | an index card, as a lesson metaphor; a token-bucket `ficha` is `token` |
 | fichário | card file | the box of index cards |
 | FN (1FN, 2FN, 3FN) | NF (1NF, 2NF, 3NF) | normal forms |
 | grau de entrada | in-degree | a graph node's incoming edges (Kahn); `grau zero` is `in-degree zero` |
 | índice remissivo | back-of-book index | a pun on the NPC surname `Remissivo` |
 | instável | flaky | a test that sometimes passes and sometimes fails |
+| janela fixa, janela deslizante | fixed window, sliding window | rate limiting |
 | lista de proibidos | deny list | not `blocklist` |
 | livro de protocolo | logbook | the write-ahead log metaphor |
+| manada | herd | `thundering herd` |
+| Metrópole | Metropolis | the System Design region |
 | nota (fiscal) | invoice | the Brazilian tax invoice issued after an order |
 | operador | processor | GDPR; `suboperador` is `sub-processor` |
 | padrão de acesso | access pattern | |
 | par (de um join) | pair | a pair of rows the join produces |
+| placar | scoreboard | the shared counter in the rate-limiter master; `Sensei Akemi do Placar` is `of the Scoreboard` |
 | Porto | Harbor | the Networking region, referenced from other masters |
 | prefeitura | city hall | the municipal system a consumer calls |
+| presença | presence | chat: who is online |
 | primário, secundário | primary, secondary | leader-follower roles |
 | Quartel | Barracks | the Master-at-Arms' post in the OWASP master |
 | réplica síncrona, réplica assíncrona | synchronous replica, asynchronous replica | |
@@ -569,6 +594,7 @@ if the PT word has more than one meaning.
 | usuário | user | |
 | valor | value | an amount of money is `amount` |
 | variável de ambiente | environment variable | |
+| varredor | sweeper | the job that returns expired leases to the queue |
 | vazamento | leak | a memory or connection leak |
 | vazamento de dados | data leakage | machine learning: test information leaking into training |
 | vazão | throughput | |
@@ -615,7 +641,7 @@ into PT when editing PT text either.
 | hash | |
 | heap | the memory area and the data structure |
 | heartbeat | |
-| lease | |
+| lease | a time-limited claim on a resource that expires unless renewed; in PT and EN |
 | listener | |
 | lock | PT also uses `trava`; both are `lock` in EN |
 | log | |
