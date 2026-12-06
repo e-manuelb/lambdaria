@@ -239,6 +239,12 @@ impl TopDownCamera {
         let y = u16::try_from(ty).ok()?;
         (x < self.map_w && y < self.map_h).then_some(TilePos { x, y })
     }
+
+    /// The tile cell under a screen pixel, on or off the map, for the
+    /// "can't go there" marker of a click beside the map.
+    pub fn screen_to_cell(&self, sx: i32, sy: i32) -> (i32, i32) {
+        topdown::screen_to_tile((sx, sy), (self.x, self.y), self.zoom)
+    }
 }
 
 /// The camera position on one axis: `focus` rounded to a whole pixel and

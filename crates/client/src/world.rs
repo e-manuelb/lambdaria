@@ -24,6 +24,7 @@ use lambdaria_shared::protocol::{
 use crate::input::{Prediction, Reconcile};
 use crate::render::bubble_layout::lifetime_ms;
 use crate::render::sprite::{self, Arm, Facing, Pose};
+use crate::render::topdown::TILE;
 use crate::render::topdown::sprite::{self as top, Act, Heading};
 use crate::typing::DOTS_MS;
 
@@ -47,6 +48,11 @@ pub const FADE_MS: f64 = 250.0;
 /// about where you are (out of sync), and walking back in a straight line
 /// could cut through walls, so you are put there at once.
 pub const SNAP_TILES: f64 = 1.5;
+
+/// A walk that starts no later than this after the last one ended (or
+/// while it is still going) carries on its walk cycle: a held key's steps
+/// join up exactly, so the legs never restart from the first frame.
+const CHAIN_SLACK_MS: f64 = 1.0;
 
 /// A position in tiles; fractional while walking between two tiles.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -149,6 +155,9 @@ struct Walk {
     /// counts steps along to know the tile you are on (ADR 011).
     from: TilePos,
     path: Vec<TilePos>,
+    /// When the walk cycle (the legs' four frames) started: the start of
+    /// this walk, or of the walk it carries on (`CHAIN_SLACK_MS`).
+    cycle_ms: f64,
 }
 
 impl Walk {
@@ -164,6 +173,7 @@ impl Walk {
             facing,
             from,
             path: path.to_vec(),
+            cycle_ms: start_ms,
         }
     }
 
@@ -209,6 +219,48 @@ impl Walk {
             .unwrap_or(Point { x: 0.0, y: 0.0 });
         (end, facing, true)
     }
+
+    /// Where the walk is drawn at `now_ms` in the top-down view, in whole
+    /// world pixels (the top-left corner of the tile-sized box).
+    ///
+    /// Spec 6.4: during a diagonal step both axes advance by the same
+    /// number of pixels in the same frame. Rounding each axis on its own
+    /// would not do that: at a half pixel, `round` goes up on one axis and
+    /// down on the other when they move in opposite directions. So the
+    /// distance along the segment is rounded once, in whole pixels of its
+    /// longer axis, and each axis takes its share of it.
+    fn pixel_at(&self, now_ms: f64) -> (i32, i32) {
+        let mut left = self.walked(now_ms);
+        for seg in self.points.windows(2) {
+            let (a, b) = (seg[0], seg[1]);
+            let len = a.distance(b);
+            if left < len {
+                let (pa, pb) = (to_pixels(a), to_pixels(b));
+                let (dx, dy) = (pb.0 - pa.0, pb.1 - pa.1);
+                let span = dx.abs().max(dy.abs());
+                if span == 0 {
+                    return pa;
+                }
+                // Whole pixels walked along the longer axis.
+                let done = (left / len * f64::from(span)).round() as i32;
+                // A diagonal has `|d| == span`, so both axes get exactly
+                // `done` pixels; a slanted re-route gets its share.
+                // Book ch. 13 (closures): `share` captures `done` and
+                // `span` from this scope, so each axis is one short call.
+                let share = |d: i32| (f64::from(d * done) / f64::from(span)).round() as i32;
+                return (pa.0 + share(dx), pa.1 + share(dy));
+            }
+            left -= len;
+        }
+        self.points.last().copied().map_or((0, 0), to_pixels)
+    }
+}
+
+/// A position in tiles as the whole world pixel of the top-down view it is
+/// drawn at (the top-left corner of its tile-sized box).
+fn to_pixels(p: Point) -> (i32, i32) {
+    let tile = f64::from(TILE);
+    ((p.x * tile).round() as i32, (p.y * tile).round() as i32)
 }
 
 /// Fading in after `Joined`, fully shown, or fading out after `Left`.
@@ -244,6 +296,9 @@ pub struct Player {
     gesture: Option<(Gesture, f64)>,
     /// Picks the moments this player blinks at.
     blink_seed: u32,
+    /// The walk cycle's start and the end of the last walk, kept when a
+    /// walk stops, so the next one can carry the cycle on.
+    stride: Option<(f64, f64)>,
 }
 
 /// `name` cut to at most `MAX_NAME_CHARS` characters, the server's own
@@ -275,6 +330,7 @@ impl Player {
             seat: view.seat,
             gesture: None,
             blink_seed: view.id.0,
+            stride: None,
         }
     }
 
@@ -294,6 +350,17 @@ impl Player {
         }
     }
 
+    /// Where the player is drawn at `now_ms` in the top-down view, in
+    /// whole world pixels: on the seat while seated, pixel-locked on a
+    /// diagonal (`Walk::pixel_at`). The camera follows this same pixel.
+    pub fn drawn_px(&self, now_ms: f64) -> (i32, i32) {
+        match (self.seat, &self.walk) {
+            (Some(seat), _) => to_pixels(seat.at.into()),
+            (None, Some(walk)) => walk.pixel_at(now_ms),
+            (None, None) => to_pixels(self.rest),
+        }
+    }
+
     /// The facing on the current segment; when the player stops, the last
     /// facing stays.
     pub fn facing(&self, now_ms: f64) -> Facing {
@@ -310,9 +377,14 @@ impl Player {
     /// What the top-down sprite shows at `now_ms`: the heading, the pose
     /// (walk frame, seated, wave or dance) and the blink.
     fn act(&self, now_ms: f64) -> Act {
-        let walk_frame = match self.pose(now_ms) {
-            Pose::Walk(f) => Some(f),
-            Pose::Stand | Pose::Sit => None,
+        // The top-down legs count their frames from the walk cycle's
+        // start, so chained key steps run through all four frames
+        // (`CHAIN_SLACK_MS`); the isometric view keeps its own count.
+        let walk_frame = match &self.walk {
+            Some(walk) if self.walking(now_ms) => {
+                Some((((now_ms - walk.cycle_ms).max(0.0) / FRAME_MS) as u64 % 4) as u8)
+            }
+            _ => None,
         };
         Act {
             heading: self.facings(now_ms).top,
@@ -422,12 +494,21 @@ impl Player {
         // Any move stands the player up and ends a gesture.
         self.seat = None;
         self.gesture = None;
-        self.walk = Some(Walk::new(start, from_tile, path, now_ms, self.facing));
+        let mut walk = Walk::new(start, from_tile, path, now_ms, self.facing);
+        // Book ch. 6 (if-let chains): bind the last stride and test it in
+        // one condition.
+        if let Some((cycle_ms, end_ms)) = self.stride
+            && now_ms <= end_ms + CHAIN_SLACK_MS
+        {
+            walk.cycle_ms = cycle_ms;
+        }
+        self.walk = Some(walk);
     }
 
     /// Stands at `pos` at once, dropping any walk.
     fn snap_to(&mut self, pos: TilePos) {
         self.walk = None;
+        self.stride = None;
         self.rest = pos.into();
         self.dest = pos;
     }
@@ -466,7 +547,9 @@ impl Player {
     fn settle(&mut self, now_ms: f64) {
         self.facing = self.facings(now_ms);
         self.rest = self.pos(now_ms);
-        self.walk = None;
+        if let Some(walk) = self.walk.take() {
+            self.stride = Some((walk.cycle_ms, walk.end_ms()));
+        }
     }
 }
 
@@ -480,6 +563,9 @@ pub struct Drawn {
     pub look: Look,
     /// Where the player is drawn: on the seat while seated.
     pub pos: Point,
+    /// The same in whole world pixels of the top-down view
+    /// (`Player::drawn_px`).
+    pub px: (i32, i32),
     pub facing: Facing,
     pub pose: Pose,
     pub arm: Arm,
@@ -832,6 +918,14 @@ impl World {
             .map(|p| p.drawn_pos(now_ms))
     }
 
+    /// Where this client's player is drawn at `now_ms` in the top-down
+    /// view, in whole world pixels: the point the camera follows.
+    pub fn your_px(&self, now_ms: f64) -> Option<(i32, i32)> {
+        self.you
+            .and_then(|id| self.players.get(&id))
+            .map(|p| p.drawn_px(now_ms))
+    }
+
     /// Every visible player at `now_ms`, sorted back to front (by `y`), the
     /// order to draw them in, written into `out` in place of what it held.
     ///
@@ -855,6 +949,7 @@ impl World {
                         name: Rc::clone(&p.name),
                         look: p.look,
                         pos: p.drawn_pos(now_ms),
+                        px: p.drawn_px(now_ms),
                         facing,
                         pose,
                         arm,
@@ -1734,5 +1829,145 @@ mod tests {
         w.apply(ServerMsg::Hidden { ids: vec![] }, 400.0);
         w.apply(typing(BIA), 500.0);
         assert!(w.typing(BIA, 500.0));
+    }
+
+    // ---- The top-down view (M1.6 Task 7). ----
+
+    /// A 20 × 20 field of grass with the spawn at (10, 10).
+    fn field() -> lambdaria_shared::map::Map {
+        let rows: Vec<String> = (0..20)
+            .map(|y| {
+                (0..20)
+                    .map(|x| if (x, y) == (10, 10) { '@' } else { '.' })
+                    .collect()
+            })
+            .collect();
+        let text = format!("legend\n. grass\n@ grass spawn\nmap\n{}\n", rows.join("\n"));
+        lambdaria_shared::map::Map::parse(&text).expect("a valid test map")
+    }
+
+    /// One frame of the scene's key handling, in the scene's order: the
+    /// step a held key owes, then the world's tick.
+    fn key_frame(
+        w: &mut World,
+        keys: &mut crate::input::Keys,
+        map: &lambdaria_shared::map::Map,
+        now: f64,
+    ) {
+        use crate::input::{KeyStep, plan_step_sliding};
+        let from = w.your_dest().unwrap();
+        if let Some((heading, at)) = keys.due(now, w.your_walk_end()) {
+            match plan_step_sliding(map, from, heading) {
+                KeyStep::Send(to) => w.predict(vec![to], at),
+                KeyStep::Face(h) => w.face(h.step(), now),
+            }
+        }
+        w.tick(now);
+    }
+
+    fn ana(w: &World, now: f64) -> Drawn {
+        w.drawn(now).into_iter().find(|d| d.id == ANA).unwrap()
+    }
+
+    #[test]
+    fn held_key_chains_without_idle_frame() {
+        use crate::input::{Dir, Keys};
+        use crate::render::topdown::View;
+
+        let map = field();
+        let mut w = room();
+        let mut keys = Keys::for_view(View::TopDown);
+        keys.press(Dir::Right, false, 0.0);
+        // Five steps at 60 frames a second, a frame every 16.7 ms.
+        let frame_ms = 1000.0 / 60.0;
+        let mut frames = HashSet::new();
+        let mut last_x = i32::MIN;
+        let mut n = 0;
+        while f64::from(n) * frame_ms < 5.0 * crate::input::STEP_MS {
+            let now = f64::from(n) * frame_ms;
+            key_frame(&mut w, &mut keys, &map, now);
+            let d = ana(&w, now);
+            n += 1;
+            // The first step waits out the grace of a fresh press.
+            if now < crate::input::KEY_GRACE_MS {
+                assert_eq!(d.act.pose, TopPose::Stand);
+                continue;
+            }
+            // Every frame while the key is held shows a walk frame, never
+            // the standing pose, and the walk keeps going right.
+            let TopPose::Walk(f) = d.act.pose else {
+                panic!("a standing frame at {now} ms: {:?}", d.act.pose);
+            };
+            frames.insert(f);
+            assert_eq!(d.act.heading, Heading::Right);
+            assert!(d.px.0 >= last_x, "never steps back");
+            last_x = d.px.0;
+        }
+        // The walk cycle runs on across the steps: all four frames show,
+        // not the first two of each step again and again.
+        assert_eq!(frames.len(), usize::from(top::WALK_FRAMES), "{frames:?}");
+        // Letting go: the step under way ends, then the player stands.
+        keys.release(Dir::Right);
+        let end = w.your_walk_end();
+        key_frame(&mut w, &mut keys, &map, end + 1.0);
+        assert_eq!(ana(&w, end + 1.0).act.pose, TopPose::Stand);
+        assert_eq!(w.your_dest(), Some(tile(15, 10)), "five steps");
+    }
+
+    #[test]
+    fn diagonal_advances_equal_pixels() {
+        let tile_px = crate::render::topdown::TILE;
+        for (dx, dy) in [(1, 1), (1, -1), (-1, 1), (-1, -1)] {
+            let mut w = room();
+            let to = tile(
+                10u16.checked_add_signed(dx).unwrap(),
+                10u16.checked_add_signed(dy).unwrap(),
+            );
+            w.predict(vec![to], 0.0);
+            let (x0, y0) = (10 * tile_px, 10 * tile_px);
+            // Every millisecond, and the moments where a naive rounding of
+            // each axis on its own would split (a half pixel along).
+            let halves = (0..32).map(|k| (f64::from(k) + 0.5) / 32.0 * crate::input::STEP_MS);
+            let times = (0..=250).map(f64::from).chain(halves);
+            for now in times {
+                let (px, py) = w.your_px(now).unwrap();
+                let (ax, ay) = (px - x0, py - y0);
+                assert_eq!(
+                    (ax * dx.signum() as i32, ay * dy.signum() as i32),
+                    (ax.abs(), ay.abs()),
+                    "moves the right way"
+                );
+                assert_eq!(ax.abs(), ay.abs(), "({dx}, {dy}) at {now} ms: {ax}, {ay}");
+                // The drawn player and your camera's focus agree.
+                assert_eq!(ana(&w, now).px, (px, py));
+            }
+            assert_eq!(
+                w.your_px(250.0),
+                Some((x0 + i32::from(dx) * tile_px, y0 + i32::from(dy) * tile_px)),
+                "a whole tile in one step's time"
+            );
+        }
+    }
+
+    #[test]
+    fn a_move_stands_a_seated_player_up() {
+        use lambdaria_shared::map::Facing as SeatFacing;
+
+        let mut w = room();
+        let seat = Seat {
+            at: tile(11, 10),
+            facing: SeatFacing::Sw,
+        };
+        w.apply(ServerMsg::Sat { id: ANA, seat }, 0.0);
+        assert_eq!(ana(&w, 10.0).act.pose, TopPose::Sit);
+        assert_eq!(ana(&w, 10.0).px, (11 * 32, 10 * 32), "drawn on the seat");
+        // A key step (predicted): standing and walking at once, from the
+        // tile the player sat down from.
+        w.predict(vec![tile(10, 11)], 100.0);
+        let d = ana(&w, 150.0);
+        assert_eq!(d.seat, None);
+        assert!(matches!(d.act.pose, TopPose::Walk(_)));
+        assert_eq!(d.act.heading, Heading::Front);
+        assert_eq!(w.your_seat(), None);
     }
 }

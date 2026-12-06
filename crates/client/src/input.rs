@@ -16,6 +16,7 @@ use lambdaria_shared::path::{find_path, is_valid_step};
 use lambdaria_shared::protocol::{Gesture, MAX_PATH, PlayerId, STEP_CATCH_UP_MS, TilePos};
 
 use crate::render::iso::Rect;
+use crate::render::topdown::View;
 use crate::world::TILES_PER_SEC;
 
 /// Time to walk one tile: a held key sends one step this often.
@@ -26,6 +27,16 @@ pub const REFUSED_MS: f64 = 600.0;
 
 /// The shortest time the target marker shows, even for a one-tile walk.
 pub const TARGET_MIN_MS: f64 = 600.0;
+
+/// Top-down only: how long the first step waits after a fresh press, so
+/// two keys pressed together (never quite at the same instant) start with
+/// the diagonal they make instead of the first key's straight step.
+pub const KEY_GRACE_MS: f64 = 40.0;
+
+/// Top-down only: how long after the grace a key already let go of still
+/// takes its step, so a tap shorter than the grace is not lost. Later (say,
+/// at the end of a click walk) a released key does nothing, as before.
+const TAP_KEEP_MS: f64 = 100.0;
 
 /// A direction from the arrows or WASD.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,6 +72,29 @@ impl Dir {
             Dir::Right => (1, -1),
             Dir::Down => (1, 1),
             Dir::Left => (-1, 1),
+        }
+    }
+
+    /// The grid step this key walks in the top-down view, where the screen
+    /// and the grid line up again (M1.6 plan, Global Constraints): Up is
+    /// one row back, Right one column on, and so on.
+    pub fn top_down_step(self) -> (i8, i8) {
+        // Book ch. 6 (enums/match): `match` must cover every variant of
+        // `Dir`, so a fifth direction could never be forgotten here.
+        match self {
+            Dir::Up => (0, -1),
+            Dir::Right => (1, 0),
+            Dir::Down => (0, 1),
+            Dir::Left => (-1, 0),
+        }
+    }
+
+    /// The grid step this key walks in `view`.
+    pub fn step_in(self, view: View) -> (i8, i8) {
+        // Book ch. 6 (enums/match): one arm per view.
+        match view {
+            View::Iso => self.grid_step(),
+            View::TopDown => self.top_down_step(),
         }
     }
 }
@@ -353,11 +387,49 @@ pub enum KeyStep {
 /// sends a step the server would refuse for the map's sake.
 ///
 /// A diagonal that would cut the corner of a wall is refused like a wall:
-/// the player turns to face it and does not slide along the wall.
+/// the player turns to face it and does not slide along the wall. This is
+/// the isometric view's rule; the top-down view slides
+/// (`plan_step_sliding`).
 pub fn plan_step(map: &Map, from: TilePos, heading: Heading) -> KeyStep {
     match heading.next(from) {
         Some(to) if is_valid_step(map, from, to) => KeyStep::Send(to),
         _ => KeyStep::Face(heading),
+    }
+}
+
+/// The key decision of the top-down view (spec 6.4): like `plan_step`, but
+/// a diagonal blocked by a wall or an object, or one that would cut a
+/// corner, slides along the free axis instead of stopping. The horizontal
+/// axis is tried first, then the vertical one, as in the reference. Only
+/// when both are blocked does the player just turn to face that way.
+///
+/// The slide is an ordinary straight step, checked by the server's own
+/// rule like any other, so the server needs nothing new.
+pub fn plan_step_sliding(map: &Map, from: TilePos, heading: Heading) -> KeyStep {
+    if let KeyStep::Send(to) = plan_step(map, from, heading) {
+        return KeyStep::Send(to);
+    }
+    let Heading { dx, dy } = heading;
+    if dx != 0 && dy != 0 {
+        // Book ch. 13 (iterators): `find_map` tries each axis in order and
+        // stops at the first one that gives a legal step.
+        let slide = [Heading { dx, dy: 0 }, Heading { dx: 0, dy }]
+            .into_iter()
+            .find_map(|axis| axis.next(from).filter(|&to| is_valid_step(map, from, to)));
+        if let Some(to) = slide {
+            return KeyStep::Send(to);
+        }
+    }
+    KeyStep::Face(heading)
+}
+
+/// The key decision for `view`: the top-down view slides along walls, the
+/// isometric view keeps M1.5's rule.
+pub fn plan_key_step(view: View, map: &Map, from: TilePos, heading: Heading) -> KeyStep {
+    // Book ch. 6 (enums/match): each view picks its own rule.
+    match view {
+        View::Iso => plan_step(map, from, heading),
+        View::TopDown => plan_step_sliding(map, from, heading),
     }
 }
 
@@ -367,15 +439,34 @@ pub struct Keys {
     // Book ch. 8 (vectors): the keys held now. Together they make the
     // heading, so their order does not matter.
     held: Vec<Dir>,
+    /// Which view the keys walk in: it decides each key's grid step.
+    view: View,
     /// When the next step may start, in ms.
     next_ms: f64,
     /// The heading and the tile where it met a wall. While the keys still
     /// make that heading and you are still on that tile, nothing is tried
     /// again.
     stalled: Option<(Heading, TilePos)>,
+    /// Top-down only: the keys pressed since the first one went down from
+    /// none, kept after they are let go until that first step is taken
+    /// (`KEY_GRACE_MS`, `TAP_KEEP_MS`).
+    recent: Vec<Dir>,
+    /// Whether that first step is still to come. Keys pressed after it are
+    /// not kept in `recent`: once you are walking, letting go stops you.
+    first_pending: bool,
 }
 
 impl Keys {
+    /// No key held, for the keys of `view`.
+    pub fn for_view(view: View) -> Keys {
+        // Book ch. 5 (struct update syntax): `..Keys::default()` fills the
+        // fields not named here.
+        Keys {
+            view,
+            ..Keys::default()
+        }
+    }
+
     /// A key went down. Browser auto-repeat (`repeat == true`) is ignored:
     /// the step timer already repeats at walking speed.
     pub fn press(&mut self, dir: Dir, repeat: bool, now_ms: f64) {
@@ -383,8 +474,18 @@ impl Keys {
             return;
         }
         if self.held.is_empty() {
-            // A fresh press steps at once.
-            self.next_ms = now_ms;
+            // A fresh press steps at once in the isometric view, and after
+            // `KEY_GRACE_MS` in the top-down view, where a second key
+            // pressed meanwhile joins it into a diagonal.
+            self.next_ms = match self.view {
+                View::Iso => now_ms,
+                View::TopDown => now_ms + KEY_GRACE_MS,
+            };
+            self.recent.clear();
+            self.first_pending = true;
+        }
+        if self.view == View::TopDown && self.first_pending && !self.recent.contains(&dir) {
+            self.recent.push(dir);
         }
         self.held.push(dir);
         self.stalled = None;
@@ -401,6 +502,7 @@ impl Keys {
     /// hidden, and the key-up events would go elsewhere or never come.
     pub fn clear(&mut self) {
         self.held.clear();
+        self.recent.clear();
         self.stalled = None;
     }
 
@@ -418,16 +520,23 @@ impl Keys {
     }
 
     /// The way the held keys walk: the grid steps of the held keys added
-    /// up, each axis then cut back to -1, 0 or 1. Each key alone walks a
-    /// grid diagonal (straight along the screen); two keys side by side
-    /// add up to a straight grid step, and opposite keys cancel out. `None`
-    /// when nothing is held or everything cancels.
+    /// up, each axis then cut back to -1, 0 or 1. In the isometric view,
+    /// each key alone walks a grid diagonal (straight along the screen) and
+    /// two keys side by side add up to a straight grid step; in the
+    /// top-down view each key walks straight and two give a diagonal.
+    /// Opposite keys cancel out. `None` when nothing is held or everything
+    /// cancels.
     pub fn heading(&self) -> Option<Heading> {
+        self.sum(&self.held)
+    }
+
+    /// The heading `keys` make together (see `heading`).
+    fn sum(&self, keys: &[Dir]) -> Option<Heading> {
         // Book ch. 13 (iterators): `fold` carries the running sum through
-        // the held keys. A key is held once at most, so the sum stays
-        // within -2..=2 on each axis.
-        let (dx, dy) = self.held.iter().fold((0i8, 0i8), |(x, y), d| {
-            let (sx, sy) = d.grid_step();
+        // the keys. A key is listed once at most, so the sum stays within
+        // -2..=2 on each axis.
+        let (dx, dy) = keys.iter().fold((0i8, 0i8), |(x, y), d| {
+            let (sx, sy) = d.step_in(self.view);
             (x + sx, y + sy)
         });
         Heading::new(dx.signum(), dy.signum())
@@ -450,7 +559,14 @@ impl Keys {
     /// would send the next step so soon that the server, which starts the
     /// late step when it arrives, could refuse it.
     pub fn due(&mut self, now_ms: f64, free_ms: f64) -> Option<(Heading, f64)> {
-        let heading = self.heading()?;
+        // Top-down: keys tapped and let go during the grace still step,
+        // shortly after it.
+        let tapped = || {
+            (now_ms <= self.next_ms + TAP_KEEP_MS)
+                .then(|| self.sum(&self.recent))
+                .flatten()
+        };
+        let heading = self.heading().or_else(tapped)?;
         let at = self.next_ms.max(free_ms);
         if now_ms < at {
             return None;
@@ -463,6 +579,8 @@ impl Keys {
             at
         };
         self.next_ms = at + STEP_MS;
+        self.recent.clear();
+        self.first_pending = false;
         Some((heading, at))
     }
 }
@@ -727,8 +845,10 @@ mod tests {
     use lambdaria_shared::protocol::STEP_EARLY_SLACK_MS;
 
     use super::*;
-    use crate::render::camera::Camera;
+    use crate::render::camera::{Camera, TopDownCamera};
     use crate::render::iso::{Origin, tile_to_screen};
+    use crate::render::topdown::TILE;
+    use crate::render::topdown::sprite::Heading as TopHeading;
 
     fn tile(x: u16, y: u16) -> TilePos {
         TilePos { x, y }
@@ -959,7 +1079,7 @@ mod tests {
     }
 
     #[test]
-    fn opposite_keys_cancel() {
+    fn opposite_screen_keys_cancel() {
         let mut keys = Keys::default();
         keys.press(Dir::Left, false, 0.0);
         keys.press(Dir::Right, false, 0.0);
@@ -1395,5 +1515,345 @@ mod tests {
             plan_tap(room, stand, stand, Some(chair), &[], Some(chair)),
             Click::Stay
         );
+    }
+
+    // ---- The top-down view (M1.6 Task 7): keys follow the grid. ----
+
+    const DOWN: Heading = Heading { dx: 0, dy: 1 };
+
+    /// Keys for the top-down view with `keys` pressed, in that order.
+    fn top_keys(keys: &[&str]) -> Keys {
+        let mut held = Keys::for_view(View::TopDown);
+        for key in keys {
+            held.press(Dir::from_key(key).unwrap(), false, 0.0);
+        }
+        held
+    }
+
+    /// A small test map: `.` is grass, `@` the spawn (grass too) and `W`
+    /// a wall, one string per row.
+    fn grid(rows: &[&str]) -> Map {
+        let text = format!(
+            "legend\n. grass\n@ grass spawn\nW wall\nmap\n{}\n",
+            rows.join("\n")
+        );
+        Map::parse(&text).expect("a valid test map")
+    }
+
+    #[test]
+    fn arrow_keys_map_to_grid_steps() {
+        // Global Constraints: Up is (0, -1), Right (1, 0), Down (0, 1),
+        // Left (-1, 0), for the arrows and WASD alike.
+        let table = [
+            ("ArrowUp", UP),
+            ("ArrowRight", RIGHT),
+            ("ArrowDown", DOWN),
+            ("ArrowLeft", LEFT),
+            ("w", UP),
+            ("KeyD", RIGHT),
+            ("s", DOWN),
+            ("A", LEFT),
+        ];
+        for (key, heading) in table {
+            assert_eq!(top_keys(&[key]).heading(), Some(heading), "{key}");
+        }
+        // On the plaza, one step left of the spawn onto the cobbles is sent
+        // as a straight grid step.
+        assert_eq!(
+            plan_step_sliding(plaza(), SPAWN, LEFT),
+            KeyStep::Send(tile(20, 22))
+        );
+        // The isometric view keeps its screen-aligned keys.
+        assert_eq!(
+            Keys::for_view(View::Iso).heading(),
+            None,
+            "nothing held yet"
+        );
+        let mut iso = Keys::for_view(View::Iso);
+        iso.press(Dir::Up, false, 0.0);
+        assert_eq!(iso.heading(), Some(SCREEN_UP));
+    }
+
+    #[test]
+    fn two_keys_give_diagonal() {
+        let table = [
+            (["ArrowUp", "ArrowRight"], (1, -1)),
+            (["ArrowRight", "ArrowDown"], (1, 1)),
+            (["ArrowDown", "ArrowLeft"], (-1, 1)),
+            (["ArrowLeft", "ArrowUp"], (-1, -1)),
+            (["w", "d"], (1, -1)),
+            (["KeyA", "KeyS"], (-1, 1)),
+        ];
+        for (pair, step) in table {
+            for order in [pair, [pair[1], pair[0]]] {
+                let heading = top_keys(&order).heading();
+                assert_eq!(heading.map(Heading::step), Some(step), "{order:?}");
+            }
+        }
+        // Letting go of one key of the pair walks straight again.
+        let mut keys = top_keys(&["ArrowUp", "ArrowRight"]);
+        keys.release(Dir::Up);
+        assert_eq!(keys.heading(), Some(RIGHT));
+    }
+
+    #[test]
+    fn keys_pressed_together_start_diagonal() {
+        // Up, then Right 15 ms later: the first step waits out the grace
+        // and walks the diagonal both make.
+        let mut keys = Keys::for_view(View::TopDown);
+        keys.press(Dir::Up, false, 1000.0);
+        assert_eq!(keys.due(1000.0, f64::NEG_INFINITY), None, "grace");
+        keys.press(Dir::Right, false, 1015.0);
+        let up_right = Heading::new(1, -1).unwrap();
+        assert_eq!(
+            keys.due(1000.0 + KEY_GRACE_MS, f64::NEG_INFINITY),
+            Some((up_right, 1000.0 + KEY_GRACE_MS))
+        );
+        // Then the held pair walks on at walking speed.
+        let next = 1000.0 + KEY_GRACE_MS + STEP_MS;
+        assert_eq!(keys.due(next, next), Some((up_right, next)));
+        // The isometric view still steps at once.
+        let mut iso = Keys::for_view(View::Iso);
+        iso.press(Dir::Up, false, 1000.0);
+        assert_eq!(
+            iso.due(1000.0, f64::NEG_INFINITY),
+            Some((SCREEN_UP, 1000.0))
+        );
+    }
+
+    #[test]
+    fn quick_tap_still_steps_once() {
+        // Pressed and let go within the grace: one step, a frame later.
+        let mut keys = Keys::for_view(View::TopDown);
+        keys.press(Dir::Left, false, 0.0);
+        keys.release(Dir::Left);
+        assert_eq!(keys.due(16.0, f64::NEG_INFINITY), None, "grace");
+        assert_eq!(
+            keys.due(48.0, f64::NEG_INFINITY),
+            Some((LEFT, KEY_GRACE_MS))
+        );
+        assert_eq!(keys.due(500.0, f64::NEG_INFINITY), None, "only once");
+        // A tap during a long click walk does not step when it ends.
+        let mut keys = Keys::for_view(View::TopDown);
+        keys.press(Dir::Left, false, 0.0);
+        keys.release(Dir::Left);
+        assert_eq!(keys.due(48.0, 2000.0), None, "still walking");
+        assert_eq!(keys.due(2010.0, 2000.0), None, "let go long ago");
+    }
+
+    #[test]
+    fn key_tapped_while_walking_does_not_step_after_release() {
+        // Walking right, Up tapped and both let go within one step: you
+        // stop, with no step up afterwards.
+        let mut keys = Keys::for_view(View::TopDown);
+        keys.press(Dir::Right, false, 0.0);
+        assert_eq!(
+            keys.due(40.0, f64::NEG_INFINITY),
+            Some((RIGHT, KEY_GRACE_MS))
+        );
+        keys.press(Dir::Up, false, 100.0);
+        keys.release(Dir::Up);
+        keys.release(Dir::Right);
+        for now in [291.0, 300.0, 400.0, 1000.0] {
+            assert_eq!(keys.due(now, f64::NEG_INFINITY), None, "at {now}");
+        }
+    }
+
+    #[test]
+    fn opposite_keys_cancel() {
+        assert_eq!(top_keys(&["ArrowLeft", "ArrowRight"]).heading(), None);
+        assert_eq!(top_keys(&["w", "s"]).heading(), None);
+        let mut keys = top_keys(&["ArrowLeft", "ArrowRight"]);
+        assert_eq!(keys.due(0.0, f64::NEG_INFINITY), None, "standing still");
+        // A third key walks its own way; the cancelled pair adds nothing.
+        keys.press(Dir::Up, false, 10.0);
+        assert_eq!(keys.heading(), Some(UP));
+        keys.press(Dir::Down, false, 20.0);
+        assert_eq!(keys.heading(), None, "all four cancel out");
+        // Letting go of one side walks the other.
+        keys.release(Dir::Left);
+        assert_eq!(keys.heading(), Some(RIGHT));
+    }
+
+    #[test]
+    fn blocked_diagonal_slides_along_free_axis() {
+        let up_right = Heading::new(1, -1).unwrap();
+        // A wall along the top: up-right slides right along it.
+        let map = grid(&["WWWW", ".@..", "...."]);
+        assert_eq!(
+            plan_step_sliding(&map, tile(1, 1), up_right),
+            KeyStep::Send(tile(2, 1))
+        );
+        // A wall on the right: down-right slides down along it.
+        let map = grid(&["....", ".@W.", "..W."]);
+        let down_right = Heading::new(1, 1).unwrap();
+        assert_eq!(
+            plan_step_sliding(&map, tile(1, 1), down_right),
+            KeyStep::Send(tile(1, 2))
+        );
+        // Only the diagonal tile is blocked and both sides are free: the
+        // horizontal axis goes first, as in the reference.
+        let map = grid(&["..W.", ".@..", "...."]);
+        assert_eq!(
+            plan_step_sliding(&map, tile(1, 1), up_right),
+            KeyStep::Send(tile(2, 1))
+        );
+        // The map's top edge counts as a wall.
+        let map = grid(&[".@..", "...."]);
+        assert_eq!(
+            plan_step_sliding(&map, tile(1, 0), up_right),
+            KeyStep::Send(tile(2, 0))
+        );
+        // A free diagonal is walked as a diagonal, never slid.
+        let map = grid(&["....", ".@..", "...."]);
+        assert_eq!(
+            plan_step_sliding(&map, tile(1, 1), up_right),
+            KeyStep::Send(tile(2, 0))
+        );
+        // The isometric view keeps M1.5's rule: no sliding.
+        let map = grid(&["WWWW", ".@..", "...."]);
+        assert_eq!(
+            plan_step(&map, tile(1, 1), up_right),
+            KeyStep::Face(up_right)
+        );
+    }
+
+    #[test]
+    fn corner_cutting_diagonal_slides() {
+        // The diagonal tile is free, but the wall beside it would be cut
+        // at its corner (spec 6.4): slide along the other, free axis.
+        let up_right = Heading::new(1, -1).unwrap();
+        let map = grid(&["....", ".@W.", "...."]);
+        assert!(map.is_walkable(tile(2, 0)), "the diagonal tile is free");
+        assert_eq!(
+            plan_step_sliding(&map, tile(1, 1), up_right),
+            KeyStep::Send(tile(1, 0))
+        );
+        let map = grid(&[".W..", ".@..", "...."]);
+        assert_eq!(
+            plan_step_sliding(&map, tile(1, 1), up_right),
+            KeyStep::Send(tile(2, 1))
+        );
+        // On the plaza: past the corner of the bench right of (21, 23),
+        // down-right slides down instead of stopping.
+        let down_right = Heading::new(1, 1).unwrap();
+        assert_eq!(
+            plan_step_sliding(plaza(), tile(21, 23), down_right),
+            KeyStep::Send(tile(21, 24))
+        );
+    }
+
+    #[test]
+    fn fully_blocked_diagonal_only_faces() {
+        let up_right = Heading::new(1, -1).unwrap();
+        let map = grid(&["WWWW", ".@W.", "...."]);
+        assert_eq!(
+            plan_step_sliding(&map, tile(1, 1), up_right),
+            KeyStep::Face(up_right),
+            "both axes blocked: turn, send nothing"
+        );
+        // A straight step into a wall only faces it too.
+        assert_eq!(
+            plan_step_sliding(&map, tile(1, 1), RIGHT),
+            KeyStep::Face(RIGHT)
+        );
+        // The world turns the player to the three-quarter facing.
+        let mut world = crate::world::World::new();
+        world.apply(you_at(tile(1, 1)), 0.0);
+        world.face(up_right.step(), 0.0);
+        let you = &world.drawn(10.0)[0];
+        assert_eq!(you.act.heading, TopHeading::BackRight);
+        assert!(!world.tick(10.0), "no walk: only a turn");
+    }
+
+    /// A `Welcome` with only you (id 1) on `at`.
+    fn you_at(at: TilePos) -> lambdaria_shared::protocol::ServerMsg {
+        use lambdaria_shared::protocol::{Look, PlayerView, RoomKind, RoomName, ServerMsg};
+        ServerMsg::Welcome {
+            you: PlayerId(1),
+            room: RoomName {
+                key: RoomKind::Plaza,
+                n: 1,
+                lang: lambdaria_shared::Lang::En,
+            },
+            players: vec![PlayerView {
+                id: PlayerId(1),
+                name: "You".into(),
+                look: Look {
+                    hair: 0,
+                    hair_color: 0,
+                    skin: 0,
+                    shirt: 0,
+                    cap: false,
+                    glasses: false,
+                    beard: false,
+                },
+                pos: at,
+                seat: None,
+            }],
+        }
+    }
+
+    #[test]
+    fn tap_on_roof_targets_floor_tile() {
+        let map = plaza();
+        // A building whose roof rises above its footprint, and a column
+        // where the floor tile just above the footprint is walkable.
+        let (building, under) = map
+            .objects()
+            .iter()
+            .filter(|o| o.kind.name().starts_with("building") && o.height_px > 0 && o.origin.y > 0)
+            .find_map(|o| {
+                (o.origin.x..o.origin.x + o.width)
+                    .map(|x| tile(x, o.origin.y - 1))
+                    .find(|&t| map.is_walkable(t))
+                    .map(|t| (o, t))
+            })
+            .expect("a building with grass above its footprint");
+        // A world pixel halfway up the roof's rise above the footprint,
+        // in the middle of that floor tile's width: the roof covers it on
+        // screen.
+        let top = i32::from(building.origin.y) * TILE;
+        let rise = i32::from(building.height_px);
+        let (wx, wy) = (i32::from(under.x) * TILE + 16, top - (rise + 1) / 2);
+        assert!((top - rise..top).contains(&wy), "inside the rise");
+        // The camera on the building, desktop and phone zooms.
+        for (screen, zoom) in [((1000, 800), 2), ((1170, 2532), 3)] {
+            let cam = TopDownCamera::follow(
+                (f64::from(wx), f64::from(wy)),
+                (map.width(), map.height()),
+                screen,
+                zoom,
+            );
+            let (sx, sy) = crate::render::topdown::world_to_screen((wx, wy), (cam.x, cam.y), zoom);
+            // Every screen pixel of that world pixel maps to the floor
+            // tile under it, never to the building.
+            for (dx, dy) in [(0, 0), (zoom - 1, zoom - 1)] {
+                let at = cam.screen_to_tile(sx + dx, sy + dy);
+                assert_eq!(at, Some(under), "zoom {zoom}");
+            }
+            assert_eq!(
+                cam.screen_to_cell(sx, sy),
+                (i32::from(under.x), i32::from(under.y))
+            );
+        }
+        assert!(!building.covers(under), "not the building's footprint");
+        let Click::Go(path) = plan_tap(map, SPAWN, SPAWN, Some(under), &[], None) else {
+            panic!("a walk to the covered tile");
+        };
+        assert_eq!(path, find_path(map, SPAWN, under, MAX_PATH).unwrap());
+        // A tap on a player there still opens the card, not a walk.
+        let hit = PlayerHit {
+            id: PlayerId(3),
+            you: false,
+            ground: 100,
+            rect: Rect {
+                x: 90,
+                y: 40,
+                w: 28,
+                h: 60,
+            },
+        };
+        assert_eq!(tap_at(100, 50, &[hit]), Tap::Card(PlayerId(3)));
     }
 }
