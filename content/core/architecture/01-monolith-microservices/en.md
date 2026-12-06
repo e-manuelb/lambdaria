@@ -1,0 +1,429 @@
++++
+title = "Monolith, SOA and microservices"
+npc = "Bridge Builder Eleutério"
+hello = [
+  "Every bridge I raise is one more thing that can fall.",
+  "Before you ask for a new bridge, tell me: who looks after the island on the other side?",
+]
+after = "A good bridge connects teams, not tables. And you raise them one at a time."
+
+[techniques.serial-multiplies]
+name = "Series multiplies"
+desc = "Synchronous dependencies in series multiply availability; parallel only shortens latency, and replicas are what make up for the chain."
+
+[techniques.team-boundary]
+name = "Team boundary"
+desc = "The service follows the team and domain boundary, with its own database; a boundary that cuts a team or splits a table becomes a distributed monolith."
+
+[techniques.strangler-fig]
+name = "Strangler fig"
+desc = "A facade diverts one capability at a time to the new service, and the rest stays in the monolith; going back means deleting the route."
++++
+
+# Every bridge has a cost
+
+- A monolith is one unit of deploy: calling another part is calling a method, and one transaction covers everything.
+- Each boundary trades nanoseconds for network: in series latency adds up and availability multiplies. 3 at 99.9% give 99.7%: ~130 min down per month against 43.
+- Parallel only shortens latency. A replica makes up for the chain, or taking the dependency off the synchronous path.
+- @Transactional does not cross the network: what the other service has already confirmed, the rollback does not undo.
+
+## ideia.md
+
+```md
+# Every bridge has a cost
+- **Monolith**: one artifact, one process, one database. Calling another part is calling a method, and one **ACID** (Atomicity, Consistency, Isolation, Durability) transaction covers everything.
+- **Microservices**: each island with its own database and transaction, talking over the network, usually by **HTTP** (Hypertext Transfer Protocol).
+- Each boundary trades a nanosecond method call for a network call, slower and able to fail.
+- **In series**, latencies add up and availabilities **multiply**. **In parallel**, the latency is that of the slowest, but availability keeps multiplying.
+- The question is which set of problems the company prefers: coupled code, or network, data and operations.
+```
+
+```notes
+4 = "Measured on the page: method ~137 ns, HTTP on localhost ~192 µs, about 1,400x, no real network."
+```
+
+```panel
+kind = "table"
+title = "Three styles"
+header = ["Style", "Deploy", "Communication", "Data"]
+rows = [
+  ["Monolith", "one unit", "method call", "one database, a single transaction"],
+  ["Modular monolith", "one unit", "the module's public interface, internal events", "one database, tables per module"],
+  ["Microservices", "one per service", "HTTP, events", "one database per service"],
+]
+```
+
+## Availability.java
+
+```java
+import java.util.Locale;
+
+public class Availability {
+    static final double MIN_MONTH = 30 * 24 * 60;
+
+    // in series: only works if ALL of them work
+    static double series(double... parts) {
+        double a = 1;
+        for (double p : parts) a *= p;
+        return a;
+    }
+
+    static void show(String name, double a) {
+        System.out.printf(Locale.US,
+            "%-13s %8.4f%% %6.1f min/month down%n",
+            name, a * 100, (1 - a) * MIN_MONTH);
+    }
+
+    public static void main(String[] args) {
+        double s = 0.999;
+        show("monolith", s);
+        show("3 in series", series(s, s, s));
+        show("6 in series", series(s, s, s, s, s, s));
+        double par = 1 - Math.pow(1 - s, 2);
+        show("3 w/ replica", series(par, par, par));
+
+        // latency: series adds up, parallel is the worst one
+        int ord = 12, inv = 18, pay = 25;
+        System.out.println("series:   "
+            + (ord + inv + pay) + " ms");
+        System.out.println("parallel: "
+            + (ord + Math.max(inv, pay)) + " ms");
+    }
+}
+```
+
+```output
+monolith       99.9000%   43.2 min/month down
+3 in series    99.7003%  129.5 min/month down
+6 in series    99.4015%  258.6 min/month down
+3 w/ replica   99.9997%    0.1 min/month down
+series:   55 ms
+parallel: 37 ms
+```
+
+```notes
+24 = "Two replicas only go down together if both fail. Assumes independent failures: replicas in one zone or with the same bug go down together."
+```
+
+```panel
+kind = "bars"
+title = "Minutes down per month"
+caption = "This is the number that goes into the SLA (Service Level Agreement)."
+unit = "min"
+items = [
+  { label = "monolith", value = 43.2, color = "ok", text = "43.2" },
+  { label = "3 in series", value = 129.5, color = "num", text = "129.5" },
+  { label = "6 in series", value = 258.6, color = "erro", text = "258.6" },
+  { label = "3 w/ replica", value = 0.1, color = "acento", text = "0.1" },
+]
+```
+
+## armadilha.java
+
+{{quiz:c1-trap-1}}
+
+## incidente-reserva.log
+
+{{quiz:c1-incident-1}}
+
+# A team boundary, not a table boundary
+
+- The good reason is organizational: teams shipping without waiting. Rarely scale.
+- By Conway's Law, a boundary that cuts a team becomes a meeting, and a service that only comes up with another is a distributed monolith.
+- I split by business capability, with its own database; by entity or layer, changes cross services.
+- With one or two teams and a hazy domain, I start with the modular monolith.
+- SOA aimed at reuse, with rules in an ESB and a shared database; microservices, at autonomy, with logic at the endpoints and a database per service.
+
+## ideia.md
+
+```md
+# A team boundary, not a table boundary
+- The good reason is **independent deploy**: teams shipping without waiting.
+- **Conway's Law**: the system copies the organization's communication. A boundary that cuts a team becomes a meeting.
+- A service that only comes up with another is a **distributed monolith**.
+- Split by **business capability**, with its own database. A shared database is an implicit contract.
+- One or two teams, hazy domain? **Modular monolith** first, as on the Spring island; extract later.
+```
+
+```notes
+6 = "Prime Video, 2023: merged a distributed flow into one process and cut the cost by more than 90%."
+```
+
+```panel
+kind = "table"
+title = "SOA (Service-Oriented Architecture) vs microservices"
+header = ["", "SOA", "Microservices"]
+rows = [
+  ["Goal", "corporate reuse", "team autonomy"],
+  ["Integration", "ESB (Enterprise Service Bus) in the middle, with rules", "smart endpoints, simple pipes"],
+  ["Data", "shared database", "one database per service"],
+]
+```
+
+## Boundaries.java
+
+```java
+import java.util.*;
+
+public class Boundaries {
+    static List<String> MODULES = List.of("orders",
+        "payment", "inventory", "shipping",
+        "catalog", "customers", "invoice");
+    static List<String> TEAM = List.of(
+        "Checkout", "Checkout", "Logistics",
+        "Logistics", "Catalog", "Registration",
+        "Registration");
+    // synchronous calls from checkout
+    static String[] CHECKOUT = {
+        "orders customers", "orders catalog",
+        "orders inventory", "orders shipping",
+        "orders payment", "shipping inventory",
+        "payment customers"};
+    // modules that each feature changes
+    static String[] FEATURES = {
+        "orders payment catalog", // coupon
+        "shipping",        // new carrier
+        "payment",         // Pix in installments (Brazil's instant payment)
+        "inventory orders", // 15 min reservation
+        "invoice customers", // new invoice
+        "shipping orders"};  // free shipping
+
+    // how many services these modules land in
+    static int services(String map, String mods) {
+        Set<Character> s = new HashSet<>();
+        for (String m : mods.split(" "))
+            s.add(map.charAt(MODULES.indexOf(m)));
+        return s.size();
+    }
+
+    static void cut(String name, String map) {
+        int network = 0, coord = 0, twoTeams = 0;
+        for (String c : CHECKOUT)
+            if (services(map, c) > 1) network++;
+        for (String f : FEATURES)
+            if (services(map, f) > 1) coord++;
+        var teams = new HashMap<Character,
+            Set<String>>();
+        for (int i = 0; i < MODULES.size(); i++)
+            teams.computeIfAbsent(map.charAt(i),
+                k -> new HashSet<>())
+                .add(TEAM.get(i));
+        for (Set<String> t : teams.values())
+            if (t.size() > 1) twoTeams++;
+        System.out.printf("%-11s %4d %6d %7d%n",
+            name, network, coord, twoTeams);
+    }
+
+    public static void main(String[] args) {
+        System.out.println(
+            "cut          net  coord  2 teams");
+        // digit i = service of module i
+        cut("monolith", "1111111");
+        cut("entity", "1234567");
+        cut("capability", "1122344");
+        cut("wrong", "1221334");
+    }
+}
+```
+
+```output
+cut          net  coord  2 teams
+monolith       0      0       1
+entity         7      4       0
+capability     5      3       0
+wrong          6      3       3
+```
+
+```notes
+37 = "A call between modules in different services is network: latency and one more point of failure."
+47 = "A service with two teams: every deploy is a negotiation. In the monolith, the four teams share one deploy."
+57 = "By entity: 7 calls in checkout and 4 of 6 features with a coordinated deploy."
+```
+
+## incidente-ordem-de-deploy.log
+
+{{quiz:c2-incident-1}}
+
+# One bridge at a time
+
+- Strangler fig: a facade diverts one capability at a time to the new service, and the rest stays in the monolith. Going back is turning off the route.
+- I start with what changes a lot and has few dependencies, never with the whole rewrite or with a technical layer.
+- Extracting the code is the easy part. Before moving the data, the new service becomes the only one that writes, the monolith calls its API and loses the grants on the tables.
+
+## ideia.md
+
+```md
+# One bridge at a time
+- **Strangler fig**: a facade diverts **one capability at a time** to the new service. The rest stays in the monolith.
+- The facade can be the reverse proxy itself. Each step delivers value, and going back is turning off the route.
+- Start with what **changes a lot and has few dependencies**. Never the whole rewrite, nor by technical layer.
+- **Owner before change**: the new service becomes the only one that writes to its tables. The monolith calls the **API** (Application Programming Interface) and loses the grants.
+```
+
+```notes
+3 = "In nginx, one `location` per capability: `/api/payments/` to the new service, `/` to the monolith."
+```
+
+```panel
+kind = "flow"
+title = "The first step"
+steps = [
+  "client",
+  "facade",
+  "new service",
+  "monolith",
+]
+```
+
+## Facade.java
+
+```java
+import java.util.*;
+
+public class Facade {
+    static Map<String, String> ROUTES = Map.of(
+        "/", "monolith",
+        "/api/payments/", "payments");
+    static boolean paymentsInNew = true;
+
+    static String destination(String path) {
+        String best = "/";
+        for (String p : ROUTES.keySet())
+            if (path.startsWith(p)
+                    && p.length() > best.length())
+                best = p;
+        String target = ROUTES.get(best);
+        if (target.equals("payments")
+                && !paymentsInNew)
+            return "monolith";
+        return target;
+    }
+
+    static void route(String path) {
+        System.out.printf("%-20s -> %s%n",
+            path, destination(path));
+    }
+
+    public static void main(String[] args) {
+        route("/api/payments/42");
+        route("/api/orders/7");
+        route("/home");
+        paymentsInNew = false; // it went wrong
+        route("/api/payments/42");
+    }
+}
+```
+
+```output
+/api/payments/42     -> payments
+/api/orders/7        -> monolith
+/home                -> monolith
+/api/payments/42     -> monolith
+```
+
+```notes
+13 = "Longest prefix wins: `/api/payments/42` matches `/` and `/api/payments/`, and the more specific one wins."
+31 = "Rollback is configuration, not a deploy: the flag gives payments back to the monolith."
+```
+
+## incidente-duas-verdades.log
+
+{{quiz:c3-incident-1}}
+
+# Going deeper: what the interviewer digs into
+
+- To move the data without stopping, I use CDC: a snapshot and then the WAL or the binlog feeding the new database. A dual write by the application diverges at the first partial failure.
+- I flip the switch after a parallel run with zero divergence for a whole business cycle, month-end close included, and only with reverse sync, a flag on the facade and idempotent processing.
+- Fan-out amplifies the tail: with 5 calls, ~5% of checkouts hit someone's slowest 1%. I measure on the caller's side.
+- A service mesh solves transport (mTLS, retries, timeouts, weighted canary), not consistency. And Istio already does 2 retries by default.
+
+## virada.md
+
+```md
+# Flipping the switch on the data
+1. **Owner before change**: only the new service writes (ch. 3).
+2. **Copy without stopping**: **CDC** (Change Data Capture). A snapshot, then PostgreSQL's **WAL** (Write-Ahead Log) or MySQL's binlog feeds the new database.
+3. **Prove it**: parallel run, plus reconciliation of counts and checksums. Switch with zero divergence for a whole cycle, month-end close included.
+4. **Way back**: reverse sync to the old tables, route behind a flag, idempotent processing.
+```
+
+```notes
+3 = "Debezium does this. A dual write by the application does not: without a shared transaction, the first partial failure leaves the databases different."
+5 = "Without a reverse path, going back means losing the period's payments. The team says this out loud before the cutover."
+```
+
+```panel
+kind = "flow"
+title = "The safe order"
+steps = [
+  "owner",
+  "copy",
+  "proof",
+  "way back",
+]
+```
+
+## ParallelRun.java
+
+```java
+import java.util.*;
+
+public class ParallelRun {
+    // 1st installment in cents: the remainder goes in it
+    static long monolith(long total, int n) {
+        return total / n + total % n;
+    }
+
+    // new service: the remainder stayed in the last one
+    static long newService(long total, int n) {
+        return total / n;
+    }
+
+    static List<String> divergences =
+        new ArrayList<>();
+
+    static long facade(long total, int n) {
+        long response = monolith(total, n);
+        long shadow = newService(total, n);
+        if (response != shadow)
+            divergences.add(total + " in " + n
+                + "x: monolith " + response
+                + ", new " + shadow);
+        return response;
+    }
+
+    public static void main(String[] args) {
+        long[][] orders = {{9000, 3}, {12000, 4},
+            {10000, 3}, {5990, 1}, {25000, 5}};
+        for (long[] o : orders)
+            facade(o[0], (int) o[1]);
+        System.out.println("divergences: "
+            + divergences.size() + " of "
+            + orders.length);
+        divergences.forEach(System.out::println);
+    }
+}
+```
+
+```output
+divergences: 1 of 5
+10000 in 3x: monolith 3334, new 3333
+```
+
+```notes
+3 = "GitHub published this pattern as the Scientist library."
+20 = "In a real facade, the comparison runs in the background."
+24 = "Whoever answers the user is always the monolith. The new one is only compared."
+```
+
+```panel
+kind = "text"
+title = "Why tests don't catch it"
+lines = [
+  "Only R$ 100.00 in 3 installments does not divide exactly. The test with round values passes; real data finds the cent.",
+]
+```
+
+## incidente-p99.log
+
+{{quiz:c4-incident-1}}
