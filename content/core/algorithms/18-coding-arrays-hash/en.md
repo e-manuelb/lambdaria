@@ -1,0 +1,486 @@
++++
+title = "Arrays and hash: prefix, window and count"
+npc = "Sensei Akemi of the Scoreboard"
+hello = [
+  "Welcome to the tatami. I write down every strike on the scoreboard, one by one.",
+  "Question of the day: how many consecutive subarrays add up to 7, with negative hits in the middle?",
+]
+after = "A running scoreboard and a map: never again a loop inside another."
+
+[techniques.prefix-sum-zero-seed]
+name = "Prefix with {0: 1}"
+desc = "A running sum and a map prefix → times seen that starts at {0: 1}: counts subarrays that sum to k even with negatives."
+
+[techniques.count-as-key]
+name = "Count as key"
+desc = "Anagrams land in the same group when the map key is the count of the 26 letters."
+
+[techniques.window-start-never-moves-back]
+name = "Window start never moves back"
+desc = "When you find a repeat, only jump the start if it is inside the current window."
++++
+
+# The map that remembers
+
+- "Seen it?" is a HashSet; "how many times?" is a HashMap with merge. I swap the inner loop for an O(1) lookup.
+- Anagrams: the key is the count of the 26 letters as a String, because int[] compares by identity.
+- int[26] beats HashMap with a small, known alphabet; with Unicode, HashMap.
+- Compare an Integer count with equals: == is only right up to 127.
+
+## ideia.md
+
+```md
+# The map that remembers
+- **"Seen it?"** is a `HashSet`: one O(1) lookup in place of the inner loop.
+- **"How many times?"** is a `HashMap` with `merge(k, 1, Integer::sum)`.
+- A count can be the key: anagrams share it, so they group together.
+- Small, known alphabet? `int[26]`, or `int[128]` for **ASCII** (American Standard Code for Information Interchange).
+```
+
+```notes
+3 = "The count comes back as an Integer, an object: compare with equals. == compares references, and Java only reuses the objects from -128 to 127."
+```
+
+```panel
+kind = "table"
+title = "How to recognize the pattern"
+caption = "This is the master's map: each chapter opens one row."
+header = ["The problem says", "Think", "Why"]
+rows = [
+  ["already seen, duplicate, pair that sums", "HashSet / HashMap", "swaps the inner loop for an O(1) lookup"],
+  ["group, anagrams", "count as key", "anagrams have the same counts"],
+  ["subarray sum k, with negatives", "prefix + HashMap", "the window breaks (ch. 2)"],
+  ["sorted, pair or triple that sums", "two pointers", "the order says who moves (ch. 4)"],
+  ["longest subarray such that...", "variable window", "shrinking helps (ch. 3)"],
+  ["every subarray of size k", "fixed window", "add who enters, subtract who leaves"],
+  ["product of all except me", "ready-made prefix and suffix", "each query becomes O(1)"],
+]
+```
+
+## Anagrams.java
+
+```java
+import java.util.*;
+
+public class Anagrams {
+    static List<List<String>> group(String[] ws) {
+        var groups = new LinkedHashMap<String,
+            List<String>>();
+        for (String w : ws) {
+            int[] counts = new int[26];
+            for (char c : w.toCharArray())
+                counts[c - 'a']++;
+            groups.computeIfAbsent(
+                Arrays.toString(counts),
+                k -> new ArrayList<>()).add(w);
+        }
+        return new ArrayList<>(groups.values());
+    }
+
+    public static void main(String[] args) {
+        System.out.println(group(new String[] {
+            "eat", "tea", "tan", "ate", "nat", "bat"}));
+        var m = new HashMap<int[], String>();
+        m.put(new int[] {1, 0}, "a");
+        System.out.println(m.get(new int[] {1, 0}));
+    }
+}
+```
+
+```output
+[[eat, tea, ate], [tan, nat], [bat]]
+null
+```
+
+```notes
+10 = "The index is the count: no hash, no boxing."
+23 = "int[] as a key does not work: an array does not override equals/hashCode."
+```
+
+```panel
+kind = "table"
+title = "Counting letters"
+header = ["Structure", "When", "Hidden cost"]
+rows = [
+  ["`int[26]`", "lowercase only", "none: side-by-side counters; comparing two is O(26)"],
+  ["`int[128]`", "ASCII", "same, with more space"],
+  ["`HashMap`", "Unicode, any key", "hash, boxing, heap nodes"],
+]
+```
+
+## incidente-contagem.log
+
+{{quiz:c1-incident-1}}
+
+# A subarray sum is a subtraction
+
+- The sum of i..j is prefix[j] − prefix[i−1]: at each position I ask the map how many earlier prefixes equal prefix − k.
+- The map starts with {0: 1} and I look up before I record.
+- With negatives the window breaks, because shrinking can increase the sum. Prefix + map is O(n) in time and O(n) in memory with any sign.
+- With 10⁵ values of up to 10⁹, the prefix overflows int: I use long.
+
+## ideia.md
+
+```md
+# A subarray sum is a subtraction
+Like an odometer: the distance between stops is arrival minus departure.
+If `prefix[j] − prefix[i−1] = k`, I look for `prefix − k` in the map.
+The map counts prefixes and starts at `{0: 1}`. Look up before recording.
+Brute force is O(n²); with the map, O(n).
+```
+
+```notes
+3 = "`SUM(amount) OVER (ORDER BY date)` in **SQL** (Structured Query Language) is a prefix sum: the period's balance = today's prefix − yesterday's."
+4 = "With nums = [7], k = 7: the only subarray is counted only if 0 is in the map."
+```
+
+```panel
+kind = "table"
+title = "Trace with nums = [1, 2, 3], k = 3"
+caption = "Total 2."
+header = ["i", "prefix", "looking for", "map before", "+total"]
+rows = [
+  ["0", "1", "-2", "{0: 1}", "0"],
+  ["1", "3", "0", "{0: 1, 1: 1}", "1 (subarray 1, 2)"],
+  ["2", "6", "3", "{0: 1, 1: 1, 3: 1}", "1 (subarray 3)"],
+]
+```
+
+## SubarraySum.java
+
+```java
+import java.util.*;
+
+public class SubarraySum {
+    static int prefix(int[] a, int k) {
+        Map<Integer, Integer> m = new HashMap<>();
+        m.put(0, 1); // empty prefix
+        int p = 0, total = 0;
+        for (int x : a) {
+            p += x;
+            total += m.getOrDefault(p - k, 0);
+            m.merge(p, 1, Integer::sum);
+        }
+        return total;
+    }
+
+    static int window(int[] a, int k) {
+        int start = 0, sum = 0, total = 0;
+        for (int end = 0; end < a.length; end++) {
+            sum += a[end];
+            while (sum > k && start <= end)
+                sum -= a[start++];
+            if (sum == k && start <= end) total++;
+        }
+        return total;
+    }
+
+    public static void main(String[] args) {
+        int[] hits = {3, 4, -7, 1, 3, 3, 1, -4};
+        System.out.println("prefix + map: "
+            + prefix(hits, 7) + " subarrays");
+        System.out.println("window:       "
+            + window(hits, 7) + " subarrays");
+    }
+}
+```
+
+```output
+prefix + map: 4 subarrays
+window:       2 subarrays
+```
+
+```notes
+6 = "The empty prefix."
+7 = "With 10⁵ values of up to 10⁹, use long: int wraps around without warning."
+10 = "Look up BEFORE recording."
+20 = "The premise: removing from the start lowers the sum. The −7 breaks that."
+```
+
+## incidente-conciliacao.log
+
+{{quiz:c2-incident-1}}
+
+# Window: the start never moves back
+
+- In a variable window the end always advances and the start only advances when the condition breaks.
+- It is only correct if the condition is monotonic: every smaller window inside a valid one is also valid.
+- The while inside the for is O(n): each index enters once and leaves at most once.
+- A fixed window adds who enters and subtracts who leaves.
+- In "no repeats", I only jump the start if the repeat is inside the window.
+
+## ideia.md
+
+```md
+# Window: the start never moves back
+- The **end** always advances. The **start** only advances when the condition breaks.
+- It works if shrinking never makes things worse: a valid window has only valid subwindows (**monotonicity**).
+- Cost: I count pointer moves, I do not multiply loops. At most 2n steps.
+- **Fixed window**: add who enters, subtract who leaves.
+```
+
+```notes
+2 = "In \"no repeats\", the map keeps each letter's last position, and it can be from before the start. Jumping there would make the start move back."
+5 = "Latency dashboard: average of the last 60 s every second. Redoing the sum is O(60) per point; the window, O(1)."
+```
+
+```panel
+kind = "table"
+title = "Does the window fit?"
+header = ["Problem", "Fits?"]
+rows = [
+  ["longest subarray with no repeats", "yes"],
+  ["longest subarray with at most k distinct", "yes"],
+  ["sum ≤ k, positives only", "yes"],
+  ["sum = k, with negatives", "no: back to ch. 2"],
+]
+```
+
+## armadilha.java
+
+{{quiz:c3-trap-1}}
+
+## NoRepeats.java
+
+```java
+import java.util.*;
+
+public class NoRepeats {
+    static int steps;
+
+    static int longest(String s) {
+        var last = new HashMap<Character, Integer>();
+        int start = 0, best = 0;
+        steps = 0;
+        for (int end = 0; end < s.length(); end++) {
+            Integer v = last.get(s.charAt(end));
+            if (v != null && v >= start) {
+                steps += v + 1 - start;
+                start = v + 1;
+            }
+            last.put(s.charAt(end), end);
+            best = Math.max(best, end - start + 1);
+        }
+        return best;
+    }
+
+    public static void main(String[] args) {
+        String[] cases = {"abcabcbb", "abba", ""};
+        for (String s : cases) {
+            int r = longest(s);
+            System.out.println("\"" + s + "\" -> " + r
+                + " (n=" + s.length()
+                + ", start moved " + steps + ")");
+        }
+    }
+}
+```
+
+```output
+"abcabcbb" -> 3 (n=8, start moved 7)
+"abba" -> 2 (n=4, start moved 2)
+"" -> 0 (n=0, start moved 0)
+```
+
+```notes
+12 = "The trap's fix: a repeat outside the window does not move the start."
+17 = "Keeps the largest size seen. The start moved at most n times in total: that is what makes the loop O(n)."
+```
+
+```panel
+kind = "text"
+title = "Space"
+lines = [
+  "O(min(n, alphabet)). With lowercase only, an `int[26]` of last positions works (ch. 1).",
+]
+```
+
+# Two pointers: the order decides who moves
+
+- Sorted: one pointer at each end. Sum too small, the left moves; too big, the right steps back. O(n) in time and O(1) in memory.
+- Proof: if the sum with the largest one left is still too small, the left one pairs with nobody.
+- 3Sum is fixing one number and running two pointers on the rest: O(n²). No Set: I skip repeats after sorting.
+- Hash is O(n) in time and in memory; sorting + pointers is O(n log n) with O(1) extra.
+
+## ideia.md
+
+```md
+# Two pointers: the order decides who moves
+- Works with sorted (or sortable) input and a rule that says who moves.
+- One pointer at each end: sum too small, the left moves; too big, the right steps back.
+- Proof: if the sum with the largest one left is still too small, the left one pairs with nobody left.
+- **3Sum**: I fix one number and run two pointers on the rest. I skip repeats.
+```
+
+```notes
+4 = "Say it out loud: it can't pair with anything still in range."
+```
+
+```panel
+kind = "table"
+title = "Alternatives"
+caption = "Brute force is also the oracle for testing the optimized one with random inputs."
+header = ["Approach", "Time", "Space", "Prefer when"]
+rows = [
+  ["HashMap / HashSet", "O(n) expected", "O(n)", "default; unsorted input"],
+  ["Sort + two pointers", "O(n log n)", "O(1) extra", "tight memory or output in order"],
+  ["Count vector", "O(n)", "O(alphabet)", "small, known alphabet"],
+  ["Brute force", "O(n²)", "O(1)", "starting point"],
+]
+```
+
+## ThreeSum.java
+
+```java
+import java.util.*;
+
+public class ThreeSum {
+    static int[] twoSorted(int[] a, int target) {
+        int left = 0, right = a.length - 1;
+        while (left < right) {
+            int sum = a[left] + a[right];
+            if (sum == target)
+                return new int[] {left + 1, right + 1};
+            if (sum < target) left++; else right--;
+        }
+        return new int[0];
+    }
+
+    static List<List<Integer>> threeSum(int[] nums) {
+        int[] a = nums.clone(); // keeps the original
+        Arrays.sort(a);
+        var out = new ArrayList<List<Integer>>();
+        for (int i = 0; i < a.length - 2; i++) {
+            if (i > 0 && a[i] == a[i - 1]) continue;
+            int left = i + 1, right = a.length - 1;
+            while (left < right) {
+                int s = a[i] + a[left] + a[right];
+                if (s < 0) left++;
+                else if (s > 0) right--;
+                else {
+                    out.add(List.of(
+                        a[i], a[left], a[right]));
+                    while (left < right
+                        && a[left] == a[left + 1]) left++;
+                    while (left < right
+                        && a[right] == a[right - 1]) right--;
+                    left++;
+                    right--;
+                }
+            }
+        }
+        return out;
+    }
+
+    public static void main(String[] args) {
+        int[] pair = {2, 7, 11, 15};
+        System.out.println(Arrays.toString(
+            twoSorted(pair, 9)));
+        System.out.println(threeSum(
+            new int[] {-1, 0, 1, 2, -1, -4}));
+        int[] zeros = {0, 0, 0, 0};
+        System.out.println(threeSum(zeros));
+    }
+}
+```
+
+```output
+[1, 2]
+[[-1, -1, 2], [-1, 0, 1]]
+[[0, 0, 0]]
+```
+
+```notes
+10 = "Each step discards an index for good."
+16 = "Clone before sorting: do not sort the caller's array."
+20 = "Same first number, same triples."
+29 = "After a hit, the two whiles skip over the repeats."
+```
+
+# Going deeper: what the interviewer digs into
+
+- Longest subarray with sum k: the map keeps the first position (putIfAbsent) and starts at {0: -1}.
+- Sum divisible by k: I count remainders, with Math.floorMod, because -3 % 5 is -3 in Java.
+- 3Sum has no practical algorithm below O(n²): I optimize with cuts.
+
+## ideia.md
+
+```md
+# Prefix variations
+- **"How many"**: the map counts. **"Longest"**: keep the first position and measure `i − p`.
+- **"Divisible by k"**: the key is the prefix's remainder, with `Math.floorMod`.
+- Anagrams in a fixed window: an `int[26]` of what is missing and a counter of letters that don't match, O(1) per step.
+- 3Sum stays at O(n²): by the **3SUM conjecture**, there is no practical algorithm below that. I optimize with cuts: skip repeats and stop when `a[i] > 0`.
+```
+
+```notes
+2 = "The same prefix further on would give a shorter subarray."
+```
+
+```panel
+kind = "table"
+title = "What the map keeps"
+header = ["Question", "Keeps", "Starts at"]
+rows = [
+  ["how many", "count", "{0: 1}"],
+  ["longest", "first position", "{0: -1}"],
+  ["divisible by k", "count of remainders", "{0: 1}"],
+]
+```
+
+## Variations.java
+
+```java
+import java.util.*;
+
+public class Variations {
+    static int longestSubarray(int[] nums, int k) {
+        var first = new HashMap<Long, Integer>();
+        first.put(0L, -1);
+        long p = 0;
+        int best = 0;
+        for (int i = 0; i < nums.length; i++) {
+            p += nums[i];
+            Integer start = first.get(p - k);
+            if (start != null)
+                best = Math.max(best, i - start);
+            first.putIfAbsent(p, i);
+        }
+        return best;
+    }
+
+    static int divisible(int[] nums, int k, boolean fm) {
+        var remainders = new HashMap<Integer, Integer>();
+        remainders.put(0, 1);
+        int p = 0, total = 0;
+        for (int x : nums) {
+            p = fm ? Math.floorMod(p + x, k)
+                : (p + x) % k;
+            total += remainders.getOrDefault(p, 0);
+            remainders.merge(p, 1, Integer::sum);
+        }
+        return total;
+    }
+
+    public static void main(String[] args) {
+        System.out.println("longest: " + longestSubarray(
+            new int[] {1, -1, 5, -2, 3}, 3));
+        int[] a = {4, 5, 0, -2, -3, 1};
+        System.out.println("floorMod: "
+            + divisible(a, 5, true));
+        System.out.println("%:        "
+            + divisible(a, 5, false));
+    }
+}
+```
+
+```output
+longest: 4
+floorMod: 7
+%:        4
+```
+
+```notes
+6 = "The empty prefix sits \"before\" index 0."
+24 = "In Java, % follows the sign of the dividend: -3 % 5 gives -3, not 2. The negative remainder becomes another key: 4 instead of 7."
+```

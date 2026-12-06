@@ -1,0 +1,445 @@
++++
+title = "Backtracking"
+npc = "Midori of the Yarn"
+hello = [
+  "This maze of folding screens has an exit. Take the yarn.",
+  "Every fork is a choice. Hit a wall? Wind up the thread and go back.",
+]
+after = "Choose, explore, undo. And the answer, you keep as a copy."
+
+[techniques.choose-explore-undo]
+name = "Choose, explore, undo"
+desc = "Add the element, go down the recursion and remove it on the way back, reusing the same list along the whole path."
+
+[techniques.copy-the-answer]
+name = "Answer in a new list"
+desc = "When recording an answer, store new ArrayList<>(current): the path list keeps changing and ends up empty."
+
+[techniques.skip-duplicates-at-level]
+name = "Skip equals at the same level"
+desc = "With sorted input, if (i > start && a[i] == a[i - 1]) continue avoids generating the same answer twice."
++++
+
+# Choose, explore, undo
+
+- Backtracking is a depth-first search over the tree of decisions: choose, go down and undo.
+- I define the state, the choices and when the state is an answer.
+- I store the answer as a copy, and the cost is the output size: O(n · 2ⁿ) or O(n · n!).
+
+## ideia.md
+
+```md
+# Choose, explore, undo
+"List all the ways to..." is almost always backtracking.
+It is a **DFS** (Depth-First Search) over the tree of decisions: each level decides one thing, and each leaf is an answer or a dead end.
+It is the yarn in the maze: the thread is the current list, and winding it up is removeLast().
+Three questions define the problem: what is the **state**, what are the **choices** from it, and **when is it an answer**.
+The loop chooses, goes down and undoes. Subsets only look ahead (i from start), which is why {1, 2} and {2, 1} don't both come out. Permutations mark the used ones in a boolean[].
+Store the answer as a copy, new ArrayList<>(current). Cost: O(n · 2ⁿ) or O(n · n!), the output size rules. The extra stack is O(n).
+```
+
+```notes
+4 = "Undoing is what lets a single list serve the whole path, without copying at every step."
+```
+
+```panel
+kind = "table"
+title = "Three problems, the same 3 questions"
+header = ["Problem", "State", "Choices", "It is an answer when"]
+rows = [
+  ["Subsets", "path", "elements after the last one", "every node"],
+  ["Permutations", "path + `used[]`", "unused ones", "size n"],
+  ["Combination sum", "path + remaining", "candidates from `i` on", "`remaining == 0`"],
+]
+```
+
+## Subsets.java
+
+```java
+import java.util.*;
+
+public class Subsets {
+    static List<List<Integer>> out;
+
+    static void generate(int[] a, int start,
+                         Deque<Integer> current) {
+        out.add(new ArrayList<>(current)); // copy
+        for (int i = start; i < a.length; i++) {
+            current.addLast(a[i]);     // choose
+            generate(a, i + 1, current);  // explore
+            current.removeLast();      // undo
+        }
+    }
+
+    static List<List<Integer>> subsets(int... nums) {
+        out = new ArrayList<>();
+        generate(nums, 0, new ArrayDeque<>());
+        return out;
+    }
+
+    public static void main(String[] args) {
+        System.out.println(subsets(1, 2, 3));
+        System.out.println("n=4: "
+            + subsets(1, 2, 3, 4).size() + " = 2^4");
+    }
+}
+```
+
+```output
+[[], [1], [1, 2], [1, 2, 3], [1, 3], [2], [2, 3], [3]]
+n=4: 16 = 2^4
+```
+
+```notes
+8 = "Copy: the path keeps changing, and storing the list itself would leave them all equal."
+10 = "Choose: the element enters the path."
+11 = "Explore: i + 1 only looks ahead."
+12 = "Undo: the path goes back to what it was, ready for the next choice."
+```
+
+```panel
+kind = "flow"
+title = "The loop"
+steps = [
+  "choose",
+  "explore",
+  "undo",
+]
+```
+
+## armadilha.java
+
+{{quiz:c1-trap-1}}
+
+# i, i + 1, skip and cut
+
+- Calling with i lets a candidate be reused. With i + 1, each enters once.
+- With repeats, I sort and skip equal to the previous one at the same level: i > start.
+- With sorted input, break when the candidate exceeds what remains: it cuts the whole subtree.
+
+## ideia.md
+
+```md
+# Three levers on the same skeleton
+**Reuse:** calling with i lets the same candidate count again (combination sum). With i + 1, each enters once.
+**Skip equals:** with repeated input, sort and use if (i > start && a[i] == a[i - 1]) continue. The duplicate is never even generated.
+**Cut:** with sorted input, if the candidate exceeds what remains, break: the following ones do too.
+A Set at the end also removes the duplicates, but it generates everything and discards afterward.
+```
+
+```notes
+3 = "At the same level: equal values can still show up together through different levels, like [1, 2, 2]. What is avoided is starting the same branch twice."
+```
+
+```panel
+kind = "table"
+title = "Which lever each problem uses"
+header = ["Problem (LeetCode)", "Call", "Skips equals", "Break"]
+rows = [
+  ["Subsets 78", "`i + 1`", "no", "no"],
+  ["Subsets II 90", "`i + 1`", "yes", "no"],
+  ["Combination Sum 39", "`i`", "no", "yes"],
+  ["Combination Sum II 40", "`i + 1`", "yes", "yes"],
+  ["Permutations 46", "`used[]`", "no", "no"],
+]
+```
+
+## Combinations.java
+
+```java
+import java.util.*;
+
+public class Combinations {
+    static int calls;
+    static boolean reuse, prune = true;
+    static List<List<Integer>> out;
+
+    static void generate(int[] a, int start, int remaining,
+                         Deque<Integer> current) {
+        calls++;
+        if (remaining < 0) return;
+        if (remaining == 0) {
+            out.add(new ArrayList<>(current));
+            return;
+        }
+        for (int i = start; i < a.length; i++) {
+            if (prune && a[i] > remaining) break;
+            if (!reuse && i > start && a[i] == a[i - 1])
+                continue;
+            current.addLast(a[i]);
+            generate(a, reuse ? i : i + 1,
+                     remaining - a[i], current);
+            current.removeLast();
+        }
+    }
+
+    static List<List<Integer>> sum(int[] nums,
+                                   int target) {
+        int[] a = nums.clone();
+        Arrays.sort(a);
+        out = new ArrayList<>();
+        calls = 0;
+        generate(a, 0, target, new ArrayDeque<>());
+        return out;
+    }
+
+    public static void main(String[] args) {
+        reuse = true;
+        int[] b = {2, 3, 6, 7};
+        System.out.println(sum(b, 7));
+        reuse = false;
+        int[] c = {10, 1, 2, 7, 6, 1, 5};
+        System.out.println(sum(c, 8));
+        int withBreak = calls;
+        prune = false;
+        sum(c, 8);
+        System.out.println("calls: " + withBreak
+            + " with break, " + calls + " without");
+    }
+}
+```
+
+```output
+[[2, 2, 3], [7]]
+[[1, 1, 6], [1, 2, 5], [1, 7], [2, 6]]
+calls: 17 with break, 47 without
+```
+
+```notes
+17 = "Sorted: the rest is even bigger."
+18 = "Only skips equals at the same level: i > start."
+21 = "reuse: i keeps the candidate. Without reuse: i + 1, each enters once."
+```
+
+```panel
+kind = "text"
+title = "Where the cut shows"
+lines = [
+  "The second search makes 17 calls with break and 47 without: the output is the same, the work is not.",
+]
+```
+
+## armadilha.java
+
+{{quiz:c2-trap-1}}
+
+# Prune before going down
+
+- Pruning checks the constraint when choosing: attacked square, it doesn't even go down.
+- N-queens: n! in the worst case (8! = 40,320 for n = 8), and the diagonals cut far more: 2,057 nodes. Without the column constraint it would be 8⁸ ≈ 16.7 million.
+- Bit masks give an O(1) check. When the output is exponential, I limit the input or swap listing for counting.
+
+## Queens.java
+
+```java
+public class Queens {
+    static int nodes;
+
+    static int place(int n, int row,
+                     int cols, int d1, int d2) {
+        nodes++;
+        if (row == n) return 1;
+        int total = 0;
+        for (int c = 0; c < n; c++) {
+            int col = 1 << c;
+            int dg1 = 1 << (row + c);
+            int dg2 = 1 << (row - c + n - 1);
+            if (((cols & col) | (d1 & dg1)
+                    | (d2 & dg2)) != 0)
+                continue;
+            total += place(n, row + 1,
+                cols | col, d1 | dg1, d2 | dg2);
+        }
+        return total;
+    }
+
+    public static void main(String[] args) {
+        for (int n = 4; n <= 8; n++) {
+            nodes = 0;
+            int r = place(n, 0, 0, 0, 0);
+            System.out.println("n=" + n + ": " + r
+                + " solutions, " + nodes + " nodes");
+        }
+    }
+}
+```
+
+```output
+n=4: 2 solutions, 17 nodes
+n=5: 10 solutions, 54 nodes
+n=6: 4 solutions, 153 nodes
+n=7: 40 solutions, 552 nodes
+n=8: 92 solutions, 2057 nodes
+```
+
+```notes
+11 = "Each diagonal has a constant row + column or row − column: that number is the bit index."
+13 = "Prune: attacked square, it doesn't even go down."
+17 = "Undo for free: the state goes by value in the parameter."
+```
+
+```panel
+kind = "table"
+title = "How much pruning saves (n = 8)"
+header = ["Rule", "Placements"]
+rows = [
+  ["any square", "C(64, 8) ≈ 4.4 billion"],
+  ["one per row", "8⁸ ≈ 16.7 million"],
+  ["distinct columns", "8! = 40,320"],
+  ["with diagonals", "2,057 nodes visited"],
+]
+```
+
+## ideia.md
+
+```md
+# Prune
+**Check before going down:** the constraint applies at the moment of choosing, not at the end.
+On-call rota: one person per day, nobody two days in a row. A day with no candidate goes back and swaps the previous one.
+**Most constrained choice first** (in sudoku, the square with the fewest options) prunes earlier.
+If the output itself is exponential, no pruning saves you: limit the input, or swap listing for counting or optimizing.
+```
+
+```notes
+3 = "A real rota, with hundreds of variables, goes to a solver like Timefold (formerly OptaPlanner), which combines search, pruning and heuristics."
+```
+
+## incidente-cupons.log
+
+{{quiz:c3-incident-1}}
+
+# The interviewer digs: grid, trie and "how many"
+
+- Word in a grid: DFS from each square, mark, go down the 4 neighbors and unmark.
+- With a dictionary, the trie is the pruning: a missing prefix cuts the branch.
+- If only the number matters, I swap listing for counting with DP: ways[t], candidates in the outer loop.
+
+## WordInGrid.java
+
+```java
+public class WordInGrid {
+    static boolean dfs(char[][] g, int r, int c,
+                       String w, int k) {
+        if (k == w.length()) return true;
+        if (r < 0 || c < 0 || r >= g.length
+                || c >= g[0].length
+                || g[r][c] != w.charAt(k))
+            return false;
+        char t = g[r][c];
+        g[r][c] = '#';
+        boolean ok = dfs(g, r + 1, c, w, k + 1)
+            || dfs(g, r - 1, c, w, k + 1)
+            || dfs(g, r, c + 1, w, k + 1)
+            || dfs(g, r, c - 1, w, k + 1);
+        g[r][c] = t;
+        return ok;
+    }
+
+    static boolean exists(char[][] g, String w) {
+        for (int r = 0; r < g.length; r++)
+            for (int c = 0; c < g[0].length; c++)
+                if (dfs(g, r, c, w, 0)) return true;
+        return false;
+    }
+
+    public static void main(String[] args) {
+        char[][] g = {"ABCE".toCharArray(),
+            "SFCS".toCharArray(),
+            "ADEE".toCharArray()};
+        String[] words = {"ABCCED", "SEE", "ABCB"};
+        for (String w : words)
+            System.out.println(w + "=" + exists(g, w));
+    }
+}
+```
+
+```output
+ABCCED=true
+SEE=true
+ABCB=false
+```
+
+```notes
+10 = "Mark: the square is on the path. It changes the input: if the caller expects the grid intact, use a copy."
+15 = "Without unmarking, a square used in a failed branch would stay forbidden in the following ones."
+```
+
+```panel
+kind = "table"
+title = "Word Search versus Word Search II"
+header = ["Problem", "Core idea"]
+rows = [
+  ["Word Search (LeetCode 79)", "DFS from each square with the 1st letter, mark and unmark. The `#` sentinel spares the visited matrix, O(m · n)."],
+  ["Word Search II (LeetCode 212)", "A trie with the dictionary: one DFS per square, going down the trie at the same time. A missing prefix cuts."],
+]
+```
+
+## ideia.md
+
+```md
+# The trie as pruning
+Each trie node is a prefix. The DFS goes down the grid and the trie together.
+Prefix missing from the trie: cut the branch.
+Found the word: erase its mark, so it isn't repeated.
+Remove the exhausted leaves, and the trie shrinks during the search.
+```
+
+```panel
+kind = "flow"
+title = "Trie with \"car\" and \"card\""
+steps = [
+  "car C",
+  "trie c",
+  "a",
+  "r (end: records \"car\")",
+  "d (end: \"card\")",
+]
+```
+
+## Counting.java
+
+```java
+public class Counting {
+    static int outer(int[] cand, int target) {
+        int[] ways = new int[target + 1];
+        ways[0] = 1;
+        for (int x : cand)
+            for (int t = x; t <= target; t++)
+                ways[t] += ways[t - x];
+        return ways[target];
+    }
+
+    static int orders(int[] cand, int target) {
+        int[] ways = new int[target + 1];
+        ways[0] = 1;
+        for (int t = 1; t <= target; t++)
+            for (int x : cand)
+                if (x <= t) ways[t] += ways[t - x];
+        return ways[target];
+    }
+
+    public static void main(String[] args) {
+        int[] c = {2, 3, 6, 7};
+        System.out.println(outer(c, 7));
+        System.out.println(orders(c, 7));
+    }
+}
+```
+
+```output
+2
+4
+```
+
+```notes
+5 = "Candidates outside: each multiset once."
+14 = "Totals outside: order now counts, so {2, 2, 3} is worth 3."
+```
+
+```panel
+kind = "text"
+title = "Bridge"
+lines = [
+  "DP is a bridge: the heap-search-dp master teaches the table.",
+]
+```

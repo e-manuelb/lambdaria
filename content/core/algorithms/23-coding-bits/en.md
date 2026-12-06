@@ -1,0 +1,319 @@
++++
+title = "Bit manipulation"
+npc = "Lamplighter Tadashi"
+hello = [
+  "Thirty-two lanterns under the dojo eaves. Each one lit or unlit.",
+  "The one at the far left is different: it says whether the number is negative.",
+]
+after = "Whoever arrives in a pair lights up and goes out. Only the loner stays lit."
+
+[techniques.clear-lowest-bit]
+name = "x & (x - 1) clears the bit"
+desc = "Clears the lowest set bit: tests a power of 2 (with x > 0) and counts bits in one turn per set bit."
+
+[techniques.xor-cancels-pairs]
+name = "XOR cancels the pairs"
+desc = "Since a ^ a = 0, the XOR of everything leaves only the number without a pair, with O(1) memory."
+
+[techniques.byte-mask]
+name = "Mask & 0xFF on the byte"
+desc = "The byte becomes an int with sign extension; b & 0xFF gives back the value from 0 to 255."
++++
+
+# 32 switches and the sign bit
+
+- With a mask I test, set, clear or flip bit i of an int.
+- Bit 31 is the sign: -x is ~x + 1, and Integer.MIN_VALUE has no positive.
+- >> copies the sign; >>> fills with zeros and reads the int as unsigned bits.
+- An int shift uses only distance & 31: 1 << 32 is 1. Past 31, use 1L << i.
+
+## ideia.md
+
+```md
+# 32 switches in an int
+- `&`, `|`, `^` and `~` act on all 32 bits at once. `^` is the **XOR** (exclusive or): 1 when the bits differ.
+- The mask picks the bit: `&` lets it through, `|` sets it, `^` flips it. Testing is `(x >> i & 1) == 1`.
+- Bit 31 is the sign. Negative is two's complement: **-x = ~x + 1**.
+- `>>` copies the sign. `>>>` fills with zeros: it reads the int as unsigned.
+- The shift distance counts only `& 31`: `1 << 32` is 1. Past 31, use `1L << i`.
+```
+
+```notes
+3 = "In Java, == comes before &: x & 1 == 0 doesn't even compile. Write (x & 1) == 0."
+4 = "Integer.MIN_VALUE is 1 followed by 31 zeros: -MIN_VALUE gives itself, and Math.abs(MIN_VALUE) is still negative."
+```
+
+```panel
+kind = "table"
+title = "Bit i"
+header = ["I want", "I write"]
+rows = [
+  ["Test", "`(x >> i & 1) == 1`"],
+  ["Set", "`x | (1 << i)`"],
+  ["Clear", "`x & ~(1 << i)`"],
+  ["Flip", "`x ^ (1 << i)`"],
+]
+```
+
+## Sign.java
+
+```java
+public class Sign {
+    static String bin(int x) {
+        return String.format("%32s",
+            Integer.toBinaryString(x)).replace(' ', '0');
+    }
+
+    public static void main(String[] args) {
+        System.out.println(bin(-8) + " = -8");
+        System.out.println(bin(-8 >> 1)
+            + " = " + (-8 >> 1));
+        System.out.println(bin(-8 >>> 1)
+            + " = " + (-8 >>> 1));
+        System.out.println("1 << 31 = " + (1 << 31));
+        System.out.println("1 << 32 = " + (1 << 32));
+        System.out.println("1L << 32 = " + (1L << 32));
+        System.out.println("-MIN = "
+            + -Integer.MIN_VALUE);
+    }
+}
+```
+
+```output
+11111111111111111111111111111000 = -8
+11111111111111111111111111111100 = -4
+01111111111111111111111111111100 = 2147483644
+1 << 31 = -2147483648
+1 << 32 = 1
+1L << 32 = 4294967296
+-MIN = -2147483648
+```
+
+```notes
+12 = "Bit 31 becomes 0: the number turns positive and huge."
+14 = "The language specification uses only distance & 31 on an int and & 63 on a long."
+```
+
+## armadilha.java
+
+{{quiz:c1-trap-1}}
+
+# Three tricks that show up
+
+- The XOR of everything cancels the pairs and leaves the single one, with O(1) memory.
+- x & (x - 1) clears the lowest set bit; x & -x isolates it.
+- A power of 2 is x > 0 && (x & (x - 1)) == 0: the x > 0 rules out zero and MIN_VALUE.
+- In production I use Integer.bitCount; the Kernighan loop is for the interview.
+
+## ideia.md
+
+```md
+# Three tricks
+- Lamp party: each guest lights or puts out the lamp with their name. Whoever arrives in a pair vanishes. That is the XOR: `a ^ a = 0`, `a ^ 0 = a`.
+- Only the single one is left, in O(1) memory. A HashSet would cost O(n).
+- `x - 1` flips the lowest set bit and the zeros below it. So `x & (x - 1)` clears that bit and `x & -x` isolates it.
+- A power of 2 has a single bit: `x > 0 && (x & (x - 1)) == 0`.
+- In production, `Integer.bitCount`: the **JVM** (Java Virtual Machine) swaps it for one **CPU** (Central Processing Unit) instruction.
+```
+
+```notes
+2 = "In Missing Number, the XOR of 0..n with the elements leaves what is missing, without the overflow of the sum formula."
+```
+
+```panel
+kind = "flow"
+title = "x = 176"
+caption = "x & -x would give 00010000: the isolated bit, Integer.lowestOneBit."
+steps = [
+  "10110000",
+  "x - 1 = 10101111",
+  "x & (x - 1) = 10100000",
+]
+```
+
+## Bits.java
+
+```java
+public class Bits {
+    static int single(int... nums) {
+        int r = 0;
+        for (int x : nums) r ^= x; // pairs vanish
+        return r;
+    }
+
+    static boolean pow2(int x) {
+        return x > 0 && (x & (x - 1)) == 0;
+    }
+
+    static String bin(int x) {
+        return Integer.toBinaryString(x);
+    }
+
+    public static void main(String[] args) {
+        System.out.println("single(4,1,2,1,2) = "
+            + single(4, 1, 2, 1, 2));
+        int x = 0b1011_0000; // 176
+        System.out.println("x         = " + bin(x));
+        System.out.println("x & (x-1) = "
+            + bin(x & (x - 1)));
+        System.out.println("x & -x    = "
+            + bin(x & -x));
+        System.out.println("pow2: 64=" + pow2(64)
+            + " 96=" + pow2(96)
+            + " MIN=" + pow2(Integer.MIN_VALUE));
+    }
+}
+```
+
+```output
+single(4,1,2,1,2) = 4
+x         = 10110000
+x & (x-1) = 10100000
+x & -x    = 10000
+pow2: 64=true 96=false MIN=false
+```
+
+```notes
+4 = "Order doesn't matter: a number's pair undoes what it did, even when it arrives later."
+27 = "1 followed by 31 zeros: a single bit, but it is the sign, so it is negative."
+```
+
+## armadilha.java
+
+{{quiz:c2-trap-1}}
+
+# Bits at Java's border
+
+- byte has a sign: 0xF0 becomes -16. I read 0 to 255 with b & 0xFF, or use HexFormat.
+- Flags: int only at the border (database, token, protocol); in the domain, EnumSet.
+- A hash remainder can be negative: I strip the sign with & 0x7FFFFFFF or Math.floorMod.
+- HashMap's capacity is a power of 2 so the slot is found with hash & (n - 1).
+
+## Boundary.java
+
+```java
+import java.util.*;
+
+public class Boundary {
+    enum Permission { READ, WRITE, DELETE, ADMIN }
+
+    public static void main(String[] args) {
+        byte b = (byte) 0xF0;
+        System.out.println(b + " and " + (b & 0xFF));
+
+        byte[] d = {(byte) 0xAB, 0x0A};
+        System.out.println(HexFormat.of().formatHex(d));
+        System.out.println(Integer.toHexString(d[0]));
+
+        int fromDb = 0b0011;
+        var set = EnumSet.noneOf(Permission.class);
+        for (var p : Permission.values()) {
+            int bit = fromDb >> p.ordinal() & 1;
+            if (bit == 1) set.add(p);
+        }
+        System.out.println(set);
+        int back = 0;
+        for (var p : set) back |= 1 << p.ordinal();
+        System.out.println(back);
+    }
+}
+```
+
+```output
+-16 and 240
+ab0a
+ffffffab
+[READ, WRITE]
+3
+```
+
+```notes
+7 = "byte has a sign: 0xF0 is -16. Turning into an int copies the sign into the top 24 bits; & 0xFF erases them."
+15 = "With up to 64 constants it is a single long: contains is a bit test, with a type and a name in toString."
+17 = "ordinal() as the bit position: never reorder the constants, the database stores the position."
+```
+
+```panel
+kind = "table"
+title = "Instead of / Use"
+header = ["Instead of", "Use"]
+rows = [
+  ["Kernighan loop", "`Integer.bitCount`"],
+  ["int flag constants", "`EnumSet` (int only at the border)"],
+  ["`HashSet<Integer>` of millions of dense identifiers", "`BitSet`: 1 bit per identifier, in a `long[]`"],
+]
+```
+
+```panel
+kind = "text"
+title = "HashMap slot"
+lines = [
+  "With n a power of 2, n − 1 is all ones at the bottom (16 − 1 = 1111). `h & (n − 1)` keeps the low bits of h: it gives 0 to 15, with no division, and the sign bit stays out.",
+]
+```
+
+## armadilha.java
+
+{{quiz:c3-trap-1}}
+
+## incidente-rollout.log
+
+{{quiz:c3-incident-1}}
+
+# Going deeper: what the interviewer digs into
+
+- Triples don't cancel in XOR: I count each bit position and take % 3.
+- With two singles, diff & -diff splits x from y and each group cancels its own pairs.
+- A Snowflake-style identifier is a long: time in the high bits, machine in the middle, sequence at the bottom.
+
+## Variations.java
+
+```java
+import java.util.*;
+
+public class Variations {
+    static int singleAmongTriples(int... nums) {
+        int r = 0;
+        for (int i = 0; i < 32; i++) {
+            int sum = 0;
+            for (int x : nums) sum += x >> i & 1;
+            if (sum % 3 == 1) r |= 1 << i;
+        }
+        return r;
+    }
+
+    static int[] twoSingles(int... nums) {
+        int diff = 0;
+        for (int x : nums) diff ^= x;
+        int bit = diff & -diff;
+        int a = 0, b = 0;
+        for (int x : nums) {
+            if ((x & bit) == 0) a ^= x; else b ^= x;
+        }
+        return new int[] {a, b};
+    }
+
+    public static void main(String[] args) {
+        System.out.println(singleAmongTriples(2, 2, 3, 2));
+        System.out.println(
+            singleAmongTriples(-4, -4, -4, 7));
+        System.out.println(Arrays.toString(
+            twoSingles(1, 2, 1, 3, 2, 5)));
+    }
+}
+```
+
+```output
+3
+7
+[5, 3]
+```
+
+```notes
+9 = "Whoever appears three times adds 0 or 3 in the column; the single one adds 0 or 1."
+17 = "The trick from ch. 2: a bit where x and y disagree. Equal pairs always land in the same group."
+```
+
+## armadilha.java
+
+{{quiz:c4-trap-1}}

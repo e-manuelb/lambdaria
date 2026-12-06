@@ -227,6 +227,8 @@ if the PT word has more than one meaning.
 | aprendiz preguiçoso | lazy learner | machine learning: a model that only works at query time, such as k-nearest neighbors |
 | aquecimento | warm-up | the JIT warm-up before traffic |
 | aresta | edge | graphs |
+| grau de entrada | in-degree | a graph node's incoming edges (Kahn); `grau zero` is `in-degree zero` |
+| simulado | mock interview | the timed practice interview |
 | árvore | tree | |
 | assinatura | signature | a cryptographic or method signature; a plan subscription is `subscription`; a Reactor subscription is `subscription` |
 | auditoria | audit |  |
@@ -301,7 +303,7 @@ if the PT word has more than one meaning.
 | encadeamento | chaining | hash table collisions kept in a list per slot |
 | endereço | address | |
 | entidade | entity | |
-| entrada | input | `entry` for an item in a log, map or ledger |
+| entrada | input | `entry` for an item in a log, map or ledger; `entrada velha` (Dijkstra queue) is `stale entry` |
 | erro | error | |
 | escala | scale | |
 | escopo | scope | an OAuth2 scope or a bean scope |
@@ -315,7 +317,7 @@ if the PT word has more than one meaning.
 | evento | event | |
 | exceção | exception | |
 | extrato | statement | a bank statement |
-| faixa | bracket | a price or weight tier looked up by range; a numeric range is `range` |
+| faixa | bracket | a price or weight tier looked up by range; a numeric range is `range`; a karate belt is `belt`; `faixa herdada` (BST validation) is `inherited range` |
 | falha | failure | `fault` only in `fault tolerance` |
 | fatia | slice | a Spring test slice (`@WebMvcTest`, `@DataJpaTest`) |
 | fator de carga | load factor | hash tables |
@@ -463,7 +465,7 @@ if the PT word has more than one meaning.
 | tráfego | traffic | |
 | transação | transaction | |
 | trava | lock | |
-| trecho | chunk | RAG: a piece of a document that is indexed and retrieved; a piece of code or text is a `snippet` |
+| trecho | chunk | RAG: a piece of a document that is indexed and retrieved; a piece of code or text is a `snippet`; a contiguous part of an array is a `subarray` |
 | troco | change | money given back; the coin-change problem |
 | tumba | tombstone | an LSM delete marker |
 | usuário | user | |

@@ -1,0 +1,575 @@
++++
+title = "Trees and graphs"
+npc = "Kenji of the Bonsai"
+hello = [
+  "Every branch of this bonsai respects the trunk, not just the branch above it.",
+  "And every kata on the board comes only after the katas it requires.",
+]
+after = "Range inherited in the tree, in-degree zero in the graph. Pruning done."
+
+[techniques.inherited-range]
+name = "Inherited range in a BST"
+desc = "Validate a BST by passing (min, max) down: the left side inherits the node as its ceiling, the right side as its floor."
+
+[techniques.kahn-zero-in-degree]
+name = "Kahn by in-degree zero"
+desc = "Queue the ones with in-degree 0; if the final order doesn't have every vertex, there is a cycle."
+
+[techniques.skip-stale-entry]
+name = "Skip the stale entry"
+desc = "In Dijkstra with a PriorityQueue, reinsert on improvement and ignore whatever leaves the heap with a distance greater than dist[u]."
++++
+
+# Tree: solve the children, combine at the node
+
+- DFS solves the left, solves the right and combines at the node: height = 1 + max(left, right), O(n) time and O(h) stack.
+- In a BST each node respects all its ancestors: I pass the (min, max) range down, with long bounds.
+- In level-order BFS I read queue.size() once, at the start of the round: the level size.
+- A degenerate tree overflows the thread's stack: I fix it with an explicit stack or BFS, not with -Xss.
+
+## ideia.md
+
+```md
+# Solve the children, combine at the node
+Org chart: the payroll goes up from the bottom. That is **DFS** (Depth-First Search).
+Calling it level by level is **BFS** (Breadth-First Search).
+DFS on a tree: solve the left, solve the right, combine at the node. It costs O(n) time and O(h) stack.
+In a **BST** (Binary Search Tree), each node respects all its ancestors, not just its parent.
+The validation goes down with a range (min, max): the left side inherits the node as its ceiling.
+```
+
+```notes
+4 = "Diameter is the same recursion: keep left + right in a global maximum."
+```
+
+```panel
+kind = "table"
+title = "The statement says → think of"
+header = ["The statement says", "Think of", "Cost"]
+rows = [
+  ["\"Depth\", \"diameter\", \"is it balanced?\"", "Post-order DFS: solve the children, combine", "O(n), stack O(h)"],
+  ["\"Level by level\", \"right-side view\"", "BFS with queue.size() per level", "O(n)"],
+  ["\"BST\", \"validate\", \"k-th smallest\"", "In-order; range (min, max) to validate", "O(h) to O(n)"],
+  ["\"Lowest common ancestor\"", "DFS: each child reports whether it found p or q", "O(n)"],
+]
+```
+
+## Tree.java
+
+```java
+import java.util.*;
+
+public class Tree {
+    record Node(int val, Node left, Node right) {}
+
+    static Node leaf(int v) { return new Node(v, null, null); }
+
+    static int maxDepth(Node r) {
+        if (r == null) return 0;
+        return 1 + Math.max(maxDepth(r.left()),
+                            maxDepth(r.right()));
+    }
+
+    static List<List<Integer>> levelOrder(Node root) {
+        List<List<Integer>> out = new ArrayList<>();
+        Deque<Node> queue = new ArrayDeque<>();
+        if (root != null) queue.add(root);
+        while (!queue.isEmpty()) {
+            List<Integer> level = new ArrayList<>();
+            for (int n = queue.size(); n > 0; n--) {
+                Node x = queue.poll();
+                level.add(x.val());
+                if (x.left() != null) queue.add(x.left());
+                if (x.right() != null) queue.add(x.right());
+            }
+            out.add(level);
+        }
+        return out;
+    }
+
+    static boolean valid(Node r, long min, long max) {
+        if (r == null) return true;
+        if (r.val() <= min || r.val() >= max)
+            return false;
+        return valid(r.left(), min, r.val())
+            && valid(r.right(), r.val(), max);
+    }
+
+    public static void main(String[] args) {
+        Node t = new Node(3,
+            new Node(5, leaf(6), new Node(2, leaf(7), leaf(4))),
+            new Node(1, leaf(0), leaf(8)));
+        System.out.println(levelOrder(t));
+        System.out.println("height: " + maxDepth(t));
+        Node bst = new Node(5, new Node(3, null, leaf(6)), null);
+        boolean ok = valid(bst,
+            Long.MIN_VALUE, Long.MAX_VALUE);
+        System.out.println("valid BST: " + ok);
+    }
+}
+```
+
+```output
+[[3], [5, 1], [6, 2, 0, 8], [7, 4]]
+height: 4
+valid BST: false
+```
+
+```notes
+10 = "Each call uses the thread's fixed stack. A chain-shaped tree overflows it; -Xss only postpones that. An explicit stack (ArrayDeque) puts the frontier on the heap."
+20 = "Read once: this number is the size of the level. Inside the loop the queue changes."
+35 = "The left side inherits the node as its ceiling: everything below it must be smaller."
+```
+
+## armadilha.java
+
+{{quiz:c1-trap-1}}
+
+## incidente-categorias.log
+
+{{quiz:c1-incident-1}}
+
+# Shortest path: the wave and the heap
+
+- With no weights, BFS gives the shortest path: it visits by layers of distance, so the 1st arrival is the shortest. DFS may arrive earlier by a long path.
+- I mark visited on enqueue, not on dequeue. A grid is an implicit graph: neighbors come from a vector of directions.
+- With non-negative weights I swap the queue for a heap: Dijkstra. Since PriorityQueue can't lower a priority, I reinsert and skip the stale entry.
+- With a negative weight Dijkstra is wrong, because a closed node is never revisited: I use Bellman-Ford, O(V · E).
+
+## ideia.md
+
+```md
+# The wave and the heap
+A stone in the lake: the wave travels in rings. BFS visits by layers of distance, so the 1st arrival is the shortest.
+A grid is an implicit graph: neighbors come from a vector of directions, with bounds checked first.
+**Mark on enqueue**, not on dequeue: otherwise the same cell goes in several times.
+Weights ≥ 0: swap the queue for a heap. That is Dijkstra.
+`PriorityQueue` can't lower a priority: reinsert and skip the stale entry (`d > dist[u]`).
+```
+
+```notes
+2 = "Multi-source (rotting oranges): put all the sources in the queue before starting."
+3 = "Want the path, not just the distance? Keep each cell's parent."
+5 = "Why ≥ 0: the node leaving the heap is closed, because adding weights ≥ 0 never makes a path cheaper. Dijkstra doesn't go back to it."
+```
+
+```panel
+kind = "table"
+title = "Weights → algorithm"
+header = ["Weights", "Algorithm", "Cost"]
+rows = [
+  ["all equal", "BFS", "O(V + E)"],
+  ["≥ 0", "Dijkstra", "O((V + E) log V)"],
+  ["negative", "Bellman-Ford", "O(V · E)"],
+]
+```
+
+## Grid.java
+
+```java
+import java.util.*;
+
+public class Grid {
+    static int adds;
+
+    static int steps(char[][] g, boolean early) {
+        int R = g.length, C = g[0].length;
+        int[][] dist = new int[R][C];
+        for (int[] r : dist) Arrays.fill(r, -1);
+        Deque<int[]> queue = new ArrayDeque<>();
+        queue.add(new int[] {0, 0, 0});
+        adds = 1;
+        if (early) dist[0][0] = 0;
+        int[][] dirs = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+        while (!queue.isEmpty()) {
+            int[] c = queue.poll();
+            if (!early) {
+                if (dist[c[0]][c[1]] >= 0) continue;
+                dist[c[0]][c[1]] = c[2];
+            }
+            if (c[0] == R - 1 && c[1] == C - 1)
+                return c[2];
+            for (int[] d : dirs) {
+                int r = c[0] + d[0], k = c[1] + d[1];
+                if (r < 0 || r >= R || k < 0 || k >= C
+                    || g[r][k] == '#' || dist[r][k] >= 0)
+                    continue;
+                if (early) dist[r][k] = c[2] + 1;
+                queue.add(new int[] {r, k, c[2] + 1});
+                adds++;
+            }
+        }
+        return -1;
+    }
+
+    static char[][] open(int n) {
+        char[][] g = new char[n][n];
+        for (char[] r : g) Arrays.fill(r, '.');
+        return g;
+    }
+
+    public static void main(String[] args) {
+        String[] m = {"..#.", ".##.", "....", "#.#."};
+        char[][] p = new char[4][];
+        for (int i = 0; i < 4; i++)
+            p[i] = m[i].toCharArray();
+        System.out.println("4x4: " + steps(p, true));
+        for (boolean early : List.of(true, false)) {
+            int d = steps(open(30), early);
+            System.out.println((early ? "on enqueue"
+                : "on dequeue") + ": dist " + d
+                + ", add " + adds);
+        }
+    }
+}
+```
+
+```output
+4x4: 6
+on enqueue: dist 58, add 900
+on dequeue: dist 58, add 1741
+```
+
+```notes
+28 = "Mark here, on enqueue: the cell doesn't go in again. The answer is the same, but the queue stays almost half the size."
+```
+
+## Network.java
+
+```java
+import java.util.*;
+
+public class Network {
+    // t[i] = {from, to, weight}
+    static int time(int[][] t, int n, int k) {
+        List<List<int[]>> adj = new ArrayList<>();
+        for (int i = 0; i <= n; i++)
+            adj.add(new ArrayList<>());
+        for (int[] e : t)
+            adj.get(e[0]).add(new int[] {e[1], e[2]});
+        int[] dist = new int[n + 1];
+        Arrays.fill(dist, Integer.MAX_VALUE);
+        dist[k] = 0;
+        PriorityQueue<int[]> pq = new PriorityQueue<>(
+            Comparator.comparingInt(x -> x[1]));
+        pq.add(new int[] {k, 0});
+        while (!pq.isEmpty()) {
+            int[] cur = pq.poll();
+            int u = cur[0];
+            if (cur[1] > dist[u]) {
+                System.out.println("skipped (" + u + ", "
+                    + cur[1] + "): dist[" + u + "] is already "
+                    + dist[u]);
+                continue;
+            }
+            for (int[] e : adj.get(u)) {
+                int nd = dist[u] + e[1];
+                if (nd < dist[e[0]]) {
+                    dist[e[0]] = nd;
+                    pq.add(new int[] {e[0], nd});
+                }
+            }
+        }
+        int max = 0;
+        for (int i = 1; i <= n; i++) {
+            if (dist[i] == Integer.MAX_VALUE) return -1;
+            max = Math.max(max, dist[i]);
+        }
+        return max;
+    }
+
+    public static void main(String[] args) {
+        int[][] network = {{1, 2, 7}, {1, 3, 2}, {3, 2, 1}};
+        System.out.println("time to reach all: "
+            + time(network, 3, 1));
+    }
+}
+```
+
+```output
+skipped (2, 7): dist[2] is already 3
+time to reach all: 3
+```
+
+```notes
+24 = "Removing the stale one from the queue with remove(Object) is O(n): don't. Skipping is O(1)."
+```
+
+# Dependencies: in-degree zero and cycles
+
+- Kahn queues whatever has in-degree 0; each removal lowers the in-degree of its neighbors, and whoever reaches 0 goes in. O(V + E).
+- If fewer than V vertices come out, a cycle is left: no order exists. A disconnected graph doesn't matter.
+- I read the direction before coding: [a, b] in "prerequisites" is b before a, edge b → a.
+- A cycle between Maven modules or between Spring beans is the same problem. The fix is to break the cycle, not to hide it.
+
+## ideia.md
+
+```md
+# In-degree zero first
+Building a computer: the motherboard comes before the processor. A dependency is an edge; whatever depends on nothing goes first.
+Kahn: the **in-degree** is how many dependencies are still missing. Queue the ones with in-degree 0; each removal lowers the in-degree of its neighbors; whoever reaches 0 goes in.
+A vertex left out of the order? There is a cycle, and no order exists.
+Read the direction before coding: `[a, b]` in "prerequisites" is b before a, edge b → a.
+The same problem: a cycle between modules is a build error in Maven, and since Boot 2.6 Spring refuses to start with a cycle between beans.
+```
+
+```notes
+4 = "Alternative: DFS with three colors (white, gray, black). Spring does it this way: the bean \"in creation\" is the gray node seen again."
+6 = "The flag allows the circular reference and @Lazy injects a proxy: both only postpone the creation. The edges are still there."
+```
+
+## Katas.java
+
+```java
+import java.util.*;
+
+public class Katas {
+    // pre[i] = {a, b}: to train a, you need b
+    static List<Integer> order(int n, int[][] pre) {
+        List<List<Integer>> adj = new ArrayList<>();
+        for (int i = 0; i < n; i++)
+            adj.add(new ArrayList<>());
+        int[] degree = new int[n];
+        for (int[] p : pre) {
+            adj.get(p[1]).add(p[0]);
+            degree[p[0]]++;
+        }
+        Deque<Integer> queue = new ArrayDeque<>();
+        for (int i = 0; i < n; i++)
+            if (degree[i] == 0) queue.add(i);
+        List<Integer> out = new ArrayList<>();
+        while (!queue.isEmpty()) {
+            int u = queue.poll();
+            out.add(u);
+            for (int v : adj.get(u))
+                if (--degree[v] == 0) queue.add(v);
+        }
+        return out; // fewer than n: there is a cycle
+    }
+
+    public static void main(String[] args) {
+        int[][] katas = {{1, 0}, {2, 0}, {3, 1}, {3, 2}};
+        System.out.println("order: " + order(4, katas));
+        int[][] cycle = {{1, 0}, {2, 1}, {1, 2}, {3, 0}};
+        List<Integer> o = order(4, cycle);
+        System.out.println("with cycle: " + o + ", "
+            + o.size() + " of 4");
+    }
+}
+```
+
+```output
+order: [0, 1, 2, 3]
+with cycle: [0, 3], 2 of 4
+```
+
+```notes
+11 = "Edge b → a: b comes first. Swapping p[0] and p[1] flips the whole order."
+24 = "Fewer than n elements: a cycle is left."
+```
+
+## incidente-beans.log
+
+{{quiz:c3-incident-1}}
+
+# Groups that merge: union-find
+
+- Union-find keeps one parent per element; the root represents the group. find climbs to the root; union links one root to the other.
+- Path compression and union by size, together, give amortized O(α(n)). Each one alone gives O(log n).
+- A union that finds the same root returns false: in a graph, that edge closes a cycle.
+- With the whole graph given, BFS or DFS per component is enough. Union-find wins when the links arrive little by little.
+
+## ideia.md
+
+```md
+# Classes with a representative
+Each element keeps a parent; the **root** is the class representative. `find` climbs to the root; `union` links one root to the other.
+Two optimizations: **path compression** (`find` flattens) and **union by size** (the smaller hangs from the larger).
+Together they give amortized O(α(n)): less than 5 for any real n. Each one alone gives only O(log n).
+A `union` that finds the same root returns `false`: in a graph, that edge closes a cycle.
+In production, merging duplicate customer records by CPF (Cadastro de Pessoas Físicas, Brazil's individual taxpayer ID), email or phone is transitive. It is LeetCode's Accounts Merge.
+```
+
+```panel
+kind = "table"
+title = "BFS per component × union-find"
+header = ["Situation", "Choice"]
+rows = [
+  ["Graph given all at once", "BFS or DFS per component: O(V + E), simpler"],
+  ["Links arriving little by little", "union-find: almost constant per link"],
+  ["Counting groups", "+1 per new element, −1 per effective union"],
+]
+```
+
+## Accounts.java
+
+```java
+import java.util.*;
+
+public class Accounts {
+    static class UnionFind {
+        final int[] parent, size;
+        int groups;
+
+        UnionFind(int n) {
+            parent = new int[n];
+            size = new int[n];
+            groups = n;
+            for (int i = 0; i < n; i++) {
+                parent[i] = i;
+                size[i] = 1;
+            }
+        }
+
+        int find(int x) {
+            while (parent[x] != x) {
+                parent[x] = parent[parent[x]];
+                x = parent[x];
+            }
+            return x;
+        }
+
+        boolean union(int a, int b) {
+            int ra = find(a), rb = find(b);
+            if (ra == rb) return false;
+            if (size[ra] < size[rb]) {
+                int t = ra; ra = rb; rb = t;
+            }
+            parent[rb] = ra;
+            size[ra] += size[rb];
+            groups--;
+            return true;
+        }
+    }
+
+    record Pair(int a, int b, String by) {}
+
+    public static void main(String[] args) {
+        var uf = new UnionFind(6);
+        var pairs = List.of(
+            new Pair(0, 1, "CPF"),
+            new Pair(1, 2, "email"),
+            new Pair(3, 4, "phone"),
+            new Pair(4, 5, "CPF"),
+            new Pair(5, 3, "email"));
+        for (Pair p : pairs) {
+            if (uf.union(p.a(), p.b()))
+                System.out.println(p.a() + " and " + p.b()
+                    + " (" + p.by() + "): " + uf.groups
+                    + " groups");
+            else
+                System.out.println("pair (" + p.a() + ", "
+                    + p.b() + "): already the same");
+        }
+        var g = new LinkedHashMap<Integer,
+            List<Integer>>();
+        for (int i = 0; i < 6; i++)
+            g.computeIfAbsent(uf.find(i),
+                r -> new ArrayList<>()).add(i);
+        System.out.println(g.values());
+    }
+}
+```
+
+```output
+0 and 1 (CPF): 5 groups
+1 and 2 (email): 4 groups
+3 and 4 (phone): 3 groups
+4 and 5 (CPF): 2 groups
+pair (5, 3): already the same
+[[0, 1, 2], [3, 4, 5]]
+```
+
+```notes
+20 = "Compression: each step skips a level, and the path gets shorter for next time."
+30 = "The smaller hangs from the larger: the tree grows slowly and find stays short."
+```
+
+## armadilha.java
+
+{{quiz:c4-trap-1}}
+
+# Deeper: what the interviewer digs into
+
+- "At most k stops" breaks Dijkstra by cost: I use Bellman-Ford with k + 1 rounds, each reading a copy of the previous one. O(k · E).
+- With reinsertion the heap holds up to E entries: O(E log E) = O(E log V). Weights only 0 or 1: 0-1 BFS with a deque, O(V + E).
+- Grid too big: I count islands per block and stitch the borders with union-find. Total = local sum − effective unions.
+- A trie is O(L) per word. With 10 million words, a radix tree, an FST or the search engine's completion.
+
+## Flights.java
+
+```java
+import java.util.*;
+
+public class Flights {
+    static int price(int n, int[][] flights, int src,
+                     int dst, int k, boolean copy) {
+        int[] dist = new int[n];
+        Arrays.fill(dist, Integer.MAX_VALUE);
+        dist[src] = 0;
+        for (int r = 0; r <= k; r++) {
+            int[] prev = copy ? dist.clone() : dist;
+            for (int[] f : flights)
+                if (prev[f[0]] != Integer.MAX_VALUE
+                    && prev[f[0]] + f[2] < dist[f[1]])
+                    dist[f[1]] = prev[f[0]] + f[2];
+        }
+        return dist[dst] == Integer.MAX_VALUE
+            ? -1 : dist[dst];
+    }
+
+    public static void main(String[] args) {
+        int[][] v = {{0, 1, 1}, {1, 2, 1},
+            {2, 3, 1}, {0, 3, 10}};
+        System.out.println("with copy, 1 stop: "
+            + price(4, v, 0, 3, 1, true));
+        System.out.println("without copy, 1 stop: "
+            + price(4, v, 0, 3, 1, false));
+        System.out.println("no limit (Dijkstra): "
+            + price(4, v, 0, 3, 4, true));
+    }
+}
+```
+
+```output
+with copy, 1 stop: 10
+without copy, 1 stop: 3
+no limit (Dijkstra): 3
+```
+
+```notes
+10 = "Without the copy, the same round uses two edges: the flight with 1 stop becomes a path with 3 flights."
+```
+
+```panel
+kind = "list"
+title = "What else they dig into on shortest paths"
+items = [
+  "Reinsertion: each relaxation that improves puts a new entry in the heap, so it reaches E entries. Since E ≤ V², log E ≤ 2 log V. And `remove(Object)` on a `PriorityQueue` scans the queue: O(n).",
+  "Weights only 0 or 1: **0-1 BFS** swaps the heap for an `ArrayDeque`. A neighbor over a 0 edge has the same distance as the one leaving, and goes in at the front; over a 1 edge, it goes in at the back. The deque stays sorted: O(V + E).",
+]
+```
+
+## incidente-ilhas.txt
+
+{{quiz:c5-incident-1}}
+
+## trie.md
+
+```md
+# From the trie to autocomplete
+Trie: one node per letter and an end mark. Inserting and searching cost O(L) for a word of L letters.
+Array of 26 children: fast, but only a-z. `HashMap` of children: any alphabet, more memory per node.
+Top 3 per prefix: DFS with a min-heap of 3, or a precomputed list in each node (costlier write, O(L) read).
+Many words: a radix tree, or an FST (Finite State Transducer) like Lucene's, or the search engine.
+```
+
+```panel
+kind = "flow"
+title = "The trie drill"
+steps = [
+  "trie: insert, search, startsWith (208)",
+  "top 3 per prefix",
+  "doesn't fit in the heap",
+]
+```
