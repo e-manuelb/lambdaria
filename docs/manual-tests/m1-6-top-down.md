@@ -183,7 +183,7 @@ browsers were headless Chrome driven by Playwright: A a desktop 1000x800
 and fourth guest filled the plaza for screenshots. There was **no real
 phone**. Moves, paths, doors and timings come from the WebSocket frames each
 browser sent and received; looks come from screenshots, which are in the
-Designer's folder (`~/OpenBot/Shared/lambdaria-design/pr-m16t10-shots/`, with
+Designer's folder (`~/OpenBot/Shared/lambdaria-design/pr113-<sha>-shots/`, with
 a `LEIA.md`) and in part in `docs/images/m1-6/`. The chat checks that need an
 account ran on a **local** build with the `dev-login` feature (server built
 at e69bb41 on its own scratch database, client from the release build),
