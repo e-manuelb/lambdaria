@@ -428,13 +428,21 @@ pub fn name_row(look: &Look, pose: Pose) -> i32 {
         }
 }
 
+/// Seated facing away, the seat that faces up is drawn whole in front of
+/// the sitter, so the body goes up until the top of the shirt clears its
+/// top edge, even below long hair, which covers the shoulders from behind
+/// (spec 11: only the legs are hidden, by the body and the seat; PR #103
+/// review). The hips then rest on the back of the seat's top face.
+const SEAT_LIFT_BACK: i32 = 20;
+
 /// How far above its standing feet point a seated character's feet point
-/// is drawn: on the seat (the reference: 6 facing front, 4 facing away).
+/// is drawn: on the seat. Facing front 6, as in the reference; facing away
+/// `SEAT_LIFT_BACK`.
 pub fn seat_lift(heading: Heading) -> i32 {
     if heading.front_or_back() == Heading::Front {
         6
     } else {
-        4
+        SEAT_LIFT_BACK
     }
 }
 
@@ -1431,5 +1439,65 @@ mod tests {
             shirt: 1,
             ..look(0)
         }));
+    }
+
+    /// Seated facing away, on each seat facing up in the maps (the plaza's
+    /// benches, the study room's chairs), the top of the shirt shows above
+    /// the seat, drawn in front of the sitter, for every hair (long hair
+    /// covers the shoulders from behind), and the legs stay hidden.
+    #[test]
+    fn seated_back_shows_shoulders_above_backrest() {
+        use super::super::objects;
+        use lambdaria_shared::map::{Facing as F, STUDY_ROOM, maps, plaza};
+        let room = maps().get(STUDY_ROOM).expect("the study room");
+        // The sitter on the seat's tile, whose top-left is at (0, 0).
+        let at = top_left((16, 29), Some(Heading::Back));
+        let mut seats = 0;
+        for map in [plaza(), room] {
+            for o in map.objects() {
+                if !o.seats.iter().any(|s| s.facing == F::Ne) {
+                    continue;
+                }
+                seats += 1;
+                let look = objects::Look::of(map, o);
+                let seat = objects::render(&look, false).upper.expect("a seat");
+                let (_, top, _, h) = seat.drawn_bounds().expect("drawn");
+                assert!(
+                    at.1 + FOOT_ROW < top + h,
+                    "{}: the feet show below the seat",
+                    o.kind
+                );
+                for l in [look_with(0), look_with(1), look_with(2), look_with(3)] {
+                    let key = SpriteKey::new(&l, act(Heading::Back, Pose::Sit), &CHARACTERS);
+                    let c = Colors::new(&key, &CHARACTERS);
+                    let pic = draw(&key, &CHARACTERS);
+                    // Book ch. 13 (iterators): the picture rows above the
+                    // seat's top with a pixel of shirt in them.
+                    let shirt_rows = (0..SPRITE_H)
+                        .filter(|&row| at.1 + row < top)
+                        .filter(|&row| {
+                            (0..SPRITE_W).any(|x| {
+                                let px = pic.get_buf(x, row);
+                                px == c.shirt || px == c.shirt_l || px == c.shirt_d
+                            })
+                        })
+                        .count();
+                    assert!(
+                        shirt_rows >= 3,
+                        "{}, hair {}: {shirt_rows} rows of shirt above the seat",
+                        o.kind,
+                        l.hair
+                    );
+                }
+            }
+        }
+        assert!(seats >= 4, "seats facing up: {seats}");
+    }
+
+    fn look_with(hair: u8) -> Look {
+        Look {
+            shirt: 3,
+            ..look(hair)
+        }
     }
 }

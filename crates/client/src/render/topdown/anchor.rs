@@ -183,6 +183,61 @@ mod tests {
         }
     }
 
+    /// Every pill stays with its owner: over its own head's column and
+    /// barely lifted, or joined to its head by a leader.
+    fn check_owned(tags: &[NameTag<'_>], pills: &[Pill], head: (i32, i32)) {
+        for p in pills {
+            let t = &tags[p.owner];
+            let own_column = p.rect.x < t.x + head.0 / 2 && t.x - head.0 / 2 < p.rect.x + p.rect.w;
+            let natural = t.head_top - 6 - p.rect.h;
+            let displaced = !own_column || natural - p.rect.y > 8;
+            assert!(
+                !displaced || !p.leader.is_empty(),
+                "{} displaced without a leader: {:?}",
+                t.text,
+                p
+            );
+        }
+    }
+
+    #[test]
+    fn displaced_label_always_has_leader() {
+        // The plaza's cluster by the fountain (PR #103 review): you stand
+        // on Hugo's tile, hidden behind him, next to Kai, with Gabi and
+        // Iara one and two rows up. Desktop, and both phones.
+        for (zoom, dpr, view_w) in [(2, 1.0, 1000), (3, 3.0, 390), (3, 3.0, 360)] {
+            let head = head_size(zoom, dpr);
+            for hair in 0..4 {
+                for you_first in [true, false] {
+                    let you = look(hair);
+                    let mut cast = vec![
+                        ("João", (19.0, 21.0), look(0)),
+                        ("Hugo", (20.0, 21.0), look(3)),
+                        ("Gabi", (21.0, 20.0), look(1)),
+                        ("Kai", (22.0, 21.0), look(3)),
+                        ("Iara", (21.0, 19.0), look(2)),
+                    ];
+                    let me = ("Flamingo 52", (20.0, 21.0), you);
+                    if you_first {
+                        cast.insert(0, me);
+                    } else {
+                        cast.push(me);
+                    }
+                    let tags: Vec<NameTag<'_>> = cast
+                        .iter()
+                        .map(|(name, at, l)| {
+                            let a = placed(*at, None, l, zoom, dpr);
+                            tag(name, a, (at.0 as i32, at.1 as i32), 0)
+                        })
+                        .collect();
+                    let pills = names::layout_with(&tags, view_w, head, width(&tags));
+                    check(&tags, &pills, head);
+                    check_owned(&tags, &pills, head);
+                }
+            }
+        }
+    }
+
     #[test]
     fn bubble_anchor_above_new_sprite() {
         for (zoom, dpr) in [(2, 1.0), (3, 3.0), (1, 1.0)] {
