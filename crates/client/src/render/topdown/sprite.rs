@@ -53,6 +53,9 @@ const SLEEVE_SEATED_BACK: i32 = 5;
 
 /// How many frames the walk has: step, passing, the other step, passing.
 pub const WALK_FRAMES: u8 = 4;
+/// How long a wave lasts, in milliseconds. A dance goes on until the
+/// player walks (`world.rs`).
+pub const WAVE_MS: f64 = 3000.0;
 /// How long each frame of the wave and of the dance shows.
 pub const WAVE_FRAME_MS: f64 = 160.0;
 pub const DANCE_FRAME_MS: f64 = 250.0;
@@ -580,7 +583,7 @@ impl Colors {
             // A bald head's side hair, blended towards the skin so it reads
             // as a thin ring of hair, not as ear cups.
             bald_side: hair.mix(skin, 0.4),
-            // The cap matches the shirt, as in the isometric characters.
+            // The cap matches the shirt, a shade darker.
             cap: shirt.shade(-0.1),
         }
     }

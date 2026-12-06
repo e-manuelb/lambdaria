@@ -48,11 +48,9 @@ impl Rng {
 /// What a particle is; each kind moves and looks its own way.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
+    /// A butterfly, by day.
     Butterfly,
-    Leaf,
-    Fish,
-    Bird,
-    /// A firefly, at night on the top-down map.
+    /// A firefly, at night.
     Firefly,
 }
 
@@ -146,9 +144,9 @@ impl Pool {
 mod tests {
     use super::*;
 
-    fn leaf(born_ms: f64) -> Particle {
+    fn butterfly(born_ms: f64) -> Particle {
         Particle {
-            kind: Kind::Leaf,
+            kind: Kind::Butterfly,
             x: 0.0,
             y: 0.0,
             born_ms,
@@ -165,7 +163,7 @@ mod tests {
         assert!(cap >= CAPACITY);
         let mut accepted = 0;
         for i in 0..10 * CAPACITY {
-            if pool.spawn(leaf(i as f64)) {
+            if pool.spawn(butterfly(i as f64)) {
                 accepted += 1;
             }
             assert!(pool.len() <= CAPACITY);
@@ -180,25 +178,25 @@ mod tests {
         let mut pool = Pool::new();
         let start = pool.items.as_ptr();
         for _ in 0..CAPACITY {
-            assert!(pool.spawn(leaf(0.0)));
+            assert!(pool.spawn(butterfly(0.0)));
         }
-        assert!(!pool.spawn(leaf(0.0)), "full");
+        assert!(!pool.spawn(butterfly(0.0)), "full");
         pool.expire(999.0);
         assert_eq!(pool.len(), CAPACITY, "still alive");
         pool.expire(1000.0);
         assert_eq!(pool.len(), 0, "all expired");
         // The freed room takes new particles, in the same memory.
         for _ in 0..CAPACITY {
-            assert!(pool.spawn(leaf(1000.0)));
+            assert!(pool.spawn(butterfly(1000.0)));
         }
         assert_eq!(pool.items.as_ptr(), start);
-        assert_eq!(pool.count(Kind::Leaf), CAPACITY);
-        assert_eq!(pool.count(Kind::Bird), 0);
+        assert_eq!(pool.count(Kind::Butterfly), CAPACITY);
+        assert_eq!(pool.count(Kind::Firefly), 0);
     }
 
     #[test]
     fn age_runs_from_zero_to_one() {
-        let p = leaf(500.0);
+        let p = butterfly(500.0);
         assert_eq!(p.age(500.0), 0.0);
         assert_eq!(p.age(1000.0), 0.5);
         assert_eq!(p.age(9000.0), 1.0);

@@ -1,8 +1,7 @@
-//! The layer of life on the top-down map (spec 11, ADR 024), behind
-//! `?view=topdown` until M1.6 Task 9: chimney smoke, trees swaying one
-//! pixel at a time, the fountain's jets and ripples, water glints,
-//! butterflies by day and fireflies at night, and the night itself, faded
-//! in and out around the hour as in the isometric view.
+//! The layer of life on the top-down map (spec 11, ADR 024): chimney
+//! smoke, trees swaying one pixel at a time, the fountain's jets and
+//! ripples, water glints, butterflies by day and fireflies at night, and
+//! the night itself, faded in and out around the hour.
 //!
 //! Where each thing is drawn:
 //! - **Swaying trees and the fountain** are pictures drawn once per frame
@@ -26,8 +25,8 @@ use super::night::{fade_in_out, night_factor};
 use super::pool::Kind;
 use super::{Life, near};
 use crate::render::color::Rgba;
-use crate::render::iso::Rect;
 use crate::render::paint::Paint;
+use crate::render::rect::Rect;
 use crate::render::topdown::TILE;
 use crate::render::topdown::art::{INK, hash};
 use crate::render::topdown::floors::{self, Floor, GLINTS};
@@ -329,7 +328,7 @@ impl TopLife {
     /// or water there.
     pub fn new(map: &Map, interior: bool, seed: u64) -> TopLife {
         TopLife {
-            life: Life::top_down(map, seed),
+            life: Life::new(map, seed),
             water: if interior {
                 Vec::new()
             } else {
@@ -379,7 +378,7 @@ mod tests {
 
     #[test]
     fn night_factor_curve() {
-        // Centred on the hour, as in the isometric view: full day at noon,
+        // Centred on the hour: full day at noon,
         // full night at 23:00, half way on 19:00 and 06:00 themselves.
         assert_eq!(Fade::at(12.0).night, 0.0);
         assert_eq!(Fade::at(23.0).night, 1.0);
@@ -431,7 +430,7 @@ mod tests {
         assert!(objects::render(&look, false).lights.is_empty());
         assert!(!objects::render(&look, true).lights.is_empty());
         // Fireflies are not drawn by day, butterflies not in full night.
-        let mut life = Life::top_down(plaza(), 9);
+        let mut life = Life::new(plaza(), 9);
         let view = whole_plaza();
         run(&mut life, 0.0, 30_000.0, &view, 1.0);
         assert!(life.particles().any(|p| p.kind == Kind::Firefly));
@@ -450,7 +449,7 @@ mod tests {
         assert!(!pond.is_empty(), "the plaza has a lake");
         let s = stage(map, false, false);
         assert!(!s.smoke.is_empty(), "the houses have chimneys");
-        let mut life = Life::top_down(map, 4);
+        let mut life = Life::new(map, 4);
         let view = whole_plaza();
         run(&mut life, 0.0, 20_000.0, &view, 0.0);
         assert!(life.particles().any(|p| p.kind == Kind::Butterfly));
@@ -498,7 +497,7 @@ mod tests {
         }));
         // Only what the view keeps is spawned: a view far away spawns no
         // butterflies or fireflies.
-        let mut far = Life::top_down(map, 4);
+        let mut far = Life::new(map, 4);
         run(&mut far, 0.0, 20_000.0, &FAR, 0.0);
         run(&mut far, 20_000.0, 20_000.0, &FAR, 1.0);
         assert_eq!(far.particles().count(), 0);

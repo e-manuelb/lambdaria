@@ -17,7 +17,7 @@ use lambdaria_shared::map::{Map, ObjectKind, Tile, TilePos};
 use super::TILE;
 use super::art::{Pixels, hash, pick};
 use super::palette::*;
-use crate::render::iso::Rect;
+use crate::render::rect::Rect;
 
 const T: i32 = TILE;
 

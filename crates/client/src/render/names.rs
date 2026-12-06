@@ -24,7 +24,7 @@
 //! Pure, no browser APIs: the caller measures the text, so the tests run on
 //! the host. Everything is in screen (CSS) pixels.
 
-use super::iso::Rect;
+use super::rect::Rect;
 
 /// A pill's height, and the space around its text (each side).
 pub const PILL_H: i32 = 18;
@@ -39,8 +39,11 @@ const GAP: i32 = 2;
 const MAX_LIFT: i32 = 3 * PILL_H;
 /// A pill lifted more than this gets a leader.
 const LEADER: i32 = 8;
-/// The box of a head no pill may cover, from the top of the hair.
+/// The box of a head no pill may cover, from the top of the hair, in the
+/// tests. The game measures heads at its zoom (`anchor::head_size`).
+#[cfg(test)]
 pub const HEAD_W: i32 = 24;
+#[cfg(test)]
 pub const HEAD_H: i32 = 26;
 /// A sideways pill's edge is this far from the neighbour's head.
 const SIDE: i32 = 4;

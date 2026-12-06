@@ -2,9 +2,9 @@
 //! (`trunk serve`): `main.rs` loads this module under
 //! `#[cfg(debug_assertions)]`, so the release build has none of it.
 //!
-//! - `?sheet`: every walk frame and pose in each facing, and a few looks,
-//!   at 1:1 and at 2×, instead of the game. With `?view=topdown`, the
-//!   top-down characters instead (`draw_topdown_sheet`).
+//! - `?sheet`: the characters in every facing, walk frame and pose, and
+//!   the looks, at a whole-number zoom, instead of the game
+//!   (`draw_sheet`).
 //! - `?demo`: guests placed around you on the plaza, client-side only:
 //!   pairs on one tile and on neighbouring tiles (the names), seated ones on
 //!   the benches, two walking up and down, one waving and one dancing. The
@@ -67,11 +67,11 @@ use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement};
 use lambdaria_shared::Lang;
 
 use crate::api::{HiddenKind, HiddenRow};
-use crate::render::cache::{FramePaint, SpriteCache};
+use crate::render::cache::FramePaint;
 use crate::render::color::Rgba;
 use crate::render::paint::Paint;
-use crate::render::sprite::{self, Arm, Facing, Pose, SpriteKey};
-use crate::render::topdown::cache::Sprites as TopSprites;
+use crate::render::topdown::cache::Sprites;
+use crate::render::topdown::sprite::{self as top, Act, Heading, Pose};
 use crate::typing::SEND_EVERY_MS;
 use crate::world::World;
 
@@ -242,16 +242,17 @@ const NONE: (bool, bool, bool) = (false, false, false);
 
 /// The tile one step before `at` when arriving facing `facing`: a guest
 /// joins there and walks one step onto `at`, so it ends up facing that way.
-fn before(at: TilePos, facing: Facing) -> TilePos {
-    let (dx, dy): (i32, i32) = match facing {
-        Facing::FrontRight => (-1, 0),
-        Facing::FrontLeft => (0, -1),
-        Facing::BackRight => (0, 1),
-        Facing::BackLeft => (1, 0),
+/// Only the four straight facings the guests use.
+fn before(at: TilePos, facing: Heading) -> TilePos {
+    let (dx, dy): (i16, i16) = match facing {
+        Heading::Right => (-1, 0),
+        Heading::Front => (0, -1),
+        Heading::Back => (0, 1),
+        _ => (1, 0),
     };
     TilePos {
-        x: at.x.saturating_add_signed(dx as i16),
-        y: at.y.saturating_add_signed(dy as i16),
+        x: at.x.saturating_add_signed(dx),
+        y: at.y.saturating_add_signed(dy),
     }
 }
 
@@ -280,46 +281,46 @@ impl Demo {
         // Standing guests, each arriving with one step so it faces its way.
         let standing = [
             // (a) two on the same tile.
-            ("Bia", look(1, 3, 1, 0, NONE), t(15, 19), Facing::FrontRight),
+            ("Bia", look(1, 3, 1, 0, NONE), t(15, 19), Heading::Right),
             (
                 "Caio",
                 look(0, 0, 6, 1, (true, false, false)),
                 t(15, 19),
-                Facing::FrontLeft,
+                Heading::Front,
             ),
             // (b) diagonal neighbours.
-            ("Duda", look(2, 1, 4, 3, NONE), t(23, 19), Facing::FrontLeft),
+            ("Duda", look(2, 1, 4, 3, NONE), t(23, 19), Heading::Front),
             (
                 "Enzo",
                 look(0, 2, 2, 5, (false, true, true)),
                 t(24, 20),
-                Facing::BackLeft,
+                Heading::Left,
             ),
             // (c) a cluster near you.
             (
                 "Gabi",
                 look(1, 4, 0, 6, (false, true, false)),
                 t(21, 20),
-                Facing::FrontLeft,
+                Heading::Front,
             ),
             (
                 "Hugo",
                 look(3, 5, 7, 2, (false, false, true)),
                 t(20, 21),
-                Facing::FrontRight,
+                Heading::Right,
             ),
-            ("Iara", look(2, 0, 5, 4, NONE), t(21, 19), Facing::BackRight),
+            ("Iara", look(2, 0, 5, 4, NONE), t(21, 19), Heading::Back),
             (
                 "João",
                 look(0, 1, 3, 7, (true, true, false)),
                 t(19, 21),
-                Facing::FrontRight,
+                Heading::Right,
             ),
             (
                 "Kai",
                 look(3, 0, 6, 1, (false, true, false)),
                 t(22, 21),
-                Facing::BackLeft,
+                Heading::Left,
             ),
         ];
         for (name, l, at, facing) in standing {
@@ -502,7 +503,7 @@ impl Demo {
             world.apply(ServerMsg::Walk { id: w.id, path }, now);
         }
         if now >= self.next_wave_ms {
-            self.next_wave_ms = now + sprite::WAVE_MS;
+            self.next_wave_ms = now + top::WAVE_MS;
             for &id in &self.wavers {
                 world.apply(
                     ServerMsg::Gesture {
@@ -529,147 +530,11 @@ impl Demo {
     }
 }
 
-/// One cell of the sheet, in pixels at 1:1.
-const CELL: (i32, i32) = (48, 76);
+/// One cell of the sheet, in sprite pixels (the reference's `sheets()`
+/// uses 34 × 52).
+const CELL: (i32, i32) = (34, 52);
 
-/// The sheet's columns: each walk frame, standing, standing with shut eyes,
-/// seated, the two hands of a wave, and the four beats of a dance.
-fn columns() -> Vec<(Pose, Arm, bool, i32)> {
-    let mut cols: Vec<(Pose, Arm, bool, i32)> = (0..sprite::WALK_FRAMES)
-        .map(|f| (Pose::Walk(f), Arm::Down, false, sprite::bob(Pose::Walk(f))))
-        .collect();
-    cols.push((Pose::Stand, Arm::Down, false, 0));
-    cols.push((Pose::Stand, Arm::Down, true, 0));
-    cols.push((Pose::Sit, Arm::Down, false, 0));
-    cols.push((Pose::Stand, sprite::wave_arm(0.0), false, 0));
-    cols.push((Pose::Stand, sprite::wave_arm(200.0), false, 0));
-    for beat in 0..4 {
-        let (pose, arm, _, _) = sprite::dance_frame(f64::from(beat) * 250.0 + 1.0);
-        cols.push((pose, arm, false, 0));
-    }
-    cols
-}
-
-/// The looks of the sheet's last rows: each hair style, cap, glasses,
-/// beard, and the range of skin tones.
-fn sheet_looks() -> Vec<Look> {
-    vec![
-        look(0, 1, 2, 0, NONE),
-        look(1, 3, 1, 1, NONE),
-        look(2, 0, 5, 2, NONE),
-        look(3, 0, 6, 3, NONE),
-        look(0, 2, 3, 4, (true, false, false)),
-        look(1, 4, 0, 5, (false, true, false)),
-        look(0, 5, 7, 6, (false, false, true)),
-        look(3, 1, 4, 7, (true, true, true)),
-        look(2, 2, 2, 1, (false, true, false)),
-        look(1, 0, 6, 0, (true, false, false)),
-        look(0, 0, 0, 2, NONE),
-        look(0, 0, 7, 2, NONE),
-    ]
-}
-
-/// Draws the sheet on `canvas`: one row per facing with every column of
-/// `columns`; two rows of looks (front-right and back-left); then three
-/// rows laid out like the reference `walk-frames.png` (short hair, long
-/// hair, a bun: the front-right walk and standing, then the back-right
-/// walk). All at 1:1, and the same again at 2× below.
-pub fn draw_sheet(
-    canvas: &HtmlCanvasElement,
-    ctx: &CanvasRenderingContext2d,
-    sprites: &mut SpriteCache,
-) {
-    let pal = *sprites.palette();
-    let _ = ctx.set_transform(1.0, 0.0, 0.0, 1.0, 0.0, 0.0);
-    ctx.set_image_smoothing_enabled(false);
-    ctx.set_fill_style_str(Rgba::hex(0x68a84e).css_hex().as_str());
-    ctx.fill_rect(0.0, 0.0, canvas.width().into(), canvas.height().into());
-    let facings = [
-        Facing::FrontRight,
-        Facing::FrontLeft,
-        Facing::BackRight,
-        Facing::BackLeft,
-    ];
-    let base = look(0, 1, 2, 0, NONE);
-    // Book ch. 8 (vectors): every cell to draw, as (column, row, key, bob,
-    // seated).
-    let mut cells: Vec<(i32, i32, SpriteKey, i32, bool)> = Vec::new();
-    for (row, &facing) in facings.iter().enumerate() {
-        for (col, &(pose, arm, blink, bob)) in columns().iter().enumerate() {
-            let key = SpriteKey::new(&base, facing, pose, arm, blink, &pal);
-            cells.push((col as i32, row as i32, key, bob, pose == Pose::Sit));
-        }
-    }
-    for (row, facing) in [Facing::FrontRight, Facing::BackLeft]
-        .into_iter()
-        .enumerate()
-    {
-        for (col, l) in sheet_looks().iter().enumerate() {
-            let key = SpriteKey::new(l, facing, Pose::Stand, Arm::Down, false, &pal);
-            cells.push((col as i32, 4 + row as i32, key, 0, false));
-        }
-    }
-    // The rows of `walk-frames.png`.
-    let reference = [
-        look(0, 1, 2, 0, NONE),
-        look(1, 3, 4, 4, NONE),
-        look(2, 0, 6, 3, NONE),
-    ];
-    for (row, l) in reference.iter().enumerate() {
-        let row = 6 + row as i32;
-        for col in 0..9 {
-            let (facing, pose) = match col {
-                0..=3 => (Facing::FrontRight, Pose::Walk(col as u8)),
-                4 => (Facing::FrontRight, Pose::Stand),
-                _ => (Facing::BackRight, Pose::Walk(col as u8 - 5)),
-            };
-            let key = SpriteKey::new(l, facing, pose, Arm::Down, false, &pal);
-            cells.push((col, row, key, sprite::bob(pose), false));
-        }
-    }
-    let rows = 9;
-    for scale in [1, 2] {
-        // Below the status panel of the HUD.
-        let top = if scale == 1 {
-            64
-        } else {
-            64 + rows * CELL.1 + 16
-        };
-        for &(col, row, key, bob, seated) in &cells {
-            let (x, y) = (8 + col * CELL.0 * scale, top + row * CELL.1 * scale);
-            // The ground point of the cell; a seated one sits on a seat
-            // 16 pixels high (a bench), with no seat drawn.
-            let ground = (x + CELL.0 * scale / 2, y + (CELL.1 - 6) * scale);
-            if !seated && scale == 1 {
-                sprite::draw_shadow(&mut FramePaint::new(ctx), ground, &pal);
-            }
-            let Some(picture) = sprites.get(key) else {
-                continue;
-            };
-            let anchor = if seated {
-                sprite::HIP_Y + 16
-            } else {
-                sprite::FOOT_Y
-            };
-            let (sw, sh) = (sprite::SPRITE_W * scale, sprite::SPRITE_H * scale);
-            let sx = ground.0 - sw / 2;
-            let sy = ground.1 - (anchor - bob) * scale;
-            let _ = ctx.draw_image_with_html_canvas_element_and_dw_and_dh(
-                picture,
-                sx.into(),
-                sy.into(),
-                sw.into(),
-                sh.into(),
-            );
-        }
-    }
-}
-
-/// One cell of the top-down sheet, in sprite pixels (the reference's
-/// `sheets()` uses 34 × 52).
-const TOP_CELL: (i32, i32) = (34, 52);
-
-/// `?sheet&view=topdown`: the top-down characters (M1.6 Task 6) at a
+/// `?sheet`: the characters (M1.6 Task 6) at a
 /// whole-number zoom, on grass, laid out in rows:
 /// 1. to 5. every facing (front, front-right, right, back-right, back,
 ///    back-left, left, front-left) standing, then walk frames 0 to 3;
@@ -686,16 +551,15 @@ const TOP_CELL: (i32, i32) = (34, 52);
 /// 11. the same for Kai's (bald with black side hair).
 ///
 /// Row 8 also holds, past the looks, shut eyes from the front and the side.
-pub fn draw_topdown_sheet(
+pub fn draw_sheet(
     canvas: &HtmlCanvasElement,
     ctx: &CanvasRenderingContext2d,
-    sprites: &mut TopSprites,
+    sprites: &mut Sprites,
 ) {
-    use crate::render::topdown::sprite::{self as top, Act, Heading, Pose as TopPose};
     let (w, h) = (canvas.width() as i32, canvas.height() as i32);
     let cols = 16;
     // The largest whole zoom at which 16 cells fit across.
-    let zoom = (w / (cols * TOP_CELL.0 + 8)).max(1);
+    let zoom = (w / (cols * CELL.0 + 8)).max(1);
     let z = f64::from(zoom);
     let _ = ctx.set_transform(1.0, 0.0, 0.0, 1.0, 0.0, 0.0);
     ctx.set_image_smoothing_enabled(false);
@@ -713,21 +577,21 @@ pub fn draw_topdown_sheet(
     // act).
     let mut cells: Vec<(i32, i32, Look, Act)> = Vec::new();
     for (col, &heading) in (0..).zip(Heading::ALL.iter()) {
-        cells.push((col, 0, base, act(heading, TopPose::Stand)));
+        cells.push((col, 0, base, act(heading, Pose::Stand)));
         for f in 0..top::WALK_FRAMES {
-            cells.push((col, 1 + i32::from(f), base, act(heading, TopPose::Walk(f))));
+            cells.push((col, 1 + i32::from(f), base, act(heading, Pose::Walk(f))));
         }
     }
     let (front, back) = (Heading::Front, Heading::Back);
-    let mut poses = vec![act(front, TopPose::Sit), act(back, TopPose::Sit)];
-    poses.extend((0..4).map(|f| act(front, TopPose::Wave(f))));
-    poses.extend((0..2).map(|f| act(back, TopPose::Wave(f))));
-    poses.push(act(front, TopPose::SitWave(1)));
-    poses.push(act(back, TopPose::SitWave(1)));
+    let mut poses = vec![act(front, Pose::Sit), act(back, Pose::Sit)];
+    poses.extend((0..4).map(|f| act(front, Pose::Wave(f))));
+    poses.extend((0..2).map(|f| act(back, Pose::Wave(f))));
+    poses.push(act(front, Pose::SitWave(1)));
+    poses.push(act(back, Pose::SitWave(1)));
     // Four dance frames from the front, then from the back: 18 poses in
     // all, so the last two go on the skin tones' row, after the tones.
-    poses.extend((0..4).map(|f| act(front, TopPose::Dance(f))));
-    poses.extend((0..4).map(|f| act(back, TopPose::Dance(f))));
+    poses.extend((0..4).map(|f| act(front, Pose::Dance(f))));
+    poses.extend((0..4).map(|f| act(back, Pose::Dance(f))));
     for (i, a) in (0..).zip(poses) {
         let (col, row) = if i < cols { (i, 5) } else { (i - cols + 8, 8) };
         cells.push((col, row, base, a));
@@ -746,15 +610,15 @@ pub fn draw_topdown_sheet(
         look(3, 5, 5, 5, (true, true, true)),
     ];
     for (col, l) in (0..).zip(looks) {
-        cells.push((col, 6, l, act(front, TopPose::Stand)));
-        cells.push((col, 7, l, act(Heading::FrontRight, TopPose::Walk(1))));
+        cells.push((col, 6, l, act(front, Pose::Stand)));
+        cells.push((col, 7, l, act(Heading::FrontRight, Pose::Walk(1))));
     }
     for skin in 0..8u8 {
         cells.push((
             i32::from(skin),
             8,
             look(0, 1, skin, 0, NONE),
-            act(front, TopPose::Stand),
+            act(front, Pose::Stand),
         ));
     }
     // The bald demo guests: the beard and the side hair in every facing.
@@ -764,21 +628,21 @@ pub fn draw_topdown_sheet(
     ];
     for (row, l) in (9..).zip(bald) {
         for (col, &heading) in (0..).zip(Heading::ALL.iter()) {
-            cells.push((col, row, l, act(heading, TopPose::Stand)));
-            cells.push((col + 8, row, l, act(heading, TopPose::Walk(1))));
+            cells.push((col, row, l, act(heading, Pose::Stand)));
+            cells.push((col + 8, row, l, act(heading, Pose::Walk(1))));
         }
     }
     let shut = |heading| Act {
         heading,
-        pose: TopPose::Stand,
+        pose: Pose::Stand,
         blink: true,
     };
     cells.push((10, 7, base, shut(front)));
     cells.push((11, 7, base, shut(Heading::Left)));
     let pal = crate::render::palette::CHARACTERS;
     for (col, row, l, a) in cells {
-        let (x, y) = (4 + col * TOP_CELL.0, 4 + row * TOP_CELL.1);
-        let seated = matches!(a.pose, TopPose::Sit | TopPose::SitWave(_));
+        let (x, y) = (4 + col * CELL.0, 4 + row * CELL.1);
+        let seated = matches!(a.pose, Pose::Sit | Pose::SitWave(_));
         let feet = (x + 17, y + 46);
         let mut out = FramePaint::new(ctx);
         if seated {

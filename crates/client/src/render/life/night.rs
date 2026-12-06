@@ -2,8 +2,6 @@
 //! easing curves the fades use. No browser APIs: `scene.rs` reads the clock
 //! and hands the hour in.
 
-use crate::render::color::Rgba;
-
 /// Night starts at 19:00 …
 pub const DUSK_H: f64 = 19.0;
 /// … and ends at 06:00.
@@ -43,56 +41,6 @@ pub fn night_factor(hour: f64) -> f64 {
         // The morning: falling away at dawn.
         1.0 - smoothstep((h - (DAWN_H - half)) / FADE_H)
     }
-}
-
-/// How strongly the night shade covers the scene at full night: the
-/// reference's `rgba(14, 18, 48, 0.55)` (`iso-village.html`).
-pub const SHADE_MAX: f64 = 0.55;
-/// The night shade's colour, a deep blue-black.
-pub const SHADE: Rgba = Rgba::hex(0x0e1230);
-/// The cached panes light up (and the floor and pictures are drawn again)
-/// once the night is this far in: on the hour, half way through the fade.
-pub const LIT_FROM: f64 = 0.5;
-
-/// The strength of each night effect.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Lights {
-    /// How opaque the night shade laid over the scene is,
-    /// `0.0..=SHADE_MAX`.
-    pub shade: f64,
-    /// The lamp halos, `0.0..=1.0`.
-    pub lamps: f64,
-    /// The halos of the lit windows, `0.0..=1.0`.
-    pub windows: f64,
-    /// Whether the window panes are drawn lit (in the cached pictures).
-    pub lit: bool,
-}
-
-impl Lights {
-    pub fn at(hour: f64) -> Lights {
-        let n = night_factor(hour);
-        Lights {
-            shade: n * SHADE_MAX,
-            lamps: n,
-            windows: n,
-            lit: n >= LIT_FROM,
-        }
-    }
-
-    /// Whether any night effect shows at all; by day none is drawn.
-    pub fn any(&self) -> bool {
-        self.shade > 0.0 || self.lamps > 0.0 || self.windows > 0.0
-    }
-}
-
-/// What the night shade makes of colour `c`: the shade laid over it, as
-/// the canvas does with `source-over`. Laying a dark colour over (not
-/// multiplying by a blue one) dims a cream wall to a warm grey instead of
-/// turning it blue (board row 19). The canvas does this itself
-/// (`scene.rs`); the tests use it to check the colours.
-#[cfg(test)]
-pub fn shaded(c: Rgba, lights: &Lights) -> Rgba {
-    c.mix(SHADE, lights.shade)
 }
 
 /// The `hour=H` parameter of a URL query such as `?hour=22&x=1`, as long as
@@ -150,43 +98,6 @@ mod tests {
             h += minute;
         }
         assert_eq!(night_factor(24.0), night_factor(0.0));
-        // The night shade follows the same curve, up to its strongest.
-        assert_eq!(Lights::at(12.0).shade, 0.0);
-        assert_eq!(Lights::at(19.0).shade, SHADE_MAX / 2.0);
-        assert_eq!(Lights::at(23.0).shade, SHADE_MAX);
-    }
-
-    #[test]
-    fn lights_on_only_at_night() {
-        for hour in [7.0, 12.0, 15.0, 18.0, 18.5, 6.5] {
-            let day = Lights::at(hour);
-            assert!(!day.any(), "{hour}");
-            assert_eq!((day.lamps, day.windows, day.lit), (0.0, 0.0, false));
-        }
-        for hour in [20.0, 22.0, 0.0, 3.0, 5.0] {
-            let night = Lights::at(hour);
-            assert!(night.any(), "{hour}");
-            assert_eq!((night.lamps, night.windows), (1.0, 1.0), "{hour}");
-            assert!(night.lit, "{hour}");
-        }
-        // During dusk they come on softly; the cached panes light up half
-        // way, when the windows' glow is at half strength.
-        let dusk = Lights::at(18.9);
-        assert!(dusk.lamps > 0.0 && dusk.lamps < 1.0);
-        assert!(!dusk.lit);
-        assert!(Lights::at(19.1).lit);
-    }
-
-    #[test]
-    fn cream_walls_stay_warm_at_night() {
-        // Board row 19: the old blue multiply turned the cream walls blue.
-        // The shade is laid over the colours, so a light wall goes a dim
-        // grey and never bluer than red by more than a hair.
-        let cream = Rgba::hex(0xeadbc4);
-        let dark = shaded(cream, &Lights::at(0.0));
-        assert!(dark.luma() < cream.luma() * 0.6, "{dark:?}");
-        assert!(i32::from(dark.b) - i32::from(dark.r) <= 6, "{dark:?}");
-        assert_eq!(shaded(cream, &Lights::at(12.0)), cream, "untouched by day");
     }
 
     #[test]
