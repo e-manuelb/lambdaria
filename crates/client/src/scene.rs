@@ -74,6 +74,7 @@ use crate::render::props;
 use crate::render::solid::Pen;
 use crate::render::sprite::{self, Arm, Facing, Pose, SpriteKey};
 use crate::render::tiles::TILE_PX;
+use crate::render::topdown::View;
 use crate::ui::{Anchor, Picked};
 use crate::world::{Drawn, World};
 
@@ -332,6 +333,11 @@ pub struct Scene {
     clock: Cell<Option<(f64, f64)>>,
     /// The hour forced by `?hour=H`, in debug builds only.
     forced_hour: Option<f64>,
+    /// The renderer chosen by `?view=topdown` (M1.6), in every build. Only
+    /// stored for now: the top-down drawing arrives in Task 5, and until
+    /// then both values draw the isometric view.
+    #[allow(dead_code)]
+    view: View,
     /// The `?sheet` and `?demo` views, in debug builds only.
     // `#[cfg(debug_assertions)]` is conditional compilation (not in the
     // Book): in a release build this field, and every line marked the same
@@ -440,6 +446,7 @@ impl Scene {
             life_sprites,
             clock: Cell::new(None),
             forced_hour: night::hour_override(&query),
+            view: View::from_query(&query),
             #[cfg(debug_assertions)]
             debug: RefCell::new(crate::debug::Debug::from_query(&query)),
             sprites: RefCell::new(SpriteCache::new(palette.character)),

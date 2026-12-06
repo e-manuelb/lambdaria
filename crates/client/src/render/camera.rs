@@ -9,10 +9,14 @@
 //!
 //! The camera always sits on a whole world pixel (spec 11, ADR 018): if it
 //! moved by fractions, the scenery would shimmer against the player.
+//!
+//! `TopDownCamera` is the same idea for the top-down view of spec 11 and
+//! ADR 024 (`topdown.rs`), behind `?view=topdown` until Task 9.
 
 use lambdaria_shared::map::TilePos;
 
 use super::iso::{self, Origin, Rect};
+use super::topdown::{self, TILE};
 
 /// Screen pixels per world pixel for a device pixel ratio. The tiles are
 /// drawn at 1:1 (spec 11): one world pixel is one CSS pixel, which is
@@ -130,6 +134,94 @@ impl Camera {
     }
 }
 
+/// The view of the top-down world: the world pixel at the screen's top-left
+/// corner, how many world pixels it shows, and the whole-number zoom from
+/// `topdown::pick_zoom`.
+///
+/// The player's position is rounded to a whole world pixel once, in
+/// `round_focus`; the camera is placed from that rounded position, and
+/// every character is drawn through `place`, from its position rounded the
+/// same way. So camera and characters sit on whole screen pixels and the
+/// player never jitters against the scenery (spec 11). No easing.
+// Book ch. 5 (structs): a struct of its own, so the isometric `Camera`
+// above stays exactly as it was. Used by its tests only until the top-down
+// drawing arrives (Task 5).
+#[allow(dead_code)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TopDownCamera {
+    /// World pixel at the left edge of the screen.
+    pub x: i32,
+    /// World pixel at the top edge of the screen.
+    pub y: i32,
+    /// The screen's size in world pixels (rounded up).
+    pub w: i32,
+    pub h: i32,
+    /// Screen pixels per world pixel.
+    pub zoom: i32,
+    /// The map size in tiles, to tell on-map tiles from off-map ones.
+    map_w: u16,
+    map_h: u16,
+}
+
+/// A position in world pixels (maybe fractional while walking), rounded to
+/// the whole world pixel it is drawn on. The one rounding the camera and
+/// the characters share.
+#[allow(dead_code)]
+pub fn round_focus((x, y): (f64, f64)) -> (i32, i32) {
+    (x.round() as i32, y.round() as i32)
+}
+
+#[allow(dead_code)]
+impl TopDownCamera {
+    /// A camera centred on `focus` (the player, in world pixels), but never
+    /// showing past the map's edges. On an axis where the whole map fits on
+    /// screen, the map is centred instead.
+    pub fn follow(
+        focus: (f64, f64),
+        (map_w, map_h): (u16, u16),
+        (screen_w, screen_h): (i32, i32),
+        zoom: i32,
+    ) -> TopDownCamera {
+        let zoom = zoom.max(1);
+        let w = (screen_w + zoom - 1) / zoom;
+        let h = (screen_h + zoom - 1) / zoom;
+        let (fx, fy) = round_focus(focus);
+        TopDownCamera {
+            x: axis(f64::from(fx), 0, i32::from(map_w) * TILE, w),
+            y: axis(f64::from(fy), 0, i32::from(map_h) * TILE, h),
+            w,
+            h,
+            zoom,
+            map_w,
+            map_h,
+        }
+    }
+
+    /// The part of the world on screen, in world pixels, for culling.
+    pub fn view(&self) -> Rect {
+        Rect {
+            x: self.x,
+            y: self.y,
+            w: self.w,
+            h: self.h,
+        }
+    }
+
+    /// The screen pixel where a character at `pos` (world pixels) is drawn:
+    /// rounded by `round_focus`, like the camera.
+    pub fn place(&self, pos: (f64, f64)) -> (i32, i32) {
+        topdown::world_to_screen(round_focus(pos), (self.x, self.y), self.zoom)
+    }
+
+    /// The tile under a screen pixel, or `None` off the map.
+    pub fn screen_to_tile(&self, sx: i32, sy: i32) -> Option<TilePos> {
+        let (tx, ty) = topdown::screen_to_tile((sx, sy), (self.x, self.y), self.zoom);
+        let x = u16::try_from(tx).ok()?;
+        let y = u16::try_from(ty).ok()?;
+        (x < self.map_w && y < self.map_h).then_some(TilePos { x, y })
+    }
+}
+
 /// The camera position on one axis: `focus` rounded to a whole pixel and
 /// put in the middle of the view, kept inside `lo..=lo + size - view`; or
 /// the map centred when it is smaller than the view.
@@ -238,5 +330,89 @@ mod tests {
         assert_eq!(pick_scale(2.625), 3);
         assert_eq!(pick_scale(0.5), 1);
         assert_eq!(pick_scale(f64::NAN), 1);
+    }
+}
+
+/// The top-down camera's tests, in a module of their own: the isometric
+/// tests above already use some of the same names.
+// Book ch. 11 (tests): `#[cfg(test)]` compiles this module only for
+// `cargo test`, and `use super::*` brings in the items under test.
+#[cfg(test)]
+mod topdown_tests {
+    use super::*;
+
+    /// A 40 × 30 map: 1280 × 960 world pixels.
+    const MAP: (u16, u16) = (40, 30);
+
+    #[test]
+    fn camera_and_player_share_rounding() {
+        // A walk in small, uneven steps, diagonally, away from the edges of
+        // a large map, at the zooms of a computer and of a phone.
+        let big = (100, 100);
+        for (screen, zoom) in [((1000, 800), 2), ((1170, 2532), 3)] {
+            let mut pos = (1000.0, 1000.0);
+            for _ in 0..200 {
+                let cam = TopDownCamera::follow(pos, big, screen, zoom);
+                let (px, py) = cam.place(pos);
+                // The player stays on the same whole screen pixel, the
+                // middle of the view, as the camera moves under it.
+                assert_eq!((px, py), (cam.w / 2 * zoom, cam.h / 2 * zoom), "{pos:?}");
+                // The camera moves by whole world pixels, so the scenery
+                // lands on whole multiples of the zoom, like the player.
+                let (tx, ty) = topdown::world_to_screen((0, 0), (cam.x, cam.y), zoom);
+                assert_eq!((tx % zoom, ty % zoom), (0, 0));
+                assert_eq!((px % zoom, py % zoom), (0, 0));
+                pos.0 += 0.37;
+                pos.1 += 0.37;
+            }
+        }
+        // Another character, rounded the same way, keeps a whole-pixel
+        // distance to the player.
+        let cam = TopDownCamera::follow((500.4, 400.6), MAP, (1000, 800), 2);
+        let player = cam.place((500.4, 400.6));
+        let other = cam.place((532.4, 400.6));
+        assert_eq!(other.0 - player.0, 32 * 2);
+        assert_eq!(other.1, player.1);
+    }
+
+    #[test]
+    fn camera_clamps_to_bounds() {
+        // A 1000 × 800 screen at zoom 2 shows 500 × 400 world pixels.
+        let screen = (1000, 800);
+        let cam = TopDownCamera::follow((-500.0, -500.0), MAP, screen, 2);
+        assert_eq!((cam.x, cam.y), (0, 0));
+        let cam = TopDownCamera::follow((9000.0, 9000.0), MAP, screen, 2);
+        assert_eq!((cam.x, cam.y), (1280 - 500, 960 - 400));
+        // Inside, the player is in the middle.
+        let cam = TopDownCamera::follow((640.0, 480.0), MAP, screen, 2);
+        assert_eq!((cam.x, cam.y), (640 - 250, 480 - 200));
+        assert_eq!(
+            cam.view(),
+            Rect {
+                x: 390,
+                y: 280,
+                w: 500,
+                h: 400
+            }
+        );
+
+        // A map smaller than the view on both axes is centred, with the
+        // same margin on both sides, wherever the player is.
+        let small = (8, 6); // 256 × 192 world pixels.
+        for focus in [(0.0, 0.0), (250.0, 190.0)] {
+            let cam = TopDownCamera::follow(focus, small, screen, 2);
+            assert_eq!((cam.x, cam.y), (-(500 - 256) / 2, -(400 - 192) / 2));
+        }
+        // Tile (0, 0) is then under the margin's end, and off the map is
+        // `None`.
+        let cam = TopDownCamera::follow((0.0, 0.0), small, screen, 2);
+        let (sx, sy) = ((0 - cam.x) * 2, (0 - cam.y) * 2);
+        assert_eq!(cam.screen_to_tile(sx, sy), Some(TilePos { x: 0, y: 0 }));
+        assert_eq!(cam.screen_to_tile(sx - 1, sy), None);
+        assert_eq!(
+            cam.screen_to_tile(sx + 8 * 32 * 2 - 1, sy + 6 * 32 * 2 - 1),
+            Some(TilePos { x: 7, y: 5 })
+        );
+        assert_eq!(cam.screen_to_tile(sx + 8 * 32 * 2, sy), None);
     }
 }
