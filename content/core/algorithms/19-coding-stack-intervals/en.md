@@ -1,0 +1,545 @@
++++
+title = "Monotonic stack and intervals"
+npc = "Haruki, Guardian of the Tatami"
+hello = [
+  "Every morning I hand out the lessons across the dojo's tatamis.",
+  "One lesson ends at 10 and another starts at 10? Same tatami, no fight.",
+]
+after = "Sort by start and watch who frees up first. The schedule sorts itself out."
+
+[techniques.waiting-stack]
+name = "Stack of those waiting"
+desc = "Monotonic stack of indices: whoever arrives bigger answers and removes every smaller one from the top."
+
+[techniques.merge-by-start]
+name = "Sort by start and merge"
+desc = "Sort the intervals by start and extend the block with the larger of the ends while they overlap."
+
+[techniques.end-time-heap]
+name = "Heap of room end times"
+desc = "Min-heap with the end of each busy room: if the top is ≤ the start, the room freed up; the final size is the number of rooms."
++++
+
+# Who waits for an answer
+
+- The stack holds the indices of those still waiting for a larger value to the right, in decreasing values from bottom to top.
+- Whoever arrives larger pops the smaller ones off the top and is their answer. Then it goes in and starts waiting.
+- Each index goes in once and comes out at most once: O(n) even with a while inside the for.
+
+## ideia.md
+
+```md
+# Who waits for an answer
+- A line of people looking ahead: whoever arrives taller answers for every smaller one still waiting.
+- The stack holds the **indices** of those waiting, with values decreasing from bottom to top.
+- A larger one arrived? Pop the smaller ones off the top, while the `while` holds. Then it goes in and waits.
+- Whoever is left at the end has no answer (-1 or 0).
+- In the statement: "next greater", "how many days until", "span".
+```
+
+```notes
+4 = "A while can pop several at once, but each index comes out only once."
+```
+
+```panel
+kind = "table"
+title = "Step by step for [2, 1, 5, 3, 4, 7, 1]"
+caption = "The 5 and the 7 knock out two at a time. Even so, each index comes out only once."
+header = ["Read", "Stack after (indices)", "Popped, with answer"]
+rows = [
+  ["2", "[0]", "-"],
+  ["1", "[0, 1]", "-"],
+  ["5", "[2]", "indices 1 and 0: answer 5"],
+  ["3", "[2, 3]", "-"],
+  ["4", "[2, 4]", "index 3: answer 4"],
+  ["7", "[5]", "indices 4 and 2: answer 7"],
+  ["1", "[5, 6]", "-"],
+  ["end", "-", "indices 5 and 6: no answer"],
+]
+```
+
+## Temperatures.java
+
+```java
+import java.util.*;
+
+public class Temperatures {
+    static int ops = 0; // pushes + pops
+
+    // days until warmer: the stack holds who is waiting
+    static int[] waitForWarmer(int[] t) {
+        int[] answer = new int[t.length];
+        Deque<Integer> stack = new ArrayDeque<>();
+        for (int i = 0; i < t.length; i++) {
+            while (!stack.isEmpty()
+                    && t[stack.peek()] < t[i]) {
+                int j = stack.pop();
+                answer[j] = i - j;
+                ops++;
+            }
+            stack.push(i);
+            ops++;
+        }
+        return answer;
+    }
+
+    public static void main(String[] args) {
+        int[] t = {73, 74, 75, 71, 69, 72, 76, 73};
+        System.out.println(Arrays.toString(waitForWarmer(t)));
+        System.out.println("stack operations: " + ops
+            + " (n = " + t.length
+            + ", max 2n = " + 2 * t.length + ")");
+    }
+}
+```
+
+```output
+[1, 1, 4, 2, 1, 1, 0, 0]
+stack operations: 14 (n = 8, max 2n = 16)
+```
+
+```notes
+9 = "Stack is synchronized and legacy; the Javadoc recommends ArrayDeque, which does not accept null."
+14 = "That is why the stack holds the index: the answer is a distance."
+```
+
+```panel
+kind = "list"
+title = "The math"
+items = [
+  "Each of the n indices goes in once (push) and comes out at most once (pop).",
+  "Total: at most **2n** operations, **O(n)** amortized.",
+  "O(n) memory in the worst case: in a decreasing array nobody comes out and the stack stays full.",
+]
+```
+
+## armadilha.java
+
+{{quiz:c1-trap-1}}
+
+# How far the bar extends
+
+- Next smaller calls for an increasing stack: the top bar comes out when a smaller or equal one arrives.
+- At the pop both limits are known: right = i, left = the new top (or -1). Area = height x (i - left - 1).
+- A bar of height 0 at the end empties the stack. That is n pushes, n pops and n areas: O(n).
+
+## ideia.md
+
+```md
+# How far the bar extends
+- Looking for a larger one: decreasing stack. Looking for a smaller one (histogram): **increasing** stack.
+- The top bar comes out when a smaller or equal one arrives. At that moment both limits are known.
+- Right = `i`. Left = the new top after the pop, or -1 if the stack emptied.
+- **Area = height x (i - left - 1).**
+- A bar of height 0 at the end (`i == n`) empties the stack with no duplicated code.
+```
+
+```panel
+kind = "flow"
+title = "Histogram [2, 1, 5, 6, 2, 3]: index 4 arrives (height 2)"
+steps = [
+  "Stack before: [1, 2, 3], heights 1, 5, 6",
+  "The 6 comes out (index 3)",
+  "The 5 comes out (index 2)",
+  "Height 1 is not greater than 2: index 4 goes in. Stack [1, 4]",
+]
+```
+
+## Histogram.java
+
+```java
+import java.util.*;
+
+public class Histogram {
+    static int largestRectangleArea(int[] h) {
+        Deque<Integer> stack = new ArrayDeque<>();
+        int best = 0;
+        for (int i = 0; i <= h.length; i++) {
+            // i == n counts as height 0: empties the stack
+            int current = i == h.length ? 0 : h[i];
+            while (!stack.isEmpty()
+                    && h[stack.peek()] >= current) {
+                int height = h[stack.pop()];
+                int left =
+                    stack.isEmpty() ? -1 : stack.peek();
+                best = Math.max(best,
+                    height * (i - left - 1));
+            }
+            stack.push(i);
+        }
+        return best;
+    }
+
+    public static void main(String[] args) {
+        System.out.println(largestRectangleArea(
+            new int[] {2, 1, 5, 6, 2, 3}));
+        System.out.println(largestRectangleArea(
+            new int[] {2, 4}));
+        System.out.println(largestRectangleArea(
+            new int[] {3, 3, 3}));
+    }
+}
+```
+
+```output
+10
+4
+9
+```
+
+```notes
+9 = "i == n counts as height 0: it knocks out everyone left over."
+13 = "The new top is the first smaller bar to the left: the rectangle starts right after it."
+```
+
+## armadilha.java
+
+{{quiz:c2-trap-1}}
+
+# Sort by start and merge
+
+- Sorted by start, an interval can only overlap the last block of the output.
+- It overlaps if current.start <= last.end, and the end becomes the max of the two: sorting by start does not sort the ends.
+- Cost O(n log n) from the sort. I use comparingInt (subtraction overflows), sort a copy and ask whether touching intervals merge.
+
+## ideia.md
+
+```md
+# Sort by start and merge
+- The schedule printed in start order: only the last block of the output can overlap the current one.
+- It overlaps if `current.start <= last.end`.
+- Then the end becomes `max(last.end, current.end)`.
+- [1, 10] followed by [2, 3] stays [1, 10].
+- Cost: the sort, O(n log n), plus O(n) for the output.
+```
+
+```notes
+4 = "Sorting by start does not sort the ends."
+```
+
+```panel
+kind = "table"
+title = "The statement says / Think of"
+header = ["The statement says", "Think of"]
+rows = [
+  ["\"Merge the intervals\"", "sort by start"],
+  ["\"Insert an interval\"", "sort by start"],
+  ["\"How many at the same time\", \"rooms\", \"cars at the peak\"", "heap of ends or +1/-1 (ch. 4)"],
+]
+```
+
+## armadilha.java
+
+{{quiz:c3-trap-1}}
+
+## Maintenance.java
+
+```java
+import java.util.*;
+
+public class Maintenance {
+    // ranges [start, end]
+    static int[][] merge(int[][] intervals) {
+        int[][] a = intervals.clone();
+        Arrays.sort(a,
+            Comparator.comparingInt(x -> x[0]));
+        List<int[]> out = new ArrayList<>();
+        for (int[] iv : a) {
+            int[] last =
+                out.isEmpty() ? null : out.getLast();
+            if (last != null && iv[0] <= last[1])
+                last[1] = Math.max(last[1], iv[1]);
+            else
+                out.add(new int[] {iv[0], iv[1]});
+        }
+        return out.toArray(new int[0][]);
+    }
+
+    public static void main(String[] args) {
+        int[][] in = {{8, 10}, {1, 3}, {2, 6}, {15, 18},
+                      {17, 20}};
+        System.out.println(
+            Arrays.deepToString(merge(in)));
+        System.out.println("touching "
+            + Arrays.deepToString(
+                merge(new int[][] {{1, 4}, {4, 5}})));
+        System.out.println("contained "
+            + Arrays.deepToString(
+                merge(new int[][] {{1, 10}, {2, 3}})));
+        System.out.println("input: "
+            + Arrays.deepToString(in));
+    }
+}
+```
+
+```output
+[[1, 6], [8, 10], [15, 20]]
+touching [[1, 5]]
+contained [[1, 10]]
+input: [[8, 10], [1, 3], [2, 6], [15, 18], [17, 20]]
+```
+
+```notes
+6 = "Arrays.sort reorders the caller's array. Sort a copy."
+8 = "comparingInt compares without subtracting. The a[0] - b[0] shortcut overflows the int range with large values of opposite signs."
+13 = "<= merges those that touch; with < they stay separate: it is a business decision, ask."
+```
+
+```panel
+kind = "text"
+title = "Where this shows up"
+lines = [
+  "A status panel shows \"unavailable from 02:00 to 04:30\" instead of five maintenance lines.",
+]
+```
+
+```panel
+kind = "list"
+title = "In production"
+items = [
+  "`ORDER BY start` in the database already returns sorted data: the merge becomes a single pass.",
+]
+```
+
+# How many rooms at the same time
+
+- "How many at the same time" is the peak overlap: I sort by start and keep each busy room's end in a min-heap.
+- If the smallest end is <= the meeting's start, the room freed up (poll). Always offer the current end. The heap size is the answer: O(n log n).
+- The heap only answers "which end is smallest?": two sorted arrays or +1/-1 events work just as well.
+- In production, checking and then writing races between requests: the rule lives in the database.
+
+## ideia.md
+
+```md
+# How many rooms at the same time
+- The receptionist only asks: "has any room freed up?"
+- Heap with the end of each busy room. The top is the one that frees up first.
+- Top <= the meeting's start? It freed up: reuse it. Otherwise, the heap grows.
+- Convention [start, end): whoever ends at 10 frees the room for whoever starts at 10.
+- Without a heap: starts and ends in two sorted arrays, two pointers.
+```
+
+```panel
+kind = "flow"
+title = "Heap for [[0, 30], [5, 10], [15, 20], [10, 15]]"
+steps = [
+  "{30}",
+  "{10, 30}",
+  "{15, 30}",
+  "{20, 30}",
+  "Final size: 2 rooms",
+]
+```
+
+## Tatamis.java
+
+```java
+import java.util.*;
+
+public class Tatamis {
+    // heap with the end of each lesson in progress
+    static int tatamis(int[][] lessons) {
+        int[][] a = lessons.clone();
+        Arrays.sort(a,
+            Comparator.comparingInt(x -> x[0]));
+        var ends = new PriorityQueue<Integer>();
+        for (int[] x : a) {
+            if (!ends.isEmpty() && ends.peek() <= x[0])
+                ends.poll(); // the one that frees first has freed
+            ends.offer(x[1]);
+        }
+        return ends.size();
+    }
+
+    // without a heap: starts and ends in sorted arrays
+    static int minRoomsTwoArrays(int[][] iv) {
+        int n = iv.length;
+        int[] starts = new int[n], ends = new int[n];
+        for (int i = 0; i < n; i++) {
+            starts[i] = iv[i][0];
+            ends[i] = iv[i][1];
+        }
+        Arrays.sort(starts);
+        Arrays.sort(ends);
+        int rooms = 0, j = 0;
+        for (int s : starts) {
+            if (s >= ends[j]) j++;
+            else rooms++;
+        }
+        return rooms;
+    }
+
+    public static void main(String[] args) {
+        int[][] lessons = {{0, 30}, {5, 10}, {15, 20},
+                           {10, 15}};
+        System.out.println("tatamis: " + tatamis(lessons));
+        int[][] touching = {{1, 5}, {5, 9}};
+        System.out.println("touching: "
+            + tatamis(touching));
+        System.out.println("two arrays: "
+            + minRoomsTwoArrays(lessons));
+    }
+}
+```
+
+```output
+tatamis: 2
+touching: 1
+two arrays: 2
+```
+
+```notes
+11 = "The room that frees first has already freed: reuse it."
+30 = "It does not matter which meeting ended at ends[j], only that one did."
+```
+
+## incidente-reserva.log
+
+{{quiz:c4-incident-1}}
+
+# Deeper: what the interviewer digs into
+
+- Circular: 2n passes with i % n, and only the 1st pass pushes. With <= in the while, an equal value also answers.
+- On a stream, each stack item carries (price, span). To return which room, two heaps.
+- Bookings all day: a TreeMap per room with floorEntry and ceilingEntry. Only the database prevents the race.
+
+## Span.java
+
+```java
+import java.util.*;
+
+public class Span {
+    static int[] nextGreaterCircular(int[] nums) {
+        int n = nums.length;
+        int[] answer = new int[n];
+        Arrays.fill(answer, -1);
+        Deque<Integer> stack = new ArrayDeque<>();
+        for (int i = 0; i < 2 * n; i++) {
+            int v = nums[i % n];
+            while (!stack.isEmpty()
+                    && nums[stack.peek()] < v)
+                answer[stack.pop()] = v;
+            if (i < n) stack.push(i);
+        }
+        return answer;
+    }
+
+    static class StockSpanner {
+        private final Deque<int[]> stack =
+            new ArrayDeque<>(); // {price, span}
+
+        int next(int price) {
+            int span = 1;
+            while (!stack.isEmpty()
+                    && stack.peek()[0] <= price)
+                span += stack.pop()[1];
+            stack.push(new int[] {price, span});
+            return span;
+        }
+    }
+
+    public static void main(String[] args) {
+        var s = new StockSpanner();
+        var sb = new StringBuilder("spans:");
+        int[] prices = {100, 80, 60, 70, 60, 75, 85};
+        for (int p : prices)
+            sb.append(' ').append(s.next(p));
+        System.out.println(sb);
+        System.out.println("circular: " + Arrays.toString(
+            nextGreaterCircular(new int[] {1, 2, 1})));
+    }
+}
+```
+
+```output
+spans: 1 1 1 2 1 4 6
+circular: [2, -1, 2]
+```
+
+```notes
+14 = "Only the 1st pass pushes: each index still goes in once."
+26 = "Here <= is on purpose: the span counts days that are smaller OR EQUAL."
+27 = "The days it used to cover are also covered by the new one."
+```
+
+## ideia.md
+
+```md
+# What comes after the base problem
+- **Circular:** `i` from 0 to 2n - 1 with `i % n`. Only the 1st pass pushes; the 2nd only pops those who find a larger one at the start of the array.
+- **< or <=:** the only line that decides the repeated values.
+- **Stream:** the stack holds (price, span). Whoever comes out adds its span to the new one.
+- **Which room:** two heaps, free ones by number and busy ones by (end, number).
+- **Bookings:** TreeMap per room, neighbors in O(log n).
+```
+
+```panel
+kind = "table"
+title = "They ask / You answer in one sentence"
+header = ["They ask", "You answer"]
+rows = [
+  ["Can you do it without a heap?", "Starts and ends in two sorted arrays and two pointers."],
+  ["Which room does each meeting get?", "Two heaps: free ones by number, busy ones by (end, number)."],
+  ["And in a booking system?", "TreeMap per room, floorEntry and ceilingEntry, and the rule in the database."],
+  ["And merging on a stream?", "TreeMap by start, floorKey and ceilingKey, merging only the affected neighbors."],
+]
+```
+
+## Schedule.java
+
+```java
+import java.util.*;
+
+public class Schedule {
+    // one room: start -> end, in minutes
+    static boolean book(
+            TreeMap<Integer, Integer> room,
+            int s, int e) {
+        var before = room.floorEntry(s);
+        if (before != null && before.getValue() > s)
+            return false;
+        var after = room.ceilingEntry(s);
+        if (after != null && after.getKey() < e)
+            return false;
+        room.put(s, e);
+        return true;
+    }
+
+    static String hm(int m) {
+        return m % 60 == 0 ? "" + m / 60
+            : m / 60 + ":" + m % 60;
+    }
+
+    public static void main(String[] args) {
+        var room = new TreeMap<Integer, Integer>();
+        int[][] requests = {{600, 660}, {630, 690},
+                            {660, 720}};
+        for (int[] p : requests)
+            System.out.println(
+                (book(room, p[0], p[1])
+                    ? "booked " : "conflict ")
+                + hm(p[0]) + "-" + hm(p[1]));
+    }
+}
+```
+
+```output
+booked 10-11
+conflict 10:30-11:30
+booked 11-12
+```
+
+```panel
+kind = "text"
+title = "The rule in the database, in SQL (Structured Query Language)"
+caption = "The TreeMap finds the conflict in O(log n); only the database prevents it with two pods at the same time. GiST (Generalized Search Tree) is the index that understands overlap."
+lines = [
+  "`CREATE EXTENSION IF NOT EXISTS btree_gist;`",
+  "`CREATE TABLE booking (`",
+  "`  id bigserial PRIMARY KEY,`",
+  "`  room_id int NOT NULL,`",
+  "`  period tstzrange NOT NULL,`",
+  "`  EXCLUDE USING gist (room_id WITH =, period WITH &&)`",
+  "`);`",
+]
+```

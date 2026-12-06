@@ -1,0 +1,470 @@
++++
+title = "Heap, binary search and DP"
+npc = "Archer Noriko"
+hello = [
+  "What is the lightest bow that reaches the target? I don't test them one by one.",
+  "If the 15 kg bow reaches it, any stronger bow does too. So I cut in half.",
+]
+after = "Monotonicity, two heaps and an infinity that doesn't overflow. Good shooting."
+
+[techniques.binary-search-on-answer]
+name = "Binary search on the answer"
+desc = "If ok(x) holds for x and every larger value, find the smallest x by halving the range of answers."
+
+[techniques.two-heaps]
+name = "Two heaps for the median"
+desc = "A max-heap with the lower half and a min-heap with the upper half, balanced: the median sits at the tops."
+
+[techniques.infinity-plus-one]
+name = "Infinity = amount + 1"
+desc = "In Coin Change, mark the impossible with amount + 1, not Integer.MAX_VALUE, which overflows when you add 1."
++++
+
+# Heap of size k: the worst of the best
+
+- For the k largest, a min-heap with at most k items: the top is the worst of the best and leaves when someone larger arrives.
+- Costs O(n log k) time and O(k) memory, against O(n log n) and O(n) for sorting everything; that's why it fits a stream.
+- PriorityQueue comes out in order only through poll(): iterating or printing the queue doesn't sort. And it isn't thread-safe (PriorityBlockingQueue is).
+
+## ideia.md
+
+```md
+# Heap: the worst of the best
+A heap is a tree stored in an array: the parent is smaller than its children, so the smallest sits on top.
+`peek()` looks at the top in O(1). `offer` and `poll` cost O(log n): only one path of the tree changes.
+**For the k largest: a MIN-heap with at most k items.** The top is the worst of the best and is the one that leaves when someone larger arrives.
+Cost: O(n log k) time and O(k) memory.
+Always the heap of the opposite type to the request: k largest or most frequent, min; k smallest or closest, max.
+```
+
+```notes
+2 = "In an array, the children of i are at 2i + 1 and 2i + 2, and the parent at (i - 1) / 2. No pointers."
+5 = "Sorting everything costs O(n log n). For just the k-th, quickselect gives O(n) on average."
+```
+
+```panel
+kind = "table"
+title = "The statement says → think of"
+caption = "The map of the whole master."
+header = ["The statement says", "Think of"]
+rows = [
+  ["k largest, most frequent", "heap of size k"],
+  ["median of a stream", "two heaps"],
+  ["merge k sorted lists", "heap with the head of each list"],
+  ["smallest capacity that...", "binary search on the answer"],
+  ["in how many ways, minimum of...", "DP (Dynamic Programming)"],
+]
+```
+
+## TopSlowest.java
+
+```java
+import java.util.*;
+
+public class TopSlowest {
+    record Call(String route, int ms) {}
+
+    public static void main(String[] args) {
+        Call[] stream = {
+            new Call("/statement", 120),
+            new Call("/login", 45),
+            new Call("/pix", 310),
+            new Call("/balance", 30),
+            new Call("/boleto", 210),
+            new Call("/profile", 60),
+            new Call("/pix", 95),
+            new Call("/statement", 180),
+        };
+        int k = 3;
+        PriorityQueue<Call> top = new PriorityQueue<>(
+            Comparator.comparingInt(Call::ms));
+        for (Call c : stream) {
+            top.offer(c);
+            if (top.size() > k) top.poll();
+        }
+        List<Call> slowest = new ArrayList<>();
+        while (!top.isEmpty()) slowest.add(top.poll());
+        Collections.reverse(slowest);
+        for (Call c : slowest)
+            System.out.println(c.route() + " " + c.ms());
+    }
+}
+```
+
+```output
+/pix 310
+/boleto 210
+/statement 180
+```
+
+```notes
+19 = "Without a reversed comparator, PriorityQueue is a min-heap. Comparator.reverseOrder() makes it a max-heap."
+22 = "The fastest of the slow ones leaves: the top of the min-heap. (/pix is Brazil's instant payment; /boleto, a payment slip.)"
+25 = "Only poll() comes out in order. println(top) would show the internal array order."
+```
+
+```panel
+kind = "list"
+title = "In real life"
+items = [
+  "`ScheduledThreadPoolExecutor` keeps its tasks in a heap by execution time: the next job is the top.",
+  "Top 10 slowest endpoints per time window: this same code, with k = 10.",
+  "`PriorityQueue` isn't thread-safe. Between threads, use `PriorityBlockingQueue`.",
+]
+```
+
+## armadilha.java
+
+{{quiz:c1-trap-1}}
+
+# Two heaps: the median that moves
+
+- Median of a stream: a max-heap with the lower half, a min-heap with the upper half; low has the same size or 1 more.
+- Each add goes through low, sends the largest to high and rebalances: O(log n) per insertion, median in O(1) by looking at the tops.
+- The average of the tops goes in a long or double: two Integer.MAX_VALUE added in an int overflow.
+- In production, latency percentiles use a fixed-memory approximate histogram, not two heaps that keep everything.
+
+## MedianFinder.java
+
+```java
+import java.util.*;
+
+public class MedianFinder {
+    private final PriorityQueue<Integer> low =
+        new PriorityQueue<>(Comparator.reverseOrder());
+    private final PriorityQueue<Integer> high =
+        new PriorityQueue<>();
+
+    void addNum(int x) {
+        low.offer(x);
+        high.offer(low.poll());
+        if (high.size() > low.size())
+            low.offer(high.poll());
+    }
+
+    double findMedian() {
+        if (low.size() > high.size())
+            return low.peek();
+        return (low.peek() + (long) high.peek()) / 2.0;
+    }
+
+    public static void main(String[] args) {
+        MedianFinder mf = new MedianFinder();
+        StringBuilder sb = new StringBuilder("medians:");
+        for (int x : new int[] {5, 15, 1, 3}) {
+            mf.addNum(x);
+            sb.append(' ').append(mf.findMedian());
+        }
+        System.out.println(sb);
+    }
+}
+```
+
+```output
+medians: 5.0 10.0 5.0 4.0
+```
+
+```notes
+11 = "Ensures everything in low is less than or equal to everything in high."
+19 = "Two MAX_VALUE added in an int wrap around and become negative."
+```
+
+```panel
+kind = "flow"
+title = "5, 15, 1, 3 come in"
+caption = "Median = tops: 5, 10, 5 and (3 + 5) / 2 = 4."
+steps = [
+  "5",
+  "15",
+  "1",
+  "3",
+]
+```
+
+```panel
+kind = "list"
+title = "The memory"
+items = [
+  "The two heaps keep every value of the stream: O(n) memory, growing without stopping.",
+  "At scale, percentiles come from approximate structures, such as fixed-memory histograms.",
+]
+```
+
+## incidente-percentil.log
+
+{{quiz:c2-incident-1}}
+
+# Binary search on the answer
+
+- If "works with X" holds for X and every larger value, I look for the smallest X by halving the range of answers. No array needed.
+- Each guess runs an O(n) simulation ok(x), and there are O(log range) guesses. In Koko: O(n log largest pile).
+- The bounds come from the problem: Koko goes from 1 to the largest pile; Ship Within D Days, from the heaviest package to the sum.
+- One template: [lo, hi) with mid = lo + (hi - lo) / 2. Works, hi = mid. Doesn't work, lo = mid + 1. It ends because the range loses 1 on every turn.
+- Production: the smallest number of replicas that meets the SLA (Service Level Agreement) has the same shape, with the load test as ok(x).
+
+## ideia.md
+
+```md
+# Binary search on the answer
+If "works with X" holds for X and every larger value, look for the smallest X.
+Like the oven: did it bake at 200 degrees? Try 150. Didn't bake? Try 175.
+Each guess runs `ok(x)`, a simulation, and cuts the candidates in half.
+One template: range `[lo, hi)` and `mid = lo + (hi - lo) / 2`.
+Works: `hi = mid`. Doesn't work: `lo = mid + 1`.
+It ends because mid is never hi and the range loses at least 1 per turn.
+```
+
+```notes
+5 = "(lo + hi) / 2 overflows with large indices. The idea Midpoint without overflow, from Algorithms, explains it."
+6 = "lo = mid, with mid rounded down, is the classic infinite loop."
+```
+
+```panel
+kind = "table"
+title = "Bounds come from the problem"
+header = ["Problem", "lo", "hi"]
+rows = [
+  ["Koko (bananas)", "1", "largest pile"],
+  ["Ship Within D Days", "heaviest package", "sum of the packages"],
+]
+```
+
+## Bananas.java
+
+```java
+import java.util.*;
+
+public class Bananas {
+    static long hours(int[] piles, int v) {
+        long t = 0;
+        for (int p : piles) t += (p - 1) / v + 1;
+        return t;
+    }
+
+    static int minV(int[] piles, int h) {
+        int lo = 1;
+        int hi = Arrays.stream(piles).max().getAsInt();
+        while (lo < hi) {
+            int mid = lo + (hi - lo) / 2;
+            long t = hours(piles, mid);
+            System.out.println("[" + lo + ", " + hi
+                + "] v=" + mid + ": " + t + " h");
+            if (t <= h) hi = mid;   // works: try smaller
+            else lo = mid + 1;      // doesn't work: go up
+        }
+        return lo;
+    }
+
+    public static void main(String[] args) {
+        int[] piles = {3, 6, 7, 11};
+        System.out.println("min v = "
+            + minV(piles, 8));
+    }
+}
+```
+
+```output
+[1, 11] v=6: 6 h
+[1, 6] v=3: 10 h
+[4, 6] v=5: 8 h
+[4, 5] v=4: 8 h
+min v = 4
+```
+
+```notes
+6 = "Ceiling without double. It's long because 1e5 piles of 1e9 with v = 1 overflow int."
+18 = "mid works and may be the answer: don't discard it."
+```
+
+## armadilha.java
+
+{{quiz:c3-trap-1}}
+
+# DP: state, transition, base and order
+
+- On a DP I've never seen: naive recursion out loud, point at the repeated subproblems, store them (memo) and, if it helps, turn it into a bottom-up table.
+- Four questions build the table: what dp[i] means in one sentence, where it comes from, what the base is and in what order to fill. Cost = states × transition.
+- Greedy doesn't work for change: coins 1, 3, 4 and amount 6, greedy gives 4 + 1 + 1, the DP finds 3 + 3, because it tries each coin as the last one.
+- "Impossible" is amount + 1, not Integer.MAX_VALUE: adding 1 to it wraps around to negative.
+- If each value depends only on the previous two, two variables are enough: O(1) memory.
+
+## ideia.md
+
+```md
+# The four DP questions
+Build the table by answering four questions. Example, minimum change (Coin Change):
+- **State:** `dp[v]` = fewest coins to make `v`.
+- **Transition:** `dp[v] = 1 + min(dp[v - coin])`, with each coin as the last one.
+- **Base:** `dp[0] = 0`.
+- **Order:** from 0 up to the amount, so what you need is already done.
+LCS (Longest Common Subsequence) in one line: state = prefixes `i` and `j`. Equal letters: diagonal + 1. Otherwise: the larger of up and left.
+```
+
+```notes
+2 = "Memo and table have the same complexity. The table avoids a deep recursion stack."
+```
+
+```panel
+kind = "flow"
+title = "From the natural way to the lean one"
+steps = [
+  "Recursion",
+  "Repeated subproblems",
+  "Memo",
+  "Table",
+  "Only the previous row",
+]
+```
+
+## Change.java
+
+```java
+import java.util.*;
+
+public class Change {
+    static String greedy(int[] coins, int amount) {
+        List<Integer> used = new ArrayList<>();
+        for (int i = coins.length - 1; i >= 0; i--)
+            while (coins[i] <= amount) {
+                amount -= coins[i];
+                used.add(coins[i]);
+            }
+        return used.size() + " " + join(used);
+    }
+
+    static String join(List<Integer> l) {
+        var s = new StringJoiner(" + ", "(", ")");
+        for (int c : l) s.add("" + c);
+        return s.toString();
+    }
+
+    public static void main(String[] args) {
+        int[] coins = {1, 3, 4};
+        int amount = 6;
+        int inf = amount + 1;
+        int[] dp = new int[amount + 1];
+        Arrays.fill(dp, inf);
+        dp[0] = 0;
+        for (int v = 1; v <= amount; v++)
+            for (int c : coins)
+                if (c <= v && dp[v - c] + 1 < dp[v])
+                    dp[v] = dp[v - c] + 1;
+
+        System.out.println("greedy: "
+            + greedy(coins, amount));
+        System.out.println("dp: " + Arrays.toString(dp)
+            .replaceAll("[\\[\\],]", ""));
+        List<Integer> used = new ArrayList<>();
+        for (int v = amount; v > 0; ) {
+            for (int c : coins)
+                if (c <= v && dp[v - c] + 1 == dp[v]) {
+                    used.add(c);
+                    v -= c;
+                    break;
+                }
+        }
+        System.out.println("optimal: " + dp[amount]
+            + " " + join(used));
+    }
+}
+```
+
+```output
+greedy: 3 (4 + 1 + 1)
+dp: 0 1 2 1 1 2 2
+optimal: 2 (3 + 3)
+```
+
+```notes
+23 = "amount + 1 is never a real answer and adding 1 doesn't wrap around, unlike MAX_VALUE."
+30 = "Each coin is tested as the last one: that's what greedy doesn't do."
+```
+
+```panel
+kind = "text"
+title = "And greedy?"
+lines = [
+  "Greedy is right in canonical systems, like real-world coins. On an arbitrary set, test a small counterexample before trusting it.",
+]
+```
+
+## armadilha.java
+
+{{quiz:c4-trap-1}}
+
+# Going deeper: what the interviewer digs into
+
+- Quickselect finds the k-th in O(n) on average, but it changes the array, serves a single query and has an O(n²) worst case. The heap leaves the input alone and fits a stream.
+- Top k frequent without a heap: bucket sort by count, which never exceeds n: O(n).
+- Exact top k on an endless stream keeps one count per key and grows without limit: a time window with expiry, or an approximate structure.
+- Houses in a circle become two linear cases (without the first, without the last). Knowing WHICH houses went in needs the whole table, O(n).
+
+## alem-do-heap.md
+
+```md
+# Beyond the heap
+- **Quickselect** is quicksort that descends on one side only: pick a pivot, partition and continue where the k-th is.
+- Cost n + n/2 + n/4... ≈ 2n: O(n) on average. An always-bad pivot gives O(n²); a random pivot keeps the worst case away.
+- **Bucket sort by frequency:** the count never exceeds n. Each element goes in the bucket of its count; sweep from largest to smallest.
+- **Endless stream:** exact top k keeps one count per distinct key, and the long tail only grows. Fixed memory calls for a time window with counts that expire, or a **sketch**: a small matrix of counters with hashes, an approximate estimate.
+- **Why a min-heap:** in the bounded heap, the top is the one that leaves. The max-heap only works without a limit: `new PriorityQueue<>(collection)` does heapify in O(m), and k `poll()` add up to O(m + k log m).
+```
+
+```panel
+kind = "table"
+title = "Alternatives"
+header = ["Problem", "From the page", "Alternative", "When"]
+rows = [
+  ["k-th", "heap of size k", "quickselect, O(n) on average", "whole array in memory, one query"],
+  ["top k frequent", "count + heap", "bucket sort, O(n)", "frequency bounded by n"],
+  ["DP", "table", "recursion + memo", "not every state is reached"],
+]
+```
+
+## incidente-trending.log
+
+{{quiz:c5-incident-1}}
+
+## Circle.java
+
+```java
+import java.util.*;
+
+public class Circle {
+    static int rob(int[] houses) {
+        int without = 0, with = 0;
+        for (int c : houses) {
+            int next = Math.max(with, without + c);
+            without = with;
+            with = next;
+        }
+        return with;
+    }
+
+    static int robCircle(int[] c) {
+        if (c.length == 1) return c[0];
+        return Math.max(
+            rob(Arrays.copyOfRange(c, 0, c.length - 1)),
+            rob(Arrays.copyOfRange(c, 1, c.length)));
+    }
+
+    public static void main(String[] args) {
+        int[] a = {2, 3, 2};     // A
+        int[] b = {1, 2, 3, 1};  // B
+        System.out.println("linear: " + rob(a));
+        System.out.println("A: " + robCircle(a));
+        System.out.println("B: " + robCircle(b));
+    }
+}
+```
+
+```output
+linear: 4
+A: 3
+B: 4
+```
+
+```notes
+8 = "The swap erases the past: the variables hold the total, not the choices. To say which houses went in, keep the whole dp[] and walk backwards: O(n) memory."
+16 = "At most one of the ends goes in: reduce it to the problem you already know."
+```
