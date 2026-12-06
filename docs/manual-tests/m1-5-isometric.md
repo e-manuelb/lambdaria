@@ -1,5 +1,11 @@
 # M1.5 manual test: the isometric world
 
+> **History for the drawing.** M1.6 replaced the isometric view with the
+> top-down one (ADR 024), so the drawing items of this list (diamond tiles,
+> isometric references, RF5) are history. Its behavior items (depth order,
+> click mapping, doors, characters, performance) still apply: they are
+> rerun in [`m1-6-top-down.md`](m1-6-top-down.md).
+
 **Purpose.** The checks of M1.5 (the isometric plaza, the study room, the new
 characters) that automated tests can't do. They are the plan's Review Focus
 1–6 (`docs/superpowers/plans/m1-5-isometric-world.md`). QA runs them at every
