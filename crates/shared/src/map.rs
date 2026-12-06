@@ -552,7 +552,7 @@ fn xy(p: TilePos) -> String {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MapSet {
     // Book ch. 8 (HashMap): maps are looked up by id, the name a door link
-    // uses (`to=study_room:1,6`).
+    // uses (`to=study_room:2,6`).
     maps: HashMap<String, Map>,
 }
 

@@ -73,9 +73,25 @@ objects must block tiles in the same pathfinding grid both sides use.
 - Code: `crates/shared/src/map.rs`, `crates/shared/src/map/object.rs`,
   `crates/shared/maps/plaza.map`, `crates/shared/maps/study_room.map`.
 
+## Top-down reading
+
+ADR 024 replaces the isometric view with a top-down one. The format does
+not change; two fields are read differently (M1.6 Task 3):
+
+- `h=` is how far the drawing rises above the footprint, in pixels, at
+  32 px per tile: the part of the picture drawn above the footprint's top
+  edge. `h=0` means nothing is drawn above the footprint.
+- `facing=` keeps its four names and reads top-down: `se` → right (+x),
+  `sw` → down (+y), `ne` → up (−y), `nw` → left (−x). Seats face `sw`
+  (front) or `ne` (back) only, since spec 11 draws seated characters from
+  the front and the back.
+- A `door_interior` with no `wall=` on a room's last row is a door on the
+  bottom wall (the study room's, since M1.6). `wall=n` pieces hang on the
+  top wall face; `wall=w` stays valid but no map uses it.
+
 ## Links
 
-- Spec sections 6.2, 6.3, 6.4, 11 and 12.1; ADR 009, 010, 011 and 018.
+- Spec sections 6.2, 6.3, 6.4, 11 and 12.1; ADR 009, 010, 011, 018 and 024.
 - M1.5 plan, Tasks 1, 2 and 4 (`docs/superpowers/plans/m1-5-isometric-world.md`).
 - Approved references: `docs/superpowers/specs/assets/plaza-objects.html`
   (object sheet, Task 1) and `docs/superpowers/specs/assets/map-layout.html`

@@ -410,6 +410,10 @@ fn plaza_and_interior_load() {
             at: outside.front
         })
     );
+    // Top-down (M1.6): the room's door is on the bottom wall, at (2, 7),
+    // and players arrive on (2, 6); the plaza side is unchanged.
+    assert_eq!((outside.at, outside.front), (pos(10, 12), pos(10, 13)));
+    assert_eq!((inside.at, inside.front), (pos(2, 7), pos(2, 6)));
 
     // Every walkable tile is reachable: from spawn on the plaza, from the
     // entry tile in the room.
@@ -504,18 +508,19 @@ fn spawn_of_a_map_without_spawn_does_not_panic() {
 fn seats_and_doors_are_found_by_tile() {
     let room = maps().get(STUDY_ROOM).expect("the study room");
     assert_eq!(
-        room.seat_at(pos(3, 1)),
+        room.seat_at(pos(3, 2)),
         Some(Seat {
-            at: pos(3, 1),
-            facing: Facing::Nw
+            at: pos(3, 2),
+            facing: Facing::Ne
         })
     );
-    // The sofa has two seats.
-    assert_eq!(room.seat_at(pos(0, 4)).map(|s| s.facing), Some(Facing::Se));
-    assert_eq!(room.seat_at(pos(1, 6)), None);
+    // The sofa has two seats, side by side along x.
+    assert_eq!(room.seat_at(pos(1, 3)).map(|s| s.facing), Some(Facing::Sw));
+    assert_eq!(room.seat_at(pos(2, 6)), None);
 
-    let door = room.door_at(pos(0, 6)).expect("the interior door");
-    assert_eq!(door.front, pos(1, 6));
-    assert!(room.door_at(pos(1, 6)).is_none());
+    // The door is on the bottom wall; players arrive on the tile above it.
+    let door = room.door_at(pos(2, 7)).expect("the interior door");
+    assert_eq!(door.front, pos(2, 6));
+    assert!(room.door_at(pos(2, 6)).is_none());
     assert!(plaza().door_at(pos(10, 12)).is_some());
 }
