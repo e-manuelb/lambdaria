@@ -1,0 +1,510 @@
++++
+title = "Payments system"
+npc = "Structural Engineer Graciete Viga"
+hello = [
+  "Hard hat on. This building is the money one.",
+  "The load here is small. What brings it down is a badly supported beam at the PSP.",
+]
+after = "Worked out the PSP quota? Then you can go up to the slab."
+
+[techniques.psp-outside-transaction]
+name = "PSP outside the transaction"
+desc = "Lock the key in a short transaction, call the PSP with no transaction open and write the result in another: with a slow PSP, the pool doesn't run dry."
+
+[techniques.psp-quota-for-auth]
+name = "PSP quota only for authorization"
+desc = "At peak, the PSP quota is kept for authorization, which has a customer on the screen; payouts, reversals and lookups leave the request and run at the average pace."
+
+[techniques.webhook-inbox]
+name = "Webhook: write and reply"
+desc = "The endpoint verifies, writes the event to the inbox and replies 2xx right away; workers process at their own pace."
++++
+
+# Correctness before throughput
+
+- Ten million a day is ~580 payments/s at peak: the challenge is never charging twice, not throughput.
+- The ceiling comes from outside: the PSP quota is per account and doesn't grow with more machines.
+- Only authorization stays synchronous; payouts, reversals and status lookups go through a queue.
+
+## ideia.md
+
+```md
+# Payments: the problem is correctness
+- 10 million a day is ~116/s. At a 5x peak, ~580/s. Postgres can take it.
+- A payment in 3 s is acceptable. A duplicate charge or a lost record is not.
+- The ceiling comes from outside: the **PSP** (Payment Service Provider) quota is per account.
+- The PSP stores the card and gives you a token. That takes you out of most of **PCI DSS** (Payment Card Industry Data Security Standard).
+- The **API** (Application Programming Interface) saturates first: 200 threads ÷ 0.5 s = 400/s per instance.
+```
+
+```notes
+2 = "That is 30 million ledger entries a day, kept for years by tax requirement."
+6 = "It's Little's law from the Plant: threads ÷ wait time."
+```
+
+```panel
+kind = "table"
+title = "Must have x can give up"
+header = ["Must have", "Can give up"]
+rows = [
+  ["Never charge twice", "Seconds of latency"],
+  ["Never lose a record", "Instant reply on payouts and reversals"],
+  ["Full audit trail", "Throughput: it's small"],
+]
+```
+
+## PspCapacity.java
+
+```java
+public class PspCapacity {
+    // assumptions from the page (illustrative)
+    static final double THREADS = 200;
+    static final double WAIT = 0.5; // s at the PSP
+    static final double QUOTA = 1_000; // req/s
+    static final double OTHERS = 0.5; // per pay.
+    static final double PEAK = 5;
+
+    static void p(String name, double v) {
+        System.out.printf("%-28s %4.0f pay/s%n", name, v);
+    }
+
+    public static void main(String[] args) {
+        double average = 10_000_000 / 86_400.0;
+        double peak = average * PEAK;
+        p("average", average);
+        p("peak", peak);
+        // Little's law: threads / wait
+        p("API, per instance", THREADS / WAIT);
+        // computed: quota / PSP calls
+        // per payment at peak
+        double sync = QUOTA / (1 + OTHERS);
+        double queue = QUOTA / (1 + OTHERS / PEAK);
+        p("PSP ceiling, all synchronous", sync);
+        p("PSP ceiling, rest on queue", queue);
+        // 8 writes per payment, 10 thousand/s
+        p("database", 10_000 / 8.0);
+        System.out.printf("headroom over peak: "
+            + "sync %d%%, with queue %d%%%n",
+            Math.round((sync / peak - 1) * 100),
+            Math.round((queue / peak - 1) * 100));
+    }
+}
+```
+
+```output
+average                       116 pay/s
+peak                          579 pay/s
+API, per instance             400 pay/s
+PSP ceiling, all synchronous  667 pay/s
+PSP ceiling, rest on queue    909 pay/s
+database                     1250 pay/s
+headroom over peak: sync 15%, with queue 57%
+```
+
+```notes
+22 = "At peak, each payment spends 1 authorization + 0.5 other calls: 1,000 ÷ 1.5."
+23 = "With a queue, the other calls move at the average pace: ~0.1 per payment at peak, 1,000 ÷ 1.1."
+```
+
+```panel
+kind = "bars"
+title = "What limits, in payments/s"
+caption = "All synchronous leaves only 15% headroom over peak. With a queue, 57%."
+unit = "pay/s"
+items = [
+  { label = "average", value = 116.0, color = "ok", text = "116" },
+  { label = "peak", value = 579.0, color = "acento", text = "579" },
+  { label = "sync ceiling", value = 667.0, color = "erro", text = "667" },
+  { label = "queue ceiling", value = 909.0, color = "tipo", text = "909" },
+]
+```
+
+## incidente-blackfriday.log
+
+{{quiz:c1-incident-1}}
+
+# The key crosses the boundary
+
+- One key per payment intent, locked by the INSERT on the primary key (merchant_id, key), never by a SELECT first.
+- A completed repeat returns the stored response, one in progress gets 409, a different body gets 422.
+- The service sends the PSP another key, a stable one: the internal payment id.
+
+## ideia.md
+
+```md
+# The key crosses the boundary
+- Repeats come from three places: the client after a timeout, the double click and **the service itself** calling the PSP.
+- One key per payment **intent**, not per tap. It's scoped per merchant: primary key `(merchant_id, key)`.
+- The lock is the `INSERT` under the primary key. Never a `SELECT` first.
+- The PSP gets another key: the `paymentId`, created in the same transaction that locks the client's key.
+```
+
+```notes
+5 = "The client's key expires in ~24 h and may come back. The payment id is yours and never changes."
+```
+
+```panel
+kind = "table"
+title = "The outcomes of a repeat"
+header = ["Arrived", "Response"]
+rows = [
+  ["same key and body, completed", "`201` with the stored response"],
+  ["same key, still in progress", "`409 Conflict`"],
+  ["same key, different body", "`422`"],
+  ["card declined", "`402`, stored with the key"],
+  ["timeout at the PSP", "`202 PENDING`"],
+]
+```
+
+## incidente-retry.log
+
+{{quiz:c2-incident-1}}
+
+## KeyAtPsp.java
+
+```java
+import java.util.*;
+
+public class KeyAtPsp {
+    static final Map<String, String> psp =
+        new HashMap<>();
+    static int charges;
+
+    // PSP that honors the key: repeated, returns the charge
+    static String charge(String key) {
+        if (key == null) return "ch_" + ++charges;
+        return psp.computeIfAbsent(key,
+            k -> "ch_" + ++charges);
+    }
+
+    static void scenario(String name, String key) {
+        charges = 0;
+        psp.clear();
+        charge(key);                // timeout
+        String retry = charge(key); // service retries
+        System.out.println(name + ": charges "
+            + charges + ", retry " + retry);
+    }
+
+    record Key(String body, boolean ready) {}
+    static final Map<String, Key> keys =
+        new HashMap<>();
+
+    static String receive(String k, String body) {
+        var before = keys.putIfAbsent(k,
+            new Key(body, false));
+        if (before == null) return "charge";
+        if (!before.body().equals(body)) return "422";
+        return before.ready() ? "201 stored" : "409";
+    }
+
+    public static void main(String[] a) {
+        scenario("no key", null);
+        scenario("with paymentId", "pay_81");
+        System.out.println(receive("k1", "100"));
+        System.out.println(receive("k1", "100"));
+        keys.put("k1", new Key("100", true));
+        System.out.println(receive("k1", "100"));
+        System.out.println(receive("k1", "999"));
+    }
+}
+```
+
+```output
+no key: charges 2, retry ch_2
+with paymentId: charges 1, retry ch_1
+charge
+409
+201 stored
+422
+```
+
+```notes
+29 = "In the database, it's `INSERT ... ON CONFLICT DO NOTHING`: zero rows inserted means it lost the race."
+32 = "The different body is checked before the state: the same key with another request is a client error."
+```
+
+## armadilha.java
+
+{{quiz:c2-trap-1}}
+
+# Three steps, and the timeout that says nothing
+
+- A short transaction locks the key, the PSP is called with no transaction, another short transaction writes payment, ledger, outbox and response.
+- A decline is a result (402 stored); a failure before sending releases the key; anything else is unknown: PENDING and 202.
+- A timeout never becomes FAILED by assumption, or the customer pays again.
+
+## ideia.md
+
+```md
+# Three steps, and the PSP in the middle
+1. Short transaction: lock the key and create the payment `CREATED`.
+2. Call the PSP, with no transaction open.
+3. Short transaction: write payment, ledger, outbox and response together.
+The PSP's **HTTP** (Hypertext Transfer Protocol) client decides the outcome by the exception.
+Inside the transaction, a slow PSP holds pool connections. And the rollback doesn't undo the charge.
+```
+
+```notes
+2 = "The payment is born before the call: if the service dies, recovery finds the paymentId and knows which key to repeat."
+```
+
+```panel
+kind = "flow"
+title = "Who holds the database connection"
+steps = [
+  "short tx",
+  "PSP, no tx",
+  "short tx",
+]
+```
+
+## armadilha.java
+
+{{quiz:c3-trap-1}}
+
+## Outcome.java
+
+```java
+public class Outcome {
+    sealed interface PspResult {}
+    record Approved() implements PspResult {}
+    record Declined() implements PspResult {}
+    record NotSent() implements PspResult {}
+    record Unknown() implements PspResult {}
+
+    // payment status, HTTP, key state
+    static String handle(PspResult r) {
+        return switch (r) {
+            case Approved a ->
+                "CAPTURED 201 COMPLETED";
+            case Declined x ->
+                "FAILED 402 COMPLETED";
+            case NotSent n ->
+                "CANCELED error, key deleted";
+            case Unknown d ->
+                "PENDING 202 IN_PROGRESS";
+        };
+    }
+
+    public static void main(String[] args) {
+        var all = new PspResult[] {
+            new Approved(), new Declined(),
+            new NotSent(), new Unknown()};
+        for (var r : all)
+            System.out.printf("%-12s %s%n",
+                r.getClass().getSimpleName(), handle(r));
+    }
+}
+```
+
+```output
+Approved     CAPTURED 201 COMPLETED
+Declined     FAILED 402 COMPLETED
+NotSent      CANCELED error, key deleted
+Unknown      PENDING 202 IN_PROGRESS
+```
+
+```notes
+15 = "Nothing left: releasing the key lets the customer try again."
+17 = "The PSP decides: retry with the same key, webhook or reconciliation."
+```
+
+```panel
+kind = "table"
+title = "The exception tells the outcome"
+caption = "It's the Harbor's table of exceptions by layer, now with money at stake."
+header = ["HTTP client exception", "Outcome"]
+rows = [
+  ["`ConnectException`", "not sent: release the key"],
+  ["`HttpTimeoutException` (read)", "unknown: PENDING"],
+  ["PSP 402 response", "declined: FAILED"],
+]
+```
+
+## incidente-pool.log
+
+{{quiz:c3-incident-1}}
+
+# The truth arrives later
+
+- If the service dies after the PSP charges and before the commit, a job resumes the stuck key by repeating the same call with the same key.
+- Daily reconciliation is the last net: "charged at the PSP, missing from the ledger".
+- The webhook is the final truth: the endpoint writes to the inbox and replies 2xx; every transition is conditional.
+
+## ideia.md
+
+```md
+# The PSP doesn't take part in your transaction
+- **2PC** (two-phase commit) with the PSP is a weak sign: it doesn't join your transaction.
+- Net 1: a job that resumes stuck keys and repeats the **same** call with the **same** key.
+- Net 2: daily reconciliation. The webhook confirms the rest through the inbox.
+- Every transition is conditional: `UPDATE ... SET status = :new WHERE id = :id AND status = :expected`.
+```
+
+```notes
+3 = "If the order should not go on, refund: void only exists before capture."
+```
+
+```panel
+kind = "flow"
+title = "How the truth arrives"
+steps = [
+  "PENDING / IN_PROGRESS",
+  "recovery job",
+  "webhook through the inbox",
+  "reconciliation the next day",
+]
+```
+
+## incidente-conciliacao.log
+
+{{quiz:c4-incident-1}}
+
+## Recovery.java
+
+```java
+import java.util.*;
+import java.util.concurrent.atomic.*;
+
+public class Recovery {
+    static final Map<String, String> psp =
+        new HashMap<>();
+    static int charges = 3; // ch_1 to ch_3 exist
+    static final AtomicReference<String> status =
+        new AtomicReference<>("PENDING");
+
+    static String charge(String key) {
+        return psp.computeIfAbsent(key,
+            k -> "ch_" + ++charges);
+    }
+
+    // UPDATE payment SET status = :new
+    //   WHERE id = :id AND status = :expected
+    static int transition(String expected, String next) {
+        return status.compareAndSet(expected, next)
+            ? 1 : 0;
+    }
+
+    public static void main(String[] a) {
+        psp.put("pay_3", "ch_3"); // charged and crashed
+        // job: same call, same key
+        String ch = charge("pay_3");
+        transition("PENDING", "CAPTURED");
+        System.out.println("recovered: pay_3 -> " + ch
+            + " (no new charge)");
+        // late webhook: AUTHORIZED
+        int rows = transition("PENDING", "AUTHORIZED");
+        System.out.println("webhook AUTHORIZED: " + rows
+            + " rows, status stays " + status.get());
+    }
+}
+```
+
+```output
+recovered: pay_3 -> ch_3 (no new charge)
+webhook AUTHORIZED: 0 rows, status stays CAPTURED
+```
+
+```notes
+26 = "Returns ch_3, not ch_4: the PSP recognizes the key and hands back the charge already made."
+31 = "Zero rows: the status is no longer PENDING. The late event is ignored and doesn't undo the CAPTURED."
+```
+
+# The ledger doesn't lock by itself
+
+- Summing the entries and inserting the debit if it fits is write skew; not even REPEATABLE READ in PostgreSQL prevents it.
+- The lock is a materialized balance per account, updated in the same transaction: conditional UPDATE, FOR UPDATE or SERIALIZABLE with retry.
+- The ledger is the truth and the audit trail; the locked row is what serializes the debits.
+
+## ideia.md
+
+```md
+# Ledger is history, materialized balance is the lock
+- The ledger keeps the history and the audit trail. It doesn't stop a concurrent debit.
+- The materialized balance, in the same transaction, serializes the debits.
+- A partial reversal follows the same mold: the sum of the refunds doesn't exceed the captured amount.
+```
+
+```notes
+2 = "Two purchases sum the balance, each in its own snapshot, and insert different rows: nothing conflicts, not even in REPEATABLE READ. That's write skew."
+4 = "Two simultaneous partial refunds read the same sum and both fit: the same bug, in another table."
+```
+
+```panel
+kind = "table"
+title = "Three locks"
+header = ["Lock", "When"]
+rows = [
+  ["`UPDATE ... WHERE balance >= :v`", "the default: zero rows = insufficient"],
+  ["`SELECT ... FOR UPDATE`", "the rule needs to read first"],
+  ["`SERIALIZABLE` + retry", "the database aborts one; error 40001"],
+]
+```
+
+## incidente-carteira.log
+
+{{quiz:c5-incident-1}}
+
+# Going deeper: what the interviewer digs into
+
+- One payment per order is a business rule: an intent created on the server and a partial unique index on order_id.
+- Real reconciliation matches item by item over a window of days, three ways: ledger, PSP report and bank statement.
+- A signed webhook: HMAC (Hash-based Message Authentication Code) over the raw bytes, constant-time comparison and a timestamp with tolerance.
+
+## incidente-dia1.log
+
+{{quiz:c6-incident-1}}
+
+## indice-parcial.sql
+
+```sql
+create unique index uq_payment_order_active
+  on payment (order_id)
+  where status in ('CREATED', 'REQUIRES_ACTION',
+                   'PENDING', 'AUTHORIZED',
+                   'CAPTURED', 'SETTLED', 'PAID');
+```
+
+```notes
+3 = "FAILED, CANCELED and EXPIRED are left out: trying again is allowed."
+```
+
+```panel
+kind = "list"
+title = "Idempotency doesn't cover this"
+items = [
+  "Two tabs make two keys: the key is per request.",
+  "The payment intent is born on the server, one per order.",
+  "Pix (Brazil's instant payment system) paid twice: the second one is reversed automatically.",
+]
+```
+
+## particionar.md
+
+```md
+# Ledger partitioned by account
+- Each merchant transaction stays atomic in one shard.
+- What crosses shards goes through a compensation account (**clearing**), settled asynchronously.
+- Reconciliation checks that the clearings sum to zero.
+```
+
+```panel
+kind = "flow"
+title = "Platform fee"
+steps = [
+  "entry in the merchant's shard, against the clearing",
+  "async process",
+  "platform shard",
+  "reconciliation: clearings sum to 0",
+]
+```
+
+```panel
+kind = "list"
+title = "Webhook signature"
+items = [
+  "The PSP sends an **HMAC** (Hash-based Message Authentication Code) of the timestamp plus the body, byte by byte.",
+  "Deserializing and reserializing the JSON changes spaces and field order: the calculation runs over the raw bytes received, before any parse.",
+]
+```

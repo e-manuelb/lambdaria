@@ -1,0 +1,331 @@
++++
+title = "URL shortener"
+npc = "Building Manager Wanderley Portaria"
+hello = [
+  "In this building nobody memorizes an address. They memorize the room number.",
+  "A bakery ticket never repeats. Want to see how I hand out the numbers?",
+]
+after = "Take your roll of a thousand tickets. You don't have to call me for every visitor."
+
+[techniques.base62-ranges]
+name = "Base62 counter in ranges"
+desc = "A unique id becomes base62 text, and each instance reserves 1,000 ids per trip to the sequence: it never collides and doesn't hit the network for every link."
+
+[techniques.redirect-302]
+name = "302, not 301"
+desc = "With 302, by default, every visit goes through the server: you can count clicks, expire and change the target. A browser may keep a 301."
+
+[techniques.queued-clicks]
+name = "Queue the click, don't wait"
+desc = "The click's send to Kafka uses a max.block.ms of a few ms (the default is 60 s) and drops the click on failure; writing to the database before the 302 multiplies writes by 100."
++++
+
+# The short code: a counter, not a hash
+
+- I don't derive the code from the URL: a unique id becomes base62, and seven characters give 3.5 trillion codes.
+- A truncated hash collides much sooner than it looks: collisions ≈ n² ÷ 2N.
+- Each instance reserves a range of 1,000 ids, and a counter code is predictable.
+
+## ideia.md
+
+```md
+# Counter, not hash
+Reads are 100:1. The challenge is generating codes that never collide.
+- A truncated **hash** of the **URL** (Uniform Resource Locator), like **MD5** (Message-Digest Algorithm 5): no coordination, but it collides early.
+- **Counter + base62**: a unique id becomes text in 0-9, a-z, A-Z. It never collides.
+- Each instance reserves a **range** of 1,000 ids: one trip to the database per range.
+Careful: a counter code is guessable.
+```
+
+```notes
+3 = "Birthday paradox: what grows is the pairs. Expected collisions ≈ n² ÷ 2N, with n links and N possible codes."
+4 = "Base62 has no +, / or =, unlike base64."
+6 = "A short code is not a password: a private target needs a login, and an unpredictable code comes from a secure random generator with a uniqueness check."
+```
+
+```panel
+kind = "table"
+title = "How to generate the code"
+header = ["Strategy", "Collision", "Coordination", "Predictable?"]
+rows = [
+  ["truncated hash", "grows with n²", "none; every write queries the database", "no"],
+  ["counter + ranges", "never", "one trip per range", "yes"],
+  ["pre-generated keys", "solved beforehand", "a key service", "no"],
+  ["Snowflake (64 bits)", "never", "only the machine id", "partly; 11 characters"],
+]
+```
+
+## Base62.java
+
+```java
+public class Base62 {
+    static final String A = "0123456789"
+        + "abcdefghijklmnopqrstuvwxyz"
+        + "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+
+    static String encode(long n) {
+        var sb = new StringBuilder();
+        do {
+            sb.append(A.charAt((int) (n % 62)));
+            n /= 62;
+        } while (n > 0);
+        return sb.reverse().toString();
+    }
+
+    static long sequence = 1; // SEQUENCE in the database
+    static long reserve(int size) {
+        long start = sequence;  // 1 trip to the database
+        sequence += size;
+        return start;
+    }
+
+    public static void main(String[] args) {
+        for (long id : new long[]{61, 62, 1_000_000})
+            System.out.println(id + " -> "
+                + encode(id));
+        long a = reserve(1000);
+        long b = reserve(1000);
+        System.out.println("api-1: " + a + " to "
+            + (a + 999) + ", no network");
+        System.out.println("api-2: " + b + " to "
+            + (b + 999) + ", no network");
+        System.out.println("62^7 = "
+            + (long) Math.pow(62, 7));
+    }
+}
+```
+
+```output
+61 -> Z
+62 -> 10
+1000000 -> 4c92
+api-1: 1 to 1000, no network
+api-2: 1001 to 2000, no network
+62^7 = 3521614606208
+```
+
+```notes
+9 = "The remainder of the division is the least significant digit and comes out first: that's why the reverse."
+16 = "In JPA (Jakarta Persistence API) it's the @SequenceGenerator's allocationSize. A restart leaves gaps: on a link, it doesn't matter."
+```
+
+```panel
+kind = "list"
+title = "Why a range and not one id per link"
+items = [
+  "A `SEQUENCE` or an `INCR` handles tens of thousands of ids/s: throughput is not the reason.",
+  "The range takes one network trip and a single point of failure out of every creation.",
+]
+```
+
+## incidente-boletos.log
+
+{{quiz:c1-incident-1}}
+
+# Reads rule: 302, cache and the click off the path
+
+- Redirecting is the product: cache-aside, Redis first and the database on a miss.
+- I use 302, so every visit goes through the server: count, expire and change the target.
+- The click goes as an event to Kafka, with a max.block.ms of a few ms, and never becomes a write before the 302.
+
+## ideia.md
+
+```md
+# Two paths, one is the product
+- **Creating** is rare: id from the range, base62, write.
+- **Redirecting** is the product: Redis first and, on a miss, the database, with a **TTL** (Time To Live). That's cache-aside.
+- The 404 goes to the cache too, for a short time.
+- **302**: every visit comes back to the server. The browser keeps a 301.
+- The **click** goes out as an event, without waiting.
+```
+
+```notes
+2 = "The **API** (Application Programming Interface) takes an id from the reserved range."
+4 = "It's the Plant's negative cache. A bot guessing codes never reaches the database."
+6 = "Kafka's send() returns a future; .get() would wait for the broker. Before that, it waits for the topic metadata up to max.block.ms (default 60,000 ms)."
+```
+
+```panel
+kind = "flow"
+title = "GET /{code}"
+caption = "The click goes out to Kafka and an aggregator, without waiting."
+steps = [
+  "Client",
+  "API",
+  "Redis",
+  "Database",
+  "302",
+]
+```
+
+```panel
+kind = "table"
+title = "301 × 302"
+header = ["", "Does the browser keep it?", "What you lose"]
+rows = [
+  ["301", "yes, it may", "clicks, and changing or revoking the target"],
+  ["302", "no, by default", "nothing: every visit arrives"],
+]
+```
+
+## armadilha.java
+
+{{quiz:c2-trap-1}}
+
+## DatabaseLoad.java
+
+```java
+public class DatabaseLoad {
+    static final int READS = 100_000, CREATES = 1_000;
+
+    // database operations for READS redirects
+    static long database(double hitRate, boolean sync) {
+        long misses = Math.round(READS * (1 - hitRate));
+        long clicks = sync ? READS : 0;
+        return misses + clicks + CREATES;
+    }
+
+    public static void main(String[] args) {
+        System.out.println("no cache, sync click: "
+            + database(0, true));
+        System.out.println("cache 95%, sync click: "
+            + database(0.95, true));
+        System.out.println("cache 95%, click queued:  "
+            + database(0.95, false));
+    }
+}
+```
+
+```output
+no cache, sync click: 201000
+cache 95%, sync click: 106000
+cache 95%, click queued:  6000
+```
+
+```notes
+7 = "Every read becomes a write."
+17 = "Kafka absorbs it, and the main database only sees misses and creations."
+```
+
+## incidente-kafka.log
+
+{{quiz:c2-incident-1}}
+
+# When the cache goes down or a key heats up
+
+- With a 95% hit rate the database sees 5%. Without Redis, it sees 20 times more: I size for the degraded mode.
+- More nodes don't split a hot key: I copy the value with a local cache, replicas or a CDN.
+- Deactivating a link means clearing every layer, and the shard is by the code itself.
+
+## incidente-redis.log
+
+{{quiz:c3-incident-1}}
+
+## ideia.md
+
+```md
+# Hot key, invalidation, shard
+- **Hot key**: a viral link lands whole on one node. More nodes don't help. Copy the value: a local cache of seconds, replicas or a **CDN** (Content Delivery Network).
+- **Deactivating** means clearing every layer. Whatever escapes is bounded by the TTL.
+- **Shard by code**: every read is a lookup by code. The ring (Library) moves about 1/N of the keys when a shard joins; hash % N, from 3 to 4, moves 75%.
+```
+
+```notes
+4 = "During the migration, read from the new owner and, if it's missing, from the old one."
+```
+
+```panel
+kind = "table"
+title = "Deactivating: layer by layer"
+header = ["Layer", "How to clear", "Worst case"]
+rows = [
+  ["Redis", "`DEL`", "none"],
+  ["Caffeine", "invalidation event", "TTL of seconds"],
+  ["CDN", "purge", "short TTL"],
+  ["browser with 301", "impossible", "forever"],
+]
+```
+
+## HotKey.java
+
+```java
+public class HotKey {
+    static final int RPS = 200_000; // a viral link
+
+    // the key lives on one node only: the others stay free
+    static long busiestNode(int nodes) {
+        long[] load = new long[nodes];
+        int h = "aZ3k9Qx".hashCode();
+        load[Math.floorMod(h, nodes)] = RPS;
+        long max = 0;
+        for (long c : load) max = Math.max(max, c);
+        return max;
+    }
+
+    // each instance fetches from Redis once per TTL
+    static long redisSees(int instances, int ttlSec) {
+        return instances / ttlSec;
+    }
+
+    public static void main(String[] args) {
+        for (int nodes : new int[] {3, 12})
+            System.out.println(nodes + " nodes: busiest "
+                + busiestNode(nodes) + " req/s");
+        System.out.println("local cache 1 s, 50 pods:");
+        System.out.println("  Redis sees " + redisSees(50, 1)
+            + " req/s");
+    }
+}
+```
+
+```output
+3 nodes: busiest 200000 req/s
+12 nodes: busiest 200000 req/s
+local cache 1 s, 50 pods:
+  Redis sees 50 req/s
+```
+
+```notes
+23 = "The price: a deactivated link keeps redirecting until the TTL runs out."
+```
+
+## armadilha.java
+
+{{quiz:c3-trap-1}}
+
+# Going deeper: what the interviewer digs into
+
+- The alias is the same code on the same primary key: it goes in with a conditional write, and the conflict becomes a 409.
+- Counter and alias have separate key spaces by construction, and alias creation goes to an owner region.
+- Clicks count by event time, and the hot partition is solved by pre-aggregating or salting the key.
+
+## armadilha-alias.java
+
+{{quiz:c4-trap-1}}
+
+## incidente-alias.log
+
+{{quiz:c4-incident-1}}
+
+## fundo.md
+
+```md
+# Going deeper
+- Two active regions and "last write wins": the alias goes to one of the two, silently.
+- Clicks count by event time, with tolerance for lateness (`TimeWindows.ofSizeAndGrace`).
+- Viral link: a single partition. More partitions don't help: pre-aggregate per second or salt the key.
+- Scanning: the share of 404s by IP and by **ASN** (Autonomous System Number). The deep defense is the unpredictable code.
+```
+
+```notes
+3 = "Unique visitors use HyperLogLog, already seen in Algorithms."
+```
+
+```panel
+kind = "list"
+title = "Kafka down for 10 min"
+items = [
+  "The redirect doesn't even notice.",
+  "The period's window comes out marked as incomplete, not as a silent drop.",
+]
+```

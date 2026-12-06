@@ -1,0 +1,277 @@
++++
+title = "Rate limiter"
+npc = "Inspector Marlene Catraca"
+hello = [
+  "A turnstile inspector judges no one. Just counts, and counts fast.",
+  "Whoever goes over quota waits outside. The building stays standing.",
+]
+after = "Full bucket, a single scoreboard and, if the scoreboard vanishes, the turnstile opens."
+
+[techniques.token-bucket]
+name = "Token bucket"
+desc = "Token bucket: capacity C and refill r; accepts a burst up to C, guarantees the average r and stores only tokens and an instant."
+
+[techniques.shared-atomic-counter]
+name = "Single atomic scoreboard"
+desc = "The quota of all instances lives in one scoreboard, in Redis, not in memory per pod; it counts and decides in one step (INCR with TTL in the same MULTI or a Lua script)."
+
+[techniques.fail-open]
+name = "Fail-open in the limiter"
+desc = "Redis down or slow: short timeout and let it through, with a metric and an alert; fail-closed only on login and SMS sending."
++++
+
+# Window or bucket: how to count the quota
+
+- A fixed window resets at the turn of the minute, and up to double the limit gets through in a few seconds.
+- The token bucket stores tokens and the instant of the last count: it accepts a burst up to C and guarantees the average r, with no thread running on the side.
+- Token bucket in most APIs; the log is exact and expensive; the weighted counter is the cheap approximation.
+
+## ideia.md
+
+```md
+# Four ways to count
+The ride turnstile only counts, and counts fast. Like the gym's towel tokens: either they renew at midnight, or the jar fills up slowly.
+- **Fixed window**: a counter reset at the turn of the minute.
+- **Sliding window with a log**: stores every accepted request. Exact.
+- **Sliding window with a counter**: two counters and a weighted average. Approximate: Cloudflare measured 0.003% error.
+- **Token bucket**: capacity C, refills r per second. Accepts a burst up to C and guarantees the average r.
+```
+
+```notes
+3 = "The flaw is at the turn: 10 at 59 s and 10 more at 61 s make 20."
+6 = "In any given minute up to C + r×60 get through. \"Never N in any minute\" is the log's contract."
+```
+
+```panel
+kind = "table"
+title = "What each one stores"
+caption = "10 million keys with a bucket fit in 1 to 2 GB. The log, at 100 per minute, stores up to 100 entries per key: two orders of magnitude more."
+header = ["Algorithm", "Stores per key", "Where it errs"]
+rows = [
+  ["fixed window", "1 counter", "2× at the turn"],
+  ["log", "1 entry per accepted request", "nowhere"],
+  ["counter", "2 integers", "approximate"],
+  ["bucket", "2 values", "burst up to C"],
+]
+```
+
+## Limiters.java
+
+```java
+public class Limiters {
+    static final int LIMIT = 10; // per minute
+
+    // fixed window: the counter resets at the turn
+    static long window = -1; static int count;
+    static boolean fixed(long t) {
+        if (t / 60_000 != window) {
+            window = t / 60_000; count = 0;
+        }
+        if (count >= LIMIT) return false;
+        count++;
+        return true;
+    }
+
+    // bucket of 10 tokens, +1 token every 6 s
+    static double tokens = LIMIT; static long last;
+    static boolean bucket(long t) {
+        tokens = Math.min(LIMIT,
+            tokens + (t - last) / 6_000.0);
+        last = t;
+        if (tokens < 1) return false;
+        tokens--;
+        return true;
+    }
+
+    public static void main(String[] args) {
+        // 10 requests at t=59s and 10 at t=61s
+        int f = 0, b = 0;
+        for (int i = 0; i < 20; i++) {
+            long t = i < 10 ? 59_000 : 61_000;
+            if (fixed(t)) f++;
+            if (bucket(t)) b++;
+        }
+        System.out.println("minute turn: fixed="
+            + f + " bucket=" + b + " of 20");
+    }
+}
+```
+
+```output
+minute turn: fixed=20 bucket=10 of 20
+```
+
+```notes
+18 = "The ceiling is the capacity: without it, an hour of idleness becomes thousands of tokens."
+19 = "It refills by the time elapsed, computed on arrival: no scheduler fills the bucket."
+```
+
+# One scoreboard for all instances
+
+- With N pods counting in memory, the quota becomes N × limit. Resilience4j is per instance.
+- The per-client quota lives in Redis, and read, decide and write are one atomic step: a Lua script or INCR with EXPIRE in the same MULTI.
+- Loose INCR and EXPIRE leave the key with no TTL if the pod dies between the two.
+
+## ideia.md
+
+```md
+# One scoreboard
+Four gatehouses, limit of 1,000: each counts its own and 4,000 get in. They need a single scoreboard.
+- Splitting the quota by N doesn't work: the load balancer doesn't spread evenly, and N changes.
+- The race: **GET**, decide, **SET**. Two requests read the same number.
+- The atomic step: a **Lua script** (Redis doesn't interleave commands), or `INCR` and `EXPIRE` in the same `MULTI`.
+- Or create the key with a lifetime: `SET key 0 EX 60 NX`, and only then `INCR`.
+```
+
+```notes
+5 = "Use Redis's own `TIME`, not each gateway's clock."
+6 = "In Redis, a key with no TTL never expires. Loose INCR and EXPIRE are two round trips: the pod that dies between them leaves the key with no lifetime."
+```
+
+```panel
+kind = "flow"
+title = "The bucket inside Redis (Lua)"
+caption = "The same bucket from ch. 1, now in Redis, in a single round trip."
+steps = [
+  "HMGET",
+  "Refill",
+  "Decide",
+  "HSET + PEXPIRE",
+  "Reply",
+]
+```
+
+## CountingPods.java
+
+```java
+import io.github.resilience4j.ratelimiter.*;
+import java.time.Duration;
+
+public class CountingPods {
+    static RateLimiter create(String name) {
+        var cfg = RateLimiterConfig.custom()
+            .limitForPeriod(100)
+            .limitRefreshPeriod(Duration.ofMinutes(1))
+            .timeoutDuration(Duration.ZERO)
+            .build();
+        return RateLimiter.of(name, cfg);
+    }
+
+    public static void main(String[] args) {
+        // 12 pods, each with its own limiter
+        var pods = new RateLimiter[12];
+        for (int i = 0; i < 12; i++)
+            pods[i] = create("pod-" + i);
+        int perPod = 0;
+        for (int i = 0; i < 1_500; i++) {
+            var pod = pods[i % 12]; // round robin
+            if (pod.acquirePermission()) perPod++;
+        }
+        System.out.println("one per pod: "
+            + perPod + " accepted");
+
+        // a single scoreboard that every call consults
+        var single = create("scoreboard");
+        int scoreboard = 0;
+        for (int i = 0; i < 1_500; i++)
+            if (single.acquirePermission()) scoreboard++;
+        System.out.println("single scoreboard: "
+            + scoreboard + " accepted");
+    }
+}
+```
+
+```output
+one per pod: 1200 accepted
+single scoreboard: 100 accepted
+```
+
+```notes
+21 = "Each pod only knows its own calls: 12 independent counters."
+28 = "Here the shared thing is an object in the same JVM (Java Virtual Machine). Between pods, Redis plays that role."
+```
+
+## armadilha.java
+
+{{quiz:c2-trap-1}}
+
+# When the scoreboard fails, and who the client is
+
+- The limiter must not bring down the API: short timeout and fail-open, with a metric and an alert. Fail-closed only on login and SMS sending.
+- Over the quota is a 429 with Retry-After; 503 means "I'm full".
+- The bucket key is the authenticated client, and the IP is only coarse protection at the edge.
+
+## incidente-redis.log
+
+{{quiz:c3-incident-1}}
+
+## ideia.md
+
+```md
+# The edge in Spring
+The limit lives in the gateway or in a service filter. On the client side it's useless: the client is the one abusing.
+- Over the quota: **429** with `Retry-After`, plus `X-RateLimit-Limit`, `Remaining` and `Reset`.
+- The key is the **authenticated principal**. Without login, the real IP.
+- The client's plan defines C and r.
+```
+
+```notes
+3 = "X-RateLimit-* is a convention: the IETF (Internet Engineering Task Force) only has a draft."
+4 = "In X-Forwarded-For, `maxTrustedIndex(1)` trusts only our own hop. `trustAll` takes the first IP, which the client forges."
+```
+
+```panel
+kind = "table"
+title = "RequestRateLimiter (Spring Cloud Gateway)"
+caption = "The same C and r from ch. 1, with the Lua script from ch. 2 underneath."
+header = ["Parameter", "Means"]
+rows = [
+  ["`replenishRate`", "r: tokens per second"],
+  ["`burstCapacity`", "C: the size of the burst"],
+  ["`requestedTokens`", "tokens per request: an expensive search costs more"],
+  ["`key-resolver`", "whose bucket it is"],
+]
+```
+
+# Going deeper: what the interviewer digs into
+
+- Rate doesn't limit work in progress: rate × time = requests in flight. I add a per-client concurrency limit.
+- A per-client quota doesn't protect the fleet: load shedding by priority, with 503.
+- The limiter has bottlenecks: hot key and multiple regions. Exactness isn't worth the latency.
+
+## incidente-relatorio.log
+
+{{quiz:c4-incident-1}}
+
+## ideia.md
+
+```md
+# Slots in flight and a full fleet
+- Slots in Redis: `ZREMRANGEBYSCORE` clears the orphans, `ZCARD` counts, `ZADD` enters, `ZREM` leaves. In a Lua script.
+- **Load shedding** (Stripe): a slice reserved for critical traffic. Under saturation, drop tests first, then reads, then writes.
+- I count refusals by reason (quota, concurrency, shedding) and watch **goodput** and the critical path's latency against the **SLO** (Service Level Objective).
+```
+
+```notes
+2 = "A borrowed resource has a deadline, like the Metropolis's leases: a dead pod's slot expires on its own."
+```
+
+```panel
+kind = "list"
+title = "Layered key on login"
+items = [
+  "IPv6 by the /64 prefix, not by the whole address.",
+  "Failures per username, against credential stuffing.",
+  "A global limit on the endpoint.",
+]
+```
+
+```panel
+kind = "list"
+title = "The limiter's own bottlenecks"
+items = [
+  "**Hot key**: in Redis Cluster each key lives on a single shard. A huge client puts the whole load of its bucket on one node.",
+  "**Multiple regions**: a global counter makes every request cross regions, tens of ms more. A counter per region accepts going over the limit for moments.",
+  "**Refusing costs**: each refused request is still received, authenticated and looked up in Redis. Volume above capacity is stopped earlier, at the edge.",
+]
+```

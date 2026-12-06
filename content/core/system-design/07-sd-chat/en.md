@@ -1,0 +1,347 @@
++++
+title = "Real-time chat"
+npc = "Caretaker Adamastor Interfone"
+hello = [
+  "This building has ten million intercoms connected at the same time.",
+  "I'm the one who numbers the messages, from the caretaker's office. A resident's clock has no say here.",
+]
+after = "A numbered message doesn't get lost and doesn't cut the line."
+
+[techniques.server-sequence]
+name = "Conversation owner's sequence"
+desc = "A single writer per conversation numbers the messages; the phone's clock is only for display."
+
+[techniques.cursor-per-device]
+name = "Per-device cursor"
+desc = "Delivered and read mean \"up to seq X\" per device; one device's read goes to the others as an event."
+
+[techniques.gateway-presence-lease]
+name = "Presence via the gateway"
+desc = "The gateway marks online and offline from the connection and renews a lease of its own, instead of one heartbeat per user."
++++
+
+# The limit is the open connection
+
+- Chat is bound by connections, not messages: 46 thousand messages/s fit on a few nodes, while 10 million connections become ~100 stateful gateways.
+- WebSocket, because sending and receiving share the same connection.
+- Cheap presence: one lease per gateway, not one heartbeat per user.
+
+## ideia.md
+
+```md
+# Chat: the number that rules is connections
+- 50 million users a day, 40 messages each: ~23 thousand/s, 46 thousand at peak.
+- 20% online at once is 10 million connections. At 100 thousand per gateway, about 100 **stateful** servers.
+- Writing 46 thousand messages/s fits on a few nodes. Holding 10 million connections doesn't.
+- Hence **WebSocket**: an upgrade of **HTTP** (Hypertext Transfer Protocol), with sending and receiving on the same connection.
+- **SSE** (Server-Sent Events) only receives, and sending would go through a separate POST.
+```
+
+```notes
+2 = "A year of messages, at 200 bytes and 3 replicas, goes past 400 TB: partition the storage from the start."
+5 = "**RFC** (Request for Comments) 6455 defines this upgrade."
+```
+
+```panel
+kind = "table"
+title = "How the server speaks first"
+header = ["Technique", "For chat"]
+rows = [
+  ["Polling", "delay of up to N s and lots of empty requests"],
+  ["Long polling", "works, but reopens a request on every message"],
+  ["SSE", "good for receiving; sending goes through POST"],
+  ["WebSocket", "the default: everything on the same connection"],
+]
+```
+
+## Capacity.java
+
+```java
+public class Capacity {
+    public static void main(String[] args) {
+        long active = 50_000_000L;
+        long perUser = 40; // messages per day
+        long avg = active * perUser / 86_400;
+        long peak = avg * 2;
+        long online = active / 5; // 20% online
+        long gateways = online / 100_000;
+        System.out.println("msgs/s: avg " + avg
+            + ", peak " + peak);
+        System.out.println(online + " connections, "
+            + gateways + " gateways");
+        // heartbeat per user: online / interval
+        System.out.println("heartbeat 30 s: "
+            + online / 30 + " writes/s");
+        System.out.println("heartbeat 5 s: "
+            + online / 5 + " writes/s");
+        // lease: one write per gateway and interval
+        System.out.println("lease per gateway: "
+            + gateways / 30 + " writes/s");
+    }
+}
+```
+
+```output
+msgs/s: avg 23148, peak 46296
+10000000 connections, 100 gateways
+heartbeat 30 s: 333333 writes/s
+heartbeat 5 s: 2000000 writes/s
+lease per gateway: 3 writes/s
+```
+
+```notes
+18 = "The gateway already knows the connection is alive from the WebSocket ping/pong: it needs no write per user."
+19 = "If the gateway dies, the lease expires and all its users go offline at once."
+```
+
+```panel
+kind = "bars"
+title = "Presence writes per second"
+caption = "Presence is best effort: strong consistency isn't worth it."
+unit = "writes/s"
+items = [
+  { label = "heartbeat 5 s", value = 2000000.0, color = "erro", text = "2 million" },
+  { label = "heartbeat 30 s", value = 333333.0, color = "num", text = "333 thousand" },
+  { label = "lease per gateway", value = 3.0, color = "ok", text = "3" },
+]
+```
+
+# Which gateway the device is on
+
+- The gateway only holds connections; the chat service stores, numbers and publishes to the recipient's gateway, found in the session registry.
+- With no open connection, a push goes out. In Spring, several pods need an external broker or pub/sub per gateway.
+- Gateway down: clients reconnect with backoff and jitter, sync from the last seq, and registry entries expire by TTL (Time To Live).
+
+## ideia.md
+
+```md
+# The gateway only holds connections
+- The chat service stores, numbers and publishes to the gateway where the recipient is, found in a session registry (device → gateway) in Redis.
+- It's Slack's split: Gateway Servers with the connections, Channel Servers with the conversation state, in a Java system.
+- With no open connection, the message waits on the server and the recipient gets a push.
+- The message is stored once and delivered N times.
+- Gateway down: its connections die with it. Clients reconnect to others, with backoff and jitter, and ask for what they missed since the last number seen.
+```
+
+```notes
+3 = "The load balancer must be layer 7, with WebSocket upgrade and an idle timeout above the heartbeat (as on the Architecture island)."
+```
+
+```panel
+kind = "flow"
+title = "The message from A to B"
+steps = [
+  "Phone A",
+  "Gateway 1",
+  "Chat service",
+  "pub/sub",
+  "Gateway 7",
+  "push",
+]
+```
+
+## incidente-broker.log
+
+{{quiz:c2-incident-1}}
+
+# The order comes from the server
+
+- Order is per conversation: a single owner numbers 1, 2, 3 on write. The phone's clock only displays.
+- The id generated on the device makes a resend idempotent: it returns the same seq.
+- The receiver shows by seq, holds what arrives after a gap and, if it doesn't close, asks for everything after the last seq seen.
+
+## ideia.md
+
+```md
+# The order comes from the server
+- Each conversation has an owner that numbers the messages. Like numbered letters: 14 arrived without 13, wait and ask.
+- The id generated on the device makes sending idempotent: the resend returns the same seq.
+- At the recipient, the one that came early waits in a buffer, and a gap that doesn't close becomes "after seq X".
+- On an owner change, the new one reads the last stored seq, and an epoch bars the old owner.
+```
+
+```notes
+2 = "The database doesn't number: Cassandra has no monotonic sequence. Simple alternative: INCR in Redis per conversation, accepting gaps."
+5 = "It's the fencing from the Architecture island: a write with an old epoch is refused."
+```
+
+## armadilha.java
+
+{{quiz:c3-trap-1}}
+
+## MessageOrder.java
+
+```java
+import java.util.*;
+
+public class MessageOrder {
+    record Msg(long seq, String id, String text) {}
+
+    static class Conversation {
+        final List<Msg> log = new ArrayList<>();
+        final Map<String, Msg> byId = new HashMap<>();
+
+        Msg receive(String id, String text) {
+            return byId.computeIfAbsent(id, k -> {
+                var m = new Msg(log.size() + 1, id, text);
+                log.add(m);
+                return m;
+            });
+        }
+
+        List<Msg> since(long seq) {
+            return log.stream()
+                .filter(m -> m.seq() > seq).toList();
+        }
+    }
+
+    static class Screen {
+        final List<String> shown = new ArrayList<>();
+        final TreeMap<Long, Msg> waiting = new TreeMap<>();
+        long last = 0;
+
+        void arrived(Msg m) {
+            if (m.seq() <= last) return;
+            waiting.put(m.seq(), m);
+            while (waiting.containsKey(last + 1)) {
+                var p = waiting.remove(last + 1);
+                shown.add(p.seq() + ":" + p.text());
+                last = p.seq();
+            }
+        }
+    }
+
+    public static void main(String[] args) {
+        var c = new Conversation();
+        var b = new Screen();
+        var m1 = c.receive("a-1", "hi");
+        var re = c.receive("a-1", "hi"); // resend
+        System.out.println("resend: seq " + re.seq()
+            + ", log " + c.log.size());
+        b.arrived(m1);
+        var m2 = c.receive("a-2", "how are you?");
+        var m3 = c.receive("a-3", "lunch?");
+        b.arrived(m3); // early
+        System.out.println("gap: " + b.shown
+            + " waiting " + b.waiting.keySet());
+        b.arrived(m2);
+        b.arrived(m3); // duplicate
+        System.out.println(b.shown);
+        c.receive("a-4", "12:30"); // B was offline
+        for (var m : c.since(b.last)) b.arrived(m);
+        System.out.println("sync: " + b.shown);
+    }
+}
+```
+
+```output
+resend: seq 1, log 1
+gap: [1:hi] waiting [3]
+[1:hi, 2:how are you?, 3:lunch?]
+sync: [1:hi, 2:how are you?, 3:lunch?, 4:12:30]
+```
+
+```notes
+11 = "Same client id, same seq: the resend creates no message."
+18 = "It's the same request as someone coming out of a tunnel: everything after the last seq seen."
+32 = "It shows only what closes the gap; the rest keeps waiting."
+```
+
+# History and seen per device
+
+- History is wide-column: partition by conversation and time bucket, ordered by seq. "After seq X" becomes a range read on a single partition.
+- Seen status is "up to seq X" cursors per device: ✓✓ once a device has confirmed.
+- The read cursor goes as an event to the other devices, and the laptop clears its unread counter.
+
+## ideia.md
+
+```md
+# History per conversation, seen per device
+- **Wide-column** database: partition by conversation and time bucket, descending seq.
+- The bucket keeps a very active conversation from becoming an unbounded partition.
+- Seen status is "up to seq X" cursors, not one per message. ✓ stored, ✓✓ a device confirmed, read once any device has read.
+- Dedupe by client id lives in a table with a 1-day TTL, queried only by the owner: **CQL** (Cassandra Query Language) has no UNIQUE.
+```
+
+```notes
+2 = "Discord ran this model on Cassandra with 177 nodes and moved to ScyllaDB."
+```
+
+```panel
+kind = "table"
+title = "What each part of the key does"
+header = ["Part", "What for"]
+rows = [
+  ["`conversation_id`", "the whole conversation together"],
+  ["`bucket`", "cuts huge partitions"],
+  ["`seq DESC`", "the most recent first"],
+]
+```
+
+## Cursors.java
+
+```java
+import java.util.*;
+
+public class Cursors {
+    public static void main(String[] args) {
+        // B's cursors, per device
+        var delivered = new TreeMap<String, Long>(
+            Map.of("phone", 2L, "laptop", 0L));
+        System.out.println("delivered: " + delivered);
+        System.out.println("A sees ✓✓ up to seq "
+            + Collections.max(delivered.values()));
+        var read = new TreeMap<>(delivered);
+        // phone read it: the cursor goes to the laptop
+        read.put("laptop", read.get("phone"));
+        System.out.println("read: " + read);
+    }
+}
+```
+
+```output
+delivered: {laptop=0, phone=2}
+A sees ✓✓ up to seq 2
+read: {laptop=2, phone=2}
+```
+
+```notes
+10 = "One device having confirmed is enough: the ✓✓ goes up to the highest cursor."
+13 = "The read cursor becomes an event for the other devices and cancels pending pushes."
+```
+
+# Going deeper: what the interviewer digs into
+
+- Sync on two levels: a per-user inbox cursor says which conversations changed; each conversation's cursor says what to fetch.
+- With E2E only the body is encrypted: the envelope stays readable, so dedupe, order and sync keep working.
+- Calm presence: publish only transitions, to whoever is watching, with a grace period before publishing offline.
+
+## incidente-reconexao.log
+
+{{quiz:c5-incident-1}}
+
+## e2e.md
+
+```md
+# E2E: the server becomes a router of ciphertext
+- **E2E** (end-to-end encryption) encrypts only the body. The **envelope** (conversation, devices, client id, seq) stays readable.
+- **TLS** (Transport Layer Security) only protects up to the server, which reads everything.
+- Server-side search, moderation and link preview are lost, and the metadata still leaks.
+- Fan-out moves to the client: one cipher per device. Large groups use Sender Keys.
+- New device: another device transfers the history, or it starts empty. It's a product decision.
+```
+
+```notes
+4 = "Signal's sealed sender hides the sender from the server."
+```
+
+```panel
+kind = "table"
+title = "Signal Protocol, in 3 lines"
+header = ["Piece", "What it's for"]
+rows = [
+  ["prekeys", "opening a session with someone offline"],
+  ["Double Ratchet", "forward secrecy: a new key for every message"],
+  ["Sender Keys", "encrypting once for a group"],
+]
+```

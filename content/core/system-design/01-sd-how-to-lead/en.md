@@ -1,0 +1,455 @@
++++
+title = "How to lead a system design interview"
+npc = "Architect Laudelina Prancheta"
+hello = [
+  "In this city under construction, nobody raises a wall without talking to the owner.",
+  "Before the blueprint: how many live here, what's the budget, what can't be missing?",
+]
+after = "Now you lead the tour. Every building in the Metropolis starts this way."
+
+[techniques.requirement-as-number]
+name = "Requirement becomes a number"
+desc = "Each quality gets a measurable target (p99 under 100 ms, 99.99% uptime), and that target decides the design."
+
+[techniques.size-for-peak]
+name = "Size for the peak"
+desc = "Users × actions ÷ 86,400 gives the average; multiply by the peak factor and size for that, with N+1 headroom."
+
+[techniques.justified-component]
+name = "Each piece for a number"
+desc = "First the simple end-to-end design; a cache, queue or replica only comes in to solve a number you computed."
++++
+
+# You lead
+
+- I announce the agenda and lead: requirements, numbers, API and data, end-to-end design, deep dive and wrap-up.
+- I pick 3 or 4 actions, confirm with the interviewer and say what is out of scope.
+- Each quality becomes a number, and each extra nine divides the downtime by 10.
+
+## ideia.md
+
+```md
+# You lead
+I open like this: "Before I design anything, I'd like to clarify the scope and the scale."
+Agenda: requirements, numbers, API and data, design, 1 or 2 hard parts, wrap-up.
+- **Scope**: 3 or 4 actions. The rest is out of scope, said out loud.
+- **Quality = number**, the **SLO** (Service Level Objective) target: p99 under 100 ms, 99.99% uptime.
+- The question that pays off most: "consistency or availability?" A feed 2 s late is fine; a balance is not.
+```
+
+```notes
+4 = "Saying out of scope out loud is maturity, not laziness."
+5 = "p99: 99 out of every 100 requests are faster than this."
+```
+
+```panel
+kind = "flow"
+title = "The 45 minutes"
+caption = "If they pull you into a topic, follow and then return to the agenda."
+steps = [
+  "Requirements",
+  "Numbers",
+  "API and data",
+  "Design",
+  "Deep dive",
+  "Wrap up",
+]
+```
+
+```panel
+kind = "list"
+title = "Questions for the first 5 minutes"
+items = [
+  "Who are the users and the 3 core actions?",
+  "Read:write ratio? Peak vs average?",
+  "How big is one item, and how long do we keep it?",
+  "Target p99 and availability?",
+  "Is stale data acceptable? For how long?",
+]
+```
+
+## Nines.java
+
+```java
+public class Nines {
+    // minutes of downtime for an SLO target
+    static double downtime(double slo, int minutes) {
+        return minutes * (1 - slo);
+    }
+
+    static String readable(double min) {
+        if (min >= 60) return String.format(
+            java.util.Locale.ROOT, "%.1f h", min / 60);
+        if (min >= 1) return String.format(
+            java.util.Locale.ROOT, "%.1f min", min);
+        return Math.round(min * 60) + " s";
+    }
+
+    public static void main(String[] args) {
+        double[] slo = {0.99, 0.999, 0.9999, 0.99999};
+        String[] name =
+            {"99%", "99.9%", "99.99%", "99.999%"};
+        String[] requires = {"automatic restart",
+            "redundancy", "multiple zones",
+            "multiple regions"};
+        for (int i = 0; i < slo.length; i++)
+            System.out.println(name[i] + ": "
+                + readable(downtime(slo[i], 43_200))
+                + "/month, "
+                + readable(downtime(slo[i], 525_600))
+                + "/year, " + requires[i]);
+    }
+}
+```
+
+```output
+99%: 7.2 h/month, 87.6 h/year, automatic restart
+99.9%: 43.2 min/month, 8.8 h/year, redundancy
+99.99%: 4.3 min/month, 52.6 min/year, multiple zones
+99.999%: 26 s/month, 5.3 min/year, multiple regions
+```
+
+```notes
+4 = "Downtime comes from the unavailable fraction, 1 - slo."
+```
+
+## incidente-entrevista.txt
+
+{{quiz:c1-incident-1}}
+
+# Numbers that become decisions
+
+- There are five calculations: average, peak, read:write, disk and bandwidth. I size for the peak, not the average.
+- I round without fear and draw one conclusion from each number.
+- Machines = peak ÷ measured capacity, plus one (N+1) in at least two zones.
+
+## ideia.md
+
+```md
+# Five calculations, each with a conclusion
+1. **DAU** (Daily Active Users) × actions ÷ 86,400 = average per second.
+2. Average × peak factor = the **RPS** (Requests Per Second) I size for.
+3. Read:write: which path rules.
+4. Disk = writes × size × retention × replicas.
+5. Bandwidth = peak reads × response size.
+I round: 86,400 ≈ 100 thousand is off by about 16% upward, headroom on purpose. A number without a conclusion is wasted time.
+```
+
+```notes
+3 = "QPS (Queries Per Second) is a synonym. Nobody sizes for the average: traffic has a peak hour, like 9 am and Black Friday."
+```
+
+## Estimate.java
+
+```java
+import java.util.Locale;
+
+public class Estimate {
+    static final double DAY = 86_400; // seconds
+
+    static long perSec(double perDay, int peak) {
+        return Math.round(perDay / DAY * peak);
+    }
+
+    public static void main(String[] args) {
+        double dau = 10_000_000;
+        double reads = dau * 10;      // per day
+        double writes = dau * 0.1;    // per day
+        int peak = 3;
+
+        System.out.println("reads/s: "
+            + perSec(reads, 1) + " average, "
+            + perSec(reads, peak) + " peak");
+        System.out.println("writes/s: "
+            + perSec(writes, 1) + " average, "
+            + perSec(writes, peak) + " peak");
+        System.out.printf(Locale.ROOT,
+            "read:write = %.0f:1%n",
+            reads / writes);
+
+        // 500 bytes, 5 years, 3 replicas
+        double bytes = writes * 500 * 365 * 5;
+        System.out.printf(Locale.ROOT,
+            "disk: %.1f TB%n", bytes * 3 / 1e12);
+        System.out.println("conclusion: reads rule;"
+            + " cache in front");
+    }
+}
+```
+
+```output
+reads/s: 1157 average, 3472 peak
+writes/s: 12 average, 35 peak
+read:write = 100:1
+disk: 2.7 TB
+conclusion: reads rule; cache in front
+```
+
+```notes
+18 = "Size for this number."
+27 = "Only writes accumulate; reads take no disk."
+```
+
+```panel
+kind = "table"
+title = "Three prompts, three conclusions"
+header = ["Prompt", "Numbers", "Conclusion"]
+rows = [
+  ["URL shortener", "3.5k reads/s at peak, 2.7 TB", "a read problem: cache"],
+  ["Feed", "92.6k reads/s, 1.1 PB, 7.4 Gbit/s", "sharding and **CDN** (Content Delivery Network)"],
+  ["Chat", "46k writes/s, 1:1", "the write path is the problem"],
+]
+```
+
+## armadilha.java
+
+{{quiz:c2-trap-1}}
+
+# The design grows from the bottleneck
+
+- I start with the end-to-end minimum and walk it through with a concrete request.
+- Each piece comes in to solve a number: cache, queue or replica.
+- The system holds what its narrowest stage holds, and the database sees the cache misses, not the hits.
+
+## ideia.md
+
+```md
+# The design grows from the bottleneck
+Minimum: client, load balancer, API, database. I walk it with one request: "a user posts a link: the request hits the load balancer, then..."
+Each piece solves a number:
+- **cache**: reads are 100:1.
+- **queue**: the write peak is 5 times the average.
+- **replica**: the database can't take the cache misses.
+The ceiling is the narrowest stage. Scaling what doesn't saturate doesn't change the ceiling.
+```
+
+```notes
+2 = "Stateless API × N: any instance can serve, so this layer scales horizontally."
+```
+
+```panel
+kind = "flow"
+title = "The generic design"
+caption = "The queue goes in on the side, to absorb the write peak."
+steps = [
+  "Client",
+  "Load balancer",
+  "API × N",
+  "Cache",
+  "Primary",
+  "Replicas",
+]
+```
+
+```panel
+kind = "list"
+title = "What fits on the board (shortener)"
+caption = "The hot query becomes the primary key."
+items = [
+  "`POST /api/v1/links` with `Idempotency-Key`",
+  "`GET /{code}` → 302",
+  "`code varchar(10) primary key` and index `(owner_id, created_at desc)`",
+]
+```
+
+## Bottleneck.java
+
+```java
+public class Bottleneck {
+    record Stage(String name, double cap) {}
+
+    static Stage smallest(int api, double hit) {
+        var stages = new Stage[] {
+            new Stage("API", api * 2_000.0),
+            new Stage("redis",
+                hit > 0 ? 100_000 : 1e9),
+            new Stage("database",
+                10_000 / (1 - hit))
+        };
+        var m = stages[0];
+        for (var s : stages)
+            if (s.cap() < m.cap()) m = s;
+        return m;
+    }
+
+    static void show(String cfg, int api, double h) {
+        var m = smallest(api, h);
+        System.out.println(cfg + ": " + (long) m.cap()
+            + " req/s, limited by " + m.name());
+    }
+
+    public static void main(String[] args) {
+        show("no cache, 10 API", 10, 0);
+        show("cache 90%, 10 API", 10, 0.9);
+        show("cache 90%, 40 API", 40, 0.9);
+        show("cache 80%, 40 API", 40, 0.8);
+        double peak = 3_472 * 10;
+        System.out.println("peak 10x: " + (long) peak);
+        for (int n : new int[] {10, 20}) {
+            var m = smallest(n, 0.9);
+            boolean ok = m.cap() >= peak;
+            System.out.println(n + " API: "
+                + (ok ? "holds" : "breaks")
+                + " (" + (long) m.cap() + ")");
+        }
+    }
+}
+```
+
+```output
+no cache, 10 API: 10000 req/s, limited by database
+cache 90%, 10 API: 20000 req/s, limited by API
+cache 90%, 40 API: 80000 req/s, limited by API
+cache 80%, 40 API: 50000 req/s, limited by database
+peak 10x: 34720
+10 API: breaks (20000)
+20 API: holds (40000)
+```
+
+```notes
+6 = "It comes from load testing or from Little's law (Plant): 200 threads ÷ 0.1 s."
+10 = "The database only sees the misses."
+```
+
+## incidente-black-friday.log
+
+{{quiz:c3-incident-1}}
+
+# Trade-off, failure and wrap-up
+
+- Every decision comes with its cost, before they ask: "I chose X because of Y. The trade-off is Z."
+- I walk the design box by box for the single point of failure, and size replicas for the cache being down.
+- I close it myself: the design in 3 sentences, what breaks first at 10x and what I do next.
+
+## ideia.md
+
+```md
+# Trade-off, failure, wrap-up
+I state the cost before they ask:
+"I chose X because of Y. The trade-off is Z, acceptable here because W."
+Then I hunt the **SPOF** (Single Point of Failure).
+The primary needs a standby in another zone: synchronous costs latency on every commit; asynchronous can lose the last writes; failover takes seconds without writes.
+I close it myself: the design in 3 sentences, what breaks first at 10x and what I do next.
+```
+
+```notes
+5 = "A synchronous standby only: if it gets slow, every commit stalls."
+6 = "At 10x, the stateless API scales; the cache misses exceed the database. Short term: replicas; long term: sharding by key."
+```
+
+```panel
+kind = "table"
+title = "Gains and pays"
+header = ["Piece", "Gains", "Pays"]
+rows = [
+  ["cache", "latency", "stale data"],
+  ["queue", "absorbs the peak", "delay and complexity"],
+  ["replica", "reads", "eventual consistency"],
+]
+```
+
+```panel
+kind = "table"
+title = "What the interviewer notes"
+header = ["Strong signal", "Weak signal"]
+rows = [
+  ["each calculation becomes a decision", "long calculations that change nothing"],
+  ["simple first, a piece with a reason", "Kafka before understanding the problem"],
+  ["two options compared, then decides", "\"it depends\" without saying on what"],
+  ["says what happens when each piece fails", "only the happy path"],
+  ["database by access pattern, with a turning point", "database out of habit"],
+]
+```
+
+## incidente-redis.txt
+
+{{quiz:c4-incident-1}}
+
+# Going deeper: when the region falls and what consistency is enough
+
+- Several zones protect against one zone, not the region. RPO and RTO choose the recovery strategy.
+- Failover isolates the old primary before promoting the new one, and the way back is planned.
+- R + W > N makes the read cross the last write, but does not give linearizability by itself.
+
+## ideia.md
+
+```md
+# Zone falls, region falls
+Several zones protect against the loss of one zone, not the region.
+Before designing, I ask the business two numbers:
+- **RPO** (Recovery Point Objective): how much data I can lose.
+- **RTO** (Recovery Time Objective): how long I can be down.
+Zero RPO across regions costs a round trip on every commit. The usual: synchronous within the region, asynchronous across regions.
+When the region comes back, the old primary may think it is still primary and accept writes: **split brain**.
+**Fencing** isolates the old one before the promotion: credentials revoked, out of service discovery. The way back (**failback**) is manual: it becomes a replica, at a quiet hour.
+```
+
+```notes
+2 = "A recovery plan nobody has run is broken: hold a game day."
+6 = "Replication lag between regions is your live RPO: it deserves a dashboard and an alert."
+```
+
+```panel
+kind = "table"
+title = "The 4 strategies (AWS)"
+header = ["Strategy", "In the other region", "Back in"]
+rows = [
+  ["backup and restore", "backups only", "hours"],
+  ["pilot light", "data replicated, servers off", "tens of minutes"],
+  ["warm standby", "smaller copy, running", "minutes"],
+  ["active-active", "the whole system, serving", "almost immediate"],
+]
+```
+
+## incidente-failback.log
+
+{{quiz:c5-incident-1}}
+
+## Quorum.java
+
+```java
+public class Quorum {
+    static final int N = 3;
+
+    // does every read cross every write?
+    static boolean crosses(int r, int w) {
+        for (int ws = 0; ws < 1 << N; ws++)
+            for (int rs = 0; rs < 1 << N; rs++)
+                if (Integer.bitCount(ws) == w
+                    && Integer.bitCount(rs) == r
+                    && (ws & rs) == 0) return false;
+        return true;
+    }
+
+    public static void main(String[] args) {
+        int[][] pairs = {{2, 2}, {1, 1}, {1, 3}};
+        for (var p : pairs) {
+            int r = p[0], w = p[1];
+            System.out.println("R=" + r + " W=" + w
+                + ": R+W>N " + (r + w > N)
+                + ", crosses " + crosses(r, w));
+        }
+    }
+}
+```
+
+```output
+R=2 W=2: R+W>N true, crosses true
+R=1 W=1: R+W>N false, crosses false
+R=1 W=3: R+W>N true, crosses true
+```
+
+```notes
+15 = "In Cassandra, R=W=2 with N=3 is QUORUM: a majority of the key's replicas, not of the cluster."
+20 = "Crossing the write is not linearizing: LWW (Last-Write-Wins) depends on a clock."
+```
+
+```panel
+kind = "table"
+title = "Which guarantee is enough?"
+header = ["Guarantee", "Promises", "Cost and use"]
+rows = [
+  ["read-your-writes", "the writer sees their own write; others may see it later", "cheap: read from the primary for a while after writing"],
+  ["linearizability", "once the write is confirmed, nobody reads the old value", "a trip to the leader or a quorum on every operation; for what is unique or exclusive, like a lock"],
+]
+```

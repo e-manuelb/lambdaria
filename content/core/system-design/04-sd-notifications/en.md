@@ -1,0 +1,407 @@
++++
+title = "Notification system"
+npc = "Engineer Odília Antena"
+hello = [
+  "Push, email and SMS for the whole city leave from this tower.",
+  "Registered mail doesn't wait behind the flyer truck.",
+]
+after = "Now the message arrives once, on time, and only for those who want it."
+
+[techniques.topic-per-priority]
+name = "Topic per priority"
+desc = "On each channel, transactional and marketing go in separate topics and workers: the campaign doesn't delay the verification code."
+
+[techniques.collapse-id]
+name = "Collapse-id on the device"
+desc = "Every attempt at the same notification carries the same apns-collapse-id (on Android, the same tag), and the device shows only one."
+
+[techniques.delete-dead-tokens]
+name = "Delete only dead tokens"
+desc = "Delete the push token only on 404 UNREGISTERED (FCM) or 410 (APNs); 429 and 5xx are retried with backoff."
++++
+
+# The code doesn't wait for the campaign
+
+- Whoever generates the event only publishes and gets a 202. The notification service handles preferences, template, channels and retries.
+- The peak defines the design, not the average: the queue sits at the center.
+- Each channel has its own queue, with separate transactional and marketing topics, because inside a topic there is no priority.
+
+## ideia.md
+
+```md
+# The order publishes, the tower sends
+Whoever generates the event only publishes and gets a 202. Preferences, template, channels and retries stay in the notification service.
+- One queue per **channel**. Inside it, a transactional topic and a marketing one, each with its own workers.
+- Inside a topic there is no priority: the **OTP** (One-Time Password) waits behind everything that came in before it.
+- The provider quota is contracted: more workers don't raise it. **SMS** (Short Message Service) is the most limited.
+- The peak defines the design, not the average.
+```
+
+```notes
+2 = "The order doesn't wait for the provider: if FCM (Firebase Cloud Messaging) gets slow or goes down, only the notification is delayed."
+6 = "50 million a day is ~600/s. A campaign of 10 million in 10 minutes is ~16,700/s: almost 30 times more."
+```
+
+```panel
+kind = "flow"
+title = "The path of a notification"
+caption = "Preferences (many reads, few writes) come from a cache with a TTL (Time To Live) of minutes: the LGPD (Brazil's data protection law) opt-out has to take effect fast."
+steps = [
+  "Event",
+  "Notifications",
+  "Topic",
+  "Workers",
+  "Provider",
+]
+```
+
+## Priority.java
+
+```java
+import java.util.List;
+
+public class Priority {
+    record Batch(String kind, long count) {}
+    static final long SENDS_PER_SEC = 3_333;
+
+    // seconds until the worker reaches the OTP
+    static long otpWait(List<Batch> queue) {
+        long before = 0;
+        for (Batch b : queue) {
+            if (b.kind().equals("otp")) break;
+            before += b.count();
+        }
+        return before / SENDS_PER_SEC;
+    }
+
+    public static void main(String[] args) {
+        var single = List.of(
+            new Batch("campaign", 8_000_000),
+            new Batch("otp", 1));
+        long s = otpWait(single);
+        System.out.println("single topic: OTP waits "
+            + s + " s (" + s / 60 + " min)");
+
+        var transactional = List.of(new Batch("otp", 1));
+        System.out.println("own topic: waits "
+            + otpWait(transactional) + " s");
+        System.out.println("and the campaign goes on in"
+            + " its own topic");
+    }
+}
+```
+
+```output
+single topic: OTP waits 2400 s (40 min)
+own topic: waits 0 s
+and the campaign goes on in its own topic
+```
+
+```notes
+5 = "3 to 4 workers. More workers don't get past the provider quota."
+```
+
+```panel
+kind = "bars"
+title = "OTP wait"
+unit = "s"
+items = [
+  { label = "single topic", value = 2400.0, color = "erro", text = "2400 s" },
+  { label = "own topic", value = 0.0, color = "ok", text = "0 s" },
+]
+```
+
+## incidente-preferencias.log
+
+{{quiz:c1-incident-1}}
+
+# At least once, shown once
+
+- A provider timeout is an ambiguous failure: at least once, with deduplication at the point that recognizes the repeat.
+- Two points: at the worker, the unique key (notification_id, channel); on the device, the collapse-id or the tag.
+- The claim is SENDING with a deadline, and SENT only after the 200.
+
+## ideia.md
+
+```md
+# Ambiguous failure
+Provider timeout: the push may or may not have arrived.
+- **At most once**: no resend. It may be lost.
+- **At least once**: resend. It may duplicate.
+- "Exactly once" doesn't exist on this stretch. Whoever can recognize the repeat deduplicates.
+- Kafka redelivers what didn't get its offset committed: a deploy mid-batch, a rebalance.
+- On the device, the **collapse-id** or the **tag** show only one.
+```
+
+```notes
+7 = "APNs (Apple Push Notification service): apns-collapse-id. On Android it's the tag; collapse_key only acts on an offline device."
+```
+
+```panel
+kind = "table"
+title = "Where the copy is stopped"
+header = ["Point", "What causes the copy", "What stops it"]
+rows = [
+  ["worker", "Kafka redelivery", "unique key + SENDING with a deadline"],
+  ["device", "retry after a timeout", "collapse-id or tag"],
+]
+```
+
+## incidente-deploy.log
+
+{{quiz:c2-incident-1}}
+
+## Claim.java
+
+```java
+public class Claim {
+    enum R { CLAIMED, IN_FLIGHT, ALREADY_SENT }
+    enum S { PENDING, SENDING, SENT }
+
+    static S status = S.PENDING;
+    static long leaseUntil;
+
+    // UPDATE ... WHERE PENDING
+    //   OR (SENDING AND lease_until < now)
+    static R claim(long now) {
+        if (status == S.SENT) return R.ALREADY_SENT;
+        if (status == S.SENDING && leaseUntil >= now)
+            return R.IN_FLIGHT;
+        status = S.SENDING;
+        leaseUntil = now + 120; // 2 minutes
+        return R.CLAIMED;
+    }
+
+    static void show(String who, long t) {
+        System.out.println("t=" + t + " " + who
+            + ": " + claim(t));
+    }
+
+    public static void main(String[] args) {
+        show("worker A", 0); // A dies
+        show("redelivery", 30);
+        show("worker B", 121);
+        status = S.SENT; // SENT only after the 200
+        show("redelivery", 200);
+    }
+}
+```
+
+```output
+t=0 worker A: CLAIMED
+t=30 redelivery: IN_FLIGHT
+t=121 worker B: CLAIMED
+t=200 redelivery: ALREADY_SENT
+```
+
+```notes
+9 = "The conditional UPDATE is atomic in the database: only one worker wins."
+28 = "SENT only after the provider's 200."
+```
+
+```panel
+kind = "text"
+title = "The claim UPDATE"
+lines = [
+  "`UPDATE delivery SET status = 'SENDING', lease_until = now() + interval '2 minutes' WHERE notification_id = ? AND channel = 'PUSH' AND (status = 'PENDING' OR (status = 'SENDING' AND lease_until < now()))`",
+]
+```
+
+## armadilha.java
+
+{{quiz:c2-trap-1}}
+
+# Failing without blocking the queue
+
+- Retrying on the partition itself blocks whoever comes behind: retry topics free the partition.
+- When attempts run out, the message goes to the DLQ, and the replay discards what lost its meaning.
+- A permanent error deletes the token (404 on FCM, 410 on APNs); 429 and 5xx retry and never delete.
+
+## Retry.java
+
+```java
+import java.util.List;
+
+public class Retry {
+    record Msg(String id, int failures) {}
+    record Outcome(boolean sent, int t) {}
+
+    // up to 5 attempts; waits 1, 2, 4 and 8 s
+    static Outcome attempt(Msg m, int t) {
+        for (int i = 0; i < 5; i++) {
+            if (i >= m.failures())
+                return new Outcome(true, t);
+            if (i < 4) t += 1 << i;
+        }
+        return new Outcome(false, t);
+    }
+
+    public static void main(String[] args) {
+        var queue = List.of(new Msg("email-A", 3),
+            new Msg("otp-B", 0), new Msg("otp-C", 0));
+
+        System.out.println("-- retries on the partition");
+        int t = 0;
+        for (var m : queue) {
+            t = attempt(m, t).t(); // the partition waits
+            System.out.println(m.id() + " leaves at t=" + t);
+        }
+        System.out.println("-- retry topics");
+        for (var m : queue) {
+            int s = attempt(m, 0).t(); // each in its own
+            System.out.println(m.id() + " leaves at t=" + s);
+        }
+        var d = attempt(new Msg("email-D", 9), 0);
+        System.out.println("email-D exhausts: "
+            + (d.sent() ? "sent" : "DLT")
+            + " at t=" + d.t());
+    }
+}
+```
+
+```output
+-- retries on the partition
+email-A leaves at t=7
+otp-B leaves at t=7
+otp-C leaves at t=7
+-- retry topics
+email-A leaves at t=7
+otp-B leaves at t=0
+otp-C leaves at t=0
+email-D exhausts: DLT at t=15
+```
+
+```notes
+12 = "In production, add jitter, as in the Citadel, so the workers don't all come back together."
+```
+
+```panel
+kind = "text"
+title = "In Spring Kafka"
+lines = [
+  "`@RetryableTopic(attempts = \"5\", backoff = @Backoff(delay = 1000, multiplier = 2, maxDelay = 60000, random = true))`",
+  "Exhausted: the topic with the `-dlt` suffix.",
+]
+```
+
+## incidente-particao.log
+
+{{quiz:c3-incident-1}}
+
+## ideia.md
+
+```md
+# DLQ, dead token, provider down
+- When attempts run out, the message goes to the **DLQ** (Dead Letter Queue): it gets out of the way without being lost.
+- Reprocessing the DLQ is not blind: discard what lost its meaning, like an OTP from an hour ago.
+- A permanent error deletes the token. A transient error retries and never deletes.
+- Provider down: the circuit breaker stops insisting and the OTP is diverted to a second provider.
+```
+
+```panel
+kind = "table"
+title = "What the provider answers"
+caption = "On logout, delete the device's row."
+header = ["Response", "Means", "Action"]
+rows = [
+  ["FCM 404 UNREGISTERED", "the registration no longer exists", "delete the token"],
+  ["FCM 400 INVALID_ARGUMENT", "invalid token or payload", "delete only if the payload is right"],
+  ["APNs 410", "the token is no longer valid", "delete the token"],
+  ["429 or 5xx", "quota or instability", "retry with backoff"],
+]
+```
+
+# Going deeper: the 10-million campaign
+
+- The campaign is a record and a paginated job, with a checkpoint per page and a unique key that turns the replay into a no-op.
+- A scarce quota is split by priority, not by arrival order. A product rule also creates a peak.
+- I alert on the transactional lag in seconds, and every campaign has a kill switch.
+
+## Campaign.java
+
+```java
+import java.util.*;
+
+public class Campaign {
+    static final int TOTAL = 100, PAGE = 10;
+    static Set<String> uniques = new HashSet<>();
+    static int duplicates;
+
+    // unique key: campaign + user + channel
+    static void publish(int user) {
+        if (!uniques.add("c7:" + user + ":push"))
+            duplicates++; // becomes a no-op
+    }
+
+    // runs pages from start; crashes at user "crash"
+    static int run(int start, int crash) {
+        int checkpoint = start;
+        for (int p = start; p < TOTAL; p += PAGE) {
+            for (int u = p; u < p + PAGE; u++) {
+                if (u == crash) return checkpoint;
+                publish(u);
+            }
+            checkpoint = p + PAGE; // after each page
+        }
+        return checkpoint;
+    }
+
+    static void scenario(String name, boolean fromZero) {
+        uniques.clear();
+        duplicates = 0;
+        int cp = run(0, 65);
+        run(fromZero ? 0 : cp, -1);
+        int n = uniques.size();
+        System.out.println(name + ": duplicates="
+            + duplicates + " received=" + n
+            + " skipped=" + (TOTAL - n));
+    }
+
+    public static void main(String[] args) {
+        scenario("from checkpoint", false);
+        scenario("from zero", true);
+    }
+}
+```
+
+```output
+from checkpoint: duplicates=5 received=100 skipped=0
+from zero: duplicates=65 received=100 skipped=0
+```
+
+```notes
+10 = "In real life it's a uniqueness constraint in the database. Without it, each duplicate would be a duplicate push."
+22 = "In the same transaction as the deliveries, or right after publishing."
+```
+
+## incidente-8h.log
+
+{{quiz:c4-incident-1}}
+
+## ideia.md
+
+```md
+# Quota, kill switch, alert
+- A quota of 200/s against a demand of 500: a bucket reserved for the OTP. Marketing consumes what's left. Push first, SMS as backup.
+- **Kill switch**: a pause flag between pages, and the workers discard the paused campaign.
+- Time to drain = lag ÷ consumption rate.
+- I alert on the transactional lag in seconds, not in number of messages.
+- **FCM** (Firebase Cloud Messaging) topic: devices subscribe and one call makes FCM itself deliver to everyone, without going through my service. It suits a true broadcast.
+```
+
+```notes
+2 = "It's the rate limiter's token bucket, without re-explaining the algorithm."
+5 = "SLI (Service Level Indicator): event until the provider's acceptance. SLO (Service Level Objective): p99 under 5 s."
+```
+
+```panel
+kind = "table"
+title = "What to watch"
+header = ["Signal", "Why"]
+rows = [
+  ["transactional lag, in seconds", "does the code arrive on time?"],
+  ["errors per code", "is it the provider or us?"],
+  ["DLQ growth", "a failure that doesn't resolve itself"],
+  ["opt-out after the campaign", "did the audience like it?"],
+]
+```
