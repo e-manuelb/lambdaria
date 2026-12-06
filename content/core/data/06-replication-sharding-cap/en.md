@@ -1,0 +1,597 @@
++++
+title = "Replication, sharding and CAP"
+npc = "Ms. Iolanda Réplica"
+hello = [
+  "I copy the notices from the official board to every corridor. One at a time.",
+  "Read here right after writing there, and you read yesterday's notice.",
+]
+after = "Just finished writing? Read from the source. The copy arrives, but it arrives later."
+
+[techniques.read-your-writes]
+name = "Read what you wrote"
+desc = "Right after writing, read from the primary or wait for the replica to catch up to the write's position."
+
+[techniques.consistent-hash-ring]
+name = "Consistent hash ring"
+desc = "Shards sit at points on a ring: a new shard takes only its own slice, instead of moving almost everything like hash % N."
++++
+
+# The copy arrives later
+
+- Every write goes to the primary, which records it in the WAL and sends the log to the replicas; they apply it in the same order and serve reads.
+- With asynchronous replication the COMMIT does not wait for the replica: whoever reads from it right after the write sees the old value. That is replication lag.
+- Read-your-writes has three ways out: read from the primary right after writing, wait for the replica to apply the write's position, or return the data in the response itself.
+
+## ideia.md
+
+```md
+# The copy arrives later
+- **Leader-follower**: every write goes to the **primary**, which records it in the **WAL** (Write-Ahead Log).
+- The **replicas** receive this log, apply it in the same order and serve reads.
+- **Asynchronous**, the PostgreSQL default: the COMMIT does not wait for the replica. Its delay is the **replication lag**.
+- Whoever writes and then reads from the replica sees the old value: **read-your-writes** broke.
+- Way out 1: read from the primary right after writing, only in the flows that need it.
+- Way out 2: wait for the replica to apply the write's position in the log.
+- Way out 3: return the data in the write's own response.
+```
+
+```notes
+8 = "It's the cheapest: the client doesn't even re-read."
+```
+
+```panel
+kind = "flow"
+title = "One write, one replica"
+caption = "A read between the ok and the apply sees the old value."
+steps = [
+  "client",
+  "primary: COMMIT ok",
+  "WAL",
+  "replica applies",
+]
+```
+
+## ReadYourWrites.java
+
+```java
+import java.util.ArrayDeque;
+
+public class ReadYourWrites {
+    static String primary = "5 Old Street";
+    static String replica = "5 Old Street";
+    static long primaryPos = 0, replicaPos = 0;
+    static ArrayDeque<String> wal = new ArrayDeque<>();
+
+    // the COMMIT confirms without waiting for the replica
+    static long write(String address) {
+        primary = address;
+        wal.add(address);
+        return ++primaryPos;
+    }
+
+    static void replicate() {
+        replica = wal.remove();
+        replicaPos++;
+    }
+
+    // read-your-writes: the replica only serves
+    // if it already applied my write's position
+    static String read(long myPos) {
+        if (replicaPos >= myPos)
+            return "replica: " + replica;
+        return "primary: " + primary;
+    }
+
+    public static void main(String[] args) {
+        long pos = write("10 New Street");
+        System.out.println("COMMIT ok, position " + pos);
+        System.out.println("replica only: " + replica);
+        System.out.println("with RYW -> " + read(pos));
+        replicate();
+        System.out.println("after lag -> " + read(pos));
+    }
+}
+```
+
+```output
+COMMIT ok, position 1
+replica only: 5 Old Street
+with RYW -> primary: 10 New Street
+after lag -> replica: 10 New Street
+```
+
+```notes
+24 = "In PostgreSQL, this means comparing LSNs (Log Sequence Number): the position in the WAL."
+34 = "Up to here, whoever reads the replica sees 5 Old Street."
+```
+
+## incidente-pedido-404.log
+
+{{quiz:c1-incident-1}}
+
+# Replica in Spring: the readOnly that doesn't route
+
+- In Spring, an AbstractRoutingDataSource picks primary or replica by checking whether the transaction is readOnly.
+- Without the LazyConnectionDataSourceProxy, the connection is taken before the transaction becomes readOnly, and everything goes to the primary.
+- readOnly becomes a route: with read-only on the replica's pool, a write marked readOnly is refused.
+- A long query on the replica can be cancelled by WAL replay: heavy reports go to a replica of their own.
+
+## Routing.java
+
+```java
+import java.util.Map;
+import javax.sql.DataSource;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.*;
+import org.springframework.jdbc.datasource.lookup.*;
+import org.springframework.transaction.support.*;
+
+public class Routing {
+    static class ReadRouter
+            extends AbstractRoutingDataSource {
+        @Override
+        protected Object determineCurrentLookupKey() {
+            return TransactionSynchronizationManager
+                .isCurrentTransactionReadOnly()
+                ? "replica" : "primary";
+        }
+    }
+
+    static String whoAnswers(DataSource ds,
+            boolean readOnly) {
+        var tx = new TransactionTemplate(
+            new DataSourceTransactionManager(ds));
+        tx.setReadOnly(readOnly);
+        return tx.execute(s -> new JdbcTemplate(ds)
+            .queryForObject("select name from source",
+                String.class));
+    }
+
+    public static void main(String[] a) {
+        var r = new ReadRouter();
+        r.setTargetDataSources(Map.of(
+            "primary", database("primary"),
+            "replica", database("replica")));
+        r.afterPropertiesSet();
+        var lazy =
+            new LazyConnectionDataSourceProxy(r);
+
+        System.out.println("no proxy, readOnly:   "
+            + whoAnswers(r, true));
+        System.out.println("with proxy, readOnly: "
+            + whoAnswers(lazy, true));
+        System.out.println("with proxy, write:    "
+            + whoAnswers(lazy, false));
+    }
+
+    // an in-memory H2 playing each database
+    static Object database(String name) {
+        var ds = new DriverManagerDataSource("jdbc:h2:"
+            + "mem:" + name + ";DB_CLOSE_DELAY=-1");
+        new JdbcTemplate(ds).execute("create table "
+            + "source as select '" + name + "' name");
+        return ds;
+    }
+}
+```
+
+```output
+no proxy, readOnly:   primary
+with proxy, readOnly: replica
+with proxy, write:    primary
+```
+
+```notes
+12 = "It decides when the connection is opened."
+36 = "Postpones the connection until the 1st statement, when readOnly is already set."
+```
+
+```panel
+kind = "list"
+title = "In application.yml"
+items = [
+  "`read-only: true` on the replica: the database refuses a write made by mistake.",
+  "Replica pool larger than the primary's (20 against 10): it takes the reads.",
+  "If the WAL carries the VACUUM cleanup of rows a long query is reading, the replica waits `max_standby_streaming_delay` (30 s) and cancels it.",
+]
+```
+
+## armadilha.java
+
+{{quiz:c2-trap-1}}
+
+## incidente-relatorio.log
+
+{{quiz:c2-incident-1}}
+
+# Who confirms the COMMIT
+
+- Asynchronous: fast COMMIT, but a failover can promote a replica missing writes the client already saw confirmed.
+- Synchronous: nothing is lost, but every write pays a round trip, and if the synchronous replica stops, writes stop.
+- With ANY 1 of two replicas, a slow one doesn't block the COMMIT; the delay is measured in the replay_lag of pg_stat_replication.
+
+## ideia.md
+
+```md
+# When the leader says "ok"
+- **Asynchronous**: confirms without waiting for anyone. Fast, but a failover loses what wasn't sent.
+- **Synchronous**: waits for at least one replica. Nothing is lost, but every write pays a round trip.
+- If the synchronous replica stops, writes stop with it.
+- `ANY 1 (replica_a, replica_b)`: either of the two confirms.
+- Reporting replicas stay asynchronous.
+```
+
+```notes
+3 = "A slow synchronous replica makes every COMMIT slow."
+```
+
+```panel
+kind = "table"
+title = "Models"
+caption = "Multi-leader: local write per region, but conflicts to resolve."
+header = ["Model", "Gains", "Pays"]
+rows = [
+  ["Asynchronous leader-follower", "fast write; replicas scale reads", "stale reads; failover loses commits"],
+  ["Synchronous leader-follower", "failover without loss", "latency on every write"],
+  ["Leaderless (quorum)", "survives nodes down without failover", "tuned consistency; we'll see it in the extra"],
+]
+```
+
+## incidente-failover.log
+
+{{quiz:c3-incident-1}}
+
+## replicacao.sql
+
+```sql
+-- On the primary: how far behind each replica is
+SELECT application_name, state, sync_state,
+       write_lag, flush_lag, replay_lag
+FROM pg_stat_replication;
+
+-- On the replica: age of the last applied transaction
+SELECT now() - pg_last_xact_replay_timestamp()
+       AS delay;
+
+-- Synchronous: the COMMIT waits for one of those listed
+ALTER SYSTEM SET synchronous_standby_names =
+  'ANY 1 (replica_a, replica_b)';
+```
+
+```notes
+3 = "replay_lag: the number an alert should watch."
+12 = "Either of the two is enough: a slow replica doesn't block writes."
+```
+
+# The network splits: CAP and PACELC
+
+- In a partition, each operation chooses: consistency, acting as a single copy, or availability, every live node answers.
+- Partition is not optional: the question is what the system does during it. Consensus refuses on the side without a majority.
+- Last-write-wins converges the value, but doesn't undo the double sale.
+- PACELC: with no partition, consistency still costs latency. The label belongs to the operation, not the product.
+
+## ideia.md
+
+```md
+# CAP: when the network splits
+- **CAP** (Consistency, Availability, Partition tolerance): with the network split, each operation chooses C or A.
+- **C**: the system acts as a single copy. It's not the C of ACID.
+- **A**: every live node answers, even without talking to the others.
+- Partition is not optional: cables and zones fail. The question is what the system does during it.
+- **Consensus** (Raft) chooses C: the side without a majority refuses.
+- **PACELC** (if Partition, Availability or Consistency, Else Latency or Consistency): outside a partition, consistency costs latency.
+```
+
+```notes
+3 = "Linearizability: every read sees the last confirmed write."
+```
+
+```panel
+kind = "text"
+title = "Two branches, one unit"
+caption = "PostgreSQL with an asynchronous replica and automatic failover is neither CP nor AP: the label belongs to the operation."
+lines = [
+  "The link between the branches goes down, and a customer arrives at each one.",
+  "Selling without confirming risks selling twice (A). Saying \"come back later\" loses the sale (C).",
+]
+```
+
+## PartitionedNetwork.java
+
+```java
+import java.util.*;
+
+public class PartitionedNetwork {
+    static class Node {
+        final String name;
+        final char side;
+        int stock = 1;
+        long version = 0;
+        List<String> orders = new ArrayList<>();
+        Node(String name, char side) {
+            this.name = name;
+            this.side = side;
+        }
+    }
+
+    final Node n1 = new Node("n1", 'A'),
+        n2 = new Node("n2", 'A'), n3 = new Node("n3", 'B');
+    final List<Node> nodes = List.of(n1, n2, n3);
+    boolean partitioned = true;
+    long clock = 0;
+
+    List<Node> reachable(char side) {
+        return nodes.stream().filter(n ->
+            !partitioned || n.side == side).toList();
+    }
+
+    // CP: every write goes through the leader (n1)
+    String buyCP(String cust, char side) {
+        if (partitioned && n1.side != side)
+            return cust + ": ERROR, no leader";
+        List<Node> votes = reachable(n1.side);
+        if (votes.size() < 2)
+            return cust + ": ERROR, no majority";
+        if (n1.stock == 0)
+            return cust + ": refused, out of stock";
+        clock++;
+        for (Node n : votes) {
+            n.stock--;
+            n.version = clock;
+            n.orders.add(cust);
+        }
+        return cust + ": OK, " + votes.size()
+            + " of 3 replicas";
+    }
+
+    // AP: the local replica accepts on its own
+    String buyAP(String cust, char side) {
+        Node local = reachable(side).getFirst();
+        if (local.stock == 0)
+            return cust + ": refused, out of stock";
+        int updated = local.stock - 1;
+        clock++;
+        for (Node n : reachable(side)) {
+            n.stock = updated;
+            n.version = clock;
+            n.orders.add(cust);
+        }
+        return cust + ": OK, only " + local.name;
+    }
+
+    // reconnect: last-write-wins on the value,
+    // union on the orders
+    void reconnectAP() {
+        partitioned = false;
+        Node newest = nodes.stream().max(Comparator
+            .comparingLong(n -> n.version)).get();
+        var all = new LinkedHashSet<String>();
+        for (Node n : nodes) all.addAll(n.orders);
+        for (Node n : nodes) {
+            n.stock = newest.stock;
+            n.version = newest.version;
+            n.orders = new ArrayList<>(all);
+        }
+    }
+
+    public static void main(String[] a) {
+        System.out.println("== CP, network partitioned");
+        var cp = new PartitionedNetwork();
+        System.out.println(cp.buyCP("Ana", 'A'));
+        System.out.println(cp.buyCP("Bruno", 'B'));
+
+        System.out.println("== AP, network partitioned");
+        var ap = new PartitionedNetwork();
+        System.out.println(ap.buyAP("Ana", 'A'));
+        System.out.println(ap.buyAP("Bruno", 'B'));
+        ap.reconnectAP();
+        for (Node n : ap.nodes)
+            System.out.println(n.name + ": stock="
+                + n.stock + " v" + n.version);
+        System.out.println("sold: "
+            + ap.n1.orders + " for 1 unit");
+    }
+}
+```
+
+```output
+== CP, network partitioned
+Ana: OK, 2 of 3 replicas
+Bruno: ERROR, no leader
+== AP, network partitioned
+Ana: OK, only n1
+Bruno: OK, only n3
+n1: stock=0 v2
+n2: stock=0 v2
+n3: stock=0 v2
+sold: [Ana, Bruno] for 1 unit
+```
+
+```notes
+32 = "Majority: 2 of 3. Alone, n3 would never have it."
+65 = "Last-write-wins picks a number; it doesn't know the stock rule."
+90 = "The replicas agree, and the damage is done: 2 confirmed sales."
+```
+
+## incidente-estoque.log
+
+{{quiz:c4-incident-1}}
+
+# Sharding: the key you can't undo
+
+- A replica scales reads; sharding splits the rows when the bottleneck is writes or size, and comes last.
+- The shard key is the field of the most frequent query, so it touches only one shard.
+- Hash % N moves almost everything when N changes; the consistent hash ring moves only the new shard's slice.
+
+## ideia.md
+
+```md
+# Sharding: splitting the rows
+- A replica scales reads. When the bottleneck is **writes or size**, the rows are split among databases: **sharding**.
+- It's the last resort. Before: index, bigger machine, cache, replicas, table partitioning in the same database.
+- With shards, a JOIN across shards, a globally unique id and a `@Transactional` that crosses shards stop being free.
+- The **shard key** is the field of the most frequent query: in a store, `customer_id`.
+- **hash % N** spreads, but changing N moves almost everything: from 3 to 4, ~75%.
+- **Consistent hashing**: the new shard takes only its slice of the ring, ~1/N.
+- A report that crosses shards comes from an analytical database, fed by **CDC** (Change Data Capture).
+```
+
+```panel
+kind = "table"
+title = "Strategies"
+header = ["Strategy", "Good for", "Trap"]
+rows = [
+  ["Range", "scanning intervals in order", "an increasing key puts every write on the last shard"],
+  ["Hash", "spreading the load", "changing N moves almost everything"],
+  ["Consistent hashing", "adding a shard moving little", "needs virtual nodes to balance"],
+]
+```
+
+## incidente-shard-mes.log
+
+{{quiz:c5-incident-1}}
+
+## HashRing.java
+
+```java
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.*;
+
+public class HashRing {
+    final TreeMap<Long, String> ring = new TreeMap<>();
+    final int virtualNodes;
+    HashRing(int virtualNodes) { this.virtualNodes = virtualNodes; }
+
+    void add(String node) {
+        for (int i = 0; i < virtualNodes; i++)
+            ring.put(hash(node + "#" + i), node);
+    }
+
+    String nodeFor(String key) {
+        var tail = ring.tailMap(hash(key));
+        return tail.isEmpty()
+            ? ring.firstEntry().getValue()
+            : tail.get(tail.firstKey());
+    }
+
+    static long hash(String s) {
+        try {
+            byte[] b = s.getBytes(StandardCharsets.UTF_8);
+            byte[] d = MessageDigest.getInstance("MD5")
+                .digest(b);
+            long h = 0;
+            for (int i = 0; i < 8; i++)
+                h = (h << 8) | (d[i] & 0xff);
+            return h;
+        } catch (Exception e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    public static void main(String[] args) {
+        int total = 100_000;
+        String[] keys = new String[total];
+        for (int i = 0; i < total; i++)
+            keys[i] = code(i);
+        var r = new HashRing(200);
+        for (String n : List.of("shard-a",
+                "shard-b", "shard-c")) r.add(n);
+        String[] before = new String[total];
+        for (int i = 0; i < total; i++)
+            before[i] = r.nodeFor(keys[i]);
+
+        r.add("shard-d");
+        int moved = 0;
+        for (int i = 0; i < total; i++)
+            if (!r.nodeFor(keys[i]).equals(before[i]))
+                moved++;
+        System.out.printf(Locale.ROOT,
+            "ring (3 -> 4): %d changed (%.1f%%)%n",
+            moved, 100.0 * moved / total);
+
+        int mod = 0;
+        for (String c : keys) {
+            long h = hash(c) & Long.MAX_VALUE;
+            if (h % 3 != h % 4) mod++;
+        }
+        System.out.printf(Locale.ROOT,
+            "hash %% N (3 -> 4): %d changed (%.1f%%)%n",
+            mod, 100.0 * mod / total);
+    }
+
+    // realistic keys: base62 of a counter
+    static final String A = "0123456789abcdefghij"
+        + "klmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    static String code(long n) {
+        var sb = new StringBuilder();
+        n += 1_000_000;
+        while (n > 0) {
+            sb.append(A.charAt((int) (n % 62)));
+            n /= 62;
+        }
+        return sb.reverse().toString();
+    }
+}
+```
+
+```output
+ring (3 -> 4): 21982 changed (22.0%)
+hash % N (3 -> 4): 74768 changed (74.8%)
+```
+
+```notes
+11 = "Each node takes several points: the load balances out."
+16 = "Clockwise: the 1st point ≥ h, the same as `ceilingEntry(h)` (ceiling). `floorEntry` would give the previous one."
+25 = "MD5 here only spreads, it isn't security."
+60 = "Only those with h % 3 == h % 4 stay: ~1 in 4."
+```
+
+# Going deeper: what the interviewer digs into
+
+- W + R > N makes the read cross the write, but it isn't linearizable: a concurrent read, a skewed clock and a sloppy quorum break the math.
+- Split brain is the isolated primary that keeps writing; a lease in consensus with TTL and fencing prevent it.
+- Monotonic reads: pin the user to one replica. Cheap-to-change shards: fixed logical partitions. Ids: UUIDv7.
+
+## quorum.md
+
+```md
+# Quorum: the math and where it fails
+- Leaderless, N=3, W=2, R=2: two groups of 2 out of 3 always overlap.
+- The read queries at least one replica with the write; the client picks the newest version.
+- **W + R > N is not linearizable**:
+- a read concurrent with the write can go back in time;
+- last-write-wins with a fast clock silently discards a newer write;
+- **sloppy quorum** writes outside the usual N (hinted handoff) and undoes the overlap.
+```
+
+```notes
+3 = "The quorum doesn't vote on the right value: it only guarantees that a replica with the write was queried."
+```
+
+```panel
+kind = "table"
+title = "Cassandra, 3 replicas in each of 2 datacenters"
+header = ["Level", "Waits for", "Consequence"]
+rows = [
+  ["LOCAL_QUORUM", "2 of the 3 local ones", "local latency; whoever reads in the other datacenter may not see it"],
+  ["QUORUM", "4 of 6", "overlap across regions; pays the round trip"],
+  ["EACH_QUORUM", "a quorum in each datacenter", "same, stricter"],
+]
+```
+
+```panel
+kind = "table"
+title = "PACELC with labels"
+caption = "A configurable database has no fixed label."
+header = ["Database", "Label"]
+rows = [
+  ["Cassandra", "PA/EL"],
+  ["Spanner", "PC/EC"],
+  ["MongoDB", "depends: majority pushes toward PC/EC; reading from secondaries, toward EL"],
+]
+```
+
+## incidente-split-brain.log
+
+{{quiz:c6-incident-1}}

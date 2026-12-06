@@ -1,0 +1,436 @@
++++
+title = "SQL and the relational model"
+npc = "Card Indexer Rosalva"
+hello = [
+  "Mind the drawer, it squeaks. Every card in this card file has a stamped number, and none repeats.",
+  "Want the customer of an order? Follow the number to the other card file. Just don't trust NULL.",
+]
+after = "A filter on the right-hand side goes in the ON. In the WHERE, rows with no match vanish without a sound."
+
+[techniques.filter-in-on]
+name = "Filter in the ON of a LEFT JOIN"
+desc = "A condition on the right table goes in the ON; in the WHERE, the rows with no match vanish and the left join becomes an inner."
+
+[techniques.not-exists]
+name = "NOT EXISTS in the anti-join"
+desc = "To find who has no match, use NOT EXISTS: one NULL in the subquery empties the NOT IN with no error at all."
+
+[techniques.count-column]
+name = "count(column) and coalesce"
+desc = "In a LEFT JOIN, count(o.id) counts only the matches (0 for who has none) and coalesce(sum(...), 0) turns the NULL into zero."
++++
+
+# Join returns pairs, and NULL doesn't match
+
+- Tables are linked by value: the PK identifies the row and the FK holds the other table's PK. In JPA, @ManyToOne is just the customer_id column.
+- NULL is unknown: NULL = NULL is not true, and WHERE and ON only let through what is true.
+- Each row of the join is a pair: INNER brings only the pairs, LEFT also the leftovers from the left with NULL, FULL the leftovers from both sides.
+- For who has no match, I use NOT EXISTS: a single NULL in the subquery makes NOT IN return zero rows, with no error.
+
+## ideia.md
+
+```md
+# Join returns pairs, and NULL doesn't match
+- In **SQL** (Structured Query Language), tables are linked by value, not by pointer.
+- The **PK** (Primary Key) identifies each row.
+- The **FK** (Foreign Key) holds the PK of another table, and the database guarantees it exists.
+- **NULL** is unknown: `NULL = NULL` is not true. WHERE and ON only let the true through.
+- **INNER** brings only the pairs. **LEFT** also brings the leftovers from the left; **FULL**, those from both sides.
+- Each row of the result is **a pair**, not a customer.
+```
+
+```notes
+4 = "In JPA (Jakarta Persistence API), `@ManyToOne(optional = false)` becomes `customer_id not null references customers(id)`."
+5 = "`x NOT IN (1, NULL)` is `x <> 1 AND x <> NULL`: the last is unknown, and the row never passes. `NOT EXISTS` only asks whether a match exists."
+```
+
+```panel
+kind = "table"
+title = "The chapter's data"
+caption = "Ana has 2 orders, Bruno 1, Carla none. Order 13 is a guest's."
+header = ["customers", "orders (id → customer_id)"]
+rows = [
+  ["1 Ana", "10 → 1"],
+  ["2 Bruno", "11 → 1"],
+  ["3 Carla", "12 → 2"],
+  ["", "13 → NULL"],
+]
+```
+
+## HandJoin.java
+
+```java
+import java.util.*;
+
+public class HandJoin {
+    record Customer(int id, String name) {}
+    record Order(int id, Integer customerId) {}
+    static final List<Customer> CUSTOMERS = List.of(
+        new Customer(1, "Ana"),
+        new Customer(2, "Bruno"),
+        new Customer(3, "Carla"));
+    static final List<Order> ORDERS = List.of(
+        new Order(10, 1), new Order(11, 1),
+        new Order(12, 2), new Order(13, null));
+
+    static List<String> nestedLoop(String type) {
+        var output = new ArrayList<String>();
+        var matchedIds = new HashSet<Integer>();
+        for (Customer c : CUSTOMERS) {
+            boolean found = false;
+            for (Order o : ORDERS) {
+                if (o.customerId() != null
+                        && o.customerId() == c.id()) {
+                    output.add(c.name() + " | " + o.id());
+                    found = true;
+                    matchedIds.add(o.id());
+                }
+            }
+            if (!found && !type.equals("INNER"))
+                output.add(c.name() + " | NULL");
+        }
+        if (type.equals("FULL"))
+            for (Order o : ORDERS)
+                if (!matchedIds.contains(o.id()))
+                    output.add("NULL | " + o.id());
+        return output;
+    }
+
+    public static void main(String[] args) {
+        for (var t : List.of("INNER", "LEFT", "FULL")) {
+            var r = nestedLoop(t);
+            System.out.println(t + ": " + r.size()
+                + " rows");
+            r.forEach(l -> System.out.println("  " + l));
+        }
+    }
+}
+```
+
+```output
+INNER: 3 rows
+  Ana | 10
+  Ana | 11
+  Bruno | 12
+LEFT: 4 rows
+  Ana | 10
+  Ana | 11
+  Bruno | 12
+  Carla | NULL
+FULL: 5 rows
+  Ana | 10
+  Ana | 11
+  Bruno | 12
+  Carla | NULL
+  NULL | 13
+```
+
+```notes
+20 = "NULL equals nothing, not even another NULL: order 13 never matches."
+27 = "The leftover enters once, with NULL on the other side."
+```
+
+```panel
+kind = "table"
+title = "Who shows up"
+caption = "RIGHT is the mirror of LEFT: the database runs it by swapping the sides."
+header = ["Join", "Who shows up", "Rows"]
+rows = [
+  ["INNER", "only the pairs", "3"],
+  ["LEFT", "pairs + Carla", "4"],
+  ["FULL", "pairs + Carla + order 13", "5"],
+]
+```
+
+# ON, WHERE and the order SQL follows
+
+- Logical order: FROM and ON, WHERE, GROUP BY, HAVING, SELECT, ORDER BY. The SELECT alias doesn't exist in the WHERE, but exists in the ORDER BY.
+- The ON decides who matches and the WHERE filters afterwards: a filter on the right of a LEFT goes in the ON, or the left becomes an inner.
+- count(*) counts the LEFT's leftover as 1; count(o.id) ignores NULL and gives 0.
+- sum of no rows is NULL, not 0: I use coalesce(sum(...), 0) before the value reaches a BigDecimal.
+
+## ideia.md
+
+```md
+# The order SQL follows
+- The **logical** order is not the writing order (see beside).
+- The alias is born in the SELECT: it doesn't exist in the WHERE, it exists in the ORDER BY.
+- The **ON** decides who matches. The **WHERE** filters afterwards, and `NULL > 50` is unknown.
+- Aggregates ignore NULL: `sum` with no value gives NULL; `coalesce(x, 0)` turns it into 0. Only `count(*)` counts the row.
+```
+
+```panel
+kind = "table"
+title = "Logical order"
+header = ["Order", "Clause", "Consequence"]
+rows = [
+  ["1", "FROM / JOIN ... ON", "the ON decides who matches"],
+  ["2", "WHERE", "no aliases or aggregations"],
+  ["3", "GROUP BY", "afterwards, only grouped or aggregated columns"],
+  ["4", "HAVING", "filters by sum, count"],
+  ["5", "SELECT", "aliases are born here"],
+  ["6", "ORDER BY / LIMIT", "uses aliases; without it, order is not guaranteed"],
+]
+```
+
+## CardJoin.java
+
+```java
+import java.util.*;
+import java.util.function.Predicate;
+
+public class CardJoin {
+    record Order(int id, Integer cust, int amount) {}
+    record Row(String name, Order o) {
+        public String toString() {
+            return name + " | "
+                + (o == null ? "NULL" : o.id());
+        }
+    }
+    static final Map<Integer, String> CUST = new TreeMap<>(
+        Map.of(1, "Ana", 2, "Bruno", 3, "Carla"));
+    static final List<Order> ORDERS = List.of(
+        new Order(10, 1, 120), new Order(11, 1, 35),
+        new Order(12, 2, 80), new Order(13, null, 42));
+
+    static List<Row> leftJoin(Predicate<Order> on) {
+        var r = new ArrayList<Row>();
+        CUST.forEach((id, name) -> {
+            int before = r.size();
+            for (Order o : ORDERS) // NULL never matches
+                if (id.equals(o.cust()) && on.test(o))
+                    r.add(new Row(name, o));
+            if (r.size() == before) // leftover with NULL
+                r.add(new Row(name, null));
+        });
+        return r;
+    }
+
+    public static void main(String[] args) {
+        System.out.println("ON amount > 50:\n  "
+            + leftJoin(o -> o.amount() > 50));
+        // WHERE runs later: NULL > 50 is unknown
+        System.out.println("WHERE amount > 50:\n  "
+            + leftJoin(o -> true).stream().filter(l ->
+                l.o() != null && l.o().amount() > 50)
+                .toList());
+    }
+}
+```
+
+```output
+ON amount > 50:
+  [Ana | 10, Bruno | 12, Carla | NULL]
+WHERE amount > 50:
+  [Ana | 10, Bruno | 12]
+```
+
+```notes
+37 = "The WHERE runs after the join: for Carla, `NULL > 50` is unknown and the row drops."
+```
+
+## armadilha.sql
+
+{{quiz:c2-trap-1}}
+
+## incidente-total.log
+
+{{quiz:c2-incident-1}}
+
+# Normalize: each fact in one place
+
+- Normalizing is storing each fact once, following the functional dependency: what determines what.
+- 1NF: one value per cell. 2NF: nothing depends on just a piece of the composite key. 3NF: a non-key column doesn't depend on another.
+- Without it: anomalies, an update that forgets a copy, a delete that takes another fact along, an impossible insert.
+- I denormalize on purpose, for a measured read or for history. price_paid on the item is not a copy: it is the fact of the sale.
+
+## ideia.md
+
+```md
+# Each fact in one place
+- **Functional dependency**: A determines B. The sku determines the product name, not the price of a past sale.
+- **1NF** (First Normal Form): one value per cell, no lists.
+- **2NF**: in a composite key, nothing depends on just a piece of it.
+- **3NF**: a non-key column doesn't depend on another non-key one. A UNIQUE column is also a key (**candidate key**).
+- Otherwise: update, delete and insert **anomalies**.
+- **Denormalizing** copies a fact on purpose: only for a measured read gain, with someone syncing the copies.
+```
+
+```panel
+kind = "table"
+title = "One violation per form"
+caption = "In 3NF, the city lives in customers and the order keeps only customer_id."
+header = ["Form", "Violation", "Anomaly"]
+rows = [
+  ["1NF", "`items = \"Mug x3; Cap x1\"` in the order", "\"how many mugs sold?\" requires splitting text"],
+  ["2NF", "`product_name` in the item, key `(order_id, sku)`", "renaming needs one update per item; a product with no sale has nowhere to go"],
+  ["3NF", "`city` in the order: depends on the customer", "Ana moves and a forgotten row gives two cities; deleting Bruno's order deletes his city"],
+]
+```
+
+## incidente-preco.txt
+
+{{quiz:c3-incident-1}}
+
+# How the database executes: plan and algorithms
+
+- SQL says what; the planner chooses how from the statistics, and EXPLAIN shows the plan.
+- Nested loop with an index wins when one side is small; hash join, many rows by equality; merge join, sorted inputs.
+- Neither PostgreSQL nor Hibernate indexes the FK: every queried FK, or one with DELETE on the parent, gets an index in a migration.
+- Seq Scan with Filter on the FK: the database read the whole table to find a few rows.
+
+## ideia.md
+
+```md
+# How the database executes
+- SQL is **declarative**: it says what, not how.
+- The **planner** chooses the cheapest plan from the tables' **statistics**.
+- The logical order from ch. 2 defines the result, not the work.
+- Three join algorithms: **nested loop**, **hash join** and **merge join**.
+- **EXPLAIN** shows the chosen plan.
+```
+
+```notes
+3 = "Old statistics, bad plan: ANALYZE updates them."
+```
+
+```panel
+kind = "table"
+title = "The three algorithms"
+header = ["Algorithm", "Wins when", "In EXPLAIN"]
+rows = [
+  ["Nested loop", "one small side, index on the other", "`Nested Loop`"],
+  ["Hash join", "many rows by equality: hash the smaller, probe with the larger", "`Hash Join`"],
+  ["Merge join", "inputs already sorted by the key", "`Merge Join`"],
+]
+```
+
+## JoinCost.java
+
+```java
+import java.util.*;
+
+public class JoinCost {
+    public static void main(String[] args) {
+        int nCust = 1_000, nOrd = 20_000;
+        int[] custOfOrder = new int[nOrd];
+        for (int i = 0; i < nOrd; i++)
+            custOfOrder[i] = 1 + (i % nCust);
+
+        // nested loop without index: each customer
+        // walks all the orders
+        long comparisons = 0, pairs = 0;
+        for (int c = 1; c <= nCust; c++)
+            for (int i = 0; i < nOrd; i++) {
+                comparisons++;
+                if (custOfOrder[i] == c) pairs++;
+            }
+
+        // hash join: build with the smaller,
+        // probe with the larger
+        var hash = new HashSet<Integer>();
+        long ops = 0, hashPairs = 0;
+        for (int c = 1; c <= nCust; c++) {
+            hash.add(c);
+            ops++;
+        }
+        for (int i = 0; i < nOrd; i++) {
+            ops++;
+            if (hash.contains(custOfOrder[i]))
+                hashPairs++;
+        }
+
+        var us = Locale.US;
+        System.out.printf(us, "Nested loop: %,d"
+            + " comparisons, %,d pairs%n",
+            comparisons, pairs);
+        System.out.printf(us, "Hash join: %,d"
+            + " operations, %,d pairs%n",
+            ops, hashPairs);
+    }
+}
+```
+
+```output
+Nested loop: 20,000,000 comparisons, 20,000 pairs
+Hash join: 21,000 operations, 20,000 pairs
+```
+
+```notes
+10 = "With an index on the inner side, the nested loop doesn't scan: it descends straight in. That's why it wins for 1 customer."
+```
+
+## incidente-fk.log
+
+{{quiz:c4-incident-1}}
+
+# Going deeper: what the interviewer digs into
+
+- A window function computes per group without collapsing the rows. Top-N per group: row_number() in a subquery, filtered outside, because the window runs in the SELECT, after the WHERE.
+- With 9000, 9000, 7000: row_number gives 1,2,3, rank 1,1,3 and dense_rank 1,1,2. "First N rows" is row_number with a tiebreaker; "N largest values" is dense_rank. offset 1 doesn't give the 2nd largest value.
+- A recursive CTE is anchor + UNION ALL + recursive part. Against a cycle: path in an array or CYCLE, plus a depth limit; UNION doesn't stop if level grows.
+- Since PostgreSQL 12, a CTE used once is inlined; MATERIALIZED forces the barrier. NOT IN doesn't become an anti-join: the default is NOT EXISTS. UNION deduplicates and charges for it; UNION ALL only concatenates.
+
+## TopN.java
+
+```java
+import java.util.*;
+
+public class TopN {
+    record Emp(int id, String name, int sal) {}
+
+    public static void main(String[] args) {
+        // already in order by sal desc, id
+        var dept = List.of(
+            new Emp(1, "Ana", 9000),
+            new Emp(2, "Bia", 9000),
+            new Emp(3, "Caio", 7000));
+        int rank = 0, dense = 0, previous = -1;
+        System.out.println("name  sal  row rank dense");
+        for (int i = 0; i < dept.size(); i++) {
+            var e = dept.get(i);
+            int row = i + 1;
+            if (e.sal() != previous) {
+                rank = row; // skips the tied
+                dense++;    // doesn't skip
+                previous = e.sal();
+            }
+            System.out.printf("%-4s %5d %3d %4d %5d%n",
+                e.name(), e.sal(), row, rank, dense);
+        }
+    }
+}
+```
+
+```output
+name  sal  row rank dense
+Ana   9000   1    1     1
+Bia   9000   2    1     1
+Caio  7000   3    3     2
+```
+
+```notes
+7 = "Without the tiebreaker id in the ORDER BY, which of the 9000s gets the 1 is arbitrary and can change between runs."
+```
+
+```panel
+kind = "text"
+title = "Top 2 per department, in SQL"
+caption = "The window doesn't collapse the rows, as GROUP BY would. The filter stays outside, in a subquery or CTE (Common Table Expression)."
+lines = [
+  "`select * from (`",
+  "`  select dept, name, salary,`",
+  "`    row_number() over (partition by dept`",
+  "`      order by salary desc, id) as rn`",
+  "`  from emp) t`",
+  "`where rn <= 2;`",
+]
+```
+
+## armadilha.sql
+
+{{quiz:c5-trap-1}}
+
+## incidente-hierarquia.log
+
+{{quiz:c5-incident-1}}

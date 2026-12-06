@@ -1,0 +1,367 @@
++++
+title = "Indexes"
+npc = "Guardian Clotilde of the Book Spines"
+hello = [
+  "I know the order of the spines by heart: aisle, shelf, rack. In three steps I reach any volume.",
+  "But my order only helps if you ask from the start of it, never from the middle.",
+]
+after = "Before you create an index, bring the query. The column order comes from it."
+
+[techniques.leading-column]
+name = "Filter column first"
+desc = "In a composite index, the first column is the one the query filters on; without it, the database scans the whole index."
+
+[techniques.expression-index]
+name = "Index on the expression"
+desc = "WHERE lower(email) only uses an index created on lower(email); the other way out is to store the value already normalized."
+
+[techniques.covering-index]
+name = "INCLUDE to cover"
+desc = "Put the columns the query returns in the leaves (INCLUDE), and the database answers with an Index Only Scan, without going to the table."
++++
+
+# Read little: the B-tree and its price
+
+- Without an index, finding a row means reading every 8 KB page of the table: Seq Scan.
+- A B-tree holds hundreds of sorted keys per page: 1 million fit in 3 levels, and the search reads 4 pages instead of 12,346.
+- The price is on writes: every INSERT writes to every tree; so does UPDATE, except HOT.
+
+## ideia.md
+
+```md
+# The database's back-of-book index
+To find the moqueca in the cookbook, you open the index at the back, under M.
+- In PostgreSQL, the table is a **heap**: 8 KB pages, in no order at all.
+- Without an index, the **SQL** (Structured Query Language) query reads every page and discards the rest: **Seq Scan**.
+- The **B-tree** is a tree of pages: root, internal nodes and leaves.
+- Each leaf holds the **key + the address of the row** in the table.
+- Each level multiplies the reach by hundreds: **1 million keys in 3 levels**.
+- The price: every **INSERT** writes to all the indexes, and they take up disk.
+```
+
+```panel
+kind = "bars"
+title = "Pages read to find 1 order"
+caption = "PostgreSQL 16, 1,000,000 orders. `EXPLAIN` of `WHERE id = 500001`: `Buffers: shared hit=4`."
+items = [
+  { label = "Seq Scan", value = 12346.0, color = "erro", text = "12,346" },
+  { label = "Index Scan", value = 4.0, color = "ok", text = "3 from the index + 1 from the table" },
+]
+```
+
+## IndexSearch.java
+
+```java
+import java.util.*;
+
+public class IndexSearch {
+    static final int ROWS = 81;  // per page
+    static final int KEYS = 366; // per page
+
+    record Page(long[] keys, Page[] children) {
+        boolean leaf() { return children == null; }
+    }
+
+    // bottom up: leaves, then internal nodes
+    static Page build(long[] sorted) {
+        var level = new ArrayList<Page>();
+        for (int i = 0; i < sorted.length; i += KEYS)
+            level.add(new Page(Arrays.copyOfRange(
+                sorted, i, Math.min(i + KEYS,
+                sorted.length)), null));
+        while (level.size() > 1) {
+            var above = new ArrayList<Page>();
+            for (int i = 0; i < level.size();
+                    i += KEYS) {
+                var g = level.subList(i, Math.min(
+                    i + KEYS, level.size()));
+                long[] sep = g.stream()
+                    .mapToLong(p -> p.keys()[0])
+                    .toArray();
+                above.add(new Page(sep,
+                    g.toArray(Page[]::new)));
+            }
+            level = above;
+        }
+        return level.get(0);
+    }
+
+    static int pagesToFind(Page p, long k) {
+        int reads = 0;
+        while (true) {
+            reads++;
+            int pos = Arrays.binarySearch(
+                p.keys(), k);
+            if (p.leaf()) return pos >= 0 ? reads : -1;
+            int c = pos >= 0 ? pos : -pos - 2;
+            p = p.children()[Math.max(c, 0)];
+        }
+    }
+
+    public static void main(String[] args) {
+        Locale.setDefault(Locale.US);
+        int n = 1_000_000;
+        long[] ids = new long[n];
+        for (int i = 0; i < n; i++) ids[i] = i + 1;
+        int pages = (n + ROWS - 1) / ROWS;
+        System.out.printf("Table: %,d rows"
+            + " in %,d pages%n", n, pages);
+        int h = pagesToFind(
+            build(ids), 500_000);
+        System.out.printf("B-tree: %d levels%n", h);
+        System.out.printf("Index Scan: %d + 1"
+            + " = %d pages%n", h, h + 1);
+    }
+}
+```
+
+```output
+Table: 1,000,000 rows in 12,346 pages
+B-tree: 3 levels
+Index Scan: 3 + 1 = 4 pages
+```
+
+```notes
+5 = "Measured on `orders_pkey`: 1 million keys in ~2,745 pages."
+39 = "In each page, binary search picks the right child: one page read per level."
+```
+
+```panel
+kind = "table"
+title = "The height grows as a log of base ~366"
+caption = "Pages read. Multiplying the table by 366 adds one level."
+header = ["Rows", "Index", "Seq Scan"]
+rows = [
+  ["1 thousand", "3", "13"],
+  ["1 million", "4", "12,346"],
+  ["100 million", "5", "1.2 million"],
+  ["10 billion", "5", "123 million"],
+]
+```
+
+## incidente-carga.log
+
+{{quiz:c1-incident-1}}
+
+# Column order rules
+
+- An index (a, b) is sorted by a and, within each a, by b: it only descends straight when the query fixes the 1st column.
+- Equality columns first, then the range or sort column: that way the index hands rows over in order, without a Sort.
+- "Index Scan" in the plan is not enough: I check the Buffers. Scanning the whole index also shows up as Index Scan.
+- In Spring, @Table(indexes) only counts when Hibernate generates the schema; in production the index is born in a migration.
+
+## ideia.md
+
+```md
+# The phone book
+Finding "Silva, Ana" is easy; finding "all the Anas" means reading the whole book.
+- **Composite** index `(a, b)`: sorted by `a` and, within each `a`, by `b`.
+- Only whoever fixes the **1st column** descends straight (leftmost prefix).
+- Rule: **equality first, range or sort after**.
+```
+
+```notes
+4 = "PostgreSQL 18 has skip scan when the 1st column has few distinct values. It doesn't replace the right order."
+```
+
+```panel
+kind = "table"
+title = "Does the index (customer_id, created_at) help?"
+header = ["Query", "Helps?"]
+rows = [
+  ["`customer_id = ?`", "yes, descends"],
+  ["`customer_id = ? AND created_at >= ?`", "yes, reads a stretch"],
+  ["`customer_id = ? ORDER BY created_at DESC LIMIT 5`", "yes, no Sort: 8 pages, 0.010 ms"],
+  ["only `created_at` between 10:00 and 10:05", "no: 3,840 pages, 16.8 ms"],
+]
+```
+
+## CompositeIndex.java
+
+```java
+import java.util.*;
+
+public class CompositeIndex {
+    static final long M = 1_000_000; // room for the id
+
+    public static void main(String[] args) {
+        int n = 100_000;
+        var custHour = new TreeSet<Long>(); // B-tree
+        var hourCust = new TreeSet<Long>();
+        for (long id = 0; id < n; id++) {
+            long cust = id % 1000, hour = id % 24;
+            custHour.add((cust * 100 + hour) * M + id);
+            hourCust.add((hour * 10_000 + cust) * M + id);
+        }
+        System.out.println("Seq Scan: " + (n + 80) / 81
+            + " pages, " + n + " rows read");
+        // (customer_id, hour) WHERE customer_id = 42
+        var a = custHour.subSet(4200 * M, 4300 * M);
+        System.out.println("(customer, hour) customer=42: "
+            + a.size() + " entries read");
+        // (customer_id, hour) WHERE hour = 10:
+        // the 10s are scattered, reads everything
+        int reads = 0, found = 0;
+        for (long k : custHour) {
+            reads++;
+            if (k / M % 100 == 10) found++;
+        }
+        System.out.println("(customer, hour) hour=10: "
+            + reads + " read, " + found + " found");
+        // (hour, customer_id) WHERE hour = 10
+        var c = hourCust.subSet(100_000 * M, 110_000 * M);
+        System.out.println("(hour, customer) hour=10: "
+            + c.size() + " read");
+    }
+}
+```
+
+```output
+Seq Scan: 1235 pages, 100000 rows read
+(customer, hour) customer=42: 100 entries read
+(customer, hour) hour=10: 100000 read, 4167 found
+(hour, customer) hour=10: 4167 read
+```
+
+```notes
+18 = "Descend and read a contiguous stretch: that's what an Index Scan does."
+24 = "Without the 1st column, there's no stretch: it reads everything."
+```
+
+## incidente-relatorio.log
+
+{{quiz:c2-incident-1}}
+
+# The planner decides: selectivity and EXPLAIN
+
+- The planner estimates how many rows the filter passes and picks the cheapest plan.
+- Via the index, each row is a random jump (cost 4 vs 1): with many rows, Seq Scan wins.
+- In EXPLAIN (ANALYZE, BUFFERS) I compare estimated vs actual, Index Cond vs Filter, and Buffers.
+- Slow query: find it by total time in pg_stat_statements, read the plan, change one thing, recheck.
+
+## ideia.md
+
+```md
+# The avenue or the side streets
+The maps app takes side streets to the bakery, the avenue across the city.
+- **Selectivity**: how many rows the filter passes, estimated from statistics (`ANALYZE`, autovacuum).
+- A sequential page costs **1**; a random one costs **4** (`random_page_cost`).
+- **Bitmap Scan**: the index marks pages and the table is read in physical order, each page once.
+```
+
+```panel
+kind = "table"
+title = "Estimated cost by fraction of rows"
+caption = "Lowest cost wins. At 1%, the Bitmap already touched 6,938 of 12,346 pages."
+header = ["Rows", "Bitmap", "Index", "Seq"]
+rows = [
+  ["0.09%", "**3,507**", "4,513", "24,846"],
+  ["1%", "**13,048**", "31,893", "24,846"],
+  ["35%", "24,848", "60,920", "**24,846**"],
+]
+```
+
+## incidente-status.log
+
+{{quiz:c3-incident-1}}
+
+## plano-anotado.log
+
+```log
+# where customer_id = 4242, index on customer_id
+Bitmap Heap Scan on orders
+  (cost=4.51..47.66 rows=11) (actual rows=9)
+  Heap Blocks: exact=9
+  Buffers: shared hit=9 read=3
+  ->  Bitmap Index Scan on idx_orders_customer
+        (cost=0.00..4.51 rows=11)
+        Index Cond: (customer_id = 4242)
+        Buffers: shared read=3
+Execution Time: 0.056 ms
+```
+
+```notes
+1 = "`EXPLAIN (ANALYZE, BUFFERS)` output. Find the culprit by total time in `pg_stat_statements`: 5 ms × 1 million calls beats one 2 s query."
+3 = "`cost` = startup..total. `rows=11` estimated vs 9 actual: good estimate."
+5 = "`hit` = PostgreSQL cache; `read` = request to the operating system."
+6 = "The most indented node runs first."
+8 = "Index Cond filters in the index; Filter, after reading the row."
+9 = "Root, internal, leaf: the height."
+```
+
+# When the index doesn't help, and the ones that do
+
+- The index stores the raw column, in order: a function on the column, a cast, LIKE with a leading % or skipping the 1st column hide that order.
+- The way out: write the query as the index is, or create the index as the query asks, like lower(email).
+- A partial index stores only the rows of a fixed WHERE; INCLUDE puts in the leaves what the query returns, for an Index Only Scan.
+
+## ideia.md
+
+```md
+# Write the index the way the query asks
+- They hide the order: a **function** on the column, a type **cast**, `LIKE` with a **leading %**, **skipping the 1st column**.
+- **Expression**: `(lower(email))`. Serves `lower(email)` queries.
+- **Partial**: `(created_at) WHERE status = 'PENDING'` stores only 9% of the table.
+- **INCLUDE**: `(customer_id, created_at) INCLUDE (amount)` covers the query (**covering index**): **Index Only Scan**.
+- In PostgreSQL every index points to the row in the heap.
+```
+
+```notes
+5 = "High Heap Fetches in the plan: stale visibility map. VACUUM keeps it fresh."
+6 = "In MySQL's InnoDB the table lives in the primary key (clustered); secondary indexes point to it."
+```
+
+```panel
+kind = "table"
+title = "Measured on the page"
+header = ["Case", "Before", "After"]
+rows = [
+  ["`lower(email) = ?`", "Seq Scan, 182 ms", "index on `lower(email)`: 0.02 ms"],
+  ["`select created_at, amount`", "Bitmap: 3 + 9 pages", "Index Only Scan: 4 pages, `Heap Fetches: 0`"],
+]
+```
+
+## incidente-login.log
+
+{{quiz:c4-incident-1}}
+
+## armadilha.sql
+
+{{quiz:c4-trap-1}}
+
+# Going deeper: pagination, counting and what the interviewer digs into
+
+- OFFSET produces and throws away the skipped rows: page 5000 is slow even with an index.
+- Keyset: WHERE (created_at, id) < (:c, :id) with an index (created_at, id). The id breaks ties; you lose the jump to page N, you gain stability.
+- An exact count(*) is a scan because of MVCC: show an estimate or just "has next".
+- A unique e-mail among active users only is a partial unique index WHERE deleted_at IS NULL.
+
+## incidente-paginacao.log
+
+{{quiz:c5-incident-1}}
+
+## keyset.md
+
+```md
+# Keyset: start from where you stopped
+`SELECT * FROM orders`
+`WHERE (created_at, id) < (:lastCreatedAt, :lastId)`
+`ORDER BY created_at DESC, id DESC LIMIT 50;`
+In Spring Data 3: `Window<Order> findFirst50ByOrderByCreatedAtDescIdDesc(ScrollPosition pos)`, with `ScrollPosition.keyset()`.
+```
+
+```notes
+3 = "Plan: `Index Scan Backward`, `Index Cond: (ROW(created_at, id) < ROW(...))`. The id breaks ties: created_at isn't unique, and without it rows are skipped or repeated."
+4 = "With OFFSET, an insert during scrolling pushes everything: duplicates or gaps. With keyset, it doesn't."
+```
+
+```panel
+kind = "list"
+title = "What comes up most"
+items = [
+  "**HOT**: `fillfactor = 90` leaves room in the page, but only applies to new pages. Compare `n_tup_hot_upd` with `n_tup_upd`.",
+  "**Correlated columns** (city and country): `CREATE STATISTICS` and `ANALYZE`.",
+  "**Partial unique index**: uniqueness only holds among the rows that enter the index. And in UNIQUE, NULL is not equal to another NULL: (1, NULL) goes in twice.",
+  "**Leaving the B-tree**: GIN (Generalized Inverted Index) for jsonb and arrays, BRIN (Block Range Index) for logs by date, GiST (Generalized Search Tree) for non-overlapping ranges.",
+]
+```

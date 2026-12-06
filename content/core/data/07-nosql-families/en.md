@@ -1,0 +1,463 @@
++++
+title = "NoSQL families"
+npc = "Surveyor Nívea Trilha"
+hello = [
+  "A good tunnel is dug where the people walk the most.",
+  "First tell me which questions you ask. Then I draw the map.",
+]
+after = "Embed what travels together. What grows without end gets a tunnel of its own."
+
+[techniques.embed-bounded]
+name = "Embed only the bounded"
+desc = "Embed what is read together and has a bounded size; what grows without end goes to another collection."
+
+[techniques.atomic-document-op]
+name = "One document, one operation"
+desc = "In MongoDB, $push and $inc on the same document are atomic, with no multi-document transaction."
+
+[techniques.write-majority]
+name = "Write concern majority"
+desc = "The write is acknowledged only when the majority of the replica set has it, and it survives a primary switch."
++++
+
+# The question picks the database
+
+- The relational database joins at query time; NoSQL stores data already in the shape of the most frequent question.
+- Each family makes one question fly: key-value by the key, document by the aggregate, wide-column by the partition key.
+- I start from the access patterns, not the schema. PostgreSQL stays the default in the core, and jsonb covers the flexible part.
+- A new question in wide-column is a new table, fed on write, never ALLOW FILTERING.
+
+## ideia.md
+
+```md
+# Model by the question, not by fashion
+- The relational model, from **SQL** (Structured Query Language), joins at query time.
+- **NoSQL** (Not only SQL) stores data in the shape of the most frequent question: the answer is built **on write**.
+- **Key-value** finds by the key. **Document** brings the whole aggregate in **JSON** (JavaScript Object Notation).
+- **Wide-column** only answers fast with the partition key.
+- The price: losing JOIN, transactions across records, free-form queries and, sometimes, strong consistency.
+- **PostgreSQL** stays the default of the transactional core.
+```
+
+```notes
+4 = "`$lookup` on every screen is a sign the model was designed as tables."
+7 = "`jsonb` with a GIN (Generalized Inverted Index) index covers the flexible part without leaving the database."
+```
+
+```panel
+kind = "table"
+title = "Each family, one question"
+caption = "Graph and time series: know how to recognize them. Day-to-day in Java is document and key-value."
+header = ["Family", "Flies", "Hurts"]
+rows = [
+  ["Key-value (Redis)", "\"session 8f3a?\"", "search outside the key"],
+  ["Document (MongoDB)", "\"the whole order 981\"", "report across collections"],
+  ["Wide-column (Cassandra)", "\"sensor 12 today\", millions of writes/s", "filter outside the key"],
+  ["Graph (Neo4j)", "\"accounts 3 transfers away from this one\"", "summing millions of records"],
+  ["Time series (InfluxDB)", "\"latency per minute\"", "changing an old point"],
+]
+```
+
+## incidente-filtering.log
+
+{{quiz:c1-incident-1}}
+
+# Embed or reference
+
+- In a document database the order flips: I list the questions and how often they run, and design so the most frequent one reads a single document.
+- I embed what is read together, belongs to the parent and has a bounded size, like the order items.
+- I reference what is shared, changes on its own or grows without limit, like the customer record or the reviews.
+- Copying a summary is right when it is a frozen fact, like the price paid, or almost never changes.
+- An unbounded array gets slow long before the 16 MiB ceiling: each new entry rewrites the whole document.
+
+## ideia.md
+
+```md
+# Embed or reference
+- In relational, I normalize and think about queries later. In a document database, the order **flips**: first the questions and how many times they run.
+- It is the customer's folder: staple the note, or write "see note 4471".
+- **Embed** what is read together, belongs to the parent and has a bounded size: the order items.
+- **Reference** what is shared, changes on its own or grows without limit: another collection, with the parent's id.
+- **Copy a summary** if it almost never changes or must stay frozen: the price paid is a historical fact, not a reference to the current price.
+```
+
+```notes
+6 = "The email copied into each order cost 4 writes, and between the 1st and the 4th someone reads the old one. Did the order need the current email?"
+```
+
+```panel
+kind = "table"
+title = "Same order, three models"
+caption = "A reference in a document database is relational without the database's help: the application does the JOIN."
+header = ["Pattern", "Embedded", "References", "Tables (SQL)"]
+rows = [
+  ["Order 981 screen", "1 read, 1 round trip", "8 read, 4 round trips", "8 read, 1 round trip (JOIN)"],
+  ["Ana changed her email", "4 written", "1 written", "1 written"],
+  ["Add item", "1 document, atomic", "2 records, transaction", "2 records, transaction"],
+]
+```
+
+## armadilha.java
+
+{{quiz:c2-trap-1}}
+
+## Reviews.java
+
+```java
+public class Reviews {
+    public static void main(String[] args) {
+        long kb = 1024, mb = kb * kb;
+        long perReview = 200;  // bytes (assumption)
+        long doc = 500;        // product without reviews
+        long embedded = 0, separate = 0;
+        for (int n = 1; n <= 20_000; n++) {
+            doc += perReview;
+            embedded += doc;           // rewrites everything
+            separate += perReview;     // 1 new doc
+            if (n == 1_000 || n == 20_000) {
+                System.out.println(n + " reviews:");
+                System.out.println("  document: "
+                    + doc / kb + " KB");
+                System.out.println("  embedded wrote "
+                    + embedded / mb + " MB");
+                System.out.println("  separate wrote "
+                    + separate / kb + " KB");
+            }
+        }
+        long ceiling = 16 * mb;   // 16 MiB per document
+        System.out.println("ceiling: "
+            + (ceiling - 500) / perReview + " reviews");
+        System.out.println("the screen shows 5 and reads "
+            + doc / kb + " KB");
+    }
+}
+```
+
+```output
+1000 reviews:
+  document: 195 KB
+  embedded wrote 95 MB
+  separate wrote 195 KB
+20000 reviews:
+  document: 3906 KB
+  embedded wrote 38158 MB
+  separate wrote 3906 KB
+ceiling: 83883 reviews
+the screen shows 5 and reads 3906 KB
+```
+
+```notes
+9 = "Each `$push` rewrites the whole document: the cost of a new review grows with the size of the product."
+21 = "16 MiB is the limit of BSON (Binary JSON), the document format. The slowdown comes much earlier."
+24 = "The way out: a `reviews` collection with an indexed `productId`, plus a summary on the product."
+```
+
+# One document, one operation
+
+- An operation on a single document is atomic: $push and $inc in the same updateOne go together, no transaction.
+- Reading, changing in Java and saving it whole loses a neighbor's write: I send $push and $inc to the database, or use @Version.
+- Across documents, a multi-document transaction costs more: I embed what changes together.
+- A compound index by the ESR rule, checked in explain: IXSCAN with keys examined near the returned.
+- In Spring Data MongoDB, @CompoundIndex creates no index since 3.0: the index goes in a migration.
+
+## ideia.md
+
+```md
+# One document, one operation
+- An operation on a single document is **atomic**, even when it touches several fields.
+- Reading, changing in Java and calling `save()` on the whole document **overwrites** what others wrote meanwhile.
+- Across documents, a **multi-document transaction**: since 4.0 on a replica set, and it costs more.
+- A compound index by the **ESR** rule (Equality, Sort, Range).
+- In `explain`, **COLLSCAN** reads the whole collection; **IXSCAN** goes through the index.
+```
+
+```notes
+4 = "On a sharded cluster, only since 4.2. Modeling to change one document is cheaper."
+5 = "`@CompoundIndex` only declares: since Spring Data 3.0, `auto-index-creation` is off."
+6 = "Compare keys examined (totalKeysExamined) with returned (nReturned): near 1 to 1 is good."
+```
+
+```panel
+kind = "table"
+title = "ESR: Ana's orders, newest first"
+caption = "Equality (customer) first, sort (date) after: the index delivers in order, no in-memory sort."
+header = ["Index", "Plan (mongosh)", "Examined"]
+rows = [
+  ["none", "`SORT <- COLLSCAN`", "4"],
+  ["`{ 'customer.id': 1, createdAt: -1 }`", "`FETCH <- IXSCAN`", "3"],
+]
+```
+
+## armadilha.java
+
+{{quiz:c3-trap-1}}
+
+## LostItem.java
+
+```java
+import java.util.*;
+
+public class LostItem {
+    record Order(List<String> items, long total) {
+        Order with(String item, long v) {
+            var l = new ArrayList<>(items);
+            l.add(item);
+            return new Order(l, total + v);
+        }
+    }
+
+    static Order db; // document 981
+
+    public static void main(String[] a) {
+        long mug = 4500; // cents
+        // two clicks on "Add mug"
+        db = fresh();
+        var r1 = db; // findById of the 1st click
+        var r2 = db; // findById of the 2nd click
+        db = r1.with("MUG-01", mug); // save
+        db = r2.with("MUG-01", mug); // save
+        show("whole save", db);
+
+        db = fresh();
+        pushInc("MUG-01", mug);
+        pushInc("MUG-01", mug);
+        show("push+inc in the db", db);
+    }
+
+    // updateOne with $push and $inc: the server
+    // applies the change to the current version
+    static synchronized void pushInc(
+            String item, long v) {
+        db = db.with(item, v);
+    }
+
+    static Order fresh() {
+        return new Order(List.of(
+            "COF-500 x2", "FLT-103", "MUG-01"), 11730);
+    }
+
+    static void show(String s, Order o) {
+        System.out.println(s + ": "
+            + o.items().size() + " items, R$ "
+            + o.total() / 100 + "."
+            + o.total() % 100);
+    }
+}
+```
+
+```output
+whole save: 4 items, R$ 162.30
+push+inc in the db: 5 items, R$ 207.30
+```
+
+```notes
+21 = "It is the trap's `findById` + `save`: the 2nd save writes the copy read before the 1st. Expected: 5 items."
+32 = "MongoDB guarantees this per document, no lock needed."
+```
+
+## incidente-indice.log
+
+{{quiz:c3-incident-1}}
+
+# The acknowledged write that vanished
+
+- In a replica set, the primary writes to the oplog and the secondaries copy it later; the write concern says when the client gets OK.
+- With w: 1, the OK comes from the primary alone. If it goes down before replicating, the elected node lacks the write, and the old primary undoes it in the rollback when it returns.
+- With w: majority, the OK waits for the majority. Nobody votes for a candidate with a lagging oplog, so the elected node has the write.
+- Majority is the default since MongoDB 5.0, except with an arbiter. I make it explicit in the connection, with retryWrites and an idempotent write.
+
+## ideia.md
+
+```md
+# The acknowledged write that vanished
+- In a **replica set**, the primary writes to the **oplog** (operations log), and the secondaries copy it later.
+- The **write concern** says when the client gets OK. With `w: 1`, the primary is enough.
+- With `w: "majority"`, the OK waits for the majority: 2 of 3 nodes.
+- In the election, nobody votes for a candidate with a lagging oplog: the elected node has what the majority has.
+- It is the default since 5.0, except with an arbiter, in a **PSA** (Primary-Secondary-Arbiter).
+```
+
+```notes
+3 = "Writing with `w: 1` \"for performance\" trades a few milliseconds for orders that can vanish."
+```
+
+## WriteConcernReplicaSet.java
+
+```java
+import java.util.*;
+
+public class WriteConcernReplicaSet {
+    record Node(String name, List<String> oplog) {
+        public String toString() {
+            return name + oplog;
+        }
+    }
+
+    public static void main(String[] args) {
+        scenario(false);
+        scenario(true);
+    }
+
+    static void scenario(boolean majority) {
+        System.out.println(majority
+            ? "== w: majority" : "== w: 1");
+        Node a = node("A"), b = node("B"), c = node("C");
+        a.oplog().add("990"); // writes on the primary
+        if (majority) b.oplog().add("990");
+        System.out.println("1. OK to the client: "
+            + List.of(a, b, c));
+        // 2. A goes down before replicating more
+        // 3. election between B and C
+        Node elected = b.oplog().size()
+            >= c.oplog().size() ? b : c;
+        System.out.println("3. elected: " + elected);
+        // 4. order 991 enters the new primary
+        elected.oplog().add("991");
+        // 5. A returns and compares with the primary
+        var undone = new ArrayList<>(a.oplog());
+        undone.removeAll(elected.oplog());
+        System.out.println("5. rollback on A: "
+            + (undone.isEmpty() ? "nothing" : undone));
+        System.out.println("6. does order 990 exist? "
+            + elected.oplog().contains("990"));
+    }
+
+    static Node node(String name) {
+        return new Node(name,
+            new ArrayList<>(List.of("980")));
+    }
+}
+```
+
+```output
+== w: 1
+1. OK to the client: [A[980, 990], B[980], C[980]]
+3. elected: B[980]
+5. rollback on A: [990]
+6. does order 990 exist? false
+== w: majority
+1. OK to the client: [A[980, 990], B[980, 990], C[980]]
+3. elected: B[980, 990]
+5. rollback on A: nothing
+6. does order 990 exist? true
+```
+
+```notes
+20 = "With majority, the OK waits for B to copy: 2 of 3 nodes have 990."
+25 = "In real life, whoever has the newest oplog wins because the others refuse the vote to whoever is behind."
+33 = "MongoDB keeps what was undone in a separate .bson file. Nobody warns the client."
+```
+
+```panel
+kind = "flow"
+title = "With w: 1"
+steps = [
+  "A writes 990 and acknowledges",
+  "A goes down",
+  "B is elected",
+  "order 991 continues on B",
+  "A returns",
+]
+```
+
+## incidente-rollback.log
+
+{{quiz:c4-incident-1}}
+
+# Going deeper: what the interviewer digs into
+
+- Cassandra is LSM: the write goes to the commit log and the memtable, and nothing on disk is changed; reads and compaction pay the bill.
+- Deleting is writing a tombstone. A queue in Cassandra makes the read cross thousands of them: a warning at 1,000, the query aborted at 100,000.
+- The tombstone lives gc_grace_seconds (10 days) so a replica that was down does not resurrect the data; the repair runs within that period.
+- A big partition cannot be split: I put a bucket in the key (customer + month, or hash % N) and fan out on read.
+- Writing with majority and reading from a secondary can bring the old value, because the default read concern is local. In DynamoDB, the GSI only has eventual reads.
+
+## lsm.md
+
+```md
+# Why writing to Cassandra is cheap
+- A database with a **B-tree** (PostgreSQL) finds the page on disk and rewrites it in place.
+- Cassandra is **LSM** (Log-Structured Merge): it never modifies the disk.
+- The write goes to the end of the **commit log** and to a sorted in-memory table, the **memtable**.
+- When full, the memtable becomes an **SSTable** (Sorted String Table), immutable.
+- **Compaction** merges SSTables and keeps the newest version of each row.
+```
+
+```notes
+5 = "Reading may need several SSTables. Each one's bloom filter says \"definitely not here\" or \"maybe here\", and avoids opening most of them."
+6 = "Write amplification: compaction rewrites the same data several times on disk."
+```
+
+```panel
+kind = "table"
+title = "B-tree vs LSM"
+header = ["", "B-tree", "LSM"]
+rows = [
+  ["Write", "updates the page (random)", "commit log + memtable (sequential)"],
+  ["Read", "one path down the tree", "memtable + several SSTables"],
+  ["Delete", "removes the entry", "writes a tombstone"],
+]
+```
+
+## JobQueue.java
+
+```java
+import java.util.*;
+
+public class JobQueue {
+    static final String DEAD = "tombstone";
+
+    public static void main(String[] a) {
+        for (int n : new int[] {500, 50_000, 150_000})
+            read(n);
+    }
+
+    // n jobs inserted, processed and deleted;
+    // 1 new job waits at the head of the queue
+    static void read(int n) {
+        var partition =
+            new TreeMap<Integer, String>();
+        for (int id = 0; id < n; id++) {
+            partition.put(id, "job"); // INSERT
+            partition.put(id, DEAD);  // DELETE
+        }
+        partition.put(n, "job");
+        int dead = 0;
+        for (var v : partition.values()) {
+            if (v != DEAD) break;
+            if (++dead > 100_000) {
+                System.out.println(n
+                    + ": ERROR query aborted");
+                return;
+            }
+        }
+        System.out.println(n + ": "
+            + (dead > 1_000 ? "WARN " : "ok ")
+            + "1 live, " + dead + " tombstones");
+    }
+}
+```
+
+```output
+500: ok 1 live, 500 tombstones
+50000: WARN 1 live, 50000 tombstones
+150000: ERROR query aborted
+```
+
+```notes
+18 = "The DELETE does not remove the row: it writes a marker. Only compaction discards it."
+24 = "Cassandra's defaults: tombstone_warn_threshold 1,000 (only warns) and tombstone_failure_threshold 100,000 (aborts)."
+```
+
+## incidente-zumbi.log
+
+{{quiz:c5-incident-1}}
+
+## consistencia.md
+
+```md
+# Reading right after writing
+- In MongoDB, the **read preference** picks the node; the **read concern** picks what you see: `local` or `majority`.
+- Causal session with read and write concern majority: the secondary waits to catch up with your write.
+- In DynamoDB, the table accepts **ConsistentRead**, at twice the read cost. The **GSI** (Global Secondary Index) is updated asynchronously and refuses it.
+```
