@@ -536,6 +536,8 @@ struct Colors {
     mouth: Rgba,
     glasses: Rgba,
     beard: Rgba,
+    beard_side: Rgba,
+    bald_side: Rgba,
     cap: Rgba,
 }
 
@@ -572,6 +574,12 @@ impl Colors {
             glasses: pal.glasses,
             // The beard is the hair's colour, a little darker.
             beard: hair.shade(-0.1),
+            // One tone darker on the ear side in three-quarter, so a light
+            // beard joins the hair instead of reading as a cheek patch.
+            beard_side: hair.shade(-0.3),
+            // A bald head's side hair, blended towards the skin so it reads
+            // as a thin ring of hair, not as ear cups.
+            bald_side: hair.mix(skin, 0.4),
             // The cap matches the shirt, as in the isometric characters.
             cap: shirt.shade(-0.1),
         }
@@ -832,7 +840,7 @@ fn head(b: &mut Body, key: &SpriteKey, d: Drawing, hy: i32, c: &Colors) {
             b.p(6, hy + 14, 16, 1, c.skin_d);
             if bald {
                 b.p(7, hy, 14, 1, skin_lit);
-                b.p(4, hy + 5, 4, 4, h);
+                b.p(4, hy + 5, 4, 3, c.bald_side);
             } else if cap.is_none() {
                 b.p(4, hy - 3, 20, 6, h);
                 b.p(6, hy - 4, 16, 1, h);
@@ -866,6 +874,7 @@ fn head(b: &mut Body, key: &SpriteKey, d: Drawing, hy: i32, c: &Colors) {
             b.p(18, hy + 8, 1, 1, c.skin.shade(-0.22));
             if key.beard {
                 b.p(10, hy + 9, 13, 6, c.beard);
+                b.p(10, hy + 9, 2, 6, c.beard_side);
                 b.p(16, hy + 11, 4, 1, c.mouth);
             } else {
                 b.p(17, hy + 10, 2, 1, c.mouth);
@@ -883,7 +892,7 @@ fn head(b: &mut Body, key: &SpriteKey, d: Drawing, hy: i32, c: &Colors) {
             b.p(22, hy, 1, 15, c.skin_d);
             if bald {
                 b.p(7, hy, 14, 2, skin_lit);
-                b.p(4, hy + 5, 15, 4, h);
+                b.p(4, hy + 5, 15, 3, c.bald_side);
             } else if cap.is_none() {
                 let hlen = if long { 23 } else { 15 };
                 let (sx, sw) = if long { (3, 19) } else { (4, 17) };
@@ -916,8 +925,8 @@ fn head(b: &mut Body, key: &SpriteKey, d: Drawing, hy: i32, c: &Colors) {
             b.p(6, hy + 14, 16, 1, c.skin_d);
             if bald {
                 b.p(7, hy, 14, 1, skin_lit);
-                b.p(4, hy + 5, 2, 4, h);
-                b.p(22, hy + 5, 2, 4, h);
+                b.p(4, hy + 5, 2, 3, c.bald_side);
+                b.p(22, hy + 5, 2, 3, c.bald_side);
             } else if cap.is_none() {
                 b.p(4, hy - 3, 20, 6, h);
                 b.p(6, hy - 4, 16, 1, h);
@@ -967,7 +976,7 @@ fn head(b: &mut Body, key: &SpriteKey, d: Drawing, hy: i32, c: &Colors) {
             b.p(22, hy, 1, 15, c.skin_d);
             if bald {
                 b.p(7, hy, 14, 2, skin_lit);
-                b.p(4, hy + 5, 20, 4, h);
+                b.p(4, hy + 5, 20, 3, c.bald_side);
             } else if cap.is_none() {
                 let hlen = if long { 23 } else { 15 };
                 b.p(
@@ -1003,7 +1012,7 @@ fn head(b: &mut Body, key: &SpriteKey, d: Drawing, hy: i32, c: &Colors) {
             b.p(7, hy + 14, 14, 1, c.skin_d);
             if bald {
                 b.p(8, hy, 12, 1, skin_lit);
-                b.p(15, hy + 5, 6, 4, h);
+                b.p(15, hy + 5, 6, 3, c.bald_side);
             } else if cap.is_none() {
                 b.p(5, hy - 3, 18, 6, h);
                 b.p(7, hy - 4, 14, 1, h);
@@ -1498,6 +1507,88 @@ mod tests {
         Look {
             shirt: 3,
             ..look(hair)
+        }
+    }
+
+    fn luma(c: Rgba) -> u32 {
+        299 * u32::from(c.r) + 587 * u32::from(c.g) + 114 * u32::from(c.b)
+    }
+
+    fn distance(a: Rgba, b: Rgba) -> u32 {
+        let d = |x: u8, y: u8| u32::from(x.abs_diff(y)).pow(2);
+        d(a.r, b.r) + d(a.g, b.g) + d(a.b, b.b)
+    }
+
+    /// The columns of `pic` where `color` shows.
+    fn columns_of(pic: &Pixels, color: Rgba) -> Vec<i32> {
+        (0..SPRITE_W)
+            .filter(|&x| (0..SPRITE_H).any(|y| pic.get_buf(x, y) == color))
+            .collect()
+    }
+
+    /// In the three-quarter view the beard is one tone darker on the ear
+    /// side, so a light beard joins the hair instead of reading as a patch
+    /// on the cheek; for every hair colour, and mirrored on the other side.
+    #[test]
+    fn quarter_beard_darker_on_ear_side() {
+        for hair_color in 0..Look::HAIR_COLORS {
+            let l = Look {
+                hair_color,
+                skin: Look::SKIN_TONES - 1,
+                beard: true,
+                ..look(3)
+            };
+            let key = SpriteKey::new(&l, act(Heading::FrontRight, Pose::Stand), &CHARACTERS);
+            let c = Colors::new(&key, &CHARACTERS);
+            assert!(luma(c.beard_side) < luma(c.beard), "hair {hair_color}");
+            let pic = draw(&key, &CHARACTERS);
+            let side = columns_of(&pic, c.beard_side);
+            let body = columns_of(&pic, c.beard);
+            assert!(!side.is_empty() && !body.is_empty(), "hair {hair_color}");
+            // The face turns right, so the ear is on the left.
+            assert!(side.iter().max() < body.iter().min(), "hair {hair_color}");
+            // Only the three-quarter view has it.
+            let front = picture(&l, Heading::Front, Pose::Stand);
+            assert!(columns_of(&front, c.beard_side).is_empty());
+        }
+    }
+
+    /// A bald head's ring of side hair is shorter (three rows, not four)
+    /// and blended towards the skin, so it reads as hair, not ear cups; no
+    /// pixel of the full hair colour is left.
+    #[test]
+    fn bald_side_hair_short_and_near_skin() {
+        // The side hair's rectangles before this change had 4 rows.
+        let old = [
+            (Heading::Front, 2 * 2 * 4),
+            (Heading::FrontRight, 4 * 4),
+            (Heading::Right, 6 * 4),
+            (Heading::BackRight, 15 * 4),
+            (Heading::Back, 20 * 4),
+        ];
+        for hair_color in 0..Look::HAIR_COLORS {
+            let l = Look {
+                hair_color,
+                ..look(3)
+            };
+            for (heading, before) in old {
+                let key = SpriteKey::new(&l, act(heading, Pose::Stand), &CHARACTERS);
+                let c = Colors::new(&key, &CHARACTERS);
+                assert!(distance(c.bald_side, c.skin) < distance(c.hair, c.skin));
+                let pic = draw(&key, &CHARACTERS);
+                let count = |color: Rgba| {
+                    (0..SPRITE_H)
+                        .flat_map(|y| (0..SPRITE_W).map(move |x| (x, y)))
+                        .filter(|&(x, y)| pic.get_buf(x, y) == color)
+                        .count()
+                };
+                assert_eq!(count(c.hair), 0, "{heading:?} hair {hair_color}");
+                assert_eq!(
+                    count(c.bald_side),
+                    before * 3 / 4,
+                    "{heading:?} hair {hair_color}"
+                );
+            }
         }
     }
 }
