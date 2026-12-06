@@ -257,7 +257,7 @@ async fn github_callback(
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
     let clear_state = (header::SET_COOKIE, oauth_state::clear_cookie());
-    match finish_github_login(&state, &headers, query).await {
+    match finish_oauth_login(&state, &headers, query).await {
         Ok(session_cookie) => (
             // Two `Set-Cookie` headers: an array of pairs appends both.
             [clear_state, (header::SET_COOKIE, session_cookie)],
@@ -280,7 +280,7 @@ async fn github_callback(
 // Book ch. 9 (the ? operator): `Option`s become a refusal with
 // `ok_or(..)?`, and `sign_in`'s `AuthError` becomes one through
 // `From<AuthError> for LoginRefusal`, so the flow reads top to bottom.
-async fn finish_github_login(
+async fn finish_oauth_login(
     state: &AppState,
     headers: &HeaderMap,
     query: CallbackQuery,

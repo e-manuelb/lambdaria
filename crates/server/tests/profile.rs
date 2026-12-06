@@ -38,9 +38,14 @@ fn settings() -> Settings {
 /// the 16+ confirmation, and returns the session cookie of a new session.
 async fn signed_in_account(pool: &PgPool, age_confirmed: bool) -> String {
     let (id,): (i64,) = sqlx::query_as(
-        "INSERT INTO accounts (github_id, github_login, lang, age_confirmed_at)
-         VALUES (1, 'octo', 'pt', CASE WHEN $1 THEN now() END)
-         RETURNING id",
+        "WITH account AS (
+             INSERT INTO accounts (lang, age_confirmed_at)
+             VALUES ('pt', CASE WHEN $1 THEN now() END)
+             RETURNING id
+         )
+         INSERT INTO auth_identities (account_id, provider, provider_user_id, login)
+         SELECT id, 'github', '1', 'octo' FROM account
+         RETURNING account_id",
     )
     .bind(age_confirmed)
     .fetch_one(pool)

@@ -181,20 +181,21 @@ pub(crate) struct Account {
 impl Account {
     /// Loads the account with this id.
     ///
-    /// The login comes from the account's first identity. An account an
-    /// older server created after migration 0004 has none until its next
-    /// login, so the deprecated `github_login` column stands in for it.
+    /// The login comes from the account's first identity (ADR 026). Every
+    /// account has one: migration 0004 copied the old accounts, and a login
+    /// creates the account and its identity in one transaction. The join
+    /// skips an account without one, which then counts as signed out.
     pub async fn load(pool: &PgPool, id: i64) -> Result<Option<Account>, AuthError> {
         let account = sqlx::query_as(
-            "SELECT a.id,
-                    COALESCE(
-                        (SELECT i.login FROM auth_identities i
-                         WHERE i.account_id = a.id ORDER BY i.id LIMIT 1),
-                        a.github_login
-                    ) AS login,
+            "SELECT a.id, i.login,
                     a.display_name, a.lang, a.track, a.look::text AS look,
                     a.profile_done_at IS NOT NULL AS profile_done
-             FROM accounts a WHERE a.id = $1",
+             FROM accounts a
+             JOIN LATERAL (
+                 SELECT login FROM auth_identities
+                 WHERE account_id = a.id ORDER BY id LIMIT 1
+             ) i ON true
+             WHERE a.id = $1",
         )
         .bind(id)
         .fetch_optional(pool)
@@ -277,13 +278,13 @@ pub(crate) async fn sign_in<P: IdentityProvider>(
 }
 
 /// Finds or creates the account of `user` at `provider`, inside the
-/// caller's transaction, and returns its id.
+/// caller's transaction, and returns its id. Only `auth_identities` says
+/// who the user is; the deprecated `accounts.github_id` and
+/// `accounts.github_login` are neither read nor written (ADR 026).
 ///
 /// - Known identity: refreshes its login (it may have been renamed; the id
-///   never changes) and the account's deprecated `github_login`.
-/// - Unknown identity: creates the account and its identity. If an older
-///   server already made the account (same `github_id`, no identity), that
-///   account is reused and gets its identity now.
+///   never changes).
+/// - Unknown identity: creates the account and its identity.
 ///
 /// A new account records `age_confirmed_at` and `lang`, as [`sign_in`]
 /// explains.
@@ -299,87 +300,107 @@ async fn upsert_account(
     lang: Option<Lang>,
 ) -> Result<i64, AuthError> {
     let provider_user_id = user.provider_user_id();
-    // Lock order: every login locks the account row first and the identity
-    // row second, in both branches below. Two logins of the same user at
-    // once then wait for each other on the account row and never hold the
-    // two locks crosswise (which PostgreSQL ends with "deadlock detected").
-    // So this lookup takes no lock; the account row's lock, held until the
-    // commit, makes the logins of one user run one after the other.
-    let known: Option<(i64,)> = sqlx::query_as(
+    if let Some(account_id) = find_identity(conn, provider, &provider_user_id).await? {
+        refresh(conn, account_id, provider, user).await?;
+        return Ok(account_id);
+    }
+
+    // First sight of this user: a new account, then its identity.
+    let (account_id,): (i64,) = sqlx::query_as(
+        "INSERT INTO accounts (lang, age_confirmed_at) VALUES ($1, now()) RETURNING id",
+    )
+    .bind(lang.map(Lang::tag))
+    .fetch_one(&mut *conn)
+    .await?;
+    // Concurrent first logins of one user (a double click, several tabs):
+    // each found no identity above and made its own account. The unique
+    // key `(provider, provider_user_id)` lets only one identity in. A
+    // second insert waits until the first transaction ends; if it
+    // committed, `DO NOTHING` inserts nothing and `RETURNING` gives no
+    // row, so this login lost the race.
+    let claimed: Option<(i64,)> = sqlx::query_as(
+        "INSERT INTO auth_identities (account_id, provider, provider_user_id, login)
+         VALUES ($1, $2, $3, $4)
+         ON CONFLICT (provider, provider_user_id) DO NOTHING
+         RETURNING account_id",
+    )
+    .bind(account_id)
+    .bind(provider.as_str())
+    .bind(&provider_user_id)
+    .bind(&user.login)
+    .fetch_optional(&mut *conn)
+    .await?;
+    if claimed.is_some() {
+        return Ok(account_id);
+    }
+
+    // Lost the race: drop the account just made (nothing else points to
+    // it yet) and sign in to the winner's, as a later login would.
+    sqlx::query("DELETE FROM accounts WHERE id = $1")
+        .bind(account_id)
+        .execute(&mut *conn)
+        .await?;
+    // The winner committed, so its identity is visible now; it is gone
+    // only if that account was deleted in between, a race too rare to
+    // retry (the player signs in again). Book ch. 9 (`ok_or` then `?`):
+    // the missing row becomes an error, the transaction rolls back, and
+    // the account deleted above comes back as if nothing happened.
+    let winner = find_identity(conn, provider, &provider_user_id)
+        .await?
+        .ok_or(AuthError::Database(sqlx::Error::RowNotFound))?;
+    refresh(conn, winner, provider, user).await?;
+    Ok(winner)
+}
+
+/// The account id of an identity, if it exists.
+async fn find_identity(
+    conn: &mut PgConnection,
+    provider: Provider,
+    provider_user_id: &str,
+) -> Result<Option<i64>, AuthError> {
+    // This lookup takes no lock; see the lock order in `refresh`.
+    let row: Option<(i64,)> = sqlx::query_as(
         "SELECT account_id FROM auth_identities
          WHERE provider = $1 AND provider_user_id = $2",
     )
     .bind(provider.as_str())
-    .bind(&provider_user_id)
+    .bind(provider_user_id)
     .fetch_optional(&mut *conn)
     .await?;
+    Ok(row.map(|(account_id,)| account_id))
+}
 
-    // Book ch. 6 (match on Option): the two cases of a login, each with
-    // its own queries.
-    let account_id = match known {
-        Some((account_id,)) => {
-            // First the account row (the lock order above). The deprecated
-            // columns are kept in step until M3 drops them, because an
-            // older server still reads them (ADR 026).
-            sqlx::query(
-                "UPDATE accounts SET
-                     github_login = $2,
-                     age_confirmed_at = COALESCE(age_confirmed_at, now())
-                 WHERE id = $1",
-            )
-            .bind(account_id)
-            .bind(&user.login)
-            .execute(&mut *conn)
-            .await?;
-            // Then the identity: the login may have been renamed.
-            sqlx::query(
-                "UPDATE auth_identities SET login = $3
-                 WHERE provider = $1 AND provider_user_id = $2",
-            )
-            .bind(provider.as_str())
-            .bind(&provider_user_id)
-            .bind(&user.login)
-            .execute(&mut *conn)
-            .await?;
-            account_id
-        }
-        None => {
-            // First the account row (the lock order above): the insert, or
-            // on conflict the update, locks it. `github_id` is still NOT
-            // NULL UNIQUE (0001), so it is filled too; ON CONFLICT reuses
-            // an account that another login just made, or that an older
-            // server created.
-            let (account_id,): (i64,) = sqlx::query_as(
-                "INSERT INTO accounts (github_id, github_login, lang, age_confirmed_at)
-                 VALUES ($1, $2, $3, now())
-                 ON CONFLICT (github_id) DO UPDATE SET
-                     github_login = EXCLUDED.github_login,
-                     age_confirmed_at = COALESCE(accounts.age_confirmed_at, EXCLUDED.age_confirmed_at)
-                 RETURNING id",
-            )
-            .bind(user.id)
-            .bind(&user.login)
-            .bind(lang.map(Lang::tag))
-            .fetch_one(&mut *conn)
-            .await?;
-            // Then the identity. A login of the same user that committed
-            // since the SELECT above may have created it; then only its
-            // login changes.
-            sqlx::query(
-                "INSERT INTO auth_identities (account_id, provider, provider_user_id, login)
-                 VALUES ($1, $2, $3, $4)
-                 ON CONFLICT (provider, provider_user_id) DO UPDATE SET login = EXCLUDED.login",
-            )
-            .bind(account_id)
-            .bind(provider.as_str())
-            .bind(&provider_user_id)
-            .bind(&user.login)
-            .execute(&mut *conn)
-            .await?;
-            account_id
-        }
-    };
-    Ok(account_id)
+/// A later login of a known identity: confirms the account's age (an
+/// account from before the 16+ box has none) and refreshes the login.
+///
+/// Lock order: the account row first, the identity row second. Two logins
+/// of the same user at once then wait for each other on the account row
+/// and never hold the two locks crosswise (which PostgreSQL ends with
+/// "deadlock detected"); the account row's lock, held until the commit,
+/// makes them run one after the other.
+async fn refresh(
+    conn: &mut PgConnection,
+    account_id: i64,
+    provider: Provider,
+    user: &ProviderUser,
+) -> Result<(), AuthError> {
+    sqlx::query(
+        "UPDATE accounts SET age_confirmed_at = COALESCE(age_confirmed_at, now())
+         WHERE id = $1",
+    )
+    .bind(account_id)
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query(
+        "UPDATE auth_identities SET login = $3
+         WHERE provider = $1 AND provider_user_id = $2",
+    )
+    .bind(provider.as_str())
+    .bind(user.provider_user_id())
+    .bind(&user.login)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -399,11 +420,16 @@ mod tests {
         )
     }
 
+    /// `(provider user id, login)` of every account, from its identity.
     async fn accounts(pool: &PgPool) -> Vec<(i64, String)> {
-        sqlx::query_as("SELECT github_id, github_login FROM accounts ORDER BY id")
-            .fetch_all(pool)
-            .await
-            .unwrap()
+        sqlx::query_as(
+            "SELECT i.provider_user_id::bigint, i.login
+             FROM accounts a JOIN auth_identities i ON i.account_id = a.id
+             ORDER BY a.id",
+        )
+        .fetch_all(pool)
+        .await
+        .unwrap()
     }
 
     /// Many logins of the same new user at once (a double click, several
@@ -445,14 +471,16 @@ mod tests {
                 assert!(result.is_ok(), "round {round}: {:?}", result.err());
             }
             let (accounts, identities): (i64, i64) = sqlx::query_as(
-                "SELECT (SELECT count(*) FROM accounts WHERE github_login = $1),
+                "SELECT (SELECT count(*) FROM accounts),
                         (SELECT count(*) FROM auth_identities WHERE login = $1)",
             )
             .bind(&login)
             .fetch_one(&pool)
             .await
             .unwrap();
-            assert_eq!((accounts, identities), (1, 1), "round {round}");
+            // One new account per round: a login that lost the race
+            // left no account behind.
+            assert_eq!((accounts, identities), (round + 1, 1), "round {round}");
         }
     }
 

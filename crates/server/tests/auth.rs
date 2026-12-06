@@ -39,9 +39,10 @@ fn settings() -> Settings {
     }
 }
 
-/// Inserts an account and returns its id. `profile` fills the first-login
-/// profile (name, language, look) as Task 8 will.
-async fn insert_account(pool: &PgPool, github_id: i64, profile: Option<(&str, Lang)>) -> i64 {
+/// Inserts an account with its GitHub identity, as the login does, and
+/// returns its id. `profile` fills the first-login profile (name,
+/// language, look) as Task 8 does.
+async fn insert_account(pool: &PgPool, user_id: i64, profile: Option<(&str, Lang)>) -> i64 {
     let look = Look {
         hair: 1,
         hair_color: 2,
@@ -57,13 +58,16 @@ async fn insert_account(pool: &PgPool, github_id: i64, profile: Option<(&str, La
     };
     let done = profile.is_some();
     let (id,): (i64,) = sqlx::query_as(
-        "INSERT INTO accounts (github_id, github_login, display_name, lang, look,
-                               age_confirmed_at, profile_done_at)
-         VALUES ($1, 'octo', $2, $3, $4::jsonb, now(),
-                 CASE WHEN $5 THEN now() END)
-         RETURNING id",
+        "WITH account AS (
+             INSERT INTO accounts (display_name, lang, look, age_confirmed_at, profile_done_at)
+             VALUES ($2, $3, $4::jsonb, now(), CASE WHEN $5 THEN now() END)
+             RETURNING id
+         )
+         INSERT INTO auth_identities (account_id, provider, provider_user_id, login)
+         SELECT id, 'github', $1::bigint::text, 'octo' FROM account
+         RETURNING account_id",
     )
-    .bind(github_id)
+    .bind(user_id)
     .bind(name)
     .bind(lang)
     .bind(serde_json::to_string(&look).unwrap())
@@ -555,7 +559,22 @@ mod github_login {
         );
     }
 
+    /// `(provider user id, login)` of every account, read through its
+    /// identity (ADR 026), by account id.
     async fn accounts(pool: &PgPool) -> Vec<(i64, String)> {
+        sqlx::query_as(
+            "SELECT i.provider_user_id::bigint, i.login
+             FROM accounts a JOIN auth_identities i ON i.account_id = a.id
+             ORDER BY a.id",
+        )
+        .fetch_all(pool)
+        .await
+        .unwrap()
+    }
+
+    /// The deprecated `github_id` and `github_login` of every account, by
+    /// id. NULL since Task 4 for the accounts the server creates.
+    async fn github_columns(pool: &PgPool) -> Vec<(Option<i64>, Option<String>)> {
         sqlx::query_as("SELECT github_id, github_login FROM accounts ORDER BY id")
             .fetch_all(pool)
             .await
@@ -723,7 +742,9 @@ mod github_login {
 
         assert_eq!(accounts(&pool).await, vec![(101, "alice".to_string())]);
         let (age_confirmed, lang): (bool, Option<String>) = sqlx::query_as(
-            "SELECT age_confirmed_at IS NOT NULL, lang FROM accounts WHERE github_id = 101",
+            "SELECT a.age_confirmed_at IS NOT NULL, a.lang
+             FROM accounts a JOIN auth_identities i ON i.account_id = a.id
+             WHERE i.provider = 'github' AND i.provider_user_id = '101'",
         )
         .fetch_one(&pool)
         .await
@@ -791,8 +812,6 @@ mod github_login {
             identities(&pool).await,
             vec![(ids[0], "github".into(), "101".into(), "alice".into())]
         );
-        // The deprecated columns are still filled (dropped in M3).
-        assert_eq!(accounts(&pool).await, vec![(101, "alice".to_string())]);
     }
 
     #[sqlx::test]
@@ -841,27 +860,142 @@ mod github_login {
         assert_eq!(me["login"], "from-identity");
     }
 
-    #[sqlx::test]
-    async fn account_made_by_an_older_server_gets_its_identity_on_login(pool: PgPool) {
-        // A rolled-back server (before Task 8b) created Alice's account
-        // after 0004 ran, so she has no identity yet.
-        let (old,): (i64,) = sqlx::query_as(
-            "INSERT INTO accounts (github_id, github_login) VALUES (101, 'alice') RETURNING id",
+    // -----------------------------------------------------------------
+    // M3 Task 4 (ADR 026): the server stops using `accounts.github_id`
+    // and `accounts.github_login`; migration 0009 lets them be NULL.
+    // Book ch. 11 (tests that pin a migration's behavior): these tests
+    // fix what 0009 and the new login code promise, so a later change
+    // (Task 22 drops the columns) cannot break a rolling deploy silently.
+    // -----------------------------------------------------------------
+
+    /// Inserts an identity for `account`.
+    async fn insert_identity(pool: &PgPool, account: i64, provider_user_id: &str, login: &str) {
+        sqlx::query(
+            "INSERT INTO auth_identities (account_id, provider, provider_user_id, login)
+             VALUES ($1, 'github', $2, $3)",
         )
-        .fetch_one(&pool)
+        .bind(account)
+        .bind(provider_user_id)
+        .bind(login)
+        .execute(pool)
         .await
         .unwrap();
+    }
+
+    #[sqlx::test]
+    async fn new_account_has_no_github_columns(pool: PgPool) {
         let app = app_with(
             github_settings(spawn_mock_github().await),
             Some(pool.clone()),
         );
-        assert!(cookie_pair(&login(&app, "code-alice").await, COOKIE_NAME).is_some());
+        let session = cookie_pair(&login(&app, "code-alice").await, COOKIE_NAME).unwrap();
 
-        assert_eq!(account_ids(&pool).await, vec![old]);
+        assert_eq!(github_columns(&pool).await, vec![(None, None)]);
+        let ids = account_ids(&pool).await;
         assert_eq!(
             identities(&pool).await,
-            vec![(old, "github".into(), "101".into(), "alice".into())]
+            vec![(ids[0], "github".into(), "101".into(), "alice".into())]
         );
+        // A second login (renamed) still leaves them NULL.
+        login(&app, "code-alice-renamed").await;
+        assert_eq!(github_columns(&pool).await, vec![(None, None)]);
+        let me = json(send(&app, get_req("/me", Some(&session))).await).await;
+        assert_eq!(me["login"], "alice-renamed");
+    }
+
+    #[sqlx::test]
+    async fn login_uses_identity_only(pool: PgPool) {
+        // Alice's account, whose deprecated columns hold another user's
+        // values: only her identity says who she is.
+        let (alice,): (i64,) = sqlx::query_as(
+            "INSERT INTO accounts (github_id, github_login) VALUES (999, 'someone-else')
+             RETURNING id",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        insert_identity(&pool, alice, "101", "alice").await;
+        let app = app_with(
+            github_settings(spawn_mock_github().await),
+            Some(pool.clone()),
+        );
+
+        let session = cookie_pair(&login(&app, "code-alice").await, COOKIE_NAME).unwrap();
+        assert_eq!(account_ids(&pool).await, vec![alice]);
+        let me = json(send(&app, get_req("/me", Some(&session))).await).await;
+        assert_eq!(me["id"], alice);
+        assert_eq!(me["login"], "alice");
+        // The server neither read nor wrote the columns.
+        assert_eq!(
+            github_columns(&pool).await,
+            vec![(Some(999), Some("someone-else".into()))]
+        );
+
+        // The same with both columns NULL.
+        sqlx::query("UPDATE accounts SET github_id = NULL, github_login = NULL")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let session = cookie_pair(&login(&app, "code-alice").await, COOKIE_NAME).unwrap();
+        assert_eq!(account_ids(&pool).await, vec![alice]);
+        let me = json(send(&app, get_req("/me", Some(&session))).await).await;
+        assert_eq!(me["id"], alice);
+        assert_eq!(me["login"], "alice");
+        assert_eq!(github_columns(&pool).await, vec![(None, None)]);
+    }
+
+    #[sqlx::test]
+    async fn old_binary_still_logs_in_after_0009(pool: PgPool) {
+        // The previous server's insert, as it ran on first login: the
+        // columns filled, ON CONFLICT on `github_id` (whose unique index
+        // 0009 keeps), then the identity.
+        let old_insert = |github_id: i64, login: &'static str| {
+            sqlx::query_as::<_, (i64,)>(
+                "INSERT INTO accounts (github_id, github_login, lang, age_confirmed_at)
+                 VALUES ($1, $2, 'en', now())
+                 ON CONFLICT (github_id) DO UPDATE SET
+                     github_login = EXCLUDED.github_login,
+                     age_confirmed_at = COALESCE(accounts.age_confirmed_at, EXCLUDED.age_confirmed_at)
+                 RETURNING id",
+            )
+            .bind(github_id)
+            .bind(login)
+        };
+        let (alice,) = old_insert(101, "alice").fetch_one(&pool).await.unwrap();
+        insert_identity(&pool, alice, "101", "alice").await;
+
+        // The new server signs her in to that same account.
+        let app = app_with(
+            github_settings(spawn_mock_github().await),
+            Some(pool.clone()),
+        );
+        let session = cookie_pair(&login(&app, "code-alice").await, COOKIE_NAME).unwrap();
+        assert_eq!(account_ids(&pool).await, vec![alice]);
+        let me = json(send(&app, get_req("/me", Some(&session))).await).await;
+        assert_eq!(me["id"], alice);
+        assert_eq!(me["login"], "alice");
+
+        // An account the new server made (NULL columns) does not stop the
+        // old insert: NULLs never collide in a unique index.
+        let everyone = Settings {
+            login_allowlist: Allowlist::Everyone,
+            ..github_settings(spawn_mock_github().await)
+        };
+        let bob_app = app_with(everyone, Some(pool.clone()));
+        assert!(cookie_pair(&login(&bob_app, "code-bob").await, COOKIE_NAME).is_some());
+        assert_eq!(
+            github_columns(&pool).await,
+            vec![(Some(101), Some("alice".into())), (None, None)]
+        );
+        // The old insert still works after 0009: a new user...
+        let (carol,) = old_insert(103, "carol").fetch_one(&pool).await.unwrap();
+        assert!(account_ids(&pool).await.contains(&carol));
+        // ...and its ON CONFLICT on a user it already knows.
+        let (again,) = old_insert(101, "alice-renamed")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(again, alice);
     }
 
     #[sqlx::test]
