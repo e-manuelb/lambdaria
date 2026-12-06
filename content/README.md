@@ -5,3 +5,49 @@ teaching material, as versioned data files. Assessment (questions, traps,
 answer keys and the duel bank) does not live here; it lives in the private
 `lambdaria-quiz` repository, so answers are never published. Everything in
 this folder is licensed under [CC BY-SA 4.0](LICENSE).
+
+## What is here
+
+C0 is done: the core track and the Java track are complete in Portuguese
+(PT) and English (EN). `i18n.toml` lists the islands whose English the
+check enforces, which is all 13.
+
+```text
+content/
+├── core/                      the shared core track
+│   ├── track.toml, pt.toml, en.toml
+│   └── <island>/              11 islands
+│       ├── island.toml, pt.toml, en.toml
+│       └── <NN>-<master-id>/
+│           ├── meta.toml      neutral data: chapters, techniques, tags
+│           ├── pt.md          the lesson in Portuguese
+│           └── en.md          the lesson in English
+├── java/                      the Java track, same layout, 2 islands (jvm, spring)
+├── GLOSSARY.md                recurring terms, island names and honorifics
+├── TRANSLATING.md             how to translate a lesson
+├── i18n.toml                  the islands whose English must be complete
+└── LICENSE
+```
+
+Counts, from `lambdaria-content stats` (the same for PT and EN):
+
+| What | Count |
+|---|---|
+| Tracks | 2 |
+| Islands | 13 (11 core, 2 Java) |
+| Masters | 128 |
+| Chapters | 624 |
+| Extra chapters | 128 |
+| Techniques | 381 |
+| Example files | 474 |
+| Recorded outputs (per language) | 463 (459 Java, run by `run-examples`; 4 shell) |
+
+The questions, traps, incidents and bosses are counted by the same command
+when it can see the private repository; they are not stored here.
+
+## Attribution
+
+The lessons were converted from the Atlas RPG by its author, who is also the
+author of Lambdaria. The converter ran once; after C0 these files are the
+source of truth, and fixes are made here with `fix(content): ...` commits.
+To check a change, follow [`docs/manual-tests/c0-content.md`](../docs/manual-tests/c0-content.md).
