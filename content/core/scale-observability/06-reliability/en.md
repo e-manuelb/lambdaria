@@ -182,7 +182,7 @@ budget: 43.2 min/month
 
 ```notes
 13 = "Both windows must agree."
-25 = "The hour still carries the spike, the 5 min are already back: nobody is woken for nothing."
+25 = "The hour still carries the peak, the 5 min are already back: nobody is woken for nothing."
 ```
 
 ## armadilha.java
