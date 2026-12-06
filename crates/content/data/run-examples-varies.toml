@@ -20,6 +20,11 @@ file = "Colisao.java"
 reason = "counts equals() calls in a HashMap bucket, which depend on the JVM's identity hashing on each platform"
 
 [[examples]]
+master = "core/algorithms/17-algo-collections"
+file = "Collision.java"
+reason = "counts equals() calls in a HashMap bucket, which depend on the JVM's identity hashing on each platform"
+
+[[examples]]
 master = "core/networking/01-how-the-internet-works"
 file = "Recusa.java"
 reason = "prints the operating system's connection-refused message, whose text differs between macOS and Linux"

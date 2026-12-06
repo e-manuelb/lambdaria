@@ -1,0 +1,439 @@
++++
+title = "Dynamic programming"
+npc = "Master Tábula"
+hello = [
+  "Shh. On this floor of the tower nobody does the same sum twice.",
+  "Every small answer becomes a line in my notebook. Come see the knapsack.",
+]
+after = "Wrote it down? Then never redo it. The next floor is waiting."
+
+[techniques.dp-table]
+name = "Table of subproblems"
+desc = "Writes down the best answer of each smaller problem in a table and builds the big one from them."
+
+[techniques.single-row-backwards]
+name = "One row, back to front"
+desc = "Knapsack with an array of W + 1 slots, walking the capacity from largest to smallest."
+
+[techniques.backtrack-path]
+name = "Way back through the table"
+desc = "From the last cell upward: if it differs from the one above, the item went in; subtract the weight and climb."
++++
+
+# The question of each cell
+
+- Greedy stops at R$ 3,000, brute force doubles with every item, and the table finds R$ 3,500 in n × W cells.
+- Dynamic programming needs optimal substructure and subproblems that repeat.
+- Each cell is max(A, B): the one above, or the item plus the best of the leftover in the row above.
+- For any table I answer: what the cell holds, the choice, the edge, the order, and where the answer sits.
+
+## ideia.md
+
+```md
+# The question of each cell
+- **Brute force** tests the 8 combinations and finds R$ 3,500. With 32 items, that is 4 billion.
+- **Greedy** takes the priciest, the radio, and stops at R$ 3,000.
+- **Table** first solves the knapsacks of 1, 2 and 3 kg and finds R$ 3,500.
+- **Optimal substructure**: the best big answer uses the best small ones.
+- **Overlapping subproblems**: the same small questions repeat.
+**Cell = max(A, B)**. A: the one above, without the item. B: the item + the best of the leftover, read in the row above.
+```
+
+```notes
+3 = "Guitar + laptop = 4 kg and R$ 3,500: taking the priciest first leaves the wrong space."
+6 = "Merge sort splits into halves that never repeat: divide and conquer, no notebook."
+```
+
+```panel
+kind = "table"
+title = "Three ways"
+caption = "With 3 items and 4 kg, the table has 12 cells; brute force tests 8 combinations, and each extra item doubles that."
+header = ["Way", "Time", "Result"]
+rows = [
+  ["Brute force", "O(2ⁿ)", "perfect"],
+  ["Greedy", "O(n log n)", "may be wrong"],
+  ["Table", "O(n × W)", "perfect"],
+]
+```
+
+## Knapsack.java
+
+```java
+public class Knapsack {
+    public static void main(String[] args) {
+        String[] name =
+            {"Guitar", "Radio", "Laptop"};
+        int[] weight = {1, 4, 3};
+        int[] value = {1500, 3000, 2000};
+        int W = 4, n = name.length;
+        // row 0 and column 0 stay zero
+        int[][] t = new int[n + 1][W + 1];
+        for (int i = 1; i <= n; i++) {
+            int p = weight[i - 1];
+            for (int w = 1; w <= W; w++) {
+                int a = t[i - 1][w]; // (A) without the item
+                if (p > w) { t[i][w] = a; continue; }
+                // (B) item + best of the leftover
+                int b = value[i - 1] + t[i - 1][w - p];
+                t[i][w] = Math.max(a, b);
+            }
+            System.out.printf("%-9s", name[i - 1]);
+            for (int w = 1; w <= W; w++)
+                System.out.printf("%6d", t[i][w]);
+            System.out.println();
+        }
+        // way back: changed? the item went in
+        int w = W;
+        for (int i = n; i >= 1; i--) {
+            if (t[i][w] != t[i - 1][w]) {
+                System.out.println(
+                    "take " + name[i - 1]);
+                w -= weight[i - 1];
+            }
+        }
+        System.out.println("total: R$ " + t[n][W]);
+    }
+}
+```
+
+```output
+Guitar     1500  1500  1500  1500
+Radio      1500  1500  1500  3000
+Laptop     1500  1500  2000  3500
+take Laptop
+take Guitar
+total: R$ 3500
+```
+
+```notes
+13 = "Without this item: the best the rows above already found in this space."
+16 = "The leftover is read at i - 1: the row above has not used this item yet."
+27 = "Changed from the one above? Then the item went in: subtract the weight and climb."
+```
+
+```panel
+kind = "table"
+title = "The recipe applied to the knapsack"
+caption = "The five questions build any new table."
+header = ["Question", "In the knapsack"]
+rows = [
+  ["What does the cell hold?", "the best value with the first i items in w kg"],
+  ["What is the choice?", "skip the item or take it"],
+  ["What is the edge?", "row 0 and column 0 are worth 0"],
+  ["In what order do I fill?", "row by row, top to bottom"],
+  ["Where is the answer?", "`t[n][W]`"],
+]
+```
+
+# Two words, three rules
+
+- Two words become an (m + 1) × (n + 1) table, O(m × n); an equal letter takes the diagonal.
+- Different letter: subsequence copies the larger neighbor, substring resets to zero, edit pays 1 + the smallest of the three.
+- The answer is the corner, except in substring, where it is the largest number in the table.
+- git diff is a subsequence; spellcheck and fuzzy search are edit distance.
+
+## ideia.md
+
+```md
+# Two words, three rules
+- fish × fosh: the longest glued piece in common is "sh", 2 letters. That is the **substring**.
+- f-s-h in the same order, skipping letters, gives 3. That is the **subsequence**.
+- **Edit distance** (Levenshtein): how many insertions, removals or swaps take A to B.
+Rows are the letters of A, columns those of B: (m + 1) × (n + 1) cells, O(m × n).
+```
+
+```notes
+4 = "The three operations become the three neighbors: diagonal swaps, above deletes A's letter, left inserts B's."
+```
+
+```panel
+kind = "table"
+title = "Three rules, one table"
+header = ["Problem", "Equal letter", "Different letter", "Edge", "Answer"]
+rows = [
+  ["subsequence", "diagonal + 1", "larger of above and left", "0", "corner"],
+  ["substring", "diagonal + 1", "0", "0", "largest number in the table"],
+  ["edit", "diagonal", "1 + smallest of the three neighbors", "0, 1, 2, 3…", "corner"],
+]
+```
+
+## Words.java
+
+```java
+public class Words {
+    static void compare(String a, String b) {
+        int m = a.length(), n = b.length();
+        int[][] seq = new int[m + 1][n + 1];
+        int[][] sub = new int[m + 1][n + 1];
+        int[][] ed = new int[m + 1][n + 1];
+        for (int i = 0; i <= m; i++) ed[i][0] = i;
+        for (int j = 0; j <= n; j++) ed[0][j] = j;
+        int longest = 0;
+        for (int i = 1; i <= m; i++)
+        for (int j = 1; j <= n; j++) {
+            char x = a.charAt(i - 1);
+            char y = b.charAt(j - 1);
+            int diag = ed[i - 1][j - 1];
+            int up = ed[i - 1][j];
+            int left = ed[i][j - 1];
+            if (x == y) {
+                seq[i][j] = seq[i - 1][j - 1] + 1;
+                sub[i][j] = sub[i - 1][j - 1] + 1;
+                ed[i][j] = diag;
+            } else {
+                seq[i][j] = Math.max(
+                    seq[i - 1][j], seq[i][j - 1]);
+                sub[i][j] = 0;
+                ed[i][j] = 1 + Math.min(diag,
+                    Math.min(up, left));
+            }
+            longest = Math.max(longest, sub[i][j]);
+        }
+        System.out.println(a + " × " + b
+            + "  subseq=" + seq[m][n]
+            + " substring=" + longest
+            + " edit=" + ed[m][n]);
+    }
+
+    public static void main(String[] args) {
+        compare("fosh", "fish");
+        compare("fosh", "fort");
+        compare("hish", "fish");
+    }
+}
+```
+
+```output
+fosh × fish  subseq=3 substring=2 edit=1
+fosh × fort  subseq=2 substring=2 edit=2
+hish × fish  subseq=3 substring=3 edit=1
+```
+
+```notes
+7 = "Turning \"fos\", the start of fosh, into the empty word: 3 removals."
+22 = "Subsequence: gains no letter, but loses nothing it already had."
+24 = "Substring: the glued piece was interrupted."
+25 = "Edit: pays 1, keeps the cheapest operation."
+```
+
+```panel
+kind = "list"
+title = "In the backend"
+items = [
+  "`git diff` is the common subsequence between lines. Git uses Myers' algorithm, the same idea, more efficient.",
+  "\"Did you mean\" and fuzzy search are edit distance.",
+]
+```
+
+## incidente-sugestao.txt
+
+{{quiz:c2-incident-1}}
+
+# One row only, from above or from below
+
+- Each row only reads the one above: an array of W + 1, back to front, gives O(W) memory.
+- Front to back, the leftover already has the current item, and it goes in again.
+- To know which items went in, I keep the whole table and walk back from the last cell.
+- Top-down computes only what it reaches but uses the stack; bottom-up has no stack and lets me throw rows away.
+
+## ideia.md
+
+```md
+# One row only, from above or from below
+- Each row only reads the one above: **an array of W + 1**, rewritten for each item. Memory O(W).
+- Walk w **from the largest capacity to the smallest**, so the leftover still comes from the row above.
+- The price: without the rows above, **there is no way back**.
+- **Top-down**: the natural recursion, with a `Map` that writes down each answer (memoization).
+- **Bottom-up**: loops from the smallest cell to the largest, as in `Knapsack.java`.
+- In Spring, `@Cacheable` writes down a service's answers. It is only safe if the answer depends **only on the arguments**.
+```
+
+```notes
+5 = "It is the annotated fib from the recursion master, now with two indexes: the Map key is (i, w)."
+```
+
+```panel
+kind = "table"
+title = "Top-down or bottom-up"
+caption = "Same Big O. In an interview: I explain top-down, then convert."
+header = ["", "Top-down", "Bottom-up"]
+rows = [
+  ["Computes", "only the states reached", "the whole table"],
+  ["Stack", "one level per item: can hit `StackOverflowError`", "none"],
+  ["Memory", "the Map of states", "can discard rows"],
+  ["When", "many unreachable states", "dense table or deep recursion"],
+]
+```
+
+## armadilha.java
+
+{{quiz:c3-trap-1}}
+
+## KnapsackMemo.java
+
+```java
+import java.util.*;
+
+public class KnapsackMemo {
+    static int[] weight = {1000, 4000, 3000}; // g
+    static int[] value = {1500, 3000, 2000};
+    static Map<String, Integer> memo =
+        new HashMap<>();
+
+    // best value with the first i items in w
+    static int best(int i, int w) {
+        if (i == 0 || w == 0) return 0; // edge
+        String key = i + "," + w;
+        Integer saved = memo.get(key);
+        if (saved != null) return saved;
+        int p = weight[i - 1];
+        int r = best(i - 1, w);         // (A)
+        if (p <= w) r = Math.max(r,
+            value[i - 1] + best(i - 1, w - p));
+        memo.put(key, r);
+        return r;
+    }
+
+    public static void main(String[] args) {
+        int W = 4000, n = weight.length;
+        System.out.println("best: R$ "
+            + best(n, W));
+        System.out.println("states computed: "
+            + memo.size());
+        System.out.println(String.format(
+            Locale.US,
+            "table cells: %,d",
+            (n + 1) * (W + 1)));
+    }
+}
+```
+
+```output
+best: R$ 3500
+states computed: 5
+table cells: 16,004
+```
+
+```notes
+4 = "The same knapsack, in grams: the table would have 4,001 columns per row."
+14 = "Already written down? Return it without recomputing."
+16 = "Each item is one stack level: with tens of thousands of items, StackOverflowError."
+```
+
+# When the table does not fit
+
+- Choosing what fits in a budget or a time window is a knapsack: the limit becomes a column.
+- O(n × W) depends on the value of W, not on the size of the input: it is pseudo-polynomial.
+- A budget in cents becomes 800 GB and OutOfMemoryError; I use a coarser unit, the table by value, or a solver.
+
+## ideia.md
+
+```md
+# When the table does not fit
+- Campaigns in a budget, jobs in a maintenance window: it is the **knapsack by another name**.
+- The table has n × W cells, and W is the **value** of the capacity, not how many items there are.
+- That is why O(n × W) is **pseudo-polynomial**.
+- Ways out: a coarser unit, accepting rounding; table by value; or an optimization solver.
+```
+
+```notes
+4 = "One more digit in W multiplies the table by 10; one more item only adds a row."
+```
+
+```panel
+kind = "table"
+title = "The same knapsack in three units"
+caption = "200 campaigns, 4-byte int. The single row of ch. 3 divides by 200, but loses the list."
+header = ["Unit", "Columns per row", "Table memory"]
+rows = [
+  ["cents", "1,000,000,001", "≈ 804 GB"],
+  ["reais", "10,000,001", "≈ 8 GB"],
+  ["thousands of reais", "10,001", "≈ 8 MB"],
+]
+```
+
+## incidente-orcamento.log
+
+{{quiz:c4-incident-1}}
+
+# Going deeper: what the interviewer digs into
+
+- With small values and huge weights, the column becomes the value and the cell holds the smallest weight.
+- If one item changes the cost of another, the subproblems stop being independent and the table is wrong.
+- Fractional is solved by greedy on value/kg; the 0/1 is not.
+
+## KnapsackByValue.java
+
+```java
+import java.util.*;
+
+public class KnapsackByValue {
+    public static void main(String[] args) {
+        // weights in mg, values in hundreds of R$
+        int[] weight =
+            {1_000_000, 4_000_000, 3_000_000};
+        int[] value = {15, 30, 20};
+        long W = 4_000_000;
+        int sum = Arrays.stream(value).sum();
+        // minWeight[v]: smallest weight that adds up to value v
+        long[] minWeight = new long[sum + 1];
+        Arrays.fill(minWeight, Long.MAX_VALUE);
+        minWeight[0] = 0;
+        for (int i = 0; i < weight.length; i++)
+            for (int v = sum; v >= value[i]; v--) {
+                long s = minWeight[v - value[i]];
+                if (s == Long.MAX_VALUE) continue;
+                minWeight[v] = Math.min(minWeight[v],
+                    s + weight[i]);
+            }
+        int best = 0;
+        for (int v = 0; v <= sum; v++)
+            if (minWeight[v] <= W) best = v;
+        System.out.println(String.format(
+            Locale.US,
+            "columns: %,d instead of %,d",
+            sum + 1, W + 1));
+        System.out.println("best: R$ "
+            + best * 100);
+    }
+}
+```
+
+```output
+columns: 66 instead of 4,000,001
+best: R$ 3500
+```
+
+```notes
+14 = "Minimum weight to reach value 0 is 0; the rest starts unreachable."
+16 = "Back to front, like the single row of ch. 3: each item goes in once."
+24 = "The answer: the largest v with minWeight[v] <= W."
+```
+
+## ideia.md
+
+```md
+# When the table is wrong, and when it is not even needed
+- **Dependent items**: the Eiffel Tower makes the Louvre cheaper, from 1.5 days to 1. The table is wrong.
+- Each cell trusts that an item's value does not change with the others. Then it is a solver, not a table.
+- **Fractional knapsack** (you can take a piece, like grains): greedy by value/kg is optimal.
+- **Fuzzy search** does not run the edit table against every word: Elasticsearch (Lucene) uses Levenshtein automata.
+- There, fuzziness goes up to 2 edits. AUTO: 0 up to 2 letters, 1 from 3 to 5, 2 above. A transposition counts 1.
+```
+
+```notes
+4 = "In the 0/1 it is not: the item goes in whole, and the best ratio first can leave capacity another combination would fill."
+```
+
+```panel
+kind = "table"
+title = "Which tool"
+header = ["Situation", "Tool"]
+rows = [
+  ["moderate integer weights", "table by weight"],
+  ["small values, huge weights", "table by value"],
+  ["fractional items", "greedy by value/kg"],
+  ["dependent items or several constraints", "solver"],
+  ["\"did you mean\" in a large catalog", "the index's fuzzy, not a Levenshtein loop"],
+]
+```

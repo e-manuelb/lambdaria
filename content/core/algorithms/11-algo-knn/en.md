@@ -1,0 +1,529 @@
++++
+title = "K-nearest neighbors"
+npc = "Gardener Pomona"
+hello = [
+  "Orange or grapefruit? In my greenhouse, the neighbors decide.",
+  "But watch the ruler: measuring in mm instead of cm changes everything.",
+]
+after = "Normalize before measuring. The greenhouse fruits thank you."
+
+[techniques.normalize-scale]
+name = "Normalize the features"
+desc = "Puts each feature from 0 to 1 so none of them rules the distance alone."
+
+[techniques.max-heap-k]
+name = "Max-heap of K"
+desc = "A queue of size K with the farthest on top: finds the K nearest in O(n log K)."
+
+[techniques.no-leakage]
+name = "Only data from prediction time"
+desc = "Every feature must exist at the moment of predicting; otherwise the model shines in the test and fails in production."
++++
+
+# Ask the neighbors
+
+- KNN describes each thing with numbers, measures the distance and lets the K nearest decide.
+- Classifying is the neighbors voting; regression is averaging them, like the 218.75 loaves of the bakery with K = 4.
+- K = 1 copies the odd neighbor, a large K erases detail and gives the most common class; a small odd K is the starting point.
+- There is no training: storing the example is learning, and all the cost sits in the query.
+
+## ideia.md
+
+```md
+# Ask the neighbors
+**KNN** (K-Nearest Neighbors): decides about something new by the K most similar examples.
+A **feature** is a number that describes the thing: size in cm, redness from 0 to 10.
+**Euclidean distance** = √(sum of the squared differences). Smaller is more similar.
+The K nearest **vote** (classification) or give the **average** (regression).
+There is no training: storing the example is already learning.
+```
+
+```notes
+4 = "A(2,2) and C(5,6): 3 across and 4 up. 9 + 16 = 25, root 5."
+5 = "With two classes, an odd K avoids a tie."
+```
+
+```panel
+kind = "table"
+title = "Vote or average"
+header = ["Type", "Question", "K neighbors", "Answer"]
+rows = [
+  ["Classification", "fruit (10.4 cm; 5.4)", "4 oranges × 1 grapefruit", "orange"],
+  ["Regression", "today: weather 4, weekend, no game", "(300 + 150 + 225 + 200) / 4", "218.75 loaves"],
+]
+```
+
+## Neighbors.java
+
+```java
+import java.util.*;
+
+public class Neighbors {
+    record Fruit(double cm, double color,
+                 String type) {}
+
+    static Fruit o(double c, double r) {
+        return new Fruit(c, r, "orange");
+    }
+    static Fruit g(double c, double r) {
+        return new Fruit(c, r, "grapefruit");
+    }
+
+    static final List<Fruit> FRUITS = List.of(
+        o(9.7, 4.9), o(9.8, 5.4), o(10.8, 3.5),
+        o(6.6, 4.0), o(7.3, 4.7), o(6.3, 3.8),
+        o(7.5, 6.0), o(5.6, 5.0), o(6.2, 4.5),
+        o(9.1, 2.2), o(7.3, 3.5), o(9.0, 3.4),
+        o(9.7, 4.4), o(9.7, 2.6), g(10.2, 8.9),
+        g(12.7, 4.8), g(13.4, 5.6), g(13.2, 5.6),
+        g(13.5, 8.1), g(12.2, 6.8), g(14.9, 7.7),
+        g(12.9, 7.0), g(11.7, 7.3), g(12.8, 6.6),
+        g(12.4, 6.3), g(10.3, 6.9), g(12.7, 6.2),
+        g(13.9, 7.3), o(12.2, 6.4), g(8.6, 4.6));
+
+    static double dist(Fruit a, Fruit b) {
+        double dx = a.cm() - b.cm();
+        double dy = a.color() - b.color();
+        return Math.sqrt(dx * dx + dy * dy);
+    }
+
+    static String knn(Fruit q, int k) {
+        var sorted = new ArrayList<>(FRUITS);
+        sorted.sort(Comparator.comparingDouble(
+            f -> dist(f, q)));
+        int nOrange = 0;
+        for (Fruit f : sorted.subList(0, k))
+            if (f.type().equals("orange")) nOrange++;
+        int nGrapefruit = k - nOrange;
+        return (nOrange > nGrapefruit ? "orange" : "grapefruit")
+            + " (" + nOrange + "x" + nGrapefruit + ")";
+    }
+
+    public static void main(String[] a) {
+        var newFruit = new Fruit(12.0, 6.2, "?");
+        for (int k : new int[] {1, 3, 5, 15})
+            System.out.println("K=" + k + ": "
+                + knn(newFruit, k));
+    }
+}
+```
+
+```output
+K=1: orange (1x0)
+K=3: grapefruit (1x2)
+K=5: grapefruit (1x4)
+K=15: grapefruit (3x12)
+```
+
+```notes
+24 = "The stray orange (12.2; 6.4), in the middle of the grapefruits. The new fruit lands right next to it."
+34 = "Sorting everything is O(n log n). Ch. 3 does better."
+46 = "K=1 copied the stray orange: overfitting. With K=15, half the fruits vote, including the far ones."
+```
+
+# The ruler decides who is a neighbor
+
+- The distance adds differences, so the feature with the larger range rules: cm to mm changes the neighbor unless I normalize.
+- I normalize with min-max or standardization; min, max and mean come from training and are reused in the query.
+- Euclidean measures intensity; cosine measures only the pattern, which is why it is the default for text embeddings.
+
+## ideia.md
+
+```md
+# The ruler decides who is a neighbor
+The distance **adds up** the differences of each feature.
+The one with the larger range **dominates** the sum, just because its number is bigger.
+**Normalizing** gives fair weight: each feature in the same range.
+Min-max: `(x - min) / (max - min)`, from 0 to 1. Standardization: `(x - mean) / deviation`.
+```
+
+```notes
+2 = "Manhattan adds the absolute values, no root. It usually agrees with Euclidean, same scale problem."
+4 = "Min and max come from the history and are stored: the query reuses them, or the ruler changes with every request."
+```
+
+```panel
+kind = "table"
+title = "Two fruits that differ by 2 cm and 5 of redness"
+header = ["Size in", "Δ size", "Δ color", "Who rules"]
+rows = [
+  ["cm", "2", "5", "color weighs more"],
+  ["mm", "20", "5", "size rules"],
+  ["normalized", "≈ 0.17", "≈ 0.56", "fair weight"],
+]
+```
+
+## Scale.java
+
+```java
+import java.util.*;
+import java.util.function.DoubleUnaryOperator;
+
+public class Scale {
+    // {size cm, redness 0-10, 1 = orange}
+    static final double[][] F = {
+        {9.7, 4.9, 1}, {9.8, 5.4, 1}, {10.8, 3.5, 1},
+        {6.6, 4.0, 1}, {7.3, 4.7, 1}, {6.3, 3.8, 1},
+        {7.5, 6.0, 1}, {5.6, 5.0, 1}, {6.2, 4.5, 1},
+        {9.1, 2.2, 1}, {7.3, 3.5, 1}, {9.0, 3.4, 1},
+        {9.7, 4.4, 1}, {9.7, 2.6, 1}, {10.2, 8.9, 0},
+        {12.7, 4.8, 0}, {13.4, 5.6, 0}, {13.2, 5.6, 0},
+        {13.5, 8.1, 0}, {12.2, 6.8, 0}, {14.9, 7.7, 0},
+        {12.9, 7.0, 0}, {11.7, 7.3, 0}, {12.8, 6.6, 0},
+        {12.4, 6.3, 0}, {10.3, 6.9, 0}, {12.7, 6.2, 0},
+        {13.9, 7.3, 0}, {12.2, 6.4, 1}, {8.6, 4.6, 0},
+    };
+
+    // fx, fy: transform each feature
+    static String knn(double[] q, int k,
+            DoubleUnaryOperator fx,
+            DoubleUnaryOperator fy) {
+        double qx = fx.applyAsDouble(q[0]);
+        double qy = fy.applyAsDouble(q[1]);
+        var sorted = new ArrayList<>(List.of(F));
+        sorted.sort(Comparator.comparingDouble(f ->
+            Math.hypot(fx.applyAsDouble(f[0]) - qx,
+                       fy.applyAsDouble(f[1]) - qy)));
+        int nOrange = 0;
+        for (double[] f : sorted.subList(0, k))
+            nOrange += (int) f[2];
+        return (nOrange > k - nOrange ? "orange" : "grapefruit")
+            + " (" + nOrange + "x" + (k - nOrange) + ")";
+    }
+
+    static DoubleUnaryOperator minMax(int i) {
+        double min = Double.MAX_VALUE, max = -min;
+        for (double[] f : F) {
+            min = Math.min(min, f[i]);
+            max = Math.max(max, f[i]);
+        }
+        double lo = min, span = max - min;
+        return x -> (x - lo) / span;
+    }
+
+    public static void main(String[] a) {
+        double[] fruit = {9.0, 8.0};
+        DoubleUnaryOperator same = x -> x;
+        System.out.println("cm:   " + knn(fruit, 5,
+            same, same));
+        System.out.println("mm:   " + knn(fruit, 5,
+            x -> x * 10, same));
+        System.out.println("norm: " + knn(fruit, 5,
+            minMax(0), minMax(1)));
+    }
+}
+```
+
+```output
+cm:   grapefruit (2x3)
+mm:   orange (4x1)
+norm: grapefruit (1x4)
+```
+
+```notes
+38 = "Min and max come from the known fruits, the history. The query fruit goes through the same ruler."
+52 = "Nothing changed in the fruit, only the unit, and the answer flipped."
+```
+
+## incidente-similares.log
+
+{{quiz:c2-incident-1}}
+
+## cosseno.md
+
+```md
+# Same pattern, different intensity
+**Cosine** = dot product / (length × length). 1 = same pattern.
+It ignores intensity: Pinky gives low ratings, but likes the same things.
+It is the default for text **embeddings**: the meaning is in the direction of the vector.
+```
+
+```panel
+kind = "table"
+title = "Pinky, seen from Priyanka (K = 5)"
+caption = "By the ruler she looks far; by the pattern, she is a neighbor."
+header = ["Measure", "Value", "Position", "Predicted rating"]
+rows = [
+  ["distance", "2.65", "6th: left out", "4.20"],
+  ["cosine", "0.986", "4th: in", "3.80"],
+]
+```
+
+# The best K without sorting everything
+
+- Each query measures n distances in d dimensions, O(n·d), with no training phase: KNN is a lazy learner.
+- For the K smallest, a max-heap of size K, with the worst of the best on top: O(n log K) time and O(K) memory.
+- I compare the squared distance, because the root does not change the order; and Java's PriorityQueue is a min-heap, so I reverse the comparator.
+
+## ideia.md
+
+```md
+# The best K without sorting everything
+Each query measures every distance: **O(n·d)**. There is no training; the cost sits in the question.
+Sorting everything, O(n log n), is waste: you only want the K smallest.
+**Max-heap** of size K: `offer` each one; went past K, `poll`.
+Compare the **squared distance**: the root does not change the order.
+```
+
+```notes
+2 = "20 thousand products × 16 features ≈ 320 thousand calculations: fits in a request. Tens of millions of vectors, no."
+4 = "Top = the farthest among the chosen: it is cheap to find out who leaves."
+```
+
+```panel
+kind = "bars"
+title = "n = 1 million, K = 5"
+caption = "With a small K, log K is almost nothing. Quickselect does O(n) on average if it may reorder the input: stays in the extra."
+unit = "million comparisons"
+items = [
+  { label = "sort everything (n log₂ n)", value = 20.0, color = "erro", text = "≈ 20" },
+  { label = "heap of 5 (n log₂ K)", value = 2.3, color = "ok", text = "≈ 2.3" },
+]
+```
+
+## NeighborsHeap.java
+
+```java
+import java.util.Locale;
+import java.util.PriorityQueue;
+
+public class NeighborsHeap {
+    record Fruit(double cm, double color,
+                 String type) {}
+
+    // the mystery fruit: 10.4 cm, redness 5.4
+    static final double X = 10.4, Y = 5.4;
+
+    // squared distance: no root, same order
+    static double d2(Fruit f) {
+        double dx = f.cm() - X, dy = f.color() - Y;
+        return dx * dx + dy * dy;
+    }
+
+    public static void main(String[] args) {
+        Locale.setDefault(Locale.US);
+        Fruit[] known = {
+            new Fruit(9.8, 5.4, "orange"),
+            new Fruit(12.7, 6.2, "grapefruit"),
+            new Fruit(9.7, 4.9, "orange"),
+            new Fruit(9.7, 4.4, "orange"),
+            new Fruit(10.3, 6.9, "grapefruit"),
+            new Fruit(10.8, 3.5, "orange"),
+        };
+        int k = 5;
+        // MAX heap: the farthest stays on top
+        var heap = new PriorityQueue<Fruit>(
+            (a, b) -> Double.compare(d2(b), d2(a)));
+        for (Fruit f : known) {
+            heap.offer(f);
+            // went past k? the worst (the top) leaves
+            if (heap.size() > k) heap.poll();
+        }
+        int oranges = 0;
+        // leaves from the farthest to the nearest
+        while (!heap.isEmpty()) {
+            Fruit f = heap.poll();
+            if (f.type().equals("orange")) oranges++;
+            System.out.printf("%s at %.2f%n",
+                f.type(), Math.sqrt(d2(f)));
+        }
+        System.out.println("votes: " + oranges
+            + " orange x " + (k - oranges)
+            + " grapefruit");
+    }
+}
+```
+
+```output
+orange at 1.94
+grapefruit at 1.50
+orange at 1.22
+orange at 0.86
+orange at 0.60
+votes: 4 orange x 1 grapefruit
+```
+
+```notes
+12 = "No Math.sqrt: if a < b, √a < √b. The root only comes in to print."
+30 = "b before a: the reversed comparator puts the largest on top."
+38 = "Leaves from the farthest to the nearest: it is the max-heap order."
+```
+
+## armadilha.java
+
+{{quiz:c3-trap-1}}
+
+# Features that lie
+
+- The algorithm is always the same; it hits or misses through its features: tied to the question, no favoritism and on the same scale.
+- Every feature must exist at prediction time; if not, it is data leakage: it shines in the test and fails in production.
+- Each extra feature adds noise to every distance and, with many dimensions, distances become equal; I keep fewer and better ones and check on separate data.
+
+## ideia.md
+
+```md
+# Features that lie
+A good feature **has to do with the question**: ratings of genres, not of cat photos nor only of Toy Story 1, 2 and 3.
+It must **exist at prediction time**. If not, it is **data leakage**.
+An irrelevant feature adds **noise** to every distance.
+With many dimensions, **distances become equal**: the curse of dimensionality.
+```
+
+```notes
+3 = "Ask of each one: would I have this value in the morning, when I decide how many loaves to bake?"
+```
+
+## incidente-previsao.log
+
+{{quiz:c4-incident-1}}
+
+## Dimensions.java
+
+```java
+import java.util.*;
+
+public class Dimensions {
+    public static void main(String[] a) {
+        Locale.setDefault(Locale.US);
+        for (int d : new int[] {2, 10, 100, 1000})
+            System.out.printf("d=%-4d far/near"
+                + " = %.2f%n", d, ratio(d));
+    }
+
+    // 1,000 random points and a query
+    static double ratio(int d) {
+        var rnd = new Random(42);
+        double[] q = point(rnd, d);
+        double near = Double.MAX_VALUE;
+        double far = 0;
+        for (int i = 0; i < 1000; i++) {
+            double x = dist(q, point(rnd, d));
+            near = Math.min(near, x);
+            far = Math.max(far, x);
+        }
+        return far / near;
+    }
+
+    static double[] point(Random rnd, int d) {
+        double[] p = new double[d];
+        for (int i = 0; i < d; i++)
+            p[i] = rnd.nextDouble();
+        return p;
+    }
+
+    static double dist(double[] a, double[] b) {
+        double s = 0;
+        for (int i = 0; i < a.length; i++)
+            s += (a[i] - b[i]) * (a[i] - b[i]);
+        return Math.sqrt(s);
+    }
+}
+```
+
+```output
+d=2    far/near = 121.39
+d=10   far/near = 4.05
+d=100  far/near = 1.43
+d=1000 far/near = 1.13
+```
+
+```notes
+22 = "Close to 1, the nearest and the farthest almost tie: neighbor loses its meaning."
+```
+
+# Going deeper: millions of vectors
+
+- With tens of millions of vectors, brute force O(n·d) blows the latency; an ANN index looks at only a fraction and trades a little recall for speed.
+- HNSW is a layered graph descended greedily, close to log n and with more memory; IVF searches only the nearest clusters. ef_search and nprobe tune the trade.
+- I measure recall@k against exact search on a sample of real queries, off-peak, tune until the target fits the latency and, in a RAG, check the final answer.
+- With normalized vectors, |a − b|² = 2 − 2·cos: Euclidean and cosine rank the same, and what the index supports and the model recommends wins.
+
+## ann.md
+
+```md
+# Look at only a fraction
+**HNSW** (Hierarchical Navigable Small World): a layered graph. Enter at the top and descend greedily: highway, neighborhood, street.
+**IVF** (Inverted File Index): groups into clusters and searches only those with the nearest center.
+The trade is **recall × latency**. In HNSW, `ef_search` = how many candidates the search keeps.
+**recall@k**: exact search on a sample of real queries, off-peak, is the answer key.
+```
+
+```notes
+3 = "In IVF the knob is nprobe: how many clusters to visit. More clusters, more recall, more latency."
+5 = "In a RAG (Retrieval-Augmented Generation), also check the final answer: the model may tolerate a slightly worse search."
+```
+
+```panel
+kind = "table"
+title = "HNSW × IVF"
+header = ["", "HNSW", "IVF"]
+rows = [
+  ["how it searches", "descends the graph, greedy", "centers, then the chosen clusters"],
+  ["query cost", "close to log n", "linear, but on a fraction"],
+  ["memory", "more: stores the links", "less"],
+  ["knob", "`ef_search`", "`nprobe`"],
+]
+```
+
+## incidente-catalogo.log
+
+{{quiz:c5-incident-1}}
+
+## UnitVectors.java
+
+```java
+import java.util.Locale;
+
+public class UnitVectors {
+    // vector divided by its own length: |v| = 1
+    static double[] unit(double... v) {
+        double n = Math.sqrt(dot(v, v));
+        for (int i = 0; i < v.length; i++)
+            v[i] /= n;
+        return v;
+    }
+
+    static double dot(double[] a, double[] b) {
+        double s = 0;
+        for (int i = 0; i < a.length; i++)
+            s += a[i] * b[i];
+        return s;
+    }
+
+    public static void main(String[] a) {
+        Locale.setDefault(Locale.US);
+        double[] q = unit(3, 4, 0);
+        double[][] docs = {unit(4, 3, 0),
+            unit(0, 1, 1), unit(1, 1, 1)};
+        for (int i = 0; i < docs.length; i++) {
+            double d2 = 0;
+            for (int j = 0; j < q.length; j++) {
+                double x = q[j] - docs[i][j];
+                d2 += x * x;
+            }
+            double cos = dot(q, docs[i]);
+            System.out.printf(
+                "doc%d: |q-d|²=%.4f  2-2cos=%.4f%n",
+                i, d2, 2 - 2 * cos);
+        }
+    }
+}
+```
+
+```output
+doc0: |q-d|²=0.0800  2-2cos=0.0800
+doc1: |q-d|²=0.8686  2-2cos=0.8686
+doc2: |q-d|²=0.3834  2-2cos=0.3834
+```
+
+```notes
+33 = "|a|=|b|=1: |a−b|² = |a|² + |b|² − 2a·b = 2 − 2·cos."
+```
+
+```panel
+kind = "text"
+title = "Same order"
+lines = [
+  "By both measures: doc0, doc2, doc1. A larger cosine is a smaller distance, in the same proportion.",
+]
+```
