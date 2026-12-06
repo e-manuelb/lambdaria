@@ -451,6 +451,9 @@ pub struct Keys {
     /// none, kept after they are let go until that first step is taken
     /// (`KEY_GRACE_MS`, `TAP_KEEP_MS`).
     recent: Vec<Dir>,
+    /// Whether that first step is still to come. Keys pressed after it are
+    /// not kept in `recent`: once you are walking, letting go stops you.
+    first_pending: bool,
 }
 
 impl Keys {
@@ -479,8 +482,9 @@ impl Keys {
                 View::TopDown => now_ms + KEY_GRACE_MS,
             };
             self.recent.clear();
+            self.first_pending = true;
         }
-        if self.view == View::TopDown && !self.recent.contains(&dir) {
+        if self.view == View::TopDown && self.first_pending && !self.recent.contains(&dir) {
             self.recent.push(dir);
         }
         self.held.push(dir);
@@ -576,6 +580,7 @@ impl Keys {
         };
         self.next_ms = at + STEP_MS;
         self.recent.clear();
+        self.first_pending = false;
         Some((heading, at))
     }
 }
@@ -1634,6 +1639,24 @@ mod tests {
         keys.release(Dir::Left);
         assert_eq!(keys.due(48.0, 2000.0), None, "still walking");
         assert_eq!(keys.due(2010.0, 2000.0), None, "let go long ago");
+    }
+
+    #[test]
+    fn key_tapped_while_walking_does_not_step_after_release() {
+        // Walking right, Up tapped and both let go within one step: you
+        // stop, with no step up afterwards.
+        let mut keys = Keys::for_view(View::TopDown);
+        keys.press(Dir::Right, false, 0.0);
+        assert_eq!(
+            keys.due(40.0, f64::NEG_INFINITY),
+            Some((RIGHT, KEY_GRACE_MS))
+        );
+        keys.press(Dir::Up, false, 100.0);
+        keys.release(Dir::Up);
+        keys.release(Dir::Right);
+        for now in [291.0, 300.0, 400.0, 1000.0] {
+            assert_eq!(keys.due(now, f64::NEG_INFINITY), None, "at {now}");
+        }
     }
 
     #[test]
