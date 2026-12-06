@@ -1,0 +1,461 @@
++++
+title = "Search and the inverted index"
+npc = "Master Bartolomeu Remissivo"
+hello = [
+  "Shhh. Nobody here leafs through the three hundred shelves.",
+  "We go to the back-of-book index. But the word has to be written the way the index writes it.",
+]
+after = "Standardize at write time and at query time. And don't be impressed by whoever repeats the word."
+
+[techniques.same-analyzer]
+name = "Same analyzer on both sides"
+desc = "Indexed text and searched text go through the same analyzer, or \"Café\" never matches \"cafe\"."
+
+[techniques.bm25-saturation]
+name = "BM25 with saturation"
+desc = "A rare term counts more, repeating the word saturates, and a long document is normalized by its length."
++++
+
+# From LIKE to the inverted index
+
+- LIKE with a leading wildcard doesn't use a B-tree: it reads the whole table on every search, with no accent handling and no relevance.
+- The inverted index stores term → sorted list of ids, the posting list, like a book's back-of-book index.
+- AND is crossing sorted lists with two pointers, in O(n + m), without opening any text.
+- Before spinning up a cluster, PostgreSQL does a lot: pg_trgm for a chunk of text, tsvector for moderate full-text search.
+
+## ideia.md
+
+```md
+# From LIKE to the inverted index
+- In SQL (Structured Query Language), `LIKE '%cafe%'` with a leading wildcard reads the whole table, on every search.
+- The B-tree only helps with a prefix, `LIKE 'cafe%'`. And LIKE neither handles accents nor sorts by relevance.
+- The **inverted index** swaps document → words for **word → documents**, like a book's back-of-book index.
+- Each term has a **posting list**: the ids of the documents that contain it, **in order**.
+- Searching becomes reading a few lists. AND is crossing them, without opening any text.
+```
+
+```notes
+5 = "The list also stores positions: that is what allows the phrase query \"café coado\" (filtered coffee), together and in order."
+```
+
+```panel
+kind = "table"
+title = "Database or engine?"
+caption = "The first question is whether the database you already have is enough."
+header = ["Option", "Good for"]
+rows = [
+  ["`pg_trgm` + GIN index (Generalized Inverted Index)", "chunk search: fast LIKE, no ranking"],
+  ["`tsvector` + GIN", "inverted index in the database, `portuguese` dictionary, ranking with `ts_rank`"],
+  ["Elasticsearch", "large volume, tunable relevance, facets"],
+]
+```
+
+## InvertedIndex.java
+
+```java
+import java.util.*;
+
+public class InvertedIndex {
+    static Set<String> STOP = Set.of("de", "da",
+        "do", "e", "em", "para", "com", "o", "a");
+    // term -> document ids, in order
+    static Map<String, List<Integer>> index =
+        new TreeMap<>();
+
+    // minimal analyzer: lowercase only (ch. 2)
+    static List<String> analyze(String txt) {
+        String s = txt.toLowerCase(Locale.ROOT);
+        List<String> out = new ArrayList<>();
+        for (String t : s.split("[^\\p{L}\\p{N}]+"))
+            if (!t.isEmpty() && !STOP.contains(t))
+                out.add(t);
+        return out;
+    }
+
+    static void indexDoc(int id, String text) {
+        var terms = analyze(text);
+        for (String t : new HashSet<>(terms))
+            index.computeIfAbsent(t,
+                k -> new ArrayList<>()).add(id);
+    }
+
+    static List<Integer> intersect(
+            List<Integer> a, List<Integer> b) {
+        List<Integer> out = new ArrayList<>();
+        int i = 0, j = 0;
+        while (i < a.size() && j < b.size()) {
+            int da = a.get(i), db = b.get(j);
+            if (da == db) { out.add(da); i++; j++; }
+            else if (da < db) i++;
+            else j++;
+        }
+        return out;
+    }
+
+    public static void main(String[] args) {
+        String[] docs = {
+            "Café torrado em grãos 1kg",
+            "Cafeteira elétrica para café coado",
+            "Café solúvel tradicional",
+            "Filtro de papel para café coado",
+            "Chá verde orgânico",
+            "Caneca térmica para café e chá",
+            "Café café café: kit degustação"
+                + " com três cafés especiais",
+        };
+        for (int i = 0; i < docs.length; i++)
+            indexDoc(i + 1, docs[i]);
+        var coffee = index.get("café");
+        var filtered = index.get("coado");
+        System.out.println("café → " + coffee);
+        System.out.println("coado → " + filtered);
+        System.out.println("café AND coado → "
+            + intersect(coffee, filtered));
+        System.out.println("coado: LIKE reads "
+            + docs.length + " docs; the index, "
+            + filtered.size() + " postings");
+    }
+}
+```
+
+```output
+café → [1, 2, 3, 4, 6, 7]
+coado → [2, 4]
+café AND coado → [2, 4]
+coado: LIKE reads 7 docs; the index, 2 postings
+```
+
+```notes
+24 = "Ids arrive in ascending order: appending at the end keeps the list sorted."
+34 = "Whoever is behind advances: each list is read once, O(n + m)."
+```
+
+## incidente-campanha.log
+
+{{quiz:c1-incident-1}}
+
+# The analyzer decides what matches
+
+- The analyzer tokenizes, lowercases, strips accents and stopwords and, if you want, does stemming.
+- The same analyzer runs at indexing and at query time; otherwise "Café" never finds "cafe".
+- text is analyzed for search; keyword stores the whole value for filtering, sorting and aggregation.
+- match runs the query through the analyzer; term looks for the literal, so term only on keyword.
+
+## ideia.md
+
+```md
+# The analyzer decides what matches
+At indexing, the **analyzer** standardizes each text:
+- splits it into words (tokenizes) and lowercases them;
+- strips accents (`asciifolding`) and stopwords like "de" and "para";
+- if you want, **stemming**: plural and singular become the same term.
+**Golden rule**: the same analyzer runs on the query.
+A **text** field is analyzed and becomes terms. **keyword** stores the whole value: filtering, sorting, aggregation.
+**match** runs the query through the analyzer; **term** looks for the literal. Use term only on keyword.
+```
+
+```notes
+5 = "Without stemming, \"cafe\" and \"cafes\" are different terms."
+```
+
+```panel
+kind = "table"
+title = "Portuguese in search"
+caption = "The sample documents stay in Portuguese on purpose: accents and Portuguese stopwords are the lesson. In Spring: `@Field(type = FieldType.Text, analyzer = \"pt_search\")` on the name; `FieldType.Keyword` on the sku."
+header = ["User types", "Tool"]
+rows = [
+  ["\"cafe\" without the accent", "`asciifolding`, at indexing and at query time"],
+  ["\"pagamentos\" in the plural", "`brazilian` analyzer or a light stemmer"],
+  ["\"bolto\", a typo for \"boleto\" (a Brazilian payment slip)", "`match` with `fuzziness: AUTO`"],
+  ["\"bloqueto\" for \"boleto\"", "`synonym_graph` in the search analyzer"],
+]
+```
+
+## Analyzer.java
+
+```java
+import java.text.Normalizer;
+import java.util.*;
+
+public class Analyzer {
+    static Set<String> STOP = Set.of("de", "para");
+
+    static List<String> analyze(String txt) {
+        String s = Normalizer
+            .normalize(txt, Normalizer.Form.NFD)
+            .replaceAll("\\p{M}", "")
+            .toLowerCase(Locale.ROOT);
+        List<String> out = new ArrayList<>();
+        for (String t : s.split("[^\\p{L}\\p{N}]+"))
+            if (!t.isEmpty() && !STOP.contains(t))
+                out.add(t);
+        return out;
+    }
+
+    public static void main(String[] args) {
+        var q = analyze("Café").get(0);
+        System.out.println("Café → " + q);
+        for (String txt : List.of(
+                "Filtro de Papel para CAFÉ",
+                "cafés", "cafeteira")) {
+            var t = analyze(txt);
+            String verdict = t.contains(q)
+                ? "match" : "no match";
+            System.out.println(txt + " → " + t
+                + " " + verdict);
+        }
+    }
+}
+```
+
+```output
+Café → cafe
+Filtro de Papel para CAFÉ → [filtro, papel, cafe] match
+cafés → [cafes] no match
+cafeteira → [cafeteira] no match
+```
+
+```notes
+9 = "NFD (Normalization Form Decomposed) splits \"é\" into \"e\" + accent."
+10 = "Removes only the marks: the accent left loose."
+24 = "\"cafe\" doesn't match a piece of a word, unlike LIKE. For plurals, stemming."
+```
+
+## armadilha.java
+
+{{quiz:c2-trap-1}}
+
+# Relevance: a rare term counts more
+
+- TF says how much the document talks about the term; IDF says how rare it is in the collection.
+- Pure TF-IDF rewards repeating the word without limit and favors long text.
+- BM25 saturates repetition with k1 and normalizes by length with b; it is the Lucene default, hence Elasticsearch's.
+- In production, I combine the text score with business signals and check the math with explain.
+
+## ideia.md
+
+```md
+# Relevance: a rare term counts more
+The clue "wears shoes" separates no one; "anchor tattoo" separates one in a thousand.
+- **TF** (term frequency): how much the document talks about the term.
+- **IDF** (inverse document frequency): how rare the term is in the collection.
+- **TF-IDF** multiplies the two: repeating climbs without limit, and long text wins.
+- **BM25** (Best Matching 25) **saturates** repetition (k1 = 1.2) and **normalizes** by length (b = 0.75).
+- It is the Lucene default, hence Elasticsearch's.
+BM25 only measures text. Stock, sales and recency are added to the score, with `function_score` or `rank_feature`.
+```
+
+```panel
+kind = "bars"
+title = "Score of \"cafe\" in Search.java"
+caption = "3 occurrences, only 13% more."
+items = [
+  { label = "doc 1 (tf 1, 2 terms)", value = 0.255, color = "tipo", text = "0.255" },
+  { label = "doc 3 (tf 3, 6 terms)", value = 0.287, color = "acento", text = "0.287" },
+]
+```
+
+## Search.java
+
+```java
+import java.text.Normalizer;
+import java.util.*;
+
+public class Search {
+    static Set<String> STOP = Set.of("de", "com");
+
+    // the SAME analyzer indexes and queries
+    static List<String> analyze(String txt) {
+        String s = Normalizer
+            .normalize(txt, Normalizer.Form.NFD)
+            .replaceAll("\\p{M}", "")
+            .toLowerCase(Locale.ROOT);
+        List<String> out = new ArrayList<>();
+        for (String t : s.split("[^\\p{L}\\p{N}]+"))
+            if (!t.isEmpty() && !STOP.contains(t))
+                out.add(t);
+        return out;
+    }
+
+    public static void main(String[] args) {
+        String[] docs = { "Café coado", "Chá verde",
+            "Café café café: kit com três cafés" };
+        String q = analyze("CAFÉ").get(0);
+        System.out.println("\"CAFÉ\" becomes " + q);
+        var ts = new ArrayList<List<String>>();
+        double N = docs.length, n = 0, sum = 0;
+        for (String d : docs) {
+            var t = analyze(d);
+            ts.add(t);
+            sum += t.size();
+            if (t.contains(q)) n++;
+        }
+        double avg = sum / N, k1 = 1.2, b = 0.75;
+        double idf = Math.log(
+            1 + (N - n + 0.5) / (n + 0.5));
+        for (int i = 0; i < ts.size(); i++) {
+            var t = ts.get(i);
+            int f = Collections.frequency(t, q);
+            double s = idf * f / (f + k1
+                * (1 - b + b * t.size() / avg));
+            System.out.printf(Locale.ROOT,
+                "doc %d tf=%d dl=%d bm25=%.3f%n",
+                i + 1, f, t.size(), s);
+        }
+    }
+}
+```
+
+```output
+"CAFÉ" becomes cafe
+doc 1 tf=1 dl=2 bm25=0.255
+doc 2 tf=0 dl=2 bm25=0.000
+doc 3 tf=3 dl=6 bm25=0.287
+```
+
+```notes
+35 = "A term in almost every document has an idf near zero: it separates no one."
+40 = "A document larger than the average increases the denominator: each occurrence counts less."
+```
+
+## incidente-ranking.txt
+
+{{quiz:c3-incident-1}}
+
+# Elasticsearch: shards, refresh and who is in charge
+
+- A document goes to hash(_id) % primaries: changing the number moves everything, so it is fixed.
+- A replica on another node covers a failure; yellow is a missing replica, red a primary with no copy.
+- Search is near real-time: it sees a document after the 1 s refresh; GET by id doesn't wait.
+- The database is the source of truth: I sync by outbox or CDC, never dual write.
+
+## ideia.md
+
+```md
+# Shards, replicas and refresh
+- An index splits into **primary shards**, each a complete Lucene index.
+- The document goes to `hash(_id) % primaries`: the number of primaries is **fixed** at creation.
+- A **replica** is a copy on another node: it covers a failure and shares reads. It can change any time.
+- Search queries one copy of each shard and merges (scatter/gather).
+- **Near real-time**: search only sees the document after the **refresh** (1 s). The **translog** already ensures durability.
+```
+
+```notes
+2 = "Default: 1 primary, 1 replica. Oversharding wastes memory and threads."
+```
+
+```panel
+kind = "flow"
+title = "From write to search"
+steps = [
+  "write",
+  "buffer + translog",
+  "refresh (1 s)",
+  "searchable",
+]
+```
+
+```panel
+kind = "list"
+title = "Cluster status"
+items = [
+  "**green**: everything allocated",
+  "**yellow**: a replica without a node",
+  "**red**: a primary without a live copy",
+]
+```
+
+## Routing.java
+
+```java
+public class Routing {
+    // shard = hash(_id) % primaries
+    static int shard(String id, int primaries) {
+        return Math.floorMod(id.hashCode(),
+            primaries);
+    }
+
+    public static void main(String[] args) {
+        int n = 1000, to5 = 0, outside6 = 0;
+        for (int i = 1; i <= n; i++) {
+            String id = "order-" + i;
+            int s3 = shard(id, 3);
+            if (shard(id, 5) != s3) to5++;
+            int s6 = shard(id, 6);
+            if (s6 != s3 && s6 != s3 + 3) outside6++;
+        }
+        var out = System.out;
+        out.println("3 → 5 primaries: " + to5
+            + " of " + n + " change shard");
+        out.println("3 → 6 primaries: " + outside6
+            + " outside s or s + 3");
+        out.println("replicas: not part of the math");
+    }
+}
+```
+
+```output
+3 → 5 primaries: 771 of 1000 change shard
+3 → 6 primaries: 0 outside s or s + 3
+replicas: not part of the math
+```
+
+```notes
+4 = "Elasticsearch uses murmur3 over the _routing (by default, the _id)."
+15 = "With multiples, the document stays or moves to a child shard: _split requires it."
+```
+
+## incidente-teste.log
+
+{{quiz:c4-incident-1}}
+
+## incidente-dessincronia.log
+
+{{quiz:c4-incident-2}}
+
+# Going deeper: what the interviewer digs into
+
+- A Lucene segment is immutable: update is delete + insert, and the merge cleans out the deleted ones later.
+- Refresh gives visibility, flush gives durability on disk, merge controls segments and space.
+- The analyzer of an existing field doesn't change: new index, _reindex and an atomic alias swap, covering the writes in between.
+- Bulk load: refresh_interval -1, replicas 0, _bulk in parallel batches, and restore at the end.
+- On a real AND, I start from the shortest list and skip along the long one: a rare term makes the search cheap.
+
+## segmentos.md
+
+```md
+# Immutable segments
+- Each shard is made of **segments**: small inverted indexes that never change.
+- **Update is delete + insert**: the old version is marked in live docs, and the whole document is indexed again.
+- Deleted ones take space until the **merge** rewrites the segments without them.
+- That is why a counter updated all the time is expensive in a search engine.
+```
+
+```panel
+kind = "table"
+title = "Three operations"
+header = ["Operation", "What it does", "Good for"]
+rows = [
+  ["refresh", "opens a new segment for search (1 s)", "visibility"],
+  ["flush", "Lucene commit: fsync of the segments; the translog can be trimmed", "durability and recovery"],
+  ["merge", "joins small segments and discards deleted ones", "controlling segments and space"],
+]
+```
+
+```panel
+kind = "list"
+title = "Also comes up"
+items = [
+  "**Skips** (skip lists): shortcuts stored in the posting list every so many ids. You can jump straight to the neighborhood of an id, without reading the middle.",
+  "**Edge n-gram** at indexing stores the prefixes of each word as terms: café becomes c, ca, caf, cafe. The index grows.",
+  "**from + size** above 10,000 (`index.max_result_window`) is refused: each shard would have to sort and return everything up to there. **search_after** continues from the last result, with a tiebreaker field.",
+]
+```
+
+## incidente-analyzer.log
+
+{{quiz:c5-incident-1}}
+
+## incidente-carga.log
+
+{{quiz:c5-incident-2}}

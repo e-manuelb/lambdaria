@@ -37,6 +37,7 @@ island meets the same word in the next.
 | fase 2 | phase 2 | |
 | ilha | island | |
 | incidente | incident | a slot in the lesson, like a trap |
+| mais fundo | going deeper | the extra chapter's title: `Mais fundo: ...` becomes `Going deeper: ...` |
 | mestre, mestra | master | the NPC who teaches a master's chapters |
 | novato, novata | newcomer | how masters greet the player |
 | núcleo comum | shared core | the track every player shares |
@@ -44,6 +45,7 @@ island meets the same word in the next.
 | ponto extra | extra point | the closing tail of a chapter text |
 | resumo | summary | the bullet list under a chapter title |
 | saída | output | the `output` block of an example |
+| também cai | also comes up | a panel title |
 | técnica | technique | a master's named lesson; see [Technique names](#technique-names) |
 | trilha | track | a language track (`java`, `kotlin`, ...) |
 
@@ -184,6 +186,22 @@ consistency across the nine masters; the honorifics are in the table above.
 | Seu Correia | Mr. Correia | `Correia` is a belt; kept as his surname |
 | Seu Nanquim | Mr. Nanquim | `Nanquim` is India ink; kept as his surname |
 
+### Named NPCs of the Data island
+
+Honorific plus a personal name or nickname-surname, shown in full as for
+Delivery.
+
+| PT | EN | Notes |
+|---|---|---|
+| Agrimensora Nívea Trilha | Surveyor Nívea Trilha | `Trilha` is a trail; kept as her surname |
+| Dona Iolanda Réplica | Ms. Iolanda Réplica | `Réplica` is a replica; kept as her surname |
+| Escrivão Tibúrcio | Clerk Tibúrcio | |
+| Estafeta Lépido | Courier Lépido | |
+| Fichária Rosalva | Card Indexer Rosalva | |
+| Frei Anselmo Lacre | Friar Anselmo Lacre | `Lacre` is a seal; kept as his surname |
+| Guardiã Clotilde das Lombadas | Guardian Clotilde of the Book Spines | the epithet is in the table below |
+| Mestre Bartolomeu Remissivo | Master Bartolomeu Remissivo | `Remissivo` comes from `índice remissivo`; kept as his surname |
+
 ### Epithets and qualifiers
 
 | PT | EN | Used in |
@@ -239,21 +257,40 @@ if the PT word has more than one meaning.
 | alvo | target | |
 | amortizado | amortized | cost averaged over many operations, as in `ArrayList.add` |
 | antifraude | anti-fraud | `antifraud` as a log tag or service name |
+| apelido | alias | a SQL `AS` name, not `nickname` |
 | aplicação | application | `app` where the PT says `app` |
 | aprendiz | apprentice | how some masters address the player, like `novato` (`newcomer`) |
 | aprendiz preguiçoso | lazy learner | machine learning: a model that only works at query time, such as k-nearest neighbors |
 | aquecimento | warm-up | the JIT warm-up before traffic |
+| árbitro | arbiter | the member of a replica set that only votes |
 | aresta | edge | graphs |
+| ata (lacrada) | record (sealed record) | a migration file in Friar Anselmo Lacre's lines |
 | cabeça (de chefe) | head | the Delivery boss's two heads: `Cabeça HEAD` → `HEAD head` |
 | caderno | notebook | Terraform state metaphor: "list, notebook and bill" |
+| cartório | registry office | flavor: `Cartório:` in an `ideia.md` |
+| chave candidata | candidate key | |
+| colunar larga | wide-column | the NoSQL family |
+| dependência funcional | functional dependency | |
+| escrevente | scribe | a clerk's assistant; flavor in the transactions master |
+| escrita confirmada | acknowledged write | |
 | esteira | pipeline | CI/CD; an NPC may say "line" in a voice line |
 | etiqueta | label | a Git branch or ref pointer, as a lesson metaphor |
+| ficha | card | an index card, as a lesson metaphor |
+| fichário | card file | the box of index cards |
+| FN (1FN, 2FN, 3FN) | NF (1NF, 2NF, 3NF) | normal forms |
 | grau de entrada | in-degree | a graph node's incoming edges (Kahn); `grau zero` is `in-degree zero` |
+| índice remissivo | back-of-book index | a pun on the NPC surname `Remissivo` |
 | instável | flaky | a test that sometimes passes and sometimes fails |
 | lista de proibidos | deny list | not `blocklist` |
+| livro de protocolo | logbook | the write-ahead log metaphor |
 | nota (fiscal) | invoice | the Brazilian tax invoice issued after an order |
+| padrão de acesso | access pattern | |
+| par (de um join) | pair | a pair of rows the join produces |
 | prefeitura | city hall | the municipal system a consumer calls |
+| primário, secundário | primary, secondary | leader-follower roles |
+| réplica síncrona, réplica assíncrona | synchronous replica, asynchronous replica | |
 | roteiro (mock) | script | Mockito stubbing: a mock follows a script |
+| sessão causal | causal session | MongoDB |
 | simulado | mock interview | the timed practice interview |
 | árvore | tree | |
 | assinatura | signature | a cryptographic or method signature; a plan subscription is `subscription`; a Reactor subscription is `subscription` |
@@ -262,7 +299,7 @@ if the PT word has more than one meaning.
 | autoconfiguração | auto-configuration | Spring Boot |
 | baixa | settlement | a boleto or Pix marked as paid; `baixar como perda` is `write off` |
 | balanceador de carga | load balancer | |
-| balde | bucket | `token bucket` for `balde de fichas` |
+| balde | bucket | `token bucket` for `balde de fichas`; a partition-key bucket in the NoSQL lesson |
 | banco, banco de dados | database | a bank is `bank` (Fintech) |
 | busca | search | `lookup` for a key lookup; `busca binária` is `binary search`; Eureka's `busca do cliente` is the client `fetch` |
 | cabeçalho | header | HTTP header |
@@ -476,6 +513,7 @@ if the PT word has more than one meaning.
 | serviço | service | |
 | sessão | session | |
 | seta | arrow | the lessons' picture of a pointer; the technical term is `pointer` |
+| sobra (de um join) | leftover | the row an outer join keeps without a match |
 | sobreajuste | overfitting | machine learning |
 | sobrecarga | overload | Java method overloading is `overloading` |
 | sobrescrever, sobrescrita | override, overriding | Java method overriding; overloading is `sobrecarga` |
@@ -490,8 +528,10 @@ if the PT word has more than one meaning.
 | tópico | topic | |
 | tráfego | traffic | |
 | transação | transaction | |
+| transação comum | regular transaction | |
 | trava | lock | |
 | trecho | chunk | RAG: a piece of a document that is indexed and retrieved; a piece of code or text is a `snippet`; a contiguous part of an array is a `subarray` |
+| troca de primário | primary switch | |
 | troco | change | money given back; the coin-change problem |
 | tumba | tombstone | an LSM delete marker |
 | usuário | user | |
@@ -513,6 +553,7 @@ into PT when editing PT text either.
 | Term | Notes |
 |---|---|
 | backend | |
+| backfill | a migration that fills a new column in batches |
 | backoff | |
 | batch | PT also uses `lote`; both are `batch` in EN |
 | bean | Spring |
@@ -554,6 +595,7 @@ into PT when editing PT text either.
 | pod | |
 | polling | |
 | pool | |
+| posting list | the list of documents for a term in an inverted index |
 | postmortem | |
 | prompt | |
 | proxy | |
