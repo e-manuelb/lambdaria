@@ -1,0 +1,323 @@
++++
+title = "Terraform and infrastructure as code"
+npc = "Mr. Nanquim"
+hello = [
+  "Nothing goes up here without a blueprint, and nothing comes down until I see the risk.",
+  "Before every job, I compare the blueprint with what is already standing in the yard.",
+]
+after = "Read the whole blueprint. A -/+ on a database is a demolition."
+
+[techniques.read-the-plan]
+name = "Read the -/+ in the plan"
+desc = "Review the plan, not just the HCL diff, and block any destroy in production without approval in the pipeline."
+
+[techniques.moved-block]
+name = "The moved block"
+desc = "Renamed a resource or module? moved { from, to } changes only the address in the state, destroying nothing in the cloud."
+
+[techniques.state-lock]
+name = "Remote state with a lock"
+desc = "State in a shared, encrypted backend with a lock, so two applies don't erase each other's work."
++++
+
+# Blueprint, notebook and ground: state and plan
+
+- I declare what I want; Terraform compares code, state and the real cloud and works out only what is missing.
+- The state links an address to a real identifier. In the plan: + creates, ~ changes, -/+ recreates, - destroys.
+- Drift is the cloud differing from the code. The scheduled plan detects it, and the cause is written in the console.
+
+## ideia.md
+
+```md
+# The list, the notebook and the bill
+- The code is the **list**, the state is the **notebook** of what already exists, the plan is the **bill** of what is missing.
+- You declare what you want in **HCL** (HashiCorp Configuration Language). Each resource comes from a provider, like the **AWS** (Amazon Web Services) one.
+- The **state** links the address to the real identifier, with the attributes: `aws_db_instance.payments` → `db-ABC123`.
+- The flow: refresh (the cloud updates the state), diff, plan, apply, state saved.
+- In the plan: **+** creates, **~** changes in place, **-/+** destroys and recreates, **-** destroys.
+```
+
+```notes
+4 = "The state stores attributes, passwords included: that is why it is sensitive."
+5 = "A dependency graph decides the order and what runs in parallel."
+```
+
+```panel
+kind = "flow"
+title = "A plan, step by step"
+steps = [
+  "HCL code",
+  "refresh",
+  "diff",
+  "plan",
+  "apply",
+]
+```
+
+## Plan.java
+
+```java
+import java.util.*;
+
+public class Plan {
+    // attributes that don't change in place (ForceNew)
+    static Set<String> FORCE_NEW =
+        Set.of("availability_zone", "bucket");
+
+    // compares the state (has) with the code (wants)
+    static String action(Map<String, String> has,
+                         Map<String, String> wants) {
+        if (has == null) return "+   create";
+        if (wants == null) return "-   destroy";
+        String action = "    nothing to do";
+        for (var e : wants.entrySet()) {
+            if (e.getValue().equals(has.get(e.getKey())))
+                continue;
+            if (FORCE_NEW.contains(e.getKey()))
+                return "-/+ recreate (" + e.getKey() + ")";
+            action = "~   change " + e.getKey();
+        }
+        return action;
+    }
+
+    static Map<String, String> db(String cls, String az) {
+        return new TreeMap<>(Map.of("instance_class",
+            cls, "availability_zone", az));
+    }
+
+    static void scenario(String name,
+                         Map<String, String> has,
+                         Map<String, String> wants) {
+        System.out.printf("%-14s %s%n",
+            name, action(has, wants));
+    }
+
+    public static void main(String[] args) {
+        var st = db("db.t3.medium", "eu-west-1a");
+        scenario("same:", st,
+            db("db.t3.medium", "eu-west-1a"));
+        scenario("bigger class:", st,
+            db("db.r6g.large", "eu-west-1a"));
+        scenario("other zone:", st,
+            db("db.t3.medium", "eu-west-1b"));
+        // renamed in the code, with no moved block:
+        scenario("old name:", st, null);
+        scenario("new name:", null, st);
+    }
+}
+```
+
+```output
+same:              nothing to do
+bigger class:  ~   change instance_class
+other zone:    -/+ recreate (availability_zone)
+old name:      -   destroy
+new name:      +   create
+```
+
+```notes
+5 = "An attribute that doesn't change on an existing resource, like a database's zone. The provider marks \"forces replacement\"."
+42 = "Same code change, opposite effect to the class: a new database is born empty."
+45 = "Renaming in the code becomes destroying the old one and creating the new one. Chapter 2 fixes this."
+```
+
+```panel
+kind = "table"
+title = "The symbols on a database"
+caption = "A -/+ shows up as 1 to add and 1 to destroy, with 0 to change."
+header = ["Symbol", "Effect", "Risk"]
+rows = [
+  ["+", "creates", "new database, empty"],
+  ["~", "changes in place", "low: the data stays"],
+  ["-/+", "destroys and recreates", "loses the data"],
+  ["-", "destroys", "loses the data"],
+]
+```
+
+## incidente-drift.log
+
+{{quiz:c1-incident-1}}
+
+# What demolishes without warning: renaming and protecting
+
+- A new address is a new resource: renaming a resource or module becomes destroying the old one and creating the new one.
+- The moved block says "it's the same resource" and touches only the state. After it, the database plan shows zero changes.
+- A resource with data has layers: prevent_destroy, deletion_protection, a pipeline rule and a reviewer who reads the plan.
+
+## ideia.md
+
+```md
+# The address is the identity
+- The address is `[module.name.]type.name`. The name in the cloud, like the database's identifier, is not the address.
+- A new address is a new resource: renaming becomes destroy and create.
+- The **moved** block says "it's the same resource" and touches only the state. It goes in the code, reviewed in the **PR** (Pull Request) and applied in each environment.
+- A resource with data has layers of protection: `prevent_destroy`, `deletion_protection`, a pipeline rule and whoever reads the plan.
+```
+
+```notes
+4 = "After the moved, if the plan still shows -/+, some ForceNew attribute changed too."
+5 = "prevent_destroy makes the plan fail. deletion_protection belongs to AWS and blocks even whoever deletes through the console."
+```
+
+```panel
+kind = "text"
+title = "The moved block"
+caption = "After it, the database plan shows zero changes."
+lines = [
+  "`from = module.billing.aws_db_instance.this`",
+  "`to   = module.payments.aws_db_instance.this`",
+]
+```
+
+## plan-rename.txt
+
+{{quiz:c2-incident-1}}
+
+## armadilha.java
+
+{{quiz:c2-trap-1}}
+
+# As a team: one notebook, one pen
+
+- The state lives in a remote backend with encryption, versioning and a lock, never on a laptop or in Git.
+- Without a lock, two applies start from one state and the last write wins: the other's resource becomes an orphan. The import brings the object back into the state.
+- Team change: a PR with the plan commented, apply by the pipeline with a short-lived credential. No secrets in code.
+
+## ideia.md
+
+```md
+# One notebook, one pen
+- The state lives in a **remote backend**: **S3** (Simple Storage Service), with `encrypt`, versioning and a lock. Not on the laptop or in Git.
+- The lock is `use_lockfile` (Terraform 1.10+). Without it, the last write wins.
+- The flow: PR, fmt and validate, commented plan, merge, apply by the pipeline.
+- The pipeline uses a short-lived credential via **OIDC** (OpenID Connect), with no permanent prod key.
+- No secret in the code or tfvars: the service generates and stores it, and the app reads it at startup.
+```
+
+```notes
+3 = "The .tflock file uses a conditional write: only one can create it."
+4 = "tflint, Checkov and Trivy catch insecure config before the plan."
+```
+
+```panel
+kind = "flow"
+title = "Team change"
+caption = "No permanent prod credential on anyone's machine."
+steps = [
+  "PR",
+  "fmt + validate",
+  "plan",
+  "review",
+  "merge",
+  "apply",
+]
+```
+
+## Lock.java
+
+```java
+import java.util.*;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+public class Lock {
+    record State(int v, List<String> items) {}
+    static State state;
+    static List<String> cloud;
+    static AtomicBoolean lock = new AtomicBoolean();
+
+    static void reset() {
+        state = new State(1, List.of("db", "api"));
+        cloud = new ArrayList<>(state.items());
+        lock.set(false);
+    }
+
+    // apply: creates in the cloud and saves a new state
+    static void apply(State read, String added) {
+        cloud.add(added);
+        var items = new ArrayList<>(read.items());
+        items.add(added);
+        state = new State(read.v() + 1, items);
+    }
+
+    static void show(String t) {
+        var orphans = new ArrayList<>(cloud);
+        orphans.removeAll(state.items());
+        System.out.println(t + state.items()
+            + " orphans: " + orphans);
+    }
+
+    public static void main(String[] args) {
+        reset(); // no lock: both read v1
+        var ana = state;
+        var bruno = state;
+        apply(ana, "queue");
+        apply(bruno, "bucket"); // overwrites
+        show("no lock: ");
+
+        reset(); // with lock: Ana gets it first
+        lock.compareAndSet(false, true);
+        ana = state;
+        if (!lock.compareAndSet(false, true))
+            System.out.println(
+                "Bruno: Error acquiring the state lock");
+        apply(ana, "queue");
+        lock.set(false); // Ana released it
+        lock.compareAndSet(false, true);
+        apply(state, "bucket"); // rereads v2
+        show("with lock: ");
+    }
+}
+```
+
+```output
+no lock: [db, api, bucket] orphans: [queue]
+Bruno: Error acquiring the state lock
+with lock: [db, api, queue, bucket] orphans: []
+```
+
+```notes
+26 = "Orphan: in the cloud, not in the state. The refresh only updates what the state knows; the import block links an address to a real ID."
+36 = "Last write wins: a lost update, like two transactions without @Version in JPA (Java Persistence API)."
+42 = "Terraform doesn't queue either: it fails, and the loser reruns with the new state."
+```
+
+## incidente-orfao.log
+
+{{quiz:c3-incident-1}}
+
+# Going deeper: what the interviewer digs into
+
+- A resource with state changes through a planned migration: a replica in the new zone, sync, switch in a window and remove the old one last.
+- Ten services and three environments: versioned modules, one root and one state per environment and per layer.
+- moved is the team path; state mv is a one-off fix, by hand.
+
+## plan-zona.txt
+
+{{quiz:c4-incident-1}}
+
+## estrutura.md
+
+```md
+# Ten services, three environments
+- **Module**: a package with variables and outputs, versioned like a library. E.g.: service, queue, alarms and **IAM** (Identity and Access Management) role.
+- One **root** per environment and per layer (network, data, each service), each with its own state. The differences go in variables.
+- Small state: fast plan and small blast radius.
+- Folders instead of workspaces, when the environments differ a lot.
+- **CDK** (Cloud Development Kit) and Pulumi: infra in a programming language, Java included. More power of abstraction; easier to write something hard to review.
+```
+
+```notes
+3 = "Terraform for the cluster, network, databases and IAM. The services' manifests stay with Helm and GitOps, outside the state."
+5 = "Workspaces split the same code, with separate states: they fit nearly identical environments. If prod differs a lot, folders with their own roots show the difference in the PR."
+```
+
+```panel
+kind = "table"
+title = "moved × state mv"
+header = ["", "moved", "state mv"]
+rows = [
+  ["where it lives", "in the code, reviewed in the PR", "a command, by hand"],
+  ["when it acts", "on the next plan, in each environment", "right away, only in the state it ran on"],
+  ["good for", "team flow and pipeline", "one-off fix"],
+]
+```

@@ -1,0 +1,431 @@
++++
+title = "Advanced testing: properties and mutation"
+npc = "Ms. Prumo"
+hello = [
+  "I don't check three hand-picked plates with the plumb line. I check a thousand, drawn at random.",
+  "And now and then I scratch one on purpose, to see if the inspector notices.",
+]
+after = "A scratch that gets past the inspector means an inspector who needs training."
+
+[techniques.general-property]
+name = "Property, not just example"
+desc = "State what holds for any input and let the tool generate hundreds of cases and shrink the failure."
+
+[techniques.boundary-test]
+name = "Assert at the boundary"
+desc = "A surviving mutant calls for a test that asserts the exact value of the rule: R$ 100.00, the cap, zero."
++++
+
+# Property instead of example
+
+- The example test checks the case I thought of; the property says what holds for any valid input.
+- The tool generates many inputs, with edges like 0 and 1, and shrinks the failure to the smallest case that still fails.
+- After the fix, the shrunk case becomes a fixed example test: another seed may skip that case.
+
+## ideia.md
+
+```md
+# Property instead of example
+- **Example**: tests the case you thought of. The bug lives in the other one.
+- **Property**: says what holds for every valid input. The sum of the parts is the total, none is negative.
+- The tool generates many inputs, 1000 by default, with edges like 0, 1 and the maximum.
+- When one fails, it **shrinks** the input to the smallest case that still fails.
+- The draw's **seed** reproduces the failure. Another seed may not draw the same case, so the shrunk case, once fixed, becomes a fixed example test.
+```
+
+```notes
+3 = "Another invariant: the sorted list has the original's elements."
+```
+
+```panel
+kind = "list"
+title = "In jqwik"
+caption = "Runs on JUnit 5; 1000 tries by default."
+items = [
+  "`@Property`",
+  "`@ForAll @LongRange(min = 0, max = 1_000_000) long total`",
+  "`@ForAll @IntRange(min = 1, max = 12) int n`",
+]
+```
+
+## Property.java
+
+```java
+import java.util.*;
+
+public class Property {
+    // buggy: rounds and dumps the remainder on the last one
+    static long[] split(long total, int n) {
+        long[] p = new long[n];
+        long part = Math.round((double) total / n);
+        Arrays.fill(p, part);
+        p[n - 1] = total - part * (n - 1);
+        return p;
+    }
+    // holds for ANY valid input
+    static boolean holds(long total, int n) {
+        long[] p = split(total, n);
+        var s = Arrays.stream(p).summaryStatistics();
+        return s.getSum() == total && s.getMin() >= 0
+            && s.getMax() - s.getMin() <= 1;
+    }
+
+    public static void main(String[] a) {
+        System.out.println("example 1000 in 4: "
+            + Arrays.toString(split(1000, 4)));
+        Random rnd = new Random(7);
+        for (int i = 1; i <= 1000; i++) {
+            long t = rnd.nextLong(1_000_000);
+            int n = 1 + rnd.nextInt(12);
+            if (holds(t, n)) continue;
+            System.out.println("try " + i
+                + ": failed with " + t + " in " + n);
+            // shrink while the smaller one still fails
+            for (boolean changed = true; changed; ) {
+                changed = false;
+                for (long m = 0; m < t; m++)
+                    if (!holds(m, n)) {
+                        t = m; changed = true; break;
+                    }
+                if (n > 1 && !holds(t, n - 1)) {
+                    n--; changed = true;
+                }
+            }
+            System.out.println("shrunk: " + t
+                + " in " + n + " = "
+                + Arrays.toString(split(t, n)));
+            return;
+        }
+        System.out.println("1000 inputs, everything holds");
+    }
+}
+```
+
+```output
+example 1000 in 4: [250, 250, 250, 250]
+try 7: failed with 114151 in 11
+shrunk: 2 in 4 = [1, 1, 1, -1]
+```
+
+```notes
+7 = "Rounds each part, dumps the remainder on the last. With 2 in 4, the part is 1 and the last is 2 − 3 = −1."
+13 = "Three properties, no fixed expected value: sum equal to the total, none negative, difference of at most 1."
+23 = "Fixed seed: the same failure repeats. jqwik prints the seed for the same reason."
+31 = "Tries smaller inputs and keeps the first one that still fails."
+```
+
+## incidente-jqwik.log
+
+{{quiz:c1-incident-1}}
+
+# Which property to write
+
+- A property fits where the logic is pure and the rule is clear: money, parsers, serialization, state machines.
+- I never reimplement the function in the test, nor compare the result with itself: it passes with any bug.
+- The JSON round trip catches a forgotten field, time zone, BigDecimal scale and Unicode.
+
+## ideia.md
+
+```md
+# Which property to write
+- It fits where the logic is pure and the rule is clear: money, parsers, serialization, state machines.
+- It does not fit glue code, like the controller that only passes things along.
+- Do not reimplement the function in the test: if the rule is wrong, test and code are wrong together.
+- Do not compare the result with itself.
+```
+
+```panel
+kind = "table"
+title = "The patterns"
+header = ["Pattern", "Example in the backend"]
+rows = [
+  ["invariant", "the sum of the parts is the total"],
+  ["round trip", "reading the JSON (JavaScript Object Notation) written gives back the original DTO (Data Transfer Object)"],
+  ["oracle", "the optimized version gives the same as the old one, slow and right; delete the old one after the deploy"],
+  ["idempotency", "processing the same message twice gives the same balance"],
+  ["determinism", "the same input gives the same output: catches clock, HashMap order, shared state"],
+]
+```
+
+## armadilha.java
+
+{{quiz:c2-trap-1}}
+
+## incidente-fuso.log
+
+{{quiz:c2-incident-1}}
+
+# Who tests the tests: mutation
+
+- Coverage says the line ran, not that an assert checked the result.
+- Mutation plants a small bug and runs the suite: a killed mutant was caught; a survivor points at what nobody verifies.
+- What kills the boundary mutant is the assert on the exact value of the rule: R$ 100.00, the cap, zero.
+
+## ideia.md
+
+```md
+# Who tests the tests
+- **Coverage** says the line ran. It does not say an assert checked the result.
+- **Mutation** is blowing smoke near the detector and seeing if it beeps: the tool plants a small bug and runs the suite.
+- **Killed** mutant: some test caught it. **Survivor**: the line and the change nobody verifies.
+- In Java, **PIT** (pitest) mutates the bytecode and runs only the tests that cover the mutated line.
+```
+
+```notes
+4 = "Mutation score = killed ÷ total."
+```
+
+```panel
+kind = "table"
+title = "Mutators that catch the most bugs"
+header = ["Mutator", "What it swaps"]
+rows = [
+  ["boundary", "`<` for `<=` and the reverse"],
+  ["math", "`*` for `/`, `+` for `-`"],
+  ["negated condition", "`if (x)` becomes `if (!x)`"],
+  ["return", "the return becomes empty or 0"],
+  ["removed call", "the call vanishes"],
+]
+```
+
+## Mutation.java
+
+```java
+import java.util.*;
+import java.util.function.Predicate;
+
+public class Mutation {
+    interface T { long c(long v); }
+    record TestCase(String name, Predicate<T> ok) {}
+    static final String[] M = {"v < 0", "v < 10_000",
+        "v * 3", "no Math.min"};
+
+    // k = 0 is the original; 1 to 4 change a single spot
+    static T fee(int k) {
+        return v -> {
+            if (k == 1 ? v < 0 : v <= 0)
+                throw new IllegalArgumentException();
+            if (k == 2 ? v < 10_000 : v <= 10_000)
+                return 0;
+            long x = v * (k == 3 ? 3 : 2) / 100;
+            return k == 4 ? x : Math.min(500, x);
+        };
+    }
+
+    static boolean throwsError(T t) {
+        try { t.c(0); return false; }
+        catch (IllegalArgumentException e) {
+            return true;
+        }
+    }
+
+    static void run(String name, List<TestCase> ts) {
+        for (var t : ts)
+            if (!t.ok().test(fee(0)))
+                throw new AssertionError(t.name());
+        int killed = 0;
+        System.out.println(name);
+        for (int k = 1; k <= 4; k++) {
+            var m = fee(k);
+            var killer = ts.stream()
+                .filter(t -> !t.ok().test(m))
+                .findFirst();
+            if (killer.isPresent()) killed++;
+            System.out.println("  " + M[k - 1] + ": "
+                + (killer.isPresent() ? "KILLED by "
+                    + killer.get().name()
+                    : "SURVIVED"));
+        }
+        System.out.println("  killed: " + killed + "/4");
+    }
+
+    public static void main(String[] a) {
+        var weak = List.of(
+            new TestCase("R$ 50", t -> t.c(5_000) == 0),
+            new TestCase("R$ 200",
+                t -> t.c(20_000) == 400));
+        var strong = new ArrayList<>(weak);
+        strong.add(new TestCase("R$ 100.00",
+            t -> t.c(10_000) == 0));
+        strong.add(new TestCase("cap",
+            t -> t.c(100_000) == 500));
+        strong.add(new TestCase("zero", Mutation::throwsError));
+        run("weak suite", weak);
+        run("strong suite", strong);
+    }
+}
+```
+
+```output
+weak suite
+  v < 0: SURVIVED
+  v < 10_000: SURVIVED
+  v * 3: KILLED by R$ 200
+  no Math.min: SURVIVED
+  killed: 1/4
+strong suite
+  v < 0: KILLED by zero
+  v < 10_000: KILLED by R$ 100.00
+  v * 3: KILLED by R$ 200
+  no Math.min: KILLED by cap
+  killed: 4/4
+```
+
+```notes
+13 = "Boundary mutant: `v < 0` lets zero through. Only a test with the exact zero kills it."
+30 = "PIT precondition: all tests pass on the original code. If one fails, there is nothing to compare."
+```
+
+```panel
+kind = "text"
+title = "The code under test"
+lines = [
+  "Fee in cents. Up to R$ 100.00 is exempt; above that, 2% with a cap of R$ 5; a value ≤ 0 is invalid.",
+]
+```
+
+## armadilha.java
+
+{{quiz:c3-trap-1}}
+
+# Mutation in CI, coverage as a floor
+
+- Coverage as a target becomes tests without asserts. As a floor, it works: an uncovered line is surely untested.
+- PIT is expensive: it runs on the critical domain package and incrementally, only on the classes in the PR.
+- A mutation score threshold on that package fails the build in CI.
+
+## ideia.md
+
+```md
+# Coverage is a floor, mutation is a measure
+- Coverage as a target ("90% or the build fails") becomes tests without asserts. As a floor, it works: an uncovered line is surely untested.
+- PIT is expensive: run it on the critical domain (fees, payments), not on controllers and configuration.
+- Run it incrementally, only on the classes in the PR.
+- A score threshold fails the build in **CI** (Continuous Integration).
+```
+
+```notes
+2 = "Goodhart's law: when a measure becomes a target, it stops being a good measure."
+```
+
+```panel
+kind = "table"
+title = "PIT in the pom"
+caption = "`mvn test-compile org.pitest:pitest-maven:mutationCoverage`"
+header = ["Parameter", "Value", "Effect"]
+rows = [
+  ["`targetClasses`", "`com.example.payments.fees.*`", "the domain only"],
+  ["`mutationThreshold`", "`80`", "the build fails below it"],
+  ["`withHistory`", "`true`", "reuses the previous result and redoes only what changed"],
+]
+```
+
+## incidente-pit.log
+
+{{quiz:c4-incident-1}}
+
+# Going deeper: what the interviewer digs into
+
+- A stateful test generates command sequences, checks the invariant after each one and shrinks the sequence.
+- A property that fails in CI and passes on rerun is not flaky: it is a rare input. I reproduce it by the seed, fix it and pin the case. Never @Disabled.
+- An equivalent mutant never dies; that is why the threshold is 80%, not 100%.
+
+## estado.md
+
+```md
+# State and mutants that don't die
+- **Stateful test**: generate random sequences of commands (authorize, capture, reverse) and check the invariant after each one.
+- Shrinking reduces the sequence to the smallest one that still breaks.
+- **Equivalent mutant**: changes the code without changing the behavior, like `i < n` becoming `i != n` in a loop from 0 to n ≥ 0, in steps of 1. It never dies.
+- You don't write a test for it. That is why the threshold is 80%.
+- A property does not retire an example: examples pin the known business cases, and properties cover all the other inputs.
+```
+
+```notes
+2 = "In jqwik, ActionChain generates and shrinks the sequences."
+```
+
+## Sequences.java
+
+```java
+import java.util.*;
+
+public class Sequences {
+    record Cmd(char op, int v) {
+        public String toString() { return op + "" + v; }
+    }
+
+    static boolean fails(List<Cmd> seq) {
+        int auth = 0, capt = 0, rev = 0;
+        for (var c : seq) {
+            switch (c.op()) {
+                case 'A' -> auth += c.v();
+                case 'C' -> {
+                    if (capt + c.v() <= auth) capt += c.v();
+                }
+                default -> {
+                    // bug: should compare with capt
+                    if (rev + c.v() <= auth) rev += c.v();
+                }
+            }
+            if (rev > capt) return true; // invariant
+        }
+        return false;
+    }
+
+    static List<Cmd> shrink(List<Cmd> s) {
+        for (boolean m = true; m; ) {
+            m = false;
+            for (int i = 0; i < s.size() && !m; i++) {
+                var t = new ArrayList<>(s);
+                var c = t.remove(i);
+                if (fails(t)) { s = t; m = true; }
+                else if (c.v() > 1) {
+                    t.add(i, new Cmd(c.op(), c.v() / 2));
+                    if (fails(t)) { s = t; m = true; }
+                }
+            }
+        }
+        return s;
+    }
+
+    public static void main(String[] a) {
+        var r = new Random(11);
+        for (int n = 1; n <= 1000; n++) {
+            var s = new ArrayList<Cmd>();
+            int size = 2 + r.nextInt(7);
+            for (int i = 0; i < size; i++)
+                s.add(new Cmd("ACR".charAt(r.nextInt(3)),
+                    1 + r.nextInt(200)));
+            if (!fails(s)) continue;
+            System.out.println("failed on " + n
+                + ": " + s);
+            System.out.println("shrunk: "
+                + shrink(s));
+            return;
+        }
+    }
+}
+```
+
+```output
+failed on 2: [A108, R95, A10, C119, R92]
+shrunk: [A1, R1]
+```
+
+```notes
+18 = "The bug: the reversal checks against the authorized amount, not the captured one. Reversing without capturing passes."
+27 = "Tries removing each command, or halving the value, and keeps whichever still fails."
+```
+
+```panel
+kind = "text"
+title = "How to read the sequence"
+lines = [
+  "`A108` authorizes 108, `C` captures and `R` reverses. The invariant: the reversed amount never exceeds the captured one.",
+]
+```
+
+## incidente-semente.log
+
+{{quiz:c5-incident-1}}

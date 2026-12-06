@@ -1,0 +1,484 @@
++++
+title = "CI/CD"
+npc = "Mr. Correia"
+hello = [
+  "On my line nothing skips a step: weld, test, seal, yard.",
+  "And the cargo that reaches the ship is the same one that was checked in the yard.",
+]
+after = "New cargo goes to the ship a little at a time. If it rocks, it goes back to the yard."
+
+[techniques.build-once]
+name = "Build once, deploy many"
+desc = "Build the image once, at the commit, and promote the same digest from staging to production."
+
+[techniques.expand-contract]
+name = "Expand/contract in the database"
+desc = "First add, then migrate, remove only at the end: the schema serves both versions during the deploy."
+
+[techniques.canary-baseline]
+name = "Canary against the stable"
+desc = "Compare the canary's error with the stable's over the same interval, with a minimum sample, and not with a fixed threshold."
++++
+
+# The pipeline and the single package
+
+- CI integrates little and often: every push runs build and tests. Continuous delivery ends at a human button; continuous deployment has no button.
+- Build once, deploy many: the image is born once, and the same digest goes through staging and production.
+- Rebuilding for production, or using the latest tag, is running an artifact nobody tested.
+
+## ideia.md
+
+```md
+# The pipeline carries a single package
+- **CI** (Continuous Integration): integrate into main often. Every push runs build and tests.
+- **Continuous delivery** ends at a human button. **Continuous deployment** has no button. The acronym **CD** (Continuous Delivery or Deployment) covers both.
+- **Build once, deploy many**: the image is born once, at the commit. The same digest goes to staging and production.
+- Between environments only the configuration changes, coming from outside the image.
+```
+
+```notes
+2 = "A 40-minute pipeline makes the team batch up big changes. Keep the pipeline fast."
+4 = "A tag is a moving name: `latest` changes with every build, and each node pulls the one from when it starts. The digest, a hash of the content, never changes."
+```
+
+```panel
+kind = "flow"
+title = "A Spring Boot service's pipeline"
+caption = "Testcontainers instead of H2 is a topic for the testing master."
+steps = [
+  "build",
+  "tests",
+  "analysis",
+  "image",
+  "staging",
+  "approval",
+  "production",
+]
+```
+
+## Pipeline.java
+
+```java
+import java.security.MessageDigest;
+import java.util.*;
+
+public class Pipeline {
+    static String digest(String s) throws Exception {
+        var md = MessageDigest.getInstance("SHA-256");
+        byte[] h = md.digest(s.getBytes("UTF-8"));
+        return "sha256:" + HexFormat.of()
+            .formatHex(h, 0, 6);
+    }
+
+    static void run(String commit, Set<String> failing)
+            throws Exception {
+        System.out.println("== commit " + commit);
+        // build once: the image is born only once
+        String img = "orders@" + digest(commit);
+        for (String stage : List.of("build",
+                "tests", "image", "staging",
+                "smoke", "production")) {
+            if (failing.contains(stage)) {
+                System.out.println("  X " + stage
+                    + ": pipeline stops here");
+                return;
+            }
+            boolean deploy = stage.equals("staging")
+                || stage.equals("production");
+            System.out.println("  ok " + stage
+                + (deploy ? " <- " + img : ""));
+        }
+    }
+
+    public static void main(String[] a)
+            throws Exception {
+        run("a1b2c3d", Set.of());
+        run("e4f5a6b", Set.of("tests"));
+    }
+}
+```
+
+```output
+== commit a1b2c3d
+  ok build
+  ok tests
+  ok image
+  ok staging <- orders@sha256:c660617cef9b
+  ok smoke
+  ok production <- orders@sha256:c660617cef9b
+== commit e4f5a6b
+  ok build
+  X tests: pipeline stops here
+```
+
+```notes
+16 = "The image is born once, before any environment. The digest comes from the commit."
+28 = "Staging and production get the SAME digest: what was tested is what goes live."
+```
+
+## incidente-imagem-reconstruida.log
+
+{{quiz:c1-incident-1}}
+
+# Who sees the new version first
+
+- Rolling is Kubernetes' default: both versions serve together; going back is another rolling.
+- Blue-green flips and flips back by switching the route, in seconds, for double the capacity.
+- Canary exposes a fraction and compares with the stable over the same interval, never a fixed threshold. Rollback is weight 0%.
+
+## ideia.md
+
+```md
+# Who sees the new version first
+- **Recreate**: takes everything down and brings it up. It has downtime.
+- **Rolling**: swaps the pods a few at a time. Both versions serve together.
+- **Blue-green**: two environments, and the flip is the route. Goes back in seconds, costs double.
+- **Canary**: a fraction of the traffic, compared with the stable.
+- The choice is the size of the damage against the speed of the flip.
+```
+
+```notes
+4 = "Blue-green and canary usually share the same database. Keep that in mind for chapter 3."
+```
+
+```panel
+kind = "table"
+title = "Strategies"
+header = ["Strategy", "Who sees it", "Rollback"]
+rows = [
+  ["Recreate", "everyone, after downtime", "another deploy, with more downtime"],
+  ["Rolling", "a growing slice", "another rolling, taking the same time"],
+  ["Blue-green", "everyone, at the flip", "route back, in seconds"],
+  ["Canary", "a chosen fraction", "weight goes back to 0%"],
+]
+```
+
+## CanaryAnalysis.java
+
+```java
+import java.util.List;
+import java.util.Locale;
+
+public class CanaryAnalysis {
+    record Window(int weight, long reqS, long errS,
+                  long reqC, long errC) {}
+
+    static final long MIN_SAMPLE = 500;
+    static final double MARGIN = 0.01;
+    static final int TOLERATED_FAILURES = 1;
+
+    static String evaluate(Window w) {
+        if (w.reqC() < MIN_SAMPLE)
+            return "INCONCLUSIVE";
+        double stable = (double) w.errS() / w.reqS();
+        double canary = (double) w.errC() / w.reqC();
+        return canary <= stable + MARGIN
+            ? "PASSED" : "FAILED";
+    }
+
+    static void execute(String name, List<Window> ws) {
+        System.out.println("== " + name);
+        int failures = 0;
+        for (var w : ws) {
+            var v = evaluate(w);
+            System.out.printf(Locale.ROOT,
+                "weight %2d%% | stable %.2f%% | "
+                + "canary %.2f%% (%d req) -> %s%n",
+                w.weight(), 100.0 * w.errS() / w.reqS(),
+                100.0 * w.errC() / w.reqC(),
+                w.reqC(), v);
+            if (v.equals("FAILED")
+                    && ++failures > TOLERATED_FAILURES) {
+                System.out.println("ROLLBACK: weight 0%");
+                return;
+            }
+            if (v.equals("PASSED")) failures = 0;
+        }
+        System.out.println("PROMOTED");
+    }
+
+    public static void main(String[] a) {
+        execute("bug that only shows up under load", List.of(
+            new Window(5, 19_000, 95, 1_000, 7),
+            new Window(25, 15_000, 75, 5_000, 160),
+            new Window(25, 15_000, 78, 5_000, 410),
+            new Window(50, 10_000, 50, 10_000, 1_200)));
+        execute("night with little traffic", List.of(
+            new Window(5, 2_280, 11, 120, 3),
+            new Window(5, 11_400, 57, 600, 3)));
+    }
+}
+```
+
+```output
+== bug that only shows up under load
+weight  5% | stable 0.50% | canary 0.70% (1000 req) -> PASSED
+weight 25% | stable 0.50% | canary 3.20% (5000 req) -> FAILED
+weight 25% | stable 0.52% | canary 8.20% (5000 req) -> FAILED
+ROLLBACK: weight 0%
+== night with little traffic
+weight  5% | stable 0.48% | canary 2.50% (120 req) -> INCONCLUSIVE
+weight  5% | stable 0.50% | canary 0.50% (600 req) -> PASSED
+PROMOTED
+```
+
+```notes
+13 = "With 120 requests, 1 error is almost 1 point. A small sample misleads."
+17 = "Same-interval comparison: a slow database for everyone isn't the canary's fault."
+34 = "The stable never went offline. Rollback is just routing."
+45 = "The small pool only blows up under load: 5% passes, 25% fails. Hence the weight rises in steps."
+```
+
+```panel
+kind = "list"
+title = "In the cluster"
+items = [
+  "Argo Rollouts or Flagger do this with queries on Prometheus.",
+  "Also watch p99 latency and a business metric: a bug can return 200 with a wrong value.",
+]
+```
+
+## incidente-limite-fixo.log
+
+{{quiz:c2-incident-1}}
+
+# Rollback brings back the code, not the database
+
+- During rolling and canary, the new and the old version read the same database at the same time.
+- Flyway doesn't undo a migration: rolling back the image after a destructive migration breaks the old version.
+- Expand/contract: add, write to both, backfill, switch the reads, and only in a later release remove.
+
+## V23__release.sql
+
+{{quiz:c3-trap-1}}
+
+## ideia.md
+
+```md
+# One database for both versions
+- In rolling and canary, the new and the old version read the same database at the same time.
+- **Flyway** doesn't undo a migration: rolling back the image after a destructive migration breaks the old version.
+- **Expand/contract**: add the new column, write to both, do the **backfill** (filling in the old data) in batches and switch the reads.
+- Only in a later release remove the old column. The destructive step comes last and alone.
+```
+
+```notes
+4 = "`cpf` (Brazil's taxpayer ID) accepts null from step 1, so v3's INSERTs don't break."
+```
+
+```panel
+kind = "flow"
+title = "Renaming cpf to document"
+steps = [
+  "expand",
+  "v2 writes to both",
+  "backfill in batches",
+  "v3 reads only document",
+  "contract",
+]
+```
+
+## ExpandContract.java
+
+```java
+import java.util.*;
+
+public class ExpandContract {
+    static final Map<String, Set<String>> USES = Map.of(
+        "v1", Set.of("cpf"),
+        "v2", Set.of("cpf", "document"),
+        "v3", Set.of("document"));
+
+    record Step(String name, Set<String> schema,
+            List<String> running, String rollbackTo) {}
+
+    static boolean serves(Step p, String v) {
+        return p.schema().containsAll(USES.get(v));
+    }
+
+    static void run(String name, List<Step> ps) {
+        System.out.println(name);
+        for (var p : ps) {
+            var breaking = p.running().stream()
+                .filter(v -> !serves(p, v)).toList();
+            System.out.println("  " + p.name()
+                + ": breaks " + breaking
+                + " | back to " + p.rollbackTo() + ": "
+                + (serves(p, p.rollbackTo())
+                    ? "ok" : "BREAKS"));
+        }
+    }
+
+    public static void main(String[] a) {
+        var cd = Set.of("cpf", "document");
+        var d = Set.of("document");
+        run("all at once", List.of(
+            new Step("RENAME cpf to document", d,
+                List.of("v1", "v3"), "v1")));
+        run("expand/contract", List.of(
+            new Step("ADD document", cd,
+                List.of("v1"), "v1"),
+            new Step("deploy v2", cd,
+                List.of("v1", "v2"), "v1"),
+            new Step("deploy v3", cd,
+                List.of("v2", "v3"), "v2"),
+            new Step("DROP cpf", d,
+                List.of("v3"), "v2")));
+    }
+}
+```
+
+```output
+all at once
+  RENAME cpf to document: breaks [v1] | back to v1: BREAKS
+expand/contract
+  ADD document: breaks [] | back to v1: ok
+  deploy v2: breaks [] | back to v1: ok
+  deploy v3: breaks [] | back to v2: ok
+  DROP cpf: breaks [] | back to v2: BREAKS
+```
+
+```notes
+13 = "The schema serves the version if it has all the columns that version uses."
+42 = "The destructive step comes last and alone: here the rollback to v2 no longer exists."
+```
+
+# Deploying is not releasing
+
+- A feature flag separates deploying (the code is in production) from releasing (the customer sees it). Turning the flag off is faster than any rollback.
+- The bucket comes from hash(flag name + customer id): going from 10% to 50% only adds customers.
+- An unknown flag is off. A release flag has an owner and a deadline, and leaves the code after 100%.
+
+## ideia.md
+
+```md
+# Deploying is not releasing
+- A **feature flag** is the circuit breaker: the new code goes to production switched off.
+- **Deploying**: the code is there. **Releasing**: the customer sees it.
+- **Kill switch**: zeroing the flag in operation, with no build or deploy.
+- A flag is debt: each flag doubles the code paths.
+```
+
+```notes
+5 = "Knight Capital, 2012: old code reactivated by a faulty deploy, US$ 460 million in 45 minutes. Lesson: remove flags and dead code."
+```
+
+```panel
+kind = "table"
+title = "Two kinds of flag"
+header = ["Flag", "Lifetime"]
+rows = [
+  ["release", "goes away after 100%"],
+  ["operational (kill switch)", "can stay, with an owner and tests for both sides"],
+]
+```
+
+## FeatureFlags.java
+
+```java
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.zip.CRC32;
+
+public class FeatureFlags {
+    // flag -> % released (comes from a flag service)
+    static final Map<String, Integer> pct =
+        new ConcurrentHashMap<>();
+
+    // bucket 0 to 99: depends on the flag and the customer
+    static int bucket(String flag, String cust) {
+        var crc = new CRC32();
+        crc.update((flag + ":" + cust).getBytes());
+        return (int) (crc.getValue() % 100);
+    }
+
+    static boolean enabled(String flag, String cust) {
+        int p = pct.getOrDefault(flag, 0);
+        return bucket(flag, cust) < p;
+    }
+
+    static int enabledCount(String flag) {
+        int n = 0;
+        for (int i = 1; i <= 10_000; i++)
+            if (enabled(flag, "customer-" + i)) n++;
+        return n;
+    }
+
+    public static void main(String[] a) {
+        var f = "pix-installments"; // Pix: Brazil's instant payment system
+        pct.put(f, 10);
+        System.out.println("10%: " + enabledCount(f)
+            + " of 10000");
+        var before = new boolean[10_001];
+        for (int i = 1; i <= 10_000; i++)
+            before[i] = enabled(f, "customer-" + i);
+        pct.put(f, 50);
+        int lost = 0;
+        for (int i = 1; i <= 10_000; i++)
+            if (before[i] && !enabled(f, "customer-" + i))
+                lost++;
+        System.out.println("50%: " + enabledCount(f)
+            + " of 10000, lost: " + lost);
+        var c = "customer-42";
+        System.out.println(c + " in bucket "
+            + bucket(f, c) + ": " + enabled(f, c));
+        pct.put(f, 0);
+        System.out.println("kill switch: " + enabledCount(f));
+        System.out.println("flag that doesn't exist: "
+            + enabled("forgotten-flag", c));
+    }
+}
+```
+
+```output
+10%: 1009 of 10000
+50%: 5009 of 10000, lost: 0
+customer-42 in bucket 49: true
+kill switch: 0
+flag that doesn't exist: false
+```
+
+```notes
+13 = "The flag name spreads the risk across customers. Without it, the same 10% get every novelty first."
+18 = "An unknown flag is off: a safe default."
+47 = "No build, no deploy: just zero the percentage."
+```
+
+## armadilha.java
+
+{{quiz:c4-trap-1}}
+
+# Going deeper: what the interviewer digs into
+
+- Flyway at each pod's startup ties the migration to startup. I prefer a Job before the rollout, with spring.flyway.enabled=false in the app.
+- Every ALTER TABLE asks for an exclusive lock and joins the queue: short lock_timeout and retry. A big index is CREATE INDEX CONCURRENTLY, alone in its file.
+- In GitOps, rollback is git revert. For the cloud, OIDC with an exact sub, no stored key.
+
+## incidente-flyway-startup.log
+
+{{quiz:c5-incident-1}}
+
+## gitops.md
+
+```md
+# GitOps, DORA and keyless identity
+- In **GitOps**, CI opens a PR in the configuration repository and **Argo CD** pulls the state into the cluster. CI holds no cluster credential.
+- Rollback is `git revert`. With `selfHeal` on (it is off by default), `kubectl rollout undo` gets undone.
+- To know whether delivery improved, use the **DORA** metrics (DevOps Research and Assessment).
+- For the cloud, **OIDC** (OpenID Connect) swaps a short-lived token for temporary credentials. The trust policy checks the exact `sub`.
+```
+
+```panel
+kind = "table"
+title = "DORA metrics"
+caption = "Frequency alone misleads: it inflates with empty deploys."
+header = ["Group", "Metric"]
+rows = [
+  ["throughput", "change lead time, deployment frequency, failed deployment recovery time"],
+  ["instability", "change fail rate, deployment rework rate"],
+]
+```
+
+## incidente-lock-fila.log
+
+{{quiz:c5-incident-2}}
