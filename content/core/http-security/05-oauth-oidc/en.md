@@ -192,7 +192,7 @@ SPA: **BFF** (Backend For Frontend), a backend of the front itself that keeps th
 
 ```notes
 3 = "OAuth2AuthorizedClientManager stores the token and renews it near exp: no token per call."
-5 = "In 2012, JavaScript couldn't call another domain's /token. CORS and Web Crypto changed that."
+5 = "It existed because, in 2012, JavaScript couldn't call another domain's /token. CORS and Web Crypto changed that."
 ```
 
 ```panel

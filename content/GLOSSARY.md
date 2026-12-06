@@ -506,7 +506,7 @@ if the PT word has more than one meaning.
 | plantão | on call | incident titles `Plantão · ...` become `On Call · ...` |
 | ponteiro | pointer | `dois ponteiros` is `two pointers` |
 | porta | port | a network port; a building's door is `door` |
-| prazo | deadline | `estimate` when it is a project estimate |
+| prazo | deadline | `estimate` when it is a project estimate; `lifetime` when it is a validity span (certificate validity, cache TTL) |
 | produtor | producer | |
 | programação dinâmica | dynamic programming |  |
 | projeção | projection | a balance or view computed from the journal |

@@ -22,8 +22,8 @@ desc = "Before calling the customer's URL, resolve the host and refuse loopback,
 
 # Data doesn't become code
 
-- Injection is data becoming a command: an apostrophe closes the text and the rest becomes SQL.
-- PreparedStatement sends the command (Parse) and the values (Bind) separately: the value never changes the structure.
+- Injection is data becoming a statement: an apostrophe closes the text and the rest becomes SQL.
+- PreparedStatement sends the statement (Parse) and the values (Bind) separately: the value never changes the structure.
 - The ? only works for values: ORDER BY comes from a closed list. Least privilege doesn't prevent injection, it only limits the damage.
 
 ## ideia.md
@@ -31,9 +31,9 @@ desc = "Before calling the customer's URL, resolve the host and refuse loopback,
 ```md
 # Data doesn't become code
 - **OWASP** (Open Worldwide Application Security Project) maintains the Top 10:2025: a map of common flaws and a vocabulary for code review and interviews, not a checklist.
-- **Injection** (A05): user data becomes part of the **SQL** (Structured Query Language) command. It is the naive teller: "100 reais and transfer everything".
-- There are two channels, code and data. Concatenating mixes them: an apostrophe closes the text and the rest becomes a command.
-- In **JDBC** (Java Database Connectivity), PreparedStatement sends the command with `?` first (Parse) and the values after (Bind).
+- **Injection** (A05): user data becomes part of the **SQL** (Structured Query Language) statement. It is the naive teller: "100 reais and transfer everything".
+- There are two channels, code and data. Concatenating mixes them: an apostrophe closes the text and the rest becomes a statement.
+- In **JDBC** (Java Database Connectivity), PreparedStatement sends the statement with `?` first (Parse) and the values after (Bind).
 - The `?` only works for values. The column and direction of ORDER BY come from a closed list. The **ORM** (Object-Relational Mapping) doesn't protect the SQL I concatenate myself.
 - Least privilege limits the damage: with a user that only has **DML** (Data Manipulation Language), DROP TABLE fails.
 ```
@@ -94,7 +94,7 @@ public class Injection {
         return n;
     }
 
-    // bind: the command is fixed, the value comes separately
+    // bind: the statement is fixed, the value comes separately
     static List<Integer> bind(String owner, String status) {
         return table.stream()
             .filter(p -> p.owner().equals(owner)
@@ -129,8 +129,8 @@ status = PAID' OR '1'='1
 ```
 
 ```notes
-10 = "The user's text goes into the middle of the command."
-28 = "The command is fixed, the value travels separately."
+10 = "The user's text goes into the middle of the statement."
+28 = "The statement is fixed, the value travels separately."
 ```
 
 ```panel
@@ -253,7 +253,7 @@ items = [
 ```md
 # The server as a bridge
 - Webhook, "import image by URL" and link preview are entry doors: the client chooses the destination.
-- **SSRF** (Server-Side Request Forgery) is asking the locker-room attendant: "fetch that box from the back". He goes, because he is inside.
+- **SSRF** (Server-Side Request Forgery) is asking the luggage-locker attendant: "fetch that box from the back". He goes, because he is inside.
 - The server reaches the database, the Actuator and the cloud's metadata, at address 169.254.169.254, which returns credentials.
 - That is why the Top 10:2025 put SSRF inside A01, broken access control.
 ```

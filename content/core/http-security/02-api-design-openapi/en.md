@@ -237,7 +237,7 @@ kind = "table"
 caption = "The deprecation discipline matters more than the place."
 header = ["Where the version lives", "Example", "For", "Against"]
 rows = [
-  ["Path", "`GET /v2/charges`", "Visible in logs and browser; easy to route", "The \"same\" charge, two URIs"],
+  ["Path", "`GET /v2/charges`", "Visible in logs and browser; easy to route at the gateway", "The \"same\" charge, two URIs"],
   ["Own header", "`Api-Version: 2026-10-01`", "Stable URIs; versioning by date", "Invisible in links; cache needs `Vary`"],
   ["Media type", "`Accept: application/vnd.example.v2+json`", "Aligned with HTTP: version belongs to the representation", "Harder to test and document"],
 ]

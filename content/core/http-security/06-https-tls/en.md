@@ -299,7 +299,7 @@ items = [
 
 # Certificates expire: take the human out of renewal
 
-- Public validity falls to 47 days in 2029 (SC-081): automatic issuance and renewal through ACME, at ~2/3 of the term.
+- Public validity falls to 47 days in 2029 (SC-081): automatic issuance and renewal through ACME, at ~2/3 of the lifetime.
 - The alert opens a TLS connection and looks at the certificate served: it catches the file that was renewed and not reloaded.
 - In Spring Boot 3.2+, a PEM bundle with reload-on-update and file: swaps the certificate without a restart.
 - A short certificate is the answer to revocation: the stolen key is good only until it expires.
@@ -307,11 +307,11 @@ items = [
 ## ideia.md
 
 ```md
-# The term gets shorter: automate
+# The lifetime gets shorter: automate
 - The maximum public validity falls: 200 days since March 15, 2026, 100 in 2027 and 47 in 2029 (CA/Browser Forum's SC-081 vote).
 - Issue and renew through **ACME** (Automatic Certificate Management Environment): cert-manager on Kubernetes or an ACME client on the load balancer, at ~2/3 of the validity.
 - The alert opens a real TLS connection and looks at the certificate **served**, not a spreadsheet.
-- Revocation, in practice, is the short term: the stolen key is good only until the certificate expires.
+- Revocation, in practice, is the short lifetime: the stolen key is good only until the certificate expires.
 ```
 
 ```notes

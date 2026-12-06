@@ -132,7 +132,7 @@ caption = "Only whoever has the `.proto` knows field 1 is id. The whole response
 header = ["Bytes", "Meaning"]
 rows = [
   ["`08 e9 07`", "field 1, varint: 1001"],
-  ["`12 04 50 41 47 4f`", "field 2, length 4: \"PAGO\""],
+  ["`12 04 50 41 49 44`", "field 2, length 4: \"PAID\""],
   ["`18 fa 74`", "field 3, varint: 14970"],
 ]
 ```

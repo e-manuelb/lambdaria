@@ -33,7 +33,7 @@ desc = "A job enforces the retention period: it anonymizes the customer and keep
 - **Personal data** leads to a person, directly or indirectly: name, email, CPF (Brazil's taxpayer ID), IP, cookie and the internal id linked to the name.
 - **Pseudonymized** is still personal: the plain hash (SHA, Secure Hash Algorithm) of an email is reversed with a list of emails. The HMAC (Hash-based Message Authentication Code) comes back for whoever has the secret, and the data controller has it.
 - Only truly **anonymized** data leaves the GDPR (General Data Protection Regulation).
-- **Sensitive** (art. 9): health, biometrics to identify, religion. Not "dangerous if leaked": a card is personal.
+- **Sensitive** (art. 9): health, biometrics to identify, religion. Not "dangerous if leaked": a card is personal, not sensitive.
 - The **data controller** decides why and how, and answers for it. The **processor** acts for it (cloud, email or log SaaS) and needs a contract (art. 28).
 - A Brazilian company selling to people in the EU (European Union) is subject. Brazil's LGPD (General Data Protection Law) follows nearly the same ideas.
 ```
@@ -136,7 +136,7 @@ hmac: usr_aa94d3de92 (same token)
 
 - Every processing needs a legal basis; consent is just one, and withdrawing it has to work.
 - Minimization: I collect, show and log only what is needed. The log carries the id.
-- The GDPR sets no deadlines: each personal column has a documented basis and period, and a job that deletes or anonymizes what expired.
+- The GDPR sets no deadlines: each personal column has a documented basis and deadline, and a job that deletes or anonymizes what expired.
 
 ## ideia.md
 
@@ -145,7 +145,7 @@ hmac: usr_aa94d3de92 (same token)
 - Every processing needs one of the **6 legal bases** (art. 6). Consent is just one, and whoever consented can withdraw: the system honors it.
 - **Minimization**: collect, show and log only what is needed. The log carries the id; the support screen, the masked CPF.
 - **Storage limitation**: the GDPR sets no deadlines. The purpose and other laws, like tax law, set them.
-- Each personal column has a documented basis and period, and a job that deletes or anonymizes what expired.
+- Each personal column has a documented basis and deadline, and a job that deletes or anonymizes what expired.
 - Anonymize the customer and keep the order: the accounting continues, the person leaves.
 ```
 
@@ -162,7 +162,7 @@ header = ["Basis", "Example"]
 rows = [
   ["Consent", "newsletter and push, as easy to withdraw as it was to give"],
   ["Contract", "address to deliver the order"],
-  ["Legal obligation", "invoice, for the period of the tax law"],
+  ["Legal obligation", "invoice, for the deadline set by the tax law"],
   ["Legitimate interest", "anti-fraud with IP, with a balancing test"],
 ]
 ```
@@ -229,7 +229,7 @@ order 2 stays: R$ 55, anon-42@invalid
 ```
 
 ```notes
-28 = "The period comes from the retention policy, not from the dev's taste: 90 days after delivery."
+28 = "The deadline comes from the retention policy, not from the dev's taste: 90 days after delivery."
 38 = "A customer inactive for 2 years becomes anon-42@invalid. The order and the amount stay for accounting."
 ```
 
