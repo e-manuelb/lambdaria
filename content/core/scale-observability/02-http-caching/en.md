@@ -1,0 +1,292 @@
++++
+title = "HTTP cache"
+npc = "Meter Reader Severino Ponteiro"
+hello = [
+  "I read the meter and note the time. Until the next round, the reading stands.",
+  "Expired? I ask the meter if it changed. I don't copy the whole panel again.",
+]
+after = "A public reading goes on the main board. Each house's own stays with its owner."
+
+[techniques.private-or-no-store]
+name = "Private or no-store"
+desc = "A response with user data carries private or no-store, so the shared CDN never keeps it."
+
+[techniques.version-etag]
+name = "ETag from the row version"
+desc = "ETag taken from @Version: the same on every instance, and checkNotModified answers 304 without building the body."
+
+[techniques.vary-header]
+name = "Vary on what changes"
+desc = "If the response changes by Origin or Accept-Encoding, Vary puts that header in the CDN key; never Vary: Cookie."
++++
+
+# Fresh, stale and the 304
+
+- Fresh (age < max-age): the cache answers without talking to the origin. max-age is the maximum delay I accept seeing.
+- Stale: the cache sends the ETag in If-None-Match. Match: 304 with no body and the lifetime renews; no match: 200 with the new body.
+- The 304 saves the body, not the round trip. Only max-age saves the trip.
+- no-cache stores and revalidates on every use; no-store doesn't store. I always declare Cache-Control.
+
+## ideia.md
+
+```md
+# A validity label on the response
+- On the **HTTP** (Hypertext Transfer Protocol) response, **Cache-Control** is the date on the milk. `max-age=60`: for 60 s the copy is **fresh** and nobody asks the origin.
+- Past the lifetime, the copy is **stale**: the cache revalidates with `If-None-Match` and the **ETag** (Entity Tag). Match, and a **304** comes back with no body. No match, and a 200 comes back with the new body.
+- **The 304 saves the body, not the RTT** (Round-Trip Time). Only max-age saves the trip.
+- **no-cache** stores, but revalidates on every use. **no-store** doesn't store.
+```
+
+```notes
+2 = "With no declared lifetime, the cache uses a heuristic: a fraction of the age since Last-Modified."
+3 = "Last-Modified and If-Modified-Since do the same with a date of 1 s resolution. With both, the ETag rules."
+```
+
+```panel
+kind = "table"
+title = "Three ways to serve"
+header = ["Situation", "Who answers", "Body", "Trip"]
+rows = [
+  ["fresh", "the cache", "0", "none"],
+  ["stale and same", "304", "0", "1 RTT"],
+  ["stale and changed", "200", "whole", "1 RTT"],
+]
+```
+
+## Revalidate.java
+
+```java
+public class Revalidate {
+    static int version = 7; // the row's @Version
+    static String storedEtag; // in the browser
+    static long freshUntil = -1; // max-age=60
+
+    static String origin(String ifNoneMatch) {
+        String etag = "\"42-v" + version + "\"";
+        if (etag.equals(ifNoneMatch))
+            return "304 " + etag; // no body
+        return "200 " + etag;     // whole body
+    }
+
+    static void get(long t) {
+        System.out.printf("t=%3ds  ", t);
+        if (t < freshUntil) {
+            System.out.println("fresh, uses "
+                + storedEtag);
+            return;
+        }
+        String request = storedEtag == null
+            ? "GET"
+            : "If-None-Match: " + storedEtag;
+        String r = origin(storedEtag);
+        storedEtag = r.substring(4);
+        freshUntil = t + 60; // 200 and 304 renew
+        System.out.println(request + " -> " + r);
+    }
+
+    public static void main(String[] args) {
+        get(0);
+        get(30);
+        get(90);
+        version = 8; // price changes at the origin
+        get(120);    // still fresh: old price
+        get(160);
+    }
+}
+```
+
+```output
+t=  0s  GET -> 200 "42-v7"
+t= 30s  fresh, uses "42-v7"
+t= 90s  If-None-Match: "42-v7" -> 304 "42-v7"
+t=120s  fresh, uses "42-v7"
+t=160s  If-None-Match: "42-v7" -> 200 "42-v8"
+```
+
+```notes
+25 = "The 304 also renews the lifetime: the copy gains another 60 s without downloading anything."
+34 = "The price changed at 120 s, but the copy is fresh: nobody asks. max-age = maximum delay."
+```
+
+## incidente-catalogo.log
+
+{{quiz:c1-incident-1}}
+
+# Who may store it: browser or CDN
+
+- A shared cache serves many people: a response with user data goes out with private or no-store.
+- The RFC only protects the request with Authorization. A cookie session has no such protection, and that's where it leaks.
+- s-maxage gives the CDN a longer lifetime than the browser's. If the response changes by Origin, Vary goes in the key.
+- In Spring, each route declares its policy with CacheControl.
+
+## ideia.md
+
+```md
+# Who stores your API's response?
+- The **API** (Application Programming Interface) talks to a browser, which serves one person, or to a **CDN** (Content Delivery Network), which serves many.
+- `private`: only the browser stores it. `public`: anyone. `s-maxage`: a lifetime for shared caches only.
+- **RFC** (Request for Comments) 9111 only protects a request with `Authorization` on its own. A session by **cookie** has no protection.
+- The cache key is the **URL** (Uniform Resource Locator) plus the headers named in **Vary**.
+- **Purge** removes something from the CDN before the lifetime.
+```
+
+```notes
+3 = "s-maxage applies to every shared cache, not just the CDN (see the extra)."
+```
+
+```panel
+kind = "table"
+title = "Which policy goes on each route"
+header = ["Route", "Cache-Control", "Why"]
+rows = [
+  ["catalog", "`public, max-age=60, s-maxage=300`", "same for everyone; the CDN holds it longer"],
+  ["/me/orders", "`private, no-cache`", "logged-in user's data"],
+  ["statement", "`no-store`", "sensitive, doesn't go to disk"],
+  ["index.html", "`no-cache` + ETag", "always revalidates; points to the new deploy"],
+  ["app.3f9a1c.js", "`public, max-age=31536000, immutable`", "the hash in the name changes on every build"],
+]
+```
+
+## Policies.java
+
+```java
+import static java.time.Duration.*;
+import org.springframework.http.CacheControl;
+
+public class Policies {
+    static void route(String name, CacheControl c) {
+        System.out.println(name + "  "
+            + c.getHeaderValue());
+    }
+
+    public static void main(String[] args) {
+        route("catalog  ", CacheControl
+            .maxAge(ofSeconds(60)).cachePublic()
+            .sMaxAge(ofSeconds(300))
+            .staleWhileRevalidate(ofSeconds(30)));
+        route("orders   ", CacheControl
+            .noCache().cachePrivate());
+        route("statement", CacheControl.noStore());
+        route("app.js   ", CacheControl
+            .maxAge(ofDays(365)).cachePublic()
+            .immutable());
+    }
+}
+```
+
+```output
+catalog    max-age=60, public, s-maxage=300, stale-while-revalidate=30
+orders     no-cache, private
+statement  no-store
+app.js     max-age=31536000, public, immutable
+```
+
+```notes
+14 = "It may serve the stale copy for another 30 s while revalidating in the background (RFC 5861)."
+20 = "Only with a hash in the file name: the browser doesn't even revalidate."
+```
+
+## incidente-cdn.log
+
+{{quiz:c2-incident-1}}
+
+# ETag in Spring without fooling anyone
+
+- The cheap ETag comes from the row's @Version: checkNotModified compares and answers 304 before serializing the body.
+- ShallowEtagHeaderFilter hashes the finished body: it saves bandwidth, not database or CPU.
+- The ETag comes out the same under any load and on any instance: no identity hashCode.
+- Spring Security puts no-store on every response without its own Cache-Control: the public route declares its own.
+
+## ideia.md
+
+```md
+# Three ways to generate the ETag
+- The row's **@Version** (**JPA**, Jakarta Persistence API): cheap. `checkNotModified` answers 304 before building the body.
+- **ShallowEtagHeaderFilter**: a hash of the finished body. It saves bandwidth, not database or **CPU** (Central Processing Unit).
+- The entity's **hashCode()**: an identity hash, it never matches.
+- The ETag has to come out the same on any instance.
+- **Spring Security** writes `no-cache, no-store` on every response that leaves without its own Cache-Control. If the controller declares one, it respects it.
+```
+
+```notes
+2 = "The 304 must repeat the 200's Cache-Control (RFC 9110, 15.4.5), or the cache won't renew the lifetime. To avoid the database, fetch only the version."
+```
+
+```panel
+kind = "table"
+title = "What each ETag saves on a 304"
+header = ["ETag from where", "Saves", "Trap"]
+rows = [
+  ["the entity's `hashCode()`", "nothing", "never matches"],
+  ["ShallowEtagHeaderFilter", "bandwidth only", "runs the whole controller"],
+  ["@Version + checkNotModified", "bandwidth and serialization", "none"],
+]
+```
+
+```panel
+kind = "list"
+title = "The controller in 4 steps"
+items = [
+  "The ETag comes from the version: `\"42-v7\"`.",
+  "`req.checkNotModified(etag)` compares with If-None-Match.",
+  "Match: `status(NOT_MODIFIED).cacheControl(cache).build()`.",
+  "No match: `ok().cacheControl(cache).eTag(etag).body(p)`.",
+]
+```
+
+## armadilha.java
+
+{{quiz:c3-trap-1}}
+
+## incidente-security.log
+
+{{quiz:c3-incident-1}}
+
+# Going deeper: what the interviewer digs into
+
+- Vary: Cookie gives one copy per user and wrecks the CDN's hit rate. The protection is private.
+- s-maxage applies to every shared cache; CDN-Cache-Control talks only to the CDN. Purge by tag updates instantly.
+- stale-if-error keeps the site up with the origin down. gzip weakens the ETag: If-None-Match still gives 304, If-Match fails.
+
+## incidente-vary.log
+
+{{quiz:c4-incident-1}}
+
+## cdn.md
+
+```md
+# CDN, purge and weak ETag
+- **CDN-Cache-Control** (RFC 9213): only the CDN reads it, and it outranks Cache-Control. `s-maxage` reaches every shared cache.
+- **Purge by tag** (Surrogate-Key, Cache-Tag) deletes everything that carries it, fired by the same event that invalidates Redis.
+- **stale-while-revalidate** takes the wait out of the normal path. **stale-if-error** serves the stale copy with the origin down.
+- A **strong** ETag promises identical bytes. A **weak** one (`W/`) promises equivalent content.
+```
+
+```notes
+3 = "One product shows up in the detail, the listings and the search: nobody lists all the URLs."
+5 = "Behind the load balancer, each request may land on another instance. An ETag that depends on the machine (file date, build time) doesn't match If-None-Match, and a 200 comes back."
+```
+
+```panel
+kind = "text"
+title = "Browser 1 min, CDN 10 min"
+lines = [
+  "`Cache-Control: max-age=60`",
+  "`CDN-Cache-Control: max-age=600`",
+  "`Surrogate-Key: product-42 list-coffee-makers`",
+]
+```
+
+```panel
+kind = "table"
+title = "Weak against strong"
+header = ["Comparison", "Rule", "Who uses it"]
+rows = [
+  ["weak", "ignores the `W/` on both sides", "If-None-Match (the 304)"],
+  ["strong", "both strong and equal", "If-Match (conditional write)"],
+]
+```
+
+## incidente-gzip.log
+
+{{quiz:c4-incident-2}}

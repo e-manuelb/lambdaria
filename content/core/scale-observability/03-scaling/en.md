@@ -1,0 +1,409 @@
++++
+title = "Scaling: vertical, horizontal and stateless"
+npc = "Dispatcher Conceição Carga"
+hello = [
+  "Seven o'clock peak. Everybody yells: switch on another turbine!",
+  "But if the transmission line is just one, a new turbine only heats up.",
+]
+after = "Before switching on another turbine, check how much the line can take."
+
+[techniques.littles-law]
+name = "Little's Law"
+desc = "In use at the same time = arrival rate × time each one takes; an instance's throughput is sized by this calculation."
+
+[techniques.pods-times-pool]
+name = "Pods times pool"
+desc = "The sum of instances × pool must fit in max_connections minus the reserved ones; the autoscaling ceiling comes from the database."
+
+[techniques.amdahl-ceiling]
+name = "Amdahl's ceiling"
+desc = "With a serial fraction s, the maximum gain is 1/s, no matter how many machines you add; shrink what they all fight over."
++++
+
+# Where the queue forms
+
+- Vertical is a bigger machine: no code changes, but with a ceiling and a single point of failure. Horizontal is identical copies, and it requires a stateless instance.
+- Little's Law: in use = arrival × time. 800 req/s × 50 ms = 40 connections.
+- An instance delivers the smaller of CPU and pool. More copies only help if they multiply the saturated layer.
+
+## ideia.md
+
+```md
+# More machines, the same bottleneck
+- Burger joint: four grill cooks don't help with **a single cashier**. Look where the queue forms.
+- **Vertical**: a bigger machine, with more **CPU** (Central Processing Unit) and memory. Doesn't change code.
+- **Horizontal**: identical copies behind a load balancer. Database, cache and queue receive the sum of all of them.
+- **Little's Law**: in use = arrival × time. 800 req/s × 50 ms = 40 connections.
+- Practical order: application horizontal; database vertical, then index, cache and replica. Sharding last.
+```
+
+```notes
+5 = "Each connection is reused 20 times per second: that's why the calculation multiplies, not divides."
+```
+
+```panel
+kind = "table"
+title = "Vertical or horizontal"
+header = ["", "Vertical", "Horizontal"]
+rows = [
+  ["Cost", "grows faster than capacity", "linear"],
+  ["Ceiling", "there is a machine bigger than all", "no practical ceiling"],
+  ["Failure", "single point", "tolerates losing one"],
+  ["Requires", "nothing", "stateless instance"],
+]
+```
+
+## Little.java
+
+```java
+import java.util.Locale;
+
+public class Little {
+    public static void main(String[] args) {
+        var us = Locale.US;
+        double lambda = 800; // req/s
+        double w = 0.050;    // s holding the connection
+        System.out.printf(us, "connections in use: %.0f%n",
+            lambda * w);
+
+        int cores = 2;
+        double cpuPerReq = 0.020; // 20 ms of CPU
+        int pool = 10;
+        double cpu = cores / cpuPerReq;
+        double connections = pool / w;
+        System.out.printf(us,
+            "instance CPU: %.0f req/s%n", cpu);
+        System.out.printf(us,
+            "instance pool: %.0f req/s%n", connections);
+        System.out.printf(us,
+            "the instance delivers: %.0f req/s"
+            + " (limit: %s)%n",
+            Math.min(cpu, connections),
+            cpu < connections ? "CPU" : "pool");
+    }
+}
+```
+
+```output
+connections in use: 40
+instance CPU: 100 req/s
+instance pool: 200 req/s
+the instance delivers: 100 req/s (limit: CPU)
+```
+
+```notes
+9 = "L = λ × W: items in progress = arrival rate × time each one takes."
+15 = "L ÷ W: a pool of 10 at 50 ms handles at most 200 req/s. The instance delivers the smaller number."
+```
+
+## incidente-black-friday.log
+
+{{quiz:c1-incident-1}}
+
+# The sum of the connections
+
+- The pool is per instance and doesn't know about the others: N instances × pool all reach the same database.
+- Of PostgreSQL's max_connections 100, 3 belong to the superuser: 97 remain. 10 × 10 no longer fit.
+- Ceiling: (maxReplicas + extra pods from the rolling update) × pool + Flyway and jobs ≤ 97. It comes from the database, not from the cluster.
+- To fit more: a smaller pool or PgBouncer.
+
+## ideia.md
+
+```md
+# The pool is per instance; the database is one
+- Each instance opens **its own** pool to the same database. Nobody shares anything on their own.
+- Default `max_connections` is 100 in PostgreSQL, 3 for the superuser: **97** are left.
+- 10 instances × pool 10 = 100: from the 11th on, the instance starts without a connection.
+- The **HPA** (Horizontal Pod Autoscaler) has a ceiling that comes from the database.
+- To fit more pods: a smaller pool in each one, or a **PgBouncer** in front, which reuses a few real database connections for many clients.
+```
+
+```notes
+4 = "Raising max_connections to 1000 costs memory and context switching: each PostgreSQL connection is a process."
+```
+
+```panel
+kind = "text"
+title = "The calculation in YAML"
+caption = "The ceiling comes from the database, not from the cluster."
+lines = [
+  "`hikari.maximum-pool-size: 5` (the default is 10)",
+  "`hikari.connection-timeout: 2000` (the default is 30000)",
+  "`maxReplicas: 14`: (14 + 4 from maxSurge) × 5 = 90 ≤ 97 - headroom",
+]
+```
+
+## PodsVsDatabase.java
+
+```java
+public class PodsVsDatabase {
+    static void test(int n, int pool) {
+        int free = 100 - 3; // 3 belong to the superuser
+        int requested = n * pool;
+        int missing = Math.max(0, requested - free);
+        System.out.println(n + " inst. x pool " + pool
+            + " ask for " + requested + ", missing " + missing);
+    }
+
+    public static void main(String[] args) {
+        for (int n : new int[] {8, 10, 12})
+            test(n, 10); // HikariCP default
+        test(12, 5);     // smaller pool
+    }
+}
+```
+
+```output
+8 inst. x pool 10 ask for 80, missing 0
+10 inst. x pool 10 ask for 100, missing 3
+12 inst. x pool 10 ask for 120, missing 23
+12 inst. x pool 5 ask for 60, missing 0
+```
+
+```notes
+3 = "The 10th instance gets 7 of the pool's 10 connections (3 missing); from the 11th on, none at all."
+```
+
+## armadilha.java
+
+{{quiz:c2-trap-1}}
+
+## incidente-rollout.log
+
+{{quiz:c2-incident-1}}
+
+# Any instance serves
+
+- Stateless: the instance keeps nothing between requests that another one needs. The state lives outside.
+- Tomcat's HttpSession sits in memory. Sticky session only picks the destination and hides the problem until the instance goes down.
+- Hidden state brings down more: local cache, file on disk, @Scheduled, rate limit and counter in memory.
+- With Spring Session, only what goes through setAttribute is sent to Redis.
+
+## ideia.md
+
+```md
+# Any instance serves any request
+- Waiter with a notepad: the table is stuck with him. Ticket on the kitchen board: any waiter serves it.
+- **Stateless**: the instance keeps nothing between requests that another one needs.
+- The state lives outside: database, Redis, object storage or a token on the client.
+- **Sticky session** only picks the destination: it **hides, doesn't solve**.
+```
+
+```notes
+4 = "In Spring, Spring Session moves the HttpSession to Redis. With the default save-mode (on-set-attribute), only what goes through setAttribute is written there."
+```
+
+```panel
+kind = "table"
+title = "Hidden state"
+header = ["State", "With N instances", "Where to put it"]
+rows = [
+  ["local cache", "each instance has its own version", "short TTL (Time To Live) or Redis"],
+  ["file on disk", "upload on app-2, download on app-3: 404", "S3 (Simple Storage Service)"],
+  ["@Scheduled", "the job runs on all of them at the same time", "distributed lock (ShedLock)"],
+  ["rate limit in memory", "100 per minute becomes 100 per instance", "counter in Redis"],
+  ["counter in memory", "two orders with the same number", "database sequence or UUID (Universally Unique Identifier)"],
+]
+```
+
+## Cart.java
+
+```java
+import java.util.*;
+
+public class Cart {
+    static String[] app = {"app-1", "app-2", "app-3"};
+    static boolean[] up = {true, true, true};
+    static List<Map<String, List<String>>> local =
+        List.of(new HashMap<>(), new HashMap<>(),
+                new HashMap<>());
+    static Map<String, List<String>> redis =
+        new HashMap<>();
+    static int next = 0, pinned = -1;
+
+    // mode: 0 = memory, 1 = sticky, 2 = Redis
+    static int pick(int mode) {
+        if (mode == 1 && pinned >= 0 && up[pinned])
+            return pinned; // only picks the destination
+        int i;
+        do {
+            i = next;
+            next = (next + 1) % 3;
+        } while (!up[i]);
+        if (mode == 1) pinned = i;
+        return i;
+    }
+
+    static void add(int mode, String item) {
+        int i = pick(mode);
+        var store = mode == 2 ? redis : local.get(i);
+        var c = store.computeIfAbsent("SESSION=8f3a",
+            k -> new ArrayList<>());
+        c.add(item);
+        System.out.println("POST " + item + " -> "
+            + app[i] + "  cart: " + c);
+    }
+
+    public static void main(String[] args) {
+        String[] names = {"in memory, round robin",
+            "in memory, sticky session",
+            "external (Redis), round robin"};
+        for (int mode = 0; mode < 3; mode++) {
+            local.forEach(Map::clear);
+            redis.clear();
+            up = new boolean[] {true, true, true};
+            next = 0; pinned = -1;
+            System.out.println("== session "
+                + names[mode]);
+            add(mode, "coffee");
+            add(mode, "filter");
+            add(mode, "mug");
+            up[0] = false;
+            System.out.println("   app-1 went down");
+            add(mode, "grinder");
+        }
+    }
+}
+```
+
+```output
+== session in memory, round robin
+POST coffee -> app-1  cart: [coffee]
+POST filter -> app-2  cart: [filter]
+POST mug -> app-3  cart: [mug]
+   app-1 went down
+POST grinder -> app-2  cart: [filter, grinder]
+== session in memory, sticky session
+POST coffee -> app-1  cart: [coffee]
+POST filter -> app-1  cart: [coffee, filter]
+POST mug -> app-1  cart: [coffee, filter, mug]
+   app-1 went down
+POST grinder -> app-2  cart: [grinder]
+== session external (Redis), round robin
+POST coffee -> app-1  cart: [coffee]
+POST filter -> app-2  cart: [coffee, filter]
+POST mug -> app-3  cart: [coffee, filter, mug]
+   app-1 went down
+POST grinder -> app-2  cart: [coffee, filter, mug, grinder]
+```
+
+```notes
+16 = "Sticky only picks the destination, it doesn't copy the session."
+28 = "In Redis mode they all read the same place: the cart survives the failure."
+```
+
+## armadilha.java
+
+{{quiz:c3-trap-1}}
+
+## incidente-upload.log
+
+{{quiz:c3-incident-1}}
+
+# The part that doesn't scale
+
+- Amdahl: with parallel fraction p, the gain is 1 / ((1 - p) + p / N). The ceiling is 1 / (1 - p): 5% serial never goes past 20x.
+- The serial part is what all the instances fight over: a hot row, a global lock, a single write primary.
+- To scale further, I shrink the serial part: I partition, enqueue, and read from replicas and from cache.
+
+## ideia.md
+
+```md
+# The single elevator
+- Moving house with 10 friends: carrying boxes gets 10x faster. But there is only one elevator.
+- **Amdahl's Law**: with parallel fraction p, the gain with N machines is 1 / ((1 - p) + p / N).
+- With N infinite, the ceiling is 1 / (1 - p): **5% serial never goes past 20x**.
+- The serial part is what they all fight over: a hot row, a global lock, a single write primary, a single queue consumer.
+- To scale further, **shrink the serial part**.
+```
+
+```notes
+3 = "Gunther's Universal Scalability Law adds the cost of coordination: the curve can go down."
+```
+
+```panel
+kind = "bars"
+title = "Gain with 95% parallel"
+caption = "Ceiling: 20x."
+unit = "x"
+items = [
+  { label = "N=2", value = 1.9, color = "ok", text = "1.90x" },
+  { label = "N=4", value = 3.48, color = "ok", text = "3.48x" },
+  { label = "N=8", value = 5.93, color = "ok", text = "5.93x" },
+  { label = "N=16", value = 9.14, color = "acento", text = "9.14x" },
+  { label = "N=64", value = 15.42, color = "acento", text = "15.42x" },
+  { label = "N=1024", value = 19.64, color = "erro", text = "19.64x" },
+]
+```
+
+## Amdahl.java
+
+```java
+import java.util.Locale;
+
+public class Amdahl {
+    public static void main(String[] args) {
+        var us = Locale.US;
+        double p = 0.95; // 95% parallelizes, 5% is serial
+        for (int n : new int[] {16, 1024})
+            System.out.printf(us, "N=%d: %.2fx%n", n,
+                1 / ((1 - p) + p / n));
+        System.out.printf(us, "ceiling: %.0fx%n",
+            1 / (1 - p));
+    }
+}
+```
+
+```output
+N=16: 9.14x
+N=1024: 19.64x
+ceiling: 20x
+```
+
+```notes
+10 = "64 times more machines than 16 yield only double: the serial part rules."
+```
+
+## incidente-linha-quente.log
+
+{{quiz:c4-incident-1}}
+
+# Going deeper: what the interviewer digs into
+
+- The HPA decides in seconds, but the new pod only helps after a minute or more: headroom or a metric that rises before CPU.
+- Flapping is stopped in the behavior: stabilization window and policies on scale-down.
+- A Kafka consumer scales by lag; maxReplicas above the partitions creates idle consumers.
+- PgBouncer in transaction mode breaks PgJDBC's named prepared statement.
+
+## sinais.md
+
+```md
+# The autoscaling signals
+- The new pod only helps after it is scheduled, pulls the image, starts the **JVM** (Java Virtual Machine), passes readiness and warms up the **JIT** (Just-In-Time): a minute or more. Meanwhile, the old ones hold alone: that's why you leave headroom, with a higher `minReplicas` or a lower CPU target.
+- **Flapping**: removes a pod, adds a pod. The `scaleDown` stabilization window (300 s) and the policies hold it back. Scale-up stays fast.
+- A Kafka consumer scales by **lag**, not by CPU, with **KEDA** (Kubernetes Event-driven Autoscaling).
+- `maxReplicas` above the number of partitions creates idle consumers.
+```
+
+```notes
+2 = "The startup CPU enters the average and asks for more pods. JEP (JDK Enhancement Proposal) 483, in Java 24, shortens startup."
+```
+
+```panel
+kind = "text"
+title = "The HPA behavior"
+caption = "Up at once, down slowly."
+lines = [
+  "`scaleDown.stabilizationWindowSeconds: 300`",
+  "`scaleDown.policies: 1 pod per 60 s`",
+  "`scaleUp.stabilizationWindowSeconds: 0`",
+]
+```
+
+## incidente-hpa.log
+
+{{quiz:c5-incident-1}}
+
+## incidente-pgbouncer.log
+
+{{quiz:c5-incident-2}}
