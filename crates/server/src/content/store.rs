@@ -1,23 +1,31 @@
 //! The read side of the content tables: the active version, loaded once at
 //! startup into a [`Catalog`] that every request shares.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
+use axum::body::Bytes;
 use lambdaria_content::bundle::{Assessment, BossAssessment, MasterAssessment};
-use lambdaria_shared::content::{Lang, MasterId};
+use lambdaria_shared::content::{Lang, MasterId, TechniqueId};
+use lambdaria_shared::lesson::{LessonView, TechniqueView};
 use sqlx::PgPool;
 
 use super::ContentState;
 
 /// The active content version, in memory. The views are kept as JSON bytes,
-/// ready to be sent over HTTP without a database query (Task 7); the
-/// assessment is kept parsed, to judge answers. It is never served.
+/// ready to be sent over HTTP without a database query (`content::routes`);
+/// the assessment is kept parsed, to judge answers. It is never served.
+///
+/// `Bytes` is a shared, reference-counted buffer: a route clones the
+/// pointer into its response, never the JSON.
 #[derive(Debug)]
 pub struct Catalog {
     version: i64,
-    outlines: HashMap<Lang, Vec<u8>>,
-    lessons: HashMap<(MasterId, Lang), Vec<u8>>,
+    outlines: HashMap<Lang, Bytes>,
+    lessons: HashMap<(MasterId, Lang), Bytes>,
+    /// Every master's techniques per language, built at load time from the
+    /// lessons, for the backpack.
+    techniques: HashMap<Lang, Bytes>,
     assessment: Option<Assessment>,
 }
 
@@ -37,15 +45,22 @@ impl Catalog {
     }
 
     /// The outline of `lang`, as JSON.
-    pub fn outline(&self, lang: Lang) -> Option<&[u8]> {
-        self.outlines.get(&lang).map(Vec::as_slice)
+    pub fn outline(&self, lang: Lang) -> Option<&Bytes> {
+        self.outlines.get(&lang)
     }
 
-    /// One master's lesson in `lang`, as JSON.
-    pub fn lesson(&self, master: &MasterId, lang: Lang) -> Option<&[u8]> {
-        // The key is a tuple of owned values, so the lookup builds one; a
-        // master id is a short string.
-        self.lessons.get(&(master.clone(), lang)).map(Vec::as_slice)
+    /// One master's lesson in `lang`, as JSON; `None` for a master that is
+    /// not in this version.
+    pub fn lesson(&self, master: &MasterId, lang: Lang) -> Option<&Bytes> {
+        // Book ch. 8 (hash maps): `get` hashes the key and finds the entry
+        // without scanning the other lessons. The key is a tuple of owned
+        // values, so the lookup builds one; a master id is a short string.
+        self.lessons.get(&(master.clone(), lang))
+    }
+
+    /// Every technique in `lang`, sorted by id, as a JSON array.
+    pub fn techniques(&self, lang: Lang) -> Option<&Bytes> {
+        self.techniques.get(&lang)
     }
 
     /// The private half, if the version has it.
@@ -134,7 +149,7 @@ async fn load(pool: &PgPool) -> Result<Option<Catalog>, LoadError> {
             .await?;
     let outlines = rows
         .into_iter()
-        .filter_map(|(lang, json)| Some((lang_of(&lang)?, json.into_bytes())))
+        .filter_map(|(lang, json)| Some((lang_of(&lang)?, Bytes::from(json))))
         .collect();
 
     let rows: Vec<(String, String, String)> = sqlx::query_as(
@@ -144,12 +159,37 @@ async fn load(pool: &PgPool) -> Result<Option<Catalog>, LoadError> {
     .fetch_all(pool)
     .await?;
     let mut lessons = HashMap::new();
+    let mut techniques: HashMap<Lang, BTreeMap<TechniqueId, TechniqueView>> = HashMap::new();
     for (master, lang, json) in rows {
         let (Ok(master), Some(lang)) = (MasterId::new(master), lang_of(&lang)) else {
             continue;
         };
-        lessons.insert((master, lang), json.into_bytes());
+        let view: LessonView = serde_json::from_str(&json).map_err(|error| LoadError::Json {
+            what: format!("content_lessons `{master}` ({lang}) of version {version}"),
+            error,
+        })?;
+        // A `BTreeMap` keyed by id keeps one entry per technique, sorted.
+        let by_id = techniques.entry(lang).or_default();
+        for technique in view.techniques {
+            by_id.insert(technique.id.clone(), technique);
+        }
+        lessons.insert((master, lang), Bytes::from(json));
     }
+    // Every language gets a list, empty if it has no lesson.
+    for lang in Lang::ALL {
+        techniques.entry(lang).or_default();
+    }
+    let techniques = techniques
+        .into_iter()
+        .map(|(lang, by_id)| {
+            let list: Vec<&TechniqueView> = by_id.values().collect();
+            Ok((lang, Bytes::from(serde_json::to_vec(&list)?)))
+        })
+        .collect::<Result<HashMap<_, _>, serde_json::Error>>()
+        .map_err(|error| LoadError::Json {
+            what: format!("the techniques of version {version}"),
+            error,
+        })?;
 
     let assessment = if has_quiz {
         Some(load_assessment(pool, version).await?)
@@ -160,6 +200,7 @@ async fn load(pool: &PgPool) -> Result<Option<Catalog>, LoadError> {
         version,
         outlines,
         lessons,
+        techniques,
         assessment,
     }))
 }

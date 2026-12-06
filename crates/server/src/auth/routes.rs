@@ -384,19 +384,24 @@ pub(crate) async fn check_origin(
     next.run(request).await
 }
 
-/// Middleware: CORS for the account routes. Only the client's origin may
-/// call them from a page, with the cookie (`credentials: 'include'`).
-pub(crate) async fn cors(State(state): State<AppState>, request: Request, next: Next) -> Response {
-    // The client's origin as a header value, when this request comes from it.
-    let allowed = match (
-        &state.settings.client_origin,
-        request.headers().get(header::ORIGIN),
-    ) {
+/// The request's `Origin`, as a header value, when it is the client's
+/// origin; `None` for any other origin, or none at all.
+pub(crate) fn client_origin_of(
+    headers: &HeaderMap,
+    client_origin: Option<&str>,
+) -> Option<HeaderValue> {
+    match (client_origin, headers.get(header::ORIGIN)) {
         (Some(client), Some(origin)) if origin.as_bytes() == client.as_bytes() => {
             Some(origin.clone())
         }
         _ => None,
-    };
+    }
+}
+
+/// Middleware: CORS for the account routes. Only the client's origin may
+/// call them from a page, with the cookie (`credentials: 'include'`).
+pub(crate) async fn cors(State(state): State<AppState>, request: Request, next: Next) -> Response {
+    let allowed = client_origin_of(request.headers(), state.settings.client_origin.as_deref());
     // A preflight from the client's origin is answered here; from any other
     // origin it gets no CORS headers, so the browser stops the real request.
     let mut response = match (&allowed, request.method()) {

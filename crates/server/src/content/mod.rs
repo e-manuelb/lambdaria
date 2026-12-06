@@ -1,8 +1,9 @@
 //! Lessons on the server (ADR 029): the `import` subcommand writes a content
 //! version into PostgreSQL, and at startup the server loads the active one
-//! into an in-memory catalog.
+//! into an in-memory catalog, which the public content routes serve.
 
 pub mod import;
+pub(crate) mod routes;
 pub mod store;
 
 /// What `/health` says about the content.

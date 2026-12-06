@@ -6,6 +6,7 @@
 #![allow(dead_code, reason = "not every test file uses every helper")]
 
 pub mod chat;
+pub mod content;
 
 use std::collections::HashMap;
 use std::net::SocketAddr;

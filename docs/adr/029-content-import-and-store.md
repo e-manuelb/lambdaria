@@ -32,6 +32,18 @@ quiz.
   relative paths and file bytes (hidden entries such as `.git` left out). If
   both digests equal the active version's, nothing is written and the
   command says it was a no-op.
+- **The content digest covers the code that builds the views (2026-12-06).**
+  The stored views depend on more than the content tree: on the view shape
+  and the view builder (`lambdaria-content`), and on the atlas base URL
+  (`LAMBDARIA_ATLAS_BASE_URL`, joined into every "Open in Atlas" link). A
+  release that changed only one of those would have been a no-op and kept
+  the JSONB built by the old code. So `content_digest` is the SHA-256 of
+  the tree's digest, `BUNDLE_FORMAT_VERSION` (`crates/content/src/view.rs`)
+  and the base URL (`bundle::content_digest`). The rule: **any change to the
+  view shape or to the view builder bumps `BUNDLE_FORMAT_VERSION`.** Folding
+  both into the existing column needs no migration, and the column keeps
+  meaning "what the stored views were built from"; the first deploy with
+  this rule imports once more, as every digest changes.
 - **Two versions kept.** The new version and the one active before it stay,
   for a rollback; older versions are deleted, and their rows go with them
   (`ON DELETE CASCADE`).
@@ -68,8 +80,9 @@ quiz.
 - A rollback by one deploy finds the previous version still in the
   database; two steps back needs a new import.
 - Code: `crates/content/src/bundle.rs`, `crates/server/src/content/`
-  (`import.rs`, `store.rs`), migration `0010_content_store.sql`, tests in
-  `crates/server/tests/import.rs`.
+  (`import.rs`, `store.rs`, and `routes.rs` for the public routes of M3
+  Task 7), migration `0010_content_store.sql`, tests in
+  `crates/server/tests/import.rs` and `content.rs`.
 
 ## Links
 

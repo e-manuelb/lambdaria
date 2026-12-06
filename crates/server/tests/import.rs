@@ -13,7 +13,8 @@ use std::sync::{Arc, Mutex};
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use lambdaria_content::bundle;
-use lambdaria_content::quiz::{self, QuizTree};
+use lambdaria_content::quiz;
+use lambdaria_content::view::BUNDLE_FORMAT_VERSION;
 use lambdaria_server::content::ContentState;
 use lambdaria_server::content::import::{self, ImportOutcome};
 use lambdaria_server::content::store::ContentStore;
@@ -23,22 +24,13 @@ use lambdaria_shared::lesson::{LessonView, Outline};
 use sqlx::PgPool;
 use tower::ServiceExt;
 
+mod support;
+
+use support::content::{BossNames, content_dir, distinctive_lines, quiz_dir, quiz_strings};
+
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-/// The content crate's synthetic fixtures.
-fn fixtures() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../content/tests/fixtures")
-}
-
-fn content_dir() -> PathBuf {
-    fixtures().join("content")
-}
-
-fn quiz_dir() -> PathBuf {
-    fixtures().join("quiz")
-}
 
 fn copy_dir(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
@@ -132,65 +124,6 @@ async fn health(
         .await
         .unwrap();
     serde_json::from_slice(&body).unwrap()
-}
-
-/// Every text of the fixture quiz files: questions, options, code, hints,
-/// explanations, logs, notes and the bosses' lines and attacks.
-fn quiz_strings(quiz: &QuizTree) -> Vec<String> {
-    let mut out = Vec::new();
-    for master in &quiz.masters {
-        for text in master.texts.values() {
-            let data = &text.data;
-            for question in data.questions.values() {
-                out.extend(question.q.clone());
-                out.extend(question.options.clone());
-                out.extend(question.code.clone());
-                out.push(question.why.clone());
-            }
-            for trap in data.traps.values() {
-                out.extend([trap.code.clone(), trap.hint.clone(), trap.why.clone()]);
-            }
-            for incident in data.incidents.values() {
-                out.extend([
-                    incident.log.clone(),
-                    incident.q.clone(),
-                    incident.why.clone(),
-                ]);
-                out.extend(incident.options.clone());
-                out.extend(incident.hint.clone());
-                out.extend(incident.notes.values().cloned());
-            }
-        }
-    }
-    for boss in &quiz.bosses {
-        for text in boss.texts.values() {
-            let data = &text.data;
-            let lines = &data.lines;
-            out.extend([
-                data.name.clone(),
-                lines.start.clone(),
-                lines.phase2.clone(),
-                lines.defeat.clone(),
-                lines.victory.clone(),
-                lines.locked.clone(),
-            ]);
-            for attack in data.attacks.values() {
-                out.extend([
-                    attack.name.clone(),
-                    attack.title.clone(),
-                    attack.text.clone(),
-                    attack.why.clone(),
-                ]);
-            }
-            for question in data.phase2.values() {
-                out.extend(question.q.clone());
-                out.extend(question.options.clone());
-                out.extend(question.code.clone());
-                out.push(question.why.clone());
-            }
-        }
-    }
-    out
 }
 
 // ---------------------------------------------------------------------------
@@ -422,16 +355,9 @@ async fn import_log_has_no_quiz_text(pool: PgPool) {
     assert!(text.contains("c1-q1"), "the failing id is named: {text}");
 
     let quiz = quiz::load_tree(&quiz_dir()).unwrap();
-    let strings = quiz_strings(&quiz);
+    let strings = quiz_strings(&quiz, BossNames::Include);
     assert!(strings.len() > 40, "the fixture quiz texts were collected");
-    for string in strings
-        .iter()
-        .flat_map(|s| s.lines())
-        .map(str::trim)
-        // A short text (an option such as "-") may well be part of a path
-        // or a field name, so only distinctive lines count.
-        .filter(|line| line.chars().count() >= 12)
-    {
+    for string in distinctive_lines(&strings) {
         assert!(!text.contains(string), "quiz text {string:?} in the log");
     }
 }
@@ -459,4 +385,46 @@ fn bundle_digest_is_stable() {
     let lessons_only = bundle::build(&content_dir(), None, None).unwrap();
     assert_eq!(lessons_only.quiz_digest, None);
     assert_eq!(lessons_only.content_digest, first.content_digest);
+}
+
+#[sqlx::test]
+async fn format_version_change_forces_reimport(pool: PgPool) {
+    let (_guard, _logs) = capture();
+    let first = import_fixtures(&pool).await.version();
+
+    // A release that changes the view shape or the view builder bumps
+    // `BUNDLE_FORMAT_VERSION`; the same trees then give another content
+    // digest, so the import writes a new version instead of a no-op.
+    let mut bundle = bundle::build(&content_dir(), Some(&quiz_dir()), None).unwrap();
+    let tree = bundle::digest(&content_dir()).unwrap();
+    assert_eq!(
+        bundle.content_digest,
+        bundle::content_digest(&tree, BUNDLE_FORMAT_VERSION, None)
+    );
+    bundle.content_digest = bundle::content_digest(&tree, BUNDLE_FORMAT_VERSION + 1, None);
+    let bumped = import::import(&pool, &bundle).await.unwrap();
+    assert!(
+        matches!(bumped, ImportOutcome::Imported { version } if version > first),
+        "{bumped:?}"
+    );
+
+    // A new atlas base URL changes every "Open in Atlas" link: a new
+    // version too, and running it again is a no-op.
+    let base = Some("https://atlas.example/");
+    let moved = import::run(&pool, &content_dir(), Some(&quiz_dir()), base)
+        .await
+        .unwrap();
+    assert!(
+        matches!(moved, ImportOutcome::Imported { version } if version > bumped.version()),
+        "{moved:?}"
+    );
+    let again = import::run(&pool, &content_dir(), Some(&quiz_dir()), base)
+        .await
+        .unwrap();
+    assert_eq!(
+        again,
+        ImportOutcome::Unchanged {
+            version: moved.version()
+        }
+    );
 }

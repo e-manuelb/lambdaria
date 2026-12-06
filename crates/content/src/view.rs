@@ -19,6 +19,16 @@ use crate::lesson::{
 };
 use crate::quiz::Boss;
 
+/// The version of what this module builds: the shape of the views
+/// (`lambdaria_shared::lesson`) and the way they are made from the trees.
+///
+/// **Bump rule: any change to the view shape or to the view builder bumps
+/// it.** The importer skips trees whose digests equal the active version's
+/// (ADR 029); this number is folded into the content digest
+/// (`bundle::content_digest`), so a release that only changes code still
+/// writes fresh views instead of keeping JSONB built by the old code.
+pub const BUNDLE_FORMAT_VERSION: u32 = 1;
+
 /// One master's lesson in `lang`. `atlas_url` is `atlas_base` joined with
 /// the master's `atlas_page`, only when both exist (spec 6.5).
 ///
