@@ -16,7 +16,11 @@
 //!   drawn once into an offscreen canvas, then placed every frame.
 //! - `depth`: footprints, the `Drawable` trait, culling and the back-to-front
 //!   order.
-//! - `camera`: which part of the world is on screen, on whole pixels.
+//! - `camera`: which part of the world is on screen, on whole pixels, for
+//!   the isometric view and the top-down one.
+//! - `topdown`: the top-down projection of spec 11 (ADR 024), tile to
+//!   screen and back, and the whole-number zoom.
+//! - `order`: the top-down draw order, by screen height, and culling.
 //! - `marker`: the click target and "can't go there" markers.
 //! - `life`: the layer of life, ambient creatures, moving water and the
 //!   night.
@@ -39,9 +43,15 @@ pub mod life;
 pub mod marker;
 pub mod minimap;
 pub mod names;
+// The top-down helpers are only used by their tests until the top-down
+// drawing arrives (M1.6 Task 5), behind `?view=topdown`.
+#[allow(dead_code)]
+pub mod order;
 pub mod paint;
 pub mod palette;
 pub mod props;
 pub mod solid;
 pub mod sprite;
 pub mod tiles;
+#[allow(dead_code)]
+pub mod topdown;
