@@ -28,7 +28,9 @@ use crate::view;
 /// One content version, ready to be written.
 #[derive(Debug)]
 pub struct Bundle {
-    /// SHA-256 of the content tree, in lowercase hex.
+    /// What the views were built from, in lowercase hex: the content
+    /// tree's digest together with `BUNDLE_FORMAT_VERSION` and the atlas
+    /// base URL (see [`content_digest`]).
     pub content_digest: String,
     /// SHA-256 of the quiz tree; `None` when the import has no quiz.
     pub quiz_digest: Option<String>,
@@ -317,10 +319,13 @@ pub fn build(
         }
     });
 
-    let content_digest = digest(content).unwrap_or_else(|err| {
-        errors.push(err);
-        String::new()
-    });
+    let content_digest = match digest(content) {
+        Ok(tree) => content_digest(&tree, view::BUNDLE_FORMAT_VERSION, atlas_base),
+        Err(err) => {
+            errors.push(err);
+            String::new()
+        }
+    };
     let quiz_digest = match quiz.map(digest) {
         Some(Ok(digest)) => Some(digest),
         Some(Err(err)) => {
@@ -413,6 +418,34 @@ pub fn digest(root: &Path) -> Result<String, ContentError> {
     }
     let hash = hasher.finalize();
     Ok(hash.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
+/// The content digest the importer compares: SHA-256 of the content
+/// tree's digest (`tree`), the view format version and the atlas base URL.
+///
+/// The views depend on all three, so a release that changes only the view
+/// builder (and bumps `BUNDLE_FORMAT_VERSION`) or only
+/// `LAMBDARIA_ATLAS_BASE_URL` gets a new digest and a fresh import instead
+/// of a no-op that keeps views built by the old code. Folding them into the
+/// existing `content_digest` column needs no migration, and the column
+/// already means "what the stored views were built from".
+pub fn content_digest(tree: &str, format_version: u32, atlas_base: Option<&str>) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(b"lambdaria-bundle");
+    hasher.update([0]);
+    hasher.update(format_version.to_le_bytes());
+    // `None` and `Some("")` differ: a tag byte comes before the URL.
+    match atlas_base {
+        Some(base) => {
+            hasher.update([1]);
+            hasher.update((base.len() as u64).to_le_bytes());
+            hasher.update(base.as_bytes());
+        }
+        None => hasher.update([0]),
+    }
+    hasher.update(tree.as_bytes());
+    let hash = hasher.finalize();
+    hash.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 /// Adds `(relative path with '/', full path)` for every file under `dir`.

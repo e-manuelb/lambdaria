@@ -201,16 +201,23 @@ pub fn app_with_content(
     // `Arc` lets them share it, and is safe to send between threads,
     // unlike `Rc`.
     let state = AppState::new(settings, pool, catalog);
-    // CORS only on the account routes; the WebSocket and `/health` don't
-    // need it.
+    // CORS on the account and content routes; the WebSocket and `/health`
+    // don't need it.
     let account_routes = auth::routes::router().layer(middleware::from_fn_with_state(
         state.clone(),
         auth::routes::cors,
+    ));
+    // The content routes get their own CORS: public, `GET` only and
+    // without credentials, so the account routes' cookie rule stays theirs.
+    let content_routes = content::routes::router().layer(middleware::from_fn_with_state(
+        state.clone(),
+        content::routes::cors,
     ));
     Router::new()
         .route("/health", get(health))
         .route("/ws", get(ws::upgrade))
         .merge(account_routes)
+        .merge(content_routes)
         // Runs before every route: refuses POSTs and WebSocket upgrades
         // from another site's page.
         .layer(middleware::from_fn_with_state(
