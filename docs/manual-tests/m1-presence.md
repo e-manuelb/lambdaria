@@ -11,6 +11,10 @@ performance) and records the latest staging results for both lists.
 
 See also: [the M2 checklist](m2-accounts-chat.md) (accounts, chat, privacy).
 
+**From M1.6 on** the world is top-down again (spec section 11, ADR 024). Run this
+list together with [`m1-6-top-down.md`](m1-6-top-down.md), which holds the
+latest checks and staging results.
+
 **Where to run.**
 
 | Items | Where |
