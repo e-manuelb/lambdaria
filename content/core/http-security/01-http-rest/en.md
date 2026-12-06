@@ -1,0 +1,470 @@
++++
+title = "HTTP and REST for real"
+npc = "Herald Clemente"
+hello = [
+  "Halt! In the Citadel, every request arrives with a verb and an address.",
+  "And every response leaves with a number on the seal. I announce that number out loud.",
+]
+after = "Reading can be repeated. Ordering something done takes a protocol. And the number on the seal never lies."
+
+[techniques.safe-get]
+name = "GET doesn't change state"
+desc = "GET is safe by contract: bots, caches and retries repeat it; confirming or cancelling goes in POST, PUT, PATCH or DELETE."
+
+[techniques.error-in-status]
+name = "Error in the status, not the body"
+desc = "The status number says it failed (404, 503), never a 200 with \"error\" written in the body, which the cache stores and the error dashboard counts as success."
+
+[techniques.backoff-jitter]
+name = "Backoff with jitter"
+desc = "The wait ceiling doubles on each attempt and the real wait is drawn between zero and the ceiling, so clients don't all come back together."
++++
+
+# What can go twice
+
+- Safe only reads: GET, HEAD and OPTIONS. Idempotent has the same effect when repeated: the safe ones, plus PUT and DELETE. POST and PATCH don't.
+- The worst case is the server doing it and the response getting lost. On a read timeout, the client only retries by itself what is idempotent.
+- Idempotency is an effect on the server, not a response: a repeated DELETE that answers 404 worked.
+- GET never changes state, because preview bots, caches and retries repeat it. Confirming or cancelling goes in POST, PUT, PATCH or DELETE.
+
+## ideia.md
+
+```md
+# What can go twice
+- **HTTP** (Hypertext Transfer Protocol) request: method + path + headers + body. Response: status + headers + body.
+- The **API** (Application Programming Interface) is the contract, and the body is almost always **JSON** (JavaScript Object Notation).
+- **RFC** (Request for Comments) 9110: **safe** only reads; **idempotent** has the same effect when repeated.
+- Safe: GET, HEAD, OPTIONS and TRACE. Idempotent: the safe ones, plus PUT and DELETE.
+- POST and PATCH are not idempotent.
+- **Network worst case**: the server did it, the response got lost. The client doesn't know what happened.
+```
+
+```notes
+6 = "A PATCH that sets `amount = 110` is idempotent; one that adds 10 is not. The meaning of the operation decides."
+7 = "A failure to connect retries even POST: nothing arrived. A read timeout doesn't say whether the server did it. It's the rule from ch. 4 of the Harbor."
+```
+
+```panel
+kind = "table"
+title = "The methods"
+caption = "*A PATCH that only sets values can be idempotent."
+header = ["Method", "Safe", "Idempotent", "Typical use"]
+rows = [
+  ["GET", "yes", "yes", "read a resource or collection"],
+  ["HEAD", "yes", "yes", "like GET, headers only"],
+  ["PUT", "no", "yes", "replace the whole state"],
+  ["DELETE", "no", "yes", "remove"],
+  ["POST", "no", "no", "create with a server id; trigger a process"],
+  ["PATCH", "no", "no*", "change part of the resource"],
+]
+```
+
+## Repeat.java
+
+```java
+import java.util.*;
+
+public class Repeat {
+    record Resp(int status, String body) {}
+    static Map<Integer, String> charges =
+        new TreeMap<>();
+    static int nextId = 43;
+
+    static Resp server(String method, int id,
+            String body) {
+        if (method.equals("PUT")) {
+            charges.put(id, body);
+            return new Resp(200, body);
+        }
+        if (method.equals("DELETE")) {
+            if (charges.remove(id) != null)
+                return new Resp(204, "no body");
+            return new Resp(404, "does not exist");
+        }
+        int created = nextId++; // POST
+        charges.put(created, body);
+        return new Resp(201, "/charges/" + created);
+    }
+
+    // the first 2 responses get lost on the network
+    static void withRetry(String method, int id,
+            String body) {
+        System.out.println(method + " /charges"
+            + (id > 0 ? "/" + id : ""));
+        for (int t = 1; t <= 3; t++) {
+            var r = server(method, id, body);
+            System.out.println("  " + t + ": "
+                + r.status() + " " + r.body()
+                + (t < 3 ? " (lost)" : " (received)"));
+        }
+        System.out.println("  state: " + charges);
+    }
+
+    public static void main(String[] args) {
+        charges.put(42, "R$ 100.00 PENDING");
+        withRetry("PUT", 42, "R$ 100.00 PAID");
+        withRetry("DELETE", 42, null);
+        withRetry("POST", 0, "R$ 250.00");
+    }
+}
+```
+
+```output
+PUT /charges/42
+  1: 200 R$ 100.00 PAID (lost)
+  2: 200 R$ 100.00 PAID (lost)
+  3: 200 R$ 100.00 PAID (received)
+  state: {42=R$ 100.00 PAID}
+DELETE /charges/42
+  1: 204 no body (lost)
+  2: 404 does not exist (lost)
+  3: 404 does not exist (received)
+  state: {}
+POST /charges
+  1: 201 /charges/43 (lost)
+  2: 201 /charges/44 (lost)
+  3: 201 /charges/45 (received)
+  state: {43=R$ 250.00, 44=R$ 250.00, 45=R$ 250.00}
+```
+
+```notes
+18 = "The response changed, the effect didn't: treat that 404 as success."
+20 = "Each POST is born with a new id: 3 attempts, 3 charges."
+```
+
+## armadilha.java
+
+{{quiz:c1-trap-1}}
+
+# Protocol on POST: the Idempotency-Key
+
+- On a POST that charges, the client generates one key per operation, like the order id, and resends the same one on every retry.
+- The server stores the key with the response, under a unique key, in the same transaction as the charge. The repeat receives the stored response.
+- Automatic retry only on an idempotent method or a POST with a key. A longer timeout only changes when the duplicate happens.
+
+## ideia.md
+
+```md
+# One key per intention
+- The client sends `Idempotency-Key` with **one key per operation**, not one per attempt.
+- The server stores key and response under a **uniqueness constraint**, in the **same transaction** as the charge.
+- A repeat with the same key receives the stored response, identical, and nothing is created.
+- Automatic retry (gateway, Resilience4j, Spring Retry) only on an idempotent method or a POST with a key.
+```
+
+```notes
+3 = "A `UNIQUE` column in SQL (Structured Query Language). In the same transaction: either both are written, or neither."
+5 = "Those libraries retry any failure if you let them."
+```
+
+```panel
+kind = "flow"
+title = "The repeat, recognized"
+steps = [
+  "attempt 1",
+  "stores key + 201",
+  "response gets lost",
+  "attempt 2, same key",
+  "returns the stored 201",
+]
+```
+
+```panel
+kind = "text"
+title = "Where it lives in Spring"
+lines = [
+  "`@PostMapping`",
+  "`create(@RequestHeader(\"Idempotency-Key\") String key,`",
+  "`       @RequestBody NewCharge charge)`",
+  "`→ ResponseEntity.created(location)`",
+]
+```
+
+## incidente-dobro.log
+
+{{quiz:c2-incident-1}}
+
+## RepeatWithKey.java
+
+```java
+import java.util.*;
+
+public class RepeatWithKey {
+    static Map<Integer, String> charges =
+        new TreeMap<>();
+    static Map<String, String> responsesByKey =
+        new HashMap<>();
+    static int nextId = 43;
+
+    static String post(String key, String body) {
+        var stored = responsesByKey.get(key);
+        if (stored != null) return stored;
+        int id = nextId++;
+        charges.put(id, body);
+        var r = "201 Location: /charges/" + id;
+        responsesByKey.put(key, r);
+        return r;
+    }
+
+    public static void main(String[] args) {
+        var key = "7f3c9a10-order-981";
+        System.out.println("POST /charges");
+        System.out.println("  Idempotency-Key: " + key);
+        for (int t = 1; t <= 3; t++)
+            System.out.println("  " + t + ": "
+                + post(key, "R$ 250.00"));
+        System.out.println("  state: " + charges);
+    }
+}
+```
+
+```output
+POST /charges
+  Idempotency-Key: 7f3c9a10-order-981
+  1: 201 Location: /charges/43
+  2: 201 Location: /charges/43
+  3: 201 Location: /charges/43
+  state: {43=R$ 250.00}
+```
+
+```notes
+6 = "Here it's a map. In production it's a table with a unique key; the map only protects one JVM (Java Virtual Machine), as the Extra shows."
+```
+
+# The number on the seal
+
+- The 1st digit says who acts: 2xx right, 3xx elsewhere, 4xx the client changes, 5xx the server failed.
+- Gateway, cache, dashboard and breaker go by the number: a 200 with an error in the body hides the failure.
+- 401 is "who are you?"; 403 is "I know you, and you can't"; 404 also hides that the resource exists.
+- 400 is "can't read it", 422 "read it, not valid", 409 "the state won't allow it", 412 "your If-Match is stale".
+- 201 with Location when the resource is born; 202 when the work is yet to happen.
+
+## ideia.md
+
+```md
+# The 1st digit says who acts
+- **2xx**: it worked.
+- **3xx**: look elsewhere or use what you have.
+- **4xx**: the client changes the request first.
+- **5xx**: the server failed; maybe repeat later.
+- **200 with an error in the body** fools whoever reads the number.
+```
+
+```notes
+3 = "304 is \"use your copy\". Details: HTTP cache master, Plant."
+```
+
+```panel
+kind = "table"
+title = "The pairs that get confused"
+caption = "Between 400 and 422, consistency matters more than the choice. Body in Problem Details (RFC 9457)."
+header = ["Pair", "Difference"]
+rows = [
+  ["401 / 403", "who are you (with `WWW-Authenticate`) / known, but you can't"],
+  ["400 / 422", "can't read it / read it, not valid"],
+  ["409 / 412", "state won't allow it / `If-Match` failed"],
+  ["201 / 202", "born (with `Location`) / accepted, yet to happen"],
+  ["429 / 503", "you ask too much / down for all; both with `Retry-After`"],
+]
+```
+
+## incidente-200.log
+
+{{quiz:c3-incident-1}}
+
+## armadilha.java
+
+{{quiz:c3-trap-1}}
+
+# REST is not JSON over HTTP
+
+- REST is Fielding's style: resources with a URI, methods with a fixed meaning, a stateless server, responses that say whether they go to cache, and links to the next actions.
+- Richardson level 2 (resources, methods and statuses) is where most good APIs sit, and it is what gives safe retry, cache and per-resource metrics.
+- Level 3 takes the state rules away from the client, at the cost of complexity. Stopping at level 2 on purpose is a mature answer.
+
+## ideia.md
+
+```md
+# What REST asks for
+**REST** (Representational State Transfer) is Roy Fielding's style, from 2000:
+- Each resource has a **URI** (Uniform Resource Identifier).
+- **Uniform interface**: methods with a fixed meaning.
+- **Stateless**: each request carries everything it needs.
+- Responses say whether they can go to **cache**.
+- **Links** to the next actions: HATEOAS (Hypermedia As The Engine Of Application State).
+```
+
+```notes
+5 = "It's the cookie or token idea from the Harbor: any instance serves."
+```
+
+```panel
+kind = "table"
+title = "Richardson maturity model"
+header = ["Level", "Example", "What you gain"]
+rows = [
+  ["0", "`POST /api {\"action\": \"payCharge\"}`", "nothing beyond transport: it's RPC (Remote Procedure Call)"],
+  ["1", "`POST /charges/42/pay`", "stable addresses, per-resource logs and metrics"],
+  ["2", "`GET /charges/42`, `DELETE`, 201, 409", "cache, safe retry, tools that understand the traffic"],
+  ["3", "`\"_links\": {\"pay\": ...}`", "a client less tied to URLs and state rules"],
+]
+```
+
+## incidente-nivel0.log
+
+{{quiz:c4-incident-1}}
+
+## cobranca-hal.json
+
+```json
+{
+  "id": 42,
+  "amount": "100.00",
+  "status": "PENDING",
+  "_links": {
+    "self":     { "href": "/charges/42" },
+    "pay":      { "href": "/charges/42/payment" },
+    "cancel":   { "href": "/charges/42/cancellation" },
+    "customer": { "href": "/customers/7" }
+  }
+}
+```
+
+```notes
+5 = "Once paid, the charge loses pay and cancel and gains receipt: the server says what can be done now."
+```
+
+```panel
+kind = "text"
+title = "The same charge, PAID"
+caption = "HAL format (Hypertext Application Language), what Spring HATEOAS generates."
+lines = [
+  "`\"status\": \"PAID\"`",
+  "`_links`: `self`, `receipt`, `customer`",
+]
+```
+
+# Going deeper: the key under fire
+
+- Reserve the key before the work, with an INSERT under uniqueness and status "in progress": the 2nd simultaneous request gets 409. With several instances, the database is what locks.
+- Store with the key a hash of method, path and body. The same key with another body is a client bug: 422.
+- Your transaction doesn't undo a charge at the provider: pass the key on to it and reconcile stuck keys with a job.
+- Keep keys longer than the retry window (24 h is common). Retry only on a passing failure: connect, 408, 429, 502, 503, 504.
+
+## armadilha.java
+
+{{quiz:c5-trap-1}}
+
+## Reservation.java
+
+```java
+import java.util.*;
+import java.util.concurrent.*;
+
+public class Reservation {
+    static Map<String, String> keys =
+        new ConcurrentHashMap<>();
+    static List<String> charges =
+        new CopyOnWriteArrayList<>();
+    static CountDownLatch checked, saw;
+
+    // check and then insert: two steps
+    static String naive(String key)
+            throws InterruptedException {
+        boolean exists = keys.containsKey(key);
+        checked.countDown();
+        checked.await(); // both have checked
+        if (exists) return "stored";
+        charges.add("R$ 250.00");
+        keys.put(key, "COMPLETED");
+        return "201";
+    }
+
+    // reserve before charging: a single step
+    static String withReservation(String key)
+            throws InterruptedException {
+        checked.countDown();
+        checked.await(); // they arrive together
+        var before = keys.putIfAbsent(key,
+            "IN_PROGRESS");
+        if (before != null) {
+            saw.countDown();
+            return "409 " + before;
+        }
+        saw.await(); // the other arrives midway
+        charges.add("R$ 250.00");
+        keys.put(key, "COMPLETED");
+        return "201";
+    }
+
+    interface Route {
+        String handle(String key)
+            throws InterruptedException;
+    }
+
+    static void run(String name, Route route)
+            throws Exception {
+        keys.clear();
+        charges.clear();
+        checked = new CountDownLatch(2);
+        saw = new CountDownLatch(1);
+        var k = "order-981";
+        try (var ex = Executors
+                .newVirtualThreadPerTaskExecutor()) {
+            var a = ex.submit(() -> route.handle(k));
+            var b = ex.submit(() -> route.handle(k));
+            var r = List.of(a.get(), b.get())
+                .stream().sorted().toList();
+            System.out.println(name + ": "
+                + charges.size() + " charge(s) "
+                + r);
+        }
+    }
+
+    public static void main(String[] args)
+            throws Exception {
+        run("naive", Reservation::naive);
+        run("reservation", Reservation::withReservation);
+    }
+}
+```
+
+```output
+naive: 2 charge(s) [201, 201]
+reservation: 1 charge(s) [201, 409 IN_PROGRESS]
+```
+
+```notes
+16 = "The latch forces both to check before either inserts: the race happens on every run."
+28 = "putIfAbsent is the UNIQUE of a single JVM. In the database, it's the INSERT that fails."
+```
+
+## incidente-presa.log
+
+{{quiz:c5-incident-1}}
+
+## ideia.md
+
+```md
+# Closing the key's loose ends
+- Store with the key a **fingerprint**: hash of method, path and body. Same key, other fingerprint: **422**.
+- An endpoint that requires a key and didn't get one: **400**.
+- Validity **longer than the client's retry window**: date column + cleanup job, or TTL (Time To Live) in Redis.
+- Once expired, the key counts as new: the client never reuses a key.
+```
+
+```notes
+2 = "The 409 and 422 codes come from the IETF (Internet Engineering Task Force) draft for the Idempotency-Key header."
+```
+
+```panel
+kind = "table"
+title = "Which failures deserve a retry"
+header = ["Failure", "Repeat?", "Why"]
+rows = [
+  ["failure to connect", "yes, even POST", "nothing reached the server"],
+  ["read timeout", "only idempotent or with a key", "the server may have done it"],
+  ["408, 429, 502, 503, 504", "yes, with a wait; POST only with a key", "the proxy may have passed it on and the server done it"],
+  ["other 4xx", "no", "they'll fail the same way"],
+]
+```

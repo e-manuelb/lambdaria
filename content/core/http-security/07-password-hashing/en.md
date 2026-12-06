@@ -1,0 +1,489 @@
++++
+title = "Password hashing"
+npc = "Treasurer Otávio"
+hello = [
+  "Welcome to the Vault. Here I keep nobody's password.",
+  "I keep only the mold. Whoever arrives, I mold again and check tooth by tooth.",
+]
+after = "Checked down to the last tooth, new mold in place of the old one, pepper locked away. The vault sleeps easy."
+
+[techniques.constant-time-compare]
+name = "Constant-time compare"
+desc = "MessageDigest.isEqual walks every byte and does not leak where the comparison stopped."
+
+[techniques.rehash-on-login]
+name = "Rehash on login"
+desc = "A weak or old hash is redone at the next correct login, the only moment the password exists in the clear."
+
+[techniques.pepper-in-vault]
+name = "Pepper in the vault"
+desc = "The pepper, secret and the same for everyone, lives in a vault or KMS, never in the database that can leak."
++++
+
+# A hash doesn't come back, a salt is no secret
+
+- Encoding only changes the format, encryption comes back with the key, a hash doesn't. Passwords are hashed because the key leaks with the database.
+- The attacker doesn't invert the hash, they guess: compute the hash of each guess and compare.
+- Salt: random, one per user, in the same row, not a secret. Pepper: secret, single, outside the database.
+
+## ideia.md
+
+```md
+# A hash doesn't come back, a salt is no secret
+A password goes into the meat grinder: it becomes something else and can't be taken apart.
+- **Encoding** (base64) only changes the format. **Encrypting** with **AES** (Advanced Encryption Standard) comes back with the key. A **hash** doesn't come back.
+- An encrypted password vanishes along with the key, which tends to leak with the database. So a password is a hash.
+- The attacker doesn't invert the hash, they **guess**: compute the hash of each guess and compare.
+- Even for **SHA** (Secure Hash Algorithm) 256 and **MD5** (Message-Digest Algorithm 5), which is broken.
+- **Salt**: random, one per user, in the hash's row. It kills the precomputed table and hides who repeats a password.
+- **Pepper**: the opposite. Secret, the same for everyone, outside the database, in the vault or in the **KMS** (Key Management Service). It only helps if the database leaks and it doesn't.
+```
+
+```notes
+5 = "Preimage and collision are not about guessing: a password has little entropy."
+7 = "It stays in the same database row; 16 bytes of SecureRandom."
+```
+
+```panel
+kind = "table"
+title = "Three things people confuse"
+header = ["Operation", "Comes back?", "With what", "Good for passwords?"]
+rows = [
+  ["base64", "yes", "nothing, anyone decodes it", "no"],
+  ["AES", "yes", "the key", "no: the key leaks with the database"],
+  ["hash", "no", "only by guessing", "yes, if it is slow"],
+]
+```
+
+## SaltVsTable.java
+
+```java
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.*;
+
+public class SaltVsTable {
+    static String sha(String s) throws Exception {
+        var d = MessageDigest.getInstance("SHA-256")
+            .digest(s.getBytes(StandardCharsets.UTF_8));
+        return HexFormat.of().formatHex(d);
+    }
+
+    static void show(String u, String extra, String h,
+            Map<String, String> table) {
+        String found = table.get(h);
+        System.out.println(u + " " + extra
+            + h.substring(0, 10) + "… "
+            + (found != null
+                ? "CRACKED: " + found : "ok"));
+    }
+
+    public static void main(String[] args)
+            throws Exception {
+        // the attacker computes ahead, only once
+        var common = List.of("123456", "123456789",
+            "secret", "qwerty", "password", "111111",
+            "brazil", "abc123");
+        Map<String, String> table = new HashMap<>();
+        for (String s : common) table.put(sha(s), s);
+        System.out.println("table: " + table.size()
+            + " precomputed hashes");
+
+        var users =
+            new LinkedHashMap<String, String>();
+        users.put("ana", "123456");
+        users.put("bruno", "brazil");
+        users.put("carla", "123456");
+        users.put("diego", "T3rra-Vermelha!42");
+
+        System.out.println("\n-- without salt --");
+        for (var u : users.entrySet())
+            show(u.getKey(), "",
+                sha(u.getValue()), table);
+
+        System.out.println("\n-- with salt --");
+        // fixed so it repeats; in production: SecureRandom
+        var salts = Map.of("ana", "9f2c71e0",
+            "bruno", "4ab8d311", "carla", "e07d5c92",
+            "diego", "13c6f0a4");
+        for (var u : users.entrySet()) {
+            String salt = salts.get(u.getKey());
+            show(u.getKey(), salt + " ",
+                sha(salt + u.getValue()), table);
+        }
+    }
+}
+```
+
+```output
+table: 8 precomputed hashes
+
+-- without salt --
+ana 8d969eef6e… CRACKED: 123456
+bruno 5c8f52ca28… CRACKED: brazil
+carla 8d969eef6e… CRACKED: 123456
+diego 83eaeb0a78… ok
+
+-- with salt --
+ana 9f2c71e0 487694df81… ok
+bruno 4ab8d311 7d00ccfab4… ok
+carla e07d5c92 df72ed6118… ok
+diego 13c6f0a4 f59b09b53c… ok
+```
+
+```notes
+41 = "Ana and Carla get the same hash: anyone reading the table knows they share a password."
+52 = "Salt doesn't slow SHA-256: the table dies, but guessing per user is still in the billions."
+```
+
+## incidente-code-review.txt
+
+{{quiz:c1-incident-1}}
+
+# Slow on purpose, but not too slow
+
+- The login pays the cost once, the attacker pays it on every guess. Argon2id and scrypt also demand memory, against the GPU.
+- Choice: Argon2id with 19 MiB, t=2, p=1; bcrypt with cost 10 or more for legacy; PBKDF2 with 600,000 iterations if FIPS is required.
+- Slower is not always better: the cost comes from a benchmark and the endpoint needs rate limiting.
+
+## ideia.md
+
+```md
+# Slow on purpose, but not too slow
+A vault with a time lock: the owner waits a little, the thief waits on every attempt.
+- The login pays from tens to a few hundred ms, once; the attacker pays it on every guess. The endpoint protects itself with **rate limit** (a cap on attempts).
+- The cost is adjustable. In bcrypt, each point doubles the time: cost 10 to 12 is 4x.
+- **Memory-hard** (Argon2id, scrypt): each guess needs memory, and a **GPU** (Graphics Processing Unit) has little per core. It holds for the **ASIC** (Application-Specific Integrated Circuit) too.
+- Minimum from **OWASP** (Open Worldwide Application Security Project): Argon2id with 19 MiB, t=2 iterations, p=1 parallelism.
+- Legacy: bcrypt with cost 10 or more. If they require **FIPS** (Federal Information Processing Standards): PBKDF2 with 600,000 iterations.
+- The stored value carries algorithm, parameters and salt: the cost can be raised later.
+```
+
+```panel
+kind = "table"
+title = "An RTX 4090 against the rockyou list (14.3 M) for ONE user"
+caption = "hashcat 6.2.6 numbers. Measured on the page with Spring on an M4 Pro: bcrypt 10 ≈ 54 ms, 12 ≈ 240 ms, Argon2id 19 MiB ≈ 21 ms."
+header = ["Algorithm", "guesses/s", "time"]
+rows = [
+  ["MD5", "164 GH/s", "≈ 0.09 ms"],
+  ["SHA-256", "22 GH/s", "≈ 0.7 ms"],
+  ["PBKDF2 600k", "≈ 14.8 kH/s", "≈ 16 min"],
+  ["bcrypt 12", "≈ 1.4 kH/s", "≈ 2.8 h"],
+]
+```
+
+## Pbkdf2ByHand.java
+
+```java
+import javax.crypto.SecretKeyFactory;
+import javax.crypto.spec.PBEKeySpec;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.util.Base64;
+
+public class Pbkdf2ByHand {
+    static final int ITER = 600_000; // OWASP
+    static final SecureRandom RANDOM =
+        new SecureRandom();
+
+    // algorithm, iterations, salt and hash together
+    static String generate(char[] password) throws Exception {
+        byte[] salt = new byte[16];
+        RANDOM.nextBytes(salt);
+        byte[] hash = pbkdf2(password, salt, ITER);
+        var b64 = Base64.getEncoder().withoutPadding();
+        return "pbkdf2-sha256$" + ITER + "$"
+            + b64.encodeToString(salt) + "$"
+            + b64.encodeToString(hash);
+    }
+
+    static boolean verify(char[] password, String g)
+            throws Exception {
+        String[] p = g.split("\\$");
+        int iter = Integer.parseInt(p[1]);
+        var b64 = Base64.getDecoder();
+        byte[] salt = b64.decode(p[2]);
+        byte[] expected = b64.decode(p[3]);
+        byte[] computed = pbkdf2(password, salt, iter);
+        return MessageDigest.isEqual(expected, computed);
+    }
+
+    static byte[] pbkdf2(char[] s, byte[] salt, int it)
+            throws Exception {
+        var spec = new PBEKeySpec(s, salt, it, 256);
+        return SecretKeyFactory
+            .getInstance("PBKDF2WithHmacSHA256")
+            .generateSecret(spec).getEncoded();
+    }
+
+    public static void main(String[] args)
+            throws Exception {
+        char[] password = "Pix#2026".toCharArray(); // Pix: Brazil's instant payment system
+        String g1 = generate(password), g2 = generate(password);
+        System.out.println(g1.substring(0, 21));
+        System.out.println("same password, equal values? "
+            + g1.equals(g2));
+        System.out.println("matches the right one? "
+            + verify(password, g1));
+        System.out.println("matches pix#2026? "
+            + verify("pix#2026".toCharArray(), g1));
+    }
+}
+```
+
+```output
+pbkdf2-sha256$600000$
+same password, equal values? false
+matches the right one? true
+matches pix#2026? false
+```
+
+```notes
+18 = "You can raise the iterations without breaking the old hashes."
+31 = "It always walks every byte: the time doesn't reveal where it stopped."
+```
+
+## armadilha.java
+
+{{quiz:c2-trap-1}}
+
+## incidente-login.log
+
+{{quiz:c2-incident-1}}
+
+# Changing the hash without knowing the password
+
+- DelegatingPasswordEncoder writes the id in front and checks by the prefix: different algorithms live side by side.
+- A hash doesn't turn into another hash. The password only exists in the clear at a correct login, and there upgradeEncoding decides whether to redo it.
+- For legacy MD5: wrap now, swap at login, expire whoever doesn't come back.
+- Interview in one breath: slow hash with salt, Argon2id and its parameters, parameters stored alongside, constant time, rehash on login.
+
+## ideia.md
+
+```md
+# Changing the hash without knowing the password
+- What stores the password is a **PasswordEncoder**. The **DelegatingPasswordEncoder** writes the id in front: `{argon2}`, `{bcrypt}`.
+- It checks by the prefix: different algorithms live side by side in the same column.
+- I build the Argon2 with explicit parameters. `defaultsForSpringSecurity_v5_8()` has 16 MiB, below OWASP's 19.
+- A hash doesn't turn into another hash: without the password in the clear, there is nothing to redo. There is no script that rehashes the database.
+- **Only at login** does the password exist in the clear. There, `upgradeEncoding` says whether the hash is weaker than the current one.
+- Legacy MD5: wrap now, `argon2(md5(password))`. Swap for the direct hash at the next login. After a deadline, expire whoever didn't come back.
+```
+
+```panel
+kind = "flow"
+title = "Login with rehash"
+caption = "Whoever doesn't log in stays on the old hash, which keeps checking."
+steps = [
+  "matches",
+  "upgradeEncoding(hash)?",
+  "encode(typed password)",
+  "UserDetailsPasswordService.updatePassword",
+  "next login",
+]
+```
+
+## Vault.java
+
+```java
+import java.security.MessageDigest;
+import java.util.HexFormat;
+import javax.crypto.SecretKeyFactory;
+import javax.crypto.spec.PBEKeySpec;
+
+public class Vault {
+    static final int CURRENT = 600_000;
+    // fixed salt only so the output repeats; in production
+    // it is 16 bytes of SecureRandom per user
+    static final byte[] SALT = "salt-of-ana-2026"
+        .getBytes();
+    static int storedIter = 310_000;
+    static byte[] storedHash;
+
+    static byte[] pbkdf2(String s, int iter)
+            throws Exception {
+        var spec = new PBEKeySpec(s.toCharArray(),
+            SALT, iter, 256);
+        return SecretKeyFactory
+            .getInstance("PBKDF2WithHmacSHA256")
+            .generateSecret(spec).getEncoded();
+    }
+
+    static String login(String password)
+            throws Exception {
+        byte[] h = pbkdf2(password, storedIter);
+        // walks everything: doesn't leak where it stopped
+        if (!MessageDigest.isEqual(h, storedHash))
+            return "rejected";
+        if (storedIter < CURRENT) {
+            // only here does the password exist in the clear
+            storedHash = pbkdf2(password, CURRENT);
+            storedIter = CURRENT;
+            return "accepted, rehash to " + CURRENT;
+        }
+        return "accepted, hash already current";
+    }
+
+    static String stored() {
+        return storedIter + "$" + HexFormat.of()
+            .formatHex(storedHash, 0, 6) + "…";
+    }
+
+    public static void main(String[] a)
+            throws Exception {
+        storedHash = pbkdf2("Pix#2026", 310_000);
+        System.out.println("before: " + stored());
+        for (String s : new String[] {
+                "pix#2026", "Pix#2026", "Pix#2026"})
+            System.out.println(s + " → " + login(s));
+        System.out.println("after:  " + stored());
+    }
+}
+```
+
+```output
+before: 310000$91bcef1b3a8d…
+pix#2026 → rejected
+Pix#2026 → accepted, rehash to 600000
+Pix#2026 → accepted, hash already current
+after:  600000$94998fc73e91…
+```
+
+```notes
+30 = "This is Spring's upgradeEncoding."
+32 = "Only here does the password exist in the clear."
+```
+
+## PasswordConfig.java
+
+```java
+import org.springframework.security.crypto.argon2.*;
+import org.springframework.security.crypto.bcrypt.*;
+import org.springframework.security.crypto.password.*;
+import java.util.Map;
+
+public class PasswordConfig {
+    public static void main(String[] args) {
+        var bcrypt = new BCryptPasswordEncoder(12);
+        var enc = new DelegatingPasswordEncoder(
+            "argon2", Map.<String, PasswordEncoder>of(
+                "argon2", new Argon2PasswordEncoder(
+                    16, 32, 1, 19 * 1024, 2),
+                "bcrypt", bcrypt));
+
+        String fresh = enc.encode("Pix#2026");
+        System.out.println(fresh.substring(0, 39));
+
+        String old = "{bcrypt}"
+            + bcrypt.encode("Pix#2026");
+        System.out.println("matches {bcrypt}: "
+            + enc.matches("Pix#2026", old));
+        System.out.println("upgradeEncoding: "
+            + enc.upgradeEncoding(old));
+    }
+}
+```
+
+```output
+{argon2}$argon2id$v=19$m=19456,t=2,p=1$
+matches {bcrypt}: true
+upgradeEncoding: true
+```
+
+```notes
+11 = "Explicit: defaultsForSpringSecurity_v5_8 gives 16 MiB."
+13 = "That is why the old hash keeps checking."
+```
+
+```panel
+kind = "list"
+title = "The bean that writes the new hash"
+caption = "DaoAuthenticationProvider calls this service after upgradeEncoding."
+items = [
+  "`@Bean UserDetailsPasswordService update(Repo repo) {`",
+  "`return (u, fresh) -> { repo.updateHash(u.getUsername(), fresh);`",
+  "`return User.withUserDetails(u).password(fresh).build(); }; }`",
+]
+```
+
+## incidente-migracao.txt
+
+{{quiz:c3-incident-1}}
+
+# Going deeper: what the interviewer digs into
+
+- bcrypt reads only 72 bytes, and an accent takes 2 bytes in UTF-8. New Spring throws an exception: I validate in bytes or migrate to Argon2id.
+- Pepper with bcrypt: HMAC and base64. To rotate it, the pepper version next to the hash and rehash on login.
+- A strong hash doesn't stop credential stuffing: rate limit, leaked passwords, MFA.
+
+## Bcrypt72.java
+
+```java
+import java.nio.charset.StandardCharsets;
+import org.springframework.security.crypto.bcrypt.*;
+
+public class Bcrypt72 {
+    public static void main(String[] args) {
+        String phrase = "ação, paixão, coração, "
+            + "emoção, açúcar, não, são, já, até é só";
+        int bytes = phrase.getBytes(
+            StandardCharsets.UTF_8).length;
+        System.out.println(phrase.length()
+            + " characters, " + bytes + " bytes");
+        try {
+            new BCryptPasswordEncoder().encode(phrase);
+        } catch (IllegalArgumentException e) {
+            System.out.println(e.getMessage());
+        }
+    }
+}
+```
+
+```output
+61 characters, 76 bytes
+password cannot be more than 72 bytes
+```
+
+```notes
+8 = "The limit is in bytes, in UTF-8 (Unicode Transformation Format): \"ç\" takes 2."
+14 = "Before CVE (Common Vulnerabilities and Exposures) 2025-22228, the rest was silently ignored."
+```
+
+```panel
+kind = "list"
+title = "What to do"
+items = [
+  "Since Spring Security 6.3.8 and 6.4.4, encode throws IllegalArgumentException above 72 bytes.",
+  "I validate the size in bytes, with a clear message, or migrate to Argon2id, which has no such limit.",
+]
+```
+
+## pepper.md
+
+```md
+# Pepper: where it lives and how to rotate it
+- It lives outside the database: vault or KMS. Better: an **HSM** (Hardware Security Module) that computes the **HMAC** (Hash-based Message Authentication Code) inside.
+- With bcrypt: HMAC-SHA256(pepper, password) and then base64. Raw bytes can contain a zero that cuts the password short; the 44 characters fit in the 72.
+- To rotate: store the pepper version next to each hash and rehash at login.
+- Without the stored version, the only way out is to reset everyone.
+```
+
+```notes
+3 = "Concatenating email + password before bcrypt: a long email eats the 72 bytes and any password passes."
+```
+
+```panel
+kind = "table"
+title = "Salt vs pepper"
+header = ["", "Salt", "Pepper"]
+rows = [
+  ["Secret?", "no", "yes"],
+  ["One per", "user", "whole system"],
+  ["Where it lives", "in the hash's row", "vault, KMS or HSM"],
+  ["Rotation", "at every rehash", "stored version + rehash at login"],
+]
+```
+
+## incidente-stuffing.log
+
+{{quiz:c4-incident-1}}

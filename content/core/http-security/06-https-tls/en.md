@@ -1,0 +1,406 @@
++++
+title = "HTTPS and TLS"
+npc = "Master Ferrabrás"
+hello = [
+  "Padlock Tower. Mind the anvil.",
+  "Every padlock of mine leaves with a guild letter. Whoever checks it climbs the lineage up to the guild.",
+]
+after = "Full lineage, right name on the letter, date still good. That padlock closes."
+
+[techniques.full-chain]
+name = "Send the full chain"
+desc = "The server sends the leaf and the intermediates; Java doesn't fetch the missing one and fails with PKIX."
+
+[techniques.dedicated-truststore]
+name = "Dedicated truststore"
+desc = "The internal or partner CA goes in a truststore for that use alone, never in a TrustManager that accepts everything."
+
+[techniques.acme-renewal]
+name = "Automatic renewal with ACME"
+desc = "The server's short-lived TLS certificate renews itself through ACME (cert-manager), with an alert that checks the certificate served from outside: nobody forgets the date."
++++
+
+# Agree on the secret in public and prove who you are
+
+- The data goes in a symmetric AEAD cipher: fast, and it flags a flipped bit.
+- The key is born from an ephemeral ECDHE: an eavesdropper can't reach it, even with the certificate's key stolen later.
+- The server proves who it is by signing the conversation with the certificate's key.
+- In TLS 1.3, everything after the ServerHello goes encrypted, in 1 RTT.
+
+## ideia.md
+
+```md
+# Agree on the secret in public and prove who you are
+**HTTPS** (HTTP Secure) is HTTP inside **TLS** (Transport Layer Security):
+- The data goes in a **symmetric AEAD** (Authenticated Encryption with Associated Data) cipher, like **AES-GCM** (Advanced Encryption Standard in Galois/Counter Mode): fast, and it flags a flipped bit.
+- The key is born from **ECDHE** (Elliptic Curve Diffie-Hellman Ephemeral): an eavesdropper sees only public values and can't reach the secret.
+- The server **signs** the conversation with the private key of the certificate, issued by a **CA** (Certificate Authority). The impostor doesn't have that key.
+- A new key per connection, then discarded: stealing the certificate's key tomorrow doesn't open today's traffic. That's **forward secrecy**.
+- TLS 1.3 does it all in 1 **RTT** (Round-Trip Time). 1.2 needed 2, sent the certificate in the clear and accepted **static RSA**, with no forward secrecy.
+```
+
+```notes
+4 = "Like paints: each mixes their secret color into the public base, swaps the mix and ends up with the same color. Unmixing is impossible."
+7 = "\"The client encrypts the key with the server's public key\" is 1.2's static RSA (Rivest-Shamir-Adleman, the creators)."
+```
+
+```panel
+kind = "flow"
+title = "TLS 1.3 handshake"
+caption = "After the ServerHello, everything goes encrypted, even the certificate."
+steps = [
+  "ClientHello",
+  "ServerHello",
+  "{Certificate, CertificateVerify, Finished}",
+  "Client Finished + the request",
+]
+```
+
+## Handshake.java
+
+```java
+import java.security.*;
+import java.util.Arrays;
+import javax.crypto.KeyAgreement;
+
+public class Handshake {
+    public static void main(String[] a)
+            throws Exception {
+        // ECDHE: a fresh pair for each side
+        KeyPair cli = pair("X25519");
+        KeyPair srv = pair("X25519");
+        byte[] sc = agree(cli, srv.getPublic());
+        byte[] ss = agree(srv, cli.getPublic());
+        System.out.println("same secrets? "
+            + Arrays.equals(sc, ss)
+            + " (" + sc.length + " bytes)");
+
+        // the certificate's fixed pair only signs
+        KeyPair cert = pair("Ed25519");
+        byte[] transcript =
+            "ClientHello|ServerHello|...".getBytes();
+        var s = Signature.getInstance("Ed25519");
+        s.initSign(cert.getPrivate());
+        s.update(transcript);
+        byte[] sig = s.sign();
+
+        KeyPair impostor = pair("Ed25519");
+        System.out.println("certificate: "
+            + verify(cert, transcript, sig));
+        System.out.println("impostor:    "
+            + verify(impostor, transcript, sig));
+    }
+
+    static KeyPair pair(String alg) throws Exception {
+        return KeyPairGenerator.getInstance(alg)
+            .generateKeyPair();
+    }
+
+    static byte[] agree(KeyPair mine, PublicKey theirs)
+            throws Exception {
+        var ka = KeyAgreement.getInstance("X25519");
+        ka.init(mine.getPrivate());
+        ka.doPhase(theirs, true);
+        return ka.generateSecret();
+    }
+
+    static boolean verify(KeyPair p, byte[] data,
+            byte[] sig) throws Exception {
+        var v = Signature.getInstance("Ed25519");
+        v.initVerify(p.getPublic());
+        v.update(data);
+        return v.verify(sig);
+    }
+}
+```
+
+```output
+same secrets? true (32 bytes)
+certificate: true
+impostor:    false
+```
+
+```notes
+9 = "Fresh pair per connection = ephemeral."
+11 = "The AES-GCM key comes from here. One flipped bit and decrypting throws `AEADBadTagException`."
+24 = "This is the CertificateVerify: it proves possession of the private key."
+```
+
+## incidente-mitm.log
+
+{{quiz:c1-incident-1}}
+
+# The chain up to the root and PKIX
+
+- The certificate binds a public key to names (SAN) for a period; the server sends the leaf and intermediates, and the root lives in the truststore.
+- The client checks the chain up to the root (PKIX), the validity and the host in the SAN; the exception says which one failed.
+- Java doesn't fetch the missing intermediate, some browsers do: hence "it works in the browser".
+
+## ideia.md
+
+```md
+# A diploma with a chain up to someone you know
+The X.509 certificate binds a **public** key to names, in the **SAN** (Subject Alternative Name), for a period, and comes signed by a CA.
+Like a diploma: the university signs, the Ministry of Education accredits the university, and the employer only knows the Ministry.
+Root → intermediate → leaf. The server sends the leaf and the intermediates; the root already lives in the client's **truststore**.
+The client checks three things: the chain reaches a trusted root, the **PKIX** (Public-Key Infrastructure X.509); nothing has expired; and the requested host is in the SAN.
+Java uses only what the server sent and the **JDK**'s (Java Development Kit) truststore. It doesn't fetch the missing intermediate through the AIA (Authority Information Access); some browsers do.
+```
+
+```notes
+6 = "`-Dcom.sun.security.enableAIAcaIssuers=true` makes the JVM download URLs dictated by the remote server. It's not the fix."
+```
+
+```panel
+kind = "table"
+title = "The exception names the check"
+header = ["Message", "What failed", "Fix"]
+rows = [
+  ["`PKIX path building failed`", "the chain doesn't reach a root: the intermediate is missing or the CA is unknown", "full chain on the server; internal CA in an application truststore"],
+  ["`validity check failed`, `CertificateExpiredException`", "a certificate expired", "the server renews"],
+  ["`No subject alternative names matching IP address`", "name or IP outside the SAN", "call by the name in the SAN"],
+]
+```
+
+## Lineage.java
+
+```java
+import java.util.*;
+
+public class Lineage {
+    record Cert(String name, String issuer,
+                List<String> san, int expiresDay) {}
+
+    // the guard only knows the root (truststore)
+    static Set<String> truststore = Set.of("Root R4");
+
+    static String validate(List<Cert> sent,
+                           String host, int today) {
+        String issuer = sent.get(0).issuer();
+        for (Cert c : sent.subList(1, sent.size()))
+            if (c.name().equals(issuer))
+                issuer = c.issuer();
+        if (!truststore.contains(issuer))
+            return "PKIX: doesn't reach a root";
+        for (Cert c : sent)
+            if (today > c.expiresDay())
+                return "expired: " + c.name();
+        if (!sent.get(0).san().contains(host))
+            return "name not in SAN: " + host;
+        return "ok, chain up to " + issuer;
+    }
+
+    public static void main(String[] a) {
+        String h = "api.shop.example.com";
+        Cert leaf = new Cert(h, "WE1", List.of(h), 200);
+        Cert inter = new Cert("WE1", "Root R4",
+            List.of(), 900);
+        var all = List.of(leaf, inter);
+        System.out.println("complete:  "
+            + validate(all, h, 100));
+        System.out.println("leaf only: "
+            + validate(List.of(leaf), h, 100));
+        System.out.println("by IP:     "
+            + validate(all, "10.0.3.17", 100));
+        System.out.println("day 201:   "
+            + validate(all, h, 201));
+    }
+}
+```
+
+```output
+complete:  ok, chain up to Root R4
+leaf only: PKIX: doesn't reach a root
+by IP:     name not in SAN: 10.0.3.17
+day 201:   expired: api.shop.example.com
+```
+
+```notes
+13 = "That's what PKIX does: it builds the path, issuer by issuer, up to a root in the truststore."
+21 = "Java checks the name only if `endpointIdentificationAlgorithm` is \"HTTPS\". On a bare `SSLSocket`, you turn it on."
+```
+
+## incidente-parceiro.log
+
+{{quiz:c2-incident-1}}
+
+# Keystore, truststore and mTLS
+
+- The keystore is my identity (private key and certificate); the truststore is who I trust (certificates only).
+- In mTLS, both sides present a certificate and prove the private key: it fits between services and in regulated integration, with automatic issuance and rotation.
+- On the server with client-auth: need, the clients' CA goes in its truststore.
+- A TrustManager that accepts everything opens the door to an impostor: the fix is a dedicated truststore.
+
+## ideia.md
+
+```md
+# The wallet and the doorman's list
+At the door, each person shows the ID from their own wallet (the **keystore**), and the doorman checks it against the list of what he accepts (the **truststore**).
+- **Keystore**: my identity, the private key and my certificate. Default format: PKCS12 (Public-Key Cryptography Standards #12).
+- **Truststore**: who I trust, certificates only, no key. The JVM (Java Virtual Machine) default is `cacerts`.
+- **mTLS** (mutual TLS): the server asks for the client's certificate (CertificateRequest), and the client proves possession of the private key.
+- It fits between services, in a mesh or in a regulated integration, like Open Finance. Both sides authenticate without a password.
+- The cost is the lifecycle: issuing, renewing and swapping certificates must be automatic.
+```
+
+```panel
+kind = "table"
+title = "What each side keeps in mTLS"
+caption = "The keystore proves who I am; the truststore says who I accept."
+header = ["", "Keystore", "Truststore"]
+rows = [
+  ["Server", "the server's key and certificate", "the CA that issued the clients' certificates"],
+  ["Client", "the client's key and certificate", "the CA that issued the server's certificate"],
+]
+```
+
+## armadilha.java
+
+{{quiz:c3-trap-1}}
+
+## application.yml
+
+```yaml
+spring:
+  ssl:
+    bundle:
+      jks:
+        payments:
+          keystore:
+            location: file:/etc/certs/payments.p12
+            password: ${KEYSTORE_PASSWORD}
+            type: PKCS12
+          truststore:
+            location: file:/etc/certs/internal-ca.p12
+            password: ${TRUSTSTORE_PASSWORD}
+            type: PKCS12
+server:
+  port: 8443
+  ssl:
+    bundle: payments
+    client-auth: need
+```
+
+```notes
+5 = "The same bundle serves the client side, with `RestTemplateBuilder.sslBundle` (Boot 3.4+)."
+10 = "The internal CA that issued the clients' certificates lives here."
+18 = "`need` refuses at the handshake whoever comes without a certificate; `want` lets them through."
+```
+
+```panel
+kind = "list"
+title = "Where to terminate TLS"
+items = [
+  "At the load balancer, which passes plain HTTP to the pod: simple, but no encryption up to the service.",
+  "TLS again from the load balancer to the pod.",
+  "A mesh with mTLS between sidecars: encrypts and gives identity for \"who calls whom\" rules.",
+]
+```
+
+# Certificates expire: take the human out of renewal
+
+- Public validity falls to 47 days in 2029 (SC-081): automatic issuance and renewal through ACME, at ~2/3 of the term.
+- The alert opens a TLS connection and looks at the certificate served: it catches the file that was renewed and not reloaded.
+- In Spring Boot 3.2+, a PEM bundle with reload-on-update and file: swaps the certificate without a restart.
+- A short certificate is the answer to revocation: the stolen key is good only until it expires.
+
+## ideia.md
+
+```md
+# The term gets shorter: automate
+- The maximum public validity falls: 200 days since March 15, 2026, 100 in 2027 and 47 in 2029 (CA/Browser Forum's SC-081 vote).
+- Issue and renew through **ACME** (Automatic Certificate Management Environment): cert-manager on Kubernetes or an ACME client on the load balancer, at ~2/3 of the validity.
+- The alert opens a real TLS connection and looks at the certificate **served**, not a spreadsheet.
+- Revocation, in practice, is the short term: the stolen key is good only until the certificate expires.
+```
+
+```notes
+4 = "That way it catches the renewed certificate on disk that the server never reloaded."
+5 = "OCSP (Online Certificate Status Protocol): the client asks the CA on the spot. Almost nobody does, and Let's Encrypt turned it off in 2025."
+```
+
+```panel
+kind = "bars"
+title = "Maximum public validity"
+caption = "At 47 days, you renew almost every month: a manual process doesn't survive."
+unit = "days"
+items = [
+  { label = "before", value = 398.0, color = "num" },
+  { label = "2026", value = 200.0, color = "tipo" },
+  { label = "2027", value = 100.0, color = "fn" },
+  { label = "2029", value = 47.0, color = "erro" },
+]
+```
+
+## incidente-domingo.log
+
+{{quiz:c4-incident-1}}
+
+## application.yml
+
+```yaml
+spring:
+  ssl:
+    bundle:
+      pem:
+        api:
+          reload-on-update: true
+          keystore:
+            certificate: file:/etc/tls/tls.crt
+            private-key: file:/etc/tls/tls.key
+server:
+  ssl:
+    bundle: api
+```
+
+```notes
+6 = "cert-manager swaps the Secret, but someone has to reload: that's this line. Boot 3.2+, on Tomcat and Netty."
+8 = "Only `file:` is watched; classpath and base64 aren't. Here, the Secret mounted by cert-manager."
+```
+
+# Going deeper: what the interviewer digs into
+
+- Resumption derives the keys from a PSK in the session ticket: in psk_dhe_ke there's a fresh ECDHE and forward secrecy, in psk_ke there isn't.
+- The STEK encrypts the tickets: if it leaks, it opens psk_ke sessions and all 0-RTT. Rotate often, in memory only.
+- 0-RTT accepts replay: single-use tickets or a ClientHello cache, and 425 Too Early for anything not idempotent.
+- Pinning the leaf becomes an outage at every renewal; prefer a dedicated truststore with the partner's CA.
+- Swapping a CA takes 3 phases: both roots everywhere, then the leaves, then retire the old one.
+
+## incidente-rotacao.log
+
+{{quiz:c5-incident-1}}
+
+## retomada.md
+
+```md
+# Resumption, STEK and 0-RTT
+- On resumption, the client sends back the **session ticket**, and the keys come from a **PSK** (Pre-Shared Key), without redoing the certificate.
+- The mode is negotiated: **psk_dhe_ke** runs a fresh ECDHE and keeps forward secrecy; **psk_ke** doesn't.
+- The stateless ticket is encrypted by the **STEK** (Session Ticket Encryption Key): if it leaks, it opens psk_ke sessions and all 0-RTT. Rotate often, in memory only.
+- 0-RTT accepts **replay**. The server defends with single-use tickets or a ClientHello cache over a short window.
+- With TLS at the edge, it forwards `Early-Data: 1`, and the origin answers **425 Too Early** to anything not idempotent.
+```
+
+```notes
+5 = "The basic replay is already in the Harbor's extra; here it's how the server defends."
+```
+
+```panel
+kind = "table"
+title = "The PSK modes"
+header = ["Mode", "Where the keys come from", "Forward secrecy"]
+rows = [
+  ["`psk_ke`", "the PSK only", "no: whoever gets the PSK decrypts"],
+  ["`psk_dhe_ke`", "the PSK + a fresh ECDHE", "yes"],
+]
+```
+
+```panel
+kind = "list"
+title = "Hardened Java client"
+items = [
+  "TLS 1.0 and 1.1 have been in `jdk.tls.disabledAlgorithms` since JDK 16 and the 2021 updates: check that nobody removed them.",
+  "Explicit: `jdk.tls.client.protocols=TLSv1.3,TLSv1.2` on the client and `server.ssl.enabled-protocols` in Spring Boot.",
+  "Prove it: `openssl s_client -tls1_1` must fail.",
+]
+```
