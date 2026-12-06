@@ -23,7 +23,7 @@ desc = "An expired deadline is an ambiguous failure: ask the participant for its
 # There is no rollback over the network
 
 - @Transactional covers one connection to one database. HTTP, Kafka and email stay outside and don't come back on rollback.
-- A double write goes wrong both ways: publishing before the commit spreads a false event; after it, the event is lost if the process dies in between.
+- A dual write goes wrong both ways: publishing before the commit spreads a false event; after it, the event is lost if the process dies in between.
 - Outbox: the event goes to a table in the same commit as the data, and a relay publishes at least once. That is why the consumer is idempotent.
 - AFTER_COMMIT avoids the false event, but still loses the send if the process dies. The outbox solves both.
 
@@ -34,7 +34,7 @@ desc = "An expired deadline is an ambiguous failure: ask the participant for its
 The registry office refused after the bank released the loan: the bank makes a new entry, it doesn't erase the old one.
 `@Transactional` opens an **ACID** (Atomicity, Consistency, Isolation, Durability) transaction on one connection, bound to the thread, with a single database.
 An **HTTP** (Hypertext Transfer Protocol) call, a Kafka message and an email stay outside: rollback doesn't undo them.
-A **double write** (save and publish) goes wrong both ways: before the commit, it spreads a false event; after, it loses the event if the process dies in between.
+A **dual write** (save and publish) goes wrong both ways: before the commit, it spreads a false event; after, it loses the event if the process dies in between.
 **Outbox**: the event goes to a table in the same commit as the data, and a relay publishes later, at least once.
 ```
 
