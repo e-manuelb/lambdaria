@@ -238,6 +238,223 @@ mod tests {
         }
     }
 
+    /// Players by name and tile (with fractions while walking).
+    // Book ch. 20 (type aliases): a short name for a long type.
+    type Cast = Vec<(String, (f64, f64))>;
+
+    /// The tags of a `cast` (name, tile with fractions) as the scene places
+    /// them, moved so the heads are centred across a screen `view_w` wide and
+    /// the front feet are 700 pixels down; heads that would leave the screen
+    /// are left out, as the scene culls them.
+    fn centred<'a>(
+        cast: &'a [(String, (f64, f64))],
+        zoom: i32,
+        dpr: f64,
+        view_w: i32,
+    ) -> Vec<NameTag<'a>> {
+        let mut tags: Vec<NameTag<'a>> = cast
+            .iter()
+            .enumerate()
+            .map(|(i, (name, at))| {
+                let a = placed(*at, None, &look((i % 4) as u8), zoom, dpr);
+                tag(name, a, (at.0.round() as i32, at.1.round() as i32), 0)
+            })
+            .collect();
+        let mean = tags.iter().map(|t| t.x).sum::<i32>() / tags.len() as i32;
+        let front = tags.iter().map(|t| t.ground).max().unwrap_or(0);
+        for t in &mut tags {
+            t.x += view_w / 2 - mean;
+            t.head_top += 700 - front;
+            t.ground += 700 - front;
+        }
+        let half = head_size(zoom, dpr).0 / 2;
+        tags.retain(|t| t.x - half >= 4 && t.x + half <= view_w - 4);
+        tags
+    }
+
+    /// Every rule of the name layout at once, as a list of what broke
+    /// (empty when nothing did): no pill over a pill or a head, no leader
+    /// over a head or another pill, every pill on the screen, every name
+    /// shown once, and every pill with its owner (`check_owned`).
+    fn broken(tags: &[NameTag<'_>], pills: &[Pill], head: (i32, i32), view_w: i32) -> Vec<String> {
+        let heads: Vec<Rect> = tags
+            .iter()
+            .map(|t| Rect {
+                x: t.x - head.0 / 2,
+                y: t.head_top,
+                w: head.0,
+                h: head.1,
+            })
+            .collect();
+        let mut out = Vec::new();
+        let mut owners: Vec<usize> = pills.iter().map(|p| p.owner).collect();
+        owners.sort_unstable();
+        owners.dedup();
+        let shown: usize = pills.iter().map(|p| 1 + p.merged).sum();
+        if owners.len() != pills.len() || shown != tags.len() {
+            out.push("a name is not shown exactly once".to_string());
+        }
+        for (k, a) in pills.iter().enumerate() {
+            let t = &tags[a.owner];
+            if pills[k + 1..].iter().any(|b| a.rect.intersects(&b.rect)) {
+                out.push(format!("{} overlaps a pill", t.text));
+            }
+            if heads.iter().any(|h| a.rect.intersects(h)) {
+                out.push(format!("{} covers a head", t.text));
+            }
+            let crosses = a.leader.iter().any(|s| {
+                heads.iter().any(|h| s.intersects(h))
+                    || pills
+                        .iter()
+                        .any(|b| b.owner != a.owner && s.intersects(&b.rect))
+            });
+            if crosses {
+                out.push(format!("{}'s leader crosses something", t.text));
+            }
+            if a.rect.x < 4 || a.rect.x + a.rect.w > view_w - 4 {
+                out.push(format!("{} off screen", t.text));
+            }
+            let own_column = a.rect.x < t.x + head.0 / 2 && t.x - head.0 / 2 < a.rect.x + a.rect.w;
+            let natural = t.head_top - 6 - a.rect.h;
+            if (!own_column || natural - a.rect.y > 8) && a.leader.is_empty() {
+                out.push(format!("{} displaced without a leader: {a:?}", t.text));
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn all_unroutable_labels_still_have_leaders() {
+        // The QA's case on PR #103, on a 360-pixel phone at zoom 2: six
+        // players on one tile and a seventh a fifth of a tile behind them.
+        // Its head covers the top of theirs, so no leader can reach them
+        // and every pill was left away from its head with none.
+        let cast: Cast = [
+            ("Longname Number 38", (16.0, 15.0)),
+            ("Player39", (16.0, 15.0)),
+            ("P40", (16.0, 15.0)),
+            ("Player41", (16.0, 15.0)),
+            ("P42", (16.0, 15.0)),
+            ("Player43", (16.0, 15.0)),
+            ("P45", (16.0, 14.8)),
+        ]
+        .iter()
+        .map(|&(name, at)| (name.to_string(), at))
+        .collect();
+        let (zoom, dpr, view_w) = (2, 1.0, 360);
+        let tags = centred(&cast, zoom, dpr, view_w);
+        assert_eq!(tags.len(), cast.len());
+        let head = head_size(zoom, dpr);
+        let pills = names::layout_with(&tags, view_w, head, width(&tags));
+        check_owned(&tags, &pills, head);
+        assert_eq!(broken(&tags, &pills, head, view_w), Vec::<String>::new());
+    }
+
+    /// A small random number generator (a linear congruential one), so the
+    /// crowds are random but the same on every run, with no dependency.
+    // Book ch. 5 (tuple structs): one field, no name needed.
+    struct Lcg(u64);
+
+    impl Lcg {
+        /// A number in `0..n`.
+        fn below(&mut self, n: u64) -> u64 {
+            self.0 = self
+                .0
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            (self.0 >> 33) % n
+        }
+    }
+
+    /// `n` players on 1, 2, 4, 9 or 40 tiles near (14, 14), a third of them
+    /// a little off their tile's centre, with short, middle and long names.
+    fn random_cast(rng: &mut Lcg, n: usize) -> Cast {
+        let tiles = [1, 2, 4, 9, 40][rng.below(5) as usize];
+        let spread = tiles.max(2) * 2;
+        let spots: Vec<(f64, f64)> = (0..tiles)
+            .map(|_| {
+                (
+                    14.0 + rng.below(spread) as f64,
+                    14.0 + rng.below(spread) as f64,
+                )
+            })
+            .collect();
+        (0..n)
+            .map(|i| {
+                let (x, y) = spots[rng.below(tiles) as usize];
+                let (jx, jy) = if rng.below(3) == 0 {
+                    (
+                        rng.below(5) as f64 / 10.0 - 0.2,
+                        rng.below(5) as f64 / 10.0 - 0.2,
+                    )
+                } else {
+                    (0.0, 0.0)
+                };
+                let name = match rng.below(3) {
+                    0 => format!("P{i}"),
+                    1 => format!("Player{i}"),
+                    _ => format!("Longname Number {i}"),
+                };
+                (name, (x + jx, y + jy))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn random_crowds_keep_every_label_with_its_owner() {
+        // Desktop, both phones, and the smaller zooms on a phone.
+        let screens = [
+            (2, 1.0, 1000),
+            (3, 3.0, 390),
+            (3, 3.0, 360),
+            (1, 1.0, 360),
+            (2, 1.0, 360),
+        ];
+        let mut casts: Vec<(Cast, usize)> = Vec::new();
+        let mut rng = Lcg(12_345);
+        for _ in 0..1500 {
+            let n = 2 + rng.below(59) as usize;
+            let screen = rng.below(5) as usize;
+            casts.push((random_cast(&mut rng, n), screen));
+        }
+        // Dense crowds where every pill is lifted over a head and no leader
+        // can reach any of them: one tile, or two side by side.
+        for n in [2, 5, 9, 12, 20, 40, 60] {
+            for two in [false, true] {
+                let cast: Cast = (0..n)
+                    .map(|i| {
+                        let x = if two && i % 2 == 1 { 21.0 } else { 20.0 };
+                        (format!("Player{i}"), (x, 20.0))
+                    })
+                    .collect();
+                for screen in [2, 3, 4] {
+                    casts.push((cast.clone(), screen));
+                }
+            }
+        }
+        let mut failures = Vec::new();
+        for (cast, screen) in &casts {
+            let (zoom, dpr, view_w) = screens[*screen];
+            let tags = centred(cast, zoom, dpr, view_w);
+            if tags.is_empty() {
+                continue;
+            }
+            let head = head_size(zoom, dpr);
+            let pills = names::layout_with(&tags, view_w, head, width(&tags));
+            let broke = broken(&tags, &pills, head, view_w);
+            if !broke.is_empty() {
+                failures.push(format!("{view_w} px, zoom {zoom}: {cast:?}\n  {broke:?}"));
+            }
+        }
+        assert!(
+            failures.is_empty(),
+            "{} of {} crowds broke a rule, the first: {}",
+            failures.len(),
+            casts.len(),
+            failures[0]
+        );
+    }
+
     #[test]
     fn bubble_anchor_above_new_sprite() {
         for (zoom, dpr) in [(2, 1.0), (3, 3.0), (1, 1.0)] {

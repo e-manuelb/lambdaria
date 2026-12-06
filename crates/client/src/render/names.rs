@@ -17,7 +17,8 @@
 //!   other pill;
 //! - a pill whose leader finds no route moves to the nearest free spot that
 //!   has one, or else merges into a neighbour's pill (one on the same tile
-//!   first): no pill is ever away from its head without a leader;
+//!   first, or the least lifted when every pill is stranded): no pill is
+//!   ever away from its head without a leader;
 //! - pills stay `EDGE` pixels inside the screen.
 //!
 //! Pure, no browser APIs: the caller measures the text, so the tests run on
@@ -196,7 +197,9 @@ pub fn layout_with(
                 merged_any = true;
             }
         }
-        if merged_any {
+        // No host means every pill is stranded (PR #103 QA): the names
+        // still merge, so none is left away from its head without a leader.
+        if merged_any || (!stranded.is_empty() && merge_unroutable(tags, &pills, &mut into)) {
             continue;
         }
         // Book ch. 13 (iterators): `zip` walks the pills and their leaders
@@ -384,6 +387,63 @@ fn host_for(tags: &[NameTag<'_>], pills: &[Pill], k: usize, stuck: &[usize]) -> 
             (tags[q.owner].tile != t.tile, dx * dx + dy * dy)
         })
         .map(|(_, q)| q.owner)
+}
+
+/// Merges names when every one of `pills` is stranded, so `host_for` has
+/// nowhere to send them. The least lifted pill is the nearest to needing no
+/// leader, so names go there:
+/// 1. each pill joins the least lifted pill on its own tile;
+/// 2. with one pill per tile, the most lifted joins the least lifted pill;
+/// 3. with one pill left, it goes to the player whose head is highest on
+///    the screen: no head is above it, so its pill sits at its natural spot
+///    and needs no leader.
+///
+/// Every step but the last takes a pill away, and the last happens once,
+/// so `layout_with` ends. `false` when there is nothing left to do.
+fn merge_unroutable(tags: &[NameTag<'_>], pills: &[Pill], into: &mut [Option<usize>]) -> bool {
+    let mut merged = false;
+    for (k, p) in pills.iter().enumerate() {
+        let tile = tags[p.owner].tile;
+        if let Some(host) = least_lifted(pills, |q| tags[q.owner].tile == tile)
+            && host != k
+        {
+            into[p.owner] = Some(pills[host].owner);
+            merged = true;
+        }
+    }
+    if merged {
+        return true;
+    }
+    if pills.len() > 1 {
+        let worst = (0..pills.len()).max_by_key(|&k| (pills[k].lift, k));
+        if let Some(k) = worst
+            && let Some(host) = least_lifted(pills, |q| q.owner != pills[k].owner)
+        {
+            into[pills[k].owner] = Some(pills[host].owner);
+            return true;
+        }
+    }
+    let top = (0..tags.len()).min_by_key(|&i| (tags[i].head_top, i));
+    match (top, pills.first()) {
+        (Some(top), Some(p)) if p.owner != top => {
+            for (i, slot) in into.iter_mut().enumerate() {
+                *slot = (i != top).then_some(top);
+            }
+            true
+        }
+        _ => false,
+    }
+}
+
+/// The index of the least lifted of the `pills` that `keep` accepts, ties
+/// to the first, so two pills never pick each other.
+fn least_lifted(pills: &[Pill], keep: impl Fn(&Pill) -> bool) -> Option<usize> {
+    pills
+        .iter()
+        .enumerate()
+        .filter(|&(_, q)| keep(q))
+        .min_by_key(|&(j, q)| (q.lift, j))
+        .map(|(j, _)| j)
 }
 
 /// Follows the merges from tag `i` to the tag whose pill shows its name.
