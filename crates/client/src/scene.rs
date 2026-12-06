@@ -56,7 +56,7 @@ use crate::input::{
     Taps,
 };
 use crate::net::Link;
-use crate::render::bubble_layout::{self, Ask, HUD_MARGIN, MAX_W, MAX_W_PHONE, Speaker};
+use crate::render::bubble_layout::{self, Ask, HUD_MARGIN, MAX_W, MAX_W_PHONE, NARROW_W, Speaker};
 use crate::render::bubbles::{self, BUBBLE_FONT, Bubbles, Content};
 use crate::render::cache::{
     FramePaint, Freshness, LifeSprites, Placed, SceneArt, SpriteCache, context, offscreen,
@@ -1732,9 +1732,9 @@ impl Scene {
             .collect();
         let pill_rects: Vec<Rect> = pills.iter().map(|p| p.rect).collect();
         // One ask per speaker on screen, and what drawing it needs: the
-        // key of its picture and how opaque it is.
+        // keys of its pictures (full and narrow wrap) and how opaque it is.
         let mut asks: Vec<Ask> = Vec::new();
-        let mut looks: Vec<(bubbles::Key, f64)> = Vec::new();
+        let mut looks: Vec<(bubbles::Key, bubbles::Key, f64)> = Vec::new();
         for (i, (tag, p)) in tags.iter().enumerate() {
             // Typing dots, or the last line. Dots only exist after the
             // player's last line (their next `Said` clears them), so they
@@ -1764,6 +1764,12 @@ impl Scene {
             };
             let colors = bubble_layout::colors(speaker);
             let (w, h) = bubbles.size(ctx, key, text, colors);
+            // On a phone, the same line wrapped narrower, for a crowd with
+            // no room at full width (M2 Task 18b). Dots have one size.
+            let narrow_key = (content, NARROW_W);
+            let narrow = (max_w == MAX_W_PHONE && !matches!(content, Content::Typing(_)))
+                .then(|| bubbles.size(ctx, narrow_key, text, colors))
+                .filter(|&size| size != (w, h));
             // The bubble points at the player's own pill; a name merged
             // into another pill points at the head instead.
             let pill = pills.iter().position(|q| q.owner == i);
@@ -1778,13 +1784,14 @@ impl Scene {
                 base,
                 ground: tag.ground,
                 w,
+                narrow,
                 h,
-                shown: bubbles.shown(key),
+                shown: bubbles.shown(key) || bubbles.shown(narrow_key),
                 own: p.you,
                 typing: matches!(content, Content::Typing(_)),
                 seq,
             });
-            looks.push((key, p.alpha * fade));
+            looks.push((key, narrow_key, p.alpha * fade));
         }
         let scene = bubble_layout::Scene {
             pills: &pill_rects,
@@ -1799,7 +1806,8 @@ impl Scene {
         self.report_bubbles(bubble_layout::check(&asks, &placed, &scene));
         // Back to front: the front ones were placed first.
         for b in placed.iter().rev() {
-            let (key, alpha) = looks[b.ask];
+            let (full, narrow, alpha) = looks[b.ask];
+            let key = if b.narrow { narrow } else { full };
             let typing = matches!(key.0, Content::Typing(_));
             bubbles.draw(
                 ctx,

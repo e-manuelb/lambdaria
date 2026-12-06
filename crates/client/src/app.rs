@@ -387,7 +387,8 @@ pub fn App() -> impl IntoView {
     #[cfg(debug_assertions)]
     let social_done = StoredValue::new(false);
     #[cfg(debug_assertions)]
-    let social_demo = move |at: lambdaria_shared::protocol::TilePos| {
+    let social_demo = move |at: lambdaria_shared::protocol::TilePos,
+                            you: lambdaria_shared::protocol::PlayerId| {
         use crate::debug::Social;
         use crate::safety::Ask;
         use crate::ui::report::{Quoted, ReportTarget};
@@ -413,7 +414,7 @@ pub fn App() -> impl IntoView {
             for p in &players {
                 on_room(ServerMsg::Joined { player: p.clone() });
             }
-            for msg in Social::said(&players, lang.get_untracked(), unix_now()) {
+            for msg in Social::said(&players, you, lang.get_untracked(), unix_now()) {
                 on_room(msg);
             }
             let find = move |name: &Option<String>| {
@@ -576,13 +577,13 @@ pub fn App() -> impl IntoView {
                 } => players
                     .iter()
                     .find(|p| p.id == *you)
-                    .map(|p| (p.pos, room.key)),
+                    .map(|p| (p.pos, room.key, *you)),
                 _ => None,
             };
             on_room(msg);
             #[cfg(debug_assertions)]
-            if let Some((at, RoomKind::Plaza)) = welcome {
-                social_demo(at);
+            if let Some((at, RoomKind::Plaza, you)) = welcome {
+                social_demo(at, you);
             }
         });
         link_slot.set_value(Some(link.clone()));

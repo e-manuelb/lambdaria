@@ -30,7 +30,8 @@
 //!   it would a forged request, and the notice shows.
 //!
 //! - `?social` (M2 Task 17): five guests (Gabi, Duda, Caio, Enzo, Bia)
-//!   join around you and four of them say a line, so the player card,
+//!   join around you as the reference crowd stands, four of them and
+//!   you say a line, so the player card,
 //!   the menu of a chat line, the report dialog and the notices can be
 //!   photographed. With it: `card=<name>` opens that player's card,
 //!   `menu=<name>` the menu of their line, `report=message` (Duda's line)
@@ -756,11 +757,17 @@ impl Social {
     /// The guests, placed on free tiles around `you` on `map`.
     pub fn players(&self, you: TilePos, map: &Map) -> Vec<PlayerView> {
         let guests: [(&str, (i32, i32), Look); 5] = [
-            ("Gabi", (3, -1), look(1, 0, 6, 2, (false, false, false))),
-            ("Duda", (2, 2), look(2, 3, 1, 5, (false, true, false))),
-            ("Caio", (-2, 1), look(0, 1, 4, 6, (true, false, false))),
-            ("Enzo", (1, -3), look(0, 2, 2, 1, (false, false, true))),
-            ("Bia", (-3, -2), look(1, 4, 3, 3, (false, false, false))),
+            // The reference crowd around Lia (`chat-ui.html`, `populate`),
+            // standing instead of seated. Gabi, Duda and Bia stand as there;
+            // Caio and Enzo stand in front, because Caio's spot there is
+            // under the round account button on a phone (M2 Task 18b), and
+            // this way the reference's four bubbles (Lia, Caio, Enzo, Gabi)
+            // fit between the HUD and the chat sheet at 360 and 390 px.
+            ("Gabi", (3, -2), look(1, 0, 6, 2, (false, false, false))),
+            ("Duda", (2, -5), look(2, 3, 1, 5, (false, true, false))),
+            ("Caio", (1, 3), look(0, 1, 4, 6, (true, false, false))),
+            ("Enzo", (3, 2), look(0, 2, 2, 1, (false, false, true))),
+            ("Bia", (-4, -6), look(1, 4, 3, 3, (false, false, false))),
         ];
         let mut taken = vec![you];
         let mut out = Vec::new();
@@ -816,10 +823,20 @@ impl Social {
         }
     }
 
-    /// The `Said` messages of [`Social::lines`] for `players`, at `now`
-    /// (unix seconds).
-    pub fn said(players: &[PlayerView], lang: Lang, now: u64) -> Vec<ServerMsg> {
-        Social::lines(lang)
+    /// Your own line, as Lia's in the reference (`chat-ui.html`), and how
+    /// many seconds ago: between Enzo's and Gabi's.
+    pub fn your_line(lang: Lang) -> (&'static str, u64) {
+        match lang {
+            Lang::Pt => ("tô indo agora, bora junto?", 250),
+            Lang::En => ("heading there now, want to come?", 250),
+        }
+    }
+
+    /// The `Said` messages of [`Social::lines`] for `players`, and your
+    /// own line ([`Social::your_line`]) as `you`, at `now` (unix seconds).
+    pub fn said(players: &[PlayerView], you: PlayerId, lang: Lang, now: u64) -> Vec<ServerMsg> {
+        let (yours, ago) = Social::your_line(lang);
+        let mut out: Vec<ServerMsg> = Social::lines(lang)
             .iter()
             .enumerate()
             .filter_map(|(n, (name, text, ago))| {
@@ -831,6 +848,17 @@ impl Social {
                     at: now.saturating_sub(*ago),
                 })
             })
-            .collect()
+            .collect();
+        // After Enzo's, so the chat list keeps the reference's order.
+        out.insert(
+            1.min(out.len()),
+            ServerMsg::Said {
+                id: you,
+                msg: MessageId(-10),
+                text: yours.to_string(),
+                at: now.saturating_sub(ago),
+            },
+        );
+        out
     }
 }
