@@ -40,7 +40,7 @@ desc = "Overdue reviews come before a new problem; a week that didn't close dela
 
 ```notes
 1 = "The times are a practice heuristic. Check the format of your role with the recruiter."
-5 = "On-call rule: stuck at the deadline, escalate. Don't add up 2 h of silence."
+5 = "On-call rule: stuck at the deadline, escalate. Don't go silent for 2 h."
 ```
 
 ```panel

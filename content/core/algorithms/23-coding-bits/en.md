@@ -187,7 +187,7 @@ pow2: 64=true 96=false MIN=false
 - byte has a sign: 0xF0 becomes -16. I read 0 to 255 with b & 0xFF, or use HexFormat.
 - Flags: int only at the border (database, token, protocol); in the domain, EnumSet.
 - A hash remainder can be negative: I strip the sign with & 0x7FFFFFFF or Math.floorMod.
-- HashMap's capacity is a power of 2 so the bucket is found with hash & (n - 1).
+- HashMap's capacity is a power of 2 so the slot is found with hash & (n - 1).
 
 ## Boundary.java
 
@@ -246,7 +246,7 @@ rows = [
 
 ```panel
 kind = "text"
-title = "HashMap bucket"
+title = "HashMap slot"
 lines = [
   "With n a power of 2, n − 1 is all ones at the bottom (16 − 1 = 1111). `h & (n − 1)` keeps the low bits of h: it gives 0 to 15, with no division, and the sign bit stays out.",
 ]
