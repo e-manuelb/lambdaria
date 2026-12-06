@@ -1,0 +1,566 @@
++++
+title = "Consistency and consensus"
+npc = "Scrutineer Zuleica"
+hello = [
+  "On this island, nothing counts until the votes are counted.",
+  "Three lighthouses agreed? Then it is decided.",
+]
+after = "Whoever loses the majority stops writing. On purpose."
+
+[techniques.odd-cluster]
+name = "Odd cluster"
+desc = "3 or 5 nodes, never 4: the fourth node can't survive one more failure and still slows replication."
+
+[techniques.fencing-token]
+name = "Fencing token"
+desc = "Each lock ownership gets an increasing number, and the storage refuses a write with a token lower than the highest it has seen."
+
+[techniques.vector-clock]
+name = "Vector clock"
+desc = "One counter per replica shows when two writes were concurrent, instead of silently losing one."
++++
+
+# What did the database promise
+
+- A consistency model is the promise about what I read after writing: from linearizable to eventual.
+- A unique username, a lock and a balance that authorizes a payment need linearizable. Catalog, likes and feed tolerate stale reads.
+- Read-your-writes: I see what I wrote. Monotonic reads: I don't go back in time. The fix is to route the session.
+- The C in ACID is a database rule; the C in CAP is linearizability. Strict serializable is serializable respecting the clock.
+
+## ideia.md
+
+```md
+# What did the database promise
+Scoreboard: in the stadium, the goal at once; on TV, seconds later; in a friend's app, before the card that came first.
+- **Linearizable**: looks like a single copy. The write finished, everyone reads the new value.
+- **Causal**: cause before effect. Nobody sees the answer before the question.
+- **Session**: one user only. **Read-your-writes**: I see what I wrote. **Monotonic reads**: I don't go back in time.
+- **Eventual**: if the writes stop, the replicas end up equal.
+Climbing the ladder costs: the write waits for other machines.
+The C in **ACID** (Atomicity, Consistency, Isolation, Durability) is the database's rule, like a constraint.
+The C in **CAP** (Consistency, Availability, Partition tolerance) is linearizability.
+```
+
+```notes
+8 = "**Serializable**, at most the I in ACID: transactions are equivalent to running one at a time, in some order, not the clock's. Plus linearizable: strict serializable."
+```
+
+```panel
+kind = "table"
+title = "From the strongest promise to the weakest"
+header = ["Model", "Promises", "Where it shows up", "Cost"]
+rows = [
+  ["Linearizable", "reads the last completed write", "etcd, lock, unique name", "majority on every operation"],
+  ["Causal", "effect never before cause", "vector clock, comment feed", "tracking dependencies"],
+  ["Read-your-writes", "the user sees what they wrote", "session pinned to a replica", "route by session"],
+  ["Eventual", "with no new write, it converges", "asynchronous replicas, cache", "app handles stale data"],
+]
+```
+
+## ReplicaSession.java
+
+```java
+import java.util.List;
+
+public class ReplicaSession {
+    record Replica(String name, int version) {}
+
+    // the primary already has v2 of the address
+    static List<Replica> replicas = List.of(
+        new Replica("A", 2),  // up to date
+        new Replica("B", 1)); // behind
+    static int turn = 0;
+
+    // load balancer: each read goes to one replica
+    static Replica roundRobin() {
+        return replicas.get(turn++ % replicas.size());
+    }
+
+    // pinned session: same user, same replica
+    static Replica ofSession(String userId) {
+        int i = Math.floorMod(userId.hashCode(),
+            replicas.size());
+        return replicas.get(i);
+    }
+
+    static int seen = 0;
+    static void read(String how, Replica r) {
+        String warning = r.version() < seen
+            ? "  <- went back in time" : "";
+        seen = r.version();
+        System.out.println(how + ": " + r.name()
+            + " v" + r.version() + warning);
+    }
+
+    public static void main(String[] args) {
+        read("round-robin", roundRobin());
+        read("round-robin", roundRobin());
+        seen = 0;
+        for (int i = 0; i < 2; i++)
+            read("session u-42", ofSession("u-42"));
+    }
+}
+```
+
+```output
+round-robin: A v2
+round-robin: B v1  <- went back in time
+session u-42: A v2
+session u-42: A v2
+```
+
+```notes
+14 = "The balancer ignores the user: the 2nd refresh lands on the lagging replica."
+19 = "Pinned to B, it would read v1 twice: stale, but not going back."
+24 = "Another way: remember the last version seen and read only from an up-to-date replica. The Library did this with the **WAL** (Write-Ahead Log)."
+```
+
+## incidente-refresh.log
+
+{{quiz:c1-incident-1}}
+
+# Quorum and concurrent writes
+
+- With N replicas, the write waits for W acknowledgements and the read queries R. If R + W > N, the groups intersect and the reader gets the highest version.
+- Quorum is not a transaction and not linearizable: a refused write may already be stored in part, and concurrent writes still collide.
+- A wall clock does not order events across machines. LWW silently discards a write; the vector clock shows the concurrency, and then it is a conflict to resolve.
+
+## ideia.md
+
+```md
+# Quorum: the groups intersect
+Assembly of 9: with 5 votes, two ballots have someone in common.
+- N replicas. The write waits for **W** acknowledgements; the read queries **R**.
+- **R + W > N**: every read group intersects the write group, and the reader gets the highest version.
+- High W: the write tolerates fewer failures. High R: the read gets fragile.
+```
+
+```notes
+4 = "This is the model of Dynamo and Cassandra with QUORUM on write and read."
+```
+
+## QuorumReplicas.java
+
+```java
+import java.util.ArrayList;
+import java.util.List;
+
+public class QuorumReplicas {
+    record V(int version, String value) {}
+    static class Replica {
+        boolean up = true;
+        V data = new V(1, "shipping=R$ 20");
+    }
+    static List<Replica> rs = new ArrayList<>();
+
+    // writes in order until W replicas acknowledge
+    static boolean write(int w) {
+        int acks = 0;
+        for (Replica r : rs) {
+            if (acks == w) break;
+            if (!r.up) continue;
+            r.data = new V(2, "shipping=R$ 25");
+            acks++;
+        }
+        return acks == w;
+    }
+
+    // worst case: starts with the lagging ones, at the end
+    static V read(int r) {
+        V highest = null;
+        int answered = 0;
+        for (int i = rs.size() - 1;
+                i >= 0 && answered < r; i--) {
+            Replica rep = rs.get(i);
+            if (!rep.up) continue;
+            V d = rep.data;
+            if (highest == null
+                    || d.version() > highest.version())
+                highest = d;
+            answered++;
+        }
+        return answered == r ? highest : null;
+    }
+
+    static void scenario(int w, int r, boolean r3Up) {
+        rs.clear();
+        for (int i = 0; i < 3; i++)
+            rs.add(new Replica());
+        rs.get(2).up = r3Up; // is r3 up?
+        boolean ok = write(w);
+        V got = read(r);
+        String sign = r + w > 3 ? " > " : " <= ";
+        System.out.println("W=" + w + " R=" + r
+            + " (R+W" + sign + "N): "
+            + (ok ? "" : "write REFUSED, ")
+            + got.value()
+            + (got.version() == 2 ? " new"
+                                  : " OLD"));
+    }
+
+    public static void main(String[] args) {
+        System.out.println("N=3, writes v2, reads:");
+        scenario(1, 1, true);
+        scenario(2, 1, true);
+        scenario(2, 2, true);
+        scenario(1, 3, true);
+        System.out.println("r3 down:");
+        scenario(2, 2, false);
+        scenario(3, 1, false);
+    }
+}
+```
+
+```output
+N=3, writes v2, reads:
+W=1 R=1 (R+W <= N): shipping=R$ 20 OLD
+W=2 R=1 (R+W <= N): shipping=R$ 20 OLD
+W=2 R=2 (R+W > N): shipping=R$ 25 new
+W=1 R=3 (R+W > N): shipping=R$ 25 new
+r3 down:
+W=2 R=2 (R+W > N): shipping=R$ 25 new
+W=3 R=1 (R+W > N): write REFUSED, shipping=R$ 25 new
+```
+
+```notes
+28 = "The read starts with the lagging replicas: it is the worst case. With R + W > N, it still reaches one that has v2."
+65 = "Write REFUSED, but r1 and r2 already stored v2, and the read finds it. Quorum is not a transaction."
+```
+
+## VectorClock.java
+
+```java
+import java.util.Arrays;
+
+public class VectorClock {
+    // one counter per replica
+    record VC(int[] v) {
+        VC tick(int i) {
+            int[] x = v.clone();
+            x[i]++;
+            return new VC(x);
+        }
+        VC merge(VC o, int i) {
+            int[] x = new int[v.length];
+            for (int k = 0; k < x.length; k++)
+                x[k] = Math.max(v[k], o.v[k]);
+            x[i]++;
+            return new VC(x);
+        }
+        // no position greater and one smaller
+        boolean isBefore(VC o) {
+            boolean smaller = false;
+            for (int k = 0; k < v.length; k++) {
+                if (v[k] > o.v[k]) return false;
+                if (v[k] < o.v[k]) smaller = true;
+            }
+            return smaller;
+        }
+        public String toString() {
+            return Arrays.toString(v);
+        }
+    }
+
+    static void show(String na, VC a,
+                     String nb, VC b) {
+        String r = "CONCURRENT: conflict";
+        if (a.isBefore(b)) r = na + " before " + nb;
+        if (b.isBefore(a)) r = nb + " before " + na;
+        System.out.println(na + " and " + nb
+            + ": " + r);
+    }
+
+    public static void main(String[] args) {
+        // replica 0 writes "1 T-shirt"
+        VC base = new VC(new int[2]).tick(0);
+        // replica 1 receives that write
+        VC r1 = base.merge(new VC(new int[2]), 1);
+        VC a = base.tick(0); // 0: adds a cap
+        VC b = r1.tick(1);   // 1: removes the T-shirt
+        System.out.println("a (cap)      = " + a);
+        System.out.println("b (T-shirt)  = " + b);
+        show("a", a, "b", b);
+        VC c = a.merge(b, 0); // merges both
+        System.out.println("c (merge)    = " + c);
+        show("a", a, "c", c);
+        show("b", b, "c", c);
+    }
+}
+```
+
+```output
+a (cap)      = [2, 0]
+b (T-shirt)  = [1, 2]
+a and b: CONCURRENT: conflict
+c (merge)    = [3, 2]
+a and c: a before c
+b and c: b before c
+```
+
+```notes
+4 = "The Lamport clock is a single counter: if a caused b, L(a) < L(b). The converse doesn't hold, so it can't find concurrency."
+50 = "Each one has a greater position: neither saw the other. By the wall clock, one of them would silently vanish."
+```
+
+```panel
+kind = "text"
+title = "Last write wins"
+lines = [
+  "**LWW** (Last Write Wins) keeps the highest timestamp. Cassandra does this per column.",
+  "It converges, but silently discards a write, and what decides which one is the skew between clocks.",
+]
+```
+
+# Majority, term and leader
+
+- Consensus: agreeing on the same sequence of commands with some machines down. Raft uses one leader per term.
+- Without a heartbeat, the follower becomes a candidate in the next term. Each node votes once per term, only for a log as up to date as its own.
+- Committed is the entry in a majority of the logs. Majorities intersect: one leader per term, and the new one has everything committed.
+- Saw a higher term, obeys. Without a majority, stops writing: 3 or 5 nodes, never 4, in different zones.
+
+## ideia.md
+
+```md
+# Only what the majority copied counts
+On call: the coordinator vanished? Whoever notices first asks for votes.
+- **Election**: the follower with no heartbeat becomes a candidate, adds 1 to the **term** and asks for votes.
+- **Replication**: the client talks only to the leader, which sends the command on.
+- **Commit**: an entry in a majority of the logs becomes committed and is never undone.
+- Saw a higher term? Obeys and goes back to being a follower.
+```
+
+```notes
+3 = "Drawn between 150 and 300 ms in the paper: two candidates at once become rare."
+5 = "Found in etcd, which stores Kubernetes state; in KRaft, Kafka's only mode since 4.0; in Consul."
+```
+
+```panel
+kind = "flow"
+title = "One round of Raft"
+steps = [
+  "follower",
+  "candidate",
+  "leader",
+  "AppendEntries",
+  "commit",
+]
+```
+
+## Voting.java
+
+```java
+public class Voting {
+    static int majority(int n) {
+        return n / 2 + 1;
+    }
+
+    // end of the log: term and index of the last
+    record Node(String id, int term,
+                int index) {}
+
+    // n1, the leader, went down. Entry 3 is in
+    // n0, n1 and n2: majority, so committed.
+    static Node[] alive = {
+        new Node("n0", 1, 3), new Node("n2", 1, 3),
+        new Node("n3", 1, 2), new Node("n4", 1, 2)};
+
+    // election rule: is the candidate's log at
+    // least as up to date as mine?
+    static boolean upToDate(Node cand, Node me) {
+        return cand.term() > me.term()
+            || (cand.term() == me.term()
+                && cand.index() >= me.index());
+    }
+
+    static void election(Node cand, int term) {
+        int votes = 1; // votes for itself
+        for (Node me : alive) {
+            if (me == cand) continue;
+            if (upToDate(cand, me)) votes++;
+            else System.out.println("  " + me.id()
+                + " denies: " + cand.id()
+                + "'s log is behind");
+        }
+        System.out.println("term " + term
+            + ": " + cand.id() + " has " + votes
+            + " of 5 -> " + (votes >= majority(5)
+                ? "LEADER" : "loses"));
+    }
+
+    public static void main(String[] args) {
+        for (int n = 3; n <= 5; n++)
+            System.out.println("N=" + n
+                + ": majority " + majority(n)
+                + ", tolerates " + (n - majority(n))
+                + " failure(s)");
+        election(alive[3], 2); // n4, without entry 3
+        election(alive[0], 3); // n0, up to date
+
+        // n1 comes back thinking it leads term 1
+        int mine = 1, fromMessage = 3;
+        if (fromMessage > mine)
+            System.out.println("n1 sees term "
+                + fromMessage + ": becomes follower");
+    }
+}
+```
+
+```output
+N=3: majority 2, tolerates 1 failure(s)
+N=4: majority 3, tolerates 1 failure(s)
+N=5: majority 3, tolerates 2 failure(s)
+  n0 denies: n4's log is behind
+  n2 denies: n4's log is behind
+term 2: n4 has 2 of 5 -> loses
+term 3: n0 has 4 of 5 -> LEADER
+n1 sees term 3: becomes follower
+```
+
+```notes
+28 = "In Raft, the vote is also one per term; omitted here. The full simulation is on the page."
+43 = "N=4 tolerates 1 failure, same as N=3: the fourth node only adds latency."
+50 = "No arguing: updates the term and becomes a follower."
+```
+
+## incidente-zona.log
+
+{{quiz:c3-incident-1}}
+
+# Expiring lock and fencing token
+
+- A lock with a TTL assumes the owner finishes before expiry. A GC pause, a frozen virtual machine or a slow network break that unnoticed.
+- A longer TTL or Redlock only changes how long a pause must be to fail.
+- The fence lives in the resource: each ownership gets an increasing token, which travels with the write, and the storage refuses a token lower than the highest it has seen.
+- In the database it is an UPDATE with WHERE seen_token <= :token. No row changed? I lost ownership and stop.
+
+## ideia.md
+
+```md
+# The lock is a promise in time
+- Whoever paused doesn't know it paused: on waking up, it follows the code as if nothing happened.
+- **Fencing token**: each ownership gets an increasing number, like Raft's term.
+- The token goes along with the write. The resource refuses a token lower than the highest it has seen.
+```
+
+```panel
+kind = "table"
+title = "Attempts that are not enough"
+header = ["Attempt", "Why it is not enough"]
+rows = [
+  ["longer TTL (Time To Live)", "it only asks for a longer pause"],
+  ["Redlock", "it protects the lock, not the write: the pause remains"],
+  ["checking the lock before writing", "the pause can fall between the check and the write"],
+]
+```
+
+## incidente-cobranca.log
+
+{{quiz:c4-incident-1}}
+
+## armadilha.java
+
+{{quiz:c4-trap-1}}
+
+## FencingToken.java
+
+```java
+public class FencingToken {
+    static class LockService {
+        long next = 33;
+        long grant(String who) {
+            long token = next++; // grows
+            System.out.println("lock for " + who
+                + ", token " + token);
+            return token;
+        }
+    }
+
+    // the fence lives in the resource, not in the lock
+    static class Storage {
+        long highestSeen = 0;
+        void write(String who, long token) {
+            if (token < highestSeen) {
+                System.out.println("REFUSED: "
+                    + who + " came with " + token
+                    + ", already saw " + highestSeen);
+                return;
+            }
+            highestSeen = token;
+            System.out.println(who
+                + " wrote the batch with " + token);
+        }
+    }
+
+    public static void main(String[] args) {
+        var lock = new LockService();
+        var storage = new Storage();
+        long a = lock.grant("A");
+        System.out.println("A pauses 41 s:"
+            + " the lock expires");
+        long b = lock.grant("B");
+        storage.write("B", b);
+        storage.write("A", a); // A wakes up and tries
+    }
+}
+```
+
+```output
+lock for A, token 33
+A pauses 41 s: the lock expires
+lock for B, token 34
+B wrote the batch with 34
+REFUSED: A came with 33, already saw 34
+```
+
+```notes
+5 = "In real life, etcd grants it, and the key's revision serves as the token."
+16 = "In the database: UPDATE ... SET seen_token = :token WHERE id = :id AND seen_token <= :token. Zero rows affected: I lost ownership."
+```
+
+# Going deeper: what the interviewer digs into
+
+- Pre-Vote and CheckQuorum stop a node on a flaky network from toppling a healthy leader by raising the term nonstop.
+- An isolated leader still thinks it is the leader. ReadIndex confirms leadership with the majority before reading; in etcd, --consistency=s asks for a local read, which may be stale.
+- Membership changes one at a time: the new node joins as a learner with no vote, is promoted, and only then does the old one leave.
+- FLP: without a timing assumption, nobody guarantees that consensus terminates. Raft always keeps safety and depends on a timeout only for liveness.
+- With several leaders, LWW silently loses a write. A CRDT converges without coordination, but doesn't guarantee a global invariant, like balance >= 0 or a unique name.
+
+## incidente-mandato.log
+
+{{quiz:c5-incident-1}}
+
+## ideia.md
+
+```md
+# Reads, members and the theoretical limit
+- An isolated leader still thinks it is the leader and may answer a stale read.
+- **ReadIndex**: before reading, the leader exchanges a heartbeat with the majority. The **lease** saves the round trip, but depends on clocks with bounded skew.
+- On taking over, the leader writes a **no-op**: without a committed entry of its own term, it doesn't know how far the commit goes.
+- etcd reads linearizable by default. `etcdctl get --consistency=s` reads local: fast and maybe stale.
+- Membership change, one at a time: the new node joins as a **learner**, with no vote, is promoted, and only then does the old one leave.
+- **FLP** (Fischer, Lynch and Paterson): without a timing assumption, nobody guarantees that consensus terminates.
+```
+
+```notes
+7 = "Raft never decides wrong (safety), with any delay. It can only be left without a leader for a while (liveness), which depends on a timeout."
+```
+
+```panel
+kind = "list"
+title = "Conflict with several leaders"
+items = [
+  "**LWW**: the highest timestamp stays. It silently loses a write.",
+  "Keep both versions (siblings) and let the application merge them on read.",
+  "**CRDT** (Conflict-free Replicated Data Type): counter, set, collaborative text. It merges in any order.",
+  "Each replica accepts the write on its own: nothing stops two replicas from, together, breaking a limit.",
+]
+```
+
+```panel
+kind = "text"
+title = "Consistent prefix"
+lines = [
+  "Whoever reads sees the writes in the order they happened. It breaks when related writes land in different partitions, each replicating at its own pace.",
+  "Defense: related writes in the same partition. Without that, causal metadata, such as version vectors.",
+]
+```

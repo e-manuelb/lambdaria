@@ -1,0 +1,480 @@
++++
+title = "Integration patterns"
+npc = "Fisher Benvinda"
+hello = [
+  "The net's in! Every fish goes into its own basket, with the boat's label.",
+  "Splitting is easy. Putting the whole order back together is the hard part.",
+]
+after = "A basket for what has no owner, a deadline for the order and a label on everything."
+
+[techniques.default-route]
+name = "Default route in the router"
+desc = "The content router always has a default channel for invalid messages: a type nobody planned for doesn't vanish or block the flow."
+
+[techniques.group-timeout]
+name = "Group timeout"
+desc = "The aggregator doesn't wait forever: once the deadline passes, it releases the partial result to an exception flow."
+
+[techniques.canonical-model]
+name = "Canonical model"
+desc = "Each system translates only to and from a common format: N translators instead of up to N × (N − 1)."
++++
+
+# Split and route without losing anyone
+
+- Integrating by message means publishing headers plus a body to a channel: it decouples in time (B can be down) and in address (A doesn't know who B is).
+- Point-to-point delivers each message to a single consumer; publish-subscribe delivers a copy to each subscriber.
+- The splitter breaks the order apart and stamps correlationId, sequenceNumber and sequenceSize.
+- The content router picks the channel and always has a default channel for invalid messages.
+
+## ideia.md
+
+```md
+# Split and route
+- Integrating by message: A publishes **headers + body** to a **channel**, and B reads from there. A doesn't call B.
+- The channel decouples in **time** (B can be down) and in **address** (A doesn't know who B is).
+- **Point-to-point**: each message goes to a single consumer, like a work queue. **Publish-subscribe**: each subscriber gets its own copy.
+- **Pipes and filters**: each step does one thing and passes it on through a channel. Anything that doesn't speak messages comes in through a **channel adapter**.
+- These are the **EIP** (Enterprise Integration Patterns). "Put a router here and an aggregator there" already explains the design.
+```
+
+```notes
+4 = "In Kafka, point-to-point is one consumer group reading the topic; publish-subscribe, one consumer group per subscriber. In RabbitMQ: a queue with competing consumers x a fanout exchange."
+```
+
+```panel
+kind = "flow"
+title = "Pipes and filters"
+caption = "Each box is a filter; each arrow is a channel. You can swap one filter without touching the others."
+steps = [
+  "Adapter",
+  "Translator",
+  "Enricher",
+  "Router",
+]
+```
+
+## Split.java
+
+```java
+import java.util.*;
+import java.util.function.Consumer;
+
+public class Split {
+    record Item(String type, String name) {}
+    record Message(Map<String, Object> h,
+                    Item body) {}
+
+    // splitter: one message per item
+    static List<Message> splitter(String id,
+            List<Item> items) {
+        var out = new ArrayList<Message>();
+        for (int i = 0; i < items.size(); i++)
+            out.add(new Message(Map.of(
+                "correlationId", id,
+                "sequenceNumber", i + 1,
+                "sequenceSize", items.size()),
+                items.get(i)));
+        return out;
+    }
+
+    static List<Message> invalid =
+        new ArrayList<>();
+    static Map<String, Consumer<Message>> routes =
+        Map.of("physical", channel("warehouse"),
+               "digital", channel("licenses"),
+               "service", channel("schedule"));
+
+    // content router: reads the item type
+    static void router(Message m) {
+        routes.getOrDefault(m.body().type(),
+            invalid::add).accept(m);
+    }
+
+    public static void main(String[] a) {
+        var p1 = splitter("P1", List.of(
+            new Item("physical", "Laptop"),
+            new Item("digital", "Antivirus"),
+            new Item("service", "Installation")));
+        var p3 = splitter("P3", List.of(
+            new Item("digital", "E-book"),
+            new Item("gift-card",
+                     "Card R$ 50")));
+        p1.forEach(Split::router);
+        p3.forEach(Split::router);
+        invalid.forEach(m ->
+            show(m, "invalid"));
+    }
+
+    static Consumer<Message> channel(String name) {
+        return m -> show(m, name);
+    }
+
+    static void show(Message m, String c) {
+        System.out.println(m.h().get("correlationId")
+            + " " + m.h().get("sequenceNumber")
+            + "/" + m.h().get("sequenceSize")
+            + " " + m.body().name() + " -> " + c);
+    }
+}
+```
+
+```output
+P1 1/3 Laptop -> warehouse
+P1 2/3 Antivirus -> licenses
+P1 3/3 Installation -> schedule
+P3 1/2 E-book -> licenses
+P3 2/2 Card R$ 50 -> invalid
+```
+
+```notes
+17 = "The aggregator can only join because the splitter said where it came from and how many parts to expect."
+31 = "A type nobody planned for lands in invalid, with an alert. The gift card doesn't vanish or block the rest of the order."
+```
+
+## armadilha.java
+
+{{quiz:c1-trap-1}}
+
+# Joining: the aggregator is the piece with state
+
+- The aggregator answers three questions: correlation, completion and timeout.
+- The broker delivers at least once, so the group closes by the set of item ids, not a counter.
+- When the group timeout passes, I release the partial result to an exception flow; I never wait forever.
+- In-memory state doesn't scale: with several instances, a shared store or the order id as the response key.
+
+## ideia.md
+
+```md
+# Joining: the aggregator keeps state
+At shipping, a package closes only with the label's items. Half an hour missing one, you set it aside and warn.
+- **Correlation**: which order is this response for?
+- **Completion**: when is the group complete?
+- **Timeout**: what do I do if it never completes?
+- **Duplicate**: and if the same response arrives twice? The broker delivers at least once.
+It's the hardest piece of the flow because it's the only one that keeps state.
+```
+
+```notes
+5 = "A late response opens a new group; with expireGroupsUponTimeout(false), it goes to the discard channel, which must lead somewhere useful."
+```
+
+```panel
+kind = "table"
+title = "The four questions in Spring Integration"
+caption = "By default, the group lives in an in-memory `SimpleMessageStore`."
+header = ["Question", "Where it lives"]
+rows = [
+  ["correlation", "`correlationId`, which the splitter already fills in"],
+  ["completion", "`releaseStrategy`; the default, `SimpleSequenceSizeReleaseStrategy`, only counts"],
+  ["timeout", "`groupTimeout` + `sendPartialResultOnExpiry(true)`"],
+  ["duplicate", "`SequenceSizeReleaseStrategy` drops a repeated `sequenceNumber`"],
+]
+```
+
+## Aggregator.java
+
+```java
+import java.util.*;
+
+public class Aggregator {
+    record Response(String order, String itemId,
+                    int total, String body) {}
+
+    static class Group {
+        Set<String> items = new HashSet<>();
+        List<String> bodies = new ArrayList<>();
+        int total;
+    }
+
+    static Map<String, Group> groups =
+        new LinkedHashMap<>();
+    static boolean bySet;
+
+    static void receive(Response r) {
+        var g = groups.computeIfAbsent(r.order(),
+            k -> new Group());
+        g.total = r.total();
+        if (bySet && !g.items.add(r.itemId())) {
+            log("duplicate " + r.itemId()
+                + " ignored");
+            return;
+        }
+        g.bodies.add(r.body());
+        int n = bySet ? g.items.size()
+                            : g.bodies.size();
+        if (n == g.total) {
+            log(r.order() + " COMPLETE -> "
+                + g.bodies);
+            groups.remove(r.order());
+        }
+    }
+
+    // group timeout expired: release the partial
+    static void expireGroups() {
+        groups.forEach((p, g) -> log(p
+            + " PARTIAL on timeout ("
+            + g.bodies.size() + " of " + g.total
+            + ") -> " + g.bodies));
+        groups.clear();
+    }
+
+    public static void main(String[] a) {
+        // P2 = Chair + Table. The Table is still in the warehouse;
+        // the broker delivers the Chair twice.
+        var chair = new Response("P2", "P2-1", 2,
+            "warehouse:Chair");
+        for (boolean c : List.of(false, true)) {
+            bySet = c;
+            receive(chair);
+            receive(chair);
+            expireGroups();
+        }
+    }
+
+    static void log(String s) {
+        System.out.println((bySet
+            ? "set: " : "counter: ") + s);
+    }
+}
+```
+
+```output
+counter: P2 COMPLETE -> [warehouse:Chair, warehouse:Chair]
+set: duplicate P2-1 ignored
+set: P2 PARTIAL on timeout (1 of 2) -> [warehouse:Chair]
+```
+
+```notes
+18 = "This map only groups what this process receives. In Kafka, a key always goes to the same partition, read by one consumer of the group."
+21 = "`add` returns false if the id was already in: the redelivery doesn't count twice."
+27 = "Counting can't tell two responses apart from the same response twice: two chairs, no table."
+37 = "Here, by hand; in Spring Integration, it's the `groupTimeout`."
+```
+
+## incidente-replicas.log
+
+{{quiz:c2-incident-1}}
+
+# Translating at the boundary
+
+- The translator converts one system's format into the other's; the enricher completes the message from another source; the wire tap copies to audit without touching the flow.
+- Pairwise, N systems need up to N × (N − 1) translators; with a canonical model, N.
+- The canonical model risks becoming the whole company's model: I keep it small, versioned, owned by the domain, with an anti-corruption layer on the legacy.
+- With the legacy behind an adapter and a translator, swapping the ERP changes only those two pieces.
+
+## ideia.md
+
+```md
+# Translating at the boundary
+Five offices: one interpreter per pair of languages (10) or everything in English (5 translators). The 6th country costs 5 more, or 1 more.
+- **Translator**: converts one system's format into the other's.
+- **Enricher**: completes the message by querying another source.
+- **Canonical model**: one common format; each system translates only to and from it.
+- **Anti-corruption layer**: the translator at the boundary with the legacy.
+- **Wire tap**: copies each message to audit, without touching the flow.
+```
+
+```notes
+5 = "The risk: becoming the company's single model, which every team must approve to change."
+6 = "It's the DDD (Domain-Driven Design) translator: it stops the legacy's crooked model leaking into your domain."
+```
+
+```panel
+kind = "bars"
+title = "Translators needed"
+caption = "Directional count, like the page: up to N × (N − 1)."
+items = [
+  { label = "pairwise, N=5", value = 20.0, color = "erro" },
+  { label = "canonical, N=5", value = 5.0, color = "ok" },
+  { label = "pairwise, N=6", value = 30.0, color = "erro" },
+  { label = "canonical, N=6", value = 6.0, color = "ok" },
+]
+```
+
+## Boundary.java
+
+```java
+import java.math.BigDecimal;
+import java.util.*;
+
+public class Boundary {
+    // the canonical event, which the services know
+    record InvoiceIssued(String number,
+        String customerId, BigDecimal amount,
+        String city) {}
+
+    static Map<String, String> registrations = Map.of(
+        "C-42", "Recife", "C-7", "Natal");
+    static List<String> audit =
+        new ArrayList<>();
+
+    // translator: ERP format -> canonical
+    static InvoiceIssued translate(String l) {
+        String[] c = l.split(";");
+        var amount = new BigDecimal(
+            c[2].replace(',', '.'));
+        return new InvoiceIssued(
+            c[0], c[1], amount, null);
+    }
+
+    // enricher: completes with another source
+    static InvoiceIssued enrich(
+            InvoiceIssued n) {
+        String city = registrations.get(n.customerId());
+        if (city == null) return null;
+        return new InvoiceIssued(n.number(),
+            n.customerId(), n.amount(), city);
+    }
+
+    public static void main(String[] a) {
+        // adapter: the file the ERP left behind
+        String file = """
+            NF-881;C-42;150,00
+            NF-882;C-7;89,90
+            NF-883;C-99;42,00
+            """;
+        // splitter: one message per line
+        for (var line : file.lines().toList()) {
+            audit.add(line); // wire tap
+            var n = enrich(translate(line));
+            System.out.println(n == null
+                ? "invalid: " + line
+                : n.number() + " " + n.amount()
+                    + " " + n.city());
+        }
+        System.out.println("audit: "
+            + audit.size() + " messages");
+    }
+}
+```
+
+```output
+NF-881 150.00 Recife
+NF-882 89.90 Natal
+invalid: NF-883;C-99;42,00
+audit: 3 messages
+```
+
+```notes
+19 = "Money never in double: `BigDecimal` keeps 89.90 exact."
+27 = "The ERP line only carries the customer id; the enricher looks up the city in the customer registrations."
+42 = "A copy of each message for audit: the main flow doesn't change."
+```
+
+```panel
+kind = "table"
+title = "Where the flow runs"
+header = ["Option", "Strength", "Caution"]
+rows = [
+  ["Spring Integration", "natural in Spring Boot", "the aggregator needs a shared store"],
+  ["Apache Camel", "largest catalog of components", "one more abstraction for the team"],
+  ["`@KafkaListener` directly", "no framework", "you reimplement correlation, timeout and deduplication"],
+  ["ESB (Enterprise Service Bus)", "ready-made connectors, central team", "the team becomes a bottleneck and hides business rules"],
+]
+```
+
+# Going deeper: a synchronous response over a queue
+
+- Request-reply over messaging uses two headers, reply address and correlation; the requester keeps a pending future and gives up at the timeout.
+- In RabbitMQ, direct reply-to returns to the right instance; in Kafka, the consumer group spreads the responses, so you need a group id, topic or partition per instance.
+- A timeout doesn't undo the remote work: idempotency key, the result recorded on the other side, and a late response that updates the state.
+- A large payload goes by claim check: the object in storage, the message carrying only the reference.
+
+## ideia.md
+
+```md
+# Synchronous response over a queue
+Your REST (Representational State Transfer) API (Application Programming Interface) responds right away, but the legacy credit system only accepts requests on a queue.
+- The request carries two headers: **reply address** (replyTo) and **correlation**.
+- Whoever replies copies the correlation and publishes to the address.
+- The requester keeps a **pending future** per correlation: it completes the right one or gives up at the timeout.
+- In Spring: `RabbitTemplate.sendAndReceive` and `ReplyingKafkaTemplate`, both with a 5 s default timeout. The Rabbit one returns null.
+```
+
+```panel
+kind = "flow"
+title = "Round trip"
+steps = [
+  "API",
+  "credit queue",
+  "credit",
+  "reply queue",
+  "API",
+]
+```
+
+## RequestReply.java
+
+```java
+import java.util.*;
+import java.util.concurrent.*;
+
+public class RequestReply {
+    static Map<String, CompletableFuture<String>>
+        pending = new ConcurrentHashMap<>();
+    static int now; // logical clock, in s
+
+    // the request goes out with replyTo and correlationId
+    static void request(String corr) {
+        var f = new CompletableFuture<String>();
+        f.whenComplete((r, e) -> log(corr
+            + (e == null ? " " + r + ": client ok"
+                         : ": client gets error")));
+        pending.put(corr, f);
+    }
+
+    // arrives on the reply queue, with the correlation
+    static void respond(String corr, String r) {
+        var f = pending.remove(corr);
+        if (f != null) f.complete(r);
+        else log(corr + " " + r
+            + " arrived late: discarded");
+    }
+
+    static void expire(String corr) {
+        var f = pending.remove(corr);
+        if (f != null) f.completeExceptionally(
+            new TimeoutException());
+    }
+
+    public static void main(String[] a) {
+        request("C-1");
+        request("C-2");
+        now = 2; respond("C-1", "APPROVED");
+        now = 5; expire("C-2"); // 5 s deadline
+        now = 7; respond("C-2", "APPROVED");
+        log("but C-2's credit was approved");
+    }
+
+    static void log(String s) {
+        System.out.println("[" + now + " s] " + s);
+    }
+}
+```
+
+```output
+[2 s] C-1 APPROVED: client ok
+[5 s] C-2: client gets error
+[7 s] C-2 APPROVED arrived late: discarded
+[7 s] but C-2's credit was approved
+```
+
+```notes
+20 = "`null` = nobody is waiting for this correlation anymore."
+36 = "The error to the client doesn't cancel anything in the credit system."
+37 = "The late response still counts: record it in the order's state. With an idempotency key, whoever retries gets the decision already made."
+```
+
+```panel
+kind = "text"
+title = "Large message: claim check"
+lines = [
+  "Kafka limits a message to ~1 MB, on the broker (`message.max.bytes`) and on the producer (`max.request.size`). Raising both weighs on memory and replication.",
+  "**Claim check**: the content goes to an object store, such as **S3** (Simple Storage Service), and the message carries only bucket, key, size and hash.",
+]
+```
+
+## incidente-reply.log
+
+{{quiz:c4-incident-1}}

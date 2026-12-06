@@ -1,0 +1,335 @@
++++
+title = "Technical leadership: design docs, ADRs, code review and estimation"
+npc = "Counselor Raimunda"
+hello = [
+  "The council of the islands does not decide by shouting. It decides on paper, with the alternatives.",
+  "And an estimate here is given like a tide: between this one and that one, with the odds of getting it right.",
+]
+after = "Changed your mind? Write another record. The old one tells why we thought differently."
+
+[techniques.range-estimate]
+name = "Estimate as a range"
+desc = "Three points per task, a sum by Monte Carlo and a promised percentile, never the sum of the most likely."
+
+[techniques.spike-on-uncertainty]
+name = "Spike on the biggest doubt"
+desc = "Attack first the task with the biggest gap between optimistic and pessimistic: the whole range narrows."
+
+[techniques.new-adr-supersedes]
+name = "New ADR supersedes"
+desc = "The decision changed: write a new ADR and mark the old one as superseded, without editing or deleting the old one."
++++
+
+# Decide on paper, record the decision
+
+- A design doc when the change crosses teams, is costly to undo or carries high risk. The rest goes in the PR.
+- It has context with numbers, non-goals, discarded alternatives, risks and rollback. I circulate it first.
+- ADR: context, decision and consequences, the bad ones included. Once accepted, never edited: a new one supersedes it.
+- A design disagreement leaves the PR and becomes an ADR. Lost? I disagree and commit; the ADR keeps the objection.
+
+## ideia.md
+
+```md
+# Decide on paper, record the decision
+- A **design doc** is the blueprint: changing it on paper costs an eraser; later, a construction job.
+- I write one when the change **crosses teams**, is **costly to undo** (data schema, public contract, database choice) or **high risk**.
+- A local, reversible change is settled in the **PR** (Pull Request).
+- Sections: context with numbers, goals and **non-goals**, discarded alternatives, risks, rollout, rollback.
+- I circulate it one by one with those most affected before the meeting: no surprises.
+- **ADR** (Architecture Decision Record): one page in the repository: title, status, context, decision and consequences, the bad ones included.
+- An accepted ADR is **not edited**: a new one supersedes it, and the old one stays "superseded by 0012".
+```
+
+```notes
+5 = "Non-goals keep the scope from growing during review."
+7 = "The value shows up a year later, when someone asks \"why didn't we use Kafka here?\"."
+8 = "Lost? **Disagree and commit**: the objection stays written, and you carry out the whole decision."
+```
+
+```panel
+kind = "table"
+title = "Design doc vs ADR"
+header = ["", "Design doc", "ADR"]
+rows = [
+  ["Size", "2 to 6 pages", "1 page"],
+  ["Where it lives", "team wiki", "`docs/adr/0007-use-outbox.md`"],
+  ["Lifespan", "until approval", "forever; only status changes"],
+]
+```
+
+## Adrs.java
+
+```java
+import java.util.*;
+
+public class Adrs {
+    record Adr(int num, String title,
+        String status, List<String> alts,
+        List<String> cons) {}
+
+    // docs/adr: one file per decision
+    static Map<Integer, Adr> docs = new TreeMap<>();
+
+    static void accept(Adr a) {
+        docs.put(a.num(), a);
+    }
+
+    // the decision changed: add, don't edit
+    static void supersede(int old, Adr fresh) {
+        Adr v = docs.get(old);
+        String st = "superseded by %04d"
+            .formatted(fresh.num());
+        docs.put(old, new Adr(old, v.title(),
+            st, v.alts(), v.cons()));
+        accept(fresh);
+    }
+
+    static void check(Adr a) {
+        String id = "ADR %04d: missing "
+            .formatted(a.num());
+        if (a.alts().size() < 2)
+            System.out.println(id + "alternative");
+        if (a.cons().stream()
+                .noneMatch(c -> c.startsWith("−")))
+            System.out.println(
+                id + "negative consequence");
+    }
+
+    public static void main(String[] args) {
+        var options = List.of("RabbitMQ", "Kafka");
+        accept(new Adr(7, "RabbitMQ for events",
+            "accepted", options, List.of(
+                "+ the team already runs it",
+                "− does not keep events already read")));
+        supersede(7, new Adr(12,
+            "Kafka for events", "accepted", options,
+            List.of("+ reprocesses events",
+                "− one more cluster to operate")));
+        System.out.println("docs/adr");
+        for (Adr a : docs.values())
+            System.out.printf("%04d %-22s %s%n",
+                a.num(), a.title(), a.status());
+
+        check(new Adr(13, "Cache on the catalog",
+            "proposed", List.of("Redis", "Caffeine"),
+            List.of("+ fewer database reads")));
+    }
+}
+```
+
+```output
+docs/adr
+0007 RabbitMQ for events    superseded by 0012
+0012 Kafka for events       accepted
+ADR 0013: missing negative consequence
+```
+
+```notes
+20 = "The 0007 stays, only the status changes: the history stays readable."
+31 = "An ADR with only advantages is advertising, not a decision."
+```
+
+## incidente-pr.txt
+
+{{quiz:c1-incident-1}}
+
+# Code review that improves code and people
+
+- As the author: a small PR, up to about 400 lines, with the why and how to test, and I review my own diff first.
+- As the reviewer: I answer fast and look at design and correctness first, then tests, then readability. Style belongs to the formatter and the linter in CI.
+- I label the severity (Blocking, suggestion, nit), explain why and ask when I don't know. Three round trips become a five-minute call.
+- A colleague blocks PRs over style: I talk in private and move style into the formatter, agreed once by the team.
+
+## ideia.md
+
+```md
+# Review that improves code and people
+The reviewer is a book editor: doesn't rewrite it their way and separates error from preference.
+- **Author**: a small PR (up to about 400 lines), the why and how to test in the description, and reviews their own diff first.
+- **Reviewer**: answers fast, because a stalled PR blocks the author.
+- Order: **design and correctness** (concurrency, errors, limits), then tests, then readability.
+- Style belongs to the formatter and the linter in **CI** (Continuous Integration).
+- I label the severity (**Blocking**, suggestion, `nit:`), explain why and ask when I am not sure.
+- Past three round trips: it becomes a five-minute call.
+```
+
+```notes
+5 = "Concurrency is what the linter and the happy-path tests don't catch."
+```
+
+```panel
+kind = "table"
+title = "Avoid vs Prefer"
+header = ["Avoid", "Prefer"]
+rows = [
+  ["\"This is wrong.\"", "\"Blocking: two requests pass the exists check and create two payments. Would a unique index fix it?\""],
+  ["\"I would do it differently.\"", "\"nit: findOrNull could return Optional, not blocking.\""],
+]
+```
+
+## armadilha.java
+
+{{quiz:c2-trap-1}}
+
+## incidente-review.txt
+
+{{quiz:c2-incident-1}}
+
+# An estimate is a range, not a number
+
+- Summing likely values rarely holds: the tail is on the right, delays add up and slack hardly shows. Here, 21 days have a 2% chance.
+- I estimate each part with three points, sum by Monte Carlo and promise a percentile with its confidence: P50 at 27.5 days, P85 at 31.5.
+- Uncertainty is the width between optimistic and pessimistic: a spike on the widest task narrows the whole range.
+- No number on the spot: I ask a day or two, break it down, find the unknowns and return with a range and confidence. If something changes, I re-estimate and warn early.
+
+## ideia.md
+
+```md
+# An estimate is a range
+Estimate each task with three points: optimistic, likely, pessimistic.
+The tail is on the right: delay piles up, finishing early hardly ever comes.
+Like going to the airport: you leave with margin for the traffic day, not the 40 minutes.
+Sum by **Monte Carlo simulation** and promise a percentile: "P85 in 31.5 days".
+Uncertainty is the width between optimistic and pessimistic: a **spike** on the widest one narrows the whole range.
+```
+
+```notes
+5 = "Mature teams simulate with their own time per item (cycle time), not story points."
+```
+
+```panel
+kind = "table"
+title = "Likely vs average, in days"
+caption = "The tail pulls the average to the right: the sum of the likely values falls short."
+header = ["Task", "Likely", "Average"]
+rows = [
+  ["acquirer integration", "5.0", "7.7"],
+  ["webhooks and reconciliation", "4.0", "5.0"],
+  ["observability and alerts", "2.0", "2.3"],
+]
+```
+
+## armadilha.java
+
+{{quiz:c3-trap-1}}
+
+## Estimate.java
+
+```java
+import java.util.*;
+
+public class Estimate {
+    record Task(double opt, double likely, double pess) {
+        // a draw from a triangular distribution
+        double draw(Random rnd) {
+            double a = opt, c = likely, b = pess;
+            double u = rnd.nextDouble();
+            double f = (c - a) / (b - a);
+            return u < f
+                ? a + Math.sqrt(u * (b - a) * (c - a))
+                : b - Math.sqrt((1 - u) * (b - a)
+                    * (b - c));
+        }
+    }
+
+    public static void main(String[] args) {
+        List<Task> project = List.of(
+            new Task(2, 3, 6), new Task(3, 4, 8),
+            new Task(3, 5, 15),   // acquirer
+            new Task(2, 4, 9), new Task(1, 2, 4),
+            new Task(2, 3, 7));
+        double likely = 0;
+        for (Task t : project) likely += t.likely();
+
+        int n = 100_000, hits = 0;
+        double[] tot = new double[n];
+        Random rnd = new Random(42);   // fixed seed
+        for (int i = 0; i < n; i++) {
+            for (Task t : project)
+                tot[i] += t.draw(rnd);
+            if (tot[i] <= likely) hits++;
+        }
+        Arrays.sort(tot);
+        Locale us = Locale.US;
+        System.out.printf(us,
+            "sum of likely:      %.0f days%n", likely);
+        System.out.printf(us,
+            "chance of meeting:  %.0f%%%n",
+            100.0 * hits / n);
+        for (int p : new int[] {50, 85, 95})
+            System.out.printf(us, "P%d: %.1f days%n",
+                p, tot[n * p / 100]);
+    }
+}
+```
+
+```output
+sum of likely:      21 days
+chance of meeting:  2%
+P50: 27.5 days
+P85: 31.5 days
+P95: 33.8 days
+```
+
+```notes
+10 = "A triangular draw: simple and enough for an estimate. No need to memorize the formula."
+28 = "Fixed seed: the same output on every run."
+43 = "A percentile is a position in the sorted array: P85 is the total 85% of simulations did not exceed."
+```
+
+```panel
+kind = "bars"
+title = "Spike on the acquirer: 3/5/15 becomes 4/5/7, plus 2 days of spike"
+caption = "Even with 2 days of spike, P85 drops and the range narrows."
+unit = "days"
+items = [
+  { label = "P85 before", value = 31.5, color = "erro", text = "31.5" },
+  { label = "P85 after", value = 29.6, color = "ok", text = "29.6" },
+  { label = "P10-P95 width before", value = 10.6, color = "erro", text = "10.6" },
+  { label = "P10-P95 width after", value = 7.3, color = "ok", text = "7.3" },
+]
+```
+
+## incidente-data.txt
+
+{{quiz:c3-incident-1}}
+
+# Going deeper: what the interviewer digs into
+
+- A fixed date makes the scope vary: I define the smallest version that meets the goal of the date, check whether its P85 fits, leave phase 2 in writing and agree on checkpoints.
+- A delay midway: I warn right away, with the new range and the levers and the cost of each. The business chooses; afterwards, the retrospective looks for why the estimate was wrong.
+- New people near the end rarely help: they learn on the time of those already there. The exception is someone who already knows the stuck part.
+- A leadership story goes in STAR: context with numbers, my responsibility, what I did and the measured effect, not "and it worked out".
+
+## incidente-atraso.txt
+
+{{quiz:c4-incident-1}}
+
+## entrevista.md
+
+```md
+# Fixed date and the right story
+- Scope, deadline and people: lock one, another gives. A fixed date calls for **variable scope**.
+- The restaurant with a set dinner time does not run late: it takes off the menu the dish that won't be ready in time.
+- I define the minimum version that meets the goal of the date and check whether its P85 fits. Phase 2 stays in writing.
+- New people at the end learn the context on the time of those already there. Exception: someone who knows the stuck part.
+- A leadership story goes in **STAR** (Situation, Task, Action, Result).
+- The common mistake: spending the time on the situation and ending in "and it worked out".
+- In mentoring, the Result is observable: what the person started doing without you.
+```
+
+```notes
+6 = "The Action goes in the 1st person: the data I gathered, the one-on-one talks, the prototype, the ADR."
+```
+
+```panel
+kind = "table"
+title = "A story in STAR"
+header = ["Part", "Example"]
+rows = [
+  ["Situation", "payment events were getting lost: 3 reconciliation discrepancies in the quarter"],
+  ["Task", "I was leading the decision on how to publish the events"],
+  ["Action", "outbox prototype, talks with the data team, ADR with the alternatives"],
+  ["Result", "zero discrepancies in two quarters; I would bring in the data team earlier"],
+]
+```

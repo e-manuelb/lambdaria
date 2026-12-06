@@ -1,0 +1,469 @@
++++
+title = "Queues and logs: RabbitMQ and Kafka"
+npc = "Harbormaster Anacleto"
+hello = [
+  "On my dock there are two ways to handle a message.",
+  "In the queue, the stevedore takes the crate and it leaves the dock. In the logbook, everything is written down, and each island reads at its own pace.",
+]
+after = "Same order, same key, same boat. That way nothing arrives before its time."
+
+[techniques.partition-key]
+name = "Partition key from the id"
+desc = "Publish with the key = the entity id: same key, same partition, and the events of that order arrive in order."
+
+[techniques.partitions-cap-parallelism]
+name = "Partitions set the parallelism"
+desc = "In a consumer group each partition has only one consumer: a consumer beyond the number of partitions sits idle, and more throughput needs more partitions."
+
+[techniques.log-replay]
+name = "A log to reread history"
+desc = "Whoever needs to read the past uses a log (Kafka) with its own group and auto.offset.reset=earliest; in a queue, what was acknowledged is already gone."
++++
+
+# Queue erases, log keeps
+
+- In a queue, each message goes to one consumer and vanishes on the ack; with no ack, it is redelivered. Two services receiving everything need a queue each.
+- In a log, reading does not erase: each consumer group keeps its offset, and a new group can reread what retention still holds.
+- A new group with no saved offset starts at latest, the default, seeing only what arrives later. To reread history, earliest.
+- I choose by main need: tasks and routing by rule, RabbitMQ; several independent readers and replay, Kafka.
+
+## ideia.md
+
+```md
+# Queue erases, log keeps
+A **message broker** decouples producers from consumers.
+- A **queue** (RabbitMQ) is the registry-office ticket: called, served, gone from the board.
+- The broker delivers and waits for the **ack**. Acked, it deletes. No ack, because the consumer crashed, it redelivers.
+- Consumers of one queue **compete**: each message goes to just one.
+- A **log** (Kafka) is the condo's incident book: each entry gets an **offset** and stays until retention expires (7 days by default), read or not.
+- The reader is a **consumer group**, with its own offset. Going back in time is changing the offset.
+```
+
+```notes
+4 = "Both models need processors that withstand duplicates. Ms. Hildegarda, next on the dock, teaches how."
+```
+
+```panel
+kind = "table"
+title = "The two models"
+header = ["", "Queue", "Log"]
+rows = [
+  ["does reading erase?", "yes, on the ack", "no; only retention erases"],
+  ["two services receive everything", "one queue for each", "one group for each"],
+  ["a service that arrives later", "new queue: only later ones", "new group: rereads the retained"],
+  ["going back in time", "impossible: already erased", "change the offset"],
+]
+```
+
+## QueueAndLog.java
+
+```java
+import java.util.*;
+
+public class QueueAndLog {
+    public static void main(String[] args) {
+        var msgs = List.of("p1", "p2", "p3", "p4");
+
+        // queue: consumers compete
+        Deque<String> queue = new ArrayDeque<>(msgs);
+        String[] cons = {"billing", "invoice"};
+        int i = 0;
+        while (!queue.isEmpty()) {
+            String m = queue.poll(); // ack: deletes
+            System.out.println("queue " + m + " -> "
+                + cons[i++ % 2]);
+        }
+        System.out.println("queue after: " + queue);
+
+        // log: reading does not erase; offset per group
+        Map<String, Integer> offset = new TreeMap<>();
+        offset.put("billing", 4);
+        offset.put("invoice", 1);
+        offset.put("antifraud", 0); // new group
+        for (var g : offset.entrySet()) {
+            var missing = msgs.subList(g.getValue(),
+                msgs.size());
+            System.out.println("log " + g.getKey()
+                + " still reads " + missing);
+        }
+    }
+}
+```
+
+```output
+queue p1 -> billing
+queue p2 -> invoice
+queue p3 -> billing
+queue p4 -> invoice
+queue after: []
+log antifraud still reads [p1, p2, p3, p4]
+log billing still reads []
+log invoice still reads [p2, p3, p4]
+```
+
+```notes
+12 = "Here poll delivers and acks in one go. On a broker they are two steps."
+22 = "A new group at offset 0 is earliest. The default would start at the end."
+```
+
+```panel
+kind = "list"
+title = "Really going back in time"
+items = [
+  "`kafka-consumer-groups --reset-offsets --to-earliest`",
+  "Moves the group's offset to the start of what is retained.",
+]
+```
+
+## incidente-antifraude.log
+
+{{quiz:c1-incident-1}}
+
+# RabbitMQ: the exchange routes, the prefetch spreads
+
+- The producer publishes to an exchange with a routing key; the bindings copy the message to each matching queue, and what matches nothing is discarded silently.
+- direct compares the whole key; topic matches patterns with * (one word) and # (zero or more); fanout copies to all bound queues.
+- Prefetch is how many unacked messages a consumer holds: high gives throughput, low (1 to 10) spreads slow tasks. Spring uses 250.
+- No loss: a quorum queue, replicated by Raft, and publisher confirms on the producer.
+
+## ideia.md
+
+```md
+# The exchange routes, the prefetch spreads
+RabbitMQ speaks **AMQP** (Advanced Message Queuing Protocol). Like the post office: counter, sorting, mailbag.
+- The producer publishes to an **exchange** with a **routing key**. The exchange stores nothing.
+- The **bindings** ("queue X wants such a key") copy the message to each matching queue. None matched: **discarded silently**.
+- **direct**: same key. **topic**: a pattern with `*` (one word) and `#` (zero or more). **fanout**: every bound queue.
+- **Prefetch**: how many unacked messages a consumer may hold. The plain AMQP client has no limit; Spring AMQP uses 250.
+- No loss: a **quorum queue**, replicated with Raft (mirrored queues left in 4.0), and **publisher confirms** on the producer.
+```
+
+```notes
+4 = "mandatory=true returns it to the producer; an alternate exchange collects it. Spring's returns is on the Spring island."
+```
+
+```panel
+kind = "table"
+title = "Topic exchange of lab 2"
+header = ["binding", "order.created.sp", "order.created"]
+rows = [
+  ["`order.created.*`", "receives", "no: one word short"],
+  ["`*.*.sp`", "receives", "no"],
+  ["`payment.#`", "no", "no"],
+  ["`#`", "receives", "receives"],
+]
+```
+
+## Topic.java
+
+```java
+import java.util.*;
+
+public class Topic {
+    // * = exactly one word; # = zero or more
+    static boolean matches(String[] p, int i,
+            String[] k, int j) {
+        if (i == p.length) return j == k.length;
+        if (p[i].equals("#")) {
+            for (int t = j; t <= k.length; t++)
+                if (matches(p, i + 1, k, t)) return true;
+            return false;
+        }
+        return j < k.length
+            && (p[i].equals("*") || p[i].equals(k[j]))
+            && matches(p, i + 1, k, j + 1);
+    }
+
+    public static void main(String[] a) {
+        Map<String, String> binds =
+            new LinkedHashMap<>();
+        binds.put("order.created.*", "q.invoicing");
+        binds.put("*.*.sp", "q.sp");
+        binds.put("payment.#", "q.reconciliation");
+        binds.put("order.#", "q.audit");
+        var keys = List.of("order.created.sp",
+            "order.created", "stock.low.mg");
+        for (var rk : keys) {
+            var queues = new ArrayList<String>();
+            binds.forEach((b, q) -> {
+                if (matches(b.split("\\."), 0,
+                    rk.split("\\."), 0)) queues.add(q);
+            });
+            System.out.println(rk + " -> " + (queues
+                .isEmpty() ? "discarded" : queues));
+        }
+    }
+}
+```
+
+```output
+order.created.sp -> [q.invoicing, q.sp, q.audit]
+order.created -> [q.audit]
+stock.low.mg -> discarded
+```
+
+```notes
+24 = "The # accepts zero or more words. Alone, as in the table, it would catch everything."
+34 = "No binding matched: the exchange discards it, and the producer never finds out."
+```
+
+```panel
+kind = "text"
+title = "In Spring"
+caption = "Publish to the exchange, never straight to the queue."
+lines = [
+  "`rabbit.convertAndSend(\"orders\",`",
+  "`    \"order.paid.sp\", ev);`",
+]
+```
+
+## incidente-pdf.log
+
+{{quiz:c2-incident-1}}
+
+# Kafka: the key gives the order, the partition gives the ceiling
+
+- A topic is divided into partitions, each one a separate log, and order exists only inside each partition.
+- The key picks the partition by hash: same order id, same partition, same order. With no key, there is no order among the events.
+- In a consumer group, each partition has only one consumer: the ones beyond the number of partitions sit idle. More throughput needs more partitions.
+- Adding partitions changes the divisor: some keys switch partitions and lose their order during the transition.
+
+## ideia.md
+
+```md
+# The key gives the order, the partition gives the ceiling
+In a restaurant, table 12 always goes through the same register, and each ticket reel has just one cook.
+- A topic has **partitions**, each one a separate log. Order holds only **inside** the partition.
+- With a key: partition = murmur2(key) % N. Same key, same partition, same order.
+- With no key: the **sticky partitioner** spreads by batch, with no order among them.
+- In the group, each partition has **only one consumer**. Someone joined or left, the **rebalance** redistributes.
+- More partitions later **change the divisor**: some keys switch partitions.
+```
+
+```panel
+kind = "flow"
+title = "The path of an event"
+caption = "Created, paid and shipped of order-1001 follow the same path, in order."
+steps = [
+  "`order-1001`",
+  "murmur2 % 3",
+  "P0",
+  "C1",
+]
+```
+
+## Partitions.java
+
+```java
+import java.util.*;
+
+public class Partitions {
+    static int partition(String key, int n) {
+        return Math.floorMod(key.hashCode(), n);
+    }
+
+    // Range: P / C consecutive partitions per
+    // consumer; the first ones take one extra
+    static Map<String, List<Integer>> range(
+            int parts, int cons) {
+        Map<String, List<Integer>> out =
+            new LinkedHashMap<>();
+        int base = parts / cons;
+        int extra = parts % cons, p = 0;
+        for (int i = 0; i < cons; i++) {
+            var ps = new ArrayList<Integer>();
+            int n = base + (i < extra ? 1 : 0);
+            for (int j = 0; j < n; j++) ps.add(p++);
+            out.put("C" + (i + 1), ps);
+        }
+        return out;
+    }
+
+    public static void main(String[] a) {
+        String k1 = "order-1001";
+        for (var ev : List.of("created", "paid",
+                "shipped"))
+            System.out.println(k1 + " " + ev
+                + " -> P" + partition(k1, 3));
+
+        int changed = 0;
+        for (int i = 1001; i <= 1010; i++) {
+            String k = "order-" + i;
+            if (partition(k, 3) != partition(k, 6))
+                changed++;
+        }
+        System.out.println("from 3 to 6 partitions: "
+            + changed + " of 10 keys changed");
+
+        for (int c = 1; c <= 4; c++)
+            System.out.println(c + " consumer(s): "
+                + range(3, c));
+    }
+}
+```
+
+```output
+order-1001 created -> P2
+order-1001 paid -> P2
+order-1001 shipped -> P2
+from 3 to 6 partitions: 5 of 10 keys changed
+1 consumer(s): {C1=[0, 1, 2]}
+2 consumer(s): {C1=[0, 1], C2=[2]}
+3 consumer(s): {C1=[0], C2=[1], C3=[2]}
+4 consumer(s): {C1=[0], C2=[1], C3=[2], C4=[]}
+```
+
+```notes
+5 = "The real producer uses murmur2 on the key bytes, and there order-1001 lands on P0. The idea is the same."
+42 = "With 4 consumers and 3 partitions, C4 gets [] and sits idle in the group."
+```
+
+```panel
+kind = "text"
+title = "In Spring"
+caption = "`partitions` is the group's parallelism ceiling."
+lines = [
+  "`kafka.send(\"orders\", \"order-\" + id, ev);`",
+  "`TopicBuilder.name(\"orders\").partitions(6).replicas(3)`",
+]
+```
+
+## armadilha.java
+
+{{quiz:c3-trap-1}}
+
+# Don't lose, don't get stuck
+
+- With acks=all, the leader confirms only when the in-sync replicas have written. With factor 3 and min.insync.replicas=2, losing two brokers makes the topic refuse writes rather than risk loss.
+- Two detectors: the heartbeat catches the dead process (session.timeout.ms, 45 s); max.poll.interval.ms (5 min) catches the live one that is slow between two poll() calls.
+- A slow batch gets the consumer kicked out, the commit fails and the batch restarts from zero, in a loop. Fix: smaller batch, timeout on the external call, idempotent handler.
+- Delay is lag per partition; alert on lag that only grows.
+
+## ideia.md
+
+```md
+# Don't lose, don't get stuck
+- Each partition has a **leader** and followers. Those that are up to date form the **ISR** (In-Sync Replicas).
+- **acks=all**: the leader confirms only when the ISR has written. **min.insync.replicas** is the minimum to accept the write.
+- Since Kafka 3.0, the producer comes with acks=all and **idempotence** on.
+- A dead process stops the **heartbeat** and leaves at session.timeout.ms (45 s). A live, slow one leaves at **max.poll.interval.ms** (5 min between two poll() calls).
+- **Lag** = log end offset minus the offset the group committed, per partition.
+```
+
+```notes
+4 = "It only deduplicates retries from the same producer session. Exactly-once is Ms. Hildegarda's."
+6 = "Lag in records is not delay in time: it depends on throughput. The alarm is lag that only grows."
+```
+
+```panel
+kind = "table"
+title = "What I configure"
+header = ["config", "default", "what I set"]
+rows = [
+  ["`acks`", "all", "all"],
+  ["`min.insync.replicas`", "1", "2, with factor 3"],
+  ["`max.poll.records`", "500", "lower, if the handler calls the network"],
+  ["`max.poll.interval.ms`", "5 min", "keep"],
+  ["`auto.offset.reset`", "latest", "earliest on a new group that needs the past"],
+]
+```
+
+## Batch.java
+
+```java
+public class Batch {
+    static final long LIMIT_S = 300; // 5 min
+
+    static void batch(String name, int records,
+            long msPerRecord) {
+        long s = records * msPerRecord / 1000;
+        System.out.println(name + ": " + records
+            + " x " + msPerRecord + " ms = " + s
+            + " s -> "
+            + (s > LIMIT_S ? "KICKED OUT" : "ok"));
+    }
+
+    public static void main(String[] a) {
+        batch("default", 500, 700);
+        batch("smaller batch", 50, 700);
+        // read timeout of 1 s: the worst case
+        batch("timeout only", 500, 1000);
+    }
+}
+```
+
+```output
+default: 500 x 700 ms = 350 s -> KICKED OUT
+smaller batch: 50 x 700 ms = 35 s -> ok
+timeout only: 500 x 1000 ms = 500 s -> KICKED OUT
+```
+
+```notes
+2 = "It is the default max.poll.interval.ms: the maximum time between two poll() calls."
+17 = "The timeout alone is not enough. But with no read timeout, one record can hold the loop forever."
+```
+
+## incidente-rebalance.log
+
+{{quiz:c4-incident-1}}
+
+# Going deeper: what the interviewer digs into
+
+- With Range (eager), every rebalance stops the group. The CooperativeStickyAssignor moves only what changes owner, and static membership lets the pod restart without a rebalance.
+- In Kafka 4.0, KIP-848 has the broker compute the split without stopping the group, but the client must opt in with group.protocol=consumer, and max.poll.interval.ms still applies.
+- Retention waits for no one: with an offset before the start of the log, latest jumps to the end and discards the middle. State per key needs cleanup.policy=compact.
+- More workers than partitions: more partitions, parallelism inside the consumer, or a queue (RabbitMQ or share group), which loses the order per key.
+
+## rebalance.md
+
+```md
+# What stops on deploy
+- Classic protocol with **Range** (eager): everyone drops their partitions and waits for the new split.
+- The **CooperativeStickyAssignor** revokes only the partitions that change owner.
+- **Static membership**: a fixed `group.instance.id`, like the pod name in a StatefulSet. Back before session.timeout.ms, it gets the same partitions, with no rebalance.
+- **KIP-848** (KIP: Kafka Improvement Proposal), ready in Kafka 4.0: the broker computes the split, and each member only drops or gains what changed.
+- The client must opt in with `group.protocol=consumer`. Session timeout and heartbeat become broker config.
+```
+
+```notes
+6 = "It migrates without stopping the group, in a rolling restart with the new config. max.poll.interval.ms stays on the client."
+```
+
+```panel
+kind = "table"
+title = "In a rolling deploy"
+header = ["mechanism", "what stops"]
+rows = [
+  ["Range (eager)", "the whole group, twice per pod"],
+  ["CooperativeSticky", "only the partitions that change owner"],
+  ["static membership", "nothing, if the pod returns within session.timeout.ms"],
+  ["KIP-848", "only what changes, without stopping the group"],
+]
+```
+
+## incidente-retencao.log
+
+{{quiz:c5-incident-1}}
+
+## share-groups.md
+
+```md
+# 6 partitions, 50 workers
+In a consumer group, 44 would sit idle. Three ways out:
+- **More partitions**: remaps keys and costs resources on the broker.
+- **Parallelism inside the consumer**: an internal pool; you keep the order per key and commit only what finished.
+- **Queue**: RabbitMQ, or a **share group** in Kafka 4.2+. Each record is locked for 30 s to one consumer and acknowledged one by one; past 5 deliveries, it is archived.
+- The price of the share group is the **order**: the same key can run on two consumers at the same time.
+```
+
+```panel
+kind = "list"
+title = "When I still choose RabbitMQ"
+items = [
+  "headers exchange: routes by header",
+  "TTL (Time To Live) and priority per message",
+  "native request-reply, with reply_to",
+  "single active consumer: order with failover",
+  "streams: a log with replay inside RabbitMQ",
+]
+```

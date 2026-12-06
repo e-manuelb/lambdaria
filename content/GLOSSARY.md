@@ -250,6 +250,25 @@ needs no row of its own (`Engineer Odília Antena`).
 | Urbanista Abigail Praça | Urban Planner Abigail Praça | `Praça` is a square; kept as her surname |
 | Zelador Adamastor Interfone | Caretaker Adamastor Interfone | `Interfone` is an intercom; kept as his surname |
 
+### Named NPCs of the Architecture island
+
+Honorific plus a personal name or nickname-surname, shown in full as for
+Delivery. The honorifics are in the table above.
+
+| PT | EN | Notes |
+|---|---|---|
+| Conselheira Raimunda | Counselor Raimunda | |
+| Construtor de Pontes Eleutério | Bridge Builder Eleutério | |
+| Dona Hildegarda Canhoto | Ms. Hildegarda Canhoto | `Canhoto` is a receipt stub; kept as her surname |
+| Escrutinadora Zuleica | Scrutineer Zuleica | |
+| Intérprete Ondina | Interpreter Ondina | |
+| Mestre-de-Cais Anacleto | Harbormaster Anacleto | |
+| Ourives Galdino | Goldsmith Galdino | |
+| Pescadora Benvinda | Fisher Benvinda | |
+| Piloto Lauro Cabotagem | Pilot Lauro Cabotagem | `Cabotagem` is coastal shipping; kept as his surname |
+| Pregoeiro Aristeu | Crier Aristeu | |
+| Sinaleiro Eustáquio | Signalman Eustáquio | |
+
 ### Epithets and qualifiers
 
 | PT | EN | Used in |
@@ -323,25 +342,40 @@ if the PT word has more than one meaning.
 | cache negativo | negative cache | remembering for a short time that an id does not exist |
 | caderno | notebook | Terraform state metaphor: "list, notebook and bill" |
 | caderno de fiado | tab notebook | the shopkeeper's notebook of credit sales, a cache metaphor |
+| camada anticorrupção | anti-corruption layer | DDD |
+| caminho crítico | critical path |  |
+| capacidade de negócio | business capability | strangler fig; plain `capacidade` is `capacity` |
 | cartório | registry office | flavor: `Cartório:` in an `ideia.md` |
 | chamado | ticket | a support ticket |
 | chave candidata | candidate key | |
 | chave quente | hot key | a key that takes a disproportionate share of the load; `sal na chave` is `salt the key` |
 | Cidadela | Citadel | the HTTP & Security island's setting |
 | ciência | awareness | GDPR: `72 h from awareness` of a breach |
+| Cobrança (contexto) | Collections | the debt-collection context in DDD; plain `cobrança` is `charge` |
 | Cofre (a place) | Vault | the Treasurer's vault in the Password hashing master |
 | colunar larga | wide-column | the NoSQL family |
 | comandante, comunicador | commander, communicator | incident roles; `operador` in this sense is `operator` |
+| compensação | compensation | saga; the verb is `compensate` |
+| consistência eventual | eventual consistency |  |
+| contexto delimitado | bounded context | DDD |
 | controlador | data controller | GDPR; plain `controller` is a Spring controller |
+| coreografia, orquestração | choreography, orchestration | saga and events |
 | dependência funcional | functional dependency | |
 | descarte de carga | load shedding | |
 | dias úteis | business days | |
+| discordar e se comprometer | disagree and commit |  |
+| em dúvida | in doubt | a 2PC participant that voted yes and waits for the decision |
+| endereço de resposta | reply address | tied to `replyTo` and request-reply; elsewhere `resposta` is `response` |
+| enriquecedor | enricher | an enterprise integration pattern (EIP) |
 | escrevente | scribe | a clerk's assistant; flavor in the transactions master |
 | escrita confirmada | acknowledged write | |
+| escrita dupla | dual write |  |
 | estampida | stampede | cache stampede |
 | esteira | pipeline | CI/CD; an NPC may say "line" in a voice line |
 | etiqueta | label | a Git branch or ref pointer, as a lesson metaphor |
+| fachada | facade | the strangler-fig facade |
 | falha em cascata | cascading failure | |
+| Faturamento (contexto) | Invoicing | a DDD context; `fatura` and `nota` are `invoice` |
 | ficha | card | an index card, as a lesson metaphor; a token-bucket `ficha` is `token` |
 | fichário | card file | the box of index cards |
 | FN (1FN, 2FN, 3FN) | NF (1NF, 2NF, 3NF) | normal forms |
@@ -350,26 +384,40 @@ if the PT word has more than one meaning.
 | ida ao banco | trip to the database | |
 | índice remissivo | back-of-book index | a pun on the NPC surname `Remissivo` |
 | instável | flaky | a test that sometimes passes and sometimes fails |
+| irmãs | siblings | Dynamo-style conflicting versions of one value |
 | janela fixa, janela deslizante | fixed window, sliding window | rate limiting |
+| líder, seguidor, candidato | leader, follower, candidate | Raft roles |
+| linguagem ubíqua | ubiquitous language | DDD |
 | lista de proibidos | deny list | not `blocklist` |
 | livro de protocolo | logbook | the write-ahead log metaphor |
 | livro-caixa | ledger | a cash book, a metaphor; `livro-razão` is also `ledger` |
+| maioria | majority | quorum |
 | manada | herd | `thundering herd` |
+| mandato | term | a Raft term (an election round) |
+| meio de pagamento | payment method | `Method` in code |
 | Metrópole | Metropolis | the System Design region |
+| modelo canônico | canonical model | EIP |
 | modo degradado | degraded mode | |
+| monólito | monolith | `monólito modular` is `modular monolith`; `monólito distribuído` is `distributed monolith` |
+| não objetivos | non-goals | design doc |
 | nota (fiscal) | invoice | the Brazilian tax invoice issued after an order |
+| objeto de valor | value object | DDD |
 | operador | processor | GDPR; `suboperador` is `sub-processor` |
 | orçamento de erro | error budget | `orçamento` alone is `budget` |
 | padrão de acesso | access pattern | |
 | par (de um join) | pair | a pair of rows the join produces |
 | placar | scoreboard | the shared counter in the rate-limiter master; `Sensei Akemi do Placar` is `of the Scoreboard` |
+| ponto a ponto | point-to-point | a messaging channel |
+| ponto sem volta | point of no return | saga |
 | Porto | Harbor | the Networking region, referenced from other masters |
 | prefeitura | city hall | the municipal system a consumer calls |
 | presença | presence | chat: who is online |
 | primário, secundário | primary, secondary | leader-follower roles |
 | purge por etiqueta | purge by tag | Surrogate-Key or Cache-Tag |
 | Quartel | Barracks | the Master-at-Arms' post in the OWASP master |
+| régua de cobrança | dunning schedule | the collections context |
 | relé | relay | a panel title in the Scale & Observability boss |
+| relógio vetorial | vector clock |  |
 | réplica síncrona, réplica assíncrona | synchronous replica, asynchronous replica | |
 | roteiro (mock) | script | Mockito stubbing: a mock follows a script |
 | salvo-conduto | safe-conduct | a pass that travels with the bearer; OAuth/JWT imagery |
@@ -614,10 +662,14 @@ if the PT word has more than one meaning.
 | teto | ceiling | `cap` for a limit set on purpose |
 | tipo | type | |
 | titular | data subject | GDPR; an account owner is `holder` |
+| título (financeiro) | receivable | a debt a customer owes |
+| token de cerca | fencing token |  |
 | tópico | topic | |
 | tráfego | traffic | |
 | transação | transaction | |
-| transação comum | regular transaction | |
+| transação comum | regular transaction | a plain database transaction; a transaction two stores share is a `shared transaction` |
+| transação pivô | pivot transaction | saga |
+| transferência de estado | state transfer | an event that carries the state, not just a notification |
 | trava | lock | |
 | trecho | chunk | RAG: a piece of a document that is indexed and retrieved; a piece of code or text is a `snippet`; a contiguous part of an array is a `subarray` |
 | troca de primário | primary switch | |
@@ -625,6 +677,7 @@ if the PT word has more than one meaning.
 | tumba | tombstone | an LSM delete marker |
 | Usina | Plant | the Scale & Observability region, referenced from other masters |
 | usuário | user | |
+| Vale | the Spring island | a reference to the Spring island from another master's text |
 | valor | value | an amount of money is `amount` |
 | variável de ambiente | environment variable | |
 | varredor | sweeper | the job that returns expired leases to the queue |
@@ -633,6 +686,7 @@ if the PT word has more than one meaning.
 | vazão | throughput | |
 | vencimento | due date |  |
 | versão | version | |
+| virada | cutover | switching traffic to the new system |
 | vitrine | storefront | a shop's display page; the cache key `vitrine:...` is `storefront:...` |
 | vizinho | neighbor | graphs; `vizinho mais próximo` is `nearest neighbor` |
 

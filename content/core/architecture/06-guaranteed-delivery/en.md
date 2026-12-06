@@ -1,0 +1,479 @@
++++
+title = "Guaranteed delivery: idempotency and outbox"
+npc = "Ms. Hildegarda Canhoto"
+hello = [
+  "Every barrel I carry from island to island comes back with a signed stub.",
+  "If the stub doesn't come back, I carry the barrel again. Whoever receives it had better know how to handle a repeated barrel.",
+]
+after = "Repeating is fine. Spoiling is not. Keep that in your pocket along with the stub."
+
+[techniques.absolute-value-effect]
+name = "Write the value, not the delta"
+desc = "For the same message delivered twice: write the result (SET status = 'PAID') instead of the delta (balance = balance - 120), and reapplying changes nothing. It doesn't protect against an old value written over a new one."
+
+[techniques.kafka-exactly-once-boundary]
+name = "Exactly-once only inside Kafka"
+desc = "A Kafka transaction with read_committed covers topics and offsets; writing to a database, API or email stays at-least-once and needs idempotency."
+
+[techniques.pending-by-state]
+name = "Relay fetches by state"
+desc = "The outbox relay reads WHERE published_at IS NULL, not id > last: commit order is not id order, and the cursor skips an event."
++++
+
+# Ack before or after
+
+- Every consumer performs the effect and acknowledges to the broker. Two systems, so the two are not atomic.
+- Ack before is at-most-once and loses. Ack after is at-least-once and repeats. For business events, repeating is the lesser evil.
+- Duplicates come from a crash, rebalance, ack timeout, producer retry and manual replay: the effect has to withstand them.
+- When I can, I write the final value (status = 'PAID'), never the delta (balance - 120). Reapplying becomes harmless.
+
+## ideia.md
+
+```md
+# Ack before or after
+- The consumer performs the **effect** (writes the charge) and **acknowledges**: an ack in RabbitMQ, an offset commit in Kafka.
+- Two systems: no way to do both atomically.
+- **Ack before** is **at-most-once**: it crashed halfway, the message is lost.
+- **Ack after** is **at-least-once**: it crashed between the effect and the ack, the message comes back.
+- Losing is worse than repeating: for business events, the default is at-least-once.
+**Repeating is fine, spoiling is not.** Like the doorman who checks a boleto (Brazilian payment slip) number: "that one already arrived".
+```
+
+```notes
+2 = "Auto commit runs inside `poll()` and acknowledges what the previous poll delivered: in a synchronous loop, an already processed batch."
+5 = "Duplicates don't come only from a crash: a Kafka rebalance, an ack timeout, a producer retry and a manual replay also redeliver."
+```
+
+```panel
+kind = "flow"
+title = "Where a crash hurts"
+steps = [
+  "receives",
+  "effect",
+  "COMMIT",
+  "ack",
+]
+```
+
+## Redelivery.java
+
+```java
+import java.util.*;
+
+public class Redelivery {
+    record Msg(String id, String order) {}
+
+    public static void main(String[] args) {
+        // crashed before the ack: the same message
+        // arrives twice (at-least-once)
+        var m = new Msg("msg-7f3a", "1001");
+        var deliveries = List.of(m, m);
+
+        int balance = 500;      // effect as a delta
+        String status = "NEW";  // absolute value
+        Set<String> done = new HashSet<>();
+        int charges = 0;        // with the id marked
+
+        for (Msg e : deliveries) {
+            balance = balance - 120;
+            status = "PAID";
+            if (done.add(e.id())) charges++;
+        }
+        System.out.println("deliveries: "
+            + deliveries.size());
+        System.out.println("balance - 120: " + balance
+            + " (expected 380)");
+        System.out.println("status = PAID: " + status);
+        System.out.println("charges with id: "
+            + charges);
+    }
+}
+```
+
+```output
+deliveries: 2
+balance - 120: 260 (expected 380)
+status = PAID: PAID
+charges with id: 1
+```
+
+```notes
+18 = "Delta: each delivery subtracts again."
+19 = "Final value: the 2nd write changes nothing."
+```
+
+## incidente-rebalance.log
+
+{{quiz:c1-incident-1}}
+
+# The key that says "already arrived"
+
+- The consumer writes the message id to a table with a PK, in the same transaction as the effect, with INSERT ... ON CONFLICT DO NOTHING.
+- If the INSERT writes nothing, the message was already applied: I skip the effect and acknowledge as usual.
+- The id comes from the producer and is stable. A UUID generated in the consumer never matches the key.
+- SELECT first and INSERT later has a race; an in-memory Set vanishes on restart. Only the constraint in the transaction closes both windows.
+- If the effect is calling the PSP, I send an idempotency key derived from the id and write the intent as pending first.
+
+## ideia.md
+
+```md
+# The key that says "already arrived"
+- The message carries a **stable id**, created by the producer: the same on every redelivery.
+- The consumer writes that id to a table with a **PK** (Primary Key), **in the same transaction as the effect**.
+- Did `INSERT ... ON CONFLICT DO NOTHING` write 0 rows? It was already applied: skip the effect and acknowledge.
+- A **UUID** (Universally Unique Identifier) generated in the consumer never matches the key.
+- When the effect is already idempotent (`status = 'PAID'`, an upsert by the natural key), the table is redundant.
+- An effect outside the database, like charging at the **PSP** (Payment Service Provider): the rollback doesn't undo the call. The message id goes as the **idempotency key**, and the provider recognizes the repeat.
+```
+
+```notes
+3 = "Keep the ids longer than the topic retention plus the replay window. After that, delete in batches or DROP the day's partition."
+4 = "Asking first (\"does it exist?\") and inserting later leaves a window: two instances ask together and both charge. The PK decides in a single operation."
+```
+
+```panel
+kind = "table"
+title = "processed_messages"
+header = ["Column", "Type"]
+rows = [
+  ["`consumer`", "text"],
+  ["`message_id`", "uuid"],
+  ["PRIMARY KEY", "(consumer, message_id)"],
+]
+```
+
+```panel
+kind = "list"
+title = "In Spring"
+items = [
+  "`@KafkaListener` + `@Transactional` on the same method.",
+  "Did `INSERT ... ON CONFLICT DO NOTHING` return 0? `return`.",
+  "Otherwise, write the charge: both do their COMMIT together.",
+  "The container acknowledges the offset after the method returns, that is, after the COMMIT.",
+]
+```
+
+## IdempotentConsumer.java
+
+```java
+import java.util.*;
+
+public class IdempotentConsumer {
+    record Msg(String id, String order) {}
+
+    // database: the transaction only shows at COMMIT
+    static List<String> charges;
+    static Set<String> processed;
+    // broker: only leaves the queue on the ack
+    static Deque<Msg> queue;
+
+    static void consume(boolean idem,
+                        boolean crash) {
+        Msg m = queue.peekFirst();
+        var chg = new ArrayList<>(charges);
+        var proc = new HashSet<>(processed);
+        if (idem && !proc.add(m.id()))
+            System.out.println("  " + m.id()
+                + " already processed:"
+                + " skips and just acks");
+        else chg.add(m.order() + " R$ 120");
+        charges = chg;
+        processed = proc;     // COMMIT
+        if (crash) {
+            System.out.println("  crashed before the ack");
+            return;
+        }
+        queue.pollFirst();    // ack
+    }
+
+    static void scenario(String t, boolean idem) {
+        System.out.println(t);
+        charges = new ArrayList<>();
+        processed = new HashSet<>();
+        queue = new ArrayDeque<>(List.of(
+            new Msg("msg-7f3a", "order 1001")));
+        consume(idem, true);    // charges and crashes
+        consume(idem, false);   // comes back, rereads
+        System.out.println("  charges: "
+            + charges);
+    }
+
+    public static void main(String[] a) {
+        scenario("1. ack after, no idempotency:",
+            false);
+        scenario("2. ack after, idempotent:", true);
+    }
+}
+```
+
+```output
+1. ack after, no idempotency:
+  crashed before the ack
+  charges: [order 1001 R$ 120, order 1001 R$ 120]
+2. ack after, idempotent:
+  crashed before the ack
+  msg-7f3a already processed: skips and just acks
+  charges: [order 1001 R$ 120]
+```
+
+```notes
+17 = "Equivalent to `INSERT ... ON CONFLICT DO NOTHING`: returns false if the id already exists."
+23 = "The charge and the mark go in together, or neither does."
+24 = "The at-least-once window: the effect is already written, the ack hasn't gone out yet."
+```
+
+## armadilha.java
+
+{{quiz:c2-trap-1}}
+
+# Write and notify: dual write and outbox
+
+- Saving to the database and publishing to the broker are two writes with no shared transaction: @Transactional covers the database, not Kafka.
+- Dual write fails both ways: an order with no event, or a phantom event for an order that was rolled back.
+- In the outbox, the event goes into a table in the same transaction as the order, and a relay publishes, waits for the ack and marks it.
+- The relay reads by state (published_at IS NULL, never id > last) or by CDC, which reads the WAL.
+- The relay also crashes between publishing and marking: the outbox guarantees nothing is lost, idempotency makes repeating harmless.
+
+## ideia.md
+
+```md
+# Write and notify: dual write and outbox
+- Saving the order and publishing the event are **two writes** with no shared transaction. `@Transactional` covers the database, not Kafka.
+- **Dual write** fails both ways: an order with no event, or a phantom event for an undone order.
+- **Outbox**: the event goes into an `outbox` table **in the same transaction** as the order.
+- A separate **relay** reads the pending rows, publishes, waits for the ack and marks them.
+- The relay reads by polling or by **CDC** (Change Data Capture), which reads the **WAL** (Write-Ahead Log).
+- The relay also crashes between publishing and marking: **at-least-once up to the broker**. The consumer from ch. 2 is still required.
+```
+
+```notes
+2 = "Why not 2PC (two-phase commit)? Kafka doesn't take part in it, and 2PC is slow and makes a coordinator a single point."
+3 = "AFTER_COMMIT still loses the event if the process crashes right after the COMMIT. Modulith's publication registry is the same idea as the outbox."
+4 = "The `aggregate_id` becomes the Kafka key: the events of the same order stay in order in the partition."
+```
+
+```panel
+kind = "flow"
+title = "One write, then the relay"
+steps = [
+  "BEGIN",
+  "INSERT orders",
+  "INSERT outbox",
+  "COMMIT",
+  "relay reads pending",
+  "send + waits for the ack",
+  "UPDATE published",
+]
+```
+
+```panel
+kind = "table"
+title = "How the relay reads"
+header = ["Relay", "Cost"]
+rows = [
+  ["polling", "interval latency and queries on the database"],
+  ["CDC (Debezium)", "operating Kafka Connect and the replication slot"],
+]
+```
+
+## OutboxRelay.java
+
+```java
+import java.util.*;
+
+public class OutboxRelay {
+    static class Row {
+        final String ev; boolean published;
+        Row(String ev) { this.ev = ev; }
+    }
+    static List<String> orders = new ArrayList<>();
+    static List<Row> outbox = new ArrayList<>();
+    static List<String> topic = new ArrayList<>();
+
+    static void dualWrite(String o, boolean up) {
+        orders.add(o);               // COMMIT
+        if (!up) throw new
+            IllegalStateException("broker down");
+        topic.add("ev-00");          // send
+    }
+
+    static void createWithOutbox(String o, String ev) {
+        orders.add(o);
+        outbox.add(new Row(ev));
+    }
+
+    // reads by state, publishes and only then marks
+    static void relay(boolean crashBeforeMarking) {
+        for (Row r : outbox) {
+            if (r.published) continue;
+            topic.add(r.ev);         // send + ack
+            if (crashBeforeMarking) return;
+            r.published = true;
+        }
+    }
+
+    public static void main(String[] a) {
+        try { dualWrite("order 1001", false); }
+        catch (IllegalStateException e) {}
+        System.out.println("1. dual write: database "
+            + orders + " | topic " + topic);
+        System.out.println(
+            "   → order exists, event lost");
+
+        createWithOutbox("order 1002", "ev-02");
+        relay(true);   // publishes and crashes
+        relay(false);  // the row is still pending
+        System.out.println("2. outbox: topic "
+            + topic);
+        var seen = new HashSet<String>();
+        long n = topic.stream()
+            .filter(seen::add).count();
+        System.out.println(
+            "   → consumer applied " + n + " time");
+    }
+}
+```
+
+```output
+1. dual write: database [order 1001] | topic []
+   → order exists, event lost
+2. outbox: topic [ev-02, ev-02]
+   → consumer applied 1 time
+```
+
+```notes
+19 = "BEGIN; INSERT orders; INSERT outbox; COMMIT: all or nothing."
+27 = "By state, not by id cursor: COMMIT doesn't come out in id order, and the cursor would skip the late row."
+29 = "Crashed here: the row stays pending and goes out again in the next round."
+```
+
+## armadilha.java
+
+{{quiz:c3-trap-1}}
+
+# Exactly-once: how far Kafka goes
+
+- The idempotent producer, the default since Kafka 3.0, only removes duplicates from its own retries, in the same session.
+- A Kafka transaction with read_committed makes writing to topics and advancing the offset atomic: exactly-once only from Kafka to Kafka.
+- Database, provider and email stay outside: for them, at-least-once + idempotency, or the offset saved in the database in the effect's transaction.
+- With Kafka and JPA in the same listener, the database commits first and Kafka after: best-effort one-phase commit, so the write stays idempotent.
+
+## ideia.md
+
+```md
+# Exactly-once: how far Kafka goes
+- **Idempotent producer** (the default since 3.0): the broker discards the repeat from its own retries.
+- **Transaction** + `read_committed`: writing to topics and advancing the offset become a single commit.
+- That is exactly-once **from Kafka to Kafka**, as in Kafka Streams with `exactly_once_v2`.
+- Database, provider and email stay outside. For them: at-least-once + idempotency (**effectively once**).
+```
+
+```notes
+3 = "In `application.yml`: `transaction-id-prefix: billing-tx-`, `isolation-level: read_committed` and `enable-auto-commit: false`."
+```
+
+```panel
+kind = "table"
+title = "The four semantics"
+header = ["Semantics", "How", "Risk", "When"]
+rows = [
+  ["at-most-once", "ack before", "silent loss", "telemetry"],
+  ["at-least-once", "ack after", "duplicate", "business event"],
+  ["Kafka exactly-once", "transaction + `read_committed`", "outside effect repeats", "Kafka to Kafka"],
+  ["effectively once", "at-least-once + idempotency", "wrong key", "database, provider, email"],
+]
+```
+
+## Boundary.java
+
+```java
+import java.util.*;
+
+public class Boundary {
+    static List<String> topicB = new ArrayList<>();
+    static List<String> database = new ArrayList<>();
+    static int offsetA = 0;
+
+    // reads from A, charges in the database, writes to B
+    static void cycle(String msg, boolean crash) {
+        // Kafka transaction: B and the offset of A
+        var tx = new ArrayList<String>();
+        tx.add("invoice-" + msg);
+        database.add("charge " + msg); // outside it
+        if (crash) {
+            System.out.println("crashed before the commit");
+            return;        // the transaction aborts
+        }
+        topicB.addAll(tx);   // commit: both
+        offsetA++;           // together or neither
+    }
+
+    public static void main(String[] a) {
+        String[] topicA = { "1001" };
+        cycle(topicA[offsetA], true);
+        cycle(topicA[offsetA], false); // comes back
+        System.out.println("topic B: " + topicB
+            + " → once");
+        System.out.println("database: " + database
+            + " → repeated");
+    }
+}
+```
+
+```output
+crashed before the commit
+topic B: [invoice-1001] → once
+database: [charge 1001, charge 1001] → repeated
+```
+
+```notes
+13 = "The database isn't in the Kafka transaction: when it aborts, the charge stays."
+```
+
+## incidente-email.txt
+
+{{quiz:c4-incident-1}}
+
+# Going deeper: what the interviewer digs into
+
+- read_committed only reads up to the LSO: an open transaction blocks the partition with no error until transaction.timeout.ms, 60 s.
+- Each transactional.id has a coordinator and an epoch. A zombie with an old epoch gets ProducerFencedException, so the prefix is stable and unique per instance.
+- A relay with FOR UPDATE SKIP LOCKED trades away per-aggregate order: one active relay, a hash of the aggregate_id, or CDC.
+- A stopped Debezium connector holds the WAL in the slot and fills the disk: alert on pg_replication_slots, max_slot_wal_keep_size and a heartbeat.
+
+## incidente-lso.log
+
+{{quiz:c5-incident-1}}
+
+## ideia.md
+
+```md
+# The Kafka transaction inside
+- The `transactional.id` points to a **coordinator**: the leader of a partition of `__transaction_state`.
+- `initTransactions()` gets a producer id and an **epoch**, the producer's generation.
+- Each partition written is registered; `sendOffsetsToTransaction` adds the offsets.
+- On commit: prepare, write **markers** to each partition and complete.
+```
+
+```notes
+3 = "Zombie fencing: the new instance raises the epoch, and the old one gets ProducerFencedException. A random id on every startup turns the fence off."
+```
+
+```panel
+kind = "flow"
+title = "From start to commit"
+caption = "It is a two-phase commit, but entirely inside Kafka."
+steps = [
+  "transactional.id",
+  "coordinator",
+  "producer id + epoch",
+  "partitions registered",
+  "prepare-commit",
+  "markers",
+  "completed",
+]
+```
+
+## incidente-slot.log
+
+{{quiz:c5-incident-2}}
