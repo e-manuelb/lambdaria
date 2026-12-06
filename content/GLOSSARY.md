@@ -223,6 +223,8 @@ if the PT word has more than one meaning.
 | amortizado | amortized | cost averaged over many operations, as in `ArrayList.add` |
 | antifraude | anti-fraud | `antifraud` as a log tag or service name |
 | aplicação | application | `app` where the PT says `app` |
+| aprendiz | apprentice | how some masters address the player, like `novato` (`newcomer`) |
+| aprendiz preguiçoso | lazy learner | machine learning: a model that only works at query time, such as k-nearest neighbors |
 | aquecimento | warm-up | the JIT warm-up before traffic |
 | aresta | edge | graphs |
 | árvore | tree | |
@@ -242,6 +244,7 @@ if the PT word has more than one meaning.
 | camada | layer | |
 | campo | field | |
 | capacidade | capacity | |
+| característica | feature | machine learning: one measured attribute of a data point |
 | carga | load | `teste de carga` is `load test` |
 | caso recursivo | recursive case | recursion |
 | caso-base | base case | recursion |
@@ -257,7 +260,7 @@ if the PT word has more than one meaning.
 | classe | class | |
 | cliente | client | the software side; a person who buys is `customer` |
 | CNPJ | CNPJ | Brazil's company taxpayer ID; explain it once in EN where it first appears |
-| cobrança | charge | Fintech: a charge to a customer |
+| cobrança | charge | Fintech: a charge to a customer; `billing` where it means the activity of billing customers (Algorithms, `12-algo-next-steps`) |
 | código | code | |
 | coleção | collection | |
 | coleta | collection | garbage collection; `coleta mista` is `mixed collection` |
@@ -348,6 +351,7 @@ if the PT word has more than one meaning.
 | janela | window | `janela de contexto` is an LLM's `context window` |
 | juros | interest | |
 | laço | loop | |
+| lâmpada | lamp | the bit panel of a Bloom filter in the lessons: lit or unlit |
 | lançamento | entry | an accounting entry (Batch, Fintech) |
 | latência | latency | |
 | leitura | read | `reads` in the plural |
@@ -387,6 +391,7 @@ if the PT word has more than one meaning.
 | origem | origin | |
 | pacote | package | a network packet is `packet` |
 | padrão | default | a design pattern is `pattern` |
+| padronização | standardization | rescaling a feature to mean 0 and standard deviation 1 |
 | página | page | |
 | pagamento | payment | |
 | papel | role | Spring Security (`ROLE_...`) |
@@ -443,6 +448,7 @@ if the PT word has more than one meaning.
 | serviço | service | |
 | sessão | session | |
 | seta | arrow | the lessons' picture of a pointer; the technical term is `pointer` |
+| sobreajuste | overfitting | machine learning |
 | sobrecarga | overload | Java method overloading is `overloading` |
 | sobrescrever, sobrescrita | override, overriding | Java method overriding; overloading is `sobrecarga` |
 | subida | startup | an application starting up |
@@ -459,10 +465,12 @@ if the PT word has more than one meaning.
 | trava | lock | |
 | trecho | chunk | RAG: a piece of a document that is indexed and retrieved; a piece of code or text is a `snippet` |
 | troco | change | money given back; the coin-change problem |
+| tumba | tombstone | an LSM delete marker |
 | usuário | user | |
 | valor | value | an amount of money is `amount` |
 | variável de ambiente | environment variable | |
 | vazamento | leak | a memory or connection leak |
+| vazamento de dados | data leakage | machine learning: test information leaking into training |
 | vazão | throughput | |
 | vencimento | due date |  |
 | versão | version | |
