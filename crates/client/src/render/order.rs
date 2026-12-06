@@ -92,17 +92,35 @@ pub struct Drawn<T> {
     pub item: T,
 }
 
-/// Only the drawables that reach into `view`, back to front. Culling comes
-/// first, so only what is on screen is sorted.
+/// Only the drawables of `items` that reach into `view`, back to front,
+/// into `out`. Culling comes first, so only what is on screen is sorted.
+///
+/// `out` is the caller's list, kept from frame to frame: it is emptied and
+/// refilled in place, so once it has grown to the most drawables a frame
+/// shows, a frame allocates nothing for it.
+pub fn cull_and_sort_into<T>(
+    items: impl IntoIterator<Item = Drawn<T>>,
+    view: &Rect,
+    out: &mut Vec<Drawn<T>>,
+) {
+    // Book ch. 8 (vectors): `clear` drops the old entries but keeps the
+    // memory, and `extend` writes into it; the vector only grows when a
+    // frame has more drawables than any frame before it.
+    out.clear();
+    // Book ch. 13 (iterators): `filter` keeps the drawables in view as
+    // they pass, without building a list of the rest.
+    out.extend(items.into_iter().filter(|d| d.bounds.intersects(view)));
+    // Book ch. 13 (closures): the closure picks the key to sort by. The
+    // keys are unique (the stable id), so the unstable sort gives the same
+    // order as a stable one, and it sorts in place, with no buffer.
+    out.sort_unstable_by_key(|d| d.key);
+}
+
+/// `cull_and_sort_into` into a new vector, for the tests.
+#[cfg(test)]
 pub fn cull_and_sort<T>(items: Vec<Drawn<T>>, view: &Rect) -> Vec<Drawn<T>> {
-    // Book ch. 13 (iterators): `into_iter` takes the items by value,
-    // `filter` keeps those in view, `collect` builds the new vector.
-    let mut kept: Vec<Drawn<T>> = items
-        .into_iter()
-        .filter(|d| d.bounds.intersects(view))
-        .collect();
-    // Book ch. 13 (closures): the closure picks the key to sort by.
-    kept.sort_by_key(|d| d.key);
+    let mut kept = Vec::new();
+    cull_and_sort_into(items, view, &mut kept);
     kept
 }
 
@@ -288,5 +306,44 @@ mod tests {
             names(&order),
             ["inside", "touching the corner", "head in view"]
         );
+    }
+
+    #[test]
+    fn drawn_list_never_grows() {
+        // 40 objects and 5 players, frame after frame, with the camera
+        // moving: the list kept between frames is refilled in place.
+        let objects: Vec<_> = (0..40)
+            .map(|i| {
+                let (x, y) = (i % 8, i / 8);
+                let footprint = Footprint {
+                    x0: x,
+                    y0: y,
+                    x1: x + 1,
+                    y1: y + 1,
+                };
+                object("thing", footprint, i as u64)
+            })
+            .collect();
+        let frame = |list: &mut Vec<Drawn<&'static str>>, view: &Rect| {
+            let players = (0..5).map(|k| character("p", feet_on(k, 2), 100 + k as u64));
+            cull_and_sort_into(objects.iter().cloned().chain(players), view, list);
+        };
+        // The first frame shows everything, so the list grows to fit.
+        let mut list = Vec::new();
+        frame(&mut list, &EVERYTHING);
+        assert_eq!(list.len(), 45);
+        let (cap, start) = (list.capacity(), list.as_ptr());
+        for i in 0..300 {
+            let view = Rect {
+                x: (i * 3) % 300 - 40,
+                y: 0,
+                w: 120,
+                h: 120,
+            };
+            frame(&mut list, if i % 50 == 0 { &EVERYTHING } else { &view });
+            assert!(list.windows(2).all(|w| w[0].key < w[1].key), "sorted");
+            assert_eq!(list.capacity(), cap, "no reallocation");
+            assert_eq!(list.as_ptr(), start, "the same memory");
+        }
     }
 }

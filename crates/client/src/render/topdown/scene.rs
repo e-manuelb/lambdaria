@@ -1,6 +1,7 @@
 //! A top-down scene laid out for drawing: the static floor (tiles, room
 //! walls, everything flat and the wall pieces) as one picture, the
-//! standing objects as one picture per look, each placed and given its
+//! standing objects as one picture per look (and per frame for the trees
+//! and the fountain of the layer of life), each placed and given its
 //! depth key, and by night the picture of the night itself, to darken the
 //! characters. Built once per scene and again when night falls or ends
 //! (maps sheet, `buildWorld`), never per frame.
@@ -9,7 +10,7 @@
 
 use std::collections::HashMap;
 
-use lambdaria_shared::map::{Map, Object};
+use lambdaria_shared::map::{Map, Object, ObjectKind};
 
 use super::art::{Light, Pixels};
 use super::objects::{self, Layers, Look};
@@ -17,17 +18,53 @@ use super::palette::{NIGHT_PLAZA, NIGHT_ROOM};
 use super::{floors, night, tile_to_world};
 use crate::render::depth::Footprint;
 use crate::render::iso::Rect;
+use crate::render::life::top;
 use crate::render::order::DepthKey;
+
+/// How a standing object moves (spec 11, the layer of life). Its pictures
+/// are all drawn once; a frame only picks which one to show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Anim {
+    /// One picture.
+    Still,
+    /// A tree on `tile`: three pictures, the canopy one pixel left, in
+    /// place and one pixel right, picked by `top::sway`.
+    Sway { tile: (i32, i32) },
+    /// The fountain: its pictures in turn (`top::fountain_frame`).
+    Cycle,
+}
+
+impl Anim {
+    /// Which of an object's `frames` pictures shows at `now`.
+    pub fn frame(self, now: f64, frames: usize) -> usize {
+        let i = match self {
+            Anim::Still => 0,
+            Anim::Sway { tile } => (top::sway(now, tile) + 1) as usize,
+            Anim::Cycle => top::fountain_frame(now, frames),
+        };
+        i.min(frames.saturating_sub(1))
+    }
+}
+
+/// One picture of a standing object, and where its top-left pixel goes in
+/// world pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Frame {
+    /// Its index in `Stage::pictures`.
+    pub picture: usize,
+    pub at: (i32, i32),
+}
 
 /// A standing object of the scene.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Placed {
     /// Its index in the map's objects.
     pub object: usize,
-    /// Its picture in `Stage::pictures`.
-    pub picture: usize,
-    /// Where the picture's top-left pixel goes, and what it covers, in
-    /// world pixels (for culling).
+    /// Its pictures: one, or one per frame of its animation.
+    pub frames: Vec<Frame>,
+    pub anim: Anim,
+    /// What its pictures cover, all frames together, in world pixels (for
+    /// culling).
     pub bounds: Rect,
     pub key: DepthKey,
 }
@@ -40,9 +77,12 @@ pub struct Stage {
     /// By night: what a white pixel turns into at each place of the floor
     /// picture (`night::factor`).
     pub shade: Option<Pixels>,
-    /// One picture per standing look, in local pixels of its object.
+    /// One picture per standing look and frame, in local pixels of its
+    /// object.
     pub pictures: Vec<Pixels>,
     pub placed: Vec<Placed>,
+    /// Where each chimney's smoke rises from, in world pixels.
+    pub smoke: Vec<(i32, i32)>,
 }
 
 /// The world pixel of an object's footprint's top-left corner.
@@ -61,13 +101,37 @@ fn footprint(o: &Object) -> Footprint {
     }
 }
 
+/// How an object with `look` on `tile` moves.
+fn anim_of(look: &Look, frames: usize, tile: (i32, i32)) -> Anim {
+    match look.kind {
+        _ if frames < 2 => Anim::Still,
+        ObjectKind::Tree => Anim::Sway { tile },
+        _ => Anim::Cycle,
+    }
+}
+
+/// The smallest rectangle around both `a` and `b`.
+fn union(a: Rect, b: Rect) -> Rect {
+    let (x0, y0) = (a.x.min(b.x), a.y.min(b.y));
+    let (x1, y1) = ((a.x + a.w).max(b.x + b.w), (a.y + a.h).max(b.y + b.h));
+    Rect {
+        x: x0,
+        y: y0,
+        w: x1 - x0,
+        h: y1 - y0,
+    }
+}
+
 /// Lays out `map` (a room if `interior`) by day or by night.
 pub fn stage(map: &Map, interior: bool, night: bool) -> Stage {
     let tint = if interior { NIGHT_ROOM } else { NIGHT_PLAZA };
+    // Each object's look, and every picture it is shown in (one, or one
+    // per frame of the layer of life); the look itself is the still one.
     let looks: Vec<Look> = map.objects().iter().map(|o| Look::of(map, o)).collect();
+    let frames: Vec<Vec<Look>> = looks.iter().map(Look::frames).collect();
     // Each look is drawn once, however many objects share it.
     let mut drawn: HashMap<&Look, Layers> = HashMap::new();
-    for look in &looks {
+    for look in looks.iter().chain(frames.iter().flatten()) {
         // Book ch. 13 (closures): `or_insert_with` runs the closure, and so
         // draws the look, only the first time it is met.
         drawn
@@ -87,38 +151,52 @@ pub fn stage(map: &Map, interior: bool, night: bool) -> Stage {
             floor.draw(upper, x, y);
         }
     }
-    // 3. The standing objects: one picture per look, placed and keyed.
+    // 3. The standing objects: one picture per look and frame, placed and
+    // keyed.
     let mut pictures = Vec::new();
     let mut index: HashMap<&Look, usize> = HashMap::new();
     let mut placed = Vec::new();
     for (i, (o, look)) in map.objects().iter().zip(&looks).enumerate() {
-        if look.on_wall() {
+        if look.on_wall() || drawn[look].upper.is_none() {
             continue;
         }
-        let Some(upper) = &drawn[look].upper else {
-            continue;
-        };
-        let picture = *index.entry(look).or_insert_with(|| {
-            let mut p = upper.clone();
-            if night {
-                // Each picture is lit by its own lights; the floor around
-                // it by all of them.
-                night::apply(&mut p, &drawn[look].lights, tint);
-            }
-            pictures.push(p);
-            pictures.len() - 1
-        });
         let (x, y) = origin_px(o);
-        let p = &pictures[picture];
-        placed.push(Placed {
-            object: i,
-            picture,
-            bounds: Rect {
-                x: x - p.ox,
-                y: y - p.oy,
+        let mut shown = Vec::new();
+        let mut bounds: Option<Rect> = None;
+        for frame in &frames[i] {
+            let Some(upper) = &drawn[frame].upper else {
+                continue;
+            };
+            let picture = *index.entry(frame).or_insert_with(|| {
+                let mut p = upper.clone();
+                if night {
+                    // Each picture is lit by its own lights; the floor
+                    // around it by all of them.
+                    night::apply(&mut p, &drawn[frame].lights, tint);
+                }
+                pictures.push(p);
+                pictures.len() - 1
+            });
+            let p = &pictures[picture];
+            let at = (x - p.ox, y - p.oy);
+            let covers = Rect {
+                x: at.0,
+                y: at.1,
                 w: p.w,
                 h: p.h,
-            },
+            };
+            bounds = Some(bounds.map_or(covers, |b| union(b, covers)));
+            shown.push(Frame { picture, at });
+        }
+        let Some(bounds) = bounds else {
+            continue;
+        };
+        let tile = (i32::from(o.origin.x), i32::from(o.origin.y));
+        placed.push(Placed {
+            object: i,
+            anim: anim_of(look, shown.len(), tile),
+            frames: shown,
+            bounds,
             // The footprint's bottom edge, or a building's porch.
             key: DepthKey {
                 y: objects::sort_edge(o),
@@ -126,6 +204,20 @@ pub fn stage(map: &Map, interior: bool, night: bool) -> Stage {
             },
         });
     }
+    // Book ch. 13 (iterators): every chimney, moved from its object's own
+    // pixels to the world's.
+    let smoke = map
+        .objects()
+        .iter()
+        .zip(&looks)
+        .flat_map(|(o, look)| {
+            let (x, y) = origin_px(o);
+            drawn[look]
+                .smoke
+                .iter()
+                .map(move |&(sx, sy)| (sx + x, sy + y))
+        })
+        .collect();
     let shade = night.then(|| {
         // Book ch. 13 (iterators): every object's lights, moved from its
         // own pixels to the world's.
@@ -150,6 +242,7 @@ pub fn stage(map: &Map, interior: bool, night: bool) -> Stage {
         shade,
         pictures,
         placed,
+        smoke,
     }
 }
 
@@ -170,7 +263,8 @@ mod tests {
             .placed
             .iter()
             .filter(|p| map.objects()[p.object].kind == ObjectKind::Tree);
-        let mut pics: Vec<usize> = trees.map(|p| p.picture).collect();
+        // The still picture (the canopy in place) of each tree.
+        let mut pics: Vec<usize> = trees.map(|p| p.frames[1].picture).collect();
         pics.sort_unstable();
         pics.dedup();
         assert_eq!(pics.len(), 2, "round and pine");

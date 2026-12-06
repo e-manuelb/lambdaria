@@ -52,6 +52,8 @@ pub enum Kind {
     Leaf,
     Fish,
     Bird,
+    /// A firefly, at night on the top-down map.
+    Firefly,
 }
 
 /// One particle. Its position is a function of its age, so nothing about it

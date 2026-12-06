@@ -66,6 +66,7 @@ use crate::render::color::Rgba;
 use crate::render::depth::{self, Drawable, Footprint};
 use crate::render::iso::{self, Origin, Rect};
 use crate::render::life::night::{self, Lights, SHADE};
+use crate::render::life::top::{self, Fade};
 use crate::render::life::{self, Life};
 use crate::render::marker;
 use crate::render::minimap::{self, Minimap};
@@ -78,7 +79,7 @@ use crate::render::solid::Pen;
 use crate::render::sprite::{self, Arm, Facing, Pose, SpriteKey};
 use crate::render::tiles::TILE_PX;
 use crate::render::topdown::anchor;
-use crate::render::topdown::cache::{MiniArt, Piece, TopDownState};
+use crate::render::topdown::cache::{MiniArt, TopDownState};
 use crate::render::topdown::minimap::TopMinimap;
 use crate::render::topdown::palette::VOID;
 use crate::render::topdown::sprite::{
@@ -394,6 +395,9 @@ pub struct Scene {
     view: View,
     /// The top-down view's cached art, minimap and scratch canvas.
     topdown: RefCell<TopDownState>,
+    /// The top-down view's drawn list (objects and players in view, back
+    /// to front), refilled in place every frame.
+    top_drawn: RefCell<Vec<order::Drawn<TopItem>>>,
     /// `?footprints`, in debug builds: the top-down footprint overlay.
     footprints: bool,
     /// The `?sheet` and `?demo` views, in debug builds only.
@@ -507,6 +511,7 @@ impl Scene {
             forced_hour: night::hour_override(&query),
             view,
             topdown: RefCell::new(TopDownState::default()),
+            top_drawn: RefCell::new(Vec::new()),
             footprints: topdown::footprints_flag(&query),
             #[cfg(debug_assertions)]
             debug: RefCell::new(crate::debug::Debug::from_query(&query)),
@@ -1243,7 +1248,11 @@ impl Scene {
     /// The characters are the square-headed sprites of spec 11
     /// (`topdown::sprite`), each picture cached once; their names, bubbles
     /// and typing dots go on top (`draw_topdown_names`). The layer of life
-    /// follows in Task 8. The camera is kept for clicks (`top_camera`).
+    /// (`life::top`): the water's glints on the floor, the swaying trees
+    /// and the fountain among the objects, the smoke, butterflies and
+    /// fireflies over them; by night the night art laid over the day art
+    /// with the night's opacity. The camera is kept for clicks
+    /// (`top_camera`).
     fn draw_topdown(&self, now: f64, dpr: f64, (w, h): (u32, u32)) {
         // No iso camera: a click must not be read with the wrong projection.
         self.camera.set(None);
@@ -1272,32 +1281,47 @@ impl Scene {
         cam.h = (screen.1 + zoom - 1) / zoom;
         self.top_camera.set(Some(cam));
 
-        let lit = Lights::at(self.hour(now)).lit;
+        let fade = Fade::at(self.hour(now));
         let mut td = self.topdown.borrow_mut();
         // How the cache is checked: in a debug build, the console shows one
         // line per rebuild, so a session by day shows exactly one.
-        if let Some(pictures) = td.refresh(self.map_id.get(), map, interior, lit)
+        if let Some(pictures) = td.refresh(self.map_id.get(), map, interior, fade)
             && cfg!(debug_assertions)
         {
             let line = format!(
-                "top-down cache: drew the floor of {} ({}) and {pictures} pictures for {} objects; floors drawn so far: {}",
-                self.map_id.get(),
-                if lit { "night" } else { "day" },
+                "top-down cache: drew {pictures} pictures for {} objects of {} (night {:.2}: day art {}, night art {}); floors drawn so far: {}",
                 map.objects().len(),
-                td.fresh.floors,
+                self.map_id.get(),
+                fade.night,
+                td.day.is_some(),
+                td.night.is_some(),
+                td.fresh.floors + td.fresh_night.floors,
             );
             web_sys::console::log_1(&line.into());
         }
         if td.scratch.is_none() {
             td.scratch = offscreen(top_sprite::SPRITE_W as u32, top_sprite::SPRITE_H as u32);
         }
+        td.life(self.map_id.get(), map, interior, life_seed)
+            .life
+            .tick_at(now, &cam.view(), fade.night);
         let TopDownState {
-            art,
+            day,
+            night,
             scratch,
             sprites,
+            life,
             ..
         } = &mut *td;
-        let Some(art) = art.as_ref() else {
+        // The day and the night art, each with the opacity it is laid
+        // with: one of them by day or in full night, both during the fade.
+        let layers = [
+            day.as_ref().zip(fade.day_alpha()),
+            night.as_ref().zip(fade.night_alpha()),
+        ];
+        // Both arts lay the scene out the same way; either gives the
+        // pieces, their bounds and depth keys.
+        let Some(base) = layers.iter().flatten().map(|(art, _)| *art).next() else {
             return;
         };
         let Some(ctx) = context(&self.canvas) else {
@@ -1310,68 +1334,105 @@ impl Scene {
         ctx.set_image_smoothing_enabled(false);
         let z = f64::from(cam.zoom);
         let _ = ctx.set_transform(z, 0.0, 0.0, z, f64::from(-cam.x) * z, f64::from(-cam.y) * z);
-        let (x, y) = art.floor_at;
-        let _ = ctx.draw_image_with_html_canvas_element(&art.floor, x.into(), y.into());
+        for (art, alpha) in layers.iter().flatten() {
+            ctx.set_global_alpha(*alpha);
+            let (x, y) = art.floor_at;
+            let _ = ctx.draw_image_with_html_canvas_element(&art.floor, x.into(), y.into());
+        }
+        let view = cam.view();
+        let tint = top::tint(interior);
+        let flying = life.as_ref().map(|(_, l)| l);
+        if let Some(l) = flying {
+            top::draw_glints(
+                &mut FramePaint::new(&ctx),
+                &l.water,
+                &view,
+                now,
+                tint,
+                fade.night,
+            );
+        }
 
         let mut players = self.drawn.borrow_mut();
         world.drawn_into(now, &mut players);
         // Book ch. 13 (iterators): the objects and the players become one
-        // list of drawables, culled to the view and sorted by depth.
-        let items: Vec<order::Drawn<TopItem<'_>>> = art
-            .pieces
-            .iter()
-            .map(|p| order::Drawn {
-                key: p.key,
-                bounds: p.bounds,
-                item: TopItem::Thing(p),
-            })
-            .chain(players.iter().map(top_player))
-            .collect();
-        let items = order::cull_and_sort(items, &cam.view());
+        // list of drawables, culled to the view and sorted by depth, in
+        // the list kept from the last frame.
+        let things = base.pieces.iter().enumerate().map(|(i, p)| order::Drawn {
+            key: p.key,
+            bounds: p.bounds,
+            item: TopItem::Thing(i),
+        });
+        let people = players.iter().enumerate().map(|(i, p)| top_player(i, p));
+        let mut list = self.top_drawn.borrow_mut();
+        order::cull_and_sort_into(things.chain(people), &view, &mut list);
         let pal = self.palette.character;
-        for d in &items {
-            match &d.item {
-                TopItem::Thing(p) => {
-                    ctx.set_global_alpha(1.0);
-                    let _ = ctx.draw_image_with_html_canvas_element(
-                        &p.picture,
-                        p.bounds.x.into(),
-                        p.bounds.y.into(),
-                    );
+        for d in list.iter() {
+            match d.item {
+                TopItem::Thing(i) => {
+                    // The same frame of the animation in both arts.
+                    let frame = base.pieces[i].anim.frame(now, base.pieces[i].frames.len());
+                    for (art, alpha) in layers.iter().flatten() {
+                        let Some(f) = art.pieces.get(i).and_then(|p| p.frames.get(frame)) else {
+                            continue;
+                        };
+                        ctx.set_global_alpha(*alpha);
+                        let _ = ctx.draw_image_with_html_canvas_element(
+                            &f.picture,
+                            f.at.0.into(),
+                            f.at.1.into(),
+                        );
+                    }
                 }
                 TopItem::Player {
-                    player,
+                    index,
                     at,
                     feet,
                     seated,
                 } => {
+                    let player = &players[index];
                     ctx.set_global_alpha(player.alpha);
                     if !seated {
-                        top_sprite::draw_shadow(&mut FramePaint::new(&ctx), *feet);
+                        top_sprite::draw_shadow(&mut FramePaint::new(&ctx), feet);
                     }
                     let key = TopKey::new(&player.look, player.act, &pal);
                     let Some(picture) = sprites.get(key) else {
                         continue;
                     };
-                    match (&art.shade, scratch.as_ref()) {
-                        (Some(shade), Some((canvas, sc))) => {
-                            night_sprite(sc, picture, shade, art.floor_at, *at);
-                            let _ = ctx.draw_image_with_html_canvas_element(
-                                canvas,
-                                at.0.into(),
-                                at.1.into(),
-                            );
-                        }
-                        _ => {
-                            let _ = ctx.draw_image_with_html_canvas_element(
-                                picture,
-                                at.0.into(),
-                                at.1.into(),
-                            );
+                    // By day the sprite as it is; by night darkened by the
+                    // night's picture under it, laid over the day sprite
+                    // with the night's opacity during the fade.
+                    for (art, alpha) in layers.iter().flatten() {
+                        ctx.set_global_alpha(player.alpha * alpha);
+                        match (&art.shade, scratch.as_ref()) {
+                            (Some(shade), Some((canvas, sc))) => {
+                                night_sprite(sc, picture, shade, art.floor_at, at);
+                                let _ = ctx.draw_image_with_html_canvas_element(
+                                    canvas,
+                                    at.0.into(),
+                                    at.1.into(),
+                                );
+                            }
+                            _ => {
+                                let _ = ctx.draw_image_with_html_canvas_element(
+                                    picture,
+                                    at.0.into(),
+                                    at.1.into(),
+                                );
+                            }
                         }
                     }
                 }
             }
+        }
+        drop(list);
+        ctx.set_global_alpha(1.0);
+        // Over everything standing: the smoke above the roofs, then the
+        // butterflies and fireflies. A room has neither.
+        if let Some(l) = flying.filter(|_| !interior) {
+            let mut out = FramePaint::new(&ctx);
+            top::draw_smoke(&mut out, &base.smoke, &view, now, tint, fade.night);
+            top::draw_flyers(&mut out, &l.life, &view, now, tint, fade.night);
         }
         ctx.set_global_alpha(1.0);
         if self.footprints {
@@ -1405,7 +1466,7 @@ impl Scene {
             .filter_map(|p| {
                 let TopItem::Player {
                     at, feet, seated, ..
-                } = top_player(p).item
+                } = top_player(0, p).item
                 else {
                     return None;
                 };
@@ -2287,10 +2348,13 @@ impl Scene {
 /// One thing the top-down view draws in depth order.
 // Book ch. 6 (enums with data): an object carries its cached piece, a
 // player where its sprite and its feet go.
-enum TopItem<'a> {
-    Thing(&'a Piece),
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum TopItem {
+    /// A standing object: its index in the art's pieces.
+    Thing(usize),
     Player {
-        player: &'a Drawn,
+        /// Its index in the players drawn this frame.
+        index: usize,
         /// The sprite's top-left corner, in world pixels.
         at: (i32, i32),
         /// Under the feet, where the shadow goes.
@@ -2333,7 +2397,7 @@ const TOP_FEET_Y: i32 = 29;
 /// A player as the top-down depth sort sees it, from its pixel-locked
 /// position (`Drawn::px`), the same the camera follows, so it never jitters
 /// and walks a diagonal without a staircase.
-fn top_player(p: &Drawn) -> order::Drawn<TopItem<'_>> {
+fn top_player(index: usize, p: &Drawn) -> order::Drawn<TopItem> {
     let (bx, by) = p.px;
     let feet = (bx + TILE / 2, by + TOP_FEET_Y);
     let id = (1u64 << 32) | u64::from(p.id.0);
@@ -2371,7 +2435,7 @@ fn top_player(p: &Drawn) -> order::Drawn<TopItem<'_>> {
             h: top_sprite::SPRITE_H.max(feet.1 + 3 - at.1),
         },
         item: TopItem::Player {
-            player: p,
+            index,
             at,
             feet,
             seated: heading.is_some(),

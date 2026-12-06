@@ -1,12 +1,16 @@
 //! The browser side of the top-down drawing: the pictures of a `Stage`
 //! (`scene.rs`) handed to the browser once, as offscreen canvases.
 //!
-//! - **The floor** of a scene is one canvas, made when the scene starts and
-//!   again when night falls or ends (`Freshness`, shared with the
-//!   isometric cache).
-//! - **Each standing look** is one canvas, shared by every object with that
-//!   look (the plaza's 132 trees share two).
-//! - **By night**, the night's own picture, to darken the characters.
+//! - **The floor** of a scene is one canvas, made when the scene starts
+//!   (`Freshness`, shared with the isometric cache).
+//! - **Each standing look** is one canvas per frame of its animation,
+//!   shared by every object with that look (the plaza's 132 trees share
+//!   two looks, in three sway frames each).
+//! - **By night**, the same again with the night drawn in, and the night's
+//!   own picture, to darken the characters. During the hour-long fade at
+//!   dusk and dawn both the day and the night art are kept, and the night
+//!   is laid over the day (`life::top::Fade`); otherwise only the one in
+//!   use is.
 //! - **Each character picture** (look × facing × frame, `sprite.rs`) is
 //!   one canvas, made the first time it is asked for (`Sprites`).
 //!
@@ -20,10 +24,11 @@ use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement, ImageData};
 use super::art::Pixels;
 use super::floors;
 use super::minimap::TopMinimap;
-use super::scene::{self, Stage};
+use super::scene::{self, Anim, Stage};
 use super::sprite::{self, SpriteKey};
 use crate::render::cache::{Capped, Freshness, SPRITE_CAP, offscreen};
 use crate::render::iso::Rect;
+use crate::render::life::top::{Fade, TopLife};
 use crate::render::order::DepthKey;
 use crate::render::palette::CHARACTERS;
 use lambdaria_shared::map::Map;
@@ -44,12 +49,20 @@ pub fn to_canvas(px: &Pixels) -> Option<HtmlCanvasElement> {
     Some(canvas)
 }
 
-/// A standing object, ready to blit.
-pub struct Piece {
+/// One picture of a standing object, ready to blit at `at` (world pixels).
+pub struct PieceFrame {
     // Book ch. 15 (`Rc`): every object with the same look holds the same
     // canvas. `Rc` counts the owners and frees the canvas when the last
     // one goes, when the scene's art is replaced.
     pub picture: Rc<HtmlCanvasElement>,
+    pub at: (i32, i32),
+}
+
+/// A standing object, ready to blit: its pictures, one per frame of its
+/// animation (`anim` picks one each frame).
+pub struct Piece {
+    pub frames: Vec<PieceFrame>,
+    pub anim: Anim,
     pub bounds: Rect,
     pub key: DepthKey,
 }
@@ -62,6 +75,8 @@ pub struct TopDownArt {
     /// By night, the night's picture, placed like the floor.
     pub shade: Option<HtmlCanvasElement>,
     pub pieces: Vec<Piece>,
+    /// Where each chimney's smoke rises from, in world pixels.
+    pub smoke: Vec<(i32, i32)>,
     /// How many canvases were made, for the debug log.
     pub pictures: usize,
 }
@@ -74,6 +89,7 @@ impl TopDownArt {
             shade,
             pictures,
             placed,
+            smoke,
         } = scene::stage(map, interior, night);
         let frame = floors::frame(map, interior);
         // Book ch. 13 (iterators): `collect` into an `Option<Vec<_>>` stops
@@ -85,7 +101,15 @@ impl TopDownArt {
         let pieces = placed
             .into_iter()
             .map(|p| Piece {
-                picture: Rc::clone(&canvases[p.picture]),
+                frames: p
+                    .frames
+                    .iter()
+                    .map(|f| PieceFrame {
+                        picture: Rc::clone(&canvases[f.picture]),
+                        at: f.at,
+                    })
+                    .collect(),
+                anim: p.anim,
                 bounds: p.bounds,
                 key: p.key,
             })
@@ -98,6 +122,7 @@ impl TopDownArt {
                 None => None,
             },
             pieces,
+            smoke,
             pictures: canvases.len(),
         })
     }
@@ -106,8 +131,15 @@ impl TopDownArt {
 /// Everything the top-down view keeps between frames.
 #[derive(Default)]
 pub struct TopDownState {
-    pub art: Option<TopDownArt>,
+    /// The day art, while any day shows (`Fade::day_alpha`).
+    pub day: Option<TopDownArt>,
+    /// The night art, while any night shows (`Fade::night_alpha`).
+    pub night: Option<TopDownArt>,
     pub fresh: Freshness,
+    pub fresh_night: Freshness,
+    /// The butterflies, fireflies and water glints of the scene shown,
+    /// and its map id.
+    pub life: Option<(&'static str, TopLife)>,
     /// A sprite-sized canvas to darken a character at night.
     pub scratch: Option<(HtmlCanvasElement, CanvasRenderingContext2d)>,
     /// The minimap's still picture, for one map and panel size.
@@ -149,22 +181,64 @@ pub struct MiniArt {
 }
 
 impl TopDownState {
-    /// Makes the art again if the scene or the night changed since it was
-    /// made; returns how many pictures it made, or `None` if nothing was
-    /// to do.
+    /// Makes the art the hour needs (`fade`), day or night or both, if the
+    /// scene changed since it was made, and lets go of the art the hour no
+    /// longer shows. Returns how many pictures it made, or `None` if
+    /// nothing was to do.
     pub fn refresh(
         &mut self,
         id: &'static str,
         map: &Map,
         interior: bool,
-        night: bool,
+        fade: Fade,
     ) -> Option<usize> {
-        if !self.fresh.stale(id, night) {
-            return None;
+        let mut made = None;
+        // Book ch. 13 (closures): one closure makes either art, so the day
+        // and the night follow the same steps.
+        let mut keep =
+            |art: &mut Option<TopDownArt>, fresh: &mut Freshness, night: bool, wanted: bool| {
+                if !wanted {
+                    *art = None;
+                    fresh.forget();
+                } else if fresh.stale(id, night) {
+                    *art = TopDownArt::new(map, interior, night);
+                    let pictures = art.as_ref().map_or(0, |a| a.pictures);
+                    fresh.drawn(id, night, pictures);
+                    made = Some(made.unwrap_or(0) + pictures);
+                }
+            };
+        keep(
+            &mut self.day,
+            &mut self.fresh,
+            false,
+            fade.day_alpha().is_some(),
+        );
+        keep(
+            &mut self.night,
+            &mut self.fresh_night,
+            true,
+            fade.night_alpha().is_some(),
+        );
+        made
+    }
+
+    /// The layer of life of map `id`, started again when the map changes.
+    /// `seed` is only called when the life starts.
+    pub fn life(
+        &mut self,
+        id: &'static str,
+        map: &Map,
+        interior: bool,
+        seed: impl FnOnce() -> u64,
+    ) -> &mut TopLife {
+        if self.life.as_ref().is_some_and(|(at, _)| *at != id) {
+            self.life = None;
         }
-        self.art = TopDownArt::new(map, interior, night);
-        let pictures = self.art.as_ref().map_or(0, |a| a.pictures);
-        self.fresh.drawn(id, night, pictures);
-        Some(pictures)
+        // Book ch. 6 (`Option`): `get_or_insert_with` fills an empty slot
+        // and hands back a mutable borrow of what is in it.
+        let (_, life) = self
+            .life
+            .get_or_insert_with(|| (id, TopLife::new(map, interior, seed())));
+        life
     }
 }

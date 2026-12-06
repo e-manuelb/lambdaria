@@ -1,7 +1,8 @@
 //! The floors of spec 11, seen from above, 32 × 32 pixels per tile: grass
 //! with tufts and the odd flower, cobblestones in offset rows, dirt paths
 //! with pebbles, sand, the pier's planks, the room's plank floor and water
-//! with glints and foam along the shore. Grass creeps over the edges of
+//! with foam along the shore (its moving glints are drawn each frame by
+//! the layer of life, `life::top`). Grass creeps over the edges of
 //! paths and cobbles, so no border is a straight line.
 //!
 //! Ported from the approved references: `floorTile` of
@@ -293,7 +294,24 @@ fn cobble(px: &mut Pixels, sx: i32, sy: i32, y: i32) {
     }
 }
 
-/// Water: three glints, and foam on every side that meets the shore.
+/// How many glints each water tile has.
+pub const GLINTS: i32 = 3;
+
+/// Where glint `i` of water tile `(x, y)` is, from the tile's top-left
+/// corner, after `step` steps of drift: each glint drifts right by `i + 1`
+/// pixels a step and wraps round inside the tile (the reference's
+/// `drawWater`). The glints move, so the layer of life draws them every
+/// frame (`life::top::draw_glints`); the cached floor has none.
+pub fn glint(x: i32, y: i32, i: i32, step: i64) -> (i32, i32) {
+    let start = tile_variant(x, y, i + 300) * 28.0;
+    let drift = (step % 26) as f64 * f64::from(i + 1);
+    let gx = ((start + drift) % 26.0) as i32;
+    let gy = 4 + i * 10 + pick(x, y, i + 310, 4);
+    (gx, gy)
+}
+
+/// Water, and foam on every side that meets the shore. Its glints are
+/// drawn by the layer of life, so they can move.
 fn water(
     px: &mut Pixels,
     sx: i32,
@@ -303,12 +321,6 @@ fn water(
     at: &dyn Fn(i32, i32) -> Option<Floor>,
 ) {
     px.rect(sx, sy, T, T, WATER);
-    for i in 0..3 {
-        let gx = sx + ((tile_variant(x, y, i + 300) * 28.0) % 26.0) as i32;
-        let gy = sy + 4 + i * 10 + pick(x, y, i + 310, 4);
-        px.rect(gx, gy, 5, 1, WATER_L);
-        px.rect(gx + 1, gy + 1, 3, 1, WATER_D);
-    }
     let land = |dx, dy| at(dx, dy).is_some_and(|f| !matches!(f, Floor::Water | Floor::Pier));
     for j in (0..T).step_by(4) {
         let wave = 2 + (j / 4 + x).rem_euclid(2);

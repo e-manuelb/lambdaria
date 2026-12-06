@@ -290,6 +290,7 @@ pub fn draw(
         }
         px.rect(cx - 2, rt - 15, 16, 4, c(0x5a5a5a));
         px.rect(cx - 2, rt - 15, 16, 1, c(0x7a7a7a));
+        o.smoke(cx + 6, rt - 15);
     }
 }
 
