@@ -17,9 +17,17 @@ const STRAIGHT: usize = 10;
 const DIAGONAL: usize = 14;
 
 /// The cheapest walk from `from` to `to`, one tile at a time in any of the
-/// eight directions, by the octile cost: 10 for a straight step, 14 for a
-/// diagonal one. A diagonal step never cuts the corner of a wall (see
+/// eight directions. A diagonal step never cuts the corner of a wall (see
 /// [`is_valid_step`]).
+///
+/// "Cheapest" is decided in this order (spec 6.4):
+/// 1. the shortest walk by the octile cost: 10 for a straight step, 14 for
+///    a diagonal one;
+/// 2. among walks just as short, the one that changes direction least;
+/// 3. among those, the one that goes diagonally until it is lined up with
+///    the target, then straight.
+///
+/// The later rules only break ties, so they never make a walk longer.
 ///
 /// The path leaves out `from` and ends with `to`, so its length is the
 /// number of steps; when `from == to` it is empty. It returns `None` when
@@ -27,8 +35,8 @@ const DIAGONAL: usize = 14;
 /// there, or when the cheapest walk is longer than `max_len` steps.
 /// (`max_len` counts steps, not cost.)
 ///
-/// Ties between walks of the same cost are broken the same way on every
-/// run and every machine, so the server and the client always agree.
+/// Ties left after the three rules are broken the same way on every run and
+/// every machine, so the server and the client always agree.
 // Book ch. 4 (borrowing): `&Map` lends the map to the function; it reads the
 // tiles without taking ownership, so the caller keeps using the map after.
 pub fn find_path(map: &Map, from: TilePos, to: TilePos, max_len: usize) -> Option<Vec<TilePos>> {
@@ -45,46 +53,68 @@ pub fn find_path(map: &Map, from: TilePos, to: TilePos, max_len: usize) -> Optio
     // whose estimate is already higher cannot be on one.
     let max_cost = max_len.saturating_mul(DIAGONAL);
 
+    // The search runs over states, not tiles: a tile together with the
+    // direction of the step that reached it, because whether the next step
+    // is a turn depends on that direction. Each tile has `HEADINGS` states:
+    // one per direction, plus one for "no step yet" (only `from` has it).
     let width = usize::from(map.width());
-    let index = |p: TilePos| usize::from(p.y) * width + usize::from(p.x);
-    let tiles = width * usize::from(map.height());
+    let index = |state: State| {
+        (usize::from(state.at.y) * width + usize::from(state.at.x)) * HEADINGS
+            + heading_slot(state.heading)
+    };
+    let states = width * usize::from(map.height()) * HEADINGS;
 
-    // Book ch. 8 (vectors): one slot per tile, indexed like the map's own
-    // grid. `cost[i]` is the cheapest cost found so far to tile `i`, and
-    // `came_from[i]` is the tile that walk arrived from.
-    let mut cost: Vec<Option<usize>> = vec![None; tiles];
-    let mut came_from: Vec<Option<TilePos>> = vec![None; tiles];
+    // Book ch. 8 (vectors): one slot per state, indexed by `index`.
+    // `cost[i]` is the cheapest cost found so far to state `i`, and
+    // `came_from[i]` is the state that walk arrived from. Plain vectors, not
+    // a `HashMap`, so no iteration order can sneak into the result.
+    let mut cost: Vec<Option<Cost>> = vec![None; states];
+    let mut came_from: Vec<Option<State>> = vec![None; states];
 
     // Book ch. 8 (collections): `BinaryHeap` always pops its largest item.
     // Wrapping each item in `Reverse` flips the order, so it pops the
-    // smallest: the most promising tile to look at next.
+    // smallest: the most promising state to look at next.
     let mut open = BinaryHeap::new();
-    cost[index(from)] = Some(0);
-    open.push(Reverse(Open::new(from, 0, to)));
+    let start = State {
+        at: from,
+        heading: None,
+    };
+    cost[index(start)] = Some(Cost::ZERO);
+    open.push(Reverse(Open::new(start, Cost::ZERO, to)));
 
     while let Some(Reverse(current)) = open.pop() {
-        if current.at == to {
-            let path = walk_back(&came_from, index, from, to);
+        if current.state.at == to {
+            let path = walk_back(&came_from, index, current.state);
             return (path.len() <= max_len).then_some(path);
         }
-        let spent = current.cost();
-        // The heap may still hold an older, dearer entry for a tile that a
+        let spent = current.spent;
+        // The heap may still hold an older, dearer entry for a state that a
         // cheaper walk reached since; skip it.
-        if cost[index(current.at)].is_some_and(|best| best < spent) {
+        if cost[index(current.state)].is_some_and(|best| best < spent) {
             continue;
         }
-        for next in neighbours(current.at).filter(|&p| is_valid_step(map, current.at, p)) {
-            let next_cost = spent + step_cost(current.at, next);
-            let entry = Open::new(next, next_cost, to);
-            // `estimate` never overstates the cost still to pay, so a walk
-            // whose estimate is already over the limit can be dropped.
-            if entry.estimate > max_cost {
+        for dir in Dir::ALL {
+            let Some(next) = dir.step(current.state.at) else {
+                continue;
+            };
+            if !is_valid_step(map, current.state.at, next) {
                 continue;
             }
-            let slot = &mut cost[index(next)];
+            let next_cost = spent.then(step_cost(current.state, dir, to));
+            let state = State {
+                at: next,
+                heading: Some(dir),
+            };
+            let entry = Open::new(state, next_cost, to);
+            // `estimate` never overstates the cost still to pay, so a walk
+            // whose estimate is already over the limit can be dropped.
+            if entry.estimate.length > max_cost {
+                continue;
+            }
+            let slot = &mut cost[index(state)];
             if slot.is_none_or(|best| next_cost < best) {
                 *slot = Some(next_cost);
-                came_from[index(next)] = Some(current.at);
+                came_from[index(state)] = Some(current.state);
                 open.push(Reverse(entry));
             }
         }
@@ -137,35 +167,155 @@ pub fn tile_after(from: TilePos, path: &[TilePos], steps: usize) -> TilePos {
     }
 }
 
-/// A tile waiting in the A* open set.
+/// The eight directions of a step. `y` grows downwards, as on the map.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Dir {
+    Up,
+    Left,
+    Right,
+    Down,
+    UpLeft,
+    UpRight,
+    DownLeft,
+    DownRight,
+}
+
+impl Dir {
+    /// Every direction, straight ones first: the order A* tries them in.
+    const ALL: [Dir; 8] = [
+        Dir::Up,
+        Dir::Left,
+        Dir::Right,
+        Dir::Down,
+        Dir::UpLeft,
+        Dir::UpRight,
+        Dir::DownLeft,
+        Dir::DownRight,
+    ];
+
+    /// How far one step in this direction moves, in tiles: `(dx, dy)`.
+    fn offset(self) -> (i8, i8) {
+        // Book ch. 6 (match): `match` must cover every variant of the enum,
+        // so adding a direction without its offset would not compile.
+        match self {
+            Dir::Up => (0, -1),
+            Dir::Left => (-1, 0),
+            Dir::Right => (1, 0),
+            Dir::Down => (0, 1),
+            Dir::UpLeft => (-1, -1),
+            Dir::UpRight => (1, -1),
+            Dir::DownLeft => (-1, 1),
+            Dir::DownRight => (1, 1),
+        }
+    }
+
+    fn is_diagonal(self) -> bool {
+        let (dx, dy) = self.offset();
+        dx != 0 && dy != 0
+    }
+
+    /// The tile one step from `p` in this direction, or `None` past the top
+    /// or left edge. Tiles past the right or bottom edge are left to
+    /// `Map::is_walkable`, which says no to them.
+    fn step(self, p: TilePos) -> Option<TilePos> {
+        let (dx, dy) = self.offset();
+        Some(TilePos {
+            x: p.x.checked_add_signed(i16::from(dx))?,
+            y: p.y.checked_add_signed(i16::from(dy))?,
+        })
+    }
+}
+
+/// States per tile: one per direction, plus "no step yet".
+const HEADINGS: usize = Dir::ALL.len() + 1;
+
+/// Where a heading's state sits among a tile's `HEADINGS` slots.
+fn heading_slot(heading: Option<Dir>) -> usize {
+    // Book ch. 6 (match): `Option` is an enum too; `None` (the start, no
+    // step taken yet) gets the last slot.
+    match heading {
+        Some(dir) => dir as usize,
+        None => Dir::ALL.len(),
+    }
+}
+
+/// A node of the search: a tile and the direction of the step that
+/// reached it (`None` only at the start).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct State {
+    at: TilePos,
+    heading: Option<Dir>,
+}
+
+/// The cost of a walk, compared field by field: length first, then turns,
+/// then straight steps taken too early.
+///
+/// Book ch. 10 (traits): `derive(Ord)` compares the fields in the order they
+/// are written, so two walks are compared by `length`, and only when that is
+/// equal by `turns`, and so on. That is how the turn cost stays "smaller
+/// than any difference in length" without picking a magic weight.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Cost {
+    /// The octile length: 10 per straight step, 14 per diagonal.
+    length: usize,
+    /// How many times the walk changes direction.
+    turns: usize,
+    /// Straight steps taken while the target was not yet lined up (not in
+    /// the same row or column): fewer means "diagonal first, then
+    /// straight".
+    early_straight: usize,
+}
+
+impl Cost {
+    const ZERO: Cost = Cost {
+        length: 0,
+        turns: 0,
+        early_straight: 0,
+    };
+
+    /// This cost followed by one more step.
+    fn then(self, step: Cost) -> Cost {
+        Cost {
+            length: self.length + step.length,
+            turns: self.turns + step.turns,
+            early_straight: self.early_straight + step.early_straight,
+        }
+    }
+}
+
+/// A state waiting in the A* open set.
 ///
 /// Book ch. 10 (traits): `derive(Ord)` compares the fields in the order they
 /// are written. The heap therefore takes the lowest `estimate` first, then,
 /// among equals, the one closest to the target (`remaining`), then the
-/// lowest position. That last field makes every tie break the same way, so
+/// lowest state. That last field makes every tie break the same way, so
 /// the search is deterministic.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct Open {
-    /// Cost paid so far plus `remaining`: the cost of the cheapest walk
-    /// through this tile that can still exist.
-    estimate: usize,
-    /// A lower bound for the cost still to pay to reach the target.
+    /// Cost paid so far plus `remaining` in length: the cost of the
+    /// cheapest walk through this state that can still exist.
+    estimate: Cost,
+    /// A lower bound for the length still to walk to reach the target.
     remaining: usize,
-    at: TilePos,
+    state: State,
+    /// The cost paid so far.
+    spent: Cost,
 }
 
 impl Open {
-    fn new(at: TilePos, cost: usize, to: TilePos) -> Open {
-        let remaining = octile(at, to);
+    fn new(state: State, spent: Cost, to: TilePos) -> Open {
+        let remaining = octile(state.at, to);
+        // Turns and early straight steps still to come are estimated as
+        // zero, which never overstates them, so A* stays exact.
         Open {
-            estimate: cost + remaining,
+            estimate: spent.then(Cost {
+                length: remaining,
+                ..Cost::ZERO
+            }),
             remaining,
-            at,
+            state,
+            spent,
         }
-    }
-
-    fn cost(&self) -> usize {
-        self.estimate - self.remaining
     }
 }
 
@@ -186,53 +336,38 @@ fn steps_at_least(a: TilePos, b: TilePos) -> usize {
     usize::from(a.x.abs_diff(b.x).max(a.y.abs_diff(b.y)))
 }
 
-/// What one step from `a` to its neighbour `b` costs.
-fn step_cost(a: TilePos, b: TilePos) -> usize {
-    if a.x != b.x && a.y != b.y {
-        DIAGONAL
-    } else {
-        STRAIGHT
+/// What one step in direction `dir` costs, from `state`, on a walk to
+/// `to`.
+fn step_cost(state: State, dir: Dir, to: TilePos) -> Cost {
+    let at = state.at;
+    let lined_up = at.x == to.x || at.y == to.y;
+    Cost {
+        length: if dir.is_diagonal() {
+            DIAGONAL
+        } else {
+            STRAIGHT
+        },
+        turns: usize::from(state.heading.is_some_and(|h| h != dir)),
+        early_straight: usize::from(!dir.is_diagonal() && !lined_up),
     }
 }
 
-/// The tiles one step from `p` in the eight directions, straight ones
-/// first, leaving out those that would fall off the top or left edge.
-fn neighbours(p: TilePos) -> impl Iterator<Item = TilePos> {
-    let (up, down) = (p.y.checked_sub(1), p.y.checked_add(1));
-    let (left, right) = (p.x.checked_sub(1), p.x.checked_add(1));
-    let steps = [
-        (Some(p.x), up),
-        (left, Some(p.y)),
-        (right, Some(p.y)),
-        (Some(p.x), down),
-        (left, up),
-        (right, up),
-        (left, down),
-        (right, down),
-    ];
-    // Book ch. 13 (iterators and closures): `filter_map` runs the closure on
-    // each candidate and keeps only the `Some` results. Tiles past the right
-    // or bottom edge are left to `Map::is_walkable`, which says no to them.
-    steps
-        .into_iter()
-        .filter_map(|(x, y)| Some(TilePos { x: x?, y: y? }))
-}
-
-/// Follows `came_from` back from `to` to `from` and returns the walk in
-/// order, without `from`.
+/// Follows `came_from` back from the state `end` to the start and returns
+/// the walk in order, without the start tile.
 fn walk_back(
-    came_from: &[Option<TilePos>],
-    index: impl Fn(TilePos) -> usize,
-    from: TilePos,
-    to: TilePos,
+    came_from: &[Option<State>],
+    index: impl Fn(State) -> usize,
+    end: State,
 ) -> Vec<TilePos> {
-    let mut path = vec![to];
-    let mut at = to;
+    let mut path = vec![end.at];
+    let mut at = end;
+    // The start state is the only one with no `came_from`, so the loop
+    // stops there, and its tile is left out.
     while let Some(previous) = came_from[index(at)] {
-        if previous == from {
+        if came_from[index(previous)].is_none() {
             break;
         }
-        path.push(previous);
+        path.push(previous.at);
         at = previous;
     }
     path.reverse();
@@ -677,6 +812,138 @@ mod tests {
             "most expensive walk {far_a:?} -> {far_b:?}: {:?} per search",
             start.elapsed() / RUNS
         );
+    }
+
+    /// How many times a walk changes direction, counting from `from`.
+    fn turns_of(from: TilePos, path: &[TilePos]) -> usize {
+        let mut at = from;
+        let mut last = None;
+        let mut turns = 0;
+        for &p in path {
+            let dir = (
+                i32::from(p.x) - i32::from(at.x),
+                i32::from(p.y) - i32::from(at.y),
+            );
+            if last.is_some_and(|d| d != dir) {
+                turns += 1;
+            }
+            last = Some(dir);
+            at = p;
+        }
+        turns
+    }
+
+    /// Spec 6.4: among the shortest walks, the one with the fewest turns,
+    /// and of those the one that goes diagonally until it is lined up with
+    /// the target, then straight.
+    // Book ch. 11 (tests): each case is a plain `assert_eq!` on the exact
+    // path, so a failure prints the path that came out.
+    #[test]
+    fn fewest_turns_among_equal_paths() {
+        let map = grid(&[
+            "@.......", //
+            "........", "........", "........", "........", "........",
+        ]);
+        // Three diagonals down-right, then two straight steps right.
+        let (from, to) = (pos(0, 0), pos(5, 3));
+        let path = find_path(&map, from, to, 50).unwrap();
+        assert_eq!(
+            path,
+            vec![pos(1, 1), pos(2, 2), pos(3, 3), pos(4, 3), pos(5, 3)]
+        );
+        assert_eq!(turns_of(from, &path), 1);
+
+        // The same in all four quadrants and with the long side on y.
+        let centre = pos(3, 3);
+        let cases = [
+            (pos(7, 1), vec![pos(4, 2), pos(5, 1), pos(6, 1), pos(7, 1)]),
+            (pos(0, 1), vec![pos(2, 2), pos(1, 1), pos(0, 1)]),
+            (pos(1, 5), vec![pos(2, 4), pos(1, 5)]),
+            (pos(4, 0), vec![pos(4, 2), pos(4, 1), pos(4, 0)]),
+            (pos(5, 5), vec![pos(4, 4), pos(5, 5)]),
+        ];
+        for (to, want) in cases {
+            let path = find_path(&map, centre, to, 50).unwrap();
+            assert_eq!(path, want, "{centre:?} -> {to:?}");
+            assert!(turns_of(centre, &path) <= 1, "{path:?}");
+        }
+
+        // Round an obstacle: still the fewest turns of the shortest walks.
+        let map = grid(&[
+            "@.......", //
+            "...W....", "...W....", "........",
+        ]);
+        let (from, to) = (pos(0, 2), pos(7, 2));
+        let path = find_path(&map, from, to, 50).unwrap();
+        assert_walk(&map, from, to, &path);
+        assert_eq!(cost_of(from, &path), 5 * 10 + 2 * 14);
+        assert_eq!(turns_of(from, &path), 2, "{path:?}");
+    }
+
+    /// The turn cost only breaks ties: every path is exactly as long, in
+    /// octile cost, as the plain shortest walk Dijkstra's search finds.
+    #[test]
+    fn turn_cost_never_lengthens_path() {
+        let maps = [
+            grid(&["@.........", "..........", "..........", ".........."]),
+            grid(&[
+                "@...W.....", //
+                "....W..W..",
+                ".W..W..W..",
+                ".W.....W..",
+                ".WWWW..W..",
+                "..........",
+            ]),
+            grid(&[
+                "@.W.......", //
+                "..W.WWWW..",
+                "..W....W..",
+                "..WWWW.W..",
+                ".......W..",
+            ]),
+            plaza().clone(),
+        ];
+        for map in &maps {
+            let width = usize::from(map.width());
+            let tiles = walkable_tiles(map);
+            let mut rng = Rng(0x7E57_2026_1206);
+            for _ in 0..60 {
+                let from = tiles[rng.below(tiles.len())];
+                let to = tiles[rng.below(tiles.len())];
+                let cheapest = costs_from(map, from)[usize::from(to.y) * width + usize::from(to.x)];
+                let path = find_path(map, from, to, usize::MAX);
+                assert_eq!(
+                    path.as_ref().map(|p| cost_of(from, p)),
+                    cheapest,
+                    "{from:?} -> {to:?}"
+                );
+            }
+        }
+    }
+
+    /// The same input gives the same path, call after call.
+    #[test]
+    fn path_is_deterministic() {
+        let map = grid(&[
+            "@.........", //
+            "....W.....",
+            "....W.....",
+            "..........",
+            "..........",
+        ]);
+        let cases = [
+            (pos(0, 0), pos(9, 4)),
+            (pos(9, 0), pos(0, 4)),
+            (pos(2, 2), pos(7, 1)),
+            (pos(5, 4), pos(3, 0)),
+        ];
+        for (from, to) in cases {
+            let first = find_path(&map, from, to, 50).unwrap();
+            assert_walk(&map, from, to, &first);
+            for _ in 0..50 {
+                assert_eq!(find_path(&map, from, to, 50).as_ref(), Some(&first));
+            }
+        }
     }
 
     #[test]
