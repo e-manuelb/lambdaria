@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use lambdaria_shared::content::{InvalidId, Lang, MasterId, QuestionId, Track, is_kebab_case};
+use lambdaria_shared::content::{Lang, MasterId, QuestionId, Track};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 
@@ -17,6 +17,9 @@ use crate::error::{ContentError, ErrorKind};
 use crate::lesson::{
     PanelContent, folder_name, kebab_id, kebab_ids, read_file, subdirs, toml_error,
 };
+// `TechniqueId` moved to `shared` in M3 (the lesson views carry it); the
+// re-export keeps `lambdaria_content::quiz::TechniqueId` working.
+pub use lambdaria_shared::content::TechniqueId;
 
 /// Everything in a `lambdaria-quiz` checkout.
 #[derive(Debug)]
@@ -192,32 +195,6 @@ pub struct Incident {
     #[serde(deserialize_with = "kebab_id")]
     pub slot: String,
     pub answer: u8,
-}
-
-/// A technique id, such as `"set-timeouts"`. Always kebab-case.
-// Book ch. 5 (structs): the same newtype pattern as `MasterId` in
-// `shared`. It lives here, not in `shared`, because only the content tools
-// need it in C0.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Deserialize)]
-#[serde(try_from = "String")]
-pub struct TechniqueId(String);
-
-impl TechniqueId {
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-impl TryFrom<String> for TechniqueId {
-    type Error = InvalidId;
-
-    fn try_from(id: String) -> Result<TechniqueId, InvalidId> {
-        if is_kebab_case(&id) {
-            Ok(TechniqueId(id))
-        } else {
-            Err(InvalidId(id))
-        }
-    }
 }
 
 /// A boss folder, `bosses/<boss-id>/`.
