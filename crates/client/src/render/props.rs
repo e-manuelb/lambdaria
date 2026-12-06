@@ -749,7 +749,7 @@ pub fn draw_flat<P: Paint>(pen: &mut Pen<P>, o: &Object, night: bool, pal: &Pale
             // on the north wall (`wall=n`), where it runs along x.
             let north = o.wall == Some(WallSide::North);
             let len = if north { w } else { d };
-            let mut face = |pen: &mut Pen<P>, (a, b): (f64, f64), z: (f64, f64), col: Rgba| {
+            let face = |pen: &mut Pen<P>, (a, b): (f64, f64), z: (f64, f64), col: Rgba| {
                 if north {
                     pen.face_y((a, b), 0.0, z, col);
                 } else {

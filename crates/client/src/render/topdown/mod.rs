@@ -11,8 +11,38 @@
 //!
 //! Until Task 9 this view is chosen with `?view=topdown`; the isometric
 //! view stays the default.
+//!
+//! The drawing of the view lives in the submodules:
+//! - `art`: the pixel buffer everything is painted into, and the shared
+//!   helpers (the tile hash, `blob`, the λ);
+//! - `palette`: the colours of the approved references;
+//! - `floors`: the floors and the room walls;
+//! - `objects`: every object kind, in two layers, with `buildings`,
+//!   `outdoor` and `indoor` holding the drawings;
+//! - `night`: the static night of the pictures;
+//! - `scene`: a scene laid out once, floor and pictures;
+//! - `minimap`: the minimap seen from above;
+//! - `cache`: the browser side, the pictures as canvases.
+//!
+//! Every submodule but `cache` is free of browser APIs.
 
 use crate::chat_log::WIDE_PX;
+
+// Book ch. 7 (modules): `topdown.rs` became `topdown/mod.rs` once it had
+// submodules; each line loads `topdown/<name>.rs`. `pub` lets `scene.rs`
+// reach them as `render::topdown::<name>`, while `buildings`, `outdoor`
+// and `indoor` stay private: only `objects` uses them.
+pub mod art;
+mod buildings;
+pub mod cache;
+pub mod floors;
+mod indoor;
+pub mod minimap;
+pub mod night;
+pub mod objects;
+mod outdoor;
+pub mod palette;
+pub mod scene;
 
 /// The side of a tile in world pixels (spec 11: drawn natively at 32 px).
 pub const TILE: i32 = 32;
@@ -43,6 +73,17 @@ impl View {
             .any(|pair| pair == "view=topdown");
         if topdown { View::TopDown } else { View::Iso }
     }
+}
+
+/// Whether `?footprints` asks for the footprint overlay (Review Focus 2):
+/// each object's footprint outlined and the top of its rise marked. Only
+/// debug builds honour it, like `?hour=` and `?map=`.
+pub fn footprints_flag(query: &str) -> bool {
+    cfg!(debug_assertions)
+        && query
+            .trim_start_matches('?')
+            .split('&')
+            .any(|pair| pair == "footprints")
 }
 
 /// The world pixel of tile `(x, y)`'s top-left corner.

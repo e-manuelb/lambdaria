@@ -1,0 +1,794 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Lambdaria · M1.6 top-down object sheet</title>
+<style>
+:root{color-scheme:dark;--bg:#14141b;--card:#1c1c26;--line:#2a2a36;--muted:#a9a6b8}
+*{box-sizing:border-box;min-width:0}
+html,body{overflow-x:hidden}
+body{margin:0;background:var(--bg);color:#e8e6ef;font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1180px;margin:0 auto;padding:18px 14px 48px}
+h1{font-size:21px;margin:0 0 4px}
+h2{font-size:18px;margin:28px 0 10px;padding-top:6px;border-top:1px solid var(--line)}
+.lead{margin:0 0 10px;color:var(--muted);max-width:80ch}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0 6px}
+.bar button{font:600 14px system-ui;color:#f3f1f8;background:#262634;border:1px solid #4a4860;border-radius:8px;padding:0 14px;min-height:44px;cursor:pointer}
+.bar button[aria-pressed=true]{background:#3a3a56;border-color:#8a86c0}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--muted);margin:4px 0 0}
+.legend i{display:inline-block;width:16px;height:10px;margin-right:6px;vertical-align:-1px}
+.grid{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px;flex:0 1 auto;max-width:100%;width:min-content;min-width:min(100%,250px)}
+.card h3{margin:0;font-size:15px;font-family:ui-monospace,Menlo,monospace}
+.card .v{margin:0 0 6px;color:var(--muted);font-size:13px}
+.cv{overflow-x:auto;overflow-y:hidden;border-radius:6px;background:#0d0d12;max-width:100%;width:fit-content}
+.cv canvas{display:block;image-rendering:pixelated;image-rendering:crisp-edges}
+.card dl{display:grid;grid-template-columns:auto 1fr;gap:1px 10px;margin:8px 0 0;font-size:12.5px}
+.card dt{color:var(--muted)}
+.card dd{margin:0;font-family:ui-monospace,Menlo,monospace;font-size:12px;overflow-wrap:anywhere}
+.card .note{margin:6px 0 0;font-size:12.5px;color:#f2c96a}
+.tw{overflow-x:auto;max-width:100%;border:1px solid var(--line);border-radius:10px}
+table{border-collapse:collapse;width:100%;font-size:13px}
+th,td{border-bottom:1px solid var(--line);padding:5px 8px;text-align:left;vertical-align:top;white-space:nowrap}
+th{background:#22222e;position:sticky;top:0}
+td.ok{color:#7ee08a;font-weight:700}td.bad{color:#ff6b6b;font-weight:700}
+pre{background:#101018;border:1px solid var(--line);border-radius:10px;padding:10px;font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%}
+body.only #sec-buildings,body.only #sec-plaza,body.only #sec-interior,body.only #sec-table{display:none}
+body.only-buildings #sec-buildings,body.only-plaza #sec-plaza,body.only-interior #sec-interior,body.only-table #sec-table{display:block!important}
+</style>
+</head>
+<body>
+<main>
+<h1>Lambdaria M1.6 · every map object, top-down</h1>
+<p class="lead">Each object is one front drawing on its footprint (w×h tiles seen from above), drawn by code at 32 px per tile and shown at 2× without smoothing. Only roofs, canopies, lamp heads, shelf tops, backrests, wall pieces and effects rise above the footprint. <b>h=</b> is the rise in px (topmost drawn pixel above the footprint's top edge), measured from the drawing itself; the table at the end lists it and checks that nothing is drawn below or beside the footprint.</p>
+<div class="bar">
+<button id="bNight" aria-pressed="false">Night</button>
+<button id="bGrid" aria-pressed="true">Footprint overlay: on</button>
+</div>
+<div class="legend">
+<span><i style="background:#3ff0ff"></i>footprint tile edges</span>
+<span><i style="background:repeating-linear-gradient(90deg,#ff5ad2 0 4px,transparent 4px 8px)"></i>top of the rise (h=)</span>
+<span><i style="border:2px solid #ffd23f"></i>door tile</span>
+<span><i style="border:2px dotted #ffd23f"></i>front tile (outside)</span>
+<span><i style="background:#3ff0ff;clip-path:polygon(0 0,100% 50%,0 100%)"></i>seat tile, arrow = facing</span>
+</div>
+
+<section id="sec-buildings"><h2>Buildings</h2><div class="grid" id="g-buildings"></div></section>
+<section id="sec-plaza"><h2>Plaza</h2><div class="grid" id="g-plaza"></div></section>
+<section id="sec-interior"><h2>Interior (study room)</h2><div class="grid" id="g-interior"></div></section>
+<section id="sec-table"><h2>Table</h2>
+<div class="tw"><table id="tbl"><thead><tr><th>kind</th><th>variant / facing</th><th>footprint</th><th>h= (rise px)</th><th>walk / solid / seat</th><th>door (local)</th><th>seats (local:facing)</th><th>lights at night</th><th>inside footprint</th></tr></thead><tbody></tbody></table></div>
+<p class="lead" style="margin-top:12px">JSON for the map files (w × h_tiles footprint, rise = new h):</p>
+<pre id="json"></pre>
+</section>
+</main>
+<script>
+"use strict";
+/* ---------- palette and helpers (copied from top-down-village.html) ---------- */
+const T = 32, INK = '#1d1a24';
+const hx = c => { c = String(c).replace('#', ''); const n = parseInt(c, 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
+const toHex = a => '#' + a.map(v => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0')).join('');
+const mix = (a, b, t) => { const A = hx(a), B = hx(b); return toHex(A.map((v, i) => v + (B[i] - v) * t)); };
+const shade = (c, k) => k >= 0 ? mix(c, '#ffffff', k) : mix(c, '#000000', -k);
+const hash = (x, y, s = 0) => { let h = (x * 374761393 + y * 668265263 + s * 2147483647) | 0; h = (h ^ (h >>> 13)) * 1274126177 | 0; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+const R = (c, x, y, w, h, col) => { c.fillStyle = col; c.fillRect(x, y, w, h); };
+const mod = (a, n) => ((a % n) + n) % n;
+function blob(c, cx, cy, r, col, ry) {
+  ry = ry || r;
+  for (let dy = -ry; dy <= ry; dy++) {
+    const w = Math.floor(r * Math.sqrt(Math.max(0, 1 - (dy * dy) / (ry * ry))));
+    R(c, cx - w, cy + dy, 2 * w + 1, 1, col);
+  }
+}
+const P = {
+  grass: '#7aa84c', grassD: '#64923c', grassL: '#93bf5c', grassT: '#4f7f30',
+  stone: ['#c9bea9', '#bdb19d', '#d3c8b4', '#c2b6a0'],
+  water: '#4f9fc8', waterD: '#3f88b2', waterL: '#a3dcf2',
+  wall: '#efe2c8',
+  wood: '#9c6a3c', woodD: '#744a26', woodL: '#b98654',
+  floor: '#b47c4a', floorD: '#93603a', floorL: '#c8925c',
+  leaf: '#3f7a34', leafD: '#2d5a27', leafL: '#5f9f45', leafLL: '#84c05a',
+  metal: '#3a3a44', metalL: '#5a5a66', metalD: '#2a2a32',
+};
+// Emissive colours: kept exactly as drawn at night (not darkened). Never used for non-lit pixels.
+const EM = { win: '#ffd76a', winT: '#fff0b0', lamp: '#ffe07a', lampT: '#fff6c8', scr: '#7fd0ff', scrT: '#d8f4ff', shade: '#ffe9a8', shadeD: '#f0cf7e', star: '#f4f0ff', moon: '#fff4c2', slit: '#ffcf5a' };
+const EMSET = new Set(Object.values(EM).map(c => { const [r, g, b] = hx(c); return (r << 16) | (g << 8) | b; }));
+const LAMBDA = ['11000', '01000', '01000', '00100', '01100', '10010', '10001'];
+function lambda(c, x, y, s, col) { LAMBDA.forEach((row, ry) => [...row].forEach((b, rx) => { if (b === '1') R(c, x + rx * s, y + ry * s, s, s, col); })); }
+
+/* ---------- floors (copied/adapted from the reference) ---------- */
+function grassTile(c, X, Y, x, y) {
+  R(c, X, Y, T, T, P.grass);
+  for (let i = 0; i < 16; i++) R(c, X + (hash(x, y, i) * 31 | 0), Y + (hash(x, y, i + 40) * 31 | 0), 2, 1, i % 3 ? P.grassD : P.grassL);
+  for (let i = 0; i < 3; i++) if (hash(x, y, 100 + i) < 0.5) {
+    const px = X + 2 + (hash(x, y, 110 + i) * 26 | 0), py = Y + 3 + (hash(x, y, 120 + i) * 24 | 0);
+    R(c, px, py + 2, 1, 2, P.grassT); R(c, px + 1, py + 1, 1, 3, P.grassT); R(c, px + 2, py + 2, 1, 2, P.grassT); R(c, px + 1, py, 1, 1, P.grassL);
+  }
+}
+function plankTile(c, X, Y, x, y) {
+  R(c, X, Y, T, T, P.floor);
+  for (let r = 0; r < 4; r++) {
+    const gy = y * 4 + r;
+    R(c, X, Y + r * 8, T, 1, P.floorL); R(c, X, Y + r * 8 + 7, T, 1, P.floorD);
+    const sx = mod(gy * 23, 64); for (const e of [sx, sx + 64]) { const ex = e - mod(x * T, 64); if (ex >= 0 && ex < T) R(c, X + ex, Y + r * 8, 1, 8, P.floorD); }
+    if (hash(x, gy, 4) < 0.3) R(c, X + (hash(x, gy, 5) * 28 | 0), Y + r * 8 + 3, 2, 1, shade(P.floor, -0.1));
+  }
+}
+function wallTile(c, X, Y, kind) {
+  if (kind === 'upper' || kind === 'lower') {
+    R(c, X, Y, T, T, '#e7d6b8');
+    for (let k = 0; k < T; k += 8) R(c, X + k + 3, Y, 2, T, '#ddc9a8');
+    if (kind === 'upper') R(c, X, Y, T, 5, '#4a2e1c');
+    else { R(c, X, Y + 6, T, 3, '#fff2d6'); R(c, X, Y + 9, T, 20, '#8a5a34'); for (let k = 0; k < T; k += 16) { R(c, X + k + 2, Y + 12, 12, 14, '#7a4c2a'); R(c, X + k + 2, Y + 12, 12, 1, '#9e6c42'); } R(c, X, Y + 29, T, 3, '#4a2e1c'); }
+  } else if (kind === 'bwall') {
+    R(c, X, Y, T, T, '#2a1c14'); R(c, X, Y, T, 6, '#5a3a22'); R(c, X, Y, T, 1, '#7a5232');
+  } else R(c, X, Y, T, T, '#2a1c14');
+}
+
+/* ---------- object catalogue ---------- */
+// Each def draws in local px: footprint = [0, w*32) × [0, h*32). Three layers:
+// under (flat things and soft shadows, no outline), draw (the object, outlined in INK, outline clipped to the footprint), fx (effects).
+// o = { night, em(c,x,y,w,h,col) for lit pixels, light(x,y,r) for glow rings }.
+const DEFS = [];
+const def = d => { d.walkType = d.walkType || 'solid'; d.doors = d.doors || []; d.seats = d.seats || []; DEFS.push(d); return d; };
+const em = (c, o, x, y, w, h, colNight, colDay) => R(c, x, y, w, h, o.night ? colNight : colDay);
+
+/* ===== buildings ===== */
+function porch(c, b) {
+  const W = b.w * T, py = (b.h - 1) * T;
+  R(c, 1, py, W - 2, T - 2, '#8a7f70');
+  for (let r = 0; r < 3; r++) {
+    const off = (r % 2) * 6;
+    for (let sx = 1 - off; sx < W - 1; sx += 12) {
+      const x0 = Math.max(sx, 1), x1 = Math.min(sx + 11, W - 1);
+      if (x1 <= x0) continue;
+      const col = P.stone[(hash(sx + b.w * 50, r + b.h * 7, 7) * 4) | 0];
+      R(c, x0, py + 1 + r * 10, x1 - x0, 9, col); R(c, x0, py + 1 + r * 10, x1 - x0, 1, shade(col, 0.16)); R(c, x0, py + 9 + r * 10, x1 - x0, 1, shade(col, -0.13));
+    }
+  }
+  R(c, 1, py, W - 2, 3, 'rgba(0,0,0,.22)');
+  const dx = b.door * T;
+  R(c, dx + 5, py + 4, 22, 14, '#6a3a3a'); R(c, dx + 7, py + 6, 18, 10, '#8a4a44'); for (let k = 0; k < 4; k++) R(c, dx + 9 + k * 4, py + 7, 2, 8, '#9a5a50');
+}
+function bwin(c, o, cx, wy, wall) {
+  const wx = cx - 8;
+  R(c, wx - 2, wy - 2, 20, 20, P.woodD);
+  if (o.night) { R(c, wx, wy, 16, 16, EM.win); R(c, wx, wy, 16, 2, EM.winT); o.light(cx, wy + 8, 24); }
+  else { R(c, wx, wy, 16, 16, '#7fb6d2'); R(c, wx + 9, wy + 9, 7, 7, '#6aa2c0'); R(c, wx + 1, wy + 1, 3, 1, '#d8f0fb'); R(c, wx + 1, wy + 2, 1, 2, '#d8f0fb'); }
+  R(c, wx + 7, wy, 2, 16, P.woodD); R(c, wx, wy + 7, 16, 2, P.woodD);
+  R(c, wx - 2, wy + 18, 20, 3, P.wood); R(c, wx - 2, wy + 18, 20, 1, P.woodL);
+  for (let k = 0; k < 4; k++) R(c, wx + k * 4 + 1, wy + 16, 3, 2, ['#e0505a', '#f2c14a', '#e86ab0', '#f2f0ea'][(k + cx) % 4]);
+}
+function drawBuilding(c, o, b) {
+  const W = b.w * T, py = (b.h - 1) * T, wh = b.wallH, wt = py - wh, rt = 2, rb = wt + 6;
+  const wall = b.wall || P.wall;
+  // front wall
+  R(c, 4, wt, W - 8, wh, wall);
+  if (b.stone) {
+    for (let r = 0; r * 8 < wh - 6; r++) { const off = (r % 2) * 8; for (let sx = 4 - off; sx < W - 4; sx += 16) R(c, Math.max(sx, 4), wt + r * 8 + 7, 1, 1, shade(wall, -0.18)); R(c, 4, wt + r * 8 + 7, W - 8, 1, shade(wall, -0.1)); }
+  } else for (let i = 0; i < W; i++) R(c, 6 + (hash(b.w * 9 + i, b.h, 1) * (W - 14) | 0), wt + 10 + (hash(b.w, i * 7, 2) * (wh - 18) | 0), 2, 1, shade(wall, -0.06));
+  R(c, W - 14, wt, 6, wh, shade(wall, -0.1));
+  R(c, 4, wt, 4, wh, P.wood); R(c, 4, wt, 1, wh, P.woodL); R(c, W - 8, wt, 4, wh, P.woodD);
+  R(c, 4, wt + 6, W - 8, 3, P.woodD);
+  for (let i = 0; i * 10 < W - 8; i++) { const x0 = 4 + i * 10, w = Math.min(9, W - 4 - x0); R(c, x0, py - 6, w, 6, i % 2 ? '#a39a8c' : '#968d80'); R(c, x0, py - 6, w, 1, '#b8afa2'); }
+  if (b.extraWall) b.extraWall(c, o, W, py, wt);
+  for (const cx of b.wins) bwin(c, o, cx, wt + (b.winY || 14));
+  // door (on the wall right above the porch door tile)
+  const dx = b.door * T + 7, dh = b.doorH || 30;
+  R(c, dx - 2, py - dh - 2, 22, dh + 2, P.woodD);
+  R(c, dx, py - dh, 18, dh, b.doorCol || '#8a5530');
+  for (let k = 1; k < 4; k++) R(c, dx + Math.round(k * 4.5), py - dh, 1, dh, shade(b.doorCol || '#8a5530', -0.2));
+  R(c, dx, py - dh, 18, 1, shade(b.doorCol || '#8a5530', 0.2));
+  R(c, dx + 13, py - 15, 2, 2, '#f2c14a');
+  if (o.night) o.light(dx + 9, py - dh - 4, 16);
+  if (b.sign) b.sign(c, o, dx + 9, py - dh - 2, wt);
+  // roof: shingle rows
+  const roof = b.roof, rD = shade(roof, -0.22), rL = shade(roof, 0.16);
+  R(c, 1, rt, W - 2, rb - rt, rD);
+  for (let ry = 0, yy = rt + 4; yy < rb - 4; ry++, yy += 6) {
+    const off = (ry % 2) * 5;
+    for (let xx = 1 - off; xx < W - 1; xx += 10) {
+      const x0 = Math.max(xx, 1), x1 = Math.min(xx + 9, W - 1);
+      if (x1 <= x0) continue;
+      const col = hash(xx + b.w * 31, yy, 3) < 0.15 ? shade(roof, -0.08) : roof;
+      R(c, x0, yy, x1 - x0, 5, col); R(c, x0, yy, x1 - x0, 1, rL); R(c, x0, yy + 4, x1 - x0, 1, rD);
+    }
+  }
+  R(c, 1, rt, W - 2, 4, shade(roof, -0.32)); R(c, 1, rt, W - 2, 1, rL);
+  R(c, W - 7, rt, 6, rb - rt, 'rgba(0,0,0,.16)');
+  R(c, 1, rt, 3, rb - rt, 'rgba(255,255,255,.10)');
+  R(c, 1, rb - 4, W - 2, 4, shade(roof, -0.35));
+  R(c, 4, rb, W - 8, 3, 'rgba(0,0,0,.18)');
+  if (b.roofExtra) b.roofExtra(c, o, W, rt, rb);
+  if (b.chimney != null) {
+    const cx = b.chimney;
+    R(c, cx, rt - 12, 12, 24, '#8a4a36'); R(c, cx + 9, rt - 12, 3, 24, '#6e3626');
+    for (let k = 0; k < 4; k++) R(c, cx + (k % 2) * 4, rt - 9 + k * 5, 7, 1, '#6e3626');
+    R(c, cx - 2, rt - 15, 16, 4, '#5a5a5a'); R(c, cx - 2, rt - 15, 16, 1, '#7a7a7a');
+  }
+}
+function bdef(kind, variant, w, h, door, b, extra = {}) {
+  b.w = w; b.h = h; b.door = door;
+  return def(Object.assign({
+    group: 'buildings', kind, variant, w, h, walkType: 'solid', walkNote: 'solid; porch row ' + (h - 1) + ' walkable',
+    doors: [[door, h - 1]], lights: 'windows', floor: 'grass',
+    under(c) { porch(c, b); }, draw(c, o) { drawBuilding(c, o, b); },
+  }, extra));
+}
+const signPlate = (c, x, y, w, h) => { R(c, x - 1, y - 1, w + 2, h + 2, INK); R(c, x, y, w, h, '#f2e2b0'); R(c, x, y + h - 1, w, 1, '#d8c690'); };
+bdef('building_study_room', '—', 5, 5, 2, {
+  roof: '#3f6fb0', wallH: 50, wins: [30, 130], chimney: 118,
+  sign(c, o, cx, top, wt) { signPlate(c, cx - 12, wt + 11, 24, 11); lambda(c, cx - 2, wt + 13, 1, '#7a2e1e'); },
+  extraWall(c, o, W, py, wt) { bwin(c, o, 56, wt + 14); bwin(c, o, 104, wt + 14); },
+}, { note: 'Rust Academy; small λ sign above the door. Interior: study room.' });
+bdef('building_cafe', '—', 4, 5, 2, {
+  roof: '#b4523a', wall: '#f3e9d6', wallH: 54, wins: [30, 104], winY: 22, chimney: 18, doorCol: '#3f7fb6',
+  extraWall(c, o, W, py, wt) {
+    // awning over the windows, striped, with a scalloped edge
+    for (const [x0, x1] of [[10, 52], [86, 120]]) {
+      for (let x = x0; x < x1; x++) { const s = ((x - x0) >> 2) % 2; R(c, x, wt + 10, 1, 8, s ? '#f2ede2' : '#c94a3c'); if ((x - x0) % 8 < 6) R(c, x, wt + 18, 1, 2, s ? '#d8d0c0' : '#a83a30'); }
+      R(c, x0, wt + 10, x1 - x0, 1, '#e8786a'); R(c, x1 - 3, wt + 10, 3, 10, 'rgba(0,0,0,.18)');
+    }
+  },
+  sign(c, o, cx, top, wt) {
+    signPlate(c, cx - 9, wt + 11, 18, 12);
+    R(c, cx - 5, wt + 15, 8, 6, '#f2f0ea'); R(c, cx - 5, wt + 15, 8, 1, '#7a4a2e'); R(c, cx + 3, wt + 16, 2, 3, '#f2f0ea'); R(c, cx - 6, wt + 21, 10, 1, '#c8c0b4');
+    R(c, cx - 3, wt + 12, 1, 2, '#c8c0b4'); R(c, cx, wt + 12, 1, 2, '#c8c0b4');
+  },
+}, { note: 'Café: striped awnings over the windows, cup sign.' });
+bdef('building_arena', '—', 8, 6, 3, {
+  roof: '#9a3f3a', wall: '#d8d0c2', stone: true, wallH: 62, wins: [], doorH: 38, doorCol: '#6b3a2a',
+  extraWall(c, o, W, py, wt) {
+    // arrow slits
+    for (const sx of [22, 70, 160, 208, 234]) { R(c, sx - 1, wt + 16, 6, 20, '#8a8070'); if (o.night) { R(c, sx, wt + 17, 4, 18, EM.slit); o.light(sx + 2, wt + 26, 16); } else R(c, sx, wt + 17, 4, 18, '#2a2630'); }
+    // columns beside the door
+    for (const cx of [88, 130]) { R(c, cx, wt + 9, 10, 47, '#e8e2d6'); R(c, cx, wt + 9, 3, 47, '#f6f2ea'); R(c, cx + 7, wt + 9, 3, 47, '#b8b0a2'); R(c, cx - 2, wt + 9, 14, 4, '#c8c0b2'); R(c, cx - 2, py - 10, 14, 4, '#c8c0b2'); }
+    // banners
+    for (const bx of [40, 176]) {
+      R(c, bx - 2, wt + 10, 22, 3, P.woodD);
+      R(c, bx, wt + 13, 18, 30, '#a8343a'); R(c, bx, wt + 13, 2, 30, '#c8464c'); R(c, bx + 16, wt + 13, 2, 30, '#7a2228');
+      for (let k = 0; k < 3; k++) R(c, bx + k * 6, wt + 43, 6 - (k === 1 ? 0 : 0), 3 - (k % 2), '#a8343a');
+      R(c, bx, wt + 13, 18, 1, '#e8c65a'); R(c, bx + 2, wt + 40, 14, 1, '#e8c65a');
+      for (let i = 0; i < 9; i++) { R(c, bx + 4 + i, wt + 20 + i * 2, 2, 2, '#e8c65a'); R(c, bx + 12 - i, wt + 20 + i * 2, 2, 2, '#e8c65a'); }
+    }
+  },
+  sign(c, o, cx, top, wt) { R(c, cx - 13, top - 4, 26, 4, '#c8c0b2'); R(c, cx - 13, top - 4, 26, 1, '#e8e2d6'); },
+  roofExtra(c, o, W, rt, rb) { for (let x = 8; x < W - 8; x += 24) { R(c, x, rt + 2, 12, 8, '#7a3430'); R(c, x, rt + 2, 12, 2, '#b85a52'); } },
+}, { note: 'Arena: stone wall, columns, two banners, arrow slits (lit at night). Door tile local (3,5).' });
+bdef('building_library', '—', 5, 5, 2, {
+  roof: '#5d5a8e', wall: '#ebe0cc', wallH: 52, wins: [24, 50, 110, 136], chimney: null,
+  extraWall(c, o, W, py, wt) { for (const cx of [64, 92]) { R(c, cx, wt + 9, 6, 37, '#f6efe2'); R(c, cx + 4, wt + 9, 2, 37, '#c8bea8'); R(c, cx - 1, wt + 9, 8, 2, '#d8cebc'); } },
+  sign(c, o, cx, top, wt) {
+    signPlate(c, cx - 10, wt + 11, 20, 11);
+    R(c, cx - 7, wt + 13, 7, 7, '#3f6fb0'); R(c, cx, wt + 13, 7, 7, '#3f6fb0'); R(c, cx - 6, wt + 14, 5, 5, '#f2efe6'); R(c, cx + 1, wt + 14, 5, 5, '#f2efe6'); R(c, cx, wt + 13, 1, 7, '#2a4a80');
+  },
+}, { note: 'Library: four windows, two pilasters, open-book sign.' });
+for (const [v, roof] of [['rose', '#c46a82'], ['orange', '#d07a3a'], ['green', '#4f8a4a']]) {
+  bdef('house_small', v, 3, 4, 1, { roof, wallH: 44, wins: [19, 77], winY: 12, chimney: 64 },
+    { note: 'Old maps: rose h=114, orange/green h=132. New h is the same for all three variants.' });
+}
+
+/* ===== plaza ===== */
+def({ group: 'plaza', kind: 'tree', variant: 'round', w: 1, h: 1, floor: 'grass',
+  under(c) { blob(c, 16, 28, 12, 'rgba(0,0,0,.2)', 3); },
+  draw(c) {
+    R(c, 13, 10, 7, 19, '#7a4e2c'); R(c, 17, 10, 3, 19, '#5e3a20'); R(c, 14, 12, 1, 13, '#946038');
+    R(c, 11, 26, 3, 3, '#7a4e2c'); R(c, 19, 26, 3, 3, '#5e3a20');
+    blob(c, 16, -1, 14, P.leafD, 13); blob(c, 15, -3, 12, P.leaf, 11); blob(c, 11, -7, 7, P.leafL, 5); blob(c, 22, 2, 5, P.leafL, 4); blob(c, 9, -9, 3, P.leafLL, 2);
+    for (let i = 0; i < 9; i++) R(c, 7 + (hash(1, 2, i + 20) * 17 | 0), -9 + (hash(1, 2, i + 40) * 16 | 0), 2, 2, i % 2 ? P.leafLL : P.leafD);
+  }, note: 'Trunk on the tile, canopy rises above.' });
+def({ group: 'plaza', kind: 'tree', variant: 'pine', w: 1, h: 1, floor: 'grass',
+  under(c) { blob(c, 16, 28, 11, 'rgba(0,0,0,.2)', 3); },
+  draw(c) {
+    R(c, 14, 16, 5, 13, '#7a4e2c'); R(c, 17, 16, 2, 13, '#5e3a20');
+    for (let k = 0; k < 4; k++) {
+      const hw = 5 + k * 3, yy = -22 + k * 9;
+      for (let r = 0; r < 10; r++) {
+        const w = Math.round(hw * r / 9), y = yy + r;
+        R(c, 16 - w, y, 2 * w + 1, 1, r < 2 ? P.leafL : P.leaf);
+        R(c, 16 + Math.ceil(w / 3), y, w - Math.ceil(w / 3) + 1, 1, P.leafD);
+        if (r > 1 && w > 2) R(c, 16 - w, y, 2, 1, P.leafL);
+        if (r === 9) R(c, 16 - w, y, 2 * w + 1, 1, P.leafD);
+      }
+    }
+  }, note: 'Four tiers; dark side on the right.' });
+def({ group: 'plaza', kind: 'lamp_post', variant: '—', w: 1, h: 1, floor: 'grass', lights: 'lamp head',
+  under(c) { blob(c, 16, 28, 9, 'rgba(0,0,0,.2)', 2); },
+  draw(c, o) {
+    R(c, 10, 23, 12, 6, P.metal); R(c, 10, 23, 12, 1, P.metalL); R(c, 19, 24, 3, 5, P.metalD);
+    R(c, 14, -16, 4, 39, P.metal); R(c, 14, -16, 1, 39, P.metalL); R(c, 17, -16, 1, 39, P.metalD);
+    R(c, 9, -30, 14, 14, P.metalD);
+    if (o.night) { R(c, 11, -28, 10, 10, EM.lamp); R(c, 12, -27, 4, 3, EM.lampT); o.light(16, -23, 56); }
+    else { R(c, 11, -28, 10, 10, '#cfe4ea'); R(c, 12, -27, 2, 4, '#f4fbfd'); R(c, 18, -28, 3, 10, '#a8c4cc'); }
+    R(c, 8, -33, 16, 3, P.metal); R(c, 8, -33, 16, 1, P.metalL); R(c, 14, -36, 4, 3, P.metal);
+  }, note: 'Head rises above the tile; lit at night.' });
+def({ group: 'plaza', kind: 'fountain', variant: '—', w: 2, h: 2, floor: 'grass',
+  under(c) { blob(c, 32, 40, 29, 'rgba(0,0,0,.2)', 21); },
+  draw(c) {
+    blob(c, 32, 39, 28, '#a39a8c', 22);
+    blob(c, 32, 36, 28, '#c9bea9', 22); blob(c, 31, 35, 26, '#d8cfbd', 20);
+    blob(c, 32, 37, 23, '#8d8476', 17); blob(c, 32, 38, 22, P.water, 16);
+    for (let r = 0; r < 2; r++) { const rr = 12 + r * 7; for (let a = 0; a < 14; a++) { const an = a / 14 * Math.PI * 2; R(c, Math.round(32 + Math.cos(an) * rr), Math.round(40 + Math.sin(an) * rr * 0.62), 2, 1, P.waterL); } }
+    R(c, 29, 10, 7, 27, '#bdb19d'); R(c, 29, 10, 2, 27, '#d3c8b4'); R(c, 34, 10, 2, 27, '#9a8f7e');
+    blob(c, 32, 10, 9, '#c9bea9', 4); blob(c, 31, 9, 8, '#d8cfbd', 3); blob(c, 32, 10, 6, P.water, 2);
+  },
+  fx(c) {
+    for (const side of [-1, 1]) for (let i = 1; i < 10; i++) { const t = i / 10; const x = Math.round(32 + side * 17 * t), y = Math.round(4 + 28 * t - 80 * t * (1 - t)); R(c, x - (side < 0 ? 1 : 0), y, 2, 2, i % 3 ? '#cfeffd' : '#ffffff'); }
+  }, note: 'Water jets are an effect (rise above the basin).' });
+function benchDraw(c, f) {
+  const M = P.metal, wD = P.woodD, w = P.wood, wL = P.woodL, wDD = shade(P.woodD, -0.18);
+  if (f === 'sw') { // backrest at the top, seated person faces down
+    R(c, 2, -5, 28, 9, wD); R(c, 3, -4, 26, 3, wL); R(c, 3, 0, 26, 3, w); R(c, 27, -4, 2, 7, wDD);
+    R(c, 5, 4, 3, 8, M); R(c, 24, 4, 3, 8, M);
+    R(c, 1, 11, 30, 12, wD); R(c, 2, 12, 28, 4, wL); R(c, 2, 16, 28, 1, wD); R(c, 2, 17, 28, 3, w); R(c, 1, 20, 30, 3, wDD);
+    R(c, 4, 23, 3, 6, M); R(c, 25, 23, 3, 6, P.metalD);
+  } else if (f === 'ne') { // backrest at the bottom, faces up
+    R(c, 1, 3, 30, 10, wD); R(c, 2, 4, 28, 3, wL); R(c, 2, 8, 28, 3, w);
+    R(c, 2, 13, 28, 12, wD); R(c, 3, 14, 26, 4, w); R(c, 3, 19, 26, 4, w); R(c, 2, 13, 28, 1, wL); R(c, 27, 14, 2, 10, wDD);
+    R(c, 4, 25, 3, 4, M); R(c, 25, 25, 3, 4, P.metalD);
+  } else if (f === 'se') { // faces right, backrest on the left
+    R(c, 2, -4, 8, 30, wD); R(c, 3, -3, 3, 28, wL); R(c, 6, -3, 3, 28, w);
+    R(c, 9, 2, 21, 23, wD); R(c, 10, 3, 5, 20, wL); R(c, 16, 3, 5, 20, w); R(c, 22, 3, 5, 20, w); R(c, 27, 2, 3, 23, wDD);
+    R(c, 3, 26, 3, 3, M); R(c, 11, 25, 3, 4, M); R(c, 25, 25, 3, 4, P.metalD);
+  } else { // nw: faces left, backrest on the right (drawn, not mirrored: right faces stay darker)
+    R(c, 2, 2, 21, 23, wD); R(c, 3, 3, 5, 20, wL); R(c, 9, 3, 5, 20, w); R(c, 15, 3, 5, 20, w); R(c, 2, 2, 21, 1, wL);
+    R(c, 22, -4, 8, 30, wD); R(c, 23, -3, 3, 28, w); R(c, 26, -3, 3, 28, wDD);
+    R(c, 4, 25, 3, 4, M); R(c, 18, 25, 3, 4, M); R(c, 26, 26, 3, 3, P.metalD);
+  }
+}
+for (const f of ['sw', 'ne', 'se', 'nw']) def({ group: 'plaza', kind: 'bench', variant: f, w: 1, h: 1, floor: 'grass', walkType: 'seat', seats: [[0, 0, f]],
+  under(c) { R(c, 2, 26, 28, 3, 'rgba(0,0,0,.16)'); },
+  draw(c) { benchDraw(c, f); },
+  note: f === 'sw' ? 'Backrest at the top; seated person faces down.' : f === 'ne' ? 'Backrest at the bottom (in front of the seated person); faces up.' : 'Side bench (backrest on the ' + (f === 'se' ? 'left' : 'right') + '). Spec only has front/back seated poses: recommend turning side benches to sw/ne (Task 2).' });
+function fenceDraw(c, l, r) {
+  const x0 = l ? 0 : (r ? 13 : 5), x1 = r ? 32 : (l ? 19 : 27);
+  R(c, x0, 10, x1 - x0, 4, P.woodD); R(c, x0, 10, x1 - x0, 1, P.woodL); R(c, x0, 19, x1 - x0, 4, P.woodD); R(c, x0, 19, x1 - x0, 1, P.woodL);
+  R(c, 13, 3, 6, 25, P.wood); R(c, 13, 3, 2, 25, P.woodL); R(c, 17, 3, 2, 25, P.woodD); R(c, 13, 3, 6, 1, '#d6a370');
+}
+const FENCE = {};
+for (const [v, l, r, tab] of [['single', 0, 0, 1], ['joined W+E (middle of a run)', 1, 1, 1], ['run end (joins E)', 0, 1, 0], ['run end (joins W)', 1, 0, 0]])
+  FENCE[v] = def({ group: 'plaza', kind: 'fence', variant: v, w: 1, h: 1, floor: 'grass', table: !!tab, card: false,
+    under(c) { R(c, l ? 0 : 5, 27, (r ? 32 : 27) - (l ? 0 : 5), 2, 'rgba(0,0,0,.15)'); },
+    draw(c) { fenceDraw(c, l, r); }, note: 'Rails join the neighbour fences (variant from the sides that have a fence).' });
+def({ group: 'plaza', kind: 'flower_bed', variant: '—', w: 1, h: 1, floor: 'grass',
+  under(c) { R(c, 3, 27, 26, 2, 'rgba(0,0,0,.18)'); },
+  draw(c) {
+    R(c, 2, 14, 28, 14, P.woodD); R(c, 2, 14, 28, 1, P.woodL); R(c, 4, 15, 24, 6, '#6e4c32'); R(c, 2, 21, 28, 1, P.woodL); R(c, 2, 22, 28, 5, P.wood); R(c, 26, 15, 4, 13, shade(P.woodD, -0.15));
+    const cols = ['#e0505a', '#f2c14a', '#e86ab0', '#f2f0ea', '#8a62c8'];
+    for (let i = 0; i < 5; i++) { const x = 5 + i * 5, y = 6 + (i % 2) * 3; R(c, x + 1, y + 3, 1, 15 - y - 3 + 6, P.leafD); R(c, x + 2, y + 6, 2, 2, P.leafL); R(c, x, y, 3, 3, cols[i]); R(c, x + 1, y + 1, 1, 1, '#f2c14a'); }
+  }, note: 'Flowers stay inside the tile (h=0).' });
+def({ group: 'plaza', kind: 'signpost', variant: '—', w: 1, h: 1, floor: 'grass',
+  under(c) { R(c, 11, 27, 10, 2, 'rgba(0,0,0,.2)'); },
+  draw(c) {
+    R(c, 14, 12, 4, 17, P.woodD); R(c, 14, 12, 1, 17, P.wood);
+    R(c, 2, 3, 23, 11, P.woodL); for (let k = 0; k < 5; k++) R(c, 25 + k, 3 + k, 1, 11 - 2 * k, P.woodL);
+    R(c, 2, 3, 23, 1, '#d6a370'); R(c, 2, 12, 26, 2, P.wood);
+    R(c, 5, 6, 14, 1, P.woodD); R(c, 5, 9, 10, 1, P.woodD);
+  }, note: 'Direction text is an on-screen label (translated), not drawn.' });
+def({ group: 'plaza', kind: 'notice_board', variant: 'sw', w: 1, h: 1, floor: 'grass',
+  under(c) { R(c, 3, 27, 26, 2, 'rgba(0,0,0,.18)'); },
+  draw(c) {
+    R(c, 4, 18, 3, 11, P.woodD); R(c, 25, 18, 3, 11, shade(P.woodD, -0.15));
+    R(c, 1, 2, 30, 3, P.wood); R(c, 1, 2, 30, 1, P.woodL);
+    R(c, 2, 5, 28, 16, P.woodD); R(c, 4, 7, 24, 12, '#c9a26e'); R(c, 27, 5, 3, 16, shade(P.woodD, -0.15));
+    R(c, 6, 8, 7, 6, '#f2efe6'); R(c, 15, 9, 6, 8, '#f2e2b0'); R(c, 22, 8, 5, 5, '#a8d8f0'); R(c, 7, 15, 6, 3, '#f2c0d0');
+    R(c, 9, 8, 1, 1, '#e0505a'); R(c, 17, 9, 1, 1, '#3f6fb0'); R(c, 24, 8, 1, 1, '#e0505a');
+    R(c, 7, 10, 5, 1, '#8a8a99'); R(c, 7, 12, 4, 1, '#8a8a99'); R(c, 16, 11, 4, 1, '#8a8a99'); R(c, 16, 13, 4, 1, '#8a8a99');
+  }, note: 'Facing sw (front toward the viewer); notes are colour blocks, no text.' });
+
+/* ===== interior ===== */
+def({ group: 'interior', kind: 'door_interior', variant: 'top wall', w: 1, h: 1, floor: 'planks', wall: 'top', walkType: 'walk', doors: [[0, 0]], front: [0, 1],
+  draw(c) {
+    R(c, 3, -26, 26, 58, P.woodD); R(c, 3, -26, 26, 1, P.woodL);
+    R(c, 6, -23, 20, 52, '#8a5530'); R(c, 6, -23, 20, 1, '#a8703f');
+    for (let k = 1; k < 4; k++) R(c, 6 + k * 5, -23, 1, 52, '#6e4022');
+    R(c, 8, -19, 16, 14, '#7a4a2a'); R(c, 8, 1, 16, 20, '#7a4a2a'); R(c, 8, -19, 16, 1, '#9a6038'); R(c, 8, 1, 16, 1, '#9a6038');
+    R(c, 21, 4, 2, 3, '#f2c14a'); R(c, 26, -26, 3, 58, shade(P.woodD, -0.2));
+    R(c, 3, 29, 26, 3, '#5a3a22');
+  }, note: 'Door piece on a top wall: door tile (0,0) is the wall tile, the front tile (0,1) is one step into the room. It can also sit on the bottom wall, as in the reference study room (next card).' });
+def({ group: 'interior', kind: 'door_interior', variant: 'bottom wall', w: 1, h: 1, floor: 'planks', wall: 'bottom', walkType: 'walk', doors: [[0, 0]], front: [0, -1], table: false,
+  under(c) { R(c, 3, 4, 26, 22, '#6a3a3a'); R(c, 5, 6, 22, 18, '#8a4a44'); for (let k = 0; k < 5; k++) R(c, 6 + k * 4, 8, 2, 14, '#9a5a50'); },
+  draw() {}, note: 'Same piece on the bottom wall (reference study-room.png): only a mat on the door tile; the dark wall top is flat, h=0. Front tile (0,-1).' });
+def({ group: 'interior', kind: 'desk_study', variant: '—', w: 1, h: 1, floor: 'planks',
+  under(c) { R(c, 2, 27, 28, 2, 'rgba(0,0,0,.2)'); },
+  draw(c) {
+    R(c, 3, 22, 3, 7, P.woodD); R(c, 26, 22, 3, 7, shade(P.woodD, -0.2));
+    R(c, 1, 4, 30, 13, P.woodL); R(c, 1, 4, 30, 1, '#d6a370'); R(c, 1, 17, 30, 6, P.woodD); R(c, 28, 4, 3, 19, shade(P.woodD, -0.12));
+    R(c, 11, 18, 10, 3, P.wood); R(c, 15, 19, 2, 1, '#f2c14a');
+    R(c, 4, 7, 14, 8, '#f2efe6'); R(c, 11, 7, 1, 8, '#c8c2b4'); R(c, 5, 9, 4, 1, '#8a8a99'); R(c, 13, 9, 4, 1, '#8a8a99'); R(c, 5, 11, 3, 1, '#8a8a99'); R(c, 13, 11, 3, 1, '#8a8a99');
+    R(c, 21, 6, 6, 8, '#3f6fb0'); R(c, 25, 6, 2, 8, '#2f5590'); R(c, 22, 3, 1, 3, '#f2c14a'); R(c, 24, 2, 1, 4, '#e0505a');
+  }, note: 'Pairs with a chair on the tile in front.' });
+function monitorFront(c, o, x, y) {
+  R(c, x, y, 24, 13, '#22222a');
+  if (o.night) { R(c, x + 2, y + 2, 20, 9, EM.scr); R(c, x + 3, y + 3, 9, 1, EM.scrT); R(c, x + 3, y + 5, 13, 1, EM.scrT); R(c, x + 3, y + 7, 7, 1, EM.scrT); o.light(x + 12, y + 6, 24); }
+  else { R(c, x + 2, y + 2, 20, 9, '#2e5a78'); R(c, x + 3, y + 3, 9, 1, '#9fd0ec'); R(c, x + 3, y + 5, 13, 1, '#e8c65a'); R(c, x + 3, y + 7, 7, 1, '#9fd0ec'); }
+  R(c, x + 10, y + 13, 4, 2, P.metal);
+}
+def({ group: 'interior', kind: 'desk_computer', variant: 'sw', w: 2, h: 1, floor: 'planks', lights: 'screen', proposed: true,
+  under(c) { R(c, 2, 27, 60, 2, 'rgba(0,0,0,.2)'); },
+  draw(c, o) {
+    R(c, 3, 24, 4, 5, P.woodD); R(c, 57, 24, 4, 5, shade(P.woodD, -0.2));
+    R(c, 1, 6, 62, 13, P.woodL); R(c, 1, 6, 62, 1, '#d6a370'); R(c, 1, 19, 62, 6, P.woodD); R(c, 60, 6, 3, 19, shade(P.woodD, -0.12));
+    R(c, 6, 20, 14, 4, P.wood); R(c, 12, 21, 2, 1, '#f2c14a');
+    monitorFront(c, o, 20, 1);
+    R(c, 21, 15, 22, 3, '#d8d8e0'); R(c, 21, 17, 22, 1, '#a8a8b4'); R(c, 47, 15, 3, 3, '#d8d8e0');
+    R(c, 6, 9, 8, 6, '#e8e0d0'); R(c, 7, 10, 6, 2, '#5a3820');
+  }, note: 'Not in the current maps: footprint proposed. Chair goes on the tile in front (below).' });
+def({ group: 'interior', kind: 'desk_computer', variant: 'se', w: 1, h: 2, floor: 'planks', lights: 'screen', proposed: true,
+  under(c) { R(c, 2, 59, 28, 2, 'rgba(0,0,0,.2)'); },
+  draw(c, o) {
+    R(c, 3, 56, 4, 5, P.woodD); R(c, 24, 56, 4, 5, shade(P.woodD, -0.2));
+    R(c, 2, 2, 22, 51, P.woodL); R(c, 2, 2, 22, 1, '#d6a370'); R(c, 24, 2, 6, 51, P.woodD); R(c, 2, 53, 28, 4, shade(P.woodD, -0.1));
+    R(c, 25, 10, 4, 12, P.wood); R(c, 26, 15, 1, 2, '#f2c14a');
+    R(c, 4, 16, 5, 30, '#22222a'); R(c, 4, 16, 5, 1, '#3a3a44');
+    if (o.night) { R(c, 9, 17, 2, 28, EM.scr); o.light(12, 31, 22); } else R(c, 9, 17, 2, 28, '#2e5a78');
+    R(c, 3, 29, 2, 4, P.metal);
+    R(c, 14, 21, 4, 20, '#d8d8e0'); R(c, 17, 21, 1, 20, '#a8a8b4'); R(c, 14, 44, 3, 3, '#d8d8e0');
+    R(c, 6, 5, 8, 7, '#e8e0d0'); R(c, 7, 6, 6, 2, '#5a3820');
+  }, note: 'Not in the current maps: footprint proposed. Faces right: the monitor is seen from the side, the user sits on the tile to the right.' });
+function chairWood(c, f) {
+  const wD = P.woodD, w = P.wood, wL = P.woodL, dd = shade(P.woodD, -0.2);
+  if (f === 'sw') {
+    R(c, 7, -8, 18, 12, wD); R(c, 8, -7, 16, 4, wL); R(c, 8, -2, 16, 4, w); R(c, 23, -7, 2, 10, dd);
+    R(c, 8, 4, 2, 6, wD); R(c, 22, 4, 2, 6, dd);
+    R(c, 6, 9, 20, 13, wD); R(c, 7, 10, 18, 8, wL); R(c, 6, 18, 20, 4, wD); R(c, 24, 10, 2, 12, dd);
+    R(c, 7, 22, 3, 7, wD); R(c, 22, 22, 3, 7, dd);
+  } else if (f === 'ne') {
+    R(c, 6, 4, 20, 10, wD); R(c, 7, 5, 18, 6, wL);
+    R(c, 7, 12, 18, 13, wD); R(c, 8, 13, 16, 4, w); R(c, 8, 18, 16, 4, w); R(c, 7, 12, 18, 1, wL); R(c, 23, 13, 2, 12, dd);
+    R(c, 7, 25, 3, 4, wD); R(c, 22, 25, 3, 4, dd);
+  } else if (f === 'se') {
+    R(c, 5, -6, 6, 29, wD); R(c, 6, -5, 2, 27, wL); R(c, 8, -5, 2, 27, w);
+    R(c, 10, 6, 17, 16, wD); R(c, 11, 7, 13, 11, wL); R(c, 24, 6, 3, 16, dd); R(c, 10, 18, 17, 4, wD);
+    R(c, 6, 23, 3, 6, wD); R(c, 12, 22, 3, 7, wD); R(c, 23, 22, 3, 7, dd);
+  } else {
+    R(c, 5, 6, 17, 16, wD); R(c, 6, 7, 15, 11, wL); R(c, 5, 18, 17, 4, wD);
+    R(c, 21, -6, 6, 29, wD); R(c, 22, -5, 2, 27, w); R(c, 24, -5, 2, 27, dd);
+    R(c, 6, 22, 3, 7, wD); R(c, 17, 22, 3, 7, wD); R(c, 23, 23, 3, 6, dd);
+  }
+}
+function chairOffice(c, f) {
+  const F = '#3a3f58', FL = '#5a6080', FD = '#2a2e40', M = '#4a4a56', MD = '#2a2a32';
+  const base = y => { R(c, 15, y - 5, 2, 5, M); R(c, 8, y, 16, 2, M); R(c, 8, y, 16, 1, '#6a6a76'); R(c, 6, y + 2, 3, 3, MD); R(c, 15, y + 2, 2, 3, MD); R(c, 23, y + 2, 3, 3, MD); };
+  if (f === 'sw') {
+    R(c, 9, -9, 14, 1, F); R(c, 8, -8, 16, 12, F); R(c, 9, -7, 6, 3, FL); R(c, 22, -8, 2, 12, FD);
+    R(c, 15, 4, 2, 4, M);
+    R(c, 5, 6, 3, 8, MD); R(c, 24, 6, 3, 8, MD);
+    R(c, 7, 8, 18, 1, F); R(c, 6, 9, 20, 10, F); R(c, 7, 9, 10, 3, FL); R(c, 6, 17, 20, 2, FD); R(c, 24, 9, 2, 10, FD);
+    base(24);
+  } else if (f === 'ne') {
+    R(c, 7, 3, 18, 1, F); R(c, 6, 4, 20, 9, F); R(c, 7, 4, 10, 3, FL);
+    R(c, 5, 5, 3, 7, MD); R(c, 24, 5, 3, 7, MD);
+    R(c, 9, 10, 14, 1, FD); R(c, 8, 11, 16, 11, FD); R(c, 9, 12, 14, 1, F); R(c, 15, 12, 2, 9, '#22263a'); R(c, 22, 11, 2, 11, '#1f2232');
+    base(24);
+  } else if (f === 'se') {
+    R(c, 5, -6, 6, 26, F); R(c, 6, -7, 4, 1, F); R(c, 6, -5, 2, 24, FL); R(c, 9, -5, 2, 25, FD);
+    R(c, 11, 5, 15, 1, F); R(c, 10, 6, 17, 14, F); R(c, 11, 6, 8, 3, FL); R(c, 25, 6, 2, 14, FD); R(c, 10, 18, 17, 2, FD);
+    R(c, 13, 3, 10, 3, MD);
+    base(25);
+  } else {
+    R(c, 6, 5, 15, 1, F); R(c, 5, 6, 17, 14, F); R(c, 6, 6, 8, 3, FL); R(c, 5, 18, 17, 2, FD);
+    R(c, 9, 3, 10, 3, MD);
+    R(c, 21, -6, 6, 26, F); R(c, 22, -7, 4, 1, F); R(c, 22, -5, 2, 24, F); R(c, 24, -5, 3, 25, FD);
+    base(25);
+  }
+}
+const sideNote = f => f === 'se' || f === 'nw' ? ' Side facing: spec only has front/back seated poses (see benches, Task 2).' : '';
+for (const f of ['sw', 'ne', 'se', 'nw']) def({ group: 'interior', kind: 'chair_wood', variant: f, w: 1, h: 1, floor: 'planks', walkType: 'seat', seats: [[0, 0, f]],
+  under(c) { R(c, 6, 27, 20, 2, 'rgba(0,0,0,.18)'); }, draw(c) { chairWood(c, f); },
+  note: (f === 'sw' ? 'Backrest at the top, faces down.' : f === 'ne' ? 'Backrest at the bottom, faces up.' : 'Backrest on the ' + (f === 'se' ? 'left, faces right.' : 'right, faces left.')) + sideNote(f) });
+for (const f of ['sw', 'ne', 'se', 'nw']) def({ group: 'interior', kind: 'chair_office', variant: f, w: 1, h: 1, floor: 'planks', walkType: 'seat', seats: [[0, 0, f]], proposed: true,
+  under(c) { blob(c, 16, 28, 10, 'rgba(0,0,0,.18)', 2); }, draw(c) { chairOffice(c, f); },
+  note: 'Not in the current maps: footprint proposed.' + sideNote(f) });
+const FAB = '#3f7f8a', FABL = '#5aa0a8', FABD = '#2c5e68';
+def({ group: 'interior', kind: 'sofa', variant: 'se', w: 1, h: 2, floor: 'planks', walkType: 'seat', seats: [[0, 0, 'se'], [0, 1, 'se']],
+  under(c) { R(c, 2, 60, 28, 2, 'rgba(0,0,0,.2)'); },
+  draw(c) {
+    R(c, 1, 1, 10, 61, FABD); R(c, 2, 2, 4, 58, FAB); R(c, 2, 2, 8, 1, FABL);
+    R(c, 1, 1, 29, 10, FAB); R(c, 2, 2, 27, 2, FABL); R(c, 26, 3, 4, 8, FABD);
+    R(c, 11, 11, 16, 20, FABL); R(c, 11, 32, 16, 20, FABL); R(c, 11, 31, 16, 1, FABD); R(c, 12, 12, 6, 2, '#7cc0c6'); R(c, 12, 33, 6, 2, '#7cc0c6');
+    R(c, 27, 11, 3, 41, FABD);
+    R(c, 1, 52, 29, 9, FAB); R(c, 2, 52, 27, 2, FABL); R(c, 1, 57, 29, 4, FABD); R(c, 26, 52, 4, 9, FABD);
+    R(c, 3, 61, 3, 1, P.woodD); R(c, 25, 61, 3, 1, P.woodD);
+  }, note: 'One piece: backrest on the left, two seat tiles facing right (se).' });
+def({ group: 'interior', kind: 'sofa', variant: 'sw', w: 2, h: 1, floor: 'planks', walkType: 'seat', seats: [[0, 0, 'sw'], [1, 0, 'sw']],
+  under(c) { R(c, 2, 28, 60, 2, 'rgba(0,0,0,.2)'); },
+  draw(c) {
+    R(c, 1, -8, 62, 15, FABD); R(c, 2, -7, 60, 4, FAB); R(c, 2, -7, 60, 1, FABL);
+    R(c, 1, 0, 10, 28, FAB); R(c, 2, 1, 8, 2, FABL); R(c, 53, 0, 10, 28, FAB); R(c, 54, 1, 8, 2, FABL); R(c, 60, 0, 3, 28, FABD);
+    R(c, 11, 7, 21, 16, FABL); R(c, 32, 7, 21, 16, FABL); R(c, 31, 7, 1, 16, FABD); R(c, 12, 8, 7, 2, '#7cc0c6'); R(c, 33, 8, 7, 2, '#7cc0c6');
+    R(c, 1, 23, 62, 6, FABD); R(c, 1, 23, 10, 1, FAB); R(c, 53, 23, 10, 1, FAB);
+    R(c, 4, 29, 3, 2, P.woodD); R(c, 57, 29, 3, 2, P.woodD);
+  }, note: 'Same sofa turned: backrest at the top (rises above), two seat tiles facing down (sw).' });
+def({ group: 'interior', kind: 'table_study', variant: 'along_x', w: 2, h: 1, floor: 'planks',
+  under(c) { R(c, 2, 27, 60, 2, 'rgba(0,0,0,.2)'); },
+  draw(c) {
+    R(c, 3, 24, 4, 5, P.woodD); R(c, 57, 24, 4, 5, shade(P.woodD, -0.2));
+    R(c, 1, 3, 62, 17, P.woodL); R(c, 1, 3, 62, 1, '#d6a370'); R(c, 1, 20, 62, 5, P.woodD); R(c, 60, 3, 3, 22, shade(P.woodD, -0.12));
+    R(c, 8, 7, 14, 10, '#f2efe6'); R(c, 10, 9, 9, 1, '#8a8a99'); R(c, 10, 11, 7, 1, '#8a8a99'); R(c, 10, 13, 8, 1, '#8a8a99');
+    R(c, 25, 12, 10, 2, '#f2c14a'); R(c, 35, 12, 2, 2, '#3a3a44');
+    R(c, 44, 7, 7, 8, '#e8e0d0'); R(c, 51, 9, 2, 4, '#e8e0d0'); R(c, 45, 8, 5, 2, '#5a3820'); R(c, 49, 8, 2, 7, '#c8c0b4');
+  }, note: 'Long side along x; chairs go around it.' });
+def({ group: 'interior', kind: 'table_study', variant: 'along_y', w: 1, h: 2, floor: 'planks',
+  under(c) { R(c, 4, 59, 24, 2, 'rgba(0,0,0,.2)'); },
+  draw(c) {
+    R(c, 5, 57, 4, 4, P.woodD); R(c, 23, 57, 4, 4, shade(P.woodD, -0.2));
+    R(c, 3, 2, 26, 50, P.woodL); R(c, 3, 2, 26, 1, '#d6a370'); R(c, 26, 2, 3, 55, shade(P.woodD, -0.12)); R(c, 3, 52, 26, 5, P.woodD);
+    R(c, 7, 8, 13, 15, '#f2efe6'); R(c, 9, 11, 8, 1, '#8a8a99'); R(c, 9, 14, 6, 1, '#8a8a99'); R(c, 9, 17, 7, 1, '#8a8a99');
+    R(c, 9, 28, 2, 10, '#f2c14a'); R(c, 9, 38, 2, 2, '#3a3a44');
+    R(c, 13, 38, 7, 8, '#e8e0d0'); R(c, 20, 40, 2, 4, '#e8e0d0'); R(c, 14, 39, 5, 2, '#5a3820'); R(c, 18, 39, 2, 7, '#c8c0b4');
+  }, note: 'Long side along y.' });
+def({ group: 'interior', kind: 'bookshelf', variant: 'sw', w: 1, h: 1, floor: 'planks',
+  under(c) { R(c, 2, 28, 28, 2, 'rgba(0,0,0,.2)'); },
+  draw(c) {
+    R(c, 1, -34, 30, 3, P.wood); R(c, 1, -34, 30, 1, P.woodL);
+    R(c, 2, -31, 28, 59, P.woodD); R(c, 4, -29, 23, 53, '#5a3820'); R(c, 27, -31, 3, 59, shade(P.woodD, -0.2));
+    for (let r = 0; r < 3; r++) {
+      const sy = -29 + r * 18; let bx = 5;
+      for (let i = 0; bx < 25; i++) {
+        const bw = Math.min(3 + (hash(i, r, 3) * 3 | 0), 26 - bx), bh = 10 + (hash(i, r * 3, 4) * 5 | 0);
+        const col = ['#c9503a', '#3f6fb0', '#e8c65a', '#4fae78', '#8a62c8', '#e8e0d0'][(hash(i, r, 5) * 6) | 0];
+        R(c, bx, sy + 15 - bh, bw, bh, col); R(c, bx, sy + 15 - bh, 1, bh, shade(col, 0.2)); R(c, bx, sy + 17 - bh, bw, 1, shade(col, -0.3));
+        bx += bw + 1;
+      }
+      R(c, 3, sy + 15, 25, 3, P.wood); R(c, 3, sy + 15, 25, 1, P.woodL);
+    }
+    R(c, 2, 24, 28, 4, shade(P.woodD, -0.25));
+  }, note: 'Back against the wall; shelves rise above the tile.' });
+def({ group: 'interior', kind: 'tv_stand', variant: 'sw', w: 1, h: 1, floor: 'planks', lights: 'screen', proposed: true,
+  under(c) { R(c, 2, 28, 28, 2, 'rgba(0,0,0,.2)'); },
+  draw(c, o) {
+    R(c, 2, 18, 28, 11, P.woodD); R(c, 2, 18, 28, 2, P.woodL); R(c, 4, 21, 11, 6, P.wood); R(c, 17, 21, 10, 6, P.wood); R(c, 13, 23, 1, 2, '#f2c14a'); R(c, 18, 23, 1, 2, '#f2c14a'); R(c, 27, 18, 3, 11, shade(P.woodD, -0.2));
+    R(c, 4, 2, 24, 14, '#22222a'); R(c, 13, 16, 6, 2, P.metal);
+    if (o.night) { R(c, 6, 4, 20, 10, EM.scr); R(c, 7, 5, 6, 2, EM.scrT); R(c, 15, 9, 8, 3, EM.scrT); o.light(16, 9, 24); }
+    else { R(c, 6, 4, 20, 10, '#2a3a4a'); R(c, 7, 5, 3, 1, '#5a7a90'); R(c, 7, 6, 1, 2, '#5a7a90'); }
+  }, note: 'Not in the current maps: footprint proposed. Screen inside the tile (h=0).' });
+def({ group: 'interior', kind: 'plant_pot', variant: '—', w: 1, h: 1, floor: 'planks',
+  under(c) { R(c, 8, 28, 16, 2, 'rgba(0,0,0,.2)'); },
+  draw(c) {
+    R(c, 9, 18, 14, 11, '#b4603a'); R(c, 8, 15, 16, 4, '#cf7a4e'); R(c, 8, 15, 16, 1, '#e8966a'); R(c, 20, 19, 3, 10, '#8e4a2c'); R(c, 10, 19, 2, 9, '#c87048');
+    blob(c, 16, 5, 11, P.leafD, 10); blob(c, 15, 3, 9, P.leaf, 8); blob(c, 12, 0, 4, P.leafL, 3); R(c, 10, -2, 2, 2, P.leafLL); R(c, 18, 6, 2, 2, P.leafL); R(c, 21, 1, 2, 2, P.leafL);
+  }, note: 'Leaves rise above the tile (canopy).' });
+def({ group: 'interior', kind: 'floor_lamp', variant: '—', w: 1, h: 1, floor: 'planks', lights: 'lamp shade',
+  under(c) { blob(c, 16, 28, 8, 'rgba(0,0,0,.2)', 2); },
+  draw(c, o) {
+    R(c, 11, 26, 10, 3, P.metal); R(c, 11, 26, 10, 1, P.metalL);
+    R(c, 15, -12, 2, 38, '#4a4a56'); R(c, 15, -12, 1, 38, '#6a6a76');
+    for (let r = 0; r < 18; r++) {
+      const hw = 5 + Math.round(4 * r / 17), y = -30 + r;
+      R(c, 16 - hw, y, 2 * hw, 1, o.night ? EM.shade : '#efe2c8');
+      R(c, 16 + Math.round(hw / 3), y, hw - Math.round(hw / 3), 1, o.night ? EM.shadeD : '#d8c6a4');
+    }
+    R(c, 11, -30, 10, 1, o.night ? EM.shade : '#f8f0e0');
+    if (o.night) o.light(16, -14, 44);
+  }, note: 'Shade rises above the tile; lit at night.' });
+def({ group: 'interior', kind: 'rug', variant: '—', w: 4, h: 4, floor: 'planks', walkType: 'walk',
+  under(c) {
+    const X = 0, Y = 4, W = 128, H = 120;
+    R(c, X + 1, Y, W - 2, H, '#7a2e3a'); R(c, X + 5, Y + 4, W - 10, H - 8, '#a8434e'); R(c, X + 11, Y + 10, W - 22, H - 20, '#7a2e3a'); R(c, X + 13, Y + 12, W - 26, H - 24, '#c9a24a'); R(c, X + 15, Y + 14, W - 30, H - 28, '#a8434e');
+    for (let k = 0; k < 4; k++) { const cx = 64, cy = 64; R(c, cx - 14 + k * 2, cy - 2 - k * 2, 28 - k * 4, 4 + k * 4, k % 2 ? '#a8434e' : '#c9a24a'); }
+    for (let k = 2; k < W - 2; k += 4) { R(c, k, 1, 2, 3, '#e8d8b0'); R(c, k, 124, 2, 3, '#e8d8b0'); }
+  }, draw() {}, note: 'Flat, walkable, drawn with the floor (h=0).' });
+function wallBoard(c) {
+  R(c, 1, -26, 62, 36, '#5a3a22'); R(c, 1, -26, 62, 1, '#7a5232'); R(c, 4, -23, 56, 30, '#2f5a44'); R(c, 57, -23, 3, 30, '#264a38');
+  const lines = [[0, 12, 8], [3, 20, 6], [3, 8, 14], [0, 4, 0]];
+  let ly = -19;
+  for (const [ind, a, b] of lines) { R(c, 8 + ind * 2, ly, a, 2, '#e8efe8'); if (b) R(c, 11 + ind * 2 + a, ly, b, 2, '#f2c14a'); ly += 6; }
+  lambda(c, 46, -18, 1, '#e8efe8');
+  R(c, 2, 10, 60, 3, '#7a5232'); R(c, 2, 10, 60, 1, '#9a6c42'); R(c, 40, 8, 6, 2, '#f2f0ea'); R(c, 49, 8, 4, 2, '#f2c14a');
+}
+def({ group: 'interior', kind: 'blackboard', variant: 'top wall (map: wall=w)', w: 2, h: 1, mapW: 1, mapH: 2, floor: 'planks', wall: 'top', walkType: 'wall',
+  draw(c) { wallBoard(c); }, note: 'Map: 1×2 with wall=w. Drawn here on a top wall face, 2 tiles wide; the wall rule is decided in Task 2.' });
+def({ group: 'interior', kind: 'window', variant: 'top wall', w: 2, h: 1, floor: 'planks', wall: 'top', walkType: 'wall', lights: 'night sky (moon, stars)',
+  draw(c, o) {
+    R(c, 4, -26, 56, 38, '#5a3a22'); R(c, 4, -26, 56, 1, '#7a5232');
+    if (o.night) {
+      R(c, 7, -23, 50, 32, '#1d2a4a'); R(c, 7, 1, 50, 8, '#24384a');
+      for (const [sx, sy] of [[10, -20], [18, -14], [26, -21], [37, -17], [52, -12], [14, -6], [47, -21], [33, -8]]) R(c, sx, sy, 1, 1, EM.star);
+      R(c, 42, -20, 6, 6, EM.moon); R(c, 41, -19, 1, 4, EM.moon); R(c, 46, -21, 2, 1, '#1d2a4a');
+      o.light(32, -6, 22);
+    } else {
+      R(c, 7, -23, 50, 32, '#9fd0ec'); R(c, 7, -1, 50, 10, P.leafL); R(c, 7, 4, 50, 5, P.leaf);
+      R(c, 12, -18, 10, 3, '#f2fbff'); R(c, 15, -20, 5, 2, '#f2fbff'); R(c, 40, -12, 8, 2, '#f2fbff');
+    }
+    R(c, 31, -23, 2, 32, '#5a3a22'); R(c, 7, -9, 50, 2, '#5a3a22');
+    R(c, 7, -23, 6, 32, '#a8434e'); R(c, 8, -23, 1, 32, '#c8606a'); R(c, 51, -23, 6, 32, '#7a2e3a');
+    R(c, 2, 12, 60, 3, P.woodL); R(c, 2, 14, 60, 1, P.woodD);
+  }, note: 'Day: sky and hill. Night: dark sky with lit moon and stars.' });
+def({ group: 'interior', kind: 'poster', variant: 'top wall', w: 1, h: 1, floor: 'planks', wall: 'top', walkType: 'wall',
+  draw(c) {
+    R(c, 6, -24, 20, 28, '#f2e2b0'); R(c, 6, -24, 20, 1, '#fff4d0'); R(c, 24, -24, 2, 28, '#d8c690');
+    R(c, 8, -22, 16, 4, '#c94a3c'); lambda(c, 11, -15, 2, '#7a2e1e'); R(c, 9, 1, 14, 1, '#c94a3c');
+    R(c, 15, -24, 2, 2, '#e0505a');
+  }, note: 'Lambdaria\'s own λ on a poster.' });
+
+/* ---------- rendering an object (three layers) ---------- */
+const MX = 40, HR = 224, MB = 40;
+const RC = new Map();
+function outlineLayer(cv, x0, x1, y1) {
+  const w = cv.width, h = cv.height, c = cv.getContext('2d'), id = c.getImageData(0, 0, w, h), d = id.data, o = new Uint8ClampedArray(d), [r, g, b] = hx(INK);
+  const on = (x, y) => x >= 0 && y >= 0 && x < w && y < h && d[(y * w + x) * 4 + 3] > 0;
+  for (let y = 0; y < Math.min(h, y1); y++) for (let x = x0; x < x1; x++) {
+    const i = (y * w + x) * 4;
+    if (d[i + 3]) continue;
+    if (on(x - 1, y) || on(x + 1, y) || on(x, y - 1) || on(x, y + 1)) { o[i] = r; o[i + 1] = g; o[i + 2] = b; o[i + 3] = 255; }
+  }
+  id.data.set(o); c.putImageData(id, 0, 0);
+}
+function renderObj(d, night) {
+  const key = DEFS.indexOf(d) + '|' + night;
+  if (RC.has(key)) return RC.get(key);
+  const W = d.w * T, H = d.h * T, cw = W + 2 * MX, ch = HR + H + MB;
+  const mk = () => { const k = document.createElement('canvas'); k.width = cw; k.height = ch; const c = k.getContext('2d'); c.translate(MX, HR); return [k, c]; };
+  const lights = [];
+  const o = { night, light: (x, y, r) => lights.push([x, y, r]) };
+  const [ku, cu] = mk(), [ko, co] = mk(), [kf, cf] = mk();
+  if (d.under) d.under(cu, o);
+  d.draw(co, o);
+  outlineLayer(ko, MX, MX + W, HR + H);
+  if (d.fx) d.fx(cf, o);
+  const [k, c] = mk(); c.setTransform(1, 0, 0, 1, 0, 0);
+  c.drawImage(ku, 0, 0); c.drawImage(ko, 0, 0); c.drawImage(kf, 0, 0);
+  const res = { canvas: k, lights };
+  RC.set(key, res);
+  return res;
+}
+// rise = topmost drawn pixel above the footprint's top edge; inside = nothing below or beside the footprint
+function measure(d) {
+  const W = d.w * T, H = d.h * T;
+  let top = Infinity, bad = 0;
+  for (const night of [false, true]) {
+    const cv = renderObj(d, night).canvas, w = cv.width, h = cv.height, px = cv.getContext('2d').getImageData(0, 0, w, h).data;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      if (!px[(y * w + x) * 4 + 3]) continue;
+      if (y < top) top = y;
+      if (x < MX || x >= MX + W || y >= HR + H) bad++;
+    }
+  }
+  d.rise = top === Infinity ? 0 : Math.max(0, HR - top);
+  d.inside = bad === 0; d.badPx = bad;
+}
+
+/* ---------- cards ---------- */
+const Q = new URLSearchParams(location.search);
+let night = Q.get('night') === '1', grid = Q.get('overlay') !== '0';
+const Z = 2, RING = 16;
+const CARDS = [];
+function card(group, title, places, extra = {}) { CARDS.push(Object.assign({ group, title, places }, extra)); }
+for (const d of DEFS) if (d.card !== false) card(d.group, null, [{ d, x: 0, y: 0 }]);
+card('plaza', 'fence · run of 4 joined', [{ d: FENCE['run end (joins E)'], x: 0, y: 0 }, { d: FENCE['joined W+E (middle of a run)'], x: 1, y: 0 }, { d: FENCE['joined W+E (middle of a run)'], x: 2, y: 0 }, { d: FENCE['run end (joins W)'], x: 3, y: 0 }], { after: 'bench' });
+card('plaza', 'fence · single', [{ d: FENCE.single, x: 0, y: 0 }], { after: 'bench' });
+// keep fences right after the benches
+(function order() {
+  const fences = CARDS.filter(c => c.after), rest = CARDS.filter(c => !c.after);
+  const i = rest.map(c => c.places[0].d.kind).lastIndexOf('bench');
+  rest.splice(i + 1, 0, ...fences); CARDS.length = 0; CARDS.push(...rest);
+})();
+
+function floorKind(cd, tx, ty) {
+  const d = cd.places[0].d;
+  if (d.floor === 'grass') return 'grass';
+  if (d.wall === 'top') return ty === 0 ? 'lower' : ty === -1 ? 'upper' : ty < -1 ? 'ceil' : 'planks';
+  if (d.wall === 'bottom') return ty === 0 ? (tx === 0 ? 'planks' : 'bwall') : ty > 0 ? 'ceil' : 'planks';
+  return 'planks';
+}
+function drawCard(cd) {
+  let fx0 = Infinity, fy0 = Infinity, fx1 = -Infinity, fy1 = -Infinity, top = Infinity;
+  for (const p of cd.places) {
+    const d = p.d; fx0 = Math.min(fx0, p.x * T); fy0 = Math.min(fy0, p.y * T); fx1 = Math.max(fx1, (p.x + d.w) * T); fy1 = Math.max(fy1, (p.y + d.h) * T);
+    top = Math.min(top, p.y * T - d.rise - (d.rise ? 4 : 0), d.wall === 'top' ? p.y * T - T - 4 : Infinity);
+  }
+  const d0 = cd.places[0].d;
+  if (d0.front) { fy0 = Math.min(fy0, d0.front[1] * T); fy1 = Math.max(fy1, (d0.front[1] + 1) * T); top = Math.min(top, d0.front[1] * T); }
+  top = Math.min(top, fy0);
+  const tr = d0.wall === 'top' ? 0 : RING;
+  const cw = fx1 - fx0 + 2 * RING, ch = fy1 - top + tr + RING, ox = RING - fx0, oy = tr - top;
+  const cv = cd.cv; cv.width = cw; cv.height = ch; cv.style.width = cw * Z + 'px'; cv.style.height = ch * Z + 'px';
+  const c = cv.getContext('2d'); c.imageSmoothingEnabled = false;
+  // floor
+  for (let ty = Math.floor(-oy / T); ty * T + oy < ch; ty++) for (let tx = Math.floor(-ox / T); tx * T + ox < cw; tx++) {
+    const k = floorKind(cd, tx, ty), X = ox + tx * T, Y = oy + ty * T;
+    if (k === 'grass') grassTile(c, X, Y, tx + 7, ty + 3); else if (k === 'planks') plankTile(c, X, Y, tx + 5, ty + 2); else wallTile(c, X, Y, k);
+  }
+  // objects, lower on screen drawn later
+  const lights = [];
+  for (const p of [...cd.places].sort((a, b) => (a.y + a.d.h) - (b.y + b.d.h))) {
+    const r = renderObj(p.d, night);
+    c.drawImage(r.canvas, ox + p.x * T - MX, oy + p.y * T - HR);
+    for (const [lx, ly, rr] of r.lights) lights.push([ox + p.x * T + lx, oy + p.y * T + ly, rr]);
+  }
+  if (night) nightPass(c, cw, ch, lights, d0.group === 'interior' ? '#b0a8b8' : '#8a8698');
+  if (grid) overlay(c, cd, ox, oy);
+}
+function nightPass(c, w, h, lights, tint) {
+  const pre = c.getImageData(0, 0, w, h);
+  const dk = document.createElement('canvas'); dk.width = w; dk.height = h;
+  const l = dk.getContext('2d');
+  l.fillStyle = tint; l.fillRect(0, 0, w, h);
+  l.globalCompositeOperation = 'destination-out';
+  for (const [lx, ly, r] of lights) for (const [m, a] of [[1, 0.35], [0.72, 0.5], [0.45, 0.8]]) { l.globalAlpha = a; blob(l, Math.round(lx), Math.round(ly), Math.round(r * m), '#000', Math.round(r * m * 0.8)); }
+  c.globalCompositeOperation = 'multiply'; c.drawImage(dk, 0, 0); c.globalCompositeOperation = 'source-over';
+  // lit pixels keep their colour
+  const post = c.getImageData(0, 0, w, h), a = pre.data, b = post.data;
+  for (let i = 0; i < a.length; i += 4) if (EMSET.has((a[i] << 16) | (a[i + 1] << 8) | a[i + 2])) { b[i] = a[i]; b[i + 1] = a[i + 1]; b[i + 2] = a[i + 2]; }
+  c.putImageData(post, 0, 0);
+  c.globalCompositeOperation = 'lighter';
+  for (const [lx, ly, r] of lights) { c.globalAlpha = 0.07; blob(c, Math.round(lx), Math.round(ly), Math.round(r * 0.6), '#ffb050', Math.round(r * 0.48)); }
+  c.globalAlpha = 1; c.globalCompositeOperation = 'source-over';
+}
+function overlay(c, cd, ox, oy) {
+  const G = '#3ff0ff', M = '#ff5ad2', Y = '#ffd23f';
+  for (const p of cd.places) {
+    const d = p.d, X = ox + p.x * T, Yt = oy + p.y * T, W = d.w * T, H = d.h * T;
+    c.globalAlpha = 0.9;
+    for (let i = 0; i <= d.w; i++) R(c, X + i * T - (i === d.w ? 0 : 0) - (i === 0 ? 1 : 0), Yt, 1, H, G);
+    for (let j = 0; j <= d.h; j++) R(c, X - 1, Yt + j * T - (j === 0 ? 1 : 0), W + 2, 1, G);
+    c.globalAlpha = 1;
+    if (d.rise > 0) for (let x = 0; x < W; x += 4) R(c, X + x, Yt - d.rise - 1, 2, 1, M);
+    for (const [dx, dy] of d.doors) { const x = X + dx * T, y = Yt + dy * T; R(c, x + 2, y + 2, 28, 1, Y); R(c, x + 2, y + 29, 28, 1, Y); R(c, x + 2, y + 2, 1, 28, Y); R(c, x + 29, y + 2, 1, 28, Y); }
+    if (d.front && p === cd.places[0]) { const x = X + d.front[0] * T, y = Yt + d.front[1] * T; for (let k = 2; k < 30; k += 3) { R(c, x + k, y + 2, 1, 1, Y); R(c, x + k, y + 29, 1, 1, Y); R(c, x + 2, y + k, 1, 1, Y); R(c, x + 29, y + k, 1, 1, Y); } }
+    for (const [sx, sy, f] of d.seats) arrow(c, X + sx * T + 16, Yt + sy * T + 16, f, G);
+  }
+}
+function arrow(c, cx, cy, f, col) {
+  const [ax, ay] = { se: [1, 0], sw: [0, 1], ne: [0, -1], nw: [-1, 0] }[f];
+  for (let k = -5; k <= 5; k++) { R(c, cx + ax * k - (ay ? 0 : 0), cy + ay * k, 1, 1, '#0d0d12'); }
+  for (let k = -5; k <= 5; k++) R(c, cx + ax * k + (ax ? 0 : 1), cy + ay * k + (ay ? 0 : 1), 1, 1, col);
+  for (let k = 1; k <= 3; k++) { const tx = cx + ax * (5 - k), ty = cy + ay * (5 - k); R(c, tx + (ay ? -k : 0) + (ax ? 0 : 1), ty + (ax ? -k : 0) + (ay ? 0 : 1), 1, 1, col); R(c, tx + (ay ? k : 0) + (ax ? 0 : 1), ty + (ax ? k : 0) + (ay ? 0 : 1), 1, 1, col); }
+}
+
+/* ---------- text: card info and table ---------- */
+const loc = a => '(' + a[0] + ',' + a[1] + ')';
+const footStr = d => d.w + '×' + d.h + (d.mapW ? ' (map ' + d.mapW + '×' + d.mapH + ', wall=w)' : '');
+const walkStr = d => d.walkNote || (d.walkType === 'wall' ? 'wall piece (no floor tile)' : d.walkType === 'walk' ? 'walk' : d.walkType === 'seat' ? 'seat' : 'solid');
+const doorStr = d => d.doors.length ? d.doors.map(loc).join(' ') + (d.front ? ' · front ' + loc(d.front) : '') : '—';
+const seatStr = d => d.seats.length ? d.seats.map(s => loc(s) + ':' + s[2]).join(' ') : '—';
+function buildCards() {
+  for (const g of ['buildings', 'plaza', 'interior']) document.getElementById('g-' + g).textContent = '';
+  for (const cd of CARDS) {
+    const d = cd.places[0].d, el = document.createElement('div'); el.className = 'card';
+    const h3 = document.createElement('h3'); h3.textContent = cd.title ? cd.title.split(' · ')[0] : d.kind; el.appendChild(h3);
+    const v = document.createElement('p'); v.className = 'v'; v.textContent = cd.title ? cd.title.split(' · ')[1] : (d.variant === '—' ? 'no variant' : 'variant / facing: ' + d.variant); el.appendChild(v);
+    const box = document.createElement('div'); box.className = 'cv'; cd.cv = document.createElement('canvas');
+    cd.cv.setAttribute('role', 'img'); cd.cv.setAttribute('aria-label', (cd.title || d.kind + ' ' + d.variant) + ' on its footprint grid');
+    box.appendChild(cd.cv); el.appendChild(box);
+    const dl = document.createElement('dl');
+    const rows = cd.places.length > 1
+      ? [['footprint', cd.places.length + ' × 1×1'], ['h=', [...new Set(cd.places.map(p => p.d.rise))].join(', ') + ' px'], ['type', 'solid']]
+      : [['footprint', footStr(d) + ' tiles'], ['h=', d.rise + ' px'], ['type', walkStr(d)], ['door', doorStr(d)], ['seats', seatStr(d)], ['night', d.lights || '—']];
+    for (const [k, val] of rows) { const dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = k; dd.textContent = val; dl.append(dt, dd); }
+    el.appendChild(dl);
+    if (d.note) { const n = document.createElement('p'); n.className = 'note'; n.textContent = d.note; el.appendChild(n); }
+    document.getElementById('g-' + cd.group).appendChild(el);
+  }
+}
+function buildTable() {
+  const tb = document.querySelector('#tbl tbody'); tb.textContent = '';
+  const json = [];
+  for (const d of DEFS) {
+    if (d.table === false) continue;
+    const tr = document.createElement('tr');
+    const cells = [d.kind, d.variant, footStr(d), String(d.rise), walkStr(d), doorStr(d), seatStr(d), d.lights || '—', d.inside ? '✓' : '✗ (' + d.badPx + ' px)'];
+    cells.forEach((t, i) => { const td = document.createElement('td'); td.textContent = t; if (i === 0) td.style.fontFamily = 'ui-monospace,Menlo,monospace'; if (i === 8) td.className = d.inside ? 'ok' : 'bad'; tr.appendChild(td); });
+    tb.appendChild(tr);
+    json.push({ kind: d.kind, variant: d.variant, w: d.mapW || d.w, h_tiles: d.mapH || d.h, rise: d.rise });
+  }
+  document.getElementById('json').textContent = '[\n' + json.map(j => '  ' + JSON.stringify(j)).join(',\n') + '\n]';
+}
+function redraw() { for (const cd of CARDS) drawCard(cd); }
+
+const sec = Q.get('section');
+if (sec) document.body.classList.add('only', 'only-' + sec);
+for (const d of DEFS) measure(d);
+buildCards(); buildTable(); redraw();
+const bN = document.getElementById('bNight'), bG = document.getElementById('bGrid');
+const syncButtons = () => { bN.textContent = night ? 'Day' : 'Night'; bN.setAttribute('aria-pressed', String(night)); bG.textContent = 'Footprint overlay: ' + (grid ? 'on' : 'off'); bG.setAttribute('aria-pressed', String(grid)); };
+bN.onclick = () => { night = !night; syncButtons(); redraw(); };
+bG.onclick = () => { grid = !grid; syncButtons(); redraw(); };
+syncButtons();
+document.body.dataset.h = document.documentElement.scrollHeight;
+document.body.dataset.fails = DEFS.filter(d => !d.inside).map(d => d.kind + '/' + d.variant + ':' + d.badPx).join(';') || 'none';
+</script>
+</body>
+</html>

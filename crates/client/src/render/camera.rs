@@ -144,8 +144,8 @@ impl Camera {
 /// same way. So camera and characters sit on whole screen pixels and the
 /// player never jitters against the scenery (spec 11). No easing.
 // Book ch. 5 (structs): a struct of its own, so the isometric `Camera`
-// above stays exactly as it was. Used by its tests only until the top-down
-// drawing arrives (Task 5).
+// above stays exactly as it was. The top-down drawing (Task 5) uses it;
+// `place` and `screen_to_tile` wait for the top-down input (Task 7).
 #[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TopDownCamera {
@@ -179,6 +179,25 @@ impl TopDownCamera {
     pub fn follow(
         focus: (f64, f64),
         (map_w, map_h): (u16, u16),
+        screen: (i32, i32),
+        zoom: i32,
+    ) -> TopDownCamera {
+        let bounds = Rect {
+            x: 0,
+            y: 0,
+            w: i32::from(map_w) * TILE,
+            h: i32::from(map_h) * TILE,
+        };
+        TopDownCamera::follow_in(focus, bounds, (map_w, map_h), screen, zoom)
+    }
+
+    /// Like `follow`, but kept inside `bounds` (world pixels) instead of
+    /// the map's tiles: a room's camera also shows its walls, which lie
+    /// outside the map (maps sheet, wall rule).
+    pub fn follow_in(
+        focus: (f64, f64),
+        bounds: Rect,
+        (map_w, map_h): (u16, u16),
         (screen_w, screen_h): (i32, i32),
         zoom: i32,
     ) -> TopDownCamera {
@@ -187,8 +206,8 @@ impl TopDownCamera {
         let h = (screen_h + zoom - 1) / zoom;
         let (fx, fy) = round_focus(focus);
         TopDownCamera {
-            x: axis(f64::from(fx), 0, i32::from(map_w) * TILE, w),
-            y: axis(f64::from(fy), 0, i32::from(map_h) * TILE, h),
+            x: axis(f64::from(fx), bounds.x, bounds.w, w),
+            y: axis(f64::from(fy), bounds.y, bounds.h, h),
             w,
             h,
             zoom,
