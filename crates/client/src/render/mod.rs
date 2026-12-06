@@ -18,8 +18,9 @@
 //!   order.
 //! - `camera`: which part of the world is on screen, on whole pixels, for
 //!   the isometric view and the top-down one.
-//! - `topdown`: the top-down projection of spec 11 (ADR 024), tile to
-//!   screen and back, and the whole-number zoom.
+//! - `topdown`: the top-down view of spec 11 (ADR 024): the projection,
+//!   tile to screen and back, the whole-number zoom, and in its submodules
+//!   the floors, the objects, the scene cache and the minimap.
 //! - `order`: the top-down draw order, by screen height, and culling.
 //! - `marker`: the click target and "can't go there" markers.
 //! - `life`: the layer of life, ambient creatures, moving water and the
@@ -27,8 +28,8 @@
 //! - `cache`: the browser side: the floor, the objects and the sprites drawn
 //!   once into offscreen canvases.
 //!
-//! Every module but `cache` and `bubbles` is free of browser APIs, so its tests run on
-//! the host with `cargo test`.
+//! Every module but `cache`, `bubbles` and `topdown::cache` is free of
+//! browser APIs, so its tests run on the host with `cargo test`.
 
 // Book ch. 7 (modules): `render/mod.rs` is the `render` module; each line
 // below loads a file from `render/`. `pub` lets `scene.rs` use them.
@@ -43,9 +44,6 @@ pub mod life;
 pub mod marker;
 pub mod minimap;
 pub mod names;
-// The top-down helpers are only used by their tests until the top-down
-// drawing arrives (M1.6 Task 5), behind `?view=topdown`.
-#[allow(dead_code)]
 pub mod order;
 pub mod paint;
 pub mod palette;
@@ -53,5 +51,4 @@ pub mod props;
 pub mod solid;
 pub mod sprite;
 pub mod tiles;
-#[allow(dead_code)]
 pub mod topdown;

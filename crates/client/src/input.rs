@@ -1284,7 +1284,7 @@ mod tests {
         let top = tile_to_screen(o, (ox, oy));
         let right = tile_to_screen(o, (ox + w, oy));
         let bottom = tile_to_screen(o, (ox + w, oy + d));
-        let height = i32::from(academy.height_px);
+        let height = crate::render::props::iso_height(academy);
         assert!(
             wx > top.0 && wx < right.0,
             "between the top and right corners"
@@ -1343,8 +1343,8 @@ mod tests {
         let room = lambdaria_shared::map::maps()
             .get(lambdaria_shared::map::STUDY_ROOM)
             .unwrap();
-        let entry = tile(1, 6);
-        let chair = tile(3, 1);
+        let entry = tile(2, 6);
+        let chair = tile(3, 2);
         assert!(room.seat_at(chair).is_some() && !room.is_walkable(chair));
         // From the entry: walk to the free tile next to the chair with the
         // shortest walk, the very path the server will plan, then sit.

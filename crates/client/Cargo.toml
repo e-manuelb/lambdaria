@@ -40,6 +40,9 @@ web-sys = { version = "0.3", features = [
   "Event",
   "EventTarget",
   "HtmlCanvasElement",
+  # The top-down pictures are painted pixel by pixel in Rust and handed to
+  # a canvas once, as image data (src/render/topdown/cache.rs).
+  "ImageData",
   # Removing `?login=` from the address bar (src/app.rs).
   "History",
   "HtmlElement",

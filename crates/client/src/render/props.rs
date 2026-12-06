@@ -16,7 +16,7 @@
 //! - **animated** ones (the fountain) are drawn every frame, and buildings
 //!   add their chimney smoke every frame over their picture.
 
-use lambdaria_shared::map::{Facing, Map, Object, ObjectKind as K, TilePos};
+use lambdaria_shared::map::{Facing, Map, Object, ObjectKind as K, TilePos, WallSide};
 
 use super::color::Rgba;
 use super::iso::{Rect, TILE_H, TILE_W};
@@ -100,6 +100,46 @@ pub fn fence_links(map: &Map, o: &Object) -> u8 {
         .fold(0, |bits, (_, _, bit)| bits | bit)
 }
 
+/// How tall an object is drawn in the isometric view, in pixels.
+///
+/// Since M1.6 the maps' `h=` is the top-down rise above the footprint
+/// (ADR 024), so the isometric drawing keeps its own table: the `h=`
+/// values the maps had before (M1.5, `plaza-objects.html`), by kind and
+/// variant. The isometric view looks as it did until Task 9 removes it.
+pub fn iso_height(o: &Object) -> i32 {
+    match (o.kind, o.variant.as_deref()) {
+        (K::BuildingStudyRoom, _) => 168,
+        (K::BuildingCafe, _) => 140,
+        (K::BuildingArena, _) => 184,
+        (K::BuildingLibrary, _) => 156,
+        (K::HouseSmall, Some("rose")) => 114,
+        (K::HouseSmall, _) => 132,
+        (K::Tree, Some("pine")) => 78,
+        (K::Tree, _) => 84,
+        (K::LampPost, _) => 86,
+        (K::Fountain, _) => 54,
+        (K::Bench, _) => 32,
+        (K::Fence, _) => 26,
+        (K::FlowerBed, _) => 18,
+        (K::Signpost | K::NoticeBoard, _) => 54,
+        (K::DoorInterior, _) => 94,
+        (K::DeskStudy, _) => 44,
+        (K::DeskComputer, _) => 64,
+        (K::ChairWood, _) => 48,
+        (K::ChairOffice, _) => 46,
+        (K::Sofa, _) => 40,
+        (K::TableStudy, _) => 41,
+        (K::Bookshelf, _) => 96,
+        (K::TvStand, _) => 56,
+        (K::PlantPot, _) => 62,
+        (K::FloorLamp, _) => 88,
+        (K::Rug, _) => 0,
+        (K::Blackboard, _) => 104,
+        (K::Window, _) => 110,
+        (K::Poster, _) => 106,
+    }
+}
+
 /// The rectangle an object's picture may use, relative to the top corner
 /// of its footprint: the footprint's diamond, widened by `EAVE_PX` for
 /// roofs, and raised by the object's height. Chimney smoke, an effect,
@@ -108,7 +148,7 @@ pub fn bounds(o: &Object) -> Rect {
     let (w, d) = (i32::from(o.width), i32::from(o.depth));
     let half_w = TILE_W / 2;
     let half_h = TILE_H / 2;
-    let up = i32::from(o.height_px) + 2;
+    let up = iso_height(o) + 2;
     Rect {
         x: -d * half_w - EAVE_PX,
         y: -up,
@@ -689,9 +729,15 @@ pub fn draw_flat<P: Paint>(pen: &mut Pen<P>, o: &Object, night: bool, pal: &Pale
             );
         }
         K::DoorInterior => {
-            pen.face_x(0.0, (0.04, 0.96), (0.0, 94.0), c.bark);
-            pen.face_x(0.0, (0.1, 0.9), (0.0, 88.0), c.doorway[0]);
-            pen.face_x(0.0, (0.1, 0.9), (82.0, 88.0), c.doorway[1]);
+            // Since M1.6 the room's door sits on the bottom wall with no
+            // `wall=` (top-down view); the isometric room has no wall there,
+            // so it only shows the mat. A door on the west wall keeps its
+            // frame.
+            if o.wall == Some(WallSide::West) {
+                pen.face_x(0.0, (0.04, 0.96), (0.0, 94.0), c.bark);
+                pen.face_x(0.0, (0.1, 0.9), (0.0, 88.0), c.doorway[0]);
+                pen.face_x(0.0, (0.1, 0.9), (82.0, 88.0), c.doorway[1]);
+            }
             pen.prism(
                 bx(0.05, 0.15, 0.7, 0.85, 0.0, 0.0),
                 c.door_mat.scale(0.87),
@@ -699,17 +745,28 @@ pub fn draw_flat<P: Paint>(pen: &mut Pen<P>, o: &Object, night: bool, pal: &Pale
             );
         }
         K::Blackboard => {
-            pen.face_x(0.0, (0.05, d - 0.05), (56.0, 104.0), c.bark);
-            pen.face_x(0.0, (0.12, d - 0.12), (60.0, 100.0), c.chalkboard);
+            // On the west wall it runs along y; since M1.6 the map hangs it
+            // on the north wall (`wall=n`), where it runs along x.
+            let north = o.wall == Some(WallSide::North);
+            let len = if north { w } else { d };
+            let face = |pen: &mut Pen<P>, (a, b): (f64, f64), z: (f64, f64), col: Rgba| {
+                if north {
+                    pen.face_y((a, b), 0.0, z, col);
+                } else {
+                    pen.face_x(0.0, (a, b), z, col);
+                }
+            };
+            face(pen, (0.05, len - 0.05), (56.0, 104.0), c.bark);
+            face(pen, (0.12, len - 0.12), (60.0, 100.0), c.chalkboard);
             for (a, b, z) in [
                 (0.3, 0.9, 90.0),
                 (0.3, 1.5, 84.0),
                 (0.3, 1.1, 78.0),
                 (0.5, 1.3, 70.0),
             ] {
-                pen.face_x(0.0, (a, b), (z, z + 2.0), c.chalk);
+                face(pen, (a, b), (z, z + 2.0), c.chalk);
             }
-            pen.face_x(0.0, (0.1, d - 0.1), (58.0, 60.0), c.door_frame);
+            face(pen, (0.1, len - 0.1), (58.0, 60.0), c.door_frame);
         }
         K::Window => window(pen, night, pal),
         K::Poster => {
@@ -866,7 +923,7 @@ mod tests {
                 // The bounds are the rule: footprint plus eaves, up to the
                 // object's height.
                 assert!(b.x <= left - EAVE_PX && b.x + b.w >= right + EAVE_PX);
-                assert!(b.y <= -i32::from(o.height_px));
+                assert!(b.y <= -iso_height(o));
                 for night in [false, true] {
                     for t in [0.0, 0.37, 1.9] {
                         let mut rec = Recorder::default();
@@ -878,7 +935,7 @@ mod tests {
                             assert!(r.x >= left - EAVE_PX, "left of {what}");
                             assert!(r.x + r.w <= right + EAVE_PX, "right of {what}");
                             assert!(r.y + r.h <= bottom + 1, "below {what}");
-                            assert!(r.y >= -i32::from(o.height_px) - 1, "above {what}");
+                            assert!(r.y >= -iso_height(o) - 1, "above {what}");
                         }
                     }
                 }

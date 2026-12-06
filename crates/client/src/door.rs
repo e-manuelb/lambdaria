@@ -181,7 +181,7 @@ mod tests {
         assert_eq!(door_to(plaza, tile(29, 13)), None, "the café is closed");
         assert_eq!(door_to(plaza, tile(10, 13)), None, "in front of the door");
         let room = maps().get(STUDY_ROOM).unwrap();
-        assert_eq!(door_to(room, tile(0, 6)), Some(RoomKind::Plaza));
+        assert_eq!(door_to(room, tile(2, 7)), Some(RoomKind::Plaza));
     }
 
     #[test]

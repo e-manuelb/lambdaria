@@ -1428,7 +1428,7 @@ mod tests {
             .get(lambdaria_shared::map::STUDY_ROOM)
             .expect("the study room");
         let mut room = Room::new(name, map);
-        let door = TilePos { x: 0, y: 6 };
+        let door = TilePos { x: 2, y: 7 };
         let (outbox, mut rx) = mpsc::channel(64);
         room.handle(Command::Join {
             id: PlayerId(1),
@@ -1485,7 +1485,7 @@ mod tests {
             .get(lambdaria_shared::map::STUDY_ROOM)
             .expect("the study room");
         let room = Room::new(name, map);
-        let door = TilePos { x: 0, y: 6 };
+        let door = TilePos { x: 2, y: 7 };
         assert_ne!(room.free_tile(Some(door)), door);
     }
 

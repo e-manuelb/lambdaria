@@ -61,7 +61,8 @@ use crate::render::bubbles::{self, BUBBLE_FONT, Bubbles, Content};
 use crate::render::cache::{
     FramePaint, Freshness, LifeSprites, Placed, SceneArt, SpriteCache, context, offscreen,
 };
-use crate::render::camera::{Camera, pick_scale};
+use crate::render::camera::{Camera, TopDownCamera, pick_scale};
+use crate::render::color::Rgba;
 use crate::render::depth::{self, Drawable, Footprint};
 use crate::render::iso::{self, Origin, Rect};
 use crate::render::life::night::{self, Lights, SHADE};
@@ -69,12 +70,17 @@ use crate::render::life::{self, Life};
 use crate::render::marker;
 use crate::render::minimap::{self, Minimap};
 use crate::render::names::{self, HEAD_H, HEAD_W, NameTag, PILL_H, PILL_RADIUS, Pill, pill_alpha};
+use crate::render::order::{self, Backrest, DepthKey};
+use crate::render::paint::Paint;
 use crate::render::palette::Palette;
 use crate::render::props;
 use crate::render::solid::Pen;
 use crate::render::sprite::{self, Arm, Facing, Pose, SpriteKey};
 use crate::render::tiles::TILE_PX;
-use crate::render::topdown::View;
+use crate::render::topdown::cache::{MiniArt, Piece, TopDownState};
+use crate::render::topdown::minimap::TopMinimap;
+use crate::render::topdown::palette::VOID;
+use crate::render::topdown::{self, TILE, View, floors};
 use crate::ui::{Anchor, Picked};
 use crate::world::{Drawn, World};
 
@@ -333,11 +339,12 @@ pub struct Scene {
     clock: Cell<Option<(f64, f64)>>,
     /// The hour forced by `?hour=H`, in debug builds only.
     forced_hour: Option<f64>,
-    /// The renderer chosen by `?view=topdown` (M1.6), in every build. Only
-    /// stored for now: the top-down drawing arrives in Task 5, and until
-    /// then both values draw the isometric view.
-    #[allow(dead_code)]
+    /// The renderer chosen by `?view=topdown` (M1.6), in every build.
     view: View,
+    /// The top-down view's cached art, minimap and scratch canvas.
+    topdown: RefCell<TopDownState>,
+    /// `?footprints`, in debug builds: the top-down footprint overlay.
+    footprints: bool,
     /// The `?sheet` and `?demo` views, in debug builds only.
     // `#[cfg(debug_assertions)]` is conditional compilation (not in the
     // Book): in a release build this field, and every line marked the same
@@ -447,6 +454,8 @@ impl Scene {
             clock: Cell::new(None),
             forced_hour: night::hour_override(&query),
             view: View::from_query(&query),
+            topdown: RefCell::new(TopDownState::default()),
+            footprints: topdown::footprints_flag(&query),
             #[cfg(debug_assertions)]
             debug: RefCell::new(crate::debug::Debug::from_query(&query)),
             sprites: RefCell::new(SpriteCache::new(palette.character)),
@@ -1051,6 +1060,10 @@ impl Scene {
             }
             return;
         }
+        if self.view == View::TopDown {
+            self.draw_topdown(now, dpr, (w, h));
+            return;
+        }
         let map = self.map.get();
         let world = self.world.borrow();
         // The camera looks at your feet: the same rounded point `Standing`
@@ -1149,6 +1162,195 @@ impl Scene {
             self.draw_veil(&ctx, veil, dpr, now);
         }
         self.draw_minimap(map, &world, &players, now);
+    }
+
+    /// One frame of the top-down view (spec 11, ADR 024), behind
+    /// `?view=topdown`: the cached floor, then the standing objects and the
+    /// players back to front, each object a blit of its cached picture.
+    /// The characters are still the isometric sprites, standing on their
+    /// top-down feet (Task 6 draws the new ones); names, bubbles and the
+    /// layer of life follow in Tasks 6 and 8, the top-down input in Task 7.
+    fn draw_topdown(&self, now: f64, dpr: f64, (w, h): (u32, u32)) {
+        // No iso camera: a click must not be read with the wrong projection.
+        self.camera.set(None);
+        let map = self.map.get();
+        let interior = self.in_room();
+        let world = self.world.borrow();
+        let spawn = spawn_of(map);
+        let (fx, fy) = world
+            .your_pos(now)
+            .map(|p| (p.x, p.y))
+            .filter(|_| self.forced_map.is_none())
+            .unwrap_or((f64::from(spawn.x), f64::from(spawn.y)));
+        let zoom = topdown::pick_zoom(f64::from(self.canvas.client_width()), dpr);
+        let screen = (w as i32, h as i32);
+        let inset = (self.bottom_inset.get() * dpr).round() as i32;
+        let free = (screen.0, (screen.1 - inset).max(screen.1 / 4));
+        // The camera looks a little above your feet, as the maps sheet
+        // frames it, from the same rounded position as your sprite.
+        let tile = f64::from(TILE);
+        let focus = (fx * tile + 16.0, fy * tile + 8.0);
+        let bounds = floors::camera_bounds(map, interior);
+        let mut cam =
+            TopDownCamera::follow_in(focus, bounds, (map.width(), map.height()), free, zoom);
+        // Drawn down to the screen's bottom, under the chat sheet too.
+        cam.h = (screen.1 + zoom - 1) / zoom;
+
+        let lit = Lights::at(self.hour(now)).lit;
+        let mut td = self.topdown.borrow_mut();
+        // How the cache is checked: in a debug build, the console shows one
+        // line per rebuild, so a session by day shows exactly one.
+        if let Some(pictures) = td.refresh(self.map_id.get(), map, interior, lit)
+            && cfg!(debug_assertions)
+        {
+            let line = format!(
+                "top-down cache: drew the floor of {} ({}) and {pictures} pictures for {} objects; floors drawn so far: {}",
+                self.map_id.get(),
+                if lit { "night" } else { "day" },
+                map.objects().len(),
+                td.fresh.floors,
+            );
+            web_sys::console::log_1(&line.into());
+        }
+        if td.scratch.is_none() {
+            td.scratch = offscreen(sprite::SPRITE_W as u32, sprite::SPRITE_H as u32);
+        }
+        let TopDownState { art, scratch, .. } = &*td;
+        let Some(art) = art.as_ref() else {
+            return;
+        };
+        let Some(ctx) = context(&self.canvas) else {
+            return;
+        };
+        let _ = ctx.set_transform(1.0, 0.0, 0.0, 1.0, 0.0, 0.0);
+        ctx.set_global_alpha(1.0);
+        ctx.set_fill_style_str(VOID.css_hex().as_str());
+        ctx.fill_rect(0.0, 0.0, w.into(), h.into());
+        ctx.set_image_smoothing_enabled(false);
+        let z = f64::from(cam.zoom);
+        let _ = ctx.set_transform(z, 0.0, 0.0, z, f64::from(-cam.x) * z, f64::from(-cam.y) * z);
+        let (x, y) = art.floor_at;
+        let _ = ctx.draw_image_with_html_canvas_element(&art.floor, x.into(), y.into());
+
+        let mut players = self.drawn.borrow_mut();
+        world.drawn_into(now, &mut players);
+        // Book ch. 13 (iterators): the objects and the players become one
+        // list of drawables, culled to the view and sorted by depth.
+        let items: Vec<order::Drawn<TopItem<'_>>> = art
+            .pieces
+            .iter()
+            .map(|p| order::Drawn {
+                key: p.key,
+                bounds: p.bounds,
+                item: TopItem::Thing(p),
+            })
+            .chain(players.iter().map(top_player))
+            .collect();
+        let items = order::cull_and_sort(items, &cam.view());
+        let mut sprites = self.sprites.borrow_mut();
+        let pal = *sprites.palette();
+        for d in &items {
+            match &d.item {
+                TopItem::Thing(p) => {
+                    ctx.set_global_alpha(1.0);
+                    let _ = ctx.draw_image_with_html_canvas_element(
+                        &p.picture,
+                        p.bounds.x.into(),
+                        p.bounds.y.into(),
+                    );
+                }
+                TopItem::Player { player, at, feet } => {
+                    ctx.set_global_alpha(player.alpha);
+                    if player.pose != Pose::Sit {
+                        sprite::draw_shadow(&mut FramePaint::new(&ctx), *feet, &pal);
+                    }
+                    let key = SpriteKey::new(
+                        &player.look,
+                        player.facing,
+                        player.pose,
+                        player.arm,
+                        player.blink,
+                        &pal,
+                    );
+                    let Some(picture) = sprites.get(key) else {
+                        continue;
+                    };
+                    match (&art.shade, scratch) {
+                        (Some(shade), Some((canvas, sc))) => {
+                            night_sprite(sc, picture, shade, art.floor_at, *at);
+                            let _ = ctx.draw_image_with_html_canvas_element(
+                                canvas,
+                                at.0.into(),
+                                at.1.into(),
+                            );
+                        }
+                        _ => {
+                            let _ = ctx.draw_image_with_html_canvas_element(
+                                picture,
+                                at.0.into(),
+                                at.1.into(),
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        ctx.set_global_alpha(1.0);
+        if self.footprints {
+            draw_footprints(&ctx, map);
+        }
+        if let Some(veil) = self.door.get().and_then(|trip| trip.veil(now)) {
+            self.draw_veil(&ctx, veil, dpr, now);
+        }
+        drop(td);
+        self.draw_topdown_minimap(map, &world, &players, now);
+    }
+
+    /// The top-down minimap: its still picture, drawn once per map and
+    /// panel size, and the players' dots.
+    fn draw_topdown_minimap(&self, map: &Map, world: &World, players: &[Drawn], now: f64) {
+        if self.minimap.client_width() == 0 {
+            return;
+        }
+        let wide = minimap::is_wide(self.canvas.client_width());
+        let key = (self.map_id.get(), wide);
+        let mut td = self.topdown.borrow_mut();
+        if td.mini.as_ref().is_none_or(|m| m.key != key) {
+            let layout = TopMinimap::new((map.width(), map.height()), wide);
+            let Some((canvas, ctx)) = offscreen(layout.w as u32, layout.h as u32) else {
+                return;
+            };
+            layout.draw_base(&mut FramePaint::new(&ctx), map, &self.palette);
+            td.mini = Some(MiniArt {
+                key,
+                layout,
+                canvas,
+            });
+        }
+        let Some(base) = td.mini.as_ref() else {
+            return;
+        };
+        let layout = base.layout;
+        let (w, h) = (layout.w as u32, layout.h as u32);
+        if self.minimap.width() != w || self.minimap.height() != h {
+            self.minimap.set_width(w);
+            self.minimap.set_height(h);
+        }
+        let Some(ctx) = context(&self.minimap) else {
+            return;
+        };
+        ctx.clear_rect(0.0, 0.0, w.into(), h.into());
+        let _ = ctx.draw_image_with_html_canvas_element(&base.canvas, 0.0, 0.0);
+        if self.forced_map.is_some() {
+            return;
+        }
+        let you = world.you();
+        let others = players
+            .iter()
+            .filter(|p| Some(p.id) != you)
+            .map(|p| (p.pos.x, p.pos.y));
+        let mine = world.your_pos(now).map(|p| (p.x, p.y));
+        layout.draw_dots(&mut FramePaint::new(&ctx), others, mine, &self.palette);
     }
 
     /// The door veil over the whole scene (the HUD stays above it, in the
@@ -1894,6 +2096,121 @@ impl Scene {
             .map(|p| (p.pos.x, p.pos.y));
         let mine = world.your_pos(now).map(|p| (p.x, p.y));
         layout.draw_dots(&mut FramePaint::new(&ctx), others, mine, &self.palette);
+    }
+}
+
+/// One thing the top-down view draws in depth order.
+// Book ch. 6 (enums with data): an object carries its cached piece, a
+// player where its sprite and its feet go.
+enum TopItem<'a> {
+    Thing(&'a Piece),
+    Player {
+        player: &'a Drawn,
+        /// The sprite's top-left corner, in world pixels.
+        at: (i32, i32),
+        /// Under the feet, where the shadow goes.
+        feet: (i32, i32),
+    },
+}
+
+/// Where a seated character's hips go below its seat tile's top edge.
+const TOP_HIPS_Y: i32 = 20;
+/// Where a standing character's feet go below its tile's top edge (the
+/// maps sheet: `y·32 + 29`).
+const TOP_FEET_Y: i32 = 29;
+
+/// A player as the top-down depth sort sees it. Its position is rounded
+/// once (`round_focus`), as the camera's, so it never jitters.
+fn top_player(p: &Drawn) -> order::Drawn<TopItem<'_>> {
+    let tile = f64::from(TILE);
+    let (bx, by) = crate::render::camera::round_focus((p.pos.x * tile, p.pos.y * tile));
+    let feet = (bx + TILE / 2, by + TOP_FEET_Y);
+    let id = (1u64 << 32) | u64::from(p.id.0);
+    let seated = p.seat.filter(|_| p.pose == Pose::Sit);
+    let (top, key) = match seated {
+        Some(seat) => {
+            let (sx, sy) = (i32::from(seat.at.x), i32::from(seat.at.y));
+            let backrest = match seat.facing {
+                map::Facing::Ne => Backrest::FacingCamera,
+                _ => Backrest::Behind,
+            };
+            let footprint = Footprint {
+                x0: sx,
+                y0: sy,
+                x1: sx + 1,
+                y1: sy + 1,
+            };
+            (
+                by + TOP_HIPS_Y - sprite::HIP_Y,
+                DepthKey::seated(footprint, backrest, feet.0, id),
+            )
+        }
+        None => (feet.1 - sprite::FOOT_Y, DepthKey::character(feet, id)),
+    };
+    let at = (feet.0 - sprite::SPRITE_W / 2, top + p.bob);
+    order::Drawn {
+        key,
+        bounds: Rect {
+            x: at.0,
+            y: at.1,
+            w: sprite::SPRITE_W,
+            h: sprite::SPRITE_H.max(feet.1 + 3 - at.1),
+        },
+        item: TopItem::Player {
+            player: p,
+            at,
+            feet,
+        },
+    }
+}
+
+/// Darkens a character's sprite for the night into the scratch canvas:
+/// the sprite, multiplied by the night's picture under it, cut back to
+/// the sprite's own pixels.
+fn night_sprite(
+    sc: &CanvasRenderingContext2d,
+    sprite: &HtmlCanvasElement,
+    shade: &HtmlCanvasElement,
+    floor_at: (i32, i32),
+    at: (i32, i32),
+) {
+    let (w, h) = (f64::from(sprite::SPRITE_W), f64::from(sprite::SPRITE_H));
+    let _ = sc.set_global_composite_operation("source-over");
+    sc.clear_rect(0.0, 0.0, w, h);
+    let _ = sc.draw_image_with_html_canvas_element(sprite, 0.0, 0.0);
+    let _ = sc.set_global_composite_operation("multiply");
+    let _ = sc.draw_image_with_html_canvas_element(
+        shade,
+        f64::from(floor_at.0 - at.0),
+        f64::from(floor_at.1 - at.1),
+    );
+    let _ = sc.set_global_composite_operation("destination-in");
+    let _ = sc.draw_image_with_html_canvas_element(sprite, 0.0, 0.0);
+    let _ = sc.set_global_composite_operation("source-over");
+}
+
+/// `?footprints` (debug builds): each object's footprint in cyan and the
+/// top of its rise (`h=`) dashed in magenta, as on the object sheet.
+fn draw_footprints(ctx: &CanvasRenderingContext2d, map: &Map) {
+    let mut out = FramePaint::new(ctx);
+    let (cyan, magenta) = (Rgba::hex(0x3ff0ff), Rgba::hex(0xff5ad2));
+    for o in map.objects() {
+        let (x, y) = (i32::from(o.origin.x) * TILE, i32::from(o.origin.y) * TILE);
+        let (w, h) = (i32::from(o.width) * TILE, i32::from(o.depth) * TILE);
+        out.set_alpha(0.9);
+        for i in 0..=i32::from(o.width) {
+            out.fill_rect(x + i * TILE - i32::from(i == 0), y, 1, h, cyan);
+        }
+        for j in 0..=i32::from(o.depth) {
+            out.fill_rect(x - 1, y + j * TILE - i32::from(j == 0), w + 2, 1, cyan);
+        }
+        out.set_alpha(1.0);
+        let rise = i32::from(o.height_px);
+        if rise > 0 {
+            for k in (0..w).step_by(4) {
+                out.fill_rect(x + k, y - rise - 1, 2, 1, magenta);
+            }
+        }
     }
 }
 
