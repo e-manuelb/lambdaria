@@ -1,0 +1,442 @@
++++
+title = "AWS in practice with Java"
+npc = "Mr. Abílio Conferente"
+hello = [
+  "Every container that comes in gets a label, and the label says which stack it goes on.",
+  "If everyone labels it with today's date, one stack topples and the others stay empty.",
+]
+after = "A good label spreads the load. A bad label sinks a single stack."
+
+[techniques.query-sort-key]
+name = "Query by SK range"
+desc = "Design PK and SK from the access patterns, so a Query reads only an ordered slice instead of a Scan over the whole table."
+
+[techniques.write-sharding]
+name = "Suffix on the hot key"
+desc = "Spread a hot PK value with a suffix (MERCHANT#id#7) and read by querying all the suffixes."
+
+[techniques.sns-fan-out]
+name = "SNS fan-out to queues"
+desc = "An SNS topic with one SQS queue per consumer: each service at its own pace, with its own retry and DLQ."
++++
+
+# Queue, topic, bus or stream
+
+- A queue is work for one consumer; a topic is a fact with one copy per subscriber; a bus routes by content; a stream keeps the data and lets you reread it.
+- To notify several services, I use a topic with one queue per consumer: each has its own pace, its own retry and its own DLQ.
+- Whoever decides the outcome stays synchronous. And every consumer is idempotent, because delivery is at least once.
+
+## ideia.md
+
+```md
+# Who gets the message?
+- **Queue**, the kitchen tray: each slip goes to one cook only. On **AWS** (Amazon Web Services) it is **SQS** (Simple Queue Service).
+- **Topic**, the loudspeaker: every subscriber hears it. It is **SNS** (Simple Notification Service).
+- **Bus**, the front desk that reads the addressee: rules route by content. It is EventBridge.
+- **Stream**, the logbook: each one rereads at its own pace. It is Kafka on **MSK** (Managed Streaming for Apache Kafka) or Kinesis.
+**Rule:** work to do → queue; a fact for many → topic with queues; route by content → bus; order and rereading → stream.
+- All of them deliver **at least once**: the consumer must be idempotent.
+```
+
+```notes
+2 = "The FIFO (First In, First Out) queue gives order per group and deduplication, with lower throughput."
+5 = "SQS deletes the message when consumed. The stream keeps the history, and each consumer rereads at its own pace."
+```
+
+```panel
+kind = "table"
+title = "Four models"
+header = ["Model", "Service", "Who receives", "Choose when"]
+rows = [
+  ["queue", "SQS", "one consumer per message", "work to do, with retry and DLQ (Dead-Letter Queue)"],
+  ["topic", "SNS", "all subscribers", "telling several of a fact"],
+  ["bus", "EventBridge", "whoever matches the rule", "route by content"],
+  ["stream", "MSK, Kinesis", "each consumer, rereading", "high volume, order per key"],
+]
+```
+
+## FanOut.java
+
+```java
+public class FanOut {
+    static final String[] S =
+        {"antifraud", "email", "accounting"};
+
+    static void show(String title, int[] n) {
+        System.out.println(title);
+        for (int i = 0; i < 3; i++)
+            System.out.println(
+                "  " + S[i] + ": " + n[i]);
+    }
+
+    public static void main(String[] args) {
+        // one queue: each message goes to only one
+        int[] queue = new int[3];
+        for (int p = 0; p < 6; p++) queue[p % 3]++;
+        show("one queue (of 6):", queue);
+
+        // topic + one queue per service
+        int[] queues = new int[3];
+        long t0 = System.currentTimeMillis();
+        for (int p = 0; p < 6; p++)
+            for (int i = 0; i < 3; i++) queues[i]++;
+        long ms = System.currentTimeMillis() - t0;
+        show("topic + queues (of 6):", queues);
+
+        // email goes down; the others consume everything
+        queues[0] = 0;
+        queues[2] = 0;
+        show("email is down (pending):", queues);
+        System.out.println("publisher waited "
+            + ms + " ms");
+    }
+}
+```
+
+```output
+one queue (of 6):
+  antifraud: 2
+  email: 2
+  accounting: 2
+topic + queues (of 6):
+  antifraud: 6
+  email: 6
+  accounting: 6
+email is down (pending):
+  antifraud: 0
+  email: 6
+  accounting: 0
+publisher waited 0 ms
+```
+
+```notes
+22 = "Publishes once; SNS copies it to each subscribing queue."
+29 = "The message waits in the queue. After N failures, it goes to the DLQ."
+```
+
+## incidente-pagamento.log
+
+{{quiz:c1-incident-1}}
+
+# A big file goes straight to S3
+
+- The file does not go through the API: it authorizes and returns a short presigned URL, and the client uploads straight to S3.
+- The bucket event lands in a queue and a worker processes it, so the API stays stateless, with no blown heap and no timeout.
+- I create one SDK client per application, as a bean, and the credential comes from the default chain, never from the code.
+
+## ideia.md
+
+```md
+# Who signs, who receives
+- **S3** (Simple Storage Service) stores the file. The **API** (Application Programming Interface) only signs a presigned **URL** (Uniform Resource Locator).
+- The URL is a short permission: it lasts a few minutes.
+- A big file goes **multipart**: parts in parallel and resume after failure. The **SDK** (Software Development Kit) does that for you.
+- **Block Public Access** on, always: a bucket made public by mistake is the classic leak.
+- A **lifecycle** rule deletes incomplete multipart uploads, which bill silently.
+- A created object becomes an event in a queue, and a worker processes it.
+```
+
+```notes
+7 = "The worker is idempotent: the event may arrive twice, as in chapter 1."
+```
+
+```panel
+kind = "flow"
+title = "The receipt's path"
+caption = "With a role credential, the URL's validity ends together with the session's."
+steps = [
+  "client asks for the URL",
+  "API",
+  "client",
+  "S3",
+  "SQS queue",
+  "worker processes",
+]
+```
+
+## incidente-upload.log
+
+{{quiz:c2-incident-1}}
+
+## Presign.java
+
+```java
+import java.net.URI;
+import java.time.Duration;
+import software.amazon.awssdk.auth.credentials.*;
+import software.amazon.awssdk.regions.Region;
+import software.amazon.awssdk.services.s3.presigner.*;
+
+public class Presign {
+    public static void main(String[] args) {
+        // fake keys, just to run offline
+        var creds = AwsBasicCredentials
+            .create("AKIAFAKE", "fake-secret");
+        var presigner = S3Presigner.builder()
+            .region(Region.EU_WEST_1)
+            .credentialsProvider(
+                StaticCredentialsProvider
+                    .create(creds))
+            .build();
+
+        var url = presigner.presignPutObject(r -> r
+            .signatureDuration(Duration.ofMinutes(10))
+            .putObjectRequest(b -> b
+                .bucket("acme-receipts")
+                .key("payments/p233.pdf")));
+        var u = URI.create(url.url().toString());
+        p("method", url.httpRequest().method());
+        p("host", u.getHost());
+        p("path", u.getPath());
+        p("expires (s)", q(u, "X-Amz-Expires"));
+        p("signed", q(u, "X-Amz-SignedHeaders"));
+        p("file bytes through the API", 0);
+    }
+
+    static void p(String k, Object v) {
+        System.out.println(k + ": " + v);
+    }
+
+    static String q(URI u, String name) {
+        for (var s : u.getQuery().split("&"))
+            if (s.startsWith(name + "="))
+                return s.substring(name.length() + 1);
+        return "?";
+    }
+}
+```
+
+```output
+method: PUT
+host: acme-receipts.s3.eu-west-1.amazonaws.com
+path: /payments/p233.pdf
+expires (s): 600
+signed: host
+file bytes through the API: 0
+```
+
+```notes
+10 = "In production, no keys here: the default credentials chain finds the ECS (Elastic Container Service) task role."
+12 = "One per application, as a @Bean. This holds for S3Client: thread-safe, it keeps the connection pool. Signing is local math: it does not call the network."
+```
+
+```panel
+kind = "table"
+title = "In Spring Boot (Spring Cloud AWS 3.x)"
+header = ["I need", "I use"]
+rows = [
+  ["presigned URL", "`S3Template.createSignedPutURL`"],
+  ["queue", "`SqsTemplate` and `@SqsListener`"],
+  ["topic", "`SnsTemplate`"],
+  ["secret as a property", "`spring.config.import: aws-secretsmanager:/prod/payments/db`"],
+]
+```
+
+## armadilha.java
+
+{{quiz:c2-trap-1}}
+
+# DynamoDB: the table is born from the questions
+
+- In DynamoDB I start from the access patterns: each one becomes a Query with a PK and an SK range.
+- The PK picks the partition by hash; the SK orders the items inside it and allows range and prefix.
+- Scan reads and bills the whole table. A new pattern gets a GSI, and an ad hoc query or a join is a case for a relational database.
+
+## ideia.md
+
+```md
+# Label, drawer and sheet
+- **DynamoDB** is a filing cabinet of hanging folders. The **PK** (Partition Key) is the label: by hash, it picks the drawer.
+- The **SK** (Sort Key) keeps the sheets of the folder in order.
+- **Query** opens one folder and reads a contiguous stretch. **Scan** reads the whole cabinet.
+- First list the access patterns; then design the keys.
+- A pattern the key does not cover gets a **GSI** (Global Secondary Index).
+- Reports, free-form filters and joins: relational database.
+```
+
+```notes
+2 = "Each PK value handles about 1,000 writes/s, however big the table is. If all the traffic lands on one PK, the excess is rejected."
+6 = "Another PK and SK over the same items, updated asynchronously: a read on it may be late."
+```
+
+```panel
+kind = "table"
+title = "From access pattern to key"
+caption = "An item is at most 400 KB."
+header = ["Access pattern", "Key"]
+rows = [
+  ["a customer's orders in October", "PK `CUSTOMER#42`, SK between `ORDER#2026-10` and `ORDER#2026-10~`"],
+  ["profile and orders in one trip", "PK `CUSTOMER#42`, entities by prefix in the same table"],
+  ["pending of the day", "GSI with PK `STATUS#PENDING`"],
+]
+```
+
+## Table.java
+
+```java
+import java.util.*;
+
+public class Table {
+    // PK -> (SK in order -> value)
+    static Map<String, TreeMap<String, String>> t =
+        new HashMap<>();
+
+    static void put(String pk, String sk, String v) {
+        t.computeIfAbsent(pk, k -> new TreeMap<>())
+            .put(sk, v);
+    }
+
+    public static void main(String[] args) {
+        String pk = "CUSTOMER#42";
+        put(pk, "PROFILE", "Ana");
+        put(pk, "ORDER#2026-09-12", "39.90");
+        put(pk, "ORDER#2026-10-01", "120.00");
+        put(pk, "ORDER#2026-10-15", "15.50");
+        put(pk, "ORDER#2026-11-02", "42.00");
+        for (int c = 1; c <= 2000; c++)
+            put("CUSTOMER#" + (1000 + c),
+                "ORDER#2026-10-05", "10.00");
+
+        // Query: one PK and an SK range
+        var october = t.get(pk).subMap(
+            "ORDER#2026-10", "ORDER#2026-11");
+        System.out.println("Query: " + october);
+        System.out.println("items read: "
+            + october.size());
+
+        // Scan: reads the whole table and filters later
+        int read = t.values().stream()
+            .mapToInt(Map::size).sum();
+        System.out.println("Scan would read: " + read);
+    }
+}
+```
+
+```output
+Query: {ORDER#2026-10-01=120.00, ORDER#2026-10-15=15.50}
+items read: 2
+Scan would read: 2005
+```
+
+```notes
+25 = "This is the Query: one PK and an SK range. It reads only what it returns."
+32 = "The Scan's filter comes after the read: you pay for all 2,005 items."
+```
+
+## armadilha.java
+
+{{quiz:c3-trap-1}}
+
+# Hot key: an idle table that rejects
+
+- Each PK value handles about 1,000 writes and 3,000 reads per second, no matter how much capacity the table has.
+- I find the key with CloudWatch Contributor Insights, which shows the most accessed and the most rejected PKs.
+- I fix it with a suffix on the PK, paying N Queries on read, or with a high-cardinality PK and a GSI. On-demand does not fix a hot key.
+
+## incidente-throttling.log
+
+{{quiz:c4-incident-1}}
+
+## Partitions.java
+
+```java
+import java.util.*;
+import java.util.function.*;
+
+public class Partitions {
+    static final int N = 10, LIMIT = 1000;
+
+    static int partition(String pk) {
+        return Math.floorMod(
+            pk.hashCode() * 0x9E3779B1, N);
+    }
+
+    static char bar(int x) {
+        if (x > LIMIT) return '█';
+        if (x > LIMIT / 2) return '▆';
+        return x > 0 ? '▂' : '·';
+    }
+
+    // 5,000 writes/s; each key lands on a partition
+    static void load(String name,
+                     Supplier<String> key) {
+        int[] p = new int[N];
+        var b = new StringBuilder();
+        for (int i = 0; i < 5000; i++)
+            p[partition(key.get())]++;
+        int rej = 0;
+        for (int x : p) {
+            rej += Math.max(0, x - LIMIT);
+            b.append(bar(x));
+        }
+        System.out.printf("%-26s %s  rejected %4d%n",
+            name, b, rej);
+    }
+
+    public static void main(String[] args) {
+        var r = new Random(1);
+        // 200 stores; store-1 has 40% of the traffic
+        Supplier<String> store = () ->
+            r.nextDouble() < 0.4 ? "store-1"
+                : "store-" + (2 + r.nextInt(199));
+        load("PK = date", () -> "2026-10-29");
+        load("PK = storeId", store);
+        load("PK = storeId + suffix 0..9",
+            () -> store.get() + "#" + r.nextInt(10));
+        load("PK = orderId (UUID)", () ->
+            new UUID(r.nextLong(), r.nextLong())
+                .toString());
+    }
+}
+```
+
+```output
+PK = date                  ····█·····  rejected 4000
+PK = storeId               ▂▂▂▂▂▂▂▂▂█  rejected 1211
+PK = storeId + suffix 0..9 ▂▆▂▆▂▂▆▂▆▆  rejected    0
+PK = orderId (UUID)        ▂▂▆▆▂▆▂▂▆▂  rejected    0
+```
+
+```notes
+40 = "All the day's writes on the same key: 80% rejected."
+43 = "Here the suffix is drawn at random. Compute it from something in the item, like the order id, so you know where each one is."
+45 = "It spreads well, but only answers \"order X\"."
+```
+
+```panel
+kind = "table"
+title = "Two paths"
+caption = "On-demand mode adjusts the capacity of the whole table, not the limit of each key."
+header = ["Fix", "Write", "Read"]
+rows = [
+  ["suffix on the hot PK", "spreads over N keys", "N parallel Queries, then merge"],
+  ["PK = orderId + GSI by store", "spreads", "the GSI also has partitions and heats up the same way"],
+]
+```
+
+# Going deeper: the bill doubled and the rest of the map
+
+- High bill: Cost Explorer by service and tag, then by usage type. NAT, cross-zone traffic, logs and Scans do not show up in the diagram.
+- S3 and DynamoDB through the NAT: a free gateway endpoint. Other services: an interface endpoint, which pays off with volume.
+- At the edge, an ALB is enough for Spring on ECS; API Gateway comes in with Lambda, keys and usage plans.
+
+## incidente-fatura.log
+
+{{quiz:c5-incident-1}}
+
+## borda-e-config.md
+
+```md
+# Edge, secrets and log cost
+- **ALB** (Application Load Balancer) is enough for Spring on ECS. API Gateway comes in with Lambda, keys and per-client usage plans, and cuts off at 29 s by default.
+- **Secrets Manager** has rotation and bills per secret. **Parameter Store** holds configuration and SecureString, and the standard tier is free.
+- **CloudWatch Logs** bills per GB ingested and keeps forever without retention. DEBUG and request bodies cost more than the server.
+- **LocalStack** requires an account and token since March 2026. Alternatives: ElasticMQ and Moto.
+- The best test isolates the SDK behind an interface of your own.
+- **DynamoDB**: on-demand is great for uneven load. With high, steady load, provisioned capacity with auto scaling is much cheaper.
+```
+
+```notes
+3 = "Read once and cache it, respecting rotation; never on every request."
+5 = "In CI (Continuous Integration) too: the token becomes a pipeline secret."
+```

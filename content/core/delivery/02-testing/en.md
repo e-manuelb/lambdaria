@@ -1,0 +1,322 @@
++++
+title = "Unit, integration and functional tests"
+npc = "Mr. Brasa"
+hello = [
+  "A good weld I test on the bench before it goes on the ship.",
+  "But some defects only show up with the hull in the water.",
+]
+after = "Bench for the weld, dock for the fit. Each test in its place."
+
+[techniques.real-database]
+name = "Real database in the test"
+desc = "Native SQL and migrations tested on the production PostgreSQL, not H2."
+
+[techniques.flush-in-test]
+name = "Flush before the assert"
+desc = "In a transactional test, call flush so the INSERT reaches the database; without it, the constraint is never exercised."
+
+[techniques.await-condition]
+name = "Wait for the condition, don't sleep"
+desc = "For anything asynchronous, wait for the condition with a timeout (Awaitility) instead of Thread.sleep."
++++
+
+# The cheapest test that catches the bug
+
+- Unit proves the rule, integration the fit with Spring and the database, end to end the flow seen from outside.
+- Higher up, a test catches more kinds of bugs but is slower and only points at the symptom.
+- I ask what the cheapest test is that would catch this bug.
+- No test catches production configuration; the smoke test after the deploy and the alert do.
+
+## ideia.md
+
+```md
+# Brake on the bench, car on the track
+- **Unit**: one class, no Spring, doubles at the edges.
+- **Slice** (`@WebMvcTest`, `@DataJpaTest`): one layer of Spring.
+- **Integration** (`@SpringBootTest` + real database): the fit of everything.
+- **End to end**: app running, called over **HTTP** (Hypertext Transfer Protocol).
+Higher up: more bugs caught, slower, less precise diagnosis. Ask: **what is the cheapest test that would catch this bug?**
+```
+
+```notes
+5 = "When it fails, it tells the symptom (got 15.0, expected 42.0), not the line."
+6 = "A proportion, not a law: a service with little logic and much integration may have more tests in the middle."
+```
+
+```panel
+kind = "table"
+title = "Who catches each bug first"
+caption = "Measured on the page: unit ~0.01 s; whole context ~1 s + container ~0.7 s."
+header = ["Bug", "Cheapest layer", "Why"]
+rows = [
+  ["North shipping with the South table", "unit", "it's a pure rule"],
+  ["The `totalAmount` field became `total` in the **JSON** (JavaScript Object Notation)", "web slice", "only whoever goes through Jackson sees the JSON"],
+  ["Refund accepts a call without a token", "web slice with security imported", "the filter belongs to the web layer"],
+  ["Native `ON CONFLICT` query without a unique index", "integration with PostgreSQL", "the real engine refuses it"],
+  ["`REQUIRES_NEW` audit lost to self-invocation", "integration", "with a mock there is no proxy"],
+  ["Wrong gateway URL only in `application-prod.yml`", "none", "smoke test after the deploy"],
+]
+```
+
+## incidente-sexta.log
+
+{{quiz:c1-incident-1}}
+
+# Unit: double at the edge, assert on the result
+
+- Unit is arrange, act, assert, no Spring; JUnit 5 creates a new instance of the class per test.
+- A stub returns a ready answer, a mock also records the calls, a fake is a lightweight implementation that works.
+- A mock without a script returns null, 0 or false, and the error shows up far from the cause.
+- I mock at the edges and check result and state; verify on an internal call breaks on every refactoring.
+
+## ideia.md
+
+```md
+# The double falls the agreed way
+- Unit test: arrange (set up), act (execute), assert (check).
+- JUnit 5: new instance per method, order not guaranteed.
+- Mockito: `when/thenReturn` and `verify`; no script, default value.
+- Mock at the edges (gateway, queue, e-mail); assert on result and state.
+- Don't mock what isn't yours: wrap the library in your own interface and prove the adapter with integration.
+```
+
+```notes
+3 = "So an ordinary field never leaks between tests; only static does, and then the result depends on order."
+```
+
+```panel
+kind = "table"
+title = "Three doubles"
+caption = "State against behavior: Fowler, \"Mocks Aren't Stubs\"."
+header = ["Double", "What it does", "The test checks"]
+rows = [
+  ["Stub", "returns a ready answer", "the result"],
+  ["Mock", "returns an answer and records the calls", "the calls, with `verify`"],
+  ["Fake", "lightweight implementation that works (a repository in a `HashMap`)", "the final state"],
+]
+```
+
+## Bench.java
+
+```java
+import java.util.*;
+
+public class Bench {
+    interface Gateway { String authorize(long c); }
+
+    record Charge(Gateway g) {
+        String charge(long c) {
+            if (c <= 0) throw new
+                IllegalArgumentException("amount <= 0");
+            return g.authorize(c);
+        }
+    }
+    // double: returns what was agreed; otherwise, null
+    static Gateway stubbed(Map<Long, String> m) {
+        return c -> m.get(c);
+    }
+    static void same(Object expected, Object v) {
+        if (!Objects.equals(expected, v))
+            throw new AssertionError("expected "
+                + expected + ", got " + v);
+    }
+    static void test(String name, Runnable r) {
+        try {
+            r.run();
+            System.out.println("ok    " + name);
+        } catch (AssertionError e) {
+            System.out.println("FAIL  " + name
+                + ": " + e.getMessage());
+        }
+    }
+
+    public static void main(String[] a) {
+        // arrange, act, assert; own scenario
+        test("authorizes 1990", () -> {
+            var g = stubbed(Map.of(1990L, "AUT-7"));
+            var s = new Charge(g);
+            same("AUT-7", s.charge(1990));
+        });
+        test("forgotten script", () -> {
+            var s = new Charge(stubbed(Map.of()));
+            same("AUT-1", s.charge(500));
+        });
+    }
+}
+```
+
+```output
+ok    authorizes 1990
+FAIL  forgotten script: expected AUT-1, got null
+```
+
+```notes
+15 = "It's what Mockito does without when(...): it returns null, 0, false or an empty collection."
+39 = "The double returned null and the service passed it on: the error shows only in the assert. With MockitoExtension (strict), an unused stub fails the test: UnnecessaryStubbingException."
+```
+
+## incidente-refatoracao.log
+
+{{quiz:c2-incident-1}}
+
+# Integration: a real database, a real transaction
+
+- A slice starts only one layer: @WebMvcTest proves controller, JSON and security; @DataJpaTest proves repository and migration.
+- H2 is not PostgreSQL: ON CONFLICT, JSONB, lock and constraint errors are proven only on the production database, with Testcontainers.
+- Hibernate sends the SQL only on flush or commit; I call flush before the assert.
+- The test's @Transactional keeps the session open all method long: lazy loading passes in the test, breaks in production.
+
+## ideia.md
+
+```md
+# Dress rehearsal on the real stage
+- `@WebMvcTest` with MockMvc: the controller, no port opened.
+- `@DataJpaTest` with rollback at the end: **JPA** (Jakarta Persistence API).
+- `@MockitoBean` swaps a bean for a mock in the context (Boot 3.4+, replaces `@MockBean`).
+- Testcontainers starts the same PostgreSQL as production; `@ServiceConnection` wires the datasource.
+H2 is rehearsing in a classroom.
+```
+
+```notes
+4 = "Each different combination of mocks starts another context: standardize."
+```
+
+```panel
+kind = "table"
+title = "What H2 doesn't prove"
+caption = "Testcontainers costs seconds per class; reuse the container (static)."
+header = ["Feature", "In H2", "In PostgreSQL"]
+rows = [
+  ["`ON CONFLICT (key)`", "refuses the syntax even in MODE=PostgreSQL", "requires the unique index from the migration"],
+  ["JSONB and operators", "has none", "has them"],
+  ["Lock (`FOR UPDATE SKIP LOCKED`)", "different behavior", "the production one"],
+  ["Constraint error message and code", "different ones", "the ones the code handles"],
+]
+```
+
+## DelayedWrite.java
+
+```java
+import java.util.*;
+
+public class DelayedWrite {
+    static Set<String> db = new HashSet<>();
+    static List<String> queue = new ArrayList<>();
+
+    static void save(String k) { queue.add(k); }
+
+    static void flush() {
+        for (var k : queue) {
+            if (!db.add(k)) throw new
+                IllegalStateException("duplicate key "
+                + "value violates unique constraint");
+        }
+        queue.clear();
+    }
+    static void rollback() { queue.clear(); }
+
+    public static void main(String[] a) {
+        save("ana@example.com");
+        save("ana@example.com");
+        rollback();
+        System.out.println(
+            "green: passed (false positive)");
+
+        save("ana@example.com");
+        save("ana@example.com");
+        try {
+            flush();
+        } catch (IllegalStateException e) {
+            System.out.println(
+                "red: " + e.getMessage());
+        }
+    }
+}
+```
+
+```output
+green: passed (false positive)
+red: duplicate key value violates unique constraint
+```
+
+```notes
+7 = "With a sequence id Hibernate postpones the INSERT; with IDENTITY it inserts at once to learn the id."
+22 = "A @DataJpaTest ends like this: the INSERT never goes out, so constraint, trigger and default never run."
+29 = "em.flush() in the test: Spring's docs call the case without it a false positive."
+```
+
+## incidente-lazy.log
+
+{{quiz:c3-incident-1}}
+
+# End to end without a flaky test
+
+- End to end is @SpringBootTest with RANDOM_PORT and REST Assured: real HTTP, one test per critical flow.
+- Without RANDOM_PORT the default is MOCK: there is no server and no port.
+- For anything asynchronous, I wait for the condition with a deadline, never Thread.sleep.
+- A flaky test is a bug: quarantine, a ticket with an owner, and a hunt for the usual causes.
+
+## ideia.md
+
+```md
+# The mystery shopper
+- `@SpringBootTest(webEnvironment = RANDOM_PORT)` starts the app on a free port; `@LocalServerPort` injects it.
+- REST Assured: given/when/then with status, `Location` and body.
+- The default MOCK starts no server: MockMvc is the tool for it.
+- Few, only critical flows. The cousin is the smoke test, in the real environment, after the deploy.
+- An asynchronous effect (queue, Kafka) has no exact time: a fixed wait is sometimes too short, sometimes too long. Wait for the condition, with a ceiling (Awaitility).
+- A flaky test is a bug, not bad luck: rerun teaches the team to ignore red. Take it out of the blocking pipeline (quarantine), give it an owner and find the cause: shared state, real clock, sleep.
+```
+
+```notes
+4 = "Calling localhost:8080 there gives Connection refused: nobody is listening."
+```
+
+```panel
+kind = "flow"
+title = "The OrderApiTest"
+steps = [
+  "POST /orders",
+  "201",
+  "GET /orders/{id}",
+  "200",
+]
+```
+
+## armadilha.java
+
+{{quiz:c4-trap-1}}
+
+## incidente-relogio.log
+
+{{quiz:c4-incident-1}}
+
+# Going deeper: what the interviewer digs into
+
+- Slow suite: I count how many contexts start; each combination of @MockitoBean, property or profile is a new context.
+- With RANDOM_PORT the server writes on another thread and transaction: the test's rollback doesn't reach it, so I clean up separately.
+- Between two teams, a contract test catches the API break before the merge.
+
+## incidente-suite.log
+
+{{quiz:c5-incident-1}}
+
+## contratos.md
+
+```md
+# Contract between services
+End to end between services catches the break late, slowly and noisily.
+A contract test splits it into two halves that run alone in seconds.
+- **Pact**: the consumer runs against a simulated server and records what it uses; the provider's build replays it against the real code.
+- **Spring Cloud Contract**: the contract lives in the provider's repository (proposed by the consumer in a **PR**, Pull Request); it generates the provider's tests and publishes stubs.
+```
+
+```panel
+kind = "table"
+header = ["", "Pact", "Spring Cloud Contract"]
+rows = [
+  ["Where the contract lives", "generated by the consumer", "in the provider's repository"],
+  ["Who writes it", "the consumer, from what it uses", "the provider, at the consumer's request"],
+  ["What the other side receives", "the provider replays the requests", "provider tests and stubs for the consumer"],
+]
+```

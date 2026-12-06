@@ -167,6 +167,23 @@ epithet: `Seu Bento Estiva`, `Engenheira Odília Antena`,
 | Viveirista | Nursery Keeper | a plant nursery |
 | Zelador | Caretaker | |
 
+### Named NPCs of the Delivery island
+
+Honorific plus a personal name or nickname-surname. Shown in full for
+consistency across the nine masters; the honorifics are in the table above.
+
+| PT | EN | Notes |
+|---|---|---|
+| Capitã Eclusa | Captain Eclusa | `Eclusa` is a canal lock; kept as her surname |
+| Dona Grua | Ms. Grua | `Grua` is a crane; kept as her surname |
+| Dona Prumo | Ms. Prumo | `Prumo` is a plumb line; kept as her surname |
+| Dona Quilha | Ms. Quilha | `Quilha` is a ship's keel; kept as her surname |
+| Mestra Amarra | Master Amarra | `Mestra` → `Master`, as `Mestre` |
+| Seu Abílio Conferente | Mr. Abílio Conferente | `Conferente` is a tally clerk; kept as part of the name |
+| Seu Brasa | Mr. Brasa | `Brasa` is an ember; kept as his surname |
+| Seu Correia | Mr. Correia | `Correia` is a belt; kept as his surname |
+| Seu Nanquim | Mr. Nanquim | `Nanquim` is India ink; kept as his surname |
+
 ### Epithets and qualifiers
 
 | PT | EN | Used in |
@@ -227,7 +244,16 @@ if the PT word has more than one meaning.
 | aprendiz preguiçoso | lazy learner | machine learning: a model that only works at query time, such as k-nearest neighbors |
 | aquecimento | warm-up | the JIT warm-up before traffic |
 | aresta | edge | graphs |
+| cabeça (de chefe) | head | the Delivery boss's two heads: `Cabeça HEAD` → `HEAD head` |
+| caderno | notebook | Terraform state metaphor: "list, notebook and bill" |
+| esteira | pipeline | CI/CD; an NPC may say "line" in a voice line |
+| etiqueta | label | a Git branch or ref pointer, as a lesson metaphor |
 | grau de entrada | in-degree | a graph node's incoming edges (Kahn); `grau zero` is `in-degree zero` |
+| instável | flaky | a test that sometimes passes and sometimes fails |
+| lista de proibidos | deny list | not `blocklist` |
+| nota (fiscal) | invoice | the Brazilian tax invoice issued after an order |
+| prefeitura | city hall | the municipal system a consumer calls |
+| roteiro (mock) | script | Mockito stubbing: a mock follows a script |
 | simulado | mock interview | the timed practice interview |
 | árvore | tree | |
 | assinatura | signature | a cryptographic or method signature; a plan subscription is `subscription`; a Reactor subscription is `subscription` |
