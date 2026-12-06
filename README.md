@@ -19,8 +19,9 @@ study material.
 
 **Pre-alpha: no lessons or quizzes yet.** What works today:
 
-- an isometric lobby plaza, larger than the screen, drawn by code in 64×32
-  tiles, with a study room you walk into through its door;
+- a lobby plaza seen from above, larger than the screen, drawn by code in
+  32×32 tiles shown at a whole-number zoom, with a study room you walk into
+  through its door;
 - guests (no sign-in needed) who see each other walk, sit on benches and chairs,
   wave and dance, by click, tap or keyboard; the server judges every move;
 - a Rust server (Axum and Tokio) with `/health` and a WebSocket that speaks a
@@ -38,11 +39,11 @@ study material.
 
 Live staging build: **<https://staging.lambdaria.dev>**
 
-![The staging build: the isometric plaza with its fountain, benches, lamps and houses, two guests with their names, the minimap and the wave and dance buttons](docs/images/m1-5/staging/plaza-desktop-day.png)
+![The game seen from above: the lobby plaza with its fountain, benches, lamps, trees and houses, square-headed players with their names, the chat panel, the minimap and the wave and dance buttons](docs/images/top-down/task9/plaza-desktop-day.png)
 
-*In-game screenshot of the staging build (M1.5, desktop): the lobby plaza in
-the isometric view of spec section 11 and
-[ADR 018](docs/adr/018-isometric-view.md).*
+*In-game screenshot (M1.6, desktop, a local debug build with demo guests):
+the lobby plaza in the top-down view of spec section 11 and
+[ADR 024](docs/adr/024-top-down-view.md).*
 
 ## Concept art
 
@@ -52,10 +53,10 @@ screenshots. Their labels are in Portuguese, the language they were drawn in.
 ![Concept art: a village island with houses, a crop field, a path and players](docs/images/concept-scene.png)
 
 *Concept: an early island scene, drawn by code in the top-down 32×32 style
-that M1 shipped. The staging build above is isometric (M1.5,
-[ADR 018](docs/adr/018-isometric-view.md)); the game goes back to a refined
-top-down 32×32 view in M1.6 (spec section 11,
-[ADR 024](docs/adr/024-top-down-view.md)).*
+that M1 shipped. After an isometric detour in M1.5
+([ADR 018](docs/adr/018-isometric-view.md)), the game is back to a refined
+top-down 32×32 view since M1.6 (spec section 11,
+[ADR 024](docs/adr/024-top-down-view.md)), as in the screenshot above.*
 
 ![Concept art: the world map, with a shared core island and one archipelago per language](docs/images/concept-world-map.png)
 
