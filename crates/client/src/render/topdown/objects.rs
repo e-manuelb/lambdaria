@@ -30,17 +30,29 @@ use super::{TILE, buildings, indoor, outdoor};
 const MARGIN: i32 = 16;
 const HEADROOM: i32 = 72;
 
+/// How many pictures the fountain is drawn in, its ripples and jets a
+/// little further on in each (the layer of life shows them in turn).
+pub const FOUNTAIN_FRAMES: u8 = 12;
+
 /// What a drawing needs to know about the light: whether it is night (the
 /// lit windows, lamps and screens), and where the lights it drew shine.
+/// It also collects where the chimneys' smoke rises from, for the layer of
+/// life.
 pub struct Lit {
     pub night: bool,
     pub lights: Vec<Light>,
+    pub smoke: Vec<(i32, i32)>,
 }
 
 impl Lit {
     /// Notes a light at `(x, y)` reaching `r` pixels.
     pub fn light(&mut self, x: i32, y: i32, r: i32) {
         self.lights.push(Light { x, y, r });
+    }
+
+    /// Notes a chimney whose smoke rises from `(x, y)`.
+    pub fn smoke(&mut self, x: i32, y: i32) {
+        self.smoke.push((x, y));
     }
 }
 
@@ -62,6 +74,10 @@ pub struct Look {
     pub links: (bool, bool),
     /// An interior door on the room's last row: only its mat shows.
     pub bottom_wall: bool,
+    /// A tree's canopy, moved this many whole pixels sideways (-1, 0, 1).
+    pub sway: i8,
+    /// The fountain's frame, `0..FOUNTAIN_FRAMES`.
+    pub frame: u8,
 }
 
 impl Look {
@@ -106,6 +122,30 @@ impl Look {
                 (false, false)
             },
             bottom_wall: o.kind == K::DoorInterior && o.origin.y + 1 >= map.height(),
+            sway: 0,
+            frame: 0,
+        }
+    }
+
+    /// The pictures an object with this look is shown in, in order: the
+    /// trees' canopy one pixel left, in place and one pixel right; the
+    /// fountain's frames; one picture for everything else.
+    pub fn frames(&self) -> Vec<Look> {
+        match self.kind {
+            K::Tree => [-1, 0, 1]
+                .into_iter()
+                .map(|sway| Look {
+                    sway,
+                    ..self.clone()
+                })
+                .collect(),
+            K::Fountain => (0..FOUNTAIN_FRAMES)
+                .map(|frame| Look {
+                    frame,
+                    ..self.clone()
+                })
+                .collect(),
+            _ => vec![self.clone()],
         }
     }
 
@@ -131,6 +171,8 @@ pub struct Layers {
     /// that lies flat (a rug, a door mat).
     pub upper: Option<Pixels>,
     pub lights: Vec<Light>,
+    /// Where its chimney's smoke rises from, if it has one.
+    pub smoke: Vec<(i32, i32)>,
 }
 
 /// Draws `look` by day or by night (`renderLayers` of the maps sheet).
@@ -142,11 +184,12 @@ pub fn render(look: &Look, night: bool) -> Layers {
     let mut lit = Lit {
         night,
         lights: Vec::new(),
+        smoke: Vec::new(),
     };
     draw_upper(&mut upper, &mut lit, look);
     upper.outline(w, h);
     if look.kind == K::Fountain {
-        outdoor::fountain_jets(&mut upper);
+        outdoor::fountain_jets(&mut upper, fountain_phase(look));
     }
     let mut upper = upper.drawn_bounds().map(|b| upper.crop(b));
     if look.on_wall() {
@@ -162,7 +205,13 @@ pub fn render(look: &Look, night: bool) -> Layers {
         under,
         upper,
         lights: lit.lights,
+        smoke: lit.smoke,
     }
+}
+
+/// How far through its cycle the fountain's frame is, `0.0..1.0`.
+fn fountain_phase(look: &Look) -> f64 {
+    f64::from(look.frame) / f64::from(FOUNTAIN_FRAMES)
 }
 
 /// The flat layer: porches, mats, the rug and the soft shadows.
@@ -225,10 +274,12 @@ fn draw_upper(px: &mut Pixels, o: &mut Lit, look: &Look) {
         | K::HouseSmall => {
             buildings::draw(px, o, look.kind, look.variant(), look.door());
         }
-        K::Tree if look.variant() == Some("pine") => outdoor::tree_pine(px),
-        K::Tree => outdoor::tree_round(px),
+        K::Tree if look.variant() == Some("pine") => {
+            outdoor::tree_pine(px, i32::from(look.sway));
+        }
+        K::Tree => outdoor::tree_round(px, i32::from(look.sway)),
         K::LampPost => outdoor::lamp_post(px, o),
-        K::Fountain => outdoor::fountain(px),
+        K::Fountain => outdoor::fountain(px, fountain_phase(look)),
         K::Bench => outdoor::bench(px, look.facing),
         K::Fence => outdoor::fence(px, look.links.0, look.links.1),
         K::FlowerBed => outdoor::flower_bed(px),
@@ -301,6 +352,15 @@ mod tests {
                 }
                 // And `h=` is the drawing's real rise, as the sheet measured.
                 assert_eq!(-top, rise, "{what}: drawn rise vs h=");
+                // Every frame of the layer of life (sway, fountain) keeps to
+                // the same footprint and rise.
+                for frame in look.frames() {
+                    if let Some(p) = render(&frame, false).upper {
+                        let (x, y, bw, bh) = p.drawn_bounds().expect("cropped");
+                        assert!(x >= 0 && x + bw <= w && y + bh <= h, "frame of {what}");
+                        assert!(y >= -rise, "frame of {what} rises {}", -y);
+                    }
+                }
                 kinds.insert(o.kind);
             }
         }

@@ -20,42 +20,47 @@ pub fn tree_under(px: &mut Pixels, r: i32) {
     px.blob(16, 28, r, dark(0.2), 3);
 }
 
-/// A broadleaf tree: the trunk on the tile, the round canopy above it.
-pub fn tree_round(px: &mut Pixels) {
+/// A broadleaf tree: the trunk on the tile, the round canopy above it,
+/// moved `sway` whole pixels sideways (the layer of life: -1, 0 or 1).
+/// The trunk stays put.
+pub fn tree_round(px: &mut Pixels, sway: i32) {
     px.rect(13, 10, 7, 19, c(0x7a4e2c));
     px.rect(17, 10, 3, 19, c(0x5e3a20));
     px.rect(14, 12, 1, 13, c(0x946038));
     px.rect(11, 26, 3, 3, c(0x7a4e2c));
     px.rect(19, 26, 3, 3, c(0x5e3a20));
-    px.blob(16, -1, 14, LEAF_D, 13);
-    px.blob(15, -3, 12, LEAF, 11);
-    px.blob(11, -7, 7, LEAF_L, 5);
-    px.blob(22, 2, 5, LEAF_L, 4);
-    px.blob(9, -9, 3, LEAF_LL, 2);
+    let s = sway;
+    px.blob(16 + s, -1, 14, LEAF_D, 13);
+    px.blob(15 + s, -3, 12, LEAF, 11);
+    px.blob(11 + s, -7, 7, LEAF_L, 5);
+    px.blob(22 + s, 2, 5, LEAF_L, 4);
+    px.blob(9 + s, -9, 3, LEAF_LL, 2);
     for i in 0..9 {
-        let x = 7 + (hash(1, 2, i + 20) * 17.0) as i32;
+        let x = 7 + s + (hash(1, 2, i + 20) * 17.0) as i32;
         let y = -9 + (hash(1, 2, i + 40) * 16.0) as i32;
         px.rect(x, y, 2, 2, if i % 2 != 0 { LEAF_LL } else { LEAF_D });
     }
 }
 
-/// A pine: four tiers, the dark side on the right.
-pub fn tree_pine(px: &mut Pixels) {
+/// A pine: four tiers, the dark side on the right, moved `sway` whole
+/// pixels sideways like the round tree's canopy.
+pub fn tree_pine(px: &mut Pixels, sway: i32) {
     px.rect(14, 16, 5, 13, c(0x7a4e2c));
     px.rect(17, 16, 2, 13, c(0x5e3a20));
+    let mid = 16 + sway;
     for k in 0..4 {
         let (hw, top) = (5 + k * 3, -22 + k * 9);
         for r in 0..10 {
             let w = (f64::from(hw * r) / 9.0).round() as i32;
             let y = top + r;
-            px.rect(16 - w, y, 2 * w + 1, 1, if r < 2 { LEAF_L } else { LEAF });
+            px.rect(mid - w, y, 2 * w + 1, 1, if r < 2 { LEAF_L } else { LEAF });
             let third = (f64::from(w) / 3.0).ceil() as i32;
-            px.rect(16 + third, y, w - third + 1, 1, LEAF_D);
+            px.rect(mid + third, y, w - third + 1, 1, LEAF_D);
             if r > 1 && w > 2 {
-                px.rect(16 - w, y, 2, 1, LEAF_L);
+                px.rect(mid - w, y, 2, 1, LEAF_L);
             }
             if r == 9 {
-                px.rect(16 - w, y, 2 * w + 1, 1, LEAF_D);
+                px.rect(mid - w, y, 2 * w + 1, 1, LEAF_D);
             }
         }
     }
@@ -84,15 +89,23 @@ pub fn lamp_post(px: &mut Pixels, o: &mut Lit) {
     px.rect(14, -36, 4, 3, METAL);
 }
 
-/// The fountain: a round stone basin with water and a central column.
-pub fn fountain(px: &mut Pixels) {
+/// The fountain: a round stone basin with water and a central column,
+/// with its two ripples at `phase` (`0.0..1.0`) of their cycle: each ring
+/// grows from 5 to 19 pixels and starts again, half a cycle after the
+/// other. At phase 0 they are the still picture of the object sheet
+/// (12 and 19).
+pub fn fountain(px: &mut Pixels, phase: f64) {
     px.blob(32, 39, 28, c(0xa39a8c), 22);
     px.blob(32, 36, 28, c(0xc9bea9), 22);
     px.blob(31, 35, 26, c(0xd8cfbd), 20);
     px.blob(32, 37, 23, c(0x8d8476), 17);
     px.blob(32, 38, 22, WATER, 16);
     for r in 0..2 {
-        let rr = f64::from(12 + r * 7);
+        let mut grow = phase + 0.5 * f64::from(1 + r);
+        if grow > 1.0 {
+            grow -= 1.0;
+        }
+        let rr = (5.0 + 14.0 * grow).round();
         for a in 0..14 {
             let an = f64::from(a) / 14.0 * std::f64::consts::PI * 2.0;
             let x = (32.0 + an.cos() * rr).round() as i32;
@@ -108,14 +121,25 @@ pub fn fountain(px: &mut Pixels) {
     px.blob(32, 10, 6, WATER, 2);
 }
 
-/// The fountain's two jets, an effect drawn over the outline.
-pub fn fountain_jets(px: &mut Pixels) {
+/// The fountain's two jets, an effect drawn over the outline: a drop every
+/// tenth of each arc, every third one white, moved `phase` (`0.0..1.0`) of
+/// the way along three drops, so the water seems to flow out of the spout
+/// and the white drops are back in step when the cycle starts again. At
+/// phase 0 they are the still picture of the object sheet.
+pub fn fountain_jets(px: &mut Pixels, phase: f64) {
     for side in [-1, 1] {
-        for i in 1..10 {
-            let t = f64::from(i) / 10.0;
+        for i in -2i32..10 {
+            let t = (f64::from(i) + 3.0 * phase) / 10.0;
+            if !(0.1..1.0).contains(&t) {
+                continue;
+            }
             let x = (32.0 + f64::from(side) * 17.0 * t).round() as i32;
             let y = (4.0 + 28.0 * t - 80.0 * t * (1.0 - t)).round() as i32;
-            let col = if i % 3 != 0 { c(0xcfeffd) } else { c(0xffffff) };
+            let col = if i.rem_euclid(3) != 0 {
+                c(0xcfeffd)
+            } else {
+                c(0xffffff)
+            };
             px.rect(x - i32::from(side < 0), y, 2, 2, col);
         }
     }

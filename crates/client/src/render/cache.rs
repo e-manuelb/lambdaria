@@ -132,6 +132,12 @@ impl Freshness {
         self.floors += 1;
         self.pictures += u32::try_from(pictures).unwrap_or(u32::MAX);
     }
+
+    /// Forgets what was drawn (the art was let go), so the next `stale`
+    /// asks for it again.
+    pub fn forget(&mut self) {
+        self.built = None;
+    }
 }
 
 /// Which objects share a picture: one entry per distinct look (the index

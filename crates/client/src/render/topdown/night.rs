@@ -4,8 +4,9 @@
 //! the lit colours (windows, lamps, screens, stars) keep their colour; and
 //! a faint warm glow is added around each light.
 //!
-//! It runs once per picture when night falls, never per frame. The fading
-//! night of the layer of life comes in M1.6 Task 8.
+//! It runs once per picture, when the night art is made, never per frame.
+//! The night fades in and out by laying these pictures over the day ones
+//! (`life::top::Fade`).
 
 use super::art::{Light, Pixels, blob_rows};
 use super::palette::{GLOW, lit};

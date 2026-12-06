@@ -16,11 +16,16 @@
 //! - `pool`: the particles, their fixed pool and the seeded generator.
 //! - `night`: the night from the hour, its shade and lights, and the
 //!   easing curves.
+//! - `top`: the same layer on the top-down map of M1.6 (`?view=topdown`):
+//!   smoke, swaying trees, the fountain, water glints, butterflies by day
+//!   and fireflies at night, and the fade between the day and night
+//!   pictures. Its butterflies and fireflies live in the same `Life`.
 
 // Book ch. 7 (modules): `life.rs` with a `life/` folder next to it makes
-// `pool` and `night` submodules of `life`.
+// `pool`, `night` and `top` submodules of `life`.
 pub mod night;
 pub mod pool;
+pub mod top;
 
 use std::f64::consts::{PI, TAU};
 
@@ -72,6 +77,26 @@ pub struct Anchors {
 }
 
 impl Anchors {
+    /// The anchors of the top-down map, in its world pixels (tile `(x, y)`
+    /// is the 32 × 32 square at `(32·x, 32·y)`): butterflies come from the
+    /// flower beds, fireflies from the flower beds and every tree. The
+    /// top-down water has its own glints (`top::Pond`).
+    pub fn top_down(map: &Map) -> Anchors {
+        let mut a = Anchors::default();
+        for o in map.objects() {
+            let (x, y) =
+                super::topdown::tile_to_world((i32::from(o.origin.x), i32::from(o.origin.y)));
+            match o.kind {
+                // Over the middle of the bed.
+                ObjectKind::FlowerBed => a.flowers.push((x + 16, y + 12)),
+                // Around the canopy.
+                ObjectKind::Tree => a.trees.push((x + 16, y)),
+                _ => {}
+            }
+        }
+        a
+    }
+
     pub fn new(map: &Map, origin: Origin) -> Anchors {
         let mut a = Anchors::default();
         for y in 0..map.height() {
@@ -102,36 +127,83 @@ impl Anchors {
     }
 }
 
+/// When a kind may spawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum When {
+    Always,
+    /// While the night is less than half way in.
+    Day,
+    /// From half way into the night.
+    Night,
+}
+
+impl When {
+    /// Whether a rule with this `When` spawns at night factor `night`.
+    fn allows(self, night: f64) -> bool {
+        match self {
+            When::Always => true,
+            When::Day => night < 0.5,
+            When::Night => night >= 0.5,
+        }
+    }
+}
+
 /// How often each kind spawns and how many of it may live at once. The
-/// quotas add up to 16, under the pool's 40.
+/// quotas of each rule set stay well under the pool's 40.
 struct Rule {
     kind: Kind,
     quota: usize,
     /// The wait before the next spawn, in milliseconds, picked in this
     /// range.
     every_ms: (f64, f64),
+    when: When,
 }
 
+/// The most rules a set may have.
+const MAX_RULES: usize = 4;
+
+/// The isometric map's life; the quotas add up to 16.
 const RULES: [Rule; 4] = [
     Rule {
         kind: Kind::Butterfly,
         quota: 5,
         every_ms: (900.0, 2000.0),
+        when: When::Always,
     },
     Rule {
         kind: Kind::Leaf,
         quota: 6,
         every_ms: (500.0, 1100.0),
+        when: When::Always,
     },
     Rule {
         kind: Kind::Fish,
         quota: 2,
         every_ms: (1500.0, 4000.0),
+        when: When::Always,
     },
     Rule {
         kind: Kind::Bird,
         quota: 3,
         every_ms: (2500.0, 7000.0),
+        when: When::Always,
+    },
+];
+
+/// The top-down map's life (spec 11): butterflies by day, fireflies at
+/// night.
+const TOP_RULES: [Rule; 2] = [
+    Rule {
+        kind: Kind::Butterfly,
+        quota: 6,
+        every_ms: (700.0, 1600.0),
+        when: When::Day,
+    },
+    Rule {
+        kind: Kind::Firefly,
+        quota: 12,
+        every_ms: (250.0, 700.0),
+        when: When::Night,
     },
 ];
 
@@ -156,8 +228,10 @@ pub struct Life {
     pool: Pool,
     rng: Rng,
     anchors: Anchors,
-    /// When each rule of `RULES` spawns next, in milliseconds.
-    next_ms: [f64; RULES.len()],
+    /// What spawns, how often and when.
+    rules: &'static [Rule],
+    /// When each rule spawns next, in milliseconds.
+    next_ms: [f64; MAX_RULES],
 }
 
 impl Life {
@@ -166,7 +240,20 @@ impl Life {
             pool: Pool::new(),
             rng: Rng::new(seed),
             anchors: Anchors::new(map, origin),
-            next_ms: [0.0; RULES.len()],
+            rules: &RULES,
+            next_ms: [0.0; MAX_RULES],
+        }
+    }
+
+    /// The life of the top-down map: butterflies by day and fireflies at
+    /// night, in its world pixels.
+    pub fn top_down(map: &Map, seed: u64) -> Life {
+        Life {
+            pool: Pool::new(),
+            rng: Rng::new(seed),
+            anchors: Anchors::top_down(map),
+            rules: &TOP_RULES,
+            next_ms: [0.0; MAX_RULES],
         }
     }
 
@@ -186,9 +273,18 @@ impl Life {
     /// Drops the particles whose life is over and spawns the ones due at
     /// `now` near `view` (world pixels). Allocates nothing.
     pub fn tick(&mut self, now: f64, view: &Rect) {
+        self.tick_at(now, view, 0.0);
+    }
+
+    /// `tick` at night factor `night` (`night::night_factor`), so the rules
+    /// that only run by day or by night know which it is.
+    pub fn tick_at(&mut self, now: f64, view: &Rect, night: f64) {
         self.pool.expire(now);
-        for (i, rule) in RULES.iter().enumerate() {
-            if now < self.next_ms[i] {
+        // The rules are `'static`: copying the reference out of `self`
+        // leaves `self` free to change inside the loop.
+        let rules = self.rules;
+        for (i, rule) in rules.iter().enumerate() {
+            if now < self.next_ms[i] || !rule.when.allows(night) {
                 continue;
             }
             self.next_ms[i] = now + self.rng.range(rule.every_ms.0, rule.every_ms.1);
@@ -209,6 +305,16 @@ impl Life {
                 pick(&mut self.rng, a.trees.iter().copied(), view),
                 self.rng.range(2600.0, 3200.0),
             ),
+            // Fireflies drift a little way off a tree or a flower bed.
+            Kind::Firefly => {
+                let around = a.trees.iter().chain(&a.flowers).copied();
+                let at = pick(&mut self.rng, around, view).map(|(x, y)| {
+                    let dx = self.rng.range(-20.0, 20.0) as i32;
+                    let dy = self.rng.range(-8.0, 24.0) as i32;
+                    (x + dx, y + dy)
+                });
+                (at, self.rng.range(6000.0, 10000.0))
+            }
             // Fish jump in open water, away from the shore foam.
             Kind::Fish => {
                 let open = a
@@ -362,7 +468,8 @@ pub fn draw_high<P: Paint>(out: &mut P, life: &Life, view: &Rect, now: f64, pal:
                     }
                 }
             }
-            Kind::Fish => {}
+            // Fireflies only fly on the top-down map (`top.rs`).
+            Kind::Fish | Kind::Firefly => {}
         }
     }
     out.set_alpha(1.0);
