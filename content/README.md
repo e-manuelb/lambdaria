@@ -39,7 +39,8 @@ Counts, from `lambdaria-content stats` (the same for PT and EN):
 | Chapters | 624 |
 | Extra chapters | 128 |
 | Techniques | 381 |
-| Examples with a recorded output | 474 |
+| Example files | 474 |
+| Recorded outputs (per language) | 463 (459 Java, run by `run-examples`; 4 shell) |
 
 The questions, traps, incidents and bosses are counted by the same command
 when it can see the private repository; they are not stored here.
