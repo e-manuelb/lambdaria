@@ -77,9 +77,13 @@ use crate::render::props;
 use crate::render::solid::Pen;
 use crate::render::sprite::{self, Arm, Facing, Pose, SpriteKey};
 use crate::render::tiles::TILE_PX;
+use crate::render::topdown::anchor;
 use crate::render::topdown::cache::{MiniArt, Piece, TopDownState};
 use crate::render::topdown::minimap::TopMinimap;
 use crate::render::topdown::palette::VOID;
+use crate::render::topdown::sprite::{
+    self as top_sprite, Heading, Pose as TopPose, SpriteKey as TopKey,
+};
 use crate::render::topdown::{self, TILE, View, floors};
 use crate::ui::{Anchor, Picked};
 use crate::world::{Drawn, World};
@@ -88,6 +92,50 @@ use crate::world::{Drawn, World};
 /// The names are drawn in CSS pixels (see `draw_names`), so the font is
 /// one fixed string, never built per frame.
 const NAME_FONT: &str = "600 12px system-ui, -apple-system, sans-serif";
+/// A master's name tag (spec 11, the reference's labels): a gold pill
+/// with a gold border and light gold text, and a yellow "!" above it.
+const MASTER_PILL: &str = "rgba(90, 62, 10, 0.9)";
+const MASTER_GOLD: &str = "#f2c14a";
+const MASTER_TEXT: &str = "#ffe08a";
+const BANG_INK: &str = "#1d1a24";
+
+/// How the name layer measures heads and bodies, per view.
+// Book ch. 5 (structs): a few settings passed as one value; `ISO` is a
+// constant of the struct's type.
+#[derive(Debug, Clone, Copy)]
+struct NameStyle {
+    /// A head's box on screen (CSS pixels), which no pill or bubble covers.
+    head: (i32, i32),
+    /// Half a body's width on screen, for taps.
+    body_half: i32,
+    /// Whether masters get the gold tag and the "!".
+    masters: bool,
+}
+
+impl NameStyle {
+    /// The isometric view, as in M1.5 and M2.
+    const ISO: NameStyle = NameStyle {
+        head: (HEAD_W, HEAD_H),
+        body_half: 14,
+        masters: false,
+    };
+}
+
+/// A master's yellow "!" in its dark outline, its top at `top`, centred on
+/// `cx` (CSS pixels); it bobs 2 pixels about three times a second.
+fn draw_bang(ctx: &CanvasRenderingContext2d, cx: i32, top: i32, now: f64) {
+    let (w, h) = (anchor::BANG_W, anchor::BANG_H);
+    let y = top + ((now / 350.0) as i64 % 2) as i32 * 2;
+    let rect = |x: i32, y: i32, w: i32, h: i32, c: &str| {
+        ctx.set_fill_style_str(c);
+        ctx.fill_rect(x.into(), y.into(), w.into(), h.into());
+    };
+    rect(cx - w / 2 - 1, y, w + 2, h + 2, BANG_INK);
+    rect(cx - w / 2, y + 1, w, h, MASTER_GOLD);
+    rect(cx - 1, y + 3, 3, 6, BANG_INK);
+    rect(cx - 1, y + h - 3, 3, 2, BANG_INK);
+}
+
 /// Where tile (0, 0)'s top corner is in the world. Any point works; the
 /// camera follows the player and clamps to the map wherever it is.
 const ORIGIN: Origin = Origin { x: 0, y: 0 };
@@ -1056,7 +1104,12 @@ impl Scene {
         #[cfg(debug_assertions)]
         if self.debug.borrow().sheet {
             if let Some(ctx) = context(&self.canvas) {
-                crate::debug::draw_sheet(&self.canvas, &ctx, &mut self.sprites.borrow_mut());
+                if self.view == View::TopDown {
+                    let sprites = &mut self.topdown.borrow_mut().sprites;
+                    crate::debug::draw_topdown_sheet(&self.canvas, &ctx, sprites);
+                } else {
+                    crate::debug::draw_sheet(&self.canvas, &ctx, &mut self.sprites.borrow_mut());
+                }
             }
             return;
         }
@@ -1167,9 +1220,10 @@ impl Scene {
     /// One frame of the top-down view (spec 11, ADR 024), behind
     /// `?view=topdown`: the cached floor, then the standing objects and the
     /// players back to front, each object a blit of its cached picture.
-    /// The characters are still the isometric sprites, standing on their
-    /// top-down feet (Task 6 draws the new ones); names, bubbles and the
-    /// layer of life follow in Tasks 6 and 8, the top-down input in Task 7.
+    /// The characters are the square-headed sprites of spec 11
+    /// (`topdown::sprite`), each picture cached once; their names, bubbles
+    /// and typing dots go on top (`draw_topdown_names`). The layer of life
+    /// follows in Task 8, the top-down input in Task 7.
     fn draw_topdown(&self, now: f64, dpr: f64, (w, h): (u32, u32)) {
         // No iso camera: a click must not be read with the wrong projection.
         self.camera.set(None);
@@ -1213,9 +1267,14 @@ impl Scene {
             web_sys::console::log_1(&line.into());
         }
         if td.scratch.is_none() {
-            td.scratch = offscreen(sprite::SPRITE_W as u32, sprite::SPRITE_H as u32);
+            td.scratch = offscreen(top_sprite::SPRITE_W as u32, top_sprite::SPRITE_H as u32);
         }
-        let TopDownState { art, scratch, .. } = &*td;
+        let TopDownState {
+            art,
+            scratch,
+            sprites,
+            ..
+        } = &mut *td;
         let Some(art) = art.as_ref() else {
             return;
         };
@@ -1247,8 +1306,7 @@ impl Scene {
             .chain(players.iter().map(top_player))
             .collect();
         let items = order::cull_and_sort(items, &cam.view());
-        let mut sprites = self.sprites.borrow_mut();
-        let pal = *sprites.palette();
+        let pal = self.palette.character;
         for d in &items {
             match &d.item {
                 TopItem::Thing(p) => {
@@ -1259,23 +1317,21 @@ impl Scene {
                         p.bounds.y.into(),
                     );
                 }
-                TopItem::Player { player, at, feet } => {
+                TopItem::Player {
+                    player,
+                    at,
+                    feet,
+                    seated,
+                } => {
                     ctx.set_global_alpha(player.alpha);
-                    if player.pose != Pose::Sit {
-                        sprite::draw_shadow(&mut FramePaint::new(&ctx), *feet, &pal);
+                    if !seated {
+                        top_sprite::draw_shadow(&mut FramePaint::new(&ctx), *feet);
                     }
-                    let key = SpriteKey::new(
-                        &player.look,
-                        player.facing,
-                        player.pose,
-                        player.arm,
-                        player.blink,
-                        &pal,
-                    );
+                    let key = TopKey::new(&player.look, player.act, &pal);
                     let Some(picture) = sprites.get(key) else {
                         continue;
                     };
-                    match (&art.shade, scratch) {
+                    match (&art.shade, scratch.as_ref()) {
                         (Some(shade), Some((canvas, sc))) => {
                             night_sprite(sc, picture, shade, art.floor_at, *at);
                             let _ = ctx.draw_image_with_html_canvas_element(
@@ -1299,11 +1355,76 @@ impl Scene {
         if self.footprints {
             draw_footprints(&ctx, map);
         }
+        drop(td);
+        self.draw_topdown_names(&ctx, (&world, &players), &cam, dpr, now);
+        ctx.set_global_alpha(1.0);
         if let Some(veil) = self.door.get().and_then(|trip| trip.veil(now)) {
             self.draw_veil(&ctx, veil, dpr, now);
         }
-        drop(td);
         self.draw_topdown_minimap(map, &world, &players, now);
+    }
+
+    /// The names, bubbles, typing dots and masters' "!" of the top-down
+    /// view, anchored to the new sprites (`topdown::anchor`), laid out and
+    /// drawn as in the isometric view.
+    fn draw_topdown_names(
+        &self,
+        ctx: &CanvasRenderingContext2d,
+        (world, players): (&World, &[Drawn]),
+        cam: &TopDownCamera,
+        dpr: f64,
+        now: f64,
+    ) {
+        let (view_w, view_h) = (self.canvas.client_width(), self.canvas.client_height());
+        // Book ch. 13 (iterators): one tag per player whose head is on
+        // screen; `filter_map` builds and filters in one pass.
+        let tags: Vec<(NameTag<'_>, &Drawn)> = players
+            .iter()
+            .filter_map(|p| {
+                let TopItem::Player {
+                    at, feet, seated, ..
+                } = top_player(p).item
+                else {
+                    return None;
+                };
+                let pose = if seated { TopPose::Sit } else { TopPose::Stand };
+                let a = anchor::anchor(at, feet, &p.look, pose, (cam.x, cam.y), cam.zoom, dpr);
+                let on_screen =
+                    (-30..=view_w + 30).contains(&a.x) && (-40..=view_h + 10).contains(&a.head_top);
+                let tag = NameTag {
+                    text: &p.name,
+                    x: a.x,
+                    head_top: a.head_top,
+                    ground: a.ground,
+                    tile: (p.pos.x.round() as i32, p.pos.y.round() as i32),
+                    you: p.you,
+                    crown: if self.is_master(p.id) {
+                        anchor::CROWN
+                    } else {
+                        0
+                    },
+                };
+                on_screen.then_some((tag, p))
+            })
+            .collect();
+        let style = NameStyle {
+            head: anchor::head_size(cam.zoom, dpr),
+            body_half: anchor::to_css(anchor::BODY_ART_HALF_W, cam.zoom, dpr),
+            masters: true,
+        };
+        self.draw_name_layer(ctx, world, &tags, style, dpr, now);
+    }
+
+    /// Whether `id` is drawn as a master. No master stands in the plaza
+    /// before M3; in debug builds `?bubbles` makes one guest a master.
+    #[cfg(debug_assertions)]
+    fn is_master(&self, id: PlayerId) -> bool {
+        self.debug.borrow().is_master(id)
+    }
+
+    #[cfg(not(debug_assertions))]
+    fn is_master(&self, _id: PlayerId) -> bool {
+        false
     }
 
     /// The top-down minimap: its still picture, drawn once per map and
@@ -1749,12 +1870,7 @@ impl Scene {
         dpr: f64,
         now: f64,
     ) {
-        let pal = &self.palette.character;
         let map = self.map.get();
-        let _ = ctx.set_transform(dpr, 0.0, 0.0, dpr, 0.0, 0.0);
-        ctx.set_font(NAME_FONT);
-        ctx.set_text_align("center");
-        ctx.set_text_baseline("middle");
         // World pixels to CSS pixels.
         let s = f64::from(cam.scale) / dpr;
         let css = |v: i32| (f64::from(v) * s).round() as i32;
@@ -1779,16 +1895,39 @@ impl Scene {
                     ground: css(gy - cam.y),
                     tile: (p.pos.x.round() as i32, p.pos.y.round() as i32),
                     you: p.you,
+                    crown: 0,
                 };
                 on_screen.then_some((tag, p))
             })
             .collect();
+        self.draw_name_layer(ctx, world, &tags, NameStyle::ISO, dpr, now);
+    }
+
+    /// The names of `tags`, laid out and drawn, then their bubbles: the
+    /// part of `draw_names` both views share. `style` says how big the
+    /// heads are on screen and whether masters get their gold tag.
+    fn draw_name_layer(
+        &self,
+        ctx: &CanvasRenderingContext2d,
+        world: &World,
+        tags: &[(NameTag<'_>, &Drawn)],
+        style: NameStyle,
+        dpr: f64,
+        now: f64,
+    ) {
+        let pal = &self.palette.character;
+        let view_w = self.canvas.client_width();
+        let _ = ctx.set_transform(dpr, 0.0, 0.0, dpr, 0.0, 0.0);
+        ctx.set_font(NAME_FONT);
+        ctx.set_text_align("center");
+        ctx.set_text_baseline("middle");
         let list: Vec<NameTag<'_>> = tags.iter().map(|(t, _)| *t).collect();
         let text_w = |i: usize, merged: usize| {
             let text = label(&list[i], merged);
             ctx.measure_text(&text).map_or(0.0, |m| m.width()).ceil() as i32
         };
-        let pills = names::layout(&list, view_w, text_w);
+        let pills = names::layout_with(&list, view_w, style.head, text_w);
+        let body = style.body_half;
         // Where each player is, for taps: the body (hair to feet, 14 px to
         // each side of the middle, as in the reference) and the pill.
         {
@@ -1799,9 +1938,9 @@ impl Scene {
                 you: p.you,
                 ground: tag.ground,
                 rect: Rect {
-                    x: tag.x - 14,
+                    x: tag.x - body,
                     y: tag.head_top - 2,
-                    w: 28,
+                    w: 2 * body,
                     h: tag.ground - tag.head_top + 4,
                 },
             }));
@@ -1824,8 +1963,9 @@ impl Scene {
                 .iter()
                 .filter(|(_, p)| !p.you)
                 .map(|(tag, p)| {
-                    let (x, y) = (tag.x - 14, tag.head_top - 2);
-                    format!("{}:{x},{y},28,{};", p.name, tag.ground - tag.head_top + 4)
+                    let (x, y) = (tag.x - body, tag.head_top - 2);
+                    let (w, h) = (2 * body, tag.ground - tag.head_top + 4);
+                    format!("{}:{x},{y},{w},{h};", p.name)
                 })
                 .collect();
             if self.canvas.get_attribute("data-hits").as_deref() != Some(text.as_str()) {
@@ -1863,8 +2003,15 @@ impl Scene {
                 continue;
             };
             let r = pill.rect;
+            // The pill is the bottom of its rectangle; a master's "!"
+            // stands in the room above it (`NameTag::crown`).
+            let y = r.y + r.h - PILL_H;
+            let master =
+                style.masters && tags.get(pill.owner).is_some_and(|t| self.is_master(t.1.id));
             ctx.set_global_alpha(alpha(pill));
-            ctx.set_fill_style_str(if tag.you {
+            ctx.set_fill_style_str(if master {
+                MASTER_PILL
+            } else if tag.you {
                 you.as_str()
             } else {
                 backing.as_str()
@@ -1872,20 +2019,35 @@ impl Scene {
             rounded_rect(
                 ctx,
                 r.x.into(),
-                r.y.into(),
+                y.into(),
                 r.w.into(),
                 PILL_H.into(),
                 PILL_RADIUS,
             );
             ctx.fill();
-            ctx.set_fill_style_str(text.as_str());
+            if master {
+                ctx.set_line_width(1.0);
+                ctx.set_stroke_style_str(MASTER_GOLD);
+                ctx.stroke();
+            }
+            ctx.set_fill_style_str(if master { MASTER_TEXT } else { text.as_str() });
             let (cx, cy) = (
                 f64::from(r.x) + f64::from(r.w) / 2.0,
-                f64::from(r.y + PILL_H / 2 + 1),
+                f64::from(y + PILL_H / 2 + 1),
             );
             let _ = ctx.fill_text(&label(tag, pill.merged), cx, cy);
+            if master {
+                draw_bang(ctx, cx.round() as i32, r.y, now);
+            }
         }
-        self.draw_bubbles(ctx, world, (&tags, &pills), (&hud, chat_open), dpr, now);
+        self.draw_bubbles(
+            ctx,
+            world,
+            (tags, &pills),
+            (&hud, chat_open, style.head),
+            dpr,
+            now,
+        );
         #[cfg(debug_assertions)]
         if self.debug.borrow().pop_sheet {
             bubbles::draw_pop_sheet(ctx, view_w);
@@ -1896,14 +2058,15 @@ impl Scene {
     /// something, over their name pills, laid out by `bubble_layout` so
     /// that none covers another bubble, a pill, a head or a HUD panel.
     /// `tags` are the names on screen and `pills` their pills, as
-    /// `draw_names` laid them out, with the HUD panels and whether the chat
-    /// is open; the transform is already in CSS pixels.
+    /// `draw_name_layer` laid them out, with the size of a head on screen,
+    /// the HUD panels and whether the chat is open; the transform is
+    /// already in CSS pixels.
     fn draw_bubbles(
         &self,
         ctx: &CanvasRenderingContext2d,
         world: &World,
         (tags, pills): (&[(NameTag<'_>, &Drawn)], &[Pill]),
-        (hud, chat_open): (&[Rect], bool),
+        (hud, chat_open, (head_w, head_h)): (&[Rect], bool, (i32, i32)),
         dpr: f64,
         now: f64,
     ) {
@@ -1933,10 +2096,10 @@ impl Scene {
         let heads: Vec<Rect> = tags
             .iter()
             .map(|(t, _)| Rect {
-                x: t.x - HEAD_W / 2,
+                x: t.x - head_w / 2,
                 y: t.head_top,
-                w: HEAD_W,
-                h: HEAD_H,
+                w: head_w,
+                h: head_h,
             })
             .collect();
         let pill_rects: Vec<Rect> = pills.iter().map(|p| p.rect).collect();
@@ -2110,11 +2273,11 @@ enum TopItem<'a> {
         at: (i32, i32),
         /// Under the feet, where the shadow goes.
         feet: (i32, i32),
+        /// On a seat: no shadow, and the name sits lower.
+        seated: bool,
     },
 }
 
-/// Where a seated character's hips go below its seat tile's top edge.
-const TOP_HIPS_Y: i32 = 20;
 /// Where a standing character's feet go below its tile's top edge (the
 /// maps sheet: `y·32 + 29`).
 const TOP_FEET_Y: i32 = 29;
@@ -2126,8 +2289,10 @@ fn top_player(p: &Drawn) -> order::Drawn<TopItem<'_>> {
     let (bx, by) = crate::render::camera::round_focus((p.pos.x * tile, p.pos.y * tile));
     let feet = (bx + TILE / 2, by + TOP_FEET_Y);
     let id = (1u64 << 32) | u64::from(p.id.0);
-    let seated = p.seat.filter(|_| p.pose == Pose::Sit);
-    let (top, key) = match seated {
+    let seated = p
+        .seat
+        .filter(|_| matches!(p.act.pose, TopPose::Sit | TopPose::SitWave(_)));
+    let (heading, key) = match seated {
         Some(seat) => {
             let (sx, sy) = (i32::from(seat.at.x), i32::from(seat.at.y));
             let backrest = match seat.facing {
@@ -2141,25 +2306,27 @@ fn top_player(p: &Drawn) -> order::Drawn<TopItem<'_>> {
                 y1: sy + 1,
             };
             (
-                by + TOP_HIPS_Y - sprite::HIP_Y,
+                Some(Heading::from(seat.facing)),
                 DepthKey::seated(footprint, backrest, feet.0, id),
             )
         }
-        None => (feet.1 - sprite::FOOT_Y, DepthKey::character(feet, id)),
+        None => (None, DepthKey::character(feet, id)),
     };
-    let at = (feet.0 - sprite::SPRITE_W / 2, top + p.bob);
+    // The walk's bob and the dance's dip are inside the picture.
+    let at = top_sprite::top_left(feet, heading);
     order::Drawn {
         key,
         bounds: Rect {
             x: at.0,
             y: at.1,
-            w: sprite::SPRITE_W,
-            h: sprite::SPRITE_H.max(feet.1 + 3 - at.1),
+            w: top_sprite::SPRITE_W,
+            h: top_sprite::SPRITE_H.max(feet.1 + 3 - at.1),
         },
         item: TopItem::Player {
             player: p,
             at,
             feet,
+            seated: heading.is_some(),
         },
     }
 }
@@ -2174,7 +2341,10 @@ fn night_sprite(
     floor_at: (i32, i32),
     at: (i32, i32),
 ) {
-    let (w, h) = (f64::from(sprite::SPRITE_W), f64::from(sprite::SPRITE_H));
+    let (w, h) = (
+        f64::from(top_sprite::SPRITE_W),
+        f64::from(top_sprite::SPRITE_H),
+    );
     let _ = sc.set_global_composite_operation("source-over");
     sc.clear_rect(0.0, 0.0, w, h);
     let _ = sc.draw_image_with_html_canvas_element(sprite, 0.0, 0.0);

@@ -15,6 +15,10 @@
 //! - a lifted pill, or one moved off its own head's column, gets a leader:
 //!   an elbow of straight lines to its head that crosses no head and no
 //!   other pill;
+//! - a pill whose leader finds no route moves to the nearest free spot that
+//!   has one, or else merges into a neighbour's pill (one on the same tile
+//!   first, or the least lifted when every pill is stranded): no pill is
+//!   ever away from its head without a leader;
 //! - pills stay `EDGE` pixels inside the screen.
 //!
 //! Pure, no browser APIs: the caller measures the text, so the tests run on
@@ -73,6 +77,9 @@ pub struct NameTag<'a> {
     pub tile: (i32, i32),
     /// Your own name, drawn in its own colour.
     pub you: bool,
+    /// Room kept free above the pill, in the pill's rectangle: a master's
+    /// yellow "!" (spec 11). 0 for players.
+    pub crown: i32,
 }
 
 /// One pill as laid out.
@@ -92,12 +99,12 @@ pub struct Pill {
     pub leader: Vec<Rect>,
 }
 
-fn head_box(t: &NameTag<'_>) -> Rect {
+fn head_box(t: &NameTag<'_>, (w, h): (i32, i32)) -> Rect {
     Rect {
-        x: t.x - HEAD_W / 2,
+        x: t.x - w / 2,
         y: t.head_top,
-        w: HEAD_W,
-        h: HEAD_H,
+        w,
+        h,
     }
 }
 
@@ -106,12 +113,25 @@ fn head_box(t: &NameTag<'_>) -> Rect {
 /// it when `merged > 0`. Names merged into another pill get none.
 // Book ch. 13 (closures): `text_w` is any closure the caller likes; the
 // game measures with the canvas, the tests count characters.
+// The game calls `layout_with`; the tests keep this short form.
+#[cfg(test)]
 pub fn layout(
     tags: &[NameTag<'_>],
     view_w: i32,
+    text_w: impl FnMut(usize, usize) -> i32,
+) -> Vec<Pill> {
+    layout_with(tags, view_w, (HEAD_W, HEAD_H), text_w)
+}
+
+/// `layout` with heads of `head` = (width, height) screen pixels: the
+/// top-down characters' heads grow with the zoom.
+pub fn layout_with(
+    tags: &[NameTag<'_>],
+    view_w: i32,
+    head: (i32, i32),
     mut text_w: impl FnMut(usize, usize) -> i32,
 ) -> Vec<Pill> {
-    let heads: Vec<Rect> = tags.iter().map(head_box).collect();
+    let heads: Vec<Rect> = tags.iter().map(|t| head_box(t, head)).collect();
     // Front first: the lowest ground point on screen, then left to right.
     let mut order: Vec<usize> = (0..tags.len()).collect();
     order.sort_by(|&a, &b| {
@@ -123,6 +143,84 @@ pub fn layout(
     // Book ch. 8 (vectors): `into[i]` is the tag whose pill tag `i`'s name
     // went into, `None` while it has its own.
     let mut into: Vec<Option<usize>> = vec![None; tags.len()];
+    // A pill away from its head with no leader would read as someone
+    // else's name (PR #103 review), so every layout ends with each pill on
+    // its head's column or joined to it by a leader. A pill whose leader
+    // finds no route moves to the nearest free spot that has one; with no
+    // such spot, its name joins a neighbour's pill (one on the same tile
+    // first) and everything is laid out again. Each merge takes a tag off
+    // its own pill, so this loop ends too.
+    let offsets = offsets();
+    let mut room = Room {
+        view_w,
+        head,
+        offsets: &offsets,
+        moves_left: MOVES,
+    };
+    loop {
+        let mut pills = place_all(tags, &heads, &order, &mut into, &mut room, &mut text_w);
+        // Book ch. 8 (vectors): `None` for a pill that needs a leader and
+        // has no route for one.
+        let mut leaders: Vec<Option<Vec<Rect>>>;
+        let mut rounds = 0;
+        let stranded: Vec<usize> = loop {
+            leaders = pills
+                .iter()
+                .map(|p| leader_for(p, &tags[p.owner], &heads, &pills, head))
+                .collect();
+            // Book ch. 13 (iterators): the indexes of the pills left
+            // without a leader.
+            let stranded: Vec<usize> = (0..pills.len()).filter(|&k| leaders[k].is_none()).collect();
+            // A move is checked against every other pill but can block
+            // another pill's leader; the bound keeps that from going on.
+            if stranded.is_empty() || rounds == tags.len() {
+                break stranded;
+            }
+            rounds += 1;
+            let mut stuck = Vec::new();
+            for k in stranded {
+                match room.relocate(tags, &heads, &pills, Some(k), &pills[k]) {
+                    Some(moved) => pills[k] = moved,
+                    None => stuck.push(k),
+                }
+            }
+            if !stuck.is_empty() {
+                break stuck;
+            }
+        };
+        // Merge every stuck name into a pill that keeps its own, so no two
+        // names ever merge into each other.
+        let mut merged_any = false;
+        for &k in &stranded {
+            if let Some(host) = host_for(tags, &pills, k, &stranded) {
+                into[pills[k].owner] = Some(root(&into, host));
+                merged_any = true;
+            }
+        }
+        // No host means every pill is stranded (PR #103 QA): the names
+        // still merge, so none is left away from its head without a leader.
+        if merged_any || (!stranded.is_empty() && merge_unroutable(tags, &pills, &mut into)) {
+            continue;
+        }
+        // Book ch. 13 (iterators): `zip` walks the pills and their leaders
+        // side by side.
+        for (pill, leader) in pills.iter_mut().zip(leaders) {
+            pill.leader = leader.unwrap_or_default();
+        }
+        return pills;
+    }
+}
+
+/// One full placement of every tag that has its own pill, front first,
+/// merging a name into a neighbour's pill when it would be lifted too high.
+fn place_all(
+    tags: &[NameTag<'_>],
+    heads: &[Rect],
+    order: &[usize],
+    into: &mut [Option<usize>],
+    room: &mut Room<'_>,
+    text_w: &mut impl FnMut(usize, usize) -> i32,
+) -> Vec<Pill> {
     let mut pills: Vec<Pill> = Vec::new();
     // Book ch. 3 (loops): `loop` until a pass places every name without a
     // merge. Each merge takes one more tag off its own pill, so there are at
@@ -131,17 +229,17 @@ pub fn layout(
     loop {
         pills.clear();
         let mut changed = false;
-        for &i in &order {
+        for &i in order {
             if into[i].is_some() {
                 continue;
             }
             let merged = (0..tags.len())
-                .filter(|&k| k != i && root(&into, k) == i)
+                .filter(|&k| k != i && root(into, k) == i)
                 .count();
-            match place(tags, &heads, &pills, i, merged, view_w, &mut text_w) {
+            match place(tags, heads, &pills, i, merged, room, text_w) {
                 Placed::Pill(pill) => pills.push(pill),
                 Placed::Into(host) => {
-                    into[i] = Some(root(&into, host));
+                    into[i] = Some(root(into, host));
                     changed = true;
                     // The texts changed: lay everything out again.
                     break;
@@ -152,25 +250,200 @@ pub fn layout(
             break;
         }
     }
-    // Leaders, once every pill is in place.
-    let leaders: Vec<Vec<Rect>> = pills
-        .iter()
-        .map(|p| {
-            let t = &tags[p.owner];
-            let own_column = p.rect.x < t.x + HEAD_W / 2 && t.x - HEAD_W / 2 < p.rect.x + p.rect.w;
-            if p.lift > LEADER || (p.side != 0 && !own_column) {
-                route_leader(p, t, &heads, &pills).unwrap_or_default()
-            } else {
-                Vec::new()
-            }
-        })
-        .collect();
-    // Book ch. 13 (iterators): `zip` walks the pills and their leaders
-    // side by side.
-    for (pill, leader) in pills.iter_mut().zip(leaders) {
-        pill.leader = leader;
-    }
     pills
+}
+
+/// Whether `pill` overlaps its owner's head column (head `w` wide).
+fn on_own_column(pill: &Rect, t: &NameTag<'_>, w: i32) -> bool {
+    pill.x < t.x + w / 2 && t.x - w / 2 < pill.x + pill.w
+}
+
+/// The leader `p` gets among `pills`: empty when it needs none (on its
+/// head's column and barely lifted), the route when it needs one, `None`
+/// when it needs one and no route exists.
+fn leader_for(
+    p: &Pill,
+    t: &NameTag<'_>,
+    heads: &[Rect],
+    pills: &[Pill],
+    head: (i32, i32),
+) -> Option<Vec<Rect>> {
+    if p.lift > LEADER || (p.side != 0 && !on_own_column(&p.rect, t, head.0)) {
+        route_leader(p, t, heads, pills)
+    } else {
+        Some(Vec::new())
+    }
+}
+
+/// Every offset `relocate` tries, up to `MAX_LIFT` above a pill's natural
+/// spot and 80 pixels to either side, nearest first.
+fn offsets() -> Vec<(i32, i32)> {
+    // Book ch. 13 (iterators): `flat_map` pairs every lift with every
+    // shift; `sort_by_key` puts the nearest first.
+    let mut all: Vec<(i32, i32)> = (0..=MAX_LIFT)
+        .step_by(4)
+        .flat_map(|dy| (-80..=80).step_by(8).map(move |dx| (dx, dy)))
+        .collect();
+    all.sort_by_key(|&(dx, dy)| dx.abs() + dy);
+    all
+}
+
+/// How many free spots `relocate` routes a leader for before it gives up:
+/// routing is the slow part, and in a dense crowd most free spots have no
+/// route anyway.
+const ROUTE_TRIES: usize = 12;
+
+/// What the placement knows about the screen: its width, the size of a
+/// head on it, the spots `relocate` tries (`offsets`), and how many more
+/// times it may try them in this layout.
+// Book ch. 5 (structs): values that always travel together, passed down
+// as one, with the method that uses them.
+struct Room<'a> {
+    view_w: i32,
+    head: (i32, i32),
+    offsets: &'a [(i32, i32)],
+    moves_left: usize,
+}
+
+/// How many times one layout may look for a free spot for a pill. Looking
+/// is the slow part; in a crowd most looks find nothing, and past this
+/// budget the names merge as before, so a crowd costs no more each frame.
+const MOVES: usize = 8;
+
+impl Room<'_> {
+    /// The nearest spot (from `offsets`) for pill `p` that covers no head
+    /// and none of `pills` (but `pills[skip]`, which is `p` itself when it
+    /// is in the list), stays on the screen, and needs no leader or has a
+    /// route for one; only the first `ROUTE_TRIES` free spots are tried.
+    /// `None` too once the budget of `MOVES` is spent.
+    // Book ch. 5 (methods): `&mut self`, because each look spends one of
+    // `moves_left`.
+    fn relocate(
+        &mut self,
+        tags: &[NameTag<'_>],
+        heads: &[Rect],
+        pills: &[Pill],
+        skip: Option<usize>,
+        p: &Pill,
+    ) -> Option<Pill> {
+        if self.moves_left == 0 {
+            return None;
+        }
+        self.moves_left -= 1;
+        let (view_w, head) = (self.view_w, self.head);
+        let t = &tags[p.owner];
+        let (w, h) = (p.rect.w, p.rect.h);
+        let x0 = t.x - w / 2;
+        let y0 = t.head_top - NATURAL - h;
+        // Book ch. 13 (iterators are lazy): `filter_map` builds the free spots
+        // one at a time, `take` stops after a few, and `find_map` stops at the
+        // first with a route, so the spots after it are never built.
+        let free = self.offsets.iter().filter_map(|&(dx, dy)| {
+            let rect = Rect {
+                x: x0 + dx,
+                y: y0 - dy,
+                w,
+                h,
+            };
+            let inside = rect.x >= EDGE && rect.x + w <= view_w - EDGE;
+            let clear = !heads.iter().any(|b| b.intersects(&rect))
+                && !pills
+                    .iter()
+                    .enumerate()
+                    .any(|(j, q)| Some(j) != skip && q.rect.intersects(&rect));
+            if !inside || !clear {
+                return None;
+            }
+            let side = if on_own_column(&rect, t, head.0) {
+                0
+            } else {
+                dx.signum() as i8
+            };
+            Some(Pill {
+                rect,
+                lift: dy,
+                side,
+                leader: Vec::new(),
+                ..p.clone()
+            })
+        });
+        free.take(ROUTE_TRIES)
+            .find_map(|moved| leader_for(&moved, t, heads, pills, head).map(|_| moved))
+    }
+}
+
+/// The tag whose pill takes the name of a stranded `pills[k]`: a player on
+/// the same tile first, else the nearest pill, but none of the `stuck`
+/// ones. `None` when there is no such pill.
+fn host_for(tags: &[NameTag<'_>], pills: &[Pill], k: usize, stuck: &[usize]) -> Option<usize> {
+    let t = &tags[pills[k].owner];
+    pills
+        .iter()
+        .enumerate()
+        .filter(|&(j, _)| !stuck.contains(&j))
+        .min_by_key(|&(_, q)| {
+            let dx = q.rect.x + q.rect.w / 2 - t.x;
+            let dy = q.rect.y - t.head_top;
+            (tags[q.owner].tile != t.tile, dx * dx + dy * dy)
+        })
+        .map(|(_, q)| q.owner)
+}
+
+/// Merges names when every one of `pills` is stranded, so `host_for` has
+/// nowhere to send them. The least lifted pill is the nearest to needing no
+/// leader, so names go there:
+/// 1. each pill joins the least lifted pill on its own tile;
+/// 2. with one pill per tile, the most lifted joins the least lifted pill;
+/// 3. with one pill left, it goes to the player whose head is highest on
+///    the screen: no head is above it, so its pill sits at its natural spot
+///    and needs no leader.
+///
+/// Every step but the last takes a pill away, and the last happens once,
+/// so `layout_with` ends. `false` when there is nothing left to do.
+fn merge_unroutable(tags: &[NameTag<'_>], pills: &[Pill], into: &mut [Option<usize>]) -> bool {
+    let mut merged = false;
+    for (k, p) in pills.iter().enumerate() {
+        let tile = tags[p.owner].tile;
+        if let Some(host) = least_lifted(pills, |q| tags[q.owner].tile == tile)
+            && host != k
+        {
+            into[p.owner] = Some(pills[host].owner);
+            merged = true;
+        }
+    }
+    if merged {
+        return true;
+    }
+    if pills.len() > 1 {
+        let worst = (0..pills.len()).max_by_key(|&k| (pills[k].lift, k));
+        if let Some(k) = worst
+            && let Some(host) = least_lifted(pills, |q| q.owner != pills[k].owner)
+        {
+            into[pills[k].owner] = Some(pills[host].owner);
+            return true;
+        }
+    }
+    let top = (0..tags.len()).min_by_key(|&i| (tags[i].head_top, i));
+    match (top, pills.first()) {
+        (Some(top), Some(p)) if p.owner != top => {
+            for (i, slot) in into.iter_mut().enumerate() {
+                *slot = (i != top).then_some(top);
+            }
+            true
+        }
+        _ => false,
+    }
+}
+
+/// The index of the least lifted of the `pills` that `keep` accepts, ties
+/// to the first, so two pills never pick each other.
+fn least_lifted(pills: &[Pill], keep: impl Fn(&Pill) -> bool) -> Option<usize> {
+    pills
+        .iter()
+        .enumerate()
+        .filter(|&(_, q)| keep(q))
+        .min_by_key(|&(j, q)| (q.lift, j))
+        .map(|(j, _)| j)
 }
 
 /// Follows the merges from tag `i` to the tag whose pill shows its name.
@@ -201,12 +474,15 @@ fn place(
     placed: &[Pill],
     i: usize,
     merged: usize,
-    view_w: i32,
+    room: &mut Room<'_>,
     text_w: &mut impl FnMut(usize, usize) -> i32,
 ) -> Placed {
+    let view_w = room.view_w;
     let t = &tags[i];
     let w = text_w(i, merged) + 2 * PILL_PAD;
-    let pill = |x: i32, y: i32| Rect { x, y, w, h: PILL_H };
+    // A master's pill keeps its "!" inside its rectangle, above the pill.
+    let h = PILL_H + t.crown;
+    let pill = |x: i32, y: i32| Rect { x, y, w, h };
     let inside = |x: i32| x >= EDGE && x + w <= view_w - EDGE;
     // Book ch. 13 (closures): `clear` captures the heads and the placed
     // pills, and is asked about each candidate spot.
@@ -214,7 +490,7 @@ fn place(
         !placed.iter().any(|q| q.rect.intersects(r)) && !heads.iter().any(|h| h.intersects(r))
     };
     let mut x = (t.x - w / 2).clamp(EDGE, (view_w - EDGE - w).max(EDGE));
-    let y0 = t.head_top - NATURAL - PILL_H;
+    let y0 = t.head_top - NATURAL - h;
     let mut side = 0;
     let natural = pill(x, y0);
     if !clear(&natural) {
@@ -275,13 +551,30 @@ fn place(
                 }
             }
             match top {
-                Some(top) => y = top - GAP - PILL_H,
+                Some(top) => y = top - GAP - h,
                 None => break,
             }
         }
     }
     if y0 - y > MAX_LIFT {
-        // Too high: join the pill it hit last, or the nearest one.
+        // Too high: the nearest free spot with a leader, if there is one.
+        let lifted = Pill {
+            owner: i,
+            merged,
+            rect: pill(x, y),
+            lift: y0 - y,
+            side,
+            leader: Vec::new(),
+        };
+        if let Some(moved) = room.relocate(tags, heads, placed, None, &lifted) {
+            return Placed::Pill(moved);
+        }
+        // Else join a pill on the same tile, the pill it hit last, or the
+        // nearest one, in that order: never someone else's tile first.
+        let same_tile = placed
+            .iter()
+            .find(|q| tags[q.owner].tile == t.tile)
+            .map(|q| q.owner);
         let nearest = || {
             placed
                 .iter()
@@ -292,7 +585,7 @@ fn place(
                 })
                 .map(|q| q.owner)
         };
-        if let Some(host) = last_pill.or_else(nearest) {
+        if let Some(host) = same_tile.or(last_pill).or_else(nearest) {
             return Placed::Into(host);
         }
     }
@@ -327,12 +620,12 @@ fn route_leader(pill: &Pill, t: &NameTag<'_>, heads: &[Rect], pills: &[Pill]) ->
     for xc in x - 80..=x + 80 {
         let mut path = Vec::with_capacity(4);
         if xc >= r.x + 3 && xc <= r.x + r.w - 4 {
-            if yb < r.y + PILL_H {
+            if yb < r.y + r.h {
                 continue;
             }
-            path.push(seg(xc, r.y + PILL_H, xc, yb));
+            path.push(seg(xc, r.y + r.h, xc, yb));
         } else {
-            let ym = r.y + PILL_H / 2;
+            let ym = r.y + r.h - PILL_H / 2;
             let ex = if xc > r.x + r.w - 1 {
                 r.x + r.w
             } else {
@@ -383,6 +676,7 @@ mod tests {
             ground,
             tile: (x.round() as i32, y.round() as i32),
             you,
+            crown: 0,
         }
     }
 
@@ -398,7 +692,7 @@ mod tests {
     /// or another pill, every pill is inside the screen, and every name is
     /// shown, alone or merged.
     fn check(tags: &[NameTag<'_>], pills: &[Pill], view_w: i32) {
-        let heads: Vec<Rect> = tags.iter().map(head_box).collect();
+        let heads: Vec<Rect> = tags.iter().map(|t| head_box(t, (HEAD_W, HEAD_H))).collect();
         for (k, a) in pills.iter().enumerate() {
             for b in &pills[k + 1..] {
                 assert!(
@@ -444,6 +738,16 @@ mod tests {
                 assert!(
                     !a.leader.is_empty(),
                     "{} lifted without a leader",
+                    tags[a.owner].text
+                );
+            }
+            // Moved aside off its head's column, a pill without a leader
+            // would read as its neighbour's name. (A pill only pushed
+            // inside the screen's edge stays by its head without one.)
+            if a.side != 0 && !on_own_column(&a.rect, &tags[a.owner], HEAD_W) {
+                assert!(
+                    !a.leader.is_empty(),
+                    "{} moved aside without a leader",
                     tags[a.owner].text
                 );
             }

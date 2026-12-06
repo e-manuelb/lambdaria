@@ -3,7 +3,8 @@
 //! `#[cfg(debug_assertions)]`, so the release build has none of it.
 //!
 //! - `?sheet`: every walk frame and pose in each facing, and a few looks,
-//!   at 1:1 and at 2×, instead of the game.
+//!   at 1:1 and at 2×, instead of the game. With `?view=topdown`, the
+//!   top-down characters instead (`draw_topdown_sheet`).
 //! - `?demo`: guests placed around you on the plaza, client-side only:
 //!   pairs on one tile and on neighbouring tiles (the names), seated ones on
 //!   the benches, two walking up and down, one waving and one dancing. The
@@ -68,7 +69,9 @@ use lambdaria_shared::Lang;
 use crate::api::{HiddenKind, HiddenRow};
 use crate::render::cache::{FramePaint, SpriteCache};
 use crate::render::color::Rgba;
+use crate::render::paint::Paint;
 use crate::render::sprite::{self, Arm, Facing, Pose, SpriteKey};
+use crate::render::topdown::cache::Sprites as TopSprites;
 use crate::typing::SEND_EVERY_MS;
 use crate::world::World;
 
@@ -660,6 +663,125 @@ pub fn draw_sheet(
             );
         }
     }
+}
+
+/// One cell of the top-down sheet, in sprite pixels (the reference's
+/// `sheets()` uses 34 × 52).
+const TOP_CELL: (i32, i32) = (34, 52);
+
+/// `?sheet&view=topdown`: the top-down characters (M1.6 Task 6) at a
+/// whole-number zoom, on grass, laid out in rows:
+/// 1. to 5. every facing (front, front-right, right, back-right, back,
+///    back-left, left, front-left) standing, then walk frames 0 to 3;
+/// 6. the poses: seated front and back (on a seat), the wave's four
+///    frames from the front and two from the back, the seated wave front
+///    and back, the dance's four frames from the front and the first two
+///    from the back;
+/// 7. the looks from the front: short, long, bun and bald hair, cap,
+///    glasses, beard, two dresses, everything at once;
+/// 8. the same looks from the front-right three-quarter;
+/// 9. the eight skin tones, then the last two back dance frames.
+///
+/// Row 8 also holds, past the looks, shut eyes from the front and the side.
+pub fn draw_topdown_sheet(
+    canvas: &HtmlCanvasElement,
+    ctx: &CanvasRenderingContext2d,
+    sprites: &mut TopSprites,
+) {
+    use crate::render::topdown::sprite::{self as top, Act, Heading, Pose as TopPose};
+    let (w, h) = (canvas.width() as i32, canvas.height() as i32);
+    let cols = 16;
+    // The largest whole zoom at which 16 cells fit across.
+    let zoom = (w / (cols * TOP_CELL.0 + 8)).max(1);
+    let z = f64::from(zoom);
+    let _ = ctx.set_transform(1.0, 0.0, 0.0, 1.0, 0.0, 0.0);
+    ctx.set_image_smoothing_enabled(false);
+    ctx.set_fill_style_str(Rgba::hex(0x7aa84c).css_hex().as_str());
+    ctx.fill_rect(0.0, 0.0, w.into(), h.into());
+    // From here one unit is one sprite pixel.
+    let _ = ctx.set_transform(z, 0.0, 0.0, z, 0.0, 0.0);
+    let base = look(0, 2, 1, 0, NONE);
+    let act = |heading, pose| Act {
+        heading,
+        pose,
+        blink: false,
+    };
+    // Book ch. 8 (vectors): every cell to draw, as (column, row, look,
+    // act).
+    let mut cells: Vec<(i32, i32, Look, Act)> = Vec::new();
+    for (col, &heading) in (0..).zip(Heading::ALL.iter()) {
+        cells.push((col, 0, base, act(heading, TopPose::Stand)));
+        for f in 0..top::WALK_FRAMES {
+            cells.push((col, 1 + i32::from(f), base, act(heading, TopPose::Walk(f))));
+        }
+    }
+    let (front, back) = (Heading::Front, Heading::Back);
+    let mut poses = vec![act(front, TopPose::Sit), act(back, TopPose::Sit)];
+    poses.extend((0..4).map(|f| act(front, TopPose::Wave(f))));
+    poses.extend((0..2).map(|f| act(back, TopPose::Wave(f))));
+    poses.push(act(front, TopPose::SitWave(1)));
+    poses.push(act(back, TopPose::SitWave(1)));
+    // Four dance frames from the front, then from the back: 18 poses in
+    // all, so the last two go on the skin tones' row, after the tones.
+    poses.extend((0..4).map(|f| act(front, TopPose::Dance(f))));
+    poses.extend((0..4).map(|f| act(back, TopPose::Dance(f))));
+    for (i, a) in (0..).zip(poses) {
+        let (col, row) = if i < cols { (i, 5) } else { (i - cols + 8, 8) };
+        cells.push((col, row, base, a));
+    }
+    let looks = [
+        look(0, 1, 2, 0, NONE),
+        look(1, 0, 4, 2, NONE),
+        look(2, 3, 1, 4, NONE),
+        look(3, 0, 6, 6, NONE),
+        look(0, 2, 3, 1, (true, false, false)),
+        look(0, 4, 0, 2, (false, true, false)),
+        look(0, 0, 7, 3, (false, false, true)),
+        // Long hair or a bun, no beard, an odd shirt: a dress.
+        look(1, 0, 5, 1, NONE),
+        look(2, 5, 3, 7, (false, true, false)),
+        look(3, 5, 5, 5, (true, true, true)),
+    ];
+    for (col, l) in (0..).zip(looks) {
+        cells.push((col, 6, l, act(front, TopPose::Stand)));
+        cells.push((col, 7, l, act(Heading::FrontRight, TopPose::Walk(1))));
+    }
+    for skin in 0..8u8 {
+        cells.push((
+            i32::from(skin),
+            8,
+            look(0, 1, skin, 0, NONE),
+            act(front, TopPose::Stand),
+        ));
+    }
+    let shut = |heading| Act {
+        heading,
+        pose: TopPose::Stand,
+        blink: true,
+    };
+    cells.push((10, 7, base, shut(front)));
+    cells.push((11, 7, base, shut(Heading::Left)));
+    let pal = crate::render::palette::CHARACTERS;
+    for (col, row, l, a) in cells {
+        let (x, y) = (4 + col * TOP_CELL.0, 4 + row * TOP_CELL.1);
+        let seated = matches!(a.pose, TopPose::Sit | TopPose::SitWave(_));
+        let feet = (x + 17, y + 46);
+        let mut out = FramePaint::new(ctx);
+        if seated {
+            // A plain seat under the seated ones, as the reference sheet.
+            out.fill_rect(x + 3, y + 34, 28, 12, Rgba::hex(0x744a26));
+            out.fill_rect(x + 4, y + 35, 26, 4, Rgba::hex(0xb98654));
+        } else {
+            top::draw_shadow(&mut out, feet);
+        }
+        let heading = seated.then(|| a.heading.front_or_back());
+        let at = top::top_left(feet, heading);
+        let key = top::SpriteKey::new(&l, a, &pal);
+        if let Some(picture) = sprites.get(key) {
+            let _ = ctx.draw_image_with_html_canvas_element(picture, at.0.into(), at.1.into());
+        }
+    }
+    let _ = ctx.set_transform(1.0, 0.0, 0.0, 1.0, 0.0, 0.0);
 }
 
 /// The `?social` view (M2 Task 17), read from the URL query.
