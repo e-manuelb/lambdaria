@@ -59,7 +59,7 @@ async fn migrations_apply_on_empty_db(pool: PgPool) {
             "{table} missing: {tables:?}"
         );
     }
-    assert_eq!(applied(&pool).await, vec![1, 3, 4, 5, 6, 7, 8]);
+    assert_eq!(applied(&pool).await, vec![1, 3, 4, 5, 6, 7, 8, 9]);
 }
 
 #[sqlx::test(migrations = false)]
@@ -67,7 +67,7 @@ async fn migrations_are_idempotent(pool: PgPool) {
     db::migrate(&pool).await.unwrap();
     // A restart runs the migrator again: nothing new to apply, no error.
     db::migrate(&pool).await.unwrap();
-    assert_eq!(applied(&pool).await, vec![1, 3, 4, 5, 6, 7, 8]);
+    assert_eq!(applied(&pool).await, vec![1, 3, 4, 5, 6, 7, 8, 9]);
 }
 
 #[sqlx::test(migrations = false)]
@@ -83,7 +83,7 @@ async fn old_binary_ignores_newer_migration(pool: PgPool) {
     let mut newer = Migrator::new(std::path::Path::new(future)).await.unwrap();
     newer.set_ignore_missing(true);
     newer.run(&pool).await.unwrap();
-    assert_eq!(applied(&pool).await, vec![1, 3, 4, 5, 6, 7, 8, 9999]);
+    assert_eq!(applied(&pool).await, vec![1, 3, 4, 5, 6, 7, 8, 9, 9999]);
 
     // A strict migrator built from the first N files refuses that database...
     let strict: Migrator = sqlx::migrate!("./migrations");
@@ -166,7 +166,7 @@ async fn backfill_gives_each_old_account_one_github_identity(pool: PgPool) {
 
     // The new server starts and applies 0003, 0004 and 0005.
     db::migrate(&pool).await.unwrap();
-    assert_eq!(applied(&pool).await, vec![1, 3, 4, 5, 6, 7, 8]);
+    assert_eq!(applied(&pool).await, vec![1, 3, 4, 5, 6, 7, 8, 9]);
 
     assert_eq!(
         identities(&pool).await,
@@ -238,4 +238,47 @@ async fn identity_is_unique_per_provider_user(pool: PgPool) {
     let unknown = insert(other, "gitlab").execute(&pool).await.unwrap_err();
     let code = unknown.as_database_error().and_then(|e| e.code());
     assert_eq!(code.as_deref(), Some("23514"), "{unknown}"); // check_violation
+}
+
+// ---------------------------------------------------------------------------
+// M3 Task 4 (ADR 026): migration 0009 lets the deprecated GitHub columns be
+// NULL, so the server can stop writing them, and keeps `github_id` unique,
+// so an older server's `ON CONFLICT (github_id)` still works.
+// Book ch. 11 (tests that pin a migration's behavior): if a later migration
+// changed either promise, this test fails before a deploy does.
+// ---------------------------------------------------------------------------
+
+#[sqlx::test]
+async fn github_columns_are_nullable_and_github_id_stays_unique(pool: PgPool) {
+    let nullable: Vec<(String, String)> = sqlx::query_as(
+        "SELECT column_name::text, is_nullable::text FROM information_schema.columns
+         WHERE table_name = 'accounts' AND column_name IN ('github_id', 'github_login')
+         ORDER BY column_name",
+    )
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        nullable,
+        vec![
+            ("github_id".into(), "YES".into()),
+            ("github_login".into(), "YES".into())
+        ]
+    );
+
+    // Two accounts without the columns: NULLs never collide.
+    for _ in 0..2 {
+        sqlx::query("INSERT INTO accounts (lang) VALUES ('en')")
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    // The same `github_id` twice is still refused.
+    insert_old_account(&pool, 101, "alice").await;
+    let duplicate = sqlx::query("INSERT INTO accounts (github_id, github_login) VALUES (101, 'x')")
+        .execute(&pool)
+        .await
+        .unwrap_err();
+    let code = duplicate.as_database_error().and_then(|e| e.code());
+    assert_eq!(code.as_deref(), Some("23505"), "{duplicate}"); // unique_violation
 }

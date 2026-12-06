@@ -44,17 +44,23 @@ pub async fn account(pool: &PgPool, name: &str, lang: Lang, done_secs_ago: u64) 
         glasses: false,
         beard: false,
     };
-    // A GitHub id per name, so each call is its own account.
-    let github_id: i64 = name.bytes().map(i64::from).sum::<i64>() * 1_000 + name.len() as i64;
+    // A GitHub id per name, so each call is its own account. The account
+    // and its identity are made as the login makes them.
+    let user_id: i64 = name.bytes().map(i64::from).sum::<i64>() * 1_000 + name.len() as i64;
     let (id,): (i64,) = sqlx::query_as(
-        "INSERT INTO accounts (github_id, github_login, display_name, lang, track, look,
-                               age_confirmed_at, terms_version, terms_accepted_at,
-                               profile_done_at)
-         VALUES ($1, $2, $2, $3, 'rust', $4::jsonb, now(), 'test', now(),
-                 now() - make_interval(secs => $5))
-         RETURNING id",
+        "WITH account AS (
+             INSERT INTO accounts (display_name, lang, track, look,
+                                   age_confirmed_at, terms_version, terms_accepted_at,
+                                   profile_done_at)
+             VALUES ($2, $3, 'rust', $4::jsonb, now(), 'test', now(),
+                     now() - make_interval(secs => $5))
+             RETURNING id
+         )
+         INSERT INTO auth_identities (account_id, provider, provider_user_id, login)
+         SELECT id, 'github', $1::bigint::text, $2 FROM account
+         RETURNING account_id",
     )
-    .bind(github_id)
+    .bind(user_id)
     .bind(name)
     .bind(lang.tag())
     .bind(serde_json::to_string(&look).unwrap())

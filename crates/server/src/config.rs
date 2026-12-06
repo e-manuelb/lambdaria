@@ -70,12 +70,13 @@ pub enum Allowlist {
 }
 
 impl Allowlist {
-    /// Whether the account with this GitHub id may sign in.
-    pub fn allows(&self, github_id: i64) -> bool {
+    /// Whether the user with this GitHub numeric id (the identity's
+    /// `provider_user_id`) may sign in.
+    pub fn allows(&self, provider_user_id: i64) -> bool {
         match self {
             Allowlist::Nobody => false,
             Allowlist::Everyone => true,
-            Allowlist::Ids(ids) => ids.contains(&github_id),
+            Allowlist::Ids(ids) => ids.contains(&provider_user_id),
         }
     }
 

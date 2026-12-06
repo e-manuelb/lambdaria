@@ -90,10 +90,11 @@ struct World {
     about_ana: i64,
 }
 
+/// Gives the account's identity (made with the account) known values.
 async fn identity(pool: &PgPool, account: i64, provider_user_id: &str, login: &str) {
     sqlx::query(
-        "INSERT INTO auth_identities (account_id, provider, provider_user_id, login)
-         VALUES ($1, 'github', $2, $3)",
+        "UPDATE auth_identities SET provider_user_id = $2, login = $3
+         WHERE account_id = $1",
     )
     .bind(account)
     .bind(provider_user_id)
