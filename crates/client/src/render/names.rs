@@ -73,6 +73,9 @@ pub struct NameTag<'a> {
     pub tile: (i32, i32),
     /// Your own name, drawn in its own colour.
     pub you: bool,
+    /// Room kept free above the pill, in the pill's rectangle: a master's
+    /// yellow "!" (spec 11). 0 for players.
+    pub crown: i32,
 }
 
 /// One pill as laid out.
@@ -92,12 +95,12 @@ pub struct Pill {
     pub leader: Vec<Rect>,
 }
 
-fn head_box(t: &NameTag<'_>) -> Rect {
+fn head_box(t: &NameTag<'_>, (w, h): (i32, i32)) -> Rect {
     Rect {
-        x: t.x - HEAD_W / 2,
+        x: t.x - w / 2,
         y: t.head_top,
-        w: HEAD_W,
-        h: HEAD_H,
+        w,
+        h,
     }
 }
 
@@ -106,12 +109,25 @@ fn head_box(t: &NameTag<'_>) -> Rect {
 /// it when `merged > 0`. Names merged into another pill get none.
 // Book ch. 13 (closures): `text_w` is any closure the caller likes; the
 // game measures with the canvas, the tests count characters.
+// The game calls `layout_with`; the tests keep this short form.
+#[cfg(test)]
 pub fn layout(
     tags: &[NameTag<'_>],
     view_w: i32,
+    text_w: impl FnMut(usize, usize) -> i32,
+) -> Vec<Pill> {
+    layout_with(tags, view_w, (HEAD_W, HEAD_H), text_w)
+}
+
+/// `layout` with heads of `head` = (width, height) screen pixels: the
+/// top-down characters' heads grow with the zoom.
+pub fn layout_with(
+    tags: &[NameTag<'_>],
+    view_w: i32,
+    head: (i32, i32),
     mut text_w: impl FnMut(usize, usize) -> i32,
 ) -> Vec<Pill> {
-    let heads: Vec<Rect> = tags.iter().map(head_box).collect();
+    let heads: Vec<Rect> = tags.iter().map(|t| head_box(t, head)).collect();
     // Front first: the lowest ground point on screen, then left to right.
     let mut order: Vec<usize> = (0..tags.len()).collect();
     order.sort_by(|&a, &b| {
@@ -157,7 +173,7 @@ pub fn layout(
         .iter()
         .map(|p| {
             let t = &tags[p.owner];
-            let own_column = p.rect.x < t.x + HEAD_W / 2 && t.x - HEAD_W / 2 < p.rect.x + p.rect.w;
+            let own_column = p.rect.x < t.x + head.0 / 2 && t.x - head.0 / 2 < p.rect.x + p.rect.w;
             if p.lift > LEADER || (p.side != 0 && !own_column) {
                 route_leader(p, t, &heads, &pills).unwrap_or_default()
             } else {
@@ -206,7 +222,9 @@ fn place(
 ) -> Placed {
     let t = &tags[i];
     let w = text_w(i, merged) + 2 * PILL_PAD;
-    let pill = |x: i32, y: i32| Rect { x, y, w, h: PILL_H };
+    // A master's pill keeps its "!" inside its rectangle, above the pill.
+    let h = PILL_H + t.crown;
+    let pill = |x: i32, y: i32| Rect { x, y, w, h };
     let inside = |x: i32| x >= EDGE && x + w <= view_w - EDGE;
     // Book ch. 13 (closures): `clear` captures the heads and the placed
     // pills, and is asked about each candidate spot.
@@ -214,7 +232,7 @@ fn place(
         !placed.iter().any(|q| q.rect.intersects(r)) && !heads.iter().any(|h| h.intersects(r))
     };
     let mut x = (t.x - w / 2).clamp(EDGE, (view_w - EDGE - w).max(EDGE));
-    let y0 = t.head_top - NATURAL - PILL_H;
+    let y0 = t.head_top - NATURAL - h;
     let mut side = 0;
     let natural = pill(x, y0);
     if !clear(&natural) {
@@ -275,7 +293,7 @@ fn place(
                 }
             }
             match top {
-                Some(top) => y = top - GAP - PILL_H,
+                Some(top) => y = top - GAP - h,
                 None => break,
             }
         }
@@ -327,12 +345,12 @@ fn route_leader(pill: &Pill, t: &NameTag<'_>, heads: &[Rect], pills: &[Pill]) ->
     for xc in x - 80..=x + 80 {
         let mut path = Vec::with_capacity(4);
         if xc >= r.x + 3 && xc <= r.x + r.w - 4 {
-            if yb < r.y + PILL_H {
+            if yb < r.y + r.h {
                 continue;
             }
-            path.push(seg(xc, r.y + PILL_H, xc, yb));
+            path.push(seg(xc, r.y + r.h, xc, yb));
         } else {
-            let ym = r.y + PILL_H / 2;
+            let ym = r.y + r.h - PILL_H / 2;
             let ex = if xc > r.x + r.w - 1 {
                 r.x + r.w
             } else {
@@ -383,6 +401,7 @@ mod tests {
             ground,
             tile: (x.round() as i32, y.round() as i32),
             you,
+            crown: 0,
         }
     }
 
@@ -398,7 +417,7 @@ mod tests {
     /// or another pill, every pill is inside the screen, and every name is
     /// shown, alone or merged.
     fn check(tags: &[NameTag<'_>], pills: &[Pill], view_w: i32) {
-        let heads: Vec<Rect> = tags.iter().map(head_box).collect();
+        let heads: Vec<Rect> = tags.iter().map(|t| head_box(t, (HEAD_W, HEAD_H))).collect();
         for (k, a) in pills.iter().enumerate() {
             for b in &pills[k + 1..] {
                 assert!(

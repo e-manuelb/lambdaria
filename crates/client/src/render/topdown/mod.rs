@@ -22,6 +22,8 @@
 //! - `night`: the static night of the pictures;
 //! - `scene`: a scene laid out once, floor and pictures;
 //! - `minimap`: the minimap seen from above;
+//! - `sprite`: the square-headed characters in eight facings, and
+//!   `anchor`: where their names and bubbles hang;
 //! - `cache`: the browser side, the pictures as canvases.
 //!
 //! Every submodule but `cache` is free of browser APIs.
@@ -32,6 +34,7 @@ use crate::chat_log::WIDE_PX;
 // submodules; each line loads `topdown/<name>.rs`. `pub` lets `scene.rs`
 // reach them as `render::topdown::<name>`, while `buildings`, `outdoor`
 // and `indoor` stay private: only `objects` uses them.
+pub mod anchor;
 pub mod art;
 mod buildings;
 pub mod cache;
@@ -43,6 +46,7 @@ pub mod objects;
 mod outdoor;
 pub mod palette;
 pub mod scene;
+pub mod sprite;
 
 /// The side of a tile in world pixels (spec 11: drawn natively at 32 px).
 pub const TILE: i32 = 32;

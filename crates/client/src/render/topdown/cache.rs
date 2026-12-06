@@ -7,9 +7,10 @@
 //! - **Each standing look** is one canvas, shared by every object with that
 //!   look (the plaza's 132 trees share two).
 //! - **By night**, the night's own picture, to darken the characters.
+//! - **Each character picture** (look × facing × frame, `sprite.rs`) is
+//!   one canvas, made the first time it is asked for (`Sprites`).
 //!
-//! A frame only blits these canvases; only the characters are drawn every
-//! frame.
+//! A frame only blits these canvases.
 
 use std::rc::Rc;
 
@@ -20,9 +21,11 @@ use super::art::Pixels;
 use super::floors;
 use super::minimap::TopMinimap;
 use super::scene::{self, Stage};
-use crate::render::cache::{Freshness, offscreen};
+use super::sprite::{self, SpriteKey};
+use crate::render::cache::{Capped, Freshness, SPRITE_CAP, offscreen};
 use crate::render::iso::Rect;
 use crate::render::order::DepthKey;
+use crate::render::palette::CHARACTERS;
 use lambdaria_shared::map::Map;
 
 /// A pixel buffer as a canvas of the same size.
@@ -109,6 +112,33 @@ pub struct TopDownState {
     pub scratch: Option<(HtmlCanvasElement, CanvasRenderingContext2d)>,
     /// The minimap's still picture, for one map and panel size.
     pub mini: Option<MiniArt>,
+    /// The character pictures drawn so far.
+    pub sprites: Sprites,
+}
+
+/// One canvas per character look × facing × frame × open or shut eyes,
+/// drawn the first time it is asked for, at most `SPRITE_CAP` at once.
+pub struct Sprites {
+    // Book ch. 8 (collections): a `HashMap` (inside `Capped`) from each
+    // `SpriteKey` to its canvas: a picture is drawn once, then found by
+    // one lookup every frame.
+    pictures: Capped<SpriteKey, HtmlCanvasElement>,
+}
+
+impl Default for Sprites {
+    fn default() -> Sprites {
+        Sprites {
+            pictures: Capped::new(SPRITE_CAP),
+        }
+    }
+}
+
+impl Sprites {
+    /// The canvas for `key`, drawing it on the first request.
+    pub fn get(&mut self, key: SpriteKey) -> Option<&HtmlCanvasElement> {
+        self.pictures
+            .get_or_make(key, || to_canvas(&sprite::draw(&key, &CHARACTERS)))
+    }
 }
 
 /// The top-down minimap's still picture.

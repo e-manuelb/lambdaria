@@ -763,6 +763,7 @@ mod tests {
                 ground: head_top + 58,
                 tile,
                 you: false,
+                crown: 0,
             })
             .collect();
         let laid = names::layout(&tags, 1000, |i, merged| {
@@ -1417,6 +1418,7 @@ mod phone_crowd {
                     ground: head_top + 58,
                     tile: (i as i32, i as i32),
                     you: i == 0,
+                    crown: 0,
                 }
             })
             .filter(|t| t.x > -14 && t.x < view.0 + 14 && t.head_top > -26)
