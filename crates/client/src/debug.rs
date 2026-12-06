@@ -680,7 +680,10 @@ const TOP_CELL: (i32, i32) = (34, 52);
 /// 7. the looks from the front: short, long, bun and bald hair, cap,
 ///    glasses, beard, two dresses, everything at once;
 /// 8. the same looks from the front-right three-quarter;
-/// 9. the eight skin tones, then the last two back dance frames.
+/// 9. the eight skin tones, then the last two back dance frames;
+/// 10. Hugo's look (bald, grey beard, darkest skin) in every facing,
+///     standing, then on the second walk frame;
+/// 11. the same for Kai's (bald with black side hair).
 ///
 /// Row 8 also holds, past the looks, shut eyes from the front and the side.
 pub fn draw_topdown_sheet(
@@ -753,6 +756,17 @@ pub fn draw_topdown_sheet(
             look(0, 1, skin, 0, NONE),
             act(front, TopPose::Stand),
         ));
+    }
+    // The bald demo guests: the beard and the side hair in every facing.
+    let bald = [
+        look(3, 5, 7, 2, (false, false, true)),
+        look(3, 0, 6, 1, NONE),
+    ];
+    for (row, l) in (9..).zip(bald) {
+        for (col, &heading) in (0..).zip(Heading::ALL.iter()) {
+            cells.push((col, row, l, act(heading, TopPose::Stand)));
+            cells.push((col + 8, row, l, act(heading, TopPose::Walk(1))));
+        }
     }
     let shut = |heading| Act {
         heading,
