@@ -1,0 +1,419 @@
++++
+title = "Resilience"
+npc = "Odete Disjuntor"
+hello = [
+  "Careful with that panel, it bites.",
+  "Turbine choked? I trip the breaker before the whole plant goes dark.",
+]
+after = "Tripping in time is not cowardice. It's what keeps the lights on for everyone else."
+
+[techniques.open-circuit-breaker]
+name = "Open the circuit breaker"
+desc = "Dependency failing above the threshold: the breaker opens, cuts the calls to it and goes to the fallback; later it probes in half-open."
+
+[techniques.retry-in-one-layer]
+name = "Retry in one layer only"
+desc = "Only one layer retries, a few times, only on transient failure and idempotent operations (a timeout doesn't say whether the charge happened): 3 layers with 3 attempts become 27 calls."
+
+[techniques.bounded-queue]
+name = "Bounded queue and 503"
+desc = "Excess arrivals at the entrance: the capped queue returns 503 to whatever exceeds capacity, instead of turning into waiting and memory."
++++
+
+# Slow takes down more than down
+
+- Slow is worse than down: stuck threads = arrivals/s × wait, and the pool belongs to every route.
+- Defenses in order: timeout, bulkhead, circuit breaker and fallback.
+- The timeout comes from the measured p99 and fits within my caller's deadline. The bulkhead is a semaphore: the 11th call is refused on the spot.
+
+## ideia.md
+
+```md
+# Slow takes down more than down
+- Down fails right away. **Slow** holds the thread and the connection until the wait ends.
+- The thread pool belongs to every route. Once it's exhausted, even the catalog, which doesn't use anti-fraud at all, stops: **cascading failure**.
+- **Stuck threads = arrivals/s × wait.**
+- Defenses, in this order: **timeout**, **bulkhead** (a cap on simultaneous calls per dependency), **circuit breaker**, **fallback** (plan B).
+- The timeout value comes from the measured latency, not from a round number.
+```
+
+```notes
+4 = "10 checkouts/s × 8 s = 80 of Tomcat's 200 threads. With a 1 s timeout, 10."
+6 = "Connect, read and the RestClient as a @Bean you saw with Mr. Bento (Harbor). Here the question is how much: read a bit above p99, connect short."
+```
+
+```panel
+kind = "bars"
+title = "Stuck threads, out of 200"
+caption = "10 checkouts/s and anti-fraud answering in 8 s."
+unit = "threads"
+items = [
+  { label = "no timeout", value = 80.0, color = "erro", text = "80" },
+  { label = "timeout 1 s", value = 10.0, color = "acento", text = "10" },
+  { label = "timeout 1 s + bulkhead 10", value = 10.0, color = "ok", text = "10, at the cap" },
+]
+```
+
+## Bulkhead.java
+
+```java
+import java.util.concurrent.*;
+
+public class Bulkhead {
+    static final Semaphore slots = new Semaphore(2);
+    static final CountDownLatch stuck =
+        new CountDownLatch(1);
+
+    static String antiFraud(int n) throws Exception {
+        if (!slots.tryAcquire())
+            return n + ": refused, fallback";
+        try {
+            stuck.await(); // slow anti-fraud
+            return n + ": ok";
+        } finally {
+            slots.release();
+        }
+    }
+
+    public static void main(String[] a) throws Exception {
+        var ex = Executors.newCachedThreadPool();
+        var f1 = ex.submit(() -> antiFraud(1));
+        var f2 = ex.submit(() -> antiFraud(2));
+        while (slots.availablePermits() > 0)
+            Thread.sleep(5); // 1 and 2 take the slots
+        System.out.println(antiFraud(3));
+        System.out.println(antiFraud(4));
+        System.out.println("catalog: served");
+        stuck.countDown();
+        System.out.println(f1.get());
+        System.out.println(f2.get());
+        ex.shutdown();
+    }
+}
+```
+
+```output
+3: refused, fallback
+4: refused, fallback
+catalog: served
+1: ok
+2: ok
+```
+
+```notes
+9 = "tryAcquire() doesn't wait: it's Resilience4j's maxWaitDuration: 0. The 3rd is already refused."
+15 = "The release goes in the finally, or an exception leaks the slot forever."
+```
+
+```panel
+kind = "list"
+title = "The same in Resilience4j (application.yml)"
+items = [
+  "`maxConcurrentCalls: 10`: at most 10 calls to anti-fraud at the same time.",
+  "`maxWaitDuration: 0`: the 11th is refused on the spot and goes to the fallback.",
+]
+```
+
+## incidente-timeout.log
+
+{{quiz:c1-incident-1}}
+
+# Tripping the circuit
+
+- The breaker has 3 states: closed counts, open rejects on the spot, half-open probes with a few calls.
+- It measures the failure rate over a window and only decides after a minimum number of calls. The defaults suit high traffic: I tune them to the dependency.
+- Fallback is a business decision: anti-fraud accepts and reviews later, a PSP debit fails fast.
+
+## ideia.md
+
+```md
+# The Plant's breaker
+- Like the one at home: it trips on a short circuit, before the wiring burns.
+- **Closed** lets calls through and counts. **Open** rejects on the spot and goes to the fallback. **Half-open** lets a few test calls through.
+- It doesn't count consecutive failures: it measures the **failure rate** over the last N calls (sliding window) and only decides with a minimum number of calls.
+- A **slow** call counts too: it catches the dependency that degrades without throwing errors.
+- **Fallback is a business rule**: anti-fraud accepts and reviews later. A PSP (Payment Service Provider) debit has no honest plan B.
+```
+
+```notes
+4 = "Default: window 100 and minimum 100. On a dependency with 12 calls per minute, that's over 8 min until it decides."
+```
+
+```panel
+kind = "flow"
+title = "The states"
+steps = [
+  "CLOSED",
+  "OPEN",
+  "HALF-OPEN",
+  "CLOSED or OPEN",
+]
+```
+
+```panel
+kind = "table"
+title = "Resilience4j: default × example"
+caption = "The defaults assume high traffic."
+header = ["Parameter", "Default", "Here"]
+rows = [
+  ["`slidingWindowSize`", "100", "10"],
+  ["`minimumNumberOfCalls`", "100", "10"],
+  ["`failureRateThreshold`", "50%", "50%"],
+  ["`slowCallDurationThreshold`", "60 s", "800 ms"],
+  ["`waitDurationInOpenState`", "60 s", "5 s"],
+  ["`permittedNumberOfCallsInHalfOpenState`", "10", "3"],
+]
+```
+
+## CircuitBreaker.java
+
+```java
+import java.util.*;
+
+public class CircuitBreaker {
+    enum State { CLOSED, OPEN, HALF_OPEN }
+    static State state = State.CLOSED;
+    static final Deque<Boolean> window =
+        new ArrayDeque<>();
+    static final int WINDOW = 4, TESTS = 2;
+    static final double RATE = 0.5;
+    static final long WAIT = 5_000; // ms open
+    static long openedAt = 0;
+
+    static String call(long t, boolean turbineOk) {
+        if (state == State.OPEN) {
+            if (t - openedAt < WAIT)
+                return "fallback, not called";
+            state = State.HALF_OPEN; // tests
+            window.clear();
+        }
+        window.addLast(turbineOk);
+        int n = state == State.HALF_OPEN
+            ? TESTS : WINDOW;
+        if (window.size() > n) window.removeFirst();
+        if (window.size() == n) {
+            long bad = window.stream()
+                .filter(ok -> !ok).count();
+            if (bad >= RATE * n) {
+                state = State.OPEN;
+                openedAt = t;
+            } else if (state == State.HALF_OPEN) {
+                state = State.CLOSED;
+            }
+            if (state != State.HALF_OPEN)
+                window.clear();
+        }
+        return turbineOk ? "ok" : "failed (timeout)";
+    }
+
+    public static void main(String[] args) {
+        // ok for the first 2 seconds, drops, back at 11
+        for (long t = 0; t <= 16_000; t += 1_000) {
+            boolean ok = t < 2_000 || t >= 11_000;
+            String r = call(t, ok);
+            System.out.printf("t=%2ds %-20s %s%n",
+                t / 1000, r, state);
+        }
+    }
+}
+```
+
+```output
+t= 0s ok                   CLOSED
+t= 1s ok                   CLOSED
+t= 2s failed (timeout)     CLOSED
+t= 3s failed (timeout)     OPEN
+t= 4s fallback, not called OPEN
+t= 5s fallback, not called OPEN
+t= 6s fallback, not called OPEN
+t= 7s fallback, not called OPEN
+t= 8s failed (timeout)     HALF_OPEN
+t= 9s failed (timeout)     OPEN
+t=10s fallback, not called OPEN
+t=11s fallback, not called OPEN
+t=12s fallback, not called OPEN
+t=13s fallback, not called OPEN
+t=14s ok                   HALF_OPEN
+t=15s ok                   CLOSED
+t=16s ok                   CLOSED
+```
+
+```notes
+16 = "In Resilience4j, this is a CallNotPermittedException."
+27 = "It's not \"consecutive failures\": 2 of 4 already opens it. That's what happened at the 3rd second."
+```
+
+## incidente-breaker.log
+
+{{quiz:c2-incident-1}}
+
+# Retrying without drowning
+
+- A timeout is an ambiguous failure: retry only on an idempotent operation, or with an idempotency key.
+- Only on transient, fast failures, in one layer and with few attempts. Against slowness, retry makes it worse.
+- Growing, randomized waits (backoff with jitter) spread out the waves. In Resilience4j, Retry sits outside the CircuitBreaker.
+
+## ideia.md
+
+```md
+# Retry without drowning
+- A timeout is an **ambiguous failure**: it doesn't say whether the other side charged. Repeat only what is **idempotent** (repeating gives the same result) or carries an idempotency key.
+- Only on transient, fast failures. Not on a 400. Against slowness, it holds the thread 3 times longer and triples the load on whoever is already struggling.
+- **One layer only**: app, gateway and service with 3 attempts each become 27 calls.
+- **Exponential backoff with jitter** (growing, randomized waits) takes clients out of the waves. Plus a budget: at most 10% of calls are extra attempts.
+```
+
+```notes
+5 = "You practiced the full jitter formula in the Citadel. Here is where it lives in the config."
+```
+
+```panel
+kind = "table"
+title = "The retry block of application.yml"
+caption = "Aspect order: Retry outside, CircuitBreaker inside."
+header = ["Key", "Value", "What it does"]
+rows = [
+  ["`maxAttempts`", "3", "in total, counting the 1st"],
+  ["`waitDuration`", "200ms", "base wait"],
+  ["`enableExponentialBackoff`", "true", "200, 300, 450 ms... (default multiplier 1.5)"],
+  ["`enableRandomizedWait`", "true", "partial jitter: ±50%"],
+  ["`ignoreExceptions`", "`CallNotPermittedException`", "an open circuit doesn't improve by trying"],
+]
+```
+
+## armadilha.java
+
+{{quiz:c3-trap-1}}
+
+## incidente-volta.log
+
+{{quiz:c3-incident-1}}
+
+# More work than it can handle
+
+- When more arrives than leaves, the excess goes somewhere: an unbounded queue turns into memory and latency.
+- A bounded queue refuses on the spot (503 or 429): load shedding. Backpressure makes the producer slow down.
+- Executors.newFixedThreadPool uses an unbounded queue. With ThreadPoolExecutor I choose the queue and the rejection policy.
+
+## ideia.md
+
+```md
+# Bakery tickets
+- More arrives than is processed: the excess goes somewhere.
+- **Unbounded** queue: it turns into memory and latency. Everyone gets a timeout, even whoever arrived first.
+- **Bounded** queue: it refuses the excess on the spot (503, or 429 per client). That's **load shedding**.
+- **Backpressure**: the consumer makes the producer slow down, and the excess waits in a place built for it.
+- Whatever isn't urgent leaves the peak (**load shifting**): reports and email in the small hours.
+```
+
+```notes
+5 = "Rate limiting is the server refusing. Backpressure is the consumer braking the producer."
+```
+
+```panel
+kind = "table"
+title = "At 20 s of peak"
+caption = "150/s arriving, 100/s leaving. The 50/s difference goes somewhere."
+header = ["Mode", "In queue", "Wait", "Refused"]
+rows = [
+  ["unbounded", "1000", "10.0 s", "0"],
+  ["bounded", "190", "1.9 s", "810"],
+  ["backpressure", "190", "1.9 s", "0 (810 wait at the producer)"],
+]
+```
+
+## Tickets.java
+
+```java
+import java.util.concurrent.*;
+
+public class Tickets {
+    static final CountDownLatch release =
+        new CountDownLatch(1);
+
+    static void task(int n, boolean waits) {
+        try {
+            if (waits) release.await();
+        } catch (InterruptedException e) { }
+        System.out.println("task " + n + " ran on "
+            + Thread.currentThread().getName());
+    }
+
+    public static void main(String[] a) throws Exception {
+        var queue = new ArrayBlockingQueue<Integer>(3);
+        for (int i = 1; i <= 5; i++)
+            System.out.println("request " + i + ": "
+                + (queue.offer(i) ? "accepted"
+                                  : "refused, 503"));
+
+        var pool = new ThreadPoolExecutor(1, 1, 0,
+            TimeUnit.SECONDS, new ArrayBlockingQueue<>(1),
+            new ThreadPoolExecutor.CallerRunsPolicy());
+        for (int i = 1; i <= 3; i++) {
+            int n = i;
+            pool.execute(() -> task(n, n == 1));
+        }
+        release.countDown();
+        pool.shutdown();
+        pool.awaitTermination(2, TimeUnit.SECONDS);
+    }
+}
+```
+
+```output
+request 1: accepted
+request 2: accepted
+request 3: accepted
+request 4: refused, 503
+request 5: refused, 503
+task 3 ran on main
+task 1 ran on pool-1-thread-1
+task 2 ran on pool-1-thread-1
+```
+
+```notes
+19 = "offer() returns false right away, without waiting: that's the shedding."
+22 = "Executors.newFixedThreadPool puts in an unsized LinkedBlockingQueue, which never fills. Here you choose the queue and the rejection policy."
+24 = "The sender runs the task: backpressure without losing a task."
+```
+
+## incidente-fila.log
+
+{{quiz:c4-incident-1}}
+
+# Going deeper: what the interviewer digs into
+
+- Virtual threads remove the 200-thread ceiling, not the problem: the limit moves to Hikari, memory and the dependency. I use SemaphoreBulkhead.
+- The deadline is propagated: each hop passes on what remains and uses the smaller of its own timeout and the remainder.
+- Readiness doesn't check a shared dependency. An adaptive limit (AIMD) follows latency, and priority shedding protects the checkout.
+
+## incidente-virtual.log
+
+{{quiz:c5-incident-1}}
+
+## cadeia.md
+
+```md
+# Deadline, probe and limit
+- **Propagated deadline**: A has 2 s and spent 300 ms, so B receives 1.7 s. B spends 1 s, and C receives 0.7 s.
+- In HTTP it's a header you propagate. An overloaded server answers 503 with **Retry-After**.
+- **Readiness** doesn't check a dependency that every pod shares: the database goes down, the Service is left with no endpoints, and the caller never sees the fallback.
+- A fixed rate limit is wrong when capacity changes. The **adaptive** limit follows latency: **AIMD** (Additive Increase, Multiplicative Decrease).
+- Priority shedding: cut prefetch and batch first, and the checkout carries on.
+```
+
+```notes
+4 = "You saw the liveness trap with the full /actuator/health in the Shipyard."
+5 = "It's the TCP congestion control rule."
+```
+
+```panel
+kind = "table"
+title = "The three Kubernetes probes"
+header = ["Probe", "Question", "If it fails"]
+rows = [
+  ["liveness", "will a restart fix it?", "the kubelet restarts the pod"],
+  ["readiness", "can it receive traffic?", "leaves the endpoints, no restart"],
+  ["startupProbe", "has it finished starting?", "liveness and readiness wait"],
+]
+```

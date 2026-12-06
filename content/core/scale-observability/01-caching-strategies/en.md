@@ -1,0 +1,508 @@
++++
+title = "Caching strategies"
+npc = "Duty Officer Jandira Pico"
+hello = [
+  "On call, nobody walks down to the turbine for every question.",
+  "We write the value down and trust it for a while. The danger is the note expiring at noon sharp.",
+]
+after = "Now the database needle doesn't spike when the hot key expires."
+
+[techniques.single-flight]
+name = "Single-flight on reload"
+desc = "When the hot key expires, only one request goes to the database; the others wait on the same CompletableFuture."
+
+[techniques.delete-on-write]
+name = "Delete the key on write"
+desc = "Write to the database and delete the cache key; rewriting the value lets the older write win the race."
+
+[techniques.negative-cache]
+name = "Short negative cache"
+desc = "Remember for a short time that the id doesn't exist, or every lookup for it goes through the cache to the database."
++++
+
+# A copy with an expiry date
+
+- Cache-aside: I read the cache; on a miss, I fetch from the database and write with a TTL. The database stays the source of truth.
+- The TTL is the longest delay the business accepts; deleting the key on write shortens it.
+- The database feels the misses: from a 90% to a 99% hit rate, its load drops 10 times.
+- Caffeine is a copy per instance, no network. Redis is one copy, a network trip away.
+
+## ideia.md
+
+```md
+# A copy with an expiry date
+- **Cache-aside**: the application is in charge. It looks in the cache; found it, it answers (a hit).
+- Not found (a **miss**)? It fetches from the database, writes with a **TTL** (Time To Live) and answers.
+- The cache only keeps what was already asked for. The database stays the source of truth.
+- Price changed? The TTL is the only limit. Or the write **deletes the key**, and the next reader fetches the new price.
+- It's the price sheet on the bakery counter: good until noon.
+- **The database feels the misses, not the hits.**
+```
+
+```notes
+3 = "TTL = the longest delay the business accepts, not a magic number."
+7 = "At 10,000 reads/s, each extra hit-rate point cuts database load."
+```
+
+```panel
+kind = "flow"
+title = "One read in cache-aside"
+steps = [
+  "GET product:42",
+  "miss",
+  "SELECT on the database",
+  "SET product:42 ... EX 300",
+  "answers",
+]
+```
+
+```panel
+kind = "bars"
+title = "10,000 reads/s: what reaches the database"
+caption = "Nine points divide the load by ten."
+unit = "reads/s"
+items = [
+  { label = "90% hit rate", value = 1000.0, color = "erro", text = "1,000" },
+  { label = "99% hit rate", value = 100.0, color = "ok", text = "100" },
+]
+```
+
+## CacheAside.java
+
+```java
+import java.util.*;
+
+public class CacheAside {
+    record Entry(String value, long expiresAt) {}
+    static Map<String, Entry> cache = new HashMap<>();
+    static String database = "19.90";
+    static long now = 0; // "pretend" seconds
+
+    static String read(String id, long ttl) {
+        var e = cache.get(id);
+        if (e != null && now < e.expiresAt())
+            return e.value() + " (cache)";
+        cache.put(id, new Entry(database, now + ttl));
+        return database + " (database)";
+    }
+
+    static void step(long t, String note) {
+        now = t;
+        System.out.println("t=" + t + "s  "
+            + read("42", 60) + note);
+    }
+
+    public static void main(String[] args) {
+        step(0, "");
+        step(10, "");
+        database = "21.90"; // nobody deleted the key
+        step(30, "  <- stale data");
+        step(61, "");
+        database = "18.90";
+        cache.remove("42"); // the write deletes the key
+        step(70, "  <- invalidated");
+    }
+}
+```
+
+```output
+t=0s  19.90 (database)
+t=10s  19.90 (cache)
+t=30s  19.90 (cache)  <- stale data
+t=61s  21.90 (database)
+t=70s  18.90 (database)  <- invalidated
+```
+
+```notes
+26 = "The database changed and nobody deleted the key: the TTL is the only limit on stale data."
+30 = "Invalidation: the next reader misses and fetches the new value."
+```
+
+```panel
+kind = "table"
+title = "Where the cache lives"
+header = ["", "Caffeine", "Redis"]
+rows = [
+  ["Where", "inside the JVM (Java Virtual Machine)", "a separate process"],
+  ["Cost", "no network", "one network trip"],
+  ["Copies", "one per instance", "a single shared one"],
+]
+```
+
+## incidente-promocao.log
+
+{{quiz:c1-incident-1}}
+
+# When the hot key expires
+
+- A hot key that expires sends every request to the database: rate × query time. 2,000 req/s × 100 ms = 200 identical queries.
+- Single-flight: one recomputes, the others wait. In an instance, a CompletableFuture per key; across instances, SET NX PX.
+- Jitter spreads expirations, serving stale trades delay for no spike, and a negative cache blocks nonexistent ids.
+
+## ideia.md
+
+```md
+# Stampede: everyone hits the database at once
+- The hot key expires or is deleted. Until the 1st reload finishes, **every** request misses.
+- The math: **rate × query time**. 2,000 req/s × 100 ms = 200 identical queries.
+- **Single-flight**: only one recomputes; the others wait for the same result.
+- **Serve stale** while recomputing: seconds of old data instead of a spike.
+- **Jitter**: a TTL with random variation, so keys created together don't expire together.
+- **Negative cache**: remember for a short time that the id doesn't exist.
+```
+
+```notes
+4 = "@Cacheable(sync = true) only holds with a local cache (Caffeine). With the default RedisCacheManager, since Spring Data Redis 3.4, it synchronizes nothing."
+```
+
+```panel
+kind = "table"
+title = "Each defense, its problem"
+header = ["Defense", "Problem"]
+rows = [
+  ["single-flight", "many recompute the same key"],
+  ["serve stale and recompute", "spike the moment it expires"],
+  ["TTL with jitter", "thousands of keys expiring together"],
+  ["negative cache", "nonexistent id goes through the cache"],
+]
+```
+
+## Stampede.java
+
+```java
+import java.util.*;
+
+public class Stampede {
+    record Entry(String value, long expiresAt) {}
+    static final long TTL = 60_000, DATABASE = 100;
+    static Map<String, Entry> cache =
+        new HashMap<>();
+    static Map<String, Long> readyAt =
+        new HashMap<>();
+    static int queries;
+
+    // simulated clock: t in ms
+    static void read(String k, long t, boolean sf) {
+        Long p = readyAt.get(k);
+        if (p != null && t >= p) { // back from the database
+            cache.put(k, new Entry("9.90", p + TTL));
+            readyAt.remove(k);
+        }
+        Entry e = cache.get(k);
+        if (e != null && t < e.expiresAt()) return;
+        // single-flight: wait for the reload in flight
+        if (sf && readyAt.containsKey(k)) return;
+        queries++; // goes to the database (100 ms)
+        readyAt.putIfAbsent(k, t + DATABASE);
+    }
+
+    public static void main(String[] args) {
+        for (boolean sf : new boolean[] {false, true}) {
+            cache.clear(); readyAt.clear();
+            queries = 0;
+            // 1,000 req/s; the hot key expired
+            for (long t = 0; t < 1000; t++)
+                read("storefront", t, sf);
+            String mode = sf ? "single-flight"
+                : "no protection";
+            System.out.println(mode
+                + ": database trips = " + queries);
+        }
+    }
+}
+```
+
+```output
+no protection: database trips = 100
+single-flight: database trips = 1
+```
+
+```notes
+22 = "Whoever arrives during the reload waits, and doesn't go to the database."
+23 = "1,000 req/s × 100 ms = 100 trips with no protection."
+24 = "With a CompletableFuture per key, ConcurrentHashMap's computeIfAbsent runs the function only if the key is missing: whoever arrives later gets the same future."
+```
+
+## incidente-jitter.log
+
+{{quiz:c2-incident-1}}
+
+# Writing without leaving stale data
+
+- On write, I write to the database and delete the key: rewriting the cache lets the older write win.
+- With @CacheEvict inside @Transactional, the evict waits for the commit (transactionAware), or a reader rewrites the stale value.
+- Write-through writes to both before answering. Write-behind writes only to the cache and loses the queue if it dies: never for money.
+
+## ideia.md
+
+```md
+# The read is the same; the write changes
+- **Cache-aside + DEL**: writes to the database and deletes the key. The cache just cools down.
+- **Write-through**: writes to the cache and the database before answering. Reads always fresh, writes slower.
+- **Write-behind**: writes only to the cache; the database gets it later, in a batch. Fast, but the queue vanishes if the cache goes down.
+- **Delete > rewrite**: with two writes together, the older one can arrive last and stay until the TTL.
+- It's the tab notebook (cache) and the ledger (database).
+```
+
+```notes
+2 = "DEL doesn't close everything: whoever read the old value before the UPDATE and writes after the DEL leaves it until the TTL. Rare; the TTL is the net."
+```
+
+```panel
+kind = "table"
+title = "Tab notebook and ledger"
+header = ["Strategy", "The write waits for", "If the cache goes down", "Good for"]
+rows = [
+  ["cache-aside + DEL", "the database (2 trips)", "it just cools down", "almost everything"],
+  ["write-through", "cache and database", "nothing is lost", "reads that can't be wrong"],
+  ["write-behind", "only the cache", "the queue vanishes", "counter, metric"],
+]
+```
+
+## armadilha.java
+
+{{quiz:c3-trap-1}}
+
+## incidente-commit.log
+
+{{quiz:c3-incident-1}}
+
+# @Cacheable under the hood
+
+- @Cacheable works through a proxy in front of the bean: a call via this skips it, with no error or warning.
+- Zero hits? I check the internal call, then @EnableCaching, method visibility, a stable key and the TTL.
+- The fix is to move the method to another bean; a test that counts trips to the repository catches this on day 1.
+
+## CacheProxy.java
+
+```java
+import java.lang.reflect.Proxy;
+import java.util.HashMap;
+import java.util.Map;
+
+public class CacheProxy {
+    interface Catalog {
+        String price(long id); // @Cacheable
+        String cart(long... ids);
+    }
+
+    static class CatalogImpl implements Catalog {
+        int trips = 0;
+        public String price(long id) {
+            trips++; // the expensive part: SELECT on the database
+            return "R$ " + (10 + id) + ".90";
+        }
+        public String cart(long... ids) {
+            var sb = new StringBuilder();
+            for (long id : ids)
+                sb.append(this.price(id)).append(" ");
+            return sb.toString();
+        }
+    }
+
+    // what Spring generates: an object in front of the bean
+    static Catalog withCache(CatalogImpl target) {
+        Map<Object, Object> cache = new HashMap<>();
+        return (Catalog) Proxy.newProxyInstance(
+            Catalog.class.getClassLoader(),
+            new Class<?>[] {Catalog.class},
+            (proxy, m, args) -> {
+                if (!m.getName().equals("price"))
+                    return m.invoke(target, args);
+                return cache.computeIfAbsent(args[0],
+                    k -> target.price((Long) k));
+            });
+    }
+
+    public static void main(String[] args) {
+        var real = new CatalogImpl();
+        var bean = withCache(real); // the injected one
+        bean.price(1); bean.price(1); bean.price(1);
+        System.out.println("3 outside calls: trips = "
+            + real.trips);
+        real.trips = 0;
+        bean.cart(1, 1, 1);
+        System.out.println("cart(1, 1, 1): trips = "
+            + real.trips + "  <- via this");
+    }
+}
+```
+
+```output
+3 outside calls: trips = 1
+cart(1, 1, 1): trips = 3  <- via this
+```
+
+```notes
+20 = "this is the real object, not the proxy. The proxy is AOP (Aspect-Oriented Programming), and @Transactional is applied by the same mechanism."
+28 = "It's what Spring generates: by interface here, by subclass (CGLIB, Code Generation Library) in Boot."
+```
+
+```panel
+kind = "list"
+title = "Zero hits: the order of the check"
+items = [
+  "Internal call via `this`.",
+  "`@EnableCaching` turned on.",
+  "`public` method (Spring 6: protected and package-private too; `private` and `final` never).",
+  "Key with no mutable or random part.",
+  "A `null` value or an exception doesn't write (`disableCachingNullValues`).",
+  "TTL and eviction in Redis.",
+]
+```
+
+## incidente-zero-hits.log
+
+{{quiz:c4-incident-1}}
+
+# Full memory and the single thread
+
+- Redis comes with no limit and noeviction: for a cache, I set maxmemory and allkeys-lru or allkeys-lfu, and put a TTL on every key.
+- LRU loses the hot keys in a scan; LFU resists and forgets gradually.
+- One thread runs the commands: each one is atomic, and a slow one (KEYS *) blocks everyone. I use SCAN.
+- A cache is an optimization: a cache error becomes a trip to the database, not a 500.
+
+## LruLfuEviction.java
+
+```java
+import java.util.*;
+
+public class LruLfuEviction {
+    // LRU: accessOrder=true moves the key that was read to the end
+    static class Lru<K, V> extends LinkedHashMap<K, V> {
+        final int cap;
+        final List<K> evicted = new ArrayList<>();
+        Lru(int cap) {
+            super(16, 0.75f, true);
+            this.cap = cap;
+        }
+        @Override
+        protected boolean removeEldestEntry(
+                Map.Entry<K, V> eldest) {
+            boolean remove = size() > cap;
+            if (remove) evicted.add(eldest.getKey());
+            return remove;
+        }
+    }
+
+    // naive LFU: removes the least used
+    static class Lfu<K> {
+        final int cap;
+        final Map<K, Integer> uses =
+            new LinkedHashMap<>();
+        final List<K> evicted = new ArrayList<>();
+        Lfu(int cap) { this.cap = cap; }
+        boolean access(K k) {
+            if (uses.containsKey(k)) {
+                uses.merge(k, 1, Integer::sum);
+                return true;
+            }
+            if (uses.size() == cap) {
+                K v = Collections.min(uses.entrySet(),
+                    Map.Entry.comparingByValue())
+                    .getKey();
+                uses.remove(v);
+                evicted.add(v);
+            }
+            uses.put(k, 1);
+            return false;
+        }
+    }
+
+    public static void main(String[] args) {
+        // A and B sell the most; a report reads C, D, E, F
+        String seq = "A B A B A B C D E F A B";
+        var lru = new Lru<String, String>(4);
+        var lfu = new Lfu<String>(4);
+        int hl = 0, hf = 0;
+        for (String k : seq.split(" ")) {
+            if (lru.get(k) != null) hl++;
+            else lru.put(k, "data of " + k);
+            if (lfu.access(k)) hf++;
+        }
+        System.out.println("LRU: " + hl
+            + " hits; evicted " + lru.evicted);
+        System.out.println("LFU: " + hf
+            + " hits; evicted " + lfu.evicted);
+    }
+}
+```
+
+```output
+LRU: 4 hits; evicted [A, B, C, D]
+LFU: 6 hits; evicted [C, D]
+```
+
+```notes
+9 = "true = access order: get moves the key to the end."
+13 = "LRU in a few lines: a common question in a coding interview."
+```
+
+```panel
+kind = "table"
+title = "A cache redis.conf"
+caption = "Redis's LRU (Least Recently Used) is approximate: it samples 5 keys and removes the oldest."
+header = ["Line", "Effect"]
+rows = [
+  ["`maxmemory 2gb`", "sets the limit (the default is no limit)"],
+  ["`maxmemory-policy allkeys-lfu`", "removes the least used (LFU, Least Frequently Used)"],
+  ["`volatile-*`", "only removes keys with a TTL"],
+  ["no policy: `noeviction`", "the default: at the limit, it refuses writes with an error"],
+]
+```
+
+```panel
+kind = "text"
+title = "The single thread"
+lines = [
+  "One thread runs the commands, one at a time: each one is atomic with no lock.",
+  "A slow command blocks every client. `KEYS *` scans the whole database; `SCAN` walks in chunks.",
+]
+```
+
+## incidente-oom.log
+
+{{quiz:c5-incident-1}}
+
+# Going deeper: what the interviewer digs into
+
+- Lock across instances: SET NX PX with a token; the release checks the token in one atomic operation on the server.
+- A lock with a lifetime serves efficiency; for correctness, a fencing token or the database enforcing it.
+- Caffeine in front of Redis multiplies the copies: short local TTL, and pub/sub only as a notice.
+- In Redis Cluster a key lives on a single node: a hot key doesn't scale with more nodes.
+
+## lock.md
+
+```md
+# Lock in Redis: three pieces
+- `SET lock:k <token> NX PX 10000`.
+- **NX**: only one wins. **PX**: lets go by itself if the owner dies. **Token**: a UUID (Universally Unique Identifier) says who took it.
+- Releasing with a plain `DEL` deletes someone else's lock. `GET` + `DEL` on the client leaves a window.
+- The lifetime is the limit: a 15 s GC (Garbage Collector) pause goes past the 10 s, and two become owners.
+- Recomputing a cache: double work. Charging a batch: needs a **fencing token** or the database enforcing it.
+```
+
+```notes
+4 = "Redis 8.4: DELEX lock:k IFEQ token. Valkey 9: DELIFEQ lock:k token. Before them, a Lua script."
+```
+
+```panel
+kind = "flow"
+title = "The fencing token blocks the old owner"
+caption = "Redlock (majority of 5 nodes) doesn't give a fencing token; the debate is in Consistency and consensus."
+steps = [
+  "A takes the lock (token 33)",
+  "A stalls for 15 s",
+  "the 10 s lock expires",
+  "B takes it (token 34)",
+  "A wakes up and writes",
+]
+```
+
+## incidente-replica.log
+
+{{quiz:c6-incident-1}}
+
+## incidente-chave-quente.log
+
+{{quiz:c6-incident-2}}
