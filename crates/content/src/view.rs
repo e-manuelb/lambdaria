@@ -1,0 +1,310 @@
+//! Builds the public lesson views (`lambdaria_shared::lesson`) from a
+//! loaded content tree: plain conversions, one language at a time.
+//!
+//! Only the lesson half goes in. From the quiz tree, the outline takes each
+//! boss's id, requirements and name, nothing else (ADR 004).
+
+use std::collections::BTreeMap;
+
+use lambdaria_shared::content::{BossId, IslandRef, Lang, SlotId, TechniqueId};
+use lambdaria_shared::lesson::{
+    BarView, BossOutline, ChapterView, CodeVariant, FileRoleView, FileView, FlowStepView,
+    IslandOutline, LessonView, MasterOutline, NpcLookView, Outline, PanelKindView, PanelView,
+    TechniqueView, TrackOutline,
+};
+
+use crate::lesson::{
+    Bar, CodeBlock, ContentTree, FileMeta, FlowStep, IdeFile, Island, Lesson, Master, MetaRole,
+    NameText, NpcLook, Panel, PanelContent, TrackContent,
+};
+use crate::quiz::Boss;
+
+/// One master's lesson in `lang`. `atlas_url` is `atlas_base` joined with
+/// the master's `atlas_page`, only when both exist (spec 6.5).
+///
+/// If the master has no lesson in `lang`, the Portuguese one is used, which
+/// `lesson::load_tree` guarantees.
+pub fn lesson(master: &Master, lang: Lang, atlas_base: Option<&str>) -> LessonView {
+    let text = lesson_in(master, lang);
+    let meta = &master.meta;
+
+    // Book ch. 13 (iterators): `zip` walks the neutral chapter data of
+    // `meta.toml` and the chapters of the language file side by side; the
+    // checks make sure both have the same chapters in the same order.
+    let chapters = meta
+        .chapters
+        .iter()
+        .zip(&text.chapters)
+        .map(|(chapter_meta, chapter)| ChapterView {
+            index: chapter_meta.index,
+            title: chapter.title.clone(),
+            summary: chapter.summary.clone(),
+            extra: chapter_meta.extra,
+            files: chapter_meta
+                .files
+                .iter()
+                .zip(&chapter.files)
+                .map(|(file_meta, file)| file_view(file_meta, file))
+                .collect(),
+        })
+        .collect();
+
+    let techniques = techniques(master)
+        .map(|id| {
+            let text = text.front.techniques.get(id.as_str());
+            TechniqueView {
+                name: text.map(|t| t.name.clone()).unwrap_or_default(),
+                desc: text.map(|t| t.desc.clone()).unwrap_or_default(),
+                id,
+            }
+        })
+        .collect();
+
+    // Book ch. 6 (`Option`): `match` on the pair gives a URL only when the
+    // base and the page are both `Some`.
+    let atlas_url = match (atlas_base, &meta.atlas_page) {
+        (Some(base), Some(page)) => Some(format!(
+            "{}/{}",
+            base.trim_end_matches('/'),
+            page.trim_start_matches('/')
+        )),
+        _ => None,
+    };
+
+    LessonView {
+        master: meta.id.clone(),
+        title: text.front.title.clone(),
+        npc: text.front.npc.clone(),
+        npc_look: meta.npc_look.as_ref().map(npc_look),
+        hello: text.front.hello.clone(),
+        after: text.front.after.clone(),
+        atlas_url,
+        techniques,
+        chapters,
+    }
+}
+
+/// The outline of the whole tree in `lang`. Islands are sorted by their
+/// `order`, masters keep the tree's order. `bosses` comes from the quiz
+/// tree; an island's boss that is not in it (an import without the quiz) is
+/// left out.
+pub fn outline(tree: &ContentTree, bosses: &[Boss], lang: Lang) -> Outline {
+    Outline {
+        // The importer knows the version; the builder does not.
+        version: 0,
+        tracks: tree
+            .tracks
+            .iter()
+            .map(|track| track_outline(track, bosses, lang))
+            .collect(),
+    }
+}
+
+fn track_outline(track: &TrackContent, bosses: &[Boss], lang: Lang) -> TrackOutline {
+    let mut islands: Vec<&Island> = track.islands.iter().collect();
+    // `sort_by_key` is stable: islands with the same order keep the tree's.
+    islands.sort_by_key(|island| island.meta.order);
+    TrackOutline {
+        track: track.track,
+        name: text_in(&track.texts, lang).name.clone(),
+        islands: islands
+            .into_iter()
+            .filter_map(|island| island_outline(island, bosses, lang))
+            .collect(),
+    }
+}
+
+fn island_outline(island: &Island, bosses: &[Boss], lang: Lang) -> Option<IslandOutline> {
+    // The loader checked that the island id is kebab-case, so this only
+    // fails on a tree that did not come from `lesson::load_tree`.
+    let island_ref = IslandRef::new(island.track, island.meta.id.clone()).ok()?;
+    let key = island_ref.to_string();
+    let text = text_in(&island.texts, lang);
+    Some(IslandOutline {
+        order: island.meta.order,
+        name: text.name.clone(),
+        intro: text.intro.clone(),
+        masters: island
+            .masters
+            .iter()
+            .map(|m| master_outline(m, lang))
+            .collect(),
+        // Book ch. 13 (iterators): for each boss id the island lists, find
+        // that boss in the quiz tree; `filter_map` drops the ones not found.
+        bosses: island
+            .meta
+            .bosses
+            .iter()
+            .filter_map(|id| {
+                bosses
+                    .iter()
+                    .find(|boss| &boss.id == id && boss.island == key)
+            })
+            .filter_map(|boss| boss_outline(boss, lang))
+            .collect(),
+        island: island_ref,
+    })
+}
+
+fn master_outline(master: &Master, lang: Lang) -> MasterOutline {
+    let text = lesson_in(master, lang);
+    let chapters = &master.meta.chapters;
+    MasterOutline {
+        id: master.meta.id.clone(),
+        title: text.front.title.clone(),
+        npc: text.front.npc.clone(),
+        required_chapters: chapters.iter().filter(|chapter| !chapter.extra).count() as u8,
+        has_extra: chapters.iter().any(|chapter| chapter.extra),
+        techniques: techniques(master).collect(),
+    }
+}
+
+fn boss_outline(boss: &Boss, lang: Lang) -> Option<BossOutline> {
+    let text = boss
+        .texts
+        .get(&lang)
+        .or_else(|| boss.texts.get(&Lang::Pt))?;
+    Some(BossOutline {
+        id: BossId::new(boss.id.clone()).ok()?,
+        // The name is the only boss text in the outline: it is not an
+        // answer. The lines, attacks and questions stay on the server.
+        name: text.data.name.clone(),
+        requires: boss.requires.clone(),
+        requires_bosses: boss
+            .requires_bosses
+            .iter()
+            .filter_map(|id| BossId::new(id.clone()).ok())
+            .collect(),
+    })
+}
+
+fn file_view(meta: &FileMeta, file: &IdeFile) -> FileView {
+    let role = match meta.role {
+        MetaRole::Idea => FileRoleView::Idea,
+        MetaRole::Example => FileRoleView::Example,
+        MetaRole::Trap => FileRoleView::Trap,
+        MetaRole::Incident => FileRoleView::Incident,
+    };
+    // A trap or incident shows only its slot id: its code or log lives in
+    // lambdaria-quiz and is sent when the player reaches it.
+    let (variants, slot) = match role {
+        FileRoleView::Idea | FileRoleView::Example => {
+            (file.body.iter().map(code_variant).collect(), None)
+        }
+        FileRoleView::Trap | FileRoleView::Incident => (
+            Vec::new(),
+            meta.slot.clone().and_then(|slot| SlotId::new(slot).ok()),
+        ),
+    };
+    FileView {
+        name: file.name.clone(),
+        role,
+        lang: meta.lang.clone(),
+        command: meta.command.clone(),
+        variants,
+        panels: file.panels.iter().map(panel_view).collect(),
+        slot,
+    }
+}
+
+fn code_variant(block: &CodeBlock) -> CodeVariant {
+    CodeVariant {
+        track: block.track,
+        lang: block.lang.clone(),
+        code: block.code.clone(),
+        output: block.output.clone(),
+        notes: block.notes.clone(),
+    }
+}
+
+fn panel_view(panel: &Panel) -> PanelView {
+    let content = match &panel.content {
+        PanelContent::Text { lines } => PanelKindView::Text {
+            lines: lines.clone(),
+        },
+        PanelContent::List { items } => PanelKindView::List {
+            items: items.clone(),
+        },
+        PanelContent::Flow { steps } => PanelKindView::Flow {
+            steps: steps.iter().map(flow_step).collect(),
+        },
+        PanelContent::Table { header, rows } => PanelKindView::Table {
+            header: header.clone(),
+            rows: rows.clone(),
+        },
+        PanelContent::Bars {
+            unit,
+            stacked,
+            items,
+        } => PanelKindView::Bars {
+            unit: unit.clone(),
+            stacked: *stacked,
+            items: items.iter().map(bar_view).collect(),
+        },
+    };
+    PanelView {
+        title: panel.title.clone(),
+        caption: panel.caption.clone(),
+        content,
+    }
+}
+
+fn flow_step(step: &FlowStep) -> FlowStepView {
+    match step {
+        FlowStep::One(step) => FlowStepView::One(step.clone()),
+        FlowStep::Parallel(steps) => FlowStepView::Parallel(steps.clone()),
+    }
+}
+
+fn bar_view(bar: &Bar) -> BarView {
+    BarView {
+        label: bar.label.clone(),
+        value: bar.value,
+        color: bar.color.clone(),
+        text: bar.text.clone(),
+    }
+}
+
+fn npc_look(look: &NpcLook) -> NpcLookView {
+    NpcLookView {
+        skin: look.skin.clone(),
+        hair: look.hair.clone(),
+        shirt: look.shirt.clone(),
+        pants: look.pants.clone(),
+        hat: look.hat.clone(),
+        beard: look.beard,
+        beard_color: look.beard_color.clone(),
+        glasses: look.glasses,
+        glasses_color: look.glasses_color.clone(),
+        hair_style: look.hair_style.clone(),
+        bun: look.bun,
+        dress: look.dress,
+    }
+}
+
+/// The master's technique ids. The loader checked that they are kebab-case,
+/// so none is dropped for a tree from `lesson::load_tree`.
+fn techniques(master: &Master) -> impl Iterator<Item = TechniqueId> + '_ {
+    master
+        .meta
+        .techniques
+        .iter()
+        .filter_map(|id| TechniqueId::new(id.clone()).ok())
+}
+
+/// The master's lesson in `lang`, or in Portuguese if `lang` is missing.
+fn lesson_in(master: &Master, lang: Lang) -> &Lesson {
+    master
+        .lessons
+        .get(&lang)
+        .or_else(|| master.lessons.get(&Lang::Pt))
+        .expect("lesson::load_tree fails without pt.md, so every loaded master has it")
+}
+
+/// A track's or island's name and intro in `lang`, or in Portuguese.
+fn text_in(texts: &BTreeMap<Lang, NameText>, lang: Lang) -> &NameText {
+    texts
+        .get(&lang)
+        .or_else(|| texts.get(&Lang::Pt))
+        .expect("lesson::load_tree fails without pt.toml, so every loaded tree has it")
+}

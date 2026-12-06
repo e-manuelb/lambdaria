@@ -1,0 +1,223 @@
+//! The lesson views: the public half of the content, in one language, as
+//! the server sends it to the client (spec 12.4).
+//!
+//! The outline lists tracks, islands, masters and bosses without any lesson
+//! body; a `LessonView` is one master's lesson, fetched when it is opened.
+//! Neither has a field for an answer, a bug line, a right technique or a
+//! `why` (ADR 004): traps and incidents appear only as slot ids, and their
+//! content reaches the client one item at a time during a study session.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use crate::content::{BossId, IslandRef, MasterId, SlotId, TechniqueId, Track};
+
+// Book ch. 5 (structs as wire shapes): each struct below is exactly what
+// goes over the wire. `derive(Serialize, Deserialize)` writes it as a JSON
+// object with one key per field, so the server and the client agree on the
+// shape by sharing these definitions instead of a written schema.
+
+/// Every track, island, master and boss of a content version, in one
+/// language. Holds no lesson body.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Outline {
+    /// The content version these views come from; set by the importer.
+    pub version: u32,
+    pub tracks: Vec<TrackOutline>,
+}
+
+/// One track of the outline.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TrackOutline {
+    pub track: Track,
+    pub name: String,
+    /// Sorted by `order`.
+    pub islands: Vec<IslandOutline>,
+}
+
+/// One island of the outline.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct IslandOutline {
+    pub island: IslandRef,
+    pub order: u16,
+    pub name: String,
+    pub intro: String,
+    /// In the content tree's order.
+    pub masters: Vec<MasterOutline>,
+    pub bosses: Vec<BossOutline>,
+}
+
+/// A master as the catalog shows it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MasterOutline {
+    pub id: MasterId,
+    pub title: String,
+    pub npc: String,
+    /// The chapters that count for finishing the master (not the extra one).
+    pub required_chapters: u8,
+    pub has_extra: bool,
+    /// The techniques finishing the master gives.
+    pub techniques: Vec<TechniqueId>,
+}
+
+/// A boss as the catalog shows it: its name and what it requires. Its
+/// attacks and questions are not here.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BossOutline {
+    pub id: BossId,
+    pub name: String,
+    pub requires: Vec<MasterId>,
+    pub requires_bosses: Vec<BossId>,
+}
+
+/// One master's lesson in one language.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LessonView {
+    pub master: MasterId,
+    pub title: String,
+    pub npc: String,
+    pub npc_look: Option<NpcLookView>,
+    pub hello: Vec<String>,
+    pub after: String,
+    /// The "Open in Atlas" link, only for masters with an Atlas page
+    /// (spec 6.5).
+    pub atlas_url: Option<String>,
+    pub techniques: Vec<TechniqueView>,
+    pub chapters: Vec<ChapterView>,
+}
+
+/// The master NPC's look: CSS colors and a few shape hints.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NpcLookView {
+    pub skin: Option<String>,
+    pub hair: Option<String>,
+    pub shirt: Option<String>,
+    pub pants: Option<String>,
+    pub hat: Option<String>,
+    pub beard: Option<bool>,
+    pub beard_color: Option<String>,
+    pub glasses: Option<bool>,
+    pub glasses_color: Option<String>,
+    /// `bald` or `long`; absent means short hair.
+    pub hair_style: Option<String>,
+    pub bun: Option<bool>,
+    pub dress: Option<bool>,
+}
+
+/// A technique's name and description in one language.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TechniqueView {
+    pub id: TechniqueId,
+    pub name: String,
+    pub desc: String,
+}
+
+/// One chapter of a lesson.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChapterView {
+    /// From 1.
+    pub index: u8,
+    pub title: String,
+    pub summary: Vec<String>,
+    /// The optional chapter, which does not count for finishing the master.
+    pub extra: bool,
+    pub files: Vec<FileView>,
+}
+
+/// One IDE file of a chapter.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FileView {
+    /// The file name in this language.
+    pub name: String,
+    pub role: FileRoleView,
+    /// The file's language, such as `"java"`, `"md"` or `"log"`.
+    pub lang: String,
+    /// The command an example's "Run" button shows.
+    pub command: Option<String>,
+    /// One per track variant. Empty for a trap or incident.
+    pub variants: Vec<CodeVariant>,
+    pub panels: Vec<PanelView>,
+    /// Set only for a trap or incident.
+    pub slot: Option<SlotId>,
+}
+
+/// What an IDE file is.
+// Book ch. 6 (enums): a file is exactly one of these. A `match` on the
+// role in the client must handle all four, so a new role cannot be
+// forgotten. serde writes each variant as a lowercase string, `"trap"`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FileRoleView {
+    Idea,
+    Example,
+    Trap,
+    Incident,
+}
+
+/// The content of an idea or example file for one track (or for every
+/// track when `track` is `None`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CodeVariant {
+    pub track: Option<Track>,
+    pub lang: String,
+    pub code: String,
+    /// What the "Run" button types into the terminal.
+    pub output: Option<String>,
+    // Book ch. 8 (collections): a `BTreeMap` keeps its keys sorted, so the
+    // notes come out in line order. serde writes the `u16` keys as JSON
+    // object keys (strings) and reads them back as numbers.
+    pub notes: BTreeMap<u16, String>,
+}
+
+/// A side panel next to an IDE file.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PanelView {
+    pub title: Option<String>,
+    pub caption: Option<String>,
+    // `flatten` writes `kind` and the kind's fields next to `title`, the
+    // same shape as a `panel` block in the lesson files.
+    #[serde(flatten)]
+    pub content: PanelKindView,
+}
+
+/// The kind of a panel, with its fields.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum PanelKindView {
+    Text {
+        lines: Vec<String>,
+    },
+    List {
+        items: Vec<String>,
+    },
+    Flow {
+        steps: Vec<FlowStepView>,
+    },
+    Table {
+        header: Vec<String>,
+        rows: Vec<Vec<String>>,
+    },
+    Bars {
+        unit: Option<String>,
+        stacked: bool,
+        items: Vec<BarView>,
+    },
+}
+
+/// One step of a `flow` panel: a single step or steps that run in parallel.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum FlowStepView {
+    One(String),
+    Parallel(Vec<String>),
+}
+
+/// One bar of a `bars` panel.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct BarView {
+    pub label: String,
+    pub value: f64,
+    pub color: Option<String>,
+    pub text: Option<String>,
+}

@@ -1,8 +1,9 @@
 //! Content ids: the names that the server, the client and the content tools
 //! use to point at a track, a master, a chapter or a question.
 //!
-//! Only plain ids live here. The lesson and assessment types live in the
-//! `lambdaria-content` crate, which the client never depends on (ADR 013).
+//! Only plain ids live here. The public lesson views are in `lesson.rs`;
+//! the full lesson and assessment types live in the `lambdaria-content`
+//! crate, which the client never depends on (ADR 013).
 
 use std::fmt;
 
@@ -223,9 +224,217 @@ impl fmt::Display for QuestionId {
     }
 }
 
+/// A boss's id, such as `"lag-wraith"`. Always kebab-case.
+// The same newtype pattern as `MasterId`: a boss id cannot be passed where
+// a master id is expected.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct BossId(String);
+
+impl BossId {
+    /// A boss id, or an error if `id` is not kebab-case.
+    pub fn new(id: impl Into<String>) -> Result<BossId, InvalidId> {
+        let id = id.into();
+        if is_kebab_case(&id) {
+            Ok(BossId(id))
+        } else {
+            Err(InvalidId(id))
+        }
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for BossId {
+    type Error = InvalidId;
+
+    fn try_from(id: String) -> Result<BossId, InvalidId> {
+        BossId::new(id)
+    }
+}
+
+impl From<BossId> for String {
+    fn from(id: BossId) -> String {
+        id.0
+    }
+}
+
+impl fmt::Display for BossId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// A technique id, such as `"set-timeouts"`. Always kebab-case.
+// It moved here from `lambdaria-content` in M3: the lesson views and the
+// study messages carry it, so the client needs it too.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct TechniqueId(String);
+
+impl TechniqueId {
+    /// A technique id, or an error if `id` is not kebab-case.
+    pub fn new(id: impl Into<String>) -> Result<TechniqueId, InvalidId> {
+        let id = id.into();
+        if is_kebab_case(&id) {
+            Ok(TechniqueId(id))
+        } else {
+            Err(InvalidId(id))
+        }
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for TechniqueId {
+    type Error = InvalidId;
+
+    fn try_from(id: String) -> Result<TechniqueId, InvalidId> {
+        TechniqueId::new(id)
+    }
+}
+
+impl From<TechniqueId> for String {
+    fn from(id: TechniqueId) -> String {
+        id.0
+    }
+}
+
+impl fmt::Display for TechniqueId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// A trap or incident slot's id inside its master, such as `"c1-trap-1"`.
+/// Always kebab-case. The lesson shows only this id; the slot's content is
+/// in `lambdaria-quiz`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct SlotId(String);
+
+impl SlotId {
+    /// A slot id, or an error if `id` is not kebab-case.
+    pub fn new(id: impl Into<String>) -> Result<SlotId, InvalidId> {
+        let id = id.into();
+        if is_kebab_case(&id) {
+            Ok(SlotId(id))
+        } else {
+            Err(InvalidId(id))
+        }
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl TryFrom<String> for SlotId {
+    type Error = InvalidId;
+
+    fn try_from(id: String) -> Result<SlotId, InvalidId> {
+        SlotId::new(id)
+    }
+}
+
+impl From<SlotId> for String {
+    fn from(id: SlotId) -> String {
+        id.0
+    }
+}
+
+impl fmt::Display for SlotId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// An island: its track and its id inside the track. Written as
+/// `"<track>/<island>"`, such as `"core/networking"`, the same key the
+/// boss files and `i18n.toml` use.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct IslandRef {
+    track: Track,
+    id: String,
+}
+
+impl IslandRef {
+    /// An island of `track`, or an error if `id` is not kebab-case.
+    pub fn new(track: Track, id: impl Into<String>) -> Result<IslandRef, InvalidId> {
+        let id = id.into();
+        if is_kebab_case(&id) {
+            Ok(IslandRef { track, id })
+        } else {
+            Err(InvalidId(id))
+        }
+    }
+
+    pub fn track(&self) -> Track {
+        self.track
+    }
+
+    /// The island's id inside its track, such as `"networking"`.
+    pub fn id(&self) -> &str {
+        &self.id
+    }
+}
+
+impl TryFrom<String> for IslandRef {
+    type Error = InvalidId;
+
+    fn try_from(key: String) -> Result<IslandRef, InvalidId> {
+        // Book ch. 6 (`if let ... else`): both halves must be there and the
+        // first must be a track id; anything else is an invalid key.
+        if let Some((track, id)) = key.split_once('/')
+            && let Some(track) = Track::from_id(track)
+        {
+            IslandRef::new(track, id)
+        } else {
+            Err(InvalidId(key))
+        }
+    }
+}
+
+impl From<IslandRef> for String {
+    fn from(island: IslandRef) -> String {
+        island.to_string()
+    }
+}
+
+impl fmt::Display for IslandRef {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}/{}", self.track, self.id)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn new_ids_are_validated_and_plain_strings() {
+        let boss: BossId = serde_json::from_str("\"lag-wraith\"").unwrap();
+        assert_eq!(serde_json::to_string(&boss).unwrap(), "\"lag-wraith\"");
+        assert!(BossId::new("Lag").is_err());
+        assert!(TechniqueId::new("set_timeouts").is_err());
+        assert!(serde_json::from_str::<SlotId>("\"c1 trap\"").is_err());
+
+        let island: IslandRef = serde_json::from_str("\"core/networking\"").unwrap();
+        assert_eq!(island.track(), Track::Core);
+        assert_eq!(island.id(), "networking");
+        assert_eq!(
+            serde_json::to_string(&island).unwrap(),
+            "\"core/networking\""
+        );
+        for bad in ["core", "cobol/networking", "core/Net", "core/a/b"] {
+            assert!(IslandRef::try_from(bad.to_string()).is_err(), "{bad}");
+        }
+    }
 
     #[test]
     fn kebab_case_ids() {
