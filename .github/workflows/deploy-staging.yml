@@ -124,7 +124,8 @@ jobs:
           ssh staging 'cd /opt/lambdaria && rm -rf .incoming && umask 077 && mkdir -p .incoming/certs'
           ssh staging 'umask 077 && cat > /opt/lambdaria/.incoming/certs/origin.pem' <<< "$ORIGIN_CERT"
           ssh staging 'umask 077 && cat > /opt/lambdaria/.incoming/certs/origin-key.pem' <<< "$ORIGIN_KEY"
-          scp -q deploy/staging/compose.yml deploy/staging/Caddyfile deploy/staging/backup.sh staging:/opt/lambdaria/.incoming/
+          scp -q deploy/staging/compose.yml deploy/staging/Caddyfile deploy/staging/backup.sh \
+            deploy/staging/fetch-quiz.sh deploy/staging/github_known_hosts staging:/opt/lambdaria/.incoming/
           scp -q deploy/staging/install.sh staging:/opt/lambdaria/install.sh
 
       # The server's OAuth settings, as server.env, written on stdin only with
@@ -223,15 +224,35 @@ jobs:
           # shellcheck disable=SC2029 # SHA is meant to expand here, not on the VM.
           ssh staging "printf 'IMAGE_TAG=%s\n' '${SHA}' > /opt/lambdaria/.env"
 
+      # The public half of the VM's quiz deploy key (install.sh made it once),
+      # so the owner can add it to lambdaria-quiz as a read-only deploy key
+      # (docs/deploy.md "The quiz"). A public key is not a secret; only the
+      # .pub file is read here, never the private key.
+      - name: Show the quiz deploy key (public)
+        run: |
+          ssh staging 'cd /opt/lambdaria && cat quiz-key.pub && ssh-keygen -lf quiz-key.pub'
+
+      # Until the key is authorized, the script prints one warning, leaves
+      # quiz/ as it was and succeeds; the import then writes lessons only.
+      # Any other failure (a changed GitHub host key, no network) fails here.
+      - name: Fetch the quiz
+        run: ssh staging 'cd /opt/lambdaria && bash fetch-quiz.sh'
+
       # The token reaches the VM only on stdin, for `docker login`, and the VM
       # logs out again whatever happens, so no usable credential stays there.
       #
-      # `up` names the services that must run (server, db, caddy): any failure
-      # there fails the deploy. The backup services are started in the next
-      # step, where a failure is only a warning. `--remove-orphans` removes
-      # only containers of services no longer in compose.yml, so the backup
+      # The import runs the new image against the new content and the quiz
+      # before anything restarts: if any check fails it writes nothing and
+      # exits non-zero, `&&` stops, and the running server keeps its image
+      # and content. Its log has counts and digests only (ADR 029).
+      #
+      # `up` names the services that must run (server, db, caddy), so the
+      # import (a compose profile) never starts with it; any failure there
+      # fails the deploy. The backup services are started in the next step,
+      # where a failure is only a warning. `--remove-orphans` removes only
+      # containers of services no longer in compose.yml, so the backup
       # containers are left alone here.
-      - name: Pull and restart
+      - name: Pull, import the content and restart
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -239,6 +260,7 @@ jobs:
           ssh staging "cd /opt/lambdaria \
             && docker login ghcr.io -u '${GITHUB_ACTOR}' --password-stdin >/dev/null \
             && docker compose pull --quiet \
+            && docker compose run --rm --no-TTY import \
             && docker compose up -d --remove-orphans server db caddy; \
             status=\$?; docker logout ghcr.io >/dev/null; exit \$status" <<< "$GITHUB_TOKEN"
           # `up -d` does not recreate Caddy when only the mounted Caddyfile or
@@ -266,6 +288,9 @@ jobs:
           body=$(curl --fail --silent --show-error --retry 10 --retry-delay 3 --retry-all-errors "${API_URL}/health")
           echo "$body"
           grep -Eq "\"protocol\":${want}[,}]" <<< "$body"
+          # The content is loaded: "ok" with the quiz, "lessons-only" until
+          # the quiz deploy key is authorized; "off" fails the deploy.
+          grep -Eq '"content":"(ok|lessons-only)"' <<< "$body"
 
       # The staging image is a release build without the `dev-login`
       # feature (ADR 023): the dev login route must not exist there.

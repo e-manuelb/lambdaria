@@ -1,7 +1,9 @@
 # Staging stack on the server VM, in /opt/lambdaria. The deploy workflow
 # uploads this file, the Caddyfile and the origin certificate, installs them
 # with install.sh (only if Caddy accepts them), writes IMAGE_TAG (the commit
-# SHA) to /opt/lambdaria/.env, runs `docker compose pull && docker compose
+# SHA) to /opt/lambdaria/.env, fetches the quiz with fetch-quiz.sh, runs
+# `docker compose pull`, then `docker compose run --rm import` (the content
+# import, which must pass before anything restarts), then `docker compose
 # up -d server db caddy`, reloads Caddy and then starts the backup services
 # with start-backup.sh, where a failure is only a warning. See docs/deploy.md.
 #
@@ -43,6 +45,31 @@ services:
     # Reachable only by Caddy, on the compose network; never published.
     expose:
       - "8080"
+
+  # The content import: a one-shot run of the server image, started only by
+  # the deploy with `docker compose run --rm import`, after the pull and
+  # before `up`. It checks /content (the lesson content, in the image) and
+  # /quiz (the VM's clone of the private quiz; empty until the owner
+  # authorizes the deploy key, which imports lessons only) and writes a new
+  # content version only if every check passes. A failure fails the deploy
+  # before the server restarts, so staging keeps its previous image and
+  # content. The profile keeps it out of `up` and `pull`; naming the
+  # service in `run` enables its profile.
+  import:
+    image: ghcr.io/e-manuelb/lambdaria-server:${IMAGE_TAG:?set IMAGE_TAG in .env}
+    profiles: ["import"]
+    command: ["import", "--content", "/content", "--quiz", "/quiz"]
+    environment:
+      RUST_LOG: info
+    # DATABASE_URL only; the import needs none of the server's settings.
+    env_file: db.env
+    volumes:
+      # Read-only: the import never writes to the quiz. fetch-quiz.sh makes
+      # its files readable by the image's lambdaria user (uid 10001).
+      - ./quiz:/quiz:ro
+    depends_on:
+      db:
+        condition: service_healthy
 
   db:
     # Pinned by digest (the multi-arch index of the tag), the same image as CI

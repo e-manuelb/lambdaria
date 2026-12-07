@@ -1,6 +1,15 @@
-# Only the Rust sources are needed to build the server image.
+# Only the Rust sources and the lesson content are needed to build the server
+# image. Everything else stays out, so nothing private can get in by mistake:
+# the image is public on GHCR, and the quiz (answers, hints, traps) lives in
+# the private lambdaria-quiz repository, never in this one. The VM fetches
+# it with its own deploy key (docs/deploy.md "The quiz").
 *
 !Cargo.toml
 !Cargo.lock
 !crates/
 crates/client/dist/
+!content/
+# A second safety net under content/: no quiz file and no hidden file (such
+# as a stray .git or an editor backup) is ever copied into the image.
+content/**/*quiz*
+content/**/.*
