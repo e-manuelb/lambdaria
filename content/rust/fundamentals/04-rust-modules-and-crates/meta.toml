@@ -1,0 +1,134 @@
+id = "rust-modules-and-crates"
+order = 4
+techniques = ["private-fields-with-a-constructor", "narrowest-visibility", "reexport-with-pub-use"]
+topic = "fundamentals"
+
+[npc_look]
+skin = "#c68a62"
+hair = "#7a3b1d"
+shirt = "#3f8f6b"
+pants = "#2f3342"
+hat = "#e4c14b"
+glasses = true
+hair_style = "long"
+dress = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "papeis_crate.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin papeis_crate"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "caminhos.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin caminhos"
+
+[[chapters.files]]
+name = "sem_caminho.rs"
+role = "example"
+lang = "rust"
+command = "cargo build --bin sem_caminho"
+
+[[chapters.files]]
+name = "incidente-mod-faltando.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "campos_privados.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin campos_privados"
+
+[[chapters.files]]
+name = "campo_alheio.rs"
+role = "example"
+lang = "rust"
+command = "cargo build --bin campo_alheio"
+
+[[chapters.files]]
+name = "armadilha.rs"
+role = "trap"
+lang = "rust"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente-privado.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "reexportar.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin reexportar"
+
+[[chapters.files]]
+name = "apelidos.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin apelidos"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "dependencia.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin dependencia"
+deps = ["serde_json"]
+
+[[chapters.files]]
+name = "regra_caret.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin regra_caret"
+
+[[chapters.files]]
+name = "incidente-versao.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
