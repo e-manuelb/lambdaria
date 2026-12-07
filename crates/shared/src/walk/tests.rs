@@ -214,6 +214,27 @@ fn offaxis_goes_diagonal_then_straight() {
 /// `rejoins_line_after_obstacle` in `path.rs`, for A* with the `off_line`
 /// tie-break; the greedy step gives it now.)
 #[test]
+fn straight_line_breaks_ties_before_direction_order() {
+    // The diagonal (3, 3) is a wall, so from (2, 2) toward (5, 5) the
+    // steps Right (3, 2) and Down (2, 3) tie on octile distance.
+    let map = grid(&[
+        "@.........",
+        "..........",
+        "..........",
+        "...W......",
+        "..........",
+        "..........",
+    ]);
+    let (at, to) = (pos(2, 2), pos(5, 5));
+    // Walk started at (2, 0): the line (2, 0)→(5, 5) runs closer to
+    // Right, so the line wins over `TIE_ORDER`, which lists Down first.
+    assert_eq!(greedy_step(&map, pos(2, 0), at, to), Some(pos(3, 2)));
+    // Walk started at (0, 0): both steps are as far from the line, so
+    // the direction order decides and Down wins.
+    assert_eq!(greedy_step(&map, pos(0, 0), at, to), Some(pos(2, 3)));
+}
+
+#[test]
 fn detour_happens_next_to_obstacle() {
     // A chair (`W`) one tile before the target, on the walk's row.
     let map = grid(&[
