@@ -278,6 +278,15 @@ Delivery. The honorifics are in the table above.
 | Pregoeiro Aristeu | Crier Aristeu | |
 | Sinaleiro Eustáquio | Signalman Eustáquio | |
 
+### Named NPCs of the Rust track
+
+Honorific plus a personal name or nickname-surname, shown in full as for
+Delivery. The honorifics are in the table above.
+
+| PT | EN | Notes |
+|---|---|---|
+| Mestra Cora Ferrugem | Master Cora Ferrugem | `Ferrugem` is rust; kept as her surname |
+
 ### Epithets and qualifiers
 
 | PT | EN | Used in |
@@ -713,6 +722,7 @@ into PT when editing PT text either.
 | backoff | |
 | batch | PT also uses `lote`; both are `batch` in EN |
 | bean | Spring |
+| binding | Rust: a name tied to a value by `let` |
 | borrow checker | Rust: the compiler stage that checks borrows |
 | boleto | a Brazilian payment slip; explain it once in EN where it first appears |
 | broker | |
@@ -772,11 +782,14 @@ into PT when editing PT text either.
 | rollback | |
 | rollout | |
 | scope | |
+| shadowing | Rust: a new `let` that reuses a name and hides the old binding |
 | single-flight | |
 | singleton | |
 | span | |
 | spike | |
 | starter | Spring Boot |
+| stderr | the error output channel, as opposed to `stdout` |
+| stdout | the standard output channel |
 | sticky session | |
 | stream | |
 | thread | |

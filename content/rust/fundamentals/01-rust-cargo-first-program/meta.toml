@@ -1,0 +1,125 @@
+id = "rust-cargo-first-program"
+order = 1
+techniques = ["read-the-first-error", "shadow-instead-of-mut", "cargo-check-first"]
+topic = "fundamentals"
+
+[npc_look]
+skin = "#b9784f"
+hair = "#2b1a12"
+shirt = "#c2552d"
+pants = "#3d3a36"
+hat = "#8a8f94"
+glasses = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "primeiro_programa.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin primeiro_programa"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ligacoes.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin ligacoes"
+
+[[chapters.files]]
+name = "armadilha.rs"
+role = "trap"
+lang = "rust"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "sem_mut.rs"
+role = "example"
+lang = "rust"
+command = "cargo build --bin sem_mut"
+
+[[chapters.files]]
+name = "dois_erros.rs"
+role = "example"
+lang = "rust"
+command = "cargo build --bin dois_erros"
+
+[[chapters.files]]
+name = "incidente-erros.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "formatando.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin formatando"
+
+[[chapters.files]]
+name = "armadilha-display.rs"
+role = "trap"
+lang = "rust"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incidente-stdout.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "perfil.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin perfil"
+
+[[chapters.files]]
+name = "perfil_release.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --release --bin perfil_release"
+
+[[chapters.files]]
+name = "incidente-binario.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
