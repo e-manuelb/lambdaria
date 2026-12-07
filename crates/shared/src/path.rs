@@ -20,11 +20,15 @@ const DIAGONAL: usize = 14;
 /// eight directions. A diagonal step never cuts the corner of a wall (see
 /// [`is_valid_step`]).
 ///
-/// "Cheapest" is decided in this order (spec 6.4):
+/// "Cheapest" is decided in this order (spec 6.4, ADR 036):
 /// 1. the shortest walk by the octile cost: 10 for a straight step, 14 for
 ///    a diagonal one;
-/// 2. among walks just as short, the one that changes direction least;
-/// 3. among those, the one that goes diagonally until it is lined up with
+/// 2. among walks just as short, the one that stays closest to the plain
+///    walk, the walk it would take on an empty floor ("diagonal until lined
+///    up, then straight"): it keeps that line up to an obstacle, sidesteps
+///    there and is back on the line right after;
+/// 3. among those, the one that changes direction least;
+/// 4. among those, the one that goes diagonally until it is lined up with
 ///    the target, then straight.
 ///
 /// The later rules only break ties, so they never make a walk longer.
@@ -52,6 +56,7 @@ pub fn find_path(map: &Map, from: TilePos, to: TilePos, max_len: usize) -> Optio
     // A walk of at most `max_len` steps costs at most this much, so a tile
     // whose estimate is already higher cannot be on one.
     let max_cost = max_len.saturating_mul(DIAGONAL);
+    let plain = PlainWalk::new(from, to);
 
     // The search runs over states, not tiles: a tile together with the
     // direction of the step that reached it, because whether the next step
@@ -100,7 +105,7 @@ pub fn find_path(map: &Map, from: TilePos, to: TilePos, max_len: usize) -> Optio
             if !is_valid_step(map, current.state.at, next) {
                 continue;
             }
-            let next_cost = spent.then(step_cost(current.state, dir, to));
+            let next_cost = spent.then(step_cost(current.state, dir, next, &plain));
             let state = State {
                 at: next,
                 heading: Some(dir),
@@ -281,17 +286,23 @@ struct State {
     heading: Option<Dir>,
 }
 
-/// The cost of a walk, compared field by field: length first, then turns,
-/// then straight steps taken too early.
+/// The cost of a walk, compared field by field: length first, then how far
+/// it strays from the plain walk, then turns, then straight steps taken too
+/// early.
 ///
 /// Book ch. 10 (traits): `derive(Ord)` compares the fields in the order they
 /// are written, so two walks are compared by `length`, and only when that is
-/// equal by `turns`, and so on. That is how the turn cost stays "smaller
-/// than any difference in length" without picking a magic weight.
+/// equal by `off_line`, and so on. That is how each rule stays "smaller than
+/// any difference in the rules before it" without picking a magic weight;
+/// adding a rule is adding a field in the right place.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct Cost {
     /// The octile length: 10 per straight step, 14 per diagonal.
     length: usize,
+    /// For every tile the walk steps on, how far that tile is from the
+    /// plain walk (see [`PlainWalk::off_line`]), added up: lower means the
+    /// walk keeps its line for longer.
+    off_line: usize,
     /// How many times the walk changes direction.
     turns: usize,
     /// Straight steps taken while the target was not yet lined up (not in
@@ -303,6 +314,7 @@ struct Cost {
 impl Cost {
     const ZERO: Cost = Cost {
         length: 0,
+        off_line: 0,
         turns: 0,
         early_straight: 0,
     };
@@ -311,6 +323,7 @@ impl Cost {
     fn then(self, step: Cost) -> Cost {
         Cost {
             length: self.length + step.length,
+            off_line: self.off_line + step.off_line,
             turns: self.turns + step.turns,
             early_straight: self.early_straight + step.early_straight,
         }
@@ -324,6 +337,13 @@ impl Cost {
 /// among equals, the one closest to the target (`remaining`), then the
 /// lowest state. That last field makes every tie break the same way, so
 /// the search is deterministic.
+///
+/// It also picks the side when an obstacle can be passed on either side
+/// at the same cost: where the two detours meet again, the state whose
+/// heading comes first in [`Dir`] is looked at first and keeps its walk.
+/// Upward steps come before downward ones and leftward before rightward,
+/// so on a row the walk passes in front of the obstacle (lower on the
+/// screen, never hidden behind it) and on a column it passes on the right.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct Open {
     /// Cost paid so far plus `remaining` in length: the cost of the
@@ -339,8 +359,8 @@ struct Open {
 impl Open {
     fn new(state: State, spent: Cost, to: TilePos) -> Open {
         let remaining = octile(state.at, to);
-        // Turns and early straight steps still to come are estimated as
-        // zero, which never overstates them, so A* stays exact.
+        // Straying, turns and early straight steps still to come are
+        // estimated as zero, which never overstates them, so A* stays exact.
         Open {
             estimate: spent.then(Cost {
                 length: remaining,
@@ -370,10 +390,11 @@ fn steps_at_least(a: TilePos, b: TilePos) -> usize {
     usize::from(a.x.abs_diff(b.x).max(a.y.abs_diff(b.y)))
 }
 
-/// What one step in direction `dir` costs, from `state`, on a walk to
-/// `to`.
-fn step_cost(state: State, dir: Dir, to: TilePos) -> Cost {
+/// What one step in direction `dir` costs, from `state` onto the tile
+/// `next`, on a walk whose plain walk is `plain`.
+fn step_cost(state: State, dir: Dir, next: TilePos, plain: &PlainWalk) -> Cost {
     let at = state.at;
+    let to = plain.to;
     let lined_up = at.x == to.x || at.y == to.y;
     Cost {
         length: if dir.is_diagonal() {
@@ -381,9 +402,94 @@ fn step_cost(state: State, dir: Dir, to: TilePos) -> Cost {
         } else {
             STRAIGHT
         },
+        off_line: plain.off_line(next),
         turns: usize::from(state.heading.is_some_and(|h| h != dir)),
         early_straight: usize::from(!dir.is_diagonal() && !lined_up),
     }
+}
+
+/// The walk from `from` to `to` on an empty floor, the line a walker keeps
+/// when nothing is in the way: diagonally from `from` to `corner`, where it
+/// is lined up with `to`, then straight to `to` (ADR 036).
+///
+/// One of the two legs may be empty (`corner` equal to `from` or to `to`).
+#[derive(Debug, Clone, Copy)]
+struct PlainWalk {
+    from: TilePos,
+    corner: TilePos,
+    to: TilePos,
+}
+
+impl PlainWalk {
+    fn new(from: TilePos, to: TilePos) -> PlainWalk {
+        // As many diagonal steps as the shorter side, towards `to`.
+        let diagonals = from.x.abs_diff(to.x).min(from.y.abs_diff(to.y));
+        let towards = |a: u16, b: u16| if b >= a { a + diagonals } else { a - diagonals };
+        PlainWalk {
+            from,
+            corner: TilePos {
+                x: towards(from.x, to.x),
+                y: towards(from.y, to.y),
+            },
+            to,
+        }
+    }
+
+    /// How far the tile `p` is from this walk, in half tiles: twice the
+    /// Chebyshev distance (the larger of the x and y gaps) from the centre
+    /// of `p` to the nearer of the two legs. Tiles on the walk get 0.
+    ///
+    /// It looks only at the tile, never at the walk so far, so the cost of
+    /// a walk is a plain sum over its tiles and A* stays exact. Half tiles
+    /// keep it a whole number (a tile can sit half a tile off a diagonal),
+    /// so native and WebAssembly builds give the same answer.
+    fn off_line(&self, p: TilePos) -> usize {
+        let diagonal = twice_to_diagonal(self.from, self.corner, p);
+        let straight =
+            2 * gap(p.x, self.corner.x, self.to.x).max(gap(p.y, self.corner.y, self.to.y));
+        diagonal.min(straight)
+    }
+}
+
+/// How far `v` is from the range between `a` and `b` (either order): 0
+/// inside it.
+fn gap(v: u16, a: u16, b: u16) -> usize {
+    let (low, high) = (a.min(b), a.max(b));
+    // Book ch. 3 (data types): `saturating_sub` stops at 0 instead of
+    // underflowing the `u16`, so at most one of the two terms is non-zero:
+    // how far `v` is below the range, or how far above it.
+    usize::from(low.saturating_sub(v) + v.saturating_sub(high))
+}
+
+/// Twice the Chebyshev distance from `p` to the diagonal segment from `a`
+/// to `c` (`c` lies on a diagonal of `a`, or is `a`).
+///
+/// The segment's points are `a + t·(sx, sy)` for `t` from 0 to `d`. Seen
+/// along the diagonal, `p` sits at `u` steps in x and `v` in y; its gap to
+/// the point at `t` is the larger of `|u - t|` and `|v - t|`. The best `t`
+/// is halfway between `u` and `v`, `(u + v) / 2`, which leaves a gap of
+/// `|u - v| / 2`; when that `t` falls off the segment, the nearer end is
+/// the closest point. Doubling every gap keeps the halves whole.
+fn twice_to_diagonal(a: TilePos, c: TilePos, p: TilePos) -> usize {
+    // Book ch. 3 (data types): `i32::from` widens the `u16` coordinates
+    // losslessly, so the differences below can go negative.
+    let along = |a: u16, c: u16, p: u16| {
+        let sign = if c >= a { 1 } else { -1 };
+        (i32::from(p) - i32::from(a)) * sign
+    };
+    let (u, v) = (along(a.x, c.x, p.x), along(a.y, c.y, p.y));
+    let d = i32::from(a.x.abs_diff(c.x));
+    let twice = if u + v < 0 {
+        2 * u.abs().max(v.abs())
+    } else if u + v > 2 * d {
+        2 * (u - d).abs().max((v - d).abs())
+    } else {
+        (u - v).abs()
+    };
+    // Book ch. 3 (data types): `twice` is never negative; `unsigned_abs`
+    // gives it as a `u32`, and `as usize` widens that without loss on the
+    // 32- and 64-bit targets the game builds for.
+    twice.unsigned_abs() as usize
 }
 
 /// Follows `came_from` back from the state `end` to the start and returns
@@ -902,7 +1008,10 @@ mod tests {
             assert!(turns_of(centre, &path) <= 1, "{path:?}");
         }
 
-        // Round an obstacle: still the fewest turns of the shortest walks.
+        // Round an obstacle the walk keeps its row up to the wall and is
+        // back on it right after (ADR 036). Before, the fewest turns won
+        // here: it left the row at the start and came back at the end, two
+        // turns; now it sidesteps at the wall, four turns, same length.
         let map = grid(&[
             "@.......", //
             "...W....", "...W....", "........",
@@ -911,7 +1020,19 @@ mod tests {
         let path = find_path(&map, from, to, 50).unwrap();
         assert_walk(&map, from, to, &path);
         assert_eq!(cost_of(from, &path), 5 * 10 + 2 * 14);
-        assert_eq!(turns_of(from, &path), 2, "{path:?}");
+        assert_eq!(
+            path,
+            vec![
+                pos(1, 2),
+                pos(2, 3),
+                pos(3, 3),
+                pos(4, 3),
+                pos(5, 2),
+                pos(6, 2),
+                pos(7, 2)
+            ]
+        );
+        assert_eq!(turns_of(from, &path), 4, "{path:?}");
     }
 
     /// The turn cost only breaks ties: every path is exactly as long, in
@@ -978,6 +1099,193 @@ mod tests {
                 assert_eq!(find_path(&map, from, to, 50).as_ref(), Some(&first));
             }
         }
+    }
+
+    /// The owner's chair case (2026-12-07, ADR 036): a straight walk with an
+    /// obstacle near its end keeps its line up to the tile next to the
+    /// obstacle and only sidesteps there, instead of leaving the line at
+    /// the start.
+    #[test]
+    fn detour_starts_near_obstacle() {
+        // A chair (`W`) one tile before the target, on the walk's row.
+        let map = grid(&[
+            "@.........", //
+            "..........",
+            "........W.",
+            "..........",
+            "..........",
+        ]);
+        let (from, to) = (pos(0, 2), pos(9, 2));
+        let path = find_path(&map, from, to, 50).unwrap();
+        assert_walk(&map, from, to, &path);
+        // On the row up to (6, 2). A diagonal step never cuts the corner of
+        // the chair, so the sidestep starts one tile before it: (7, 2) then
+        // (8, 3) would clip it. Along the chair, then up onto the target.
+        assert_eq!(&path[..6], (1..=6).map(|x| pos(x, 2)).collect::<Vec<_>>());
+        assert_eq!(&path[6..], &[pos(7, 3), pos(8, 3), pos(9, 3), pos(9, 2)]);
+
+        // A bench in the middle of a corridor three tiles wide: the walk
+        // keeps the middle row up to the bench.
+        let map = grid(&[
+            "WWWWWWWWWWWW", //
+            "@...........",
+            ".....W......",
+            "............",
+            "WWWWWWWWWWWW",
+        ]);
+        let (from, to) = (pos(0, 2), pos(11, 2));
+        let path = find_path(&map, from, to, 50).unwrap();
+        assert_walk(&map, from, to, &path);
+        assert_eq!(&path[..3], (1..=3).map(|x| pos(x, 2)).collect::<Vec<_>>());
+        assert_eq!(&path[3..6], &[pos(4, 3), pos(5, 3), pos(6, 3)]);
+        assert_eq!(&path[6..], (7..=11).map(|x| pos(x, 2)).collect::<Vec<_>>());
+    }
+
+    /// After the obstacle the walk is back on its line at once: off it
+    /// only on the three tiles beside the bench (no diagonal may cut the
+    /// bench's corner, so a shorter sidestep is not a legal walk).
+    ///
+    /// Which side: the two sides tie on every rule, and the tie is broken
+    /// the same way every time (see `Open`). On a row the walk passes in
+    /// front of the bench (the lower side on the screen), so it is never
+    /// drawn hidden behind it; on a column it passes on the right.
+    #[test]
+    fn rejoins_line_after_obstacle() {
+        let map = grid(&[
+            "@.........", //
+            "..........",
+            "....W.....",
+            "..........",
+            "..........",
+        ]);
+        let (from, to) = (pos(0, 2), pos(9, 2));
+        let path = find_path(&map, from, to, 50).unwrap();
+        assert_walk(&map, from, to, &path);
+        let off: Vec<_> = path.iter().copied().filter(|p| p.y != 2).collect();
+        assert_eq!(off, vec![pos(3, 3), pos(4, 3), pos(5, 3)], "{path:?}");
+        assert_eq!(path[5], pos(6, 2), "back on the row right after");
+        // The same going the other way, from a tile right next to the
+        // bench, and down and up a column.
+        let path = find_path(&map, to, from, 50).unwrap();
+        let off: Vec<_> = path.iter().copied().filter(|p| p.y != 2).collect();
+        assert_eq!(off, vec![pos(5, 3), pos(4, 3), pos(3, 3)], "{path:?}");
+        let path = find_path(&map, pos(3, 2), to, 50).unwrap();
+        assert_eq!(&path[..3], &[pos(3, 3), pos(4, 3), pos(5, 3)]);
+        assert_eq!(path[3], pos(6, 2));
+        let map = grid(&[
+            "@....", //
+            ".....", ".....", ".....", "..W..", ".....", ".....", ".....",
+        ]);
+        let (from, to) = (pos(2, 0), pos(2, 7));
+        for (from, to) in [(from, to), (to, from)] {
+            let path = find_path(&map, from, to, 50).unwrap();
+            assert_walk(&map, from, to, &path);
+            let mut off: Vec<_> = path.iter().copied().filter(|p| p.x != 2).collect();
+            off.sort();
+            assert_eq!(off, vec![pos(3, 3), pos(3, 4), pos(3, 5)], "{path:?}");
+        }
+    }
+
+    /// The new tie-break never makes a walk longer: over many pairs, on
+    /// test maps and on the plaza, the walk costs exactly what Dijkstra's
+    /// search says is the least.
+    #[test]
+    fn path_length_unchanged_by_tiebreak() {
+        let maps = [
+            grid(&[
+                "@.........", //
+                "....W.....",
+                "....W..WW.",
+                ".......WW.",
+                "..W.......",
+                "..........",
+            ]),
+            grid(&[
+                "@.........", //
+                "...WW.....",
+                "...WW.W...",
+                "......W...",
+                ".W........",
+            ]),
+            plaza().clone(),
+        ];
+        for map in &maps {
+            let width = usize::from(map.width());
+            let tiles = walkable_tiles(map);
+            let mut rng = Rng(0xC4A1_2026_1207);
+            for _ in 0..80 {
+                let from = tiles[rng.below(tiles.len())];
+                let costs = costs_from(map, from);
+                for _ in 0..3 {
+                    let to = tiles[rng.below(tiles.len())];
+                    let cheapest = costs[usize::from(to.y) * width + usize::from(to.x)];
+                    let path = find_path(map, from, to, usize::MAX);
+                    assert_eq!(
+                        path.as_ref().map(|p| cost_of(from, p)),
+                        cheapest,
+                        "{from:?} -> {to:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// On open floor a walk to an off-axis target still reads as one
+    /// line or one bend: never a zigzag that hugs the straight line.
+    #[test]
+    fn open_floor_walk_has_at_most_one_bend() {
+        let map = grid(&[
+            "@.........",
+            "..........",
+            "..........",
+            "..........",
+            "..........",
+            "..........",
+        ]);
+        let tiles = walkable_tiles(&map);
+        for &from in &tiles {
+            for &to in &tiles {
+                let path = find_path(&map, from, to, 50).unwrap();
+                assert!(turns_of(from, &path) <= 1, "{from:?} -> {to:?}: {path:?}");
+                // And the bend is "diagonal until lined up, then straight".
+                if let Some(first) = path.first()
+                    && from.x != to.x
+                    && from.y != to.y
+                {
+                    assert!(first.x != from.x && first.y != from.y, "{path:?}");
+                }
+            }
+        }
+    }
+
+    /// A diagonal walk with a 2 × 2 table on its line: it keeps the
+    /// diagonal up to the table, goes along one side of it, and is back on
+    /// the diagonal right after.
+    #[test]
+    fn diagonal_around_a_table() {
+        let map = grid(&[
+            "@.......", //
+            "........", "........", "...WW...", "...WW...", "........", "........", "........",
+        ]);
+        let (from, to) = (pos(0, 0), pos(7, 7));
+        let path = find_path(&map, from, to, 50).unwrap();
+        assert_walk(&map, from, to, &path);
+        // On the diagonal up to the table's corner...
+        assert_eq!(&path[..2], &[pos(1, 1), pos(2, 2)]);
+        // ...down its left side and along its front (no diagonal may cut
+        // its corners)...
+        assert_eq!(
+            &path[2..7],
+            &[pos(2, 3), pos(2, 4), pos(2, 5), pos(3, 5), pos(4, 5)]
+        );
+        // ...and back on the diagonal right after.
+        assert_eq!(&path[7..], &[pos(5, 5), pos(6, 6), pos(7, 7)]);
+        // Coming down the other diagonal it also passes in front.
+        let (from, to) = (pos(7, 0), pos(0, 7));
+        let path = find_path(&map, from, to, 50).unwrap();
+        assert_walk(&map, from, to, &path);
+        assert_eq!(&path[..2], &[pos(6, 1), pos(5, 2)]);
+        assert_eq!(&path[7..], &[pos(2, 5), pos(1, 6), pos(0, 7)]);
     }
 
     #[test]

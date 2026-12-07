@@ -1507,6 +1507,45 @@ mod tests {
         assert_eq!(w.your_dest(), Some(tile(10, 11)));
     }
 
+    /// Mixed versions during a deploy (ADR 036): a client still on the old
+    /// tie-break predicts the old walk round an obstacle (off the row at
+    /// once, back at the end), while the new server sends the new one
+    /// (on the row up to the obstacle, sidestep there). Same target, same
+    /// length, different tiles: the client drops its guess and walks the
+    /// server's path to the end, with no jump and no freeze.
+    #[test]
+    fn old_prediction_gives_way_to_the_server_walk() {
+        let mut w = room();
+        // An obstacle at (13, 10); Ana at (10, 10) goes to (15, 10).
+        let old = vec![
+            tile(11, 11),
+            tile(12, 11),
+            tile(13, 11),
+            tile(14, 11),
+            tile(15, 10),
+        ];
+        let new = vec![
+            tile(11, 10),
+            tile(12, 11),
+            tile(13, 11),
+            tile(14, 11),
+            tile(15, 10),
+        ];
+        w.predict(old, 0.0);
+        let drawn = pos(&w, 100.0);
+        walk(&mut w, &new, 100.0);
+        assert!(close(pos(&w, 100.0), drawn), "no jump");
+        assert_eq!(w.your_dest(), Some(tile(15, 10)));
+        // It walks the server's tiles: it is on (13, 11) partway through,
+        // and stands on the target once the walk is over.
+        let end = w.your_walk_end();
+        assert!(end > 100.0 && end.is_finite(), "{end}");
+        assert!((100..end as u32).any(|t| w.your_tile(f64::from(t)) == Some(tile(13, 11))));
+        assert!(close(pos(&w, end), Point { x: 15.0, y: 10.0 }));
+        assert_eq!(w.your_tile(end + 1000.0), Some(tile(15, 10)));
+        assert!(!w.tick(end + 1000.0), "nothing left to animate");
+    }
+
     /// A refused step: go back to the server's tile; the predicted answer
     /// that might still come is not kept any more.
     #[test]
