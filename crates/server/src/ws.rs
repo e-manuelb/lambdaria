@@ -654,8 +654,8 @@ async fn handle(
         } => {
             // The seat first, before any read: an older connection of the
             // account is told to end now, so it stops playing while this
-            // one gets ready (ADR 039). If this one fails below, dropping
-            // the seat frees it.
+            // one gets ready (ADR 039). If this one fails below,
+            // `refuse_join` frees the seat.
             let seat = rooms.take_seat(writer.account);
             // Watch before reading, so a change made in between still
             // brings a reload.
@@ -668,7 +668,7 @@ async fn handle(
                 // no account data.
                 Err(error) => {
                     tracing::error!("reading mutes and blocks at join failed, closing: {error}");
-                    close_socket(&mut socket, close_code::ERROR, "try again", write_timeout).await;
+                    refuse_join(socket, seat, write_timeout).await;
                     return;
                 }
             }
@@ -680,7 +680,7 @@ async fn handle(
                 Ok(view) => view,
                 Err(error) => {
                     tracing::error!("reading progress at join failed, closing: {error}");
-                    close_socket(&mut socket, close_code::ERROR, "try again", write_timeout).await;
+                    refuse_join(socket, seat, write_timeout).await;
                     return;
                 }
             };
@@ -1812,6 +1812,27 @@ async fn finish_close(socket: &mut WebSocket) {
     .await;
 }
 
+/// Ends a connection whose account could not be got ready, after it took
+/// the seat (board row 431). The seat is freed first, so the account is
+/// never held by a connection that will not play; then the client gets
+/// `ServerError` and a 1011 close, and reconnects by itself.
+async fn refuse_join(mut socket: WebSocket, seat: Seat, timeout: Duration) {
+    // Book ch. 15 (Drop): `drop` runs `Seat`'s `Drop` now rather than at
+    // the end of the function, before any wait on the client below. It
+    // frees the seat only if no newer connection took it meanwhile.
+    drop(seat);
+    let error = ServerMsg::Error {
+        code: ErrorCode::ServerError,
+    };
+    if send_text(&mut socket, encode(&error), timeout)
+        .await
+        .is_ok()
+    {
+        close_socket(&mut socket, close_code::ERROR, "try again", timeout).await;
+        finish_close(&mut socket).await;
+    }
+}
+
 /// Sends a Close frame with `code`, giving up after `timeout`.
 async fn close_socket(
     socket: &mut WebSocket,
@@ -1979,5 +2000,92 @@ mod tests {
         };
         assert_eq!(u16::from(close.code), CLOSE_NO_RECONNECT);
         assert_eq!(close.reason.as_str(), CLOSE_REASON_REPLACED);
+    }
+
+    /// A pool whose every query fails at once: nothing listens on port 1.
+    fn broken_pool() -> PgPool {
+        sqlx::postgres::PgPoolOptions::new()
+            .acquire_timeout(Duration::from_millis(500))
+            .connect_lazy("postgres://lambdaria@127.0.0.1:1/lambdaria")
+            .unwrap()
+    }
+
+    /// The next text frame from the server, as a message.
+    async fn next_msg(
+        client: &mut tokio_tungstenite::WebSocketStream<
+            tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+        >,
+    ) -> ServerMsg {
+        match client.next().await {
+            Some(Ok(tungstenite::Message::Text(text))) => decode(&text).unwrap(),
+            other => panic!("expected a text frame, got {other:?}"),
+        }
+    }
+
+    /// Board row 431: when the reads after taking the seat fail, the seat
+    /// is freed before the client is told, the client gets `ServerError`
+    /// and a 1011 close (it reconnects), and the next login of the account
+    /// takes the seat as usual.
+    #[tokio::test]
+    async fn a_failed_join_frees_the_seat() {
+        const ANA: i64 = 7;
+        let rooms = Arc::new(Rooms::new(Settings::default()));
+        // An older tab of the account, which the failed join replaces.
+        let mut older = rooms.take_seat(ANA);
+        let (socket, mut client) = socket_pair().await;
+        let player = Player::Account {
+            name: "Ana".to_string(),
+            look: crate::guest::look(),
+            lang: Lang::Pt,
+            writer: Writer {
+                account: ANA,
+                pool: broken_pool(),
+                wait: None,
+                needs_lesson: false,
+            },
+        };
+        let task = tokio::spawn(handle(
+            socket,
+            Arc::clone(&rooms),
+            Arc::new(ChatBuckets::new(5, Duration::from_secs(10))),
+            Arc::default(),
+            None,
+            Arc::new(KeyStore::new(None)),
+            player,
+        ));
+
+        assert!(matches!(
+            next_msg(&mut client).await,
+            ServerMsg::Hello { .. }
+        ));
+        assert_eq!(
+            next_msg(&mut client).await,
+            ServerMsg::Error {
+                code: ErrorCode::ServerError
+            }
+        );
+        // Freed before the error was sent, not after the close.
+        assert!(
+            !rooms.holds_seat(ANA),
+            "the failed join still holds the seat"
+        );
+        assert_eq!(older.ended_now(), Some(Ended::Replaced));
+        match client.next().await {
+            Some(Ok(tungstenite::Message::Close(Some(frame)))) => {
+                assert_eq!(u16::from(frame.code), close_code::ERROR);
+            }
+            other => panic!("expected the close frame, got {other:?}"),
+        }
+        // The client's Close reply ends the handshake, and the task.
+        let _ = client.next().await;
+        tokio::time::timeout(Duration::from_secs(2), task)
+            .await
+            .expect("the connection ends")
+            .unwrap();
+
+        // The next login takes the seat, and nobody tells it to end.
+        let mut next = rooms.take_seat(ANA);
+        assert!(rooms.holds_seat(ANA));
+        assert_eq!(next.ended_now(), None);
     }
 }

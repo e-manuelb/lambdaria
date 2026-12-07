@@ -515,7 +515,7 @@ pub enum ServerMsg {
     BossRefused { reason: BossRefusal },
 }
 
-/// Why the server rejected a client frame.
+/// Why the server rejected a client frame, or could not serve the client.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ErrorCode {
@@ -523,6 +523,9 @@ pub enum ErrorCode {
     BadMessage,
     /// Written for another [`PROTOCOL_VERSION`]; the client must reload.
     ProtocolMismatch,
+    /// The server failed to get the player ready (a database error). The
+    /// connection then closes with 1011, and the client reconnects.
+    ServerError,
 }
 
 /// Why [`decode`] failed.
@@ -730,6 +733,16 @@ mod tests {
     fn joined_wire_format() {
         let wire = format!(r#"{{"v":2,"msg":{{"type":"joined","player":{ANA_JSON}}}}}"#);
         pinned(ServerMsg::Joined { player: ana() }, &wire);
+    }
+
+    #[test]
+    fn server_error_wire_format() {
+        pinned(
+            ServerMsg::Error {
+                code: ErrorCode::ServerError,
+            },
+            r#"{"v":2,"msg":{"type":"error","code":"server_error"}}"#,
+        );
     }
 
     #[test]

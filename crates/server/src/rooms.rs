@@ -297,6 +297,13 @@ impl Rooms {
         }
     }
 
+    /// Whether a connection holds the seat of `account`.
+    #[cfg(test)]
+    pub(crate) fn holds_seat(&self, account: i64) -> bool {
+        let seats = self.seats.lock().unwrap();
+        seats.by_account.contains_key(&account)
+    }
+
     /// Closes the open connection of a deleted account (ADR 028), and any
     /// it opens later with a session read before the deletion. Returns
     /// how many were open: 0 or 1.

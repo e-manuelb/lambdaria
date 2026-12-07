@@ -523,6 +523,23 @@ mod tests {
         assert_eq!(session.on_close(1000, ""), Action::Stop);
     }
 
+    /// The server could not get the account ready (board row 431): the
+    /// error changes nothing, and its 1011 close reconnects as usual.
+    #[test]
+    fn server_error_then_1011_reconnects() {
+        let mut session = Session::new();
+        session.on_text(&hello());
+        let error = encode(&ServerMsg::Error {
+            code: ErrorCode::ServerError,
+        });
+        assert_eq!(session.on_text(&error), Action::None);
+        assert_eq!(session.status(), &ConnStatus::Connected { protocol: 1 });
+        assert_eq!(
+            session.on_close(1011, "try again"),
+            Action::Reconnect { after_ms: 1_000 }
+        );
+    }
+
     /// The frame the server sends to old M0 tabs (protocol 1) must not
     /// disturb a current client.
     #[test]
