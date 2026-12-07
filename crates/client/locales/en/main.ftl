@@ -297,7 +297,42 @@ ide-note-hint = Tap a marked line to see its note.
 # $file is the example's file name.
 ide-terminal-idle = Tap Run to run { $file }.
 ide-exit-code = process exited with code { $code }
-# Shown where a trap, an incident or the questions go, while they cannot
-# be played (until the study session drives them, M3 Task 17).
+# Shown where a trap, an incident or the questions go when the content
+# was imported without the quiz (the server's AssessmentUnavailable).
 assessment-unavailable = Assessment unavailable right now.
 assessment-unavailable-hint = This chapter's questions will be back soon. You can reread the files meanwhile.
+
+# The judged steps (M3 Task 17, reference m3-lessons-ide): traps,
+# incidents and quiz.sh. The code, questions, options, hints and the
+# explanations ($text) come from the server, after each answer.
+trap-find-bug = Find the line with the bug
+trap-find-practice = Find the line with the bad practice
+trap-find-security = Find the line with the security flaw
+trap-wrong = Line { $n }: not this one.
+trap-right = Found it! Line { $n }.
+# The trap's pretend check in the terminal: $file is the file name, $n
+# the line picked.
+trap-check = ./check { $file } --line { $n }
+ide-hint = Hint: { $text }
+ide-why = Why: { $text }
+answer-wrong = Not yet.
+answer-right = Right!
+incident-question = Incident question
+quiz-question-of = Question { $i } of { $n }
+quiz-pick-line = Tap the line with the problem.
+quiz-pick-option = Pick what completes the code.
+quiz-try-again = Try again
+quiz-answer-again = Answer again
+quiz-next-question = Next question
+quiz-finish = Finish chapter
+# The blank (____) of a "complete" question, read aloud.
+quiz-blank = blank
+connection-lost = Connection lost. Reconnecting…
+connection-restart = Reconnected. The chapter starts over, since nothing is saved until it is done.
+# Why the server refused a study message; nothing changed.
+study-locked = This chapter is locked for you.
+study-out-of-order = Not yet: finish the earlier steps first.
+study-not-asked = That was already answered, or is not open now.
+study-no-session = The chapter is not running. Close it and open it again.
+study-slow-down = Slow down! Wait a moment and try again.
+study-server-error = Something went wrong on the server. Try again.

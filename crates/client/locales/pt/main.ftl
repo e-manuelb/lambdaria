@@ -297,7 +297,42 @@ ide-note-hint = Toque numa linha marcada para ver a nota dela.
 # $file is the example's file name.
 ide-terminal-idle = Toque em Executar para rodar { $file }.
 ide-exit-code = processo terminou com código { $code }
-# Shown where a trap, an incident or the questions go, while they cannot
-# be played (until the study session drives them, M3 Task 17).
+# Shown where a trap, an incident or the questions go when the content
+# was imported without the quiz (the server's AssessmentUnavailable).
 assessment-unavailable = Avaliação indisponível no momento.
 assessment-unavailable-hint = As perguntas deste capítulo voltam em breve. Você pode reler os arquivos enquanto isso.
+
+# The judged steps (M3 Task 17, reference m3-lessons-ide): traps,
+# incidents and quiz.sh. The code, questions, options, hints and the
+# explanations ($text) come from the server, after each answer.
+trap-find-bug = Encontre a linha com o bug
+trap-find-practice = Encontre a linha com a má prática
+trap-find-security = Encontre a linha com a falha de segurança
+trap-wrong = Linha { $n }: ainda não.
+trap-right = Achou! Linha { $n }.
+# The trap's pretend check in the terminal: $file is the file name, $n
+# the line picked.
+trap-check = ./check { $file } --line { $n }
+ide-hint = Dica: { $text }
+ide-why = Por quê: { $text }
+answer-wrong = Ainda não.
+answer-right = Isso!
+incident-question = Pergunta do incidente
+quiz-question-of = Pergunta { $i } de { $n }
+quiz-pick-line = Toque na linha com o problema.
+quiz-pick-option = Escolha o que completa o código.
+quiz-try-again = Tente de novo
+quiz-answer-again = Responder de novo
+quiz-next-question = Próxima pergunta
+quiz-finish = Concluir capítulo
+# The blank (____) of a "complete" question, read aloud.
+quiz-blank = lacuna
+connection-lost = Conexão perdida. Reconectando…
+connection-restart = Reconectado. O capítulo recomeça do início, porque nada é salvo antes de concluí-lo.
+# Why the server refused a study message; nothing changed.
+study-locked = Este capítulo está bloqueado para você.
+study-out-of-order = Ainda não: termine antes os passos anteriores.
+study-not-asked = Isso já foi respondido ou não está aberto agora.
+study-no-session = O capítulo não está em andamento. Feche e abra de novo.
+study-slow-down = Calma! Espere um pouco e tente de novo.
+study-server-error = Algo deu errado no servidor. Tente de novo.

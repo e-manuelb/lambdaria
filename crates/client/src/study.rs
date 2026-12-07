@@ -3,7 +3,12 @@
 //! was done. The catalog and the master dialogue draw from it; nothing here
 //! decides a lock or a result (the server is the judge).
 //!
+//! The chapter going on in the IDE, judged by the server, is in
+//! [`chapter`] (M3 Task 17).
+//!
 //! Plain Rust, tested on the host.
+
+pub mod chapter;
 
 use lambdaria_shared::content::{MasterId, TechniqueId};
 use lambdaria_shared::progress::{ChapterProgress, Progress, ProgressView};
@@ -58,6 +63,25 @@ impl Study {
                 true
             }
             _ => false,
+        }
+    }
+
+    /// Shows chapter `chapter` of `master` as done (`extra` for the extra
+    /// chapter) after the server's `ChapterDone`. A guest gets no
+    /// `Progress` frame (M3 Task 11), so without this the master's list
+    /// would still show that chapter as the current one. Progress only
+    /// grows, as on the server; an account's next `Progress` replaces it.
+    pub fn show_done(&mut self, master: &MasterId, chapter: u8, extra: bool) {
+        let row = self
+            .view
+            .progress
+            .chapters
+            .entry(master.clone())
+            .or_default();
+        if extra {
+            row.extra_done = true;
+        } else {
+            row.required_done = row.required_done.max(chapter);
         }
     }
 
@@ -129,5 +153,26 @@ mod tests {
         assert!(study.take_finished(&m("rtt")).is_none());
 
         assert!(!study.apply(&ServerMsg::Reported));
+    }
+
+    #[test]
+    fn chapter_done_shows_in_the_list_and_only_grows() {
+        let mut study = Study::default();
+        study.show_done(&m("rtt"), 1, false);
+        assert_eq!(
+            study.chapters_of(&m("rtt")).map(|c| c.required_done),
+            Some(1)
+        );
+        // Taking chapter 1 again after 2 does not go back.
+        study.show_done(&m("rtt"), 2, false);
+        study.show_done(&m("rtt"), 1, false);
+        study.show_done(&m("rtt"), 4, true);
+        assert_eq!(
+            study.chapters_of(&m("rtt")),
+            Some(ChapterProgress {
+                required_done: 2,
+                extra_done: true
+            })
+        );
     }
 }

@@ -161,12 +161,42 @@ pub struct Marks {
     pub selected: Option<u16>,
     /// The typing position, while typing.
     pub typing: Option<(usize, usize)>,
+    /// A line the server said was wrong (red), and the right one (green)
+    /// (M3 Task 17: traps and `bug` questions).
+    pub bad: Option<u16>,
+    pub good: Option<u16>,
 }
+
+/// The blank of a `complete` question (`____`) in its code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Blank<'a> {
+    /// Plain code: `____` is just text.
+    None,
+    /// The blank to fill, in gold.
+    Open,
+    /// After a right answer: the text that filled it, in green.
+    Filled(&'a str),
+}
+
+/// What marks a blank in a `complete` question's code.
+pub const BLANK: &str = "____";
 
 /// The lines of a file as HTML, numbered, with the notes' gutter marks;
 /// while typing, only the part typed so far, with the cursor. Each line
 /// carries its number in `data-n`, which the editor's click reads.
 pub fn lines_html(lines: &[Line], notes: &BTreeMap<u16, String>, marks: Marks) -> String {
+    lines_html_with(lines, notes, marks, Blank::None, "")
+}
+
+/// [`lines_html`] with a `complete` question's blank; `blank_label` is the
+/// blank's spoken name ("blank").
+pub fn lines_html_with(
+    lines: &[Line],
+    notes: &BTreeMap<u16, String>,
+    marks: Marks,
+    blank: Blank,
+    blank_label: &str,
+) -> String {
     let shown = marks
         .typing
         .map_or(lines.len(), |(line, _)| (line + 1).min(lines.len()));
@@ -187,6 +217,12 @@ pub fn lines_html(lines: &[Line], notes: &BTreeMap<u16, String>, marks: Marks) -
         }
         if selected {
             out.push_str(" sel");
+        }
+        if marks.bad == Some(number) {
+            out.push_str(" bad");
+        }
+        if marks.good == Some(number) {
+            out.push_str(" good");
         }
         out.push_str("\" data-n=\"");
         out.push_str(&n);
@@ -216,7 +252,7 @@ pub fn lines_html(lines: &[Line], notes: &BTreeMap<u16, String>, marks: Marks) -
             _ => None,
         };
         for (class, text) in cut.as_deref().unwrap_or(&line.pieces) {
-            html::span(&mut out, class, text);
+            piece_html(&mut out, class, text, blank, blank_label);
         }
         if cut.is_some() {
             html::span(&mut out, "tcur", "");
@@ -224,6 +260,40 @@ pub fn lines_html(lines: &[Line], notes: &BTreeMap<u16, String>, marks: Marks) -
         out.push_str("</span></div>");
     }
     out
+}
+
+/// One coloured piece; with a blank to show, its `____` becomes the gold
+/// blank or the green text that filled it.
+fn piece_html(out: &mut String, class: &str, text: &str, blank: Blank, label: &str) {
+    // Book ch. 6 (`if let` with a tuple pattern): only a piece that holds
+    // the blank, in code that has one, is split around it.
+    if let (Blank::Open | Blank::Filled(_), Some((before, after))) = (blank, text.split_once(BLANK))
+    {
+        html::span(out, class, before);
+        match blank {
+            Blank::Filled(fill) => html::span(out, "qblank fill", fill),
+            _ => {
+                out.push_str("<span class=\"qblank\" role=\"img\" aria-label=\"");
+                html::text(out, label);
+                out.push_str("\">");
+                out.push_str(BLANK);
+                out.push_str("</span>");
+            }
+        }
+        html::span(out, class, after);
+    } else {
+        html::span(out, class, text);
+    }
+}
+
+/// What filled the blank: the `filled` line the server sent after a right
+/// answer, without the text around the blank in `line` (the question's
+/// line with `____`). `None` when the two do not line up.
+pub fn fill_of<'a>(line: &str, filled: &'a str) -> Option<&'a str> {
+    let (before, after) = line.split_once(BLANK)?;
+    // The server trims the end of the filled line.
+    let rest = filled.strip_prefix(before)?;
+    rest.strip_suffix(after.trim_end())
 }
 
 #[cfg(test)]
@@ -305,7 +375,7 @@ mod tests {
             &notes,
             Marks {
                 selected: Some(2),
-                typing: None,
+                ..Marks::default()
             },
         );
         assert!(all.starts_with("<div class=\"l\" data-n=\"1\"><span class=\"g\">1</span>"));
@@ -323,9 +393,41 @@ mod tests {
             Marks {
                 selected: Some(2),
                 typing: Some((0, 3)),
+                ..Marks::default()
             },
         );
         assert!(typed.contains(">a &lt;</span><span class=\"tcur\"></span>"));
         assert!(!typed.contains("data-n=\"2\""));
+    }
+
+    #[test]
+    fn blank_shows_open_then_filled() {
+        let lines = lay_out("long rtt = replyAt ____ sentAt;", "java");
+        let marks = Marks {
+            good: Some(1),
+            ..Marks::default()
+        };
+        let open = lines_html_with(
+            &lines,
+            &BTreeMap::new(),
+            Marks::default(),
+            Blank::Open,
+            "blank",
+        );
+        assert!(
+            open.contains("<span class=\"qblank\" role=\"img\" aria-label=\"blank\">____</span>")
+        );
+        let line = "long rtt = replyAt ____ sentAt;";
+        let fill = fill_of(line, "long rtt = replyAt - sentAt;");
+        assert_eq!(fill, Some("-"));
+        let done = lines_html_with(&lines, &BTreeMap::new(), marks, Blank::Filled("-"), "blank");
+        assert!(done.contains("class=\"l good\""));
+        assert!(done.contains("<span class=\"qblank fill\">-</span>"));
+        assert!(!done.contains(BLANK));
+        // Plain code keeps `____` as text.
+        let plain = lines_html(&lines, &BTreeMap::new(), Marks::default());
+        assert!(plain.contains(BLANK) && !plain.contains("blank"));
+        assert_eq!(fill_of("x = 1;", "x = 1;"), None, "no blank");
+        assert_eq!(fill_of("a ____ b", "c - d"), None, "does not line up");
     }
 }

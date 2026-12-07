@@ -16,13 +16,16 @@
 //!   Terminal, each a drawer over the editor (one at a time), and the main
 //!   action.
 //!
-//! Nothing here is judged yet: traps, incidents and `quiz.sh` show a
-//! placeholder until the study session drives them (M3 Task 17). The
-//! steps are plain Rust (`IdeState`), tested on the host.
+//! Traps, incidents and `quiz.sh` are judged by the server (M3 Task 17):
+//! their content and results come from the study session
+//! ([`ChapterPlay`], drawn by `judge.rs`), and "Next" unlocks only on the
+//! server's right result. The steps are plain Rust (`IdeState`), tested
+//! on the host.
 
 pub mod editor;
 pub mod highlight;
 mod html;
+pub mod judge;
 pub mod mdline;
 pub mod panels;
 pub mod terminal;
@@ -31,13 +34,16 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::time::Duration;
 
-use lambdaria_shared::content::Track;
+use lambdaria_shared::content::{SlotId, Track};
 use lambdaria_shared::lesson::{ChapterView, CodeVariant, FileRoleView, LessonView, PanelView};
+use lambdaria_shared::protocol::ClientMsg;
+use lambdaria_shared::study::{Pick, QuestionView};
 use leptos::html::Div;
 use leptos::prelude::*;
 
 use crate::content::{pick_chapter, pick_variant};
 use crate::i18n::{Arg, Lang, t, t_args};
+use crate::study::chapter::{ChapterPlay, refusal_key};
 use crate::ui::catalog::LOCK_ICON;
 use crate::ui::player_card::{CLOSE_ICON, Icon};
 
@@ -55,10 +61,7 @@ const NEXT_ICON: &str = r#"<path d="M5 12h13M13 6.5 18.5 12 13 17.5"/>"#;
 const FILES_ICON: &str = r#"<path d="M3.5 6.5h6l2 2h9V19h-17z"/>"#;
 const NOTES_ICON: &str = r#"<path d="M6 3.5h12v17H6z"/><path d="M9 8.5h6M9 12h6M9 15.5h3.5"/>"#;
 const TERM_ICON: &str = r#"<path d="M3.5 5h17v14h-17z"/><path d="M7 10l3 2.5L7 15M12.5 15.5H17"/>"#;
-const INFO_ICON: &str = concat!(
-    r#"<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5"/>"#,
-    r#"<circle cx="12" cy="7.8" r=".9" fill="currentColor" stroke="none"/>"#
-);
+use judge::INFO_ICON;
 const SKIP_ICON: &str = r#"<path d="M5 6l6 6-6 6M12 6l6 6-6 6"/>"#;
 const DOWN_ICON: &str = r#"<path d="M6 9l6 6 6-6"/>"#;
 const UP_ICON: &str = r#"<path d="M6 15l6-6 6 6"/>"#;
@@ -79,8 +82,8 @@ pub struct FileData {
     pub role: FileRoleView,
     /// The language shown (the variant's), for the icon.
     pub lang: String,
-    /// Empty for a trap or an incident (their content comes with the
-    /// study session, M3 Task 17).
+    /// Empty for a trap or an incident until the server shows it
+    /// (`judge::fill_slot`).
     pub lines: Vec<Line>,
     pub notes: BTreeMap<u16, String>,
     pub command: Option<String>,
@@ -89,6 +92,8 @@ pub struct FileData {
     /// The variant notice (spec 7.1): the track whose code is shown, and
     /// the player's track that has none yet.
     pub notice: Option<(Track, Track)>,
+    /// A trap's or an incident's slot, which the server opens.
+    pub slot: Option<SlotId>,
 }
 
 impl FileData {
@@ -130,6 +135,7 @@ pub fn prepare(chapter: &ChapterView, track: Option<Track>) -> Vec<FileData> {
                 output: pick.and_then(|p| p.variant.output.clone()),
                 panels: file.panels.clone(),
                 notice,
+                slot: file.slot.clone(),
             }
         })
         .collect()
@@ -211,6 +217,31 @@ pub struct Frame {
     pub prose: bool,
     /// The note shown (none while the file types).
     pub note: Option<u16>,
+    /// The current step is an example, with "Run".
+    pub runnable: bool,
+    /// What "Next" says.
+    pub label: NextLabel,
+    /// The phone's Terminal button has news (a trap's result).
+    pub dot: bool,
+}
+
+/// What "Next" says: on `quiz.sh`, "Next question" and, after the last
+/// question, "Finish chapter".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NextLabel {
+    Next,
+    NextQuestion,
+    Finish,
+}
+
+impl NextLabel {
+    pub fn key(self) -> &'static str {
+        match self {
+            NextLabel::Next => "ide-next",
+            NextLabel::NextQuestion => "quiz-next-question",
+            NextLabel::Finish => "quiz-finish",
+        }
+    }
 }
 
 impl Frame {
@@ -297,25 +328,35 @@ impl IdeState {
         self.typed.len() + 1
     }
 
-    /// Whether the current step is done, so "Next" unlocks.
-    pub fn is_done(&self, files: &[FileData]) -> bool {
+    /// Whether the current step is done, so "Next" unlocks. A trap, an
+    /// incident and `quiz.sh` are done only when the server said so
+    /// (`play`, the chapter going on).
+    pub fn is_done(&self, files: &[FileData], play: Option<&ChapterPlay>) -> bool {
         let Some(file) = files.get(self.current) else {
-            // `quiz.sh`: its questions come with M3 Task 17.
-            return false;
+            // `quiz.sh`: the question answered right.
+            return play.is_some_and(ChapterPlay::quiz_done);
         };
         // Book ch. 6 (`match` on the role): every role says what "done"
         // means for it.
         match file.role {
             FileRoleView::Idea => self.typed[self.current],
             FileRoleView::Example => self.run.as_ref().is_some_and(Run::is_done),
-            // Placeholders until the server judges them (M3 Task 17).
-            FileRoleView::Trap | FileRoleView::Incident => true,
+            FileRoleView::Trap | FileRoleView::Incident => file
+                .slot
+                .as_ref()
+                .is_some_and(|slot| play.is_some_and(|p| p.slot_solved(slot))),
         }
     }
 
-    /// "Next": the following step, if this one is done.
-    pub fn next(&mut self, files: &[FileData]) -> bool {
-        if !self.is_done(files) || self.current + 1 >= self.steps() {
+    /// Whether the current step is `quiz.sh`.
+    pub fn on_quiz(&self) -> bool {
+        self.current + 1 == self.steps()
+    }
+
+    /// "Next": the following step, if this one is done (`quiz.sh` moves
+    /// on through the server instead, see `ChapterPlay::next_question`).
+    pub fn next(&mut self, files: &[FileData], play: Option<&ChapterPlay>) -> bool {
+        if !self.is_done(files, play) || self.current + 1 >= self.steps() {
             return false;
         }
         self.enter(files, self.current + 1);
@@ -383,23 +424,48 @@ impl IdeState {
     }
 
     /// What the frame shows now.
-    pub fn frame(&self, files: &[FileData]) -> Frame {
+    pub fn frame(&self, files: &[FileData], play: Option<&ChapterPlay>) -> Frame {
         let viewed = files.get(self.viewing);
+        let role = files.get(self.current).map(|f| f.role);
+        let done = self.is_done(files, play);
+        let label = match (self.on_quiz(), done) {
+            (true, true) if play.is_some_and(ChapterPlay::quiz_last) => NextLabel::Finish,
+            (true, true) => NextLabel::NextQuestion,
+            _ => NextLabel::Next,
+        };
+        let has_term = matches!(role, Some(FileRoleView::Example | FileRoleView::Trap));
+        // A trap's result is in the terminal: the phone's button says so.
+        let trap_result = role == Some(FileRoleView::Trap)
+            && files[self.current]
+                .slot
+                .as_ref()
+                .and_then(|slot| play?.slot(slot))
+                .is_some_and(|slot| slot.verdict.is_some());
+        // No chapter going on (the `?ide=fixture` preview) or no quiz.
+        let unavailable = play.is_none_or(ChapterPlay::unavailable);
+        // Book ch. 6 (`match` with guards): the editor is a centred notice
+        // when a judged file cannot be shown; `quiz.sh` is a card.
+        let blank = match viewed {
+            None => unavailable,
+            Some(f) if f.slot.is_some() && unavailable => true,
+            Some(f) => f.lines.is_empty(),
+        };
         Frame {
             current: self.current,
             viewing: self.viewing,
             steps: self.steps(),
-            done: self.is_done(files),
+            done,
             open: self.open,
             summary: self.summary,
             ran: self.run.is_some(),
-            has_term: files
-                .get(self.current)
-                .is_some_and(|f| f.role == FileRoleView::Example),
+            has_term,
             has_side: viewed.is_some_and(FileData::has_side),
-            blank: viewed.is_none_or(|f| f.lines.is_empty()),
+            blank,
             prose: viewed.is_some_and(|f| f.lang == "md"),
             note: self.note_line(files),
+            runnable: role == Some(FileRoleView::Example),
+            label,
+            dot: trap_result && self.open != Some(Drawer::Terminal),
         }
     }
 
@@ -408,6 +474,7 @@ impl IdeState {
         Marks {
             selected: self.note_line(files),
             typing: self.typing_in(self.viewing),
+            ..Marks::default()
         }
     }
 
@@ -569,6 +636,24 @@ fn track_name(lang: Lang, track: Track) -> String {
     t(lang, &format!("track-{}", track.id()))
 }
 
+/// Runs one change on the chapter going on and sends the message it
+/// returns, if any.
+fn act(
+    play: RwSignal<Option<ChapterPlay>>,
+    send: Callback<ClientMsg, bool>,
+    change: impl FnOnce(&mut ChapterPlay) -> Option<ClientMsg>,
+) {
+    let mut out = None;
+    play.update(|p| {
+        if let Some(p) = p {
+            out = change(p);
+        }
+    });
+    if let Some(msg) = out {
+        send.run(msg);
+    }
+}
+
 /// The IDE on chapter `chapter` of `lesson`.
 #[component]
 pub fn Ide(
@@ -578,6 +663,10 @@ pub fn Ide(
     chapter: u8,
     /// The player's track (`None` for a guest): picks the code variant.
     mine: Option<Track>,
+    /// The chapter going on, as the server judges it (M3 Task 17).
+    play: RwSignal<Option<ChapterPlay>>,
+    /// Sends a study message to the server.
+    send: Callback<ClientMsg, bool>,
     on_close: Callback<()>,
 ) -> impl IntoView {
     let l = lang;
@@ -585,8 +674,13 @@ pub fn Ide(
     let chapter = lesson.chapters.iter().find(|c| c.index == chapter)?;
     let chapter = pick_chapter(chapter, mine);
     let files = prepare(chapter, mine);
-    let state = RwSignal::new(IdeState::new(&files, crate::scene::reduced_motion()));
+    let reduced = crate::scene::reduced_motion();
+    let state = RwSignal::new(IdeState::new(&files, reduced));
     let files = StoredValue::new_local(files);
+    // The chapter as the lesson has it, to start over after a reconnect.
+    let source = StoredValue::new_local(chapter.clone());
+    // Bumped when the server's view of a trap or incident fills a file.
+    let filled = RwSignal::new(0u32);
     // `StoredValue` is a `Copy` handle, so every closure below can keep one.
     let quiz_name = StoredValue::new(t(l, "ide-quiz-file"));
 
@@ -640,10 +734,66 @@ pub fn Ide(
     };
     start_typing();
 
+    // A trap or an incident asks the server for its view when its step
+    // comes (or is shown again); `quiz.sh` asks for its first question.
+    let enter_step = move || {
+        let current = state.with_untracked(|s| s.current);
+        // Book ch. 6 (nested `Option`s): no file is `quiz.sh`; a file
+        // without a slot is read, not judged.
+        match files.with_value(|f| f.get(current).map(|f| f.slot.clone())) {
+            Some(Some(slot)) => act(play, send, move |p| p.open_slot(&slot)),
+            Some(None) => {}
+            None => act(play, send, ChapterPlay::enter_quiz),
+        }
+    };
+    enter_step();
+
+    // The server's view of a trap or incident becomes the file's code,
+    // notes and panels, shown by the editor as any other file.
+    Effect::new(move |_| {
+        let mut changed = false;
+        play.with(|p| {
+            let Some(p) = p else {
+                return;
+            };
+            files.update_value(|fs| {
+                for file in fs.iter_mut().filter(|f| f.lines.is_empty()) {
+                    let view = file
+                        .slot
+                        .as_ref()
+                        .and_then(|slot| p.slot(slot)?.view.as_ref());
+                    if let Some(view) = view {
+                        judge::fill_slot(file, view);
+                        changed = true;
+                    }
+                }
+            });
+        });
+        if changed {
+            filled.update(|n| *n += 1);
+            state.update(|_| {});
+        }
+    });
+    // After a reconnect the chapter starts over (nothing is saved before
+    // it is done): back to step 1, with every file as the lesson has it.
+    let epoch = Memo::new(move |_| play.with(|p| p.as_ref().map_or(0, ChapterPlay::epoch)));
+    Effect::new(move |before: Option<u32>| {
+        let now = epoch.get();
+        if before.is_some_and(|before| before != now) {
+            files.set_value(source.with_value(|c| prepare(c, mine)));
+            state.set(files.with_value(|f| IdeState::new(f, reduced)));
+            start_typing();
+            enter_step();
+        }
+        now
+    });
+
     // What each part of the screen depends on, so it is rebuilt only when
     // that changes: the frame on a step, a drawer or a run's end; the
     // editor also on every typing tick; the terminal on each output line.
-    let frame = Memo::new(move |_| state.with(|s| files.with_value(|f| s.frame(f))));
+    let frame = Memo::new(move |_| {
+        state.with(|s| files.with_value(|f| play.with(|p| s.frame(f, p.as_ref()))))
+    });
     let marks = Memo::new(move |_| state.with(|s| (s.viewing, s.marks(&files.read_value()))));
     let run_lines = Memo::new(move |_| state.with(|s| s.run.clone()));
     // A step's name and icon; the step after the files is `quiz.sh`.
@@ -662,10 +812,19 @@ pub fn Ide(
         })
     };
     let next = move || {
+        // `quiz.sh` moves on through the server: the next question, or
+        // finishing the chapter.
+        if state.with_untracked(IdeState::on_quiz) {
+            act(play, send, ChapterPlay::next_question);
+            return;
+        }
         let mut moved = false;
-        state.update(|s| moved = files.with_value(|f| s.next(f)));
+        state.update(|s| {
+            moved = files.with_value(|f| play.with_untracked(|p| s.next(f, p.as_ref())));
+        });
         if moved {
             start_typing();
+            enter_step();
         }
     };
     let run = move || {
@@ -690,9 +849,50 @@ pub fn Ide(
             if !wide() {
                 s.open = None;
             }
+        });
+        // Showing the current step again asks again for what a refusal
+        // left unasked.
+        if state.with_untracked(|s| s.current == i) {
+            enter_step();
+        }
+    };
+    // What the current step is: its slot (a trap's when `trap`), or
+    // `None` for `quiz.sh`; nothing while an earlier file is viewed.
+    let judged_step = move || {
+        let (current, viewing) = state.with_untracked(|s| (s.current, s.viewing));
+        (current == viewing).then(|| {
+            files.with_value(|f| {
+                f.get(current)
+                    .map(|f| (f.slot.clone(), f.role == FileRoleView::Trap))
+            })
         })
     };
+    // A tap on an option: the incident's or the question's.
+    let choose = move |option: u8| match judged_step() {
+        Some(Some((Some(slot), false))) => act(play, send, move |p| p.pick_option(&slot, option)),
+        Some(None) => act(play, send, move |p| p.answer(Pick::Option(option))),
+        _ => {}
+    };
     let on_line = move |line: u16| {
+        // A trap's line, or a `bug` question's, is an answer.
+        match judged_step() {
+            Some(Some((Some(slot), true))) => {
+                act(play, send, move |p| p.pick_line(&slot, line));
+                return;
+            }
+            Some(None) => {
+                let bug = play.with_untracked(|p| {
+                    p.as_ref()
+                        .and_then(|p| p.quiz.asked.as_ref())
+                        .is_some_and(|a| matches!(a.view, QuestionView::Bug { .. }))
+                });
+                if bug {
+                    act(play, send, move |p| p.answer(Pick::Line(line)));
+                }
+                return;
+            }
+            _ => {}
+        }
         state.update(|s| {
             if s.skip() {
                 return;
@@ -702,11 +902,18 @@ pub fn Ide(
             }
         })
     };
-    // A click on a line picks its note; anywhere else in the editor skips
-    // the typing.
-    let on_editor = move |ev: web_sys::MouseEvent| match clicked_n::<u16>(&ev, ".l") {
-        Some(line) => on_line(line),
-        None => skip(),
+    // A click on an option answers; on a line, picks its note (or
+    // answers a trap or a `bug` question); anywhere else in the editor
+    // skips the typing.
+    let on_editor = move |ev: web_sys::MouseEvent| {
+        if let Some(option) = clicked(&ev, "[data-opt]", "data-opt").and_then(|o| o.parse().ok()) {
+            choose(option);
+            return;
+        }
+        match clicked_n::<u16>(&ev, ".l") {
+            Some(line) => on_line(line),
+            None => skip(),
+        }
     };
     let toggle = move |drawer: Drawer| state.update(|s| s.toggle(drawer));
 
@@ -813,31 +1020,32 @@ pub fn Ide(
     });
     on_cleanup(move || on_resize.remove());
 
-    // The editor: the viewed file's lines, or a placeholder.
+    // The editor: the viewed file's lines, a judged step as the server
+    // shows it, or a placeholder.
     let editor = move || {
+        let _ = filled.get();
         let (viewing, marks) = marks.get();
+        let current = frame.with(|fr| fr.current);
         let mut out = String::new();
-        files.with_value(|f| match f.get(viewing).filter(|f| !f.lines.is_empty()) {
-            Some(file) => {
-                if let Some((shown, missing)) = file.notice {
-                    let text = t_args(
-                        l,
-                        "variant-notice",
-                        &[
-                            ("shown", Arg::Text(&track_name(l, shown))),
-                            ("track", Arg::Text(&track_name(l, missing))),
-                        ],
-                    );
-                    out.push_str("<div class=\"vnote\">");
-                    icon(&mut out, INFO_ICON);
-                    html::span(&mut out, "", &text);
-                    out.push_str("</div>");
+        play.with(|p| {
+            files.with_value(|f| {
+                let p = p.as_ref();
+                notices(&mut out, l, p, viewing, f.get(viewing).is_none());
+                // Book ch. 6 (`match` with guards): `quiz.sh`, a judged
+                // file, or a file to read.
+                match f.get(viewing) {
+                    None => match p.filter(|p| !p.unavailable()) {
+                        Some(p) => {
+                            quiz_name.with_value(|name| judge::quiz_html(&mut out, l, p, name))
+                        }
+                        None => placeholder(&mut out, l),
+                    },
+                    Some(file) if file.slot.is_some() => {
+                        judged_file(&mut out, l, file, p, marks, viewing == current)
+                    }
+                    Some(file) => read_file(&mut out, l, file, marks),
                 }
-                out.push_str("<div class=\"edi\">");
-                out.push_str(&lines_html(&file.lines, &file.notes, marks));
-                out.push_str("</div>");
-            }
-            None => placeholder(&mut out, l),
+            })
         });
         out
     };
@@ -851,15 +1059,27 @@ pub fn Ide(
         })
     };
 
-    // The terminal of the current example.
+    // The terminal of the current example, or the current trap's check.
     let terminal = move || {
-        let (name, _) = name_of(place.get().0);
-        run_lines.with(|run| term_html(l, run.as_ref(), &name))
+        let current = place.get().0;
+        let (name, _) = name_of(current);
+        let trap = files.with_value(|f| {
+            f.get(current)
+                .filter(|f| f.role == FileRoleView::Trap)
+                .and_then(|f| f.slot.clone())
+        });
+        match trap {
+            Some(slot) => {
+                play.with(|p| judge::trap_term(l, &name, p.as_ref().and_then(|p| p.slot(&slot))))
+            }
+            None => run_lines.with(|run| term_html(l, run.as_ref(), &name)),
+        }
     };
 
     // The notes and the side panels of the viewed file, as one string; the
     // note arrows carry the step (-1 or 1) in `data-n`.
     let side = move || {
+        let _ = filled.get();
         let fr = frame.get();
         let mut out = String::new();
         files.with_value(|f| {
@@ -939,14 +1159,14 @@ pub fn Ide(
             None,
         );
     };
-    let next_button = move |out: &mut String, done: bool| {
-        if done {
+    let next_button = move |out: &mut String, fr: Frame| {
+        if fr.done {
             action(
                 out,
                 "pbtn go",
                 "next",
                 None,
-                &t(l, "ide-next"),
+                &t(l, fr.label.key()),
                 Some(NEXT_ICON),
                 None,
             );
@@ -973,10 +1193,10 @@ pub fn Ide(
         out.push_str("<b>");
         html::text(&mut out, &name);
         out.push_str("</b></span>");
-        if fr.has_term {
+        if fr.runnable {
             run_button(&mut out, ran_class(fr));
         }
-        next_button(&mut out, fr.done);
+        next_button(&mut out, fr);
         out
     };
     // The phone's bar: Files, Notes and Terminal, and the main action
@@ -1004,12 +1224,15 @@ pub fn Ide(
             });
             icon(&mut out, paths);
             html::text(&mut out, &t(l, key));
+            if drawer == Drawer::Terminal && fr.dot {
+                out.push_str("<span class=\"dot\"></span>");
+            }
             out.push_str("</button>");
         }
-        if fr.has_term && !fr.ran {
+        if fr.runnable && !fr.ran {
             run_button(&mut out, "pbtn go");
         } else {
-            next_button(&mut out, fr.done);
+            next_button(&mut out, fr);
         }
         out
     };
@@ -1018,7 +1241,7 @@ pub fn Ide(
         out.push_str("<div class=\"drw-h\"><h3>");
         html::text(out, &t(l, drawer.key()));
         out.push_str("</h3>");
-        if drawer == Drawer::Terminal && fr.has_term {
+        if drawer == Drawer::Terminal && fr.runnable {
             run_button(out, ran_class(fr));
         }
         out.push_str("<button class=\"icon-btn\" type=\"button\" data-act=\"");
@@ -1095,6 +1318,11 @@ pub fn Ide(
             "sum" => state.update(|s| s.summary = !s.summary),
             "run" => run(),
             "next" => next(),
+            "again" => play.update(|p| {
+                if let Some(p) = p {
+                    p.answer_again();
+                }
+            }),
             "dim" => state.update(|s| s.open = None),
             "close" => on_close.run(()),
             name => {
@@ -1226,9 +1454,104 @@ fn action(
     out.push_str("</button>");
 }
 
-/// The placeholder of a trap, an incident and `quiz.sh` until the study
-/// session drives them (M3 Task 17): the reference's "Assessment
-/// unavailable" notice, centred in the editor.
+/// A file to read: its notice (spec 7.1) and lines.
+fn read_file(out: &mut String, l: Lang, file: &FileData, marks: Marks) {
+    match Some(file).filter(|f| !f.lines.is_empty()) {
+        Some(file) => {
+            if let Some((shown, missing)) = file.notice {
+                let text = t_args(
+                    l,
+                    "variant-notice",
+                    &[
+                        ("shown", Arg::Text(&track_name(l, shown))),
+                        ("track", Arg::Text(&track_name(l, missing))),
+                    ],
+                );
+                out.push_str("<div class=\"vnote\">");
+                icon(out, INFO_ICON);
+                html::span(out, "", &text);
+                out.push_str("</div>");
+            }
+            out.push_str("<div class=\"edi\">");
+            out.push_str(&lines_html(&file.lines, &file.notes, marks));
+            out.push_str("</div>");
+        }
+        None => placeholder(out, l),
+    }
+}
+
+/// The notices on top of the editor: the chapter started over after a
+/// reconnect (on step 1), the connection lost (`quiz.sh` has it in its
+/// card), and the server's last refusal.
+fn notices(out: &mut String, l: Lang, play: Option<&ChapterPlay>, viewing: usize, quiz: bool) {
+    let Some(play) = play else {
+        return;
+    };
+    if play.restarted() && viewing == 0 {
+        out.push_str("<div class=\"vnote\" role=\"status\">");
+        icon(out, INFO_ICON);
+        html::span(out, "", &t(l, "connection-restart"));
+        out.push_str("</div>");
+    }
+    if play.is_lost() && !quiz {
+        judge::lost_banner(out, l);
+    }
+    // "Assessment unavailable" is the judged files' own notice.
+    if let Some(reason) = play
+        .refusal()
+        .filter(|r| *r != lambdaria_shared::study::StudyRefusal::AssessmentUnavailable)
+    {
+        judge::banner(
+            out,
+            "err refused",
+            judge::WARN_ICON,
+            "",
+            &t(l, refusal_key(reason)),
+        );
+    }
+}
+
+/// A trap or an incident: as the server showed it, or a placeholder until
+/// it comes (or when the content has no quiz).
+fn judged_file(
+    out: &mut String,
+    l: Lang,
+    file: &FileData,
+    play: Option<&ChapterPlay>,
+    marks: Marks,
+    current: bool,
+) {
+    // No chapter going on (the `?ide=fixture` preview) or no quiz: the
+    // notice. Not shown yet: a moment of waiting.
+    let Some(play) = play.filter(|p| !p.unavailable()) else {
+        return placeholder(out, l);
+    };
+    let Some(slot) = file.slot.as_ref().and_then(|id| play.slot(id)) else {
+        return waiting(out, l);
+    };
+    if slot.view.is_none() || file.lines.is_empty() {
+        return waiting(out, l);
+    }
+    let can_pick = current && !play.is_lost() && !slot.waiting() && !slot.solved();
+    match file.role {
+        FileRoleView::Trap => judge::trap_html(out, l, file, slot, can_pick),
+        _ => {
+            out.push_str("<div class=\"edi\">");
+            out.push_str(&lines_html(&file.lines, &file.notes, marks));
+            out.push_str("</div>");
+            judge::incident_html(out, l, slot, can_pick);
+        }
+    }
+}
+
+/// While the server's view is on its way.
+fn waiting(out: &mut String, l: Lang) {
+    html::span(out, "wait", &t(l, "lessons-loading"));
+}
+
+/// The placeholder of a trap, an incident and `quiz.sh` when the content
+/// has no quiz (`AssessmentUnavailable`): the reference's notice, centred
+/// in the editor.
 fn placeholder(out: &mut String, l: Lang) {
     out.push_str("<div class=\"unav banner info\" role=\"status\">");
     icon(out, INFO_ICON);
@@ -1362,7 +1685,10 @@ mod tests {
             files: vec![
                 file(FileRoleView::Idea, "a\nb", &[(2, "two"), (1, "one")]),
                 file(FileRoleView::Example, "x", &[]),
-                file(FileRoleView::Trap, "", &[]),
+                FileView {
+                    slot: Some(SlotId::new("c1-trap-1").unwrap()),
+                    ..file(FileRoleView::Trap, "", &[])
+                },
             ],
             track: None,
             variants: Vec::new(),
@@ -1371,37 +1697,76 @@ mod tests {
 
     #[test]
     fn next_waits_for_each_step() {
+        use lambdaria_shared::content::MasterId;
+        use lambdaria_shared::protocol::ServerMsg;
+        use lambdaria_shared::study::SlotView;
+
         let files = prepare(&chapter(), None);
         let mut s = IdeState::new(&files, false);
+        let master = MasterId::new("rtt").unwrap();
+        let (mut play, _) = ChapterPlay::start(master.clone(), 1);
+        let trap = SlotId::new("c1-trap-1").unwrap();
+        play.on_server(&ServerMsg::ChapterStarted {
+            master,
+            chapter: 1,
+            slots: vec![trap.clone()],
+            questions: 1,
+        });
         assert_eq!(s.steps(), 4, "three files and quiz.sh");
         assert_eq!(file_state(0, s.current), FileState::Current);
         assert_eq!(file_state(1, s.current), FileState::Locked);
 
         // The idea: locked while it types; a tap ends the typing.
         assert!(s.typing.is_some());
-        assert!(!s.next(&files));
+        assert!(!s.next(&files, Some(&play)));
         assert!(s.skip());
-        assert!(s.is_done(&files));
-        assert!(s.next(&files));
+        assert!(s.is_done(&files, Some(&play)));
+        assert!(s.next(&files, Some(&play)));
         assert_eq!((s.current, s.viewing), (1, 1));
         assert_eq!(file_state(0, s.current), FileState::Done);
 
         // The example: locked until "Run" has typed its output.
         s.skip();
-        assert!(!s.is_done(&files));
+        assert!(!s.is_done(&files, Some(&play)));
         assert!(s.start_run(&files));
-        assert!(!s.is_done(&files));
+        assert!(!s.is_done(&files, Some(&play)));
         while s.tick_run() {}
-        assert!(s.is_done(&files));
-        assert!(s.next(&files));
+        assert!(s.is_done(&files, Some(&play)));
+        assert!(s.next(&files, Some(&play)));
 
-        // The trap is a placeholder until Task 17: it does not hold the
-        // player; quiz.sh does.
-        assert!(s.is_done(&files));
-        assert!(s.next(&files));
+        // The trap holds the player until the server says the line is
+        // right; a pick on its way is not enough.
+        assert!(!s.is_done(&files, Some(&play)));
+        assert!(!s.next(&files, None));
+        play.open_slot(&trap);
+        play.on_server(&ServerMsg::SlotOpened {
+            slot: trap.clone(),
+            view: SlotView::Trap {
+                code: "a\nb".to_string(),
+                lang: "java".to_string(),
+                nature: None,
+                panels: Vec::new(),
+            },
+        });
+        play.pick_line(&trap, 2);
+        assert!(!s.next(&files, Some(&play)));
+        play.on_server(&ServerMsg::SlotResult {
+            slot: trap.clone(),
+            right: true,
+            text: None,
+            line: Some(2),
+        });
+        let fr = s.frame(&files, Some(&play));
+        assert!(fr.done && fr.has_term && !fr.runnable);
+        assert!(s.next(&files, Some(&play)));
+
+        // quiz.sh: locked until its question is right; it says "Finish
+        // chapter" after the last one, and moves through the server.
         assert_eq!(s.current, 3);
-        assert!(!s.is_done(&files));
-        assert!(!s.next(&files));
+        assert!(s.on_quiz());
+        assert!(!s.is_done(&files, Some(&play)));
+        assert!(!s.next(&files, Some(&play)));
+        assert_eq!(s.frame(&files, Some(&play)).label, NextLabel::Next);
 
         // An earlier file can be shown again; a later one cannot.
         s.show(0);

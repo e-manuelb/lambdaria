@@ -77,6 +77,13 @@
 //!   `<ms>`, so "Tap to skip" can be photographed mid-file. `typeMs` works
 //!   on a real lesson too. The lesson text here is made up, never a quiz's.
 //!
+//! - `?studyNotice=<reason>`, `?studyNotice=lost` and
+//!   `?studyNotice=restart` (M3 Task 17): once the server started a
+//!   chapter, the IDE shows that refusal (a wire name such as
+//!   `slow_down`), the "Connection lost" banner, or the chapter started
+//!   over as after a reconnect (it is really started again on the server).
+//!   Only the client's view changes; the server judges as always.
+//!
 //! Player names are player data, not interface text, so the guests' names
 //! here need no translation keys. The sheet has no captions; the
 //! screenshot notes describe its layout.
@@ -921,6 +928,43 @@ pub fn chapter_done(query: &str) -> Option<ServerMsg> {
         techniques,
         receipt: None,
     })
+}
+
+/// `?studyNotice=`: shows a refusal, the lost connection or a restart on
+/// the chapter just started (see the module notes). Returns the messages
+/// to send (the restart's `StartChapter`), or `None` without the
+/// parameter.
+pub fn study_notice(
+    query: &str,
+    play: &mut crate::study::chapter::ChapterPlay,
+) -> Option<Vec<lambdaria_shared::protocol::ClientMsg>> {
+    use lambdaria_shared::protocol::{RoomKind, RoomName};
+    use lambdaria_shared::study::StudyRefusal;
+
+    let value = crate::ui::query_param(query, "studyNotice")?;
+    match value {
+        "lost" => {
+            play.on_disconnect();
+            Some(Vec::new())
+        }
+        "restart" => {
+            play.on_disconnect();
+            Some(play.on_server(&ServerMsg::Welcome {
+                you: PlayerId(0),
+                room: RoomName {
+                    key: RoomKind::Plaza,
+                    n: 1,
+                    lang: Lang::En,
+                },
+                players: Vec::new(),
+            }))
+        }
+        reason => {
+            let reason: StudyRefusal = serde_json::from_str(&format!("\"{reason}\"")).ok()?;
+            play.on_server(&ServerMsg::StudyRefused { reason });
+            Some(Vec::new())
+        }
+    }
 }
 
 /// `?typeMs=<ms>`: the IDE's typing tick (see the module notes).

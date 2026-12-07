@@ -79,9 +79,11 @@ impl Session {
     /// The room messages (`Welcome`, `Joined`, `Left`, `Walk`, `Corrected`,
     /// the seats and gestures `Sat`, `Stood` and `Gesture`, and the chat's
     /// `Said`, `ChatAccess`, `ChatRefused`, `Hidden` and `Typing`, a
-    /// report's `Reported`, and the lessons' `Progress` and `ChapterDone`)
+    /// report's `Reported`, the lessons' `Progress` and `ChapterDone`, and
+    /// the study session's frames: `ChapterStarted`, `SlotOpened`,
+    /// `SlotResult`, `QuestionAsked`, `QuestionResult` and `StudyRefused`)
     /// received since the last call, oldest first, for the world, the chat
-    /// panel, the report dialog and the lesson catalog.
+    /// panel, the report dialog, the lesson catalog and the IDE.
     pub fn take_room_msgs(&mut self) -> Vec<ServerMsg> {
         // `mem::take` moves the list out and leaves an empty one behind.
         std::mem::take(&mut self.room)
@@ -132,7 +134,13 @@ impl Session {
                 | ServerMsg::Typing { .. }
                 | ServerMsg::Reported
                 | ServerMsg::Progress { .. }
-                | ServerMsg::ChapterDone { .. }),
+                | ServerMsg::ChapterDone { .. }
+                | ServerMsg::ChapterStarted { .. }
+                | ServerMsg::SlotOpened { .. }
+                | ServerMsg::SlotResult { .. }
+                | ServerMsg::QuestionAsked { .. }
+                | ServerMsg::QuestionResult { .. }
+                | ServerMsg::StudyRefused { .. }),
             ) => {
                 self.room.push(msg);
                 Action::None
@@ -715,6 +723,55 @@ mod tests {
                 master_done: false,
                 techniques: Vec::new(),
                 receipt: None,
+            },
+        ];
+        for msg in &msgs {
+            assert_eq!(session.on_text(&encode(msg)), Action::None);
+        }
+        assert_eq!(session.take_room_msgs(), msgs);
+    }
+
+    /// The study session's frames reach the IDE, in order (M3 Task 17).
+    #[test]
+    fn study_messages_are_handed_over() {
+        use lambdaria_shared::protocol::{QuestionId, SlotId};
+        use lambdaria_shared::study::{QuestionView, StudyRefusal};
+
+        let mut session = Session::new();
+        session.on_text(&hello());
+        let rtt = lambdaria_shared::protocol::MasterId::new("rtt").unwrap();
+        let slot = SlotId::new("c1-trap-1").unwrap();
+        let id = QuestionId::new("c1-q1").unwrap();
+        let msgs = vec![
+            ServerMsg::ChapterStarted {
+                master: rtt,
+                chapter: 1,
+                slots: vec![slot.clone()],
+                questions: 1,
+            },
+            ServerMsg::SlotResult {
+                slot,
+                right: false,
+                text: None,
+                line: None,
+            },
+            ServerMsg::QuestionAsked {
+                id: id.clone(),
+                n: 1,
+                of: 1,
+                view: QuestionView::Choice {
+                    q: None,
+                    options: vec!["a".to_string()],
+                },
+            },
+            ServerMsg::QuestionResult {
+                id,
+                right: true,
+                why: "w".to_string(),
+                filled: None,
+            },
+            ServerMsg::StudyRefused {
+                reason: StudyRefusal::SlowDown,
             },
         ];
         for msg in &msgs {
