@@ -22,7 +22,8 @@ top-down one.
 ## Decision
 
 - **Top-down 2D view with 32×32 tiles,** drawn natively at 32 px and shown at
-  a whole-number zoom (about 17 tiles across on a computer, 11 on a phone).
+  a whole-number zoom (about 17 tiles across on a computer, 11 on a phone;
+  see the 2026-12-07 update below).
 - **Objects keep their footprints** (ADR 019): a building is a roof of tile
   rows over a front wall, and may rise above its footprint on screen, never
   below or beside it. The object layer's height becomes how far the drawing
@@ -66,6 +67,16 @@ top-down one.
   rounded position; no easing.
 - The isometric reference pages stay in `docs/superpowers/specs/assets/` as
   history.
+- **Update (2026-12-07):** the zoom thinks in how big a tile looks, not in
+  how many tiles fit across. Owner feedback: the camera was too close on large
+  and Retina screens, because a fixed count of 17 tiles turned every extra
+  device pixel into a bigger zoom (a 1280 × 612 window at dpr 2 ran at zoom 5,
+  80 CSS px a tile). Now, on a computer (700 CSS px or wider), a tile looks
+  about 48 CSS px (`zoom = round(dpr · 48 / 32)`), lowered so at least 10
+  tiles fit down and raised so at most 40 (the plaza's width) fit across; on a
+  phone a tile is 32 CSS px (`zoom = round(dpr)`, as before). Inside a room the
+  zoom is raised until the room with its walls fills the screen. The zoom stays
+  a whole number (`topdown::pick_zoom`, `topdown::room_zoom`).
 
 ## Links
 

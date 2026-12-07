@@ -31,7 +31,8 @@ pub fn pick_scale(dpr: f64) -> i32 {
 
 /// The view of the top-down world: the world pixel at the screen's top-left
 /// corner, how many world pixels it shows, and the whole-number zoom from
-/// `topdown::pick_zoom`.
+/// `topdown::pick_zoom` (a tile about 48 CSS px on a computer, 32 on a
+/// phone), raised in rooms by `topdown::room_zoom`.
 ///
 /// The player's position is rounded to a whole world pixel once, in
 /// `round_focus`; the camera is placed from that rounded position, and
@@ -234,6 +235,25 @@ mod tests {
             Some(TilePos { x: 7, y: 5 })
         );
         assert_eq!(cam.screen_to_tile(sx + 8 * 32 * 2, sy), None);
+    }
+
+    #[test]
+    fn plaza_at_the_tile_cap_is_centred_across() {
+        // A 2560 × 1440 screen at dpr 2 gets zoom 4 (`pick_zoom`'s 40-tile
+        // cap): the 40-tile plaza fills the width exactly, wherever the
+        // player is, while the camera still follows down.
+        let plaza = (40, 40);
+        let screen = (5120, 2880);
+        let zoom = topdown::pick_zoom(2560.0, 1440.0, 2.0);
+        assert_eq!(zoom, 4);
+        let top = Camera::follow((10.0, 10.0), plaza, screen, zoom);
+        let bottom = Camera::follow((1270.0, 1270.0), plaza, screen, zoom);
+        assert_eq!((top.x, top.w, bottom.x), (0, 1280, 0));
+        assert!(top.y < bottom.y);
+        // A screen just wider than the plaza shows the same margin of
+        // black on both sides, not all on one.
+        let cam = Camera::follow((10.0, 640.0), plaza, (5200, 2880), zoom);
+        assert_eq!(cam.x, -(1300 - 1280) / 2);
     }
 
     #[test]

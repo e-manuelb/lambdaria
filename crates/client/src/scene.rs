@@ -1,6 +1,7 @@
 //! The game canvas: the world seen from above (spec 11, ADR 024), with
-//! the camera on your own player at a whole-number zoom
-//! (`topdown::pick_zoom`).
+//! the camera on your own player at a whole-number zoom: a tile about 48
+//! CSS px on a computer, 32 on a phone (`topdown::pick_zoom`), a room
+//! filling the screen (`topdown::room_zoom`).
 //!
 //! The floor and every standing object are drawn once into offscreen
 //! canvases (`render/topdown/cache.rs`): a frame blits the floor, then the
@@ -966,7 +967,11 @@ impl Scene {
             .your_px(now)
             .filter(|_| self.forced_map.is_none())
             .unwrap_or((i32::from(spawn.x) * TILE, i32::from(spawn.y) * TILE));
-        let zoom = topdown::pick_zoom(f64::from(self.canvas.client_width()), dpr);
+        let zoom = topdown::pick_zoom(
+            f64::from(self.canvas.client_width()),
+            f64::from(self.canvas.client_height()),
+            dpr,
+        );
         let screen = (w as i32, h as i32);
         let inset = (self.bottom_inset.get() * dpr).round() as i32;
         let free = (screen.0, (screen.1 - inset).max(screen.1 / 4));
@@ -974,6 +979,12 @@ impl Scene {
         // frames it, from the same rounded position as your sprite.
         let focus = (f64::from(fx + 16), f64::from(fy + 8));
         let bounds = floors::camera_bounds(map, interior);
+        // A room fills the screen with its walls (`room_zoom`).
+        let zoom = if interior {
+            topdown::room_zoom(zoom, free, bounds)
+        } else {
+            zoom
+        };
         let mut cam = Camera::follow_in(focus, bounds, (map.width(), map.height()), free, zoom);
         // Drawn down to the screen's bottom, under the chat sheet too.
         cam.h = (screen.1 + zoom - 1) / zoom;
