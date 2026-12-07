@@ -1,0 +1,3 @@
+# Synthetic test fixture for the Rust runner. Islands whose English must be
+# complete.
+islands = []

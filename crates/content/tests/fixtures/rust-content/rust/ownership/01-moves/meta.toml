@@ -1,0 +1,19 @@
+id = "moves"
+order = 1
+techniques = []
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "main.rs"
+role = "example"
+lang = "rust"
+command = "cargo run"
+
+[[chapters.files]]
+name = "digits.rs"
+role = "example"
+lang = "rust"
+command = "cargo run"
+deps = ["itoa@=1.0.19"]

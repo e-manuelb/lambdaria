@@ -24,7 +24,7 @@ use std::time::Instant;
 use lambdaria_content::baseline::GAPS_BASELINE;
 use lambdaria_content::check::{self, Report};
 use lambdaria_content::gaps::{self, GapCheck};
-use lambdaria_content::run::{self, Verdict};
+use lambdaria_content::run::{self, Language, Verdict, rust};
 use lambdaria_content::stats::{QuizStats, Stats, TagStats};
 use lambdaria_content::varies::VariesList;
 use lambdaria_content::{atlas, cross, lesson, pair, quiz};
@@ -51,8 +51,11 @@ const USAGE: &str = "usage:
                                                  the source of truth
   lambdaria-content run-examples <content-dir> [--lang pt|en] [--only <island>]
                                                  run each Java example with `java --source 21` (from
-                                                 $JAVA_HOME if set) and compare with its recorded
-                                                 output; Maven deps are fetched with `mvn`. --lang
+                                                 $JAVA_HOME if set) and each Rust example with
+                                                 `cargo run` on the pinned toolchain, and compare
+                                                 with its recorded output; Maven deps are fetched
+                                                 with `mvn`, crates from crates.io (shared target
+                                                 folder: $LAMBDARIA_EXAMPLES_TARGET_DIR). --lang
                                                  defaults to pt; --only takes `jvm` or `java/jvm`.
                                                  Examples listed in crates/content/data/
                                                  run-examples-varies.toml only have to finish
@@ -287,7 +290,7 @@ fn main() -> ExitCode {
     }
 }
 
-/// Runs the Java examples of `lang` and prints each mismatch or timeout as
+/// Runs the Java and Rust examples of `lang` and prints each mismatch or timeout as
 /// it happens, then a summary line with the counts and the time taken.
 fn run_examples(dir: &Path, lang: Lang, only: Option<&str>) -> ExitCode {
     let tree = match lesson::load_tree(dir) {
@@ -319,17 +322,16 @@ fn run_examples(dir: &Path, lang: Lang, only: Option<&str>) -> ExitCode {
     }
     let mut examples = run::collect(&tree, lang, only);
     if examples.is_empty() {
-        eprintln!("error: no Java example with an output in {lang}");
+        eprintln!("error: no Java or Rust example with an output in {lang}");
         return ExitCode::FAILURE;
     }
     varies.mark(&mut examples);
     let total = examples.len();
-    let java = run::java_program();
     // One folder per process, so two runs at once do not collide.
     let work = env::temp_dir().join(format!("lambdaria-run-examples-{}", std::process::id()));
     let started = Instant::now();
     let (mut done, mut matched, mut failed, mut newer, mut varied) = (0, 0, 0, 0, 0);
-    let result = run::run(&examples, &java, &work, |example, verdict| {
+    let result = run::run(&examples, &work, &rust::target_dir(), |example, verdict| {
         done += 1;
         let place = format!("{}:{}", example.path.display(), example.line);
         match verdict {
@@ -351,11 +353,14 @@ fn run_examples(dir: &Path, lang: Lang, only: Option<&str>) -> ExitCode {
             }
             Verdict::TimedOut => {
                 failed += 1;
-                eprintln!(
-                    "TIMEOUT {place} ({}): over {:?}",
-                    example.file_name,
-                    run::TIMEOUT
-                );
+                // A Rust example's build has a limit of its own.
+                let limit = match example.language {
+                    Language::Java => format!("{:?}", run::TIMEOUT),
+                    Language::Rust => {
+                        format!("{:?}, or {:?} to build", run::TIMEOUT, rust::BUILD_TIMEOUT)
+                    }
+                };
+                eprintln!("TIMEOUT {place} ({}): over {limit}", example.file_name);
             }
             Verdict::Mismatch {
                 code,

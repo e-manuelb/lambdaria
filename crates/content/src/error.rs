@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use lambdaria_shared::content::Track;
 
 use crate::gaps::GapCheck;
+use crate::run::rust::TOOLCHAIN;
 
 /// A problem in a content file. Loading and checking report a list of
 /// these, never only the first one, so a writer can fix them all at once.
@@ -254,6 +255,14 @@ pub enum RunError {
     Maven(String),
     /// A dependency jar that Maven did not put where expected.
     MissingJar(PathBuf),
+    /// A Rust `deps` entry that is not `name@=x.y.z [features=a,b]`, with
+    /// what is wrong in it.
+    BadCrateDep { dep: String, reason: &'static str },
+    /// A Rust example's shown command that is not a `cargo run` the runner
+    /// can reproduce.
+    BadCommand(String),
+    /// The pinned Rust toolchain is not installed; `rustup`'s message.
+    Toolchain(String),
 }
 
 impl RunError {
@@ -281,6 +290,18 @@ impl fmt::Display for RunError {
             RunError::MissingJar(path) => {
                 write!(f, "Maven did not copy the jar {}", path.display())
             }
+            RunError::BadCrateDep { dep, reason } => write!(
+                f,
+                "crate dependency `{dep}`: {reason}; write `name@=x.y.z` or `name@=x.y.z features=a,b`"
+            ),
+            RunError::BadCommand(command) => write!(
+                f,
+                "command `{command}` is not `cargo run [--release] [-- <args>]`, the only form a Rust example runs with"
+            ),
+            RunError::Toolchain(message) => write!(
+                f,
+                "the Rust toolchain {TOOLCHAIN} for the examples is not installed ({message}); install it with `rustup toolchain install {TOOLCHAIN} --profile minimal`"
+            ),
         }
     }
 }

@@ -1,0 +1,15 @@
+id = "panics"
+order = 2
+techniques = []
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "index.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --release -- 7"
+# A Maven coordinate, as a core file with a Java variant would list: the
+# Rust runner leaves it to the Java one.
+deps = ["org.example:not-for-rust:1.0"]

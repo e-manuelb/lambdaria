@@ -186,8 +186,8 @@ intro = "Pacotes, nomes e as máquinas que os passam adiante."
 | `files.name` | yes | File name as shown in the IDE, for example `Rtt.java`. |
 | `files.role` | yes | `idea`, `example`, `trap` or `incident`. |
 | `files.lang` | yes | The file's language, which is also the code block's info string: `md`, `log`, `text`, `java`, `kotlin`, `sql`, `yaml`, `json`, `bash`, ... |
-| `files.command` | no | `example` only: the run command shown in the terminal. |
-| `files.deps` | no | `example` only: Maven coordinates `group:artifact:version` needed on the classpath. |
+| `files.command` | no | `example` only: the run command shown in the terminal. For Rust it must be `cargo run`, optionally with `-q`, `--release` and `-- <args>` (see Real outputs). |
+| `files.deps` | no | `example` only: what the example needs to run. Java: Maven coordinates `group:artifact:version`, put on the classpath. Rust: crates.io crates `name@=x.y.z`, optionally followed by `features=a,b`, such as `"tokio@=1.43.0 features=rt,macros"`; the version must be exact. An entry with `@` is a crate, any other is Maven, so a core file with both variants lists both kinds. |
 | `files.slot` | `trap`, `incident` | The slot id that links to the assessment half. |
 
 The check rejects any key that only assessment uses (`answer`, `correct`,
@@ -244,7 +244,7 @@ heading carries it, and the shown command is `files.command` with
 `files.name` replaced by the heading's name.
 
 **Real outputs** (`lambdaria-content run-examples <content-dir> [--lang pt|en]
-[--only <island>]`, ADR 017). Each `java` block of an `example` file that
+[--only <island>]`, ADR 017 and ADR 034). Each `java` block of an `example` file that
 has an `output` is written under the heading's file name and run with
 `java --source 21`, with `files.deps` on the classpath and any `-D...`
 options of `files.command`; it may run for 30 s. Its stdout (plus stderr
@@ -260,7 +260,46 @@ must then end with too; no timeout), but its output is not
 compared: a warning ("output varies by machine"). An entry that names no
 example, or one listed twice, fails. The jars come from one generated `pom.xml` (`mvn dependency:copy`,
 only the listed coordinates, no transitive ones). The `content` workflow
-runs it on the PT examples.
+runs it on the PT and EN examples.
+
+Each `rust` block of an `example` file that has an `output` is run the
+same way, as a generated Cargo project (ADR 034): `edition = "2024"`, the
+pinned toolchain `1.100.1` (`run::rust::TOOLCHAIN`, not the game's
+`stable`), the code as `src/main.rs` whatever the heading's file name, and
+the crate `files.deps` as `[dependencies]` with their exact versions. The
+project is built first (`cargo build --quiet`, up to 300 s), then its binary
+runs for up to 30 s, as `files.command` says: `cargo run`, optionally with
+`--release` and `-- <args>` (split on spaces, no quoting); any other command
+stops the run. A build error is a mismatch that shows the compiler's
+messages. stderr is part of the output when the `output` shows a panic
+(`panicked at`). A panic line holds the thread's id, which changes on every
+run, so an example whose `output` shows a panic goes in
+`run-examples-varies.toml` (it must then still panic). For example:
+
+```toml
+[[chapters.files]]
+name = "digits.rs"
+role = "example"
+lang = "rust"
+command = "cargo run"
+deps = ["itoa@=1.0.19"]
+```
+
+````md
+## digits.rs
+
+```rust
+fn main() {
+    let mut buffer = itoa::Buffer::new();
+    let text = buffer.format(1_234_567u64);
+    println!("{text} has {} digits", text.len());
+}
+```
+
+```output
+1234567 has 7 digits
+```
+````
 
 **Panel kinds.** A `panel` block has a `kind`, an optional `title` and an
 optional `caption`, plus the fields of its kind. Non-text fields (`kind`,

@@ -1,4 +1,4 @@
-//! The list of Java examples whose output varies by machine
+//! The list of examples whose output varies by machine
 //! (`crates/content/data/run-examples-varies.toml`, ADR 017).
 //!
 //! Some recorded outputs cannot be the same everywhere: a timing, an
@@ -118,7 +118,7 @@ impl VariesList {
     }
 
     /// The entries that do not name exactly one example: stale ones (no
-    /// Java example with an output in any language of the whole `tree`) and
+    /// example with an output in any language of the whole `tree`) and
     /// ambiguous ones (more than one in the same language). The whole tree
     /// counts, whatever `--lang` and `--only` select, so a narrow run does
     /// not call an entry stale.
@@ -156,7 +156,7 @@ impl VariesList {
                     &self.path,
                     None,
                     ErrorKind::Structure(format!(
-                        "stale varies entry: {} {} is not a Java example with an output; remove the entry",
+                        "stale varies entry: {} {} is not an example with an output; remove the entry",
                         entry.master, entry.file
                     )),
                 ));

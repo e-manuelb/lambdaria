@@ -253,6 +253,35 @@ To translate a lesson, or to edit one in either language:
   and NPC honorifics. `tools/content/glossary-coverage.sh` checks that every
   island name and honorific in `content/` has a row there.
 
+### Check the outputs of your examples
+
+Every `output` block must be what the code really prints. The `content`
+workflow checks it; to check it before you push, run the examples of your
+island (`--only` takes its id or `<track>/<island>`) in each language:
+
+```sh
+cargo run -p lambdaria-content --release -- run-examples content --lang pt --only ownership
+cargo run -p lambdaria-content --release -- run-examples content --lang en --only ownership
+```
+
+- **Java** examples need a JDK 25 (`JAVA_HOME`) and Maven for their `deps`.
+- **Rust** examples need the pinned toolchain they are recorded with, next
+  to your usual one (it does not change your default):
+
+  ```sh
+  rustup toolchain install 1.100.1 --profile minimal
+  ```
+
+  Their crates come from crates.io, so the first run needs the network.
+  The builds share one target folder that is kept between runs, so later
+  runs are quick; set `LAMBDARIA_EXAMPLES_TARGET_DIR` to choose where it
+  lives. To see one example run by hand, the generated project (with its
+  `Cargo.toml` and `rust-toolchain.toml`) is the format in
+  [ADR 034](docs/adr/034-rust-example-runner.md).
+
+The runner's own tests run both languages:
+`cargo test -p lambdaria-content --test run -- --ignored`.
+
 Assessment content (questions, traps, answer keys, bosses, the duel bank) is
 **not accepted here**: it lives in a private repository so that answers are
 never published ([ADR 004](docs/adr/004-assessment-in-private-repo.md)).

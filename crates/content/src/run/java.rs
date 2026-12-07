@@ -1,32 +1,22 @@
-//! The real outputs check (`lambdaria-content run-examples`, ADR 017): runs
-//! every Java example that has an `output` block with `java --source 21`
-//! and compares what it prints with the recorded output, as the Atlas
-//! `tools/conferir-java.js` does.
+//! The Java runner (ADR 017): every Java example runs with
+//! `java --source 21` on JDK 25, as the Atlas `tools/conferir-java.js` does.
 //!
 //! The examples' Maven `deps` are fetched once, before the first run, with
-//! one generated `pom.xml`. The pure helpers (`normalize`, `classpath`,
-//! `jvm_options`, ...) are unit-tested below; the runs themselves are
-//! covered by `tests/run.rs`, which needs a JDK 25 (running the examples
-//! with `--source 21`).
-//!
-//! An example listed in `run-examples-varies.toml` (see `varies.rs`) is run
-//! the same way, but only has to finish cleanly: its output is not compared.
+//! one generated `pom.xml`. The pure helpers (`classpath`, `jvm_options`,
+//! `pom`, ...) are unit-tested below; the runs themselves are covered by
+//! `tests/run.rs`, which needs a JDK 25 (running the examples with
+//! `--source 21`).
 
 use std::collections::BTreeSet;
 use std::env;
-use std::fs::{self, File};
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::thread;
-use std::time::{Duration, Instant};
-
-use lambdaria_shared::content::Lang;
+use std::time::Duration;
 
 use crate::error::RunError;
-use crate::lesson::{ContentTree, FileRole};
 
-/// How long one example may run before it is stopped and reported.
-pub const TIMEOUT: Duration = Duration::from_secs(30);
+use super::{Example, Language, Verdict, judge, run_with_timeout};
 
 /// The Java version the outputs are recorded with (spec 7.1).
 pub const JAVA_SOURCE: &str = "21";
@@ -34,77 +24,6 @@ pub const JAVA_SOURCE: &str = "21";
 /// The Maven plugin that copies the jars, pinned so a run does not depend
 /// on whatever version is newest that day.
 const DEPENDENCY_PLUGIN: &str = "3.8.1";
-
-/// How often the wait loop checks whether the program has finished.
-const POLL: Duration = Duration::from_millis(10);
-
-/// One Java code block of a lesson with its recorded output.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Example {
-    /// The lesson file (`pt.md` or `en.md`).
-    pub path: PathBuf,
-    /// The master, `<track>/<island>/<NN>-<master-id>`.
-    pub master: String,
-    /// The line of the code block's opening fence.
-    pub line: usize,
-    /// The file name the code is written to, such as `Rtt.java`.
-    pub file_name: String,
-    pub code: String,
-    /// The `output` block as written in the lesson.
-    pub expected: String,
-    /// Maven coordinates `group:artifact:version` for the classpath.
-    pub deps: Vec<String>,
-    /// JVM options from the shown command, such as `-Dname=value`.
-    pub jvm_options: Vec<String>,
-    /// Why the output varies by machine, when the example is listed in
-    /// `run-examples-varies.toml`; `None` compares the output.
-    pub varies: Option<String>,
-}
-
-/// What came out of running one example.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Verdict {
-    Match,
-    /// The normalized output differs from the recorded one.
-    Mismatch {
-        /// The exit code; `None` if the program was killed by a signal.
-        code: Option<i32>,
-        expected: String,
-        actual: String,
-        /// The program's stderr, to explain a compile error or a crash.
-        stderr: String,
-    },
-    /// The code does not compile with `--source 21`, but run at the
-    /// level of the JDK in use it prints the recorded output: a warning,
-    /// as in `conferir-java.js` (the example needs a newer Java).
-    NeedsNewerJava,
-    /// The program ran longer than `TIMEOUT` and was stopped.
-    TimedOut,
-    /// A listed example whose output varies by machine finished cleanly;
-    /// its output was not compared. A warning.
-    Varies {
-        reason: String,
-    },
-}
-
-impl Verdict {
-    /// Whether this verdict fails the check. `NeedsNewerJava` and `Varies`
-    /// are only warnings.
-    pub fn fails(&self) -> bool {
-        matches!(self, Verdict::Mismatch { .. } | Verdict::TimedOut)
-    }
-}
-
-/// How a program run with `run_with_timeout` ended.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Outcome {
-    Finished {
-        code: Option<i32>,
-        stdout: String,
-        stderr: String,
-    },
-    TimedOut,
-}
 
 /// A Maven coordinate `group:artifact:version`.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -149,28 +68,10 @@ impl Dep {
     }
 }
 
-/// Drops carriage returns, trailing whitespace on each line and trailing
-/// newlines: the comparison of `conferir-java.js`.
-pub fn normalize(text: &str) -> String {
-    let text = text.replace('\r', "");
-    let lines: Vec<&str> = text.split('\n').map(str::trim_end).collect();
-    lines.join("\n").trim_end_matches('\n').to_string()
-}
-
 /// Whether the recorded output shows an exception, in which case stderr is
 /// part of the output. The same loose test as `conferir-java.js`.
 pub fn shows_exception(expected: &str) -> bool {
     expected.contains("Exception") || expected.contains("at ")
-}
-
-/// The normalized output of a run: stdout, plus stderr when the recorded
-/// output shows an exception.
-pub fn actual_output(stdout: &str, stderr: &str, expected: &str) -> String {
-    if shows_exception(expected) {
-        normalize(&format!("{stdout}{stderr}"))
-    } else {
-        normalize(stdout)
-    }
 }
 
 /// The jars of `deps` under `lib`, in order: the example's classpath.
@@ -204,57 +105,9 @@ pub fn jvm_options(command: &str) -> Vec<String> {
     options
 }
 
-/// The Java examples with an output of `lang`, in tree order. `only` keeps
-/// one island, named by its key (`java/jvm`) or its id (`jvm`).
-pub fn collect(tree: &ContentTree, lang: Lang, only: Option<&str>) -> Vec<Example> {
-    let mut examples = Vec::new();
-    let islands = tree.tracks.iter().flat_map(|track| &track.islands);
-    for island in islands.filter(|island| match only {
-        Some(only) => island.key() == only || island.meta.id == only,
-        None => true,
-    }) {
-        for master in &island.masters {
-            let Some(lesson) = master.lessons.get(&lang) else {
-                continue;
-            };
-            // `check` makes sure the lesson's chapters and files match
-            // `meta.toml` one to one, so zipping them pairs each file with
-            // its neutral data.
-            for (chapter_meta, chapter) in master.meta.chapters.iter().zip(&lesson.chapters) {
-                for (file_meta, file) in chapter_meta.files.iter().zip(&chapter.files) {
-                    if file.role != FileRole::Example {
-                        continue;
-                    }
-                    for block in file.body.iter().filter(|block| block.lang == "java") {
-                        let Some(expected) = &block.output else {
-                            continue;
-                        };
-                        examples.push(Example {
-                            path: lesson.path.clone(),
-                            master: format!("{}/{}", island.key(), master.folder()),
-                            line: block.line,
-                            file_name: java_file_name(&file.name),
-                            code: block.code.clone(),
-                            expected: expected.clone(),
-                            deps: file_meta.deps.clone(),
-                            jvm_options: file_meta
-                                .command
-                                .as_deref()
-                                .map(jvm_options)
-                                .unwrap_or_default(),
-                            varies: None,
-                        });
-                    }
-                }
-            }
-        }
-    }
-    examples
-}
-
 /// The file name to write the code to: the IDE file name, or `Main.java`
 /// when that name is not a `.java` file (the source launcher needs one).
-fn java_file_name(name: &str) -> String {
+pub fn file_name(name: &str) -> String {
     if name.ends_with(".java") {
         name.to_string()
     } else {
@@ -320,7 +173,7 @@ pub fn pom(deps: &BTreeSet<Dep>) -> String {
 
 /// Writes the `pom.xml` for every dependency of `examples` into `work` and
 /// runs Maven once to copy the jars into `work/lib`. Returns `work/lib`.
-pub fn fetch_deps(examples: &[Example], work: &Path) -> Result<PathBuf, RunError> {
+pub fn fetch_deps(examples: &[&Example], work: &Path) -> Result<PathBuf, RunError> {
     // Book ch. 8 (collections): a `BTreeSet` drops the coordinates that
     // several examples share and keeps the rest sorted, so the same content
     // always gives the same `pom.xml`.
@@ -372,68 +225,39 @@ pub fn fetch_deps(examples: &[Example], work: &Path) -> Result<PathBuf, RunError
     Ok(lib)
 }
 
-/// Runs `command` with its stdout and stderr going to the files `stdout`
-/// and `stderr`, and stops it after `timeout`.
-///
-/// Writing to files instead of pipes means nobody has to read while the
-/// program runs (a full pipe would block it), so a simple wait loop on this
-/// one thread is enough: no extra thread is needed for the timeout.
-pub fn run_with_timeout(
-    mut command: Command,
-    stdout: &Path,
-    stderr: &Path,
-    timeout: Duration,
-) -> Result<Outcome, RunError> {
-    let out_file = File::create(stdout).map_err(|err| RunError::io(stdout, &err))?;
-    let err_file = File::create(stderr).map_err(|err| RunError::io(stderr, &err))?;
-    let program = command.get_program().to_string_lossy().into_owned();
-    let mut child = command
-        .stdin(Stdio::null())
-        .stdout(out_file)
-        .stderr(err_file)
-        .spawn()
-        .map_err(|err| RunError::Spawn {
-            program: program.clone(),
-            message: err.to_string(),
-        })?;
-    let started = Instant::now();
-    let status = loop {
-        // `try_wait` returns at once: `Some(status)` if the program has
-        // ended, `None` if it is still running.
-        let finished = child.try_wait().map_err(|err| RunError::Spawn {
-            program: program.clone(),
-            message: err.to_string(),
-        })?;
-        if let Some(status) = finished {
-            break status;
-        }
-        if started.elapsed() >= timeout {
-            // Ignoring these results is deliberate: the program may have
-            // ended between the check and the kill, which is fine.
-            let _ = child.kill();
-            let _ = child.wait();
-            return Ok(Outcome::TimedOut);
-        }
-        thread::sleep(POLL);
-    };
-    let read = |path: &Path| {
-        fs::read(path)
-            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
-            .map_err(|err| RunError::io(path, &err))
-    };
-    Ok(Outcome::Finished {
-        code: status.code(),
-        stdout: read(stdout)?,
-        stderr: read(stderr)?,
-    })
-}
-
 /// Whether a failed run is a compile error rather than an exception: the
 /// test `conferir-java.js` uses to retry without `--source 21`.
 pub fn is_compile_error(code: Option<i32>, stderr: &str) -> bool {
     code != Some(0)
         && (stderr.contains("error:") || stderr.contains("erro:"))
         && !stderr.contains("Exception")
+}
+
+/// What the Java runner needs for every example: the `java` program and the
+/// folder of the fetched jars.
+pub struct JavaRunner {
+    java: PathBuf,
+    lib: PathBuf,
+}
+
+impl JavaRunner {
+    /// Fetches the Maven `deps` of `examples` once, into `work/lib`.
+    pub fn prepare(examples: &[&Example], work: &Path) -> Result<JavaRunner, RunError> {
+        Ok(JavaRunner {
+            java: java_program(),
+            lib: fetch_deps(examples, work)?,
+        })
+    }
+
+    /// Runs one example in `dir`: see `run_example`.
+    pub fn run_example(
+        &self,
+        example: &Example,
+        dir: &Path,
+        timeout: Duration,
+    ) -> Result<Verdict, RunError> {
+        run_example(&self.java, example, &self.lib, dir, timeout)
+    }
 }
 
 /// Runs one example in `dir` (a fresh folder), with the jars under `lib`,
@@ -460,6 +284,11 @@ pub fn run_example(
     } else {
         Some(env::join_paths(&jars).map_err(|err| RunError::BadDep(err.to_string()))?)
     };
+    let options = example
+        .command
+        .as_deref()
+        .map(jvm_options)
+        .unwrap_or_default();
     // Book ch. 13 (closures): `java_run` captures what both runs share and
     // takes only what differs, the `--source` option.
     let java_run = |source: Option<&str>| -> Result<Verdict, RunError> {
@@ -467,7 +296,7 @@ pub fn run_example(
         if let Some(classpath) = &classpath {
             command.arg("-cp").arg(classpath);
         }
-        command.args(&example.jvm_options);
+        command.args(&options);
         if let Some(source) = source {
             command.args(["--source", source]);
         }
@@ -480,7 +309,12 @@ pub fn run_example(
             &dir.join("stderr.txt"),
             timeout,
         )?;
-        Ok(judge(outcome, &example.expected, example.varies.as_deref()))
+        Ok(judge(
+            Language::Java,
+            outcome,
+            &example.expected,
+            example.varies.as_deref(),
+        ))
     };
     let verdict = java_run(Some(JAVA_SOURCE))?;
     if let Verdict::Mismatch { code, stderr, .. } = &verdict
@@ -515,79 +349,14 @@ pub fn finished_cleanly(code: Option<i32>, stderr: &str, recorded: &str) -> bool
     }
 }
 
-/// Compares the outcome of a run with the recorded output. With a `varies`
-/// reason the output is not compared: the run only has to finish cleanly.
-pub fn judge(outcome: Outcome, recorded: &str, varies: Option<&str>) -> Verdict {
-    match outcome {
-        Outcome::TimedOut => Verdict::TimedOut,
-        Outcome::Finished {
-            code,
-            stdout,
-            stderr,
-        } => {
-            let expected = normalize(recorded);
-            let actual = actual_output(&stdout, &stderr, recorded);
-            // Book ch. 19 (patterns): a `match` guard (`if ...`) adds a
-            // condition to an arm, and `Some(reason)` also binds the reason.
-            // A listed example that did not finish cleanly falls through to
-            // the last arm and fails, even if its output happens to match.
-            match varies {
-                Some(reason) if finished_cleanly(code, &stderr, recorded) => Verdict::Varies {
-                    reason: reason.to_string(),
-                },
-                None if actual == expected => Verdict::Match,
-                _ => Verdict::Mismatch {
-                    code,
-                    expected,
-                    actual,
-                    stderr,
-                },
-            }
-        }
-    }
-}
-
-/// Runs every example in a folder of its own under `work`, after fetching
-/// the dependencies, and calls `on_result` after each one. `work` is
-/// removed at the end.
-// Book ch. 13 (closures): `on_result` is any closure the caller passes, so
-// the command line can print progress while the run goes on and a test can
-// just collect the verdicts.
-pub fn run(
-    examples: &[Example],
-    java: &Path,
-    work: &Path,
-    mut on_result: impl FnMut(&Example, &Verdict),
-) -> Result<(), RunError> {
-    if work.exists() {
-        fs::remove_dir_all(work).map_err(|err| RunError::io(work, &err))?;
-    }
-    fs::create_dir_all(work).map_err(|err| RunError::io(work, &err))?;
-    let lib = fetch_deps(examples, work)?;
-    for (index, example) in examples.iter().enumerate() {
-        let dir = work.join(format!("{index:04}"));
-        let verdict = run_example(java, example, &lib, &dir, TIMEOUT)?;
-        on_result(example, &verdict);
-    }
-    fs::remove_dir_all(work).map_err(|err| RunError::io(work, &err))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::run::Outcome;
 
-    #[test]
-    fn normalizes_trailing_whitespace() {
-        assert_eq!(normalize("a  \r\nb\t\n\n\n"), "a\nb");
-        assert_eq!(normalize("  keep leading\n"), "  keep leading");
-        assert_eq!(normalize("a\n\n b"), "a\n\n b");
-        assert_eq!(normalize(""), "");
-        // stderr counts only when the recorded output shows an exception.
-        assert_eq!(actual_output("out\n", "noise\n", "out"), "out");
-        assert_eq!(
-            actual_output("out\n", "Exception in thread \"main\"\n", "out\nException"),
-            "out\nException in thread \"main\""
-        );
+    /// `judge` for a Java example.
+    fn judge(outcome: Outcome, recorded: &str, varies: Option<&str>) -> Verdict {
+        super::judge(Language::Java, outcome, recorded, varies)
     }
 
     #[test]
@@ -743,42 +512,5 @@ mod tests {
             Some("java.net.ConnectException")
         );
         assert_eq!(uncaught_exception("msg: ConnectException"), None);
-    }
-
-    // `sleep` is a Unix program; CI runs on Linux.
-    #[cfg(unix)]
-    #[test]
-    fn timeout_is_reported() {
-        let dir = env::temp_dir().join(format!("lambdaria-timeout-test-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
-        let mut command = Command::new("sleep");
-        command.arg("10");
-        let started = Instant::now();
-        let outcome = run_with_timeout(
-            command,
-            &dir.join("out"),
-            &dir.join("err"),
-            Duration::from_millis(200),
-        );
-        assert_eq!(outcome, Ok(Outcome::TimedOut));
-        assert!(started.elapsed() < Duration::from_secs(5));
-
-        let mut command = Command::new("echo");
-        command.arg("done");
-        let outcome = run_with_timeout(
-            command,
-            &dir.join("out"),
-            &dir.join("err"),
-            Duration::from_secs(10),
-        );
-        assert_eq!(
-            outcome,
-            Ok(Outcome::Finished {
-                code: Some(0),
-                stdout: "done\n".to_string(),
-                stderr: String::new(),
-            })
-        );
-        fs::remove_dir_all(&dir).unwrap();
     }
 }

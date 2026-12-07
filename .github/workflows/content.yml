@@ -1,8 +1,10 @@
 name: content
 
-# The real outputs check (ADR 017): every Java example in content/ runs with
-# `java --source 21` on JDK 25 and must print its recorded `output`. It is slow, so it runs only
-# when the content, the content tool or this workflow changes.
+# The real outputs check (ADR 017, ADR 034): every Java example in content/
+# runs with `java --source 21` on JDK 25, and every Rust example with
+# `cargo run` on the pinned toolchain, and must print its recorded `output`.
+# It is slow, so it runs only when the content, the content tool or this
+# workflow changes.
 on:
   push:
     branches: [main]
@@ -32,6 +34,9 @@ defaults:
 
 env:
   CARGO_TERM_COLOR: always
+  # The Rust examples' toolchain: `run::rust::TOOLCHAIN` in
+  # crates/content/src/run/rust.rs. Change both together.
+  RUST_EXAMPLES_TOOLCHAIN: "1.100.1"
 
 jobs:
   run-examples:
@@ -64,12 +69,38 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
-      - name: Java version
+      # The Rust examples run on their own pinned release, not on the game's
+      # `stable` (ADR 034); `rustup run` uses it without making it the
+      # default.
+      # It also names the shared target folder of the examples' builds,
+      # cached below apart from the workspace's own `target/`.
+      - name: Install the Rust examples' toolchain
+        run: |
+          rustup toolchain install "$RUST_EXAMPLES_TOOLCHAIN" --profile minimal
+          echo "LAMBDARIA_EXAMPLES_TARGET_DIR=$HOME/rust-examples-target" >> "$GITHUB_ENV"
+
+      # The examples' crates and their compiled form. The key is the list of
+      # `deps` in content/ plus the toolchain, so the cache is rebuilt only
+      # when one of them changes. rust-cache keeps only the workspace's own
+      # crates in the registry; this cache saves before it prunes (post
+      # steps run in reverse order), so the examples' crates stay in here.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            ~/rust-examples-target
+          key: rust-examples-${{ env.RUST_EXAMPLES_TOOLCHAIN }}-${{ hashFiles('content/**/meta.toml') }}
+          restore-keys: rust-examples-${{ env.RUST_EXAMPLES_TOOLCHAIN }}-
+
+      - name: Java and Rust versions
         run: |
           java -version
           mvn -v
+          rustup run "$RUST_EXAMPLES_TOOLCHAIN" rustc --version
 
-      - name: Run tests (with Java)
+      - name: Run tests (with Java and Rust)
         run: cargo test -p lambdaria-content --locked --test run -- --ignored
 
       - name: Run the PT examples
