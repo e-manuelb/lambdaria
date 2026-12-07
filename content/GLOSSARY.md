@@ -287,6 +287,7 @@ Delivery. The honorifics are in the table above.
 |---|---|---|
 | Mestra Cora Ferrugem | Master Cora Ferrugem | `Ferrugem` is rust; kept as her surname |
 | Mestre Tadeu Bitola | Master Tadeu Bitola | `Bitola` is a gauge, the size of a thing; kept as his surname |
+| Mestre Orestes Molde | Master Orestes Molde | `Molde` is a mold, the shape a thing takes; kept as his surname |
 
 ### Epithets and qualifiers
 
