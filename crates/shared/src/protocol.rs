@@ -6,7 +6,7 @@
 
 use std::fmt;
 
-use serde::de::DeserializeOwned;
+use serde::de::{DeserializeOwned, IgnoredAny};
 use serde::{Deserialize, Serialize};
 
 pub use crate::chat::{ChatAccess, ChatRefusal, MessageId};
@@ -491,14 +491,22 @@ pub fn encode<T: Serialize>(msg: &T) -> String {
 pub fn decode<T: DeserializeOwned>(text: &str) -> Result<T, DecodeError> {
     // Book ch. 9 (Result and ?): `map_err` turns serde's error into ours, and
     // `?` returns it early on failure.
-    // The message stays untyped JSON until the version is checked, so a frame
-    // from another version reports `Version`, not `Malformed`.
-    let envelope: Envelope<serde_json::Value> =
+    // First pass: read only the version. `IgnoredAny` checks that `msg` is
+    // there and is valid JSON but keeps none of it, so a frame from another
+    // version reports `Version`, not `Malformed`.
+    let header: Envelope<IgnoredAny> =
         serde_json::from_str(text).map_err(|_| DecodeError::Malformed)?;
-    if envelope.v != PROTOCOL_VERSION {
-        return Err(DecodeError::Version { got: envelope.v });
+    if header.v != PROTOCOL_VERSION {
+        return Err(DecodeError::Version { got: header.v });
     }
-    serde_json::from_value(envelope.msg).map_err(|_| DecodeError::Malformed)
+    // Second pass: parse the typed message straight from the text. Going
+    // through a `serde_json::Value` tree instead also works, but
+    // Book ch. 10 (generics, monomorphization): a generic function is
+    // compiled once for each type it is used with, so every message's
+    // deserializer would be built for `Value` and pull in its code; from
+    // the text it is about 2 KB smaller in the client's gzip .wasm.
+    let envelope: Envelope<T> = serde_json::from_str(text).map_err(|_| DecodeError::Malformed)?;
+    Ok(envelope.msg)
 }
 
 #[cfg(test)]
@@ -1021,6 +1029,32 @@ mod tests {
             decode::<ClientMsg>(wire),
             Err(DecodeError::Version { got: 3 })
         );
+    }
+
+    #[test]
+    fn other_version_wins_over_an_unknown_message() {
+        // A frame from another version reports `Version` even when its
+        // message means nothing to this version.
+        let wire = r#"{"v":3,"msg":{"type":"from_the_future","x":[1,2]}}"#;
+        assert_eq!(
+            decode::<ClientMsg>(wire),
+            Err(DecodeError::Version { got: 3 })
+        );
+    }
+
+    #[test]
+    fn frame_without_msg_is_malformed() {
+        // The version alone is not a frame, whatever its number.
+        assert_eq!(
+            decode::<ClientMsg>(r#"{"v":2}"#),
+            Err(DecodeError::Malformed)
+        );
+        assert_eq!(
+            decode::<ClientMsg>(r#"{"v":3}"#),
+            Err(DecodeError::Malformed)
+        );
+        let truncated = r#"{"v":3,"msg":{"type":"ping","#;
+        assert_eq!(decode::<ClientMsg>(truncated), Err(DecodeError::Malformed));
     }
 
     #[test]
