@@ -1,4 +1,4 @@
 id = "fundamentals"
 order = 1
 atlas_regions = []
-bosses = []
+bosses = ["rust-compiler-gate"]

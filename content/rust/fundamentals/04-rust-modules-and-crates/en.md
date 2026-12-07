@@ -36,7 +36,7 @@ desc = "Keep the internal layout private and expose the useful items at a short 
 - A package has at most one library and as many binaries as you want: one per file in `src/bin/`.
 - The crate name is the package name with each `-` turned into `_`.
 - A binary can use the library of its own package by that name, like any other dependency.
-- See it in Lambdaria: `crates/server` has a `lib.rs` and a `main.rs`, and `main.rs` imports `lambdaria_server`. The root `Cargo.toml` joins three packages in a workspace (ADR 001), and `crates/shared/src/lib.rs` is the library both sides depend on.
+- See it in Lambdaria: `crates/server` has a `lib.rs` and a `main.rs`, and `main.rs` imports `lambdaria_server`. The root `Cargo.toml` joins three game packages in a workspace (ADR 001), and `crates/shared/src/lib.rs` is the library both sides depend on.
 - See Rust Book ch. 7 and 14.
 ```
 
