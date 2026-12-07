@@ -8,6 +8,21 @@ The project has no releases yet; entries are grouped by delivery (see the
 
 ## Unreleased
 
+### M3 · Lessons
+
+#### Added
+
+- Lessons reach the game: `lambdaria-server import --content <dir>` checks
+  `content/` and writes it into PostgreSQL as a version, and the server
+  serves the outline, each master's lesson and the techniques from memory
+  (ADR 029).
+- The Lessons catalog, the master dialogue and the lesson IDE with notes,
+  panels and a "Run" terminal in the client.
+- Contributor docs for lessons: how to run the game locally with lessons
+  only (the quiz stays in the private `lambdaria-quiz` repository), how to
+  play a change to a lesson, how content reaches the game, and the rule that
+  content ids are never renamed.
+
 ### M1 · World and presence
 
 #### Added

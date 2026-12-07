@@ -20,7 +20,82 @@ Portuguese strings in `crates/client/locales/pt/main.ftl`.
    cargo install --locked trunk --version 0.22.2
    ```
 
-3. Run it: see "Run it locally" in the [README](README.md#run-it-locally).
+3. Run it with the lessons: see "Run the game with lessons" below.
+
+## Run the game with lessons
+
+This takes you from a fresh clone to a local game where the masters teach
+their lessons. It is **lessons only**: the questions, traps, incidents and
+bosses live in the private `lambdaria-quiz` repository and are not
+available to contributors ([ADR 004](docs/adr/004-assessment-in-private-repo.md)).
+Without them, a master's lesson opens and you can read its files and notes
+and run its examples, but the last step of a chapter shows "Assessment
+unavailable right now": no question is asked and the chapter cannot be
+finished. The server says so: `/health` reports `"content":"lessons-only"`.
+
+You need the setup above and either Docker or a PostgreSQL of your own.
+Use three terminals, all from the repository root unless said otherwise.
+
+1. **Clone and start a database.** The development database is the one
+   described under "Database tests" below:
+
+   ```sh
+   git clone https://github.com/e-manuelb/lambdaria.git && cd lambdaria
+   docker compose -f deploy/dev/compose.yml up -d
+   export DATABASE_URL=postgres://lambdaria:lambdaria-dev@127.0.0.1:5432/lambdaria
+   ```
+
+   (With your own PostgreSQL, create an empty database and point
+   `DATABASE_URL` at it.)
+
+2. **Import the lessons.** `import` runs the migrations, checks `content/`
+   with the same checks as `lambdaria-content check`, and writes it into the
+   database as a new content version, all in one transaction. A check that
+   fails exits non-zero and writes nothing:
+
+   ```sh
+   cargo run -p lambdaria-server -- import --content content
+   ```
+
+   Run it again and it says nothing changed (a no-op), because the import is
+   idempotent by digest. Do not pass `--quiz`.
+
+3. **Start the server.** It reads the active content version once, at
+   startup, so restart it after every import:
+
+   ```sh
+   export LAMBDARIA_CLIENT_ORIGIN=http://127.0.0.1:8081
+   cargo run -p lambdaria-server   # listens on 0.0.0.0:8080
+   ```
+
+   In another terminal, check that the lessons are loaded:
+
+   ```sh
+   curl http://127.0.0.1:8080/health   # "content":"lessons-only"
+   curl 'http://127.0.0.1:8080/content/outline?lang=en'
+   ```
+
+4. **Start the client** (second terminal):
+
+   ```sh
+   cd crates/client && trunk serve   # then open http://127.0.0.1:8081
+   ```
+
+5. **Open a lesson.** In the browser, tick "I am 16 or older", choose
+   "Play as guest" and press the Lessons button (or `L`). Pick a master,
+   talk to them and choose a chapter. Guests can open the first island of
+   each track, `core/networking` and `java/jvm`. To reach every island,
+   sign in as a fake user with the dev login described below.
+
+To play a change you made to a lesson, see
+[content/README.md](content/README.md#play-a-change-locally).
+
+### Content ids are never renamed
+
+Master, slot, question and boss ids are linked from players' progress, so
+they are never renamed or reused ([ADR 029](docs/adr/029-content-import-and-store.md)).
+To retire a master, remove it and add a new one with a new id. The details
+are in [docs/content-format.md](docs/content-format.md#how-content-reaches-the-game).
 
 ## Checks
 
@@ -157,8 +232,10 @@ and why it is worth its weight.
 
 Lessons live in `content/` under [CC BY-SA 4.0](content/LICENSE), and by
 contributing one you license it under those terms. The file format is in
-[docs/content-format.md](docs/content-format.md); importing the lessons into
-the game is planned ([ADR 003](docs/adr/003-content-in-git-imported-to-postgres.md)).
+[docs/content-format.md](docs/content-format.md); the server imports them into
+PostgreSQL and serves them ([ADR 003](docs/adr/003-content-in-git-imported-to-postgres.md),
+[ADR 029](docs/adr/029-content-import-and-store.md)); see
+"Run the game with lessons" above to play your change.
 
 To translate a lesson, or to edit one in either language:
 

@@ -17,7 +17,7 @@ study material.
 
 ## Status
 
-**Pre-alpha: no lessons or quizzes yet.** What works today:
+**Pre-alpha: the lessons play; quizzes are not public.** What works today:
 
 - a lobby plaza seen from above, larger than the screen, drawn by code in
   32×32 tiles shown at a whole-number zoom, with a study room you walk into
@@ -35,6 +35,13 @@ study material.
 - data export and account deletion from the account menu, chat messages
   deleted after 30 days, and privacy policy and terms pages (drafts, not yet
   reviewed by a lawyer);
+- lessons: the 128 masters of the core and Java tracks, in Portuguese and
+  English, are imported into PostgreSQL on deploy and served to the game.
+  You open the Lessons catalog, talk to a master and study chapter by
+  chapter in a pixel-art IDE with notes, side panels and a "Run" terminal
+  ([how to run it with lessons](CONTRIBUTING.md#run-the-game-with-lessons)).
+  The questions, traps and bosses are in a private repository, so a local
+  game is lessons only;
 - CI on every pull request, and an automatic deploy of `main` to staging.
 
 Live staging build: **<https://staging.lambdaria.dev>**
@@ -65,17 +72,18 @@ archipelago per programming language.*
 
 ## Planned features
 
-None of these exist yet; they are **planned** in the
+Lessons are real (see Status); the rest of this list is **planned** in the
 [design spec](docs/superpowers/specs/2026-12-03-lambdaria-design.md) and
 delivered plan by plan ([roadmap](docs/superpowers/plans/2026-12-03-roadmap.md)).
 
-- **A shared world** (planned): a lobby plaza, islands with masters who teach,
-  click-to-move with path finding, and boat trips from the core to each
-  archipelago
+- **A shared world** (partly real): the lobby plaza and click-to-move with path
+  finding exist, and masters are reached from the Lessons catalog; islands
+  you walk on and boat trips from the core to each archipelago are planned
   (spec section 6).
-- **Tracks** (planned): a shared core (HTTP, data, Git, architecture,
-  algorithms and more) plus one track per language: Java, Kotlin, Rust, Go,
-  Python, JavaScript/TypeScript, C#, C/C++, PHP and Swift (spec section 7).
+- **Tracks** (partly real): the shared core (HTTP, data, Git, architecture,
+  algorithms and more) and the Java track are lessons today; Kotlin, Rust, Go,
+  Python, JavaScript/TypeScript, C#, C/C++, PHP and Swift are planned
+  (spec section 7).
 - **Social play** (planned): friends, quiz duels, studying together and group
   boss battles (spec section 8). GitHub login, chat, mute, block and report
   are already real (see Status).
@@ -83,6 +91,10 @@ delivered plan by plan ([roadmap](docs/superpowers/plans/2026-12-03-roadmap.md))
   (spec section 10).
 
 ## Run it locally
+
+To play with the lessons (the usual way), follow
+[Run the game with lessons](CONTRIBUTING.md#run-the-game-with-lessons). The
+short version, without lessons:
 
 You need [rustup](https://rustup.rs). The toolchain set in
 `rust-toolchain.toml` installs itself, with the `wasm32-unknown-unknown`
@@ -139,9 +151,9 @@ CONTRIBUTING.md and [ADR 023](docs/adr/023-accounts-sessions-github-login.md).
 | Piece | Path | What it is | Decision |
 |---|---|---|---|
 | Shared | `crates/shared` | Protocol types used by both sides; game rules and path finding are planned | [ADR 001](docs/adr/001-cargo-workspace-three-crates.md), [ADR 002](docs/adr/002-json-envelope-protocol.md) |
-| Server | `crates/server` | Axum and Tokio: `/health` and the WebSocket, PostgreSQL through sqlx, sessions; designed to judge every result | [ADR 002](docs/adr/002-json-envelope-protocol.md), [ADR 005](docs/adr/005-oci-arm64-server.md), [ADR 022](docs/adr/022-postgresql-and-migrations.md), [ADR 023](docs/adr/023-accounts-sessions-github-login.md) |
+| Server | `crates/server` | Axum and Tokio: `/health`, the WebSocket and the content routes, PostgreSQL through sqlx, sessions, the content `import`; designed to judge every result | [ADR 002](docs/adr/002-json-envelope-protocol.md), [ADR 005](docs/adr/005-oci-arm64-server.md), [ADR 022](docs/adr/022-postgresql-and-migrations.md), [ADR 023](docs/adr/023-accounts-sessions-github-login.md), [ADR 029](docs/adr/029-content-import-and-store.md) |
 | Client | `crates/client` | Leptos and a canvas, compiled to WebAssembly with Trunk | [ADR 008](docs/adr/008-web-first-leptos-client.md), [ADR 007](docs/adr/007-static-assets-worker-client.md) |
-| Content | `content/` | Lessons under CC BY-SA 4.0 (files planned); assessment lives in a private repository | [ADR 003](docs/adr/003-content-in-git-imported-to-postgres.md), [ADR 004](docs/adr/004-assessment-in-private-repo.md) |
+| Content | `content/` | Lessons under CC BY-SA 4.0, imported into PostgreSQL by `lambdaria-server import`; assessment lives in a private repository | [ADR 003](docs/adr/003-content-in-git-imported-to-postgres.md), [ADR 004](docs/adr/004-assessment-in-private-repo.md) |
 | Deploy | `deploy/staging`, `.github/workflows` | Staging on an ARM64 VM behind Cloudflare, client on a static-assets Worker | [ADR 005](docs/adr/005-oci-arm64-server.md), [ADR 006](docs/adr/006-cloudflare-only-ingress.md), [ADR 007](docs/adr/007-static-assets-worker-client.md) |
 
 All decisions are indexed in [`docs/adr/`](docs/adr/README.md). Deploy details
