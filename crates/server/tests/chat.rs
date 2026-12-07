@@ -21,7 +21,7 @@ mod support;
 
 use support::chat::{
     Player, account, assert_no_chat_pending, hold_the_clock, join, next_chat, next_msg,
-    pause_clock, say, say_and_read, send, settings, spawn_server, stored,
+    pause_clock, progress_and_hidden, say, say_and_read, send, settings, spawn_server, stored,
 };
 
 /// The `Said` a player gets for a message from `from`.
@@ -236,9 +236,8 @@ async fn enter_study(player: &mut Player) {
             access: player.access
         }
     );
-    let ServerMsg::Hidden { ids } = next_msg(&mut player.client).await else {
-        panic!("expected Hidden after the chat access");
-    };
+    let (progress, ids) = progress_and_hidden(&mut player.client).await;
+    assert_eq!(progress, player.progress);
     player.hidden = ids;
 }
 

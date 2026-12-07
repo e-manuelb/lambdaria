@@ -17,7 +17,7 @@ mod support;
 
 use support::chat::{
     Player, account, assert_nothing_from, connect, hold_the_clock, join, next_hidden, next_msg,
-    pause_clock, say, say_and_read, send, settings, spawn_server,
+    pause_clock, progress_and_hidden, say, say_and_read, send, settings, spawn_server,
 };
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
@@ -269,10 +269,7 @@ async fn enter_study(player: &mut Player) -> Vec<PlayerId> {
         next_msg(&mut player.client).await,
         ServerMsg::ChatAccess { .. }
     ));
-    let ServerMsg::Hidden { ids } = next_msg(&mut player.client).await else {
-        panic!("expected Hidden after the chat access");
-    };
-    ids
+    progress_and_hidden(&mut player.client).await.1
 }
 
 #[sqlx::test]

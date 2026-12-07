@@ -176,6 +176,19 @@ async fn world(pool: &PgPool) -> World {
             .await
             .unwrap();
     }
+    // Ana's progress in the lessons (ADR 031).
+    sqlx::query(
+        "INSERT INTO progress_chapters (account_id, master_id, required_done) VALUES ($1, 'dns', 2)",
+    )
+    .bind(ana)
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO boss_victories (account_id, boss_id) VALUES ($1, 'networking-boss')")
+        .bind(ana)
+        .execute(pool)
+        .await
+        .unwrap();
     let ana_line = message(pool, ana, "ana says hi").await;
     let bia_line = message(pool, bia, "bia private words").await;
     // Ana reports Bia; the copy holds both lines.
@@ -249,6 +262,14 @@ async fn rows_naming(pool: &PgPool, id: i64) -> Vec<(&'static str, i64)> {
         (
             "report_messages",
             "SELECT count(*) FROM report_messages WHERE account_id = $1",
+        ),
+        (
+            "progress_chapters",
+            "SELECT count(*) FROM progress_chapters WHERE account_id = $1",
+        ),
+        (
+            "boss_victories",
+            "SELECT count(*) FROM boss_victories WHERE account_id = $1",
         ),
     ] {
         found.push((table, count(pool, sql, id).await));

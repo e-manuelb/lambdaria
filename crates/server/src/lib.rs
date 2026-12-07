@@ -12,6 +12,7 @@ mod filter;
 mod guest;
 mod limit;
 mod privacy;
+pub mod progress;
 mod room;
 mod rooms;
 mod safety;

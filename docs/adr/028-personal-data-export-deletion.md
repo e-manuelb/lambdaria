@@ -120,6 +120,14 @@ Alternatives that lost:
 - The client's account menu (Task 18) uses both routes: it asks for a
   confirmation before sending `{"confirm": true}`, and after the 204 it
   forgets the account and reconnects as a guest.
+- **Progress (2026-12-07, M3 Task 9, ADR 031).** The export gains
+  `progress` (per master: id, required chapters done, when the extra
+  chapter and the whole master were first done, last update) and
+  `boss_victories` (boss id, first victory). Both tables
+  (`progress_chapters`, `boss_victories`, migration 0011) are the
+  account's own data: `ON DELETE CASCADE`, so deletion removes them with
+  no new code. Ids are exported as stored, even one that has left the
+  content. Reviews (M3 Task 12) follow the same rule.
 - The code: `crates/server/src/privacy.rs` (`export`, `delete`,
   `PrivacyError`), `crates/server/src/auth/routes.rs` (`export`,
   `delete`), `crates/server/src/rooms.rs` (`close_account`,

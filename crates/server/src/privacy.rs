@@ -112,6 +112,9 @@ pub(crate) struct Export {
     /// it filed (kept until that report's 30-day purge), each with the id
     /// of its report in `reports_filed`.
     pub report_context_lines: Vec<ContextLine>,
+    /// Its progress in the lessons, one row per master (ADR 031).
+    pub progress: Vec<ProgressRow>,
+    pub boss_victories: Vec<BossVictoryRow>,
 }
 
 /// The `accounts` row. The deprecated `github_id` and `github_login`
@@ -197,6 +200,23 @@ pub(crate) struct ContextLine {
     message_id: i64,
     text: String,
     sent_at: String,
+}
+
+/// One master's progress. Ids are kept as stored, even one that has left
+/// the content.
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub(crate) struct ProgressRow {
+    master_id: String,
+    required_done: i16,
+    extra_done_at: Option<String>,
+    master_done_at: Option<String>,
+    updated_at: String,
+}
+
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub(crate) struct BossVictoryRow {
+    boss_id: String,
+    first_won_at: String,
 }
 
 /// Runs `sql` with the account id as `$1` and [`TIME_FORMAT`] as `$2`, and
@@ -319,6 +339,23 @@ pub(crate) async fn export(pool: &PgPool, account: i64) -> Result<Option<Export>
             account,
         )
         .await?,
+        progress: rows(
+            &mut tx,
+            "SELECT master_id, required_done,
+                    to_char(extra_done_at AT TIME ZONE 'UTC', $2) AS extra_done_at,
+                    to_char(master_done_at AT TIME ZONE 'UTC', $2) AS master_done_at,
+                    to_char(updated_at AT TIME ZONE 'UTC', $2) AS updated_at
+             FROM progress_chapters WHERE account_id = $1 ORDER BY master_id",
+            account,
+        )
+        .await?,
+        boss_victories: rows(
+            &mut tx,
+            "SELECT boss_id, to_char(first_won_at AT TIME ZONE 'UTC', $2) AS first_won_at
+             FROM boss_victories WHERE account_id = $1 ORDER BY boss_id",
+            account,
+        )
+        .await?,
     };
     tx.commit().await?;
     Ok(Some(export))
@@ -329,8 +366,8 @@ pub(crate) async fn export(pool: &PgPool, account: i64) -> Result<Option<Export>
 /// One `DELETE` in one transaction; the foreign keys do the rest
 /// (ADR 028):
 /// - `ON DELETE CASCADE` removes its identities, sessions, messages, mutes
-///   and blocks (both directions), and the reports it filed with their
-///   context copies;
+///   and blocks (both directions), the reports it filed with their
+///   context copies, and its progress and boss victories (migration 0011);
 /// - `ON DELETE SET NULL` (migration 0007) keeps the reports *about* it,
 ///   and its lines in other reports' copies, with the link to it nulled,
 ///   until their own 30-day purge.

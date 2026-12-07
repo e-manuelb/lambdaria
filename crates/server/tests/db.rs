@@ -56,6 +56,8 @@ async fn migrations_apply_on_empty_db(pool: PgPool) {
         "content_lessons",
         "content_outline",
         "content_assessment",
+        "progress_chapters",
+        "boss_victories",
         "_sqlx_migrations",
     ] {
         assert!(
@@ -63,7 +65,7 @@ async fn migrations_apply_on_empty_db(pool: PgPool) {
             "{table} missing: {tables:?}"
         );
     }
-    assert_eq!(applied(&pool).await, vec![1, 3, 4, 5, 6, 7, 8, 9, 10]);
+    assert_eq!(applied(&pool).await, vec![1, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
 }
 
 #[sqlx::test(migrations = false)]
@@ -71,7 +73,7 @@ async fn migrations_are_idempotent(pool: PgPool) {
     db::migrate(&pool).await.unwrap();
     // A restart runs the migrator again: nothing new to apply, no error.
     db::migrate(&pool).await.unwrap();
-    assert_eq!(applied(&pool).await, vec![1, 3, 4, 5, 6, 7, 8, 9, 10]);
+    assert_eq!(applied(&pool).await, vec![1, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
 }
 
 #[sqlx::test(migrations = false)]
@@ -87,7 +89,10 @@ async fn old_binary_ignores_newer_migration(pool: PgPool) {
     let mut newer = Migrator::new(std::path::Path::new(future)).await.unwrap();
     newer.set_ignore_missing(true);
     newer.run(&pool).await.unwrap();
-    assert_eq!(applied(&pool).await, vec![1, 3, 4, 5, 6, 7, 8, 9, 10, 9999]);
+    assert_eq!(
+        applied(&pool).await,
+        vec![1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 9999]
+    );
 
     // A strict migrator built from the first N files refuses that database...
     let strict: Migrator = sqlx::migrate!("./migrations");
@@ -170,7 +175,7 @@ async fn backfill_gives_each_old_account_one_github_identity(pool: PgPool) {
 
     // The new server starts and applies 0003, 0004 and 0005.
     db::migrate(&pool).await.unwrap();
-    assert_eq!(applied(&pool).await, vec![1, 3, 4, 5, 6, 7, 8, 9, 10]);
+    assert_eq!(applied(&pool).await, vec![1, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
 
     assert_eq!(
         identities(&pool).await,
