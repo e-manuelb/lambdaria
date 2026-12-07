@@ -34,10 +34,19 @@ inherits = "release"
 lto = true
 codegen-units = 1
 
-# Only the client's own code is optimized for size, the dependencies keep
-# the release settings. "z" (smallest) since the M1 polish, which went past
-# the M1 size budget with "s"; measured with 20 walking guests at 360 x 800
-# @3 and 4x CPU, the frame rate and the script time per frame did not
-# change.
+# The client's own code is optimized for size: "z" (smallest) since the M1
+# polish, which went past the M1 size budget with "s"; measured with 20
+# walking guests at 360 x 800 @3 and 4x CPU, the frame rate and the script
+# time per frame did not change.
 [profile.wasm-release.package.lambdaria-client]
+opt-level = "z"
+
+# Book ch. 14 (profile overrides): `"*"` matches every dependency, which
+# get "z" too. The M3 study messages grew the client by about 40 KB of
+# serde code (gzip) before any M3 screen; with "z" for all dependencies
+# (shared, serde, Leptos, Fluent) the client's .wasm is about 39 KB
+# smaller after gzip -9, back near its size before those messages.
+# The per-frame drawing lives in `lambdaria-client`, already "z" above.
+# The server is not affected: it builds with plain `release`.
+[profile.wasm-release.package."*"]
 opt-level = "z"
