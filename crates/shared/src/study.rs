@@ -1,7 +1,9 @@
 //! The study protocol's pieces (M3 Task 10, ADR 030): what a player picks
 //! as an answer, the views of a trap, an incident and a question as they
 //! reach the client, and why the server refuses a study message. Also a
-//! guest's signed receipts and the claim on login (M3 Task 11, ADR 031).
+//! guest's signed receipts and the claim on login (M3 Task 11, ADR 031),
+//! and the solo boss battle's picks, views and refusals (M3 Task 14,
+//! ADR 033).
 //!
 //! The server is the judge. These views carry what the player must see to
 //! answer, one item at a time, and nothing more: no type here has a field
@@ -9,14 +11,16 @@
 //! player answered (ADR 004). The results of an answer
 //! (`ServerMsg::SlotResult`, `ServerMsg::QuestionResult`) are the only
 //! place an explanation or a filled line appears, and only after a right
-//! answer for the key itself.
+//! answer for the key itself. A boss's right technique or answer appears
+//! only in `ServerMsg::BossResult`, after the player answered.
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use crate::content::{BossId, MasterId};
+use crate::content::{BossId, MasterId, QuestionId, TechniqueId};
 use crate::lesson::PanelView;
+use crate::progress::Missing;
 
 /// The most receipts the server reads from one `GuestProgress` or one
 /// claim; the rest are ignored (and counted).
@@ -245,6 +249,75 @@ impl StudyRefusal {
     }
 }
 
+/// How a boss's phase 1 attack card looks: a stack trace, a log or a
+/// support ticket (the Atlas `formato`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AttackFormat {
+    Stack,
+    Log,
+    Ticket,
+}
+
+/// What the player picked in a boss fight: a technique against a phase 1
+/// attack, or an answer to a phase 2 question (a line, or an option as
+/// shown). Also what `ServerMsg::BossResult` reveals as the right one.
+// Book ch. 6 (enums): serde writes it as `{"technique": "set-timeouts"}`
+// or `{"answer": {"option": 1}}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BossPick {
+    Technique(TechniqueId),
+    Answer(Pick),
+}
+
+/// The boss's item to answer now, as `ServerMsg::BossTurn` shows it. The
+/// right technique or answer is not here.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum BossView {
+    /// A phase 1 attack card: "Which technique solves it?". `options` are
+    /// at most 8 techniques, shuffled; the right one is always among them,
+    /// as in the Atlas.
+    Attack {
+        id: String,
+        format: AttackFormat,
+        name: String,
+        title: String,
+        text: String,
+        options: Vec<TechniqueId>,
+    },
+    /// A phase 2 item: a question, with its options shuffled for this
+    /// asking.
+    Question { id: QuestionId, view: QuestionView },
+}
+
+/// Why a boss message was refused. Nothing changed on the server.
+// Book ch. 6 (enums): `Locked` carries what is missing; the others are
+// plain names. serde writes the plain ones as strings (`"no_coffee"`) and
+// `Locked` as `{"locked": {"missing": ...}}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BossRefusal {
+    /// The boss is not in the content, its island is not open, or its
+    /// masters or bosses are not done yet.
+    Locked { missing: Missing },
+    /// Guests fight only the bosses of the first island of each track.
+    SignInToPlay,
+    /// The content was imported without the quiz: nothing can be judged.
+    AssessmentUnavailable,
+    /// An answer or a coffee with no fight going on.
+    NoBattle,
+    /// No coffee left, or health is already full.
+    NoCoffee,
+    /// Over the study rate limit, which boss messages share; the message
+    /// was dropped.
+    SlowDown,
+    /// The server could not save the victory (a database error). The
+    /// fight is over and nothing was recorded; it may be fought again.
+    ServerError,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -433,5 +506,112 @@ mod tests {
             serde_json::to_string(&choice).unwrap(),
             r#"{"kind":"choice","q":"q","options":["a","b"]}"#
         );
+    }
+
+    #[test]
+    fn boss_wire_format() {
+        use crate::content::IslandRef;
+
+        let pick = BossPick::Technique(TechniqueId::new("set-timeouts").unwrap());
+        assert_eq!(
+            serde_json::to_string(&pick).unwrap(),
+            r#"{"technique":"set-timeouts"}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&BossPick::Answer(Pick::Option(1))).unwrap(),
+            r#"{"answer":{"option":1}}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&BossRefusal::NoCoffee).unwrap(),
+            r#""no_coffee""#
+        );
+        let locked = BossRefusal::Locked {
+            missing: Missing::IslandLocked(
+                IslandRef::try_from("core/algorithms".to_string()).unwrap(),
+            ),
+        };
+        assert_eq!(
+            serde_json::to_string(&locked).unwrap(),
+            r#"{"locked":{"missing":{"island_locked":"core/algorithms"}}}"#
+        );
+    }
+
+    /// The boss frames survive the trip through the internally tagged
+    /// `ServerMsg` and `ClientMsg`.
+    #[test]
+    fn boss_messages_round_trip() {
+        use crate::battle::Battle;
+        use crate::protocol::{ClientMsg, ServerMsg, decode, encode};
+
+        let state = Battle::new(1, 1).state();
+        let msgs = vec![
+            ServerMsg::BossStarted {
+                boss: BossId::new("lag-wraith").unwrap(),
+                state,
+            },
+            ServerMsg::BossTurn {
+                view: BossView::Attack {
+                    id: "endless-spinner".to_string(),
+                    format: AttackFormat::Ticket,
+                    name: "n".to_string(),
+                    title: "t".to_string(),
+                    text: "x".to_string(),
+                    options: vec![TechniqueId::new("set-timeouts").unwrap()],
+                },
+            },
+            ServerMsg::BossTurn {
+                view: BossView::Question {
+                    id: QuestionId::new("p2-1").unwrap(),
+                    view: QuestionView::Choice {
+                        q: None,
+                        options: vec!["a".to_string()],
+                    },
+                },
+            },
+            ServerMsg::BossResult {
+                right: false,
+                reveal: BossPick::Answer(Pick::Line(3)),
+                why: "w".to_string(),
+                state,
+            },
+            ServerMsg::BossCoffee { healed: 25, state },
+            ServerMsg::BossOver {
+                won: true,
+                state,
+                receipt: Some(chapter_receipt()),
+            },
+            ServerMsg::BossRefused {
+                reason: BossRefusal::Locked {
+                    missing: Missing::Masters(vec![MasterId::new("round-trip-time").unwrap()]),
+                },
+            },
+        ];
+        for msg in msgs {
+            assert_eq!(decode::<ServerMsg>(&encode(&msg)), Ok(msg));
+        }
+        let client = vec![
+            ClientMsg::StartBoss {
+                boss: BossId::new("lag-wraith").unwrap(),
+            },
+            ClientMsg::BossAnswer {
+                pick: BossPick::Answer(Pick::Option(0)),
+            },
+            ClientMsg::DrinkCoffee,
+            ClientMsg::LeaveBoss,
+        ];
+        for msg in client {
+            assert_eq!(decode::<ClientMsg>(&encode(&msg)), Ok(msg));
+        }
+    }
+
+    /// What a client built before the boss existed does with its frames:
+    /// they fail to decode (`Malformed`), and the client drops them. It
+    /// only gets them after sending `StartBoss`, which it cannot send.
+    #[test]
+    fn boss_frames_are_malformed_for_an_older_decoder() {
+        use crate::protocol::{DecodeError, ServerMsg, decode};
+
+        let frame = r#"{"v":2,"msg":{"type":"boss_from_the_future","state":{}}}"#;
+        assert_eq!(decode::<ServerMsg>(frame), Err(DecodeError::Malformed));
     }
 }

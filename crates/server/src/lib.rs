@@ -4,6 +4,7 @@
 //! the client claims.
 
 pub mod auth;
+mod boss;
 pub mod chat;
 pub mod clock;
 pub mod config;

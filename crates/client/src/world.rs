@@ -862,6 +862,14 @@ impl World {
             | ServerMsg::StudyRefused { .. }
             | ServerMsg::ReviewStarted { .. }
             | ServerMsg::ReviewDone { .. } => {}
+            // The boss frames are the battle screen's (M3 Task 19); the
+            // network session does not hand them to the world.
+            ServerMsg::BossStarted { .. }
+            | ServerMsg::BossTurn { .. }
+            | ServerMsg::BossResult { .. }
+            | ServerMsg::BossCoffee { .. }
+            | ServerMsg::BossOver { .. }
+            | ServerMsg::BossRefused { .. } => {}
             // Seats and gestures (ADR 020). The snapshot already seats
             // players; `Session::on_text` hands these three over once the
             // input for them arrives (M1.5 Task 9).

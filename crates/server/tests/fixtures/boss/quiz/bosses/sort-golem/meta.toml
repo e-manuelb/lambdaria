@@ -1,0 +1,15 @@
+# Synthetic test fixture: an invented boss, not from the Atlas (ADR 004).
+id = "sort-golem"
+island = "core/algorithms"
+requires = ["sorting"]
+
+[[attacks]]
+id = "slow-search"
+format = "log"
+right = "sort-first"
+
+[[phase2]]
+id = "p2-1"
+type = "choice"
+answer = 0
+tag = "neutral"
