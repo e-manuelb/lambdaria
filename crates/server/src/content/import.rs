@@ -8,6 +8,7 @@ use std::fmt;
 use std::path::Path;
 
 use lambdaria_content::bundle::{self, Bundle};
+use lambdaria_content::cross::QuizOnly;
 use lambdaria_content::error::ContentError;
 use lambdaria_shared::content::Lang;
 use sqlx::{PgPool, Postgres, Transaction};
@@ -70,13 +71,17 @@ impl From<serde_json::Error> for ImportError {
 
 /// Builds the bundle of `content` and `quiz` and imports it, logging the
 /// outcome. The pool's migrations must have run.
+///
+/// A quiz master or boss that `content/` does not have yet (its quiz pull
+/// request merged first) is skipped with a warning; every other check
+/// error fails the import (ADR 029).
 pub async fn run(
     pool: &PgPool,
     content: &Path,
     quiz: Option<&Path>,
     atlas_base: Option<&str>,
 ) -> Result<ImportOutcome, ImportError> {
-    let bundle = match bundle::build(content, quiz, atlas_base) {
+    let bundle = match bundle::build(content, quiz, atlas_base, QuizOnly::Skip) {
         Ok(bundle) => bundle,
         Err(errors) => {
             // `ContentError`'s message names a path, a line and an id, never
@@ -87,6 +92,10 @@ pub async fn run(
             return Err(ImportError::Check(errors));
         }
     };
+    // Each warning names the quiz path and the key, never a text.
+    for warning in &bundle.skipped {
+        tracing::warn!("{warning}");
+    }
     let outcome = import(pool, &bundle).await?;
     let quiz_digest = bundle.quiz_digest.as_deref().unwrap_or("none");
     match outcome {

@@ -13,9 +13,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use common::{copy_dir, edit, fresh_dir};
+use lambdaria_content::bundle;
 use lambdaria_content::check::{self, I18nStatus, Report};
-use lambdaria_content::cross;
-use lambdaria_content::error::ErrorKind;
+use lambdaria_content::cross::{self, QuizOnly};
+use lambdaria_content::error::{ContentError, ErrorKind};
 use lambdaria_content::lesson::{self, ContentTree};
 use lambdaria_content::pair;
 use lambdaria_content::quiz::{self, QuestionKind, QuizTree, Tag};
@@ -514,4 +515,132 @@ fn type_error_never_echoes_value() {
         assert!(message.contains("`options`"), "{message}");
         assert!(!message.contains(marker), "{message}");
     }
+}
+
+// ---------------------------------------------------------------------------
+// Quiz-only masters and bosses: skipped by the import, errors in check-quiz
+// ---------------------------------------------------------------------------
+
+/// A quiz master with no folder in `content/` yet, as when its quiz pull
+/// request merged before the public one.
+const JITTER: &str = "core/networking/03-jitter";
+
+/// Adds `JITTER` to the quiz copy: a copy of `LOSS` under a new id.
+fn add_quiz_only_master(trees: &Trees) {
+    let dir = trees.quiz.join(JITTER);
+    copy_dir(&trees.quiz.join(LOSS), &dir);
+    edit(
+        &dir.join("meta.toml"),
+        "master = \"packet-loss\"",
+        "master = \"jitter\"",
+    );
+}
+
+fn import_build(trees: &Trees) -> Result<bundle::Bundle, Vec<ContentError>> {
+    bundle::build(&trees.content, Some(&trees.quiz), None, QuizOnly::Skip)
+}
+
+#[test]
+fn quiz_only_master_is_skipped_on_import() {
+    let trees = fresh_trees("quiz_only_master_is_skipped_on_import");
+    add_quiz_only_master(&trees);
+    // A baseline entry of the skipped master is not reported as stale.
+    let checks = trees.quiz.join("checks");
+    fs::create_dir_all(&checks).unwrap();
+    fs::write(
+        checks.join("length-baseline.toml"),
+        format!(
+            "[[chapters]]\nmaster = \"{JITTER}\"\nlang = \"en\"\nchapter = 1\nwords = 600\nreason = \"Synthetic.\"\n"
+        ),
+    )
+    .unwrap();
+
+    let built = import_build(&trees).unwrap_or_else(|errors| panic!("{errors:#?}"));
+    let masters: Vec<&str> = built
+        .assessment
+        .as_ref()
+        .unwrap()
+        .masters
+        .iter()
+        .map(|master| master.master.as_str())
+        .collect();
+    assert_eq!(masters, ["packet-loss", "round-trip-time"]);
+    assert_eq!(built.skipped.len(), 1, "{:#?}", built.skipped);
+    let warning = &built.skipped[0];
+    assert!(warning.path.ends_with(format!("{JITTER}/meta.toml")));
+    assert!(warning.to_string().contains(JITTER), "{warning}");
+}
+
+#[test]
+fn quiz_entry_with_real_error_still_fails() {
+    let trees = fresh_trees("quiz_entry_with_real_error_still_fails");
+    add_quiz_only_master(&trees);
+    // c2-q1's answer is option 2; EN loses its third option.
+    let en = trees.quiz.join(RTT).join("en.toml");
+    edit(&en, "  \"A clear error instead of waiting forever\",\n", "");
+
+    let errors = import_build(&trees).expect_err("an answer out of range fails");
+    assert!(
+        errors.iter().any(
+            |error| matches!(&error.kind, ErrorKind::AnswerOutOfRange { id, .. } if id == "c2-q1")
+        ),
+        "{errors:#?}"
+    );
+}
+
+#[test]
+fn check_quiz_still_rejects_quiz_only_master() {
+    let trees = fresh_trees("check_quiz_still_rejects_quiz_only_master");
+    add_quiz_only_master(&trees);
+    let expected = ErrorKind::Structure(format!("content/ has no master folder `{JITTER}`"));
+
+    // `check-quiz` (the quiz CI) runs `cross::run`.
+    let report = cross::run(&trees.content, &trees.quiz);
+    assert_eq!(kinds(&report), std::slice::from_ref(&expected));
+
+    // A build that does not ask to skip fails the same way.
+    let errors = bundle::build(&trees.content, Some(&trees.quiz), None, QuizOnly::Error)
+        .expect_err("a quiz-only master is an error");
+    assert!(
+        errors.iter().any(|error| error.kind == expected),
+        "{errors:#?}"
+    );
+}
+
+#[test]
+fn quiz_only_boss_is_skipped_on_import() {
+    let trees = fresh_trees("quiz_only_boss_is_skipped_on_import");
+    // The island does not list the boss yet, and the boss requires a
+    // master that is quiz-only too: both are left out, the boss whole.
+    add_quiz_only_master(&trees);
+    edit(
+        &trees.content.join("core/networking/island.toml"),
+        "bosses = [\"lag-wraith\"]",
+        "bosses = []",
+    );
+    edit(
+        &trees.quiz.join(BOSS).join("meta.toml"),
+        "requires = [\"round-trip-time\"]",
+        "requires = [\"round-trip-time\", \"jitter\"]",
+    );
+
+    let built = import_build(&trees).unwrap_or_else(|errors| panic!("{errors:#?}"));
+    assert!(built.assessment.as_ref().unwrap().bosses.is_empty());
+    assert_eq!(built.skipped.len(), 2, "{:#?}", built.skipped);
+    assert!(
+        built.skipped[1].path.ends_with(format!("{BOSS}/meta.toml")),
+        "{:#?}",
+        built.skipped
+    );
+    assert!(built.skipped[1].to_string().contains("lag-wraith"));
+
+    // `check-quiz` still reports the unlisted boss.
+    let report = cross::run(&trees.content, &trees.quiz);
+    assert!(
+        report.errors.iter().any(|error| error
+            .to_string()
+            .contains("does not list boss `lag-wraith`")),
+        "{:#?}",
+        report.errors
+    );
 }

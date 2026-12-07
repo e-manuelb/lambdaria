@@ -8,6 +8,7 @@ use axum::Router;
 use axum::body::Body;
 use axum::http::{HeaderMap, Method, Request, StatusCode, header};
 use lambdaria_content::bundle;
+use lambdaria_content::cross::QuizOnly;
 use lambdaria_content::quiz;
 use lambdaria_server::content::import;
 use lambdaria_server::content::store::{Catalog, ContentStore};
@@ -105,7 +106,7 @@ async fn get(app: &Router, uri: &str) -> Answer {
 async fn outline_lists_tracks_islands_masters(pool: PgPool) {
     let catalog = catalog(&pool).await;
     let app = app(&pool, Some(catalog.clone()));
-    let built = bundle::build(&content_dir(), Some(&quiz_dir()), None).unwrap();
+    let built = bundle::build(&content_dir(), Some(&quiz_dir()), None, QuizOnly::Error).unwrap();
 
     for lang in Lang::ALL {
         let answer = get(&app, &format!("/content/outline?lang={}", lang.code())).await;
@@ -141,7 +142,7 @@ async fn outline_lists_tracks_islands_masters(pool: PgPool) {
 async fn master_view_in_each_language(pool: PgPool) {
     let catalog = catalog(&pool).await;
     let app = app(&pool, Some(catalog));
-    let built = bundle::build(&content_dir(), Some(&quiz_dir()), None).unwrap();
+    let built = bundle::build(&content_dir(), Some(&quiz_dir()), None, QuizOnly::Error).unwrap();
 
     for lang in Lang::ALL {
         for entry in &built.views[&lang].lessons {
@@ -294,7 +295,7 @@ async fn no_catalog_is_503(pool: PgPool) {
 async fn responses_contain_no_quiz_text(pool: PgPool) {
     let catalog = catalog(&pool).await;
     let app = app(&pool, Some(catalog));
-    let built = bundle::build(&content_dir(), Some(&quiz_dir()), None).unwrap();
+    let built = bundle::build(&content_dir(), Some(&quiz_dir()), None, QuizOnly::Error).unwrap();
 
     let mut bodies = Vec::new();
     for lang in Lang::ALL {

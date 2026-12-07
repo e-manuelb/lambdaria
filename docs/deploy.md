@@ -302,6 +302,14 @@ and digests only, never content or quiz text. If it fails, the deploy fails
 **before the server restarts**: staging keeps its previous image and its
 active content version.
 
+One case does not fail it: a quiz master or boss whose public folder is not
+in `content/` yet (its quiz pull request merged before the public one, and
+this deploy runs an older public commit). The import skips it with a
+warning in the log that names its quiz path and key; it is not served or
+counted until the deploy that brings its public folder. Every other check
+error still stops the deploy. `check-quiz` in the quiz CI still treats such
+an entry as an error (ADR 029).
+
 ### A quiz-only change
 
 A commit to `lambdaria-quiz` triggers nothing here. It goes live with the
