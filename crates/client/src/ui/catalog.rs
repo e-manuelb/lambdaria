@@ -155,6 +155,21 @@ pub enum Extra {
     Done,
 }
 
+impl Extra {
+    /// The extra's state when it is done (`extra_done`) and when every
+    /// required chapter is done (`full`); the catalog chip and the
+    /// dialogue's chapter list share it.
+    pub fn new(extra_done: bool, full: bool) -> Extra {
+        // Book ch. 6 (match): a tuple of the two flags, the done extra
+        // first whatever the required chapters say.
+        match (extra_done, full) {
+            (true, _) => Extra::Done,
+            (false, true) => Extra::Available,
+            (false, false) => Extra::AtTheEnd,
+        }
+    }
+}
+
 /// A master's row: its chapters done, the review mark and the extra.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MasterRow {
@@ -182,11 +197,9 @@ pub fn master_row(master: &MasterOutline, progress: &Progress, due: &[MasterId])
         .unwrap_or_default();
     let done = chapters.required_done.min(master.required_chapters);
     let full = done >= master.required_chapters;
-    let extra = master.has_extra.then_some(match () {
-        _ if chapters.extra_done => Extra::Done,
-        _ if full => Extra::Available,
-        _ => Extra::AtTheEnd,
-    });
+    let extra = master
+        .has_extra
+        .then_some(Extra::new(chapters.extra_done, full));
     MasterRow {
         done,
         total: master.required_chapters,
