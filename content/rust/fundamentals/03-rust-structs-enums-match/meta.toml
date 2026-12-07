@@ -1,0 +1,131 @@
+id = "rust-structs-enums-match"
+order = 3
+techniques = ["one-variant-per-state", "match-without-catch-all", "newtype-for-look-alike-values"]
+topic = "fundamentals"
+
+[npc_look]
+skin = "#e0ac82"
+hair = "#5a2a18"
+shirt = "#6b4fa0"
+pants = "#33384a"
+hat = "#c25b3f"
+glasses = false
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "mochila.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin mochila"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "comandos.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin comandos"
+
+[[chapters.files]]
+name = "sem_option.rs"
+role = "example"
+lang = "rust"
+command = "cargo build --bin sem_option"
+
+[[chapters.files]]
+name = "incidente-sem-valor.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "corresponder.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin corresponder"
+
+[[chapters.files]]
+name = "esquecido.rs"
+role = "example"
+lang = "rust"
+command = "cargo build --bin esquecido"
+
+[[chapters.files]]
+name = "armadilha.rs"
+role = "trap"
+lang = "rust"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente-curinga.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "atalhos.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin atalhos"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ids.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin ids"
+
+[[chapters.files]]
+name = "ids_trocados.rs"
+role = "example"
+lang = "rust"
+command = "cargo build --bin ids_trocados"
+
+[[chapters.files]]
+name = "pedido.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin pedido"
+
+[[chapters.files]]
+name = "incidente-estado.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
