@@ -297,7 +297,11 @@ pub struct Scene<'a> {
     pub view_w: i32,
     pub view_h: i32,
     /// Whether the chat list is open; a bubble with no clean spot then
-    /// counts as dropped (its line is in sight), else as queued.
+    /// counts as dropped (its line is in sight), else as queued. Only
+    /// `check` reads it (debug builds and tests): `layout` places the
+    /// bubbles the same either way, so the release build sets it and never
+    /// reads it (board row 389).
+    #[cfg_attr(not(debug_assertions), allow(dead_code))]
     pub chat_open: bool,
 }
 

@@ -18,7 +18,7 @@ use leptos::prelude::*;
 
 use crate::i18n::{Arg, Lang, t, t_args};
 use crate::study::{Finished, Study};
-use crate::ui::catalog::{CHECK_CIRCLE_ICON, Drawer, LOCK_ICON, Load, Portrait};
+use crate::ui::catalog::{CHECK_CIRCLE_ICON, Drawer, Extra, LOCK_ICON, Load, Portrait};
 use crate::ui::npc::portrait_look;
 use crate::ui::player_card::{CLOSE_ICON, Icon};
 
@@ -116,19 +116,52 @@ pub fn chapter_rows(lesson: &LessonView, done: u8) -> Vec<(&ChapterView, Chapter
         .collect()
 }
 
-/// The extra chapter, if the lesson has one, and whether it is open
-/// (every required chapter done) and done.
-pub fn extra_row(
-    lesson: &LessonView,
-    chapters: ChapterProgress,
-) -> Option<(&ChapterView, bool, bool)> {
+/// The extra chapter, if the lesson has one, and its state: it opens once
+/// every required chapter is done.
+pub fn extra_row(lesson: &LessonView, chapters: ChapterProgress) -> Option<(&ChapterView, Extra)> {
     let extra = lesson.chapters.iter().find(|c| c.extra)?;
-    let required = required_count(lesson);
-    Some((
-        extra,
-        chapters.required_done >= required,
-        chapters.extra_done,
-    ))
+    let full = chapters.required_done >= required_count(lesson);
+    Some((extra, Extra::new(chapters.extra_done, full)))
+}
+
+/// How the extra chapter's row looks (board row 390): it always reads
+/// "Extra: <title>" with the star; its state is the small line under the
+/// title, and the right-hand column only an icon.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ExtraLook {
+    pub class: &'static str,
+    /// The translation key of the line under the title.
+    pub note: &'static str,
+    pub icon: &'static str,
+    /// Whether the row opens the extra chapter.
+    pub enabled: bool,
+}
+
+/// The look of the extra's row in each state. The notes are the catalog
+/// chip's words, not the required chapters' "current" or "done".
+pub fn extra_look(extra: Extra) -> ExtraLook {
+    // Book ch. 6 (match): one arm per state, and the compiler checks that
+    // none is missing.
+    match extra {
+        Extra::AtTheEnd => ExtraLook {
+            class: "ex",
+            note: "dialogue-extra-locked",
+            icon: LOCK_ICON,
+            enabled: false,
+        },
+        Extra::Available => ExtraLook {
+            class: "ex cur",
+            note: "master-extra-available",
+            icon: PLAY_ICON,
+            enabled: true,
+        },
+        Extra::Done => ExtraLook {
+            class: "ex done",
+            note: "master-extra-done",
+            icon: CHECK_CIRCLE_ICON,
+            enabled: true,
+        },
+    }
 }
 
 fn required_count(lesson: &LessonView) -> u8 {
@@ -230,8 +263,8 @@ fn button(
     }
 }
 
-/// One row of the chapter list: the extra chapter has the star and, while
-/// closed, a small line saying what opens it.
+/// One row of the chapter list: the extra chapter has the star and a
+/// small line with its state (`extra_look`).
 fn chapter_row(
     class: &'static str,
     star: bool,
@@ -331,21 +364,18 @@ fn step_view(
                     chapter_row(class, false, title, None, Some((icon, t(l, key))), open)
                 })
                 .collect_view();
-            let extra = extra_row(lesson, chapters).map(|(chapter, open_now, done)| {
-                let (class, state) = match (open_now, done) {
-                    (_, true) => ("ex done", Some((CHECK_CIRCLE_ICON, t(l, "chapter-done")))),
-                    (true, false) => ("ex cur", Some((PLAY_ICON, t(l, "chapter-current")))),
-                    (false, false) => ("ex", Some((LOCK_ICON, String::new()))),
-                };
+            let extra = extra_row(lesson, chapters).map(|(chapter, extra)| {
+                let look = extra_look(extra);
                 let title = t_args(
                     l,
                     "dialogue-extra-item",
                     &[("title", Arg::Text(&chapter.title))],
                 );
-                let note =
-                    (!open_now).then(|| t_args(l, "dialogue-extra-locked", &[("n", Arg::Num(n))]));
-                let open = open_now.then(|| start(chapter.index));
-                chapter_row(class, true, title, note, state, open)
+                // Only the locked note uses `$n`; the other two ignore it.
+                let note = t_args(l, look.note, &[("n", Arg::Num(n))]);
+                let state = Some((look.icon, String::new()));
+                let open = look.enabled.then(|| start(chapter.index));
+                chapter_row(look.class, true, title, Some(note), state, open)
             });
             (
                 t_args(l, "dialogue-chapters", &[("count", Arg::Num(n))]),
@@ -402,8 +432,8 @@ fn step_view(
                 }
             });
             let extra = extra_row(lesson, chapters)
-                .filter(|(_, _, done)| !done)
-                .map(|(chapter, _, _)| {
+                .filter(|(_, extra)| *extra != Extra::Done)
+                .map(|(chapter, _)| {
                     let go = start(chapter.index);
                     button(
                         "btn primary",
@@ -515,8 +545,8 @@ mod tests {
         );
         let chapters = progress(1, false).unwrap();
         assert_eq!(
-            extra_row(&lesson, chapters).map(|(c, open, done)| (c.index, open, done)),
-            Some((4, false, false))
+            extra_row(&lesson, chapters).map(|(c, extra)| (c.index, extra)),
+            Some((4, Extra::AtTheEnd))
         );
 
         // A chapter the server just recorded: "k of n done", or the after
@@ -535,14 +565,58 @@ mod tests {
         );
         let chapters = progress(3, false).unwrap();
         assert_eq!(
-            extra_row(&lesson, chapters).map(|(_, open, _)| open),
-            Some(true)
+            extra_row(&lesson, chapters).map(|(_, extra)| extra),
+            Some(Extra::Available)
         );
 
         // Without hello lines, a first visit opens on the chapters.
         let mut quiet = lesson.clone();
         quiet.hello.clear();
         assert_eq!(first_step(&quiet, None, None), Step::Chapters);
+    }
+
+    #[test]
+    fn extra_row_says_its_state_under_the_title() {
+        // Board row 390: the state is the small line under "Extra: …",
+        // the right-hand column only an icon, in all three states.
+        let lesson = lesson();
+        let look = |required_done, extra_done| {
+            let (_, extra) = extra_row(&lesson, progress(required_done, extra_done).unwrap())
+                .expect("the lesson has an extra chapter");
+            extra_look(extra)
+        };
+        assert_eq!(
+            look(1, false),
+            ExtraLook {
+                class: "ex",
+                note: "dialogue-extra-locked",
+                icon: LOCK_ICON,
+                enabled: false,
+            }
+        );
+        assert_eq!(
+            look(3, false),
+            ExtraLook {
+                class: "ex cur",
+                note: "master-extra-available",
+                icon: PLAY_ICON,
+                enabled: true,
+            }
+        );
+        assert_eq!(
+            look(3, true),
+            ExtraLook {
+                class: "ex done",
+                note: "master-extra-done",
+                icon: CHECK_CIRCLE_ICON,
+                enabled: true,
+            }
+        );
+        // Never the required chapters' status words.
+        for (required_done, extra_done) in [(0, false), (1, false), (3, false), (3, true)] {
+            let note = look(required_done, extra_done).note;
+            assert!(!note.starts_with("chapter-"), "{note}");
+        }
     }
 
     #[test]
