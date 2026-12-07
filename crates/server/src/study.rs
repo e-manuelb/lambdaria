@@ -71,7 +71,7 @@ impl Rng {
 
     /// A random order of `0..n`: `order[shown]` is the content's index of
     /// the option shown at `shown`.
-    fn order(&mut self, n: usize) -> Vec<u8> {
+    pub(crate) fn order(&mut self, n: usize) -> Vec<u8> {
         // Book ch. 8 (vectors): the permutation is a `Vec` the session
         // keeps; `Pick::Option(i)` is looked up in it with `get(i)`, which
         // gives `None` for an index the player was never shown.
@@ -132,9 +132,10 @@ enum SlotItem {
     },
 }
 
-/// A chapter question, its key and its text in the player's language.
+/// A chapter question (or a boss's phase 2 item, `boss.rs`), its key and
+/// its text in the player's language.
 #[derive(Debug)]
-struct Question {
+pub(crate) struct Question {
     id: QuestionId,
     key: AnswerKey,
     lang: Option<String>,
@@ -364,7 +365,7 @@ pub fn start_review(
 }
 
 /// A question with its key and its text in `lang` (or Portuguese).
-fn question(item: &QuestionItem, lang: Lang) -> Result<Question, StudyRefusal> {
+pub(crate) fn question(item: &QuestionItem, lang: Lang) -> Result<Question, StudyRefusal> {
     Ok(Question {
         id: item.id.clone(),
         key: item.key,
@@ -418,7 +419,7 @@ fn slot_item(
 }
 
 /// The text in `lang`, or in Portuguese when `lang` has none.
-fn in_lang<T>(texts: &BTreeMap<Lang, T>, lang: Lang) -> Option<&T> {
+pub(crate) fn in_lang<T>(texts: &BTreeMap<Lang, T>, lang: Lang) -> Option<&T> {
     texts.get(&lang).or_else(|| texts.get(&Lang::Pt))
 }
 
@@ -570,16 +571,7 @@ impl Session {
         };
         let index = asked.index;
         let question = &self.questions[index];
-        // The content's index of the option the player saw at `shown`.
-        let picked = |shown: u8| asked.order.get(usize::from(shown)).copied();
-        let right_option = match (question.key, pick) {
-            (AnswerKey::Choice { answer }, Pick::Option(shown))
-            | (AnswerKey::Complete { answer }, Pick::Option(shown)) => {
-                (picked(shown) == Some(answer)).then_some(answer)
-            }
-            (AnswerKey::Bug { line }, Pick::Line(picked)) => (picked == line).then_some(0),
-            _ => None,
-        };
+        let right_option = question.judge(&asked.order, pick);
         let right = right_option.is_some();
         let filled = match (question.key, right_option) {
             (AnswerKey::Complete { .. }, Some(answer)) => question
@@ -661,29 +653,7 @@ impl Session {
     fn ask(&mut self, index: usize) -> ServerMsg {
         let question = &self.questions[index];
         let order = self.rng.order(question.text.options.len());
-        let options: Vec<String> = order
-            .iter()
-            .filter_map(|&i| question.text.options.get(usize::from(i)).cloned())
-            .collect();
-        let text = &question.text;
-        let view = match question.key {
-            AnswerKey::Choice { .. } => QuestionView::Choice {
-                q: text.q.clone(),
-                options,
-            },
-            AnswerKey::Bug { .. } => QuestionView::Bug {
-                q: text.q.clone(),
-                code: text.code.clone().unwrap_or_default(),
-                lang: question.lang.clone(),
-                nature: question.nature,
-            },
-            AnswerKey::Complete { .. } => QuestionView::Complete {
-                q: text.q.clone(),
-                code: text.code.clone().unwrap_or_default(),
-                lang: question.lang.clone(),
-                options,
-            },
-        };
+        let view = question.view(&order);
         let msg = ServerMsg::QuestionAsked {
             id: question.id.clone(),
             n: u8::try_from(index + 1).unwrap_or(u8::MAX),
@@ -700,6 +670,77 @@ impl Session {
 
     fn slot_mut(&mut self, id: &SlotId) -> Option<&mut Slot> {
         self.slots.iter_mut().find(|slot| slot.id == *id)
+    }
+}
+
+impl Question {
+    pub(crate) fn id(&self) -> &QuestionId {
+        &self.id
+    }
+
+    pub(crate) fn why(&self) -> &str {
+        &self.text.why
+    }
+
+    /// How many options it has (none for a `bug` question).
+    pub(crate) fn options(&self) -> usize {
+        self.text.options.len()
+    }
+
+    /// The question as the player sees it, with its options in `order`
+    /// (see [`Rng::order`]). Never the key.
+    pub(crate) fn view(&self, order: &[u8]) -> QuestionView {
+        let text = &self.text;
+        let options: Vec<String> = order
+            .iter()
+            .filter_map(|&i| text.options.get(usize::from(i)).cloned())
+            .collect();
+        match self.key {
+            AnswerKey::Choice { .. } => QuestionView::Choice {
+                q: text.q.clone(),
+                options,
+            },
+            AnswerKey::Bug { .. } => QuestionView::Bug {
+                q: text.q.clone(),
+                code: text.code.clone().unwrap_or_default(),
+                lang: self.lang.clone(),
+                nature: self.nature,
+            },
+            AnswerKey::Complete { .. } => QuestionView::Complete {
+                q: text.q.clone(),
+                code: text.code.clone().unwrap_or_default(),
+                lang: self.lang.clone(),
+                options,
+            },
+        }
+    }
+
+    /// Judges `pick` against the key, the options shown in `order`: the
+    /// content's index of the right option (0 for a right `bug` line) when
+    /// right, `None` when wrong.
+    pub(crate) fn judge(&self, order: &[u8], pick: Pick) -> Option<u8> {
+        // The content's index of the option the player saw at `shown`.
+        let picked = |shown: u8| order.get(usize::from(shown)).copied();
+        match (self.key, pick) {
+            (AnswerKey::Choice { answer }, Pick::Option(shown))
+            | (AnswerKey::Complete { answer }, Pick::Option(shown)) => {
+                (picked(shown) == Some(answer)).then_some(answer)
+            }
+            (AnswerKey::Bug { line }, Pick::Line(picked)) => (picked == line).then_some(0),
+            _ => None,
+        }
+    }
+
+    /// The right answer as shown in `order`: the bug line, or where the
+    /// right option was shown. Only for a result, after the answer.
+    pub(crate) fn right_pick(&self, order: &[u8]) -> Pick {
+        match self.key {
+            AnswerKey::Bug { line } => Pick::Line(line),
+            AnswerKey::Choice { answer } | AnswerKey::Complete { answer } => {
+                let shown = order.iter().position(|&i| i == answer).unwrap_or_default();
+                Pick::Option(u8::try_from(shown).unwrap_or_default())
+            }
+        }
     }
 }
 

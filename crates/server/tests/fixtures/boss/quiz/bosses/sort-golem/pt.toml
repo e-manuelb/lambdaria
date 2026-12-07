@@ -1,0 +1,20 @@
+# Fixture de teste sintética: texto inventado, nada vem do Atlas (ADR 004).
+name = "O Golem da Ordem"
+
+[lines]
+start = "Guardo cada pilha num monte."
+phase2 = "Ordenou isso? Então responda."
+defeat = "Em ordem... enfim."
+victory = "De volta para a pilha."
+locked = "Aprenda a ordenar primeiro."
+
+[attacks.slow-search]
+name = "Varredura Sem Fim"
+title = "search.log · cada busca lê a lista inteira"
+text = "12:00:01 WARN a busca levou 9s em 2 milhões de linhas fora de ordem"
+why = "Ordene uma vez, e cada busca pode cortar a lista pela metade."
+
+[phase2.p2-1]
+q = "O que uma lista ordenada deixa a busca pular?"
+options = ["Metade do que resta a cada passo", "Nada"]
+why = "Cada comparação diz qual metade não pode ter o item."

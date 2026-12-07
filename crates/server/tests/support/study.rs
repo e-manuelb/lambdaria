@@ -43,8 +43,9 @@ pub fn study_trees() -> (PathBuf, PathBuf) {
     (root.join("content"), root.join("quiz"))
 }
 
-/// Copies `from` into `to`, merging with what is there.
-fn copy_tree(from: &Path, to: &Path) {
+/// Copies `from` into `to`, merging with what is there (a file already
+/// there is replaced).
+pub fn copy_tree(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
     for entry in std::fs::read_dir(from).unwrap() {
         let entry = entry.unwrap();
@@ -170,8 +171,8 @@ impl Recorder {
     }
 }
 
-/// The study and review frames, and the progress snapshot that follows
-/// `ChapterDone` and `ReviewDone`.
+/// The study, review and boss frames, and the progress snapshot that
+/// follows `ChapterDone`, `ReviewDone` and a won `BossOver`.
 pub fn is_study(msg: &ServerMsg) -> bool {
     matches!(
         msg,
@@ -185,6 +186,12 @@ pub fn is_study(msg: &ServerMsg) -> bool {
             | ServerMsg::Progress { .. }
             | ServerMsg::ReviewStarted { .. }
             | ServerMsg::ReviewDone { .. }
+            | ServerMsg::BossStarted { .. }
+            | ServerMsg::BossTurn { .. }
+            | ServerMsg::BossResult { .. }
+            | ServerMsg::BossCoffee { .. }
+            | ServerMsg::BossOver { .. }
+            | ServerMsg::BossRefused { .. }
     )
 }
 

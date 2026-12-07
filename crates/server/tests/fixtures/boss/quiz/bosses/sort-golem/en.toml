@@ -1,0 +1,20 @@
+# Synthetic test fixture: invented text, none from the Atlas (ADR 004).
+name = "The Sort Golem"
+
+[lines]
+start = "I keep every pile in a heap."
+phase2 = "Sorted that? Then answer this."
+defeat = "Ordered... at last."
+victory = "Back to the pile with you."
+locked = "Learn to sort first."
+
+[attacks.slow-search]
+name = "Endless Scan"
+title = "search.log · every lookup reads the whole list"
+text = "12:00:01 WARN lookup took 9s over 2 million unsorted rows"
+why = "Sort once, then each lookup can cut the list in halves."
+
+[phase2.p2-1]
+q = "What does a sorted list let a search skip?"
+options = ["Half of what is left at each step", "Nothing at all"]
+why = "Each comparison tells which half cannot hold the item."

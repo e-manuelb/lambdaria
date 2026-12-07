@@ -52,8 +52,12 @@ pub struct ProgressView {
     pub reviews_due: Vec<MasterId>,
 }
 
-/// Why a boss cannot be fought yet.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// Why a boss cannot be fought yet. Sent in
+/// `BossRefusal::Locked` (M3 Task 14), written as `"unknown_boss"`,
+/// `{"island_locked": "core/algorithms"}`, `{"masters": [...]}` or
+/// `{"bosses": [...]}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Missing {
     /// The boss is not in the outline.
     UnknownBoss,

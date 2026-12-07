@@ -1,0 +1,339 @@
+//! A solo boss fight, judged on the server (M3 Task 14, ADR 033).
+//!
+//! Like a study session (`study.rs`), a fight is pure: it reads the
+//! outline, the boss's assessment and the player's progress it is given,
+//! and answers each boss message with the frames to send or a refusal.
+//! The connection (`ws.rs`) records a victory and sends the frames.
+//!
+//! The rules (health, coffees, queues) are `shared::battle::Battle`, which
+//! never sees an answer: this module judges each one against the key and
+//! tells the battle "right" or "wrong". The right technique or answer is
+//! sent only in `BossResult`, after the player answered.
+
+use std::collections::BTreeSet;
+
+use lambdaria_content::bundle::{Assessment, AttackItemText, BossAssessment};
+use lambdaria_content::quiz;
+use lambdaria_shared::battle::{Battle, Outcome, Turn};
+use lambdaria_shared::content::{BossId, IslandRef, Lang, TechniqueId};
+use lambdaria_shared::lesson::Outline;
+use lambdaria_shared::progress::{self, Missing};
+use lambdaria_shared::protocol::ServerMsg;
+use lambdaria_shared::study::{AttackFormat, BossPick, BossRefusal, BossView};
+
+use crate::study::{self, Player, Question, Rng};
+
+/// The most technique buttons an attack offers (the Atlas
+/// `MAX_TECNICAS`); the right one is always among them.
+pub const MAX_OPTIONS: usize = 8;
+
+/// One fight against one boss, on one connection.
+#[derive(Debug)]
+pub struct Fight {
+    boss: BossId,
+    battle: Battle,
+    /// The attacks, in this fight's shuffled order: the battle's
+    /// `Turn::Attack(i)` is `attacks[i]`.
+    attacks: Vec<Attack>,
+    /// The phase 2 items, in the content's order.
+    questions: Vec<Question>,
+    /// The player's techniques from this boss's island: what an attack
+    /// offers, besides the right one.
+    owned: Vec<TechniqueId>,
+    /// The order of the options shown for the current phase 2 item.
+    order: Vec<u8>,
+    rng: Rng,
+}
+
+/// A phase 1 attack, its right technique and its text in the player's
+/// language.
+#[derive(Debug)]
+struct Attack {
+    id: String,
+    format: AttackFormat,
+    right: TechniqueId,
+    text: AttackItemText,
+}
+
+/// What an answer did: the `BossResult` frame and how the fight goes on.
+#[derive(Debug)]
+pub struct Answered {
+    pub result: ServerMsg,
+    pub outcome: Outcome,
+}
+
+/// Starts a fight against `boss` for `player`, or says why not.
+///
+/// - The content must have the quiz (`AssessmentUnavailable`).
+/// - The boss must be in the outline and available (Task 9's
+///   `boss_available`): its island open, its masters done and its
+///   bosses beaten (`Locked` with what is missing).
+/// - A guest may fight only on the first island of each track
+///   (`SignInToPlay`). A beaten boss may be fought again.
+pub fn start(
+    outline: &Outline,
+    assessment: Option<&Assessment>,
+    boss: &BossId,
+    player: Player<'_>,
+    lang: Lang,
+    mut rng: Rng,
+) -> Result<Fight, BossRefusal> {
+    let assessment = assessment.ok_or(BossRefusal::AssessmentUnavailable)?;
+    let island = find_island(outline, boss).ok_or(BossRefusal::Locked {
+        missing: Missing::UnknownBoss,
+    })?;
+    let progress = match player {
+        Player::Guest(progress) => {
+            if !progress::guest_may_play(outline, island) {
+                return Err(BossRefusal::SignInToPlay);
+            }
+            progress
+        }
+        Player::Account(progress) => progress,
+    };
+    progress::boss_available(outline, progress, boss)
+        .map_err(|missing| BossRefusal::Locked { missing })?;
+    let item = assessment
+        .bosses
+        .iter()
+        .find(|item| item.id == boss.as_str())
+        .ok_or(BossRefusal::AssessmentUnavailable)?;
+
+    // Book ch. 8 (vectors): the attacks in a random order, chosen once
+    // for the fight; the battle then knows them by index only.
+    let attacks = rng
+        .order(item.attacks.len())
+        .into_iter()
+        .map(|i| attack(item, usize::from(i), lang))
+        .collect::<Result<Vec<Attack>, BossRefusal>>()?;
+    let questions = item
+        .phase2
+        .iter()
+        .map(|question| study::question(question, lang))
+        .collect::<Result<Vec<Question>, _>>()
+        .map_err(|_| BossRefusal::AssessmentUnavailable)?;
+    if attacks.is_empty() && questions.is_empty() {
+        return Err(BossRefusal::AssessmentUnavailable);
+    }
+    Ok(Fight {
+        boss: boss.clone(),
+        battle: Battle::new(attacks.len(), questions.len()),
+        attacks,
+        questions,
+        owned: island_techniques(outline, progress, island),
+        order: Vec::new(),
+        rng,
+    })
+}
+
+/// Attack `i` of `item`, with its text in `lang` (or Portuguese).
+fn attack(item: &BossAssessment, i: usize, lang: Lang) -> Result<Attack, BossRefusal> {
+    let missing = BossRefusal::AssessmentUnavailable;
+    let attack = item.attacks.get(i).ok_or(missing.clone())?;
+    Ok(Attack {
+        id: attack.id.clone(),
+        format: format(attack.format),
+        right: attack.right.clone(),
+        text: study::in_lang(&attack.texts, lang).ok_or(missing)?.clone(),
+    })
+}
+
+fn format(format: quiz::AttackFormat) -> AttackFormat {
+    match format {
+        quiz::AttackFormat::Stack => AttackFormat::Stack,
+        quiz::AttackFormat::Log => AttackFormat::Log,
+        quiz::AttackFormat::Ticket => AttackFormat::Ticket,
+    }
+}
+
+/// The island of boss `id`.
+fn find_island<'a>(outline: &'a Outline, id: &BossId) -> Option<&'a IslandRef> {
+    outline
+        .tracks
+        .iter()
+        .flat_map(|track| &track.islands)
+        .find(|island| island.bosses.iter().any(|boss| &boss.id == id))
+        .map(|island| &island.island)
+}
+
+/// The techniques in the player's backpack that a master of `island`
+/// gives: the Atlas offers only the region's techniques.
+fn island_techniques(
+    outline: &Outline,
+    progress: &progress::Progress,
+    island: &IslandRef,
+) -> Vec<TechniqueId> {
+    let backpack = progress::techniques(outline, progress);
+    let taught: BTreeSet<&TechniqueId> = outline
+        .tracks
+        .iter()
+        .flat_map(|track| &track.islands)
+        .filter(|candidate| &candidate.island == island)
+        .flat_map(|island| &island.masters)
+        .flat_map(|master| &master.techniques)
+        .collect();
+    backpack
+        .into_iter()
+        .filter(|technique| taught.contains(technique))
+        .collect()
+}
+
+/// The buttons of an attack: `owned` plus `right`, each once; when there
+/// are more than [`MAX_OPTIONS`], the right one and a random draw of the
+/// others. Shuffled, so the right one's place says nothing.
+fn attack_options(owned: &[TechniqueId], right: &TechniqueId, rng: &mut Rng) -> Vec<TechniqueId> {
+    let others: Vec<&TechniqueId> = owned.iter().filter(|id| *id != right).collect();
+    let mut options: Vec<TechniqueId> = vec![right.clone()];
+    options.extend(
+        rng.order(others.len())
+            .into_iter()
+            .take(MAX_OPTIONS - 1)
+            .map(|i| others[usize::from(i)].clone()),
+    );
+    rng.order(options.len())
+        .into_iter()
+        .map(|i| options[usize::from(i)].clone())
+        .collect()
+}
+
+// Book ch. 5 (methods): the fight's steps, each answering one boss message.
+impl Fight {
+    pub fn boss(&self) -> &BossId {
+        &self.boss
+    }
+
+    /// The `BossStarted` frame.
+    pub fn started(&self) -> ServerMsg {
+        ServerMsg::BossStarted {
+            boss: self.boss.clone(),
+            state: self.battle.state(),
+        }
+    }
+
+    /// The `BossTurn` frame for the item to answer now, with new shuffles;
+    /// `None` once the fight is over.
+    pub fn turn(&mut self) -> Option<ServerMsg> {
+        // Book ch. 6 (match): an attack and a phase 2 item are shown
+        // differently; the compiler checks both are handled.
+        let view = match self.battle.current()? {
+            Turn::Attack(i) => {
+                let attack = &self.attacks[i];
+                BossView::Attack {
+                    id: attack.id.clone(),
+                    format: attack.format,
+                    name: attack.text.name.clone(),
+                    title: attack.text.title.clone(),
+                    text: attack.text.text.clone(),
+                    options: attack_options(&self.owned, &attack.right, &mut self.rng),
+                }
+            }
+            Turn::Phase2(i) => {
+                let question = &self.questions[i];
+                self.order = self.rng.order(question.options());
+                BossView::Question {
+                    id: question.id().clone(),
+                    view: question.view(&self.order),
+                }
+            }
+        };
+        Some(ServerMsg::BossTurn { view })
+    }
+
+    /// Judges `pick` against the item asked now and tells the battle. The
+    /// result reveals the right technique or answer, and the why, right or
+    /// wrong (the Atlas behavior). A pick of the other phase's kind is a
+    /// wrong answer.
+    pub fn answer(&mut self, pick: &BossPick) -> Result<Answered, BossRefusal> {
+        let turn = self.battle.current().ok_or(BossRefusal::NoBattle)?;
+        let (right, reveal, why) = match turn {
+            Turn::Attack(i) => {
+                let attack = &self.attacks[i];
+                let right = matches!(pick, BossPick::Technique(id) if *id == attack.right);
+                let reveal = BossPick::Technique(attack.right.clone());
+                (right, reveal, attack.text.why.clone())
+            }
+            Turn::Phase2(i) => {
+                let question = &self.questions[i];
+                let right = match pick {
+                    BossPick::Answer(pick) => question.judge(&self.order, *pick).is_some(),
+                    BossPick::Technique(_) => false,
+                };
+                let reveal = BossPick::Answer(question.right_pick(&self.order));
+                (right, reveal, question.why().to_string())
+            }
+        };
+        let outcome = self.battle.answer(right);
+        Ok(Answered {
+            result: ServerMsg::BossResult {
+                right,
+                reveal,
+                why,
+                state: self.battle.state(),
+            },
+            outcome,
+        })
+    }
+
+    /// Drinks a coffee: the `BossCoffee` frame, or `NoCoffee` when none is
+    /// left or health is full.
+    pub fn coffee(&mut self) -> Result<ServerMsg, BossRefusal> {
+        let healed = self.battle.coffee().map_err(|_| BossRefusal::NoCoffee)?;
+        Ok(ServerMsg::BossCoffee {
+            healed,
+            state: self.battle.state(),
+        })
+    }
+
+    /// The `BossOver` frame; the connection adds a guest's receipt.
+    pub fn over(&self, won: bool) -> ServerMsg {
+        ServerMsg::BossOver {
+            won,
+            state: self.battle.state(),
+            receipt: None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn t(id: &str) -> TechniqueId {
+        TechniqueId::new(id).unwrap()
+    }
+
+    /// With a full backpack, an attack still offers at most 8 buttons,
+    /// the right one always among them, each once.
+    #[test]
+    fn options_capped_with_right_one_in() {
+        let owned: Vec<TechniqueId> = (0..20).map(|i| t(&format!("tech-{i}"))).collect();
+        let right = t("tech-13");
+        for seed in 0..50 {
+            let options = attack_options(&owned, &right, &mut Rng::new(seed));
+            assert_eq!(options.len(), MAX_OPTIONS);
+            assert!(options.contains(&right));
+            let unique: BTreeSet<&TechniqueId> = options.iter().collect();
+            assert_eq!(unique.len(), options.len());
+        }
+        // A right technique the player does not have is added.
+        let options = attack_options(&owned[..2], &t("new-one"), &mut Rng::new(1));
+        assert_eq!(options.len(), 3);
+        assert!(options.contains(&t("new-one")));
+    }
+
+    /// The right one's place moves between askings.
+    #[test]
+    fn right_one_is_not_always_first() {
+        let owned: Vec<TechniqueId> = (0..5).map(|i| t(&format!("tech-{i}"))).collect();
+        let right = t("tech-0");
+        let places: BTreeSet<usize> = (0..30)
+            .map(|seed| {
+                attack_options(&owned, &right, &mut Rng::new(seed))
+                    .iter()
+                    .position(|id| *id == right)
+                    .unwrap()
+            })
+            .collect();
+        assert!(places.len() > 1, "{places:?}");
+    }
+}

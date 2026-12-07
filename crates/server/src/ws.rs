@@ -5,8 +5,8 @@
 //! blocks and stores reports (ADR 027), sends an account its progress
 //! after each `Welcome` (ADR 031), runs the player's study session
 //! (ADR 030) and an account's spaced reviews, signs a guest's finished
-//! chapters and reads its receipts back (ADR 031), and forwards what the
-//! room sends back.
+//! chapters and reads its receipts back (ADR 031), runs the player's solo
+//! boss fight (ADR 033), and forwards what the room sends back.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -16,14 +16,16 @@ use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade, close_
 use axum::extract::{Query, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
+use lambdaria_shared::battle::Outcome;
 use lambdaria_shared::chat::ChatText;
 use lambdaria_shared::content::Lang as ContentLang;
 use lambdaria_shared::crate_version;
 use lambdaria_shared::progress::Progress;
 use lambdaria_shared::protocol::{
-    ChatAccess, ChatRefusal, ClientMsg, DecodeError, ErrorCode, Lang, Look, MAX_FRAME_BYTES,
-    MasterId, MessageId, PROTOCOL_VERSION, Pick, PlayerId, ProgressView, QuestionId, Receipt,
-    ReceiptKind, ServerMsg, SlotId, StudyRefusal, decode, encode,
+    BossId, BossPick, BossRefusal, ChatAccess, ChatRefusal, ClientMsg, DecodeError, ErrorCode,
+    Lang, Look, MAX_FRAME_BYTES, MasterId, MessageId, PROTOCOL_VERSION, Pick, PlayerId,
+    ProgressView, QuestionId, Receipt, ReceiptKind, ServerMsg, SlotId, StudyRefusal, decode,
+    encode,
 };
 use lambdaria_shared::report::ReportDetails;
 use serde::Deserialize;
@@ -37,7 +39,7 @@ use crate::receipt::{self, KeyStore};
 use crate::room::Command;
 use crate::rooms::{Membership, Rooms};
 use crate::safety::{self, Change, Watchers, Who};
-use crate::{AppState, chat, filter, progress, study};
+use crate::{AppState, boss, chat, filter, progress, study};
 
 /// Close code sent when the client speaks another protocol version. Codes
 /// 4000-4999 are reserved for applications by RFC 6455.
@@ -224,6 +226,9 @@ struct Study {
     lang: Lang,
     /// The chapter going on, if any.
     current: Option<study::Session>,
+    /// The boss fight going on, if any (ADR 033). Starting a chapter or a
+    /// review ends it, and starting a fight ends the chapter.
+    fight: Option<boss::Fight>,
     /// A guest's progress on this connection: what its valid receipts
     /// (`GuestProgress`) and the chapters it finished here say. Empty and
     /// unused for an account, whose progress is `Session::progress`.
@@ -249,6 +254,14 @@ enum StudyRequest {
     StartReview(MasterId),
 }
 
+/// A boss message, once decoded (ADR 033).
+enum BossRequest {
+    Start(BossId),
+    Answer(BossPick),
+    Coffee,
+    Leave,
+}
+
 /// What this connection did in the lessons, logged when it ends: counts
 /// only, never ids or text (ADR 030).
 #[derive(Debug, Default)]
@@ -267,6 +280,11 @@ struct StudyCounts {
     receipts_issued: u64,
     reviews_started: u64,
     reviews_done: u64,
+    bosses_started: u64,
+    bosses_won: u64,
+    bosses_lost: u64,
+    /// Boss messages refused, whatever the reason.
+    boss_refused: u64,
 }
 
 impl StudyCounts {
@@ -301,6 +319,10 @@ impl StudyCounts {
             receipts_issued,
             reviews_started,
             reviews_done,
+            bosses_started,
+            bosses_won,
+            bosses_lost,
+            boss_refused,
         } = *self;
         let refused = locked
             + out_of_order
@@ -310,13 +332,19 @@ impl StudyCounts {
             + no_session
             + slow_down
             + server_error;
-        if started + done + refused + receipts_issued + reviews_started + reviews_done > 0 {
+        let bosses = bosses_started + bosses_won + bosses_lost + boss_refused;
+        if started + done + refused + receipts_issued + reviews_started + reviews_done + bosses > 0
+        {
             tracing::info!(
                 started,
                 done,
                 receipts_issued,
                 reviews_started,
                 reviews_done,
+                bosses_started,
+                bosses_won,
+                bosses_lost,
+                boss_refused,
                 locked,
                 out_of_order,
                 sign_in_to_play,
@@ -677,6 +705,7 @@ async fn handle(
             catalog,
             lang: player_lang,
             current: None,
+            fight: None,
             guest_progress: Progress::default(),
             keys,
             limit: RateLimit::with_burst(
@@ -832,6 +861,15 @@ impl Session {
             Ok(ClientMsg::StartReview { master }) => {
                 return self.on_study(StudyRequest::StartReview(master)).await;
             }
+            // Boss messages share the study limit (ADR 033).
+            Ok(ClientMsg::StartBoss { boss }) => {
+                return self.on_boss(BossRequest::Start(boss)).await;
+            }
+            Ok(ClientMsg::BossAnswer { pick }) => {
+                return self.on_boss(BossRequest::Answer(pick)).await;
+            }
+            Ok(ClientMsg::DrinkCoffee) => return self.on_boss(BossRequest::Coffee).await,
+            Ok(ClientMsg::LeaveBoss) => return self.on_boss(BossRequest::Leave).await,
             Err(DecodeError::Malformed) => return self.reply_error(ErrorCode::BadMessage).await,
             Err(DecodeError::Version { got }) => {
                 tracing::info!(got, "closing client with another protocol version");
@@ -1143,6 +1181,7 @@ impl Session {
     /// question 3), and only when the review is due by the server's clock.
     async fn start_review(&mut self, master: &MasterId) -> Result<ServerMsg, StudyRefusal> {
         self.study.current = None;
+        self.study.fight = None;
         let Some(writer) = &self.chat.writer else {
             return Err(StudyRefusal::SignInToPlay);
         };
@@ -1268,6 +1307,7 @@ impl Session {
         chapter: u8,
     ) -> Result<ServerMsg, StudyRefusal> {
         self.study.current = None;
+        self.study.fight = None;
         // The `Arc` is cloned so the catalog stays borrowed while the
         // session (part of `self`) changes below.
         let catalog = self
@@ -1454,6 +1494,174 @@ impl Session {
             Ok(fresh) => *view = fresh,
             Err(error) => tracing::error!("reading progress failed: {error}"),
         }
+    }
+
+    /// Handles one boss message (ADR 033), after the study rate limit,
+    /// which boss messages share. Every answer is judged by the fight in
+    /// `boss.rs`; only a victory touches the database here. Nothing is
+    /// logged but counts.
+    async fn on_boss(&mut self, request: BossRequest) -> Next {
+        match self.study.limit.check(Instant::now()) {
+            Verdict::Allow => {}
+            Verdict::Drop => return self.refuse_boss(BossRefusal::SlowDown).await,
+            Verdict::Close => {
+                tracing::info!(
+                    dropped = self.study.limit.dropped(),
+                    "closing a client over the study rate limit"
+                );
+                self.close(close_code::POLICY, "rate limit").await;
+                return Next::Close;
+            }
+        }
+        match request {
+            BossRequest::Start(boss) => match self.start_boss(&boss).await {
+                Ok(msgs) => {
+                    for msg in &msgs {
+                        if let Next::Close = self.send(msg).await {
+                            return Next::Close;
+                        }
+                    }
+                    Next::Continue
+                }
+                Err(reason) => self.refuse_boss(reason).await,
+            },
+            BossRequest::Answer(pick) => self.boss_answer(&pick).await,
+            BossRequest::Coffee => {
+                let coffee = match self.study.fight.as_mut() {
+                    Some(fight) => fight.coffee(),
+                    None => Err(BossRefusal::NoBattle),
+                };
+                match coffee {
+                    Ok(msg) => self.send(&msg).await,
+                    Err(reason) => self.refuse_boss(reason).await,
+                }
+            }
+            BossRequest::Leave => {
+                // Nothing is saved before a victory: the fight is dropped.
+                self.study.fight = None;
+                Next::Continue
+            }
+        }
+    }
+
+    /// Starts a fight against `boss`, ending the chapter, review or fight
+    /// going on (if any), refused or not. Answers `BossStarted` and the
+    /// first `BossTurn`.
+    async fn start_boss(&mut self, boss: &BossId) -> Result<Vec<ServerMsg>, BossRefusal> {
+        self.study.current = None;
+        self.study.fight = None;
+        let catalog = self
+            .study
+            .catalog
+            .clone()
+            .ok_or(BossRefusal::AssessmentUnavailable)?;
+        let outline = catalog
+            .rules_outline()
+            .ok_or(BossRefusal::AssessmentUnavailable)?;
+        let lang = lang_of(self.study.lang.tag()).unwrap_or(ContentLang::Pt);
+        // Another tab may have finished a master or beaten a boss.
+        self.reload_progress().await;
+        let player = match &self.progress {
+            Some(view) => study::Player::Account(&view.progress),
+            None => study::Player::Guest(&self.study.guest_progress),
+        };
+        let mut fight = boss::start(
+            outline,
+            catalog.assessment(),
+            boss,
+            player,
+            lang,
+            study::Rng::new(shuffle_seed()),
+        )?;
+        let started = fight.started();
+        // Book ch. 6 (Option): a fight that just started always has a
+        // turn; `chain` adds it when it is `Some`.
+        let msgs = std::iter::once(started).chain(fight.turn()).collect();
+        self.study.fight = Some(fight);
+        self.study.counts.bosses_started += 1;
+        Ok(msgs)
+    }
+
+    /// Judges an answer in the fight going on: sends the `BossResult`,
+    /// then the next `BossTurn`, or the `BossOver` when the fight ended.
+    async fn boss_answer(&mut self, pick: &BossPick) -> Next {
+        let answered = match self.study.fight.as_mut() {
+            Some(fight) => fight.answer(pick),
+            None => Err(BossRefusal::NoBattle),
+        };
+        let answered = match answered {
+            Ok(answered) => answered,
+            Err(reason) => return self.refuse_boss(reason).await,
+        };
+        if let Next::Close = self.send(&answered.result).await {
+            return Next::Close;
+        }
+        // Book ch. 6 (match): the fight goes on, or ends one of two ways.
+        match answered.outcome {
+            Outcome::Hit | Outcome::Hurt => {
+                match self.study.fight.as_mut().and_then(boss::Fight::turn) {
+                    Some(turn) => self.send(&turn).await,
+                    None => Next::Continue,
+                }
+            }
+            Outcome::Lost => match self.study.fight.take() {
+                Some(fight) => {
+                    self.study.counts.bosses_lost += 1;
+                    self.send(&fight.over(false)).await
+                }
+                None => Next::Continue,
+            },
+            Outcome::Won => match self.study.fight.take() {
+                Some(fight) => self.boss_won(&fight).await,
+                None => Next::Continue,
+            },
+        }
+    }
+
+    /// Records a victory and sends `BossOver`: an account's is stored in
+    /// `boss_victories` (once: a boss beaten again changes nothing) and
+    /// its new progress follows; a guest's is kept on this connection and
+    /// in a signed receipt (ADR 031). Beating an island's last boss opens
+    /// the next island (Task 9's rule), which the new progress shows.
+    async fn boss_won(&mut self, fight: &boss::Fight) -> Next {
+        let mut over = fight.over(true);
+        match &self.chat.writer {
+            Some(writer) => {
+                let saved =
+                    progress::save_victory(&writer.pool, writer.account, fight.boss()).await;
+                if let Err(error) = saved {
+                    // The error names the failure only.
+                    tracing::error!("saving a boss victory failed: {error}");
+                    return self.refuse_boss(BossRefusal::ServerError).await;
+                }
+                self.reload_progress().await;
+            }
+            None => {
+                self.study
+                    .guest_progress
+                    .bosses
+                    .insert(fight.boss().clone());
+                if let Some(key) = self.study.keys.get().await {
+                    let kind = ReceiptKind::Boss {
+                        boss: fight.boss().clone(),
+                    };
+                    if let ServerMsg::BossOver { receipt, .. } = &mut over {
+                        *receipt = Some(receipt::issue(key, kind, receipt::now_secs()));
+                        self.study.counts.receipts_issued += 1;
+                    }
+                }
+            }
+        }
+        self.study.counts.bosses_won += 1;
+        if let Next::Close = self.send(&over).await {
+            return Next::Close;
+        }
+        self.send_progress().await
+    }
+
+    async fn refuse_boss(&mut self, reason: BossRefusal) -> Next {
+        self.study.counts.boss_refused += 1;
+        self.send(&ServerMsg::BossRefused { reason }).await
     }
 
     async fn refuse_study(&mut self, reason: StudyRefusal) -> Next {

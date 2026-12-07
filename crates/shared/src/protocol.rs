@@ -9,12 +9,16 @@ use std::fmt;
 use serde::de::{DeserializeOwned, IgnoredAny};
 use serde::{Deserialize, Serialize};
 
+pub use crate::battle::BattleState;
 pub use crate::chat::{ChatAccess, ChatRefusal, MessageId};
-pub use crate::content::{MasterId, QuestionId, SlotId, TechniqueId};
+pub use crate::content::{BossId, MasterId, QuestionId, SlotId, TechniqueId};
 pub use crate::lang::Lang;
 pub use crate::map::{Facing, Seat, TilePos};
 pub use crate::progress::ProgressView;
-pub use crate::study::{Pick, QuestionView, Receipt, ReceiptKind, SlotView, StudyRefusal};
+pub use crate::study::{
+    BossPick, BossRefusal, BossView, Pick, QuestionView, Receipt, ReceiptKind, SlotView,
+    StudyRefusal,
+};
 
 /// Version of the wire format. Bump it on any incompatible change.
 ///
@@ -33,7 +37,9 @@ pub use crate::study::{Pick, QuestionView, Receipt, ReceiptKind, SlotView, Study
 /// guests' receipts ([`ClientMsg::GuestProgress`], and an optional
 /// `receipt` in [`ServerMsg::ChapterDone`] that is left out of the JSON
 /// for an account, ADR 031), and spaced review ([`ClientMsg::StartReview`],
-/// [`ServerMsg::ReviewStarted`] and [`ServerMsg::ReviewDone`], ADR 031).
+/// [`ServerMsg::ReviewStarted`] and [`ServerMsg::ReviewDone`], ADR 031),
+/// and the solo boss battle ([`ClientMsg::StartBoss`] and the rest,
+/// [`ServerMsg::BossStarted`] and the rest, ADR 033).
 /// All are new
 /// messages an older client cannot decode and drops, and an older server
 /// answers with [`ErrorCode::BadMessage`] and keeps the connection.
@@ -320,6 +326,18 @@ pub enum ClientMsg {
     /// [`ClientMsg::NextQuestion`] and [`ClientMsg::AnswerQuestion`], as in
     /// a chapter.
     StartReview { master: MasterId },
+    /// Fight `boss` alone, ending any chapter, review or fight going on
+    /// (ADR 033). Answered by [`ServerMsg::BossStarted`] and the first
+    /// [`ServerMsg::BossTurn`], or by [`ServerMsg::BossRefused`].
+    StartBoss { boss: BossId },
+    /// Answer the boss's current item: a [`BossPick::Technique`] against an
+    /// attack, a [`BossPick::Answer`] to a phase 2 question (an option is
+    /// the index as shown in that asking).
+    BossAnswer { pick: BossPick },
+    /// Drink a coffee: +50 health, up to 100, without using the turn.
+    DrinkCoffee,
+    /// Stop the fight, keeping nothing.
+    LeaveBoss,
 }
 
 /// Messages the server sends to the client.
@@ -451,6 +469,35 @@ pub enum ServerMsg {
         passed: bool,
         next_due_in_days: u32,
     },
+    /// A fight against `boss` started; its first [`ServerMsg::BossTurn`]
+    /// follows.
+    BossStarted { boss: BossId, state: BattleState },
+    /// The boss's item to answer now.
+    BossTurn { view: BossView },
+    /// The result of [`ClientMsg::BossAnswer`]: `reveal` is the right
+    /// technique or answer (as shown in that asking) and `why` the
+    /// explanation, both sent only now, after the answer, as the Atlas
+    /// does. A wrong item comes back at the end of its queue. The next
+    /// [`ServerMsg::BossTurn`] or the [`ServerMsg::BossOver`] follows.
+    BossResult {
+        right: bool,
+        reveal: BossPick,
+        why: String,
+        state: BattleState,
+    },
+    /// A coffee was drunk: `healed` health given back. The turn is the same.
+    BossCoffee { healed: u8, state: BattleState },
+    /// The fight is over. A victory is recorded; a guest also gets the
+    /// victory's signed `receipt` (left out of the JSON otherwise), and an
+    /// account its new [`ServerMsg::Progress`] right after.
+    BossOver {
+        won: bool,
+        state: BattleState,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        receipt: Option<Receipt>,
+    },
+    /// The last boss message was refused, and changed nothing.
+    BossRefused { reason: BossRefusal },
 }
 
 /// Why the server rejected a client frame.
