@@ -632,6 +632,9 @@ impl World {
             // The chat's access and refusals are the chat panel's; the
             // hidden players' dimmed pills come from `hidden` (`drawn_into`).
             ServerMsg::ChatAccess { .. } | ServerMsg::ChatRefused { .. } | ServerMsg::Reported => {}
+            // The progress snapshot is the lessons' (M3 Task 15); the
+            // network session does not hand it to the world yet.
+            ServerMsg::Progress { .. } => {}
             // Seats and gestures (ADR 020). The snapshot already seats
             // players; `Session::on_text` hands these three over once the
             // input for them arrives (M1.5 Task 9).

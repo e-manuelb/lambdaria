@@ -9,7 +9,8 @@ use futures_util::{SinkExt, StreamExt};
 use lambdaria_server::auth::session::{self, COOKIE_NAME};
 use lambdaria_server::{Settings, app_with};
 use lambdaria_shared::protocol::{
-    ChatAccess, ClientMsg, Lang, Look, PlayerId, RoomName, ServerMsg, TilePos, decode, encode,
+    ChatAccess, ClientMsg, Lang, Look, PlayerId, ProgressView, RoomName, ServerMsg, TilePos,
+    decode, encode,
 };
 use sqlx::PgPool;
 use tokio::net::{TcpListener, TcpStream};
@@ -126,8 +127,8 @@ pub fn hold_the_clock() -> std::sync::mpsc::Sender<()> {
     release
 }
 
-/// One connected player, after the Hello, the Welcome, the chat access
-/// and the hidden list.
+/// One connected player, after the Hello, the Welcome, the chat access,
+/// an account's progress and the hidden list.
 pub struct Player {
     pub client: Client,
     pub id: PlayerId,
@@ -136,6 +137,8 @@ pub struct Player {
     pub access: ChatAccess,
     /// The players in the room this one does not hear (ADR 027).
     pub hidden: Vec<PlayerId>,
+    /// The progress snapshot; `None` for a guest (ADR 031).
+    pub progress: Option<ProgressView>,
 }
 
 /// Opens the WebSocket with the cookie (a guest without one), asking for
@@ -165,9 +168,7 @@ pub async fn join(addr: SocketAddr, cookie: Option<&str>, lang: Lang) -> Player 
     let ServerMsg::ChatAccess { access } = next_msg(&mut client).await else {
         panic!("expected ChatAccess right after the Welcome");
     };
-    let ServerMsg::Hidden { ids: hidden } = next_msg(&mut client).await else {
-        panic!("expected Hidden right after the chat access");
-    };
+    let (progress, hidden) = progress_and_hidden(&mut client).await;
     Player {
         client,
         id: you,
@@ -175,7 +176,23 @@ pub async fn join(addr: SocketAddr, cookie: Option<&str>, lang: Lang) -> Player 
         room,
         access,
         hidden,
+        progress,
     }
+}
+
+/// What follows the chat access after a `Welcome`: an account's progress
+/// (none for a guest), then the hidden list.
+pub async fn progress_and_hidden(client: &mut Client) -> (Option<ProgressView>, Vec<PlayerId>) {
+    let mut progress = None;
+    let mut msg = next_msg(client).await;
+    if let ServerMsg::Progress { progress: view } = msg {
+        progress = Some(view);
+        msg = next_msg(client).await;
+    }
+    let ServerMsg::Hidden { ids } = msg else {
+        panic!("expected Hidden after the chat access and the progress, got {msg:?}");
+    };
+    (progress, ids)
 }
 
 /// The next message, failing after 2 s instead of hanging.

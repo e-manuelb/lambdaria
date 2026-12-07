@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 pub use crate::chat::{ChatAccess, ChatRefusal, MessageId};
 pub use crate::lang::Lang;
 pub use crate::map::{Facing, Seat, TilePos};
+pub use crate::progress::ProgressView;
 
 /// Version of the wire format. Bump it on any incompatible change.
 ///
@@ -24,9 +25,10 @@ pub use crate::map::{Facing, Seat, TilePos};
 /// ([`ClientMsg::Mute`], [`ClientMsg::Block`] and their undo, and
 /// [`ServerMsg::Hidden`], ADR 027), and reports ([`ClientMsg::Report`]
 /// and [`ServerMsg::Reported`], ADR 027), and the typing indicator
-/// ([`ClientMsg::ChatTyping`] and [`ServerMsg::Typing`]): new messages an
-/// older client cannot decode and drops, and an older server answers with
-/// [`ErrorCode::BadMessage`] and keeps the connection.
+/// ([`ClientMsg::ChatTyping`] and [`ServerMsg::Typing`]). M3 adds the
+/// progress snapshot ([`ServerMsg::Progress`], ADR 031). All are new
+/// messages an older client cannot decode and drops, and an older server
+/// answers with [`ErrorCode::BadMessage`] and keeps the connection.
 pub const PROTOCOL_VERSION: u16 = 2;
 
 /// The longest walk, in steps, the server accepts for one
@@ -330,6 +332,9 @@ pub enum ServerMsg {
     /// Sent to the others in the room who hear them; the client shows
     /// three dots for a few seconds, or until their `Said` arrives.
     Typing { player: PlayerId },
+    /// The account's progress in the lessons (ADR 031). Sent after each
+    /// `Welcome` (after the chat access), and again after every change.
+    Progress { progress: ProgressView },
 }
 
 /// Why the server rejected a client frame.
@@ -819,6 +824,16 @@ mod tests {
             decode::<OldClientMsg>(&chat_typing),
             Err(DecodeError::Malformed)
         ));
+    }
+
+    #[test]
+    fn progress_wire_format() {
+        pinned(
+            ServerMsg::Progress {
+                progress: ProgressView::default(),
+            },
+            r#"{"v":2,"msg":{"type":"progress","progress":{"chapters":{},"bosses":[],"reviews_due":[]}}}"#,
+        );
     }
 
     #[test]

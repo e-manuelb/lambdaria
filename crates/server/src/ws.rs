@@ -2,8 +2,8 @@
 //! connection joins a plaza, passes the guest's moves, doors, seats and
 //! gestures to the room after the rate limit, checks and stores chat
 //! messages before the room broadcasts them (ADR 025), applies mutes and
-//! blocks and stores reports (ADR 027), and forwards what the room sends
-//! back.
+//! blocks and stores reports (ADR 027), sends an account its progress
+//! after each `Welcome` (ADR 031), and forwards what the room sends back.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -17,7 +17,7 @@ use lambdaria_shared::chat::ChatText;
 use lambdaria_shared::crate_version;
 use lambdaria_shared::protocol::{
     ChatAccess, ChatRefusal, ClientMsg, DecodeError, ErrorCode, Lang, Look, MAX_FRAME_BYTES,
-    MessageId, PROTOCOL_VERSION, PlayerId, ServerMsg, decode, encode,
+    MessageId, PROTOCOL_VERSION, PlayerId, ProgressView, ServerMsg, decode, encode,
 };
 use lambdaria_shared::report::ReportDetails;
 use serde::Deserialize;
@@ -29,7 +29,7 @@ use crate::limit::{ChatBuckets, Flood, RateLimit, Verdict};
 use crate::room::Command;
 use crate::rooms::{Membership, Rooms};
 use crate::safety::{self, Change, Watchers, Who};
-use crate::{AppState, chat, filter};
+use crate::{AppState, chat, filter, progress};
 
 /// Close code sent when the client speaks another protocol version. Codes
 /// 4000-4999 are reserved for applications by RFC 6455.
@@ -176,6 +176,9 @@ struct Session {
     gesture_limit: RateLimit,
     chat: Chat,
     hides: Hides,
+    /// The account's progress, sent after each `Welcome`; `None` for a
+    /// guest, who has no stored progress (ADR 031).
+    progress: Option<ProgressView>,
 }
 
 /// Who this connection does not hear (ADR 027).
@@ -410,8 +413,8 @@ async fn handle(
         stored: HashSet::new(),
         local: HashSet::new(),
     };
-    let (member, writer) = match player {
-        Player::Guest { lang } => (rooms.join(lang), None),
+    let (member, writer, progress) = match player {
+        Player::Guest { lang } => (rooms.join(lang), None, None),
         Player::Account {
             name,
             look,
@@ -433,8 +436,23 @@ async fn handle(
                     return;
                 }
             }
+            // Read before joining, so the snapshot is ready for the
+            // `Welcome`. Closed on failure, as above: an empty snapshot
+            // would tell the player their progress is gone.
+            let progress = match progress::load(&writer.pool, writer.account).await {
+                Ok(progress) => ProgressView {
+                    progress,
+                    // Spaced review comes with M3 Task 12.
+                    reviews_due: Vec::new(),
+                },
+                Err(error) => {
+                    tracing::error!("reading progress at join failed, closing: {error}");
+                    close_socket(&mut socket, close_code::ERROR, "try again", write_timeout).await;
+                    return;
+                }
+            };
             let member = rooms.join_as(lang, name, look, Some(writer.account), hides.all());
-            (member, Some(writer))
+            (member, Some(writer), Some(progress))
         }
     };
     let mut session = Session {
@@ -457,6 +475,7 @@ async fn handle(
             counts: ChatCounts::default(),
         },
         hides,
+        progress,
         rooms,
     };
 
@@ -813,14 +832,25 @@ impl Session {
     }
 
     /// Sends a message from the room; after each `Welcome` (joining, or
-    /// going through a door) the chat access follows it.
+    /// going through a door) the chat access follows it, then an
+    /// account's progress.
     async fn forward(&mut self, msg: &ServerMsg) -> Next {
         if let Next::Close = self.send(msg).await {
             return Next::Close;
         }
         if let ServerMsg::Welcome { .. } = msg {
             let access = self.chat.access(tokio::time::Instant::now());
-            return self.send(&ServerMsg::ChatAccess { access }).await;
+            if let Next::Close = self.send(&ServerMsg::ChatAccess { access }).await {
+                return Next::Close;
+            }
+            if let Some(progress) = &self.progress {
+                // The clone is the frame's copy; the session keeps its own
+                // for the next `Welcome`.
+                let msg = ServerMsg::Progress {
+                    progress: progress.clone(),
+                };
+                return self.send(&msg).await;
+            }
         }
         Next::Continue
     }
