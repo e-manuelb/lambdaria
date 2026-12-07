@@ -38,6 +38,61 @@ and every test fixture, are synthetic.
 - **Encoding:** UTF-8, LF line endings, one final newline. The converter
   writes keys in a stable order, so a rerun gives a byte-identical tree.
 
+## How content reaches the game
+
+The files in `content/` are the source of truth, but the game does not read
+them while it runs. They reach players in three steps
+([ADR 003](adr/003-content-in-git-imported-to-postgres.md),
+[ADR 029](adr/029-content-import-and-store.md)):
+
+1. **Import.** `lambdaria-server import --content <dir> [--quiz <dir>]` is a
+   one-shot command. It connects with `DATABASE_URL`, runs the migrations,
+   runs the same checks as `lambdaria-content check` (and, with `--quiz`,
+   `check-quiz`), and writes a new content version into PostgreSQL in one
+   transaction. A failing check exits non-zero and writes nothing, so a
+   broken lesson never goes live. If the digests of the trees (and of the
+   code that builds the views) equal the active version's, the import is a
+   no-op. Contributors run it without `--quiz`, which gives a
+   **lessons-only** version: the lessons can be read, but no question, trap,
+   incident or boss exists (the game shows "Assessment unavailable right now"), and `/health` reports `"content":"lessons-only"`.
+   The quiz is in the private `lambdaria-quiz` repository and only the
+   staging and production servers import it.
+2. **Load.** At startup the server loads the active version into memory.
+   A change in `content/` is therefore visible only after an import **and**
+   a server restart.
+3. **Serve.** Three public routes, each with `?lang=pt|en` (Portuguese when
+   missing), answer from memory: `GET /content/outline` (tracks, islands,
+   masters and bosses, no lesson text), `GET /content/master/{master-id}`
+   (one master's lesson, fetched when the player opens it) and
+   `GET /content/techniques` (every technique, for the backpack). They
+   answer 503 when no content is imported.
+
+**What the client sees.** The shapes are in `crates/shared/src/lesson.rs`
+(`Outline`, `LessonView`, `ChapterView`, `FileView`) and carry the lesson
+half only: titles, summaries, idea, example, trap and incident files, notes,
+panels and techniques. A trap or an incident file arrives as a slot id and
+nothing else. Every field that could reveal an answer (`answer`, `why`,
+`hint`, bug lines, right techniques) has no place in those shapes, so it
+cannot reach the browser even by mistake
+([ADR 004](adr/004-assessment-in-private-repo.md)). Traps, incidents and
+questions are sent one at a time during a study session, and the server
+judges the answers.
+
+**Ids are never renamed.** A player's progress, reviews and boss victories
+point at master, slot, question and boss ids. A new content version that
+renamed one would orphan that progress, so ids are never renamed or reused
+(ADR 029). To retire a master or a slot, stop using the id and add a new
+one; do not edit an existing id into another. The `NN-` prefix of a master
+folder is only its order and may change; `id` in `meta.toml` may not.
+
+**Changing the view builder.** Any change to the view shape or to the code
+that builds the views (`crates/content/src/view.rs`) must bump
+`BUNDLE_FORMAT_VERSION`, so the next import writes the views again instead
+of treating the tree as unchanged.
+
+To play a change locally, see
+[`content/README.md`](../content/README.md#play-a-change-locally).
+
 ## The lesson tree (public, `content/`)
 
 ```text

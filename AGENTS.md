@@ -16,7 +16,7 @@ not on `main` yet is planned, not built: do not describe it as existing.
 | Path | Crate | Notes |
 |---|---|---|
 | `crates/shared` | `lambdaria-shared` | Protocol types (`src/protocol.rs`), used by server and client |
-| `crates/server` | `lambdaria-server` | Axum and Tokio: `/health` and the WebSocket |
+| `crates/server` | `lambdaria-server` | Axum and Tokio: `/health`, the WebSocket, the content routes, and the `import` subcommand; depends on `lambdaria-content` (the importer builds the lesson views with it, ADR 029) |
 | `crates/client` | `lambdaria-client` | Leptos (CSR) and a canvas, built to WebAssembly with Trunk |
 | `crates/content` | `lambdaria-content` | Content tool: checks the lessons and the private quiz repository, counts, and runs the Java examples (ADR 013) |
 | `content/` | — | Lessons for the core and Java tracks in PT and EN, CC BY-SA 4.0 (ADR 014) |

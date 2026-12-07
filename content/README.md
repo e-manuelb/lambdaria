@@ -45,6 +45,31 @@ Counts, from `lambdaria-content stats` (the same for PT and EN):
 The questions, traps, incidents and bosses are counted by the same command
 when it can see the private repository; they are not stored here.
 
+## Play a change locally
+
+After editing a lesson, check it, import it and restart the server. The
+first-time setup (database, client) is in
+[CONTRIBUTING.md](../CONTRIBUTING.md#run-the-game-with-lessons). From the
+repository root, with `DATABASE_URL` set:
+
+```sh
+cargo run -p lambdaria-content -- check content
+cargo run -p lambdaria-server -- import --content content
+# stop the running server (Ctrl-C), then start it again:
+cargo run -p lambdaria-server
+```
+
+The import is checked and all-or-nothing: if `check` finds a problem, it
+names the path, line and id and the game keeps the previous version. The
+server reads the content once, at startup, so it must be restarted after an
+import. Reload the page and open the master from the Lessons button.
+
+You play **lessons only**: the questions, traps and bosses are in the private
+quiz repository, so you will not see them; a chapter ends at "Assessment
+unavailable right now". See
+[docs/content-format.md](../docs/content-format.md#how-content-reaches-the-game)
+for how the import works and why ids are never renamed.
+
 ## Attribution
 
 The lessons were converted from the Atlas RPG by its author, who is also the
