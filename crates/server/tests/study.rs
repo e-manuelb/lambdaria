@@ -19,9 +19,10 @@ use std::time::Duration;
 use futures_util::StreamExt;
 use lambdaria_server::{Settings, progress};
 use lambdaria_shared::content::TechniqueId;
+use lambdaria_shared::lesson::{PanelKindView, PanelView};
 use lambdaria_shared::progress::ChapterProgress;
 use lambdaria_shared::protocol::{
-    ClientMsg, Lang, RoomKind, ServerMsg, StudyRefusal, TilePos, decode, encode,
+    ClientMsg, Lang, RoomKind, ServerMsg, SlotView, StudyRefusal, TilePos, decode, encode,
 };
 use sqlx::PgPool;
 use tokio_tungstenite::tungstenite::Message;
@@ -33,8 +34,8 @@ use support::chat::{
     account, hold_the_clock, next_msg, pause_clock, progress_and_hidden, settings,
 };
 use support::study::{
-    RTT_Q1_RIGHT, RTT_Q3_FILLED, RTT_TRAP_LINE, catalog, m, play_rtt_chapter_1, qid, refused,
-    spawn_study_server, studier, study_settings,
+    RTT_Q1_RIGHT, RTT_Q3_FILLED, RTT_TRAP_HINT, RTT_TRAP_LINE, RTT_TRAP_PANEL_TEXTS, catalog, m,
+    play_rtt_chapter_1, qid, refused, slot, spawn_study_server, start, studier, study_settings,
 };
 
 #[sqlx::test]
@@ -67,8 +68,19 @@ async fn question_text_only_when_asked(pool: PgPool) {
         let asked = asked(id).unwrap_or_else(|| panic!("{id} was asked"));
         assert_eq!(first(text), Some(asked), "{id}'s text before it was asked");
     }
-    // The trap's code only in `SlotOpened`.
+    // The trap's code only in `SlotOpened`, and its panels with it.
     assert_eq!(first("int timeoutMs = 3;"), Some(opened));
+    for text in RTT_TRAP_PANEL_TEXTS {
+        assert_eq!(first(text), Some(opened), "{text:?} before the trap");
+    }
+    // No question's text rides along in the trap's frame or its panels.
+    for (_, text) in cases {
+        assert!(
+            !frames[opened].contains(text),
+            "{text:?} in {}",
+            frames[opened]
+        );
+    }
     // Questions are one at a time: question 2 comes after question 1 is
     // answered right.
     assert!(asked("c1-q1") < asked("c1-q2"));
@@ -106,7 +118,26 @@ async fn no_key_in_any_frame_before_answer(pool: PgPool) {
             matches!(msg, ServerMsg::QuestionResult { id, right: true, .. } if *id == qid("c1-q3"))
         })
         .expect("c1-q3 was answered right");
+    // The first wrong trap answer, the only frame that may bring the hint.
+    let trap_wrong = msgs
+        .iter()
+        .position(|msg| matches!(msg, ServerMsg::SlotResult { right: false, .. }))
+        .expect("the trap was answered wrong first");
     for (i, (frame, msg)) in frames.iter().zip(&msgs).enumerate() {
+        if let ServerMsg::SlotOpened { view, .. } = msg {
+            // The trap came with its panels, and the frame that carries
+            // them has no field for a line, a key, a hint or a why.
+            let SlotView::Trap { panels, .. } = view else {
+                panic!("expected the trap, got {view:?}");
+            };
+            assert_eq!(panels.len(), 2, "{frame}");
+            for key in ["\"line\"", "\"answer\"", "\"hint\"", "\"why\"", "\"right\""] {
+                assert!(!frame.contains(key), "{key} in {frame}");
+            }
+        }
+        if i < trap_wrong {
+            assert!(!frame.contains(RTT_TRAP_HINT), "the hint early: {frame}");
+        }
         match msg {
             // A line is only in a right trap answer, a filled line only in
             // a right answer.
@@ -145,6 +176,83 @@ async fn no_key_in_any_frame_before_answer(pool: PgPool) {
     // The right option of c1-q1 is shown, but its place is never said:
     // every asking lists it among the others.
     assert!(frames.iter().any(|frame| frame.contains(RTT_Q1_RIGHT)));
+}
+
+#[sqlx::test]
+async fn slot_opened_carries_panels(pool: PgPool) {
+    let (_, cookie) = account(&pool, "Ana", Lang::En, 0).await;
+    let catalog = catalog(&pool, true).await;
+    let addr = spawn_study_server(study_settings(), Some(pool.clone()), Some(catalog)).await;
+    let (mut rec, ..) = studier(addr, Some(&cookie)).await;
+
+    rec.ask(start("round-trip-time", 1)).await;
+    let opened = rec
+        .ask(ClientMsg::OpenSlot {
+            slot: slot("c1-trap-1"),
+        })
+        .await;
+    let ServerMsg::SlotOpened {
+        view: SlotView::Trap { panels, .. },
+        ..
+    } = opened
+    else {
+        panic!("expected the trap, got {opened:?}");
+    };
+    // The trap's two panels, in the content's order and in English.
+    let expected = vec![
+        PanelView {
+            title: Some("Time units".to_string()),
+            caption: None,
+            content: PanelKindView::Table {
+                header: vec!["Unit".to_string(), "Per second".to_string()],
+                rows: vec![
+                    vec!["ms".to_string(), "1000".to_string()],
+                    vec!["s".to_string(), "1".to_string()],
+                ],
+            },
+        },
+        PanelView {
+            title: None,
+            caption: Some("Read the name before the number.".to_string()),
+            content: PanelKindView::List {
+                items: vec![
+                    "A name can carry its unit.".to_string(),
+                    "A number alone carries none.".to_string(),
+                ],
+            },
+        },
+    ];
+    assert_eq!(panels.len(), 2);
+    assert_eq!(panels, expected);
+}
+
+/// Board row 359: `StartChapter` reads an account's progress again. A
+/// chapter saved by "another tab", straight to the database after this
+/// connection read its progress, must count: chapter 2 of round-trip-time
+/// is the extra one, which needs chapter 1 done. Only the reload in the
+/// `StartChapter` arm finds that save; without it this start is refused
+/// with `OutOfOrder`.
+#[sqlx::test]
+async fn start_chapter_reads_progress_again(pool: PgPool) {
+    let (ana, cookie) = account(&pool, "Ana", Lang::En, 0).await;
+    let catalog = catalog(&pool, true).await;
+    let addr = spawn_study_server(study_settings(), Some(pool.clone()), Some(catalog)).await;
+    let (mut rec, _, progress) = studier(addr, Some(&cookie)).await;
+    // The connection read its progress: nothing done yet.
+    assert_eq!(progress.map(|view| view.progress.chapters.len()), Some(0));
+
+    let other_tab = ChapterProgress {
+        required_done: 1,
+        extra_done: false,
+    };
+    progress::save_chapters(&pool, ana, &m("round-trip-time"), other_tab, true)
+        .await
+        .unwrap();
+
+    assert!(matches!(
+        rec.ask(start("round-trip-time", 2)).await,
+        ServerMsg::ChapterStarted { chapter: 2, .. }
+    ));
 }
 
 #[sqlx::test]

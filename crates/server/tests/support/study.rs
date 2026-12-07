@@ -196,6 +196,10 @@ pub fn shown_at(asked: &ServerMsg, text: &str) -> u8 {
 /// synthetic fixture (English): the trap's line, then each question's
 /// right option text or bug line.
 pub const RTT_TRAP_LINE: u16 = 3;
+/// The trap's hint, sent only after a wrong answer.
+pub const RTT_TRAP_HINT: &str = "Three of what?";
+/// A distinctive text of each of the trap's two panels.
+pub const RTT_TRAP_PANEL_TEXTS: [&str; 2] = ["Time units", "A number alone carries none."];
 pub const RTT_Q1_RIGHT: &str = "The time from sending a request to receiving its reply";
 pub const RTT_Q1_WRONG: &str = "Only the time from client to server";
 pub const RTT_Q2_LINE: u16 = 4;
