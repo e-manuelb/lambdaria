@@ -795,6 +795,12 @@ pub fn Ide(
             request_animation_frame(move || scroll_tabs(&bar));
         }
     });
+    let on_resize = window_event_listener(leptos::ev::resize, move |_| {
+        if let Some(bar) = tab_bar.get_untracked() {
+            scroll_tabs(&bar);
+        }
+    });
+    on_cleanup(move || on_resize.remove());
 
     // The editor: the viewed file's lines, or a placeholder.
     let editor = move || {
@@ -1113,7 +1119,15 @@ pub fn Ide(
             <div class=move || frame.get().body_class()>
                 <nav class="exp" aria-label=t(l, "ide-files") on:click=on_step inner_html=part(Part::Explorer)></nav>
                 <div class="mid">
-                    <div class="ftabs" role="tablist" node_ref=tab_bar on:click=on_step inner_html=part(Part::Tabs)></div>
+                    <div class="ftw">
+                        <div class="ftabs" role="tablist" node_ref=tab_bar on:click=on_step
+                            on:scroll=move |_| {
+                                if let Some(bar) = tab_bar.get_untracked() {
+                                    fade_tabs(&bar);
+                                }
+                            }
+                            inner_html=part(Part::Tabs)></div>
+                    </div>
                     <div class="edw">
                         <div class=move || frame.get().editor_class() node_ref=editor_box
                             on:click=on_editor inner_html=part(Part::Editor)></div>
@@ -1234,7 +1248,21 @@ pub fn tab_scroll(tabs: &[(i32, i32)], selected: usize, visible: i32) -> i32 {
     start.min(left)
 }
 
-fn scroll_tabs(bar: &web_sys::HtmlDivElement) {
+/// How much room the tab bar needs after its last tab (which ends at `end`)
+/// so it can scroll to `start`; without it the browser stops short.
+pub fn tab_room(start: i32, visible: i32, end: i32) -> i32 {
+    // The bar is never narrower than what it shows.
+    (start + visible - end.max(visible)).max(0)
+}
+
+/// Which edges of the bar hide tabs, as `(left, right)`, when it is
+/// scrolled to `scroll` and its last tab ends at `end`.
+pub fn tab_fades(scroll: i32, visible: i32, end: i32) -> (bool, bool) {
+    (scroll > 1, end > scroll + visible + 1)
+}
+
+/// Each tab's left edge and width, and which one is selected.
+fn measure_tabs(bar: &web_sys::HtmlDivElement) -> (Vec<(i32, i32)>, usize) {
     use wasm_bindgen::JsCast;
     let mut tabs = Vec::new();
     let mut selected = 0;
@@ -1248,7 +1276,40 @@ fn scroll_tabs(bar: &web_sys::HtmlDivElement) {
             tabs.push((tab.offset_left(), tab.offset_width()));
         }
     }
-    bar.set_scroll_left(tab_scroll(&tabs, selected, bar.client_width()));
+    (tabs, selected)
+}
+
+/// Where the last tab ends (0 with no tabs).
+fn tabs_end(tabs: &[(i32, i32)]) -> i32 {
+    tabs.last().map_or(0, |&(left, width)| left + width)
+}
+
+fn scroll_tabs(bar: &web_sys::HtmlDivElement) {
+    let (tabs, selected) = measure_tabs(bar);
+    let visible = bar.client_width();
+    let start = tab_scroll(&tabs, selected, visible);
+    // The room is the bar's own padding, so redrawing the tabs keeps it.
+    let room = tab_room(start, visible, tabs_end(&tabs));
+    let _ = bar.set_attribute("style", &format!("padding-right:{room}px"));
+    bar.set_scroll_left(start);
+    fade_tabs(bar);
+}
+
+/// Shows the fade on each edge of the bar that hides tabs (reference
+/// choice 20): classes `fl` and `fr2` on the bar's wrapper.
+fn fade_tabs(bar: &web_sys::HtmlDivElement) {
+    let (tabs, _) = measure_tabs(bar);
+    let (left, right) = tab_fades(bar.scroll_left(), bar.client_width(), tabs_end(&tabs));
+    if let Some(wrap) = bar.parent_element() {
+        let mut class = String::from("ftw");
+        if left {
+            class.push_str(" fl");
+        }
+        if right {
+            class.push_str(" fr2");
+        }
+        let _ = wrap.set_attribute("class", &class);
+    }
 }
 
 #[cfg(test)]
@@ -1373,5 +1434,23 @@ mod tests {
         assert_eq!(tab_scroll(&tabs, 2, 250), 100);
         assert_eq!(tab_scroll(&tabs, 3, 250), 200);
         assert_eq!(tab_scroll(&[], 0, 250), 0);
+    }
+
+    #[test]
+    fn tab_bar_gets_room_to_reach_the_last_start() {
+        // Four tabs end at 400 px; a 250 px bar can scroll to 150 at most,
+        // so starting at 200 needs 50 px more at the end.
+        assert_eq!(tab_room(200, 250, 400), 50);
+        assert_eq!(tab_room(100, 250, 400), 0, "fits without room");
+        assert_eq!(tab_room(0, 250, 120), 0, "no scroll at all");
+    }
+
+    #[test]
+    fn tab_bar_fades_the_edges_that_hide_tabs() {
+        // (left, right) for a 250 px bar whose tabs end at 400 px.
+        assert_eq!(tab_fades(0, 250, 400), (false, true));
+        assert_eq!(tab_fades(100, 250, 400), (true, true));
+        assert_eq!(tab_fades(200, 250, 400), (true, false));
+        assert_eq!(tab_fades(0, 250, 200), (false, false));
     }
 }
