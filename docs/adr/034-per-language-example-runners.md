@@ -175,6 +175,12 @@ An entry may add `track = "rust"`, so a core file with Java and Rust
 variants can list only one of them. Without `track`, the entry means
 `java`, so the existing entries keep working.
 
+The list is written for the repo's `content/` tree, so only a run on that
+tree fails on a stale entry (one that names no example) or a duplicate. On
+any other tree, such as `crates/content/tests/fixtures/rust-content`, the
+list still marks the examples it names, but its entries are not checked:
+there every Java entry would look stale.
+
 ### The command line and the workflow
 
 - `run-examples <content-dir> [--lang pt|en] [--only <island>] [--track
