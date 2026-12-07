@@ -1,0 +1,137 @@
+id = "rust-types-and-control-flow"
+order = 2
+techniques = ["overflow-is-a-bug-in-debug", "checked-arithmetic-at-the-edges", "if-is-an-expression"]
+topic = "fundamentals"
+
+[npc_look]
+skin = "#8d5a3b"
+hair = "#1f1f1f"
+shirt = "#2f6f8f"
+pants = "#2e2e3a"
+hat = "#d9b44a"
+glasses = false
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "escalares.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin escalares"
+
+[[chapters.files]]
+name = "armadilha.rs"
+role = "trap"
+lang = "rust"
+slot = "c1-trap-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "limites.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin limites"
+
+[[chapters.files]]
+name = "estouro.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin estouro"
+
+[[chapters.files]]
+name = "estouro_release.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --release --bin estouro_release"
+
+[[chapters.files]]
+name = "incidente-estouro.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "agrupados.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin agrupados"
+
+[[chapters.files]]
+name = "indice.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin indice"
+
+[[chapters.files]]
+name = "incidente-indice.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "expressoes.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin expressoes"
+
+[[chapters.files]]
+name = "incidente-laco.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "funcoes.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin funcoes"
+
+[[chapters.files]]
+name = "ponto_virgula.rs"
+role = "example"
+lang = "rust"
+command = "cargo build --bin ponto_virgula"
+
+[[chapters.files]]
+name = "armadilha-ponto-virgula.rs"
+role = "trap"
+lang = "rust"
+slot = "c5-trap-1"
