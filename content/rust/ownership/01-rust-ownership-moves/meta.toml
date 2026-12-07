@@ -1,0 +1,140 @@
+id = "rust-ownership-moves"
+order = 1
+techniques = ["moved-means-gone", "borrow-instead-of-clone", "copy-only-for-plain-data"]
+topic = "types-memory"
+
+[npc_look]
+skin = "#a86f4a"
+hair = "#3a3a3a"
+shirt = "#8a5a2b"
+pants = "#2c3140"
+hat = "#5f7f9a"
+glasses = false
+hair_style = "bald"
+beard = true
+beard_color = "#3a3a3a"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "pilha_e_heap.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin pilha_e_heap"
+
+[[chapters.files]]
+name = "tipos_de_texto.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin tipos_de_texto"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "mover_para_funcao.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin mover_para_funcao"
+
+[[chapters.files]]
+name = "depois_de_mover.rs"
+role = "example"
+lang = "rust"
+command = "cargo build --bin depois_de_mover"
+
+[[chapters.files]]
+name = "incidente-uso-apos-mover.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "copy_e_clone.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin copy_e_clone"
+
+[[chapters.files]]
+name = "custo_do_clone.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin custo_do_clone"
+
+[[chapters.files]]
+name = "armadilha.rs"
+role = "trap"
+lang = "rust"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente-memoria.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ordem_do_drop.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin ordem_do_drop"
+
+[[chapters.files]]
+name = "escopo_raii.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin escopo_raii"
+
+[[chapters.files]]
+name = "incidente-conexao.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "partes_donas.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin partes_donas"
+
+[[chapters.files]]
+name = "movido_pelo_laco.rs"
+role = "example"
+lang = "rust"
+command = "cargo build --bin movido_pelo_laco"
