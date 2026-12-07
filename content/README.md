@@ -60,13 +60,16 @@ cargo run -p lambdaria-server
 ```
 
 The import is checked and all-or-nothing: if `check` finds a problem, it
-names the path, line and id and the game keeps the previous version. The
+names the path and, when the problem has one, the line; many messages also
+name an id (for example a duplicate id or a question's answer index), but not
+all do. The game keeps the previous version. The
 server reads the content once, at startup, so it must be restarted after an
-import. Reload the page and open the master from the Lessons button.
+import. Reload the page and open the master from the **Lições** button (EN: **Lessons**).
 
 You play **lessons only**: the questions, traps and bosses are in the private
-quiz repository, so you will not see them; a chapter ends at "Assessment
-unavailable right now". See
+quiz repository, so you will not see them; the editor shows "Avaliação
+indisponível no momento." (EN: "Assessment unavailable right now.") from the
+first trap, incident or `quiz.sh` step. See
 [docs/content-format.md](../docs/content-format.md#how-content-reaches-the-game)
 for how the import works and why ids are never renamed.
 
