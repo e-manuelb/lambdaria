@@ -3,7 +3,8 @@
 //! gestures to the room after the rate limit, checks and stores chat
 //! messages before the room broadcasts them (ADR 025), applies mutes and
 //! blocks and stores reports (ADR 027), sends an account its progress
-//! after each `Welcome` (ADR 031), and forwards what the room sends back.
+//! after each `Welcome` (ADR 031), runs the player's study session
+//! (ADR 030), and forwards what the room sends back.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -14,10 +15,12 @@ use axum::extract::{Query, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
 use lambdaria_shared::chat::ChatText;
+use lambdaria_shared::content::Lang as ContentLang;
 use lambdaria_shared::crate_version;
 use lambdaria_shared::protocol::{
     ChatAccess, ChatRefusal, ClientMsg, DecodeError, ErrorCode, Lang, Look, MAX_FRAME_BYTES,
-    MessageId, PROTOCOL_VERSION, PlayerId, ProgressView, ServerMsg, decode, encode,
+    MasterId, MessageId, PROTOCOL_VERSION, Pick, PlayerId, ProgressView, QuestionId, ServerMsg,
+    SlotId, StudyRefusal, decode, encode,
 };
 use lambdaria_shared::report::ReportDetails;
 use serde::Deserialize;
@@ -25,11 +28,12 @@ use sqlx::PgPool;
 use tokio::sync::{mpsc, oneshot};
 
 use crate::auth::{self, AuthError};
+use crate::content::store::{Catalog, lang_of};
 use crate::limit::{ChatBuckets, Flood, RateLimit, Verdict};
 use crate::room::Command;
 use crate::rooms::{Membership, Rooms};
 use crate::safety::{self, Change, Watchers, Who};
-use crate::{AppState, chat, filter, progress};
+use crate::{AppState, chat, filter, progress, study};
 
 /// Close code sent when the client speaks another protocol version. Codes
 /// 4000-4999 are reserved for applications by RFC 6455.
@@ -141,6 +145,7 @@ pub async fn upgrade(
     let rooms = state.rooms;
     let buckets = state.chat_buckets;
     let watchers = state.watchers;
+    let catalog = state.catalog;
     // Frames or messages over the limit are rejected by the WebSocket layer
     // before they are buffered, so a client cannot make us hold a huge frame.
     ws.max_message_size(MAX_FRAME_BYTES)
@@ -154,7 +159,7 @@ pub async fn upgrade(
         // ownership of `socket`, which is what lets it outlive this function.
         .on_upgrade(move |socket| async move {
             tracing::info!("client connected");
-            handle(socket, rooms, buckets, watchers, player).await;
+            handle(socket, rooms, buckets, watchers, catalog, player).await;
             tracing::info!("client disconnected");
         })
 }
@@ -177,8 +182,120 @@ struct Session {
     chat: Chat,
     hides: Hides,
     /// The account's progress, sent after each `Welcome`; `None` for a
-    /// guest, who has no stored progress (ADR 031).
+    /// guest, who has no stored progress (ADR 031). Kept fresh: every save
+    /// (a finished chapter) puts the stored progress back here, so a door
+    /// never sends an old one.
     progress: Option<ProgressView>,
+    study: Study,
+}
+
+/// The study side of one connection (ADR 030).
+// Book ch. 17 (async and select!): the session is plain data owned by
+// this connection's task, not shared with any other task. It is read and
+// changed only inside the frame branch of the `select!` loop in `handle`,
+// one message at a time, so it needs no lock and no channel: rooms are
+// not involved (ADR 010 is unchanged).
+struct Study {
+    /// The active content version; `None` when lessons are off.
+    catalog: Option<Arc<Catalog>>,
+    /// The player's language: the account's, or the guest's `?lang`.
+    lang: Lang,
+    /// The chapter going on, if any.
+    current: Option<study::Session>,
+    limit: RateLimit,
+    counts: StudyCounts,
+}
+
+/// A study message, once decoded.
+// Book ch. 6 (enums): the study half of `ClientMsg`, so `on_study` matches
+// exactly these seven and nothing else.
+enum StudyRequest {
+    Start { master: MasterId, chapter: u8 },
+    OpenSlot(SlotId),
+    AnswerSlot(SlotId, Pick),
+    NextQuestion,
+    AnswerQuestion(QuestionId, Pick),
+    Finish,
+    Leave,
+}
+
+/// What this connection did in the lessons, logged when it ends: counts
+/// only, never ids or text (ADR 030).
+#[derive(Debug, Default)]
+struct StudyCounts {
+    started: u64,
+    done: u64,
+    locked: u64,
+    out_of_order: u64,
+    sign_in_to_play: u64,
+    assessment_unavailable: u64,
+    not_asked: u64,
+    no_session: u64,
+    slow_down: u64,
+}
+
+impl StudyCounts {
+    fn refused(&mut self, reason: StudyRefusal) {
+        // Book ch. 6 (match): one counter per reason; a new reason will
+        // not compile until it is counted.
+        let counter = match reason {
+            StudyRefusal::Locked => &mut self.locked,
+            StudyRefusal::OutOfOrder => &mut self.out_of_order,
+            StudyRefusal::SignInToPlay => &mut self.sign_in_to_play,
+            StudyRefusal::AssessmentUnavailable => &mut self.assessment_unavailable,
+            StudyRefusal::NotAsked => &mut self.not_asked,
+            StudyRefusal::NoSession => &mut self.no_session,
+            StudyRefusal::SlowDown => &mut self.slow_down,
+        };
+        *counter += 1;
+    }
+
+    fn log(&self) {
+        let StudyCounts {
+            started,
+            done,
+            locked,
+            out_of_order,
+            sign_in_to_play,
+            assessment_unavailable,
+            not_asked,
+            no_session,
+            slow_down,
+        } = *self;
+        let refused = locked
+            + out_of_order
+            + sign_in_to_play
+            + assessment_unavailable
+            + not_asked
+            + no_session
+            + slow_down;
+        if started + done + refused > 0 {
+            tracing::info!(
+                started,
+                done,
+                locked,
+                out_of_order,
+                sign_in_to_play,
+                assessment_unavailable,
+                not_asked,
+                no_session,
+                slow_down,
+                "study counts"
+            );
+        }
+    }
+}
+
+/// A seed for a session's shuffles, from the operating system; the clock
+/// if that fails, since the order needs to be unguessable, not secret.
+fn shuffle_seed() -> u64 {
+    let mut bytes = [0u8; 8];
+    if getrandom::fill(&mut bytes).is_ok() {
+        return u64::from_le_bytes(bytes);
+    }
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |since| since.as_nanos() as u64)
 }
 
 /// Who this connection does not hear (ADR 027).
@@ -392,6 +509,7 @@ async fn handle(
     rooms: Arc<Rooms>,
     buckets: Arc<ChatBuckets>,
     watchers: Arc<Watchers>,
+    catalog: Option<Arc<Catalog>>,
     player: Player,
 ) {
     let hello = ServerMsg::Hello {
@@ -412,6 +530,9 @@ async fn handle(
         changes: None,
         stored: HashSet::new(),
         local: HashSet::new(),
+    };
+    let player_lang = match &player {
+        Player::Guest { lang } | Player::Account { lang, .. } => *lang,
     };
     let (member, writer, progress) = match player {
         Player::Guest { lang } => (rooms.join(lang), None, None),
@@ -476,6 +597,18 @@ async fn handle(
         },
         hides,
         progress,
+        study: Study {
+            catalog,
+            lang: player_lang,
+            current: None,
+            limit: RateLimit::with_burst(
+                settings.study_per_second,
+                settings.study_burst,
+                settings.over_limit_close_after,
+                Instant::now(),
+            ),
+            counts: StudyCounts::default(),
+        },
         rooms,
     };
 
@@ -535,6 +668,7 @@ async fn handle(
         }
     }
     session.chat.counts.log();
+    session.study.counts.log();
     // Dropping the session drops the membership, which tells the room this
     // guest left.
 }
@@ -596,6 +730,24 @@ impl Session {
                 },
                 false,
             ),
+            // Study messages have their own limit and answers.
+            Ok(ClientMsg::StartChapter { master, chapter }) => {
+                return self.on_study(StudyRequest::Start { master, chapter }).await;
+            }
+            Ok(ClientMsg::OpenSlot { slot }) => {
+                return self.on_study(StudyRequest::OpenSlot(slot)).await;
+            }
+            Ok(ClientMsg::AnswerSlot { slot, pick }) => {
+                return self.on_study(StudyRequest::AnswerSlot(slot, pick)).await;
+            }
+            Ok(ClientMsg::NextQuestion) => return self.on_study(StudyRequest::NextQuestion).await,
+            Ok(ClientMsg::AnswerQuestion { question, pick }) => {
+                return self
+                    .on_study(StudyRequest::AnswerQuestion(question, pick))
+                    .await;
+            }
+            Ok(ClientMsg::FinishChapter) => return self.on_study(StudyRequest::Finish).await,
+            Ok(ClientMsg::LeaveStudy) => return self.on_study(StudyRequest::Leave).await,
             Err(DecodeError::Malformed) => return self.reply_error(ErrorCode::BadMessage).await,
             Err(DecodeError::Version { got }) => {
                 tracing::info!(got, "closing client with another protocol version");
@@ -829,6 +981,203 @@ impl Session {
             Err(error) => tracing::error!("storing a message failed: {error}"),
         }
         Next::Continue
+    }
+
+    /// Handles one study message (ADR 030), after the study rate limit:
+    /// over it, the message is dropped with `SlowDown`, and a connection
+    /// that keeps going is closed with 1008, as for moves. Everything is
+    /// judged by the session in `study.rs`; only starting and finishing
+    /// a chapter touch the database here. Nothing is logged but counts.
+    async fn on_study(&mut self, request: StudyRequest) -> Next {
+        match self.study.limit.check(Instant::now()) {
+            Verdict::Allow => {}
+            Verdict::Drop => return self.refuse_study(StudyRefusal::SlowDown).await,
+            Verdict::Close => {
+                tracing::info!(
+                    dropped = self.study.limit.dropped(),
+                    "closing a client over the study rate limit"
+                );
+                self.close(close_code::POLICY, "rate limit").await;
+                return Next::Close;
+            }
+        }
+        let answer = match request {
+            StudyRequest::Start { master, chapter } => self
+                .start_chapter(&master, chapter)
+                .await
+                .map(|started| vec![started]),
+            StudyRequest::Finish => return self.finish_chapter().await,
+            StudyRequest::Leave => {
+                // Nothing is saved before `ChapterDone`, so there is
+                // nothing to undo: the session is simply dropped.
+                self.study.current = None;
+                Ok(Vec::new())
+            }
+            StudyRequest::OpenSlot(slot) => self
+                .with_session(|session| session.open_slot(&slot))
+                .map(|msg| vec![msg]),
+            StudyRequest::AnswerSlot(slot, pick) => self
+                .with_session(|session| session.answer_slot(&slot, pick))
+                .map(|msg| vec![msg]),
+            StudyRequest::NextQuestion => self
+                .with_session(|session| session.next_question())
+                .map(|msg| vec![msg]),
+            StudyRequest::AnswerQuestion(question, pick) => {
+                self.with_session(|session| session.answer_question(&question, pick))
+            }
+        };
+        match answer {
+            Ok(msgs) => {
+                for msg in &msgs {
+                    if let Next::Close = self.send(msg).await {
+                        return Next::Close;
+                    }
+                }
+                Next::Continue
+            }
+            Err(reason) => self.refuse_study(reason).await,
+        }
+    }
+
+    /// Runs `step` on the chapter going on, or refuses with `NoSession`.
+    fn with_session<T>(
+        &mut self,
+        step: impl FnOnce(&mut study::Session) -> Result<T, StudyRefusal>,
+    ) -> Result<T, StudyRefusal> {
+        // Book ch. 6 (Option): `ok_or` turns "no session" into the refusal,
+        // and `?` returns it.
+        let session = self.study.current.as_mut().ok_or(StudyRefusal::NoSession)?;
+        step(session)
+    }
+
+    /// Starts a chapter, ending the one going on (if any), refused or not.
+    async fn start_chapter(
+        &mut self,
+        master: &MasterId,
+        chapter: u8,
+    ) -> Result<ServerMsg, StudyRefusal> {
+        self.study.current = None;
+        // The `Arc` is cloned so the catalog stays borrowed while the
+        // session (part of `self`) changes below.
+        let catalog = self
+            .study
+            .catalog
+            .clone()
+            .ok_or(StudyRefusal::AssessmentUnavailable)?;
+        let assessment = catalog
+            .assessment()
+            .ok_or(StudyRefusal::AssessmentUnavailable)?;
+        let outline = catalog
+            .rules_outline()
+            .ok_or(StudyRefusal::AssessmentUnavailable)?;
+        // The content's own `Lang` (the same two languages, from the
+        // content crate's side), found by tag.
+        let lang = lang_of(self.study.lang.tag()).unwrap_or(ContentLang::Pt);
+        let lesson = catalog
+            .lesson_view(master, lang)
+            .ok_or(StudyRefusal::Locked)?;
+        let master_assessment = assessment.masters.iter().find(|m| &m.master == master);
+        // An account's progress is read again: another tab may have
+        // finished a chapter since this connection opened.
+        self.reload_progress().await;
+        let player = match &self.progress {
+            Some(view) => study::Player::Account(&view.progress),
+            None => study::Player::Guest,
+        };
+        let session = study::start(
+            outline,
+            &lesson,
+            master_assessment,
+            player,
+            lang,
+            chapter,
+            study::Rng::new(shuffle_seed()),
+        )?;
+        let started = session.started();
+        self.study.current = Some(session);
+        self.study.counts.started += 1;
+        Ok(started)
+    }
+
+    /// Finishes the chapter going on: records it and sends `ChapterDone`,
+    /// then, to an account, its new progress.
+    async fn finish_chapter(&mut self) -> Next {
+        let finished = match self.with_session(|session| session.finish()) {
+            Ok(finished) => finished,
+            Err(reason) => return self.refuse_study(reason).await,
+        };
+        // A session only starts with a catalog that has an outline.
+        let Some(outline) = self
+            .study
+            .catalog
+            .as_ref()
+            .and_then(|catalog| catalog.rules_outline())
+        else {
+            return self.refuse_study(StudyRefusal::AssessmentUnavailable).await;
+        };
+        let before = self
+            .progress
+            .as_ref()
+            .map(|view| view.progress.clone())
+            .unwrap_or_default();
+        let recorded = study::record(outline, &before, &finished);
+        match &self.chat.writer {
+            Some(writer) => {
+                let saved = progress::save_chapters(
+                    &writer.pool,
+                    writer.account,
+                    &finished.master,
+                    recorded.chapters,
+                    recorded.master_done,
+                )
+                .await;
+                if let Err(error) = saved {
+                    // The session stays, so `FinishChapter` can be sent
+                    // again. The error names the failure only.
+                    tracing::error!("saving a finished chapter failed: {error}");
+                    return Next::Continue;
+                }
+                self.reload_progress().await;
+            }
+            None => {
+                // Task 11 hook: a guest's finished chapter goes into a
+                // signed receipt (spec 12.1), sent with `ChapterDone`.
+                // Until then nothing is kept for a guest.
+            }
+        }
+        self.study.current = None;
+        self.study.counts.done += 1;
+        if let Next::Close = self.send(&recorded.done).await {
+            return Next::Close;
+        }
+        match &self.progress {
+            Some(view) => {
+                let msg = ServerMsg::Progress {
+                    progress: view.clone(),
+                };
+                self.send(&msg).await
+            }
+            None => Next::Continue,
+        }
+    }
+
+    /// Reads an account's stored progress into `self.progress` (board row
+    /// 356: the cached copy follows every save). On a database error the
+    /// copy is kept: progress only grows, so it is never ahead of the
+    /// truth. Nothing to do for a guest.
+    async fn reload_progress(&mut self) {
+        let (Some(writer), Some(view)) = (&self.chat.writer, &mut self.progress) else {
+            return;
+        };
+        match progress::load(&writer.pool, writer.account).await {
+            Ok(progress) => view.progress = progress,
+            Err(error) => tracing::error!("reading progress failed: {error}"),
+        }
+    }
+
+    async fn refuse_study(&mut self, reason: StudyRefusal) -> Next {
+        self.study.counts.refused(reason);
+        self.send(&ServerMsg::StudyRefused { reason }).await
     }
 
     /// Sends a message from the room; after each `Welcome` (joining, or

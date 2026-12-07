@@ -1,8 +1,9 @@
 //! Rate limits.
 //!
 //! - [`RateLimit`]: the per-connection limit on movement messages and
-//!   gestures (ADR 010). A token bucket: it holds up to one second's worth
-//!   of tokens and refills at `per_second`. Each message takes a token;
+//!   gestures (ADR 010), and on study messages (ADR 030). A token bucket:
+//!   it holds up to `burst` tokens (one second's worth for moves and
+//!   gestures) and refills at `per_second`. Each message takes a token;
 //!   with none left the message is dropped.
 //! - [`ChatBuckets`]: the per-account limit on chat messages (ADR 025),
 //!   shared by all of an account's connections.
@@ -30,6 +31,8 @@ pub enum Verdict {
 #[derive(Debug)]
 pub struct RateLimit {
     per_second: f64,
+    /// The most tokens the bucket holds.
+    burst: f64,
     tokens: f64,
     refilled_at: Instant,
     flood: Flood,
@@ -38,11 +41,23 @@ pub struct RateLimit {
 }
 
 impl RateLimit {
+    /// A bucket holding one second's worth of tokens.
     pub fn new(per_second: u32, close_after: Duration, now: Instant) -> RateLimit {
+        RateLimit::with_burst(per_second, per_second, close_after, now)
+    }
+
+    /// A bucket holding `burst` tokens, refilled at `per_second`.
+    pub fn with_burst(
+        per_second: u32,
+        burst: u32,
+        close_after: Duration,
+        now: Instant,
+    ) -> RateLimit {
         RateLimit {
             per_second: f64::from(per_second),
+            burst: f64::from(burst),
             // Start full, so a fresh connection may send a short burst.
-            tokens: f64::from(per_second),
+            tokens: f64::from(burst),
             refilled_at: now,
             flood: Flood::new(close_after),
             dropped: 0,
@@ -53,7 +68,7 @@ impl RateLimit {
     /// argument instead of reading the clock keeps the tests exact.
     pub fn check(&mut self, now: Instant) -> Verdict {
         let elapsed = now.saturating_duration_since(self.refilled_at);
-        self.tokens = (self.tokens + elapsed.as_secs_f64() * self.per_second).min(self.per_second);
+        self.tokens = (self.tokens + elapsed.as_secs_f64() * self.per_second).min(self.burst);
         self.refilled_at = now;
 
         if self.tokens >= 1.0 {
@@ -188,6 +203,22 @@ mod tests {
 
     fn ms(n: u64) -> Duration {
         Duration::from_millis(n)
+    }
+
+    /// The study bucket: 10 at once, then 5 a second.
+    #[test]
+    fn study_bucket_bursts_ten_then_five_a_second() {
+        let t0 = Instant::now();
+        let mut limit = RateLimit::with_burst(5, 10, ms(5_000), t0);
+        for _ in 0..10 {
+            assert_eq!(limit.check(t0), Verdict::Allow);
+        }
+        assert_eq!(limit.check(t0), Verdict::Drop);
+        let t1 = t0 + ms(1_000);
+        for _ in 0..5 {
+            assert_eq!(limit.check(t1), Verdict::Allow);
+        }
+        assert_eq!(limit.check(t1), Verdict::Drop);
     }
 
     #[test]

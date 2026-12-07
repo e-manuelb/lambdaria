@@ -1,0 +1,1172 @@
+//! A study session: one chapter of one master, judged on the server
+//! (M3 Task 10, ADR 030).
+//!
+//! The session is pure: it reads the outline, the lesson and the master's
+//! assessment it is given, and answers each study message with the frames
+//! to send or a refusal. It does no I/O; the connection (`ws.rs`) loads
+//! and saves progress, and sends the frames.
+//!
+//! What it guarantees (Review Focus 1 and 2):
+//! - a trap, an incident or a question reaches the client only when the
+//!   player gets to it, one at a time;
+//! - a question's options are shuffled for each asking, and the session
+//!   keeps the order, so a `Pick::Option` is the index as shown;
+//! - a right option, a bug line or a filled-in code line is never sent
+//!   before the player answered it right;
+//! - a chapter is finished only when every slot and every question was
+//!   answered right in this session.
+
+use std::collections::BTreeMap;
+
+use lambdaria_content::bundle::{
+    AnswerKey, IncidentItemText, MasterAssessment, QuestionItemText, TrapItemText,
+};
+use lambdaria_content::quiz;
+use lambdaria_shared::content::{IslandRef, Lang, MasterId, QuestionId, SlotId};
+use lambdaria_shared::lesson::{FileRoleView, LessonView, MasterOutline, Outline};
+use lambdaria_shared::progress::{self, ChapterProgress, Progress};
+use lambdaria_shared::protocol::ServerMsg;
+use lambdaria_shared::study::{Nature, Pick, QuestionView, SlotView, StudyRefusal};
+
+/// The blank of a `complete` question's code, filled by the right option.
+pub const BLANK: &str = "____";
+
+/// Who is studying.
+#[derive(Debug, Clone, Copy)]
+pub enum Player<'a> {
+    /// A guest: no stored progress (receipts come with M3 Task 11), and
+    /// only the first island of each track.
+    Guest,
+    /// A signed-in account, with its progress.
+    Account(&'a Progress),
+}
+
+/// A small random number generator for shuffling options (SplitMix64).
+///
+/// Shuffling needs no secret randomness, only an order the client cannot
+/// guess in advance; the connection seeds it from the operating system.
+/// The tests seed it with a fixed number, so they are exact.
+#[derive(Debug, Clone)]
+pub struct Rng(u64);
+
+impl Rng {
+    pub fn new(seed: u64) -> Rng {
+        Rng(seed)
+    }
+
+    fn next_u64(&mut self) -> u64 {
+        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        let mut z = self.0;
+        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        z ^ (z >> 31)
+    }
+
+    /// A random order of `0..n`: `order[shown]` is the content's index of
+    /// the option shown at `shown`.
+    fn order(&mut self, n: usize) -> Vec<u8> {
+        // Book ch. 8 (vectors): the permutation is a `Vec` the session
+        // keeps; `Pick::Option(i)` is looked up in it with `get(i)`, which
+        // gives `None` for an index the player was never shown.
+        let mut order: Vec<u8> = (0..n).filter_map(|i| u8::try_from(i).ok()).collect();
+        // Fisher-Yates: swap each position, from the last one down, with
+        // a random one at or before it.
+        for i in (1..order.len()).rev() {
+            let j = (self.next_u64() % (i as u64 + 1)) as usize;
+            order.swap(i, j);
+        }
+        order
+    }
+}
+
+/// One chapter being studied.
+#[derive(Debug)]
+pub struct Session {
+    master: MasterId,
+    chapter: u8,
+    extra: bool,
+    slots: Vec<Slot>,
+    questions: Vec<Question>,
+    /// The question asked now; `None` before the first one.
+    asked: Option<Asked>,
+    rng: Rng,
+}
+
+/// A trap or an incident of the chapter.
+#[derive(Debug)]
+struct Slot {
+    id: SlotId,
+    item: SlotItem,
+    opened: bool,
+    solved: bool,
+}
+
+/// A slot's key and its text in the player's language.
+#[derive(Debug)]
+enum SlotItem {
+    Trap {
+        line: u16,
+        lang: String,
+        nature: Option<Nature>,
+        text: TrapItemText,
+    },
+    Incident {
+        answer: u8,
+        text: IncidentItemText,
+    },
+}
+
+/// A chapter question, its key and its text in the player's language.
+#[derive(Debug)]
+struct Question {
+    id: QuestionId,
+    key: AnswerKey,
+    lang: Option<String>,
+    nature: Option<Nature>,
+    text: QuestionItemText,
+}
+
+/// The question asked now.
+#[derive(Debug)]
+struct Asked {
+    /// Into `Session::questions`.
+    index: usize,
+    /// This asking's order of the options (see [`Rng::order`]).
+    order: Vec<u8>,
+    solved: bool,
+}
+
+/// A chapter that may be recorded: every slot and question was answered
+/// right.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Finished {
+    pub master: MasterId,
+    pub chapter: u8,
+    pub extra: bool,
+}
+
+/// What recording a finished chapter changes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Recorded {
+    /// The master's chapters after this one.
+    pub chapters: ChapterProgress,
+    /// Whether every required chapter of the master is done now.
+    pub master_done: bool,
+    /// The progress after this chapter.
+    pub progress: Progress,
+    /// The `ChapterDone` frame.
+    pub done: ServerMsg,
+}
+
+/// Starts chapter `chapter` of `lesson`'s master for `player`, or says why
+/// not.
+///
+/// - The master must be in the outline, its island open for this player
+///   (Task 9's rules), and a guest may play only the first island of each
+///   track.
+/// - Chapter k needs chapters 1..k-1 done; the extra chapter needs every
+///   required chapter. A chapter already done can be taken again.
+/// - Every trap, incident and question of the chapter needs its key and a
+///   text, in `lang` or in Portuguese.
+// Book ch. 9 (recoverable errors): a refusal is the `Err` of a `Result`,
+// so the caller cannot use a session that was refused, and `?` passes the
+// reason up from the helpers.
+pub fn start(
+    outline: &Outline,
+    lesson: &LessonView,
+    assessment: Option<&MasterAssessment>,
+    player: Player<'_>,
+    lang: Lang,
+    chapter: u8,
+    rng: Rng,
+) -> Result<Session, StudyRefusal> {
+    let (island, master) = find_master(outline, &lesson.master).ok_or(StudyRefusal::Locked)?;
+    let empty = Progress::default();
+    let progress = match player {
+        Player::Guest => {
+            if !progress::guest_may_play(outline, island) {
+                return Err(StudyRefusal::SignInToPlay);
+            }
+            // Guest progress (the receipts of M3 Task 11) is not read yet:
+            // a guest starts from nothing.
+            &empty
+        }
+        Player::Account(progress) => progress,
+    };
+    if !progress::open_islands(outline, progress).contains(island) {
+        return Err(StudyRefusal::Locked);
+    }
+    let view = lesson
+        .chapters
+        .iter()
+        .find(|view| view.index == chapter)
+        .ok_or(StudyRefusal::Locked)?;
+    let done = progress
+        .chapters
+        .get(&master.id)
+        .copied()
+        .unwrap_or_default();
+    let in_order = if view.extra {
+        done.required_done >= master.required_chapters
+    } else {
+        done.required_done >= chapter.saturating_sub(1)
+    };
+    if !in_order {
+        return Err(StudyRefusal::OutOfOrder);
+    }
+
+    let slots = view
+        .files
+        .iter()
+        .filter_map(|file| Some((file, file.slot.clone()?)))
+        .map(|(file, id)| {
+            let item = slot_item(assessment, file.role, &file.lang, &id, lang)?;
+            Ok(Slot {
+                id,
+                item,
+                opened: false,
+                solved: false,
+            })
+        })
+        .collect::<Result<Vec<Slot>, StudyRefusal>>()?;
+    let questions = assessment
+        .map(|master| master.questions.as_slice())
+        .unwrap_or_default()
+        .iter()
+        .filter(|item| item.chapter == Some(chapter))
+        .map(|item| {
+            Ok(Question {
+                id: item.id.clone(),
+                key: item.key,
+                lang: item.lang.clone(),
+                nature: item.nature.map(nature),
+                text: in_lang(&item.texts, lang)
+                    .ok_or(StudyRefusal::AssessmentUnavailable)?
+                    .clone(),
+            })
+        })
+        .collect::<Result<Vec<Question>, StudyRefusal>>()?;
+    Ok(Session {
+        master: master.id.clone(),
+        chapter,
+        extra: view.extra,
+        slots,
+        questions,
+        asked: None,
+        rng,
+    })
+}
+
+/// The key and text of the slot `id`, a trap or an incident.
+fn slot_item(
+    assessment: Option<&MasterAssessment>,
+    role: FileRoleView,
+    file_lang: &str,
+    id: &SlotId,
+    lang: Lang,
+) -> Result<SlotItem, StudyRefusal> {
+    let missing = StudyRefusal::AssessmentUnavailable;
+    let assessment = assessment.ok_or(missing)?;
+    // Book ch. 6 (match): only traps and incidents have slots; an idea or
+    // an example with one would be a content error the checks catch.
+    match role {
+        FileRoleView::Trap => {
+            let trap = assessment
+                .traps
+                .iter()
+                .find(|trap| trap.slot == id.as_str())
+                .ok_or(missing)?;
+            Ok(SlotItem::Trap {
+                line: trap.line,
+                lang: file_lang.to_string(),
+                nature: trap.nature.map(nature),
+                text: in_lang(&trap.texts, lang).ok_or(missing)?.clone(),
+            })
+        }
+        FileRoleView::Incident => {
+            let incident = assessment
+                .incidents
+                .iter()
+                .find(|incident| incident.slot == id.as_str())
+                .ok_or(missing)?;
+            Ok(SlotItem::Incident {
+                answer: incident.answer,
+                text: in_lang(&incident.texts, lang).ok_or(missing)?.clone(),
+            })
+        }
+        FileRoleView::Idea | FileRoleView::Example => Err(missing),
+    }
+}
+
+/// The text in `lang`, or in Portuguese when `lang` has none.
+fn in_lang<T>(texts: &BTreeMap<Lang, T>, lang: Lang) -> Option<&T> {
+    texts.get(&lang).or_else(|| texts.get(&Lang::Pt))
+}
+
+fn nature(nature: quiz::Nature) -> Nature {
+    match nature {
+        quiz::Nature::Practice => Nature::Practice,
+        quiz::Nature::Security => Nature::Security,
+    }
+}
+
+/// The master `id` and its island.
+fn find_master<'a>(
+    outline: &'a Outline,
+    id: &MasterId,
+) -> Option<(&'a IslandRef, &'a MasterOutline)> {
+    outline
+        .tracks
+        .iter()
+        .flat_map(|track| &track.islands)
+        .find_map(|island| {
+            let master = island.masters.iter().find(|master| &master.id == id)?;
+            Some((&island.island, master))
+        })
+}
+
+impl Session {
+    /// The `ChapterStarted` frame.
+    pub fn started(&self) -> ServerMsg {
+        ServerMsg::ChapterStarted {
+            master: self.master.clone(),
+            chapter: self.chapter,
+            slots: self.slots.iter().map(|slot| slot.id.clone()).collect(),
+            questions: u8::try_from(self.questions.len()).unwrap_or(u8::MAX),
+        }
+    }
+
+    /// Shows the trap or incident `id` of this chapter. It may be opened
+    /// again (a reload of the IDE), even once solved.
+    pub fn open_slot(&mut self, id: &SlotId) -> Result<ServerMsg, StudyRefusal> {
+        let slot = self.slot_mut(id).ok_or(StudyRefusal::NotAsked)?;
+        slot.opened = true;
+        let view = match &slot.item {
+            SlotItem::Trap {
+                lang, nature, text, ..
+            } => SlotView::Trap {
+                code: text.code.clone(),
+                lang: lang.clone(),
+                nature: *nature,
+            },
+            SlotItem::Incident { text, .. } => SlotView::Incident {
+                log: text.log.clone(),
+                // The notes are keyed by line as written in TOML; a key
+                // that is not a line number is dropped.
+                notes: text
+                    .notes
+                    .iter()
+                    .filter_map(|(line, note)| Some((line.parse().ok()?, note.clone())))
+                    .collect(),
+                q: text.q.clone(),
+                options: text.options.clone(),
+            },
+        };
+        Ok(ServerMsg::SlotOpened {
+            slot: slot.id.clone(),
+            view,
+        })
+    }
+
+    /// Judges an answer to the open slot `id`: a wrong one sends the hint,
+    /// a right one the explanation (and a trap's line).
+    pub fn answer_slot(&mut self, id: &SlotId, pick: Pick) -> Result<ServerMsg, StudyRefusal> {
+        let slot = self.slot_mut(id).ok_or(StudyRefusal::NotAsked)?;
+        if !slot.opened || slot.solved {
+            return Err(StudyRefusal::NotAsked);
+        }
+        // Book ch. 6 (match on a tuple): the kind of slot and the kind of
+        // pick together; any pair that does not fit is a wrong answer.
+        let (right, hint, why, line) = match (&slot.item, pick) {
+            (SlotItem::Trap { line, text, .. }, Pick::Line(picked)) => {
+                (picked == *line, Some(&text.hint), &text.why, Some(*line))
+            }
+            (SlotItem::Trap { text, .. }, Pick::Option(_)) => {
+                (false, Some(&text.hint), &text.why, None)
+            }
+            (SlotItem::Incident { answer, text }, Pick::Option(picked)) => {
+                (picked == *answer, text.hint.as_ref(), &text.why, None)
+            }
+            (SlotItem::Incident { text, .. }, Pick::Line(_)) => {
+                (false, text.hint.as_ref(), &text.why, None)
+            }
+        };
+        slot.solved = right;
+        let msg = if right {
+            ServerMsg::SlotResult {
+                slot: slot.id.clone(),
+                right: true,
+                text: Some(why.clone()),
+                line,
+            }
+        } else {
+            ServerMsg::SlotResult {
+                slot: slot.id.clone(),
+                right: false,
+                text: hint.cloned(),
+                line: None,
+            }
+        };
+        Ok(msg)
+    }
+
+    /// Asks the next question: the first one, or the one after the
+    /// question answered right.
+    pub fn next_question(&mut self) -> Result<ServerMsg, StudyRefusal> {
+        let index = match &self.asked {
+            None => 0,
+            Some(asked) if asked.solved => asked.index + 1,
+            Some(_) => return Err(StudyRefusal::OutOfOrder),
+        };
+        if index >= self.questions.len() {
+            return Err(StudyRefusal::OutOfOrder);
+        }
+        Ok(self.ask(index))
+    }
+
+    /// Judges an answer to the question asked now. A right one sends the
+    /// explanation (and a `complete` question's filled line); a wrong one
+    /// sends the explanation and asks the same question again, reshuffled.
+    pub fn answer_question(
+        &mut self,
+        id: &QuestionId,
+        pick: Pick,
+    ) -> Result<Vec<ServerMsg>, StudyRefusal> {
+        let asked = match &self.asked {
+            Some(asked) if !asked.solved && self.questions[asked.index].id == *id => asked,
+            _ => return Err(StudyRefusal::NotAsked),
+        };
+        let index = asked.index;
+        let question = &self.questions[index];
+        // The content's index of the option the player saw at `shown`.
+        let picked = |shown: u8| asked.order.get(usize::from(shown)).copied();
+        let right_option = match (question.key, pick) {
+            (AnswerKey::Choice { answer }, Pick::Option(shown))
+            | (AnswerKey::Complete { answer }, Pick::Option(shown)) => {
+                (picked(shown) == Some(answer)).then_some(answer)
+            }
+            (AnswerKey::Bug { line }, Pick::Line(picked)) => (picked == line).then_some(0),
+            _ => None,
+        };
+        let right = right_option.is_some();
+        let filled = match (question.key, right_option) {
+            (AnswerKey::Complete { .. }, Some(answer)) => question
+                .text
+                .options
+                .get(usize::from(answer))
+                .map(|option| filled_line(question.text.code.as_deref(), option)),
+            _ => None,
+        };
+        let result = ServerMsg::QuestionResult {
+            id: question.id.clone(),
+            right,
+            why: question.text.why.clone(),
+            filled,
+        };
+        if right {
+            if let Some(asked) = &mut self.asked {
+                asked.solved = true;
+            }
+            Ok(vec![result])
+        } else {
+            Ok(vec![result, self.ask(index)])
+        }
+    }
+
+    /// Whether the chapter may be recorded: every slot and every question
+    /// answered right in this session.
+    pub fn finish(&self) -> Result<Finished, StudyRefusal> {
+        let slots_done = self.slots.iter().all(|slot| slot.solved);
+        let questions_done = match &self.asked {
+            None => self.questions.is_empty(),
+            Some(asked) => asked.solved && asked.index + 1 == self.questions.len(),
+        };
+        if !(slots_done && questions_done) {
+            return Err(StudyRefusal::OutOfOrder);
+        }
+        Ok(Finished {
+            master: self.master.clone(),
+            chapter: self.chapter,
+            extra: self.extra,
+        })
+    }
+
+    /// Asks question `index` with a new order of its options.
+    fn ask(&mut self, index: usize) -> ServerMsg {
+        let question = &self.questions[index];
+        let order = self.rng.order(question.text.options.len());
+        let options: Vec<String> = order
+            .iter()
+            .filter_map(|&i| question.text.options.get(usize::from(i)).cloned())
+            .collect();
+        let text = &question.text;
+        let view = match question.key {
+            AnswerKey::Choice { .. } => QuestionView::Choice {
+                q: text.q.clone(),
+                options,
+            },
+            AnswerKey::Bug { .. } => QuestionView::Bug {
+                q: text.q.clone(),
+                code: text.code.clone().unwrap_or_default(),
+                lang: question.lang.clone(),
+                nature: question.nature,
+            },
+            AnswerKey::Complete { .. } => QuestionView::Complete {
+                q: text.q.clone(),
+                code: text.code.clone().unwrap_or_default(),
+                lang: question.lang.clone(),
+                options,
+            },
+        };
+        let msg = ServerMsg::QuestionAsked {
+            id: question.id.clone(),
+            n: u8::try_from(index + 1).unwrap_or(u8::MAX),
+            of: u8::try_from(self.questions.len()).unwrap_or(u8::MAX),
+            view,
+        };
+        self.asked = Some(Asked {
+            index,
+            order,
+            solved: false,
+        });
+        msg
+    }
+
+    fn slot_mut(&mut self, id: &SlotId) -> Option<&mut Slot> {
+        self.slots.iter_mut().find(|slot| slot.id == *id)
+    }
+}
+
+/// The line of `code` with the blank, filled with `option`; just the
+/// option when the code has no blank.
+fn filled_line(code: Option<&str>, option: &str) -> String {
+    code.unwrap_or_default()
+        .lines()
+        .find(|line| line.contains(BLANK))
+        .map_or_else(
+            || option.to_string(),
+            |line| line.replacen(BLANK, option, 1).trim_end().to_string(),
+        )
+}
+
+/// What recording `finished` on top of `before` gives: the master's new
+/// chapters, whether the master is done, and the `ChapterDone` frame with
+/// the techniques the chapter put in the backpack (only when it finished
+/// the master just now).
+pub fn record(outline: &Outline, before: &Progress, finished: &Finished) -> Recorded {
+    let old = before
+        .chapters
+        .get(&finished.master)
+        .copied()
+        .unwrap_or_default();
+    // Progress only grows (ADR 031): a chapter taken again changes nothing.
+    let chapters = if finished.extra {
+        ChapterProgress {
+            extra_done: true,
+            ..old
+        }
+    } else {
+        ChapterProgress {
+            required_done: old.required_done.max(finished.chapter),
+            ..old
+        }
+    };
+    let mut progress = before.clone();
+    progress.chapters.insert(finished.master.clone(), chapters);
+    let was_done = progress::master_done(outline, before, &finished.master);
+    let master_done = progress::master_done(outline, &progress, &finished.master);
+    let techniques = match find_master(outline, &finished.master) {
+        Some((_, master)) if master_done && !was_done => master.techniques.clone(),
+        _ => Vec::new(),
+    };
+    Recorded {
+        chapters,
+        master_done,
+        done: ServerMsg::ChapterDone {
+            master: finished.master.clone(),
+            chapter: finished.chapter,
+            master_done,
+            techniques,
+        },
+        progress,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lambdaria_content::bundle::{IncidentItem, QuestionItem, TrapItem};
+    use lambdaria_shared::content::{TechniqueId, Track};
+    use lambdaria_shared::lesson::{ChapterView, FileView, IslandOutline, TrackOutline};
+
+    fn m(id: &str) -> MasterId {
+        MasterId::new(id).unwrap()
+    }
+
+    fn slot(id: &str) -> SlotId {
+        SlotId::new(id).unwrap()
+    }
+
+    fn qid(id: &str) -> QuestionId {
+        QuestionId::new(id).unwrap()
+    }
+
+    fn strings(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| s.to_string()).collect()
+    }
+
+    /// One island with one master, `rtt`: one required chapter and the
+    /// extra one.
+    fn outline() -> Outline {
+        Outline {
+            version: 1,
+            tracks: vec![TrackOutline {
+                track: Track::Core,
+                name: "Core".to_string(),
+                islands: vec![IslandOutline {
+                    island: IslandRef::try_from("core/networking".to_string()).unwrap(),
+                    order: 1,
+                    name: "Networking".to_string(),
+                    intro: String::new(),
+                    masters: vec![MasterOutline {
+                        id: m("rtt"),
+                        title: "RTT".to_string(),
+                        npc: "Ada".to_string(),
+                        required_chapters: 1,
+                        has_extra: true,
+                        techniques: vec![TechniqueId::new("measure-rtt").unwrap()],
+                    }],
+                    bosses: Vec::new(),
+                }],
+            }],
+        }
+    }
+
+    fn file(role: FileRoleView, slot_id: Option<&str>) -> FileView {
+        FileView {
+            name: "f".to_string(),
+            role,
+            lang: "java".to_string(),
+            command: None,
+            variants: Vec::new(),
+            panels: Vec::new(),
+            slot: slot_id.map(slot),
+        }
+    }
+
+    fn lesson() -> LessonView {
+        LessonView {
+            master: m("rtt"),
+            title: "RTT".to_string(),
+            npc: "Ada".to_string(),
+            npc_look: None,
+            hello: Vec::new(),
+            after: String::new(),
+            atlas_url: None,
+            techniques: Vec::new(),
+            chapters: vec![
+                ChapterView {
+                    index: 1,
+                    title: "One".to_string(),
+                    summary: Vec::new(),
+                    extra: false,
+                    files: vec![
+                        file(FileRoleView::Idea, None),
+                        file(FileRoleView::Trap, Some("c1-trap")),
+                        file(FileRoleView::Incident, Some("c1-incident")),
+                    ],
+                },
+                ChapterView {
+                    index: 2,
+                    title: "Extra".to_string(),
+                    summary: Vec::new(),
+                    extra: true,
+                    files: Vec::new(),
+                },
+            ],
+        }
+    }
+
+    fn question(id: &str, key: AnswerKey, options: &[&str], code: Option<&str>) -> QuestionItem {
+        QuestionItem {
+            id: qid(id),
+            chapter: Some(1),
+            key,
+            tag: "neutral".to_string(),
+            lang: None,
+            nature: None,
+            texts: [(
+                Lang::Pt,
+                QuestionItemText {
+                    q: Some(format!("question {id}")),
+                    options: strings(options),
+                    code: code.map(str::to_string),
+                    why: format!("why {id}"),
+                },
+            )]
+            .into(),
+        }
+    }
+
+    /// Chapter 1: a trap (line 3), an incident (option 1), a choice
+    /// question (option 2 of 4), a bug question (line 4) and a complete
+    /// question (option 0).
+    fn assessment() -> MasterAssessment {
+        MasterAssessment {
+            master: m("rtt"),
+            questions: vec![
+                question(
+                    "c1-q1",
+                    AnswerKey::Choice { answer: 2 },
+                    &["zero", "one", "two", "three"],
+                    None,
+                ),
+                question("c1-q2", AnswerKey::Bug { line: 4 }, &[], Some("a\nb\nc\nd")),
+                question(
+                    "c1-q3",
+                    AnswerKey::Complete { answer: 0 },
+                    &["-", "+", "*"],
+                    Some("int a = 1;\n    long rtt = reply ____ sent;\n"),
+                ),
+            ],
+            traps: vec![TrapItem {
+                slot: "c1-trap".to_string(),
+                line: 3,
+                nature: None,
+                texts: [(
+                    Lang::Pt,
+                    TrapItemText {
+                        code: "x\ny\nz".to_string(),
+                        hint: "trap hint".to_string(),
+                        why: "trap why".to_string(),
+                        panels: Vec::new(),
+                    },
+                )]
+                .into(),
+            }],
+            incidents: vec![IncidentItem {
+                slot: "c1-incident".to_string(),
+                answer: 1,
+                texts: [(
+                    Lang::Pt,
+                    IncidentItemText {
+                        log: "log".to_string(),
+                        notes: [("1".to_string(), "note".to_string())].into(),
+                        q: "incident q".to_string(),
+                        options: strings(&["a", "b"]),
+                        hint: Some("incident hint".to_string()),
+                        why: "incident why".to_string(),
+                        panels: Vec::new(),
+                    },
+                )]
+                .into(),
+            }],
+        }
+    }
+
+    fn session(seed: u64) -> Session {
+        start(
+            &outline(),
+            &lesson(),
+            Some(&assessment()),
+            Player::Account(&Progress::default()),
+            Lang::En,
+            1,
+            Rng::new(seed),
+        )
+        .expect("chapter 1 starts")
+    }
+
+    /// The options of a `QuestionAsked`.
+    fn shown(msg: &ServerMsg) -> Vec<String> {
+        match msg {
+            ServerMsg::QuestionAsked {
+                view: QuestionView::Choice { options, .. } | QuestionView::Complete { options, .. },
+                ..
+            } => options.clone(),
+            other => panic!("expected a question with options, got {other:?}"),
+        }
+    }
+
+    /// Where `option` is shown.
+    fn index_of(options: &[String], option: &str) -> u8 {
+        options.iter().position(|o| o == option).unwrap() as u8
+    }
+
+    fn right(results: &[ServerMsg]) -> bool {
+        match results.first() {
+            Some(ServerMsg::QuestionResult { right, .. }) => *right,
+            other => panic!("expected a QuestionResult, got {other:?}"),
+        }
+    }
+
+    /// Solves both slots and the three questions.
+    fn solve_all(session: &mut Session) {
+        for id in ["c1-trap", "c1-incident"] {
+            session.open_slot(&slot(id)).unwrap();
+        }
+        session
+            .answer_slot(&slot("c1-trap"), Pick::Line(3))
+            .unwrap();
+        session
+            .answer_slot(&slot("c1-incident"), Pick::Option(1))
+            .unwrap();
+        let options = shown(&session.next_question().unwrap());
+        let pick = Pick::Option(index_of(&options, "two"));
+        assert!(right(
+            &session.answer_question(&qid("c1-q1"), pick).unwrap()
+        ));
+        session.next_question().unwrap();
+        assert!(right(
+            &session
+                .answer_question(&qid("c1-q2"), Pick::Line(4))
+                .unwrap()
+        ));
+        let options = shown(&session.next_question().unwrap());
+        let pick = Pick::Option(index_of(&options, "-"));
+        assert!(right(
+            &session.answer_question(&qid("c1-q3"), pick).unwrap()
+        ));
+    }
+
+    #[test]
+    fn options_shuffled_and_mapped_back() {
+        // Across seeds the right option shows up at different places, and
+        // picking it where it is shown is always right.
+        let mut places = std::collections::BTreeSet::new();
+        for seed in 0..32 {
+            let mut session = session(seed);
+            let options = shown(&session.next_question().unwrap());
+            let mut sorted = options.clone();
+            sorted.sort();
+            assert_eq!(sorted, strings(&["one", "three", "two", "zero"]));
+            let at = index_of(&options, "two");
+            places.insert(at);
+            let results = session
+                .answer_question(&qid("c1-q1"), Pick::Option(at))
+                .unwrap();
+            assert!(right(&results), "seed {seed}");
+        }
+        assert!(places.len() > 1, "never shuffled: {places:?}");
+
+        // The content's index (2) is wrong where "two" is shown elsewhere.
+        let mut session = session(7);
+        let options = shown(&session.next_question().unwrap());
+        let wrong = (0..4u8)
+            .find(|&i| options[usize::from(i)] != "two")
+            .unwrap();
+        let results = session
+            .answer_question(&qid("c1-q1"), Pick::Option(wrong))
+            .unwrap();
+        assert!(!right(&results));
+        // An index never shown is wrong too, not a panic.
+        let results = session
+            .answer_question(&qid("c1-q1"), Pick::Option(9))
+            .unwrap();
+        assert!(!right(&results));
+    }
+
+    #[test]
+    fn wrong_answer_reasks_same_question() {
+        let mut session = session(1);
+        let first = session.next_question().unwrap();
+        let options = shown(&first);
+        let wrong = Pick::Option(index_of(&options, "zero"));
+        let results = session.answer_question(&qid("c1-q1"), wrong).unwrap();
+        assert_eq!(results.len(), 2, "{results:?}");
+        assert_eq!(
+            results[0],
+            ServerMsg::QuestionResult {
+                id: qid("c1-q1"),
+                right: false,
+                why: "why c1-q1".to_string(),
+                filled: None,
+            }
+        );
+        let ServerMsg::QuestionAsked { id, n, of, .. } = &results[1] else {
+            panic!("expected the question again, got {:?}", results[1]);
+        };
+        assert_eq!((id, *n, *of), (&qid("c1-q1"), 1, 3));
+        // The new order is the one judged now.
+        let again = shown(&results[1]);
+        let pick = Pick::Option(index_of(&again, "two"));
+        assert!(right(
+            &session.answer_question(&qid("c1-q1"), pick).unwrap()
+        ));
+    }
+
+    #[test]
+    fn next_only_after_right() {
+        let mut session = session(2);
+        // No question asked yet: nothing to answer.
+        assert_eq!(
+            session.answer_question(&qid("c1-q1"), Pick::Option(0)),
+            Err(StudyRefusal::NotAsked)
+        );
+        let options = shown(&session.next_question().unwrap());
+        assert_eq!(session.next_question(), Err(StudyRefusal::OutOfOrder));
+        // An answer to another question than the one asked.
+        assert_eq!(
+            session.answer_question(&qid("c1-q2"), Pick::Line(4)),
+            Err(StudyRefusal::NotAsked)
+        );
+        let pick = Pick::Option(index_of(&options, "two"));
+        session.answer_question(&qid("c1-q1"), pick).unwrap();
+        // Answered right: no second answer, and the next one may come.
+        assert_eq!(
+            session.answer_question(&qid("c1-q1"), pick),
+            Err(StudyRefusal::NotAsked)
+        );
+        let ServerMsg::QuestionAsked { id, n, .. } = session.next_question().unwrap() else {
+            panic!("expected the next question");
+        };
+        assert_eq!((id, n), (qid("c1-q2"), 2));
+    }
+
+    #[test]
+    fn finish_needs_every_slot_and_question() {
+        let mut session = session(3);
+        assert_eq!(session.finish(), Err(StudyRefusal::OutOfOrder));
+        solve_all(&mut session);
+        assert_eq!(
+            session.finish(),
+            Ok(Finished {
+                master: m("rtt"),
+                chapter: 1,
+                extra: false,
+            })
+        );
+
+        // Every question but no slot: still not done.
+        let mut session = super::tests::session(4);
+        let options = shown(&session.next_question().unwrap());
+        let pick = Pick::Option(index_of(&options, "two"));
+        session.answer_question(&qid("c1-q1"), pick).unwrap();
+        session.next_question().unwrap();
+        session
+            .answer_question(&qid("c1-q2"), Pick::Line(4))
+            .unwrap();
+        let options = shown(&session.next_question().unwrap());
+        let pick = Pick::Option(index_of(&options, "-"));
+        session.answer_question(&qid("c1-q3"), pick).unwrap();
+        assert_eq!(session.finish(), Err(StudyRefusal::OutOfOrder));
+        session.open_slot(&slot("c1-trap")).unwrap();
+        session
+            .answer_slot(&slot("c1-trap"), Pick::Line(3))
+            .unwrap();
+        assert_eq!(session.finish(), Err(StudyRefusal::OutOfOrder));
+    }
+
+    #[test]
+    fn trap_wrong_line_gives_hint() {
+        let mut session = session(5);
+        // Not opened yet.
+        assert_eq!(
+            session.answer_slot(&slot("c1-trap"), Pick::Line(3)),
+            Err(StudyRefusal::NotAsked)
+        );
+        let opened = session.open_slot(&slot("c1-trap")).unwrap();
+        assert_eq!(
+            opened,
+            ServerMsg::SlotOpened {
+                slot: slot("c1-trap"),
+                view: SlotView::Trap {
+                    code: "x\ny\nz".to_string(),
+                    lang: "java".to_string(),
+                    nature: None,
+                },
+            }
+        );
+        assert_eq!(
+            session.answer_slot(&slot("c1-trap"), Pick::Line(2)),
+            Ok(ServerMsg::SlotResult {
+                slot: slot("c1-trap"),
+                right: false,
+                text: Some("trap hint".to_string()),
+                line: None,
+            })
+        );
+        assert_eq!(
+            session.answer_slot(&slot("c1-trap"), Pick::Line(3)),
+            Ok(ServerMsg::SlotResult {
+                slot: slot("c1-trap"),
+                right: true,
+                text: Some("trap why".to_string()),
+                line: Some(3),
+            })
+        );
+        // Solved: no second answer.
+        assert_eq!(
+            session.answer_slot(&slot("c1-trap"), Pick::Line(3)),
+            Err(StudyRefusal::NotAsked)
+        );
+        // An incident's wrong option gives its hint; a slot of no chapter
+        // is not asked.
+        session.open_slot(&slot("c1-incident")).unwrap();
+        assert_eq!(
+            session.answer_slot(&slot("c1-incident"), Pick::Option(0)),
+            Ok(ServerMsg::SlotResult {
+                slot: slot("c1-incident"),
+                right: false,
+                text: Some("incident hint".to_string()),
+                line: None,
+            })
+        );
+        assert_eq!(
+            session.open_slot(&slot("c9-trap")),
+            Err(StudyRefusal::NotAsked)
+        );
+    }
+
+    #[test]
+    fn complete_fills_only_after_right() {
+        let mut session = session(6);
+        let options = shown(&session.next_question().unwrap());
+        session
+            .answer_question(&qid("c1-q1"), Pick::Option(index_of(&options, "two")))
+            .unwrap();
+        session.next_question().unwrap();
+        session
+            .answer_question(&qid("c1-q2"), Pick::Line(4))
+            .unwrap();
+        let asked = session.next_question().unwrap();
+        let ServerMsg::QuestionAsked {
+            view: QuestionView::Complete { code, .. },
+            ..
+        } = &asked
+        else {
+            panic!("expected the complete question, got {asked:?}");
+        };
+        assert!(code.contains(BLANK), "the blank is still there: {code}");
+        let options = shown(&asked);
+        let wrong = Pick::Option(index_of(&options, "+"));
+        let results = session.answer_question(&qid("c1-q3"), wrong).unwrap();
+        let ServerMsg::QuestionResult { right, filled, .. } = &results[0] else {
+            panic!("expected a result");
+        };
+        assert!(!right);
+        assert_eq!(filled, &None);
+        let options = shown(&results[1]);
+        let results = session
+            .answer_question(&qid("c1-q3"), Pick::Option(index_of(&options, "-")))
+            .unwrap();
+        assert_eq!(
+            results,
+            vec![ServerMsg::QuestionResult {
+                id: qid("c1-q3"),
+                right: true,
+                why: "why c1-q3".to_string(),
+                filled: Some("    long rtt = reply - sent;".to_string()),
+            }]
+        );
+    }
+
+    #[test]
+    fn start_rules() {
+        let outline = outline();
+        let lesson = lesson();
+        let assessment = assessment();
+        let start_as = |player: Player<'_>, chapter: u8| {
+            start(
+                &outline,
+                &lesson,
+                Some(&assessment),
+                player,
+                Lang::Pt,
+                chapter,
+                Rng::new(0),
+            )
+            .map(|session| session.started())
+        };
+        let none = Progress::default();
+        // The extra chapter needs the required one.
+        assert_eq!(
+            start_as(Player::Account(&none), 2).unwrap_err(),
+            StudyRefusal::OutOfOrder
+        );
+        assert_eq!(
+            start_as(Player::Account(&none), 3).unwrap_err(),
+            StudyRefusal::Locked
+        );
+        let mut done = Progress::default();
+        done.chapters.insert(
+            m("rtt"),
+            ChapterProgress {
+                required_done: 1,
+                extra_done: false,
+            },
+        );
+        assert!(start_as(Player::Account(&done), 2).is_ok());
+        // A done chapter may be taken again.
+        assert!(start_as(Player::Account(&done), 1).is_ok());
+        // The first island is a guest's.
+        assert!(start_as(Player::Guest, 1).is_ok());
+        // Without the master's assessment, a chapter with slots cannot be
+        // judged.
+        assert_eq!(
+            start(
+                &outline,
+                &lesson,
+                None,
+                Player::Guest,
+                Lang::Pt,
+                1,
+                Rng::new(0)
+            )
+            .unwrap_err(),
+            StudyRefusal::AssessmentUnavailable
+        );
+    }
+
+    #[test]
+    fn record_counts_once_and_gives_techniques_once() {
+        let outline = outline();
+        let finished = Finished {
+            master: m("rtt"),
+            chapter: 1,
+            extra: false,
+        };
+        let first = record(&outline, &Progress::default(), &finished);
+        assert!(first.master_done);
+        assert_eq!(
+            first.done,
+            ServerMsg::ChapterDone {
+                master: m("rtt"),
+                chapter: 1,
+                master_done: true,
+                techniques: vec![TechniqueId::new("measure-rtt").unwrap()],
+            }
+        );
+        // Again: nothing new.
+        let again = record(&outline, &first.progress, &finished);
+        assert_eq!(again.progress, first.progress);
+        let ServerMsg::ChapterDone { techniques, .. } = again.done else {
+            panic!("expected ChapterDone");
+        };
+        assert!(techniques.is_empty());
+        // The extra chapter keeps the count.
+        let extra = record(
+            &outline,
+            &first.progress,
+            &Finished {
+                chapter: 2,
+                extra: true,
+                ..finished
+            },
+        );
+        assert_eq!(
+            extra.chapters,
+            ChapterProgress {
+                required_done: 1,
+                extra_done: true,
+            }
+        );
+    }
+
+    #[test]
+    fn filled_line_without_blank_is_the_option() {
+        assert_eq!(filled_line(Some("a\nb"), "x"), "x");
+        assert_eq!(filled_line(None, "x"), "x");
+        assert_eq!(filled_line(Some("x = ____;"), "1"), "x = 1;");
+    }
+}

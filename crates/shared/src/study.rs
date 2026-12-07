@@ -1,0 +1,201 @@
+//! The study protocol's pieces (M3 Task 10, ADR 030): what a player picks
+//! as an answer, the views of a trap, an incident and a question as they
+//! reach the client, and why the server refuses a study message.
+//!
+//! The server is the judge. These views carry what the player must see to
+//! answer, one item at a time, and nothing more: no type here has a field
+//! for a right option, a bug line or a filled-in code line before the
+//! player answered (ADR 004). The results of an answer
+//! (`ServerMsg::SlotResult`, `ServerMsg::QuestionResult`) are the only
+//! place an explanation or a filled line appears, and only after a right
+//! answer for the key itself.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+/// What the player picked: a line of code (a trap or a `bug` question,
+/// from 1) or an option (an incident, a `choice` or a `complete`
+/// question, from 0, as shown on screen).
+// Book ch. 6 (enums): an answer is exactly one of these two, and the
+// server's `match` on it must handle both. serde writes it as
+// `{"line": 4}` or `{"option": 1}`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Pick {
+    Line(u16),
+    Option(u8),
+}
+
+/// What a trap or a `bug` question asks for besides a plain bug: a bad
+/// practice or a security flaw (the Atlas `natureza`). `None` where it is
+/// used means a plain bug.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Nature {
+    Practice,
+    Security,
+}
+
+/// A trap or an incident, as `ServerMsg::SlotOpened` shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum SlotView {
+    /// "Find the line": the code, its language and what kind of line to
+    /// find. The line itself is not here.
+    Trap {
+        code: String,
+        lang: String,
+        nature: Option<Nature>,
+    },
+    /// A log with notes by line, then a choice question about it, with
+    /// its options in the content's order. The right one is not here.
+    Incident {
+        log: String,
+        notes: BTreeMap<u16, String>,
+        q: String,
+        options: Vec<String>,
+    },
+}
+
+/// A chapter question, as `ServerMsg::QuestionAsked` shows it. The
+/// options are in the order of this asking, shuffled by the server.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum QuestionView {
+    /// Pick the right option.
+    Choice {
+        q: Option<String>,
+        options: Vec<String>,
+    },
+    /// Click the line with the bug (or the bad practice, or the flaw).
+    Bug {
+        q: Option<String>,
+        code: String,
+        lang: Option<String>,
+        nature: Option<Nature>,
+    },
+    /// Pick the option that fills the blank (`____`) in the code.
+    Complete {
+        q: Option<String>,
+        code: String,
+        lang: Option<String>,
+        options: Vec<String>,
+    },
+}
+
+/// Why a study message was refused. Nothing changed on the server.
+// Book ch. 6 (enums with match): the server picks exactly one reason, and
+// the client's `match` must say something for each of them. serde writes
+// each as a string, `"out_of_order"`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StudyRefusal {
+    /// The master's island is not open for this player, or the master or
+    /// the chapter is not in the content.
+    Locked,
+    /// Not yet: an earlier chapter is not done, the current question is
+    /// not answered right yet (or there is no next one), or something of
+    /// the chapter is still unanswered when finishing.
+    OutOfOrder,
+    /// Guests play only the first island of each track.
+    SignInToPlay,
+    /// The content was imported without the quiz: lessons can be read,
+    /// but nothing can be judged.
+    AssessmentUnavailable,
+    /// An answer to a slot or a question that is not open or asked now,
+    /// or that was already answered right.
+    NotAsked,
+    /// A study message other than `StartChapter` with no chapter going on.
+    NoSession,
+    /// Over the study rate limit; the message was dropped.
+    SlowDown,
+}
+
+impl StudyRefusal {
+    /// Every reason, so the logs can count each one.
+    pub const ALL: [StudyRefusal; 7] = [
+        StudyRefusal::Locked,
+        StudyRefusal::OutOfOrder,
+        StudyRefusal::SignInToPlay,
+        StudyRefusal::AssessmentUnavailable,
+        StudyRefusal::NotAsked,
+        StudyRefusal::NoSession,
+        StudyRefusal::SlowDown,
+    ];
+
+    /// The reason as written on the wire, for the logs.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            StudyRefusal::Locked => "locked",
+            StudyRefusal::OutOfOrder => "out_of_order",
+            StudyRefusal::SignInToPlay => "sign_in_to_play",
+            StudyRefusal::AssessmentUnavailable => "assessment_unavailable",
+            StudyRefusal::NotAsked => "not_asked",
+            StudyRefusal::NoSession => "no_session",
+            StudyRefusal::SlowDown => "slow_down",
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pick_wire_format() {
+        assert_eq!(
+            serde_json::to_string(&Pick::Line(4)).unwrap(),
+            r#"{"line":4}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&Pick::Option(1)).unwrap(),
+            r#"{"option":1}"#
+        );
+        assert_eq!(
+            serde_json::from_str::<Pick>(r#"{"option":2}"#).unwrap(),
+            Pick::Option(2)
+        );
+        // An option index must fit in a `u8`.
+        assert!(serde_json::from_str::<Pick>(r#"{"option":300}"#).is_err());
+    }
+
+    #[test]
+    fn refusal_names_match_the_wire() {
+        for reason in StudyRefusal::ALL {
+            let wire = serde_json::to_string(&reason).unwrap();
+            assert_eq!(wire, format!("\"{}\"", reason.as_str()));
+        }
+    }
+
+    #[test]
+    fn views_wire_format() {
+        let trap = SlotView::Trap {
+            code: "x".to_string(),
+            lang: "java".to_string(),
+            nature: Some(Nature::Practice),
+        };
+        assert_eq!(
+            serde_json::to_string(&trap).unwrap(),
+            r#"{"kind":"trap","code":"x","lang":"java","nature":"practice"}"#
+        );
+        let incident = SlotView::Incident {
+            log: "l".to_string(),
+            notes: [(2, "n".to_string())].into(),
+            q: "q".to_string(),
+            options: vec!["a".to_string()],
+        };
+        assert_eq!(
+            serde_json::to_string(&incident).unwrap(),
+            r#"{"kind":"incident","log":"l","notes":{"2":"n"},"q":"q","options":["a"]}"#
+        );
+        let choice = QuestionView::Choice {
+            q: Some("q".to_string()),
+            options: vec!["a".to_string(), "b".to_string()],
+        };
+        assert_eq!(
+            serde_json::to_string(&choice).unwrap(),
+            r#"{"kind":"choice","q":"q","options":["a","b"]}"#
+        );
+    }
+}
