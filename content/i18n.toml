@@ -1,5 +1,5 @@
 # Islands whose English must be complete. The check reports every missing
 # EN file everywhere, but fails only for the islands listed here (ADR 017).
 # C0 is closed: EN is complete for every island of the core and Java tracks
-# (13 islands, 128 masters). A new island is added here when it gets English.
-islands = ["core/ai", "core/algorithms", "core/architecture", "core/career", "core/data", "core/delivery", "core/fintech", "core/http-security", "core/networking", "core/scale-observability", "core/system-design", "java/jvm", "java/spring"]
+# (13 islands, 128 masters). The 8 Rust islands are listed from C1 on, empty until their masters land. A new island is added here when it gets English.
+islands = ["core/ai", "core/algorithms", "core/architecture", "core/career", "core/data", "core/delivery", "core/fintech", "core/http-security", "core/networking", "core/scale-observability", "core/system-design", "java/jvm", "java/spring", "rust/fundamentals", "rust/ownership", "rust/traits-collections", "rust/errors", "rust/concurrency", "rust/backend", "rust/tooling", "rust/performance"]

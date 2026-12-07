@@ -1,0 +1,2 @@
+name = "Runtime & Performance"
+intro = "Measure before optimizing: allocation, copies, hot loops and profiling."

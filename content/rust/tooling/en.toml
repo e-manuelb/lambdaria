@@ -1,0 +1,2 @@
+name = "Testing & Tooling"
+intro = "Testing, formatting and linting your code with cargo, clippy and the built-in tests."

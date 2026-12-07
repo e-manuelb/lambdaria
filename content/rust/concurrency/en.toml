@@ -1,0 +1,2 @@
+name = "Concurrency & Async"
+intro = "Threads, channels, shared state and async: concurrency without data races."

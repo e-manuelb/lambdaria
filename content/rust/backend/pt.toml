@@ -1,0 +1,2 @@
+name = "Backend: Axum, Tokio e sqlx"
+intro = "Um serviço HTTP de verdade: rotas, handlers, runtime e banco de dados."

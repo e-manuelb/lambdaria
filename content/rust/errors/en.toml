@@ -1,0 +1,2 @@
+name = "Errors"
+intro = "Result, Option and the ? operator: handling failure as a value, without panics."

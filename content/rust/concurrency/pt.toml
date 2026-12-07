@@ -1,0 +1,2 @@
+name = "Concorrência e Async"
+intro = "Threads, canais, estado compartilhado e async: concorrência sem corrida de dados."
