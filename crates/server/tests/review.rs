@@ -130,6 +130,34 @@ async fn play_review(rec: &mut Recorder, wrong: usize) -> (ServerMsg, ServerMsg)
     (done, progress)
 }
 
+/// Answers the review that just started right, all but its last
+/// question, and returns the right answer to that last one, not sent yet.
+async fn all_but_last_answer(rec: &mut Recorder) -> ClientMsg {
+    for _ in 0..2 {
+        let asked = rec.ask(ClientMsg::NextQuestion).await;
+        let (question, pick) = pick_for(&asked, true);
+        let result = rec.ask(ClientMsg::AnswerQuestion { question, pick }).await;
+        assert!(
+            matches!(result, ServerMsg::QuestionResult { right: true, .. }),
+            "{result:?}"
+        );
+    }
+    let asked = rec.ask(ClientMsg::NextQuestion).await;
+    let (question, pick) = pick_for(&asked, true);
+    ClientMsg::AnswerQuestion { question, pick }
+}
+
+/// Renames the `reviews` table away (`gone = true`) or back, so the
+/// server's reads and writes of it fail with a database error meanwhile.
+async fn break_reviews(pool: &PgPool, gone: bool) {
+    let sql = if gone {
+        "ALTER TABLE reviews RENAME TO reviews_gone"
+    } else {
+        "ALTER TABLE reviews_gone RENAME TO reviews"
+    };
+    sqlx::query(sql).execute(pool).await.unwrap();
+}
+
 fn reviews_due(msg: &ServerMsg) -> Vec<String> {
     match msg {
         ServerMsg::Progress { progress } => progress
@@ -236,6 +264,147 @@ async fn review_only_when_due(pool: PgPool) {
     assert_eq!(
         rec.ask(ClientMsg::FinishChapter).await,
         refused(StudyRefusal::NoSession)
+    );
+}
+
+/// Two tabs of one account finish the same review one after the other:
+/// the first counts and gets `ReviewDone`; the second is told the review
+/// is no longer due, instead of hearing nothing (board row 376).
+#[sqlx::test]
+async fn losing_tab_is_refused_in_sequence(pool: PgPool) {
+    let (ana, cookie) = account(&pool, "Ana", Lang::En, 0).await;
+    let catalog = catalog(&pool, true).await;
+    let (settings, clock) = at_start();
+    let addr = spawn_study_server(settings, Some(pool.clone()), Some(catalog)).await;
+    let (mut first, ..) = studier(addr, Some(&cookie)).await;
+    let (mut second, ..) = studier(addr, Some(&cookie)).await;
+    finish_rtt(&mut first).await;
+    clock.advance(3 * DAY);
+
+    // Both tabs start the review while it is due.
+    for tab in [&mut first, &mut second] {
+        assert!(matches!(
+            tab.ask(start_review("round-trip-time")).await,
+            ServerMsg::ReviewStarted { .. }
+        ));
+    }
+    let (done, _) = play_review(&mut first, 0).await;
+    assert!(
+        matches!(done, ServerMsg::ReviewDone { passed: true, .. }),
+        "{done:?}"
+    );
+    let last = all_but_last_answer(&mut second).await;
+    let result = second.ask(last).await;
+    assert!(
+        matches!(result, ServerMsg::QuestionResult { right: true, .. }),
+        "{result:?}"
+    );
+    assert_eq!(second.next().await, refused(StudyRefusal::OutOfOrder));
+    // Counted once: the 7-day step from the first tab's finish.
+    assert_eq!(
+        stored(&pool, ana, "round-trip-time").await,
+        Some((1, (START + 10 * DAY) as i64, false))
+    );
+}
+
+/// The same race with both last answers sent at once: whichever save
+/// lands first wins, and each tab gets exactly one of `ReviewDone` or the
+/// refusal.
+#[sqlx::test]
+async fn losing_tab_is_refused_concurrently(pool: PgPool) {
+    let (ana, cookie) = account(&pool, "Ana", Lang::En, 0).await;
+    let catalog = catalog(&pool, true).await;
+    let (settings, clock) = at_start();
+    let addr = spawn_study_server(settings, Some(pool.clone()), Some(catalog)).await;
+    let (mut first, ..) = studier(addr, Some(&cookie)).await;
+    let (mut second, ..) = studier(addr, Some(&cookie)).await;
+    finish_rtt(&mut first).await;
+    clock.advance(3 * DAY);
+
+    let mut lasts = Vec::new();
+    for tab in [&mut first, &mut second] {
+        tab.ask(start_review("round-trip-time")).await;
+        lasts.push(all_but_last_answer(tab).await);
+    }
+    // Book ch. 11 (integration tests): the test drives the real server
+    // over two sockets, as two browser tabs would.
+    // Both frames leave before either answer is read, so the two
+    // connections save at the same time.
+    let mut lasts = lasts.into_iter();
+    first.send(lasts.next().unwrap()).await;
+    second.send(lasts.next().unwrap()).await;
+
+    // After its `QuestionResult`, each tab's next frame is the outcome.
+    let mut outcomes = Vec::new();
+    for tab in [&mut first, &mut second] {
+        let result = tab.next().await;
+        assert!(
+            matches!(result, ServerMsg::QuestionResult { right: true, .. }),
+            "{result:?}"
+        );
+        outcomes.push(tab.next().await);
+    }
+    let done = outcomes
+        .iter()
+        .filter(|msg| matches!(msg, ServerMsg::ReviewDone { passed: true, .. }))
+        .count();
+    let losing = outcomes
+        .iter()
+        .filter(|msg| **msg == refused(StudyRefusal::OutOfOrder))
+        .count();
+    assert_eq!((done, losing), (1, 1), "{outcomes:?}");
+    assert_eq!(
+        stored(&pool, ana, "round-trip-time").await,
+        Some((1, (START + 10 * DAY) as i64, false))
+    );
+}
+
+/// A database error while reading or saving a review is a server error,
+/// not "not due yet" or silence (board row 377); the review stays due,
+/// so the player can try again once the database is back.
+#[sqlx::test]
+async fn database_error_is_a_server_error(pool: PgPool) {
+    let (ana, cookie) = account(&pool, "Ana", Lang::En, 0).await;
+    let catalog = catalog(&pool, true).await;
+    let (settings, clock) = at_start();
+    let addr = spawn_study_server(settings, Some(pool.clone()), Some(catalog)).await;
+    let (mut rec, ..) = studier(addr, Some(&cookie)).await;
+    finish_rtt(&mut rec).await;
+    clock.advance(3 * DAY);
+
+    // Reading the due review fails.
+    break_reviews(&pool, true).await;
+    assert_eq!(
+        rec.ask(start_review("round-trip-time")).await,
+        refused(StudyRefusal::ServerError)
+    );
+    break_reviews(&pool, false).await;
+
+    // Saving the finished review fails.
+    assert!(matches!(
+        rec.ask(start_review("round-trip-time")).await,
+        ServerMsg::ReviewStarted { .. }
+    ));
+    let last = all_but_last_answer(&mut rec).await;
+    break_reviews(&pool, true).await;
+    let result = rec.ask(last).await;
+    assert!(
+        matches!(result, ServerMsg::QuestionResult { right: true, .. }),
+        "{result:?}"
+    );
+    assert_eq!(rec.next().await, refused(StudyRefusal::ServerError));
+    break_reviews(&pool, false).await;
+
+    // Nothing was recorded: still on the first step, still due.
+    assert_eq!(
+        stored(&pool, ana, "round-trip-time").await,
+        Some((0, (START + 3 * DAY) as i64, false))
+    );
+    rec.ask(start_review("round-trip-time")).await;
+    let (done, _) = play_review(&mut rec, 0).await;
+    assert!(
+        matches!(done, ServerMsg::ReviewDone { passed: true, .. }),
+        "{done:?}"
     );
 }
 

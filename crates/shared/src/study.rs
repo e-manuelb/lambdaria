@@ -192,7 +192,8 @@ pub enum StudyRefusal {
     /// Not yet: an earlier chapter is not done, the current question is
     /// not answered right yet (or there is no next one), something of
     /// the chapter is still unanswered when finishing, or the master's
-    /// review is not due.
+    /// review is not due (also when another tab of the same account
+    /// finished that review first: it counted there).
     OutOfOrder,
     /// Guests play only the first island of each track, and have no
     /// spaced reviews.
@@ -208,11 +209,17 @@ pub enum StudyRefusal {
     NoSession,
     /// Over the study rate limit; the message was dropped.
     SlowDown,
+    /// The server could not read or save the study state (a database
+    /// error). Nothing changed, and the player may try again.
+    // Added after the first clients shipped: an older client cannot
+    // decode a frame with it and ignores the frame, as it does for any
+    // unknown message.
+    ServerError,
 }
 
 impl StudyRefusal {
     /// Every reason, so the logs can count each one.
-    pub const ALL: [StudyRefusal; 7] = [
+    pub const ALL: [StudyRefusal; 8] = [
         StudyRefusal::Locked,
         StudyRefusal::OutOfOrder,
         StudyRefusal::SignInToPlay,
@@ -220,6 +227,7 @@ impl StudyRefusal {
         StudyRefusal::NotAsked,
         StudyRefusal::NoSession,
         StudyRefusal::SlowDown,
+        StudyRefusal::ServerError,
     ];
 
     /// The reason as written on the wire, for the logs.
@@ -232,6 +240,7 @@ impl StudyRefusal {
             StudyRefusal::NotAsked => "not_asked",
             StudyRefusal::NoSession => "no_session",
             StudyRefusal::SlowDown => "slow_down",
+            StudyRefusal::ServerError => "server_error",
         }
     }
 }
@@ -265,6 +274,26 @@ mod tests {
             let wire = serde_json::to_string(&reason).unwrap();
             assert_eq!(wire, format!("\"{}\"", reason.as_str()));
         }
+    }
+
+    /// What a client built before a reason existed does with it: the
+    /// whole frame fails to decode (`Malformed`, there is no catch-all
+    /// variant), and the client's `on_text` drops frames it cannot read.
+    /// A new reason is therefore safe to add, but invisible to old tabs.
+    #[test]
+    fn unknown_refusal_is_malformed() {
+        use crate::protocol::{DecodeError, ServerMsg, decode};
+
+        let frame = r#"{"v":2,"msg":{"type":"study_refused","reason":"from_the_future"}}"#;
+        assert_eq!(decode::<ServerMsg>(frame), Err(DecodeError::Malformed));
+        // The same frame with a known reason decodes.
+        let known = frame.replace("from_the_future", "server_error");
+        assert_eq!(
+            decode::<ServerMsg>(&known),
+            Ok(ServerMsg::StudyRefused {
+                reason: StudyRefusal::ServerError
+            })
+        );
     }
 
     /// An incident with notes survives the trip through `ServerMsg`, whose

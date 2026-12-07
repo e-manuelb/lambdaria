@@ -262,6 +262,7 @@ struct StudyCounts {
     not_asked: u64,
     no_session: u64,
     slow_down: u64,
+    server_error: u64,
     /// Receipts signed for a guest.
     receipts_issued: u64,
     reviews_started: u64,
@@ -280,6 +281,7 @@ impl StudyCounts {
             StudyRefusal::NotAsked => &mut self.not_asked,
             StudyRefusal::NoSession => &mut self.no_session,
             StudyRefusal::SlowDown => &mut self.slow_down,
+            StudyRefusal::ServerError => &mut self.server_error,
         };
         *counter += 1;
     }
@@ -295,6 +297,7 @@ impl StudyCounts {
             not_asked,
             no_session,
             slow_down,
+            server_error,
             receipts_issued,
             reviews_started,
             reviews_done,
@@ -305,7 +308,8 @@ impl StudyCounts {
             + assessment_unavailable
             + not_asked
             + no_session
-            + slow_down;
+            + slow_down
+            + server_error;
         if started + done + refused + receipts_issued + reviews_started + reviews_done > 0 {
             tracing::info!(
                 started,
@@ -320,6 +324,7 @@ impl StudyCounts {
                 not_asked,
                 no_session,
                 slow_down,
+                server_error,
                 "study counts"
             );
         }
@@ -1165,9 +1170,11 @@ impl Session {
             Ok(None) => return Err(StudyRefusal::OutOfOrder),
             // Nothing was changed, and the player may try again. The
             // error names the failure only.
+            // Book ch. 9 (recoverable errors): the database error stays in
+            // the log; the client gets its own reason, not "not due".
             Err(error) => {
                 tracing::error!("reading a review failed: {error}");
-                return Err(StudyRefusal::OutOfOrder);
+                return Err(StudyRefusal::ServerError);
             }
         };
         let master_assessment = assessment.masters.iter().find(|m| &m.master == master);
@@ -1185,8 +1192,10 @@ impl Session {
     }
 
     /// Records a review whose last question was answered right, then
-    /// sends `ReviewDone` and the account's new progress. On a database
-    /// error the review stays due and nothing is sent but the log line.
+    /// sends `ReviewDone` and the account's new progress. Otherwise the
+    /// tab is always told why: `OutOfOrder` when another tab finished the
+    /// review first, `ServerError` on a database error (the review stays
+    /// due, and the error is logged).
     async fn finish_review(&mut self, reviewed: study::Reviewed) -> Next {
         self.study.current = None;
         // A review only starts for an account.
@@ -1208,14 +1217,16 @@ impl Session {
             settings.review_day,
         )
         .await;
+        // Book ch. 6 (match): every outcome of the save answers the tab,
+        // so the player never waits on a frame that will not come.
         match saved {
             Ok(true) => {}
-            // Another tab finished this review first: it counted, this
-            // one changes nothing.
-            Ok(false) => return Next::Continue,
+            // Another tab finished this review first: it counted there,
+            // and this one changes nothing. The review is no longer due.
+            Ok(false) => return self.refuse_study(StudyRefusal::OutOfOrder).await,
             Err(error) => {
                 tracing::error!("saving a review failed: {error}");
-                return Next::Continue;
+                return self.refuse_study(StudyRefusal::ServerError).await;
             }
         }
         self.study.counts.reviews_done += 1;
