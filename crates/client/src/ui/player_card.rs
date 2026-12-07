@@ -100,11 +100,12 @@ pub fn card_model(guest: bool, standing: Standing) -> CardModel {
 const PORTRAIT_W: u32 = 48;
 const PORTRAIT_H: u32 = 72;
 
-/// Draws a character's portrait into a canvas: the scene does it, since
-/// it holds the character pictures (`Scene::draw_portrait`).
+/// Draws a character's portrait into a canvas of a size in CSS pixels, at
+/// a whole-number zoom: the scene does it, since it holds the character
+/// pictures (`Scene::draw_portrait`).
 // Book ch. 15 (`Rc`): the card keeps the drawing closure while it is
 // open; `Rc<dyn Fn>` shares one closure without copying what it captured.
-pub type DrawPortrait = Rc<dyn Fn(&HtmlCanvasElement, &Look, (u32, u32))>;
+pub type DrawPortrait = Rc<dyn Fn(&HtmlCanvasElement, &Look, (u32, u32), u32)>;
 
 /// The outline icons of the actions (24 × 24, drawn for Lambdaria in the
 /// reference), as SVG paths.
@@ -233,7 +234,7 @@ pub fn PlayerCard(
     let look = picked.look;
     Effect::new(move |_| {
         if let Some(canvas) = canvas.get() {
-            portrait(&canvas, &look, (PORTRAIT_W, PORTRAIT_H));
+            portrait(&canvas, &look, (PORTRAIT_W, PORTRAIT_H), 1);
         }
     });
     let name = picked.name;

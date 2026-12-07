@@ -4,6 +4,7 @@
 mod api;
 mod app;
 mod chat_log;
+mod content;
 // Screenshot and review views, only in debug builds (`trunk serve`).
 #[cfg(debug_assertions)]
 mod debug;
@@ -15,6 +16,7 @@ mod net;
 mod render;
 mod safety;
 mod scene;
+mod study;
 mod typing;
 mod ui;
 mod world;

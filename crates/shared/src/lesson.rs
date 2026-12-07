@@ -54,6 +54,11 @@ pub struct MasterOutline {
     pub id: MasterId,
     pub title: String,
     pub npc: String,
+    /// The master NPC's look, for the catalog's portrait (M3 Task 15).
+    /// `default`: an outline imported before this field existed reads as
+    /// `None`, and the catalog draws a plain figure.
+    #[serde(default)]
+    pub npc_look: Option<NpcLookView>,
     /// The chapters that count for finishing the master (not the extra one).
     pub required_chapters: u8,
     pub has_extra: bool,

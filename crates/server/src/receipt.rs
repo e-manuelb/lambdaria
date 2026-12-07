@@ -513,6 +513,7 @@ mod tests {
             id: m(id),
             title: id.to_string(),
             npc: "Ada".to_string(),
+            npc_look: None,
             required_chapters: required,
             has_extra: true,
             techniques: vec![TechniqueId::new(format!("{id}-t")).unwrap()],

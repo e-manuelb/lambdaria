@@ -76,9 +76,10 @@ impl Session {
 
     /// The room messages (`Welcome`, `Joined`, `Left`, `Walk`, `Corrected`,
     /// the seats and gestures `Sat`, `Stood` and `Gesture`, and the chat's
-    /// `Said`, `ChatAccess`, `ChatRefused`, `Hidden` and `Typing`, and a
-    /// report's `Reported`) received since the last call, oldest first, for
-    /// the world, the chat panel and the report dialog.
+    /// `Said`, `ChatAccess`, `ChatRefused`, `Hidden` and `Typing`, a
+    /// report's `Reported`, and the lessons' `Progress` and `ChapterDone`)
+    /// received since the last call, oldest first, for the world, the chat
+    /// panel, the report dialog and the lesson catalog.
     pub fn take_room_msgs(&mut self) -> Vec<ServerMsg> {
         // `mem::take` moves the list out and leaves an empty one behind.
         std::mem::take(&mut self.room)
@@ -127,7 +128,9 @@ impl Session {
                 | ServerMsg::ChatRefused { .. }
                 | ServerMsg::Hidden { .. }
                 | ServerMsg::Typing { .. }
-                | ServerMsg::Reported),
+                | ServerMsg::Reported
+                | ServerMsg::Progress { .. }
+                | ServerMsg::ChapterDone { .. }),
             ) => {
                 self.room.push(msg);
                 Action::None
@@ -564,6 +567,17 @@ mod tests {
             ServerMsg::Typing { player: id },
             // The answer to a report (M2 Task 17).
             ServerMsg::Reported,
+            // The lessons' progress and a chapter done (M3 Task 15).
+            ServerMsg::Progress {
+                progress: Default::default(),
+            },
+            ServerMsg::ChapterDone {
+                master: lambdaria_shared::protocol::MasterId::new("rtt").unwrap(),
+                chapter: 1,
+                master_done: false,
+                techniques: Vec::new(),
+                receipt: None,
+            },
         ];
         for msg in &msgs {
             assert_eq!(session.on_text(&encode(msg)), Action::None);

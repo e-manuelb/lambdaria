@@ -1,0 +1,18 @@
+# Cargo settings for this workspace (read by `cargo` and by Trunk, which
+# runs `cargo build` for the browser client).
+
+# Only builds for the browser (`--target wasm32-unknown-unknown`: Trunk and
+# the wasm32 clippy) get these flags; the server and the host tests do not.
+[target.wasm32-unknown-unknown]
+# `erase_components` is a switch Leptos reads (`--cfg` sets it, like a
+# feature for the compiler). Book ch. 10 (generics): every `view!` has its
+# own concrete type, and generic code is compiled once per type it is used
+# with (monomorphization), so each new screen brought its own copy of
+# Leptos's build, update and mount code. With the switch, components and
+# reactive closures are handed to Leptos as type-erased values instead.
+# Book ch. 18 (trait objects): `AnyView` and `dyn FnMut` share one copy of
+# that code and pick the right function at run time. The cost is one small
+# allocation per component and closure and an indirect call when they
+# render; the per-frame canvas drawing is plain Rust and is not touched.
+# M3 Task 15: about 56 KB less .wasm after gzip -9.
+rustflags = ["--cfg", "erase_components"]

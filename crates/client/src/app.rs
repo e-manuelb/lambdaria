@@ -13,26 +13,34 @@ use std::rc::Rc;
 use leptos::html::Canvas;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
-use wasm_bindgen::JsValue;
+use wasm_bindgen::{JsCast, JsValue};
+use web_sys::{HtmlElement, KeyboardEvent};
 
+use lambdaria_shared::content::{MasterId, Track as ContentTrack};
+use lambdaria_shared::lesson::{LessonView, MasterOutline, Outline};
 use lambdaria_shared::protocol::{ClientMsg, Gesture, RoomKind, ServerMsg};
 
 use crate::api::{self, Me, MeAnswer};
 use crate::chat_log::{ChatLog, Gate, WIDE_PX};
+use crate::content::{self, ContentCache};
 use crate::hud::Hud;
 use crate::i18n::{Lang, lang_from_tag, t, t_with};
+use crate::input::{KeyIntent, is_typing_target, key_intent};
 use crate::net::{self, ConnStatus, Link, SERVER_URL};
 use crate::safety::{REPORT_TIMEOUT_MS, Safety};
 use crate::scene::{self, Scene, SceneHud};
+use crate::study::{Finished, Study};
 use crate::ui::account_menu::{
     Account, AccountButton, AccountMenu, DeleteStep, MenuState, load_rows,
 };
+use crate::ui::catalog::{BOOK_ICON, Catalog, CatalogActions, Drawer, Load, find_master};
 use crate::ui::chat::{ChatPanel, SheetLayout, go_sign_in, page_now_ms, unix_now};
+use crate::ui::dialogue::{Dialogue, DialogueActions};
 use crate::ui::entry::{Entry, Notice, ONE_TIME_PARAMS, leave_query};
 use crate::ui::first_login::FirstLogin;
 use crate::ui::legal::{Doc, LegalPage};
 use crate::ui::message_menu::{MessageMenu, menu_model};
-use crate::ui::player_card::{Action, DrawPortrait, PlayerCard, card_model};
+use crate::ui::player_card::{Action, DrawPortrait, Icon, PlayerCard, card_model};
 use crate::ui::report::{ReportDialog, ReportForm, ReportTarget};
 use crate::ui::toast::{Shown, TOAST_MS, Toast, ToastLine, show};
 use crate::ui::{Pop, Screen, query_param, query_without, screen_for};
@@ -188,6 +196,30 @@ fn Gestures(lang: RwSignal<Lang>, hud: ReadSignal<Hud>, scene: SceneSlot) -> imp
     }
 }
 
+/// The lesson window open over the game (M3 Task 15).
+#[derive(Debug, Clone, PartialEq)]
+enum Lessons {
+    Catalog,
+    /// A master's dialogue, with the chapter the server recorded last for
+    /// that master, if the dialogue has not shown it yet.
+    // Book ch. 15 (`Box`): the master lives on the heap, so the enum stays
+    // small for its usual value, `Catalog`.
+    Dialogue(Box<MasterOutline>, Option<Finished>),
+}
+
+/// Whether `e` is the L key that opens the catalog: not a shortcut, not a
+/// held-down repeat, and not typed into a text field.
+fn is_lessons_key(e: &KeyboardEvent) -> bool {
+    if e.ctrl_key() || e.meta_key() || e.alt_key() || e.repeat() {
+        return false;
+    }
+    let typing = e
+        .target()
+        .and_then(|t| t.dyn_into::<HtmlElement>().ok())
+        .is_some_and(|el| is_typing_target(&el.tag_name(), el.is_content_editable()));
+    key_intent(&e.key(), &e.code(), typing) == KeyIntent::OpenLessons
+}
+
 /// The browser's preferred language, falling back to English.
 fn browser_lang() -> Lang {
     let tag = window().navigator().language().unwrap_or_default();
@@ -278,6 +310,18 @@ pub fn App() -> impl IntoView {
         &window().location().hash().unwrap_or_default(),
     ));
     let opened_here = StoredValue::new(false);
+
+    // The lessons (M3 Task 15): what the server said about the player's
+    // study, the account's track, the catalog or dialogue open, and the
+    // content this visit has fetched. `new_local`: the outline and the
+    // lesson are shared through `Rc`, which stays on the page's thread.
+    let study = RwSignal::new(Study::default());
+    let track = RwSignal::new(None::<ContentTrack>);
+    let lessons = RwSignal::new(None::<Lessons>);
+    let cache: StoredValue<ContentCache, LocalStorage> =
+        StoredValue::new_local(ContentCache::default());
+    let outline = RwSignal::new_local(Load::<Rc<Outline>>::Loading);
+    let lesson = RwSignal::new_local(Load::<Rc<LessonView>>::Loading);
     let notify = move |toasts: Vec<Toast>| {
         // Book ch. 13 (iterators): only the last notice stays on screen.
         if let Some(last) = toasts.into_iter().last() {
@@ -347,6 +391,13 @@ pub fn App() -> impl IntoView {
                 }
             }
             ServerMsg::ChatAccess { access } => gate.update(|g| g.on_access(*access)),
+            // The lessons' progress and a chapter done: the catalog and
+            // the dialogue draw from them (the server is the judge).
+            ServerMsg::Progress { .. } | ServerMsg::ChapterDone { .. } => {
+                study.update(|s| {
+                    s.apply(&msg);
+                });
+            }
             ServerMsg::Reported => {
                 let mut done = None;
                 safety.update(|s| done = s.on_reported());
@@ -584,6 +635,14 @@ pub fn App() -> impl IntoView {
             #[cfg(debug_assertions)]
             if let Some((at, RoomKind::Plaza, you)) = welcome {
                 social_demo(at, you);
+                // `?chapterDone=` and `?masterDone=` (debug.rs): as if the
+                // server had just recorded that chapter.
+                let query = window().location().search().unwrap_or_default();
+                if let Some(done) = crate::debug::chapter_done(&query) {
+                    study.update(|s| {
+                        s.apply(&done);
+                    });
+                }
             }
         });
         link_slot.set_value(Some(link.clone()));
@@ -600,6 +659,9 @@ pub fn App() -> impl IntoView {
             name: me.name.clone().unwrap_or_else(|| me.login.clone()),
             login: me.login.clone(),
         }));
+        // The account's track (an `account::Track`) as a content track, for
+        // the catalog's "Your track" tab.
+        track.set(me.track().and_then(|mine| ContentTrack::from_id(mine.id())));
         play(me.lang().unwrap_or_else(|| lang.get_untracked()));
     };
 
@@ -729,6 +791,104 @@ pub fn App() -> impl IntoView {
     });
     let close_menu = Callback::new(move |()| menu_open.set(false));
     let on_undone = Callback::new(move |done: Toast| show(toast, done));
+
+    // Book ch. 17 (async): the outline is fetched in the background, once
+    // per language and version (`ContentCache`); the catalog shows
+    // "Loading…" until it comes.
+    let load_outline = move || {
+        let in_lang = lang.get_untracked();
+        if let Some(cached) = cache.with_value(|c| c.outline(in_lang)) {
+            outline.set(Load::Ready(cached));
+            return;
+        }
+        outline.set(Load::Loading);
+        spawn_local(async move {
+            let answer = content::fetch_outline(&api::api_base(SERVER_URL), in_lang).await;
+            let mut kept = None;
+            if let Ok(fetched) = answer {
+                cache.update_value(|c| kept = Some(c.put_outline(in_lang, fetched)));
+            }
+            outline.set(kept.map_or(Load::Failed, Load::Ready));
+        });
+    };
+    // A master's lesson, fetched when its dialogue opens (spec 12.4) and
+    // kept for the visit.
+    let load_lesson = move |id: MasterId| {
+        let in_lang = lang.get_untracked();
+        if let Some(cached) = cache.with_value(|c| c.lesson(in_lang, &id)) {
+            lesson.set(Load::Ready(cached));
+            return;
+        }
+        lesson.set(Load::Loading);
+        spawn_local(async move {
+            let answer = content::fetch_lesson(&api::api_base(SERVER_URL), &id, in_lang).await;
+            let loaded = match answer {
+                Ok(fetched) => {
+                    let mut kept = None;
+                    cache.update_value(|c| kept = Some(c.put_lesson(in_lang, fetched)));
+                    kept.map_or(Load::Failed, Load::Ready)
+                }
+                Err(_) => Load::Failed,
+            };
+            // Only if that master's dialogue is still the one open.
+            let still = lessons.with_untracked(
+                |open| matches!(open, Some(Lessons::Dialogue(head, _)) if head.id == id),
+            );
+            if still {
+                lesson.set(loaded);
+            }
+        });
+    };
+    let open_catalog = move || {
+        pop.set(None);
+        menu_open.set(false);
+        lessons.set(Some(Lessons::Catalog));
+        load_outline();
+    };
+    // The scene draws the masters' portraits: it holds the characters.
+    let draw_portrait: DrawPortrait = Rc::new(move |canvas, look, size, zoom| {
+        scene_slot.with_value(|scene| {
+            if let Some(scene) = scene {
+                scene.draw_portrait(canvas, look, size, zoom);
+            }
+        });
+    });
+    let drawer: Drawer = StoredValue::new_local(draw_portrait);
+    let close_lessons = Callback::new(move |()| lessons.set(None));
+    // Book ch. 13 (closures as handlers): each callback is a closure the
+    // catalog or the dialogue calls; it captures only `Copy` handles.
+    let catalog_actions = CatalogActions {
+        open_master: Callback::new(move |id: MasterId| {
+            let head = outline.with_untracked(|o| match o {
+                Load::Ready(o) => find_master(o, &id).cloned(),
+                _ => None,
+            });
+            let Some(head) = head else {
+                return;
+            };
+            let mut finished = None;
+            study.update(|s| finished = s.take_finished(&id));
+            lessons.set(Some(Lessons::Dialogue(Box::new(head), finished)));
+            load_lesson(id);
+        }),
+        // The battle screen comes with M3 Task 19.
+        fight: Callback::new(|_| {}),
+        retry: Callback::new(move |()| load_outline()),
+        sign_in: on_sign_in,
+        close: close_lessons,
+        draw: drawer,
+    };
+    let dialogue_actions = DialogueActions {
+        // The lesson IDE comes with M3 Task 16.
+        open_chapter: Callback::new(|_| {}),
+        retry: Callback::new(move |()| {
+            if let Some(Lessons::Dialogue(head, _)) = lessons.get_untracked() {
+                load_lesson(head.id);
+            }
+        }),
+        close: close_lessons,
+        draw: drawer,
+    };
     // The links change the fragment; the page follows it, and so does the
     // browser's own back button.
     let on_hash = window_event_listener(leptos::ev::hashchange, move |_| {
@@ -755,10 +915,23 @@ pub fn App() -> impl IntoView {
     // dialog and the account menu (or its question).
     let on_esc = window_event_listener(leptos::ev::keydown, move |e| {
         if e.key() != "Escape" {
+            // L opens the catalog while playing with nothing else open.
+            let free = screen.get_untracked() == Screen::Plaza
+                && legal.with_untracked(Option::is_none)
+                && lessons.with_untracked(Option::is_none)
+                && report.with_untracked(Option::is_none)
+                && !menu_open.get_untracked();
+            if free && is_lessons_key(&e) {
+                open_catalog();
+            }
             return;
         }
         if legal.with_untracked(Option::is_some) {
             close_legal();
+            return;
+        }
+        if lessons.with_untracked(Option::is_some) {
+            lessons.set(None);
             return;
         }
         pop.set(None);
@@ -794,10 +967,10 @@ pub fn App() -> impl IntoView {
             Pop::Card(picked) => {
                 let id = picked.id;
                 // The scene draws the portrait: it holds the characters.
-                let portrait: DrawPortrait = Rc::new(move |canvas, look, size| {
+                let portrait: DrawPortrait = Rc::new(move |canvas, look, size, zoom| {
                     scene_slot.with_value(|scene| {
                         if let Some(scene) = scene {
-                            scene.draw_portrait(canvas, look, size);
+                            scene.draw_portrait(canvas, look, size, zoom);
                         }
                     });
                 });
@@ -854,6 +1027,41 @@ pub fn App() -> impl IntoView {
                 <AccountMenu lang=lang account=account state=menu_state wide=is_wide()
                     on_close=close_menu on_leave=on_leave on_toast=on_undone />
             }
+        })
+    };
+    // The Lessons button, right of the account button (a guest has none:
+    // the button takes its place).
+    let lessons_button = move || {
+        (screen.get() == Screen::Plaza).then(|| {
+            view! {
+                <button class="gb lsn" class:solo=move || account.with(Option::is_none)
+                    type="button" aria-haspopup="dialog"
+                    aria-expanded=move || lessons.with(Option::is_some).to_string()
+                    aria-label=move || t(lang.get(), "hud-lessons") aria-keyshortcuts="L"
+                    on:click=move |_| open_catalog()>
+                    <Icon paths=BOOK_ICON />
+                    <span class="lbl">{move || t(lang.get(), "hud-lessons")}</span>
+                    <kbd aria-hidden="true">"L"</kbd>
+                </button>
+            }
+        })
+    };
+    let lessons_view = move || {
+        // Rebuilt only when the catalog or a dialogue opens or closes.
+        let open = lessons.get()?;
+        let guest = account.with_untracked(Option::is_none);
+        let mine = if guest { None } else { track.get_untracked() };
+        Some(match open {
+            Lessons::Catalog => view! {
+                <Catalog lang=lang outline=outline study=study guest=guest mine=mine
+                    actions=catalog_actions />
+            }
+            .into_any(),
+            Lessons::Dialogue(master, finished) => view! {
+                <Dialogue lang=lang master=*master lesson=lesson study=study finished=finished
+                    actions=dialogue_actions />
+            }
+            .into_any(),
         })
     };
     let on_legal_back = Callback::new(move |()| close_legal());
@@ -936,6 +1144,8 @@ pub fn App() -> impl IntoView {
             </div>
             {front}
             {account_view}
+            {lessons_button}
+            {lessons_view}
             {pop_view}
             {report_view}
             {menu_view}

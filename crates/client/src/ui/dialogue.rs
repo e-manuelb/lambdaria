@@ -1,0 +1,557 @@
+//! The master dialogue (M3 Task 15), as the approved reference
+//! `m3-lessons-ide` draws it (`lessons.html?screen=dialogue`): a box at
+//! the bottom on a wide screen, a bottom sheet on a phone, with the
+//! master's portrait, the gold name tag and the master's title.
+//!
+//! Its steps: the `hello` lines on the first visit, then the chapter list
+//! (done, current, locked, and the extra); after a chapter the server
+//! records, "Chapter k of n done, next is …", or the master's `after` line
+//! with the techniques gained once every required chapter is done. "Open
+//! in Atlas" shows only when the lesson has a link. The steps are plain
+//! Rust, tested on the host; which chapters are done comes from the server.
+
+use std::rc::Rc;
+
+use lambdaria_shared::lesson::{ChapterView, LessonView, MasterOutline};
+use lambdaria_shared::progress::ChapterProgress;
+use leptos::prelude::*;
+
+use crate::i18n::{Arg, Lang, t, t_args};
+use crate::study::{Finished, Study};
+use crate::ui::catalog::{CHECK_CIRCLE_ICON, Drawer, LOCK_ICON, Load, Portrait};
+use crate::ui::npc::portrait_look;
+use crate::ui::player_card::{CLOSE_ICON, Icon};
+
+/// An arrow to the right: Next, Continue now.
+const NEXT_ICON: &str = r#"<path d="M5 12h13M13 6.5 18.5 12 13 17.5"/>"#;
+/// A play triangle: the current chapter.
+const PLAY_ICON: &str = r#"<path d="M8 5.5v13l10-6.5z"/>"#;
+/// A star: the extra chapter and the techniques.
+const STAR_ICON: &str =
+    r#"<path d="M12 3.8l2.5 5.2 5.7.8-4.1 4 1 5.7-5.1-2.7-5.1 2.7 1-5.7-4.1-4 5.7-.8z"/>"#;
+/// A box with an arrow out: a link that leaves the game.
+const EXTERNAL_ICON: &str =
+    r#"<path d="M13.5 4.5h6v6"/><path d="M19.5 4.5 11 13"/><path d="M17 14v5.5H4.5V7H10"/>"#;
+
+/// Where the dialogue is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    /// The `hello` line at this index.
+    Hello(usize),
+    /// The chapter list.
+    Chapters,
+    /// "Chapter k of n done, next is …", after required chapter `k`.
+    Done(u8),
+    /// The master's `after` line, with the techniques gained.
+    After,
+}
+
+/// The step the dialogue opens on. A chapter the server just recorded
+/// comes first; otherwise a first visit (nothing done yet) starts with the
+/// `hello` lines, and a return goes straight to the chapters.
+pub fn first_step(
+    lesson: &LessonView,
+    chapters: Option<ChapterProgress>,
+    finished: Option<&Finished>,
+) -> Step {
+    if let Some(done) = finished {
+        let extra = lesson
+            .chapters
+            .iter()
+            .any(|c| c.index == done.chapter && c.extra);
+        // Book ch. 6 (match guards): the arms are tried in order, so the
+        // extra chapter is handled before `master_done`, which is also true
+        // after it.
+        return match done {
+            _ if extra => Step::Chapters,
+            Finished {
+                master_done: true, ..
+            } => Step::After,
+            Finished { chapter, .. } => Step::Done(*chapter),
+        };
+    }
+    let first_visit = chapters.is_none_or(|c| c.required_done == 0 && !c.extra_done);
+    if first_visit && !lesson.hello.is_empty() {
+        Step::Hello(0)
+    } else {
+        Step::Chapters
+    }
+}
+
+/// The step after "Next": the next `hello` line, then the chapters.
+pub fn next_step(step: Step, lesson: &LessonView) -> Step {
+    match step {
+        Step::Hello(i) if i + 1 < lesson.hello.len() => Step::Hello(i + 1),
+        Step::Hello(_) => Step::Chapters,
+        other => other,
+    }
+}
+
+/// A required chapter in the list.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChapterState {
+    Done,
+    Current,
+    Locked,
+}
+
+/// The required chapters in order, each with its state when `done` of
+/// them are done (chapters go in order, so a count is enough).
+pub fn chapter_rows(lesson: &LessonView, done: u8) -> Vec<(&ChapterView, ChapterState)> {
+    // Book ch. 13 (iterators): `filter` drops the extra chapter, `zip`
+    // numbers the rest from 0 without counting by hand.
+    lesson
+        .chapters
+        .iter()
+        .filter(|c| !c.extra)
+        .zip(0u8..)
+        .map(|(chapter, i)| {
+            let state = match i.cmp(&done) {
+                std::cmp::Ordering::Less => ChapterState::Done,
+                std::cmp::Ordering::Equal => ChapterState::Current,
+                std::cmp::Ordering::Greater => ChapterState::Locked,
+            };
+            (chapter, state)
+        })
+        .collect()
+}
+
+/// The extra chapter, if the lesson has one, and whether it is open
+/// (every required chapter done) and done.
+pub fn extra_row(
+    lesson: &LessonView,
+    chapters: ChapterProgress,
+) -> Option<(&ChapterView, bool, bool)> {
+    let extra = lesson.chapters.iter().find(|c| c.extra)?;
+    let required = required_count(lesson);
+    Some((
+        extra,
+        chapters.required_done >= required,
+        chapters.extra_done,
+    ))
+}
+
+fn required_count(lesson: &LessonView) -> u8 {
+    let n = lesson.chapters.iter().filter(|c| !c.extra).count();
+    u8::try_from(n).unwrap_or(u8::MAX)
+}
+
+/// The "Open in Atlas" link: only when the lesson has one, and only an
+/// `https` address, so nothing else (a `javascript:` URL) can be clicked.
+pub fn atlas_link(lesson: &LessonView) -> Option<&str> {
+    lesson
+        .atlas_url
+        .as_deref()
+        .filter(|url| url.starts_with("https://"))
+}
+
+/// Everything the dialogue asks of the game around it (`Copy` handles).
+#[derive(Clone, Copy)]
+pub struct DialogueActions {
+    /// Start chapter `index` (the lesson IDE, M3 Task 16).
+    pub open_chapter: Callback<u8>,
+    pub retry: Callback<()>,
+    pub close: Callback<()>,
+    pub draw: Drawer,
+}
+
+/// The dialogue with `master`. The head (portrait, name, title) comes from
+/// the outline, so it shows while the lesson loads.
+// Like the catalog, its texts are written once in the language of the
+// moment it opens (the language does not change while playing).
+#[component]
+pub fn Dialogue(
+    lang: RwSignal<Lang>,
+    master: MasterOutline,
+    lesson: RwSignal<Load<Rc<LessonView>>, LocalStorage>,
+    study: RwSignal<Study>,
+    /// The chapter the server recorded just before the dialogue opened.
+    finished: Option<Finished>,
+    actions: DialogueActions,
+) -> impl IntoView {
+    let l = lang.get_untracked();
+    let step = RwSignal::new(None::<Step>);
+    let id = master.id.clone();
+    let chapters = Memo::new(move |_| study.with(|s| s.chapters_of(&id)));
+    let close = actions.close;
+    let body = move || match lesson.get() {
+        Load::Loading => crate::ui::catalog::load_message(l, false, actions.retry),
+        Load::Failed => crate::ui::catalog::load_message(l, true, actions.retry),
+        Load::Ready(lesson) => {
+            let now = step
+                .get()
+                .unwrap_or_else(|| first_step(&lesson, chapters.get(), finished.as_ref()));
+            step_view(
+                l,
+                &lesson,
+                now,
+                chapters.get().unwrap_or_default(),
+                finished.as_ref(),
+                step,
+                actions,
+            )
+        }
+    };
+    let look = portrait_look(master.npc_look.as_ref());
+    view! {
+        <div class="scrim" on:click=move |_| close.run(())></div>
+        <div class="dlgbox" role="dialog" aria-modal="true" aria-labelledby="dl-n">
+            <div class="pfr">
+                <Portrait look=look zoom=2 draw=actions.draw />
+            </div>
+            <div class="dl-top">
+                <div class="who">
+                    <span class="ntag" id="dl-n">{master.npc.clone()}</span>
+                    <span class="mt">{master.title.clone()}</span>
+                </div>
+                <button class="icon-btn" type="button" aria-label=t(l, "dialog-close")
+                    on:click=move |_| close.run(())>
+                    <Icon paths=CLOSE_ICON />
+                </button>
+            </div>
+            {body}
+        </div>
+    }
+}
+
+/// A button with an optional leading icon and a text: every action of the
+/// dialogue but the chapter rows.
+fn button(
+    class: &'static str,
+    icon: Option<&'static str>,
+    text: String,
+    trailing: bool,
+    run: Callback<()>,
+) -> impl IntoView + use<> {
+    let icon = icon.map(|paths| view! { <Icon paths=paths /> });
+    let (before, after) = if trailing { (None, icon) } else { (icon, None) };
+    view! {
+        <button class=class type="button" on:click=move |_| run.run(())>{before}{text}{after}</button>
+    }
+}
+
+/// One row of the chapter list: the extra chapter has the star and, while
+/// closed, a small line saying what opens it.
+fn chapter_row(
+    class: &'static str,
+    star: bool,
+    title: String,
+    note: Option<String>,
+    state: Option<(&'static str, String)>,
+    open: Option<Callback<()>>,
+) -> impl IntoView + use<> {
+    let icon = state.as_ref().map(|(icon, _)| *icon);
+    let text = state.map(|(_, text)| text);
+    view! {
+        <li>
+            <button type="button" class=class disabled=open.is_none()
+                on:click=move |_| {
+                    if let Some(open) = open {
+                        open.run(());
+                    }
+                }>
+                {star.then(|| view! { <span class="xs"><Icon paths=STAR_ICON /></span> })}
+                <span class="ct">{title}{note.map(|note| view! { <small>{note}</small> })}</span>
+                <span class="st">{icon.map(|paths| view! { <Icon paths=paths /> })}{text}</span>
+            </button>
+        </li>
+    }
+}
+
+/// What the master says at `now`, and the buttons under it.
+fn step_view(
+    l: Lang,
+    lesson: &LessonView,
+    now: Step,
+    chapters: ChapterProgress,
+    finished: Option<&Finished>,
+    step: RwSignal<Option<Step>>,
+    actions: DialogueActions,
+) -> AnyView {
+    let open = actions.open_chapter;
+    // Book ch. 13 (closures): `start` makes a "run chapter `index`"
+    // callback; each button keeps its own copy of the index.
+    let start = move |index: u8| Callback::new(move |()| open.run(index));
+    let later = || {
+        button(
+            "btn ghost",
+            None,
+            t(l, "dialogue-later"),
+            false,
+            actions.close,
+        )
+    };
+    let atlas = atlas_link(lesson).map(|url| {
+        view! {
+            <a class="alink" href=url.to_string() target="_blank" rel="noopener noreferrer">
+                <Icon paths=EXTERNAL_ICON />{t(l, "dialogue-open-atlas")}
+            </a>
+        }
+    });
+    let n = i64::from(required_count(lesson));
+    // Book ch. 6 (match): every step is a line the master says, then its
+    // buttons; only those differ.
+    let (say, actions_view): (String, AnyView) = match now {
+        Step::Hello(i) => {
+            let line = lesson.hello.get(i).cloned().unwrap_or_default();
+            let dots = (0..lesson.hello.len())
+                .map(|k| view! { <i class:on=k <= i></i> })
+                .collect_view();
+            let after = next_step(now, lesson);
+            let next = Callback::new(move |()| step.set(Some(after)));
+            (
+                line,
+                view! {
+                    <div class="dl-row">
+                        <span class="dots" aria-hidden="true">{dots}</span>
+                        {button("btn primary", Some(NEXT_ICON), t(l, "dialogue-next"), true, next)}
+                    </div>
+                }
+                .into_any(),
+            )
+        }
+        Step::Chapters => {
+            let rows = chapter_rows(lesson, chapters.required_done)
+                .into_iter()
+                .map(|(chapter, state)| {
+                    let (class, icon, key) = match state {
+                        ChapterState::Done => ("done", CHECK_CIRCLE_ICON, "chapter-done"),
+                        ChapterState::Current => ("cur", PLAY_ICON, "chapter-current"),
+                        ChapterState::Locked => ("locked", LOCK_ICON, "chapter-locked"),
+                    };
+                    let title = t_args(
+                        l,
+                        "dialogue-chapter-item",
+                        &[
+                            ("n", Arg::Num(i64::from(chapter.index))),
+                            ("title", Arg::Text(&chapter.title)),
+                        ],
+                    );
+                    let open = (state != ChapterState::Locked).then(|| start(chapter.index));
+                    chapter_row(class, false, title, None, Some((icon, t(l, key))), open)
+                })
+                .collect_view();
+            let extra = extra_row(lesson, chapters).map(|(chapter, open_now, done)| {
+                let (class, state) = match (open_now, done) {
+                    (_, true) => ("ex done", Some((CHECK_CIRCLE_ICON, t(l, "chapter-done")))),
+                    (true, false) => ("ex cur", Some((PLAY_ICON, t(l, "chapter-current")))),
+                    (false, false) => ("ex", Some((LOCK_ICON, String::new()))),
+                };
+                let title = t_args(
+                    l,
+                    "dialogue-extra-item",
+                    &[("title", Arg::Text(&chapter.title))],
+                );
+                let note =
+                    (!open_now).then(|| t_args(l, "dialogue-extra-locked", &[("n", Arg::Num(n))]));
+                let open = open_now.then(|| start(chapter.index));
+                chapter_row(class, true, title, note, state, open)
+            });
+            (
+                t_args(l, "dialogue-chapters", &[("count", Arg::Num(n))]),
+                view! {
+                    <ul class="chl">{rows}{extra}</ul>
+                    <div class="dl-foot">{atlas}<span class="bt">{later()}</span></div>
+                }
+                .into_any(),
+            )
+        }
+        Step::Done(k) => {
+            let next = lesson
+                .chapters
+                .iter()
+                .filter(|c| !c.extra)
+                .find(|c| c.index > k);
+            let next_index = next.map_or(0, |c| c.index);
+            let next_title = next.map(|c| c.title.as_str()).unwrap_or_default();
+            let say = t_args(
+                l,
+                "dialogue-chapter-done",
+                &[
+                    ("k", Arg::Num(i64::from(k))),
+                    ("n", Arg::Num(n)),
+                    ("title", Arg::Text(next_title)),
+                ],
+            );
+            let go = start(next_index);
+            (
+                say,
+                view! {
+                    <div class="dl-row">
+                        {later()}
+                        {button("btn primary", Some(NEXT_ICON), t(l, "dialogue-continue"), true, go)}
+                    </div>
+                }
+                .into_any(),
+            )
+        }
+        Step::After => {
+            // The techniques this chapter gave, named in the player's
+            // language by the lesson.
+            let chips: Vec<_> = finished
+                .map(|f| f.techniques.as_slice())
+                .unwrap_or_default()
+                .iter()
+                .filter_map(|id| lesson.techniques.iter().find(|t| &t.id == id))
+                .map(|t| view! { <span class="tech"><Icon paths=STAR_ICON />{t.name.clone()}</span> })
+                .collect();
+            let techs = (!chips.is_empty()).then(|| {
+                view! {
+                    <p class="dl-sub">{t(l, "dialogue-techniques")}</p>
+                    <div class="techs">{chips}</div>
+                }
+            });
+            let extra = extra_row(lesson, chapters)
+                .filter(|(_, _, done)| !done)
+                .map(|(chapter, _, _)| {
+                    let go = start(chapter.index);
+                    button(
+                        "btn primary",
+                        Some(STAR_ICON),
+                        t(l, "dialogue-take-extra"),
+                        false,
+                        go,
+                    )
+                });
+            (
+                lesson.after.clone(),
+                view! {
+                    {techs}
+                    <div class="dl-foot">{atlas}<span class="bt">{later()}{extra}</span></div>
+                }
+                .into_any(),
+            )
+        }
+    };
+    view! {
+        <p class="say" aria-live="polite">{say}</p>
+        <div class="dl-act">{actions_view}</div>
+    }
+    .into_any()
+}
+
+#[cfg(test)]
+mod tests {
+    use lambdaria_shared::content::{MasterId, TechniqueId};
+
+    use super::*;
+
+    fn chapter(index: u8, extra: bool) -> ChapterView {
+        ChapterView {
+            index,
+            title: format!("Chapter {index}"),
+            summary: Vec::new(),
+            extra,
+            files: Vec::new(),
+        }
+    }
+
+    fn lesson() -> LessonView {
+        LessonView {
+            master: MasterId::new("rtt").unwrap(),
+            title: "RTT".to_string(),
+            npc: "Ada".to_string(),
+            npc_look: None,
+            hello: vec!["Hi.".to_string(), "Let's go.".to_string()],
+            after: "Well done.".to_string(),
+            atlas_url: None,
+            techniques: Vec::new(),
+            chapters: vec![
+                chapter(1, false),
+                chapter(2, false),
+                chapter(3, false),
+                chapter(4, true),
+            ],
+        }
+    }
+
+    fn progress(required_done: u8, extra_done: bool) -> Option<ChapterProgress> {
+        Some(ChapterProgress {
+            required_done,
+            extra_done,
+        })
+    }
+
+    fn finished(chapter: u8, master_done: bool) -> Finished {
+        Finished {
+            master: MasterId::new("rtt").unwrap(),
+            chapter,
+            master_done,
+            techniques: vec![TechniqueId::new("measure-rtt").unwrap()],
+        }
+    }
+
+    #[test]
+    fn dialogue_steps_first_visit_and_return() {
+        let lesson = lesson();
+        // First visit: every hello line, then the chapters.
+        let step = first_step(&lesson, None, None);
+        assert_eq!(step, Step::Hello(0));
+        let step = next_step(step, &lesson);
+        assert_eq!(step, Step::Hello(1));
+        assert_eq!(next_step(step, &lesson), Step::Chapters);
+        assert_eq!(
+            first_step(&lesson, progress(0, false), None),
+            Step::Hello(0)
+        );
+
+        // A return goes straight to the chapters: the first is done, the
+        // second is current, the rest locked, and the extra waits.
+        assert_eq!(
+            first_step(&lesson, progress(1, false), None),
+            Step::Chapters
+        );
+        let states: Vec<ChapterState> = chapter_rows(&lesson, 1)
+            .into_iter()
+            .map(|(_, s)| s)
+            .collect();
+        assert_eq!(
+            states,
+            [
+                ChapterState::Done,
+                ChapterState::Current,
+                ChapterState::Locked
+            ]
+        );
+        let chapters = progress(1, false).unwrap();
+        assert_eq!(
+            extra_row(&lesson, chapters).map(|(c, open, done)| (c.index, open, done)),
+            Some((4, false, false))
+        );
+
+        // A chapter the server just recorded: "k of n done", or the after
+        // line once the master is done; the extra goes back to the list.
+        assert_eq!(
+            first_step(&lesson, progress(1, false), Some(&finished(1, false))),
+            Step::Done(1)
+        );
+        assert_eq!(
+            first_step(&lesson, progress(3, false), Some(&finished(3, true))),
+            Step::After
+        );
+        assert_eq!(
+            first_step(&lesson, progress(3, true), Some(&finished(4, true))),
+            Step::Chapters
+        );
+        let chapters = progress(3, false).unwrap();
+        assert_eq!(
+            extra_row(&lesson, chapters).map(|(_, open, _)| open),
+            Some(true)
+        );
+
+        // Without hello lines, a first visit opens on the chapters.
+        let mut quiet = lesson.clone();
+        quiet.hello.clear();
+        assert_eq!(first_step(&quiet, None, None), Step::Chapters);
+    }
+
+    #[test]
+    fn open_in_atlas_only_with_an_https_link() {
+        let mut lesson = lesson();
+        assert_eq!(atlas_link(&lesson), None);
+        lesson.atlas_url = Some("https://atlas.example/porto/rtt".to_string());
+        assert_eq!(atlas_link(&lesson), Some("https://atlas.example/porto/rtt"));
+        lesson.atlas_url = Some("javascript:alert(1)".to_string());
+        assert_eq!(atlas_link(&lesson), None);
+    }
+}

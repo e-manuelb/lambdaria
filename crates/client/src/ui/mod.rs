@@ -11,11 +11,14 @@
 // Book ch. 7 (modules): each `pub mod` loads `ui/<name>.rs`; `pub` lets
 // `app.rs` reach the components inside.
 pub mod account_menu;
+pub mod catalog;
 pub mod chat;
+pub mod dialogue;
 pub mod entry;
 pub mod first_login;
 pub mod legal;
 pub mod message_menu;
+pub mod npc;
 pub mod player_card;
 pub mod report;
 pub mod toast;
@@ -264,6 +267,7 @@ mod tests {
             login: "lia-dev".to_string(),
             name: None,
             lang: None,
+            track: None,
             needs_profile,
         }
     }

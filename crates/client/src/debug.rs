@@ -57,6 +57,14 @@
 //!   signing out is `?left=signed_out` (or `deleted`), as a real sign out
 //!   reloads to. Undo, sign out and delete still call the server.
 //!
+//! - `?chapterDone=<master>:<k>` and `?masterDone=<master>:<k>:<technique>,…`
+//!   (M3 Task 15): after the plaza's `Welcome`, the study state takes a
+//!   `ChapterDone` for chapter `k` of `<master>`, as if the server had just
+//!   recorded it (the lesson IDE that ends a chapter comes with Task 16),
+//!   so that master's dialogue opens on "Chapter k of n done" or, with
+//!   `masterDone`, on the `after` line with those techniques. Nothing is
+//!   sent to the server: the catalog's progress stays the server's.
+//!
 //! Player names are player data, not interface text, so the guests' names
 //! here need no translation keys. The sheet has no captions; the
 //! screenshot notes describe its layout.
@@ -868,4 +876,31 @@ impl Social {
         );
         out
     }
+}
+
+/// The `ChapterDone` that `?chapterDone=` or `?masterDone=` stands for, if
+/// the address has one (see the module notes).
+pub fn chapter_done(query: &str) -> Option<ServerMsg> {
+    use lambdaria_shared::protocol::{MasterId, TechniqueId};
+
+    let (value, master_done) = match crate::ui::query_param(query, "masterDone") {
+        Some(value) => (value, true),
+        None => (crate::ui::query_param(query, "chapterDone")?, false),
+    };
+    let mut parts = value.split(':');
+    let master = MasterId::new(parts.next()?).ok()?;
+    let chapter = parts.next()?.parse().ok()?;
+    let techniques = parts
+        .next()
+        .unwrap_or_default()
+        .split(',')
+        .filter_map(|id| TechniqueId::new(id).ok())
+        .collect();
+    Some(ServerMsg::ChapterDone {
+        master,
+        chapter,
+        master_done,
+        techniques,
+        receipt: None,
+    })
 }

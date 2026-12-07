@@ -208,3 +208,62 @@ month-12 = dezembro
 # The test sign-in of a local debug build (`?dev`); never in a release.
 dev-login-name = Login de teste (só local)
 dev-login = Entrar com login de teste
+
+# The lessons (M3 Task 15, reference m3-lessons-ide): the HUD button, the
+# catalog of tracks, islands, masters and bosses, and the master dialogue.
+# Boss, island, master, NPC and chapter names come from the content.
+hud-lessons = Lições
+catalog-title = Lições
+catalog-tracks = Trilhas
+catalog-your-track = Sua trilha
+catalog-guest-note = Como convidado, você joga a primeira ilha de cada trilha. Seu progresso fica neste navegador e passa para a conta quando você entrar.
+island-number = Ilha { $n }
+island-open = Aberta
+island-locked = Bloqueada
+island-cleared = Concluída
+island-locked-by-boss = Derrote o chefe { $boss } para abrir.
+island-locked-by-bosses = Derrote os { $count } chefes de { $island } para abrir.
+island-guest-sign-in = Entre para jogar esta ilha.
+catalog-masters = Mestres
+catalog-bosses = Chefes
+master-with = com { $npc }
+master-progress = { $done } de { $total } capítulos
+master-done = Concluído
+master-review-due = Revisão pendente
+master-extra-available = Extra disponível
+master-extra-done = Extra feito
+master-extra-locked = Extra no fim
+boss-available = Disponível
+boss-fight = Enfrentar
+boss-beaten = Derrotado
+boss-missing-masters =
+    { $count ->
+        [one] Falta 1 mestre
+       *[other] Faltam { $count } mestres
+    }
+boss-missing-boss = Antes, vença o chefe { $boss }
+dialogue-next = Próximo
+dialogue-chapters =
+    { $count ->
+        [one] Meu curso tem 1 capítulo.
+       *[other] Meu curso tem { $count } capítulos.
+    } Por onde seguimos?
+dialogue-chapter-item = { $n }. { $title }
+dialogue-extra-item = Extra: { $title }
+dialogue-extra-locked = Abre depois do capítulo { $n }
+dialogue-later = Depois
+dialogue-chapter-done = Capítulo { $k } de { $n } concluído, o próximo é { $title }.
+dialogue-continue = Continuar agora
+dialogue-techniques = Novas técnicas na mochila
+dialogue-take-extra = Fazer o extra
+dialogue-open-atlas = Abrir no Atlas
+chapter-done = feito
+chapter-current = atual
+chapter-locked = bloqueado
+# A lesson's code shown in another language than the player's track
+# (spec 7.1): $shown is that language, $track the player's track.
+variant-notice = Mostrado em { $shown }; a versão em { $track } está chegando.
+# While the catalog or a lesson is on its way, and when it did not come.
+lessons-loading = Carregando…
+lessons-error = Não deu para carregar as lições. Tente de novo.
+lessons-retry = Tentar de novo

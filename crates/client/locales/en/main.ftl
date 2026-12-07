@@ -208,3 +208,62 @@ month-12 = December
 # The test sign-in of a local debug build (`?dev`); never in a release.
 dev-login-name = Test login (local only)
 dev-login = Sign in with test login
+
+# The lessons (M3 Task 15, reference m3-lessons-ide): the HUD button, the
+# catalog of tracks, islands, masters and bosses, and the master dialogue.
+# Boss, island, master, NPC and chapter names come from the content.
+hud-lessons = Lessons
+catalog-title = Lessons
+catalog-tracks = Tracks
+catalog-your-track = Your track
+catalog-guest-note = As a guest, you play the first island of each track. Your progress stays in this browser and moves to your account when you sign in.
+island-number = Island { $n }
+island-open = Open
+island-locked = Locked
+island-cleared = Cleared
+island-locked-by-boss = Beat the boss { $boss } to open.
+island-locked-by-bosses = Beat the { $count } bosses of { $island } to open.
+island-guest-sign-in = Sign in to play this island.
+catalog-masters = Masters
+catalog-bosses = Bosses
+master-with = with { $npc }
+master-progress = { $done } of { $total } chapters
+master-done = Done
+master-review-due = Review due
+master-extra-available = Extra available
+master-extra-done = Extra done
+master-extra-locked = Extra at the end
+boss-available = Available
+boss-fight = Fight
+boss-beaten = Beaten
+boss-missing-masters =
+    { $count ->
+        [one] 1 master to go
+       *[other] { $count } masters to go
+    }
+boss-missing-boss = Beat the boss { $boss } first
+dialogue-next = Next
+dialogue-chapters =
+    { $count ->
+        [one] My course has 1 chapter.
+       *[other] My course has { $count } chapters.
+    } Where do we go next?
+dialogue-chapter-item = { $n }. { $title }
+dialogue-extra-item = Extra: { $title }
+dialogue-extra-locked = Opens after chapter { $n }
+dialogue-later = Later
+dialogue-chapter-done = Chapter { $k } of { $n } done, next is { $title }.
+dialogue-continue = Continue now
+dialogue-techniques = New techniques in your backpack
+dialogue-take-extra = Take the extra
+dialogue-open-atlas = Open in Atlas
+chapter-done = done
+chapter-current = current
+chapter-locked = locked
+# A lesson's code shown in another language than the player's track
+# (spec 7.1): $shown is that language, $track the player's track.
+variant-notice = Shown in { $shown }; the { $track } version is coming.
+# While the catalog or a lesson is on its way, and when it did not come.
+lessons-loading = Loading…
+lessons-error = Couldn't load the lessons. Try again.
+lessons-retry = Try again

@@ -542,10 +542,17 @@ impl Scene {
         })
     }
 
-    /// Draws `look` standing, facing the viewer, into `canvas` at 1:1 (one
-    /// character pixel per CSS pixel), its feet near the bottom of a
-    /// `w` × `h` CSS pixel frame: the player card's portrait.
-    pub fn draw_portrait(&self, canvas: &HtmlCanvasElement, look: &Look, (w, h): (u32, u32)) {
+    /// Draws `look` standing, facing the viewer, into `canvas` at `zoom`
+    /// CSS pixels per character pixel (1 for the player card, 2 for a
+    /// master in the dialogue), its feet near the bottom of a `w` × `h`
+    /// CSS pixel frame.
+    pub fn draw_portrait(
+        &self,
+        canvas: &HtmlCanvasElement,
+        look: &Look,
+        (w, h): (u32, u32),
+        zoom: u32,
+    ) {
         let dpr = web_sys::window().map_or(1.0, |w| w.device_pixel_ratio());
         let scale = pick_scale(dpr).unsigned_abs();
         canvas.set_width(w * scale);
@@ -554,14 +561,17 @@ impl Scene {
             return;
         };
         ctx.set_image_smoothing_enabled(false);
-        let s = f64::from(scale);
+        let zoom = zoom.max(1);
+        let s = f64::from(scale * zoom);
         let _ = ctx.set_transform(s, 0.0, 0.0, s, 0.0, 0.0);
         let key = TopKey::new(look, Act::default(), &self.palette.character);
         let mut td = self.topdown.borrow_mut();
         if let Some(sprite) = td.sprites.get(key) {
-            // Centred, with the feet 2 pixels above the frame's bottom.
-            let x = (f64::from(w) - f64::from(top_sprite::SPRITE_W)) / 2.0;
-            let y = f64::from(h) - 2.0 - f64::from(top_sprite::FOOT_ROW);
+            // Centred, with the feet 2 pixels above the frame's bottom, in
+            // character pixels.
+            let (w, h) = (f64::from(w / zoom), f64::from(h / zoom));
+            let x = (w - f64::from(top_sprite::SPRITE_W)) / 2.0;
+            let y = h - 2.0 - f64::from(top_sprite::FOOT_ROW);
             let _ = ctx.draw_image_with_html_canvas_element(sprite, x.round(), y);
         }
     }
@@ -1847,9 +1857,11 @@ fn draw_footprints(ctx: &CanvasRenderingContext2d, map: &Map) {
 /// open. A hidden panel has an empty box and is left out.
 fn hud_panels() -> (Vec<Rect>, bool) {
     // `.acct` is the round account button under the title (M2 Task 18).
-    const PANELS: [&str; 7] = [
+    // `.lsn` is the Lessons button beside it (M3 Task 15).
+    const PANELS: [&str; 8] = [
         "main > header",
         ".acct",
+        ".lsn",
         ".mini",
         ".gest",
         ".chat",
@@ -2006,7 +2018,12 @@ pub fn start(
                     e.prevent_default();
                     s.on_key(dir, down, e.repeat());
                 }
-                KeyIntent::OpenChat | KeyIntent::LeaveField | KeyIntent::Nothing => {}
+                // The chat panel and the lesson catalog (`app.rs`) take
+                // these.
+                KeyIntent::OpenChat
+                | KeyIntent::OpenLessons
+                | KeyIntent::LeaveField
+                | KeyIntent::Nothing => {}
             }
         }
     };
