@@ -10,7 +10,9 @@
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use lambdaria_server::clock::Clock;
+use lambdaria_server::progress::FirstReview;
 use lambdaria_server::{Settings, app_with, progress};
+use lambdaria_shared::progress::ChapterProgress;
 use lambdaria_shared::protocol::{ClientMsg, Lang, Pick, ServerMsg, StudyRefusal};
 use sqlx::PgPool;
 use tower::ServiceExt;
@@ -297,12 +299,31 @@ async fn reviews_due_in_progress_snapshot(pool: PgPool) {
         ..study_settings()
     };
     let day = std::time::Duration::from_secs(60);
-    progress::schedule_first_review(&pool, ana, &m("round-trip-time"), START, day)
-        .await
-        .unwrap();
-    progress::schedule_first_review(&pool, ana, &m("packet-loss"), START + 60, day)
-        .await
-        .unwrap();
+    let done = ChapterProgress {
+        required_done: 1,
+        extra_done: false,
+    };
+    progress::save_chapters(
+        &pool,
+        ana,
+        &m("round-trip-time"),
+        done,
+        Some(FirstReview { now: START, day }),
+    )
+    .await
+    .unwrap();
+    progress::save_chapters(
+        &pool,
+        ana,
+        &m("packet-loss"),
+        done,
+        Some(FirstReview {
+            now: START + 60,
+            day,
+        }),
+    )
+    .await
+    .unwrap();
     let addr = spawn_study_server(settings, Some(pool.clone()), None).await;
 
     let snapshot = move |cookie: String| async move {
@@ -361,12 +382,28 @@ async fn export_includes_reviews(pool: PgPool) {
     let (ana, cookie) = account(&pool, "Ana", Lang::Pt, 0).await;
     let (bia, _) = account(&pool, "Bia", Lang::Pt, 0).await;
     let day = std::time::Duration::from_secs(DAY);
-    progress::schedule_first_review(&pool, ana, &m("round-trip-time"), START, day)
-        .await
-        .unwrap();
-    progress::schedule_first_review(&pool, bia, &m("dns"), START, day)
-        .await
-        .unwrap();
+    let done = ChapterProgress {
+        required_done: 1,
+        extra_done: false,
+    };
+    progress::save_chapters(
+        &pool,
+        ana,
+        &m("round-trip-time"),
+        done,
+        Some(FirstReview { now: START, day }),
+    )
+    .await
+    .unwrap();
+    progress::save_chapters(
+        &pool,
+        bia,
+        &m("dns"),
+        done,
+        Some(FirstReview { now: START, day }),
+    )
+    .await
+    .unwrap();
     let app = app_with(settings(), Some(pool.clone()));
 
     let request = Request::get("/me/export")
@@ -412,4 +449,55 @@ async fn export_includes_reviews(pool: PgPool) {
     };
     assert_eq!(count(ana).await, 0);
     assert_eq!(count(bia).await, 1);
+}
+
+#[sqlx::test]
+async fn finished_master_always_has_a_review_row(pool: PgPool) {
+    let (ana, _) = account(&pool, "Ana", Lang::En, 0).await;
+    let done = ChapterProgress {
+        required_done: 1,
+        extra_done: false,
+    };
+    let first_review = Some(FirstReview {
+        now: START,
+        day: std::time::Duration::from_secs(DAY),
+    });
+    let master_done_at = |pool: PgPool| async move {
+        let row: Option<(Option<String>,)> = sqlx::query_as(
+            "SELECT master_done_at::text FROM progress_chapters
+             WHERE account_id = $1 AND master_id = 'round-trip-time'",
+        )
+        .bind(ana)
+        .fetch_optional(&pool)
+        .await
+        .unwrap();
+        row.and_then(|(at,)| at)
+    };
+
+    // Every new review row now breaks a CHECK (`NOT VALID` skips the rows
+    // already there), so the first-review insert fails.
+    sqlx::query("ALTER TABLE reviews ADD CONSTRAINT no_new_rows CHECK (false) NOT VALID")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let saved =
+        progress::save_chapters(&pool, ana, &m("round-trip-time"), done, first_review).await;
+    assert!(saved.is_err(), "{saved:?}");
+    // The whole write was rolled back: the master is not recorded as done.
+    assert_eq!(master_done_at(pool.clone()).await, None);
+    assert_eq!(stored(&pool, ana, "round-trip-time").await, None);
+
+    // With the table healthy again, finishing writes both rows.
+    sqlx::query("ALTER TABLE reviews DROP CONSTRAINT no_new_rows")
+        .execute(&pool)
+        .await
+        .unwrap();
+    progress::save_chapters(&pool, ana, &m("round-trip-time"), done, first_review)
+        .await
+        .unwrap();
+    assert!(master_done_at(pool.clone()).await.is_some());
+    assert_eq!(
+        stored(&pool, ana, "round-trip-time").await,
+        Some((0, (START + 3 * DAY) as i64, false))
+    );
 }

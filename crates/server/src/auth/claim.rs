@@ -112,20 +112,13 @@ pub(crate) async fn claim(
     let now = state.settings.clock.now_secs();
     for master in receipt::changed_masters(&before, &after) {
         let done = after.chapters[master];
-        let finished = master_done(outline, &after, master);
-        progress::save_chapters(pool, account.id, master, done, finished).await?;
         // A master the guest finished gets its first review, as if it had
         // been finished signed in (ADR 031); one already scheduled stays.
-        if finished {
-            progress::schedule_first_review(
-                pool,
-                account.id,
-                master,
-                now,
-                state.settings.review_day,
-            )
-            .await?;
-        }
+        let first_review = master_done(outline, &after, master).then_some(progress::FirstReview {
+            now,
+            day: state.settings.review_day,
+        });
+        progress::save_chapters(pool, account.id, master, done, first_review).await?;
     }
     for boss in after.bosses.difference(&before.bosses) {
         progress::save_victory(pool, account.id, boss).await?;

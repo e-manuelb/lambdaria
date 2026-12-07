@@ -1275,12 +1275,20 @@ impl Session {
         let mut done = recorded.done;
         match &self.chat.writer {
             Some(writer) => {
+                // Finishing the master schedules its first review in the
+                // same write; a master already reviewed keeps its place on
+                // the ladder.
+                let settings = self.rooms.settings();
+                let first_review = recorded.master_done.then(|| progress::FirstReview {
+                    now: settings.clock.now_secs(),
+                    day: settings.review_day,
+                });
                 let saved = progress::save_chapters(
                     &writer.pool,
                     writer.account,
                     &finished.master,
                     recorded.chapters,
-                    recorded.master_done,
+                    first_review,
                 )
                 .await;
                 if let Err(error) = saved {
@@ -1288,22 +1296,6 @@ impl Session {
                     // again. The error names the failure only.
                     tracing::error!("saving a finished chapter failed: {error}");
                     return Next::Continue;
-                }
-                // Finishing the master schedules its first review; a
-                // master already reviewed keeps its place on the ladder.
-                if recorded.master_done {
-                    let settings = self.rooms.settings();
-                    let scheduled = progress::schedule_first_review(
-                        &writer.pool,
-                        writer.account,
-                        &finished.master,
-                        settings.clock.now_secs(),
-                        settings.review_day,
-                    )
-                    .await;
-                    if let Err(error) = scheduled {
-                        tracing::error!("scheduling a first review failed: {error}");
-                    }
                 }
                 self.reload_progress().await;
             }

@@ -10,12 +10,14 @@
 //! its binary so its captured subscriber sees every log line.
 
 use axum::http::StatusCode;
+use lambdaria_server::clock::Clock;
 use lambdaria_server::progress;
 use lambdaria_server::receipt::{self, MAX_AGE_SECS, ReceiptKey};
 use lambdaria_shared::progress::{ChapterProgress, Progress};
 use lambdaria_shared::protocol::{ClientMsg, Lang, ServerMsg, StudyRefusal};
 use lambdaria_shared::study::{ClaimResult, Receipt, ReceiptKind};
 use sqlx::PgPool;
+use std::time::Duration;
 
 mod support;
 
@@ -24,6 +26,14 @@ use support::study::{
     catalog, claim, guest_receipt, m, refused, spawn_study_server, start, studier, study_router,
     study_settings,
 };
+
+/// The first review of a master finished now, by the system clock.
+fn first_review() -> Option<progress::FirstReview> {
+    Some(progress::FirstReview {
+        now: Clock::System.now_secs(),
+        day: Duration::from_secs(86_400),
+    })
+}
 
 fn chapter(master: &str, chapter: u8, extra: bool) -> ReceiptKind {
     ReceiptKind::Chapter {
@@ -189,7 +199,7 @@ async fn claim_merges_and_is_idempotent(pool: PgPool) {
         required_done: 1,
         extra_done: true,
     };
-    progress::save_chapters(&pool, ana, &m("round-trip-time"), more, true)
+    progress::save_chapters(&pool, ana, &m("round-trip-time"), more, first_review())
         .await
         .unwrap();
     claim(&app, Some(&cookie), Some(CLIENT_ORIGIN), &body).await;

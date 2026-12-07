@@ -13,7 +13,7 @@ use std::time::Duration;
 use lambdaria_shared::content::{BossId, MasterId};
 use lambdaria_shared::progress::{ChapterProgress, Progress, ProgressView};
 use lambdaria_shared::review;
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 
 /// The stored progress of `account`; empty for an account with none.
 ///
@@ -57,20 +57,35 @@ pub async fn load(pool: &PgPool, account: i64) -> Result<Progress, sqlx::Error> 
     })
 }
 
-/// Saves `done` for one master of `account`, and whether the master is now
-/// done (every required chapter, judged by the caller with
-/// `lambdaria_shared::progress::master_done`).
+/// When a master is finished, what its first review needs: the server's
+/// clock `now` (UTC seconds) and the length of a ladder `day`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FirstReview {
+    pub now: u64,
+    pub day: Duration,
+}
+
+/// Saves `done` for one master of `account`. `first_review` is `Some` when
+/// the master is now done (every required chapter, judged by the caller
+/// with `lambdaria_shared::progress::master_done`): the master is recorded
+/// as finished and its first review is scheduled in the same transaction,
+/// so a finished master always has a review, or nothing is saved.
 ///
 /// Only grows: the stored count becomes the larger of the two, and the
 /// times of the extra chapter and of the whole master are set once, the
-/// first time.
+/// first time. A master that already has a review keeps it.
 pub async fn save_chapters(
     pool: &PgPool,
     account: i64,
     master: &MasterId,
     done: ChapterProgress,
-    master_done: bool,
+    first_review: Option<FirstReview>,
 ) -> Result<(), sqlx::Error> {
+    // Book ch. 9 (error handling): each `?` below returns the error early.
+    // `tx` is then dropped without `commit`, and sqlx rolls the whole
+    // transaction back, so the chapter and its review are saved together
+    // or not at all.
+    let mut tx = pool.begin().await?;
     sqlx::query(
         "INSERT INTO progress_chapters
              (account_id, master_id, required_done, extra_done_at, master_done_at)
@@ -87,9 +102,13 @@ pub async fn save_chapters(
     .bind(master.as_str())
     .bind(i16::from(done.required_done))
     .bind(done.extra_done)
-    .bind(master_done)
-    .execute(pool)
+    .bind(first_review.is_some())
+    .execute(&mut *tx)
     .await?;
+    if let Some(first) = first_review {
+        schedule_first_review(&mut tx, account, master, first).await?;
+    }
+    tx.commit().await?;
     Ok(())
 }
 
@@ -145,17 +164,18 @@ pub async fn reviews_due(
 }
 
 /// Schedules the first review of `master` for `account`, [`review::LADDER_DAYS`]`[0]`
-/// days of `day` after `now`. Called when the master is finished; a
-/// master that already has a review keeps it, so finishing a chapter
-/// again (or claiming it) never moves a review.
-pub async fn schedule_first_review(
-    pool: &PgPool,
+/// days of `first.day` after `first.now`. A master that already has a
+/// review keeps it, so finishing a chapter again (or claiming it) never
+/// moves a review.
+async fn schedule_first_review(
+    conn: &mut PgConnection,
     account: i64,
     master: &MasterId,
-    now: u64,
-    day: Duration,
+    first: FirstReview,
 ) -> Result<(), sqlx::Error> {
-    let due = now.saturating_add(u64::from(review::first_due_in_days()) * day.as_secs());
+    let due = first
+        .now
+        .saturating_add(u64::from(review::first_due_in_days()) * first.day.as_secs());
     sqlx::query(
         "INSERT INTO reviews (account_id, master_id, step, due_at)
          VALUES ($1, $2, 0, to_timestamp($3))
@@ -164,7 +184,7 @@ pub async fn schedule_first_review(
     .bind(account)
     .bind(master.as_str())
     .bind(secs(due))
-    .execute(pool)
+    .execute(conn)
     .await?;
     Ok(())
 }
