@@ -1,6 +1,6 @@
 # M3 · Lessons Implementation Plan
 
-> **Status:** Approved provisionally by the Tech Lead on 2026-12-06 (night mode); owner review pending. Task 21 (owner action) is parked until the owner is back; tasks that need the quiz on staging run without it until then.
+> **Status:** Approved by the owner on 2026-12-07, including the Tech Lead's recommendation for each of the 8 "Open questions for the owner" as written. Task 21 done by the owner on 2026-12-07 (read-only deploy key `staging-vm` on lambdaria-quiz).
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. In this project, the Tech Lead bot delegates tasks to the Dev and Designer bots; the QA bot validates function, and the Designer bot reviews every PR that changes anything visible (spec section 15).
 
@@ -84,7 +84,7 @@ These are the rules M3 carries over unless a task says otherwise. Numbers come f
   - 029, content import and the runtime content store (Task 6);
   - 030, the study protocol: server-judged lessons, what is sent when (Task 10);
   - 031, progress, unlocking, spaced review and guest receipts (Task 9; Tasks 11 and 12 add to it);
-  - 032, solo boss battle rules (Task 14).
+  - 033, solo boss battle rules (Task 14).
   
   Tasks 13 and 22 add dated notes to ADRs 025 and 026; Task 9 adds one to ADR 028.
 
@@ -442,7 +442,7 @@ These are the rules M3 carries over unless a task says otherwise. Numbers come f
 
 **Files:**
 - Create `crates/shared/src/battle.rs` (the state machine, pure); create `crates/server/src/boss.rs`; modify `crates/shared/src/study.rs`, `crates/server/src/ws.rs`; tests in `crates/server/tests/boss.rs` and unit tests of `battle.rs`.
-- Create `docs/adr/032-solo-boss-battle.md`; update `docs/adr/README.md`.
+- Create `docs/adr/033-solo-boss-battle.md`; update `docs/adr/README.md`.
 
 **Interfaces:**
 - `battle::Battle::new(attacks: usize, phase2: usize)` with `current() -> Turn { Attack(i) | Phase2(i) }`, `answer(right: bool) -> Outcome`, `coffee() -> Result<u8, CoffeeRefused>`, `state() -> BattleState { hp, coffees, boss_life, total, phase }`, and `Outcome { Hit, Hurt, Won, Lost }`. Constants from the Atlas: `HP = 100`, `COFFEES = 2`, `COFFEE_HEAL = 50`, `WRONG_COST = 25`. It never sees an answer: the server says right or wrong.
@@ -455,7 +455,7 @@ These are the rules M3 carries over unless a task says otherwise. Numbers come f
 - A wrong answer costs 25 health and the item goes to the end of its queue; a right one takes one life. Coffee: two per fight, +50 up to 100, does not use the turn, refused at full health.
 - **Victory** records the boss (accounts: `boss_victories`; guests: a receipt) and may open the next island (Task 9's rule); the `Progress` frame follows.
 - The fight is per connection, like the study session; starting a chapter ends it.
-- **ADR 032:** the numbers, the queue rule, why the machine is in `shared` and blind to answers (M8's group battle reuses it with helps and scaled life), and that `reveal` after a wrong answer is the Atlas behavior.
+- **ADR 033:** the numbers, the queue rule, why the machine is in `shared` and blind to answers (M8's group battle reuses it with helps and scaled life), and that `reveal` after a wrong answer is the Atlas behavior.
 
 - [ ] **Step 1: Failing tests.** Unit: `wrong_costs_25_and_requeues`, `right_takes_one_life`, `phase_two_after_attacks`, `zero_hp_loses`, `no_items_left_wins`, `coffee_heals_50_capped_and_keeps_turn`, `third_coffee_refused`, `coffee_refused_at_full_health`. Integration: `boss_locked_until_masters_done`, `options_include_right_technique_at_most_8`, `right_technique_only_in_result`, `victory_records_and_opens_next_island`, `guest_boss_gives_receipt`, `boss_on_other_island_for_guest_is_refused`.
 - [ ] **Step 2: Implement.**
@@ -687,11 +687,11 @@ Each is the simplest and easiest to undo.
 
 One at a time, each with the Tech Lead's recommendation.
 
-1. **Deploy key for the quiz (Task 21).** It is the one owner step. Recommendation: add the read-only key when Task 8 is on staging. The alternative, a token for `lambdaria-quiz` in the public repository's deploy workflow, would change ADR 015's rule and put a credential to the private repository in public CI.
-2. **What counts as "1 completed lesson"** for the chat wait (spec 9). Recommendation: one completed chapter (about 10 minutes of study). A whole master (4 to 6 chapters) would keep new players out of chat for an hour or more.
-3. **Spaced reviews for guests.** Recommendation: accounts only; guests' progress lives in the browser for 30 days, and reviews are a reason to sign in.
-4. **Quiz-only changes go live with the next public deploy.** A merge in `lambdaria-quiz` alone does not trigger a deploy. Recommendation: accept it for now (public merges happen daily); before launch, M10 can add a trigger, which needs a token in the quiz repository.
-5. **The Atlas's public address** for "Open in Atlas" (spec 6.5). Recommendation: tell the Tech Lead the base URL when you want the link; until then it stays hidden.
-6. **Boss figures in M3.** There are 17 bosses. Recommendation: draw the three bosses guests can reach (the Networking boss and the two JVM bosses, whose ideas spec 11 already names) and use one generic figure, in each island's palette, for the other 14 until their islands are drawn in M4 and C1–C9. The alternative is drawing all 17 now, about a week of Designer and Dev work before the milestone closes.
-7. **Answers learnable through play.** Lessons and bosses show the `why` (and bosses the right answer) after a wrong answer, as the Atlas does, so a determined player can collect answers. Recommendation: keep the Atlas behavior for solo study, and have M6 decide whether the duel bank uses questions not shown in lessons.
-8. **Algorithms always open?** The Atlas kept its Dojo open from the start, beside the first region; Lambdaria merged Dojo into Algorithms, the core's second island, which follows the spec's rule and opens after the Networking boss. Recommendation: keep the spec's rule; revisit if players ask for algorithms early.
+1. **Deploy key for the quiz (Task 21).** It is the one owner step. Recommendation: add the read-only key when Task 8 is on staging. The alternative, a token for `lambdaria-quiz` in the public repository's deploy workflow, would change ADR 015's rule and put a credential to the private repository in public CI. Decided by the owner 2026-12-07: the recommendation.
+2. **What counts as "1 completed lesson"** for the chat wait (spec 9). Recommendation: one completed chapter (about 10 minutes of study). A whole master (4 to 6 chapters) would keep new players out of chat for an hour or more. Decided by the owner 2026-12-07: the recommendation.
+3. **Spaced reviews for guests.** Recommendation: accounts only; guests' progress lives in the browser for 30 days, and reviews are a reason to sign in. Decided by the owner 2026-12-07: the recommendation.
+4. **Quiz-only changes go live with the next public deploy.** A merge in `lambdaria-quiz` alone does not trigger a deploy. Recommendation: accept it for now (public merges happen daily); before launch, M10 can add a trigger, which needs a token in the quiz repository. Decided by the owner 2026-12-07: the recommendation.
+5. **The Atlas's public address** for "Open in Atlas" (spec 6.5). Recommendation: tell the Tech Lead the base URL when you want the link; until then it stays hidden. Decided by the owner 2026-12-07: the recommendation.
+6. **Boss figures in M3.** There are 17 bosses. Recommendation: draw the three bosses guests can reach (the Networking boss and the two JVM bosses, whose ideas spec 11 already names) and use one generic figure, in each island's palette, for the other 14 until their islands are drawn in M4 and C1–C9. The alternative is drawing all 17 now, about a week of Designer and Dev work before the milestone closes. Decided by the owner 2026-12-07: the recommendation.
+7. **Answers learnable through play.** Lessons and bosses show the `why` (and bosses the right answer) after a wrong answer, as the Atlas does, so a determined player can collect answers. Recommendation: keep the Atlas behavior for solo study, and have M6 decide whether the duel bank uses questions not shown in lessons. Decided by the owner 2026-12-07: the recommendation.
+8. **Algorithms always open?** The Atlas kept its Dojo open from the start, beside the first region; Lambdaria merged Dojo into Algorithms, the core's second island, which follows the spec's rule and opens after the Networking boss. Recommendation: keep the spec's rule; revisit if players ask for algorithms early. Decided by the owner 2026-12-07: the recommendation.
