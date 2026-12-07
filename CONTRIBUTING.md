@@ -29,12 +29,13 @@ their lessons. It is **lessons only**: the questions, traps, incidents and
 bosses live in the private `lambdaria-quiz` repository and are not
 available to contributors ([ADR 004](docs/adr/004-assessment-in-private-repo.md)).
 Without them, a master's lesson opens and you can read its files and notes
-and run its examples, but the last step of a chapter shows "Assessment
-unavailable right now": no question is asked and the chapter cannot be
-finished. The server says so: `/health` reports `"content":"lessons-only"`.
+and run its examples, but from the first step that would ask you something
+(a trap or incident file, or `quiz.sh` at the end) the editor shows "Assessment
+unavailable right now" (PT: "Avaliação indisponível no momento."): no
+question is asked and the chapter cannot be finished. The server says so: `/health` reports `"content":"lessons-only"`.
 
 You need the setup above and either Docker or a PostgreSQL of your own.
-Use three terminals, all from the repository root unless said otherwise.
+Use two terminals, all from the repository root unless said otherwise.
 
 1. **Clone and start a database.** The development database is the one
    described under "Database tests" below:
@@ -46,7 +47,9 @@ Use three terminals, all from the repository root unless said otherwise.
    ```
 
    (With your own PostgreSQL, create an empty database and point
-   `DATABASE_URL` at it.)
+   `DATABASE_URL` at it.) If port 5432 is taken, start the container with
+   `LAMBDARIA_DEV_DB_PORT=55432` and use that port in `DATABASE_URL`; see
+   "Database tests" below.
 
 2. **Import the lessons.** `import` runs the migrations, checks `content/`
    with the same checks as `lambdaria-content check`, and writes it into the
@@ -68,21 +71,23 @@ Use three terminals, all from the repository root unless said otherwise.
    cargo run -p lambdaria-server   # listens on 0.0.0.0:8080
    ```
 
-   In another terminal, check that the lessons are loaded:
+   In the second terminal, check that the lessons are loaded:
 
    ```sh
    curl http://127.0.0.1:8080/health   # "content":"lessons-only"
    curl 'http://127.0.0.1:8080/content/outline?lang=en'
    ```
 
-4. **Start the client** (second terminal):
+4. **Start the client** (same second terminal, after the checks):
 
    ```sh
    cd crates/client && trunk serve   # then open http://127.0.0.1:8081
    ```
 
-5. **Open a lesson.** In the browser, tick "I am 16 or older", choose
-   "Play as guest" and press the Lessons button (or `L`). Pick a master,
+5. **Open a lesson.** In the browser, tick **Tenho 16 anos ou mais**
+   (EN: **I am 16 or older**), choose **Jogar como convidado** (EN: **Play as
+   guest**) and press the **Lições** button (EN: **Lessons**) or `L`. The page
+   opens in Portuguese by default. Pick a master,
    talk to them and choose a chapter. Guests can open the first island of
    each track, `core/networking` and `java/jvm`. To reach every island,
    sign in as a fake user with the dev login described below.
