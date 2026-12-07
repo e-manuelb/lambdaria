@@ -30,9 +30,10 @@ bosses live in the private `lambdaria-quiz` repository and are not
 available to contributors ([ADR 004](docs/adr/004-assessment-in-private-repo.md)).
 Without them, a master's lesson opens and you can read its files and notes
 and run its examples, but from the first step that would ask you something
-(a trap or incident file, or `quiz.sh` at the end) the editor shows "Assessment
-unavailable right now" (PT: "Avaliação indisponível no momento."): no
-question is asked and the chapter cannot be finished. The server says so: `/health` reports `"content":"lessons-only"`.
+(a trap or incident file, or `quiz.sh` at the end) the editor shows
+"Avaliação indisponível no momento." (EN: "Assessment unavailable right
+now."): no question is asked and the chapter cannot be finished. The server
+says so: `/health` reports `"content":"lessons-only"`.
 
 You need the setup above and either Docker or a PostgreSQL of your own.
 Use two terminals, all from the repository root unless said otherwise.
