@@ -16,6 +16,7 @@ pub mod chat;
 pub mod dialogue;
 pub mod entry;
 pub mod first_login;
+pub mod ide;
 pub mod legal;
 pub mod message_menu;
 pub mod npc;

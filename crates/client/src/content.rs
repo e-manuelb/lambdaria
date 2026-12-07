@@ -141,11 +141,6 @@ pub struct VariantPick<'a> {
 /// the track's own variant if the file has one; else a variant written for
 /// every track; else the master's own (the first), with the notice. A
 /// guest sees the first variant without a notice.
-// The IDE (M3 Task 16) shows the code; until then only the tests call it.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the lesson IDE (M3 Task 16) shows the variant")
-)]
 pub fn pick_variant(variants: &[CodeVariant], track: Option<Track>) -> Option<VariantPick<'_>> {
     let first = variants.first()?;
     let Some(track) = track else {
