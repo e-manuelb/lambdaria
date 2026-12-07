@@ -1,0 +1,134 @@
+id = "rust-smart-pointers"
+order = 4
+techniques = ["box-the-recursion", "share-with-rc-clone", "short-refcell-borrows", "weak-for-back-links"]
+topic = "types-memory"
+
+[npc_look]
+skin = "#b9784f"
+hair = "#2e2a3a"
+shirt = "#3f8f6b"
+pants = "#34304a"
+hat = "#d9b44a"
+glasses = false
+hair_style = "long"
+bun = true
+dress = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "caixa_corrente.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin caixa_corrente"
+
+[[chapters.files]]
+name = "corrente_infinita.rs"
+role = "example"
+lang = "rust"
+command = "cargo build --bin corrente_infinita"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "rolo_compartilhado.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin rolo_compartilhado"
+
+[[chapters.files]]
+name = "rc_so_leitura.rs"
+role = "example"
+lang = "rust"
+command = "cargo build --bin rc_so_leitura"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "visitas_da_porta.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin visitas_da_porta"
+
+[[chapters.files]]
+name = "emprestimo_duplo.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin emprestimo_duplo"
+
+[[chapters.files]]
+name = "armadilha.rs"
+role = "trap"
+lang = "rust"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente-emprestimo-ocupado.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "elo_de_volta.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin elo_de_volta"
+
+[[chapters.files]]
+name = "ciclo_vazando.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin ciclo_vazando"
+
+[[chapters.files]]
+name = "incidente-ciclo-vazando.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "contador_arc.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin contador_arc"
+
+[[chapters.files]]
+name = "lampada_cell.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin lampada_cell"
