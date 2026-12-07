@@ -216,7 +216,8 @@ the server, like every answer (ADR 004, ADR 030).
   review is refused with `NoSession`.
 - **Only when due.** `StartReview` is accepted only when the master's
   review is due; otherwise `OutOfOrder` ("not yet"), and `Locked` for a
-  master that is not in the content. `ProgressView.reviews_due` lists
+  master that is not in the content. A database error reading or saving
+  the review is `ServerError`, and the review stays due. `ProgressView.reviews_due` lists
   the due masters, flagged ones first, then the longest overdue.
 - **Accounts only** (the plan's open question 3, decided by the owner):
   a guest's `StartReview` is refused with `SignInToPlay`, the reason
@@ -240,7 +241,7 @@ the server, like every answer (ADR 004, ADR 030).
   store. The migration also schedules the first review of every master
   already finished, 3 days after it was finished. A finished review is
   saved only while still due, so two tabs finishing the same review count
-  once. Retaking a chapter of a finished master never moves its review.
+  once: the first gets `ReviewDone`, the other `OutOfOrder`. Retaking a chapter of a finished master never moves its review.
 - **Export and deletion** (ADR 028): `GET /me/export` gains `reviews`;
   deleting the account deletes them through the cascade.
 

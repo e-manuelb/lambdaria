@@ -205,7 +205,7 @@ async fn handle_reveals_no_id(pool: PgPool) {
     let (caio, _) = account(&pool, "Caio", Lang::Pt, 0).await;
     mute(&pool, ana, bia).await;
     block(&pool, ana, caio).await;
-    let app = app_with(settings(), Some(pool.clone()));
+    let app = app_with(settings(), Some(support::server_pool(&pool)));
     let addr = serve(&app).await;
     // Bia online, so a player id exists for her too.
     let b = join(addr, Some(&bia_cookie), Lang::Pt).await;
@@ -234,7 +234,7 @@ async fn handle_reveals_no_id(pool: PgPool) {
 async fn remove_own_mute_updates_open_socket(pool: PgPool) {
     let (_, ana_cookie) = account(&pool, "Ana", Lang::Pt, 0).await;
     let (_, bia_cookie) = account(&pool, "Bia", Lang::Pt, 0).await;
-    let app = app_with(settings(), Some(pool.clone()));
+    let app = app_with(settings(), Some(support::server_pool(&pool)));
     let addr = serve(&app).await;
     let mut a = join(addr, Some(&ana_cookie), Lang::Pt).await;
     let b = join(addr, Some(&bia_cookie), Lang::Pt).await;
@@ -259,7 +259,7 @@ async fn remove_own_block_updates_both_sides(pool: PgPool) {
     // Ana also mutes Bia: removing the block leaves the mute.
     mute(&pool, ana, bia).await;
     block(&pool, ana, bia).await;
-    let app = app_with(settings(), Some(pool.clone()));
+    let app = app_with(settings(), Some(support::server_pool(&pool)));
     let addr = serve(&app).await;
     let mut a = join(addr, Some(&ana_cookie), Lang::Pt).await;
     let mut b = join(addr, Some(&bia_cookie), Lang::Pt).await;

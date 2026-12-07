@@ -65,8 +65,10 @@ again.
   `AssessmentUnavailable`.
 - **Refusals** are exactly `Locked`, `OutOfOrder`, `SignInToPlay`,
   `AssessmentUnavailable`, `NotAsked` (an answer to a slot or question
-  that is not open or asked now, or already answered right), `NoSession`
-  and `SlowDown`. A refusal changes nothing.
+  that is not open or asked now, or already answered right), `NoSession`,
+  `SlowDown` and `ServerError` (a database error; added after the first
+  clients, which cannot decode it and ignore the frame). A refusal
+  changes nothing.
 - **Finishing.** The chapter is recorded through `progress::save_chapters`
   (only grows, ADR 031); when it completes the master's required
   chapters, `ChapterDone` lists the master's techniques (once: a replay

@@ -89,6 +89,12 @@ pub async fn spawn_study_server(
 ) -> SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
+    // Book ch. 13 (closures): an `async move` block takes ownership of
+    // every variable it uses. Build the server's pool here and move only
+    // that one in, so the caller's clone of the test pool is dropped when
+    // this function returns instead of living as long as the server
+    // (board row 379).
+    let pool = pool.as_ref().map(super::server_pool);
     tokio::spawn(async move {
         axum::serve(listener, app_with_content(settings, pool, catalog))
             .await
