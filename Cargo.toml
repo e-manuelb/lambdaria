@@ -29,6 +29,10 @@ serde_json = "1"
 # - `codegen-units = 1`: the crate is compiled as one unit, which builds
 #   slower but lets the optimizer see all of it.
 # - No `panic = "abort"`: the wasm32 target already aborts on a panic.
+# Also measured (M3 Task 15) and left out: `strip = true` (wasm-opt already
+# drops the names), `lto = "fat"` (the same as `true`) and `opt-level = "s"`
+# (about 78 KB more after gzip than "z"). What did shrink the client is
+# Leptos's `erase_components` switch, in `.cargo/config.toml`.
 [profile.wasm-release]
 inherits = "release"
 lto = true
