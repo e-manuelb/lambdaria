@@ -5,6 +5,7 @@
 
 pub mod auth;
 pub mod chat;
+pub mod clock;
 pub mod config;
 pub mod content;
 pub mod db;
@@ -34,6 +35,7 @@ use sqlx::PgPool;
 
 use crate::auth::github::{GitHubProvider, GitHubSettings};
 use crate::auth::oauth_state::PendingLogins;
+use crate::clock::Clock;
 use crate::config::Allowlist;
 use crate::content::ContentState;
 use crate::content::store::Catalog;
@@ -100,6 +102,13 @@ pub struct Settings {
     /// How long chat messages are kept before the hourly purge deletes
     /// them (spec 9: 30 days).
     pub message_retention: Duration,
+    /// The length of one "day" of the spaced-review ladder
+    /// (`LAMBDARIA_REVIEW_DAY_SECS`; 24 h). QA shortens it locally to see
+    /// a master become due in minutes (ADR 031).
+    pub review_day: Duration,
+    /// Where reviews read the time of day: the system clock, or a manual
+    /// one in tests.
+    pub clock: Clock,
 }
 
 impl Default for Settings {
@@ -123,6 +132,8 @@ impl Default for Settings {
             chat_messages: 5,
             chat_window: Duration::from_secs(10),
             message_retention: chat::RETENTION,
+            review_day: config::DEFAULT_REVIEW_DAY,
+            clock: Clock::System,
         }
     }
 }

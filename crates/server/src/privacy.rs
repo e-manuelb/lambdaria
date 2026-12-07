@@ -115,6 +115,8 @@ pub(crate) struct Export {
     /// Its progress in the lessons, one row per master (ADR 031).
     pub progress: Vec<ProgressRow>,
     pub boss_victories: Vec<BossVictoryRow>,
+    /// The spaced review of each finished master (ADR 031).
+    pub reviews: Vec<ReviewRow>,
 }
 
 /// The `accounts` row. The deprecated `github_id` and `github_login`
@@ -217,6 +219,18 @@ pub(crate) struct ProgressRow {
 pub(crate) struct BossVictoryRow {
     boss_id: String,
     first_won_at: String,
+}
+
+/// One master's spaced review: its step on the ladder (0 to 3, for 3, 7,
+/// 30 and 90 days), when it is due, whether a failed review flagged it,
+/// and when the last review was.
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub(crate) struct ReviewRow {
+    master_id: String,
+    step: i16,
+    due_at: String,
+    needs_review: bool,
+    last_at: Option<String>,
 }
 
 /// Runs `sql` with the account id as `$1` and [`TIME_FORMAT`] as `$2`, and
@@ -356,6 +370,16 @@ pub(crate) async fn export(pool: &PgPool, account: i64) -> Result<Option<Export>
             account,
         )
         .await?,
+        reviews: rows(
+            &mut tx,
+            "SELECT master_id, step,
+                    to_char(due_at AT TIME ZONE 'UTC', $2) AS due_at,
+                    needs_review,
+                    to_char(last_at AT TIME ZONE 'UTC', $2) AS last_at
+             FROM reviews WHERE account_id = $1 ORDER BY master_id",
+            account,
+        )
+        .await?,
     };
     tx.commit().await?;
     Ok(Some(export))
@@ -367,7 +391,8 @@ pub(crate) async fn export(pool: &PgPool, account: i64) -> Result<Option<Export>
 /// (ADR 028):
 /// - `ON DELETE CASCADE` removes its identities, sessions, messages, mutes
 ///   and blocks (both directions), the reports it filed with their
-///   context copies, and its progress and boss victories (migration 0011);
+///   context copies, its progress and boss victories (migration 0011) and
+///   its reviews (migration 0013);
 /// - `ON DELETE SET NULL` (migration 0007) keeps the reports *about* it,
 ///   and its lines in other reports' copies, with the link to it nulled,
 ///   until their own 30-day purge.

@@ -190,10 +190,12 @@ pub enum StudyRefusal {
     /// the chapter is not in the content.
     Locked,
     /// Not yet: an earlier chapter is not done, the current question is
-    /// not answered right yet (or there is no next one), or something of
-    /// the chapter is still unanswered when finishing.
+    /// not answered right yet (or there is no next one), something of
+    /// the chapter is still unanswered when finishing, or the master's
+    /// review is not due.
     OutOfOrder,
-    /// Guests play only the first island of each track.
+    /// Guests play only the first island of each track, and have no
+    /// spaced reviews.
     SignInToPlay,
     /// The content was imported without the quiz: lessons can be read,
     /// but nothing can be judged.
@@ -201,7 +203,8 @@ pub enum StudyRefusal {
     /// An answer to a slot or a question that is not open or asked now,
     /// or that was already answered right.
     NotAsked,
-    /// A study message other than `StartChapter` with no chapter going on.
+    /// A study message other than `StartChapter` (or `StartReview`) with
+    /// no chapter going on, or `FinishChapter` during a review.
     NoSession,
     /// Over the study rate limit; the message was dropped.
     SlowDown,

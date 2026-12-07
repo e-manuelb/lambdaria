@@ -168,6 +168,14 @@ async fn claim_merges_and_is_idempotent(pool: PgPool) {
     .await
     .unwrap();
     assert!(master_done, "round-trip-time has one required chapter");
+    // The claimed master gets its first review (ADR 031), once.
+    let reviews_sql = "SELECT count(*) FROM reviews WHERE account_id = $1";
+    let (reviews,): (i64,) = sqlx::query_as(reviews_sql)
+        .bind(ana)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(reviews, 1);
 
     // Claiming again: the same answer, and nothing changes.
     let (status, again) = claim(&app, Some(&cookie), Some(CLIENT_ORIGIN), &body).await;

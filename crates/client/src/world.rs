@@ -851,15 +851,17 @@ impl World {
             // The progress snapshot is the lessons' (M3 Task 15); the
             // network session does not hand it to the world yet.
             ServerMsg::Progress { .. } => {}
-            // The study frames are the IDE's (M3 Task 17); the network
-            // session does not hand them to the world.
+            // The study and review frames are the IDE's (M3 Tasks 17 and
+            // 18); the network session does not hand them to the world.
             ServerMsg::ChapterStarted { .. }
             | ServerMsg::SlotOpened { .. }
             | ServerMsg::SlotResult { .. }
             | ServerMsg::QuestionAsked { .. }
             | ServerMsg::QuestionResult { .. }
             | ServerMsg::ChapterDone { .. }
-            | ServerMsg::StudyRefused { .. } => {}
+            | ServerMsg::StudyRefused { .. }
+            | ServerMsg::ReviewStarted { .. }
+            | ServerMsg::ReviewDone { .. } => {}
             // Seats and gestures (ADR 020). The snapshot already seats
             // players; `Session::on_text` hands these three over once the
             // input for them arrives (M1.5 Task 9).

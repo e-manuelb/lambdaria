@@ -4,8 +4,8 @@
 - **Date:** 2026-12-07
 
 This ADR grows with M3: this first part (Task 9) covers progress and
-unlocking. Guest receipts (Task 11, below) and spaced review (Task 12) add
-their own sections.
+unlocking. Guest receipts (Task 11) and spaced review (Task 12) add their
+own sections, below.
 
 ## Context
 
@@ -59,7 +59,7 @@ client draws.
   `ON DELETE CASCADE` from `accounts` and no foreign key to the content
   store, which keeps only two versions.
 - **The snapshot.** `ServerMsg::Progress { progress: ProgressView }` (the
-  progress plus `reviews_due`, empty until Task 12) goes to a signed-in
+  progress plus `reviews_due`, filled by Task 12, below) goes to a signed-in
   account after each `Welcome`, right after the chat access, and again
   after every change. It is an addition to protocol version 2 (ADR 020's
   rule). A guest gets one only in answer to its receipts (Task 11, below).
@@ -180,10 +180,100 @@ Alternatives that lost:
   migration `0012_server_keys.sql`, tests in `crates/server/tests/receipts.rs`
   and `crates/server/tests/receipt_logs.rs`.
 
+## Spaced review (M3 Task 12, 2026-12-07)
+
+### Context
+
+The spec says masters come back for spaced reviews (6.5). The Atlas has
+a fixed ladder for it, which players already know. Reviews decide
+nothing beyond when a master comes back, but they are still judged by
+the server, like every answer (ADR 004, ADR 030).
+
+### Decision
+
+- **The ladder is the Atlas's.** `shared::review::LADDER_DAYS = [3, 7,
+  30, 90]`. Finishing a master (every required chapter) schedules its
+  first review 3 days later, on step 0. A **passed** review moves one
+  step up and is due after that step's days (7, then 30, then 90; it
+  stays at 90). A **failed** review moves one step down (not below 0),
+  sets "needs review" and is due **one day** later; the next pass clears
+  the flag. `review::after(step, passed) -> (new_step, due_in_days,
+  needs_review)` is the whole rule, pure and unit-tested.
+- **A review** is up to 3 questions drawn from **different required
+  chapters**, as the Atlas draws them: the required chapters in a random
+  order, each with its questions in a random order, then one question
+  from each chapter in turn until there are 3. The extra chapter is never
+  used. A master with fewer questions gets fewer.
+- **Pass or fail.** The questions go through the chapter path:
+  `ClientMsg::StartReview { master }` gets `ServerMsg::ReviewStarted
+  { master, questions }`, then `NextQuestion` / `QuestionAsked` /
+  `AnswerQuestion` / `QuestionResult` exactly as in a chapter (options
+  shuffled on the server, the key never sent, a wrong answer asked again).
+  The review passes only with **zero wrong answers**. After the right
+  answer to the last question the server records it and sends
+  `ServerMsg::ReviewDone { master, passed, next_due_in_days }`, then a
+  new `Progress`. There is no "finish" message: `FinishChapter` during a
+  review is refused with `NoSession`.
+- **Only when due.** `StartReview` is accepted only when the master's
+  review is due; otherwise `OutOfOrder` ("not yet"), and `Locked` for a
+  master that is not in the content. `ProgressView.reviews_due` lists
+  the due masters, flagged ones first, then the longest overdue.
+- **Accounts only** (the plan's open question 3, decided by the owner):
+  a guest's `StartReview` is refused with `SignInToPlay`, the reason
+  guests already get for what needs an account, and a guest's
+  `reviews_due` is always empty. Reviews are a reason to sign in. A
+  master a guest finished and then claimed on login
+  (`POST /me/progress/claim`) gets its first review at the claim.
+- **The server's clock, in UTC.** Due times are computed and compared in
+  UTC seconds since the Unix epoch from the server's clock (never the
+  browser's), and stored as `TIMESTAMPTZ`. The server reads the time
+  through `Settings::clock` (`crates/server/src/clock.rs`): the system
+  clock in production, a manual clock that tests hold still and move by
+  hand. Tokio's paused clock was not enough: it moves neither the system
+  clock nor the database's.
+- **`LAMBDARIA_REVIEW_DAY_SECS`** (default 86 400) sets the length of one
+  ladder "day", so QA can run the ladder in minutes locally. `0` is
+  refused. Staging and production leave it unset.
+- **Storage** (migration 0013): `reviews` (account, master, `step` 0 to
+  3, `due_at`, `needs_review`, `last_at`; primary key account + master),
+  `ON DELETE CASCADE` from `accounts`, no foreign key to the content
+  store. The migration also schedules the first review of every master
+  already finished, 3 days after it was finished. A finished review is
+  saved only while still due, so two tabs finishing the same review count
+  once. Retaking a chapter of a finished master never moves its review.
+- **Export and deletion** (ADR 028): `GET /me/export` gains `reviews`;
+  deleting the account deletes them through the cascade.
+
+Alternatives that lost:
+
+- Reviews for guests, signed like receipts: more to keep in the browser
+  for 30 days, and nothing to gain for a player who can sign in.
+- Calendar days in the player's time zone (the Atlas counts local days):
+  the server would need each player's time zone; fixed 24-hour steps from
+  the server's UTC clock are simpler and the same for everyone.
+- A separate `FinishReview` message: the server already knows when the
+  last question is answered right.
+
+### Consequences
+
+- `reviews_due` is computed when the progress is read (on joining, and
+  after every chapter, review or `StartChapter`): a master that becomes
+  due while the player stays connected shows up at the next of those, or
+  on reconnecting.
+- Code: `crates/shared/src/review.rs`, `crates/shared/src/protocol.rs`
+  (`StartReview`, `ReviewStarted`, `ReviewDone`),
+  `crates/server/src/study.rs` (`start_review`, `Session::reviewed`),
+  `crates/server/src/progress.rs` (`load_view`, `reviews_due`,
+  `schedule_first_review`, `due_step`, `save_review`),
+  `crates/server/src/clock.rs`, `crates/server/src/ws.rs`
+  (`start_review`, `finish_review`), `crates/server/src/auth/claim.rs`,
+  `crates/server/src/privacy.rs`, `crates/server/src/config.rs`,
+  migration `0013_reviews.sql`, tests in `crates/server/tests/review.rs`.
+
 ## Links
 
-- Spec, sections 6.6, 7.2, 8.1 and 9.
-- [M3 plan](../superpowers/plans/m3-lessons.md), Tasks 9 and 11.
+- Spec, sections 6.5, 6.6, 7.2, 8.1 and 9.
+- [M3 plan](../superpowers/plans/m3-lessons.md), Tasks 9, 11 and 12.
 - RFC 2104 (HMAC) and RFC 4231 (HMAC-SHA256 test vectors).
 - ADRs [020](020-interiors-as-rooms.md) (additive protocol changes),
   [028](028-personal-data-export-deletion.md),

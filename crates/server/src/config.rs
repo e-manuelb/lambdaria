@@ -39,7 +39,16 @@ pub struct Config {
     /// `LAMBDARIA_NEW_ACCOUNT_CHAT_WAIT_SECS` (seconds). Unset or empty:
     /// [`DEFAULT_NEW_ACCOUNT_CHAT_WAIT`], 24 h (spec 9).
     pub new_account_chat_wait: Duration,
+    /// The length of one day of the spaced-review ladder, from
+    /// `LAMBDARIA_REVIEW_DAY_SECS` (seconds, at least 1). Unset or empty:
+    /// [`DEFAULT_REVIEW_DAY`], 24 h. Only QA shortens it, to see reviews
+    /// come due in minutes (ADR 031).
+    pub review_day: Duration,
 }
+
+/// One day of the review ladder when `LAMBDARIA_REVIEW_DAY_SECS` is not
+/// set: 24 hours.
+pub const DEFAULT_REVIEW_DAY: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// The new-account chat wait when `LAMBDARIA_NEW_ACCOUNT_CHAT_WAIT_SECS` is
 /// not set: 24 hours (spec 9).
@@ -122,6 +131,7 @@ impl fmt::Debug for Config {
             .field("github_client_id", &self.github_client_id)
             .field("github_client_secret", &github_client_secret)
             .field("new_account_chat_wait", &self.new_account_chat_wait)
+            .field("review_day", &self.review_day)
             .finish()
     }
 }
@@ -143,6 +153,8 @@ pub enum ConfigError {
     /// `LAMBDARIA_NEW_ACCOUNT_CHAT_WAIT_SECS` is not a whole number of
     /// seconds.
     InvalidChatWait { value: String },
+    /// `LAMBDARIA_REVIEW_DAY_SECS` is not a whole number of seconds above 0.
+    InvalidReviewDay { value: String },
 }
 
 // Book ch. 10 (traits): `Display` is the message people read; together with
@@ -167,6 +179,10 @@ impl fmt::Display for ConfigError {
                 f,
                 "LAMBDARIA_NEW_ACCOUNT_CHAT_WAIT_SECS={value:?} is not a whole number of seconds"
             ),
+            ConfigError::InvalidReviewDay { value } => write!(
+                f,
+                "LAMBDARIA_REVIEW_DAY_SECS={value:?} is not a whole number of seconds above 0"
+            ),
         }
     }
 }
@@ -184,6 +200,7 @@ impl Config {
         config.github_client_secret = non_empty(text_var("LAMBDARIA_GITHUB_CLIENT_SECRET")?);
         config.new_account_chat_wait =
             chat_wait_from(&text_var("LAMBDARIA_NEW_ACCOUNT_CHAT_WAIT_SECS")?)?;
+        config.review_day = review_day_from(&text_var("LAMBDARIA_REVIEW_DAY_SECS")?)?;
         Ok(config)
     }
 
@@ -219,6 +236,7 @@ impl Config {
             github_client_id: None,
             github_client_secret: None,
             new_account_chat_wait: DEFAULT_NEW_ACCOUNT_CHAT_WAIT,
+            review_day: DEFAULT_REVIEW_DAY,
         })
     }
 }
@@ -236,6 +254,21 @@ fn chat_wait_from(value: &str) -> Result<Duration, ConfigError> {
         .map_err(|_| ConfigError::InvalidChatWait {
             value: value.to_string(),
         })
+}
+
+/// Reads `LAMBDARIA_REVIEW_DAY_SECS`: empty means the default; `0` is
+/// refused, since a day of no time would make every review due at once.
+fn review_day_from(value: &str) -> Result<Duration, ConfigError> {
+    let value = value.trim();
+    if value.is_empty() {
+        return Ok(DEFAULT_REVIEW_DAY);
+    }
+    match value.parse::<u64>() {
+        Ok(secs) if secs > 0 => Ok(Duration::from_secs(secs)),
+        _ => Err(ConfigError::InvalidReviewDay {
+            value: value.to_string(),
+        }),
+    }
 }
 
 /// `None` for an empty (or blank) value, so an empty variable counts as
@@ -410,6 +443,15 @@ mod tests {
         assert_eq!(chat_wait_from("3600"), Ok(Duration::from_secs(3_600)));
         for bad in ["-1", "1h", "1.5"] {
             assert!(chat_wait_from(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn review_day_defaults_to_a_day_and_reads_seconds() {
+        assert_eq!(review_day_from(""), Ok(Duration::from_secs(86_400)));
+        assert_eq!(review_day_from(" 60 "), Ok(Duration::from_secs(60)));
+        for bad in ["0", "-1", "1d", "0.5"] {
+            assert!(review_day_from(bad).is_err(), "{bad}");
         }
     }
 
