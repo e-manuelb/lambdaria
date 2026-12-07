@@ -34,9 +34,10 @@ pub const BLANK: &str = "____";
 /// Who is studying.
 #[derive(Debug, Clone, Copy)]
 pub enum Player<'a> {
-    /// A guest: no stored progress (receipts come with M3 Task 11), and
-    /// only the first island of each track.
-    Guest,
+    /// A guest, with the progress of this connection (what its valid
+    /// receipts and the chapters finished here say, ADR 031); only the
+    /// first island of each track.
+    Guest(&'a Progress),
     /// A signed-in account, with its progress.
     Account(&'a Progress),
 }
@@ -181,15 +182,12 @@ pub fn start(
     rng: Rng,
 ) -> Result<Session, StudyRefusal> {
     let (island, master) = find_master(outline, &lesson.master).ok_or(StudyRefusal::Locked)?;
-    let empty = Progress::default();
     let progress = match player {
-        Player::Guest => {
+        Player::Guest(progress) => {
             if !progress::guest_may_play(outline, island) {
                 return Err(StudyRefusal::SignInToPlay);
             }
-            // Guest progress (the receipts of M3 Task 11) is not read yet:
-            // a guest starts from nothing.
-            &empty
+            progress
         }
         Player::Account(progress) => progress,
     };
@@ -311,7 +309,7 @@ fn nature(nature: quiz::Nature) -> Nature {
 }
 
 /// The master `id` and its island.
-fn find_master<'a>(
+pub(crate) fn find_master<'a>(
     outline: &'a Outline,
     id: &MasterId,
 ) -> Option<(&'a IslandRef, &'a MasterOutline)> {
@@ -593,6 +591,8 @@ pub fn record(outline: &Outline, before: &Progress, finished: &Finished) -> Reco
             chapter: finished.chapter,
             master_done,
             techniques,
+            // The connection adds a guest's receipt (`receipt.rs`).
+            receipt: None,
         },
         progress,
     }
@@ -1107,7 +1107,14 @@ mod tests {
         // A done chapter may be taken again.
         assert!(start_as(Player::Account(&done), 1).is_ok());
         // The first island is a guest's.
-        assert!(start_as(Player::Guest, 1).is_ok());
+        assert!(start_as(Player::Guest(&Progress::default()), 1).is_ok());
+        // A guest's receipts count as its progress: chapter 1 done opens
+        // the extra chapter.
+        assert!(start_as(Player::Guest(&done), 2).is_ok());
+        assert_eq!(
+            start_as(Player::Guest(&Progress::default()), 2).unwrap_err(),
+            StudyRefusal::OutOfOrder
+        );
         // Without the master's assessment, a chapter with slots cannot be
         // judged.
         assert_eq!(
@@ -1115,7 +1122,7 @@ mod tests {
                 &outline,
                 &lesson,
                 None,
-                Player::Guest,
+                Player::Guest(&Progress::default()),
                 Lang::Pt,
                 1,
                 Rng::new(0)
@@ -1142,6 +1149,7 @@ mod tests {
                 chapter: 1,
                 master_done: true,
                 techniques: vec![TechniqueId::new("measure-rtt").unwrap()],
+                receipt: None,
             }
         );
         // Again: nothing new.

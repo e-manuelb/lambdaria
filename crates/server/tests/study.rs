@@ -226,6 +226,59 @@ async fn slot_opened_carries_panels(pool: PgPool) {
     assert_eq!(panels, expected);
 }
 
+/// PR #123 sent panels with each slot, but only a trap's were checked.
+/// The fixture's incident (`c2-incident-1`, in the extra chapter of
+/// round-trip-time) has a panel too, and `SlotOpened` must carry it.
+#[sqlx::test]
+async fn incident_slot_carries_panels(pool: PgPool) {
+    let (ana, cookie) = account(&pool, "Ana", Lang::En, 0).await;
+    let catalog = catalog(&pool, true).await;
+    // The extra chapter needs chapter 1 done.
+    let done = ChapterProgress {
+        required_done: 1,
+        extra_done: false,
+    };
+    progress::save_chapters(&pool, ana, &m("round-trip-time"), done, true)
+        .await
+        .unwrap();
+    let addr = spawn_study_server(study_settings(), Some(pool.clone()), Some(catalog)).await;
+    let (mut rec, ..) = studier(addr, Some(&cookie)).await;
+
+    assert!(matches!(
+        rec.ask(start("round-trip-time", 2)).await,
+        ServerMsg::ChapterStarted { chapter: 2, .. }
+    ));
+    let opened = rec
+        .ask(ClientMsg::OpenSlot {
+            slot: slot("c2-incident-1"),
+        })
+        .await;
+    let ServerMsg::SlotOpened {
+        view: SlotView::Incident { panels, .. },
+        ..
+    } = opened
+    else {
+        panic!("expected the incident, got {opened:?}");
+    };
+    // The incident's panel, in English.
+    let expected = vec![PanelView {
+        title: Some("Waiting without a limit".to_string()),
+        caption: None,
+        content: PanelKindView::List {
+            items: vec![
+                "The request was sent.".to_string(),
+                "Nothing said when to stop waiting.".to_string(),
+            ],
+        },
+    }];
+    assert_eq!(panels, expected);
+    // Like a trap's, the incident's frame has no key, hint or why.
+    let frame = rec.received().last().copied().unwrap_or_default();
+    for key in ["\"answer\"", "\"hint\"", "\"why\"", "\"right\""] {
+        assert!(!frame.contains(key), "{key} in {frame}");
+    }
+}
+
 /// Board row 359: `StartChapter` reads an account's progress again. A
 /// chapter saved by "another tab", straight to the database after this
 /// connection read its progress, must count: chapter 2 of round-trip-time
@@ -308,6 +361,7 @@ async fn master_done_gives_techniques(pool: PgPool) {
                 TechniqueId::new("measure-rtt").unwrap(),
                 TechniqueId::new("set-timeouts").unwrap(),
             ],
+            receipt: None,
         }
     );
     rec.next().await; // the progress snapshot
@@ -319,6 +373,7 @@ async fn master_done_gives_techniques(pool: PgPool) {
             chapter: 1,
             master_done: true,
             techniques: Vec::new(),
+            receipt: None,
         }
     );
 }

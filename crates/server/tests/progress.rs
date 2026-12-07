@@ -111,8 +111,9 @@ async fn progress_snapshot_after_welcome(pool: PgPool) {
         }
     );
 
-    // A guest has no stored progress, and gets no snapshot (its receipts
-    // come with M3 Task 11).
+    // A guest has no stored progress, and gets no snapshot after
+    // `Welcome`: it gets one only in answer to its receipts
+    // (`GuestProgress`, tests/receipts.rs).
     let mut guest = connect(addr, None, Lang::Pt).await;
     for _ in 0..3 {
         next_msg(&mut guest).await;

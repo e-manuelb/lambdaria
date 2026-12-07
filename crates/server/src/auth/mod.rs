@@ -9,12 +9,15 @@
 //! - `profile`: `POST /me/profile`, the first-login profile (Task 8).
 //! - `blocks`: `GET /me/blocks` and `POST /me/blocks/{handle}/remove`, the
 //!   account's own mutes and blocks (Task 17b).
+//! - `claim`: `POST /me/progress/claim`, a guest's receipts becoming the
+//!   account's progress (M3 Task 11, ADR 031).
 //! - `routes`: `GET /me`, `GET /me/export`, `POST /me/delete` (ADR 028),
 //!   `POST /auth/logout`, the GitHub login routes,
 //!   `/auth/dev` (with the `dev-login` feature only), the `Origin` check
 //!   and CORS.
 
 mod blocks;
+mod claim;
 pub mod github;
 pub mod oauth_state;
 mod profile;

@@ -324,3 +324,52 @@ pub fn start(master: &str, chapter: u8) -> ClientMsg {
         chapter,
     }
 }
+
+/// The router with the catalog, to send HTTP requests to without a
+/// socket. Its receipts key is the same as a server's on the same
+/// database: both read it from `server_keys`.
+pub fn study_router(pool: &PgPool, catalog: Arc<Catalog>) -> axum::Router {
+    app_with_content(study_settings(), Some(pool.clone()), Some(catalog))
+}
+
+/// `POST /me/progress/claim` with `body`, the cookie and the `Origin`, if
+/// any. Returns the status and the body.
+pub async fn claim(
+    app: &axum::Router,
+    cookie: Option<&str>,
+    origin: Option<&str>,
+    body: &str,
+) -> (axum::http::StatusCode, String) {
+    use axum::body::Body;
+    use axum::http::{Request, header};
+    use tower::ServiceExt;
+
+    let mut request =
+        Request::post("/me/progress/claim").header(header::CONTENT_TYPE, "application/json");
+    if let Some(cookie) = cookie {
+        request = request.header(header::COOKIE, cookie);
+    }
+    if let Some(origin) = origin {
+        request = request.header(header::ORIGIN, origin);
+    }
+    let request = request.body(Body::from(body.to_string())).unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let bytes = axum::body::to_bytes(response.into_body(), 1 << 20)
+        .await
+        .unwrap();
+    (status, String::from_utf8(bytes.to_vec()).unwrap())
+}
+
+/// Plays chapter 1 of `round-trip-time` as a new guest and returns the
+/// receipt its `ChapterDone` carries.
+pub async fn guest_receipt(addr: SocketAddr) -> lambdaria_shared::study::Receipt {
+    let (mut rec, ..) = studier(addr, None).await;
+    match play_rtt_chapter_1(&mut rec).await {
+        ServerMsg::ChapterDone {
+            receipt: Some(receipt),
+            ..
+        } => receipt,
+        other => panic!("expected a ChapterDone with a receipt, got {other:?}"),
+    }
+}

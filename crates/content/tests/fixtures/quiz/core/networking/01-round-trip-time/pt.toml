@@ -71,3 +71,8 @@ q = "O que teria transformado isto em um erro claro?"
 options = ["Um timeout", "Um log maior", "Um segundo botão de login"]
 hint = "Veja quanto tempo ele esperou."
 why = "Com um timeout o cliente para depois de um tempo conhecido e avisa."
+
+[[incidents.c2-incident-1.panels]]
+kind = "list"
+title = "Esperar sem limite"
+items = ["O pedido foi enviado.", "Nada disse quando parar de esperar."]

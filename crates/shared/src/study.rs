@@ -1,6 +1,7 @@
 //! The study protocol's pieces (M3 Task 10, ADR 030): what a player picks
 //! as an answer, the views of a trap, an incident and a question as they
-//! reach the client, and why the server refuses a study message.
+//! reach the client, and why the server refuses a study message. Also a
+//! guest's signed receipts and the claim on login (M3 Task 11, ADR 031).
 //!
 //! The server is the judge. These views carry what the player must see to
 //! answer, one item at a time, and nothing more: no type here has a field
@@ -14,7 +15,60 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::content::{BossId, MasterId};
 use crate::lesson::PanelView;
+
+/// The most receipts the server reads from one `GuestProgress` or one
+/// claim; the rest are ignored (and counted).
+pub const MAX_RECEIPTS: usize = 256;
+
+/// What a guest did, signed by the server (ADR 031): the browser keeps it
+/// and sends it back, and the server trusts only what its own key signed.
+///
+/// `issued_at` is in seconds since the Unix epoch; `mac` is the
+/// HMAC-SHA256 of the kind and the time, in lowercase hex. The key never
+/// leaves the server, so no type here has a field for it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Receipt {
+    pub kind: ReceiptKind,
+    pub issued_at: u64,
+    pub mac: String,
+}
+
+/// What a receipt says was done.
+// Book ch. 6 (enums): a chapter or a boss victory, each with its own
+// data. serde writes it as `{"type":"chapter","master":...}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ReceiptKind {
+    /// Chapter `chapter` (from 1) of `master`; `extra` for the extra
+    /// chapter.
+    Chapter {
+        master: MasterId,
+        chapter: u8,
+        extra: bool,
+    },
+    /// A boss beaten (issued from M3 Task 14 on).
+    Boss { boss: BossId },
+}
+
+/// The body of `POST /me/progress/claim`: a guest's receipts, to become
+/// the signed-in account's progress.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClaimRequest {
+    pub receipts: Vec<Receipt>,
+}
+
+/// The answer of `POST /me/progress/claim`: how many receipts were valid
+/// and merged into the account's progress, and how many were ignored
+/// (forged, too old, not a guest's island, or over [`MAX_RECEIPTS`]).
+/// Claiming the same receipts again gives the same answer and changes
+/// nothing: progress only grows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClaimResult {
+    pub merged: u32,
+    pub ignored: u32,
+}
 
 /// What the player picked: a line of code (a trap or a `bug` question,
 /// from 1) or an option (an incident, a `choice` or a `complete`
@@ -266,6 +320,54 @@ mod tests {
             },
         };
         assert_eq!(decode::<ServerMsg>(&encode(&msg)), Ok(msg));
+    }
+
+    fn chapter_receipt() -> Receipt {
+        Receipt {
+            kind: ReceiptKind::Chapter {
+                master: MasterId::new("round-trip-time").unwrap(),
+                chapter: 1,
+                extra: false,
+            },
+            issued_at: 1_800_000_000,
+            mac: "ab01".to_string(),
+        }
+    }
+
+    #[test]
+    fn receipt_wire_format() {
+        assert_eq!(
+            serde_json::to_string(&chapter_receipt()).unwrap(),
+            r#"{"kind":{"type":"chapter","master":"round-trip-time","chapter":1,"extra":false},"issued_at":1800000000,"mac":"ab01"}"#
+        );
+        let boss = ReceiptKind::Boss {
+            boss: BossId::new("lag-wraith").unwrap(),
+        };
+        assert_eq!(
+            serde_json::to_string(&boss).unwrap(),
+            r#"{"type":"boss","boss":"lag-wraith"}"#
+        );
+    }
+
+    /// A receipt inside the internally tagged `ServerMsg` and `ClientMsg`
+    /// survives the trip (the buffering that broke incident notes in
+    /// PR #122 must not break it).
+    #[test]
+    fn receipt_round_trips_in_messages() {
+        use crate::protocol::{ClientMsg, ServerMsg, decode, encode};
+
+        let done = ServerMsg::ChapterDone {
+            master: MasterId::new("round-trip-time").unwrap(),
+            chapter: 1,
+            master_done: false,
+            techniques: Vec::new(),
+            receipt: Some(chapter_receipt()),
+        };
+        assert_eq!(decode::<ServerMsg>(&encode(&done)), Ok(done));
+        let back = ClientMsg::GuestProgress {
+            receipts: vec![chapter_receipt()],
+        };
+        assert_eq!(decode::<ClientMsg>(&encode(&back)), Ok(back));
     }
 
     #[test]

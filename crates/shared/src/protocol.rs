@@ -14,7 +14,7 @@ pub use crate::content::{MasterId, QuestionId, SlotId, TechniqueId};
 pub use crate::lang::Lang;
 pub use crate::map::{Facing, Seat, TilePos};
 pub use crate::progress::ProgressView;
-pub use crate::study::{Pick, QuestionView, SlotView, StudyRefusal};
+pub use crate::study::{Pick, QuestionView, Receipt, ReceiptKind, SlotView, StudyRefusal};
 
 /// Version of the wire format. Bump it on any incompatible change.
 ///
@@ -29,7 +29,10 @@ pub use crate::study::{Pick, QuestionView, SlotView, StudyRefusal};
 /// and [`ServerMsg::Reported`], ADR 027), and the typing indicator
 /// ([`ClientMsg::ChatTyping`] and [`ServerMsg::Typing`]). M3 adds the
 /// progress snapshot ([`ServerMsg::Progress`], ADR 031) and the study
-/// messages ([`ClientMsg::StartChapter`] and the rest, ADR 030). All are new
+/// messages ([`ClientMsg::StartChapter`] and the rest, ADR 030), and the
+/// guests' receipts ([`ClientMsg::GuestProgress`], and an optional
+/// `receipt` in [`ServerMsg::ChapterDone`] that is left out of the JSON
+/// for an account, ADR 031). All are new
 /// messages an older client cannot decode and drops, and an older server
 /// answers with [`ErrorCode::BadMessage`] and keeps the connection.
 pub const PROTOCOL_VERSION: u16 = 2;
@@ -291,6 +294,12 @@ pub enum ClientMsg {
     FinishChapter,
     /// Stop the chapter going on, keeping nothing.
     LeaveStudy,
+    /// A guest's receipts, sent after `Welcome` (ADR 031): the server
+    /// keeps the valid ones as this connection's progress and answers
+    /// with [`ServerMsg::Progress`]. Forged, old or out-of-bounds receipts
+    /// are ignored, not refused; at most
+    /// [`crate::study::MAX_RECEIPTS`] are read.
+    GuestProgress { receipts: Vec<Receipt> },
 }
 
 /// Messages the server sends to the client.
@@ -396,12 +405,16 @@ pub enum ServerMsg {
     /// The chapter is done and recorded. `master_done` says whether every
     /// required chapter of the master is now done; `techniques` are those
     /// this chapter put in the backpack (empty unless it finished the
-    /// master just now).
+    /// master just now). A guest also gets the chapter's signed
+    /// `receipt`, to keep in the browser and send back (ADR 031); for an
+    /// account it is left out of the JSON, as in Task 10.
     ChapterDone {
         master: MasterId,
         chapter: u8,
         master_done: bool,
         techniques: Vec<TechniqueId>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        receipt: Option<Receipt>,
     },
     /// The last study message was refused, and changed nothing.
     StudyRefused { reason: StudyRefusal },
@@ -969,6 +982,7 @@ mod tests {
                 chapter: 1,
                 master_done: true,
                 techniques: vec![TechniqueId::new("measure-rtt").unwrap()],
+                receipt: None,
             },
             r#"{"v":2,"msg":{"type":"chapter_done","master":"round-trip-time","chapter":1,"master_done":true,"techniques":["measure-rtt"]}}"#,
         );

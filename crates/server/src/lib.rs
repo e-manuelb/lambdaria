@@ -13,6 +13,7 @@ mod guest;
 mod limit;
 mod privacy;
 pub mod progress;
+pub mod receipt;
 mod room;
 mod rooms;
 mod safety;
@@ -37,6 +38,7 @@ use crate::config::Allowlist;
 use crate::content::ContentState;
 use crate::content::store::Catalog;
 use crate::limit::ChatBuckets;
+use crate::receipt::KeyStore;
 use crate::rooms::Rooms;
 use crate::safety::Watchers;
 
@@ -152,6 +154,8 @@ pub(crate) struct AppState {
     pub watchers: Arc<Watchers>,
     /// The active content version, if one was loaded at startup.
     pub catalog: Option<Arc<Catalog>>,
+    /// The guests' receipts key, loaded on first use (ADR 031).
+    pub keys: Arc<KeyStore>,
 }
 
 impl AppState {
@@ -166,6 +170,7 @@ impl AppState {
                 settings.chat_messages,
                 settings.chat_window,
             )),
+            keys: Arc::new(KeyStore::new(pool.clone())),
             pool,
             github: settings.github.clone().map(GitHubProvider::new),
             settings: Arc::new(settings),
