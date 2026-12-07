@@ -1,0 +1,562 @@
+//! The real outputs check (`lambdaria-content run-examples`, ADR 017 and
+//! ADR 034): runs every example that has an `output` block and compares what
+//! it prints with the recorded output, as the Atlas `tools/conferir-java.js`
+//! does.
+//!
+//! Each language has its own runner behind the `Runner` trait:
+//!
+//! - `java.rs`: `java --source 21` on JDK 25, with Maven `deps`;
+//! - `rust.rs`: one generated Cargo workspace per run, on the pinned
+//!   toolchain and the pinned crates of `data/rust-examples/`.
+//!
+//! This module holds what they share: the examples, the verdicts, the
+//! comparison, the timeout and the loop that hands each example to the
+//! runner of its track. The pure helpers are unit-tested next to them; the
+//! runs themselves are covered by `tests/run.rs`, which needs a JDK 25 and
+//! the pinned Rust toolchain.
+//!
+//! An example listed in `run-examples-varies.toml` (see `varies.rs`) is run
+//! the same way, but only has to finish cleanly: its output is not compared.
+
+pub mod java;
+pub mod rust;
+
+use std::fs::{self, File};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use lambdaria_shared::content::{Lang, Track};
+
+use crate::error::RunError;
+use crate::lesson::{ContentTree, FileRole, track_for_lang};
+use crate::view::shown_command;
+
+// The Java names the command line uses, re-exported so `run::JAVA_SOURCE`
+// keeps working.
+pub use java::{JAVA_SOURCE, JavaRunner, java_program};
+pub use rust::RustRunner;
+
+/// How long one example may run before it is stopped and reported. A Rust
+/// example's build does not count: it has its own limit
+/// (`rust::BUILD_LIMIT`).
+pub const TIMEOUT: Duration = Duration::from_secs(30);
+
+/// How often the wait loop checks whether the program has finished.
+const POLL: Duration = Duration::from_millis(10);
+
+/// Runs the examples of one track.
+// Book ch. 18 (trait objects): each language is a type of its own
+// (`JavaRunner`, `RustRunner`) and the loop in `run` only knows this trait.
+// `Box<dyn Runner>` keeps runners of different types in one `Vec`; each call
+// goes through the trait object to the right type's method at run time.
+pub trait Runner {
+    /// The track whose code blocks this runner takes.
+    fn track(&self) -> Track;
+
+    /// Checks that the language's tools are installed. Called only when the
+    /// run has examples of this track, so a missing toolchain is an error,
+    /// never a silent skip.
+    fn check_toolchain(&self) -> Result<(), RunError>;
+
+    /// Gets ready for `examples` (each with its index in the whole run)
+    /// before the first one runs: fetch the dependencies, build once. `work`
+    /// is a fresh folder of this runner's own.
+    fn prepare(&mut self, examples: &[(usize, &Example)], work: &Path) -> Result<(), RunError>;
+
+    /// Runs one prepared example, with its outputs written in `dir` (a fresh
+    /// folder), and judges it. `timeout` limits the program's run.
+    fn run(
+        &self,
+        index: usize,
+        example: &Example,
+        dir: &Path,
+        timeout: Duration,
+    ) -> Result<Verdict, RunError>;
+}
+
+/// Every runner `run-examples` has, one per track: Java and Rust.
+pub fn runners() -> Vec<Box<dyn Runner>> {
+    vec![
+        Box::new(JavaRunner::default()),
+        Box::new(RustRunner::new(rust::target_dir())),
+    ]
+}
+
+/// Whether `run-examples` has a runner for code blocks of `track`.
+pub fn has_runner(track: Track) -> bool {
+    runners().iter().any(|runner| runner.track() == track)
+}
+
+/// One code block of a lesson with its recorded output.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Example {
+    /// The block's track, which picks the runner.
+    pub track: Track,
+    /// The lesson file (`pt.md` or `en.md`).
+    pub path: PathBuf,
+    /// The master, `<track>/<island>/<NN>-<master-id>`.
+    pub master: String,
+    /// The line of the code block's opening fence.
+    pub line: usize,
+    /// The example's file name, as the lesson's `##` heading shows it. For
+    /// Java, `Main.java` when the heading is not a `.java` file (the source
+    /// launcher needs one).
+    pub file_name: String,
+    pub code: String,
+    /// The `output` block as written in the lesson.
+    pub expected: String,
+    /// `files.deps` of `meta.toml`: Maven coordinates for Java, crate names
+    /// for Rust.
+    pub deps: Vec<String>,
+    /// `files.command` of `meta.toml` as this language shows it: the file
+    /// name (and, for Rust, its stem) replaced by the heading's.
+    pub command: Option<String>,
+    /// Why the output varies by machine, when the example is listed in
+    /// `run-examples-varies.toml`; `None` compares the output.
+    pub varies: Option<String>,
+}
+
+/// What came out of running one example.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Verdict {
+    Match,
+    /// The normalized output differs from the recorded one, or the run did
+    /// not end as the recorded output says (a Rust panic without exit code
+    /// 101, a `cargo build` example that compiled).
+    Mismatch {
+        /// The exit code; `None` if the program was killed by a signal.
+        code: Option<i32>,
+        expected: String,
+        actual: String,
+        /// The program's stderr, to explain a compile error or a crash.
+        stderr: String,
+    },
+    /// The code does not compile with `--source 21`, but run at the
+    /// level of the JDK in use it prints the recorded output: a warning,
+    /// as in `conferir-java.js` (the example needs a newer Java).
+    NeedsNewerJava,
+    /// The program ran longer than `TIMEOUT` (or a Rust build went past the
+    /// build limit) and was stopped.
+    TimedOut,
+    /// A listed example whose output varies by machine finished cleanly;
+    /// its output was not compared. A warning.
+    Varies {
+        reason: String,
+    },
+}
+
+impl Verdict {
+    /// Whether this verdict fails the check. `NeedsNewerJava` and `Varies`
+    /// are only warnings.
+    pub fn fails(&self) -> bool {
+        matches!(self, Verdict::Mismatch { .. } | Verdict::TimedOut)
+    }
+}
+
+/// How a program run with `run_with_timeout` ended.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Outcome {
+    Finished {
+        code: Option<i32>,
+        stdout: String,
+        stderr: String,
+    },
+    TimedOut,
+}
+
+/// What a runner reads from a finished run, for `judge`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Reading {
+    /// The normalized text to compare with the recorded output.
+    pub actual: String,
+    /// Whether the run ended as the recorded output says (for example, exit
+    /// code 101 for a Rust panic). A match needs it.
+    pub ends_as_recorded: bool,
+    /// Whether the run finished cleanly, for a listed (`varies`) example.
+    pub clean: bool,
+}
+
+/// Drops carriage returns, trailing whitespace on each line and trailing
+/// newlines: the comparison of `conferir-java.js`.
+pub fn normalize(text: &str) -> String {
+    let text = text.replace('\r', "");
+    let lines: Vec<&str> = text.split('\n').map(str::trim_end).collect();
+    lines.join("\n").trim_end_matches('\n').to_string()
+}
+
+/// The examples with an output of `lang`, in tree order, of every track that
+/// has a runner. `only` keeps one island, named by its key (`java/jvm`) or
+/// its id (`jvm`).
+pub fn collect(tree: &ContentTree, lang: Lang, only: Option<&str>) -> Vec<Example> {
+    let mut examples = Vec::new();
+    let islands = tree.tracks.iter().flat_map(|track| &track.islands);
+    for island in islands.filter(|island| match only {
+        Some(only) => island.key() == only || island.meta.id == only,
+        None => true,
+    }) {
+        for master in &island.masters {
+            let Some(lesson) = master.lessons.get(&lang) else {
+                continue;
+            };
+            // `check` makes sure the lesson's chapters and files match
+            // `meta.toml` one to one, so zipping them pairs each file with
+            // its neutral data.
+            for (chapter_meta, chapter) in master.meta.chapters.iter().zip(&lesson.chapters) {
+                for (file_meta, file) in chapter_meta.files.iter().zip(&chapter.files) {
+                    if file.role != FileRole::Example {
+                        continue;
+                    }
+                    // A file's `deps` and `command` belong to its own
+                    // language (`files.lang`). A block of another track in
+                    // the same file (a track variant) gets neither until
+                    // variants carry their own (C1 Task 3).
+                    let own_track = track_for_lang(&file_meta.lang);
+                    for block in &file.body {
+                        let Some(track) = block.track.filter(|track| has_runner(*track)) else {
+                            continue;
+                        };
+                        let Some(expected) = &block.output else {
+                            continue;
+                        };
+                        let own = own_track == Some(track);
+                        let file_name = match track {
+                            Track::Java => java::file_name(&file.name),
+                            _ => file.name.clone(),
+                        };
+                        examples.push(Example {
+                            track,
+                            path: lesson.path.clone(),
+                            master: format!("{}/{}", island.key(), master.folder()),
+                            line: block.line,
+                            file_name,
+                            code: block.code.clone(),
+                            expected: expected.clone(),
+                            deps: if own {
+                                file_meta.deps.clone()
+                            } else {
+                                Vec::new()
+                            },
+                            command: file_meta
+                                .command
+                                .as_deref()
+                                .filter(|_| own)
+                                .map(|command| shown_command(command, &file_meta.name, &file.name)),
+                            varies: None,
+                        });
+                    }
+                }
+            }
+        }
+    }
+    examples
+}
+
+/// Runs `command` with its stdout and stderr going to the files `stdout`
+/// and `stderr`, and stops it after `timeout`.
+///
+/// Writing to files instead of pipes means nobody has to read while the
+/// program runs (a full pipe would block it), so a simple wait loop on this
+/// one thread is enough.
+pub fn run_with_timeout(
+    mut command: Command,
+    stdout: &Path,
+    stderr: &Path,
+    timeout: Duration,
+) -> Result<Outcome, RunError> {
+    let out_file = File::create(stdout).map_err(|err| RunError::io(stdout, &err))?;
+    let err_file = File::create(stderr).map_err(|err| RunError::io(stderr, &err))?;
+    let program = command.get_program().to_string_lossy().into_owned();
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(out_file)
+        .stderr(err_file)
+        .spawn()
+        .map_err(|err| RunError::Spawn {
+            program: program.clone(),
+            message: err.to_string(),
+        })?;
+    let started = Instant::now();
+    let status = loop {
+        // `try_wait` returns at once: `Some(status)` if the program has
+        // ended, `None` if it is still running.
+        let finished = child.try_wait().map_err(|err| RunError::Spawn {
+            program: program.clone(),
+            message: err.to_string(),
+        })?;
+        if let Some(status) = finished {
+            break status;
+        }
+        if started.elapsed() >= timeout {
+            // Ignoring these results is deliberate: the program may have
+            // ended between the check and the kill, which is fine.
+            let _ = child.kill();
+            let _ = child.wait();
+            return Ok(Outcome::TimedOut);
+        }
+        // Book ch. 16 (threads): `thread::sleep` pauses only the current
+        // thread. The timeout is this thread's own clock: a second
+        // "watchdog" thread would need to share the `child` with this one
+        // (an `Arc<Mutex<Child>>`), and the program itself runs in its own
+        // process anyway, so polling every few milliseconds is simpler.
+        thread::sleep(POLL);
+    };
+    let read = |path: &Path| {
+        fs::read(path)
+            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+            .map_err(|err| RunError::io(path, &err))
+    };
+    Ok(Outcome::Finished {
+        code: status.code(),
+        stdout: read(stdout)?,
+        stderr: read(stderr)?,
+    })
+}
+
+/// Compares the outcome of a run with the recorded output. `read` is the
+/// runner's own rule for what to compare and how the run must end (see
+/// `Reading`). With a `varies` reason the output is not compared: the run
+/// only has to finish cleanly.
+// Book ch. 13 (closures): `read` is any closure the caller passes, so each
+// language keeps its own rules while the decision below is shared.
+pub fn judge(
+    outcome: Outcome,
+    recorded: &str,
+    varies: Option<&str>,
+    read: impl FnOnce(Option<i32>, &str, &str) -> Reading,
+) -> Verdict {
+    match outcome {
+        Outcome::TimedOut => Verdict::TimedOut,
+        Outcome::Finished {
+            code,
+            stdout,
+            stderr,
+        } => {
+            let expected = normalize(recorded);
+            let reading = read(code, &stdout, &stderr);
+            // Book ch. 19 (patterns): a `match` guard (`if ...`) adds a
+            // condition to an arm, and `Some(reason)` also binds the reason.
+            // A listed example that did not finish cleanly falls through to
+            // the last arm and fails, even if its output happens to match.
+            match varies {
+                Some(reason) if reading.clean => Verdict::Varies {
+                    reason: reason.to_string(),
+                },
+                None if reading.ends_as_recorded && reading.actual == expected => Verdict::Match,
+                _ => Verdict::Mismatch {
+                    code,
+                    expected,
+                    actual: reading.actual,
+                    stderr,
+                },
+            }
+        }
+    }
+}
+
+/// Runs every example with the runner of its track, each in a folder of its
+/// own under `work`, and calls `on_result` after each one. Before the first
+/// example, each runner that has examples checks its toolchain and gets
+/// ready once. `work` is removed at the end.
+// Book ch. 13 (closures): `on_result` is any closure the caller passes, so
+// the command line can print progress while the run goes on and a test can
+// just collect the verdicts.
+pub fn run(
+    runners: &mut [Box<dyn Runner>],
+    examples: &[Example],
+    work: &Path,
+    mut on_result: impl FnMut(&Example, &Verdict),
+) -> Result<(), RunError> {
+    if work.exists() {
+        fs::remove_dir_all(work).map_err(|err| RunError::io(work, &err))?;
+    }
+    fs::create_dir_all(work).map_err(|err| RunError::io(work, &err))?;
+    if let Some(example) = examples
+        .iter()
+        .find(|example| !runners.iter().any(|runner| runner.track() == example.track))
+    {
+        return Err(RunError::NoRunner(example.track));
+    }
+    // Book ch. 9 (error handling): each `?` returns the first error to the
+    // caller, so a missing toolchain or a failed build stops the run before
+    // any example is judged.
+    for runner in runners.iter_mut() {
+        let track = runner.track();
+        let mine: Vec<(usize, &Example)> = examples
+            .iter()
+            .enumerate()
+            .filter(|(_, example)| example.track == track)
+            .collect();
+        if mine.is_empty() {
+            continue;
+        }
+        runner.check_toolchain()?;
+        let dir = work.join(track.id());
+        fs::create_dir_all(&dir).map_err(|err| RunError::io(&dir, &err))?;
+        runner.prepare(&mine, &dir)?;
+    }
+    for (index, example) in examples.iter().enumerate() {
+        let dir = work.join(format!("{index:04}"));
+        fs::create_dir_all(&dir).map_err(|err| RunError::io(&dir, &err))?;
+        // The check above found a runner for every example's track.
+        let Some(runner) = runners
+            .iter()
+            .find(|runner| runner.track() == example.track)
+        else {
+            return Err(RunError::NoRunner(example.track));
+        };
+        let verdict = runner.run(index, example, &dir, TIMEOUT)?;
+        on_result(example, &verdict);
+    }
+    fs::remove_dir_all(work).map_err(|err| RunError::io(work, &err))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::env;
+
+    #[test]
+    fn normalizes_trailing_whitespace() {
+        assert_eq!(normalize("a  \r\nb\t\n\n\n"), "a\nb");
+        assert_eq!(normalize("  keep leading\n"), "  keep leading");
+        assert_eq!(normalize("a\n\n b"), "a\n\n b");
+        assert_eq!(normalize(""), "");
+    }
+
+    #[test]
+    fn runner_is_chosen_by_block_track() {
+        let tracks: Vec<Track> = runners().iter().map(|runner| runner.track()).collect();
+        assert_eq!(tracks, [Track::Java, Track::Rust]);
+        assert!(has_runner(Track::Java));
+        assert!(has_runner(Track::Rust));
+        assert!(!has_runner(Track::Go));
+        assert!(!has_runner(Track::Core));
+    }
+
+    /// A runner that records what it is asked to do, for the loop in `run`.
+    struct FakeRunner {
+        track: Track,
+        toolchain: bool,
+        prepared: Vec<usize>,
+    }
+
+    // Book ch. 10 (traits): a test double implements the same trait as the
+    // real runners, so `run` cannot tell them apart.
+    impl Runner for FakeRunner {
+        fn track(&self) -> Track {
+            self.track
+        }
+        fn check_toolchain(&self) -> Result<(), RunError> {
+            if self.toolchain {
+                Ok(())
+            } else {
+                Err(RunError::Toolchain {
+                    track: self.track,
+                    message: "not installed".to_string(),
+                })
+            }
+        }
+        fn prepare(&mut self, examples: &[(usize, &Example)], _: &Path) -> Result<(), RunError> {
+            self.prepared = examples.iter().map(|(index, _)| *index).collect();
+            Ok(())
+        }
+        fn run(&self, _: usize, _: &Example, _: &Path, _: Duration) -> Result<Verdict, RunError> {
+            Ok(Verdict::Match)
+        }
+    }
+
+    fn example(track: Track) -> Example {
+        Example {
+            track,
+            path: PathBuf::from("pt.md"),
+            master: "core/a/01-b".to_string(),
+            line: 1,
+            file_name: "A".to_string(),
+            code: String::new(),
+            expected: String::new(),
+            deps: vec![],
+            command: None,
+            varies: None,
+        }
+    }
+
+    fn fake(track: Track, toolchain: bool) -> Box<dyn Runner> {
+        Box::new(FakeRunner {
+            track,
+            toolchain,
+            prepared: vec![],
+        })
+    }
+
+    #[test]
+    fn missing_toolchain_is_an_error() {
+        let work = env::temp_dir().join(format!("lambdaria-run-loop-test-{}", std::process::id()));
+        let examples = [example(Track::Java), example(Track::Rust)];
+        // The Rust toolchain is missing and there are Rust examples: error.
+        let mut runners = vec![fake(Track::Java, true), fake(Track::Rust, false)];
+        assert_eq!(
+            run(&mut runners, &examples, &work, |_, _| {}),
+            Err(RunError::Toolchain {
+                track: Track::Rust,
+                message: "not installed".to_string()
+            })
+        );
+        // No Rust example: the missing toolchain does not matter.
+        let mut verdicts = 0;
+        run(&mut runners, &examples[..1], &work, |_, _| verdicts += 1).unwrap();
+        assert_eq!(verdicts, 1);
+        // An example whose track has no runner is an error too.
+        let mut java_only = vec![fake(Track::Java, true)];
+        assert_eq!(
+            run(&mut java_only, &examples, &work, |_, _| {}),
+            Err(RunError::NoRunner(Track::Rust))
+        );
+        // The real Rust runner's check, with a release nobody installs.
+        assert!(matches!(
+            rust::check_toolchain("0.0.1"),
+            Err(RunError::Toolchain {
+                track: Track::Rust,
+                ..
+            }) | Err(RunError::Spawn { .. })
+        ));
+    }
+
+    // `sleep` is a Unix program; CI runs on Linux.
+    #[cfg(unix)]
+    #[test]
+    fn timeout_is_reported() {
+        let dir = env::temp_dir().join(format!("lambdaria-timeout-test-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let mut command = Command::new("sleep");
+        command.arg("10");
+        let started = Instant::now();
+        let outcome = run_with_timeout(
+            command,
+            &dir.join("out"),
+            &dir.join("err"),
+            Duration::from_millis(200),
+        );
+        assert_eq!(outcome, Ok(Outcome::TimedOut));
+        assert!(started.elapsed() < Duration::from_secs(5));
+
+        let mut command = Command::new("echo");
+        command.arg("done");
+        let outcome = run_with_timeout(
+            command,
+            &dir.join("out"),
+            &dir.join("err"),
+            Duration::from_secs(10),
+        );
+        assert_eq!(
+            outcome,
+            Ok(Outcome::Finished {
+                code: Some(0),
+                stdout: "done\n".to_string(),
+                stderr: String::new(),
+            })
+        );
+        fs::remove_dir_all(&dir).unwrap();
+    }
+}

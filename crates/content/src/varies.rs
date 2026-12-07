@@ -1,4 +1,4 @@
-//! The list of Java examples whose output varies by machine
+//! The list of examples whose output varies by machine
 //! (`crates/content/data/run-examples-varies.toml`, ADR 017).
 //!
 //! Some recorded outputs cannot be the same everywhere: a timing, an
@@ -12,7 +12,7 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
-use lambdaria_shared::content::Lang;
+use lambdaria_shared::content::{Lang, Track};
 use serde::Deserialize;
 
 use crate::error::{ContentError, ErrorKind};
@@ -42,7 +42,23 @@ pub struct VariesEntry {
     pub master: String,
     /// The example's file name, as the lesson's `##` heading shows it.
     pub file: String,
+    /// The example's track, so a core file with a Java and a Rust variant
+    /// can list only one of them. Absent means `java`, so the entries
+    /// written before the Rust runner keep their meaning.
+    #[serde(default)]
+    pub track: Option<Track>,
     pub reason: String,
+}
+
+impl VariesEntry {
+    /// Whether this entry names `example`.
+    pub fn names(&self, example: &Example) -> bool {
+        // Book ch. 6 (`Option`): `unwrap_or` gives the default for `None`,
+        // here the track the list had before it had a `track` key.
+        self.master == example.master
+            && self.file == example.file_name
+            && self.track.unwrap_or(Track::Java) == example.track
+    }
 }
 
 /// The file's shape: a list of `[[examples]]` tables.
@@ -106,7 +122,7 @@ impl VariesList {
     pub fn reason(&self, example: &Example) -> Option<&str> {
         self.entries
             .iter()
-            .find(|entry| entry.master == example.master && entry.file == example.file_name)
+            .find(|entry| entry.names(example))
             .map(|entry| entry.reason.as_str())
     }
 
@@ -118,7 +134,7 @@ impl VariesList {
     }
 
     /// The entries that do not name exactly one example: stale ones (no
-    /// Java example with an output in any language of the whole `tree`) and
+    /// example with an output in any language of the whole `tree`) and
     /// ambiguous ones (more than one in the same language). The whole tree
     /// counts, whatever `--lang` and `--only` select, so a narrow run does
     /// not call an entry stale.
@@ -135,9 +151,7 @@ impl VariesList {
             for (lang, examples) in &per_lang {
                 let count = examples
                     .iter()
-                    .filter(|example| {
-                        example.master == entry.master && example.file_name == entry.file
-                    })
+                    .filter(|example| entry.names(example))
                     .count();
                 found |= count > 0;
                 if count > 1 {
@@ -156,7 +170,7 @@ impl VariesList {
                     &self.path,
                     None,
                     ErrorKind::Structure(format!(
-                        "stale varies entry: {} {} is not a Java example with an output; remove the entry",
+                        "stale varies entry: {} {} is not an example with an output; remove the entry",
                         entry.master, entry.file
                     )),
                 ));
@@ -205,6 +219,57 @@ mod tests {
             errors[0]
         );
         assert_eq!(parse(entry).unwrap().entries.len(), 1);
+    }
+
+    fn example(master: &str, file: &str, track: Track) -> Example {
+        Example {
+            track,
+            path: PathBuf::from("pt.md"),
+            master: master.to_string(),
+            line: 1,
+            file_name: file.to_string(),
+            code: String::new(),
+            expected: String::new(),
+            deps: vec![],
+            command: None,
+            varies: None,
+        }
+    }
+
+    #[test]
+    fn varies_entry_matches_by_track() {
+        let list = parse(
+            "[[examples]]\nmaster = \"core/a/01-b\"\nfile = \"Rtt.java\"\ntrack = \"rust\"\nreason = \"timing\"\n",
+        )
+        .unwrap();
+        let rust = example("core/a/01-b", "Rtt.java", Track::Rust);
+        let java = example("core/a/01-b", "Rtt.java", Track::Java);
+        assert_eq!(list.reason(&rust), Some("timing"));
+        assert_eq!(list.reason(&java), None);
+        // An unknown track is a TOML error.
+        assert!(
+            parse(
+                "[[examples]]\nmaster = \"a\"\nfile = \"b\"\ntrack = \"cobol\"\nreason = \"r\"\n"
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn varies_entry_without_track_means_java() {
+        let list = parse(
+            "[[examples]]\nmaster = \"core/a/01-b\"\nfile = \"main.rs\"\nreason = \"timing\"\n",
+        )
+        .unwrap();
+        assert_eq!(list.entries[0].track, None);
+        assert_eq!(
+            list.reason(&example("core/a/01-b", "main.rs", Track::Java)),
+            Some("timing")
+        );
+        assert_eq!(
+            list.reason(&example("core/a/01-b", "main.rs", Track::Rust)),
+            None
+        );
     }
 
     #[test]

@@ -8,7 +8,7 @@
 //! lambdaria-content check-quiz --content <dir> --quiz <dir> [--write-baseline]
 //! lambdaria-content pair --quiz <dir> --island <track>/<island> [--n 10] --seed <u64>
 //! lambdaria-content convert-atlas --snapshot <file> --content <dir> --quiz <dir> [--only <track>/<island>]
-//! lambdaria-content run-examples <content-dir> [--lang pt|en] [--only <island>]
+//! lambdaria-content run-examples <content-dir> [--lang pt|en] [--only <island>] [--track java|rust]
 //! ```
 //!
 //! `convert-atlas` is one-shot: it was run once for C0. A re-run overwrites
@@ -24,11 +24,11 @@ use std::time::Instant;
 use lambdaria_content::baseline::GAPS_BASELINE;
 use lambdaria_content::check::{self, Report};
 use lambdaria_content::gaps::{self, GapCheck};
-use lambdaria_content::run::{self, Verdict};
+use lambdaria_content::run::{self, Verdict, rust};
 use lambdaria_content::stats::{QuizStats, Stats, TagStats};
 use lambdaria_content::varies::VariesList;
 use lambdaria_content::{atlas, cross, lesson, pair, quiz};
-use lambdaria_shared::content::Lang;
+use lambdaria_shared::content::{Lang, Track};
 
 const USAGE: &str = "usage:
   lambdaria-content check <content-dir>          check the lessons; exit 1 on errors
@@ -49,15 +49,20 @@ const USAGE: &str = "usage:
                                                  One-shot: a re-run overwrites the reviewed question
                                                  tags and `bound` fields; the content files are now
                                                  the source of truth
-  lambdaria-content run-examples <content-dir> [--lang pt|en] [--only <island>]
-                                                 run each Java example with `java --source 21` (from
-                                                 $JAVA_HOME if set) and compare with its recorded
-                                                 output; Maven deps are fetched with `mvn`. --lang
-                                                 defaults to pt; --only takes `jvm` or `java/jvm`.
-                                                 Examples listed in crates/content/data/
-                                                 run-examples-varies.toml only have to finish
-                                                 cleanly. Exit 1 on any mismatch, timeout or
-                                                 stale list entry";
+  lambdaria-content run-examples <content-dir> [--lang pt|en] [--only <island>] [--track java|rust]
+                                                 run each example that has an output and compare what
+                                                 it prints with it (ADR 017, ADR 034): Java with
+                                                 `java --source 21` (from $JAVA_HOME if set) and Maven
+                                                 deps; Rust with the pinned toolchain and crates of
+                                                 crates/content/data/rust-examples (shared target
+                                                 folder: $LAMBDARIA_EXAMPLES_TARGET_DIR; sqlx examples
+                                                 need DATABASE_URL). --lang defaults to pt; --only
+                                                 takes `jvm` or `java/jvm`; --track runs one runner
+                                                 only, otherwise every track with examples runs, and a
+                                                 missing toolchain is an error. Examples listed in
+                                                 crates/content/data/run-examples-varies.toml only
+                                                 have to finish cleanly. Exit 1 on any mismatch,
+                                                 timeout or stale list entry";
 
 /// What the command line asked for.
 #[derive(Debug, PartialEq)]
@@ -95,6 +100,8 @@ enum Command {
         dir: PathBuf,
         lang: Lang,
         only: Option<String>,
+        /// Run only this track's runner.
+        track: Option<Track>,
     },
 }
 
@@ -203,7 +210,7 @@ fn parse_args(args: &[String]) -> Result<Command, String> {
             })
         }
         ["run-examples", dir, rest @ ..] => {
-            let flags = flags(rest, &["lang", "only"], &[])?;
+            let flags = flags(rest, &["lang", "only", "track"], &[])?;
             let lang = match flags.get("lang") {
                 None => Lang::Pt,
                 Some(code) => Lang::ALL
@@ -211,10 +218,19 @@ fn parse_args(args: &[String]) -> Result<Command, String> {
                     .find(|lang| lang.code() == *code)
                     .ok_or_else(|| format!("`--lang {code}` is not pt or en"))?,
             };
+            let track = match flags.get("track") {
+                None => None,
+                Some(id) => Some(
+                    Track::from_id(id)
+                        .filter(|track| run::has_runner(*track))
+                        .ok_or_else(|| format!("`--track {id}` is not java or rust"))?,
+                ),
+            };
             Ok(Command::RunExamples {
                 dir: dir.into(),
                 lang,
                 only: flags.get("only").map(|only| only.to_string()),
+                track,
             })
         }
         [] => Err("missing command".to_string()),
@@ -283,13 +299,19 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
-        Command::RunExamples { dir, lang, only } => run_examples(&dir, lang, only.as_deref()),
+        Command::RunExamples {
+            dir,
+            lang,
+            only,
+            track,
+        } => run_examples(&dir, lang, only.as_deref(), track),
     }
 }
 
-/// Runs the Java examples of `lang` and prints each mismatch or timeout as
-/// it happens, then a summary line with the counts and the time taken.
-fn run_examples(dir: &Path, lang: Lang, only: Option<&str>) -> ExitCode {
+/// Runs the examples of `lang` (of `track` only, if given) and prints each
+/// mismatch or timeout as it happens, then a summary line with the counts
+/// and the time taken.
+fn run_examples(dir: &Path, lang: Lang, only: Option<&str>, track: Option<Track>) -> ExitCode {
     let tree = match lesson::load_tree(dir) {
         Ok(tree) => tree,
         Err(errors) => {
@@ -317,19 +339,24 @@ fn run_examples(dir: &Path, lang: Lang, only: Option<&str>) -> ExitCode {
         }
         return ExitCode::FAILURE;
     }
+    let mut runners = run::runners();
+    runners.retain(|runner| track.is_none_or(|track| runner.track() == track));
     let mut examples = run::collect(&tree, lang, only);
-    if examples.is_empty() {
-        eprintln!("error: no Java example with an output in {lang}");
+    examples.retain(|example| track.is_none_or(|track| example.track == track));
+    // Collecting nothing at all is a mistake (a wrong folder or filter). A
+    // track asked for by name may have no examples yet, as Rust before its
+    // first master: then the run reports 0 and passes.
+    if examples.is_empty() && track.is_none() {
+        eprintln!("error: no example with an output in {lang}");
         return ExitCode::FAILURE;
     }
     varies.mark(&mut examples);
     let total = examples.len();
-    let java = run::java_program();
     // One folder per process, so two runs at once do not collide.
     let work = env::temp_dir().join(format!("lambdaria-run-examples-{}", std::process::id()));
     let started = Instant::now();
     let (mut done, mut matched, mut failed, mut newer, mut varied) = (0, 0, 0, 0, 0);
-    let result = run::run(&examples, &java, &work, |example, verdict| {
+    let result = run::run(&mut runners, &examples, &work, |example, verdict| {
         done += 1;
         let place = format!("{}:{}", example.path.display(), example.line);
         match verdict {
@@ -351,11 +378,16 @@ fn run_examples(dir: &Path, lang: Lang, only: Option<&str>) -> ExitCode {
             }
             Verdict::TimedOut => {
                 failed += 1;
-                eprintln!(
-                    "TIMEOUT {place} ({}): over {:?}",
-                    example.file_name,
-                    run::TIMEOUT
-                );
+                // A Rust example's build has a limit of its own.
+                let limit = match example.track {
+                    Track::Rust => format!(
+                        "{:?} to run, or {:?} for all the builds",
+                        run::TIMEOUT,
+                        rust::BUILD_LIMIT
+                    ),
+                    _ => format!("{:?}", run::TIMEOUT),
+                };
+                eprintln!("TIMEOUT {place} ({}): over {limit}", example.file_name);
             }
             Verdict::Mismatch {
                 code,
@@ -645,7 +677,8 @@ mod tests {
             Ok(Command::RunExamples {
                 dir: "content".into(),
                 lang: Lang::Pt,
-                only: Some("jvm".to_string())
+                only: Some("jvm".to_string()),
+                track: None
             })
         );
         assert_eq!(
@@ -653,9 +686,22 @@ mod tests {
             Ok(Command::RunExamples {
                 dir: "content".into(),
                 lang: Lang::En,
-                only: None
+                only: None,
+                track: None
             })
         );
+        assert_eq!(
+            parse_args(&args(&["run-examples", "content", "--track", "rust"])),
+            Ok(Command::RunExamples {
+                dir: "content".into(),
+                lang: Lang::Pt,
+                only: None,
+                track: Some(Track::Rust)
+            })
+        );
+        // Only tracks with a runner.
+        assert!(parse_args(&args(&["run-examples", "content", "--track", "go"])).is_err());
+        assert!(parse_args(&args(&["run-examples", "content", "--track", "cobol"])).is_err());
         assert!(parse_args(&args(&["run-examples", "content", "--lang", "de"])).is_err());
         assert!(parse_args(&args(&[])).is_err());
         assert!(parse_args(&args(&["check"])).is_err());

@@ -1,0 +1,31 @@
+id = "moves"
+order = 1
+techniques = []
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "moves.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin moves"
+
+[[chapters.files]]
+name = "index.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --release --bin index"
+
+[[chapters.files]]
+name = "borrow.rs"
+role = "example"
+lang = "rust"
+command = "cargo build --bin borrow"
+
+[[chapters.files]]
+name = "json.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin json"
+deps = ["serde_json"]

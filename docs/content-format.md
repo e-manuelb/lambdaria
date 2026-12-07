@@ -186,8 +186,8 @@ intro = "Pacotes, nomes e as máquinas que os passam adiante."
 | `files.name` | yes | File name as shown in the IDE, for example `Rtt.java`. |
 | `files.role` | yes | `idea`, `example`, `trap` or `incident`. |
 | `files.lang` | yes | The file's language, which is also the code block's info string: `md`, `log`, `text`, `java`, `kotlin`, `sql`, `yaml`, `json`, `bash`, ... |
-| `files.command` | no | `example` only: the run command shown in the terminal. |
-| `files.deps` | no | `example` only: Maven coordinates `group:artifact:version` needed on the classpath. |
+| `files.command` | no | `example` only: the run command shown in the terminal. For Rust it is one of `cargo run`, `cargo build`, `cargo test` or `cargo clippy`, each `--bin <stem>`, optionally with `--release`; it decides what is compared (see Real outputs). |
+| `files.deps` | no | `example` only: what the example needs to run. Java: Maven coordinates `group:artifact:version`, put on the classpath. Rust: crate names only, such as `["tokio", "serde"]`, each from the pin table in `crates/content/data/rust-examples/Cargo.toml`, which holds the exact versions and features. They belong to the file's own language (`files.lang`). |
 | `files.slot` | `trap`, `incident` | The slot id that links to the assessment half. |
 
 The check rejects any key that only assessment uses (`answer`, `correct`,
@@ -241,10 +241,13 @@ its own copy of the code. PT keeps the Atlas code verbatim. EN translates
 identifiers, strings and comments, keeps the **same number of lines**, and
 re-runs the code for its `output`. If the EN file name differs, the `##`
 heading carries it, and the shown command is `files.command` with
-`files.name` replaced by the heading's name.
+`files.name` replaced by the heading's name (for Rust also its stem:
+`cargo run --bin regras` in PT, `cargo run --bin borrow_rules` in EN).
 
 **Real outputs** (`lambdaria-content run-examples <content-dir> [--lang pt|en]
-[--only <island>]`, ADR 017). Each `java` block of an `example` file that
+[--only <island>] [--track java|rust]`, ADR 017 and ADR 034). Each language
+has its own runner; `--track` runs one of them, and a missing toolchain for a
+track that has examples is an error. Each `java` block of an `example` file that
 has an `output` is written under the heading's file name and run with
 `java --source 21`, with `files.deps` on the classpath and any `-D...`
 options of `files.command`; it may run for 30 s. Its stdout (plus stderr
@@ -254,13 +257,84 @@ newlines. As in the Atlas `conferir-java.js`, an example that does not
 compile with `--source 21` is run again without it; if that matches, it is
 a warning ("needs a newer Java"), not an error. An example listed in
 `crates/content/data/run-examples-varies.toml` (master path, file name,
-required reason; ADR 017) must still finish cleanly (exit code 0 and no
+required reason, optional `track` that defaults to `java`; ADR 017) must
+still finish cleanly (exit code 0 and no
 exception, unless its `output` ends with an uncaught exception, which the run
 must then end with too; no timeout), but its output is not
 compared: a warning ("output varies by machine"). An entry that names no
 example, or one listed twice, fails. The jars come from one generated `pom.xml` (`mvn dependency:copy`,
 only the listed coordinates, no transitive ones). The `content` workflow
-runs it on the PT examples.
+runs it on the PT and EN examples.
+
+Each `rust` block of an `example` file that has an `output` is run on the
+pinned toolchain (`crates/content/data/rust-examples/rust-toolchain.toml`,
+an exact release, not the game's `stable`; ADR 034). The run generates one
+Cargo workspace with `edition = "2024"`: one member per example, whose code
+is `src/bin/<stem>.rs` (the heading's file name, so `<stem>` uses only
+letters, digits and `_`), depending only on its own `files.deps`, with the
+versions of the pin table and its committed `Cargo.lock`. The crates are
+built once for the whole run (15 minutes at most); then each example is
+judged by its `files.command` (`cargo run --bin <stem>` when there is none):
+
+| `files.command` | What is compared with the `output` block |
+|---|---|
+| `cargo run --bin <stem>` | stdout, for up to 30 s. Stderr too when the `output` shows a panic (`thread 'main' panicked at`), and then the exit code must be 101. |
+| `cargo build --bin <stem>` | The compiler's stderr. The build must fail: a program shown not compiling on purpose. |
+| `cargo test --bin <stem>` | stdout of the tests, run one at a time, for up to 30 s. The exit code is 0, or 101 when the `output` shows `test result: FAILED`. |
+| `cargo clippy --bin <stem>` | Clippy's stderr. The build must succeed. |
+
+Each may add `--release`. Before comparing, the run rewrites what is
+particular to it: paths to the code become the heading's file name
+(`--> borrow_rules.rs:4:5`), the generated package name becomes the stem,
+cargo's status lines (`Compiling`, `Finished`, `Running`, ...) and leading
+blank lines are dropped, the panic line loses its thread id (`thread 'main'
+panicked at`), and a test run's time reads `finished in 0.00s`. Write the
+`output` in that form. A program that uses `sqlx` gets a fresh PostgreSQL
+database for its run, in `DATABASE_URL`; use `sqlx::query`, not the
+`query!` macros (they would need a database to build). For example:
+
+```toml
+[[chapters.files]]
+name = "borrow_rules.rs"
+role = "example"
+lang = "rust"
+command = "cargo build --bin borrow_rules"
+```
+
+````md
+## borrow_rules.rs
+
+```rust
+fn main() {
+    let text = String::from("hi");
+    let owner = text;
+    println!("{text} {owner}");
+}
+```
+
+```output
+error[E0382]: borrow of moved value: `text`
+ --> borrow_rules.rs:4:16
+  |
+2 |     let text = String::from("hi");
+  |         ---- move occurs because `text` has type `String`, which does not implement the `Copy` trait
+3 |     let owner = text;
+  |                 ---- value moved here
+4 |     println!("{text} {owner}");
+  |                ^^^^ value borrowed here after move
+  |
+help: consider cloning the value if the performance cost is acceptable
+  |
+3 |     let owner = text.clone();
+  |                     ++++++++
+
+For more information about this error, try `rustc --explain E0382`.
+error: could not compile `borrow_rules` (bin "borrow_rules") due to 1 previous error
+```
+````
+
+The `content` workflow runs the Rust examples in a job of their own, in PT
+and EN.
 
 **Panel kinds.** A `panel` block has a `kind`, an optional `title` and an
 optional `caption`, plus the fields of its kind. Non-text fields (`kind`,

@@ -1,0 +1,32 @@
+# The crate pin table of the lesson examples (ADR 034).
+#
+# An example's `files.deps` in `meta.toml` lists crate names only; each name
+# must be a key of `[workspace.dependencies]` below, where its exact version
+# and features live. `run-examples` generates one workspace per run with
+# this table and a copy of the committed `Cargo.lock`, and builds with
+# `--locked`, so no run ever picks a newer release.
+#
+# These crates are not dependencies of Lambdaria: they exist only for the
+# examples. Adding or bumping one is a Dev PR that updates this table and
+# the lock together (`cargo update` in this folder), never a content PR.
+#
+# The `pin-table` member depends on every crate below, so `Cargo.lock`
+# holds all of them.
+
+[workspace]
+resolver = "3"
+members = ["pin-table"]
+
+[workspace.dependencies]
+anyhow = "=1.0.105"
+axum = "=0.8.9"
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.157"
+sqlx = { version = "=0.9.1", default-features = false, features = ["postgres", "runtime-tokio", "macros", "migrate"] }
+thiserror = "=2.0.21"
+tokio = { version = "=1.54.1", features = ["full"] }
+# `util` brings `ServiceExt::oneshot`: the axum examples call their router
+# in-process, with no port.
+tower = { version = "=0.5.3", features = ["util"] }
+tracing = "=0.1.44"
+tracing-subscriber = "=0.3.23"

@@ -83,6 +83,34 @@ Atlas code verbatim. EN translates it:
 - **Translate a master's code consistently:** a class renamed in chapter 1 has
   the same EN name in chapter 4 and in that master's questions.
 
+### Rust code
+
+The Rust track (C1) writes its code for the lesson; there is no Atlas copy.
+The same rules apply, plus these:
+
+- **Both copies are written together.** PT code uses Portuguese identifiers,
+  strings and comments **in ASCII** (`saldo`, `indice`, `"valor invalido"`:
+  no accents, so `non_ascii_idents` never matters); EN code uses English
+  ones. Same line count, line for line.
+- **File names are `<stem>.rs`,** the stem in `snake_case` (letters, digits
+  and `_`), translated with the code: `regras_de_posse.rs` in PT,
+  `borrow_rules.rs` in EN. The `##` heading carries it, and the shown
+  command follows it (`cargo run --bin borrow_rules`).
+- **Edition 2024, the pinned toolchain and the pinned crates only**
+  (`crates/content/data/rust-examples/`). `files.deps` names crates, never
+  versions; a crate missing from the table is a Dev PR first.
+- **Deterministic programs only.** No printing of `HashMap` or `HashSet`
+  iteration order (sort first, or use `BTreeMap`); no thread or task
+  interleaving in the output (join first, then print in a fixed order); no
+  timings, addresses, or random numbers without a fixed seed; no network
+  beyond the local PostgreSQL; no files outside the run's folder. Axum
+  examples call the router in-process with `tower::ServiceExt::oneshot`
+  and open no port.
+- **Compiler and clippy messages are real** (`cargo build` and
+  `cargo clippy` examples). They quote the code, so the EN message quotes
+  the EN identifiers: re-run it, never translate it. The English text of
+  the message stays English in PT too, as the compiler prints it.
+
 ## Real outputs: re-run, never translate
 
 Every `output` block is the real output of running its code (spec 7.1). If the
@@ -91,19 +119,27 @@ by **running the EN code**, never by translating the PT output.
 
 - Java examples run on JDK 25 as Java 21 source, `java --source 21 <File>.java`, with the
   example's Maven `deps` on the classpath.
-- `run-examples` runs every Java example of a language and compares what it
+- Rust examples run on the pinned toolchain, each as its `files.command`
+  says (`cargo run`, `build`, `test` or `clippy`), with the pinned crates
+  ([content-format.md](../docs/content-format.md), "Real outputs").
+- `run-examples` runs every example of a language and compares what it
   prints with its `output` block; the `content` workflow runs it on the PT
-  and the EN examples of every PR that touches `content/`. It needs a JDK 25 (from
-  `JAVA_HOME`, or `java` on the `PATH`) and, for examples with `deps`,
-  Maven (`mvn`):
+  and the EN examples of every PR that touches `content/`, one job per
+  track. Java needs a JDK 25 (from `JAVA_HOME`, or `java` on the `PATH`)
+  and, for examples with `deps`, Maven (`mvn`); Rust needs the pinned
+  toolchain, and `DATABASE_URL` plus `psql` for the sqlx examples (see
+  CONTRIBUTING.md):
 
 ```sh
 cargo run -p lambdaria-content -- run-examples content --lang en --only <track>/<island>
 ```
 
 - The comparison ignores carriage returns, trailing spaces on each line and
-  trailing blank lines. stderr counts only when the recorded output shows an
-  exception, as in the Atlas `conferir-java.js`.
+  trailing blank lines. For Java, stderr counts only when the recorded
+  output shows an exception, as in the Atlas `conferir-java.js`; for Rust,
+  when it shows a panic. Rust paths, the generated package name, cargo's
+  status lines, the panic thread id and test times are normalized first
+  (content-format.md).
 
 - An output that shows a time, an id or a hash differs from run to run; keep
   the one your run printed, as the PT does.
@@ -111,7 +147,8 @@ cargo run -p lambdaria-content -- run-examples content --lang en --only <track>/
 **The varies list.** A few outputs cannot be the same on every machine (a
 timing, an operating system message, a count that depends on identity
 hashing). They are listed in `crates/content/data/run-examples-varies.toml`
-(master path, example file name and reason). `run-examples` still runs a
+(master path, example file name and reason, plus `track = "rust"` for a Rust
+example; without it the entry means Java). `run-examples` still runs a
 listed example, and it must finish without an error or a timeout, but it
 does not compare its output: it prints a warning ("output varies by
 machine").

@@ -52,3 +52,4 @@ Decisions are not deleted; when one changes, a new ADR supersedes the old one.
 | 031 | [Progress, unlocking, spaced review and guest receipts](031-progress-unlocking-review-receipts.md) | Accepted | 2026-12-07 |
 | 032 | [Diagonal steps take √2 times as long](032-diagonal-step-timing.md) | Accepted | 2026-12-07 |
 | 033 | [The solo boss battle: a shared machine, judged on the server](033-solo-boss-battle.md) | Accepted | 2026-12-07 |
+| 034 | [Per-language example runners](034-per-language-example-runners.md) | Accepted | 2026-12-07 |

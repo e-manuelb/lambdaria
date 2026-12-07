@@ -254,6 +254,30 @@ pub enum RunError {
     Maven(String),
     /// A dependency jar that Maven did not put where expected.
     MissingJar(PathBuf),
+    /// An example of a track that no runner of this run takes.
+    NoRunner(Track),
+    /// A language's toolchain is missing (a JDK, the pinned Rust release),
+    /// with what was tried and how to install it.
+    Toolchain { track: Track, message: String },
+    /// A bundled file of `data/rust-examples/` that cannot be read.
+    PinFile(String),
+    /// A Rust example's `deps` names a crate that is not in the pin table.
+    UnknownCrate { name: String, example: String },
+    /// A Rust example's command is not one of the four forms the runner
+    /// runs, or its `--bin` is not the file's stem; with why.
+    BadRustCommand { command: String, reason: String },
+    /// A Rust example's file name that cannot be a binary's file.
+    BadRustFileName(String),
+    /// The run would change these crates in the committed `Cargo.lock`.
+    LockChanged(Vec<String>),
+    /// A `cargo` step of the preparation failed; its output.
+    Cargo(String),
+    /// The examples' builds went past their limit.
+    BuildTimedOut,
+    /// An example uses `sqlx` but `DATABASE_URL` is not set.
+    NoDatabase { example: String },
+    /// Creating or dropping an example's database failed; `psql`'s output.
+    Database(String),
 }
 
 impl RunError {
@@ -281,6 +305,46 @@ impl fmt::Display for RunError {
             RunError::MissingJar(path) => {
                 write!(f, "Maven did not copy the jar {}", path.display())
             }
+            RunError::NoRunner(track) => {
+                write!(f, "no runner for the {track} examples in this run")
+            }
+            RunError::Toolchain { track, message } => {
+                write!(
+                    f,
+                    "the {track} toolchain for the examples is missing: {message}"
+                )
+            }
+            RunError::PinFile(message) => {
+                write!(f, "crates/content/data/rust-examples: {message}")
+            }
+            RunError::UnknownCrate { name, example } => write!(
+                f,
+                "{example}: crate `{name}` is not in the pin table (crates/content/data/rust-examples/Cargo.toml); adding a crate is a Dev PR"
+            ),
+            RunError::BadRustCommand { command, reason } => write!(
+                f,
+                "command `{command}`: {reason}; a Rust example runs `cargo run|build|test|clippy --bin <stem>`, optionally with `--release`"
+            ),
+            RunError::BadRustFileName(name) => write!(
+                f,
+                "file `{name}` is not a Rust example file name: `<stem>.rs`, the stem of letters, digits and `_`"
+            ),
+            RunError::LockChanged(crates) => write!(
+                f,
+                "the run would change {} in crates/content/data/rust-examples/Cargo.lock; update the pin table and the lock together in a Dev PR",
+                crates.join(", ")
+            ),
+            RunError::Cargo(message) => write!(f, "cargo: {message}"),
+            RunError::BuildTimedOut => write!(
+                f,
+                "the Rust examples' builds took longer than {:?}",
+                crate::run::rust::BUILD_LIMIT
+            ),
+            RunError::NoDatabase { example } => write!(
+                f,
+                "{example} uses sqlx and needs a PostgreSQL: set DATABASE_URL (see CONTRIBUTING.md, \"Database tests\")"
+            ),
+            RunError::Database(message) => write!(f, "psql: {message}"),
         }
     }
 }

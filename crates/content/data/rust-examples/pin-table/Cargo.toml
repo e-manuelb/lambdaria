@@ -1,0 +1,19 @@
+# Depends on every crate of the pin table, so the committed `Cargo.lock`
+# holds them all (ADR 034). It has no code of its own.
+[package]
+name = "pin-table"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+anyhow.workspace = true
+axum.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tower.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true

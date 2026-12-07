@@ -1,0 +1,18 @@
+id = "tests"
+order = 2
+techniques = []
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "sums.rs"
+role = "example"
+lang = "rust"
+command = "cargo test --bin sums"
+
+[[chapters.files]]
+name = "lint.rs"
+role = "example"
+lang = "rust"
+command = "cargo clippy --bin lint"

@@ -75,7 +75,7 @@ cannot all run in the same place.
 - **Rule:** an island is added to `i18n.toml` in the same PR that completes
   its EN, and from then on its EN is mandatory.
 - The checks live in `crates/content/src/check.rs`, `cross.rs`,
-  `baseline.rs`, `gaps.rs`, `run.rs` and `varies.rs`; the workflows are `.github/workflows/ci.yml`, `content.yml` and
+  `baseline.rs`, `gaps.rs`, `run/` (one runner per language, ADR 034) and `varies.rs`; the workflows are `.github/workflows/ci.yml`, `content.yml` and
   the quiz repository's `check.yml`.
 
 ## Links
