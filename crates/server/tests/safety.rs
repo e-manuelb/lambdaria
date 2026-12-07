@@ -362,39 +362,26 @@ async fn unknown_player_id_is_ignored(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn a_second_tab_of_the_muter_stops_hearing_too(pool: PgPool) {
+async fn a_block_updates_both_accounts(pool: PgPool) {
     let (_, ana) = account(&pool, "Ana", Lang::Pt, 0).await;
     let (_, bia) = account(&pool, "Bia", Lang::Pt, 0).await;
     let addr = spawn_server(settings(), Some(pool.clone())).await;
-    let mut phone = join(addr, Some(&ana), Lang::Pt).await;
-    let mut laptop = join(addr, Some(&ana), Lang::Pt).await;
+    // One account plays on one connection at a time (ADR 039), so each
+    // has one here.
+    let mut a = join(addr, Some(&ana), Lang::Pt).await;
     let mut b = join(addr, Some(&bia), Lang::Pt).await;
-    let mut b_tab = join(addr, Some(&bia), Lang::Pt).await;
 
-    // A blocks B from the phone: every connection of both accounts updates.
-    send(&mut phone, ClientMsg::Block { id: b.id }).await;
-    let both_b = {
-        let mut ids = vec![b.id, b_tab.id];
-        ids.sort();
-        ids
-    };
-    let both_a = {
-        let mut ids = vec![phone.id, laptop.id];
-        ids.sort();
-        ids
-    };
-    assert_eq!(next_hidden(&mut phone.client).await, both_b);
-    assert_eq!(next_hidden(&mut laptop.client).await, both_b);
-    assert_eq!(next_hidden(&mut b.client).await, both_a);
-    assert_eq!(next_hidden(&mut b_tab.client).await, both_a);
+    // A blocks B: the connections of both accounts update.
+    send(&mut a, ClientMsg::Block { id: b.id }).await;
+    assert_eq!(next_hidden(&mut a.client).await, vec![b.id]);
+    assert_eq!(next_hidden(&mut b.client).await, vec![a.id]);
 
     say(&mut b, "alguém?").await;
     let b_id = b.id;
     next_from(&mut b, b_id).await;
-    assert_nothing_from(&mut laptop, b.id).await;
-    assert_nothing_from(&mut phone, b.id).await;
-    speak(&mut laptop, "não").await;
-    assert_nothing_from(&mut b_tab, laptop.id).await;
+    assert_nothing_from(&mut a, b.id).await;
+    speak(&mut a, "não").await;
+    assert_nothing_from(&mut b, a.id).await;
 }
 
 #[sqlx::test]
@@ -485,23 +472,25 @@ async fn forged_ids_from_another_room_are_refused(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn mute_hides_gestures_on_the_second_tab(pool: PgPool) {
+async fn mute_hides_gestures_on_the_next_connection(pool: PgPool) {
     let (_, ana) = account(&pool, "Ana", Lang::Pt, 0).await;
     let (_, bia) = account(&pool, "Bia", Lang::Pt, 0).await;
     let addr = spawn_server(settings(), Some(pool.clone())).await;
     let mut phone = join(addr, Some(&ana), Lang::Pt).await;
-    let mut laptop = join(addr, Some(&ana), Lang::Pt).await;
     let mut b = join(addr, Some(&bia), Lang::Pt).await;
 
-    // A mutes B from the phone; the laptop gets the new list too.
+    // A mutes B from the phone.
     send(&mut phone, ClientMsg::Mute { id: b.id }).await;
     assert_eq!(next_hidden(&mut phone.client).await, vec![b.id]);
-    assert_eq!(next_hidden(&mut laptop.client).await, vec![b.id]);
 
-    // B waves: neither of A's tabs gets the gesture.
+    // The laptop takes the phone's place (ADR 039) and starts with the
+    // stored mute.
+    let mut laptop = join(addr, Some(&ana), Lang::Pt).await;
+    assert_eq!(laptop.hidden, vec![b.id]);
+
+    // B waves: the laptop does not get the gesture.
     wave(&mut b).await;
     assert_nothing_from(&mut laptop, b.id).await;
-    assert_nothing_from(&mut phone, b.id).await;
 }
 
 #[sqlx::test]

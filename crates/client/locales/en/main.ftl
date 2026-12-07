@@ -3,6 +3,8 @@ status-connecting = Connecting…
 status-connected = Connected (protocol { $protocol })
 status-disconnected = Offline. Retrying…
 status-must-reload = The game was updated. Please reload the page.
+replaced-notice = You signed in from another window or device. This one was disconnected.
+replaced-play-here = Play here
 
 # Rooms. The server sends the key and the number $n.
 room-plaza = Plaza { $n }

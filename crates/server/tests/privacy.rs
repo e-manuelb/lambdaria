@@ -672,17 +672,18 @@ async fn delete_closes_open_connections(pool: PgPool) {
     let w = world(&pool).await;
     let app = app_with(settings(), Some(support::server_pool(&pool)));
     let addr = serve(&app).await;
-    // Ana on two devices, Bia on one.
+    // Ana's phone, then her laptop, which takes the phone's place
+    // (ADR 039: 4001), and Bia.
     let mut phone = join(addr, Some(&w.ana_cookie), Lang::Pt).await;
     let mut laptop = join(addr, Some(&w.ana_cookie), Lang::Pt).await;
+    assert_eq!(closed_with(&mut phone.client).await, 4001);
     let mut bia = join(addr, Some(&w.bia_cookie), Lang::Pt).await;
 
     let response = send(&app, delete_req(Some(&w.ana_cookie), CONFIRM)).await;
     assert_eq!(response.status(), StatusCode::NO_CONTENT);
 
-    assert_eq!(closed_with(&mut phone.client).await, 1000);
     assert_eq!(closed_with(&mut laptop.client).await, 1000);
-    // Bia stays connected: she sees Ana leave, twice, and still chats.
+    // Bia stays connected: she sees Ana leave, and still chats.
     support::chat::say(&mut bia, "still here").await;
     match support::chat::next_chat(&mut bia.client).await {
         lambdaria_shared::protocol::ServerMsg::Said { text, .. } => assert_eq!(text, "still here"),

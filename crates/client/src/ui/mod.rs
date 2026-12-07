@@ -21,6 +21,7 @@ pub mod legal;
 pub mod message_menu;
 pub mod npc;
 pub mod player_card;
+pub mod replaced;
 pub mod report;
 pub mod toast;
 

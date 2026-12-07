@@ -397,7 +397,6 @@ async fn also_mute_mutes(pool: PgPool) {
     let (bia_id, bia) = account(&pool, "Bia", Lang::Pt, 0).await;
     let addr = spawn_server(settings(), Some(pool.clone())).await;
     let mut a = join(addr, Some(&ana), Lang::Pt).await;
-    let mut laptop = join(addr, Some(&ana), Lang::Pt).await;
     let mut b = join(addr, Some(&bia), Lang::Pt).await;
     let msg = speak(&mut b, "chato").await;
 
@@ -405,12 +404,16 @@ async fn also_mute_mutes(pool: PgPool) {
         report(&mut a, b.id, Some(msg), None, true).await,
         ServerMsg::Reported
     );
-    // As a mute from Task 11: stored, and every tab of A updates.
+    // As a mute from Task 11: stored, and A's list updates.
     assert_eq!(next_hidden(&mut a.client).await, vec![b.id]);
-    assert_eq!(next_hidden(&mut laptop.client).await, vec![b.id]);
     assert_eq!(mutes(&pool).await, vec![(ana_id, bia_id)]);
     speak(&mut b, "ainda chato").await;
     assert_nothing_from(&mut a, b.id).await;
+    // A's next connection (here a laptop taking the place of the first,
+    // ADR 039) starts with the stored mute.
+    let mut laptop = join(addr, Some(&ana), Lang::Pt).await;
+    assert_eq!(laptop.hidden, vec![b.id]);
+    speak(&mut b, "ainda chato").await;
     assert_nothing_from(&mut laptop, b.id).await;
 }
 

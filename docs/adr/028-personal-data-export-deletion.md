@@ -83,6 +83,10 @@ expand-only within M2 (ADR 022).
   directory also remembers deleted ids, so a connection that read its
   session just before the deletion and joins just after it is closed at
   once. Ids are never reused, so that set stays right.
+  *Note 2026-12-07 (ADR 039):* an account now has one live connection,
+  so the directory keeps one seat per account (`Membership::seat`)
+  instead of a list of senders; deletion ends that connection the same
+  way, with code 1000.
 - **Both routes need a valid session and the client's `Origin`.**
   `POST /me/delete` goes through the general check (`check_origin`), as
   every `POST`. `GET /me/export` checks it itself with the same rule: the

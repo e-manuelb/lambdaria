@@ -19,6 +19,8 @@ const KEYS: &[&str] = &[
     "status-connected",
     "status-disconnected",
     "status-must-reload",
+    "replaced-notice",
+    "replaced-play-here",
     "minimap-plaza",
     "minimap-study-room",
     "minimap-show",

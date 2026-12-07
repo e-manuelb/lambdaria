@@ -10,7 +10,7 @@
 //! comes back out always fits.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -32,24 +32,59 @@ pub struct Rooms {
     /// Book ch. 16 (Mutex): one connection at a time changes the list. It
     /// is a plain `std` mutex because nothing awaits while holding it.
     plazas: Mutex<HashMap<PlazaKey, Plaza>>,
-    /// The open connections of each account, to close them when the
-    /// account is deleted (ADR 028).
-    closers: Mutex<Closers>,
+    /// The one live connection of each account (ADR 039), to close it
+    /// when another takes its place or the account is deleted (ADR 028).
+    seats: Mutex<Seats>,
+    /// The next seat number, so a connection only ever frees its own seat.
+    next_seat: AtomicU64,
 }
 
-/// How [`Rooms::close_account`] reaches every connection of an account.
+/// Why the server ends a connection of an account by itself.
+// Book ch. 6 (enums): the connection matches on it to pick its close code
+// and reason.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ended {
+    /// The account was deleted (ADR 028).
+    Deleted,
+    /// A newer connection of the account took this one's place (ADR 039).
+    Replaced,
+}
+
+/// Every account's seat: who plays it now, and the accounts deleted.
 #[derive(Debug, Default)]
-struct Closers {
-    /// One sender per open connection of the account; the connection
-    /// holds the receiver ([`Membership::closed`]).
-    // Book ch. 8 (collections): a `HashMap` from the account id to a
-    // `Vec` of its connections, since one account may play on many tabs.
-    by_account: HashMap<i64, Vec<oneshot::Sender<()>>>,
+struct Seats {
+    /// The live connection of each account. One per account: taking a
+    /// seat tells the connection that had it to end.
+    // Book ch. 8 (collections): a `HashMap` from the account id to its one
+    // live connection.
+    by_account: HashMap<i64, Holder>,
     /// Accounts deleted since the server started. A connection that read
-    /// its session just before the deletion may join just after it; it is
-    /// closed at once. Account ids are never reused, so the set stays
-    /// right, and deletions are rare, so it stays small.
+    /// its session just before the deletion may take a seat just after
+    /// it; it is told at once. Account ids are never reused, so the set
+    /// stays right, and deletions are rare, so it stays small.
     deleted: HashSet<i64>,
+}
+
+/// The connection holding an account's seat.
+#[derive(Debug)]
+struct Holder {
+    /// Which seat: a connection frees only the seat with its own number,
+    /// so an old connection ending late never frees a newer one's.
+    number: u64,
+    /// Tells the connection why it must end; it holds the receiver
+    /// ([`Seat::ended`]).
+    end: oneshot::Sender<Ended>,
+}
+
+/// An account's place in the world, held by one connection (ADR 039).
+/// Dropping it frees the place, unless a newer connection took it.
+#[derive(Debug)]
+pub struct Seat {
+    pub account: i64,
+    number: u64,
+    /// Gets the reason when the server ends this connection.
+    ended: Option<oneshot::Receiver<Ended>>,
+    rooms: Arc<Rooms>,
 }
 
 /// Which plaza: its language and its number in that language.
@@ -97,9 +132,9 @@ pub struct Membership {
     inbox: mpsc::UnboundedSender<Command>,
     /// The name of that room, which the chat stores with each message.
     room: RoomName,
-    /// Gets a `()` when the account behind this player is deleted: the
-    /// connection then closes. `None` for a guest.
-    pub closed: Option<oneshot::Receiver<()>>,
+    /// The account's seat, which tells the connection when to close
+    /// (ADR 028, ADR 039). `None` for a guest.
+    pub seat: Option<Seat>,
     rooms: Arc<Rooms>,
 }
 
@@ -109,7 +144,8 @@ impl Rooms {
             settings,
             next_id: AtomicU32::new(1),
             plazas: Mutex::new(HashMap::new()),
-            closers: Mutex::default(),
+            seats: Mutex::default(),
+            next_seat: AtomicU64::new(1),
         }
     }
 
@@ -127,22 +163,23 @@ impl Rooms {
     }
 
     /// Like [`Rooms::join`], with a chosen name and look: a signed-in
-    /// account's (ADR 023) instead of a random guest's. `account` is
-    /// `None` for a guest; `hides` is who the player does not hear
-    /// (ADR 027).
+    /// account's (ADR 023) instead of a random guest's. `seat` is the
+    /// account's ([`Rooms::take_seat`]), `None` for a guest; `hides` is
+    /// who the player does not hear (ADR 027).
     pub fn join_as(
         self: &Arc<Self>,
         lang: Lang,
         name: String,
         look: Look,
-        account: Option<i64>,
+        seat: Option<Seat>,
         hides: HashSet<Who>,
     ) -> Membership {
         let id = PlayerId(self.next_id.fetch_add(1, Ordering::Relaxed));
         // Book ch. 6 (Option): `map_or` gives the guest variant when there
-        // is no account.
-        let who = account.map_or(Who::Guest(id), Who::Account);
-        let closed = account.map(|account| self.watch_account(account));
+        // is no seat.
+        let who = seat
+            .as_ref()
+            .map_or(Who::Guest(id), |seat| Who::Account(seat.account));
         // Book ch. 16 (channels): a bounded channel per guest, from the room
         // to the connection. The room holds the sender, the connection the
         // receiver.
@@ -214,44 +251,66 @@ impl Rooms {
             plaza: plaza_room.inbox.clone(),
             inbox: plaza_room.inbox.clone(),
             room: room_name,
-            closed,
+            seat,
             rooms: Arc::clone(self),
         }
     }
 
-    /// Registers a new connection of `account`; the receiver gets a `()`
-    /// when the account is deleted, at once if it already was.
-    fn watch_account(&self, account: i64) -> oneshot::Receiver<()> {
-        let (tx, rx) = oneshot::channel();
-        let mut closers = self.closers.lock().unwrap_or_else(|e| e.into_inner());
-        if closers.deleted.contains(&account) {
+    /// Takes the seat of `account` for a new connection: the connection
+    /// that had it, if any, is told to end with [`Ended::Replaced`], so
+    /// the newest connection wins (ADR 039). A deleted account's seat
+    /// says [`Ended::Deleted`] at once.
+    ///
+    /// Taken before the connection reads anything for its `Welcome`, so
+    /// the old connection stops playing as early as possible.
+    // Book ch. 16 (Mutex): the swap happens under one lock, so two
+    // connections taking the seat at the same moment are put in an order:
+    // the second one ends the first, and exactly one stays.
+    pub fn take_seat(self: &Arc<Self>, account: i64) -> Seat {
+        let (end, ended) = oneshot::channel();
+        let number = self.next_seat.fetch_add(1, Ordering::Relaxed);
+        let mut seats = self.seats.lock().unwrap_or_else(|e| e.into_inner());
+        if seats.deleted.contains(&account) {
             // The receiver is right here, so this send cannot fail.
-            let _ = tx.send(());
-            return rx;
+            let _ = end.send(Ended::Deleted);
+        } else if let Some(old) = seats.by_account.insert(account, Holder { number, end }) {
+            // Fails only if that connection already ended: nobody to tell.
+            let _ = old.end.send(Ended::Replaced);
         }
-        let senders = closers.by_account.entry(account).or_default();
-        // Forget connections that have ended.
-        senders.retain(|s| !s.is_closed());
-        senders.push(tx);
-        rx
+        Seat {
+            account,
+            number,
+            ended: Some(ended),
+            rooms: Arc::clone(self),
+        }
     }
 
-    /// Closes every open connection of a deleted account (ADR 028), and
-    /// any it opens later with a session read before the deletion.
-    /// Returns how many were open.
+    /// Frees the seat of `account` if seat `number` still holds it.
+    fn free_seat(&self, account: i64, number: u64) {
+        let mut seats = self.seats.lock().unwrap_or_else(|e| e.into_inner());
+        if seats
+            .by_account
+            .get(&account)
+            .is_some_and(|holder| holder.number == number)
+        {
+            seats.by_account.remove(&account);
+        }
+    }
+
+    /// Closes the open connection of a deleted account (ADR 028), and any
+    /// it opens later with a session read before the deletion. Returns
+    /// how many were open: 0 or 1.
     pub fn close_account(&self, account: i64) -> usize {
-        let mut closers = self.closers.lock().unwrap_or_else(|e| e.into_inner());
-        closers.deleted.insert(account);
-        // Book ch. 8 (HashMap::remove): takes the `Vec` out of the map,
-        // owned, so each sender can be consumed by `send`.
-        let senders = closers.by_account.remove(&account).unwrap_or_default();
-        // Book ch. 13 (iterators): `send` takes the sender by value and
-        // fails only if that connection already ended; count the rest.
-        senders
-            .into_iter()
-            .map(|sender| sender.send(()))
-            .filter(Result::is_ok)
-            .count()
+        let mut seats = self.seats.lock().unwrap_or_else(|e| e.into_inner());
+        seats.deleted.insert(account);
+        // Book ch. 8 (HashMap::remove): takes the holder out of the map,
+        // owned, so its sender can be consumed by `send`, which fails
+        // only if that connection already ended.
+        let told = seats
+            .by_account
+            .remove(&account)
+            .is_some_and(|holder| holder.end.send(Ended::Deleted).is_ok());
+        usize::from(told)
     }
 
     /// Puts a guest who went through a door into the room it leads to, in
@@ -420,6 +479,41 @@ impl Membership {
     }
 }
 
+impl Seat {
+    /// Completes with the reason the server ends this connection, or
+    /// never while it keeps its seat.
+    pub async fn ended(&mut self) -> Ended {
+        if let Some(rx) = &mut self.ended {
+            // `Err` would mean the sender was dropped without a word,
+            // which only happens once the seat was freed; forget the
+            // receiver then, as a finished one must not be awaited again.
+            if let Ok(reason) = rx.await {
+                self.ended = None;
+                return reason;
+            }
+            self.ended = None;
+        }
+        std::future::pending().await
+    }
+
+    /// The reason, if the server has already ended this connection,
+    /// without waiting. The connection checks it before judging each
+    /// frame, so a frame read after a takeover is never played.
+    pub fn ended_now(&mut self) -> Option<Ended> {
+        let reason = self.ended.as_mut()?.try_recv().ok()?;
+        self.ended = None;
+        Some(reason)
+    }
+}
+
+// Book ch. 15 (Drop): the seat is freed however the connection ends, but
+// only if it is still this connection's (see `free_seat`).
+impl Drop for Seat {
+    fn drop(&mut self) {
+        self.rooms.free_seat(self.account, self.number);
+    }
+}
+
 // Book ch. 15 (Drop): this runs however the connection ends (a close, an
 // error, a panic), so a guest can never stay in a room after leaving.
 impl Drop for Membership {
@@ -487,31 +581,61 @@ mod tests {
         assert_eq!(rooms.plaza_numbers(Lang::Pt), vec![1, 2]);
     }
 
-    #[tokio::test]
-    async fn close_account_reaches_its_connections_only() {
-        let rooms = rooms(50, 60_000);
-        let join = |account| {
-            rooms.join_as(
-                Lang::Pt,
-                "x".into(),
-                guest::look(),
-                Some(account),
-                HashSet::new(),
-            )
-        };
-        let mut phone = join(1);
-        let mut laptop = join(1);
-        let mut other = join(2);
-        let guest = rooms.join(Lang::Pt);
-        assert!(guest.closed.is_none());
+    fn seated(rooms: &Arc<Rooms>, account: i64) -> Membership {
+        rooms.join_as(
+            Lang::Pt,
+            "x".into(),
+            guest::look(),
+            Some(rooms.take_seat(account)),
+            HashSet::new(),
+        )
+    }
 
-        assert_eq!(rooms.close_account(1), 2);
-        assert_eq!(phone.closed.as_mut().unwrap().try_recv(), Ok(()));
-        assert_eq!(laptop.closed.as_mut().unwrap().try_recv(), Ok(()));
-        assert!(other.closed.as_mut().unwrap().try_recv().is_err());
+    fn ended_now(member: &mut Membership) -> Option<Ended> {
+        member.seat.as_mut().unwrap().ended_now()
+    }
+
+    #[tokio::test]
+    async fn the_newest_connection_takes_the_seat() {
+        let rooms = rooms(50, 60_000);
+        let mut phone = seated(&rooms, 1);
+        let mut other = seated(&rooms, 2);
+        assert_eq!(ended_now(&mut phone), None);
+
+        let mut laptop = seated(&rooms, 1);
+        assert_eq!(ended_now(&mut phone), Some(Ended::Replaced));
+        assert_eq!(ended_now(&mut laptop), None);
+        assert_eq!(
+            ended_now(&mut other),
+            None,
+            "another account keeps its seat"
+        );
+
+        // The replaced connection ends late: the laptop keeps the seat,
+        // and is still the one a deletion reaches.
+        drop(phone);
+        assert_eq!(rooms.close_account(1), 1);
+        assert_eq!(ended_now(&mut laptop), Some(Ended::Deleted));
+    }
+
+    #[tokio::test]
+    async fn close_account_reaches_its_connection_only() {
+        let rooms = rooms(50, 60_000);
+        let mut laptop = seated(&rooms, 1);
+        let mut other = seated(&rooms, 2);
+        let guest = rooms.join(Lang::Pt);
+        assert!(guest.seat.is_none());
+
+        assert_eq!(rooms.close_account(1), 1);
+        assert_eq!(ended_now(&mut laptop), Some(Ended::Deleted));
+        assert_eq!(ended_now(&mut other), None);
         // A late join of the deleted account is told at once.
-        let mut late = join(1);
-        assert_eq!(late.closed.as_mut().unwrap().try_recv(), Ok(()));
+        let mut late = seated(&rooms, 1);
+        assert_eq!(ended_now(&mut late), Some(Ended::Deleted));
+        // A connection that ended frees its seat: nothing left to close.
+        drop(laptop);
+        drop(late);
+        assert_eq!(rooms.close_account(1), 0);
     }
 
     #[tokio::test]
