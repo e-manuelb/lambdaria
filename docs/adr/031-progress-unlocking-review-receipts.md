@@ -4,8 +4,8 @@
 - **Date:** 2026-12-07
 
 This ADR grows with M3: this first part (Task 9) covers progress and
-unlocking. Guest receipts (Task 11) and spaced review (Task 12) add their
-own sections.
+unlocking. Guest receipts (Task 11, below) and spaced review (Task 12) add
+their own sections.
 
 ## Context
 
@@ -62,7 +62,7 @@ client draws.
   progress plus `reviews_due`, empty until Task 12) goes to a signed-in
   account after each `Welcome`, right after the chat access, and again
   after every change. It is an addition to protocol version 2 (ADR 020's
-  rule). A guest gets none until receipts exist (Task 11).
+  rule). A guest gets one only in answer to its receipts (Task 11, below).
 
 Alternatives that lost:
 
@@ -90,10 +90,101 @@ Alternatives that lost:
   `crates/server/src/privacy.rs`, migration `0011_progress.sql`, tests in
   `crates/server/tests/progress.rs`.
 
+## Guest receipts (M3 Task 11, 2026-12-07)
+
+### Context
+
+Guests have no account, so the server stores nothing for them. The spec
+says a guest's progress stays in the browser and moves to the account on
+login (8.1). The server is still the judge: whatever the browser keeps and
+sends back must be something the server itself said, not something the
+browser made up.
+
+### Decision
+
+- **Signed receipts.** When a guest finishes a chapter, `ChapterDone`
+  carries a `Receipt { kind, issued_at, mac }`: `kind` is
+  `Chapter { master, chapter, extra }` (or `Boss { boss }`, issued from
+  Task 14 on), `issued_at` is in seconds since the Unix epoch, and `mac` is
+  the HMAC-SHA256 (RFC 2104) of a fixed text made of a domain tag
+  (`lambdaria-receipt-v1`), the kind's fields and the time, one per line,
+  in lowercase hex. For an account the field is left out of the JSON, so
+  the Task 10 frame is unchanged (additive, ADR 020).
+- **The key.** `server_keys` (migration 0012) holds one row per named
+  key. The `receipts` key is 32 bytes from the operating system's random
+  source, made on first use: every server inserts its own with
+  `ON CONFLICT DO NOTHING` and reads back the row that won, so two servers
+  starting at once agree. It is kept in memory after the first read. It is
+  never exported, logged, put in an error or sent; its `Debug` prints no
+  byte (`tests/receipt_logs.rs` checks the logs of a whole flow).
+  Deleting the row rotates it: every older receipt stops counting.
+- **HMAC from the `hmac` crate**, not hand-written. The M3 plan first
+  proposed about 20 lines over `sha2`; the Tech Lead chose RustCrypto's
+  `hmac` 0.13 instead (the same family and `digest` version as `sha2`
+  0.11, and already in the build through sqlx, so no new crate is
+  compiled). Crypto code is safer reviewed by many than written once. The
+  tag is checked with `Mac::verify_slice`, constant time through `subtle`.
+  The RFC 4231 vectors (cases 1, 2, 3, 4, 6 and 7) stay as a guard on how
+  the crate is called. Hex encoding is a small hand-written helper: `hex`
+  is not a direct dependency, and two short functions do not justify one.
+- **Validity.** A receipt counts when its MAC matches under the server's
+  key, it is at most **30 days** old, it is dated at most **5 minutes**
+  ahead of the server's clock (room for a clock moved back a little; every
+  receipt is dated by this server, so anything later is not one it signed
+  as it stands), and it names a master (and one of its chapters) or a
+  boss on an island guests may play (`guest_may_play`). Anything else is
+  **ignored and counted, never refused**, so one bad receipt does not lose
+  the others. At most **256** receipts are read per message or claim; the
+  rest are ignored and counted too. Logs carry the counts only (valid,
+  forged, expired, not for guests, over the cap).
+- **Back on a new connection.** A guest sends `ClientMsg::GuestProgress
+  { receipts }` after `Welcome`. The valid ones are merged into that
+  connection's progress (which `StartChapter` then uses, so chapter 2
+  opens after chapter 1's receipt), and the server answers
+  `ServerMsg::Progress`. It goes through the study rate limit. An account
+  sending it gets its stored progress back and its receipts are ignored:
+  accounts claim instead.
+- **The claim.** `POST /me/progress/claim` with `{"receipts": [...]}`,
+  behind the session cookie and the `Origin` check of every `POST`,
+  merges the valid receipts into the stored progress and answers
+  `{"merged": n, "ignored": m}`: `merged` counts the valid receipts, even
+  one that changed nothing (a chapter already done), so the answer does
+  not depend on the order of the list and claiming twice gives the same
+  answer. A merge uses the same rule as a chapter finished on the
+  connection (`study::record`), so a receipt never gives more than
+  playing gave, and progress only grows: claiming twice changes nothing.
+  No lessons loaded or no key: 503, and the browser keeps its receipts.
+
+Alternatives that lost:
+
+- Storing guests' progress on the server under a random guest id: a new
+  table of anonymous rows to expire, and a cookie for guests, for what a
+  signed receipt does with no storage.
+- A JSON Web Token library: a much larger dependency for one fixed
+  message format.
+- Refusing a whole message for one bad receipt: a receipt that expired in
+  the browser would make the guest lose every other one.
+
+### Consequences
+
+- A receipt is a bearer token: anyone holding it can claim it. It only
+  ever names first-island progress a guest could earn in minutes, so it is
+  not worth protecting further.
+- A receipt with an id that is not kebab-case does not decode, and makes
+  its whole `GuestProgress` or claim body malformed (as any malformed
+  message): the server never issues one, so only a hand-edited list hits
+  this.
+- Code: `crates/server/src/receipt.rs`, `crates/server/src/auth/claim.rs`,
+  `crates/server/src/ws.rs` (`finish_chapter`, `guest_progress`),
+  `crates/shared/src/study.rs` (`Receipt`, `ClaimRequest`, `ClaimResult`),
+  migration `0012_server_keys.sql`, tests in `crates/server/tests/receipts.rs`
+  and `crates/server/tests/receipt_logs.rs`.
+
 ## Links
 
 - Spec, sections 6.6, 7.2, 8.1 and 9.
-- [M3 plan](../superpowers/plans/m3-lessons.md), Task 9.
+- [M3 plan](../superpowers/plans/m3-lessons.md), Tasks 9 and 11.
+- RFC 2104 (HMAC) and RFC 4231 (HMAC-SHA256 test vectors).
 - ADRs [020](020-interiors-as-rooms.md) (additive protocol changes),
   [028](028-personal-data-export-deletion.md),
   [029](029-content-import-and-store.md).

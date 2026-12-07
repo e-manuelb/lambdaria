@@ -78,8 +78,9 @@ async fn guest_beyond_first_island_gets_sign_in(pool: PgPool) {
         rec.ask(start("round-trip-time", 1)).await,
         ServerMsg::ChapterStarted { .. }
     ));
-    // A guest finishes a chapter (its receipt comes with Task 11), and
-    // gets no progress snapshot: nothing is stored.
+    // A guest finishes a chapter (its `ChapterDone` carries a receipt,
+    // tests/receipts.rs), and gets no progress snapshot: nothing is
+    // stored.
     let done = play_rtt_chapter_1(&mut rec).await;
     assert!(matches!(done, ServerMsg::ChapterDone { .. }), "{done:?}");
     rec.send(ClientMsg::Ping { nonce: 9 }).await;

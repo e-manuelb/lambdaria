@@ -71,3 +71,8 @@ q = "What would have turned this into a clear error?"
 options = ["A timeout", "A bigger log", "A second login button"]
 hint = "Look at how long it waited."
 why = "With a timeout the client stops after a known time and says so."
+
+[[incidents.c2-incident-1.panels]]
+kind = "list"
+title = "Waiting without a limit"
+items = ["The request was sent.", "Nothing said when to stop waiting."]

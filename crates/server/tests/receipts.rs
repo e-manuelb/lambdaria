@@ -1,0 +1,229 @@
+//! Guest receipts and the claim on login (M3 Task 11, ADR 031): a guest's
+//! finished chapter comes back signed, a new connection of the guest gets
+//! it back with `GuestProgress`, and `POST /me/progress/claim` makes it
+//! the account's. Forged, old and out-of-bounds receipts are ignored, not
+//! refused. Against the synthetic study fixtures (ADR 004).
+//!
+//! The tests need a PostgreSQL through `DATABASE_URL`, as in
+//! `tests/study.rs`; each gets a fresh database with the migrations
+//! applied. `key_is_never_logged` is in `tests/receipt_logs.rs`, alone in
+//! its binary so its captured subscriber sees every log line.
+
+use axum::http::StatusCode;
+use lambdaria_server::progress;
+use lambdaria_server::receipt::{self, MAX_AGE_SECS, ReceiptKey};
+use lambdaria_shared::progress::{ChapterProgress, Progress};
+use lambdaria_shared::protocol::{ClientMsg, Lang, ServerMsg, StudyRefusal};
+use lambdaria_shared::study::{ClaimResult, Receipt, ReceiptKind};
+use sqlx::PgPool;
+
+mod support;
+
+use support::chat::{CLIENT_ORIGIN, account, join};
+use support::study::{
+    catalog, claim, guest_receipt, m, refused, spawn_study_server, start, studier, study_router,
+    study_settings,
+};
+
+fn chapter(master: &str, chapter: u8, extra: bool) -> ReceiptKind {
+    ReceiptKind::Chapter {
+        master: m(master),
+        chapter,
+        extra,
+    }
+}
+
+/// Receipts the server must ignore, next to a good one: a MAC copied onto
+/// another chapter, one signed 31 days ago, and one for a master on the
+/// core's second island (Algorithms), which guests may not play. The last
+/// two are signed with the server's real key, so only their content is
+/// wrong.
+async fn bad_receipts(pool: &PgPool, good: &Receipt) -> Vec<Receipt> {
+    let key = ReceiptKey::load_or_create(pool).await.unwrap();
+    let now = receipt::now_secs();
+    let mut forged = good.clone();
+    forged.kind = chapter("packet-loss", 1, false);
+    vec![
+        forged,
+        receipt::issue(
+            &key,
+            chapter("packet-loss", 1, false),
+            now - MAX_AGE_SECS - 1,
+        ),
+        receipt::issue(&key, chapter("sorting", 1, false), now),
+    ]
+}
+
+fn claim_body(receipts: &[Receipt]) -> String {
+    serde_json::json!({ "receipts": receipts }).to_string()
+}
+
+#[sqlx::test]
+async fn guest_progress_restores_session_progress(pool: PgPool) {
+    let catalog = catalog(&pool, true).await;
+    let addr = spawn_study_server(study_settings(), Some(pool.clone()), Some(catalog)).await;
+
+    // A guest finishes chapter 1 and gets its receipt.
+    let receipt = guest_receipt(addr).await;
+    assert_eq!(receipt.kind, chapter("round-trip-time", 1, false));
+    assert_eq!(receipt.mac.len(), 64, "{receipt:?}");
+    // Nothing is stored for a guest.
+    let (rows,): (i64,) = sqlx::query_as("SELECT count(*) FROM progress_chapters")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(rows, 0);
+
+    // A new connection of the guest starts from nothing...
+    let (mut rec, _, snapshot) = studier(addr, None).await;
+    assert_eq!(snapshot, None);
+    assert_eq!(
+        rec.ask(start("round-trip-time", 2)).await,
+        refused(StudyRefusal::OutOfOrder)
+    );
+    // ...until it sends its receipts back. The bad ones are ignored, and
+    // do not lose the good one.
+    let mut receipts = bad_receipts(&pool, &receipt).await;
+    receipts.push(receipt);
+    let ServerMsg::Progress { progress: view } =
+        rec.ask(ClientMsg::GuestProgress { receipts }).await
+    else {
+        panic!("expected the progress after GuestProgress");
+    };
+    let mut expected = Progress::default();
+    expected.chapters.insert(
+        m("round-trip-time"),
+        ChapterProgress {
+            required_done: 1,
+            extra_done: false,
+        },
+    );
+    assert_eq!(view.progress, expected);
+    assert!(view.reviews_due.is_empty());
+
+    // The extra chapter may start now, and finishing it brings its own
+    // receipt.
+    assert!(matches!(
+        rec.ask(start("round-trip-time", 2)).await,
+        ServerMsg::ChapterStarted { chapter: 2, .. }
+    ));
+}
+
+#[sqlx::test]
+async fn forged_and_old_receipts_are_ignored_on_the_socket(pool: PgPool) {
+    let catalog = catalog(&pool, true).await;
+    let addr = spawn_study_server(study_settings(), Some(pool.clone()), Some(catalog)).await;
+    let receipt = guest_receipt(addr).await;
+
+    // Only bad receipts: nothing is restored, and nothing is refused.
+    let (mut rec, ..) = studier(addr, None).await;
+    let receipts = bad_receipts(&pool, &receipt).await;
+    let ServerMsg::Progress { progress: view } =
+        rec.ask(ClientMsg::GuestProgress { receipts }).await
+    else {
+        panic!("expected the progress after GuestProgress");
+    };
+    assert_eq!(view.progress, Progress::default());
+    // The connection goes on as before.
+    assert!(matches!(
+        rec.ask(start("round-trip-time", 1)).await,
+        ServerMsg::ChapterStarted { .. }
+    ));
+}
+
+#[sqlx::test]
+async fn claim_merges_and_is_idempotent(pool: PgPool) {
+    let (ana, cookie) = account(&pool, "Ana", Lang::En, 0).await;
+    let catalog = catalog(&pool, true).await;
+    let addr =
+        spawn_study_server(study_settings(), Some(pool.clone()), Some(catalog.clone())).await;
+    let app = study_router(&pool, catalog);
+    let receipt = guest_receipt(addr).await;
+    let mut receipts = bad_receipts(&pool, &receipt).await;
+    receipts.push(receipt);
+    let body = claim_body(&receipts);
+
+    let (status, answer) = claim(&app, Some(&cookie), Some(CLIENT_ORIGIN), &body).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let answer: ClaimResult = serde_json::from_str(&answer).unwrap();
+    assert_eq!(
+        answer,
+        ClaimResult {
+            merged: 1,
+            ignored: 3
+        }
+    );
+    let after_first = progress::load(&pool, ana).await.unwrap();
+    let done = ChapterProgress {
+        required_done: 1,
+        extra_done: false,
+    };
+    assert_eq!(after_first.chapters.get(&m("round-trip-time")), Some(&done));
+    assert_eq!(after_first.chapters.len(), 1);
+    let (master_done,): (bool,) = sqlx::query_as(
+        "SELECT master_done_at IS NOT NULL FROM progress_chapters WHERE account_id = $1",
+    )
+    .bind(ana)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(master_done, "round-trip-time has one required chapter");
+
+    // Claiming again: the same answer, and nothing changes.
+    let (status, again) = claim(&app, Some(&cookie), Some(CLIENT_ORIGIN), &body).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(serde_json::from_str::<ClaimResult>(&again).unwrap(), answer);
+    assert_eq!(progress::load(&pool, ana).await.unwrap(), after_first);
+
+    // Progress only grows: with the extra chapter done on the account, the
+    // receipt for chapter 1 takes nothing away.
+    let more = ChapterProgress {
+        required_done: 1,
+        extra_done: true,
+    };
+    progress::save_chapters(&pool, ana, &m("round-trip-time"), more, true)
+        .await
+        .unwrap();
+    claim(&app, Some(&cookie), Some(CLIENT_ORIGIN), &body).await;
+    assert_eq!(
+        progress::load(&pool, ana).await.unwrap().chapters[&m("round-trip-time")],
+        more
+    );
+
+    // The account's connections see the chapter.
+    let player = join(addr, Some(&cookie), Lang::En).await;
+    let view = player.progress.expect("an account gets its progress");
+    assert_eq!(view.progress.chapters[&m("round-trip-time")], more);
+}
+
+#[sqlx::test]
+async fn claim_needs_session_and_origin(pool: PgPool) {
+    let (ana, cookie) = account(&pool, "Ana", Lang::En, 0).await;
+    let catalog = catalog(&pool, true).await;
+    let addr =
+        spawn_study_server(study_settings(), Some(pool.clone()), Some(catalog.clone())).await;
+    let app = study_router(&pool, catalog);
+    let body = claim_body(&[guest_receipt(addr).await]);
+
+    // No session.
+    let (status, _) = claim(&app, None, Some(CLIENT_ORIGIN), &body).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    // From another site's page, even with the cookie.
+    let (status, _) = claim(&app, Some(&cookie), Some("https://evil.example"), &body).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    // A body that is not a list of receipts.
+    for bad in ["", "{}", "[]", r#"{"receipts": 3}"#] {
+        let (status, _) = claim(&app, Some(&cookie), Some(CLIENT_ORIGIN), bad).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{bad:?}");
+    }
+    // None of these saved anything.
+    assert_eq!(
+        progress::load(&pool, ana).await.unwrap(),
+        Progress::default()
+    );
+
+    // With both, it goes through.
+    let (status, answer) = claim(&app, Some(&cookie), Some(CLIENT_ORIGIN), &body).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(progress::load(&pool, ana).await.unwrap().chapters.len(), 1);
+}

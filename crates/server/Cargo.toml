@@ -44,6 +44,13 @@ sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio",
 # Already in the build through sqlx (same version); default features off
 # (no OID tables), so it adds no crate.
 sha2 = { version = "0.11", default-features = false }
+# HMAC-SHA256 for the guests' receipts (ADR 031, M3 Task 11), with a
+# constant-time check of the tag (`Mac::verify_slice`, through `subtle`).
+# RustCrypto, the same family and `digest` version as `sha2` above, and
+# already in the build through sqlx (Postgres' SCRAM login, same version),
+# so it adds no crate. Chosen over a hand-written HMAC: crypto code is
+# safer reviewed by many than written once.
+hmac = "0.13"
 # Session tokens from the operating system's random source. Already in the
 # build through sqlx's `rand` (same version). The guests' `RandomState`
 # trick (ADR 012) is not meant for secrets.

@@ -4,7 +4,8 @@
 //! messages before the room broadcasts them (ADR 025), applies mutes and
 //! blocks and stores reports (ADR 027), sends an account its progress
 //! after each `Welcome` (ADR 031), runs the player's study session
-//! (ADR 030), and forwards what the room sends back.
+//! (ADR 030), signs a guest's finished chapters and reads its receipts
+//! back (ADR 031), and forwards what the room sends back.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -17,10 +18,11 @@ use axum::response::Response;
 use lambdaria_shared::chat::ChatText;
 use lambdaria_shared::content::Lang as ContentLang;
 use lambdaria_shared::crate_version;
+use lambdaria_shared::progress::Progress;
 use lambdaria_shared::protocol::{
     ChatAccess, ChatRefusal, ClientMsg, DecodeError, ErrorCode, Lang, Look, MAX_FRAME_BYTES,
-    MasterId, MessageId, PROTOCOL_VERSION, Pick, PlayerId, ProgressView, QuestionId, ServerMsg,
-    SlotId, StudyRefusal, decode, encode,
+    MasterId, MessageId, PROTOCOL_VERSION, Pick, PlayerId, ProgressView, QuestionId, Receipt,
+    ReceiptKind, ServerMsg, SlotId, StudyRefusal, decode, encode,
 };
 use lambdaria_shared::report::ReportDetails;
 use serde::Deserialize;
@@ -30,6 +32,7 @@ use tokio::sync::{mpsc, oneshot};
 use crate::auth::{self, AuthError};
 use crate::content::store::{Catalog, lang_of};
 use crate::limit::{ChatBuckets, Flood, RateLimit, Verdict};
+use crate::receipt::{self, KeyStore};
 use crate::room::Command;
 use crate::rooms::{Membership, Rooms};
 use crate::safety::{self, Change, Watchers, Who};
@@ -146,6 +149,7 @@ pub async fn upgrade(
     let buckets = state.chat_buckets;
     let watchers = state.watchers;
     let catalog = state.catalog;
+    let keys = state.keys;
     // Frames or messages over the limit are rejected by the WebSocket layer
     // before they are buffered, so a client cannot make us hold a huge frame.
     ws.max_message_size(MAX_FRAME_BYTES)
@@ -159,7 +163,7 @@ pub async fn upgrade(
         // ownership of `socket`, which is what lets it outlive this function.
         .on_upgrade(move |socket| async move {
             tracing::info!("client connected");
-            handle(socket, rooms, buckets, watchers, catalog, player).await;
+            handle(socket, rooms, buckets, watchers, catalog, keys, player).await;
             tracing::info!("client disconnected");
         })
 }
@@ -182,7 +186,8 @@ struct Session {
     chat: Chat,
     hides: Hides,
     /// The account's progress, sent after each `Welcome`; `None` for a
-    /// guest, who has no stored progress (ADR 031). Kept fresh: every save
+    /// guest, who has no stored progress (ADR 031; a guest's progress on
+    /// this connection is `Study::guest_progress`). Kept fresh: every save
     /// (a finished chapter) puts the stored progress back here, so a door
     /// never sends an old one.
     progress: Option<ProgressView>,
@@ -202,13 +207,19 @@ struct Study {
     lang: Lang,
     /// The chapter going on, if any.
     current: Option<study::Session>,
+    /// A guest's progress on this connection: what its valid receipts
+    /// (`GuestProgress`) and the chapters it finished here say. Empty and
+    /// unused for an account, whose progress is `Session::progress`.
+    guest_progress: Progress,
+    /// The receipts key, to sign a guest's chapters and check receipts.
+    keys: Arc<KeyStore>,
     limit: RateLimit,
     counts: StudyCounts,
 }
 
 /// A study message, once decoded.
 // Book ch. 6 (enums): the study half of `ClientMsg`, so `on_study` matches
-// exactly these seven and nothing else.
+// exactly these eight and nothing else.
 enum StudyRequest {
     Start { master: MasterId, chapter: u8 },
     OpenSlot(SlotId),
@@ -217,6 +228,7 @@ enum StudyRequest {
     AnswerQuestion(QuestionId, Pick),
     Finish,
     Leave,
+    GuestProgress(Vec<Receipt>),
 }
 
 /// What this connection did in the lessons, logged when it ends: counts
@@ -232,6 +244,8 @@ struct StudyCounts {
     not_asked: u64,
     no_session: u64,
     slow_down: u64,
+    /// Receipts signed for a guest.
+    receipts_issued: u64,
 }
 
 impl StudyCounts {
@@ -261,6 +275,7 @@ impl StudyCounts {
             not_asked,
             no_session,
             slow_down,
+            receipts_issued,
         } = *self;
         let refused = locked
             + out_of_order
@@ -269,10 +284,11 @@ impl StudyCounts {
             + not_asked
             + no_session
             + slow_down;
-        if started + done + refused > 0 {
+        if started + done + refused + receipts_issued > 0 {
             tracing::info!(
                 started,
                 done,
+                receipts_issued,
                 locked,
                 out_of_order,
                 sign_in_to_play,
@@ -510,6 +526,7 @@ async fn handle(
     buckets: Arc<ChatBuckets>,
     watchers: Arc<Watchers>,
     catalog: Option<Arc<Catalog>>,
+    keys: Arc<KeyStore>,
     player: Player,
 ) {
     let hello = ServerMsg::Hello {
@@ -601,6 +618,8 @@ async fn handle(
             catalog,
             lang: player_lang,
             current: None,
+            guest_progress: Progress::default(),
+            keys,
             limit: RateLimit::with_burst(
                 settings.study_per_second,
                 settings.study_burst,
@@ -748,6 +767,9 @@ impl Session {
             }
             Ok(ClientMsg::FinishChapter) => return self.on_study(StudyRequest::Finish).await,
             Ok(ClientMsg::LeaveStudy) => return self.on_study(StudyRequest::Leave).await,
+            Ok(ClientMsg::GuestProgress { receipts }) => {
+                return self.on_study(StudyRequest::GuestProgress(receipts)).await;
+            }
             Err(DecodeError::Malformed) => return self.reply_error(ErrorCode::BadMessage).await,
             Err(DecodeError::Version { got }) => {
                 tracing::info!(got, "closing client with another protocol version");
@@ -1007,6 +1029,7 @@ impl Session {
                 .await
                 .map(|started| vec![started]),
             StudyRequest::Finish => return self.finish_chapter().await,
+            StudyRequest::GuestProgress(receipts) => return self.guest_progress(&receipts).await,
             StudyRequest::Leave => {
                 // Nothing is saved before `ChapterDone`, so there is
                 // nothing to undo: the session is simply dropped.
@@ -1082,7 +1105,7 @@ impl Session {
         self.reload_progress().await;
         let player = match &self.progress {
             Some(view) => study::Player::Account(&view.progress),
-            None => study::Player::Guest,
+            None => study::Player::Guest(&self.study.guest_progress),
         };
         let session = study::start(
             outline,
@@ -1100,7 +1123,8 @@ impl Session {
     }
 
     /// Finishes the chapter going on: records it and sends `ChapterDone`,
-    /// then, to an account, its new progress.
+    /// then, to an account, its new progress. A guest's `ChapterDone`
+    /// carries the chapter's signed receipt instead (ADR 031).
     async fn finish_chapter(&mut self) -> Next {
         let finished = match self.with_session(|session| session.finish()) {
             Ok(finished) => finished,
@@ -1115,12 +1139,12 @@ impl Session {
         else {
             return self.refuse_study(StudyRefusal::AssessmentUnavailable).await;
         };
-        let before = self
-            .progress
-            .as_ref()
-            .map(|view| view.progress.clone())
-            .unwrap_or_default();
-        let recorded = study::record(outline, &before, &finished);
+        let before = match &self.progress {
+            Some(view) => &view.progress,
+            None => &self.study.guest_progress,
+        };
+        let recorded = study::record(outline, before, &finished);
+        let mut done = recorded.done;
         match &self.chat.writer {
             Some(writer) => {
                 let saved = progress::save_chapters(
@@ -1140,14 +1164,27 @@ impl Session {
                 self.reload_progress().await;
             }
             None => {
-                // Task 11 hook: a guest's finished chapter goes into a
-                // signed receipt (spec 12.1), sent with `ChapterDone`.
-                // Until then nothing is kept for a guest.
+                // A guest's chapter is kept on this connection and in a
+                // signed receipt the browser keeps (spec 8.1). Without a
+                // key (no database, or it failed and was logged) the
+                // chapter still counts here, with no receipt.
+                self.study.guest_progress = recorded.progress;
+                if let Some(key) = self.study.keys.get().await {
+                    let kind = ReceiptKind::Chapter {
+                        master: finished.master.clone(),
+                        chapter: finished.chapter,
+                        extra: finished.extra,
+                    };
+                    if let ServerMsg::ChapterDone { receipt, .. } = &mut done {
+                        *receipt = Some(receipt::issue(key, kind, receipt::now_secs()));
+                        self.study.counts.receipts_issued += 1;
+                    }
+                }
             }
         }
         self.study.current = None;
         self.study.counts.done += 1;
-        if let Next::Close = self.send(&recorded.done).await {
+        if let Next::Close = self.send(&done).await {
             return Next::Close;
         }
         match &self.progress {
@@ -1159,6 +1196,48 @@ impl Session {
             }
             None => Next::Continue,
         }
+    }
+
+    /// A guest's receipts (`GuestProgress`): the valid ones become this
+    /// connection's progress, which goes back as `Progress`. Bad ones are
+    /// ignored and counted, never refused (ADR 031). An account claims
+    /// receipts with `POST /me/progress/claim` instead: here its receipts
+    /// are ignored, and it gets its stored progress again.
+    async fn guest_progress(&mut self, receipts: &[Receipt]) -> Next {
+        if let Some(view) = &self.progress {
+            let msg = ServerMsg::Progress {
+                progress: view.clone(),
+            };
+            return self.send(&msg).await;
+        }
+        let outline = self
+            .study
+            .catalog
+            .as_ref()
+            .and_then(|catalog| catalog.rules_outline());
+        // Without lessons or a key nothing can be checked: the receipts
+        // stay in the browser for a later connection, and the answer is
+        // the progress as it is.
+        if let (Some(outline), Some(key)) = (outline, self.study.keys.get().await) {
+            let (progress, merged) = receipt::merge(
+                key,
+                outline,
+                &self.study.guest_progress,
+                receipts,
+                receipt::now_secs(),
+            );
+            merged.log("guest progress");
+            self.study.guest_progress = progress;
+        }
+        let msg = ServerMsg::Progress {
+            progress: ProgressView {
+                progress: self.study.guest_progress.clone(),
+                // Spaced review is for accounts only (the plan's open
+                // question 3).
+                reviews_due: Vec::new(),
+            },
+        };
+        self.send(&msg).await
     }
 
     /// Reads an account's stored progress into `self.progress` (board row
