@@ -131,14 +131,14 @@ for file in "$migrations"/*.sql; do
   sql < "$file"
 done
 sql <<'SQL'
-INSERT INTO accounts (github_id, github_login, display_name, lang)
-  SELECT g, 'user' || g, 'User ' || g, 'pt' FROM generate_series(1, 57) g;
+INSERT INTO accounts (display_name, lang)
+  SELECT 'User ' || g, 'pt' FROM generate_series(1, 57) g;
 INSERT INTO sessions (token_hash, account_id, expires_at)
   SELECT sha256(g::text::bytea), g, now() + interval '30 days' FROM generate_series(1, 23) g;
 INSERT INTO messages (room, account_id, text)
   SELECT 'plaza:pt:1', 1 + g % 57, 'message ' || g FROM generate_series(1, 311) g;
 INSERT INTO auth_identities (account_id, provider, provider_user_id, login)
-  SELECT id, 'github', github_id::text, github_login FROM accounts;
+  SELECT id, 'github', id::text, 'user' || id FROM accounts;
 INSERT INTO mutes (muter_id, muted_id) SELECT g, g + 1 FROM generate_series(1, 11) g;
 INSERT INTO blocks (blocker_id, blocked_id) SELECT g, g + 2 FROM generate_series(1, 7) g;
 INSERT INTO reports (reporter_id, reported_id, room, details)
