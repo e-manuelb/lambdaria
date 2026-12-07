@@ -1,0 +1,139 @@
+id = "rust-borrowing"
+order = 2
+techniques = ["many-readers-or-one-writer", "slices-not-indexes", "shorten-the-borrow"]
+topic = "types-memory"
+
+[npc_look]
+skin = "#d9a074"
+hair = "#b8b8b8"
+shirt = "#2f7f7a"
+pants = "#3a3040"
+hat = "#b5543c"
+glasses = true
+hair_style = "long"
+dress = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "emprestimo_para_ler.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin emprestimo_para_ler"
+
+[[chapters.files]]
+name = "referencia_a_numero.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin referencia_a_numero"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "um_escritor.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin um_escritor"
+
+[[chapters.files]]
+name = "dois_escritores.rs"
+role = "example"
+lang = "rust"
+command = "cargo build --bin dois_escritores"
+
+[[chapters.files]]
+name = "incidente-leitor-e-escritor.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "emprestimo_termina.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin emprestimo_termina"
+
+[[chapters.files]]
+name = "emprestimo_ainda_vivo.rs"
+role = "example"
+lang = "rust"
+command = "cargo build --bin emprestimo_ainda_vivo"
+
+[[chapters.files]]
+name = "armadilha.rs"
+role = "trap"
+lang = "rust"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente-atribuicao.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "primeira_palavra.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin primeira_palavra"
+
+[[chapters.files]]
+name = "fatia_de_vec.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin fatia_de_vec"
+
+[[chapters.files]]
+name = "incidente-indices.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "duas_metades.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin duas_metades"
+
+[[chapters.files]]
+name = "push_no_laco.rs"
+role = "example"
+lang = "rust"
+command = "cargo build --bin push_no_laco"
