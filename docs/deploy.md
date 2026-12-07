@@ -16,9 +16,12 @@ The client's `dist/` also carries two files that Trunk copies from
 itself is `no-cache`, so a deploy shows up on the next load).
 
 The jobs run in this order: image, server, client. The client goes last so a
-new client never talks to an old server. The server job ends by calling
-`/health` through Cloudflare and fails unless its `"protocol"` is the
-`PROTOCOL_VERSION` of the commit being deployed. A rollback must roll back
+new client never talks to an old server. Before the server job restarts the
+server, it imports the lesson content (and the quiz, once it can read it)
+with the new image; a failed import stops the deploy there (see "Content and
+the quiz"). The server job ends by calling `/health` through Cloudflare and
+fails unless its `"protocol"` is the `PROTOCOL_VERSION` of the commit being
+deployed and its `"content"` is `"ok"` or `"lessons-only"`. A rollback must roll back
 the client too: a client never talks to an older server.
 
 ## Request path
@@ -172,6 +175,11 @@ expose the account name.
 | `.env` | each deploy: `IMAGE_TAG=<commit SHA>` |
 | `server.env` | each deploy, from the secrets `STAGING_GITHUB_CLIENT_ID`, `STAGING_GITHUB_CLIENT_SECRET` and `STAGING_LOGIN_ALLOWLIST` plus the two fixed values below, after validation (mode 600) |
 | `db.env` | `install.sh`, **once**, on the first deploy with the database; never overwritten (mode 600: `POSTGRES_USER`, `POSTGRES_DB`, `POSTGRES_PASSWORD`, `DATABASE_URL`) |
+| `quiz-key` | `install.sh`, **once**, on the first deploy with the content import; never overwritten (mode 600). The private half of the quiz deploy key; it never leaves the VM and is never printed |
+| `quiz-key.pub` | `install.sh`, together with `quiz-key` (mode 644). The public half, printed by each deploy |
+| `quiz/` | `fetch-quiz.sh`, on each deploy: a shallow clone of `e-manuelb/lambdaria-quiz` `main`, mounted read-only at `/quiz` in the import. Empty until the deploy key is authorized |
+| `fetch-quiz.sh` | each deploy, from `deploy/staging/`, after validation (mode 755) |
+| `github_known_hosts` | each deploy, from `deploy/staging/`, after validation (mode 644): GitHub's published SSH host keys, the only ones `fetch-quiz.sh` accepts |
 
 The database data is not a file here but the Docker volume
 `lambdaria_db_data`.
@@ -211,6 +219,96 @@ PostgreSQL runs next to the server in the same Compose stack (ADR 022).
 - **Migrations are expand-only within M2:** a migration only adds tables,
   columns or indexes, and a migration file is never edited after merge.
   The previous server image then still runs on the newer schema.
+
+## Content and the quiz
+
+The lesson content and the private quiz reach staging by two different
+paths (ADR 029):
+
+- **The content** (`content/`, public) is in the server image, at
+  `/content`. `.dockerignore` lets in only `content/` besides the Rust
+  sources, and nothing under it whose name contains `quiz` or starts with
+  a dot.
+- **The quiz** (`e-manuelb/lambdaria-quiz`, private: answers, hints, traps)
+  is never in the image, which is public on GHCR. The VM keeps its own
+  read-only clone in `/opt/lambdaria/quiz`, fetched with a deploy key that
+  the VM generated itself. No GitHub token for the quiz exists anywhere.
+
+### The quiz deploy key
+
+`install.sh` creates `quiz-key` and `quiz-key.pub` once, if `quiz-key` is
+missing: `ssh-keygen -t ed25519 -N ''` (comment `lambdaria-staging-quiz`)
+inside the pinned `alpine/git` image, with `umask 077` and no network. It
+never prints the private key and never replaces an existing one. A
+`quiz-key` that exists but is empty, or without `quiz-key.pub`, stops the
+deploy at "Validate and install the configuration".
+
+Each deploy prints the public key and its fingerprint in the step "Show the
+quiz deploy key (public)". To authorize it, once (M3 Task 21):
+
+1. Copy the `ssh-ed25519 … lambdaria-staging-quiz` line from that step of
+   the latest deploy run.
+2. On GitHub: `e-manuelb/lambdaria-quiz` › Settings › Deploy keys › Add
+   deploy key. Title `lambdaria-staging`, the line above, **"Allow write
+   access" unchecked**.
+3. The next deploy clones the quiz and imports it; `/health` then says
+   `"content":"ok"`.
+
+Until then, `fetch-quiz.sh` prints one warning ("The quiz deploy key is not
+authorized …"), leaves `quiz/` empty and succeeds, and staging runs with
+lessons only (`"content":"lessons-only"`; study sessions answer
+"assessment unavailable").
+
+To replace the key (for example if the VM is rebuilt or the key leaked):
+remove its deploy key on GitHub, `rm /opt/lambdaria/quiz-key
+/opt/lambdaria/quiz-key.pub` on the VM, run a deploy (a new key is made and
+printed) and authorize the new public key as above.
+
+### Fetching the quiz
+
+`fetch-quiz.sh` runs `git` in `alpine/git` pinned by digest (the same image
+as the key), with the key and `github_known_hosts` mounted read-only and
+`StrictHostKeyChecking=yes`: a GitHub host key other than the published ones
+stops the fetch and fails the deploy. The first time it makes a shallow
+clone of `main` in a temporary directory and copies it into `quiz/` only
+when the clone succeeded; after that it runs `git fetch --depth 1 origin
+main`, `git reset --hard origin/main` and `git clean -ffdx`. The files belong
+to the `deploy` user and are readable by the import (uid 10001 in the image).
+
+If GitHub rotates a host key, the fetch fails with "REMOTE HOST
+IDENTIFICATION HAS CHANGED": check the new key against GitHub's published
+fingerprints and update `deploy/staging/github_known_hosts` (its header says
+how). If `quiz/` holds files but is not a clone, the script stops; empty it
+by hand (`rm -rf /opt/lambdaria/quiz/* /opt/lambdaria/quiz/.[!.]*`) and run
+the deploy again.
+
+### The import step
+
+In "Pull, import the content and restart", after `docker compose pull`, the
+deploy runs:
+
+```sh
+docker compose run --rm --no-TTY import
+# = lambdaria-server import --content /content --quiz /quiz, with db.env
+```
+
+`import` is a Compose service under the `import` profile: the new server
+image, `db.env` for `DATABASE_URL` and `./quiz` mounted read-only. The
+profile keeps it out of `up`; `docker compose up -d server db caddy` runs
+only after the import succeeded. The import checks both trees and writes a
+new content version in one transaction, active only if every check passes;
+the same trees twice are a no-op; two versions are kept. Its log has counts
+and digests only, never content or quiz text. If it fails, the deploy fails
+**before the server restarts**: staging keeps its previous image and its
+active content version.
+
+### A quiz-only change
+
+A commit to `lambdaria-quiz` triggers nothing here. It goes live with the
+**next staging deploy** (the next merge to `main` of this repository, or a
+re-run of the latest deploy run: Actions › deploy-staging › the latest run ›
+Re-run all jobs), which fetches the quiz and imports it (M3 plan, open
+question 4).
 
 ## Backups
 
@@ -341,6 +439,20 @@ then stops and removes the database container (not its volume), and that
 server runs without `DATABASE_URL`, guests only (`"db":"off"`). The next
 newer deploy starts the database again on the same volume and `db.env`.
 
+**Content.** Rolling back never deletes content either: the import keeps
+the previous content version, and an older image that knows the content
+store loads the active one. Older images from before the content import
+(M3 Task 8) have no `import` command and no `/content`. A re-run of a run
+from before Task 8 uses that run's own workflow, which has no import step,
+and deploys as it did then. But the import step of a newer workflow fails
+on such an image: an older binary ignores the `import` arguments and starts
+a server instead, which never exits, so the step hangs until the job's
+15-minute timeout and the deploy fails before the restart. To go back to an
+image from before Task 8, use the manual rollback below, not a newer deploy
+pointed at the old image; if such a run is stuck, cancel it and remove the
+leftover container (`docker compose ps -a`, then `docker rm -f
+lambdaria-import-run-…`).
+
 **Preferred: re-run an older deploy.** Actions › deploy-staging › open the run
 of the last good commit › Re-run all jobs. It deploys that run's commit again,
 server and client, with fresh credentials.
@@ -352,8 +464,12 @@ ssh deploy@<vm address>
 cd /opt/lambdaria
 docker image ls ghcr.io/e-manuelb/lambdaria-server   # pick the previous tag
 printf 'IMAGE_TAG=%s\n' <previous commit SHA> > .env
-docker compose up -d
+docker compose up -d server db caddy
 ```
+
+`up -d` names the services so the `import` service is left out (a Compose
+profile keeps it out anyway); no import runs, and the active content
+version stays as it is. The backup services keep running.
 
 If the image is no longer on the VM, `docker compose up -d` pulls it again
 from GHCR; the package is public, so no login is needed.
@@ -362,13 +478,18 @@ from GHCR; the package is public, so no login is needed.
 
 ```sh
 curl https://api-staging.lambdaria.dev/health
-# {"db":"ok","protocol":2,"status":"ok","version":"0.1.0"}
+# {"content":"lessons-only","content_version":1,"db":"ok","protocol":2,"status":"ok","version":"0.1.0"}
+curl 'https://api-staging.lambdaria.dev/content/outline?lang=en'
+# the outline: 13 islands across the core and Java tracks
 ```
 
 `"db"` is `"off"` while the server runs without `DATABASE_URL` (guests
 only), `"ok"` when PostgreSQL answers and `"error"` when it does not (ADR
-022). The deploy check reads only `"protocol"`, then checks that
-`/auth/dev` is 404 (no dev login in the release image).
+022). `"content"` is `"ok"` with the quiz, `"lessons-only"` without it
+(before the quiz deploy key is authorized) and `"off"` when no content is
+loaded (ADR 029). The deploy check reads `"protocol"` and `"content"` (it
+must be `"ok"` or `"lessons-only"`), then checks that `/auth/dev` is 404 (no
+dev login in the release image).
 
 Then open https://staging.lambdaria.dev: with the browser in Portuguese the
 status line reads "Conectado (protocolo 2)".

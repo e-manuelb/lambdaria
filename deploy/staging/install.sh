@@ -5,7 +5,8 @@
 #   compose.yml, Caddyfile, certs/origin.pem, certs/origin-key.pem,
 #   server.env (the server's OAuth settings, mode 600; never printed),
 #   backup.env (the R2 settings of the backup service, mode 600; never
-#   printed), backup.sh (the backup script)
+#   printed), backup.sh (the backup script), fetch-quiz.sh and
+#   github_known_hosts (the quiz fetch, see below)
 # and then runs this script from /opt/lambdaria. Caddy's files end up in
 # caddy/ (caddy/Caddyfile, caddy/certs/), mounted at /etc/caddy. It checks the new Caddyfile
 # together with the new certificate and key in a throwaway Caddy container
@@ -17,17 +18,27 @@
 # message is printed; it names the problem, never the file contents.
 #
 # Before the check it also makes sure db.env exists (the database password
-# and DATABASE_URL, see below); that file is created once and never changed.
-# server.env, backup.env and backup/backup.sh are replaced on every deploy,
-# together with compose.yml.
+# and DATABASE_URL, see below) and quiz-key exists (the deploy key for the
+# private quiz, see below); both are created once and never changed.
+# server.env, backup.env, backup/backup.sh, fetch-quiz.sh and
+# github_known_hosts are replaced on every deploy, together with compose.yml.
 set -euo pipefail
+
+# LAMBDARIA_DIR only for a local test of this script; the VM uses the default.
+cd "${LAMBDARIA_DIR:-/opt/lambdaria}"
+
+# The image that makes the quiz key: alpine/git, which has ssh-keygen, so
+# the VM needs nothing new. The same pinned image as in fetch-quiz.sh; update
+# both together (`docker buildx imagetools inspect alpine/git:<tag>`, copy
+# its Digest).
+quiz_key_image=alpine/git:v2.56.1@sha256:e4b3f90659bd0bb4f68a3ebbefe976ec5d7b65e9299ec7f11448ecb876b719ec
 
 incoming=.incoming
 # Whatever happens, no copy of the uploaded key stays behind outside
-# caddy/certs/.
-trap 'rm -rf "$incoming" caddy/certs.new db.env.new' EXIT
+# caddy/certs/, and no half-made quiz key stays behind.
+trap 'rm -rf "$incoming" caddy/certs.new db.env.new .quiz-key.new' EXIT
 
-for file in compose.yml Caddyfile certs/origin.pem certs/origin-key.pem server.env backup.env backup.sh; do
+for file in compose.yml Caddyfile certs/origin.pem certs/origin-key.pem server.env backup.env backup.sh fetch-quiz.sh github_known_hosts; do
   if [ ! -s "$incoming/$file" ]; then
     echo "::error::missing or empty upload: $file; nothing was changed"
     exit 1
@@ -67,6 +78,46 @@ else
   )
   echo "created db.env (new database password)"
 fi
+
+# quiz-key: the SSH deploy key with which fetch-quiz.sh reads the private
+# lambdaria-quiz repository (read-only). It is made here, on the VM, so the
+# private key never leaves it and no GitHub token is needed anywhere; the
+# deploy log prints only the public key and its fingerprint, which the owner
+# adds once as a deploy key of lambdaria-quiz (docs/deploy.md "The quiz").
+#
+# Created once and never replaced: a new key would have to be authorized
+# again. ssh-keygen runs as root in the container (it needs a user name for
+# the uid), with umask 077 and no network, writing into a fresh directory
+# of mode 700; the files are then given to the user running this script
+# and renamed into place, the private key last, so quiz-key exists only
+# when both files are complete. Nothing of the private key is printed:
+# `-q` silences ssh-keygen, which never prints the private key anyway.
+if [ -e quiz-key ]; then
+  if [ ! -s quiz-key ] || [ ! -s quiz-key.pub ]; then
+    echo "::error::quiz-key or quiz-key.pub is missing or empty; fix it by hand on the VM (docs/deploy.md); nothing was changed"
+    exit 1
+  fi
+else
+  rm -rf .quiz-key.new
+  (umask 077 && mkdir .quiz-key.new)
+  docker pull --quiet "$quiz_key_image" >/dev/null
+  docker run --rm --network none \
+    --volume "$PWD/.quiz-key.new:/out" \
+    --env "OWNER=$(id -u):$(id -g)" \
+    --entrypoint sh "$quiz_key_image" -c \
+    'umask 077 && ssh-keygen -q -t ed25519 -N "" -C lambdaria-staging-quiz -f /out/quiz-key && chown "$OWNER" /out/quiz-key /out/quiz-key.pub'
+  chmod 600 .quiz-key.new/quiz-key
+  # A public key is not a secret.
+  chmod 644 .quiz-key.new/quiz-key.pub
+  mv .quiz-key.new/quiz-key.pub quiz-key.pub
+  mv .quiz-key.new/quiz-key quiz-key
+  rmdir .quiz-key.new
+  echo "created quiz-key (new deploy key for the quiz; add quiz-key.pub to lambdaria-quiz, docs/deploy.md)"
+fi
+# The quiz clone, mounted read-only into the import. It stays empty until the
+# key is authorized; the import then writes lessons only.
+mkdir -p quiz
+chmod 755 quiz
 
 # Compose refuses a file whose env_file is missing, even for the image list
 # below, and it reads ./server.env and ./backup.env, the ones in place. On
@@ -139,6 +190,11 @@ mkdir -p backup
 chmod 755 backup
 chmod 644 "$incoming/backup.sh"
 mv -f "$incoming/backup.sh" backup/backup.sh
+# The quiz fetch: run by the deploy after this script. No secret in either.
+chmod 755 "$incoming/fetch-quiz.sh"
+chmod 644 "$incoming/github_known_hosts"
+mv -f "$incoming/fetch-quiz.sh" fetch-quiz.sh
+mv -f "$incoming/github_known_hosts" github_known_hosts
 mv -f "$incoming/compose.yml" compose.yml
 # Layout before caddy/ existed: a single-file Caddyfile mount and certs/.
 rm -rf Caddyfile certs

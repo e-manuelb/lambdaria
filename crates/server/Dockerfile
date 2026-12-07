@@ -29,6 +29,11 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 FROM debian@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin lambdaria
 COPY --from=build /usr/local/bin/lambdaria-server /usr/local/bin/lambdaria-server
+# The lesson content (public, like this image), read by `lambdaria-server
+# import --content /content`, which the deploy runs before it restarts the
+# server. The private quiz is never in the image: the VM mounts its own
+# clone at /quiz for the import (docs/deploy.md "The quiz").
+COPY content /content
 USER lambdaria
 ENV LAMBDARIA_BIND=0.0.0.0:8080
 EXPOSE 8080
