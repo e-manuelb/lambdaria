@@ -9,6 +9,9 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
+
+use futures_util::{SinkExt, StreamExt};
 
 use lambdaria_server::content::import;
 use lambdaria_server::content::store::{Catalog, ContentStore};
@@ -16,16 +19,17 @@ use lambdaria_server::progress;
 use lambdaria_shared::battle::BattleState;
 use lambdaria_shared::content::{BossId, IslandRef, TechniqueId};
 use lambdaria_shared::progress::{ChapterProgress, Missing, open_islands};
-use lambdaria_shared::protocol::{ClientMsg, Lang, Pick, ServerMsg};
+use lambdaria_shared::protocol::{ClientMsg, ErrorCode, Lang, Pick, ServerMsg, decode};
 use lambdaria_shared::study::{BossPick, BossRefusal, BossView, QuestionView, ReceiptKind};
 use sqlx::PgPool;
+use tokio_tungstenite::tungstenite::Message;
 
 mod support;
 
 use support::chat::account;
 use support::study::{
-    Recorder, catalog, copy_tree, m, play_rtt_chapter_1, spawn_study_server, start, studier,
-    study_settings, study_trees,
+    Recorder, catalog, copy_tree, is_study, m, play_rtt_chapter_1, spawn_study_server, start,
+    studier, study_settings, study_trees,
 };
 
 /// The fixture boss of the first island: one attack, one phase 2 item.
@@ -523,4 +527,174 @@ async fn defeat_and_leaving_record_nothing(pool: PgPool) {
         refused(BossRefusal::NoBattle)
     );
     assert_eq!(victories(&pool, id).await, 0);
+}
+
+/// A pick the current item did not offer is refused with `InvalidPick`
+/// (board row 384): no health lost, nothing requeued, no new turn. A
+/// valid pick afterwards is judged as usual.
+#[sqlx::test]
+async fn invalid_pick_is_refused_and_costs_nothing(pool: PgPool) {
+    let catalog = boss_catalog(&pool).await;
+    let addr = spawn_study_server(study_settings(), Some(pool.clone()), Some(catalog)).await;
+    let (id, cookie) = account(&pool, "ada", Lang::En, 0).await;
+    rtt_done(&pool, id).await;
+    let (mut rec, ..) = studier(addr, Some(&cookie)).await;
+
+    rec.ask(start_boss(LAG)).await;
+    let turn = rec.next().await;
+    // Phase 1: a technique not among the buttons, and a phase 2 answer.
+    assert!(!attack_options(&turn).contains(&t("not-offered")));
+    let invalid_attack = [
+        technique("not-offered"),
+        option(0),
+        ClientMsg::BossAnswer {
+            pick: BossPick::Answer(Pick::Line(1)),
+        },
+    ];
+    for pick in invalid_attack {
+        assert_eq!(rec.ask(pick).await, refused(BossRefusal::InvalidPick));
+    }
+    // Nothing changed: a valid wrong answer costs only its own 25.
+    assert!(matches!(
+        rec.ask(technique(LAG_OTHER)).await,
+        ServerMsg::BossResult { right: false, state: s, .. } if s == state(75, 2, 2, 1)
+    ));
+    rec.next().await;
+    assert!(matches!(
+        rec.ask(technique(LAG_RIGHT)).await,
+        ServerMsg::BossResult { right: true, state: s, .. } if s == state(75, 2, 1, 2)
+    ));
+
+    // Phase 2, a `choice` question: an option past the last one shown, a
+    // line, and a technique.
+    let question = rec.next().await;
+    let invalid_question = [
+        option(99),
+        ClientMsg::BossAnswer {
+            pick: BossPick::Answer(Pick::Line(1)),
+        },
+        technique(LAG_RIGHT),
+    ];
+    for pick in invalid_question {
+        assert_eq!(rec.ask(pick).await, refused(BossRefusal::InvalidPick));
+    }
+    // The same asking is still open: its right option wins.
+    assert!(matches!(
+        rec.ask(option(shown(&question, LAG_P2_RIGHT))).await,
+        ServerMsg::BossResult { right: true, state: s, .. } if s == state(75, 2, 0, 2)
+    ));
+    assert!(matches!(
+        rec.next().await,
+        ServerMsg::BossOver { won: true, .. }
+    ));
+}
+
+/// A boss id longer than `boss::MAX_BOSS_ID_LEN` (64 bytes) is refused as unknown before
+/// any lookup (board row 384). The server here has no catalog, so a
+/// lookup would answer `AssessmentUnavailable`: `UnknownBoss` proves the
+/// long id never got that far.
+#[sqlx::test]
+async fn long_boss_id_is_unknown_before_lookup(pool: PgPool) {
+    let addr = spawn_study_server(study_settings(), Some(pool.clone()), None).await;
+    let (_, cookie) = account(&pool, "ada", Lang::En, 0).await;
+    let (mut rec, ..) = studier(addr, Some(&cookie)).await;
+
+    for len in [5000, 65] {
+        assert_eq!(
+            rec.ask(start_boss(&"a".repeat(len))).await,
+            locked(Missing::UnknownBoss),
+            "{len}"
+        );
+    }
+    // At the limit, the id goes the normal way.
+    assert_eq!(
+        rec.ask(start_boss(&"a".repeat(64))).await,
+        refused(BossRefusal::AssessmentUnavailable)
+    );
+
+    // With the catalog, an unknown id at the limit is `UnknownBoss` from
+    // the normal lookup.
+    let catalog = boss_catalog(&pool).await;
+    let addr = spawn_study_server(study_settings(), Some(pool.clone()), Some(catalog)).await;
+    let (mut rec, ..) = studier(addr, Some(&cookie)).await;
+    assert_eq!(
+        rec.ask(start_boss(&"a".repeat(64))).await,
+        locked(Missing::UnknownBoss)
+    );
+}
+
+/// Sends `text` as is, and returns the next frame that is a study frame
+/// or an `Error` (`Recorder::next` skips errors, which would look like no
+/// reply at all).
+async fn ask_raw(rec: &mut Recorder, text: &str) -> ServerMsg {
+    rec.client
+        .send(Message::text(text.to_string()))
+        .await
+        .unwrap();
+    loop {
+        let frame = tokio::time::timeout(Duration::from_secs(2), rec.client.next())
+            .await
+            .expect("a frame within 2 s");
+        let Some(Ok(Message::Text(text))) = frame else {
+            panic!("expected a text frame, got {frame:?}");
+        };
+        let msg: ServerMsg = decode(&text).unwrap();
+        if is_study(&msg) || matches!(msg, ServerMsg::Error { .. }) {
+            return msg;
+        }
+    }
+}
+
+/// `start_boss` follows the rest of the protocol (board row 384): an
+/// unknown extra field is ignored, as serde does for every message
+/// (none uses `deny_unknown_fields`), and a frame that does not decode
+/// gets `Error { BadMessage }`, as any other undecodable frame does.
+#[sqlx::test]
+async fn start_boss_frames_follow_the_protocol(pool: PgPool) {
+    let catalog = boss_catalog(&pool).await;
+    let addr = spawn_study_server(study_settings(), Some(pool.clone()), Some(catalog)).await;
+    let (id, cookie) = account(&pool, "ada", Lang::En, 0).await;
+    rtt_done(&pool, id).await;
+    let (mut rec, ..) = studier(addr, Some(&cookie)).await;
+
+    // Unknown fields in the message and in the envelope.
+    let extra = [
+        r#"{"v":2,"msg":{"type":"start_boss","boss":"lag-wraith","extra":{"a":[1,2]}}}"#,
+        r#"{"v":2,"msg":{"extra":true,"type":"start_boss","boss":"lag-wraith"}}"#,
+        r#"{"v":2,"msg":{"type":"start_boss","boss":"lag-wraith"},"extra":1}"#,
+    ];
+    for frame in extra {
+        assert_eq!(
+            ask_raw(&mut rec, frame).await,
+            ServerMsg::BossStarted {
+                boss: b(LAG),
+                state: state(100, 2, 2, 1),
+            },
+            "{frame}"
+        );
+        rec.next().await;
+    }
+    // The same for the other study messages, for comparison.
+    let chapter =
+        r#"{"v":2,"msg":{"type":"start_chapter","master":"round-trip-time","chapter":1,"x":0}}"#;
+    assert!(matches!(
+        ask_raw(&mut rec, chapter).await,
+        ServerMsg::ChapterStarted { .. }
+    ));
+
+    // Undecodable: an id that is not kebab-case, no id, a duplicate field.
+    let bad = [
+        r#"{"v":2,"msg":{"type":"start_boss","boss":"Lag Wraith"}}"#,
+        r#"{"v":2,"msg":{"type":"start_boss"}}"#,
+        r#"{"v":2,"msg":{"type":"start_boss","boss":"lag-wraith","boss":"lag-wraith"}}"#,
+    ];
+    for frame in bad {
+        assert_eq!(
+            ask_raw(&mut rec, frame).await,
+            ServerMsg::Error {
+                code: ErrorCode::BadMessage
+            },
+            "{frame}"
+        );
+    }
 }

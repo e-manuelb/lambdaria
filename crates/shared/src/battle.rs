@@ -212,6 +212,8 @@ mod tests {
         assert_eq!(battle.current(), Some(Turn::Attack(0)));
         assert_eq!(battle.answer(false), Outcome::Hurt);
         assert_eq!(battle.state().hp, HP - WRONG_COST);
+        // The Atlas number itself, so a change to the constant shows here.
+        assert_eq!(HP - battle.state().hp, 25);
         // Attack 0 went to the back of the queue; the boss lost nothing.
         assert_eq!(battle.current(), Some(Turn::Attack(1)));
         assert_eq!(battle.state().boss_life, 2);

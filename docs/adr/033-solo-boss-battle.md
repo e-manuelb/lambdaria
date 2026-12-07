@@ -44,13 +44,20 @@ the same rules with helps and a boss life scaled to the group.
   option is right.
 - **Per connection.** A fight is the connection's own state, like a study
   session (ADR 030): `LeaveBoss`, `StartChapter`, `StartReview`, a new
-  `StartBoss` or the disconnect ends it. Starting a fight ends the chapter
-  going on. Nothing is saved before a victory.
+  `StartBoss` or the disconnect ends it, even when that `StartBoss` is
+  refused (intentional: the player has left the old fight behind).
+  Starting a fight ends the chapter going on. Nothing is saved before a
+  victory.
 - **Starting** follows Task 9's `boss_available`: the boss's island open,
   its masters done, its bosses beaten (`Locked { missing }`). Guests fight
   only on the first island of each track (`SignInToPlay`). Without the
   quiz, `AssessmentUnavailable`. A beaten boss can be fought again; it
-  changes no progress.
+  changes no progress. A boss id over 64 bytes (`MAX_BOSS_ID_LEN`) is
+  `Locked { UnknownBoss }` before any lookup.
+- **Only offered picks are judged.** A `BossAnswer` the current item did
+  not offer (a technique not among the buttons, a pick of the other
+  phase's kind, an option or line outside the question) is refused with
+  `InvalidPick`: it costs no health and requeues nothing.
 - **Victory.** An account's is stored in `boss_victories` (migration 0011,
   insert-only), then a new `Progress` follows; a guest's is kept on the
   connection and sent as a signed `Receipt` of kind `Boss` (ADR 031).
@@ -60,8 +67,10 @@ the same rules with helps and a boss life scaled to the group.
   `BossStarted`, `BossTurn`, `BossResult`, `BossCoffee` (the coffee's
   answer, which the plan did not name), `BossOver` and `BossRefused` with
   `Locked`, `SignInToPlay`, `AssessmentUnavailable`, `NoBattle`, `NoCoffee`,
-  plus `SlowDown` (boss messages share the study rate limit) and
-  `ServerError` (the victory could not be saved). Logs carry counts only.
+  plus `SlowDown` (boss messages share the study rate limit),
+  `ServerError` (the victory could not be saved) and `InvalidPick` (added
+  later; an older client cannot decode it and drops the frame). Logs
+  carry counts only.
 
 Alternatives that lost:
 

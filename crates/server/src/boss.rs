@@ -27,6 +27,14 @@ use crate::study::{self, Player, Question, Rng};
 /// `MAX_TECNICAS`); the right one is always among them.
 pub const MAX_OPTIONS: usize = 8;
 
+/// The longest boss id `StartBoss` looks up, in bytes. Content ids are
+/// far shorter; a longer one is unknown without any lookup.
+// Book ch. 8 (strings): `str::len` counts bytes, not characters. A boss
+// id is kebab-case ASCII, where the two are the same, and the byte count
+// is what bounds the work: it is free to read, while counting `chars()`
+// walks the whole string.
+pub const MAX_BOSS_ID_LEN: usize = 64;
+
 /// One fight against one boss, on one connection.
 #[derive(Debug)]
 pub struct Fight {
@@ -42,6 +50,9 @@ pub struct Fight {
     owned: Vec<TechniqueId>,
     /// The order of the options shown for the current phase 2 item.
     order: Vec<u8>,
+    /// The technique buttons shown for the current attack: a pick must
+    /// be one of them.
+    offered: Vec<TechniqueId>,
     rng: Rng,
 }
 
@@ -122,6 +133,7 @@ pub fn start(
         questions,
         owned: island_techniques(outline, progress, island),
         order: Vec::new(),
+        offered: Vec::new(),
         rng,
     })
 }
@@ -218,13 +230,14 @@ impl Fight {
         let view = match self.battle.current()? {
             Turn::Attack(i) => {
                 let attack = &self.attacks[i];
+                self.offered = attack_options(&self.owned, &attack.right, &mut self.rng);
                 BossView::Attack {
                     id: attack.id.clone(),
                     format: attack.format,
                     name: attack.text.name.clone(),
                     title: attack.text.title.clone(),
                     text: attack.text.text.clone(),
-                    options: attack_options(&self.owned, &attack.right, &mut self.rng),
+                    options: self.offered.clone(),
                 }
             }
             Turn::Phase2(i) => {
@@ -241,10 +254,14 @@ impl Fight {
 
     /// Judges `pick` against the item asked now and tells the battle. The
     /// result reveals the right technique or answer, and the why, right or
-    /// wrong (the Atlas behavior). A pick of the other phase's kind is a
-    /// wrong answer.
+    /// wrong (the Atlas behavior). A pick the item did not offer (see
+    /// [`Fight::offers`]) is refused with `InvalidPick` before the battle
+    /// hears of it: no health lost, nothing requeued.
     pub fn answer(&mut self, pick: &BossPick) -> Result<Answered, BossRefusal> {
         let turn = self.battle.current().ok_or(BossRefusal::NoBattle)?;
+        if !self.offers(turn, pick) {
+            return Err(BossRefusal::InvalidPick);
+        }
         let (right, reveal, why) = match turn {
             Turn::Attack(i) => {
                 let attack = &self.attacks[i];
@@ -254,6 +271,7 @@ impl Fight {
             }
             Turn::Phase2(i) => {
                 let question = &self.questions[i];
+                // `offers` let only an answer through.
                 let right = match pick {
                     BossPick::Answer(pick) => question.judge(&self.order, *pick).is_some(),
                     BossPick::Technique(_) => false,
@@ -272,6 +290,19 @@ impl Fight {
             },
             outcome,
         })
+    }
+
+    /// Whether `pick` is one of the choices `turn` showed: one of the
+    /// attack's technique buttons, or an option or line of the phase 2
+    /// question in this asking. A pick of the other phase's kind is not.
+    fn offers(&self, turn: Turn, pick: &BossPick) -> bool {
+        match (turn, pick) {
+            (Turn::Attack(_), BossPick::Technique(id)) => self.offered.contains(id),
+            (Turn::Phase2(i), BossPick::Answer(pick)) => {
+                self.questions[i].offers(&self.order, *pick)
+            }
+            _ => false,
+        }
     }
 
     /// Drinks a coffee: the `BossCoffee` frame, or `NoCoffee` when none is
