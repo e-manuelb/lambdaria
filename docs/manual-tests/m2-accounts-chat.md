@@ -89,8 +89,8 @@ Table names used below: `accounts`, `auth_identities`, `sessions`,
 1. **Allowlist fails closed.** Stop the server, unset the allowlist
    (`unset LAMBDARIA_LOGIN_ALLOWLIST`) and start it again. Run
    `curl -i 'http://127.0.0.1:8080/auth/dev?login=mallory'`.
-   **Expected:** `403`, no `Set-Cookie`; `select count(*) from accounts where
-   github_login = 'mallory';` is 0. Put `LAMBDARIA_LOGIN_ALLOWLIST='*'` back
+   **Expected:** `403`, no `Set-Cookie`; `select count(*) from auth_identities
+   where login = 'mallory';` is 0. Put `LAMBDARIA_LOGIN_ALLOWLIST='*'` back
    and restart. **Also:** with an explicit list that does not hold the fake
    user's id, the same request is `403` (fake users have negative ids, so
    `LAMBDARIA_LOGIN_ALLOWLIST=12345` refuses every dev user).

@@ -79,7 +79,7 @@ These are the rules M3 carries over unless a task says otherwise. Numbers come f
 - **Database migrations are expand-only, except Task 22,** which drops the two columns ADR 026 deprecated, after Task 4 has run on staging for at least one deploy. The migrator keeps `set_ignore_missing(true)`. Rollback limits are written in `docs/deploy.md` (Task 8 and Task 22).
 - **Budget:** nothing new costs money. The quiz clone uses a free GitHub deploy key; the content lives in the existing PostgreSQL; the content routes go through the existing Cloudflare proxy. No new service.
 - **New dependencies** are justified in their PR (spec 16). Expected: none in `shared` and `client`; the server gains `lambdaria-content` (a workspace crate). HMAC is written over the existing `sha2` (about 20 lines, tested with the RFC 4231 vectors) instead of adding `hmac`. If a client task wants a crate (a syntax highlighter, a Markdown parser), it asks first: the IDE's highlighting and line styling are small hand-written tokenizers.
-- **Size budget:** the release `.wasm` was **457,218 B gzip** at the start of M3. M3 may grow it by at most **15%, to 525,800 B gzip**. It is measured as CI's "Report .wasm size" step does (`gzip -9c dist/*.wasm | wc -c` after `trunk build --release`), and every client PR states the number. A PR that would cross the budget explains why and what it tried, and waits for the Tech Lead.
+- **Size ceiling:** the release `.wasm` was **457,218 B gzip** at the start of M3. Its ceiling is **1,048,576 B (1 MB) gzip**, for M3 and every later milestone (decided by the owner 2026-12-07, ADR 037; it replaces the earlier M3 budget of 525,800 B). It is a ceiling, not a target. It is measured as CI's "Report .wasm size" step does (`gzip -9c dist/*.wasm | wc -c` after `trunk build --release`), and every client PR states the number; the client does not grow without a reason, and a big jump is explained in the PR. A PR that would cross the ceiling explains why and what it tried, and waits for the Tech Lead.
 - **ADRs in the same PR as the decision.** M3 adds:
   - 029, content import and the runtime content store (Task 6);
   - 030, the study protocol: server-judged lessons, what is sent when (Task 10);
@@ -102,7 +102,7 @@ These are the rules M3 carries over unless a task says otherwise. Numbers come f
 6. **Guests.** A guest plays the first island of the core and of the Java track, keeps receipts in the browser, and on login the receipts become the account's progress. Receipts from another server key or older than 30 days are ignored.
 7. **Privacy.** `GET /me/export` includes the progress, reviews and boss victories; deleting the account deletes them.
 8. **Visual fidelity (Designer).** Catalog, dialogue, IDE (every file role and question type), backpack, reviews and the battle screen match the references of Tasks 1–3, desktop and phone, PT and EN.
-9. **Nothing that works breaks.** The M1, M1.6 and M2 checklists (`docs/manual-tests/m1-presence.md`, `m1-6-top-down.md`, `m2-accounts-chat.md` parts A and B) still pass; the release `.wasm` stays within the budget.
+9. **Nothing that works breaks.** The M1, M1.6 and M2 checklists (`docs/manual-tests/m1-presence.md`, `m1-6-top-down.md`, `m2-accounts-chat.md` parts A and B) still pass; the release `.wasm` stays within the ceiling (ADR 037).
 
 ---
 
@@ -636,7 +636,7 @@ These are the rules M3 carries over unless a task says otherwise. Numbers come f
 
 **Behavior:**
 - **QA, locally** (dev-login, the dev database, the real quiz from QA's read-only clone): Review Focus 1–7 with two accounts and a guest, including the frame capture, the grep of the content routes against the quiz, forged receipts, export and deletion, and the log grep for quiz text.
-- **QA, on staging:** `/health` shows `"content":"ok"` with the version; a guest in PT and in EN opens the catalog, plays a Networking chapter (trap, incident, every question type present), keeps it after a reload, fights `harbor-timeout`; the Java track's JVM island is playable as a guest and Spring is locked; the M1, M1.6 and M2 checklists (parts A and B) still pass; the release `.wasm` size (gzip -9) against 457,218 B and the 525,800 B budget; the content routes' response time from a phone.
+- **QA, on staging:** `/health` shows `"content":"ok"` with the version; a guest in PT and in EN opens the catalog, plays a Networking chapter (trap, incident, every question type present), keeps it after a reload, fights `harbor-timeout`; the Java track's JVM island is playable as a guest and Spring is locked; the M1, M1.6 and M2 checklists (parts A and B) still pass; the release `.wasm` size (gzip -9) against 457,218 B and the 1,048,576 B ceiling (ADR 037); the content routes' response time from a phone.
 - **Owner, on staging (optional):** sign in, play the first chapter of any master, and see it in the catalog after a reload. Tell the Tech Lead "lição ok" or what went wrong.
 - **Rollback rehearsal:** re-run the previous green deploy-staging run (from Task 8 on, so it has `import`), check `/health` and one lesson, then re-run the latest.
 
@@ -645,7 +645,7 @@ These are the rules M3 carries over unless a task says otherwise. Numbers come f
 - [ ] **Step 3: Record results, numbers and screenshots in the PR.**
 - [ ] **Step 4: Commit.** `docs: M3 manual checklist and staging results`
 
-**Done when:** every checklist item passes on the recorded SHA, the Designer approves the staging screenshots, and the `.wasm` is within budget.
+**Done when:** every checklist item passes on the recorded SHA, the Designer approves the staging screenshots, and the `.wasm` is within the ceiling (ADR 037).
 
 **Rust Book:** none new; the PR's study note recaps M3's chapters (structs and enums as wire shapes, `BTreeMap`/`BTreeSet` rules, a CLI subcommand, `Arc` for shared read-only data, a pure state machine, hand-written tokenizers, HMAC over a hash).
 
