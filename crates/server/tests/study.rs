@@ -36,8 +36,9 @@ use support::chat::{
     account, hold_the_clock, next_msg, pause_clock, progress_and_hidden, settings,
 };
 use support::study::{
-    RTT_Q1_RIGHT, RTT_Q3_FILLED, RTT_TRAP_HINT, RTT_TRAP_LINE, RTT_TRAP_PANEL_TEXTS, catalog, m,
-    play_rtt_chapter_1, qid, refused, slot, spawn_study_server, start, studier, study_settings,
+    RTT_Q1_RIGHT, RTT_Q3_FILLED, RTT_TRAP_HINT, RTT_TRAP_LINE, RTT_TRAP_PANEL_TEXTS,
+    answer_rtt_chapter_1, catalog, m, play_rtt_chapter_1, qid, refused, slot, spawn_study_server,
+    start, studier, study_settings,
 };
 
 /// The first review of a master finished now, by the system clock.
@@ -350,6 +351,49 @@ async fn chapter_done_records_progress(pool: PgPool) {
         rec.ask(ClientMsg::FinishChapter).await,
         refused(StudyRefusal::NoSession)
     );
+}
+
+/// Renames the `progress_chapters` table away (`gone = true`) or back, so
+/// the server's writes to it fail with a database error meanwhile (the
+/// technique `tests/review.rs` uses for `reviews`).
+async fn break_chapters(pool: &PgPool, gone: bool) {
+    let sql = if gone {
+        "ALTER TABLE progress_chapters RENAME TO progress_chapters_gone"
+    } else {
+        "ALTER TABLE progress_chapters_gone RENAME TO progress_chapters"
+    };
+    sqlx::query(sql).execute(pool).await.unwrap();
+}
+
+/// A database error while saving a finished chapter is a server error,
+/// not silence (board row 380). The chapter stays going on, so
+/// `FinishChapter` works once the database is back.
+#[sqlx::test]
+async fn finish_database_error_is_a_server_error(pool: PgPool) {
+    let (ana, cookie) = account(&pool, "Ana", Lang::En, 0).await;
+    let catalog = catalog(&pool, true).await;
+    let addr = spawn_study_server(study_settings(), Some(pool.clone()), Some(catalog)).await;
+    let (mut rec, ..) = studier(addr, Some(&cookie)).await;
+
+    answer_rtt_chapter_1(&mut rec).await;
+    break_chapters(&pool, true).await;
+    assert_eq!(
+        rec.ask(ClientMsg::FinishChapter).await,
+        refused(StudyRefusal::ServerError)
+    );
+    break_chapters(&pool, false).await;
+    // Nothing was recorded.
+    let stored = progress::load(&pool, ana).await.unwrap();
+    assert!(!stored.chapters.contains_key(&m("round-trip-time")));
+
+    // The session stayed: finishing again records the chapter.
+    let done = rec.ask(ClientMsg::FinishChapter).await;
+    assert!(
+        matches!(done, ServerMsg::ChapterDone { chapter: 1, .. }),
+        "{done:?}"
+    );
+    let stored = progress::load(&pool, ana).await.unwrap();
+    assert_eq!(stored.chapters[&m("round-trip-time")].required_done, 1);
 }
 
 #[sqlx::test]

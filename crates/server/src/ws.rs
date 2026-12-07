@@ -1352,7 +1352,9 @@ impl Session {
 
     /// Finishes the chapter going on: records it and sends `ChapterDone`,
     /// then, to an account, its new progress. A guest's `ChapterDone`
-    /// carries the chapter's signed receipt instead (ADR 031).
+    /// carries the chapter's signed receipt instead (ADR 031). On a
+    /// database error the tab gets `ServerError`; the chapter stays going
+    /// on, so `FinishChapter` may be sent again.
     async fn finish_chapter(&mut self) -> Next {
         let finished = match self.with_session(|session| session.finish()) {
             Ok(finished) => finished,
@@ -1397,8 +1399,11 @@ impl Session {
                 if let Err(error) = saved {
                     // The session stays, so `FinishChapter` can be sent
                     // again. The error names the failure only.
+                    // Book ch. 9 (recoverable errors): the database error
+                    // stays in the log; the tab gets `ServerError`, so it
+                    // never waits on a `ChapterDone` that will not come.
                     tracing::error!("saving a finished chapter failed: {error}");
-                    return Next::Continue;
+                    return self.refuse_study(StudyRefusal::ServerError).await;
                 }
                 self.reload_progress().await;
                 lesson_done = self.chat.lesson_done();

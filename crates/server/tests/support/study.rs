@@ -90,11 +90,7 @@ pub async fn spawn_study_server(
 ) -> SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
-    // Book ch. 13 (closures): an `async move` block takes ownership of
-    // every variable it uses. Build the server's pool here and move only
-    // that one in, so the caller's clone of the test pool is dropped when
-    // this function returns instead of living as long as the server
-    // (board row 379).
+    // Book ch. 13: see tests/support/mod.rs for why the pool is built before spawn.
     let pool = pool.as_ref().map(super::server_pool);
     tokio::spawn(async move {
         axum::serve(listener, app_with_content(settings, pool, catalog))
@@ -228,6 +224,13 @@ pub const RTT_Q3_FILLED: &str = "long rtt = replyAt - sentAt;";
 /// to the trap and to each question with options on the way, and finishes
 /// it. Returns the `ChapterDone`.
 pub async fn play_rtt_chapter_1(rec: &mut Recorder) -> ServerMsg {
+    answer_rtt_chapter_1(rec).await;
+    rec.ask(ClientMsg::FinishChapter).await
+}
+
+/// Starts chapter 1 of `round-trip-time` and answers all of it right in
+/// the end (as [`play_rtt_chapter_1`]), but does not finish it.
+pub async fn answer_rtt_chapter_1(rec: &mut Recorder) {
     let started = rec
         .ask(ClientMsg::StartChapter {
             master: m("round-trip-time"),
@@ -301,8 +304,6 @@ pub async fn play_rtt_chapter_1(rec: &mut Recorder) -> ServerMsg {
     let again = rec.next().await;
     let pick = Pick::Option(shown_at(&again, RTT_Q3_RIGHT));
     answer(rec, "c1-q3", pick, true).await;
-
-    rec.ask(ClientMsg::FinishChapter).await
 }
 
 /// Answers the question asked now and checks the result's `right`.
