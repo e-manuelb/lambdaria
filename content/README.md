@@ -23,6 +23,7 @@ content/
 │           ├── pt.md          the lesson in Portuguese
 │           └── en.md          the lesson in English
 ├── java/                      the Java track, same layout, 2 islands (jvm, spring)
+├── rust/                      the Rust track, same layout, 8 islands (no masters yet)
 ├── GLOSSARY.md                recurring terms, island names and honorifics
 ├── TRANSLATING.md             how to translate a lesson
 ├── i18n.toml                  the islands whose English must be complete
@@ -33,8 +34,8 @@ Counts, from `lambdaria-content stats` (the same for PT and EN):
 
 | What | Count |
 |---|---|
-| Tracks | 2 |
-| Islands | 13 (11 core, 2 Java) |
+| Tracks | 3 |
+| Islands | 21 (11 core, 2 Java, 8 Rust) |
 | Masters | 128 |
 | Chapters | 624 |
 | Extra chapters | 128 |

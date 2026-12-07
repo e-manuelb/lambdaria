@@ -1,0 +1,2 @@
+name = "Runtime e Desempenho"
+intro = "Medir antes de otimizar: alocação, cópias, laços quentes e perfil de execução."

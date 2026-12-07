@@ -1,0 +1,2 @@
+name = "Ownership & Borrowing"
+intro = "Who owns each value, how to borrow it and what the compiler demands for it."

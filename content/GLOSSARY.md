@@ -66,7 +66,16 @@ island meets the same word in the next.
 | Java | Java | `java` (track) |
 | JVM | JVM | `java/jvm` |
 | Núcleo comum | Shared core | `core` (track) |
+| Backend: Axum, Tokio e sqlx | Backend: Axum, Tokio & sqlx | `rust/backend` |
+| Coleções, Genéricos e Traits | Collections, Generics & Traits | `rust/traits-collections` |
+| Concorrência e Async | Concurrency & Async | `rust/concurrency` |
+| Erros | Errors | `rust/errors` |
+| Fundamentos | Fundamentals | `rust/fundamentals` |
+| Posse e Empréstimo | Ownership & Borrowing | `rust/ownership` |
 | Redes | Networking | `core/networking` |
+| Runtime e Desempenho | Runtime & Performance | `rust/performance` |
+| Rust | Rust | `rust` (track) |
+| Testes e Ferramentas | Testing & Tooling | `rust/tooling` |
 | Spring | Spring | `java/spring` |
 
 The EN names are those of spec 7.1 and 7.2. An island's `en.toml` uses
@@ -698,11 +707,13 @@ into PT when editing PT text either.
 
 | Term | Notes |
 |---|---|
+| async | Rust: `async fn` and asynchronous code |
 | backend | |
 | backfill | a migration that fills a new column in batches |
 | backoff | |
 | batch | PT also uses `lote`; both are `batch` in EN |
 | bean | Spring |
+| borrow checker | Rust: the compiler stage that checks borrows |
 | boleto | a Brazilian payment slip; explain it once in EN where it first appears |
 | broker | |
 | build | |
@@ -715,6 +726,7 @@ into PT when editing PT text either.
 | cluster | |
 | commit | |
 | cookie | |
+| crate | Rust: a package or compilation unit |
 | customizer | Spring Boot |
 | deadline | |
 | deploy | |
@@ -729,12 +741,14 @@ into PT when editing PT text either.
 | flapping | |
 | flush | |
 | framework | |
+| future | Rust: a value for work not finished yet (`Future`) |
 | gateway | |
 | hash | |
 | heap | the memory area and the data structure |
 | heartbeat | |
 | jitter | |
 | lease | a time-limited claim on a resource that expires unless renewed; in PT and EN |
+| lifetime | Rust: how long a reference stays valid (`'a`); not the cache sense of `fresca, velha` |
 | listener | |
 | lock | PT also uses `trava`; both are `lock` in EN |
 | log | |
@@ -742,6 +756,7 @@ into PT when editing PT text either.
 | miss | a cache miss; the opposite of `hit` |
 | offset | |
 | outbox | |
+| ownership | Rust: the rule that each value has one owner; PT lessons keep the term in English when it names the Rust rule, and say `posse` in the island name and in plain prose |
 | pinning | virtual threads |
 | Pix | Brazil's instant payment system; explain it once in EN where it first appears |
 | pod | |
@@ -768,6 +783,7 @@ into PT when editing PT text either.
 | timeout | |
 | token | |
 | trace | |
+| trait | Rust: a set of shared behavior types can implement |
 | webhook | |
 
 Acronyms (`API`, `CDC`, `DNS`, `HTTP`, `JWT`, `RTT`, `SQL`, `TLS`, ...) stay
