@@ -312,10 +312,15 @@ pub fn incident_html(out: &mut String, l: Lang, slot: &SlotPlay, can_pick: bool)
 /// `quiz.sh`: "Question i of n" with its squares, the question as the
 /// server asked it, and its result. A wrong answer shows why and "Answer
 /// again", which shows the server's new asking ("Try again").
-pub fn quiz_html(out: &mut String, l: Lang, play: &ChapterPlay, quiz_name: &str) {
+/// A review (M3 Task 18) has no `quiz.sh`: `quiz_name` is `None`, and
+/// the blue review "?" shows in its place.
+pub fn quiz_html(out: &mut String, l: Lang, play: &ChapterPlay, quiz_name: Option<&str>) {
     let quiz: &QuizPlay = &play.quiz;
     out.push_str("<div class=\"qz\"><p class=\"ey\">");
-    html::span(out, "cmd", &format!("$ ./{quiz_name}"));
+    match quiz_name {
+        Some(name) => html::span(out, "cmd", &format!("$ ./{name}")),
+        None => out.push_str("<span class=\"rev\" aria-hidden=\"true\">?</span>"),
+    }
     if let Some(asked) = &quiz.asked {
         out.push_str("<b>");
         let of = t_args(
@@ -540,7 +545,7 @@ mod tests {
             },
         });
         let mut out = String::new();
-        quiz_html(&mut out, Lang::En, &play, "quiz.sh");
+        quiz_html(&mut out, Lang::En, &play, Some("quiz.sh"));
         assert!(out.contains("$ ./quiz.sh"));
         assert!(out.contains("Question 2 of 3"));
         assert!(out.contains("<i class=\"d\"></i><i class=\"c\"></i><i></i>"));
@@ -549,7 +554,7 @@ mod tests {
 
         play.answer(Pick::Option(1));
         let mut out = String::new();
-        quiz_html(&mut out, Lang::En, &play, "quiz.sh");
+        quiz_html(&mut out, Lang::En, &play, Some("quiz.sh"));
         assert!(
             out.contains("opts off"),
             "off while the answer is on its way"
@@ -562,7 +567,7 @@ mod tests {
             filled: None,
         });
         let mut out = String::new();
-        quiz_html(&mut out, Lang::En, &play, "quiz.sh");
+        quiz_html(&mut out, Lang::En, &play, Some("quiz.sh"));
         assert!(out.contains("opt wrong"));
         assert!(out.contains("Not yet.</b> Why: Because"));
         assert!(out.contains("data-act=\"again\""));

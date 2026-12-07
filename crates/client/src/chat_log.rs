@@ -213,8 +213,48 @@ pub enum Field {
     SlowDown { seconds: u64 },
     /// No field: guests read only, with a Sign in button.
     Guest,
-    /// No field: a new account's chat opens in these hours.
-    NewAccount { hours: u64 },
+    /// No field: a new account waits (spec 9: 24 h and one finished
+    /// chapter), for what is still missing.
+    Wait(Missing),
+}
+
+/// What a new account still needs before it may write (M3 Task 13): the
+/// `$missing` of the `chat-new-account` text.
+// Book ch. 6 (enums with data): the hours left travel with the variants
+// that show them; "a chapter" needs no number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Missing {
+    /// Only the wait: these hours are left.
+    Hours(u64),
+    /// Only a finished chapter.
+    Lesson,
+    /// Both: these hours, and a chapter.
+    Both(u64),
+}
+
+impl Missing {
+    /// The `$missing` selector of `chat-new-account`.
+    pub fn selector(self) -> &'static str {
+        match self {
+            Missing::Hours(_) => "hours",
+            Missing::Lesson => "lesson",
+            Missing::Both(_) => "both",
+        }
+    }
+
+    /// The hours left, 0 when only a chapter is missing.
+    pub fn hours(self) -> u64 {
+        match self {
+            Missing::Hours(hours) | Missing::Both(hours) => hours,
+            Missing::Lesson => 0,
+        }
+    }
+
+    /// Whether finishing a chapter is part of it: the lock row then offers
+    /// "Open lessons".
+    pub fn needs_lesson(self) -> bool {
+        matches!(self, Missing::Lesson | Missing::Both(_))
+    }
 }
 
 impl Field {
@@ -227,7 +267,7 @@ impl Field {
             Field::Invalid => Some("chat-invalid"),
             Field::SlowDown { .. } => Some("chat-slow-down"),
             Field::Guest => Some("chat-guest-locked"),
-            Field::NewAccount { .. } => Some("chat-new-account-hours"),
+            Field::Wait(_) => Some("chat-new-account"),
         }
     }
 
@@ -252,12 +292,9 @@ pub fn refusal_key(reason: ChatRefusal) -> Option<&'static str> {
     // until it is answered here.
     match reason {
         ChatRefusal::Guest => Some("chat-guest-locked"),
-        ChatRefusal::NewAccount { .. } => Some("chat-new-account-hours"),
+        ChatRefusal::NewAccount { .. } | ChatRefusal::NeedsLesson => Some("chat-new-account"),
         ChatRefusal::SlowDown { .. } => Some("chat-slow-down"),
         ChatRefusal::Invalid => Some("chat-invalid"),
-        // Its text comes with M3 Task 18; until then the field stays as
-        // it is (see `Gate::field`).
-        ChatRefusal::NeedsLesson => None,
     }
 }
 
@@ -310,17 +347,21 @@ impl Gate {
         match reason {
             ChatRefusal::Guest => self.access = ChatAccess::Guest,
             ChatRefusal::NewAccount { opens_at } => {
+                // The wait is refused first (`ChatAccess::refusal`): a
+                // missing chapter the server told before still holds.
+                let needs_lesson = matches!(
+                    self.access,
+                    ChatAccess::NewAccount {
+                        needs_lesson: true,
+                        ..
+                    } | ChatAccess::NeedsLesson
+                );
                 self.access = ChatAccess::NewAccount {
                     opens_at,
-                    needs_lesson: false,
+                    needs_lesson,
                 };
             }
-            // No text for it yet (M3 Task 18): the refused text goes back
-            // into the field, so nothing typed is lost.
-            ChatRefusal::NeedsLesson => {
-                self.access = ChatAccess::NeedsLesson;
-                self.restore = self.sent.take();
-            }
+            ChatRefusal::NeedsLesson => self.access = ChatAccess::NeedsLesson,
             ChatRefusal::SlowDown { retry_after_secs } => {
                 self.slow_until = now.saturating_add(u64::from(retry_after_secs));
                 self.restore = self.sent.take();
@@ -351,13 +392,24 @@ impl Gate {
     pub fn field(&self, now: u64) -> Field {
         match self.access {
             ChatAccess::Guest => Field::Guest,
-            ChatAccess::NewAccount { opens_at, .. } if opens_at > now => Field::NewAccount {
+            ChatAccess::NewAccount {
+                opens_at,
+                needs_lesson,
+            } if opens_at > now => {
                 // Whole hours, rounded up: "23 h" until the last second.
-                hours: (opens_at - now).div_ceil(3600),
-            },
-            // Until M3 Task 18 brings its text, a missing lesson shows the
-            // field as open; the server refuses the message anyway.
-            ChatAccess::Open | ChatAccess::NewAccount { .. } | ChatAccess::NeedsLesson => {
+                let hours = (opens_at - now).div_ceil(3600);
+                Field::Wait(if needs_lesson {
+                    Missing::Both(hours)
+                } else {
+                    Missing::Hours(hours)
+                })
+            }
+            // The wait is over by the clock, but no chapter yet.
+            ChatAccess::NeedsLesson
+            | ChatAccess::NewAccount {
+                needs_lesson: true, ..
+            } => Field::Wait(Missing::Lesson),
+            ChatAccess::Open | ChatAccess::NewAccount { .. } => {
                 if self.slow_until > now {
                     Field::SlowDown {
                         seconds: self.slow_until - now,
@@ -665,8 +717,8 @@ mod tests {
             opens_at: now + 23 * 3600 - 10,
             needs_lesson: false,
         });
-        assert_eq!(gate.field(now), Field::NewAccount { hours: 23 });
-        assert_eq!(gate.field(now + 1), Field::NewAccount { hours: 23 });
+        assert_eq!(gate.field(now), Field::Wait(Missing::Hours(23)));
+        assert_eq!(gate.field(now + 1), Field::Wait(Missing::Hours(23)));
         // The wait is over, even before the server says so.
         assert_eq!(gate.field(now + 23 * 3600), Field::Write);
         gate.on_access(ChatAccess::Open);
@@ -675,7 +727,7 @@ mod tests {
         gate.on_refused(ChatRefusal::Guest, now);
         assert_eq!(gate.field(now), Field::Guest);
         gate.on_refused(ChatRefusal::NewAccount { opens_at: now + 60 }, now);
-        assert_eq!(gate.field(now), Field::NewAccount { hours: 1 });
+        assert_eq!(gate.field(now), Field::Wait(Missing::Hours(1)));
         gate.on_access(ChatAccess::Open);
         gate.on_refused(ChatRefusal::Invalid, now);
         assert_eq!(gate.field(now), Field::Invalid);
@@ -754,8 +806,7 @@ mod tests {
         for reason in reasons {
             let mut gate = Gate::default();
             gate.on_refused(reason, 0);
-            // What the field shows after a refusal is that refusal's text
-            // (none yet for `NeedsLesson`, M3 Task 18).
+            // What the field shows after a refusal is that refusal's text.
             assert_eq!(gate.field(0).key(), refusal_key(reason), "{reason:?}");
         }
     }

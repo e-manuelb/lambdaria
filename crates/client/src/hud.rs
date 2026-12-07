@@ -85,6 +85,17 @@ pub fn should_send(gesture: Gesture, hud: &Hud) -> bool {
     }
 }
 
+/// The reviews badge on the Backpack button (M3 Task 18): the number of
+/// masters whose review is due, "9+" above 9, nothing at 0. A guest has
+/// no reviews (they are for accounts), so no badge either.
+pub fn review_badge(due: usize, guest: bool) -> Option<String> {
+    if guest {
+        return None;
+    }
+    // The chat button's counter reads the same way: up to 9, then "9+".
+    crate::chat_log::badge(u32::try_from(due).unwrap_or(u32::MAX))
+}
+
 /// Keeps gestures at least `GESTURE_GAP_MS` apart.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GestureGate {
@@ -162,6 +173,17 @@ mod tests {
             let (wave, dance, _) = buttons(you, door);
             assert!(wave.disabled && dance.disabled);
         }
+    }
+
+    #[test]
+    fn badge_counts_due_reviews() {
+        assert_eq!(review_badge(0, false), None);
+        assert_eq!(review_badge(1, false).as_deref(), Some("1"));
+        assert_eq!(review_badge(9, false).as_deref(), Some("9"));
+        assert_eq!(review_badge(10, false).as_deref(), Some("9+"));
+        assert_eq!(review_badge(42, false).as_deref(), Some("9+"));
+        // A guest never has a badge (the server sends no reviews anyway).
+        assert_eq!(review_badge(3, true), None);
     }
 
     #[test]

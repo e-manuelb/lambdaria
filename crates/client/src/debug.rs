@@ -84,6 +84,13 @@
 //!   over as after a reconnect (it is really started again on the server).
 //!   Only the client's view changes; the server judges as always.
 //!
+//! - `?notices=chapter,master,extra,island,boss,guest,moved` (M3 Task
+//!   18): after the plaza's `Welcome`, those progress notices show, in
+//!   that order, and stay on screen; `?notices=stack` is chapter, master
+//!   and extra. The names in them are made up here, in the page's language
+//!   (an island opened and a boss beaten need the battle screen of Task
+//!   19 to happen for real). Nothing is sent to the server.
+//!
 //! Player names are player data, not interface text, so the guests' names
 //! here need no translation keys. The sheet has no captions; the
 //! screenshot notes describe its layout.
@@ -1168,6 +1175,66 @@ fn fixture_lesson(pt: bool) -> serde_json::Value {
             }
         ]
     })
+}
+
+/// Whether `?notices=` asks for the progress notices to stay on screen.
+pub fn hold_notices(query: &str) -> bool {
+    crate::ui::query_param(query, "notices").is_some()
+}
+
+/// The progress notices `?notices=` asks for (see the module notes), with
+/// made-up names in `lang`.
+pub fn sample_notices(query: &str, lang: Lang) -> Vec<crate::ui::notices::Notice> {
+    use lambdaria_shared::protocol::MasterId;
+
+    use crate::ui::notices::Notice;
+
+    let Some(value) = crate::ui::query_param(query, "notices") else {
+        return Vec::new();
+    };
+    let pt = lang == Lang::Pt;
+    let pick = |pt_text: &str, en_text: &str| if pt { pt_text } else { en_text }.to_string();
+    let value = if value == "stack" {
+        "chapter,master,extra".to_string()
+    } else {
+        value.to_string()
+    };
+    value
+        .split(',')
+        .filter_map(|kind| {
+            Some(match kind {
+                "chapter" => Notice::ChapterDone {
+                    k: 2,
+                    n: 3,
+                    title: pick("Quem guarda a resposta", "Who keeps the answer"),
+                },
+                "master" => Notice::MasterDone {
+                    master: pick("Lixo que se limpa sozinho", "Garbage that cleans itself"),
+                    techniques: vec![
+                        pick("Alcançável ou lixo", "Reachable or garbage"),
+                        pick("Gerações", "Generations"),
+                        pick("Pausas curtas", "Short pauses"),
+                        pick("Vazamento por referência", "Leaks by reference"),
+                    ],
+                },
+                "extra" => Notice::Extra {
+                    title: pick("Quando o cache mente", "When the cache lies"),
+                    master: MasterId::new("round-trip-time").ok()?,
+                    chapter: 4,
+                },
+                "island" => Notice::IslandOpen {
+                    n: 2,
+                    island: pick("Algoritmos", "Algorithms"),
+                },
+                "boss" => Notice::BossBeaten {
+                    boss: pick("Espectro da Latência", "Lag Wraith"),
+                },
+                "guest" => Notice::Guest,
+                "moved" => Notice::Moved,
+                _ => return None,
+            })
+        })
+        .collect()
 }
 
 #[cfg(test)]

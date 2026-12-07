@@ -101,11 +101,30 @@ impl QuizPlay {
     }
 }
 
-/// One chapter going on, as the server last described it.
+/// How a spaced review ended, as the server said (`ReviewDone`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Ended {
+    pub passed: bool,
+    /// Days until the master's next review.
+    pub next_due_in_days: u32,
+}
+
+/// One chapter going on, as the server last described it. A spaced
+/// review (M3 Task 18) plays the same way, with questions only: it starts
+/// with `StartReview`, and the server ends it by itself after the right
+/// answer to its last question (`ReviewDone`).
 #[derive(Debug, Clone, PartialEq)]
 pub struct ChapterPlay {
     master: MasterId,
+    /// The chapter's index; 0 for a review.
     chapter: u8,
+    /// A spaced review instead of a chapter.
+    review: bool,
+    /// The review's result, once the server sent it.
+    ended: Option<Ended>,
+    /// The player pressed "Finish review": the ending shows once `ended`
+    /// is here.
+    show_end: bool,
     /// `ChapterStarted` arrived for this chapter.
     started: bool,
     /// How many questions the chapter has (from `ChapterStarted`).
@@ -151,6 +170,9 @@ impl ChapterPlay {
         let play = ChapterPlay {
             master,
             chapter,
+            review: false,
+            ended: None,
+            show_end: false,
             started: false,
             questions: None,
             slots: BTreeMap::new(),
@@ -167,11 +189,35 @@ impl ChapterPlay {
         (play, msg)
     }
 
+    /// A spaced review of `master`, and the `StartReview` to send.
+    pub fn review(master: MasterId) -> (ChapterPlay, ClientMsg) {
+        let (mut play, _) = ChapterPlay::start(master, 0);
+        play.review = true;
+        let msg = play.start_msg();
+        (play, msg)
+    }
+
     fn start_msg(&self) -> ClientMsg {
+        if self.review {
+            return ClientMsg::StartReview {
+                master: self.master.clone(),
+            };
+        }
         ClientMsg::StartChapter {
             master: self.master.clone(),
             chapter: self.chapter,
         }
+    }
+
+    /// The review's ending, once the player asked for it and the server
+    /// sent it.
+    pub fn ending(&self) -> Option<Ended> {
+        self.ended.filter(|_| self.show_end)
+    }
+
+    /// "Finish review" was pressed, and the server's result is on its way.
+    pub fn ending_soon(&self) -> bool {
+        self.show_end && self.ended.is_none()
     }
 
     pub fn slot(&self, id: &SlotId) -> Option<&SlotPlay> {
@@ -220,7 +266,7 @@ impl ChapterPlay {
     /// Nothing can be sent now: the connection is down, or the chapter is
     /// finishing.
     fn blocked(&self) -> bool {
-        self.lost || self.finishing || self.done
+        self.lost || self.finishing || self.done || self.show_end
     }
 
     /// The IDE reached the trap or incident `slot`: `OpenSlot`, now or once
@@ -315,6 +361,12 @@ impl ChapterPlay {
             return None;
         }
         if self.quiz_last() {
+            // A review ends by itself on the server: "Finish review" only
+            // shows the result it sent.
+            if self.review {
+                self.show_end = true;
+                return None;
+            }
             self.finishing = true;
             return Some(ClientMsg::FinishChapter);
         }
@@ -324,12 +376,12 @@ impl ChapterPlay {
 
     /// The player closes the chapter: the server drops it, keeping nothing.
     pub fn leave(&self) -> Option<ClientMsg> {
-        (!self.done && !self.lost).then_some(ClientMsg::LeaveStudy)
+        (!self.done && self.ended.is_none() && !self.lost).then_some(ClientMsg::LeaveStudy)
     }
 
     /// The connection dropped: the server forgot this chapter.
     pub fn on_disconnect(&mut self) {
-        if self.done {
+        if self.done || self.ended.is_some() {
             return;
         }
         self.lost = true;
@@ -356,23 +408,24 @@ impl ChapterPlay {
                 chapter,
                 questions,
                 ..
-            } if *master == self.master && *chapter == self.chapter => {
-                self.started = true;
-                self.questions = Some(*questions);
-                self.refusal = None;
-                // What the IDE asked for before the chapter started.
-                // Book ch. 13 (iterators): the wanted slots without a view
-                // become `OpenSlot` messages, in slot order.
-                let mut out: Vec<ClientMsg> = self
-                    .slots
-                    .iter()
-                    .filter(|(_, s)| s.wanted && s.view.is_none())
-                    .map(|(id, _)| ClientMsg::OpenSlot { slot: id.clone() })
-                    .collect();
-                if self.quiz.wanted && self.quiz.asked.is_none() {
-                    out.push(ClientMsg::NextQuestion);
-                }
-                out
+            } if !self.review && *master == self.master && *chapter == self.chapter => {
+                self.on_started(*questions)
+            }
+            ServerMsg::ReviewStarted { master, questions }
+                if self.review && *master == self.master =>
+            {
+                self.on_started(*questions)
+            }
+            ServerMsg::ReviewDone {
+                master,
+                passed,
+                next_due_in_days,
+            } if self.review && *master == self.master => {
+                self.ended = Some(Ended {
+                    passed: *passed,
+                    next_due_in_days: *next_due_in_days,
+                });
+                Vec::new()
             }
             ServerMsg::SlotOpened { slot, view } => {
                 let entry = self.slots.entry(slot.clone()).or_default();
@@ -479,10 +532,35 @@ impl ChapterPlay {
         self.finishing = false;
     }
 
+    /// `ChapterStarted` or `ReviewStarted` with `questions` questions:
+    /// what was asked for before it is sent now.
+    fn on_started(&mut self, questions: u8) -> Vec<ClientMsg> {
+        self.started = true;
+        self.questions = Some(questions);
+        self.refusal = None;
+        // What the IDE asked for before the chapter started.
+        // Book ch. 13 (iterators): the wanted slots without a view
+        // become `OpenSlot` messages, in slot order.
+        let mut out: Vec<ClientMsg> = self
+            .slots
+            .iter()
+            .filter(|(_, s)| s.wanted && s.view.is_none())
+            .map(|(id, _)| ClientMsg::OpenSlot { slot: id.clone() })
+            .collect();
+        if self.quiz.wanted && self.quiz.asked.is_none() {
+            out.push(ClientMsg::NextQuestion);
+        }
+        out
+    }
+
     /// Starts the chapter over (after a reconnect): everything judged is
     /// forgotten, as on the server.
     fn restart(&mut self) -> ClientMsg {
-        let (fresh, msg) = ChapterPlay::start(self.master.clone(), self.chapter);
+        let (fresh, msg) = if self.review {
+            ChapterPlay::review(self.master.clone())
+        } else {
+            ChapterPlay::start(self.master.clone(), self.chapter)
+        };
         let epoch = self.epoch + 1;
         *self = ChapterPlay {
             restarted: true,
@@ -786,6 +864,100 @@ mod tests {
             reason: StudyRefusal::AssessmentUnavailable,
         });
         assert!(bare.unavailable());
+    }
+
+    /// A spaced review (M3 Task 18): questions only, ended by the server
+    /// after the right answer to the last one; "Finish review" sends
+    /// nothing and shows the server's result.
+    #[test]
+    fn review_runs_until_the_server_ends_it() {
+        // The review's only question (the master has one).
+        let only = || match choice("q1", 1, &["a", "b"]) {
+            ServerMsg::QuestionAsked { id, view, .. } => ServerMsg::QuestionAsked {
+                id,
+                n: 1,
+                of: 1,
+                view,
+            },
+            other => other,
+        };
+        let (mut play, msg) = ChapterPlay::review(rtt());
+        assert_eq!(msg, ClientMsg::StartReview { master: rtt() });
+        // The view asks for the first question before the server answers.
+        assert_eq!(play.enter_quiz(), None);
+        assert!(
+            play.on_server(&ServerMsg::ChapterStarted {
+                master: rtt(),
+                chapter: 0,
+                slots: Vec::new(),
+                questions: 1,
+            })
+            .is_empty(),
+            "a chapter frame is not this review's"
+        );
+        let out = play.on_server(&ServerMsg::ReviewStarted {
+            master: rtt(),
+            questions: 1,
+        });
+        assert_eq!(out, vec![ClientMsg::NextQuestion]);
+        play.on_server(&only());
+        // Fewer questions than 3: this one is the last.
+        assert!(play.quiz.is_last());
+        assert!(play.answer(Pick::Option(0)).is_some());
+        play.on_server(&result("q1", true, None));
+        play.on_server(&ServerMsg::ReviewDone {
+            master: rtt(),
+            passed: true,
+            next_due_in_days: 7,
+        });
+        // The result waits for "Finish review"…
+        assert_eq!(play.ending(), None);
+        assert_eq!(play.next_question(), None, "nothing to send");
+        assert_eq!(
+            play.ending(),
+            Some(Ended {
+                passed: true,
+                next_due_in_days: 7
+            })
+        );
+        // …and the review is over: closing sends nothing.
+        assert_eq!(play.leave(), None);
+
+        // Pressed before `ReviewDone` arrives: the ending waits for it.
+        let (mut play, _) = ChapterPlay::review(rtt());
+        play.enter_quiz();
+        play.on_server(&ServerMsg::ReviewStarted {
+            master: rtt(),
+            questions: 1,
+        });
+        play.on_server(&only());
+        play.answer(Pick::Option(1));
+        play.on_server(&result("q1", true, None));
+        assert_eq!(play.next_question(), None);
+        assert!(play.ending_soon());
+        play.on_server(&ServerMsg::ReviewDone {
+            master: rtt(),
+            passed: false,
+            next_due_in_days: 1,
+        });
+        assert_eq!(play.ending().map(|e| e.passed), Some(false));
+
+        // A dropped connection restarts the review, not a chapter.
+        let (mut play, _) = ChapterPlay::review(rtt());
+        play.on_disconnect();
+        let welcome = ServerMsg::Welcome {
+            you: PlayerId(1),
+            room: RoomName {
+                key: RoomKind::Plaza,
+                n: 1,
+                lang: lambdaria_shared::Lang::Pt,
+            },
+            players: Vec::new(),
+        };
+        assert_eq!(
+            play.on_server(&welcome),
+            vec![ClientMsg::StartReview { master: rtt() }]
+        );
     }
 
     #[test]

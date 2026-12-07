@@ -16,6 +16,7 @@ use lambdaria_shared::Lang;
 use lambdaria_shared::account::{
     MAX_DISPLAY_NAME_CHARS, MIN_DISPLAY_NAME_CHARS, NameError, TERMS_VERSION, Track,
 };
+use lambdaria_shared::study::ClaimResult;
 use serde::{Deserialize, Serialize};
 
 /// The account API's address, from the game server's WebSocket address:
@@ -232,6 +233,15 @@ pub const NAME_LIMITS: [(&str, i64); 2] = [
     ("max", MAX_DISPLAY_NAME_CHARS as i64),
 ];
 
+/// Reads the answer of `POST /me/progress/claim` (M3 Task 18): how many
+/// receipts the server merged and ignored.
+pub fn claim_answer(status: u16, body: &str) -> Result<ClaimResult, ApiError> {
+    match status {
+        200 => serde_json::from_str(body).map_err(|_| ApiError::BadBody),
+        other => Err(ApiError::Status(other)),
+    }
+}
+
 /// Where "Download my data" points: the server answers with the JSON file
 /// as an attachment, so the browser saves it and the game stays open.
 pub fn export_url(base: &str) -> String {
@@ -289,7 +299,8 @@ pub fn done(status: u16) -> Result<(), ApiError> {
 }
 
 pub use browser::{
-    delete_account, get_blocks, get_me, get_public, remove_block, save_profile, sign_out,
+    claim_progress, delete_account, get_blocks, get_me, get_public, remove_block, save_profile,
+    sign_out,
 };
 
 /// The `fetch` calls. Not unit-tested: each one only moves bytes between
@@ -300,8 +311,8 @@ mod browser {
     use web_sys::{Request, RequestCredentials, RequestInit, Response};
 
     use super::{
-        ApiError, DELETE_BODY, HiddenRow, Me, MeAnswer, ProfileRefusal, blocks_answer, done,
-        me_answer, profile_refusal,
+        ApiError, ClaimResult, DELETE_BODY, HiddenRow, Me, MeAnswer, ProfileRefusal, blocks_answer,
+        claim_answer, done, me_answer, profile_refusal,
     };
 
     /// `GET {base}/me`.
@@ -338,6 +349,14 @@ mod browser {
     pub async fn get_blocks(base: &str) -> Result<Vec<HiddenRow>, ApiError> {
         let (status, body) = request("GET", &format!("{base}/me/blocks"), None).await?;
         blocks_answer(status, &body)
+    }
+
+    /// `POST {base}/me/progress/claim` with `body` (`receipts::claim_body`):
+    /// a guest's receipts become the signed-in account's progress.
+    pub async fn claim_progress(base: &str, body: &str) -> Result<ClaimResult, ApiError> {
+        let url = format!("{base}/me/progress/claim");
+        let (status, text) = request("POST", &url, Some(body)).await?;
+        claim_answer(status, &text)
     }
 
     /// `POST` to an undo address from `remove_block_url`.

@@ -62,6 +62,8 @@ web-sys = { version = "0.3", features = [
   "Response",
   "Headers",
   # The first-login form's submit event (src/ui/first_login.rs).
+  # A guest's signed receipts kept in `localStorage` (src/storage.rs).
+  "Storage",
   "SubmitEvent",
   "TextMetrics",
   # The on-screen keyboard's height on iOS, for the chat sheet

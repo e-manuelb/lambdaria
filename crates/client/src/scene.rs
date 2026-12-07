@@ -1857,11 +1857,14 @@ fn draw_footprints(ctx: &CanvasRenderingContext2d, map: &Map) {
 /// open. A hidden panel has an empty box and is left out.
 fn hud_panels() -> (Vec<Rect>, bool) {
     // `.acct` is the round account button under the title (M2 Task 18).
-    // `.lsn` is the Lessons button beside it (M3 Task 15).
-    const PANELS: [&str; 8] = [
+    // `.lsn` is the Lessons button beside it (M3 Task 15), `.bpk` the
+    // Backpack button and `.tsts` the progress notices (M3 Task 18).
+    const PANELS: [&str; 10] = [
         "main > header",
         ".acct",
         ".lsn",
+        ".bpk",
+        ".tsts",
         ".mini",
         ".gest",
         ".chat",
@@ -2022,6 +2025,7 @@ pub fn start(
                 // these.
                 KeyIntent::OpenChat
                 | KeyIntent::OpenLessons
+                | KeyIntent::OpenBackpack
                 | KeyIntent::LeaveField
                 | KeyIntent::Nothing => {}
             }

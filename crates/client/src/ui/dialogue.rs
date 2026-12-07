@@ -48,6 +48,9 @@ pub enum Step {
     Done(u8),
     /// The master's `after` line, with the techniques gained.
     After,
+    /// "Time to review what we saw" (M3 Task 18): the master's spaced
+    /// review is due.
+    Review,
 }
 
 /// The step the dialogue opens on. A chapter the server just recorded
@@ -84,6 +87,21 @@ pub fn first_step(
     } else {
         Step::Chapters
     }
+}
+
+/// The step the dialogue opens on when `review_due` (the server listed the
+/// master in `reviews_due`) may also be true: a chapter just recorded
+/// comes first, then the review, then [`first_step`]'s choice.
+pub fn opening_step(
+    lesson: &LessonView,
+    chapters: Option<ChapterProgress>,
+    finished: Option<&Finished>,
+    review_due: bool,
+) -> Step {
+    if review_due && finished.is_none() {
+        return Step::Review;
+    }
+    first_step(lesson, chapters, finished)
 }
 
 /// The first required chapter after chapter `k`, if any.
@@ -217,6 +235,8 @@ pub fn atlas_link(lesson: &LessonView) -> Option<&str> {
 pub struct DialogueActions {
     /// Start chapter `index` (the lesson IDE, M3 Task 16).
     pub open_chapter: Callback<u8>,
+    /// Start the master's spaced review (M3 Task 18).
+    pub start_review: Callback<()>,
     pub retry: Callback<()>,
     pub close: Callback<()>,
     pub draw: Drawer,
@@ -241,15 +261,16 @@ pub fn Dialogue(
     let l = lang.get_untracked();
     let step = RwSignal::new(None::<Step>);
     let id = master.id.clone();
+    let review_due = study.with_untracked(|s| s.reviews_due().contains(&id));
     let chapters = Memo::new(move |_| study.with(|s| s.chapters_of(&id)));
     let close = actions.close;
     let body = move || match lesson.get() {
         Load::Loading => crate::ui::catalog::load_message(l, false, actions.retry),
         Load::Failed => crate::ui::catalog::load_message(l, true, actions.retry),
         Load::Ready(lesson) => {
-            let now = step
-                .get()
-                .unwrap_or_else(|| first_step(&lesson, chapters.get(), finished.as_ref()));
+            let now = step.get().unwrap_or_else(|| {
+                opening_step(&lesson, chapters.get(), finished.as_ref(), review_due)
+            });
             step_view(
                 l,
                 &lesson,
@@ -272,6 +293,10 @@ pub fn Dialogue(
             <div class="dl-top">
                 <div class="who">
                     <span class="ntag" id="dl-n">{master.npc.clone()}</span>
+                    {review_due.then(|| view! {
+                        <span class="rev" title=t(l, "master-review-due")
+                            aria-label=t(l, "master-review-due")>"?"</span>
+                    })}
                     <span class="mt">{master.title.clone()}</span>
                 </div>
                 <button class="icon-btn" type="button" aria-label=t(l, "dialog-close")
@@ -365,6 +390,20 @@ fn step_view(
     // Book ch. 6 (match): every step is a line the master says, then its
     // buttons; only those differ.
     let (say, actions_view): (String, AnyView) = match now {
+        Step::Review => {
+            let count = lambdaria_shared::review::REVIEW_QUESTIONS as i64;
+            (
+                t_args(l, "dialogue-review", &[("count", Arg::Num(count))]),
+                view! {
+                    <div class="dl-row">
+                        {later()}
+                        {button("btn primary", Some(NEXT_ICON), t(l, "dialogue-review-now"), true,
+                            actions.start_review)}
+                    </div>
+                }
+                .into_any(),
+            )
+        }
         Step::Hello(i) => {
             let line = lesson.hello.get(i).cloned().unwrap_or_default();
             let dots = (0..lesson.hello.len())
@@ -547,6 +586,25 @@ mod tests {
             master_done,
             techniques: vec![TechniqueId::new("measure-rtt").unwrap()],
         }
+    }
+
+    #[test]
+    fn review_step_when_due_unless_a_chapter_just_ended() {
+        let lesson = lesson();
+        assert_eq!(
+            opening_step(&lesson, progress(3, false), None, true),
+            Step::Review
+        );
+        assert_eq!(
+            opening_step(&lesson, progress(3, false), None, false),
+            Step::Chapters
+        );
+        // A chapter the server just recorded is told first.
+        let done = finished(4, true);
+        assert_eq!(
+            opening_step(&lesson, progress(3, true), Some(&done), true),
+            Step::Chapters
+        );
     }
 
     #[test]
