@@ -375,8 +375,16 @@ pub enum ServerMsg {
         room: RoomName,
         players: Vec<PlayerView>,
     },
-    /// Someone entered your room.
-    Joined { player: PlayerView },
+    /// Someone entered your room. `quiet` when the player is only back
+    /// (another tab of the account took over, or it reconnected within
+    /// seconds): the world shows them, but the chat does not announce an
+    /// arrival. Left out of the JSON when `false`, so older clients read
+    /// it as before.
+    Joined {
+        player: PlayerView,
+        #[serde(default, skip_serializing_if = "is_false")]
+        quiet: bool,
+    },
     /// Someone left your room.
     Left { id: PlayerId },
     /// A player walks these tiles in order, not counting where they stand
@@ -556,6 +564,12 @@ impl fmt::Display for DecodeError {
 // methods of `Error` are enough, so the impl block is empty.
 impl std::error::Error for DecodeError {}
 
+/// For `skip_serializing_if`: leaves a `false` flag out of the JSON. serde
+/// calls it with a reference, hence `&bool`.
+fn is_false(flag: &bool) -> bool {
+    !*flag
+}
+
 /// Wraps `msg` in an [`Envelope`] and serializes it to JSON.
 ///
 /// Book ch. 10 (trait bounds): `T: Serialize` accepts any type that serde can
@@ -732,7 +746,23 @@ mod tests {
     #[test]
     fn joined_wire_format() {
         let wire = format!(r#"{{"v":2,"msg":{{"type":"joined","player":{ANA_JSON}}}}}"#);
-        pinned(ServerMsg::Joined { player: ana() }, &wire);
+        pinned(
+            ServerMsg::Joined {
+                player: ana(),
+                quiet: false,
+            },
+            &wire,
+        );
+        // A quiet arrival says so; a message without the field is loud.
+        let quiet =
+            format!(r#"{{"v":2,"msg":{{"type":"joined","player":{ANA_JSON},"quiet":true}}}}"#);
+        pinned(
+            ServerMsg::Joined {
+                player: ana(),
+                quiet: true,
+            },
+            &quiet,
+        );
     }
 
     #[test]
@@ -828,7 +858,13 @@ mod tests {
         let wire = format!(
             r#"{{"v":2,"msg":{{"type":"joined","player":{json},"seat":{{"at":{{"x":19,"y":13}},"facing":"se"}}}}}}}}"#
         );
-        pinned(ServerMsg::Joined { player: seated }, &wire);
+        pinned(
+            ServerMsg::Joined {
+                player: seated,
+                quiet: false,
+            },
+            &wire,
+        );
     }
 
     /// What an M1 client does with the M1.5 messages: its `ServerMsg` has

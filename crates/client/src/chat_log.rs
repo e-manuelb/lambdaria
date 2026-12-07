@@ -92,10 +92,15 @@ impl ChatLog {
                 // pair and `collect` builds the map from the pairs.
                 self.names = players.iter().map(|p| (p.id, p.name.clone())).collect();
             }
-            ServerMsg::Joined { player } => {
+            ServerMsg::Joined { player, quiet } => {
                 self.names.insert(player.id, player.name.clone());
-                let name = player.name.clone();
-                self.push(player.id, LineKind::Arrived { name });
+                // A quiet join is the same player back (a takeover or a
+                // quick reconnect, board rows 427 and 428): their name is
+                // needed for their next lines, but nobody "arrived".
+                if !quiet {
+                    let name = player.name.clone();
+                    self.push(player.id, LineKind::Arrived { name });
+                }
             }
             ServerMsg::Said { id, msg, text, at } => {
                 // A line from someone never seen in this room has no name
@@ -549,6 +554,7 @@ mod tests {
         log.apply(&said(1, 4, "eu"));
         log.apply(&ServerMsg::Joined {
             player: player(4, "Gabi"),
+            quiet: false,
         });
         assert_eq!(log.unread(), 2);
         assert_eq!(badge(log.unread()).as_deref(), Some("2"));
@@ -587,6 +593,7 @@ mod tests {
         log.apply(&welcome(RoomKind::Plaza));
         log.apply(&ServerMsg::Joined {
             player: player(4, "Gabi"),
+            quiet: false,
         });
         log.apply(&said(2, 1, "oi"));
         log.apply(&said(3, 2, "bora"));
@@ -602,6 +609,20 @@ mod tests {
         assert_eq!(log.unread(), 4);
     }
 
+    /// A player only back (a quiet join) adds no "arrived" line, but what
+    /// they say next still shows with their name.
+    #[test]
+    fn a_quiet_join_is_not_an_arrival() {
+        let mut log = ChatLog::new(true);
+        log.apply(&welcome(RoomKind::Plaza));
+        log.apply(&ServerMsg::Joined {
+            player: player(4, "Gabi"),
+            quiet: true,
+        });
+        log.apply(&said(4, 1, "voltei"));
+        assert_eq!(texts(&log), ["Gabi: voltei"]);
+    }
+
     #[test]
     fn lines_know_names_mine_and_arrivals() {
         let mut log = ChatLog::new(true);
@@ -610,6 +631,7 @@ mod tests {
         assert_eq!(log.room_lang(), Some(Lang::Pt));
         log.apply(&ServerMsg::Joined {
             player: player(4, "Gabi"),
+            quiet: false,
         });
         log.apply(&said(4, 1, "cheguei"));
         log.apply(&ServerMsg::Left { id: PlayerId(4) });

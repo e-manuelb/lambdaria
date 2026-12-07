@@ -121,16 +121,17 @@ async fn names_in_plaza(addr: std::net::SocketAddr) -> Vec<String> {
 }
 
 /// Reads `client` until it has seen `Left` for `left` and `Joined` for
-/// `joined`, in any order.
-async fn sees_swap(client: &mut Client, left: PlayerId, joined: PlayerId) {
-    let (mut saw_left, mut saw_joined) = (false, false);
-    while !(saw_left && saw_joined) {
+/// `joined`, in any order. Returns whether the `Joined` was quiet.
+async fn sees_swap(client: &mut Client, left: PlayerId, joined: PlayerId) -> bool {
+    let (mut saw_left, mut saw_joined) = (false, None);
+    while !(saw_left && saw_joined.is_some()) {
         match next_msg(client).await {
             ServerMsg::Left { id } if id == left => saw_left = true,
-            ServerMsg::Joined { player } if player.id == joined => saw_joined = true,
+            ServerMsg::Joined { player, quiet } if player.id == joined => saw_joined = Some(quiet),
             _ => {}
         }
     }
+    saw_joined.unwrap_or_default()
 }
 
 #[sqlx::test]
@@ -145,8 +146,9 @@ async fn newest_connection_wins(pool: PgPool) {
 
     // The old tab is closed with the takeover reason...
     assert_replaced(&mut old.client).await;
-    // ...and everyone else sees its character leave and the new one come.
-    sees_swap(&mut b.client, old.id, new.id).await;
+    // ...and everyone else sees its character leave and the new one come,
+    // quietly: the chat does not announce Ana again (board row 427).
+    assert!(sees_swap(&mut b.client, old.id, new.id).await, "quiet");
     // One Ana in the world, one Bia: no ghost.
     let mut names = names_in_plaza(addr).await;
     names.sort();
@@ -170,6 +172,47 @@ async fn play_here_takes_back(pool: PgPool) {
     assert_replaced(&mut second.client).await;
     assert!(alive(&mut again.client).await);
     assert_eq!(names_in_plaza(addr).await, ["Ana"]);
+}
+
+/// Only a real arrival is announced (board rows 427, 428): the first
+/// connection of an account is, and a reconnect right after it closed is
+/// not. (The 30 s window itself is tested in `rooms.rs`, on a paused
+/// clock.)
+#[sqlx::test]
+async fn a_quick_reconnect_is_not_announced(pool: PgPool) {
+    let (_, ana) = account(&pool, "Ana", Lang::Pt, 0).await;
+    let (_, bia) = account(&pool, "Bia", Lang::Pt, 0).await;
+    let addr = spawn_server(settings(), Some(pool.clone())).await;
+    let mut b = join(addr, Some(&bia), Lang::Pt).await;
+    let first = join(addr, Some(&ana), Lang::Pt).await;
+    let joined = |msg: &ServerMsg, id: PlayerId| match msg {
+        ServerMsg::Joined { player, quiet } if player.id == id => Some(*quiet),
+        _ => None,
+    };
+    let first_quiet = loop {
+        if let Some(quiet) = joined(&next_msg(&mut b.client).await, first.id) {
+            break quiet;
+        }
+    };
+    assert!(!first_quiet, "the first arrival is announced");
+
+    // Ana's tab drops, and she is back at once.
+    let first_id = first.id;
+    drop(first);
+    loop {
+        if let ServerMsg::Left { id } = next_msg(&mut b.client).await
+            && id == first_id
+        {
+            break;
+        }
+    }
+    let again = join(addr, Some(&ana), Lang::Pt).await;
+    let again_quiet = loop {
+        if let Some(quiet) = joined(&next_msg(&mut b.client).await, again.id) {
+            break quiet;
+        }
+    };
+    assert!(again_quiet, "a reconnect within 30 s is quiet");
 }
 
 /// Several connections of one account opening at the same moment end

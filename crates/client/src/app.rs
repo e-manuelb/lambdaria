@@ -472,7 +472,10 @@ pub fn App() -> impl IntoView {
                 chat_log.update(|log| log.set_open(!social.closed));
             }
             for p in &players {
-                on_room(ServerMsg::Joined { player: p.clone() });
+                on_room(ServerMsg::Joined {
+                    player: p.clone(),
+                    quiet: false,
+                });
             }
             for msg in Social::said(&players, you, lang.get_untracked(), unix_now()) {
                 on_room(msg);

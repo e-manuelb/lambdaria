@@ -301,7 +301,13 @@ impl Demo {
                 pos,
                 seat,
             };
-            world.apply(ServerMsg::Joined { player }, now - 1000.0);
+            world.apply(
+                ServerMsg::Joined {
+                    player,
+                    quiet: false,
+                },
+                now - 1000.0,
+            );
             Some(PlayerId(id))
         };
         let mut guests = Vec::new();

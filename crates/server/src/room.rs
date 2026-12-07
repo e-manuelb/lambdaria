@@ -36,6 +36,9 @@ pub enum Command {
         who: Who,
         /// Who this player does not hear.
         hides: HashSet<Who>,
+        /// Whether the chat announces the arrival; `false` when the
+        /// player is only back (see `rooms::announces_arrival`).
+        announce: bool,
     },
     /// The guest's connection closed.
     Leave {
@@ -299,6 +302,7 @@ impl Room {
                 outbox,
                 who,
                 hides,
+                announce,
             } => {
                 let view = PlayerView {
                     id,
@@ -307,7 +311,7 @@ impl Room {
                     pos: self.free_tile(at),
                     seat: None,
                 };
-                self.join(view, outbox, who, hides);
+                self.join(view, outbox, who, hides, announce);
             }
             Command::Leave { id } => self.leave(id),
             Command::MoveTo { id, to } => self.move_to(id, to, now),
@@ -346,10 +350,12 @@ impl Room {
         outbox: mpsc::Sender<ServerMsg>,
         who: Who,
         hides: HashSet<Who>,
+        announce: bool,
     ) {
         let id = view.id;
         self.broadcast(ServerMsg::Joined {
             player: view.clone(),
+            quiet: !announce,
         });
         let member = Member {
             view,
@@ -778,6 +784,7 @@ mod tests {
             outbox,
             who: Who::Guest(PlayerId(id)),
             hides: HashSet::new(),
+            announce: true,
         });
         rx
     }
@@ -1393,6 +1400,31 @@ mod tests {
         }
     }
 
+    /// A player who is only back joins quietly: the others see them come,
+    /// with no arrival for the chat (board rows 427, 428).
+    #[test]
+    fn a_quiet_join_says_so() {
+        let mut room = room();
+        let mut other = join(&mut room, 1, 64);
+        drain(&mut other);
+        let (outbox, _back) = mpsc::channel(64);
+        room.handle(Command::Join {
+            id: PlayerId(2),
+            name: "Ana".to_string(),
+            look: crate::guest::look(),
+            at: None,
+            outbox,
+            who: Who::Account(7),
+            hides: HashSet::new(),
+            announce: false,
+        });
+        let got = drain(&mut other);
+        assert!(
+            matches!(&got[..], [ServerMsg::Joined { player, quiet: true }] if player.id == PlayerId(2)),
+            "{got:?}"
+        );
+    }
+
     #[test]
     fn commands_from_unknown_ids_are_ignored() {
         let mut room = room();
@@ -1504,6 +1536,7 @@ mod tests {
             outbox,
             who: Who::Account(7),
             hides: HashSet::from([Who::Account(8)]),
+            announce: true,
         });
         let mut other = join(&mut room, 2, 64);
         let now = Instant::now();

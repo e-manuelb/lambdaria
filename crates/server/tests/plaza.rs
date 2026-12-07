@@ -155,7 +155,7 @@ async fn two_guests_see_each_other() {
     assert_ne!(b.pos, a.pos, "the second guest gets the nearest free tile");
 
     match next_msg(&mut a.client).await {
-        ServerMsg::Joined { player } => {
+        ServerMsg::Joined { player, .. } => {
             assert_eq!(player.id, b.id);
             assert_eq!(player.pos, b.pos);
         }
@@ -466,7 +466,7 @@ async fn pt_and_en_guests_land_in_different_plazas() {
     assert_eq!((pt2.lang, pt2.room_n), (Lang::Pt, 1));
     assert!(pt2.players.contains(&pt.id));
     match next_msg(&mut pt.client).await {
-        ServerMsg::Joined { player } => assert_eq!(player.id, pt2.id),
+        ServerMsg::Joined { player, .. } => assert_eq!(player.id, pt2.id),
         other => panic!("expected Joined, got {other:?}"),
     }
     // `en` heard of neither.

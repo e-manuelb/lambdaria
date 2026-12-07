@@ -774,7 +774,7 @@ impl World {
                     .map(|view| (view.id, Player::new(view, Fade::Shown)))
                     .collect();
             }
-            ServerMsg::Joined { player } => {
+            ServerMsg::Joined { player, .. } => {
                 let id = player.id;
                 self.players
                     .insert(id, Player::new(player, Fade::In { start_ms: now_ms }));
@@ -1331,6 +1331,7 @@ mod tests {
         w.apply(
             ServerMsg::Joined {
                 player: view(BIA, tile(3, 4)),
+                quiet: false,
             },
             1000.0,
         );
@@ -1350,6 +1351,7 @@ mod tests {
         w.apply(
             ServerMsg::Joined {
                 player: view(BIA, tile(3, 4)),
+                quiet: false,
             },
             0.0,
         );
@@ -1371,6 +1373,7 @@ mod tests {
         w.apply(
             ServerMsg::Joined {
                 player: view(BIA, tile(3, 4)),
+                quiet: false,
             },
             0.0,
         );
@@ -1657,7 +1660,13 @@ mod tests {
         // A snapshot seats players at once.
         let mut seated = view(BIA, tile(3, 4));
         seated.seat = Some(seat);
-        w.apply(ServerMsg::Joined { player: seated }, 8000.0);
+        w.apply(
+            ServerMsg::Joined {
+                player: seated,
+                quiet: false,
+            },
+            8000.0,
+        );
         let bia = w.drawn(8100.0).into_iter().find(|d| d.id == BIA).unwrap();
         assert_eq!(
             (bia.act.pose, bia.act.heading),
@@ -1692,7 +1701,13 @@ mod tests {
         };
         let mut bia = view(BIA, tile(4, 3));
         bia.seat = Some(seat);
-        w.apply(ServerMsg::Joined { player: bia }, 0.0);
+        w.apply(
+            ServerMsg::Joined {
+                player: bia,
+                quiet: false,
+            },
+            0.0,
+        );
         assert_eq!(w.seats_taken(), vec![tile(3, 3)]);
         assert_eq!(w.your_seat(), None);
         let mine = Seat {
@@ -1716,6 +1731,7 @@ mod tests {
         for (id, y) in [(BIA, 3), (PlayerId(9), 20)] {
             let msg = ServerMsg::Joined {
                 player: view(id, tile(5, y)),
+                quiet: false,
             };
             w.apply(msg, 0.0);
         }
@@ -1783,7 +1799,13 @@ mod tests {
         assert_eq!(long.chars().count(), 30);
         let mut bia = view(BIA, tile(3, 4));
         bia.name = long;
-        w.apply(ServerMsg::Joined { player: bia }, 0.0);
+        w.apply(
+            ServerMsg::Joined {
+                player: bia,
+                quiet: false,
+            },
+            0.0,
+        );
         let name = &w.get(BIA).unwrap().name;
         assert_eq!(name.chars().count(), MAX_NAME_CHARS);
         assert_eq!(&**name, "ção€".repeat(6));
@@ -1887,6 +1909,7 @@ mod tests {
         let mut safety = Safety::default();
         let joined = ServerMsg::Joined {
             player: view(BIA, tile(12, 10)),
+            quiet: false,
         };
         log.apply(&welcome(vec![view(ANA, tile(10, 10))]));
         for msg in [joined, said(BIA, 1, "oi"), said(ANA, 2, "oi Bia")] {
@@ -1935,6 +1958,7 @@ mod tests {
         w.apply(
             ServerMsg::Joined {
                 player: view(BIA, tile(12, 10)),
+                quiet: false,
             },
             0.0,
         );
@@ -1989,6 +2013,7 @@ mod tests {
         w.apply(
             ServerMsg::Joined {
                 player: view(BIA, tile(12, 10)),
+                quiet: false,
             },
             0.0,
         );
@@ -2017,6 +2042,7 @@ mod tests {
         w.apply(
             ServerMsg::Joined {
                 player: view(BIA, tile(12, 10)),
+                quiet: false,
             },
             0.0,
         );
