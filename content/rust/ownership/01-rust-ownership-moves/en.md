@@ -36,7 +36,7 @@ desc = "Let a type be `Copy` only when its whole value is a few plain bytes, lik
 - A `&str` is a borrowed view: a pointer and a length into text that lives elsewhere, such as a literal or a `String`. It owns nothing.
 - One rule frees the heap for you: every value has exactly one owner, and when the owner goes out of scope, the value is dropped.
 - For a parameter that only reads text, prefer `&str`: it takes a literal and a `&String` alike.
-- See it in Lambdaria: `folder_name`, called by `load_tree` in `crates/content/src/lesson.rs`, turns a borrowed file name into an owned `String` with `into_owned()`. `load_tree` also stores `root.to_path_buf()`, an owned copy of the path, in the tree it returns.
+- See it in Lambdaria: `folder_name`, called by `load_tree` in `crates/content/src/lesson.rs`, takes a borrowed folder path and returns the folder's name as an owned `String`, using `into_owned()`. `load_tree` also stores `root.to_path_buf()`, an owned copy of the path, in the tree it returns.
 - See Rust Book ch. 4.
 ```
 
