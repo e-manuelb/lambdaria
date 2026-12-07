@@ -227,6 +227,7 @@ mod tests {
             id: m(id),
             title: id.to_string(),
             npc: id.to_string(),
+            npc_look: None,
             required_chapters: required,
             has_extra: true,
             techniques: techniques.iter().map(|id| t(id)).collect(),

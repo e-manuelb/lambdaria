@@ -163,6 +163,7 @@ fn master_outline(master: &Master, lang: Lang) -> MasterOutline {
         id: master.meta.id.clone(),
         title: text.front.title.clone(),
         npc: text.front.npc.clone(),
+        npc_look: master.meta.npc_look.as_ref().map(npc_look),
         required_chapters: chapters.iter().filter(|chapter| !chapter.extra).count() as u8,
         has_extra: chapters.iter().any(|chapter| chapter.extra),
         techniques: techniques(master).collect(),

@@ -841,6 +841,7 @@ mod tests {
                         id: m("rtt"),
                         title: "RTT".to_string(),
                         npc: "Ada".to_string(),
+                        npc_look: None,
                         required_chapters: 1,
                         has_extra: true,
                         techniques: vec![TechniqueId::new("measure-rtt").unwrap()],

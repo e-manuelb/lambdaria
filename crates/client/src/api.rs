@@ -52,6 +52,11 @@ pub struct Me {
     pub name: Option<String>,
     /// The account's language (`pt` or `en`), once the profile is done.
     pub lang: Option<String>,
+    /// The account's track (`java`, `js-ts`, ...), once the profile is
+    /// done: the catalog puts it after the core, and the lessons show its
+    /// code variant (M3 Task 15). `default`: an older server sends none.
+    #[serde(default)]
+    pub track: Option<String>,
     /// The first-login profile is still to do.
     pub needs_profile: bool,
 }
@@ -60,6 +65,11 @@ impl Me {
     /// The account's language, if it has a known one.
     pub fn lang(&self) -> Option<Lang> {
         self.lang.as_deref().and_then(Lang::from_tag)
+    }
+
+    /// The account's track, if it has a known one.
+    pub fn track(&self) -> Option<Track> {
+        self.track.as_deref().and_then(Track::from_id)
     }
 }
 
@@ -278,7 +288,9 @@ pub fn done(status: u16) -> Result<(), ApiError> {
     }
 }
 
-pub use browser::{delete_account, get_blocks, get_me, remove_block, save_profile, sign_out};
+pub use browser::{
+    delete_account, get_blocks, get_me, get_public, remove_block, save_profile, sign_out,
+};
 
 /// The `fetch` calls. Not unit-tested: each one only moves bytes between
 /// the browser and the pure functions above.
@@ -334,6 +346,13 @@ mod browser {
         done(status)
     }
 
+    /// `GET url` without the session cookie, for the public content routes
+    /// (M3 Task 15): their CORS answer allows no credentials, so a request
+    /// that sent the cookie would be refused by the browser.
+    pub async fn get_public(url: &str) -> Result<(u16, String), ApiError> {
+        send("GET", url, None, RequestCredentials::Omit).await
+    }
+
     /// Sends one request with the session cookie and reads the whole answer
     /// as text.
     // Book ch. 17 (async with wasm-bindgen-futures): `fetch` returns a
@@ -344,11 +363,22 @@ mod browser {
         url: &str,
         json: Option<&str>,
     ) -> Result<(u16, String), ApiError> {
-        let init = RequestInit::new();
-        init.set_method(method);
         // Send and accept cookies on this cross-origin call: the API lives
         // on the server's host, the page on the client's.
-        init.set_credentials(RequestCredentials::Include);
+        send(method, url, json, RequestCredentials::Include).await
+    }
+
+    /// Sends one request with `credentials` and reads the whole answer as
+    /// text.
+    async fn send(
+        method: &str,
+        url: &str,
+        json: Option<&str>,
+        credentials: RequestCredentials,
+    ) -> Result<(u16, String), ApiError> {
+        let init = RequestInit::new();
+        init.set_method(method);
+        init.set_credentials(credentials);
         if let Some(json) = json {
             init.set_body(&JsValue::from_str(json));
         }
@@ -406,9 +436,23 @@ mod tests {
                 login: "lia-dev".to_string(),
                 name: None,
                 lang: None,
+                track: None,
                 needs_profile: true,
             }))
         );
+        // A done profile carries the track, which the catalog reads.
+        let done = r#"{"id":7,"login":"lia-dev","name":"Lia","lang":"en",
+            "track":"js-ts","needs_profile":false,"login_available":true}"#;
+        let Ok(MeAnswer::SignedIn(me)) = me_answer(200, done) else {
+            panic!("a signed-in answer");
+        };
+        assert_eq!(me.track(), Some(Track::JsTs));
+        // An older server without the field, or an unknown track: none.
+        let old = r#"{"login":"lia-dev","name":null,"lang":null,"needs_profile":true}"#;
+        let Ok(MeAnswer::SignedIn(me)) = me_answer(200, old) else {
+            panic!("a signed-in answer");
+        };
+        assert_eq!(me.track(), None);
         assert_eq!(
             me_answer(401, r#"{"login_available":false}"#),
             Ok(MeAnswer::SignedOut {

@@ -196,6 +196,27 @@ fn required_chapters_excludes_extra() {
     assert_eq!(extra, [false, true]);
 }
 
+/// The catalog draws each master's portrait from the outline (M3 Task 15),
+/// so the outline carries the same look as the lesson; a master without
+/// one has none.
+#[test]
+fn outline_carries_the_npc_look() {
+    let tree = content();
+    let outline = view::outline(&tree, &quiz_tree().bosses, Lang::Pt);
+    let masters = &outline.tracks[0].islands[0].masters;
+    let lesson = view::lesson(master(&tree, "round-trip-time"), Lang::Pt, None);
+
+    assert_eq!(masters[0].npc_look, lesson.npc_look);
+    assert_eq!(
+        masters[0]
+            .npc_look
+            .as_ref()
+            .and_then(|look| look.hat.as_deref()),
+        Some("#d9b45a")
+    );
+    assert_eq!(masters[1].npc_look, None);
+}
+
 /// Every text of the fixture quiz files except the boss names (the one boss
 /// text the outline shows): questions, options, code, explanations, hints,
 /// trap code, incident logs and notes, attacks and boss lines.

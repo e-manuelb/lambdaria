@@ -160,6 +160,53 @@ const KEYS: &[&str] = &[
     "month-10",
     "month-11",
     "month-12",
+    // The Lessons button, the catalog and the master dialogue (M3 Task
+    // 15, reference `m3-lessons-ide`), the loading and error lines, and
+    // the variant notice the lesson IDE shows (Task 16).
+    "hud-lessons",
+    "catalog-title",
+    "catalog-tracks",
+    "catalog-your-track",
+    "catalog-guest-note",
+    "island-number",
+    "island-open",
+    "island-locked",
+    "island-cleared",
+    "island-locked-by-boss",
+    "island-locked-by-bosses",
+    "island-guest-sign-in",
+    "catalog-masters",
+    "catalog-bosses",
+    "master-with",
+    "master-progress",
+    "master-done",
+    "master-review-due",
+    "master-extra-available",
+    "master-extra-done",
+    "master-extra-locked",
+    "boss-available",
+    "boss-fight",
+    "boss-beaten",
+    "boss-missing-masters",
+    "boss-missing-boss",
+    "dialogue-next",
+    "dialogue-chapters",
+    "dialogue-chapter-item",
+    "dialogue-extra-item",
+    "dialogue-extra-locked",
+    "dialogue-later",
+    "dialogue-chapter-done",
+    "dialogue-continue",
+    "dialogue-techniques",
+    "dialogue-take-extra",
+    "dialogue-open-atlas",
+    "chapter-done",
+    "chapter-current",
+    "chapter-locked",
+    "variant-notice",
+    "lessons-loading",
+    "lessons-error",
+    "lessons-retry",
 ];
 
 /// Languages the game is translated into. The same type names a plaza's
@@ -201,6 +248,29 @@ pub fn t_text(lang: Lang, key: &str, args: &[(&str, &str)]) -> String {
     let mut fluent_args = FluentArgs::new();
     for &(name, value) in args {
         fluent_args.set(name, FluentValue::from(value));
+    }
+    translate(lang, key, &fluent_args)
+}
+
+/// One argument of a message: a number (which Fluent's plural rules can
+/// select on, as in "1 master to go") or a text (a name or a title).
+// Book ch. 6 (enums with data): each variant carries its own kind of
+// value, so one list can mix numbers and texts.
+#[derive(Debug, Clone, Copy)]
+pub enum Arg<'a> {
+    Num(i64),
+    Text(&'a str),
+}
+
+/// Translates `key`, filling in numbers and texts together, such as
+/// `$k`, `$n` and `$title` in "Chapter 1 of 3 done, next is …".
+pub fn t_args(lang: Lang, key: &str, args: &[(&str, Arg)]) -> String {
+    let mut fluent_args = FluentArgs::new();
+    for &(name, value) in args {
+        match value {
+            Arg::Num(n) => fluent_args.set(name, FluentValue::from(n)),
+            Arg::Text(text) => fluent_args.set(name, FluentValue::from(text)),
+        }
     }
     translate(lang, key, &fluent_args)
 }
@@ -412,6 +482,34 @@ mod tests {
             assert!(pt.contains(key), "{key} missing in pt");
             assert!(en.contains(key), "{key} missing in en");
         }
+    }
+
+    /// Plurals pick their form by the number (Fluent's plural rules), and
+    /// numbers and texts mix in one message.
+    #[test]
+    fn lesson_plurals_and_mixed_args() {
+        let missing =
+            |lang, count| t_args(lang, "boss-missing-masters", &[("count", Arg::Num(count))]);
+        assert_eq!(missing(Lang::Pt, 1), "Falta 1 mestre");
+        assert_eq!(missing(Lang::Pt, 3), "Faltam 3 mestres");
+        assert_eq!(missing(Lang::En, 1), "1 master to go");
+        assert_eq!(missing(Lang::En, 2), "2 masters to go");
+        assert_eq!(
+            t_args(Lang::En, "dialogue-chapters", &[("count", Arg::Num(1))]),
+            "My course has 1 chapter. Where do we go next?"
+        );
+        assert_eq!(
+            t_args(
+                Lang::Pt,
+                "dialogue-chapter-done",
+                &[
+                    ("k", Arg::Num(1)),
+                    ("n", Arg::Num(3)),
+                    ("title", Arg::Text("DNS"))
+                ]
+            ),
+            "Capítulo 1 de 3 concluído, o próximo é DNS."
+        );
     }
 
     #[test]

@@ -848,9 +848,9 @@ impl World {
             // The chat's access and refusals are the chat panel's; the
             // hidden players' dimmed pills come from `hidden` (`drawn_into`).
             ServerMsg::ChatAccess { .. } | ServerMsg::ChatRefused { .. } | ServerMsg::Reported => {}
-            // The progress snapshot is the lessons' (M3 Task 15); the
-            // network session does not hand it to the world yet.
-            ServerMsg::Progress { .. } => {}
+            // The progress and the chapter done are the lessons' (the
+            // catalog and the dialogue, `study.rs`); nothing to draw.
+            ServerMsg::Progress { .. } | ServerMsg::ChapterDone { .. } => {}
             // The study and review frames are the IDE's (M3 Tasks 17 and
             // 18); the network session does not hand them to the world.
             ServerMsg::ChapterStarted { .. }
@@ -858,7 +858,6 @@ impl World {
             | ServerMsg::SlotResult { .. }
             | ServerMsg::QuestionAsked { .. }
             | ServerMsg::QuestionResult { .. }
-            | ServerMsg::ChapterDone { .. }
             | ServerMsg::StudyRefused { .. }
             | ServerMsg::ReviewStarted { .. }
             | ServerMsg::ReviewDone { .. } => {}

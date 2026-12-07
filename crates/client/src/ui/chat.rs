@@ -258,7 +258,10 @@ pub fn ChatPanel(
                     let _ = field.blur();
                 }
             }
-            KeyIntent::Gesture(_) | KeyIntent::Walk(_) | KeyIntent::Nothing => {}
+            KeyIntent::Gesture(_)
+            | KeyIntent::Walk(_)
+            | KeyIntent::OpenLessons
+            | KeyIntent::Nothing => {}
         }
     });
     on_cleanup(move || {
