@@ -2657,7 +2657,7 @@
         min-height: 0;
       }
       /* The fade on an edge of the tab bar that hides tabs (classes set
-         from Rust: fl = left, fr2 = right). */
+         from Rust: fade-l = left, fade-r = right). */
       .ide .ftw {
         position: relative;
         flex: none;
@@ -2681,8 +2681,8 @@
         right: 0;
         background: linear-gradient(270deg, #14111b 20%, rgba(20, 17, 27, 0));
       }
-      .ide .ftw.fl::before,
-      .ide .ftw.fr2::after {
+      .ide .ftw.fade-l::before,
+      .ide .ftw.fade-r::after {
         opacity: 1;
       }
       .ide .ftabs {

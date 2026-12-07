@@ -1296,17 +1296,17 @@ fn scroll_tabs(bar: &web_sys::HtmlDivElement) {
 }
 
 /// Shows the fade on each edge of the bar that hides tabs (reference
-/// choice 20): classes `fl` and `fr2` on the bar's wrapper.
+/// choice 20): classes `fade-l` and `fade-r` on the bar's wrapper.
 fn fade_tabs(bar: &web_sys::HtmlDivElement) {
     let (tabs, _) = measure_tabs(bar);
     let (left, right) = tab_fades(bar.scroll_left(), bar.client_width(), tabs_end(&tabs));
     if let Some(wrap) = bar.parent_element() {
         let mut class = String::from("ftw");
         if left {
-            class.push_str(" fl");
+            class.push_str(" fade-l");
         }
         if right {
-            class.push_str(" fr2");
+            class.push_str(" fade-r");
         }
         let _ = wrap.set_attribute("class", &class);
     }
