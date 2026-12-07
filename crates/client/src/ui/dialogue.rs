@@ -59,15 +59,19 @@ pub fn first_step(
             .chapters
             .iter()
             .any(|c| c.index == done.chapter && c.extra);
+        // "Next is …" needs a required chapter after this one.
+        let has_next = next_required(lesson, done.chapter).is_some();
         // Book ch. 6 (match guards): the arms are tried in order, so the
         // extra chapter is handled before `master_done`, which is also true
-        // after it.
+        // after it. Without a next chapter (and the master not done), the
+        // list shows where the player really is.
         return match done {
             _ if extra => Step::Chapters,
             Finished {
                 master_done: true, ..
             } => Step::After,
-            Finished { chapter, .. } => Step::Done(*chapter),
+            Finished { chapter, .. } if has_next => Step::Done(*chapter),
+            Finished { .. } => Step::Chapters,
         };
     }
     let first_visit = chapters.is_none_or(|c| c.required_done == 0 && !c.extra_done);
@@ -76,6 +80,15 @@ pub fn first_step(
     } else {
         Step::Chapters
     }
+}
+
+/// The first required chapter after chapter `k`, if any.
+fn next_required(lesson: &LessonView, k: u8) -> Option<&ChapterView> {
+    lesson
+        .chapters
+        .iter()
+        .filter(|c| !c.extra)
+        .find(|c| c.index > k)
 }
 
 /// The step after "Next": the next `hello` line, then the chapters.
@@ -387,11 +400,7 @@ fn step_view(
             )
         }
         Step::Done(k) => {
-            let next = lesson
-                .chapters
-                .iter()
-                .filter(|c| !c.extra)
-                .find(|c| c.index > k);
+            let next = next_required(lesson, k);
             let next_index = next.map_or(0, |c| c.index);
             let next_title = next.map(|c| c.title.as_str()).unwrap_or_default();
             let say = t_args(
@@ -561,6 +570,17 @@ mod tests {
         );
         assert_eq!(
             first_step(&lesson, progress(3, true), Some(&finished(4, true))),
+            Step::Chapters
+        );
+        // No required chapter after it (the last one, or an index the
+        // lesson does not have) but the master not done: "next is …" would
+        // have no next, so the list shows the real progress instead.
+        assert_eq!(
+            first_step(&lesson, progress(3, false), Some(&finished(3, false))),
+            Step::Chapters
+        );
+        assert_eq!(
+            first_step(&lesson, progress(1, false), Some(&finished(9, false))),
             Step::Chapters
         );
         let chapters = progress(3, false).unwrap();

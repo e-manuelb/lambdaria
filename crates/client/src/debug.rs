@@ -62,7 +62,9 @@
 //!   `ChapterDone` for chapter `k` of `<master>`, as if the server had just
 //!   recorded it (the lesson IDE that ends a chapter comes with Task 16),
 //!   so that master's dialogue opens on "Chapter k of n done" or, with
-//!   `masterDone`, on the `after` line with those techniques. Nothing is
+//!   `masterDone`, on the `after` line with those techniques. A `k` with no
+//!   required chapter after it (the last one, or one the lesson does not
+//!   have) opens on the chapter list, as `first_step` decides. Nothing is
 //!   sent to the server: the catalog's progress stays the server's.
 //!
 //! - `?ide=fixture` and `?ide=fixture:2` (M3 Task 16): after the plaza's
