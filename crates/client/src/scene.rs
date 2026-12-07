@@ -1068,6 +1068,31 @@ impl Scene {
 
         let mut players = self.drawn.borrow_mut();
         world.drawn_into(now, &mut players);
+        #[cfg(debug_assertions)]
+        if self.debug.borrow().trace
+            && let Some(you) = players.iter().find(|p| p.you)
+        {
+            let tile = world.your_tile(now).map_or((0, 0), |t| (t.x, t.y));
+            // The walk frame (0..=3), or -1 when not walking.
+            let walking = match you.act.pose {
+                TopPose::Walk(frame) => i32::from(frame),
+                _ => -1,
+            };
+            let line = format!(
+                "trace,{now:.2},{},{},{},{},{:?},{},{},{},{},{}",
+                you.px.0,
+                you.px.1,
+                tile.0,
+                tile.1,
+                you.act.heading,
+                walking,
+                u8::from(you.seat.is_some()),
+                cam.x,
+                cam.y,
+                cam.zoom,
+            );
+            web_sys::console::log_1(&line.into());
+        }
         // Book ch. 13 (iterators): the objects and the players become one
         // list of drawables, culled to the view and sorted by depth, in
         // the list kept from the last frame.

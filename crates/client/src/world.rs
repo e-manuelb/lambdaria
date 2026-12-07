@@ -262,6 +262,11 @@ pub struct Player {
     fade: Fade,
     /// The seat the server has the player on, if any.
     seat: Option<Seat>,
+    /// The short walk onto the seat after a `Sat`: the character steps
+    /// from where it stood onto the seat at walking speed, so neither it
+    /// nor the camera jumps a tile in one frame (board row 371). Only
+    /// drawn: the server has the player on `dest` the whole time.
+    seat_walk: Option<Walk>,
     /// The last gesture and when it began.
     gesture: Option<(Gesture, f64)>,
     /// Picks the moments this player blinks at.
@@ -298,6 +303,8 @@ impl Player {
                 .map_or(Heading::default(), |s| Heading::from(s.facing)),
             fade,
             seat: view.seat,
+            // A snapshot seats players at once: nobody to watch sit down.
+            seat_walk: None,
             gesture: None,
             blink_seed: view.id.0,
             stride: None,
@@ -314,9 +321,12 @@ impl Player {
 
     /// Where the player is drawn at `now_ms`: on the seat while seated.
     pub fn drawn_pos(&self, now_ms: f64) -> Point {
-        match self.seat {
-            Some(seat) => seat.at.into(),
-            None => self.pos(now_ms),
+        // Book ch. 6 (match on a tuple): the seat and the walk onto it
+        // together decide where the player is drawn.
+        match (self.seat, &self.seat_walk) {
+            (Some(_), Some(walk)) => walk.at(now_ms).0,
+            (Some(seat), None) => seat.at.into(),
+            (None, _) => self.pos(now_ms),
         }
     }
 
@@ -325,7 +335,10 @@ impl Player {
     /// diagonal (`Walk::pixel_at`). The camera follows this same pixel.
     pub fn drawn_px(&self, now_ms: f64) -> (i32, i32) {
         match (self.seat, &self.walk) {
-            (Some(seat), _) => to_pixels(seat.at.into()),
+            (Some(seat), _) => self
+                .seat_walk
+                .as_ref()
+                .map_or(to_pixels(seat.at.into()), |walk| walk.pixel_at(now_ms)),
             (None, Some(walk)) => walk.pixel_at(now_ms),
             (None, None) => to_pixels(self.rest),
         }
@@ -334,9 +347,23 @@ impl Player {
     /// The facing on the current segment; when the player stops, the last
     /// facing stays.
     pub fn facing(&self, now_ms: f64) -> Heading {
+        // On the way onto a seat, the facing of that step; once seated,
+        // the seat's (kept in `facing`).
+        if let Some(walk) = &self.seat_walk
+            && self.sitting_down(now_ms)
+        {
+            return walk.at(now_ms).1;
+        }
         self.walk
             .as_ref()
             .map_or(self.facing, |walk| walk.at(now_ms).1)
+    }
+
+    /// Whether the player is still stepping onto the seat at `now_ms`.
+    fn sitting_down(&self, now_ms: f64) -> bool {
+        self.seat_walk
+            .as_ref()
+            .is_some_and(|walk| !walk.at(now_ms).2)
     }
 
     /// What the top-down sprite shows at `now_ms`: the heading, the pose
@@ -344,15 +371,16 @@ impl Player {
     fn act(&self, now_ms: f64) -> Act {
         // The legs count their frames from the walk cycle's start, so
         // chained key steps run through all four frames (`CHAIN_SLACK_MS`).
-        let walk_frame = match &self.walk {
-            Some(walk) if self.walking(now_ms) => {
-                Some((((now_ms - walk.cycle_ms).max(0.0) / FRAME_MS) as u64 % 4) as u8)
-            }
+        let cycle = |walk: &Walk| (((now_ms - walk.cycle_ms).max(0.0) / FRAME_MS) as u64 % 4) as u8;
+        let walk_frame = match (&self.walk, &self.seat_walk) {
+            (Some(walk), _) if self.walking(now_ms) => Some(cycle(walk)),
+            (_, Some(walk)) if self.sitting_down(now_ms) => Some(cycle(walk)),
             _ => None,
         };
+        let seated = self.seat.is_some() && !self.sitting_down(now_ms);
         Act {
             heading: self.facing(now_ms),
-            pose: top::pose_of(walk_frame, self.seat.is_some(), self.gesturing(now_ms)),
+            pose: top::pose_of(walk_frame, seated, self.gesturing(now_ms)),
             blink: top::blinking(now_ms, self.blink_seed),
         }
     }
@@ -410,6 +438,7 @@ impl Player {
     /// For counting steps, the walk starts from the tile the player is on.
     fn start_walk(&mut self, path: &[TilePos], now_ms: f64) {
         let from_tile = self.tile(now_ms);
+        let seated = self.seat.is_some();
         self.settle(now_ms);
         let start = self.rest;
         if let Some(&last) = path.last() {
@@ -419,6 +448,11 @@ impl Player {
         self.seat = None;
         self.gesture = None;
         let mut walk = Walk::new(start, from_tile, path, now_ms, self.facing);
+        // Getting up, the character first steps off the seat back to the
+        // tile it sat down from, then walks on, instead of jumping there.
+        if seated && start != Point::from(from_tile) {
+            walk.points.insert(1, from_tile.into());
+        }
         // Book ch. 6 (if-let chains): bind the last stride and test it in
         // one condition.
         if let Some((cycle_ms, end_ms)) = self.stride
@@ -432,6 +466,7 @@ impl Player {
     /// Stands at `pos` at once, dropping any walk.
     fn snap_to(&mut self, pos: TilePos) {
         self.walk = None;
+        self.seat_walk = None;
         self.stride = None;
         self.rest = pos.into();
         self.dest = pos;
@@ -468,11 +503,57 @@ impl Player {
     }
 
     /// Stops any walk where it is at `now_ms`, keeping the facing.
+    /// Seated, the player stays where they are drawn: on the seat, or on
+    /// the way onto it.
     fn settle(&mut self, now_ms: f64) {
         self.facing = self.facing(now_ms);
-        self.rest = self.pos(now_ms);
-        if let Some(walk) = self.walk.take() {
+        self.rest = self.drawn_pos(now_ms);
+        // Book ch. 13 (iterators): `Option` is an iterator of zero or one
+        // item, so `chain` goes through whichever walks there are.
+        let walks = self.walk.take().into_iter().chain(self.seat_walk.take());
+        for walk in walks {
             self.stride = Some((walk.cycle_ms, walk.end_ms()));
+        }
+    }
+
+    /// The server seated the player on `seat` at `now_ms`: they step onto
+    /// it from where they are drawn, at walking speed, and then sit.
+    fn sit(&mut self, seat: Seat, now_ms: f64) {
+        self.settle(now_ms);
+        let start = self.rest;
+        self.seat_walk = (start != Point::from(seat.at)).then(|| {
+            let mut walk = Walk::new(start, self.dest, &[seat.at], now_ms, self.facing);
+            // A sit right after the walk there carries the legs' cycle on.
+            if let Some((cycle_ms, end_ms)) = self.stride
+                && now_ms <= end_ms + CHAIN_SLACK_MS
+            {
+                walk.cycle_ms = cycle_ms;
+            }
+            walk
+        });
+        self.seat = Some(seat);
+        self.facing = Heading::from(seat.facing);
+        self.gesture = None;
+    }
+
+    /// The server stood the player up with no walk (a click on their own
+    /// tile): they step off the seat back to `dest` at walking speed. When
+    /// a walk follows, as it usually does, it starts from wherever this
+    /// one has got to.
+    fn stand(&mut self, now_ms: f64) {
+        if self.seat.is_none() {
+            return;
+        }
+        self.settle(now_ms);
+        self.seat = None;
+        if self.rest != Point::from(self.dest) {
+            self.walk = Some(Walk::new(
+                self.rest,
+                self.dest,
+                &[self.dest],
+                now_ms,
+                self.facing,
+            ));
         }
     }
 }
@@ -649,15 +730,12 @@ impl World {
             // input for them arrives (M1.5 Task 9).
             ServerMsg::Sat { id, seat } => {
                 if let Some(p) = self.players.get_mut(&id) {
-                    p.settle(now_ms);
-                    p.seat = Some(seat);
-                    p.facing = Heading::from(seat.facing);
-                    p.gesture = None;
+                    p.sit(seat, now_ms);
                 }
             }
             ServerMsg::Stood { id } => {
                 if let Some(p) = self.players.get_mut(&id) {
-                    p.seat = None;
+                    p.stand(now_ms);
                 }
             }
             ServerMsg::Gesture { id, gesture } => {
@@ -752,7 +830,14 @@ impl World {
             if p.walk.is_some() && !p.walking(now_ms) {
                 p.settle(now_ms);
             }
-            busy |= p.walking(now_ms) || p.fading(now_ms) || p.gesturing(now_ms).is_some();
+            // Seated on the seat now: the walk onto it is over.
+            if p.seat_walk.is_some() && !p.sitting_down(now_ms) {
+                p.settle(now_ms);
+            }
+            busy |= p.walking(now_ms)
+                || p.sitting_down(now_ms)
+                || p.fading(now_ms)
+                || p.gesturing(now_ms).is_some();
         }
         busy
     }
@@ -1317,7 +1402,8 @@ mod tests {
             w.drawn(now).into_iter().find(|d| d.id == ANA).unwrap()
         }
         w.apply(ServerMsg::Sat { id: ANA, seat }, 0.0);
-        let d = drawn(&w, 10.0);
+        // One step's time to get onto the seat (`seat_walk`).
+        let d = drawn(&w, 300.0);
         assert_eq!(
             (d.act.pose, d.act.heading, d.seat),
             (TopPose::Sit, Heading::Back, Some(seat))
@@ -1333,12 +1419,12 @@ mod tests {
                 id: ANA,
                 gesture: Gesture::Wave,
             },
-            100.0,
+            400.0,
         );
-        assert!(matches!(drawn(&w, 200.0).act.pose, TopPose::SitWave(_)));
-        assert!(w.tick(200.0), "a wave animates");
+        assert!(matches!(drawn(&w, 500.0).act.pose, TopPose::SitWave(_)));
+        assert!(w.tick(500.0), "a wave animates");
         assert_eq!(
-            drawn(&w, 100.0 + top::WAVE_MS).act.pose,
+            drawn(&w, 400.0 + top::WAVE_MS).act.pose,
             TopPose::Sit,
             "over"
         );
@@ -1355,8 +1441,11 @@ mod tests {
             "no dancing seated"
         );
         w.apply(ServerMsg::Stood { id: ANA }, 6000.0);
-        let d = drawn(&w, 6000.0);
-        assert!(d.seat.is_none() && close(d.pos, Point { x: 10.0, y: 10.0 }));
+        assert!(drawn(&w, 6000.0).seat.is_none(), "standing at once");
+        // A step's time later, off the seat and back where it sat from.
+        w.tick(6300.0);
+        let d = drawn(&w, 6300.0);
+        assert!(close(d.pos, Point { x: 10.0, y: 10.0 }));
         // Standing, the dance turns, steps and hops.
         w.apply(
             ServerMsg::Gesture {
@@ -1878,15 +1967,186 @@ mod tests {
             facing: SeatFacing::Sw,
         };
         w.apply(ServerMsg::Sat { id: ANA, seat }, 0.0);
-        assert_eq!(ana(&w, 10.0).act.pose, TopPose::Sit);
-        assert_eq!(ana(&w, 10.0).px, (11 * 32, 10 * 32), "drawn on the seat");
-        // A key step (predicted): standing and walking at once, from the
-        // tile the player sat down from.
-        w.predict(vec![tile(10, 11)], 100.0);
-        let d = ana(&w, 150.0);
+        assert_eq!(ana(&w, 300.0).act.pose, TopPose::Sit);
+        assert_eq!(ana(&w, 300.0).px, (11 * 32, 10 * 32), "drawn on the seat");
+        // A key step (predicted): standing and walking at once, first off
+        // the seat to the tile the player sat down from, then on.
+        w.predict(vec![tile(10, 11)], 400.0);
+        let d = ana(&w, 450.0);
         assert_eq!(d.seat, None);
         assert!(matches!(d.act.pose, TopPose::Walk(_)));
+        assert_eq!(d.act.heading, Heading::Left, "stepping off the seat");
+        let d = ana(&w, 400.0 + 250.0 + 50.0);
         assert_eq!(d.act.heading, Heading::Front);
         assert_eq!(w.your_seat(), None);
+    }
+
+    /// The most a drawn position may move between two frames at 60 a
+    /// second, in world pixels per axis: walking speed (128 px/s, about
+    /// 2.1 px a frame) rounded up, plus one for whole-pixel rounding.
+    const MAX_FRAME_PX: i32 = 3;
+
+    /// Plays frames at 60 a second from `from_ms` to `to_ms`, calling
+    /// `at_frame` before each tick (to deliver messages on time), and
+    /// returns the largest per-axis move of your drawn pixel and of a
+    /// camera following it (desktop zoom 2 and phone zoom 3), and how many
+    /// frames the drawn pixel stood still between two moving frames.
+    fn play_frames(
+        w: &mut World,
+        from_ms: f64,
+        to_ms: f64,
+        mut at_frame: impl FnMut(&mut World, f64),
+    ) -> (i32, i32, usize) {
+        use crate::render::camera::Camera;
+        // Book ch. 13 (closures): `cams` captures nothing; it is a small
+        // function kept next to where it is used.
+        let cams = |px: (i32, i32)| {
+            let focus = (f64::from(px.0 + 16), f64::from(px.1 + 8));
+            [
+                Camera::follow(focus, (40, 40), (1000, 800), 2),
+                Camera::follow(focus, (40, 40), (1170, 2532), 3),
+            ]
+        };
+        let frame_ms = 1000.0 / 60.0;
+        let mut now = from_ms;
+        let mut last = w.your_px(now).unwrap();
+        let mut last_cams = cams(last);
+        let (mut player, mut camera) = (0, 0);
+        let mut moves = Vec::new();
+        while now < to_ms {
+            now += frame_ms;
+            at_frame(w, now);
+            w.tick(now);
+            let px = w.your_px(now).unwrap();
+            player = player.max((px.0 - last.0).abs().max((px.1 - last.1).abs()));
+            let here = cams(px);
+            for (a, b) in last_cams.iter().zip(&here) {
+                camera = camera.max((b.x - a.x).abs().max((b.y - a.y).abs()));
+            }
+            moves.push(px != last);
+            last = px;
+            last_cams = here;
+        }
+        // A still frame between moving ones is a stutter; standing at the
+        // end (seated) is not.
+        let frozen = moves.windows(3).filter(|m| m[0] && !m[1] && m[2]).count();
+        (player, camera, frozen)
+    }
+
+    fn seat_at(x: u16, y: u16) -> Seat {
+        Seat {
+            at: tile(x, y),
+            facing: lambdaria_shared::map::Facing::Sw,
+        }
+    }
+
+    // Book ch. 11 (tests): one test plays every side a seat can be sat on
+    // from, frame by frame, as the scene draws it.
+    /// Sitting down from the tile next to a seat (the bench beside the
+    /// spawn, a chair): the character walks onto the seat at walking
+    /// speed, and the camera that follows it never jumps.
+    #[test]
+    fn sit_transition_camera_moves_continuously() {
+        for (x, y) in [
+            (11, 10),
+            (9, 10),
+            (10, 11),
+            (10, 9),
+            (11, 11),
+            (9, 9),
+            (11, 9),
+            (9, 11),
+        ] {
+            let mut w = room();
+            let seat = seat_at(x, y);
+            // The `Sat` arrives between two frames.
+            let mut sat = false;
+            let (player, camera, frozen) = play_frames(&mut w, 0.0, 600.0, |w, now| {
+                if !sat && now >= 100.0 {
+                    w.apply(ServerMsg::Sat { id: ANA, seat }, now);
+                    sat = true;
+                }
+            });
+            assert!(
+                player <= MAX_FRAME_PX,
+                "seat ({x}, {y}): player moved {player} px in a frame"
+            );
+            assert!(
+                camera <= MAX_FRAME_PX,
+                "seat ({x}, {y}): camera moved {camera} px in a frame"
+            );
+            assert_eq!(frozen, 0, "seat ({x}, {y})");
+            // Once there: seated on the seat, facing its way.
+            let d = ana(&w, 600.0);
+            assert_eq!(d.px, (i32::from(x) * 32, i32::from(y) * 32));
+            assert_eq!((d.act.pose, d.act.heading), (TopPose::Sit, Heading::Front));
+            assert_eq!(w.your_dest(), Some(tile(10, 10)), "stands up from here");
+        }
+    }
+
+    /// A tap on a bench a few tiles away: the walk next to it, the `Sat`
+    /// a round trip after it ends, and the move onto the seat, with no
+    /// jump between them.
+    #[test]
+    fn sit_after_walking_moves_continuously() {
+        let mut w = room();
+        w.predict(vec![tile(11, 10), tile(12, 10)], 0.0);
+        let seat = seat_at(13, 11);
+        let mut sent = false;
+        let (player, camera, _) = play_frames(&mut w, 0.0, 1200.0, |w, now| {
+            if !sent && now >= 500.0 + 60.0 {
+                w.apply(ServerMsg::Sat { id: ANA, seat }, now);
+                sent = true;
+            }
+        });
+        assert!(
+            player <= MAX_FRAME_PX,
+            "player moved {player} px in a frame"
+        );
+        assert!(
+            camera <= MAX_FRAME_PX,
+            "camera moved {camera} px in a frame"
+        );
+        assert_eq!(ana(&w, 1200.0).act.pose, TopPose::Sit);
+        assert_eq!(ana(&w, 1200.0).px, (13 * 32, 11 * 32));
+    }
+
+    /// Standing up, by a key step or by the server's `Stood` alone: the
+    /// character steps off the seat at walking speed instead of jumping
+    /// back to the tile it sat down from.
+    #[test]
+    fn standing_up_moves_continuously() {
+        let seat = seat_at(11, 11);
+        // A key step away from the seat.
+        let mut w = room();
+        w.apply(ServerMsg::Sat { id: ANA, seat }, 0.0);
+        w.tick(1000.0);
+        let mut stepped = false;
+        let (player, camera, frozen) = play_frames(&mut w, 1000.0, 1800.0, |w, now| {
+            if !stepped {
+                w.predict(vec![tile(9, 10)], now);
+                stepped = true;
+            }
+        });
+        assert!(
+            player <= MAX_FRAME_PX && camera <= MAX_FRAME_PX,
+            "{player} {camera}"
+        );
+        assert_eq!(frozen, 0);
+        assert_eq!(w.your_px(1800.0), Some((9 * 32, 10 * 32)));
+        // `Stood` with no walk (a click on your own tile).
+        let mut w = room();
+        w.apply(ServerMsg::Sat { id: ANA, seat }, 0.0);
+        w.tick(1000.0);
+        let mut stood = false;
+        let (player, _, _) = play_frames(&mut w, 1000.0, 1600.0, |w, now| {
+            if !stood {
+                w.apply(ServerMsg::Stood { id: ANA }, now);
+                stood = true;
+            }
+        });
+        assert!(player <= MAX_FRAME_PX, "{player}");
+        assert_eq!(ana(&w, 1600.0).act.pose, TopPose::Stand);
+        assert_eq!(w.your_px(1600.0), Some((10 * 32, 10 * 32)));
     }
 }
