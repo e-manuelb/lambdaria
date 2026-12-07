@@ -164,7 +164,8 @@ impl Recorder {
     }
 }
 
-/// The study frames and the progress snapshot that follows `ChapterDone`.
+/// The study and review frames, and the progress snapshot that follows
+/// `ChapterDone` and `ReviewDone`.
 pub fn is_study(msg: &ServerMsg) -> bool {
     matches!(
         msg,
@@ -176,6 +177,8 @@ pub fn is_study(msg: &ServerMsg) -> bool {
             | ServerMsg::ChapterDone { .. }
             | ServerMsg::StudyRefused { .. }
             | ServerMsg::Progress { .. }
+            | ServerMsg::ReviewStarted { .. }
+            | ServerMsg::ReviewDone { .. }
     )
 }
 

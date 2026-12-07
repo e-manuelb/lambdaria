@@ -128,6 +128,10 @@ Alternatives that lost:
   account's own data: `ON DELETE CASCADE`, so deletion removes them with
   no new code. Ids are exported as stored, even one that has left the
   content. Reviews (M3 Task 12) follow the same rule.
+- **Reviews (2026-12-07, M3 Task 12, ADR 031).** The export gains
+  `reviews` (per finished master: id, ladder step, when the next review
+  is due, the "needs review" flag, when the last review was). The table
+  (`reviews`, migration 0013) cascades from `accounts` like the progress.
 - The code: `crates/server/src/privacy.rs` (`export`, `delete`,
   `PrivacyError`), `crates/server/src/auth/routes.rs` (`export`,
   `delete`), `crates/server/src/rooms.rs` (`close_account`,

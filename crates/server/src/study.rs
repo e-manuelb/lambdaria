@@ -15,17 +15,23 @@
 //!   before the player answered it right;
 //! - a chapter is finished only when every slot and every question was
 //!   answered right in this session.
+//!
+//! A spaced review (M3 Task 12, ADR 031) is a session too: no slots, and
+//! up to three questions drawn from different required chapters, asked
+//! and judged exactly as a chapter's. It passes only with zero wrong
+//! answers.
 
 use std::collections::BTreeMap;
 
 use lambdaria_content::bundle::{
-    AnswerKey, IncidentItemText, MasterAssessment, QuestionItemText, TrapItemText,
+    AnswerKey, IncidentItemText, MasterAssessment, QuestionItem, QuestionItemText, TrapItemText,
 };
 use lambdaria_content::quiz;
 use lambdaria_shared::content::{IslandRef, Lang, MasterId, QuestionId, SlotId};
 use lambdaria_shared::lesson::{FileRoleView, LessonView, MasterOutline, Outline};
 use lambdaria_shared::progress::{self, ChapterProgress, Progress};
 use lambdaria_shared::protocol::ServerMsg;
+use lambdaria_shared::review;
 use lambdaria_shared::study::{Nature, Pick, QuestionView, SlotView, StudyRefusal};
 
 /// The blank of a `complete` question's code, filled by the right option.
@@ -80,17 +86,26 @@ impl Rng {
     }
 }
 
-/// One chapter being studied.
+/// One chapter, or one review, being studied.
 #[derive(Debug)]
 pub struct Session {
     master: MasterId,
-    chapter: u8,
-    extra: bool,
+    mode: Mode,
     slots: Vec<Slot>,
     questions: Vec<Question>,
     /// The question asked now; `None` before the first one.
     asked: Option<Asked>,
     rng: Rng,
+}
+
+/// What the session is for.
+// Book ch. 6 (enums with data): a chapter knows its index, a review its
+// ladder step and how many answers were wrong; a `match` on the mode gets
+// only the data of the kind it is.
+#[derive(Debug, Clone, Copy)]
+enum Mode {
+    Chapter { chapter: u8, extra: bool },
+    Review { step: u8, errors: u32 },
 }
 
 /// A trap or an incident of the chapter.
@@ -144,6 +159,30 @@ pub struct Finished {
     pub master: MasterId,
     pub chapter: u8,
     pub extra: bool,
+}
+
+/// A review whose questions were all answered right in the end.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reviewed {
+    pub master: MasterId,
+    /// No answer was wrong.
+    pub passed: bool,
+    /// The ladder step after this review.
+    pub step: u8,
+    /// Days until the next review.
+    pub due_in_days: u32,
+    pub needs_review: bool,
+}
+
+impl Reviewed {
+    /// The `ReviewDone` frame.
+    pub fn done(&self) -> ServerMsg {
+        ServerMsg::ReviewDone {
+            master: self.master.clone(),
+            passed: self.passed,
+            next_due_in_days: self.due_in_days,
+        }
+    }
 }
 
 /// What recording a finished chapter changes.
@@ -232,26 +271,108 @@ pub fn start(
         .unwrap_or_default()
         .iter()
         .filter(|item| item.chapter == Some(chapter))
-        .map(|item| {
-            Ok(Question {
-                id: item.id.clone(),
-                key: item.key,
-                lang: item.lang.clone(),
-                nature: item.nature.map(nature),
-                text: in_lang(&item.texts, lang)
-                    .ok_or(StudyRefusal::AssessmentUnavailable)?
-                    .clone(),
-            })
-        })
+        .map(|item| question(item, lang))
         .collect::<Result<Vec<Question>, StudyRefusal>>()?;
     Ok(Session {
         master: master.id.clone(),
-        chapter,
-        extra: view.extra,
+        mode: Mode::Chapter {
+            chapter,
+            extra: view.extra,
+        },
         slots,
         questions,
         asked: None,
         rng,
+    })
+}
+
+/// Starts a review of `lesson`'s master, on ladder step `step`, or says
+/// why not. The caller has already checked that the player is an account
+/// and that the master's review is due (both need the database).
+///
+/// Up to [`review::REVIEW_QUESTIONS`] questions are drawn as the Atlas
+/// does: the required chapters (never the extra one) in a random order,
+/// each with its questions in a random order, then one question from each
+/// chapter in turn until there are enough. So they come from different
+/// chapters whenever the master has enough chapters, and a master with
+/// fewer questions gets fewer.
+pub fn start_review(
+    lesson: &LessonView,
+    assessment: Option<&MasterAssessment>,
+    lang: Lang,
+    step: u8,
+    mut rng: Rng,
+) -> Result<Session, StudyRefusal> {
+    let assessment = assessment.ok_or(StudyRefusal::AssessmentUnavailable)?;
+    let required: Vec<u8> = lesson
+        .chapters
+        .iter()
+        .filter(|chapter| !chapter.extra)
+        .map(|chapter| chapter.index)
+        .collect();
+    // Book ch. 8 (vectors): one queue of questions per required chapter,
+    // each shuffled, and the queues shuffled too.
+    let mut queues: Vec<Vec<&QuestionItem>> = Vec::new();
+    for i in rng.order(required.len()) {
+        let chapter = required[usize::from(i)];
+        let items: Vec<&QuestionItem> = assessment
+            .questions
+            .iter()
+            .filter(|item| item.chapter == Some(chapter))
+            .collect();
+        let queue: Vec<&QuestionItem> = rng
+            .order(items.len())
+            .into_iter()
+            .map(|j| items[usize::from(j)])
+            .collect();
+        if !queue.is_empty() {
+            queues.push(queue);
+        }
+    }
+    let mut drawn: Vec<&QuestionItem> = Vec::new();
+    // Book ch. 3 (loops): each round takes the next question of every
+    // queue that still has one; the loop ends with enough questions, or
+    // when a round finds none left.
+    let mut round = 0;
+    while drawn.len() < review::REVIEW_QUESTIONS {
+        let next: Vec<&QuestionItem> = queues
+            .iter()
+            .filter_map(|queue| queue.get(round).copied())
+            .collect();
+        if next.is_empty() {
+            break;
+        }
+        let room = review::REVIEW_QUESTIONS - drawn.len();
+        drawn.extend(next.into_iter().take(room));
+        round += 1;
+    }
+    if drawn.is_empty() {
+        return Err(StudyRefusal::AssessmentUnavailable);
+    }
+    let questions = drawn
+        .into_iter()
+        .map(|item| question(item, lang))
+        .collect::<Result<Vec<Question>, StudyRefusal>>()?;
+    Ok(Session {
+        master: lesson.master.clone(),
+        mode: Mode::Review { step, errors: 0 },
+        slots: Vec::new(),
+        questions,
+        asked: None,
+        rng,
+    })
+}
+
+/// A question with its key and its text in `lang` (or Portuguese).
+fn question(item: &QuestionItem, lang: Lang) -> Result<Question, StudyRefusal> {
+    Ok(Question {
+        id: item.id.clone(),
+        key: item.key,
+        lang: item.lang.clone(),
+        nature: item.nature.map(nature),
+        text: in_lang(&item.texts, lang)
+            .ok_or(StudyRefusal::AssessmentUnavailable)?
+            .clone(),
     })
 }
 
@@ -324,13 +445,20 @@ pub(crate) fn find_master<'a>(
 }
 
 impl Session {
-    /// The `ChapterStarted` frame.
+    /// The `ChapterStarted` frame, or `ReviewStarted` for a review.
     pub fn started(&self) -> ServerMsg {
-        ServerMsg::ChapterStarted {
-            master: self.master.clone(),
-            chapter: self.chapter,
-            slots: self.slots.iter().map(|slot| slot.id.clone()).collect(),
-            questions: u8::try_from(self.questions.len()).unwrap_or(u8::MAX),
+        let questions = u8::try_from(self.questions.len()).unwrap_or(u8::MAX);
+        match self.mode {
+            Mode::Chapter { chapter, .. } => ServerMsg::ChapterStarted {
+                master: self.master.clone(),
+                chapter,
+                slots: self.slots.iter().map(|slot| slot.id.clone()).collect(),
+                questions,
+            },
+            Mode::Review { .. } => ServerMsg::ReviewStarted {
+                master: self.master.clone(),
+                questions,
+            },
         }
     }
 
@@ -473,25 +601,59 @@ impl Session {
             }
             Ok(vec![result])
         } else {
+            // A review counts every wrong answer: one is enough to fail it.
+            if let Mode::Review { errors, .. } = &mut self.mode {
+                *errors += 1;
+            }
             Ok(vec![result, self.ask(index)])
         }
     }
 
     /// Whether the chapter may be recorded: every slot and every question
     /// answered right in this session.
+    /// A review is not a chapter: `FinishChapter` during one is refused
+    /// with `NoSession` (a review ends by itself, see [`Session::reviewed`]).
     pub fn finish(&self) -> Result<Finished, StudyRefusal> {
-        let slots_done = self.slots.iter().all(|slot| slot.solved);
-        let questions_done = match &self.asked {
-            None => self.questions.is_empty(),
-            Some(asked) => asked.solved && asked.index + 1 == self.questions.len(),
+        let Mode::Chapter { chapter, extra } = self.mode else {
+            return Err(StudyRefusal::NoSession);
         };
-        if !(slots_done && questions_done) {
+        let slots_done = self.slots.iter().all(|slot| slot.solved);
+        if !(slots_done && self.questions_done()) {
             return Err(StudyRefusal::OutOfOrder);
         }
         Ok(Finished {
             master: self.master.clone(),
-            chapter: self.chapter,
-            extra: self.extra,
+            chapter,
+            extra,
+        })
+    }
+
+    /// Whether the last question was answered right.
+    fn questions_done(&self) -> bool {
+        match &self.asked {
+            None => self.questions.is_empty(),
+            Some(asked) => asked.solved && asked.index + 1 == self.questions.len(),
+        }
+    }
+
+    /// When this is a review and its last question was just answered
+    /// right: whether it passed (no wrong answer) and what it changes.
+    /// `None` for a chapter, or a review still going on.
+    pub fn reviewed(&self) -> Option<Reviewed> {
+        let Mode::Review { step, errors } = self.mode else {
+            return None;
+        };
+        if !self.questions_done() {
+            return None;
+        }
+        let passed = errors == 0;
+        let (step, due_in_days, needs_review) = review::after(step, passed);
+        Some(Reviewed {
+            master: self.master.clone(),
+            passed,
+            step,
+            due_in_days,
+            needs_review,
         })
     }
 
@@ -601,7 +763,7 @@ pub fn record(outline: &Outline, before: &Progress, finished: &Finished) -> Reco
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lambdaria_content::bundle::{IncidentItem, QuestionItem, TrapItem};
+    use lambdaria_content::bundle::{IncidentItem, TrapItem};
     use lambdaria_shared::content::{TechniqueId, Track};
     use lambdaria_shared::lesson::{ChapterView, FileView, IslandOutline, TrackOutline};
 
@@ -1174,6 +1336,162 @@ mod tests {
             ChapterProgress {
                 required_done: 1,
                 extra_done: true,
+            }
+        );
+    }
+
+    /// A master with `per_chapter[k]` choice questions in required
+    /// chapter k+1 (ids `c{k+1}-q{n}`, right option 0), and two questions
+    /// in an extra chapter after them.
+    fn review_master(per_chapter: &[usize]) -> (LessonView, MasterAssessment) {
+        let required = per_chapter.len() as u8;
+        let mut chapters: Vec<ChapterView> = (1..=required)
+            .map(|index| ChapterView {
+                index,
+                title: format!("Chapter {index}"),
+                summary: Vec::new(),
+                extra: false,
+                files: Vec::new(),
+            })
+            .collect();
+        chapters.push(ChapterView {
+            index: required + 1,
+            title: "Extra".to_string(),
+            summary: Vec::new(),
+            extra: true,
+            files: Vec::new(),
+        });
+        let mut questions = Vec::new();
+        let counts = per_chapter.iter().copied().chain([2]);
+        for (index, count) in (1..=required + 1).zip(counts) {
+            for n in 1..=count {
+                let mut item = question(
+                    &format!("c{index}-q{n}"),
+                    AnswerKey::Choice { answer: 0 },
+                    &["right", "wrong"],
+                    None,
+                );
+                item.chapter = Some(index);
+                questions.push(item);
+            }
+        }
+        let lesson = LessonView {
+            chapters,
+            ..lesson()
+        };
+        let assessment = MasterAssessment {
+            questions,
+            traps: Vec::new(),
+            incidents: Vec::new(),
+            ..assessment()
+        };
+        (lesson, assessment)
+    }
+
+    /// The chapters of the questions a review asks, in order, answering
+    /// each one right.
+    fn review_chapters(session: &mut Session) -> Vec<u8> {
+        let mut chapters = Vec::new();
+        while let Ok(asked) = session.next_question() {
+            let ServerMsg::QuestionAsked { id, .. } = &asked else {
+                panic!("expected a question, got {asked:?}");
+            };
+            let chapter = id.as_str()[1..2].parse().unwrap();
+            chapters.push(chapter);
+            let pick = Pick::Option(index_of(&shown(&asked), "right"));
+            assert!(right(&session.answer_question(id, pick).unwrap()));
+        }
+        chapters
+    }
+
+    #[test]
+    fn review_draws_from_different_chapters() {
+        // Four required chapters of two questions each: three questions,
+        // each from a different required chapter, never the extra one,
+        // and not always the same three.
+        let (lesson, assessment) = review_master(&[2, 2, 2, 2]);
+        let mut drawn = std::collections::BTreeSet::new();
+        for seed in 0..32 {
+            let mut session =
+                start_review(&lesson, Some(&assessment), Lang::En, 0, Rng::new(seed)).unwrap();
+            assert_eq!(
+                session.started(),
+                ServerMsg::ReviewStarted {
+                    master: m("rtt"),
+                    questions: 3,
+                }
+            );
+            let chapters = review_chapters(&mut session);
+            let distinct: std::collections::BTreeSet<u8> = chapters.iter().copied().collect();
+            assert_eq!(distinct.len(), 3, "seed {seed}: {chapters:?}");
+            assert!(
+                chapters.iter().all(|&c| c <= 4),
+                "the extra chapter: {chapters:?}"
+            );
+            drawn.insert(chapters);
+            // Answered right every time: passed, one step up.
+            let reviewed = session.reviewed().expect("the review is over");
+            assert!(reviewed.passed);
+            assert_eq!((reviewed.step, reviewed.due_in_days), (1, 7));
+        }
+        assert!(drawn.len() > 1, "always the same draw: {drawn:?}");
+
+        // Two chapters, of one and three questions: both chapters, then
+        // the rest from the bigger one.
+        let (lesson, assessment) = review_master(&[1, 3]);
+        let mut session =
+            start_review(&lesson, Some(&assessment), Lang::En, 0, Rng::new(3)).unwrap();
+        let mut chapters = review_chapters(&mut session);
+        chapters.sort();
+        assert_eq!(chapters, [1, 2, 2]);
+
+        // Fewer questions than three: all of them.
+        let (lesson, assessment) = review_master(&[1, 1]);
+        let mut session =
+            start_review(&lesson, Some(&assessment), Lang::En, 0, Rng::new(3)).unwrap();
+        assert_eq!(review_chapters(&mut session).len(), 2);
+
+        // Without the assessment nothing can be reviewed.
+        assert_eq!(
+            start_review(&lesson, None, Lang::En, 0, Rng::new(0)).unwrap_err(),
+            StudyRefusal::AssessmentUnavailable
+        );
+    }
+
+    #[test]
+    fn review_with_a_wrong_answer_fails_and_cannot_be_finished_as_a_chapter() {
+        let (lesson, assessment) = review_master(&[1, 1, 1]);
+        let mut session =
+            start_review(&lesson, Some(&assessment), Lang::En, 2, Rng::new(9)).unwrap();
+        assert_eq!(session.finish(), Err(StudyRefusal::NoSession));
+        let asked = session.next_question().unwrap();
+        let ServerMsg::QuestionAsked { id, .. } = &asked else {
+            panic!("expected a question");
+        };
+        let wrong = Pick::Option(index_of(&shown(&asked), "wrong"));
+        let results = session.answer_question(id, wrong).unwrap();
+        assert!(!right(&results));
+        assert_eq!(session.reviewed(), None, "not over yet");
+        let pick = Pick::Option(index_of(&shown(&results[1]), "right"));
+        assert!(right(&session.answer_question(id, pick).unwrap()));
+        review_chapters(&mut session);
+        let reviewed = session.reviewed().unwrap();
+        assert_eq!(
+            reviewed,
+            Reviewed {
+                master: m("rtt"),
+                passed: false,
+                step: 1,
+                due_in_days: 1,
+                needs_review: true,
+            }
+        );
+        assert_eq!(
+            reviewed.done(),
+            ServerMsg::ReviewDone {
+                master: m("rtt"),
+                passed: false,
+                next_due_in_days: 1,
             }
         );
     }

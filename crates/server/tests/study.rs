@@ -14,6 +14,7 @@
 //! tests at once ran that pool dry at cleanup (a 30 s wait, and databases
 //! left behind).
 
+use lambdaria_server::clock::Clock;
 use std::time::Duration;
 
 use futures_util::StreamExt;
@@ -38,6 +39,14 @@ use support::study::{
     RTT_Q1_RIGHT, RTT_Q3_FILLED, RTT_TRAP_HINT, RTT_TRAP_LINE, RTT_TRAP_PANEL_TEXTS, catalog, m,
     play_rtt_chapter_1, qid, refused, slot, spawn_study_server, start, studier, study_settings,
 };
+
+/// The first review of a master finished now, by the system clock.
+fn first_review() -> Option<progress::FirstReview> {
+    Some(progress::FirstReview {
+        now: Clock::System.now_secs(),
+        day: Duration::from_secs(86_400),
+    })
+}
 
 #[sqlx::test]
 async fn question_text_only_when_asked(pool: PgPool) {
@@ -239,7 +248,7 @@ async fn incident_slot_carries_panels(pool: PgPool) {
         required_done: 1,
         extra_done: false,
     };
-    progress::save_chapters(&pool, ana, &m("round-trip-time"), done, true)
+    progress::save_chapters(&pool, ana, &m("round-trip-time"), done, first_review())
         .await
         .unwrap();
     let addr = spawn_study_server(study_settings(), Some(pool.clone()), Some(catalog)).await;
@@ -299,7 +308,7 @@ async fn start_chapter_reads_progress_again(pool: PgPool) {
         required_done: 1,
         extra_done: false,
     };
-    progress::save_chapters(&pool, ana, &m("round-trip-time"), other_tab, true)
+    progress::save_chapters(&pool, ana, &m("round-trip-time"), other_tab, first_review())
         .await
         .unwrap();
 
@@ -464,7 +473,7 @@ async fn progress_after_door_is_fresh(pool: PgPool) {
         required_done: 2,
         extra_done: false,
     };
-    progress::save_chapters(&pool, ana, &m("other-tab-master"), other_tab, false)
+    progress::save_chapters(&pool, ana, &m("other-tab-master"), other_tab, None)
         .await
         .unwrap();
 

@@ -189,6 +189,11 @@ async fn world(pool: &PgPool) -> World {
         .execute(pool)
         .await
         .unwrap();
+    sqlx::query("INSERT INTO reviews (account_id, master_id, due_at) VALUES ($1, 'dns', now())")
+        .bind(ana)
+        .execute(pool)
+        .await
+        .unwrap();
     let ana_line = message(pool, ana, "ana says hi").await;
     let bia_line = message(pool, bia, "bia private words").await;
     // Ana reports Bia; the copy holds both lines.
@@ -271,6 +276,10 @@ async fn rows_naming(pool: &PgPool, id: i64) -> Vec<(&'static str, i64)> {
             "boss_victories",
             "SELECT count(*) FROM boss_victories WHERE account_id = $1",
         ),
+        (
+            "reviews",
+            "SELECT count(*) FROM reviews WHERE account_id = $1",
+        ),
     ] {
         found.push((table, count(pool, sql, id).await));
     }
@@ -350,6 +359,12 @@ async fn export_contains_every_table(pool: PgPool) {
     assert_eq!(copies.len(), 1);
     assert_eq!(copies[0]["report_id"], reports[0]["id"]);
     assert_eq!(copies[0]["text"], "ana says hi");
+
+    // Its lessons: progress, boss victories and reviews (ADR 031).
+    assert_eq!(export["progress"].as_array().unwrap().len(), 1);
+    assert_eq!(export["boss_victories"].as_array().unwrap().len(), 1);
+    assert_eq!(export["reviews"].as_array().unwrap().len(), 1);
+    assert_eq!(export["reviews"][0]["master_id"], "dns");
 }
 
 /// The `(report_id, message_id)` of every line in `export`'s

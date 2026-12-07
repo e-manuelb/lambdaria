@@ -46,7 +46,9 @@ pub struct ProgressView {
     /// to `reviews_due`, instead of inside a `progress` object.
     #[serde(flatten)]
     pub progress: Progress,
-    /// Empty until spaced review exists (M3 Task 12).
+    /// The masters whose spaced review is due now, those flagged "needs
+    /// review" first, then the longest overdue (M3 Task 12, ADR 031).
+    /// Always empty for a guest: reviews are for accounts.
     pub reviews_due: Vec<MasterId>,
 }
 

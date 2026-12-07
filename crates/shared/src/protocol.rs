@@ -32,7 +32,9 @@ pub use crate::study::{Pick, QuestionView, Receipt, ReceiptKind, SlotView, Study
 /// messages ([`ClientMsg::StartChapter`] and the rest, ADR 030), and the
 /// guests' receipts ([`ClientMsg::GuestProgress`], and an optional
 /// `receipt` in [`ServerMsg::ChapterDone`] that is left out of the JSON
-/// for an account, ADR 031). All are new
+/// for an account, ADR 031), and spaced review ([`ClientMsg::StartReview`],
+/// [`ServerMsg::ReviewStarted`] and [`ServerMsg::ReviewDone`], ADR 031).
+/// All are new
 /// messages an older client cannot decode and drops, and an older server
 /// answers with [`ErrorCode::BadMessage`] and keeps the connection.
 pub const PROTOCOL_VERSION: u16 = 2;
@@ -311,6 +313,13 @@ pub enum ClientMsg {
     /// are ignored, not refused; at most
     /// [`crate::study::MAX_RECEIPTS`] are read.
     GuestProgress { receipts: Vec<Receipt> },
+    /// Start the spaced review of `master`, ending any chapter or review
+    /// going on (ADR 031). Accounts only, and only when the master is
+    /// due. Answered by [`ServerMsg::ReviewStarted`] or
+    /// [`ServerMsg::StudyRefused`]; its questions then go through
+    /// [`ClientMsg::NextQuestion`] and [`ClientMsg::AnswerQuestion`], as in
+    /// a chapter.
+    StartReview { master: MasterId },
 }
 
 /// Messages the server sends to the client.
@@ -429,6 +438,19 @@ pub enum ServerMsg {
     },
     /// The last study message was refused, and changed nothing.
     StudyRefused { reason: StudyRefusal },
+    /// A review of `master` started, with `questions` questions (3, or
+    /// fewer when the master has fewer), asked one at a time with
+    /// [`ServerMsg::QuestionAsked`] as in a chapter.
+    ReviewStarted { master: MasterId, questions: u8 },
+    /// The review is over (sent after the right answer to its last
+    /// question) and recorded: `passed` when no answer was wrong, and the
+    /// days until the master's next review. A [`ServerMsg::Progress`]
+    /// follows.
+    ReviewDone {
+        master: MasterId,
+        passed: bool,
+        next_due_in_days: u32,
+    },
 }
 
 /// Why the server rejected a client frame.
@@ -1010,6 +1032,32 @@ mod tests {
                 reason: StudyRefusal::OutOfOrder,
             },
             r#"{"v":2,"msg":{"type":"study_refused","reason":"out_of_order"}}"#,
+        );
+    }
+
+    #[test]
+    fn review_wire_format() {
+        let master = MasterId::new("round-trip-time").unwrap();
+        pinned(
+            ClientMsg::StartReview {
+                master: master.clone(),
+            },
+            r#"{"v":2,"msg":{"type":"start_review","master":"round-trip-time"}}"#,
+        );
+        pinned(
+            ServerMsg::ReviewStarted {
+                master: master.clone(),
+                questions: 3,
+            },
+            r#"{"v":2,"msg":{"type":"review_started","master":"round-trip-time","questions":3}}"#,
+        );
+        pinned(
+            ServerMsg::ReviewDone {
+                master,
+                passed: false,
+                next_due_in_days: 1,
+            },
+            r#"{"v":2,"msg":{"type":"review_done","master":"round-trip-time","passed":false,"next_due_in_days":1}}"#,
         );
     }
 

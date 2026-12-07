@@ -421,6 +421,7 @@ next to the OAuth secrets; `compose.yml` loads it with `env_file:`
 | `LAMBDARIA_CLIENT_ORIGIN` | `https://staging.lambdaria.dev` | The only origin whose pages may send `POST`s and open the WebSocket (others get 403), and the only one CORS lets read the account routes with the cookie. The client's page is served from there, so its `wss://api-staging.lambdaria.dev/ws` carries that `Origin`. |
 | `LAMBDARIA_LOGIN_ALLOWLIST` | the secret `STAGING_LOGIN_ALLOWLIST` (empty while unset) | Who may sign in: GitHub numeric ids separated by commas, or `*`. Unset means nobody; guests still play. |
 | `LAMBDARIA_NEW_ACCOUNT_CHAT_WAIT_SECS` | `0` | Seconds a new account waits after its first-login profile before it may chat (ADR 025). Unset: 86 400 (24 h, spec 9). Staging uses 0 so the allowlisted test accounts chat at once. |
+| `LAMBDARIA_REVIEW_DAY_SECS` | unset | Seconds in one "day" of the spaced-review ladder of 3, 7, 30 and 90 days (ADR 031). Unset: 86 400 (24 h); `0` is refused. Only for local QA, to see a finished master become due in minutes. |
 
 The staging image is built without the `dev-login` feature; the deploy
 checks that `/auth/dev` answers 404.

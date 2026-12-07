@@ -59,6 +59,7 @@ async fn migrations_apply_on_empty_db(pool: PgPool) {
         "progress_chapters",
         "boss_victories",
         "server_keys",
+        "reviews",
         "_sqlx_migrations",
     ] {
         assert!(
@@ -68,7 +69,7 @@ async fn migrations_apply_on_empty_db(pool: PgPool) {
     }
     assert_eq!(
         applied(&pool).await,
-        vec![1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        vec![1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
     );
 }
 
@@ -79,7 +80,7 @@ async fn migrations_are_idempotent(pool: PgPool) {
     db::migrate(&pool).await.unwrap();
     assert_eq!(
         applied(&pool).await,
-        vec![1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        vec![1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
     );
 }
 
@@ -98,7 +99,7 @@ async fn old_binary_ignores_newer_migration(pool: PgPool) {
     newer.run(&pool).await.unwrap();
     assert_eq!(
         applied(&pool).await,
-        vec![1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 9999]
+        vec![1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 9999]
     );
 
     // A strict migrator built from the first N files refuses that database...
@@ -184,7 +185,7 @@ async fn backfill_gives_each_old_account_one_github_identity(pool: PgPool) {
     db::migrate(&pool).await.unwrap();
     assert_eq!(
         applied(&pool).await,
-        vec![1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        vec![1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
     );
 
     assert_eq!(

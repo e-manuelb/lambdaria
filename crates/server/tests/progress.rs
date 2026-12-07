@@ -8,16 +8,26 @@
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
+use lambdaria_server::clock::Clock;
 use lambdaria_server::{app_with, progress};
 use lambdaria_shared::content::{BossId, MasterId};
 use lambdaria_shared::progress::{ChapterProgress, Progress, ProgressView};
 use lambdaria_shared::protocol::{Lang, ServerMsg};
 use sqlx::PgPool;
+use std::time::Duration;
 use tower::ServiceExt;
 
 mod support;
 
 use support::chat::{CLIENT_ORIGIN, account, connect, next_msg, settings, spawn_server};
+
+/// The first review of a master finished now, by the system clock.
+fn first_review() -> Option<progress::FirstReview> {
+    Some(progress::FirstReview {
+        now: Clock::System.now_secs(),
+        day: Duration::from_secs(86_400),
+    })
+}
 
 fn m(id: &str) -> MasterId {
     MasterId::new(id).unwrap()
@@ -41,11 +51,11 @@ async fn seed(pool: &PgPool, account: i64) {
         account,
         &m("round-trip-time"),
         chapters(3, true),
-        true,
+        first_review(),
     )
     .await
     .unwrap();
-    progress::save_chapters(pool, account, &m("dns"), chapters(1, false), false)
+    progress::save_chapters(pool, account, &m("dns"), chapters(1, false), None)
         .await
         .unwrap();
     progress::save_victory(pool, account, &b("networking-boss"))
@@ -130,7 +140,7 @@ async fn progress_only_grows(pool: PgPool) {
     seed(&pool, ana).await;
     // Lower counts, no extra, not done, the same boss again: nothing
     // goes back.
-    progress::save_chapters(&pool, ana, &m("round-trip-time"), chapters(1, false), false)
+    progress::save_chapters(&pool, ana, &m("round-trip-time"), chapters(1, false), None)
         .await
         .unwrap();
     progress::save_victory(&pool, ana, &b("networking-boss"))
@@ -148,7 +158,7 @@ async fn progress_only_grows(pool: PgPool) {
     assert!(done_at.is_some());
 
     // A higher count does go up.
-    progress::save_chapters(&pool, ana, &m("dns"), chapters(2, false), false)
+    progress::save_chapters(&pool, ana, &m("dns"), chapters(2, false), None)
         .await
         .unwrap();
     let loaded = progress::load(&pool, ana).await.unwrap();

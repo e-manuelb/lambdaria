@@ -144,6 +144,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         login_allowlist: config.login_allowlist.clone(),
         github: config.github(),
         new_account_chat_wait: config.new_account_chat_wait,
+        review_day: config.review_day,
         ..Settings::default()
     };
     // Chat messages are deleted after 30 days, once an hour (ADR 025).

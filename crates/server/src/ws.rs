@@ -4,8 +4,9 @@
 //! messages before the room broadcasts them (ADR 025), applies mutes and
 //! blocks and stores reports (ADR 027), sends an account its progress
 //! after each `Welcome` (ADR 031), runs the player's study session
-//! (ADR 030), signs a guest's finished chapters and reads its receipts
-//! back (ADR 031), and forwards what the room sends back.
+//! (ADR 030) and an account's spaced reviews, signs a guest's finished
+//! chapters and reads its receipts back (ADR 031), and forwards what the
+//! room sends back.
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -219,7 +220,7 @@ struct Study {
 
 /// A study message, once decoded.
 // Book ch. 6 (enums): the study half of `ClientMsg`, so `on_study` matches
-// exactly these eight and nothing else.
+// exactly these nine and nothing else.
 enum StudyRequest {
     Start { master: MasterId, chapter: u8 },
     OpenSlot(SlotId),
@@ -229,6 +230,7 @@ enum StudyRequest {
     Finish,
     Leave,
     GuestProgress(Vec<Receipt>),
+    StartReview(MasterId),
 }
 
 /// What this connection did in the lessons, logged when it ends: counts
@@ -246,6 +248,8 @@ struct StudyCounts {
     slow_down: u64,
     /// Receipts signed for a guest.
     receipts_issued: u64,
+    reviews_started: u64,
+    reviews_done: u64,
 }
 
 impl StudyCounts {
@@ -276,6 +280,8 @@ impl StudyCounts {
             no_session,
             slow_down,
             receipts_issued,
+            reviews_started,
+            reviews_done,
         } = *self;
         let refused = locked
             + out_of_order
@@ -284,11 +290,13 @@ impl StudyCounts {
             + not_asked
             + no_session
             + slow_down;
-        if started + done + refused + receipts_issued > 0 {
+        if started + done + refused + receipts_issued + reviews_started + reviews_done > 0 {
             tracing::info!(
                 started,
                 done,
                 receipts_issued,
+                reviews_started,
+                reviews_done,
                 locked,
                 out_of_order,
                 sign_in_to_play,
@@ -577,12 +585,9 @@ async fn handle(
             // Read before joining, so the snapshot is ready for the
             // `Welcome`. Closed on failure, as above: an empty snapshot
             // would tell the player their progress is gone.
-            let progress = match progress::load(&writer.pool, writer.account).await {
-                Ok(progress) => ProgressView {
-                    progress,
-                    // Spaced review comes with M3 Task 12.
-                    reviews_due: Vec::new(),
-                },
+            let now = settings.clock.now_secs();
+            let progress = match progress::load_view(&writer.pool, writer.account, now).await {
+                Ok(view) => view,
                 Err(error) => {
                     tracing::error!("reading progress at join failed, closing: {error}");
                     close_socket(&mut socket, close_code::ERROR, "try again", write_timeout).await;
@@ -769,6 +774,9 @@ impl Session {
             Ok(ClientMsg::LeaveStudy) => return self.on_study(StudyRequest::Leave).await,
             Ok(ClientMsg::GuestProgress { receipts }) => {
                 return self.on_study(StudyRequest::GuestProgress(receipts)).await;
+            }
+            Ok(ClientMsg::StartReview { master }) => {
+                return self.on_study(StudyRequest::StartReview(master)).await;
             }
             Err(DecodeError::Malformed) => return self.reply_error(ErrorCode::BadMessage).await,
             Err(DecodeError::Version { got }) => {
@@ -1030,6 +1038,10 @@ impl Session {
                 .map(|started| vec![started]),
             StudyRequest::Finish => return self.finish_chapter().await,
             StudyRequest::GuestProgress(receipts) => return self.guest_progress(&receipts).await,
+            StudyRequest::StartReview(master) => self
+                .start_review(&master)
+                .await
+                .map(|started| vec![started]),
             StudyRequest::Leave => {
                 // Nothing is saved before `ChapterDone`, so there is
                 // nothing to undo: the session is simply dropped.
@@ -1056,9 +1068,125 @@ impl Session {
                         return Next::Close;
                     }
                 }
-                Next::Continue
+                // A review ends by itself with the right answer to its
+                // last question.
+                match self
+                    .study
+                    .current
+                    .as_ref()
+                    .and_then(study::Session::reviewed)
+                {
+                    Some(reviewed) => self.finish_review(reviewed).await,
+                    None => Next::Continue,
+                }
             }
             Err(reason) => self.refuse_study(reason).await,
+        }
+    }
+
+    /// Starts the spaced review of `master`, ending the chapter or review
+    /// going on (if any), refused or not. Accounts only (the plan's open
+    /// question 3), and only when the review is due by the server's clock.
+    async fn start_review(&mut self, master: &MasterId) -> Result<ServerMsg, StudyRefusal> {
+        self.study.current = None;
+        let Some(writer) = &self.chat.writer else {
+            return Err(StudyRefusal::SignInToPlay);
+        };
+        let catalog = self
+            .study
+            .catalog
+            .clone()
+            .ok_or(StudyRefusal::AssessmentUnavailable)?;
+        let assessment = catalog
+            .assessment()
+            .ok_or(StudyRefusal::AssessmentUnavailable)?;
+        let outline = catalog
+            .rules_outline()
+            .ok_or(StudyRefusal::AssessmentUnavailable)?;
+        // A master that left the content has nothing to review.
+        study::find_master(outline, master).ok_or(StudyRefusal::Locked)?;
+        let lang = lang_of(self.study.lang.tag()).unwrap_or(ContentLang::Pt);
+        let lesson = catalog
+            .lesson_view(master, lang)
+            .ok_or(StudyRefusal::Locked)?;
+        let now = self.rooms.settings().clock.now_secs();
+        let step = match progress::due_step(&writer.pool, writer.account, master, now).await {
+            Ok(Some(step)) => step,
+            // Not due yet, or never finished.
+            Ok(None) => return Err(StudyRefusal::OutOfOrder),
+            // Nothing was changed, and the player may try again. The
+            // error names the failure only.
+            Err(error) => {
+                tracing::error!("reading a review failed: {error}");
+                return Err(StudyRefusal::OutOfOrder);
+            }
+        };
+        let master_assessment = assessment.masters.iter().find(|m| &m.master == master);
+        let session = study::start_review(
+            &lesson,
+            master_assessment,
+            lang,
+            step,
+            study::Rng::new(shuffle_seed()),
+        )?;
+        let started = session.started();
+        self.study.current = Some(session);
+        self.study.counts.reviews_started += 1;
+        Ok(started)
+    }
+
+    /// Records a review whose last question was answered right, then
+    /// sends `ReviewDone` and the account's new progress. On a database
+    /// error the review stays due and nothing is sent but the log line.
+    async fn finish_review(&mut self, reviewed: study::Reviewed) -> Next {
+        self.study.current = None;
+        // A review only starts for an account.
+        let Some(writer) = &self.chat.writer else {
+            return Next::Continue;
+        };
+        let settings = self.rooms.settings();
+        let update = progress::ReviewUpdate {
+            step: reviewed.step,
+            due_in_days: reviewed.due_in_days,
+            needs_review: reviewed.needs_review,
+        };
+        let saved = progress::save_review(
+            &writer.pool,
+            writer.account,
+            &reviewed.master,
+            update,
+            settings.clock.now_secs(),
+            settings.review_day,
+        )
+        .await;
+        match saved {
+            Ok(true) => {}
+            // Another tab finished this review first: it counted, this
+            // one changes nothing.
+            Ok(false) => return Next::Continue,
+            Err(error) => {
+                tracing::error!("saving a review failed: {error}");
+                return Next::Continue;
+            }
+        }
+        self.study.counts.reviews_done += 1;
+        self.reload_progress().await;
+        if let Next::Close = self.send(&reviewed.done()).await {
+            return Next::Close;
+        }
+        self.send_progress().await
+    }
+
+    /// Sends an account's progress as it is now; nothing to a guest.
+    async fn send_progress(&mut self) -> Next {
+        match &self.progress {
+            Some(view) => {
+                let msg = ServerMsg::Progress {
+                    progress: view.clone(),
+                };
+                self.send(&msg).await
+            }
+            None => Next::Continue,
         }
     }
 
@@ -1147,12 +1275,20 @@ impl Session {
         let mut done = recorded.done;
         match &self.chat.writer {
             Some(writer) => {
+                // Finishing the master schedules its first review in the
+                // same write; a master already reviewed keeps its place on
+                // the ladder.
+                let settings = self.rooms.settings();
+                let first_review = recorded.master_done.then(|| progress::FirstReview {
+                    now: settings.clock.now_secs(),
+                    day: settings.review_day,
+                });
                 let saved = progress::save_chapters(
                     &writer.pool,
                     writer.account,
                     &finished.master,
                     recorded.chapters,
-                    recorded.master_done,
+                    first_review,
                 )
                 .await;
                 if let Err(error) = saved {
@@ -1187,15 +1323,7 @@ impl Session {
         if let Next::Close = self.send(&done).await {
             return Next::Close;
         }
-        match &self.progress {
-            Some(view) => {
-                let msg = ServerMsg::Progress {
-                    progress: view.clone(),
-                };
-                self.send(&msg).await
-            }
-            None => Next::Continue,
-        }
+        self.send_progress().await
     }
 
     /// A guest's receipts (`GuestProgress`): the valid ones become this
@@ -1240,16 +1368,18 @@ impl Session {
         self.send(&msg).await
     }
 
-    /// Reads an account's stored progress into `self.progress` (board row
-    /// 356: the cached copy follows every save). On a database error the
+    /// Reads an account's stored progress and its due reviews into
+    /// `self.progress` (board row 356: the cached copy follows every
+    /// save). On a database error the
     /// copy is kept: progress only grows, so it is never ahead of the
     /// truth. Nothing to do for a guest.
     async fn reload_progress(&mut self) {
         let (Some(writer), Some(view)) = (&self.chat.writer, &mut self.progress) else {
             return;
         };
-        match progress::load(&writer.pool, writer.account).await {
-            Ok(progress) => view.progress = progress,
+        let now = self.rooms.settings().clock.now_secs();
+        match progress::load_view(&writer.pool, writer.account, now).await {
+            Ok(fresh) => *view = fresh,
             Err(error) => tracing::error!("reading progress failed: {error}"),
         }
     }

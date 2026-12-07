@@ -87,6 +87,11 @@ cargo run -p lambdaria-server --features dev-login
 The session cookie is `Secure`; browsers accept it over plain HTTP on
 `127.0.0.1` and `localhost` only.
 
+Spaced reviews come due 3, 7, 30 and 90 days apart (ADR 031). To watch the
+ladder move locally, shorten one ladder "day" (default 86 400 seconds):
+with `export LAMBDARIA_REVIEW_DAY_SECS=20`, a master finished now is due
+for review in 60 seconds.
+
 The GitHub login (`/auth/github/start?age=1&lang=pt|en`, then GitHub, then
 `/auth/github/callback`) needs an OAuth app: `LAMBDARIA_GITHUB_CLIENT_ID`
 and `LAMBDARIA_GITHUB_CLIENT_SECRET`. Without either one, `start` answers
