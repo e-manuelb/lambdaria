@@ -53,6 +53,9 @@ web-sys = { version = "0.3", features = [
   "MessageEvent",
   "MouseEvent",
   "Navigator",
+  # The boss battle's canvases, found in the screen's HTML to be painted
+  # (src/ui/battle.rs).
+  "NodeList",
   "Performance",
   "PointerEvent",
   # `fetch` for the account API, with the session cookie (src/api.rs).

@@ -29,7 +29,7 @@ use lambdaria_shared::protocol::{ClientMsg, Lang, RoomKind};
 use crate::api::{api_base, github_start_url};
 use crate::chat_log::{ChatLog, Field, Follow, Gate, LineKind, WIDE_PX, badge, sheet_height};
 use crate::i18n::{Arg, t, t_args, t_text, t_with};
-use crate::input::{KeyIntent, is_typing_target, key_intent};
+use crate::input::{KeyIntent, is_typing_target, world_key_intent};
 use crate::net::SERVER_URL;
 use crate::typing::TypingSender;
 use crate::ui::report::Quoted;
@@ -186,6 +186,9 @@ pub fn ChatPanel(
     selected: Signal<Option<u64>>,
     /// "Open lessons" in a new account's lock row (M3 Task 18).
     on_lessons: Callback<()>,
+    /// A panel over the game takes the keys (the boss battle): Enter is
+    /// its own, not the chat's.
+    keys_taken: Signal<bool>,
 ) -> impl IntoView {
     let input = NodeRef::<Input>::new();
     let list = NodeRef::<Ol>::new();
@@ -245,7 +248,7 @@ pub fn ChatPanel(
     };
 
     // Enter opens the chat and puts the cursor in the field; Esc leaves
-    // the field, back to walking (`input::key_intent`).
+    // the field, back to walking (`input::world_key_intent`).
     let on_key = window_event_listener(ev::keydown, move |e: KeyboardEvent| {
         if e.ctrl_key() || e.meta_key() || e.alt_key() || e.repeat() {
             return;
@@ -254,7 +257,8 @@ pub fn ChatPanel(
         let in_field = target
             .as_ref()
             .is_some_and(|el| is_typing_target(&el.tag_name(), el.is_content_editable()));
-        match key_intent(&e.key(), &e.code(), in_field) {
+        let taken = keys_taken.get_untracked();
+        match world_key_intent(&e.key(), &e.code(), in_field, taken) {
             KeyIntent::OpenChat => {
                 // A focused button takes Enter for itself.
                 if target.is_some_and(|el| el.tag_name().eq_ignore_ascii_case("BUTTON")) {

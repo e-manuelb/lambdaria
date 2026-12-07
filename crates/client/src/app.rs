@@ -31,12 +31,14 @@ use crate::net::{self, ConnStatus, Link, SERVER_URL};
 use crate::receipts::{self, Claimed};
 use crate::safety::{REPORT_TIMEOUT_MS, Safety};
 use crate::scene::{self, Scene, SceneHud};
+use crate::study::battle::BattlePlay;
 use crate::study::chapter::ChapterPlay;
 use crate::study::{Finished, Study};
 use crate::ui::account_menu::{
     Account, AccountButton, AccountMenu, DeleteStep, MenuState, load_rows,
 };
 use crate::ui::backpack::{Backpack, BackpackActions, Tab};
+use crate::ui::battle::{Battle, BattleActions, BattleInfo, BossArt, BossArtSlot};
 use crate::ui::catalog::{BOOK_ICON, Catalog, CatalogActions, Drawer, Load, find_master};
 use crate::ui::chat::{ChatPanel, SheetLayout, go_sign_in, page_now_ms, unix_now};
 use crate::ui::dialogue::{Dialogue, DialogueActions, master_head};
@@ -224,6 +226,8 @@ enum Lessons {
     Backpack(Tab),
     /// A master's spaced review, in the IDE frame (M3 Task 18).
     Review(Box<MasterOutline>),
+    /// A boss battle (M3 Task 19), and whether its stage is at night.
+    Battle(Box<BattleInfo>, bool),
 }
 
 /// What `e` asks of the windows over the game: the L key opens the
@@ -354,6 +358,10 @@ pub fn App() -> impl IntoView {
     let techniques = RwSignal::new_local(Load::<Rc<Vec<TechniqueView>>>::Loading);
     let notices = RwSignal::new(Notices::default());
     let fighting = StoredValue::new(None::<BossId>);
+    // The boss battle going on, judged by the server (M3 Task 19), and the
+    // bosses' pictures, drawn once per visit.
+    let battle_play = RwSignal::new(None::<BattlePlay>);
+    let boss_art: BossArtSlot = StoredValue::new_local(BossArt::default());
     let welcomes = StoredValue::new(0_u32);
     let progress_seen = StoredValue::new(false);
     let guest_told = StoredValue::new(false);
@@ -428,6 +436,12 @@ pub fn App() -> impl IntoView {
     Effect::new(move |_| {
         if status.get() == ConnStatus::Disconnected {
             chapter_play.update(|p| {
+                if let Some(p) = p {
+                    p.on_disconnect();
+                }
+            });
+            // The server forgets the fight too: the screen says so.
+            battle_play.update(|p| {
                 if let Some(p) = p {
                     p.on_disconnect();
                 }
@@ -535,25 +549,35 @@ pub fn App() -> impl IntoView {
     };
     // A new `Progress`: the islands it opens are told (not the first
     // snapshot of the visit, which opens nothing new).
-    let islands_opened = move |after: &Progress| {
-        let first = !progress_seen.get_value();
-        progress_seen.set_value(true);
-        if first {
-            return;
-        }
+    // The islands open in `after` and not in `before` are told, and a
+    // victory's screen shows the island it opened.
+    let tell_opened = move |before: &Progress, after: &Progress| {
         let Load::Ready(o) = outline.get_untracked() else {
             return;
         };
-        let before = study.with_untracked(|s| rules::open_islands(&o, s.progress()));
+        let before = rules::open_islands(&o, before);
         let after = rules::open_islands(&o, after);
         for opened in after.difference(&before) {
             if let Some((island, n)) = crate::ui::backpack::island_of(&o, opened) {
+                battle_play.update(|p| {
+                    if let Some(p) = p {
+                        p.set_opened(island.name.clone());
+                    }
+                });
                 tell(Progressed::IslandOpen {
                     n,
                     island: island.name.clone(),
                 });
             }
         }
+    };
+    let islands_opened = move |after: &Progress| {
+        let first = !progress_seen.get_value();
+        progress_seen.set_value(true);
+        if first {
+            return;
+        }
+        study.with_untracked(|s| tell_opened(s.progress(), after));
     };
     // `ChapterDone`: a guest keeps its receipt; the notices say the
     // chapter, or the master, is done, and offer the extra chapter.
@@ -633,6 +657,19 @@ pub fn App() -> impl IntoView {
             tell(Progressed::BossBeaten { boss });
         }
     };
+    // The boss battle takes the keys for itself: 1–8, C and Enter answer
+    // it, so the world behind (steps, gestures) and the chat ignore them.
+    // Book ch. 18 (patterns): `matches!` tests a value against a pattern.
+    let keys_taken =
+        Signal::derive(move || lessons.with(|l| matches!(l, Some(Lessons::Battle(..)))));
+    Effect::new(move |_| {
+        let taken = keys_taken.get();
+        scene_slot.with_value(|scene| {
+            if let Some(scene) = scene {
+                scene.set_keys_taken(taken);
+            }
+        });
+    });
     // The camera keeps the player above the phone's chat sheet.
     Effect::new(move |_| {
         let l = layout.get();
@@ -727,15 +764,45 @@ pub fn App() -> impl IntoView {
             }
             // A spaced review's start and end: the review view draws them.
             ServerMsg::ReviewStarted { .. } | ServerMsg::ReviewDone { .. } => play_frame(&msg),
-            // A boss fight (its screen comes with M3 Task 19): a victory
-            // is told, and a guest keeps its receipt.
-            ServerMsg::BossStarted { boss, .. } => fighting.set_value(Some(boss.clone())),
+            // A boss fight: its screen draws every frame; a victory is
+            // told, and a guest keeps its receipt.
+            ServerMsg::BossStarted { boss, .. } => {
+                fighting.set_value(Some(boss.clone()));
+                battle_play.update(|p| {
+                    if let Some(p) = p {
+                        p.on_server(&msg);
+                    }
+                });
+            }
+            ServerMsg::BossTurn { .. }
+            | ServerMsg::BossResult { .. }
+            | ServerMsg::BossCoffee { .. }
+            | ServerMsg::BossRefused { .. } => battle_play.update(|p| {
+                if let Some(p) = p {
+                    p.on_server(&msg);
+                }
+            }),
             ServerMsg::BossOver { won, receipt, .. } => {
+                battle_play.update(|p| {
+                    if let Some(p) = p {
+                        p.on_server(&msg);
+                    }
+                });
                 if let Some(receipt) = receipt {
                     keep_receipt(receipt.clone());
                 }
                 if *won {
                     tell_boss_beaten();
+                }
+                // A guest gets no `Progress`: the victory is shown from the
+                // receipt the server signed, and so is the island it opens.
+                if *won
+                    && account.with_untracked(Option::is_none)
+                    && let Some(boss) = fighting.get_value()
+                {
+                    let before = study.with_untracked(|s| s.progress().clone());
+                    study.update(|s| s.show_boss_beaten(&boss));
+                    study.with_untracked(|s| tell_opened(&before, s.progress()));
                 }
             }
             // The study session's frames: the IDE draws them.
@@ -1243,8 +1310,36 @@ pub fn App() -> impl IntoView {
             send_study.run(msg);
         }
         chapter_play.set(None);
+        // Closing the battle leaves the fight on the server.
+        if battle_play.with_untracked(|p| p.as_ref().is_some_and(BattlePlay::in_fight)) {
+            send_study.run(ClientMsg::LeaveBoss);
+        }
+        battle_play.set(None);
         lessons.set(None);
     });
+    // Starts the fight against `boss` on the server, on its screen. A boss
+    // still locked is refused, and the screen lists what is missing.
+    let start_battle = move |boss: BossId| {
+        let info = outline.with_untracked(|o| match o {
+            Load::Ready(o) => BattleInfo::find(o, &boss),
+            _ => None,
+        });
+        let Some(info) = info else {
+            return;
+        };
+        let night = scene_slot.with_value(|scene| {
+            scene
+                .as_ref()
+                .is_some_and(|scene| scene.is_night(page_now_ms()))
+        });
+        let (mut play, msg) = BattlePlay::start(boss);
+        if !send_study.run(msg) {
+            play.on_disconnect();
+        }
+        battle_play.set(Some(play));
+        lessons.set(Some(Lessons::Battle(Box::new(info), night)));
+        load_techniques();
+    };
     // Book ch. 13 (closures as handlers): each callback is a closure the
     // catalog or the dialogue calls; it captures only `Copy` handles.
     let catalog_actions = CatalogActions {
@@ -1261,12 +1356,24 @@ pub fn App() -> impl IntoView {
             lessons.set(Some(Lessons::Dialogue(Box::new(head), finished)));
             load_lesson(id);
         }),
-        // The battle screen comes with M3 Task 19.
-        fight: Callback::new(|_| {}),
+        fight: Callback::new(start_battle),
         retry: Callback::new(move |()| load_outline()),
         sign_in: on_sign_in,
         close: close_lessons,
         draw: drawer,
+        art: boss_art,
+    };
+    let battle_actions = BattleActions {
+        close: close_lessons,
+        lessons: Callback::new(move |()| {
+            if battle_play.with_untracked(|p| p.as_ref().is_some_and(BattlePlay::in_fight)) {
+                send_study.run(ClientMsg::LeaveBoss);
+            }
+            battle_play.set(None);
+            open_catalog();
+        }),
+        draw: drawer,
+        art: boss_art,
     };
     // Opens chapter `index` of the lesson loaded, in the IDE.
     let open_chapter = Callback::new(move |index: u8| {
@@ -1563,6 +1670,17 @@ pub fn App() -> impl IntoView {
                 }
                 .into_any()
             }
+            Lessons::Battle(info, night) => {
+                let Load::Ready(outline) = outline.get_untracked() else {
+                    return None;
+                };
+                view! {
+                    <Battle lang=lang.get_untracked() info=*info outline=outline
+                        techniques=techniques play=battle_play send=send_study guest=guest
+                        night=night actions=battle_actions />
+                }
+                .into_any()
+            }
         })
     };
     // Another tab of the account took over (ADR 039): whatever was open
@@ -1617,7 +1735,7 @@ pub fn App() -> impl IntoView {
         Screen::Plaza => view! {
             <ChatPanel lang=lang log=chat_log gate=gate send=send_chat on_typing=on_typing
                 layout=layout on_menu=on_menu selected=selected
-                on_lessons=Callback::new(move |()| open_catalog()) />
+                on_lessons=Callback::new(move |()| open_catalog()) keys_taken=keys_taken />
         }
         .into_any(),
     };
@@ -1648,6 +1766,17 @@ pub fn App() -> impl IntoView {
         let l = layout.get();
         format!("--sheet:{}px", l.sheet + l.keyboard)
     };
+    // `?bossSheet` (debug builds only): every boss figure, pose and frame,
+    // over the game, for the Designer's review.
+    #[cfg(debug_assertions)]
+    let boss_sheet = window()
+        .location()
+        .search()
+        .unwrap_or_default()
+        .contains("bossSheet")
+        .then(|| view! { <crate::ui::battle::BossSheet art=boss_art /> });
+    #[cfg(not(debug_assertions))]
+    let boss_sheet = ();
 
     view! {
         <main class=main_class style=main_style>
@@ -1678,6 +1807,7 @@ pub fn App() -> impl IntoView {
                 max=Signal::derive(move || if is_wide() { MAX_WIDE } else { MAX_PHONE }) />
             {replaced_view}
             {legal_view}
+            {boss_sheet}
         </main>
     }
 }

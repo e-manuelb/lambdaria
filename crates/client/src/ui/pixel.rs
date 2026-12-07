@@ -311,6 +311,156 @@ pub fn ending(passed: bool) -> String {
     }
 }
 
+/// The token of technique `id` at `scale` (the battle's buttons use 2×).
+pub fn technique_at(id: &str, colours: IslandPalette, scale: u32) -> String {
+    token(&GLYPHS[pick(id, GLYPHS.len())], colours, scale)
+}
+
+/// The battle's coffee cup, 12×12: full with its steam, or empty and grey
+/// (M3 Task 19, the reference `m3-boss-battle`).
+const CUP_ROWS: [&str; 12] = [
+    "...w..w.....",
+    "..w..w......",
+    "...w..w.....",
+    "oooooooooo..",
+    "occcccccco..",
+    "oLWWWWWWDooo",
+    "oLWWWWWWDo.o",
+    "oLWWWWWWDooo",
+    "oLWWWWWWDo..",
+    ".oLWWWWDo...",
+    "..oooooo....",
+    "............",
+];
+
+/// A coffee cup at `scale`: full, or drunk.
+pub fn cup(full: bool, scale: u32) -> String {
+    if full {
+        let palette = [
+            ('o', "#1d1a24"),
+            ('W', "#f4efe4"),
+            ('L', "#ffffff"),
+            ('D', "#cfc7b8"),
+            ('c', "#7a4a2a"),
+            ('w', "#cfc8dc"),
+        ];
+        pix(&CUP_ROWS, &palette, scale)
+    } else {
+        let palette = [
+            ('o', "#1d1a24"),
+            ('W', "#5a5168"),
+            ('L', "#6e6680"),
+            ('D', "#3a3346"),
+            ('c', "#241e30"),
+        ];
+        // No steam over an empty cup.
+        let mut rows = CUP_ROWS;
+        for row in rows.iter_mut().take(3) {
+            *row = "............";
+        }
+        pix(&rows, &palette, scale)
+    }
+}
+
+/// The victory's trophy, 20×20: a cup, two handles, a stem and a base.
+const TROPHY_ROWS: [&str; 20] = [
+    "....oooooooooooo....",
+    "....oWLLLLLLLLBo....",
+    "oooooLWBBBBBBBDooooo",
+    "oBBooLWBBBBBBBDooBDo",
+    "oBo.oLBBBBBBBBDo.oDo",
+    "oBo.oLBBBBBBBBDo.oDo",
+    "oBBooLBBBBBBBBDooDDo",
+    ".oBBoLBBBBBBBBDoDDo.",
+    "..oooLBBBBBBBBDooo..",
+    "....ooLBBBBBBDoo....",
+    ".....ooLBBBBDoo.....",
+    "......ooLBBDoo......",
+    "........oBDo........",
+    "........oBDo........",
+    "........oBDo........",
+    ".......oLBDDo.......",
+    ".....ooLBBBBDoo.....",
+    "....oLLBBBBBBDDo....",
+    "....oBBBBBBBBDDo....",
+    "....oooooooooooo....",
+];
+
+/// The "fight again" arrow, 20×20: an open ring with an arrowhead, worked
+/// out as the reference does (a ring between two radii, minus the top
+/// right, then the head and the ink around it).
+fn retry_rows() -> Vec<String> {
+    const N: usize = 20;
+    let mut g = vec![vec!['.'; N]; N];
+    let (cx, cy) = (9.5_f64, 11.0_f64);
+    for (y, row) in g.iter_mut().enumerate() {
+        for (x, cell) in row.iter_mut().enumerate() {
+            let (dx, dy) = (x as f64 - cx, y as f64 - cy);
+            let d = dx.hypot(dy);
+            let a = dy.atan2(dx).to_degrees();
+            if (4.6..=7.8).contains(&d) && !(a > -95.0 && a < 10.0) {
+                *cell = if dx + dy < -4.0 {
+                    'L'
+                } else if dx + dy > 4.0 {
+                    'D'
+                } else {
+                    'B'
+                };
+            }
+        }
+    }
+    // The arrow's head: a triangle pointing right, from column 9 to 15.
+    for (y, row) in g.iter_mut().enumerate().take(N - 1).skip(1) {
+        for (x, cell) in row.iter_mut().enumerate().take(16).skip(9) {
+            let hh = 4.min(15 - x);
+            if (5 - hh..=5 + hh).contains(&y) {
+                *cell = if y < 5 { 'L' } else { 'B' };
+            }
+        }
+    }
+    let mut out = g.clone();
+    for y in 0..N {
+        for x in 0..N {
+            let near = [(1_i32, 0_i32), (-1, 0), (0, 1), (0, -1)]
+                .iter()
+                .any(|(u, v)| {
+                    let (nx, ny) = (x as i32 + u, y as i32 + v);
+                    (0..N as i32).contains(&nx)
+                        && (0..N as i32).contains(&ny)
+                        && g[ny as usize][nx as usize] != '.'
+                });
+            if g[y][x] == '.' && near {
+                out[y][x] = 'o';
+            }
+        }
+    }
+    out.iter().map(|r| r.iter().collect()).collect()
+}
+
+/// The mark of a battle's ending at `scale`: the gold trophy of a victory,
+/// or the orange "again" arrow of a defeat.
+pub fn battle_end(won: bool, scale: u32) -> String {
+    let (light, base, dark) = if won {
+        ("#ffe07e", "#d8a93a", "#8a6d1c")
+    } else {
+        ("#f2ab6a", "#c8783a", "#7a4418")
+    };
+    let palette = [
+        ('o', "#120f18"),
+        ('W', "#fff3c4"),
+        ('L', light),
+        ('B', base),
+        ('D', dark),
+    ];
+    if won {
+        pix(&TROPHY_ROWS, &palette, scale)
+    } else {
+        let rows = retry_rows();
+        let rows: Vec<&str> = rows.iter().map(String::as_str).collect();
+        pix(&rows, &palette, scale)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

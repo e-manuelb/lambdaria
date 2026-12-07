@@ -1,0 +1,2128 @@
+//! The solo boss battle screen (M3 Task 19), as the approved reference
+//! `m3-boss-battle` draws it (`battle.html`): the boss on a small canvas,
+//! its life bar and phase, the player's health and two coffees, the text
+//! box, and the turn: the rules, an attack card with the technique
+//! buttons, a phase 2 question, the endings, or the locked screen.
+//!
+//! The server is the judge: every turn, result and state on screen comes
+//! from its frames, kept by [`BattlePlay`]. Nothing here decides an
+//! answer, damage, health, a victory or an island opening.
+//!
+//! The HTML is written as strings, as the IDE does (`ui/ide/html.rs`):
+//! every text from the content or the server goes through `html::text`.
+//! The card parsing and the HTML are plain Rust, tested on the host; the
+//! component at the bottom wires them to the page, the keyboard and the
+//! canvases.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use lambdaria_shared::content::{BossId, IslandRef, MasterId, TechniqueId, Track};
+use lambdaria_shared::lesson::{MasterOutline, Outline, TechniqueView};
+use lambdaria_shared::progress::Missing;
+use lambdaria_shared::protocol::{ClientMsg, Look};
+use lambdaria_shared::study::{AttackFormat, BossPick, BossView, Pick, QuestionView};
+use leptos::html::Div;
+use leptos::prelude::*;
+use web_sys::HtmlCanvasElement;
+
+use crate::i18n::{Arg, Lang, t, t_args};
+use crate::render::boss::{self, ArtKey, BossLook, FigureCache, Frame, PORTRAIT, Pose, SIZE};
+use crate::study::battle::{BattlePlay, Coffee, Screen, Shown, Stop};
+use crate::ui::catalog::{BOOK_ICON, Drawer, LOCK_ICON, Load, find_master};
+use crate::ui::ide::editor::{Blank, Marks, lay_out, lines_html, lines_html_with};
+use crate::ui::ide::judge::{INFO_ICON, WARN_ICON};
+use crate::ui::ide::{NEXT_ICON, clicked, clicked_n, html, icon};
+use crate::ui::npc::portrait_look;
+use crate::ui::pixel;
+use crate::ui::player_card::CLOSE_ICON;
+
+const SWORD_ICON: &str =
+    r#"<path d="M14.5 4.5H19.5V9.5L10 19l-5-5z"/><path d="M4 20l3-3M8.5 12.5l3 3"/>"#;
+const TICKET_ICON: &str = r#"<path d="M4 7h16v3a2 2 0 0 0 0 4v3H4v-3a2 2 0 0 0 0-4z"/><path d="M14 7v10" stroke-dasharray="2 2"/>"#;
+const LOG_ICON: &str = r#"<rect x="4" y="4" width="16" height="16" rx="2"/><path d="M7.5 9h2M11.5 9h5M7.5 12.5h2M11.5 12.5h5M7.5 16h2M11.5 16h3"/>"#;
+const STACK_ICON: &str =
+    r#"<path d="M5 6h14M7.5 10h11.5M7.5 14h11.5M7.5 18h8"/><path d="M5 6v12"/>"#;
+const BACK_ICON: &str = r#"<path d="M19 12H6M11 6.5 5.5 12l5.5 5.5"/>"#;
+const FLAG_ICON: &str = r#"<path d="M3 19.5c3-2 6-2 9 0s6 2 9 0"/><path d="M12 17V4.5l6 3-6 3"/>"#;
+const AGAIN_ICON: &str = r#"<path d="M19 8a7.5 7.5 0 1 0 .8 6"/><path d="M19.5 3.5v5h-5"/>"#;
+const CHECK_CIRCLE_ICON: &str =
+    r#"<circle cx="12" cy="12" r="8.5"/><path d="M8 12.3l2.7 2.7L16.2 9.5"/>"#;
+const X_CIRCLE_ICON: &str = r#"<circle cx="12" cy="12" r="8.5"/><path d="M9 9l6 6M15 9l-6 6"/>"#;
+
+/// The option letters.
+const LETTERS: &str = "ABCDEFGH";
+
+// ---------------------------------------------------------------------------
+// The attack cards.
+
+/// A log line's level, coloured on the card.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Level {
+    Error,
+    Warn,
+    Info,
+    Debug,
+}
+
+impl Level {
+    fn from_word(word: &str) -> Option<Level> {
+        match word {
+            "ERROR" | "FATAL" | "SEVERE" => Some(Level::Error),
+            "WARN" | "WARNING" => Some(Level::Warn),
+            "INFO" => Some(Level::Info),
+            "DEBUG" | "TRACE" => Some(Level::Debug),
+            _ => None,
+        }
+    }
+
+    fn class(self) -> &'static str {
+        match self {
+            Level::Error => "lv lv-error",
+            Level::Warn => "lv lv-warn",
+            Level::Info => "lv lv-info",
+            Level::Debug => "lv lv-debug",
+        }
+    }
+}
+
+/// One line of a stack or log card, as it is drawn.
+// Book ch. 6 (enums with data): each kind of line keeps the pieces it is
+// drawn from, and `card_html`'s `match` draws each its own way.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CardLine {
+    /// The exception: its name (up to the first `:`) and the message.
+    Exception { name: String, rest: String },
+    /// A frame: `at method(file)`, drawn with a hanging indent.
+    At {
+        method: String,
+        file: Option<String>,
+    },
+    /// `Caused by: …`.
+    CausedBy(String),
+    /// `... 12 more`.
+    More(String),
+    /// A log entry: its time, level and message.
+    Log {
+        time: String,
+        level: Level,
+        msg: String,
+    },
+    /// Anything else, as written.
+    Plain(String),
+}
+
+/// Whether `word` looks like a log line's time (`14:00`, `14:00:00.123`,
+/// `2026-12-07T14:00:00Z`).
+fn is_time(word: &str) -> bool {
+    word.contains(':')
+        && word.chars().any(|c| c.is_ascii_digit())
+        && word
+            .chars()
+            .all(|c| c.is_ascii_digit() || matches!(c, ':' | '.' | '-' | 'T' | 'Z' | '+' | ','))
+}
+
+/// The lines of an attack card of `format`. A ticket has none: its text
+/// is split by [`ticket_parts`].
+pub fn card_lines(format: AttackFormat, text: &str) -> Vec<CardLine> {
+    match format {
+        AttackFormat::Stack => text.lines().map(stack_line).collect(),
+        AttackFormat::Log => text.lines().map(log_line).collect(),
+        AttackFormat::Ticket => Vec::new(),
+    }
+}
+
+fn stack_line(line: &str) -> CardLine {
+    let trimmed = line.trim_start();
+    if let Some(frame) = trimmed.strip_prefix("at ") {
+        // `method(File.java:58)`: the file is in the last parentheses.
+        if let (Some(open), true) = (frame.rfind('('), frame.ends_with(')')) {
+            return CardLine::At {
+                method: frame[..open].to_string(),
+                file: Some(frame[open + 1..frame.len() - 1].to_string()),
+            };
+        }
+        return CardLine::At {
+            method: frame.to_string(),
+            file: None,
+        };
+    }
+    if let Some(cause) = trimmed.strip_prefix("Caused by:") {
+        return CardLine::CausedBy(cause.trim().to_string());
+    }
+    if trimmed.starts_with("...") {
+        return CardLine::More(trimmed.to_string());
+    }
+    match line.find(':') {
+        Some(k) => CardLine::Exception {
+            name: line[..=k].to_string(),
+            rest: line[k + 1..].to_string(),
+        },
+        None => CardLine::Exception {
+            name: line.to_string(),
+            rest: String::new(),
+        },
+    }
+}
+
+fn log_line(line: &str) -> CardLine {
+    // Book ch. 8 (strings): `split_once` cuts at the first space; the
+    // pieces borrow from `line`, nothing is copied until it is kept.
+    let parsed = line.split_once(' ').and_then(|(time, rest)| {
+        let rest = rest.trim_start();
+        let (word, msg) = rest.split_once(' ').unwrap_or((rest, ""));
+        let level = Level::from_word(word.trim_end_matches(':'))?;
+        is_time(time).then(|| CardLine::Log {
+            time: time.to_string(),
+            level,
+            msg: msg.trim_start().to_string(),
+        })
+    });
+    parsed.unwrap_or_else(|| CardLine::Plain(line.to_string()))
+}
+
+/// A ticket's header tags (`INC-4930`, `SEV-3`) and its body: the leading
+/// parts before ` · ` that are short and have no lowercase letter.
+pub fn ticket_parts(text: &str) -> (Vec<String>, String) {
+    let parts: Vec<&str> = text.split(" · ").collect();
+    let mut tags = Vec::new();
+    let mut k = 0;
+    while k + 1 < parts.len() {
+        let part = parts[k].trim();
+        let tag =
+            !part.is_empty() && part.chars().count() <= 20 && !part.chars().any(char::is_lowercase);
+        if !tag {
+            break;
+        }
+        tags.push(part.to_string());
+        k += 1;
+    }
+    (tags, parts[k..].join(" · "))
+}
+
+/// Writes `value` escaped, with a line-break chance after every dot, so a
+/// long qualified name wraps between its parts.
+fn dotted(out: &mut String, value: &str) {
+    let mut escaped = String::new();
+    html::text(&mut escaped, value);
+    out.push_str(&escaped.replace('.', ".<wbr>"));
+}
+
+/// The attack card: its kind, name and lines (or the ticket's header,
+/// title and text).
+pub fn card_html(
+    out: &mut String,
+    l: Lang,
+    format: AttackFormat,
+    name: &str,
+    title: &str,
+    text: &str,
+) {
+    let (kind_icon, kind_key, class) = match format {
+        AttackFormat::Stack => (STACK_ICON, "card-stack", "acard f-stack"),
+        AttackFormat::Log => (LOG_ICON, "card-log", "acard f-log"),
+        AttackFormat::Ticket => (TICKET_ICON, "card-ticket", "acard f-ticket"),
+    };
+    let kind = t(l, kind_key);
+    out.push_str("<article class=\"");
+    out.push_str(class);
+    out.push_str("\" aria-label=\"");
+    html::text(out, &kind);
+    out.push_str(": ");
+    html::text(out, name);
+    out.push_str("\"><div class=\"ac-h\"><span class=\"ac-k\">");
+    icon(out, kind_icon);
+    html::text(out, &kind);
+    out.push_str("</span>");
+    html::span(out, "ac-n", name);
+    out.push_str("</div><div class=\"ac-b\">");
+    if format == AttackFormat::Ticket {
+        let (tags, body) = ticket_parts(text);
+        if !tags.is_empty() {
+            out.push_str("<div class=\"tk-h\">");
+            for tag in &tags {
+                html::span(out, if tag.starts_with("SEV") { "sev" } else { "svc" }, tag);
+            }
+            out.push_str("</div>");
+        }
+        html::rich_in(out, "h5", "tk-t", title);
+        for paragraph in body.lines().filter(|p| !p.trim().is_empty()) {
+            html::rich_in(out, "p", "tk-p", paragraph);
+        }
+    } else {
+        if !title.is_empty() {
+            html::rich_in(out, "p", "ac-t", title);
+        }
+        for line in card_lines(format, text) {
+            line_html(out, &line);
+        }
+    }
+    out.push_str("</div></article>");
+}
+
+fn line_html(out: &mut String, line: &CardLine) {
+    match line {
+        CardLine::Exception { name, rest } => {
+            out.push_str("<div class=\"sl ex\"><b>");
+            html::text(out, name);
+            out.push_str("</b>");
+            html::text(out, rest);
+            out.push_str("</div>");
+        }
+        CardLine::At { method, file } => {
+            out.push_str("<div class=\"sl at\"><span class=\"kw\">at</span> <span class=\"me\">");
+            dotted(out, method);
+            out.push_str("</span>");
+            if let Some(file) = file {
+                out.push_str("(<wbr><span class=\"sf\">");
+                dotted(out, file);
+                out.push_str("</span>)");
+            }
+            out.push_str("</div>");
+        }
+        CardLine::CausedBy(text) => {
+            out.push_str("<div class=\"sl cb\"><span class=\"kw2\">Caused by:</span> ");
+            html::text(out, text);
+            out.push_str("</div>");
+        }
+        CardLine::More(text) => {
+            out.push_str("<div class=\"sl at mo\">");
+            html::text(out, text);
+            out.push_str("</div>");
+        }
+        CardLine::Log { time, level, msg } => {
+            out.push_str("<div class=\"lr\">");
+            html::span(out, "ts", time);
+            out.push_str("<span class=\"");
+            out.push_str(level.class());
+            out.push_str("\">");
+            html::text(
+                out,
+                match level {
+                    Level::Error => "ERROR",
+                    Level::Warn => "WARN",
+                    Level::Info => "INFO",
+                    Level::Debug => "DEBUG",
+                },
+            );
+            out.push_str("</span>");
+            html::span(out, "lm", msg);
+            out.push_str("</div>");
+        }
+        CardLine::Plain(text) => {
+            out.push_str("<div class=\"lr pl\">");
+            html::span(out, "lm", text);
+            out.push_str("</div>");
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The screen.
+
+/// The boss and its island, from the outline, for the screen's header,
+/// chip and figure.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BattleInfo {
+    pub boss: BossId,
+    pub name: String,
+    pub island: IslandRef,
+    pub island_name: String,
+    /// The island's number in its track, from 1.
+    pub island_n: usize,
+}
+
+impl BattleInfo {
+    /// Boss `id` of the outline, with its island.
+    pub fn find(outline: &Outline, id: &BossId) -> Option<BattleInfo> {
+        outline.tracks.iter().find_map(|track| {
+            let mut islands: Vec<_> = track.islands.iter().collect();
+            islands.sort_by_key(|i| i.order);
+            islands.into_iter().enumerate().find_map(|(n, island)| {
+                let boss = island.bosses.iter().find(|b| &b.id == id)?;
+                Some(BattleInfo {
+                    boss: boss.id.clone(),
+                    name: boss.name.clone(),
+                    island: island.island.clone(),
+                    island_name: island.name.clone(),
+                    island_n: n + 1,
+                })
+            })
+        })
+    }
+
+    /// The boss's figure, palette and initials.
+    pub fn look(&self) -> BossLook {
+        BossLook::of(self.boss.as_str(), &self.island.to_string(), &self.name)
+    }
+}
+
+/// A technique as its button shows it: its name and its token.
+pub struct TechniqueButton {
+    pub name: String,
+    pub token: String,
+}
+
+/// Everything the HTML is written from, besides the fight itself.
+pub struct Ctx<'a> {
+    pub l: Lang,
+    /// A computer's layout (the panel); a phone's otherwise (the sheet).
+    pub wide: bool,
+    pub info: &'a BattleInfo,
+    pub guest: bool,
+    pub track: Track,
+    /// The technique's name and token.
+    pub technique: &'a dyn Fn(&TechniqueId) -> TechniqueButton,
+    /// The masters a locked boss still needs, as the outline has them.
+    pub missing: Vec<&'a MasterOutline>,
+    /// The island the victory opened, as the server's progress shows it.
+    pub opened: Option<&'a str>,
+}
+
+/// A boss canvas at `zoom` (`class` is `boss-cv` for the figure or
+/// `boss-pt` for the portrait crop); the screen paints it after writing
+/// the HTML. Its CSS size is a whole multiple of the picture.
+fn canvas(out: &mut String, class: &str, zoom: u32, label: Option<&str>) {
+    let side = if class == "boss-pt" { PORTRAIT } else { SIZE } as u32 * zoom;
+    out.push_str("<canvas class=\"");
+    out.push_str(class);
+    out.push_str("\" data-z=\"");
+    out.push_str(&zoom.to_string());
+    out.push_str("\" width=\"");
+    out.push_str(&side.to_string());
+    out.push_str("\" height=\"");
+    out.push_str(&side.to_string());
+    out.push_str("\" style=\"width:");
+    out.push_str(&side.to_string());
+    out.push_str("px;height:");
+    out.push_str(&side.to_string());
+    out.push_str("px\"");
+    match label {
+        Some(label) => {
+            out.push_str(" role=\"img\" aria-label=\"");
+            html::text(out, label);
+            out.push('"');
+        }
+        None => out.push_str(" aria-hidden=\"true\""),
+    }
+    out.push_str("></canvas>");
+}
+
+fn kbd(out: &mut String, key: &str) {
+    out.push_str("<kbd class=\"kc\" aria-hidden=\"true\">");
+    html::text(out, key);
+    out.push_str("</kbd>");
+}
+
+/// A button with an optional leading icon.
+fn button(out: &mut String, class: &str, act: &str, lead: Option<&str>, text: &str) {
+    out.push_str("<button class=\"");
+    out.push_str(class);
+    out.push_str("\" type=\"button\" data-act=\"");
+    out.push_str(act);
+    out.push_str("\">");
+    if let Some(paths) = lead {
+        icon(out, paths);
+    }
+    html::text(out, text);
+    out.push_str("</button>");
+}
+
+/// A mark icon with a class.
+fn mark(out: &mut String, paths: &str, hidden_text: &str) {
+    out.push_str(concat!(
+        r#"<svg class="om" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" "#,
+        r#"stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">"#
+    ));
+    out.push_str(paths);
+    out.push_str("</svg>");
+    html::span(out, "vh", hidden_text);
+}
+
+fn phase_chip(out: &mut String, l: Lang, play: &BattlePlay) {
+    if matches!(play.screen(), Screen::Locked(_)) {
+        out.push_str("<span class=\"chip locked bt-ph\">");
+        icon(out, LOCK_ICON);
+        html::text(out, &t(l, "battle-locked"));
+        out.push_str("</span>");
+        return;
+    }
+    let phase = play.phase();
+    out.push_str(if phase == 2 {
+        "<span class=\"chip bt-ph p2\">"
+    } else {
+        "<span class=\"chip bt-ph p1\">"
+    });
+    html::text(
+        out,
+        &t_args(l, "battle-phase", &[("phase", Arg::Num(i64::from(phase)))]),
+    );
+    out.push_str("</span>");
+}
+
+fn island_chip(out: &mut String, c: &Ctx) {
+    out.push_str("<span class=\"ichip\"><i style=\"background:");
+    out.push_str(&boss::island_hex(&c.info.island.to_string()));
+    out.push_str("\"></i>");
+    html::text(
+        out,
+        &t_args(
+            c.l,
+            "battle-island-chip",
+            &[
+                ("n", Arg::Num(c.info.island_n as i64)),
+                ("island", Arg::Text(&c.info.island_name)),
+            ],
+        ),
+    );
+    out.push_str("</span>");
+}
+
+fn life_html(out: &mut String, l: Lang, play: &BattlePlay) {
+    let (left, total) = play.state().map_or((0, 0), |s| (s.boss_life, s.total));
+    let args = [
+        ("left", Arg::Num(i64::from(left))),
+        ("total", Arg::Num(i64::from(total))),
+    ];
+    out.push_str("<div class=\"lifeblk\"><div class=\"bl-top\">");
+    html::span(out, "bl-l", &t(l, "battle-boss-life"));
+    out.push_str("<b class=\"bl-n\">");
+    html::text(out, &t_args(l, "battle-life", &args));
+    out.push_str(
+        "</b></div><div class=\"lifebar\" role=\"meter\" aria-valuemin=\"0\" aria-valuemax=\"",
+    );
+    out.push_str(&total.to_string());
+    out.push_str("\" aria-valuenow=\"");
+    out.push_str(&left.to_string());
+    out.push_str("\" aria-label=\"");
+    html::text(out, &t_args(l, "battle-life-aria", &args));
+    out.push_str("\">");
+    for k in 0..total {
+        out.push_str(if k < left {
+            "<i class=\"on\"></i>"
+        } else {
+            "<i class=\"off\"></i>"
+        });
+    }
+    out.push_str("</div></div>");
+}
+
+/// The coffee button: enabled only when the server's state allows a cup.
+fn coffee_button(out: &mut String, l: Lang, play: &BattlePlay, big: bool) {
+    let state = play.coffee();
+    let why = match state {
+        Coffee::Full => Some(t(l, "battle-coffee-full")),
+        Coffee::Empty => Some(t(l, "battle-coffee-none")),
+        Coffee::Ready | Coffee::Off => None,
+    };
+    let left = play.state().map_or(0, |s| s.coffees);
+    out.push_str(if big {
+        "<button class=\"cofbtn big\" type=\"button\" data-act=\"coffee\" aria-keyshortcuts=\"C\" aria-label=\""
+    } else {
+        "<button class=\"cofbtn\" type=\"button\" data-act=\"coffee\" aria-keyshortcuts=\"C\" aria-label=\""
+    });
+    html::text(out, &t(l, "battle-coffee-drink-aria"));
+    if let Some(why) = &why {
+        out.push_str(" · ");
+        html::text(out, why);
+    }
+    out.push('"');
+    if state != Coffee::Ready {
+        out.push_str(" disabled");
+    }
+    out.push('>');
+    out.push_str(&pixel::cup(left > 0, 2));
+    html::span(out, "cl", &t(l, "battle-coffee-drink"));
+    out.push_str("<b class=\"ch\">");
+    html::text(out, &t(l, "battle-coffee-heal"));
+    out.push_str("</b>");
+    kbd(out, "C");
+    out.push_str("</button>");
+}
+
+fn player_html(out: &mut String, l: Lang, play: &BattlePlay, with_button: bool) {
+    let (hp, coffees) = play.state().map_or((100, 2), |s| (s.hp, s.coffees));
+    let level = match hp {
+        0..=25 => "crit",
+        26..=50 => "low",
+        _ => "ok",
+    };
+    let args = [("hp", Arg::Num(i64::from(hp)))];
+    out.push_str("<div class=\"youblk\"><div class=\"bl-top\">");
+    html::span(out, "bl-l", &t(l, "battle-you"));
+    out.push_str("<b class=\"hp-n\">");
+    html::text(out, &t_args(l, "battle-hp", &args));
+    out.push_str("</b></div><div class=\"hpbar ");
+    out.push_str(level);
+    out.push_str("\" role=\"meter\" aria-valuemin=\"0\" aria-valuemax=\"100\" aria-valuenow=\"");
+    out.push_str(&hp.to_string());
+    out.push_str("\" aria-label=\"");
+    html::text(out, &t_args(l, "battle-hp-aria", &args));
+    out.push_str("\"><i style=\"width:");
+    out.push_str(&hp.to_string());
+    out.push_str(
+        "%\"></i></div><div class=\"cofrow\"><span class=\"cups\" role=\"img\" aria-label=\"",
+    );
+    html::text(
+        out,
+        &t_args(
+            l,
+            "battle-coffee",
+            &[("count", Arg::Num(i64::from(coffees)))],
+        ),
+    );
+    out.push_str("\">");
+    out.push_str(&pixel::cup(coffees >= 1, 2));
+    out.push_str(&pixel::cup(coffees >= 2, 2));
+    out.push_str("</span>");
+    if with_button {
+        coffee_button(out, l, play, false);
+        let why = match play.coffee() {
+            Coffee::Full => Some("battle-coffee-full"),
+            Coffee::Empty => Some("battle-coffee-none"),
+            _ => None,
+        };
+        if let Some(key) = why {
+            html::span(out, "cofwhy", &t(l, key));
+        }
+    }
+    out.push_str("</div></div>");
+}
+
+/// The text box: the boss's portrait and name tag, and what happens now
+/// (the attack, the question, or the server's result).
+fn say_html(out: &mut String, c: &Ctx, play: &BattlePlay) {
+    let l = c.l;
+    let name = &c.info.name;
+    let mut chip = String::new();
+    let (text, small) = if let Some(result) = play.result() {
+        let why = t_args(l, "ide-why", &[("text", Arg::Text(&result.why))]);
+        if result.right {
+            chip.push_str("<span class=\"rchip ok\">");
+            icon(&mut chip, CHECK_CIRCLE_ICON);
+            html::text(&mut chip, &t(l, "answer-right"));
+            chip.push_str("</span>");
+            (
+                t_args(l, "battle-boss-hit", &[("boss", Arg::Text(name))]),
+                why,
+            )
+        } else {
+            chip.push_str("<span class=\"rchip err\">");
+            icon(&mut chip, X_CIRCLE_ICON);
+            html::text(&mut chip, &t(l, "answer-wrong"));
+            chip.push_str("</span><span class=\"rchip cost\">");
+            html::text(&mut chip, &t(l, "battle-wrong-cost"));
+            chip.push_str("</span>");
+            (why, t(l, "battle-come-back"))
+        }
+    } else if let Some(healed) = play.healed() {
+        chip.push_str("<span class=\"rchip heal\">");
+        chip.push_str(&pixel::cup(true, 1));
+        html::text(&mut chip, &format!("+{healed}"));
+        chip.push_str("</span>");
+        (
+            t_args(
+                l,
+                "battle-coffee-drunk",
+                &[("heal", Arg::Num(i64::from(healed)))],
+            ),
+            t(l, "battle-coffee-kept-turn"),
+        )
+    } else {
+        let text = match play.turn() {
+            Some(BossView::Attack { name: attack, .. }) => t_args(
+                l,
+                "battle-boss-uses",
+                &[("boss", Arg::Text(name)), ("attack", Arg::Text(attack))],
+            ),
+            _ => t_args(l, "battle-boss-asks", &[("boss", Arg::Text(name))]),
+        };
+        (text, String::new())
+    };
+    out.push_str("<div class=\"bt-say\" aria-live=\"polite\"><div class=\"bpf\">");
+    canvas(out, "boss-pt", 2, None);
+    out.push_str("</div><div class=\"say-b\"><div class=\"say-top\">");
+    html::span(out, "ntag", name);
+    out.push_str(&chip);
+    out.push_str("</div>");
+    html::rich_in(out, "p", "say", &text);
+    if !small.is_empty() {
+        html::rich_in(out, "p", "say-s", &small);
+    }
+    out.push_str("</div>");
+    if c.wide && play.result().is_some() {
+        out.push_str("<button class=\"pbtn go say-go\" type=\"button\" data-act=\"next\">");
+        html::text(out, &t(l, "battle-continue"));
+        icon(out, NEXT_ICON);
+        kbd(out, "Enter");
+        out.push_str("</button>");
+    }
+    out.push_str("</div>");
+}
+
+/// "Which technique solves it?" and the attack's buttons, in the server's
+/// order; after the result the right one is green and a wrong pick red.
+fn techniques_html(out: &mut String, c: &Ctx, play: &BattlePlay, options: &[TechniqueId]) {
+    let l = c.l;
+    let ask = t(l, "battle-which-technique");
+    html::rich_in(out, "p", "ask-t", &ask);
+    out.push_str("<div class=\"tbs n");
+    out.push_str(&options.len().to_string());
+    out.push_str("\" role=\"group\" aria-label=\"");
+    html::text(out, &ask);
+    out.push_str("\">");
+    let result = play.result();
+    let pending = play.pending();
+    let enabled = play.can_pick();
+    for (i, id) in options.iter().enumerate() {
+        let shown = (c.technique)(id);
+        let pick = BossPick::Technique(id.clone());
+        let (class, marked) = option_state(result, pending, &pick);
+        let n = (i + 1).to_string();
+        out.push_str("<button class=\"tb");
+        out.push_str(class);
+        out.push_str("\" type=\"button\" data-tech=\"");
+        out.push_str(&i.to_string());
+        out.push_str("\" aria-keyshortcuts=\"");
+        out.push_str(&n);
+        out.push_str("\" aria-label=\"");
+        html::text(
+            out,
+            &t_args(
+                l,
+                "battle-technique-aria",
+                &[
+                    ("n", Arg::Num((i + 1) as i64)),
+                    ("name", Arg::Text(&shown.name)),
+                ],
+            ),
+        );
+        out.push('"');
+        if !enabled {
+            out.push_str(" disabled");
+        }
+        out.push('>');
+        kbd(out, &n);
+        out.push_str(&shown.token);
+        html::span(out, "tn", &shown.name);
+        marked_html(out, l, marked);
+        out.push_str("</button>");
+    }
+    out.push_str("</div>");
+}
+
+/// How an option shows after the server's result.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Marked {
+    None,
+    Right,
+    Wrong,
+}
+
+/// The extra class and mark of the option `pick`: green when the server
+/// revealed it as right, red when it was the wrong pick, dim otherwise
+/// (and the picked one stays bright while its answer travels).
+fn option_state(
+    result: Option<&Shown>,
+    pending: Option<&BossPick>,
+    pick: &BossPick,
+) -> (&'static str, Marked) {
+    match (result, pending) {
+        (Some(r), _) if &r.reveal == pick => (" right", Marked::Right),
+        (Some(r), _) if !r.right && &r.pick == pick => (" wrong", Marked::Wrong),
+        (Some(_), _) => (" dim", Marked::None),
+        (None, Some(p)) if p == pick => ("", Marked::None),
+        (None, Some(_)) => (" dim", Marked::None),
+        (None, None) => ("", Marked::None),
+    }
+}
+
+fn marked_html(out: &mut String, l: Lang, marked: Marked) {
+    match marked {
+        Marked::Right => mark(out, CHECK_CIRCLE_ICON, &t(l, "battle-marked-right")),
+        Marked::Wrong => mark(out, X_CIRCLE_ICON, &t(l, "battle-marked-wrong")),
+        Marked::None => {}
+    }
+}
+
+/// Code options wrap only at token boundaries: after the first-level `(`
+/// that opens an argument, and after `, ` inside it (a zero-width space
+/// marks the spot), so a lone `)` never ends up on its own line.
+fn code_breaks(line: &str) -> String {
+    let chars: Vec<char> = line.chars().collect();
+    let mut out = String::new();
+    let mut depth = 0;
+    let mut quoted = false;
+    for (i, &c) in chars.iter().enumerate() {
+        out.push(c);
+        if c == '"' {
+            quoted = !quoted;
+            continue;
+        }
+        if quoted {
+            continue;
+        }
+        match c {
+            '(' => {
+                depth += 1;
+                if depth == 1 && chars.get(i + 1).is_some_and(|n| *n != ')') {
+                    out.push('\u{200b}');
+                }
+            }
+            ')' => depth -= 1,
+            ' ' if depth == 1 && i > 0 && chars[i - 1] == ',' => out.push('\u{200b}'),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// An option's code, one block per line with a hanging indent, coloured
+/// in `lang`.
+fn code_option(out: &mut String, code: &str, lang: &str) {
+    let lines = lay_out(code, lang);
+    // The indent every line shares is the option's, not the code's.
+    let shared = lines
+        .iter()
+        .filter(|l| l.pieces.iter().any(|(_, p)| !p.trim().is_empty()))
+        .map(|l| l.indent)
+        .min()
+        .unwrap_or(0);
+    for line in lines {
+        out.push_str("<span class=\"cl\" style=\"padding-left:");
+        out.push_str(&(line.indent.saturating_sub(shared) + 2).to_string());
+        out.push_str("ch\">");
+        let text: String = line.pieces.iter().map(|(_, p)| p.as_str()).collect();
+        let broken = code_breaks(&text);
+        // The pieces again, over the text with its break chances.
+        let mut rest = broken.as_str();
+        for (class, piece) in &line.pieces {
+            let mut take = String::new();
+            for want in piece.chars() {
+                // Book ch. 8 (chars): copy the zero-width spaces that come
+                // before each character of the piece.
+                let mut it = rest.chars();
+                for c in it.by_ref() {
+                    take.push(c);
+                    if c == want {
+                        break;
+                    }
+                }
+                rest = it.as_str();
+            }
+            html::span(out, class, &take);
+        }
+        out.push_str("</span>");
+    }
+}
+
+/// The options of a phase 2 question, with their number keys and letters.
+fn options_html(
+    out: &mut String,
+    c: &Ctx,
+    play: &BattlePlay,
+    options: &[String],
+    code: Option<&str>,
+) {
+    out.push_str(if code.is_some() {
+        "<div class=\"opts g2 code\" role=\"group\">"
+    } else {
+        "<div class=\"opts g2\" role=\"group\">"
+    });
+    let enabled = play.can_pick();
+    for (i, (option, letter)) in options.iter().zip(LETTERS.chars()).enumerate() {
+        let pick = BossPick::Answer(Pick::Option(i as u8));
+        let (class, marked) = option_state(play.result(), play.pending(), &pick);
+        let n = (i + 1).to_string();
+        out.push_str("<button class=\"opt");
+        if code.is_some() {
+            out.push_str(" code");
+        }
+        out.push_str(class);
+        out.push_str("\" type=\"button\" data-opt=\"");
+        out.push_str(&i.to_string());
+        out.push_str("\" aria-keyshortcuts=\"");
+        out.push_str(&n);
+        out.push('"');
+        if !enabled {
+            out.push_str(" disabled");
+        }
+        out.push('>');
+        kbd(out, &n);
+        out.push_str("<span class=\"lt\">");
+        out.push(letter);
+        out.push_str("</span><span class=\"ot\">");
+        match code {
+            Some(lang) => code_option(out, option, lang),
+            None => html::rich(out, option),
+        }
+        out.push_str("</span>");
+        marked_html(out, c.l, marked);
+        out.push_str("</button>");
+    }
+    out.push_str("</div>");
+}
+
+/// The line of a `bug` pick, if it is one.
+fn line_of(pick: &BossPick) -> Option<u16> {
+    match pick {
+        BossPick::Answer(Pick::Line(n)) => Some(*n),
+        _ => None,
+    }
+}
+
+/// A phase 2 question: "Question i of n" with its squares, the question,
+/// and its options or code, as the IDE's question card draws them.
+fn question_html(out: &mut String, c: &Ctx, play: &BattlePlay, view: &QuestionView) {
+    let l = c.l;
+    out.push_str("<div class=\"qz bq\"><p class=\"ey\">");
+    if let Some((i, n)) = play.question_of() {
+        out.push_str("<b>");
+        html::text(
+            out,
+            &t_args(
+                l,
+                "quiz-question-of",
+                &[("i", Arg::Num(i64::from(i))), ("n", Arg::Num(i64::from(n)))],
+            ),
+        );
+        out.push_str("</b><span class=\"pips\" aria-hidden=\"true\">");
+        for k in 1..=n {
+            out.push_str(match k.cmp(&i) {
+                std::cmp::Ordering::Less => "<i class=\"d\"></i>",
+                std::cmp::Ordering::Equal => "<i class=\"c\"></i>",
+                std::cmp::Ordering::Greater => "<i></i>",
+            });
+        }
+        out.push_str("</span>");
+    }
+    out.push_str("</p>");
+    // The language of a choice's code options: the boss's track's (the
+    // view does not carry one).
+    let track_lang = match c.track {
+        Track::Core | Track::Java => "java",
+        Track::Kotlin => "kotlin",
+        _ => "text",
+    };
+    // Book ch. 6 (`match` on the question's kind): each kind draws its
+    // own way to answer.
+    match view {
+        QuestionView::Choice { q, options } => {
+            if let Some(q) = q {
+                html::rich_in(out, "h4", "", q);
+            }
+            // A choice whose options are code (the Atlas `codigo`).
+            let code = options.iter().any(|o| o.contains('\n'));
+            if code {
+                html::rich_in(out, "p", "sub", &t(l, "battle-pick-code"));
+            }
+            options_html(out, c, play, options, code.then_some(track_lang));
+        }
+        QuestionView::Bug { q, code, lang, .. } => {
+            if let Some(q) = q {
+                html::rich_in(out, "h4", "", q);
+            }
+            html::rich_in(out, "p", "sub", &t(l, "quiz-pick-line"));
+            out.push_str(if play.can_pick() {
+                "<div class=\"qcode pick\">"
+            } else {
+                "<div class=\"qcode\">"
+            });
+            let lines = lay_out(code, lang.as_deref().unwrap_or("text"));
+            let result = play.result();
+            let marks = Marks {
+                bad: result.filter(|r| !r.right).and_then(|r| line_of(&r.pick)),
+                good: result.and_then(|r| line_of(&r.reveal)),
+                ..Marks::default()
+            };
+            out.push_str(&lines_html(&lines, &Default::default(), marks));
+            out.push_str("</div>");
+        }
+        QuestionView::Complete {
+            q,
+            code,
+            lang,
+            options,
+        } => {
+            if let Some(q) = q {
+                html::rich_in(out, "h4", "", q);
+            }
+            let lines = lay_out(code, lang.as_deref().unwrap_or("text"));
+            out.push_str("<div class=\"qcode\">");
+            out.push_str(&lines_html_with(
+                &lines,
+                &Default::default(),
+                Marks::default(),
+                Blank::Open,
+                &t(l, "quiz-blank"),
+            ));
+            out.push_str("</div>");
+            html::rich_in(out, "p", "sub", &t(l, "quiz-pick-option"));
+            options_html(out, c, play, options, None);
+        }
+    }
+    out.push_str("</div>");
+}
+
+fn rules_html(out: &mut String, c: &Ctx, play: &BattlePlay) {
+    let l = c.l;
+    let total = play.state().map_or(0, |s| s.total);
+    out.push_str("<div class=\"rules\"><h3>");
+    html::text(out, &t(l, "battle-rules-title"));
+    out.push_str("</h3><ul><li><span class=\"ri\">");
+    icon(out, SWORD_ICON);
+    out.push_str("</span>");
+    html::text(
+        out,
+        &t_args(
+            l,
+            "battle-rule-items",
+            &[("total", Arg::Num(i64::from(total)))],
+        ),
+    );
+    out.push_str("</li><li><span class=\"ri\">");
+    icon(out, WARN_ICON);
+    out.push_str("</span>");
+    html::text(out, &t(l, "battle-rule-hp"));
+    out.push_str("</li><li><span class=\"ri cupi\">");
+    out.push_str(&pixel::cup(true, 1));
+    out.push_str("</span>");
+    html::text(out, &t(l, "battle-rule-coffee"));
+    out.push_str("</li></ul>");
+    if c.wide {
+        out.push_str("<div class=\"end-acts\">");
+        button(
+            out,
+            "btn primary",
+            "start",
+            Some(SWORD_ICON),
+            &t(l, "battle-start"),
+        );
+        out.push_str("</div>");
+    }
+    out.push_str("</div>");
+}
+
+fn phase2_html(out: &mut String, c: &Ctx, play: &BattlePlay) {
+    let count = play.question_of().map_or(0, |(_, n)| n);
+    out.push_str("<div class=\"rules p2\"><p class=\"p2t\">");
+    html::text(
+        out,
+        &t_args(
+            c.l,
+            "battle-phase2-intro",
+            &[("count", Arg::Num(i64::from(count)))],
+        ),
+    );
+    out.push_str("</p>");
+    if c.wide {
+        out.push_str("<div class=\"end-acts\"><button class=\"btn primary\" type=\"button\" data-act=\"next\">");
+        html::text(out, &t(c.l, "battle-continue"));
+        icon(out, NEXT_ICON);
+        out.push_str("</button></div>");
+    }
+    out.push_str("</div>");
+}
+
+fn end_html(out: &mut String, c: &Ctx, play: &BattlePlay, won: bool) {
+    let l = c.l;
+    out.push_str(if won {
+        "<div class=\"endc win\" role=\"status\"><div class=\"end-top\"><span class=\"emark\">"
+    } else {
+        "<div class=\"endc lose\" role=\"status\"><div class=\"end-top\"><span class=\"emark\">"
+    });
+    out.push_str(&pixel::battle_end(won, 3));
+    out.push_str("</span><div><h3>");
+    html::text(
+        out,
+        &t(
+            l,
+            if won {
+                "battle-victory-title"
+            } else {
+                "battle-defeat-title"
+            },
+        ),
+    );
+    out.push_str("</h3><p>");
+    if won {
+        html::text(
+            out,
+            &t_args(
+                l,
+                "battle-victory-text",
+                &[("boss", Arg::Text(&c.info.name))],
+            ),
+        );
+    } else {
+        html::text(out, &t(l, "battle-defeat-text"));
+    }
+    out.push_str("</p></div></div>");
+    if won {
+        out.push_str("<div class=\"stats\"><span class=\"chip st\">");
+        icon(out, X_CIRCLE_ICON);
+        html::text(
+            out,
+            &t_args(
+                l,
+                "battle-errors",
+                &[("count", Arg::Num(i64::from(play.errors())))],
+            ),
+        );
+        out.push_str("</span><span class=\"chip st\">");
+        out.push_str(&pixel::cup(true, 1));
+        html::text(
+            out,
+            &t_args(
+                l,
+                "battle-coffees-used",
+                &[("count", Arg::Num(i64::from(play.coffees_used())))],
+            ),
+        );
+        out.push_str("</span></div>");
+        if let Some(island) = c.opened {
+            out.push_str("<div class=\"banner ok\">");
+            icon(out, FLAG_ICON);
+            out.push_str("<span><b>");
+            html::text(
+                out,
+                &t_args(l, "battle-island-open", &[("island", Arg::Text(island))]),
+            );
+            out.push_str("</b></span></div>");
+        }
+        if c.guest {
+            out.push_str("<div class=\"banner info\">");
+            icon(out, INFO_ICON);
+            html::span(out, "", &t(l, "battle-guest-kept"));
+            out.push_str("</div>");
+        }
+    }
+    if c.wide {
+        out.push_str("<div class=\"end-acts\">");
+        button(
+            out,
+            "btn ghost",
+            "back",
+            Some(BACK_ICON),
+            &t(l, "battle-back"),
+        );
+        button(
+            out,
+            "btn primary",
+            "again",
+            Some(AGAIN_ICON),
+            &t(l, "battle-fight-again"),
+        );
+        out.push_str("</div>");
+    }
+    out.push_str("</div>");
+}
+
+/// "N masters left" and their portraits (painted after the HTML: each
+/// canvas carries its index in `data-npc`).
+fn lock_list_html(out: &mut String, c: &Ctx, missing: &Missing) {
+    let l = c.l;
+    out.push_str("<p class=\"lk-h\">");
+    icon(out, LOCK_ICON);
+    let text = match missing {
+        Missing::Masters(_) => t_args(
+            l,
+            "battle-locked-missing",
+            &[("count", Arg::Num(c.missing.len() as i64))],
+        ),
+        Missing::Bosses(bosses) => {
+            let name = bosses.first().map(ToString::to_string).unwrap_or_default();
+            t_args(l, "boss-missing-boss", &[("boss", Arg::Text(&name))])
+        }
+        Missing::IslandLocked(_) | Missing::UnknownBoss => t(l, "island-locked"),
+    };
+    html::span(out, "", &text);
+    out.push_str("</p><ul class=\"lkl\">");
+    for (i, master) in c.missing.iter().enumerate() {
+        out.push_str("<li><span class=\"pf1\"><canvas class=\"npc\" data-npc=\"");
+        out.push_str(&i.to_string());
+        out.push_str("\" aria-hidden=\"true\"></canvas></span><span class=\"lkt\"><b>");
+        html::text(out, &master.title);
+        out.push_str("</b><i>");
+        html::text(
+            out,
+            &t_args(l, "master-with", &[("npc", Arg::Text(&master.npc))]),
+        );
+        out.push_str("</i></span></li>");
+    }
+    out.push_str("</ul>");
+}
+
+fn lock_acts(out: &mut String, l: Lang) {
+    out.push_str("<div class=\"end-acts\">");
+    button(
+        out,
+        "btn ghost",
+        "back",
+        Some(BACK_ICON),
+        &t(l, "battle-back"),
+    );
+    button(
+        out,
+        "btn primary",
+        "lessons",
+        Some(BOOK_ICON),
+        &t(l, "backpack-open-lessons"),
+    );
+    out.push_str("</div>");
+}
+
+/// Why the fight stopped, with "Back" and "Fight again".
+fn stopped_html(out: &mut String, c: &Ctx, stop: Stop) {
+    let key = match stop {
+        Stop::SignIn => "island-guest-sign-in",
+        Stop::Unavailable => "assessment-unavailable",
+        Stop::ServerError => "study-server-error",
+        Stop::Lost => "battle-lost",
+    };
+    out.push_str("<div class=\"endc lose\" role=\"status\"><div class=\"banner err\">");
+    icon(out, WARN_ICON);
+    html::span(out, "", &t(c.l, key));
+    out.push_str("</div>");
+    if c.wide {
+        out.push_str("<div class=\"end-acts\">");
+        button(
+            out,
+            "btn ghost",
+            "back",
+            Some(BACK_ICON),
+            &t(c.l, "battle-back"),
+        );
+        if stop != Stop::SignIn {
+            button(
+                out,
+                "btn primary",
+                "again",
+                Some(AGAIN_ICON),
+                &t(c.l, "battle-fight-again"),
+            );
+        }
+        out.push_str("</div>");
+    }
+    out.push_str("</div>");
+}
+
+/// The turn area: the rules, the attack or question, the phase 2
+/// introduction, an ending, the locked buttons, or why it stopped.
+fn turn_html(out: &mut String, c: &Ctx, play: &BattlePlay) {
+    match play.screen() {
+        Screen::Waiting => html::rich_in(out, "p", "cat-msg", &t(c.l, "lessons-loading")),
+        Screen::Rules => rules_html(out, c, play),
+        Screen::Phase2Intro => phase2_html(out, c, play),
+        Screen::Ended { won } => end_html(out, c, play, *won),
+        Screen::Locked(missing) => {
+            if c.wide {
+                out.push_str("<div class=\"lockc acts-only\">");
+                lock_acts(out, c.l);
+            } else {
+                out.push_str("<div class=\"lockc\">");
+                lock_list_html(out, c, missing);
+            }
+            out.push_str("</div>");
+        }
+        Screen::Stopped(stop) => stopped_html(out, c, *stop),
+        Screen::Turn => match play.turn() {
+            Some(BossView::Attack {
+                format,
+                name,
+                title,
+                text,
+                options,
+                ..
+            }) => {
+                card_html(out, c.l, *format, name, title, text);
+                techniques_html(out, c, play, options);
+            }
+            Some(BossView::Question { view, .. }) => question_html(out, c, play, view),
+            None => html::rich_in(out, "p", "cat-msg", &t(c.l, "lessons-loading")),
+        },
+    }
+}
+
+/// The phone's bottom bar: the coffee and the main button, or the
+/// screen's own buttons.
+fn bar_html(out: &mut String, c: &Ctx, play: &BattlePlay) {
+    let l = c.l;
+    match play.screen() {
+        Screen::Rules => button(
+            out,
+            "btn primary",
+            "start",
+            Some(SWORD_ICON),
+            &t(l, "battle-start"),
+        ),
+        Screen::Phase2Intro => button(out, "btn primary", "next", None, &t(l, "battle-continue")),
+        Screen::Ended { .. } => {
+            button(
+                out,
+                "btn ghost",
+                "back",
+                Some(BACK_ICON),
+                &t(l, "battle-back"),
+            );
+            button(
+                out,
+                "btn primary",
+                "again",
+                Some(AGAIN_ICON),
+                &t(l, "battle-fight-again"),
+            );
+        }
+        Screen::Locked(_) => lock_acts_bar(out, l),
+        Screen::Stopped(stop) => {
+            button(
+                out,
+                "btn ghost",
+                "back",
+                Some(BACK_ICON),
+                &t(l, "battle-back"),
+            );
+            if *stop != Stop::SignIn {
+                button(
+                    out,
+                    "btn primary",
+                    "again",
+                    Some(AGAIN_ICON),
+                    &t(l, "battle-fight-again"),
+                );
+            }
+        }
+        Screen::Waiting | Screen::Turn => {
+            coffee_button(out, l, play, true);
+            if play.result().is_some() {
+                out.push_str("<button class=\"pbtn go\" type=\"button\" data-act=\"next\">");
+                html::text(out, &t(l, "battle-continue"));
+                icon(out, NEXT_ICON);
+                out.push_str("</button>");
+            } else {
+                let go = t(l, "battle-continue");
+                out.push_str("<button class=\"pbtn locked\" type=\"button\" aria-disabled=\"true\" aria-label=\"");
+                html::text(out, &go);
+                out.push_str(" · ");
+                html::text(out, &t(l, "battle-answer-to-go-on"));
+                out.push_str("\">");
+                icon(out, LOCK_ICON);
+                html::text(out, &go);
+                out.push_str("</button>");
+            }
+        }
+    }
+}
+
+fn lock_acts_bar(out: &mut String, l: Lang) {
+    button(
+        out,
+        "btn ghost",
+        "back",
+        Some(BACK_ICON),
+        &t(l, "battle-back"),
+    );
+    button(
+        out,
+        "btn primary",
+        "lessons",
+        Some(BOOK_ICON),
+        &t(l, "backpack-open-lessons"),
+    );
+}
+
+/// Whether the phone shows the big figure (the start, the locked screen,
+/// an ending) instead of the compact header.
+fn big_on_phone(play: &BattlePlay) -> bool {
+    matches!(
+        play.screen(),
+        Screen::Waiting
+            | Screen::Rules
+            | Screen::Locked(_)
+            | Screen::Ended { .. }
+            | Screen::Stopped(_)
+    )
+}
+
+/// The class of the panel: the computer's panel, or the phone's sheet,
+/// big or compact.
+pub fn panel_class(c: &Ctx, play: &BattlePlay) -> &'static str {
+    match (c.wide, big_on_phone(play)) {
+        (true, _) => "battle wide",
+        (false, true) => "battle ph big",
+        (false, false) => "battle ph",
+    }
+}
+
+/// The whole screen, inside the panel.
+pub fn screen_html(c: &Ctx, play: &BattlePlay) -> String {
+    let l = c.l;
+    let mut out = String::new();
+    let label = t_args(
+        l,
+        "battle-canvas-aria",
+        &[
+            ("boss", Arg::Text(&c.info.name)),
+            ("island", Arg::Text(&c.info.island_name)),
+        ],
+    );
+    let close = t(l, "dialog-close");
+    let close_button = |out: &mut String| {
+        out.push_str("<button class=\"icon-btn\" type=\"button\" data-act=\"close\" aria-label=\"");
+        html::text(out, &close);
+        out.push_str("\">");
+        icon(out, CLOSE_ICON);
+        out.push_str("</button>");
+    };
+    let locked = match play.screen() {
+        Screen::Locked(missing) => Some(missing),
+        _ => None,
+    };
+    let in_fight = !matches!(play.screen(), Screen::Waiting | Screen::Locked(_));
+    let say = matches!(play.screen(), Screen::Turn) && play.turn().is_some();
+    if c.wide {
+        out.push_str("<div class=\"bt-h\"><h2 id=\"bt-n\" class=\"bt-name\">");
+        html::text(&mut out, &c.info.name);
+        out.push_str("</h2>");
+        phase_chip(&mut out, l, play);
+        close_button(&mut out);
+        out.push_str("</div><div class=\"bt-main\"><div class=\"bt-stage\"><div class=\"bt-cvw\">");
+        canvas(&mut out, "boss-cv", 3, Some(&label));
+        out.push_str("</div>");
+        if let Some(missing) = locked {
+            out.push_str("<div class=\"bt-side lk-side\">");
+            island_chip(&mut out, c);
+            out.push_str("<div class=\"lockc side\">");
+            lock_list_html(&mut out, c, missing);
+            out.push_str("</div></div>");
+        } else {
+            out.push_str("<div class=\"bt-side\">");
+            island_chip(&mut out, c);
+            if in_fight {
+                life_html(&mut out, l, play);
+                player_html(&mut out, l, play, true);
+            }
+            out.push_str("</div>");
+        }
+        out.push_str("</div>");
+        if say {
+            say_html(&mut out, c, play);
+        }
+        out.push_str("<div class=\"bt-turn\">");
+        turn_html(&mut out, c, play);
+        out.push_str("</div></div>");
+        return out;
+    }
+    if big_on_phone(play) {
+        out.push_str(
+            "<div class=\"bt-h\"><div class=\"bt-hinfo\"><h2 id=\"bt-n\" class=\"bt-name\">",
+        );
+        html::text(&mut out, &c.info.name);
+        out.push_str("</h2><div class=\"bt-chips\">");
+        phase_chip(&mut out, l, play);
+        island_chip(&mut out, c);
+        out.push_str("</div></div>");
+        close_button(&mut out);
+        out.push_str(
+            "</div><div class=\"bt-main\"><div class=\"bt-stage big\"><div class=\"bt-cvw\">",
+        );
+        canvas(&mut out, "boss-cv", 2, Some(&label));
+        out.push_str("</div></div>");
+        if locked.is_none() && in_fight {
+            out.push_str("<div class=\"bt-bars\">");
+            life_html(&mut out, l, play);
+            player_html(&mut out, l, play, false);
+            out.push_str("</div>");
+        }
+    } else {
+        out.push_str("<div class=\"bt-h\"><div class=\"bt-cvw\">");
+        canvas(&mut out, "boss-cv", 1, Some(&label));
+        out.push_str("</div><div class=\"bt-hinfo\"><h2 id=\"bt-n\" class=\"bt-name\">");
+        html::text(&mut out, &c.info.name);
+        out.push_str("</h2><div class=\"bt-chips\">");
+        phase_chip(&mut out, l, play);
+        out.push_str("</div>");
+        life_html(&mut out, l, play);
+        out.push_str("</div>");
+        close_button(&mut out);
+        out.push_str("</div><div class=\"bt-main\">");
+        player_html(&mut out, l, play, false);
+    }
+    if say {
+        say_html(&mut out, c, play);
+    }
+    out.push_str("<div class=\"bt-turn\">");
+    turn_html(&mut out, c, play);
+    out.push_str("</div></div><div class=\"bt-bar\">");
+    bar_html(&mut out, c, play);
+    out.push_str("</div>");
+    out
+}
+
+// ---------------------------------------------------------------------------
+// The browser side: the figure canvases and the component.
+
+/// Every boss picture drawn this visit, one offscreen canvas each,
+/// shared by the battle screen and the catalog's rows.
+// Book ch. 15 (`Rc<RefCell<…>>`): the cache has several owners (the
+// battle's canvases, every catalog row) and each of them may add a picture.
+// `Rc` shares it without copying; `RefCell` lets a shared owner borrow it
+// mutably for the moment it adds one, checked while the program runs.
+#[derive(Clone, Default)]
+pub struct BossArt {
+    cache: Rc<RefCell<FigureCache<Rc<HtmlCanvasElement>>>>,
+}
+
+/// The art handle the views keep (`LocalStorage`: canvases and `Rc`s stay
+/// on the page's one thread).
+pub type BossArtSlot = StoredValue<BossArt, LocalStorage>;
+
+impl BossArt {
+    /// The picture of `look` for `key`, drawn the first time.
+    fn picture(&self, look: &BossLook, key: ArtKey) -> Option<Rc<HtmlCanvasElement>> {
+        let made = self.cache.borrow_mut().get_or_make(key.clone(), || {
+            let pic = boss::draw(look, key.frame, key.night, key.portrait);
+            Rc::new(to_canvas(&pic).unwrap_or_else(empty_canvas))
+        });
+        Some(made)
+    }
+
+    /// Paints `canvas` (whose CSS size is `side` × `zoom`) with the picture
+    /// of `look`, sharp at the screen's pixel ratio.
+    pub fn paint(&self, canvas: &HtmlCanvasElement, look: &BossLook, key: ArtKey, zoom: u32) {
+        let side = if key.portrait { PORTRAIT } else { SIZE } as u32;
+        let dpr = web_sys::window().map_or(1.0, |w| w.device_pixel_ratio());
+        let scale = crate::render::camera::pick_scale(dpr).unsigned_abs();
+        let px = side * zoom.max(1) * scale;
+        if canvas.width() != px {
+            canvas.set_width(px);
+            canvas.set_height(px);
+        }
+        let Some(picture) = self.picture(look, key) else {
+            return;
+        };
+        let Some(ctx) = crate::render::cache::context(canvas) else {
+            return;
+        };
+        ctx.set_image_smoothing_enabled(false);
+        let p = f64::from(px);
+        let _ = ctx.draw_image_with_html_canvas_element_and_dw_and_dh(&picture, 0.0, 0.0, p, p);
+    }
+}
+
+/// A picture as a canvas of the same size.
+fn to_canvas(pic: &boss::Picture) -> Option<HtmlCanvasElement> {
+    let (canvas, ctx) = crate::render::cache::offscreen(pic.w as u32, pic.h as u32)?;
+    // `Clamped` tells the browser the bytes are 0–255 colour channels.
+    let image = web_sys::ImageData::new_with_u8_clamped_array_and_sh(
+        wasm_bindgen::Clamped(pic.data()),
+        pic.w as u32,
+        pic.h as u32,
+    )
+    .ok()?;
+    ctx.put_image_data(&image, 0.0, 0.0).ok()?;
+    Some(canvas)
+}
+
+fn empty_canvas() -> HtmlCanvasElement {
+    use wasm_bindgen::JsCast;
+    web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.create_element("canvas").ok())
+        .and_then(|e| e.dyn_into().ok())
+        .expect("a document can always make a canvas")
+}
+
+/// A boss's head crop at 1× (the catalog's boss rows).
+#[component]
+pub fn BossPortrait(boss: BossId, look: BossLook, art: BossArtSlot) -> impl IntoView {
+    let node = NodeRef::<leptos::html::Canvas>::new();
+    let side = PORTRAIT as u32;
+    Effect::new(move |_| {
+        if let Some(canvas) = node.get() {
+            art.with_value(|art| {
+                let key = ArtKey::new(&boss, Frame::still(Pose::Idle, 0), false, true);
+                art.paint(&canvas, &look, key, 1);
+            });
+        }
+    });
+    view! {
+        <canvas class="boss-pt" node_ref=node aria-hidden="true"
+            style=format!("width:{side}px;height:{side}px")></canvas>
+    }
+}
+
+/// What the screen asks of the game around it.
+#[derive(Clone, Copy)]
+pub struct BattleActions {
+    /// Closes the screen (the X and Esc); the game leaves the fight.
+    pub close: Callback<()>,
+    /// "Back" and "Open lessons": the catalog.
+    pub lessons: Callback<()>,
+    pub draw: Drawer,
+    pub art: BossArtSlot,
+}
+
+/// Whether the window is a computer's (the panel) or a phone's (the sheet).
+fn wide_now() -> bool {
+    window()
+        .inner_width()
+        .ok()
+        .and_then(|w| w.as_f64())
+        .is_some_and(|w| w >= 700.0)
+}
+
+/// Whether figures should stand still: `prefers-reduced-motion`, or
+/// `?still` in a debug build (the screenshots).
+fn still_now() -> bool {
+    let reduced = window()
+        .match_media("(prefers-reduced-motion: reduce)")
+        .ok()
+        .flatten()
+        .is_some_and(|m| m.matches());
+    #[cfg(debug_assertions)]
+    let reduced = reduced
+        || window()
+            .location()
+            .search()
+            .unwrap_or_default()
+            .contains("still");
+    reduced
+}
+
+fn now_ms() -> f64 {
+    window().performance().map_or(0.0, |p| p.now())
+}
+
+/// The battle screen over the game.
+#[allow(clippy::too_many_arguments)]
+#[component]
+pub fn Battle(
+    lang: Lang,
+    info: BattleInfo,
+    outline: Rc<Outline>,
+    techniques: RwSignal<Load<Rc<Vec<TechniqueView>>>, LocalStorage>,
+    play: RwSignal<Option<BattlePlay>>,
+    send: Callback<ClientMsg, bool>,
+    guest: bool,
+    night: bool,
+    actions: BattleActions,
+) -> impl IntoView {
+    let l = lang;
+    let root = NodeRef::<Div>::new();
+    let wide = RwSignal::new(wide_now());
+    let on_resize = window_event_listener(leptos::ev::resize, move |_| {
+        let now = wide_now();
+        if now != wide.get_untracked() {
+            wide.set(now);
+        }
+    });
+    on_cleanup(move || on_resize.remove());
+    let look = info.look();
+    let boss_id = info.boss.clone();
+    // Each technique's island palette, from the outline: its master's
+    // island.
+    let palettes: HashMap<TechniqueId, String> = outline
+        .tracks
+        .iter()
+        .flat_map(|t| &t.islands)
+        .flat_map(|i| i.masters.iter().map(move |m| (i, m)))
+        .flat_map(|(i, m)| {
+            m.techniques
+                .iter()
+                .map(move |id| (id.clone(), i.island.id().to_string()))
+        })
+        .collect();
+    let track = info.island.track();
+    let info = StoredValue::new_local(info);
+    let outline = StoredValue::new_local(outline);
+    let palettes = StoredValue::new_local(palettes);
+    let still = still_now();
+    // The figure's pose: idle, or the reaction to the last result, or the
+    // ending's pose; and when it started.
+    let anim = StoredValue::new((Pose::Idle, 0.0_f64));
+    let shown_result = StoredValue::new(false);
+    let painted = StoredValue::new(None::<Frame>);
+    let looks = StoredValue::new_local(Vec::<Look>::new());
+
+    let paint_all = {
+        let look = look.clone();
+        let boss_id = boss_id.clone();
+        move |force: bool| {
+            let Some(el) = root.get_untracked() else {
+                return;
+            };
+            let (pose, since) = anim.get_value();
+            let frame = boss::frame_at(pose, since, now_ms(), still);
+            if !force && painted.get_value() == Some(frame) {
+                return;
+            }
+            painted.set_value(Some(frame));
+            let canvases = el.query_selector_all("canvas.boss-cv, canvas.boss-pt").ok();
+            let Some(list) = canvases else {
+                return;
+            };
+            for k in 0..list.length() {
+                use wasm_bindgen::JsCast;
+                let Some(canvas) = list
+                    .item(k)
+                    .and_then(|n| n.dyn_into::<HtmlCanvasElement>().ok())
+                else {
+                    continue;
+                };
+                let portrait = canvas.class_name() == "boss-pt";
+                let zoom = canvas
+                    .get_attribute("data-z")
+                    .and_then(|z| z.parse().ok())
+                    .unwrap_or(1);
+                // The text box's portrait stays still; the figure moves.
+                let frame = if portrait {
+                    Frame::still(Pose::Idle, 0)
+                } else {
+                    frame
+                };
+                actions.art.with_value(|art| {
+                    art.paint(
+                        &canvas,
+                        &look,
+                        ArtKey::new(&boss_id, frame, night, portrait),
+                        zoom,
+                    );
+                });
+            }
+        }
+    };
+    let paint_all = StoredValue::new_local(paint_all);
+
+    // Writes the screen whenever the fight, the technique names or the
+    // layout change, then paints its canvases.
+    Effect::new(move |_| {
+        let wide = wide.get();
+        let names = techniques.get();
+        let Some(el) = root.get() else {
+            return;
+        };
+        play.with(|p| {
+            let Some(p) = p else {
+                return;
+            };
+            // The figure reacts to the server's result once, and stays in
+            // the ending's pose.
+            let result = p.result().map(|r| r.right);
+            match (p.screen(), result) {
+                (Screen::Ended { won }, _) => {
+                    let pose = if *won {
+                        Pose::Defeated
+                    } else {
+                        Pose::Victorious
+                    };
+                    if anim.get_value().0 != pose {
+                        anim.set_value((pose, now_ms()));
+                    }
+                }
+                (_, Some(right)) if !shown_result.get_value() => {
+                    shown_result.set_value(true);
+                    anim.set_value((if right { Pose::Hit } else { Pose::Attack }, now_ms()));
+                }
+                (_, None) => {
+                    shown_result.set_value(false);
+                    if anim.get_value().0 != Pose::Idle {
+                        anim.set_value((Pose::Idle, now_ms()));
+                    }
+                }
+                _ => {}
+            }
+            let named: HashMap<&TechniqueId, &TechniqueView> = match &names {
+                Load::Ready(list) => list.iter().map(|t| (&t.id, t)).collect(),
+                _ => HashMap::new(),
+            };
+            let technique = |id: &TechniqueId| {
+                let island = palettes
+                    .with_value(|p| p.get(id).cloned())
+                    .unwrap_or_default();
+                TechniqueButton {
+                    name: named
+                        .get(id)
+                        .map_or_else(|| id.to_string(), |t| t.name.clone()),
+                    token: pixel::technique_at(id.as_str(), pixel::island_palette(&island), 2),
+                }
+            };
+            outline.with_value(|outline| {
+                let missing_ids: Vec<MasterId> = match p.screen() {
+                    Screen::Locked(Missing::Masters(ids)) => ids.clone(),
+                    _ => Vec::new(),
+                };
+                let missing: Vec<&MasterOutline> = missing_ids
+                    .iter()
+                    .filter_map(|id| find_master(outline, id))
+                    .collect();
+                looks.set_value(
+                    missing
+                        .iter()
+                        .map(|m| portrait_look(m.npc_look.as_ref()))
+                        .collect(),
+                );
+                info.with_value(|info| {
+                    let c = Ctx {
+                        l,
+                        wide,
+                        info,
+                        guest,
+                        track,
+                        technique: &technique,
+                        missing,
+                        opened: p.opened(),
+                    };
+                    el.set_class_name(panel_class(&c, p));
+                    el.set_inner_html(&screen_html(&c, p));
+                });
+            });
+        });
+        // The masters' portraits of the locked screen.
+        if let Ok(list) = el.query_selector_all("canvas.npc[data-npc]") {
+            for k in 0..list.length() {
+                use wasm_bindgen::JsCast;
+                let Some(canvas) = list
+                    .item(k)
+                    .and_then(|n| n.dyn_into::<HtmlCanvasElement>().ok())
+                else {
+                    continue;
+                };
+                let i: usize = canvas
+                    .get_attribute("data-npc")
+                    .and_then(|n| n.parse().ok())
+                    .unwrap_or(0);
+                let (w, h) = (
+                    crate::render::topdown::sprite::SPRITE_W.unsigned_abs(),
+                    crate::render::topdown::sprite::SPRITE_H.unsigned_abs(),
+                );
+                let _ = canvas.set_attribute("style", &format!("width:{w}px;height:{h}px"));
+                if let Some(look) = looks.with_value(|v| v.get(i).copied()) {
+                    actions
+                        .draw
+                        .with_value(|draw| draw(&canvas, &look, (w, h), 1));
+                }
+            }
+        }
+        paint_all.with_value(|paint| paint(true));
+    });
+
+    // The figure's stepped animation: a tick repaints only when its frame
+    // changes.
+    if !still {
+        let handle = set_interval_with_handle(
+            move || paint_all.with_value(|paint| paint(false)),
+            std::time::Duration::from_millis(60),
+        );
+        if let Ok(handle) = handle {
+            on_cleanup(move || handle.clear());
+        }
+    }
+
+    // Runs one change on the fight and sends what it returns.
+    let act = move |change: &dyn Fn(&mut BattlePlay) -> Option<ClientMsg>| {
+        let mut out = None;
+        play.update(|p| {
+            if let Some(p) = p {
+                out = change(p);
+            }
+        });
+        if let Some(msg) = out
+            && !send.run(msg)
+        {
+            play.update(|p| {
+                if let Some(p) = p {
+                    p.on_disconnect();
+                }
+            });
+        }
+    };
+    let boss_again = boss_id.clone();
+    let again = move || {
+        let (fresh, msg) = BattlePlay::start(boss_again.clone());
+        play.set(Some(fresh));
+        shown_result.set_value(false);
+        anim.set_value((Pose::Idle, now_ms()));
+        if !send.run(msg) {
+            play.update(|p| {
+                if let Some(p) = p {
+                    p.on_disconnect();
+                }
+            });
+        }
+    };
+    let again = StoredValue::new_local(again);
+    // One handler for every button and line: each carries its action.
+    let on_click = move |ev: web_sys::MouseEvent| {
+        if let Some(i) =
+            clicked(&ev, "[data-tech]", "data-tech").and_then(|i| i.parse::<usize>().ok())
+        {
+            act(&move |p| {
+                let pick = match p.turn() {
+                    Some(BossView::Attack { options, .. }) => options.get(i).cloned()?,
+                    _ => return None,
+                };
+                p.answer(BossPick::Technique(pick))
+            });
+            return;
+        }
+        if let Some(i) = clicked(&ev, "[data-opt]", "data-opt").and_then(|i| i.parse::<u8>().ok()) {
+            act(&move |p| p.answer(BossPick::Answer(Pick::Option(i))));
+            return;
+        }
+        if let Some(line) = clicked_n::<u16>(&ev, ".qcode.pick .l") {
+            act(&move |p| p.answer(BossPick::Answer(Pick::Line(line))));
+            return;
+        }
+        match clicked(&ev, "[data-act]", "data-act").as_deref() {
+            Some("close") => actions.close.run(()),
+            Some("back") | Some("lessons") => actions.lessons.run(()),
+            Some("start") => act(&|p| {
+                p.begin();
+                None
+            }),
+            Some("next") => act(&|p| {
+                p.go_on();
+                None
+            }),
+            Some("coffee") => act(&BattlePlay::drink),
+            Some("again") => again.with_value(|again| again()),
+            _ => {}
+        }
+    };
+    // The keys: 1–8 pick, C drinks, Enter goes on.
+    let on_key = window_event_listener(leptos::ev::keydown, move |e| {
+        if e.ctrl_key() || e.meta_key() || e.alt_key() || e.repeat() {
+            return;
+        }
+        let key = e.key();
+        if key == "c" || key == "C" {
+            act(&BattlePlay::drink);
+            return;
+        }
+        if key == "Enter" {
+            use wasm_bindgen::JsCast;
+            let target = e
+                .target()
+                .and_then(|t| t.dyn_into::<web_sys::Element>().ok());
+            // A focused line of a `bug` question answers it.
+            if let Some(line) = target
+                .as_ref()
+                .filter(|el| el.matches(".qcode.pick .l").unwrap_or(false))
+                .and_then(|el| el.get_attribute("data-n"))
+                .and_then(|n| n.parse::<u16>().ok())
+            {
+                act(&move |p| p.answer(BossPick::Answer(Pick::Line(line))));
+                return;
+            }
+            // A focused button does its own thing.
+            if target.is_some_and(|el| el.closest("button").ok().flatten().is_some()) {
+                return;
+            }
+            act(&|p| {
+                if *p.screen() == Screen::Rules {
+                    p.begin();
+                } else {
+                    p.go_on();
+                }
+                None
+            });
+            return;
+        }
+        act(&move |p| {
+            let pick = p.key_pick(&key)?;
+            p.answer(pick)
+        });
+    });
+    on_cleanup(move || on_key.remove());
+
+    view! {
+        <div class="scrim bts"></div>
+        <div class="battle" node_ref=root role="dialog" aria-modal="true" aria-labelledby="bt-n"
+            on:click=on_click></div>
+    }
+}
+
+/// `?bossSheet` (debug builds only): every figure, in every pose and
+/// frame, at 2× and 1×, the generic figure in several palettes, and the
+/// head crops, for the Designer's review.
+#[cfg(debug_assertions)]
+#[component]
+pub fn BossSheet(art: BossArtSlot) -> impl IntoView {
+    let root = NodeRef::<Div>::new();
+    let figures: Vec<(&str, &str, &str)> = vec![
+        ("harbor-timeout", "core/networking", "Harbor Timeout"),
+        ("jvm-golem", "java/jvm", "Heap Golem"),
+        ("jvm-null-pointer", "java/jvm", "Hollow NullPointer"),
+        ("library-n1", "core/data", "N+1 Librarian"),
+        ("valley-context", "java/spring", "Contexto do Vale"),
+        ("rust-compiler-gate", "rust/fundamentals", "Compiler Gate"),
+        ("rust-borrow-warden", "rust/ownership", "Borrow Warden"),
+        ("algo-sphinx", "core/algorithms", "Sphinx"),
+        (
+            "metro-black-friday",
+            "core/system-design",
+            "Metro Rush Hour",
+        ),
+    ];
+    let mut out = String::from("<h2>Boss figures (debug sheet)</h2>");
+    for (id, island, name) in &figures {
+        out.push_str("<section><h3>");
+        html::text(&mut out, &format!("{id} · {island} · \"{name}\""));
+        out.push_str("</h3><div class=\"row\">");
+        for pose in Pose::ALL {
+            for f in 0..pose.frames() {
+                out.push_str("<figure>");
+                for (zoom, night) in [(2, false), (1, false), (1, true)] {
+                    out.push_str(&format!(
+                        "<canvas class=\"boss-cv\" data-b=\"{id}\" data-i=\"{island}\" data-nm=\"{name}\" data-p=\"{}\" data-f=\"{f}\" data-z=\"{zoom}\" data-night=\"{night}\" style=\"width:{}px;height:{}px\"></canvas>",
+                        Pose::ALL.iter().position(|p| *p == pose).unwrap_or(0),
+                        96 * zoom,
+                        96 * zoom
+                    ));
+                }
+                out.push_str(&format!("<figcaption>{pose:?} {f}</figcaption></figure>"));
+            }
+        }
+        out.push_str(&format!(
+            "<figure><canvas class=\"boss-pt\" data-b=\"{id}\" data-i=\"{island}\" data-nm=\"{name}\" data-z=\"1\" style=\"width:36px;height:36px\"></canvas><canvas class=\"boss-pt\" data-b=\"{id}\" data-i=\"{island}\" data-nm=\"{name}\" data-z=\"2\" style=\"width:72px;height:72px\"></canvas><figcaption>portrait 1× 2×</figcaption></figure>"
+        ));
+        out.push_str("</div></section>");
+    }
+    Effect::new(move |_| {
+        let Some(el) = root.get() else {
+            return;
+        };
+        el.set_inner_html(&out);
+        let Ok(list) = el.query_selector_all("canvas") else {
+            return;
+        };
+        for k in 0..list.length() {
+            use wasm_bindgen::JsCast;
+            let Some(canvas) = list
+                .item(k)
+                .and_then(|n| n.dyn_into::<HtmlCanvasElement>().ok())
+            else {
+                continue;
+            };
+            let get = |name: &str| canvas.get_attribute(name).unwrap_or_default();
+            let Ok(boss) = BossId::new(get("data-b")) else {
+                continue;
+            };
+            let look = BossLook::of(boss.as_str(), &get("data-i"), &get("data-nm"));
+            let portrait = canvas.class_name() == "boss-pt";
+            let pose = Pose::ALL[get("data-p").parse::<usize>().unwrap_or(0).min(4)];
+            let frame = Frame::still(pose, get("data-f").parse().unwrap_or(0));
+            let zoom = get("data-z").parse().unwrap_or(1);
+            let night = get("data-night") == "true";
+            let key = ArtKey::new(&boss, frame, night, portrait);
+            art.with_value(|art| art.paint(&canvas, &look, key, zoom));
+        }
+    });
+    view! { <div class="bsheet" node_ref=root></div> }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn attack_card_lines_classified() {
+        let stack = "java.net.ConnectException: Connection refused\n    at com.example.orders.InventoryClient.reserve(InventoryClient.java:58)\n    at java.base/sun.nio.ch.Net.connect0(Native Method)\nCaused by: java.io.IOException: closed\n    ... 12 more";
+        let lines = card_lines(AttackFormat::Stack, stack);
+        assert_eq!(
+            lines[0],
+            CardLine::Exception {
+                name: "java.net.ConnectException:".to_string(),
+                rest: " Connection refused".to_string()
+            }
+        );
+        assert_eq!(
+            lines[1],
+            CardLine::At {
+                method: "com.example.orders.InventoryClient.reserve".to_string(),
+                file: Some("InventoryClient.java:58".to_string())
+            }
+        );
+        assert!(matches!(&lines[2], CardLine::At { file: Some(f), .. } if f == "Native Method"));
+        assert_eq!(
+            lines[3],
+            CardLine::CausedBy("java.io.IOException: closed".to_string())
+        );
+        assert_eq!(lines[4], CardLine::More("... 12 more".to_string()));
+
+        let log = "15:02 INFO load: 900 req/s\n15:04 ERROR connect refused\n21:41:07.120 WARN app-3 slow\nerror[E0382]: borrow of moved value";
+        let lines = card_lines(AttackFormat::Log, log);
+        assert!(
+            matches!(&lines[0], CardLine::Log { level: Level::Info, time, msg } if time == "15:02" && msg == "load: 900 req/s")
+        );
+        assert!(matches!(
+            &lines[1],
+            CardLine::Log {
+                level: Level::Error,
+                ..
+            }
+        ));
+        assert!(
+            matches!(&lines[2], CardLine::Log { level: Level::Warn, time, .. } if time == "21:41:07.120")
+        );
+        assert_eq!(
+            lines[3],
+            CardLine::Plain("error[E0382]: borrow of moved value".to_string())
+        );
+
+        // The HTML: the hanging `at` lines and the coloured levels.
+        let mut out = String::new();
+        card_html(
+            &mut out,
+            Lang::En,
+            AttackFormat::Stack,
+            "Refused <dock>",
+            "orders-api",
+            stack,
+        );
+        assert!(out.contains("<div class=\"sl at\"><span class=\"kw\">at</span>"));
+        assert!(out.contains("com.<wbr>example.<wbr>orders"));
+        assert!(
+            out.contains("Refused &lt;dock&gt;"),
+            "server text is escaped"
+        );
+        assert!(out.contains("Exception"));
+        let mut out = String::new();
+        card_html(&mut out, Lang::En, AttackFormat::Log, "Dock", "", log);
+        assert!(out.contains("<span class=\"lv lv-error\">ERROR</span>"));
+        assert!(out.contains("<span class=\"lv lv-warn\">WARN</span>"));
+
+        // A ticket: its tags, the title and the text.
+        let (tags, body) = ticket_parts("INC-4930 · SEV-3 · The database moved · far away.");
+        assert_eq!(tags, ["INC-4930", "SEV-3"]);
+        assert_eq!(body, "The database moved · far away.");
+        let (tags, body) = ticket_parts("Draft post · Cause: unknown");
+        assert!(tags.is_empty());
+        assert_eq!(body, "Draft post · Cause: unknown");
+        let mut out = String::new();
+        card_html(
+            &mut out,
+            Lang::Pt,
+            AttackFormat::Ticket,
+            "Neblina",
+            "On Call · Slow",
+            "INC-1 · SEV-2 · Body",
+        );
+        assert!(out.contains("<span class=\"svc\">INC-1</span><span class=\"sev\">SEV-2</span>"));
+        assert!(out.contains("Chamado"));
+        assert!(out.contains("<h5 class=\"tk-t\">"));
+    }
+
+    #[test]
+    fn code_options_break_at_token_boundaries() {
+        assert_eq!(code_breaks("f(a, b)"), "f(\u{200b}a, \u{200b}b)");
+        assert_eq!(code_breaks("f()"), "f()");
+        assert_eq!(code_breaks("g(\"x, y\")"), "g(\u{200b}\"x, y\")");
+        let mut out = String::new();
+        code_option(&mut out, "var x = f(a, b);", "java");
+        assert!(out.contains('\u{200b}'));
+        assert!(out.starts_with("<span class=\"cl\" style=\"padding-left:2ch\">"));
+    }
+}

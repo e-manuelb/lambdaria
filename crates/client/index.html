@@ -1654,7 +1654,8 @@
         }
       }
       .cat,
-      .dlgbox {
+      .dlgbox,
+      .battle {
         position: fixed;
         z-index: 10;
         box-sizing: border-box;
@@ -1666,21 +1667,24 @@
         box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
       }
       .cat *,
-      .dlgbox * {
+      .dlgbox *,
+      .battle * {
         box-sizing: border-box;
       }
       /* `:where` keeps this reset weaker than any class below. */
-      :where(.cat, .dlgbox) button {
+      :where(.cat, .dlgbox, .battle) button {
         font: inherit;
         color: inherit;
         -webkit-tap-highlight-color: transparent;
       }
       .cat button:focus,
-      .dlgbox button:focus {
+      .dlgbox button:focus,
+      .battle button:focus {
         outline: none;
       }
       .cat button:focus-visible,
       .dlgbox button:focus-visible,
+      .battle button:focus-visible,
       .dlgbox a:focus-visible {
         outline: 3px solid #ffd75e;
         outline-offset: 2px;
@@ -2757,14 +2761,14 @@
         margin: 4px 0 0;
         color: var(--muted);
       }
-      .ide .l {
+      :is(.ide, .battle) .l {
         display: flex;
         align-items: stretch;
         min-height: 22px;
         font: 13.5px/22px var(--mono);
         color: #e9e3f2;
       }
-      .ide .l .g {
+      :is(.ide, .battle) .l .g {
         position: relative;
         flex: none;
         width: 48px;
@@ -2775,7 +2779,7 @@
         user-select: none;
         -webkit-user-select: none;
       }
-      .ide .l .g.nt::before {
+      :is(.ide, .battle) .l .g.nt::before {
         content: "";
         position: absolute;
         left: 8px;
@@ -2786,7 +2790,7 @@
       }
       /* The line's indent is its padding; wrapped rows hang 2 characters
          further (reference choice 19). */
-      .ide .l .cx {
+      :is(.ide, .battle) .l .cx {
         flex: 1;
         min-width: 0;
         padding-right: 16px;
@@ -2795,14 +2799,14 @@
         overflow-wrap: anywhere;
         word-break: normal;
       }
-      .ide .l.sel {
+      :is(.ide, .battle) .l.sel {
         background: rgba(255, 215, 94, 0.1);
       }
-      .ide .l.sel .g {
+      :is(.ide, .battle) .l.sel .g {
         color: var(--acc);
         background: #2a2420;
       }
-      .ide .l.noted {
+      :is(.ide, .battle) .l.noted {
         cursor: pointer;
       }
       .ide .prose .l {
@@ -2844,26 +2848,26 @@
         color: var(--acc);
       }
       /* Syntax colours (the reference's own warm palette) and md lines. */
-      .ide .k {
+      :is(.ide, .battle) .k {
         color: var(--k);
       }
-      .ide .ty {
+      :is(.ide, .battle) .ty {
         color: var(--ty);
       }
-      .ide .s {
+      :is(.ide, .battle) .s {
         color: var(--s);
       }
-      .ide .n {
+      :is(.ide, .battle) .n {
         color: var(--n);
       }
-      .ide .f,
-      .ide .v {
+      :is(.ide, .battle) .f,
+      :is(.ide, .battle) .v {
         color: var(--f);
       }
-      .ide .an {
+      :is(.ide, .battle) .an {
         color: var(--an);
       }
-      .ide .c {
+      :is(.ide, .battle) .c {
         color: var(--c);
         font-style: italic;
       }
@@ -3238,7 +3242,7 @@
         text-overflow: ellipsis;
         font: 600 12.5px var(--mono);
       }
-      .ide .pbtn {
+      :is(.ide, .battle) .pbtn {
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -3253,35 +3257,35 @@
         cursor: pointer;
         white-space: nowrap;
       }
-      .ide .pbtn svg {
+      :is(.ide, .battle) .pbtn svg {
         width: 20px;
         height: 20px;
         flex: none;
       }
-      .ide .pbtn.go {
+      :is(.ide, .battle) .pbtn.go {
         background: var(--acc);
         color: #1d1a24;
         box-shadow: 0 -2px 0 0 #b8962e, -2px 0 0 0 #b8962e, 2px 0 0 0 #8a6d1c, 0 2px 0 0 #8a6d1c,
           inset 0 -3px 0 #d8a93a;
       }
-      .ide .pbtn.go:hover {
+      :is(.ide, .battle) .pbtn.go:hover {
         background: #ffe07e;
       }
-      .ide .pbtn.run {
+      :is(.ide, .battle) .pbtn.run {
         background: #2a2335;
         color: #fff3c4;
         box-shadow: 0 -2px 0 0 #7a6e8e, -2px 0 0 0 #7a6e8e, 2px 0 0 0 #3a3346, 0 2px 0 0 #3a3346;
       }
-      .ide .pbtn.run svg {
+      :is(.ide, .battle) .pbtn.run svg {
         color: var(--ok);
       }
-      .ide .pbtn.locked {
+      :is(.ide, .battle) .pbtn.locked {
         background: #2e2838;
         color: #9d95ad;
         cursor: not-allowed;
         box-shadow: 0 -2px 0 0 #4a4258, -2px 0 0 0 #4a4258, 2px 0 0 0 #2a2433, 0 2px 0 0 #2a2433;
       }
-      .ide .pbtn.ran {
+      :is(.ide, .battle) .pbtn.ran {
         opacity: 0.75;
       }
       .ide .tg {
@@ -3370,25 +3374,25 @@
       .ide .ask.res {
         display: none;
       }
-      .ide .pick .l {
+      :is(.ide, .battle) .pick .l {
         cursor: pointer;
       }
-      .ide .pick .l:hover {
+      :is(.ide, .battle) .pick .l:hover {
         background: rgba(255, 255, 255, 0.05);
       }
-      .ide .l.bad {
+      :is(.ide, .battle) .l.bad {
         background: rgba(217, 83, 79, 0.3);
         animation: ide-flash 0.65s steps(2, end) 3;
       }
-      .ide .l.bad .g {
+      :is(.ide, .battle) .l.bad .g {
         color: #ffb3a8;
         background: #3a2024;
         box-shadow: inset 4px 0 0 #ff6a5a;
       }
-      .ide .l.good {
+      :is(.ide, .battle) .l.good {
         background: rgba(127, 224, 138, 0.18);
       }
-      .ide .l.good .g {
+      :is(.ide, .battle) .l.good .g {
         color: var(--ok);
         background: #1e3324;
         box-shadow: inset 4px 0 0 var(--ok);
@@ -3399,11 +3403,11 @@
         }
       }
       @media (prefers-reduced-motion: reduce) {
-        .ide .l.bad {
+        :is(.ide, .battle) .l.bad {
           animation: none;
         }
       }
-      .ide .qz {
+      :is(.ide, .battle) .qz {
         margin: 12px 16px 8px;
         padding: 14px 14px 16px;
         background: #211b2b;
@@ -3412,35 +3416,35 @@
         font-family: system-ui, sans-serif;
         white-space: normal;
       }
-      .ide .qz .ey {
+      :is(.ide, .battle) .qz .ey {
         display: flex;
         align-items: center;
         flex-wrap: wrap;
         gap: 8px 10px;
         margin: 0 0 8px;
       }
-      .ide .qz .ey .cmd {
+      :is(.ide, .battle) .qz .ey .cmd {
         font: 12.5px/1 var(--mono);
         color: var(--c);
       }
-      .ide .qz .ey b {
+      :is(.ide, .battle) .qz .ey b {
         font: 800 12px/1 system-ui, sans-serif;
         color: var(--acc);
         letter-spacing: 0.2px;
       }
-      .ide .pips {
+      :is(.ide, .battle) .pips {
         display: flex;
         gap: 4px;
       }
-      .ide .pips i {
+      :is(.ide, .battle) .pips i {
         width: 10px;
         height: 10px;
         background: #4a4258;
       }
-      .ide .pips i.d {
+      :is(.ide, .battle) .pips i.d {
         background: var(--ok);
       }
-      .ide .pips i.c {
+      :is(.ide, .battle) .pips i.c {
         background: var(--acc);
       }
       .ide .again {
@@ -3456,17 +3460,17 @@
         width: 14px;
         height: 14px;
       }
-      .ide .qz h4 {
+      :is(.ide, .battle) .qz h4 {
         margin: 0 0 12px;
         font: 700 16px/1.45 system-ui, sans-serif;
         color: #fff3c4;
       }
-      .ide .qz .sub {
+      :is(.ide, .battle) .qz .sub {
         margin: -6px 0 10px;
         font: 13px/1.4 system-ui, sans-serif;
         color: var(--muted);
       }
-      .ide .qcode {
+      :is(.ide, .battle) .qcode {
         margin: 0 0 12px;
         padding: 6px 0;
         background: var(--ed-bg);
@@ -3474,7 +3478,7 @@
           0 2px 0 0 #2e2838;
         overflow: hidden;
       }
-      .ide .qblank {
+      :is(.ide, .battle) .qblank {
         display: inline-block;
         min-width: 3ch;
         padding: 0 4px;
@@ -3483,18 +3487,18 @@
         background: rgba(255, 215, 94, 0.12);
         box-shadow: inset 0 -2px 0 var(--acc);
       }
-      .ide .qblank.fill {
+      :is(.ide, .battle) .qblank.fill {
         color: #173a1c;
         background: var(--ok);
         box-shadow: none;
         font-weight: 700;
       }
-      .ide .opts {
+      :is(.ide, .battle) .opts {
         display: flex;
         flex-direction: column;
         gap: 8px;
       }
-      .ide .opt {
+      :is(.ide, .battle) .opt {
         display: flex;
         align-items: center;
         gap: 12px;
@@ -3510,11 +3514,11 @@
         cursor: pointer;
         box-shadow: 0 -2px 0 0 #4a4258, -2px 0 0 0 #4a4258, 2px 0 0 0 #4a4258, 0 2px 0 0 #4a4258;
       }
-      .ide .opt:hover:not(:disabled) {
+      :is(.ide, .battle) .opt:hover:not(:disabled) {
         box-shadow: 0 -2px 0 0 var(--acc), -2px 0 0 0 var(--acc), 2px 0 0 0 var(--acc),
           0 2px 0 0 var(--acc);
       }
-      .ide .opt .lt {
+      :is(.ide, .battle) .opt .lt {
         flex: none;
         width: 28px;
         height: 28px;
@@ -3525,55 +3529,55 @@
         color: #fff3c4;
         font: 800 13px/1 system-ui, sans-serif;
       }
-      .ide .opt .ot {
+      :is(.ide, .battle) .opt .ot {
         flex: 1;
         min-width: 0;
       }
-      .ide .opt.code .ot {
+      :is(.ide, .battle) .opt.code .ot {
         font: 700 16px/1.2 var(--mono);
       }
-      .ide .opt .om {
+      :is(.ide, .battle) .opt .om {
         flex: none;
         width: 20px;
         height: 20px;
       }
-      .ide .opt.wrong {
+      :is(.ide, .battle) .opt.wrong {
         background: rgba(217, 83, 79, 0.18);
         box-shadow: 0 -2px 0 0 #d9534f, -2px 0 0 0 #d9534f, 2px 0 0 0 #d9534f, 0 2px 0 0 #d9534f;
       }
-      .ide .opt.wrong .lt {
+      :is(.ide, .battle) .opt.wrong .lt {
         background: #d9534f;
         color: #fff;
       }
-      .ide .opt.wrong .om {
+      :is(.ide, .battle) .opt.wrong .om {
         color: var(--err);
       }
-      .ide .opt.right {
+      :is(.ide, .battle) .opt.right {
         background: rgba(127, 224, 138, 0.16);
         box-shadow: 0 -2px 0 0 #4fae5a, -2px 0 0 0 #4fae5a, 2px 0 0 0 #4fae5a, 0 2px 0 0 #4fae5a;
       }
-      .ide .opt.right .lt {
+      :is(.ide, .battle) .opt.right .lt {
         background: var(--ok);
         color: #173a1c;
       }
-      .ide .opt.right .om {
+      :is(.ide, .battle) .opt.right .om {
         color: var(--ok);
       }
-      .ide .opt:disabled {
+      :is(.ide, .battle) .opt:disabled {
         cursor: not-allowed;
       }
-      .ide .opts.off .opt {
+      :is(.ide, .battle) .opts.off .opt {
         opacity: 0.42;
       }
-      .ide .banner.ok {
+      :is(.ide, .battle) .banner.ok {
         background: rgba(127, 224, 138, 0.1);
         border-color: #4f8f5a;
         color: #e2f7e2;
       }
-      .ide .banner.ok svg {
+      :is(.ide, .battle) .banner.ok svg {
         color: var(--ok);
       }
-      .ide .qz .banner {
+      :is(.ide, .battle) .qz .banner {
         margin-top: 12px;
       }
       .ide .banner.lost {
@@ -3787,7 +3791,7 @@
         .ide .vnote {
           margin: 0 10px 8px;
         }
-        .ide .l .g {
+        :is(.ide, .battle) .l .g {
           width: 40px;
           padding-right: 9px;
         }
@@ -3800,12 +3804,12 @@
         }
         /* Lines to pick are 44 px tall, apart, while picking (reference
            choice 12); the trap's result replaces its prompt. */
-        .ide .pick .l {
+        :is(.ide, .battle) .pick .l {
           min-height: 44px;
           border-bottom: 1px solid #221c2c;
         }
-        .ide .pick .l .g,
-        .ide .pick .l .cx {
+        :is(.ide, .battle) .pick .l .g,
+        :is(.ide, .battle) .pick .l .cx {
           padding-top: 11px;
           padding-bottom: 11px;
         }
@@ -3818,7 +3822,7 @@
         .ide .ask {
           padding: 10px 12px;
         }
-        .ide .qz {
+        :is(.ide, .battle) .qz {
           margin: 10px 10px 8px;
           padding: 12px 12px 14px;
         }
@@ -4445,6 +4449,984 @@
         main.sheet .tsts {
           bottom: calc(var(--sheet) + 70px);
         }
+      }
+      /* ===== M3 Task 19: the solo boss battle (approved reference
+         m3-boss-battle, battle.html). Same tokens as the IDE; the code
+         lines, the question card and its options are the IDE's own rules
+         (`:is(.ide, .battle)` above). ===== */
+      .battle {
+        --ide-bar: #241e30;
+        --ed-bg: #17131f;
+        --gut: #5e566e;
+        --pxl: #5a5168;
+        --pxd: #120f18;
+        --acc: #ffd75e;
+        --ink: #f4efe4;
+        --muted: #cfc8dc;
+        --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+        --k: #ff8f6b;
+        --ty: #f2c14a;
+        --s: #9ad67a;
+        --n: #c9a7ff;
+        --f: #8fd0ff;
+        --an: #ff8fc0;
+        --c: #8b8299;
+        --ok: #7fe08a;
+        --err: #ff8a7a;
+        --info: #7fc8ff;
+        --line: #3a3346;
+        --st: env(safe-area-inset-top, 0px);
+        --sr: env(safe-area-inset-right, 0px);
+        --sb: env(safe-area-inset-bottom, 0px);
+        --sl: env(safe-area-inset-left, 0px);
+      }
+      .battle .vh {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0 0 0 0);
+        white-space: nowrap;
+      }
+      .battle {
+        position: fixed;
+        z-index: 10;
+        left: 50%;
+        top: 50%;
+        transform: translate(-50%, -50%);
+        width: min(900px, calc(100vw - 40px));
+        max-height: calc(100vh - 16px);
+        display: flex;
+        flex-direction: column;
+        background: rgba(24, 20, 33, 0.97);
+        box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+        overflow: hidden;
+      }
+      .battle .bt-h {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-height: 50px;
+        padding: 0 6px 0 16px;
+        border-bottom: 1px solid var(--line);
+        flex: none;
+      }
+      .battle .bt-name {
+        flex: none;
+        margin: 0;
+        font: 800 18px/1.2 system-ui, sans-serif;
+        color: #fff3c4;
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+      .battle.wide .bt-h .icon-btn {
+        margin-left: auto;
+      }
+      .battle .bt-ph.p1 {
+        background: rgba(255, 154, 98, 0.16);
+        color: #ffcf8a;
+      }
+      .battle .bt-ph.p2 {
+        background: rgba(127, 200, 255, 0.14);
+        color: #cde8ff;
+      }
+      .battle .bt-main {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        overflow-x: hidden;
+        overscroll-behavior: contain;
+        padding: 8px 14px 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+      }
+      .battle .bt-stage {
+        display: flex;
+        gap: 18px;
+        align-items: stretch;
+        flex: none;
+      }
+      .battle .bt-cvw {
+        flex: none;
+        align-self: flex-start;
+        line-height: 0;
+        margin: 2px;
+        box-shadow: 0 -2px 0 0 var(--pxl), -2px 0 0 0 var(--pxl), 2px 0 0 0 var(--pxd), 0 2px 0 0 var(--pxd);
+      }
+      .battle canvas.boss-cv,
+      .battle canvas.boss-pt {
+        display: block;
+        image-rendering: pixelated;
+      }
+      .battle .bt-side {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        gap: 18px;
+        padding: 4px 4px 4px 0;
+      }
+      .battle .bt-side .ichip {
+        align-self: flex-start;
+      }
+      .battle .bl-top {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 10px;
+        margin-bottom: 6px;
+      }
+      .battle .bl-l {
+        font: 700 13px/1.2 system-ui, sans-serif;
+        color: var(--muted);
+      }
+      .battle .bl-n,
+      .battle .hp-n {
+        font: 800 15px/1 var(--mono);
+        color: #fff3c4;
+        white-space: nowrap;
+      }
+      .battle .lifebar {
+        display: flex;
+        gap: 3px;
+        height: 22px;
+      }
+      .battle .lifebar i {
+        flex: 1;
+        min-width: 3px;
+        background: #e8574a;
+        box-shadow: inset 0 3px 0 #ff8f7a, inset 0 -3px 0 #a0302a;
+      }
+      .battle .lifebar i.off {
+        background: #2a2335;
+        box-shadow: inset 0 3px 0 #1a1522, inset 0 -2px 0 #3a3346;
+      }
+      .battle .hpbar {
+        height: 16px;
+        background: #2a2335;
+        position: relative;
+        box-shadow: inset 0 3px 0 #1a1522;
+      }
+      .battle .hpbar i {
+        position: absolute;
+        left: 0;
+        top: 0;
+        bottom: 0;
+        background: #5fc46a;
+        box-shadow: inset 0 3px 0 #9fe8a6, inset 0 -3px 0 #2f7a38;
+      }
+      .battle .hpbar.low i {
+        background: #e8b83a;
+        box-shadow: inset 0 3px 0 #ffe07e, inset 0 -3px 0 #8a6d1c;
+      }
+      .battle .hpbar.crit i {
+        background: #e8574a;
+        box-shadow: inset 0 3px 0 #ff8f7a, inset 0 -3px 0 #a0302a;
+      }
+      .battle .cofrow {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin-top: 10px;
+        flex-wrap: wrap;
+      }
+      .battle .cups {
+        display: inline-flex;
+        gap: 4px;
+        flex: none;
+      }
+      .battle .cofbtn {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 44px;
+        padding: 0 10px 0 8px;
+        margin: 2px;
+        border: 0;
+        background: #2a2335;
+        color: #fff3c4;
+        font: 700 14px/1 system-ui, sans-serif;
+        cursor: pointer;
+        box-shadow: 0 -2px 0 0 #7a6e8e, -2px 0 0 0 #7a6e8e, 2px 0 0 0 #3a3346, 0 2px 0 0 #3a3346;
+      }
+      .battle .cofbtn:hover:not(:disabled) {
+        box-shadow: 0 -2px 0 0 var(--acc), -2px 0 0 0 var(--acc), 2px 0 0 0 var(--acc), 0 2px 0 0 var(--acc);
+      }
+      .battle .cofbtn .ch {
+        color: var(--ok);
+        font: 800 13px/1 var(--mono);
+      }
+      .battle .cofbtn:disabled {
+        opacity: .45;
+        cursor: not-allowed;
+      }
+      .battle .cofwhy {
+        font: 600 12.5px/1.2 system-ui, sans-serif;
+        color: var(--muted);
+      }
+      .battle kbd.kc {
+        display: none;
+      }
+      .battle.wide kbd.kc {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 20px;
+        height: 20px;
+        padding: 0 5px;
+        border-radius: 5px;
+        border: 1px solid rgba(244, 239, 228, 0.35);
+        background: rgba(255, 255, 255, 0.06);
+        color: var(--muted);
+        font: 600 11px/1 system-ui, sans-serif;
+        flex: none;
+      }
+      .battle .bt-say {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        align-items: center;
+        column-gap: 14px;
+        padding: 8px 12px 8px 8px;
+        background: rgba(0, 0, 0, 0.22);
+        border: 2px solid var(--line);
+        border-radius: 10px;
+        flex: none;
+      }
+      .battle .bpf {
+        width: 76px;
+        height: 76px;
+        border-radius: 8px;
+        background: #1d1a24;
+        border: 2px solid var(--line);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+        align-self: start;
+      }
+      .battle .say-b {
+        min-width: 0;
+      }
+      .battle .say-top {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px 8px;
+      }
+      .battle .bt-say .ntag {
+        font-size: 13px;
+        padding: 2px 7px 3px;
+      }
+      .battle .bt-say .say {
+        grid-area: auto;
+        margin: 6px 0 0;
+        font: 15px/1.45 system-ui, sans-serif;
+        color: var(--ink);
+        min-height: 0;
+      }
+      .battle .say-s {
+        margin: 3px 0 0;
+        font: 600 13.5px/1.4 system-ui, sans-serif;
+        color: var(--muted);
+      }
+      .battle .rchip {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        font: 800 12.5px/1 system-ui, sans-serif;
+        padding: 4px 8px 4px 6px;
+        white-space: nowrap;
+      }
+      .battle .rchip svg {
+        width: 15px;
+        height: 15px;
+      }
+      .battle .rchip.ok {
+        background: rgba(127, 224, 138, 0.16);
+        color: #b8f0be;
+      }
+      .battle .rchip.err {
+        background: rgba(217, 83, 79, 0.22);
+        color: #ffc2b8;
+      }
+      .battle .rchip.cost {
+        background: #d9534f;
+        color: #fff;
+        font-family: var(--mono);
+        padding: 4px 7px;
+      }
+      .battle .rchip.heal {
+        background: rgba(127, 224, 138, 0.16);
+        color: #b8f0be;
+        font-family: var(--mono);
+      }
+      .battle .say-go {
+        align-self: center;
+      }
+      .battle .say-go kbd.kc {
+        margin-left: 2px;
+        border-color: rgba(29, 26, 36, 0.45);
+        background: rgba(0, 0, 0, 0.06);
+        color: #5a4512;
+      }
+      .battle .bt-turn {
+        flex: none;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .battle .acard {
+        margin: 2px;
+        background: var(--ed-bg);
+        box-shadow: 0 -2px 0 0 #6a6080, -2px 0 0 0 #6a6080, 2px 0 0 0 #3a3346, 0 2px 0 0 #3a3346;
+      }
+      .battle .ac-h {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 6px 10px;
+        background: #241e30;
+        border-bottom: 2px solid var(--pxd);
+      }
+      .battle .ac-k {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        font: 700 12px/1 system-ui, sans-serif;
+        color: var(--muted);
+        white-space: nowrap;
+      }
+      .battle .ac-k svg {
+        width: 16px;
+        height: 16px;
+      }
+      .battle .f-stack .ac-k svg {
+        color: #ff7a6a;
+      }
+      .battle .f-log .ac-k svg {
+        color: #ffc25e;
+      }
+      .battle .f-ticket .ac-k svg {
+        color: var(--info);
+      }
+      .battle .ac-n {
+        flex: 1;
+        min-width: 0;
+        font: 800 14px/1.2 system-ui, sans-serif;
+        color: #fff3c4;
+      }
+      .battle .ac-of {
+        font: 700 11.5px/1 system-ui, sans-serif;
+        color: var(--muted);
+        white-space: nowrap;
+      }
+      .battle .ac-b {
+        padding: 7px 12px 8px;
+        font: 13px/18px var(--mono);
+        color: #e9e3f2;
+      }
+      .battle .sl {
+        padding-left: 2ch;
+        text-indent: -2ch;
+        white-space: pre-wrap;
+        overflow-wrap: break-word;
+      }
+      .battle .sl.ex b {
+        color: #ff7a6a;
+      }
+      .battle .sl.at {
+        padding-left: 6ch;
+        color: #b8b0c8;
+      }
+      .battle .sl .kw {
+        color: var(--k);
+      }
+      .battle .sl .me {
+        color: var(--f);
+      }
+      .battle .sl .sf {
+        color: var(--n);
+      }
+      .battle .sl.cb {
+        padding-left: 2ch;
+      }
+      .battle .sl .kw2 {
+        color: #ffc25e;
+        font-weight: 700;
+      }
+      .battle .sl.mo {
+        color: var(--c);
+      }
+      .battle .lr {
+        display: grid;
+        grid-template-columns: auto auto minmax(0, 1fr);
+        column-gap: 10px;
+        align-items: baseline;
+      }
+      .battle .lr .ts {
+        color: #8b8299;
+      }
+      .battle .lv {
+        font-weight: 700;
+        min-width: 5ch;
+      }
+      .battle .lv-error {
+        color: #ff7a6a;
+      }
+      .battle .lv-warn {
+        color: #ffc25e;
+      }
+      .battle .lv-info {
+        color: #7fd8c4;
+      }
+      .battle .lm {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      .battle .tk-h {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px 10px;
+      }
+      .battle .sev {
+        font: 800 11.5px/1 var(--mono);
+        background: #d9534f;
+        color: #fff;
+        padding: 4px 6px;
+      }
+      .battle .svc {
+        font: 700 12.5px/1 var(--mono);
+        color: var(--f);
+      }
+      .battle .ago {
+        font: 12.5px/1 system-ui, sans-serif;
+        color: var(--muted);
+      }
+      .battle .tk-t {
+        margin: 6px 0 2px;
+        font: 700 15px/1.3 system-ui, sans-serif;
+        color: #fff3c4;
+      }
+      .battle .tk-p {
+        margin: 0;
+        font: 13.5px/1.45 system-ui, sans-serif;
+        color: #e6e0d4;
+      }
+      .battle .ask-t {
+        margin: 2px 0 0;
+        font: 800 14px/1.2 system-ui, sans-serif;
+        color: var(--acc);
+      }
+      .battle .tbs {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 4px 8px;
+      }
+      .battle .tbs.n3,
+      .battle .tbs.n2 {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+      .battle .tb {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-height: 46px;
+        margin: 2px;
+        padding: 3px 8px 3px 6px;
+        border: 0;
+        background: #2a2335;
+        color: var(--ink);
+        font: 600 13px/1.2 system-ui, sans-serif;
+        text-align: left;
+        cursor: pointer;
+        box-shadow: 0 -2px 0 0 #4a4258, -2px 0 0 0 #4a4258, 2px 0 0 0 #4a4258, 0 2px 0 0 #4a4258;
+      }
+      .battle .tb:hover:not(:disabled) {
+        box-shadow: 0 -2px 0 0 var(--acc), -2px 0 0 0 var(--acc), 2px 0 0 0 var(--acc), 0 2px 0 0 var(--acc);
+      }
+      .battle .tb .tn {
+        flex: 1;
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+      .battle .tb .om,
+      .battle .opt .om {
+        width: 18px;
+        height: 18px;
+        flex: none;
+      }
+      .battle .tb.right {
+        background: rgba(127, 224, 138, 0.16);
+        box-shadow: 0 -2px 0 0 #4fae5a, -2px 0 0 0 #4fae5a, 2px 0 0 0 #4fae5a, 0 2px 0 0 #4fae5a;
+      }
+      .battle .tb.right .om {
+        color: var(--ok);
+      }
+      .battle .tb.wrong {
+        background: rgba(217, 83, 79, 0.18);
+        box-shadow: 0 -2px 0 0 #d9534f, -2px 0 0 0 #d9534f, 2px 0 0 0 #d9534f, 0 2px 0 0 #d9534f;
+      }
+      .battle .tb.wrong .om {
+        color: #ff8a7a;
+      }
+      .battle .tb.dim,
+      .battle .opt.dim {
+        opacity: .45;
+      }
+      .battle .tb:disabled {
+        cursor: default;
+      }
+      .battle .qz.bq {
+        margin: 2px;
+        padding: 10px 12px 12px;
+        box-shadow: 0 -2px 0 0 #6a6080, -2px 0 0 0 #6a6080, 2px 0 0 0 #3a3346, 0 2px 0 0 #3a3346;
+      }
+      .battle .qz.bq .ey {
+        margin-bottom: 6px;
+      }
+      .battle .qz.bq h4 {
+        margin: 0 0 8px;
+        font-size: 15.5px;
+      }
+      .battle .qz.bq .sub {
+        margin: -2px 0 6px;
+      }
+      .battle .qcode {
+        margin: 0;
+      }
+      .battle .qcode .l {
+        font-size: 13px;
+        line-height: 20px;
+        min-height: 20px;
+      }
+      .battle .opts.g2 {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+      }
+      .battle .opt .kc {
+        margin-right: -4px;
+      }
+      .battle .opt.code .ot {
+        font: 600 13.5px/1.4 var(--mono);
+        white-space: pre-wrap;
+        overflow-wrap: normal;
+      }
+      .battle .opt.code .ot .cl {
+        display: block;
+        padding-left: 2ch;
+        text-indent: -2ch;
+      }
+      .battle .rules,
+      .battle .endc,
+      .battle .lockc {
+        margin: 2px;
+        padding: 12px 14px;
+        background: #211b2b;
+        box-shadow: 0 -2px 0 0 #6a6080, -2px 0 0 0 #6a6080, 2px 0 0 0 #3a3346, 0 2px 0 0 #3a3346;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      .battle .rules h3 {
+        margin: 0;
+        font: 800 15px/1.2 system-ui, sans-serif;
+        color: #fff3c4;
+      }
+      .battle .rules ul {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .battle .rules li {
+        display: flex;
+        gap: 10px;
+        align-items: flex-start;
+        font: 14px/1.4 system-ui, sans-serif;
+        color: #e6e0d4;
+      }
+      .battle .ri {
+        flex: none;
+        width: 22px;
+        height: 22px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--acc);
+      }
+      .battle .ri svg {
+        width: 20px;
+        height: 20px;
+      }
+      .battle .ri.cupi .pxi {
+        width: 12px;
+        height: 12px;
+        transform: none;
+      }
+      .battle .p2t {
+        margin: 0;
+        font: 700 15px/1.45 system-ui, sans-serif;
+        color: #cde8ff;
+      }
+      .battle .end-acts {
+        margin-top: 0;
+      }
+      .battle .endc .end-top {
+        display: flex;
+        gap: 14px;
+        align-items: center;
+        margin: 0;
+      }
+      .battle .emark {
+        flex: none;
+        display: block;
+        line-height: 0;
+        filter: drop-shadow(2px 2px 0 rgba(0, 0, 0, 0.35));
+      }
+      .battle .endc h3 {
+        margin: 0;
+        font: 800 20px/1.2 system-ui, sans-serif;
+      }
+      .battle .endc.win h3 {
+        color: var(--acc);
+      }
+      .battle .endc.lose h3 {
+        color: #ffcf8a;
+      }
+      .battle .endc .end-top p {
+        margin: 3px 0 0;
+        font: 14.5px/1.4 system-ui, sans-serif;
+        color: #e6e0d4;
+      }
+      .battle .stats {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .battle .chip.st {
+        background: rgba(255, 255, 255, 0.06);
+        color: #e6e0d4;
+        font-size: 12.5px;
+        padding: 5px 8px;
+      }
+      .battle .chip.st svg {
+        width: 14px;
+        height: 14px;
+      }
+      .battle .endc .banner {
+        align-items: center;
+      }
+      .battle .lk-h {
+        display: flex;
+        gap: 10px;
+        align-items: center;
+        margin: 0;
+        font: 700 14.5px/1.35 system-ui, sans-serif;
+        color: var(--ink);
+      }
+      .battle .lk-h svg {
+        width: 20px;
+        height: 20px;
+        color: var(--muted);
+        flex: none;
+      }
+      .battle .lkl {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .battle .bt-side.lk-side {
+        gap: 12px;
+      }
+      .battle .lockc.acts-only {
+        background: none;
+        box-shadow: none;
+        padding: 2px 0 0;
+      }
+      .battle .lkl li {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 6px 10px 6px 6px;
+        border: 2px solid var(--line);
+        border-radius: 10px;
+        background: rgba(255, 255, 255, 0.03);
+      }
+      .battle .lkt {
+        min-width: 0;
+      }
+      .battle .lkt b {
+        display: block;
+        font: 700 14px/1.25 system-ui, sans-serif;
+      }
+      .battle .lkt i {
+        display: block;
+        font-style: normal;
+        font: 12.5px/1.3 system-ui, sans-serif;
+        color: var(--muted);
+      }
+      .battle.ph {
+        left: 0;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        transform: none;
+        width: auto;
+        max-height: none;
+        border-radius: 0;
+        border-width: 0;
+        padding: var(--st) var(--sr) var(--sb) var(--sl);
+      }
+      .battle.ph .bt-h {
+        align-items: flex-start;
+        gap: 10px;
+        padding: 8px 4px 8px 10px;
+        min-height: 0;
+      }
+      .battle.ph .bt-hinfo {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        padding-top: 2px;
+      }
+      .battle.ph .bt-name {
+        font-size: 16px;
+        line-height: 1.2;
+      }
+      .battle .bt-chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      .battle.ph .lifebar {
+        height: 14px;
+        gap: 2px;
+      }
+      .battle.ph .lifeblk .bl-top {
+        margin-bottom: 4px;
+      }
+      .battle.ph .bl-l {
+        font-size: 12px;
+      }
+      .battle.ph .bl-n,
+      .battle.ph .hp-n {
+        font-size: 13px;
+      }
+      .battle.ph .bt-main {
+        padding: 10px 10px 14px;
+        gap: 10px;
+      }
+      .battle.ph .youblk {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-areas: "top cups" "bar cups";
+        column-gap: 12px;
+        row-gap: 4px;
+        align-items: center;
+        padding: 0 2px;
+      }
+      .battle.ph .youblk .bl-top {
+        grid-area: top;
+        margin: 0;
+      }
+      .battle.ph .youblk .hpbar {
+        grid-area: bar;
+        height: 14px;
+      }
+      .battle.ph .youblk .cofrow {
+        grid-area: cups;
+        margin: 0;
+      }
+      .battle.ph .bt-say {
+        grid-template-columns: auto minmax(0, 1fr);
+        padding: 8px;
+        column-gap: 10px;
+      }
+      .battle.ph .bt-say .say {
+        font-size: 14.5px;
+      }
+      .battle.ph .tbs {
+        grid-template-columns: 1fr 1fr;
+        gap: 6px;
+      }
+      .battle.ph .tb {
+        min-height: 52px;
+        font-size: 13px;
+        padding: 4px 6px;
+      }
+      .battle.ph .tbs {
+        gap: 6px;
+      }
+      .battle.ph .opts.g2 {
+        grid-template-columns: 1fr;
+      }
+      .battle.ph .opt {
+        min-height: 48px;
+      }
+      .battle.ph .ac-h {
+        flex-wrap: wrap;
+        gap: 4px 10px;
+      }
+      .battle.ph .ac-n {
+        flex-basis: 100%;
+        order: 3;
+      }
+      .battle.ph .ac-b {
+        padding: 8px 10px 10px;
+        font-size: 12.5px;
+        line-height: 18px;
+      }
+      .battle.ph .sl.at {
+        padding-left: 4ch;
+      }
+      .battle.ph .lr {
+        column-gap: 8px;
+      }
+      .battle.ph .bt-stage.big {
+        justify-content: center;
+        padding: 4px 0 2px;
+      }
+      .battle.ph .bt-bars {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        padding: 0 2px;
+      }
+      .battle .bt-bar {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        padding: 8px 10px calc(8px + var(--sb));
+        background: var(--ide-bar);
+        border-top: 2px solid var(--pxd);
+        flex: none;
+      }
+      .battle .bt-bar .btn {
+        flex: 1;
+        min-width: 0;
+      }
+      .battle .bt-bar .pbtn {
+        flex: 1;
+        min-width: 0;
+        margin: 2px;
+        min-height: 48px;
+      }
+      .battle .bt-bar .cofbtn.big {
+        flex: none;
+        min-height: 48px;
+        padding: 0 12px 0 10px;
+      }
+
+      /* Not in the reference: a card's title line, a DEBUG level, a log
+         line without a time (the whole row), the phone's code lines a
+         little smaller so a bug line wraps less (the reference's open
+         defect), the catalog's boss portraits and the locked rows. */
+      .battle .ac-t {
+        margin: 0 0 4px;
+        font: 600 12px/1.3 system-ui, sans-serif;
+        color: var(--muted);
+      }
+      .battle .lv-debug {
+        color: #8b8299;
+      }
+      /* The battle covers the progress notices: its ending already says
+         what they say (the victory, the island opened, the guest note),
+         and they would sit on its buttons. */
+      .battle {
+        z-index: 31;
+      }
+      .scrim.bts {
+        z-index: 31;
+      }
+      .battle .opts.g2.code {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      /* A code option wraps at its token boundaries first, and breaks a
+         token only when one alone is wider than a phone. */
+      .battle .opt.code .ot {
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+      .battle .lr.pl .lm {
+        grid-column: 1 / -1;
+      }
+      .battle .qz.bq .ey {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .battle.ph .qcode .l {
+        font-size: 12px;
+      }
+      .battle.ph .qcode .l .g {
+        width: 32px;
+        padding-right: 8px;
+      }
+      .battle.ph .qcode .l .cx {
+        padding-right: 8px;
+      }
+      .boss .bi canvas.boss-pt {
+        display: block;
+        image-rendering: pixelated;
+      }
+      .boss .bi:has(canvas) {
+        box-shadow: 0 -2px 0 0 #5a5168, -2px 0 0 0 #5a5168, 2px 0 0 0 #120f18,
+          0 2px 0 0 #120f18;
+        background: #1d1a24;
+      }
+      .boss .boss-go {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-height: 44px;
+        margin: 0;
+        padding: 0;
+        border: 0;
+        background: none;
+        text-align: left;
+        cursor: pointer;
+      }
+      .boss .boss-go:hover b {
+        text-decoration: underline;
+      }
+      .bsheet {
+        position: fixed;
+        inset: 0;
+        z-index: 50;
+        overflow: auto;
+        padding: 16px;
+        background: #1b1724;
+        color: #f4efe4;
+        font: 12px/1.3 system-ui, sans-serif;
+      }
+      .bsheet .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        align-items: flex-end;
+      }
+      .bsheet figure {
+        margin: 0;
+        display: flex;
+        gap: 4px;
+        align-items: flex-end;
+      }
+      .bsheet canvas {
+        display: block;
+        image-rendering: pixelated;
       }
     </style>
   </head>

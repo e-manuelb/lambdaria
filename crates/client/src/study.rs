@@ -4,13 +4,14 @@
 //! decides a lock or a result (the server is the judge).
 //!
 //! The chapter going on in the IDE, judged by the server, is in
-//! [`chapter`] (M3 Task 17).
+//! [`chapter`] (M3 Task 17); the boss fight in [`battle`] (M3 Task 19).
 //!
 //! Plain Rust, tested on the host.
 
+pub mod battle;
 pub mod chapter;
 
-use lambdaria_shared::content::{MasterId, TechniqueId};
+use lambdaria_shared::content::{BossId, MasterId, TechniqueId};
 use lambdaria_shared::progress::{ChapterProgress, Progress, ProgressView};
 use lambdaria_shared::protocol::ServerMsg;
 
@@ -85,6 +86,14 @@ impl Study {
         }
     }
 
+    /// Shows `boss` as beaten after the server's `BossOver` with a guest's
+    /// receipt. A guest gets no `Progress` frame (M3 Task 11), so without
+    /// this the catalog would still show the next island closed; an
+    /// account's next `Progress` replaces it.
+    pub fn show_boss_beaten(&mut self, boss: &BossId) {
+        self.view.progress.bosses.insert(boss.clone());
+    }
+
     /// The progress as the server last sent it.
     pub fn progress(&self) -> &Progress {
         &self.view.progress
@@ -153,6 +162,16 @@ mod tests {
         assert!(study.take_finished(&m("rtt")).is_none());
 
         assert!(!study.apply(&ServerMsg::Reported));
+    }
+
+    #[test]
+    fn a_guests_boss_victory_shows_in_the_progress() {
+        let mut study = Study::default();
+        let boss = BossId::new("harbor-timeout").unwrap();
+        study.show_boss_beaten(&boss);
+        study.show_boss_beaten(&boss);
+        assert_eq!(study.progress().bosses.len(), 1);
+        assert!(study.progress().bosses.contains(&boss));
     }
 
     #[test]

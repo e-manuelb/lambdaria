@@ -20,8 +20,10 @@ use leptos::html::{Canvas, Div};
 use leptos::prelude::*;
 
 use crate::i18n::{Arg, Lang, t, t_args};
+use crate::render::boss::BossLook;
 use crate::render::topdown::sprite::{SPRITE_H, SPRITE_W};
 use crate::study::Study;
+use crate::ui::battle::{BossArtSlot, BossPortrait};
 use crate::ui::npc::portrait_look;
 use crate::ui::player_card::{CLOSE_ICON, DrawPortrait, Icon};
 
@@ -45,11 +47,6 @@ const INFO_ICON: &str = concat!(
 /// An arrow into a door: sign in.
 const ENTER_ICON: &str =
     r#"<path d="M10 4h8.5v16H10"/><path d="M4 12h10M10.5 8.5 14 12l-3.5 3.5"/>"#;
-/// A horned head: a boss.
-const BOSS_ICON: &str = concat!(
-    r#"<path d="M5 3.5l2.5 5M19 3.5l-2.5 5"/><path d="M6 11a6 6 0 0 1 12 0v6l-2 2.5H8L6 17z"/>"#,
-    r#"<path d="M9.5 13.2h.01M14.5 13.2h.01" style="stroke-width:3"/><path d="M10 16.8h4"/>"#
-);
 
 /// Something fetched from the server: on its way, failed, or here.
 #[derive(Debug, Clone, PartialEq)]
@@ -261,18 +258,6 @@ pub fn find_master<'a>(outline: &'a Outline, id: &MasterId) -> Option<&'a Master
         .find(|m| &m.id == id)
 }
 
-/// The colours of the boss icons (the reference's), one picked per boss
-/// from its id, so a boss keeps its colour. The battle screen (M3 Task 19)
-/// draws the bosses themselves.
-const BOSS_COLORS: [&str; 6] = [
-    "#3f78b0", "#8a6a44", "#6a5a8a", "#4f9a45", "#a8862e", "#8a62c8",
-];
-
-fn boss_color(id: &BossId) -> &'static str {
-    let sum: usize = id.to_string().bytes().map(usize::from).sum();
-    BOSS_COLORS[sum % BOSS_COLORS.len()]
-}
-
 /// The portrait drawer, kept where the views can reach it.
 // `LocalStorage`: the closure is an `Rc`, which never leaves the page's
 // one thread; the `StoredValue` handle itself is `Copy` and may go
@@ -290,6 +275,8 @@ pub struct CatalogActions {
     pub close: Callback<()>,
     /// Draws a character's portrait (the scene holds the pictures).
     pub draw: Drawer,
+    /// The bosses' pictures, for their rows' portraits.
+    pub art: BossArtSlot,
 }
 
 // The texts below are written once, in the language of the moment the
@@ -496,7 +483,7 @@ fn island_view(
                 let rows = island
                     .bosses
                     .iter()
-                    .map(|b| boss_view(lang, outline, study, b, actions.fight))
+                    .map(|b| boss_view(lang, outline, study, b, island, actions))
                     .collect_view();
                 view! {
                     <h4 class="sec-h grp">{t(lang, "catalog-bosses")}</h4>
@@ -603,8 +590,10 @@ fn boss_view(
     outline: &Outline,
     study: &Study,
     boss: &BossOutline,
-    fight: Callback<BossId>,
+    island: &IslandOutline,
+    actions: CatalogActions,
 ) -> impl IntoView + use<> {
+    let fight = actions.fight;
     let state = boss_state(outline, study.progress(), boss);
     let id = boss.id.clone();
     // Book ch. 6 (match): every state but "available" is a line with an
@@ -642,15 +631,28 @@ fn boss_view(
     let tag = available.then(|| {
         view! { " "{chip("chip open", None, t(lang, "boss-available"))} }
     });
-    view! {
-        <div class="boss">
-            <span class="bi" style=format!("background:{}", boss_color(&boss.id))>
-                <Icon paths=BOSS_ICON />
-            </span>
-            <b>{boss.name.clone()}{tag}</b>
-            {right}
-        </div>
-    }
+    // The boss's own head, drawn by code in its island's palette.
+    let look = BossLook::of(boss.id.as_str(), &island.island.to_string(), &boss.name);
+    let portrait = view! {
+        <span class="bi">
+            <BossPortrait boss=boss.id.clone() look=look art=actions.art />
+        </span>
+    };
+    // A locked or beaten boss opens its battle screen too, from its name:
+    // the server answers a locked one with what is missing (the screen
+    // lists it), and lets a beaten one be fought again.
+    let head = if !available {
+        let id = boss.id.clone();
+        view! {
+            <button class="boss-go" type="button" on:click=move |_| fight.run(id.clone())>
+                {portrait}<b>{boss.name.clone()}</b>
+            </button>
+        }
+        .into_any()
+    } else {
+        view! { {portrait}<b>{boss.name.clone()}{tag}</b> }.into_any()
+    };
+    view! { <div class="boss">{head}{right}</div> }
 }
 
 /// Whether a boss row's class is the one of the "available" state.

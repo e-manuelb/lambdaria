@@ -21,6 +21,8 @@
 //!   the fade between day and night.
 //! - `cache`: the browser side shared by every picture cache: offscreen
 //!   canvases and a capped cache.
+//! - `boss`: the boss figures of the battle screen (M3 Task 19), drawn
+//!   pixel by pixel in their island's palette, every pose and frame.
 //!
 //! Every module but `cache`, `bubbles` and `topdown::cache` is free of
 //! browser APIs, so its tests run on the host with `cargo test`.
@@ -31,6 +33,7 @@
 // their lines here (`iso`, `depth`, `solid`, `tiles`, `props`, `sprite`,
 // `minimap`): a module the tree no longer declares is no longer compiled,
 // and every `use` path into it had to go or point elsewhere.
+pub mod boss;
 pub mod bubble_layout;
 pub mod bubbles;
 pub mod cache;

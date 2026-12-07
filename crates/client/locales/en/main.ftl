@@ -400,3 +400,80 @@ toast-island-open = Island { $n } is open: { $island }
 toast-boss-beaten = You beat { $boss }!
 toast-guest = You are a guest: your progress stays in this browser; sign in to keep it.
 toast-progress-moved = Progress from this browser moved to your account.
+
+# The boss battle (src/ui/battle.rs).
+battle-phase = { $phase ->
+    [1] Phase 1 · Attacks
+    *[2] Phase 2 · Questions
+  }
+battle-island-chip = Island { $n } · { $island }
+battle-boss-life = Boss life
+battle-life = { $left }/{ $total }
+battle-life-aria = Boss life: { $left } of { $total }
+battle-you = You
+battle-hp = { $hp }/100
+battle-hp-aria = Your health: { $hp } of 100
+battle-coffee = { $count ->
+    [0] No coffee
+    [one] 1 coffee
+    *[other] { $count } coffees
+  }
+battle-coffee-drink = Coffee
+battle-coffee-heal = +50
+battle-coffee-drink-aria = Drink a coffee: +50 health, without using the turn
+battle-coffee-full = Health full
+battle-coffee-none = No coffee
+battle-canvas-aria = { $boss }, boss of the { $island } island
+battle-boss-uses = { $boss } uses { $attack }!
+battle-boss-asks = { $boss } asks a question.
+battle-boss-hit = { $boss } lost 1 life.
+battle-wrong-cost = −25
+battle-come-back = This one will come back.
+battle-coffee-drunk = Coffee: +{ $heal } health.
+battle-coffee-kept-turn = Did not use the turn.
+battle-continue = Continue
+battle-answer-to-go-on = Answer to go on
+battle-start = Start
+battle-rules-title = How it works
+battle-rule-items = Phase 1: attacks; pick the technique that solves each one. Phase 2: questions. { $total ->
+    [one] 1 item
+    *[other] { $total } items
+  } in all.
+battle-rule-hp = You have 100 health. Each mistake costs 25, and the item goes back to the end of the queue.
+battle-rule-coffee = Two coffees: each gives +50 health and does not use the turn.
+battle-phase2-intro = The attacks are over. Now { $count ->
+    [one] 1 question is coming
+    *[other] { $count } questions are coming
+  }.
+battle-which-technique = Which technique solves it?
+battle-technique-aria = Technique { $n }: { $name }
+battle-pick-code = Pick the right snippet.
+battle-marked-right = Right answer
+battle-marked-wrong = Your pick
+card-stack = Exception
+card-log = Log
+card-ticket = Ticket
+battle-victory-title = Victory!
+battle-defeat-title = Defeat
+battle-victory-text = You beat { $boss }.
+battle-defeat-text = Your health ran out this time. Your techniques are still in your backpack.
+battle-errors = { $count ->
+    [0] No mistakes
+    [one] 1 mistake
+    *[other] { $count } mistakes
+  }
+battle-coffees-used = { $count ->
+    [0] No coffee used
+    [one] 1 coffee used
+    *[other] { $count } coffees used
+  }
+battle-island-open = Island open: { $island }
+battle-guest-kept = This win is kept in this browser. Sign in to take it to your account.
+battle-fight-again = Fight again
+battle-back = Back
+battle-locked = Locked
+battle-locked-missing = { $count ->
+    [one] 1 master left before you can face this boss:
+    *[other] { $count } masters left before you can face this boss:
+  }
+battle-lost = The connection dropped and the fight stopped. Try again.
