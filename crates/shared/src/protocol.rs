@@ -49,7 +49,7 @@ pub const PROTOCOL_VERSION: u16 = 2;
 /// [`ClientMsg::MoveTo`] and sends in one [`ServerMsg::Walk`].
 ///
 /// `decode` does not check it: the server enforces it when it plans a path
-/// (`path::find_path(.., MAX_PATH)`, M1 Task 4).
+/// (`walk::walk_path(.., MAX_PATH)`, M1 Task 4, ADR 038).
 pub const MAX_PATH: usize = 64;
 
 /// Walking speed: every walk moves at a constant 4 tiles per second along

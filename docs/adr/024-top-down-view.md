@@ -38,8 +38,10 @@ top-down one.
   front and back, wave.
 - **Movement on screen:** the facing follows the step (diagonal steps use the
   three-quarter facings); among shortest paths the one with fewest turns
-  wins (since 2026-12-07 the one that keeps its line longest wins first,
-  see [ADR 036](036-walk-stays-on-its-line.md)); held keys chain steps; a blocked diagonal slides along the free axis;
+  wins (since 2026-12-07 a click walk takes a greedy step each tile and
+  searches a path only for a detour, see
+  [ADR 038](038-greedy-click-walk.md), which replaces
+  [ADR 036](036-walk-stays-on-its-line.md)); held keys chain steps; a blocked diagonal slides along the free axis;
   diagonal steps advance both axes by the same screen pixels.
 - **Camera** placed on whole screen pixels, from the same rounded position as
   the player.

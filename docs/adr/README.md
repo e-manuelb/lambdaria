@@ -54,5 +54,6 @@ Decisions are not deleted; when one changes, a new ADR supersedes the old one.
 | 033 | [The solo boss battle: a shared machine, judged on the server](033-solo-boss-battle.md) | Accepted | 2026-12-07 |
 | 034 | [Per-language example runners](034-per-language-example-runners.md) | Accepted | 2026-12-07 |
 | 035 | [Track variants in the core](035-track-variants-in-the-core.md) | Accepted | 2026-12-07 |
-| 036 | [A walk keeps its line and sidesteps at the obstacle](036-walk-stays-on-its-line.md) | Accepted | 2026-12-07 |
+| 036 | [A walk keeps its line and sidesteps at the obstacle](036-walk-stays-on-its-line.md) | Superseded by 038 | 2026-12-07 |
 | 037 | [Client wasm size ceiling](037-client-wasm-size-ceiling.md) | Accepted | 2026-12-07 |
+| 038 | [Click-to-walk takes a greedy step each tile](038-greedy-click-walk.md) | Accepted | 2026-12-07 |

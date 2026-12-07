@@ -10,12 +10,12 @@ use std::time::Duration;
 use futures_util::{SinkExt, StreamExt};
 use lambdaria_shared::lang::Lang;
 use lambdaria_shared::map::{maps, plaza};
-use lambdaria_shared::path::find_path;
 use lambdaria_shared::protocol::{
     ClientMsg, DecodeError, ErrorCode, Facing, Gesture, MAX_FRAME_BYTES, MAX_PATH,
     PROTOCOL_VERSION, PlayerId, PlayerView, RoomKind, RoomName, Seat, ServerMsg, TilePos, decode,
     encode,
 };
+use lambdaria_shared::walk::walk_path;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_tungstenite::tungstenite::Message;
@@ -506,7 +506,7 @@ fn the_door_tiles_match_the_maps() {
     let room = maps().get("study_room").expect("the study room");
     let back = room.door_at(ROOM_DOOR).expect("the room door");
     assert_eq!(back.link.as_ref().map(|l| l.at), Some(STUDY_FRONT));
-    let walk = find_path(plaza(), SPAWN, STUDY_DOOR, MAX_PATH).expect("reachable");
+    let walk = walk_path(plaza(), SPAWN, STUDY_DOOR, MAX_PATH).expect("reachable");
     assert!(walk.len() <= MAX_PATH);
 }
 

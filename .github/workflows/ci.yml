@@ -84,6 +84,15 @@ jobs:
           DATABASE_URL: postgres://lambdaria:lambdaria-ci@localhost:5432/lambdaria
         run: cargo test --workspace
 
+      # The click walk ends on every pair of plaza tiles (ADR 038): about a
+      # million walks, too slow for the debug run above, so this one runs
+      # in release. The exact filter plus the count check make sure it ran.
+      - name: Walk property (every plaza pair)
+        run: |
+          out=$(cargo test --release -p lambdaria-shared --lib -- --ignored --exact walk::tests::bounded_steps_on_every_plaza_pair)
+          echo "$out"
+          grep -q "test result: ok. 1 passed" <<< "$out"
+
       # The release image is built without the `dev-login` feature, like
       # the test run above; this names the check that `/auth/dev` is then
       # absent (404), so it can't be dropped by accident (ADR 023).
