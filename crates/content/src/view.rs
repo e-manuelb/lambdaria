@@ -27,7 +27,7 @@ use crate::quiz::Boss;
 /// (ADR 029); this number is folded into the content digest
 /// (`bundle::content_digest`), so a release that only changes code still
 /// writes fresh views instead of keeping JSONB built by the old code.
-pub const BUNDLE_FORMAT_VERSION: u32 = 1;
+pub const BUNDLE_FORMAT_VERSION: u32 = 2;
 
 /// One master's lesson in `lang`. `atlas_url` is `atlas_base` joined with
 /// the master's `atlas_page`, only when both exist (spec 6.5).
@@ -211,11 +211,21 @@ fn file_view(meta: &FileMeta, file: &IdeFile) -> FileView {
         name: file.name.clone(),
         role,
         lang: meta.lang.clone(),
-        command: meta.command.clone(),
+        command: meta
+            .command
+            .as_deref()
+            .map(|command| shown_command(command, &meta.name, &file.name)),
         variants,
         panels: file.panels.iter().map(panel_view).collect(),
         slot,
     }
+}
+
+/// The run command as the terminal shows it in one language: `files.command`
+/// with `files.name` replaced by this language's file name (the `##`
+/// heading), so an EN lesson runs `java FirstByte.java`, not the PT file.
+fn shown_command(command: &str, meta_name: &str, file_name: &str) -> String {
+    command.replace(meta_name, file_name)
 }
 
 fn code_variant(block: &CodeBlock) -> CodeVariant {
@@ -323,4 +333,25 @@ fn text_in(texts: &BTreeMap<Lang, NameText>, lang: Lang) -> &NameText {
         .get(&lang)
         .or_else(|| texts.get(&Lang::Pt))
         .expect("lesson::load_tree fails without pt.toml, so every loaded tree has it")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shown_command;
+
+    #[test]
+    fn shown_command_uses_the_language_file_name() {
+        assert_eq!(
+            shown_command(
+                "java PrimeiroByte.java",
+                "PrimeiroByte.java",
+                "FirstByte.java"
+            ),
+            "java FirstByte.java"
+        );
+        assert_eq!(
+            shown_command("java -cp \"libs/*\" Rtt.java", "Rtt.java", "Rtt.java"),
+            "java -cp \"libs/*\" Rtt.java"
+        );
+    }
 }
