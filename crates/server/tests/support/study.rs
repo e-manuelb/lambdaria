@@ -90,6 +90,7 @@ pub async fn spawn_study_server(
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
+        let pool = pool.as_ref().map(super::server_pool);
         axum::serve(listener, app_with_content(settings, pool, catalog))
             .await
             .unwrap();

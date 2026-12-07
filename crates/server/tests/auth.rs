@@ -273,6 +273,7 @@ async fn spawn_server(pool: Option<PgPool>) -> SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
+        let pool = pool.as_ref().map(support::server_pool);
         axum::serve(listener, app_with(settings(), pool))
             .await
             .unwrap();

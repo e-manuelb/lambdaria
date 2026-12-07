@@ -670,7 +670,7 @@ async fn closed_with(client: &mut Client) -> u16 {
 #[sqlx::test]
 async fn delete_closes_open_connections(pool: PgPool) {
     let w = world(&pool).await;
-    let app = app_with(settings(), Some(pool.clone()));
+    let app = app_with(settings(), Some(support::server_pool(&pool)));
     let addr = serve(&app).await;
     // Ana on two devices, Bia on one.
     let mut phone = join(addr, Some(&w.ana_cookie), Lang::Pt).await;
