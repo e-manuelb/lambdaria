@@ -88,7 +88,8 @@ Use two terminals, all from the repository root unless said otherwise.
 5. **Open a lesson.** In the browser, tick **Tenho 16 anos ou mais**
    (EN: **I am 16 or older**), choose **Jogar como convidado** (EN: **Play as
    guest**) and press the **Lições** button (EN: **Lessons**) or `L`. The page
-   opens in Portuguese by default. Pick a master,
+   opens in your browser's language (Portuguese or English; anything else
+   falls back to English). Pick a master,
    talk to them and choose a chapter. Guests can open the first island of
    each track, `core/networking` and `java/jvm`. To reach every island,
    sign in as a fake user with the dev login described below.
