@@ -52,10 +52,43 @@ pub enum SlotView {
     /// its options in the content's order. The right one is not here.
     Incident {
         log: String,
+        #[serde(deserialize_with = "line_keys::deserialize")]
         notes: BTreeMap<u16, String>,
         q: String,
         options: Vec<String>,
     },
+}
+
+/// Reads a map whose JSON keys are line numbers (`{"2": "..."}`).
+// Book ch. 6 (enums) and ch. 10 (traits): `SlotView` and `ServerMsg` are
+// internally tagged (`tag = ...`), so serde first buffers their fields to
+// find the tag, and a buffered JSON key stays a string. A plain
+// `BTreeMap<u16, _>` then refuses the key `"2"`. Here we read the keys as
+// strings ourselves and parse each one into a `u16`; writing needs no help,
+// since serde already writes `u16` keys as strings.
+mod line_keys {
+    use std::collections::BTreeMap;
+
+    use serde::de::Error as _;
+    use serde::{Deserialize, Deserializer};
+
+    pub fn deserialize<'de, D>(deserializer: D) -> Result<BTreeMap<u16, String>, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let by_text = BTreeMap::<String, String>::deserialize(deserializer)?;
+        // Book ch. 13 (iterators): `collect` into a `Result` stops at the
+        // first key that is not a line number.
+        by_text
+            .into_iter()
+            .map(|(key, note)| {
+                let line = key
+                    .parse::<u16>()
+                    .map_err(|_| D::Error::custom(format!("bad line number {key:?}")))?;
+                Ok((line, note))
+            })
+            .collect()
+    }
 }
 
 /// A chapter question, as `ServerMsg::QuestionAsked` shows it. The
@@ -166,6 +199,26 @@ mod tests {
             let wire = serde_json::to_string(&reason).unwrap();
             assert_eq!(wire, format!("\"{}\"", reason.as_str()));
         }
+    }
+
+    /// An incident with notes survives the trip through `ServerMsg`, whose
+    /// `tag = "type"` buffers it (QA, PR #122: chapter 4 died at
+    /// `c4-incident-2`).
+    #[test]
+    fn incident_with_notes_round_trips() {
+        use crate::content::SlotId;
+        use crate::protocol::{ServerMsg, decode, encode};
+
+        let msg = ServerMsg::SlotOpened {
+            slot: SlotId::new("c4-incident-2").unwrap(),
+            view: SlotView::Incident {
+                log: "l".to_string(),
+                notes: [(2, "n".to_string()), (10, "m".to_string())].into(),
+                q: "q".to_string(),
+                options: vec!["a".to_string(), "b".to_string()],
+            },
+        };
+        assert_eq!(decode::<ServerMsg>(&encode(&msg)), Ok(msg));
     }
 
     #[test]

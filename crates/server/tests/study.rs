@@ -283,10 +283,12 @@ const STUDY_DOOR: TilePos = TilePos { x: 10, y: 12 };
 const STEP: Duration = Duration::from_millis(250);
 
 /// Board row 357: the progress a door sends after its `Welcome` is the
-/// one saved last, not the one read when the connection opened.
+/// one stored, not the one read when the connection opened. Another tab's
+/// save, written straight to the database after this connection read its
+/// progress, must show up too: only a reload after the save finds it.
 #[sqlx::test]
 async fn progress_after_door_is_fresh(pool: PgPool) {
-    let (_, cookie) = account(&pool, "Ana", Lang::En, 0).await;
+    let (ana, cookie) = account(&pool, "Ana", Lang::En, 0).await;
     let catalog = catalog(&pool, true).await;
     let _clock = pause_clock();
     let clock = hold_the_clock();
@@ -294,10 +296,24 @@ async fn progress_after_door_is_fresh(pool: PgPool) {
     let (mut rec, me, progress) = studier(addr, Some(&cookie)).await;
     assert_eq!(progress.map(|view| view.progress.chapters.len()), Some(0));
 
+    // "Another tab" finishes a chapter of a different master. This
+    // connection's cached copy knows nothing of it.
+    let other_tab = ChapterProgress {
+        required_done: 2,
+        extra_done: false,
+    };
+    progress::save_chapters(&pool, ana, &m("other-tab-master"), other_tab, false)
+        .await
+        .unwrap();
+
     play_rtt_chapter_1(&mut rec).await;
     let ServerMsg::Progress { progress: saved } = rec.next().await else {
         panic!("expected the progress after ChapterDone");
     };
+    // What the database holds now: both masters.
+    let stored = progress::load(&pool, ana).await.unwrap();
+    assert_eq!(stored.chapters.len(), 2);
+    assert_eq!(saved.progress, stored);
 
     // Walk to the study room's door and go in.
     rec.send(ClientMsg::MoveTo { to: STUDY_DOOR }).await;
@@ -321,7 +337,7 @@ async fn progress_after_door_is_fresh(pool: PgPool) {
         ServerMsg::ChatAccess { .. }
     ));
     let (progress, _) = progress_and_hidden(&mut rec.client).await;
-    assert_eq!(progress, Some(saved));
+    assert_eq!(progress.map(|view| view.progress), Some(stored));
     drop(clock);
     pool.close().await;
 }
