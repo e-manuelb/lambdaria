@@ -414,7 +414,7 @@ lambdaria/
   - Tiles and sprites are generated once and cached.
   - Top-down projection: tile (x, y) has its top-left corner at `(x·32, y·32)` in world pixels; the screen shows world pixels at a whole-number zoom `k` with the camera offset in screen pixels; a click maps back with tile = `(⌊(mx/k + camX)/32⌋, ⌊(my/k + camY)/32⌋)`.
   - The static floor is drawn once per scene (and again when night changes) into an offscreen canvas; static objects are cached per object; only characters and animated objects are redrawn each frame, and only those in view.
-- **Content on demand:** each master is fetched when opened, to keep the initial download light. CI tracks the `.wasm` size.
+- **Content on demand:** each master is fetched when opened, to keep the initial download light. CI tracks the `.wasm` size; the release `.wasm` (gzip -9) is at most 1,048,576 B (1 MB), a ceiling decided by the owner 2026-12-07 (ADR 037), not a target: every client PR states the size and explains a big jump.
 - **Phones:** the game must work well in a phone browser, with touch.
 
 ### 12.5 Hosting [proposal, within the owner's budget]
