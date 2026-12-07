@@ -4379,6 +4379,23 @@
       main.front .tsts {
         display: none;
       }
+      /* Desktop with the chat open: the same place as the M2 notice
+         (`main.chat .toast.safety`), centered right of the panel, so the
+         stack never covers the chat. */
+      @media (min-width: 700px) {
+        main.chat .tsts {
+          left: calc(
+            (362px + env(safe-area-inset-left, 0px) + 100vw - 12px) / 2
+          );
+          max-width: calc(100vw - 374px - env(safe-area-inset-left, 0px));
+        }
+        main.chat .tst {
+          max-width: min(
+            540px,
+            calc(100vw - 374px - env(safe-area-inset-left, 0px))
+          );
+        }
+      }
       @media (max-width: 699px) {
         .tks {
           grid-template-columns: 1fr;
