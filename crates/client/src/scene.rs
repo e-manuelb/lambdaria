@@ -72,7 +72,7 @@ use crate::render::topdown::cache::{MiniArt, TopDownState};
 use crate::render::topdown::minimap::{self, TopMinimap};
 use crate::render::topdown::palette::VOID;
 use crate::render::topdown::sprite::{
-    self as top_sprite, Act, Heading, Pose as TopPose, SpriteKey as TopKey,
+    self as top_sprite, Act, Pose as TopPose, SpriteKey as TopKey,
 };
 use crate::render::topdown::{self, TILE, floors};
 use crate::ui::{Anchor, Picked};
@@ -607,7 +607,11 @@ impl Scene {
                 SitDue::Drop => self.pending_sit.set(None),
                 SitDue::Send(at) => {
                     self.pending_sit.set(None);
-                    self.send(&ClientMsg::Sit { at });
+                    // Right after the walk there, the legs keep walking
+                    // until the `Sat` comes back: no idle frame between.
+                    if self.send(&ClientMsg::Sit { at }) {
+                        self.world.borrow_mut().expect_sit(now);
+                    }
                 }
             }
         }
@@ -1735,6 +1739,12 @@ const TOP_FEET_Y: i32 = 29;
 /// A player as the depth sort sees it, from its pixel-locked
 /// position (`Drawn::px`), the same the camera follows, so it never jitters
 /// and walks a diagonal without a staircase.
+///
+/// Sliding onto a seat, seated, and standing up while still on the seat's
+/// tile, the player sorts by the seat (`Drawn::seat_depth`), so the order
+/// against the seat never flips on the sit frame. The seat's lift grows
+/// and shrinks with the step (`Drawn::seat_lift`), so the sprite and the
+/// name tag above it do not jump either.
 fn top_player(index: usize, p: &Drawn) -> order::Drawn<TopItem> {
     let (bx, by) = p.px;
     let feet = (bx + TILE / 2, by + TOP_FEET_Y);
@@ -1742,7 +1752,7 @@ fn top_player(index: usize, p: &Drawn) -> order::Drawn<TopItem> {
     let seated = p
         .seat
         .filter(|_| matches!(p.act.pose, TopPose::Sit | TopPose::SitWave(_)));
-    let (heading, key) = match seated {
+    let key = match p.seat_depth {
         Some(seat) => {
             let (sx, sy) = (i32::from(seat.at.x), i32::from(seat.at.y));
             let backrest = match seat.facing {
@@ -1755,15 +1765,13 @@ fn top_player(index: usize, p: &Drawn) -> order::Drawn<TopItem> {
                 x1: sx + 1,
                 y1: sy + 1,
             };
-            (
-                Some(Heading::from(seat.facing)),
-                DepthKey::seated(footprint, backrest, feet.0, id),
-            )
+            DepthKey::seated(footprint, backrest, feet.0, id)
         }
-        None => (None, DepthKey::character(feet, id)),
+        None => DepthKey::character(feet, id),
     };
-    // The walk's bob and the dance's dip are inside the picture.
-    let at = top_sprite::top_left(feet, heading);
+    // The walk's bob and the dance's dip are inside the picture; the
+    // seat's lift (all of it seated) moves the whole picture up.
+    let at = top_sprite::top_left((feet.0, feet.1 - p.seat_lift), None);
     order::Drawn {
         key,
         bounds: Rect {
@@ -1776,7 +1784,7 @@ fn top_player(index: usize, p: &Drawn) -> order::Drawn<TopItem> {
             index,
             at,
             feet,
-            seated: heading.is_some(),
+            seated: seated.is_some(),
         },
     }
 }
@@ -2046,7 +2054,69 @@ fn listen<E: JsCast>(target: &EventTarget, kind: &str, handler: impl Fn(E) + 'st
 
 #[cfg(test)]
 mod tests {
-    use super::parse_map;
+    use super::*;
+    use lambdaria_shared::protocol::Seat;
+
+    /// Ana drawn at world pixel `px` in `pose`, sorted by `seat_depth`.
+    fn ana(px: (i32, i32), pose: TopPose, seat: Option<Seat>, seat_depth: Option<Seat>) -> Drawn {
+        Drawn {
+            id: PlayerId(7),
+            name: Rc::from("Ana"),
+            look: Look {
+                hair: 0,
+                hair_color: 0,
+                skin: 0,
+                shirt: 0,
+                cap: false,
+                glasses: false,
+                beard: false,
+            },
+            pos: crate::world::Point {
+                x: f64::from(px.0) / 32.0,
+                y: f64::from(px.1) / 32.0,
+            },
+            px,
+            act: Act {
+                pose,
+                ..Act::default()
+            },
+            seat,
+            you: true,
+            alpha: 1.0,
+            hidden: false,
+            seat_depth,
+            seat_lift: 0,
+        }
+    }
+
+    /// Sliding onto a seat, and still on its tile standing up, the player
+    /// has the seated player's depth key, whatever the pose.
+    #[test]
+    fn seat_walk_has_the_seated_depth_key() {
+        let seat = Seat {
+            at: TilePos { x: 22, y: 23 },
+            facing: map::Facing::Ne,
+        };
+        let seated = top_player(0, &ana((704, 736), TopPose::Sit, Some(seat), Some(seat)));
+        // Half-way up the slide from the tile below.
+        let sliding = top_player(
+            0,
+            &ana((704, 752), TopPose::Walk(1), Some(seat), Some(seat)),
+        );
+        assert_eq!(
+            (sliding.key.y, sliding.key.id),
+            (seated.key.y, seated.key.id)
+        );
+        // Stepping off, still on the seat's tile (the seat is gone).
+        let leaving = top_player(0, &ana((698, 730), TopPose::Walk(0), None, Some(seat)));
+        assert_eq!(
+            (leaving.key.y, leaving.key.id),
+            (seated.key.y, seated.key.id)
+        );
+        // Off the seat's tile: sorted by the feet again.
+        let off = top_player(0, &ana((690, 720), TopPose::Walk(0), None, None));
+        assert_eq!(off.key.y, 720 + TOP_FEET_Y);
+    }
 
     #[test]
     fn map_parameter_names_a_built_in_map() {
