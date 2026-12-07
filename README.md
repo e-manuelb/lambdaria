@@ -81,8 +81,8 @@ delivered plan by plan ([roadmap](docs/superpowers/plans/2026-12-03-roadmap.md))
   you walk on and boat trips from the core to each archipelago are planned
   (spec section 6).
 - **Tracks** (partly real): the shared core (HTTP, data, Git, architecture,
-  algorithms and more) and the Java track are lessons today; Kotlin, Rust, Go,
-  Python, JavaScript/TypeScript, C#, C/C++, PHP and Swift are planned
+  algorithms and more) and the Java track are lessons today; Rust, Kotlin,
+  Python, JavaScript/TypeScript, Go, C#, C/C++, PHP and Swift are planned
   (spec section 7).
 - **Social play** (planned): friends, quiz duels, studying together and group
   boss battles (spec section 8). GitHub login, chat, mute, block and report
