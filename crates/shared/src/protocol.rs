@@ -45,6 +45,21 @@ pub use crate::study::{
 /// answers with [`ErrorCode::BadMessage`] and keeps the connection.
 pub const PROTOCOL_VERSION: u16 = 2;
 
+/// The close code after which a client must not reconnect by itself.
+/// Codes 4000-4999 are left to applications by RFC 6455. The server sends
+/// it on a protocol mismatch (its reason is then anything but
+/// [`CLOSE_REASON_REPLACED`]) and when another connection of the same
+/// account took this one's place (ADR 039).
+pub const CLOSE_NO_RECONNECT: u16 = 4001;
+
+/// The close reason, with [`CLOSE_NO_RECONNECT`], of a connection whose
+/// account opened a newer one, in another tab or on another device: one
+/// account plays on one connection at a time (ADR 039). A client that
+/// knows it says so and offers to play here again; an older client knows
+/// only the code, so it stops and asks for a reload instead of
+/// reconnecting and knocking the newer tab out in turn.
+pub const CLOSE_REASON_REPLACED: &str = "replaced";
+
 /// The longest walk, in steps, the server accepts for one
 /// [`ClientMsg::MoveTo`] and sends in one [`ServerMsg::Walk`].
 ///

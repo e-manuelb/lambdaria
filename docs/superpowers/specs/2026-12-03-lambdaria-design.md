@@ -280,6 +280,7 @@ Each track has at least one boss. The Java track already exceeds this minimum.
   - can play the first island of any track;
   - cannot use chat or duels;
   - their progress stays in the browser and moves to the account on login.
+- **One account, one character [owner, 2026-12-07, ADR 039]:** an account plays on one connection at a time. Opening the game in another tab or on another device takes over: the older connection is closed, its character leaves the room, and that tab shows "You signed in from another window or device. This one was disconnected." with a "Play here" button, without reconnecting by itself. A chapter, review or boss fight going on there ends unsaved; saved progress stays. Guests are unaffected: each tab is its own guest.
 
 ### 8.2 Chat
 - **Kinds of chat:**
@@ -405,6 +406,7 @@ lambdaria/
   
   Migrations use `sqlx`.
 - **Session:** an `HttpOnly; Secure; SameSite=Lax` cookie on `lambdaria.dev` (client at `lambdaria.dev`, API at `api.lambdaria.dev`).
+- **Connections per account [2026-12-07, ADR 039]:** the server keeps one live game connection per account; a new one replaces the old, which is closed with code 4001 and the reason `replaced` (4001 makes older clients stop instead of reconnecting).
 - **Rate limits** per connection and per account: messages, moves, invites.
 
 ### 12.4 Client

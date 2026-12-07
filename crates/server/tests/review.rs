@@ -270,14 +270,20 @@ async fn review_only_when_due(pool: PgPool) {
 /// Two tabs of one account finish the same review one after the other:
 /// the first counts and gets `ReviewDone`; the second is told the review
 /// is no longer due, instead of hearing nothing (board row 376).
+///
+/// One server keeps one live connection per account (ADR 039), so the
+/// two tabs are on two servers sharing the database: the save's own
+/// check is what counts the review once, wherever the tabs are.
 #[sqlx::test]
 async fn losing_tab_is_refused_in_sequence(pool: PgPool) {
     let (ana, cookie) = account(&pool, "Ana", Lang::En, 0).await;
     let catalog = catalog(&pool, true).await;
     let (settings, clock) = at_start();
-    let addr = spawn_study_server(settings, Some(pool.clone()), Some(catalog)).await;
+    let addr =
+        spawn_study_server(settings.clone(), Some(pool.clone()), Some(catalog.clone())).await;
+    let other = spawn_study_server(settings, Some(pool.clone()), Some(catalog)).await;
     let (mut first, ..) = studier(addr, Some(&cookie)).await;
-    let (mut second, ..) = studier(addr, Some(&cookie)).await;
+    let (mut second, ..) = studier(other, Some(&cookie)).await;
     finish_rtt(&mut first).await;
     clock.advance(3 * DAY);
 
@@ -309,15 +315,17 @@ async fn losing_tab_is_refused_in_sequence(pool: PgPool) {
 
 /// The same race with both last answers sent at once: whichever save
 /// lands first wins, and each tab gets exactly one of `ReviewDone` or the
-/// refusal.
+/// refusal. Two servers again, as above.
 #[sqlx::test]
 async fn losing_tab_is_refused_concurrently(pool: PgPool) {
     let (ana, cookie) = account(&pool, "Ana", Lang::En, 0).await;
     let catalog = catalog(&pool, true).await;
     let (settings, clock) = at_start();
-    let addr = spawn_study_server(settings, Some(pool.clone()), Some(catalog)).await;
+    let addr =
+        spawn_study_server(settings.clone(), Some(pool.clone()), Some(catalog.clone())).await;
+    let other = spawn_study_server(settings, Some(pool.clone()), Some(catalog)).await;
     let (mut first, ..) = studier(addr, Some(&cookie)).await;
-    let (mut second, ..) = studier(addr, Some(&cookie)).await;
+    let (mut second, ..) = studier(other, Some(&cookie)).await;
     finish_rtt(&mut first).await;
     clock.advance(3 * DAY);
 

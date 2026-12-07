@@ -42,6 +42,7 @@ use crate::ui::ide::Ide;
 use crate::ui::legal::{Doc, LegalPage};
 use crate::ui::message_menu::{MessageMenu, menu_model};
 use crate::ui::player_card::{Action, DrawPortrait, Icon, PlayerCard, card_model};
+use crate::ui::replaced::ReplacedNotice;
 use crate::ui::report::{ReportDialog, ReportForm, ReportTarget};
 use crate::ui::toast::{Shown, TOAST_MS, Toast, ToastLine, show};
 use crate::ui::{Pop, Screen, query_param, query_without, screen_for};
@@ -59,6 +60,7 @@ pub fn status_text(lang: Lang, status: &ConnStatus) -> String {
         ),
         ConnStatus::Disconnected => t(lang, "status-disconnected"),
         ConnStatus::MustReload => t(lang, "status-must-reload"),
+        ConnStatus::Replaced => t(lang, crate::ui::replaced::NOTICE_KEY),
     }
 }
 
@@ -281,6 +283,9 @@ pub fn App() -> impl IntoView {
     // A signal is a value the UI reacts to: writing it re-renders only the
     // parts that read it, here the status line.
     let (status, set_status) = signal(ConnStatus::Connecting);
+    // Another tab of the account took over (ADR 039): the notice shows,
+    // and the HUD hides as it does behind the entry card.
+    let replaced = Memo::new(move |_| status.with(|s| *s == ConnStatus::Replaced));
 
     let (room, set_room) = signal(RoomKind::Plaza);
     let (hud, set_hud) = signal(Hud::default());
@@ -1048,7 +1053,7 @@ pub fn App() -> impl IntoView {
     // The Lessons button, right of the account button (a guest has none:
     // the button takes its place).
     let lessons_button = move || {
-        (screen.get() == Screen::Plaza).then(|| {
+        (screen.get() == Screen::Plaza && !replaced.get()).then(|| {
             view! {
                 <button class="gb lsn" class:solo=move || account.with(Option::is_none)
                     type="button" aria-haspopup="dialog"
@@ -1094,6 +1099,28 @@ pub fn App() -> impl IntoView {
             }
         })
     };
+    // Another tab of the account took over (ADR 039): whatever was open
+    // closes, and the notice covers the game until "Play here".
+    Effect::new(move |_| {
+        if replaced.get() {
+            pop.set(None);
+            report.set(None);
+            menu_open.set(false);
+            lessons.set(None);
+        }
+    });
+    let on_play_here = Callback::new(move |()| {
+        link_slot.with_value(|link| {
+            if let Some(link) = link {
+                link.play_here();
+            }
+        });
+    });
+    let replaced_view = move || {
+        replaced
+            .get()
+            .then(|| view! { <ReplacedNotice lang=lang on_play_here=on_play_here /> })
+    };
     let on_legal_back = Callback::new(move |()| close_legal());
     let legal_view = move || {
         legal
@@ -1136,7 +1163,7 @@ pub fn App() -> impl IntoView {
         let l = layout.get();
         let chat_open = screen.get() == Screen::Plaza && chat_log.with(ChatLog::is_open);
         let classes = [
-            (screen.get() != Screen::Plaza, "front"),
+            (screen.get() != Screen::Plaza || replaced.get(), "front"),
             (chat_open, "chat"),
             (l.sheet > 0.0, "sheet"),
             (l.typing, "kb"),
@@ -1180,6 +1207,7 @@ pub fn App() -> impl IntoView {
             {report_view}
             {menu_view}
             <ToastLine lang=lang shown=toast stay_ms=toast_ms />
+            {replaced_view}
             {legal_view}
         </main>
     }
@@ -1224,6 +1252,10 @@ mod tests {
         assert_eq!(
             status_text(lang, &ConnStatus::MustReload),
             "O jogo foi atualizado. Recarregue a página."
+        );
+        assert_eq!(
+            status_text(lang, &ConnStatus::Replaced),
+            "Você entrou em outra janela ou dispositivo. Esta foi desconectada."
         );
     }
 }

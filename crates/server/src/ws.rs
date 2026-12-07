@@ -22,28 +22,28 @@ use lambdaria_shared::content::Lang as ContentLang;
 use lambdaria_shared::crate_version;
 use lambdaria_shared::progress::{Missing, Progress};
 use lambdaria_shared::protocol::{
-    BossId, BossPick, BossRefusal, ChatAccess, ChatRefusal, ClientMsg, DecodeError, ErrorCode,
-    Lang, Look, MAX_FRAME_BYTES, MasterId, MessageId, PROTOCOL_VERSION, Pick, PlayerId,
-    ProgressView, QuestionId, Receipt, ReceiptKind, ServerMsg, SlotId, StudyRefusal, decode,
-    encode,
+    BossId, BossPick, BossRefusal, CLOSE_NO_RECONNECT, CLOSE_REASON_REPLACED, ChatAccess,
+    ChatRefusal, ClientMsg, DecodeError, ErrorCode, Lang, Look, MAX_FRAME_BYTES, MasterId,
+    MessageId, PROTOCOL_VERSION, Pick, PlayerId, ProgressView, QuestionId, Receipt, ReceiptKind,
+    ServerMsg, SlotId, StudyRefusal, decode, encode,
 };
 use lambdaria_shared::report::ReportDetails;
 use serde::Deserialize;
 use sqlx::PgPool;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::mpsc;
 
 use crate::auth::{self, AuthError};
 use crate::content::store::{Catalog, lang_of};
 use crate::limit::{ChatBuckets, Flood, RateLimit, Verdict};
 use crate::receipt::{self, KeyStore};
 use crate::room::Command;
-use crate::rooms::{Membership, Rooms};
+use crate::rooms::{Ended, Membership, Rooms, Seat};
 use crate::safety::{self, Change, Watchers, Who};
 use crate::{AppState, boss, chat, filter, progress, study};
 
 /// Close code sent when the client speaks another protocol version. Codes
 /// 4000-4999 are reserved for applications by RFC 6455.
-pub const CLOSE_PROTOCOL_MISMATCH: u16 = 4001;
+pub const CLOSE_PROTOCOL_MISMATCH: u16 = CLOSE_NO_RECONNECT;
 
 /// The query string of `/ws`, such as `?lang=en`.
 #[derive(Debug, Deserialize)]
@@ -410,19 +410,14 @@ async fn next_change(changes: &mut Option<mpsc::Receiver<()>>) {
     std::future::pending().await
 }
 
-/// Completes when the account behind this connection is deleted
-/// (ADR 028), or never for a guest.
-async fn account_deleted(closed: &mut Option<oneshot::Receiver<()>>) {
-    if let Some(rx) = closed {
-        // `Ok`: the account was deleted. `Err` would mean the directory
-        // dropped the sender without a word, which it never does; forget
-        // the receiver then, as a finished one must not be awaited again.
-        if rx.await.is_ok() {
-            return;
-        }
-        *closed = None;
+/// Completes with the reason the server ends this connection (the account
+/// was deleted, ADR 028, or opened a newer connection, ADR 039), or never
+/// for a guest.
+async fn seat_ended(seat: &mut Option<Seat>) -> Ended {
+    match seat {
+        Some(seat) => seat.ended().await,
+        None => std::future::pending().await,
     }
-    std::future::pending().await
 }
 
 /// The chat side of one connection.
@@ -649,6 +644,11 @@ async fn handle(
             lang,
             writer,
         } => {
+            // The seat first, before any read: an older connection of the
+            // account is told to end now, so it stops playing while this
+            // one gets ready (ADR 039). If this one fails below, dropping
+            // the seat frees it.
+            let seat = rooms.take_seat(writer.account);
             // Watch before reading, so a change made in between still
             // brings a reload.
             hides.changes = Some(hides.watchers.watch(writer.account));
@@ -676,7 +676,7 @@ async fn handle(
                     return;
                 }
             };
-            let member = rooms.join_as(lang, name, look, Some(writer.account), hides.all());
+            let member = rooms.join_as(lang, name, look, Some(seat), hides.all());
             (member, Some(writer), Some(progress))
         }
     };
@@ -736,7 +736,14 @@ async fn handle(
                 Some(Ok(frame)) => {
                     idle.as_mut()
                         .reset(tokio::time::Instant::now() + settings.idle_timeout);
-                    session.on_frame(frame).await
+                    // `select!` picks among ready branches at random, so a
+                    // frame may win over the seat's news. Checked first, a
+                    // frame read after a takeover is never played: the
+                    // old tab cannot finish anything the new one also could.
+                    match session.member.seat.as_mut().and_then(Seat::ended_now) {
+                        Some(reason) => session.end(reason).await,
+                        None => session.on_frame(frame).await,
+                    }
                 }
                 // `recv` ends (`None`) when the stream closes, and fails on a
                 // broken connection or a frame over the size limit.
@@ -749,13 +756,9 @@ async fn handle(
                 session.reload_hides().await;
                 Next::Continue
             }
-            // The account was deleted (`POST /me/delete`), maybe from
-            // another device: this connection ends with it.
-            () = account_deleted(&mut session.member.closed) => {
-                tracing::info!("closing a connection of a deleted account");
-                session.close(close_code::NORMAL, "account deleted").await;
-                Next::Close
-            }
+            // The account was deleted (`POST /me/delete`), or opened a newer
+            // connection, maybe on another device: this one ends.
+            reason = seat_ended(&mut session.member.seat) => session.end(reason).await,
             () = &mut idle => {
                 tracing::info!("closing an idle connection");
                 session.close(close_code::AWAY, "idle").await;
@@ -781,6 +784,27 @@ async fn handle(
 }
 
 impl Session {
+    /// Closes the connection the server ended (see [`Ended`]). Whatever
+    /// was going on in the lessons or a fight ends with it, unsaved: it is
+    /// plain data of this task (see [`Study`]), and nothing is saved before
+    /// `ChapterDone`, `ReviewDone` or a victory.
+    async fn end(&mut self, reason: Ended) -> Next {
+        // Book ch. 6 (match): one close code and reason per cause.
+        match reason {
+            Ended::Deleted => {
+                tracing::info!("closing a connection of a deleted account");
+                self.close(close_code::NORMAL, "account deleted").await;
+            }
+            Ended::Replaced => {
+                // 4001, so a client too old to know the reason still stops
+                // instead of reconnecting and taking the seat back.
+                tracing::info!("closing a connection replaced by a newer one");
+                self.close(CLOSE_NO_RECONNECT, CLOSE_REASON_REPLACED).await;
+            }
+        }
+        Next::Close
+    }
+
     async fn on_frame(&mut self, frame: Message) -> Next {
         match frame {
             Message::Text(text) => self.on_text(text.as_str()).await,

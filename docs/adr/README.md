@@ -57,3 +57,4 @@ Decisions are not deleted; when one changes, a new ADR supersedes the old one.
 | 036 | [A walk keeps its line and sidesteps at the obstacle](036-walk-stays-on-its-line.md) | Superseded by 038 | 2026-12-07 |
 | 037 | [Client wasm size ceiling](037-client-wasm-size-ceiling.md) | Accepted | 2026-12-07 |
 | 038 | [Click-to-walk takes a greedy step each tile](038-greedy-click-walk.md) | Accepted | 2026-12-07 |
+| 039 | [One live connection per account; the newest wins](039-one-connection-per-account.md) | Accepted | 2026-12-07 |

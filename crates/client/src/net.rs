@@ -7,12 +7,9 @@
 //! real `WebSocket`, and its [`Link`] sends your moves.
 
 use lambdaria_shared::protocol::{
-    ClientMsg, DecodeError, ErrorCode, Lang, PROTOCOL_VERSION, ServerMsg, decode, encode,
+    CLOSE_NO_RECONNECT, CLOSE_REASON_REPLACED, ClientMsg, DecodeError, ErrorCode, Lang,
+    PROTOCOL_VERSION, ServerMsg, decode, encode,
 };
-
-/// Close code the server sends when the client speaks another protocol
-/// version (see `crates/server/src/ws.rs`).
-const CLOSE_PROTOCOL_MISMATCH: u16 = 4001;
 
 /// Longest wait between reconnect attempts, in milliseconds.
 const MAX_BACKOFF_MS: u32 = 30_000;
@@ -39,6 +36,11 @@ pub enum ConnStatus {
     Disconnected,
     /// The server runs another protocol version; only a page reload helps.
     MustReload,
+    /// The account opened a newer connection, in another tab or on another
+    /// device, which took this one's place (ADR 039). No reconnect by
+    /// itself, or two tabs would knock each other out forever; the player
+    /// may choose to play here again ([`Session::play_here`]).
+    Replaced,
 }
 
 /// What the browser side must do after an event.
@@ -51,7 +53,7 @@ pub enum Action {
     Reconnect {
         after_ms: u32,
     },
-    /// Never reconnect (protocol mismatch).
+    /// Never reconnect by itself (protocol mismatch, or replaced).
     Stop,
 }
 
@@ -147,16 +149,40 @@ impl Session {
         Action::None
     }
 
-    /// Handles the connection closing, or failing to open.
-    pub fn on_close(&mut self, code: u16) -> Action {
-        if code == CLOSE_PROTOCOL_MISMATCH || self.status == ConnStatus::MustReload {
-            self.status = ConnStatus::MustReload;
-            return Action::Stop;
+    /// Handles the connection closing, or failing to open, with the
+    /// close frame's `code` and `reason`.
+    pub fn on_close(&mut self, code: u16, reason: &str) -> Action {
+        // Book ch. 6 (match guards): the code alone says "do not
+        // reconnect"; the reason tells a takeover from a version mismatch.
+        match code {
+            CLOSE_NO_RECONNECT if reason == CLOSE_REASON_REPLACED => {
+                self.status = ConnStatus::Replaced;
+                Action::Stop
+            }
+            _ if code == CLOSE_NO_RECONNECT || self.status == ConnStatus::MustReload => {
+                self.status = ConnStatus::MustReload;
+                Action::Stop
+            }
+            _ => {
+                self.status = ConnStatus::Disconnected;
+                let after_ms = backoff_ms(self.attempt);
+                self.attempt = self.attempt.saturating_add(1);
+                Action::Reconnect { after_ms }
+            }
         }
-        self.status = ConnStatus::Disconnected;
-        let after_ms = backoff_ms(self.attempt);
-        self.attempt = self.attempt.saturating_add(1);
-        Action::Reconnect { after_ms }
+    }
+
+    /// "Play here" after a takeover: connect again at once, which takes
+    /// the account's place back from the other tab. Anything but
+    /// [`ConnStatus::Replaced`] ignores it, so a second click while
+    /// connecting does not open a second socket.
+    pub fn play_here(&mut self) -> Action {
+        if self.status != ConnStatus::Replaced {
+            return Action::None;
+        }
+        self.status = ConnStatus::Connecting;
+        self.attempt = 0;
+        Action::Reconnect { after_ms: 0 }
     }
 }
 
@@ -211,6 +237,8 @@ mod browser {
         /// (re)connect.
         url: String,
         session: Session,
+        /// Where every status change goes (the UI).
+        set_status: WriteSignal<ConnStatus>,
         /// Where room messages go (the scene's world).
         on_room: Rc<dyn Fn(ServerMsg)>,
         socket: Option<Socket>,
@@ -250,6 +278,23 @@ mod browser {
                 _ => false,
             }
         }
+
+        /// "Play here" after a takeover (ADR 039): connects again, once.
+        pub fn play_here(&self) {
+            // The borrow ends with the block, before the UI or the socket
+            // runs any code.
+            let (action, status, set_status) = {
+                let Ok(mut conn) = self.0.try_borrow_mut() else {
+                    return;
+                };
+                let action = conn.session.play_here();
+                (action, conn.session.status().clone(), conn.set_status)
+            };
+            if let Action::Reconnect { .. } = action {
+                set_status.set(status);
+                open(Rc::clone(&self.0));
+            }
+        }
     }
 
     /// Opens the connection and keeps it alive, reporting every status
@@ -264,20 +309,24 @@ mod browser {
         let conn = Rc::new(RefCell::new(Conn {
             url: ws_url(SERVER_URL, lang),
             session: Session::new(),
+            set_status,
             on_room: Rc::new(on_room),
             socket: None,
             ping: None,
             nonce: 0,
         }));
-        open(Rc::clone(&conn), set_status);
+        open(Rc::clone(&conn));
         Link(conn)
     }
 
-    fn open(conn: Shared, set_status: WriteSignal<ConnStatus>) {
+    fn open(conn: Shared) {
         // The borrow ends with the statement, before any callback can run.
-        let ws = WebSocket::new(&conn.borrow().url);
+        let (ws, set_status) = {
+            let conn = conn.borrow();
+            (WebSocket::new(&conn.url), conn.set_status)
+        };
         let Ok(ws) = ws else {
-            closed(&conn, set_status, CLOSE_ABNORMAL);
+            closed(&conn, CLOSE_ABNORMAL, "");
             return;
         };
 
@@ -314,7 +363,7 @@ mod browser {
         let on_close = {
             let conn = Rc::clone(&conn);
             Closure::once_into_js(move |event: CloseEvent| {
-                closed(&conn, set_status, event.code());
+                closed(&conn, event.code(), &event.reason());
             })
         };
         ws.set_onclose(Some(on_close.unchecked_ref()));
@@ -325,23 +374,20 @@ mod browser {
         });
     }
 
-    fn closed(conn: &Shared, set_status: WriteSignal<ConnStatus>, code: u16) {
-        let (action, status) = {
+    fn closed(conn: &Shared, code: u16, reason: &str) {
+        let (action, status, set_status) = {
             let mut conn = conn.borrow_mut();
             if let Some(ping) = conn.ping.take() {
                 ping.clear();
             }
             conn.socket = None;
-            let action = conn.session.on_close(code);
-            (action, conn.session.status().clone())
+            let action = conn.session.on_close(code, reason);
+            (action, conn.session.status().clone(), conn.set_status)
         };
         set_status.set(status);
         if let Action::Reconnect { after_ms } = action {
             let conn = Rc::clone(conn);
-            set_timeout(
-                move || open(conn, set_status),
-                Duration::from_millis(after_ms.into()),
-            );
+            set_timeout(move || open(conn), Duration::from_millis(after_ms.into()));
         }
     }
 
@@ -422,16 +468,16 @@ mod tests {
     fn close_retries_with_growing_backoff() {
         let mut session = Session::new();
         assert_eq!(
-            session.on_close(1006),
+            session.on_close(1006, ""),
             Action::Reconnect { after_ms: 1_000 }
         );
         assert_eq!(session.status(), &ConnStatus::Disconnected);
         assert_eq!(
-            session.on_close(1006),
+            session.on_close(1006, ""),
             Action::Reconnect { after_ms: 2_000 }
         );
         assert_eq!(
-            session.on_close(1006),
+            session.on_close(1006, ""),
             Action::Reconnect { after_ms: 4_000 }
         );
     }
@@ -439,11 +485,11 @@ mod tests {
     #[test]
     fn hello_resets_backoff() {
         let mut session = Session::new();
-        session.on_close(1006);
-        session.on_close(1006);
+        session.on_close(1006, "");
+        session.on_close(1006, "");
         session.on_text(&hello());
         assert_eq!(
-            session.on_close(1006),
+            session.on_close(1006, ""),
             Action::Reconnect { after_ms: 1_000 }
         );
     }
@@ -456,7 +502,7 @@ mod tests {
         });
         assert_eq!(session.on_text(&mismatch), Action::None);
         assert_eq!(session.status(), &ConnStatus::MustReload);
-        assert_eq!(session.on_close(4001), Action::Stop);
+        assert_eq!(session.on_close(4001, "protocol mismatch"), Action::Stop);
         assert_eq!(session.status(), &ConnStatus::MustReload);
     }
 
@@ -468,7 +514,7 @@ mod tests {
         let newer = r#"{"v":99,"msg":{"type":"hello","protocol":99,"server_version":"9.0.0"}}"#;
         assert_eq!(session.on_text(newer), Action::None);
         assert_eq!(session.status(), &ConnStatus::MustReload);
-        assert_eq!(session.on_close(1000), Action::Stop);
+        assert_eq!(session.on_close(1000, ""), Action::Stop);
     }
 
     /// The frame the server sends to old M0 tabs (protocol 1) must not
@@ -485,8 +531,48 @@ mod tests {
     #[test]
     fn close_code_4001_alone_means_reload() {
         let mut session = Session::new();
-        assert_eq!(session.on_close(4001), Action::Stop);
+        assert_eq!(session.on_close(4001, "protocol mismatch"), Action::Stop);
         assert_eq!(session.status(), &ConnStatus::MustReload);
+    }
+
+    /// Another tab of the account took over (ADR 039): the notice, and no
+    /// reconnect by itself, however long the tab stays open.
+    #[test]
+    fn replaced_stops_and_shows_the_notice() {
+        let mut session = Session::new();
+        session.on_text(&hello());
+        assert_eq!(
+            session.on_close(CLOSE_NO_RECONNECT, CLOSE_REASON_REPLACED),
+            Action::Stop
+        );
+        assert_eq!(session.status(), &ConnStatus::Replaced);
+        assert_eq!(session.frame(&ClientMsg::UseDoor), None, "offline");
+    }
+
+    /// "Play here" connects again once, at once; a second click before the
+    /// socket answers does nothing.
+    #[test]
+    fn play_here_reconnects_once() {
+        let mut session = Session::new();
+        session.on_text(&hello());
+        session.on_close(CLOSE_NO_RECONNECT, CLOSE_REASON_REPLACED);
+        assert_eq!(session.play_here(), Action::Reconnect { after_ms: 0 });
+        assert_eq!(session.status(), &ConnStatus::Connecting);
+        assert_eq!(session.play_here(), Action::None);
+        // The new connection plays on as usual.
+        assert_eq!(session.on_text(&hello()), Action::StartPinging);
+        assert_eq!(session.status(), &ConnStatus::Connected { protocol: 1 });
+    }
+
+    /// "Play here" means nothing unless the tab was replaced.
+    #[test]
+    fn play_here_only_after_a_takeover() {
+        let mut session = Session::new();
+        session.on_text(&hello());
+        assert_eq!(session.play_here(), Action::None);
+        session.on_close(1006, "");
+        assert_eq!(session.play_here(), Action::None);
+        assert_eq!(session.status(), &ConnStatus::Disconnected);
     }
 
     /// Room messages wait in the session for the world, in order; other
@@ -602,7 +688,7 @@ mod tests {
             to: TilePos { x: 9, y: 9 },
         };
         assert!(session.frame(&move_to).is_some());
-        session.on_close(1006);
+        session.on_close(1006, "");
         assert_eq!(session.frame(&step), None, "offline");
     }
 

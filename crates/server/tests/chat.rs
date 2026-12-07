@@ -325,36 +325,33 @@ async fn limit_is_per_account_across_connections(pool: PgPool) {
     let _clock = pause_clock();
     let clock = hold_the_clock();
     let addr = spawn_server(settings(), Some(pool.clone())).await;
-    // The same account on two devices.
     let mut phone = join(addr, Some(&ana), Lang::Pt).await;
-    let mut laptop = join(addr, Some(&ana), Lang::Pt).await;
     let mut b = join(addr, Some(&bia), Lang::Pt).await;
 
-    // Everyone in the plaza hears every message, the other device too.
+    // Everyone in the plaza hears every message.
     for i in 0..3 {
         let said = say_and_read(&mut phone, &format!("phone {i}")).await;
         assert_eq!(said_text(&said, &phone), format!("phone {i}"));
-        assert_eq!(next_chat(&mut laptop.client).await, said);
         assert_eq!(next_chat(&mut b.client).await, said);
     }
+    // The account moves to another device, which takes the phone's place
+    // (ADR 039): a new connection does not bring new tokens.
+    let mut laptop = join(addr, Some(&ana), Lang::Pt).await;
     for i in 0..2 {
         let said = say_and_read(&mut laptop, &format!("laptop {i}")).await;
         assert_eq!(said_text(&said, &laptop), format!("laptop {i}"));
-        assert_eq!(next_chat(&mut phone.client).await, said);
         assert_eq!(next_chat(&mut b.client).await, said);
     }
-    // Five from the account: both devices are out of tokens.
-    for player in [&mut phone, &mut laptop] {
-        assert!(
-            matches!(
-                say_and_read(player, "more").await,
-                ServerMsg::ChatRefused {
-                    reason: ChatRefusal::SlowDown { .. }
-                }
-            ),
-            "the limit counts the account, not the connection"
-        );
-    }
+    // Five from the account: it is out of tokens.
+    assert!(
+        matches!(
+            say_and_read(&mut laptop, "more").await,
+            ServerMsg::ChatRefused {
+                reason: ChatRefusal::SlowDown { .. }
+            }
+        ),
+        "the limit counts the account, not the connection"
+    );
     // Another account has its own bucket.
     let said = say_and_read(&mut b, "eu posso").await;
     assert_eq!(said_text(&said, &b), "eu posso");
