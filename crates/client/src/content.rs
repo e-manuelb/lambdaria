@@ -43,6 +43,12 @@ pub fn lesson_url(base: &str, master: &MasterId, lang: Lang) -> String {
     format!("{base}/content/master/{master}?lang={}", lang.tag())
 }
 
+/// `GET {base}/content/techniques?lang=`: every technique's name and
+/// description, for the backpack (M3 Task 18).
+pub fn techniques_url(base: &str, lang: Lang) -> String {
+    format!("{base}/content/techniques?lang={}", lang.tag())
+}
+
 /// Reads the answer of a content route as `T` (an [`Outline`] or a
 /// [`LessonView`]).
 // Book ch. 10 (generics): one function for both routes; the caller picks
@@ -182,15 +188,15 @@ pub fn pick_chapter(chapter: &ChapterView, track: Option<Track>) -> &ChapterView
         .unwrap_or(chapter)
 }
 
-pub use browser::{fetch_lesson, fetch_outline};
+pub use browser::{fetch_lesson, fetch_outline, fetch_techniques};
 
 /// The `fetch` calls. Not unit-tested: they only move bytes between the
 /// browser and the functions above.
 mod browser {
     use lambdaria_shared::content::MasterId;
-    use lambdaria_shared::lesson::{LessonView, Outline};
+    use lambdaria_shared::lesson::{LessonView, Outline, TechniqueView};
 
-    use super::{ContentError, Lang, lesson_url, outline_url, read_answer};
+    use super::{ContentError, Lang, lesson_url, outline_url, read_answer, techniques_url};
     use crate::api::{ApiError, get_public};
 
     // Book ch. 17 (async): each call awaits the browser's `fetch` without
@@ -211,6 +217,17 @@ mod browser {
         lang: Lang,
     ) -> Result<LessonView, ContentError> {
         let (status, body) = get_public(&lesson_url(base, master, lang))
+            .await
+            .map_err(network)?;
+        read_answer(status, &body)
+    }
+
+    /// Every technique in `lang` (the backpack's names and descriptions).
+    pub async fn fetch_techniques(
+        base: &str,
+        lang: Lang,
+    ) -> Result<Vec<TechniqueView>, ContentError> {
+        let (status, body) = get_public(&techniques_url(base, lang))
             .await
             .map_err(network)?;
         read_answer(status, &body)

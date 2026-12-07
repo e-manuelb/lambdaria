@@ -115,7 +115,11 @@ chat-joined = { $name } chegou na praça
 chat-joined-room = { $name } chegou na sala
 chat-guest-locked = Entre com GitHub para conversar. Como convidado, você só lê.
 chat-guest-sign-in = Entrar
-chat-new-account-hours = Seu chat público abre em { $hours } h.
+chat-new-account = { $missing ->
+    [hours] Seu chat público abre em { $hours } h.
+    [lesson] Seu chat público abre quando você concluir seu primeiro capítulo.
+   *[both] Seu chat público abre quando passarem { $hours } h e você concluir seu primeiro capítulo.
+}
 chat-slow-down = Devagar! Espere { $seconds } s para mandar outra.
 chat-invalid = A mensagem precisa ter de 1 a { $max } caracteres.
 
@@ -336,3 +340,63 @@ study-not-asked = Isso já foi respondido ou não está aberto agora.
 study-no-session = O capítulo não está em andamento. Feche e abra de novo.
 study-slow-down = Calma! Espere um pouco e tente de novo.
 study-server-error = Algo deu errado no servidor. Tente de novo.
+
+# M3 Task 18: the backpack, spaced reviews, the progress notices and a
+# guest's receipts (approved reference m3-backpack-review). The new-account
+# chat wait is `chat-new-account` above, with `$missing`.
+hud-backpack = Mochila
+hud-backpack-reviews = Mochila, { $count ->
+    [one] 1 revisão pendente
+   *[other] { $count } revisões pendentes
+}
+backpack-title = Mochila
+backpack-count = { $count ->
+    [0] 0 técnicas
+    [one] 1 técnica
+   *[other] { $count } técnicas
+}
+backpack-tab-techniques = Técnicas
+backpack-tab-reviews = { $count ->
+    [0] Revisões
+   *[other] Revisões ({ $count })
+}
+backpack-island-eyebrow = Ilha { $n } · { $track }
+backpack-master = Mestre: { $master }
+backpack-empty = Nenhuma técnica ainda. Conclua um mestre para encher a mochila.
+backpack-open-lessons = Abrir lições
+backpack-guest-note = Seu progresso fica neste navegador; entre para mantê-lo.
+reviews-intro = Cada revisão tem 3 perguntas dos capítulos do mestre. Acertando tudo, a próxima demora mais para chegar.
+review-start = Revisar
+review-start-label = Revisar { $master }
+reviews-empty-now = Nenhuma revisão pendente agora.
+reviews-guest = Revisões são para contas. Entre para recebê-las.
+dialogue-review = Hora de revisar o que vimos. { $count ->
+    [one] 1 pergunta.
+   *[other] { $count } perguntas.
+}
+dialogue-review-now = Revisar agora
+review-title = Revisão: { $master }
+review-kind = Revisão espaçada
+review-finish = Concluir revisão
+review-passed = Você lembrou de tudo; próxima revisão em { $days ->
+    [one] 1 dia
+   *[other] { $days } dias
+}.
+review-failed = Algumas coisas escaparam; escolha um capítulo para revisar.
+review-due-tomorrow = A revisão volta amanhã.
+review-ladder = Escada de revisões
+review-ladder-step = { $days ->
+    [one] 1 dia
+   *[other] { $days } dias
+}
+toast-chapter-done = Capítulo { $k } de { $n } concluído: { $title }
+toast-master-done = Mestre concluído: { $master }
+toast-techniques = Na mochila: { $list }
+toast-more = +{ $count } mais
+toast-open-backpack = Abrir mochila
+toast-extra = Um capítulo extra está aberto: { $title }
+toast-extra-take = Fazer agora
+toast-island-open = A ilha { $n } está aberta: { $island }
+toast-boss-beaten = Você derrotou o chefe { $boss }!
+toast-guest = Você está como convidado: seu progresso fica neste navegador. Entre para mantê-lo.
+toast-progress-moved = O progresso deste navegador passou para a sua conta.

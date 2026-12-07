@@ -11,6 +11,7 @@
 // Book ch. 7 (modules): each `pub mod` loads `ui/<name>.rs`; `pub` lets
 // `app.rs` reach the components inside.
 pub mod account_menu;
+pub mod backpack;
 pub mod catalog;
 pub mod chat;
 pub mod dialogue;
@@ -19,10 +20,13 @@ pub mod first_login;
 pub mod ide;
 pub mod legal;
 pub mod message_menu;
+pub mod notices;
 pub mod npc;
+pub mod pixel;
 pub mod player_card;
 pub mod replaced;
 pub mod report;
+pub mod review;
 pub mod toast;
 
 use lambdaria_shared::protocol::{Look, PlayerId};

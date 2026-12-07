@@ -581,6 +581,8 @@ pub enum KeyIntent {
     /// L: open the lesson catalog (M3 Task 15), as the Lessons button's
     /// hint says.
     OpenLessons,
+    /// B: open the backpack (M3 Task 18), as its button's hint says.
+    OpenBackpack,
     /// Esc in a text field: leave it, back to walking.
     LeaveField,
     Nothing,
@@ -603,6 +605,9 @@ pub fn key_intent(key: &str, code: &str, typing: bool) -> KeyIntent {
     // `code` too, for layouts whose letters are not Latin.
     if key.eq_ignore_ascii_case("l") || code == "KeyL" {
         return KeyIntent::OpenLessons;
+    }
+    if key.eq_ignore_ascii_case("b") || code == "KeyB" {
+        return KeyIntent::OpenBackpack;
     }
     // Book ch. 13 (closures): `or_else` calls its closure only when the
     // first lookup found nothing.
@@ -1215,6 +1220,9 @@ mod tests {
         assert_eq!(key_intent("Enter", "Enter", false), KeyIntent::OpenChat);
         assert_eq!(key_intent("L", "KeyL", false), KeyIntent::OpenLessons);
         assert_eq!(key_intent("д", "KeyL", false), KeyIntent::OpenLessons);
+        assert_eq!(key_intent("b", "KeyB", false), KeyIntent::OpenBackpack);
+        assert_eq!(key_intent("и", "KeyB", false), KeyIntent::OpenBackpack);
+        assert_eq!(key_intent("b", "KeyB", true), KeyIntent::Nothing);
         assert_eq!(key_intent("l", "KeyL", true), KeyIntent::Nothing);
         assert_eq!(key_intent("w", "KeyW", false), KeyIntent::Walk(Dir::Up));
         assert_eq!(key_intent("Escape", "Escape", false), KeyIntent::Nothing);

@@ -16,17 +16,19 @@ use leptos::task::spawn_local;
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{HtmlElement, KeyboardEvent};
 
-use lambdaria_shared::content::{MasterId, Track as ContentTrack};
-use lambdaria_shared::lesson::{LessonView, MasterOutline, Outline};
+use lambdaria_shared::content::{BossId, MasterId, Track as ContentTrack};
+use lambdaria_shared::lesson::{LessonView, MasterOutline, Outline, TechniqueView};
+use lambdaria_shared::progress::{self as rules, Progress};
 use lambdaria_shared::protocol::{ClientMsg, Gesture, RoomKind, ServerMsg};
 
 use crate::api::{self, Me, MeAnswer};
 use crate::chat_log::{ChatLog, Gate, WIDE_PX};
 use crate::content::{self, ContentCache};
-use crate::hud::Hud;
+use crate::hud::{Hud, review_badge};
 use crate::i18n::{Lang, lang_from_tag, t, t_with};
 use crate::input::{KeyIntent, is_typing_target, key_intent};
 use crate::net::{self, ConnStatus, Link, SERVER_URL};
+use crate::receipts::{self, Claimed};
 use crate::safety::{REPORT_TIMEOUT_MS, Safety};
 use crate::scene::{self, Scene, SceneHud};
 use crate::study::chapter::ChapterPlay;
@@ -34,6 +36,7 @@ use crate::study::{Finished, Study};
 use crate::ui::account_menu::{
     Account, AccountButton, AccountMenu, DeleteStep, MenuState, load_rows,
 };
+use crate::ui::backpack::{Backpack, BackpackActions, Tab};
 use crate::ui::catalog::{BOOK_ICON, Catalog, CatalogActions, Drawer, Load, find_master};
 use crate::ui::chat::{ChatPanel, SheetLayout, go_sign_in, page_now_ms, unix_now};
 use crate::ui::dialogue::{Dialogue, DialogueActions, master_head};
@@ -42,9 +45,14 @@ use crate::ui::first_login::FirstLogin;
 use crate::ui::ide::Ide;
 use crate::ui::legal::{Doc, LegalPage};
 use crate::ui::message_menu::{MessageMenu, menu_model};
+use crate::ui::notices::{
+    MAX_PHONE, MAX_WIDE, Notice as Progressed, NoticeAction, NoticeStack, Notices,
+};
+use crate::ui::pixel;
 use crate::ui::player_card::{Action, DrawPortrait, Icon, PlayerCard, card_model};
 use crate::ui::replaced::ReplacedNotice;
 use crate::ui::report::{ReportDialog, ReportForm, ReportTarget};
+use crate::ui::review::Review;
 use crate::ui::toast::{Shown, TOAST_MS, Toast, ToastLine, show};
 use crate::ui::{Pop, Screen, query_param, query_without, screen_for};
 
@@ -212,19 +220,24 @@ enum Lessons {
     /// The IDE on the chapter with this `index`, of the lesson the
     /// dialogue loaded (M3 Task 16).
     Ide(u8),
+    /// The backpack, on a tab (M3 Task 18).
+    Backpack(Tab),
+    /// A master's spaced review, in the IDE frame (M3 Task 18).
+    Review(Box<MasterOutline>),
 }
 
-/// Whether `e` is the L key that opens the catalog: not a shortcut, not a
-/// held-down repeat, and not typed into a text field.
-fn is_lessons_key(e: &KeyboardEvent) -> bool {
+/// What `e` asks of the windows over the game: the L key opens the
+/// catalog, B the backpack. Not a shortcut, not a held-down repeat, and
+/// not typed into a text field.
+fn window_key(e: &KeyboardEvent) -> KeyIntent {
     if e.ctrl_key() || e.meta_key() || e.alt_key() || e.repeat() {
-        return false;
+        return KeyIntent::Nothing;
     }
     let typing = e
         .target()
         .and_then(|t| t.dyn_into::<HtmlElement>().ok())
         .is_some_and(|el| is_typing_target(&el.tag_name(), el.is_content_editable()));
-    key_intent(&e.key(), &e.code(), typing) == KeyIntent::OpenLessons
+    key_intent(&e.key(), &e.code(), typing)
 }
 
 /// The browser's preferred language, falling back to English.
@@ -334,6 +347,16 @@ pub fn App() -> impl IntoView {
     let lesson = RwSignal::new_local(Load::<Rc<LessonView>>::Loading);
     // The chapter going on in the IDE, judged by the server (M3 Task 17).
     let chapter_play = RwSignal::new(None::<ChapterPlay>);
+    // The backpack's names and descriptions, the progress notices, and
+    // what they need to remember (M3 Task 18): the boss being fought, how
+    // many `Welcome`s came, whether a `Progress` came yet, and whether the
+    // guest notice was shown this visit.
+    let techniques = RwSignal::new_local(Load::<Rc<Vec<TechniqueView>>>::Loading);
+    let notices = RwSignal::new(Notices::default());
+    let fighting = StoredValue::new(None::<BossId>);
+    let welcomes = StoredValue::new(0_u32);
+    let progress_seen = StoredValue::new(false);
+    let guest_told = StoredValue::new(false);
     let send_study = Callback::new(move |msg: ClientMsg| {
         link_slot.with_value(|link| link.as_ref().is_some_and(|link| link.send(&msg)))
     });
@@ -417,6 +440,199 @@ pub fn App() -> impl IntoView {
             show(toast, last);
         }
     };
+    // Book ch. 17 (async): the outline is fetched in the background, once
+    // per language and version (`ContentCache`); the catalog shows
+    // "Loading…" until it comes.
+    let load_outline = move || {
+        let in_lang = lang.get_untracked();
+        if let Some(cached) = cache.with_value(|c| c.outline(in_lang)) {
+            outline.set(Load::Ready(cached));
+            return;
+        }
+        outline.set(Load::Loading);
+        spawn_local(async move {
+            let answer = content::fetch_outline(&api::api_base(SERVER_URL), in_lang).await;
+            let mut kept = None;
+            if let Ok(fetched) = answer {
+                cache.update_value(|c| kept = Some(c.put_outline(in_lang, fetched)));
+            }
+            outline.set(kept.map_or(Load::Failed, Load::Ready));
+        });
+    };
+    // The backpack's technique names and descriptions, fetched once per
+    // visit (the language does not change while playing).
+    let load_techniques = move || {
+        if matches!(techniques.get_untracked(), Load::Ready(_)) {
+            return;
+        }
+        techniques.set(Load::Loading);
+        let in_lang = lang.get_untracked();
+        spawn_local(async move {
+            let answer = content::fetch_techniques(&api::api_base(SERVER_URL), in_lang).await;
+            techniques.set(answer.map_or(Load::Failed, |list| Load::Ready(Rc::new(list))));
+        });
+    };
+    let tell = move |notice: Progressed| notices.update(|n| n.push(notice));
+    // A guest's receipt (from `ChapterDone` or a boss victory) is kept in
+    // this browser; the first one of the visit also tells the guest that
+    // their progress stays here.
+    let keep_receipt = move |receipt: lambdaria_shared::study::Receipt| {
+        if account.with_untracked(Option::is_some) {
+            return;
+        }
+        receipts::keep(receipt, unix_now());
+        if !guest_told.get_value() {
+            guest_told.set_value(true);
+            tell(Progressed::Guest);
+        }
+    };
+    // Claims the receipts kept in this browser for the signed-in account
+    // (M3 Task 18); `then` runs after it, whatever happened. Receipts
+    // claimed while already playing are shown at once: the server sends no
+    // new `Progress` for a claim, and the next `Welcome` brings it anyway.
+    let claim = move |playing_now: bool, then: Box<dyn FnOnce()>| {
+        spawn_local(async move {
+            let base = api::api_base(SERVER_URL);
+            if let Some((Claimed::Moved { .. }, sent)) =
+                receipts::claim_stored(&base, unix_now()).await
+            {
+                tell(Progressed::Moved);
+                if playing_now {
+                    study.update(|s| {
+                        for receipt in &sent {
+                            if let lambdaria_shared::study::ReceiptKind::Chapter {
+                                master,
+                                chapter,
+                                extra,
+                            } = &receipt.kind
+                            {
+                                s.show_done(master, *chapter, *extra);
+                            }
+                        }
+                    });
+                }
+            }
+            then();
+        });
+    };
+    // After every `Welcome`: a guest sends back its receipts (the server
+    // answers with its `Progress`); an account that still has receipts
+    // here (a claim that failed) tries the claim again.
+    let on_welcome = move || {
+        welcomes.update_value(|n| *n += 1);
+        // The outline lets a new `Progress` tell which islands it opened.
+        if !matches!(outline.get_untracked(), Load::Ready(_)) {
+            load_outline();
+        }
+        if account.with_untracked(Option::is_none) {
+            let kept = receipts::stored(unix_now());
+            if !kept.is_empty() {
+                send_study.run(ClientMsg::GuestProgress { receipts: kept });
+            }
+        } else if welcomes.get_value() > 1 {
+            claim(true, Box::new(|| {}));
+        }
+    };
+    // A new `Progress`: the islands it opens are told (not the first
+    // snapshot of the visit, which opens nothing new).
+    let islands_opened = move |after: &Progress| {
+        let first = !progress_seen.get_value();
+        progress_seen.set_value(true);
+        if first {
+            return;
+        }
+        let Load::Ready(o) = outline.get_untracked() else {
+            return;
+        };
+        let before = study.with_untracked(|s| rules::open_islands(&o, s.progress()));
+        let after = rules::open_islands(&o, after);
+        for opened in after.difference(&before) {
+            if let Some((island, n)) = crate::ui::backpack::island_of(&o, opened) {
+                tell(Progressed::IslandOpen {
+                    n,
+                    island: island.name.clone(),
+                });
+            }
+        }
+    };
+    // `ChapterDone`: a guest keeps its receipt; the notices say the
+    // chapter, or the master, is done, and offer the extra chapter.
+    let tell_chapter_done = move |msg: &ServerMsg, extra: bool| {
+        let ServerMsg::ChapterDone {
+            master,
+            chapter,
+            master_done,
+            techniques: gained,
+            receipt,
+        } = msg
+        else {
+            return;
+        };
+        if let Some(receipt) = receipt {
+            keep_receipt(receipt.clone());
+        }
+        let Load::Ready(lesson_now) = lesson.get_untracked() else {
+            return;
+        };
+        if lesson_now.master != *master || extra {
+            return;
+        }
+        let required: Vec<_> = lesson_now.chapters.iter().filter(|c| !c.extra).collect();
+        if !*master_done {
+            if let Some(done) = required.iter().find(|c| c.index == *chapter) {
+                let mine = track.get_untracked();
+                tell(Progressed::ChapterDone {
+                    k: *chapter,
+                    n: required.len() as u8,
+                    title: crate::content::pick_chapter(done, mine).title.clone(),
+                });
+            }
+            return;
+        }
+        // Book ch. 13 (iterators): the names of the techniques gained, in
+        // the lesson's language.
+        let names = gained
+            .iter()
+            .filter_map(|id| lesson_now.techniques.iter().find(|t| &t.id == id))
+            .map(|t| t.name.clone())
+            .collect();
+        tell(Progressed::MasterDone {
+            master: lesson_now.title.clone(),
+            techniques: names,
+        });
+        let extra_open = lesson_now.chapters.iter().find(|c| c.extra).filter(|c| {
+            !study.with_untracked(|s| s.chapters_of(master).is_some_and(|p| p.extra_done))
+                && c.index > 0
+        });
+        if let Some(extra) = extra_open {
+            tell(Progressed::Extra {
+                title: crate::content::pick_chapter(extra, track.get_untracked())
+                    .title
+                    .clone(),
+                master: master.clone(),
+                chapter: extra.index,
+            });
+        }
+    };
+    // A boss beaten: its name, from the outline.
+    let tell_boss_beaten = move || {
+        let Some(boss) = fighting.get_value() else {
+            return;
+        };
+        let name = outline.with_untracked(|o| match o {
+            Load::Ready(o) => o
+                .tracks
+                .iter()
+                .flat_map(|t| &t.islands)
+                .flat_map(|i| &i.bosses)
+                .find(|b| b.id == boss)
+                .map(|b| b.name.clone()),
+            _ => None,
+        });
+        if let Some(boss) = name {
+            tell(Progressed::BossBeaten { boss });
+        }
+    };
     // The camera keeps the player above the phone's chat sheet.
     Effect::new(move |_| {
         let l = layout.get();
@@ -453,6 +669,7 @@ pub fn App() -> impl IntoView {
             ServerMsg::Welcome { .. } => {
                 // Back after a drop: the chapter going on starts over.
                 play_frame(&msg);
+                on_welcome();
                 chat_log.update(|log| log.apply(&msg));
                 // A new room: nobody of the last one is here to act on.
                 safety.update(Safety::on_welcome);
@@ -484,7 +701,8 @@ pub fn App() -> impl IntoView {
             ServerMsg::ChatAccess { access } => gate.update(|g| g.on_access(*access)),
             // The lessons' progress and a chapter done: the catalog and
             // the dialogue draw from them (the server is the judge).
-            ServerMsg::Progress { .. } => {
+            ServerMsg::Progress { progress } => {
+                islands_opened(&progress.progress);
                 study.update(|s| {
                     s.apply(&msg);
                 });
@@ -503,8 +721,22 @@ pub fn App() -> impl IntoView {
                     s.apply(&msg);
                     s.show_done(master, *chapter, extra);
                 });
+                tell_chapter_done(&msg, extra);
                 play_frame(&msg);
                 chapter_done();
+            }
+            // A spaced review's start and end: the review view draws them.
+            ServerMsg::ReviewStarted { .. } | ServerMsg::ReviewDone { .. } => play_frame(&msg),
+            // A boss fight (its screen comes with M3 Task 19): a victory
+            // is told, and a guest keeps its receipt.
+            ServerMsg::BossStarted { boss, .. } => fighting.set_value(Some(boss.clone())),
+            ServerMsg::BossOver { won, receipt, .. } => {
+                if let Some(receipt) = receipt {
+                    keep_receipt(receipt.clone());
+                }
+                if *won {
+                    tell_boss_beaten();
+                }
             }
             // The study session's frames: the IDE draws them.
             ServerMsg::ChapterStarted { .. }
@@ -550,6 +782,13 @@ pub fn App() -> impl IntoView {
     };
     #[cfg(not(debug_assertions))]
     let toast_ms = TOAST_MS;
+    // `?notices=` (debug builds, `debug.rs`): the progress notices stay
+    // on screen for the screenshots.
+    #[cfg(debug_assertions)]
+    let hold_notices =
+        crate::debug::hold_notices(&window().location().search().unwrap_or_default());
+    #[cfg(not(debug_assertions))]
+    let hold_notices = false;
     #[cfg(debug_assertions)]
     let social_done = StoredValue::new(false);
     #[cfg(debug_assertions)]
@@ -756,6 +995,12 @@ pub fn App() -> impl IntoView {
                 // `?chapterDone=` and `?masterDone=` (debug.rs): as if the
                 // server had just recorded that chapter.
                 let query = window().location().search().unwrap_or_default();
+                // `?notices=` (debug.rs): the progress notices, once.
+                if welcomes.get_value() == 1 {
+                    for notice in crate::debug::sample_notices(&query, lang.get_untracked()) {
+                        notices.update(|n| n.push(notice));
+                    }
+                }
                 if let Some(done) = crate::debug::chapter_done(&query) {
                     study.update(|s| {
                         s.apply(&done);
@@ -788,7 +1033,13 @@ pub fn App() -> impl IntoView {
         // The account's track (an `account::Track`) as a content track, for
         // the catalog's "Your track" tab.
         track.set(me.track().and_then(|mine| ContentTrack::from_id(mine.id())));
-        play(me.lang().unwrap_or_else(|| lang.get_untracked()));
+        let chosen = me.lang().unwrap_or_else(|| lang.get_untracked());
+        // A guest who just signed in: the receipts of this browser become
+        // the account's progress first, so the `Progress` after `Welcome`
+        // already has them. Whatever the answer, the game starts. The
+        // language is set first so the "moved" notice speaks the account's.
+        lang.set(chosen);
+        claim(false, Box::new(move || play(chosen)));
     };
 
     let canvas = NodeRef::<Canvas>::new();
@@ -918,25 +1169,6 @@ pub fn App() -> impl IntoView {
     let close_menu = Callback::new(move |()| menu_open.set(false));
     let on_undone = Callback::new(move |done: Toast| show(toast, done));
 
-    // Book ch. 17 (async): the outline is fetched in the background, once
-    // per language and version (`ContentCache`); the catalog shows
-    // "Loading…" until it comes.
-    let load_outline = move || {
-        let in_lang = lang.get_untracked();
-        if let Some(cached) = cache.with_value(|c| c.outline(in_lang)) {
-            outline.set(Load::Ready(cached));
-            return;
-        }
-        outline.set(Load::Loading);
-        spawn_local(async move {
-            let answer = content::fetch_outline(&api::api_base(SERVER_URL), in_lang).await;
-            let mut kept = None;
-            if let Ok(fetched) = answer {
-                cache.update_value(|c| kept = Some(c.put_outline(in_lang, fetched)));
-            }
-            outline.set(kept.map_or(Load::Failed, Load::Ready));
-        });
-    };
     // A master's lesson, fetched when its dialogue opens (spec 12.4) and
     // kept for the visit.
     let load_lesson = move |id: MasterId| {
@@ -957,9 +1189,10 @@ pub fn App() -> impl IntoView {
                 Err(_) => Load::Failed,
             };
             // Only if that master's dialogue is still the one open.
-            let still = lessons.with_untracked(
-                |open| matches!(open, Some(Lessons::Dialogue(head, _)) if head.id == id),
-            );
+            let still = lessons.with_untracked(|open| match open {
+                Some(Lessons::Dialogue(head, _)) | Some(Lessons::Review(head)) => head.id == id,
+                _ => false,
+            });
             if still {
                 lesson.set(loaded);
             }
@@ -970,6 +1203,29 @@ pub fn App() -> impl IntoView {
         menu_open.set(false);
         lessons.set(Some(Lessons::Catalog));
         load_outline();
+    };
+    // The backpack (M3 Task 18) on `tab`: it needs the outline (masters
+    // and islands) and the technique names.
+    let open_backpack = move |tab: Tab| {
+        pop.set(None);
+        menu_open.set(false);
+        lessons.set(Some(Lessons::Backpack(tab)));
+        if !matches!(outline.get_untracked(), Load::Ready(_)) {
+            load_outline();
+        }
+        load_techniques();
+    };
+    // Starts the spaced review of `head` on the server, in the IDE frame;
+    // its lesson loads for the chapters of the failed ending.
+    let start_review = move |head: MasterOutline| {
+        let id = head.id.clone();
+        let (mut play, msg) = ChapterPlay::review(id.clone());
+        if !send_study.run(msg) {
+            play.on_disconnect();
+        }
+        chapter_play.set(Some(play));
+        lessons.set(Some(Lessons::Review(Box::new(head))));
+        load_lesson(id);
     };
     // The scene draws the masters' portraits: it holds the characters.
     let draw_portrait: DrawPortrait = Rc::new(move |canvas, look, size, zoom| {
@@ -1012,12 +1268,19 @@ pub fn App() -> impl IntoView {
         close: close_lessons,
         draw: drawer,
     };
+    // Opens chapter `index` of the lesson loaded, in the IDE.
+    let open_chapter = Callback::new(move |index: u8| {
+        if let Load::Ready(open) = lesson.get_untracked() {
+            start_chapter(open.master.clone(), index);
+            lessons.set(Some(Lessons::Ide(index)));
+        }
+    });
     let dialogue_actions = DialogueActions {
         // The lesson is here: the dialogue lists chapters only once it is.
-        open_chapter: Callback::new(move |index: u8| {
-            if let Load::Ready(open) = lesson.get_untracked() {
-                start_chapter(open.master.clone(), index);
-                lessons.set(Some(Lessons::Ide(index)));
+        open_chapter,
+        start_review: Callback::new(move |()| {
+            if let Some(Lessons::Dialogue(head, _)) = lessons.get_untracked() {
+                start_review(*head);
             }
         }),
         retry: Callback::new(move |()| {
@@ -1028,6 +1291,40 @@ pub fn App() -> impl IntoView {
         close: close_lessons,
         draw: drawer,
     };
+    let backpack_actions = BackpackActions {
+        close: close_lessons,
+        open_lessons: Callback::new(move |()| open_catalog()),
+        sign_in: on_sign_in,
+        review: Callback::new(move |id: MasterId| {
+            let head = outline.with_untracked(|o| match o {
+                Load::Ready(o) => find_master(o, &id).cloned(),
+                _ => None,
+            });
+            if let Some(head) = head {
+                start_review(head);
+            }
+        }),
+        retry: Callback::new(move |()| {
+            load_outline();
+            techniques.set(Load::Loading);
+            load_techniques();
+        }),
+        draw: drawer,
+    };
+    // A notice's button.
+    let on_notice = Callback::new(move |action: NoticeAction| match action {
+        NoticeAction::OpenBackpack => open_backpack(Tab::Techniques),
+        NoticeAction::OpenLessons => open_catalog(),
+        NoticeAction::SignIn => go_sign_in(lang.get_untracked()),
+        // The extra chapter of the lesson just played (still loaded).
+        NoticeAction::TakeExtra(master, chapter) => {
+            let here = lesson.with_untracked(|l| matches!(l, Load::Ready(l) if l.master == master));
+            if here {
+                chapter_play.set(None);
+                open_chapter.run(chapter);
+            }
+        }
+    });
     // The links change the fragment; the page follows it, and so does the
     // browser's own back button.
     let on_hash = window_event_listener(leptos::ev::hashchange, move |_| {
@@ -1060,8 +1357,12 @@ pub fn App() -> impl IntoView {
                 && lessons.with_untracked(Option::is_none)
                 && report.with_untracked(Option::is_none)
                 && !menu_open.get_untracked();
-            if free && is_lessons_key(&e) {
-                open_catalog();
+            if free {
+                match window_key(&e) {
+                    KeyIntent::OpenLessons => open_catalog(),
+                    KeyIntent::OpenBackpack => open_backpack(Tab::Techniques),
+                    _ => {}
+                }
             }
             return;
         }
@@ -1070,7 +1371,7 @@ pub fn App() -> impl IntoView {
             return;
         }
         if lessons.with_untracked(Option::is_some) {
-            lessons.set(None);
+            close_lessons.run(());
             return;
         }
         pop.set(None);
@@ -1170,18 +1471,46 @@ pub fn App() -> impl IntoView {
     };
     // The Lessons button, right of the account button (a guest has none:
     // the button takes its place).
+    // The Backpack button sits right of it (M3 Task 18), with the badge of
+    // the reviews due (accounts only).
+    let badge = Memo::new(move |_| {
+        let guest = account.with(Option::is_none);
+        study.with(|s| review_badge(s.reviews_due().len(), guest))
+    });
     let lessons_button = move || {
         (screen.get() == Screen::Plaza && !replaced.get()).then(|| {
+            let backpack_open = move || matches!(lessons.get(), Some(Lessons::Backpack(_)));
+            let backpack_label = move || {
+                let due = study.with(|s| s.reviews_due().len());
+                if badge.with(Option::is_some) {
+                    t_with(lang.get(), "hud-backpack-reviews", &[("count", due as i64)])
+                } else {
+                    t(lang.get(), "hud-backpack")
+                }
+            };
             view! {
-                <button class="gb lsn" class:solo=move || account.with(Option::is_none)
-                    type="button" aria-haspopup="dialog"
-                    aria-expanded=move || lessons.with(Option::is_some).to_string()
-                    aria-label=move || t(lang.get(), "hud-lessons") aria-keyshortcuts="L"
-                    on:click=move |_| open_catalog()>
-                    <Icon paths=BOOK_ICON />
-                    <span class="lbl">{move || t(lang.get(), "hud-lessons")}</span>
-                    <kbd aria-hidden="true">"L"</kbd>
-                </button>
+                <div class="lsn-row" class:solo=move || account.with(Option::is_none)>
+                    <button class="gb lsn" type="button" aria-haspopup="dialog"
+                        aria-expanded=move || {
+                            matches!(lessons.get(), Some(l) if !matches!(l, Lessons::Backpack(_)))
+                                .to_string()
+                        }
+                        aria-label=move || t(lang.get(), "hud-lessons") aria-keyshortcuts="L"
+                        on:click=move |_| open_catalog()>
+                        <Icon paths=BOOK_ICON />
+                        <span class="lbl">{move || t(lang.get(), "hud-lessons")}</span>
+                        <kbd aria-hidden="true">"L"</kbd>
+                    </button>
+                    <button class="gb bpk" type="button" aria-haspopup="dialog"
+                        aria-expanded=move || backpack_open().to_string()
+                        aria-label=backpack_label aria-keyshortcuts="B"
+                        on:click=move |_| open_backpack(Tab::Techniques)>
+                        <span class="bi" inner_html=pixel::bag(2)></span>
+                        <span class="lbl">{move || t(lang.get(), "hud-backpack")}</span>
+                        <kbd aria-hidden="true">"B"</kbd>
+                        {move || badge.get().map(|n| view! { <b class="bdg" aria-hidden="true">{n}</b> })}
+                    </button>
+                </div>
             }
         })
     };
@@ -1212,6 +1541,25 @@ pub fn App() -> impl IntoView {
                 view! {
                     <Ide lang=lang.get_untracked() lesson=lesson chapter=chapter mine=mine
                         play=chapter_play send=send_study on_close=close_lessons />
+                }
+                .into_any()
+            }
+            Lessons::Backpack(tab) => view! {
+                <Backpack lang=lang outline=outline techniques=techniques study=study guest=guest
+                    tab=tab actions=backpack_actions />
+            }
+            .into_any(),
+            Lessons::Review(head) => {
+                // "Pick a chapter" after a failed review: the master's
+                // dialogue is skipped, straight into the IDE.
+                let on_chapter = Callback::new(move |index: u8| {
+                    chapter_play.set(None);
+                    open_chapter.run(index);
+                });
+                view! {
+                    <Review lang=lang.get_untracked() title=head.title.clone() npc=head.npc.clone()
+                        lesson=lesson mine=mine play=chapter_play send=send_study
+                        on_close=close_lessons on_chapter=on_chapter />
                 }
                 .into_any()
             }
@@ -1268,7 +1616,8 @@ pub fn App() -> impl IntoView {
         .into_any(),
         Screen::Plaza => view! {
             <ChatPanel lang=lang log=chat_log gate=gate send=send_chat on_typing=on_typing
-                layout=layout on_menu=on_menu selected=selected />
+                layout=layout on_menu=on_menu selected=selected
+                on_lessons=Callback::new(move |()| open_catalog()) />
         }
         .into_any(),
     };
@@ -1325,6 +1674,8 @@ pub fn App() -> impl IntoView {
             {report_view}
             {menu_view}
             <ToastLine lang=lang shown=toast stay_ms=toast_ms />
+            <NoticeStack lang=lang notices=notices on_action=on_notice hold=hold_notices
+                max=Signal::derive(move || if is_wide() { MAX_WIDE } else { MAX_PHONE }) />
             {replaced_view}
             {legal_view}
         </main>

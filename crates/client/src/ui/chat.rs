@@ -28,7 +28,7 @@ use lambdaria_shared::protocol::{ClientMsg, Lang, RoomKind};
 
 use crate::api::{api_base, github_start_url};
 use crate::chat_log::{ChatLog, Field, Follow, Gate, LineKind, WIDE_PX, badge, sheet_height};
-use crate::i18n::{t, t_text, t_with};
+use crate::i18n::{Arg, t, t_args, t_text, t_with};
 use crate::input::{KeyIntent, is_typing_target, key_intent};
 use crate::net::SERVER_URL;
 use crate::typing::TypingSender;
@@ -81,7 +81,16 @@ pub fn field_text(lang: Lang, field: Field) -> Option<String> {
         Field::Write | Field::Guest => t(lang, key),
         Field::Invalid => t_with(lang, key, &[("max", number(MAX_CHAT_CHARS as u64))]),
         Field::SlowDown { seconds } => t_with(lang, key, &[("seconds", number(seconds))]),
-        Field::NewAccount { hours } => t_with(lang, key, &[("hours", number(hours))]),
+        // Book ch. 6 (match): one message with a `$missing` selector
+        // (hours, lesson or both) instead of one key per case.
+        Field::Wait(missing) => t_args(
+            lang,
+            key,
+            &[
+                ("missing", Arg::Text(missing.selector())),
+                ("hours", Arg::Num(number(missing.hours()))),
+            ],
+        ),
     })
 }
 
@@ -175,6 +184,8 @@ pub fn ChatPanel(
     on_menu: Callback<MenuLine>,
     /// The line whose menu is open, marked in the list.
     selected: Signal<Option<u64>>,
+    /// "Open lessons" in a new account's lock row (M3 Task 18).
+    on_lessons: Callback<()>,
 ) -> impl IntoView {
     let input = NodeRef::<Input>::new();
     let list = NodeRef::<Ol>::new();
@@ -261,6 +272,7 @@ pub fn ChatPanel(
             KeyIntent::Gesture(_)
             | KeyIntent::Walk(_)
             | KeyIntent::OpenLessons
+            | KeyIntent::OpenBackpack
             | KeyIntent::Nothing => {}
         }
     });
@@ -505,6 +517,11 @@ pub fn ChatPanel(
                     hidden=move || field.get() != Field::Guest>
                     {move || t(lang.get(), "chat-guest-sign-in")}
                 </button>
+                <button class="btn small primary" type="button"
+                    on:click=move |_| on_lessons.run(())
+                    hidden=move || !matches!(field.get(), Field::Wait(m) if m.needs_lesson())>
+                    {move || t(lang.get(), "backpack-open-lessons")}
+                </button>
             </div>
         </section>
         <button class="gb chat-btn" type="button" hidden=is_open
@@ -559,6 +576,7 @@ fn ChatIcon() -> impl IntoView {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::chat_log::Missing;
 
     #[test]
     fn room_texts_in_both_languages() {
@@ -582,6 +600,72 @@ mod tests {
         assert_eq!(t(Lang::Pt, lang_chip_key(Lang::En)), "EN");
     }
 
+    /// The lock row of every chat access the server can send (M3 Task
+    /// 13): the M2 wait, the missing chapter, and both, in PT and EN.
+    #[test]
+    fn wait_text_for_each_access() {
+        use lambdaria_shared::chat::ChatAccess;
+
+        let now = 1_000_000;
+        let later = now + 23 * 3600 - 10;
+        let text = |access: ChatAccess, lang: Lang| {
+            let mut gate = Gate::default();
+            gate.on_access(access);
+            let field = gate.field(now);
+            (field, field_text(lang, field))
+        };
+        let hours = ChatAccess::NewAccount {
+            opens_at: later,
+            needs_lesson: false,
+        };
+        let both = ChatAccess::NewAccount {
+            opens_at: later,
+            needs_lesson: true,
+        };
+        // The wait is over by the clock, but no chapter yet.
+        let lesson_late = ChatAccess::NewAccount {
+            opens_at: now - 1,
+            needs_lesson: true,
+        };
+        let cases = [
+            (
+                hours,
+                Field::Wait(Missing::Hours(23)),
+                "Seu chat público abre em 23\u{a0}h.",
+                "Your public chat opens in 23\u{a0}h.",
+            ),
+            (
+                ChatAccess::NeedsLesson,
+                Field::Wait(Missing::Lesson),
+                "Seu chat público abre quando você concluir seu primeiro capítulo.",
+                "Your public chat opens once you finish your first chapter.",
+            ),
+            (
+                lesson_late,
+                Field::Wait(Missing::Lesson),
+                "Seu chat público abre quando você concluir seu primeiro capítulo.",
+                "Your public chat opens once you finish your first chapter.",
+            ),
+            (
+                both,
+                Field::Wait(Missing::Both(23)),
+                "Seu chat público abre quando passarem 23\u{a0}h e você concluir seu primeiro capítulo.",
+                "Your public chat opens once 23\u{a0}h have passed and you finish your first chapter.",
+            ),
+        ];
+        for (access, field, pt, en) in cases {
+            assert_eq!(text(access, Lang::Pt), (field, Some(pt.to_string())));
+            assert_eq!(text(access, Lang::En), (field, Some(en.to_string())));
+            assert!(!field.has_input(), "{access:?} locks the field");
+        }
+        // Only the variants with a chapter offer "Open lessons".
+        assert!(!Missing::Hours(1).needs_lesson());
+        assert!(Missing::Lesson.needs_lesson() && Missing::Both(1).needs_lesson());
+        // Open and guest are as before.
+        assert_eq!(text(ChatAccess::Open, Lang::Pt), (Field::Write, None));
+        assert_eq!(text(ChatAccess::Guest, Lang::En).0, Field::Guest);
+    }
+
     #[test]
     fn field_texts_fill_their_numbers() {
         assert_eq!(field_text(Lang::Pt, Field::Write), None);
@@ -590,8 +674,8 @@ mod tests {
             Some("Slow down! Wait 5 s to send another.")
         );
         assert_eq!(
-            field_text(Lang::Pt, Field::NewAccount { hours: 23 }).as_deref(),
-            Some("Seu chat público abre em 23 h.")
+            field_text(Lang::Pt, Field::Wait(Missing::Hours(23))).as_deref(),
+            Some("Seu chat público abre em 23\u{a0}h.")
         );
         assert_eq!(
             field_text(Lang::En, Field::Invalid).as_deref(),

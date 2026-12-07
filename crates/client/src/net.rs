@@ -140,7 +140,11 @@ impl Session {
                 | ServerMsg::SlotResult { .. }
                 | ServerMsg::QuestionAsked { .. }
                 | ServerMsg::QuestionResult { .. }
-                | ServerMsg::StudyRefused { .. }),
+                | ServerMsg::StudyRefused { .. }
+                | ServerMsg::ReviewStarted { .. }
+                | ServerMsg::ReviewDone { .. }
+                | ServerMsg::BossStarted { .. }
+                | ServerMsg::BossOver { .. }),
             ) => {
                 self.room.push(msg);
                 Action::None

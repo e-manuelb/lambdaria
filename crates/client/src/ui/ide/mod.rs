@@ -24,7 +24,7 @@
 
 pub mod editor;
 pub mod highlight;
-mod html;
+pub(crate) mod html;
 pub mod judge;
 pub mod mdline;
 pub mod panels;
@@ -57,7 +57,7 @@ const CHECK_ICON: &str = r#"<path d="M5 12.5 10 17 19 7.5" style="stroke-width:3
 const SQUARE_ICON: &str =
     r#"<rect x="6" y="6" width="12" height="12" fill="currentColor" stroke="none"/>"#;
 const PLAY_ICON: &str = r#"<path d="M8 5.5v13l10-6.5z"/>"#;
-const NEXT_ICON: &str = r#"<path d="M5 12h13M13 6.5 18.5 12 13 17.5"/>"#;
+pub(crate) const NEXT_ICON: &str = r#"<path d="M5 12h13M13 6.5 18.5 12 13 17.5"/>"#;
 const FILES_ICON: &str = r#"<path d="M3.5 6.5h6l2 2h9V19h-17z"/>"#;
 const NOTES_ICON: &str = r#"<path d="M6 3.5h12v17H6z"/><path d="M9 8.5h6M9 12h6M9 15.5h3.5"/>"#;
 const TERM_ICON: &str = r#"<path d="M3.5 5h17v14h-17z"/><path d="M7 10l3 2.5L7 15M12.5 15.5H17"/>"#;
@@ -68,7 +68,7 @@ const UP_ICON: &str = r#"<path d="M6 15l6-6 6 6"/>"#;
 const LEFT_ICON: &str = r#"<path d="M15 6l-6 6 6 6"/>"#;
 const RIGHT_ICON: &str = r#"<path d="M9 6l6 6-6 6"/>"#;
 /// The pixel λ-book of the title bar (12×12 grid).
-const LAMBDA_BOOK: &str = concat!(
+pub(crate) const LAMBDA_BOOK: &str = concat!(
     r##"<path d="M1 2h4v1h1v1h0v7H5v-1H1z" fill="#ffd75e"/>"##,
     r##"<path d="M7 3h1V2h3v8H7v1H6V4h1z" fill="#d8a93a"/><path d="M6 4h0v7" stroke="#120f18"/>"##,
     r##"<path d="M2 4h2v1H2zM2 6h2v1H2zM8 4h2v1H8zM8 6h2v1H8z" fill="#8a6d1c"/>"##
@@ -579,7 +579,7 @@ fn file_icon(out: &mut String, lang: &str) {
 }
 
 /// Writes an outline icon, as the `Icon` component draws it.
-fn icon(out: &mut String, paths: &str) {
+pub(crate) fn icon(out: &mut String, paths: &str) {
     out.push_str(concat!(
         r#"<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" "#,
         r#"stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">"#
@@ -592,13 +592,16 @@ fn icon(out: &mut String, paths: &str) {
 /// parent that has one): the step, line or note button clicked.
 // Book ch. 10 (generics with a trait bound): any `T` that `parse` can make
 // (`usize`, `u16`, `isize`), so one helper reads every kind of number.
-fn clicked_n<T: std::str::FromStr>(ev: &web_sys::MouseEvent, selector: &str) -> Option<T> {
+pub(crate) fn clicked_n<T: std::str::FromStr>(
+    ev: &web_sys::MouseEvent,
+    selector: &str,
+) -> Option<T> {
     clicked(ev, selector, "data-n")?.parse().ok()
 }
 
 /// The `attr` of the element under a click, or of its closest parent that
 /// matches `selector`.
-fn clicked(ev: &web_sys::MouseEvent, selector: &str, attr: &str) -> Option<String> {
+pub(crate) fn clicked(ev: &web_sys::MouseEvent, selector: &str, attr: &str) -> Option<String> {
     use wasm_bindgen::JsCast;
     // Book ch. 6 (`?` on `Option`): any missing piece (no target, not an
     // element, not inside such an element) ends with `None`.
@@ -1035,9 +1038,8 @@ pub fn Ide(
                 // file, or a file to read.
                 match f.get(viewing) {
                     None => match p.filter(|p| !p.unavailable()) {
-                        Some(p) => {
-                            quiz_name.with_value(|name| judge::quiz_html(&mut out, l, p, name))
-                        }
+                        Some(p) => quiz_name
+                            .with_value(|name| judge::quiz_html(&mut out, l, p, Some(name))),
                         None => placeholder(&mut out, l),
                     },
                     Some(file) if file.slot.is_some() => {
@@ -1417,7 +1419,7 @@ fn note_arrow(out: &mut String, label: &str, by: &str, disabled: bool, paths: &s
 
 /// Writes a pixel button of the footer and the phone bar: Run, Next, or
 /// Next locked (`hint` says why, and the button has no action).
-fn action(
+pub(crate) fn action(
     out: &mut String,
     class: &str,
     act: &str,
@@ -1483,7 +1485,13 @@ fn read_file(out: &mut String, l: Lang, file: &FileData, marks: Marks) {
 /// The notices on top of the editor: the chapter started over after a
 /// reconnect (on step 1), the connection lost (`quiz.sh` has it in its
 /// card), and the server's last refusal.
-fn notices(out: &mut String, l: Lang, play: Option<&ChapterPlay>, viewing: usize, quiz: bool) {
+pub(crate) fn notices(
+    out: &mut String,
+    l: Lang,
+    play: Option<&ChapterPlay>,
+    viewing: usize,
+    quiz: bool,
+) {
     let Some(play) = play else {
         return;
     };

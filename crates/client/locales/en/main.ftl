@@ -115,7 +115,11 @@ chat-joined = { $name } arrived at the plaza
 chat-joined-room = { $name } arrived in the room
 chat-guest-locked = Sign in with GitHub to chat. As a guest you can only read.
 chat-guest-sign-in = Sign in
-chat-new-account-hours = Your public chat opens in { $hours } h.
+chat-new-account = { $missing ->
+    [hours] Your public chat opens in { $hours } h.
+    [lesson] Your public chat opens once you finish your first chapter.
+   *[both] Your public chat opens once { $hours } h have passed and you finish your first chapter.
+}
 chat-slow-down = Slow down! Wait { $seconds } s to send another.
 chat-invalid = A message needs 1 to { $max } characters.
 
@@ -336,3 +340,63 @@ study-not-asked = That was already answered, or is not open now.
 study-no-session = The chapter is not running. Close it and open it again.
 study-slow-down = Slow down! Wait a moment and try again.
 study-server-error = Something went wrong on the server. Try again.
+
+# M3 Task 18: the backpack, spaced reviews, the progress notices and a
+# guest's receipts (approved reference m3-backpack-review). The new-account
+# chat wait is `chat-new-account` above, with `$missing`.
+hud-backpack = Backpack
+hud-backpack-reviews = Backpack, { $count ->
+    [one] 1 review due
+   *[other] { $count } reviews due
+}
+backpack-title = Backpack
+backpack-count = { $count ->
+    [0] 0 techniques
+    [one] 1 technique
+   *[other] { $count } techniques
+}
+backpack-tab-techniques = Techniques
+backpack-tab-reviews = { $count ->
+    [0] Reviews
+   *[other] Reviews ({ $count })
+}
+backpack-island-eyebrow = Island { $n } · { $track }
+backpack-master = Master: { $master }
+backpack-empty = No techniques yet. Finish a master to fill your backpack.
+backpack-open-lessons = Open lessons
+backpack-guest-note = Your progress stays in this browser; sign in to keep it.
+reviews-intro = Each review is 3 questions from the master's chapters. Get them all right and the next one comes later.
+review-start = Review
+review-start-label = Review { $master }
+reviews-empty-now = No reviews due right now.
+reviews-guest = Reviews are for accounts. Sign in to get them.
+dialogue-review = Time to review what we saw. { $count ->
+    [one] 1 question.
+   *[other] { $count } questions.
+}
+dialogue-review-now = Review now
+review-title = Review: { $master }
+review-kind = Spaced review
+review-finish = Finish review
+review-passed = You remembered everything; next review in { $days ->
+    [one] 1 day
+   *[other] { $days } days
+}.
+review-failed = Some things slipped; pick a chapter to review.
+review-due-tomorrow = Due again tomorrow.
+review-ladder = Review ladder
+review-ladder-step = { $days ->
+    [one] 1 day
+   *[other] { $days } days
+}
+toast-chapter-done = Chapter { $k } of { $n } done: { $title }
+toast-master-done = Master done: { $master }
+toast-techniques = In your backpack: { $list }
+toast-more = +{ $count } more
+toast-open-backpack = Open backpack
+toast-extra = An extra chapter is open: { $title }
+toast-extra-take = Take it
+toast-island-open = Island { $n } is open: { $island }
+toast-boss-beaten = You beat { $boss }!
+toast-guest = You are a guest: your progress stays in this browser; sign in to keep it.
+toast-progress-moved = Progress from this browser moved to your account.
