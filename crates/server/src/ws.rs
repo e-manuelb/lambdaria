@@ -745,14 +745,7 @@ async fn handle(
                 Some(Ok(frame)) => {
                     idle.as_mut()
                         .reset(tokio::time::Instant::now() + settings.idle_timeout);
-                    // `select!` picks among ready branches at random, so a
-                    // frame may win over the seat's news. Checked first, a
-                    // frame read after a takeover is never played: the
-                    // old tab cannot finish anything the new one also could.
-                    match session.member.seat.as_mut().and_then(Seat::ended_now) {
-                        Some(reason) => session.end(reason).await,
-                        None => session.on_frame(frame).await,
-                    }
+                    session.on_client_frame(frame).await
                 }
                 // `recv` ends (`None`) when the stream closes, and fails on a
                 // broken connection or a frame over the size limit.
@@ -824,6 +817,17 @@ impl Session {
             }
         }
         Next::Close
+    }
+
+    /// One frame read from the client. `select!` picks among ready
+    /// branches at random, so a frame may win over the seat's news.
+    /// Checked first, a frame read after a takeover is never played: the
+    /// old tab cannot finish anything the new one also could.
+    async fn on_client_frame(&mut self, frame: Message) -> Next {
+        match self.member.seat.as_mut().and_then(Seat::ended_now) {
+            Some(reason) => self.end(reason).await,
+            None => self.on_frame(frame).await,
+        }
     }
 
     async fn on_frame(&mut self, frame: Message) -> Next {
@@ -1832,5 +1836,148 @@ async fn send_text(
     match tokio::time::timeout(timeout, socket.send(Message::text(text))).await {
         Ok(Ok(())) => Ok(()),
         Ok(Err(_)) | Err(_) => Err(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::Router;
+    use axum::routing::get;
+    use futures_util::StreamExt;
+    use lambdaria_shared::protocol::TilePos;
+    use tokio::net::TcpListener;
+    use tokio_tungstenite::tungstenite;
+
+    use super::*;
+    use crate::Settings;
+
+    /// A real WebSocket pair: the server side, as `handle` gets it, and
+    /// the client side that talks to it.
+    async fn socket_pair() -> (
+        WebSocket,
+        tokio_tungstenite::WebSocketStream<
+            tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+        >,
+    ) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        // Book ch. 16 (channels): the upgrade runs in the server's task;
+        // the channel hands its socket back to the test.
+        let (tx, mut rx) = mpsc::channel::<WebSocket>(1);
+        let app = Router::new().route(
+            "/",
+            get(move |ws: WebSocketUpgrade| async move {
+                ws.on_upgrade(move |socket| async move {
+                    let _ = tx.send(socket).await;
+                })
+            }),
+        );
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let (client, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/"))
+            .await
+            .unwrap();
+        (rx.recv().await.unwrap(), client)
+    }
+
+    /// A session for `member`, as `handle` builds one, with no database.
+    fn session(socket: WebSocket, rooms: Arc<Rooms>, member: Membership) -> Session {
+        let settings = rooms.settings().clone();
+        let now = Instant::now();
+        Session {
+            socket,
+            member,
+            limit: RateLimit::new(
+                settings.moves_per_second,
+                settings.over_limit_close_after,
+                now,
+            ),
+            gesture_limit: RateLimit::new(
+                settings.gestures_per_second,
+                settings.over_limit_close_after,
+                now,
+            ),
+            chat: Chat {
+                writer: None,
+                buckets: Arc::new(ChatBuckets::new(5, Duration::from_secs(10))),
+                flood: Flood::new(settings.over_limit_close_after),
+                counts: ChatCounts::default(),
+            },
+            hides: Hides {
+                watchers: Arc::default(),
+                changes: None,
+                stored: HashSet::new(),
+                local: HashSet::new(),
+            },
+            progress: None,
+            study: Study {
+                catalog: None,
+                lang: Lang::Pt,
+                current: None,
+                fight: None,
+                guest_progress: Progress::default(),
+                keys: Arc::new(KeyStore::new(None)),
+                limit: RateLimit::with_burst(
+                    settings.study_per_second,
+                    settings.study_burst,
+                    settings.over_limit_close_after,
+                    now,
+                ),
+                counts: StudyCounts::default(),
+            },
+            rooms,
+            closing: false,
+        }
+    }
+
+    /// Board row 429: a frame the old tab sends after it was replaced is
+    /// never played, even when it is read before the seat's news. The
+    /// test calls the frame handler directly with the seat already taken,
+    /// which is the case `select!` reaches only by chance, so the result
+    /// never depends on timing.
+    #[tokio::test]
+    async fn a_frame_read_after_a_takeover_is_not_played() {
+        let rooms = Arc::new(Rooms::new(Settings::default()));
+        let (socket, mut client) = socket_pair().await;
+        let seat = rooms.take_seat(7);
+        let account = seat.account;
+        let old = rooms.join_as(
+            Lang::Pt,
+            "Ana".to_string(),
+            crate::guest::look(),
+            Some(seat),
+            HashSet::new(),
+        );
+        let old_id = old.id;
+        // Someone else in the plaza, who would see the old tab's walk.
+        let mut watcher = rooms.join(Lang::Pt);
+        let mut old = session(socket, Arc::clone(&rooms), old);
+
+        // The new tab takes the seat; the old one has not heard yet.
+        let _new_seat = rooms.take_seat(account);
+        let late = ClientMsg::MoveTo {
+            to: TilePos { x: 21, y: 14 },
+        };
+        let next = old.on_client_frame(Message::text(encode(&late))).await;
+
+        assert!(matches!(next, Next::Close), "the old tab is closed");
+        // The room handles commands in order: once it has answered this
+        // question, it has seen anything the old tab sent before.
+        watcher.identify(old_id).await;
+        while let Ok(msg) = watcher.outbox.try_recv() {
+            assert!(
+                !matches!(&msg, ServerMsg::Walk { id, .. } if *id == old_id),
+                "the late move was played: {msg:?}"
+            );
+        }
+        // The old tab gets the takeover close.
+        let close = loop {
+            match client.next().await {
+                Some(Ok(tungstenite::Message::Close(Some(frame)))) => break frame,
+                Some(Ok(_)) => {}
+                other => panic!("expected the close frame, got {other:?}"),
+            }
+        };
+        assert_eq!(u16::from(close.code), CLOSE_NO_RECONNECT);
+        assert_eq!(close.reason.as_str(), CLOSE_REASON_REPLACED);
     }
 }
