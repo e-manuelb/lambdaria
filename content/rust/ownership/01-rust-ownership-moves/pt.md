@@ -36,7 +36,7 @@ desc = "Deixe um tipo ser `Copy` só quando o valor inteiro são uns poucos byte
 - Um `&str` é uma visão emprestada: um ponteiro e um tamanho para um texto que mora em outro lugar, como um literal ou uma `String`. Não é dono de nada.
 - Uma regra libera o heap para você: todo valor tem exatamente um dono, e quando o dono sai de escopo, o valor é liberado.
 - Para um parâmetro que só lê texto, prefira `&str`: ele aceita um literal e um `&String` do mesmo jeito.
-- Veja no Lambdaria: `folder_name`, chamada pelo `load_tree` em `crates/content/src/lesson.rs`, transforma um nome de arquivo emprestado em uma `String` dona com `into_owned()`. O `load_tree` também guarda `root.to_path_buf()`, uma cópia dona do caminho, na árvore que devolve.
+- Veja no Lambdaria: `folder_name`, chamada pelo `load_tree` em `crates/content/src/lesson.rs`, recebe o caminho emprestado de uma pasta e devolve o nome da pasta como uma `String` dona, com `into_owned()`. O `load_tree` também guarda `root.to_path_buf()`, uma cópia dona do caminho, na árvore que devolve.
 - Veja o Rust Book, cap. 4.
 ```
 
