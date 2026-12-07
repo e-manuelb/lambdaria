@@ -267,3 +267,35 @@ variant-notice = Shown in { $shown }; the { $track } version is coming.
 lessons-loading = Loading…
 lessons-error = Couldn't load the lessons. Try again.
 lessons-retry = Try again
+
+# The lesson IDE (M3 Task 16, reference m3-lessons-ide): the header, the
+# explorer, the editor, the notes, the terminal and the phone's drawers.
+# File names, chapter titles, notes and panels come from the content.
+ide-chapter-title = Chapter { $k }/{ $n }: { $title }
+ide-extra-title = Extra: { $title }
+ide-summary = Summary
+ide-step = Step { $i } of { $n }
+ide-files = Files
+ide-notes = Notes
+ide-terminal = Terminal
+ide-run = Run
+ide-next = Next
+ide-next-locked = Finish this step to go on
+ide-tap-skip = Tap to skip
+ide-file-done = done
+ide-file-current = current
+ide-file-locked = locked
+# The chapter's questions are the last file of every chapter.
+ide-quiz-file = quiz.sh
+ide-note-line = Line { $n }
+ide-note-of = Note { $i } of { $n }
+ide-note-prev = Previous note
+ide-note-next = Next note
+ide-note-hint = Tap a marked line to see its note.
+# $file is the example's file name.
+ide-terminal-idle = Tap Run to run { $file }.
+ide-exit-code = process exited with code { $code }
+# Shown where a trap, an incident or the questions go, while they cannot
+# be played (until the study session drives them, M3 Task 17).
+assessment-unavailable = Assessment unavailable right now.
+assessment-unavailable-hint = This chapter's questions will be back soon. You can reread the files meanwhile.

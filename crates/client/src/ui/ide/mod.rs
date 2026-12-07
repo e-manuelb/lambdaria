@@ -1,0 +1,1377 @@
+//! The lesson IDE (M3 Task 16), as the approved reference `m3-lessons-ide`
+//! draws it (`lessons.html?screen=ide`): the reading half of a chapter.
+//!
+//! - A header with "Chapter k/n: title" (or "Extra: title"), "Step i of
+//!   n" and Close, and the chapter's summary (behind a "Summary" button on
+//!   a phone).
+//! - The explorer with the chapter's files in order and `quiz.sh` last,
+//!   each done, current or locked; the tabs of the files opened so far.
+//! - The editor (`editor.rs`): line numbers, syntax colours
+//!   (`highlight.rs`) or `md` styling (`mdline.rs`), notes marked in the
+//!   gutter, and the typing effect with "Tap to skip".
+//! - The notes (the clicked line's, the first by default, with arrows) and
+//!   the side panels (`panels.rs`); the terminal's "Run" (`terminal.rs`).
+//! - "Next", locked until the step is done.
+//! - On a phone: the editor first, and a bottom bar with Files, Notes and
+//!   Terminal, each a drawer over the editor (one at a time), and the main
+//!   action.
+//!
+//! Nothing here is judged yet: traps, incidents and `quiz.sh` show a
+//! placeholder until the study session drives them (M3 Task 17). The
+//! steps are plain Rust (`IdeState`), tested on the host.
+
+pub mod editor;
+pub mod highlight;
+mod html;
+pub mod mdline;
+pub mod panels;
+pub mod terminal;
+
+use std::collections::BTreeMap;
+use std::rc::Rc;
+use std::time::Duration;
+
+use lambdaria_shared::content::Track;
+use lambdaria_shared::lesson::{ChapterView, FileRoleView, LessonView, PanelView};
+use leptos::html::Div;
+use leptos::prelude::*;
+
+use crate::content::pick_variant;
+use crate::i18n::{Arg, Lang, t, t_args};
+use crate::ui::catalog::LOCK_ICON;
+use crate::ui::player_card::{CLOSE_ICON, Icon};
+
+use editor::{Line, Marks, TYPE_TICK_MS, Typing, lay_out, lines_html};
+use panels::panel_html;
+use terminal::{RUN_TICK_MS, Run, term_html};
+
+/// A tick: done.
+const CHECK_ICON: &str = r#"<path d="M5 12.5 10 17 19 7.5" style="stroke-width:3"/>"#;
+/// A small filled square: the current file.
+const SQUARE_ICON: &str =
+    r#"<rect x="6" y="6" width="12" height="12" fill="currentColor" stroke="none"/>"#;
+const PLAY_ICON: &str = r#"<path d="M8 5.5v13l10-6.5z"/>"#;
+const NEXT_ICON: &str = r#"<path d="M5 12h13M13 6.5 18.5 12 13 17.5"/>"#;
+const FILES_ICON: &str = r#"<path d="M3.5 6.5h6l2 2h9V19h-17z"/>"#;
+const NOTES_ICON: &str = r#"<path d="M6 3.5h12v17H6z"/><path d="M9 8.5h6M9 12h6M9 15.5h3.5"/>"#;
+const TERM_ICON: &str = r#"<path d="M3.5 5h17v14h-17z"/><path d="M7 10l3 2.5L7 15M12.5 15.5H17"/>"#;
+const INFO_ICON: &str = concat!(
+    r#"<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5"/>"#,
+    r#"<circle cx="12" cy="7.8" r=".9" fill="currentColor" stroke="none"/>"#
+);
+const SKIP_ICON: &str = r#"<path d="M5 6l6 6-6 6M12 6l6 6-6 6"/>"#;
+const DOWN_ICON: &str = r#"<path d="M6 9l6 6 6-6"/>"#;
+const UP_ICON: &str = r#"<path d="M6 15l6-6 6 6"/>"#;
+const LEFT_ICON: &str = r#"<path d="M15 6l-6 6 6 6"/>"#;
+const RIGHT_ICON: &str = r#"<path d="M9 6l6 6-6 6"/>"#;
+/// The pixel λ-book of the title bar (12×12 grid).
+const LAMBDA_BOOK: &str = concat!(
+    r##"<path d="M1 2h4v1h1v1h0v7H5v-1H1z" fill="#ffd75e"/>"##,
+    r##"<path d="M7 3h1V2h3v8H7v1H6V4h1z" fill="#d8a93a"/><path d="M6 4h0v7" stroke="#120f18"/>"##,
+    r##"<path d="M2 4h2v1H2zM2 6h2v1H2zM8 4h2v1H8zM8 6h2v1H8z" fill="#8a6d1c"/>"##
+);
+
+/// One IDE file, ready to show: its lines laid out once, when the chapter
+/// opens.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FileData {
+    pub name: String,
+    pub role: FileRoleView,
+    /// The language shown (the variant's), for the icon.
+    pub lang: String,
+    /// Empty for a trap or an incident (their content comes with the
+    /// study session, M3 Task 17).
+    pub lines: Vec<Line>,
+    pub notes: BTreeMap<u16, String>,
+    pub command: Option<String>,
+    pub output: Option<String>,
+    pub panels: Vec<PanelView>,
+    /// The variant notice (spec 7.1): the track whose code is shown, and
+    /// the player's track that has none yet.
+    pub notice: Option<(Track, Track)>,
+}
+
+impl FileData {
+    /// Whether the notes drawer has anything to show.
+    pub fn has_side(&self) -> bool {
+        !self.notes.is_empty() || !self.panels.is_empty()
+    }
+}
+
+/// Every file of `chapter`, with the code variant for a player on `track`
+/// (`None` for a guest).
+pub fn prepare(chapter: &ChapterView, track: Option<Track>) -> Vec<FileData> {
+    chapter
+        .files
+        .iter()
+        .map(|file| {
+            let pick = pick_variant(&file.variants, track);
+            let lang = pick.map_or(&file.lang, |p| &p.variant.lang).clone();
+            let notice = pick.and_then(|p| Some((p.variant.track?, p.missing?)));
+            FileData {
+                name: file.name.clone(),
+                role: file.role,
+                lines: pick
+                    .map(|p| lay_out(&p.variant.code, &lang))
+                    .unwrap_or_default(),
+                lang,
+                notes: pick.map(|p| p.variant.notes.clone()).unwrap_or_default(),
+                command: file.command.clone(),
+                output: pick.and_then(|p| p.variant.output.clone()),
+                panels: file.panels.clone(),
+                notice,
+            }
+        })
+        .collect()
+}
+
+/// A file's place in the chapter, for the explorer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileState {
+    Done,
+    Current,
+    Locked,
+}
+
+/// Step `i`'s place, with `current` the step the player is on.
+pub fn file_state(i: usize, current: usize) -> FileState {
+    // Book ch. 6 (`match` with `cmp`): before, at or after the current step.
+    match i.cmp(&current) {
+        std::cmp::Ordering::Less => FileState::Done,
+        std::cmp::Ordering::Equal => FileState::Current,
+        std::cmp::Ordering::Greater => FileState::Locked,
+    }
+}
+
+/// A drawer of the phone layout.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Drawer {
+    Files,
+    Notes,
+    Terminal,
+}
+
+impl Drawer {
+    /// The name in the IDE's `data-open` and in its buttons' `data-act`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Drawer::Files => "files",
+            Drawer::Notes => "notes",
+            Drawer::Terminal => "terminal",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Drawer> {
+        [Drawer::Files, Drawer::Notes, Drawer::Terminal]
+            .into_iter()
+            .find(|d| d.name() == name)
+    }
+
+    /// The Fluent key of its title.
+    pub fn key(self) -> &'static str {
+        match self {
+            Drawer::Files => "ide-files",
+            Drawer::Notes => "ide-notes",
+            Drawer::Terminal => "ide-terminal",
+        }
+    }
+}
+
+/// What the frame around the editor shows (header, explorer, tabs,
+/// notes, footer, phone bar): it changes on a step, a drawer, a picked
+/// note or a run's end, not on every typing tick.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Frame {
+    pub current: usize,
+    pub viewing: usize,
+    pub steps: usize,
+    /// "Next" is unlocked.
+    pub done: bool,
+    pub open: Option<Drawer>,
+    pub summary: bool,
+    /// The current example was run.
+    pub ran: bool,
+    /// The current step has a terminal (an example).
+    pub has_term: bool,
+    /// The viewed file has notes or panels.
+    pub has_side: bool,
+    /// The viewed file has no code to show (a placeholder instead).
+    pub blank: bool,
+    /// The viewed file is `md`, shown as prose.
+    pub prose: bool,
+    /// The note shown (none while the file types).
+    pub note: Option<u16>,
+}
+
+impl Frame {
+    pub fn body_class(self) -> &'static str {
+        match (self.has_side, self.has_term) {
+            (true, true) => "ide-body",
+            (true, false) => "ide-body noterm",
+            (false, true) => "ide-body noside",
+            (false, false) => "ide-body noside noterm",
+        }
+    }
+
+    pub fn editor_class(self) -> &'static str {
+        if self.blank {
+            "ed blank"
+        } else if self.prose {
+            "ed prose"
+        } else {
+            "ed"
+        }
+    }
+}
+
+/// Where the player is in the chapter. The steps are the files in order,
+/// then `quiz.sh` (step `files.len()`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct IdeState {
+    pub current: usize,
+    /// The file in the editor: the current one or an earlier one.
+    pub viewing: usize,
+    /// The files whose typing has ended.
+    typed: Vec<bool>,
+    /// The current file's typing, while it lasts.
+    pub typing: Option<Typing>,
+    /// The current example's run, once "Run" was pressed.
+    pub run: Option<Run>,
+    /// The note the player picked in the viewed file.
+    note: Option<u16>,
+    pub open: Option<Drawer>,
+    /// The summary is open (phone).
+    pub summary: bool,
+    reduced: bool,
+}
+
+impl IdeState {
+    /// The chapter at its first step.
+    pub fn new(files: &[FileData], reduced_motion: bool) -> IdeState {
+        let mut state = IdeState {
+            current: 0,
+            viewing: 0,
+            typed: vec![false; files.len()],
+            typing: None,
+            run: None,
+            note: None,
+            open: None,
+            summary: false,
+            reduced: reduced_motion,
+        };
+        state.enter(files, 0);
+        state
+    }
+
+    /// Makes step `i` current; its file starts typing.
+    fn enter(&mut self, files: &[FileData], i: usize) {
+        self.current = i;
+        self.viewing = i;
+        self.note = None;
+        self.run = None;
+        self.open = None;
+        self.typing = files
+            .get(i)
+            .filter(|f| !f.lines.is_empty())
+            .map(|f| Typing::new(f.lines.iter().map(|l| l.chars).collect(), self.reduced))
+            .filter(|t| !t.is_done());
+        if self.typing.is_none()
+            && let Some(typed) = self.typed.get_mut(i)
+        {
+            *typed = true;
+        }
+    }
+
+    /// How many steps: the files and `quiz.sh`.
+    pub fn steps(&self) -> usize {
+        self.typed.len() + 1
+    }
+
+    /// Whether the current step is done, so "Next" unlocks.
+    pub fn is_done(&self, files: &[FileData]) -> bool {
+        let Some(file) = files.get(self.current) else {
+            // `quiz.sh`: its questions come with M3 Task 17.
+            return false;
+        };
+        // Book ch. 6 (`match` on the role): every role says what "done"
+        // means for it.
+        match file.role {
+            FileRoleView::Idea => self.typed[self.current],
+            FileRoleView::Example => self.run.as_ref().is_some_and(Run::is_done),
+            // Placeholders until the server judges them (M3 Task 17).
+            FileRoleView::Trap | FileRoleView::Incident => true,
+        }
+    }
+
+    /// "Next": the following step, if this one is done.
+    pub fn next(&mut self, files: &[FileData]) -> bool {
+        if !self.is_done(files) || self.current + 1 >= self.steps() {
+            return false;
+        }
+        self.enter(files, self.current + 1);
+        true
+    }
+
+    /// Shows file `i` in the editor, if it was opened already.
+    pub fn show(&mut self, i: usize) {
+        if i <= self.current {
+            self.viewing = i;
+            self.note = None;
+        }
+    }
+
+    /// One typing tick. Returns whether more is to come.
+    pub fn tick_typing(&mut self) -> bool {
+        let more = self.typing.as_mut().is_some_and(Typing::tick);
+        if !more {
+            self.end_typing();
+        }
+        more
+    }
+
+    fn end_typing(&mut self) {
+        if self.typing.take().is_some() {
+            self.typed[self.current] = true;
+        }
+    }
+
+    /// A tap on the editor or the terminal: ends the typing, or else the
+    /// run's output. Returns whether anything was cut short.
+    pub fn skip(&mut self) -> bool {
+        if self.typing.is_some() {
+            self.end_typing();
+            true
+        } else if let Some(run) = self.run.as_mut().filter(|run| !run.is_done()) {
+            run.skip();
+            true
+        } else {
+            false
+        }
+    }
+
+    /// "Run" on the current example: the typing ends and the output starts.
+    pub fn start_run(&mut self, files: &[FileData]) -> bool {
+        let Some(file) = files
+            .get(self.current)
+            .filter(|f| f.role == FileRoleView::Example)
+        else {
+            return false;
+        };
+        self.end_typing();
+        self.viewing = self.current;
+        self.run = Some(Run::start(
+            file.command.as_deref(),
+            file.output.as_deref(),
+            self.reduced,
+        ));
+        true
+    }
+
+    /// One line of the run's output. Returns whether more is to come.
+    pub fn tick_run(&mut self) -> bool {
+        self.run.as_mut().is_some_and(Run::tick)
+    }
+
+    /// What the frame shows now.
+    pub fn frame(&self, files: &[FileData]) -> Frame {
+        let viewed = files.get(self.viewing);
+        Frame {
+            current: self.current,
+            viewing: self.viewing,
+            steps: self.steps(),
+            done: self.is_done(files),
+            open: self.open,
+            summary: self.summary,
+            ran: self.run.is_some(),
+            has_term: files
+                .get(self.current)
+                .is_some_and(|f| f.role == FileRoleView::Example),
+            has_side: viewed.is_some_and(FileData::has_side),
+            blank: viewed.is_none_or(|f| f.lines.is_empty()),
+            prose: viewed.is_some_and(|f| f.lang == "md"),
+            note: self.note_line(files),
+        }
+    }
+
+    /// What the editor draws over the viewed file's lines.
+    pub fn marks(&self, files: &[FileData]) -> Marks {
+        Marks {
+            selected: self.note_line(files),
+            typing: self.typing_in(self.viewing),
+        }
+    }
+
+    /// The typing position in file `i`, if it is being typed.
+    pub fn typing_in(&self, i: usize) -> Option<(usize, usize)> {
+        self.typing
+            .as_ref()
+            .filter(|_| i == self.current)
+            .map(Typing::at)
+    }
+
+    /// The note shown for the viewed file: the one picked, or the first;
+    /// none while it types.
+    pub fn note_line(&self, files: &[FileData]) -> Option<u16> {
+        if self.typing_in(self.viewing).is_some() {
+            return None;
+        }
+        let notes = &files.get(self.viewing)?.notes;
+        self.note
+            .filter(|line| notes.contains_key(line))
+            .or_else(|| notes.keys().next().copied())
+    }
+
+    /// Picks the note of `line`, if it has one.
+    pub fn pick_note(&mut self, files: &[FileData], line: u16) -> bool {
+        let noted = files
+            .get(self.viewing)
+            .is_some_and(|f| f.notes.contains_key(&line));
+        if noted {
+            self.note = Some(line);
+        }
+        noted
+    }
+
+    /// The previous (`-1`) or next (`1`) note.
+    pub fn step_note(&mut self, files: &[FileData], by: isize) {
+        let Some(file) = files.get(self.viewing) else {
+            return;
+        };
+        let lines: Vec<u16> = file.notes.keys().copied().collect();
+        let at = self
+            .note_line(files)
+            .and_then(|line| lines.iter().position(|&l| l == line));
+        if let Some(line) = at
+            .and_then(|at| at.checked_add_signed(by))
+            .and_then(|at| lines.get(at))
+        {
+            self.note = Some(*line);
+        }
+    }
+
+    /// Opens a drawer, or closes it if it is open.
+    pub fn toggle(&mut self, drawer: Drawer) {
+        self.open = if self.open == Some(drawer) {
+            None
+        } else {
+            Some(drawer)
+        };
+    }
+}
+
+/// Whether the window is wide (the desktop layout); a phone gets the
+/// drawers.
+fn wide() -> bool {
+    window()
+        .inner_width()
+        .ok()
+        .and_then(|w| w.as_f64())
+        .is_some_and(|w| w >= crate::chat_log::WIDE_PX)
+}
+
+/// The colour of a file icon's band, by language.
+fn icon_band(lang: &str) -> &'static str {
+    match lang {
+        "md" | "quiz" => "#ffd75e",
+        "java" => "#ff8f6b",
+        "kotlin" => "#c9a7ff",
+        "sql" => "#8fd0ff",
+        "bash" | "sh" => "#9ad67a",
+        "yaml" => "#ff8fc0",
+        "json" => "#f2c14a",
+        "log" => "#b8b0c8",
+        _ => "#e9e3f2",
+    }
+}
+
+/// Writes a pixel page with a band in the language's colour (`quiz` for
+/// `quiz.sh`, with its mark).
+fn file_icon(out: &mut String, lang: &str) {
+    out.push_str(concat!(
+        r#"<svg class="fico" width="16" height="20" viewBox="0 0 8 10" shape-rendering="crispEdges" aria-hidden="true">"#,
+        r##"<path d="M0 0h6v1h1v1h1v8H0z" fill="#120f18"/><path d="M1 1h4v2h2v6H1z" fill="#e9e3f2"/>"##,
+        r##"<path d="M5 1h1v1h1v1H5z" fill="#a59cb5"/><path d="M1 2h3v1H1zM1 4h4v1H1z" fill="#6e6680"/>"##,
+        r#"<path d="M1 6h6v3H1z" fill=""#
+    ));
+    out.push_str(icon_band(lang));
+    out.push_str(r#""/>"#);
+    if lang == "quiz" {
+        out.push_str(r##"<path d="M3 6h2v1H3zM4 7h1v1H4zM3 8h1v1H3z" fill="#120f18"/>"##);
+    }
+    out.push_str("</svg>");
+}
+
+/// Writes an outline icon, as the `Icon` component draws it.
+fn icon(out: &mut String, paths: &str) {
+    out.push_str(concat!(
+        r#"<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" "#,
+        r#"stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">"#
+    ));
+    out.push_str(paths);
+    out.push_str("</svg>");
+}
+
+/// The number in `data-n` of the element under a click (or its closest
+/// parent that has one): the step, line or note button clicked.
+// Book ch. 10 (generics with a trait bound): any `T` that `parse` can make
+// (`usize`, `u16`, `isize`), so one helper reads every kind of number.
+fn clicked_n<T: std::str::FromStr>(ev: &web_sys::MouseEvent, selector: &str) -> Option<T> {
+    clicked(ev, selector, "data-n")?.parse().ok()
+}
+
+/// The `attr` of the element under a click, or of its closest parent that
+/// matches `selector`.
+fn clicked(ev: &web_sys::MouseEvent, selector: &str, attr: &str) -> Option<String> {
+    use wasm_bindgen::JsCast;
+    // Book ch. 6 (`?` on `Option`): any missing piece (no target, not an
+    // element, not inside such an element) ends with `None`.
+    let target = ev.target()?.dyn_into::<web_sys::Element>().ok()?;
+    let found = target.closest(selector).ok()??;
+    found.get_attribute(attr)
+}
+
+/// Runs `tick` every `ms` until it returns `false`; a new call replaces
+/// the old timer.
+fn animate(slot: StoredValue<Option<IntervalHandle>>, ms: u64, tick: impl Fn() -> bool + 'static) {
+    if let Some(old) = slot.get_value() {
+        old.clear();
+    }
+    // Book ch. 13 (closures): the timer keeps the closure and calls it on
+    // every tick; it clears itself once `tick` says there is no more.
+    let handle = set_interval_with_handle(
+        move || {
+            if !tick()
+                && let Some(handle) = slot.get_value()
+            {
+                handle.clear();
+                slot.set_value(None);
+            }
+        },
+        Duration::from_millis(ms),
+    )
+    .ok();
+    slot.set_value(handle);
+}
+
+/// The name of a track, in the player's language (the `track-<id>` keys
+/// of the first-login screen).
+fn track_name(lang: Lang, track: Track) -> String {
+    t(lang, &format!("track-{}", track.id()))
+}
+
+/// The IDE on chapter `chapter` of `lesson`.
+#[component]
+pub fn Ide(
+    lang: Lang,
+    lesson: Rc<LessonView>,
+    /// The chapter's `index` (from 1).
+    chapter: u8,
+    /// The player's track (`None` for a guest): picks the code variant.
+    mine: Option<Track>,
+    on_close: Callback<()>,
+) -> impl IntoView {
+    let l = lang;
+    // Book ch. 9 (`?` on `Option`): an unknown chapter draws nothing.
+    let chapter = lesson.chapters.iter().find(|c| c.index == chapter)?;
+    let files = prepare(chapter, mine);
+    let state = RwSignal::new(IdeState::new(&files, crate::scene::reduced_motion()));
+    let files = StoredValue::new_local(files);
+    // `StoredValue` is a `Copy` handle, so every closure below can keep one.
+    let quiz_name = StoredValue::new(t(l, "ide-quiz-file"));
+
+    // Book ch. 3 (`if` is an expression): the extra chapter has its own
+    // title; a required one says where it sits.
+    let title = StoredValue::new(if chapter.extra {
+        t_args(
+            l,
+            "ide-extra-title",
+            &[("title", Arg::Text(&chapter.title))],
+        )
+    } else {
+        let n = lesson.chapters.iter().filter(|c| !c.extra).count();
+        t_args(
+            l,
+            "ide-chapter-title",
+            &[
+                ("k", Arg::Num(i64::from(chapter.index))),
+                ("n", Arg::Num(n as i64)),
+                ("title", Arg::Text(&chapter.title)),
+            ],
+        )
+    });
+    let mut summary = String::new();
+    for item in &chapter.summary {
+        html::rich_in(&mut summary, "li", "", item);
+    }
+
+    // The timers: the typing and the terminal's output.
+    let typer = StoredValue::new(None::<IntervalHandle>);
+    let runner = StoredValue::new(None::<IntervalHandle>);
+    on_cleanup(move || {
+        for slot in [typer, runner] {
+            if let Some(handle) = slot.get_value() {
+                handle.clear();
+            }
+        }
+    });
+    #[cfg(debug_assertions)]
+    let type_ms = crate::debug::ide_type_ms().unwrap_or(TYPE_TICK_MS);
+    #[cfg(not(debug_assertions))]
+    let type_ms = TYPE_TICK_MS;
+    let start_typing = move || {
+        if state.with_untracked(|s| s.typing.is_some()) {
+            animate(typer, type_ms, move || {
+                let mut more = false;
+                state.update(|s| more = s.tick_typing());
+                more
+            });
+        }
+    };
+    start_typing();
+
+    // What each part of the screen depends on, so it is rebuilt only when
+    // that changes: the frame on a step, a drawer or a run's end; the
+    // editor also on every typing tick; the terminal on each output line.
+    let frame = Memo::new(move |_| state.with(|s| files.with_value(|f| s.frame(f))));
+    let marks = Memo::new(move |_| state.with(|s| (s.viewing, s.marks(&files.read_value()))));
+    let run_lines = Memo::new(move |_| state.with(|s| s.run.clone()));
+    // A step's name and icon; the step after the files is `quiz.sh`.
+    let name_of = move |i: usize| {
+        files.with_value(|f| {
+            f.get(i).map_or_else(
+                || (quiz_name.get_value(), "quiz".to_string()),
+                |f| (f.name.clone(), f.lang.clone()),
+            )
+        })
+    };
+
+    let skip = move || {
+        state.update(|s| {
+            s.skip();
+        })
+    };
+    let next = move || {
+        let mut moved = false;
+        state.update(|s| moved = files.with_value(|f| s.next(f)));
+        if moved {
+            start_typing();
+        }
+    };
+    let run = move || {
+        let mut started = false;
+        state.update(|s| {
+            started = files.with_value(|f| s.start_run(f));
+            if started && !wide() {
+                s.open = Some(Drawer::Terminal);
+            }
+        });
+        if started && state.with_untracked(|s| s.run.as_ref().is_some_and(|r| !r.is_done())) {
+            animate(runner, RUN_TICK_MS, move || {
+                let mut more = false;
+                state.update(|s| more = s.tick_run());
+                more
+            });
+        }
+    };
+    let show = move |i: usize| {
+        state.update(|s| {
+            s.show(i);
+            if !wide() {
+                s.open = None;
+            }
+        })
+    };
+    let on_line = move |line: u16| {
+        state.update(|s| {
+            if s.skip() {
+                return;
+            }
+            if files.with_value(|f| s.pick_note(f, line)) && !wide() {
+                s.open = Some(Drawer::Notes);
+            }
+        })
+    };
+    // A click on a line picks its note; anywhere else in the editor skips
+    // the typing.
+    let on_editor = move |ev: web_sys::MouseEvent| match clicked_n::<u16>(&ev, ".l") {
+        Some(line) => on_line(line),
+        None => skip(),
+    };
+    let toggle = move |drawer: Drawer| state.update(|s| s.toggle(drawer));
+
+    // The header's step and, on a phone, the summary button.
+    let step_and_summary = move || {
+        let fr = frame.get();
+        let step = t_args(
+            l,
+            "ide-step",
+            &[
+                ("i", Arg::Num(fr.current as i64 + 1)),
+                ("n", Arg::Num(fr.steps as i64)),
+            ],
+        );
+        let mut out = String::new();
+        html::span(&mut out, "stp", &step);
+        out.push_str("<button class=\"sumbtn\" type=\"button\" data-act=\"sum\" aria-expanded=\"");
+        out.push_str(if fr.summary { "true\">" } else { "false\">" });
+        html::text(&mut out, &t(l, "ide-summary"));
+        icon(&mut out, if fr.summary { UP_ICON } else { DOWN_ICON });
+        out.push_str("</button>");
+        out
+    };
+
+    // The explorer: every file and `quiz.sh`, with its state. Its HTML
+    // is one string (see `html`); a click finds the step by its `data-n`.
+    let explorer = move || {
+        let fr = frame.get();
+        let mut out = String::new();
+        for i in 0..fr.steps {
+            let (name, lang) = name_of(i);
+            let state = file_state(i, fr.current);
+            let (class, key, mark) = match state {
+                FileState::Done => ("fr done", "ide-file-done", CHECK_ICON),
+                FileState::Current => ("fr cur", "ide-file-current", SQUARE_ICON),
+                FileState::Locked => ("fr locked", "ide-file-locked", LOCK_ICON),
+            };
+            out.push_str("<li><button type=\"button\" class=\"");
+            out.push_str(class);
+            if i == fr.viewing && state != FileState::Current {
+                out.push_str(" view");
+            }
+            out.push_str("\" data-n=\"");
+            out.push_str(&i.to_string());
+            if state == FileState::Locked {
+                out.push_str("\" aria-disabled=\"true");
+            }
+            out.push_str("\" aria-label=\"");
+            html::text(&mut out, &name);
+            out.push_str(", ");
+            html::text(&mut out, &t(l, key));
+            out.push_str("\">");
+            file_icon(&mut out, &lang);
+            html::span(&mut out, "nm", &name);
+            out.push_str("<span class=\"fs\">");
+            icon(&mut out, mark);
+            out.push_str("</span></button></li>");
+        }
+        out
+    };
+    let on_step = move |ev: web_sys::MouseEvent| {
+        if let Some(i) = clicked_n::<usize>(&ev, "[data-n]")
+            && i <= frame.get_untracked().current
+        {
+            show(i);
+        }
+    };
+
+    // The tabs of the files opened so far.
+    let tab_bar = NodeRef::<Div>::new();
+    let tabs = move || {
+        let fr = frame.get();
+        let mut out = String::new();
+        for i in 0..=fr.current {
+            let (name, lang) = name_of(i);
+            out.push_str("<button class=\"ft\" role=\"tab\" type=\"button\" data-n=\"");
+            out.push_str(&i.to_string());
+            out.push_str("\" aria-selected=\"");
+            out.push_str(if i == fr.viewing { "true" } else { "false" });
+            out.push_str("\">");
+            file_icon(&mut out, &lang);
+            html::text(&mut out, &name);
+            out.push_str("</button>");
+        }
+        out
+    };
+    let place = Memo::new(move |_| frame.with(|fr| (fr.current, fr.viewing)));
+    // The bar shows the selected tab whole, starting at a tab's edge
+    // (reference choice 20); a new file starts at its top.
+    let editor_box = NodeRef::<Div>::new();
+    Effect::new(move |_| {
+        let _ = place.get();
+        if let Some(ed) = editor_box.get_untracked() {
+            ed.set_scroll_top(0);
+        }
+        if let Some(bar) = tab_bar.get_untracked() {
+            request_animation_frame(move || scroll_tabs(&bar));
+        }
+    });
+
+    // The editor: the viewed file's lines, or a placeholder.
+    let editor = move || {
+        let (viewing, marks) = marks.get();
+        let mut out = String::new();
+        files.with_value(|f| match f.get(viewing).filter(|f| !f.lines.is_empty()) {
+            Some(file) => {
+                if let Some((shown, missing)) = file.notice {
+                    let text = t_args(
+                        l,
+                        "variant-notice",
+                        &[
+                            ("shown", Arg::Text(&track_name(l, shown))),
+                            ("track", Arg::Text(&track_name(l, missing))),
+                        ],
+                    );
+                    out.push_str("<div class=\"vnote\">");
+                    icon(&mut out, INFO_ICON);
+                    html::span(&mut out, "", &text);
+                    out.push_str("</div>");
+                }
+                out.push_str("<div class=\"edi\">");
+                out.push_str(&lines_html(&file.lines, &file.notes, marks));
+                out.push_str("</div>");
+            }
+            None => placeholder(&mut out, l),
+        });
+        out
+    };
+    let skip_button = move || {
+        marks.with(|(_, m)| m.typing.is_some()).then(|| {
+            view! {
+                <button class="skip" type="button" on:click=move |_| skip()>
+                    <Icon paths=SKIP_ICON />{t(l, "ide-tap-skip")}
+                </button>
+            }
+        })
+    };
+
+    // The terminal of the current example.
+    let terminal = move || {
+        let (name, _) = name_of(place.get().0);
+        run_lines.with(|run| term_html(l, run.as_ref(), &name))
+    };
+
+    // The notes and the side panels of the viewed file, as one string; the
+    // note arrows carry the step (-1 or 1) in `data-n`.
+    let side = move || {
+        let fr = frame.get();
+        let mut out = String::new();
+        files.with_value(|f| {
+            let Some(file) = f.get(fr.viewing) else {
+                return;
+            };
+            let count = file.notes.len();
+            if count > 0 {
+                out.push_str("<div class=\"side-h\"><h4 class=\"sec-h notes-h\">");
+                icon(&mut out, NOTES_ICON);
+                html::text(&mut out, &t(l, "ide-notes"));
+                out.push_str("</h4>");
+                let at = fr
+                    .note
+                    .and_then(|line| file.notes.keys().position(|&k| k == line));
+                if let Some(at) = at {
+                    let of = t_args(
+                        l,
+                        "ide-note-of",
+                        &[
+                            ("i", Arg::Num(at as i64 + 1)),
+                            ("n", Arg::Num(count as i64)),
+                        ],
+                    );
+                    out.push_str("<span class=\"nnav\">");
+                    note_arrow(&mut out, &t(l, "ide-note-prev"), "-1", at == 0, LEFT_ICON);
+                    html::span(&mut out, "", &of);
+                    note_arrow(
+                        &mut out,
+                        &t(l, "ide-note-next"),
+                        "1",
+                        at + 1 >= count,
+                        RIGHT_ICON,
+                    );
+                    out.push_str("</span>");
+                }
+                out.push_str("</div>");
+                // The picked line's note, or the hint (while it types).
+                match fr
+                    .note
+                    .and_then(|line| Some((line, file.notes.get(&line)?)))
+                {
+                    Some((line, text)) => {
+                        out.push_str("<div class=\"note\">");
+                        let chip = t_args(l, "ide-note-line", &[("n", Arg::Num(i64::from(line)))]);
+                        html::span(&mut out, "nl", &chip);
+                        html::rich_in(&mut out, "div", "", text);
+                    }
+                    None => {
+                        out.push_str("<div class=\"note empty\">");
+                        html::rich_in(&mut out, "div", "", &t(l, "ide-note-hint"));
+                    }
+                }
+                out.push_str("</div>");
+            }
+            for panel in &file.panels {
+                panel_html(&mut out, panel);
+            }
+        });
+        out
+    };
+    let on_note_arrow = move |ev: web_sys::MouseEvent| {
+        if let Some(by) = clicked_n::<isize>(&ev, "button[data-n]") {
+            state.update(|s| files.with_value(|f| s.step_note(f, by)));
+        }
+    };
+
+    // "Run" for an example, and "Next", locked until the step is done.
+    let run_button = move |out: &mut String, class: &str| {
+        action(
+            out,
+            class,
+            "run",
+            Some(PLAY_ICON),
+            &t(l, "ide-run"),
+            None,
+            None,
+        );
+    };
+    let next_button = move |out: &mut String, done: bool| {
+        if done {
+            action(
+                out,
+                "pbtn go",
+                "next",
+                None,
+                &t(l, "ide-next"),
+                Some(NEXT_ICON),
+                None,
+            );
+        } else {
+            let hint = t(l, "ide-next-locked");
+            action(
+                out,
+                "pbtn locked",
+                "",
+                Some(LOCK_ICON),
+                &t(l, "ide-next"),
+                None,
+                Some(&hint),
+            );
+        }
+    };
+    let ran_class = move |fr: Frame| if fr.ran { "pbtn run ran" } else { "pbtn run" };
+    // The footer: the viewed file, "Run" (an example) and "Next".
+    let footer = move || {
+        let fr = frame.get();
+        let (name, lang) = name_of(fr.viewing);
+        let mut out = String::from("<span class=\"where\">");
+        file_icon(&mut out, &lang);
+        out.push_str("<b>");
+        html::text(&mut out, &name);
+        out.push_str("</b></span>");
+        if fr.has_term {
+            run_button(&mut out, ran_class(fr));
+        }
+        next_button(&mut out, fr.done);
+        out
+    };
+    // The phone's bar: Files, Notes and Terminal, and the main action
+    // ("Run" until the example ran, then "Next").
+    let phone_bar = move || {
+        let fr = frame.get();
+        let mut out = String::new();
+        for (drawer, paths, key, enabled) in [
+            (Drawer::Files, FILES_ICON, "ide-files", true),
+            (Drawer::Notes, NOTES_ICON, "ide-notes", fr.has_side),
+            (Drawer::Terminal, TERM_ICON, "ide-terminal", fr.has_term),
+        ] {
+            out.push_str("<button class=\"tg\" type=\"button\" ");
+            if enabled {
+                out.push_str("data-act=\"");
+                out.push_str(drawer.name());
+                out.push('"');
+            } else {
+                out.push_str("aria-disabled=\"true\"");
+            }
+            out.push_str(if fr.open == Some(drawer) {
+                " aria-pressed=\"true\">"
+            } else {
+                " aria-pressed=\"false\">"
+            });
+            icon(&mut out, paths);
+            html::text(&mut out, &t(l, key));
+            out.push_str("</button>");
+        }
+        if fr.has_term && !fr.ran {
+            run_button(&mut out, "pbtn go");
+        } else {
+            next_button(&mut out, fr.done);
+        }
+        out
+    };
+    // A drawer's title bar (phone); the terminal's also has "Run".
+    let drawer_head = move |out: &mut String, drawer: Drawer, fr: Frame| {
+        out.push_str("<div class=\"drw-h\"><h3>");
+        html::text(out, &t(l, drawer.key()));
+        out.push_str("</h3>");
+        if drawer == Drawer::Terminal && fr.has_term {
+            run_button(out, ran_class(fr));
+        }
+        out.push_str("<button class=\"icon-btn\" type=\"button\" data-act=\"");
+        out.push_str(drawer.name());
+        out.push_str("\" aria-label=\"");
+        html::text(out, &t(l, "dialog-close"));
+        out.push_str("\">");
+        icon(out, CLOSE_ICON);
+        out.push_str("</button></div>");
+    };
+    // A section title with its icon (wide screens).
+    let section = move |out: &mut String, paths: &str, key: &str| {
+        out.push_str("<h4 class=\"sec-h\">");
+        icon(out, paths);
+        html::text(out, &t(l, key));
+        out.push_str("</h4>");
+    };
+    // The explorer's drawer: its title bars and the list.
+    let explorer_box = move || {
+        let mut out = String::new();
+        drawer_head(&mut out, Drawer::Files, frame.get());
+        section(&mut out, FILES_ICON, "ide-files");
+        out.push_str("<ul class=\"fl\">");
+        out.push_str(&explorer());
+        out.push_str("</ul>");
+        out
+    };
+    // The terminal's title bars.
+    let term_head = move || {
+        let mut out = String::new();
+        drawer_head(&mut out, Drawer::Terminal, frame.get());
+        out.push_str("<div class=\"term-h\">");
+        section(&mut out, TERM_ICON, "ide-terminal");
+        out.push_str("</div>");
+        out
+    };
+    // The notes' drawer: its title bar, the notes and the panels.
+    let side_box = move || {
+        let mut out = String::new();
+        drawer_head(&mut out, Drawer::Notes, frame.get());
+        out.push_str("<div class=\"side-scroll\">");
+        out.push_str(&side());
+        out.push_str("</div>");
+        out
+    };
+    // The header: the book, the title, the step, "Summary" and Close.
+    let header = move || {
+        let mut out = String::from(
+            r#"<svg class="lam" viewBox="0 0 12 12" shape-rendering="crispEdges" aria-hidden="true">"#,
+        );
+        out.push_str(LAMBDA_BOOK);
+        out.push_str("</svg><h2 id=\"ide-t\">");
+        title.with_value(|title| html::text(&mut out, title));
+        out.push_str("</h2>");
+        out.push_str(&step_and_summary());
+        out.push_str(
+            "<button class=\"btn ghost small\" type=\"button\" data-act=\"close\" aria-label=\"",
+        );
+        let close = t(l, "dialog-close");
+        html::text(&mut out, &close);
+        out.push_str("\">");
+        icon(&mut out, CLOSE_ICON);
+        html::span(&mut out, "lbl", &close);
+        out.push_str("</button>");
+        out
+    };
+    // Every button above carries its action in `data-act`, so one handler
+    // on the whole IDE serves them all.
+    let on_act = move |ev: web_sys::MouseEvent| {
+        let Some(act) = clicked(&ev, "[data-act]", "data-act") else {
+            return;
+        };
+        match act.as_str() {
+            "sum" => state.update(|s| s.summary = !s.summary),
+            "run" => run(),
+            "next" => next(),
+            "dim" => state.update(|s| s.open = None),
+            "close" => on_close.run(()),
+            name => {
+                if let Some(drawer) = Drawer::from_name(name) {
+                    toggle(drawer);
+                }
+            }
+        }
+    };
+
+    // Book ch. 6 (enums): which part of the screen to write. All parts go
+    // through one closure, so the `.wasm` holds one copy of the code that
+    // keeps an element's HTML up to date, not one per part.
+    let write = move |part: Part| match part {
+        Part::Header => header(),
+        Part::Explorer => explorer_box(),
+        Part::Tabs => tabs(),
+        Part::Editor => editor(),
+        Part::TermHead => term_head(),
+        Part::Terminal => terminal(),
+        Part::Side => side_box(),
+        Part::Footer => footer(),
+        Part::Bar => phone_bar(),
+    };
+    let part = move |part: Part| move || write(part);
+
+    Some(view! {
+        <div class=move || if frame.get().summary { "ide sum-open" } else { "ide" }
+            role="dialog" aria-modal="true" aria-labelledby="ide-t" on:click=on_act
+            data-open=move || frame.get().open.map(Drawer::name)>
+            <div class="ide-h" inner_html=part(Part::Header)></div>
+            <ul class="ide-sum" aria-label=t(l, "ide-summary") inner_html=summary></ul>
+            <div class=move || frame.get().body_class()>
+                <nav class="exp" aria-label=t(l, "ide-files") on:click=on_step inner_html=part(Part::Explorer)></nav>
+                <div class="mid">
+                    <div class="ftabs" role="tablist" node_ref=tab_bar on:click=on_step inner_html=part(Part::Tabs)></div>
+                    <div class="edw">
+                        <div class=move || frame.get().editor_class() node_ref=editor_box
+                            on:click=on_editor inner_html=part(Part::Editor)></div>
+                        {skip_button}
+                    </div>
+                    <section class="term" aria-label=t(l, "ide-terminal")>
+                        <div class="dc" inner_html=part(Part::TermHead)></div>
+                        <div class="term-b" aria-live="polite" on:click=move |_| skip() inner_html=part(Part::Terminal)></div>
+                    </section>
+                </div>
+                <aside class="side" aria-label=t(l, "ide-notes") on:click=on_note_arrow inner_html=part(Part::Side)></aside>
+                <div class="dim" data-act="dim"></div>
+            </div>
+            <div class="ide-f" inner_html=part(Part::Footer)></div>
+            <div class="ide-bar" inner_html=part(Part::Bar)></div>
+        </div>
+    })
+}
+
+/// A part of the IDE whose HTML is written as one string.
+#[derive(Debug, Clone, Copy)]
+enum Part {
+    Header,
+    Explorer,
+    Tabs,
+    Editor,
+    TermHead,
+    Terminal,
+    Side,
+    Footer,
+    Bar,
+}
+
+/// A note arrow: `by` is the step it takes (`-1` or `1`).
+fn note_arrow(out: &mut String, label: &str, by: &str, disabled: bool, paths: &str) {
+    out.push_str("<button class=\"icon-btn\" type=\"button\" data-n=\"");
+    out.push_str(by);
+    out.push_str("\" aria-label=\"");
+    html::text(out, label);
+    out.push('"');
+    if disabled {
+        out.push_str(" disabled");
+    }
+    out.push('>');
+    icon(out, paths);
+    out.push_str("</button>");
+}
+
+/// Writes a pixel button of the footer and the phone bar: Run, Next, or
+/// Next locked (`hint` says why, and the button has no action).
+fn action(
+    out: &mut String,
+    class: &str,
+    act: &str,
+    lead: Option<&str>,
+    text: &str,
+    trail: Option<&str>,
+    hint: Option<&str>,
+) {
+    out.push_str("<button type=\"button\" class=\"");
+    out.push_str(class);
+    out.push('"');
+    // Book ch. 6 (`if let`): a locked button has a hint and no action.
+    if let Some(hint) = hint {
+        out.push_str(" aria-disabled=\"true\" title=\"");
+        html::text(out, hint);
+        out.push_str("\" aria-label=\"");
+        html::text(out, text);
+        out.push_str(" · ");
+        html::text(out, hint);
+        out.push('"');
+    } else {
+        out.push_str(" data-act=\"");
+        out.push_str(act);
+        out.push('"');
+    }
+    out.push('>');
+    if let Some(paths) = lead {
+        icon(out, paths);
+    }
+    html::text(out, text);
+    if let Some(paths) = trail {
+        icon(out, paths);
+    }
+    out.push_str("</button>");
+}
+
+/// The placeholder of a trap, an incident and `quiz.sh` until the study
+/// session drives them (M3 Task 17): the reference's "Assessment
+/// unavailable" notice, centred in the editor.
+fn placeholder(out: &mut String, l: Lang) {
+    out.push_str("<div class=\"unav banner info\" role=\"status\">");
+    icon(out, INFO_ICON);
+    out.push_str("<span><b>");
+    html::text(out, &t(l, "assessment-unavailable"));
+    out.push_str("</b><p>");
+    html::text(out, &t(l, "assessment-unavailable-hint"));
+    out.push_str("</p></span></div>");
+}
+
+/// Where the tab bar scrolls to: its left edge at a tab's start, with the
+/// selected tab whole (`tabs` holds each tab's left edge and width).
+pub fn tab_scroll(tabs: &[(i32, i32)], selected: usize, visible: i32) -> i32 {
+    let Some(&(left, width)) = tabs.get(selected) else {
+        return 0;
+    };
+    let need = left + width - visible;
+    if need <= 0 {
+        return 0;
+    }
+    // The first tab that starts at or after `need`, so the selected one
+    // still ends inside the bar.
+    let start = tabs
+        .iter()
+        .map(|&(left, _)| left)
+        .find(|&l| l >= need)
+        .unwrap_or(left);
+    start.min(left)
+}
+
+fn scroll_tabs(bar: &web_sys::HtmlDivElement) {
+    use wasm_bindgen::JsCast;
+    let mut tabs = Vec::new();
+    let mut selected = 0;
+    let mut next = bar.first_element_child();
+    while let Some(el) = next {
+        next = el.next_element_sibling();
+        if el.get_attribute("aria-selected").as_deref() == Some("true") {
+            selected = tabs.len();
+        }
+        if let Ok(tab) = el.dyn_into::<web_sys::HtmlElement>() {
+            tabs.push((tab.offset_left(), tab.offset_width()));
+        }
+    }
+    bar.set_scroll_left(tab_scroll(&tabs, selected, bar.client_width()));
+}
+
+#[cfg(test)]
+mod tests {
+    use lambdaria_shared::lesson::{CodeVariant, FileView};
+
+    use super::*;
+
+    fn file(role: FileRoleView, code: &str, notes: &[(u16, &str)]) -> FileView {
+        let variants = match role {
+            FileRoleView::Trap | FileRoleView::Incident => Vec::new(),
+            _ => vec![CodeVariant {
+                track: None,
+                lang: "java".to_string(),
+                code: code.to_string(),
+                output: Some("rtt = 60 ms".to_string()),
+                notes: notes.iter().map(|&(l, n)| (l, n.to_string())).collect(),
+            }],
+        };
+        FileView {
+            name: format!("{role:?}"),
+            role,
+            lang: "java".to_string(),
+            command: Some("java Rtt.java".to_string()),
+            variants,
+            panels: Vec::new(),
+            slot: None,
+        }
+    }
+
+    fn chapter() -> ChapterView {
+        ChapterView {
+            index: 1,
+            title: "RTT".to_string(),
+            summary: Vec::new(),
+            extra: false,
+            files: vec![
+                file(FileRoleView::Idea, "a\nb", &[(2, "two"), (1, "one")]),
+                file(FileRoleView::Example, "x", &[]),
+                file(FileRoleView::Trap, "", &[]),
+            ],
+        }
+    }
+
+    #[test]
+    fn next_waits_for_each_step() {
+        let files = prepare(&chapter(), None);
+        let mut s = IdeState::new(&files, false);
+        assert_eq!(s.steps(), 4, "three files and quiz.sh");
+        assert_eq!(file_state(0, s.current), FileState::Current);
+        assert_eq!(file_state(1, s.current), FileState::Locked);
+
+        // The idea: locked while it types; a tap ends the typing.
+        assert!(s.typing.is_some());
+        assert!(!s.next(&files));
+        assert!(s.skip());
+        assert!(s.is_done(&files));
+        assert!(s.next(&files));
+        assert_eq!((s.current, s.viewing), (1, 1));
+        assert_eq!(file_state(0, s.current), FileState::Done);
+
+        // The example: locked until "Run" has typed its output.
+        s.skip();
+        assert!(!s.is_done(&files));
+        assert!(s.start_run(&files));
+        assert!(!s.is_done(&files));
+        while s.tick_run() {}
+        assert!(s.is_done(&files));
+        assert!(s.next(&files));
+
+        // The trap is a placeholder until Task 17: it does not hold the
+        // player; quiz.sh does.
+        assert!(s.is_done(&files));
+        assert!(s.next(&files));
+        assert_eq!(s.current, 3);
+        assert!(!s.is_done(&files));
+        assert!(!s.next(&files));
+
+        // An earlier file can be shown again; a later one cannot.
+        s.show(0);
+        assert_eq!(s.viewing, 0);
+        s.show(4);
+        assert_eq!(s.viewing, 0);
+    }
+
+    #[test]
+    fn notes_first_by_default_then_picked() {
+        let files = prepare(&chapter(), None);
+        let mut s = IdeState::new(&files, true);
+        // Reduced motion: no typing, the first note shows.
+        assert!(s.typing.is_none());
+        assert_eq!(s.note_line(&files), Some(1));
+        // A line without a note changes nothing; one with a note picks it.
+        assert!(!s.pick_note(&files, 5));
+        assert!(s.pick_note(&files, 2));
+        assert_eq!(s.note_line(&files), Some(2));
+        s.step_note(&files, -1);
+        assert_eq!(s.note_line(&files), Some(1));
+        s.step_note(&files, -1);
+        assert_eq!(s.note_line(&files), Some(1), "no note before the first");
+        s.step_note(&files, 1);
+        assert_eq!(s.note_line(&files), Some(2));
+    }
+
+    #[test]
+    fn drawers_one_at_a_time() {
+        let files = prepare(&chapter(), None);
+        let mut s = IdeState::new(&files, true);
+        s.toggle(Drawer::Files);
+        assert_eq!(s.open, Some(Drawer::Files));
+        s.toggle(Drawer::Notes);
+        assert_eq!(s.open, Some(Drawer::Notes));
+        s.toggle(Drawer::Notes);
+        assert_eq!(s.open, None);
+    }
+
+    #[test]
+    fn tab_bar_scrolls_to_a_tab_start() {
+        // Four tabs of 100 px in a 250 px bar.
+        let tabs = [(0, 100), (100, 100), (200, 100), (300, 100)];
+        assert_eq!(tab_scroll(&tabs, 1, 250), 0, "already whole");
+        assert_eq!(tab_scroll(&tabs, 2, 250), 100);
+        assert_eq!(tab_scroll(&tabs, 3, 250), 200);
+        assert_eq!(tab_scroll(&[], 0, 250), 0);
+    }
+}

@@ -267,3 +267,35 @@ variant-notice = Mostrado em { $shown }; a versão em { $track } está chegando.
 lessons-loading = Carregando…
 lessons-error = Não deu para carregar as lições. Tente de novo.
 lessons-retry = Tentar de novo
+
+# The lesson IDE (M3 Task 16, reference m3-lessons-ide): the header, the
+# explorer, the editor, the notes, the terminal and the phone's drawers.
+# File names, chapter titles, notes and panels come from the content.
+ide-chapter-title = Capítulo { $k }/{ $n }: { $title }
+ide-extra-title = Extra: { $title }
+ide-summary = Resumo
+ide-step = Passo { $i } de { $n }
+ide-files = Arquivos
+ide-notes = Notas
+ide-terminal = Terminal
+ide-run = Executar
+ide-next = Próximo
+ide-next-locked = Termine este passo para seguir
+ide-tap-skip = Toque para pular
+ide-file-done = feito
+ide-file-current = atual
+ide-file-locked = bloqueado
+# The chapter's questions are the last file of every chapter.
+ide-quiz-file = quiz.sh
+ide-note-line = Linha { $n }
+ide-note-of = Nota { $i } de { $n }
+ide-note-prev = Nota anterior
+ide-note-next = Próxima nota
+ide-note-hint = Toque numa linha marcada para ver a nota dela.
+# $file is the example's file name.
+ide-terminal-idle = Toque em Executar para rodar { $file }.
+ide-exit-code = processo terminou com código { $code }
+# Shown where a trap, an incident or the questions go, while they cannot
+# be played (until the study session drives them, M3 Task 17).
+assessment-unavailable = Avaliação indisponível no momento.
+assessment-unavailable-hint = As perguntas deste capítulo voltam em breve. Você pode reler os arquivos enquanto isso.

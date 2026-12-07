@@ -65,6 +65,16 @@
 //!   `masterDone`, on the `after` line with those techniques. Nothing is
 //!   sent to the server: the catalog's progress stays the server's.
 //!
+//! - `?ide=fixture` and `?ide=fixture:2` (M3 Task 16): after the plaza's
+//!   `Welcome`, the lesson IDE opens on chapter 1 (or the extra chapter 2)
+//!   of a synthetic lesson built here from the content fixture's "Round-trip
+//!   time" master, with every file role and panel kind, and one example in
+//!   each language the highlighter knows. With it: `track=kotlin` (or any
+//!   track id) shows the code as a player of that track sees it (the
+//!   variant notice), and `typeMs=<ms>` slows the typing to one tick per
+//!   `<ms>`, so "Tap to skip" can be photographed mid-file. `typeMs` works
+//!   on a real lesson too. The lesson text here is made up, never a quiz's.
+//!
 //! Player names are player data, not interface text, so the guests' names
 //! here need no translation keys. The sheet has no captions; the
 //! screenshot notes describe its layout.
@@ -903,4 +913,227 @@ pub fn chapter_done(query: &str) -> Option<ServerMsg> {
         techniques,
         receipt: None,
     })
+}
+
+/// `?typeMs=<ms>`: the IDE's typing tick (see the module notes).
+pub fn ide_type_ms() -> Option<u64> {
+    let query = web_sys::window()?.location().search().ok()?;
+    crate::ui::query_param(&query, "typeMs")?.parse().ok()
+}
+
+/// `?track=<id>`: the player's track in the IDE (see the module notes).
+pub fn ide_track() -> Option<lambdaria_shared::content::Track> {
+    let query = web_sys::window()?.location().search().ok()?;
+    lambdaria_shared::content::Track::from_id(crate::ui::query_param(&query, "track")?)
+}
+
+/// `?ide=fixture[:k]`: the synthetic lesson and the chapter to open (see
+/// the module notes).
+pub fn ide_fixture(query: &str, lang: Lang) -> Option<(lambdaria_shared::lesson::LessonView, u8)> {
+    let value = crate::ui::query_param(query, "ide")?;
+    let chapter = match value {
+        "fixture" => 1,
+        "fixture:2" => 2,
+        _ => return None,
+    };
+    serde_json::from_value(fixture_lesson(lang == Lang::Pt))
+        .ok()
+        .map(|lesson| (lesson, chapter))
+}
+
+/// The synthetic lesson of `?ide=fixture`, in Portuguese or English, as
+/// the server's JSON.
+fn fixture_lesson(pt: bool) -> serde_json::Value {
+    use serde_json::json;
+    let say = |pt_text: &'static str, en: &'static str| if pt { pt_text } else { en };
+    let idea = if pt {
+        "# Tempo de ida e volta\n\nO pedido viaja até o servidor, e a **resposta** volta.\nO RTT é o tempo entre enviar e receber a resposta.\n\n## Por que importa\n- Toda chamada espera **um RTT** no mínimo.\n- Três chamadas em fila esperam três vezes.\n- Meça com `ping` ou `curl -w`.\n\nFaça **poucas** chamadas, perto dos dados."
+    } else {
+        "# Round-trip time\n\nA request travels to the server, and the **reply** travels back.\nThe RTT is the time between sending and receiving the reply.\n\n## Why it matters\n- Every call waits **one RTT** at least.\n- Three calls in a row wait three times.\n- Measure it with `ping` or `curl -w`.\n\nKeep calls **few**, and close to the data."
+    };
+    let java = format!(
+        "public class Rtt {{\n    public static void main(String[] args) {{\n        long sentAt = 100; // {}\n        long[] replies = {{160, 220, 280}};\n        for (long replyAt : replies) {{\n            System.out.println(\"rtt = \" + (replyAt - sentAt) + \" ms, {}\");\n        }}\n    }}\n}}",
+        say("ms, no relógio do cliente", "ms, on the client's clock"),
+        say("uma linha longa que quebra", "a long line that wraps"),
+    );
+    let out = |text: &str| {
+        (1..=3)
+            .map(|k| format!("rtt = {} ms, {text}", 60 * k))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let example = |name: &str,
+                   lang: &str,
+                   command: &str,
+                   code: &str,
+                   output: &str,
+                   panels: serde_json::Value| {
+        json!({
+            "name": name, "role": "example", "lang": lang, "command": command,
+            "variants": [{ "track": null, "lang": lang, "code": code, "output": output,
+                "notes": { "1": say("A primeira linha.", "The first line.") } }],
+            "panels": panels, "slot": null
+        })
+    };
+    let idea_file = json!(
+                    {
+                        "name": say("ideia.md", "idea.md"), "role": "idea", "lang": "md", "command": null,
+                        "variants": [{ "track": null, "lang": "md", "code": idea, "output": null, "notes": {
+                            "3": say("As duas direções contam.", "Both directions count."),
+                            "8": say("Em fila elas somam; em paralelo, se sobrepõem.", "Calls in a row add up; calls in parallel overlap."),
+                            "11": say("Menos viagens vencem uma rede mais rápida.", "Fewer trips beat a faster network.")
+                        } }],
+                        "panels": [
+                            { "kind": "text", "title": say("Em uma frase", "In one sentence"), "caption": null,
+                              "lines": [say("Enviar, esperar, receber: a espera é o **RTT**.", "Send, wait, receive: the wait is the **RTT**.")] },
+                            { "kind": "flow", "title": say("Uma ida e volta", "One round trip"),
+                              "caption": say("Os dois passos do meio acontecem juntos.", "The two middle steps happen together."),
+                              "steps": [say("cliente envia", "client sends"),
+                                        [say("servidor lê", "server reads"), say("servidor registra", "server logs")],
+                                        say("servidor responde", "server replies"), say("cliente recebe", "client receives")] }
+                        ],
+                        "slot": null
+                    }
+    );
+    let java_file = json!(
+                    {
+                        "name": "Rtt.java", "role": "example", "lang": "java", "command": "java Rtt.java",
+                        "variants": [{ "track": "java", "lang": "java", "code": java,
+                            "output": out(say("uma linha longa que quebra", "a long line that wraps")),
+                            "notes": { "3": say("Hora da resposta menos hora do envio.", "Reply time minus send time."),
+                                       "6": say("Cada resposta soma a sua espera.", "Each reply adds its own wait.") } }],
+                        "panels": [
+                            { "kind": "table", "title": say("RTT por resposta", "RTT per reply"), "caption": null,
+                              "header": [say("Resposta", "Reply"), say("Envio", "Sent"), "RTT"],
+                              "rows": [["160", "100", "60 ms"], ["220", "100", "120 ms"], ["280", "100", "180 ms"]] },
+                            { "kind": "bars", "title": say("Milissegundos por resposta", "Milliseconds per reply"),
+                              "caption": say("Saída do exemplo.", "The example's output."), "unit": "ms", "stacked": false,
+                              "items": [{ "label": "1", "value": 60.0, "color": null, "text": "60 ms" },
+                                        { "label": "2", "value": 120.0, "color": null, "text": "120 ms" },
+                                        { "label": "3", "value": 180.0, "color": null, "text": "180 ms" }] },
+                            { "kind": "list", "title": say("Meça na sua máquina", "Measure it on your machine"), "caption": null,
+                              "items": ["`ping -c 3 example.org`", say("Cada linha mostra uma **ida e volta**.", "Each line shows one **round trip**.")] }
+                        ],
+                        "slot": null
+                    }
+    );
+    let extra_files = vec![
+        example(
+            "Timeout.kt",
+            "kotlin",
+            "kotlin Timeout.kt",
+            "data class Hit(val ms: Long)\n\n@JvmInline value class Ms(val v: Long)\n\nfun main() {\n    val hits = listOf(Hit(60), Hit(2_000))\n    // timeout\n    hits.filter { it.ms > 1_000 }.forEach { println(\"slow: ${it.ms} ms\") }\n}",
+            "slow: 2000 ms",
+            json!([]),
+        ),
+        example(
+            "slow.sql",
+            "sql",
+            "psql -f slow.sql",
+            "-- the slow calls\nSELECT host, count(*) AS calls\nFROM calls\nWHERE rtt_ms > 1000 AND day = '2026-12-07'\nGROUP BY host\nORDER BY calls DESC\nLIMIT 3;",
+            " host  | calls\n-------+------\n api-2 |    14\n(1 row)",
+            json!([]),
+        ),
+        example(
+            "probe.sh",
+            "bash",
+            "bash probe.sh",
+            "#!/usr/bin/env bash\n# time each step of one call\nURL=${1:-https://example.org/}\nfor i in 1 2 3; do\n  curl -so /dev/null -w \"$i: %{time_total}s\\n\" \"$URL\" | tee -a times.txt\ndone\nexport LAST=$?",
+            "1: 0.136s\n2: 0.034s\n3: 0.035s",
+            json!([{ "kind": "bars", "title": say("Onde foi o tempo", "Where the time went"), "caption": null,
+                                 "unit": "ms", "stacked": true,
+                                 "items": [{ "label": "DNS", "value": 15.5, "color": "tipo", "text": "15.5 ms" },
+                                           { "label": "TCP", "value": 33.8, "color": "fn", "text": "33.8 ms" },
+                                           { "label": "TLS", "value": 41.1, "color": "ok", "text": "41.1 ms" },
+                                           { "label": "HTTP", "value": 45.2, "color": "acento", "text": "45.2 ms" }] }]),
+        ),
+        example(
+            "client.yaml",
+            "yaml",
+            "cat client.yaml",
+            "# the HTTP client\nclient:\n  timeout-ms: 1000\n  retries: 2\n  keep-alive: true\n  hosts:\n    - name: \"api\" # main\n    - name: backup\n---",
+            "ok",
+            json!([]),
+        ),
+        example(
+            "reply.json",
+            "json",
+            "cat reply.json",
+            "{\n  \"id\": 42,\n  \"rtt_ms\": 60.5,\n  \"slow\": false,\n  \"host\": \"api-2\",\n  \"tags\": [\"edge\", null]\n}",
+            "ok",
+            json!([]),
+        ),
+        example(
+            "pool.log",
+            "log",
+            "tail -n 5 pool.log",
+            "# one slow morning\n2026-12-07 09:00:01.120 INFO  pool ready size=10\n2026-12-07 09:00:04.870 WARN  wait 1200 ms for a connection\n2026-12-07 09:00:05.002 ERROR timeout after 1000 ms host=api-2\n09:00:06 DEBUG retry 1 of 2",
+            "5 lines",
+            json!([]),
+        ),
+        example(
+            "notes.txt",
+            "text",
+            "cat notes.txt",
+            "Plain text: no colours, \"quotes\" and 42 stay as they are.",
+            "ok",
+            json!([]),
+        ),
+    ];
+    json!({
+        "master": "round-trip-time",
+        "title": say("Tempo de ida e volta", "Round-trip time"),
+        "npc": "Pilot Ada Ping",
+        "npc_look": null,
+        "hello": [say("Vamos medir essa viagem.", "Let's time that trip.")],
+        "after": say("Agora você separa rede lenta de servidor lento.", "Now you can tell a slow network from a slow server."),
+        "atlas_url": null,
+        "techniques": [],
+        "chapters": [
+            {
+                "index": 1,
+                "title": say("O que é uma ida e volta", "What a round trip is"),
+                "summary": [
+                    say("O RTT vai do envio até a resposta.", "The round-trip time (RTT) is send time to reply time."),
+                    say("Conta as duas direções, não só uma.", "It includes both directions, not just one."),
+                    say("Chamadas em fila somam o `RTT`.", "Calls in a row add up their `RTT`."),
+                ],
+                "extra": false,
+                "files": [
+                    idea_file,
+                    java_file,
+                    { "name": "Wait.java", "role": "trap", "lang": "java", "command": null, "variants": [], "panels": [], "slot": "c1-trap-1" },
+                    { "name": say("incidente-login-lento.log", "incident-slow-login.log"), "role": "incident", "lang": "log",
+                      "command": null, "variants": [], "panels": [], "slot": "c1-incident-1" }
+                ]
+            },
+            {
+                "index": 2,
+                "title": say("quando a viagem demora demais", "when the trip is too long"),
+                "summary": [say("Um timeout transforma uma resposta lenta num erro claro.", "A timeout turns a slow reply into a clear error.")],
+                "extra": true,
+                "files": extra_files
+            }
+        ]
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ide_fixture_reads_in_both_languages() {
+        for lang in [Lang::Pt, Lang::En] {
+            let (lesson, chapter) = ide_fixture("?ide=fixture", lang).expect("the fixture parses");
+            assert_eq!(chapter, 1);
+            assert_eq!(lesson.chapters.len(), 2);
+            assert!(lesson.chapters[1].extra);
+        }
+        assert_eq!(
+            ide_fixture("?ide=fixture:2", Lang::En).map(|(_, k)| k),
+            Some(2)
+        );
+        assert!(ide_fixture("?ide=other", Lang::En).is_none());
+    }
 }

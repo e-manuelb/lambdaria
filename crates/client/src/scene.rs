@@ -264,8 +264,8 @@ fn tab_hidden() -> bool {
 }
 
 /// Whether the player asked the system for less motion: the door then
-/// cuts instead of fading.
-fn reduced_motion() -> bool {
+/// cuts instead of fading, and the lesson IDE types nothing out.
+pub(crate) fn reduced_motion() -> bool {
     web_sys::window()
         .and_then(|w| w.match_media("(prefers-reduced-motion: reduce)").ok())
         .flatten()

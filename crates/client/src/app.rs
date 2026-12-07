@@ -38,6 +38,7 @@ use crate::ui::chat::{ChatPanel, SheetLayout, go_sign_in, page_now_ms, unix_now}
 use crate::ui::dialogue::{Dialogue, DialogueActions};
 use crate::ui::entry::{Entry, Notice, ONE_TIME_PARAMS, leave_query};
 use crate::ui::first_login::FirstLogin;
+use crate::ui::ide::Ide;
 use crate::ui::legal::{Doc, LegalPage};
 use crate::ui::message_menu::{MessageMenu, menu_model};
 use crate::ui::player_card::{Action, DrawPortrait, Icon, PlayerCard, card_model};
@@ -205,6 +206,9 @@ enum Lessons {
     // Book ch. 15 (`Box`): the master lives on the heap, so the enum stays
     // small for its usual value, `Catalog`.
     Dialogue(Box<MasterOutline>, Option<Finished>),
+    /// The IDE on the chapter with this `index`, of the lesson the
+    /// dialogue loaded (M3 Task 16).
+    Ide(u8),
 }
 
 /// Whether `e` is the L key that opens the catalog: not a shortcut, not a
@@ -643,6 +647,14 @@ pub fn App() -> impl IntoView {
                         s.apply(&done);
                     });
                 }
+                // `?ide=fixture` (debug.rs): the synthetic lesson, straight
+                // in the IDE.
+                if let Some((fixture, chapter)) =
+                    crate::debug::ide_fixture(&query, lang.get_untracked())
+                {
+                    lesson.set(Load::Ready(Rc::new(fixture)));
+                    lessons.set(Some(Lessons::Ide(chapter)));
+                }
             }
         });
         link_slot.set_value(Some(link.clone()));
@@ -879,8 +891,12 @@ pub fn App() -> impl IntoView {
         draw: drawer,
     };
     let dialogue_actions = DialogueActions {
-        // The lesson IDE comes with M3 Task 16.
-        open_chapter: Callback::new(|_| {}),
+        // The lesson is here: the dialogue lists chapters only once it is.
+        open_chapter: Callback::new(move |index: u8| {
+            if matches!(lesson.get_untracked(), Load::Ready(_)) {
+                lessons.set(Some(Lessons::Ide(index)));
+            }
+        }),
         retry: Callback::new(move |()| {
             if let Some(Lessons::Dialogue(head, _)) = lessons.get_untracked() {
                 load_lesson(head.id);
@@ -1062,6 +1078,20 @@ pub fn App() -> impl IntoView {
                     actions=dialogue_actions />
             }
             .into_any(),
+            Lessons::Ide(chapter) => {
+                let Load::Ready(lesson) = lesson.get_untracked() else {
+                    return None;
+                };
+                // `?track=` (debug builds only, `debug.rs`): another track's
+                // variants and notice.
+                #[cfg(debug_assertions)]
+                let mine = crate::debug::ide_track().or(mine);
+                view! {
+                    <Ide lang=lang.get_untracked() lesson=lesson chapter=chapter mine=mine
+                        on_close=close_lessons />
+                }
+                .into_any()
+            }
         })
     };
     let on_legal_back = Callback::new(move |()| close_legal());

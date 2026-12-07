@@ -2408,6 +2408,1052 @@
           min-width: 0;
         }
       }
+      /* ===== M3 Task 16: the lesson IDE (reference m3-lessons-ide,
+         lessons.html, screens 4 and 5). A pixel frame over the world on a
+         wide screen, the whole screen on a phone: header and summary,
+         explorer, tabs, editor, terminal, notes and panels, footer. On a
+         phone the explorer, notes and terminal are drawers over the
+         editor, opened from a bottom bar. Every rule is under `.ide`, so
+         its short class names (the reference's) touch nothing else. ===== */
+      .ide {
+        --ide-bg: #1b1724;
+        --ide-bar: #241e30;
+        --ide-side: #1f1a29;
+        --ed-bg: #17131f;
+        --gut: #5e566e;
+        --pxl: #5a5168;
+        --pxd: #120f18;
+        --acc: #ffd75e;
+        --ink: #f4efe4;
+        --muted: #cfc8dc;
+        --mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+        --k: #ff8f6b;
+        --ty: #f2c14a;
+        --s: #9ad67a;
+        --n: #c9a7ff;
+        --f: #8fd0ff;
+        --an: #ff8fc0;
+        --c: #8b8299;
+        --ok: #7fe08a;
+        position: fixed;
+        z-index: 10;
+        inset: calc(16px + env(safe-area-inset-top, 0px)) calc(16px + env(safe-area-inset-right, 0px))
+          calc(16px + env(safe-area-inset-bottom, 0px)) calc(16px + env(safe-area-inset-left, 0px));
+        display: flex;
+        flex-direction: column;
+        background: var(--ide-bg);
+        color: var(--ink);
+        font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+        /* The 2 px pixel border (light from the top left), a dark rim and
+           a drop shadow. */
+        box-shadow: 0 -2px 0 0 var(--pxl), -2px 0 0 0 var(--pxl), 2px 0 0 0 var(--pxd),
+          0 2px 0 0 var(--pxd), 0 0 0 6px rgba(13, 11, 18, 0.75), 0 18px 40px rgba(0, 0, 0, 0.55);
+        overflow: hidden;
+      }
+      .ide * {
+        box-sizing: border-box;
+      }
+      :where(.ide) button {
+        font: inherit;
+        color: inherit;
+        -webkit-tap-highlight-color: transparent;
+      }
+      .ide button:focus {
+        outline: none;
+      }
+      .ide button:focus-visible {
+        outline: 3px solid var(--acc);
+        outline-offset: 2px;
+      }
+      .ide .sec-h {
+        margin: 0;
+      }
+      .ide .sec-h svg {
+        width: 16px;
+        height: 16px;
+      }
+      .ide-h {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-height: 52px;
+        padding: 0 6px 0 12px;
+        background: var(--ide-bar);
+        border-bottom: 2px solid var(--pxd);
+        flex: none;
+      }
+      .ide-h .lam {
+        flex: none;
+        width: 24px;
+        height: 24px;
+      }
+      .ide-h h2 {
+        flex: 1;
+        min-width: 0;
+        margin: 0;
+        font: 800 16px/1.25 system-ui, sans-serif;
+        color: #fff3c4;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .ide-h .stp {
+        font: 700 12px/1 system-ui, sans-serif;
+        color: var(--muted);
+        white-space: nowrap;
+      }
+      .ide-h .btn.small {
+        width: auto;
+        min-height: 44px;
+        gap: 6px;
+        padding: 0 12px 0 8px;
+        font-size: 13px;
+        box-shadow: none;
+      }
+      .ide-h .btn.small svg {
+        width: 20px;
+        height: 20px;
+      }
+      .ide .sumbtn {
+        display: none;
+      }
+      .ide-sum {
+        flex: none;
+        margin: 0;
+        padding: 8px 16px 9px;
+        list-style: none;
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 4px 20px;
+        background: var(--ide-side);
+        border-bottom: 2px solid var(--pxd);
+      }
+      .ide-sum li {
+        position: relative;
+        padding-left: 14px;
+        font: 13px/1.4 system-ui, sans-serif;
+        color: #e6e0d4;
+      }
+      .ide-sum li::before,
+      .ide .pn li::before {
+        content: "";
+        position: absolute;
+        left: 0;
+        top: 6px;
+        width: 6px;
+        height: 6px;
+        background: var(--acc);
+      }
+      /* Inline code and bold in the summary and the panels. */
+      .ide-sum .mc,
+      .ide .pn .mc {
+        font: 12px var(--mono);
+        color: var(--f);
+        background: #2a2335;
+        padding: 1px 4px;
+      }
+      .ide-sum .mb,
+      .ide .pn .mb {
+        font-weight: 700;
+        color: #fff3c4;
+      }
+      .ide-body {
+        flex: 1;
+        min-height: 0;
+        display: grid;
+        grid-template-columns: 220px minmax(0, 1fr) 280px;
+      }
+      .ide-body.noside {
+        grid-template-columns: 220px minmax(0, 1fr);
+      }
+      .ide-body.noside .side,
+      .ide-body.noterm .term,
+      .ide .drw-h,
+      .ide .dim,
+      .ide-bar {
+        display: none;
+      }
+      /* The explorer. */
+      .ide .exp {
+        background: var(--ide-side);
+        border-right: 2px solid var(--pxd);
+        overflow-y: auto;
+        padding: 8px 0;
+      }
+      .ide .exp .sec-h {
+        padding: 4px 12px 8px;
+      }
+      .ide .fl {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      .ide .fr {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        width: 100%;
+        min-height: 40px;
+        margin: 0;
+        padding: 0 10px;
+        border: 0;
+        border-left: 4px solid transparent;
+        background: none;
+        color: var(--ink);
+        font: 13px/1.2 var(--mono);
+        text-align: left;
+        cursor: pointer;
+      }
+      .ide .fr .nm {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .ide .fr .fs {
+        flex: none;
+        display: flex;
+        align-items: center;
+      }
+      .ide .fr .fs svg {
+        width: 16px;
+        height: 16px;
+      }
+      .ide .fr.done .fs {
+        color: var(--ok);
+      }
+      .ide .fr.cur {
+        background: rgba(255, 215, 94, 0.12);
+        border-left-color: var(--acc);
+        color: #fff3c4;
+      }
+      .ide .fr.cur .fs {
+        color: var(--acc);
+      }
+      .ide .fr.view {
+        background: rgba(255, 255, 255, 0.06);
+      }
+      .ide .fr.locked {
+        color: #8a809a;
+        cursor: not-allowed;
+      }
+      .ide .fr.locked .fs {
+        color: #6e6680;
+      }
+      .ide .fr:not(.locked):hover {
+        background: rgba(255, 255, 255, 0.06);
+      }
+      .ide .fico {
+        flex: none;
+        display: block;
+        image-rendering: pixelated;
+      }
+      /* Tabs, editor and terminal. */
+      .ide .mid {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+        min-height: 0;
+      }
+      .ide .ftabs {
+        position: relative;
+        flex: none;
+        display: flex;
+        background: #14111b;
+        border-bottom: 2px solid var(--pxd);
+        overflow-x: auto;
+        scrollbar-width: none;
+        scroll-snap-type: x mandatory;
+      }
+      .ide .ftabs::-webkit-scrollbar {
+        display: none;
+      }
+      .ide .ft {
+        scroll-snap-align: start;
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        flex: none;
+        min-height: 40px;
+        margin: 0;
+        padding: 0 14px 0 10px;
+        border: 0;
+        border-right: 2px solid var(--pxd);
+        border-top: 2px solid transparent;
+        background: #1b1724;
+        color: var(--muted);
+        font: 12.5px/1 var(--mono);
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .ide .ft[aria-selected="true"] {
+        background: var(--ed-bg);
+        color: #fff3c4;
+        border-top-color: var(--acc);
+      }
+      .ide .edw {
+        position: relative;
+        flex: 1;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        background: var(--ed-bg);
+      }
+      .ide .ed {
+        flex: 1;
+        min-height: 0;
+        overflow-x: hidden;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        padding: 8px 0 56px;
+      }
+      /* A trap, an incident or quiz.sh until Task 17: the notice in the
+         middle of the editor (the reference's defect 1). */
+      .ide .ed.blank {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 16px;
+      }
+      .ide .unav {
+        max-width: 560px;
+      }
+      .ide .unav p {
+        margin: 4px 0 0;
+        color: var(--muted);
+      }
+      .ide .l {
+        display: flex;
+        align-items: stretch;
+        min-height: 22px;
+        font: 13.5px/22px var(--mono);
+        color: #e9e3f2;
+      }
+      .ide .l .g {
+        position: relative;
+        flex: none;
+        width: 48px;
+        padding-right: 12px;
+        text-align: right;
+        color: var(--gut);
+        background: var(--ed-bg);
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      .ide .l .g.nt::before {
+        content: "";
+        position: absolute;
+        left: 8px;
+        top: 8px;
+        width: 6px;
+        height: 6px;
+        background: var(--acc);
+      }
+      /* The line's indent is its padding; wrapped rows hang 2 characters
+         further (reference choice 19). */
+      .ide .l .cx {
+        flex: 1;
+        min-width: 0;
+        padding-right: 16px;
+        text-indent: -2ch;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        word-break: normal;
+      }
+      .ide .l.sel {
+        background: rgba(255, 215, 94, 0.1);
+      }
+      .ide .l.sel .g {
+        color: var(--acc);
+        background: #2a2420;
+      }
+      .ide .l.noted {
+        cursor: pointer;
+      }
+      .ide .prose .l {
+        font: 15px/26px system-ui, -apple-system, "Segoe UI", sans-serif;
+        min-height: 26px;
+      }
+      .ide .prose .l .g {
+        font: 13px/26px var(--mono);
+      }
+      .ide .prose .l .g.nt::before {
+        top: 10px;
+      }
+      .ide .tcur {
+        display: inline-block;
+        width: 8px;
+        height: 16px;
+        margin-left: 1px;
+        vertical-align: -3px;
+        background: var(--acc);
+      }
+      .ide .skip {
+        position: absolute;
+        right: 12px;
+        bottom: 12px;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        min-height: 44px;
+        padding: 0 14px 0 10px;
+        border: 0;
+        background: rgba(36, 30, 48, 0.95);
+        color: #fff3c4;
+        font: 700 13px/1 system-ui, sans-serif;
+        cursor: pointer;
+      }
+      .ide .skip svg {
+        width: 18px;
+        height: 18px;
+        color: var(--acc);
+      }
+      /* Syntax colours (the reference's own warm palette) and md lines. */
+      .ide .k {
+        color: var(--k);
+      }
+      .ide .ty {
+        color: var(--ty);
+      }
+      .ide .s {
+        color: var(--s);
+      }
+      .ide .n {
+        color: var(--n);
+      }
+      .ide .f,
+      .ide .v {
+        color: var(--f);
+      }
+      .ide .an {
+        color: var(--an);
+      }
+      .ide .c {
+        color: var(--c);
+        font-style: italic;
+      }
+      .ide .lv-i {
+        color: #7fd8c4;
+        font-weight: 700;
+      }
+      .ide .lv-w {
+        color: #ffc25e;
+        font-weight: 700;
+      }
+      .ide .lv-e {
+        color: #ff7a6a;
+        font-weight: 700;
+      }
+      .ide .ts {
+        color: #8b8299;
+      }
+      .ide .cx.mh1 {
+        color: var(--acc);
+        font-weight: 800;
+        font-size: 18px;
+      }
+      .ide .cx.mh2 {
+        color: #ffe7a3;
+        font-weight: 800;
+        font-size: 16px;
+      }
+      .ide .mhm {
+        color: #6e6680;
+        font-weight: 400;
+        font-size: 13px;
+        font-family: var(--mono);
+      }
+      .ide .mb {
+        font-weight: 800;
+        color: #fff3c4;
+      }
+      .ide .mc {
+        font: 13px/1 var(--mono);
+        color: var(--f);
+        background: #2a2335;
+        padding: 2px 5px 3px;
+      }
+      .ide .mli {
+        display: inline-block;
+        width: 6px;
+        height: 6px;
+        margin: 0 10px 2px 4px;
+        background: var(--acc);
+        vertical-align: middle;
+      }
+      .ide .vnote {
+        display: flex;
+        gap: 8px;
+        align-items: flex-start;
+        margin: 0 12px 8px;
+        padding: 8px 10px;
+        background: rgba(127, 200, 255, 0.08);
+        border-left: 4px solid #4f6f8f;
+        font: 13px/1.4 system-ui, sans-serif;
+      }
+      .ide .vnote svg {
+        width: 18px;
+        height: 18px;
+        flex: none;
+        color: #7fc8ff;
+      }
+      /* A wrapper of title bars written as one HTML string: its children
+         lay out as if it were not there. */
+      .ide .dc {
+        display: contents;
+      }
+      .ide .term {
+        flex: none;
+        height: 198px;
+        display: flex;
+        flex-direction: column;
+        background: #0f0d14;
+        border-top: 2px solid var(--pxd);
+      }
+      .ide .term-h,
+      .ide .side-h,
+      .ide .drw-h {
+        align-items: center;
+        gap: 8px;
+        min-height: 40px;
+        padding: 0 8px 0 12px;
+        flex: none;
+      }
+      .ide .term-h,
+      .ide .side-h {
+        display: flex;
+      }
+      .ide .term-h {
+        background: #16131d;
+        border-bottom: 1px solid #221c2c;
+      }
+      .ide .term-b {
+        flex: 1;
+        min-height: 0;
+        overflow: auto;
+        padding: 8px 12px 10px;
+        font: 13px/20px var(--mono);
+        color: #d8d2e4;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      .ide .term-b .pr {
+        color: var(--acc);
+      }
+      .ide .term-b .cm {
+        color: var(--ink);
+      }
+      .ide .term-b .ex {
+        color: var(--c);
+      }
+      .ide .term-b .ex::before {
+        content: "";
+        display: inline-block;
+        width: 8px;
+        height: 8px;
+        margin-right: 8px;
+        background: var(--ok);
+      }
+      .ide .term-b .idle {
+        color: var(--c);
+        font-family: system-ui, sans-serif;
+      }
+      /* Notes and panels. */
+      .ide .side {
+        background: var(--ide-side);
+        border-left: 2px solid var(--pxd);
+        overflow-y: auto;
+        padding: 0 0 16px;
+      }
+      .ide .side-h {
+        justify-content: space-between;
+        padding: 4px 4px 4px 12px;
+      }
+      .ide .nnav {
+        display: flex;
+        align-items: center;
+        margin-left: auto;
+      }
+      .ide .nnav span {
+        font: 700 11.5px/1 system-ui, sans-serif;
+        color: var(--muted);
+        white-space: nowrap;
+      }
+      .ide .nnav .icon-btn {
+        width: 40px;
+        height: 40px;
+      }
+      .ide .nnav .icon-btn:disabled {
+        opacity: 0.35;
+        cursor: default;
+      }
+      .ide .note {
+        margin: 0 12px 12px;
+        padding: 10px 12px;
+        background: #2a2335;
+        box-shadow: inset 4px 0 0 var(--acc);
+        font: 13.5px/1.45 system-ui, sans-serif;
+      }
+      .ide .note .nl {
+        display: inline-block;
+        margin-bottom: 4px;
+        font: 700 11.5px/1 var(--mono);
+        color: #1d1a24;
+        background: var(--acc);
+        padding: 3px 6px;
+      }
+      .ide .note.empty {
+        box-shadow: none;
+        color: var(--muted);
+      }
+      .ide .pn {
+        margin: 14px 12px 0;
+        padding: 10px 12px 12px;
+        background: rgba(0, 0, 0, 0.22);
+        box-shadow: 0 -2px 0 0 #3a3346, -2px 0 0 0 #3a3346, 2px 0 0 0 #2a2433, 0 2px 0 0 #2a2433;
+      }
+      .ide .pn h5 {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: 0 0 8px;
+        font: 700 13px/1.3 system-ui, sans-serif;
+        color: #fff3c4;
+      }
+      .ide .pn h5 .pk {
+        margin-left: auto;
+        font: 600 10.5px/1 var(--mono);
+        color: #6e6680;
+      }
+      .ide .pn .cap {
+        margin: 8px 0 0;
+        font: 12px/1.4 system-ui, sans-serif;
+        color: var(--muted);
+      }
+      .ide .pn p {
+        margin: 0 0 6px;
+        font: 13px/1.45 system-ui, sans-serif;
+        color: #e6e0d4;
+      }
+      .ide .pn ul {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      .ide .pn li {
+        position: relative;
+        padding-left: 14px;
+        margin: 0 0 5px;
+        font: 13px/1.4 system-ui, sans-serif;
+        color: #e6e0d4;
+      }
+      .ide .flow {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+      }
+      .ide .fstep {
+        padding: 7px 10px;
+        margin: 2px;
+        background: #2a2335;
+        font: 600 12.5px/1.3 system-ui, sans-serif;
+        text-align: center;
+        box-shadow: 0 -2px 0 0 #4a4258, -2px 0 0 0 #4a4258, 2px 0 0 0 #2e2838, 0 2px 0 0 #2e2838;
+      }
+      /* The pixel arrow between two rows of a flow. */
+      .ide .farr {
+        align-self: center;
+        width: 10px;
+        height: 14px;
+        margin: 3px 0;
+        background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 5 7' shape-rendering='crispEdges'%3E%3Cpath d='M2 0h1v4h2v1H4v1H3v1H2V6H1V5H0V4h2z' fill='%23ffd75e'/%3E%3C/svg%3E")
+          center / 10px 14px no-repeat;
+      }
+      /* Steps that run in parallel, side by side between dashed rules. */
+      .ide .fpar {
+        display: flex;
+        gap: 8px;
+        padding: 8px 0;
+        border-top: 2px dashed #6e6680;
+        border-bottom: 2px dashed #6e6680;
+      }
+      .ide .fpar .fstep {
+        flex: 1;
+        min-width: 0;
+        background: #2e2640;
+      }
+      .ide .ptab {
+        width: 100%;
+        border-collapse: collapse;
+        font: 12.5px/1.35 system-ui, sans-serif;
+      }
+      .ide .ptab th {
+        text-align: left;
+        padding: 5px 8px;
+        background: #2a2335;
+        color: #fff3c4;
+        font-weight: 700;
+      }
+      .ide .ptab td {
+        padding: 5px 8px;
+        border-top: 1px solid #3a3346;
+        color: #e6e0d4;
+      }
+      .ide .ptab tr:nth-child(even) td {
+        background: rgba(255, 255, 255, 0.025);
+      }
+      .ide .bars {
+        display: flex;
+        flex-direction: column;
+        gap: 7px;
+      }
+      .ide .bar {
+        display: grid;
+        grid-template-columns: minmax(0, 88px) 1fr auto;
+        align-items: center;
+        gap: 8px;
+        font: 12px/1.2 system-ui, sans-serif;
+        color: #e6e0d4;
+      }
+      .ide .bar .bt {
+        position: relative;
+        height: 12px;
+        background: #2a2335;
+      }
+      /* A simple bar is one colour, the gold (reference choice 21). */
+      .ide .bar .bt i {
+        position: absolute;
+        left: 0;
+        top: 0;
+        bottom: 0;
+        background: var(--acc);
+      }
+      .ide .bar .bv {
+        min-width: 36px;
+        font: 700 11.5px/1 var(--mono);
+        color: var(--muted);
+        text-align: right;
+      }
+      .ide .bc-ok {
+        background: var(--ok);
+      }
+      .ide .bc-erro {
+        background: #ff7a6a;
+      }
+      .ide .bc-num {
+        background: var(--n);
+      }
+      .ide .bc-tipo {
+        background: var(--ty);
+      }
+      .ide .bc-fn {
+        background: var(--f);
+      }
+      .ide .bc-acento {
+        background: var(--acc);
+      }
+      .ide .stack {
+        display: flex;
+        height: 18px;
+      }
+      .ide .stack i {
+        display: block;
+        height: 100%;
+      }
+      .ide .legend {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px 12px;
+        margin-top: 8px;
+        font: 11.5px/1.2 system-ui, sans-serif;
+        color: var(--muted);
+      }
+      .ide .legend span {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+      }
+      .ide .legend i {
+        display: inline-block;
+        width: 10px;
+        height: 10px;
+      }
+      /* The footer and its pixel buttons. */
+      .ide-f {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-height: 64px;
+        padding: 0 14px;
+        background: var(--ide-bar);
+        border-top: 2px solid var(--pxd);
+        flex: none;
+      }
+      .ide-f .where {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        overflow: hidden;
+        white-space: nowrap;
+      }
+      .ide-f .where b {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        font: 600 12.5px var(--mono);
+      }
+      .ide .pbtn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        min-height: 44px;
+        min-width: 44px;
+        margin: 2px;
+        padding: 0 16px;
+        border: 0;
+        border-radius: 0;
+        font: 800 14.5px/1.15 system-ui, sans-serif;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .ide .pbtn svg {
+        width: 20px;
+        height: 20px;
+        flex: none;
+      }
+      .ide .pbtn.go {
+        background: var(--acc);
+        color: #1d1a24;
+        box-shadow: 0 -2px 0 0 #b8962e, -2px 0 0 0 #b8962e, 2px 0 0 0 #8a6d1c, 0 2px 0 0 #8a6d1c,
+          inset 0 -3px 0 #d8a93a;
+      }
+      .ide .pbtn.go:hover {
+        background: #ffe07e;
+      }
+      .ide .pbtn.run {
+        background: #2a2335;
+        color: #fff3c4;
+        box-shadow: 0 -2px 0 0 #7a6e8e, -2px 0 0 0 #7a6e8e, 2px 0 0 0 #3a3346, 0 2px 0 0 #3a3346;
+      }
+      .ide .pbtn.run svg {
+        color: var(--ok);
+      }
+      .ide .pbtn.locked {
+        background: #2e2838;
+        color: #9d95ad;
+        cursor: not-allowed;
+        box-shadow: 0 -2px 0 0 #4a4258, -2px 0 0 0 #4a4258, 2px 0 0 0 #2a2433, 0 2px 0 0 #2a2433;
+      }
+      .ide .pbtn.ran {
+        opacity: 0.75;
+      }
+      .ide .tg {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 3px;
+        width: 52px;
+        height: 52px;
+        flex: none;
+        margin: 0;
+        padding: 0;
+        border: 0;
+        background: none;
+        color: var(--muted);
+        font: 700 10.5px/1 system-ui, sans-serif;
+        cursor: pointer;
+      }
+      .ide .tg svg {
+        width: 22px;
+        height: 22px;
+      }
+      .ide .tg[aria-pressed="true"] {
+        color: #fff3c4;
+        background: rgba(255, 215, 94, 0.14);
+        box-shadow: inset 0 3px 0 var(--acc);
+      }
+      .ide .tg[aria-disabled="true"] {
+        opacity: 0.38;
+        cursor: not-allowed;
+      }
+      /* A phone: the editor first; the explorer, notes and terminal are
+         drawers over it, one at a time, with the world dimmed behind. */
+      @media (max-width: 699px) {
+        .ide {
+          inset: 0;
+          box-shadow: none;
+        }
+        .ide-h {
+          min-height: 56px;
+          padding: calc(4px + env(safe-area-inset-top, 0px)) 4px 4px 10px;
+          gap: 6px;
+        }
+        .ide-h h2 {
+          white-space: normal;
+          font-size: 14.5px;
+          line-height: 1.25;
+          display: -webkit-box;
+          -webkit-line-clamp: 2;
+          -webkit-box-orient: vertical;
+        }
+        .ide-h .stp,
+        .ide-h .lam,
+        .ide-h .btn.small .lbl,
+        .ide-f,
+        .ide .exp > .sec-h,
+        .ide .notes-h,
+        .ide .term .term-h {
+          display: none;
+        }
+        .ide-h .btn.small {
+          width: 44px;
+          padding: 0;
+          border-color: transparent;
+        }
+        .ide .sumbtn {
+          display: inline-flex;
+          align-items: center;
+          gap: 4px;
+          min-height: 44px;
+          padding: 0 8px;
+          border: 0;
+          background: rgba(255, 255, 255, 0.06);
+          font: 700 12.5px/1 system-ui, sans-serif;
+          cursor: pointer;
+          flex: none;
+        }
+        .ide .sumbtn svg {
+          width: 16px;
+          height: 16px;
+        }
+        .ide .sumbtn[aria-expanded="true"] {
+          background: rgba(255, 215, 94, 0.16);
+          color: #fff3c4;
+        }
+        .ide-sum {
+          display: none;
+          grid-template-columns: 1fr;
+          padding: 10px 14px 12px;
+        }
+        .ide.sum-open .ide-sum {
+          display: grid;
+        }
+        .ide-body,
+        .ide-body.noside {
+          grid-template-columns: minmax(0, 1fr);
+          position: relative;
+        }
+        .ide .ft {
+          min-height: 44px;
+        }
+        .ide .exp,
+        .ide .side,
+        .ide .term,
+        .ide-body.noterm .term,
+        .ide-body.noside .side {
+          position: absolute;
+          left: 0;
+          right: 0;
+          bottom: 0;
+          z-index: 5;
+          height: min(58%, 400px);
+          padding: 0;
+          border: 0;
+          border-top: 2px solid var(--pxl);
+          box-shadow: 0 -10px 24px rgba(0, 0, 0, 0.45);
+          display: none;
+        }
+        .ide[data-open="files"] .exp,
+        .ide[data-open="notes"] .side,
+        .ide[data-open="terminal"] .term {
+          display: flex;
+          flex-direction: column;
+        }
+        .ide .exp .fl,
+        .ide .side-scroll {
+          flex: 1;
+          min-height: 0;
+          overflow-y: auto;
+        }
+        .ide .side-scroll {
+          padding-bottom: 16px;
+        }
+        .ide .fr {
+          min-height: 48px;
+        }
+        .ide .drw-h {
+          display: flex;
+          min-height: 48px;
+          padding: 0 4px 0 14px;
+          background: var(--ide-bar);
+          border-bottom: 1px solid #221c2c;
+        }
+        .ide .drw-h h3 {
+          flex: 1;
+          margin: 0;
+          font: 800 14px/1 system-ui, sans-serif;
+          color: #fff3c4;
+        }
+        .ide .drw-h .pbtn {
+          min-height: 44px;
+          padding: 0 12px;
+          font-size: 13.5px;
+        }
+        .ide .nnav .icon-btn {
+          width: 44px;
+          height: 44px;
+        }
+        .ide .dim {
+          position: absolute;
+          inset: 0;
+          z-index: 4;
+          background: rgba(10, 8, 16, 0.5);
+        }
+        .ide[data-open] .dim {
+          display: block;
+        }
+        .ide-bar {
+          display: flex;
+          align-items: center;
+          gap: 4px;
+          min-height: 64px;
+          padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
+          background: var(--ide-bar);
+          border-top: 2px solid var(--pxd);
+          flex: none;
+        }
+        .ide-bar .pbtn {
+          flex: 1;
+          min-width: 0;
+          margin-left: 6px;
+          padding: 0 10px;
+          white-space: normal;
+          text-align: center;
+          font-size: 14px;
+        }
+        .ide .ed {
+          padding-bottom: 64px;
+        }
+        .ide .vnote {
+          margin: 0 10px 8px;
+        }
+        .ide .l .g {
+          width: 40px;
+          padding-right: 9px;
+        }
+        .ide .prose .l {
+          font-size: 14.5px;
+          line-height: 24px;
+        }
+        .ide .prose .l .g {
+          line-height: 24px;
+        }
+      }
     </style>
   </head>
   <body></body>
