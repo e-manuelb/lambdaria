@@ -46,6 +46,14 @@ fn main() {
 2 = "A sum of integers."
 ```
 
+## Change.java
+
+{{quiz:c1-trap}}
+
+## incident-drift.log
+
+{{quiz:c1-incident}}
+
 # Cents in Java
 
 - In Java, the amount lives in a `long`.

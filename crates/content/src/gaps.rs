@@ -23,18 +23,27 @@
 //!
 //! Each language is checked on its own text; a language with no lesson or
 //! no assessment text is skipped.
+//!
+//! Both checks run once per track of `quiz::checked_tracks` (ADR 035): Java
+//! first, on the originals, then each track that one of the master's
+//! variants is for, on what a player of that track reads (the chapter
+//! variant, the code blocks and the question, trap and incident variants
+//! of the track, with the original standing in where it has none). A gap
+//! that the Java pass already found is reported once, as Java's.
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::LazyLock;
 
-use lambdaria_shared::content::Lang;
+use lambdaria_shared::content::{Lang, Track};
 use regex::Regex;
 use serde::Deserialize;
 
 use crate::lesson::{Chapter, ContentTree, FileRole, FlowStep, Master, PanelContent};
-use crate::quiz::{MasterText, QuestionText, QuizMaster, QuizPanel, QuizTree, Source};
+use crate::quiz::{
+    self, MasterText, QuestionText, QuizMaster, QuizPanel, QuizTree, Source, TrackText,
+};
 
 /// Which of the two Atlas scripts found a gap.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Deserialize)]
@@ -69,6 +78,8 @@ impl fmt::Display for GapCheck {
 pub struct Gap {
     /// `<track>/<island>/<NN>-<master-id>`, as in both trees.
     pub master: String,
+    /// The track whose pass found it: Java for the originals.
+    pub track: Track,
     pub lang: Lang,
     pub check: GapCheck,
     /// The question id (`c1-q2`) or the trap or incident slot
@@ -226,9 +237,11 @@ fn push_quiz_panels(out: &mut String, panels: &[QuizPanel]) {
     }
 }
 
-/// One chapter of a master in one language: its lesson and, when the
-/// master has an assessment half in that language, its assessment text.
+/// One chapter of a master in one language, as a player on `track` reads
+/// it: its lesson (or chapter variant) and, when the master has an
+/// assessment half in that language, its assessment text.
 struct ChapterView<'a> {
+    track: Track,
     lesson: &'a Chapter,
     text: Option<&'a Source>,
     data: Option<&'a MasterText>,
@@ -236,12 +249,13 @@ struct ChapterView<'a> {
     questions: Vec<(&'a str, &'a QuestionText)>,
 }
 
-/// The chapters of `master` in `lang`, or `None` if it has no lesson in
-/// that language.
+/// The chapters of `master` in `lang` for a player on `track`, or `None`
+/// if it has no lesson in that language.
 fn chapters<'a>(
     master: &'a Master,
     quiz: Option<&'a QuizMaster>,
     lang: Lang,
+    track: Track,
 ) -> Option<Vec<ChapterView<'a>>> {
     let lesson = master.lessons.get(&lang)?;
     let text = quiz.and_then(|quiz| quiz.texts.get(&lang));
@@ -250,17 +264,21 @@ fn chapters<'a>(
         .iter()
         .zip(&master.meta.chapters)
         .map(|(chapter, meta)| ChapterView {
-            lesson: chapter,
+            track,
+            lesson: chapter.for_track(track),
             text: text.map(|text| &text.source),
             data: text.map(|text| &text.data),
             questions: match (quiz, text) {
                 (Some(quiz), Some(text)) => quiz
                     .questions
                     .iter()
-                    .filter(|question| question.chapter == Some(meta.index))
+                    .filter(|question| {
+                        question.chapter == Some(meta.index) && question.asked_on(meta, track)
+                    })
                     .filter_map(|question| {
                         let id = question.id.as_str();
-                        text.data.questions.get(id).map(|question| (id, question))
+                        let text = text.data.questions.get(id)?;
+                        Some((id, text.for_track(track)))
                     })
                     .collect(),
                 _ => Vec::new(),
@@ -284,7 +302,7 @@ fn push_taught(out: &mut String, chapter: &ChapterView, check: GapCheck) {
     for file in &chapter.lesson.files {
         match &file.role {
             FileRole::Idea | FileRole::Example => {
-                for block in &file.body {
+                for block in file.blocks_for(chapter.track) {
                     push(out, &block.code);
                     if let Some(output) = &block.output {
                         push(out, output);
@@ -302,11 +320,13 @@ fn push_taught(out: &mut String, chapter: &ChapterView, check: GapCheck) {
             }
             FileRole::QuizSlot(slot) => {
                 let Some(data) = chapter.data else { continue };
+                let track = chapter.track;
                 if let Some(trap) = data.traps.get(slot) {
                     if check == GapCheck::Questions {
-                        push(out, &trap.why);
+                        push(out, &trap.for_track(track).why);
                     }
                 } else if let Some(incident) = data.incidents.get(slot) {
+                    let incident = incident.for_track(track);
                     push(out, &incident.log);
                     incident.notes.values().for_each(|note| push(out, note));
                     push_quiz_panels(out, &incident.panels);
@@ -359,14 +379,53 @@ pub fn find(content: &ContentTree, quiz: &QuizTree) -> Vec<Gap> {
 
     let mut gaps = Vec::new();
     for (master, quiz_master) in pairs {
-        for &lang in quiz_master.texts.keys() {
-            for check in [GapCheck::Lessons, GapCheck::Questions] {
-                master_gaps(master, quiz_master, lang, check, &by_id, &mut gaps);
+        // Book ch. 13 (iterators): the same two checks, once per track the
+        // master has variants for; each pass reads that track's versions.
+        for track in quiz::checked_tracks(master, quiz_master) {
+            for &lang in quiz_master.texts.keys() {
+                for check in [GapCheck::Lessons, GapCheck::Questions] {
+                    let pass = Pass { lang, check, track };
+                    master_gaps(master, quiz_master, pass, &by_id, &mut gaps);
+                }
             }
         }
     }
+    // A gap of another track's pass that Java's also found is the same
+    // finding: it is kept once, as Java's.
+    let java: HashSet<(String, Lang, GapCheck, String, String)> = gaps
+        .iter()
+        .filter(|gap| gap.track == Track::Java)
+        .map(|gap| {
+            (
+                gap.master.clone(),
+                gap.lang,
+                gap.check,
+                gap.id.clone(),
+                gap.term.clone(),
+            )
+        })
+        .collect();
+    gaps.retain(|gap| {
+        gap.track == Track::Java
+            || !java.contains(&(
+                gap.master.clone(),
+                gap.lang,
+                gap.check,
+                gap.id.clone(),
+                gap.term.clone(),
+            ))
+    });
     gaps.sort();
     gaps
+}
+
+/// One run of one check: its language, which check, and the track whose
+/// versions it reads.
+#[derive(Debug, Clone, Copy)]
+struct Pass {
+    lang: Lang,
+    check: GapCheck,
+    track: Track,
 }
 
 /// One item to test: its table and id in the language file, the text whose
@@ -392,7 +451,10 @@ fn items<'a>(chapter: &ChapterView<'a>, check: GapCheck, lang: Lang) -> Vec<Item
         };
         // Book ch. 19 (patterns): a tuple pattern picks the arm from the
         // check and from what the slot holds at once.
-        match (check, data.traps.get(slot), data.incidents.get(slot)) {
+        let track = chapter.track;
+        let trap = data.traps.get(slot).map(|trap| trap.for_track(track));
+        let incident = data.incidents.get(slot).map(|i| i.for_track(track));
+        match (check, trap, incident) {
             (GapCheck::Lessons, Some(trap), _) => items.push(Item {
                 table: "traps",
                 id: slot,
@@ -459,13 +521,8 @@ fn items<'a>(chapter: &ChapterView<'a>, check: GapCheck, lang: Lang) -> Vec<Item
 /// Appends what the chapter's prerequisites teach: the whole master for
 /// `"<master-id>"`, one chapter for `"<master-id>#<index>"`. An unknown
 /// master or chapter adds nothing; `check` reports the bad form.
-fn push_prerequisites(
-    out: &mut String,
-    prerequisites: &[String],
-    lang: Lang,
-    check: GapCheck,
-    by_id: &ById,
-) {
+fn push_prerequisites(out: &mut String, prerequisites: &[String], pass: Pass, by_id: &ById) {
+    let Pass { lang, check, track } = pass;
     for prerequisite in prerequisites {
         let (id, index) = match prerequisite.split_once('#') {
             Some((id, index)) => (id, index.parse::<u8>().ok()),
@@ -474,7 +531,7 @@ fn push_prerequisites(
         let Some(&(master, quiz)) = by_id.get(id) else {
             continue;
         };
-        let Some(views) = chapters(master, quiz, lang) else {
+        let Some(views) = chapters(master, quiz, lang, track) else {
             continue;
         };
         for (view, meta) in views.iter().zip(&master.meta.chapters) {
@@ -491,20 +548,14 @@ fn push_prerequisites(
 /// Runs one check on one master in one language, as the Atlas script runs
 /// it on one master file: the taught text grows chapter by chapter, and
 /// each chapter's items are tested once the whole chapter is in.
-fn master_gaps(
-    master: &Master,
-    quiz: &QuizMaster,
-    lang: Lang,
-    check: GapCheck,
-    by_id: &ById,
-    gaps: &mut Vec<Gap>,
-) {
-    let Some(views) = chapters(master, Some(quiz), lang) else {
+fn master_gaps(master: &Master, quiz: &QuizMaster, pass: Pass, by_id: &ById, gaps: &mut Vec<Gap>) {
+    let Pass { lang, check, track } = pass;
+    let Some(views) = chapters(master, Some(quiz), lang, track) else {
         return;
     };
     let mut taught = String::new();
     for (view, meta) in views.iter().zip(&master.meta.chapters) {
-        push_prerequisites(&mut taught, &meta.prerequisites, lang, check, by_id);
+        push_prerequisites(&mut taught, &meta.prerequisites, pass, by_id);
         push_taught(&mut taught, view, check);
         let lower = taught.to_lowercase();
         for item in items(view, check, lang) {
@@ -522,6 +573,7 @@ fn master_gaps(
             let source = view.text;
             gaps.extend(new.into_iter().map(|term| Gap {
                 master: quiz.key.clone(),
+                track,
                 lang,
                 check,
                 id: item.id.to_string(),

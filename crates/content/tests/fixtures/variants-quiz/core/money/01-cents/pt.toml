@@ -1,0 +1,75 @@
+[questions.c1-q1]
+q = "Por que contar dinheiro em centavos inteiros?"
+options = ["nenhum centavo se perde", "é mais rápido digitar"]
+why = "Inteiros somam sem perder centavo."
+
+[questions.c1-q2]
+q = "O que este programa imprime?"
+code = "long a = 150;\nlong b = 275;\nprint(a + b);"
+options = ["150", "425", "275"]
+why = "A soma dos dois valores é impressa."
+
+[questions.c1-q2.variants.rust]
+q = "O que este programa imprime?"
+code = "fn main() {\n    let a = 150;\n    let b = 275;\n}"
+options = ["150", "275", "nada", "425"]
+why = "O programa não imprime nada."
+
+[questions.c1-q3]
+q = "Qual linha perde centavos?"
+code = "long a = 150;\ndouble b = 2.75;\nprint(a);"
+why = "Um double não guarda centavos exatos."
+
+[questions.c1-q3.variants.rust]
+q = "Qual linha perde centavos?"
+code = "fn main() {\n    let a = 150;\n    let b = 2.75;\n}"
+why = "Um float não guarda centavos exatos."
+
+[questions.c2-q1]
+q = "Onde fica o valor em Java?"
+options = ["num long", "numa string"]
+why = "Um long guarda centavos inteiros."
+
+[questions.c2-rust-q1]
+q = "Onde fica o valor em Rust?"
+options = ["numa string", "num i64"]
+why = "Um i64 guarda centavos inteiros."
+
+[questions.c3-q1]
+q = "Quando arredondar?"
+options = ["só no fim", "depois de cada soma"]
+why = "Arredonde só ao mostrar o valor."
+
+[traps.c1-trap]
+code = "long a = 150;\ndouble b = 2.75;\nprint(a);"
+hint = "Procure o valor que não é inteiro."
+why = "Um double não guarda centavos exatos."
+
+[traps.c1-trap.variants.rust]
+code = "fn main() {\n    let a = 150;\n    let b = 2.75;\n}"
+hint = "Procure o valor que não é inteiro."
+why = "Um float não guarda centavos exatos."
+
+[traps.c2-trap]
+code = "double centavos = 4.25;\nprint(centavos);"
+hint = "Olhe o tipo do valor."
+why = "Centavos ficam num long."
+
+[traps.c2-rust-trap]
+code = "fn main() {\n    let centavos = 4.25;\n}"
+hint = "Olhe o tipo do valor."
+why = "Centavos ficam num i64."
+
+[incidents.c1-incident]
+log = "total 424\nesperado 425"
+q = "Por que falta um centavo?"
+options = ["a soma usou double", "o log atrasou"]
+hint = "Olhe o tipo da soma."
+why = "Um double perdeu o centavo."
+
+[incidents.c1-incident.variants.rust]
+log = "total 424\nesperado 425\nde um float"
+q = "Por que falta um centavo?"
+options = ["o log atrasou", "a soma usou float", "nada falta"]
+hint = "Olhe o tipo da soma."
+why = "Um float perdeu o centavo."

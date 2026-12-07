@@ -17,6 +17,18 @@ name = "total.rs"
 command = "cargo run --bin total"
 deps = ["serde"]
 
+[[chapters.files]]
+name = "Change.java"
+role = "trap"
+lang = "java"
+slot = "c1-trap"
+
+[[chapters.files]]
+name = "incident-drift.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident"
+
 [[chapters]]
 index = 2
 bound = "java"

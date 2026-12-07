@@ -12,7 +12,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use lambdaria_shared::content::{IslandRef, Lang, MasterId, QuestionId, TechniqueId, Track};
-use lambdaria_shared::lesson::{LessonView, Outline, PanelView};
+use lambdaria_shared::lesson::{ChapterView, LessonView, Outline, PanelView, asked_in_version};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
@@ -21,8 +21,8 @@ use crate::cross::{self, Baselines, QuizOnly};
 use crate::error::{ContentError, ErrorKind};
 use crate::lesson::{self, ContentTree};
 use crate::quiz::{
-    self, AttackFormat, Boss, Nature, QuestionKind, QuestionText, QuizMaster, QuizPanel, QuizTree,
-    Text,
+    self, AttackFormat, Boss, IncidentText, Nature, QuestionKind, QuestionText, QuizMaster,
+    QuizPanel, QuizTree, Text, TrapText,
 };
 use crate::view;
 
@@ -159,6 +159,52 @@ pub struct QuestionItem {
     pub lang: Option<String>,
     pub nature: Option<Nature>,
     pub texts: BTreeMap<Lang, QuestionItemText>,
+    /// Other tracks' versions, under the same id (ADR 035).
+    // Book ch. 10 (serde defaults): `default` reads an assessment stored
+    // before variants existed as "no variants", and `skip_serializing_if`
+    // leaves an empty list out, so the stored JSON of a question without
+    // variants stays what it was.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub variants: Vec<QuestionVariantItem>,
+}
+
+/// Another track's version of a question: its own key, tag, code language
+/// and texts.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct QuestionVariantItem {
+    pub track: Track,
+    pub key: AnswerKey,
+    pub tag: String,
+    pub lang: Option<String>,
+    pub texts: BTreeMap<Lang, QuestionItemText>,
+}
+
+impl QuestionItem {
+    /// The question a player on `track` gets (`None` for a guest): the
+    /// track's variant under the same id, else the question itself. Either
+    /// way the id and chapter stay, so progress and reviews do not change.
+    pub fn for_track(&self, track: Option<Track>) -> QuestionItem {
+        // Book ch. 6 (`Option`) and ch. 13 (closures): `and_then` looks
+        // for a variant only when there is a track; a guest's `None` skips
+        // straight to the original.
+        let variant = track.and_then(|track| self.variants.iter().find(|v| v.track == track));
+        match variant {
+            Some(variant) => QuestionItem {
+                id: self.id.clone(),
+                chapter: self.chapter,
+                key: variant.key,
+                tag: variant.tag.clone(),
+                lang: variant.lang.clone(),
+                nature: self.nature,
+                texts: variant.texts.clone(),
+                variants: Vec::new(),
+            },
+            None => QuestionItem {
+                variants: Vec::new(),
+                ..self.clone()
+            },
+        }
+    }
 }
 
 /// The right answer of a question.
@@ -189,6 +235,28 @@ pub struct TrapItem {
     pub line: u16,
     pub nature: Option<Nature>,
     pub texts: BTreeMap<Lang, TrapItemText>,
+    /// Other tracks' versions, under the same slot (ADR 035).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub variants: Vec<TrapVariantItem>,
+}
+
+/// Another track's version of a trap: its own bug line, code language and
+/// texts.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TrapVariantItem {
+    pub track: Track,
+    pub line: u16,
+    pub lang: String,
+    pub texts: BTreeMap<Lang, TrapItemText>,
+}
+
+impl TrapItem {
+    /// The variant a player on `track` gets, if the trap has one; `None`
+    /// (the trap itself) for a guest.
+    pub fn variant(&self, track: Option<Track>) -> Option<&TrapVariantItem> {
+        let track = track?;
+        self.variants.iter().find(|variant| variant.track == track)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -205,6 +273,47 @@ pub struct IncidentItem {
     pub slot: String,
     pub answer: u8,
     pub texts: BTreeMap<Lang, IncidentItemText>,
+    /// Other tracks' versions, under the same slot (ADR 035).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub variants: Vec<IncidentVariantItem>,
+}
+
+/// Another track's version of an incident: its own right option and texts.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct IncidentVariantItem {
+    pub track: Track,
+    pub answer: u8,
+    pub texts: BTreeMap<Lang, IncidentItemText>,
+}
+
+impl IncidentItem {
+    /// The variant a player on `track` gets, if the incident has one;
+    /// `None` (the incident itself) for a guest.
+    pub fn variant(&self, track: Option<Track>) -> Option<&IncidentVariantItem> {
+        let track = track?;
+        self.variants.iter().find(|variant| variant.track == track)
+    }
+}
+
+impl MasterAssessment {
+    /// The questions a player on `track` (`None` for a guest) is asked in
+    /// `chapter`, a chapter of the master's lesson view: those of the
+    /// version the player sees (`ChapterView::for_track`), each as the
+    /// track's variant where it has one, in the assessment's order.
+    pub fn chapter_questions(
+        &self,
+        chapter: &ChapterView,
+        track: Option<Track>,
+    ) -> Vec<QuestionItem> {
+        let variants = chapter.variant_tracks();
+        let shown = chapter.for_track(track).track;
+        self.questions
+            .iter()
+            .filter(|item| item.chapter == Some(chapter.index))
+            .filter(|item| asked_in_version(Track::from_id(&item.tag), &variants, shown))
+            .map(|item| item.for_track(track))
+            .collect()
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -537,52 +646,58 @@ fn master_assessment(master: &QuizMaster) -> MasterAssessment {
         questions: master
             .questions
             .iter()
-            .map(|question| {
-                let id = question.id.as_str();
-                question_item(
-                    question,
-                    per_lang(texts, |t| t.questions.get(id), question_text),
-                )
-            })
+            .map(|question| question_item(question, texts, |t| &t.questions))
             .collect(),
         traps: master
             .traps
             .iter()
-            .map(|trap| TrapItem {
-                slot: trap.slot.clone(),
-                line: trap.line,
-                nature: trap.nature,
-                texts: per_lang(
-                    texts,
-                    |t| t.traps.get(&trap.slot),
-                    |text| TrapItemText {
-                        code: text.code.clone(),
-                        hint: text.hint.clone(),
-                        why: text.why.clone(),
-                        panels: panels(&text.panels),
-                    },
-                ),
+            .map(|trap| {
+                let slot = trap.slot.as_str();
+                TrapItem {
+                    slot: trap.slot.clone(),
+                    line: trap.line,
+                    nature: trap.nature,
+                    texts: per_lang(texts, |t| t.traps.get(slot), trap_text),
+                    variants: trap
+                        .variants
+                        .iter()
+                        .map(|variant| TrapVariantItem {
+                            track: variant.track,
+                            line: variant.line,
+                            lang: variant.lang.clone(),
+                            texts: per_lang(
+                                texts,
+                                |t| t.traps.get(slot)?.variants.get(&variant.track),
+                                trap_text,
+                            ),
+                        })
+                        .collect(),
+                }
             })
             .collect(),
         incidents: master
             .incidents
             .iter()
-            .map(|incident| IncidentItem {
-                slot: incident.slot.clone(),
-                answer: incident.answer,
-                texts: per_lang(
-                    texts,
-                    |t| t.incidents.get(&incident.slot),
-                    |text| IncidentItemText {
-                        log: text.log.clone(),
-                        notes: text.notes.clone(),
-                        q: text.q.clone(),
-                        options: text.options.clone(),
-                        hint: text.hint.clone(),
-                        why: text.why.clone(),
-                        panels: panels(&text.panels),
-                    },
-                ),
+            .map(|incident| {
+                let slot = incident.slot.as_str();
+                IncidentItem {
+                    slot: incident.slot.clone(),
+                    answer: incident.answer,
+                    texts: per_lang(texts, |t| t.incidents.get(slot), incident_text),
+                    variants: incident
+                        .variants
+                        .iter()
+                        .map(|variant| IncidentVariantItem {
+                            track: variant.track,
+                            answer: variant.answer,
+                            texts: per_lang(
+                                texts,
+                                |t| t.incidents.get(slot)?.variants.get(&variant.track),
+                                incident_text,
+                            ),
+                        })
+                        .collect(),
+                }
             })
             .collect(),
     }
@@ -617,13 +732,7 @@ fn boss_assessment(boss: &Boss) -> BossAssessment {
         phase2: boss
             .phase2
             .iter()
-            .map(|question| {
-                let id = question.id.as_str();
-                question_item(
-                    question,
-                    per_lang(texts, |t| t.phase2.get(id), question_text),
-                )
-            })
+            .map(|question| question_item(question, texts, |t| &t.phase2))
             .collect(),
         texts: per_lang(
             texts,
@@ -640,23 +749,46 @@ fn boss_assessment(boss: &Boss) -> BossAssessment {
     }
 }
 
-fn question_item(
+/// A question's item, with its variants. `table` gives the language
+/// file's map of question texts: a master's `questions` or a boss's
+/// `phase2`.
+fn question_item<F>(
     question: &quiz::Question,
-    texts: BTreeMap<Lang, QuestionItemText>,
+    texts: &BTreeMap<Lang, Text<F>>,
+    table: impl Fn(&F) -> &BTreeMap<String, QuestionText>,
 ) -> QuestionItem {
-    let key = match question.kind {
-        QuestionKind::Choice { answer } => AnswerKey::Choice { answer },
-        QuestionKind::Bug { line } => AnswerKey::Bug { line },
-        QuestionKind::Complete { answer } => AnswerKey::Complete { answer },
-    };
+    let id = question.id.as_str();
     QuestionItem {
         id: question.id.clone(),
         chapter: question.chapter,
-        key,
+        key: answer_key(question.kind),
         tag: question.tag.to_string(),
         lang: question.lang.clone(),
         nature: question.nature,
-        texts,
+        texts: per_lang(texts, |file| table(file).get(id), question_text),
+        variants: question
+            .variants
+            .iter()
+            .map(|variant| QuestionVariantItem {
+                track: variant.track,
+                key: answer_key(variant.kind),
+                tag: variant.tag.to_string(),
+                lang: variant.lang.clone(),
+                texts: per_lang(
+                    texts,
+                    |file| table(file).get(id)?.variants.get(&variant.track),
+                    question_text,
+                ),
+            })
+            .collect(),
+    }
+}
+
+fn answer_key(kind: QuestionKind) -> AnswerKey {
+    match kind {
+        QuestionKind::Choice { answer } => AnswerKey::Choice { answer },
+        QuestionKind::Bug { line } => AnswerKey::Bug { line },
+        QuestionKind::Complete { answer } => AnswerKey::Complete { answer },
     }
 }
 
@@ -666,6 +798,27 @@ fn question_text(text: &QuestionText) -> QuestionItemText {
         options: text.options.clone(),
         code: text.code.clone(),
         why: text.why.clone(),
+    }
+}
+
+fn trap_text(text: &TrapText) -> TrapItemText {
+    TrapItemText {
+        code: text.code.clone(),
+        hint: text.hint.clone(),
+        why: text.why.clone(),
+        panels: panels(&text.panels),
+    }
+}
+
+fn incident_text(text: &IncidentText) -> IncidentItemText {
+    IncidentItemText {
+        log: text.log.clone(),
+        notes: text.notes.clone(),
+        q: text.q.clone(),
+        options: text.options.clone(),
+        hint: text.hint.clone(),
+        why: text.why.clone(),
+        panels: panels(&text.panels),
     }
 }
 

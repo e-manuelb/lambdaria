@@ -146,6 +146,47 @@ pub struct ChapterView {
     pub variants: Vec<ChapterView>,
 }
 
+impl ChapterView {
+    /// The version of this chapter a player on `track` sees (`None` for a
+    /// guest): the track's own variant of a language-bound chapter if it
+    /// has one (ADR 035), else the chapter itself. The client shows it and
+    /// the server asks its slots and questions, so both use this one rule.
+    pub fn for_track(&self, track: Option<Track>) -> &ChapterView {
+        // Book ch. 6 (`Option`): a guest's `None` never equals a variant's
+        // `Some(track)`, so `find` gives `None` and `unwrap_or` keeps the
+        // chapter.
+        self.variants
+            .iter()
+            .find(|variant| track.is_some() && variant.track == track)
+            .unwrap_or(self)
+    }
+
+    /// The tracks this chapter has variants for.
+    pub fn variant_tracks(&self) -> Vec<Track> {
+        self.variants
+            .iter()
+            .filter_map(|variant| variant.track)
+            .collect()
+    }
+}
+
+/// Whether a question of a chapter is asked on the version a player sees.
+///
+/// `tag` is the question's track tag (`None` for `neutral`), `variants` the
+/// tracks the chapter has variants for, and `shown` the version seen:
+/// `None` for the chapter itself, `Some(track)` for its variant. A chapter
+/// variant asks the questions tagged with its track; the chapter itself
+/// asks every other one. In a chapter without variants, that is all of
+/// them (ADR 035).
+pub fn asked_in_version(tag: Option<Track>, variants: &[Track], shown: Option<Track>) -> bool {
+    // Book ch. 6 (`match` on `Option`): both cases are handled, and
+    // `is_some_and` asks "is there a tag, and is it a variant's track?".
+    match shown {
+        Some(track) => tag == Some(track),
+        None => !tag.is_some_and(|tag| variants.contains(&tag)),
+    }
+}
+
 /// One IDE file of a chapter.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FileView {

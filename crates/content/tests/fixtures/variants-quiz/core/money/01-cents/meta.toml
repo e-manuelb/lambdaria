@@ -1,0 +1,89 @@
+# Synthetic test fixture: per-track variants of questions, traps and
+# incidents (C1 Task 4, ADR 035). Every text here is invented.
+master = "cents"
+
+# A neutral question: every track gets it as it is.
+[[questions]]
+id = "c1-q1"
+chapter = 1
+type = "choice"
+answer = 0
+tag = "neutral"
+
+# Java code, with a Rust variant under the same id: its own key, tag,
+# language and option count.
+[[questions]]
+id = "c1-q2"
+chapter = 1
+type = "choice"
+answer = 1
+lang = "java"
+tag = "java"
+
+[[questions.variants]]
+track = "rust"
+answer = 2
+lang = "rust"
+tag = "rust"
+
+[[questions]]
+id = "c1-q3"
+chapter = 1
+type = "bug"
+line = 2
+lang = "java"
+tag = "java"
+
+[[questions.variants]]
+track = "rust"
+line = 3
+lang = "rust"
+tag = "rust"
+
+# Chapter 2 is bound to Java and has a Rust variant: each version asks its
+# own questions, told apart by their tag.
+[[questions]]
+id = "c2-q1"
+chapter = 2
+type = "choice"
+answer = 0
+tag = "java"
+
+[[questions]]
+id = "c2-rust-q1"
+chapter = 2
+type = "choice"
+answer = 1
+tag = "rust"
+
+[[questions]]
+id = "c3-q1"
+chapter = 3
+type = "choice"
+answer = 0
+tag = "neutral"
+
+[[traps]]
+slot = "c1-trap"
+line = 2
+
+[[traps.variants]]
+track = "rust"
+line = 3
+lang = "rust"
+
+[[traps]]
+slot = "c2-trap"
+line = 1
+
+[[traps]]
+slot = "c2-rust-trap"
+line = 2
+
+[[incidents]]
+slot = "c1-incident"
+answer = 0
+
+[[incidents.variants]]
+track = "rust"
+answer = 1

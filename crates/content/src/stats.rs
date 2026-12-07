@@ -143,8 +143,15 @@ impl TagStats {
         for master in &tree.masters {
             // The track folder is the first part of the master's path.
             let track = master.key.split('/').next().unwrap_or_default();
-            for question in &master.questions {
-                let tag = question.tag.to_string();
+            // A question's track variants (ADR 035) count by their own tag,
+            // as the players of that track get them.
+            let tagged = master.questions.iter().flat_map(|question| {
+                std::iter::once(question.tag)
+                    .chain(question.variants.iter().map(|variant| variant.tag))
+                    .map(|tag| (tag, question.chapter))
+            });
+            for (tag, chapter) in tagged {
+                let tag = tag.to_string();
                 // Book ch. 8 (collections): `entry` finds the key's slot or
                 // makes one, so counting needs no "is it there yet?" check.
                 // A `BTreeMap` keeps its keys sorted, which makes the output
@@ -153,7 +160,7 @@ impl TagStats {
                     .by_tag
                     .entry((track.to_string(), tag.clone()))
                     .or_insert(0) += 1;
-                let chapter = question.chapter.unwrap_or(0);
+                let chapter = chapter.unwrap_or(0);
                 *stats
                     .by_chapter
                     .entry((master.key.clone(), chapter))
