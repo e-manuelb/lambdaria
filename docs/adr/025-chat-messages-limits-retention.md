@@ -86,9 +86,49 @@ Alternatives that lost:
   `crates/server/src/ws.rs` (`Session::on_say`), `crates/server/src/room.rs`
   (`Command::Say`), `crates/server/migrations/0003_messages.sql`.
 
+## Note, 2026-12-07: the lesson half of the wait (M3 Task 13)
+
+Spec 9 asks for "24 h and 1 completed lesson"; M2 built only the time.
+The owner settled the spec's open question 2 on 2026-12-07: the lesson
+is **one finished chapter** (any chapter, required or extra, of any
+master).
+
+- **Access.** A new account may write once the time has passed **and**
+  it has finished a chapter. `ChatAccess` says what is missing:
+  `NewAccount { opens_at, needs_lesson }` while the time runs (with
+  `needs_lesson: true` when the chapter is missing too), `NeedsLesson`
+  once only the chapter is missing, `Open` when both are done. A refused
+  message gets `ChatRefused { NewAccount { opens_at } }` while the time
+  runs, and the new `ChatRefused { NeedsLesson }` after.
+- **When it changes.** The connection reads both halves when it opens.
+  When the time ends it sends the new access (`NeedsLesson` or `Open`),
+  not always `Open` as before. When a chapter is saved on the connection,
+  the access follows the chapter's `Progress` frame, so the client is
+  unlocked without a reconnect. Another tab of the same account keeps
+  the lock until it reconnects.
+- **Already chatted.** An account with a stored message counts as done,
+  so the staging test accounts that chatted in M2 are not locked out.
+  Messages are purged after 30 days; an account whose last message is
+  older and that never finished a chapter is asked for one, like a new
+  account.
+- **Switch.** `LAMBDARIA_NEW_ACCOUNT_NEEDS_LESSON` (unset, empty or `1`:
+  on; `0`: off; documented in `docs/deploy.md`). Staging keeps the time
+  at 0 and the lesson half on, unless the owner asks otherwise.
+- **Older clients, protocol still at version 2.** `needs_lesson` has
+  `#[serde(default)]`, and none of the chat enums denies unknown fields:
+  an older client reads `NewAccount` with the extra field as the plain
+  wait, and a newer client reads an older server's `NewAccount` as
+  `needs_lesson: false`. `NeedsLesson` (access or refusal) does not decode
+  in an older client: `Session::on_text` drops the frame, as for any
+  unknown message, and the connection stays. That client keeps the field
+  as it was, so a message it sends then is refused with a frame it
+  cannot read and simply goes nowhere. The on-screen texts for the new
+  state come with M3 Task 18.
+
 ## Links
 
 - Spec sections 8.1, 8.2, 9 and 12.3.
+- M3 plan (`docs/superpowers/plans/m3-lessons.md`), Task 13.
 - M2 plan (`docs/superpowers/plans/m2-accounts-chat.md`), Task 9 and choices
   14 to 16.
 - ADR 010 (rooms as tasks), ADR 020 (protocol additions), ADR 021 (plazas per

@@ -39,6 +39,10 @@ pub struct Config {
     /// `LAMBDARIA_NEW_ACCOUNT_CHAT_WAIT_SECS` (seconds). Unset or empty:
     /// [`DEFAULT_NEW_ACCOUNT_CHAT_WAIT`], 24 h (spec 9).
     pub new_account_chat_wait: Duration,
+    /// Whether a new account must also finish a chapter before it may
+    /// chat, from `LAMBDARIA_NEW_ACCOUNT_NEEDS_LESSON`: `0` turns it off,
+    /// `1` (or unset, or empty) keeps it on (spec 9; M3 Task 13).
+    pub new_account_needs_lesson: bool,
     /// The length of one day of the spaced-review ladder, from
     /// `LAMBDARIA_REVIEW_DAY_SECS` (seconds, at least 1). Unset or empty:
     /// [`DEFAULT_REVIEW_DAY`], 24 h. Only QA shortens it, to see reviews
@@ -131,6 +135,7 @@ impl fmt::Debug for Config {
             .field("github_client_id", &self.github_client_id)
             .field("github_client_secret", &github_client_secret)
             .field("new_account_chat_wait", &self.new_account_chat_wait)
+            .field("new_account_needs_lesson", &self.new_account_needs_lesson)
             .field("review_day", &self.review_day)
             .finish()
     }
@@ -153,6 +158,8 @@ pub enum ConfigError {
     /// `LAMBDARIA_NEW_ACCOUNT_CHAT_WAIT_SECS` is not a whole number of
     /// seconds.
     InvalidChatWait { value: String },
+    /// `LAMBDARIA_NEW_ACCOUNT_NEEDS_LESSON` is neither `0` nor `1`.
+    InvalidNeedsLesson { value: String },
     /// `LAMBDARIA_REVIEW_DAY_SECS` is not a whole number of seconds above 0.
     InvalidReviewDay { value: String },
 }
@@ -179,6 +186,10 @@ impl fmt::Display for ConfigError {
                 f,
                 "LAMBDARIA_NEW_ACCOUNT_CHAT_WAIT_SECS={value:?} is not a whole number of seconds"
             ),
+            ConfigError::InvalidNeedsLesson { value } => write!(
+                f,
+                "LAMBDARIA_NEW_ACCOUNT_NEEDS_LESSON={value:?} is neither 0 nor 1"
+            ),
             ConfigError::InvalidReviewDay { value } => write!(
                 f,
                 "LAMBDARIA_REVIEW_DAY_SECS={value:?} is not a whole number of seconds above 0"
@@ -200,6 +211,8 @@ impl Config {
         config.github_client_secret = non_empty(text_var("LAMBDARIA_GITHUB_CLIENT_SECRET")?);
         config.new_account_chat_wait =
             chat_wait_from(&text_var("LAMBDARIA_NEW_ACCOUNT_CHAT_WAIT_SECS")?)?;
+        config.new_account_needs_lesson =
+            needs_lesson_from(&text_var("LAMBDARIA_NEW_ACCOUNT_NEEDS_LESSON")?)?;
         config.review_day = review_day_from(&text_var("LAMBDARIA_REVIEW_DAY_SECS")?)?;
         Ok(config)
     }
@@ -236,6 +249,7 @@ impl Config {
             github_client_id: None,
             github_client_secret: None,
             new_account_chat_wait: DEFAULT_NEW_ACCOUNT_CHAT_WAIT,
+            new_account_needs_lesson: true,
             review_day: DEFAULT_REVIEW_DAY,
         })
     }
@@ -254,6 +268,18 @@ fn chat_wait_from(value: &str) -> Result<Duration, ConfigError> {
         .map_err(|_| ConfigError::InvalidChatWait {
             value: value.to_string(),
         })
+}
+
+/// Reads `LAMBDARIA_NEW_ACCOUNT_NEEDS_LESSON`: empty or `1` keeps the
+/// lesson half of the wait on, `0` turns it off.
+fn needs_lesson_from(value: &str) -> Result<bool, ConfigError> {
+    match value.trim() {
+        "" | "1" => Ok(true),
+        "0" => Ok(false),
+        other => Err(ConfigError::InvalidNeedsLesson {
+            value: other.to_string(),
+        }),
+    }
 }
 
 /// Reads `LAMBDARIA_REVIEW_DAY_SECS`: empty means the default; `0` is
@@ -433,6 +459,16 @@ mod tests {
             "ftp://a.dev",
         ] {
             assert!(client_origin_from(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn needs_lesson_defaults_on_and_reads_0_or_1() {
+        assert_eq!(needs_lesson_from(""), Ok(true));
+        assert_eq!(needs_lesson_from(" 1 "), Ok(true));
+        assert_eq!(needs_lesson_from("0"), Ok(false));
+        for bad in ["yes", "false", "2", "-1"] {
+            assert!(needs_lesson_from(bad).is_err(), "{bad}");
         }
     }
 

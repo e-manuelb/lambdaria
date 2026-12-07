@@ -91,8 +91,23 @@ pub enum ChatAccess {
     Open,
     /// A guest reads the chat but cannot write (spec 8.1).
     Guest,
-    /// A new account may write from `opens_at` (unix seconds) on (spec 9).
-    NewAccount { opens_at: u64 },
+    /// A new account may write from `opens_at` (unix seconds) on (spec 9),
+    /// if by then it has finished a chapter: `needs_lesson` says it has
+    /// not yet (M3 Task 13).
+    // `serde(default)`: a server from before M3 Task 13 sends no
+    // `needs_lesson`, which reads as `false`. An older client ignores the
+    // field, since no enum here denies unknown fields.
+    NewAccount {
+        opens_at: u64,
+        #[serde(default)]
+        needs_lesson: bool,
+    },
+    /// The wait is over, but the account has not finished a chapter yet
+    /// (spec 9: "24 h and 1 completed lesson"; the plan's open question 2).
+    // Book ch. 6 (enums): a new variant is added at the end and changes
+    // none of the others, so frames an older client already reads stay
+    // the same. An older client cannot read this one and drops the frame.
+    NeedsLesson,
 }
 
 impl ChatAccess {
@@ -104,7 +119,10 @@ impl ChatAccess {
         match self {
             ChatAccess::Open => None,
             ChatAccess::Guest => Some(ChatRefusal::Guest),
-            ChatAccess::NewAccount { opens_at } => Some(ChatRefusal::NewAccount { opens_at }),
+            // The wait is refused first: it is the half with a time to
+            // show.
+            ChatAccess::NewAccount { opens_at, .. } => Some(ChatRefusal::NewAccount { opens_at }),
+            ChatAccess::NeedsLesson => Some(ChatRefusal::NeedsLesson),
         }
     }
 }
@@ -121,6 +139,8 @@ pub enum ChatRefusal {
     SlowDown { retry_after_secs: u32 },
     /// Empty, only control characters, or too long.
     Invalid,
+    /// The account has not finished a chapter yet (M3 Task 13).
+    NeedsLesson,
 }
 
 #[cfg(test)]
@@ -192,9 +212,19 @@ mod tests {
     fn access_gives_its_refusal() {
         assert_eq!(ChatAccess::Open.refusal(), None);
         assert_eq!(ChatAccess::Guest.refusal(), Some(ChatRefusal::Guest));
+        for needs_lesson in [false, true] {
+            assert_eq!(
+                ChatAccess::NewAccount {
+                    opens_at: 9,
+                    needs_lesson
+                }
+                .refusal(),
+                Some(ChatRefusal::NewAccount { opens_at: 9 })
+            );
+        }
         assert_eq!(
-            ChatAccess::NewAccount { opens_at: 9 }.refusal(),
-            Some(ChatRefusal::NewAccount { opens_at: 9 })
+            ChatAccess::NeedsLesson.refusal(),
+            Some(ChatRefusal::NeedsLesson)
         );
     }
 }

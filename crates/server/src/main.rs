@@ -144,6 +144,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         login_allowlist: config.login_allowlist.clone(),
         github: config.github(),
         new_account_chat_wait: config.new_account_chat_wait,
+        new_account_needs_lesson: config.new_account_needs_lesson,
         review_day: config.review_day,
         ..Settings::default()
     };

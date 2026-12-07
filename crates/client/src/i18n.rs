@@ -402,8 +402,11 @@ mod tests {
                     retry_after_secs: 0,
                 },
                 ChatRefusal::Invalid,
+                // No text yet (M3 Task 18): `refusal_key` gives `None`.
+                ChatRefusal::NeedsLesson,
             ]
-            .map(crate::chat_log::refusal_key),
+            .into_iter()
+            .filter_map(crate::chat_log::refusal_key),
         );
         for key in needed {
             assert!(pt.contains(key), "{key} missing in pt");

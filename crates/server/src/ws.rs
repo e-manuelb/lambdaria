@@ -88,6 +88,10 @@ struct Writer {
     pool: PgPool,
     /// The rest of a new account's wait; `None` once it is over.
     wait: Option<Wait>,
+    /// The account has not finished a chapter yet, and must before it may
+    /// chat (M3 Task 13). Read when the connection opens and cleared when a
+    /// chapter is finished on it.
+    needs_lesson: bool,
 }
 
 /// A new account's wait (spec 9): when it ends, as the client is told
@@ -114,9 +118,20 @@ pub async fn upgrade(
     let player = match auth::signed_in(state.pool.as_ref(), &headers).await {
         Ok(account) => match (account.player(), state.pool.clone()) {
             (Some((name, look, lang)), Some(pool)) => {
-                let wait = state.settings.new_account_chat_wait;
-                match chat::wait_left(&pool, account.id, wait).await {
-                    Ok(wait) => Player::Account {
+                let settings = &state.settings;
+                // Both halves of a new account's wait: the time, then the
+                // lesson (when it applies). Book ch. 9 (`?`): an async block
+                // gives `?` a `Result` to return into, so either lookup's
+                // error lands in the one `Err` arm below.
+                let lookup = async {
+                    let wait =
+                        chat::wait_left(&pool, account.id, settings.new_account_chat_wait).await?;
+                    let needs_lesson = settings.new_account_needs_lesson
+                        && chat::needs_lesson(&pool, account.id).await?;
+                    Ok::<_, sqlx::Error>((wait, needs_lesson))
+                };
+                match lookup.await {
+                    Ok((wait, needs_lesson)) => Player::Account {
                         name,
                         look,
                         lang,
@@ -127,6 +142,7 @@ pub async fn upgrade(
                                 opens_at,
                                 until: tokio::time::Instant::now() + left,
                             }),
+                            needs_lesson,
                         },
                     },
                     Err(error) => {
@@ -394,6 +410,7 @@ struct ChatCounts {
     sent: u64,
     guest: u64,
     waiting: u64,
+    needs_lesson: u64,
     slow_down: u64,
     invalid: u64,
 }
@@ -405,6 +422,7 @@ impl ChatCounts {
         let counter = match reason {
             ChatRefusal::Guest => &mut self.guest,
             ChatRefusal::NewAccount { .. } => &mut self.waiting,
+            ChatRefusal::NeedsLesson => &mut self.needs_lesson,
             ChatRefusal::SlowDown { .. } => &mut self.slow_down,
             ChatRefusal::Invalid => &mut self.invalid,
         };
@@ -416,11 +434,20 @@ impl ChatCounts {
             sent,
             guest,
             waiting,
+            needs_lesson,
             slow_down,
             invalid,
         } = *self;
-        if sent + guest + waiting + slow_down + invalid > 0 {
-            tracing::info!(sent, guest, waiting, slow_down, invalid, "chat counts");
+        if sent + guest + waiting + needs_lesson + slow_down + invalid > 0 {
+            tracing::info!(
+                sent,
+                guest,
+                waiting,
+                needs_lesson,
+                slow_down,
+                invalid,
+                "chat counts"
+            );
         }
     }
 }
@@ -428,14 +455,36 @@ impl ChatCounts {
 impl Chat {
     /// Whether this connection may write now.
     fn access(&self, now: tokio::time::Instant) -> ChatAccess {
+        // Book ch. 6 (match): the arms are tried in order, so the wait,
+        // which carries the lesson flag along, comes before the lesson
+        // alone.
         match &self.writer {
             None => ChatAccess::Guest,
             Some(Writer {
-                wait: Some(wait), ..
+                wait: Some(wait),
+                needs_lesson,
+                ..
             }) if now < wait.until => ChatAccess::NewAccount {
                 opens_at: wait.opens_at,
+                needs_lesson: *needs_lesson,
             },
+            Some(Writer {
+                needs_lesson: true, ..
+            }) => ChatAccess::NeedsLesson,
             Some(_) => ChatAccess::Open,
+        }
+    }
+
+    /// A chapter was finished and saved on this connection: the lesson
+    /// half of the wait is done. Returns whether that changed the access,
+    /// so the client is told only then.
+    fn lesson_done(&mut self) -> bool {
+        match &mut self.writer {
+            Some(writer) if writer.needs_lesson => {
+                writer.needs_lesson = false;
+                true
+            }
+            _ => false,
         }
     }
 
@@ -1273,6 +1322,9 @@ impl Session {
         };
         let recorded = study::record(outline, before, &finished);
         let mut done = recorded.done;
+        // Whether this chapter was the account's first: its chat access
+        // changes (M3 Task 13).
+        let mut lesson_done = false;
         match &self.chat.writer {
             Some(writer) => {
                 // Finishing the master schedules its first review in the
@@ -1298,6 +1350,7 @@ impl Session {
                     return Next::Continue;
                 }
                 self.reload_progress().await;
+                lesson_done = self.chat.lesson_done();
             }
             None => {
                 // A guest's chapter is kept on this connection and in a
@@ -1323,7 +1376,15 @@ impl Session {
         if let Next::Close = self.send(&done).await {
             return Next::Close;
         }
-        self.send_progress().await
+        if let Next::Close = self.send_progress().await {
+            return Next::Close;
+        }
+        if lesson_done {
+            // The client must not stay locked until it reconnects.
+            let access = self.chat.access(tokio::time::Instant::now());
+            return self.send(&ServerMsg::ChatAccess { access }).await;
+        }
+        Next::Continue
     }
 
     /// A guest's receipts (`GuestProgress`): the valid ones become this
@@ -1413,15 +1474,14 @@ impl Session {
         Next::Continue
     }
 
-    /// A new account's wait is over: forget it and tell the client.
+    /// A new account's wait is over: forget it and tell the client, which
+    /// may now write, or still needs its first chapter.
     async fn wait_over(&mut self) -> Next {
         if let Some(writer) = &mut self.chat.writer {
             writer.wait = None;
         }
-        self.send(&ServerMsg::ChatAccess {
-            access: ChatAccess::Open,
-        })
-        .await
+        let access = self.chat.access(tokio::time::Instant::now());
+        self.send(&ServerMsg::ChatAccess { access }).await
     }
 
     /// Sends `Error { code }` and keeps the connection open if that worked.
