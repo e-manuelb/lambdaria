@@ -109,6 +109,12 @@ pub enum Drawing {
 }
 
 impl Heading {
+    /// Every facing, in turning order. Only the debug sprite sheets
+    /// (`debug.rs`) and the tests walk them, so the release build leaves
+    /// it out (board row 389). Book ch. 11 (tests): `cfg(test)` code is
+    /// compiled only for `cargo test`; `debug_assertions` is on in debug
+    /// builds and off in `--release`.
+    #[cfg(any(test, debug_assertions))]
     pub const ALL: [Heading; 8] = [
         Heading::Front,
         Heading::FrontRight,
