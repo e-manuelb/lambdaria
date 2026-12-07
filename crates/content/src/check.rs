@@ -14,7 +14,8 @@ use serde::Deserialize;
 
 use crate::error::{ContentError, ErrorKind};
 use crate::lesson::{
-    self, Chapter, CodeBlock, ContentTree, FileRole, Island, Lesson, Master, MetaRole, PanelContent,
+    self, Chapter, ChapterMeta, CodeBlock, ContentTree, FileMeta, FileRole, IdeFile, Island,
+    Lesson, Master, MetaRole, PanelContent, track_for_lang,
 };
 
 /// Word limit of a chapter, as in the Atlas `medir-mestre.js`.
@@ -311,15 +312,17 @@ fn check_meta(master: &Master, report: &mut Report) {
 
     // Book ch. 13 (iterators): `flat_map` turns "chapters, each with files"
     // into one stream of files, and `filter_map` keeps the slot ids only.
-    // Nothing runs until the `for` loop pulls items through the chain.
+    // Nothing runs until the `for` loop pulls items through the chain. A
+    // chapter variant's files are in the stream too, so their slot ids are
+    // unique within the master (ADR 035).
     let slots = chapters
         .iter()
-        .flat_map(|chapter| &chapter.files)
+        .flat_map(all_files)
         .filter_map(|file| file.slot.clone())
         .map(|slot| (slot, path.clone()));
     duplicates("slot", slots, report);
 
-    for file in chapters.iter().flat_map(|chapter| &chapter.files) {
+    for file in chapters.iter().flat_map(all_files) {
         let quiz = matches!(file.role, MetaRole::Trap | MetaRole::Incident);
         let problem = match &file.slot {
             None if quiz => Some("a trap or incident file needs a `slot`".to_string()),
@@ -329,9 +332,11 @@ fn check_meta(master: &Master, report: &mut Report) {
         };
         let example_only =
             file.role != MetaRole::Example && (file.command.is_some() || !file.deps.is_empty());
-        let problem = problem.or_else(|| {
-            example_only.then(|| "only example files have `command` and `deps`".to_string())
-        });
+        let problem = problem
+            .or_else(|| {
+                example_only.then(|| "only example files have `command` and `deps`".to_string())
+            })
+            .or_else(|| file_variants_problem(file));
         if let Some(message) = problem {
             report.error(
                 &path,
@@ -340,6 +345,42 @@ fn check_meta(master: &Master, report: &mut Report) {
             );
         }
     }
+}
+
+/// Every `[[chapters.files]]` entry of a chapter: its own files, then each
+/// variant's.
+fn all_files(chapter: &ChapterMeta) -> impl Iterator<Item = &FileMeta> {
+    chapter
+        .files
+        .iter()
+        .chain(chapter.variants.iter().flat_map(|variant| &variant.files))
+}
+
+/// What is wrong with a file's `[[chapters.files.variants]]`, if anything:
+/// only idea and example files have them, each names a language track other
+/// than the file's own, once, and only an example's has `command` or `deps`.
+fn file_variants_problem(file: &FileMeta) -> Option<String> {
+    let own = track_for_lang(&file.lang);
+    let mut seen = BTreeSet::new();
+    for variant in &file.variants {
+        let problem = if matches!(file.role, MetaRole::Trap | MetaRole::Incident) {
+            "a trap or incident file has no variants: its code lives in lambdaria-quiz"
+        } else if variant.track == Track::Core {
+            "a file variant names a language track, not `core`"
+        } else if Some(variant.track) == own {
+            "a file variant is for another track than the file's own language"
+        } else if !seen.insert(variant.track) {
+            "a track has at most one variant of a file"
+        } else if file.role != MetaRole::Example
+            && (variant.command.is_some() || !variant.deps.is_empty())
+        {
+            "only an example's variants have `command` and `deps`"
+        } else {
+            continue;
+        };
+        return Some(format!("{} variant: {problem}", variant.track));
+    }
+    None
 }
 
 /// `bound` marks a language-bound chapter of the core (spec 7.1), so it
@@ -366,6 +407,38 @@ fn check_bound_chapters(track: Track, master: &Master, report: &mut Report) {
                 ErrorKind::Structure(format!("chapter {}: {message}", chapter.index)),
             );
         }
+        check_chapter_variants(chapter, master, report);
+    }
+}
+
+/// A chapter's `[[chapters.variants]]` (ADR 035): only a language-bound
+/// chapter has them (and so only in the core), each for a language track
+/// other than the bound one, once, with files whose own entries have no
+/// variants (a chapter variant is already one track's).
+fn check_chapter_variants(chapter: &ChapterMeta, master: &Master, report: &mut Report) {
+    let mut seen = BTreeSet::new();
+    for variant in &chapter.variants {
+        let problem = if chapter.bound.is_none() {
+            "only a language-bound chapter (`bound`) has variants"
+        } else if variant.track == Track::Core || Some(variant.track) == chapter.bound {
+            "a chapter variant is for a language track other than the bound one"
+        } else if !seen.insert(variant.track) {
+            "a track has at most one variant of a chapter"
+        } else if variant.files.is_empty() {
+            "a chapter variant has no files"
+        } else if variant.files.iter().any(|file| !file.variants.is_empty()) {
+            "the files of a chapter variant have no variants of their own"
+        } else {
+            continue;
+        };
+        report.error(
+            master.dir.join("meta.toml"),
+            None,
+            ErrorKind::Structure(format!(
+                "chapter {}, {} variant: {problem}",
+                chapter.index, variant.track
+            )),
+        );
     }
 }
 
@@ -399,57 +472,155 @@ fn check_lesson_against_meta(master: &Master, lesson: &Lesson, report: &mut Repo
             )),
         );
     }
+    check_track_titles(master, lesson, report);
     for (chapter, chapter_meta) in lesson.chapters.iter().zip(&meta.chapters) {
-        if chapter.files.len() != chapter_meta.files.len() {
+        let index = chapter_meta.index;
+        chapter_against_meta(path, index, chapter, &chapter_meta.files, report);
+        // The variants of the lesson and of `meta.toml`, in the same order.
+        let tracks: Vec<Track> = chapter.variants.iter().map(|v| v.track).collect();
+        let listed: Vec<Track> = chapter_meta.variants.iter().map(|v| v.track).collect();
+        if tracks != listed {
             report.error(
                 path,
                 Some(chapter.line),
                 ErrorKind::Structure(format!(
-                    "chapter {} has {} files, meta.toml has {}",
-                    chapter_meta.index,
-                    chapter.files.len(),
-                    chapter_meta.files.len()
+                    "chapter {index} has variants for {tracks:?}, meta.toml for {listed:?}"
                 )),
             );
             continue;
         }
-        for (file, file_meta) in chapter.files.iter().zip(&chapter_meta.files) {
-            let problem = match (&file.role, file_meta.role) {
-                (FileRole::QuizSlot(slot), MetaRole::Trap | MetaRole::Incident) => {
-                    (file_meta.slot.as_ref() != Some(slot)).then(|| {
-                        format!(
-                            "slot `{slot}` does not match meta.toml's {:?}",
-                            file_meta.slot
-                        )
-                    })
-                }
-                (FileRole::QuizSlot(_), _) => Some(format!(
-                    "`{}` is not a trap or incident in meta.toml",
-                    file_meta.name
-                )),
-                (_, MetaRole::Trap | MetaRole::Incident) => Some(format!(
-                    "`{}` is a trap or incident: its section holds only `{{{{quiz:<slot>}}}}`",
-                    file_meta.name
-                )),
-                (role, _) => match file.body.first() {
-                    None => Some("the file section has no content block".to_string()),
-                    Some(block) if block.lang != file_meta.lang => Some(format!(
-                        "the content block is `{}`, meta.toml says `{}`",
-                        block.lang, file_meta.lang
-                    )),
-                    Some(_)
-                        if *role == FileRole::Idea
-                            && file.body.iter().any(|block| block.output.is_some()) =>
-                    {
-                        Some("only example files have an `output` block".to_string())
-                    }
-                    Some(_) => None,
-                },
-            };
-            if let Some(message) = problem {
-                report.error(path, Some(file.line), ErrorKind::Structure(message));
-            }
+        for (variant, variant_meta) in chapter.variants.iter().zip(&chapter_meta.variants) {
+            chapter_against_meta(path, index, &variant.chapter, &variant_meta.files, report);
         }
+    }
+}
+
+/// One chapter (or chapter variant) of a lesson has the files of its
+/// `meta.toml` entry, with matching roles, slots, languages and variants.
+fn chapter_against_meta(
+    path: &Path,
+    index: u8,
+    chapter: &Chapter,
+    files_meta: &[FileMeta],
+    report: &mut Report,
+) {
+    if chapter.files.len() != files_meta.len() {
+        report.error(
+            path,
+            Some(chapter.line),
+            ErrorKind::Structure(format!(
+                "chapter {index} has {} files, meta.toml has {}",
+                chapter.files.len(),
+                files_meta.len()
+            )),
+        );
+        return;
+    }
+    for (file, file_meta) in chapter.files.iter().zip(files_meta) {
+        let problem = match (&file.role, file_meta.role) {
+            (FileRole::QuizSlot(slot), MetaRole::Trap | MetaRole::Incident) => {
+                (file_meta.slot.as_ref() != Some(slot)).then(|| {
+                    format!(
+                        "slot `{slot}` does not match meta.toml's {:?}",
+                        file_meta.slot
+                    )
+                })
+            }
+            (FileRole::QuizSlot(_), _) => Some(format!(
+                "`{}` is not a trap or incident in meta.toml",
+                file_meta.name
+            )),
+            (_, MetaRole::Trap | MetaRole::Incident) => Some(format!(
+                "`{}` is a trap or incident: its section holds only `{{{{quiz:<slot>}}}}`",
+                file_meta.name
+            )),
+            (role, _) => match file.body.first() {
+                None => Some("the file section has no content block".to_string()),
+                Some(block) if block.lang != file_meta.lang => Some(format!(
+                    "the content block is `{}`, meta.toml says `{}`",
+                    block.lang, file_meta.lang
+                )),
+                Some(_)
+                    if *role == FileRole::Idea
+                        && file.body.iter().any(|block| block.output.is_some()) =>
+                {
+                    Some("only example files have an `output` block".to_string())
+                }
+                Some(_) => variant_blocks_problem(file, file_meta),
+            },
+        };
+        if let Some(message) = problem {
+            report.error(path, Some(file.line), ErrorKind::Structure(message));
+        }
+    }
+}
+
+/// The blocks of a file section against its `[[chapters.files.variants]]`
+/// (ADR 035): the first block is the file's own code and names no file;
+/// every later block of a language track is a variant listed in
+/// `meta.toml`, once, and names its file with `name=<file>`; every listed
+/// variant has its block.
+fn variant_blocks_problem(file: &IdeFile, file_meta: &FileMeta) -> Option<String> {
+    let mut seen = BTreeSet::new();
+    for (position, block) in file.body.iter().enumerate() {
+        // Book ch. 6 (`match` on a tuple of `Option`s): the block's track,
+        // whether `meta.toml` lists a variant for it, and its `name=`.
+        let listed = block.track.and_then(|track| file_meta.variant(track));
+        let problem = match (block.track, listed, &block.name) {
+            (_, _, Some(_)) if position == 0 => {
+                "the file's own block takes its name from the `##` heading, not `name=`"
+            }
+            (Some(_), Some(_), None) => "a track variant's block names its file: `name=<file>`",
+            (Some(track), Some(_), Some(_)) if !seen.insert(track) => {
+                "a track has at most one block in a file section"
+            }
+            (Some(_), None, _) if position > 0 => {
+                "another track's block needs its `[[chapters.files.variants]]` entry"
+            }
+            (_, None, Some(_)) => "only a track variant's block names its file (`name=<file>`)",
+            _ => continue,
+        };
+        return Some(format!("`{}`: {problem}", file.name));
+    }
+    let missing = file_meta.variants.iter().find(|variant| {
+        !file
+            .body
+            .iter()
+            .any(|block| block.track == Some(variant.track))
+    })?;
+    Some(format!(
+        "`{}`: meta.toml lists a {} variant, the section has no {} block",
+        file.name, missing.track, missing.track
+    ))
+}
+
+/// `[track_titles]` in the front matter (ADR 035): only a core master whose
+/// required chapters are all language-bound has them, each for a language
+/// track.
+fn check_track_titles(master: &Master, lesson: &Lesson, report: &mut Report) {
+    let titles = &lesson.front.track_titles;
+    if titles.is_empty() {
+        return;
+    }
+    let all_bound = master
+        .meta
+        .chapters
+        .iter()
+        .filter(|chapter| !chapter.extra)
+        .all(|chapter| chapter.bound.is_some());
+    let problem = if titles.contains_key(&Track::Core) {
+        Some("`track_titles` names language tracks, not `core`")
+    } else if !all_bound {
+        Some("`track_titles` is only for a master whose required chapters are all language-bound")
+    } else {
+        None
+    };
+    if let Some(message) = problem {
+        report.error(
+            &lesson.path,
+            Some(2),
+            ErrorKind::Structure(message.to_string()),
+        );
     }
 }
 
@@ -458,48 +629,61 @@ fn check_lesson_against_meta(master: &Master, lesson: &Lesson, report: &mut Repo
 /// which only the quiz CI sees).
 fn check_notes_and_lengths(master: &Master, lesson: &Lesson, report: &mut Report) {
     for (chapter, chapter_meta) in lesson.chapters.iter().zip(&master.meta.chapters) {
-        for block in chapter.files.iter().flat_map(|file| &file.body) {
-            let lines = block.code.lines().count();
-            for (&note, text) in &block.notes {
-                let line = block.note_lines.get(&note).copied();
-                if note == 0 || usize::from(note) > lines {
-                    report.error(
-                        &lesson.path,
-                        line,
-                        ErrorKind::NoteOutsideCode { note, lines },
-                    );
-                }
-                let words = text.split_whitespace().count();
-                if words > NOTE_WORDS {
-                    report.warning(
-                        &lesson.path,
-                        line,
-                        ErrorKind::TooLong {
-                            what: format!("note {note}"),
-                            words,
-                            limit: NOTE_WORDS,
-                        },
-                    );
-                }
+        // A chapter variant has the same limits as its chapter (ADR 035).
+        let variants = chapter.variants.iter().map(|variant| &variant.chapter);
+        for chapter in std::iter::once(chapter).chain(variants) {
+            chapter_notes_and_length(lesson, chapter, chapter_meta, report);
+        }
+    }
+}
+
+fn chapter_notes_and_length(
+    lesson: &Lesson,
+    chapter: &Chapter,
+    chapter_meta: &ChapterMeta,
+    report: &mut Report,
+) {
+    for block in chapter.files.iter().flat_map(|file| &file.body) {
+        let lines = block.code.lines().count();
+        for (&note, text) in &block.notes {
+            let line = block.note_lines.get(&note).copied();
+            if note == 0 || usize::from(note) > lines {
+                report.error(
+                    &lesson.path,
+                    line,
+                    ErrorKind::NoteOutsideCode { note, lines },
+                );
+            }
+            let words = text.split_whitespace().count();
+            if words > NOTE_WORDS {
+                report.warning(
+                    &lesson.path,
+                    line,
+                    ErrorKind::TooLong {
+                        what: format!("note {note}"),
+                        words,
+                        limit: NOTE_WORDS,
+                    },
+                );
             }
         }
-        let limit = if chapter_meta.extra {
-            EXTRA_CHAPTER_WORDS
-        } else {
-            CHAPTER_WORDS
-        };
-        let words = chapter_words(chapter);
-        if words > limit {
-            report.warning(
-                &lesson.path,
-                Some(chapter.line),
-                ErrorKind::TooLong {
-                    what: format!("chapter {}", chapter_meta.index),
-                    words,
-                    limit,
-                },
-            );
-        }
+    }
+    let limit = if chapter_meta.extra {
+        EXTRA_CHAPTER_WORDS
+    } else {
+        CHAPTER_WORDS
+    };
+    let words = chapter_words(chapter);
+    if words > limit {
+        report.warning(
+            &lesson.path,
+            Some(chapter.line),
+            ErrorKind::TooLong {
+                what: format!("chapter {}", chapter_meta.index),
+                words,
+                limit,
+            },
+        );
     }
 }
 
@@ -558,8 +742,8 @@ fn panel_texts(content: &PanelContent) -> Vec<&str> {
     }
 }
 
-/// PT and EN have the same chapters, files, slots, blocks, code line
-/// counts, note lines and panel data.
+/// PT and EN have the same chapters, chapter variants, files, slots,
+/// blocks, code line counts, note lines and panel data.
 fn check_parity(pt: &Lesson, en: &Lesson, report: &mut Report) {
     let mut differ = |line: Option<usize>, message: String| {
         report.error(&en.path, line, ErrorKind::Parity(message));
@@ -574,57 +758,98 @@ fn check_parity(pt: &Lesson, en: &Lesson, report: &mut Report) {
             ),
         );
     }
+    let pt_titles: Vec<&Track> = pt.front.track_titles.keys().collect();
+    let en_titles: Vec<&Track> = en.front.track_titles.keys().collect();
+    if pt_titles != en_titles {
+        differ(
+            Some(2),
+            format!("track titles differ: PT {pt_titles:?}, EN {en_titles:?}"),
+        );
+    }
     for (index, (pt_chapter, en_chapter)) in (1..).zip(pt.chapters.iter().zip(&en.chapters)) {
-        if pt_chapter.files.len() != en_chapter.files.len() {
+        chapter_parity(
+            &format!("chapter {index}"),
+            pt_chapter,
+            en_chapter,
+            &mut differ,
+        );
+        let pt_tracks: Vec<Track> = pt_chapter.variants.iter().map(|v| v.track).collect();
+        let en_tracks: Vec<Track> = en_chapter.variants.iter().map(|v| v.track).collect();
+        if pt_tracks != en_tracks {
             differ(
                 Some(en_chapter.line),
+                format!("chapter {index}: variants for PT {pt_tracks:?}, EN {en_tracks:?}"),
+            );
+            continue;
+        }
+        for (pt_variant, en_variant) in pt_chapter.variants.iter().zip(&en_chapter.variants) {
+            let label = format!("chapter {index}, {} variant", en_variant.track);
+            chapter_parity(
+                &label,
+                &pt_variant.chapter,
+                &en_variant.chapter,
+                &mut differ,
+            );
+        }
+    }
+}
+
+/// The parity of one chapter (or chapter variant), `label` in the messages.
+// Book ch. 13 (closures): `differ` is the caller's closure, borrowed as
+// `&mut impl FnMut`, so every message still lands in the one report.
+fn chapter_parity(
+    label: &str,
+    pt_chapter: &Chapter,
+    en_chapter: &Chapter,
+    differ: &mut impl FnMut(Option<usize>, String),
+) {
+    if pt_chapter.files.len() != en_chapter.files.len() {
+        differ(
+            Some(en_chapter.line),
+            format!(
+                "{label}: PT has {} files, EN has {}",
+                pt_chapter.files.len(),
+                en_chapter.files.len()
+            ),
+        );
+        return;
+    }
+    for (pt_file, en_file) in pt_chapter.files.iter().zip(&en_chapter.files) {
+        let line = Some(en_file.line);
+        if pt_file.role != en_file.role {
+            differ(
+                line,
                 format!(
-                    "chapter {index}: PT has {} files, EN has {}",
-                    pt_chapter.files.len(),
-                    en_chapter.files.len()
+                    "`{}`: PT is {:?}, EN is {:?}",
+                    en_file.name, pt_file.role, en_file.role
                 ),
             );
             continue;
         }
-        for (pt_file, en_file) in pt_chapter.files.iter().zip(&en_chapter.files) {
-            let line = Some(en_file.line);
-            if pt_file.role != en_file.role {
+        if pt_file.body.len() != en_file.body.len() {
+            differ(
+                line,
+                format!("`{}`: different number of blocks", en_file.name),
+            );
+        }
+        for (pt_block, en_block) in pt_file.body.iter().zip(&en_file.body) {
+            if let Some(message) = block_parity(pt_block, en_block) {
                 differ(
-                    line,
-                    format!(
-                        "`{}`: PT is {:?}, EN is {:?}",
-                        en_file.name, pt_file.role, en_file.role
-                    ),
-                );
-                continue;
-            }
-            if pt_file.body.len() != en_file.body.len() {
-                differ(
-                    line,
-                    format!("`{}`: different number of blocks", en_file.name),
+                    Some(en_block.line),
+                    format!("`{}`: {message}", en_file.name),
                 );
             }
-            for (pt_block, en_block) in pt_file.body.iter().zip(&en_file.body) {
-                if let Some(message) = block_parity(pt_block, en_block) {
-                    differ(
-                        Some(en_block.line),
-                        format!("`{}`: {message}", en_file.name),
-                    );
-                }
-            }
-            let pt_panels: Vec<String> =
-                pt_file.panels.iter().map(|p| neutral(&p.content)).collect();
-            let en_panels: Vec<String> =
-                en_file.panels.iter().map(|p| neutral(&p.content)).collect();
-            if pt_panels != en_panels {
-                differ(
-                    line,
-                    format!(
-                        "`{}`: panels differ in number, kind or non-text fields",
-                        en_file.name
-                    ),
-                );
-            }
+        }
+        let pt_panels: Vec<String> = pt_file.panels.iter().map(|p| neutral(&p.content)).collect();
+        let en_panels: Vec<String> = en_file.panels.iter().map(|p| neutral(&p.content)).collect();
+        if pt_panels != en_panels {
+            differ(
+                line,
+                format!(
+                    "`{}`: panels differ in number, kind or non-text fields",
+                    en_file.name
+                ),
+            );
         }
     }
 }
@@ -645,9 +870,25 @@ fn block_parity(pt: &CodeBlock, en: &CodeBlock) -> Option<String> {
         Some("only one language has an `output` block".to_string())
     } else if pt_keys != en_keys {
         Some(format!("note lines differ: PT {pt_keys:?}, EN {en_keys:?}"))
+    } else if extension(&pt.name) != extension(&en.name) {
+        // A variant's file name is translated, but both languages name it,
+        // and with the same extension (`regras.rs`, `borrow_rules.rs`).
+        Some(format!(
+            "variant file names differ in kind: PT {:?}, EN {:?}",
+            pt.name, en.name
+        ))
     } else {
         None
     }
+}
+
+/// The extension of a variant's file name, `Some("")` for a name without
+/// one, and `None` for a block that names no file.
+fn extension(name: &Option<String>) -> Option<&str> {
+    // Book ch. 6 (`Option` combinators): `as_deref` turns `&Option<String>`
+    // into `Option<&str>`, and `map` works only on the `Some` case.
+    name.as_deref()
+        .map(|name| name.rsplit_once('.').map_or("", |(_, ext)| ext))
 }
 
 /// The fields of a panel that must be equal in every language.

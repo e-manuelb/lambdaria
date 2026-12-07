@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use lambdaria_shared::content::{MasterId, Track};
-use lambdaria_shared::lesson::{CodeVariant, LessonView, Outline};
+use lambdaria_shared::lesson::{ChapterView, CodeVariant, LessonView, Outline};
 
 use crate::i18n::Lang;
 
@@ -167,6 +167,21 @@ pub fn pick_variant(variants: &[CodeVariant], track: Option<Track>) -> Option<Va
     })
 }
 
+/// The version of `chapter` a player on `track` sees (`None` for a guest):
+/// the track's own variant of a language-bound chapter if it has one (ADR
+/// 035), else the chapter itself, whose code variants then follow
+/// `pick_variant`. A guest sees the chapter itself.
+pub fn pick_chapter(chapter: &ChapterView, track: Option<Track>) -> &ChapterView {
+    // Book ch. 6 (`Option`): a guest's `None` never equals a variant's
+    // `Some(track)`, so `find` gives `None` and `unwrap_or` keeps the
+    // chapter.
+    chapter
+        .variants
+        .iter()
+        .find(|variant| track.is_some() && variant.track == track)
+        .unwrap_or(chapter)
+}
+
 pub use browser::{fetch_lesson, fetch_outline};
 
 /// The `fetch` calls. Not unit-tested: they only move bytes between the
@@ -296,7 +311,62 @@ mod tests {
             code: String::new(),
             output: None,
             notes: BTreeMap::new(),
+            name: None,
+            command: None,
         }
+    }
+
+    fn chapter(track: Option<Track>, title: &str) -> ChapterView {
+        ChapterView {
+            index: 2,
+            title: title.to_string(),
+            summary: Vec::new(),
+            extra: false,
+            files: Vec::new(),
+            track,
+            variants: Vec::new(),
+        }
+    }
+
+    /// A Java-bound chapter with a Rust variant.
+    fn bound_chapter() -> ChapterView {
+        ChapterView {
+            variants: vec![chapter(Some(Track::Rust), "Rust")],
+            ..chapter(None, "Java")
+        }
+    }
+
+    #[test]
+    fn pick_chapter_variant_for_track() {
+        let bound = bound_chapter();
+        // The track's own variant, with the chapter's index.
+        let pick = pick_chapter(&bound, Some(Track::Rust));
+        assert_eq!((pick.title.as_str(), pick.index), ("Rust", 2));
+        // No variant for the track, or for Java itself: the chapter.
+        assert_eq!(pick_chapter(&bound, Some(Track::Go)).title, "Java");
+        assert_eq!(pick_chapter(&bound, Some(Track::Java)).title, "Java");
+        // A chapter without variants is itself for every track.
+        let neutral = chapter(None, "Neutral");
+        assert_eq!(pick_chapter(&neutral, Some(Track::Rust)), &neutral);
+    }
+
+    #[test]
+    fn guest_sees_original_variant() {
+        // The original chapter, not the Rust one.
+        let bound = bound_chapter();
+        assert_eq!(pick_chapter(&bound, None).title, "Java");
+        // The original (first) code variant, with no notice, and with the
+        // file's own name and command (a variant's are not used).
+        let java = variant(Some(Track::Java), "java");
+        let rust = CodeVariant {
+            name: Some("total.rs".to_string()),
+            command: Some("cargo run --bin total".to_string()),
+            ..variant(Some(Track::Rust), "rust")
+        };
+        let both = [java.clone(), rust];
+        let pick = pick_variant(&both, None).unwrap();
+        assert_eq!((pick.variant, pick.missing), (&java, None));
+        assert_eq!(pick.variant.name, None);
     }
 
     #[test]

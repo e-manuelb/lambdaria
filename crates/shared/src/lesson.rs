@@ -118,16 +118,32 @@ pub struct TechniqueView {
     pub desc: String,
 }
 
-/// One chapter of a lesson.
+/// One chapter of a lesson, or another track's version of one.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ChapterView {
-    /// From 1.
+    /// From 1. A chapter variant has its chapter's index.
     pub index: u8,
     pub title: String,
     pub summary: Vec<String>,
     /// The optional chapter, which does not count for finishing the master.
     pub extra: bool,
     pub files: Vec<FileView>,
+    /// `None` for a chapter; the track of a chapter variant (ADR 035).
+    // Book ch. 10 (serde defaults): `default` reads JSON written before
+    // this field existed as `None`, and `skip_serializing_if` leaves `None`
+    // out, so the JSON of a chapter without variants stays byte for byte
+    // the same as before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub track: Option<Track>,
+    /// For a language-bound chapter (spec 7.1), its versions for other
+    /// tracks, each with the same `index` and `extra` and no variants of its
+    /// own. Empty for every other chapter, and then left out of the JSON.
+    // Book ch. 15 (recursive types): a `ChapterView` holds more
+    // `ChapterView`s. That is fine because a `Vec` keeps them on the heap,
+    // so the struct still has a known size. Reusing the type also lets the
+    // client show a variant exactly as it shows a chapter.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub variants: Vec<ChapterView>,
 }
 
 /// One IDE file of a chapter.
@@ -173,6 +189,12 @@ pub struct CodeVariant {
     // notes come out in line order. serde writes the `u16` keys as JSON
     // object keys (strings) and reads them back as numbers.
     pub notes: BTreeMap<u16, String>,
+    /// A track variant's own file name and run command (ADR 035). `None` for
+    /// the file's own code, which uses the `FileView`'s.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub command: Option<String>,
 }
 
 /// A side panel next to an IDE file.

@@ -1,0 +1,20 @@
+id = "money-in-java"
+order = 2
+techniques = []
+
+[[chapters]]
+index = 1
+bound = "java"
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants]]
+track = "rust"
+
+[[chapters.variants.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"

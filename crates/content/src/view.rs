@@ -14,8 +14,8 @@ use lambdaria_shared::lesson::{
 };
 
 use crate::lesson::{
-    Bar, CodeBlock, ContentTree, FileMeta, FlowStep, IdeFile, Island, Lesson, Master, MetaRole,
-    NameText, NpcLook, Panel, PanelContent, TrackContent,
+    Bar, Chapter, ChapterMeta, CodeBlock, ContentTree, FileMeta, FlowStep, IdeFile, Island, Lesson,
+    Master, MetaRole, NameText, NpcLook, Panel, PanelContent, TrackContent,
 };
 use crate::quiz::Boss;
 
@@ -27,7 +27,7 @@ use crate::quiz::Boss;
 /// (ADR 029); this number is folded into the content digest
 /// (`bundle::content_digest`), so a release that only changes code still
 /// writes fresh views instead of keeping JSONB built by the old code.
-pub const BUNDLE_FORMAT_VERSION: u32 = 2;
+pub const BUNDLE_FORMAT_VERSION: u32 = 3;
 
 /// One master's lesson in `lang`. `atlas_url` is `atlas_base` joined with
 /// the master's `atlas_page`, only when both exist (spec 6.5).
@@ -50,12 +50,9 @@ pub fn lesson(master: &Master, lang: Lang, atlas_base: Option<&str>) -> LessonVi
             title: chapter.title.clone(),
             summary: chapter.summary.clone(),
             extra: chapter_meta.extra,
-            files: chapter_meta
-                .files
-                .iter()
-                .zip(&chapter.files)
-                .map(|(file_meta, file)| file_view(file_meta, file))
-                .collect(),
+            files: file_views(&chapter_meta.files, chapter),
+            track: None,
+            variants: chapter_variants(chapter_meta, chapter),
         })
         .collect();
 
@@ -189,6 +186,41 @@ fn boss_outline(boss: &Boss, lang: Lang) -> Option<BossOutline> {
     })
 }
 
+/// The views of a chapter's files: the neutral data of `meta.toml` and the
+/// language file, side by side.
+fn file_views(metas: &[FileMeta], chapter: &Chapter) -> Vec<FileView> {
+    metas
+        .iter()
+        .zip(&chapter.files)
+        .map(|(file_meta, file)| file_view(file_meta, file))
+        .collect()
+}
+
+/// The other tracks' versions of a language-bound chapter, each with the
+/// chapter's own index and `extra` (ADR 035). Each one is paired with its
+/// `[[chapters.variants]]` entry by track; the checks make sure both list
+/// the same tracks.
+fn chapter_variants(meta: &ChapterMeta, chapter: &Chapter) -> Vec<ChapterView> {
+    chapter
+        .variants
+        .iter()
+        // Book ch. 13 (iterators): `filter_map` pairs each variant with its
+        // `meta.toml` entry and drops one that has none.
+        .filter_map(|variant| {
+            let variant_meta = meta.variants.iter().find(|v| v.track == variant.track)?;
+            Some(ChapterView {
+                index: meta.index,
+                title: variant.chapter.title.clone(),
+                summary: variant.chapter.summary.clone(),
+                extra: meta.extra,
+                files: file_views(&variant_meta.files, &variant.chapter),
+                track: Some(variant.track),
+                variants: Vec::new(),
+            })
+        })
+        .collect()
+}
+
 fn file_view(meta: &FileMeta, file: &IdeFile) -> FileView {
     let role = match meta.role {
         MetaRole::Idea => FileRoleView::Idea,
@@ -200,7 +232,12 @@ fn file_view(meta: &FileMeta, file: &IdeFile) -> FileView {
     // lambdaria-quiz and is sent when the player reaches it.
     let (variants, slot) = match role {
         FileRoleView::Idea | FileRoleView::Example => {
-            (file.body.iter().map(code_variant).collect(), None)
+            let variants = file
+                .body
+                .iter()
+                .map(|block| code_variant(meta, block))
+                .collect();
+            (variants, None)
         }
         FileRoleView::Trap | FileRoleView::Incident => (
             Vec::new(),
@@ -239,14 +276,32 @@ pub fn shown_command(command: &str, meta_name: &str, file_name: &str) -> String 
     }
 }
 
-fn code_variant(block: &CodeBlock) -> CodeVariant {
+/// One block of a file as a code variant. A track variant's block carries
+/// its own file name in this language and its own command; the file's own
+/// block carries neither, since the `FileView` has them.
+fn code_variant(meta: &FileMeta, block: &CodeBlock) -> CodeVariant {
     CodeVariant {
         track: block.track,
         lang: block.lang.clone(),
         code: block.code.clone(),
         output: block.output.clone(),
         notes: block.notes.clone(),
+        name: block.name.clone(),
+        command: variant_command(meta, block),
     }
+}
+
+/// A track variant's run command as this language shows it, made the same
+/// way as the file's (`shown_command`) from its `[[chapters.files.variants]]`
+/// entry.
+// Book ch. 6 (`Option`): each `?` returns `None` as soon as the block has
+// no name (the file's own code), no track or no `meta.toml` entry, or the
+// entry has no command.
+fn variant_command(meta: &FileMeta, block: &CodeBlock) -> Option<String> {
+    let name = block.name.as_deref()?;
+    let variant = meta.variant(block.track?)?;
+    let command = variant.command.as_deref()?;
+    Some(shown_command(command, &variant.name, name))
 }
 
 fn panel_view(panel: &Panel) -> PanelView {

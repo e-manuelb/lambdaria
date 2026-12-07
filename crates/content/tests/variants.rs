@@ -1,0 +1,458 @@
+//! Tests of track variants in the core (C1 Task 3, ADR 035): a file's
+//! variant with its own name, command and deps, and another track's version
+//! of a language-bound chapter. The fixture `tests/fixtures/variants` is
+//! synthetic; the golden test reads the real `content/` tree.
+
+mod common;
+
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+
+use common::{copy_dir, edit, fresh_dir};
+use lambdaria_content::check::{self, I18nStatus, Report};
+use lambdaria_content::error::ErrorKind;
+use lambdaria_content::lesson::{self, ContentTree, Master};
+use lambdaria_content::{run, view};
+use lambdaria_shared::content::{Lang, SlotId, Track};
+use lambdaria_shared::lesson::{FileRoleView, LessonView};
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+
+const CENTS: &str = "core/money/01-cents";
+
+fn fixture() -> PathBuf {
+    common::fixtures().join("variants")
+}
+
+/// A fresh copy of the fixture tree, named after the test.
+fn fresh_copy(name: &str) -> PathBuf {
+    let root = fresh_dir(name);
+    copy_dir(&fixture(), &root);
+    root
+}
+
+fn load(root: &Path) -> ContentTree {
+    match lesson::load_tree(root) {
+        Ok(tree) => tree,
+        Err(errors) => panic!("unexpected load errors: {errors:#?}"),
+    }
+}
+
+fn check_tree(root: &Path) -> Report {
+    let tree = load(root);
+    let i18n = I18nStatus::load(root).unwrap();
+    check::lessons(&tree, &i18n)
+}
+
+/// Whether `report` has an error whose message contains `text`.
+fn has_error(report: &Report, text: &str) -> bool {
+    report
+        .errors
+        .iter()
+        .any(|error| error.to_string().contains(text))
+}
+
+fn master<'a>(tree: &'a ContentTree, id: &str) -> &'a Master {
+    masters(tree)
+        .into_iter()
+        .find(|master| master.meta.id.as_str() == id)
+        .expect("fixture master")
+}
+
+fn lesson_view(id: &str, lang: Lang) -> LessonView {
+    view::lesson(master(&load(&fixture()), id), lang, None)
+}
+
+#[test]
+fn fixture_passes_the_checks() {
+    let report = check_tree(&fixture());
+    assert!(report.is_ok(), "{report}");
+    assert!(report.warnings.is_empty(), "{report}");
+}
+
+#[test]
+fn file_variant_has_own_name_and_command() {
+    // The view: the Java code keeps the file's name and command (`None`
+    // here); the Rust variant has its own, in each language.
+    for (lang, name, command) in [
+        (Lang::Pt, "soma.rs", "cargo run --bin soma"),
+        (Lang::En, "total.rs", "cargo run --bin total"),
+    ] {
+        let view = lesson_view("cents", lang);
+        let file = &view.chapters[0].files[0];
+        assert_eq!(file.name, "Total.java");
+        assert_eq!(file.command.as_deref(), Some("java Total.java"));
+        let [java, rust] = file.variants.as_slice() else {
+            panic!("two variants: {:#?}", file.variants);
+        };
+        assert_eq!(
+            (java.track, &java.name, &java.command),
+            (Some(Track::Java), &None, &None)
+        );
+        assert_eq!(rust.track, Some(Track::Rust));
+        assert_eq!(rust.name.as_deref(), Some(name));
+        assert_eq!(rust.command.as_deref(), Some(command));
+    }
+
+    // `run-examples` runs each variant with its own name, command and deps.
+    let tree = load(&fixture());
+    let examples = run::collect(&tree, Lang::Pt, None);
+    let rust = examples
+        .iter()
+        .find(|example| example.track == Track::Rust && example.file_name == "soma.rs")
+        .expect("the Rust variant is an example");
+    assert_eq!(rust.command.as_deref(), Some("cargo run --bin soma"));
+    assert_eq!(rust.deps, ["serde"]);
+    let java = examples
+        .iter()
+        .find(|example| example.track == Track::Java)
+        .expect("the Java code is an example");
+    assert_eq!(java.file_name, "Total.java");
+    assert_eq!(java.command.as_deref(), Some("java Total.java"));
+    assert!(java.deps.is_empty());
+    // The Rust chapter variant's example runs too, with its own entry.
+    assert!(
+        examples
+            .iter()
+            .any(|example| example.file_name == "centavos.rs"
+                && example.command.as_deref() == Some("cargo run --bin centavos"))
+    );
+}
+
+#[test]
+fn variant_name_parity_pt_en() {
+    // EN does not name the variant's file: a parity error (and a format one).
+    let root = fresh_copy("variant_name_parity_pt_en");
+    edit(
+        &root.join(CENTS).join("en.md"),
+        "```rust name=total.rs",
+        "```rust",
+    );
+    let report = check_tree(&root);
+    assert!(
+        report
+            .errors
+            .iter()
+            .any(|e| matches!(&e.kind, ErrorKind::Parity(m) if m.contains("variant file names"))),
+        "{report}"
+    );
+    assert!(
+        has_error(&report, "names its file: `name=<file>`"),
+        "{report}"
+    );
+
+    // Both name it, with different kinds of file.
+    let root = fresh_copy("variant_name_parity_pt_en_kind");
+    edit(
+        &root.join(CENTS).join("en.md"),
+        "name=total.rs",
+        "name=total.txt",
+    );
+    let report = check_tree(&root);
+    assert!(has_error(&report, "variant file names differ"), "{report}");
+
+    // `name=` only on another track's listed variant, never on the file's
+    // own block or on a block without a `meta.toml` entry.
+    let root = fresh_copy("variant_name_on_own_block");
+    edit(
+        &root.join(CENTS).join("pt.md"),
+        "```java",
+        "```java name=Soma.java",
+    );
+    let report = check_tree(&root);
+    assert!(
+        has_error(&report, "takes its name from the `##` heading"),
+        "{report}"
+    );
+}
+
+#[test]
+fn chapter_variant_keeps_index() {
+    let view = lesson_view("cents", Lang::En);
+    let chapter = &view.chapters[1];
+    assert_eq!(chapter.index, 2);
+    assert_eq!(chapter.variants.len(), 1);
+    // The variant is chapter 2 for every track, so progress and reviews
+    // count the same chapters.
+    assert_eq!(chapter.variants[0].index, 2);
+    assert_eq!(chapter.variants[0].track, Some(Track::Rust));
+    let tree = load(&fixture());
+    let outline = view::outline(&tree, &[], Lang::En);
+    let cents = &outline.tracks[0].islands[0].masters[0];
+    assert_eq!(cents.required_chapters, 2);
+
+    // `meta.toml` cannot give a variant an index.
+    let root = fresh_copy("chapter_variant_keeps_index");
+    edit(
+        &root.join(CENTS).join("meta.toml"),
+        "track = \"rust\"\n\n[[chapters.variants.files]]",
+        "track = \"rust\"\nindex = 4\n\n[[chapters.variants.files]]",
+    );
+    let errors = lesson::load_tree(&root).expect_err("an index in a variant fails");
+    assert!(
+        errors.iter().any(|e| e.to_string().contains("index")),
+        "{errors:#?}"
+    );
+}
+
+#[test]
+fn chapter_variant_only_on_bound_core_chapters() {
+    // A neutral chapter has no chapter variants: only its code varies.
+    let root = fresh_copy("chapter_variant_only_on_bound");
+    edit(
+        &root.join(CENTS).join("meta.toml"),
+        "bound = \"java\"\n",
+        "",
+    );
+    let report = check_tree(&root);
+    assert!(
+        has_error(
+            &report,
+            "only a language-bound chapter (`bound`) has variants"
+        ),
+        "{report}"
+    );
+
+    // A variant is for another track than the bound one.
+    let root = fresh_copy("chapter_variant_other_track");
+    let meta = root.join(CENTS).join("meta.toml");
+    edit(
+        &meta,
+        "[[chapters.variants]]\ntrack = \"rust\"",
+        "[[chapters.variants]]\ntrack = \"java\"",
+    );
+    for lang in ["pt.md", "en.md"] {
+        edit(&root.join(CENTS).join(lang), "{track=rust}", "{track=java}");
+    }
+    let report = check_tree(&root);
+    assert!(has_error(&report, "other than the bound one"), "{report}");
+
+    // The lesson and `meta.toml` list the same variants.
+    let root = fresh_copy("chapter_variant_missing_in_lesson");
+    edit(
+        &root.join(CENTS).join("pt.md"),
+        "{track=rust}",
+        "{track=kotlin}",
+    );
+    let report = check_tree(&root);
+    assert!(
+        has_error(&report, "chapter 2 has variants for [Kotlin]"),
+        "{report}"
+    );
+
+    // A variant heading needs a chapter before it.
+    let root = fresh_copy("chapter_variant_first");
+    edit(
+        &root.join(CENTS).join("pt.md"),
+        "# Somar em centavos",
+        "# Somar {track=rust}",
+    );
+    let errors = lesson::load_tree(&root).expect_err("a variant first fails");
+    assert!(
+        errors
+            .iter()
+            .any(|e| e.to_string().contains("follows its chapter")),
+        "{errors:#?}"
+    );
+}
+
+#[test]
+fn chapter_variant_slots_are_unique() {
+    let root = fresh_copy("chapter_variant_slots_are_unique");
+    let dir = root.join(CENTS);
+    edit(
+        &dir.join("meta.toml"),
+        "slot = \"c2-rust-trap\"",
+        "slot = \"c2-trap\"",
+    );
+    for lang in ["pt.md", "en.md"] {
+        edit(&dir.join(lang), "{{quiz:c2-rust-trap}}", "{{quiz:c2-trap}}");
+    }
+    let report = check_tree(&root);
+    assert!(
+        report.errors.iter().any(|e| e.kind
+            == ErrorKind::Duplicate {
+                what: "slot",
+                id: "c2-trap".to_string()
+            }),
+        "{report}"
+    );
+}
+
+#[test]
+fn view_carries_variants() {
+    let view = lesson_view("cents", Lang::Pt);
+    let chapter = &view.chapters[1];
+    assert_eq!(chapter.title, "Centavos em Java");
+    assert_eq!(chapter.track, None);
+    let rust = &chapter.variants[0];
+    assert_eq!(rust.track, Some(Track::Rust));
+    assert_eq!((rust.index, rust.extra), (2, false));
+    assert!(rust.variants.is_empty());
+    assert_eq!(rust.title, "Centavos em Rust");
+    assert_eq!(rust.summary, ["Em Rust, o valor fica num `i64`."]);
+    let names: Vec<&str> = rust.files.iter().map(|file| file.name.as_str()).collect();
+    assert_eq!(names, ["ideia.md", "centavos.rs", "centavos.rs"]);
+    assert_eq!(
+        rust.files[1].command.as_deref(),
+        Some("cargo run --bin centavos")
+    );
+    assert_eq!(rust.files[2].role, FileRoleView::Trap);
+    assert_eq!(
+        rust.files[2].slot,
+        Some(SlotId::new("c2-rust-trap").unwrap())
+    );
+    assert!(rust.files[2].variants.is_empty());
+    // The neutral chapter and the extra one have no chapter variants.
+    assert!(view.chapters[0].variants.is_empty() && view.chapters[2].variants.is_empty());
+
+    // Every view goes over the wire and back unchanged.
+    for view in [
+        lesson_view("cents", Lang::En),
+        lesson_view("money-in-java", Lang::Pt),
+    ] {
+        let json = serde_json::to_string(&view).unwrap();
+        assert_eq!(serde_json::from_str::<LessonView>(&json).unwrap(), view);
+    }
+
+    // The per-track title is read from the front matter; the views carry
+    // it once the owner decides on the Java-heavy masters (ADR 035).
+    let tree = load(&fixture());
+    let money = master(&tree, "money-in-java");
+    let titles = &money.lessons[&Lang::En].front.track_titles;
+    assert_eq!(
+        titles.get(&Track::Rust).map(String::as_str),
+        Some("Money in Rust")
+    );
+
+    // A track title is only for a master whose required chapters are all
+    // language-bound.
+    let root = fresh_copy("track_title_needs_bound_chapters");
+    for lang in ["pt.md", "en.md"] {
+        edit(
+            &root.join(CENTS).join(lang),
+            "+++\n\n#",
+            "\n[track_titles]\nrust = \"x\"\n+++\n\n#",
+        );
+    }
+    let report = check_tree(&root);
+    assert!(has_error(&report, "all language-bound"), "{report}");
+}
+
+/// The real content tree, at the root of the repository.
+fn real_content() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content")
+}
+
+/// Any Atlas base, so the views carry their "Open in Atlas" links.
+const ATLAS_BASE: &str = "https://atlas.example/";
+
+/// The golden file of `java_view_unchanged_for_c0_tree`.
+fn golden_path() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/golden/c0-java-views.txt")
+}
+
+/// Every master of `tree`, in tree order.
+fn masters(tree: &ContentTree) -> Vec<&Master> {
+    tree.tracks
+        .iter()
+        .flat_map(|track| &track.islands)
+        .flat_map(|island| &island.masters)
+        .collect()
+}
+
+/// The tracks of C0: the core and Java.
+fn in_c0(track: &Value) -> bool {
+    matches!(track.as_str(), Some("core" | "java"))
+}
+
+/// What a Java player is sent of a lesson: the view without what only
+/// other tracks see (other tracks' code variants and chapter variants).
+/// Done on the JSON, so it reads views of any format.
+fn java_lesson(mut view: Value) -> Value {
+    let chapters = view["chapters"].as_array_mut().into_iter().flatten();
+    for chapter in chapters {
+        if let Some(chapter) = chapter.as_object_mut() {
+            chapter.remove("variants");
+        }
+        for file in chapter["files"].as_array_mut().into_iter().flatten() {
+            if let Some(variants) = file["variants"].as_array_mut() {
+                variants.retain(|variant| {
+                    variant["track"].is_null() || variant["track"].as_str() == Some("java")
+                });
+            }
+        }
+    }
+    view
+}
+
+/// What a Java player is sent of the outline: the C0 tracks.
+fn java_outline(mut outline: Value) -> Value {
+    if let Some(tracks) = outline["tracks"].as_array_mut() {
+        tracks.retain(|track| in_c0(&track["track"]));
+    }
+    outline
+}
+
+fn sha256(value: &Value) -> String {
+    let bytes = serde_json::to_vec(value).unwrap();
+    Sha256::digest(&bytes)
+        .iter()
+        .fold(String::new(), |mut hex, byte| {
+            let _ = write!(hex, "{byte:02x}");
+            hex
+        })
+}
+
+/// One line per view of the C0 tree: `<lang> <what> <sha-256 of its Java
+/// JSON>`.
+fn c0_java_digests() -> String {
+    let tree = lesson::load_tree(&real_content()).expect("the real content tree loads");
+    let mut lines = String::new();
+    // Book ch. 13 (iterators): `filter` keeps the C0 tracks, and
+    // `flat_map` flattens "tracks of islands of masters" into one stream.
+    let c0_masters: Vec<&Master> = tree
+        .tracks
+        .iter()
+        .filter(|track| matches!(track.track, Track::Core | Track::Java))
+        .flat_map(|track| &track.islands)
+        .flat_map(|island| &island.masters)
+        .collect();
+    for lang in Lang::ALL {
+        for master in &c0_masters {
+            let view = view::lesson(master, lang, Some(ATLAS_BASE));
+            let view = serde_json::to_value(view).unwrap();
+            let _ = writeln!(
+                lines,
+                "{lang} {} {}",
+                master.meta.id,
+                sha256(&java_lesson(view))
+            );
+        }
+        let outline = serde_json::to_value(view::outline(&tree, &[], lang)).unwrap();
+        let _ = writeln!(lines, "{lang} outline {}", sha256(&java_outline(outline)));
+    }
+    lines
+}
+
+/// The Java views of the real C0 tree (core and Java masters, PT and EN,
+/// and the outline) are byte-identical to those built before track variants
+/// existed (base 63dbb0f): a Java player sees exactly what they saw. Only
+/// `BUNDLE_FORMAT_VERSION` changed, and it is not part of the views.
+///
+/// A content change that is meant to change what Java players see updates
+/// the golden file with `UPDATE_GOLDEN=1 cargo test -p lambdaria-content
+/// --test variants java_view_unchanged_for_c0_tree`, in the same PR.
+#[test]
+fn java_view_unchanged_for_c0_tree() {
+    let actual = c0_java_digests();
+    if std::env::var_os("UPDATE_GOLDEN").is_some() {
+        std::fs::write(golden_path(), &actual).unwrap();
+    }
+    let golden = std::fs::read_to_string(golden_path()).unwrap();
+    // Compare line by line, so a failure names the view that changed.
+    for (want, got) in golden.lines().zip(actual.lines()) {
+        assert_eq!(got, want, "a Java view changed");
+    }
+    assert_eq!(golden.lines().count(), actual.lines().count());
+}
