@@ -16,6 +16,7 @@ pub mod progress;
 mod room;
 mod rooms;
 mod safety;
+mod study;
 mod ws;
 
 use std::sync::Arc;
@@ -58,8 +59,14 @@ pub struct Settings {
     /// moves: a wave or a dance lasts longer than a step, and goes to the
     /// whole room.
     pub gestures_per_second: u32,
-    /// How long a connection may keep going over that limit before the
-    /// server closes it.
+    /// Study messages (chapters, slots, questions) a connection may send
+    /// per second, on average (ADR 030).
+    pub study_per_second: u32,
+    /// How many study messages a connection may send at once, above that
+    /// average.
+    pub study_burst: u32,
+    /// How long a connection may keep going over any of these limits
+    /// before the server closes it.
     pub over_limit_close_after: Duration,
     /// A connection that sends nothing for this long is closed. The client
     /// pings every 20 s; browsers run the timers of a long-hidden tab only
@@ -101,6 +108,8 @@ impl Default for Settings {
             outbox: 64,
             moves_per_second: 10,
             gestures_per_second: 2,
+            study_per_second: 5,
+            study_burst: 10,
             over_limit_close_after: Duration::from_secs(5),
             idle_timeout: Duration::from_secs(120),
             write_timeout: Duration::from_secs(10),

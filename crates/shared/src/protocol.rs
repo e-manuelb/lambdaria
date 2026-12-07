@@ -10,9 +10,11 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 pub use crate::chat::{ChatAccess, ChatRefusal, MessageId};
+pub use crate::content::{MasterId, QuestionId, SlotId, TechniqueId};
 pub use crate::lang::Lang;
 pub use crate::map::{Facing, Seat, TilePos};
 pub use crate::progress::ProgressView;
+pub use crate::study::{Pick, QuestionView, SlotView, StudyRefusal};
 
 /// Version of the wire format. Bump it on any incompatible change.
 ///
@@ -26,7 +28,8 @@ pub use crate::progress::ProgressView;
 /// [`ServerMsg::Hidden`], ADR 027), and reports ([`ClientMsg::Report`]
 /// and [`ServerMsg::Reported`], ADR 027), and the typing indicator
 /// ([`ClientMsg::ChatTyping`] and [`ServerMsg::Typing`]). M3 adds the
-/// progress snapshot ([`ServerMsg::Progress`], ADR 031). All are new
+/// progress snapshot ([`ServerMsg::Progress`], ADR 031) and the study
+/// messages ([`ClientMsg::StartChapter`] and the rest, ADR 030). All are new
 /// messages an older client cannot decode and drops, and an older server
 /// answers with [`ErrorCode::BadMessage`] and keeps the connection.
 pub const PROTOCOL_VERSION: u16 = 2;
@@ -269,6 +272,25 @@ pub enum ClientMsg {
         details: Option<String>,
         also_mute: bool,
     },
+    /// Start chapter `chapter` (from 1) of `master`, ending any chapter
+    /// going on (ADR 030). Answered by [`ServerMsg::ChapterStarted`] or
+    /// [`ServerMsg::StudyRefused`].
+    StartChapter { master: MasterId, chapter: u8 },
+    /// Show the trap or incident `slot` of the chapter going on.
+    OpenSlot { slot: SlotId },
+    /// Answer the open trap or incident `slot`.
+    AnswerSlot { slot: SlotId, pick: Pick },
+    /// Ask the next question of the chapter: the first one, or the one
+    /// after a question answered right.
+    NextQuestion,
+    /// Answer the question asked now. A [`Pick::Option`] is the index as
+    /// shown in that asking.
+    AnswerQuestion { question: QuestionId, pick: Pick },
+    /// Finish the chapter: every slot and question must have been answered
+    /// right in this session.
+    FinishChapter,
+    /// Stop the chapter going on, keeping nothing.
+    LeaveStudy,
 }
 
 /// Messages the server sends to the client.
@@ -335,6 +357,54 @@ pub enum ServerMsg {
     /// The account's progress in the lessons (ADR 031). Sent after each
     /// `Welcome` (after the chat access), and again after every change.
     Progress { progress: ProgressView },
+    /// A chapter started: its traps and incidents (to open with
+    /// [`ClientMsg::OpenSlot`]) and how many questions it has.
+    ChapterStarted {
+        master: MasterId,
+        chapter: u8,
+        slots: Vec<SlotId>,
+        questions: u8,
+    },
+    /// The trap or incident `slot`, to answer.
+    SlotOpened { slot: SlotId, view: SlotView },
+    /// The result of [`ClientMsg::AnswerSlot`]: when wrong, `text` is the
+    /// hint (an incident may have none); when right, the explanation, plus
+    /// `line` for a solved trap.
+    SlotResult {
+        slot: SlotId,
+        right: bool,
+        text: Option<String>,
+        line: Option<u16>,
+    },
+    /// Question `n` of `of` (from 1), with its options shuffled for this
+    /// asking.
+    QuestionAsked {
+        id: QuestionId,
+        n: u8,
+        of: u8,
+        view: QuestionView,
+    },
+    /// The result of [`ClientMsg::AnswerQuestion`], with the explanation.
+    /// `filled` is the completed code line of a `complete` question, only
+    /// when right. After a wrong answer the same question is asked again.
+    QuestionResult {
+        id: QuestionId,
+        right: bool,
+        why: String,
+        filled: Option<String>,
+    },
+    /// The chapter is done and recorded. `master_done` says whether every
+    /// required chapter of the master is now done; `techniques` are those
+    /// this chapter put in the backpack (empty unless it finished the
+    /// master just now).
+    ChapterDone {
+        master: MasterId,
+        chapter: u8,
+        master_done: bool,
+        techniques: Vec<TechniqueId>,
+    },
+    /// The last study message was refused, and changed nothing.
+    StudyRefused { reason: StudyRefusal },
 }
 
 /// Why the server rejected a client frame.
@@ -833,6 +903,80 @@ mod tests {
                 progress: ProgressView::default(),
             },
             r#"{"v":2,"msg":{"type":"progress","progress":{"chapters":{},"bosses":[],"reviews_due":[]}}}"#,
+        );
+    }
+
+    #[test]
+    fn study_wire_format() {
+        let master = MasterId::new("round-trip-time").unwrap();
+        let slot = SlotId::new("c1-trap-1").unwrap();
+        let question = QuestionId::new("c1-q1").unwrap();
+        pinned(
+            ClientMsg::StartChapter {
+                master: master.clone(),
+                chapter: 1,
+            },
+            r#"{"v":2,"msg":{"type":"start_chapter","master":"round-trip-time","chapter":1}}"#,
+        );
+        pinned(
+            ClientMsg::AnswerSlot {
+                slot: slot.clone(),
+                pick: Pick::Line(3),
+            },
+            r#"{"v":2,"msg":{"type":"answer_slot","slot":"c1-trap-1","pick":{"line":3}}}"#,
+        );
+        pinned(
+            ClientMsg::AnswerQuestion {
+                question: question.clone(),
+                pick: Pick::Option(0),
+            },
+            r#"{"v":2,"msg":{"type":"answer_question","question":"c1-q1","pick":{"option":0}}}"#,
+        );
+        pinned(
+            ClientMsg::NextQuestion,
+            r#"{"v":2,"msg":{"type":"next_question"}}"#,
+        );
+        pinned(
+            ServerMsg::ChapterStarted {
+                master: master.clone(),
+                chapter: 1,
+                slots: vec![slot.clone()],
+                questions: 3,
+            },
+            r#"{"v":2,"msg":{"type":"chapter_started","master":"round-trip-time","chapter":1,"slots":["c1-trap-1"],"questions":3}}"#,
+        );
+        pinned(
+            ServerMsg::SlotResult {
+                slot,
+                right: false,
+                text: Some("hint".to_string()),
+                line: None,
+            },
+            r#"{"v":2,"msg":{"type":"slot_result","slot":"c1-trap-1","right":false,"text":"hint","line":null}}"#,
+        );
+        pinned(
+            ServerMsg::QuestionResult {
+                id: question,
+                right: true,
+                why: "why".to_string(),
+                filled: None,
+            },
+            r#"{"v":2,"msg":{"type":"question_result","id":"c1-q1","right":true,"why":"why","filled":null}}"#,
+        );
+        pinned(
+            ServerMsg::ChapterDone {
+                master,
+                chapter: 1,
+                master_done: true,
+                techniques: vec![TechniqueId::new("measure-rtt").unwrap()],
+            },
+            r#"{"v":2,"msg":{"type":"chapter_done","master":"round-trip-time","chapter":1,"master_done":true,"techniques":["measure-rtt"]}}"#,
+        );
+        pinned(
+            ServerMsg::StudyRefused {
+                reason: StudyRefusal::OutOfOrder,
+            },
+            r#"{"v":2,"msg":{"type":"study_refused","reason":"out_of_order"}}"#,
         );
     }
 

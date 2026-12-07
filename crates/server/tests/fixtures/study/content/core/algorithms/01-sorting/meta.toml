@@ -1,0 +1,11 @@
+id = "sorting"
+order = 1
+techniques = ["sort-first"]
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"

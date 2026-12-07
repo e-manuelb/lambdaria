@@ -1,0 +1,5 @@
+# Synthetic test fixture: invented text, none from the Atlas (ADR 004).
+[questions.c1-q1]
+q = "Por que ordenar uma lista em que você busca muito?"
+options = ["Cada busca fica mais rápida", "A lista fica menor"]
+why = "Uma lista ordenada pode ser buscada pela metade."

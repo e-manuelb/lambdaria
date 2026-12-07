@@ -7,6 +7,7 @@
 
 pub mod chat;
 pub mod content;
+pub mod study;
 
 use std::collections::HashMap;
 use std::net::SocketAddr;

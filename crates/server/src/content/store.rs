@@ -7,7 +7,7 @@ use std::sync::Arc;
 use axum::body::Bytes;
 use lambdaria_content::bundle::{Assessment, BossAssessment, MasterAssessment};
 use lambdaria_shared::content::{Lang, MasterId, TechniqueId};
-use lambdaria_shared::lesson::{LessonView, TechniqueView};
+use lambdaria_shared::lesson::{LessonView, Outline, TechniqueView};
 use sqlx::PgPool;
 
 use super::ContentState;
@@ -22,6 +22,10 @@ use super::ContentState;
 pub struct Catalog {
     version: i64,
     outlines: HashMap<Lang, Bytes>,
+    /// The outline parsed, for the progress rules (study sessions, M3
+    /// Task 10). Its structure is the same in every language; the
+    /// Portuguese one is kept, as every master has Portuguese text.
+    rules: Option<Outline>,
     lessons: HashMap<(MasterId, Lang), Bytes>,
     /// Every master's techniques per language, built at load time from the
     /// lessons, for the backpack.
@@ -66,6 +70,23 @@ impl Catalog {
     /// The private half, if the version has it.
     pub fn assessment(&self) -> Option<&Assessment> {
         self.assessment.as_ref()
+    }
+
+    /// The outline the progress rules read (which islands are open, which
+    /// masters are done); `None` if the version has no outline.
+    pub fn rules_outline(&self) -> Option<&Outline> {
+        self.rules.as_ref()
+    }
+
+    /// One master's lesson in `lang`, parsed, or in Portuguese when `lang`
+    /// has none. A study session reads it once, when a chapter starts.
+    pub fn lesson_view(&self, master: &MasterId, lang: Lang) -> Option<LessonView> {
+        let bytes = self
+            .lesson(master, lang)
+            .or_else(|| self.lesson(master, Lang::Pt))?;
+        // The JSON was parsed once at load time, so this cannot fail on a
+        // catalog that loaded; `ok()` keeps a surprise from panicking.
+        serde_json::from_slice(bytes).ok()
     }
 }
 
@@ -147,10 +168,21 @@ async fn load(pool: &PgPool) -> Result<Option<Catalog>, LoadError> {
             .bind(version)
             .fetch_all(pool)
             .await?;
-    let outlines = rows
+    let outlines: HashMap<Lang, Bytes> = rows
         .into_iter()
         .filter_map(|(lang, json)| Some((lang_of(&lang)?, Bytes::from(json))))
         .collect();
+    let rules = match outlines.get(&Lang::Pt) {
+        Some(json) => {
+            Some(
+                serde_json::from_slice::<Outline>(json).map_err(|error| LoadError::Json {
+                    what: format!("content_outline ({}) of version {version}", Lang::Pt),
+                    error,
+                })?,
+            )
+        }
+        None => None,
+    };
 
     let rows: Vec<(String, String, String)> = sqlx::query_as(
         "SELECT master_id, lang, view::text FROM content_lessons WHERE version_id = $1",
@@ -199,6 +231,7 @@ async fn load(pool: &PgPool) -> Result<Option<Catalog>, LoadError> {
     Ok(Some(Catalog {
         version,
         outlines,
+        rules,
         lessons,
         techniques,
         assessment,
