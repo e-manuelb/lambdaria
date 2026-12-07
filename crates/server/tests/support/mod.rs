@@ -44,6 +44,19 @@ const SERVER_POOL_SIZE: u32 = 5;
 /// end of a test the server keeps no idle connection that would stop sqlx
 /// from dropping the database. The test's own pool is then dropped as
 /// soon as the test returns, and its slots go back right away.
+///
+/// Call it before `tokio::spawn`, outside the server's task:
+///
+/// ```ignore
+/// let pool = pool.as_ref().map(support::server_pool);
+/// tokio::spawn(async move { axum::serve(listener, app_with(settings, pool)).await });
+/// ```
+// Book ch. 13 (closures): an `async move` block takes ownership of every
+// variable it uses. Building the server's pool before the spawn and
+// moving only that one in lets the caller's clone of the test pool be
+// dropped when the spawning function returns, instead of living as long
+// as the server (board row 379). The spawn helpers in `auth.rs`,
+// `profile.rs`, `support/chat.rs` and `support/study.rs` point here.
 pub fn server_pool(pool: &PgPool) -> PgPool {
     // Book ch. 16 (shared state): a `PgPool` is a handle around an `Arc`;
     // every clone shares the same connections, and the pool lives until

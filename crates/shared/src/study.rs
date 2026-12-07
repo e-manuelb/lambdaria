@@ -316,6 +316,14 @@ pub enum BossRefusal {
     /// The server could not save the victory (a database error). The
     /// fight is over and nothing was recorded; it may be fought again.
     ServerError,
+    /// A `BossAnswer` the current item did not offer: a technique not
+    /// among the attack's buttons, a pick of the other phase's kind, an
+    /// option past the last one shown, or a line outside the code. Nothing
+    /// changed: no health was lost and the item is still to answer.
+    // Added after the first boss clients shipped: an older client cannot
+    // decode a frame with it (there is no catch-all variant) and drops the
+    // frame, as it does for any unknown message.
+    InvalidPick,
 }
 
 #[cfg(test)]
@@ -525,6 +533,10 @@ mod tests {
             serde_json::to_string(&BossRefusal::NoCoffee).unwrap(),
             r#""no_coffee""#
         );
+        assert_eq!(
+            serde_json::to_string(&BossRefusal::InvalidPick).unwrap(),
+            r#""invalid_pick""#
+        );
         let locked = BossRefusal::Locked {
             missing: Missing::IslandLocked(
                 IslandRef::try_from("core/algorithms".to_string()).unwrap(),
@@ -613,5 +625,27 @@ mod tests {
 
         let frame = r#"{"v":2,"msg":{"type":"boss_from_the_future","state":{}}}"#;
         assert_eq!(decode::<ServerMsg>(frame), Err(DecodeError::Malformed));
+    }
+
+    /// What a client built before `InvalidPick` does with it: a decoder
+    /// without the variant (replayed here with the old enum) fails on the
+    /// whole frame, and the client's `on_text` drops it. The old client
+    /// shows nothing new; its fight state is unchanged, as on the server.
+    #[test]
+    fn invalid_pick_is_unknown_to_an_older_decoder() {
+        #[derive(Debug, Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        #[allow(dead_code)]
+        enum OldBossRefusal {
+            Locked { missing: Missing },
+            SignInToPlay,
+            AssessmentUnavailable,
+            NoBattle,
+            NoCoffee,
+            SlowDown,
+            ServerError,
+        }
+        assert!(serde_json::from_str::<OldBossRefusal>(r#""invalid_pick""#).is_err());
+        assert!(serde_json::from_str::<OldBossRefusal>(r#""no_coffee""#).is_ok());
     }
 }

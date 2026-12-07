@@ -20,7 +20,7 @@ use lambdaria_shared::battle::Outcome;
 use lambdaria_shared::chat::ChatText;
 use lambdaria_shared::content::Lang as ContentLang;
 use lambdaria_shared::crate_version;
-use lambdaria_shared::progress::Progress;
+use lambdaria_shared::progress::{Missing, Progress};
 use lambdaria_shared::protocol::{
     BossId, BossPick, BossRefusal, ChatAccess, ChatRefusal, ClientMsg, DecodeError, ErrorCode,
     Lang, Look, MAX_FRAME_BYTES, MasterId, MessageId, PROTOCOL_VERSION, Pick, PlayerId,
@@ -1352,7 +1352,9 @@ impl Session {
 
     /// Finishes the chapter going on: records it and sends `ChapterDone`,
     /// then, to an account, its new progress. A guest's `ChapterDone`
-    /// carries the chapter's signed receipt instead (ADR 031).
+    /// carries the chapter's signed receipt instead (ADR 031). On a
+    /// database error the tab gets `ServerError`; the chapter stays going
+    /// on, so `FinishChapter` may be sent again.
     async fn finish_chapter(&mut self) -> Next {
         let finished = match self.with_session(|session| session.finish()) {
             Ok(finished) => finished,
@@ -1397,8 +1399,11 @@ impl Session {
                 if let Err(error) = saved {
                     // The session stays, so `FinishChapter` can be sent
                     // again. The error names the failure only.
+                    // Book ch. 9 (recoverable errors): the database error
+                    // stays in the log; the tab gets `ServerError`, so it
+                    // never waits on a `ChapterDone` that will not come.
                     tracing::error!("saving a finished chapter failed: {error}");
-                    return Next::Continue;
+                    return self.refuse_study(StudyRefusal::ServerError).await;
                 }
                 self.reload_progress().await;
                 lesson_done = self.chat.lesson_done();
@@ -1544,12 +1549,24 @@ impl Session {
         }
     }
 
-    /// Starts a fight against `boss`, ending the chapter, review or fight
-    /// going on (if any), refused or not. Answers `BossStarted` and the
-    /// first `BossTurn`.
+    /// Starts a fight against `boss`. Answers `BossStarted` and the first
+    /// `BossTurn`, or the refusal.
+    ///
+    /// Whatever the answer, the chapter, review or fight going on (if any)
+    /// ends first: a refused `StartBoss` also ends a running fight. This
+    /// is intentional (ADR 033): `StartBoss` means "leave what I am doing
+    /// for this boss", so the connection never keeps a half-finished
+    /// fight the client has already left behind.
     async fn start_boss(&mut self, boss: &BossId) -> Result<Vec<ServerMsg>, BossRefusal> {
         self.study.current = None;
         self.study.fight = None;
+        // No content id is this long: refuse it before reading the
+        // catalog or the database, so a huge id costs no work.
+        if boss.as_str().len() > boss::MAX_BOSS_ID_LEN {
+            return Err(BossRefusal::Locked {
+                missing: Missing::UnknownBoss,
+            });
+        }
         let catalog = self
             .study
             .catalog

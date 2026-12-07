@@ -731,6 +731,29 @@ impl Question {
         }
     }
 
+    /// Whether `pick` is one this asking offered, right or wrong: an
+    /// option shown (`order` holds one entry per option shown) for a
+    /// question with options, or a line of the code (from 1) for a `bug`
+    /// question.
+    pub(crate) fn offers(&self, order: &[u8], pick: Pick) -> bool {
+        // Book ch. 6 (match on a tuple): the key and the pick are matched
+        // together, so a pick of the wrong kind falls to `_`.
+        match (self.key, pick) {
+            (AnswerKey::Choice { .. } | AnswerKey::Complete { .. }, Pick::Option(shown)) => {
+                usize::from(shown) < order.len()
+            }
+            (AnswerKey::Bug { .. }, Pick::Line(line)) => {
+                let lines = self
+                    .text
+                    .code
+                    .as_deref()
+                    .map_or(0, |code| code.lines().count());
+                line >= 1 && usize::from(line) <= lines
+            }
+            _ => false,
+        }
+    }
+
     /// The right answer as shown in `order`: the bug line, or where the
     /// right option was shown. Only for a result, after the answer.
     pub(crate) fn right_pick(&self, order: &[u8]) -> Pick {
