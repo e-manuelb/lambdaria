@@ -14,6 +14,8 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::lesson::PanelView;
+
 /// What the player picked: a line of code (a trap or a `bug` question,
 /// from 1) or an option (an incident, a `choice` or a `complete`
 /// question, from 0, as shown on screen).
@@ -37,8 +39,12 @@ pub enum Nature {
     Security,
 }
 
-/// A trap or an incident, as `ServerMsg::SlotOpened` shows it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// A trap or an incident, as `ServerMsg::SlotOpened` shows it, with the
+/// side panels the chapter keeps next to it. Panels are teaching aids in
+/// the lesson's kinds (text, list, flow, table, bars): none of them has a
+/// field for a right line, a right option, a hint or an explanation.
+// No `Eq` here: a `bars` panel holds an `f64`, which is only `PartialEq`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum SlotView {
     /// "Find the line": the code, its language and what kind of line to
@@ -47,6 +53,7 @@ pub enum SlotView {
         code: String,
         lang: String,
         nature: Option<Nature>,
+        panels: Vec<PanelView>,
     },
     /// A log with notes by line, then a choice question about it, with
     /// its options in the content's order. The right one is not here.
@@ -56,6 +63,7 @@ pub enum SlotView {
         notes: BTreeMap<u16, String>,
         q: String,
         options: Vec<String>,
+        panels: Vec<PanelView>,
     },
 }
 
@@ -174,6 +182,7 @@ impl StudyRefusal {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lesson::PanelKindView;
 
     #[test]
     fn pick_wire_format() {
@@ -216,6 +225,44 @@ mod tests {
                 notes: [(2, "n".to_string()), (10, "m".to_string())].into(),
                 q: "q".to_string(),
                 options: vec!["a".to_string(), "b".to_string()],
+                panels: vec![list_panel()],
+            },
+        };
+        assert_eq!(decode::<ServerMsg>(&encode(&msg)), Ok(msg));
+    }
+
+    fn list_panel() -> PanelView {
+        PanelView {
+            title: Some("t".to_string()),
+            caption: None,
+            content: PanelKindView::List {
+                items: vec!["i".to_string()],
+            },
+        }
+    }
+
+    /// A trap with panels survives the trip through `ServerMsg` too.
+    #[test]
+    fn trap_with_panels_round_trips() {
+        use crate::content::SlotId;
+        use crate::protocol::{ServerMsg, decode, encode};
+
+        let msg = ServerMsg::SlotOpened {
+            slot: SlotId::new("c1-trap-1").unwrap(),
+            view: SlotView::Trap {
+                code: "x".to_string(),
+                lang: "java".to_string(),
+                nature: None,
+                panels: vec![
+                    list_panel(),
+                    PanelView {
+                        title: None,
+                        caption: Some("c".to_string()),
+                        content: PanelKindView::Text {
+                            lines: vec!["l".to_string()],
+                        },
+                    },
+                ],
             },
         };
         assert_eq!(decode::<ServerMsg>(&encode(&msg)), Ok(msg));
@@ -227,20 +274,22 @@ mod tests {
             code: "x".to_string(),
             lang: "java".to_string(),
             nature: Some(Nature::Practice),
+            panels: Vec::new(),
         };
         assert_eq!(
             serde_json::to_string(&trap).unwrap(),
-            r#"{"kind":"trap","code":"x","lang":"java","nature":"practice"}"#
+            r#"{"kind":"trap","code":"x","lang":"java","nature":"practice","panels":[]}"#
         );
         let incident = SlotView::Incident {
             log: "l".to_string(),
             notes: [(2, "n".to_string())].into(),
             q: "q".to_string(),
             options: vec!["a".to_string()],
+            panels: vec![list_panel()],
         };
         assert_eq!(
             serde_json::to_string(&incident).unwrap(),
-            r#"{"kind":"incident","log":"l","notes":{"2":"n"},"q":"q","options":["a"]}"#
+            r#"{"kind":"incident","log":"l","notes":{"2":"n"},"q":"q","options":["a"],"panels":[{"title":"t","caption":null,"kind":"list","items":["i"]}]}"#
         );
         let choice = QuestionView::Choice {
             q: Some("q".to_string()),

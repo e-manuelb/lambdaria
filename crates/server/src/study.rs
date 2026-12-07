@@ -348,6 +348,11 @@ impl Session {
                 code: text.code.clone(),
                 lang: lang.clone(),
                 nature: *nature,
+                // The bundle already made these `PanelView`s with
+                // `content::view::panel_content`, the same as a lesson's
+                // panels. They are teaching aids: no kind of panel has a
+                // field for a line, an option, a hint or a why.
+                panels: text.panels.clone(),
             },
             SlotItem::Incident { text, .. } => SlotView::Incident {
                 log: text.log.clone(),
@@ -360,6 +365,7 @@ impl Session {
                     .collect(),
                 q: text.q.clone(),
                 options: text.options.clone(),
+                panels: text.panels.clone(),
             },
         };
         Ok(ServerMsg::SlotOpened {
@@ -974,6 +980,7 @@ mod tests {
                     code: "x\ny\nz".to_string(),
                     lang: "java".to_string(),
                     nature: None,
+                    panels: Vec::new(),
                 },
             }
         );

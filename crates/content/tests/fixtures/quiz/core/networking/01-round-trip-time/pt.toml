@@ -49,6 +49,17 @@ public class Espera {
 hint = "Três de quê?"
 why = "O autor quis dizer três segundos, mas a variável está em milissegundos."
 
+[[traps.c1-trap-1.panels]]
+kind = "table"
+title = "Unidades de tempo"
+header = ["Unidade", "Por segundo"]
+rows = [["ms", "1000"], ["s", "1"]]
+
+[[traps.c1-trap-1.panels]]
+kind = "list"
+caption = "Leia o nome antes do número."
+items = ["Um nome pode carregar a unidade.", "Um número sozinho não carrega nenhuma."]
+
 [incidents.c2-incident-1]
 log = """
 10:00:01 pedido de login enviado
