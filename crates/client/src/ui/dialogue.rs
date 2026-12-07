@@ -12,10 +12,12 @@
 
 use std::rc::Rc;
 
+use lambdaria_shared::content::Track;
 use lambdaria_shared::lesson::{ChapterView, LessonView, MasterOutline};
 use lambdaria_shared::progress::ChapterProgress;
 use leptos::prelude::*;
 
+use crate::content::pick_chapter;
 use crate::i18n::{Arg, Lang, t, t_args};
 use crate::study::{Finished, Study};
 use crate::ui::catalog::{CHECK_CIRCLE_ICON, Drawer, Extra, LOCK_ICON, Load, Portrait};
@@ -213,6 +215,8 @@ pub fn Dialogue(
     study: RwSignal<Study>,
     /// The chapter the server recorded just before the dialogue opened.
     finished: Option<Finished>,
+    /// The player's track (`None` for a guest): picks the chapter titles.
+    mine: Option<Track>,
     actions: DialogueActions,
 ) -> impl IntoView {
     let l = lang.get_untracked();
@@ -233,6 +237,7 @@ pub fn Dialogue(
                 now,
                 chapters.get().unwrap_or_default(),
                 finished.as_ref(),
+                mine,
                 step,
                 actions,
             )
@@ -304,13 +309,16 @@ fn chapter_row(
     }
 }
 
-/// What the master says at `now`, and the buttons under it.
+/// What the master says at `now`, and the buttons under it. `mine` (the
+/// player's track) picks the chapter titles.
+#[allow(clippy::too_many_arguments)]
 fn step_view(
     l: Lang,
     lesson: &LessonView,
     now: Step,
     chapters: ChapterProgress,
     finished: Option<&Finished>,
+    mine: Option<Track>,
     step: RwSignal<Option<Step>>,
     actions: DialogueActions,
 ) -> AnyView {
@@ -370,7 +378,7 @@ fn step_view(
                         "dialogue-chapter-item",
                         &[
                             ("n", Arg::Num(i64::from(chapter.index))),
-                            ("title", Arg::Text(&chapter.title)),
+                            ("title", Arg::Text(&pick_chapter(chapter, mine).title)),
                         ],
                     );
                     let open = (state != ChapterState::Locked).then(|| start(chapter.index));
@@ -382,7 +390,7 @@ fn step_view(
                 let title = t_args(
                     l,
                     "dialogue-extra-item",
-                    &[("title", Arg::Text(&chapter.title))],
+                    &[("title", Arg::Text(&pick_chapter(chapter, mine).title))],
                 );
                 // Only the locked note uses `$n`; the other two ignore it.
                 let note = t_args(l, look.note, &[("n", Arg::Num(n))]);
@@ -402,7 +410,7 @@ fn step_view(
         Step::Done(k) => {
             let next = next_required(lesson, k);
             let next_index = next.map_or(0, |c| c.index);
-            let next_title = next.map(|c| c.title.as_str()).unwrap_or_default();
+            let next_title = next.map_or("", |c| &pick_chapter(c, mine).title);
             let say = t_args(
                 l,
                 "dialogue-chapter-done",
@@ -482,6 +490,8 @@ mod tests {
             summary: Vec::new(),
             extra,
             files: Vec::new(),
+            track: None,
+            variants: Vec::new(),
         }
     }
 

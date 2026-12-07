@@ -1075,7 +1075,7 @@ pub fn App() -> impl IntoView {
             .into_any(),
             Lessons::Dialogue(master, finished) => view! {
                 <Dialogue lang=lang master=*master lesson=lesson study=study finished=finished
-                    actions=dialogue_actions />
+                    mine=mine actions=dialogue_actions />
             }
             .into_any(),
             Lessons::Ide(chapter) => {

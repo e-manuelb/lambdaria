@@ -1,0 +1,2 @@
+# Synthetic test fixture: track variants in the core (ADR 035).
+islands = ["core/money"]

@@ -149,6 +149,25 @@ pub struct ChapterMeta {
     /// is written once and only the code blocks vary per track.
     pub bound: Option<Track>,
     pub files: Vec<FileMeta>,
+    /// A language-bound chapter's versions for other tracks
+    /// (`[[chapters.variants]]`, ADR 035).
+    // Book ch. 10 (serde defaults): `default` makes a missing key an empty
+    // list, so every `meta.toml` written before variants existed still
+    // loads unchanged.
+    #[serde(default)]
+    pub variants: Vec<ChapterVariantMeta>,
+}
+
+/// One `[[chapters.variants]]` entry: another track's version of a
+/// language-bound chapter. It has no `index`: it keeps its chapter's, so
+/// progress and reviews need no change (ADR 035).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChapterVariantMeta {
+    pub track: Track,
+    /// Its own IDE files (`[[chapters.variants.files]]`), with slot ids of
+    /// its own.
+    pub files: Vec<FileMeta>,
 }
 
 /// One `[[chapters.files]]` entry of `meta.toml`: an IDE file.
@@ -162,6 +181,34 @@ pub struct FileMeta {
     #[serde(default)]
     pub deps: Vec<String>,
     pub slot: Option<String>,
+    /// Other tracks' versions of an idea or example file
+    /// (`[[chapters.files.variants]]`, ADR 035).
+    #[serde(default)]
+    pub variants: Vec<FileVariantMeta>,
+}
+
+/// One `[[chapters.files.variants]]` entry: the neutral data of another
+/// track's version of a file. Its code is a block of that track's language
+/// in the same `##` section of `pt.md` and `en.md`.
+// Book ch. 5 (structs): the same three fields as the file's own `name`,
+// `command` and `deps`, grouped per track, so each variant runs and shows
+// with its own.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FileVariantMeta {
+    pub track: Track,
+    /// The file name, as `files.name` for the file's own code.
+    pub name: String,
+    pub command: Option<String>,
+    #[serde(default)]
+    pub deps: Vec<String>,
+}
+
+impl FileMeta {
+    /// The variant of this file for `track`, if `meta.toml` lists one.
+    pub fn variant(&self, track: Track) -> Option<&FileVariantMeta> {
+        self.variants.iter().find(|variant| variant.track == track)
+    }
 }
 
 /// `files.role` in `meta.toml`.
@@ -200,6 +247,12 @@ pub struct FrontMatter {
     pub after: String,
     #[serde(default)]
     pub techniques: BTreeMap<String, TechniqueText>,
+    /// `[track_titles]`: the master's title for a track, such as
+    /// `rust = "..."`, for a core master whose required chapters are all
+    /// language-bound (ADR 035). Its use by content waits on the owner (C1
+    /// plan, open question 2).
+    #[serde(default)]
+    pub track_titles: BTreeMap<Track, String>,
 }
 
 /// A technique's `name` and `desc` in one language.
@@ -219,6 +272,17 @@ pub struct Chapter {
     /// The bullet list under the heading.
     pub summary: Vec<String>,
     pub files: Vec<IdeFile>,
+    /// Other tracks' versions of this chapter, in file order: the `#`
+    /// headings with a `{track=<id>}` suffix that follow it (ADR 035).
+    pub variants: Vec<ChapterVariant>,
+}
+
+/// Another track's version of a language-bound chapter.
+#[derive(Debug)]
+pub struct ChapterVariant {
+    pub track: Track,
+    /// Its title, summary and files; its own `variants` stays empty.
+    pub chapter: Chapter,
 }
 
 /// One IDE file of a chapter: a `##` heading and its blocks.
@@ -250,6 +314,10 @@ pub struct CodeBlock {
     pub lang: String,
     /// The track this block is a variant for; `None` means every track.
     pub track: Option<Track>,
+    /// A track variant's file name in this language, from `name=<file>` in
+    /// the info string (ADR 035). `None` for the file's own code, whose name
+    /// is the `##` heading.
+    pub name: Option<String>,
     pub code: String,
     /// The line of the opening fence.
     pub line: usize,
@@ -739,9 +807,12 @@ pub fn parse_lesson(
 
     if let Some(meta) = meta {
         for (chapter, chapter_meta) in chapters.iter_mut().zip(&meta.chapters) {
-            for (file, file_meta) in chapter.files.iter_mut().zip(&chapter_meta.files) {
-                if file.role == FileRole::Idea && file_meta.role == MetaRole::Example {
-                    file.role = FileRole::Example;
+            mark_examples(&mut chapter.files, &chapter_meta.files);
+            for variant in &mut chapter.variants {
+                let track = variant.track;
+                if let Some(variant_meta) = chapter_meta.variants.iter().find(|v| v.track == track)
+                {
+                    mark_examples(&mut variant.chapter.files, &variant_meta.files);
                 }
             }
         }
@@ -758,6 +829,55 @@ pub fn parse_lesson(
     })
 }
 
+/// Turns the idea files that `meta.toml` calls examples into examples: the
+/// Markdown alone cannot tell them apart.
+fn mark_examples(files: &mut [IdeFile], metas: &[FileMeta]) {
+    for (file, file_meta) in files.iter_mut().zip(metas) {
+        if file.role == FileRole::Idea && file_meta.role == MetaRole::Example {
+            file.role = FileRole::Example;
+        }
+    }
+}
+
+/// The chapter that `##` headings, lists and blocks go to: the last
+/// chapter's last variant if it has one, else the last chapter.
+fn current(chapters: &mut [Chapter]) -> Option<&mut Chapter> {
+    let last = chapters.last_mut()?;
+    // Book ch. 4 (borrowing): `last` is one mutable borrow of the chapter.
+    // `is_empty` only reads it and ends there, so either branch may hand
+    // out a mutable borrow: the whole chapter, or its last variant.
+    if last.variants.is_empty() {
+        Some(last)
+    } else {
+        last.variants.last_mut().map(|variant| &mut variant.chapter)
+    }
+}
+
+/// Splits a `#` heading into its title and the track id of a
+/// `{track=<id>}` suffix, which makes it a chapter variant (ADR 035).
+fn split_variant_heading(heading: &str) -> (&str, Option<&str>) {
+    match heading
+        .strip_suffix('}')
+        .and_then(|rest| rest.rsplit_once("{track="))
+    {
+        Some((title, track)) => (title.trim_end(), Some(track)),
+        None => (heading, None),
+    }
+}
+
+/// The file name of a `name=<file>` info string word, the only word allowed
+/// after the language (ADR 035). `Err` for any other word.
+fn info_name<'a>(words: impl Iterator<Item = &'a str>) -> Result<Option<String>, ()> {
+    let mut name = None;
+    for word in words {
+        match word.strip_prefix("name=") {
+            Some(file) if !file.is_empty() && name.is_none() => name = Some(file.to_string()),
+            _ => return Err(()),
+        }
+    }
+    Ok(name)
+}
+
 /// Walks the Markdown body of a lesson, block by block.
 struct BodyParser<'a> {
     path: &'a Path,
@@ -767,6 +887,9 @@ struct BodyParser<'a> {
     errors: &'a mut Vec<ContentError>,
     chapters: Vec<Chapter>,
 }
+
+const BAD_INFO: &str = "a fenced block's info string is its language, then only \
+     `name=<file>` for another track's variant of the file";
 
 const UNEXPECTED: &str = "unexpected Markdown here: a lesson body holds only `#` and `##` \
      headings, the summary list, fenced blocks and `{{quiz:<slot>}}` lines";
@@ -787,7 +910,12 @@ impl BodyParser<'_> {
                 Tag::Heading { level, .. } => self.heading(level, range),
                 Tag::List(None) => self.summary(&inner, range),
                 Tag::CodeBlock(CodeBlockKind::Fenced(info)) => {
-                    let lang = info.split_whitespace().next().unwrap_or("").to_string();
+                    let mut words = info.split_whitespace();
+                    let lang = words.next().unwrap_or("").to_string();
+                    let Ok(name) = info_name(words) else {
+                        self.error(range.start, BAD_INFO);
+                        continue;
+                    };
                     let code: String = inner
                         .iter()
                         .filter_map(|(event, _)| match event {
@@ -795,7 +923,7 @@ impl BodyParser<'_> {
                             _ => None,
                         })
                         .collect();
-                    self.fenced(lang, code, range.start);
+                    self.fenced(lang, name, code, range.start);
                 }
                 Tag::Paragraph => {
                     let raw = body[range.clone()].trim();
@@ -833,18 +961,40 @@ impl BodyParser<'_> {
             self.error(range.start, "use `#` headings, not underlined ones");
             return;
         }
-        let title = raw.trim_start_matches('#').trim().to_string();
+        let title = raw.trim_start_matches('#').trim();
         let line = self.line(range.start);
         match level {
-            HeadingLevel::H1 => self.chapters.push(Chapter {
-                title,
-                line,
-                summary: Vec::new(),
-                files: Vec::new(),
-            }),
-            HeadingLevel::H2 => match self.chapters.last_mut() {
+            HeadingLevel::H1 => {
+                let (title, variant) = split_variant_heading(title);
+                let chapter = Chapter {
+                    title: title.to_string(),
+                    line,
+                    summary: Vec::new(),
+                    files: Vec::new(),
+                    variants: Vec::new(),
+                };
+                // Book ch. 6 (`Option` and `match`): a heading without the
+                // suffix is a chapter; with it, a variant of the chapter
+                // before, which must exist and name a known track.
+                let Some(id) = variant else {
+                    self.chapters.push(chapter);
+                    return;
+                };
+                let problem = match (Track::from_id(id), self.chapters.last_mut()) {
+                    (Some(track), Some(original)) => {
+                        original.variants.push(ChapterVariant { track, chapter });
+                        None
+                    }
+                    (None, _) => Some(format!("`{id}` in `{{track=<id>}}` is not a track id")),
+                    (_, None) => Some("a chapter variant follows its chapter".to_string()),
+                };
+                if let Some(message) = problem {
+                    self.error(range.start, &message);
+                }
+            }
+            HeadingLevel::H2 => match current(&mut self.chapters) {
                 Some(chapter) => chapter.files.push(IdeFile {
-                    name: title,
+                    name: title.to_string(),
                     line,
                     role: FileRole::Idea,
                     body: Vec::new(),
@@ -862,9 +1012,7 @@ impl BodyParser<'_> {
     /// The bullet list right under a chapter heading.
     fn summary(&mut self, inner: &[(Event<'_>, Range<usize>)], range: Range<usize>) {
         let body = self.body;
-        let Some(chapter) = self
-            .chapters
-            .last_mut()
+        let Some(chapter) = current(&mut self.chapters)
             .filter(|chapter| chapter.files.is_empty() && chapter.summary.is_empty())
         else {
             self.error(
@@ -895,9 +1043,9 @@ impl BodyParser<'_> {
         }
     }
 
-    fn fenced(&mut self, lang: String, code: String, offset: usize) {
+    fn fenced(&mut self, lang: String, name: Option<String>, code: String, offset: usize) {
         let fence_line = self.line(offset);
-        let Some(file) = self.chapters.last_mut().and_then(|c| c.files.last_mut()) else {
+        let Some(file) = current(&mut self.chapters).and_then(|c| c.files.last_mut()) else {
             self.error(
                 offset,
                 "a fenced block belongs to a file section (`##` heading)",
@@ -908,6 +1056,8 @@ impl BodyParser<'_> {
             Some("a quiz slot section holds only its `{{quiz:<slot>}}` line")
         } else if lang.is_empty() {
             Some("a fenced block needs an info string: its language")
+        } else if name.is_some() && matches!(lang.as_str(), "panel" | "output" | "notes") {
+            Some("only a content block names a file (`name=<file>`)")
         } else if lang == "panel" {
             if let Some(panel) = parse_panel(self.path, &code, fence_line, self.errors) {
                 file.panels.push(panel);
@@ -943,6 +1093,7 @@ impl BodyParser<'_> {
         } else {
             file.body.push(CodeBlock {
                 track: track_for_lang(&lang),
+                name,
                 lang,
                 code,
                 line: fence_line,
@@ -958,7 +1109,7 @@ impl BodyParser<'_> {
     }
 
     fn slot(&mut self, slot: &str, offset: usize) {
-        let problem = match self.chapters.last_mut().and_then(|c| c.files.last_mut()) {
+        let problem = match current(&mut self.chapters).and_then(|c| c.files.last_mut()) {
             None => Some("a `{{quiz:<slot>}}` line belongs to a file section".to_string()),
             Some(file) if !file.body.is_empty() || file.role != FileRole::Idea => {
                 Some("a quiz slot section holds only its `{{quiz:<slot>}}` line".to_string())

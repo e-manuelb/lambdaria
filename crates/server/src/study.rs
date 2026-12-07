@@ -908,6 +908,8 @@ mod tests {
                         file(FileRoleView::Trap, Some("c1-trap")),
                         file(FileRoleView::Incident, Some("c1-incident")),
                     ],
+                    track: None,
+                    variants: Vec::new(),
                 },
                 ChapterView {
                     index: 2,
@@ -915,6 +917,8 @@ mod tests {
                     summary: Vec::new(),
                     extra: true,
                     files: Vec::new(),
+                    track: None,
+                    variants: Vec::new(),
                 },
             ],
         }
@@ -1417,6 +1421,8 @@ mod tests {
                 summary: Vec::new(),
                 extra: false,
                 files: Vec::new(),
+                track: None,
+                variants: Vec::new(),
             })
             .collect();
         chapters.push(ChapterView {
@@ -1425,6 +1431,8 @@ mod tests {
             summary: Vec::new(),
             extra: true,
             files: Vec::new(),
+            track: None,
+            variants: Vec::new(),
         });
         let mut questions = Vec::new();
         let counts = per_chapter.iter().copied().chain([2]);

@@ -32,11 +32,11 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use lambdaria_shared::content::Track;
-use lambdaria_shared::lesson::{ChapterView, FileRoleView, LessonView, PanelView};
+use lambdaria_shared::lesson::{ChapterView, CodeVariant, FileRoleView, LessonView, PanelView};
 use leptos::html::Div;
 use leptos::prelude::*;
 
-use crate::content::pick_variant;
+use crate::content::{pick_chapter, pick_variant};
 use crate::i18n::{Arg, Lang, t, t_args};
 use crate::ui::catalog::LOCK_ICON;
 use crate::ui::player_card::{CLOSE_ICON, Icon};
@@ -108,15 +108,25 @@ pub fn prepare(chapter: &ChapterView, track: Option<Track>) -> Vec<FileData> {
             let pick = pick_variant(&file.variants, track);
             let lang = pick.map_or(&file.lang, |p| &p.variant.lang).clone();
             let notice = pick.and_then(|p| Some((p.variant.track?, p.missing?)));
+            // A track variant shows its own file name and command (ADR
+            // 035); the file's own code, the file's.
+            let (name, command) = match pick.map(|p| p.variant) {
+                Some(
+                    variant @ CodeVariant {
+                        name: Some(name), ..
+                    },
+                ) => (name.clone(), variant.command.clone()),
+                _ => (file.name.clone(), file.command.clone()),
+            };
             FileData {
-                name: file.name.clone(),
+                name,
                 role: file.role,
                 lines: pick
                     .map(|p| lay_out(&p.variant.code, &lang))
                     .unwrap_or_default(),
                 lang,
                 notes: pick.map(|p| p.variant.notes.clone()).unwrap_or_default(),
-                command: file.command.clone(),
+                command,
                 output: pick.and_then(|p| p.variant.output.clone()),
                 panels: file.panels.clone(),
                 notice,
@@ -573,6 +583,7 @@ pub fn Ide(
     let l = lang;
     // Book ch. 9 (`?` on `Option`): an unknown chapter draws nothing.
     let chapter = lesson.chapters.iter().find(|c| c.index == chapter)?;
+    let chapter = pick_chapter(chapter, mine);
     let files = prepare(chapter, mine);
     let state = RwSignal::new(IdeState::new(&files, crate::scene::reduced_motion()));
     let files = StoredValue::new_local(files);
@@ -1327,6 +1338,8 @@ mod tests {
                 code: code.to_string(),
                 output: Some("rtt = 60 ms".to_string()),
                 notes: notes.iter().map(|&(l, n)| (l, n.to_string())).collect(),
+                name: None,
+                command: None,
             }],
         };
         FileView {
@@ -1351,6 +1364,8 @@ mod tests {
                 file(FileRoleView::Example, "x", &[]),
                 file(FileRoleView::Trap, "", &[]),
             ],
+            track: None,
+            variants: Vec::new(),
         }
     }
 

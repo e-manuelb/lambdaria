@@ -1,0 +1,62 @@
+id = "cents"
+order = 1
+techniques = ["count-cents"]
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "Total.java"
+role = "example"
+lang = "java"
+command = "java Total.java"
+
+[[chapters.files.variants]]
+track = "rust"
+name = "total.rs"
+command = "cargo run --bin total"
+deps = ["serde"]
+
+[[chapters]]
+index = 2
+bound = "java"
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Cents.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap"
+
+[[chapters.variants]]
+track = "rust"
+
+[[chapters.variants.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "cents.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin cents"
+
+[[chapters.variants.files]]
+name = "cents.rs"
+role = "trap"
+lang = "rust"
+slot = "c2-rust-trap"
+
+[[chapters]]
+index = 3
+extra = true
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"

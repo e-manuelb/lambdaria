@@ -30,7 +30,7 @@ use std::time::{Duration, Instant};
 use lambdaria_shared::content::{Lang, Track};
 
 use crate::error::RunError;
-use crate::lesson::{ContentTree, FileRole, track_for_lang};
+use crate::lesson::{ContentTree, FileMeta, FileRole, IdeFile, Lesson, track_for_lang};
 use crate::view::shown_command;
 
 // The Java names the command line uses, re-exported so `run::JAVA_SOURCE`
@@ -200,57 +200,85 @@ pub fn collect(tree: &ContentTree, lang: Lang, only: Option<&str>) -> Vec<Exampl
             let Some(lesson) = master.lessons.get(&lang) else {
                 continue;
             };
+            let master_key = format!("{}/{}", island.key(), master.folder());
             // `check` makes sure the lesson's chapters and files match
             // `meta.toml` one to one, so zipping them pairs each file with
-            // its neutral data.
+            // its neutral data. A language-bound chapter's variants are
+            // paired with their own entries the same way.
             for (chapter_meta, chapter) in master.meta.chapters.iter().zip(&lesson.chapters) {
-                for (file_meta, file) in chapter_meta.files.iter().zip(&chapter.files) {
-                    if file.role != FileRole::Example {
-                        continue;
+                let mut sections = vec![(&chapter_meta.files, chapter)];
+                for variant in &chapter.variants {
+                    if let Some(variant_meta) = chapter_meta
+                        .variants
+                        .iter()
+                        .find(|v| v.track == variant.track)
+                    {
+                        sections.push((&variant_meta.files, &variant.chapter));
                     }
-                    // A file's `deps` and `command` belong to its own
-                    // language (`files.lang`). A block of another track in
-                    // the same file (a track variant) gets neither until
-                    // variants carry their own (C1 Task 3).
-                    let own_track = track_for_lang(&file_meta.lang);
-                    for block in &file.body {
-                        let Some(track) = block.track.filter(|track| has_runner(*track)) else {
-                            continue;
-                        };
-                        let Some(expected) = &block.output else {
-                            continue;
-                        };
-                        let own = own_track == Some(track);
-                        let file_name = match track {
-                            Track::Java => java::file_name(&file.name),
-                            _ => file.name.clone(),
-                        };
-                        examples.push(Example {
-                            track,
-                            path: lesson.path.clone(),
-                            master: format!("{}/{}", island.key(), master.folder()),
-                            line: block.line,
-                            file_name,
-                            code: block.code.clone(),
-                            expected: expected.clone(),
-                            deps: if own {
-                                file_meta.deps.clone()
-                            } else {
-                                Vec::new()
-                            },
-                            command: file_meta
-                                .command
-                                .as_deref()
-                                .filter(|_| own)
-                                .map(|command| shown_command(command, &file_meta.name, &file.name)),
-                            varies: None,
-                        });
+                }
+                for (files_meta, chapter) in sections {
+                    for (file_meta, file) in files_meta.iter().zip(&chapter.files) {
+                        if file.role == FileRole::Example {
+                            collect_file(file_meta, file, lesson, &master_key, &mut examples);
+                        }
                     }
                 }
             }
         }
     }
     examples
+}
+
+/// The examples of one example file: its own code, and each track
+/// variant's, with that variant's own file name, command and deps (ADR 035).
+fn collect_file(
+    file_meta: &FileMeta,
+    file: &IdeFile,
+    lesson: &Lesson,
+    master: &str,
+    examples: &mut Vec<Example>,
+) {
+    let own_track = track_for_lang(&file_meta.lang);
+    for block in &file.body {
+        let Some(track) = block.track.filter(|track| has_runner(*track)) else {
+            continue;
+        };
+        let Some(expected) = &block.output else {
+            continue;
+        };
+        // Book ch. 6 (`match` on a tuple): the file's own code runs with
+        // `files.name`, `files.command` and `files.deps`; a variant's block,
+        // with its `name=` and its `[[chapters.files.variants]]` entry. A
+        // block of another track without either gets no command or deps.
+        let (meta_name, name, command, deps) = match (&block.name, file_meta.variant(track)) {
+            (Some(name), Some(variant)) => (&variant.name, name, &variant.command, &variant.deps),
+            _ if own_track == Some(track) => (
+                &file_meta.name,
+                &file.name,
+                &file_meta.command,
+                &file_meta.deps,
+            ),
+            _ => (&file_meta.name, &file.name, &None, &Vec::new()),
+        };
+        let file_name = match track {
+            Track::Java => java::file_name(name),
+            _ => name.clone(),
+        };
+        examples.push(Example {
+            track,
+            path: lesson.path.clone(),
+            master: master.to_string(),
+            line: block.line,
+            file_name,
+            code: block.code.clone(),
+            expected: expected.clone(),
+            deps: deps.clone(),
+            command: command
+                .as_deref()
+                .map(|command| shown_command(command, meta_name, name)),
+            varies: None,
+        });
+    }
 }
 
 /// Runs `command` with its stdout and stderr going to the files `stdout`
