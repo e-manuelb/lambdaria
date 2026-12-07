@@ -25,8 +25,8 @@ pub use crate::study::{Pick, QuestionView, Receipt, ReceiptKind, SlotView, Study
 /// ([`ClientMsg::Say`], [`ServerMsg::Said`], [`ServerMsg::ChatAccess`] and
 /// [`ServerMsg::ChatRefused`], ADR 025), and mute and block
 /// ([`ClientMsg::Mute`], [`ClientMsg::Block`] and their undo, and
-/// [`ServerMsg::Hidden`], ADR 032), and reports ([`ClientMsg::Report`]
-/// and [`ServerMsg::Reported`], ADR 032), and the typing indicator
+/// [`ServerMsg::Hidden`], ADR 027), and reports ([`ClientMsg::Report`]
+/// and [`ServerMsg::Reported`], ADR 027), and the typing indicator
 /// ([`ClientMsg::ChatTyping`] and [`ServerMsg::Typing`]). M3 adds the
 /// progress snapshot ([`ServerMsg::Progress`], ADR 031) and the study
 /// messages ([`ClientMsg::StartChapter`] and the rest, ADR 030), and the
