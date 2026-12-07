@@ -144,7 +144,11 @@ impl Session {
                 | ServerMsg::ReviewStarted { .. }
                 | ServerMsg::ReviewDone { .. }
                 | ServerMsg::BossStarted { .. }
-                | ServerMsg::BossOver { .. }),
+                | ServerMsg::BossTurn { .. }
+                | ServerMsg::BossResult { .. }
+                | ServerMsg::BossCoffee { .. }
+                | ServerMsg::BossOver { .. }
+                | ServerMsg::BossRefused { .. }),
             ) => {
                 self.room.push(msg);
                 Action::None
@@ -776,6 +780,53 @@ mod tests {
             },
             ServerMsg::StudyRefused {
                 reason: StudyRefusal::SlowDown,
+            },
+        ];
+        for msg in &msgs {
+            assert_eq!(session.on_text(&encode(msg)), Action::None);
+        }
+        assert_eq!(session.take_room_msgs(), msgs);
+    }
+
+    #[test]
+    fn boss_frames_reach_the_battle() {
+        use lambdaria_shared::battle::BattleState;
+        use lambdaria_shared::protocol::{BossId, TechniqueId};
+        use lambdaria_shared::study::{AttackFormat, BossPick, BossRefusal, BossView};
+
+        let mut session = Session::new();
+        let state = BattleState {
+            hp: 75,
+            coffees: 2,
+            boss_life: 3,
+            total: 3,
+            phase: 1,
+        };
+        let tech = TechniqueId::new("t").unwrap();
+        let msgs = vec![
+            ServerMsg::BossStarted {
+                boss: BossId::new("b").unwrap(),
+                state,
+            },
+            ServerMsg::BossTurn {
+                view: BossView::Attack {
+                    id: "a".to_string(),
+                    format: AttackFormat::Log,
+                    name: "n".to_string(),
+                    title: "t".to_string(),
+                    text: "x".to_string(),
+                    options: vec![tech.clone()],
+                },
+            },
+            ServerMsg::BossResult {
+                right: false,
+                reveal: BossPick::Technique(tech),
+                why: "w".to_string(),
+                state,
+            },
+            ServerMsg::BossCoffee { healed: 25, state },
+            ServerMsg::BossRefused {
+                reason: BossRefusal::SlowDown,
             },
         ];
         for msg in &msgs {

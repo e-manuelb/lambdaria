@@ -12,6 +12,7 @@
 // `app.rs` reach the components inside.
 pub mod account_menu;
 pub mod backpack;
+pub mod battle;
 pub mod catalog;
 pub mod chat;
 pub mod dialogue;

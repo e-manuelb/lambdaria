@@ -916,6 +916,12 @@ impl Scene {
         }
     }
 
+    /// Whether it is night more than day now (the boss battle's stage
+    /// follows the plaza's sky).
+    pub fn is_night(&self, now: f64) -> bool {
+        Fade::at(self.hour(now)).night >= 0.5
+    }
+
     /// The hour for the night: forced by `?hour=H` in a debug build, or the
     /// local clock, read again at most once a second.
     fn hour(&self, now: f64) -> f64 {

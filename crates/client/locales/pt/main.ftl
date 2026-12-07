@@ -400,3 +400,80 @@ toast-island-open = A ilha { $n } está aberta: { $island }
 toast-boss-beaten = Você derrotou o chefe { $boss }!
 toast-guest = Você está como convidado: seu progresso fica neste navegador. Entre para mantê-lo.
 toast-progress-moved = O progresso deste navegador passou para a sua conta.
+
+# The boss battle (src/ui/battle.rs).
+battle-phase = { $phase ->
+    [1] Fase 1 · Ataques
+    *[2] Fase 2 · Perguntas
+  }
+battle-island-chip = Ilha { $n } · { $island }
+battle-boss-life = Vida do chefe
+battle-life = { $left }/{ $total }
+battle-life-aria = Vida do chefe: { $left } de { $total }
+battle-you = Você
+battle-hp = { $hp }/100
+battle-hp-aria = Sua vida: { $hp } de 100
+battle-coffee = { $count ->
+    [0] Nenhum café
+    [one] 1 café
+    *[other] { $count } cafés
+  }
+battle-coffee-drink = Café
+battle-coffee-heal = +50
+battle-coffee-drink-aria = Tomar café: +50 de vida, sem gastar o turno
+battle-coffee-full = Vida cheia
+battle-coffee-none = Sem café
+battle-canvas-aria = { $boss }, chefe da ilha { $island }
+battle-boss-uses = { $boss } usa { $attack }!
+battle-boss-asks = { $boss } faz uma pergunta.
+battle-boss-hit = { $boss } perdeu 1 de vida.
+battle-wrong-cost = −25
+battle-come-back = Este vai voltar.
+battle-coffee-drunk = Café tomado: +{ $heal } de vida.
+battle-coffee-kept-turn = Não gastou o turno.
+battle-continue = Continuar
+battle-answer-to-go-on = Responda para seguir
+battle-start = Começar
+battle-rules-title = Como funciona
+battle-rule-items = Fase 1: ataques; escolha a técnica que resolve cada um. Fase 2: perguntas. { $total ->
+    [one] 1 item
+    *[other] { $total } itens
+  } ao todo.
+battle-rule-hp = Você tem 100 de vida. Cada erro custa 25, e o item volta para o fim da fila.
+battle-rule-coffee = Dois cafés: cada um dá +50 de vida e não gasta o turno.
+battle-phase2-intro = Os ataques acabaram. Agora { $count ->
+    [one] vem 1 pergunta
+    *[other] vêm { $count } perguntas
+  }.
+battle-which-technique = Qual técnica resolve?
+battle-technique-aria = Técnica { $n }: { $name }
+battle-pick-code = Escolha o trecho certo.
+battle-marked-right = Resposta certa
+battle-marked-wrong = Sua escolha
+card-stack = Exceção
+card-log = Log
+card-ticket = Chamado
+battle-victory-title = Vitória!
+battle-defeat-title = Derrota
+battle-victory-text = Você derrotou { $boss }.
+battle-defeat-text = Sua vida acabou desta vez. Suas técnicas continuam na mochila.
+battle-errors = { $count ->
+    [0] Nenhum erro
+    [one] 1 erro
+    *[other] { $count } erros
+  }
+battle-coffees-used = { $count ->
+    [0] Nenhum café tomado
+    [one] 1 café tomado
+    *[other] { $count } cafés tomados
+  }
+battle-island-open = Ilha aberta: { $island }
+battle-guest-kept = Esta vitória fica guardada neste navegador. Entre para levá-la para a sua conta.
+battle-fight-again = Lutar de novo
+battle-back = Voltar
+battle-locked = Bloqueado
+battle-locked-missing = { $count ->
+    [one] Falta 1 mestre para enfrentar este chefe:
+    *[other] Faltam { $count } mestres para enfrentar este chefe:
+  }
+battle-lost = A conexão caiu e a luta parou. Tente de novo.
