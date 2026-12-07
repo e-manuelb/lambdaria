@@ -435,6 +435,13 @@ expand-only and its migrator ignores migrations it does not know
 (`set_ignore_missing`, ADR 022). Rolling back the server still means
 rolling back the client too.
 
+**The GitHub columns (M3 Task 22).** Migration 0014 is the one exception to
+expand-only: it drops `accounts.github_id` and `accounts.github_login`
+(ADR 026). A server image from before M3 Task 4 (migration 0009) still
+writes those columns, so after 0014 its logins fail: do not roll back to
+such an image once 0014 has run. Images from Task 4 on never touch the
+columns and keep working.
+
 Re-running a deploy from before PostgreSQL came to staging also installs
 that commit's `compose.yml`, which has no `db` service: `--remove-orphans`
 then stops and removes the database container (not its volume), and that

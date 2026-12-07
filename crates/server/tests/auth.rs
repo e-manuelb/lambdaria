@@ -574,15 +574,6 @@ mod github_login {
         .unwrap()
     }
 
-    /// The deprecated `github_id` and `github_login` of every account, by
-    /// id. NULL since Task 4 for the accounts the server creates.
-    async fn github_columns(pool: &PgPool) -> Vec<(Option<i64>, Option<String>)> {
-        sqlx::query_as("SELECT github_id, github_login FROM accounts ORDER BY id")
-            .fetch_all(pool)
-            .await
-            .unwrap()
-    }
-
     async fn json(response: Response) -> serde_json::Value {
         let body = axum::body::to_bytes(response.into_body(), 4096)
             .await
@@ -863,11 +854,9 @@ mod github_login {
     }
 
     // -----------------------------------------------------------------
-    // M3 Task 4 (ADR 026): the server stops using `accounts.github_id`
-    // and `accounts.github_login`; migration 0009 lets them be NULL.
-    // Book ch. 11 (tests that pin a migration's behavior): these tests
-    // fix what 0009 and the new login code promise, so a later change
-    // (Task 22 drops the columns) cannot break a rolling deploy silently.
+    // M3 Task 4 (ADR 026): the server finds accounts through
+    // `auth_identities` only. Task 22 (migration 0014) dropped the
+    // deprecated `accounts.github_id` and `accounts.github_login`.
     // -----------------------------------------------------------------
 
     /// Inserts an identity for `account`.
@@ -885,119 +874,23 @@ mod github_login {
     }
 
     #[sqlx::test]
-    async fn new_account_has_no_github_columns(pool: PgPool) {
-        let app = app_with(
-            github_settings(spawn_mock_github().await),
-            Some(pool.clone()),
-        );
-        let session = cookie_pair(&login(&app, "code-alice").await, COOKIE_NAME).unwrap();
-
-        assert_eq!(github_columns(&pool).await, vec![(None, None)]);
-        let ids = account_ids(&pool).await;
-        assert_eq!(
-            identities(&pool).await,
-            vec![(ids[0], "github".into(), "101".into(), "alice".into())]
-        );
-        // A second login (renamed) still leaves them NULL.
-        login(&app, "code-alice-renamed").await;
-        assert_eq!(github_columns(&pool).await, vec![(None, None)]);
-        let me = json(send(&app, get_req("/me", Some(&session))).await).await;
-        assert_eq!(me["login"], "alice-renamed");
-    }
-
-    #[sqlx::test]
     async fn login_uses_identity_only(pool: PgPool) {
-        // Alice's account, whose deprecated columns hold another user's
-        // values: only her identity says who she is.
-        let (alice,): (i64,) = sqlx::query_as(
-            "INSERT INTO accounts (github_id, github_login) VALUES (999, 'someone-else')
-             RETURNING id",
-        )
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-        insert_identity(&pool, alice, "101", "alice").await;
-        let app = app_with(
-            github_settings(spawn_mock_github().await),
-            Some(pool.clone()),
-        );
-
-        let session = cookie_pair(&login(&app, "code-alice").await, COOKIE_NAME).unwrap();
-        assert_eq!(account_ids(&pool).await, vec![alice]);
-        let me = json(send(&app, get_req("/me", Some(&session))).await).await;
-        assert_eq!(me["id"], alice);
-        assert_eq!(me["login"], "alice");
-        // The server neither read nor wrote the columns.
-        assert_eq!(
-            github_columns(&pool).await,
-            vec![(Some(999), Some("someone-else".into()))]
-        );
-
-        // The same with both columns NULL.
-        sqlx::query("UPDATE accounts SET github_id = NULL, github_login = NULL")
-            .execute(&pool)
-            .await
-            .unwrap();
-        let session = cookie_pair(&login(&app, "code-alice").await, COOKIE_NAME).unwrap();
-        assert_eq!(account_ids(&pool).await, vec![alice]);
-        let me = json(send(&app, get_req("/me", Some(&session))).await).await;
-        assert_eq!(me["id"], alice);
-        assert_eq!(me["login"], "alice");
-        assert_eq!(github_columns(&pool).await, vec![(None, None)]);
-    }
-
-    #[sqlx::test]
-    async fn old_binary_still_logs_in_after_0009(pool: PgPool) {
-        // The previous server's insert, as it ran on first login: the
-        // columns filled, ON CONFLICT on `github_id` (whose unique index
-        // 0009 keeps), then the identity.
-        let old_insert = |github_id: i64, login: &'static str| {
-            sqlx::query_as::<_, (i64,)>(
-                "INSERT INTO accounts (github_id, github_login, lang, age_confirmed_at)
-                 VALUES ($1, $2, 'en', now())
-                 ON CONFLICT (github_id) DO UPDATE SET
-                     github_login = EXCLUDED.github_login,
-                     age_confirmed_at = COALESCE(accounts.age_confirmed_at, EXCLUDED.age_confirmed_at)
-                 RETURNING id",
-            )
-            .bind(github_id)
-            .bind(login)
-        };
-        let (alice,) = old_insert(101, "alice").fetch_one(&pool).await.unwrap();
-        insert_identity(&pool, alice, "101", "alice").await;
-
-        // The new server signs her in to that same account.
-        let app = app_with(
-            github_settings(spawn_mock_github().await),
-            Some(pool.clone()),
-        );
-        let session = cookie_pair(&login(&app, "code-alice").await, COOKIE_NAME).unwrap();
-        assert_eq!(account_ids(&pool).await, vec![alice]);
-        let me = json(send(&app, get_req("/me", Some(&session))).await).await;
-        assert_eq!(me["id"], alice);
-        assert_eq!(me["login"], "alice");
-
-        // An account the new server made (NULL columns) does not stop the
-        // old insert: NULLs never collide in a unique index.
-        let everyone = Settings {
-            login_allowlist: Allowlist::Everyone,
-            ..github_settings(spawn_mock_github().await)
-        };
-        let bob_app = app_with(everyone, Some(pool.clone()));
-        assert!(cookie_pair(&login(&bob_app, "code-bob").await, COOKIE_NAME).is_some());
-        assert_eq!(
-            github_columns(&pool).await,
-            vec![(Some(101), Some("alice".into())), (None, None)]
-        );
-        // The old insert still works after 0009: a new user...
-        let (carol,) = old_insert(103, "carol").fetch_one(&pool).await.unwrap();
-        assert!(account_ids(&pool).await.contains(&carol));
-        // ...and its ON CONFLICT on a user it already knows.
-        let (again,) = old_insert(101, "alice-renamed")
+        // Alice's account exists only through her identity row.
+        let (alice,): (i64,) = sqlx::query_as("INSERT INTO accounts DEFAULT VALUES RETURNING id")
             .fetch_one(&pool)
             .await
             .unwrap();
-        assert_eq!(again, alice);
+        insert_identity(&pool, alice, "101", "alice").await;
+        let app = app_with(
+            github_settings(spawn_mock_github().await),
+            Some(pool.clone()),
+        );
+
+        let session = cookie_pair(&login(&app, "code-alice").await, COOKIE_NAME).unwrap();
+        assert_eq!(account_ids(&pool).await, vec![alice]);
+        let me = json(send(&app, get_req("/me", Some(&session))).await).await;
+        assert_eq!(me["id"], alice);
+        assert_eq!(me["login"], "alice");
     }
 
     #[sqlx::test]

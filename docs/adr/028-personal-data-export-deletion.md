@@ -26,9 +26,9 @@ expand-only within M2 (ADR 022).
   moment:
   - `account`: the profile, language, track, look, the 16+ confirmation,
     the terms version and acceptance, when the profile was done and when
-    the account was created. The deprecated `github_id` and
-    `github_login` (ADR 026) are left out; `identities` has the same
-    values.
+    the account was created. The login and the provider's user id
+    are in `identities` (ADR 026; migration 0014 dropped the old GitHub
+    columns of `accounts`, which the export never included).
   - `identities`: provider, the provider's user id, login, created at.
   - `sessions`: start and end times only, never the token or its hash.
   - `mutes` and `blocks` the account made (the other account's id and

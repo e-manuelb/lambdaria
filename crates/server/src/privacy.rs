@@ -119,8 +119,8 @@ pub(crate) struct Export {
     pub reviews: Vec<ReviewRow>,
 }
 
-/// The `accounts` row. The deprecated `github_id` and `github_login`
-/// (ADR 026) are left out: `identities` holds the same values.
+/// The `accounts` row. The login and the provider's user id live in
+/// `identities` (ADR 026).
 #[derive(Debug, Serialize, sqlx::FromRow)]
 pub(crate) struct AccountRow {
     id: i64,

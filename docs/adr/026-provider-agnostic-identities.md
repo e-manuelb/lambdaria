@@ -46,6 +46,16 @@ a few test accounts.
 - **M3 follow-up:** a cleanup migration drops `accounts.github_id` and
   `accounts.github_login`, once no running server reads them.
 
+## Notes
+
+- **2026-12-07, owner approved (M3 Task 22):** migration 0014 drops
+  `accounts.github_id` (with its unique index `accounts_github_id_key`) and
+  `accounts.github_login`. Since migration 0009 (M3 Task 4) the server
+  reads and writes only `auth_identities`, which is now the single record
+  of who signed in. Rollback limit: a server image from before Task 4 writes the
+  columns and stops working after 0014; images from Task 4 on keep working
+  (`docs/deploy.md`, Rollback).
+
 ## Links
 
 - M2 plan, Task 8b (`docs/superpowers/plans/m2-accounts-chat.md`).

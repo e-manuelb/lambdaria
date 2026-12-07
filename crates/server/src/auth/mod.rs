@@ -282,8 +282,8 @@ pub(crate) async fn sign_in<P: IdentityProvider>(
 
 /// Finds or creates the account of `user` at `provider`, inside the
 /// caller's transaction, and returns its id. Only `auth_identities` says
-/// who the user is; the deprecated `accounts.github_id` and
-/// `accounts.github_login` are neither read nor written (ADR 026).
+/// who the user is (ADR 026; migration 0014 dropped the old GitHub columns
+/// of `accounts`).
 ///
 /// - Known identity: refreshes its login (it may have been renamed; the id
 ///   never changes).
