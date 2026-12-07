@@ -36,7 +36,7 @@ desc = "Mantenha o layout interno privado e exponha os itens úteis num caminho 
 - Um pacote tem no máximo uma biblioteca e quantos binários quiser: um por arquivo em `src/bin/`.
 - O nome do crate é o nome do pacote com cada `-` trocado por `_`.
 - Um binário pode usar a biblioteca do próprio pacote por esse nome, como qualquer outra dependência.
-- Veja no Lambdaria: `crates/server` tem um `lib.rs` e um `main.rs`, e o `main.rs` importa `lambdaria_server`. O `Cargo.toml` da raiz junta três pacotes num workspace (ADR 001), e `crates/shared/src/lib.rs` é a biblioteca de que os dois lados dependem.
+- Veja no Lambdaria: `crates/server` tem um `lib.rs` e um `main.rs`, e o `main.rs` importa `lambdaria_server`. O `Cargo.toml` da raiz junta três pacotes do jogo num workspace (ADR 001), e `crates/shared/src/lib.rs` é a biblioteca de que os dois lados dependem.
 - Veja o Rust Book, cap. 7 e 14.
 ```
 
