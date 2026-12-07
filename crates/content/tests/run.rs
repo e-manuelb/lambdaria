@@ -526,3 +526,20 @@ fn workflow_uses_the_pinned_rust_files() {
         assert!(text.contains(needle), "content.yml must contain {needle:?}");
     }
 }
+
+/// `run-examples` on a tree other than the repo's `content/` ignores the
+/// bundled varies list's Java entries instead of calling them stale: the
+/// list is checked only against the repo's own tree.
+#[test]
+#[ignore = "needs the pinned Rust toolchain, crates.io, psql and DATABASE_URL; the content workflow runs it"]
+fn run_examples_on_the_rust_fixture_passes() {
+    let output = Command::new(env!("CARGO_BIN_EXE_lambdaria-content"))
+        .arg("run-examples")
+        .arg(rust_fixture())
+        .args(["--track", "rust"])
+        .output()
+        .expect("lambdaria-content runs");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!stderr.contains("stale varies entry"), "{stderr}");
+    assert!(output.status.success(), "{stderr}");
+}

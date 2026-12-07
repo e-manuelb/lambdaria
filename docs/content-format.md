@@ -261,8 +261,10 @@ required reason, optional `track` that defaults to `java`; ADR 017) must
 still finish cleanly (exit code 0 and no
 exception, unless its `output` ends with an uncaught exception, which the run
 must then end with too; no timeout), but its output is not
-compared: a warning ("output varies by machine"). An entry that names no
-example, or one listed twice, fails. The jars come from one generated `pom.xml` (`mvn dependency:copy`,
+compared: a warning ("output varies by machine"). On the repo's own
+`content/` tree, an entry that names no example, or one listed twice, fails;
+on any other tree (a test fixture, a draft folder) the list still marks the
+examples it names, but its entries are not checked against that tree. The jars come from one generated `pom.xml` (`mvn dependency:copy`,
 only the listed coordinates, no transitive ones). The `content` workflow
 runs it on the PT and EN examples.
 

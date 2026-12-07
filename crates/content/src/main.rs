@@ -308,6 +308,22 @@ fn main() -> ExitCode {
     }
 }
 
+/// True if `dir` is the repo's `content/` tree, the one the bundled varies
+/// list is written for. Both paths are canonicalized, so `content`,
+/// `./content` and an absolute path all compare equal; a folder that does
+/// not exist is never the repo's tree.
+fn is_repo_content(dir: &Path) -> bool {
+    // `env!` reads the variable when this crate is compiled, so the path
+    // points at this checkout's `crates/content`; the tree is two levels up.
+    let repo_content = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content");
+    // Book ch. 6 (if let / match): the comparison only happens when both
+    // paths resolve; any error means "not the repo's tree".
+    match (dir.canonicalize(), repo_content.canonicalize()) {
+        (Ok(dir), Ok(repo_content)) => dir == repo_content,
+        _ => false,
+    }
+}
+
 /// Runs the examples of `lang` (of `track` only, if given) and prints each
 /// mismatch or timeout as it happens, then a summary line with the counts
 /// and the time taken.
@@ -332,12 +348,16 @@ fn run_examples(dir: &Path, lang: Lang, only: Option<&str>, track: Option<Track>
             return ExitCode::FAILURE;
         }
     };
-    let errors = varies.check(&tree);
-    if !errors.is_empty() {
-        for error in &errors {
-            eprintln!("error: {error}");
+    // The list names examples of the repo's own tree, so on any other tree
+    // (a test fixture, a contributor's draft) every entry would look stale.
+    if is_repo_content(dir) {
+        let errors = varies.check(&tree);
+        if !errors.is_empty() {
+            for error in &errors {
+                eprintln!("error: {error}");
+            }
+            return ExitCode::FAILURE;
         }
-        return ExitCode::FAILURE;
     }
     let mut runners = run::runners();
     runners.retain(|runner| track.is_none_or(|track| runner.track() == track));
@@ -570,6 +590,20 @@ mod tests {
 
     fn args(list: &[&str]) -> Vec<String> {
         list.iter().map(|arg| arg.to_string()).collect()
+    }
+
+    #[test]
+    fn only_the_repo_content_tree_is_the_repo_content() {
+        // `cargo test` runs this from `crates/content`, so relative paths
+        // start there.
+        let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+        assert!(is_repo_content(&crate_dir.join("../../content")));
+        assert!(is_repo_content(Path::new("../../content")));
+        assert!(is_repo_content(Path::new("./../../content")));
+        assert!(is_repo_content(Path::new("../../content/")));
+        assert!(!is_repo_content(Path::new("tests/fixtures/rust-content")));
+        assert!(!is_repo_content(Path::new("tests/fixtures/content")));
+        assert!(!is_repo_content(Path::new("no-such-folder")));
     }
 
     #[test]
