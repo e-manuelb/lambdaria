@@ -657,6 +657,19 @@ pub fn App() -> impl IntoView {
             tell(Progressed::BossBeaten { boss });
         }
     };
+    // The boss battle takes the keys for itself: 1–8, C and Enter answer
+    // it, so the world behind (steps, gestures) and the chat ignore them.
+    // Book ch. 18 (patterns): `matches!` tests a value against a pattern.
+    let keys_taken =
+        Signal::derive(move || lessons.with(|l| matches!(l, Some(Lessons::Battle(..)))));
+    Effect::new(move |_| {
+        let taken = keys_taken.get();
+        scene_slot.with_value(|scene| {
+            if let Some(scene) = scene {
+                scene.set_keys_taken(taken);
+            }
+        });
+    });
     // The camera keeps the player above the phone's chat sheet.
     Effect::new(move |_| {
         let l = layout.get();
@@ -1722,7 +1735,7 @@ pub fn App() -> impl IntoView {
         Screen::Plaza => view! {
             <ChatPanel lang=lang log=chat_log gate=gate send=send_chat on_typing=on_typing
                 layout=layout on_menu=on_menu selected=selected
-                on_lessons=Callback::new(move |()| open_catalog()) />
+                on_lessons=Callback::new(move |()| open_catalog()) keys_taken=keys_taken />
         }
         .into_any(),
     };

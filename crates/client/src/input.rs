@@ -620,6 +620,16 @@ pub fn key_intent(key: &str, code: &str, typing: bool) -> KeyIntent {
     }
 }
 
+/// Like [`key_intent`], for the world and the chat behind the windows:
+/// while `panel_open` (a panel that takes the keys for itself, the boss
+/// battle), no key steps, gestures or opens the chat.
+pub fn world_key_intent(key: &str, code: &str, typing: bool, panel_open: bool) -> KeyIntent {
+    if panel_open {
+        return KeyIntent::Nothing;
+    }
+    key_intent(key, code, typing)
+}
+
 /// A press that moved farther than this, in CSS pixels, is a drag.
 pub const TAP_SLOP_PX: f64 = 8.0;
 
@@ -1237,6 +1247,38 @@ mod tests {
             assert_eq!(key_intent(key, code, true), KeyIntent::Nothing, "{key}");
         }
         assert_eq!(key_intent("Escape", "Escape", true), KeyIntent::LeaveField);
+    }
+
+    #[test]
+    fn world_keys_do_nothing_while_a_panel_takes_them() {
+        // The boss battle open: its digits, C and Enter, and the steps,
+        // never reach the world or the chat.
+        for (key, code) in [
+            ("1", "Digit1"),
+            ("2", "Digit2"),
+            ("Enter", "Enter"),
+            ("w", "KeyW"),
+            ("ArrowLeft", "ArrowLeft"),
+        ] {
+            assert_eq!(
+                world_key_intent(key, code, false, true),
+                KeyIntent::Nothing,
+                "{key}"
+            );
+        }
+        // No panel: the usual intents.
+        assert_eq!(
+            world_key_intent("1", "Digit1", false, false),
+            KeyIntent::Gesture(Gesture::Wave)
+        );
+        assert_eq!(
+            world_key_intent("ArrowLeft", "ArrowLeft", false, false),
+            KeyIntent::Walk(Dir::Left)
+        );
+        assert_eq!(
+            world_key_intent("Enter", "Enter", false, false),
+            KeyIntent::OpenChat
+        );
     }
 
     #[test]

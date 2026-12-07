@@ -193,6 +193,9 @@ pub struct Scene {
     /// CSS pixels at the bottom covered by the phone's chat sheet: the
     /// camera keeps the player in the middle of the part above it.
     bottom_inset: Cell<f64>,
+    /// A panel over the map takes the keys (the boss battle): no step or
+    /// gesture from the keyboard while it is open.
+    keys_taken: Cell<bool>,
     /// The connection, to send your moves; set once connected.
     link: RefCell<Option<Link>>,
     keys: RefCell<Keys>,
@@ -352,6 +355,7 @@ impl Scene {
             frame_pending: Cell::new(false),
             camera: Cell::new(None),
             bottom_inset: Cell::new(0.0),
+            keys_taken: Cell::new(false),
             link: RefCell::new(None),
             keys: RefCell::new(Keys::default()),
             taps: RefCell::new(Taps::default()),
@@ -402,6 +406,14 @@ impl Scene {
     pub fn set_bottom_inset(self: &Rc<Self>, css_px: f64) {
         if self.bottom_inset.replace(css_px) != css_px {
             self.request_frame();
+        }
+    }
+
+    /// Whether a panel over the map takes the keys for itself. Taking them
+    /// lets go of the keys held now, so the player stops walking.
+    pub fn set_keys_taken(&self, taken: bool) {
+        if !self.keys_taken.replace(taken) && taken {
+            self.let_go();
         }
     }
 
@@ -2015,7 +2027,10 @@ pub fn start(
             // or gestures. A key-up still counts, as above. Enter and Esc
             // belong to the chat panel (`ui/chat.rs`).
             let typing = down && typing(&e);
-            match input::key_intent(&e.key(), &e.code(), typing) {
+            // A panel that takes the keys (the boss battle) keeps them
+            // from the world; a key-up still counts.
+            let taken = down && s.keys_taken.get();
+            match input::world_key_intent(&e.key(), &e.code(), typing, taken) {
                 // 1 waves and 2 dances, on a fresh press only.
                 KeyIntent::Gesture(gesture) => {
                     if down && !e.repeat() {

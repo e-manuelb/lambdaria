@@ -604,8 +604,9 @@ fn plain(c: char) -> char {
 }
 
 /// Small words an initial skips.
-const STOP: [&str; 13] = [
-    "do", "da", "de", "dos", "das", "du", "the", "of", "a", "o", "e", "and", "an",
+const STOP: [&str; 24] = [
+    "do", "da", "de", "dos", "das", "du", "the", "of", "a", "o", "e", "and", "an", "at", "in",
+    "on", "to", "for", "no", "na", "nos", "nas", "em", "ao",
 ];
 
 /// One or two letters from a boss's name, accents stripped and small
@@ -2295,6 +2296,8 @@ mod tests {
         assert_eq!(initials("Élan da Ópera"), "EO");
         assert_eq!(initials("The N+1 Librarian"), "NL");
         assert_eq!(initials("…"), "?");
+        assert_eq!(initials("The Compiler at the Gate"), "CG");
+        assert_eq!(initials("Guardião no Portão"), "GP");
     }
 
     #[test]
