@@ -6,14 +6,26 @@ techniques = []
 index = 1
 
 [[chapters.files]]
-name = "main.rs"
+name = "moves.rs"
 role = "example"
 lang = "rust"
-command = "cargo run"
+command = "cargo run --bin moves"
 
 [[chapters.files]]
-name = "digits.rs"
+name = "index.rs"
 role = "example"
 lang = "rust"
-command = "cargo run"
-deps = ["itoa@=1.0.19"]
+command = "cargo run --release --bin index"
+
+[[chapters.files]]
+name = "borrow.rs"
+role = "example"
+lang = "rust"
+command = "cargo build --bin borrow"
+
+[[chapters.files]]
+name = "json.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin json"
+deps = ["serde_json"]

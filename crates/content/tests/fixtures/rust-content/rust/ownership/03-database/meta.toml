@@ -1,0 +1,13 @@
+id = "database"
+order = 3
+techniques = []
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "store.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin store"
+deps = ["sqlx", "tokio"]

@@ -1,4 +1,5 @@
-# Java examples whose output varies by machine (ADR 017). Reviewed by hand.
+# Examples whose output varies by machine (ADR 017, ADR 034). Reviewed by
+# hand.
 #
 # `lambdaria-content run-examples` still runs each listed example, and it
 # must still compile and finish without an error or a timeout, but its
@@ -8,7 +9,9 @@
 # says.
 #
 # `master` is `<track>/<island>/<NN>-<master-id>`; `file` is the example's
-# file name as the lesson's `##` heading shows it.
+# file name as the lesson's `##` heading shows it. An optional
+# `track = "rust"` names a Rust example (a core file may have a Java and a
+# Rust variant); without it the entry means `java`.
 #
 # Only an output that cannot be the same on every machine belongs here
 # (timings, OS messages, hashing order). Any other mismatch is fixed in the

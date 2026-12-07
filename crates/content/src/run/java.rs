@@ -14,9 +14,11 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
+use lambdaria_shared::content::Track;
+
 use crate::error::RunError;
 
-use super::{Example, Language, Verdict, judge, run_with_timeout};
+use super::{Example, Reading, Runner, Verdict, judge, normalize, run_with_timeout};
 
 /// The Java version the outputs are recorded with (spec 7.1).
 pub const JAVA_SOURCE: &str = "21";
@@ -72,6 +74,27 @@ impl Dep {
 /// part of the output. The same loose test as `conferir-java.js`.
 pub fn shows_exception(expected: &str) -> bool {
     expected.contains("Exception") || expected.contains("at ")
+}
+
+/// The normalized output of a run: stdout, plus stderr when the recorded
+/// output shows an exception.
+pub fn actual_output(stdout: &str, stderr: &str, expected: &str) -> String {
+    if shows_exception(expected) {
+        normalize(&format!("{stdout}{stderr}"))
+    } else {
+        normalize(stdout)
+    }
+}
+
+/// What the Java rules read from a finished run: the output as
+/// `actual_output` gives it, compared whatever the exit code (as in
+/// `conferir-java.js`), and `finished_cleanly` for a listed example.
+pub fn read(code: Option<i32>, stdout: &str, stderr: &str, recorded: &str) -> Reading {
+    Reading {
+        actual: actual_output(stdout, stderr, recorded),
+        ends_as_recorded: true,
+        clean: finished_cleanly(code, stderr, recorded),
+    }
 }
 
 /// The jars of `deps` under `lib`, in order: the example's classpath.
@@ -233,25 +256,62 @@ pub fn is_compile_error(code: Option<i32>, stderr: &str) -> bool {
         && !stderr.contains("Exception")
 }
 
-/// What the Java runner needs for every example: the `java` program and the
-/// folder of the fetched jars.
+/// The Java runner: the `java` program and the folder of the fetched jars.
 pub struct JavaRunner {
     java: PathBuf,
     lib: PathBuf,
 }
 
-impl JavaRunner {
-    /// Fetches the Maven `deps` of `examples` once, into `work/lib`.
-    pub fn prepare(examples: &[&Example], work: &Path) -> Result<JavaRunner, RunError> {
-        Ok(JavaRunner {
+impl Default for JavaRunner {
+    /// The `java` of `java_program`; the jars folder is set by `prepare`.
+    fn default() -> JavaRunner {
+        JavaRunner {
             java: java_program(),
-            lib: fetch_deps(examples, work)?,
-        })
+            lib: PathBuf::new(),
+        }
+    }
+}
+
+// Book ch. 10 (traits): `impl Runner for JavaRunner` gives the Java runner
+// the methods the shared loop calls; the Java-only details (`jvm_options`,
+// the `--source` retry) stay behind them.
+impl Runner for JavaRunner {
+    fn track(&self) -> Track {
+        Track::Java
     }
 
-    /// Runs one example in `dir`: see `run_example`.
-    pub fn run_example(
+    /// Runs `java -version`.
+    fn check_toolchain(&self) -> Result<(), RunError> {
+        let output = Command::new(&self.java)
+            .arg("-version")
+            .stdin(Stdio::null())
+            .output();
+        match output {
+            Ok(output) if output.status.success() => Ok(()),
+            Ok(output) => Err(RunError::Toolchain {
+                track: Track::Java,
+                message: String::from_utf8_lossy(&output.stderr).trim().to_string(),
+            }),
+            Err(err) => Err(RunError::Toolchain {
+                track: Track::Java,
+                message: format!(
+                    "cannot start `{}` ({err}); set JAVA_HOME to a JDK 25",
+                    self.java.display()
+                ),
+            }),
+        }
+    }
+
+    /// Fetches the Maven `deps` of `examples` once, into `work/lib`.
+    fn prepare(&mut self, examples: &[(usize, &Example)], work: &Path) -> Result<(), RunError> {
+        let examples: Vec<&Example> = examples.iter().map(|(_, example)| *example).collect();
+        self.lib = fetch_deps(&examples, work)?;
+        Ok(())
+    }
+
+    fn run(
         &self,
+        _index: usize,
         example: &Example,
         dir: &Path,
         timeout: Duration,
@@ -310,10 +370,10 @@ pub fn run_example(
             timeout,
         )?;
         Ok(judge(
-            Language::Java,
             outcome,
             &example.expected,
             example.varies.as_deref(),
+            |code, stdout, stderr| read(code, stdout, stderr, &example.expected),
         ))
     };
     let verdict = java_run(Some(JAVA_SOURCE))?;
@@ -356,7 +416,20 @@ mod tests {
 
     /// `judge` for a Java example.
     fn judge(outcome: Outcome, recorded: &str, varies: Option<&str>) -> Verdict {
-        super::judge(Language::Java, outcome, recorded, varies)
+        super::judge(outcome, recorded, varies, |code, stdout, stderr| {
+            read(code, stdout, stderr, recorded)
+        })
+    }
+
+    #[test]
+    fn stderr_counts_only_when_an_exception_is_recorded() {
+        assert_eq!(actual_output("out\n", "noise\n", "out"), "out");
+        assert_eq!(
+            actual_output("out\n", "Exception in thread \"main\"\n", "out\nException"),
+            "out\nException in thread \"main\""
+        );
+        // The exit code does not matter for a match, as in `conferir-java.js`.
+        assert_eq!(judge(finished(1, "out\n", ""), "out", None), Verdict::Match);
     }
 
     #[test]

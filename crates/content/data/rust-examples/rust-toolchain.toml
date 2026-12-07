@@ -1,0 +1,12 @@
+# The Rust release every lesson example is built and run with (ADR 034).
+# It is independent of the repository's own `rust-toolchain.toml`, which
+# stays `stable` for building Lambdaria.
+#
+# Version policy: the pin changes only in a dedicated `chore(content):` PR,
+# at most once per content milestone. That PR reruns every Rust example
+# and updates any compiler message that changed. Content PRs never change
+# it.
+[toolchain]
+channel = "1.100.1"
+components = ["clippy"]
+profile = "minimal"

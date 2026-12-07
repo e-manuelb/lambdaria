@@ -1,21 +1,24 @@
 name: content
 
-# The real outputs check (ADR 017, ADR 034): every Java example in content/
-# runs with `java --source 21` on JDK 25, and every Rust example with
-# `cargo run` on the pinned toolchain, and must print its recorded `output`.
-# It is slow, so it runs only when the content, the content tool or this
-# workflow changes.
+# The real outputs check (ADR 017, ADR 034): every example in content/ is
+# run and must print its recorded `output`. Java examples run with
+# `java --source 21` on JDK 25; Rust examples on the pinned toolchain and
+# crates of crates/content/data/rust-examples. Each language has its own
+# job, and they run in parallel. It is slow, so it runs only when the
+# content, the content tool or this workflow changes.
 on:
   push:
     branches: [main]
     paths:
       - "content/**"
       - "crates/content/**"
+      - "crates/content/data/**"
       - ".github/workflows/content.yml"
   pull_request:
     paths:
       - "content/**"
       - "crates/content/**"
+      - "crates/content/data/**"
       - ".github/workflows/content.yml"
 
 # A newer push to the same pull request cancels the older run, to save
@@ -34,13 +37,10 @@ defaults:
 
 env:
   CARGO_TERM_COLOR: always
-  # The Rust examples' toolchain: `run::rust::TOOLCHAIN` in
-  # crates/content/src/run/rust.rs. Change both together.
-  RUST_EXAMPLES_TOOLCHAIN: "1.100.1"
 
 jobs:
-  run-examples:
-    name: run-examples
+  java-examples:
+    name: java-examples
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -69,19 +69,74 @@ jobs:
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
-      # The Rust examples run on their own pinned release, not on the game's
-      # `stable` (ADR 034); `rustup run` uses it without making it the
-      # default.
-      # It also names the shared target folder of the examples' builds,
-      # cached below apart from the workspace's own `target/`.
-      - name: Install the Rust examples' toolchain
+      - name: Java version
         run: |
-          rustup toolchain install "$RUST_EXAMPLES_TOOLCHAIN" --profile minimal
+          java -version
+          mvn -v
+
+      # The Java runner's tests; the Rust ones (`rust_...`, `sqlx_...`) run
+      # in the rust-examples job.
+      - name: Run tests (with Java)
+        run: cargo test -p lambdaria-content --locked --test run -- --ignored --skip rust_ --skip sqlx_
+
+      - name: Run the PT examples
+        run: cargo run -p lambdaria-content --release --locked -- run-examples content --track java --lang pt
+
+      # The EN code is a translated copy with its own re-run outputs (owner
+      # decision 1 of the C0 plan). Only masters with an `en.md` have EN
+      # examples, so islands without English yet are skipped, not failed.
+      - name: Run the EN examples
+        run: cargo run -p lambdaria-content --release --locked -- run-examples content --track java --lang en
+
+  rust-examples:
+    name: rust-examples
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    # PostgreSQL for the sqlx examples: the runner creates a fresh database
+    # `ex_<index>` for each one and drops it afterwards (ADR 034). The same
+    # image, pinned by digest, as the `ci` workflow. The password is a
+    # throwaway for this job's private container, not a secret: the service
+    # is reachable only from this runner.
+    services:
+      postgres:
+        image: postgres:18.4-alpine@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15
+        env:
+          POSTGRES_USER: lambdaria
+          POSTGRES_PASSWORD: lambdaria-ci
+          POSTGRES_DB: lambdaria
+        ports:
+          - 5432:5432
+        # The job's steps start only once the database accepts connections.
+        options: >-
+          --health-cmd "pg_isready -U lambdaria -d lambdaria"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+    env:
+      DATABASE_URL: postgres://lambdaria:lambdaria-ci@localhost:5432/lambdaria
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The repository's toolchain (`stable`), which builds the content tool.
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install
+          rustup show active-toolchain
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      # The examples' own pinned release, read from its file (minimal profile
+      # plus clippy). `rustup run` uses it without making it the default.
+      # This step also names the shared target folder of the examples'
+      # builds, cached below apart from the workspace's own `target/`.
+      - name: Install the Rust examples' toolchain
+        working-directory: crates/content/data/rust-examples
+        run: |
+          rustup toolchain install
           echo "LAMBDARIA_EXAMPLES_TARGET_DIR=$HOME/rust-examples-target" >> "$GITHUB_ENV"
 
-      # The examples' crates and their compiled form. The key is the list of
-      # `deps` in content/ plus the toolchain, so the cache is rebuilt only
-      # when one of them changes. rust-cache keeps only the workspace's own
+      # The examples' crates and their compiled form, keyed on the files
+      # that decide the build. rust-cache keeps only the workspace's own
       # crates in the registry; this cache saves before it prunes (post
       # steps run in reverse order), so the examples' crates stay in here.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -89,25 +144,23 @@ jobs:
           path: |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
-            ~/.cargo/git/db
             ~/rust-examples-target
-          key: rust-examples-${{ env.RUST_EXAMPLES_TOOLCHAIN }}-${{ hashFiles('content/**/meta.toml') }}
-          restore-keys: rust-examples-${{ env.RUST_EXAMPLES_TOOLCHAIN }}-
+          key: rust-examples-${{ hashFiles('crates/content/data/rust-examples/rust-toolchain.toml', 'crates/content/data/rust-examples/Cargo.lock', 'crates/content/data/rust-examples/Cargo.toml') }}
+          restore-keys: rust-examples-
 
-      - name: Java and Rust versions
+      - name: Rust and psql versions
+        working-directory: crates/content/data/rust-examples
         run: |
-          java -version
-          mvn -v
-          rustup run "$RUST_EXAMPLES_TOOLCHAIN" rustc --version
+          rustc --version
+          cargo clippy --version
+          psql --version
 
-      - name: Run tests (with Java and Rust)
-        run: cargo test -p lambdaria-content --locked --test run -- --ignored
+      # The Rust runner's tests, against the synthetic fixtures.
+      - name: Run tests (with Rust)
+        run: cargo test -p lambdaria-content --locked --test run -- --ignored rust_ sqlx_
 
       - name: Run the PT examples
-        run: cargo run -p lambdaria-content --release --locked -- run-examples content --lang pt
+        run: cargo run -p lambdaria-content --release --locked -- run-examples content --track rust --lang pt
 
-      # The EN code is a translated copy with its own re-run outputs (owner
-      # decision 1 of the C0 plan). Only masters with an `en.md` have EN
-      # examples, so islands without English yet are skipped, not failed.
       - name: Run the EN examples
-        run: cargo run -p lambdaria-content --release --locked -- run-examples content --lang en
+        run: cargo run -p lambdaria-content --release --locked -- run-examples content --track rust --lang en

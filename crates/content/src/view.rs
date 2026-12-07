@@ -224,8 +224,19 @@ fn file_view(meta: &FileMeta, file: &IdeFile) -> FileView {
 /// The run command as the terminal shows it in one language: `files.command`
 /// with `files.name` replaced by this language's file name (the `##`
 /// heading), so an EN lesson runs `java FirstByte.java`, not the PT file.
-fn shown_command(command: &str, meta_name: &str, file_name: &str) -> String {
-    command.replace(meta_name, file_name)
+/// For Rust files the stem is replaced too, as a whole word, because Cargo
+/// names a binary by its stem: `cargo run --bin regras` in PT,
+/// `cargo run --bin borrow_rules` in EN (ADR 034).
+pub fn shown_command(command: &str, meta_name: &str, file_name: &str) -> String {
+    let command = command.replace(meta_name, file_name);
+    match (meta_name.strip_suffix(".rs"), file_name.strip_suffix(".rs")) {
+        (Some(from), Some(to)) => command
+            .split(' ')
+            .map(|word| if word == from { to } else { word })
+            .collect::<Vec<&str>>()
+            .join(" "),
+        _ => command,
+    }
 }
 
 fn code_variant(block: &CodeBlock) -> CodeVariant {
@@ -352,6 +363,19 @@ mod tests {
         assert_eq!(
             shown_command("java -cp \"libs/*\" Rtt.java", "Rtt.java", "Rtt.java"),
             "java -cp \"libs/*\" Rtt.java"
+        );
+        assert_eq!(
+            shown_command(
+                "cargo run --bin borrow_rules",
+                "borrow_rules.rs",
+                "regras.rs"
+            ),
+            "cargo run --bin regras"
+        );
+        // Only the whole word: `borrow` is not touched inside another one.
+        assert_eq!(
+            shown_command("cargo test --bin borrow_x", "borrow.rs", "emprestar.rs"),
+            "cargo test --bin borrow_x"
         );
     }
 }
