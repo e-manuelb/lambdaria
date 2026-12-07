@@ -348,7 +348,7 @@ It copies no specific game's characters, heads, eyes, palette or interface.
 Reference: `assets/top-down-village.html` (open plaza, study room, characters in all poses, night).
 The isometric references `assets/iso-village.html` and `assets/iso-java-island.html` stay only as history, as do `assets/cena-32x32.html` and `assets/proporcoes-personagens.html`; the Java island's masters and bosses keep their ideas, redrawn top-down.
 
-- **Tiles:** **32×32 px**, drawn natively at 32 px (not upscaled from 16) and shown at a whole-number zoom: about 17 tiles across on a computer, about 11 on a phone.
+- **Tiles:** **32×32 px**, drawn natively at 32 px (not upscaled from 16) and shown at a whole-number zoom: a tile looks about 48 CSS px on a computer (at least 10 tiles down, at most 40 across) and 32 CSS px on a phone.
   - Floors per region: grass with tufts and the odd flower, cobblestones laid in offset rows, dirt paths with pebbles, field soil with furrows and crops, planks, water with moving glints and foam along the shore, a wooden bridge.
   - Grass creeps over the edges of paths and cobbles, so borders are never straight lines.
   - **Objects** have a footprint of whole tiles (ADR 019) and may rise above it on screen: a building is a roof of tile rows over a front wall with windows, a door and a stone base; trees, lamps and shelves rise above their base tile. Nothing is drawn below or beside its footprint, so nothing floats or covers a tile it does not use.

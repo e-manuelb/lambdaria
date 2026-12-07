@@ -27,6 +27,7 @@
 //!
 //! Every submodule but `cache` is free of browser APIs.
 
+use super::rect::Rect;
 use crate::chat_log::WIDE_PX;
 
 // Book ch. 7 (modules): `topdown.rs` became `topdown/mod.rs` once it had
@@ -50,10 +51,16 @@ pub mod sprite;
 /// The side of a tile in world pixels (spec 11: drawn natively at 32 px).
 pub const TILE: i32 = 32;
 
-/// About how many tiles fit across the screen on a computer (spec 11).
-pub const TILES_ACROSS_WIDE: i32 = 17;
-/// About how many tiles fit across the screen on a phone (spec 11).
-pub const TILES_ACROSS_PHONE: i32 = 11;
+/// How big a tile looks on a computer, in CSS pixels (spec 11): about 48,
+/// whatever the screen's pixel density. Thinking in tile size rather than
+/// tile count keeps big and Retina screens from blowing the tiles up.
+pub const TILE_CSS_WIDE: i32 = 48;
+/// The fewest tiles a computer shows down the screen (spec 11): a short
+/// window zooms out rather than show a thin strip of the world.
+pub const MIN_TILES_DOWN: i32 = 10;
+/// The most tiles a computer shows across the screen (spec 11): the
+/// plaza's width, so a huge screen never shows black past its sides.
+pub const MAX_TILES_ACROSS: i32 = 40;
 
 /// Whether `?footprints` asks for the footprint overlay (Review Focus 2):
 /// each object's footprint outlined and the top of its rise marked. Only
@@ -103,36 +110,59 @@ pub fn screen_to_tile(screen: (i32, i32), camera: (i32, i32), zoom: i32) -> (i32
 /// Screen pixels per world pixel, a whole number so every pixel of the art
 /// is the same size on screen (spec 11). Never below 1.
 ///
-/// The rule: the viewport is a phone when it is narrower than `WIDE_PX`
-/// (700 CSS pixels, the same breakpoint as the HUD and the chat panel).
-/// A phone aims at `TILES_ACROSS_PHONE` (11) tiles across, a wider screen
-/// at `TILES_ACROSS_WIDE` (17). The zoom is the whole number nearest to
-/// `device width / (target · 32)`, where the device width is
-/// `css_width · dpr`. For example: a 1000 px computer at dpr 1 gets zoom 2
-/// (15.6 tiles); a 390 px phone at dpr 3 gets zoom 3 (12.2 tiles).
-pub fn pick_zoom(css_width: f64, dpr: f64) -> i32 {
-    if !css_width.is_finite() || !dpr.is_finite() || css_width <= 0.0 || dpr <= 0.0 {
+/// The rule thinks in how big a tile looks, in CSS pixels. The viewport is
+/// a phone when it is narrower than `WIDE_PX` (700 CSS pixels, the same
+/// breakpoint as the HUD and the chat panel).
+/// - A phone shows a tile at 32 CSS pixels: the zoom is the dpr, rounded.
+/// - A computer shows a tile at about `TILE_CSS_WIDE` (48) CSS pixels:
+///   the zoom is `dpr · 48 / 32`, rounded; then lowered until at least
+///   `MIN_TILES_DOWN` (10) tiles fit down, and raised until at most
+///   `MAX_TILES_ACROSS` (40) fit across, which wins over the 10 down.
+///
+/// The canvas is `css_width · dpr` by `css_height · dpr` device pixels.
+/// For example: a 1440 × 900 window at dpr 2 gets zoom 3 (30 × 18.8
+/// tiles); a 2560 × 1440 one at dpr 2 hits the 40-tile cap at zoom 4; a
+/// 390 px phone at dpr 3 gets zoom 3 (12.2 tiles across).
+pub fn pick_zoom(css_width: f64, css_height: f64, dpr: f64) -> i32 {
+    // Book ch. 13 (closures): `usable` is a small function written inline,
+    // used on all three inputs.
+    let usable = |v: f64| v.is_finite() && v > 0.0;
+    if !usable(css_width) || !usable(css_height) || !usable(dpr) {
         return 1;
     }
-    let target = if css_width < WIDE_PX {
-        TILES_ACROSS_PHONE
-    } else {
-        TILES_ACROSS_WIDE
-    };
-    let device_width = css_width * dpr;
-    let zoom = (device_width / f64::from(target * TILE)).round();
-    // `as` saturates for huge values; `max(1)` keeps tiny screens at 1.
-    (zoom as i32).max(1)
+    // Book ch. 3 (data types): `as i32` truncates toward zero (and
+    // saturates on huge values), so each value is rounded, floored or
+    // ceiled as an `f64` first.
+    if css_width < WIDE_PX {
+        return (dpr.round() as i32).max(1);
+    }
+    let tile = f64::from(TILE);
+    let (device_w, device_h) = (css_width * dpr, css_height * dpr);
+    let mut zoom = (dpr * f64::from(TILE_CSS_WIDE) / tile).round() as i32;
+    let tallest = (device_h / (f64::from(MIN_TILES_DOWN) * tile)).floor() as i32;
+    zoom = zoom.min(tallest);
+    let smallest = (device_w / (f64::from(MAX_TILES_ACROSS) * tile)).ceil() as i32;
+    zoom = zoom.max(smallest);
+    zoom.max(1)
+}
+
+/// The zoom inside a room: `pick_zoom`'s `rule`, raised so the room with
+/// its walls (`bounds`, world pixels) fills the `free` part of the screen
+/// (device pixels, the canvas minus a phone's chat sheet) instead of
+/// floating small in black. The largest whole zoom at which the room still
+/// fits on both axes; never below `rule`.
+pub fn room_zoom(rule: i32, (free_w, free_h): (i32, i32), bounds: Rect) -> i32 {
+    if bounds.w <= 0 || bounds.h <= 0 {
+        return rule;
+    }
+    // Integer division rounds down: the room fits at this zoom.
+    let fit = (free_w / bounds.w).min(free_h / bounds.h);
+    rule.max(fit)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// How many tiles fit across a viewport at the zoom `pick_zoom` gives.
-    fn tiles_across(css_width: f64, dpr: f64) -> f64 {
-        css_width * dpr / f64::from(pick_zoom(css_width, dpr) * TILE)
-    }
 
     // Book ch. 11 (tests): `#[test]` marks a function `cargo test` runs;
     // `assert_eq!` fails the test with both values when they differ.
@@ -170,32 +200,104 @@ mod tests {
     }
 
     #[test]
-    fn zoom_targets_17_and_11_tiles() {
-        // Computers: within one zoom step of 17 tiles across.
-        for (w, dpr) in [(1000.0, 1.0), (1280.0, 1.0), (1440.0, 2.0), (1920.0, 1.0)] {
-            let n = tiles_across(w, dpr);
-            assert!((12.0..=24.0).contains(&n), "{w} px at dpr {dpr}: {n} tiles");
+    fn zoom_follows_the_tile_size_table() {
+        // Book ch. 11 (tests): a table-driven test. Each row is one case
+        // (CSS width, CSS height, dpr, expected zoom), the rows of the
+        // camera brief; the loop checks them all and the message names the
+        // failing row.
+        let table = [
+            // Computers: a tile looks about 48 CSS px...
+            (1280.0, 612.0, 2.0, 3),
+            (1440.0, 900.0, 2.0, 3),
+            (1000.0, 800.0, 2.0, 3),
+            (1280.0, 800.0, 1.0, 2),
+            (1000.0, 800.0, 1.0, 2),
+            // ...but never more than 40 tiles across.
+            (2560.0, 1440.0, 2.0, 4),
+            (2560.0, 1440.0, 1.0, 2),
+            (1920.0, 1080.0, 1.0, 2),
+            // Phones: a tile looks 32 CSS px.
+            (390.0, 844.0, 3.0, 3),
+            (375.0, 667.0, 2.0, 2),
+            (360.0, 800.0, 3.0, 3),
+        ];
+        for (w, h, dpr, zoom) in table {
+            assert_eq!(pick_zoom(w, h, dpr), zoom, "{w}×{h} at dpr {dpr}");
         }
-        assert_eq!(pick_zoom(1000.0, 1.0), 2);
-        // Phones: about 11 tiles across.
-        for (w, dpr) in [(390.0, 3.0), (360.0, 3.0), (390.0, 2.0), (414.0, 2.0)] {
-            let n = tiles_across(w, dpr);
-            assert!((9.0..=14.0).contains(&n), "{w} px at dpr {dpr}: {n} tiles");
-        }
-        assert_eq!(pick_zoom(390.0, 3.0), 3);
-        assert_eq!(pick_zoom(360.0, 3.0), 3);
+    }
+
+    #[test]
+    fn zoom_edge_cases() {
         // The breakpoint is the HUD's: 699 px is a phone, 700 px is not.
-        assert_eq!(pick_zoom(699.0, 2.0), 4);
-        assert_eq!(pick_zoom(700.0, 2.0), 3);
+        assert_eq!(pick_zoom(699.0, 900.0, 2.0), 2);
+        assert_eq!(pick_zoom(700.0, 900.0, 2.0), 3);
+        assert_eq!(pick_zoom(699.0, 900.0, 1.0), 1);
+        assert_eq!(pick_zoom(700.0, 900.0, 1.0), 2);
+        // Fractional dpr on a computer: 1.25 · 1.5 = 1.875 and
+        // 1.5 · 1.5 = 2.25 both round to 2.
+        assert_eq!(pick_zoom(1280.0, 800.0, 1.25), 2);
+        assert_eq!(pick_zoom(1280.0, 800.0, 1.5), 2);
+        // A short window keeps at least 10 tiles down: 500 px at dpr 2 is
+        // 1000 device px, room for zoom 3 only below 10 tiles.
+        assert_eq!(pick_zoom(1280.0, 500.0, 2.0), 3);
+        assert_eq!(pick_zoom(1280.0, 450.0, 2.0), 2);
+        // Very short: the 10-tile rule would ask for zoom 0; 1 is the floor.
+        assert_eq!(pick_zoom(1280.0, 200.0, 1.0), 1);
+        // A very wide screen is capped at 40 tiles across, even when that
+        // shows fewer than 10 tiles down.
+        assert_eq!(pick_zoom(3840.0, 400.0, 1.0), 3);
+        assert_eq!(pick_zoom(5120.0, 2880.0, 1.0), 4);
+        for (w, h, dpr) in [
+            (2560.0, 1440.0, 2.0),
+            (5120.0, 2880.0, 1.0),
+            (3840.0, 400.0, 1.0),
+        ] {
+            let across = w * dpr / f64::from(pick_zoom(w, h, dpr) * TILE);
+            assert!(across <= 40.0, "{w}×{h} at dpr {dpr}: {across} tiles");
+        }
     }
 
     #[test]
     fn zoom_never_below_one() {
-        assert_eq!(pick_zoom(100.0, 1.0), 1);
-        assert_eq!(pick_zoom(320.0, 0.5), 1);
-        assert_eq!(pick_zoom(0.0, 1.0), 1);
-        assert_eq!(pick_zoom(-5.0, 1.0), 1);
-        assert_eq!(pick_zoom(1000.0, f64::NAN), 1);
-        assert_eq!(pick_zoom(f64::INFINITY, 1.0), 1);
+        assert_eq!(pick_zoom(100.0, 100.0, 1.0), 1);
+        assert_eq!(pick_zoom(320.0, 480.0, 0.4), 1);
+        assert_eq!(pick_zoom(0.0, 800.0, 1.0), 1);
+        assert_eq!(pick_zoom(1000.0, 0.0, 1.0), 1);
+        assert_eq!(pick_zoom(-5.0, 800.0, 1.0), 1);
+        assert_eq!(pick_zoom(1000.0, -800.0, 1.0), 1);
+        assert_eq!(pick_zoom(1000.0, 800.0, 0.0), 1);
+        assert_eq!(pick_zoom(1000.0, 800.0, -2.0), 1);
+        assert_eq!(pick_zoom(1000.0, 800.0, f64::NAN), 1);
+        assert_eq!(pick_zoom(f64::NAN, 800.0, 1.0), 1);
+        assert_eq!(pick_zoom(1000.0, f64::NAN, 1.0), 1);
+        assert_eq!(pick_zoom(f64::INFINITY, 800.0, 1.0), 1);
+        assert_eq!(pick_zoom(1000.0, f64::INFINITY, 1.0), 1);
+        assert_eq!(pick_zoom(1000.0, 800.0, f64::INFINITY), 1);
+    }
+
+    /// A room 10 × 8 tiles inside, with walls: 384 × 352 world pixels.
+    const ROOM: Rect = Rect {
+        x: -32,
+        y: -64,
+        w: 384,
+        h: 352,
+    };
+
+    #[test]
+    fn room_zoom_fills_the_screen_with_the_room() {
+        // The rule gives 3, but the room fits 1440 / 384 = 3 across and
+        // 1100 / 352 = 3 down: 3 stays.
+        assert_eq!(room_zoom(3, (1440, 1100), ROOM), 3);
+        // A big screen: the rule's 2 would float the room in black; it
+        // fits 2560 / 384 = 6 across but 1440 / 352 = 4 down, so 4.
+        assert_eq!(room_zoom(2, (2560, 1440), ROOM), 4);
+        // A phone whose free height (above the chat sheet) is the limit.
+        assert_eq!(room_zoom(3, (1170, 1300), ROOM), 3);
+        // Never below the rule, even when the room does not fit.
+        assert_eq!(room_zoom(3, (600, 400), ROOM), 3);
+        // A degenerate room or screen keeps the rule's zoom.
+        let empty = Rect { w: 0, h: 0, ..ROOM };
+        assert_eq!(room_zoom(2, (1000, 800), empty), 2);
+        assert_eq!(room_zoom(2, (0, 0), ROOM), 2);
     }
 }
