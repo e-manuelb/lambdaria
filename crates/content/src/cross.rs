@@ -122,6 +122,85 @@ pub fn write_gaps_baseline(
     Ok(found)
 }
 
+/// What to do with a quiz master or boss that `content/` does not have yet.
+///
+/// The quiz pull request of a master pair merges first, so for a while the
+/// quiz `main` has a master (or boss) that the public `main` lacks. The
+/// quiz CI checks against the public branch of the pair and keeps this an
+/// error; the staging import, which may run on an older public commit,
+/// leaves such an entry out instead (ADR 029).
+// Book ch. 6 (enums): two named choices instead of a `bool` argument, so a
+// call reads `QuizOnly::Skip` rather than a bare `true`, and a `match` on it
+// must handle both.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum QuizOnly {
+    /// Report it as an error: `check-quiz` and the quiz CI.
+    Error,
+    /// Leave it out with a warning: the server import.
+    Skip,
+}
+
+/// Removes from `quiz` every master whose folder `content/` does not have,
+/// with its baseline entries, and every boss that `content/` does not list
+/// yet (no such island, or not in the island's `bosses`). Returns one
+/// warning per item removed, naming its quiz path and key. What is left
+/// still goes through every check.
+pub fn skip_quiz_only(
+    content: &ContentTree,
+    quiz: &mut QuizTree,
+    baselines: &mut Baselines,
+) -> Vec<ContentError> {
+    let index = Index::new(content);
+    let mut warnings = Vec::new();
+    let mut skipped = HashSet::new();
+
+    // Book ch. 8 (collections) and ch. 13 (closures): `retain` keeps the
+    // items for which the closure returns `true`; the closure also borrows
+    // `warnings` and `skipped` mutably to note what it drops.
+    quiz.masters.retain(|master| {
+        let known = index.masters.contains_key(&master.key);
+        if !known {
+            warnings.push(ContentError::new(
+                &master.meta.path,
+                None,
+                ErrorKind::Structure(format!(
+                    "content/ has no master folder `{}` yet; skipped by the import",
+                    master.key
+                )),
+            ));
+            skipped.insert(master.key.clone());
+        }
+        known
+    });
+    baselines
+        .length
+        .entries
+        .retain(|entry| !skipped.contains(&entry.master));
+    baselines
+        .gaps
+        .entries
+        .retain(|entry| !skipped.contains(&entry.master));
+
+    quiz.bosses.retain(|boss| {
+        let listed = index
+            .islands
+            .get(&boss.island)
+            .is_some_and(|island| island.meta.bosses.contains(&boss.id));
+        if !listed {
+            warnings.push(ContentError::new(
+                &boss.meta.path,
+                None,
+                ErrorKind::Structure(format!(
+                    "content/ does not list boss `{}` in `{}` yet; skipped by the import",
+                    boss.id, boss.island
+                )),
+            ));
+        }
+        listed
+    });
+    warnings
+}
+
 /// Runs every cross-repository check, with no baselines.
 pub fn check(content: &ContentTree, quiz: &QuizTree, i18n: &I18nStatus) -> Report {
     check_with_baselines(content, quiz, i18n, &Baselines::default())

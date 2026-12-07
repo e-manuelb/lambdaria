@@ -44,6 +44,23 @@ quiz.
   both into the existing column needs no migration, and the column keeps
   meaning "what the stored views were built from"; the first deploy with
   this rule imports once more, as every digest changes.
+- **A quiz master or boss not yet in `content/` is skipped (2026-12-07,
+  Tech Lead, board row 415).** A master pair merges its quiz pull request
+  first and its public pull request second (C1 plan, "Choices" item 16). In
+  between, a staging deploy of an older public commit fetched the quiz
+  `main` with a master that `content/` did not have, and the import failed
+  with "content/ has no master folder" (deploy-staging run 47846264621);
+  this race comes back with every master pair. So the import builds the
+  bundle with `QuizOnly::Skip` (`crates/content/src/cross.rs`): a quiz
+  master whose folder `content/` lacks, with its baseline entries, and a
+  boss that no `island.toml` lists yet (a quiz-only boss is left out whole,
+  whatever it requires) are dropped before the checks, each with a warning
+  in the import log that names its quiz path and key. They are not served,
+  counted or written. Every other check error still fails the import.
+  `check-quiz`, and so the quiz CI, is unchanged: there a quiz-only master
+  or boss is still an error, since that CI checks against the public branch
+  of the pair. The skipped item goes live with the deploy of its public
+  pull request.
 - **Two versions kept.** The new version and the one active before it stay,
   for a rollback; older versions are deleted, and their rows go with them
   (`ON DELETE CASCADE`).

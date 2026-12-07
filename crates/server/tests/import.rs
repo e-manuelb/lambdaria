@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex};
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use lambdaria_content::bundle;
+use lambdaria_content::cross::QuizOnly;
 use lambdaria_content::quiz;
 use lambdaria_content::view::BUNDLE_FORMAT_VERSION;
 use lambdaria_server::content::ContentState;
@@ -164,7 +165,7 @@ async fn import_writes_active_version(pool: PgPool) {
             .fetch_one(&pool)
             .await
             .unwrap();
-    let built = bundle::build(&content_dir(), Some(&quiz_dir()), None).unwrap();
+    let built = bundle::build(&content_dir(), Some(&quiz_dir()), None, QuizOnly::Error).unwrap();
     assert_eq!(digest, built.content_digest);
     assert_eq!(quiz_digest, built.quiz_digest);
 }
@@ -206,6 +207,46 @@ async fn failed_check_keeps_previous_version(pool: PgPool) {
     assert!(result.is_err(), "{result:?}");
 
     assert_eq!(versions(&pool).await, vec![(good, true, true)]);
+}
+
+#[sqlx::test]
+async fn quiz_only_master_is_skipped_with_a_warning(pool: PgPool) {
+    let (_guard, logs) = capture();
+    // The quiz has a master that content/ does not have yet (its quiz pull
+    // request merged first): the import goes on without it.
+    let quiz = copy_of(&quiz_dir(), "quiz-only-master");
+    let jitter = quiz.join("core/networking/03-jitter");
+    copy_dir(&quiz.join("core/networking/02-packet-loss"), &jitter);
+    edit(
+        &jitter.join("meta.toml"),
+        "master = \"packet-loss\"",
+        "master = \"jitter\"",
+    );
+
+    let version = import::run(&pool, &content_dir(), Some(&quiz), None)
+        .await
+        .expect("the import skips the quiz-only master")
+        .version();
+    let masters: Vec<(String,)> = sqlx::query_as(
+        "SELECT item_id FROM content_assessment
+         WHERE version_id = $1 AND kind = 'master' ORDER BY item_id",
+    )
+    .bind(version)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        masters,
+        [
+            ("packet-loss".to_string(),),
+            ("round-trip-time".to_string(),)
+        ]
+    );
+    let text = logs.text();
+    assert!(
+        text.contains("WARN") && text.contains("core/networking/03-jitter"),
+        "{text}"
+    );
 }
 
 #[sqlx::test]
@@ -282,7 +323,7 @@ async fn catalog_loads_active_version(pool: PgPool) {
     assert_eq!(catalog.version(), version);
     assert_eq!(catalog.state(), ContentState::Ok);
 
-    let built = bundle::build(&content_dir(), Some(&quiz_dir()), None).unwrap();
+    let built = bundle::build(&content_dir(), Some(&quiz_dir()), None, QuizOnly::Error).unwrap();
     for lang in Lang::ALL {
         let views = &built.views[&lang];
         // The outline carries the version the importer gave it.
@@ -343,7 +384,7 @@ async fn import_log_has_no_quiz_text(pool: PgPool) {
     );
 
     let text = logs.text();
-    let built = bundle::build(&content_dir(), Some(&quiz_dir()), None).unwrap();
+    let built = bundle::build(&content_dir(), Some(&quiz_dir()), None, QuizOnly::Error).unwrap();
     // What the log must carry: the version id, both digests and the counts.
     assert!(text.contains(&format!("version={version}")), "{text}");
     assert!(text.contains(&built.content_digest), "{text}");
@@ -364,12 +405,12 @@ async fn import_log_has_no_quiz_text(pool: PgPool) {
 
 #[test]
 fn bundle_digest_is_stable() {
-    let first = bundle::build(&content_dir(), Some(&quiz_dir()), None).unwrap();
+    let first = bundle::build(&content_dir(), Some(&quiz_dir()), None, QuizOnly::Error).unwrap();
     // A copy of the same files, written in another order and at another
     // time, has the same digests.
     let copy = copy_of(&content_dir(), "digest-content");
     let quiz_copy = copy_of(&quiz_dir(), "digest-quiz");
-    let second = bundle::build(&copy, Some(&quiz_copy), None).unwrap();
+    let second = bundle::build(&copy, Some(&quiz_copy), None, QuizOnly::Error).unwrap();
     assert_eq!(first.content_digest, second.content_digest);
     assert_eq!(first.quiz_digest, second.quiz_digest);
     assert_eq!(first.content_digest.len(), 64, "SHA-256 in hex");
@@ -377,12 +418,12 @@ fn bundle_digest_is_stable() {
 
     // One changed byte changes the digest of that tree only.
     edit(&copy.join("i18n.toml"), "islands = []", "islands = [ ]");
-    let third = bundle::build(&copy, Some(&quiz_copy), None).unwrap();
+    let third = bundle::build(&copy, Some(&quiz_copy), None, QuizOnly::Error).unwrap();
     assert_ne!(first.content_digest, third.content_digest);
     assert_eq!(first.quiz_digest, third.quiz_digest);
 
     // Without the quiz there is no quiz digest.
-    let lessons_only = bundle::build(&content_dir(), None, None).unwrap();
+    let lessons_only = bundle::build(&content_dir(), None, None, QuizOnly::Error).unwrap();
     assert_eq!(lessons_only.quiz_digest, None);
     assert_eq!(lessons_only.content_digest, first.content_digest);
 }
@@ -395,7 +436,8 @@ async fn format_version_change_forces_reimport(pool: PgPool) {
     // A release that changes the view shape or the view builder bumps
     // `BUNDLE_FORMAT_VERSION`; the same trees then give another content
     // digest, so the import writes a new version instead of a no-op.
-    let mut bundle = bundle::build(&content_dir(), Some(&quiz_dir()), None).unwrap();
+    let mut bundle =
+        bundle::build(&content_dir(), Some(&quiz_dir()), None, QuizOnly::Error).unwrap();
     let tree = bundle::digest(&content_dir()).unwrap();
     assert_eq!(
         bundle.content_digest,

@@ -4,7 +4,8 @@
 //!
 //! `build` runs the same checks as `lambdaria-content check` and, when the
 //! quiz is given, `check-quiz` (with its baselines). Nothing is built from
-//! trees that fail them.
+//! trees that fail them. With [`QuizOnly::Skip`], a quiz master or boss
+//! that `content/` does not have yet is left out with a warning instead.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -16,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::check::{self, I18nStatus};
-use crate::cross::{self, Baselines};
+use crate::cross::{self, Baselines, QuizOnly};
 use crate::error::{ContentError, ErrorKind};
 use crate::lesson::{self, ContentTree};
 use crate::quiz::{
@@ -38,6 +39,10 @@ pub struct Bundle {
     pub views: BTreeMap<Lang, LangViews>,
     /// The private half; `None` without the quiz. Never served (ADR 004).
     pub assessment: Option<Assessment>,
+    /// The quiz masters and bosses left out because `content/` does not
+    /// have them yet, one warning each. Always empty with
+    /// [`QuizOnly::Error`].
+    pub skipped: Vec<ContentError>,
 }
 
 /// The public views of one language.
@@ -262,6 +267,8 @@ pub struct BossItemText {
 /// Loads and checks both trees and builds the bundle. `quiz` is `None` or
 /// an empty folder for an import without the assessment. `atlas_base` is
 /// the "Open in Atlas" base URL, if one is configured (spec 6.5).
+/// `quiz_only` says whether a quiz master or boss that `content/` does not
+/// have yet fails the build or is skipped (see [`QuizOnly`]).
 // Book ch. 9 (error handling): every load and check error of both trees is
 // collected into one `Vec` before returning, instead of stopping at the
 // first `Err`, so one run shows a writer everything to fix.
@@ -269,8 +276,10 @@ pub fn build(
     content: &Path,
     quiz: Option<&Path>,
     atlas_base: Option<&str>,
+    quiz_only: QuizOnly,
 ) -> Result<Bundle, Vec<ContentError>> {
     let mut errors = Vec::new();
+    let mut skipped = Vec::new();
     let quiz = match quiz {
         Some(dir) => match is_empty_dir(dir) {
             Ok(true) => None,
@@ -302,11 +311,19 @@ pub fn build(
     // The checks of `lambdaria-content check-quiz`, with the baselines.
     let quiz_tree = quiz.and_then(|dir| {
         let mut report = check::Report::default();
-        let baselines = Baselines::load(dir, &mut report);
+        let mut baselines = Baselines::load(dir, &mut report);
         errors.extend(report.errors);
         match quiz::load_tree(dir) {
-            Ok(quiz_tree) => {
+            Ok(mut quiz_tree) => {
                 if let Some(tree) = &tree {
+                    // Dropped before the checks, so nothing below (checks,
+                    // views, assessment, counts) ever sees a skipped item.
+                    match quiz_only {
+                        QuizOnly::Error => {}
+                        QuizOnly::Skip => {
+                            skipped = cross::skip_quiz_only(tree, &mut quiz_tree, &mut baselines);
+                        }
+                    }
                     let checked = cross::check_with_baselines(tree, &quiz_tree, &i18n, &baselines);
                     errors.extend(checked.errors);
                 }
@@ -351,6 +368,7 @@ pub fn build(
         quiz_digest,
         views,
         assessment: quiz_tree.as_ref().map(assessment),
+        skipped,
     })
 }
 
