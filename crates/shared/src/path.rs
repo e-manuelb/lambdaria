@@ -8,7 +8,7 @@ use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
 use crate::map::{Map, TilePos};
-use crate::protocol::TILES_PER_SEC;
+use crate::protocol::{DIAGONAL_STEP_MS, STRAIGHT_STEP_MS};
 
 /// What a straight step (up, down, left or right) costs in A*.
 const STRAIGHT: usize = 10;
@@ -143,15 +143,49 @@ pub fn is_valid_step(map: &Map, from: TilePos, to: TilePos) -> bool {
     }
 }
 
-/// How many whole steps a walk has taken `elapsed_secs` seconds after it
-/// started, at [`TILES_PER_SEC`]. Negative or NaN times count as no step.
+/// How long the step from `from` to its neighbour `to` takes, in ms:
+/// [`DIAGONAL_STEP_MS`] when it changes both coordinates, otherwise
+/// [`STRAIGHT_STEP_MS`]. A diagonal step covers √2 times the distance, so
+/// it takes √2 times as long and the speed is the same in every direction
+/// (spec 6.4, ADR 032).
+pub fn step_ms(from: TilePos, to: TilePos) -> u64 {
+    if from.x != to.x && from.y != to.y {
+        DIAGONAL_STEP_MS
+    } else {
+        STRAIGHT_STEP_MS
+    }
+}
+
+/// How long a whole walk from `from` along `path` takes, in ms.
+pub fn walk_ms(from: TilePos, path: &[TilePos]) -> u64 {
+    // Book ch. 13 (iterators): `once(from).chain(path)` lists every tile
+    // the walk stands on, and `zip` pairs each with the next one: the steps.
+    let tiles = std::iter::once(&from).chain(path);
+    tiles.zip(path).map(|(&a, &b)| step_ms(a, b)).sum()
+}
+
+/// How many whole steps a walk from `from` along `path` has taken
+/// `elapsed_ms` milliseconds after it started, each step taking
+/// [`step_ms`]: at most `path.len()`. Negative or NaN times count as no
+/// step.
 ///
 /// The server and the client both use this, with [`tile_after`], to agree
 /// on which tile a walker is on (ADR 011).
-pub fn steps_walked(elapsed_secs: f64) -> usize {
-    // Book ch. 3 (data types): a float-to-integer `as` cast never panics: it
-    // rounds towards zero, turns NaN into 0 and stops at `usize::MAX`.
-    (elapsed_secs.max(0.0) * TILES_PER_SEC).floor() as usize
+pub fn steps_walked(from: TilePos, path: &[TilePos], elapsed_ms: f64) -> usize {
+    let tiles = std::iter::once(&from).chain(path);
+    let mut done: u64 = 0;
+    // Book ch. 13 (iterators): `take_while` stops at the first step not
+    // finished by `elapsed_ms`; `count` counts the ones before it. The
+    // closure changes `done`, the running total, as it goes.
+    tiles
+        .zip(path)
+        .take_while(|&(&a, &b)| {
+            done += step_ms(a, b);
+            // Book ch. 3 (data types): a whole number of ms up to 64 × 354
+            // is exact as an `f64`. A NaN compares false: no step.
+            done as f64 <= elapsed_ms
+        })
+        .count()
 }
 
 /// The tile a walk from `from` along `path` is on after `steps` steps: the
@@ -948,13 +982,49 @@ mod tests {
 
     #[test]
     fn steps_walked_counts_whole_steps_at_walking_speed() {
-        assert_eq!(steps_walked(0.0), 0);
-        assert_eq!(steps_walked(0.249), 0);
-        assert_eq!(steps_walked(0.25), 1);
-        assert_eq!(steps_walked(0.6), 2);
-        assert_eq!(steps_walked(-1.0), 0, "a walk that starts later");
-        assert_eq!(steps_walked(f64::NAN), 0);
-        assert_eq!(steps_walked(f64::INFINITY), usize::MAX);
+        let from = pos(1, 1);
+        let straight = [pos(2, 1), pos(3, 1), pos(4, 1)];
+        assert_eq!(steps_walked(from, &straight, 0.0), 0);
+        assert_eq!(steps_walked(from, &straight, 249.0), 0);
+        assert_eq!(steps_walked(from, &straight, 250.0), 1);
+        assert_eq!(steps_walked(from, &straight, 600.0), 2);
+        assert_eq!(
+            steps_walked(from, &straight, -1.0),
+            0,
+            "a walk that starts later"
+        );
+        assert_eq!(steps_walked(from, &straight, f64::NAN), 0);
+        assert_eq!(
+            steps_walked(from, &straight, f64::INFINITY),
+            3,
+            "capped at the path"
+        );
+        // A diagonal, then a straight step.
+        let mixed = [pos(2, 2), pos(3, 2)];
+        assert_eq!(steps_walked(from, &mixed, 353.0), 0);
+        assert_eq!(steps_walked(from, &mixed, 354.0), 1);
+        assert_eq!(steps_walked(from, &mixed, 603.0), 1);
+        assert_eq!(steps_walked(from, &mixed, 604.0), 2);
+        assert_eq!(walk_ms(from, &mixed), 604);
+        assert_eq!(walk_ms(from, &[]), 0, "an empty walk");
+    }
+
+    #[test]
+    fn diagonal_step_lasts_sqrt2_straight() {
+        let from = pos(5, 5);
+        assert_eq!(step_ms(from, pos(6, 5)), STRAIGHT_STEP_MS);
+        assert_eq!(step_ms(from, pos(5, 4)), STRAIGHT_STEP_MS);
+        for to in [pos(6, 6), pos(4, 4), pos(6, 4), pos(4, 6)] {
+            assert_eq!(step_ms(from, to), DIAGONAL_STEP_MS);
+        }
+        // √2 × 250 = 353.55..., rounded up: never faster than straight.
+        let exact = STRAIGHT_STEP_MS as f64 * std::f64::consts::SQRT_2;
+        assert!(DIAGONAL_STEP_MS as f64 >= exact);
+        assert!(DIAGONAL_STEP_MS as f64 - exact < 1.0);
+        // The same speed both ways, within half a percent.
+        let straight_speed = 1.0 / STRAIGHT_STEP_MS as f64;
+        let diagonal_speed = std::f64::consts::SQRT_2 / DIAGONAL_STEP_MS as f64;
+        assert!((diagonal_speed / straight_speed - 1.0).abs() < 0.005);
     }
 
     #[test]

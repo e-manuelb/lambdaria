@@ -18,7 +18,10 @@ use lambdaria_shared::protocol::{Gesture, MAX_PATH, PlayerId, STEP_CATCH_UP_MS, 
 use crate::render::rect::Rect;
 use crate::world::TILES_PER_SEC;
 
-/// Time to walk one tile: a held key sends one step this often.
+/// Time to walk one straight tile: a held key sends one step this often
+/// at most. A diagonal step takes longer (`DIAGONAL_STEP_MS`, ADR 032), and
+/// `Keys::due` waits for the walk to end (`free_ms`), so the next step then
+/// comes when the diagonal one is over.
 pub const STEP_MS: f64 = 1000.0 / TILES_PER_SEC;
 
 /// How long the "can't go there" marker shows.
@@ -212,19 +215,22 @@ pub fn plan_tap(
         return Click::Refuse;
     }
     // The server seats you from the tile you stand on once your walk is
-    // over, if the seat is next to it, diagonals included (ADR 020).
-    if is_next_to(dest, at) {
+    // over, if the seat is next to it, diagonals included (ADR 020). From
+    // the backrest side, the walk goes around the seat first (`behind`).
+    if is_next_to(dest, at) && !behind(seat, dest) {
         return Click::Sit {
             path: Vec::new(),
             seat: at,
         };
     }
-    // Book ch. 13 (iterators): every free tile around the seat with the
-    // walk there, keeping the shortest walk; among equal walks, the tile
-    // the seat faces comes first, then straight neighbours, then diagonal
-    // ones, so the choice never depends on the search order.
+    // Book ch. 13 (iterators): every free tile beside or in front of the
+    // seat with the walk there, keeping the shortest walk; among equal
+    // walks, the tile the seat faces comes first, then straight
+    // neighbours, then diagonal ones, so the choice never depends on the
+    // search order. The server plans the same walk to that tile, so the
+    // way around needs no new rule.
     neighbours(at)
-        .filter(|&n| n != from && map.is_walkable(n))
+        .filter(|&n| n != from && map.is_walkable(n) && !behind(seat, n))
         .filter_map(|n| {
             let path = find_path(map, from, n, MAX_PATH)?;
             Some((path.len(), side_rank(seat, n), path))
@@ -294,17 +300,7 @@ fn neighbours(at: TilePos) -> impl Iterator<Item = TilePos> {
 /// How good a side of `seat` tile `n` is to sit down from: 0 for the tile
 /// the seat faces, 1 for another straight neighbour, 2 for a diagonal one.
 fn side_rank(seat: Seat, n: TilePos) -> u8 {
-    // On the grid: `Se` is +x, `Sw` is +y, `Ne` is -y and `Nw` is -x.
-    let front = match seat.facing {
-        SeatFacing::Se => (1, 0),
-        SeatFacing::Sw => (0, 1),
-        SeatFacing::Ne => (0, -1),
-        SeatFacing::Nw => (-1, 0),
-    };
-    let d = (
-        i32::from(n.x) - i32::from(seat.at.x),
-        i32::from(n.y) - i32::from(seat.at.y),
-    );
+    let (front, d) = (front_of(seat), offset(seat, n));
     if d == front {
         0
     } else if d.0 == 0 || d.1 == 0 {
@@ -312,6 +308,35 @@ fn side_rank(seat: Seat, n: TilePos) -> u8 {
     } else {
         2
     }
+}
+
+/// The step from `seat` to the tile it faces. On the grid: `Se` is +x,
+/// `Sw` is +y, `Ne` is -y and `Nw` is -x.
+fn front_of(seat: Seat) -> (i32, i32) {
+    match seat.facing {
+        SeatFacing::Se => (1, 0),
+        SeatFacing::Sw => (0, 1),
+        SeatFacing::Ne => (0, -1),
+        SeatFacing::Nw => (-1, 0),
+    }
+}
+
+/// The step from `seat` to tile `n`.
+fn offset(seat: Seat, n: TilePos) -> (i32, i32) {
+    (
+        i32::from(n.x) - i32::from(seat.at.x),
+        i32::from(n.y) - i32::from(seat.at.y),
+    )
+}
+
+/// Whether tile `n` is on the backrest side of `seat`: straight behind
+/// it or on a back diagonal. A slide onto the seat from there would cross
+/// the backrest, which no draw order can show right (Designer, PR #126),
+/// so a tap never sits from these tiles.
+fn behind(seat: Seat, n: TilePos) -> bool {
+    let (front, d) = (front_of(seat), offset(seat, n));
+    // A negative dot product: `n` lies away from the side the seat faces.
+    front.0 * d.0 + front.1 * d.1 < 0
 }
 
 /// A sit asked for by a tap on a seat, sent once the walk next to it is
@@ -1296,6 +1321,10 @@ mod tests {
         assert!(stand.x.abs_diff(chair.x) <= 1 && stand.y.abs_diff(chair.y) <= 1);
         assert!(room.is_walkable(stand));
         assert_eq!(path, find_path(room, entry, stand, MAX_PATH).unwrap());
+        // Tiles on the chair's backrest side do not count: the walk goes
+        // around the chair instead (`behind`).
+        let seat = room.seat_at(chair).unwrap();
+        assert!(!behind(seat, stand));
         let shortest = (-1i16..=1)
             .flat_map(|dx| (-1i16..=1).map(move |dy| (dx, dy)))
             .filter_map(|(dx, dy)| {
@@ -1303,6 +1332,9 @@ mod tests {
                     chair.x.checked_add_signed(dx)?,
                     chair.y.checked_add_signed(dy)?,
                 );
+                if behind(seat, n) {
+                    return None;
+                }
                 find_path(room, entry, n, MAX_PATH).map(|p| p.len())
             })
             .min()
@@ -1335,6 +1367,86 @@ mod tests {
             plan_tap(room, stand, stand, Some(chair), &[], Some(chair)),
             Click::Stay
         );
+    }
+
+    /// The tile a tap on `seat` from `from` walks to, before the slide
+    /// onto the seat: the end of the path, or `from` for no walk.
+    fn sit_stand(map: &Map, from: TilePos, seat: TilePos) -> TilePos {
+        match plan_tap(map, from, from, Some(seat), &[], None) {
+            Click::Sit { path, seat: s } => {
+                assert_eq!(s, seat);
+                path.last().copied().unwrap_or(from)
+            }
+            other => panic!("a sit from {from:?}, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn sit_from_behind_the_backrest_walks_around_the_bench() {
+        // The bench (22,23) faces the fountain (`ne`, -y): its backrest is
+        // on the south side. From the south, the walk goes around and ends
+        // on a side tile, so the slide onto the seat never crosses the
+        // backrest (Designer, PR #126 @ 87d3c7a).
+        let sides = [tile(21, 23), tile(23, 23)];
+        for from in [tile(22, 25), tile(22, 24), tile(21, 24), tile(23, 24)] {
+            let stand = sit_stand(plaza(), from, BENCH);
+            assert!(sides.contains(&stand), "from {from:?}: {stand:?}");
+            // The path is the one the server plans for that tile.
+            let Click::Sit { path, .. } = plan_tap(plaza(), from, from, Some(BENCH), &[], None)
+            else {
+                unreachable!();
+            };
+            assert_eq!(path, find_path(plaza(), from, stand, MAX_PATH).unwrap());
+        }
+        // A bench facing the camera (`sw`, +y) has its backrest north:
+        // from the north the walk goes around too.
+        let bench = tile(22, 16);
+        assert_eq!(
+            plaza().seat_at(bench).map(|s| s.facing),
+            Some(SeatFacing::Sw)
+        );
+        for from in [tile(22, 14), tile(22, 15)] {
+            let stand = sit_stand(plaza(), from, bench);
+            assert!(
+                [tile(21, 16), tile(23, 16)].contains(&stand),
+                "from {from:?}: {stand:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn sit_from_the_front_or_side_is_unchanged() {
+        // From the front: the front tile; from the side: the side tile;
+        // already next to it on a front diagonal: no walk at all.
+        assert_eq!(sit_stand(plaza(), tile(22, 21), BENCH), tile(22, 22));
+        assert_eq!(sit_stand(plaza(), tile(20, 23), BENCH), tile(21, 23));
+        assert_eq!(sit_stand(plaza(), tile(24, 23), BENCH), tile(23, 23));
+        for next_to in [tile(22, 22), tile(21, 23), tile(23, 23), SPAWN] {
+            assert_eq!(
+                plan_tap(plaza(), next_to, next_to, Some(BENCH), &[], None),
+                Click::Sit {
+                    path: vec![],
+                    seat: BENCH
+                },
+                "{next_to:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn every_seat_can_be_reached_without_crossing_its_backrest() {
+        // Each seat on every map keeps a walkable tile beside or in front
+        // of it, so no seat becomes one you can never tap to sit on.
+        for id in [
+            lambdaria_shared::map::PLAZA,
+            lambdaria_shared::map::STUDY_ROOM,
+        ] {
+            let map = lambdaria_shared::map::maps().get(id).unwrap();
+            for seat in map.objects().iter().flat_map(|o| o.seats.iter()) {
+                let ok = neighbours(seat.at).any(|n| map.is_walkable(n) && !behind(*seat, n));
+                assert!(ok, "{id}: seat {:?}", seat.at);
+            }
+        }
     }
 
     // ---- Seen from above (M1.6 Task 7): keys follow the grid. ----

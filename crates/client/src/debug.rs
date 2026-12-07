@@ -29,6 +29,10 @@
 //! - `?tryDoor`: 1.5 s after the plaza's `Welcome`, asks for a door from
 //!   wherever you stand; the server refuses it (it is not a door tile), as
 //!   it would a forged request, and the notice shows.
+//! - `?trace`: one console line per frame, `trace,<ms>,<player x>,<player
+//!   y>,<tile x>,<tile y>,<facing>,<walk frame or -1>,<seated>,<camera x>,<camera
+//!   y>,<zoom>` (world pixels), to measure how smoothly your character and
+//!   the camera move (board row 371). Nothing shows on screen.
 //!
 //! - `?social` (M2 Task 17): five guests (Gabi, Duda, Caio, Enzo, Bia)
 //!   join around you as the reference crowd stands, four of them and
@@ -86,6 +90,8 @@ pub struct Debug {
     /// When `?tryDoor` asks for its door.
     try_door_at: Option<f64>,
     pub pop_sheet: bool,
+    /// `?trace`: log your position and the camera every frame.
+    pub trace: bool,
 }
 
 impl Debug {
@@ -115,6 +121,7 @@ impl Debug {
             try_door: has("tryDoor"),
             try_door_at: None,
             pop_sheet: has("popSheet"),
+            trace: has("trace"),
         }
     }
 

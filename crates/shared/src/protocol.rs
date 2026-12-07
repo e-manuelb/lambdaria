@@ -44,10 +44,21 @@ pub const PROTOCOL_VERSION: u16 = 2;
 /// (`path::find_path(.., MAX_PATH)`, M1 Task 4).
 pub const MAX_PATH: usize = 64;
 
-/// Walking speed: every walk moves at a constant 4 tiles per second. The
+/// Walking speed: every walk moves at a constant 4 tiles per second along
+/// a straight line, the same speed on a diagonal (spec 6.4, ADR 032). The
 /// client animates at this speed, and the server uses it to know which tile
 /// a walker has reached (`path::steps_walked`, ADR 011).
 pub const TILES_PER_SEC: f64 = 4.0;
+
+/// How long a straight step (up, down, left or right) takes, in ms: one
+/// tile at [`TILES_PER_SEC`].
+pub const STRAIGHT_STEP_MS: u64 = 250;
+
+/// How long a diagonal step takes, in ms: it covers √2 tiles, so √2 ×
+/// [`STRAIGHT_STEP_MS`] = 353.55 ms, rounded up to a whole ms so a diagonal
+/// is never faster than a straight line (spec 6.4, ADR 032). Client and
+/// server use this one value (`path::step_ms`).
+pub const DIAGONAL_STEP_MS: u64 = 354;
 
 /// How early, in ms, a key step may reach the server before the walk it
 /// follows ends, and still be accepted (ADR 011). The server uses it to

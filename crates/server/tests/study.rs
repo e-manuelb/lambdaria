@@ -22,7 +22,8 @@ use lambdaria_shared::content::TechniqueId;
 use lambdaria_shared::lesson::{PanelKindView, PanelView};
 use lambdaria_shared::progress::ChapterProgress;
 use lambdaria_shared::protocol::{
-    ClientMsg, Lang, RoomKind, ServerMsg, SlotView, StudyRefusal, TilePos, decode, encode,
+    ClientMsg, DIAGONAL_STEP_MS, Lang, RoomKind, ServerMsg, SlotView, StudyRefusal, TilePos,
+    decode, encode,
 };
 use sqlx::PgPool;
 use tokio_tungstenite::tungstenite::Message;
@@ -442,8 +443,6 @@ async fn study_flood_closes_with_1008(pool: PgPool) {
 
 /// The study room's door on the plaza (as in `tests/chat.rs`).
 const STUDY_DOOR: TilePos = TilePos { x: 10, y: 12 };
-/// One walking step at 4 tiles a second.
-const STEP: Duration = Duration::from_millis(250);
 
 /// Board row 357: the progress a door sends after its `Welcome` is the
 /// one stored, not the one read when the connection opened. Another tab's
@@ -484,7 +483,9 @@ async fn progress_after_door_is_fresh(pool: PgPool) {
         if let ServerMsg::Walk { id, path } = next_msg(&mut rec.client).await
             && id == me
         {
-            tokio::time::advance(STEP * path.len() as u32).await;
+            // A diagonal step takes longer than a straight one (ADR 032), so
+            // wait as if every step were diagonal: the walk is surely over.
+            tokio::time::advance(Duration::from_millis(DIAGONAL_STEP_MS) * path.len() as u32).await;
             break;
         }
     }

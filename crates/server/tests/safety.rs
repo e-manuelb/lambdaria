@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use futures_util::StreamExt;
 use lambdaria_shared::protocol::{
-    ChatRefusal, ClientMsg, Gesture, Lang, PlayerId, RoomKind, ServerMsg, TilePos,
+    ChatRefusal, ClientMsg, DIAGONAL_STEP_MS, Gesture, Lang, PlayerId, RoomKind, ServerMsg, TilePos,
 };
 use sqlx::PgPool;
 
@@ -242,8 +242,6 @@ async fn block_of_guest_is_refused(pool: PgPool) {
 
 /// The study room's door on the plaza (as in `tests/chat.rs`).
 const STUDY_DOOR: TilePos = TilePos { x: 10, y: 12 };
-/// One walking step at 4 tiles a second.
-const STEP: Duration = Duration::from_millis(250);
 
 /// Walks to the study room's door, goes in, and returns the hidden list
 /// that follows the room's Welcome and chat access.
@@ -253,7 +251,9 @@ async fn enter_study(player: &mut Player) -> Vec<PlayerId> {
         if let ServerMsg::Walk { id, path } = next_msg(&mut player.client).await
             && id == player.id
         {
-            tokio::time::advance(STEP * path.len() as u32).await;
+            // A diagonal step takes longer than a straight one (ADR 032), so
+            // wait as if every step were diagonal: the walk is surely over.
+            tokio::time::advance(Duration::from_millis(DIAGONAL_STEP_MS) * path.len() as u32).await;
             break;
         }
     }

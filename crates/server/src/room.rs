@@ -7,10 +7,10 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::Duration;
 
 use lambdaria_shared::map::{Link, Map, spawn_of};
-use lambdaria_shared::path::{find_path, is_valid_step, steps_walked, tile_after};
+use lambdaria_shared::path::{find_path, is_valid_step, steps_walked, tile_after, walk_ms};
 use lambdaria_shared::protocol::{
     Gesture, Look, MAX_PATH, MessageId, PlayerId, PlayerView, RoomKind, RoomName,
-    STEP_EARLY_SLACK_MS, ServerMsg, TILES_PER_SEC, TilePos,
+    STEP_EARLY_SLACK_MS, ServerMsg, TilePos,
 };
 use tokio::sync::mpsc::error::TrySendError;
 use tokio::sync::{mpsc, oneshot};
@@ -230,11 +230,15 @@ struct Walk {
 }
 
 impl Walk {
-    /// Whole steps taken by `now`, at the shared walking speed.
+    /// Whole steps taken by `now`, at the shared walking speed (a
+    /// diagonal step takes `DIAGONAL_STEP_MS`, see `path::step_ms`).
     fn steps(&self, now: Instant) -> usize {
         // `saturating_duration_since` gives zero instead of panicking if
-        // `now` is somehow before `start`.
-        steps_walked(now.saturating_duration_since(self.start).as_secs_f64())
+        // `now` is somehow before `start`. Whole microseconds over 1000
+        // give the ms exactly at a step's end (354 ms is 354.0, never
+        // 353.999...).
+        let elapsed = now.saturating_duration_since(self.start);
+        steps_walked(self.from, &self.path, elapsed.as_micros() as f64 / 1000.0)
     }
 
     /// The tile this walk is on at `now` (see `path::tile_after`).
@@ -247,11 +251,10 @@ impl Walk {
         self.steps(now) + 1 >= self.path.len()
     }
 
-    /// When the walker reaches the last tile, at the shared walking speed.
+    /// When the walker reaches the last tile, at the shared walking speed:
+    /// the time of each step added up (`path::walk_ms`).
     fn arrival(&self) -> Instant {
-        // Book ch. 3 (data types): `as f64` turns the tile count into a
-        // float; a path has at most `MAX_PATH` tiles, so nothing is lost.
-        self.start + Duration::from_secs_f64(self.path.len() as f64 / TILES_PER_SEC)
+        self.start + Duration::from_millis(walk_ms(self.from, &self.path))
     }
 }
 
@@ -737,7 +740,7 @@ fn door_link(
 mod tests {
     use std::sync::OnceLock;
 
-    use lambdaria_shared::protocol::{RoomKind, STEP_CATCH_UP_MS};
+    use lambdaria_shared::protocol::{DIAGONAL_STEP_MS, RoomKind, STEP_CATCH_UP_MS, TILES_PER_SEC};
 
     use super::*;
 
@@ -1213,8 +1216,67 @@ mod tests {
             t0,
         );
         assert_eq!(walks(drain(&mut rx)), [vec![to]]);
-        // A diagonal step takes as long as a straight one.
-        assert_eq!(arrival(&room), t0 + ms(250));
+        // A diagonal step takes √2 times as long as a straight one, so the
+        // speed is the same in every direction (ADR 032).
+        assert_eq!(arrival(&room), t0 + ms(DIAGONAL_STEP_MS));
+    }
+
+    /// Held diagonal keys: each step starts when the one before ends, at
+    /// `DIAGONAL_STEP_MS` apart, and the server takes every one.
+    #[test]
+    fn diagonal_key_steps_chain_at_the_diagonal_pace() {
+        let mut room = room();
+        let mut rx = join(&mut room, 1, 64);
+        drain(&mut rx);
+        let t0 = Instant::now();
+        // Up and right from the spawn (19, 14), with up to 80 ms of jitter.
+        let delays = [0, 80, 10, 60];
+        for k in 0..4u16 {
+            let to = TilePos {
+                x: 20 + k,
+                y: 13 - k,
+            };
+            let sent = u64::from(k) * DIAGONAL_STEP_MS;
+            let at = t0 + ms(sent + delays[usize::from(k)]);
+            assert!(step_to(&mut room, &mut rx, to, at), "step {k} refused");
+        }
+        // Four diagonal steps, no faster than √2 × 250 ms each.
+        assert!(arrival(&room) >= t0 + ms(4 * DIAGONAL_STEP_MS));
+    }
+
+    /// During a deploy an old client (diagonal steps 250 ms apart) may talk
+    /// to this server for a while. Its early diagonal steps get a
+    /// `Corrected`, but the player is never stuck: each refused step leaves
+    /// the walk in progress going, the next step is taken, and the player
+    /// keeps moving at no more than the diagonal pace.
+    #[test]
+    fn an_old_client_holding_a_diagonal_is_corrected_not_frozen() {
+        let mut room = room();
+        let mut rx = join(&mut room, 1, 64);
+        drain(&mut rx);
+        let t0 = Instant::now();
+        let mut corrected = 0;
+        // The old client's beat: a step every 250 ms, planned from where
+        // it thinks it is (its last accepted tile, after a correction).
+        for k in 0..8u64 {
+            let here = room.members[&PlayerId(1)].view.pos;
+            let to = TilePos {
+                x: here.x + 1,
+                y: here.y - 1,
+            };
+            let seq = room.members[&PlayerId(1)].last_seq + 1;
+            let id = PlayerId(1);
+            room.handle_at(Command::Step { id, to, seq }, t0 + ms(k * 250));
+            let got = drain(&mut rx);
+            if got.iter().any(|m| matches!(m, ServerMsg::Corrected { .. })) {
+                corrected += 1;
+            }
+        }
+        let member = &room.members[&PlayerId(1)];
+        let walked = member.view.pos.x - 19;
+        assert!(corrected > 0, "the old pace is too fast for the server");
+        assert!(walked >= 4, "kept moving: {walked} diagonal steps in 2 s");
+        assert!(arrival(&room) >= t0 + ms(u64::from(walked) * DIAGONAL_STEP_MS));
     }
 
     #[test]

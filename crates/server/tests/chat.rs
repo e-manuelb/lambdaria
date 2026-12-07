@@ -11,7 +11,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use lambdaria_server::Settings;
 use lambdaria_server::chat;
 use lambdaria_shared::protocol::{
-    ChatAccess, ChatRefusal, ClientMsg, Lang, MessageId, RoomKind, ServerMsg, TilePos,
+    ChatAccess, ChatRefusal, ClientMsg, DIAGONAL_STEP_MS, Lang, MessageId, RoomKind, ServerMsg,
+    TilePos,
 };
 use sqlx::PgPool;
 use tokio_tungstenite::tungstenite::Message;
@@ -206,8 +207,6 @@ async fn said_does_not_cross_languages(pool: PgPool) {
 
 /// The study room's door on the plaza (as in `tests/ws.rs`).
 const STUDY_DOOR: TilePos = TilePos { x: 10, y: 12 };
-/// One walking step at 4 tiles a second.
-const STEP: Duration = Duration::from_millis(250);
 
 /// Walks to the study room's door, goes in and reads the room's Welcome
 /// and chat access.
@@ -217,7 +216,9 @@ async fn enter_study(player: &mut Player) {
         if let ServerMsg::Walk { id, path } = next_msg(&mut player.client).await
             && id == player.id
         {
-            tokio::time::advance(STEP * path.len() as u32).await;
+            // A diagonal step takes longer than a straight one (ADR 032), so
+            // wait as if every step were diagonal: the walk is surely over.
+            tokio::time::advance(Duration::from_millis(DIAGONAL_STEP_MS) * path.len() as u32).await;
             break;
         }
     }
