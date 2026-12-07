@@ -331,8 +331,14 @@ fn pos(x: u16, y: u16) -> TilePos {
     TilePos { x, y }
 }
 
-/// One walking step at 4 tiles a second.
+/// One straight walking step at 4 tiles a second.
 const STEP: Duration = Duration::from_millis(250);
+
+/// How long a walk from `from` along `path` takes: a diagonal step lasts
+/// √2 times a straight one (`path::walk_ms`, ADR 032).
+fn walk_time(from: TilePos, path: &[TilePos]) -> Duration {
+    Duration::from_millis(lambdaria_shared::path::walk_ms(from, path))
+}
 
 /// Keeps Tokio's paused clock from moving on its own, so only
 /// `tokio::time::advance` moves it (the same helper as in `plaza.rs`,
@@ -460,7 +466,7 @@ async fn walk_to(guest: &mut Guest, to: TilePos) -> Vec<TilePos> {
             }
             ServerMsg::Walk { path, .. } => {
                 assert_eq!(path.last(), Some(&to));
-                tokio::time::advance(STEP * path.len() as u32).await;
+                tokio::time::advance(walk_time(guest.pos, &path)).await;
                 guest.pos = to;
                 return path;
             }
@@ -543,7 +549,8 @@ async fn door_from_other_tile_rejected() {
     let ServerMsg::Walk { path, .. } = next_msg(&mut a.client).await else {
         panic!("expected Walk");
     };
-    tokio::time::advance(STEP * (path.len() as u32 - 1)).await;
+    let (last, before) = path.split_last().expect("a walk");
+    tokio::time::advance(walk_time(SPAWN, before)).await;
     send_msg(&mut a, ClientMsg::UseDoor).await;
     assert_eq!(
         next_msg(&mut a.client).await,
@@ -554,7 +561,8 @@ async fn door_from_other_tile_rejected() {
     );
 
     // In front of the door is not the door either.
-    tokio::time::advance(STEP).await;
+    let from = before.last().copied().unwrap_or(SPAWN);
+    tokio::time::advance(walk_time(from, &[*last])).await;
     walk_to(&mut a, STUDY_FRONT).await;
     send_msg(&mut a, ClientMsg::UseDoor).await;
     assert_eq!(

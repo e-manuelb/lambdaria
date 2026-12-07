@@ -18,7 +18,10 @@ use lambdaria_shared::protocol::{Gesture, MAX_PATH, PlayerId, STEP_CATCH_UP_MS, 
 use crate::render::rect::Rect;
 use crate::world::TILES_PER_SEC;
 
-/// Time to walk one tile: a held key sends one step this often.
+/// Time to walk one straight tile: a held key sends one step this often
+/// at most. A diagonal step takes longer (`DIAGONAL_STEP_MS`, ADR 032), and
+/// `Keys::due` waits for the walk to end (`free_ms`), so the next step then
+/// comes when the diagonal one is over.
 pub const STEP_MS: f64 = 1000.0 / TILES_PER_SEC;
 
 /// How long the "can't go there" marker shows.

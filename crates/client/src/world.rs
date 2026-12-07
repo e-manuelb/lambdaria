@@ -17,8 +17,8 @@ use std::rc::Rc;
 
 use lambdaria_shared::path::{steps_walked, tile_after};
 use lambdaria_shared::protocol::{
-    Gesture, Look, MAX_NAME_CHARS, MAX_PATH, MessageId, PlayerId, PlayerView, Seat, ServerMsg,
-    TilePos,
+    DIAGONAL_STEP_MS, Gesture, Look, MAX_NAME_CHARS, MAX_PATH, MessageId, PlayerId, PlayerView,
+    STRAIGHT_STEP_MS, Seat, ServerMsg, TilePos,
 };
 
 use crate::input::{Prediction, Reconcile};
@@ -62,11 +62,26 @@ pub struct Point {
 
 impl Point {
     /// How far `to` is, in steps: the larger of the two distances, since a
-    /// diagonal step covers one tile on each axis in the time of a straight
-    /// one (spec 6.4). Walks are timed by it, so a diagonal tile takes as
-    /// long as a straight one, as on the server.
+    /// diagonal step covers one tile on each axis (spec 6.4).
     fn distance(self, to: Point) -> f64 {
         (to.x - self.x).abs().max((to.y - self.y).abs())
+    }
+
+    /// How long walking straight to `to` takes, in ms, at the server's
+    /// pace (`path::step_ms`): each whole tile along one axis takes
+    /// `STRAIGHT_STEP_MS`, and each tile also along the other axis adds
+    /// what a diagonal step takes on top (104 ms). A grid step takes
+    /// exactly 250 or 354 ms, as on the server; a slanted re-route from
+    /// between two tiles takes its share. So the speed on screen is the
+    /// same in every direction (ADR 032).
+    fn travel_ms(self, to: Point) -> f64 {
+        let (dx, dy) = ((to.x - self.x).abs(), (to.y - self.y).abs());
+        let (long, short) = (dx.max(dy), dx.min(dy));
+        // Book ch. 3 (data types): `as f64` turns the shared whole-ms
+        // constants into the float the browser clock uses; it is exact.
+        let straight = STRAIGHT_STEP_MS as f64;
+        let extra = (DIAGONAL_STEP_MS - STRAIGHT_STEP_MS) as f64;
+        long * straight + short * extra
     }
 
     /// The point a fraction `t` of the way to `to`.
@@ -111,7 +126,7 @@ fn step_between(from: Point, to: Point) -> (i32, i32) {
 }
 
 /// A walk in progress: from a start point through the tiles of a `Walk`,
-/// at `TILES_PER_SEC`.
+/// at `TILES_PER_SEC` in every direction (`Point::travel_ms`).
 #[derive(Debug, Clone, PartialEq)]
 struct Walk {
     /// The first point is where the walk starts (maybe between two tiles);
@@ -150,19 +165,19 @@ impl Walk {
     /// The tile the walk is on at `now_ms` by the server's rule: whole
     /// steps along the path at walking speed (`path::tile_after`).
     fn tile(&self, now_ms: f64) -> TilePos {
-        let steps = steps_walked((now_ms - self.start_ms) / 1000.0);
+        let steps = steps_walked(self.from, &self.path, now_ms - self.start_ms);
         tile_after(self.from, &self.path, steps)
     }
 
     /// When the walk reaches its last point.
     fn end_ms(&self) -> f64 {
-        let len: f64 = self.points.windows(2).map(|s| s[0].distance(s[1])).sum();
-        self.start_ms + len / TILES_PER_SEC * 1000.0
+        let len: f64 = self.points.windows(2).map(|s| s[0].travel_ms(s[1])).sum();
+        self.start_ms + len
     }
 
-    /// Tiles walked by `now_ms`.
+    /// Milliseconds walked by `now_ms`.
     fn walked(&self, now_ms: f64) -> f64 {
-        (now_ms - self.start_ms).max(0.0) / 1000.0 * TILES_PER_SEC
+        (now_ms - self.start_ms).max(0.0)
     }
 
     /// Where the walk is at `now_ms`, which way it faces there, and whether
@@ -176,7 +191,7 @@ impl Walk {
             let (a, b) = (seg[0], seg[1]);
             let (dx, dy) = step_between(a, b);
             facing = facing.after_step(dx, dy);
-            let len = a.distance(b);
+            let len = a.travel_ms(b);
             if left < len {
                 return (a.lerp(b, left / len), facing, false);
             }
@@ -203,7 +218,7 @@ impl Walk {
         let mut left = self.walked(now_ms);
         for seg in self.points.windows(2) {
             let (a, b) = (seg[0], seg[1]);
-            let len = a.distance(b);
+            let len = a.travel_ms(b);
             if left < len {
                 let (pa, pb) = (to_pixels(a), to_pixels(b));
                 let (dx, dy) = (pb.0 - pa.0, pb.1 - pa.1);
@@ -1087,17 +1102,19 @@ mod tests {
             let d = w.drawn(now_ms).into_iter().find(|d| d.id == ANA).unwrap();
             d.act.heading
         };
+        // Steps of 354, 250, 354, 354 and 354 ms: they end at 354, 604,
+        // 958, 1312 and 1666 ms.
         assert_eq!(heading(100.0), Heading::FrontRight);
-        assert_eq!(heading(350.0), Heading::Right);
-        assert_eq!(heading(600.0), Heading::BackRight);
-        assert_eq!(heading(850.0), Heading::BackLeft);
-        assert_eq!(heading(1100.0), Heading::FrontLeft);
+        assert_eq!(heading(450.0), Heading::Right);
+        assert_eq!(heading(700.0), Heading::BackRight);
+        assert_eq!(heading(1100.0), Heading::BackLeft);
+        assert_eq!(heading(1500.0), Heading::FrontLeft);
         assert_eq!(heading(10_000.0), Heading::FrontLeft, "kept once stopped");
-        // A diagonal step takes as long as a straight one (spec 6.4): half
-        // way after 125 ms, there after 250 ms.
-        assert!(close(pos(&w, 125.0), Point { x: 10.5, y: 10.5 }));
-        assert!(close(pos(&w, 250.0), Point { x: 11.0, y: 11.0 }));
-        assert!(close(pos(&w, 1250.0), Point { x: 11.0, y: 10.0 }));
+        // A diagonal step takes √2 times as long as a straight one (spec
+        // 6.4, ADR 032): half way after 177 ms, there after 354 ms.
+        assert!(close(pos(&w, 177.0), Point { x: 10.5, y: 10.5 }));
+        assert!(close(pos(&w, 354.0), Point { x: 11.0, y: 11.0 }));
+        assert!(close(pos(&w, 1666.0), Point { x: 11.0, y: 10.0 }));
     }
 
     #[test]
@@ -1135,15 +1152,13 @@ mod tests {
         // Halfway along the first segment, a new walk goes down.
         walk(&mut w, &[tile(10, 11)], 125.0);
         assert!(close(pos(&w, 125.0), Point { x: 10.5, y: 10.0 }), "no jump");
-        // The segment from (10.5, 10) to (10, 11) is one step long (the
-        // larger of its two distances), walked at the same speed.
-        let len = 1.0;
-        let mid = 125.0 + len / 2.0 * 250.0;
+        // The segment from (10.5, 10) to (10, 11) is one tile down and
+        // half a tile across: 250 ms plus half of a diagonal's extra 104
+        // ms (`Point::travel_ms`), walked at the same speed.
+        let len = 250.0 + 0.5 * 104.0;
+        let mid = 125.0 + len / 2.0;
         assert!(close(pos(&w, mid), Point { x: 10.25, y: 10.5 }));
-        assert!(close(
-            pos(&w, 125.0 + len * 250.0),
-            Point { x: 10.0, y: 11.0 }
-        ));
+        assert!(close(pos(&w, 125.0 + len), Point { x: 10.0, y: 11.0 }));
     }
 
     #[test]
@@ -1935,8 +1950,9 @@ mod tests {
             let (x0, y0) = (10 * tile_px, 10 * tile_px);
             // Every millisecond, and the moments where a naive rounding of
             // each axis on its own would split (a half pixel along).
-            let halves = (0..32).map(|k| (f64::from(k) + 0.5) / 32.0 * crate::input::STEP_MS);
-            let times = (0..=250).map(f64::from).chain(halves);
+            let step = DIAGONAL_STEP_MS as f64;
+            let halves = (0..32).map(|k| (f64::from(k) + 0.5) / 32.0 * step);
+            let times = (0..=354).map(f64::from).chain(halves);
             for now in times {
                 let (px, py) = w.your_px(now).unwrap();
                 let (ax, ay) = (px - x0, py - y0);
@@ -1950,9 +1966,9 @@ mod tests {
                 assert_eq!(ana(&w, now).px, (px, py));
             }
             assert_eq!(
-                w.your_px(250.0),
+                w.your_px(step),
                 Some((x0 + i32::from(dx) * tile_px, y0 + i32::from(dy) * tile_px)),
-                "a whole tile in one step's time"
+                "a whole tile in one diagonal step's time"
             );
         }
     }
@@ -2148,5 +2164,137 @@ mod tests {
         assert!(player <= MAX_FRAME_PX, "{player}");
         assert_eq!(ana(&w, 1600.0).act.pose, TopPose::Stand);
         assert_eq!(w.your_px(1600.0), Some((10 * 32, 10 * 32)));
+    }
+
+    /// Holds `dirs` from `from_ms` (pressed then) to `to_ms`, a frame every
+    /// 1/60 s, and returns your drawn pixel at every frame.
+    fn hold_keys(
+        w: &mut World,
+        keys: &mut crate::input::Keys,
+        map: &lambdaria_shared::map::Map,
+        from_ms: f64,
+        to_ms: f64,
+    ) -> Vec<(f64, (i32, i32))> {
+        let frame_ms = 1000.0 / 60.0;
+        let mut out = Vec::new();
+        let mut now = from_ms;
+        while now < to_ms {
+            key_frame(w, keys, map, now);
+            out.push((now, w.your_px(now).unwrap()));
+            now += frame_ms;
+        }
+        out
+    }
+
+    /// On-screen speed in world px per second, straight-line distance over
+    /// time, between the first and the last frame of `frames` that moved.
+    fn speed(frames: &[(f64, (i32, i32))]) -> f64 {
+        let moved: Vec<_> = frames.windows(2).filter(|f| f[0].1 != f[1].1).collect();
+        let (first, last) = (moved[0][0], moved[moved.len() - 1][1]);
+        let (dx, dy) = (last.1.0 - first.1.0, last.1.1 - first.1.1);
+        f64::from(dx).hypot(f64::from(dy)) / (last.0 - first.0) * 1000.0
+    }
+
+    // Book ch. 11 (tests): the same frames the scene draws, measured as the
+    // player sees them: pixels per second on screen.
+    /// Held keys walk at the same on-screen speed straight and diagonally
+    /// (board row 371): 4 tiles, 128 world px, a second either way.
+    #[test]
+    fn diagonal_speed_equals_straight_speed() {
+        use crate::input::{Dir, Keys};
+
+        let map = field();
+        let mut speeds = Vec::new();
+        for dirs in [
+            &[Dir::Right][..],
+            &[Dir::Up],
+            &[Dir::Down, Dir::Right],
+            &[Dir::Up, Dir::Left],
+        ] {
+            let mut w = room();
+            let mut keys = Keys::default();
+            for &d in dirs {
+                keys.press(d, false, 0.0);
+            }
+            // Three tiles' worth of walking, then let go.
+            let frames = hold_keys(&mut w, &mut keys, &map, 0.0, 1000.0);
+            for &d in dirs {
+                keys.release(d);
+            }
+            let end = w.your_walk_end();
+            let rest = hold_keys(&mut w, &mut keys, &map, 1000.0, end + 50.0);
+            let all: Vec<_> = frames.into_iter().chain(rest).collect();
+            speeds.push((dirs, speed(&all)));
+        }
+        let straight = f64::from(crate::render::topdown::TILE) * TILES_PER_SEC;
+        for (dirs, v) in speeds {
+            assert!(
+                (v / straight - 1.0).abs() < 0.02,
+                "{dirs:?}: {v:.1} px/s, straight is {straight:.1}"
+            );
+        }
+    }
+
+    /// Changing direction on a diagonal gains no time: a walk of held keys
+    /// takes the sum of its steps' times, straight 250 ms, diagonal 354 ms,
+    /// whether the keys flip to the other diagonal, let one key go, or
+    /// press the opposite one.
+    #[test]
+    fn turn_does_not_gain_time() {
+        use crate::input::{Dir, KEY_GRACE_MS, Keys};
+        use lambdaria_shared::protocol::{DIAGONAL_STEP_MS, STRAIGHT_STEP_MS};
+
+        let map = field();
+        let (straight, diagonal) = (STRAIGHT_STEP_MS as f64, DIAGONAL_STEP_MS as f64);
+        // Book ch. 6 (enums): what happens to the keys mid-walk.
+        enum Turn {
+            Flip,
+            Release,
+            PressOpposite,
+        }
+        // Each case: the turn, the whole walk's time, and its last step's.
+        for (turn, want, last) in [
+            // Two up-right steps, then two up-left ones.
+            (Turn::Flip, 4.0 * diagonal, diagonal),
+            // Two up-right steps, then two up.
+            (Turn::Release, 2.0 * diagonal + 2.0 * straight, straight),
+            // Two up-right steps, then Left cancels Right: two up.
+            (
+                Turn::PressOpposite,
+                2.0 * diagonal + 2.0 * straight,
+                straight,
+            ),
+        ] {
+            let mut w = room();
+            let mut keys = Keys::default();
+            keys.press(Dir::Up, false, 0.0);
+            keys.press(Dir::Right, false, 0.0);
+            // Mid-way through the second step.
+            let turn_at = KEY_GRACE_MS + 1.5 * diagonal;
+            let mut frames = hold_keys(&mut w, &mut keys, &map, 0.0, turn_at);
+            match turn {
+                Turn::Flip => {
+                    keys.release(Dir::Right);
+                    keys.press(Dir::Left, false, turn_at);
+                }
+                Turn::Release => keys.release(Dir::Right),
+                Turn::PressOpposite => keys.press(Dir::Left, false, turn_at),
+            }
+            // Let go once the fourth step has started.
+            let stop = KEY_GRACE_MS + want - last + 10.0;
+            frames.extend(hold_keys(&mut w, &mut keys, &map, turn_at, stop));
+            keys.clear();
+            let end = w.your_walk_end();
+            frames.extend(hold_keys(&mut w, &mut keys, &map, stop, end + 50.0));
+            let took = end - KEY_GRACE_MS;
+            assert!((took - want).abs() < 1e-6, "took {took} ms, want {want}");
+            // No frame moves faster than walking speed allows.
+            let most = frames
+                .windows(2)
+                .map(|f| (f[1].1.0 - f[0].1.0).abs().max((f[1].1.1 - f[0].1.1).abs()))
+                .max()
+                .unwrap();
+            assert!(most <= MAX_FRAME_PX, "{most} px in a frame");
+        }
     }
 }

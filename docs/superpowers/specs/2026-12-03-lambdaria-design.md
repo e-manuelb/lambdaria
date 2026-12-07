@@ -136,7 +136,7 @@ Reference: `assets/mapa-mundi.html`, `assets/mapa-mundi.png`.
 - **Keyboard:** arrows and WASD still work on desktop.
 - **Eight directions** [owner, 2026-12-03]: unchanged on the grid. On screen, characters face the direction of the step, in eight facings (section 11): a straight step faces front, back or side; a diagonal step turns the body three-quarters, front or back [owner, 2026-12-04].
   - **No corner cutting:** a diagonal step is valid only when both orthogonal tiles beside it are walkable, so nobody slips through the tip of a wall.
-  - **Timing:** a diagonal step takes the same time as a straight one.
+  - **Timing:** a diagonal step takes √2 times as long as a straight one, so the speed is the same in every direction [Tech Lead from the owner's feedback, 2026-12-07, ADR 032].
   - **Paths:** A* uses an octile cost (straight 10, diagonal 14), so click paths go straight where they can instead of zigzagging. Among equally short paths it keeps the one with the fewest turns (a small extra cost per change of direction), so a path reads as "diagonal until lined up, then straight" [owner, 2026-12-04].
   - **Keyboard:** two held keys (↑+→, W+D, and so on) walk diagonally. Opposite keys cancel out. Holding a key chains the next step without a standing frame in between. A diagonal blocked by a wall or object slides along the free axis instead of stopping [owner, 2026-12-04].
   - **On screen:** during a diagonal step both axes advance by the same number of screen pixels in the same frame, so the character never moves in a staircase [owner, 2026-12-04].

@@ -50,3 +50,4 @@ Decisions are not deleted; when one changes, a new ADR supersedes the old one.
 | 029 | [Content import and the runtime content store](029-content-import-and-store.md) | Accepted | 2026-12-06 |
 | 030 | [The study protocol: server-judged lessons, what is sent when](030-study-protocol.md) | Accepted | 2026-12-07 |
 | 031 | [Progress, unlocking, spaced review and guest receipts](031-progress-unlocking-review-receipts.md) | Accepted | 2026-12-07 |
+| 032 | [Diagonal steps take √2 times as long](032-diagonal-step-timing.md) | Accepted | 2026-12-07 |
