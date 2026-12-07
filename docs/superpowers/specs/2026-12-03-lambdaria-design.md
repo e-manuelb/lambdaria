@@ -462,7 +462,7 @@ Each delivery ends working and deployed to staging. The **public launch** (annou
 
 **Content workstream, in parallel from M3.** Each item passes the checks in 7.3.
 - **C0:** convert the Atlas (core and Java) and translate it to EN.
-- **C1–C9:** one new track at a time, each with the minimum curriculum, in PT and EN, with its boss. Order [proposal]: Rust, Go, Python, JS/TS, Kotlin, C#, C/C++, PHP, Swift.
+- **C1–C9:** one new track at a time, each with the minimum curriculum, in PT and EN, with its boss. Order: Rust, Kotlin, Python, JS/TS, Go, C#, C/C++, PHP, Swift (owner decision 2026-12-07).
 - **Core variants:** the core's code variants for every track.
 
 **Transition from the current Atlas RPG [proposal]:**
