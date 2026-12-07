@@ -189,6 +189,8 @@ intro = "Pacotes, nomes e as máquinas que os passam adiante."
 | `files.command` | no | `example` only: the run command shown in the terminal. For Rust it is one of `cargo run`, `cargo build`, `cargo test` or `cargo clippy`, each `--bin <stem>`, optionally with `--release`; it decides what is compared (see Real outputs). |
 | `files.deps` | no | `example` only: what the example needs to run. Java: Maven coordinates `group:artifact:version`, put on the classpath. Rust: crate names only, such as `["tokio", "serde"]`, each from the pin table in `crates/content/data/rust-examples/Cargo.toml`, which holds the exact versions and features. They belong to the file's own language (`files.lang`). |
 | `files.slot` | `trap`, `incident` | The slot id that links to the assessment half. |
+| `[[chapters.files.variants]]` | no | `idea` and `example` only: another track's version of the file ([ADR 035](adr/035-track-variants-in-the-core.md)), with `track` (a language track other than the file's own), `name` (its file name, as `files.name`) and, for an example, `command` and `deps` (as `files.command` and `files.deps`, in that track's language). At most one per track. Its code is a block in the same `##` section (see Track variants). |
+| `[[chapters.variants]]` | no | A language-bound chapter (`bound`) only: another track's version of the whole chapter ([ADR 035](adr/035-track-variants-in-the-core.md)), with `track` (a language track other than `bound`) and its own `[[chapters.variants.files]]` (the same keys as `[[chapters.files]]`, without `variants`). It has no `index`: it keeps its chapter's, and its slot ids are new ones, unique within the master. |
 
 The check rejects any key that only assessment uses (`answer`, `correct`,
 `line`, `bug_line`, `right`, `q`, `options`, `why`, `hint`), in `meta.toml`,
@@ -207,6 +209,7 @@ A lesson file is Markdown with TOML front matter between `+++` lines.
 | `hello` | The NPC's greeting lines, in order. |
 | `after` | The NPC's line once the lesson is done. |
 | `[techniques.<id>]` | `name` and `desc` of each technique listed in `meta.toml`. |
+| `[track_titles]` | Optional: the master's title for a track, such as `rust = "Money in Rust"`, for a core master whose required chapters are all language-bound. Both languages list the same tracks. The views do not carry it yet: its use waits on the owner (C1 plan, open question 2; [ADR 035](adr/035-track-variants-in-the-core.md)). |
 
 **Body:**
 
@@ -229,12 +232,83 @@ A lesson file is Markdown with TOML front matter between `+++` lines.
   `{{quiz:<slot-id>}}`. Its code, log, notes, panels, hint and explanation
   live in `lambdaria-quiz`.
 
-**Track variants.** The info string of a code block names its language. A
-track language (`java`, `kotlin`, `rust`, ...) makes the block that track's
-variant; any other language (`sql`, `yaml`, `bash`, `md`, ...) is shown to
-every track. When the core gains another track's variant of a file, the same
-`##` section gains another fenced block with that track's info string,
-followed by its own `output` and `notes`. The format does not change.
+**Track variants** ([ADR 035](adr/035-track-variants-in-the-core.md)). The
+info string of a code block names its language. A track language (`java`,
+`kotlin`, `rust`, ...) makes the block that track's variant; any other
+language (`sql`, `yaml`, `bash`, `md`, ...) is shown to every track. A
+player sees their track's variant, else one shown to every track, else the
+file's own code with the notice "shown in X" (spec 7.1); a guest sees the
+file's own code.
+
+- **A file's variant.** The first block of a section is the file's own
+  code, named by the `##` heading. Another track's variant is a later block
+  in the same section, with that track's info string followed by
+  `name=<file>`, its file name in this language, and then its own `output`
+  and `notes`. `meta.toml` lists it in `[[chapters.files.variants]]` with
+  its neutral `name`, `command` and `deps`; the shown command is the
+  variant's `command` with its `name` replaced by the block's, as for the
+  file itself. PT and EN both name the file, with the same extension.
+
+  ```toml
+  [[chapters.files]]
+  name = "Rtt.java"
+  role = "example"
+  lang = "java"
+  command = "java Rtt.java"
+
+  [[chapters.files.variants]]
+  track = "rust"
+  name = "rtt.rs"
+  command = "cargo run --bin rtt"
+  ```
+
+  ````md
+  ## Rtt.java
+
+  ```java
+  ...
+  ```
+
+  ```output
+  rtt = 60 ms
+  ```
+
+  ```rust name=rtt.rs
+  ...
+  ```
+
+  ```output
+  rtt = 60 ms
+  ```
+  ````
+
+- **A chapter's variant.** A language-bound chapter (`bound = "java"`) may
+  have another track's version, with its own title, summary, files, notes,
+  panels and slots. In `pt.md` and `en.md` it is a `#` heading with a
+  `{track=<id>}` suffix, right after its chapter's files, followed by its
+  summary and `##` sections as usual; `meta.toml` lists it in
+  `[[chapters.variants]]`. It keeps its chapter's index, so progress and
+  reviews count the same chapters for every track. The checks run on it as
+  on any chapter: files against `meta.toml`, note lines, lengths and PT/EN
+  parity.
+
+  ```md
+  # Money in Java
+
+  - ...
+
+  ## Money.java
+
+  ...
+
+  # Money in Rust {track=rust}
+
+  - ...
+
+  ## money.rs
+
+  ...
+  ```
 
 **Code per language** (owner decision 1 of the C0 plan). Each language has
 its own copy of the code. PT keeps the Atlas code verbatim. EN translates
@@ -272,8 +346,9 @@ Each `rust` block of an `example` file that has an `output` is run on the
 pinned toolchain (`crates/content/data/rust-examples/rust-toolchain.toml`,
 an exact release, not the game's `stable`; ADR 034). The run generates one
 Cargo workspace with `edition = "2024"`: one member per example, whose code
-is `src/bin/<stem>.rs` (the heading's file name, so `<stem>` uses only
-letters, digits and `_`), depending only on its own `files.deps`, with the
+is `src/bin/<stem>.rs` (the heading's file name, or a variant's
+`name=<file>`, so `<stem>` uses only letters, digits and `_`), depending
+only on its own `files.deps` (a variant's own `deps`), with the
 versions of the pin table and its committed `Cargo.lock`. The crates are
 built once for the whole run (15 minutes at most); then each example is
 judged by its `files.command` (`cargo run --bin <stem>` when there is none):
