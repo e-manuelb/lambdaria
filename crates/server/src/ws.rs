@@ -45,6 +45,11 @@ use crate::{AppState, boss, chat, filter, progress, study};
 /// 4000-4999 are reserved for applications by RFC 6455.
 pub const CLOSE_PROTOCOL_MISMATCH: u16 = CLOSE_NO_RECONNECT;
 
+/// How long the server waits, after sending its Close frame, for the
+/// client's Close to come back (RFC 6455 section 5.5.1). See
+/// [`finish_close`].
+const CLOSE_HANDSHAKE: Duration = Duration::from_secs(2);
+
 /// The query string of `/ws`, such as `?lang=en`.
 #[derive(Debug, Deserialize)]
 pub struct WsQuery {
@@ -211,6 +216,9 @@ struct Session {
     /// never sends an old one.
     progress: Option<ProgressView>,
     study: Study,
+    /// The server sent its Close frame, so the closing handshake must be
+    /// finished before the socket is dropped ([`finish_close`]).
+    closing: bool,
 }
 
 /// The study side of one connection (ADR 030).
@@ -717,6 +725,7 @@ async fn handle(
             counts: StudyCounts::default(),
         },
         rooms,
+        closing: false,
     };
 
     // The connection is closed when the client has sent nothing until this
@@ -779,8 +788,20 @@ async fn handle(
     }
     session.chat.counts.log();
     session.study.counts.log();
-    // Dropping the session drops the membership, which tells the room this
-    // guest left.
+    // Book ch. 19 (patterns): destructuring moves the fields we still need
+    // out of the session; `..` drops the rest here.
+    let Session {
+        mut socket,
+        member,
+        closing,
+        ..
+    } = session;
+    // Dropping the membership tells the room this guest left, and frees
+    // the account's seat, before any wait for the client below.
+    drop(member);
+    if closing {
+        finish_close(&mut socket).await;
+    }
 }
 
 impl Session {
@@ -1758,10 +1779,33 @@ impl Session {
         }
     }
 
+    /// Sends the Close frame. The handshake is finished once the session
+    /// ends (see `handle`).
     async fn close(&mut self, code: u16, reason: &'static str) {
         let timeout = self.rooms.settings().write_timeout;
         close_socket(&mut self.socket, code, reason, timeout).await;
+        self.closing = true;
     }
+}
+
+/// Finishes a close the server started: reads, and drops, whatever the
+/// client still sends until its own Close comes back and the stream ends,
+/// for at most [`CLOSE_HANDSHAKE`].
+///
+/// Dropping a socket with client frames still unread makes the operating
+/// system reset the connection instead of closing it, and a reset can
+/// throw away our Close frame before the browser reads it. The browser
+/// then reports 1006 instead of our code, and a replaced tab would
+/// reconnect and knock the new one out (board row 430).
+async fn finish_close(socket: &mut WebSocket) {
+    // Book ch. 17 (futures): `timeout` wraps the whole read loop, so a
+    // client that never answers cannot keep this task alive.
+    let _ = tokio::time::timeout(CLOSE_HANDSHAKE, async {
+        // `recv` gives `None` once the client's Close has been read and
+        // the handshake is over, and `Err` on a broken connection.
+        while let Some(Ok(_)) = socket.recv().await {}
+    })
+    .await;
 }
 
 /// Sends a Close frame with `code`, giving up after `timeout`.

@@ -202,6 +202,58 @@ async fn guest_tabs_both_stay(pool: PgPool) {
     assert_eq!(names_in_plaza(addr).await.len(), 2);
 }
 
+/// How many takeovers [`every_replaced_tab_gets_4001_under_load`] runs.
+const TAKEOVERS: usize = 50;
+
+/// Board row 430: under rapid takeovers, every replaced tab must get the
+/// 4001 close frame, never an abrupt end (a browser reports that as 1006
+/// and reconnects, knocking the new tab out). Each old tab keeps sending
+/// frames while it is replaced, as a busy tab does: the server must still
+/// finish the closing handshake instead of dropping the socket with frames
+/// unread, which resets the connection and loses the close frame.
+#[sqlx::test]
+async fn every_replaced_tab_gets_4001_under_load(pool: PgPool) {
+    let (_, ana) = account(&pool, "Ana", Lang::Pt, 0).await;
+    let addr = spawn_server(settings(), Some(pool.clone())).await;
+    let mut old = join(addr, Some(&ana), Lang::Pt).await.client;
+    let mut abrupt = Vec::new();
+    for round in 0..TAKEOVERS {
+        // Book ch. 17 (streams and sinks): `split` gives the sending half
+        // to its own task, so the old tab keeps sending while this task
+        // reads how it ends.
+        let (mut sink, mut stream) = old.split();
+        let busy = tokio::spawn(async move {
+            let ping = encode(&ClientMsg::Ping { nonce: 1 });
+            while sink.send(Message::text(ping.clone())).await.is_ok() {
+                tokio::task::yield_now().await;
+            }
+        });
+        let new = join(addr, Some(&ana), Lang::Pt).await;
+        let end = loop {
+            let frame = tokio::time::timeout(Duration::from_secs(2), stream.next())
+                .await
+                .expect("the server closes the old tab within 2 s");
+            match frame {
+                Some(Ok(Message::Close(Some(frame)))) => {
+                    break Some((u16::from(frame.code), frame.reason.to_string()));
+                }
+                Some(Ok(Message::Close(None))) | None | Some(Err(_)) => break None,
+                Some(Ok(_)) => {}
+            }
+        };
+        busy.abort();
+        if end != Some((CLOSE_REPLACED, CLOSE_REASON_REPLACED.to_string())) {
+            abrupt.push((round, end));
+        }
+        old = new.client;
+    }
+    assert!(
+        abrupt.is_empty(),
+        "{} of {TAKEOVERS} replaced tabs did not get 4001: {abrupt:?}",
+        abrupt.len()
+    );
+}
+
 /// How far the account got in `round-trip-time`.
 async fn rtt_required_done(pool: &PgPool, account: i64) -> i64 {
     let (n,): (i64,) = sqlx::query_as(
