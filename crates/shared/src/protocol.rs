@@ -817,9 +817,36 @@ mod tests {
         );
         pinned(
             ServerMsg::ChatAccess {
-                access: ChatAccess::NewAccount { opens_at: 9 },
+                access: ChatAccess::NewAccount {
+                    opens_at: 9,
+                    needs_lesson: true,
+                },
             },
-            r#"{"v":2,"msg":{"type":"chat_access","access":{"kind":"new_account","opens_at":9}}}"#,
+            r#"{"v":2,"msg":{"type":"chat_access","access":{"kind":"new_account","opens_at":9,"needs_lesson":true}}}"#,
+        );
+        pinned(
+            ServerMsg::ChatAccess {
+                access: ChatAccess::NeedsLesson,
+            },
+            r#"{"v":2,"msg":{"type":"chat_access","access":{"kind":"needs_lesson"}}}"#,
+        );
+        pinned(
+            ServerMsg::ChatRefused {
+                reason: ChatRefusal::NeedsLesson,
+            },
+            r#"{"v":2,"msg":{"type":"chat_refused","reason":{"kind":"needs_lesson"}}}"#,
+        );
+        // A server from before M3 Task 13 sends no `needs_lesson`.
+        assert_eq!(
+            decode::<ServerMsg>(
+                r#"{"v":2,"msg":{"type":"chat_access","access":{"kind":"new_account","opens_at":9}}}"#
+            ),
+            Ok(ServerMsg::ChatAccess {
+                access: ChatAccess::NewAccount {
+                    opens_at: 9,
+                    needs_lesson: false,
+                },
+            })
         );
         pinned(
             ServerMsg::ChatRefused {
@@ -835,6 +862,37 @@ mod tests {
             },
             r#"{"v":2,"msg":{"type":"chat_refused","reason":{"kind":"guest"}}}"#,
         );
+    }
+
+    /// What a client from before M3 Task 13 makes of the new access
+    /// frames: its `ChatAccess` had no `needs_lesson` and no
+    /// `NeedsLesson`.
+    #[test]
+    fn older_client_reads_the_lesson_half() {
+        #[derive(Debug, PartialEq, Deserialize)]
+        #[serde(tag = "kind", rename_all = "snake_case")]
+        enum OldChatAccess {
+            Open,
+            Guest,
+            NewAccount { opens_at: u64 },
+        }
+        // The extra field is ignored: the old client shows the wait.
+        let both = r#"{"kind":"new_account","opens_at":9,"needs_lesson":true}"#;
+        assert_eq!(
+            serde_json::from_str::<OldChatAccess>(both).ok(),
+            Some(OldChatAccess::NewAccount { opens_at: 9 })
+        );
+        // The new variant does not decode: the old client's `decode`
+        // fails and `Session::on_text` drops the frame.
+        let lesson = r#"{"kind":"needs_lesson"}"#;
+        assert!(serde_json::from_str::<OldChatAccess>(lesson).is_err());
+        // The frames it already knew are unchanged.
+        for (wire, old) in [
+            (r#"{"kind":"open"}"#, OldChatAccess::Open),
+            (r#"{"kind":"guest"}"#, OldChatAccess::Guest),
+        ] {
+            assert_eq!(serde_json::from_str::<OldChatAccess>(wire).ok(), Some(old));
+        }
     }
 
     #[test]

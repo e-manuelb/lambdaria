@@ -240,15 +240,19 @@ impl Field {
 /// The Fluent key shown for each reason the server can refuse a message:
 /// what [`Gate::field`] shows after [`Gate::on_refused`]. The tests use it
 /// to check every reason has a text in both languages.
+/// `None` for a reason that has no text yet.
 #[cfg(test)]
-pub fn refusal_key(reason: ChatRefusal) -> &'static str {
+pub fn refusal_key(reason: ChatRefusal) -> Option<&'static str> {
     // Book ch. 6 (match): no `_` arm, so a new reason does not compile
-    // until it gets a text.
+    // until it is answered here.
     match reason {
-        ChatRefusal::Guest => "chat-guest-locked",
-        ChatRefusal::NewAccount { .. } => "chat-new-account-hours",
-        ChatRefusal::SlowDown { .. } => "chat-slow-down",
-        ChatRefusal::Invalid => "chat-invalid",
+        ChatRefusal::Guest => Some("chat-guest-locked"),
+        ChatRefusal::NewAccount { .. } => Some("chat-new-account-hours"),
+        ChatRefusal::SlowDown { .. } => Some("chat-slow-down"),
+        ChatRefusal::Invalid => Some("chat-invalid"),
+        // Its text comes with M3 Task 18; until then the field stays as
+        // it is (see `Gate::field`).
+        ChatRefusal::NeedsLesson => None,
     }
 }
 
@@ -301,7 +305,16 @@ impl Gate {
         match reason {
             ChatRefusal::Guest => self.access = ChatAccess::Guest,
             ChatRefusal::NewAccount { opens_at } => {
-                self.access = ChatAccess::NewAccount { opens_at };
+                self.access = ChatAccess::NewAccount {
+                    opens_at,
+                    needs_lesson: false,
+                };
+            }
+            // No text for it yet (M3 Task 18): the refused text goes back
+            // into the field, so nothing typed is lost.
+            ChatRefusal::NeedsLesson => {
+                self.access = ChatAccess::NeedsLesson;
+                self.restore = self.sent.take();
             }
             ChatRefusal::SlowDown { retry_after_secs } => {
                 self.slow_until = now.saturating_add(u64::from(retry_after_secs));
@@ -333,11 +346,13 @@ impl Gate {
     pub fn field(&self, now: u64) -> Field {
         match self.access {
             ChatAccess::Guest => Field::Guest,
-            ChatAccess::NewAccount { opens_at } if opens_at > now => Field::NewAccount {
+            ChatAccess::NewAccount { opens_at, .. } if opens_at > now => Field::NewAccount {
                 // Whole hours, rounded up: "23 h" until the last second.
                 hours: (opens_at - now).div_ceil(3600),
             },
-            ChatAccess::Open | ChatAccess::NewAccount { .. } => {
+            // Until M3 Task 18 brings its text, a missing lesson shows the
+            // field as open; the server refuses the message anyway.
+            ChatAccess::Open | ChatAccess::NewAccount { .. } | ChatAccess::NeedsLesson => {
                 if self.slow_until > now {
                     Field::SlowDown {
                         seconds: self.slow_until - now,
@@ -626,6 +641,7 @@ mod tests {
         assert!(!gate.field(now).has_input());
         gate.on_access(ChatAccess::NewAccount {
             opens_at: now + 23 * 3600 - 10,
+            needs_lesson: false,
         });
         assert_eq!(gate.field(now), Field::NewAccount { hours: 23 });
         assert_eq!(gate.field(now + 1), Field::NewAccount { hours: 23 });
@@ -711,12 +727,14 @@ mod tests {
                 retry_after_secs: 3,
             },
             ChatRefusal::Invalid,
+            ChatRefusal::NeedsLesson,
         ];
         for reason in reasons {
             let mut gate = Gate::default();
             gate.on_refused(reason, 0);
-            // What the field shows after a refusal is that refusal's text.
-            assert_eq!(gate.field(0).key(), Some(refusal_key(reason)), "{reason:?}");
+            // What the field shows after a refusal is that refusal's text
+            // (none yet for `NeedsLesson`, M3 Task 18).
+            assert_eq!(gate.field(0).key(), refusal_key(reason), "{reason:?}");
         }
     }
 

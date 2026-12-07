@@ -24,6 +24,7 @@ use support::chat::{
     Player, account, assert_no_chat_pending, hold_the_clock, join, next_chat, next_msg,
     pause_clock, progress_and_hidden, say, say_and_read, send, settings, spawn_server, stored,
 };
+use support::study::{Recorder, catalog, play_rtt_chapter_1, spawn_study_server, study_settings};
 
 /// The `Said` a player gets for a message from `from`.
 fn said_text(msg: &ServerMsg, from: &Player) -> String {
@@ -81,7 +82,7 @@ async fn new_account_say_is_refused_until_wait_ends(pool: PgPool) {
     assert_eq!(veteran.access, ChatAccess::Open);
 
     let mut a = join(addr, Some(&fresh), Lang::Pt).await;
-    let ChatAccess::NewAccount { opens_at } = a.access else {
+    let ChatAccess::NewAccount { opens_at, .. } = a.access else {
         panic!("expected NewAccount, got {:?}", a.access);
     };
     let expected = unix_now() + WAIT;
@@ -528,4 +529,196 @@ async fn purge_deletes_older_than_30_days(pool: PgPool) {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     task.abort();
+}
+
+// The "1 completed lesson" half of the wait (M3 Task 13; spec 9, open
+// question 2: one finished chapter).
+
+/// The chat tests' study settings with the lesson half on, as in
+/// production, and a chat wait of `wait`.
+fn lesson_settings(wait: Duration) -> Settings {
+    Settings {
+        new_account_needs_lesson: true,
+        new_account_chat_wait: wait,
+        // Tests that move the clock past the wait must not hit the idle
+        // timeout on the way.
+        idle_timeout: wait * 2 + Duration::from_secs(120),
+        ..study_settings()
+    }
+}
+
+/// Says `text` through a study client and returns the next chat frame.
+async fn rec_say(rec: &mut Recorder, text: &str) -> ServerMsg {
+    rec.send(ClientMsg::Say {
+        text: text.to_string(),
+    })
+    .await;
+    next_chat(&mut rec.client).await
+}
+
+fn needs_lesson_refused() -> ServerMsg {
+    ServerMsg::ChatRefused {
+        reason: ChatRefusal::NeedsLesson,
+    }
+}
+
+#[sqlx::test]
+async fn new_account_needs_a_chapter(pool: PgPool) {
+    const WAIT: u64 = 60;
+    let (_, fresh) = account(&pool, "Fresh", Lang::Pt, 0).await;
+    let _clock = pause_clock();
+    let clock = hold_the_clock();
+    let addr = spawn_server(
+        lesson_settings(Duration::from_secs(WAIT)),
+        Some(pool.clone()),
+    )
+    .await;
+
+    // Both halves missing: the wait, with the lesson flagged on it.
+    let mut a = join(addr, Some(&fresh), Lang::Pt).await;
+    let ChatAccess::NewAccount {
+        opens_at,
+        needs_lesson: true,
+    } = a.access
+    else {
+        panic!("expected NewAccount with needs_lesson, got {:?}", a.access);
+    };
+    assert_eq!(
+        say_and_read(&mut a, "oi").await,
+        ServerMsg::ChatRefused {
+            reason: ChatRefusal::NewAccount { opens_at }
+        }
+    );
+
+    // The wait ends, the lesson is still missing: the server says so on
+    // its own, and keeps refusing.
+    tokio::time::advance(Duration::from_secs(WAIT)).await;
+    assert_eq!(
+        next_chat(&mut a.client).await,
+        ServerMsg::ChatAccess {
+            access: ChatAccess::NeedsLesson
+        }
+    );
+    assert_eq!(say_and_read(&mut a, "oi").await, needs_lesson_refused());
+    assert_eq!(stored(&pool).await, 0);
+    drop(clock);
+}
+
+#[sqlx::test]
+async fn chapter_done_opens_chat_after_wait(pool: PgPool) {
+    const WAIT: u64 = 24 * 60 * 60;
+    let (_, cookie) = account(&pool, "Ana", Lang::En, 0).await;
+    let catalog = catalog(&pool, true).await;
+    let _clock = pause_clock();
+    let clock = hold_the_clock();
+    let addr = spawn_study_server(
+        lesson_settings(Duration::from_secs(WAIT)),
+        Some(pool.clone()),
+        Some(catalog),
+    )
+    .await;
+    let player = join(addr, Some(&cookie), Lang::En).await;
+    let ChatAccess::NewAccount {
+        opens_at,
+        needs_lesson: true,
+    } = player.access
+    else {
+        panic!(
+            "expected NewAccount with needs_lesson, got {:?}",
+            player.access
+        );
+    };
+    let mut rec = Recorder::new(player.client);
+
+    // The chapter is done, the wait is not: only the lesson flag goes.
+    assert!(matches!(
+        play_rtt_chapter_1(&mut rec).await,
+        ServerMsg::ChapterDone { .. }
+    ));
+    assert_eq!(
+        next_chat(&mut rec.client).await,
+        ServerMsg::ChatAccess {
+            access: ChatAccess::NewAccount {
+                opens_at,
+                needs_lesson: false
+            }
+        }
+    );
+    assert_eq!(
+        rec_say(&mut rec, "oi").await,
+        ServerMsg::ChatRefused {
+            reason: ChatRefusal::NewAccount { opens_at }
+        }
+    );
+
+    // The wait ends: now both halves are done.
+    tokio::time::advance(Duration::from_secs(WAIT)).await;
+    assert_eq!(
+        next_chat(&mut rec.client).await,
+        ServerMsg::ChatAccess {
+            access: ChatAccess::Open
+        }
+    );
+    assert!(matches!(
+        rec_say(&mut rec, "hello").await,
+        ServerMsg::Said { .. }
+    ));
+    assert_eq!(stored(&pool).await, 1);
+    drop(clock);
+}
+
+#[sqlx::test]
+async fn account_with_messages_keeps_chat(pool: PgPool) {
+    // A staging test account that chatted before this rule existed, and
+    // never finished a chapter.
+    let (veteran, cookie) = account(&pool, "Vera", Lang::Pt, 0).await;
+    sqlx::query("INSERT INTO messages (room, account_id, text) VALUES ('plaza:pt:1', $1, 'oi')")
+        .bind(veteran)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (_, fresh) = account(&pool, "Fresh", Lang::Pt, 0).await;
+    let addr = spawn_server(lesson_settings(Duration::ZERO), Some(pool.clone())).await;
+
+    let mut v = join(addr, Some(&cookie), Lang::Pt).await;
+    assert_eq!(v.access, ChatAccess::Open);
+    let said = say_and_read(&mut v, "ainda aqui").await;
+    assert_eq!(said_text(&said, &v), "ainda aqui");
+
+    // Someone else's messages don't count for a new account.
+    let f = join(addr, Some(&fresh), Lang::Pt).await;
+    assert_eq!(f.access, ChatAccess::NeedsLesson);
+}
+
+#[sqlx::test]
+async fn access_frame_updates_after_chapter(pool: PgPool) {
+    let (_, cookie) = account(&pool, "Ana", Lang::En, 0).await;
+    let catalog = catalog(&pool, true).await;
+    let addr = spawn_study_server(
+        lesson_settings(Duration::ZERO),
+        Some(pool.clone()),
+        Some(catalog),
+    )
+    .await;
+    let player = join(addr, Some(&cookie), Lang::En).await;
+    assert_eq!(player.access, ChatAccess::NeedsLesson);
+    let mut rec = Recorder::new(player.client);
+    assert_eq!(rec_say(&mut rec, "oi").await, needs_lesson_refused());
+
+    // Book ch. 11 (tests): the frame must come on this connection, with
+    // no reconnect, right after the chapter's progress.
+    assert!(matches!(
+        play_rtt_chapter_1(&mut rec).await,
+        ServerMsg::ChapterDone { .. }
+    ));
+    assert_eq!(
+        next_chat(&mut rec.client).await,
+        ServerMsg::ChatAccess {
+            access: ChatAccess::Open
+        }
+    );
+    assert!(matches!(
+        rec_say(&mut rec, "hello").await,
+        ServerMsg::Said { .. }
+    ));
 }

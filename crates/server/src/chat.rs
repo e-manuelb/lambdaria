@@ -1,5 +1,5 @@
 //! Chat messages in the database (ADR 025): storing one before its room
-//! hears it, the new-account wait, and deleting messages (and reports,
+//! hears it, the new-account wait and its lesson half, and deleting messages (and reports,
 //! ADR 027) after 30 days.
 //!
 //! The connection task calls these, never the room: a room must not await
@@ -92,6 +92,24 @@ pub(crate) async fn wait_left(
         opens.ceil() as u64,
         Duration::from_secs_f64(opens - now),
     )))
+}
+
+/// Whether `account` must still finish a chapter before it may chat
+/// (spec 9: "1 completed lesson"; M3 Task 13). Any finished chapter
+/// counts, required or extra. An account with a stored message already
+/// chatted before this rule, and counts as done too, so it is never locked
+/// out again.
+pub(crate) async fn needs_lesson(pool: &PgPool, account: i64) -> Result<bool, sqlx::Error> {
+    let (needs,): (bool,) = sqlx::query_as(
+        "SELECT NOT EXISTS (SELECT 1 FROM progress_chapters
+                            WHERE account_id = $1
+                              AND (required_done > 0 OR extra_done_at IS NOT NULL))
+            AND NOT EXISTS (SELECT 1 FROM messages WHERE account_id = $1)",
+    )
+    .bind(account)
+    .fetch_one(pool)
+    .await?;
+    Ok(needs)
 }
 
 /// What one purge deleted.

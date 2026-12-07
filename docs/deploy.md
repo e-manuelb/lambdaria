@@ -421,6 +421,7 @@ next to the OAuth secrets; `compose.yml` loads it with `env_file:`
 | `LAMBDARIA_CLIENT_ORIGIN` | `https://staging.lambdaria.dev` | The only origin whose pages may send `POST`s and open the WebSocket (others get 403), and the only one CORS lets read the account routes with the cookie. The client's page is served from there, so its `wss://api-staging.lambdaria.dev/ws` carries that `Origin`. |
 | `LAMBDARIA_LOGIN_ALLOWLIST` | the secret `STAGING_LOGIN_ALLOWLIST` (empty while unset) | Who may sign in: GitHub numeric ids separated by commas, or `*`. Unset means nobody; guests still play. |
 | `LAMBDARIA_NEW_ACCOUNT_CHAT_WAIT_SECS` | `0` | Seconds a new account waits after its first-login profile before it may chat (ADR 025). Unset: 86 400 (24 h, spec 9). Staging uses 0 so the allowlisted test accounts chat at once. |
+| `LAMBDARIA_NEW_ACCOUNT_NEEDS_LESSON` | unset (on) | Whether a new account must also finish one chapter before it may chat, the lesson half of the wait (spec 9, ADR 025 note of 2026-12-07). Unset, empty or `1`: on; `0`: off; anything else stops the server at start. An account with a stored chat message counts as done. Staging keeps it on, so the rule is tested there too; it is set to `0` only if the owner asks. |
 | `LAMBDARIA_REVIEW_DAY_SECS` | unset | Seconds in one "day" of the spaced-review ladder of 3, 7, 30 and 90 days (ADR 031). Unset: 86 400 (24 h); `0` is refused. Only for local QA, to see a finished master become due in minutes. |
 
 The staging image is built without the `dev-login` feature; the deploy

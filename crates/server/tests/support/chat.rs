@@ -23,11 +23,12 @@ pub const CLIENT_ORIGIN: &str = "https://staging.lambdaria.dev";
 pub type Client = WebSocketStream<MaybeTlsStream<TcpStream>>;
 
 /// Settings for a chat test: the client origin, and no waiting period
-/// unless a test sets one.
+/// (neither the time nor the lesson half) unless a test sets one.
 pub fn settings() -> Settings {
     Settings {
         client_origin: Some(CLIENT_ORIGIN.to_string()),
         new_account_chat_wait: Duration::ZERO,
+        new_account_needs_lesson: false,
         ..Settings::default()
     }
 }

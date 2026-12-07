@@ -93,6 +93,10 @@ pub struct Settings {
     /// How long after its first-login profile a new account waits before
     /// it may chat (`LAMBDARIA_NEW_ACCOUNT_CHAT_WAIT_SECS`; spec 9: 24 h).
     pub new_account_chat_wait: Duration,
+    /// Whether a new account must also finish a chapter before it may
+    /// chat (`LAMBDARIA_NEW_ACCOUNT_NEEDS_LESSON`; spec 9: "1 completed
+    /// lesson"). An account with a stored message counts as done.
+    pub new_account_needs_lesson: bool,
     /// Chat messages one account may send in `chat_window`, from all its
     /// connections together.
     pub chat_messages: u32,
@@ -129,6 +133,7 @@ impl Default for Settings {
             session_ttl: auth::session::SESSION_TTL,
             github: None,
             new_account_chat_wait: config::DEFAULT_NEW_ACCOUNT_CHAT_WAIT,
+            new_account_needs_lesson: true,
             chat_messages: 5,
             chat_window: Duration::from_secs(10),
             message_retention: chat::RETENTION,
