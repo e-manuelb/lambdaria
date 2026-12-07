@@ -2229,6 +2229,9 @@
       .dl-row .btn {
         width: auto;
         min-width: 132px;
+        /* Board row 386: a label never breaks; on a narrow phone the
+           row wraps whole buttons instead. */
+        white-space: nowrap;
       }
       .chl {
         list-style: none;
