@@ -262,8 +262,13 @@ async fn profile_needs_session_and_client_origin(pool: PgPool) {
 async fn spawn_server(pool: PgPool) -> SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
+    // Book ch. 13 (closures): an `async move` block takes ownership of
+    // every variable it uses. Build the server's pool here and move only
+    // that one in, so the caller's clone of the test pool is dropped when
+    // this function returns instead of living as long as the server
+    // (board row 379).
+    let pool = support::server_pool(&pool);
     tokio::spawn(async move {
-        let pool = support::server_pool(&pool);
         axum::serve(listener, app_with(settings(), Some(pool)))
             .await
             .unwrap();
