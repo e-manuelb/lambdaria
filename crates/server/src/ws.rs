@@ -18,7 +18,7 @@ use axum::http::HeaderMap;
 use axum::response::Response;
 use lambdaria_shared::battle::Outcome;
 use lambdaria_shared::chat::ChatText;
-use lambdaria_shared::content::Lang as ContentLang;
+use lambdaria_shared::content::{Lang as ContentLang, Track};
 use lambdaria_shared::crate_version;
 use lambdaria_shared::progress::{Missing, Progress};
 use lambdaria_shared::protocol::{
@@ -84,6 +84,9 @@ enum Player {
         name: String,
         look: Look,
         lang: Lang,
+        /// The track chosen at first login (M2): it picks the question,
+        /// trap and incident variants the account is asked (ADR 035).
+        track: Option<Track>,
         writer: Writer,
     },
 }
@@ -125,6 +128,10 @@ pub async fn upgrade(
     let player = match auth::signed_in(state.pool.as_ref(), &headers).await {
         Ok(account) => match (account.player(), state.pool.clone()) {
             (Some((name, look, lang)), Some(pool)) => {
+                // Book ch. 6 (`Option`): `and_then` parses the stored id
+                // only when there is one; an unknown id is `None`, and the
+                // account then gets the originals, as a guest does.
+                let track = account.track.as_deref().and_then(Track::from_id);
                 let settings = &state.settings;
                 // Both halves of a new account's wait: the time, then the
                 // lesson (when it applies). Book ch. 9 (`?`): an async block
@@ -142,6 +149,7 @@ pub async fn upgrade(
                         name,
                         look,
                         lang,
+                        track,
                         writer: Writer {
                             account: account.id,
                             pool,
@@ -232,6 +240,8 @@ struct Study {
     catalog: Option<Arc<Catalog>>,
     /// The player's language: the account's, or the guest's `?lang`.
     lang: Lang,
+    /// The account's track; `None` for a guest, who gets the originals.
+    track: Option<Track>,
     /// The chapter going on, if any.
     current: Option<study::Session>,
     /// The boss fight going on, if any (ADR 033). Starting a chapter or a
@@ -644,6 +654,10 @@ async fn handle(
     let player_lang = match &player {
         Player::Guest { lang } | Player::Account { lang, .. } => *lang,
     };
+    let player_track = match &player {
+        Player::Guest { .. } => None,
+        Player::Account { track, .. } => *track,
+    };
     let (member, writer, progress) = match player {
         Player::Guest { lang } => (rooms.join(lang), None, None),
         Player::Account {
@@ -651,6 +665,7 @@ async fn handle(
             look,
             lang,
             writer,
+            ..
         } => {
             // The seat first, before any read: an older connection of the
             // account is told to end now, so it stops playing while this
@@ -712,6 +727,7 @@ async fn handle(
         study: Study {
             catalog,
             lang: player_lang,
+            track: player_track,
             current: None,
             fight: None,
             guest_progress: Progress::default(),
@@ -1270,6 +1286,7 @@ impl Session {
             &lesson,
             master_assessment,
             lang,
+            self.study.track,
             step,
             study::Rng::new(shuffle_seed()),
         )?;
@@ -1381,7 +1398,10 @@ impl Session {
         // finished a chapter since this connection opened.
         self.reload_progress().await;
         let player = match &self.progress {
-            Some(view) => study::Player::Account(&view.progress),
+            Some(view) => study::Player::Account {
+                progress: &view.progress,
+                track: self.study.track,
+            },
             None => study::Player::Guest(&self.study.guest_progress),
         };
         let session = study::start(
@@ -1628,7 +1648,10 @@ impl Session {
         // Another tab may have finished a master or beaten a boss.
         self.reload_progress().await;
         let player = match &self.progress {
-            Some(view) => study::Player::Account(&view.progress),
+            Some(view) => study::Player::Account {
+                progress: &view.progress,
+                track: self.study.track,
+            },
             None => study::Player::Guest(&self.study.guest_progress),
         };
         let mut fight = boss::start(
@@ -1933,6 +1956,7 @@ mod tests {
             study: Study {
                 catalog: None,
                 lang: Lang::Pt,
+                track: None,
                 current: None,
                 fight: None,
                 guest_progress: Progress::default(),
@@ -2037,6 +2061,7 @@ mod tests {
             name: "Ana".to_string(),
             look: crate::guest::look(),
             lang: Lang::Pt,
+            track: None,
             writer: Writer {
                 account: ANA,
                 pool: broken_pool(),

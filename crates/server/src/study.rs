@@ -27,7 +27,7 @@ use lambdaria_content::bundle::{
     AnswerKey, IncidentItemText, MasterAssessment, QuestionItem, QuestionItemText, TrapItemText,
 };
 use lambdaria_content::quiz;
-use lambdaria_shared::content::{IslandRef, Lang, MasterId, QuestionId, SlotId};
+use lambdaria_shared::content::{IslandRef, Lang, MasterId, QuestionId, SlotId, Track};
 use lambdaria_shared::lesson::{FileRoleView, LessonView, MasterOutline, Outline};
 use lambdaria_shared::progress::{self, ChapterProgress, Progress};
 use lambdaria_shared::protocol::ServerMsg;
@@ -44,8 +44,23 @@ pub enum Player<'a> {
     /// receipts and the chapters finished here say, ADR 031); only the
     /// first island of each track.
     Guest(&'a Progress),
-    /// A signed-in account, with its progress.
-    Account(&'a Progress),
+    /// A signed-in account, with its progress and the track it chose at
+    /// first login (M2), which picks the variants it is asked (ADR 035).
+    Account {
+        progress: &'a Progress,
+        track: Option<Track>,
+    },
+}
+
+impl Player<'_> {
+    /// The track whose variants this player gets: the account's; `None`
+    /// for a guest, who gets the originals.
+    pub fn track(&self) -> Option<Track> {
+        match self {
+            Player::Guest(_) => None,
+            Player::Account { track, .. } => *track,
+        }
+    }
 }
 
 /// A small random number generator for shuffling options (SplitMix64).
@@ -229,16 +244,20 @@ pub fn start(
             }
             progress
         }
-        Player::Account(progress) => progress,
+        Player::Account { progress, .. } => progress,
     };
     if !progress::open_islands(outline, progress).contains(island) {
         return Err(StudyRefusal::Locked);
     }
-    let view = lesson
+    let track = player.track();
+    let chapter_view = lesson
         .chapters
         .iter()
         .find(|view| view.index == chapter)
         .ok_or(StudyRefusal::Locked)?;
+    // The version the player sees: a language-bound chapter's variant for
+    // the player's track, else the chapter. Its slots are the ones asked.
+    let view = chapter_view.for_track(track);
     let done = progress
         .chapters
         .get(&master.id)
@@ -258,7 +277,7 @@ pub fn start(
         .iter()
         .filter_map(|file| Some((file, file.slot.clone()?)))
         .map(|(file, id)| {
-            let item = slot_item(assessment, file.role, &file.lang, &id, lang)?;
+            let item = slot_item(assessment, file.role, &file.lang, &id, lang, track)?;
             Ok(Slot {
                 id,
                 item,
@@ -268,10 +287,9 @@ pub fn start(
         })
         .collect::<Result<Vec<Slot>, StudyRefusal>>()?;
     let questions = assessment
-        .map(|master| master.questions.as_slice())
+        .map(|master| master.chapter_questions(chapter_view, track))
         .unwrap_or_default()
         .iter()
-        .filter(|item| item.chapter == Some(chapter))
         .map(|item| question(item, lang))
         .collect::<Result<Vec<Question>, StudyRefusal>>()?;
     Ok(Session {
@@ -287,9 +305,10 @@ pub fn start(
     })
 }
 
-/// Starts a review of `lesson`'s master, on ladder step `step`, or says
-/// why not. The caller has already checked that the player is an account
-/// and that the master's review is due (both need the database).
+/// Starts a review of `lesson`'s master, on ladder step `step`, for an
+/// account on `track`, or says why not. The caller has already checked
+/// that the player is an account and that the master's review is due
+/// (both need the database).
 ///
 /// Up to [`review::REVIEW_QUESTIONS`] questions are drawn as the Atlas
 /// does: the required chapters (never the extra one) in a random order,
@@ -297,34 +316,34 @@ pub fn start(
 /// chapter in turn until there are enough. So they come from different
 /// chapters whenever the master has enough chapters, and a master with
 /// fewer questions gets fewer.
+///
+/// Each chapter's questions are the ones a chapter session would ask the
+/// player (`MasterAssessment::chapter_questions`): the track's variants
+/// keep their question's id, so the same draw gives the same ids on every
+/// track, and so does the review ladder.
 pub fn start_review(
     lesson: &LessonView,
     assessment: Option<&MasterAssessment>,
     lang: Lang,
+    track: Option<Track>,
     step: u8,
     mut rng: Rng,
 ) -> Result<Session, StudyRefusal> {
     let assessment = assessment.ok_or(StudyRefusal::AssessmentUnavailable)?;
-    let required: Vec<u8> = lesson
+    let required: Vec<_> = lesson
         .chapters
         .iter()
         .filter(|chapter| !chapter.extra)
-        .map(|chapter| chapter.index)
         .collect();
     // Book ch. 8 (vectors): one queue of questions per required chapter,
     // each shuffled, and the queues shuffled too.
-    let mut queues: Vec<Vec<&QuestionItem>> = Vec::new();
+    let mut queues: Vec<Vec<QuestionItem>> = Vec::new();
     for i in rng.order(required.len()) {
-        let chapter = required[usize::from(i)];
-        let items: Vec<&QuestionItem> = assessment
-            .questions
-            .iter()
-            .filter(|item| item.chapter == Some(chapter))
-            .collect();
-        let queue: Vec<&QuestionItem> = rng
+        let items = assessment.chapter_questions(required[usize::from(i)], track);
+        let queue: Vec<QuestionItem> = rng
             .order(items.len())
             .into_iter()
-            .map(|j| items[usize::from(j)])
+            .map(|j| items[usize::from(j)].clone())
             .collect();
         if !queue.is_empty() {
             queues.push(queue);
@@ -336,10 +355,7 @@ pub fn start_review(
     // when a round finds none left.
     let mut round = 0;
     while drawn.len() < review::REVIEW_QUESTIONS {
-        let next: Vec<&QuestionItem> = queues
-            .iter()
-            .filter_map(|queue| queue.get(round).copied())
-            .collect();
+        let next: Vec<&QuestionItem> = queues.iter().filter_map(|queue| queue.get(round)).collect();
         if next.is_empty() {
             break;
         }
@@ -384,6 +400,7 @@ fn slot_item(
     file_lang: &str,
     id: &SlotId,
     lang: Lang,
+    track: Option<Track>,
 ) -> Result<SlotItem, StudyRefusal> {
     let missing = StudyRefusal::AssessmentUnavailable;
     let assessment = assessment.ok_or(missing)?;
@@ -396,11 +413,17 @@ fn slot_item(
                 .iter()
                 .find(|trap| trap.slot == id.as_str())
                 .ok_or(missing)?;
+            // Book ch. 6 (`Option` and `match`): the track's variant, with
+            // its own line, language and text, or the trap itself.
+            let (line, code_lang, texts) = match trap.variant(track) {
+                Some(variant) => (variant.line, variant.lang.as_str(), &variant.texts),
+                None => (trap.line, file_lang, &trap.texts),
+            };
             Ok(SlotItem::Trap {
-                line: trap.line,
-                lang: file_lang.to_string(),
+                line,
+                lang: code_lang.to_string(),
                 nature: trap.nature.map(nature),
-                text: in_lang(&trap.texts, lang).ok_or(missing)?.clone(),
+                text: in_lang(texts, lang).ok_or(missing)?.clone(),
             })
         }
         FileRoleView::Incident => {
@@ -409,9 +432,13 @@ fn slot_item(
                 .iter()
                 .find(|incident| incident.slot == id.as_str())
                 .ok_or(missing)?;
+            let (answer, texts) = match incident.variant(track) {
+                Some(variant) => (variant.answer, &variant.texts),
+                None => (incident.answer, &incident.texts),
+            };
             Ok(SlotItem::Incident {
-                answer: incident.answer,
-                text: in_lang(&incident.texts, lang).ok_or(missing)?.clone(),
+                answer,
+                text: in_lang(texts, lang).ok_or(missing)?.clone(),
             })
         }
         FileRoleView::Idea | FileRoleView::Example => Err(missing),
@@ -827,8 +854,10 @@ pub fn record(outline: &Outline, before: &Progress, finished: &Finished) -> Reco
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lambdaria_content::bundle::{IncidentItem, TrapItem};
-    use lambdaria_shared::content::{TechniqueId, Track};
+    use lambdaria_content::bundle::{
+        IncidentItem, IncidentVariantItem, QuestionVariantItem, TrapItem, TrapVariantItem,
+    };
+    use lambdaria_shared::content::TechniqueId;
     use lambdaria_shared::lesson::{ChapterView, FileView, IslandOutline, TrackOutline};
 
     fn m(id: &str) -> MasterId {
@@ -942,6 +971,7 @@ mod tests {
                 },
             )]
             .into(),
+            variants: Vec::new(),
         }
     }
 
@@ -980,6 +1010,7 @@ mod tests {
                     },
                 )]
                 .into(),
+                variants: Vec::new(),
             }],
             incidents: vec![IncidentItem {
                 slot: "c1-incident".to_string(),
@@ -997,6 +1028,7 @@ mod tests {
                     },
                 )]
                 .into(),
+                variants: Vec::new(),
             }],
         }
     }
@@ -1006,7 +1038,10 @@ mod tests {
             &outline(),
             &lesson(),
             Some(&assessment()),
-            Player::Account(&Progress::default()),
+            Player::Account {
+                progress: &Progress::default(),
+                track: None,
+            },
             Lang::En,
             1,
             Rng::new(seed),
@@ -1319,11 +1354,25 @@ mod tests {
         let none = Progress::default();
         // The extra chapter needs the required one.
         assert_eq!(
-            start_as(Player::Account(&none), 2).unwrap_err(),
+            start_as(
+                Player::Account {
+                    progress: &none,
+                    track: None,
+                },
+                2
+            )
+            .unwrap_err(),
             StudyRefusal::OutOfOrder
         );
         assert_eq!(
-            start_as(Player::Account(&none), 3).unwrap_err(),
+            start_as(
+                Player::Account {
+                    progress: &none,
+                    track: None,
+                },
+                3
+            )
+            .unwrap_err(),
             StudyRefusal::Locked
         );
         let mut done = Progress::default();
@@ -1334,9 +1383,27 @@ mod tests {
                 extra_done: false,
             },
         );
-        assert!(start_as(Player::Account(&done), 2).is_ok());
+        assert!(
+            start_as(
+                Player::Account {
+                    progress: &done,
+                    track: None,
+                },
+                2
+            )
+            .is_ok()
+        );
         // A done chapter may be taken again.
-        assert!(start_as(Player::Account(&done), 1).is_ok());
+        assert!(
+            start_as(
+                Player::Account {
+                    progress: &done,
+                    track: None,
+                },
+                1
+            )
+            .is_ok()
+        );
         // The first island is a guest's.
         assert!(start_as(Player::Guest(&Progress::default()), 1).is_ok());
         // A guest's receipts count as its progress: chapter 1 done opens
@@ -1485,8 +1552,15 @@ mod tests {
         let (lesson, assessment) = review_master(&[2, 2, 2, 2]);
         let mut drawn = std::collections::BTreeSet::new();
         for seed in 0..32 {
-            let mut session =
-                start_review(&lesson, Some(&assessment), Lang::En, 0, Rng::new(seed)).unwrap();
+            let mut session = start_review(
+                &lesson,
+                Some(&assessment),
+                Lang::En,
+                None,
+                0,
+                Rng::new(seed),
+            )
+            .unwrap();
             assert_eq!(
                 session.started(),
                 ServerMsg::ReviewStarted {
@@ -1513,7 +1587,7 @@ mod tests {
         // the rest from the bigger one.
         let (lesson, assessment) = review_master(&[1, 3]);
         let mut session =
-            start_review(&lesson, Some(&assessment), Lang::En, 0, Rng::new(3)).unwrap();
+            start_review(&lesson, Some(&assessment), Lang::En, None, 0, Rng::new(3)).unwrap();
         let mut chapters = review_chapters(&mut session);
         chapters.sort();
         assert_eq!(chapters, [1, 2, 2]);
@@ -1521,12 +1595,12 @@ mod tests {
         // Fewer questions than three: all of them.
         let (lesson, assessment) = review_master(&[1, 1]);
         let mut session =
-            start_review(&lesson, Some(&assessment), Lang::En, 0, Rng::new(3)).unwrap();
+            start_review(&lesson, Some(&assessment), Lang::En, None, 0, Rng::new(3)).unwrap();
         assert_eq!(review_chapters(&mut session).len(), 2);
 
         // Without the assessment nothing can be reviewed.
         assert_eq!(
-            start_review(&lesson, None, Lang::En, 0, Rng::new(0)).unwrap_err(),
+            start_review(&lesson, None, Lang::En, None, 0, Rng::new(0)).unwrap_err(),
             StudyRefusal::AssessmentUnavailable
         );
     }
@@ -1535,7 +1609,7 @@ mod tests {
     fn review_with_a_wrong_answer_fails_and_cannot_be_finished_as_a_chapter() {
         let (lesson, assessment) = review_master(&[1, 1, 1]);
         let mut session =
-            start_review(&lesson, Some(&assessment), Lang::En, 2, Rng::new(9)).unwrap();
+            start_review(&lesson, Some(&assessment), Lang::En, None, 2, Rng::new(9)).unwrap();
         assert_eq!(session.finish(), Err(StudyRefusal::NoSession));
         let asked = session.next_question().unwrap();
         let ServerMsg::QuestionAsked { id, .. } = &asked else {
@@ -1567,6 +1641,324 @@ mod tests {
                 next_due_in_days: 1,
             }
         );
+    }
+
+    // -----------------------------------------------------------------
+    // Track variants (C1 Task 4, ADR 035)
+    // -----------------------------------------------------------------
+
+    /// `assessment()` with Rust variants of the choice question (`c1-q1`,
+    /// three options, the first right), the bug question (`c1-q2`, line
+    /// 2), the trap (line 1) and the incident (option 2 of 3).
+    fn variant_assessment() -> MasterAssessment {
+        let mut assessment = assessment();
+        let text = |q: &str, options: &[&str], code: Option<&str>| QuestionItemText {
+            q: Some(q.to_string()),
+            options: strings(options),
+            code: code.map(str::to_string),
+            why: format!("why {q}"),
+        };
+        assessment.questions[0].variants = vec![QuestionVariantItem {
+            track: Track::Rust,
+            key: AnswerKey::Choice { answer: 0 },
+            tag: "rust".to_string(),
+            lang: Some("rust".to_string()),
+            texts: [(Lang::Pt, text("rust q1", &["uno", "dos", "tres"], None))].into(),
+        }];
+        assessment.questions[1].variants = vec![QuestionVariantItem {
+            track: Track::Rust,
+            key: AnswerKey::Bug { line: 2 },
+            tag: "rust".to_string(),
+            lang: Some("rust".to_string()),
+            texts: [(Lang::Pt, text("rust q2", &[], Some("fn\nmain\nx")))].into(),
+        }];
+        assessment.traps[0].variants = vec![TrapVariantItem {
+            track: Track::Rust,
+            line: 1,
+            lang: "rust".to_string(),
+            texts: [(
+                Lang::Pt,
+                TrapItemText {
+                    code: "r1\nr2".to_string(),
+                    hint: "rust trap hint".to_string(),
+                    why: "rust trap why".to_string(),
+                    panels: Vec::new(),
+                },
+            )]
+            .into(),
+        }];
+        assessment.incidents[0].variants = vec![IncidentVariantItem {
+            track: Track::Rust,
+            answer: 2,
+            texts: [(
+                Lang::Pt,
+                IncidentItemText {
+                    log: "rust log".to_string(),
+                    notes: BTreeMap::new(),
+                    q: "rust incident q".to_string(),
+                    options: strings(&["ra", "rb", "rc"]),
+                    hint: None,
+                    why: "rust incident why".to_string(),
+                    panels: Vec::new(),
+                },
+            )]
+            .into(),
+        }];
+        assessment
+    }
+
+    /// Chapter 1 of `variant_assessment()` for `player`.
+    fn variant_session(player: Player<'_>) -> Session {
+        start(
+            &outline(),
+            &lesson(),
+            Some(&variant_assessment()),
+            player,
+            Lang::En,
+            1,
+            Rng::new(11),
+        )
+        .expect("chapter 1 starts")
+    }
+
+    fn account(track: Option<Track>) -> Player<'static> {
+        // Book ch. 10 (lifetimes): a `static` lives for the whole program,
+        // so the `&'static Progress` it lends outlives any session.
+        static NONE: std::sync::LazyLock<Progress> = std::sync::LazyLock::new(Progress::default);
+        Player::Account {
+            progress: &NONE,
+            track,
+        }
+    }
+
+    /// The trap's code and language, the incident's options and the first
+    /// question's options, as `player` is shown them.
+    fn shown_versions(player: Player<'_>) -> (String, String, Vec<String>, Vec<String>) {
+        let mut session = variant_session(player);
+        let ServerMsg::SlotOpened {
+            view: SlotView::Trap { code, lang, .. },
+            ..
+        } = session.open_slot(&slot("c1-trap")).unwrap()
+        else {
+            panic!("a trap");
+        };
+        let ServerMsg::SlotOpened {
+            view: SlotView::Incident { options, .. },
+            ..
+        } = session.open_slot(&slot("c1-incident")).unwrap()
+        else {
+            panic!("an incident");
+        };
+        let mut question = shown(&session.next_question().unwrap());
+        question.sort();
+        (code, lang, options, question)
+    }
+
+    #[test]
+    fn rust_player_gets_rust_variant() {
+        let (code, lang, incident, question) = shown_versions(account(Some(Track::Rust)));
+        assert_eq!((code.as_str(), lang.as_str()), ("r1\nr2", "rust"));
+        assert_eq!(incident, strings(&["ra", "rb", "rc"]));
+        assert_eq!(question, strings(&["dos", "tres", "uno"]));
+
+        // Judged with the variant's keys, under the same ids.
+        let mut session = variant_session(account(Some(Track::Rust)));
+        session.open_slot(&slot("c1-trap")).unwrap();
+        session.open_slot(&slot("c1-incident")).unwrap();
+        assert_eq!(
+            session.answer_slot(&slot("c1-trap"), Pick::Line(3)),
+            Ok(ServerMsg::SlotResult {
+                slot: slot("c1-trap"),
+                right: false,
+                text: Some("rust trap hint".to_string()),
+                line: None,
+            })
+        );
+        let trap = session.answer_slot(&slot("c1-trap"), Pick::Line(1));
+        assert!(matches!(
+            trap,
+            Ok(ServerMsg::SlotResult { right: true, .. })
+        ));
+        let incident = session.answer_slot(&slot("c1-incident"), Pick::Option(2));
+        assert!(matches!(
+            incident,
+            Ok(ServerMsg::SlotResult { right: true, .. })
+        ));
+        let options = shown(&session.next_question().unwrap());
+        let pick = Pick::Option(index_of(&options, "uno"));
+        assert!(right(
+            &session.answer_question(&qid("c1-q1"), pick).unwrap()
+        ));
+        session.next_question().unwrap();
+        assert!(right(
+            &session
+                .answer_question(&qid("c1-q2"), Pick::Line(2))
+                .unwrap()
+        ));
+        // The third question has no variant: the original, for every track.
+        let options = shown(&session.next_question().unwrap());
+        let pick = Pick::Option(index_of(&options, "-"));
+        assert!(right(
+            &session.answer_question(&qid("c1-q3"), pick).unwrap()
+        ));
+        assert!(session.finish().is_ok());
+
+        // A language-bound chapter with a Rust variant: the Rust player is
+        // asked the variant's slot and questions, by their own ids.
+        let (lesson, assessment) = bound_master();
+        let session = |player| {
+            start(
+                &outline(),
+                &lesson,
+                Some(&assessment),
+                player,
+                Lang::En,
+                1,
+                Rng::new(3),
+            )
+            .unwrap()
+        };
+        let mut rust = session(account(Some(Track::Rust)));
+        assert!(rust.open_slot(&slot("c1-rust-trap")).is_ok());
+        assert_eq!(
+            rust.open_slot(&slot("c1-trap")),
+            Err(StudyRefusal::NotAsked)
+        );
+        let ServerMsg::QuestionAsked { id, .. } = rust.next_question().unwrap() else {
+            panic!("a question");
+        };
+        assert_eq!(id, qid("c1-rust-q1"));
+        // Java and guests: the chapter itself.
+        for player in [
+            account(Some(Track::Java)),
+            Player::Guest(&Progress::default()),
+        ] {
+            let mut java = session(player);
+            assert!(java.open_slot(&slot("c1-trap")).is_ok());
+            assert_eq!(
+                java.open_slot(&slot("c1-rust-trap")),
+                Err(StudyRefusal::NotAsked)
+            );
+            let ServerMsg::QuestionAsked { id, .. } = java.next_question().unwrap() else {
+                panic!("a question");
+            };
+            assert_eq!(id, qid("c1-q1"));
+        }
+    }
+
+    /// A master whose chapter 1 is bound to Java and has a Rust variant
+    /// with its own trap (`c1-rust-trap`) and question (`c1-rust-q1`).
+    fn bound_master() -> (LessonView, MasterAssessment) {
+        let mut lesson = lesson();
+        let chapter = &mut lesson.chapters[0];
+        chapter.files = vec![file(FileRoleView::Trap, Some("c1-trap"))];
+        chapter.variants = vec![ChapterView {
+            title: "One in Rust".to_string(),
+            files: vec![file(FileRoleView::Trap, Some("c1-rust-trap"))],
+            track: Some(Track::Rust),
+            ..chapter.clone()
+        }];
+        let base = assessment();
+        let mut java_q = base.questions[0].clone();
+        java_q.tag = "java".to_string();
+        let mut rust_q = question(
+            "c1-rust-q1",
+            AnswerKey::Choice { answer: 0 },
+            &["right", "wrong"],
+            None,
+        );
+        rust_q.tag = "rust".to_string();
+        let mut rust_trap = base.traps[0].clone();
+        rust_trap.slot = "c1-rust-trap".to_string();
+        let assessment = MasterAssessment {
+            questions: vec![java_q, rust_q],
+            traps: vec![base.traps[0].clone(), rust_trap],
+            incidents: Vec::new(),
+            ..base
+        };
+        (lesson, assessment)
+    }
+
+    #[test]
+    fn java_player_unchanged() {
+        // A Java account gets exactly what every player got before
+        // variants: the originals of `assessment()`, judged as before.
+        let (code, lang, incident, question) = shown_versions(account(Some(Track::Java)));
+        assert_eq!((code.as_str(), lang.as_str()), ("x\ny\nz", "java"));
+        assert_eq!(incident, strings(&["a", "b"]));
+        assert_eq!(question, strings(&["one", "three", "two", "zero"]));
+        let mut session = variant_session(account(Some(Track::Java)));
+        solve_all(&mut session);
+        assert!(session.finish().is_ok());
+        // An account whose stored track is unknown gets the originals too.
+        let mut session = variant_session(account(None));
+        solve_all(&mut session);
+        assert!(session.finish().is_ok());
+    }
+
+    #[test]
+    fn guest_gets_original() {
+        let guest = Player::Guest(&Progress::default());
+        assert_eq!(guest.track(), None);
+        let (code, lang, incident, question) = shown_versions(guest);
+        assert_eq!((code.as_str(), lang.as_str()), ("x\ny\nz", "java"));
+        assert_eq!(incident, strings(&["a", "b"]));
+        assert_eq!(question, strings(&["one", "three", "two", "zero"]));
+        let mut session = variant_session(Player::Guest(&Progress::default()));
+        solve_all(&mut session);
+        assert!(session.finish().is_ok());
+    }
+
+    #[test]
+    fn review_uses_same_id_across_tracks() {
+        // Three required chapters of one question each, every question
+        // with a Rust variant whose right option is another text.
+        let (lesson, mut assessment) = review_master(&[1, 1, 1]);
+        for item in &mut assessment.questions {
+            let mut texts = item.texts.clone();
+            for text in texts.values_mut() {
+                text.options = strings(&["wrong", "rust right"]);
+            }
+            item.variants = vec![QuestionVariantItem {
+                track: Track::Rust,
+                key: AnswerKey::Choice { answer: 1 },
+                tag: "rust".to_string(),
+                lang: None,
+                texts,
+            }];
+        }
+        // The ids asked, answering each with the option `right_text`.
+        let asked = |track: Option<Track>, right_text: &str, seed: u64| -> Vec<QuestionId> {
+            let mut session = start_review(
+                &lesson,
+                Some(&assessment),
+                Lang::En,
+                track,
+                1,
+                Rng::new(seed),
+            )
+            .unwrap();
+            let mut ids = Vec::new();
+            while let Ok(asked) = session.next_question() {
+                let ServerMsg::QuestionAsked { id, .. } = &asked else {
+                    panic!("a question");
+                };
+                let pick = Pick::Option(index_of(&shown(&asked), right_text));
+                assert!(right(&session.answer_question(id, pick).unwrap()));
+                ids.push(id.clone());
+            }
+            let reviewed = session.reviewed().expect("the review is over");
+            assert!(reviewed.passed && reviewed.step == 2);
+            ids
+        };
+        // The same draw gives the same ids on every track; only the text
+        // and the key are the track's.
+        for seed in 0..8 {
+            let java = asked(Some(Track::Java), "right", seed);
+            assert_eq!(java.len(), 3);
+            assert_eq!(asked(Some(Track::Rust), "rust right", seed), java);
+            assert_eq!(asked(None, "right", seed), java);
+        }
     }
 
     #[test]
