@@ -9,6 +9,8 @@
 //! with the techniques gained once every required chapter is done. "Open
 //! in Atlas" shows only when the lesson has a link. The steps are plain
 //! Rust, tested on the host; which chapters are done comes from the server.
+//! A chapter played in the IDE comes back here when the server says it is
+//! done (M3 Task 17), on its "done" step, which then offers the extra.
 
 use std::rc::Rc;
 
@@ -182,6 +184,23 @@ pub fn extra_look(extra: Extra) -> ExtraLook {
 fn required_count(lesson: &LessonView) -> u8 {
     let n = lesson.chapters.iter().filter(|c| !c.extra).count();
     u8::try_from(n).unwrap_or(u8::MAX)
+}
+
+/// The dialogue's head (portrait, name, title) from the lesson itself,
+/// when the catalog's outline is not at hand: the master's dialogue opens
+/// after its chapter is done (M3 Task 17) even if the IDE was opened
+/// without the catalog.
+pub fn master_head(lesson: &LessonView) -> MasterOutline {
+    MasterOutline {
+        id: lesson.master.clone(),
+        title: lesson.title.clone(),
+        npc: lesson.npc.clone(),
+        npc_look: lesson.npc_look.clone(),
+        required_chapters: required_count(lesson),
+        has_extra: lesson.chapters.iter().any(|c| c.extra),
+        // Book ch. 13 (iterators): `map` keeps only the ids.
+        techniques: lesson.techniques.iter().map(|t| t.id.clone()).collect(),
+    }
 }
 
 /// The "Open in Atlas" link: only when the lesson has one, and only an
@@ -647,6 +666,14 @@ mod tests {
             let note = look(required_done, extra_done).note;
             assert!(!note.starts_with("chapter-"), "{note}");
         }
+    }
+
+    #[test]
+    fn head_from_the_lesson() {
+        let head = master_head(&lesson());
+        assert_eq!(head.npc, "Ada");
+        assert_eq!(head.required_chapters, 3);
+        assert!(head.has_extra);
     }
 
     #[test]

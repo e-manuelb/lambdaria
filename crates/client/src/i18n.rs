@@ -234,6 +234,34 @@ const KEYS: &[&str] = &[
     "lessons-loading",
     "lessons-error",
     "lessons-retry",
+    // The judged steps (M3 Task 17).
+    "trap-find-bug",
+    "trap-find-practice",
+    "trap-find-security",
+    "trap-wrong",
+    "trap-right",
+    "trap-check",
+    "ide-hint",
+    "ide-why",
+    "answer-wrong",
+    "answer-right",
+    "incident-question",
+    "quiz-question-of",
+    "quiz-pick-line",
+    "quiz-pick-option",
+    "quiz-try-again",
+    "quiz-answer-again",
+    "quiz-next-question",
+    "quiz-finish",
+    "quiz-blank",
+    "connection-lost",
+    "connection-restart",
+    "study-locked",
+    "study-out-of-order",
+    "study-not-asked",
+    "study-no-session",
+    "study-slow-down",
+    "study-server-error",
 ];
 
 /// Languages the game is translated into. The same type names a plaza's
@@ -504,6 +532,11 @@ mod tests {
             ]
             .into_iter()
             .filter_map(crate::chat_log::refusal_key),
+        );
+        // The text of every reason the server can refuse a study message
+        // with (M3 Task 17).
+        needed.extend(
+            lambdaria_shared::study::StudyRefusal::ALL.map(crate::study::chapter::refusal_key),
         );
         for key in needed {
             assert!(pt.contains(key), "{key} missing in pt");

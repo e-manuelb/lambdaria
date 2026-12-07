@@ -29,13 +29,14 @@ use crate::input::{KeyIntent, is_typing_target, key_intent};
 use crate::net::{self, ConnStatus, Link, SERVER_URL};
 use crate::safety::{REPORT_TIMEOUT_MS, Safety};
 use crate::scene::{self, Scene, SceneHud};
+use crate::study::chapter::ChapterPlay;
 use crate::study::{Finished, Study};
 use crate::ui::account_menu::{
     Account, AccountButton, AccountMenu, DeleteStep, MenuState, load_rows,
 };
 use crate::ui::catalog::{BOOK_ICON, Catalog, CatalogActions, Drawer, Load, find_master};
 use crate::ui::chat::{ChatPanel, SheetLayout, go_sign_in, page_now_ms, unix_now};
-use crate::ui::dialogue::{Dialogue, DialogueActions};
+use crate::ui::dialogue::{Dialogue, DialogueActions, master_head};
 use crate::ui::entry::{Entry, Notice, ONE_TIME_PARAMS, leave_query};
 use crate::ui::first_login::FirstLogin;
 use crate::ui::ide::Ide;
@@ -331,6 +332,85 @@ pub fn App() -> impl IntoView {
         StoredValue::new_local(ContentCache::default());
     let outline = RwSignal::new_local(Load::<Rc<Outline>>::Loading);
     let lesson = RwSignal::new_local(Load::<Rc<LessonView>>::Loading);
+    // The chapter going on in the IDE, judged by the server (M3 Task 17).
+    let chapter_play = RwSignal::new(None::<ChapterPlay>);
+    let send_study = Callback::new(move |msg: ClientMsg| {
+        link_slot.with_value(|link| link.as_ref().is_some_and(|link| link.send(&msg)))
+    });
+    #[cfg(debug_assertions)]
+    let notice_shown = StoredValue::new(false);
+    // A study frame for the chapter going on, and what must follow it.
+    // Book ch. 17 (async): sending and answering are decoupled. A pick
+    // goes out on the socket and returns at once; the server's answer
+    // comes later, in its own frame, through the socket's callback. So
+    // the chapter only marks a pick as "on its way", and this frame is
+    // what moves it on (and may send the next message).
+    let play_frame = move |msg: &ServerMsg| {
+        let mut out = Vec::new();
+        chapter_play.update(|p| {
+            if let Some(p) = p {
+                out = p.on_server(msg);
+                // `?studyNotice=` (debug builds, `debug.rs`): a refusal, a
+                // lost connection or a restart, once the chapter started.
+                #[cfg(debug_assertions)]
+                if matches!(msg, ServerMsg::ChapterStarted { .. }) && !notice_shown.get_value() {
+                    let query = window().location().search().unwrap_or_default();
+                    if let Some(more) = crate::debug::study_notice(&query, p) {
+                        notice_shown.set_value(true);
+                        out.extend(more);
+                    }
+                }
+            }
+        });
+        for msg in out {
+            send_study.run(msg);
+        }
+    };
+    // Starts chapter `index` of `master` on the server. Sent while offline,
+    // it waits as if the connection had dropped: the next `Welcome` starts
+    // it.
+    let start_chapter = move |master: MasterId, index: u8| {
+        let (mut play, msg) = ChapterPlay::start(master, index);
+        if !send_study.run(msg) {
+            play.on_disconnect();
+        }
+        chapter_play.set(Some(play));
+    };
+    // The chapter is done and recorded: the master's dialogue says so
+    // ("Chapter k of n done" or the `after` line with the techniques).
+    let chapter_done = move || {
+        let done = chapter_play.with_untracked(|p| p.as_ref().is_some_and(ChapterPlay::is_done));
+        let Load::Ready(lesson_now) = lesson.get_untracked() else {
+            return;
+        };
+        if !done {
+            return;
+        }
+        chapter_play.set(None);
+        let id = lesson_now.master.clone();
+        let head = outline
+            .with_untracked(|o| match o {
+                Load::Ready(o) => find_master(o, &id).cloned(),
+                _ => None,
+            })
+            .unwrap_or_else(|| master_head(&lesson_now));
+        let mut finished = None;
+        study.update(|s| finished = s.take_finished(&id));
+        lessons.set(Some(Lessons::Dialogue(Box::new(head), finished)));
+    };
+    // The connection dropped: the server forgot the chapter going on.
+    // Book ch. 17 (async): the reconnect happens on its own timer in
+    // `net.rs`; this effect only reacts to the status it reports, and the
+    // `Welcome` after it restarts the chapter (`ChapterPlay::on_server`).
+    Effect::new(move |_| {
+        if status.get() == ConnStatus::Disconnected {
+            chapter_play.update(|p| {
+                if let Some(p) = p {
+                    p.on_disconnect();
+                }
+            });
+        }
+    });
     let notify = move |toasts: Vec<Toast>| {
         // Book ch. 13 (iterators): only the last notice stays on screen.
         if let Some(last) = toasts.into_iter().last() {
@@ -371,6 +451,8 @@ pub fn App() -> impl IntoView {
         // it; walks and gestures go to the scene alone.
         match &msg {
             ServerMsg::Welcome { .. } => {
+                // Back after a drop: the chapter going on starts over.
+                play_frame(&msg);
                 chat_log.update(|log| log.apply(&msg));
                 // A new room: nobody of the last one is here to act on.
                 safety.update(Safety::on_welcome);
@@ -402,11 +484,35 @@ pub fn App() -> impl IntoView {
             ServerMsg::ChatAccess { access } => gate.update(|g| g.on_access(*access)),
             // The lessons' progress and a chapter done: the catalog and
             // the dialogue draw from them (the server is the judge).
-            ServerMsg::Progress { .. } | ServerMsg::ChapterDone { .. } => {
+            ServerMsg::Progress { .. } => {
                 study.update(|s| {
                     s.apply(&msg);
                 });
             }
+            ServerMsg::ChapterDone {
+                master, chapter, ..
+            } => {
+                // The extra chapter is known from the lesson.
+                let extra = lesson.with_untracked(|l| match l {
+                    Load::Ready(l) if l.master == *master => {
+                        l.chapters.iter().any(|c| c.index == *chapter && c.extra)
+                    }
+                    _ => false,
+                });
+                study.update(|s| {
+                    s.apply(&msg);
+                    s.show_done(master, *chapter, extra);
+                });
+                play_frame(&msg);
+                chapter_done();
+            }
+            // The study session's frames: the IDE draws them.
+            ServerMsg::ChapterStarted { .. }
+            | ServerMsg::SlotOpened { .. }
+            | ServerMsg::SlotResult { .. }
+            | ServerMsg::QuestionAsked { .. }
+            | ServerMsg::QuestionResult { .. }
+            | ServerMsg::StudyRefused { .. } => play_frame(&msg),
             ServerMsg::Reported => {
                 let mut done = None;
                 safety.update(|s| done = s.on_reported());
@@ -874,7 +980,15 @@ pub fn App() -> impl IntoView {
         });
     });
     let drawer: Drawer = StoredValue::new_local(draw_portrait);
-    let close_lessons = Callback::new(move |()| lessons.set(None));
+    let close_lessons = Callback::new(move |()| {
+        // Closing the IDE drops the chapter on the server too.
+        if let Some(msg) = chapter_play.with_untracked(|p| p.as_ref().and_then(ChapterPlay::leave))
+        {
+            send_study.run(msg);
+        }
+        chapter_play.set(None);
+        lessons.set(None);
+    });
     // Book ch. 13 (closures as handlers): each callback is a closure the
     // catalog or the dialogue calls; it captures only `Copy` handles.
     let catalog_actions = CatalogActions {
@@ -901,7 +1015,8 @@ pub fn App() -> impl IntoView {
     let dialogue_actions = DialogueActions {
         // The lesson is here: the dialogue lists chapters only once it is.
         open_chapter: Callback::new(move |index: u8| {
-            if matches!(lesson.get_untracked(), Load::Ready(_)) {
+            if let Load::Ready(open) = lesson.get_untracked() {
+                start_chapter(open.master.clone(), index);
                 lessons.set(Some(Lessons::Ide(index)));
             }
         }),
@@ -1096,7 +1211,7 @@ pub fn App() -> impl IntoView {
                 let mine = crate::debug::ide_track().or(mine);
                 view! {
                     <Ide lang=lang.get_untracked() lesson=lesson chapter=chapter mine=mine
-                        on_close=close_lessons />
+                        play=chapter_play send=send_study on_close=close_lessons />
                 }
                 .into_any()
             }
