@@ -1,0 +1,146 @@
+id = "rust-lifetimes"
+order = 3
+techniques = ["owner-outlives-reference", "name-the-relation", "own-instead-of-borrow"]
+topic = "types-memory"
+
+[npc_look]
+skin = "#8c5a3c"
+hair = "#d8d8d8"
+shirt = "#4a6fa5"
+pants = "#2b2b3a"
+hat = "#7a5ea8"
+glasses = false
+hair_style = "bald"
+beard = true
+beard_color = "#d8d8d8"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "dono_vive_mais.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin dono_vive_mais"
+
+[[chapters.files]]
+name = "referencia_solta.rs"
+role = "example"
+lang = "rust"
+command = "cargo build --bin referencia_solta"
+
+[[chapters.files]]
+name = "incidente-nao-vive-o-bastante.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "escolhe_porta.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin escolhe_porta"
+
+[[chapters.files]]
+name = "duas_vidas.rs"
+role = "example"
+lang = "rust"
+command = "cargo build --bin duas_vidas"
+
+[[chapters.files]]
+name = "armadilha.rs"
+role = "trap"
+lang = "rust"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "elisao.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin elisao"
+
+[[chapters.files]]
+name = "duas_entradas.rs"
+role = "example"
+lang = "rust"
+command = "cargo build --bin duas_entradas"
+
+[[chapters.files]]
+name = "incidente-vida-ambigua.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "pista_emprestada.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin pista_emprestada"
+
+[[chapters.files]]
+name = "pista_dona.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin pista_dona"
+
+[[chapters.files]]
+name = "incidente-refatoracao.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "estatico_e_dono.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin estatico_e_dono"
+
+[[chapters.files]]
+name = "spawn_empresta.rs"
+role = "example"
+lang = "rust"
+command = "cargo build --bin spawn_empresta"
+
+[[chapters.files]]
+name = "incidente-fio.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
