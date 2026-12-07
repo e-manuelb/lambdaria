@@ -159,6 +159,12 @@ impl Session {
                 self.status = ConnStatus::Replaced;
                 Action::Stop
             }
+            // Once replaced, a tab stays offline until the player picks
+            // "Play here" (which leaves this status). Any later close, such
+            // as a 1006 from a socket that dropped without its close frame,
+            // must not bring it back, or it would knock the new tab out
+            // (board row 430).
+            _ if self.status == ConnStatus::Replaced => Action::Stop,
             _ if code == CLOSE_NO_RECONNECT || self.status == ConnStatus::MustReload => {
                 self.status = ConnStatus::MustReload;
                 Action::Stop
@@ -517,6 +523,23 @@ mod tests {
         assert_eq!(session.on_close(1000, ""), Action::Stop);
     }
 
+    /// The server could not get the account ready (board row 431): the
+    /// error changes nothing, and its 1011 close reconnects as usual.
+    #[test]
+    fn server_error_then_1011_reconnects() {
+        let mut session = Session::new();
+        session.on_text(&hello());
+        let error = encode(&ServerMsg::Error {
+            code: ErrorCode::ServerError,
+        });
+        assert_eq!(session.on_text(&error), Action::None);
+        assert_eq!(session.status(), &ConnStatus::Connected { protocol: 1 });
+        assert_eq!(
+            session.on_close(1011, "try again"),
+            Action::Reconnect { after_ms: 1_000 }
+        );
+    }
+
     /// The frame the server sends to old M0 tabs (protocol 1) must not
     /// disturb a current client.
     #[test]
@@ -547,6 +570,35 @@ mod tests {
         );
         assert_eq!(session.status(), &ConnStatus::Replaced);
         assert_eq!(session.frame(&ClientMsg::UseDoor), None, "offline");
+    }
+
+    /// A close that comes after the takeover, whatever its code (here an
+    /// abrupt 1006, with no close frame), keeps the tab offline: only
+    /// "Play here" connects it again (board row 430).
+    #[test]
+    fn a_close_after_replaced_never_reconnects() {
+        let mut session = Session::new();
+        session.on_text(&hello());
+        session.on_close(CLOSE_NO_RECONNECT, CLOSE_REASON_REPLACED);
+        for (code, reason) in [(1006, ""), (1011, "try again"), (1000, "")] {
+            assert_eq!(session.on_close(code, reason), Action::Stop, "{code}");
+            assert_eq!(session.status(), &ConnStatus::Replaced, "{code}");
+        }
+        assert_eq!(session.play_here(), Action::Reconnect { after_ms: 0 });
+    }
+
+    /// After "Play here" the tab is an ordinary one again: a broken
+    /// connection reconnects as usual.
+    #[test]
+    fn play_here_then_a_drop_reconnects() {
+        let mut session = Session::new();
+        session.on_close(CLOSE_NO_RECONNECT, CLOSE_REASON_REPLACED);
+        session.play_here();
+        assert_eq!(
+            session.on_close(1006, ""),
+            Action::Reconnect { after_ms: 1_000 }
+        );
+        assert_eq!(session.status(), &ConnStatus::Disconnected);
     }
 
     /// "Play here" connects again once, at once; a second click before the

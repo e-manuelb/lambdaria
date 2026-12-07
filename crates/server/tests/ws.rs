@@ -444,7 +444,7 @@ async fn next_about(client: &mut Client, id: PlayerId) -> ServerMsg {
             | ServerMsg::Stood { id: who }
             | ServerMsg::Gesture { id: who, .. }
             | ServerMsg::Left { id: who } => *who,
-            ServerMsg::Joined { player } => player.id,
+            ServerMsg::Joined { player, .. } => player.id,
             _ => id,
         };
         if about == id {
@@ -622,7 +622,7 @@ async fn others_see_left_and_joined_on_door() {
         ServerMsg::Left { id: a.id }
     );
     match next_about(&mut c.client, a.id).await {
-        ServerMsg::Joined { player } => {
+        ServerMsg::Joined { player, .. } => {
             assert_eq!(player.pos, a.pos);
             assert_eq!(player.seat, None);
         }
@@ -666,7 +666,7 @@ async fn leaving_interior_lands_in_front_of_door() {
     assert_eq!(a.pos, STUDY_FRONT, "on the tile in front of the door");
 
     match next_about(&mut b.client, a.id).await {
-        ServerMsg::Joined { player } => assert_eq!(player.pos, STUDY_FRONT),
+        ServerMsg::Joined { player, .. } => assert_eq!(player.pos, STUDY_FRONT),
         other => panic!("expected Joined, got {other:?}"),
     }
     drop(clock);

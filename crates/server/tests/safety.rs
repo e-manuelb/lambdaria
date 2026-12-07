@@ -7,9 +7,10 @@
 
 use std::time::Duration;
 
-use futures_util::StreamExt;
+use futures_util::{SinkExt, StreamExt};
 use lambdaria_shared::protocol::{
-    ChatRefusal, ClientMsg, DIAGONAL_STEP_MS, Gesture, Lang, PlayerId, RoomKind, ServerMsg, TilePos,
+    ChatRefusal, ClientMsg, DIAGONAL_STEP_MS, ErrorCode, Gesture, Lang, PlayerId, RoomKind,
+    ServerMsg, TilePos, encode,
 };
 use sqlx::PgPool;
 
@@ -506,10 +507,17 @@ async fn join_fails_closed_when_mutes_cannot_be_read(pool: PgPool) {
         .await
         .unwrap();
 
-    // A's connection gets its Hello, then a close with 1011 (an
-    // unexpected server error; the client reconnects), and never joins.
+    // A's connection gets its Hello, a `ServerError`, then a close with
+    // 1011 (an unexpected server error; the client reconnects), and never
+    // joins (board row 431).
     let mut a = connect(addr, Some(&ana), Lang::Pt).await;
     assert!(matches!(next_msg(&mut a).await, ServerMsg::Hello { .. }));
+    assert_eq!(
+        next_msg(&mut a).await,
+        ServerMsg::Error {
+            code: ErrorCode::ServerError
+        }
+    );
     let frame = tokio::time::timeout(Duration::from_secs(2), a.next())
         .await
         .expect("a frame within 2 s");
@@ -528,7 +536,7 @@ async fn join_fails_closed_when_mutes_cannot_be_read(pool: PgPool) {
     .await;
     loop {
         match next_msg(&mut b.client).await {
-            ServerMsg::Joined { player } => panic!("{player:?} joined"),
+            ServerMsg::Joined { player, .. } => panic!("{player:?} joined"),
             ServerMsg::Corrected { .. } => break,
             _ => {}
         }
@@ -537,4 +545,15 @@ async fn join_fails_closed_when_mutes_cannot_be_read(pool: PgPool) {
     // A guest, who reads no mutes, still joins.
     let guest = join(addr, None, Lang::Pt).await;
     assert!(guest.hidden.is_empty());
+
+    // Once the database is back, A's next login joins as usual: the
+    // failed one left no seat behind.
+    sqlx::query("ALTER TABLE mutes_gone RENAME TO mutes")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let mut a = join(addr, Some(&ana), Lang::Pt).await;
+    let ping = encode(&ClientMsg::Ping { nonce: 5 });
+    a.client.send(Message::text(ping)).await.unwrap();
+    assert_eq!(next_msg(&mut a.client).await, ServerMsg::Pong { nonce: 5 });
 }

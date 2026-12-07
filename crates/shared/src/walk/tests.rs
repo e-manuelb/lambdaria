@@ -209,10 +209,6 @@ fn offaxis_goes_diagonal_then_straight() {
     }
 }
 
-/// The owner's chair case: the walk keeps its line up to the obstacle and
-/// sidesteps right next to it. (This was `detour_starts_near_obstacle` and
-/// `rejoins_line_after_obstacle` in `path.rs`, for A* with the `off_line`
-/// tie-break; the greedy step gives it now.)
 #[test]
 fn straight_line_breaks_ties_before_direction_order() {
     // The diagonal (3, 3) is a wall, so from (2, 2) toward (5, 5) the
@@ -234,6 +230,10 @@ fn straight_line_breaks_ties_before_direction_order() {
     assert_eq!(greedy_step(&map, pos(0, 0), at, to), Some(pos(2, 3)));
 }
 
+/// The owner's chair case: the walk keeps its line up to the obstacle and
+/// sidesteps right next to it. (This was `detour_starts_near_obstacle` and
+/// `rejoins_line_after_obstacle` in `path.rs`, for A* with the `off_line`
+/// tie-break; the greedy step gives it now.)
 #[test]
 fn detour_happens_next_to_obstacle() {
     // A chair (`W`) one tile before the target, on the walk's row.

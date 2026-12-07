@@ -375,8 +375,16 @@ pub enum ServerMsg {
         room: RoomName,
         players: Vec<PlayerView>,
     },
-    /// Someone entered your room.
-    Joined { player: PlayerView },
+    /// Someone entered your room. `quiet` when the player is only back
+    /// (another tab of the account took over, or it reconnected within
+    /// seconds): the world shows them, but the chat does not announce an
+    /// arrival. Left out of the JSON when `false`, so older clients read
+    /// it as before.
+    Joined {
+        player: PlayerView,
+        #[serde(default, skip_serializing_if = "is_false")]
+        quiet: bool,
+    },
     /// Someone left your room.
     Left { id: PlayerId },
     /// A player walks these tiles in order, not counting where they stand
@@ -515,7 +523,7 @@ pub enum ServerMsg {
     BossRefused { reason: BossRefusal },
 }
 
-/// Why the server rejected a client frame.
+/// Why the server rejected a client frame, or could not serve the client.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ErrorCode {
@@ -523,6 +531,9 @@ pub enum ErrorCode {
     BadMessage,
     /// Written for another [`PROTOCOL_VERSION`]; the client must reload.
     ProtocolMismatch,
+    /// The server failed to get the player ready (a database error). The
+    /// connection then closes with 1011, and the client reconnects.
+    ServerError,
 }
 
 /// Why [`decode`] failed.
@@ -552,6 +563,12 @@ impl fmt::Display for DecodeError {
 // Book ch. 9 (error types): with `Debug` and `Display` in place, the default
 // methods of `Error` are enough, so the impl block is empty.
 impl std::error::Error for DecodeError {}
+
+/// For `skip_serializing_if`: leaves a `false` flag out of the JSON. serde
+/// calls it with a reference, hence `&bool`.
+fn is_false(flag: &bool) -> bool {
+    !*flag
+}
 
 /// Wraps `msg` in an [`Envelope`] and serializes it to JSON.
 ///
@@ -729,7 +746,33 @@ mod tests {
     #[test]
     fn joined_wire_format() {
         let wire = format!(r#"{{"v":2,"msg":{{"type":"joined","player":{ANA_JSON}}}}}"#);
-        pinned(ServerMsg::Joined { player: ana() }, &wire);
+        pinned(
+            ServerMsg::Joined {
+                player: ana(),
+                quiet: false,
+            },
+            &wire,
+        );
+        // A quiet arrival says so; a message without the field is loud.
+        let quiet =
+            format!(r#"{{"v":2,"msg":{{"type":"joined","player":{ANA_JSON},"quiet":true}}}}"#);
+        pinned(
+            ServerMsg::Joined {
+                player: ana(),
+                quiet: true,
+            },
+            &quiet,
+        );
+    }
+
+    #[test]
+    fn server_error_wire_format() {
+        pinned(
+            ServerMsg::Error {
+                code: ErrorCode::ServerError,
+            },
+            r#"{"v":2,"msg":{"type":"error","code":"server_error"}}"#,
+        );
     }
 
     #[test]
@@ -815,7 +858,13 @@ mod tests {
         let wire = format!(
             r#"{{"v":2,"msg":{{"type":"joined","player":{json},"seat":{{"at":{{"x":19,"y":13}},"facing":"se"}}}}}}}}"#
         );
-        pinned(ServerMsg::Joined { player: seated }, &wire);
+        pinned(
+            ServerMsg::Joined {
+                player: seated,
+                quiet: false,
+            },
+            &wire,
+        );
     }
 
     /// What an M1 client does with the M1.5 messages: its `ServerMsg` has

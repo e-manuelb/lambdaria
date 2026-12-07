@@ -45,6 +45,11 @@ use crate::{AppState, boss, chat, filter, progress, study};
 /// 4000-4999 are reserved for applications by RFC 6455.
 pub const CLOSE_PROTOCOL_MISMATCH: u16 = CLOSE_NO_RECONNECT;
 
+/// How long the server waits, after sending its Close frame, for the
+/// client's Close to come back (RFC 6455 section 5.5.1). See
+/// [`finish_close`].
+const CLOSE_HANDSHAKE: Duration = Duration::from_secs(2);
+
 /// The query string of `/ws`, such as `?lang=en`.
 #[derive(Debug, Deserialize)]
 pub struct WsQuery {
@@ -211,6 +216,9 @@ struct Session {
     /// never sends an old one.
     progress: Option<ProgressView>,
     study: Study,
+    /// The server sent its Close frame, so the closing handshake must be
+    /// finished before the socket is dropped ([`finish_close`]).
+    closing: bool,
 }
 
 /// The study side of one connection (ADR 030).
@@ -646,8 +654,8 @@ async fn handle(
         } => {
             // The seat first, before any read: an older connection of the
             // account is told to end now, so it stops playing while this
-            // one gets ready (ADR 039). If this one fails below, dropping
-            // the seat frees it.
+            // one gets ready (ADR 039). If this one fails below,
+            // `refuse_join` frees the seat.
             let seat = rooms.take_seat(writer.account);
             // Watch before reading, so a change made in between still
             // brings a reload.
@@ -660,7 +668,7 @@ async fn handle(
                 // no account data.
                 Err(error) => {
                     tracing::error!("reading mutes and blocks at join failed, closing: {error}");
-                    close_socket(&mut socket, close_code::ERROR, "try again", write_timeout).await;
+                    refuse_join(socket, seat, write_timeout).await;
                     return;
                 }
             }
@@ -672,7 +680,7 @@ async fn handle(
                 Ok(view) => view,
                 Err(error) => {
                     tracing::error!("reading progress at join failed, closing: {error}");
-                    close_socket(&mut socket, close_code::ERROR, "try again", write_timeout).await;
+                    refuse_join(socket, seat, write_timeout).await;
                     return;
                 }
             };
@@ -717,6 +725,7 @@ async fn handle(
             counts: StudyCounts::default(),
         },
         rooms,
+        closing: false,
     };
 
     // The connection is closed when the client has sent nothing until this
@@ -736,14 +745,7 @@ async fn handle(
                 Some(Ok(frame)) => {
                     idle.as_mut()
                         .reset(tokio::time::Instant::now() + settings.idle_timeout);
-                    // `select!` picks among ready branches at random, so a
-                    // frame may win over the seat's news. Checked first, a
-                    // frame read after a takeover is never played: the
-                    // old tab cannot finish anything the new one also could.
-                    match session.member.seat.as_mut().and_then(Seat::ended_now) {
-                        Some(reason) => session.end(reason).await,
-                        None => session.on_frame(frame).await,
-                    }
+                    session.on_client_frame(frame).await
                 }
                 // `recv` ends (`None`) when the stream closes, and fails on a
                 // broken connection or a frame over the size limit.
@@ -779,8 +781,20 @@ async fn handle(
     }
     session.chat.counts.log();
     session.study.counts.log();
-    // Dropping the session drops the membership, which tells the room this
-    // guest left.
+    // Book ch. 19 (patterns): destructuring moves the fields we still need
+    // out of the session; `..` drops the rest here.
+    let Session {
+        mut socket,
+        member,
+        closing,
+        ..
+    } = session;
+    // Dropping the membership tells the room this guest left, and frees
+    // the account's seat, before any wait for the client below.
+    drop(member);
+    if closing {
+        finish_close(&mut socket).await;
+    }
 }
 
 impl Session {
@@ -803,6 +817,17 @@ impl Session {
             }
         }
         Next::Close
+    }
+
+    /// One frame read from the client. `select!` picks among ready
+    /// branches at random, so a frame may win over the seat's news.
+    /// Checked first, a frame read after a takeover is never played: the
+    /// old tab cannot finish anything the new one also could.
+    async fn on_client_frame(&mut self, frame: Message) -> Next {
+        match self.member.seat.as_mut().and_then(Seat::ended_now) {
+            Some(reason) => self.end(reason).await,
+            None => self.on_frame(frame).await,
+        }
     }
 
     async fn on_frame(&mut self, frame: Message) -> Next {
@@ -1758,9 +1783,53 @@ impl Session {
         }
     }
 
+    /// Sends the Close frame. The handshake is finished once the session
+    /// ends (see `handle`).
     async fn close(&mut self, code: u16, reason: &'static str) {
         let timeout = self.rooms.settings().write_timeout;
         close_socket(&mut self.socket, code, reason, timeout).await;
+        self.closing = true;
+    }
+}
+
+/// Finishes a close the server started: reads, and drops, whatever the
+/// client still sends until its own Close comes back and the stream ends,
+/// for at most [`CLOSE_HANDSHAKE`].
+///
+/// Dropping a socket with client frames still unread makes the operating
+/// system reset the connection instead of closing it, and a reset can
+/// throw away our Close frame before the browser reads it. The browser
+/// then reports 1006 instead of our code, and a replaced tab would
+/// reconnect and knock the new one out (board row 430).
+async fn finish_close(socket: &mut WebSocket) {
+    // Book ch. 17 (futures): `timeout` wraps the whole read loop, so a
+    // client that never answers cannot keep this task alive.
+    let _ = tokio::time::timeout(CLOSE_HANDSHAKE, async {
+        // `recv` gives `None` once the client's Close has been read and
+        // the handshake is over, and `Err` on a broken connection.
+        while let Some(Ok(_)) = socket.recv().await {}
+    })
+    .await;
+}
+
+/// Ends a connection whose account could not be got ready, after it took
+/// the seat (board row 431). The seat is freed first, so the account is
+/// never held by a connection that will not play; then the client gets
+/// `ServerError` and a 1011 close, and reconnects by itself.
+async fn refuse_join(mut socket: WebSocket, seat: Seat, timeout: Duration) {
+    // Book ch. 15 (Drop): `drop` runs `Seat`'s `Drop` now rather than at
+    // the end of the function, before any wait on the client below. It
+    // frees the seat only if no newer connection took it meanwhile.
+    drop(seat);
+    let error = ServerMsg::Error {
+        code: ErrorCode::ServerError,
+    };
+    if send_text(&mut socket, encode(&error), timeout)
+        .await
+        .is_ok()
+    {
+        close_socket(&mut socket, close_code::ERROR, "try again", timeout).await;
+        finish_close(&mut socket).await;
     }
 }
 
@@ -1788,5 +1857,235 @@ async fn send_text(
     match tokio::time::timeout(timeout, socket.send(Message::text(text))).await {
         Ok(Ok(())) => Ok(()),
         Ok(Err(_)) | Err(_) => Err(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::Router;
+    use axum::routing::get;
+    use futures_util::StreamExt;
+    use lambdaria_shared::protocol::TilePos;
+    use tokio::net::TcpListener;
+    use tokio_tungstenite::tungstenite;
+
+    use super::*;
+    use crate::Settings;
+
+    /// A real WebSocket pair: the server side, as `handle` gets it, and
+    /// the client side that talks to it.
+    async fn socket_pair() -> (
+        WebSocket,
+        tokio_tungstenite::WebSocketStream<
+            tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+        >,
+    ) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        // Book ch. 16 (channels): the upgrade runs in the server's task;
+        // the channel hands its socket back to the test.
+        let (tx, mut rx) = mpsc::channel::<WebSocket>(1);
+        let app = Router::new().route(
+            "/",
+            get(move |ws: WebSocketUpgrade| async move {
+                ws.on_upgrade(move |socket| async move {
+                    let _ = tx.send(socket).await;
+                })
+            }),
+        );
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let (client, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/"))
+            .await
+            .unwrap();
+        (rx.recv().await.unwrap(), client)
+    }
+
+    /// A session for `member`, as `handle` builds one, with no database.
+    fn session(socket: WebSocket, rooms: Arc<Rooms>, member: Membership) -> Session {
+        let settings = rooms.settings().clone();
+        let now = Instant::now();
+        Session {
+            socket,
+            member,
+            limit: RateLimit::new(
+                settings.moves_per_second,
+                settings.over_limit_close_after,
+                now,
+            ),
+            gesture_limit: RateLimit::new(
+                settings.gestures_per_second,
+                settings.over_limit_close_after,
+                now,
+            ),
+            chat: Chat {
+                writer: None,
+                buckets: Arc::new(ChatBuckets::new(5, Duration::from_secs(10))),
+                flood: Flood::new(settings.over_limit_close_after),
+                counts: ChatCounts::default(),
+            },
+            hides: Hides {
+                watchers: Arc::default(),
+                changes: None,
+                stored: HashSet::new(),
+                local: HashSet::new(),
+            },
+            progress: None,
+            study: Study {
+                catalog: None,
+                lang: Lang::Pt,
+                current: None,
+                fight: None,
+                guest_progress: Progress::default(),
+                keys: Arc::new(KeyStore::new(None)),
+                limit: RateLimit::with_burst(
+                    settings.study_per_second,
+                    settings.study_burst,
+                    settings.over_limit_close_after,
+                    now,
+                ),
+                counts: StudyCounts::default(),
+            },
+            rooms,
+            closing: false,
+        }
+    }
+
+    /// Board row 429: a frame the old tab sends after it was replaced is
+    /// never played, even when it is read before the seat's news. The
+    /// test calls the frame handler directly with the seat already taken,
+    /// which is the case `select!` reaches only by chance, so the result
+    /// never depends on timing.
+    #[tokio::test]
+    async fn a_frame_read_after_a_takeover_is_not_played() {
+        let rooms = Arc::new(Rooms::new(Settings::default()));
+        let (socket, mut client) = socket_pair().await;
+        let seat = rooms.take_seat(7);
+        let account = seat.account;
+        let old = rooms.join_as(
+            Lang::Pt,
+            "Ana".to_string(),
+            crate::guest::look(),
+            Some(seat),
+            HashSet::new(),
+        );
+        let old_id = old.id;
+        // Someone else in the plaza, who would see the old tab's walk.
+        let mut watcher = rooms.join(Lang::Pt);
+        let mut old = session(socket, Arc::clone(&rooms), old);
+
+        // The new tab takes the seat; the old one has not heard yet.
+        let _new_seat = rooms.take_seat(account);
+        let late = ClientMsg::MoveTo {
+            to: TilePos { x: 21, y: 14 },
+        };
+        let next = old.on_client_frame(Message::text(encode(&late))).await;
+
+        assert!(matches!(next, Next::Close), "the old tab is closed");
+        // The room handles commands in order: once it has answered this
+        // question, it has seen anything the old tab sent before.
+        watcher.identify(old_id).await;
+        while let Ok(msg) = watcher.outbox.try_recv() {
+            assert!(
+                !matches!(&msg, ServerMsg::Walk { id, .. } if *id == old_id),
+                "the late move was played: {msg:?}"
+            );
+        }
+        // The old tab gets the takeover close.
+        let close = loop {
+            match client.next().await {
+                Some(Ok(tungstenite::Message::Close(Some(frame)))) => break frame,
+                Some(Ok(_)) => {}
+                other => panic!("expected the close frame, got {other:?}"),
+            }
+        };
+        assert_eq!(u16::from(close.code), CLOSE_NO_RECONNECT);
+        assert_eq!(close.reason.as_str(), CLOSE_REASON_REPLACED);
+    }
+
+    /// A pool whose every query fails at once: nothing listens on port 1.
+    fn broken_pool() -> PgPool {
+        sqlx::postgres::PgPoolOptions::new()
+            .acquire_timeout(Duration::from_millis(500))
+            .connect_lazy("postgres://lambdaria@127.0.0.1:1/lambdaria")
+            .unwrap()
+    }
+
+    /// The next text frame from the server, as a message.
+    async fn next_msg(
+        client: &mut tokio_tungstenite::WebSocketStream<
+            tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+        >,
+    ) -> ServerMsg {
+        match client.next().await {
+            Some(Ok(tungstenite::Message::Text(text))) => decode(&text).unwrap(),
+            other => panic!("expected a text frame, got {other:?}"),
+        }
+    }
+
+    /// Board row 431: when the reads after taking the seat fail, the seat
+    /// is freed before the client is told, the client gets `ServerError`
+    /// and a 1011 close (it reconnects), and the next login of the account
+    /// takes the seat as usual.
+    #[tokio::test]
+    async fn a_failed_join_frees_the_seat() {
+        const ANA: i64 = 7;
+        let rooms = Arc::new(Rooms::new(Settings::default()));
+        // An older tab of the account, which the failed join replaces.
+        let mut older = rooms.take_seat(ANA);
+        let (socket, mut client) = socket_pair().await;
+        let player = Player::Account {
+            name: "Ana".to_string(),
+            look: crate::guest::look(),
+            lang: Lang::Pt,
+            writer: Writer {
+                account: ANA,
+                pool: broken_pool(),
+                wait: None,
+                needs_lesson: false,
+            },
+        };
+        let task = tokio::spawn(handle(
+            socket,
+            Arc::clone(&rooms),
+            Arc::new(ChatBuckets::new(5, Duration::from_secs(10))),
+            Arc::default(),
+            None,
+            Arc::new(KeyStore::new(None)),
+            player,
+        ));
+
+        assert!(matches!(
+            next_msg(&mut client).await,
+            ServerMsg::Hello { .. }
+        ));
+        assert_eq!(
+            next_msg(&mut client).await,
+            ServerMsg::Error {
+                code: ErrorCode::ServerError
+            }
+        );
+        // Freed before the error was sent, not after the close.
+        assert!(
+            !rooms.holds_seat(ANA),
+            "the failed join still holds the seat"
+        );
+        assert_eq!(older.ended_now(), Some(Ended::Replaced));
+        match client.next().await {
+            Some(Ok(tungstenite::Message::Close(Some(frame)))) => {
+                assert_eq!(u16::from(frame.code), close_code::ERROR);
+            }
+            other => panic!("expected the close frame, got {other:?}"),
+        }
+        // The client's Close reply ends the handshake, and the task.
+        let _ = client.next().await;
+        tokio::time::timeout(Duration::from_secs(2), task)
+            .await
+            .expect("the connection ends")
+            .unwrap();
+
+        // The next login takes the seat, and nobody tells it to end.
+        let mut next = rooms.take_seat(ANA);
+        assert!(rooms.holds_seat(ANA));
+        assert_eq!(next.ended_now(), None);
     }
 }

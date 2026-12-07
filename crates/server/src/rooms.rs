@@ -12,7 +12,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use lambdaria_shared::map::{maps, plaza};
 use lambdaria_shared::protocol::{Lang, Look, PlayerId, RoomKind, RoomName, ServerMsg};
@@ -39,6 +39,27 @@ pub struct Rooms {
     next_seat: AtomicU64,
 }
 
+/// How long after an account's last connection ended a new one counts as
+/// a reconnect rather than an arrival: the chat does not announce it
+/// (board rows 427, 428).
+pub const QUIET_RECONNECT: Duration = Duration::from_secs(30);
+
+/// Whether the chat announces a new connection of an account: only a real
+/// arrival, with no live connection to take over (`live`) and none that
+/// ended within [`QUIET_RECONNECT`] of `now` (`last_leave`). A takeover or
+/// a quick reconnect is the same player coming back.
+// Book ch. 17 (async and time): `tokio::time::Instant` instead of the
+// standard one, so a test can pause Tokio's clock and move it forward.
+pub fn announces_arrival(
+    live: bool,
+    last_leave: Option<tokio::time::Instant>,
+    now: tokio::time::Instant,
+) -> bool {
+    // Book ch. 6 (Option): `is_none_or` is true for `None` (never left, or
+    // long enough ago to be forgotten) and otherwise asks the closure.
+    !live && last_leave.is_none_or(|left| now.saturating_duration_since(left) > QUIET_RECONNECT)
+}
+
 /// Why the server ends a connection of an account by itself.
 // Book ch. 6 (enums): the connection matches on it to pick its close code
 // and reason.
@@ -63,6 +84,9 @@ struct Seats {
     /// it; it is told at once. Account ids are never reused, so the set
     /// stays right, and deletions are rare, so it stays small.
     deleted: HashSet<i64>,
+    /// When each account's last connection ended, while it is younger
+    /// than [`QUIET_RECONNECT`] (see [`announces_arrival`]).
+    left: HashMap<i64, tokio::time::Instant>,
 }
 
 /// The connection holding an account's seat.
@@ -81,6 +105,9 @@ struct Holder {
 #[derive(Debug)]
 pub struct Seat {
     pub account: i64,
+    /// Whether the chat announces this connection's arrival
+    /// ([`announces_arrival`]).
+    pub announce: bool,
     number: u64,
     /// Gets the reason when the server ends this connection.
     ended: Option<oneshot::Receiver<Ended>>,
@@ -180,6 +207,8 @@ impl Rooms {
         let who = seat
             .as_ref()
             .map_or(Who::Guest(id), |seat| Who::Account(seat.account));
+        // A guest is new on every connection, so always announced.
+        let announce = seat.as_ref().is_none_or(|seat| seat.announce);
         // Book ch. 16 (channels): a bounded channel per guest, from the room
         // to the connection. The room holds the sender, the connection the
         // receiver.
@@ -236,6 +265,7 @@ impl Rooms {
             outbox: outbox_tx,
             who,
             hides,
+            announce,
         });
         tracing::info!(
             lang = lang.tag(),
@@ -269,7 +299,14 @@ impl Rooms {
     pub fn take_seat(self: &Arc<Self>, account: i64) -> Seat {
         let (end, ended) = oneshot::channel();
         let number = self.next_seat.fetch_add(1, Ordering::Relaxed);
+        let now = tokio::time::Instant::now();
         let mut seats = self.seats.lock().unwrap_or_else(|e| e.into_inner());
+        // Forget leaves too old to matter, so the map stays small.
+        seats
+            .left
+            .retain(|_, left| now.saturating_duration_since(*left) <= QUIET_RECONNECT);
+        let live = seats.by_account.contains_key(&account);
+        let announce = announces_arrival(live, seats.left.get(&account).copied(), now);
         if seats.deleted.contains(&account) {
             // The receiver is right here, so this send cannot fail.
             let _ = end.send(Ended::Deleted);
@@ -279,6 +316,7 @@ impl Rooms {
         }
         Seat {
             account,
+            announce,
             number,
             ended: Some(ended),
             rooms: Arc::clone(self),
@@ -294,7 +332,15 @@ impl Rooms {
             .is_some_and(|holder| holder.number == number)
         {
             seats.by_account.remove(&account);
+            seats.left.insert(account, tokio::time::Instant::now());
         }
+    }
+
+    /// Whether a connection holds the seat of `account`.
+    #[cfg(test)]
+    pub(crate) fn holds_seat(&self, account: i64) -> bool {
+        let seats = self.seats.lock().unwrap();
+        seats.by_account.contains_key(&account)
     }
 
     /// Closes the open connection of a deleted account (ADR 028), and any
@@ -373,6 +419,8 @@ impl Rooms {
             outbox,
             who,
             hides,
+            // Through a door the room announces the arrival, as before.
+            announce: true,
         });
         member.inbox = inbox;
         member.room = RoomName { key: kind, n, lang };
@@ -525,9 +573,47 @@ impl Drop for Membership {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use super::*;
+
+    fn secs(n: u64) -> Duration {
+        Duration::from_secs(n)
+    }
+
+    #[test]
+    fn only_a_real_arrival_is_announced() {
+        let now = tokio::time::Instant::now() + secs(3_600);
+        // First arrival: no live connection, no recent leave.
+        assert!(announces_arrival(false, None, now));
+        // Takeover: another connection is live.
+        assert!(!announces_arrival(true, None, now));
+        assert!(!announces_arrival(true, Some(now - secs(60)), now));
+        // A reconnect 10 s after the last leave is quiet, at 30 s too...
+        assert!(!announces_arrival(false, Some(now - secs(10)), now));
+        assert!(!announces_arrival(false, Some(now - QUIET_RECONNECT), now));
+        // ...and after 31 s it is an arrival again.
+        assert!(announces_arrival(false, Some(now - secs(31)), now));
+    }
+
+    /// The same cases through the seats, on Tokio's paused clock.
+    #[tokio::test(start_paused = true)]
+    async fn seats_announce_only_real_arrivals() {
+        let rooms = rooms(50, 60_000);
+        let first = rooms.take_seat(1);
+        assert!(first.announce, "first arrival");
+        let takeover = rooms.take_seat(1);
+        assert!(!takeover.announce, "takeover");
+        drop(first);
+        drop(takeover);
+
+        tokio::time::advance(secs(10)).await;
+        let quick = rooms.take_seat(1);
+        assert!(!quick.announce, "reconnect at 10 s");
+        assert!(rooms.take_seat(2).announce, "another account is its own");
+        drop(quick);
+
+        tokio::time::advance(secs(31)).await;
+        assert!(rooms.take_seat(1).announce, "reconnect after 31 s");
+    }
 
     fn rooms(cap: usize, ttl_ms: u64) -> Arc<Rooms> {
         Arc::new(Rooms::new(Settings {
