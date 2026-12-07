@@ -13,11 +13,11 @@ use futures_util::{SinkExt, StreamExt};
 use lambdaria_server::Settings;
 use lambdaria_shared::lang::Lang;
 use lambdaria_shared::map::plaza;
-use lambdaria_shared::path::find_path;
 use lambdaria_shared::protocol::{
     ClientMsg, DecodeError, MAX_PATH, PROTOCOL_VERSION, PlayerId, RoomKind, ServerMsg, TilePos,
     decode, encode,
 };
+use lambdaria_shared::walk::walk_path;
 use tokio::net::{TcpListener, TcpStream};
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
@@ -739,7 +739,7 @@ async fn invalid_reroute_is_corrected_without_panic() {
     let reached = first[4];
     assert_eq!(
         Some(path.clone()),
-        find_path(plaza(), reached, pos(19, 26), MAX_PATH),
+        walk_path(plaza(), reached, pos(19, 26), MAX_PATH),
         "the next walk starts from {reached:?}"
     );
 

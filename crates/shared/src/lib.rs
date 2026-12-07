@@ -23,6 +23,7 @@ pub mod report;
 pub mod review;
 pub mod study;
 pub mod text;
+pub mod walk;
 
 // Book ch. 7 (re-exports): `pub use` makes `lambdaria_shared::Lang` a
 // shorter path to the same type as `lambdaria_shared::lang::Lang`.

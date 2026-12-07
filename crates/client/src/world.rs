@@ -1745,13 +1745,13 @@ mod tests {
     fn predicted_reroute_starts_from_the_current_tile() {
         use crate::input::{Click, plan_click};
         use lambdaria_shared::map::plaza;
-        use lambdaria_shared::path::find_path;
+        use lambdaria_shared::walk::walk_path;
 
         let map = plaza();
         let spawn = tile(21, 21);
         let mut w = World::new();
         w.apply(welcome(vec![view(ANA, spawn)]), 0.0);
-        let west = find_path(map, spawn, tile(11, 21), MAX_PATH).unwrap();
+        let west = walk_path(map, spawn, tile(11, 21), MAX_PATH).unwrap();
         w.predict(west, 0.0);
 
         // 600 ms in: 2.4 tiles walked, so the tile entered is (19, 21).

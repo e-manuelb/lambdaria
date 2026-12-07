@@ -1,7 +1,8 @@
 # 036. A walk keeps its line and sidesteps at the obstacle
 
-- **Status:** Accepted. Approved by the Tech Lead from the owner's
-  feedback, 2026-12-07.
+- **Status:** Superseded by [ADR 038](038-greedy-click-walk.md)
+  (2026-12-07). Approved by the Tech Lead from the owner's feedback,
+  2026-12-07.
 - **Date:** 2026-12-07
 - **Changes:** spec 6.4, "Paths"; the "fewest turns" tie-break of
   [ADR 024](024-top-down-view.md) now comes after the rule below.

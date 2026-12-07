@@ -12,8 +12,9 @@
 use std::collections::VecDeque;
 
 use lambdaria_shared::map::{Facing as SeatFacing, Map, Seat};
-use lambdaria_shared::path::{find_path, is_valid_step};
+use lambdaria_shared::path::is_valid_step;
 use lambdaria_shared::protocol::{Gesture, MAX_PATH, PlayerId, STEP_CATCH_UP_MS, TilePos};
+use lambdaria_shared::walk::walk_path;
 
 use crate::render::rect::Rect;
 use crate::world::TILES_PER_SEC;
@@ -186,8 +187,9 @@ pub fn plan_click(map: &Map, from: TilePos, dest: TilePos, to: Option<TilePos>) 
         // already going (ADR 011).
         return Click::Stay;
     }
-    // Same search, same limit as the server's `move_to`.
-    match find_path(map, from, to, MAX_PATH) {
+    // The same greedy walk (`walk::walk_path`, ADR 038) and the same limit
+    // as the server's `move_to`.
+    match walk_path(map, from, to, MAX_PATH) {
         Some(path) => Click::Go(path),
         None => Click::Refuse,
     }
@@ -232,7 +234,7 @@ pub fn plan_tap(
     neighbours(at)
         .filter(|&n| n != from && map.is_walkable(n) && !behind(seat, n))
         .filter_map(|n| {
-            let path = find_path(map, from, n, MAX_PATH)?;
+            let path = walk_path(map, from, n, MAX_PATH)?;
             Some((path.len(), side_rank(seat, n), path))
         })
         .min_by_key(|(len, rank, _)| (*len, *rank))
@@ -951,10 +953,10 @@ mod tests {
     }
 
     #[test]
-    fn click_path_matches_shared_find_path() {
+    fn click_path_matches_shared_walk_path() {
         let map = plaza();
         let to = tile(30, 20);
-        let expected = find_path(map, SPAWN, to, MAX_PATH).expect("reachable");
+        let expected = walk_path(map, SPAWN, to, MAX_PATH).expect("reachable");
         assert_eq!(
             plan_click(map, SPAWN, SPAWN, Some(to)),
             Click::Go(expected.clone())
@@ -1330,7 +1332,7 @@ mod tests {
         let stand = *path.last().expect("the chair is not next to the entry");
         assert!(stand.x.abs_diff(chair.x) <= 1 && stand.y.abs_diff(chair.y) <= 1);
         assert!(room.is_walkable(stand));
-        assert_eq!(path, find_path(room, entry, stand, MAX_PATH).unwrap());
+        assert_eq!(path, walk_path(room, entry, stand, MAX_PATH).unwrap());
         // Tiles on the chair's backrest side do not count: the walk goes
         // around the chair instead (`behind`).
         let seat = room.seat_at(chair).unwrap();
@@ -1345,7 +1347,7 @@ mod tests {
                 if behind(seat, n) {
                     return None;
                 }
-                find_path(room, entry, n, MAX_PATH).map(|p| p.len())
+                walk_path(room, entry, n, MAX_PATH).map(|p| p.len())
             })
             .min()
             .unwrap();
@@ -1406,7 +1408,7 @@ mod tests {
             else {
                 unreachable!();
             };
-            assert_eq!(path, find_path(plaza(), from, stand, MAX_PATH).unwrap());
+            assert_eq!(path, walk_path(plaza(), from, stand, MAX_PATH).unwrap());
         }
         // A bench facing the camera (`sw`, +y) has its backrest north:
         // from the north the walk goes around too.
@@ -1768,7 +1770,7 @@ mod tests {
         let Click::Go(path) = plan_tap(map, SPAWN, SPAWN, Some(under), &[], None) else {
             panic!("a walk to the covered tile");
         };
-        assert_eq!(path, find_path(map, SPAWN, under, MAX_PATH).unwrap());
+        assert_eq!(path, walk_path(map, SPAWN, under, MAX_PATH).unwrap());
         // A tap on a player there still opens the card, not a walk.
         let hit = PlayerHit {
             id: PlayerId(3),

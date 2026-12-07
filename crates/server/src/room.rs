@@ -7,11 +7,12 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::Duration;
 
 use lambdaria_shared::map::{Link, Map, spawn_of};
-use lambdaria_shared::path::{find_path, is_valid_step, steps_walked, tile_after, walk_ms};
+use lambdaria_shared::path::{is_valid_step, steps_walked, tile_after, walk_ms};
 use lambdaria_shared::protocol::{
     Gesture, Look, MAX_PATH, MessageId, PlayerId, PlayerView, RoomKind, RoomName,
     STEP_EARLY_SLACK_MS, ServerMsg, TilePos,
 };
+use lambdaria_shared::walk::walk_path;
 use tokio::sync::mpsc::error::TrySendError;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
@@ -406,8 +407,10 @@ impl Room {
         }
     }
 
-    /// A click or tap: plan the path from the tile the server has the
-    /// player on at `now`, never from anything the client says. Mid-walk,
+    /// A click or tap: plan the walk from the tile the server has the
+    /// player on at `now`, never from anything the client says. The walk is
+    /// the greedy click walk (`walk::walk_path`, ADR 038), the same one the
+    /// client predicts from the same tile. Mid-walk,
     /// that is the last whole tile reached by time, so the new walk may
     /// step back by up to just under one tile from where the walker is
     /// drawn (ADR 011).
@@ -422,7 +425,7 @@ impl Room {
             self.stand_up(id);
             return;
         }
-        match find_path(self.map, from, to, MAX_PATH) {
+        match walk_path(self.map, from, to, MAX_PATH) {
             Some(path) => {
                 let start = member.earliest_start(now);
                 self.start_walk(id, from, to, path, start);
@@ -740,6 +743,7 @@ fn door_link(
 mod tests {
     use std::sync::OnceLock;
 
+    use lambdaria_shared::path::find_path;
     use lambdaria_shared::protocol::{DIAGONAL_STEP_MS, RoomKind, STEP_CATCH_UP_MS, TILES_PER_SEC};
 
     use super::*;

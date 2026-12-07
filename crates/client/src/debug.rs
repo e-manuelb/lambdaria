@@ -82,10 +82,10 @@
 //! screenshot notes describe its layout.
 
 use lambdaria_shared::map::Map;
-use lambdaria_shared::path::find_path;
 use lambdaria_shared::protocol::{
     Gesture, Look, MAX_PATH, MessageId, PlayerId, PlayerView, ServerMsg, TilePos,
 };
+use lambdaria_shared::walk::walk_path;
 use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement};
 
 use lambdaria_shared::Lang;
@@ -402,8 +402,8 @@ impl Demo {
         ];
         for (name, l, a, b) in walks {
             let (Some(there), Some(back)) = (
-                find_path(map, a, b, MAX_PATH),
-                find_path(map, b, a, MAX_PATH),
+                walk_path(map, a, b, MAX_PATH),
+                walk_path(map, b, a, MAX_PATH),
             ) else {
                 continue;
             };
