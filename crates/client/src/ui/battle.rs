@@ -256,13 +256,13 @@ pub fn card_html(
             html::rich_in(out, "p", "ac-t", title);
         }
         for line in card_lines(format, text) {
-            line_html(out, &line);
+            line_html(out, l, &line);
         }
     }
     out.push_str("</div></article>");
 }
 
-fn line_html(out: &mut String, line: &CardLine) {
+fn line_html(out: &mut String, l: Lang, line: &CardLine) {
     match line {
         CardLine::Exception { name, rest } => {
             out.push_str("<div class=\"sl ex\"><b>");
@@ -283,7 +283,9 @@ fn line_html(out: &mut String, line: &CardLine) {
             out.push_str("</div>");
         }
         CardLine::CausedBy(text) => {
-            out.push_str("<div class=\"sl cb\"><span class=\"kw2\">Caused by:</span> ");
+            out.push_str("<div class=\"sl cb\"><span class=\"kw2\">");
+            html::text(out, &t(l, "battle-caused-by"));
+            out.push_str("</span> ");
             html::text(out, text);
             out.push_str("</div>");
         }
@@ -656,7 +658,7 @@ fn say_html(out: &mut String, c: &Ctx, play: &BattlePlay) {
         out.push_str("<button class=\"pbtn go say-go\" type=\"button\" data-act=\"next\">");
         html::text(out, &t(l, "battle-continue"));
         icon(out, NEXT_ICON);
-        kbd(out, "Enter");
+        kbd(out, &t(l, "battle-key-enter"));
         out.push_str("</button>");
     }
     out.push_str("</div>");
@@ -2201,6 +2203,11 @@ mod tests {
             "server text is escaped"
         );
         assert!(out.contains("Exception"));
+        assert!(out.contains("<span class=\"kw2\">Caused by:</span>"));
+        let mut pt = String::new();
+        card_html(&mut pt, Lang::Pt, AttackFormat::Stack, "x", "y", stack);
+        assert!(pt.contains("<span class=\"kw2\">Causado por:</span>"));
+        assert_eq!(t(Lang::Pt, "battle-key-enter"), "Enter");
         let mut out = String::new();
         card_html(&mut out, Lang::En, AttackFormat::Log, "Dock", "", log);
         assert!(out.contains("<span class=\"lv lv-error\">ERROR</span>"));

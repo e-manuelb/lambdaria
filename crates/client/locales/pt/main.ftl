@@ -478,3 +478,5 @@ battle-locked-missing = { $count ->
     *[other] Faltam { $count } mestres para enfrentar este chefe:
   }
 battle-lost = A conexão caiu e a luta parou. Tente de novo.
+battle-caused-by = Causado por:
+battle-key-enter = Enter

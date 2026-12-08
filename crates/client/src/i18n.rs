@@ -352,6 +352,8 @@ const KEYS: &[&str] = &[
     "battle-locked",
     "battle-locked-missing",
     "battle-lost",
+    "battle-caused-by",
+    "battle-key-enter",
 ];
 
 /// Languages the game is translated into. The same type names a plaza's

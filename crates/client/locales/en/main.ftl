@@ -478,3 +478,5 @@ battle-locked-missing = { $count ->
     *[other] { $count } masters left before you can face this boss:
   }
 battle-lost = The connection dropped and the fight stopped. Try again.
+battle-caused-by = Caused by:
+battle-key-enter = Enter
