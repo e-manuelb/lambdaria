@@ -1754,6 +1754,7 @@ mod tests {
                 lang: "java".to_string(),
                 nature: None,
                 panels: Vec::new(),
+                name: None,
             },
         });
         play.pick_line(&trap, 2);

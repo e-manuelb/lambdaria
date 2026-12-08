@@ -112,6 +112,11 @@ pub enum SlotView {
         lang: String,
         nature: Option<Nature>,
         panels: Vec<PanelView>,
+        /// The file name of the player's track variant, when it names its
+        /// own (ADR 035); `None` keeps the lesson file's name. Left out of
+        /// the JSON when `None`, so a Java player's view is unchanged.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
     },
     /// A log with notes by line, then a choice question about it, with
     /// its options in the content's order. The right one is not here.
@@ -122,6 +127,9 @@ pub enum SlotView {
         q: String,
         options: Vec<String>,
         panels: Vec<PanelView>,
+        /// As for a trap: the track variant's own file name, if any.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
     },
 }
 
@@ -329,7 +337,114 @@ pub enum BossRefusal {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::lesson::PanelKindView;
+    use crate::content::Track;
+    use crate::lesson::{ChapterView, CodeVariant, FileRoleView, FileView, PanelKindView};
+
+    /// Every object key in `value`, at any depth.
+    fn keys(value: &serde_json::Value, out: &mut Vec<String>) {
+        match value {
+            serde_json::Value::Object(map) => {
+                for (key, inner) in map {
+                    out.push(key.clone());
+                    keys(inner, out);
+                }
+            }
+            serde_json::Value::Array(items) => items.iter().for_each(|item| keys(item, out)),
+            _ => {}
+        }
+    }
+
+    #[test]
+    fn no_answer_field_in_shared() {
+        // What the client may hold before it answers: a lesson chapter
+        // with a track variant and a file with a track's code, a trap, an
+        // incident and each kind of question. Track variants (ADR 035)
+        // add no key, no line, no explanation and no hint to any of them;
+        // those stay on the server (ADR 004).
+        let file = FileView {
+            name: "Total.java".to_string(),
+            role: FileRoleView::Trap,
+            lang: "java".to_string(),
+            command: None,
+            variants: vec![CodeVariant {
+                track: Some(Track::Rust),
+                lang: "rust".to_string(),
+                code: "fn main() {}".to_string(),
+                output: None,
+                notes: BTreeMap::new(),
+                name: Some("total.rs".to_string()),
+                command: Some("cargo run --bin total".to_string()),
+            }],
+            panels: Vec::new(),
+            slot: Some(crate::content::SlotId::new("c1-trap").unwrap()),
+        };
+        let chapter = ChapterView {
+            index: 1,
+            title: "Java".to_string(),
+            summary: Vec::new(),
+            extra: false,
+            files: vec![file.clone()],
+            track: None,
+            variants: vec![ChapterView {
+                index: 1,
+                title: "Rust".to_string(),
+                summary: Vec::new(),
+                extra: false,
+                files: vec![file],
+                track: Some(Track::Rust),
+                variants: Vec::new(),
+            }],
+        };
+        let views = [
+            serde_json::to_value(&chapter).unwrap(),
+            serde_json::to_value(SlotView::Trap {
+                code: "x".to_string(),
+                lang: "rust".to_string(),
+                nature: None,
+                panels: Vec::new(),
+                name: Some("total.rs".to_string()),
+            })
+            .unwrap(),
+            serde_json::to_value(SlotView::Incident {
+                log: "log".to_string(),
+                notes: BTreeMap::new(),
+                q: "q".to_string(),
+                options: vec!["a".to_string()],
+                panels: Vec::new(),
+                name: Some("drift.log".to_string()),
+            })
+            .unwrap(),
+            serde_json::to_value(QuestionView::Choice {
+                q: None,
+                options: vec!["a".to_string()],
+            })
+            .unwrap(),
+            serde_json::to_value(QuestionView::Bug {
+                q: None,
+                code: "x".to_string(),
+                lang: Some("rust".to_string()),
+                nature: None,
+            })
+            .unwrap(),
+            serde_json::to_value(QuestionView::Complete {
+                q: None,
+                code: "x".to_string(),
+                lang: Some("rust".to_string()),
+                options: vec!["a".to_string()],
+            })
+            .unwrap(),
+        ];
+        let mut found = Vec::new();
+        views.iter().for_each(|view| keys(view, &mut found));
+        for forbidden in ["answer", "key", "line", "right", "why", "hint"] {
+            assert!(
+                !found.iter().any(|key| key == forbidden),
+                "`{forbidden}` in {found:?}"
+            );
+        }
+        // The chapter variant and the code variant did reach the JSON.
+        assert!(found.iter().any(|key| key == "track"));
+    }
 
     #[test]
     fn pick_wire_format() {
@@ -393,6 +508,7 @@ mod tests {
                 q: "q".to_string(),
                 options: vec!["a".to_string(), "b".to_string()],
                 panels: vec![list_panel()],
+                name: None,
             },
         };
         assert_eq!(decode::<ServerMsg>(&encode(&msg)), Ok(msg));
@@ -430,6 +546,7 @@ mod tests {
                         },
                     },
                 ],
+                name: Some("wait.rs".to_string()),
             },
         };
         assert_eq!(decode::<ServerMsg>(&encode(&msg)), Ok(msg));
@@ -490,17 +607,34 @@ mod tests {
             lang: "java".to_string(),
             nature: Some(Nature::Practice),
             panels: Vec::new(),
+            name: None,
         };
+        // No `name` key without a variant name: the same JSON as before
+        // variants (ADR 035), which an older client reads too.
         assert_eq!(
             serde_json::to_string(&trap).unwrap(),
             r#"{"kind":"trap","code":"x","lang":"java","nature":"practice","panels":[]}"#
         );
+        let renamed = SlotView::Trap {
+            code: "x".to_string(),
+            lang: "rust".to_string(),
+            nature: None,
+            panels: Vec::new(),
+            name: Some("change.rs".to_string()),
+        };
+        let json = serde_json::to_string(&renamed).unwrap();
+        assert_eq!(
+            json,
+            r#"{"kind":"trap","code":"x","lang":"rust","nature":null,"panels":[],"name":"change.rs"}"#
+        );
+        assert_eq!(serde_json::from_str::<SlotView>(&json).unwrap(), renamed);
         let incident = SlotView::Incident {
             log: "l".to_string(),
             notes: [(2, "n".to_string())].into(),
             q: "q".to_string(),
             options: vec!["a".to_string()],
             panels: vec![list_panel()],
+            name: None,
         };
         assert_eq!(
             serde_json::to_string(&incident).unwrap(),

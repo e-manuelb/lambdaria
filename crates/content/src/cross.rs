@@ -8,7 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use lambdaria_shared::content::Lang;
+use lambdaria_shared::content::{Lang, Track};
 
 use crate::baseline::{GAPS_BASELINE, GapsBaseline, LengthBaseline};
 use crate::check::{
@@ -17,12 +17,12 @@ use crate::check::{
 use crate::error::{ContentError, ErrorKind};
 use crate::gaps::{self, Gap};
 use crate::lesson::{
-    self, Bar, Chapter, ChapterMeta, ContentTree, FileRole, FlowStep, Island, Master, MetaRole,
-    PanelContent, track_for_lang,
+    self, Bar, Chapter, ChapterMeta, ContentTree, FileMeta, FileRole, FlowStep, Island, Master,
+    MetaRole, PanelContent, track_for_lang,
 };
 use crate::quiz::{
     self, Boss, MasterText, Question, QuestionKind, QuestionText, QuizMaster, QuizPanel, QuizTree,
-    Source, Tag,
+    Source, Tag, TrackText,
 };
 
 /// The known findings that `check-quiz` skips, from the quiz repository's
@@ -340,15 +340,33 @@ fn line_in_file(path: &Path, needle: &str) -> Option<usize> {
         .map(|index| index + 1)
 }
 
-/// The slots of a lesson, with the role (trap or incident) of each.
+/// The slots of a lesson, with the role (trap or incident) of each: the
+/// chapters' and their chapter variants' (ADR 035).
 fn slots(master: &Master) -> Vec<(&str, MetaRole)> {
     master
         .meta
         .chapters
         .iter()
-        .flat_map(|chapter| &chapter.files)
+        .flat_map(|chapter| {
+            chapter
+                .files
+                .iter()
+                .chain(chapter.variants.iter().flat_map(|variant| &variant.files))
+        })
         .filter_map(|file| file.slot.as_deref().map(|slot| (slot, file.role)))
         .collect()
+}
+
+/// The lesson file of the slot `slot` and its chapter.
+fn slot_file<'a>(master: &'a Master, slot: &str) -> Option<(&'a ChapterMeta, &'a FileMeta)> {
+    master.meta.chapters.iter().find_map(|chapter| {
+        chapter
+            .files
+            .iter()
+            .chain(chapter.variants.iter().flat_map(|variant| &variant.files))
+            .find(|file| file.slot.as_deref() == Some(slot))
+            .map(|file| (chapter, file))
+    })
 }
 
 fn role_name(role: MetaRole) -> &'static str {
@@ -398,31 +416,46 @@ fn check_master(
             continue;
         }
         // A language-bound chapter (spec 7.1) is rewritten per track, its
-        // questions included, so each of them carries the chapter's track.
-        let bound = master
-            .meta
-            .chapters
-            .iter()
-            .find(|meta| meta.index == chapter)
-            .and_then(|meta| meta.bound);
-        // Book ch. 6.3 (`if let` chains): `if let Some(track) = bound`
+        // questions included, so each of them carries the track of the
+        // chapter or of one of its variants (ADR 035), and has no
+        // same-id variants: a chapter variant asks its own questions.
+        let Some(chapter_meta) = master.meta.chapters.iter().find(|m| m.index == chapter) else {
+            continue;
+        };
+        let line = meta.key_line("id", question.id.as_str());
+        // Book ch. 6.3 (`if let` chains): `if let Some(track) = ...`
         // binds `track` only when there is one, and `&&` adds a plain
         // condition that can already use it (Rust 2024 edition).
-        if let Some(track) = bound
-            && question.tag != Tag::Track(track)
-        {
-            report.error(
-                &meta.path,
-                meta.key_line("id", question.id.as_str()),
-                ErrorKind::BoundChapterTag {
-                    id: question.id.to_string(),
-                    chapter,
-                    track,
-                },
-            );
+        if let Some(track) = chapter_meta.bound {
+            let fits = |tag: Tag| match tag {
+                Tag::Track(own) => own == track || chapter_meta.variant_tracks().contains(&own),
+                Tag::Neutral => false,
+            };
+            if !fits(question.tag) {
+                report.error(
+                    &meta.path,
+                    line,
+                    ErrorKind::BoundChapterTag {
+                        id: question.id.to_string(),
+                        chapter,
+                        track,
+                    },
+                );
+            }
+            if !question.variants.is_empty() {
+                report.error(
+                    &meta.path,
+                    line,
+                    ErrorKind::Structure(format!(
+                        "`{}` is in language-bound chapter {chapter}, so it has no variants: a chapter variant has questions of its own",
+                        question.id
+                    )),
+                );
+            }
         }
     }
 
+    check_slot_variants(master, quiz, report);
     check_slots(master, quiz, report);
 
     if !quiz.texts.contains_key(&Lang::En) {
@@ -445,6 +478,61 @@ fn check_master(
         slot_parity(&pt.data, &en.data, &en.source, report);
     }
     check_lengths(master, quiz, lengths, report);
+}
+
+/// The variants of the traps and incidents: never in a language-bound
+/// chapter (its chapter variant has slots of its own), and a trap
+/// variant's code is in its track's language, another than the file's.
+fn check_slot_variants(master: &Master, quiz: &QuizMaster, report: &mut Report) {
+    let meta = &quiz.meta;
+    let tracks_of = |slot: &str| -> Vec<Track> {
+        let traps = quiz.traps.iter().filter(|trap| trap.slot == slot);
+        let incidents = quiz.incidents.iter().filter(|i| i.slot == slot);
+        traps
+            .flat_map(|trap| trap.variants.iter().map(|v| v.track))
+            .chain(incidents.flat_map(|i| i.variants.iter().map(|v| v.track)))
+            .collect()
+    };
+    for (slot, _) in slots(master) {
+        let tracks = tracks_of(slot);
+        if tracks.is_empty() {
+            continue;
+        }
+        let Some((chapter, file)) = slot_file(master, slot) else {
+            continue;
+        };
+        let line = meta.key_line("slot", slot);
+        let mut problem = |message: String| {
+            report.error(&meta.path, line, ErrorKind::Structure(message));
+        };
+        if chapter.bound.is_some() {
+            problem(format!(
+                "slot `{slot}` is in language-bound chapter {}, so it has no variants: a chapter variant has slots of its own",
+                chapter.index
+            ));
+            continue;
+        }
+        let own = track_for_lang(&file.lang);
+        for track in tracks.iter().filter(|track| Some(**track) == own) {
+            problem(format!(
+                "slot `{slot}`: a {track} variant is for another track than the file's own language"
+            ));
+        }
+    }
+    for trap in &quiz.traps {
+        for variant in &trap.variants {
+            if track_for_lang(&variant.lang) != Some(variant.track) {
+                report.error(
+                    &meta.path,
+                    meta.key_line("slot", &trap.slot),
+                    ErrorKind::Structure(format!(
+                        "trap `{}`, {} variant: `lang = \"{}\"` is not a {} language",
+                        trap.slot, variant.track, variant.lang, variant.track
+                    )),
+                );
+            }
+        }
+    }
 }
 
 /// Every lesson slot has exactly one trap or incident of its role, and
@@ -546,7 +634,8 @@ struct LangQuestions<'a> {
 }
 
 /// Text ids, answer ranges, bug lines, track tags and PT/EN parity of a
-/// list of questions. `table` is the language files' table name.
+/// list of questions and of their track variants (ADR 035). `table` is
+/// the language files' table name.
 fn check_questions(
     table: &str,
     questions: &[Question],
@@ -559,42 +648,60 @@ fn check_questions(
         same_ids(table, &ids, lang.questions.keys(), lang.source, report);
         for question in questions {
             if let Some(text) = lang.questions.get(question.id.as_str()) {
-                check_question_text(table, question, text, lang.source, report);
+                let id = question.id.as_str();
+                check_question_text(table, id, question.kind, text, lang.source, report);
+                check_variant_texts(table, question, text, lang.source, report);
             }
         }
     }
 
     for question in questions {
         let line = meta.key_line("id", question.id.as_str());
-        let has_code = langs.iter().any(|lang| {
+        let id = question.id.as_str();
+        let own_code = |lang: &LangQuestions| {
             lang.questions
-                .get(question.id.as_str())
+                .get(id)
                 .is_some_and(|text| text.code.is_some())
-        });
-        match (&question.lang, has_code) {
-            (None, true) => report.error(
-                &meta.path,
-                line,
-                ErrorKind::Structure(format!(
-                    "`{}` has code, so it needs `lang` (the code's language)",
-                    question.id
-                )),
-            ),
-            (Some(lang), _) => {
-                if let Some(track) = track_for_lang(lang)
-                    && question.tag != Tag::Track(track)
-                {
-                    report.error(
-                        &meta.path,
-                        line,
-                        ErrorKind::TrackTag {
-                            id: question.id.to_string(),
-                            track,
-                        },
-                    );
-                }
+        };
+        let has_code = langs.iter().any(own_code);
+        let mut problems = Vec::new();
+        problems.extend(code_tag_problem(
+            id,
+            None,
+            question.lang.as_deref(),
+            question.tag,
+            has_code,
+        ));
+        for variant in &question.variants {
+            let track = variant.track;
+            let has_code = langs.iter().any(|lang| {
+                lang.questions
+                    .get(id)
+                    .and_then(|text| text.variants.get(&track))
+                    .is_some_and(|text| text.code.is_some())
+            });
+            problems.extend(code_tag_problem(
+                id,
+                Some(track),
+                variant.lang.as_deref(),
+                variant.tag,
+                has_code,
+            ));
+            let problem = if variant.tag != Tag::Track(track) {
+                Some(format!("its tag must be \"{track}\""))
+            } else if question.tag == Tag::Track(track) {
+                Some("a variant is for another track than the question's own".to_string())
+            } else {
+                None
+            };
+            if let Some(problem) = problem {
+                problems.push(ErrorKind::Structure(format!(
+                    "`{id}`, {track} variant: {problem}"
+                )));
             }
-            (None, false) => {}
+        }
+        for problem in problems {
+            report.error(&meta.path, line, problem);
         }
     }
 
@@ -603,21 +710,119 @@ fn check_questions(
     if let (Some(pt), Some(en)) = (pt, en) {
         for question in questions {
             let id = question.id.as_str();
-            if let (Some(pt_text), Some(en_text)) = (pt.questions.get(id), en.questions.get(id)) {
-                let line = en.source.table_line(table, id);
-                counts_match(id, "options", pt_text.options.len(), en_text.options.len())
-                    .into_iter()
-                    .chain(counts_match(
-                        id,
-                        "code lines",
-                        code_lines(pt_text.code.as_deref()),
-                        code_lines(en_text.code.as_deref()),
+            let (Some(pt_text), Some(en_text)) = (pt.questions.get(id), en.questions.get(id))
+            else {
+                continue;
+            };
+            let line = en.source.table_line(table, id);
+            // The question itself, then each variant found in both
+            // languages: each has its own option and code line counts.
+            let pairs = std::iter::once((None, pt_text, en_text)).chain(
+                question.variants.iter().filter_map(|variant| {
+                    let track = variant.track;
+                    Some((
+                        Some(track),
+                        pt_text.variants.get(&track)?,
+                        en_text.variants.get(&track)?,
                     ))
-                    .for_each(|message| {
-                        report.error(&en.source.path, line, ErrorKind::Parity(message))
-                    });
+                }),
+            );
+            for (track, pt_text, en_text) in pairs {
+                let label = match track {
+                    None => id.to_string(),
+                    Some(track) => format!("{id} ({track} variant)"),
+                };
+                counts_match(
+                    &label,
+                    "options",
+                    pt_text.options.len(),
+                    en_text.options.len(),
+                )
+                .into_iter()
+                .chain(counts_match(
+                    &label,
+                    "code lines",
+                    code_lines(pt_text.code.as_deref()),
+                    code_lines(en_text.code.as_deref()),
+                ))
+                .for_each(|message| {
+                    report.error(&en.source.path, line, ErrorKind::Parity(message))
+                });
             }
         }
+    }
+}
+
+/// What is wrong with a question's (or its `track` variant's) code
+/// language and tag, if anything: with code, it names its language, and a
+/// language of a track carries that track's tag.
+fn code_tag_problem(
+    id: &str,
+    track: Option<Track>,
+    lang: Option<&str>,
+    tag: Tag,
+    has_code: bool,
+) -> Option<ErrorKind> {
+    // Book ch. 19 (patterns): one `match` on the pair covers "code with no
+    // language", "a language", and "neither".
+    match (lang, has_code) {
+        (None, true) => {
+            let what = match track {
+                None => format!("`{id}`"),
+                Some(track) => format!("`{id}`, {track} variant,"),
+            };
+            Some(ErrorKind::Structure(format!(
+                "{what} has code, so it needs `lang` (the code's language)"
+            )))
+        }
+        (Some(lang), _) => match track_for_lang(lang) {
+            Some(code_track) if tag != Tag::Track(code_track) => Some(ErrorKind::TrackTag {
+                id: id.to_string(),
+                track: code_track,
+            }),
+            _ => None,
+        },
+        (None, false) => None,
+    }
+}
+
+/// The variant texts of a question in one language: one per variant in
+/// `meta.toml` and no other, none with variants of its own, and each with
+/// its answer among its options and its bug line in its code.
+fn check_variant_texts(
+    table: &str,
+    question: &Question,
+    text: &QuestionText,
+    source: &Source,
+    report: &mut Report,
+) {
+    let id = question.id.as_str();
+    let line = source.table_line(table, id);
+    let listed: BTreeSet<Track> = question.variants.iter().map(|v| v.track).collect();
+    let written: BTreeSet<Track> = text.variants.keys().copied().collect();
+    for track in listed.symmetric_difference(&written) {
+        let message = if listed.contains(track) {
+            format!("no `[{table}.{id}.variants.{track}]` table")
+        } else {
+            format!("`[{table}.{id}.variants.{track}]` is not in meta.toml")
+        };
+        report.error(&source.path, line, ErrorKind::Structure(message));
+    }
+    for variant in &question.variants {
+        let Some(variant_text) = text.variants.get(&variant.track) else {
+            continue;
+        };
+        if !variant_text.variants.is_empty() {
+            report.error(
+                &source.path,
+                line,
+                ErrorKind::Structure(format!(
+                    "`{id}`, {} variant: a variant has no variants of its own",
+                    variant.track
+                )),
+            );
+        }
+        check_question_text(table, id, variant.kind, variant_text, source, report);
     }
 }
 
@@ -631,17 +836,19 @@ fn counts_match(id: &str, what: &str, pt: usize, en: usize) -> Option<String> {
 }
 
 /// The answer is one of the options, and the bug line is in the code, in
-/// this language.
+/// this language. `kind` is the question's, or its variant's for a
+/// variant's text.
 fn check_question_text(
     table: &str,
-    question: &Question,
+    id: &str,
+    kind: QuestionKind,
     text: &QuestionText,
     source: &Source,
     report: &mut Report,
 ) {
-    let id = question.id.to_string();
-    let line = source.table_line(table, &id);
-    if let Some(answer) = question.kind.answer()
+    let line = source.table_line(table, id);
+    let id = id.to_string();
+    if let Some(answer) = kind.answer()
         && usize::from(answer) >= text.options.len()
     {
         let options = text.options.len();
@@ -654,7 +861,7 @@ fn check_question_text(
                 options,
             },
         );
-    } else if let QuestionKind::Bug { line: bug } = question.kind {
+    } else if let QuestionKind::Bug { line: bug } = kind {
         match &text.code {
             None => report.error(
                 &source.path,
@@ -695,15 +902,33 @@ fn check_traps_and_incidents(
     );
 
     for trap in &quiz.traps {
-        if let Some(trap_text) = text.traps.get(&trap.slot) {
-            let lines = trap_text.code.lines().count();
-            if usize::from(trap.line) > lines {
+        let Some(trap_text) = text.traps.get(&trap.slot) else {
+            continue;
+        };
+        let tracks = trap.variants.iter().map(|v| v.track);
+        variant_ids(
+            "traps",
+            &trap.slot,
+            tracks,
+            &trap_text.variants,
+            source,
+            report,
+        );
+        // The trap's own code and line, then each variant's.
+        let versions = std::iter::once((trap.line, trap_text)).chain(
+            trap.variants
+                .iter()
+                .filter_map(|v| Some((v.line, trap_text.variants.get(&v.track)?))),
+        );
+        for (line, version) in versions {
+            let lines = version.code.lines().count();
+            if usize::from(line) > lines {
                 report.error(
                     &source.path,
                     source.table_line("traps", &trap.slot),
                     ErrorKind::LineOutsideCode {
                         id: trap.slot.clone(),
-                        line: trap.line,
+                        line,
                         lines,
                     },
                 );
@@ -711,20 +936,71 @@ fn check_traps_and_incidents(
         }
     }
     for incident in &quiz.incidents {
-        if let Some(incident_text) = text.incidents.get(&incident.slot) {
-            let options = incident_text.options.len();
-            if usize::from(incident.answer) >= options {
+        let Some(incident_text) = text.incidents.get(&incident.slot) else {
+            continue;
+        };
+        let tracks = incident.variants.iter().map(|v| v.track);
+        let slot = &incident.slot;
+        variant_ids(
+            "incidents",
+            slot,
+            tracks,
+            &incident_text.variants,
+            source,
+            report,
+        );
+        let versions = std::iter::once((incident.answer, incident_text)).chain(
+            incident
+                .variants
+                .iter()
+                .filter_map(|v| Some((v.answer, incident_text.variants.get(&v.track)?))),
+        );
+        for (answer, version) in versions {
+            let options = version.options.len();
+            if usize::from(answer) >= options {
                 report.error(
                     &source.path,
-                    source.table_line("incidents", &incident.slot),
+                    source.table_line("incidents", slot),
                     ErrorKind::AnswerOutOfRange {
-                        id: incident.slot.clone(),
-                        answer: incident.answer,
+                        id: slot.clone(),
+                        answer,
                         options,
                     },
                 );
             }
         }
+    }
+}
+
+/// A trap's or incident's variant texts in one language: one per variant
+/// in `meta.toml` and no other, and none with variants of its own.
+fn variant_ids<T: TrackText>(
+    table: &str,
+    slot: &str,
+    listed: impl Iterator<Item = Track>,
+    written: &BTreeMap<Track, T>,
+    source: &Source,
+    report: &mut Report,
+) {
+    let line = source.table_line(table, slot);
+    let listed: BTreeSet<Track> = listed.collect();
+    let mut problems = Vec::new();
+    for track in &listed {
+        match written.get(track) {
+            None => problems.push(format!("no `[{table}.{slot}.variants.{track}]` table")),
+            Some(text) if !text.variants().is_empty() => problems.push(format!(
+                "`{slot}`, {track} variant: a variant has no variants of its own"
+            )),
+            Some(_) => {}
+        }
+    }
+    for track in written.keys().filter(|track| !listed.contains(track)) {
+        problems.push(format!(
+            "`[{table}.{slot}.variants.{track}]` is not in meta.toml"
+        ));
+    }
+    for problem in problems {
+        report.error(&source.path, line, ErrorKind::Structure(problem));
     }
 }
 
@@ -740,18 +1016,26 @@ fn slot_parity(pt: &MasterText, en: &MasterText, source: &Source, report: &mut R
             );
         }
     };
+    // Book ch. 13 (iterators): each item with its variants found in both
+    // languages, as `(label, pt, en)`; `chain` puts the item first.
     for (slot, en_trap) in &en.traps {
-        if let Some(pt_trap) = pt.traps.get(slot) {
+        let Some(pt_trap) = pt.traps.get(slot) else {
+            continue;
+        };
+        for (label, pt_trap, en_trap) in with_variants(slot, pt_trap, en_trap) {
             let (pt_lines, en_lines) = (pt_trap.code.lines().count(), en_trap.code.lines().count());
             differ(
                 "traps",
                 slot,
-                counts_match(slot, "code lines", pt_lines, en_lines),
+                counts_match(&label, "code lines", pt_lines, en_lines),
             );
         }
     }
     for (slot, en_incident) in &en.incidents {
-        if let Some(pt_incident) = pt.incidents.get(slot) {
+        let Some(pt_incident) = pt.incidents.get(slot) else {
+            continue;
+        };
+        for (label, pt_incident, en_incident) in with_variants(slot, pt_incident, en_incident) {
             let (pt_lines, en_lines) = (
                 pt_incident.log.lines().count(),
                 en_incident.log.lines().count(),
@@ -759,16 +1043,28 @@ fn slot_parity(pt: &MasterText, en: &MasterText, source: &Source, report: &mut R
             differ(
                 "incidents",
                 slot,
-                counts_match(slot, "log lines", pt_lines, en_lines),
+                counts_match(&label, "log lines", pt_lines, en_lines),
             );
             let (pt_options, en_options) = (pt_incident.options.len(), en_incident.options.len());
             differ(
                 "incidents",
                 slot,
-                counts_match(slot, "options", pt_options, en_options),
+                counts_match(&label, "options", pt_options, en_options),
             );
         }
     }
+}
+
+/// An item's PT and EN texts, then those of each variant that both
+/// languages have, each with a label for parity messages.
+fn with_variants<'a, T: TrackText>(id: &str, pt: &'a T, en: &'a T) -> Vec<(String, &'a T, &'a T)> {
+    let mut pairs = vec![(id.to_string(), pt, en)];
+    for (track, pt_variant) in pt.variants() {
+        if let Some(en_variant) = en.variants().get(track) {
+            pairs.push((format!("{id} ({track} variant)"), pt_variant, en_variant));
+        }
+    }
+    pairs
 }
 
 // ---------------------------------------------------------------------------
@@ -799,84 +1095,122 @@ fn words_of<'a>(texts: impl IntoIterator<Item = &'a str>) -> usize {
 /// files, panels, notes, questions (`q`, options, `why`), the trap's `why`
 /// and the incident's log, question, options, `why` and hint. Code does not
 /// count. A chapter finding recorded in the length baseline is skipped.
+///
+/// The count runs once per track of `quiz::checked_tracks` (ADR 035), on
+/// what a player of that track reads: the chapter variant, the code blocks
+/// and the question, trap and incident variants of the track, with the
+/// original standing in where it has none. A track's finding that the Java
+/// pass already made (same chapter, same count) is reported once.
 fn check_lengths(master: &Master, quiz: &QuizMaster, lengths: &mut Lengths, report: &mut Report) {
-    for (lang, lesson) in &master.lessons {
-        let Some(text) = quiz.texts.get(lang) else {
-            continue;
-        };
-        for (chapter, chapter_meta) in lesson.chapters.iter().zip(&master.meta.chapters) {
-            let mut notes: Vec<(&str, &Path)> = chapter
-                .files
-                .iter()
-                .flat_map(|file| &file.body)
-                .flat_map(|block| block.notes.values())
-                .map(|note| (note.as_str(), lesson.path.as_path()))
-                .collect();
-            let assessment = chapter_assessment(chapter_meta, quiz, &text.data);
-            notes.extend(
-                assessment
-                    .notes
-                    .iter()
-                    .map(|note| (*note, text.source.path.as_path())),
-            );
-
-            let total = lesson_words(chapter)
-                + assessment.words
-                + notes.iter().map(|(note, _)| words(note)).sum::<usize>();
-            let limit = if chapter_meta.extra {
-                EXTRA_CHAPTER_WORDS
-            } else {
-                CHAPTER_WORDS
+    // The chapter totals of the Java pass, and the notes already reported.
+    let mut java_totals: HashMap<(Lang, u8), usize> = HashMap::new();
+    let mut long_notes: HashSet<(Lang, u8, &str)> = HashSet::new();
+    // Book ch. 13 (iterators): the same count, once per track; each pass
+    // only changes which version of each item it reads.
+    for track in quiz::checked_tracks(master, quiz) {
+        for (lang, lesson) in &master.lessons {
+            let Some(text) = quiz.texts.get(lang) else {
+                continue;
             };
-            if total > limit {
-                // Book ch. 6 (`Option` and `match`): `covers` returns the
-                // index of the baseline entry that records this finding, or
-                // `None` for a new finding, which is an error.
-                match lengths
-                    .baseline
-                    .covers(&quiz.key, *lang, chapter_meta.index, total)
-                {
-                    Some(entry) => {
-                        lengths.used.insert(entry);
-                    }
-                    None => report.error(
-                        &lesson.path,
-                        Some(chapter.line),
-                        ErrorKind::TooLong {
-                            what: format!("chapter {} with its questions", chapter_meta.index),
-                            words: total,
-                            limit,
-                        },
-                    ),
+            for (chapter, chapter_meta) in lesson.chapters.iter().zip(&master.meta.chapters) {
+                let index = chapter_meta.index;
+                let chapter = chapter.for_track(track);
+                let mut notes: Vec<(&str, &Path)> = chapter
+                    .files
+                    .iter()
+                    .flat_map(|file| file.blocks_for(track))
+                    .flat_map(|block| block.notes.values())
+                    .map(|note| (note.as_str(), lesson.path.as_path()))
+                    .collect();
+                let assessment = chapter_assessment(chapter_meta, track, quiz, &text.data);
+                notes.extend(
+                    assessment
+                        .notes
+                        .iter()
+                        .map(|note| (*note, text.source.path.as_path())),
+                );
+
+                let total = lesson_words(chapter, track)
+                    + assessment.words
+                    + notes.iter().map(|(note, _)| words(note)).sum::<usize>();
+                let limit = if chapter_meta.extra {
+                    EXTRA_CHAPTER_WORDS
+                } else {
+                    CHAPTER_WORDS
+                };
+                let same_as_java =
+                    track != Track::Java && java_totals.get(&(*lang, index)) == Some(&total);
+                if track == Track::Java {
+                    java_totals.insert((*lang, index), total);
                 }
-            }
-            for (note, path) in notes {
-                let count = words(note);
-                if count > NOTE_WORDS {
-                    report.error(
-                        PathBuf::from(path),
-                        None,
-                        ErrorKind::TooLong {
-                            what: format!("a note of chapter {}", chapter_meta.index),
-                            words: count,
-                            limit: NOTE_WORDS,
-                        },
-                    );
+                if total > limit && !same_as_java {
+                    // Book ch. 6 (`Option` and `match`): `covers` returns the
+                    // index of the baseline entry that records this finding,
+                    // or `None` for a new finding, which is an error.
+                    match lengths
+                        .baseline
+                        .covers(&quiz.key, track, *lang, index, total)
+                    {
+                        Some(entry) => {
+                            lengths.used.insert(entry);
+                        }
+                        None => report.error(
+                            &lesson.path,
+                            Some(chapter.line),
+                            ErrorKind::TooLong {
+                                what: format!(
+                                    "chapter {index} with its questions{}",
+                                    track_suffix(track)
+                                ),
+                                words: total,
+                                limit,
+                            },
+                        ),
+                    }
+                }
+                for (note, path) in notes {
+                    let count = words(note);
+                    if count > NOTE_WORDS && long_notes.insert((*lang, index, note)) {
+                        report.error(
+                            PathBuf::from(path),
+                            None,
+                            ErrorKind::TooLong {
+                                what: format!("a note of chapter {index}"),
+                                words: count,
+                                limit: NOTE_WORDS,
+                            },
+                        );
+                    }
                 }
             }
         }
     }
 }
 
-/// The lesson's words in one chapter, without notes (counted apart).
-fn lesson_words(chapter: &Chapter) -> usize {
+/// `" (rust track)"` for a track's own pass of a check; nothing for Java's,
+/// which sees the originals.
+pub(crate) fn track_suffix(track: Track) -> String {
+    if track == Track::Java {
+        String::new()
+    } else {
+        format!(" ({track} track)")
+    }
+}
+
+/// The lesson's words in one chapter, as a player on `track` reads it,
+/// without notes (counted apart).
+fn lesson_words(chapter: &Chapter, track: Track) -> usize {
     let summary = words_of(chapter.summary.iter().map(String::as_str));
     let files: usize = chapter
         .files
         .iter()
         .map(|file| {
             let idea = match file.role {
-                FileRole::Idea => words_of(file.body.iter().map(|block| block.code.as_str())),
+                FileRole::Idea => words_of(
+                    file.blocks_for(track)
+                        .into_iter()
+                        .map(|block| block.code.as_str()),
+                ),
                 _ => 0,
             };
             let panels: usize = file
@@ -935,8 +1269,12 @@ struct ChapterAssessment<'a> {
     notes: Vec<&'a str>,
 }
 
+/// What a player on `track` is asked in one chapter, in one language: the
+/// questions of the version shown, with the track's variant texts, and the
+/// slots of the version shown.
 fn chapter_assessment<'a>(
     chapter: &ChapterMeta,
+    track: Track,
     quiz: &QuizMaster,
     text: &'a MasterText,
 ) -> ChapterAssessment<'a> {
@@ -944,12 +1282,11 @@ fn chapter_assessment<'a>(
         words: 0,
         notes: Vec::new(),
     };
-    for question in quiz
-        .questions
-        .iter()
-        .filter(|question| question.chapter == Some(chapter.index))
-    {
+    for question in quiz.questions.iter().filter(|question| {
+        question.chapter == Some(chapter.index) && question.asked_on(chapter, track)
+    }) {
         if let Some(question_text) = text.questions.get(question.id.as_str()) {
+            let question_text = question_text.for_track(track);
             assessment.words += words_of(
                 question_text
                     .q
@@ -960,11 +1297,17 @@ fn chapter_assessment<'a>(
             );
         }
     }
-    for slot in chapter.files.iter().filter_map(|file| file.slot.as_deref()) {
+    let slots = chapter
+        .files_for(track)
+        .iter()
+        .filter_map(|file| file.slot.as_deref());
+    for slot in slots {
         if let Some(trap) = text.traps.get(slot) {
+            let trap = trap.for_track(track);
             assessment.words += words(&trap.why) + panels_words(&trap.panels);
         }
         if let Some(incident) = text.incidents.get(slot) {
+            let incident = incident.for_track(track);
             assessment.words += words_of(
                 [
                     incident.log.as_str(),
@@ -1021,6 +1364,7 @@ fn check_gaps(
                 gap.line,
                 ErrorKind::Gap {
                     check: gap.check,
+                    track: gap.track,
                     id: gap.id,
                     term: gap.term,
                 },

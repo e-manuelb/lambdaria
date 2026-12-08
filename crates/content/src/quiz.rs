@@ -15,8 +15,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::error::{ContentError, ErrorKind};
 use crate::lesson::{
-    PanelContent, folder_name, kebab_id, kebab_ids, read_file, subdirs, toml_error,
+    ChapterMeta, Master, PanelContent, folder_name, kebab_id, kebab_ids, read_file, subdirs,
+    toml_error,
 };
+use lambdaria_shared::lesson::asked_in_version;
 // `TechniqueId` moved to `shared` in M3 (the lesson views carry it); the
 // re-export keeps `lambdaria_content::quiz::TechniqueId` working.
 pub use lambdaria_shared::content::TechniqueId;
@@ -97,6 +99,76 @@ pub struct Question {
     /// The language of the question's code, if it has code.
     pub lang: Option<String>,
     pub nature: Option<Nature>,
+    /// Other tracks' versions of the question, under the same id
+    /// (`[[questions.variants]]`, ADR 035). Empty for most questions.
+    pub variants: Vec<QuestionVariant>,
+}
+
+/// Another track's version of a question: the same id, chapter and type,
+/// with its own key, tag and code language. Its text is under
+/// `[questions.<id>.variants.<track>]` in each language file.
+#[derive(Debug, Clone, PartialEq)]
+pub struct QuestionVariant {
+    pub track: Track,
+    pub kind: QuestionKind,
+    pub tag: Tag,
+    pub lang: Option<String>,
+}
+
+impl Question {
+    /// The variant for `track`, if the question has one.
+    pub fn variant(&self, track: Track) -> Option<&QuestionVariant> {
+        self.variants.iter().find(|variant| variant.track == track)
+    }
+
+    /// The key, tag and code language a player on `track` gets: the
+    /// track's variant, else the question's own.
+    // Book ch. 6 (`Option`) and ch. 13 (closures): `map_or` gives the
+    // question's own data when there is no variant, and turns a variant
+    // into the same tuple otherwise.
+    pub fn for_track(&self, track: Track) -> (QuestionKind, Tag, Option<&str>) {
+        self.variant(track)
+            .map_or((self.kind, self.tag, self.lang.as_deref()), |variant| {
+                (variant.kind, variant.tag, variant.lang.as_deref())
+            })
+    }
+
+    /// Whether a player on `track` is asked this question in its chapter,
+    /// whose `meta.toml` entry is `chapter`: a chapter variant asks the
+    /// questions tagged with its track, the chapter itself every other one
+    /// (`asked_in_version`, the rule the server uses too).
+    pub fn asked_on(&self, chapter: &ChapterMeta, track: Track) -> bool {
+        let variants = chapter.variant_tracks();
+        let shown = variants.contains(&track).then_some(track);
+        asked_in_version(self.tag.track(), &variants, shown)
+    }
+}
+
+/// The tracks the checks run once each for a master (ADR 035): Java first,
+/// whose pass sees the original of every item (the baselines' entries
+/// without a track), then every other track that one of the master's
+/// lesson or assessment variants is for.
+// Book ch. 8 (collections): a `BTreeSet` drops the repeats and keeps the
+// tracks in a stable order, so the findings come out the same every run.
+pub fn checked_tracks(master: &Master, quiz: &QuizMaster) -> Vec<Track> {
+    let mut found = BTreeSet::new();
+    for chapter in &master.meta.chapters {
+        found.extend(chapter.variant_tracks());
+        for file in &chapter.files {
+            found.extend(file.variants.iter().map(|variant| variant.track));
+        }
+    }
+    for question in &quiz.questions {
+        found.extend(question.variants.iter().map(|variant| variant.track));
+    }
+    for trap in &quiz.traps {
+        found.extend(trap.variants.iter().map(|variant| variant.track));
+    }
+    for incident in &quiz.incidents {
+        found.extend(incident.variants.iter().map(|variant| variant.track));
+    }
+    found.remove(&Track::Java);
+    std::iter::once(Track::Java).chain(found).collect()
 }
 
 /// The type of a question, with its answer key.
@@ -144,6 +216,16 @@ pub enum Tag {
     Track(Track),
 }
 
+impl Tag {
+    /// The track of a track tag; `None` for `neutral`.
+    pub fn track(self) -> Option<Track> {
+        match self {
+            Tag::Neutral => None,
+            Tag::Track(track) => Some(track),
+        }
+    }
+}
+
 impl TryFrom<String> for Tag {
     type Error = String;
 
@@ -186,6 +268,29 @@ pub struct Trap {
     /// The bug line, from 1.
     pub line: u16,
     pub nature: Option<Nature>,
+    /// Other tracks' versions of the trap (`[[traps.variants]]`, ADR 035).
+    // Book ch. 10 (serde defaults): a missing key is an empty list, so the
+    // quiz files written before variants existed still load unchanged.
+    #[serde(default)]
+    pub variants: Vec<TrapVariant>,
+}
+
+/// Another track's version of a trap: the same slot, with its own bug line
+/// and code language. Its code, hint and explanation are under
+/// `[traps.<slot>.variants.<track>]` in each language file.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TrapVariant {
+    pub track: Track,
+    /// The bug line in the variant's code, from 1.
+    pub line: u16,
+    /// The language of the variant's code, such as `"rust"`.
+    pub lang: String,
+    /// The file name this track's players see, such as `"change.rs"`;
+    /// `None` keeps the lesson file's name (ADR 035).
+    // Book ch. 6 (`Option`): serde reads a missing optional key as `None`,
+    // so quiz files written before this field still load unchanged.
+    pub name: Option<String>,
 }
 
 /// An incident's neutral data: its slot and the right option index.
@@ -195,6 +300,36 @@ pub struct Incident {
     #[serde(deserialize_with = "kebab_id")]
     pub slot: String,
     pub answer: u8,
+    /// Other tracks' versions of the incident (`[[incidents.variants]]`).
+    #[serde(default)]
+    pub variants: Vec<IncidentVariant>,
+}
+
+/// Another track's version of an incident: the same slot, with its own
+/// right option. Its log, notes, question and options are under
+/// `[incidents.<slot>.variants.<track>]` in each language file.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IncidentVariant {
+    pub track: Track,
+    pub answer: u8,
+    /// The file name this track's players see; `None` keeps the lesson
+    /// file's name, as for a trap variant.
+    pub name: Option<String>,
+}
+
+impl Trap {
+    /// The variant for `track`, if the trap has one.
+    pub fn variant(&self, track: Track) -> Option<&TrapVariant> {
+        self.variants.iter().find(|variant| variant.track == track)
+    }
+}
+
+impl Incident {
+    /// The variant for `track`, if the incident has one.
+    pub fn variant(&self, track: Track) -> Option<&IncidentVariant> {
+        self.variants.iter().find(|variant| variant.track == track)
+    }
 }
 
 /// A boss folder, `bosses/<boss-id>/`.
@@ -261,6 +396,12 @@ pub struct QuestionText {
     pub options: Vec<String>,
     pub code: Option<String>,
     pub why: String,
+    /// The text of each track variant, `[questions.<id>.variants.<track>]`.
+    /// A variant's own `variants` must stay empty (`check-quiz`).
+    // Book ch. 8 (collections): a map keyed by track, so the text of the
+    // player's track is one `get` away.
+    #[serde(default)]
+    pub variants: BTreeMap<Track, QuestionText>,
 }
 
 /// A trap's text in one language.
@@ -272,6 +413,9 @@ pub struct TrapText {
     pub why: String,
     #[serde(default)]
     pub panels: Vec<QuizPanel>,
+    /// The text of each track variant, `[traps.<slot>.variants.<track>]`.
+    #[serde(default)]
+    pub variants: BTreeMap<Track, TrapText>,
 }
 
 /// An incident's text in one language.
@@ -289,6 +433,42 @@ pub struct IncidentText {
     pub why: String,
     #[serde(default)]
     pub panels: Vec<QuizPanel>,
+    /// The text of each track variant,
+    /// `[incidents.<slot>.variants.<track>]`.
+    #[serde(default)]
+    pub variants: BTreeMap<Track, IncidentText>,
+}
+
+/// The text a player on `track` reads: the track variant's, else the
+/// item's own. Implemented by the three item texts, which all keep their
+/// variants in a `variants` map.
+// Book ch. 10 (traits): one small trait gives the three text types the
+// same `for_track` method, so the checks and the views pick a variant's
+// text the same way for questions, traps and incidents.
+pub trait TrackText: Sized {
+    fn variants(&self) -> &BTreeMap<Track, Self>;
+
+    fn for_track(&self, track: Track) -> &Self {
+        self.variants().get(&track).unwrap_or(self)
+    }
+}
+
+impl TrackText for QuestionText {
+    fn variants(&self) -> &BTreeMap<Track, Self> {
+        &self.variants
+    }
+}
+
+impl TrackText for TrapText {
+    fn variants(&self) -> &BTreeMap<Track, Self> {
+        &self.variants
+    }
+}
+
+impl TrackText for IncidentText {
+    fn variants(&self) -> &BTreeMap<Track, Self> {
+        &self.variants
+    }
 }
 
 /// A side panel next to a trap or incident: the same kinds as a lesson
@@ -384,6 +564,21 @@ struct RawQuestion {
     lang: Option<String>,
     tag: Tag,
     nature: Option<Nature>,
+    #[serde(default)]
+    variants: Vec<RawVariant>,
+}
+
+/// A `[[questions.variants]]` entry as written: the variant's track, its
+/// key (`answer` or `line`, for the question's type), tag and code
+/// language.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawVariant {
+    track: Track,
+    answer: Option<u8>,
+    line: Option<u16>,
+    lang: Option<String>,
+    tag: Tag,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize)]
@@ -394,28 +589,62 @@ enum RawKind {
     Complete,
 }
 
-impl RawQuestion {
-    fn into_question(self) -> Result<Question, String> {
+impl RawKind {
+    /// The question kind with its key, if `answer` and `line` fit the type.
+    fn with_key(self, answer: Option<u8>, line: Option<u16>) -> Option<QuestionKind> {
         // Book ch. 19 (patterns): matching on a tuple checks the type and
         // which of `answer` and `line` are set, all in one place. The match
         // guard `if line >= 1` adds a condition the pattern cannot express.
-        let kind = match (self.kind, self.answer, self.line) {
-            (RawKind::Choice, Some(answer), None) => QuestionKind::Choice { answer },
-            (RawKind::Complete, Some(answer), None) => QuestionKind::Complete { answer },
-            (RawKind::Bug, None, Some(line)) if line >= 1 => QuestionKind::Bug { line },
-            (RawKind::Bug, ..) => {
+        match (self, answer, line) {
+            (RawKind::Choice, Some(answer), None) => Some(QuestionKind::Choice { answer }),
+            (RawKind::Complete, Some(answer), None) => Some(QuestionKind::Complete { answer }),
+            (RawKind::Bug, None, Some(line)) if line >= 1 => Some(QuestionKind::Bug { line }),
+            _ => None,
+        }
+    }
+
+    /// What a question of this type needs, for the error message.
+    fn needs(self) -> &'static str {
+        match self {
+            RawKind::Bug => "a `bug` question has `line` (from 1) and no `answer`",
+            RawKind::Choice | RawKind::Complete => {
+                "a `choice` or `complete` question has `answer` and no `line`"
+            }
+        }
+    }
+}
+
+impl RawQuestion {
+    fn into_question(self) -> Result<Question, String> {
+        let id = &self.id;
+        let kind = self
+            .kind
+            .with_key(self.answer, self.line)
+            .ok_or_else(|| format!("`{id}`: {}", self.kind.needs()))?;
+        let mut tracks = BTreeSet::new();
+        let mut variants = Vec::new();
+        for raw in self.variants {
+            let track = raw.track;
+            if track == Track::Core {
                 return Err(format!(
-                    "`{}`: a `bug` question has `line` (from 1) and no `answer`",
-                    self.id
+                    "`{id}`: a variant names a language track, not `core`"
                 ));
             }
-            (RawKind::Choice | RawKind::Complete, ..) => {
-                return Err(format!(
-                    "`{}`: a `choice` or `complete` question has `answer` and no `line`",
-                    self.id
-                ));
+            if !tracks.insert(track) {
+                return Err(format!("`{id}`: a track has at most one variant ({track})"));
             }
-        };
+            // A variant has the question's type, with its own key.
+            let kind = self
+                .kind
+                .with_key(raw.answer, raw.line)
+                .ok_or_else(|| format!("`{id}`, {track} variant: {}", self.kind.needs()))?;
+            variants.push(QuestionVariant {
+                track,
+                kind,
+                tag: raw.tag,
+                lang: raw.lang,
+            });
+        }
         Ok(Question {
             id: self.id,
             chapter: self.chapter,
@@ -423,8 +652,24 @@ impl RawQuestion {
             tag: self.tag,
             lang: self.lang,
             nature: self.nature,
+            variants,
         })
     }
+}
+
+/// What is wrong with the tracks of a trap's or incident's variants, if
+/// anything: each names a language track, at most once.
+fn variant_tracks_problem(tracks: impl Iterator<Item = Track>) -> Option<String> {
+    let mut seen = BTreeSet::new();
+    for track in tracks {
+        if track == Track::Core {
+            return Some("a variant names a language track, not `core`".to_string());
+        }
+        if !seen.insert(track) {
+            return Some(format!("a track has at most one variant ({track})"));
+        }
+    }
+    None
 }
 
 // ---------------------------------------------------------------------------
@@ -572,12 +817,29 @@ fn load_master(dir: &Path, key: String, errors: &mut Vec<ContentError>) -> Optio
     let texts = load_texts(dir, errors);
     let Text { source, data } = meta?;
     let questions = questions(data.questions, &source, false, errors);
-    for trap in data.traps.iter().filter(|trap| trap.line == 0) {
-        errors.push(ContentError::new(
-            &source.path,
-            source.key_line("slot", &trap.slot),
-            ErrorKind::Format(format!("trap `{}`: `line` starts at 1", trap.slot)),
-        ));
+    for trap in &data.traps {
+        let lines = std::iter::once(trap.line).chain(trap.variants.iter().map(|v| v.line));
+        let problem = if lines.into_iter().any(|line| line == 0) {
+            Some("`line` starts at 1".to_string())
+        } else {
+            variant_tracks_problem(trap.variants.iter().map(|v| v.track))
+        };
+        if let Some(problem) = problem {
+            errors.push(ContentError::new(
+                &source.path,
+                source.key_line("slot", &trap.slot),
+                ErrorKind::Format(format!("trap `{}`: {problem}", trap.slot)),
+            ));
+        }
+    }
+    for incident in &data.incidents {
+        if let Some(problem) = variant_tracks_problem(incident.variants.iter().map(|v| v.track)) {
+            errors.push(ContentError::new(
+                &source.path,
+                source.key_line("slot", &incident.slot),
+                ErrorKind::Format(format!("incident `{}`: {problem}", incident.slot)),
+            ));
+        }
     }
     Some(QuizMaster {
         dir: dir.to_path_buf(),

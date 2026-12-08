@@ -204,6 +204,22 @@ pub struct FileVariantMeta {
     pub deps: Vec<String>,
 }
 
+impl ChapterMeta {
+    /// The IDE files of the version a player on `track` sees: its chapter
+    /// variant's, else the chapter's own.
+    pub fn files_for(&self, track: Track) -> &[FileMeta] {
+        self.variants
+            .iter()
+            .find(|variant| variant.track == track)
+            .map_or(&self.files[..], |variant| &variant.files[..])
+    }
+
+    /// The tracks this chapter has variants for.
+    pub fn variant_tracks(&self) -> Vec<Track> {
+        self.variants.iter().map(|variant| variant.track).collect()
+    }
+}
+
 impl FileMeta {
     /// The variant of this file for `track`, if `meta.toml` lists one.
     pub fn variant(&self, track: Track) -> Option<&FileVariantMeta> {
@@ -328,6 +344,35 @@ pub struct CodeBlock {
     pub notes: BTreeMap<u16, String>,
     /// The line of each note key, for error messages.
     pub note_lines: BTreeMap<u16, usize>,
+}
+
+impl Chapter {
+    /// The version of this chapter a player on `track` sees: its chapter
+    /// variant, else the chapter itself (the same rule as the client's).
+    pub fn for_track(&self, track: Track) -> &Chapter {
+        self.variants
+            .iter()
+            .find(|variant| variant.track == track)
+            .map_or(self, |variant| &variant.chapter)
+    }
+}
+
+impl IdeFile {
+    /// The blocks a player on `track` reads: the ones every track sees and
+    /// the track's own, or the first block (the original, shown with a
+    /// notice) when there are none of either.
+    pub fn blocks_for(&self, track: Track) -> Vec<&CodeBlock> {
+        let seen: Vec<&CodeBlock> = self
+            .body
+            .iter()
+            .filter(|block| block.track.is_none_or(|own| own == track))
+            .collect();
+        if seen.is_empty() {
+            self.body.first().into_iter().collect()
+        } else {
+            seen
+        }
+    }
 }
 
 /// A side panel next to an IDE file.

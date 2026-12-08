@@ -46,6 +46,14 @@ fn main() {
 2 = "Soma de inteiros."
 ```
 
+## Troco.java
+
+{{quiz:c1-trap}}
+
+## incidente-atraso.log
+
+{{quiz:c1-incident}}
+
 # Centavos em Java
 
 - Em Java, o valor fica num `long`.

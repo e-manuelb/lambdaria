@@ -16,7 +16,7 @@ use lambdaria_content::cross;
 use lambdaria_content::error::ErrorKind;
 use lambdaria_content::gaps::{self, Gap, GapCheck};
 use lambdaria_content::{atlas, lesson, quiz};
-use lambdaria_shared::content::Lang;
+use lambdaria_shared::content::{Lang, Track};
 
 const RTT: &str = "core/networking/01-round-trip-time";
 const LOSS: &str = "core/networking/02-packet-loss";
@@ -108,6 +108,7 @@ fn term_not_taught_is_reported() {
             Some(line),
             ErrorKind::Gap {
                 check,
+                track: Track::Java,
                 id: "c1-q1".to_string(),
                 term: "FooBarWidget".to_string(),
             },

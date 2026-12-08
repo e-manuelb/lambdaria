@@ -81,8 +81,13 @@ pub enum ErrorKind {
     },
     /// A term that a question, trap or incident uses before the master
     /// teaches it (the gap checks).
+    // Book ch. 9 (errors with own types): the track is data on the error,
+    // not words in a string, so the tests match on it and `Display` decides
+    // how to say it.
     Gap {
         check: GapCheck,
+        /// The track whose pass found it (ADR 035); Java for the originals.
+        track: Track,
         id: String,
         term: String,
     },
@@ -138,12 +143,24 @@ impl fmt::Display for ErrorKind {
             }
             ErrorKind::BoundChapterTag { id, chapter, track } => write!(
                 f,
-                "`{id}` is in chapter {chapter}, which is bound to {track}, so its tag must be \"{track}\""
+                "`{id}` is in chapter {chapter}, which is bound to {track}, so its tag must be \"{track}\" (or the track of one of the chapter's variants)"
             ),
-            ErrorKind::Gap { check, id, term } => write!(
-                f,
-                "`{id}` uses `{term}` before the master teaches it ({check} gap check); teach it in the lesson or declare a prerequisite"
-            ),
+            ErrorKind::Gap {
+                check,
+                track,
+                id,
+                term,
+            } => {
+                let pass = if *track == Track::Java {
+                    String::new()
+                } else {
+                    format!(", {track} track")
+                };
+                write!(
+                    f,
+                    "`{id}` uses `{term}` before the master teaches it ({check} gap check{pass}); teach it in the lesson or declare a prerequisite"
+                )
+            }
         }
     }
 }

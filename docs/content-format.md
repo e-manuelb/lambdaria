@@ -461,10 +461,11 @@ lambdaria-quiz/
 | `questions.answer` | `choice`, `complete`: the right option index, from 0. |
 | `questions.line` | `bug`: the bug line, from 1. |
 | `questions.lang` | Language of the question's code, if it has code. |
-| `questions.tag` | `"neutral"` or a track id (`"java"`). A question with code is tagged with that code's track. A question that needs a language's API, runtime, framework or syntax to answer is tagged with that track even without code. Every question of a language-bound chapter (`chapters.bound`) carries the chapter's track. |
+| `questions.tag` | `"neutral"` or a track id (`"java"`). A question with code is tagged with that code's track. A question that needs a language's API, runtime, framework or syntax to answer is tagged with that track even without code. Every question of a language-bound chapter (`chapters.bound`) carries the chapter's track, or the track of one of its chapter variants (see Track variants below). |
 | `questions.nature` | Optional: `practice` or `security`. |
-| `[[traps]]` | `slot`, `line` (the bug line, from 1), optional `nature`. |
-| `[[incidents]]` | `slot`, `answer` (the right option index of its question). |
+| `[[questions.variants]]` | Optional: another track's version of the question, under the same id (see Track variants below). |
+| `[[traps]]` | `slot`, `line` (the bug line, from 1), optional `nature`, optional `[[traps.variants]]`. |
+| `[[incidents]]` | `slot`, `answer` (the right option index of its question), optional `[[incidents.variants]]`. |
 
 ### Master `pt.toml` and `en.toml` (private)
 
@@ -475,6 +476,106 @@ lambdaria-quiz/
 | `[incidents.<slot>]` | `log`, optional `notes` (line → text), `q`, `options`, optional `hint` (a few Atlas incidents have none), `why`, optional `[[incidents.<slot>.panels]]` |
 
 Same ids, same option counts and same code line counts in every language.
+
+### Track variants (private)
+
+A core chapter's code has one variant per track (spec 7.1, [ADR
+035](adr/035-track-variants-in-the-core.md)), and so do the questions,
+traps and incidents that show it. A question, trap or incident may carry
+other tracks' versions **under the same id**, so progress, receipts and
+reviews keep pointing at it.
+
+- **Neutral data, per variant** (`meta.toml`): `track` (a language track,
+  not the item's own, at most one variant per track) and the variant's
+  own key.
+  - `[[questions.variants]]`: `track`, `answer` or `line` (the question's
+    `type`, which a variant keeps), `lang` (when it has code) and `tag`,
+    which is the variant's `track`.
+  - `[[traps.variants]]`: `track`, `line` and `lang` (a language of that
+    track, such as `rust`), and an optional `name`.
+  - `[[incidents.variants]]`: `track` and `answer`, and an optional `name`.
+  - `name` is the file name the track's players see in the IDE tab, such
+    as `change.rs` for a Rust variant of the trap file `Change.java`.
+    Without it, the variant shows the lesson file's own name.
+- **Text, per language** (`pt.toml`, `en.toml`): a
+  `[<table>.<id>.variants.<track>]` table under the item, with the same
+  keys as the item's own table (`q`, `options`, `code`, `why` for a
+  question; `code`, `hint`, `why`, panels for a trap; `log`, `notes`, `q`,
+  `options`, `hint`, `why`, panels for an incident). Every variant in
+  `meta.toml` has its table in each language, and no other; a variant has
+  no variants of its own.
+- A variant's option count may differ from the original's, but PT and EN
+  have the same option count (and code or log line count) for each
+  variant. Its answer is among its options and its bug line in its code.
+- **Language-bound chapters** (`chapters.bound`) have no same-id variants:
+  their chapter variant (`[[chapters.variants]]` in the public
+  `meta.toml`) has its own slots and its own questions, with new ids,
+  tagged with the variant's track. The chapter itself asks the questions
+  tagged with its `bound` track; each variant asks those tagged with its
+  own.
+
+```toml
+# meta.toml
+[[questions]]
+id = "c1-q2"
+chapter = 1
+type = "choice"
+answer = 1
+lang = "java"
+tag = "java"
+
+[[questions.variants]]
+track = "rust"
+answer = 2
+lang = "rust"
+tag = "rust"
+
+[[traps]]
+slot = "c1-trap-1"
+line = 2
+
+[[traps.variants]]
+track = "rust"
+line = 3
+lang = "rust"
+name = "change.rs"
+```
+
+```toml
+# en.toml
+[questions.c1-q2]
+q = "What does this print?"
+code = "..."
+options = ["...", "...", "..."]
+why = "..."
+
+[questions.c1-q2.variants.rust]
+q = "What does this print?"
+code = "..."
+options = ["...", "...", "...", "..."]
+why = "..."
+
+[traps.c1-trap-1.variants.rust]
+code = "..."
+hint = "..."
+why = "..."
+```
+
+**Who gets what.** The server picks for an account's track, the one chosen
+at first login (M2): a language-bound chapter's variant for that track if
+it has one (its slots and questions), else the chapter; and each question,
+trap or incident's variant for that track, else the original. Reviews and
+boss phase 2 items follow the same rule. A guest gets the originals.
+
+**Checks per track.** `check-quiz` runs the length limits and both gap
+checks once for Java, on the originals, and once more for each other
+track that one of the master's variants is for (in the lesson or in the
+assessment). That track's pass reads what its players read: the chapter
+variant, the code blocks shown to every track and the track's own (the
+original standing in where it has none), and the track's question, trap
+and incident variants. A finding that the Java pass also makes is reported
+once, as Java's; a finding of another pass names its track. `stats
+--by-tag` counts each variant by its own tag.
 
 ### Boss files (private)
 
@@ -487,12 +588,12 @@ Same ids, same option counts and same code line counts in every language.
 | `requires` | The master ids that must be done before the fight. |
 | `requires_bosses` | Optional: boss ids that must be beaten first (an Atlas final boss may require the island's middle boss). |
 | `[[attacks]]` | Phase 1: `id`, `format` (`stack`, `log` or `ticket`), `right` (the right technique id). |
-| `[[phase2]]` | Phase 2 items: `id` (`p2-<n>`), `type`, `answer` or `line`, `lang`, `tag`, optional `nature`, as for questions. |
+| `[[phase2]]` | Phase 2 items: `id` (`p2-<n>`), `type`, `answer` or `line`, `lang`, `tag`, optional `nature` and optional `[[phase2.variants]]`, as for questions. |
 
 `bosses/<boss-id>/pt.toml` and `en.toml`: `name`; `[lines]` with `start`,
 `phase2`, `defeat`, `victory` and `locked`; `[attacks.<id>]` with `name`,
 `title`, `text` and `why`; `[phase2.<id>]` with `q`, `options`, `code` and
-`why`.
+`why` (and `[phase2.<id>.variants.<track>]` for a variant).
 
 ### Length baseline (private)
 
@@ -512,6 +613,8 @@ reason = "Over the limit in the Atlas source; kept as-is by the faithful convers
 
 Every entry needs a `reason`. An entry whose finding is gone is stale and
 fails the check, so a chapter that gets shortened also loses its entry.
+An entry may name the `track` whose pass found it (see Track variants);
+an entry without one is Java's, which reads the originals.
 
 ### Gap checks and the gaps baseline (private)
 
@@ -547,6 +650,9 @@ check = "questions"   # or "lessons"
 id = "c1-q2"          # the question id, or the trap or incident slot
 term = "ClockSkew"
 ```
+
+An entry may also carry `track = "rust"` (after `master`) for a finding of
+that track's pass (see Track variants); an entry without one is Java's.
 
 `lambdaria-content check-quiz --content <dir> --quiz <dir> --write-baseline`
 rewrites the file from the current findings (sorted, so the same trees give

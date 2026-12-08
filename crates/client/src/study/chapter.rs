@@ -616,6 +616,7 @@ mod tests {
             lang: "java".to_string(),
             nature: None,
             panels: Vec::new(),
+            name: None,
         }
     }
 

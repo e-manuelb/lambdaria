@@ -16,7 +16,7 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use lambdaria_shared::content::Lang;
+use lambdaria_shared::content::{Lang, Track};
 use serde::Deserialize;
 
 use crate::check::Report;
@@ -42,10 +42,31 @@ pub struct LengthBaseline {
 pub struct LengthEntry {
     /// `<track>/<island>/<NN>-<master-id>`, as in both trees.
     pub master: String,
+    /// The track whose pass of the check found it (ADR 035); an entry
+    /// without one is Java's, which sees the originals.
+    #[serde(default = "java")]
+    pub track: Track,
     pub lang: Lang,
     pub chapter: u8,
     pub words: usize,
     pub reason: String,
+}
+
+/// The track of a baseline entry that names none.
+// Book ch. 10 (serde defaults): `default = "java"` calls this function for
+// a missing key, so every entry written before tracks existed stays valid
+// and means what it meant: the Java (original) pass.
+fn java() -> Track {
+    Track::Java
+}
+
+/// `" [rust]"` after an entry's master for another track than Java.
+fn track_note(track: Track) -> String {
+    if track == Track::Java {
+        String::new()
+    } else {
+        format!(" [{track}]")
+    }
 }
 
 /// The file's shape: a list of `[[chapters]]` tables.
@@ -84,14 +105,22 @@ impl LengthBaseline {
         // the value was already there, which finds the duplicates in one pass.
         let mut seen = BTreeSet::new();
         for entry in &file.chapters {
-            let key = (entry.master.as_str(), entry.lang, entry.chapter);
+            let key = (
+                entry.master.as_str(),
+                entry.track,
+                entry.lang,
+                entry.chapter,
+            );
             if entry.reason.trim().is_empty() {
                 errors.push(ContentError::new(
                     path,
                     None,
                     ErrorKind::Structure(format!(
-                        "length baseline entry {} ({}) chapter {} has no reason",
-                        entry.master, entry.lang, entry.chapter
+                        "length baseline entry {}{} ({}) chapter {} has no reason",
+                        entry.master,
+                        track_note(entry.track),
+                        entry.lang,
+                        entry.chapter
                     )),
                 ));
             }
@@ -102,8 +131,11 @@ impl LengthBaseline {
                     ErrorKind::Duplicate {
                         what: "length baseline entry",
                         id: format!(
-                            "{} ({}) chapter {}",
-                            entry.master, entry.lang, entry.chapter
+                            "{}{} ({}) chapter {}",
+                            entry.master,
+                            track_note(entry.track),
+                            entry.lang,
+                            entry.chapter
                         ),
                     },
                 ));
@@ -120,10 +152,18 @@ impl LengthBaseline {
     }
 
     /// The index of the entry that covers this chapter finding, if any: same
-    /// master, language and chapter, and no more words than recorded.
-    pub fn covers(&self, master: &str, lang: Lang, chapter: u8, words: usize) -> Option<usize> {
+    /// master, track, language and chapter, and no more words than recorded.
+    pub fn covers(
+        &self,
+        master: &str,
+        track: Track,
+        lang: Lang,
+        chapter: u8,
+        words: usize,
+    ) -> Option<usize> {
         self.entries.iter().position(|entry| {
             entry.master == master
+                && entry.track == track
                 && entry.lang == lang
                 && entry.chapter == chapter
                 && words <= entry.words
@@ -139,8 +179,12 @@ impl LengthBaseline {
                     &self.path,
                     None,
                     ErrorKind::Structure(format!(
-                        "stale length baseline entry: {} ({}) chapter {} has no finding of {} words or fewer; remove or update the entry",
-                        entry.master, entry.lang, entry.chapter, entry.words
+                        "stale length baseline entry: {}{} ({}) chapter {} has no finding of {} words or fewer; remove or update the entry",
+                        entry.master,
+                        track_note(entry.track),
+                        entry.lang,
+                        entry.chapter,
+                        entry.words
                     )),
                 );
             }
@@ -173,6 +217,9 @@ pub struct GapsBaseline {
 pub struct GapEntry {
     /// `<track>/<island>/<NN>-<master-id>`, as in both trees.
     pub master: String,
+    /// The track whose pass found it; none means Java (the originals).
+    #[serde(default = "java")]
+    pub track: Track,
     pub lang: Lang,
     pub check: GapCheck,
     /// The question id or the trap or incident slot.
@@ -237,6 +284,7 @@ impl GapsBaseline {
     pub fn covers(&self, gap: &Gap) -> Option<usize> {
         let key = (
             gap.master.as_str(),
+            gap.track,
             gap.lang,
             gap.check,
             gap.id.as_str(),
@@ -265,13 +313,15 @@ impl GapsBaseline {
     /// per finding, sorted, so two runs on the same trees write the same
     /// bytes. Every value is a path, a language, a check name, a
     /// kebab-case id or a term made of `[A-Za-z0-9_.@]`, so none needs
-    /// escaping inside the quotes.
+    /// escaping inside the quotes. `track` is written only for another
+    /// track than Java, so a tree without variants writes what it did.
     pub fn render(gaps: &[Gap]) -> String {
-        let mut keys: Vec<(&str, Lang, GapCheck, &str, &str)> = gaps
+        let mut keys: Vec<GapKey> = gaps
             .iter()
             .map(|gap| {
                 (
                     gap.master.as_str(),
+                    gap.track,
                     gap.lang,
                     gap.check,
                     gap.id.as_str(),
@@ -282,9 +332,14 @@ impl GapsBaseline {
         keys.sort();
         keys.dedup();
         let mut text = String::from(GAPS_HEADER);
-        for (master, lang, check, id, term) in keys {
+        for (master, track, lang, check, id, term) in keys {
+            let track = if track == Track::Java {
+                String::new()
+            } else {
+                format!("track = \"{track}\"\n")
+            };
             text.push_str(&format!(
-                "\n[[gaps]]\nmaster = \"{master}\"\nlang = \"{lang}\"\ncheck = \"{check}\"\nid = \"{id}\"\nterm = \"{term}\"\n"
+                "\n[[gaps]]\nmaster = \"{master}\"\n{track}lang = \"{lang}\"\ncheck = \"{check}\"\nid = \"{id}\"\nterm = \"{term}\"\n"
             ));
         }
         text
@@ -305,11 +360,16 @@ const GAPS_HEADER: &str = "\
 # only shrinks.
 ";
 
+/// What makes a gap entry unique: master, track, language, check, id and
+/// term.
+type GapKey<'a> = (&'a str, Track, Lang, GapCheck, &'a str, &'a str);
+
 impl GapEntry {
     /// What makes an entry unique.
-    fn key(&self) -> (&str, Lang, GapCheck, &str, &str) {
+    fn key(&self) -> GapKey<'_> {
         (
             self.master.as_str(),
+            self.track,
             self.lang,
             self.check,
             self.id.as_str(),
@@ -322,8 +382,13 @@ impl fmt::Display for GapEntry {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             f,
-            "{} ({}) `{}` term `{}` ({} check)",
-            self.master, self.lang, self.id, self.term, self.check
+            "{}{} ({}) `{}` term `{}` ({} check)",
+            self.master,
+            track_note(self.track),
+            self.lang,
+            self.id,
+            self.term,
+            self.check
         )
     }
 }

@@ -100,7 +100,7 @@ pub fn start(
             }
             progress
         }
-        Player::Account(progress) => progress,
+        Player::Account { progress, .. } => progress,
     };
     progress::boss_available(outline, progress, boss)
         .map_err(|missing| BossRefusal::Locked { missing })?;
@@ -120,7 +120,9 @@ pub fn start(
     let questions = item
         .phase2
         .iter()
-        .map(|question| study::question(question, lang))
+        // The phase 2 items follow the chapters' rule: the player's track
+        // variant under the same id, else the original (ADR 035).
+        .map(|question| study::question(&question.for_track(player.track()), lang))
         .collect::<Result<Vec<Question>, _>>()
         .map_err(|_| BossRefusal::AssessmentUnavailable)?;
     if attacks.is_empty() && questions.is_empty() {

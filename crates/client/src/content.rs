@@ -178,14 +178,9 @@ pub fn pick_variant(variants: &[CodeVariant], track: Option<Track>) -> Option<Va
 /// 035), else the chapter itself, whose code variants then follow
 /// `pick_variant`. A guest sees the chapter itself.
 pub fn pick_chapter(chapter: &ChapterView, track: Option<Track>) -> &ChapterView {
-    // Book ch. 6 (`Option`): a guest's `None` never equals a variant's
-    // `Some(track)`, so `find` gives `None` and `unwrap_or` keeps the
-    // chapter.
-    chapter
-        .variants
-        .iter()
-        .find(|variant| track.is_some() && variant.track == track)
-        .unwrap_or(chapter)
+    // The rule lives in `shared`, so the server asks the questions of the
+    // very version the client shows (C1 Task 4).
+    chapter.for_track(track)
 }
 
 pub use browser::{fetch_lesson, fetch_outline, fetch_techniques};
