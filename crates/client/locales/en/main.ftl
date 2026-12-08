@@ -468,6 +468,7 @@ battle-coffees-used = { $count ->
     *[other] { $count } coffees used
   }
 battle-island-open = Island open: { $island }
+battle-island-sign-in = Sign in to open { $island }
 battle-guest-kept = This win is kept in this browser. Sign in to take it to your account.
 battle-fight-again = Fight again
 battle-back = Back

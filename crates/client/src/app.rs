@@ -564,10 +564,14 @@ pub fn App() -> impl IntoView {
                         p.set_opened(island.name.clone());
                     }
                 });
-                tell(Progressed::IslandOpen {
-                    n,
-                    island: island.name.clone(),
-                });
+                // A guest plays only the first island of each track (spec
+                // 6.6): the victory card asks it to sign in instead.
+                if account.with_untracked(Option::is_some) {
+                    tell(Progressed::IslandOpen {
+                        n,
+                        island: island.name.clone(),
+                    });
+                }
             }
         }
     };
@@ -1365,6 +1369,7 @@ pub fn App() -> impl IntoView {
     };
     let battle_actions = BattleActions {
         close: close_lessons,
+        sign_in: on_sign_in,
         lessons: Callback::new(move |()| {
             if battle_play.with_untracked(|p| p.as_ref().is_some_and(BattlePlay::in_fight)) {
                 send_study.run(ClientMsg::LeaveBoss);

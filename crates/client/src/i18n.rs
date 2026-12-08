@@ -345,6 +345,7 @@ const KEYS: &[&str] = &[
     "battle-errors",
     "battle-coffees-used",
     "battle-island-open",
+    "battle-island-sign-in",
     "battle-guest-kept",
     "battle-fight-again",
     "battle-back",

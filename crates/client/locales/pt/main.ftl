@@ -468,6 +468,7 @@ battle-coffees-used = { $count ->
     *[other] { $count } cafés tomados
   }
 battle-island-open = Ilha aberta: { $island }
+battle-island-sign-in = Entre com sua conta para abrir { $island }
 battle-guest-kept = Esta vitória fica guardada neste navegador. Entre para levá-la para a sua conta.
 battle-fight-again = Lutar de novo
 battle-back = Voltar

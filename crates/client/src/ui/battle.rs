@@ -1025,6 +1025,39 @@ fn phase2_html(out: &mut String, c: &Ctx, play: &BattlePlay) {
     out.push_str("</div>");
 }
 
+/// What the victory card says about the island the win opens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IslandLine<'a> {
+    /// An account: "Island open: <name>".
+    Opened(&'a str),
+    /// A guest plays only the first island of each track (spec 6.6), so
+    /// the next one stays locked: "Sign in to open <name>", with Sign in.
+    SignInToOpen(&'a str),
+}
+
+impl IslandLine<'_> {
+    /// The Fluent key of the text; it takes the island as `$island`.
+    pub fn key(&self) -> &'static str {
+        match self {
+            IslandLine::Opened(_) => "battle-island-open",
+            IslandLine::SignInToOpen(_) => "battle-island-sign-in",
+        }
+    }
+}
+
+/// The island line of a victory: none when the win opened nothing (the
+/// last island, or a boss already beaten).
+pub fn island_line(guest: bool, opened: Option<&str>) -> Option<IslandLine<'_>> {
+    // Book ch. 6 (match on a tuple): one arm per case, and the compiler
+    // checks that guest and account, with and without an island, are all
+    // covered. `_` matches either value of `guest`.
+    match (guest, opened) {
+        (_, None) => None,
+        (false, Some(island)) => Some(IslandLine::Opened(island)),
+        (true, Some(island)) => Some(IslandLine::SignInToOpen(island)),
+    }
+}
+
 fn end_html(out: &mut String, c: &Ctx, play: &BattlePlay, won: bool) {
     let l = c.l;
     out.push_str(if won {
@@ -1081,15 +1114,37 @@ fn end_html(out: &mut String, c: &Ctx, play: &BattlePlay, won: bool) {
             ),
         );
         out.push_str("</span></div>");
-        if let Some(island) = c.opened {
-            out.push_str("<div class=\"banner ok\">");
-            icon(out, FLAG_ICON);
-            out.push_str("<span><b>");
-            html::text(
-                out,
-                &t_args(l, "battle-island-open", &[("island", Arg::Text(island))]),
-            );
-            out.push_str("</b></span></div>");
+        match island_line(c.guest, c.opened) {
+            Some(line @ IslandLine::Opened(island)) => {
+                out.push_str("<div class=\"banner ok\">");
+                icon(out, FLAG_ICON);
+                out.push_str("<span><b>");
+                html::text(
+                    out,
+                    &t_args(l, line.key(), &[("island", Arg::Text(island))]),
+                );
+                out.push_str("</b></span></div>");
+            }
+            Some(line @ IslandLine::SignInToOpen(island)) => {
+                out.push_str("<div class=\"banner info isl-in\">");
+                icon(out, FLAG_ICON);
+                out.push_str("<span><b>");
+                html::text(
+                    out,
+                    &t_args(l, line.key(), &[("island", Arg::Text(island))]),
+                );
+                out.push_str("</b></span>");
+                // The sign-in the catalog and the guest notice offer.
+                button(
+                    out,
+                    "btn primary small",
+                    "sign-in",
+                    None,
+                    &t(l, "chat-guest-sign-in"),
+                );
+                out.push_str("</div>");
+            }
+            None => {}
         }
         if c.guest {
             out.push_str("<div class=\"banner info\">");
@@ -1560,6 +1615,8 @@ pub struct BattleActions {
     pub close: Callback<()>,
     /// "Back" and "Open lessons": the catalog.
     pub lessons: Callback<()>,
+    /// A guest's "Sign in" on the victory card.
+    pub sign_in: Callback<()>,
     pub draw: Drawer,
     pub art: BossArtSlot,
 }
@@ -1878,6 +1935,7 @@ pub fn Battle(
         match clicked(&ev, "[data-act]", "data-act").as_deref() {
             Some("close") => actions.close.run(()),
             Some("back") | Some("lessons") => actions.lessons.run(()),
+            Some("sign-in") => actions.sign_in.run(()),
             Some("start") => act(&|p| {
                 p.begin();
                 None
@@ -2124,5 +2182,32 @@ mod tests {
         code_option(&mut out, "var x = f(a, b);", "java");
         assert!(out.contains('\u{200b}'));
         assert!(out.starts_with("<span class=\"cl\" style=\"padding-left:2ch\">"));
+    }
+
+    #[test]
+    fn a_guest_win_asks_to_sign_in_for_the_next_island() {
+        // An account: the island is open.
+        let line = island_line(false, Some("Algorithms"));
+        assert_eq!(line, Some(IslandLine::Opened("Algorithms")));
+        let key = line.unwrap().key();
+        assert_eq!(
+            t_args(Lang::En, key, &[("island", Arg::Text("Algorithms"))]),
+            "Island open: Algorithms"
+        );
+        // A guest: the catalog keeps it locked, so the card says so.
+        let line = island_line(true, Some("Algoritmos"));
+        assert_eq!(line, Some(IslandLine::SignInToOpen("Algoritmos")));
+        let key = line.unwrap().key();
+        assert_eq!(
+            t_args(Lang::Pt, key, &[("island", Arg::Text("Algoritmos"))]),
+            "Entre com sua conta para abrir Algoritmos"
+        );
+        assert_eq!(
+            t_args(Lang::En, key, &[("island", Arg::Text("Algorithms"))]),
+            "Sign in to open Algorithms"
+        );
+        // No island opened (the last one, or a boss beaten before).
+        assert_eq!(island_line(true, None), None);
+        assert_eq!(island_line(false, None), None);
     }
 }

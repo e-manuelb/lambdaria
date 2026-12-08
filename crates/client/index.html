@@ -5122,6 +5122,21 @@
       .battle .endc .banner {
         align-items: center;
       }
+      /* A guest's win: "Sign in to open <island>" and its button. */
+      .battle .endc .banner.isl-in {
+        flex-wrap: wrap;
+      }
+      .battle .endc .banner.isl-in > span {
+        flex: 1 1 160px;
+      }
+      .battle .endc .banner.isl-in .btn.small {
+        flex: none;
+        width: auto;
+        min-height: 44px;
+        padding: 0 14px;
+        font-size: 13px;
+        box-shadow: none;
+      }
       .battle .lk-h {
         display: flex;
         gap: 10px;
