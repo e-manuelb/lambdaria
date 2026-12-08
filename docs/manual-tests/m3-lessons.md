@@ -340,18 +340,32 @@ the full set (400 PNGs) stays in the design folder.
 
 ## Defects found
 
-Listed, not fixed here.
+Listed, not fixed here; D2 and D3 are still open. The others were fixed
+later, as each line says.
 
 ### Known defects (2026-12-08 run)
 
 - D1 The guest toast covers the wrong-answer feedback and the lower options on
-  the 390 and 360 phones (it also intercepted a tap on option C at 360x800 PT).
+  the 390 and 360 phones (it also intercepted a tap on option C at 360x800 PT),
+  and on the 1000x800 desktop too, where it also covers the master dialogue
+  and the code. Fixed in PR #TBD: the guest notice waits while a panel is
+  open over the game and comes back when it closes.
 - D2 Intermittent server `corrected` when an arrow key is held for about 1.1 s
   (3 of 10 holds), after delayed replies; possibly network jitter.
 - D3 Portuguese lesson file names show in the EN UI (`ideia.md`,
   `armadilha.java`, `incidente-*.log`, class `Armadilha`).
 - D4 A guest boss win says "Island open: Algorithms" while the catalog keeps
-  that island locked ("Sign in to play this island").
+  that island locked ("Sign in to play this island"). Fixed in PR #TBD: the
+  card says "Sign in to open Algorithms", with Sign in.
+- D5 After a right answer to a `complete` question asked again (also
+  `choice`), "Try again" stays next to the "Question i of n" header. Fixed
+  in PR #TBD.
+- D6 On phones the boss's phase 2 code options wrap mid-identifier
+  (`newBuilde` / `r(URI`). Fixed in PR #TBD.
+- D7 The Portuguese fight buttons use two verbs ("Enfrentar" and "Lutar de
+  novo"). Fixed in PR #TBD: "Lutar" and "Lutar de novo".
+- D8 On phones the boss victory card lets the "Island 2 is open" notice and
+  the guest notice show through, faded. Fixed in PR #TBD.
 
 Checklist wording fixed in this PR: A2.8 (rate-limit close), B5 (no countdown),
 B10 (`/health` version is constant), and `m1-presence.md` 8a (`/health` JSON).
@@ -393,4 +407,4 @@ Screenshots: [`docs/images/m3/`](../images/m3/README.md).
 
 | Item | Observed | Expected | Severity |
 |---|---|---|---|
-| D1 to D4 | see the list above | | Low to low-medium |
+| D1 to D8 | see the list above | | Low to low-medium |
