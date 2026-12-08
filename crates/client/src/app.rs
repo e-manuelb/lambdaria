@@ -1804,7 +1804,8 @@ pub fn App() -> impl IntoView {
             {menu_view}
             <ToastLine lang=lang shown=toast stay_ms=toast_ms />
             <NoticeStack lang=lang notices=notices on_action=on_notice hold=hold_notices
-                max=Signal::derive(move || if is_wide() { MAX_WIDE } else { MAX_PHONE }) />
+                max=Signal::derive(move || if is_wide() { MAX_WIDE } else { MAX_PHONE })
+                panel_open=Signal::derive(move || lessons.with(Option::is_some)) />
             {replaced_view}
             {legal_view}
             {boss_sheet}

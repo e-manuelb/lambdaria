@@ -101,6 +101,17 @@ impl Notice {
         }
     }
 
+    /// Whether it may show now. The guest notice waits while a panel
+    /// over the game is open (the lessons, the IDE, the dialogue, the
+    /// backpack or a battle): on a phone, and even on a computer, it would
+    /// sit on the answers, their feedback and the code. Those panels say it
+    /// in their own words where it matters (the catalog's and backpack's
+    /// guest note, the victory card), and the notice comes back, still with
+    /// its "Sign in", when the panel closes.
+    pub fn visible(&self, panel_open: bool) -> bool {
+        guest_toast_visible(*self == Notice::Guest, panel_open)
+    }
+
     /// Its icon and the icon's colour class.
     fn icon(&self) -> (&'static str, &'static str) {
         match self {
@@ -175,6 +186,12 @@ impl Notice {
     }
 }
 
+/// The rule behind [`Notice::visible`]: every other notice shows; the
+/// guest's only with no panel open.
+pub fn guest_toast_visible(is_guest: bool, panel_open: bool) -> bool {
+    !(is_guest && panel_open)
+}
+
 /// The first [`MAX_NAMES`] names joined with commas, then "+N more".
 pub fn technique_list(l: Lang, names: &[String]) -> String {
     let mut list = names
@@ -222,20 +239,27 @@ impl Notices {
         });
     }
 
-    /// The notices on screen when at most `max` fit: the oldest ones, so
-    /// the newest shown is at the bottom and the later ones wait.
-    pub fn shown(&self, max: usize) -> &[Queued] {
-        &self.line[..self.line.len().min(max)]
+    /// The notices on screen when at most `max` fit: the oldest ones that
+    /// may show now (see [`Notice::visible`]), so the newest shown is at
+    /// the bottom and the later ones wait.
+    pub fn shown(&self, max: usize, panel_open: bool) -> Vec<Queued> {
+        self.line
+            .iter()
+            .filter(|q| q.notice.visible(panel_open))
+            .take(max)
+            .cloned()
+            .collect()
     }
 
     /// The shown notices whose timer must start now, with their time;
     /// each one is given once.
-    pub fn start_timers(&mut self, max: usize) -> Vec<(u64, u64)> {
-        let shown = self.line.len().min(max);
+    pub fn start_timers(&mut self, max: usize, panel_open: bool) -> Vec<(u64, u64)> {
         // Book ch. 13 (iterators): `filter_map` keeps the notices with a
         // time that were not timed yet, and marks them on the way.
-        self.line[..shown]
+        self.line
             .iter_mut()
+            .filter(|q| q.notice.visible(panel_open))
+            .take(max)
             .filter(|q| !q.timed)
             .filter_map(|q| {
                 q.timed = true;
@@ -258,6 +282,8 @@ pub fn NoticeStack(
     notices: RwSignal<Notices>,
     /// How many fit: [`MAX_WIDE`] or [`MAX_PHONE`].
     max: Signal<usize>,
+    /// A panel is open over the game: the guest notice waits.
+    panel_open: Signal<bool>,
     on_action: Callback<NoticeAction>,
     hold: bool,
 ) -> impl IntoView {
@@ -265,11 +291,12 @@ pub fn NoticeStack(
     // `id` by value, so it takes off that one only.
     Effect::new(move |_| {
         let max = max.get();
-        if notices.with(|n| n.shown(max).iter().all(|q| q.timed)) {
+        let panel_open = panel_open.get();
+        if notices.with(|n| n.shown(max, panel_open).iter().all(|q| q.timed)) {
             return;
         }
         let mut timers = Vec::new();
-        notices.update(|n| timers = n.start_timers(max));
+        notices.update(|n| timers = n.start_timers(max, panel_open));
         if hold {
             return;
         }
@@ -280,7 +307,7 @@ pub fn NoticeStack(
             );
         }
     });
-    let shown = move || notices.with(|n| n.shown(max.get()).to_vec());
+    let shown = move || notices.with(|n| n.shown(max.get(), panel_open.get()));
     view! {
         <div class="tsts" role="status" aria-live="polite">
             <For each=shown key=|q| q.id let:queued>
@@ -350,26 +377,51 @@ mod tests {
         for k in 1..=4 {
             notices.push(chapter(k));
         }
-        let ids = |n: &Notices, max| n.shown(max).iter().map(|q| q.id).collect::<Vec<_>>();
+        let ids = |n: &Notices, max| n.shown(max, false).iter().map(|q| q.id).collect::<Vec<_>>();
         assert_eq!(ids(&notices, MAX_WIDE), [1, 2, 3]);
         assert_eq!(ids(&notices, MAX_PHONE), [1, 2]);
         // Only the shown ones get a timer, once.
         assert_eq!(
-            notices.start_timers(MAX_PHONE),
+            notices.start_timers(MAX_PHONE, false),
             [(1, PLAIN_MS), (2, PLAIN_MS)]
         );
-        assert!(notices.start_timers(MAX_PHONE).is_empty());
+        assert!(notices.start_timers(MAX_PHONE, false).is_empty());
         // One goes: the next in line shows, and its timer starts.
         notices.dismiss(1);
         assert_eq!(ids(&notices, MAX_PHONE), [2, 3]);
-        assert_eq!(notices.start_timers(MAX_PHONE), [(3, PLAIN_MS)]);
+        assert_eq!(notices.start_timers(MAX_PHONE, false), [(3, PLAIN_MS)]);
         // The guest notice has no timer and is never there twice.
         notices.push(Notice::Guest);
         notices.push(Notice::Guest);
-        assert_eq!(notices.shown(10).len(), 4);
+        assert_eq!(notices.shown(10, false).len(), 4);
         notices.dismiss(2);
         notices.dismiss(3);
-        assert_eq!(notices.start_timers(MAX_PHONE), [(4, PLAIN_MS)]);
+        assert_eq!(notices.start_timers(MAX_PHONE, false), [(4, PLAIN_MS)]);
+    }
+
+    #[test]
+    fn guest_notice_waits_while_a_panel_is_open() {
+        assert!(guest_toast_visible(true, false));
+        assert!(!guest_toast_visible(true, true));
+        assert!(guest_toast_visible(false, true));
+        assert!(guest_toast_visible(false, false));
+
+        // The guest notice first, then a chapter: with a panel open the
+        // chapter shows alone (it does not wait behind the hidden guest
+        // notice), and the guest notice is back once the panel closes.
+        let mut notices = Notices::default();
+        notices.push(Notice::Guest);
+        notices.push(chapter(1));
+        let ids = |n: &Notices, open| {
+            n.shown(MAX_PHONE, open)
+                .iter()
+                .map(|q| q.id)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(ids(&notices, true), [2]);
+        assert_eq!(notices.start_timers(MAX_PHONE, true), [(2, PLAIN_MS)]);
+        assert_eq!(ids(&notices, false), [1, 2]);
+        assert!(notices.start_timers(MAX_PHONE, false).is_empty());
     }
 
     #[test]
