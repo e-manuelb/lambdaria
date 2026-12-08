@@ -20,6 +20,8 @@ Release .wasm size (gzip -9): M1.5 = ___ / M2 = ___
 
 See also [`m1-6-top-down.md`](m1-6-top-down.md): the M1.6 checklist, which
 reruns parts A and B of this list on the top-down client.
+Next: the M3 lessons checklist, [`m3-lessons.md`](m3-lessons.md), which
+reruns parts A and B of this list.
 
 **Parts.** A: local, with the `dev-login` build and the dev database (QA).
 B: staging (QA, guests only: the QA bot has no allowlisted GitHub account).

@@ -244,8 +244,10 @@ references are the isometric ones; the top-down `cena-32x32.png` and
 1. `curl https://api-staging.lambdaria.dev/health`
 
 **Expected**
-- `{"db":"ok","protocol":2,"status":"ok","version":"0.1.0"}` (the version follows the
-  server crate). The staging status line reads "Connected (protocol 2)".
+- `{"content":"ok","content_version":18,"db":"ok","protocol":2,"status":"ok","version":"0.1.0"}`
+  (the version follows the server crate and does not change between deploys;
+  `content` is `ok`, `lessons-only` or `off`, and `content_version` is the
+  active content version, `null` when there is no catalog). The staging status line reads "Connected (protocol 2)".
 
 ### 8b. An open protocol-1 tab asks for a reload (local) - RETIRED
 

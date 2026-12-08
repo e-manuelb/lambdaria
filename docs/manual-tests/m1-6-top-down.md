@@ -9,6 +9,8 @@ two-browser check on staging. QA runs them at every delivery from M1.6 on,
 [`m1-5-isometric.md`](m1-5-isometric.md) (M1.5, behavior items only: its
 drawing items are history) and [`m2-accounts-chat.md`](m2-accounts-chat.md)
 (parts A and B). An item passes only if every **Expected** line holds.
+See also: the M3 lessons checklist, [`m3-lessons.md`](m3-lessons.md), which
+reruns this list on staging.
 
 **Setup**
 
