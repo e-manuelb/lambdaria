@@ -28,6 +28,7 @@ use leptos::prelude::*;
 use web_sys::HtmlCanvasElement;
 
 use crate::i18n::{Arg, Lang, t, t_args};
+use crate::input::is_typing_target;
 use crate::render::boss::{self, ArtKey, BossLook, FigureCache, Frame, PORTRAIT, Pose, SIZE};
 use crate::study::battle::{BattlePlay, Coffee, Screen, Shown, Stop};
 use crate::ui::catalog::{BOOK_ICON, Drawer, LOCK_ICON, Load, find_master};
@@ -1667,6 +1668,34 @@ fn now_ms() -> f64 {
     window().performance().map_or(0.0, |p| p.now())
 }
 
+/// What a key press does in the battle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BattleKey {
+    /// Not the battle's key, or typed into a text field.
+    Nothing,
+    /// C: a coffee.
+    Coffee,
+    /// Enter: start, go on, or answer the focused line.
+    Enter,
+    /// 1–8: pick the option with that number (if the turn has it).
+    Pick,
+}
+
+/// The battle's keys: 1–8 pick, C drinks, Enter goes on. Nothing while
+/// `typing` (the key went to a text field, such as the chat's input), so
+/// a digit typed there never answers the boss.
+pub fn battle_key(key: &str, typing: bool) -> BattleKey {
+    if typing {
+        return BattleKey::Nothing;
+    }
+    match key {
+        "c" | "C" => BattleKey::Coffee,
+        "Enter" => BattleKey::Enter,
+        "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" => BattleKey::Pick,
+        _ => BattleKey::Nothing,
+    }
+}
+
 /// The battle screen over the game.
 #[allow(clippy::too_many_arguments)]
 #[component]
@@ -1964,56 +1993,66 @@ pub fn Battle(
             _ => {}
         }
     };
+    // The battle takes the focus when it opens: a key typed next goes to
+    // it, not to the chat's input that may have had the focus.
+    Effect::new(move |_| {
+        if let Some(el) = root.get() {
+            let _ = el.focus();
+        }
+    });
     // The keys: 1–8 pick, C drinks, Enter goes on.
     let on_key = window_event_listener(leptos::ev::keydown, move |e| {
+        use wasm_bindgen::JsCast;
         if e.ctrl_key() || e.meta_key() || e.alt_key() || e.repeat() {
             return;
         }
         let key = e.key();
-        if key == "c" || key == "C" {
-            act(&BattlePlay::drink);
-            return;
-        }
-        if key == "Enter" {
-            use wasm_bindgen::JsCast;
-            let target = e
-                .target()
-                .and_then(|t| t.dyn_into::<web_sys::Element>().ok());
-            // A focused line of a `bug` question answers it.
-            if let Some(line) = target
-                .as_ref()
-                .filter(|el| el.matches(".qcode.pick .l").unwrap_or(false))
-                .and_then(|el| el.get_attribute("data-n"))
-                .and_then(|n| n.parse::<u16>().ok())
-            {
-                act(&move |p| p.answer(BossPick::Answer(Pick::Line(line))));
-                return;
-            }
-            // A focused button does its own thing.
-            if target.is_some_and(|el| el.closest("button").ok().flatten().is_some()) {
-                return;
-            }
-            act(&|p| {
-                if *p.screen() == Screen::Rules {
-                    p.begin();
-                } else {
-                    p.go_on();
+        let typing = e
+            .target()
+            .and_then(|t| t.dyn_into::<web_sys::HtmlElement>().ok())
+            .is_some_and(|el| is_typing_target(&el.tag_name(), el.is_content_editable()));
+        match battle_key(&key, typing) {
+            BattleKey::Nothing => {}
+            BattleKey::Coffee => act(&BattlePlay::drink),
+            BattleKey::Enter => {
+                let target = e
+                    .target()
+                    .and_then(|t| t.dyn_into::<web_sys::Element>().ok());
+                // A focused line of a `bug` question answers it.
+                if let Some(line) = target
+                    .as_ref()
+                    .filter(|el| el.matches(".qcode.pick .l").unwrap_or(false))
+                    .and_then(|el| el.get_attribute("data-n"))
+                    .and_then(|n| n.parse::<u16>().ok())
+                {
+                    act(&move |p| p.answer(BossPick::Answer(Pick::Line(line))));
+                    return;
                 }
-                None
-            });
-            return;
+                // A focused button does its own thing.
+                if target.is_some_and(|el| el.closest("button").ok().flatten().is_some()) {
+                    return;
+                }
+                act(&|p| {
+                    if *p.screen() == Screen::Rules {
+                        p.begin();
+                    } else {
+                        p.go_on();
+                    }
+                    None
+                });
+            }
+            BattleKey::Pick => act(&move |p| {
+                let pick = p.key_pick(&key)?;
+                p.answer(pick)
+            }),
         }
-        act(&move |p| {
-            let pick = p.key_pick(&key)?;
-            p.answer(pick)
-        });
     });
     on_cleanup(move || on_key.remove());
 
     view! {
         <div class="scrim bts"></div>
         <div class="battle" node_ref=root role="dialog" aria-modal="true" aria-labelledby="bt-n"
-            on:click=on_click></div>
+            tabindex="-1" on:click=on_click></div>
     }
 }
 
@@ -2205,6 +2244,21 @@ mod tests {
         code_option(&mut out, "var x = f(a, b);", "java");
         assert!(out.contains('\u{200b}'));
         assert!(out.starts_with("<span class=\"cl\" style=\"padding-left:2ch\">"));
+    }
+
+    #[test]
+    fn battle_keys_and_typing() {
+        assert_eq!(battle_key("1", false), BattleKey::Pick);
+        assert_eq!(battle_key("8", false), BattleKey::Pick);
+        assert_eq!(battle_key("9", false), BattleKey::Nothing);
+        assert_eq!(battle_key("c", false), BattleKey::Coffee);
+        assert_eq!(battle_key("C", false), BattleKey::Coffee);
+        assert_eq!(battle_key("Enter", false), BattleKey::Enter);
+        assert_eq!(battle_key("ArrowUp", false), BattleKey::Nothing);
+        // Typed into the chat's input: the battle does nothing with it.
+        for key in ["1", "c", "Enter"] {
+            assert_eq!(battle_key(key, true), BattleKey::Nothing);
+        }
     }
 
     #[test]
