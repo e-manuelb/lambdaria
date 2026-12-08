@@ -354,7 +354,10 @@ pub fn quiz_html(out: &mut String, l: Lang, play: &ChapterPlay, quiz_name: Optio
             });
         }
         out.push_str("</span>");
-        if quiz.retry {
+        // "Try again" marks a question asked again while it is answered;
+        // once the result is in, the banner under the question is the
+        // ending (as for the trap and the incident), so it goes.
+        if quiz.retry && verdict_pending(quiz) {
             out.push_str("<span class=\"again\">");
             icon_in(out, "", AGAIN_ICON);
             html::text(out, &t(l, "quiz-try-again"));
@@ -436,6 +439,11 @@ pub fn quiz_html(out: &mut String, l: Lang, play: &ChapterPlay, quiz_name: Optio
         }
     }
     out.push_str("</div>");
+}
+
+/// The question shown has no result yet.
+fn verdict_pending(quiz: &QuizPlay) -> bool {
+    quiz.verdict.is_none()
 }
 
 fn question_text(out: &mut String, q: Option<&str>) {
@@ -616,6 +624,34 @@ mod tests {
         assert!(out.contains("opt wrong"));
         assert!(out.contains("Not yet.</b> Why: Because"));
         assert!(out.contains("data-act=\"again\""));
+
+        // The server asks it again; "Answer again" shows it, marked "Try
+        // again" while it is answered.
+        play.on_server(&ServerMsg::QuestionAsked {
+            id: QuestionId::new("c1-q1").unwrap(),
+            n: 2,
+            of: 3,
+            view: QuestionView::Choice {
+                q: Some("Which?".to_string()),
+                options: vec!["two".to_string(), "one".to_string()],
+            },
+        });
+        assert!(play.answer_again());
+        let mut out = String::new();
+        quiz_html(&mut out, Lang::En, &play, Some("quiz.sh"));
+        assert!(out.contains("Try again"));
+        // A right answer: the banner is the ending, the mark goes.
+        play.answer(Pick::Option(0));
+        play.on_server(&ServerMsg::QuestionResult {
+            id: QuestionId::new("c1-q1").unwrap(),
+            right: true,
+            why: "Because".to_string(),
+            filled: None,
+        });
+        let mut out = String::new();
+        quiz_html(&mut out, Lang::En, &play, Some("quiz.sh"));
+        assert!(out.contains("opt right"));
+        assert!(!out.contains("Try again"));
     }
 
     #[test]
