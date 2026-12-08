@@ -240,7 +240,7 @@ master-extra-available = Extra disponível
 master-extra-done = Extra feito
 master-extra-locked = Extra no fim
 boss-available = Disponível
-boss-fight = Enfrentar
+boss-fight = Lutar
 boss-beaten = Derrotado
 boss-missing-masters =
     { $count ->
