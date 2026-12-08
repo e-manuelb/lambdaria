@@ -286,6 +286,11 @@ pub struct TrapVariant {
     pub line: u16,
     /// The language of the variant's code, such as `"rust"`.
     pub lang: String,
+    /// The file name this track's players see, such as `"change.rs"`;
+    /// `None` keeps the lesson file's name (ADR 035).
+    // Book ch. 6 (`Option`): serde reads a missing optional key as `None`,
+    // so quiz files written before this field still load unchanged.
+    pub name: Option<String>,
 }
 
 /// An incident's neutral data: its slot and the right option index.
@@ -308,6 +313,9 @@ pub struct Incident {
 pub struct IncidentVariant {
     pub track: Track,
     pub answer: u8,
+    /// The file name this track's players see; `None` keeps the lesson
+    /// file's name, as for a trap variant.
+    pub name: Option<String>,
 }
 
 impl Trap {

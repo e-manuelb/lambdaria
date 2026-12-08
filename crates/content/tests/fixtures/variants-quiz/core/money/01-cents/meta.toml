@@ -67,10 +67,13 @@ tag = "neutral"
 slot = "c1-trap"
 line = 2
 
+# The Rust variant shows its own file name; the incident's variant below
+# has none, so it keeps the original's.
 [[traps.variants]]
 track = "rust"
 line = 3
 lang = "rust"
+name = "change.rs"
 
 [[traps]]
 slot = "c2-trap"

@@ -21,9 +21,20 @@ use support::study::{
     Recorder, qid, shown_at, slot, spawn_study_server, start, studier, study_settings,
 };
 
-/// What a player is shown of chapter 1 of `cents`: the trap's code and
-/// language, the incident's options and the options of question `c1-q2`.
-async fn chapter_1(rec: &mut Recorder) -> (String, String, Vec<String>, Vec<String>) {
+/// What a player is shown of chapter 1 of `cents`.
+struct Shown {
+    /// The trap's code, language and own file name, if its variant has one.
+    code: String,
+    lang: String,
+    trap_name: Option<String>,
+    /// The incident's options and own file name, if its variant has one.
+    incident: Vec<String>,
+    incident_name: Option<String>,
+    /// The options of question `c1-q2`, sorted.
+    q2: Vec<String>,
+}
+
+async fn chapter_1(rec: &mut Recorder) -> Shown {
     let started = rec.ask(start("cents", 1)).await;
     assert!(
         matches!(&started, ServerMsg::ChapterStarted { slots, questions: 3, .. }
@@ -36,7 +47,13 @@ async fn chapter_1(rec: &mut Recorder) -> (String, String, Vec<String>, Vec<Stri
         })
         .await;
     let ServerMsg::SlotOpened {
-        view: SlotView::Trap { code, lang, .. },
+        view:
+            SlotView::Trap {
+                code,
+                lang,
+                name: trap_name,
+                ..
+            },
         ..
     } = trap
     else {
@@ -48,7 +65,12 @@ async fn chapter_1(rec: &mut Recorder) -> (String, String, Vec<String>, Vec<Stri
         })
         .await;
     let ServerMsg::SlotOpened {
-        view: SlotView::Incident { options, .. },
+        view:
+            SlotView::Incident {
+                options,
+                name: incident_name,
+                ..
+            },
         ..
     } = incident
     else {
@@ -74,7 +96,14 @@ async fn chapter_1(rec: &mut Recorder) -> (String, String, Vec<String>, Vec<Stri
     assert_eq!(id, qid("c1-q2"), "the variant keeps its question's id");
     let mut q2 = q2;
     q2.sort();
-    (code, lang, options, q2)
+    Shown {
+        code,
+        lang,
+        trap_name,
+        incident: options,
+        incident_name,
+        q2,
+    }
 }
 
 #[sqlx::test]
@@ -102,19 +131,24 @@ async fn rust_account_is_asked_its_track_variant(pool: PgPool) {
     let addr = spawn_study_server(study_settings(), Some(pool.clone()), Some(catalog)).await;
 
     let (mut rec, ..) = studier(addr, Some(&rust)).await;
-    let (code, lang, incident, q2) = chapter_1(&mut rec).await;
-    assert!(code.starts_with("fn main()"), "{code}");
-    assert_eq!(lang, "rust");
-    assert_eq!(incident.len(), 3);
-    assert_eq!(q2, ["150", "275", "425", "nothing"]);
+    let shown = chapter_1(&mut rec).await;
+    assert!(shown.code.starts_with("fn main()"), "{}", shown.code);
+    assert_eq!(shown.lang, "rust");
+    // The trap's variant names its own file; the incident's does not, so
+    // the client keeps the file's own name.
+    assert_eq!(shown.trap_name.as_deref(), Some("change.rs"));
+    assert_eq!(shown.incident.len(), 3);
+    assert_eq!(shown.incident_name, None);
+    assert_eq!(shown.q2, ["150", "275", "425", "nothing"]);
 
     // A Java account and a guest: the originals, as before variants.
     for cookie in [Some(java.as_str()), None] {
         let (mut rec, ..) = studier(addr, cookie).await;
-        let (code, lang, incident, q2) = chapter_1(&mut rec).await;
-        assert!(code.starts_with("long a = 150;"), "{code}");
-        assert_eq!(lang, "java");
-        assert_eq!(incident.len(), 2);
-        assert_eq!(q2, ["150", "275", "425"]);
+        let shown = chapter_1(&mut rec).await;
+        assert!(shown.code.starts_with("long a = 150;"), "{}", shown.code);
+        assert_eq!(shown.lang, "java");
+        assert_eq!((shown.trap_name, shown.incident_name), (None, None));
+        assert_eq!(shown.incident.len(), 2);
+        assert_eq!(shown.q2, ["150", "275", "425"]);
     }
 }

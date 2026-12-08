@@ -170,6 +170,46 @@ fn question_variant_keeps_id() {
 }
 
 #[test]
+fn variant_file_name_is_optional() {
+    // The parser: the trap's Rust variant names its own file; the
+    // incident's variant has no `name`, and still loads.
+    let quiz = quiz::load_tree(&good_trees().quiz).unwrap();
+    let master = &quiz.masters[0];
+    let trap = master.traps[0].variant(Track::Rust).unwrap();
+    assert_eq!(trap.name.as_deref(), Some("change.rs"));
+    let incident = master.incidents[0].variant(Track::Rust).unwrap();
+    assert_eq!(incident.name, None);
+
+    // The assessment carries the name to the server, and leaves the key
+    // out of the stored JSON when there is none, so an assessment without
+    // names is stored as before.
+    let bundle = good_trees().bundle();
+    let trap = cents(&bundle).traps[0].variant(Some(Track::Rust)).unwrap();
+    assert_eq!(trap.name.as_deref(), Some("change.rs"));
+    let incident = cents(&bundle).incidents[0]
+        .variant(Some(Track::Rust))
+        .unwrap();
+    assert_eq!(incident.name, None);
+    let stored = serde_json::to_value(incident).unwrap();
+    assert!(stored.get("name").is_none(), "{stored}");
+    let stored = serde_json::to_value(trap).unwrap();
+    assert_eq!(stored["name"], "change.rs");
+
+    // An incident variant may name its file too.
+    let trees = fresh_trees("variant_file_name_is_optional");
+    edit(
+        &trees.quiz_file("meta.toml"),
+        "track = \"rust\"\nanswer = 1",
+        "track = \"rust\"\nanswer = 1\nname = \"drift.log\"",
+    );
+    let bundle = trees.bundle();
+    let incident = cents(&bundle).incidents[0]
+        .variant(Some(Track::Rust))
+        .unwrap();
+    assert_eq!(incident.name.as_deref(), Some("drift.log"));
+}
+
+#[test]
 fn variant_option_count_parity_pt_en() {
     // The variant has 4 options and the original 3: allowed. PT and EN of
     // the variant must agree, though.
@@ -250,8 +290,8 @@ fn bug_line_inside_variant_code() {
     );
     edit(
         &trees.quiz_file("meta.toml"),
-        "track = \"rust\"\nline = 3\nlang = \"rust\"\n\n[[traps]]",
-        "track = \"rust\"\nline = 9\nlang = \"rust\"\n\n[[traps]]",
+        "track = \"rust\"\nline = 3\nlang = \"rust\"\nname",
+        "track = \"rust\"\nline = 9\nlang = \"rust\"\nname",
     );
     let report = trees.check();
     for (id, line) in [("c1-q3", 5), ("c1-trap", 9)] {
@@ -273,8 +313,8 @@ fn bug_line_inside_variant_code() {
     let trees = fresh_trees("bug_line_inside_variant_code_lang");
     edit(
         &trees.quiz_file("meta.toml"),
-        "line = 3\nlang = \"rust\"\n\n[[traps]]",
-        "line = 3\nlang = \"go\"\n\n[[traps]]",
+        "line = 3\nlang = \"rust\"\nname",
+        "line = 3\nlang = \"go\"\nname",
     );
     assert!(
         has_error(&trees.check(), "`lang = \"go\"` is not a rust language"),

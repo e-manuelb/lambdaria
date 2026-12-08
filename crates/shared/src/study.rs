@@ -112,6 +112,11 @@ pub enum SlotView {
         lang: String,
         nature: Option<Nature>,
         panels: Vec<PanelView>,
+        /// The file name of the player's track variant, when it names its
+        /// own (ADR 035); `None` keeps the lesson file's name. Left out of
+        /// the JSON when `None`, so a Java player's view is unchanged.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
     },
     /// A log with notes by line, then a choice question about it, with
     /// its options in the content's order. The right one is not here.
@@ -122,6 +127,9 @@ pub enum SlotView {
         q: String,
         options: Vec<String>,
         panels: Vec<PanelView>,
+        /// As for a trap: the track variant's own file name, if any.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
     },
 }
 
@@ -394,6 +402,7 @@ mod tests {
                 lang: "rust".to_string(),
                 nature: None,
                 panels: Vec::new(),
+                name: Some("total.rs".to_string()),
             })
             .unwrap(),
             serde_json::to_value(SlotView::Incident {
@@ -402,6 +411,7 @@ mod tests {
                 q: "q".to_string(),
                 options: vec!["a".to_string()],
                 panels: Vec::new(),
+                name: Some("drift.log".to_string()),
             })
             .unwrap(),
             serde_json::to_value(QuestionView::Choice {
@@ -498,6 +508,7 @@ mod tests {
                 q: "q".to_string(),
                 options: vec!["a".to_string(), "b".to_string()],
                 panels: vec![list_panel()],
+                name: None,
             },
         };
         assert_eq!(decode::<ServerMsg>(&encode(&msg)), Ok(msg));
@@ -535,6 +546,7 @@ mod tests {
                         },
                     },
                 ],
+                name: Some("wait.rs".to_string()),
             },
         };
         assert_eq!(decode::<ServerMsg>(&encode(&msg)), Ok(msg));
@@ -595,17 +607,34 @@ mod tests {
             lang: "java".to_string(),
             nature: Some(Nature::Practice),
             panels: Vec::new(),
+            name: None,
         };
+        // No `name` key without a variant name: the same JSON as before
+        // variants (ADR 035), which an older client reads too.
         assert_eq!(
             serde_json::to_string(&trap).unwrap(),
             r#"{"kind":"trap","code":"x","lang":"java","nature":"practice","panels":[]}"#
         );
+        let renamed = SlotView::Trap {
+            code: "x".to_string(),
+            lang: "rust".to_string(),
+            nature: None,
+            panels: Vec::new(),
+            name: Some("change.rs".to_string()),
+        };
+        let json = serde_json::to_string(&renamed).unwrap();
+        assert_eq!(
+            json,
+            r#"{"kind":"trap","code":"x","lang":"rust","nature":null,"panels":[],"name":"change.rs"}"#
+        );
+        assert_eq!(serde_json::from_str::<SlotView>(&json).unwrap(), renamed);
         let incident = SlotView::Incident {
             log: "l".to_string(),
             notes: [(2, "n".to_string())].into(),
             q: "q".to_string(),
             options: vec!["a".to_string()],
             panels: vec![list_panel()],
+            name: None,
         };
         assert_eq!(
             serde_json::to_string(&incident).unwrap(),

@@ -492,8 +492,11 @@ reviews keep pointing at it.
     `type`, which a variant keeps), `lang` (when it has code) and `tag`,
     which is the variant's `track`.
   - `[[traps.variants]]`: `track`, `line` and `lang` (a language of that
-    track, such as `rust`).
-  - `[[incidents.variants]]`: `track` and `answer`.
+    track, such as `rust`), and an optional `name`.
+  - `[[incidents.variants]]`: `track` and `answer`, and an optional `name`.
+  - `name` is the file name the track's players see in the IDE tab, such
+    as `change.rs` for a Rust variant of the trap file `Change.java`.
+    Without it, the variant shows the lesson file's own name.
 - **Text, per language** (`pt.toml`, `en.toml`): a
   `[<table>.<id>.variants.<track>]` table under the item, with the same
   keys as the item's own table (`q`, `options`, `code`, `why` for a
@@ -535,6 +538,7 @@ line = 2
 track = "rust"
 line = 3
 lang = "rust"
+name = "change.rs"
 ```
 
 ```toml

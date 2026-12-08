@@ -55,14 +55,27 @@ pub fn icon_in(out: &mut String, class: &str, paths: &str) {
 pub fn fill_slot(file: &mut FileData, view: &SlotView) {
     // Book ch. 6 (`match` binding fields): each kind of view fills the
     // parts of the file it has.
-    let (code, lang, notes, panels): (&str, &str, _, &Vec<PanelView>) = match view {
+    let (code, lang, notes, panels, name): (&str, &str, _, &Vec<PanelView>, _) = match view {
         SlotView::Trap {
-            code, lang, panels, ..
-        } => (code, lang, Default::default(), panels),
+            code,
+            lang,
+            panels,
+            name,
+            ..
+        } => (code, lang, Default::default(), panels, name),
         SlotView::Incident {
-            log, notes, panels, ..
-        } => (log, "log", notes.clone(), panels),
+            log,
+            notes,
+            panels,
+            name,
+            ..
+        } => (log, "log", notes.clone(), panels, name),
     };
+    // Book ch. 6 (`if let`): a track variant that names its own file
+    // (ADR 035) renames the tab; without one, the lesson file's name stays.
+    if let Some(name) = name {
+        file.name = name.clone();
+    }
     file.lines = lay_out(code, lang);
     file.lang = lang.to_string();
     file.notes = notes;
@@ -494,9 +507,11 @@ mod tests {
             lang: "java".to_string(),
             nature: Some(Nature::Security),
             panels: Vec::new(),
+            name: None,
         };
         fill_slot(&mut file, &view);
         assert_eq!(file.lines.len(), 2);
+        assert_eq!(file.name, "Wait.java", "no name: the file's own");
         let mut slot = SlotPlay::default();
         slot.view = Some(view);
         let mut out = String::new();
@@ -522,6 +537,36 @@ mod tests {
         assert!(out.contains("class=\"l good\" data-n=\"2\""));
         assert!(out.contains("Found it! Line 2."));
         assert!(out.contains("<div class=\"edi\">"), "no more picking");
+    }
+
+    #[test]
+    fn slot_variant_shows_its_own_file_name() {
+        // A track variant that names its file (ADR 035) renames the tab.
+        let mut file = trap_file();
+        let view = SlotView::Trap {
+            code: "fn main() {}".to_string(),
+            lang: "rust".to_string(),
+            nature: None,
+            panels: Vec::new(),
+            name: Some("wait.rs".to_string()),
+        };
+        fill_slot(&mut file, &view);
+        assert_eq!(
+            (file.name.as_str(), file.lang.as_str()),
+            ("wait.rs", "rust")
+        );
+
+        let mut file = trap_file();
+        let view = SlotView::Incident {
+            log: "boom".to_string(),
+            notes: Default::default(),
+            q: "Why?".to_string(),
+            options: vec!["a".to_string()],
+            panels: Vec::new(),
+            name: Some("drift.log".to_string()),
+        };
+        fill_slot(&mut file, &view);
+        assert_eq!(file.name, "drift.log");
     }
 
     #[test]

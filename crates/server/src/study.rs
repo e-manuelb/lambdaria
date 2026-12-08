@@ -139,10 +139,13 @@ enum SlotItem {
         line: u16,
         lang: String,
         nature: Option<Nature>,
+        /// The track variant's own file name, if it has one.
+        name: Option<String>,
         text: TrapItemText,
     },
     Incident {
         answer: u8,
+        name: Option<String>,
         text: IncidentItemText,
     },
 }
@@ -414,15 +417,22 @@ fn slot_item(
                 .find(|trap| trap.slot == id.as_str())
                 .ok_or(missing)?;
             // Book ch. 6 (`Option` and `match`): the track's variant, with
-            // its own line, language and text, or the trap itself.
-            let (line, code_lang, texts) = match trap.variant(track) {
-                Some(variant) => (variant.line, variant.lang.as_str(), &variant.texts),
-                None => (trap.line, file_lang, &trap.texts),
+            // its own line, language, file name (if it names one) and
+            // text, or the trap itself, which keeps the lesson file's name.
+            let (line, code_lang, name, texts) = match trap.variant(track) {
+                Some(variant) => (
+                    variant.line,
+                    variant.lang.as_str(),
+                    variant.name.clone(),
+                    &variant.texts,
+                ),
+                None => (trap.line, file_lang, None, &trap.texts),
             };
             Ok(SlotItem::Trap {
                 line,
                 lang: code_lang.to_string(),
                 nature: trap.nature.map(nature),
+                name,
                 text: in_lang(texts, lang).ok_or(missing)?.clone(),
             })
         }
@@ -432,12 +442,13 @@ fn slot_item(
                 .iter()
                 .find(|incident| incident.slot == id.as_str())
                 .ok_or(missing)?;
-            let (answer, texts) = match incident.variant(track) {
-                Some(variant) => (variant.answer, &variant.texts),
-                None => (incident.answer, &incident.texts),
+            let (answer, name, texts) = match incident.variant(track) {
+                Some(variant) => (variant.answer, variant.name.clone(), &variant.texts),
+                None => (incident.answer, None, &incident.texts),
             };
             Ok(SlotItem::Incident {
                 answer,
+                name,
                 text: in_lang(texts, lang).ok_or(missing)?.clone(),
             })
         }
@@ -497,7 +508,11 @@ impl Session {
         slot.opened = true;
         let view = match &slot.item {
             SlotItem::Trap {
-                lang, nature, text, ..
+                lang,
+                nature,
+                name,
+                text,
+                ..
             } => SlotView::Trap {
                 code: text.code.clone(),
                 lang: lang.clone(),
@@ -507,8 +522,9 @@ impl Session {
                 // panels. They are teaching aids: no kind of panel has a
                 // field for a line, an option, a hint or a why.
                 panels: text.panels.clone(),
+                name: name.clone(),
             },
-            SlotItem::Incident { text, .. } => SlotView::Incident {
+            SlotItem::Incident { name, text, .. } => SlotView::Incident {
                 log: text.log.clone(),
                 // The notes are keyed by line as written in TOML; a key
                 // that is not a line number is dropped.
@@ -520,6 +536,7 @@ impl Session {
                 q: text.q.clone(),
                 options: text.options.clone(),
                 panels: text.panels.clone(),
+                name: name.clone(),
             },
         };
         Ok(ServerMsg::SlotOpened {
@@ -544,7 +561,7 @@ impl Session {
             (SlotItem::Trap { text, .. }, Pick::Option(_)) => {
                 (false, Some(&text.hint), &text.why, None)
             }
-            (SlotItem::Incident { answer, text }, Pick::Option(picked)) => {
+            (SlotItem::Incident { answer, text, .. }, Pick::Option(picked)) => {
                 (picked == *answer, text.hint.as_ref(), &text.why, None)
             }
             (SlotItem::Incident { text, .. }, Pick::Line(_)) => {
@@ -1247,6 +1264,7 @@ mod tests {
                     lang: "java".to_string(),
                     nature: None,
                     panels: Vec::new(),
+                    name: None,
                 },
             }
         );
@@ -1676,6 +1694,7 @@ mod tests {
             track: Track::Rust,
             line: 1,
             lang: "rust".to_string(),
+            name: Some("change.rs".to_string()),
             texts: [(
                 Lang::Pt,
                 TrapItemText {
@@ -1690,6 +1709,7 @@ mod tests {
         assessment.incidents[0].variants = vec![IncidentVariantItem {
             track: Track::Rust,
             answer: 2,
+            name: None,
             texts: [(
                 Lang::Pt,
                 IncidentItemText {
@@ -1752,6 +1772,42 @@ mod tests {
         let mut question = shown(&session.next_question().unwrap());
         question.sort();
         (code, lang, options, question)
+    }
+
+    /// The file names `player` is shown for the trap and the incident:
+    /// `Some` only where the picked variant names its own file.
+    fn shown_names(player: Player<'_>) -> (Option<String>, Option<String>) {
+        let mut session = variant_session(player);
+        let ServerMsg::SlotOpened {
+            view: SlotView::Trap { name: trap, .. },
+            ..
+        } = session.open_slot(&slot("c1-trap")).unwrap()
+        else {
+            panic!("a trap");
+        };
+        let ServerMsg::SlotOpened {
+            view: SlotView::Incident { name: incident, .. },
+            ..
+        } = session.open_slot(&slot("c1-incident")).unwrap()
+        else {
+            panic!("an incident");
+        };
+        (trap, incident)
+    }
+
+    #[test]
+    fn variant_shows_its_own_file_name() {
+        // The trap's Rust variant names `change.rs`; the incident's has no
+        // name, so the client keeps the file's own.
+        assert_eq!(
+            shown_names(account(Some(Track::Rust))),
+            (Some("change.rs".to_string()), None)
+        );
+        // A Java account and a guest get the originals: no name at all.
+        let none = Progress::default();
+        for player in [account(Some(Track::Java)), Player::Guest(&none)] {
+            assert_eq!(shown_names(player), (None, None));
+        }
     }
 
     #[test]

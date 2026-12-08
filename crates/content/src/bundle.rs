@@ -247,6 +247,10 @@ pub struct TrapVariantItem {
     pub track: Track,
     pub line: u16,
     pub lang: String,
+    /// The variant's own file name, if it has one. Left out when `None`,
+    /// so a stored assessment without names stays as it was.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     pub texts: BTreeMap<Lang, TrapItemText>,
 }
 
@@ -283,6 +287,9 @@ pub struct IncidentItem {
 pub struct IncidentVariantItem {
     pub track: Track,
     pub answer: u8,
+    /// The variant's own file name, if it has one, as for a trap.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     pub texts: BTreeMap<Lang, IncidentItemText>,
 }
 
@@ -665,6 +672,7 @@ fn master_assessment(master: &QuizMaster) -> MasterAssessment {
                             track: variant.track,
                             line: variant.line,
                             lang: variant.lang.clone(),
+                            name: variant.name.clone(),
                             texts: per_lang(
                                 texts,
                                 |t| t.traps.get(slot)?.variants.get(&variant.track),
@@ -690,6 +698,7 @@ fn master_assessment(master: &QuizMaster) -> MasterAssessment {
                         .map(|variant| IncidentVariantItem {
                             track: variant.track,
                             answer: variant.answer,
+                            name: variant.name.clone(),
                             texts: per_lang(
                                 texts,
                                 |t| t.incidents.get(slot)?.variants.get(&variant.track),

@@ -178,6 +178,13 @@ so a variant never gets an id of its own.
   `track` and `answer`. `track` is a language track other than the item's
   own, at most once per item. A boss's `[[phase2.variants]]` work as a
   question's.
+- A trap or incident variant may name its own file with an optional
+  `name` (`name = "change.rs"`). A trap file has no lesson variants, so
+  without it a Rust player of a track-neutral chapter would see the
+  lesson's `Change.java` above Rust code. The name is neutral data, in
+  `meta.toml`, as the lesson's file names are. When it is absent the
+  variant shows the lesson file's name: old quiz files stay valid and a
+  variant only names a file when the name differs.
 - In `pt.toml` and `en.toml`, a variant's text is a
   `[<table>.<id>.variants.<track>]` table with the item's own keys. The
   option count may differ from the original's; PT and EN must agree for
@@ -205,6 +212,13 @@ the originals, as on the lesson side (plan choice 15).
   incident and question is the track's variant if it has one
   (`TrapItem::variant`, `IncidentItem::variant`,
   `QuestionItem::for_track`), else the original.
+- The picked variant's `name` reaches the client in `SlotView`'s
+  optional `name`, left out of the JSON when `None` (as the stored
+  `TrapVariantItem` and `IncidentVariantItem` leave it out), so a Java
+  player's `SlotOpened` is unchanged and needs no protocol bump. The
+  client's `judge::fill_slot` renames the file tab when it is set and
+  keeps the lesson file's name otherwise. A file name is not an answer,
+  so `shared` still holds no key, line, hint or explanation.
 - A review draws from the same per-chapter lists, so the same draw gives
   the same ids on every track; a boss's phase 2 items pick the same way.
 - The stored assessment (`content_assessment`) gains `variants` lists,
