@@ -747,14 +747,29 @@ fn marked_html(out: &mut String, l: Lang, marked: Marked) {
 }
 
 /// Code options wrap only at token boundaries: after the first-level `(`
-/// that opens an argument, and after `, ` inside it (a zero-width space
-/// marks the spot), so a lone `)` never ends up on its own line.
+/// that opens an argument, after `, ` inside it, and before the `.` of a
+/// call chain (`HttpRequest` / `.newBuilder(`); a zero-width space marks
+/// the spot. So a lone `)` never ends up on its own line, and a name is
+/// never cut in the middle (the CSS no longer breaks inside a word).
 fn code_breaks(line: &str) -> String {
     let chars: Vec<char> = line.chars().collect();
     let mut out = String::new();
     let mut depth = 0;
     let mut quoted = false;
     for (i, &c) in chars.iter().enumerate() {
+        // Book ch. 8 (chars): `char` methods tell a name's letters from
+        // the punctuation; `1.5` is a number, so a digit after the dot
+        // gets no break.
+        let chain_dot = c == '.'
+            && !quoted
+            && i > 0
+            && (chars[i - 1].is_alphanumeric() || matches!(chars[i - 1], '_' | ')'))
+            && chars
+                .get(i + 1)
+                .is_some_and(|n| n.is_alphabetic() || *n == '_');
+        if chain_dot {
+            out.push('\u{200b}');
+        }
         out.push(c);
         if c == '"' {
             quoted = !quoted;
@@ -2178,6 +2193,14 @@ mod tests {
         assert_eq!(code_breaks("f(a, b)"), "f(\u{200b}a, \u{200b}b)");
         assert_eq!(code_breaks("f()"), "f()");
         assert_eq!(code_breaks("g(\"x, y\")"), "g(\u{200b}\"x, y\")");
+        // A call chain breaks before each dot, never inside a name; a
+        // number's dot and a dot inside a string stay.
+        assert_eq!(
+            code_breaks("HttpRequest.newBuilder(uri).build()"),
+            "HttpRequest\u{200b}.newBuilder(\u{200b}uri)\u{200b}.build()"
+        );
+        assert_eq!(code_breaks("x = 1.5;"), "x = 1.5;");
+        assert_eq!(code_breaks("s(\"a.b\")"), "s(\u{200b}\"a.b\")");
         let mut out = String::new();
         code_option(&mut out, "var x = f(a, b);", "java");
         assert!(out.contains('\u{200b}'));
