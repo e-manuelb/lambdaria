@@ -5357,9 +5357,12 @@
       }
       /* The battle covers the progress notices: its ending already says
          what they say (the victory, the island opened, the guest note),
-         and they would sit on its buttons. */
+         and they would sit on its buttons. Its panel is opaque, so no
+         notice shows through it, and the scrim (same layer) takes every
+         tap around it. */
       .battle {
         z-index: 31;
+        background: rgb(24, 20, 33);
       }
       .scrim.bts {
         z-index: 31;
