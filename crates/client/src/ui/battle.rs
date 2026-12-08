@@ -1323,13 +1323,18 @@ fn turn_html(out: &mut String, c: &Ctx, play: &BattlePlay) {
 fn bar_html(out: &mut String, c: &Ctx, play: &BattlePlay) {
     let l = c.l;
     match play.screen() {
-        Screen::Rules => button(
-            out,
-            "btn primary",
-            "start",
-            Some(SWORD_ICON),
-            &t(l, "battle-start"),
-        ),
+        // The coffee shows from the start, off until the fight begins, as
+        // on a computer.
+        Screen::Rules => {
+            coffee_button(out, l, play, true);
+            button(
+                out,
+                "btn primary",
+                "start",
+                Some(SWORD_ICON),
+                &t(l, "battle-start"),
+            );
+        }
         Screen::Phase2Intro => button(out, "btn primary", "next", None, &t(l, "battle-continue")),
         Screen::Ended { .. } => {
             button(
@@ -2251,6 +2256,48 @@ mod tests {
         code_option(&mut out, "var x = f(a, b);", "java");
         assert!(out.contains('\u{200b}'));
         assert!(out.starts_with("<span class=\"cl\" style=\"padding-left:2ch\">"));
+    }
+
+    #[test]
+    fn the_phone_rules_screen_shows_the_coffee_off() {
+        let boss = BossId::new("lag-wraith").unwrap();
+        let (mut play, _) = BattlePlay::start(boss.clone());
+        play.on_server(&lambdaria_shared::protocol::ServerMsg::BossStarted {
+            boss,
+            state: lambdaria_shared::battle::BattleState {
+                hp: 100,
+                coffees: 2,
+                boss_life: 3,
+                total: 3,
+                phase: 1,
+            },
+        });
+        assert_eq!(*play.screen(), Screen::Rules);
+        let info = BattleInfo {
+            boss: BossId::new("lag-wraith").unwrap(),
+            name: "Lag Wraith".to_string(),
+            island: IslandRef::try_from("core/networking".to_string()).unwrap(),
+            island_name: "Networking".to_string(),
+            island_n: 1,
+        };
+        let c = Ctx {
+            l: Lang::En,
+            wide: false,
+            info: &info,
+            guest: false,
+            track: Track::Core,
+            technique: &|id| TechniqueButton {
+                name: id.to_string(),
+                token: String::new(),
+            },
+            missing: Vec::new(),
+            opened: None,
+        };
+        let mut bar = String::new();
+        bar_html(&mut bar, &c, &play);
+        let coffee = bar.find("data-act=\"coffee\"").expect("the coffee button");
+        assert!(bar[coffee..].contains(" disabled>"), "off before the fight");
+        assert!(bar.contains("data-act=\"start\""));
     }
 
     #[test]
