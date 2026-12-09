@@ -782,8 +782,13 @@ public class SingleFlight {
                 () -> carregar(k), io));
     }
 
+    static final CyclicBarrier checked =
+        new CyclicBarrier(50);
+
     static CompletableFuture<String> ingenuo(String id) {
         var f = emVoo.get(id); // checa...
+        try { checked.await(); } // todas checam antes de qualquer uma agir (força a sobreposição)
+        catch (Exception e) { throw new RuntimeException(e); }
         if (f == null) {
             f = CompletableFuture.supplyAsync(
                 () -> carregar(id), io);
@@ -828,7 +833,7 @@ get-depois-put, idas: mais de 1
 
 ```notes
 21 = "Atômico por chave: só a 1ª thread cria o futuro."
-47 = "Todas esperam o mesmo futuro: join devolve o mesmo valor."
+52 = "Todas esperam o mesmo futuro: join devolve o mesmo valor."
 ```
 
 ```panel

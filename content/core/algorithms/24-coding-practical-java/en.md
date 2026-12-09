@@ -782,8 +782,13 @@ public class SingleFlight {
                 () -> load(k), io));
     }
 
+    static final CyclicBarrier checked =
+        new CyclicBarrier(50);
+
     static CompletableFuture<String> naive(String id) {
         var f = inFlight.get(id); // checks...
+        try { checked.await(); } // all check before any acts (forces the overlap)
+        catch (Exception e) { throw new RuntimeException(e); }
         if (f == null) {
             f = CompletableFuture.supplyAsync(
                 () -> load(id), io);
@@ -828,7 +833,7 @@ get-then-put, trips: more than 1
 
 ```notes
 21 = "Atomic per key: only the 1st thread creates the future."
-47 = "They all wait for the same future: join returns the same value."
+52 = "They all wait for the same future: join returns the same value."
 ```
 
 ```panel
