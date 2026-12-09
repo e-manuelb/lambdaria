@@ -91,13 +91,27 @@
 //!   (an island opened and a boss beaten need the battle screen of Task
 //!   19 to happen for real). Nothing is sent to the server.
 //!
+//! - `?map=<id>` (M4 Task 9): draws any built-in map (`plaza`,
+//!   `study_room`, `island_jvm`, `arena_jvm`) around a player of the
+//!   client's own, standing at the map's spawn or, in a room, in front of
+//!   its door (`map_welcome`). No server is needed: the server's room
+//!   messages are ignored. `&at=x,y` puts you on that tile instead (to
+//!   frame a shot as the reference does). With `?hour=H` for the night, and `?zoom=N` to
+//!   force the zoom (`?zoom=1` in a 1536 × 1152 window shows the whole JVM
+//!   island).
+//! - `?artSheet` (M4 Task 9): instead of the game, the island and arena
+//!   art (`draw_art_sheet`): every new object kind alone, the boat's,
+//!   braziers' and roaster smoke's frames, the four drying floors and the
+//!   four building variants. With `?hour=22` it is drawn by night.
+//!
 //! Player names are player data, not interface text, so the guests' names
 //! here need no translation keys. The sheet has no captions; the
 //! screenshot notes describe its layout.
 
-use lambdaria_shared::map::Map;
+use lambdaria_shared::map::{self, Map, ObjectKind, spawn_of};
 use lambdaria_shared::protocol::{
-    Gesture, Look, MAX_PATH, MessageId, PlayerId, PlayerView, ServerMsg, TilePos,
+    Gesture, Look, MAX_PATH, MessageId, PlayerId, PlayerView, RoomKind, RoomName, ServerMsg,
+    TilePos,
 };
 use lambdaria_shared::walk::walk_path;
 use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement};
@@ -108,8 +122,12 @@ use crate::api::{HiddenKind, HiddenRow};
 use crate::render::cache::FramePaint;
 use crate::render::color::Rgba;
 use crate::render::paint::Paint;
-use crate::render::topdown::cache::Sprites;
+use crate::render::topdown::art::Pixels;
+use crate::render::topdown::cache::{Sprites, to_canvas};
+use crate::render::topdown::objects::{self, Look as ArtLook};
+use crate::render::topdown::palette::{GRASS, NIGHT_PLAZA, VOID, WATER, island};
 use crate::render::topdown::sprite::{self as top, Act, Heading, Pose};
+use crate::render::topdown::{TILE, night};
 use crate::typing::SEND_EVERY_MS;
 use crate::world::World;
 
@@ -126,6 +144,11 @@ pub struct Debug {
     pub pop_sheet: bool,
     /// `?trace`: log your position and the camera every frame.
     pub trace: bool,
+    /// `?artSheet`: the island and arena art instead of the game.
+    pub art_sheet: bool,
+    /// The canvas size and night the art sheet was last drawn for: it is
+    /// drawn again only when they change, not every frame.
+    pub art_sheet_drawn: Option<(u32, u32, bool)>,
 }
 
 impl Debug {
@@ -156,6 +179,8 @@ impl Debug {
             try_door_at: None,
             pop_sheet: has("popSheet"),
             trace: has("trace"),
+            art_sheet: has("artSheet"),
+            art_sheet_drawn: None,
         }
     }
 
@@ -194,8 +219,191 @@ impl Debug {
     }
 }
 
+/// Whether the page shows a view that needs no server (`?map=<id>`,
+/// `?artSheet`): the app then skips the entry screen and never connects.
+pub fn needs_no_server(query: &str) -> bool {
+    crate::scene::parse_map(query).is_some() || Debug::from_query(query).art_sheet
+}
+
 /// The first id of the demo guests, far above the server's.
 const FIRST_ID: u32 = 900_000;
+
+/// The tile `at=x,y` of a URL query names, if any.
+fn parse_at(query: &str) -> Option<TilePos> {
+    let (x, y) = query
+        .trim_start_matches('?')
+        .split('&')
+        .find_map(|pair| pair.strip_prefix("at="))?
+        .split_once(',')?;
+    Some(TilePos {
+        x: x.parse().ok()?,
+        y: y.parse().ok()?,
+    })
+}
+
+/// `?map=<id>`: the `Welcome` a server would send on `map`, made here, with
+/// only you in it, on the tile `query`'s `at=x,y` names, or else at its
+/// spawn or, in a room (no spawn), in front of its door, as you would
+/// arrive. You are "Lia", the debug account's name.
+pub fn map_welcome(map: &Map, query: &str) -> ServerMsg {
+    let door_front = map
+        .objects()
+        .iter()
+        .find_map(|o| o.door.as_ref())
+        .map(|d| d.front);
+    let at = parse_at(query)
+        .filter(|p| p.x < map.width() && p.y < map.height())
+        .or(map.spawn())
+        .or(door_front)
+        .unwrap_or_else(|| spawn_of(map));
+    let you = PlayerId(FIRST_ID);
+    ServerMsg::Welcome {
+        you,
+        room: RoomName {
+            key: RoomKind::Plaza,
+            n: 1,
+            lang: Lang::Pt,
+            place: None,
+        },
+        players: vec![PlayerView {
+            id: you,
+            name: ACCOUNT_NAME.to_string(),
+            look: look(1, 1, 2, 3, NONE),
+            pos: at,
+            seat: None,
+        }],
+    }
+}
+
+/// One cell of the art sheet: `look`'s floor layer and standing picture on
+/// a patch of `ground`, by day or by night, in a buffer with room for the
+/// tallest rise (the wall banner's 60 px).
+fn art_cell(look: &ArtLook, ground: Rgba, night_time: bool) -> Pixels {
+    let (w, h) = (i32::from(look.size.0) * TILE, i32::from(look.size.1) * TILE);
+    let (side, head) = (8, 72);
+    let mut cell = Pixels::new(w + 2 * side, h + head + side, (side, head));
+    cell.rect(-side, -head, w + 2 * side, h + head + side, ground);
+    let layers = objects::render(look, night_time);
+    cell.draw(&layers.under, 0, 0);
+    if let Some(upper) = &layers.upper {
+        cell.draw(upper, 0, 0);
+    }
+    if night_time {
+        night::apply(&mut cell, &layers.lights, NIGHT_PLAZA);
+    }
+    cell
+}
+
+/// `?artSheet`: the island and arena art, at the largest whole zoom that
+/// fits the canvas's width, one row each (no captions; the screenshot
+/// notes name them):
+/// 1. every new object kind alone: coffee bush, sack pile, barrel, port
+///    sign, drying floor, boat, roaster shed, brazier, dais, floor mark,
+///    wall banner;
+/// 2. the boat's four frames;
+/// 3. the brazier's three frames, then the roaster smoke's three;
+/// 4. the four drying floors;
+/// 5. the four building variants: `arena:jvm`, `study_room:clay`,
+///    `house_small:clay`, `house_small:clay_dark`.
+pub fn draw_art_sheet(canvas: &HtmlCanvasElement, ctx: &CanvasRenderingContext2d, night: bool) {
+    let island_map = map::maps().get(map::ISLAND_JVM);
+    let arena_map = map::maps().get(map::ARENA_JVM);
+    // Book ch. 13 (closures): finds the look of the first object of `kind`
+    // (and `variant`) on the island or in the arena.
+    let find = |kind: ObjectKind, variant: Option<&str>| -> Option<ArtLook> {
+        [island_map, arena_map].into_iter().flatten().find_map(|m| {
+            m.objects()
+                .iter()
+                .find(|o| o.kind == kind && (variant.is_none() || o.variant.as_deref() == variant))
+                .map(|o| ArtLook::of(m, o))
+        })
+    };
+    let frames = |kind| find(kind, None).map(|l| l.frames()).unwrap_or_default();
+    let ground = |kind: ObjectKind| match kind {
+        ObjectKind::Boat => WATER,
+        ObjectKind::Brazier | ObjectKind::Dais | ObjectKind::FloorMark => island::SLAB,
+        ObjectKind::WallBanner => island::WALL_STONE,
+        _ => GRASS,
+    };
+    let kinds = [
+        ObjectKind::CoffeeBush,
+        ObjectKind::SackPile,
+        ObjectKind::Barrel,
+        ObjectKind::PortSign,
+        ObjectKind::DryingFloor,
+        ObjectKind::Boat,
+        ObjectKind::RoasterShed,
+        ObjectKind::Brazier,
+        ObjectKind::Dais,
+        ObjectKind::FloorMark,
+        ObjectKind::WallBanner,
+    ];
+    let mut rows: Vec<Vec<ArtLook>> = vec![
+        kinds.iter().filter_map(|&k| find(k, None)).collect(),
+        frames(ObjectKind::Boat),
+        frames(ObjectKind::Brazier)
+            .into_iter()
+            .chain(frames(ObjectKind::RoasterShed))
+            .collect(),
+    ];
+    rows.push(
+        find(ObjectKind::DryingFloor, None)
+            .map(|base| {
+                (0..objects::DRYING_FLOORS)
+                    .map(|drawing| ArtLook {
+                        drawing,
+                        ..base.clone()
+                    })
+                    .collect()
+            })
+            .unwrap_or_default(),
+    );
+    rows.push(
+        [
+            (ObjectKind::BuildingArena, "jvm"),
+            (ObjectKind::BuildingStudyRoom, "clay"),
+            (ObjectKind::HouseSmall, "clay"),
+            (ObjectKind::HouseSmall, "clay_dark"),
+        ]
+        .into_iter()
+        .filter_map(|(k, v)| find(k, Some(v)))
+        .collect(),
+    );
+    let gap = 8;
+    let cells: Vec<Vec<Pixels>> = rows
+        .iter()
+        .map(|row| {
+            row.iter()
+                .map(|l| art_cell(l, ground(l.kind), night))
+                .collect()
+        })
+        .collect();
+    let sheet_w = cells
+        .iter()
+        .map(|row| row.iter().map(|c| c.w + gap).sum::<i32>() + gap)
+        .max()
+        .unwrap_or(1);
+    let (w, h) = (canvas.width() as i32, canvas.height() as i32);
+    let zoom = (w / sheet_w).max(1);
+    let z = f64::from(zoom);
+    let _ = ctx.set_transform(1.0, 0.0, 0.0, 1.0, 0.0, 0.0);
+    ctx.set_image_smoothing_enabled(false);
+    ctx.set_fill_style_str(VOID.css_hex().as_str());
+    ctx.fill_rect(0.0, 0.0, w.into(), h.into());
+    let _ = ctx.set_transform(z, 0.0, 0.0, z, 0.0, 0.0);
+    let mut y = gap;
+    for row in &cells {
+        let mut x = gap;
+        for cell in row {
+            if let Some(picture) = to_canvas(cell) {
+                let _ =
+                    ctx.draw_image_with_html_canvas_element(&picture, f64::from(x), f64::from(y));
+            }
+            x += cell.w + gap;
+        }
+        y += row.iter().map(|c| c.h).max().unwrap_or(0) + gap;
+    }
+}
 
 /// A walker going back and forth along a path.
 #[derive(Debug)]
@@ -1241,6 +1449,19 @@ pub fn sample_notices(query: &str, lang: Lang) -> Vec<crate::ui::notices::Notice
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn map_welcome_puts_you_at_the_spawn_or_the_door() {
+        let at = |id: &str, query: &str| match map_welcome(map::maps().get(id).unwrap(), query) {
+            ServerMsg::Welcome { players, .. } => players[0].pos,
+            _ => unreachable!(),
+        };
+        let t = |x, y| TilePos { x, y };
+        assert_eq!(at(map::ISLAND_JVM, ""), t(23, 30), "the island's spawn");
+        assert_eq!(at(map::ARENA_JVM, ""), t(5, 7), "in front of the door");
+        assert_eq!(at(map::ISLAND_JVM, "?map=island_jvm&at=24,19"), t(24, 19));
+        assert_eq!(at(map::ARENA_JVM, "?at=99,1"), t(5, 7), "off the map");
+    }
 
     #[test]
     fn ide_fixture_reads_in_both_languages() {

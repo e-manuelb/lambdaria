@@ -1141,6 +1141,13 @@ pub fn App() -> impl IntoView {
                 }),
             };
             scene_slot.set_value(scene::start(canvas, minimap, to_hud));
+            // `?map=<id>` and `?artSheet` in a debug build need no server:
+            // no entry screen and no connection (`debug.rs`).
+            #[cfg(debug_assertions)]
+            if crate::debug::needs_no_server(&window().location().search().unwrap_or_default()) {
+                screen.set(Screen::Plaza);
+                return;
+            }
             // Book ch. 17 (async): the request runs in the background; the
             // plaza keeps drawing while it waits.
             spawn_local(async move {

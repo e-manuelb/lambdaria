@@ -3,13 +3,21 @@
 //! footprint's last row). Ported from `drawBuilding`, `porch` and `bwin`
 //! of the approved object sheet
 //! (`docs/superpowers/specs/assets/top-down-objects.html`, M1.6 Task 1).
+//!
+//! The islands (M4) add the clay-roofed study room and houses, the JVM
+//! arena and the roaster shed: the same drawing with other measures, plus
+//! the parts only they have (`m4-art.js` of the `m4-world-islands`
+//! reference).
 
 use lambdaria_shared::map::ObjectKind;
 
 use super::TILE;
 use super::art::{INK, Pixels, dark, hash, light};
+use super::island::sack;
 use super::objects::Lit;
-use super::palette::{STONE, WALL, WOOD, WOOD_D, WOOD_L, lit, roof};
+use super::palette::{
+    METAL, METAL_D, METAL_L, STONE, WALL, WOOD, WOOD_D, WOOD_L, island, lit, roof,
+};
 use crate::render::color::Rgba;
 
 const T: i32 = TILE;
@@ -26,6 +34,10 @@ enum Which {
     Arena,
     Library,
     House,
+    /// The JVM island's arena (`building_arena variant=jvm`).
+    ArenaJvm,
+    /// The roaster shed of the JVM island's drying yard.
+    Roaster,
 }
 
 /// One building's measures and colours (the `bdef` calls of the sheet).
@@ -46,12 +58,21 @@ struct Building {
     chimney: Option<i32>,
     door_h: i32,
     door_col: Rgba,
+    /// Pantile ridges over the shingles: the islands' clay roofs.
+    clay: bool,
+    /// Which of the roaster's smoke pictures, `0..SMOKE_FRAMES`.
+    smoke: u8,
 }
 
 impl Building {
     /// The building for `kind`, with its door on column `door` of the
     /// porch when the map says so.
-    fn of(kind: ObjectKind, variant: Option<&str>, door: Option<i32>) -> Option<Building> {
+    fn of(
+        kind: ObjectKind,
+        variant: Option<&str>,
+        door: Option<i32>,
+        smoke: u8,
+    ) -> Option<Building> {
         let roof = roof(kind, variant)?;
         let plain = |which, w, h, door_at, wall_h, wins, chimney| Building {
             which,
@@ -67,10 +88,38 @@ impl Building {
             chimney,
             door_h: 30,
             door_col: c(0x8a5530),
+            clay: false,
+            smoke,
         };
+        let clay = variant.is_some_and(|v| v.starts_with("clay"));
         // Book ch. 6 (match): one arm per building kind; anything else has
         // no roof colour and never gets here.
         Some(match kind {
+            ObjectKind::BuildingStudyRoom if clay => Building {
+                wall: island::CLAY_WALL,
+                clay,
+                ..plain(Which::Academy, 5, 5, 2, 50, &[30, 130], Some(118))
+            },
+            ObjectKind::BuildingArena if variant == Some("jvm") => Building {
+                wall: island::ARENA_WALL,
+                stone: true,
+                door_h: 44,
+                door_col: island::GATE,
+                ..plain(Which::ArenaJvm, 8, 6, 3, 70, &[], None)
+            },
+            ObjectKind::HouseSmall if clay => Building {
+                wall: island::CLAY_WALL,
+                win_y: 12,
+                clay,
+                ..plain(Which::House, 3, 4, 1, 44, &[19, 77], Some(64))
+            },
+            ObjectKind::RoasterShed => Building {
+                wall: island::ROASTER_WALL,
+                door_h: 26,
+                door_col: island::ROASTER_DOOR,
+                clay: true,
+                ..plain(Which::Roaster, 3, 3, 1, 36, &[], Some(70))
+            },
             ObjectKind::BuildingStudyRoom => {
                 plain(Which::Academy, 5, 5, 2, 50, &[30, 130], Some(118))
             }
@@ -104,9 +153,22 @@ pub fn is_building(kind: ObjectKind) -> bool {
     roof(kind, None).is_some()
 }
 
+/// How a building is drawn: its kind, its variant, the door's column on
+/// the porch, and the roaster's smoke picture.
+// Book ch. 5 (structs): the four things `under` and `draw` need, named
+// together instead of passed as four loose arguments. The `'a` (ch. 10,
+// lifetimes) says the variant's text is borrowed from the look it came
+// from, and lives as long as it.
+pub struct Plan<'a> {
+    pub kind: ObjectKind,
+    pub variant: Option<&'a str>,
+    pub door: Option<i32>,
+    pub smoke: u8,
+}
+
 /// The porch: the flat stone row in front of the wall, with the door mat.
-pub fn under(px: &mut Pixels, kind: ObjectKind, variant: Option<&str>, door: Option<i32>) {
-    let Some(b) = Building::of(kind, variant, door) else {
+pub fn under(px: &mut Pixels, plan: &Plan) {
+    let Some(b) = Building::of(plan.kind, plan.variant, plan.door, plan.smoke) else {
         return;
     };
     let (w, py) = (b.w * T, (b.h - 1) * T);
@@ -173,14 +235,8 @@ fn sign_plate(px: &mut Pixels, x: i32, y: i32, w: i32, h: i32) {
 }
 
 /// The building's standing part: wall, windows, door, roof and chimney.
-pub fn draw(
-    px: &mut Pixels,
-    o: &mut Lit,
-    kind: ObjectKind,
-    variant: Option<&str>,
-    door: Option<i32>,
-) {
-    let Some(b) = Building::of(kind, variant, door) else {
+pub fn draw(px: &mut Pixels, o: &mut Lit, plan: &Plan) {
+    let Some(b) = Building::of(plan.kind, plan.variant, plan.door, plan.smoke) else {
         return;
     };
     let w = b.w * T;
@@ -243,6 +299,7 @@ pub fn draw(
         o.light(dx + 9, py - dh - 4, 16);
     }
     sign(px, b.which, dx + 9, py - dh - 2, wt);
+    // The roof is drawn over the wall's top edge.
     // The roof: rows of shingles, every other row shifted.
     let roof = b.roof;
     let (r_d, r_l) = (roof.shade(-0.22), roof.shade(0.16));
@@ -274,14 +331,7 @@ pub fn draw(
     px.rect(1, rt, 3, rb - rt, light(0.10));
     px.rect(1, rb - 4, w - 2, 4, roof.shade(-0.35));
     px.rect(4, rb, w - 8, 3, dark(0.18));
-    if b.which == Which::Arena {
-        let mut x = 8;
-        while x < w - 8 {
-            px.rect(x, rt + 2, 12, 8, c(0x7a3430));
-            px.rect(x, rt + 2, 12, 2, c(0xb85a52));
-            x += 24;
-        }
-    }
+    roof_extra(px, &b, rt, rb);
     if let Some(cx) = b.chimney {
         px.rect(cx, rt - 12, 12, 24, c(0x8a4a36));
         px.rect(cx + 9, rt - 12, 3, 24, c(0x6e3626));
@@ -290,7 +340,56 @@ pub fn draw(
         }
         px.rect(cx - 2, rt - 15, 16, 4, c(0x5a5a5a));
         px.rect(cx - 2, rt - 15, 16, 1, c(0x7a7a7a));
-        o.smoke(cx + 6, rt - 15);
+        // The roaster's smoke is part of its pictures; the other chimneys
+        // smoke in the layer of life.
+        if b.which != Which::Roaster {
+            o.smoke(cx + 6, rt - 15);
+        }
+    }
+}
+
+/// What only some roofs have: the plaza arena's red merlons, the JVM
+/// arena's slate ones, the clay roofs' pantile ridges and the roaster's
+/// smoke.
+fn roof_extra(px: &mut Pixels, b: &Building, rt: i32, rb: i32) {
+    let w = b.w * T;
+    if b.clay {
+        // Book ch. 13 (iterators): `step_by` walks the ridges 8 px apart.
+        for x in (6..w - 6).step_by(8) {
+            px.rect(x, rt + 4, 2, rb - rt - 8, b.roof.shade(0.2));
+            px.rect(x + 6, rt + 4, 1, rb - rt - 8, b.roof.shade(-0.28));
+        }
+    }
+    match b.which {
+        Which::Arena => {
+            for x in (8..w - 8).step_by(24) {
+                px.rect(x, rt + 2, 12, 8, c(0x7a3430));
+                px.rect(x, rt + 2, 12, 2, c(0xb85a52));
+            }
+        }
+        Which::ArenaJvm => {
+            for x in (6..).step_by(20).take_while(|x| x + 12 <= w - 2) {
+                px.rect(x, rt - 5, 12, 8, island::MERLON);
+                px.rect(x, rt - 5, 12, 2, island::MERLON_L);
+                px.rect(x + 10, rt - 3, 2, 6, island::WALL_SIDE_FACE);
+            }
+        }
+        Which::Roaster => {
+            // Three puffs climbing from the chimney, a pixel a picture
+            // (`SMOKE` of the reference): offset across, height and size.
+            const PUFFS: [[(i32, i32, i32); 3]; 3] = [
+                [(0, -6, 6), (3, -13, 7), (-1, -21, 8)],
+                [(1, -7, 6), (4, -14, 7), (0, -22, 8)],
+                [(0, -8, 6), (2, -15, 7), (1, -23, 8)],
+            ];
+            for (x, y, size) in PUFFS[usize::from(b.smoke) % PUFFS.len()] {
+                let half = size >> 1;
+                let (cx, cy) = (75 + x + half, rt - 12 + y);
+                px.blob(cx, cy, half + 1, island::SMOKE, half);
+                px.blob(cx - 1, cy - 1, half, island::SMOKE_L, half - 1);
+            }
+        }
+        Which::Academy | Which::Cafe | Which::Library | Which::House => {}
     }
 }
 
@@ -359,7 +458,79 @@ fn extra_wall(px: &mut Pixels, o: &mut Lit, which: Which, py: i32, wt: i32) {
                 px.rect(cx - 1, wt + 9, 8, 2, c(0xd8cebc));
             }
         }
+        Which::ArenaJvm => {
+            // A plinth of blocks along the wall's foot.
+            let w = 8 * T;
+            for (i, x0) in (0..).zip((4..w - 4).step_by(16)) {
+                let bw = 15.min(w - 4 - x0);
+                px.rect(x0, py - 16, bw, 10, island::PLINTH[i % 2]);
+                px.rect(x0, py - 16, bw, 1, island::PLINTH_L);
+                px.rect(x0 + bw - 1, py - 16, 1, 10, island::SLAB_D);
+            }
+            // Arrow slits, lit from inside at night.
+            for sx in [20, 56, 196, 230] {
+                px.rect(sx - 1, wt + 18, 6, 22, island::SLIT_FRAME);
+                if o.night {
+                    px.rect(sx, wt + 19, 4, 20, lit::SLIT);
+                    o.light(sx + 2, wt + 28, 16);
+                } else {
+                    px.rect(sx, wt + 19, 4, 20, island::SLIT_DARK);
+                }
+            }
+            for bx in [70, 168] {
+                banner(px, bx, wt + 9);
+            }
+            for tx in [94, 156] {
+                sconce(px, o, tx, wt + 34);
+            }
+        }
+        Which::Roaster => {
+            // The roaster drum seen through a wide window: a dark mouth
+            // with the fire glowing under it, and a sack by the wall.
+            px.rect(54, wt + 10, 30, 18, WOOD_D);
+            px.rect(56, wt + 12, 26, 14, island::DRUM_MOUTH);
+            px.rect(58, wt + 13, 22, 8, island::DRUM);
+            px.rect(58, wt + 13, 22, 1, island::DRUM_L);
+            px.rect(66, wt + 15, 6, 4, island::DRUM_D);
+            px.rect(58, wt + 22, 22, 3, island::FLAME);
+            px.rect(61, wt + 23, 16, 2, lit::SLIT);
+            if o.night {
+                o.light(69, wt + 23, 22);
+            }
+            sack(px, 8, py - 22, 12, 14);
+        }
         Which::House => {}
+    }
+}
+
+/// A banner in the island's colours hanging from a rod, with a stepped
+/// diamond (`bannerOut` of the reference).
+fn banner(px: &mut Pixels, x: i32, y: i32) {
+    px.rect(x - 2, y, 22, 3, WOOD_D);
+    px.rect(x, y + 3, 18, 34, island::BANNER);
+    px.rect(x, y + 3, 2, 34, island::BANNER_L);
+    px.rect(x + 16, y + 3, 2, 34, island::BANNER_D);
+    px.rect(x, y + 3, 18, 1, island::ACCENT);
+    px.rect(x + 2, y + 33, 14, 1, island::ACCENT);
+    px.rect(x, y + 37, 6, 3, island::BANNER);
+    px.rect(x + 12, y + 37, 6, 3, island::BANNER_D);
+    for i in 0..5 {
+        px.rect(x + 9 - i, y + 11 + i, 2 * i + 1, 1, island::ACCENT);
+        px.rect(x + 9 - i, y + 21 - i, 2 * i + 1, 1, island::ACCENT);
+    }
+    px.rect(x + 8, y + 16, 3, 1, island::BANNER);
+}
+
+/// A wall torch: an iron cup with a flame, which lights the wall at night.
+fn sconce(px: &mut Pixels, o: &mut Lit, x: i32, y: i32) {
+    px.rect(x, y, 4, 9, METAL);
+    px.rect(x, y, 1, 9, METAL_L);
+    px.rect(x - 2, y - 2, 8, 3, METAL_D);
+    px.rect(x - 1, y - 9, 6, 7, island::FLAME);
+    px.rect(x, y - 8, 4, 6, lit::SLIT);
+    px.rect(x + 1, y - 6, 2, 4, lit::LAMP_T);
+    if o.night {
+        o.light(x + 2, y - 5, 26);
     }
 }
 
@@ -393,6 +564,33 @@ fn sign(px: &mut Pixels, which: Which, cx: i32, top: i32, wt: i32) {
             px.rect(cx + 1, wt + 14, 5, 5, page);
             px.rect(cx, wt + 13, 1, 7, c(0x2a4a80));
         }
-        Which::House => {}
+        Which::ArenaJvm => {
+            // A heavy double door with iron bands, studs and two rings,
+            // under a stone arch.
+            let (x0, y0, h) = (cx - 15, top + 2, 44);
+            px.rect(x0 - 3, y0 - 8, 36, 8, island::ARCH);
+            px.rect(x0 - 3, y0 - 8, 36, 1, island::ARCH_L);
+            for k in [6, 14, 22] {
+                px.rect(x0 - 3 + k, y0 - 8, 1, 8, island::SLIT_FRAME);
+            }
+            px.rect(x0 - 2, y0 - 1, 34, h + 1, WOOD_D);
+            px.rect(x0, y0, 30, h, island::GATE);
+            for k in 1..6 {
+                px.rect(x0 + k * 5, y0, 1, h, island::GATE_PLANK);
+            }
+            px.rect(x0 + 14, y0, 2, h, island::GATE_SPLIT);
+            for by in [6, 22, 36] {
+                px.rect(x0, y0 + by, 30, 3, METAL);
+                px.rect(x0, y0 + by, 30, 1, METAL_L);
+                for k in (2..30).step_by(5) {
+                    px.rect(x0 + k, y0 + by + 1, 1, 1, island::STUD);
+                }
+            }
+            for rx in [9, 18] {
+                px.rect(x0 + rx, y0 + 27, 4, 4, METAL_D);
+                px.rect(x0 + rx + 1, y0 + 28, 2, 2, METAL_D);
+            }
+        }
+        Which::House | Which::Roaster => {}
     }
 }

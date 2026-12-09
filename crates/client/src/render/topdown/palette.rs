@@ -96,6 +96,173 @@ pub mod lit {
     ];
 }
 
+/// The colours of the islands and the boss arena (M4, the
+/// `m4-world-islands` reference, `m4-art.js`), named once. The plaza and
+/// the study room never use them.
+// Book ch. 7 (modules): a module inside this file keeps the many new names
+// apart from the plaza's; the drawings say `island::SOIL`.
+pub mod island {
+    use super::{Rgba, c};
+
+    // The field soil: ridges and furrows.
+    pub const SOIL: Rgba = c(0x8a5a38);
+    pub const SOIL_RIDGE: Rgba = c(0xa26e44);
+    pub const SOIL_RIDGE_L: Rgba = c(0xb8844f);
+    pub const SOIL_FURROW: Rgba = c(0x6a4228);
+    pub const SOIL_FURROW_D: Rgba = c(0x583520);
+    pub const SOIL_CLOD: Rgba = c(0xc8955e);
+
+    // The arena's stone slabs, with their light and dark edges and the
+    // joints between them.
+    pub const SLAB: Rgba = c(0x8e8698);
+    pub const SLAB_L: Rgba = c(0xaaa2b4);
+    pub const SLAB_D: Rgba = c(0x6e6678);
+    pub const SLAB_JOINT: Rgba = c(0x4e4858);
+
+    // The arena's stone walls (same geometry as the study room's).
+    pub const WALL_STONE: Rgba = c(0x6e6680);
+    pub const WALL_BLOCKS: [Rgba; 2] = [c(0x7e7690), c(0x766e88)];
+    pub const WALL_BLOCK_L: Rgba = c(0x948ca6);
+    pub const WALL_CORNICE: Rgba = c(0x2e2838);
+    pub const WALL_SKIRT: Rgba = c(0x4e4860);
+    pub const WALL_SKIRT_L: Rgba = c(0x8a82a0);
+    pub const WALL_SIDE: Rgba = c(0x1e1a26);
+    pub const WALL_SIDE_FACE: Rgba = c(0x3e3850);
+    pub const WALL_SIDE_EDGE: Rgba = c(0x5a5270);
+
+    // The JVM island's colours: banners, the dais runner, their gold.
+    pub const BANNER: Rgba = c(0x6a5a8a);
+    pub const BANNER_L: Rgba = c(0x8a7aa8);
+    pub const BANNER_D: Rgba = c(0x4a3e62);
+    pub const BANNER_DD: Rgba = c(0x3e3454);
+    pub const ACCENT: Rgba = c(0xdcaa6a);
+    pub const ACCENT_D: Rgba = c(0x7a5a2a);
+
+    // Coffee: the shrub's stem and berries, the beans and cherries.
+    pub const STEM: Rgba = c(0x5e3a20);
+    pub const BERRY: Rgba = c(0xb8302a);
+    pub const BERRY_L: Rgba = c(0xff7a5a);
+    pub const BERRY_D: Rgba = c(0x7a1a18);
+    pub const BEAN: Rgba = c(0x4a2c18);
+    pub const BEAN_M: Rgba = c(0x6a4228);
+    pub const CHERRY: Rgba = c(0x9a3a2a);
+
+    // Sacks of beans.
+    pub const SACK: Rgba = c(0xc8a874);
+    pub const SACK_L: Rgba = c(0xdcc090);
+    pub const SACK_D: Rgba = c(0xa08050);
+    pub const SACK_SEAM: Rgba = c(0x8a6a40);
+    pub const SACK_TIE: Rgba = c(0xb89464);
+    pub const SACK_FOLD: Rgba = c(0xb8945e);
+
+    // The drying floor: lime curb and packed earth.
+    pub const CURB: Rgba = c(0xb8a88a);
+    pub const CURB_L: Rgba = c(0xd6c8a8);
+    pub const CURB_D: Rgba = c(0x8a7a60);
+    pub const EARTH: Rgba = c(0xa8865e);
+    pub const EARTH_D: Rgba = c(0x94744e);
+    pub const EARTH_L: Rgba = c(0xb8966a);
+
+    // The port sign: a cream board with an anchor and waves.
+    pub const BOARD: Rgba = c(0xf2e2b0);
+    pub const BOARD_L: Rgba = c(0xfff4d0);
+    pub const BOARD_D: Rgba = c(0xd8c690);
+    pub const ANCHOR: Rgba = c(0x2f4a7a);
+    pub const WAVE: Rgba = c(0x5a8ab0);
+
+    // The ferry.
+    pub const HULL: Rgba = c(0x2f5a8a);
+    pub const HULL_L: Rgba = c(0x4a7ab0);
+    pub const HULL_D: Rgba = c(0x1f3a5a);
+    pub const HULL_STRIPE: Rgba = c(0xf2f0ea);
+    pub const CABIN_ROOF: Rgba = c(0xb4523a);
+    pub const CABIN_WALL: Rgba = c(0xefe2c8);
+    pub const CABIN_BASE: Rgba = c(0xa39a8c);
+    pub const GLASS: Rgba = c(0x7fb6d2);
+    pub const GLASS_GLINT: Rgba = c(0xd8f0fb);
+    pub const LANTERN_GLASS: Rgba = c(0xcfe4ea);
+    pub const LANTERN_GLINT: Rgba = c(0xf4fbfd);
+    pub const ROPE: Rgba = c(0xd8c690);
+    pub const ROPE_D: Rgba = c(0xb8a670);
+    pub const CABIN_DOOR: Rgba = c(0x8a5530);
+    pub const CABIN_DOOR_L: Rgba = c(0xa8703f);
+    pub const SAIL: Rgba = c(0xf2ece0);
+    pub const SAIL_L: Rgba = c(0xffffff);
+    pub const SAIL_D: Rgba = c(0xcfc6b4);
+    pub const SAIL_TIE: Rgba = c(0xa08a5a);
+    pub const PENNANT: Rgba = c(0xe8c65a);
+    pub const PENNANT_D: Rgba = c(0xc8a63a);
+    pub const BOW_SEAT: Rgba = c(0xc8b07a);
+    pub const BOW_SEAT_D: Rgba = c(0x9a8450);
+    /// The hull's shadow on the water, `rgba(20,40,80,.22)`.
+    pub const WATER_SHADOW: Rgba = Rgba {
+        r: 20,
+        g: 40,
+        b: 80,
+        a: 56,
+    };
+
+    // Fire: the braziers, the sconces and the roaster.
+    pub const FLAME: Rgba = c(0xe8702a);
+    pub const COALS: Rgba = c(0x2a1c14);
+    pub const EMBER: Rgba = c(0xc84a2a);
+
+    // The dais: top face, steps and joints.
+    pub const DAIS_TOP: Rgba = c(0xb8b0c4);
+    pub const DAIS_TOP_L: Rgba = c(0xd4ccde);
+    pub const DAIS_TOP_EDGE: Rgba = c(0xe2dcea);
+    pub const DAIS_JOINT: Rgba = c(0x9a92a8);
+    pub const DAIS_SIDE: Rgba = c(0x968ea4);
+    pub const DAIS_STEP_LOW: Rgba = c(0x7a7288);
+    pub const DAIS_BASE: Rgba = c(0x5a5468);
+    pub const DAIS_STEP_JOINT: Rgba = c(0x5e5870);
+
+    // The clay (terracotta) roofs and the island's walls.
+    pub const CLAY: Rgba = c(0xc0603a);
+    pub const CLAY_DARK: Rgba = c(0xa8482e);
+    pub const CLAY_WALL: Rgba = c(0xf3e6cc);
+
+    // The roaster shed: its roof, wall, door, drum and smoke.
+    pub const ROASTER_ROOF: Rgba = c(0xb4523a);
+    pub const ROASTER_WALL: Rgba = c(0xead7b4);
+    pub const ROASTER_DOOR: Rgba = c(0x6a3a22);
+    pub const DRUM_MOUTH: Rgba = c(0x2a1c16);
+    pub const DRUM: Rgba = c(0x6a6a72);
+    pub const DRUM_L: Rgba = c(0x9a9aa4);
+    pub const DRUM_D: Rgba = c(0x3a3a42);
+    /// The smoke's puffs, `rgba(150,146,140,.55)` and its light core
+    /// `rgba(232,228,222,.75)`.
+    pub const SMOKE: Rgba = Rgba {
+        r: 150,
+        g: 146,
+        b: 140,
+        a: 140,
+    };
+    pub const SMOKE_L: Rgba = Rgba {
+        r: 232,
+        g: 228,
+        b: 222,
+        a: 191,
+    };
+
+    // The JVM arena: slate roof, stone wall, plinth, slits, merlons and
+    // the heavy door under its stone arch.
+    pub const ARENA_ROOF: Rgba = c(0x4a4258);
+    pub const ARENA_WALL: Rgba = c(0xcfc6d6);
+    pub const PLINTH: [Rgba; 2] = [c(0x8a8298), c(0x9a92a6)];
+    pub const PLINTH_L: Rgba = c(0xb4acc0);
+    pub const SLIT_FRAME: Rgba = c(0x7a7288);
+    pub const SLIT_DARK: Rgba = c(0x2a2630);
+    pub const MERLON: Rgba = c(0x5a5268);
+    pub const MERLON_L: Rgba = c(0x7a7290);
+    pub const ARCH: Rgba = c(0xa8a0b4);
+    pub const ARCH_L: Rgba = c(0xd0c8dc);
+    pub const GATE: Rgba = c(0x4a2e1c);
+    pub const GATE_PLANK: Rgba = c(0x3a2214);
+    pub const GATE_SPLIT: Rgba = c(0x2a180e);
+    pub const STUD: Rgba = c(0x9a9aa8);
+}
+
 /// The night tint multiplied over the plaza and over a room (maps sheet:
 /// warm greys, so cream walls do not turn blue).
 pub const NIGHT_PLAZA: Rgba = c(0x8a8698);
@@ -105,17 +272,24 @@ pub const GLOW: Rgba = c(0xffb050);
 
 /// The roof colour of each building look, also its colour on the minimap.
 pub fn roof(kind: ObjectKind, variant: Option<&str>) -> Option<Rgba> {
-    let hex = match (kind, variant) {
-        (ObjectKind::BuildingStudyRoom, _) => 0x3f6fb0,
-        (ObjectKind::BuildingCafe, _) => 0xb4523a,
-        (ObjectKind::BuildingArena, _) => 0x9a3f3a,
-        (ObjectKind::BuildingLibrary, _) => 0x5d5a8e,
-        (ObjectKind::HouseSmall, Some("orange")) => 0xd07a3a,
-        (ObjectKind::HouseSmall, Some("green")) => 0x4f8a4a,
-        (ObjectKind::HouseSmall, _) => 0xc46a82,
+    // The island variants (M4) come first: a more general arm below would
+    // otherwise match them.
+    let found = match (kind, variant) {
+        (ObjectKind::BuildingStudyRoom, Some("clay")) => island::CLAY,
+        (ObjectKind::BuildingArena, Some("jvm")) => island::ARENA_ROOF,
+        (ObjectKind::HouseSmall, Some("clay")) => island::CLAY,
+        (ObjectKind::HouseSmall, Some("clay_dark")) => island::CLAY_DARK,
+        (ObjectKind::RoasterShed, _) => island::ROASTER_ROOF,
+        (ObjectKind::BuildingStudyRoom, _) => c(0x3f6fb0),
+        (ObjectKind::BuildingCafe, _) => c(0xb4523a),
+        (ObjectKind::BuildingArena, _) => c(0x9a3f3a),
+        (ObjectKind::BuildingLibrary, _) => c(0x5d5a8e),
+        (ObjectKind::HouseSmall, Some("orange")) => c(0xd07a3a),
+        (ObjectKind::HouseSmall, Some("green")) => c(0x4f8a4a),
+        (ObjectKind::HouseSmall, _) => c(0xc46a82),
         _ => return None,
     };
-    Some(c(hex))
+    Some(found)
 }
 
 /// An object's flat colour on the top-down minimap: the roof for a

@@ -39,6 +39,10 @@ pub enum Floor {
     Pier,
     /// Planks indoors: the room's floor.
     Planks,
+    /// Field soil in ridges and furrows (the islands' coffee fields).
+    Soil,
+    /// Stone slabs (the boss arena).
+    Stone,
 }
 
 /// The floor of tile `(x, y)`, or `None` off the map.
@@ -51,7 +55,9 @@ pub fn floor_at(map: &Map, x: i32, y: i32, interior: bool) -> Option<Floor> {
     // top-down; the old M1 kinds (walls, roofs and the like, only in test
     // fixtures) fall back to grass.
     Some(match map.tile(pos)? {
-        Tile::Path | Tile::Soil => Floor::Path,
+        Tile::Path => Floor::Path,
+        Tile::Soil => Floor::Soil,
+        Tile::Stone => Floor::Stone,
         Tile::Cobble => Floor::Cobble,
         Tile::Sand => Floor::Sand,
         Tile::Water => Floor::Water,
@@ -68,13 +74,13 @@ pub fn tile_variant(x: i32, y: i32, salt: i32) -> f64 {
     hash(x, y, salt)
 }
 
-/// Which sides of a path or cobble tile the grass creeps over: one bit per
+/// Which sides of a path, cobble or soil tile the grass creeps over: one bit per
 /// side with grass next to it (1 up, 2 right, 4 down, 8 left). `0` for any
 /// other floor.
 pub fn grass_edge_mask(map: &Map, x: i32, y: i32, interior: bool) -> u8 {
     if !matches!(
         floor_at(map, x, y, interior),
-        Some(Floor::Path | Floor::Cobble)
+        Some(Floor::Path | Floor::Cobble | Floor::Soil)
     ) {
         return 0;
     }
@@ -205,6 +211,8 @@ pub fn draw_tile(px: &mut Pixels, map: &Map, x: i32, y: i32, interior: bool) {
             }
         }
         Floor::Water => water(px, sx, sy, x, y, &at),
+        Floor::Soil => soil(px, sx, sy, x, y),
+        Floor::Stone => stone(px, sx, sy, x, y),
     }
     let mask = grass_edge_mask(map, x, y, interior);
     if mask != 0 {
@@ -290,6 +298,78 @@ fn cobble(px: &mut Pixels, sx: i32, sy: i32, y: i32) {
                 px.rect(x0, sy + r * 8 + 6, x1 - x0, 1, col.shade(-0.13));
             }
             stone += 8;
+        }
+    }
+}
+
+/// Field soil (`soilTile` of the M4 reference): four ridges a tile, each a
+/// light crest over a dark furrow, with clods here and there.
+fn soil(px: &mut Pixels, sx: i32, sy: i32, x: i32, y: i32) {
+    px.rect(sx, sy, T, T, island::SOIL);
+    for r in 0..4 {
+        let (yy, gy) = (sy + r * 8, y * 4 + r);
+        px.rect(sx, yy, T, 3, island::SOIL_RIDGE);
+        px.rect(sx, yy, T, 1, island::SOIL_RIDGE_L);
+        px.rect(sx, yy + 5, T, 2, island::SOIL_FURROW);
+        px.rect(sx, yy + 7, T, 1, island::SOIL_FURROW_D);
+        for i in 0..3 {
+            if tile_variant(x, gy, i) < 0.55 {
+                px.rect(
+                    sx + pick(x, gy, i + 9, 29),
+                    yy + 3,
+                    2,
+                    1,
+                    island::SOIL_FURROW_D,
+                );
+            }
+        }
+        if tile_variant(x, gy, 20) < 0.25 {
+            px.rect(
+                sx + 3 + pick(x, gy, 21, 24),
+                yy + 1,
+                1,
+                1,
+                island::SOIL_CLOD,
+            );
+        }
+    }
+}
+
+/// Stone slabs (`stoneTile` of the M4 reference): two rows of 16 px slabs a
+/// tile, every other row shifted by half a slab, each lit on its top and
+/// left edges and shaded on the others.
+fn stone(px: &mut Pixels, sx: i32, sy: i32, x: i32, y: i32) {
+    px.rect(sx, sy, T, T, island::SLAB_JOINT);
+    for r in 0..2 {
+        let gy = y * 2 + r;
+        let off = (gy % 2) * 8;
+        let top = sy + r * 16;
+        let mut slab = -off;
+        while slab < T {
+            let (x0, x1) = (slab.max(0), (slab + 15).min(T));
+            if x1 > x0 {
+                let k = hash((x * T + slab + 64).div_euclid(16), gy, 3);
+                let col = if k < 0.33 {
+                    island::SLAB
+                } else if k < 0.66 {
+                    island::SLAB.shade(0.05)
+                } else {
+                    island::SLAB.shade(-0.05)
+                };
+                px.rect(sx + x0, top, x1 - x0, 15, col);
+                px.rect(sx + x0, top, x1 - x0, 1, island::SLAB_L);
+                if slab >= 0 {
+                    px.rect(sx + x0, top, 1, 15, island::SLAB_L);
+                }
+                if slab + 15 <= T {
+                    px.rect(sx + x1 - 1, top + 1, 1, 14, island::SLAB_D);
+                }
+                px.rect(sx + x0, top + 14, x1 - x0, 1, island::SLAB_D);
+                if k > 0.72 && x1 - x0 > 8 {
+                    px.rect(sx + x0 + 4, top + 6, 2, 1, island::SLAB_D);
+                }
+            }
+            slab += 16;
         }
     }
 }
@@ -382,6 +462,10 @@ fn wall_tile(px: &mut Pixels, sx: i32, sy: i32, upper: bool) {
 /// face two rows tall, thin side walls, and the bottom band with a gap of
 /// floor under the door on the last row.
 pub fn draw_room_walls(px: &mut Pixels, map: &Map) {
+    if stone_floored(map) {
+        draw_stone_walls(px, map);
+        return;
+    }
     let (w, h) = (i32::from(map.width()) * T, i32::from(map.height()) * T);
     let tall = h + TOP_WALL + BOTTOM_WALL;
     for x in (0..w).step_by(T as usize) {
@@ -414,10 +498,77 @@ pub fn draw_room_walls(px: &mut Pixels, map: &Map) {
     }
 }
 
+/// Whether a room is floored with stone (the boss arena): its walls are
+/// stone too.
+fn stone_floored(map: &Map) -> bool {
+    (0..map.height())
+        .any(|y| (0..map.width()).any(|x| map.tile(TilePos { x, y }) == Some(Tile::Stone)))
+}
+
+/// The interior door on a room's last row, if it has one: the bottom wall
+/// band leaves a gap of floor under it.
+fn bottom_door(map: &Map) -> Option<i32> {
+    let last = map.height().saturating_sub(1);
+    map.objects()
+        .iter()
+        .find(|o| o.kind == ObjectKind::DoorInterior && o.origin.y == last)
+        .map(|o| i32::from(o.origin.x))
+}
+
+/// The arena's stone walls (`drawStoneWalls` of the M4 reference): the
+/// geometry of the study room's walls, built of grey blocks.
+fn draw_stone_walls(px: &mut Pixels, map: &Map) {
+    let (w, h) = (i32::from(map.width()) * T, i32::from(map.height()) * T);
+    for x in (0..w).step_by(T as usize) {
+        for (yy, upper) in [(-2 * T, true), (-T, false)] {
+            px.rect(x, yy, T, T, island::WALL_STONE);
+            for r in 0..4 {
+                let off = (r % 2) * 8;
+                let mut block = -off;
+                while block < T {
+                    let (a, b) = (block.max(0), (block + 15).min(T));
+                    if b > a {
+                        let col =
+                            island::WALL_BLOCKS[usize::from(hash(x + block, yy + r, 4) >= 0.5)];
+                        px.rect(x + a, yy + r * 8, b - a, 7, col);
+                        px.rect(x + a, yy + r * 8, b - a, 1, island::WALL_BLOCK_L);
+                    }
+                    block += 16;
+                }
+            }
+            if upper {
+                px.rect(x, yy, T, 5, island::WALL_CORNICE);
+            } else {
+                px.rect(x, yy + 26, T, 6, island::WALL_SKIRT);
+                px.rect(x, yy + 26, T, 1, island::WALL_SKIRT_L);
+            }
+        }
+    }
+    let tall = h + TOP_WALL + BOTTOM_WALL;
+    px.rect(-SIDE_WALL, -2 * T, 3, tall, island::WALL_SIDE);
+    px.rect(-5, -2 * T, 5, tall, island::WALL_SIDE_FACE);
+    px.rect(-5, -2 * T, 1, tall, island::WALL_SIDE_EDGE);
+    px.rect(w, -2 * T, 5, tall, island::WALL_SIDE_FACE);
+    px.rect(w + 4, -2 * T, 1, tall, island::WALL_SIDE_EDGE);
+    px.rect(w + 5, -2 * T, 3, tall, island::WALL_SIDE);
+    let band = w + 2 * SIDE_WALL;
+    px.rect(-SIDE_WALL, h, band, BOTTOM_WALL, island::WALL_SIDE);
+    px.rect(-SIDE_WALL, h, band, 6, island::WALL_SIDE_FACE);
+    px.rect(-SIDE_WALL, h, band, 1, island::WALL_SIDE_EDGE);
+    if let Some(dx) = bottom_door(map) {
+        // The stone floor goes on under the door, clipped to the band.
+        let mut gap = Pixels::new(T, T, (-dx * T, -h));
+        stone(&mut gap, dx * T, h, dx, i32::from(map.height()));
+        px.draw(&gap.crop((dx * T, h, T, BOTTOM_WALL)), 0, 0);
+        px.rect(dx * T - 1, h, 1, BOTTOM_WALL, island::WALL_SIDE_FACE);
+        px.rect(dx * T + T, h, 1, BOTTOM_WALL, island::WALL_SIDE_FACE);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lambdaria_shared::map::{STUDY_ROOM, maps, plaza};
+    use lambdaria_shared::map::{ARENA_JVM, ISLAND_JVM, STUDY_ROOM, maps, plaza};
 
     #[test]
     fn tile_variant_is_deterministic() {
@@ -481,6 +632,89 @@ mod tests {
         // A room has no grass.
         let room = maps().get(STUDY_ROOM).expect("the study room");
         assert_eq!(grass_edge_mask(room, 2, 2, true), 0);
+    }
+
+    /// Every colour of tile `(x, y)` in a drawn floor.
+    fn colours_of(px: &Pixels, x: i32, y: i32) -> Vec<crate::render::color::Rgba> {
+        let mut seen = Vec::new();
+        for dy in 0..T {
+            for dx in 0..T {
+                let c = px.get(x * T + dx, y * T + dy);
+                if !seen.contains(&c) {
+                    seen.push(c);
+                }
+            }
+        }
+        seen
+    }
+
+    #[test]
+    fn stone_and_soil_drawn() {
+        let island = maps().get(ISLAND_JVM).expect("the JVM island");
+        let arena = maps().get(ARENA_JVM).expect("the JVM arena");
+        // The coffee field (6, 7) is soil; the arena's floor is stone.
+        assert_eq!(floor_at(island, 6, 7, false), Some(Floor::Soil));
+        assert_eq!(floor_at(arena, 4, 4, true), Some(Floor::Stone));
+        // Soil: ridges and furrows of its own colours, nothing of a path.
+        let px = draw_floor(island, false);
+        let soil = colours_of(&px, 7, 9);
+        for c in [
+            island::SOIL_RIDGE,
+            island::SOIL_RIDGE_L,
+            island::SOIL_FURROW,
+            island::SOIL_FURROW_D,
+        ] {
+            assert!(soil.contains(&c), "soil lacks {c:?}");
+        }
+        assert!(!soil.contains(&DIRT), "soil drawn as a path");
+        // Its top row is a light ridge from edge to edge.
+        assert_eq!(px.get(7 * T + 16, 9 * T), island::SOIL_RIDGE_L);
+        // Grass creeps over the field's edge, as over a path.
+        assert_ne!(grass_edge_mask(island, 5, 9, false), 0);
+        // Stone: slabs with light and dark edges on dark joints.
+        let px = draw_floor(arena, true);
+        let stone = colours_of(&px, 4, 4);
+        for c in [island::SLAB_L, island::SLAB_D, island::SLAB_JOINT] {
+            assert!(stone.contains(&c), "stone lacks {c:?}");
+        }
+        assert!(!stone.contains(&FLOOR), "stone drawn as planks");
+        // The arena's walls are stone too, not the study room's wainscot.
+        let wall = px.get(16, -2 * T + 1);
+        assert_eq!(wall, island::WALL_CORNICE);
+        assert_ne!(px.get(4, -T + 12), ROOM_PANEL_D);
+        // The plaza and the study room keep their floors.
+        assert_eq!(floor_at(plaza(), 10, 13, false), Some(Floor::Path));
+        let room = maps().get(STUDY_ROOM).expect("the study room");
+        assert_eq!(floor_at(room, 2, 2, true), Some(Floor::Planks));
+    }
+
+    #[test]
+    fn foam_on_three_shores() {
+        let island = maps().get(ISLAND_JVM).expect("the JVM island");
+        let px = draw_floor(island, false);
+        let water = |x, y| floor_at(island, x, y, false) == Some(Floor::Water);
+        let land = |x, y| {
+            floor_at(island, x, y, false).is_some_and(|f| !matches!(f, Floor::Water | Floor::Pier))
+        };
+        // Book ch. 13 (closures): one closure finds the first water tile
+        // with land on side `(dx, dy)`, for each shore.
+        let shore = |dx: i32, dy: i32| {
+            (0..i32::from(island.height()))
+                .flat_map(|y| (0..i32::from(island.width())).map(move |x| (x, y)))
+                .find(|&(x, y)| water(x, y) && land(x + dx, y + dy))
+                .expect("a shore")
+        };
+        // The west shore: land east of the water, foam on the water's right
+        // edge. The east shore: foam on its left edge. The south shore:
+        // land above the water, foam along its top edge.
+        let (x, y) = shore(1, 0);
+        assert_eq!(px.get(x * T + T - 1, y * T + 1), FOAM, "west shore {x},{y}");
+        let (x, y) = shore(-1, 0);
+        assert_eq!(px.get(x * T, y * T + 1), FOAM, "east shore {x},{y}");
+        let (x, y) = shore(0, -1);
+        assert_eq!(px.get(x * T + 1, y * T), FOAM, "south shore {x},{y}");
+        // And open water, with no land around it, has none.
+        assert!(!colours_of(&px, 0, 0).contains(&FOAM));
     }
 
     #[test]

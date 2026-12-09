@@ -171,8 +171,12 @@ pub struct Scene {
     /// The map you are on, and its id.
     map: Cell<&'static Map>,
     map_id: Cell<&'static str>,
-    /// The map forced by `?map=study_room`, in debug builds only.
+    /// The map forced by `?map=<id>`, in debug builds only: drawn around a
+    /// player of the client's own, with no server (`debug::map_welcome`).
     forced_map: Option<&'static str>,
+    /// The zoom forced by `?zoom=N`, in debug builds only (a whole island
+    /// on one screen for the overview).
+    forced_zoom: Option<i32>,
     palette: Palette,
     // Book ch. 15 (`RefCell`): the scene is shared through an `Rc`, which
     // only hands out `&Scene`. `RefCell` still lets the world and the cache
@@ -293,6 +297,20 @@ fn map_of(room: RoomKind) -> &'static str {
     }
 }
 
+/// A fresh world, waiting for the server's `Welcome`; on a map forced by
+/// `?map=` (debug builds), with the client's own player already on it.
+fn start_world(forced: Option<&Map>, query: &str) -> World {
+    #[cfg(debug_assertions)]
+    if let Some(map) = forced {
+        let mut world = World::new();
+        world.apply(crate::debug::map_welcome(map, query), now_ms());
+        return world;
+    }
+    // A release build never forces a map.
+    let _ = (forced, query);
+    World::new()
+}
+
 /// The `map=` parameter of a URL query, `?map=study_room`, if it names a
 /// built-in map.
 pub fn parse_map(query: &str) -> Option<&'static str> {
@@ -300,14 +318,15 @@ pub fn parse_map(query: &str) -> Option<&'static str> {
         .trim_start_matches('?')
         .split('&')
         .find_map(|pair| pair.strip_prefix("map="))?;
-    [map::PLAZA, map::STUDY_ROOM]
+    [map::PLAZA, map::STUDY_ROOM, map::ISLAND_JVM, map::ARENA_JVM]
         .into_iter()
         .find(|id| *id == value)
 }
 
-/// The map forced for testing the drawing of a room. Only debug builds
-/// honour it: the server still has you in the plaza, so it is for looking,
-/// not for walking.
+/// The map forced for looking at its drawing. Only debug builds honour
+/// it: the map is drawn around a player of the client's own, and the
+/// server's room messages are ignored, so it is for looking, not for
+/// walking.
 fn map_override(query: &str) -> Option<&'static str> {
     if cfg!(debug_assertions) {
         parse_map(query)
@@ -334,6 +353,7 @@ impl Scene {
         if let Some(room) = RoomKind::of_map(id) {
             set_room.set(room);
         }
+        let world = start_world(forced_map.map(|_| map), &query);
         Some(Scene {
             canvas,
             minimap,
@@ -344,6 +364,7 @@ impl Scene {
             map: Cell::new(map),
             map_id: Cell::new(id),
             forced_map,
+            forced_zoom: topdown::zoom_override(&query),
             clock: Cell::new(None),
             forced_hour: night::hour_override(&query),
             topdown: RefCell::new(TopDownState::default()),
@@ -355,7 +376,7 @@ impl Scene {
             #[cfg(debug_assertions)]
             bubble_check: Cell::new(None),
             palette,
-            world: RefCell::new(World::new()),
+            world: RefCell::new(world),
             drawn: RefCell::new(Vec::new()),
             frame_pending: Cell::new(false),
             camera: Cell::new(None),
@@ -396,9 +417,11 @@ impl Scene {
         }
     }
 
-    /// Whether the scene is a room (an interior), not an open map.
+    /// Whether the scene is a room (an interior), not an open map. Open
+    /// maps (the plaza, the islands) have a spawn; rooms (the study room,
+    /// the arena) are entered through a door.
     fn in_room(&self) -> bool {
-        self.map_id.get() != map::PLAZA
+        self.map.get().spawn().is_none()
     }
 
     /// Draws the canvas texts in `lang` from now on.
@@ -793,6 +816,11 @@ impl Scene {
     /// While the screen fades out for a door, messages wait (`held`), so
     /// the new room never shows through a half-dark veil.
     pub fn on_server_msg(self: &Rc<Self>, msg: ServerMsg) {
+        // A forced map (`?map=`, debug builds) has its own player: the
+        // server's rooms are not drawn.
+        if self.forced_map.is_some() {
+            return;
+        }
         let now = now_ms();
         self.release_held(now);
         if self.door.get().is_some_and(|trip| trip.holds_messages(now)) {
@@ -978,6 +1006,18 @@ impl Scene {
             }
             return;
         }
+        #[cfg(debug_assertions)]
+        if self.debug.borrow().art_sheet {
+            let key = Some((w, h, Fade::at(self.hour(now)).night >= 0.5));
+            let mut debug = self.debug.borrow_mut();
+            if debug.art_sheet_drawn != key
+                && let (Some(ctx), Some((_, _, night))) = (context(&self.canvas), key)
+            {
+                crate::debug::draw_art_sheet(&self.canvas, &ctx, night);
+                debug.art_sheet_drawn = key;
+            }
+            return;
+        }
         self.draw_world(now, dpr, (w, h));
     }
 
@@ -1002,13 +1042,14 @@ impl Scene {
         // whole pixels on both axes of a diagonal.
         let (fx, fy) = world
             .your_px(now)
-            .filter(|_| self.forced_map.is_none())
             .unwrap_or((i32::from(spawn.x) * TILE, i32::from(spawn.y) * TILE));
-        let zoom = topdown::pick_zoom(
-            f64::from(self.canvas.client_width()),
-            f64::from(self.canvas.client_height()),
-            dpr,
-        );
+        let zoom = self.forced_zoom.unwrap_or_else(|| {
+            topdown::pick_zoom(
+                f64::from(self.canvas.client_width()),
+                f64::from(self.canvas.client_height()),
+                dpr,
+            )
+        });
         let screen = (w as i32, h as i32);
         let inset = (self.bottom_inset.get() * dpr).round() as i32;
         let free = (screen.0, (screen.1 - inset).max(screen.1 / 4));
@@ -1017,7 +1058,7 @@ impl Scene {
         let focus = (f64::from(fx + 16), f64::from(fy + 8));
         let bounds = floors::camera_bounds(map, interior);
         // A room fills the screen with its walls (`room_zoom`).
-        let zoom = if interior {
+        let zoom = if interior && self.forced_zoom.is_none() {
             topdown::room_zoom(zoom, free, bounds)
         } else {
             zoom
@@ -2169,6 +2210,8 @@ mod tests {
     fn map_parameter_names_a_built_in_map() {
         assert_eq!(parse_map("?map=study_room"), Some("study_room"));
         assert_eq!(parse_map("?hour=22&map=plaza"), Some("plaza"));
+        assert_eq!(parse_map("?map=island_jvm"), Some("island_jvm"));
+        assert_eq!(parse_map("?map=arena_jvm&hour=22"), Some("arena_jvm"));
         assert_eq!(parse_map("?map=castle"), None);
         assert_eq!(parse_map(""), None);
     }
