@@ -24,6 +24,8 @@
 //! Pure, no browser APIs: the caller measures the text, so the tests run on
 //! the host. Everything is in screen (CSS) pixels.
 
+use lambdaria_shared::map::NpcRole;
+
 use super::rect::Rect;
 
 /// A pill's height, and the space around its text (each side).
@@ -49,6 +51,20 @@ pub const HEAD_H: i32 = 26;
 const SIDE: i32 = 4;
 /// Pills stay this far inside the screen's left and right edges.
 const EDGE: i32 = 4;
+
+/// An NPC's name tag (the M4 reference's ferryman, open question 10): a
+/// dark blue pill with light blue text, so that only masters wear gold.
+pub const NPC_PILL: &str = "rgba(30, 40, 60, 0.82)";
+pub const NPC_TEXT: &str = "#cfeaff";
+
+/// The Fluent key of the name an NPC of `role` wears, if the client names
+/// it: the ferryman. A master's name comes from the content (M4 Task 13).
+pub fn npc_key(role: NpcRole) -> Option<&'static str> {
+    match role {
+        NpcRole::Ferryman => Some("npc-ferryman"),
+        NpcRole::Master => None,
+    }
+}
 
 /// How opaque the pill of a player you do not hear is (muted, blocked or
 /// blocking you), as in the reference (`?muted=`).
@@ -661,6 +677,44 @@ fn route_leader(pill: &Pill, t: &NameTag<'_>, heads: &[Rect], pills: &[Pill]) ->
     best.map(|(_, path)| path)
 }
 
+/// Half the boat hint's width plus a margin: the page keeps the hint's
+/// centre this far inside the screen (`left: clamp(124px, ...)` in
+/// `app.rs`), so on a phone it slides off the mast, over the pier.
+pub const HINT_HALF_W: i32 = 124;
+/// The boat hint's height with its arrow, from the arrow's tip up.
+pub const HINT_H: i32 = 40;
+
+/// How high the boat hint's arrow tip goes so the hint covers no pill:
+/// `tip` is the mast's top in CSS pixels, `pills` the name pills on
+/// screen. The hint stays where it is when nothing is under it (the
+/// desktop case); otherwise it rises just above the highest pill it would
+/// cover, again and again if the new spot covers another one.
+pub fn hint_clear_of((x, y): (i32, i32), view_w: i32, pills: &[Rect]) -> i32 {
+    // Where the page puts the hint's centre. `max` after `min`, not
+    // `clamp`, which panics when the screen is narrower than the hint.
+    let centre = x.min(view_w - HINT_HALF_W).max(HINT_HALF_W);
+    let mut tip = y;
+    // Each pass lifts over at least one pill, so a pass per pill is enough.
+    for _ in 0..=pills.len() {
+        let hint = Rect {
+            x: centre - HINT_HALF_W,
+            y: tip - HINT_H,
+            w: 2 * HINT_HALF_W,
+            h: HINT_H,
+        };
+        let top = pills
+            .iter()
+            .filter(|p| p.intersects(&hint))
+            .map(|p| p.y)
+            .min();
+        match top {
+            Some(top) => tip = top - GAP,
+            None => break,
+        }
+    }
+    tip
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -875,5 +929,55 @@ mod tests {
             // leader route, which is a separate matter from this test.
             check_names(&crowd, &pills);
         }
+    }
+
+    /// A pill `w` wide whose top-left is `(x, y)`.
+    fn pill_at(x: i32, y: i32, w: i32) -> Rect {
+        Rect { x, y, w, h: PILL_H }
+    }
+
+    #[test]
+    fn boat_hint_stays_on_the_mast_when_no_pill_is_under_it() {
+        // Desktop, as in the dock screenshots: the player's pill is left of
+        // and below the hint.
+        let you = pill_at(458, 485, 85);
+        assert_eq!(hint_clear_of((660, 478), 1000, &[you]), 478);
+        assert_eq!(hint_clear_of((660, 478), 1000, &[]), 478);
+    }
+
+    #[test]
+    fn boat_hint_rises_above_the_name_pills_it_would_cover_on_a_phone() {
+        // A 390-px phone: the mast is near the right edge, so the hint's
+        // centre is pushed left over the pier and the player's pill.
+        let (view_w, mast) = (390, (296, 678));
+        let you = pill_at(155, 662, 80);
+        let ferryman = pill_at(127, 684, 70);
+        let pills = [ferryman, you];
+        let tip = hint_clear_of(mast, view_w, &pills);
+        // The arrow's tip (the hint's bottom) is above both pills' tops.
+        assert!(tip < you.y && tip < ferryman.y, "tip {tip}");
+        let centre = mast.0.min(view_w - HINT_HALF_W);
+        let hint = Rect {
+            x: centre - HINT_HALF_W,
+            y: tip - HINT_H,
+            w: 2 * HINT_HALF_W,
+            h: HINT_H,
+        };
+        assert!(pills.iter().all(|p| !p.intersects(&hint)));
+        // Only as high as needed.
+        assert_eq!(tip, you.y - GAP);
+    }
+
+    #[test]
+    fn boat_hint_rises_past_a_pill_stacked_above_another() {
+        let low = pill_at(150, 662, 80);
+        let high = pill_at(200, 630, 80);
+        let tip = hint_clear_of((296, 678), 390, &[low, high]);
+        assert_eq!(tip, high.y - GAP);
+    }
+
+    #[test]
+    fn boat_hint_on_a_screen_narrower_than_the_hint_does_not_panic() {
+        assert_eq!(hint_clear_of((100, 300), 200, &[]), 300);
     }
 }

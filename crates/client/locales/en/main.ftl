@@ -486,3 +486,42 @@ battle-locked-missing = { $count ->
 battle-lost = The connection dropped and the fight stopped. Try again.
 battle-caused-by = Caused by:
 battle-key-enter = Enter
+
+# M4 Task 10: the dock in the plaza and its destination panel (approved
+# reference m4-world-islands, keys.md). Island and track names come from the
+# content.
+place-island = { $island } Island
+place-track = { $track } track
+wm-visited = Visited
+wm-planned = Coming soon
+dock-hint-tap = Tap the boat to travel
+dock-hint-click = Click the boat to travel
+npc-ferryman = Ferryman
+dock-title = Dock · { $place }
+dock-tabs = Destinations
+dock-tab-other = Other tracks
+dock-switch-title = Switch track
+dock-switch-note = Sailing to a language’s archipelago makes it your track (the language of the core’s examples). Your progress in every track is kept.
+dock-quick-return = Quick return
+dock-locked-boss = Beat the boss of { $island }
+dock-guest-locked = Sign in with GitHub
+dock-planned =
+    { $count ->
+        [one] 1 more island coming soon
+       *[other] { $count } more islands coming soon
+    }
+dock-planned-sub = A track curriculum has 8 islands.
+dock-dest = Destination
+dock-trip = About a { $s } s crossing
+dock-sail = Set sail
+dock-sail-locked = Pick an open island
+dock-track-islands = { $count } islands · the first one is open
+dock-track-go = See archipelago
+dock-island-aria = { $place }: { $state }
+# Why the server refused a sail (the locked and guest reasons reuse
+# dock-locked-boss and dock-guest-locked above).
+dock-refused-locked = This island is still locked.
+dock-refused-no-map = This island is not ready for visitors yet.
+dock-refused-unknown = There is no such island.
+dock-refused-not-at-dock = Stand by the boat to set sail.
+dock-refused-slow-down = Slow down. Wait a moment and try again.

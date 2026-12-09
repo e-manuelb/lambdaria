@@ -827,22 +827,30 @@ fn bounded_steps_on_every_island_pair() {
     }
 }
 
-/// The plaza is not touched by M4 Task 5: the dock comes with Task 10,
-/// which updates this pin on purpose. FNV-1a of the file's bytes.
+/// The plaza changes only on purpose: M4 Task 10 added the dock (the
+/// reference's `plaza_dock.diff`) and updated this pin. FNV-1a of the
+/// file's bytes.
 #[test]
 fn plaza_map_unchanged() {
     let text = include_str!("../../maps/plaza.map");
     let hash = text.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
         (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
     });
-    assert_eq!((hash, text.len()), (0xea93_68a9_4308_bcc7, 10_067));
-    // None of the new grammar is on it yet.
+    assert_eq!((hash, text.len()), (0x494e_c55d_3cd6_0502, 10_402));
+    // The dock: one sailing point, the boat, boarded from the pier, and
+    // the ferryman beside it; no arena flags and no master spots.
     let plaza = plaza();
-    assert!(plaza.npcs().is_empty());
-    assert!(
-        plaza
-            .objects()
-            .iter()
-            .all(|o| o.sailing_front.is_none() && o.flag.is_none())
-    );
+    let boats: Vec<_> = plaza
+        .objects()
+        .iter()
+        .filter(|o| o.sailing_front.is_some())
+        .collect();
+    assert_eq!(boats.len(), 1);
+    assert_eq!(boats[0].kind, ObjectKind::Boat);
+    assert_eq!(boats[0].sailing_front, Some(pos(20, 36)));
+    assert!(plaza.sailing_point_at(pos(20, 36)).is_some());
+    assert!(plaza.objects().iter().all(|o| o.flag.is_none()));
+    assert!(plaza.master_spots().is_empty());
+    let ferryman = plaza.npcs().iter().find(|n| n.role == NpcRole::Ferryman);
+    assert_eq!(ferryman.map(|n| n.at), Some(pos(19, 36)));
 }

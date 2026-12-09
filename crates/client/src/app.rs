@@ -16,16 +16,17 @@ use leptos::task::spawn_local;
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{HtmlElement, KeyboardEvent};
 
-use lambdaria_shared::content::{BossId, MasterId, Track as ContentTrack};
+use lambdaria_shared::content::{BossId, IslandRef, MasterId, Track as ContentTrack};
 use lambdaria_shared::lesson::{LessonView, MasterOutline, Outline, TechniqueView};
 use lambdaria_shared::progress::{self as rules, Progress};
-use lambdaria_shared::protocol::{ClientMsg, Gesture, RoomKind, ServerMsg};
+use lambdaria_shared::protocol::{ClientMsg, Gesture, RoomKind, SailRefusal, ServerMsg};
+use lambdaria_shared::world::Place;
 
 use crate::api::{self, Me, MeAnswer};
 use crate::chat_log::{ChatLog, Gate, WIDE_PX};
 use crate::content::{self, ContentCache};
 use crate::hud::{Hud, review_badge};
-use crate::i18n::{Lang, lang_from_tag, t, t_with};
+use crate::i18n::{Arg, Lang, lang_from_tag, t, t_args, t_with};
 use crate::input::{KeyIntent, is_typing_target, key_intent};
 use crate::net::{self, ConnStatus, Link, SERVER_URL};
 use crate::receipts::{self, Claimed};
@@ -42,6 +43,7 @@ use crate::ui::battle::{Battle, BattleActions, BattleInfo, BossArt, BossArtSlot}
 use crate::ui::catalog::{BOOK_ICON, Catalog, CatalogActions, Drawer, Load, find_master};
 use crate::ui::chat::{ChatPanel, SheetLayout, go_sign_in, page_now_ms, unix_now};
 use crate::ui::dialogue::{Dialogue, DialogueActions, master_head};
+use crate::ui::dock::{DockActions, DockPanel, DockState, TAP_ICON, island_place};
 use crate::ui::entry::{Entry, Notice, ONE_TIME_PARAMS, leave_query};
 use crate::ui::first_login::FirstLogin;
 use crate::ui::ide::Ide;
@@ -57,6 +59,7 @@ use crate::ui::report::{ReportDialog, ReportForm, ReportTarget};
 use crate::ui::review::Review;
 use crate::ui::toast::{Shown, TOAST_MS, Toast, ToastLine, show};
 use crate::ui::{Pop, Screen, query_param, query_without, screen_for};
+use crate::visited;
 
 /// Text for each connection status, in the player's language.
 pub fn status_text(lang: Lang, status: &ConnStatus) -> String {
@@ -368,6 +371,17 @@ pub fn App() -> impl IntoView {
     let welcomes = StoredValue::new(0_u32);
     let progress_seen = StoredValue::new(false);
     let guest_told = StoredValue::new(false);
+    // The dock (M4 Task 10): whether its panel is open, the island you are
+    // on (for the panel's title), the islands this browser visited (a flag
+    // only, the server ignores it), the last sail's refusal, whether a
+    // sail waits for its answer, and the islands whose "open" notice was
+    // already told this visit (from `Progress` or from `IslandOpened`).
+    let dock_open = RwSignal::new(false);
+    let here = RwSignal::new(None::<IslandRef>);
+    let visited = RwSignal::new(visited::stored());
+    let sail_refusal = RwSignal::new(None::<SailRefusal>);
+    let sail_waiting = RwSignal::new(false);
+    let islands_told = StoredValue::new(Vec::<IslandRef>::new());
     let send_study = Callback::new(move |msg: ClientMsg| {
         link_slot.with_value(|link| link.as_ref().is_some_and(|link| link.send(&msg)))
     });
@@ -443,6 +457,8 @@ pub fn App() -> impl IntoView {
                     p.on_disconnect();
                 }
             });
+            // A sail on its way has no answer coming.
+            sail_waiting.set(false);
             // The server forgets the fight too: the screen says so.
             battle_play.update(|p| {
                 if let Some(p) = p {
@@ -554,6 +570,29 @@ pub fn App() -> impl IntoView {
     // snapshot of the visit, which opens nothing new).
     // The islands open in `after` and not in `before` are told, and a
     // victory's screen shows the island it opened.
+    // One island opened: a victory's screen shows it, and an account is
+    // told once per visit, whether a new `Progress` or the server's
+    // `IslandOpened` (M4) says it first.
+    let tell_island = move |o: &Outline, opened: &IslandRef| {
+        let Some((island, n)) = crate::ui::backpack::island_of(o, opened) else {
+            return;
+        };
+        battle_play.update(|p| {
+            if let Some(p) = p {
+                p.set_opened(island.name.clone());
+            }
+        });
+        let first = islands_told.with_value(|told| !told.contains(opened));
+        // A guest plays only the first island of each track (spec 6.6):
+        // the victory card asks it to sign in instead.
+        if first && account.with_untracked(Option::is_some) {
+            islands_told.update_value(|told| told.push(opened.clone()));
+            tell(Progressed::IslandOpen {
+                n,
+                island: island.name.clone(),
+            });
+        }
+    };
     let tell_opened = move |before: &Progress, after: &Progress| {
         let Load::Ready(o) = outline.get_untracked() else {
             return;
@@ -561,21 +600,7 @@ pub fn App() -> impl IntoView {
         let before = rules::open_islands(&o, before);
         let after = rules::open_islands(&o, after);
         for opened in after.difference(&before) {
-            if let Some((island, n)) = crate::ui::backpack::island_of(&o, opened) {
-                battle_play.update(|p| {
-                    if let Some(p) = p {
-                        p.set_opened(island.name.clone());
-                    }
-                });
-                // A guest plays only the first island of each track (spec
-                // 6.6): the victory card asks it to sign in instead.
-                if account.with_untracked(Option::is_some) {
-                    tell(Progressed::IslandOpen {
-                        n,
-                        island: island.name.clone(),
-                    });
-                }
-            }
+            tell_island(&o, opened);
         }
     };
     let islands_opened = move |after: &Progress| {
@@ -719,6 +744,17 @@ pub fn App() -> impl IntoView {
                 {
                     track.set(Some(mine));
                 }
+                // A new place: the dock panel closes, and an island is
+                // flagged visited in this browser (the dock's "Quick
+                // return").
+                let island = room.place.clone().filter(|_| room.key == RoomKind::Island);
+                if let Some(island) = &island {
+                    visited.set(visited::remember(island.clone(), &visited.get_untracked()));
+                }
+                here.set(island);
+                dock_open.set(false);
+                sail_waiting.set(false);
+                sail_refusal.set(None);
                 // Back after a drop: the chapter going on starts over.
                 play_frame(&msg);
                 on_welcome();
@@ -827,6 +863,21 @@ pub fn App() -> impl IntoView {
             | ServerMsg::QuestionAsked { .. }
             | ServerMsg::QuestionResult { .. }
             | ServerMsg::StudyRefused { .. } => play_frame(&msg),
+            // The sail was refused: the dock panel shows why (it opens
+            // again if it was closed meanwhile).
+            ServerMsg::SailRefused { reason } => {
+                sail_waiting.set(false);
+                sail_refusal.set(Some(reason.clone()));
+                dock_open.set(true);
+            }
+            // An island opened (M4, ADR 031): the notice, once; the dock
+            // panel redraws from the progress by itself.
+            ServerMsg::IslandOpened { island } => {
+                if let Load::Ready(o) = outline.get_untracked() {
+                    tell_island(&o, island);
+                }
+                sail_refusal.set(None);
+            }
             ServerMsg::Reported => {
                 let mut done = None;
                 safety.update(|s| done = s.on_reported());
@@ -1124,6 +1175,26 @@ pub fn App() -> impl IntoView {
         claim(false, Box::new(move || play(chosen)));
     };
 
+    // The boat (M4 Task 10): its panel opens over the game, unless a
+    // lesson window is open; the outline is fetched if it is not here yet.
+    let open_dock = Callback::new(move |()| {
+        if lessons.with_untracked(Option::is_some) || replaced.get_untracked() {
+            return;
+        }
+        pop.set(None);
+        sail_refusal.set(None);
+        if !matches!(outline.get_untracked(), Load::Ready(_)) {
+            load_outline();
+        }
+        dock_open.set(true);
+    });
+    // A lesson window opened (the L key, say) closes the dock panel.
+    Effect::new(move |_| {
+        if lessons.with(Option::is_some) {
+            dock_open.set(false);
+        }
+    });
+
     let canvas = NodeRef::<Canvas>::new();
     let minimap = NodeRef::<Canvas>::new();
     // Runs once the `<canvas>` exists in the page: start the scene (the
@@ -1139,6 +1210,7 @@ pub fn App() -> impl IntoView {
                     // nothing closes it.
                     pop.set(picked.map(Pop::Card));
                 }),
+                on_dock: open_dock,
             };
             scene_slot.set_value(scene::start(canvas, minimap, to_hud));
             // `?map=<id>` and `?artSheet` in a debug build need no server:
@@ -1219,6 +1291,29 @@ pub fn App() -> impl IntoView {
     };
     let on_action = Callback::new(act);
     let on_sign_in = Callback::new(move |()| go_sign_in(lang.get_untracked()));
+    // The dock panel's buttons. "Set sail" only asks: the server moves you
+    // with a `Welcome`, or answers `SailRefused`.
+    let dock_state = DockState {
+        outline,
+        study,
+        visited,
+        refusal: sail_refusal,
+        waiting: sail_waiting,
+    };
+    let dock_actions = DockActions {
+        close: Callback::new(move |()| {
+            dock_open.set(false);
+            sail_waiting.set(false);
+        }),
+        sail: Callback::new(move |to: Place| {
+            sail_refusal.set(None);
+            if send_study.run(ClientMsg::Sail { to }) {
+                sail_waiting.set(true);
+            }
+        }),
+        sign_in: on_sign_in,
+        retry: Callback::new(move |()| load_outline()),
+    };
     // The report goes out; its answer (or the lack of one in 10 s) gives
     // the notice.
     let on_report = Callback::new(move |form: ReportForm| {
@@ -1706,6 +1801,55 @@ pub fn App() -> impl IntoView {
             }
         })
     };
+    // The dock panel, rebuilt only when it opens or closes; its title names
+    // where you are ("Dock · Lambda Plaza").
+    let dock_view = move || {
+        dock_open.get().then(|| {
+            let l = lang.get_untracked();
+            let guest = account.with_untracked(Option::is_none);
+            let mine = if guest { None } else { track.get_untracked() };
+            let island = here.get_untracked().and_then(|island| {
+                outline.with_untracked(|o| match o {
+                    Load::Ready(o) => crate::ui::backpack::island_of(o, &island)
+                        .map(|(i, _)| island_place(l, &i.name)),
+                    _ => None,
+                })
+            });
+            let place = island.unwrap_or_else(|| t(l, "minimap-plaza"));
+            let title = t_args(l, "dock-title", &[("place", Arg::Text(&place))]);
+            view! {
+                <DockPanel lang=l title=title guest=guest mine=mine state=dock_state
+                    actions=dock_actions />
+            }
+        })
+    };
+    // The boat's hint, over the scene where the scene says (its arrow on
+    // the boat's mast), while the player is near the boat. One element,
+    // moved by its style as the camera moves.
+    let hint_at = Memo::new(move |_| {
+        let shown = screen.get() == Screen::Plaza
+            && !dock_open.get()
+            && !replaced.get()
+            && lessons.with(Option::is_none);
+        hud.get().boat_hint.filter(|_| shown)
+    });
+    // The plate is centred on the boat but kept inside the screen: about
+    // 124 px is half its width plus a margin (`names::HINT_HALF_W`), so a
+    // phone never cuts it. `--x` is the mast, where the arrow stays
+    // (index.html); the scene lifts `y` over the name tags.
+    let hint_style = move || {
+        hint_at.get().map_or_else(String::new, |(x, y)| {
+            format!("left:clamp(124px, {x}px, calc(100vw - 124px));top:{y}px;--x:{x}px")
+        })
+    };
+    let hint_text = move || {
+        let key = if is_wide() {
+            "dock-hint-click"
+        } else {
+            "dock-hint-tap"
+        };
+        t(lang.get(), key)
+    };
     // Another tab of the account took over (ADR 039): whatever was open
     // closes, and the notice covers the game until "Play here".
     Effect::new(move |_| {
@@ -1818,10 +1962,15 @@ pub fn App() -> impl IntoView {
                 aria-live="polite">
                 {move || t(lang.get(), "door-rejected")}
             </div>
+            <div class="hintp tap" class:show=move || hint_at.with(Option::is_some)
+                style=hint_style>
+                <Icon paths=TAP_ICON /><span>{hint_text}</span>
+            </div>
             {front}
             {account_view}
             {lessons_button}
             {lessons_view}
+            {dock_view}
             {pop_view}
             {report_view}
             {menu_view}

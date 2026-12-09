@@ -95,6 +95,12 @@ flower_bed 12,13 1x1 h=0 solid
 flower_bed 31,14 1x1 h=0 solid
 flower_bed 17,26 1x1 h=0 solid
 flower_bed 22,26 1x1 h=0 solid
+# the dock (M4): the boat is a sailing point (`to=dock`, its front tile on the pier), not a door;
+# the ferryman stands beside the front tile, out of the way (`npc` spots do not block)
+boat 21,36 4x2 h=38 solid variant=ferry front=20,36 to=dock
+port_sign 18,32 1x1 h=19 solid
+barrel 21,32 1x1 h=0 solid
+npc ferryman 19,36 facing=right
 # fences (rails join neighbour fences)
 fence 3,30 1x1 h=0 solid
 fence 4,30 1x1 h=0 solid

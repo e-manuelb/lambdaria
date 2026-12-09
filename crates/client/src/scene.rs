@@ -34,8 +34,12 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use lambdaria_shared::map::{self, Map, TilePos, maps, spawn_of};
-use lambdaria_shared::protocol::{ClientMsg, Gesture, Look, PlayerId, RoomKind, ServerMsg};
+use lambdaria_shared::lesson::NpcLookView;
+use lambdaria_shared::map::{self, Map, NpcFacing, NpcRole, TilePos, maps, spawn_of};
+use lambdaria_shared::protocol::{
+    ClientMsg, Gesture, Look, PlayerId, RoomKind, RoomName, ServerMsg,
+};
+use lambdaria_shared::world::{self, Place};
 use leptos::prelude::{Callable, Callback, Set, WriteSignal};
 use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
@@ -62,7 +66,9 @@ use crate::render::color::Rgba;
 use crate::render::life::night;
 use crate::render::life::top::{self, Fade};
 use crate::render::marker;
-use crate::render::names::{self, NameTag, PILL_H, PILL_RADIUS, Pill, pill_alpha};
+use crate::render::names::{
+    self, NPC_PILL, NPC_TEXT, NameTag, PILL_H, PILL_RADIUS, Pill, npc_key, pill_alpha,
+};
 use crate::render::order::{self, Backrest, DepthKey, Footprint};
 use crate::render::paint::Paint;
 use crate::render::palette::Palette;
@@ -75,8 +81,10 @@ use crate::render::topdown::sprite::{
     self as top_sprite, Act, Pose as TopPose, SpriteKey as TopKey,
 };
 use crate::render::topdown::{self, TILE, floors};
+use crate::ui::dock::{self, BoatTap, DockWatch};
+use crate::ui::npc::portrait_look;
 use crate::ui::{Anchor, Picked};
-use crate::world::{Drawn, World};
+use crate::world::{Drawn, Point, World};
 
 /// Names above the players, 12 CSS pixels: readable on a 360 pt phone.
 /// The names are drawn in CSS pixels (see `draw_names`), so the font is
@@ -134,11 +142,14 @@ struct Texts {
     /// Each room's name, for the door panel.
     plaza: String,
     study_room: String,
+    /// The ferryman's name tag (M4 Task 10).
+    ferryman: Rc<str>,
 }
 
 impl Texts {
     fn new(lang: Lang) -> Texts {
         Texts {
+            ferryman: Rc::from(t(lang, "npc-ferryman")),
             entering: t(lang, "door-entering"),
             plaza: t(lang, minimap_title(RoomKind::Plaza)),
             study_room: t(lang, minimap_title(RoomKind::StudyRoom)),
@@ -211,6 +222,16 @@ pub struct Scene {
     hits: RefCell<Vec<PlayerHit>>,
     /// Opens a player's card (`Some`) or closes it (`None`).
     on_pick: Callback<Option<Picked>>,
+    /// Opens the dock panel (M4 Task 10).
+    on_dock: Callback<()>,
+    /// When a walk ending on the boat's front tile opens the panel.
+    dock_watch: Cell<DockWatch>,
+    /// Where the boat's hint goes this frame, in CSS pixels (its arrow's
+    /// tip), when the player is near the boat.
+    boat_hint: Cell<Option<(i32, i32)>>,
+    /// How the map's NPCs look (the ferryman; masters come with M4 Task
+    /// 13).
+    npc_look: Look,
     seq: RefCell<Seq>,
     markers: RefCell<Markers>,
     /// A sit asked for by a tap on a seat, sent once the walk there ends.
@@ -285,16 +306,20 @@ fn life_seed() -> u64 {
     (web_sys::js_sys::Math::random() * 9_007_199_254_740_992.0) as u64
 }
 
-/// The map a room is played on.
-fn map_of(room: RoomKind) -> &'static str {
-    match room {
-        RoomKind::Plaza => map::PLAZA,
-        RoomKind::StudyRoom => map::STUDY_ROOM,
-        // An island's map depends on its island (`world::map_of`); the
-        // client draws islands from M4 Task 9, and no server sends one
-        // before Task 7.
-        RoomKind::Island | RoomKind::Arena => map::PLAZA,
-    }
+/// The map a room is played on. An island's or an arena's depends on
+/// which island it is (`world::map_of`, the server's own table); a name
+/// without its island, or an island this build has no map for, falls
+/// back to the plaza.
+fn map_of(room: &RoomName) -> &'static str {
+    // Book ch. 6 (match): the island and the arena carry their island in
+    // `place`; `and_then` asks the shared table only when it is there.
+    let place = match room.key {
+        RoomKind::Plaza => return map::PLAZA,
+        RoomKind::StudyRoom => return map::STUDY_ROOM,
+        RoomKind::Island => room.place.clone().map(Place::Island),
+        RoomKind::Arena => room.place.clone().map(Place::Arena),
+    };
+    place.as_ref().and_then(world::map_of).unwrap_or(map::PLAZA)
 }
 
 /// A fresh world, waiting for the server's `Welcome`; on a map forced by
@@ -342,6 +367,7 @@ impl Scene {
             set_hud,
             lang,
             on_pick,
+            on_dock,
         } = hud;
         let palette = Palette::plaza();
         let query = web_sys::window()
@@ -387,6 +413,10 @@ impl Scene {
             taps: RefCell::new(Taps::default()),
             hits: RefCell::new(Vec::new()),
             on_pick,
+            on_dock,
+            dock_watch: Cell::new(DockWatch::default()),
+            boat_hint: Cell::new(None),
+            npc_look: ferryman_look(),
             seq: RefCell::new(Seq::default()),
             markers: RefCell::new(Markers::default()),
             pending_sit: Cell::new(None),
@@ -509,6 +539,28 @@ impl Scene {
         // The tile the projection puts under the pointer (spec 11), even
         // where a roof or a canopy is drawn over it.
         let to = cam.screen_to_tile(sx, sy);
+        // The boat is the dock's target (M4 Task 10): a tap on it walks to
+        // its front tile on the pier, and arriving there opens the panel
+        // (`arrivals`).
+        if let Some(front) = to.and_then(|tile| dock::boat_at(self.map.get(), tile)) {
+            match dock::plan_boat_tap(self.map.get(), from, dest, front) {
+                BoatTap::Walk(path) => {
+                    self.pending_sit.set(None);
+                    self.walk_to(path, now);
+                }
+                BoatTap::Here => {
+                    if now >= self.world.borrow().your_walk_end() {
+                        self.on_dock.run(());
+                    }
+                }
+                BoatTap::Refuse => {
+                    let cell = cam.screen_to_cell(sx, sy);
+                    self.markers.borrow_mut().set_refused(cell, now);
+                }
+            }
+            self.request_frame();
+            return;
+        }
         // Book ch. 6 (match): each kind of tap is one arm; `Sit` binds its
         // path and seat in the pattern.
         match input::plan_tap(self.map.get(), from, dest, to, &taken, yours) {
@@ -665,6 +717,13 @@ impl Scene {
                 }
             }
         }
+        // A walk that ends on the boat's front tile opens the dock panel,
+        // once per stay (a tap on the boat or a walk there).
+        let mut watch = self.dock_watch.get();
+        if watch.arrive(self.map.get(), dest, now >= end) {
+            self.on_dock.run(());
+        }
+        self.dock_watch.set(watch);
         if self.door_tried.get().is_some_and(|tried| tried != dest) {
             self.door_tried.set(None);
         }
@@ -846,7 +905,7 @@ impl Scene {
         let welcome = matches!(msg, ServerMsg::Welcome { .. });
         match &msg {
             ServerMsg::Welcome { room, .. } => {
-                self.enter(map_of(room.key));
+                self.enter(map_of(room));
                 if let Some(mut trip) = self.door.get() {
                     trip.answer(Answer::Entered, now);
                     self.door.set(Some(trip));
@@ -874,6 +933,10 @@ impl Scene {
             // walk of yours that ends on a door asks for it (QA, PR #92),
             // never the spot the server put you on.
             self.door_tried.set(self.world.borrow().your_dest());
+            // Nor does landing by the boat open the dock panel.
+            let mut watch = self.dock_watch.get();
+            watch.landed(self.world.borrow().your_dest());
+            self.dock_watch.set(watch);
         }
         // In debug builds, `?demo` adds its guests after a `Welcome`.
         #[cfg(debug_assertions)]
@@ -954,6 +1017,7 @@ impl Scene {
                 dance,
                 wave_left,
                 door_refused: now < self.toast_until.get(),
+                boat_hint: self.boat_hint.get(),
             }
         };
         if next != self.hud.replace(next) {
@@ -1146,6 +1210,9 @@ impl Scene {
 
         let mut players = self.drawn.borrow_mut();
         world.drawn_into(now, &mut players);
+        npcs_into(map, &self.texts.borrow(), self.npc_look, &mut players);
+        self.boat_hint
+            .set(boat_hint(map, &world, &cam, dpr, now).filter(|_| !self.door_busy()));
         #[cfg(debug_assertions)]
         if self.debug.borrow().trace
             && let Some(you) = players.iter().find(|p| p.you)
@@ -1376,7 +1443,7 @@ impl Scene {
         let you = world.you();
         let others = players
             .iter()
-            .filter(|p| Some(p.id) != you)
+            .filter(|p| Some(p.id) != you && !is_npc(p.id))
             .map(|p| (p.pos.x, p.pos.y));
         let mine = world.your_pos(now).map(|p| (p.x, p.y));
         layout.draw_dots(&mut FramePaint::new(&ctx), others, mine, &self.palette);
@@ -1508,7 +1575,10 @@ impl Scene {
         {
             let mut hits = self.hits.borrow_mut();
             hits.clear();
-            hits.extend(tags.iter().map(|(tag, p)| PlayerHit {
+            // The ferryman is part of the scenery: a tap on him walks
+            // there, it opens no card.
+            let people = || tags.iter().filter(|(_, p)| !is_npc(p.id));
+            hits.extend(people().map(|(tag, p)| PlayerHit {
                 id: p.id,
                 you: p.you,
                 ground: tag.ground,
@@ -1520,7 +1590,7 @@ impl Scene {
                 },
             }));
             hits.extend(pills.iter().filter_map(|pill| {
-                let (tag, p) = tags.get(pill.owner)?;
+                let (tag, p) = tags.get(pill.owner).filter(|(_, p)| !is_npc(p.id))?;
                 Some(PlayerHit {
                     id: p.id,
                     you: p.you,
@@ -1536,7 +1606,7 @@ impl Scene {
         {
             let text: String = tags
                 .iter()
-                .filter(|(_, p)| !p.you)
+                .filter(|(_, p)| !p.you && !is_npc(p.id))
                 .map(|(tag, p)| {
                     let (x, y) = (tag.x - body, tag.head_top - 2);
                     let (w, h) = (2 * body, tag.ground - tag.head_top + 4);
@@ -1560,6 +1630,13 @@ impl Scene {
             .iter()
             .filter(|pill| !hud.iter().any(|h| h.intersects(&pill.rect)))
             .collect();
+        // The boat's hint (set this frame by `boat_hint`) rises above any
+        // pill it would cover, so no name hides under it on a phone.
+        if let Some((x, y)) = self.boat_hint.get() {
+            let rects: Vec<Rect> = shown.iter().map(|pill| pill.rect).collect();
+            let tip = names::hint_clear_of((x, y), view_w, &rects);
+            self.boat_hint.set(Some((x, tip)));
+        }
         // The leaders first, under every pill.
         ctx.set_fill_style_str(pal.name_leader.css_hex().as_str());
         for &pill in &shown {
@@ -1582,9 +1659,12 @@ impl Scene {
             // stands in the room above it (`NameTag::crown`).
             let y = r.y + r.h - PILL_H;
             let master = tags.get(pill.owner).is_some_and(|t| self.is_master(t.1.id));
+            let npc = tags.get(pill.owner).is_some_and(|t| is_npc(t.1.id));
             ctx.set_global_alpha(alpha(pill));
             ctx.set_fill_style_str(if master {
                 MASTER_PILL
+            } else if npc {
+                NPC_PILL
             } else if tag.you {
                 you.as_str()
             } else {
@@ -1604,7 +1684,13 @@ impl Scene {
                 ctx.set_stroke_style_str(MASTER_GOLD);
                 ctx.stroke();
             }
-            ctx.set_fill_style_str(if master { MASTER_TEXT } else { text.as_str() });
+            ctx.set_fill_style_str(if master {
+                MASTER_TEXT
+            } else if npc {
+                NPC_TEXT
+            } else {
+                text.as_str()
+            });
             let (cx, cy) = (
                 f64::from(r.x) + f64::from(r.w) / 2.0,
                 f64::from(y + PILL_H / 2 + 1),
@@ -1810,6 +1896,108 @@ enum TopItem {
 /// maps sheet: `y·32 + 29`).
 const TOP_FEET_Y: i32 = 29;
 
+/// Player ids from here up are the map's NPCs, drawn by the client only:
+/// far above the server's ids and the debug guests'.
+const NPC_IDS: u32 = u32::MAX - 255;
+
+/// Whether `id` is one of the map's NPCs (the ferryman), not a player.
+fn is_npc(id: PlayerId) -> bool {
+    id.0 >= NPC_IDS
+}
+
+/// The ferryman's look: the reference's colours (`m4-content.js`), matched
+/// to the character palette as a master's are.
+fn ferryman_look() -> Look {
+    let css = |c: &str| Some(c.to_string());
+    portrait_look(Some(&NpcLookView {
+        skin: css("#a8724c"),
+        hair: css("#e8e0d0"),
+        shirt: css("#2f5a8a"),
+        pants: css("#2a2a35"),
+        hat: css("#1f3a5a"),
+        beard: Some(true),
+        beard_color: css("#e8e0d0"),
+        glasses: None,
+        glasses_color: None,
+        hair_style: None,
+        bun: None,
+        dress: None,
+    }))
+}
+
+/// Adds the map's named NPCs (the ferryman, standing on his spot and
+/// facing his way) to the players drawn this frame, so they are sorted,
+/// drawn and tagged like everyone, under ids no player has.
+fn npcs_into(map: &Map, texts: &Texts, look: Look, out: &mut Vec<Drawn>) {
+    // Book ch. 13 (iterators): `zip` numbers the NPCs from `NPC_IDS`, and
+    // `filter_map` keeps the ones the client names.
+    let named = map
+        .npcs()
+        .iter()
+        .zip(NPC_IDS..)
+        .filter_map(|(npc, id)| npc_key(npc.role).map(|_| (npc, id)));
+    for (npc, id) in named {
+        let heading = match npc.facing {
+            NpcFacing::Down => top_sprite::Heading::Front,
+            NpcFacing::Up => top_sprite::Heading::Back,
+            NpcFacing::Left => top_sprite::Heading::Left,
+            NpcFacing::Right => top_sprite::Heading::Right,
+        };
+        let name = match npc.role {
+            NpcRole::Ferryman => Rc::clone(&texts.ferryman),
+            NpcRole::Master => continue,
+        };
+        out.push(Drawn {
+            id: PlayerId(id),
+            name,
+            look,
+            pos: Point::from(npc.at),
+            px: (i32::from(npc.at.x) * TILE, i32::from(npc.at.y) * TILE),
+            act: Act {
+                heading,
+                ..Act::default()
+            },
+            seat: None,
+            you: false,
+            alpha: 1.0,
+            hidden: false,
+            seat_depth: None,
+            seat_lift: 0,
+        });
+    }
+}
+
+/// How near the boat's front tile (in steps) the player must be for the
+/// boat's hint to show.
+const HINT_NEAR: i32 = 5;
+
+/// Where the boat's hint points this frame, in CSS pixels: the top of the
+/// boat's mast, when the player stands or walks within `HINT_NEAR` steps
+/// of its front tile and the boat is on screen.
+fn boat_hint(map: &Map, world: &World, cam: &Camera, dpr: f64, now: f64) -> Option<(i32, i32)> {
+    let you = world.your_tile(now)?;
+    let boat = map.objects().iter().find(|o| {
+        o.sailing_front.is_some_and(|f| {
+            let (dx, dy) = (
+                i32::from(f.x) - i32::from(you.x),
+                i32::from(f.y) - i32::from(you.y),
+            );
+            dx.abs().max(dy.abs()) <= HINT_NEAR
+        })
+    })?;
+    let wx = i32::from(boat.origin.x) * TILE + i32::from(boat.width) * TILE / 2;
+    let wy = i32::from(boat.origin.y) * TILE - i32::from(boat.height_px) + 4;
+    let css = |world_px: i32, cam_px: i32| {
+        (f64::from((world_px - cam_px) * cam.zoom) / dpr).round() as i32
+    };
+    let (x, y) = (css(wx, cam.x), css(wy, cam.y));
+    let (w, h) = (
+        (f64::from(cam.w * cam.zoom) / dpr) as i32,
+        (f64::from(cam.h * cam.zoom) / dpr) as i32,
+    );
+    ((0..w).contains(&x) && (40..h).contains(&y)).then_some((x, y))
+}
+
 /// A player as the depth sort sees it, from its pixel-locked
 /// position (`Drawn::px`), the same the camera follows, so it never jitters
 /// and walks a diagonal without a staircase.
@@ -1994,6 +2182,8 @@ pub struct SceneHud {
     pub lang: Lang,
     /// A tap on another player opens their card; any other tap closes it.
     pub on_pick: Callback<Option<Picked>>,
+    /// The boat opens the dock panel (M4 Task 10).
+    pub on_dock: Callback<()>,
 }
 
 /// Draws the scene on `canvas` and the minimap on `minimap`, and redraws

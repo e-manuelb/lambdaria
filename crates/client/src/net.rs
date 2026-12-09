@@ -148,7 +148,9 @@ impl Session {
                 | ServerMsg::BossResult { .. }
                 | ServerMsg::BossCoffee { .. }
                 | ServerMsg::BossOver { .. }
-                | ServerMsg::BossRefused { .. }),
+                | ServerMsg::BossRefused { .. }
+                | ServerMsg::IslandOpened { .. }
+                | ServerMsg::SailRefused { .. }),
             ) => {
                 self.room.push(msg);
                 Action::None
@@ -836,6 +838,26 @@ mod tests {
             ServerMsg::BossRefused {
                 reason: BossRefusal::SlowDown,
                 line: None,
+            },
+        ];
+        for msg in &msgs {
+            assert_eq!(session.on_text(&encode(msg)), Action::None);
+        }
+        assert_eq!(session.take_room_msgs(), msgs);
+    }
+
+    #[test]
+    fn sail_frames_reach_the_dock() {
+        use lambdaria_shared::content::{IslandRef, Track};
+        use lambdaria_shared::protocol::SailRefusal;
+
+        let mut session = Session::new();
+        let msgs = vec![
+            ServerMsg::SailRefused {
+                reason: SailRefusal::NotAtDock,
+            },
+            ServerMsg::IslandOpened {
+                island: IslandRef::new(Track::Java, "spring").unwrap(),
             },
         ];
         for msg in &msgs {
