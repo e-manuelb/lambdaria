@@ -770,6 +770,8 @@ mod tests {
                 view: QuestionView::Choice {
                     q: None,
                     options: vec!["a".to_string()],
+                    code: false,
+                    lang: None,
                 },
             },
             ServerMsg::QuestionResult {
@@ -807,6 +809,7 @@ mod tests {
             ServerMsg::BossStarted {
                 boss: BossId::new("b").unwrap(),
                 state,
+                lines: None,
             },
             ServerMsg::BossTurn {
                 view: BossView::Attack {
@@ -816,7 +819,11 @@ mod tests {
                     title: "t".to_string(),
                     text: "x".to_string(),
                     options: vec![tech.clone()],
+                    ticket: None,
                 },
+                n: 1,
+                of: 1,
+                phase: 1,
             },
             ServerMsg::BossResult {
                 right: false,
@@ -827,6 +834,7 @@ mod tests {
             ServerMsg::BossCoffee { healed: 25, state },
             ServerMsg::BossRefused {
                 reason: BossRefusal::SlowDown,
+                line: None,
             },
         ];
         for msg in &msgs {

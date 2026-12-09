@@ -726,6 +726,17 @@ impl Question {
         &self.text.why
     }
 
+    /// Whether the question comes with code (a `bug` or `complete` one,
+    /// or a choice made from the Atlas `codigo`).
+    pub(crate) fn has_code(&self) -> bool {
+        self.text.code.is_some()
+    }
+
+    /// The language of its code, if it names one.
+    pub(crate) fn lang(&self) -> Option<&str> {
+        self.lang.as_deref()
+    }
+
     /// How many options it has (none for a `bug` question).
     pub(crate) fn options(&self) -> usize {
         self.text.options.len()
@@ -740,9 +751,13 @@ impl Question {
             .filter_map(|&i| text.options.get(usize::from(i)).cloned())
             .collect();
         match self.key {
+            // A chapter's choice says nothing about code; the boss fight
+            // flags a phase 2 choice that comes with code (`boss.rs`).
             AnswerKey::Choice { .. } => QuestionView::Choice {
                 q: text.q.clone(),
                 options,
+                code: false,
+                lang: None,
             },
             AnswerKey::Bug { .. } => QuestionView::Bug {
                 q: text.q.clone(),

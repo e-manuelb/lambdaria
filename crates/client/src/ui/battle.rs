@@ -934,7 +934,7 @@ fn question_html(out: &mut String, c: &Ctx, play: &BattlePlay, view: &QuestionVi
     // Book ch. 6 (`match` on the question's kind): each kind draws its
     // own way to answer.
     match view {
-        QuestionView::Choice { q, options } => {
+        QuestionView::Choice { q, options, .. } => {
             if let Some(q) = q {
                 html::rich_in(out, "h4", "", q);
             }
@@ -2299,6 +2299,7 @@ mod tests {
                 total: 3,
                 phase: 1,
             },
+            lines: None,
         });
         assert_eq!(*play.screen(), Screen::Rules);
         let info = BattleInfo {

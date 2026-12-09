@@ -174,6 +174,18 @@ pub enum QuestionView {
     Choice {
         q: Option<String>,
         options: Vec<String>,
+        /// The options are code, drawn monospaced (the Atlas `codigo`
+        /// item: a choice that comes with code). Left out of the JSON
+        /// when `false`, so a plain choice looks as it did.
+        // Book ch. 6 (Option) and serde defaults: a field added to a view
+        // that old clients already decode. `default` reads a frame
+        // without it as `false` (or `None`), and `skip_serializing_if`
+        // leaves the empty value out of the JSON.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        code: bool,
+        /// The options' code language, when `code`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        lang: Option<String>,
     },
     /// Click the line with the bug (or the bad practice, or the flaw).
     Bug {
@@ -294,10 +306,51 @@ pub enum BossView {
         title: String,
         text: String,
         options: Vec<TechniqueId>,
+        /// The ticket's header, for a `ticket` attack (M4); left out of
+        /// the JSON otherwise. `text` stays the whole text, as before.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ticket: Option<TicketView>,
     },
     /// A phase 2 item: a question, with its options shuffled for this
     /// asking.
     Question { id: QuestionId, view: QuestionView },
+}
+
+/// What a boss says at each moment of a fight, in the player's language,
+/// as `ServerMsg::BossStarted` carries it (M4). None of these is an
+/// answer: they are the boss's taunts. The `locked` line travels alone, in
+/// `ServerMsg::BossRefused`.
+// Book ch. 5 (structs): a plain struct with named fields is the wire
+// shape; serde writes it as `{"start": ..., "phase2": ..., ...}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BossLines {
+    /// Said when the fight starts.
+    pub start: String,
+    /// Said when the attacks are over and phase 2 begins.
+    pub phase2: String,
+    /// Said by the boss when the player beats it.
+    pub defeat: String,
+    /// Said by the boss when the player's health runs out.
+    pub victory: String,
+}
+
+/// The header of a `ticket` attack card, as the content writes it at the
+/// start of the attack's text (`"INC-6120 · SEV-2 · Customers get 403..."`):
+/// the ticket's id and its severity, each when the text has it, and the
+/// text after them. Nothing here says which technique solves it.
+// Book ch. 5 (structs): the wire shape of the card's header. Book ch. 6
+// (Option): a ticket may have an id, a severity, both or neither.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TicketView {
+    /// The ticket's id, such as `INC-6120` or `TICKET-377`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// The severity, such as `SEV-2`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub severity: Option<String>,
+    /// The text after the header: the attack's `text` without the key and
+    /// the severity.
+    pub body: String,
 }
 
 /// Why a boss message was refused. Nothing changed on the server.
@@ -417,6 +470,8 @@ mod tests {
             serde_json::to_value(QuestionView::Choice {
                 q: None,
                 options: vec!["a".to_string()],
+                code: true,
+                lang: Some("java".to_string()),
             })
             .unwrap(),
             serde_json::to_value(QuestionView::Bug {
@@ -643,11 +698,216 @@ mod tests {
         let choice = QuestionView::Choice {
             q: Some("q".to_string()),
             options: vec!["a".to_string(), "b".to_string()],
+            code: false,
+            lang: None,
         };
         assert_eq!(
             serde_json::to_string(&choice).unwrap(),
             r#"{"kind":"choice","q":"q","options":["a","b"]}"#
         );
+        let code = QuestionView::Choice {
+            q: None,
+            options: vec!["a();".to_string()],
+            code: true,
+            lang: Some("java".to_string()),
+        };
+        assert_eq!(
+            serde_json::to_string(&code).unwrap(),
+            r#"{"kind":"choice","q":null,"options":["a();"],"code":true,"lang":"java"}"#
+        );
+    }
+
+    /// The M4 boss fields: a ticket's header, the boss's lines. Each
+    /// optional part is left out when empty.
+    #[test]
+    fn boss_lines_and_ticket_wire_format() {
+        let ticket = TicketView {
+            id: Some("INC-1".to_string()),
+            severity: None,
+            body: "b".to_string(),
+        };
+        assert_eq!(
+            serde_json::to_string(&ticket).unwrap(),
+            r#"{"id":"INC-1","body":"b"}"#
+        );
+        let lines = BossLines {
+            start: "s".to_string(),
+            phase2: "p".to_string(),
+            defeat: "d".to_string(),
+            victory: "v".to_string(),
+        };
+        assert_eq!(
+            serde_json::to_string(&lines).unwrap(),
+            r#"{"start":"s","phase2":"p","defeat":"d","victory":"v"}"#
+        );
+        let stack = BossView::Attack {
+            id: "a".to_string(),
+            format: AttackFormat::Stack,
+            name: "n".to_string(),
+            title: "t".to_string(),
+            text: "x".to_string(),
+            options: Vec::new(),
+            ticket: None,
+        };
+        assert_eq!(
+            serde_json::to_string(&stack).unwrap(),
+            r#"{"kind":"attack","id":"a","format":"stack","name":"n","title":"t","text":"x","options":[]}"#
+        );
+    }
+
+    /// Frames of a server older than the M4 fields still decode: no lines,
+    /// no counts (0), no ticket, a choice that is not code, no line on a
+    /// refusal (ADR 020: additive only).
+    // Book ch. 11 (tests): the old wire text is pinned as a string, so a
+    // change that breaks old frames fails here.
+    #[test]
+    fn old_boss_frames_still_decode() {
+        use crate::protocol::{ServerMsg, decode};
+
+        let started = r#"{"v":2,"msg":{"type":"boss_started","boss":"lag-wraith","state":{"hp":100,"coffees":2,"boss_life":2,"total":2,"phase":1}}}"#;
+        let Ok(ServerMsg::BossStarted { lines, .. }) = decode::<ServerMsg>(started) else {
+            panic!("expected a BossStarted");
+        };
+        assert_eq!(lines, None);
+
+        let attack = r#"{"v":2,"msg":{"type":"boss_turn","view":{"kind":"attack","id":"a","format":"ticket","name":"n","title":"t","text":"x","options":["set-timeouts"]}}}"#;
+        let Ok(ServerMsg::BossTurn {
+            view: BossView::Attack { ticket, .. },
+            n,
+            of,
+            phase,
+        }) = decode::<ServerMsg>(attack)
+        else {
+            panic!("expected an attack turn");
+        };
+        assert_eq!((ticket, n, of, phase), (None, 0, 0, 0));
+
+        let question = r#"{"v":2,"msg":{"type":"boss_turn","view":{"kind":"question","id":"p2-1","view":{"kind":"choice","q":null,"options":["a"]}}}}"#;
+        let Ok(ServerMsg::BossTurn {
+            view:
+                BossView::Question {
+                    view: QuestionView::Choice { code, lang, .. },
+                    ..
+                },
+            ..
+        }) = decode::<ServerMsg>(question)
+        else {
+            panic!("expected a question turn");
+        };
+        assert_eq!((code, lang), (false, None));
+
+        let refused = r#"{"v":2,"msg":{"type":"boss_refused","reason":{"locked":{"missing":"unknown_boss"}}}}"#;
+        let Ok(ServerMsg::BossRefused { line, .. }) = decode::<ServerMsg>(refused) else {
+            panic!("expected a BossRefused");
+        };
+        assert_eq!(line, None);
+    }
+
+    /// New frames decode with a decoder built before the M4 fields
+    /// (replayed here with the old shapes): serde ignores the fields it
+    /// does not know, as for every message (none uses
+    /// `deny_unknown_fields`).
+    #[test]
+    fn new_boss_frames_decode_into_old_shapes() {
+        use crate::battle::BattleState;
+        use crate::protocol::{ServerMsg, encode};
+
+        #[derive(Debug, Deserialize)]
+        #[serde(tag = "type", rename_all = "snake_case")]
+        #[allow(dead_code, clippy::enum_variant_names)]
+        enum OldServerMsg {
+            BossStarted { boss: BossId, state: BattleState },
+            BossTurn { view: OldBossView },
+            BossRefused { reason: BossRefusal },
+        }
+        #[derive(Debug, Deserialize)]
+        #[serde(tag = "kind", rename_all = "snake_case")]
+        #[allow(dead_code)]
+        enum OldBossView {
+            Attack {
+                id: String,
+                format: AttackFormat,
+                name: String,
+                title: String,
+                text: String,
+                options: Vec<TechniqueId>,
+            },
+            Question {
+                id: QuestionId,
+                view: OldQuestionView,
+            },
+        }
+        #[derive(Debug, Deserialize)]
+        #[serde(tag = "kind", rename_all = "lowercase")]
+        #[allow(dead_code)]
+        enum OldQuestionView {
+            Choice {
+                q: Option<String>,
+                options: Vec<String>,
+            },
+        }
+        #[derive(Debug, Deserialize)]
+        #[allow(dead_code)]
+        struct OldEnvelope {
+            v: u16,
+            msg: OldServerMsg,
+        }
+
+        let state = crate::battle::Battle::new(1, 1).state();
+        let msgs = [
+            ServerMsg::BossStarted {
+                boss: BossId::new("lag-wraith").unwrap(),
+                state,
+                lines: Some(BossLines {
+                    start: "s".to_string(),
+                    phase2: "p".to_string(),
+                    defeat: "d".to_string(),
+                    victory: "v".to_string(),
+                }),
+            },
+            ServerMsg::BossTurn {
+                view: BossView::Attack {
+                    id: "a".to_string(),
+                    format: AttackFormat::Ticket,
+                    name: "n".to_string(),
+                    title: "t".to_string(),
+                    text: "INC-1 · x".to_string(),
+                    options: vec![TechniqueId::new("set-timeouts").unwrap()],
+                    ticket: Some(TicketView {
+                        id: Some("INC-1".to_string()),
+                        severity: None,
+                        body: "x".to_string(),
+                    }),
+                },
+                n: 1,
+                of: 1,
+                phase: 1,
+            },
+            ServerMsg::BossTurn {
+                view: BossView::Question {
+                    id: QuestionId::new("p2-1").unwrap(),
+                    view: QuestionView::Choice {
+                        q: None,
+                        options: vec!["a();".to_string()],
+                        code: true,
+                        lang: Some("java".to_string()),
+                    },
+                },
+                n: 1,
+                of: 1,
+                phase: 2,
+            },
+            ServerMsg::BossRefused {
+                reason: BossRefusal::Locked {
+                    missing: Missing::UnknownBoss,
+                },
+                line: Some("l".to_string()),
+            },
+        ];
+        for msg in msgs {
+            let wire = encode(&msg);
+            assert!(serde_json::from_str::<OldEnvelope>(&wire).is_ok(), "{wire}");
+        }
     }
 
     #[test]
@@ -694,6 +954,12 @@ mod tests {
             ServerMsg::BossStarted {
                 boss: BossId::new("lag-wraith").unwrap(),
                 state,
+                lines: Some(BossLines {
+                    start: "s".to_string(),
+                    phase2: "p".to_string(),
+                    defeat: "d".to_string(),
+                    victory: "v".to_string(),
+                }),
             },
             ServerMsg::BossTurn {
                 view: BossView::Attack {
@@ -701,9 +967,17 @@ mod tests {
                     format: AttackFormat::Ticket,
                     name: "n".to_string(),
                     title: "t".to_string(),
-                    text: "x".to_string(),
+                    text: "TICKET-1 · x".to_string(),
                     options: vec![TechniqueId::new("set-timeouts").unwrap()],
+                    ticket: Some(TicketView {
+                        id: Some("TICKET-1".to_string()),
+                        severity: None,
+                        body: "x".to_string(),
+                    }),
                 },
+                n: 1,
+                of: 1,
+                phase: 1,
             },
             ServerMsg::BossTurn {
                 view: BossView::Question {
@@ -711,8 +985,13 @@ mod tests {
                     view: QuestionView::Choice {
                         q: None,
                         options: vec!["a".to_string()],
+                        code: true,
+                        lang: Some("java".to_string()),
                     },
                 },
+                n: 1,
+                of: 1,
+                phase: 2,
             },
             ServerMsg::BossResult {
                 right: false,
@@ -731,6 +1010,7 @@ mod tests {
                 reason: BossRefusal::Locked {
                     missing: Missing::Masters(vec![MasterId::new("round-trip-time").unwrap()]),
                 },
+                line: Some("l".to_string()),
             },
         ];
         for msg in msgs {

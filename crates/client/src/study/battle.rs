@@ -229,11 +229,11 @@ impl BattlePlay {
         // Book ch. 6 (match): the boss frames change the fight; any other
         // frame leaves it as it is.
         match msg {
-            ServerMsg::BossStarted { boss, state } if *boss == self.boss => {
+            ServerMsg::BossStarted { boss, state, .. } if *boss == self.boss => {
                 self.state = Some(*state);
                 self.screen = Screen::Rules;
             }
-            ServerMsg::BossTurn { view } => {
+            ServerMsg::BossTurn { view, .. } => {
                 if self.result.is_some() {
                     self.next = Some(view.clone());
                 } else {
@@ -273,7 +273,7 @@ impl BattlePlay {
                     self.screen = Screen::Ended { won: *won };
                 }
             }
-            ServerMsg::BossRefused { reason } => self.refused(reason),
+            ServerMsg::BossRefused { reason, .. } => self.refused(reason),
             _ => return false,
         }
         true
@@ -415,6 +415,7 @@ mod tests {
             title: "orders-api".to_string(),
             text: "x".to_string(),
             options: options.iter().map(|o| tech(o)).collect(),
+            ticket: None,
         }
     }
 
@@ -431,8 +432,14 @@ mod tests {
         play.on_server(&ServerMsg::BossStarted {
             boss: boss(),
             state: s,
+            lines: None,
         });
-        play.on_server(&ServerMsg::BossTurn { view });
+        play.on_server(&ServerMsg::BossTurn {
+            view,
+            n: 1,
+            of: 1,
+            phase: 1,
+        });
         play.begin();
         play
     }
@@ -445,9 +452,13 @@ mod tests {
         play.on_server(&ServerMsg::BossStarted {
             boss: boss(),
             state: state(100, 2, 3, 1),
+            lines: None,
         });
         play.on_server(&ServerMsg::BossTurn {
             view: attack(&["a", "b"]),
+            n: 1,
+            of: 1,
+            phase: 1,
         });
         assert_eq!(play.coffee(), Coffee::Off, "the rules are on screen");
         play.begin();
@@ -503,6 +514,8 @@ mod tests {
             question(QuestionView::Choice {
                 q: None,
                 options: vec!["x".into(), "y".into()],
+                code: false,
+                lang: None,
             }),
             state(100, 2, 1, 2),
         );
@@ -551,8 +564,15 @@ mod tests {
         let q = question(QuestionView::Choice {
             q: Some("Which?".into()),
             options: vec!["x".into(), "y".into()],
+            code: false,
+            lang: None,
         });
-        play.on_server(&ServerMsg::BossTurn { view: q.clone() });
+        play.on_server(&ServerMsg::BossTurn {
+            view: q.clone(),
+            n: 1,
+            of: 1,
+            phase: 1,
+        });
         assert!(matches!(play.turn(), Some(BossView::Attack { .. })));
         assert_eq!(
             play.result().map(|r| &r.reveal),
@@ -573,7 +593,12 @@ mod tests {
             state: state(75, 2, 1, 2),
         });
         assert_eq!(play.errors(), 1);
-        play.on_server(&ServerMsg::BossTurn { view: q.clone() });
+        play.on_server(&ServerMsg::BossTurn {
+            view: q.clone(),
+            n: 1,
+            of: 1,
+            phase: 1,
+        });
         play.go_on();
         play.answer(BossPick::Answer(Pick::Option(0)));
         play.on_server(&ServerMsg::BossResult {
@@ -600,6 +625,7 @@ mod tests {
             reason: BossRefusal::Locked {
                 missing: Missing::Masters(Vec::new()),
             },
+            line: None,
         });
         assert!(matches!(play.screen(), Screen::Locked(_)));
 
@@ -607,6 +633,7 @@ mod tests {
         play.answer(BossPick::Technique(tech("a")));
         play.on_server(&ServerMsg::BossRefused {
             reason: BossRefusal::SlowDown,
+            line: None,
         });
         assert!(play.can_pick(), "nothing changed: answer again");
         play.on_disconnect();
@@ -617,6 +644,7 @@ mod tests {
         assert!(!other.on_server(&ServerMsg::BossStarted {
             boss: BossId::new("other").unwrap(),
             state: state(100, 2, 3, 1),
+            lines: None,
         }));
     }
 }

@@ -20,13 +20,15 @@ use lambdaria_shared::battle::BattleState;
 use lambdaria_shared::content::{BossId, IslandRef, TechniqueId};
 use lambdaria_shared::progress::{ChapterProgress, Missing, open_islands};
 use lambdaria_shared::protocol::{ClientMsg, ErrorCode, Lang, Pick, ServerMsg, decode};
-use lambdaria_shared::study::{BossPick, BossRefusal, BossView, QuestionView, ReceiptKind};
+use lambdaria_shared::study::{
+    BossLines, BossPick, BossRefusal, BossView, QuestionView, ReceiptKind, TicketView,
+};
 use sqlx::PgPool;
 use tokio_tungstenite::tungstenite::Message;
 
 mod support;
 
-use support::chat::account;
+use support::chat::{account, join};
 use support::study::{
     Recorder, catalog, copy_tree, is_study, m, play_rtt_chapter_1, spawn_study_server, start,
     studier, study_settings, study_trees,
@@ -88,12 +90,25 @@ fn option(shown: u8) -> ClientMsg {
 }
 
 fn refused(reason: BossRefusal) -> ServerMsg {
-    ServerMsg::BossRefused { reason }
+    ServerMsg::BossRefused { reason, line: None }
 }
 
 fn locked(missing: Missing) -> ServerMsg {
     refused(BossRefusal::Locked { missing })
 }
+
+/// A `Locked` refusal of a boss that exists: it carries the boss's
+/// `locked` line (M4).
+fn locked_saying(missing: Missing, line: &str) -> ServerMsg {
+    ServerMsg::BossRefused {
+        reason: BossRefusal::Locked { missing },
+        line: Some(line.to_string()),
+    }
+}
+
+/// The lag wraith's and the sort golem's `locked` lines, in English.
+const LAG_LOCKED: &str = "Learn to time a round trip first.";
+const SORT_LOCKED: &str = "Learn to sort first.";
 
 fn state(hp: u8, coffees: u8, boss_life: u32, phase: u8) -> BattleState {
     BattleState {
@@ -131,6 +146,7 @@ fn attack_options(turn: &ServerMsg) -> &[TechniqueId] {
     match turn {
         ServerMsg::BossTurn {
             view: BossView::Attack { options, .. },
+            ..
         } => options,
         other => panic!("expected an attack turn, got {other:?}"),
     }
@@ -145,6 +161,7 @@ fn shown(turn: &ServerMsg, text: &str) -> u8 {
                     view: QuestionView::Choice { options, .. },
                     ..
                 },
+            ..
         } => options,
         other => panic!("expected a choice question turn, got {other:?}"),
     };
@@ -202,11 +219,14 @@ async fn boss_locked_until_masters_done(pool: PgPool) {
     // The boss needs its masters; the next island's boss needs its island.
     assert_eq!(
         rec.ask(start_boss(LAG)).await,
-        locked(Missing::Masters(vec![m("round-trip-time")]))
+        locked_saying(Missing::Masters(vec![m("round-trip-time")]), LAG_LOCKED)
     );
     assert_eq!(
         rec.ask(start_boss("sort-golem")).await,
-        locked(Missing::IslandLocked(island("core/algorithms")))
+        locked_saying(
+            Missing::IslandLocked(island("core/algorithms")),
+            SORT_LOCKED
+        )
     );
     assert_eq!(
         rec.ask(start_boss("no-such-boss")).await,
@@ -215,19 +235,18 @@ async fn boss_locked_until_masters_done(pool: PgPool) {
 
     // Done on another tab: the progress is read again at `StartBoss`.
     rtt_done(&pool, id).await;
-    assert_eq!(
+    assert!(matches!(
         rec.ask(start_boss(LAG)).await,
-        ServerMsg::BossStarted {
-            boss: b(LAG),
-            state: state(100, 2, 2, 1),
-        }
-    );
+        ServerMsg::BossStarted { boss, state: started, .. }
+            if boss == b(LAG) && started == state(100, 2, 2, 1)
+    ));
     let turn = rec.next().await;
     assert!(
         matches!(
             turn,
             ServerMsg::BossTurn {
-                view: BossView::Attack { .. }
+                view: BossView::Attack { .. },
+                ..
             }
         ),
         "{turn:?}"
@@ -261,6 +280,7 @@ async fn options_include_right_technique_at_most_8(pool: PgPool) {
                 options,
                 ..
             },
+        ..
     } = &turn
     else {
         panic!("expected an attack turn, got {turn:?}");
@@ -300,9 +320,12 @@ async fn right_technique_only_in_result(pool: PgPool) {
         .keys()
         .map(String::as_str)
         .collect();
+    // The fixture's attack is a ticket: its header (M4) is there too.
     assert_eq!(
         keys,
-        BTreeSet::from(["kind", "id", "format", "name", "title", "text", "options"])
+        BTreeSet::from([
+            "kind", "id", "format", "name", "title", "text", "options", "ticket"
+        ])
     );
     let before = rec.received().join("\n");
     assert!(!before.contains(LAG_ATTACK_WHY));
@@ -413,7 +436,7 @@ async fn victory_records_and_opens_next_island(pool: PgPool) {
     );
     assert_eq!(
         rec.ask(start_boss("sort-golem")).await,
-        locked(Missing::Masters(vec![m("sorting")]))
+        locked_saying(Missing::Masters(vec![m("sorting")]), SORT_LOCKED)
     );
 
     // A beaten boss can be fought again; nothing more is recorded.
@@ -484,7 +507,7 @@ async fn boss_on_other_island_for_guest_is_refused(pool: PgPool) {
     // The first island's boss is the guest's to earn.
     assert_eq!(
         rec.ask(start_boss(LAG)).await,
-        locked(Missing::Masters(vec![m("round-trip-time")]))
+        locked_saying(Missing::Masters(vec![m("round-trip-time")]), LAG_LOCKED)
     );
 }
 
@@ -679,13 +702,14 @@ async fn start_boss_frames_follow_the_protocol(pool: PgPool) {
         r#"{"v":2,"msg":{"type":"start_boss","boss":"lag-wraith"},"extra":1}"#,
     ];
     for frame in extra {
-        assert_eq!(
-            ask_raw(&mut rec, frame).await,
-            ServerMsg::BossStarted {
-                boss: b(LAG),
-                state: state(100, 2, 2, 1),
-            },
-            "{frame}"
+        let started = ask_raw(&mut rec, frame).await;
+        assert!(
+            matches!(
+                &started,
+                ServerMsg::BossStarted { boss, state: at, .. }
+                    if *boss == b(LAG) && *at == state(100, 2, 2, 1)
+            ),
+            "{frame}: {started:?}"
         );
         rec.next().await;
     }
@@ -891,4 +915,616 @@ async fn guest_victory_sends_island_opened(pool: PgPool) {
         }
     );
     assert_nothing_pending(&mut rec).await;
+}
+
+// ---------------------------------------------------------------------------
+// M4 Task 3: the boss's lines, the turn's counters, a ticket's header and
+// code options. None of them is an answer (ADR 004, ADR 033).
+// ---------------------------------------------------------------------------
+
+/// The boss fixtures with `tests/fixtures/boss-items` on top: the lag
+/// wraith with two attacks (a ticket and a stack trace) and two phase 2
+/// items (a plain choice and a code choice), imported with the quiz.
+async fn items_catalog(pool: &PgPool) -> Arc<Catalog> {
+    let (content, quiz) = study_trees();
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    for extra in ["boss", "boss-items"] {
+        let tree = fixtures.join(extra);
+        if tree.join("content").exists() {
+            copy_tree(&tree.join("content"), &content);
+        }
+        copy_tree(&tree.join("quiz"), &quiz);
+    }
+    import::run(pool, &content, Some(&quiz), None)
+        .await
+        .expect("the boss item fixtures import");
+    ContentStore::load_active(pool)
+        .await
+        .expect("the catalog loads")
+}
+
+/// The `boss-items` lag wraith: each attack's id, right technique and why,
+/// and each phase 2 item's right and wrong option and why (English).
+const ITEMS_ATTACKS: [(&str, &str, &str); 2] = [
+    (
+        "endless-spinner",
+        LAG_RIGHT,
+        "Without a timeout the page waits forever; set one and show an error.",
+    ),
+    (
+        "slow-echo",
+        LAG_OTHER,
+        "Measure the round trip before blaming the server.",
+    ),
+];
+const ITEMS_P2: [(&str, &str, &str, &str); 2] = [
+    ("p2-1", LAG_P2_RIGHT, LAG_P2_WRONG, LAG_P2_WHY),
+    (
+        "p2-2",
+        "client.call(Duration.ofSeconds(2));",
+        "client.call();",
+        "A call with a deadline gives up instead of waiting forever.",
+    ),
+];
+
+/// The right technique of the attack `id` of the `boss-items` wraith, and
+/// a wrong one it offers.
+fn items_attack(id: &str) -> (&'static str, &'static str) {
+    let (_, right, _) = ITEMS_ATTACKS
+        .iter()
+        .find(|(attack, ..)| *attack == id)
+        .expect("a fixture attack");
+    let wrong = if *right == LAG_RIGHT {
+        LAG_OTHER
+    } else {
+        LAG_RIGHT
+    };
+    (right, wrong)
+}
+
+/// The right and the wrong option of the phase 2 item `id`.
+fn items_question(id: &str) -> (&'static str, &'static str) {
+    let (_, right, wrong, _) = ITEMS_P2
+        .iter()
+        .find(|(item, ..)| *item == id)
+        .expect("a fixture item");
+    (right, wrong)
+}
+
+/// The `n`, `of` and `phase` of a `BossTurn`.
+fn counts(turn: &ServerMsg) -> (u8, u8, u8) {
+    match turn {
+        ServerMsg::BossTurn { n, of, phase, .. } => (*n, *of, *phase),
+        other => panic!("expected a turn, got {other:?}"),
+    }
+}
+
+/// The id of the item a `BossTurn` asks.
+fn turn_id(turn: &ServerMsg) -> String {
+    match turn {
+        ServerMsg::BossTurn {
+            view: BossView::Attack { id, .. },
+            ..
+        } => id.clone(),
+        ServerMsg::BossTurn {
+            view: BossView::Question { id, .. },
+            ..
+        } => id.as_str().to_string(),
+        other => panic!("expected a turn, got {other:?}"),
+    }
+}
+
+/// Answers the item `turn` asks, right or wrong, and returns the result.
+async fn answer_turn(rec: &mut Recorder, turn: &ServerMsg, right: bool) -> ServerMsg {
+    let id = turn_id(turn);
+    let msg = match turn {
+        ServerMsg::BossTurn {
+            view: BossView::Attack { .. },
+            ..
+        } => {
+            let (good, bad) = items_attack(&id);
+            technique(if right { good } else { bad })
+        }
+        _ => {
+            let (good, bad) = items_question(&id);
+            option(shown(turn, if right { good } else { bad }))
+        }
+    };
+    let result = rec.ask(msg).await;
+    assert!(
+        matches!(result, ServerMsg::BossResult { right: r, .. } if r == right),
+        "{result:?}"
+    );
+    result
+}
+
+/// An account that has done `round-trip-time`, joined in `lang`.
+async fn rtt_player(pool: &PgPool, addr: std::net::SocketAddr, name: &str, lang: Lang) -> Recorder {
+    let (id, cookie) = account(pool, name, lang, 0).await;
+    rtt_done(pool, id).await;
+    Recorder::new(join(addr, Some(&cookie), lang).await.client)
+}
+
+fn lines(start: &str, phase2: &str, defeat: &str, victory: &str) -> BossLines {
+    BossLines {
+        start: start.to_string(),
+        phase2: phase2.to_string(),
+        defeat: defeat.to_string(),
+        victory: victory.to_string(),
+    }
+}
+
+/// `BossStarted` carries the boss's four fight lines in the player's
+/// language: English for an English player, Portuguese for a Portuguese
+/// one.
+// Book ch. 11 (tests): one test per behavior, each over a fresh database
+// (`sqlx::test`) and a server of its own.
+#[sqlx::test]
+async fn boss_started_has_lines_in_player_language(pool: PgPool) {
+    let catalog = boss_catalog(&pool).await;
+    let addr = spawn_study_server(study_settings(), Some(pool.clone()), Some(catalog)).await;
+
+    let mut en = rtt_player(&pool, addr, "ada", Lang::En).await;
+    let ServerMsg::BossStarted { lines: got, .. } = en.ask(start_boss(LAG)).await else {
+        panic!("expected a BossStarted");
+    };
+    assert_eq!(
+        got,
+        Some(lines(
+            "Wait for me. Forever.",
+            "You cut me short? Then answer this.",
+            "Three seconds... was all I had.",
+            "Still waiting? Good.",
+        ))
+    );
+
+    let mut pt = rtt_player(&pool, addr, "bia", Lang::Pt).await;
+    let ServerMsg::BossStarted { lines: got, .. } = pt.ask(start_boss(LAG)).await else {
+        panic!("expected a BossStarted");
+    };
+    assert_eq!(
+        got,
+        Some(lines(
+            "Espere por mim. Para sempre.",
+            "Você me cortou? Então responda isto.",
+            "Três segundos... era tudo o que eu tinha.",
+            "Ainda esperando? Ótimo.",
+        ))
+    );
+    // The `locked` line is not among them: it belongs to a refusal.
+    let started = pt.received().last().unwrap().to_string();
+    assert!(started.contains("boss_started"), "{started}");
+    assert!(!started.contains("medir uma ida e volta"), "{started}");
+}
+
+/// A `Locked` refusal of a boss that exists carries its `locked` line in
+/// the player's language; an unknown boss and the other refusals carry
+/// none, and leave `line` out of the JSON.
+#[sqlx::test]
+async fn locked_refusal_has_locked_line(pool: PgPool) {
+    let catalog = boss_catalog(&pool).await;
+    let addr = spawn_study_server(study_settings(), Some(pool.clone()), Some(catalog)).await;
+
+    let (_, cookie) = account(&pool, "ada", Lang::En, 0).await;
+    let (mut rec, ..) = studier(addr, Some(&cookie)).await;
+    assert_eq!(
+        rec.ask(start_boss(LAG)).await,
+        locked_saying(Missing::Masters(vec![m("round-trip-time")]), LAG_LOCKED)
+    );
+    assert_eq!(
+        rec.ask(start_boss("no-such-boss")).await,
+        locked(Missing::UnknownBoss)
+    );
+    let unknown = rec.received().last().unwrap().to_string();
+    assert!(!unknown.contains("\"line\""), "{unknown}");
+
+    let (_, cookie) = account(&pool, "bia", Lang::Pt, 0).await;
+    let mut pt = Recorder::new(join(addr, Some(&cookie), Lang::Pt).await.client);
+    assert_eq!(
+        pt.ask(start_boss(LAG)).await,
+        locked_saying(
+            Missing::Masters(vec![m("round-trip-time")]),
+            "Aprenda a medir uma ida e volta primeiro."
+        )
+    );
+
+    // A guest at another island's boss is not `Locked`: no line.
+    let (mut guest, ..) = studier(addr, None).await;
+    assert_eq!(
+        guest.ask(start_boss("sort-golem")).await,
+        refused(BossRefusal::SignInToPlay)
+    );
+}
+
+/// Each turn counts its item within its phase: `n` is the items of the
+/// phase beaten so far plus one, so a wrong answer keeps it; `of` is the
+/// phase's size; phase 2 starts again from 1.
+#[sqlx::test]
+async fn turn_counts_items_per_phase(pool: PgPool) {
+    let catalog = items_catalog(&pool).await;
+    let addr = spawn_study_server(study_settings(), Some(pool.clone()), Some(catalog)).await;
+    let mut rec = rtt_player(&pool, addr, "ada", Lang::En).await;
+
+    rec.ask(start_boss(LAG)).await;
+    // Phase 1: wrong (the count stays), then right twice.
+    let turn = rec.next().await;
+    assert_eq!(counts(&turn), (1, 2, 1));
+    answer_turn(&mut rec, &turn, false).await;
+    let turn = rec.next().await;
+    assert_eq!(counts(&turn), (1, 2, 1));
+    answer_turn(&mut rec, &turn, true).await;
+    let turn = rec.next().await;
+    assert_eq!(counts(&turn), (2, 2, 1));
+    answer_turn(&mut rec, &turn, true).await;
+    // Phase 2, counted on its own.
+    let turn = rec.next().await;
+    assert_eq!(counts(&turn), (1, 2, 2));
+    answer_turn(&mut rec, &turn, false).await;
+    let turn = rec.next().await;
+    assert_eq!(counts(&turn), (1, 2, 2));
+    answer_turn(&mut rec, &turn, true).await;
+    let turn = rec.next().await;
+    assert_eq!(counts(&turn), (2, 2, 2));
+    answer_turn(&mut rec, &turn, true).await;
+    assert!(matches!(
+        rec.next().await,
+        ServerMsg::BossOver { won: true, .. }
+    ));
+}
+
+/// A `ticket` attack carries its header: the id and the severity the
+/// content writes at the start of its text, and the text after them. Its
+/// `text` stays whole, for older clients. Other formats carry none.
+#[sqlx::test]
+async fn ticket_attack_has_header_fields(pool: PgPool) {
+    let catalog = items_catalog(&pool).await;
+    let addr = spawn_study_server(study_settings(), Some(pool.clone()), Some(catalog)).await;
+    let mut rec = rtt_player(&pool, addr, "ada", Lang::En).await;
+
+    rec.ask(start_boss(LAG)).await;
+    let mut seen = BTreeSet::new();
+    for _ in 0..2 {
+        let turn = rec.next().await;
+        let ServerMsg::BossTurn {
+            view: BossView::Attack {
+                id, text, ticket, ..
+            },
+            ..
+        } = &turn
+        else {
+            panic!("expected an attack, got {turn:?}");
+        };
+        match id.as_str() {
+            "endless-spinner" => {
+                assert_eq!(
+                    text,
+                    "INC-4021 · SEV-2 · The checkout page spins for minutes when the payment service is slow."
+                );
+                assert_eq!(
+                    ticket,
+                    &Some(TicketView {
+                        id: Some("INC-4021".to_string()),
+                        severity: Some("SEV-2".to_string()),
+                        body:
+                            "The checkout page spins for minutes when the payment service is slow."
+                                .to_string(),
+                    })
+                );
+            }
+            "slow-echo" => assert_eq!(ticket, &None),
+            other => panic!("unexpected attack {other}"),
+        }
+        seen.insert(id.clone());
+        answer_turn(&mut rec, &turn, true).await;
+    }
+    assert_eq!(seen.len(), 2);
+
+    // The M3 wraith's ticket has an id and no severity.
+    let catalog = boss_catalog(&pool).await;
+    let addr = spawn_study_server(study_settings(), Some(pool.clone()), Some(catalog)).await;
+    let mut rec = rtt_player(&pool, addr, "bia", Lang::En).await;
+    rec.ask(start_boss(LAG)).await;
+    let turn = rec.next().await;
+    let ServerMsg::BossTurn {
+        view: BossView::Attack { ticket, .. },
+        ..
+    } = turn
+    else {
+        panic!("expected an attack");
+    };
+    assert_eq!(
+        ticket,
+        Some(TicketView {
+            id: Some("TICKET-1".to_string()),
+            severity: None,
+            body: "The checkout page spins for minutes when the payment service is slow."
+                .to_string(),
+        })
+    );
+}
+
+/// A phase 2 choice that comes with code (the Atlas `codigo`) says its
+/// options are code, and in which language; a plain choice says nothing,
+/// and its JSON is what it was.
+#[sqlx::test]
+async fn code_options_flagged(pool: PgPool) {
+    let catalog = items_catalog(&pool).await;
+    let addr = spawn_study_server(study_settings(), Some(pool.clone()), Some(catalog)).await;
+    let mut rec = rtt_player(&pool, addr, "ada", Lang::En).await;
+
+    rec.ask(start_boss(LAG)).await;
+    for _ in 0..2 {
+        let turn = rec.next().await;
+        answer_turn(&mut rec, &turn, true).await;
+    }
+    for _ in 0..2 {
+        let turn = rec.next().await;
+        let raw: serde_json::Value =
+            serde_json::from_str(rec.received().last().unwrap()).expect("JSON");
+        let ServerMsg::BossTurn {
+            view:
+                BossView::Question {
+                    id,
+                    view: QuestionView::Choice { code, lang, .. },
+                },
+            ..
+        } = &turn
+        else {
+            panic!("expected a choice, got {turn:?}");
+        };
+        let view = raw["msg"]["view"]["view"].as_object().unwrap();
+        match id.as_str() {
+            "p2-1" => {
+                assert_eq!((code, lang), (&false, &None));
+                assert!(!view.contains_key("code") && !view.contains_key("lang"));
+            }
+            "p2-2" => {
+                assert_eq!((code, lang.as_deref()), (&true, Some("java")));
+                assert_eq!(view["code"], serde_json::json!(true));
+            }
+            other => panic!("unexpected item {other}"),
+        }
+        answer_turn(&mut rec, &turn, true).await;
+    }
+}
+
+/// Every JSON object key in `value`, at any depth.
+fn json_keys(value: &serde_json::Value, keys: &mut BTreeSet<String>) {
+    match value {
+        serde_json::Value::Object(map) => {
+            for (key, inner) in map {
+                keys.insert(key.clone());
+                json_keys(inner, keys);
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                json_keys(item, keys);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The capture test of M3, extended to the M4 fields: a whole fight, each
+/// item first answered wrong, with a coffee. Every frame before a
+/// `BossResult` has only the fields a player needs to answer (the lines,
+/// the counters, the ticket's header and the code flag among them, none of
+/// them a key); no item's explanation is sent before its first result;
+/// `reveal` travels only in `BossResult`.
+#[sqlx::test]
+async fn no_key_in_any_frame_before_answer(pool: PgPool) {
+    let catalog = items_catalog(&pool).await;
+    let addr = spawn_study_server(study_settings(), Some(pool.clone()), Some(catalog)).await;
+    let mut rec = rtt_player(&pool, addr, "ada", Lang::En).await;
+    let skip = rec.received().len();
+
+    rec.ask(start_boss(LAG)).await;
+    let mut answered = BTreeSet::new();
+    let mut wrongs = 0;
+    let mut coffee = false;
+    let over = loop {
+        let turn = rec.next().await;
+        if matches!(turn, ServerMsg::BossOver { .. }) {
+            break turn;
+        }
+        // Two wrong answers in, a coffee keeps the player standing.
+        if wrongs == 2 && !coffee {
+            coffee = true;
+            assert!(matches!(
+                rec.ask(ClientMsg::DrinkCoffee).await,
+                ServerMsg::BossCoffee { .. }
+            ));
+        }
+        // The first asking of each item is answered wrong.
+        let right = !answered.insert(turn_id(&turn));
+        if !right {
+            wrongs += 1;
+        }
+        answer_turn(&mut rec, &turn, right).await;
+    };
+    assert!(matches!(over, ServerMsg::BossOver { won: true, .. }));
+    assert_eq!(wrongs, 4);
+
+    // The fields a frame before an answer may have.
+    let allowed: BTreeSet<&str> = BTreeSet::from([
+        "v",
+        "msg",
+        "type",
+        "boss",
+        "state",
+        "hp",
+        "coffees",
+        "boss_life",
+        "total",
+        "phase",
+        "lines",
+        "start",
+        "phase2",
+        "defeat",
+        "victory",
+        "view",
+        "kind",
+        "id",
+        "format",
+        "name",
+        "title",
+        "text",
+        "options",
+        "ticket",
+        "severity",
+        "body",
+        "n",
+        "of",
+        "q",
+        "code",
+        "lang",
+        "healed",
+    ]);
+    let whys: Vec<&str> = ITEMS_ATTACKS
+        .iter()
+        .map(|(.., why)| *why)
+        .chain(ITEMS_P2.iter().map(|(.., why)| *why))
+        .collect();
+    let frames: Vec<&str> = rec.received().into_iter().skip(skip).collect();
+    let mut results = 0;
+    for frame in &frames {
+        let value: serde_json::Value = serde_json::from_str(frame).expect("JSON");
+        let kind = value["msg"]["type"].as_str().unwrap().to_string();
+        if kind == "boss_result" || kind == "boss_over" || kind == "progress" {
+            results += usize::from(kind == "boss_result");
+            continue;
+        }
+        let mut keys = BTreeSet::new();
+        json_keys(&value, &mut keys);
+        for key in &keys {
+            assert!(allowed.contains(key.as_str()), "{key} in {frame}");
+        }
+        assert!(!frame.contains("reveal"), "{frame}");
+        for why in &whys {
+            assert!(!frame.contains(why), "{frame}");
+        }
+    }
+    // Each why first appears in a result: none before its item's first
+    // answer.
+    for why in &whys {
+        let first = frames.iter().position(|frame| frame.contains(why)).unwrap();
+        assert!(frames[first].contains("boss_result"), "{}", frames[first]);
+    }
+    assert_eq!(results, 8);
+}
+
+/// The new frames still decode for a client built before the M4 fields
+/// (replayed with the old shapes: serde ignores unknown fields), and the
+/// old frames, without them, still decode for the new client.
+#[sqlx::test]
+async fn old_client_frames_still_decode(pool: PgPool) {
+    #[derive(Debug, serde::Deserialize)]
+    #[serde(tag = "type", rename_all = "snake_case")]
+    #[allow(dead_code, clippy::enum_variant_names)]
+    enum OldServerMsg {
+        BossStarted { boss: BossId, state: BattleState },
+        BossTurn { view: OldBossView },
+        BossRefused { reason: BossRefusal },
+    }
+    #[derive(Debug, serde::Deserialize)]
+    #[serde(tag = "kind", rename_all = "snake_case")]
+    #[allow(dead_code)]
+    enum OldBossView {
+        Attack {
+            id: String,
+            format: lambdaria_shared::study::AttackFormat,
+            name: String,
+            title: String,
+            text: String,
+            options: Vec<TechniqueId>,
+        },
+        Question {
+            id: lambdaria_shared::content::QuestionId,
+            view: OldChoice,
+        },
+    }
+    #[derive(Debug, serde::Deserialize)]
+    #[allow(dead_code)]
+    struct OldChoice {
+        kind: String,
+        q: Option<String>,
+        options: Vec<String>,
+    }
+    #[derive(Debug, serde::Deserialize)]
+    #[allow(dead_code)]
+    struct OldEnvelope {
+        v: u16,
+        msg: OldServerMsg,
+    }
+
+    let catalog = items_catalog(&pool).await;
+    let addr = spawn_study_server(study_settings(), Some(pool.clone()), Some(catalog)).await;
+    let (_, cookie) = account(&pool, "bia", Lang::En, 0).await;
+    let (mut locked_out, ..) = studier(addr, Some(&cookie)).await;
+    locked_out.ask(start_boss(LAG)).await;
+    let mut rec = rtt_player(&pool, addr, "ada", Lang::En).await;
+    rec.ask(start_boss(LAG)).await;
+    for _ in 0..4 {
+        let turn = rec.next().await;
+        answer_turn(&mut rec, &turn, true).await;
+    }
+
+    let mut decoded = 0;
+    for frame in locked_out.received().into_iter().chain(rec.received()) {
+        let value: serde_json::Value = serde_json::from_str(frame).unwrap();
+        let kind = value["msg"]["type"].as_str().unwrap();
+        if ["boss_started", "boss_turn", "boss_refused"].contains(&kind) {
+            let old = serde_json::from_str::<OldEnvelope>(frame);
+            assert!(old.is_ok(), "{frame}: {old:?}");
+            decoded += 1;
+        }
+    }
+    // One refusal, one start, four turns, and the new fields were there.
+    assert_eq!(decoded, 6);
+    let all = rec.received().join("\n");
+    for field in ["\"lines\"", "\"ticket\"", "\"n\"", "\"code\":true"] {
+        assert!(all.contains(field), "{field}");
+    }
+    assert!(locked_out.received().join("\n").contains("\"line\""));
+
+    // Frames of an older server, without the new fields.
+    let old = [
+        r#"{"v":2,"msg":{"type":"boss_started","boss":"lag-wraith","state":{"hp":100,"coffees":2,"boss_life":2,"total":2,"phase":1}}}"#,
+        r#"{"v":2,"msg":{"type":"boss_turn","view":{"kind":"attack","id":"endless-spinner","format":"ticket","name":"n","title":"t","text":"x","options":["set-timeouts"]}}}"#,
+        r#"{"v":2,"msg":{"type":"boss_turn","view":{"kind":"question","id":"p2-1","view":{"kind":"choice","q":null,"options":["a"]}}}}"#,
+        r#"{"v":2,"msg":{"type":"boss_refused","reason":{"locked":{"missing":"unknown_boss"}}}}"#,
+    ];
+    let msgs: Vec<ServerMsg> = old.iter().map(|frame| decode(frame).unwrap()).collect();
+    assert!(matches!(
+        &msgs[0],
+        ServerMsg::BossStarted { lines: None, .. }
+    ));
+    assert!(matches!(
+        &msgs[1],
+        ServerMsg::BossTurn {
+            view: BossView::Attack { ticket: None, .. },
+            n: 0,
+            of: 0,
+            phase: 0,
+        }
+    ));
+    assert!(matches!(
+        &msgs[2],
+        ServerMsg::BossTurn {
+            view: BossView::Question {
+                view: QuestionView::Choice {
+                    code: false,
+                    lang: None,
+                    ..
+                },
+                ..
+            },
+            ..
+        }
+    ));
+    assert!(matches!(
+        &msgs[3],
+        ServerMsg::BossRefused { line: None, .. }
+    ));
 }

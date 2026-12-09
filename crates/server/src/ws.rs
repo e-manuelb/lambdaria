@@ -1618,7 +1618,10 @@ impl Session {
                     }
                     Next::Continue
                 }
-                Err(reason) => self.refuse_boss(reason).await,
+                Err(reason) => {
+                    let line = self.locked_line(&boss, &reason);
+                    self.refuse_boss_saying(reason, line).await
+                }
             },
             BossRequest::Answer(pick) => self.boss_answer(&pick).await,
             BossRequest::Coffee => {
@@ -1821,8 +1824,29 @@ impl Session {
     }
 
     async fn refuse_boss(&mut self, reason: BossRefusal) -> Next {
+        self.refuse_boss_saying(reason, None).await
+    }
+
+    /// Refuses a boss message with the boss's `line`, if any (M4).
+    async fn refuse_boss_saying(&mut self, reason: BossRefusal, line: Option<String>) -> Next {
         self.study.counts.boss_refused += 1;
-        self.send(&ServerMsg::BossRefused { reason }).await
+        self.send(&ServerMsg::BossRefused { reason, line }).await
+    }
+
+    /// The `locked` line of `boss`, in the player's language, for a
+    /// `Locked` refusal of a boss that exists (M4); `None` for any other
+    /// refusal, an unknown boss or content without the quiz.
+    fn locked_line(&self, boss: &BossId, reason: &BossRefusal) -> Option<String> {
+        // Book ch. 6 (match guards): only `Locked`, and only when the boss
+        // was found, gets a line.
+        match reason {
+            BossRefusal::Locked { missing } if *missing != Missing::UnknownBoss => {
+                let catalog = self.study.catalog.as_ref()?;
+                let lang = lang_of(self.study.lang.tag()).unwrap_or(ContentLang::Pt);
+                boss::locked_line(catalog.assessment(), boss, lang)
+            }
+            _ => None,
+        }
     }
 
     async fn refuse_study(&mut self, reason: StudyRefusal) -> Next {

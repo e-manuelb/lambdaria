@@ -1,0 +1,37 @@
+# Fixture de teste sintética: texto inventado, nada vem do Atlas (ADR 004).
+name = "O Espectro da Latência"
+
+[lines]
+start = "Espere por mim. Para sempre."
+phase2 = "Você me cortou? Então responda isto."
+defeat = "Três segundos... era tudo o que eu tinha."
+victory = "Ainda esperando? Ótimo."
+locked = "Aprenda a medir uma ida e volta primeiro."
+
+[attacks.endless-spinner]
+name = "Roda Sem Fim"
+title = "Suporte · a página de pagamento gira para sempre"
+text = "INC-4021 · SEV-2 · A página de pagamento gira por minutos quando o serviço de pagamento está lento."
+why = "Sem timeout a página espera para sempre; defina um e mostre um erro."
+
+[attacks.slow-echo]
+name = "Eco Lento"
+title = "ping-api · toda chamada parece lenta"
+text = "SlowCallException: a chamada levou 900 ms\n    at ping.Client.call(Client.java:12)"
+why = "Meça a ida e volta antes de culpar o servidor."
+
+[phase2.p2-1]
+q = "Em que parte do RTT um servidor lento acrescenta tempo?"
+options = ["Na espera pela resposta", "Na consulta DNS", "Em nenhuma"]
+why = "O trabalho do servidor acontece entre o pedido chegar e a resposta sair."
+
+[phase2.p2-2]
+q = "Qual linha dá um prazo à chamada?"
+options = [
+  "client.call();",
+  "client.call(Duration.ofSeconds(2));",
+]
+code = """
+client.call();
+"""
+why = "Uma chamada com prazo desiste em vez de esperar para sempre."
