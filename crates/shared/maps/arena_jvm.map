@@ -1,0 +1,29 @@
+# The boss arena of the JVM island, behind the arena door (island_jvm 23,8). 11 x 9 tiles.
+# Same wall rule as the study room (M1.6): top wall face above row 0 (wall pieces: wall=n), thin side walls,
+# door on the bottom wall (row 8). No spawn: players arrive through the island door and appear on (5,7).
+# New: the floor `stone`; the objects dais (flag `boss`: the island's next boss stands on it), floor_mark (flag `fight`:
+# stepping on it starts that boss), brazier (lit, flickers in 1 px steps) and wall_banner (island colours).
+# Two bosses share the one dais in content order; once both are beaten the last one stays, to fight again.
+legend
+: stone
+map
+:::::::::::
+:::::::::::
+:::::::::::
+:::::::::::
+:::::::::::
+:::::::::::
+:::::::::::
+:::::::::::
+:::::::::::
+objects
+door_interior 5,8 1x1 h=0 walk door=5,8 front=5,7 to=island_jvm:23,9
+wall_banner 2,0 1x1 h=60 walk wall=n
+wall_banner 8,0 1x1 h=60 walk wall=n
+# the boss dais and the floor mark are flags (no boss id): the island's bosses come from the content, in order
+dais 4,1 3x2 h=0 solid boss
+floor_mark 5,3 1x1 h=0 walk fight
+brazier 2,2 1x1 h=5 solid
+brazier 8,2 1x1 h=5 solid
+brazier 1,6 1x1 h=5 solid
+brazier 9,6 1x1 h=5 solid

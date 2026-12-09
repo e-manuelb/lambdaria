@@ -245,5 +245,7 @@ fn off_line(a: TilePos, b: TilePos, p: TilePos) -> i64 {
     (ux * vy - uy * vx).abs()
 }
 
+// `pub(crate)` so the map tests can run the bounded-steps check on the
+// island maps too.
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

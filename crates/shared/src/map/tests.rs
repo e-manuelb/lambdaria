@@ -39,7 +39,8 @@ fn field(objects: &str) -> Result<Map, MapError> {
 }
 
 /// A one-room interior for the link tests: no spawn, one door back to the
-/// field's map, called `"field"`.
+/// field's map, loaded as the plaza (the one map with a spawn that needs
+/// no sailing point).
 const ROOM: &str = "\
 legend
 - planks
@@ -47,7 +48,7 @@ map
 ---
 ---
 objects
-door_interior 0,1 1x1 h=94 walk wall=w door=0,1 front=1,1 to=field:4,4
+door_interior 0,1 1x1 h=94 walk wall=w door=0,1 front=1,1 to=plaza:4,4
 ";
 
 #[test]
@@ -146,6 +147,7 @@ fn walkable_table() {
         (Tile::Planks, true),
         (Tile::Sand, true),
         (Tile::Soil, true),
+        (Tile::Stone, true),
         (Tile::Water, false),
         (Tile::Wall, false),
         (Tile::Roof, false),
@@ -170,6 +172,7 @@ fn walkable_table() {
             | Tile::Planks
             | Tile::Sand
             | Tile::Soil
+            | Tile::Stone
             | Tile::Water
             | Tile::Wall
             | Tile::Roof
@@ -301,14 +304,14 @@ fn door_must_face_walkable_tile() {
 fn door_link_must_exist() {
     let door = "house_small 1,0 3x3 h=114 solid porch=2 door=2,2 front=2,3 to=room:1,1";
     let field_text = format!("{FIELD}{door}");
-    let ok = MapSet::load([("field", field_text.as_str()), ("room", ROOM)]).unwrap();
+    let ok = MapSet::load([(PLAZA, field_text.as_str()), ("room", ROOM)]).unwrap();
     assert!(ok.get("room").is_some());
 
     // The plaza's door leads to a map that is not in the set.
     assert_eq!(
-        MapSet::load([("field", field_text.as_str())]),
+        MapSet::load([(PLAZA, field_text.as_str())]),
         Err(LoadError::UnknownLink {
-            from: "field".to_string(),
+            from: PLAZA.to_string(),
             door: pos(2, 2),
             to: "room".to_string()
         })
@@ -316,14 +319,14 @@ fn door_link_must_exist() {
     // The link lands on a tile nobody can stand on.
     let blocked = field_text.replace("to=room:1,1", "to=room:5,5");
     assert!(matches!(
-        MapSet::load([("field", blocked.as_str()), ("room", ROOM)]),
+        MapSet::load([(PLAZA, blocked.as_str()), ("room", ROOM)]),
         Err(LoadError::LinkTargetBlocked { .. })
     ));
     // Without the plaza's link, nothing leads into the room, which has no
     // spawn.
     let closed = field_text.replace(" to=room:1,1", "");
     assert_eq!(
-        MapSet::load([("field", closed.as_str()), ("room", ROOM)]),
+        MapSet::load([(PLAZA, closed.as_str()), ("room", ROOM)]),
         Err(LoadError::NoWayIn {
             id: "room".to_string()
         })
@@ -518,4 +521,328 @@ fn seats_and_doors_are_found_by_tile() {
     assert_eq!(door.front, pos(2, 6));
     assert!(room.door_at(pos(2, 6)).is_none());
     assert!(plaza().door_at(pos(10, 12)).is_some());
+}
+
+// ---- The island grammar (M4 Task 5, ADR 019 note of 2026-12-09) ----
+
+// Book ch. 11 (tests): each rule of the grammar gets a test with a small
+// map that breaks just that rule, and the real maps are checked too.
+
+fn island() -> &'static Map {
+    maps().get(ISLAND_JVM).expect("the JVM island")
+}
+
+fn arena() -> &'static Map {
+    maps().get(ARENA_JVM).expect("the JVM arena")
+}
+
+#[test]
+fn stone_in_walkable_table() {
+    let map = Map::parse("legend\n: stone\nmap\n::\n").unwrap();
+    assert_eq!(map.tile(pos(1, 0)), Some(Tile::Stone));
+    assert!(map.is_walkable(pos(1, 0)));
+    assert!(Tile::Stone.walkable());
+    // The arena's floor is stone.
+    assert_eq!(arena().tile(pos(5, 5)), Some(Tile::Stone));
+}
+
+#[test]
+fn new_kinds_round_trip_names() {
+    for (kind, name) in [
+        (ObjectKind::CoffeeBush, "coffee_bush"),
+        (ObjectKind::SackPile, "sack_pile"),
+        (ObjectKind::Barrel, "barrel"),
+        (ObjectKind::PortSign, "port_sign"),
+        (ObjectKind::DryingFloor, "drying_floor"),
+        (ObjectKind::Boat, "boat"),
+        (ObjectKind::Brazier, "brazier"),
+        (ObjectKind::Dais, "dais"),
+        (ObjectKind::FloorMark, "floor_mark"),
+        (ObjectKind::WallBanner, "wall_banner"),
+        (ObjectKind::RoasterShed, "roaster_shed"),
+    ] {
+        assert_eq!(ObjectKind::from_name(name), Some(kind), "{name}");
+        assert_eq!(kind.name(), name);
+        assert_eq!(kind.to_string(), name);
+    }
+}
+
+#[test]
+fn island_jvm_every_walkable_reaches_spawn() {
+    let island = island();
+    assert_eq!((island.width(), island.height()), (48, 36));
+    let spawn = island.spawn().expect("the boat drops players on the spawn");
+    assert_eq!(spawn, pos(23, 30));
+    assert_connected(island, spawn);
+    // The arena has no spawn: players arrive through its door.
+    assert_eq!(arena().spawn(), None);
+    assert_eq!((arena().width(), arena().height()), (11, 9));
+    assert_connected(arena(), pos(5, 7));
+}
+
+#[test]
+fn arena_and_island_doors_link_both_ways() {
+    let island = island();
+    let arena = arena();
+    let outside = of_kind(island, ObjectKind::BuildingArena)[0]
+        .door
+        .as_ref()
+        .expect("the arena building has a door");
+    let inside = of_kind(arena, ObjectKind::DoorInterior)[0]
+        .door
+        .as_ref()
+        .expect("the arena's door");
+    assert_eq!(
+        outside.link,
+        Some(Link {
+            map: ARENA_JVM.to_string(),
+            at: inside.front
+        })
+    );
+    assert_eq!(
+        inside.link,
+        Some(Link {
+            map: ISLAND_JVM.to_string(),
+            at: outside.front
+        })
+    );
+    // The island's study room door is closed in M4: a door without a link
+    // is allowed. The arena door is the island's only door with a link.
+    let study = of_kind(island, ObjectKind::BuildingStudyRoom)[0]
+        .door
+        .as_ref()
+        .expect("the study room has a door");
+    assert_eq!(study.link, None);
+    let links: Vec<&Link> = island
+        .objects()
+        .iter()
+        .filter_map(|o| o.door.as_ref()?.link.as_ref())
+        .collect();
+    assert_eq!(links.len(), 1, "only the arena door leads somewhere");
+}
+
+#[test]
+fn sailing_point_parses_and_is_not_a_door() {
+    let island = island();
+    let boat = island
+        .sailing_point_at(pos(24, 33))
+        .expect("the boat's front tile");
+    assert_eq!(boat.kind, ObjectKind::Boat);
+    assert_eq!(boat.sailing_front, Some(pos(24, 33)));
+    assert_eq!(boat.door, None);
+    assert!(island.door_at(pos(24, 33)).is_none());
+    assert!(island.sailing_point_at(pos(23, 30)).is_none());
+
+    // In a small map: the front is beside the footprint and walkable.
+    let boat = "boat 2,2 2x1 h=38 solid front=1,2 to=dock";
+    let map = field(boat).unwrap();
+    assert!(map.sailing_point_at(pos(1, 2)).is_some());
+    assert!(map.door_at(pos(1, 2)).is_none());
+    assert_eq!(
+        field("boat 2,2 2x1 h=38 solid front=0,2 to=dock"),
+        Err(MapError::SailingFrontNotBeside {
+            kind: ObjectKind::Boat,
+            front: pos(0, 2)
+        })
+    );
+    assert!(matches!(
+        field("boat 2,2 2x1 h=38 solid front=2,2 to=dock"),
+        Err(MapError::SailingFrontNotBeside { .. })
+    ));
+    assert_eq!(
+        field(&format!("{boat}\ntree 1,2 1x1 h=15 solid")),
+        Err(MapError::SailingFrontBlocked { front: pos(1, 2) })
+    );
+    // `to=dock` is never a door link, and needs a front tile.
+    for bad in [
+        "boat 2,2 2x1 h=38 solid door=2,2 front=1,2 to=dock",
+        "boat 2,2 2x1 h=38 solid to=dock",
+        "boat 2,2 2x1 h=38 solid front=1,2",
+    ] {
+        assert!(
+            matches!(field(bad), Err(MapError::BadObjectLine { .. })),
+            "{bad}"
+        );
+    }
+
+    // Every map with a spawn but the plaza needs a sailing point.
+    let field_text = format!("{FIELD}{boat}");
+    assert!(MapSet::load([("an_island", field_text.as_str())]).is_ok());
+    assert_eq!(
+        MapSet::load([("an_island", FIELD)]),
+        Err(LoadError::NoSailingPoint {
+            id: "an_island".to_string()
+        })
+    );
+    assert!(MapSet::load([(PLAZA, FIELD)]).is_ok());
+}
+
+#[test]
+fn npc_spots_in_file_order() {
+    let island = island();
+    let masters = island.master_spots();
+    assert_eq!(masters.len(), 14);
+    assert_eq!(masters[0].at, pos(21, 23));
+    assert_eq!(masters[1].at, pos(9, 16));
+    assert_eq!(masters[13].at, pos(20, 29));
+    assert!(masters.iter().all(|npc| npc.role == NpcRole::Master));
+    // The ferryman is an NPC but not a master spot.
+    let ferryman = island
+        .npcs()
+        .iter()
+        .find(|npc| npc.role == NpcRole::Ferryman)
+        .expect("the ferryman");
+    assert_eq!(ferryman.at, pos(23, 33));
+    assert_eq!(ferryman.facing, NpcFacing::Right);
+    assert_eq!(ferryman.front(), Some(pos(24, 33)));
+    // NPCs do not block.
+    for npc in island.npcs() {
+        assert!(island.is_walkable(npc.at), "{npc:?}");
+    }
+
+    let map =
+        field("npc master 3,3 facing=up\nnpc ferryman 1,1 facing=left\nnpc master 2,3 facing=down")
+            .unwrap();
+    let spots: Vec<TilePos> = map.master_spots().iter().map(|npc| npc.at).collect();
+    assert_eq!(spots, [pos(3, 3), pos(2, 3)]);
+    assert_eq!(map.npcs()[0].front(), Some(pos(3, 2)));
+    for bad in [
+        "npc master 3,3",
+        "npc boss 3,3 facing=up",
+        "npc master 3,3 facing=sw",
+        "npc master 3,3 facing=up extra",
+    ] {
+        assert!(
+            matches!(field(bad), Err(MapError::BadObjectLine { .. })),
+            "{bad}"
+        );
+    }
+}
+
+#[test]
+fn npc_spot_inside_footprint_is_an_error() {
+    assert_eq!(
+        field("tree 3,3 1x1 h=15 solid\nnpc master 3,3 facing=down"),
+        Err(MapError::NpcInsideFootprint {
+            kind: ObjectKind::Tree,
+            at: pos(3, 3)
+        })
+    );
+    // A walkable footprint counts too: the NPC would stand on the rug.
+    assert!(matches!(
+        field("rug 1,1 3x3 h=0 walk\nnpc master 2,2 facing=down"),
+        Err(MapError::NpcInsideFootprint { .. })
+    ));
+    // On water, nobody can stand.
+    let wet = FIELD.replace("@.....\n......", "@.....\n.~....") + "npc master 1,1 facing=down";
+    assert_eq!(
+        Map::parse(&wet),
+        Err(MapError::NpcBlocked { at: pos(1, 1) })
+    );
+    // The front tile is where a click walks to: it must be walkable.
+    assert_eq!(
+        field("tree 3,4 1x1 h=15 solid\nnpc master 3,3 facing=down"),
+        Err(MapError::NpcFrontBlocked { at: pos(3, 3) })
+    );
+    assert_eq!(
+        field("npc master 0,2 facing=left"),
+        Err(MapError::NpcFrontBlocked { at: pos(0, 2) })
+    );
+    assert_eq!(
+        field("npc master 3,3 facing=down\nnpc ferryman 3,3 facing=up"),
+        Err(MapError::NpcsShareTile { at: pos(3, 3) })
+    );
+}
+
+#[test]
+fn arena_needs_one_fight_mark() {
+    let arena = arena();
+    assert_eq!(arena.fight_mark(), Some(pos(5, 3)));
+    let dais = arena.boss_dais().expect("the boss dais");
+    assert_eq!((dais.kind, dais.origin), (ObjectKind::Dais, pos(4, 1)));
+    assert!(!arena.is_walkable(pos(5, 1)), "the dais is solid");
+    assert!(arena.is_walkable(pos(5, 3)), "the mark is walked onto");
+    assert_eq!(island().fight_mark(), None);
+
+    let text = include_str!("../../maps/arena_jvm.map");
+    let mark = "floor_mark 5,3 1x1 h=0 walk fight";
+    assert!(text.contains(mark));
+    assert_eq!(
+        Map::parse(&text.replace(mark, "")),
+        Err(MapError::ArenaMarks {
+            fight_marks: 0,
+            boss_daises: 1
+        })
+    );
+    assert_eq!(
+        Map::parse(&text.replace(mark, &format!("{mark}\nfloor_mark 5,4 1x1 h=0 walk fight"))),
+        Err(MapError::ArenaMarks {
+            fight_marks: 2,
+            boss_daises: 1
+        })
+    );
+    // A floor mark without the flag is only a drawing; the arena still
+    // needs its one fight mark.
+    assert!(matches!(
+        Map::parse(&text.replace(mark, "floor_mark 5,3 1x1 h=0 walk")),
+        Err(MapError::ArenaMarks { .. })
+    ));
+    assert!(matches!(
+        Map::parse(&text.replace("dais 4,1 3x2 h=0 solid boss", "dais 4,1 3x2 h=0 solid")),
+        Err(MapError::ArenaMarks { .. })
+    ));
+    // A solid fight mark could never be stepped on.
+    assert_eq!(
+        Map::parse(&text.replace(mark, "floor_mark 5,3 1x1 h=0 solid fight")),
+        Err(MapError::FightMarkBlocked { at: pos(5, 3) })
+    );
+    // The flags belong to their own kinds, once.
+    for bad in [
+        "tree 1,1 1x1 h=10 solid boss",
+        "dais 1,1 1x1 h=0 solid fight",
+        "floor_mark 1,1 1x1 h=0 walk fight fight",
+    ] {
+        assert!(
+            matches!(field(bad), Err(MapError::BadObjectLine { .. })),
+            "{bad}"
+        );
+    }
+}
+
+/// The bounded-steps property of the click walk (ADR 038) over every pair
+/// of walkable tiles of the island and the arena: each walk arrives, is
+/// legal, and costs at most `BOUND_EXTRA` over the cheapest. Too slow for a
+/// debug build, so CI runs it in release ("Walk property" step in
+/// `.github/workflows/ci.yml`):
+///   cargo test --release -p lambdaria-shared --lib -- --ignored --exact map::tests::bounded_steps_on_every_island_pair --nocapture
+#[test]
+#[ignore = "about a million walks; CI runs it in a release build"]
+fn bounded_steps_on_every_island_pair() {
+    for id in [ISLAND_JVM, ARENA_JVM] {
+        let map = maps().get(id).expect("built in");
+        let (tiles, worst, pair) = crate::walk::tests::bounded_on_every_pair(map);
+        println!(
+            "{id}: {tiles} tiles; at most {worst} octile units over the cheapest walk, {pair:?}"
+        );
+    }
+}
+
+/// The plaza is not touched by M4 Task 5: the dock comes with Task 10,
+/// which updates this pin on purpose. FNV-1a of the file's bytes.
+#[test]
+fn plaza_map_unchanged() {
+    let text = include_str!("../../maps/plaza.map");
+    let hash = text.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    });
+    assert_eq!((hash, text.len()), (0xea93_68a9_4308_bcc7, 10_067));
+    // None of the new grammar is on it yet.
+    let plaza = plaza();
+    assert!(plaza.npcs().is_empty());
+    assert!(
+        plaza
+            .objects()
+            .iter()
+            .all(|o| o.sailing_front.is_none() && o.flag.is_none())
+    );
 }

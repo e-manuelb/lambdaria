@@ -1,0 +1,208 @@
+# Java track, island 1: JVM (spec 6.3: one open map larger than the screen). 48 x 36 tiles.
+# M4 design reference (briefs/m4-world-islands), drawn in world.html?screen=island-overview&markers=1.
+#
+# Format: docs/adr/009-text-map-format.md (legend and map) and docs/adr/019-map-object-layer.md (objects), plus the M4 grammar:
+# - the floor `soil` (already in the format, now with its own drawing); the object kinds coffee_bush, sack_pile, barrel,
+#   port_sign, drying_floor, boat, roaster_shed; the variants building_arena:jvm, building_study_room:clay, house_small:clay / clay_dark;
+# - `to=dock` on an object with a `front` tile is a sailing point (the boat): it opens the dock panel, it is not a door link;
+# - `npc <role> <x>,<y> facing=<down|up|left|right>` lines: NPC spots with no content id. Roles: `master` (the k-th line hosts
+#   the island's k-th master in content order) and `ferryman`. NPCs do not block; the front tile is where a click walks to;
+# - a door with no `to=` is closed (the study room in M4: its room leads back to the plaza);
+# - `drying_floor` has no variant: the client picks one of its 4 drawings from the tile position (seeded).
+# `@` is where the boat drops arriving players.
+legend
+. grass
+, path
+: cobble
+s sand
+~ water
+= planks
+f soil
+@ sand spawn
+map
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~ssssssssssssssssssss~~~~~~~~~~~~~~
+~~~~~~~~sssssss..................ssssss~~~~~~~~~
+~~~~~ssss.....................ffffffffffss~~~~~~
+~~~ssffffffffffff.............ffffffffff.ssss~~~
+~~~s.ffffffffffff.............ffffffffff....s~~~
+~~~s.ffffffffffff.............ffffffffff....s~~~
+~~~s.ffffffffffff..................,,.......s~~~
+~~~s.ffffffffffff......,,.................sss~~~
+~~~s.ffffffffffff......,,.................s~~~~~
+~~~s.ffffffffffff......,,.................s~~~~~
+~~~s.ffffffffffff......,,.................s~~~~~
+~~~s.ffffffffffff......,,.................s~~~~~
+~~~s......,,...........,,........,........sss~~~
+~~~s......,,........,,,,,,,,.....,..........s~~~
+~~~s......,,........,,,,,,,,.....,..........s~~~
+~~~sss,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,..s~~~
+~~~~~s,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,,..s~~~
+~~~~~s..............,,,,,,,,................s~~~
+~~~~~s..............,,,,,,,,................s~~~
+~~~~~s.................,,...................s~~~
+~~~sss.................,,...................s~~~
+~~~s...................,,...................s~~~
+~~~s...........,.......,,.....,......,......s~~~
+~~~s........,,,,,,,,,,,,,,,,,,,,,,,,,,,,,...s~~~
+~~~ss..................,,..................ss~~~
+~~~~ss.................,,.................ss~~~~
+~~~~~sss...............,,...............sss~~~~~
+~~~~~~~ssss............,,............ssss~~~~~~~
+~~~~~~~~~~sssssssssssss@ssssssssssssss~~~~~~~~~~
+~~~~~~~~~~~~~~~ssssssss==ssssssss~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~==~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~==~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~==~~~~~~~~~~~~~~~~~~~~~~~
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+objects
+# buildings (walls + porch row; door tile on the porch)
+building_arena 20,3 8x6 h=4 solid variant=jvm porch=8 door=23,8 front=23,9 to=arena_jvm:5,7
+building_study_room 31,9 5x5 h=14 solid variant=clay porch=13 door=33,13 front=33,14
+house_small 14,20 3x4 h=14 solid variant=clay porch=23 door=15,23 front=15,24
+house_small 29,20 3x4 h=14 solid variant=clay_dark porch=23 door=30,23 front=30,24
+house_small 36,20 3x4 h=14 solid variant=clay porch=23 door=37,23 front=37,24
+# the dock: the boat back to the core (tap it, or walk to its front tile)
+boat 25,33 4x2 h=38 solid variant=ferry front=24,33 to=dock
+port_sign 25,30 1x1 h=19 solid
+barrel 21,30 1x1 h=0 solid
+barrel 22,31 1x1 h=0 solid
+# the drying yard (terreiro) in the middle of the island: bean patios, sacks, the roaster shed; no fountain here
+roaster_shed 20,15 3x3 h=38 solid variant=jvm porch=17 door=21,17 front=21,18
+drying_floor 23,15 2x2 h=0 walk
+drying_floor 25,15 2x2 h=0 walk
+drying_floor 23,17 2x2 h=0 walk
+drying_floor 25,17 2x2 h=0 walk
+drying_floor 23,19 2x2 h=0 walk
+drying_floor 25,19 2x2 h=0 walk
+sack_pile 27,15 1x1 h=0 solid
+sack_pile 27,16 1x1 h=0 solid
+sack_pile 20,20 1x1 h=0 solid
+sack_pile 27,20 1x1 h=0 solid
+bench 27,18 1x1 h=6 seat facing=sw seats=27,18:sw
+lamp_post 19,15 1x1 h=37 solid
+lamp_post 28,15 1x1 h=37 solid
+lamp_post 19,20 1x1 h=37 solid
+lamp_post 28,20 1x1 h=37 solid
+lamp_post 22,10 1x1 h=37 solid
+lamp_post 25,10 1x1 h=37 solid
+lamp_post 22,27 1x1 h=37 solid
+lamp_post 25,27 1x1 h=37 solid
+lamp_post 36,16 1x1 h=37 solid
+lamp_post 9,19 1x1 h=37 solid
+signpost 25,28 1x1 h=0 solid
+signpost 17,19 1x1 h=0 solid
+notice_board 26,14 1x1 h=0 solid facing=sw
+# coffee: bushes on the soil rows, furrows between them stay walkable
+coffee_bush 6,6 1x1 h=0 solid
+coffee_bush 7,6 1x1 h=0 solid
+coffee_bush 8,6 1x1 h=0 solid
+coffee_bush 9,6 1x1 h=0 solid
+coffee_bush 12,6 1x1 h=0 solid
+coffee_bush 13,6 1x1 h=0 solid
+coffee_bush 14,6 1x1 h=0 solid
+coffee_bush 15,6 1x1 h=0 solid
+coffee_bush 6,8 1x1 h=0 solid
+coffee_bush 7,8 1x1 h=0 solid
+coffee_bush 8,8 1x1 h=0 solid
+coffee_bush 9,8 1x1 h=0 solid
+coffee_bush 12,8 1x1 h=0 solid
+coffee_bush 13,8 1x1 h=0 solid
+coffee_bush 14,8 1x1 h=0 solid
+coffee_bush 15,8 1x1 h=0 solid
+coffee_bush 6,10 1x1 h=0 solid
+coffee_bush 7,10 1x1 h=0 solid
+coffee_bush 8,10 1x1 h=0 solid
+coffee_bush 9,10 1x1 h=0 solid
+coffee_bush 12,10 1x1 h=0 solid
+coffee_bush 13,10 1x1 h=0 solid
+coffee_bush 14,10 1x1 h=0 solid
+coffee_bush 15,10 1x1 h=0 solid
+coffee_bush 6,12 1x1 h=0 solid
+coffee_bush 7,12 1x1 h=0 solid
+coffee_bush 8,12 1x1 h=0 solid
+coffee_bush 9,12 1x1 h=0 solid
+coffee_bush 12,12 1x1 h=0 solid
+coffee_bush 13,12 1x1 h=0 solid
+coffee_bush 14,12 1x1 h=0 solid
+coffee_bush 15,12 1x1 h=0 solid
+coffee_bush 31,5 1x1 h=0 solid
+coffee_bush 32,5 1x1 h=0 solid
+coffee_bush 33,5 1x1 h=0 solid
+coffee_bush 34,5 1x1 h=0 solid
+coffee_bush 37,5 1x1 h=0 solid
+coffee_bush 38,5 1x1 h=0 solid
+coffee_bush 31,7 1x1 h=0 solid
+coffee_bush 32,7 1x1 h=0 solid
+coffee_bush 33,7 1x1 h=0 solid
+coffee_bush 34,7 1x1 h=0 solid
+coffee_bush 37,7 1x1 h=0 solid
+coffee_bush 38,7 1x1 h=0 solid
+fence 5,14 1x1 h=0 solid
+fence 6,14 1x1 h=0 solid
+fence 7,14 1x1 h=0 solid
+fence 8,14 1x1 h=0 solid
+fence 9,14 1x1 h=0 solid
+fence 12,14 1x1 h=0 solid
+fence 13,14 1x1 h=0 solid
+fence 14,14 1x1 h=0 solid
+fence 15,14 1x1 h=0 solid
+fence 16,14 1x1 h=0 solid
+drying_floor 13,15 2x2 h=0 walk
+sack_pile 6,15 1x1 h=0 solid
+sack_pile 7,15 1x1 h=0 solid
+sack_pile 16,16 1x1 h=0 solid
+flower_bed 13,23 1x1 h=0 solid
+flower_bed 32,23 1x1 h=0 solid
+flower_bed 39,23 1x1 h=0 solid
+# trees
+tree 5,4 1x1 h=23 solid variant=pine
+tree 9,4 1x1 h=15 solid variant=round
+tree 17,4 1x1 h=15 solid variant=round
+tree 18,6 1x1 h=23 solid variant=pine
+tree 12,3 1x1 h=15 solid variant=round
+tree 28,4 1x1 h=15 solid variant=round
+tree 29,7 1x1 h=23 solid variant=pine
+tree 41,5 1x1 h=15 solid variant=round
+tree 42,7 1x1 h=23 solid variant=pine
+tree 38,10 1x1 h=15 solid variant=round
+tree 40,12 1x1 h=23 solid variant=pine
+tree 41,14 1x1 h=15 solid variant=round
+tree 4,9 1x1 h=23 solid variant=pine
+tree 4,14 1x1 h=15 solid variant=round
+tree 4,16 1x1 h=15 solid variant=round
+tree 6,22 1x1 h=23 solid variant=pine
+tree 5,24 1x1 h=15 solid variant=round
+tree 8,26 1x1 h=15 solid variant=round
+tree 10,22 1x1 h=23 solid variant=pine
+tree 18,27 1x1 h=15 solid variant=round
+tree 29,27 1x1 h=15 solid variant=round
+tree 33,28 1x1 h=23 solid variant=pine
+tree 39,27 1x1 h=15 solid variant=round
+tree 42,21 1x1 h=23 solid variant=pine
+tree 42,24 1x1 h=15 solid variant=round
+tree 17,10 1x1 h=15 solid variant=round
+tree 19,12 1x1 h=23 solid variant=pine
+tree 28,11 1x1 h=15 solid variant=round
+tree 37,14 1x1 h=23 solid variant=pine
+tree 12,28 1x1 h=15 solid variant=round
+tree 35,27 1x1 h=15 solid variant=round
+tree 27,23 1x1 h=15 solid variant=round
+# NPC spots (`npc <role> <x>,<y> facing=<f>`): no content ids. The k-th `npc master` line hosts the island's k-th master
+# in content order (island.toml + NN- folders). The front tile (one step towards `facing`) is where a click walks to.
+npc master 21,23 facing=down
+npc master 9,16 facing=down
+npc master 22,18 facing=down
+npc master 39,19 facing=down
+npc master 13,20 facing=down
+npc master 30,15 facing=down
+npc master 26,22 facing=down
+npc master 10,9 facing=down
+npc master 18,15 facing=down
+npc master 27,29 facing=down
+npc master 34,22 facing=down
+npc master 36,11 facing=down
+npc master 28,9 facing=down
+npc master 20,29 facing=down
+npc ferryman 23,33 facing=right
