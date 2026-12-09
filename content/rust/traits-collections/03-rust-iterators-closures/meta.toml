@@ -1,0 +1,138 @@
+id = "rust-iterators-closures"
+order = 3
+techniques = ["give-every-chain-a-consumer", "collect-into-result-to-keep-errors", "move-when-the-closure-outlives"]
+topic = "collections-generics"
+
+[npc_look]
+skin = "#b9784f"
+hair = "#5a3a2a"
+shirt = "#2f7f7a"
+pants = "#2f3342"
+hat = "#d9a441"
+glasses = false
+beard = false
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "taxa_da_feira.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin taxa_da_feira"
+
+[[chapters.files]]
+name = "chamada_dupla.rs"
+role = "example"
+lang = "rust"
+command = "cargo build --bin chamada_dupla"
+
+[[chapters.files]]
+name = "incidente-closure-emprestada.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "lampioes.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin lampioes"
+
+[[chapters.files]]
+name = "ordem_preguicosa.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin ordem_preguicosa"
+
+[[chapters.files]]
+name = "armadilha.rs"
+role = "trap"
+lang = "rust"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "adaptadores.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin adaptadores"
+
+[[chapters.files]]
+name = "consumidores.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin consumidores"
+
+[[chapters.files]]
+name = "soma_sem_tipo.rs"
+role = "example"
+lang = "rust"
+command = "cargo build --bin soma_sem_tipo"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "coletar_para.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin coletar_para"
+
+[[chapters.files]]
+name = "coletar_sem_tipo.rs"
+role = "example"
+lang = "rust"
+command = "cargo build --bin coletar_sem_tipo"
+
+[[chapters.files]]
+name = "incidente-erros-engolidos.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "potencias.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin potencias"
+
+[[chapters.files]]
+name = "laco_ou_cadeia.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin laco_ou_cadeia"
