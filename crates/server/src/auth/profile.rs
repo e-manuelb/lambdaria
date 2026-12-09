@@ -1,15 +1,18 @@
 //! `POST /me/profile`: the first-login profile (M2 Task 8). The player
 //! picks a display name, a language and a track, and accepts the terms;
 //! the server checks each rule again and gives the account a random look,
-//! once.
+//! once. A sail to a language track's island changes the track later
+//! (M4 Task 8, [`set_track`]).
 
 use axum::Json;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use lambdaria_shared::account::{DisplayName, NameError, TERMS_VERSION, Track};
+use lambdaria_shared::content::Track as ContentTrack;
 use lambdaria_shared::protocol::Lang;
 use serde::{Deserialize, Serialize};
+use sqlx::PgPool;
 
 use super::{AuthError, signed_in};
 use crate::AppState;
@@ -150,4 +153,21 @@ pub(crate) async fn save(
         .await?
         .ok_or(AuthError::NotSignedIn)?;
     Ok(Json(super::routes::MeView::new(account, state.login_available())).into_response())
+}
+
+/// Stores `track` as the account's track, in the column the profile
+/// writes and `/me` reads (M2): what an accepted sail to a language
+/// track's island does (M4 Task 8). The caller passes a language track,
+/// from `world::track_set_by`, which never gives the core.
+pub(crate) async fn set_track(
+    pool: &PgPool,
+    account: i64,
+    track: ContentTrack,
+) -> Result<(), sqlx::Error> {
+    sqlx::query("UPDATE accounts SET track = $2 WHERE id = $1")
+        .bind(account)
+        .bind(track.id())
+        .execute(pool)
+        .await?;
+    Ok(())
 }

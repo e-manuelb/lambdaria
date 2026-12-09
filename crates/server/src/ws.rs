@@ -1150,13 +1150,44 @@ impl Session {
         if let Err(barred) = self.may_enter(&to).await {
             return self.refuse_sail(barred.into()).await;
         }
+        // Read before the room takes `to`: the track this sail would make
+        // the account's (a language track's island), if any.
+        let new_track = world::track_set_by(&to);
         if self.member.sail(to).await {
             self.world.sails += 1;
+            if let Some(track) = new_track {
+                self.switch_track(track).await;
+            }
         } else {
             // The room sent `SailRefused { NotAtDock }` and `Corrected`.
             self.world.sail_refused(&SailRefusal::NotAtDock);
         }
         Next::Continue
+    }
+
+    /// After an accepted sail to an island of a language track (M4 Task 8,
+    /// the plan's open question 13): an account's track becomes `track`,
+    /// on this connection for the next chapter (ADR 035) and stored for
+    /// `/me` and later connections. A guest keeps the originals, and
+    /// nothing is stored. The track comes from the place the server
+    /// accepted, never from the client.
+    ///
+    /// If the write fails, the sail stands and the error is logged: the
+    /// player is already on the island, and this connection follows the
+    /// new track anyway. The stored track stays the old one until the next
+    /// sail to a track's island writes it again.
+    // Book ch. 17 (async/await): the write is awaited after the room has
+    // moved the player, so the `Welcome` never waits on the database; this
+    // connection reads its next message only once the write is done.
+    async fn switch_track(&mut self, track: Track) {
+        // Book ch. 6 (`let ... else`): only an account has a writer.
+        let Some(writer) = &self.chat.writer else {
+            return;
+        };
+        self.study.track = Some(track);
+        if let Err(error) = auth::set_track(&writer.pool, writer.account, track).await {
+            tracing::error!("storing the track after a sail failed, keeping the sail: {error}");
+        }
     }
 
     /// Sends a `SailRefused` and counts it.

@@ -78,6 +78,24 @@ pub fn map_of(place: &Place) -> Option<&'static str> {
     }
 }
 
+/// The track a sail to `place` makes the account's own, if any (the M4
+/// plan's open question 13): an island of a language track gives that
+/// track, so the core lessons show its code variants (ADR 035). The
+/// core's islands, the plaza and an arena give none, and the track stays
+/// as it was. The server writes it only after it accepted the sail; the
+/// client reads the same rule to follow along, never to decide.
+// Book ch. 6 (match and `Option`): `None` is "no change", not "no
+// track"; the nested match tells the core apart from the ten languages.
+pub fn track_set_by(place: &Place) -> Option<Track> {
+    match place {
+        Place::Island(island) => match island.track() {
+            Track::Core => None,
+            language => Some(language),
+        },
+        Place::Plaza | Place::Arena(_) => None,
+    }
+}
+
 /// Whether `visitor` may enter `place` now, or why not.
 ///
 /// - The plaza: always.
@@ -698,6 +716,22 @@ mod tests {
             }
         }
         assert_eq!(next_boss(&no_quiz, &start, &jvm), None);
+    }
+
+    #[test]
+    fn only_a_language_island_sets_the_track() {
+        // Open question 13: the last language archipelago sailed to is
+        // the account's track; the core, the plaza and an arena are not.
+        let cases = [
+            (Place::Island(isl("java/jvm")), Some(Track::Java)),
+            (Place::Island(isl("rust/fundamentals")), Some(Track::Rust)),
+            (Place::Island(isl("core/networking")), None),
+            (Place::Plaza, None),
+            (Place::Arena(isl("java/jvm")), None),
+        ];
+        for (place, track) in cases {
+            assert_eq!(track_set_by(&place), track, "{place:?}");
+        }
     }
 
     #[test]

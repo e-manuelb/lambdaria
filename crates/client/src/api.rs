@@ -16,7 +16,10 @@ use lambdaria_shared::Lang;
 use lambdaria_shared::account::{
     MAX_DISPLAY_NAME_CHARS, MIN_DISPLAY_NAME_CHARS, NameError, TERMS_VERSION, Track,
 };
+use lambdaria_shared::content::Track as ContentTrack;
+use lambdaria_shared::protocol::{RoomKind, RoomName};
 use lambdaria_shared::study::ClaimResult;
+use lambdaria_shared::world::{Place, track_set_by};
 use serde::{Deserialize, Serialize};
 
 /// The account API's address, from the game server's WebSocket address:
@@ -289,6 +292,23 @@ pub fn remove_block_url(base: &str, handle: &str) -> Option<String> {
     shaped.then(|| format!("{base}/me/blocks/{handle}/remove"))
 }
 
+/// The account's track after a `Welcome` to `room`, when that room says
+/// the server switched it (M4 Task 8): the `Welcome` of an accepted sail
+/// to a language track's island. `None` means "unchanged", as for the
+/// plaza, an arena or a core island. It mirrors what the server already
+/// stored for `/me`, by the same rule (`world::track_set_by`), so the
+/// client needs no extra request; only an account's `Welcome` may be read
+/// this way, since a guest's track is never stored.
+pub fn track_after_welcome(room: &RoomName) -> Option<ContentTrack> {
+    // Book ch. 6 (`if let` chains): an island room, with its island.
+    if room.key == RoomKind::Island
+        && let Some(island) = &room.place
+    {
+        return track_set_by(&Place::Island(island.clone()));
+    }
+    None
+}
+
 /// A call that answers with no body: any 2xx is done.
 pub fn done(status: u16) -> Result<(), ApiError> {
     if (200..300).contains(&status) {
@@ -443,6 +463,28 @@ mod tests {
             github_start_url("https://example.test", Lang::En),
             "https://example.test/auth/github/start?age=1&lang=en"
         );
+    }
+
+    #[test]
+    fn welcome_to_a_track_island_switches_the_track() {
+        let room = |key, place: Option<&str>| RoomName {
+            key,
+            n: 1,
+            lang: Lang::En,
+            place: place.map(|key| key.to_string().try_into().unwrap()),
+        };
+        let cases = [
+            (
+                room(RoomKind::Island, Some("java/jvm")),
+                Some(ContentTrack::Java),
+            ),
+            (room(RoomKind::Island, Some("core/networking")), None),
+            (room(RoomKind::Arena, Some("java/jvm")), None),
+            (room(RoomKind::Plaza, None), None),
+        ];
+        for (room, track) in cases {
+            assert_eq!(track_after_welcome(&room), track, "{room:?}");
+        }
     }
 
     #[test]

@@ -710,7 +710,15 @@ pub fn App() -> impl IntoView {
         // Book ch. 6 (match): only the messages the chat shows wake
         // it; walks and gestures go to the scene alone.
         match &msg {
-            ServerMsg::Welcome { .. } => {
+            ServerMsg::Welcome { room, .. } => {
+                // An account that sailed to a language track's island:
+                // the server switched its track, so the catalog's "Your
+                // track" and the chapter titles follow (M4 Task 8).
+                if account.with_untracked(Option::is_some)
+                    && let Some(mine) = api::track_after_welcome(room)
+                {
+                    track.set(Some(mine));
+                }
                 // Back after a drop: the chapter going on starts over.
                 play_frame(&msg);
                 on_welcome();
