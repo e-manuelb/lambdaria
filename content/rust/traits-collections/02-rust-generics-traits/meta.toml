@@ -1,0 +1,139 @@
+id = "rust-generics-traits"
+order = 2
+techniques = ["bound-only-what-you-use", "derive-the-obvious-traits", "impl-trait-in-argument-position"]
+topic = "collections-generics"
+
+[npc_look]
+skin = "#8c5a3c"
+hair = "#2e2f3d"
+shirt = "#4f6fa3"
+pants = "#33363f"
+hat = "#b0503f"
+glasses = true
+beard = true
+beard_color = "#2e2f3d"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "par_de_botas.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin par_de_botas"
+
+[[chapters.files]]
+name = "ultimo_de.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin ultimo_de"
+
+[[chapters.files]]
+name = "incidente-porta-estoura.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "cantos_de_aves.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin cantos_de_aves"
+
+[[chapters.files]]
+name = "trait_fora_de_escopo.rs"
+role = "example"
+lang = "rust"
+command = "cargo build --bin trait_fora_de_escopo"
+
+[[chapters.files]]
+name = "incidente-metodo-faltando.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "item_mais_pesado.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin item_mais_pesado"
+
+[[chapters.files]]
+name = "display_faltando.rs"
+role = "example"
+lang = "rust"
+command = "cargo build --bin display_faltando"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "distintivo_derives.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin distintivo_derives"
+
+[[chapters.files]]
+name = "display_orfao.rs"
+role = "example"
+lang = "rust"
+command = "cargo build --bin display_orfao"
+
+[[chapters.files]]
+name = "armadilha.rs"
+role = "trap"
+lang = "rust"
+slot = "c4-trap-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "itens_da_fonte.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin itens_da_fonte"
+
+[[chapters.files]]
+name = "grito_para_todos.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin grito_para_todos"
+
+[[chapters.files]]
+name = "incidente-impls-em-conflito.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
