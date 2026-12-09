@@ -15,8 +15,8 @@ be in a plaza or in the study room behind the Rust Academy's door
 must be decided there, with rules the client can share to draw locks.
 
 This ADR records the shared side (M4 Task 6: `crates/shared/src/world.rs`
-and the protocol additions). M4 Task 7 completes it on the server, and
-adds a dated note here and in ADR 020.
+and the protocol additions) and the server side (M4 Task 7, section
+"The server side" below, with a dated note in ADR 020).
 
 ## Decision
 
@@ -104,8 +104,8 @@ adds a dated note here and in ADR 020.
 - **Protocol.** All additive (ADR 020's rule), version stays 2. An older
   client never sends `Sail`, so it never gets the new messages or a
   `Welcome` to an island; if it did, it could not decode them and would
-  skip the frame. An older server answers `Sail` with `BadMessage` and
-  keeps the connection, as the server does until Task 7.
+  skip the frame. An older server (before Task 7) answers `Sail` with
+  `BadMessage` and keeps the connection.
 
 ## Consequences
 
@@ -114,8 +114,57 @@ adds a dated note here and in ADR 020.
   (`crates/shared/src/world.rs`).
 - A new island gets its place in the world by adding its map to
   `map_of`; until then it is `NoMap` for everyone.
-- Islands and arenas add rooms per plaza; Task 7 sizes them inside the
-  plaza's cap.
+- Islands and arenas add rooms per plaza, inside the plaza's cap.
+
+## The server side (M4 Task 7, 2026-12-09)
+
+- **Rooms.** A plaza instance keeps its places in a
+  `BTreeMap<Place, Interior>` next to its interiors
+  (`crates/server/src/rooms.rs`). An island or arena room opens on the first
+  entry (logged as a count, `opened a place`), speaks the plaza's
+  language, counts in the plaza's cap and is dropped with the plaza
+  (ADR 020). `RoomName.place` names the island; the chat's room key adds
+  it (`island:java/jvm:pt:1`, `arena:java/jvm:en:2`), so a message said on
+  an island reaches that island only.
+- **Sailing, in three steps.** The connection (`crates/server/src/ws.rs`)
+  takes a token from the movement bucket (over it: `SailRefused
+  { SlowDown }`; a flood that goes on is closed with 1008, as for moves),
+  then judges `to` with `world::may_enter` and the player's progress: an
+  account's stored progress, read again (another tab may have finished a
+  master), or a guest's from its receipts and this connection's chapters.
+  Barred: `SailRefused { reason }`, nothing else. Then the room
+  (`crates/server/src/room.rs`, `Command::Sail`) checks that the tile it has
+  the player on is a sailing point's front tile and that the walk there is
+  over (`STEP_EARLY_SLACK_MS`, as for doors); if not, `SailRefused
+  { NotAtDock }` and `Corrected`. Accepted: `Left` in the old room, `Join`
+  in the target at the island's spawn (or, sailing back, at the plaza's
+  dock front tile), a fresh `Welcome`; the outbox moves with the player, as
+  through a door.
+- **A `Sail` to an arena** is answered `Error { BadMessage }` and changes
+  nothing: an arena is entered only through its island's door, and no
+  client offers it as a destination.
+- **The arena door.** On an island, the connection judges `may_enter` for
+  that island's arena before each `UseDoor` and passes the answer to the
+  room with the command. The room reads it only when the door's link is
+  the island's arena map: barred, `DoorRefused { reason }` and
+  `Corrected`; open, the usual door transfer. The arena's way out leads
+  back to the arena door's front tile on the same island. Which room a link
+  leads to is asked from the room the player is in
+  (`room::door_destination`), not from the map id alone, so one generic
+  map (Task 17) can serve many islands.
+- **What Task 7 can reach.** Only `java/jvm` has a map before Task 17, and
+  it is the Java track's first island, so in production every other island
+  is `NoMap` (that check comes before the guest rule), and `SignInToPlay`
+  or `Locked` for an island show up only with content where the JVM is not
+  first (the tests swap the Java fixtures' order to reach them).
+- **Logs:** counts only, logged when a connection ends (`world counts`:
+  sails, sail refusals by reason, arena doors kept shut by reason), and
+  the number of places of a plaza when one opens or the plaza closes. No
+  ids, no names, no places.
+- **Tests** (`crates/server/tests/world.rs` and `world_logs.rs`) run the
+  server on a fixture plaza with a dock (`tests/fixtures/plaza-dock.map`)
+  through `Settings::maps`, the map set the rooms are built on. Production
+  keeps the built-in set; the real plaza gets its boat in Task 10.
 
 ## Alternatives that lost
 

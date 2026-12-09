@@ -86,6 +86,25 @@ and each client only hears about its own room (spec 12.2).
   (`go_through`, `Membership::use_door`), `crates/server/src/ws.rs`;
   tests in `crates/server/tests/ws.rs`.
 
+## Notes
+
+- **2026-12-09, islands and arenas are rooms of a plaza (M4 Task 7,
+  ADR 040):** a plaza instance keeps its islands and arenas next to its
+  interiors, in a `BTreeMap<Place, Interior>` (`crates/server/src/rooms.rs`).
+  Each is its own room task, opened on the first entry, speaking its
+  plaza's language, counted in the plaza's cap of 50 and dropped with the
+  plaza, exactly as this ADR rules for the study room: Plaza 2's JVM island
+  is not Plaza 1's. A `Sail` is a door transfer whose target the player
+  picks: the same `Exit`, `Left`, `Join` and fresh `Welcome`, with the
+  outbox moving along, accepted only on a sailing point's front tile with
+  the walk over (`STEP_EARLY_SLACK_MS`). An `Exit` now carries a
+  `Destination` (room kind, island, landing tile) instead of the door's
+  `Link`: a boat lands on the island's spawn, or back on the plaza's dock.
+  The arena door is an ordinary door here, plus a gate the connection
+  judges. Doors and sails share the movement bucket; a reconnect still
+  joins the plaza. The chat's room key names the island
+  (`island:java/jvm:pt:1`), so chat on an island stays there.
+
 ## Links
 
 - Spec sections 6.2, 6.3, 6.4, 11, 12.2 and 12.3.

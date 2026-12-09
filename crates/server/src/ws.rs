@@ -6,7 +6,9 @@
 //! after each `Welcome` (ADR 031), runs the player's study session
 //! (ADR 030) and an account's spaced reviews, signs a guest's finished
 //! chapters and reads its receipts back (ADR 031), runs the player's solo
-//! boss fight (ADR 033), and forwards what the room sends back.
+//! boss fight (ADR 033), judges where the player may sail and whether an
+//! island's arena door opens (ADR 040), and forwards what the room sends
+//! back.
 
 use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
@@ -25,9 +27,10 @@ use lambdaria_shared::protocol::{
     BossId, BossPick, BossRefusal, CLOSE_NO_RECONNECT, CLOSE_REASON_REPLACED, ChatAccess,
     ChatRefusal, ClientMsg, DecodeError, ErrorCode, Lang, Look, MAX_FRAME_BYTES, MasterId,
     MessageId, PROTOCOL_VERSION, Pick, PlayerId, ProgressView, QuestionId, Receipt, ReceiptKind,
-    ServerMsg, SlotId, StudyRefusal, decode, encode,
+    RoomKind, RoomName, SailRefusal, ServerMsg, SlotId, StudyRefusal, decode, encode,
 };
 use lambdaria_shared::report::ReportDetails;
+use lambdaria_shared::world::{self, Barred, Place, Visitor};
 use serde::Deserialize;
 use sqlx::PgPool;
 use tokio::sync::mpsc;
@@ -36,7 +39,7 @@ use crate::auth::{self, AuthError};
 use crate::content::store::{Catalog, lang_of};
 use crate::limit::{ChatBuckets, Flood, RateLimit, Verdict};
 use crate::receipt::{self, KeyStore};
-use crate::room::Command;
+use crate::room::{Command, DoorRefused};
 use crate::rooms::{Ended, Membership, Notice, Rooms, Seat};
 use crate::safety::{self, Change, Watchers, Who};
 use crate::{AppState, boss, chat, filter, progress, study};
@@ -227,6 +230,8 @@ struct Session {
     /// of a guest's receipts (see [`Notice`]); `None` for a guest.
     notices: Option<mpsc::UnboundedReceiver<Notice>>,
     study: Study,
+    /// What this connection did in the world, logged when it ends.
+    world: WorldCounts,
     /// The server sent its Close frame, so the closing handshake must be
     /// finished before the socket is dropped ([`finish_close`]).
     closing: bool,
@@ -375,6 +380,92 @@ impl StudyCounts {
                 slow_down,
                 server_error,
                 "study counts"
+            );
+        }
+    }
+}
+
+/// What this connection did in the world (ADR 040), logged when it ends:
+/// counts only, never ids, names or places.
+#[derive(Debug, Default)]
+struct WorldCounts {
+    sails: u64,
+    sail_locked: u64,
+    sail_sign_in_to_play: u64,
+    sail_no_map: u64,
+    sail_unknown_island: u64,
+    sail_not_at_dock: u64,
+    sail_slow_down: u64,
+    /// Arena doors that stayed shut, by reason.
+    door_locked: u64,
+    door_sign_in_to_play: u64,
+    door_no_map: u64,
+    door_unknown_island: u64,
+}
+
+impl WorldCounts {
+    fn sail_refused(&mut self, reason: &SailRefusal) {
+        // Book ch. 6 (match): one counter per reason; a new reason will
+        // not compile until it is counted.
+        let counter = match reason {
+            SailRefusal::Locked(_) => &mut self.sail_locked,
+            SailRefusal::SignInToPlay => &mut self.sail_sign_in_to_play,
+            SailRefusal::NoMap => &mut self.sail_no_map,
+            SailRefusal::UnknownIsland => &mut self.sail_unknown_island,
+            SailRefusal::NotAtDock => &mut self.sail_not_at_dock,
+            SailRefusal::SlowDown => &mut self.sail_slow_down,
+        };
+        *counter += 1;
+    }
+
+    fn door_refused(&mut self, reason: &Barred) {
+        let counter = match reason {
+            Barred::Locked(_) => &mut self.door_locked,
+            Barred::SignInToPlay => &mut self.door_sign_in_to_play,
+            Barred::NoMap => &mut self.door_no_map,
+            Barred::UnknownIsland => &mut self.door_unknown_island,
+        };
+        *counter += 1;
+    }
+
+    fn log(&self) {
+        let WorldCounts {
+            sails,
+            sail_locked,
+            sail_sign_in_to_play,
+            sail_no_map,
+            sail_unknown_island,
+            sail_not_at_dock,
+            sail_slow_down,
+            door_locked,
+            door_sign_in_to_play,
+            door_no_map,
+            door_unknown_island,
+        } = *self;
+        let refused = sail_locked
+            + sail_sign_in_to_play
+            + sail_no_map
+            + sail_unknown_island
+            + sail_not_at_dock
+            + sail_slow_down
+            + door_locked
+            + door_sign_in_to_play
+            + door_no_map
+            + door_unknown_island;
+        if sails + refused > 0 {
+            tracing::info!(
+                sails,
+                sail_locked,
+                sail_sign_in_to_play,
+                sail_no_map,
+                sail_unknown_island,
+                sail_not_at_dock,
+                sail_slow_down,
+                door_locked,
+                door_sign_in_to_play,
+                door_no_map,
+                door_unknown_island,
+                "world counts"
             );
         }
     }
@@ -760,6 +851,7 @@ async fn handle(
             ),
             counts: StudyCounts::default(),
         },
+        world: WorldCounts::default(),
         rooms,
         closing: false,
     };
@@ -819,6 +911,7 @@ async fn handle(
     }
     session.chat.counts.log();
     session.study.counts.log();
+    session.world.log();
     // Book ch. 19 (patterns): destructuring moves the fields we still need
     // out of the session; `..` drops the rest here.
     let Session {
@@ -957,9 +1050,9 @@ impl Session {
             }
             Ok(ClientMsg::DrinkCoffee) => return self.on_boss(BossRequest::Coffee).await,
             Ok(ClientMsg::LeaveBoss) => return self.on_boss(BossRequest::Leave).await,
-            // Sailing is judged from M4 Task 7; until then the server
-            // answers as one from before it would.
-            Ok(ClientMsg::Sail { .. }) => return self.reply_error(ErrorCode::BadMessage).await,
+            // Sailing has its own answers; it counts as a move for the
+            // rate limit (ADR 040).
+            Ok(ClientMsg::Sail { to }) => return self.on_sail(to).await,
             Err(DecodeError::Malformed) => return self.reply_error(ErrorCode::BadMessage).await,
             Err(DecodeError::Version { got }) => {
                 tracing::info!(got, "closing client with another protocol version");
@@ -991,7 +1084,7 @@ impl Session {
         }
         match request {
             Request::Room(command) => self.member.send(command),
-            Request::Door => self.member.use_door().await,
+            Request::Door => self.on_door().await,
             Request::Hide(change, target) => self.on_hide(change, target).await,
             Request::Typing => self.on_typing(),
             Request::Report {
@@ -1002,6 +1095,96 @@ impl Session {
             } => return self.on_report(id, msg, details.as_deref(), also_mute).await,
         }
         Next::Continue
+    }
+
+    /// A door. On an island, the connection first judges whether this
+    /// player may open the island's arena door (ADR 040); the room reads
+    /// that only if the door is the arena's.
+    async fn on_door(&mut self) {
+        let island = match self.member.room() {
+            RoomName {
+                key: RoomKind::Island,
+                place: Some(island),
+                ..
+            } => Some(island.clone()),
+            _ => None,
+        };
+        let arena = match island {
+            Some(island) => self.may_enter(&Place::Arena(island)).await,
+            // Only an island has an arena door; elsewhere it is never read.
+            None => Err(Barred::UnknownIsland),
+        };
+        // Book ch. 6 (`if let` chains): count only an arena door the
+        // room kept shut for the reason judged here.
+        if let Some(DoorRefused::Barred) = self.member.use_door(arena.clone()).await
+            && let Err(reason) = &arena
+        {
+            self.world.door_refused(reason);
+        }
+    }
+
+    /// `Sail { to }` (ADR 040): the movement rate limit, then the rule
+    /// (`world::may_enter` with this player's progress), then the room,
+    /// which checks the dock and moves the player. Every refusal is a
+    /// `SailRefused` with its reason, and changes nothing.
+    async fn on_sail(&mut self, to: Place) -> Next {
+        match self.limit.check(Instant::now()) {
+            Verdict::Allow => {}
+            Verdict::Drop => return self.refuse_sail(SailRefusal::SlowDown).await,
+            Verdict::Close => {
+                tracing::info!(
+                    dropped = self.limit.dropped(),
+                    "closing a client over the rate limit"
+                );
+                self.close(close_code::POLICY, "rate limit").await;
+                return Next::Close;
+            }
+        }
+        // An arena is behind its island's door, never at the end of a
+        // boat trip; no client asks for one.
+        if let Place::Arena(_) = to {
+            return self.reply_error(ErrorCode::BadMessage).await;
+        }
+        // Book ch. 9 (Result): the reason travels to the client as it is,
+        // turned into a `SailRefusal` by `From`.
+        if let Err(barred) = self.may_enter(&to).await {
+            return self.refuse_sail(barred.into()).await;
+        }
+        if self.member.sail(to).await {
+            self.world.sails += 1;
+        } else {
+            // The room sent `SailRefused { NotAtDock }` and `Corrected`.
+            self.world.sail_refused(&SailRefusal::NotAtDock);
+        }
+        Next::Continue
+    }
+
+    /// Sends a `SailRefused` and counts it.
+    async fn refuse_sail(&mut self, reason: SailRefusal) -> Next {
+        self.world.sail_refused(&reason);
+        self.send(&ServerMsg::SailRefused { reason }).await
+    }
+
+    /// Whether this player may enter `place` now (`world::may_enter`):
+    /// an account with its stored progress, read again since another tab
+    /// may have finished a master, a guest with what its receipts and
+    /// this connection's chapters say. Without content no island is known.
+    async fn may_enter(&mut self, place: &Place) -> Result<(), Barred> {
+        if *place == Place::Plaza {
+            return Ok(());
+        }
+        let Some(catalog) = self.study.catalog.clone() else {
+            return Err(Barred::UnknownIsland);
+        };
+        let Some(outline) = catalog.rules_outline() else {
+            return Err(Barred::UnknownIsland);
+        };
+        self.reload_progress().await;
+        let (progress, visitor) = match &self.progress {
+            Some(view) => (&view.progress, Visitor::Account),
+            None => (&self.study.guest_progress, Visitor::Guest),
+        };
+        world::may_enter(outline, progress, visitor, place)
     }
 
     /// A mute, unmute, block or unblock of the player `target` in this
@@ -2072,6 +2255,7 @@ mod tests {
                 ),
                 counts: StudyCounts::default(),
             },
+            world: WorldCounts::default(),
             rooms,
             closing: false,
         }

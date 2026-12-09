@@ -8,6 +8,7 @@
 pub mod chat;
 pub mod content;
 pub mod study;
+pub mod world;
 
 use std::collections::HashMap;
 use std::net::SocketAddr;

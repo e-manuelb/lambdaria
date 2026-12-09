@@ -31,6 +31,7 @@ use axum::middleware;
 use axum::routing::get;
 use axum::{Json, response::IntoResponse};
 use lambdaria_shared::crate_version;
+use lambdaria_shared::map::MapSet;
 use lambdaria_shared::protocol::PROTOCOL_VERSION;
 use sqlx::PgPool;
 
@@ -58,7 +59,8 @@ pub struct Settings {
     /// slow to keep up, and the room drops them instead of waiting.
     pub outbox: usize,
     /// Movement messages a connection may send per second, on average.
-    /// Door and seat requests count as movement too (ADR 020).
+    /// Door and seat requests count as movement too (ADR 020), and so do
+    /// sails (ADR 040).
     pub moves_per_second: u32,
     /// Gestures a connection may send per second, on average, apart from
     /// moves: a wave or a dance lasts longer than a step, and goes to the
@@ -114,6 +116,12 @@ pub struct Settings {
     /// Where reviews read the time of day: the system clock, or a manual
     /// one in tests.
     pub clock: Clock,
+    /// The maps the rooms are built on: the built-in set
+    /// (`lambdaria_shared::map::maps`). Only the world tests change it, to
+    /// a plaza with a dock (`tests/fixtures/plaza-dock.map`), until the
+    /// real plaza gets its boat (M4 Task 10). Nothing outside the tests
+    /// sets it.
+    pub maps: &'static MapSet,
 }
 
 impl Default for Settings {
@@ -140,6 +148,7 @@ impl Default for Settings {
             message_retention: chat::RETENTION,
             review_day: config::DEFAULT_REVIEW_DAY,
             clock: Clock::System,
+            maps: lambdaria_shared::map::maps(),
         }
     }
 }
