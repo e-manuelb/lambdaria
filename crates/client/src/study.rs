@@ -104,6 +104,12 @@ impl Study {
         &self.view.reviews_due
     }
 
+    /// How many days late `master`'s due review is (0: due today), or
+    /// `None` when the server did not say (an older server).
+    pub fn days_late(&self, master: &MasterId) -> Option<u16> {
+        self.view.reviews_late.get(master).copied()
+    }
+
     /// `master`'s chapters done, if any.
     pub fn chapters_of(&self, master: &MasterId) -> Option<ChapterProgress> {
         self.view.progress.chapters.get(master).copied()

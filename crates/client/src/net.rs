@@ -779,6 +779,7 @@ mod tests {
                 right: true,
                 why: "w".to_string(),
                 filled: None,
+                chapter: None,
             },
             ServerMsg::StudyRefused {
                 reason: StudyRefusal::SlowDown,

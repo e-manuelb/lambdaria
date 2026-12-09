@@ -709,7 +709,8 @@ async fn handle(
             // `Welcome`. Closed on failure, as above: an empty snapshot
             // would tell the player their progress is gone.
             let now = settings.clock.now_secs();
-            let progress = match progress::load_view(&writer.pool, writer.account, now).await {
+            let day = settings.review_day;
+            let progress = match progress::load_view(&writer.pool, writer.account, now, day).await {
                 Ok(view) => view,
                 Err(error) => {
                     tracing::error!("reading progress at join failed, closing: {error}");
@@ -1570,6 +1571,7 @@ impl Session {
                 // Spaced review is for accounts only (the plan's open
                 // question 3).
                 reviews_due: Vec::new(),
+                reviews_late: Default::default(),
             },
         };
         self.send(&msg).await
@@ -1584,8 +1586,9 @@ impl Session {
         let (Some(writer), Some(view)) = (&self.chat.writer, &mut self.progress) else {
             return;
         };
-        let now = self.rooms.settings().clock.now_secs();
-        match progress::load_view(&writer.pool, writer.account, now).await {
+        let settings = self.rooms.settings();
+        let (now, day) = (settings.clock.now_secs(), settings.review_day);
+        match progress::load_view(&writer.pool, writer.account, now, day).await {
             Ok(fresh) => *view = fresh,
             Err(error) => tracing::error!("reading progress failed: {error}"),
         }

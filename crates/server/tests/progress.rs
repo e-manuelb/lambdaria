@@ -100,6 +100,7 @@ async fn progress_snapshot_after_welcome(pool: PgPool) {
             progress: ProgressView {
                 progress: seeded(),
                 reviews_due: Vec::new(),
+                reviews_late: Default::default(),
             }
         }
     );

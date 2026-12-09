@@ -368,6 +368,11 @@ backpack-guest-note = Your progress stays in this browser; sign in to keep it.
 reviews-intro = Each review is 3 questions from the master's chapters. Get them all right and the next one comes later.
 review-start = Review
 review-start-label = Review { $master }
+review-due-today = Due today
+review-late = { $days ->
+    [one] 1 day late
+   *[other] { $days } days late
+}
 reviews-empty-now = No reviews due right now.
 reviews-guest = Reviews are for accounts. Sign in to get them.
 dialogue-review = Time to review what we saw. { $count ->
@@ -383,6 +388,7 @@ review-passed = You remembered everything; next review in { $days ->
    *[other] { $days } days
 }.
 review-failed = Some things slipped; pick a chapter to review.
+review-slipped = Slipped here
 review-due-tomorrow = Due again tomorrow.
 review-ladder = Review ladder
 review-ladder-step = { $days ->

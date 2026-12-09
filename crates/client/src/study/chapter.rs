@@ -102,11 +102,14 @@ impl QuizPlay {
 }
 
 /// How a spaced review ended, as the server said (`ReviewDone`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ended {
     pub passed: bool,
     /// Days until the master's next review.
     pub next_due_in_days: u32,
+    /// The chapters with a wrong answer, sorted (empty from an older
+    /// server).
+    pub missed: Vec<u8>,
 }
 
 /// One chapter going on, as the server last described it. A spaced
@@ -212,7 +215,7 @@ impl ChapterPlay {
     /// The review's ending, once the player asked for it and the server
     /// sent it.
     pub fn ending(&self) -> Option<Ended> {
-        self.ended.filter(|_| self.show_end)
+        self.ended.clone().filter(|_| self.show_end)
     }
 
     /// "Finish review" was pressed, and the server's result is on its way.
@@ -420,10 +423,12 @@ impl ChapterPlay {
                 master,
                 passed,
                 next_due_in_days,
+                missed,
             } if self.review && *master == self.master => {
                 self.ended = Some(Ended {
                     passed: *passed,
                     next_due_in_days: *next_due_in_days,
+                    missed: missed.clone(),
                 });
                 Vec::new()
             }
@@ -480,6 +485,7 @@ impl ChapterPlay {
                 right,
                 why,
                 filled,
+                ..
             } => {
                 let asked_here = self.quiz.asked.as_ref().is_some_and(|a| a.id == *id);
                 if asked_here && let Some(pick) = self.quiz.sent.take() {
@@ -655,6 +661,7 @@ mod tests {
             right,
             why: "w".to_string(),
             filled: filled.map(str::to_string),
+            chapter: None,
         }
     }
 
@@ -914,6 +921,7 @@ mod tests {
             master: rtt(),
             passed: true,
             next_due_in_days: 7,
+            missed: Vec::new(),
         });
         // The result waits for "Finish review"…
         assert_eq!(play.ending(), None);
@@ -922,7 +930,8 @@ mod tests {
             play.ending(),
             Some(Ended {
                 passed: true,
-                next_due_in_days: 7
+                next_due_in_days: 7,
+                missed: Vec::new(),
             })
         );
         // …and the review is over: closing sends nothing.
@@ -944,8 +953,12 @@ mod tests {
             master: rtt(),
             passed: false,
             next_due_in_days: 1,
+            missed: vec![1],
         });
-        assert_eq!(play.ending().map(|e| e.passed), Some(false));
+        assert_eq!(
+            play.ending().map(|e| (e.passed, e.missed)),
+            Some((false, vec![1]))
+        );
 
         // A dropped connection restarts the review, not a chapter.
         let (mut play, _) = ChapterPlay::review(rtt());

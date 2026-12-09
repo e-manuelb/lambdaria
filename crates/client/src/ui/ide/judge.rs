@@ -620,6 +620,7 @@ mod tests {
             right: false,
             why: "Because".to_string(),
             filled: None,
+            chapter: None,
         });
         let mut out = String::new();
         quiz_html(&mut out, Lang::En, &play, Some("quiz.sh"));
@@ -651,6 +652,7 @@ mod tests {
             right: true,
             why: "Because".to_string(),
             filled: None,
+            chapter: None,
         });
         let mut out = String::new();
         quiz_html(&mut out, Lang::En, &play, Some("quiz.sh"));

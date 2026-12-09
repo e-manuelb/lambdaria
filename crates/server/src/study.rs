@@ -21,7 +21,7 @@
 //! and judged exactly as a chapter's. It passes only with zero wrong
 //! answers.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use lambdaria_content::bundle::{
     AnswerKey, IncidentItemText, MasterAssessment, QuestionItem, QuestionItemText, TrapItemText,
@@ -115,12 +115,20 @@ pub struct Session {
 
 /// What the session is for.
 // Book ch. 6 (enums with data): a chapter knows its index, a review its
-// ladder step and how many answers were wrong; a `match` on the mode gets
-// only the data of the kind it is.
-#[derive(Debug, Clone, Copy)]
+// ladder step, how many answers were wrong and the chapters they came
+// from; a `match` on the mode gets only the data of the kind it is.
+#[derive(Debug, Clone)]
 enum Mode {
-    Chapter { chapter: u8, extra: bool },
-    Review { step: u8, errors: u32 },
+    Chapter {
+        chapter: u8,
+        extra: bool,
+    },
+    Review {
+        step: u8,
+        errors: u32,
+        /// The chapters with a wrong answer, sorted, each once.
+        missed: BTreeSet<u8>,
+    },
 }
 
 /// A trap or an incident of the chapter.
@@ -155,6 +163,9 @@ enum SlotItem {
 #[derive(Debug)]
 pub(crate) struct Question {
     id: QuestionId,
+    /// In a review, the master's chapter the question came from.
+    // Book ch. 6 (Option): a chapter session and a boss leave it `None`.
+    chapter: Option<u8>,
     key: AnswerKey,
     lang: Option<String>,
     nature: Option<Nature>,
@@ -191,6 +202,9 @@ pub struct Reviewed {
     /// Days until the next review.
     pub due_in_days: u32,
     pub needs_review: bool,
+    /// The chapters with a wrong answer, sorted, each once; empty when
+    /// the review passed.
+    pub missed: Vec<u8>,
 }
 
 impl Reviewed {
@@ -200,6 +214,7 @@ impl Reviewed {
             master: self.master.clone(),
             passed: self.passed,
             next_due_in_days: self.due_in_days,
+            missed: self.missed.clone(),
         }
     }
 }
@@ -339,26 +354,29 @@ pub fn start_review(
         .filter(|chapter| !chapter.extra)
         .collect();
     // Book ch. 8 (vectors): one queue of questions per required chapter,
-    // each shuffled, and the queues shuffled too.
-    let mut queues: Vec<Vec<QuestionItem>> = Vec::new();
+    // each shuffled, and the queues shuffled too. Each question keeps the
+    // index of its chapter, for the review's results.
+    let mut queues: Vec<Vec<(u8, QuestionItem)>> = Vec::new();
     for i in rng.order(required.len()) {
-        let items = assessment.chapter_questions(required[usize::from(i)], track);
-        let queue: Vec<QuestionItem> = rng
+        let chapter = required[usize::from(i)];
+        let items = assessment.chapter_questions(chapter, track);
+        let queue: Vec<(u8, QuestionItem)> = rng
             .order(items.len())
             .into_iter()
-            .map(|j| items[usize::from(j)].clone())
+            .map(|j| (chapter.index, items[usize::from(j)].clone()))
             .collect();
         if !queue.is_empty() {
             queues.push(queue);
         }
     }
-    let mut drawn: Vec<&QuestionItem> = Vec::new();
+    let mut drawn: Vec<&(u8, QuestionItem)> = Vec::new();
     // Book ch. 3 (loops): each round takes the next question of every
     // queue that still has one; the loop ends with enough questions, or
     // when a round finds none left.
     let mut round = 0;
     while drawn.len() < review::REVIEW_QUESTIONS {
-        let next: Vec<&QuestionItem> = queues.iter().filter_map(|queue| queue.get(round)).collect();
+        let next: Vec<&(u8, QuestionItem)> =
+            queues.iter().filter_map(|queue| queue.get(round)).collect();
         if next.is_empty() {
             break;
         }
@@ -371,11 +389,20 @@ pub fn start_review(
     }
     let questions = drawn
         .into_iter()
-        .map(|item| question(item, lang))
+        .map(|(chapter, item)| {
+            Ok(Question {
+                chapter: Some(*chapter),
+                ..question(item, lang)?
+            })
+        })
         .collect::<Result<Vec<Question>, StudyRefusal>>()?;
     Ok(Session {
         master: lesson.master.clone(),
-        mode: Mode::Review { step, errors: 0 },
+        mode: Mode::Review {
+            step,
+            errors: 0,
+            missed: BTreeSet::new(),
+        },
         slots: Vec::new(),
         questions,
         asked: None,
@@ -387,6 +414,7 @@ pub fn start_review(
 pub(crate) fn question(item: &QuestionItem, lang: Lang) -> Result<Question, StudyRefusal> {
     Ok(Question {
         id: item.id.clone(),
+        chapter: None,
         key: item.key,
         lang: item.lang.clone(),
         nature: item.nature.map(nature),
@@ -630,6 +658,7 @@ impl Session {
             right,
             why: question.text.why.clone(),
             filled,
+            chapter: question.chapter,
         };
         if right {
             if let Some(asked) = &mut self.asked {
@@ -638,8 +667,11 @@ impl Session {
             Ok(vec![result])
         } else {
             // A review counts every wrong answer: one is enough to fail it.
-            if let Mode::Review { errors, .. } = &mut self.mode {
+            // The set keeps each chapter once, in order.
+            let chapter = question.chapter;
+            if let Mode::Review { errors, missed, .. } = &mut self.mode {
                 *errors += 1;
+                missed.extend(chapter);
             }
             Ok(vec![result, self.ask(index)])
         }
@@ -676,7 +708,12 @@ impl Session {
     /// right: whether it passed (no wrong answer) and what it changes.
     /// `None` for a chapter, or a review still going on.
     pub fn reviewed(&self) -> Option<Reviewed> {
-        let Mode::Review { step, errors } = self.mode else {
+        let Mode::Review {
+            step,
+            errors,
+            ref missed,
+        } = self.mode
+        else {
             return None;
         };
         if !self.questions_done() {
@@ -690,6 +727,7 @@ impl Session {
             step,
             due_in_days,
             needs_review,
+            missed: missed.iter().copied().collect(),
         })
     }
 
@@ -1185,6 +1223,7 @@ mod tests {
                 right: false,
                 why: "why c1-q1".to_string(),
                 filled: None,
+                chapter: None,
             }
         );
         let ServerMsg::QuestionAsked { id, n, of, .. } = &results[1] else {
@@ -1363,6 +1402,7 @@ mod tests {
                 right: true,
                 why: "why c1-q3".to_string(),
                 filled: Some("    long rtt = reply - sent;".to_string()),
+                chapter: None,
             }]
         );
     }
@@ -1648,6 +1688,7 @@ mod tests {
         let ServerMsg::QuestionAsked { id, .. } = &asked else {
             panic!("expected a question");
         };
+        let missed: u8 = id.as_str()[1..2].parse().unwrap();
         let wrong = Pick::Option(index_of(&shown(&asked), "wrong"));
         let results = session.answer_question(id, wrong).unwrap();
         assert!(!right(&results));
@@ -1664,6 +1705,7 @@ mod tests {
                 step: 1,
                 due_in_days: 1,
                 needs_review: true,
+                missed: vec![missed],
             }
         );
         assert_eq!(
@@ -1672,8 +1714,59 @@ mod tests {
                 master: m("rtt"),
                 passed: false,
                 next_due_in_days: 1,
+                missed: vec![missed],
             }
         );
+    }
+
+    /// Each result of a review names its question's chapter, and the
+    /// review lists every chapter with a wrong answer once, sorted,
+    /// whatever order they were asked in.
+    #[test]
+    fn review_results_name_chapters_and_missed_are_sorted() {
+        let (lesson, assessment) = review_master(&[1, 1, 1]);
+        for seed in 0..8 {
+            let mut session = start_review(
+                &lesson,
+                Some(&assessment),
+                Lang::En,
+                None,
+                0,
+                Rng::new(seed),
+            )
+            .unwrap();
+            let mut wrong_in = Vec::new();
+            while let Ok(mut asked) = session.next_question() {
+                let ServerMsg::QuestionAsked { id, .. } = &asked else {
+                    panic!("expected a question, got {asked:?}");
+                };
+                let id = id.clone();
+                let chapter: u8 = id.as_str()[1..2].parse().unwrap();
+                // Chapters 1 and 3 are answered wrong twice, 2 right.
+                if chapter != 2 {
+                    for _ in 0..2 {
+                        let pick = Pick::Option(index_of(&shown(&asked), "wrong"));
+                        let results = session.answer_question(&id, pick).unwrap();
+                        assert!(matches!(
+                            results[0],
+                            ServerMsg::QuestionResult { right: false, chapter: Some(c), .. } if c == chapter
+                        ));
+                        asked = results[1].clone();
+                    }
+                    wrong_in.push(chapter);
+                }
+                let pick = Pick::Option(index_of(&shown(&asked), "right"));
+                let results = session.answer_question(&id, pick).unwrap();
+                assert!(matches!(
+                    results[0],
+                    ServerMsg::QuestionResult { right: true, chapter: Some(c), .. } if c == chapter
+                ));
+            }
+            assert_eq!(wrong_in.len(), 2, "seed {seed}");
+            let reviewed = session.reviewed().expect("the review is over");
+            assert!(!reviewed.passed);
+            assert_eq!(reviewed.missed, [1, 3], "seed {seed}: asked {wrong_in:?}");
+        }
     }
 
     // -----------------------------------------------------------------

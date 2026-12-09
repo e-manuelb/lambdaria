@@ -126,12 +126,26 @@ pub async fn save_victory(pool: &PgPool, account: i64, boss: &BossId) -> Result<
     Ok(())
 }
 
-/// The snapshot of `account` at `now` (UTC seconds): its progress and the
-/// masters whose review is due.
-pub async fn load_view(pool: &PgPool, account: i64, now: u64) -> Result<ProgressView, sqlx::Error> {
+/// The snapshot of `account` at `now` (UTC seconds), with review days of
+/// `day`: its progress, the masters whose review is due and how many days
+/// late each one is.
+pub async fn load_view(
+    pool: &PgPool,
+    account: i64,
+    now: u64,
+    day: Duration,
+) -> Result<ProgressView, sqlx::Error> {
+    let due = due_reviews(pool, account, now).await?;
     Ok(ProgressView {
         progress: load(pool, account).await?,
-        reviews_due: reviews_due(pool, account, now).await?,
+        reviews_late: due
+            .iter()
+            .map(|(master, due_at)| {
+                let late = review::days_late(*due_at, now, day.as_secs());
+                (master.clone(), late)
+            })
+            .collect(),
+        reviews_due: due.into_iter().map(|(master, _)| master).collect(),
     })
 }
 
@@ -141,15 +155,16 @@ fn secs(time: u64) -> i64 {
     i64::try_from(time).unwrap_or(i64::MAX)
 }
 
-/// The masters of `account` whose review is due at `now`: those flagged
-/// "needs review" first, then the longest overdue, as in the Atlas.
-pub async fn reviews_due(
+/// The due reviews of `account` at `now`: those flagged "needs review"
+/// first, then the longest overdue, as in the Atlas. Each comes with its
+/// due time in UTC seconds (0 if stored before 1970, which never happens).
+async fn due_reviews(
     pool: &PgPool,
     account: i64,
     now: u64,
-) -> Result<Vec<MasterId>, sqlx::Error> {
-    let rows: Vec<(String,)> = sqlx::query_as(
-        "SELECT master_id FROM reviews
+) -> Result<Vec<(MasterId, u64)>, sqlx::Error> {
+    let rows: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT master_id, extract(epoch FROM due_at)::bigint FROM reviews
          WHERE account_id = $1 AND due_at <= to_timestamp($2)
          ORDER BY needs_review DESC, due_at, master_id",
     )
@@ -159,7 +174,12 @@ pub async fn reviews_due(
     .await?;
     Ok(rows
         .into_iter()
-        .filter_map(|(master,)| MasterId::new(master).ok())
+        .filter_map(|(master, due_at)| {
+            Some((
+                MasterId::new(master).ok()?,
+                u64::try_from(due_at).unwrap_or(0),
+            ))
+        })
         .collect())
 }
 
