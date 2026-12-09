@@ -751,9 +751,10 @@ fn marked_html(out: &mut String, l: Lang, marked: Marked) {
 
 /// Code options wrap only at token boundaries: after the first-level `(`
 /// that opens an argument, after `, ` inside it, and before the `.` of a
-/// call chain (`HttpRequest` / `.newBuilder(`); a zero-width space marks
-/// the spot. So a lone `)` never ends up on its own line, and a name is
-/// never cut in the middle (the CSS no longer breaks inside a word).
+/// call chain (`HttpRequest` / `.newBuilder(`), and after a `/` or `.`
+/// inside a quoted string (a URL); a zero-width space marks the spot. So a
+/// lone `)` never ends up on its own line, and a name is never cut in the
+/// middle (the CSS no longer breaks inside a word).
 fn code_breaks(line: &str) -> String {
     let chars: Vec<char> = line.chars().collect();
     let mut out = String::new();
@@ -779,6 +780,13 @@ fn code_breaks(line: &str) -> String {
             continue;
         }
         if quoted {
+            // A string is not a name: a long URL may wrap after a `/` or
+            // `.`, but `//` stays whole and the closing quote never starts
+            // a line.
+            let next = chars.get(i + 1).copied();
+            if matches!(c, '/' | '.') && next.is_some_and(|n| n != '"' && n != '/') {
+                out.push('\u{200b}');
+            }
             continue;
         }
         match c {
@@ -2251,11 +2259,31 @@ mod tests {
             "HttpRequest\u{200b}.newBuilder(\u{200b}uri)\u{200b}.build()"
         );
         assert_eq!(code_breaks("x = 1.5;"), "x = 1.5;");
-        assert_eq!(code_breaks("s(\"a.b\")"), "s(\u{200b}\"a.b\")");
         let mut out = String::new();
         code_option(&mut out, "var x = f(a, b);", "java");
         assert!(out.contains('\u{200b}'));
         assert!(out.starts_with("<span class=\"cl\" style=\"padding-left:2ch\">"));
+    }
+
+    #[test]
+    fn a_long_quoted_url_breaks_after_its_slashes_and_dots() {
+        // Inside quotes a line may break after `/` and `.`, but not
+        // between the two slashes of `//` nor right before the closing quote.
+        assert_eq!(
+            code_breaks("get(\"https://api.partner.example/v1/cep/\" + cep)"),
+            "get(\u{200b}\"https://\u{200b}api.\u{200b}partner.\u{200b}example/\u{200b}v1/\u{200b}cep/\" + cep)"
+        );
+        assert_eq!(code_breaks("s(\"a.b\")"), "s(\u{200b}\"a.\u{200b}b\")");
+        // Outside quotes a name is still never cut, even next to a URL.
+        assert_eq!(
+            code_breaks("uri(\"x/y\").build()"),
+            "uri(\u{200b}\"x/\u{200b}y\")\u{200b}.build()"
+        );
+        assert_eq!(code_breaks("a/b + c.d"), "a/b + c\u{200b}.d");
+        // The break chances survive the colouring into the option's HTML.
+        let mut out = String::new();
+        code_option(&mut out, "f(\"https://a.example/b\");", "java");
+        assert!(out.contains("a.\u{200b}example/\u{200b}b"));
     }
 
     #[test]

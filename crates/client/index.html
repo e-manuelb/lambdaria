@@ -5375,13 +5375,39 @@
         grid-template-columns: minmax(0, 1fr);
       }
       /* A code option wraps at spaces and at its token boundaries only
-         (`code_breaks`), never inside a name; a token alone wider than
-         a phone scrolls sideways inside the option. */
+         (`code_breaks`, which also breaks a quoted URL after `/` and `.`),
+         never inside a name; a token alone wider than a phone scrolls
+         sideways inside the option, and its right edge fades while there
+         is more to scroll. The fade follows the scroll position; when the
+         option does not overflow, the timeline is inactive and nothing
+         fades. */
       .battle .opt.code .ot {
         min-width: 0;
         overflow-wrap: normal;
         word-break: normal;
         overflow-x: auto;
+      }
+      @property --ofade {
+        syntax: "<length>";
+        inherits: false;
+        initial-value: 0px;
+      }
+      @keyframes ofade {
+        0%,
+        90% {
+          --ofade: 3ch;
+        }
+        100% {
+          --ofade: 0px;
+        }
+      }
+      @supports (animation-timeline: scroll()) {
+        .battle .opt.code .ot {
+          -webkit-mask-image: linear-gradient(to left, transparent, #000 var(--ofade));
+          mask-image: linear-gradient(to left, transparent, #000 var(--ofade));
+          animation: ofade linear both;
+          animation-timeline: scroll(self inline);
+        }
       }
       .battle .lr.pl .lm {
         grid-column: 1 / -1;
