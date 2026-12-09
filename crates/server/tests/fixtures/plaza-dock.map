@@ -1,0 +1,25 @@
+# A small plaza with a dock, for the world tests (M4 Task 7, ADR 040).
+# Not the real plaza: that one gets its boat in M4 Task 10. The tests load it
+# as the `plaza` map next to the built-in JVM island and arena
+# (`Settings::maps`); production never reads this file.
+#
+# `@` is the spawn, three tiles north of the dock's front tile (5,6), where a
+# player stands to sail. The boat itself is solid, over the water.
+legend
+. grass
+, path
+~ water
+= planks
+@ path spawn
+map
+..........
+..........
+....,,....
+....,@....
+....,,....
+....==....
+~~~~==~~~~
+~~~~==~~~~
+~~~~~~~~~~
+objects
+boat 6,6 3x2 h=38 solid variant=ferry front=5,6 to=dock

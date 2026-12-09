@@ -6,13 +6,15 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::Duration;
 
+use lambdaria_shared::content::IslandRef;
 use lambdaria_shared::map::{Link, Map, spawn_of};
 use lambdaria_shared::path::{is_valid_step, steps_walked, tile_after, walk_ms};
 use lambdaria_shared::protocol::{
     Gesture, Look, MAX_PATH, MessageId, PlayerId, PlayerView, RoomKind, RoomName,
-    STEP_EARLY_SLACK_MS, ServerMsg, TilePos,
+    STEP_EARLY_SLACK_MS, SailRefusal, ServerMsg, TilePos,
 };
 use lambdaria_shared::walk::walk_path;
+use lambdaria_shared::world::{Barred, Place, map_of};
 use tokio::sync::mpsc::error::TrySendError;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
@@ -56,11 +58,27 @@ pub enum Command {
     /// Go through the door on the tile the room has the guest on. On a
     /// linked door the room lets the guest go and hands them back through
     /// `reply` as an [`Exit`]; otherwise it sends `Corrected` and replies
-    /// `None`.
+    /// why not.
     UseDoor {
         id: PlayerId,
+        /// Whether the connection may open this island's arena door
+        /// (`world::may_enter` for the arena, ADR 040), judged with its
+        /// progress, which the room does not have. Only an arena door reads
+        /// it.
+        arena: Result<(), Barred>,
         // Book ch. 16 (channels): a oneshot channel carries exactly one
         // answer back to the one connection waiting for it.
+        reply: oneshot::Sender<Result<Exit, DoorRefused>>,
+    },
+    /// Sail to `to` from the sailing point the room has the guest on
+    /// (ADR 040). The connection has already judged `to` with
+    /// `world::may_enter`; the room checks the tile and that the walk is
+    /// over. Accepted, the guest leaves and comes back through `reply` as
+    /// an [`Exit`]; refused, the room sends `SailRefused { NotAtDock }` and
+    /// `Corrected`, and replies `None`.
+    Sail {
+        id: PlayerId,
+        to: Place,
         reply: oneshot::Sender<Option<Exit>>,
     },
     Sit {
@@ -99,9 +117,9 @@ pub enum Command {
     },
 }
 
-/// A guest who went through a door: who they are, their outbox, and where
-/// the door leads. The connection takes it to the directory, which puts the
-/// guest in the next room (`Rooms::go_through`).
+/// A guest who went through a door or sailed: who they are, their outbox,
+/// and where they go. The connection takes it to the directory, which puts
+/// the guest in the next room (`Rooms::go_through`).
 // Book ch. 4 (ownership): the outbox's sender moves out of the room inside
 // this struct, so the guest's connection keeps the same queue, and the old
 // room can no longer send to it.
@@ -114,7 +132,79 @@ pub struct Exit {
     /// the outbox, so a mute holds in the next room too (ADR 027).
     pub who: Who,
     pub hides: HashSet<Who>,
-    pub to: Link,
+    pub to: Destination,
+}
+
+/// Where a guest who left a room goes: a room of their plaza, and the tile
+/// to land on there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Destination {
+    pub kind: RoomKind,
+    /// For an island or an arena, which island; `None` otherwise.
+    pub island: Option<IslandRef>,
+    /// The tile a door's link names, or `None` to land where the room
+    /// receives boats: an island's spawn, the plaza's dock.
+    pub at: Option<TilePos>,
+}
+
+impl Destination {
+    /// Where a boat to `place` goes, or `None` for an arena, which is
+    /// entered only through its island's door.
+    pub fn by_boat(place: &Place) -> Option<Destination> {
+        // Book ch. 6 (match): every kind of place is named, so a new one
+        // must say whether a boat goes there.
+        let (kind, island) = match place {
+            Place::Plaza => (RoomKind::Plaza, None),
+            Place::Island(island) => (RoomKind::Island, Some(island.clone())),
+            Place::Arena(_) => return None,
+        };
+        Some(Destination {
+            kind,
+            island,
+            at: None,
+        })
+    }
+
+    /// The place this destination is, if it is one: the plaza, an island
+    /// or an arena (the study room is not a place).
+    pub fn place(&self) -> Option<Place> {
+        match (self.kind, &self.island) {
+            (RoomKind::Plaza, _) => Some(Place::Plaza),
+            (RoomKind::Island, Some(island)) => Some(Place::Island(island.clone())),
+            (RoomKind::Arena, Some(island)) => Some(Place::Arena(island.clone())),
+            _ => None,
+        }
+    }
+}
+
+/// Where the door `link` leads from the room `from`, or `None` for a link
+/// to a map no room is made for. In the plaza and the study room, a link
+/// names its room by map (`RoomKind::of_map`). On an island or in its
+/// arena, the island's own maps lead to its own rooms: the arena door to
+/// the island's arena, the arena's way out back to the island. Asking
+/// from the room keeps one generic map (M4 Task 17) usable by many
+/// islands.
+pub fn door_destination(from: &RoomName, link: &Link) -> Option<Destination> {
+    let (kind, island) = match &from.place {
+        Some(island) => {
+            let arena = Place::Arena(island.clone());
+            let isle = Place::Island(island.clone());
+            let kind = if map_of(&arena) == Some(link.map.as_str()) {
+                RoomKind::Arena
+            } else if map_of(&isle) == Some(link.map.as_str()) {
+                RoomKind::Island
+            } else {
+                return None;
+            };
+            (kind, Some(island.clone()))
+        }
+        None => (RoomKind::of_map(&link.map)?, None),
+    };
+    Some(Destination {
+        kind,
+        island,
+        at: Some(link.at),
+    })
 }
 
 /// Starts a room task and returns its inbox. The task ends when every
@@ -316,7 +406,8 @@ impl Room {
             Command::Leave { id } => self.leave(id),
             Command::MoveTo { id, to } => self.move_to(id, to, now),
             Command::Step { id, to, seq } => self.step(id, to, seq, now),
-            Command::UseDoor { id, reply } => self.use_door(id, reply, now),
+            Command::UseDoor { id, arena, reply } => self.use_door(id, arena, reply, now),
+            Command::Sail { id, to, reply } => self.sail(id, &to, reply, now),
             Command::Sit { id, at } => self.sit(id, at, now),
             Command::Gesture { id, gesture } => {
                 self.broadcast_from(id, ServerMsg::Gesture { id, gesture });
@@ -510,42 +601,99 @@ impl Room {
     }
 
     /// A door: only from a door tile with a link, after the walk there is
-    /// over (ADR 020). The member leaves this room (the others get `Left`)
-    /// and goes back to their connection through `reply`, which takes them
-    /// to the linked room. Anything else is refused with `Corrected`, and
-    /// the member stays.
-    fn use_door(&mut self, id: PlayerId, reply: oneshot::Sender<Option<Exit>>, now: Instant) {
+    /// over (ADR 020), and for an arena door only if the connection says
+    /// `arena` is open (ADR 040). The member leaves this room (the others
+    /// get `Left`) and goes back to their connection through `reply`, which
+    /// takes them to the linked room. Anything else is refused with
+    /// `Corrected` (after `DoorRefused` for a shut arena door), and the
+    /// member stays.
+    fn use_door(
+        &mut self,
+        id: PlayerId,
+        arena: Result<(), Barred>,
+        reply: oneshot::Sender<Result<Exit, DoorRefused>>,
+        now: Instant,
+    ) {
         let Some(member) = self.members.get(&id) else {
             // Unknown here (dropped as too slow): dropping `reply` tells
             // the connection nothing happened.
             return;
         };
-        // Book ch. 9 (recoverable errors): `door_link` returns a `Result`,
+        // Book ch. 9 (recoverable errors): `door_way` returns a `Result`,
         // and a refusal is one more answer to send, not a panic.
-        let link = match door_link(self.map, member, now) {
-            Ok(link) => link,
-            Err(_refused) => {
+        // `and_then` runs the arena check only on a door that leads
+        // somewhere; a shut arena door carries its reason along.
+        let way =
+            door_way(&self.name, self.map, member, now).and_then(|to| match (to.kind, arena) {
+                (RoomKind::Arena, Err(reason)) => Err((DoorRefused::Barred, Some(reason))),
+                _ => Ok(to),
+            });
+        let to = match way {
+            Ok(to) => to,
+            Err((refused, reason)) => {
                 let (pos, seq) = (member.view.pos, member.last_seq);
+                if let Some(reason) = reason {
+                    self.send_to(id, ServerMsg::DoorRefused { reason });
+                }
                 self.send_to(id, ServerMsg::Corrected { pos, seq });
-                let _ = reply.send(None);
+                let _ = reply.send(Err(refused));
                 return;
             }
         };
-        let Some(member) = self.members.remove(&id) else {
+        if let Some(exit) = self.let_go(id, to) {
+            // Fails only if the connection is gone; the exit, with the
+            // outbox, is dropped with the error, and so is the guest.
+            let _ = reply.send(Ok(exit));
+        }
+    }
+
+    /// A boat: only from a sailing point's front tile, after the walk
+    /// there is over, as for a door (ADR 040). The connection has already
+    /// judged where to. Refused: `SailRefused { NotAtDock }`, then
+    /// `Corrected`, and the member stays.
+    fn sail(
+        &mut self,
+        id: PlayerId,
+        to: &Place,
+        reply: oneshot::Sender<Option<Exit>>,
+        now: Instant,
+    ) {
+        let Some(member) = self.members.get(&id) else {
             return;
         };
+        let at_dock = self.map.sailing_point_at(member.view.pos).is_some() && member.arrived(now);
+        // Book ch. 6 (`if let` chains): the boat leaves only if the member
+        // is at the dock and the place is one a boat goes to.
+        if at_dock && let Some(destination) = Destination::by_boat(to) {
+            if let Some(exit) = self.let_go(id, destination) {
+                let _ = reply.send(Some(exit));
+            }
+        } else {
+            let (pos, seq) = (member.view.pos, member.last_seq);
+            self.send_to(
+                id,
+                ServerMsg::SailRefused {
+                    reason: SailRefusal::NotAtDock,
+                },
+            );
+            self.send_to(id, ServerMsg::Corrected { pos, seq });
+            let _ = reply.send(None);
+        }
+    }
+
+    /// Takes the member `id` out of this room, tells the others, and gives
+    /// back what the next room needs, bound for `to`.
+    fn let_go(&mut self, id: PlayerId, to: Destination) -> Option<Exit> {
+        let member = self.members.remove(&id)?;
         self.broadcast(ServerMsg::Left { id });
-        let exit = Exit {
+        Some(Exit {
             name: member.view.name,
             look: member.view.look,
             outbox: member.outbox,
             who: member.who,
             hides: member.hides,
-            to: link.clone(),
-        };
-        // Fails only if the connection is gone; the exit, with the outbox,
-        // is dropped with the error, and so is the guest.
-        let _ = reply.send(Some(exit));
+            to,
+        })
     }
 
     /// A seat: only a free seat tile next to the tile the member stands on
@@ -708,10 +856,10 @@ fn too_slow(member: &Member, msg: ServerMsg) -> bool {
 }
 
 /// Why the room refuses a door request (ADR 020). The member hears it as
-/// `Corrected`; the variants keep the reasons apart for the code and the
-/// tests.
+/// `Corrected`; the variants keep the reasons apart for the code, the
+/// connection's counts and the tests.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum DoorRefused {
+pub enum DoorRefused {
     /// No door on the tile the member stands on in *this* room.
     NotOnADoor,
     /// The member is still walking.
@@ -719,30 +867,34 @@ enum DoorRefused {
     /// A door with no link, or a link to a map no room is made for (a
     /// closed door, like the café's).
     Closed,
+    /// An arena door the connection may not open yet (ADR 040); the member
+    /// also got `DoorRefused` with the reason.
+    Barred,
 }
 
-/// The link of the door `member` stands on in `map`, once their walk is
-/// over. Everything is checked against the room the member is in now and
-/// the tile the server has for them, never against what the client says.
-fn door_link(
+/// Where the door `member` stands on in `map` leads from the room `from`,
+/// once their walk is over. Everything is checked against the room the
+/// member is in now and the tile the server has for them, never against
+/// what the client says. The error's second half is the reason a shut
+/// arena door shows; the room's own refusals have none.
+fn door_way(
+    from: &RoomName,
     map: &'static Map,
     member: &Member,
     now: Instant,
-) -> Result<&'static Link, DoorRefused> {
+) -> Result<Destination, (DoorRefused, Option<Barred>)> {
     // Book ch. 6 (`Option`): `ok_or` turns "no door here" (`None`) into
     // the error that explains it, so `?` can return it early.
     let door = map
         .door_at(member.view.pos)
-        .ok_or(DoorRefused::NotOnADoor)?;
+        .ok_or((DoorRefused::NotOnADoor, None))?;
     if !member.arrived(now) {
-        return Err(DoorRefused::StillWalking);
+        return Err((DoorRefused::StillWalking, None));
     }
-    // `map` is `&'static`, so the link borrowed from it does not keep the
-    // room borrowed.
-    match &door.link {
-        Some(link) if RoomKind::of_map(&link.map).is_some() => Ok(link),
-        _ => Err(DoorRefused::Closed),
-    }
+    door.link
+        .as_ref()
+        .and_then(|link| door_destination(from, link))
+        .ok_or((DoorRefused::Closed, None))
 }
 
 #[cfg(test)]
@@ -1496,7 +1648,18 @@ mod tests {
         });
         room.handle(Command::Typing { id: ghost });
         let (reply, mut answer) = oneshot::channel();
-        room.handle(Command::UseDoor { id: ghost, reply });
+        room.handle(Command::UseDoor {
+            id: ghost,
+            arena: Ok(()),
+            reply,
+        });
+        let (reply, mut sailed) = oneshot::channel();
+        room.handle(Command::Sail {
+            id: ghost,
+            to: Place::Plaza,
+            reply,
+        });
+        assert!(sailed.try_recv().is_err(), "no boat for a ghost");
         assert!(answer.try_recv().is_err(), "no exit for a ghost");
         room.handle(Command::Leave { id: ghost });
         assert!(drain(&mut rx).is_empty());
@@ -1602,6 +1765,7 @@ mod tests {
         room.handle_at(
             Command::UseDoor {
                 id: PlayerId(1),
+                arena: Ok(()),
                 reply,
             },
             now + ms(1000),
@@ -1610,7 +1774,8 @@ mod tests {
         assert_eq!(exit.name, "Kiwi 12");
         assert_eq!(exit.who, Who::Account(7));
         assert_eq!(exit.hides, HashSet::from([Who::Account(8)]));
-        assert_eq!(exit.to.map, lambdaria_shared::map::PLAZA);
+        assert_eq!(exit.to.kind, RoomKind::Plaza);
+        assert_eq!(exit.to.at, Some(TilePos { x: 10, y: 13 }));
         assert_eq!(drain(&mut other), [ServerMsg::Left { id: PlayerId(1) }]);
         assert_eq!(room.len(), 1);
         // The outbox is the same queue: what the next room sends arrives.
@@ -1653,8 +1818,8 @@ mod tests {
         // Book ch. 9 (`Result`): the refusal is a value the test can
         // compare, not a panic.
         assert_eq!(
-            door_link(room.map, member, now),
-            Err(DoorRefused::NotOnADoor)
+            door_way(&room.name, room.map, member, now),
+            Err((DoorRefused::NotOnADoor, None))
         );
 
         let study_door = TilePos { x: 10, y: 12 };
@@ -1667,7 +1832,189 @@ mod tests {
         );
         let member = room.members.get(&PlayerId(1)).unwrap();
         let later = now + ms(60_000);
-        let link = door_link(room.map, member, later).expect("an open door");
-        assert_eq!(link.map, lambdaria_shared::map::STUDY_ROOM);
+        let to = door_way(&room.name, room.map, member, later).expect("an open door");
+        assert_eq!(to.kind, RoomKind::StudyRoom);
+    }
+
+    fn jvm() -> IslandRef {
+        IslandRef::try_from("java/jvm".to_string()).unwrap()
+    }
+
+    fn pos(x: u16, y: u16) -> TilePos {
+        TilePos { x, y }
+    }
+
+    /// Sends `Sail { to }` at `at` and returns the room's answer.
+    fn sail_at(room: &mut Room, to: Place, at: Instant) -> Option<Exit> {
+        let (reply, mut answer) = oneshot::channel();
+        room.handle_at(
+            Command::Sail {
+                id: PlayerId(1),
+                to,
+                reply,
+            },
+            at,
+        );
+        answer.try_recv().unwrap()
+    }
+
+    /// A boat leaves only from a sailing point's front tile, once the walk
+    /// there is over, and never for an arena (ADR 040).
+    #[test]
+    fn a_sail_needs_the_dock_and_the_walk_over() {
+        static MAP: OnceLock<Map> = OnceLock::new();
+        let map = MAP.get_or_init(|| {
+            Map::parse(include_str!("../tests/fixtures/plaza-dock.map")).expect("the fixture")
+        });
+        let name = RoomName {
+            key: RoomKind::Plaza,
+            n: 1,
+            lang: lambdaria_shared::Lang::Pt,
+            place: None,
+        };
+        let mut room = Room::new(name, map);
+        let mut rx = join(&mut room, 1, 64);
+        drain(&mut rx);
+        let now = Instant::now();
+        let not_at_dock = |pos| {
+            vec![
+                ServerMsg::SailRefused {
+                    reason: SailRefusal::NotAtDock,
+                },
+                ServerMsg::Corrected { pos, seq: 0 },
+            ]
+        };
+
+        // On the spawn, three tiles from the dock.
+        assert!(sail_at(&mut room, Place::Island(jvm()), now).is_none());
+        assert_eq!(drain(&mut rx), not_at_dock(pos(5, 3)));
+
+        // Walking there: 750 ms, so not yet at 100 ms.
+        room.handle_at(
+            Command::MoveTo {
+                id: PlayerId(1),
+                to: pos(5, 6),
+            },
+            now,
+        );
+        drain(&mut rx);
+        assert!(sail_at(&mut room, Place::Island(jvm()), now + ms(100)).is_none());
+        assert_eq!(drain(&mut rx), not_at_dock(pos(5, 6)));
+
+        // There, but an arena is no boat trip.
+        let later = now + ms(1_000);
+        assert!(sail_at(&mut room, Place::Arena(jvm()), later).is_none());
+        assert_eq!(drain(&mut rx), not_at_dock(pos(5, 6)));
+
+        let exit = sail_at(&mut room, Place::Island(jvm()), later).expect("sailed");
+        assert_eq!(
+            exit.to,
+            Destination {
+                kind: RoomKind::Island,
+                island: Some(jvm()),
+                at: None,
+            }
+        );
+        assert_eq!(room.len(), 0);
+    }
+
+    /// The arena door opens only when the connection says so, and says why
+    /// it stays shut; its way out leads back to the same island.
+    #[test]
+    fn an_arena_door_is_gated_and_leads_to_its_island() {
+        let island = RoomName {
+            key: RoomKind::Island,
+            n: 2,
+            lang: lambdaria_shared::Lang::En,
+            place: Some(jvm()),
+        };
+        let maps = lambdaria_shared::map::maps();
+        let map = maps.get(lambdaria_shared::map::ISLAND_JVM).unwrap();
+        let mut room = Room::new(island.clone(), map);
+        let (outbox, mut rx) = mpsc::channel(64);
+        room.handle(Command::Join {
+            id: PlayerId(1),
+            name: "Kiwi 12".to_string(),
+            look: crate::guest::look(),
+            at: Some(pos(23, 9)),
+            outbox,
+            who: Who::Guest(PlayerId(1)),
+            hides: HashSet::new(),
+            announce: true,
+        });
+        let now = Instant::now();
+        room.handle_at(
+            Command::MoveTo {
+                id: PlayerId(1),
+                to: pos(23, 8),
+            },
+            now,
+        );
+        drain(&mut rx);
+        let use_door = |room: &mut Room, arena| {
+            let (reply, mut answer) = oneshot::channel();
+            room.handle_at(
+                Command::UseDoor {
+                    id: PlayerId(1),
+                    arena,
+                    reply,
+                },
+                now + ms(1_000),
+            );
+            answer.try_recv().unwrap()
+        };
+
+        let shut = use_door(&mut room, Err(Barred::SignInToPlay));
+        assert_eq!(shut.err(), Some(DoorRefused::Barred));
+        assert_eq!(
+            drain(&mut rx),
+            [
+                ServerMsg::DoorRefused {
+                    reason: Barred::SignInToPlay
+                },
+                ServerMsg::Corrected {
+                    pos: pos(23, 8),
+                    seq: 0
+                },
+            ]
+        );
+        let exit = use_door(&mut room, Ok(())).expect("the door opens");
+        assert_eq!(
+            exit.to,
+            Destination {
+                kind: RoomKind::Arena,
+                island: Some(jvm()),
+                at: Some(pos(5, 7)),
+            }
+        );
+
+        // From the arena of that island, the way out is the island; from
+        // the plaza, a link to an island map is no door at all.
+        let arena = RoomName {
+            key: RoomKind::Arena,
+            ..island
+        };
+        let out = Link {
+            map: lambdaria_shared::map::ISLAND_JVM.to_string(),
+            at: pos(23, 9),
+        };
+        assert_eq!(
+            door_destination(&arena, &out),
+            Some(Destination {
+                kind: RoomKind::Island,
+                island: Some(jvm()),
+                at: Some(pos(23, 9)),
+            })
+        );
+        assert_eq!(door_destination(&plaza_name(), &out), None);
+    }
+
+    fn plaza_name() -> RoomName {
+        RoomName {
+            key: RoomKind::Plaza,
+            n: 1,
+            lang: lambdaria_shared::Lang::Pt,
+            place: None,
+        }
     }
 }

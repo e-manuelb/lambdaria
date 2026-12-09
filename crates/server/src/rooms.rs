@@ -7,19 +7,22 @@
 //! Each plaza has its own interiors (ADR 020): Plaza 2's study room is
 //! "Study room 2", a room task of its own, opened when the first guest goes
 //! in. The cap counts a plaza together with its interiors, so a guest who
-//! comes back out always fits.
+//! comes back out always fits. Islands and their arenas are rooms of a
+//! plaza in the same way (ADR 040): Plaza 2's JVM island is its own room,
+//! opened by the first boat from Plaza 2, and dropped with Plaza 2.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use lambdaria_shared::content::IslandRef;
-use lambdaria_shared::map::{maps, plaza};
+use lambdaria_shared::map::{Map, PLAZA, STUDY_ROOM, TilePos};
 use lambdaria_shared::protocol::{Lang, Look, PlayerId, RoomKind, RoomName, ServerMsg};
+use lambdaria_shared::world::{Barred, Place, map_of};
 use tokio::sync::{mpsc, oneshot};
 
-use crate::room::{self, Command, Exit};
+use crate::room::{self, Command, DoorRefused, Exit};
 use crate::safety::Who;
 use crate::{Settings, guest};
 
@@ -147,6 +150,12 @@ struct Plaza {
     /// The interiors opened so far, each its own room task. They are
     /// dropped with the plaza.
     interiors: Vec<Interior>,
+    /// The islands and arenas opened so far (ADR 040), each its own room
+    /// task, dropped with the plaza like the interiors.
+    // Book ch. 8 (collections): a `BTreeMap` keyed by an enum. `Place`
+    // derives `Ord`, so the map keeps its rooms sorted (the island before
+    // its arena) and finds one by its place in a few comparisons.
+    places: BTreeMap<Place, Interior>,
 }
 
 #[derive(Debug)]
@@ -265,10 +274,11 @@ impl Rooms {
         let plaza_room = plazas.entry(key).or_insert_with(|| {
             tracing::info!(lang = lang.tag(), plaza = key.1, "opened a plaza");
             Plaza {
-                inbox: room::spawn(room_name.clone(), plaza()),
+                inbox: room::spawn(room_name.clone(), self.map(PLAZA)),
                 members: 0,
                 empty_since: None,
                 interiors: Vec::new(),
+                places: BTreeMap::new(),
             }
         });
         plaza_room.members += 1;
@@ -405,10 +415,22 @@ impl Rooms {
         usize::from(told)
     }
 
-    /// Puts a guest who went through a door into the room it leads to, in
-    /// the same plaza: the plaza itself, or its interior of that kind,
-    /// opened now if it is the first time. The guest already left the old
-    /// room, and still counts in the same plaza, so there is always room.
+    /// The map `id` of the set the rooms are built on
+    /// ([`Settings::maps`]). The built-in set and the tests' set both have
+    /// the plaza, checked at load, and the room asks only for maps a link
+    /// or `world::map_of` names, so it is a bug if one is missing.
+    fn map(&self, id: &str) -> &'static Map {
+        self.settings
+            .maps
+            .get(id)
+            .unwrap_or_else(|| panic!("map {id:?} is not in the map set"))
+    }
+
+    /// Puts a guest who went through a door, or sailed, into the room they
+    /// go to, in the same plaza: the plaza itself, its interior of that
+    /// kind, or its island or arena, opened now if it is the first time.
+    /// The guest already left the old room, and still counts in the same
+    /// plaza, so there is always room.
     ///
     /// Should the target be gone (a room task that panicked and was
     /// forgotten), the exit is dropped with its outbox, so the connection
@@ -422,10 +444,15 @@ impl Rooms {
             hides,
             to,
         } = exit;
-        // The room only lets a guest through a door to a map with a room
-        // kind, and the built-in maps are checked at load, so neither of
-        // these fails.
-        let (Some(kind), Some(map)) = (RoomKind::of_map(&to.map), maps().get(&to.map)) else {
+        // Which map the room is on: the study room's, or the place's.
+        // The room only lets a guest go where one of these has a map, so
+        // neither lookup fails.
+        let place = to.place();
+        let map_id = match &place {
+            Some(place) => map_of(place),
+            None => (to.kind == RoomKind::StudyRoom).then_some(STUDY_ROOM),
+        };
+        let Some(map) = map_id.and_then(|id| self.settings.maps.get(id)) else {
             return;
         };
         let mut plazas = self.plazas.lock().unwrap_or_else(|e| e.into_inner());
@@ -435,52 +462,77 @@ impl Rooms {
         else {
             return;
         };
-        let inbox = if kind == RoomKind::Plaza {
-            plaza_room.inbox.clone()
-        } else {
-            // An interior whose task ended (it can only panic) is opened
-            // again, like a plaza.
-            plaza_room.interiors.retain(|i| !i.inbox.is_closed());
-            match plaza_room.interiors.iter().find(|i| i.kind == kind) {
-                Some(interior) => interior.inbox.clone(),
-                None => {
-                    // The interior speaks its plaza's language.
-                    let name = RoomName {
-                        key: kind,
-                        n,
-                        lang,
-                        place: None,
-                    };
-                    let inbox = room::spawn(name, map);
-                    plaza_room.interiors.push(Interior {
-                        kind,
-                        inbox: inbox.clone(),
-                    });
-                    tracing::info!(lang = lang.tag(), plaza = n, "opened an interior");
-                    inbox
+        let room_name = RoomName {
+            key: to.kind,
+            n,
+            lang,
+            place: to.island.clone(),
+        };
+        let inbox = match place {
+            Some(Place::Plaza) => plaza_room.inbox.clone(),
+            // An island or an arena (ADR 040).
+            Some(place) => {
+                // A place whose task ended (it can only panic) is opened
+                // again, like a plaza.
+                plaza_room.places.retain(|_, room| !room.inbox.is_closed());
+                let opened = plaza_room.places.len();
+                // Book ch. 8 (entry API): find the place's room, or open
+                // it on this first entry, with one lookup.
+                let room = plaza_room.places.entry(place).or_insert_with(|| {
+                    // The place speaks its plaza's language.
+                    tracing::info!(
+                        lang = lang.tag(),
+                        plaza = n,
+                        places = opened + 1,
+                        "opened a place"
+                    );
+                    Interior {
+                        kind: to.kind,
+                        inbox: room::spawn(room_name.clone(), map),
+                    }
+                });
+                room.inbox.clone()
+            }
+            None => {
+                // An interior whose task ended is opened again, as above.
+                plaza_room.interiors.retain(|i| !i.inbox.is_closed());
+                match plaza_room.interiors.iter().find(|i| i.kind == to.kind) {
+                    Some(interior) => interior.inbox.clone(),
+                    None => {
+                        // The interior speaks its plaza's language.
+                        let inbox = room::spawn(room_name.clone(), map);
+                        plaza_room.interiors.push(Interior {
+                            kind: to.kind,
+                            inbox: inbox.clone(),
+                        });
+                        tracing::info!(lang = lang.tag(), plaza = n, "opened an interior");
+                        inbox
+                    }
                 }
             }
         };
+        // A door names its tile. A boat lands on the plaza's dock, or on
+        // the island's spawn (`None`: the room's own spawn).
+        let at = to.at.or_else(|| match to.kind {
+            RoomKind::Plaza => dock_front(map),
+            _ => None,
+        });
         // The room task lives while the directory holds its inbox.
         let _ = inbox.send(Command::Join {
             id: member.id,
             name,
             look,
-            at: Some(to.at),
+            at,
             outbox,
             who,
             hides,
-            // Through a door the room announces the arrival, as before.
+            // Through a door or off a boat, the room announces the
+            // arrival, as before.
             announce: true,
         });
         member.inbox = inbox;
-        member.room = RoomName {
-            key: kind,
-            n,
-            lang,
-            place: None,
-        };
-        tracing::info!(lang = lang.tag(), plaza = n, "guest went through a door");
+        member.room = room_name;
+        tracing::info!(lang = lang.tag(), plaza = n, "guest changed rooms");
     }
 
     /// Counts a guest out, and schedules an empty plaza above #1 to close.
@@ -519,11 +571,14 @@ impl Rooms {
             .get(&key)
             .and_then(|p| p.empty_since)
             .is_some_and(|since| since.elapsed() >= ttl);
-        if expired {
-            plazas.remove(&key);
+        // Book ch. 8 (HashMap::remove): the plaza comes out owned, and
+        // dropping it drops the inboxes of its interiors and places too,
+        // which ends their room tasks (ADR 020, ADR 040).
+        if expired && let Some(closed) = plazas.remove(&key) {
             tracing::info!(
                 lang = key.0.tag(),
                 plazas = plazas.len(),
+                places = closed.places.len(),
                 "closed an empty plaza"
             );
         }
@@ -541,6 +596,13 @@ impl Rooms {
         numbers.sort_unstable();
         numbers
     }
+}
+
+/// The front tile of the first sailing point of `map`: where a boat back
+/// to the plaza lands. `None` on a map without one (the real plaza until
+/// M4 Task 10), which lands on the spawn.
+fn dock_front(map: &Map) -> Option<TilePos> {
+    map.objects().iter().find_map(|o| o.sailing_front)
 }
 
 impl Membership {
@@ -566,19 +628,53 @@ impl Membership {
     }
 
     /// Asks the room to let this guest through the door they stand on, and
-    /// if it does, moves them into the room the door leads to. A refused
-    /// door changes nothing here: the room has sent `Corrected`.
+    /// if it does, moves them into the room the door leads to. `arena` is
+    /// whether this connection may open the arena door of the island it
+    /// is on (ADR 040). A refused door changes nothing here: the room has
+    /// sent `Corrected`. Returns the room's reason, for the counts.
     // Book ch. 17 (async): the connection waits for the room's answer
     // with `.await`, which frees its thread for other tasks meanwhile. The
     // room answers at once, since it never waits on anyone.
-    pub async fn use_door(&mut self) {
+    pub async fn use_door(&mut self, arena: Result<(), Barred>) -> Option<DoorRefused> {
         let (reply, answer) = oneshot::channel();
-        self.send(Command::UseDoor { id: self.id, reply });
-        // `Err`: the room dropped the question (it no longer knows this
-        // guest, or its task ended); there is nothing to do.
-        if let Ok(Some(exit)) = answer.await {
-            let rooms = Arc::clone(&self.rooms);
-            rooms.go_through(self, exit);
+        self.send(Command::UseDoor {
+            id: self.id,
+            arena,
+            reply,
+        });
+        // Book ch. 16 (oneshot): the one answer comes back through
+        // `answer`. Its own `Err` means the room dropped the question (it
+        // no longer knows this guest, or its task ended): nothing to do.
+        match answer.await {
+            Ok(Ok(exit)) => {
+                let rooms = Arc::clone(&self.rooms);
+                rooms.go_through(self, exit);
+                None
+            }
+            Ok(Err(refused)) => Some(refused),
+            Err(_) => None,
+        }
+    }
+
+    /// Asks the room to let this guest sail to `to` from the sailing point
+    /// they stand on (ADR 040), and if it does, moves them into that
+    /// place's room. The connection has judged `to` already. Returns
+    /// whether the guest sailed; a refused sail changes nothing here: the
+    /// room has sent `SailRefused` and `Corrected`.
+    pub async fn sail(&mut self, to: Place) -> bool {
+        let (reply, answer) = oneshot::channel();
+        self.send(Command::Sail {
+            id: self.id,
+            to,
+            reply,
+        });
+        match answer.await {
+            Ok(Some(exit)) => {
+                let rooms = Arc::clone(&self.rooms);
+                rooms.go_through(self, exit);
+                true
+            }
+            Ok(None) | Err(_) => false,
         }
     }
 }
@@ -812,6 +908,64 @@ mod tests {
         drop(laptop);
         drop(late);
         assert_eq!(rooms.close_account(1), 0);
+    }
+
+    /// The fixture plaza with a dock and the JVM island and arena, as in
+    /// `tests/world.rs`.
+    fn dock_maps() -> &'static lambdaria_shared::map::MapSet {
+        use lambdaria_shared::map::{ARENA_JVM, ISLAND_JVM, MapSet};
+        static MAPS: std::sync::OnceLock<MapSet> = std::sync::OnceLock::new();
+        MAPS.get_or_init(|| {
+            MapSet::load([
+                (PLAZA, include_str!("../tests/fixtures/plaza-dock.map")),
+                (ISLAND_JVM, include_str!("../../shared/maps/island_jvm.map")),
+                (ARENA_JVM, include_str!("../../shared/maps/arena_jvm.map")),
+            ])
+            .expect("the fixtures load")
+        })
+    }
+
+    /// An island opened by Plaza 2 lives in Plaza 2, and its room task
+    /// ends when the empty Plaza 2 is dropped (ADR 020, ADR 040).
+    #[tokio::test]
+    async fn places_are_dropped_with_their_plaza() {
+        let rooms = Arc::new(Rooms::new(Settings {
+            plaza_cap: 1,
+            empty_plaza_ttl: Duration::from_millis(10),
+            maps: dock_maps(),
+            ..Settings::default()
+        }));
+        let _first = rooms.join(Lang::Pt);
+        let mut second = rooms.join(Lang::Pt);
+        assert_eq!(second.key, (Lang::Pt, 2));
+
+        // Off a boat, as `Membership::sail` does once the room lets go.
+        let jvm = Place::Island(IslandRef::try_from("java/jvm".to_string()).unwrap());
+        let (outbox, _rx) = mpsc::channel(8);
+        let exit = Exit {
+            name: "x".into(),
+            look: guest::look(),
+            outbox,
+            who: second.who,
+            hides: HashSet::new(),
+            to: room::Destination::by_boat(&jvm).unwrap(),
+        };
+        Arc::clone(&rooms).go_through(&mut second, exit);
+        assert_eq!(second.room().key, RoomKind::Island);
+        assert_eq!(second.room().n, 2);
+        // Book ch. 16 (channels): a weak sender does not keep the room
+        // task alive; `upgrade` fails once every strong one is gone.
+        let island = {
+            let plazas = rooms.plazas.lock().unwrap();
+            let plaza = &plazas[&(Lang::Pt, 2)];
+            assert_eq!(plaza.places.len(), 1);
+            plaza.places[&jvm].inbox.downgrade()
+        };
+
+        drop(second);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(rooms.plaza_numbers(Lang::Pt), vec![1]);
+        assert!(island.upgrade().is_none(), "the island went with Plaza 2");
     }
 
     #[tokio::test]

@@ -1,0 +1,246 @@
+//! Helpers for the world tests (M4 Task 7, ADR 040): a plaza with a dock
+//! next to the built-in JVM island and arena, the Java fixtures imported,
+//! and players that walk, sail and go through doors over the WebSocket.
+
+use std::path::Path;
+use std::sync::{Arc, OnceLock};
+use std::time::Duration;
+
+use lambdaria_server::Settings;
+use lambdaria_server::content::import;
+use lambdaria_server::content::store::{Catalog, ContentStore};
+use lambdaria_shared::content::IslandRef;
+use lambdaria_shared::map::{ARENA_JVM, ISLAND_JVM, MapSet, PLAZA};
+use lambdaria_shared::path::walk_ms;
+use lambdaria_shared::protocol::{ClientMsg, Pick, RoomName, ServerMsg, TilePos};
+use lambdaria_shared::world::Place;
+use sqlx::PgPool;
+
+use super::chat::{Player, next_msg, progress_and_hidden, send};
+use super::study::{copy_tree, m, shown_at, study_trees};
+
+/// The fixture plaza's spawn and the front tile of its boat.
+pub const PLAZA_SPAWN: TilePos = TilePos { x: 5, y: 3 };
+pub const PLAZA_DOCK: TilePos = TilePos { x: 5, y: 6 };
+/// The JVM island (`island_jvm.map`): where the boat drops a player, the
+/// front tile of its boat back, and its arena door with the door's front.
+pub const ISLAND_SPAWN: TilePos = TilePos { x: 23, y: 30 };
+pub const ISLAND_DOCK: TilePos = TilePos { x: 24, y: 33 };
+pub const ARENA_DOOR: TilePos = TilePos { x: 23, y: 8 };
+pub const ARENA_DOOR_FRONT: TilePos = TilePos { x: 23, y: 9 };
+/// The JVM arena (`arena_jvm.map`): where the door drops a player, and
+/// the way out.
+pub const ARENA_ENTRY: TilePos = TilePos { x: 5, y: 7 };
+pub const ARENA_EXIT: TilePos = TilePos { x: 5, y: 8 };
+
+/// The JVM's first master, the only one its bosses require.
+pub const JVM_MASTER: &str = "java-code-to-jvm";
+/// The right option of its only question.
+const JVM_MASTER_RIGHT: &str = "Bytecode";
+
+/// The maps of the world tests: the fixture plaza with a dock, and the
+/// built-in JVM island and arena, checked together as the game checks its
+/// own.
+pub fn world_maps() -> &'static MapSet {
+    // Book ch. 16 (shared state): `OnceLock` builds the set once for every
+    // test of the binary and hands out a `&'static` reference, which is
+    // what `Settings::maps` holds.
+    static MAPS: OnceLock<MapSet> = OnceLock::new();
+    MAPS.get_or_init(|| {
+        MapSet::load([
+            (PLAZA, include_str!("../fixtures/plaza-dock.map")),
+            (
+                ISLAND_JVM,
+                include_str!("../../../shared/maps/island_jvm.map"),
+            ),
+            (
+                ARENA_JVM,
+                include_str!("../../../shared/maps/arena_jvm.map"),
+            ),
+        ])
+        .expect("the world fixtures load")
+    })
+}
+
+/// The chat tests' settings on the world maps, with a study limit no
+/// test reaches by playing quickly.
+pub fn world_settings() -> Settings {
+    Settings {
+        maps: world_maps(),
+        study_per_second: 1_000,
+        study_burst: 1_000,
+        ..super::chat::settings()
+    }
+}
+
+pub fn island(key: &str) -> IslandRef {
+    IslandRef::try_from(key.to_string()).unwrap()
+}
+
+pub fn jvm() -> Place {
+    Place::Island(island("java/jvm"))
+}
+
+/// The study fixtures with the boss and Java fixtures on top
+/// (`java/jvm`, the first island of the Java track, then `java/spring`),
+/// imported with the quiz, and the active catalog.
+pub async fn java_catalog(pool: &PgPool) -> Arc<Catalog> {
+    import_java(pool, false).await
+}
+
+/// [`java_catalog`] with the two Java islands swapped: `java/spring`
+/// first, `java/jvm` second. JVM is then locked until Spring's bosses are
+/// beaten (it has none, so it stays locked), and guests may not go there.
+/// The only island with a map is then one guests may not play, which is
+/// how a test reaches `SignInToPlay` and `Locked` before the generic maps
+/// of M4 Task 17.
+pub async fn locked_catalog(pool: &PgPool) -> Arc<Catalog> {
+    import_java(pool, true).await
+}
+
+async fn import_java(pool: &PgPool, jvm_second: bool) -> Arc<Catalog> {
+    let (content, quiz) = study_trees();
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    for extra in ["boss", "java"] {
+        copy_tree(&fixtures.join(extra).join("content"), &content);
+        copy_tree(&fixtures.join(extra).join("quiz"), &quiz);
+    }
+    if jvm_second {
+        let java = content.join("java");
+        std::fs::write(
+            java.join("spring/island.toml"),
+            "id = \"spring\"\norder = 1\nbosses = []\n",
+        )
+        .unwrap();
+        std::fs::write(
+            java.join("jvm/island.toml"),
+            "id = \"jvm\"\norder = 2\nbosses = [\"jvm-golem\", \"jvm-null-pointer\"]\n",
+        )
+        .unwrap();
+    }
+    import::run(pool, &content, Some(&quiz), None)
+        .await
+        .expect("the Java fixtures import");
+    ContentStore::load_active(pool)
+        .await
+        .expect("the catalog loads")
+}
+
+/// Walks to `to` with a click, and waits until the walk is over (the
+/// server's walking speed plus a margin).
+pub async fn walk_to(player: &mut Player, to: TilePos) {
+    send(player, ClientMsg::MoveTo { to }).await;
+    let path = loop {
+        match next_msg(&mut player.client).await {
+            ServerMsg::Walk { id, path } if id == player.id => break path,
+            ServerMsg::Corrected { pos, .. } => panic!("walk to {to:?} refused at {pos:?}"),
+            _ => {}
+        }
+    };
+    assert_eq!(path.last(), Some(&to), "the walk ends where it was asked");
+    let ms = walk_ms(player.pos, &path);
+    tokio::time::sleep(Duration::from_millis(ms + 150)).await;
+    player.pos = to;
+}
+
+/// Reads up to the next `Welcome` and what follows it (the chat access,
+/// an account's progress, the hidden list), and moves `player` there.
+/// Returns the room.
+pub async fn welcomed(player: &mut Player) -> RoomName {
+    loop {
+        match next_msg(&mut player.client).await {
+            ServerMsg::Welcome { you, room, players } => {
+                let ServerMsg::ChatAccess { .. } = next_msg(&mut player.client).await else {
+                    panic!("expected ChatAccess right after the Welcome");
+                };
+                progress_and_hidden(&mut player.client).await;
+                player.id = you;
+                player.pos = players.iter().find(|p| p.id == you).unwrap().pos;
+                player.room = room.clone();
+                return room;
+            }
+            ServerMsg::SailRefused { reason } => panic!("sail refused: {reason:?}"),
+            ServerMsg::DoorRefused { reason } => panic!("door refused: {reason:?}"),
+            ServerMsg::Corrected { pos, .. } => panic!("corrected at {pos:?}"),
+            _ => {}
+        }
+    }
+}
+
+/// Sails to `to` and returns the new room.
+pub async fn sail(player: &mut Player, to: Place) -> RoomName {
+    send(player, ClientMsg::Sail { to }).await;
+    welcomed(player).await
+}
+
+/// Walks to the dock of the room `player` is in (the plaza's, or the
+/// island's) and sails to `to`.
+pub async fn sail_from_dock(player: &mut Player, to: Place) -> RoomName {
+    let dock = if player.room.place.is_some() {
+        ISLAND_DOCK
+    } else {
+        PLAZA_DOCK
+    };
+    walk_to(player, dock).await;
+    sail(player, to).await
+}
+
+/// The next message that is not presence or movement news about others.
+pub async fn next_own(player: &mut Player) -> ServerMsg {
+    loop {
+        let msg = next_msg(&mut player.client).await;
+        let news = matches!(
+            msg,
+            ServerMsg::Joined { .. }
+                | ServerMsg::Left { .. }
+                | ServerMsg::Walk { .. }
+                | ServerMsg::Stood { .. }
+                | ServerMsg::Hidden { .. }
+        );
+        if !news {
+            return msg;
+        }
+    }
+}
+
+/// Plays chapter 1 of the JVM's first master to the end on this
+/// connection: for a guest, that is what opens the JVM arena.
+pub async fn play_jvm_master(player: &mut Player) {
+    send(
+        player,
+        ClientMsg::StartChapter {
+            master: m(JVM_MASTER),
+            chapter: 1,
+        },
+    )
+    .await;
+    let started = next_own(player).await;
+    assert!(
+        matches!(started, ServerMsg::ChapterStarted { .. }),
+        "{started:?}"
+    );
+    send(player, ClientMsg::NextQuestion).await;
+    let asked = next_own(player).await;
+    let question = match &asked {
+        ServerMsg::QuestionAsked { id, .. } => id.clone(),
+        other => panic!("expected a question, got {other:?}"),
+    };
+    let pick = Pick::Option(shown_at(&asked, JVM_MASTER_RIGHT));
+    send(player, ClientMsg::AnswerQuestion { question, pick }).await;
+    let result = next_own(player).await;
+    assert!(
+        matches!(result, ServerMsg::QuestionResult { right: true, .. }),
+        "{result:?}"
+    );
+    send(player, ClientMsg::FinishChapter).await;
+    loop {
+        match next_own(player).await {
+            ServerMsg::ChapterDone { master_done, .. } => {
+                assert!(master_done, "one chapter is the whole master");
+                return;
+            }
+            ServerMsg::Progress { .. } => {}
+            other => panic!("expected ChapterDone, got {other:?}"),
+        }
+    }
+}

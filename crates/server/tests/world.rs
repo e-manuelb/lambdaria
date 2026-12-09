@@ -1,0 +1,664 @@
+//! Islands and arenas as rooms of a plaza, sailing and the gated arena
+//! door (M4 Task 7, ADR 040), played over the WebSocket.
+//!
+//! The server runs on a fixture plaza with a dock
+//! (`tests/fixtures/plaza-dock.map`, through `Settings::maps`) next to the
+//! built-in JVM island and arena; the real plaza gets its boat in Task 10.
+//! The content is synthetic (`tests/fixtures/java` over the study and boss
+//! fixtures, ADR 004). The tests need a PostgreSQL through `DATABASE_URL`,
+//! as in `tests/study.rs`, for the catalog and the accounts.
+
+use std::time::{Duration, Instant};
+
+use futures_util::{SinkExt, StreamExt};
+use lambdaria_server::Settings;
+use lambdaria_server::progress;
+use lambdaria_shared::content::BossId;
+use lambdaria_shared::progress::{ChapterProgress, Missing};
+use lambdaria_shared::protocol::{
+    ClientMsg, ErrorCode, Lang, RoomKind, RoomName, SailRefusal, ServerMsg, TilePos, encode,
+};
+use lambdaria_shared::world::{Barred, Place};
+use sqlx::PgPool;
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
+
+mod support;
+
+use support::chat::{Player, account, assert_no_chat_pending, join, next_chat, say, send};
+use support::study::{m, spawn_study_server};
+use support::world::{
+    ARENA_DOOR, ARENA_DOOR_FRONT, ARENA_ENTRY, ARENA_EXIT, ISLAND_SPAWN, JVM_MASTER, PLAZA_DOCK,
+    PLAZA_SPAWN, island, java_catalog, jvm, locked_catalog, next_own, play_jvm_master, sail,
+    sail_from_dock, walk_to, welcomed, world_settings,
+};
+
+fn island_room(n: u32, lang: Lang) -> RoomName {
+    RoomName {
+        key: RoomKind::Island,
+        n,
+        lang,
+        place: Some(island("java/jvm")),
+    }
+}
+
+fn plaza_room(n: u32, lang: Lang) -> RoomName {
+    RoomName {
+        key: RoomKind::Plaza,
+        n,
+        lang,
+        place: None,
+    }
+}
+
+/// Sends a `Sail` and returns the refusal, with the `Corrected` that
+/// follows a `NotAtDock`.
+async fn sail_refused(player: &mut Player, to: Place) -> (SailRefusal, Option<TilePos>) {
+    send(player, ClientMsg::Sail { to }).await;
+    let reason = match next_own(player).await {
+        ServerMsg::SailRefused { reason } => reason,
+        other => panic!("expected SailRefused, got {other:?}"),
+    };
+    let corrected = if reason == SailRefusal::NotAtDock {
+        match next_own(player).await {
+            ServerMsg::Corrected { pos, .. } => Some(pos),
+            other => panic!("expected Corrected after NotAtDock, got {other:?}"),
+        }
+    } else {
+        None
+    };
+    (reason, corrected)
+}
+
+/// Checks the player is still in the plaza: a click on grass the island
+/// does not have (its corner is water) is walked.
+async fn assert_in_plaza(player: &mut Player) {
+    let grass = TilePos { x: 0, y: 0 };
+    send(player, ClientMsg::MoveTo { to: grass }).await;
+    loop {
+        match support::chat::next_msg(&mut player.client).await {
+            ServerMsg::Walk { id, .. } if id == player.id => return,
+            msg @ (ServerMsg::Corrected { .. } | ServerMsg::Welcome { .. }) => {
+                panic!("expected a walk in the plaza, got {msg:?}")
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Stores the JVM's first master as done for `account`: what its arena
+/// needs.
+async fn jvm_master_done(pool: &PgPool, account: i64) {
+    let chapters = ChapterProgress {
+        required_done: 1,
+        extra_done: false,
+    };
+    progress::save_chapters(pool, account, &m(JVM_MASTER), chapters, None)
+        .await
+        .unwrap();
+}
+
+/// From the island spawn to the arena door, and through it.
+async fn into_the_arena(player: &mut Player) -> RoomName {
+    walk_to(player, ARENA_DOOR).await;
+    send(player, ClientMsg::UseDoor).await;
+    welcomed(player).await
+}
+
+#[sqlx::test]
+async fn sail_from_dock_reaches_island_spawn(pool: PgPool) {
+    let catalog = java_catalog(&pool).await;
+    let addr = spawn_study_server(world_settings(), Some(pool), Some(catalog)).await;
+    let mut guest = join(addr, None, Lang::En).await;
+    let mut other = join(addr, None, Lang::En).await;
+    assert_eq!(guest.pos, PLAZA_SPAWN);
+    let id = guest.id;
+
+    let room = sail_from_dock(&mut guest, jvm()).await;
+    assert_eq!(room, island_room(1, Lang::En));
+    assert_eq!(
+        guest.pos, ISLAND_SPAWN,
+        "the boat drops players at the spawn"
+    );
+    assert_eq!(guest.id, id, "the same player");
+    // The plaza saw the sailor leave.
+    loop {
+        if let ServerMsg::Left { id: left } = support::chat::next_msg(&mut other.client).await {
+            assert_eq!(left, id);
+            break;
+        }
+    }
+}
+
+#[sqlx::test]
+async fn sail_away_from_dock_is_refused(pool: PgPool) {
+    let catalog = java_catalog(&pool).await;
+    let addr = spawn_study_server(world_settings(), Some(pool), Some(catalog)).await;
+    let mut guest = join(addr, None, Lang::En).await;
+
+    let (reason, corrected) = sail_refused(&mut guest, jvm()).await;
+    assert_eq!(reason, SailRefusal::NotAtDock);
+    assert_eq!(corrected, Some(PLAZA_SPAWN));
+    assert_in_plaza(&mut guest).await;
+}
+
+#[sqlx::test]
+async fn sail_mid_walk_is_refused(pool: PgPool) {
+    let catalog = java_catalog(&pool).await;
+    let addr = spawn_study_server(world_settings(), Some(pool), Some(catalog)).await;
+    let mut guest = join(addr, None, Lang::En).await;
+
+    // The walk to the dock takes 750 ms; the sail comes at once.
+    send(&mut guest, ClientMsg::MoveTo { to: PLAZA_DOCK }).await;
+    let (reason, corrected) = sail_refused(&mut guest, jvm()).await;
+    assert_eq!(reason, SailRefusal::NotAtDock);
+    assert_eq!(corrected, Some(PLAZA_DOCK), "where the walk ends");
+    assert_in_plaza(&mut guest).await;
+}
+
+#[sqlx::test]
+async fn guest_sails_only_to_first_islands(pool: PgPool) {
+    // JVM first: a guest sails there. Spring and the core's second island
+    // have no map until Task 17, so `may_enter` says `NoMap` before it
+    // asks whether a guest may play (ADR 040's order).
+    let catalog = java_catalog(&pool).await;
+    let addr = spawn_study_server(world_settings(), Some(pool.clone()), Some(catalog)).await;
+    let mut guest = join(addr, None, Lang::En).await;
+    walk_to(&mut guest, PLAZA_DOCK).await;
+    for (to, why) in [
+        (Place::Island(island("java/spring")), SailRefusal::NoMap),
+        (Place::Island(island("core/algorithms")), SailRefusal::NoMap),
+        (
+            Place::Island(island("java/nowhere")),
+            SailRefusal::UnknownIsland,
+        ),
+    ] {
+        assert_eq!(sail_refused(&mut guest, to).await, (why, None));
+    }
+    assert_eq!(sail(&mut guest, jvm()).await, island_room(1, Lang::En));
+
+    // JVM second: the only island with a map is not a first island, and
+    // a guest is told to sign in, from the dock or not.
+    let catalog = locked_catalog(&pool).await;
+    let addr = spawn_study_server(world_settings(), Some(pool), Some(catalog)).await;
+    let mut guest = join(addr, None, Lang::En).await;
+    assert_eq!(
+        sail_refused(&mut guest, jvm()).await,
+        (SailRefusal::SignInToPlay, None)
+    );
+    walk_to(&mut guest, PLAZA_DOCK).await;
+    assert_eq!(
+        sail_refused(&mut guest, jvm()).await,
+        (SailRefusal::SignInToPlay, None)
+    );
+    assert_in_plaza(&mut guest).await;
+}
+
+#[sqlx::test]
+async fn locked_island_refused_with_missing(pool: PgPool) {
+    let catalog = locked_catalog(&pool).await;
+    let addr = spawn_study_server(world_settings(), Some(pool.clone()), Some(catalog)).await;
+    let (_, cookie) = account(&pool, "Ada", Lang::En, 0).await;
+    let mut ada = join(addr, Some(&cookie), Lang::En).await;
+    walk_to(&mut ada, PLAZA_DOCK).await;
+
+    // Spring, before JVM, has no bosses: nothing to beat opens JVM.
+    assert_eq!(
+        sail_refused(&mut ada, jvm()).await,
+        (
+            SailRefusal::Locked(Missing::IslandLocked(island("java/jvm"))),
+            None
+        )
+    );
+    assert_in_plaza(&mut ada).await;
+}
+
+#[sqlx::test]
+async fn sail_back_lands_on_plaza_dock(pool: PgPool) {
+    let catalog = java_catalog(&pool).await;
+    let addr = spawn_study_server(world_settings(), Some(pool), Some(catalog)).await;
+    let mut guest = join(addr, None, Lang::Pt).await;
+    sail_from_dock(&mut guest, jvm()).await;
+
+    // From the island spawn, not on the boat's front tile: refused.
+    assert_eq!(
+        sail_refused(&mut guest, Place::Plaza).await,
+        (SailRefusal::NotAtDock, Some(ISLAND_SPAWN))
+    );
+    let room = sail_from_dock(&mut guest, Place::Plaza).await;
+    assert_eq!(
+        room,
+        plaza_room(1, Lang::Pt),
+        "the plaza the guest came from"
+    );
+    assert_eq!(guest.pos, PLAZA_DOCK, "back on the dock, not the spawn");
+}
+
+#[sqlx::test]
+async fn places_count_in_plaza_cap(pool: PgPool) {
+    let catalog = java_catalog(&pool).await;
+    let settings = Settings {
+        plaza_cap: 2,
+        ..world_settings()
+    };
+    let addr = spawn_study_server(settings, Some(pool), Some(catalog)).await;
+    let mut a = join(addr, None, Lang::Pt).await;
+    let b = join(addr, None, Lang::Pt).await;
+    assert_eq!(b.room, plaza_room(1, Lang::Pt));
+    assert_eq!(
+        sail_from_dock(&mut a, jvm()).await,
+        island_room(1, Lang::Pt)
+    );
+
+    // Plaza 1 holds one guest on its square and one on its island: full.
+    let c = join(addr, None, Lang::Pt).await;
+    assert_eq!(c.room, plaza_room(2, Lang::Pt));
+}
+
+#[sqlx::test]
+async fn island_of_plaza_2_is_its_own_room(pool: PgPool) {
+    let catalog = java_catalog(&pool).await;
+    let settings = Settings {
+        plaza_cap: 1,
+        ..world_settings()
+    };
+    let addr = spawn_study_server(settings, Some(pool), Some(catalog)).await;
+    let mut a = join(addr, None, Lang::Pt).await;
+    assert_eq!(
+        sail_from_dock(&mut a, jvm()).await,
+        island_room(1, Lang::Pt)
+    );
+
+    let mut b = join(addr, None, Lang::Pt).await;
+    assert_eq!(b.room, plaza_room(2, Lang::Pt));
+    send(&mut b, ClientMsg::MoveTo { to: PLAZA_DOCK }).await;
+    walk_to_settled(&mut b).await;
+    send(&mut b, ClientMsg::Sail { to: jvm() }).await;
+    let (room, players) = loop {
+        if let ServerMsg::Welcome { room, players, .. } = next_own(&mut b).await {
+            break (room, players);
+        }
+    };
+    assert_eq!(room, island_room(2, Lang::Pt));
+    assert_eq!(players.len(), 1, "Plaza 2's island has only its own guest");
+    assert_eq!(players[0].id, b.id);
+    // Plaza 1's island heard nothing of it.
+    send(&mut a, ClientMsg::Ping { nonce: 7 }).await;
+    assert_eq!(next_own(&mut a).await, ServerMsg::Pong { nonce: 7 });
+}
+
+/// Waits out a walk to the plaza's dock started by the caller (the
+/// `Walk` is read and the time it takes slept).
+async fn walk_to_settled(player: &mut Player) {
+    loop {
+        if let ServerMsg::Walk { id, path } = support::chat::next_msg(&mut player.client).await
+            && id == player.id
+        {
+            let ms = lambdaria_shared::path::walk_ms(player.pos, &path);
+            tokio::time::sleep(Duration::from_millis(ms + 150)).await;
+            player.pos = *path.last().unwrap();
+            return;
+        }
+    }
+}
+
+#[sqlx::test]
+async fn arena_door_refused_until_masters_done(pool: PgPool) {
+    let catalog = java_catalog(&pool).await;
+    let addr = spawn_study_server(world_settings(), Some(pool.clone()), Some(catalog)).await;
+    let (id, cookie) = account(&pool, "Ada", Lang::En, 0).await;
+    let mut ada = join(addr, Some(&cookie), Lang::En).await;
+    sail_from_dock(&mut ada, jvm()).await;
+    walk_to(&mut ada, ARENA_DOOR).await;
+
+    send(&mut ada, ClientMsg::UseDoor).await;
+    assert_eq!(
+        next_own(&mut ada).await,
+        ServerMsg::DoorRefused {
+            reason: Barred::Locked(Missing::Masters(vec![m(JVM_MASTER)]))
+        }
+    );
+    match next_own(&mut ada).await {
+        ServerMsg::Corrected { pos, .. } => assert_eq!(pos, ARENA_DOOR),
+        other => panic!("expected Corrected, got {other:?}"),
+    }
+
+    // Done in another tab: the door reads the progress again.
+    jvm_master_done(&pool, id).await;
+    send(&mut ada, ClientMsg::UseDoor).await;
+    let room = welcomed(&mut ada).await;
+    assert_eq!(room.key, RoomKind::Arena);
+    assert_eq!(room.place, Some(island("java/jvm")));
+    assert_eq!(ada.pos, ARENA_ENTRY);
+}
+
+#[sqlx::test]
+async fn arena_door_opens_for_guest_on_jvm(pool: PgPool) {
+    let catalog = java_catalog(&pool).await;
+    let addr = spawn_study_server(world_settings(), Some(pool), Some(catalog)).await;
+    let mut guest = join(addr, None, Lang::En).await;
+    play_jvm_master(&mut guest).await;
+    sail_from_dock(&mut guest, jvm()).await;
+
+    let room = into_the_arena(&mut guest).await;
+    assert_eq!(
+        room,
+        RoomName {
+            key: RoomKind::Arena,
+            n: 1,
+            lang: Lang::En,
+            place: Some(island("java/jvm")),
+        }
+    );
+    assert_eq!(guest.pos, ARENA_ENTRY);
+}
+
+#[sqlx::test]
+async fn arena_exit_returns_to_island_door(pool: PgPool) {
+    let catalog = java_catalog(&pool).await;
+    let addr = spawn_study_server(world_settings(), Some(pool.clone()), Some(catalog)).await;
+    let (id, cookie) = account(&pool, "Ada", Lang::Pt, 0).await;
+    jvm_master_done(&pool, id).await;
+    let mut ada = join(addr, Some(&cookie), Lang::Pt).await;
+    sail_from_dock(&mut ada, jvm()).await;
+    assert_eq!(into_the_arena(&mut ada).await.key, RoomKind::Arena);
+
+    walk_to(&mut ada, ARENA_EXIT).await;
+    send(&mut ada, ClientMsg::UseDoor).await;
+    let room = welcomed(&mut ada).await;
+    assert_eq!(room, island_room(1, Lang::Pt), "the same island");
+    assert_eq!(ada.pos, ARENA_DOOR_FRONT, "in front of the arena door");
+}
+
+#[sqlx::test]
+async fn places_dropped_with_plaza(pool: PgPool) {
+    let catalog = java_catalog(&pool).await;
+    let settings = Settings {
+        plaza_cap: 1,
+        empty_plaza_ttl: Duration::from_millis(50),
+        ..world_settings()
+    };
+    let addr = spawn_study_server(settings, Some(pool), Some(catalog)).await;
+    let _a = join(addr, None, Lang::Pt).await;
+    let mut b = join(addr, None, Lang::Pt).await;
+    assert_eq!(b.room, plaza_room(2, Lang::Pt));
+    sail_from_dock(&mut b, jvm()).await;
+    let b_id = b.id;
+    drop(b);
+
+    // Plaza 2 empties, and is dropped with its island after the TTL.
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let mut c = join(addr, None, Lang::Pt).await;
+    assert_eq!(c.room, plaza_room(2, Lang::Pt), "a new Plaza 2");
+    walk_to(&mut c, PLAZA_DOCK).await;
+    send(&mut c, ClientMsg::Sail { to: jvm() }).await;
+    let players = loop {
+        if let ServerMsg::Welcome { room, players, .. } = next_own(&mut c).await {
+            assert_eq!(room, island_room(2, Lang::Pt));
+            break players;
+        }
+    };
+    assert!(
+        players.iter().all(|p| p.id != b_id),
+        "nothing of the old island is left"
+    );
+    assert_eq!(players.len(), 1);
+}
+
+#[sqlx::test]
+async fn reconnect_lands_in_plaza(pool: PgPool) {
+    let catalog = java_catalog(&pool).await;
+    let addr = spawn_study_server(world_settings(), Some(pool.clone()), Some(catalog)).await;
+    let (_, cookie) = account(&pool, "Ada", Lang::En, 0).await;
+    let mut ada = join(addr, Some(&cookie), Lang::En).await;
+    sail_from_dock(&mut ada, jvm()).await;
+    ada.client.close(None).await.unwrap();
+    drop(ada);
+
+    let ada = join(addr, Some(&cookie), Lang::En).await;
+    assert_eq!(ada.room, plaza_room(1, Lang::En));
+    assert_eq!(ada.pos, PLAZA_SPAWN);
+
+    let mut guest = join(addr, None, Lang::En).await;
+    sail_from_dock(&mut guest, jvm()).await;
+    drop(guest);
+    let guest = join(addr, None, Lang::En).await;
+    assert_eq!(guest.room, plaza_room(1, Lang::En));
+}
+
+#[sqlx::test]
+async fn chat_on_island_stays_on_island(pool: PgPool) {
+    let catalog = java_catalog(&pool).await;
+    let addr = spawn_study_server(world_settings(), Some(pool.clone()), Some(catalog)).await;
+    let (_, ana) = account(&pool, "Anastacia", Lang::Pt, 0).await;
+    let (_, bia) = account(&pool, "Bianca", Lang::Pt, 0).await;
+    let (_, cai) = account(&pool, "Caio", Lang::Pt, 0).await;
+    let mut a = join(addr, Some(&ana), Lang::Pt).await;
+    let mut b = join(addr, Some(&bia), Lang::Pt).await;
+    let mut c = join(addr, Some(&cai), Lang::Pt).await;
+    sail_from_dock(&mut a, jvm()).await;
+    sail_from_dock(&mut b, jvm()).await;
+
+    say(&mut a, "on the island").await;
+    for player in [&mut a, &mut b] {
+        assert!(matches!(
+            next_chat(&mut player.client).await,
+            ServerMsg::Said { .. }
+        ));
+    }
+    assert_no_chat_pending(&mut c).await;
+
+    let (room,): (String,) = sqlx::query_as("SELECT room FROM messages")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(room, "island:java/jvm:pt:1");
+}
+
+#[sqlx::test]
+async fn start_boss_still_works_from_plaza(pool: PgPool) {
+    let catalog = java_catalog(&pool).await;
+    let addr = spawn_study_server(world_settings(), Some(pool), Some(catalog)).await;
+    let mut guest = join(addr, None, Lang::En).await;
+    play_jvm_master(&mut guest).await;
+
+    // The "Lessons" shortcut: the boss starts from the plaza, nowhere near
+    // the arena (M3 rules, ADR 040).
+    send(
+        &mut guest,
+        ClientMsg::StartBoss {
+            boss: BossId::new("jvm-golem").unwrap(),
+        },
+    )
+    .await;
+    let started = next_own(&mut guest).await;
+    assert!(
+        matches!(started, ServerMsg::BossStarted { .. }),
+        "{started:?}"
+    );
+    assert_eq!(guest.room, plaza_room(1, Lang::En));
+}
+
+#[sqlx::test]
+async fn sail_flood_closes_with_1008(pool: PgPool) {
+    let catalog = java_catalog(&pool).await;
+    let settings = Settings {
+        over_limit_close_after: Duration::from_millis(500),
+        ..world_settings()
+    };
+    let addr = spawn_study_server(settings, Some(pool), Some(catalog)).await;
+    let mut guest = join(addr, None, Lang::En).await;
+
+    // Sailing shares the movement bucket: over it, `SlowDown`...
+    let sail = encode(&ClientMsg::Sail { to: jvm() });
+    for _ in 0..30 {
+        guest
+            .client
+            .send(Message::text(sail.clone()))
+            .await
+            .unwrap();
+    }
+    let mut slow = 0;
+    for _ in 0..30 {
+        match next_own(&mut guest).await {
+            ServerMsg::SailRefused {
+                reason: SailRefusal::SlowDown,
+            } => slow += 1,
+            ServerMsg::SailRefused {
+                reason: SailRefusal::NotAtDock,
+            }
+            | ServerMsg::Corrected { .. } => {}
+            other => panic!("unexpected {other:?}"),
+        }
+        if slow > 0 {
+            break;
+        }
+    }
+    assert!(slow > 0, "a flood is told to slow down");
+
+    // ...and a flood that keeps going is closed with 1008.
+    let started = Instant::now();
+    loop {
+        assert!(started.elapsed() < Duration::from_secs(5), "never closed");
+        let _ = guest.client.send(Message::text(sail.clone())).await;
+        match tokio::time::timeout(Duration::from_millis(20), guest.client.next()).await {
+            Ok(Some(Ok(Message::Close(Some(frame))))) => {
+                assert_eq!(frame.code, CloseCode::Policy);
+                break;
+            }
+            Ok(Some(Ok(_))) | Err(_) => {}
+            Ok(other) => panic!("expected a close frame, got {other:?}"),
+        }
+    }
+}
+
+/// Sailing to an arena is never a boat trip: the arena is behind its
+/// island's door. The message is malformed for this server.
+#[sqlx::test]
+async fn sail_to_an_arena_is_a_bad_message(pool: PgPool) {
+    let catalog = java_catalog(&pool).await;
+    let addr = spawn_study_server(world_settings(), Some(pool), Some(catalog)).await;
+    let mut guest = join(addr, None, Lang::En).await;
+    play_jvm_master(&mut guest).await;
+    walk_to(&mut guest, PLAZA_DOCK).await;
+    send(
+        &mut guest,
+        ClientMsg::Sail {
+            to: Place::Arena(island("java/jvm")),
+        },
+    )
+    .await;
+    assert_eq!(
+        next_own(&mut guest).await,
+        ServerMsg::Error {
+            code: ErrorCode::BadMessage
+        }
+    );
+    assert_in_plaza(&mut guest).await;
+}
+
+/// The QA demo (M4 Task 7): a guest's whole tour over the WebSocket, with
+/// a transcript of what it sent and what decided each step. Ignored in
+/// the normal run; `m4-t7-tools/run-demo.sh` runs it with `--ignored` and
+/// `LAMBDARIA_DEMO_OUT` set to where the transcript goes (printed
+/// otherwise). The real server cannot load the fixture plaza with a dock,
+/// so the demo drives the same server the tests do.
+#[sqlx::test]
+#[ignore = "the QA demo; run it with --ignored"]
+async fn qa_demo_guest_world_tour(pool: PgPool) {
+    let catalog = java_catalog(&pool).await;
+    let pool2 = pool.clone();
+    let addr = spawn_study_server(world_settings(), Some(pool), Some(catalog)).await;
+    let mut log: Vec<String> = Vec::new();
+    // Book ch. 8 (strings): `format!` builds each line; `encode` gives the
+    // exact JSON frame the client sends.
+    let mut note = |line: String| {
+        println!("{line}");
+        log.push(line);
+    };
+    let room_json = |room: &RoomName| serde_json::to_string(room).unwrap();
+
+    let mut guest = join(addr, None, Lang::En).await;
+    note(format!(
+        "guest joined {} at {:?}",
+        room_json(&guest.room),
+        guest.pos
+    ));
+    note("plays chapter 1 of java-code-to-jvm (the JVM arena's requirement)".to_string());
+    play_jvm_master(&mut guest).await;
+
+    note(format!("walks to the plaza dock front tile {PLAZA_DOCK:?}"));
+    walk_to(&mut guest, PLAZA_DOCK).await;
+    note(format!("> {}", encode(&ClientMsg::Sail { to: jvm() })));
+    let room = sail(&mut guest, jvm()).await;
+    note(format!(
+        "< welcome {} at {:?} (island spawn)",
+        room_json(&room),
+        guest.pos
+    ));
+
+    note(format!("walks to the arena door {ARENA_DOOR:?}"));
+    walk_to(&mut guest, ARENA_DOOR).await;
+    note(format!("> {}", encode(&ClientMsg::UseDoor)));
+    send(&mut guest, ClientMsg::UseDoor).await;
+    let room = welcomed(&mut guest).await;
+    note(format!(
+        "< welcome {} at {:?} (inside the arena)",
+        room_json(&room),
+        guest.pos
+    ));
+
+    note(format!("walks to the arena's way out {ARENA_EXIT:?}"));
+    walk_to(&mut guest, ARENA_EXIT).await;
+    note(format!("> {}", encode(&ClientMsg::UseDoor)));
+    send(&mut guest, ClientMsg::UseDoor).await;
+    let room = welcomed(&mut guest).await;
+    note(format!(
+        "< welcome {} at {:?} (in front of the arena door)",
+        room_json(&room),
+        guest.pos
+    ));
+
+    note("walks to the island's boat and sails back".to_string());
+    note(format!(
+        "> {}",
+        encode(&ClientMsg::Sail { to: Place::Plaza })
+    ));
+    let room = sail_from_dock(&mut guest, Place::Plaza).await;
+    note(format!(
+        "< welcome {} at {:?} (the plaza dock)",
+        room_json(&room),
+        guest.pos
+    ));
+
+    for to in [
+        Place::Island(island("java/spring")),
+        Place::Island(island("java/nowhere")),
+    ] {
+        let sent = ClientMsg::Sail { to: to.clone() };
+        note(format!("> {}", encode(&sent)));
+        send(&mut guest, sent).await;
+        let refused = next_own(&mut guest).await;
+        note(format!("< {}", encode(&refused)));
+    }
+    assert_in_plaza(&mut guest).await;
+    note("still in the plaza".to_string());
+
+    // Spring has no map until Task 17, so `may_enter` answers `no_map`
+    // before the guest rule. The guest rule itself, on content where the
+    // island with a map is a track's second one.
+    note("--- a second server: content with java/spring first, java/jvm second".to_string());
+    let catalog = locked_catalog(&pool2).await;
+    let addr = spawn_study_server(world_settings(), Some(pool2), Some(catalog)).await;
+    let mut guest = join(addr, None, Lang::En).await;
+    walk_to(&mut guest, PLAZA_DOCK).await;
+    let sent = ClientMsg::Sail { to: jvm() };
+    note(format!("> {}", encode(&sent)));
+    send(&mut guest, sent).await;
+    let refused = next_own(&mut guest).await;
+    note(format!("< {}", encode(&refused)));
+
+    if let Ok(path) = std::env::var("LAMBDARIA_DEMO_OUT") {
+        std::fs::write(path, log.join("\n") + "\n").unwrap();
+    }
+}

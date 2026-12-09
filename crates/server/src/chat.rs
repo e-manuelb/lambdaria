@@ -26,19 +26,23 @@ pub(crate) struct Stored {
     pub at: u64,
 }
 
-/// The room's key in the `messages` table, such as `plaza:pt:1` or
-/// `study:en:2`: the kind, the language and the plaza's number, so two
-/// rooms never share a key.
+/// The room's key in the `messages` table, such as `plaza:pt:1`,
+/// `study:en:2` or `island:java/jvm:pt:1`: the kind, the island for an
+/// island or an arena (ADR 040), the language and the plaza's number, so
+/// two rooms never share a key. The column is text, so the island needs no
+/// migration.
 pub(crate) fn room_key(room: &RoomName) -> String {
     let kind = match room.key {
         RoomKind::Plaza => "plaza",
         RoomKind::StudyRoom => "study",
-        // No island or arena room exists before M4 Task 7, which adds the
-        // island itself to these keys.
         RoomKind::Island => "island",
         RoomKind::Arena => "arena",
     };
-    format!("{kind}:{}:{}", room.lang.tag(), room.n)
+    // Book ch. 6 (Option): only the island and the arena name a place.
+    match &room.place {
+        Some(island) => format!("{kind}:{island}:{}:{}", room.lang.tag(), room.n),
+        None => format!("{kind}:{}:{}", room.lang.tag(), room.n),
+    }
 }
 
 /// Stores a message from `account` in `room` and returns its id and time.
@@ -172,6 +176,7 @@ pub fn spawn_purge(pool: PgPool, retention: Duration) -> tokio::task::JoinHandle
 
 #[cfg(test)]
 mod tests {
+    use lambdaria_shared::content::IslandRef;
     use lambdaria_shared::protocol::Lang;
 
     use super::*;
@@ -192,5 +197,19 @@ mod tests {
         };
         assert_eq!(room_key(&plaza), "plaza:pt:1");
         assert_eq!(room_key(&study), "study:en:2");
+        let island = RoomName {
+            key: RoomKind::Island,
+            n: 1,
+            lang: Lang::Pt,
+            place: Some(IslandRef::try_from("java/jvm".to_string()).unwrap()),
+        };
+        let arena = RoomName {
+            key: RoomKind::Arena,
+            n: 2,
+            lang: Lang::En,
+            ..island.clone()
+        };
+        assert_eq!(room_key(&island), "island:java/jvm:pt:1");
+        assert_eq!(room_key(&arena), "arena:java/jvm:en:2");
     }
 }

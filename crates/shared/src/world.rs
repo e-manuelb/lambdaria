@@ -20,8 +20,9 @@ use crate::progress::{
 // Book ch. 6 (enums): a place is exactly one of these; the island and the
 // arena carry which island they are. serde writes the plain variant as a
 // string and the others as one-key objects, as `Missing` does: `"plaza"`,
-// `{"island": "java/jvm"}`, `{"arena": "java/jvm"}`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+// `{"island": "java/jvm"}`, `{"arena": "java/jvm"}`. `Ord` lets the server
+// key a plaza's rooms by place in a `BTreeMap`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Place {
     /// The player's plaza, where everyone spawns and the dock is.
