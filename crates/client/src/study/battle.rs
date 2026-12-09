@@ -484,6 +484,7 @@ mod tests {
             won: false,
             state: state(0, 0, 3, 1),
             receipt: None,
+            boss: None,
         });
         assert_eq!(play.coffee(), Coffee::Off, "the fight is over");
     }
@@ -585,6 +586,7 @@ mod tests {
             won: true,
             state: state(75, 2, 0, 2),
             receipt: None,
+            boss: None,
         });
         assert_eq!(play.screen(), &Screen::Turn, "the last result shows first");
         play.go_on();

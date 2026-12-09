@@ -155,20 +155,27 @@ fn shown(turn: &ServerMsg, text: &str) -> u8 {
 /// Starts the lag wraith and answers everything right. Returns the
 /// `BossOver`.
 async fn beat_lag(rec: &mut Recorder) -> ServerMsg {
-    let started = rec.ask(start_boss(LAG)).await;
+    beat(rec, LAG, LAG_RIGHT, LAG_P2_RIGHT).await
+}
+
+/// Starts `boss`, whose one attack is beaten by `right` and whose one
+/// phase 2 item by the option `p2_right`, and answers everything right.
+/// Returns the `BossOver`.
+async fn beat(rec: &mut Recorder, boss: &str, right: &str, p2_right: &str) -> ServerMsg {
+    let started = rec.ask(start_boss(boss)).await;
     assert!(
         matches!(started, ServerMsg::BossStarted { .. }),
         "{started:?}"
     );
     let turn = rec.next().await;
-    assert!(attack_options(&turn).contains(&t(LAG_RIGHT)));
-    let hit = rec.ask(technique(LAG_RIGHT)).await;
+    assert!(attack_options(&turn).contains(&t(right)));
+    let hit = rec.ask(technique(right)).await;
     assert!(
         matches!(hit, ServerMsg::BossResult { right: true, .. }),
         "{hit:?}"
     );
     let question = rec.next().await;
-    let won = rec.ask(option(shown(&question, LAG_P2_RIGHT))).await;
+    let won = rec.ask(option(shown(&question, p2_right))).await;
     assert!(
         matches!(won, ServerMsg::BossResult { right: true, .. }),
         "{won:?}"
@@ -387,6 +394,7 @@ async fn victory_records_and_opens_next_island(pool: PgPool) {
             won: true,
             state: state(100, 1, 0, 2),
             receipt: None,
+            boss: Some(b(LAG)),
         }
     );
     let ServerMsg::Progress { progress: view } = rec.next().await else {
@@ -397,6 +405,12 @@ async fn victory_records_and_opens_next_island(pool: PgPool) {
     // Beating the island's only boss opened the next island: its boss now
     // needs only its master.
     assert!(open_islands(&outline, &view.progress).contains(&island("core/algorithms")));
+    assert_eq!(
+        rec.next().await,
+        ServerMsg::IslandOpened {
+            island: island("core/algorithms")
+        }
+    );
     assert_eq!(
         rec.ask(start_boss("sort-golem")).await,
         locked(Missing::Masters(vec![m("sorting")]))
@@ -500,6 +514,7 @@ async fn defeat_and_leaving_record_nothing(pool: PgPool) {
             won: false,
             state: state(0, 2, 2, 1),
             receipt: None,
+            boss: Some(b(LAG)),
         }
     );
     assert_eq!(
@@ -697,4 +712,183 @@ async fn start_boss_frames_follow_the_protocol(pool: PgPool) {
             "{frame}"
         );
     }
+}
+
+/// The JVM's bosses (the real content ids, over synthetic fixtures), the
+/// technique that beats their attack, and their phase 2 answer.
+const JVM_FIRST: &str = "jvm-golem";
+const JVM_LAST: &str = "jvm-null-pointer";
+const JVM_RIGHT: &str = "warm-up-before-ready";
+const JVM_P2_RIGHT: &str = "Bytecode";
+
+/// The boss fixtures with the Java fixtures on top (`tests/fixtures/java`:
+/// `java/jvm` with its two bosses, then `java/spring`), imported with
+/// the quiz, and the active catalog.
+async fn java_catalog(pool: &PgPool) -> Arc<Catalog> {
+    let (content, quiz) = study_trees();
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    for extra in ["boss", "java"] {
+        copy_tree(&fixtures.join(extra).join("content"), &content);
+        copy_tree(&fixtures.join(extra).join("quiz"), &quiz);
+    }
+    import::run(pool, &content, Some(&quiz), None)
+        .await
+        .expect("the Java fixtures import");
+    ContentStore::load_active(pool)
+        .await
+        .expect("the catalog loads")
+}
+
+/// Asserts that nothing study-related is waiting before the answer to a
+/// probe: an `IslandOpened` sent after the last frame read would come
+/// first. `DrinkCoffee` with no fight answers `NoBattle` and changes
+/// nothing.
+async fn assert_nothing_pending(rec: &mut Recorder) {
+    assert_eq!(
+        rec.ask(ClientMsg::DrinkCoffee).await,
+        refused(BossRefusal::NoBattle)
+    );
+}
+
+/// A won and a lost `BossOver` both name the boss fought.
+#[sqlx::test]
+async fn boss_over_names_the_boss(pool: PgPool) {
+    let catalog = boss_catalog(&pool).await;
+    let addr = spawn_study_server(study_settings(), Some(pool.clone()), Some(catalog)).await;
+    let (id, cookie) = account(&pool, "ada", Lang::En, 0).await;
+    rtt_done(&pool, id).await;
+    let (mut rec, ..) = studier(addr, Some(&cookie)).await;
+
+    let ServerMsg::BossOver {
+        won: true, boss, ..
+    } = beat_lag(&mut rec).await
+    else {
+        panic!("expected a won BossOver");
+    };
+    assert_eq!(boss, Some(b(LAG)));
+    // The wire carries it too.
+    let over = rec
+        .received()
+        .into_iter()
+        .find(|frame| frame.contains("boss_over"))
+        .unwrap()
+        .to_string();
+    assert!(over.contains(r#""boss":"lag-wraith""#), "{over}");
+    // The victory's progress and the island it opened.
+    assert!(matches!(rec.next().await, ServerMsg::Progress { .. }));
+    assert!(matches!(rec.next().await, ServerMsg::IslandOpened { .. }));
+
+    // A defeat: four wrong answers.
+    rec.ask(start_boss(LAG)).await;
+    rec.next().await;
+    for _ in 0..3 {
+        rec.ask(technique(LAG_OTHER)).await;
+        rec.next().await;
+    }
+    rec.ask(technique(LAG_OTHER)).await;
+    let ServerMsg::BossOver {
+        won: false, boss, ..
+    } = rec.next().await
+    else {
+        panic!("expected a lost BossOver");
+    };
+    assert_eq!(boss, Some(b(LAG)));
+}
+
+/// An account beating the JVM's first boss opens nothing; beating its
+/// last one opens Spring, announced after the new progress.
+#[sqlx::test]
+async fn island_opened_after_last_boss(pool: PgPool) {
+    let catalog = java_catalog(&pool).await;
+    let addr = spawn_study_server(study_settings(), Some(pool.clone()), Some(catalog)).await;
+    let (id, cookie) = account(&pool, "ada", Lang::En, 0).await;
+    let chapters = ChapterProgress {
+        required_done: 1,
+        extra_done: false,
+    };
+    progress::save_chapters(&pool, id, &m("java-code-to-jvm"), chapters, None)
+        .await
+        .unwrap();
+    let (mut rec, ..) = studier(addr, Some(&cookie)).await;
+
+    let over = beat(&mut rec, JVM_FIRST, JVM_RIGHT, JVM_P2_RIGHT).await;
+    assert!(
+        matches!(over, ServerMsg::BossOver { won: true, .. }),
+        "{over:?}"
+    );
+    assert!(matches!(rec.next().await, ServerMsg::Progress { .. }));
+    assert_nothing_pending(&mut rec).await;
+
+    let over = beat(&mut rec, JVM_LAST, JVM_RIGHT, JVM_P2_RIGHT).await;
+    assert!(
+        matches!(&over, ServerMsg::BossOver { won: true, boss: Some(boss), .. } if *boss == b(JVM_LAST)),
+        "{over:?}"
+    );
+    let ServerMsg::Progress { progress: view } = rec.next().await else {
+        panic!("expected the progress before IslandOpened");
+    };
+    assert!(view.progress.bosses.contains(&b(JVM_LAST)));
+    assert_eq!(
+        rec.next().await,
+        ServerMsg::IslandOpened {
+            island: island("java/spring")
+        }
+    );
+    assert_nothing_pending(&mut rec).await;
+}
+
+/// A boss beaten again opens nothing, so no `IslandOpened` is sent.
+#[sqlx::test]
+async fn no_island_opened_on_refight(pool: PgPool) {
+    let catalog = boss_catalog(&pool).await;
+    let addr = spawn_study_server(study_settings(), Some(pool.clone()), Some(catalog)).await;
+    let (id, cookie) = account(&pool, "ada", Lang::En, 0).await;
+    rtt_done(&pool, id).await;
+    let (mut rec, ..) = studier(addr, Some(&cookie)).await;
+
+    beat_lag(&mut rec).await;
+    assert!(matches!(rec.next().await, ServerMsg::Progress { .. }));
+    assert!(matches!(rec.next().await, ServerMsg::IslandOpened { .. }));
+
+    let again = beat_lag(&mut rec).await;
+    assert!(
+        matches!(again, ServerMsg::BossOver { won: true, .. }),
+        "{again:?}"
+    );
+    assert!(matches!(rec.next().await, ServerMsg::Progress { .. }));
+    assert_nothing_pending(&mut rec).await;
+
+    // The same for a guest: the second victory sends no notice.
+    let (mut rec, ..) = studier(addr, None).await;
+    play_rtt_chapter_1(&mut rec).await;
+    beat_lag(&mut rec).await;
+    assert!(matches!(rec.next().await, ServerMsg::IslandOpened { .. }));
+    beat_lag(&mut rec).await;
+    assert_nothing_pending(&mut rec).await;
+}
+
+/// A guest's victory that opens an island says so right after the
+/// `BossOver` (a guest gets no `Progress` frame there).
+#[sqlx::test]
+async fn guest_victory_sends_island_opened(pool: PgPool) {
+    let catalog = boss_catalog(&pool).await;
+    let addr = spawn_study_server(study_settings(), Some(pool.clone()), Some(catalog)).await;
+    let (mut rec, ..) = studier(addr, None).await;
+    play_rtt_chapter_1(&mut rec).await;
+
+    let over = beat_lag(&mut rec).await;
+    assert!(
+        matches!(
+            &over,
+            ServerMsg::BossOver { won: true, receipt: Some(_), boss: Some(boss), .. } if *boss == b(LAG)
+        ),
+        "{over:?}"
+    );
+    assert_eq!(
+        rec.next().await,
+        ServerMsg::IslandOpened {
+            island: island("core/algorithms")
+        }
+    );
+    assert_nothing_pending(&mut rec).await;
 }

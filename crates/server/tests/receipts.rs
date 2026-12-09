@@ -13,6 +13,7 @@ use axum::http::StatusCode;
 use lambdaria_server::clock::Clock;
 use lambdaria_server::progress;
 use lambdaria_server::receipt::{self, MAX_AGE_SECS, ReceiptKey};
+use lambdaria_shared::content::{BossId, IslandRef};
 use lambdaria_shared::progress::{ChapterProgress, Progress};
 use lambdaria_shared::protocol::{ClientMsg, Lang, ServerMsg, StudyRefusal};
 use lambdaria_shared::study::{ClaimResult, Receipt, ReceiptKind};
@@ -23,8 +24,8 @@ mod support;
 
 use support::chat::{CLIENT_ORIGIN, account, join};
 use support::study::{
-    catalog, claim, guest_receipt, m, refused, spawn_study_server, start, studier, study_router,
-    study_settings,
+    catalog, claim, guest_receipt, m, refused, spawn_study_app, spawn_study_server, start, studier,
+    study_router, study_settings,
 };
 
 /// The first review of a master finished now, by the system clock.
@@ -244,4 +245,108 @@ async fn claim_needs_session_and_origin(pool: PgPool) {
     let (status, answer) = claim(&app, Some(&cookie), Some(CLIENT_ORIGIN), &body).await;
     assert_eq!(status, StatusCode::OK, "{answer}");
     assert_eq!(progress::load(&pool, ana).await.unwrap().chapters.len(), 1);
+}
+
+/// A guest's receipts that open the core's second island once claimed:
+/// chapter 1 of `round-trip-time` (the networking boss's only master,
+/// played as a guest) and a victory over that boss, `lag-wraith`, signed
+/// with the server's key as the fight would sign it.
+async fn opening_receipts(pool: &PgPool, addr: std::net::SocketAddr) -> Vec<Receipt> {
+    let key = ReceiptKey::load_or_create(pool).await.unwrap();
+    let boss = ReceiptKind::Boss {
+        boss: BossId::new("lag-wraith").unwrap(),
+    };
+    vec![
+        guest_receipt(addr).await,
+        receipt::issue(&key, boss, receipt::now_secs()),
+    ]
+}
+
+/// A claim made while the account plays in another tab: that connection
+/// (the seat holder, ADR 039) gets the new progress, then the island the
+/// claim opened, without reconnecting.
+#[sqlx::test]
+async fn claim_pushes_progress_to_live_connection(pool: PgPool) {
+    let (_, cookie) = account(&pool, "Ana", Lang::En, 0).await;
+    let (addr, app) = spawn_study_app(&pool, catalog(&pool, true).await).await;
+    let receipts = opening_receipts(&pool, addr).await;
+    let (mut rec, _, snapshot) = studier(addr, Some(&cookie)).await;
+    assert_eq!(snapshot.unwrap().progress, Progress::default());
+
+    let (status, answer) = claim(
+        &app,
+        Some(&cookie),
+        Some(CLIENT_ORIGIN),
+        &claim_body(&receipts),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let ServerMsg::Progress { progress: view } = rec.next().await else {
+        panic!("expected the progress pushed after the claim");
+    };
+    assert_eq!(view.progress.chapters.len(), 1);
+    assert!(
+        view.progress
+            .bosses
+            .contains(&BossId::new("lag-wraith").unwrap())
+    );
+    // The master claimed is due for review later, not now.
+    assert!(view.reviews_due.is_empty());
+    assert_eq!(
+        rec.next().await,
+        ServerMsg::IslandOpened {
+            island: IslandRef::try_from("core/algorithms".to_string()).unwrap()
+        }
+    );
+
+    // Claiming the same receipts again opens nothing: only the progress
+    // comes, and the connection goes on as before.
+    claim(
+        &app,
+        Some(&cookie),
+        Some(CLIENT_ORIGIN),
+        &claim_body(&receipts),
+    )
+    .await;
+    let ServerMsg::Progress { progress: again } = rec.next().await else {
+        panic!("expected the progress pushed after the second claim");
+    };
+    assert_eq!(again, view);
+    assert!(matches!(
+        rec.ask(start("round-trip-time", 2)).await,
+        ServerMsg::ChapterStarted { chapter: 2, .. }
+    ));
+}
+
+/// With no live connection there is nobody to tell: the claim still
+/// succeeds, and the next connection gets the progress at its `Welcome`.
+#[sqlx::test]
+async fn claim_without_connection_is_fine(pool: PgPool) {
+    let (ana, cookie) = account(&pool, "Ana", Lang::En, 0).await;
+    let (addr, app) = spawn_study_app(&pool, catalog(&pool, true).await).await;
+    let receipts = opening_receipts(&pool, addr).await;
+    // A connection that already ended does not count either.
+    let (rec, ..) = studier(addr, Some(&cookie)).await;
+    drop(rec);
+
+    let (status, answer) = claim(
+        &app,
+        Some(&cookie),
+        Some(CLIENT_ORIGIN),
+        &claim_body(&receipts),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(
+        serde_json::from_str::<ClaimResult>(&answer).unwrap(),
+        ClaimResult {
+            merged: 2,
+            ignored: 0
+        }
+    );
+    let stored = progress::load(&pool, ana).await.unwrap();
+    assert_eq!(stored.bosses.len(), 1);
+
+    let (_, _, snapshot) = studier(addr, Some(&cookie)).await;
+    assert_eq!(snapshot.unwrap().progress, stored);
 }

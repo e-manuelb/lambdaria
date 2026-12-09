@@ -1,0 +1,11 @@
+id = "java-code-to-jvm"
+order = 1
+techniques = ["warm-up-before-ready"]
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"

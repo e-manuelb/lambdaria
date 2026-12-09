@@ -869,6 +869,9 @@ impl World {
             | ServerMsg::BossCoffee { .. }
             | ServerMsg::BossOver { .. }
             | ServerMsg::BossRefused { .. } => {}
+            // The island notice (M4) is for the dock panel, a later M4
+            // task; the network session does not hand it to the world.
+            ServerMsg::IslandOpened { .. } => {}
             // Seats and gestures (ADR 020). The snapshot already seats
             // players; `Session::on_text` hands these three over once the
             // input for them arrives (M1.5 Task 9).

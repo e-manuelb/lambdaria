@@ -725,6 +725,7 @@ mod tests {
                 won: true,
                 state,
                 receipt: Some(chapter_receipt()),
+                boss: Some(BossId::new("lag-wraith").unwrap()),
             },
             ServerMsg::BossRefused {
                 reason: BossRefusal::Locked {

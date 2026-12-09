@@ -1,0 +1,20 @@
+# Synthetic test fixture: invented text, none from the Atlas (ADR 004).
+name = "The jvm-null-pointer"
+
+[lines]
+start = "Cold as ever."
+phase2 = "Warm now? Then answer this."
+defeat = "Warmed... at last."
+victory = "Back to the cold with you."
+locked = "Learn how code reaches the JVM first."
+
+[attacks.cold-start]
+name = "Cold Start"
+title = "deploy.log · the first requests time out"
+text = "09:00:01 WARN first request took 12s right after the deploy"
+why = "Warm the service up before it takes traffic."
+
+[phase2.p2-1]
+q = "What does the JVM run?"
+options = ["Bytecode", "The source file"]
+why = "The compiler turns the source into bytecode first."

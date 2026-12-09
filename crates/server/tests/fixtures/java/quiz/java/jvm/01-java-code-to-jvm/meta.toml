@@ -1,0 +1,9 @@
+# Synthetic test fixture: invented questions, none from the Atlas (ADR 004).
+master = "java-code-to-jvm"
+
+[[questions]]
+id = "c1-q1"
+chapter = 1
+type = "choice"
+answer = 0
+tag = "neutral"

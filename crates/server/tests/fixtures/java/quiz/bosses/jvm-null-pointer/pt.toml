@@ -1,0 +1,20 @@
+# Fixture de teste sintética: texto inventado, nada vem do Atlas (ADR 004).
+name = "O jvm-null-pointer"
+
+[lines]
+start = "Frio como sempre."
+phase2 = "Aqueceu? Então responda."
+defeat = "Aquecido... enfim."
+victory = "De volta ao frio."
+locked = "Aprenda primeiro como o código chega à JVM."
+
+[attacks.cold-start]
+name = "Partida a Frio"
+title = "deploy.log · as primeiras requisições estouram o tempo"
+text = "09:00:01 WARN a primeira requisição levou 12s logo após o deploy"
+why = "Aqueça o serviço antes de ele receber tráfego."
+
+[phase2.p2-1]
+q = "O que a JVM executa?"
+options = ["Bytecode", "O arquivo-fonte"]
+why = "O compilador transforma o fonte em bytecode antes."

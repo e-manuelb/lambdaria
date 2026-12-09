@@ -317,12 +317,14 @@ impl Fight {
         })
     }
 
-    /// The `BossOver` frame; the connection adds a guest's receipt.
+    /// The `BossOver` frame, naming the boss; the connection adds a
+    /// guest's receipt.
     pub fn over(&self, won: bool) -> ServerMsg {
         ServerMsg::BossOver {
             won,
             state: self.battle.state(),
             receipt: None,
+            boss: Some(self.boss.clone()),
         }
     }
 }
