@@ -556,7 +556,14 @@ fn bounded_steps_on_plaza_sample() {
 #[test]
 #[ignore = "about a million walks; CI runs it in a release build"]
 fn bounded_steps_on_every_plaza_pair() {
-    let map = plaza();
+    let (tiles, worst, worst_pair) = bounded_on_every_pair(plaza());
+    println!("{tiles} tiles; at most {worst} octile units over the cheapest walk, {worst_pair:?}");
+}
+
+/// Runs [`check_bounded`] on every pair of walkable tiles of `map`, and
+/// gives the number of tiles, the worst extra cost and its pair. The map
+/// tests use it for the islands (`bounded_steps_on_every_island_pair`).
+pub(crate) fn bounded_on_every_pair(map: &Map) -> (usize, u32, (TilePos, TilePos)) {
     let tiles = walkable_tiles(map);
     let width = usize::from(map.width());
     let (mut worst, mut worst_pair) = (0, (tiles[0], tiles[0]));
@@ -570,10 +577,7 @@ fn bounded_steps_on_every_plaza_pair() {
             }
         }
     }
-    println!(
-        "{} tiles; at most {worst} octile units over the cheapest walk, {worst_pair:?}",
-        tiles.len()
-    );
+    (tiles.len(), worst, worst_pair)
 }
 
 /// The numbers for the PR: the slowest whole click walk over every plaza

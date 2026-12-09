@@ -73,6 +73,40 @@ objects must block tiles in the same pathfinding grid both sides use.
 - Code: `crates/shared/src/map.rs`, `crates/shared/src/map/object.rs`,
   `crates/shared/maps/plaza.map`, `crates/shared/maps/study_room.map`.
 
+## Notes
+
+- **2026-12-09, the island grammar (M4 Task 5):** the format grows for the
+  islands and their arenas, drawn to the approved `m4-world-islands`
+  reference. Everything above still holds.
+  - The floor `stone` (walkable), for the arena.
+  - Eleven object kinds: `coffee_bush`, `sack_pile`, `barrel`,
+    `port_sign`, `drying_floor`, `boat`, `roaster_shed`, `brazier`, `dais`,
+    `floor_mark` and `wall_banner`.
+  - **Sailing points:** `front=<x>,<y> to=dock` on an object with no
+    `door=` (the island's boat). It is not a door link: standing on the
+    front tile lets a player sail (the dock panel picks where), so
+    `Map::sailing_point_at(front)` finds it and `Map::door_at` does not.
+    The front must be walkable and right beside the footprint.
+  - **Arena flags:** the bare words `boss` (only on a `dais`) and `fight`
+    (only on a `floor_mark`). They hold no boss id: the island's bosses
+    come from the content, in order. A map with either flag needs exactly
+    one of each, and a walkable fight mark (`Map::fight_mark()`).
+  - **NPC spots:** `npc <master|ferryman> <x>,<y>
+    facing=<down|up|left|right>` lines in `objects`. They hold no content
+    id: the k-th master spot (`Map::master_spots()`, file order) hosts the
+    island's k-th master in content order. NPCs do not block; a spot is
+    walkable, outside every footprint, alone on its tile, and its front tile
+    (one step towards `facing`, where a click walks to) is walkable.
+  - **Set rules:** besides "every map without a spawn is entered by a
+    door", every map with a spawn other than the plaza has a sailing point
+    (`LoadError::NoSailingPoint`). A door without `to=` stays a closed
+    door: the island's study room door has no link in M4.
+  - The built-in set gains `island_jvm` (48 × 36) and `arena_jvm`
+    (11 × 9), linked both ways by the arena door; neither is reachable
+    until the dock (M4 Task 10). The click walk's bounded-steps test (ADR
+    038) runs on both in CI's release step
+    (`map::tests::bounded_steps_on_every_island_pair`).
+
 ## Links
 
 - Spec sections 6.2, 6.3, 6.4, 11 and 12.1; ADR 009, 010, 011 and 018.

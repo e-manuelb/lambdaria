@@ -46,13 +46,29 @@ pub enum ObjectKind {
     Blackboard,
     Window,
     Poster,
+    // The islands (M4, `m4-world-islands` reference).
+    CoffeeBush,
+    SackPile,
+    Barrel,
+    PortSign,
+    DryingFloor,
+    /// The boat at an island's dock: a sailing point (`to=dock`).
+    Boat,
+    RoasterShed,
+    // The boss arena.
+    Brazier,
+    /// The boss stands on it (flag `boss`).
+    Dais,
+    /// Stepping on it starts the fight (flag `fight`).
+    FloorMark,
+    WallBanner,
 }
 
 /// Every kind with its name in the map files.
 // Book ch. 8 (collections): one fixed-size array is the single list of
 // names; `from_name` and `name` both search it, so the two can never
 // disagree.
-const KIND_NAMES: [(ObjectKind, &str); 28] = [
+const KIND_NAMES: [(ObjectKind, &str); 39] = [
     (ObjectKind::BuildingStudyRoom, "building_study_room"),
     (ObjectKind::BuildingCafe, "building_cafe"),
     (ObjectKind::BuildingLibrary, "building_library"),
@@ -81,6 +97,17 @@ const KIND_NAMES: [(ObjectKind, &str); 28] = [
     (ObjectKind::Blackboard, "blackboard"),
     (ObjectKind::Window, "window"),
     (ObjectKind::Poster, "poster"),
+    (ObjectKind::CoffeeBush, "coffee_bush"),
+    (ObjectKind::SackPile, "sack_pile"),
+    (ObjectKind::Barrel, "barrel"),
+    (ObjectKind::PortSign, "port_sign"),
+    (ObjectKind::DryingFloor, "drying_floor"),
+    (ObjectKind::Boat, "boat"),
+    (ObjectKind::RoasterShed, "roaster_shed"),
+    (ObjectKind::Brazier, "brazier"),
+    (ObjectKind::Dais, "dais"),
+    (ObjectKind::FloorMark, "floor_mark"),
+    (ObjectKind::WallBanner, "wall_banner"),
 ];
 
 impl ObjectKind {
@@ -143,6 +170,65 @@ pub enum WallSide {
     North,
 }
 
+/// What an arena object is for. Neither names a boss: the island's bosses
+/// come from the content, in order (spec 6.3).
+// Book ch. 6 (enums): a flag is one of two things or absent, so the object
+// holds an `Option<ArenaFlag>` instead of two booleans that could both be
+// set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ArenaFlag {
+    /// `boss`, on a `dais`: the island's next boss stands on it.
+    Boss,
+    /// `fight`, on a `floor_mark`: stepping on it starts that boss.
+    Fight,
+}
+
+/// Who stands on an NPC spot.
+// Book ch. 6 (enums): the roles a `npc` line may name; a `match` on it
+// must handle both.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum NpcRole {
+    /// A master: the k-th master spot of an island hosts the island's k-th
+    /// master in content order.
+    Master,
+    /// The ferryman beside the boat.
+    Ferryman,
+}
+
+/// The way an NPC looks, on the top-down grid. The tile one step that way
+/// is its front tile, where a click on the NPC walks to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum NpcFacing {
+    Down,
+    Up,
+    Left,
+    Right,
+}
+
+/// An NPC spot from a `npc <role> <x>,<y> facing=<f>` line. It holds no
+/// content id, and it does not block: players may walk through it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Npc {
+    pub role: NpcRole,
+    pub at: TilePos,
+    pub facing: NpcFacing,
+}
+
+impl Npc {
+    /// The tile in front of the NPC, or `None` if it would be off the top
+    /// or left edge (the loader then rejects the spot).
+    pub fn front(&self) -> Option<TilePos> {
+        let TilePos { x, y } = self.at;
+        let (x, y) = match self.facing {
+            NpcFacing::Down => (Some(x), y.checked_add(1)),
+            NpcFacing::Up => (Some(x), y.checked_sub(1)),
+            NpcFacing::Left => (x.checked_sub(1), Some(y)),
+            NpcFacing::Right => (x.checked_add(1), Some(y)),
+        };
+        Some(TilePos { x: x?, y: y? })
+    }
+}
+
 /// Where a door leads: a map and the tile the player appears on there.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Link {
@@ -196,6 +282,11 @@ pub struct Object {
     pub wall: Option<WallSide>,
     pub door: Option<Door>,
     pub seats: Vec<Seat>,
+    /// A sailing point (`front=<x>,<y> to=dock`, the island's boat): the
+    /// tile a player stands on to sail. It is not a door: it opens the
+    /// dock panel instead of leading to a fixed map.
+    pub sailing_front: Option<TilePos>,
+    pub flag: Option<ArenaFlag>,
 }
 
 impl Object {
@@ -231,7 +322,8 @@ impl Object {
 ///
 /// `<kind> <x>,<y> <w>x<h> h=<px> <solid|walk|seat> [variant=<v>]
 /// [facing=<f>] [porch=<y>] [wall=<w|n>] [door=<x>,<y> front=<x>,<y>
-/// [to=<map>:<x>,<y>]] [seats=<x>,<y>:<f>;...]`
+/// [to=<map>:<x>,<y>]] [front=<x>,<y> to=dock] [seats=<x>,<y>:<f>;...]
+/// [boss|fight]`
 // Book ch. 9 (Result): a bad line is an `Err`, never a panic. The checks
 // that need the whole map (footprints, doors) come later, in `Map::parse`.
 pub(super) fn parse_object_line(line: &str) -> Result<Object, MapError> {
@@ -264,16 +356,31 @@ pub(super) fn parse_object_line(line: &str) -> Result<Object, MapError> {
         wall: None,
         door: None,
         seats: Vec::new(),
+        sailing_front: None,
+        flag: None,
     };
     let mut height = None;
     let mut footing = None;
     let (mut door, mut front, mut link) = (None, None, None);
+    let mut to_dock = false;
 
     for part in parts {
         // Book ch. 19 (destructuring tuples): bare words and `key=value` pairs
         // are told apart by `split_once`, then matched together.
         match part.split_once('=') {
             None => {
+                // The flags go only on their own kind, once.
+                let flag = match (part, kind) {
+                    ("boss", ObjectKind::Dais) => Some(ArenaFlag::Boss),
+                    ("fight", ObjectKind::FloorMark) => Some(ArenaFlag::Fight),
+                    _ => None,
+                };
+                if let Some(flag) = flag {
+                    if object.flag.replace(flag).is_some() {
+                        return Err(bad());
+                    }
+                    continue;
+                }
                 let walkable = match part {
                     "solid" | "seat" => false,
                     "walk" => true,
@@ -291,6 +398,7 @@ pub(super) fn parse_object_line(line: &str) -> Result<Object, MapError> {
             Some(("wall", "n")) => object.wall = Some(WallSide::North),
             Some(("door", v)) => door = Some(parse_pos(v).ok_or_else(bad)?),
             Some(("front", v)) => front = Some(parse_pos(v).ok_or_else(bad)?),
+            Some(("to", "dock")) => to_dock = true,
             Some(("to", v)) => {
                 let (map, at) = v.split_once(':').ok_or_else(bad)?;
                 let at = parse_pos(at).ok_or_else(bad)?;
@@ -318,11 +426,13 @@ pub(super) fn parse_object_line(line: &str) -> Result<Object, MapError> {
     object.height_px = height.ok_or_else(bad)?;
     object.walkable = footing.ok_or_else(bad)?;
     // A door needs both its tile and the tile in front; a link needs a door.
-    object.door = match (door, front, link) {
-        (None, None, None) => None,
-        (Some(at), Some(front), link) => Some(Door { at, front, link }),
+    // A sailing point is a front tile with `to=dock` and no door tile.
+    match (door, front, link, to_dock) {
+        (None, None, None, false) => {}
+        (Some(at), Some(front), link, false) => object.door = Some(Door { at, front, link }),
+        (None, Some(front), None, true) => object.sailing_front = Some(front),
         _ => return Err(bad()),
-    };
+    }
     // The porch must be one of the footprint's rows.
     if let Some(row) = object.porch {
         let first = u32::from(origin.y);
@@ -331,6 +441,34 @@ pub(super) fn parse_object_line(line: &str) -> Result<Object, MapError> {
         }
     }
     Ok(object)
+}
+
+/// Parses one NPC line of the `objects` section:
+/// `npc <master|ferryman> <x>,<y> facing=<down|up|left|right>`.
+pub(super) fn parse_npc_line(line: &str) -> Result<Npc, MapError> {
+    let bad = || MapError::BadObjectLine {
+        line: line.to_string(),
+    };
+    // Book ch. 8 (strings): `split_whitespace` borrows slices of `line`, so
+    // no new `String` is made until an error needs one.
+    let parts: Vec<&str> = line.split_whitespace().collect();
+    let [_npc, role, at, facing] = parts[..] else {
+        return Err(bad());
+    };
+    let role = match role {
+        "master" => NpcRole::Master,
+        "ferryman" => NpcRole::Ferryman,
+        _ => return Err(bad()),
+    };
+    let facing = match facing.strip_prefix("facing=") {
+        Some("down") => NpcFacing::Down,
+        Some("up") => NpcFacing::Up,
+        Some("left") => NpcFacing::Left,
+        Some("right") => NpcFacing::Right,
+        _ => return Err(bad()),
+    };
+    let at = parse_pos(at).ok_or_else(bad)?;
+    Ok(Npc { role, at, facing })
 }
 
 /// Parses `"<x>,<y>"`.

@@ -249,6 +249,19 @@ fn draw_under(px: &mut Pixels, look: &Look) {
         K::FloorLamp => px.blob(16, 28, 8, dark(0.2), 2),
         K::Rug => indoor::rug(px),
         K::Blackboard | K::Window | K::Poster => {}
+        // The island and arena kinds (M4) are drawn from M4 Task 9; until
+        // then they draw nothing, and no reachable map uses them.
+        K::CoffeeBush
+        | K::SackPile
+        | K::Barrel
+        | K::PortSign
+        | K::DryingFloor
+        | K::Boat
+        | K::RoasterShed
+        | K::Brazier
+        | K::Dais
+        | K::FloorMark
+        | K::WallBanner => {}
     }
 }
 
@@ -301,6 +314,18 @@ fn draw_upper(px: &mut Pixels, o: &mut Lit, look: &Look) {
         K::Blackboard => indoor::blackboard(px),
         K::Window => indoor::window(px, o),
         K::Poster => indoor::poster(px),
+        // The M4 kinds: nothing yet (see `draw_under`).
+        K::CoffeeBush
+        | K::SackPile
+        | K::Barrel
+        | K::PortSign
+        | K::DryingFloor
+        | K::Boat
+        | K::RoasterShed
+        | K::Brazier
+        | K::Dais
+        | K::FloorMark
+        | K::WallBanner => {}
     }
 }
 

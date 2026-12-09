@@ -1,6 +1,7 @@
 //! Tile maps written as text: the floor, one character per tile, and an
-//! object layer on top (buildings, trees, benches, furniture). The open
-//! plaza and the study room are built in.
+//! object layer on top (buildings, trees, benches, furniture) with NPC
+//! spots. The open plaza, the study room, and the JVM island with its
+//! arena are built in.
 //!
 //! A map file has up to three sections: a `legend` that gives each symbol a
 //! floor type, the `map` itself, one line per row, and an optional list of
@@ -15,7 +16,9 @@ use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 
-pub use object::{Door, Facing, Link, Object, ObjectKind, Seat, WallSide};
+pub use object::{
+    ArenaFlag, Door, Facing, Link, Npc, NpcFacing, NpcRole, Object, ObjectKind, Seat, WallSide,
+};
 
 /// A tile's column (`x`) and row (`y`), counted from the top-left corner.
 ///
@@ -31,7 +34,7 @@ pub struct TilePos {
 /// What a tile is. Drawing (colours, detail) is the client's job; the map
 /// only says what is where.
 ///
-/// The maps only use floors (`Grass` to `Sand`, and `Soil`). The other
+/// The maps only use floors (`Grass` to `Sand`, `Soil` and `Stone`). The other
 /// tiles are the looks of the M1 top-down renderer, which the isometric
 /// client no longer draws; objects took their place (ADR 019).
 // Book ch. 6 (enums): each kind of tile is one variant, and every `match` on
@@ -49,6 +52,8 @@ pub enum Tile {
     Sand,
     /// Field soil with furrows (spec 11), for the fields of later regions.
     Soil,
+    /// Stone slabs: the boss arena's floor (M4).
+    Stone,
     Wall,
     Roof,
     Door,
@@ -72,7 +77,8 @@ impl Tile {
             | Tile::Cobble
             | Tile::Planks
             | Tile::Sand
-            | Tile::Soil => true,
+            | Tile::Soil
+            | Tile::Stone => true,
             Tile::Water
             | Tile::Wall
             | Tile::Roof
@@ -96,6 +102,7 @@ impl Tile {
             "planks" => Tile::Planks,
             "sand" => Tile::Sand,
             "soil" => Tile::Soil,
+            "stone" => Tile::Stone,
             "wall" => Tile::Wall,
             "roof" => Tile::Roof,
             "door" => Tile::Door,
@@ -123,6 +130,8 @@ pub struct Map {
     /// load, so A* and the server only ever read it.
     blocked: Vec<bool>,
     objects: Vec<Object>,
+    /// The NPC spots, in file order. They do not block.
+    npcs: Vec<Npc>,
     /// Where new players appear. Only top-level maps have one; interiors
     /// are entered through a door.
     spawn: Option<TilePos>,
@@ -180,6 +189,27 @@ pub enum MapError {
     DoorBlocked { door: TilePos },
     /// Nobody can stand on the tile in front of a door.
     DoorFrontBlocked { door: TilePos, front: TilePos },
+    /// A sailing point's front tile is not right beside its footprint.
+    SailingFrontNotBeside { kind: ObjectKind, front: TilePos },
+    /// Nobody can stand on a sailing point's front tile.
+    SailingFrontBlocked { front: TilePos },
+    /// An NPC spot is on an object's footprint.
+    NpcInsideFootprint { kind: ObjectKind, at: TilePos },
+    /// Nobody can stand on an NPC spot.
+    NpcBlocked { at: TilePos },
+    /// Nobody can stand on the tile in front of an NPC, where a click on it
+    /// walks to.
+    NpcFrontBlocked { at: TilePos },
+    /// Two NPC spots share a tile.
+    NpcsShareTile { at: TilePos },
+    /// A map with an arena flag needs exactly one `fight` floor mark and
+    /// one `boss` dais.
+    ArenaMarks {
+        fight_marks: usize,
+        boss_daises: usize,
+    },
+    /// Nobody can stand on the fight mark, so the fight could not start.
+    FightMarkBlocked { at: TilePos },
 }
 
 /// One legend entry: the tile a symbol stands for, and whether it is spawn.
@@ -240,11 +270,16 @@ impl Map {
         };
 
         let mut objects = Vec::new();
+        let mut npcs = Vec::new();
         for line in lines {
             if is_comment(line) {
                 continue;
             }
-            objects.push(object::parse_object_line(line)?);
+            if line.split_whitespace().next() == Some("npc") {
+                npcs.push(object::parse_npc_line(line)?);
+            } else {
+                objects.push(object::parse_object_line(line)?);
+            }
         }
 
         let expected = rows[0].chars().count();
@@ -289,9 +324,12 @@ impl Map {
             tiles,
             blocked,
             objects: Vec::new(),
+            npcs: Vec::new(),
             spawn,
         };
         map.add_objects(objects)?;
+        map.check_arena()?;
+        map.add_npcs(npcs)?;
         if let Some(at) = map.spawn
             && !map.is_walkable(at)
         {
@@ -368,7 +406,68 @@ impl Map {
                 });
             }
         }
+
+        // Sailing points: the front is beside the footprint and walkable.
+        for o in &objects {
+            let Some(front) = o.sailing_front else {
+                continue;
+            };
+            if !beside(o, front) {
+                return Err(MapError::SailingFrontNotBeside {
+                    kind: o.kind,
+                    front,
+                });
+            }
+            if !self.is_walkable(front) {
+                return Err(MapError::SailingFrontBlocked { front });
+            }
+        }
         self.objects = objects;
+        Ok(())
+    }
+
+    /// An arena (a map with an arena flag) has exactly one fight mark,
+    /// which a player can stand on, and exactly one boss dais.
+    fn check_arena(&self) -> Result<(), MapError> {
+        let count = |flag| self.objects.iter().filter(|o| o.flag == Some(flag)).count();
+        let (fight_marks, boss_daises) = (count(ArenaFlag::Fight), count(ArenaFlag::Boss));
+        if fight_marks + boss_daises == 0 {
+            return Ok(());
+        }
+        if (fight_marks, boss_daises) != (1, 1) {
+            return Err(MapError::ArenaMarks {
+                fight_marks,
+                boss_daises,
+            });
+        }
+        if let Some(at) = self.fight_mark()
+            && !self.is_walkable(at)
+        {
+            return Err(MapError::FightMarkBlocked { at });
+        }
+        Ok(())
+    }
+
+    /// Checks the NPC spots against the objects, and keeps them. A spot is
+    /// on a tile a player can stand on, outside every footprint, with a
+    /// walkable front tile, and on its own tile.
+    fn add_npcs(&mut self, npcs: Vec<Npc>) -> Result<(), MapError> {
+        for (i, npc) in npcs.iter().enumerate() {
+            let at = npc.at;
+            if let Some(o) = self.objects.iter().find(|o| o.covers(at)) {
+                return Err(MapError::NpcInsideFootprint { kind: o.kind, at });
+            }
+            if !self.is_walkable(at) {
+                return Err(MapError::NpcBlocked { at });
+            }
+            if !npc.front().is_some_and(|front| self.is_walkable(front)) {
+                return Err(MapError::NpcFrontBlocked { at });
+            }
+            if npcs[..i].iter().any(|other| other.at == at) {
+                return Err(MapError::NpcsShareTile { at });
+            }
+        }
+        self.npcs = npcs;
         Ok(())
     }
 
@@ -437,6 +536,44 @@ impl Map {
             .find(|door| door.at == p)
     }
 
+    /// The sailing point whose front tile is `p` (the island's boat), if
+    /// any. Standing there lets a player sail; it is not a door.
+    pub fn sailing_point_at(&self, p: TilePos) -> Option<&Object> {
+        self.objects.iter().find(|o| o.sailing_front == Some(p))
+    }
+
+    /// The NPC spots, in file order.
+    pub fn npcs(&self) -> &[Npc] {
+        &self.npcs
+    }
+
+    /// The master spots, in file order: the k-th hosts the island's k-th
+    /// master in content order.
+    // Book ch. 8 (vectors): `collect` gathers the borrowed spots into a new
+    // `Vec`; the order of `npcs` is kept, which is what gives each master
+    // its spot.
+    pub fn master_spots(&self) -> Vec<&Npc> {
+        self.npcs
+            .iter()
+            .filter(|npc| npc.role == NpcRole::Master)
+            .collect()
+    }
+
+    /// The tile of the arena's fight mark, where stepping starts the boss.
+    pub fn fight_mark(&self) -> Option<TilePos> {
+        self.objects
+            .iter()
+            .find(|o| o.flag == Some(ArenaFlag::Fight))
+            .map(|o| o.origin)
+    }
+
+    /// The arena's boss dais, where the island's next boss stands.
+    pub fn boss_dais(&self) -> Option<&Object> {
+        self.objects
+            .iter()
+            .find(|o| o.flag == Some(ArenaFlag::Boss))
+    }
+
     /// A copy of this map with some floor tiles swapped for others, for a
     /// renderer that shows objects as tiles. What is walkable stays exactly
     /// as on this map. Positions off the map are ignored.
@@ -450,6 +587,21 @@ impl Map {
         }
         copy
     }
+}
+
+/// Whether `p` is just outside `o`'s footprint, sharing a side with it.
+fn beside(o: &Object, p: TilePos) -> bool {
+    let (x, y) = (i32::from(p.x), i32::from(p.y));
+    let neighbours = [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)];
+    !o.covers(p)
+        && neighbours.iter().any(|&(nx, ny)| {
+            // Book ch. 9 (Result): `try_from` gives `Err` for -1, so a
+            // neighbour off the grid's top or left edge does not count.
+            match (u16::try_from(nx), u16::try_from(ny)) {
+                (Ok(x), Ok(y)) => o.covers(TilePos { x, y }),
+                _ => false,
+            }
+        })
 }
 
 /// Comments (`#`) and blank lines, allowed outside the grid.
@@ -536,6 +688,35 @@ impl fmt::Display for MapError {
                 xy(*front),
                 xy(*door)
             ),
+            MapError::SailingFrontNotBeside { kind, front } => write!(
+                f,
+                "the sailing front {} is not beside the {kind}",
+                xy(*front)
+            ),
+            MapError::SailingFrontBlocked { front } => {
+                write!(f, "nobody can stand on the sailing front {}", xy(*front))
+            }
+            MapError::NpcInsideFootprint { kind, at } => {
+                write!(f, "npc spot {} is on the {kind}", xy(*at))
+            }
+            MapError::NpcBlocked { at } => {
+                write!(f, "nobody can stand on npc spot {}", xy(*at))
+            }
+            MapError::NpcFrontBlocked { at } => {
+                write!(f, "nobody can stand in front of npc spot {}", xy(*at))
+            }
+            MapError::NpcsShareTile { at } => write!(f, "two npc spots on {}", xy(*at)),
+            MapError::ArenaMarks {
+                fight_marks,
+                boss_daises,
+            } => write!(
+                f,
+                "an arena needs one fight mark and one boss dais, \
+                 found {fight_marks} and {boss_daises}"
+            ),
+            MapError::FightMarkBlocked { at } => {
+                write!(f, "nobody can stand on the fight mark {}", xy(*at))
+            }
         }
     }
 }
@@ -579,6 +760,9 @@ pub enum LoadError {
     /// A map has no spawn and no door leads into it, so nobody could ever
     /// get there.
     NoWayIn { id: String },
+    /// A map with a spawn, other than the plaza (an island), has no
+    /// sailing point, so nobody could ever leave it.
+    NoSailingPoint { id: String },
 }
 
 impl MapSet {
@@ -603,8 +787,13 @@ impl MapSet {
         Ok(set)
     }
 
-    /// Every door link points at an existing map and a walkable tile, and
-    /// every map without a spawn has a door leading in.
+    /// Every door link points at an existing map and a walkable tile,
+    /// every map without a spawn has a door leading in, and every map with
+    /// a spawn other than the plaza has a sailing point to leave by. A door
+    /// without a link (the island's study room in M4) is closed, which is
+    /// allowed.
+    // Book ch. 9 (error handling): each broken rule is its own `LoadError`
+    // variant, so a test (or the panic in `maps()`) says exactly which.
     fn check_links(&self) -> Result<(), LoadError> {
         let mut entered: Vec<&str> = Vec::new();
         for (from, map) in &self.maps {
@@ -631,6 +820,10 @@ impl MapSet {
         for (id, map) in &self.maps {
             if map.spawn().is_none() && !entered.contains(&id.as_str()) {
                 return Err(LoadError::NoWayIn { id: id.clone() });
+            }
+            let sails = map.objects().iter().any(|o| o.sailing_front.is_some());
+            if map.spawn().is_some() && id != PLAZA && !sails {
+                return Err(LoadError::NoSailingPoint { id: id.clone() });
             }
         }
         Ok(())
@@ -661,6 +854,9 @@ impl fmt::Display for LoadError {
             LoadError::NoWayIn { id } => {
                 write!(f, "map {id:?} has no spawn and no door leads into it")
             }
+            LoadError::NoSailingPoint { id } => {
+                write!(f, "map {id:?} has a spawn but no sailing point")
+            }
         }
     }
 }
@@ -671,6 +867,10 @@ impl std::error::Error for LoadError {}
 pub const PLAZA: &str = "plaza";
 /// The id of the study room, the interior behind the Rust Academy's door.
 pub const STUDY_ROOM: &str = "study_room";
+/// The id of the Java track's first island, JVM (spec 6.3).
+pub const ISLAND_JVM: &str = "island_jvm";
+/// The id of the JVM island's boss arena, behind its arena door.
+pub const ARENA_JVM: &str = "arena_jvm";
 
 /// Every map of the game, built into the binary and loaded the first time
 /// this is called.
@@ -686,6 +886,8 @@ pub fn maps() -> &'static MapSet {
         MapSet::load([
             (PLAZA, include_str!("../maps/plaza.map")),
             (STUDY_ROOM, include_str!("../maps/study_room.map")),
+            (ISLAND_JVM, include_str!("../maps/island_jvm.map")),
+            (ARENA_JVM, include_str!("../maps/arena_jvm.map")),
         ])
         .unwrap_or_else(|e| panic!("the built-in maps are invalid: {e}"))
     })

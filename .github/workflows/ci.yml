@@ -93,6 +93,13 @@ jobs:
           echo "$out"
           grep -q "test result: ok. 1 passed" <<< "$out"
 
+      # The same property on every built-in island and arena map (M4).
+      - name: Walk property (every island pair)
+        run: |
+          out=$(cargo test --release -p lambdaria-shared --lib -- --ignored --exact map::tests::bounded_steps_on_every_island_pair)
+          echo "$out"
+          grep -q "test result: ok. 1 passed" <<< "$out"
+
       # The release image is built without the `dev-login` feature, like
       # the test run above; this names the check that `/auth/dev` is then
       # absent (404), so it can't be dropped by accident (ADR 023).

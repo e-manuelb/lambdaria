@@ -79,6 +79,19 @@ pub fn minimap_object(kind: ObjectKind) -> Option<Rgba> {
         | ObjectKind::Blackboard
         | ObjectKind::Window
         | ObjectKind::Poster => return None,
+        // The island and arena kinds (M4) get their colours with their
+        // drawings (M4 Task 9); no reachable map uses them yet.
+        ObjectKind::CoffeeBush
+        | ObjectKind::SackPile
+        | ObjectKind::Barrel
+        | ObjectKind::PortSign
+        | ObjectKind::DryingFloor
+        | ObjectKind::Boat
+        | ObjectKind::RoasterShed
+        | ObjectKind::Brazier
+        | ObjectKind::Dais
+        | ObjectKind::FloorMark
+        | ObjectKind::WallBanner => return None,
     };
     Some(Rgba::hex(hex))
 }
