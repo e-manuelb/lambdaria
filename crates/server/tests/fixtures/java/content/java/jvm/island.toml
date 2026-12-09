@@ -1,0 +1,3 @@
+id = "jvm"
+order = 1
+bosses = ["jvm-golem", "jvm-null-pointer"]

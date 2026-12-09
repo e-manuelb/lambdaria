@@ -9,11 +9,12 @@
 //! in. The cap counts a plaza together with its interiors, so a guest who
 //! comes back out always fits.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use lambdaria_shared::content::IslandRef;
 use lambdaria_shared::map::{maps, plaza};
 use lambdaria_shared::protocol::{Lang, Look, PlayerId, RoomKind, RoomName, ServerMsg};
 use tokio::sync::{mpsc, oneshot};
@@ -71,6 +72,16 @@ pub enum Ended {
     Replaced,
 }
 
+/// News for the connection holding an account's seat, from outside it
+/// (an HTTP request), sent with [`Rooms::notify`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Notice {
+    /// `POST /me/progress/claim` merged a guest's receipts (ADR 031): the
+    /// connection reads its progress again and sends it, then one
+    /// `IslandOpened` per island in `opened`.
+    Claimed { opened: BTreeSet<IslandRef> },
+}
+
 /// Every account's seat: who plays it now, and the accounts deleted.
 #[derive(Debug, Default)]
 struct Seats {
@@ -98,6 +109,9 @@ struct Holder {
     /// Tells the connection why it must end; it holds the receiver
     /// ([`Seat::ended`]).
     end: oneshot::Sender<Ended>,
+    /// Sends the connection its [`Notice`]s; it holds the receiver
+    /// ([`Seat::take_notices`]).
+    notices: mpsc::UnboundedSender<Notice>,
 }
 
 /// An account's place in the world, held by one connection (ADR 039).
@@ -111,6 +125,9 @@ pub struct Seat {
     number: u64,
     /// Gets the reason when the server ends this connection.
     ended: Option<oneshot::Receiver<Ended>>,
+    /// Gets the [`Notice`]s for this account, until the connection takes
+    /// the receiver to wait on it.
+    notices: Option<mpsc::UnboundedReceiver<Notice>>,
     rooms: Arc<Rooms>,
 }
 
@@ -298,6 +315,11 @@ impl Rooms {
     // the second one ends the first, and exactly one stays.
     pub fn take_seat(self: &Arc<Self>, account: i64) -> Seat {
         let (end, ended) = oneshot::channel();
+        // Book ch. 16 (message passing): an unbounded channel, as for the
+        // rooms' inboxes. Notices come from the account's own requests,
+        // which each wait on the database first, and the connection
+        // handles them as they come, so the queue stays short.
+        let (notices, notice_rx) = mpsc::unbounded_channel();
         let number = self.next_seat.fetch_add(1, Ordering::Relaxed);
         let now = tokio::time::Instant::now();
         let mut seats = self.seats.lock().unwrap_or_else(|e| e.into_inner());
@@ -310,7 +332,14 @@ impl Rooms {
         if seats.deleted.contains(&account) {
             // The receiver is right here, so this send cannot fail.
             let _ = end.send(Ended::Deleted);
-        } else if let Some(old) = seats.by_account.insert(account, Holder { number, end }) {
+        } else if let Some(old) = seats.by_account.insert(
+            account,
+            Holder {
+                number,
+                end,
+                notices,
+            },
+        ) {
             // Fails only if that connection already ended: nobody to tell.
             let _ = old.end.send(Ended::Replaced);
         }
@@ -319,8 +348,24 @@ impl Rooms {
             announce,
             number,
             ended: Some(ended),
+            notices: Some(notice_rx),
             rooms: Arc::clone(self),
         }
+    }
+
+    /// Sends `notice` to the connection holding the seat of `account`, if
+    /// one does. Returns whether one did: with none, the news is simply
+    /// not needed, as the next connection reads everything at its join.
+    pub fn notify(&self, account: i64, notice: Notice) -> bool {
+        let seats = self.seats.lock().unwrap_or_else(|e| e.into_inner());
+        // Book ch. 16 (message passing): the request only puts the notice
+        // in the connection's channel; the connection's own task reads it
+        // and writes to its socket. `send` fails only if that connection
+        // has already dropped its receiver.
+        seats
+            .by_account
+            .get(&account)
+            .is_some_and(|holder| holder.notices.send(notice).is_ok())
     }
 
     /// Frees the seat of `account` if seat `number` still holds it.
@@ -528,6 +573,12 @@ impl Membership {
 }
 
 impl Seat {
+    /// The receiver of this account's [`Notice`]s, once: the connection
+    /// keeps it next to the seat, so it can wait on both at once.
+    pub fn take_notices(&mut self) -> Option<mpsc::UnboundedReceiver<Notice>> {
+        self.notices.take()
+    }
+
     /// Completes with the reason the server ends this connection, or
     /// never while it keeps its seat.
     pub async fn ended(&mut self) -> Ended {
@@ -702,6 +753,34 @@ mod tests {
         drop(phone);
         assert_eq!(rooms.close_account(1), 1);
         assert_eq!(ended_now(&mut laptop), Some(Ended::Deleted));
+    }
+
+    /// A notice reaches the account's seat holder only: the newest
+    /// connection after a takeover, and nobody once it ended.
+    #[tokio::test]
+    async fn notify_reaches_the_seat_holder_only() {
+        let rooms = rooms(50, 60_000);
+        let notice = || Notice::Claimed {
+            opened: BTreeSet::new(),
+        };
+        assert!(!rooms.notify(1, notice()), "no connection yet");
+
+        let mut phone = rooms.take_seat(1);
+        let mut phone_notices = phone.take_notices().unwrap();
+        let mut other = rooms.take_seat(2);
+        let mut other_notices = other.take_notices().unwrap();
+        assert!(rooms.notify(1, notice()));
+        assert_eq!(phone_notices.try_recv(), Ok(notice()));
+        assert!(other_notices.try_recv().is_err(), "another account's");
+
+        let mut laptop = rooms.take_seat(1);
+        let mut laptop_notices = laptop.take_notices().unwrap();
+        assert!(rooms.notify(1, notice()));
+        assert_eq!(laptop_notices.try_recv(), Ok(notice()));
+        assert!(phone_notices.try_recv().is_err(), "the replaced one");
+
+        drop(laptop);
+        assert!(!rooms.notify(1, notice()), "the connection ended");
     }
 
     #[tokio::test]

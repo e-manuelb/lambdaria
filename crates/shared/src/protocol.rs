@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 pub use crate::battle::BattleState;
 pub use crate::chat::{ChatAccess, ChatRefusal, MessageId};
-pub use crate::content::{BossId, MasterId, QuestionId, SlotId, TechniqueId};
+pub use crate::content::{BossId, IslandRef, MasterId, QuestionId, SlotId, TechniqueId};
 pub use crate::lang::Lang;
 pub use crate::map::{Facing, Seat, TilePos};
 pub use crate::progress::ProgressView;
@@ -39,7 +39,9 @@ pub use crate::study::{
 /// for an account, ADR 031), and spaced review ([`ClientMsg::StartReview`],
 /// [`ServerMsg::ReviewStarted`] and [`ServerMsg::ReviewDone`], ADR 031),
 /// and the solo boss battle ([`ClientMsg::StartBoss`] and the rest,
-/// [`ServerMsg::BossStarted`] and the rest, ADR 033).
+/// [`ServerMsg::BossStarted`] and the rest, ADR 033). M4 adds
+/// [`ServerMsg::IslandOpened`] and an optional `boss` in
+/// [`ServerMsg::BossOver`] (ADR 031).
 /// All are new
 /// messages an older client cannot decode and drops, and an older server
 /// answers with [`ErrorCode::BadMessage`] and keeps the connection.
@@ -512,13 +514,23 @@ pub enum ServerMsg {
     BossCoffee { healed: u8, state: BattleState },
     /// The fight is over. A victory is recorded; a guest also gets the
     /// victory's signed `receipt` (left out of the JSON otherwise), and an
-    /// account its new [`ServerMsg::Progress`] right after.
+    /// account its new [`ServerMsg::Progress`] right after. `boss` names
+    /// the boss fought (M4); the server always fills it.
     BossOver {
         won: bool,
         state: BattleState,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         receipt: Option<Receipt>,
+        // Book ch. 6 (Option): a field added to an existing message must
+        // not break old frames. `default` reads one without it as `None`,
+        // and `skip_serializing_if` leaves a `None` out of the JSON.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        boss: Option<BossId>,
     },
+    /// A victory, or a claim of a guest's receipts, opened `island` (M4,
+    /// ADR 031): one per island. An account gets it after the new
+    /// [`ServerMsg::Progress`], a guest after the [`ServerMsg::BossOver`].
+    IslandOpened { island: IslandRef },
     /// The last boss message was refused, and changed nothing.
     BossRefused { reason: BossRefusal },
 }
@@ -1227,6 +1239,48 @@ mod tests {
                 next_due_in_days: 1,
             },
             r#"{"v":2,"msg":{"type":"review_done","master":"round-trip-time","passed":false,"next_due_in_days":1}}"#,
+        );
+    }
+
+    #[test]
+    fn boss_over_names_the_boss() {
+        let state = BattleState {
+            hp: 100,
+            coffees: 2,
+            boss_life: 0,
+            total: 2,
+            phase: 2,
+        };
+        pinned(
+            ServerMsg::BossOver {
+                won: true,
+                state,
+                receipt: None,
+                boss: Some(BossId::new("jvm-golem").unwrap()),
+            },
+            r#"{"v":2,"msg":{"type":"boss_over","won":true,"state":{"hp":100,"coffees":2,"boss_life":0,"total":2,"phase":2},"boss":"jvm-golem"}}"#,
+        );
+    }
+
+    /// A `BossOver` from a server older than the `boss` field still
+    /// decodes, with no boss (ADR 020: additive only).
+    #[test]
+    fn boss_over_without_boss_still_decodes() {
+        let old = r#"{"v":2,"msg":{"type":"boss_over","won":false,"state":{"hp":0,"coffees":2,"boss_life":2,"total":2,"phase":1}}}"#;
+        let ServerMsg::BossOver { won, boss, .. } = decode::<ServerMsg>(old).unwrap() else {
+            panic!("expected a BossOver");
+        };
+        assert!(!won);
+        assert_eq!(boss, None);
+    }
+
+    #[test]
+    fn island_opened_wire_format() {
+        pinned(
+            ServerMsg::IslandOpened {
+                island: IslandRef::try_from("java/spring".to_string()).unwrap(),
+            },
+            r#"{"v":2,"msg":{"type":"island_opened","island":"java/spring"}}"#,
         );
     }
 

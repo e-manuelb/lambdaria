@@ -8,7 +8,7 @@
 //! chapters and reads its receipts back (ADR 031), runs the player's solo
 //! boss fight (ADR 033), and forwards what the room sends back.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -18,9 +18,9 @@ use axum::http::HeaderMap;
 use axum::response::Response;
 use lambdaria_shared::battle::Outcome;
 use lambdaria_shared::chat::ChatText;
-use lambdaria_shared::content::{Lang as ContentLang, Track};
+use lambdaria_shared::content::{IslandRef, Lang as ContentLang, Track};
 use lambdaria_shared::crate_version;
-use lambdaria_shared::progress::{Missing, Progress};
+use lambdaria_shared::progress::{Missing, Progress, newly_opened};
 use lambdaria_shared::protocol::{
     BossId, BossPick, BossRefusal, CLOSE_NO_RECONNECT, CLOSE_REASON_REPLACED, ChatAccess,
     ChatRefusal, ClientMsg, DecodeError, ErrorCode, Lang, Look, MAX_FRAME_BYTES, MasterId,
@@ -37,7 +37,7 @@ use crate::content::store::{Catalog, lang_of};
 use crate::limit::{ChatBuckets, Flood, RateLimit, Verdict};
 use crate::receipt::{self, KeyStore};
 use crate::room::Command;
-use crate::rooms::{Ended, Membership, Rooms, Seat};
+use crate::rooms::{Ended, Membership, Notice, Rooms, Seat};
 use crate::safety::{self, Change, Watchers, Who};
 use crate::{AppState, boss, chat, filter, progress, study};
 
@@ -223,6 +223,9 @@ struct Session {
     /// (a finished chapter) puts the stored progress back here, so a door
     /// never sends an old one.
     progress: Option<ProgressView>,
+    /// News for the account from outside this connection, such as a claim
+    /// of a guest's receipts (see [`Notice`]); `None` for a guest.
+    notices: Option<mpsc::UnboundedReceiver<Notice>>,
     study: Study,
     /// The server sent its Close frame, so the closing handshake must be
     /// finished before the socket is dropped ([`finish_close`]).
@@ -436,6 +439,20 @@ async fn seat_ended(seat: &mut Option<Seat>) -> Ended {
         Some(seat) => seat.ended().await,
         None => std::future::pending().await,
     }
+}
+
+/// Completes with the next [`Notice`] for the account, or never for a
+/// guest, nor once the seat went to a newer connection (its sender is
+/// then gone).
+async fn next_notice(notices: &mut Option<mpsc::UnboundedReceiver<Notice>>) -> Notice {
+    if let Some(rx) = notices
+        && let Some(notice) = rx.recv().await
+    {
+        return notice;
+    }
+    // Forget a receiver whose sender is gone, so it is not polled again.
+    *notices = None;
+    std::future::pending().await
 }
 
 /// The chat side of one connection.
@@ -658,8 +675,8 @@ async fn handle(
         Player::Guest { .. } => None,
         Player::Account { track, .. } => *track,
     };
-    let (member, writer, progress) = match player {
-        Player::Guest { lang } => (rooms.join(lang), None, None),
+    let (member, writer, progress, notices) = match player {
+        Player::Guest { lang } => (rooms.join(lang), None, None, None),
         Player::Account {
             name,
             look,
@@ -671,7 +688,8 @@ async fn handle(
             // account is told to end now, so it stops playing while this
             // one gets ready (ADR 039). If this one fails below,
             // `refuse_join` frees the seat.
-            let seat = rooms.take_seat(writer.account);
+            let mut seat = rooms.take_seat(writer.account);
+            let notices = seat.take_notices();
             // Watch before reading, so a change made in between still
             // brings a reload.
             hides.changes = Some(hides.watchers.watch(writer.account));
@@ -700,7 +718,7 @@ async fn handle(
                 }
             };
             let member = rooms.join_as(lang, name, look, Some(seat), hides.all());
-            (member, Some(writer), Some(progress))
+            (member, Some(writer), Some(progress), notices)
         }
     };
     let mut session = Session {
@@ -724,6 +742,7 @@ async fn handle(
         },
         hides,
         progress,
+        notices,
         study: Study {
             catalog,
             lang: player_lang,
@@ -777,6 +796,8 @@ async fn handle(
             // The account was deleted (`POST /me/delete`), or opened a newer
             // connection, maybe on another device: this one ends.
             reason = seat_ended(&mut session.member.seat) => session.end(reason).await,
+            // News for the account from an HTTP request, such as a claim.
+            notice = next_notice(&mut session.notices) => session.on_notice(notice).await,
             () = &mut idle => {
                 tracing::info!("closing an idle connection");
                 session.close(close_code::AWAY, "idle").await;
@@ -1711,9 +1732,16 @@ impl Session {
     /// `boss_victories` (once: a boss beaten again changes nothing) and
     /// its new progress follows; a guest's is kept on this connection and
     /// in a signed receipt (ADR 031). Beating an island's last boss opens
-    /// the next island (Task 9's rule), which the new progress shows.
+    /// the next island (Task 9's rule), which the new progress shows, and
+    /// one `IslandOpened` per island opened follows (M4): after the
+    /// `Progress` for an account, after the `BossOver` for a guest.
     async fn boss_won(&mut self, fight: &boss::Fight) -> Next {
         let mut over = fight.over(true);
+        // The progress before the victory, to tell which islands it opened.
+        let before = match &self.progress {
+            Some(view) => view.progress.clone(),
+            None => self.study.guest_progress.clone(),
+        };
         match &self.chat.writer {
             Some(writer) => {
                 let saved =
@@ -1745,7 +1773,51 @@ impl Session {
         if let Next::Close = self.send(&over).await {
             return Next::Close;
         }
-        self.send_progress().await
+        if let Next::Close = self.send_progress().await {
+            return Next::Close;
+        }
+        let after = match &self.progress {
+            Some(view) => &view.progress,
+            None => &self.study.guest_progress,
+        };
+        // A fight only starts with a catalog that has an outline.
+        let opened = match self
+            .study
+            .catalog
+            .as_ref()
+            .and_then(|catalog| catalog.rules_outline())
+        {
+            Some(outline) => newly_opened(outline, &before, after),
+            None => BTreeSet::new(),
+        };
+        self.send_opened(opened).await
+    }
+
+    /// Handles news for the account sent by [`Rooms::notify`].
+    async fn on_notice(&mut self, notice: Notice) -> Next {
+        // Book ch. 6 (match): one arm per kind of news; a new kind will
+        // not compile until it is handled here.
+        match notice {
+            Notice::Claimed { opened } => {
+                // The claim saved before telling: the stored progress has
+                // it, and the client gets it without a reload.
+                self.reload_progress().await;
+                if let Next::Close = self.send_progress().await {
+                    return Next::Close;
+                }
+                self.send_opened(opened).await
+            }
+        }
+    }
+
+    /// Sends one `IslandOpened` per island in `opened`, in order.
+    async fn send_opened(&mut self, opened: BTreeSet<IslandRef>) -> Next {
+        for island in opened {
+            if let Next::Close = self.send(&ServerMsg::IslandOpened { island }).await {
+                return Next::Close;
+            }
+        }
+        Next::Continue
     }
 
     async fn refuse_boss(&mut self, reason: BossRefusal) -> Next {
@@ -1953,6 +2025,7 @@ mod tests {
                 local: HashSet::new(),
             },
             progress: None,
+            notices: None,
             study: Study {
                 catalog: None,
                 lang: Lang::Pt,

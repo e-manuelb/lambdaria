@@ -1,0 +1,16 @@
+# Synthetic test fixture: an invented boss, not from the Atlas (ADR 004).
+id = "jvm-golem"
+island = "java/jvm"
+requires = ["java-code-to-jvm"]
+
+
+[[attacks]]
+id = "cold-start"
+format = "log"
+right = "warm-up-before-ready"
+
+[[phase2]]
+id = "p2-1"
+type = "choice"
+answer = 0
+tag = "neutral"

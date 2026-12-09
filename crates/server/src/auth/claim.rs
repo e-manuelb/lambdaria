@@ -4,7 +4,9 @@
 //! Receipts are checked as on the WebSocket (`crate::receipt`): forged,
 //! expired or out-of-bounds ones are ignored and counted, not refused. The
 //! valid ones are merged into the stored progress, which only grows, so
-//! claiming the same receipts twice changes nothing.
+//! claiming the same receipts twice changes nothing. The account's live
+//! connection, if any, is then told (M4): it sends its tab the new
+//! progress and an `IslandOpened` per island the claim opened.
 
 use std::fmt;
 
@@ -13,11 +15,12 @@ use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use lambdaria_shared::progress::master_done;
+use lambdaria_shared::progress::{master_done, newly_opened};
 use lambdaria_shared::study::{ClaimRequest, ClaimResult};
 
 use super::{AuthError, signed_in};
 use crate::receipt::{self, Merged};
+use crate::rooms::Notice;
 use crate::{AppState, progress};
 
 /// Why a claim failed. Nothing was saved, or only part of the valid
@@ -124,6 +127,11 @@ pub(crate) async fn claim(
         progress::save_victory(pool, account.id, boss).await?;
     }
     merged.log("claim");
+    // The account's live connection, if any (the seat holder, ADR 039),
+    // shows the claimed progress and the islands it opened without a
+    // reload. With none, the next connection reads it all at its join.
+    let opened = newly_opened(outline, &before, &after);
+    state.rooms.notify(account.id, Notice::Claimed { opened });
     Ok(Json(answer(merged)).into_response())
 }
 

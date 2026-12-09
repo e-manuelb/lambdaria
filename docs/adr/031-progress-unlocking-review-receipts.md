@@ -271,6 +271,49 @@ Alternatives that lost:
   `crates/server/src/privacy.rs`, `crates/server/src/config.rs`,
   migration `0013_reviews.sql`, tests in `crates/server/tests/review.rs`.
 
+## Island opened and the progress push after a claim (M4 Task 2, 2026-12-09)
+
+### Context
+
+The M3 client learned that an island opened by diffing two `Progress`
+snapshots, and which boss a `BossOver` closed by remembering the
+`BossStarted` id. A claim of a guest's receipts (`POST
+/me/progress/claim`) changed the stored progress, but a tab already open
+on the account saw it only after a reload. M4's dock panel and arena need
+both facts from the server.
+
+### Decision
+
+- `ServerMsg::IslandOpened { island }`, one per island a change opened:
+  the islands open now that were not open before
+  (`shared::progress::newly_opened`, a `BTreeSet` difference of
+  `open_islands`). After a victory an account gets it after the new
+  `Progress`; a guest, who gets no `Progress` there, after the `BossOver`.
+  A boss beaten again opens nothing and sends none.
+- `BossOver` gains `boss: Option<BossId>`, with `#[serde(default)]` and
+  left out of the JSON when `None`; the server always fills it. Protocol
+  v2, additive only (ADR 020): an old client ignores the new field and
+  drops the new message it cannot decode.
+- After a claim merges its receipts, the account's live connection (the
+  seat holder, ADR 039) is told with a `rooms::Notice` over a channel
+  held in its seat: the connection reads its progress again, sends a
+  fresh `Progress`, then an `IslandOpened` for each island the claim
+  opened. The HTTP request never writes to the socket itself. With no
+  live connection nothing is sent and the claim still succeeds: the next
+  connection reads the progress at its join.
+
+### Consequences
+
+- A claim that merged nothing new still pushes the (unchanged) progress
+  to the live connection, which is harmless and keeps the rule simple.
+- Code: `crates/shared/src/progress.rs` (`newly_opened`),
+  `crates/shared/src/protocol.rs`, `crates/server/src/boss.rs`
+  (`Fight::over`), `crates/server/src/ws.rs` (`boss_won`, `on_notice`),
+  `crates/server/src/rooms.rs` (`Notice`, `Rooms::notify`),
+  `crates/server/src/auth/claim.rs`; tests in
+  `crates/server/tests/boss.rs` (with the fixtures in
+  `crates/server/tests/fixtures/java`) and `receipts.rs`.
+
 ## Links
 
 - Spec, sections 6.5, 6.6, 7.2, 8.1 and 9.

@@ -1,0 +1,5 @@
+# Synthetic test fixture: invented text, none from the Atlas (ADR 004).
+[questions.c1-q1]
+q = "O que a JVM executa?"
+options = ["Bytecode", "O arquivo-fonte"]
+why = "O compilador transforma o fonte em bytecode antes."

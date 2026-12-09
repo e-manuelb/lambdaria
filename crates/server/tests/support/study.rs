@@ -167,8 +167,8 @@ impl Recorder {
     }
 }
 
-/// The study, review and boss frames, and the progress snapshot that
-/// follows `ChapterDone`, `ReviewDone` and a won `BossOver`.
+/// The study, review and boss frames, the progress snapshot that follows
+/// `ChapterDone`, `ReviewDone` and a won `BossOver`, and `IslandOpened`.
 pub fn is_study(msg: &ServerMsg) -> bool {
     matches!(
         msg,
@@ -188,6 +188,7 @@ pub fn is_study(msg: &ServerMsg) -> bool {
             | ServerMsg::BossCoffee { .. }
             | ServerMsg::BossOver { .. }
             | ServerMsg::BossRefused { .. }
+            | ServerMsg::IslandOpened { .. }
     )
 }
 
@@ -347,6 +348,26 @@ pub fn start(master: &str, chapter: u8) -> ClientMsg {
 /// database: both read it from `server_keys`.
 pub fn study_router(pool: &PgPool, catalog: Arc<Catalog>) -> axum::Router {
     app_with_content(study_settings(), Some(pool.clone()), Some(catalog))
+}
+
+/// Starts the real server like [`spawn_study_server`], and also returns
+/// its router, so an HTTP request sent with [`claim`] reaches the same
+/// state (rooms, seats) as the server's WebSocket connections.
+pub async fn spawn_study_app(pool: &PgPool, catalog: Arc<Catalog>) -> (SocketAddr, axum::Router) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let app = app_with_content(
+        study_settings(),
+        Some(super::server_pool(pool)),
+        Some(catalog),
+    );
+    // Book ch. 16 (shared state): a clone of the router shares its state,
+    // which is behind `Arc`s.
+    let served = app.clone();
+    tokio::spawn(async move {
+        axum::serve(listener, served).await.unwrap();
+    });
+    (addr, app)
 }
 
 /// `POST /me/progress/claim` with `body`, the cookie and the `Origin`, if

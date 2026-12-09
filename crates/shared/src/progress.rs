@@ -104,6 +104,19 @@ pub fn open_islands(outline: &Outline, progress: &Progress) -> BTreeSet<IslandRe
     open
 }
 
+/// The islands open with `after` that were not open with `before`: what a
+/// victory or a claim just opened (`ServerMsg::IslandOpened`). Empty when
+/// nothing new opened, as after a boss beaten again.
+pub fn newly_opened(outline: &Outline, before: &Progress, after: &Progress) -> BTreeSet<IslandRef> {
+    let was_open = open_islands(outline, before);
+    // Book ch. 8 (collections): `difference` walks the islands open now
+    // that the old set lacks; both sets are sorted, so the result is too.
+    open_islands(outline, after)
+        .difference(&was_open)
+        .cloned()
+        .collect()
+}
+
 /// Whether `boss` can be fought now: its island is open, the masters it
 /// requires are done, and the bosses it requires are beaten.
 // Book ch. 9 (Result): `Err` carries the reason, so the caller can say
@@ -412,6 +425,33 @@ mod tests {
             open_islands(&outline(), &core_done),
             islands(&["core/networking", "core/algorithms", "java/jvm"])
         );
+    }
+
+    /// Only the islands opened between the two progresses: not those open
+    /// before, and nothing when the change opened nothing.
+    #[test]
+    fn newly_opened_lists_only_new_islands() {
+        let outline = outline();
+        let before = progress(&[], &["net-boss", "jvm-mid"]);
+        // The last JVM boss opens Spring; Algorithms was already open.
+        let after = progress(&[], &["net-boss", "jvm-mid", "jvm-final"]);
+        assert_eq!(
+            newly_opened(&outline, &before, &after),
+            islands(&["java/spring"])
+        );
+        // Two tracks at once.
+        let start = Progress::default();
+        assert_eq!(
+            newly_opened(&outline, &start, &after),
+            islands(&["core/algorithms", "java/spring"])
+        );
+        // A boss beaten again, or one that is not an island's last, opens
+        // nothing.
+        assert!(newly_opened(&outline, &after, &after).is_empty());
+        let mid = progress(&[], &["algo-a"]);
+        assert!(newly_opened(&outline, &start, &mid).is_empty());
+        // Progress only grows, but the difference is one-way anyway.
+        assert!(newly_opened(&outline, &after, &start).is_empty());
     }
 
     #[test]
