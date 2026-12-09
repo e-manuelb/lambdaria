@@ -411,17 +411,20 @@ mod tests {
                         top = top.min(y);
                     }
                 }
-                // And `h=` is the drawing's real rise, as the sheet measured.
-                assert_eq!(-top, rise, "{what}: drawn rise vs h=");
-                // Every frame of the layer of life (sway, fountain) keeps to
-                // the same footprint and rise.
+                // Every frame of the layer of life (sway, fountain, the
+                // boat's bob) keeps to the same footprint and rise.
                 for frame in look.frames() {
                     if let Some(p) = render(&frame, false).upper {
                         let (x, y, bw, bh) = p.drawn_bounds().expect("cropped");
                         assert!(x >= 0 && x + bw <= w && y + bh <= h, "frame of {what}");
                         assert!(y >= -rise, "frame of {what} rises {}", -y);
+                        top = top.min(y);
                     }
                 }
+                // And `h=` is the drawing's real rise, as the sheet measured:
+                // the tallest frame's, as for the island (the boat's mast at
+                // the top of its bob, since M4 Task 10 put it on the plaza).
+                assert_eq!(-top, rise, "{what}: drawn rise vs h=");
                 kinds.insert(o.kind);
             }
         }

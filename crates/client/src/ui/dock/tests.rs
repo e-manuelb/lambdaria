@@ -1,0 +1,332 @@
+//! The dock panel's rules and the boat, on the host.
+
+use lambdaria_shared::content::{BossId, IslandRef, MasterId, Track};
+use lambdaria_shared::lesson::{BossOutline, IslandOutline, MasterOutline, Outline, TrackOutline};
+use lambdaria_shared::map::{TilePos, plaza};
+use lambdaria_shared::progress::{ChapterProgress, Progress};
+use lambdaria_shared::world::Visitor;
+
+use super::*;
+use crate::visited::Visited;
+
+fn m(id: &str) -> MasterId {
+    MasterId::new(id).unwrap()
+}
+
+fn isl(key: &str) -> IslandRef {
+    IslandRef::try_from(key.to_string()).unwrap()
+}
+
+fn master(id: &str) -> MasterOutline {
+    MasterOutline {
+        id: m(id),
+        title: id.to_string(),
+        npc: id.to_string(),
+        npc_look: None,
+        required_chapters: 1,
+        has_extra: false,
+        techniques: Vec::new(),
+    }
+}
+
+fn boss(id: &str, requires: &str) -> BossOutline {
+    BossOutline {
+        id: BossId::new(id).unwrap(),
+        name: format!("Boss {id}"),
+        requires: vec![m(requires)],
+        requires_bosses: Vec::new(),
+    }
+}
+
+fn island(key: &str, order: u16, name: &str, master_id: &str, boss_id: &str) -> IslandOutline {
+    IslandOutline {
+        island: isl(key),
+        order,
+        name: name.to_string(),
+        intro: String::new(),
+        masters: vec![master(master_id)],
+        bosses: vec![boss(boss_id, master_id)],
+    }
+}
+
+/// The core (networking, data), Java (JVM, Spring), Rust (fundamentals)
+/// and Go without islands, in an order unlike the panel's.
+fn outline() -> Outline {
+    let core = TrackOutline {
+        track: Track::Core,
+        name: "Core".to_string(),
+        islands: vec![
+            island("core/networking", 1, "Networking", "rtt", "lag"),
+            island("core/data", 2, "Data", "sql", "deadlock"),
+        ],
+    };
+    let java = TrackOutline {
+        track: Track::Java,
+        name: "Java".to_string(),
+        islands: vec![
+            island("java/spring", 2, "Spring", "beans", "bean-ghost"),
+            island("java/jvm", 1, "JVM", "heap", "jvm-golem"),
+        ],
+    };
+    let rust = TrackOutline {
+        track: Track::Rust,
+        name: "Rust".to_string(),
+        islands: vec![island(
+            "rust/fundamentals",
+            1,
+            "Fundamentals",
+            "borrow",
+            "compiler-gate",
+        )],
+    };
+    let go = TrackOutline {
+        track: Track::Go,
+        name: "Go".to_string(),
+        islands: Vec::new(),
+    };
+    Outline {
+        version: 1,
+        tracks: vec![rust, go, java, core],
+    }
+}
+
+fn done(progress: &mut Progress, id: &str) {
+    progress.chapters.insert(
+        m(id),
+        ChapterProgress {
+            required_done: 1,
+            extra_done: false,
+        },
+    );
+}
+
+fn track(outline: &Outline, which: Track) -> &TrackOutline {
+    outline.tracks.iter().find(|t| t.track == which).unwrap()
+}
+
+fn tile(x: u16, y: u16) -> TilePos {
+    TilePos { x, y }
+}
+
+#[test]
+fn tabs_core_then_own_then_other() {
+    let outline = outline();
+    let mut progress = Progress::default();
+    // An account whose track is Java, with no progress: core, Java, other.
+    let yours = your_tracks(&outline, &progress, Some(Track::Java), false);
+    assert_eq!(yours, vec![Track::Java]);
+    let shown = tabs(&outline, &yours, Tab::Track(Track::Core));
+    assert_eq!(
+        shown,
+        vec![
+            TabView {
+                tab: Tab::Track(Track::Core),
+                yours: false
+            },
+            TabView {
+                tab: Tab::Track(Track::Java),
+                yours: true
+            },
+            TabView {
+                tab: Tab::Other,
+                yours: false
+            },
+        ]
+    );
+    // Progress in Rust makes it one of yours too, after Java (the outline
+    // has Rust first: yours keep the account's track first).
+    done(&mut progress, "borrow");
+    let yours = your_tracks(&outline, &progress, Some(Track::Java), false);
+    assert_eq!(yours, vec![Track::Java, Track::Rust]);
+    // "Other tracks" lists the language tracks with islands that are not
+    // yours; the core and Go (no islands) are not there.
+    let others: Vec<Track> = other_tracks(&outline, &[Track::Java])
+        .iter()
+        .map(|t| t.track)
+        .collect();
+    assert_eq!(others, vec![Track::Rust]);
+    // A track opened from "Other tracks" gets a tab of its own, before
+    // "Other tracks", not marked as yours.
+    let shown = tabs(&outline, &[Track::Java], Tab::Track(Track::Rust));
+    let order: Vec<(Tab, bool)> = shown.iter().map(|t| (t.tab, t.yours)).collect();
+    assert_eq!(
+        order,
+        vec![
+            (Tab::Track(Track::Core), false),
+            (Tab::Track(Track::Java), true),
+            (Tab::Track(Track::Rust), false),
+            (Tab::Other, false),
+        ]
+    );
+    // A guest has no track of its own, whatever it played.
+    assert!(your_tracks(&outline, &progress, None, true).is_empty());
+    let shown = tabs(&outline, &[], Tab::Track(Track::Core));
+    assert_eq!(shown.len(), 2, "core and other: {shown:?}");
+}
+
+#[test]
+fn island_states_from_progress() {
+    let outline = outline();
+    let java = track(&outline, Track::Java);
+    let mut progress = Progress::default();
+    let mut visited = Visited::default();
+    let rows = island_rows(&outline, java, &progress, Visitor::Account, &visited);
+    // In order, numbered from 1, whatever the outline's order.
+    assert_eq!(rows.len(), 2);
+    assert_eq!((rows[0].n, rows[0].island.clone()), (1, isl("java/jvm")));
+    assert_eq!(rows[0].state, IslandState::Open);
+    assert_eq!(
+        rows[1].state,
+        IslandState::Locked {
+            before: "JVM".to_string()
+        }
+    );
+    assert_eq!(rows[1].name, "Spring");
+    // Visited in this browser: "Quick return".
+    visited.add(isl("java/jvm"));
+    let rows = island_rows(&outline, java, &progress, Visitor::Account, &visited);
+    assert_eq!(rows[0].state, IslandState::Visited);
+    // The JVM boss beaten: Spring opens, but this build has no map for it
+    // yet, so it is coming soon rather than open to sail to.
+    progress.bosses.insert(BossId::new("jvm-golem").unwrap());
+    let rows = island_rows(&outline, java, &progress, Visitor::Account, &visited);
+    assert_eq!(rows[1].state, IslandState::Soon);
+    assert!(rows[0].state.sailable() && !rows[1].state.sailable());
+    // The core's islands have no map yet either.
+    let core = track(&outline, Track::Core);
+    let rows = island_rows(&outline, core, &progress, Visitor::Account, &visited);
+    assert_eq!(rows[0].state, IslandState::Soon);
+    assert_eq!(
+        rows[1].state,
+        IslandState::Locked {
+            before: "Networking".to_string()
+        }
+    );
+}
+
+#[test]
+fn guest_sees_sign_in_beyond_first() {
+    let outline = outline();
+    let java = track(&outline, Track::Java);
+    let mut progress = Progress::default();
+    // Even with the JVM boss beaten (a receipt), a guest plays only the
+    // first island of each track.
+    progress.bosses.insert(BossId::new("jvm-golem").unwrap());
+    let rows = island_rows(
+        &outline,
+        java,
+        &progress,
+        Visitor::Guest,
+        &Visited::default(),
+    );
+    assert_eq!(rows[0].state, IslandState::Open);
+    assert_eq!(rows[1].state, IslandState::SignIn);
+    let core = track(&outline, Track::Core);
+    let rows = island_rows(
+        &outline,
+        core,
+        &progress,
+        Visitor::Guest,
+        &Visited::default(),
+    );
+    assert_eq!(rows[1].state, IslandState::SignIn);
+}
+
+#[test]
+fn planned_count_to_eight() {
+    let outline = outline();
+    assert_eq!(planned_count(track(&outline, Track::Java)), 6);
+    assert_eq!(planned_count(track(&outline, Track::Rust)), 7);
+    assert_eq!(planned_count(track(&outline, Track::Go)), 8);
+    // The core has more islands than a track's curriculum: none planned.
+    let mut big = track(&outline, Track::Core).clone();
+    let first = big.islands[0].clone();
+    big.islands = (0..11).map(|_| first.clone()).collect();
+    assert_eq!(planned_count(&big), 0);
+    assert_eq!(CURRICULUM, 8);
+}
+
+#[test]
+fn sail_disabled_on_locked_pick() {
+    let outline = outline();
+    let java = track(&outline, Track::Java);
+    let progress = Progress::default();
+    let rows = island_rows(
+        &outline,
+        java,
+        &progress,
+        Visitor::Account,
+        &Visited::default(),
+    );
+    // The default pick is the first island one may sail to.
+    assert_eq!(default_pick(&rows), Some(isl("java/jvm")));
+    assert!(can_sail(&rows, Some(&isl("java/jvm"))));
+    // A locked island, an island of another tab, or no pick: no sail.
+    assert!(!can_sail(&rows, Some(&isl("java/spring"))));
+    assert!(!can_sail(&rows, Some(&isl("core/networking"))));
+    assert!(!can_sail(&rows, None));
+    // A visited island comes first as the default pick.
+    let core = track(&outline, Track::Core);
+    let rows = island_rows(
+        &outline,
+        core,
+        &progress,
+        Visitor::Account,
+        &Visited::default(),
+    );
+    assert_eq!(default_pick(&rows), None, "nothing to sail to in the core");
+}
+
+#[test]
+fn boat_click_walks_then_opens_panel() {
+    let map = plaza();
+    let front = tile(20, 36);
+    // The boat's hull and the mast above it are the target; the water
+    // beside it is not.
+    assert_eq!(boat_at(map, tile(22, 36)), Some(front));
+    assert_eq!(boat_at(map, tile(24, 37)), Some(front));
+    assert_eq!(
+        boat_at(map, tile(23, 35)),
+        Some(front),
+        "the cabin and mast"
+    );
+    assert_eq!(boat_at(map, tile(26, 36)), None);
+    assert_eq!(boat_at(map, tile(20, 36)), None, "the pier is not the boat");
+    // From the plaza, a tap on the boat walks to its front tile on the
+    // pier.
+    let from = tile(20, 31);
+    let BoatTap::Walk(path) = plan_boat_tap(map, from, from, front) else {
+        panic!("a walk to the boat");
+    };
+    assert_eq!(path.last(), Some(&front));
+    // The panel opens when the walk is over, once.
+    let mut watch = DockWatch::default();
+    assert!(!watch.arrive(map, front, false), "still walking");
+    assert!(watch.arrive(map, front, true), "arrived: open");
+    assert!(!watch.arrive(map, front, true), "only once per stay");
+    // Already there: the tap opens it at once.
+    assert_eq!(plan_boat_tap(map, front, front, front), BoatTap::Here);
+    // Walking off and back onto the front tile opens it again, without
+    // a tap.
+    assert!(!watch.arrive(map, tile(20, 35), true));
+    assert!(watch.arrive(map, front, true));
+    // Landing on the front tile (a `Welcome`) does not open it.
+    let mut watch = DockWatch::default();
+    watch.landed(Some(front));
+    assert!(!watch.arrive(map, front, true));
+}
+
+#[test]
+fn every_new_key_in_pt_and_en() {
+    // The panel, the boat hint, the ferryman's tag and every refusal.
+    assert!(NEW_KEYS.len() >= 20, "{} keys", NEW_KEYS.len());
+    for key in NEW_KEYS {
+        for lang in [crate::i18n::Lang::Pt, crate::i18n::Lang::En] {
+            assert_ne!(
+                crate::i18n::t(lang, key),
+                *key,
+                "{key} missing for {lang:?}"
+            );
+        }
+    }
+}

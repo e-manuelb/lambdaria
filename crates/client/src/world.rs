@@ -869,12 +869,12 @@ impl World {
             | ServerMsg::BossCoffee { .. }
             | ServerMsg::BossOver { .. }
             | ServerMsg::BossRefused { .. } => {}
-            // The island notice (M4) is for the dock panel, a later M4
-            // task; the network session does not hand it to the world.
-            ServerMsg::IslandOpened { .. } => {}
-            // Sailing and the arena door (ADR 040) come with M4 Tasks 7
-            // and 9; no server sends these yet.
-            ServerMsg::SailRefused { .. } | ServerMsg::DoorRefused { .. } => {}
+            // The island notice and a refused sail are the dock panel's
+            // and the notices' (`app.rs`, M4 Task 10); the arena door's
+            // refusal comes with M4 Task 14. Nothing to draw.
+            ServerMsg::IslandOpened { .. }
+            | ServerMsg::SailRefused { .. }
+            | ServerMsg::DoorRefused { .. } => {}
             // Seats and gestures (ADR 020). The snapshot already seats
             // players; `Session::on_text` hands these three over once the
             // input for them arrives (M1.5 Task 9).

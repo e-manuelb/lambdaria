@@ -2140,6 +2140,305 @@
           grid-template-columns: 1fr;
         }
       }
+      /* The dock (M4 Task 10, reference m4-world-islands, m4.css): the
+         boat's hint over the scene, and the destination panel, the
+         catalog's panel sized to its list until the world map pane comes
+         (M4 Task 11). */
+      .hintp {
+        position: fixed;
+        z-index: 5;
+        display: none;
+        align-items: center;
+        gap: 8px;
+        padding: 7px 11px;
+        transform: translate(-50%, calc(-100% - 8px));
+        background: rgba(24, 20, 33, 0.94);
+        color: #fff3c4;
+        font: 700 13.5px/1.2 system-ui, -apple-system, sans-serif;
+        white-space: nowrap;
+        pointer-events: none;
+        box-shadow: 0 -2px 0 0 #b8962e, -2px 0 0 0 #b8962e, 2px 0 0 0 #8a6d1c,
+          0 2px 0 0 #8a6d1c;
+      }
+      .hintp.show {
+        display: flex;
+      }
+      .hintp::after {
+        content: "";
+        position: absolute;
+        left: 50%;
+        bottom: -8px;
+        margin-left: -4px;
+        border: 4px solid transparent;
+        border-top-color: #b8962e;
+        border-bottom-width: 0;
+      }
+      .hintp svg {
+        width: 18px;
+        height: 18px;
+        flex: none;
+        color: #8fd0ff;
+      }
+      main.front .hintp {
+        display: none;
+      }
+      .cat.dock {
+        width: min(900px, calc(100vw - 32px));
+        height: auto;
+        max-height: calc(100vh - 40px);
+      }
+      .dock .cat-h .bk {
+        color: #8fd0ff;
+      }
+      .dk-b {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        padding: 14px 16px;
+      }
+      .dk-list {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        padding: 2px;
+      }
+      .dk-list h3 {
+        margin: 0 0 2px;
+        font: 800 15px/1.3 system-ui, sans-serif;
+        color: #fff3c4;
+      }
+      .dk-isl {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        width: 100%;
+        min-height: 56px;
+        margin: 0;
+        padding: 6px 10px 6px 6px;
+        border-radius: 10px;
+        border: 2px solid #3a3346;
+        background: rgba(255, 255, 255, 0.03);
+        text-align: left;
+        cursor: pointer;
+        color: #f4efe4;
+      }
+      .dk-isl:hover {
+        border-color: #5a5168;
+      }
+      .dk-isl.sel {
+        border-color: #ffd75e;
+        background: rgba(255, 215, 94, 0.1);
+      }
+      .dk-isl .isl-n {
+        width: 30px;
+        height: 30px;
+        font-size: 14px;
+      }
+      .dk-isl.locked .isl-n,
+      .dk-isl.planned .isl-n {
+        background: #4a4258;
+        color: #cfc8dc;
+      }
+      .dk-isl.locked {
+        background: transparent;
+        border-style: dashed;
+        cursor: default;
+      }
+      .dk-isl.planned {
+        background: transparent;
+        border-style: dotted;
+        cursor: default;
+        color: #cfc8dc;
+      }
+      .dk-it {
+        flex: 1;
+        min-width: 0;
+      }
+      .dk-it b {
+        display: block;
+        font: 700 14px/1.25 system-ui, sans-serif;
+      }
+      .dk-it i {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        margin-top: 2px;
+        font: 600 12px/1.3 system-ui, sans-serif;
+        font-style: normal;
+        color: #cfc8dc;
+      }
+      .dk-it i svg {
+        width: 14px;
+        height: 14px;
+        flex: none;
+      }
+      .dk-st {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 4px;
+        flex: none;
+      }
+      .chip.qr {
+        background: rgba(143, 208, 255, 0.16);
+        color: #cfeaff;
+      }
+      .dk-isl .btn.small {
+        flex: none;
+        box-shadow: 0 2px 0 #8a6d1c;
+      }
+      .dk-trks {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+      }
+      .dk-trk {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-height: 56px;
+        margin: 0;
+        padding: 6px 10px;
+        border-radius: 10px;
+        border: 2px solid #3a3346;
+        background: rgba(255, 255, 255, 0.03);
+        text-align: left;
+        cursor: pointer;
+        color: #f4efe4;
+      }
+      .dk-trk .sw3 {
+        display: flex;
+        flex: none;
+      }
+      .dk-trk .sw3 i {
+        width: 10px;
+        height: 22px;
+      }
+      .dk-trk .t {
+        flex: 1;
+        min-width: 0;
+      }
+      .dk-trk b {
+        display: block;
+        font: 700 14px/1.25 system-ui, sans-serif;
+      }
+      .dk-trk small {
+        display: block;
+        font: 600 11.5px/1.3 system-ui, sans-serif;
+        color: #cfc8dc;
+      }
+      .dk-trk svg {
+        width: 18px;
+        height: 18px;
+        flex: none;
+        color: #cfc8dc;
+      }
+      .dk-note {
+        display: flex;
+        gap: 8px;
+        align-items: flex-start;
+        margin: 8px 0 0;
+        font: 13px/1.4 system-ui, sans-serif;
+        color: #cfc8dc;
+      }
+      .dk-note svg {
+        width: 18px;
+        height: 18px;
+        flex: none;
+        color: #7fc8ff;
+      }
+      .dk-note b {
+        color: #f4efe4;
+      }
+      .dk-list > .banner {
+        margin-top: 8px;
+      }
+      .dk-foot {
+        flex: none;
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        padding: 10px 16px 12px;
+        border-top: 1px solid #3a3346;
+        background: rgba(0, 0, 0, 0.18);
+      }
+      .dk-dest {
+        flex: 1;
+        min-width: 0;
+      }
+      .dk-dest .ey {
+        display: block;
+        font: 700 11.5px/1.2 system-ui, sans-serif;
+        color: #cfc8dc;
+      }
+      .dk-dest b {
+        display: block;
+        font: 800 16px/1.25 system-ui, sans-serif;
+        color: #fff3c4;
+      }
+      .dk-dest small {
+        display: block;
+        font: 600 12px/1.3 system-ui, sans-serif;
+        color: #cfc8dc;
+      }
+      .dk-foot .btn {
+        width: auto;
+        min-width: 168px;
+      }
+      @media (max-width: 699px) {
+        .cat.dock {
+          width: auto;
+          max-height: none;
+        }
+        .dk-b {
+          padding: 12px 12px 16px;
+        }
+        .dk-foot {
+          padding: 10px 12px 12px;
+        }
+        .dk-foot .btn {
+          min-width: 132px;
+        }
+        .dk-trks {
+          grid-template-columns: 1fr;
+        }
+        /* The tabs fit one line at 360 px, with no inner scroll: "Your
+           track" becomes a small star (its text still read aloud). */
+        .dock .tabs {
+          overflow: visible;
+          flex-wrap: wrap;
+          padding: 0 4px;
+          gap: 0;
+          justify-content: space-between;
+        }
+        .dock .tab {
+          padding: 0 7px;
+          font-size: 13.5px;
+          gap: 4px;
+          min-height: 48px;
+        }
+        .dock .tab .yt {
+          font-size: 0;
+          padding: 0;
+          width: 12px;
+          height: 12px;
+          border-radius: 0;
+          background: #ffd75e;
+          clip-path: polygon(
+            50% 0,
+            63% 35%,
+            100% 38%,
+            71% 61%,
+            80% 100%,
+            50% 78%,
+            20% 100%,
+            29% 61%,
+            0 38%,
+            37% 35%
+          );
+        }
+      }
       /* The master dialogue. */
       .dlgbox {
         left: 50%;

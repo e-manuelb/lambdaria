@@ -16,6 +16,7 @@ pub mod battle;
 pub mod catalog;
 pub mod chat;
 pub mod dialogue;
+pub mod dock;
 pub mod entry;
 pub mod first_login;
 pub mod ide;

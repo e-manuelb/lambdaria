@@ -278,8 +278,8 @@ mod tests {
         let map = plaza();
         let s = stage(map, false, false);
         // 132 trees in two looks, 30 fence pieces in three, and so on: far
-        // fewer pictures than objects.
-        assert!(s.pictures.len() < 40, "{}", s.pictures.len());
+        // fewer pictures than objects (the dock's boat adds its 4 frames).
+        assert!(s.pictures.len() < 46, "{}", s.pictures.len());
         let trees = s
             .placed
             .iter()

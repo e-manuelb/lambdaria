@@ -24,6 +24,8 @@
 //! Pure, no browser APIs: the caller measures the text, so the tests run on
 //! the host. Everything is in screen (CSS) pixels.
 
+use lambdaria_shared::map::NpcRole;
+
 use super::rect::Rect;
 
 /// A pill's height, and the space around its text (each side).
@@ -49,6 +51,20 @@ pub const HEAD_H: i32 = 26;
 const SIDE: i32 = 4;
 /// Pills stay this far inside the screen's left and right edges.
 const EDGE: i32 = 4;
+
+/// An NPC's name tag (the M4 reference's ferryman, open question 10): a
+/// dark blue pill with light blue text, so that only masters wear gold.
+pub const NPC_PILL: &str = "rgba(30, 40, 60, 0.82)";
+pub const NPC_TEXT: &str = "#cfeaff";
+
+/// The Fluent key of the name an NPC of `role` wears, if the client names
+/// it: the ferryman. A master's name comes from the content (M4 Task 13).
+pub fn npc_key(role: NpcRole) -> Option<&'static str> {
+    match role {
+        NpcRole::Ferryman => Some("npc-ferryman"),
+        NpcRole::Master => None,
+    }
+}
 
 /// How opaque the pill of a player you do not hear is (muted, blocked or
 /// blocking you), as in the reference (`?muted=`).

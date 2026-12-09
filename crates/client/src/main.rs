@@ -21,6 +21,7 @@ mod storage;
 mod study;
 mod typing;
 mod ui;
+mod visited;
 mod world;
 
 fn main() {

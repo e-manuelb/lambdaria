@@ -486,3 +486,42 @@ battle-locked-missing = { $count ->
 battle-lost = A conexão caiu e a luta parou. Tente de novo.
 battle-caused-by = Causado por:
 battle-key-enter = Enter
+
+# M4 Task 10: the dock in the plaza and its destination panel (approved
+# reference m4-world-islands, keys.md). Island and track names come from the
+# content.
+place-island = Ilha { $island }
+place-track = Trilha { $track }
+wm-visited = Visitada
+wm-planned = Em breve
+dock-hint-tap = Toque no barco para viajar
+dock-hint-click = Clique no barco para viajar
+npc-ferryman = Barqueiro
+dock-title = Porto · { $place }
+dock-tabs = Destinos
+dock-tab-other = Outras trilhas
+dock-switch-title = Trocar de trilha
+dock-switch-note = Zarpar para o arquipélago de uma linguagem faz dela a sua trilha (a linguagem dos exemplos do núcleo). O progresso de cada trilha fica guardado.
+dock-quick-return = Volta rápida
+dock-locked-boss = Derrote o chefe de { $island }
+dock-guest-locked = Entre com GitHub
+dock-planned =
+    { $count ->
+        [one] Mais 1 ilha em breve
+       *[other] Mais { $count } ilhas em breve
+    }
+dock-planned-sub = O currículo de uma trilha tem 8 ilhas.
+dock-dest = Destino
+dock-trip = Travessia de uns { $s } s
+dock-sail = Zarpar
+dock-sail-locked = Escolha uma ilha aberta
+dock-track-islands = { $count } ilhas · a primeira está aberta
+dock-track-go = Ver arquipélago
+dock-island-aria = { $place }: { $state }
+# Why the server refused a sail (the locked and guest reasons reuse
+# dock-locked-boss and dock-guest-locked above).
+dock-refused-locked = Esta ilha ainda está bloqueada.
+dock-refused-no-map = Esta ilha ainda não está pronta para visitas.
+dock-refused-unknown = Essa ilha não existe.
+dock-refused-not-at-dock = Fique ao lado do barco para zarpar.
+dock-refused-slow-down = Calma! Espere um pouco e tente de novo.

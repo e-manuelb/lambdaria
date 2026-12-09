@@ -37,6 +37,9 @@ pub struct Hud {
     pub wave_left: u8,
     /// The "the door didn't open" notice shows.
     pub door_refused: bool,
+    /// Where the boat's hint points ("Click the boat to travel"), in CSS
+    /// pixels, while the player is near the boat (M4 Task 10).
+    pub boat_hint: Option<(i32, i32)>,
 }
 
 /// What your own player is doing, as far as the buttons care.
