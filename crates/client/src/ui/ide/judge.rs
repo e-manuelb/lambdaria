@@ -378,7 +378,7 @@ pub fn quiz_html(out: &mut String, l: Lang, play: &ChapterPlay, quiz_name: Optio
     // Book ch. 6 (`match` on the question's kind): each kind draws its own
     // way to answer; the options come in the server's order.
     match &asked.view {
-        QuestionView::Choice { q, options } => {
+        QuestionView::Choice { q, options, .. } => {
             question_text(out, q.as_deref());
             options_html(out, options, verdict, can_pick, false);
         }
@@ -595,6 +595,8 @@ mod tests {
             view: QuestionView::Choice {
                 q: Some("Which?".to_string()),
                 options: vec!["one".to_string(), "two".to_string()],
+                code: false,
+                lang: None,
             },
         });
         let mut out = String::new();
@@ -634,6 +636,8 @@ mod tests {
             view: QuestionView::Choice {
                 q: Some("Which?".to_string()),
                 options: vec!["two".to_string(), "one".to_string()],
+                code: false,
+                lang: None,
             },
         });
         assert!(play.answer_again());

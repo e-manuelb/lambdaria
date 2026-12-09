@@ -390,6 +390,7 @@ fn winning_option(turn: &ServerMsg) -> ClientMsg {
                 view: QuestionView::Choice { options, .. },
                 ..
             },
+        ..
     } = turn
     else {
         panic!("expected a choice question turn, got {turn:?}");
@@ -458,7 +459,8 @@ async fn fight_in_old_tab_ends_unsaved(pool: PgPool) {
     assert_eq!(
         new.ask(winning_option(&question)).await,
         ServerMsg::BossRefused {
-            reason: BossRefusal::NoBattle
+            reason: BossRefusal::NoBattle,
+            line: None,
         }
     );
     // Won on the new tab, it is stored once.

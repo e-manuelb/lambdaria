@@ -95,6 +95,69 @@ Alternatives that lost:
   `boss_won`); tests in `crates/shared/src/battle.rs`,
   `crates/server/src/boss.rs` and `crates/server/tests/boss.rs`.
 
+## Boss lines, counters, ticket header and code options (M4 Task 3, 2026-12-09)
+
+### Context
+
+The M3 battle screen had to guess what the content already knew: the
+boss's lines were in the quiz but never sent, the client counted items
+itself, a ticket card's id and severity were buried in its text, and a
+phase 2 choice whose options are code (the Atlas `codigo`) was guessed
+from line breaks. M4's battle screen (Task 15) needs them from the
+server, and ADR 004's rule still holds: no answer before the answer.
+
+### Decision
+
+Protocol v2, additive only (ADR 020): every new field has
+`#[serde(default)]`, and the optional ones are left out of the JSON when
+empty, so an old client ignores them and an old server's frames still
+decode.
+
+- `BossStarted` gains `lines: Option<BossLines>`: `start`, `phase2`,
+  `defeat` and `victory`, in the player's language (Portuguese when the
+  boss has no text in it). The server always fills it.
+- `BossRefused` gains `line: Option<String>`: the boss's `locked` line, on
+  a `Locked` refusal of a boss the content has. An unknown boss, content
+  without the quiz and the other refusals carry none.
+- `BossTurn` gains `n`, `of` and `phase`: item `n` (from 1) of the `of`
+  items of `phase` (1 for the attacks, 2 for the questions). `n` is the
+  items of the phase beaten so far plus one, so a wrong answer, which puts
+  the item back at the end of its queue, keeps the count. The Atlas battle
+  shows only the phase and the boss's life bar; this is the count of the
+  approved M3 reference (`battle-attack-of`, `quiz-question-of`), made from
+  `Battle::left_in_phase`.
+- A `ticket` attack's `BossView::Attack` gains `ticket: Option<TicketView>`
+  with the header the content writes at the start of the text, `"INC-6120
+  · SEV-2 · ..."`: `id` (capital letters, a dash, digits), then `severity`
+  (`SEV-<n>`), each only when the text starts with it, and `body`, the text
+  after them. The quiz has no separate header fields; `text` stays whole
+  for older clients. No bundle field changed, so `BUNDLE_FORMAT_VERSION`
+  stays (ADR 029).
+- A phase 2 `QuestionView::Choice` gains `code: bool` and `lang`: `true`,
+  with the item's code language, when the choice comes with code (the
+  quiz's `choice` with a `code` text, converted from the Atlas `codigo`).
+  Chapter questions leave both empty.
+
+None of these is an answer. The lines are the boss's taunts; the counters
+are positions in the queues, which the player sees anyway; the ticket's id
+and severity are part of the card's own text; the code flag says how the
+options are drawn, not which one is right. The right technique or option
+still travels only in `BossResult`, after the player answered.
+
+### Consequences
+
+- A ticket whose text does not start with an id or a severity (a few
+  Atlas tickets start with a status, an offer or a postmortem) has a
+  `ticket` with only `body`, equal to `text`.
+- Code: `crates/shared/src/study.rs` (`BossLines`, `TicketView`,
+  `QuestionView::Choice`), `crates/shared/src/protocol.rs`,
+  `crates/shared/src/battle.rs` (`left_in_phase`),
+  `crates/server/src/boss.rs` (`ticket`, `locked_line`, `Fight::turn`),
+  `crates/server/src/ws.rs` (`locked_line`); tests in
+  `crates/server/tests/boss.rs` (with the fixtures in
+  `crates/server/tests/fixtures/boss-items`), `crates/shared/src/study.rs`
+  and `crates/server/src/boss.rs`.
+
 ## Links
 
 - Spec, sections 3, 6.6, 7.3 and 11.

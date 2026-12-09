@@ -9,17 +9,24 @@
 //! never sees an answer: this module judges each one against the key and
 //! tells the battle "right" or "wrong". The right technique or answer is
 //! sent only in `BossResult`, after the player answered.
+//!
+//! M4 adds what the battle screen shows around the items, none of it an
+//! answer: the boss's lines (`BossStarted`, and the `locked` line of a
+//! `Locked` refusal), the turn's counters, a ticket's header and whether a
+//! phase 2 choice's options are code.
 
 use std::collections::BTreeSet;
 
-use lambdaria_content::bundle::{Assessment, AttackItemText, BossAssessment};
+use lambdaria_content::bundle::{Assessment, AttackItemText, BossAssessment, BossItemText};
 use lambdaria_content::quiz;
 use lambdaria_shared::battle::{Battle, Outcome, Turn};
 use lambdaria_shared::content::{BossId, IslandRef, Lang, TechniqueId};
 use lambdaria_shared::lesson::Outline;
 use lambdaria_shared::progress::{self, Missing};
 use lambdaria_shared::protocol::ServerMsg;
-use lambdaria_shared::study::{AttackFormat, BossPick, BossRefusal, BossView};
+use lambdaria_shared::study::{
+    AttackFormat, BossLines, BossPick, BossRefusal, BossView, QuestionView, TicketView,
+};
 
 use crate::study::{self, Player, Question, Rng};
 
@@ -39,6 +46,8 @@ pub const MAX_BOSS_ID_LEN: usize = 64;
 #[derive(Debug)]
 pub struct Fight {
     boss: BossId,
+    /// The boss's lines in the player's language, for `BossStarted`.
+    lines: Option<BossLines>,
     battle: Battle,
     /// The attacks, in this fight's shuffled order: the battle's
     /// `Turn::Attack(i)` is `attacks[i]`.
@@ -130,6 +139,7 @@ pub fn start(
     }
     Ok(Fight {
         boss: boss.clone(),
+        lines: study::in_lang(&item.texts, lang).map(boss_lines),
         battle: Battle::new(attacks.len(), questions.len()),
         attacks,
         questions,
@@ -138,6 +148,74 @@ pub fn start(
         offered: Vec::new(),
         rng,
     })
+}
+
+/// The `locked` line of `boss` in `lang` (or Portuguese), for a `Locked`
+/// refusal: `None` when the boss is unknown, or the content has no quiz.
+pub fn locked_line(assessment: Option<&Assessment>, boss: &BossId, lang: Lang) -> Option<String> {
+    let item = assessment?
+        .bosses
+        .iter()
+        .find(|item| item.id == boss.as_str())?;
+    // Book ch. 6 (Option): `?` returns `None` early at each missing step;
+    // `map` copies the line out only when there is a text.
+    study::in_lang(&item.texts, lang).map(|text| text.locked.clone())
+}
+
+/// The four fight lines of a boss's text; the `locked` line stays out.
+fn boss_lines(text: &BossItemText) -> BossLines {
+    BossLines {
+        start: text.start.clone(),
+        phase2: text.phase2.clone(),
+        defeat: text.defeat.clone(),
+        victory: text.victory.clone(),
+    }
+}
+
+/// The separator between the parts of a ticket's header, as the content
+/// writes it: `"INC-6120 · SEV-2 · Customers get 403..."`.
+const TICKET_SEPARATOR: &str = " · ";
+
+/// The header of a ticket's `text`: an id (`INC-6120`, `TICKET-377`: capital
+/// letters, a dash, digits) first, then a severity (`SEV-2`), each only when
+/// the text starts with it; `body` is the text after them. A text without
+/// either is all body. The text itself is not changed.
+fn ticket(text: &str) -> TicketView {
+    let (id, rest) = header_part(text, |prefix| prefix != "SEV");
+    let (severity, body) = header_part(rest, |prefix| prefix == "SEV");
+    TicketView {
+        id,
+        severity,
+        body: body.to_string(),
+    }
+}
+
+/// The first part of `text`, when it is a ticket code whose prefix
+/// `prefix_ok` accepts, and the text after it; otherwise `None` and the
+/// whole text.
+fn header_part(text: &str, prefix_ok: fn(&str) -> bool) -> (Option<String>, &str) {
+    // Book ch. 8 (strings): `split_once` gives the part before the first
+    // separator and the rest, or `None` when there is no separator. The
+    // rest is a slice of `text`: nothing is copied but the code itself.
+    match text.split_once(TICKET_SEPARATOR) {
+        Some((part, rest)) if ticket_code(part, prefix_ok) => (Some(part.to_string()), rest),
+        _ => (None, text),
+    }
+}
+
+/// Whether `part` is `<PREFIX>-<digits>` with an all-capitals prefix that
+/// `prefix_ok` accepts.
+fn ticket_code(part: &str, prefix_ok: fn(&str) -> bool) -> bool {
+    match part.split_once('-') {
+        Some((prefix, number)) => {
+            !prefix.is_empty()
+                && prefix.chars().all(|c| c.is_ascii_uppercase())
+                && !number.is_empty()
+                && number.chars().all(|c| c.is_ascii_digit())
+                && prefix_ok(prefix)
+        }
+        None => false,
+    }
 }
 
 /// Attack `i` of `item`, with its text in `lang` (or Portuguese).
@@ -216,42 +294,67 @@ impl Fight {
         &self.boss
     }
 
-    /// The `BossStarted` frame.
+    /// The `BossStarted` frame, with the boss's lines.
     pub fn started(&self) -> ServerMsg {
         ServerMsg::BossStarted {
             boss: self.boss.clone(),
             state: self.battle.state(),
+            lines: self.lines.clone(),
         }
     }
 
-    /// The `BossTurn` frame for the item to answer now, with new shuffles;
-    /// `None` once the fight is over.
+    /// The `BossTurn` frame for the item to answer now, with new shuffles
+    /// and its counters; `None` once the fight is over.
     pub fn turn(&mut self) -> Option<ServerMsg> {
+        let turn = self.battle.current()?;
         // Book ch. 6 (match): an attack and a phase 2 item are shown
         // differently; the compiler checks both are handled.
-        let view = match self.battle.current()? {
+        let (view, size) = match turn {
             Turn::Attack(i) => {
                 let attack = &self.attacks[i];
                 self.offered = attack_options(&self.owned, &attack.right, &mut self.rng);
-                BossView::Attack {
+                let view = BossView::Attack {
                     id: attack.id.clone(),
                     format: attack.format,
                     name: attack.text.name.clone(),
                     title: attack.text.title.clone(),
                     text: attack.text.text.clone(),
                     options: self.offered.clone(),
-                }
+                    // The header is part of the card's text: no answer.
+                    ticket: (attack.format == AttackFormat::Ticket)
+                        .then(|| ticket(&attack.text.text)),
+                };
+                (view, self.attacks.len())
             }
             Turn::Phase2(i) => {
                 let question = &self.questions[i];
                 self.order = self.rng.order(question.options());
-                BossView::Question {
-                    id: question.id().clone(),
-                    view: question.view(&self.order),
+                let mut asked = question.view(&self.order);
+                // A choice that comes with code is the Atlas `codigo`: its
+                // options are code, drawn monospaced. Which one is right
+                // is still not said.
+                if let QuestionView::Choice { code, lang, .. } = &mut asked
+                    && question.has_code()
+                {
+                    *code = true;
+                    *lang = question.lang().map(str::to_string);
                 }
+                let view = BossView::Question {
+                    id: question.id().clone(),
+                    view: asked,
+                };
+                (view, self.questions.len())
             }
         };
-        Some(ServerMsg::BossTurn { view })
+        // Item `n` of the phase's `size`: the ones beaten, plus this one.
+        // A wrong answer puts the item back, so the count stays.
+        let beaten = size.saturating_sub(self.battle.left_in_phase());
+        Some(ServerMsg::BossTurn {
+            view,
+            n: u8::try_from(beaten + 1).unwrap_or(u8::MAX),
+            of: u8::try_from(size).unwrap_or(u8::MAX),
+            phase: self.battle.state().phase,
+        })
     }
 
     /// Judges `pick` against the item asked now and tells the battle. The
@@ -354,6 +457,44 @@ mod tests {
         let options = attack_options(&owned[..2], &t("new-one"), &mut Rng::new(1));
         assert_eq!(options.len(), 3);
         assert!(options.contains(&t("new-one")));
+    }
+
+    /// A ticket's header: an id, then a severity, each only when the text
+    /// starts with one; the body is the rest. Other leading parts stay in
+    /// the body.
+    #[test]
+    fn ticket_header_from_text() {
+        let view = |id: Option<&str>, severity: Option<&str>, body: &str| TicketView {
+            id: id.map(str::to_string),
+            severity: severity.map(str::to_string),
+            body: body.to_string(),
+        };
+        assert_eq!(
+            ticket("INC-6120 · SEV-2 · Customers get 403."),
+            view(Some("INC-6120"), Some("SEV-2"), "Customers get 403.")
+        );
+        assert_eq!(
+            ticket("TICKET-377 · The report page eats memory."),
+            view(Some("TICKET-377"), None, "The report page eats memory.")
+        );
+        assert_eq!(
+            ticket("SEV-3 · The batch is off."),
+            view(None, Some("SEV-3"), "The batch is off.")
+        );
+        assert_eq!(
+            ticket("PR-902 · In review · Rewrites the check."),
+            view(Some("PR-902"), None, "In review · Rewrites the check.")
+        );
+        for text in [
+            "OFFER · US · Offer A.",
+            "Draft postmortem of INC-5190, already closed · Cause: x",
+            "INC-12",
+            "inc-12 · lower case",
+            "INC- · no digits",
+            "",
+        ] {
+            assert_eq!(ticket(text), view(None, None, text), "{text}");
+        }
     }
 
     /// The right one's place moves between askings.

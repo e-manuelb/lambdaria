@@ -179,6 +179,17 @@ impl Battle {
         Ok(self.hp - before)
     }
 
+    /// How many items are left in the current phase's queue, the current
+    /// one included: the attacks while any is left, then the phase 2
+    /// items. A wrong answer keeps the count (the item goes back in).
+    pub fn left_in_phase(&self) -> usize {
+        if self.attacks.is_empty() {
+            self.phase2.len()
+        } else {
+            self.attacks.len()
+        }
+    }
+
     /// The fight as the player sees it.
     pub fn state(&self) -> BattleState {
         let left = self.attacks.len() + self.phase2.len();
@@ -302,6 +313,22 @@ mod tests {
         let mut battle = Battle::new(1, 0);
         assert_eq!(battle.coffee(), Err(CoffeeRefused::FullHealth));
         assert_eq!(battle.state().coffees, COFFEES);
+    }
+
+    /// The items left in the current phase's queue: a wrong answer keeps
+    /// the count, a right one lowers it, and phase 2 starts full.
+    #[test]
+    fn left_in_phase_counts_the_current_queue() {
+        let mut battle = Battle::new(2, 3);
+        assert_eq!(battle.left_in_phase(), 2);
+        battle.answer(false);
+        assert_eq!(battle.left_in_phase(), 2);
+        battle.answer(true);
+        assert_eq!(battle.left_in_phase(), 1);
+        battle.answer(true);
+        assert_eq!(battle.left_in_phase(), 3);
+        battle.answer(true);
+        assert_eq!(battle.left_in_phase(), 2);
     }
 
     #[test]

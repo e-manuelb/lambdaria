@@ -16,8 +16,8 @@ pub use crate::lang::Lang;
 pub use crate::map::{Facing, Seat, TilePos};
 pub use crate::progress::ProgressView;
 pub use crate::study::{
-    BossPick, BossRefusal, BossView, Pick, QuestionView, Receipt, ReceiptKind, SlotView,
-    StudyRefusal,
+    BossLines, BossPick, BossRefusal, BossView, Pick, QuestionView, Receipt, ReceiptKind, SlotView,
+    StudyRefusal, TicketView,
 };
 
 /// Version of the wire format. Bump it on any incompatible change.
@@ -41,7 +41,9 @@ pub use crate::study::{
 /// and the solo boss battle ([`ClientMsg::StartBoss`] and the rest,
 /// [`ServerMsg::BossStarted`] and the rest, ADR 033). M4 adds
 /// [`ServerMsg::IslandOpened`] and an optional `boss` in
-/// [`ServerMsg::BossOver`] (ADR 031).
+/// [`ServerMsg::BossOver`] (ADR 031), and the boss's lines, the turn's
+/// counters, a ticket's header and code options in the boss messages
+/// (ADR 033), all optional fields.
 /// All are new
 /// messages an older client cannot decode and drops, and an older server
 /// answers with [`ErrorCode::BadMessage`] and keeps the connection.
@@ -496,9 +498,31 @@ pub enum ServerMsg {
     },
     /// A fight against `boss` started; its first [`ServerMsg::BossTurn`]
     /// follows.
-    BossStarted { boss: BossId, state: BattleState },
-    /// The boss's item to answer now.
-    BossTurn { view: BossView },
+    /// `lines` (M4) are the boss's lines in the player's language; the
+    /// server always fills them, and an older server's frame without them
+    /// reads as `None`.
+    BossStarted {
+        boss: BossId,
+        state: BattleState,
+        // Book ch. 6 (Option): a field added to an existing message must
+        // not break old frames; see `BossOver::boss`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        lines: Option<BossLines>,
+    },
+    /// The boss's item to answer now. `n`, `of` and `phase` (M4) count it:
+    /// item `n` (from 1) of the `of` items of `phase` (1 for the attacks,
+    /// 2 for the questions). `n` is how many of the phase are beaten, plus
+    /// one: a wrong answer sends the item to the end of its queue and the
+    /// count stays. An older server's frame reads as 0, "not counted".
+    BossTurn {
+        view: BossView,
+        #[serde(default)]
+        n: u8,
+        #[serde(default)]
+        of: u8,
+        #[serde(default)]
+        phase: u8,
+    },
     /// The result of [`ClientMsg::BossAnswer`]: `reveal` is the right
     /// technique or answer (as shown in that asking) and `why` the
     /// explanation, both sent only now, after the answer, as the Atlas
@@ -531,8 +555,15 @@ pub enum ServerMsg {
     /// ADR 031): one per island. An account gets it after the new
     /// [`ServerMsg::Progress`], a guest after the [`ServerMsg::BossOver`].
     IslandOpened { island: IslandRef },
-    /// The last boss message was refused, and changed nothing.
-    BossRefused { reason: BossRefusal },
+    /// The last boss message was refused, and changed nothing. `line`
+    /// (M4) is the boss's `locked` line, in the player's language, on a
+    /// `Locked` refusal of a boss that exists; left out of the JSON
+    /// otherwise.
+    BossRefused {
+        reason: BossRefusal,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        line: Option<String>,
+    },
 }
 
 /// Why the server rejected a client frame, or could not serve the client.
