@@ -1630,6 +1630,13 @@ impl Scene {
             .iter()
             .filter(|pill| !hud.iter().any(|h| h.intersects(&pill.rect)))
             .collect();
+        // The boat's hint (set this frame by `boat_hint`) rises above any
+        // pill it would cover, so no name hides under it on a phone.
+        if let Some((x, y)) = self.boat_hint.get() {
+            let rects: Vec<Rect> = shown.iter().map(|pill| pill.rect).collect();
+            let tip = names::hint_clear_of((x, y), view_w, &rects);
+            self.boat_hint.set(Some((x, tip)));
+        }
         // The leaders first, under every pill.
         ctx.set_fill_style_str(pal.name_leader.css_hex().as_str());
         for &pill in &shown {

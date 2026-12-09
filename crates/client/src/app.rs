@@ -1834,10 +1834,12 @@ pub fn App() -> impl IntoView {
         hud.get().boat_hint.filter(|_| shown)
     });
     // The plate is centred on the boat but kept inside the screen: about
-    // 124 px is half its width plus a margin, so a phone never cuts it.
+    // 124 px is half its width plus a margin (`names::HINT_HALF_W`), so a
+    // phone never cuts it. `--x` is the mast, where the arrow stays
+    // (index.html); the scene lifts `y` over the name tags.
     let hint_style = move || {
         hint_at.get().map_or_else(String::new, |(x, y)| {
-            format!("left:clamp(124px, {x}px, calc(100vw - 124px));top:{y}px")
+            format!("left:clamp(124px, {x}px, calc(100vw - 124px));top:{y}px;--x:{x}px")
         })
     };
     let hint_text = move || {
