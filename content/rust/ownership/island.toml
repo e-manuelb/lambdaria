@@ -1,4 +1,4 @@
 id = "ownership"
 order = 2
 atlas_regions = []
-bosses = []
+bosses = ["rust-borrow-warden"]
