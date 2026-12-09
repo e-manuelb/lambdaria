@@ -872,6 +872,9 @@ impl World {
             // The island notice (M4) is for the dock panel, a later M4
             // task; the network session does not hand it to the world.
             ServerMsg::IslandOpened { .. } => {}
+            // Sailing and the arena door (ADR 040) come with M4 Tasks 7
+            // and 9; no server sends these yet.
+            ServerMsg::SailRefused { .. } | ServerMsg::DoorRefused { .. } => {}
             // Seats and gestures (ADR 020). The snapshot already seats
             // players; `Session::on_text` hands these three over once the
             // input for them arrives (M1.5 Task 9).
@@ -1183,6 +1186,7 @@ mod tests {
                 key: RoomKind::Plaza,
                 n: 1,
                 lang: lambdaria_shared::Lang::Pt,
+                place: None,
             },
             players,
         }

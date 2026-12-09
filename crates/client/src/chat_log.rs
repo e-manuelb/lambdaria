@@ -535,6 +535,7 @@ mod tests {
                 key: kind,
                 n: 1,
                 lang: Lang::Pt,
+                place: None,
             },
             players: vec![player(1, "Lia"), player(2, "Bia"), player(3, "Caio")],
         }

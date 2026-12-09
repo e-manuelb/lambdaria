@@ -1754,6 +1754,7 @@ mod tests {
                 key: RoomKind::Plaza,
                 n: 1,
                 lang: lambdaria_shared::Lang::En,
+                place: None,
             },
             players: vec![PlayerView {
                 id: PlayerId(1),

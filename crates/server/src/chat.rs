@@ -33,6 +33,10 @@ pub(crate) fn room_key(room: &RoomName) -> String {
     let kind = match room.key {
         RoomKind::Plaza => "plaza",
         RoomKind::StudyRoom => "study",
+        // No island or arena room exists before M4 Task 7, which adds the
+        // island itself to these keys.
+        RoomKind::Island => "island",
+        RoomKind::Arena => "arena",
     };
     format!("{kind}:{}:{}", room.lang.tag(), room.n)
 }
@@ -178,11 +182,13 @@ mod tests {
             key: RoomKind::Plaza,
             n: 1,
             lang: Lang::Pt,
+            place: None,
         };
         let study = RoomName {
             key: RoomKind::StudyRoom,
             n: 2,
             lang: Lang::En,
+            place: None,
         };
         assert_eq!(room_key(&plaza), "plaza:pt:1");
         assert_eq!(room_key(&study), "study:en:2");

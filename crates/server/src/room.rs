@@ -770,6 +770,7 @@ mod tests {
             key: RoomKind::Plaza,
             n: 1,
             lang: lambdaria_shared::Lang::Pt,
+            place: None,
         };
         Room::new(name, m1_plaza())
     }
@@ -1355,6 +1356,7 @@ mod tests {
             key: RoomKind::Plaza,
             n: 1,
             lang: lambdaria_shared::Lang::Pt,
+            place: None,
         };
         let map = long_map();
         let mut room = Room::new(name, map);
@@ -1416,6 +1418,7 @@ mod tests {
             key: RoomKind::Plaza,
             n: 1,
             lang: lambdaria_shared::Lang::Pt,
+            place: None,
         };
         let mut room = Room::new(name, map);
         let mut walker = join(&mut room, 1, 64);
@@ -1543,6 +1546,7 @@ mod tests {
             key: RoomKind::StudyRoom,
             n: 1,
             lang: lambdaria_shared::Lang::Pt,
+            place: None,
         };
         let map = lambdaria_shared::map::maps()
             .get(lambdaria_shared::map::STUDY_ROOM)
@@ -1563,6 +1567,7 @@ mod tests {
             key: RoomKind::StudyRoom,
             n: 1,
             lang: lambdaria_shared::Lang::Pt,
+            place: None,
         };
         let map = lambdaria_shared::map::maps()
             .get(lambdaria_shared::map::STUDY_ROOM)
@@ -1621,6 +1626,7 @@ mod tests {
             key: RoomKind::StudyRoom,
             n: 1,
             lang: lambdaria_shared::Lang::Pt,
+            place: None,
         };
         let map = lambdaria_shared::map::maps()
             .get(lambdaria_shared::map::STUDY_ROOM)
@@ -1638,6 +1644,7 @@ mod tests {
             key: RoomKind::Plaza,
             n: 1,
             lang: lambdaria_shared::Lang::Pt,
+            place: None,
         };
         let mut room = Room::new(name, lambdaria_shared::map::plaza());
         let _rx = join(&mut room, 1, 64);

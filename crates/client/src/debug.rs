@@ -962,6 +962,7 @@ pub fn study_notice(
                     key: RoomKind::Plaza,
                     n: 1,
                     lang: Lang::En,
+                    place: None,
                 },
                 players: Vec::new(),
             }))

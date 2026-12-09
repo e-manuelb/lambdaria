@@ -48,7 +48,9 @@ pub struct RoomKeys {
 /// room by its minimap title ("Rust Academy chat").
 pub fn room_keys(room: RoomKind) -> RoomKeys {
     match room {
-        RoomKind::Plaza => RoomKeys {
+        // Islands and arenas use the plaza's keys until M4 Task 9 names
+        // them; no server sends them before Task 7.
+        RoomKind::Plaza | RoomKind::Island | RoomKind::Arena => RoomKeys {
             title: "chat-title",
             input: "chat-input",
             joined: "chat-joined",
@@ -64,7 +66,7 @@ pub fn room_keys(room: RoomKind) -> RoomKeys {
 /// The panel's title in `lang`.
 pub fn title_text(lang: Lang, room: RoomKind) -> String {
     match room {
-        RoomKind::Plaza => t(lang, room_keys(room).title),
+        RoomKind::Plaza | RoomKind::Island | RoomKind::Arena => t(lang, room_keys(room).title),
         RoomKind::StudyRoom => {
             let name = t(lang, crate::app::minimap_title(room));
             t_text(lang, room_keys(room).title, &[("room", &name)])

@@ -969,6 +969,7 @@ mod tests {
                 key: RoomKind::Plaza,
                 n: 1,
                 lang: lambdaria_shared::Lang::Pt,
+                place: None,
             },
             players: Vec::new(),
         };
@@ -1003,6 +1004,7 @@ mod tests {
                 key: RoomKind::Plaza,
                 n: 1,
                 lang: lambdaria_shared::Lang::En,
+                place: None,
             },
             players: Vec::new(),
         };

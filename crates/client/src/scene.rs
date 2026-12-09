@@ -147,7 +147,8 @@ impl Texts {
 
     fn room(&self, room: RoomKind) -> &str {
         match room {
-            RoomKind::Plaza => &self.plaza,
+            // Islands and arenas: see `minimap_title` (M4 Task 9).
+            RoomKind::Plaza | RoomKind::Island | RoomKind::Arena => &self.plaza,
             RoomKind::StudyRoom => &self.study_room,
         }
     }
@@ -285,6 +286,10 @@ fn map_of(room: RoomKind) -> &'static str {
     match room {
         RoomKind::Plaza => map::PLAZA,
         RoomKind::StudyRoom => map::STUDY_ROOM,
+        // An island's map depends on its island (`world::map_of`); the
+        // client draws islands from M4 Task 9, and no server sends one
+        // before Task 7.
+        RoomKind::Island | RoomKind::Arena => map::PLAZA,
     }
 }
 

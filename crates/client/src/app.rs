@@ -80,6 +80,9 @@ pub fn minimap_title(room: RoomKind) -> &'static str {
     match room {
         RoomKind::Plaza => "minimap-plaza",
         RoomKind::StudyRoom => "minimap-study-room",
+        // Islands and arenas (ADR 040) get their own titles, from the
+        // content, in M4 Task 9; no server sends them before Task 7.
+        RoomKind::Island | RoomKind::Arena => "minimap-plaza",
     }
 }
 

@@ -58,3 +58,4 @@ Decisions are not deleted; when one changes, a new ADR supersedes the old one.
 | 037 | [Client wasm size ceiling](037-client-wasm-size-ceiling.md) | Accepted | 2026-12-07 |
 | 038 | [Click-to-walk takes a greedy step each tile](038-greedy-click-walk.md) | Accepted | 2026-12-07 |
 | 039 | [One live connection per account; the newest wins](039-one-connection-per-account.md) | Accepted | 2026-12-07 |
+| 040 | [Places, sailing and gated doors](040-places-sailing-gated-doors.md) | Accepted | 2026-12-09 |
