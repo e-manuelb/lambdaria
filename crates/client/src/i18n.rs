@@ -345,12 +345,15 @@ const KEYS: &[&str] = &[
     "battle-errors",
     "battle-coffees-used",
     "battle-island-open",
+    "battle-island-sign-in",
     "battle-guest-kept",
     "battle-fight-again",
     "battle-back",
     "battle-locked",
     "battle-locked-missing",
     "battle-lost",
+    "battle-caused-by",
+    "battle-key-enter",
 ];
 
 /// Languages the game is translated into. The same type names a plaza's

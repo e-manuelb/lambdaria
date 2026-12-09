@@ -28,6 +28,7 @@ use leptos::prelude::*;
 use web_sys::HtmlCanvasElement;
 
 use crate::i18n::{Arg, Lang, t, t_args};
+use crate::input::is_typing_target;
 use crate::render::boss::{self, ArtKey, BossLook, FigureCache, Frame, PORTRAIT, Pose, SIZE};
 use crate::study::battle::{BattlePlay, Coffee, Screen, Shown, Stop};
 use crate::ui::catalog::{BOOK_ICON, Drawer, LOCK_ICON, Load, find_master};
@@ -255,13 +256,13 @@ pub fn card_html(
             html::rich_in(out, "p", "ac-t", title);
         }
         for line in card_lines(format, text) {
-            line_html(out, &line);
+            line_html(out, l, &line);
         }
     }
     out.push_str("</div></article>");
 }
 
-fn line_html(out: &mut String, line: &CardLine) {
+fn line_html(out: &mut String, l: Lang, line: &CardLine) {
     match line {
         CardLine::Exception { name, rest } => {
             out.push_str("<div class=\"sl ex\"><b>");
@@ -282,7 +283,9 @@ fn line_html(out: &mut String, line: &CardLine) {
             out.push_str("</div>");
         }
         CardLine::CausedBy(text) => {
-            out.push_str("<div class=\"sl cb\"><span class=\"kw2\">Caused by:</span> ");
+            out.push_str("<div class=\"sl cb\"><span class=\"kw2\">");
+            html::text(out, &t(l, "battle-caused-by"));
+            out.push_str("</span> ");
             html::text(out, text);
             out.push_str("</div>");
         }
@@ -655,7 +658,7 @@ fn say_html(out: &mut String, c: &Ctx, play: &BattlePlay) {
         out.push_str("<button class=\"pbtn go say-go\" type=\"button\" data-act=\"next\">");
         html::text(out, &t(l, "battle-continue"));
         icon(out, NEXT_ICON);
-        kbd(out, "Enter");
+        kbd(out, &t(l, "battle-key-enter"));
         out.push_str("</button>");
     }
     out.push_str("</div>");
@@ -747,20 +750,43 @@ fn marked_html(out: &mut String, l: Lang, marked: Marked) {
 }
 
 /// Code options wrap only at token boundaries: after the first-level `(`
-/// that opens an argument, and after `, ` inside it (a zero-width space
-/// marks the spot), so a lone `)` never ends up on its own line.
+/// that opens an argument, after `, ` inside it, and before the `.` of a
+/// call chain (`HttpRequest` / `.newBuilder(`), and after a `/` or `.`
+/// inside a quoted string (a URL); a zero-width space marks the spot. So a
+/// lone `)` never ends up on its own line, and a name is never cut in the
+/// middle (the CSS no longer breaks inside a word).
 fn code_breaks(line: &str) -> String {
     let chars: Vec<char> = line.chars().collect();
     let mut out = String::new();
     let mut depth = 0;
     let mut quoted = false;
     for (i, &c) in chars.iter().enumerate() {
+        // Book ch. 8 (chars): `char` methods tell a name's letters from
+        // the punctuation; `1.5` is a number, so a digit after the dot
+        // gets no break.
+        let chain_dot = c == '.'
+            && !quoted
+            && i > 0
+            && (chars[i - 1].is_alphanumeric() || matches!(chars[i - 1], '_' | ')'))
+            && chars
+                .get(i + 1)
+                .is_some_and(|n| n.is_alphabetic() || *n == '_');
+        if chain_dot {
+            out.push('\u{200b}');
+        }
         out.push(c);
         if c == '"' {
             quoted = !quoted;
             continue;
         }
         if quoted {
+            // A string is not a name: a long URL may wrap after a `/` or
+            // `.`, but `//` stays whole and the closing quote never starts
+            // a line.
+            let next = chars.get(i + 1).copied();
+            if matches!(c, '/' | '.') && next.is_some_and(|n| n != '"' && n != '/') {
+                out.push('\u{200b}');
+            }
             continue;
         }
         match c {
@@ -1025,6 +1051,39 @@ fn phase2_html(out: &mut String, c: &Ctx, play: &BattlePlay) {
     out.push_str("</div>");
 }
 
+/// What the victory card says about the island the win opens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IslandLine<'a> {
+    /// An account: "Island open: <name>".
+    Opened(&'a str),
+    /// A guest plays only the first island of each track (spec 6.6), so
+    /// the next one stays locked: "Sign in to open <name>", with Sign in.
+    SignInToOpen(&'a str),
+}
+
+impl IslandLine<'_> {
+    /// The Fluent key of the text; it takes the island as `$island`.
+    pub fn key(&self) -> &'static str {
+        match self {
+            IslandLine::Opened(_) => "battle-island-open",
+            IslandLine::SignInToOpen(_) => "battle-island-sign-in",
+        }
+    }
+}
+
+/// The island line of a victory: none when the win opened nothing (the
+/// last island, or a boss already beaten).
+pub fn island_line(guest: bool, opened: Option<&str>) -> Option<IslandLine<'_>> {
+    // Book ch. 6 (match on a tuple): one arm per case, and the compiler
+    // checks that guest and account, with and without an island, are all
+    // covered. `_` matches either value of `guest`.
+    match (guest, opened) {
+        (_, None) => None,
+        (false, Some(island)) => Some(IslandLine::Opened(island)),
+        (true, Some(island)) => Some(IslandLine::SignInToOpen(island)),
+    }
+}
+
 fn end_html(out: &mut String, c: &Ctx, play: &BattlePlay, won: bool) {
     let l = c.l;
     out.push_str(if won {
@@ -1081,15 +1140,37 @@ fn end_html(out: &mut String, c: &Ctx, play: &BattlePlay, won: bool) {
             ),
         );
         out.push_str("</span></div>");
-        if let Some(island) = c.opened {
-            out.push_str("<div class=\"banner ok\">");
-            icon(out, FLAG_ICON);
-            out.push_str("<span><b>");
-            html::text(
-                out,
-                &t_args(l, "battle-island-open", &[("island", Arg::Text(island))]),
-            );
-            out.push_str("</b></span></div>");
+        match island_line(c.guest, c.opened) {
+            Some(line @ IslandLine::Opened(island)) => {
+                out.push_str("<div class=\"banner ok\">");
+                icon(out, FLAG_ICON);
+                out.push_str("<span><b>");
+                html::text(
+                    out,
+                    &t_args(l, line.key(), &[("island", Arg::Text(island))]),
+                );
+                out.push_str("</b></span></div>");
+            }
+            Some(line @ IslandLine::SignInToOpen(island)) => {
+                out.push_str("<div class=\"banner info isl-in\">");
+                icon(out, FLAG_ICON);
+                out.push_str("<span><b>");
+                html::text(
+                    out,
+                    &t_args(l, line.key(), &[("island", Arg::Text(island))]),
+                );
+                out.push_str("</b></span>");
+                // The sign-in the catalog and the guest notice offer.
+                button(
+                    out,
+                    "btn primary small",
+                    "sign-in",
+                    None,
+                    &t(l, "chat-guest-sign-in"),
+                );
+                out.push_str("</div>");
+            }
+            None => {}
         }
         if c.guest {
             out.push_str("<div class=\"banner info\">");
@@ -1250,13 +1331,18 @@ fn turn_html(out: &mut String, c: &Ctx, play: &BattlePlay) {
 fn bar_html(out: &mut String, c: &Ctx, play: &BattlePlay) {
     let l = c.l;
     match play.screen() {
-        Screen::Rules => button(
-            out,
-            "btn primary",
-            "start",
-            Some(SWORD_ICON),
-            &t(l, "battle-start"),
-        ),
+        // The coffee shows from the start, off until the fight begins, as
+        // on a computer.
+        Screen::Rules => {
+            coffee_button(out, l, play, true);
+            button(
+                out,
+                "btn primary",
+                "start",
+                Some(SWORD_ICON),
+                &t(l, "battle-start"),
+            );
+        }
         Screen::Phase2Intro => button(out, "btn primary", "next", None, &t(l, "battle-continue")),
         Screen::Ended { .. } => {
             button(
@@ -1560,6 +1646,8 @@ pub struct BattleActions {
     pub close: Callback<()>,
     /// "Back" and "Open lessons": the catalog.
     pub lessons: Callback<()>,
+    /// A guest's "Sign in" on the victory card.
+    pub sign_in: Callback<()>,
     pub draw: Drawer,
     pub art: BossArtSlot,
 }
@@ -1593,6 +1681,34 @@ fn still_now() -> bool {
 
 fn now_ms() -> f64 {
     window().performance().map_or(0.0, |p| p.now())
+}
+
+/// What a key press does in the battle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BattleKey {
+    /// Not the battle's key, or typed into a text field.
+    Nothing,
+    /// C: a coffee.
+    Coffee,
+    /// Enter: start, go on, or answer the focused line.
+    Enter,
+    /// 1–8: pick the option with that number (if the turn has it).
+    Pick,
+}
+
+/// The battle's keys: 1–8 pick, C drinks, Enter goes on. Nothing while
+/// `typing` (the key went to a text field, such as the chat's input), so
+/// a digit typed there never answers the boss.
+pub fn battle_key(key: &str, typing: bool) -> BattleKey {
+    if typing {
+        return BattleKey::Nothing;
+    }
+    match key {
+        "c" | "C" => BattleKey::Coffee,
+        "Enter" => BattleKey::Enter,
+        "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" => BattleKey::Pick,
+        _ => BattleKey::Nothing,
+    }
 }
 
 /// The battle screen over the game.
@@ -1878,6 +1994,7 @@ pub fn Battle(
         match clicked(&ev, "[data-act]", "data-act").as_deref() {
             Some("close") => actions.close.run(()),
             Some("back") | Some("lessons") => actions.lessons.run(()),
+            Some("sign-in") => actions.sign_in.run(()),
             Some("start") => act(&|p| {
                 p.begin();
                 None
@@ -1891,56 +2008,66 @@ pub fn Battle(
             _ => {}
         }
     };
+    // The battle takes the focus when it opens: a key typed next goes to
+    // it, not to the chat's input that may have had the focus.
+    Effect::new(move |_| {
+        if let Some(el) = root.get() {
+            let _ = el.focus();
+        }
+    });
     // The keys: 1–8 pick, C drinks, Enter goes on.
     let on_key = window_event_listener(leptos::ev::keydown, move |e| {
+        use wasm_bindgen::JsCast;
         if e.ctrl_key() || e.meta_key() || e.alt_key() || e.repeat() {
             return;
         }
         let key = e.key();
-        if key == "c" || key == "C" {
-            act(&BattlePlay::drink);
-            return;
-        }
-        if key == "Enter" {
-            use wasm_bindgen::JsCast;
-            let target = e
-                .target()
-                .and_then(|t| t.dyn_into::<web_sys::Element>().ok());
-            // A focused line of a `bug` question answers it.
-            if let Some(line) = target
-                .as_ref()
-                .filter(|el| el.matches(".qcode.pick .l").unwrap_or(false))
-                .and_then(|el| el.get_attribute("data-n"))
-                .and_then(|n| n.parse::<u16>().ok())
-            {
-                act(&move |p| p.answer(BossPick::Answer(Pick::Line(line))));
-                return;
-            }
-            // A focused button does its own thing.
-            if target.is_some_and(|el| el.closest("button").ok().flatten().is_some()) {
-                return;
-            }
-            act(&|p| {
-                if *p.screen() == Screen::Rules {
-                    p.begin();
-                } else {
-                    p.go_on();
+        let typing = e
+            .target()
+            .and_then(|t| t.dyn_into::<web_sys::HtmlElement>().ok())
+            .is_some_and(|el| is_typing_target(&el.tag_name(), el.is_content_editable()));
+        match battle_key(&key, typing) {
+            BattleKey::Nothing => {}
+            BattleKey::Coffee => act(&BattlePlay::drink),
+            BattleKey::Enter => {
+                let target = e
+                    .target()
+                    .and_then(|t| t.dyn_into::<web_sys::Element>().ok());
+                // A focused line of a `bug` question answers it.
+                if let Some(line) = target
+                    .as_ref()
+                    .filter(|el| el.matches(".qcode.pick .l").unwrap_or(false))
+                    .and_then(|el| el.get_attribute("data-n"))
+                    .and_then(|n| n.parse::<u16>().ok())
+                {
+                    act(&move |p| p.answer(BossPick::Answer(Pick::Line(line))));
+                    return;
                 }
-                None
-            });
-            return;
+                // A focused button does its own thing.
+                if target.is_some_and(|el| el.closest("button").ok().flatten().is_some()) {
+                    return;
+                }
+                act(&|p| {
+                    if *p.screen() == Screen::Rules {
+                        p.begin();
+                    } else {
+                        p.go_on();
+                    }
+                    None
+                });
+            }
+            BattleKey::Pick => act(&move |p| {
+                let pick = p.key_pick(&key)?;
+                p.answer(pick)
+            }),
         }
-        act(&move |p| {
-            let pick = p.key_pick(&key)?;
-            p.answer(pick)
-        });
     });
     on_cleanup(move || on_key.remove());
 
     view! {
         <div class="scrim bts"></div>
         <div class="battle" node_ref=root role="dialog" aria-modal="true" aria-labelledby="bt-n"
-            on:click=on_click></div>
+            tabindex="-1" on:click=on_click></div>
     }
 }
 
@@ -2089,6 +2216,11 @@ mod tests {
             "server text is escaped"
         );
         assert!(out.contains("Exception"));
+        assert!(out.contains("<span class=\"kw2\">Caused by:</span>"));
+        let mut pt = String::new();
+        card_html(&mut pt, Lang::Pt, AttackFormat::Stack, "x", "y", stack);
+        assert!(pt.contains("<span class=\"kw2\">Causado por:</span>"));
+        assert_eq!(t(Lang::Pt, "battle-key-enter"), "Enter");
         let mut out = String::new();
         card_html(&mut out, Lang::En, AttackFormat::Log, "Dock", "", log);
         assert!(out.contains("<span class=\"lv lv-error\">ERROR</span>"));
@@ -2120,9 +2252,121 @@ mod tests {
         assert_eq!(code_breaks("f(a, b)"), "f(\u{200b}a, \u{200b}b)");
         assert_eq!(code_breaks("f()"), "f()");
         assert_eq!(code_breaks("g(\"x, y\")"), "g(\u{200b}\"x, y\")");
+        // A call chain breaks before each dot, never inside a name; a
+        // number's dot and a dot inside a string stay.
+        assert_eq!(
+            code_breaks("HttpRequest.newBuilder(uri).build()"),
+            "HttpRequest\u{200b}.newBuilder(\u{200b}uri)\u{200b}.build()"
+        );
+        assert_eq!(code_breaks("x = 1.5;"), "x = 1.5;");
         let mut out = String::new();
         code_option(&mut out, "var x = f(a, b);", "java");
         assert!(out.contains('\u{200b}'));
         assert!(out.starts_with("<span class=\"cl\" style=\"padding-left:2ch\">"));
+    }
+
+    #[test]
+    fn a_long_quoted_url_breaks_after_its_slashes_and_dots() {
+        // Inside quotes a line may break after `/` and `.`, but not
+        // between the two slashes of `//` nor right before the closing quote.
+        assert_eq!(
+            code_breaks("get(\"https://api.partner.example/v1/cep/\" + cep)"),
+            "get(\u{200b}\"https://\u{200b}api.\u{200b}partner.\u{200b}example/\u{200b}v1/\u{200b}cep/\" + cep)"
+        );
+        assert_eq!(code_breaks("s(\"a.b\")"), "s(\u{200b}\"a.\u{200b}b\")");
+        // Outside quotes a name is still never cut, even next to a URL.
+        assert_eq!(
+            code_breaks("uri(\"x/y\").build()"),
+            "uri(\u{200b}\"x/\u{200b}y\")\u{200b}.build()"
+        );
+        assert_eq!(code_breaks("a/b + c.d"), "a/b + c\u{200b}.d");
+        // The break chances survive the colouring into the option's HTML.
+        let mut out = String::new();
+        code_option(&mut out, "f(\"https://a.example/b\");", "java");
+        assert!(out.contains("a.\u{200b}example/\u{200b}b"));
+    }
+
+    #[test]
+    fn the_phone_rules_screen_shows_the_coffee_off() {
+        let boss = BossId::new("lag-wraith").unwrap();
+        let (mut play, _) = BattlePlay::start(boss.clone());
+        play.on_server(&lambdaria_shared::protocol::ServerMsg::BossStarted {
+            boss,
+            state: lambdaria_shared::battle::BattleState {
+                hp: 100,
+                coffees: 2,
+                boss_life: 3,
+                total: 3,
+                phase: 1,
+            },
+        });
+        assert_eq!(*play.screen(), Screen::Rules);
+        let info = BattleInfo {
+            boss: BossId::new("lag-wraith").unwrap(),
+            name: "Lag Wraith".to_string(),
+            island: IslandRef::try_from("core/networking".to_string()).unwrap(),
+            island_name: "Networking".to_string(),
+            island_n: 1,
+        };
+        let c = Ctx {
+            l: Lang::En,
+            wide: false,
+            info: &info,
+            guest: false,
+            track: Track::Core,
+            technique: &|id| TechniqueButton {
+                name: id.to_string(),
+                token: String::new(),
+            },
+            missing: Vec::new(),
+            opened: None,
+        };
+        let mut bar = String::new();
+        bar_html(&mut bar, &c, &play);
+        let coffee = bar.find("data-act=\"coffee\"").expect("the coffee button");
+        assert!(bar[coffee..].contains(" disabled>"), "off before the fight");
+        assert!(bar.contains("data-act=\"start\""));
+    }
+
+    #[test]
+    fn battle_keys_and_typing() {
+        assert_eq!(battle_key("1", false), BattleKey::Pick);
+        assert_eq!(battle_key("8", false), BattleKey::Pick);
+        assert_eq!(battle_key("9", false), BattleKey::Nothing);
+        assert_eq!(battle_key("c", false), BattleKey::Coffee);
+        assert_eq!(battle_key("C", false), BattleKey::Coffee);
+        assert_eq!(battle_key("Enter", false), BattleKey::Enter);
+        assert_eq!(battle_key("ArrowUp", false), BattleKey::Nothing);
+        // Typed into the chat's input: the battle does nothing with it.
+        for key in ["1", "c", "Enter"] {
+            assert_eq!(battle_key(key, true), BattleKey::Nothing);
+        }
+    }
+
+    #[test]
+    fn a_guest_win_asks_to_sign_in_for_the_next_island() {
+        // An account: the island is open.
+        let line = island_line(false, Some("Algorithms"));
+        assert_eq!(line, Some(IslandLine::Opened("Algorithms")));
+        let key = line.unwrap().key();
+        assert_eq!(
+            t_args(Lang::En, key, &[("island", Arg::Text("Algorithms"))]),
+            "Island open: Algorithms"
+        );
+        // A guest: the catalog keeps it locked, so the card says so.
+        let line = island_line(true, Some("Algoritmos"));
+        assert_eq!(line, Some(IslandLine::SignInToOpen("Algoritmos")));
+        let key = line.unwrap().key();
+        assert_eq!(
+            t_args(Lang::Pt, key, &[("island", Arg::Text("Algoritmos"))]),
+            "Entre com sua conta para abrir Algoritmos"
+        );
+        assert_eq!(
+            t_args(Lang::En, key, &[("island", Arg::Text("Algorithms"))]),
+            "Sign in to open Algorithms"
+        );
+        // No island opened (the last one, or a boss beaten before).
+        assert_eq!(island_line(true, None), None);
+        assert_eq!(island_line(false, None), None);
     }
 }

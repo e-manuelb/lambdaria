@@ -5122,6 +5122,21 @@
       .battle .endc .banner {
         align-items: center;
       }
+      /* A guest's win: "Sign in to open <island>" and its button. */
+      .battle .endc .banner.isl-in {
+        flex-wrap: wrap;
+      }
+      .battle .endc .banner.isl-in > span {
+        flex: 1 1 160px;
+      }
+      .battle .endc .banner.isl-in .btn.small {
+        flex: none;
+        width: auto;
+        min-height: 44px;
+        padding: 0 14px;
+        font-size: 13px;
+        box-shadow: none;
+      }
       .battle .lk-h {
         display: flex;
         gap: 10px;
@@ -5342,9 +5357,16 @@
       }
       /* The battle covers the progress notices: its ending already says
          what they say (the victory, the island opened, the guest note),
-         and they would sit on its buttons. */
+         and they would sit on its buttons. Its panel is opaque, so no
+         notice shows through it, and the scrim (same layer) takes every
+         tap around it. */
       .battle {
         z-index: 31;
+        background: rgb(24, 20, 33);
+      }
+      /* It takes the focus when it opens (for the keys), with no ring. */
+      .battle:focus {
+        outline: none;
       }
       .scrim.bts {
         z-index: 31;
@@ -5352,11 +5374,40 @@
       .battle .opts.g2.code {
         grid-template-columns: minmax(0, 1fr);
       }
-      /* A code option wraps at its token boundaries first, and breaks a
-         token only when one alone is wider than a phone. */
+      /* A code option wraps at spaces and at its token boundaries only
+         (`code_breaks`, which also breaks a quoted URL after `/` and `.`),
+         never inside a name; a token alone wider than a phone scrolls
+         sideways inside the option, and its right edge fades while there
+         is more to scroll. The fade follows the scroll position; when the
+         option does not overflow, the timeline is inactive and nothing
+         fades. */
       .battle .opt.code .ot {
         min-width: 0;
-        overflow-wrap: anywhere;
+        overflow-wrap: normal;
+        word-break: normal;
+        overflow-x: auto;
+      }
+      @property --ofade {
+        syntax: "<length>";
+        inherits: false;
+        initial-value: 0px;
+      }
+      @keyframes ofade {
+        0%,
+        90% {
+          --ofade: 3ch;
+        }
+        100% {
+          --ofade: 0px;
+        }
+      }
+      @supports (animation-timeline: scroll()) {
+        .battle .opt.code .ot {
+          -webkit-mask-image: linear-gradient(to left, transparent, #000 var(--ofade));
+          mask-image: linear-gradient(to left, transparent, #000 var(--ofade));
+          animation: ofade linear both;
+          animation-timeline: scroll(self inline);
+        }
       }
       .battle .lr.pl .lm {
         grid-column: 1 / -1;

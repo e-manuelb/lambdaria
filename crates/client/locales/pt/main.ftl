@@ -240,7 +240,7 @@ master-extra-available = Extra disponível
 master-extra-done = Extra feito
 master-extra-locked = Extra no fim
 boss-available = Disponível
-boss-fight = Enfrentar
+boss-fight = Lutar
 boss-beaten = Derrotado
 boss-missing-masters =
     { $count ->
@@ -468,6 +468,7 @@ battle-coffees-used = { $count ->
     *[other] { $count } cafés tomados
   }
 battle-island-open = Ilha aberta: { $island }
+battle-island-sign-in = Entre com sua conta para abrir { $island }
 battle-guest-kept = Esta vitória fica guardada neste navegador. Entre para levá-la para a sua conta.
 battle-fight-again = Lutar de novo
 battle-back = Voltar
@@ -477,3 +478,5 @@ battle-locked-missing = { $count ->
     *[other] Faltam { $count } mestres para enfrentar este chefe:
   }
 battle-lost = A conexão caiu e a luta parou. Tente de novo.
+battle-caused-by = Causado por:
+battle-key-enter = Enter
