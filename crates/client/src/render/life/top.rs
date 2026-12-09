@@ -110,6 +110,23 @@ pub fn fountain_frame(now: f64, frames: usize) -> usize {
     ((now / FOUNTAIN_FRAME_MS).floor() as i64).rem_euclid(frames as i64) as usize
 }
 
+/// How long the island's boat, braziers and roaster smoke show each of
+/// their pictures, in milliseconds (the reference's `frameNow`).
+pub const BOAT_STEP_MS: u32 = 300;
+pub const FLAME_STEP_MS: u32 = 160;
+pub const SMOKE_STEP_MS: u32 = 260;
+
+/// Which of `frames` pictures shows at `now`, one every `ms` milliseconds,
+/// `phase` pictures ahead (so neighbouring braziers do not flicker in
+/// step).
+pub fn step_frame(now: f64, ms: u32, phase: i32, frames: usize) -> usize {
+    if frames == 0 || ms == 0 {
+        return 0;
+    }
+    let step = (now / f64::from(ms)).floor() as i64 + i64::from(phase);
+    step.rem_euclid(frames as i64) as usize
+}
+
 /// A water tile, and whether land lies left or right of it (where the
 /// shore foam is, which the glints keep off).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

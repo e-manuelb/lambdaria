@@ -11,18 +11,19 @@
 //!   at the footprint's sides and bottom, plus effects (the fountain's
 //!   jets). Nothing is drawn below or beside the footprint; only roofs,
 //!   canopies, lamp heads, shelves and wall pieces rise above it, by at
-//!   most the map's `h=`. Wall pieces (blackboard, window, poster) are
-//!   lifted one tile, onto the top wall's face, and go into the floor
-//!   picture too; every other upper layer is a picture of its own, sorted
-//!   with the characters.
+//!   most the map's `h=`. Wall pieces (blackboard, window, poster, the
+//!   arena's banners) are lifted one tile, onto the top wall's face, and
+//!   go into the floor picture too; every other upper layer is a picture
+//!   of its own, sorted with the characters.
 //!
-//! The drawings themselves are in `buildings.rs`, `outdoor.rs` and
-//! `indoor.rs`. Nothing here touches the browser.
+//! The drawings themselves are in `buildings.rs`, `outdoor.rs`,
+//! `indoor.rs` and `island.rs`. Nothing here touches the browser.
 
 use lambdaria_shared::map::{Facing, Map, Object, ObjectKind as K};
 
-use super::art::{Light, Pixels, dark};
-use super::{TILE, buildings, indoor, outdoor};
+use super::art::{Light, Pixels, dark, pick};
+use super::buildings::Plan;
+use super::{TILE, buildings, indoor, island, outdoor};
 
 /// The room left around a footprint while drawing, to measure what (if
 /// anything) strays outside it: at the sides and below, and above for the
@@ -33,6 +34,14 @@ const HEADROOM: i32 = 72;
 /// How many pictures the fountain is drawn in, its ripples and jets a
 /// little further on in each (the layer of life shows them in turn).
 pub const FOUNTAIN_FRAMES: u8 = 12;
+
+/// How many pictures the island's moving things are drawn in (M4): the
+/// boat bobbing, a brazier's flames, the roaster's smoke.
+pub const BOAT_FRAMES: u8 = 4;
+pub const BRAZIER_FRAMES: u8 = 3;
+pub const SMOKE_FRAMES: u8 = 3;
+/// How many drawings a drying floor has; each one picks its own by seed.
+pub const DRYING_FLOORS: u8 = 4;
 
 /// What a drawing needs to know about the light: whether it is night (the
 /// lit windows, lamps and screens), and where the lights it drew shine.
@@ -76,8 +85,12 @@ pub struct Look {
     pub bottom_wall: bool,
     /// A tree's canopy, moved this many whole pixels sideways (-1, 0, 1).
     pub sway: i8,
-    /// The fountain's frame, `0..FOUNTAIN_FRAMES`.
+    /// The frame of the layer of life: the fountain's
+    /// (`0..FOUNTAIN_FRAMES`), the boat's, a brazier's or the roaster's
+    /// smoke.
     pub frame: u8,
+    /// Which of the drying floor's drawings, `0..DRYING_FLOORS`.
+    pub drawing: u8,
 }
 
 impl Look {
@@ -124,13 +137,32 @@ impl Look {
             bottom_wall: o.kind == K::DoorInterior && o.origin.y + 1 >= map.height(),
             sway: 0,
             frame: 0,
+            // Each drying floor picks one of its drawings from its tile,
+            // so neighbours differ (the reference's seed).
+            drawing: if o.kind == K::DryingFloor {
+                let (x, y) = (i32::from(o.origin.x), i32::from(o.origin.y));
+                pick(x, y, 77, i32::from(DRYING_FLOORS)) as u8
+            } else {
+                0
+            },
         }
     }
 
     /// The pictures an object with this look is shown in, in order: the
     /// trees' canopy one pixel left, in place and one pixel right; the
-    /// fountain's frames; one picture for everything else.
+    /// frames of the fountain, the boat, a brazier and the roaster's smoke;
+    /// one picture for everything else.
     pub fn frames(&self) -> Vec<Look> {
+        // Book ch. 13 (closures): one closure makes the looks of `n`
+        // frames, for every kind that moves in frames.
+        let numbered = |n: u8| -> Vec<Look> {
+            (0..n)
+                .map(|frame| Look {
+                    frame,
+                    ..self.clone()
+                })
+                .collect()
+        };
         match self.kind {
             K::Tree => [-1, 0, 1]
                 .into_iter()
@@ -139,19 +171,20 @@ impl Look {
                     ..self.clone()
                 })
                 .collect(),
-            K::Fountain => (0..FOUNTAIN_FRAMES)
-                .map(|frame| Look {
-                    frame,
-                    ..self.clone()
-                })
-                .collect(),
+            K::Fountain => numbered(FOUNTAIN_FRAMES),
+            K::Boat => numbered(BOAT_FRAMES),
+            K::Brazier => numbered(BRAZIER_FRAMES),
+            K::RoasterShed => numbered(SMOKE_FRAMES),
             _ => vec![self.clone()],
         }
     }
 
     /// Whether it hangs on the top wall's face (maps sheet, wall rule).
     pub fn on_wall(&self) -> bool {
-        matches!(self.kind, K::Blackboard | K::Window | K::Poster)
+        matches!(
+            self.kind,
+            K::Blackboard | K::Window | K::Poster | K::WallBanner
+        )
     }
 
     fn variant(&self) -> Option<&str> {
@@ -160,6 +193,16 @@ impl Look {
 
     fn door(&self) -> Option<i32> {
         self.door.map(i32::from)
+    }
+
+    /// What `buildings.rs` needs to draw it, if it is a building.
+    fn plan(&self) -> Plan<'_> {
+        Plan {
+            kind: self.kind,
+            variant: self.variant(),
+            door: self.door(),
+            smoke: self.frame,
+        }
     }
 }
 
@@ -222,9 +265,8 @@ fn draw_under(px: &mut Pixels, look: &Look) {
         | K::BuildingCafe
         | K::BuildingArena
         | K::BuildingLibrary
-        | K::HouseSmall => {
-            buildings::under(px, look.kind, look.variant(), look.door());
-        }
+        | K::HouseSmall
+        | K::RoasterShed => buildings::under(px, &look.plan()),
         K::Tree if look.variant() == Some("pine") => outdoor::tree_under(px, 11),
         K::Tree => outdoor::tree_under(px, 12),
         K::LampPost => px.blob(16, 28, 9, dark(0.2), 2),
@@ -249,19 +291,17 @@ fn draw_under(px: &mut Pixels, look: &Look) {
         K::FloorLamp => px.blob(16, 28, 8, dark(0.2), 2),
         K::Rug => indoor::rug(px),
         K::Blackboard | K::Window | K::Poster => {}
-        // The island and arena kinds (M4) are drawn from M4 Task 9; until
-        // then they draw nothing, and no reachable map uses them.
-        K::CoffeeBush
-        | K::SackPile
-        | K::Barrel
-        | K::PortSign
-        | K::DryingFloor
-        | K::Boat
-        | K::RoasterShed
-        | K::Brazier
-        | K::Dais
-        | K::FloorMark
-        | K::WallBanner => {}
+        // The islands and the arena (M4).
+        K::CoffeeBush => px.blob(16, 27, 12, dark(0.22), 3),
+        K::SackPile => px.rect(2, 27, 28, 3, dark(0.2)),
+        K::Barrel => px.blob(16, 28, 10, dark(0.22), 2),
+        K::PortSign => indoor::shadow(px, 4, 27, 24, 0.2),
+        K::DryingFloor => island::drying_floor(px, look.drawing),
+        K::Boat => island::boat_waterline(px),
+        K::Brazier => px.blob(16, 28, 10, dark(0.25), 2),
+        K::Dais => px.rect(0, 60, 96, 3, dark(0.25)),
+        K::FloorMark => island::floor_mark(px),
+        K::WallBanner => {}
     }
 }
 
@@ -284,9 +324,8 @@ fn draw_upper(px: &mut Pixels, o: &mut Lit, look: &Look) {
         | K::BuildingCafe
         | K::BuildingArena
         | K::BuildingLibrary
-        | K::HouseSmall => {
-            buildings::draw(px, o, look.kind, look.variant(), look.door());
-        }
+        | K::HouseSmall
+        | K::RoasterShed => buildings::draw(px, o, &look.plan()),
         K::Tree if look.variant() == Some("pine") => {
             outdoor::tree_pine(px, i32::from(look.sway));
         }
@@ -314,18 +353,15 @@ fn draw_upper(px: &mut Pixels, o: &mut Lit, look: &Look) {
         K::Blackboard => indoor::blackboard(px),
         K::Window => indoor::window(px, o),
         K::Poster => indoor::poster(px),
-        // The M4 kinds: nothing yet (see `draw_under`).
-        K::CoffeeBush
-        | K::SackPile
-        | K::Barrel
-        | K::PortSign
-        | K::DryingFloor
-        | K::Boat
-        | K::RoasterShed
-        | K::Brazier
-        | K::Dais
-        | K::FloorMark
-        | K::WallBanner => {}
+        K::CoffeeBush => island::coffee_bush(px),
+        K::SackPile => island::sack_pile(px),
+        K::Barrel => island::barrel(px),
+        K::PortSign => island::port_sign(px),
+        K::Boat => island::boat(px, o, look.frame),
+        K::Brazier => island::brazier(px, o, look.frame),
+        K::Dais => island::dais(px),
+        K::WallBanner => island::wall_banner(px),
+        K::DryingFloor | K::FloorMark => {}
     }
 }
 

@@ -32,6 +32,10 @@ pub enum Anim {
     Sway { tile: (i32, i32) },
     /// The fountain: its pictures in turn (`top::fountain_frame`).
     Cycle,
+    /// The island's boat, braziers and roaster smoke: their pictures in
+    /// turn, one every `ms` milliseconds, `phase` pictures ahead
+    /// (`top::step_frame`).
+    Steps { ms: u32, phase: i32 },
 }
 
 impl Anim {
@@ -41,6 +45,7 @@ impl Anim {
             Anim::Still => 0,
             Anim::Sway { tile } => (top::sway(now, tile) + 1) as usize,
             Anim::Cycle => top::fountain_frame(now, frames),
+            Anim::Steps { ms, phase } => top::step_frame(now, ms, phase, frames),
         };
         i.min(frames.saturating_sub(1))
     }
@@ -102,10 +107,26 @@ fn footprint(o: &Object) -> Footprint {
 }
 
 /// How an object with `look` on `tile` moves.
-fn anim_of(look: &Look, frames: usize, tile: (i32, i32)) -> Anim {
+fn anim_of(look: &Look, frames: usize, (x, y): (i32, i32)) -> Anim {
+    // Book ch. 6 (enums and match): one way of moving per kind; the
+    // `Steps` variant carries its pace and phase as data.
     match look.kind {
         _ if frames < 2 => Anim::Still,
-        ObjectKind::Tree => Anim::Sway { tile },
+        ObjectKind::Tree => Anim::Sway { tile: (x, y) },
+        ObjectKind::Boat => Anim::Steps {
+            ms: top::BOAT_STEP_MS,
+            phase: 0,
+        },
+        // Each brazier flickers a step ahead of its neighbour (the
+        // reference adds the tile to the frame).
+        ObjectKind::Brazier => Anim::Steps {
+            ms: top::FLAME_STEP_MS,
+            phase: x + y,
+        },
+        ObjectKind::RoasterShed => Anim::Steps {
+            ms: top::SMOKE_STEP_MS,
+            phase: 0,
+        },
         _ => Anim::Cycle,
     }
 }

@@ -17,7 +17,7 @@
 //! - `palette`: the colours of the approved references;
 //! - `floors`: the floors and the room walls;
 //! - `objects`: every object kind, in two layers, with `buildings`,
-//!   `outdoor` and `indoor` holding the drawings;
+//!   `outdoor`, `indoor` and `island` holding the drawings;
 //! - `night`: the static night of the pictures;
 //! - `scene`: a scene laid out once, floor and pictures;
 //! - `minimap`: the minimap seen from above;
@@ -40,6 +40,7 @@ mod buildings;
 pub mod cache;
 pub mod floors;
 mod indoor;
+mod island;
 pub mod minimap;
 pub mod night;
 pub mod objects;
@@ -71,6 +72,20 @@ pub fn footprints_flag(query: &str) -> bool {
             .trim_start_matches('?')
             .split('&')
             .any(|pair| pair == "footprints")
+}
+
+/// The zoom `?zoom=N` forces (1 to 8), in debug builds only: the whole
+/// island on one screen for the overview shots.
+pub fn zoom_override(query: &str) -> Option<i32> {
+    if !cfg!(debug_assertions) {
+        return None;
+    }
+    query
+        .trim_start_matches('?')
+        .split('&')
+        .find_map(|pair| pair.strip_prefix("zoom="))
+        .and_then(|v| v.parse::<i32>().ok())
+        .filter(|z| (1..=8).contains(z))
 }
 
 /// The world pixel of tile `(x, y)`'s top-left corner.
