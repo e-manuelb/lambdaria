@@ -348,24 +348,24 @@ later, as each line says.
 - D1 The guest toast covers the wrong-answer feedback and the lower options on
   the 390 and 360 phones (it also intercepted a tap on option C at 360x800 PT),
   and on the 1000x800 desktop too, where it also covers the master dialogue
-  and the code. Fixed in PR #TBD: the guest notice waits while a panel is
+  and the code. Fixed in PR #166: the guest notice waits while a panel is
   open over the game and comes back when it closes.
 - D2 Intermittent server `corrected` when an arrow key is held for about 1.1 s
   (3 of 10 holds), after delayed replies; possibly network jitter.
 - D3 Portuguese lesson file names show in the EN UI (`ideia.md`,
   `armadilha.java`, `incidente-*.log`, class `Armadilha`).
 - D4 A guest boss win says "Island open: Algorithms" while the catalog keeps
-  that island locked ("Sign in to play this island"). Fixed in PR #TBD: the
+  that island locked ("Sign in to play this island"). Fixed in PR #166: the
   card says "Sign in to open Algorithms", with Sign in.
 - D5 After a right answer to a `complete` question asked again (also
   `choice`), "Try again" stays next to the "Question i of n" header. Fixed
-  in PR #TBD.
+  in PR #166.
 - D6 On phones the boss's phase 2 code options wrap mid-identifier
-  (`newBuilde` / `r(URI`). Fixed in PR #TBD.
+  (`newBuilde` / `r(URI`). Fixed in PR #166.
 - D7 The Portuguese fight buttons use two verbs ("Enfrentar" and "Lutar de
-  novo"). Fixed in PR #TBD: "Lutar" and "Lutar de novo".
+  novo"). Fixed in PR #166: "Lutar" and "Lutar de novo".
 - D8 On phones the boss victory card lets the "Island 2 is open" notice and
-  the guest notice show through, faded. Fixed in PR #TBD.
+  the guest notice show through, faded. Fixed in PR #166.
 
 Checklist wording fixed in this PR: A2.8 (rate-limit close), B5 (no countdown),
 B10 (`/health` version is constant), and `m1-presence.md` 8a (`/health` JSON).
