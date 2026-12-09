@@ -4113,6 +4113,15 @@
         height: 10px;
         box-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.35), inset -1px -1px 0 rgba(0, 0, 0, 0.35);
       }
+      /* How late a due review is (M4 Task 4). */
+      .chip.today {
+        background: rgba(127, 200, 255, 0.14);
+        color: #cde8ff;
+      }
+      .chip.late {
+        background: rgba(255, 154, 98, 0.14);
+        color: #ffcf8a;
+      }
       .rvr .btn.small {
         flex: none;
         min-width: 104px;
@@ -4276,6 +4285,24 @@
       .end .chl button .st svg {
         width: 18px;
         height: 18px;
+      }
+      /* "Slipped here" on a chapter with a wrong answer (M4 Task 4). */
+      .end .chl button .slip {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        font: 700 11.5px/1 system-ui, sans-serif;
+        color: #ffcf8a;
+        background: rgba(255, 154, 98, 0.14);
+        padding: 4px 7px;
+        white-space: nowrap;
+      }
+      .end .chl button .slip svg {
+        width: 14px;
+        height: 14px;
+      }
+      .end .chl button.slipped {
+        border-color: #8a5a3a;
       }
       .end .tomorrow {
         display: flex;

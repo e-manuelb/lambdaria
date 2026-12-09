@@ -264,12 +264,53 @@ fn ladder_html(out: &mut String, l: Lang, days: u32) {
     out.push_str("</div></div>");
 }
 
+/// A chapter button of the failed ending.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ChapterButton {
+    /// The chapter's index, which the button opens.
+    pub index: u8,
+    /// "<n>. <title>", the title in the player's track.
+    pub label: String,
+    /// A question of this chapter was answered wrong ("Slipped here").
+    pub slipped: bool,
+}
+
+/// The failed ending's chapter buttons, as the reference lists them: the
+/// master's required chapters in order, each marked when the review's
+/// `missed` chapters (from `ReviewDone`) include it.
+pub fn failed_chapters(
+    l: Lang,
+    lesson: &LessonView,
+    missed: &[u8],
+    mine: Option<Track>,
+) -> Vec<ChapterButton> {
+    // Book ch. 13 (iterators): the required chapters only, in order, each
+    // turned into its button.
+    lesson
+        .chapters
+        .iter()
+        .filter(|c| !c.extra)
+        .map(|chapter| {
+            let shown = pick_chapter(chapter, mine);
+            ChapterButton {
+                index: chapter.index,
+                label: t_args(
+                    l,
+                    "dialogue-chapter-item",
+                    &[
+                        ("n", Arg::Num(i64::from(chapter.index))),
+                        ("title", Arg::Text(&shown.title)),
+                    ],
+                ),
+                slipped: missed.contains(&chapter.index),
+            }
+        })
+        .collect()
+}
+
 /// The ending card: passed (the next review and the ladder) or not (the
-/// master's chapters, "due again tomorrow").
-///
-/// The reference marks "Slipped here" on the chapters whose questions
-/// were missed, but `ReviewDone` does not say which chapter a question came
-/// from, so the mark is left out (reported for the Tech Lead).
+/// master's chapters, "Slipped here" on those with a wrong answer, and
+/// "due again tomorrow").
 fn ending_html(l: Lang, ended: Ended, lesson: Option<&LessonView>, mine: Option<Track>) -> String {
     let mut out = String::from("<div class=\"qz end\" role=\"status\"><div class=\"end-top\">");
     out.push_str(&pixel::ending(ended.passed));
@@ -291,24 +332,24 @@ fn ending_html(l: Lang, ended: Ended, lesson: Option<&LessonView>, mine: Option<
     out.push_str("</h4></div>");
     if let Some(lesson) = lesson {
         out.push_str("<ul class=\"chl\">");
-        // Book ch. 13 (iterators): the required chapters only, in order.
-        for chapter in lesson.chapters.iter().filter(|c| !c.extra) {
-            out.push_str("<li><button type=\"button\" data-ch=\"");
-            out.push_str(&chapter.index.to_string());
+        let slipped = t(l, "review-slipped");
+        for button in failed_chapters(l, lesson, &ended.missed, mine) {
+            out.push_str("<li><button type=\"button\"");
+            if button.slipped {
+                out.push_str(" class=\"slipped\"");
+            }
+            out.push_str(" data-ch=\"");
+            out.push_str(&button.index.to_string());
             out.push_str("\"><span class=\"ct\">");
-            let shown = pick_chapter(chapter, mine);
-            html::text(
-                &mut out,
-                &t_args(
-                    l,
-                    "dialogue-chapter-item",
-                    &[
-                        ("n", Arg::Num(i64::from(chapter.index))),
-                        ("title", Arg::Text(&shown.title)),
-                    ],
-                ),
-            );
-            out.push_str("</span><span class=\"st\">");
+            html::text(&mut out, &button.label);
+            out.push_str("</span>");
+            if button.slipped {
+                out.push_str("<span class=\"slip\">");
+                icon(&mut out, judge::WARN_ICON);
+                html::text(&mut out, &slipped);
+                out.push_str("</span>");
+            }
+            out.push_str("<span class=\"st\">");
             icon(&mut out, NEXT_ICON);
             out.push_str("</span></button></li>");
         }
@@ -334,6 +375,7 @@ mod tests {
             Ended {
                 passed: true,
                 next_due_in_days: 7,
+                missed: Vec::new(),
             },
             None,
             None,
@@ -349,6 +391,7 @@ mod tests {
             Ended {
                 passed: false,
                 next_due_in_days: 1,
+                missed: vec![1],
             },
             None,
             None,
@@ -356,5 +399,73 @@ mod tests {
         assert!(failed.contains("Algumas coisas escaparam"));
         assert!(failed.contains("A revisão volta amanhã."));
         assert!(!failed.contains("ladder"));
+    }
+
+    fn lesson() -> LessonView {
+        let chapter = |index: u8, extra: bool| lambdaria_shared::lesson::ChapterView {
+            index,
+            title: format!("Chapter {index}"),
+            summary: Vec::new(),
+            extra,
+            files: Vec::new(),
+            track: None,
+            variants: Vec::new(),
+        };
+        LessonView {
+            master: lambdaria_shared::content::MasterId::new("rtt").unwrap(),
+            title: "RTT".to_string(),
+            npc: "Ada".to_string(),
+            npc_look: None,
+            hello: Vec::new(),
+            after: String::new(),
+            atlas_url: None,
+            techniques: Vec::new(),
+            chapters: vec![
+                chapter(1, false),
+                chapter(2, false),
+                chapter(3, false),
+                chapter(4, true),
+            ],
+        }
+    }
+
+    #[test]
+    fn failed_ending_lists_chapters() {
+        let lesson = lesson();
+        let button = |index: u8, slipped: bool| ChapterButton {
+            index,
+            label: format!("{index}. Chapter {index}"),
+            slipped,
+        };
+        // The required chapters in order (never the extra one), the
+        // missed ones marked.
+        assert_eq!(
+            failed_chapters(Lang::En, &lesson, &[1, 3], None),
+            [button(1, true), button(2, false), button(3, true)]
+        );
+        // An older server says nothing missed: no marks.
+        assert_eq!(
+            failed_chapters(Lang::Pt, &lesson, &[], None),
+            [button(1, false), button(2, false), button(3, false)]
+        );
+
+        let ended = |missed: Vec<u8>| Ended {
+            passed: false,
+            next_due_in_days: 1,
+            missed,
+        };
+        let html = ending_html(Lang::En, ended(vec![2]), Some(&lesson), None);
+        assert_eq!(html.matches("data-ch=").count(), 3);
+        assert_eq!(html.matches("Slipped here").count(), 1);
+        assert!(html.contains("class=\"slipped\" data-ch=\"2\""));
+        let html = ending_html(Lang::Pt, ended(vec![1, 3]), Some(&lesson), None);
+        assert_eq!(html.matches("Errou aqui").count(), 2);
+        // The passed ending has no chapters.
+        let passed = Ended {
+            passed: true,
+            next_due_in_days: 7,
+            missed: Vec::new(),
+        };
+        assert!(!ending_html(Lang::En, passed, Some(&lesson), None).contains("data-ch"));
     }
 }

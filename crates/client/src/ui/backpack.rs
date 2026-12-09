@@ -371,13 +371,18 @@ fn reviews_view(
         Load::Failed => return load_message(l, true, actions.retry),
         Load::Loading => return load_message(l, false, actions.retry),
     };
-    let due: Vec<MasterId> = study.with(|s| s.reviews_due().to_vec());
+    let due: Vec<(MasterId, Option<u16>)> = study.with(|s| {
+        s.reviews_due()
+            .iter()
+            .map(|id| (id.clone(), s.days_late(id)))
+            .collect()
+    });
     // Book ch. 13 (iterators): a due master the outline no longer has is
     // left out.
     let rows: Vec<_> = due
         .iter()
-        .filter_map(|id| find_master(&outline, id))
-        .map(|(island, _, master)| review_row(l, island, master, actions))
+        .filter_map(|(id, late)| Some((find_master(&outline, id)?, *late)))
+        .map(|((island, _, master), late)| review_row(l, island, master, late, actions))
         .collect();
     if rows.is_empty() {
         return view! {
@@ -397,14 +402,32 @@ fn reviews_view(
     .into_any()
 }
 
+/// The chip saying how late a due review is: its class and text, "Due
+/// today" for 0 and "N days late" after that. `None` (an older server did
+/// not say) gives no chip.
+pub fn late_chip(l: Lang, days: Option<u16>) -> Option<(&'static str, String)> {
+    // Book ch. 6 (Option and match): no number, no chip; 0 and the rest
+    // are two different texts.
+    match days? {
+        0 => Some(("chip today", t(l, "review-due-today"))),
+        days => Some((
+            "chip late",
+            t_args(l, "review-late", &[("days", Arg::Num(i64::from(days)))]),
+        )),
+    }
+}
+
 /// A due master: portrait with the review "?", title, "with <NPC>", the
-/// island chip, and "Review".
+/// island chip, how late it is, and "Review".
 fn review_row(
     l: Lang,
     island: &IslandOutline,
     master: &MasterOutline,
+    days_late: Option<u16>,
     actions: BackpackActions,
 ) -> impl IntoView + use<> {
+    let late =
+        late_chip(l, days_late).map(|(class, text)| view! { <span class=class>{text}</span> });
     let colours = pixel::island_palette(island.island.id());
     let id = master.id.clone();
     let review = actions.review;
@@ -422,6 +445,7 @@ fn review_row(
                     <span class="ichip">
                         <i style=format!("background:{}", colours.base)></i>{island.name.clone()}
                     </span>
+                    {late}
                 </span>
             </div>
             <button class="btn primary small" type="button"
@@ -578,6 +602,27 @@ mod tests {
             .collect();
         assert_eq!(names, ["measure-rtt", "set-timeouts", "ttl-cache"]);
         assert_eq!(count(&got), 5);
+    }
+
+    #[test]
+    fn reviews_tab_late_text() {
+        let cases = [
+            (Lang::En, 0, "chip today", "Due today"),
+            (Lang::En, 1, "chip late", "1 day late"),
+            (Lang::En, 5, "chip late", "5 days late"),
+            (Lang::Pt, 0, "chip today", "Para hoje"),
+            (Lang::Pt, 1, "chip late", "1 dia de atraso"),
+            (Lang::Pt, 5, "chip late", "5 dias de atraso"),
+        ];
+        for (l, days, class, text) in cases {
+            assert_eq!(
+                late_chip(l, Some(days)),
+                Some((class, text.to_string())),
+                "{l:?} {days}"
+            );
+        }
+        // An older server sends no days late: no chip.
+        assert_eq!(late_chip(Lang::En, None), None);
     }
 
     #[test]

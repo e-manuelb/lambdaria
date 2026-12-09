@@ -48,9 +48,49 @@ pub fn after(step: u8, passed: bool) -> (u8, u32, bool) {
     }
 }
 
+/// How many days late a review due at `due` is at `now` (both UTC
+/// seconds), with days of `day_secs` seconds counted from the Unix epoch:
+/// 0 on the day it fell due, 1 the next day, and so on. With a real day
+/// (86 400 s) these are UTC calendar days, so a review due at 23:59 is
+/// one day late at 00:01. A review not due yet, or a `day_secs` of 0,
+/// counts as 0; a huge gap saturates at `u16::MAX`.
+pub fn days_late(due: u64, now: u64, day_secs: u64) -> u16 {
+    if day_secs == 0 {
+        return 0;
+    }
+    let late = (now / day_secs).saturating_sub(due / day_secs);
+    u16::try_from(late).unwrap_or(u16::MAX)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn days_late_counts_utc_days() {
+        const DAY: u64 = 86_400;
+        // 2027-01-01T00:00:00Z.
+        let midnight = 1_798_761_600;
+        let due = midnight - 60; // 23:59 the day before.
+        let cases = [
+            (due, 0),
+            (midnight - 1, 0),
+            // Two minutes later, but a new UTC day.
+            (midnight + 60, 1),
+            (midnight + DAY - 1, 1),
+            (midnight + DAY, 2),
+            (midnight + 4 * DAY + 5, 5),
+            // Not due yet.
+            (due - DAY, 0),
+        ];
+        for (now, late) in cases {
+            assert_eq!(days_late(due, now, DAY), late, "now {now}");
+        }
+        // A 60 s review day, as QA sets it: minutes count as days.
+        assert_eq!(days_late(120, 299, 60), 2);
+        assert_eq!(days_late(120, 300, 0), 0);
+        assert_eq!(days_late(0, u64::MAX, 1), u16::MAX);
+    }
 
     #[test]
     fn ladder_up_and_cap_at_90() {

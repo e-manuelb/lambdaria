@@ -461,11 +461,18 @@ pub enum ServerMsg {
     /// The result of [`ClientMsg::AnswerQuestion`], with the explanation.
     /// `filled` is the completed code line of a `complete` question, only
     /// when right. After a wrong answer the same question is asked again.
+    /// `chapter` (M4) is, in a spaced review, the master's chapter the
+    /// question came from (not an answer); `None` in a chapter, and left
+    /// out of the JSON then.
     QuestionResult {
         id: QuestionId,
         right: bool,
         why: String,
         filled: Option<String>,
+        // Book ch. 6 (Option): "which chapter" only means something in a
+        // review; an older server's frame without it reads as `None`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        chapter: Option<u8>,
     },
     /// The chapter is done and recorded. `master_done` says whether every
     /// required chapter of the master is now done; `techniques` are those
@@ -489,12 +496,16 @@ pub enum ServerMsg {
     ReviewStarted { master: MasterId, questions: u8 },
     /// The review is over (sent after the right answer to its last
     /// question) and recorded: `passed` when no answer was wrong, and the
-    /// days until the master's next review. A [`ServerMsg::Progress`]
-    /// follows.
+    /// days until the master's next review. `missed` (M4) lists the
+    /// chapters with at least one wrong answer, sorted, each once; empty
+    /// (and left out of the JSON) when the review passed. A
+    /// [`ServerMsg::Progress`] follows.
     ReviewDone {
         master: MasterId,
         passed: bool,
         next_due_in_days: u32,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        missed: Vec<u8>,
     },
     /// A fight against `boss` started; its first [`ServerMsg::BossTurn`]
     /// follows.
@@ -1226,6 +1237,7 @@ mod tests {
                 right: true,
                 why: "why".to_string(),
                 filled: None,
+                chapter: None,
             },
             r#"{"v":2,"msg":{"type":"question_result","id":"c1-q1","right":true,"why":"why","filled":null}}"#,
         );
@@ -1265,12 +1277,48 @@ mod tests {
         );
         pinned(
             ServerMsg::ReviewDone {
-                master,
+                master: master.clone(),
                 passed: false,
                 next_due_in_days: 1,
+                missed: vec![1, 3],
             },
-            r#"{"v":2,"msg":{"type":"review_done","master":"round-trip-time","passed":false,"next_due_in_days":1}}"#,
+            r#"{"v":2,"msg":{"type":"review_done","master":"round-trip-time","passed":false,"next_due_in_days":1,"missed":[1,3]}}"#,
         );
+        pinned(
+            ServerMsg::ReviewDone {
+                master,
+                passed: true,
+                next_due_in_days: 7,
+                missed: Vec::new(),
+            },
+            r#"{"v":2,"msg":{"type":"review_done","master":"round-trip-time","passed":true,"next_due_in_days":7}}"#,
+        );
+        pinned(
+            ServerMsg::QuestionResult {
+                id: QuestionId::new("c2-q1").unwrap(),
+                right: false,
+                why: "why".to_string(),
+                filled: None,
+                chapter: Some(2),
+            },
+            r#"{"v":2,"msg":{"type":"question_result","id":"c2-q1","right":false,"why":"why","filled":null,"chapter":2}}"#,
+        );
+    }
+
+    /// A review's frames from a server older than `chapter` and `missed`
+    /// still decode, with neither (ADR 020: additive only).
+    #[test]
+    fn old_review_frames_still_decode() {
+        let result = r#"{"v":2,"msg":{"type":"question_result","id":"c1-q1","right":false,"why":"why","filled":null}}"#;
+        assert!(matches!(
+            decode::<ServerMsg>(result).unwrap(),
+            ServerMsg::QuestionResult { chapter: None, .. }
+        ));
+        let done = r#"{"v":2,"msg":{"type":"review_done","master":"round-trip-time","passed":false,"next_due_in_days":1}}"#;
+        let ServerMsg::ReviewDone { missed, .. } = decode::<ServerMsg>(done).unwrap() else {
+            panic!("expected ReviewDone");
+        };
+        assert!(missed.is_empty());
     }
 
     #[test]

@@ -50,6 +50,15 @@ pub struct ProgressView {
     /// review" first, then the longest overdue (M3 Task 12, ADR 031).
     /// Always empty for a guest: reviews are for accounts.
     pub reviews_due: Vec<MasterId>,
+    /// How many days late each due review is (M4 Task 4): 0 when it fell
+    /// due today, counted in UTC days of the server's review day (see
+    /// `review::days_late`). Every master of `reviews_due` has an entry.
+    /// Left out of the JSON when empty, and an older server's frame
+    /// without it reads as empty: the client then shows no chip.
+    // Book ch. 8 (BTreeMap): a map from master to its days late; sorted
+    // keys keep the JSON in the same order every time.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub reviews_late: BTreeMap<MasterId, u16>,
 }
 
 /// Why a boss cannot be fought yet. Sent in
@@ -576,9 +585,32 @@ mod tests {
         let view = ProgressView {
             progress: progress(&[("rtt", 2, true)], &["net-boss"]),
             reviews_due: Vec::new(),
+            reviews_late: BTreeMap::new(),
         };
         let wire = r#"{"chapters":{"rtt":{"required_done":2,"extra_done":true}},"bosses":["net-boss"],"reviews_due":[]}"#;
         assert_eq!(serde_json::to_string(&view).unwrap(), wire);
         assert_eq!(serde_json::from_str::<ProgressView>(wire).unwrap(), view);
+    }
+
+    #[test]
+    fn progress_view_with_days_late() {
+        let view = ProgressView {
+            progress: Progress::default(),
+            reviews_due: vec![m("dns"), m("rtt")],
+            reviews_late: BTreeMap::from([(m("dns"), 2), (m("rtt"), 0)]),
+        };
+        let wire = r#"{"chapters":{},"bosses":[],"reviews_due":["dns","rtt"],"reviews_late":{"dns":2,"rtt":0}}"#;
+        assert_eq!(serde_json::to_string(&view).unwrap(), wire);
+        assert_eq!(serde_json::from_str::<ProgressView>(wire).unwrap(), view);
+    }
+
+    /// A snapshot from a server older than `reviews_late` still decodes,
+    /// with no days late (ADR 020: additive only).
+    #[test]
+    fn old_progress_view_still_decodes() {
+        let old = r#"{"chapters":{},"bosses":[],"reviews_due":["dns"]}"#;
+        let view: ProgressView = serde_json::from_str(old).unwrap();
+        assert_eq!(view.reviews_due, [m("dns")]);
+        assert!(view.reviews_late.is_empty());
     }
 }

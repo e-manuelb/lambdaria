@@ -238,6 +238,7 @@ async fn review_only_when_due(pool: PgPool) {
             master: m("round-trip-time"),
             passed: true,
             next_due_in_days: 7,
+            missed: Vec::new(),
         }
     );
     assert!(reviews_due(&progress).is_empty());
@@ -440,6 +441,7 @@ async fn review_with_error_fails(pool: PgPool) {
             master: m("round-trip-time"),
             passed: false,
             next_due_in_days: 1,
+            missed: vec![1],
         }
     );
     assert!(reviews_due(&progress).is_empty());
@@ -677,4 +679,172 @@ async fn finished_master_always_has_a_review_row(pool: PgPool) {
         stored(&pool, ana, "round-trip-time").await,
         Some((0, (START + 3 * DAY) as i64, false))
     );
+}
+
+/// The progress snapshot an account gets on joining: its due reviews and
+/// how many days late each one is.
+async fn late_snapshot(
+    addr: std::net::SocketAddr,
+    cookie: &str,
+) -> (Vec<String>, Vec<(String, u16)>) {
+    let (_, _, progress) = studier(addr, Some(cookie)).await;
+    let view = progress.expect("an account gets a snapshot");
+    let due = view
+        .reviews_due
+        .iter()
+        .map(|id| id.as_str().to_string())
+        .collect();
+    let late = view
+        .reviews_late
+        .iter()
+        .map(|(id, days)| (id.as_str().to_string(), *days))
+        .collect();
+    (due, late)
+}
+
+/// Days late are counted in UTC days from the review's due time: 0 on the
+/// day it fell due, 1 from the next UTC midnight on, even a minute later.
+// Book ch. 11 (tests): the server reads the time through a manual
+// `Clock`, so the test moves it across days and midnights by hand instead
+// of waiting.
+#[sqlx::test]
+async fn reviews_late_counts_utc_days(pool: PgPool) {
+    let (_, cookie) = account(&pool, "Ana", Lang::En, 0).await;
+    let catalog = catalog(&pool, true).await;
+    let (settings, clock) = at_start();
+    let addr = spawn_study_server(settings, Some(pool.clone()), Some(catalog)).await;
+    let (mut rec, ..) = studier(addr, Some(&cookie)).await;
+
+    // Finished at 23:00 UTC: the review is due three days later, at 23:00.
+    clock.advance(23 * 3600);
+    finish_rtt(&mut rec).await;
+    drop(rec);
+    let rtt = || "round-trip-time".to_string();
+    // Not due yet: no entry.
+    assert_eq!(late_snapshot(addr, &cookie).await, (vec![], vec![]));
+
+    clock.advance(3 * DAY);
+    assert_eq!(
+        late_snapshot(addr, &cookie).await,
+        (vec![rtt()], vec![(rtt(), 0)])
+    );
+    // 23:59:59 the same day: still due today.
+    clock.advance(3599);
+    assert_eq!(late_snapshot(addr, &cookie).await.1, [(rtt(), 0)]);
+    // Two seconds later it is a new UTC day: one day late.
+    clock.advance(2);
+    assert_eq!(late_snapshot(addr, &cookie).await.1, [(rtt(), 1)]);
+    clock.advance(DAY);
+    assert_eq!(late_snapshot(addr, &cookie).await.1, [(rtt(), 2)]);
+    clock.advance(3 * DAY);
+    assert_eq!(late_snapshot(addr, &cookie).await.1, [(rtt(), 5)]);
+}
+
+/// With the review day shortened (`LAMBDARIA_REVIEW_DAY_SECS`), the days
+/// late are counted in those days.
+#[sqlx::test]
+async fn reviews_late_uses_the_review_day(pool: PgPool) {
+    let (ana, cookie) = account(&pool, "Ana", Lang::En, 0).await;
+    let clock = Clock::manual(START);
+    let day = std::time::Duration::from_secs(60);
+    let settings = Settings {
+        clock: clock.clone(),
+        review_day: day,
+        ..study_settings()
+    };
+    let done = ChapterProgress {
+        required_done: 1,
+        extra_done: false,
+    };
+    progress::save_chapters(
+        &pool,
+        ana,
+        &m("round-trip-time"),
+        done,
+        Some(FirstReview { now: START, day }),
+    )
+    .await
+    .unwrap();
+    let addr = spawn_study_server(settings, Some(pool.clone()), None).await;
+    // Due 3 "days" (180 s) after START, then two more.
+    clock.advance(5 * 60);
+    assert_eq!(
+        late_snapshot(addr, &cookie).await.1,
+        [("round-trip-time".to_string(), 2)]
+    );
+}
+
+/// In a review, each question's result names the chapter it came from;
+/// the chapter number is not an answer, and the question's own frame
+/// does not carry it.
+#[sqlx::test]
+async fn review_question_result_names_chapter(pool: PgPool) {
+    let (_, cookie) = account(&pool, "Ana", Lang::En, 0).await;
+    let catalog = catalog(&pool, true).await;
+    let (settings, clock) = at_start();
+    let addr = spawn_study_server(settings, Some(pool.clone()), Some(catalog)).await;
+    let (mut rec, ..) = studier(addr, Some(&cookie)).await;
+    finish_rtt(&mut rec).await;
+    clock.advance(3 * DAY);
+
+    rec.ask(start_review("round-trip-time")).await;
+    let asked = rec.ask(ClientMsg::NextQuestion).await;
+    let (question, pick) = pick_for(&asked, false);
+    let result = rec.ask(ClientMsg::AnswerQuestion { question, pick }).await;
+    assert!(
+        matches!(
+            result,
+            ServerMsg::QuestionResult {
+                right: false,
+                chapter: Some(1),
+                ..
+            }
+        ),
+        "{result:?}"
+    );
+    let asked = rec.next().await;
+    let (question, pick) = pick_for(&asked, true);
+    let result = rec.ask(ClientMsg::AnswerQuestion { question, pick }).await;
+    assert!(
+        matches!(
+            result,
+            ServerMsg::QuestionResult {
+                right: true,
+                chapter: Some(1),
+                ..
+            }
+        ),
+        "{result:?}"
+    );
+}
+
+/// A failed review's `ReviewDone` lists the chapters with a wrong answer;
+/// a passed one lists none.
+#[sqlx::test]
+async fn review_done_lists_missed_chapters(pool: PgPool) {
+    let (_, cookie) = account(&pool, "Ana", Lang::En, 0).await;
+    let catalog = catalog(&pool, true).await;
+    let (settings, clock) = at_start();
+    let addr = spawn_study_server(settings, Some(pool.clone()), Some(catalog)).await;
+    let (mut rec, ..) = studier(addr, Some(&cookie)).await;
+    finish_rtt(&mut rec).await;
+    clock.advance(3 * DAY);
+
+    // Two wrong answers to one question of chapter 1: listed once.
+    rec.ask(start_review("round-trip-time")).await;
+    let (done, _) = play_review(&mut rec, 2).await;
+    let ServerMsg::ReviewDone { passed, missed, .. } = &done else {
+        panic!("expected ReviewDone, got {done:?}");
+    };
+    assert!(!passed);
+    assert_eq!(missed, &[1]);
+
+    clock.advance(DAY);
+    rec.ask(start_review("round-trip-time")).await;
+    let (done, _) = play_review(&mut rec, 0).await;
+    let ServerMsg::ReviewDone { passed, missed, .. } = &done else {
+        panic!("expected ReviewDone, got {done:?}");
+    };
+    assert!(passed);
+    assert!(missed.is_empty());
 }

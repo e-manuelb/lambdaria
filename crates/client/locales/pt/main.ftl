@@ -368,6 +368,11 @@ backpack-guest-note = Seu progresso fica neste navegador; entre para mantê-lo.
 reviews-intro = Cada revisão tem 3 perguntas dos capítulos do mestre. Acertando tudo, a próxima demora mais para chegar.
 review-start = Revisar
 review-start-label = Revisar { $master }
+review-due-today = Para hoje
+review-late = { $days ->
+    [one] 1 dia de atraso
+   *[other] { $days } dias de atraso
+}
 reviews-empty-now = Nenhuma revisão pendente agora.
 reviews-guest = Revisões são para contas. Entre para recebê-las.
 dialogue-review = Hora de revisar o que vimos. { $count ->
@@ -383,6 +388,7 @@ review-passed = Você lembrou de tudo; próxima revisão em { $days ->
    *[other] { $days } dias
 }.
 review-failed = Algumas coisas escaparam; escolha um capítulo para revisar.
+review-slipped = Errou aqui
 review-due-tomorrow = A revisão volta amanhã.
 review-ladder = Escada de revisões
 review-ladder-step = { $days ->
