@@ -32,6 +32,7 @@ use axum::response::{IntoResponse, Response};
 use lambdaria_shared::protocol::{Lang, Look};
 use sqlx::{PgConnection, PgPool};
 
+pub(crate) use profile::set_track;
 pub use provider::{IdentityProvider, Provider, ProviderUser};
 
 /// Why an account request failed.

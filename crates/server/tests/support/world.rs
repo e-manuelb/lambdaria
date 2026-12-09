@@ -2,7 +2,10 @@
 //! next to the built-in JVM island and arena, the Java fixtures imported,
 //! and players that walk, sail and go through doors over the WebSocket.
 
+use std::io::{Read, Write};
+use std::net::SocketAddr;
 use std::path::Path;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -17,6 +20,7 @@ use lambdaria_shared::world::Place;
 use sqlx::PgPool;
 
 use super::chat::{Player, next_msg, progress_and_hidden, send};
+use super::content::fixtures;
 use super::study::{copy_tree, m, shown_at, study_trees};
 
 /// The fixture plaza's spawn and the front tile of its boat.
@@ -124,6 +128,55 @@ async fn import_java(pool: &PgPool, jvm_second: bool) -> Arc<Catalog> {
     ContentStore::load_active(pool)
         .await
         .expect("the catalog loads")
+}
+
+/// The content crate's track-variant fixtures (the core island `money`,
+/// whose master `cents` has Rust variants over Java originals, ADR 035)
+/// with the Java fixtures on top, imported with the quiz: an account can
+/// play `cents` and sail to `java/jvm` on the same server (M4 Task 8).
+pub async fn variants_catalog(pool: &PgPool) -> Arc<Catalog> {
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    let root = std::env::temp_dir().join(format!(
+        "lambdaria-world-variants-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let (content, quiz) = (root.join("content"), root.join("quiz"));
+    copy_tree(&fixtures().join("variants"), &content);
+    copy_tree(&fixtures().join("variants-quiz"), &quiz);
+    let java = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/java");
+    copy_tree(&java.join("content"), &content);
+    copy_tree(&java.join("quiz"), &quiz);
+    import::run(pool, &content, Some(&quiz), None)
+        .await
+        .expect("the variant and Java fixtures import");
+    ContentStore::load_active(pool)
+        .await
+        .expect("the catalog loads")
+}
+
+/// `GET /me` on the running server at `addr`, with the session `cookie`:
+/// the `track` it answers (`None` for `null`). A plain HTTP/1.1 request on
+/// a real socket, as a browser sends it.
+pub async fn me_track(addr: SocketAddr, cookie: &str) -> Option<String> {
+    let request = format!(
+        "GET /me HTTP/1.1\r\nHost: {addr}\r\nCookie: {cookie}\r\nConnection: close\r\n\r\n"
+    );
+    // Book ch. 16 (threads): the standard library's socket blocks, so it
+    // runs on Tokio's blocking pool, away from the server's tasks.
+    let answer = tokio::task::spawn_blocking(move || {
+        let mut stream = std::net::TcpStream::connect(addr).unwrap();
+        stream.write_all(request.as_bytes()).unwrap();
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).unwrap();
+        answer
+    })
+    .await
+    .unwrap();
+    let (head, body) = answer.split_once("\r\n\r\n").unwrap();
+    assert!(head.starts_with("HTTP/1.1 200"), "{head}");
+    let me: serde_json::Value = serde_json::from_str(body).unwrap();
+    me["track"].as_str().map(str::to_string)
 }
 
 /// Walks to `to` with a click, and waits until the walk is over (the

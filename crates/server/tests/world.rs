@@ -7,6 +7,9 @@
 //! The content is synthetic (`tests/fixtures/java` over the study and boss
 //! fixtures, ADR 004). The tests need a PostgreSQL through `DATABASE_URL`,
 //! as in `tests/study.rs`, for the catalog and the accounts.
+//!
+//! Sailing to a language track's island also switches an account's track
+//! (M4 Task 8, the plan's open question 13).
 
 use std::time::{Duration, Instant};
 
@@ -16,7 +19,8 @@ use lambdaria_server::progress;
 use lambdaria_shared::content::BossId;
 use lambdaria_shared::progress::{ChapterProgress, Missing};
 use lambdaria_shared::protocol::{
-    ClientMsg, ErrorCode, Lang, RoomKind, RoomName, SailRefusal, ServerMsg, TilePos, encode,
+    ClientMsg, ErrorCode, Lang, RoomKind, RoomName, SailRefusal, ServerMsg, SlotView, TilePos,
+    encode,
 };
 use lambdaria_shared::world::{Barred, Place};
 use sqlx::PgPool;
@@ -26,11 +30,11 @@ use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 mod support;
 
 use support::chat::{Player, account, assert_no_chat_pending, join, next_chat, say, send};
-use support::study::{m, spawn_study_server};
+use support::study::{m, slot, spawn_study_server};
 use support::world::{
     ARENA_DOOR, ARENA_DOOR_FRONT, ARENA_ENTRY, ARENA_EXIT, ISLAND_SPAWN, JVM_MASTER, PLAZA_DOCK,
-    PLAZA_SPAWN, island, java_catalog, jvm, locked_catalog, next_own, play_jvm_master, sail,
-    sail_from_dock, walk_to, welcomed, world_settings,
+    PLAZA_SPAWN, island, java_catalog, jvm, locked_catalog, me_track, next_own, play_jvm_master,
+    sail, sail_from_dock, variants_catalog, walk_to, welcomed, world_settings,
 };
 
 fn island_room(n: u32, lang: Lang) -> RoomName {
@@ -557,6 +561,178 @@ async fn sail_to_an_arena_is_a_bad_message(pool: PgPool) {
     assert_in_plaza(&mut guest).await;
 }
 
+/// The track stored for `account` (the M2 column `/me` reads).
+async fn stored_track(pool: &PgPool, account: i64) -> Option<String> {
+    sqlx::query_scalar("SELECT track FROM accounts WHERE id = $1")
+        .bind(account)
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+/// Every account and its stored track, by id.
+async fn all_tracks(pool: &PgPool) -> Vec<(i64, Option<String>)> {
+    sqlx::query_as("SELECT id, track FROM accounts ORDER BY id")
+        .fetch_all(pool)
+        .await
+        .unwrap()
+}
+
+/// Waits until the server has handled everything `player` sent: a sail
+/// to an island no outline has is refused only after the messages before
+/// it, so the write that follows an accepted sail is done by then.
+async fn settled(player: &mut Player) {
+    let nowhere = Place::Island(island("java/nowhere"));
+    assert_eq!(
+        sail_refused(player, nowhere).await,
+        (SailRefusal::UnknownIsland, None)
+    );
+}
+
+#[sqlx::test]
+async fn sail_to_track_island_sets_track(pool: PgPool) {
+    let catalog = java_catalog(&pool).await;
+    let addr = spawn_study_server(world_settings(), Some(pool.clone()), Some(catalog)).await;
+    // The test accounts are made on the Rust track.
+    let (id, cookie) = account(&pool, "Ada", Lang::En, 0).await;
+    assert_eq!(me_track(addr, &cookie).await.as_deref(), Some("rust"));
+    let mut ada = join(addr, Some(&cookie), Lang::En).await;
+
+    assert_eq!(
+        sail_from_dock(&mut ada, jvm()).await,
+        island_room(1, Lang::En)
+    );
+    settled(&mut ada).await;
+    assert_eq!(stored_track(&pool, id).await.as_deref(), Some("java"));
+    assert_eq!(me_track(addr, &cookie).await.as_deref(), Some("java"));
+}
+
+#[sqlx::test]
+async fn sail_to_core_keeps_track(pool: PgPool) {
+    let catalog = java_catalog(&pool).await;
+    let addr = spawn_study_server(world_settings(), Some(pool.clone()), Some(catalog)).await;
+    let (id, cookie) = account(&pool, "Ada", Lang::En, 0).await;
+    let mut ada = join(addr, Some(&cookie), Lang::En).await;
+    walk_to(&mut ada, PLAZA_DOCK).await;
+
+    // No core island has a map until Task 17, so a sail to one is still
+    // refused; the core's rule itself is `world::track_set_by`'s unit
+    // test. The track stays.
+    let core = Place::Island(island("core/algorithms"));
+    assert_eq!(
+        sail_refused(&mut ada, core).await,
+        (SailRefusal::NoMap, None)
+    );
+    settled(&mut ada).await;
+    assert_eq!(stored_track(&pool, id).await.as_deref(), Some("rust"));
+
+    // To Java and back: the plaza is no track, so Java stays.
+    sail(&mut ada, jvm()).await;
+    sail_from_dock(&mut ada, Place::Plaza).await;
+    settled(&mut ada).await;
+    assert_eq!(stored_track(&pool, id).await.as_deref(), Some("java"));
+    assert_eq!(me_track(addr, &cookie).await.as_deref(), Some("java"));
+}
+
+#[sqlx::test]
+async fn refused_sail_keeps_track(pool: PgPool) {
+    // Away from the dock: `NotAtDock`, from the room.
+    let catalog = java_catalog(&pool).await;
+    let addr = spawn_study_server(world_settings(), Some(pool.clone()), Some(catalog)).await;
+    let (id, cookie) = account(&pool, "Ada", Lang::En, 0).await;
+    let mut ada = join(addr, Some(&cookie), Lang::En).await;
+    let (reason, _) = sail_refused(&mut ada, jvm()).await;
+    assert_eq!(reason, SailRefusal::NotAtDock);
+    settled(&mut ada).await;
+    assert_eq!(stored_track(&pool, id).await.as_deref(), Some("rust"));
+    drop(ada);
+
+    // At the dock but locked: `Locked`, from the rule.
+    let catalog = locked_catalog(&pool).await;
+    let addr = spawn_study_server(world_settings(), Some(pool.clone()), Some(catalog)).await;
+    let mut ada = join(addr, Some(&cookie), Lang::En).await;
+    walk_to(&mut ada, PLAZA_DOCK).await;
+    let (reason, _) = sail_refused(&mut ada, jvm()).await;
+    assert!(matches!(reason, SailRefusal::Locked(_)), "{reason:?}");
+    settled(&mut ada).await;
+    assert_eq!(stored_track(&pool, id).await.as_deref(), Some("rust"));
+}
+
+#[sqlx::test]
+async fn guest_sail_stores_nothing(pool: PgPool) {
+    let catalog = java_catalog(&pool).await;
+    let addr = spawn_study_server(world_settings(), Some(pool.clone()), Some(catalog)).await;
+    account(&pool, "Ada", Lang::En, 0).await;
+    let before = all_tracks(&pool).await;
+    let mut guest = join(addr, None, Lang::En).await;
+
+    assert_eq!(
+        sail_from_dock(&mut guest, jvm()).await,
+        island_room(1, Lang::En)
+    );
+    settled(&mut guest).await;
+    assert_eq!(all_tracks(&pool).await, before, "no row written or added");
+}
+
+/// Starts chapter 1 of `cents` (the variant fixtures) and opens its trap:
+/// the code and its language, as this player's track picks them.
+async fn cents_trap(player: &mut Player) -> (String, String) {
+    send(
+        player,
+        ClientMsg::StartChapter {
+            master: m("cents"),
+            chapter: 1,
+        },
+    )
+    .await;
+    let started = next_own(player).await;
+    assert!(
+        matches!(started, ServerMsg::ChapterStarted { .. }),
+        "{started:?}"
+    );
+    send(
+        player,
+        ClientMsg::OpenSlot {
+            slot: slot("c1-trap"),
+        },
+    )
+    .await;
+    match next_own(player).await {
+        ServerMsg::SlotOpened {
+            view: SlotView::Trap { code, lang, .. },
+            ..
+        } => (code, lang),
+        other => panic!("expected the trap, got {other:?}"),
+    }
+}
+
+#[sqlx::test]
+async fn variant_follows_new_track_next_chapter(pool: PgPool) {
+    let catalog = variants_catalog(&pool).await;
+    let addr = spawn_study_server(world_settings(), Some(pool.clone()), Some(catalog)).await;
+    let (_, cookie) = account(&pool, "Ada", Lang::En, 0).await;
+    let mut ada = join(addr, Some(&cookie), Lang::En).await;
+
+    // On the Rust track: the Rust variant.
+    let (code, lang) = cents_trap(&mut ada).await;
+    assert!(code.starts_with("fn main()"), "{code}");
+    assert_eq!(lang, "rust");
+
+    // Sailing to Java's archipelago: the next chapter, on the same
+    // connection, shows the Java originals, and so does `/me`.
+    sail_from_dock(&mut ada, jvm()).await;
+    let (code, lang) = cents_trap(&mut ada).await;
+    assert!(code.starts_with("long a = 150;"), "{code}");
+    assert_eq!(lang, "java");
+    assert_eq!(me_track(addr, &cookie).await.as_deref(), Some("java"));
+
+    // And on a new connection, read from the stored track.
+    drop(ada);
+    let mut ada = join(addr, Some(&cookie), Lang::En).await;
+    let (_, lang) = cents_trap(&mut ada).await;
+    assert_eq!(lang, "java");
+}
+
 /// The QA demo (M4 Task 7): a guest's whole tour over the WebSocket, with
 /// a transcript of what it sent and what decided each step. Ignored in
 /// the normal run; `m4-t7-tools/run-demo.sh` runs it with `--ignored` and
@@ -657,6 +833,66 @@ async fn qa_demo_guest_world_tour(pool: PgPool) {
     send(&mut guest, sent).await;
     let refused = next_own(&mut guest).await;
     note(format!("< {}", encode(&refused)));
+
+    if let Ok(path) = std::env::var("LAMBDARIA_DEMO_OUT") {
+        std::fs::write(path, log.join("\n") + "\n").unwrap();
+    }
+}
+
+/// The QA demo of M4 Task 8: an account on the Rust track sails to
+/// `java/jvm`, and then a core chapter shows the Java variant and `/me`
+/// answers `java`. Ignored in the normal run; run it with `--ignored` and
+/// `LAMBDARIA_DEMO_OUT` set to where the transcript goes (printed
+/// otherwise). Only `java/jvm` has a map until Task 17, and the real
+/// plaza gets its boat in Task 10, so the demo drives the same server
+/// (real `/ws`, real `/me` over HTTP, real Postgres) the tests do.
+#[sqlx::test]
+#[ignore = "the QA demo; run it with --ignored"]
+async fn qa_demo_account_sails_to_java(pool: PgPool) {
+    let catalog = variants_catalog(&pool).await;
+    let addr = spawn_study_server(world_settings(), Some(pool.clone()), Some(catalog)).await;
+    let (id, cookie) = account(&pool, "Ada", Lang::En, 0).await;
+    let mut log: Vec<String> = Vec::new();
+    let mut note = |line: String| {
+        println!("{line}");
+        log.push(line);
+    };
+
+    note(format!(
+        "GET /me -> track {:?}",
+        me_track(addr, &cookie).await
+    ));
+    let mut ada = join(addr, Some(&cookie), Lang::En).await;
+    note(format!("account joined at {:?}", ada.pos));
+    let (code, lang) = cents_trap(&mut ada).await;
+    note(format!(
+        "core chapter cents/1, trap: lang {lang:?}, first line {:?}",
+        code.lines().next().unwrap_or_default()
+    ));
+
+    note(format!("walks to the plaza dock front tile {PLAZA_DOCK:?}"));
+    walk_to(&mut ada, PLAZA_DOCK).await;
+    note(format!("> {}", encode(&ClientMsg::Sail { to: jvm() })));
+    let room = sail(&mut ada, jvm()).await;
+    note(format!(
+        "< welcome {} at {:?}",
+        serde_json::to_string(&room).unwrap(),
+        ada.pos
+    ));
+
+    let (code, lang) = cents_trap(&mut ada).await;
+    note(format!(
+        "core chapter cents/1 again, trap: lang {lang:?}, first line {:?}",
+        code.lines().next().unwrap_or_default()
+    ));
+    note(format!(
+        "GET /me -> track {:?}",
+        me_track(addr, &cookie).await
+    ));
+    note(format!(
+        "accounts.track in Postgres -> {:?}",
+        stored_track(&pool, id).await
+    ));
 
     if let Ok(path) = std::env::var("LAMBDARIA_DEMO_OUT") {
         std::fs::write(path, log.join("\n") + "\n").unwrap();
