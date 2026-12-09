@@ -1,0 +1,140 @@
+id = "rust-vec-string-hashmap"
+order = 1
+techniques = ["reserve-the-capacity", "strings-are-bytes", "entry-not-get-then-insert"]
+topic = "collections-generics"
+
+[npc_look]
+skin = "#a8714a"
+hair = "#4a3426"
+shirt = "#c2793d"
+pants = "#3a3550"
+hat = "#6b8f5a"
+glasses = true
+hair_style = "long"
+bun = true
+dress = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "estoque_da_prateleira.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin estoque_da_prateleira"
+
+[[chapters.files]]
+name = "busca_segura.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin busca_segura"
+
+[[chapters.files]]
+name = "incidente-indice-fora.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "bytes_e_letras.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin bytes_e_letras"
+
+[[chapters.files]]
+name = "letras_por_posicao.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin letras_por_posicao"
+
+[[chapters.files]]
+name = "armadilha.rs"
+role = "trap"
+lang = "rust"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "contagem_de_palavras.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin contagem_de_palavras"
+
+[[chapters.files]]
+name = "chave_movida.rs"
+role = "example"
+lang = "rust"
+command = "cargo build --bin chave_movida"
+
+[[chapters.files]]
+name = "incidente-contagem-zerada.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "livro_ordenado.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin livro_ordenado"
+
+[[chapters.files]]
+name = "ordem_do_hash.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin ordem_do_hash"
+
+[[chapters.files]]
+name = "incidente-ordem-muda.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "fila_de_pedidos.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin fila_de_pedidos"
+
+[[chapters.files]]
+name = "escolha_de_colecao.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin escolha_de_colecao"
