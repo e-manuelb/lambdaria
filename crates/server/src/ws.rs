@@ -957,6 +957,9 @@ impl Session {
             }
             Ok(ClientMsg::DrinkCoffee) => return self.on_boss(BossRequest::Coffee).await,
             Ok(ClientMsg::LeaveBoss) => return self.on_boss(BossRequest::Leave).await,
+            // Sailing is judged from M4 Task 7; until then the server
+            // answers as one from before it would.
+            Ok(ClientMsg::Sail { .. }) => return self.reply_error(ErrorCode::BadMessage).await,
             Err(DecodeError::Malformed) => return self.reply_error(ErrorCode::BadMessage).await,
             Err(DecodeError::Version { got }) => {
                 tracing::info!(got, "closing client with another protocol version");

@@ -14,11 +14,12 @@ pub use crate::chat::{ChatAccess, ChatRefusal, MessageId};
 pub use crate::content::{BossId, IslandRef, MasterId, QuestionId, SlotId, TechniqueId};
 pub use crate::lang::Lang;
 pub use crate::map::{Facing, Seat, TilePos};
-pub use crate::progress::ProgressView;
+pub use crate::progress::{Missing, ProgressView};
 pub use crate::study::{
     BossLines, BossPick, BossRefusal, BossView, Pick, QuestionView, Receipt, ReceiptKind, SlotView,
     StudyRefusal, TicketView,
 };
+pub use crate::world::{Barred, Place};
 
 /// Version of the wire format. Bump it on any incompatible change.
 ///
@@ -43,7 +44,11 @@ pub use crate::study::{
 /// [`ServerMsg::IslandOpened`] and an optional `boss` in
 /// [`ServerMsg::BossOver`] (ADR 031), and the boss's lines, the turn's
 /// counters, a ticket's header and code options in the boss messages
-/// (ADR 033), all optional fields.
+/// (ADR 033), all optional fields, and the places of the world (ADR 040):
+/// [`RoomKind::Island`] and [`RoomKind::Arena`], an optional `place` in
+/// [`RoomName`] left out of the JSON for the plaza and the study room,
+/// [`ClientMsg::Sail`], [`ServerMsg::SailRefused`] and
+/// [`ServerMsg::DoorRefused`].
 /// All are new
 /// messages an older client cannot decode and drops, and an older server
 /// answers with [`ErrorCode::BadMessage`] and keeps the connection.
@@ -207,10 +212,22 @@ pub enum RoomKind {
     /// The study room behind the Rust Academy's door (ADR 020).
     #[serde(rename = "room-study")]
     StudyRoom,
+    /// An island of a plaza instance, reached by boat (ADR 040). Added in
+    /// M4: an older client cannot decode a `Welcome` naming it and skips
+    /// the frame, but only a `Sail`, which it cannot send, leads there.
+    #[serde(rename = "room-island")]
+    Island,
+    /// An island's boss arena, behind its door (ADR 040). Added in M4,
+    /// like `Island`.
+    #[serde(rename = "room-arena")]
+    Arena,
 }
 
 impl RoomKind {
-    /// Every kind, so tests can check each one has a translation.
+    /// Every kind the client names with a Fluent key, so tests can check
+    /// each one has a translation. The island and the arena are not here
+    /// yet: the client names them after their island, from the content,
+    /// and their keys come with the client in M4 Task 9.
     pub const ALL: [RoomKind; 2] = [RoomKind::Plaza, RoomKind::StudyRoom];
 
     /// The Fluent key of the room's name, as written on the wire.
@@ -218,6 +235,8 @@ impl RoomKind {
         match self {
             RoomKind::Plaza => "room-plaza",
             RoomKind::StudyRoom => "room-study",
+            RoomKind::Island => "room-island",
+            RoomKind::Arena => "room-arena",
         }
     }
 
@@ -255,6 +274,11 @@ pub struct RoomName {
     /// it as `Lang::Pt`, the only language before M2.
     #[serde(default)]
     pub lang: Lang,
+    /// For an island or an arena, which island (M4, ADR 040). `None` for
+    /// the plaza and the study room, and left out of the JSON then, so
+    /// their names are as before and an older sender's read as `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<IslandRef>,
 }
 
 /// Messages the client sends to the server.
@@ -357,6 +381,12 @@ pub enum ClientMsg {
     DrinkCoffee,
     /// Stop the fight, keeping nothing.
     LeaveBoss,
+    /// Sail to `to` (ADR 040): from the plaza's sailing point to an island,
+    /// or back from an island's. The server checks the tile it has the
+    /// player on and `world::may_enter`, never the client's word, and
+    /// answers by moving the player (a new `Welcome`) or with
+    /// [`ServerMsg::SailRefused`].
+    Sail { to: Place },
 }
 
 /// Messages the server sends to the client.
@@ -575,6 +605,49 @@ pub enum ServerMsg {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         line: Option<String>,
     },
+    /// The last [`ClientMsg::Sail`] was refused, and the player did not
+    /// move (ADR 040).
+    SailRefused { reason: SailRefusal },
+    /// The door the player tried (the arena's) stays shut; `reason` says
+    /// what is missing, which the door shows (ADR 040).
+    DoorRefused { reason: Barred },
+}
+
+/// Why a [`ClientMsg::Sail`] was refused: a [`Barred`] reason, with the
+/// same wire name, or one about the sailing itself. Written as
+/// `{"locked": {...}}`, `"sign_in_to_play"`, `"no_map"`,
+/// `"unknown_island"`, `"not_at_dock"` or `"slow_down"`.
+// Book ch. 6 (enums): the reasons are listed flat rather than wrapped in a
+// `Barred(Barred)` variant, so the wire stays one level deep and the
+// client matches one enum; `From<Barred>` below keeps them in step.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SailRefusal {
+    /// See [`Barred::Locked`].
+    Locked(Missing),
+    /// See [`Barred::SignInToPlay`].
+    SignInToPlay,
+    /// See [`Barred::NoMap`].
+    NoMap,
+    /// See [`Barred::UnknownIsland`].
+    UnknownIsland,
+    /// The player is not standing on a sailing point, or is still walking.
+    NotAtDock,
+    /// Over the rate limit for sailing; the message was dropped.
+    SlowDown,
+}
+
+// Book ch. 10 (traits): `From` lets the server write
+// `may_enter(...).map_err(SailRefusal::from)`, and gives `into()` for free.
+impl From<Barred> for SailRefusal {
+    fn from(barred: Barred) -> SailRefusal {
+        match barred {
+            Barred::Locked(missing) => SailRefusal::Locked(missing),
+            Barred::SignInToPlay => SailRefusal::SignInToPlay,
+            Barred::NoMap => SailRefusal::NoMap,
+            Barred::UnknownIsland => SailRefusal::UnknownIsland,
+        }
+    }
 }
 
 /// Why the server rejected a client frame, or could not serve the client.
@@ -748,6 +821,7 @@ mod tests {
                 key: RoomKind::Plaza,
                 n: 1,
                 lang: Lang::En,
+                place: None,
             },
             players: vec![ana()],
         };
@@ -776,6 +850,7 @@ mod tests {
                 key: RoomKind::Plaza,
                 n: 2,
                 lang: Lang::Pt,
+                place: None,
             }
         );
         let room: RoomName =
@@ -783,17 +858,166 @@ mod tests {
         assert_eq!(room.lang, Lang::En);
     }
 
-    /// `key()` matches the wire name of every kind, and `ALL` lists them all.
+    /// A plaza or study room's name, from any server, has no `place`; an
+    /// island's or an arena's names its island (M4).
+    #[test]
+    fn room_name_without_place_decodes() {
+        let room: RoomName =
+            serde_json::from_str(r#"{"key":"room-plaza","n":1,"lang":"en"}"#).unwrap();
+        assert_eq!(room.place, None);
+        // Left out of the JSON when empty, so the plaza's name is as before.
+        assert_eq!(
+            serde_json::to_string(&room).unwrap(),
+            r#"{"key":"room-plaza","n":1,"lang":"en"}"#
+        );
+        let island = RoomName {
+            key: RoomKind::Island,
+            n: 1,
+            lang: Lang::Pt,
+            place: Some(IslandRef::try_from("java/jvm".to_string()).unwrap()),
+        };
+        let wire = r#"{"key":"room-island","n":1,"lang":"pt","place":"java/jvm"}"#;
+        assert_eq!(serde_json::to_string(&island).unwrap(), wire);
+        assert_eq!(serde_json::from_str::<RoomName>(wire).unwrap(), island);
+        let arena: RoomName =
+            serde_json::from_str(r#"{"key":"room-arena","n":2,"lang":"en","place":"java/jvm"}"#)
+                .unwrap();
+        assert_eq!(arena.key, RoomKind::Arena);
+    }
+
+    /// What a client from before M4 does with a `Welcome` to an island: its
+    /// `RoomKind` has no `room-island`, so the frame does not decode and it
+    /// skips it, as it skips any unknown message (ADR 020). It never gets
+    /// one in practice, since only a `Sail` (which it cannot send) leads
+    /// there. Replayed here with the M3 shapes of `RoomKind` and `RoomName`.
+    #[test]
+    fn unknown_room_kind_is_skipped_by_old_decoder() {
+        // Book ch. 6 (enums): the old enum simply has no `Island` variant.
+        #[derive(Debug, Deserialize)]
+        #[allow(dead_code)]
+        enum OldRoomKind {
+            #[serde(rename = "room-plaza")]
+            Plaza,
+            #[serde(rename = "room-study")]
+            StudyRoom,
+        }
+        #[derive(Debug, Deserialize)]
+        #[allow(dead_code)]
+        struct OldRoomName {
+            key: OldRoomKind,
+            n: u32,
+            #[serde(default)]
+            lang: Lang,
+        }
+        #[derive(Debug, Deserialize)]
+        #[serde(tag = "type", rename_all = "snake_case")]
+        #[allow(dead_code)]
+        enum OldServerMsg {
+            Welcome {
+                you: PlayerId,
+                room: OldRoomName,
+                players: Vec<PlayerView>,
+            },
+        }
+        let welcome = |key: RoomKind, place: Option<&str>| {
+            encode(&ServerMsg::Welcome {
+                you: PlayerId(7),
+                room: RoomName {
+                    key,
+                    n: 1,
+                    lang: Lang::En,
+                    place: place.map(|key| IslandRef::try_from(key.to_string()).unwrap()),
+                },
+                players: vec![ana()],
+            })
+        };
+        for key in [RoomKind::Island, RoomKind::Arena] {
+            assert!(matches!(
+                decode::<OldServerMsg>(&welcome(key, Some("java/jvm"))),
+                Err(DecodeError::Malformed)
+            ));
+        }
+        // The plaza's `Welcome` still decodes, exactly as before.
+        assert!(decode::<OldServerMsg>(&welcome(RoomKind::Plaza, None)).is_ok());
+    }
+
+    /// `key()` matches the wire name of every kind, and `ALL` lists the
+    /// kinds named by a Fluent key today.
     #[test]
     fn room_kind_keys() {
-        for kind in RoomKind::ALL {
+        for kind in [
+            RoomKind::Plaza,
+            RoomKind::StudyRoom,
+            RoomKind::Island,
+            RoomKind::Arena,
+        ] {
             let wire = serde_json::to_string(&kind).unwrap();
             assert_eq!(wire, format!("\"{}\"", kind.key()));
             // Stops compiling when a kind is added, as a reminder to add it
-            // to `ALL`.
+            // to this list and, once the client names it, to `ALL`.
             match kind {
-                RoomKind::Plaza | RoomKind::StudyRoom => {}
+                RoomKind::Plaza | RoomKind::StudyRoom => assert!(RoomKind::ALL.contains(&kind)),
+                RoomKind::Island | RoomKind::Arena => {}
             }
+        }
+    }
+
+    #[test]
+    fn sailing_and_door_wire_format() {
+        let jvm = IslandRef::try_from("java/jvm".to_string()).unwrap();
+        pinned(
+            ClientMsg::Sail {
+                to: Place::Island(jvm.clone()),
+            },
+            r#"{"v":2,"msg":{"type":"sail","to":{"island":"java/jvm"}}}"#,
+        );
+        pinned(
+            ClientMsg::Sail { to: Place::Plaza },
+            r#"{"v":2,"msg":{"type":"sail","to":"plaza"}}"#,
+        );
+        pinned(
+            ServerMsg::SailRefused {
+                reason: SailRefusal::NotAtDock,
+            },
+            r#"{"v":2,"msg":{"type":"sail_refused","reason":"not_at_dock"}}"#,
+        );
+        pinned(
+            ServerMsg::SailRefused {
+                reason: SailRefusal::SlowDown,
+            },
+            r#"{"v":2,"msg":{"type":"sail_refused","reason":"slow_down"}}"#,
+        );
+        pinned(
+            ServerMsg::SailRefused {
+                reason: SailRefusal::from(Barred::SignInToPlay),
+            },
+            r#"{"v":2,"msg":{"type":"sail_refused","reason":"sign_in_to_play"}}"#,
+        );
+        pinned(
+            ServerMsg::SailRefused {
+                reason: SailRefusal::from(Barred::Locked(Missing::Bosses(vec![
+                    BossId::new("jvm-golem").unwrap(),
+                ]))),
+            },
+            r#"{"v":2,"msg":{"type":"sail_refused","reason":{"locked":{"bosses":["jvm-golem"]}}}}"#,
+        );
+        pinned(
+            ServerMsg::DoorRefused {
+                reason: Barred::Locked(Missing::Masters(vec![MasterId::new("jit").unwrap()])),
+            },
+            r#"{"v":2,"msg":{"type":"door_refused","reason":{"locked":{"masters":["jit"]}}}}"#,
+        );
+        // Every `Barred` reason has a `SailRefusal` with the same wire name.
+        for barred in [
+            Barred::Locked(Missing::IslandLocked(jvm)),
+            Barred::SignInToPlay,
+            Barred::NoMap,
+            Barred::UnknownIsland,
+        ] {
+            assert_eq!(
+                serde_json::to_string(&SailRefusal::from(barred.clone())).unwrap(),
+                serde_json::to_string(&barred).unwrap()
+            );
         }
     }
 

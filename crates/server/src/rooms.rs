@@ -260,6 +260,7 @@ impl Rooms {
             key: RoomKind::Plaza,
             n: key.1,
             lang,
+            place: None,
         };
         let plaza_room = plazas.entry(key).or_insert_with(|| {
             tracing::info!(lang = lang.tag(), plaza = key.1, "opened a plaza");
@@ -444,7 +445,12 @@ impl Rooms {
                 Some(interior) => interior.inbox.clone(),
                 None => {
                     // The interior speaks its plaza's language.
-                    let name = RoomName { key: kind, n, lang };
+                    let name = RoomName {
+                        key: kind,
+                        n,
+                        lang,
+                        place: None,
+                    };
                     let inbox = room::spawn(name, map);
                     plaza_room.interiors.push(Interior {
                         kind,
@@ -468,7 +474,12 @@ impl Rooms {
             announce: true,
         });
         member.inbox = inbox;
-        member.room = RoomName { key: kind, n, lang };
+        member.room = RoomName {
+            key: kind,
+            n,
+            lang,
+            place: None,
+        };
         tracing::info!(lang = lang.tag(), plaza = n, "guest went through a door");
     }
 
