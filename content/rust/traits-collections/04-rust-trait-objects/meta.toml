@@ -1,0 +1,127 @@
+id = "rust-trait-objects"
+order = 4
+techniques = ["generics-first-dyn-for-mixed-lists", "keep-dyn-traits-small", "implement-from-and-get-into"]
+topic = "collections-generics"
+
+[npc_look]
+skin = "#a86f4a"
+hair = "#3a2e2a"
+shirt = "#6b4fa0"
+pants = "#2f3342"
+hat = "#4a7fa5"
+glasses = true
+beard = true
+beard_color = "#3a2e2a"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "tomadas.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin tomadas"
+
+[[chapters.files]]
+name = "lista_sem_tamanho.rs"
+role = "example"
+lang = "rust"
+command = "cargo build --bin lista_sem_tamanho"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "dois_caminhos.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin dois_caminhos"
+
+[[chapters.files]]
+name = "dois_tipos.rs"
+role = "example"
+lang = "rust"
+command = "cargo build --bin dois_tipos"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "compativel.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin compativel"
+
+[[chapters.files]]
+name = "incompativel.rs"
+role = "example"
+lang = "rust"
+command = "cargo build --bin incompativel"
+
+[[chapters.files]]
+name = "incidente-nao-compativel.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "converter.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin converter"
+
+[[chapters.files]]
+name = "estreitando.rs"
+role = "example"
+lang = "rust"
+command = "cargo build --bin estreitando"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "mostrar_e_somar.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin mostrar_e_somar"
+
+[[chapters.files]]
+name = "heranca.rs"
+role = "example"
+lang = "rust"
+command = "cargo build --bin heranca"
+
+[[chapters.files]]
+name = "armadilha.rs"
+role = "trap"
+lang = "rust"
+slot = "c5-trap-1"
