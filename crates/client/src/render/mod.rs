@@ -23,6 +23,10 @@
 //!   canvases and a capped cache.
 //! - `boss`: the boss figures of the battle screen (M3 Task 19), drawn
 //!   pixel by pixel in their island's palette, every pose and frame.
+//! - `worldmap`: the world map of the dock panel (M4 Task 11): the real
+//!   archipelagos' outlines (`worldmap_outlines`, baked from OpenStreetMap
+//!   data by `tools/worldmap/bake.mjs`), each track's biome, the island
+//!   states, links, routes, markers and where the banners go.
 //!
 //! Every module but `cache`, `bubbles` and `topdown::cache` is free of
 //! browser APIs, so its tests run on the host with `cargo test`.
@@ -47,3 +51,5 @@ pub mod paint;
 pub mod palette;
 pub mod rect;
 pub mod topdown;
+pub mod worldmap;
+pub mod worldmap_outlines;
