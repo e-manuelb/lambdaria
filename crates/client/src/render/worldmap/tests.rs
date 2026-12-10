@@ -270,6 +270,39 @@ fn labels_do_not_overlap() {
     assert_eq!(go.sub, None);
 }
 
+/// How far each island near the boat is from it: the shortest straight
+/// line from one of its painted pixels to that island's land, by island.
+fn boat_distances(at: (i32, i32)) -> Vec<(usize, f32)> {
+    let geo = geometry();
+    let boat: Vec<(i32, i32)> = boat_pixels()
+        .iter()
+        .map(|(x, y)| (at.0 + x, at.1 + y))
+        .collect();
+    let mut near: Vec<(usize, f32)> = Vec::new();
+    let r = 20;
+    for my in at.1 - r..at.1 + 8 + r {
+        for mx in at.0 - r..at.0 + 9 + r {
+            if !(0..MAP_W).contains(&mx) || !(0..MAP_H).contains(&my) {
+                continue;
+            }
+            let k = geo.own[(my * MAP_W + mx) as usize];
+            if k < 0 {
+                continue;
+            }
+            let d = boat
+                .iter()
+                .map(|(bx, by)| ((bx - mx) as f32).hypot((by - my) as f32))
+                .fold(f32::MAX, f32::min);
+            match near.iter_mut().find(|(j, _)| *j == k as usize) {
+                Some((_, best)) => *best = best.min(d),
+                None => near.push((k as usize, d)),
+            }
+        }
+    }
+    near.sort_by(|a, b| a.1.total_cmp(&b.1));
+    near
+}
+
 #[test]
 fn you_are_here_follows_place() {
     let boat = |view: &MapView| {
@@ -280,19 +313,31 @@ fn you_are_here_follows_place() {
     };
     let mut view = java_progress();
     assert_eq!(boat(&view), baked::DOCK, "at the plaza: the dock");
-    let jvm = island_index(Track::Java, 0).unwrap();
-    view.here = Here::Island(jvm);
-    let (x, y) = boat(&view);
-    let (a, b, c, d) = geometry().islands[jvm].bounds;
-    assert!(
-        x >= a - 12 && x <= c + 12 && y >= b - 12 && y <= d + 12,
-        "the boat at ({x}, {y}) is by JVM {:?}",
-        (a, b, c, d)
-    );
+    // On every island, the boat sits against that island's own land: at
+    // most 4 pixels from it, never on it, and no other island is closer.
+    let mut seen = Vec::new();
+    for k in 0..baked::ISLANDS.len() {
+        view.here = Here::Island(k);
+        let at = boat(&view);
+        let near = boat_distances(at);
+        let own = near.iter().find(|(j, _)| *j == k).map(|(_, d)| *d);
+        assert!(
+            own.is_some_and(|d| d > 0.0 && d <= 4.0),
+            "island {k}: the boat at {at:?} is {own:?} px from its land (nearest {near:?})"
+        );
+        assert_eq!(
+            near[0].0, k,
+            "island {k}: the boat at {at:?} is nearer island {} ({near:?})",
+            near[0].0
+        );
+        seen.push(at);
+    }
     // Another island, another place; and the picture changes with it.
+    let jvm = island_index(Track::Java, 0).unwrap();
     let networking = island_index(Track::Core, 0).unwrap();
+    assert_ne!(seen[jvm], seen[networking]);
+    view.here = Here::Island(jvm);
     let mut there = view.clone();
     there.here = Here::Island(networking);
-    assert_ne!(boat(&there), (x, y));
     assert_ne!(paint(&there), paint(&view));
 }

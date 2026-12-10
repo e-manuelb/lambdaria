@@ -469,6 +469,17 @@ impl IslandGeo {
         (b..=d).find(|y| self.land(x, *y)).unwrap_or(b)
     }
 
+    /// How far map pixel `(x, y)` is from this island's land (huge off
+    /// its small grid).
+    fn gap(&self, x: i32, y: i32) -> f32 {
+        let (lx, ly) = (x - self.x0, y - self.y0);
+        if lx >= 0 && ly >= 0 && lx < self.w && ly < self.h {
+            self.out[(ly * self.w + lx) as usize]
+        } else {
+            f32::MAX
+        }
+    }
+
     /// Half the width and the height of the land.
     fn radii(&self) -> (f32, f32) {
         let (a, b, c, d) = self.bounds;
@@ -704,13 +715,85 @@ impl Geometry {
     pub fn boat_at(&self, here: Here) -> (i32, i32) {
         match here {
             Here::Plaza => baked::DOCK,
-            Here::Island(k) if k < self.islands.len() => {
-                let (x, y) = baked::ISLANDS[k].pole;
-                let (rx, ry) = self.islands[k].radii();
-                (js_round(x as f32 + rx) - 2, js_round(y as f32 + ry) - 4)
-            }
+            Here::Island(k) if k < self.islands.len() => self.boat_by(k),
             Here::Island(_) => baked::DOCK,
         }
+    }
+
+    /// The boat's spot by island `k`: on the water, 2 to 3 pixels off its
+    /// own shore, nearer to it than to any other island, and as close as
+    /// possible to the reference's anchor (`pole + radii - (2, 4)`, its
+    /// lower right).
+    ///
+    /// This deviates from the reference, which draws the boat right at that
+    /// anchor: the formula assumes round islands, and on the real
+    /// coastlines it can leave the boat far out at sea or by a neighbour.
+    fn boat_by(&self, k: usize) -> (i32, i32) {
+        let g = &self.islands[k];
+        let (px, py) = baked::ISLANDS[k].pole;
+        let (rx, ry) = g.radii();
+        let anchor = (js_round(px as f32 + rx) - 2, js_round(py as f32 + ry) - 4);
+        let boat = boat_pixels();
+        let (bw, bh) = (BOAT[0].len() as i32, BOAT.len() as i32);
+        let (a, b, c, d) = g.bounds;
+        // Book ch. 13 (iterators): every top-left corner around the island
+        // that keeps the boat on the map, nearest to the anchor first.
+        let mut spots: Vec<(i32, i32)> = (b - bh - 4..=d + 4)
+            .flat_map(|y| (a - bw - 4..=c + 4).map(move |x| (x, y)))
+            .filter(|(x, y)| *x >= 0 && *y >= 0 && x + bw <= MAP_W && y + bh <= MAP_H)
+            .collect();
+        spots.sort_by_key(|(x, y)| ((x - anchor.0).pow(2) + (y - anchor.1).pow(2), *y, *x));
+        // Where islands crowd, settle for just "nearer to its own".
+        [2.0, 0.5]
+            .into_iter()
+            .find_map(|margin| {
+                spots
+                    .iter()
+                    .copied()
+                    .find(|at| self.boat_fits(k, *at, &boat, margin))
+            })
+            .unwrap_or(anchor)
+    }
+
+    /// Whether the boat at `at` sits on the water by island `k`: 2 to 3
+    /// pixels from its land, and every other island at least `margin`
+    /// pixels farther away than that.
+    fn boat_fits(&self, k: usize, (x, y): (i32, i32), boat: &[(i32, i32)], margin: f32) -> bool {
+        let g = &self.islands[k];
+        // A quick first look with the island's own distance field.
+        let rough = boat
+            .iter()
+            .map(|(bx, by)| g.gap(x + bx, y + by))
+            .fold(f32::MAX, f32::min);
+        if !(2.0..=3.5).contains(&rough) {
+            return false;
+        }
+        // Then the exact distances to all land within reach.
+        let reach = 6;
+        let mut own = f32::MAX;
+        let mut other = f32::MAX;
+        for (bx, by) in boat {
+            let (sx, sy) = (x + bx, y + by);
+            for my in sy - reach..=sy + reach {
+                for mx in sx - reach..=sx + reach {
+                    if !(0..MAP_W).contains(&mx) || !(0..MAP_H).contains(&my) {
+                        continue;
+                    }
+                    let i = (my * MAP_W + mx) as usize;
+                    let island = self.own[i];
+                    if island < 0 && self.islet[i] < 0 {
+                        continue;
+                    }
+                    let dist = ((sx - mx) as f32).hypot((sy - my) as f32);
+                    if island == k as i16 {
+                        own = own.min(dist);
+                    } else {
+                        other = other.min(dist);
+                    }
+                }
+            }
+        }
+        (2.0..=3.0).contains(&own) && other >= own + margin
     }
 
     /// The caldera's inner shore at angle `th` (radians, from -π).
@@ -750,6 +833,19 @@ pub const BOAT: [&str; 8] = [
     ".#rrrrr#.",
     "..#####..",
 ];
+
+/// The boat's painted pixels, from its top-left corner.
+fn boat_pixels() -> Vec<(i32, i32)> {
+    let mut out = Vec::new();
+    for (y, row) in (0..).zip(BOAT) {
+        for (x, ch) in (0..).zip(row.chars()) {
+            if ch != '.' {
+                out.push((x, y));
+            }
+        }
+    }
+    out
+}
 
 /// Draws a sprite: each letter is a colour, `.` is clear.
 pub fn sprite(px: &mut Pixels, rows: &[&str], x: i32, y: i32) {
