@@ -1,4 +1,4 @@
 id = "traits-collections"
 order = 3
 atlas_regions = []
-bosses = []
+bosses = ["rust-orphan-impl"]
