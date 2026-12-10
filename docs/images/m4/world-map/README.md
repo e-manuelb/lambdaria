@@ -11,6 +11,10 @@ dock and clicking (or tapping) the boat. The full set (both phones, night,
 English and Portuguese, guest and account, the phone map dragged to either
 end) is in the design folder.
 
+`desktop-1000x800-on-jvm-whole.png` was retaken at `389f3e6`, after the
+boat "You are here" moved next to its own island's shore; the others do not
+show the boat away from the plaza and are unchanged.
+
 | file | state | what it shows |
 |---|---|---|
 | desktop-1000x800-pane.png | account, "Your track" tab (Java), at the plaza | the map pane at 1x left of the island list: Java outlined in gold, its route gold, the next locked island of each archipelago with a padlock, the OpenStreetMap credit and "See the whole map" |
