@@ -1,0 +1,132 @@
+id = "rust-panic-vs-result"
+order = 1
+techniques = ["panic-on-bugs-result-on-failures", "expect-with-a-reason", "exit-with-a-code"]
+topic = "errors"
+
+[npc_look]
+skin = "#8d5a3b"
+hair = "#2b2b33"
+shirt = "#c0392b"
+pants = "#2f3342"
+hat = "#e4c14b"
+glasses = true
+bun = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "alarme.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin alarme"
+
+[[chapters.files]]
+name = "limite.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin limite"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "livro.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin livro"
+
+[[chapters.files]]
+name = "braco_faltando.rs"
+role = "example"
+lang = "rust"
+command = "cargo build --bin braco_faltando"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "onde_desembrulhar.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin onde_desembrulhar"
+
+[[chapters.files]]
+name = "unwrap_ruim.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin unwrap_ruim"
+
+[[chapters.files]]
+name = "expect_motivo.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin expect_motivo"
+
+[[chapters.files]]
+name = "armadilha.rs"
+role = "trap"
+lang = "rust"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente-panico-requisicao.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "codigo_saida.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin codigo_saida"
+
+[[chapters.files]]
+name = "defeito_ou_falha.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin defeito_ou_falha"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "pane_trabalhador.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin pane_trabalhador"
+
+[[chapters.files]]
+name = "captura_quieta.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin captura_quieta"
