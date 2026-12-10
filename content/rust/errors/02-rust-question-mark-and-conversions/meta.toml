@@ -1,0 +1,123 @@
+id = "rust-question-mark-and-conversions"
+order = 2
+techniques = ["question-mark-converts-with-from", "ok-or-from-option-to-result", "main-returns-result"]
+topic = "errors"
+
+[npc_look]
+skin = "#c98d62"
+hair = "#5a3a22"
+shirt = "#2e7d6b"
+pants = "#3a3a4a"
+hat = "#3b6fd1"
+beard = true
+beard_color = "#5a3a22"
+
+[[chapters]]
+index = 1
+prerequisites = ["rust-panic-vs-result"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "esteira.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin esteira"
+
+[[chapters.files]]
+name = "interrogacao_na_main.rs"
+role = "example"
+lang = "rust"
+command = "cargo build --bin interrogacao_na_main"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "balcao.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin balcao"
+
+[[chapters.files]]
+name = "misturado.rs"
+role = "example"
+lang = "rust"
+command = "cargo build --bin misturado"
+
+[[chapters]]
+index = 3
+prerequisites = ["rust-trait-objects#4", "rust-trait-objects#5"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "conversao.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin conversao"
+
+[[chapters.files]]
+name = "sem_from.rs"
+role = "example"
+lang = "rust"
+command = "cargo build --bin sem_from"
+
+[[chapters]]
+index = 4
+prerequisites = ["rust-trait-objects#1"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "caixa.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin caixa"
+
+[[chapters.files]]
+name = "main_resultado.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin main_resultado"
+
+[[chapters.files]]
+name = "incidente-so-parse.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "combinadores.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin combinadores"
+
+[[chapters.files]]
+name = "armadilha.rs"
+role = "trap"
+lang = "rust"
+slot = "c5-trap-1"
