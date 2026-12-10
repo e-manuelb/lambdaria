@@ -77,5 +77,8 @@ web-sys = { version = "0.3", features = [
 ] }
 
 [dev-dependencies]
+# Tests only: "ssr" lets host tests render views to HTML (`to_html`) and
+# check the real markup. The release build stays "csr" only.
+leptos = { version = "0.8", features = ["csr", "ssr"] }
 # Fluent's parser and syntax tree, to list message ids in the key parity test.
 fluent-syntax = "0.12"

@@ -129,19 +129,40 @@ pub fn map_names(lang: Lang, outline: &Outline, your: bool) -> Names {
     }
 }
 
-/// Whether the screen is a phone's: the map at 1×, dragged sideways.
-fn narrow() -> bool {
+/// The browser window's width in CSS pixels.
+// Book ch. 11 (`cfg`): like `#[cfg(test)]`, `target_arch` keeps code in or
+// out of the build. Off the browser (the host tests that render these
+// views to HTML) there is no window, and calling into it would panic.
+#[cfg(target_arch = "wasm32")]
+fn window_width() -> Option<f64> {
     web_sys::window()
         .and_then(|w| w.inner_width().ok())
         .and_then(|w| w.as_f64())
-        .is_some_and(|w| w < 700.0)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn window_width() -> Option<f64> {
+    None
+}
+
+/// Runs `f` once the view is in the page, and again when a signal it
+/// reads changes (an effect). Off the browser there is no page and no task
+/// runner for effects, so nothing runs: the host tests only read the HTML.
+#[cfg(target_arch = "wasm32")]
+fn on_mount(mut f: impl FnMut() + 'static) {
+    Effect::new(move |_| f());
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn on_mount(_f: impl FnMut() + 'static) {}
+
+/// Whether the screen is a phone's: the map at 1×, dragged sideways.
+fn narrow() -> bool {
+    window_width().is_some_and(|w| w < 700.0)
 }
 
 fn inner_width() -> i32 {
-    web_sys::window()
-        .and_then(|w| w.inner_width().ok())
-        .and_then(|w| w.as_f64())
-        .map_or(1000, |w| w as i32)
+    window_width().map_or(1000, |w| w as i32)
 }
 
 // --- Painting ---
@@ -257,7 +278,7 @@ fn MapCanvas(lang: Lang, view: MapView, names: Names, frame: Frame) -> impl Into
     let node = NodeRef::<leptos::html::Canvas>::new();
     // Book ch. 13 (closures): the effect runs once the canvas is in the
     // page; it moves its own copies of the view and the names.
-    Effect::new(move |_| {
+    on_mount(move || {
         if let Some(canvas) = node.get()
             && let Some(pic) = picture(&view, &names, frame)
         {
@@ -276,7 +297,7 @@ fn MapCanvas(lang: Lang, view: MapView, names: Names, frame: Frame) -> impl Into
 fn PixelCanvas(px: Pixels, scale: i32) -> impl IntoView {
     let node = NodeRef::<leptos::html::Canvas>::new();
     let (w, h) = (px.w * scale, px.h * scale);
-    Effect::new(move |_| {
+    on_mount(move || {
         let Some(canvas) = node.get() else { return };
         let Some(src) = to_canvas(&px) else { return };
         let Some(ctx) = context(&canvas) else { return };
@@ -340,7 +361,7 @@ pub fn WholeMap(lang: Lang, view: MapView, names: Names, close: Callback<()>) ->
         }
     };
     // Start in the middle, on the plaza.
-    Effect::new(move |_| {
+    on_mount(move || {
         if let Some(el) = scroller.get() {
             let more = el.scroll_width() - el.client_width();
             el.set_scroll_left(start_scroll(more));

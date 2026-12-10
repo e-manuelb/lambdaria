@@ -333,20 +333,46 @@ fn every_new_key_in_pt_and_en() {
 
 #[test]
 fn osm_credit_visible_in_legend_and_panel() {
-    use super::map::{CREDIT_KEY, LEGEND_NOTES, PANE_NOTES};
+    use super::map::{CREDIT_KEY, DockMap, DockMapProps, WholeMap, WholeMapProps, map_names};
     use crate::i18n::Lang;
+    use crate::render::worldmap::MapView;
     // The map is drawn from OpenStreetMap coastlines (ODbL): its credit is
-    // under the panel's map and at the end of the whole map's legend.
-    assert!(PANE_NOTES.contains(&CREDIT_KEY));
-    assert!(LEGEND_NOTES.contains(&CREDIT_KEY));
-    assert_eq!(
-        crate::i18n::t(Lang::En, CREDIT_KEY),
-        "© OpenStreetMap contributors"
-    );
-    assert_eq!(
-        crate::i18n::t(Lang::Pt, CREDIT_KEY),
-        "© Contribuidores do OpenStreetMap"
-    );
+    // under the panel's map and at the end of the whole map's legend. Both
+    // views are rendered to HTML and must show it.
+    let outline = outline();
+    for (lang, credit) in [
+        (Lang::En, "© OpenStreetMap contributors"),
+        (Lang::Pt, "© Contribuidores do OpenStreetMap"),
+    ] {
+        assert_eq!(crate::i18n::t(lang, CREDIT_KEY), credit);
+        let view = MapView::new(&[]);
+        let names = map_names(lang, &outline, false);
+        // Called as plain functions (not `view! { <DockMap /> }`), so no
+        // spread attributes come along: those only render to HTML on a
+        // server build.
+        let pane = DockMap(DockMapProps {
+            lang,
+            view: view.clone(),
+            names: names.clone(),
+            open_whole: Callback::new(|_| ()),
+        })
+        .to_html();
+        let whole = WholeMap(WholeMapProps {
+            lang,
+            view,
+            names,
+            close: Callback::new(|_| ()),
+        })
+        .to_html();
+        assert!(
+            pane.contains(credit),
+            "{lang:?}: no credit in the pane: {pane}"
+        );
+        assert!(
+            whole.contains(credit),
+            "{lang:?}: no credit in the legend: {whole}"
+        );
+    }
     // And every other key the map adds is in both languages.
     for key in super::map::NEW_KEYS {
         for lang in [Lang::Pt, Lang::En] {
