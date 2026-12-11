@@ -6,8 +6,9 @@
 //! tracks and "Other tracks"; each tab lists its islands with their state,
 //! and the footer names the destination and has "Set sail".
 //!
-//! The world map pane of the reference comes with M4 Task 11; until then
-//! the list takes the panel's whole width.
+//! The world map (M4 Task 11, `dock/map.rs`) sits left of the list, with
+//! the chosen track outlined in gold, and opens whole with "See the whole
+//! map".
 //!
 //! Every lock comes from `shared::world::may_enter` and the server's
 //! `Progress` frame, the same rule the server judges a `Sail` with; the
@@ -27,10 +28,15 @@ use leptos::prelude::*;
 
 use crate::i18n::{Arg, Lang, t, t_args};
 use crate::input::{Click, plan_click};
+use crate::render::worldmap::MapView;
 use crate::study::Study;
 use crate::ui::catalog::{LOCK_ICON, Load, load_message};
 use crate::ui::player_card::{CLOSE_ICON, Icon};
 use crate::visited::Visited;
+
+mod map;
+
+use map::{DockMap, WholeMap, here_on_map, map_names, map_reach};
 
 /// How many islands a track's curriculum has (spec 6.1): the islands the
 /// content does not have yet are "coming soon" up to this number.
@@ -480,6 +486,14 @@ pub struct DockState {
     pub waiting: RwSignal<bool>,
 }
 
+/// Where the panel was opened: the island the player is on (`None` at
+/// the plaza), for the map's "You are here", and whether it is night.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DockPlace {
+    pub here: Option<IslandRef>,
+    pub night: bool,
+}
+
 /// The dock panel. `title` is "Dock · <place>", `mine` the account's
 /// track (`None` for a guest).
 #[component]
@@ -488,6 +502,7 @@ pub fn DockPanel(
     title: String,
     guest: bool,
     mine: Option<Track>,
+    place: DockPlace,
     state: DockState,
     actions: DockActions,
 ) -> impl IntoView {
@@ -496,15 +511,42 @@ pub fn DockPanel(
     // chosen yet", so the first one is worked out from the outline.
     let tab = RwSignal::new(None::<Tab>);
     let pick = RwSignal::new(None::<IslandRef>);
+    // "See the whole map": the map over the panel, until closed.
+    let whole = RwSignal::new(false);
+    let place = StoredValue::new(place);
     let body = move || match state.outline.get() {
         Load::Loading => load_message(lang, false, actions.retry),
         Load::Failed => load_message(lang, true, actions.retry),
         Load::Ready(outline) => {
-            panel_body(lang, &outline, guest, mine, state, actions, (tab, pick)).into_any()
+            let ctx = PanelCtx {
+                lang,
+                guest,
+                mine,
+                place: place.get_value(),
+                whole,
+            };
+            panel_body(&ctx, &outline, state, actions, (tab, pick)).into_any()
         }
+    };
+    // The whole map shows where you are and your tracks, with no tab
+    // chosen; it is built when it opens.
+    let whole_view = move || {
+        if !whole.get() {
+            return None;
+        }
+        let Load::Ready(outline) = state.outline.get() else {
+            return None;
+        };
+        let place = place.get_value();
+        let mut view = map_view(&outline, guest, mine, &place, state);
+        view.selected = None;
+        let names = map_names(lang, &outline, !guest);
+        let close = Callback::new(move |()| whole.set(false));
+        Some(view! { <WholeMap lang=lang view=view names=names close=close /> })
     };
     view! {
         <div class="scrim" on:click=move |_| close.run(())></div>
+        {whole_view}
         <div class="cat dock" role="dialog" aria-modal="true" aria-labelledby="dk-t">
             <div class="cat-h">
                 <span class="bk"><Icon paths=ANCHOR_ICON /></span>
@@ -519,17 +561,48 @@ pub fn DockPanel(
     }
 }
 
+/// What the panel's body needs besides the outline and the signals.
+struct PanelCtx {
+    lang: Lang,
+    guest: bool,
+    mine: Option<Track>,
+    place: DockPlace,
+    whole: RwSignal<bool>,
+}
+
+/// The map's view for this player: each island's state from the same
+/// rules as the list, "your" tracks, where you are and the hour.
+fn map_view(
+    outline: &Outline,
+    guest: bool,
+    mine: Option<Track>,
+    place: &DockPlace,
+    state: DockState,
+) -> MapView {
+    let visitor = if guest {
+        Visitor::Guest
+    } else {
+        Visitor::Account
+    };
+    let progress = state.study.with(|s| s.progress().clone());
+    let visited = state.visited.get();
+    let mut view = MapView::new(&map_reach(outline, &progress, visitor, &visited));
+    view.mine = your_tracks(outline, &progress, mine, guest);
+    view.here = here_on_map(outline, place.here.as_ref());
+    view.night = place.night;
+    view
+}
+
 /// The tabs, the open tab's list and the footer, built again whenever the
 /// tab, the pick, the progress or the visited flags change.
 fn panel_body(
-    lang: Lang,
+    ctx: &PanelCtx,
     outline: &Rc<Outline>,
-    guest: bool,
-    mine: Option<Track>,
     state: DockState,
     actions: DockActions,
     (tab, pick): (RwSignal<Option<Tab>>, RwSignal<Option<IslandRef>>),
 ) -> impl IntoView + use<> {
+    let (lang, guest, mine) = (ctx.lang, ctx.guest, ctx.mine);
     let visitor = if guest {
         Visitor::Guest
     } else {
@@ -684,16 +757,27 @@ fn panel_body(
     let trip = ok.then(|| {
         view! { <small>{t_args(lang, "dock-trip", &[("s", Arg::Num(CROSSING_S))])}</small> }
     });
-    let to = picked.filter(|_| ok);
+    let to = picked.clone().filter(|_| ok);
     let disabled = !ok || state.waiting.get();
     let sail = move |_| {
         if let Some(island) = to.clone() {
             actions.sail.run(Place::Island(island));
         }
     };
+    // The map pane: the chosen track outlined, the picked island ringed.
+    let mut map = map_view(outline, guest, mine, &ctx.place, state);
+    map.selected = shown_track.map(|t| t.track);
+    map.pick = picked
+        .as_ref()
+        .and_then(|p| map::map_island(outline, p))
+        .filter(|_| ok);
+    let names = map_names(lang, outline, false);
+    let whole = ctx.whole;
+    let open_whole = Callback::new(move |()| whole.set(true));
     view! {
         <div class="tabs" role="tablist" aria-label=t(lang, "dock-tabs")>{tab_buttons}</div>
         <div class="dk-b" role="tabpanel">
+            <DockMap lang=lang view=map names=names open_whole=open_whole />
             <div class="dk-list">{list}{note}{refused}</div>
         </div>
         <div class="dk-foot">

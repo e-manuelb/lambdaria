@@ -2392,6 +2392,153 @@
         width: auto;
         min-width: 168px;
       }
+      /* The world map (M4 Task 11): its pane left of the island list, and
+         the whole map over the panel. Map pixels stay square at a whole
+         zoom (pixelated). */
+      @media (min-width: 700px) {
+        .dock .dk-b {
+          display: grid;
+          grid-template-columns: auto 1fr;
+          gap: 16px;
+          align-items: start;
+        }
+      }
+      .dk-map {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 8px;
+        min-width: 0;
+      }
+      .dk-map canvas,
+      .wm-c canvas {
+        display: block;
+        image-rendering: pixelated;
+      }
+      .dk-map canvas {
+        box-shadow: 0 0 0 2px #3a3346;
+      }
+      .wm-osm {
+        margin: 0;
+        font: 600 11px/1.3 system-ui, sans-serif;
+        color: #cfc8dc;
+      }
+      .dk-map .wm-osm {
+        margin-top: -4px;
+      }
+      .alink.sm {
+        min-height: 40px;
+        font-size: 13px;
+      }
+      .wmlink {
+        margin-left: 0;
+        padding: 0 10px;
+        border: 2px solid #4a4258;
+        background: rgba(255, 255, 255, 0.04);
+      }
+      .scrim.wm-scrim {
+        z-index: 11;
+      }
+      .cat.wm {
+        z-index: 12;
+        width: auto;
+        height: auto;
+        max-width: calc(100vw - 16px);
+        max-height: calc(100vh - 16px);
+        overflow-y: auto;
+      }
+      .wm .cat-h .bk {
+        color: #8fd0ff;
+      }
+      .wm-w {
+        position: relative;
+        min-width: 0;
+      }
+      .wm-c {
+        padding: 10px 10px 6px;
+        overflow: hidden;
+      }
+      .wm-pan {
+        display: none;
+      }
+      .wm-lg {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px 16px;
+        padding: 4px 14px 12px;
+        font: 600 12.5px/1.2 system-ui, sans-serif;
+        color: #cfc8dc;
+      }
+      .wm-lg span {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .wm-lg canvas {
+        image-rendering: pixelated;
+      }
+      .wm-lg .wm-osm {
+        margin-left: auto;
+      }
+      .wm-yours {
+        display: inline-block;
+        width: 14px;
+        height: 14px;
+        background: #ffd75e;
+        box-shadow: 0 0 0 2px #fff0a8;
+      }
+      @media (max-width: 699px) {
+        .cat.wm {
+          inset: auto;
+          left: 50%;
+          top: 50%;
+          transform: translate(-50%, -50%);
+          width: calc(100vw - 16px);
+          border-width: 2px;
+          border-radius: 12px;
+          padding: 0;
+        }
+        .wm-c {
+          overflow-x: auto;
+          overscroll-behavior-x: contain;
+          touch-action: pan-x pan-y;
+          -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 18px, #000 calc(100% - 18px), transparent);
+          mask-image: linear-gradient(90deg, transparent 0, #000 18px, #000 calc(100% - 18px), transparent);
+        }
+        .wm-pan {
+          display: inline-flex;
+          position: absolute;
+          top: calc(50% - 22px);
+          width: 44px;
+          height: 44px;
+          align-items: center;
+          justify-content: center;
+          border: 2px solid #f6eed2;
+          border-radius: 50%;
+          background: rgba(24, 20, 33, 0.88);
+          color: #f6eed2;
+          padding: 0;
+          cursor: pointer;
+          box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+        }
+        .wm-pan[hidden] {
+          display: none;
+        }
+        .wm-pan svg {
+          width: 22px;
+          height: 22px;
+        }
+        .wm-pan.l {
+          left: 6px;
+        }
+        .wm-pan.r {
+          right: 6px;
+        }
+        .dk-map {
+          margin-bottom: 12px;
+        }
+      }
       @media (max-width: 699px) {
         .cat.dock {
           width: auto;

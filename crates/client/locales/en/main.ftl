@@ -525,3 +525,17 @@ dock-refused-no-map = This island is not ready for visitors yet.
 dock-refused-unknown = There is no such island.
 dock-refused-not-at-dock = Stand by the boat to set sail.
 dock-refused-slow-down = Slow down. Wait a moment and try again.
+
+# M4 Task 11: the world map in the dock panel (same reference). The map's
+# outlines come from OpenStreetMap, so its credit shows wherever the map does.
+wm-title = World map
+wm-aria = World map: the shared core in the middle and one archipelago per track
+wm-here = You are here
+wm-further = Further on
+wm-route = Boat route
+wm-link = Path between islands, in order
+wm-pan-left = Show more to the left
+wm-pan-right = Show more to the right
+wm-legend = Legend
+wm-osm-credit = © OpenStreetMap contributors
+dock-open-map = See the whole map

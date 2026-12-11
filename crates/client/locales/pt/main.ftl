@@ -525,3 +525,17 @@ dock-refused-no-map = Esta ilha ainda não está pronta para visitas.
 dock-refused-unknown = Essa ilha não existe.
 dock-refused-not-at-dock = Fique ao lado do barco para zarpar.
 dock-refused-slow-down = Calma! Espere um pouco e tente de novo.
+
+# M4 Task 11: the world map in the dock panel (same reference). The map's
+# outlines come from OpenStreetMap, so its credit shows wherever the map does.
+wm-title = Mapa-múndi
+wm-aria = Mapa-múndi: o núcleo comum no centro e um arquipélago por trilha
+wm-here = Você está aqui
+wm-further = Mais adiante
+wm-route = Rota de barco
+wm-link = Caminho entre ilhas, em ordem
+wm-pan-left = Ver mais à esquerda
+wm-pan-right = Ver mais à direita
+wm-legend = Legenda
+wm-osm-credit = © Contribuidores do OpenStreetMap
+dock-open-map = Ver o mapa inteiro

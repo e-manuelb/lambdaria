@@ -43,7 +43,7 @@ use crate::ui::battle::{Battle, BattleActions, BattleInfo, BossArt, BossArtSlot}
 use crate::ui::catalog::{BOOK_ICON, Catalog, CatalogActions, Drawer, Load, find_master};
 use crate::ui::chat::{ChatPanel, SheetLayout, go_sign_in, page_now_ms, unix_now};
 use crate::ui::dialogue::{Dialogue, DialogueActions, master_head};
-use crate::ui::dock::{DockActions, DockPanel, DockState, TAP_ICON, island_place};
+use crate::ui::dock::{DockActions, DockPanel, DockPlace, DockState, TAP_ICON, island_place};
 use crate::ui::entry::{Entry, Notice, ONE_TIME_PARAMS, leave_query};
 use crate::ui::first_login::FirstLogin;
 use crate::ui::ide::Ide;
@@ -1817,8 +1817,19 @@ pub fn App() -> impl IntoView {
             });
             let place = island.unwrap_or_else(|| t(l, "minimap-plaza"));
             let title = t_args(l, "dock-title", &[("place", Arg::Text(&place))]);
+            // Where you are and the hour, for the world map's boat and
+            // windows.
+            let night = scene_slot.with_value(|scene| {
+                scene
+                    .as_ref()
+                    .is_some_and(|scene| scene.is_night(page_now_ms()))
+            });
+            let place = DockPlace {
+                here: here.get_untracked(),
+                night,
+            };
             view! {
-                <DockPanel lang=l title=title guest=guest mine=mine state=dock_state
+                <DockPanel lang=l title=title guest=guest mine=mine place=place state=dock_state
                     actions=dock_actions />
             }
         })

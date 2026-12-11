@@ -330,3 +330,91 @@ fn every_new_key_in_pt_and_en() {
         }
     }
 }
+
+#[test]
+fn osm_credit_visible_in_legend_and_panel() {
+    use super::map::{CREDIT_KEY, DockMap, DockMapProps, WholeMap, WholeMapProps, map_names};
+    use crate::i18n::Lang;
+    use crate::render::worldmap::MapView;
+    // The map is drawn from OpenStreetMap coastlines (ODbL): its credit is
+    // under the panel's map and at the end of the whole map's legend. Both
+    // views are rendered to HTML and must show it.
+    let outline = outline();
+    for (lang, credit) in [
+        (Lang::En, "© OpenStreetMap contributors"),
+        (Lang::Pt, "© Contribuidores do OpenStreetMap"),
+    ] {
+        assert_eq!(crate::i18n::t(lang, CREDIT_KEY), credit);
+        let view = MapView::new(&[]);
+        let names = map_names(lang, &outline, false);
+        // Called as plain functions (not `view! { <DockMap /> }`), so no
+        // spread attributes come along: those only render to HTML on a
+        // server build.
+        let pane = DockMap(DockMapProps {
+            lang,
+            view: view.clone(),
+            names: names.clone(),
+            open_whole: Callback::new(|_| ()),
+        })
+        .to_html();
+        let whole = WholeMap(WholeMapProps {
+            lang,
+            view,
+            names,
+            close: Callback::new(|_| ()),
+        })
+        .to_html();
+        assert!(
+            pane.contains(credit),
+            "{lang:?}: no credit in the pane: {pane}"
+        );
+        assert!(
+            whole.contains(credit),
+            "{lang:?}: no credit in the legend: {whole}"
+        );
+    }
+    // And every other key the map adds is in both languages.
+    for key in super::map::NEW_KEYS {
+        for lang in [Lang::Pt, Lang::En] {
+            assert_ne!(
+                crate::i18n::t(lang, key),
+                *key,
+                "{key} missing for {lang:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn map_follows_the_panel_rules() {
+    use super::map::{here_on_map, map_island, map_reach};
+    use crate::render::worldmap::{Here, Reach, island_index};
+    let outline = outline();
+    let mut progress = Progress::default();
+    done(&mut progress, "heap");
+    let visited = Visited::default();
+    let reach = map_reach(&outline, &progress, Visitor::Account, &visited);
+    let of = |which: Track| reach.iter().find(|(t, _)| *t == which).unwrap().1.clone();
+    // JVM is open (and has its map), Spring waits for JVM's boss; Go has
+    // no islands yet, so the map draws all of its as coming soon.
+    assert_eq!(of(Track::Java), vec![Reach::Open, Reach::Locked]);
+    assert!(of(Track::Go).is_empty());
+    // A guest's second island is locked on the map too.
+    let guest = map_reach(&outline, &progress, Visitor::Guest, &visited);
+    let core = &guest.iter().find(|(t, _)| *t == Track::Core).unwrap().1;
+    assert_eq!(core[1], Reach::Locked);
+    // Islands land on the map in the content's order, whatever the list's.
+    assert_eq!(
+        map_island(&outline, &isl("java/jvm")),
+        island_index(Track::Java, 0)
+    );
+    assert_eq!(
+        map_island(&outline, &isl("java/spring")),
+        island_index(Track::Java, 1)
+    );
+    assert_eq!(here_on_map(&outline, None), Here::Plaza);
+    assert_eq!(
+        here_on_map(&outline, Some(&isl("java/jvm"))),
+        Here::Island(island_index(Track::Java, 0).unwrap())
+    );
+}
