@@ -25,6 +25,7 @@ use lambdaria_shared::world::Place;
 use crate::api::{self, Me, MeAnswer};
 use crate::chat_log::{ChatLog, Gate, WIDE_PX};
 use crate::content::{self, ContentCache};
+use crate::crossing;
 use crate::hud::{Hud, review_badge};
 use crate::i18n::{Arg, Lang, lang_from_tag, t, t_args, t_with};
 use crate::input::{KeyIntent, is_typing_target, key_intent};
@@ -42,6 +43,7 @@ use crate::ui::backpack::{Backpack, BackpackActions, Tab};
 use crate::ui::battle::{Battle, BattleActions, BattleInfo, BossArt, BossArtSlot};
 use crate::ui::catalog::{BOOK_ICON, Catalog, CatalogActions, Drawer, Load, find_master};
 use crate::ui::chat::{ChatPanel, SheetLayout, go_sign_in, page_now_ms, unix_now};
+use crate::ui::crossing::{ArrivalBand, CrossingBand};
 use crate::ui::dialogue::{Dialogue, DialogueActions, master_head};
 use crate::ui::dock::{DockActions, DockPanel, DockPlace, DockState, TAP_ICON, island_place};
 use crate::ui::entry::{Entry, Notice, ONE_TIME_PARAMS, leave_query};
@@ -382,6 +384,9 @@ pub fn App() -> impl IntoView {
     let sail_refusal = RwSignal::new(None::<SailRefusal>);
     let sail_waiting = RwSignal::new(false);
     let islands_told = StoredValue::new(Vec::<IslandRef>::new());
+    // The crossing going on (M4 Task 12): from where to where, for its
+    // band. The scene keeps the crossing itself (`crossing.rs`).
+    let voyage = RwSignal::new(None::<(Place, Place)>);
     let send_study = Callback::new(move |msg: ClientMsg| {
         link_slot.with_value(|link| link.as_ref().is_some_and(|link| link.send(&msg)))
     });
@@ -457,8 +462,14 @@ pub fn App() -> impl IntoView {
                     p.on_disconnect();
                 }
             });
-            // A sail on its way has no answer coming.
+            // A sail on its way has no answer coming, and a boat at sea
+            // goes nowhere: the reconnect lands in the plaza (ADR 020).
             sail_waiting.set(false);
+            scene_slot.with_value(|scene| {
+                if let Some(scene) = scene {
+                    scene.cancel_crossing();
+                }
+            });
             // The server forgets the fight too: the screen says so.
             battle_play.update(|p| {
                 if let Some(p) = p {
@@ -1091,6 +1102,47 @@ pub fn App() -> impl IntoView {
         };
         set_timeout(step, std::time::Duration::from_millis(400));
     };
+    // One message from the server, taken now (after a crossing, the ones
+    // it held, in order).
+    let receive = move |msg: ServerMsg| {
+        #[cfg(debug_assertions)]
+        let welcome = match &msg {
+            ServerMsg::Welcome {
+                you, players, room, ..
+            } => players
+                .iter()
+                .find(|p| p.id == *you)
+                .map(|p| (p.pos, room.key, *you)),
+            _ => None,
+        };
+        on_room(msg);
+        #[cfg(debug_assertions)]
+        if let Some((at, RoomKind::Plaza, you)) = welcome {
+            social_demo(at, you);
+            // `?chapterDone=` and `?masterDone=` (debug.rs): as if the
+            // server had just recorded that chapter.
+            let query = window().location().search().unwrap_or_default();
+            // `?notices=` (debug.rs): the progress notices, once.
+            if welcomes.get_value() == 1 {
+                for notice in crate::debug::sample_notices(&query, lang.get_untracked()) {
+                    notices.update(|n| n.push(notice));
+                }
+            }
+            if let Some(done) = crate::debug::chapter_done(&query) {
+                study.update(|s| {
+                    s.apply(&done);
+                });
+            }
+            // `?ide=fixture` (debug.rs): the synthetic lesson, straight
+            // in the IDE.
+            if let Some((fixture, chapter)) =
+                crate::debug::ide_fixture(&query, lang.get_untracked())
+            {
+                lesson.set(Load::Ready(Rc::new(fixture)));
+                lessons.set(Some(Lessons::Ide(chapter)));
+            }
+        }
+    };
     // Into the game in `chosen`: connect, handing every room message to
     // the scene and the connection back to the scene for your moves. The
     // server puts the player in a plaza of that language; a signed-in
@@ -1111,42 +1163,14 @@ pub fn App() -> impl IntoView {
         chat_log.update(|log| log.set_open(wide));
         let scene = scene_slot.get_value();
         let link = net::connect(chosen, set_status, move |msg| {
-            #[cfg(debug_assertions)]
-            let welcome = match &msg {
-                ServerMsg::Welcome {
-                    you, players, room, ..
-                } => players
-                    .iter()
-                    .find(|p| p.id == *you)
-                    .map(|p| (p.pos, room.key, *you)),
-                _ => None,
-            };
-            on_room(msg);
-            #[cfg(debug_assertions)]
-            if let Some((at, RoomKind::Plaza, you)) = welcome {
-                social_demo(at, you);
-                // `?chapterDone=` and `?masterDone=` (debug.rs): as if the
-                // server had just recorded that chapter.
-                let query = window().location().search().unwrap_or_default();
-                // `?notices=` (debug.rs): the progress notices, once.
-                if welcomes.get_value() == 1 {
-                    for notice in crate::debug::sample_notices(&query, lang.get_untracked()) {
-                        notices.update(|n| n.push(notice));
-                    }
-                }
-                if let Some(done) = crate::debug::chapter_done(&query) {
-                    study.update(|s| {
-                        s.apply(&done);
-                    });
-                }
-                // `?ide=fixture` (debug.rs): the synthetic lesson, straight
-                // in the IDE.
-                if let Some((fixture, chapter)) =
-                    crate::debug::ide_fixture(&query, lang.get_untracked())
-                {
-                    lesson.set(Load::Ready(Rc::new(fixture)));
-                    lessons.set(Some(Lessons::Ide(chapter)));
-                }
+            // At sea, the next place's messages wait for the boat to land
+            // (`Crossing::offer`); otherwise this is just `msg`.
+            let now = scene_slot.with_value(|scene| match scene {
+                Some(scene) => scene.through_crossing(msg),
+                None => vec![msg],
+            });
+            for msg in now {
+                receive(msg);
             }
         });
         link_slot.set_value(Some(link.clone()));
@@ -1211,6 +1235,13 @@ pub fn App() -> impl IntoView {
                     pop.set(picked.map(Pop::Card));
                 }),
                 on_dock: open_dock,
+                // Book ch. 13 (closures): the held messages go through the
+                // same path as any other, now that the boat has landed.
+                on_landed: Callback::new(move |held: Vec<ServerMsg>| {
+                    for msg in held {
+                        receive(msg);
+                    }
+                }),
             };
             scene_slot.set_value(scene::start(canvas, minimap, to_hud));
             // `?map=<id>` and `?artSheet` in a debug build need no server:
@@ -1305,11 +1336,30 @@ pub fn App() -> impl IntoView {
             dock_open.set(false);
             sail_waiting.set(false);
         }),
+        // The boat leaves at once (M4 Task 12): the panel closes and the
+        // crossing starts; the server's `Welcome` waits for it to end, and
+        // a `SailRefused` ends it and opens the panel again with the reason.
         sail: Callback::new(move |to: Place| {
             sail_refusal.set(None);
-            if send_study.run(ClientMsg::Sail { to }) {
-                sail_waiting.set(true);
+            if !send_study.run(ClientMsg::Sail { to: to.clone() }) {
+                return;
             }
+            sail_waiting.set(true);
+            let from = here.get_untracked().map_or(Place::Plaza, Place::Island);
+            voyage.set(Some((from.clone(), to.clone())));
+            dock_open.set(false);
+            // Book ch. 17 (async): the outline (the places' names for the
+            // bands) is fetched in the background if it is not here yet;
+            // the sea keeps moving frame by frame meanwhile, and the bands
+            // pick the names up when it comes.
+            if !matches!(outline.get_untracked(), Load::Ready(_)) {
+                load_outline();
+            }
+            scene_slot.with_value(|scene| {
+                if let Some(scene) = scene {
+                    scene.set_sail(from, to);
+                }
+            });
         }),
         sign_in: on_sign_in,
         retry: Callback::new(move |()| load_outline()),
@@ -1861,6 +1911,51 @@ pub fn App() -> impl IntoView {
         };
         t(lang.get(), key)
     };
+    // The crossing's band, built when the boat leaves and dropped when it
+    // lands (M4 Task 12); the percentage follows the scene's HUD.
+    let at_sea = Memo::new(move |_| hud.with(|h| h.crossing.is_some()));
+    let crossing_view = move || {
+        at_sea.get().then(|| {
+            let l = lang.get_untracked();
+            let names = move |o: &Load<Rc<Outline>>| match o {
+                Load::Ready(o) => Some(Rc::clone(o)),
+                _ => None,
+            };
+            let ends = Signal::derive(move || {
+                let o = outline.with(names);
+                voyage.get().map_or_else(Default::default, |(from, to)| {
+                    (
+                        crossing::place_name(l, o.as_deref(), &from),
+                        crossing::place_name(l, o.as_deref(), &to),
+                    )
+                })
+            });
+            let title = Signal::derive(move || {
+                let o = outline.with(names);
+                voyage.get().map_or_else(String::new, |(_, to)| {
+                    crossing::heading_to(l, o.as_deref(), &to)
+                })
+            });
+            let percent = Signal::derive(move || hud.with(|h| h.crossing.unwrap_or(100)));
+            let aria = Signal::derive(move || crossing::route_aria(l, percent.get()));
+            view! { <CrossingBand title=title ends=ends percent=percent aria=aria /> }
+        })
+    };
+    // The island's band on landing (M4 Task 12): its name and track, for
+    // about 3 s.
+    let arrived = Memo::new(move |_| hud.with(|h| h.arrival));
+    let arrival_view = move || {
+        if !arrived.get() {
+            return None;
+        }
+        let l = lang.get_untracked();
+        let island = here.get_untracked()?;
+        let (place, line) = outline.with_untracked(|o| match o {
+            Load::Ready(o) => crossing::arrival_band(l, o, &island),
+            _ => None,
+        })?;
+        Some(view! { <ArrivalBand place=place track=line /> })
+    };
     // Another tab of the account took over (ADR 039): whatever was open
     // closes, and the notice covers the game until "Play here".
     Effect::new(move |_| {
@@ -1927,6 +2022,7 @@ pub fn App() -> impl IntoView {
         let chat_open = screen.get() == Screen::Plaza && chat_log.with(ChatLog::is_open);
         let classes = [
             (screen.get() != Screen::Plaza || replaced.get(), "front"),
+            (at_sea.get(), "crossing"),
             (chat_open, "chat"),
             (l.sheet > 0.0, "sheet"),
             (l.typing, "kb"),
@@ -1982,6 +2078,8 @@ pub fn App() -> impl IntoView {
             {lessons_button}
             {lessons_view}
             {dock_view}
+            {crossing_view}
+            {arrival_view}
             {pop_view}
             {report_view}
             {menu_view}

@@ -42,9 +42,9 @@ use map::{DockMap, WholeMap, here_on_map, map_names, map_reach};
 /// content does not have yet are "coming soon" up to this number.
 pub const CURRICULUM: usize = 8;
 
-/// The crossing's length shown in the footer, in seconds (the crossing
-/// itself comes with M4 Task 12, whose `CROSSING_MS` is 4,000).
-pub const CROSSING_S: i64 = 4;
+/// The crossing's length shown in the footer, in seconds: the same
+/// `CROSSING_MS` the boat takes (M4 Task 12).
+pub const CROSSING_S: i64 = (crate::crossing::CROSSING_MS / 1000.0) as i64;
 
 /// Every key the dock adds (the reference's `keys.md`, plus the texts of
 /// the sail refusals it has no key for), for the test that each one is
@@ -423,7 +423,7 @@ const ANCHOR_ICON: &str = concat!(
     r#"<path d="M4.5 13.5a7.5 7.5 0 0 0 15 0"/><path d="M4.5 13.5 3 15.5M19.5 13.5l1.5 2"/>"#
 );
 /// A sailing boat: "Set sail".
-const SAIL_ICON: &str = concat!(
+pub(crate) const SAIL_ICON: &str = concat!(
     r#"<path d="M12 3v14"/><path d="M12 4.5 18.5 15H12"/><path d="M10 6.5 5.5 15H10"/>"#,
     r#"<path d="M3.5 17.5h17l-2 3h-13z"/>"#
 );
@@ -511,6 +511,8 @@ pub fn DockPanel(
     // chosen yet", so the first one is worked out from the outline.
     let tab = RwSignal::new(None::<Tab>);
     let pick = RwSignal::new(None::<IslandRef>);
+    // On an island, the plaza row picked instead (the way back, M4 Task 12).
+    let home = RwSignal::new(false);
     // "See the whole map": the map over the panel, until closed.
     let whole = RwSignal::new(false);
     let place = StoredValue::new(place);
@@ -525,7 +527,7 @@ pub fn DockPanel(
                 place: place.get_value(),
                 whole,
             };
-            panel_body(&ctx, &outline, state, actions, (tab, pick)).into_any()
+            panel_body(&ctx, &outline, state, actions, (tab, pick, home)).into_any()
         }
     };
     // The whole map shows where you are and your tracks, with no tab
@@ -600,7 +602,11 @@ fn panel_body(
     outline: &Rc<Outline>,
     state: DockState,
     actions: DockActions,
-    (tab, pick): (RwSignal<Option<Tab>>, RwSignal<Option<IslandRef>>),
+    (tab, pick, home): (
+        RwSignal<Option<Tab>>,
+        RwSignal<Option<IslandRef>>,
+        RwSignal<bool>,
+    ),
 ) -> impl IntoView + use<> {
     let (lang, guest, mine) = (ctx.lang, ctx.guest, ctx.mine);
     let visitor = if guest {
@@ -619,6 +625,26 @@ fn panel_body(
     let rows = shown_track
         .map(|t| island_rows(outline, t, &progress, visitor, &visited))
         .unwrap_or_default();
+    // The way back (M4 Task 12): on an island, the plaza is a row of its
+    // own above the track's islands, picked instead of an island.
+    let to_plaza = ctx.place.here.is_some() && home.get();
+    let plaza_row = ctx.place.here.is_some().then(|| {
+        let class = if to_plaza { "dk-isl sel" } else { "dk-isl" };
+        view! {
+            <button class=class type="button" aria-pressed=to_plaza.to_string()
+                on:click=move |_| {
+                    state.refusal.set(None);
+                    home.set(true);
+                }>
+                <span class="isl-n" aria-hidden="true"><Icon paths=ANCHOR_ICON /></span>
+                <span class="dk-it">
+                    <b>{t(lang, "minimap-plaza")}</b>
+                    <i><Icon paths=FLAG_ICON />{t(lang, "wm-visited")}</i>
+                </span>
+                <span class="dk-st"><span class="chip qr">{t(lang, "dock-quick-return")}</span></span>
+            </button>
+        }
+    });
     // The first pick of a tab: its visited or first open island.
     let picked = match pick.get() {
         Some(p) if rows.iter().any(|r| r.island == p) => Some(p),
@@ -630,6 +656,7 @@ fn panel_body(
     let choose_tab = move |next: Tab| {
         state.refusal.set(None);
         pick.set(None);
+        home.set(false);
         tab.set(Some(next));
     };
     let tab_buttons = tabs(outline, &yours, open)
@@ -661,7 +688,10 @@ fn panel_body(
         Some(track) => {
             let rows_view = rows
                 .iter()
-                .map(|row| island_row(lang, row, picked.as_ref(), pick, state, actions))
+                .map(|row| {
+                    let picked = picked.as_ref().filter(|_| !to_plaza);
+                    island_row(lang, row, picked, (pick, home), state, actions)
+                })
                 .collect_view();
             let planned = planned_count(track);
             let planned_row = (planned > 0).then(|| {
@@ -721,6 +751,7 @@ fn panel_body(
     // The note on switching tracks, when this pick would switch it.
     let note = picked
         .as_ref()
+        .filter(|_| !to_plaza)
         .filter(|p| can_sail(&rows, Some(p)) && switches_track(p, mine, guest))
         .map(|_| {
             view! {
@@ -738,8 +769,9 @@ fn panel_body(
     });
 
     // The footer: the destination and "Set sail".
-    let ok = can_sail(&rows, picked.as_ref());
+    let ok = to_plaza || can_sail(&rows, picked.as_ref());
     let dest = match (ok, picked.as_ref(), shown_track) {
+        _ if to_plaza => t(lang, "minimap-plaza"),
         (true, Some(p), Some(track)) => {
             let name = rows
                 .iter()
@@ -757,11 +789,15 @@ fn panel_body(
     let trip = ok.then(|| {
         view! { <small>{t_args(lang, "dock-trip", &[("s", Arg::Num(CROSSING_S))])}</small> }
     });
-    let to = picked.clone().filter(|_| ok);
+    let to = if to_plaza {
+        Some(Place::Plaza)
+    } else {
+        picked.clone().filter(|_| ok).map(Place::Island)
+    };
     let disabled = !ok || state.waiting.get();
     let sail = move |_| {
-        if let Some(island) = to.clone() {
-            actions.sail.run(Place::Island(island));
+        if let Some(place) = to.clone() {
+            actions.sail.run(place);
         }
     };
     // The map pane: the chosen track outlined, the picked island ringed.
@@ -770,7 +806,7 @@ fn panel_body(
     map.pick = picked
         .as_ref()
         .and_then(|p| map::map_island(outline, p))
-        .filter(|_| ok);
+        .filter(|_| ok && !to_plaza);
     let names = map_names(lang, outline, false);
     let whole = ctx.whole;
     let open_whole = Callback::new(move |()| whole.set(true));
@@ -778,7 +814,7 @@ fn panel_body(
         <div class="tabs" role="tablist" aria-label=t(lang, "dock-tabs")>{tab_buttons}</div>
         <div class="dk-b" role="tabpanel">
             <DockMap lang=lang view=map names=names open_whole=open_whole />
-            <div class="dk-list">{list}{note}{refused}</div>
+            <div class="dk-list">{plaza_row}{list}{note}{refused}</div>
         </div>
         <div class="dk-foot">
             <div class="dk-dest">
@@ -799,7 +835,7 @@ fn island_row(
     lang: Lang,
     row: &IslandRow,
     picked: Option<&IslandRef>,
-    pick: RwSignal<Option<IslandRef>>,
+    (pick, home): (RwSignal<Option<IslandRef>>, RwSignal<bool>),
     state: DockState,
     actions: DockActions,
 ) -> AnyView {
@@ -878,6 +914,7 @@ fn island_row(
                 <button class=class type="button" aria-pressed=selected.to_string()
                     on:click=move |_| {
                         state.refusal.set(None);
+                        home.set(false);
                         pick.set(Some(island.clone()));
                     }>
                     {num}

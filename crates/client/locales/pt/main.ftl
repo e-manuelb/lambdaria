@@ -539,3 +539,7 @@ wm-pan-right = Ver mais à direita
 wm-legend = Legenda
 wm-osm-credit = © Contribuidores do OpenStreetMap
 dock-open-map = Ver o mapa inteiro
+
+# M4 Task 12: the boat crossing (reference `m4-world-islands`).
+crossing-to = Rumo à { $place }
+crossing-route-aria = Travessia: { $pct } %

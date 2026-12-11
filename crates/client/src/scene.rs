@@ -50,6 +50,7 @@ use web_sys::{
 
 use crate::app::minimap_title;
 use crate::chat_log::WIDE_PX;
+use crate::crossing::Crossing;
 use crate::door::{self, Answer, DoorTrip, Veil};
 use crate::hud::{self, GestureGate, Hud};
 use crate::i18n::{Lang, t};
@@ -74,13 +75,13 @@ use crate::render::paint::Paint;
 use crate::render::palette::Palette;
 use crate::render::rect::Rect;
 use crate::render::topdown::anchor;
-use crate::render::topdown::cache::{MiniArt, TopDownState};
+use crate::render::topdown::cache::{MiniArt, TopDownState, to_canvas};
 use crate::render::topdown::minimap::{self, TopMinimap};
 use crate::render::topdown::palette::VOID;
 use crate::render::topdown::sprite::{
-    self as top_sprite, Act, Pose as TopPose, SpriteKey as TopKey,
+    self as top_sprite, Act, Heading, Pose as TopPose, SpriteKey as TopKey,
 };
-use crate::render::topdown::{self, TILE, floors};
+use crate::render::topdown::{self, TILE, floors, sea};
 use crate::ui::dock::{self, BoatTap, DockWatch};
 use crate::ui::npc::portrait_look;
 use crate::ui::{Anchor, Picked};
@@ -246,6 +247,13 @@ pub struct Scene {
     door_tried: Cell<Option<TilePos>>,
     /// Server messages held back while the screen fades out for a door.
     held: RefCell<Vec<ServerMsg>>,
+    /// The boat crossing (M4 Task 12): ashore, at sea, or just arrived.
+    crossing: RefCell<Crossing>,
+    /// The crossing is over: the messages it held go to the app, which
+    /// hands them back to the scene (`on_server_msg`).
+    on_landed: Callback<Vec<ServerMsg>>,
+    /// The sea's pictures, made on the first crossing, by day or by night.
+    sea: RefCell<Option<SeaArt>>,
     /// Until when the "the door didn't open" notice shows.
     toast_until: Cell<f64>,
     gestures: Cell<GestureGate>,
@@ -368,6 +376,7 @@ impl Scene {
             lang,
             on_pick,
             on_dock,
+            on_landed,
         } = hud;
         let palette = Palette::plaza();
         let query = web_sys::window()
@@ -424,6 +433,9 @@ impl Scene {
             door_send_at: Cell::new(None),
             door_tried: Cell::new(None),
             held: RefCell::new(Vec::new()),
+            crossing: RefCell::new(Crossing::default()),
+            on_landed,
+            sea: RefCell::new(None),
             toast_until: Cell::new(f64::NEG_INFINITY),
             gestures: Cell::new(GestureGate::default()),
         })
@@ -684,9 +696,44 @@ impl Scene {
         true
     }
 
-    /// Whether a door trip is going on: input waits until it is over.
+    /// Whether a door trip or a boat crossing is going on: input waits
+    /// until it is over.
     fn door_busy(&self) -> bool {
-        self.door.get().is_some()
+        self.door.get().is_some() || self.crossing.borrow().at_sea()
+    }
+
+    /// "Set sail" went out (M4 Task 12): the boat is at sea at once, from
+    /// `from` to `to`. Nothing you do moves you until it lands.
+    pub fn set_sail(self: &Rc<Self>, from: Place, to: Place) {
+        self.pending_sit.set(None);
+        self.let_go();
+        self.crossing
+            .borrow_mut()
+            .set_sail(from, to, now_ms(), reduced_motion());
+        self.request_frame();
+    }
+
+    /// A message from the server, through the crossing first: the messages
+    /// to handle now (it, none, or the held ones with it). See
+    /// `Crossing::offer`.
+    pub fn through_crossing(&self, msg: ServerMsg) -> Vec<ServerMsg> {
+        self.crossing.borrow_mut().offer(msg, now_ms())
+    }
+
+    /// The connection dropped: no crossing goes on, and the reconnect lands
+    /// in the plaza.
+    pub fn cancel_crossing(&self) {
+        self.crossing.borrow_mut().disconnected();
+    }
+
+    /// Moves the crossing along at `now`; once it lands, its held messages
+    /// go to the app. The `borrow_mut` ends before the callback runs, since
+    /// the messages come back into the scene.
+    fn tick_crossing(&self, now: f64) {
+        let landed = self.crossing.borrow_mut().tick(now);
+        if !landed.is_empty() {
+            self.on_landed.run(landed);
+        }
     }
 
     /// What happens when your walk is over: a pending sit is sent, and a
@@ -976,6 +1023,7 @@ impl Scene {
     /// `visibilitychange` listener in `start` brings it back.
     fn frame(self: &Rc<Self>, now: f64) {
         self.frame_pending.set(false);
+        self.tick_crossing(now);
         self.tick_door(now);
         #[cfg(debug_assertions)]
         self.debug_door(now);
@@ -1017,7 +1065,9 @@ impl Scene {
                 dance,
                 wave_left,
                 door_refused: now < self.toast_until.get(),
-                boat_hint: self.boat_hint.get(),
+                boat_hint: self.boat_hint.get().filter(|_| !self.door_busy()),
+                crossing: self.crossing.borrow().percent(now),
+                arrival: self.crossing.borrow().arrival(now).is_some(),
             }
         };
         if next != self.hud.replace(next) {
@@ -1082,7 +1132,163 @@ impl Scene {
             }
             return;
         }
-        self.draw_world(now, dpr, (w, h));
+        if self.crossing.borrow().at_sea() {
+            self.draw_sea(now, dpr, (w, h));
+        } else {
+            self.draw_world(now, dpr, (w, h));
+        }
+    }
+
+    /// One frame of a crossing (M4 Task 12, the reference's crossing
+    /// screen): the open sea running west under the ferry, its wake behind
+    /// it, and you standing on the deck facing the bow, at the same whole
+    /// zoom as the world. While the boat is at sea the next place's floor
+    /// and objects are drawn into their caches, so landing shows it at once.
+    fn draw_sea(&self, now: f64, dpr: f64, (w, h): (u32, u32)) {
+        let fade = Fade::at(self.hour(now));
+        let night = fade.night >= 0.5;
+        let crossing = self.crossing.borrow();
+        let Some(voyage) = crossing.voyage() else {
+            return;
+        };
+        self.prepare_landing(&voyage.to, fade);
+        let mut sea_slot = self.sea.borrow_mut();
+        if sea_slot.as_ref().is_none_or(|s| s.night != night) {
+            *sea_slot = SeaArt::new(night);
+        }
+        let Some(art) = sea_slot.as_ref() else {
+            return;
+        };
+        let zoom = self.forced_zoom.unwrap_or_else(|| {
+            topdown::pick_zoom(
+                f64::from(self.canvas.client_width()),
+                f64::from(self.canvas.client_height()),
+                dpr,
+            )
+        });
+        // A camera centred on the world's origin: the sea has no edges.
+        let far = 1 << 20;
+        let bounds = Rect {
+            x: -far,
+            y: -far,
+            w: 2 * far,
+            h: 2 * far,
+        };
+        let cam = Camera::follow_in((0.0, 0.0), bounds, (1, 1), (w as i32, h as i32), zoom);
+        let Some(ctx) = context(&self.canvas) else {
+            return;
+        };
+        let _ = ctx.set_transform(1.0, 0.0, 0.0, 1.0, 0.0, 0.0);
+        ctx.set_global_alpha(1.0);
+        ctx.set_fill_style_str(VOID.css_hex().as_str());
+        ctx.fill_rect(0.0, 0.0, w.into(), h.into());
+        ctx.set_image_smoothing_enabled(false);
+        let z = f64::from(cam.zoom);
+        let _ = ctx.set_transform(z, 0.0, 0.0, z, f64::from(-cam.x) * z, f64::from(-cam.y) * z);
+        // The water, tiled over the view and moved west as the boat goes.
+        let shift = crossing.sea_shift(now);
+        let (tw, th) = (art.water.width() as i32, art.water.height() as i32);
+        let x0 = cam.x - cam.x.rem_euclid(tw) - sea::scroll(shift, tw);
+        let y0 = cam.y - cam.y.rem_euclid(th);
+        for y in (y0..cam.y + cam.h).step_by(th.max(1) as usize) {
+            for x in (x0..cam.x + cam.w + tw).step_by(tw.max(1) as usize) {
+                let _ = ctx.draw_image_with_html_canvas_element(&art.water, x.into(), y.into());
+            }
+        }
+        // The boat in the middle, its wake and waterline under it.
+        let (bx, by) = (sea::BOAT_FROM_CENTRE.0, sea::BOAT_FROM_CENTRE.1);
+        let foam = if night { SEA_FOAM_NIGHT } else { SEA_FOAM };
+        for (r, shade) in sea::wake(shift, bx - cam.x) {
+            ctx.set_fill_style_str(foam[usize::from(shade)]);
+            ctx.fill_rect(
+                f64::from(bx + r.x),
+                f64::from(by + r.y),
+                f64::from(r.w),
+                f64::from(r.h),
+            );
+        }
+        let (wx, wy) = art.waterline.1;
+        let _ = ctx.draw_image_with_html_canvas_element(
+            &art.waterline.0,
+            f64::from(bx - wx),
+            f64::from(by - wy),
+        );
+        if let Some((boat, (ox, oy))) = art.boat.get(crossing.boat_frame(now)) {
+            let _ = ctx.draw_image_with_html_canvas_element(
+                boat,
+                f64::from(bx - ox),
+                f64::from(by - oy),
+            );
+        }
+        // You on the deck, bobbing with it, facing the bow, with your name.
+        let world = self.world.borrow();
+        let you = self.drawn.borrow().iter().find(|p| p.you).cloned();
+        if let Some(mut you) = you {
+            let feet = (
+                bx + sea::DECK_FEET.0,
+                by + sea::DECK_FEET.1 + crossing.bob(now),
+            );
+            you.px = (feet.0 - TILE / 2, feet.1 - TOP_FEET_Y);
+            you.act = Act {
+                heading: Heading::Right,
+                pose: TopPose::Stand,
+                blink: false,
+            };
+            you.seat = None;
+            you.seat_depth = None;
+            you.seat_lift = 0;
+            you.alpha = 1.0;
+            let at = top_sprite::top_left(feet, None);
+            top_sprite::draw_shadow(&mut FramePaint::new(&ctx), feet);
+            let key = TopKey::new(&you.look, you.act, &self.palette.character);
+            let mut td = self.topdown.borrow_mut();
+            if td.scratch.is_none() {
+                td.scratch = offscreen(top_sprite::SPRITE_W as u32, top_sprite::SPRITE_H as u32);
+            }
+            let TopDownState {
+                scratch, sprites, ..
+            } = &mut *td;
+            if let Some(picture) = sprites.get(key) {
+                match (&art.shade, scratch.as_ref()) {
+                    // By night the sprite is darkened by the sea's night,
+                    // as on land.
+                    (Some(shade), Some((canvas, sc))) => {
+                        night_sprite(sc, picture, shade, at, at);
+                        let _ = ctx.draw_image_with_html_canvas_element(
+                            canvas,
+                            at.0.into(),
+                            at.1.into(),
+                        );
+                    }
+                    _ => {
+                        let _ = ctx.draw_image_with_html_canvas_element(
+                            picture,
+                            at.0.into(),
+                            at.1.into(),
+                        );
+                    }
+                }
+            }
+            drop(td);
+            self.draw_names(&ctx, (&world, std::slice::from_ref(&you)), &cam, dpr, now);
+        }
+        ctx.set_global_alpha(1.0);
+    }
+
+    /// While the boat is at sea: the place it sails to gets its floor,
+    /// objects and layer of life drawn into the caches now, so the frame
+    /// after landing only blits them.
+    fn prepare_landing(&self, to: &Place, fade: Fade) {
+        let Some(id) = world::map_of(to).map(|id| self.forced_map.unwrap_or(id)) else {
+            return;
+        };
+        let Some(map) = maps().get(id) else {
+            return;
+        };
+        let interior = map.spawn().is_none();
+        let mut td = self.topdown.borrow_mut();
+        td.refresh(id, map, interior, fade);
+        td.life(id, map, interior, life_seed);
     }
 
     /// One frame of the world (spec 11, ADR 024): the cached floor, the
@@ -2184,6 +2390,43 @@ pub struct SceneHud {
     pub on_pick: Callback<Option<Picked>>,
     /// The boat opens the dock panel (M4 Task 10).
     pub on_dock: Callback<()>,
+    /// A crossing landed: the server's messages it held, in order (M4
+    /// Task 12).
+    pub on_landed: Callback<Vec<ServerMsg>>,
+}
+
+/// The wake's foam, white near the boat to pale blue far behind, by day
+/// and by night (the reference's crossing screen).
+const SEA_FOAM: [&str; 3] = ["#ffffff", "#d6eef7", "#a3dcf2"];
+const SEA_FOAM_NIGHT: [&str; 3] = ["#8a93a8", "#6f7f96", "#5b6f88"];
+
+/// The sea's pictures as canvases (`topdown::sea`), each picture with the
+/// offset it is drawn from.
+struct SeaArt {
+    night: bool,
+    water: HtmlCanvasElement,
+    shade: Option<HtmlCanvasElement>,
+    waterline: (HtmlCanvasElement, (i32, i32)),
+    boat: Vec<(HtmlCanvasElement, (i32, i32))>,
+}
+
+impl SeaArt {
+    fn new(night: bool) -> Option<SeaArt> {
+        let stage = sea::stage(night);
+        let with_offset = |px: &topdown::art::Pixels| Some((to_canvas(px)?, (px.ox, px.oy)));
+        Some(SeaArt {
+            night,
+            water: to_canvas(&stage.water)?,
+            shade: match &stage.shade {
+                Some(shade) => Some(to_canvas(shade)?),
+                None => None,
+            },
+            waterline: with_offset(&stage.waterline)?,
+            // Book ch. 13 (iterators): `collect` into an `Option<Vec<_>>`
+            // gives `None` if any canvas could not be made.
+            boat: stage.boat.iter().map(with_offset).collect::<Option<_>>()?,
+        })
+    }
 }
 
 /// Draws the scene on `canvas` and the minimap on `minimap`, and redraws

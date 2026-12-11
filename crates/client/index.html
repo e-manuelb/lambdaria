@@ -5958,6 +5958,141 @@
         display: block;
         image-rendering: pixelated;
       }
+      /* M4 Task 12: the boat crossing and the arrival (reference
+         m4-world-islands, ?screen=crossing and ?screen=arrival). At sea
+         only the connection status stays over the sea (`main.crossing`);
+         the band at the top says where the boat is heading and how far it
+         got. On landing on an island, a band names it and its track for
+         about 3 s; on a phone it sits under the minimap's row, between the
+         HUD's corners. */
+      main.crossing .mini,
+      main.crossing .gest,
+      main.crossing .toast,
+      main.crossing section.chat,
+      main.crossing .chat-btn,
+      main.crossing .acct,
+      main.crossing .lsn-row,
+      main.crossing .hintp,
+      main.crossing .tsts {
+        display: none;
+      }
+      #cross {
+        position: fixed;
+        z-index: 5;
+        left: 50%;
+        top: calc(64px + env(safe-area-inset-top, 0px));
+        transform: translateX(-50%);
+        box-sizing: border-box;
+        width: min(420px, calc(100vw - 24px));
+        padding: 10px 14px 9px;
+        border-radius: 12px;
+        background: rgba(24, 20, 33, 0.92);
+        box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08), 0 6px 18px rgba(0, 0, 0, 0.35);
+        pointer-events: none;
+      }
+      #cross p {
+        margin: 0 0 7px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font: 800 15px/1.2 system-ui, sans-serif;
+        color: #fff3c4;
+      }
+      #cross p svg {
+        width: 20px;
+        height: 20px;
+        color: #8fd0ff;
+        flex: none;
+      }
+      .rt {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+      .rt .dt {
+        width: 10px;
+        height: 10px;
+        flex: none;
+        background: #f4efe4;
+        box-shadow: 0 0 0 2px #1d1a24;
+      }
+      .rt .dt.b {
+        background: #ffd75e;
+      }
+      .rt .bar {
+        position: relative;
+        flex: 1;
+        height: 4px;
+        background: #3a3346;
+      }
+      .rt .bar i {
+        position: absolute;
+        left: 0;
+        top: 0;
+        bottom: 0;
+        background: #8fd0ff;
+      }
+      .rt .bar b {
+        position: absolute;
+        top: -9px;
+        width: 18px;
+        height: 16px;
+        margin-left: -9px;
+      }
+      .rt .bar b svg {
+        display: block;
+      }
+      .rt-l {
+        display: flex;
+        justify-content: space-between;
+        gap: 12px;
+        margin-top: 5px;
+        font: 600 12px/1.2 system-ui, sans-serif;
+        color: #cfc8dc;
+      }
+      .placebn {
+        position: fixed;
+        z-index: 5;
+        left: 50%;
+        top: calc(150px + env(safe-area-inset-top, 0px));
+        transform: translateX(-50%);
+        max-width: calc(100vw - 24px);
+        box-sizing: border-box;
+        display: flex;
+        align-items: baseline;
+        justify-content: center;
+        gap: 8px;
+        padding: 8px 14px 9px;
+        border-radius: 12px;
+        background: rgba(24, 20, 33, 0.92);
+        box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08), 0 6px 18px rgba(0, 0, 0, 0.35);
+        color: #fff3c4;
+        white-space: nowrap;
+        font: 800 17px/1.15 system-ui, sans-serif;
+        pointer-events: none;
+      }
+      .placebn i {
+        font-style: normal;
+        color: #ffd75e;
+      }
+      .placebn small {
+        font: 700 13px/1.15 system-ui, sans-serif;
+        color: #e8dcc0;
+      }
+      @media (min-width: 700px) {
+        #cross,
+        .placebn {
+          top: calc(12px + env(safe-area-inset-top, 0px));
+        }
+        .placebn {
+          gap: 10px;
+          padding: 10px 18px 11px;
+          font-size: 20px;
+        }
+        .placebn small {
+          font-size: 14px;
+        }
+      }
     </style>
   </head>
   <body></body>
