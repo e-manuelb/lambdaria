@@ -1187,14 +1187,20 @@ impl Scene {
         let _ = ctx.set_transform(z, 0.0, 0.0, z, f64::from(-cam.x) * z, f64::from(-cam.y) * z);
         // The water, tiled over the view and moved west as the boat goes.
         let shift = crossing.sea_shift(now);
-        let (tw, th) = (art.water.width() as i32, art.water.height() as i32);
-        let x0 = cam.x - cam.x.rem_euclid(tw) - sea::scroll(shift, tw);
-        let y0 = cam.y - cam.y.rem_euclid(th);
-        for y in (y0..cam.y + cam.h).step_by(th.max(1) as usize) {
-            for x in (x0..cam.x + cam.w + tw).step_by(tw.max(1) as usize) {
-                let _ = ctx.draw_image_with_html_canvas_element(&art.water, x.into(), y.into());
-            }
+        let view = cam.view();
+        let size = (art.water.width() as i32, art.water.height() as i32);
+        for (x, y) in sea::blocks(&view, shift, size) {
+            let _ = ctx.draw_image_with_html_canvas_element(&art.water, x.into(), y.into());
         }
+        // Its glints, drifting as in the world and running west with it.
+        sea::draw_glints(
+            &mut FramePaint::new(&ctx),
+            &art.glints,
+            &view,
+            shift,
+            crossing.glint_clock(now),
+            if night { 1.0 } else { 0.0 },
+        );
         // The boat in the middle, its wake and waterline under it.
         let (bx, by) = (sea::BOAT_FROM_CENTRE.0, sea::BOAT_FROM_CENTRE.1);
         let foam = if night { SEA_FOAM_NIGHT } else { SEA_FOAM };
@@ -2408,6 +2414,8 @@ struct SeaArt {
     shade: Option<HtmlCanvasElement>,
     waterline: (HtmlCanvasElement, (i32, i32)),
     boat: Vec<(HtmlCanvasElement, (i32, i32))>,
+    /// The water tiles of a block, for their glints.
+    glints: Vec<top::Water>,
 }
 
 impl SeaArt {
@@ -2425,6 +2433,7 @@ impl SeaArt {
             // Book ch. 13 (iterators): `collect` into an `Option<Vec<_>>`
             // gives `None` if any canvas could not be made.
             boat: stage.boat.iter().map(with_offset).collect::<Option<_>>()?,
+            glints: stage.glints,
         })
     }
 }

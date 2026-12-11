@@ -227,6 +227,15 @@ impl Crossing {
         }
     }
 
+    /// The clock the sea's glints drift by at `now_ms`: the time at sea,
+    /// in milliseconds; 0 with reduced motion, so they stay still.
+    pub fn glint_clock(&self, now_ms: f64) -> f64 {
+        match self.voyage() {
+            Some(v) if !v.reduced => v.elapsed(now_ms),
+            _ => 0.0,
+        }
+    }
+
     /// The island whose band shows at `now_ms`, if one does.
     pub fn arrival(&self, now_ms: f64) -> Option<&IslandRef> {
         match self {

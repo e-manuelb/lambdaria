@@ -2257,6 +2257,14 @@
         cursor: default;
         color: #cfc8dc;
       }
+      /* The island you are on: shown, but not a destination. */
+      .dk-isl.here {
+        background: transparent;
+        cursor: default;
+      }
+      .dk-isl.here:hover {
+        border-color: #3a3346;
+      }
       .dk-it {
         flex: 1;
         min-width: 0;
@@ -2289,6 +2297,10 @@
       .chip.qr {
         background: rgba(143, 208, 255, 0.16);
         color: #cfeaff;
+      }
+      .chip.here {
+        background: rgba(255, 106, 90, 0.18);
+        color: #ffd2cc;
       }
       .dk-isl .btn.small {
         flex: none;

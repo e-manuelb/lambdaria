@@ -202,12 +202,15 @@ fn reduced_motion_is_still() {
     assert!(bobs.contains(&-1) && bobs.contains(&1) && bobs.contains(&0));
     assert!(bobs.iter().all(|b| b.abs() <= 1), "1 px in steps");
     assert!(moving.sea_shift(2000.0) > moving.sea_shift(1000.0));
-    // Reduced: a still boat on a still sea…
+    // The glints drift with the time at sea.
+    assert!(moving.glint_clock(2000.0) > moving.glint_clock(1000.0));
+    // Reduced: a still boat on a still sea, its glints still too…
     for &t in &times {
         assert_eq!(
             (still.bob(t), still.boat_frame(t), still.sea_shift(t)),
             (0, 0, 0)
         );
+        assert_eq!(still.glint_clock(t), 0.0, "still glints at {t}");
     }
     // …for the same time.
     let mut still = still;

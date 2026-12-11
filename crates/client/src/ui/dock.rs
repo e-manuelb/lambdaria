@@ -64,6 +64,7 @@ pub const NEW_KEYS: &[&str] = &[
     "dock-switch-title",
     "dock-switch-note",
     "dock-quick-return",
+    "dock-here",
     "dock-locked-boss",
     "dock-guest-locked",
     "dock-planned",
@@ -193,6 +194,8 @@ pub enum IslandState {
     /// Open, and visited from this browser: "Quick return".
     Visited,
     Open,
+    /// The island the player is on: "You are here", not a destination.
+    Here,
     /// Not open yet: beat the boss of the island `before` it (its name).
     Locked {
         before: String,
@@ -272,6 +275,19 @@ pub fn island_rows(
             }
         })
         .collect()
+}
+
+/// On an island (`here`), its row becomes "You are here": one does not
+/// sail to the island one is on. Only a row one could sail to changes, so
+/// a locked island never shows as "here".
+pub fn mark_here(rows: &mut [IslandRow], here: Option<&IslandRef>) {
+    // Book ch. 13 (iterators): `iter_mut` hands out `&mut` to each row, so
+    // the matching one is changed in place.
+    for row in rows.iter_mut() {
+        if Some(&row.island) == here && row.state.sailable() {
+            row.state = IslandState::Here;
+        }
+    }
 }
 
 /// How many islands of `track`'s 8-island curriculum are still to come.
@@ -429,6 +445,9 @@ pub(crate) const SAIL_ICON: &str = concat!(
 );
 /// A flag: a visited island.
 const FLAG_ICON: &str = r#"<path d="M6 21V4"/><path d="M6 4.5h11l-2.5 3.5L17 11.5H6"/>"#;
+/// A map pin, for "You are here" (the reference has no pin icon: drawn in
+/// the same stroked style as the other row icons).
+const PIN_ICON: &str = r#"<path d="M12 21s-6.5-5.8-6.5-11a6.5 6.5 0 0 1 13 0c0 5.2-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/>"#;
 /// An "i" in a circle: the track switch note.
 const INFO_ICON: &str = concat!(
     r#"<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5"/>"#,
@@ -622,9 +641,10 @@ fn panel_body(
         Tab::Other => None,
     };
     let visited = state.visited.get();
-    let rows = shown_track
+    let mut rows = shown_track
         .map(|t| island_rows(outline, t, &progress, visitor, &visited))
         .unwrap_or_default();
+    mark_here(&mut rows, ctx.place.here.as_ref());
     // The way back (M4 Task 12): on an island, the plaza is a row of its
     // own above the track's islands, picked instead of an island.
     let to_plaza = ctx.place.here.is_some() && home.get();
@@ -891,6 +911,21 @@ fn island_row(
                 <span class="dk-it"><b>{name}</b></span>
                 <span class="dk-st"><span class="chip locked">{t(lang, "wm-planned")}</span></span>
             </div>
+        }
+        .into_any(),
+        // Where the player is: shown, but not a destination, so no handler
+        // and no "Quick return".
+        IslandState::Here => view! {
+            <button class="dk-isl here" type="button" aria-disabled="true">
+                {num}
+                <span class="dk-it">
+                    <b>{name}</b>
+                    <i><Icon paths=FLAG_ICON />{t(lang, "wm-visited")}</i>
+                </span>
+                <span class="dk-st">
+                    <span class="chip here"><Icon paths=PIN_ICON />{t(lang, "dock-here")}</span>
+                </span>
+            </button>
         }
         .into_any(),
         IslandState::Visited | IslandState::Open => {

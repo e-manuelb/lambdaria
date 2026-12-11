@@ -503,6 +503,7 @@ dock-tab-other = Other tracks
 dock-switch-title = Switch track
 dock-switch-note = Sailing to a language’s archipelago makes it your track (the language of the core’s examples). Your progress in every track is kept.
 dock-quick-return = Quick return
+dock-here = You are here
 dock-locked-boss = Beat the boss of { $island }
 dock-guest-locked = Sign in with GitHub
 dock-planned =

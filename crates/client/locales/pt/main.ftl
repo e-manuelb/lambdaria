@@ -503,6 +503,7 @@ dock-tab-other = Outras trilhas
 dock-switch-title = Trocar de trilha
 dock-switch-note = Zarpar para o arquipélago de uma linguagem faz dela a sua trilha (a linguagem dos exemplos do núcleo). O progresso de cada trilha fica guardado.
 dock-quick-return = Volta rápida
+dock-here = Você está aqui
 dock-locked-boss = Derrote o chefe de { $island }
 dock-guest-locked = Entre com GitHub
 dock-planned =

@@ -5,6 +5,10 @@
 //! the floor of a small all-water map and the boat is the dock's ferry, so
 //! the sea looks like the water around the islands, by day and by night.
 //!
+//! The water's glints move, so as in the world they are not in the cached
+//! floor: they are drawn each frame over the tiled water (`draw_glints`),
+//! with the world's own glint art (`life::top::draw_glints`).
+//!
 //! Pure: pixel buffers only, so the tests run on the host. The scene turns
 //! them into canvases once per day or night (`scene.rs`, `SeaArt`).
 
@@ -15,6 +19,9 @@ use super::night;
 use super::objects::{self, Look};
 use super::palette::NIGHT_PLAZA;
 use super::scene as top_scene;
+use crate::render::color::Rgba;
+use crate::render::life::top::{self, Water};
+use crate::render::paint::Paint;
 use crate::render::rect::Rect;
 
 /// The block of water that is tiled and scrolled: 8 × 8 tiles of water.
@@ -41,6 +48,8 @@ pub struct SeaStage {
     pub waterline: Pixels,
     /// The boat in each of its bobbing pictures.
     pub boat: Vec<Pixels>,
+    /// The water tiles of the block, for their glints.
+    pub glints: Vec<Water>,
 }
 
 /// The block of water, with the ferry on it if `ferry`.
@@ -59,7 +68,8 @@ fn sea_map(ferry: bool) -> Map {
 pub fn stage(night: bool) -> SeaStage {
     // The water alone, so the floor has no waterline baked in and can
     // scroll; the ferry's pictures are drawn on their own.
-    let water = top_scene::stage(&sea_map(false), false, night);
+    let water_map = sea_map(false);
+    let water = top_scene::stage(&water_map, false, night);
     let map = sea_map(true);
     let boat = map
         .objects()
@@ -93,6 +103,74 @@ pub fn stage(night: bool) -> SeaStage {
         shade: water.shade,
         waterline,
         boat: pictures,
+        glints: top::water_tiles(&water_map, false),
+    }
+}
+
+/// The top-left corners of the blocks of water (`size` world pixels each)
+/// that cover `view` once the sea has run `shift` pixels west: the tiling
+/// the water and its glints share.
+pub fn blocks(view: &Rect, shift: i32, (bw, bh): (i32, i32)) -> Vec<(i32, i32)> {
+    let (bw, bh) = (bw.max(1), bh.max(1));
+    let x0 = view.x - view.x.rem_euclid(bw) - scroll(shift, bw);
+    let y0 = view.y - view.y.rem_euclid(bh);
+    let mut out = Vec::new();
+    for y in (y0..view.y + view.h).step_by(bh as usize) {
+        for x in (x0..view.x + view.w).step_by(bw as usize) {
+            out.push((x, y));
+        }
+    }
+    out
+}
+
+/// A `Paint` that moves everything drawn by `(dx, dy)`: a block's glints,
+/// drawn by the world's code as if the block were at the origin, land
+/// where the block lies on screen.
+// Book ch. 10 (generics and traits): `Moved` wraps any `Paint` and is a
+// `Paint` itself, so `top::draw_glints` draws through it unchanged.
+struct Moved<'a, P: Paint> {
+    out: &'a mut P,
+    dx: i32,
+    dy: i32,
+}
+
+impl<P: Paint> Paint for Moved<'_, P> {
+    fn fill_rect(&mut self, x: i32, y: i32, w: i32, h: i32, color: Rgba) {
+        self.out.fill_rect(x + self.dx, y + self.dy, w, h, color);
+    }
+
+    fn set_alpha(&mut self, alpha: f64) {
+        self.out.set_alpha(alpha);
+    }
+}
+
+/// The glints of the sea over `view`, on every block of water the view
+/// reaches, run `shift` pixels west with the water. `clock` is the time
+/// they drift by (0 keeps them still); `night` darkens them like the
+/// water under them.
+pub fn draw_glints<P: Paint>(
+    out: &mut P,
+    water: &[Water],
+    view: &Rect,
+    shift: i32,
+    clock: f64,
+    night: f64,
+) {
+    let block = (8 * super::TILE, 8 * super::TILE);
+    for (bx, by) in blocks(view, shift, block) {
+        // The view as seen from this block's corner.
+        let local = Rect {
+            x: view.x - bx,
+            y: view.y - by,
+            w: view.w,
+            h: view.h,
+        };
+        let mut moved = Moved {
+            out: &mut *out,
+            dx: bx,
+            dy: by,
+        };
+        top::draw_glints(&mut moved, water, &local, clock, NIGHT_PLAZA, night);
     }
 }
 
@@ -149,7 +227,9 @@ pub fn wake(shift: i32, room: i32) -> Vec<(Rect, u8)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::render::paint::Recorder;
     use crate::render::topdown::TILE;
+    use crate::render::topdown::palette::WATER_L;
 
     #[test]
     fn the_sea_is_open_water_with_the_ferry_in_four_pictures() {
@@ -161,6 +241,78 @@ mod tests {
         let night = stage(true);
         assert!(night.shade.is_some());
         assert_ne!(day.water.data(), night.water.data(), "darker by night");
+    }
+
+    /// The glints' light dashes drawn over `view` at `shift`, as `(x, y)`.
+    fn light_dashes(view: &Rect, shift: i32, night: f64) -> Vec<(i32, i32)> {
+        let sea = stage(night > 0.0);
+        let mut rec = Recorder::default();
+        draw_glints(&mut rec, &sea.glints, view, shift, 0.0, night);
+        rec.rects
+            .iter()
+            .filter(|r| r.w == 5)
+            .map(|r| (r.x, r.y))
+            .collect()
+    }
+
+    #[test]
+    fn the_glints_cover_the_whole_visible_sea() {
+        // A view that does not start on a block's corner.
+        let view = Rect {
+            x: -500,
+            y: -400,
+            w: 1000,
+            h: 800,
+        };
+        let dashes = light_dashes(&view, 0, 0.0);
+        // Every water tile the view reaches has a glint in it.
+        let (tx0, ty0) = (view.x.div_euclid(TILE), view.y.div_euclid(TILE));
+        let (tx1, ty1) = (
+            (view.x + view.w - 1).div_euclid(TILE),
+            (view.y + view.h - 1).div_euclid(TILE),
+        );
+        for ty in ty0..=ty1 {
+            for tx in tx0..=tx1 {
+                assert!(
+                    dashes
+                        .iter()
+                        .any(|&(x, y)| x.div_euclid(TILE) == tx && y.div_euclid(TILE) == ty),
+                    "no glint on tile {tx},{ty}"
+                );
+            }
+        }
+        // In the light colour by day, darker by night.
+        let mut rec = Recorder::default();
+        draw_glints(&mut rec, &stage(false).glints, &view, 0, 0.0, 0.0);
+        assert!(rec.rects.iter().any(|r| r.color == WATER_L));
+        let mut rec = Recorder::default();
+        draw_glints(&mut rec, &stage(true).glints, &view, 0, 0.0, 1.0);
+        assert!(!rec.rects.is_empty());
+        assert!(rec.rects.iter().all(|r| r.color != WATER_L));
+    }
+
+    #[test]
+    fn the_glints_run_west_with_the_water() {
+        let view = Rect {
+            x: -500,
+            y: -400,
+            w: 1000,
+            h: 800,
+        };
+        let still = light_dashes(&view, 0, 0.0);
+        let moved = light_dashes(&view, 5, 0.0);
+        assert_ne!(still, moved);
+        // Away from the view's edges, each glint is the same one 5 pixels
+        // further west: the glints go with the tiled water.
+        let inside = |&(x, _): &(i32, i32)| x > view.x + 2 * TILE && x < view.x + view.w - 2 * TILE;
+        for d in moved.iter().filter(|d| inside(d)) {
+            assert!(still.contains(&(d.0 + 5, d.1)), "{d:?}");
+        }
+        // A whole block run is the same picture again.
+        assert_eq!(
+            light_dashes(&view, 8 * TILE, 0.0),
+            light_dashes(&view, 0, 0.0)
+        );
     }
 
     #[test]
