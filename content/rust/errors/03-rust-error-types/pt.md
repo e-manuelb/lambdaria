@@ -400,7 +400,7 @@ error: could not compile `from_duplo` (bin "from_duplo") due to 1 previous error
 
 ```md
 # `anyhow` com contexto para aplicações
-- Uma aplicação é onde a corrente termina: ela imprime a falha ou responde com um código. Raramente dá `match` nas causas, então `anyhow::Result<T>` basta, e o `?` funciona com qualquer erro.
+- Uma aplicação é onde a corrente termina: ela imprime a falha ou responde com um código. Raramente dá `match` nas causas, então `anyhow::Result<T>` basta, e o `?` funciona com qualquer tipo de erro que implemente `std::error::Error`.
 - `.context("...")` embrulha o erro numa camada que nomeia o passo. `.with_context(|| format!(...))` monta o texto só na falha. `bail!` devolve um erro novo na hora.
 - `{erro}` imprime a camada de cima, `{erro:#}` imprime a corrente numa linha, e `{erro:?}` imprime uma camada por linha sob `Caused by`. Relatórios usam um dos dois últimos.
 - `erro.downcast_ref::<MeuErro>()` acha um erro tipado lá dentro, quando o programa precisa reagir a uma causa.

@@ -323,7 +323,7 @@ error: could not compile `no_from` (bin "no_from") due to 1 previous error
 # `Box<dyn Error>` and `main` returning `Result`
 - `Box<dyn Error>` is a box that can hold any type that implements `Error`. A function returning `Result<T, Box<dyn Error>>` can use `?` on a parse, a file read or its own failure, with no enum.
 - A text becomes a boxed error with `.into()`: `Err("...".into())`. Any real error converts through a `From` that the standard library already wrote.
-- The price: the caller no longer sees the cause as a type, only its message. Use it in applications and quick tools; a library should keep an enum of its own (next master).
+- The price: the caller no longer sees the cause as a type, only its message. Use it in applications and quick tools; a library should keep an enum of its own (next master: `rust-error-types`).
 - `main` may return `Result<(), Box<dyn Error>>`. If it returns `Err`, the program writes `Error:` and the `Debug` text of the error on stderr, and exits with code 1. On `Ok(())` the code is 0.
 - That ends a program without `unwrap`, with a code that a script can read. For another code, return `ExitCode`.
 - See Rust Book ch. 9.2.
