@@ -1,0 +1,133 @@
+id = "rust-error-types"
+order = 3
+techniques = ["one-error-enum-per-library", "keep-the-source-chain", "anyhow-at-the-application-edge"]
+topic = "errors"
+
+[npc_look]
+skin = "#e0b08a"
+hair = "#3a2a4a"
+shirt = "#6a4c93"
+pants = "#2d2f3e"
+hat = "#d9a441"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["rust-trait-objects#5"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "erro_de_alvara.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin erro_de_alvara"
+
+[[chapters.files]]
+name = "sem_display.rs"
+role = "example"
+lang = "rust"
+command = "cargo build --bin sem_display"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "corrente.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin corrente"
+
+[[chapters.files]]
+name = "corrente_cortada.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin corrente_cortada"
+
+[[chapters.files]]
+name = "incidente-corrente-cortada.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+prerequisites = ["rust-question-mark-and-conversions#3"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "com_thiserror.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin com_thiserror"
+deps = ["thiserror"]
+
+[[chapters.files]]
+name = "from_duplo.rs"
+role = "example"
+lang = "rust"
+command = "cargo build --bin from_duplo"
+deps = ["thiserror"]
+
+[[chapters]]
+index = 4
+prerequisites = ["rust-question-mark-and-conversions#4"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "com_contexto.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin com_contexto"
+deps = ["anyhow"]
+
+[[chapters.files]]
+name = "reconhecer.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin reconhecer"
+deps = ["anyhow", "thiserror"]
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "reunir_todos.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin reunir_todos"
+
+[[chapters.files]]
+name = "fronteira_http.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin fronteira_http"
+deps = ["axum", "tokio", "tower", "thiserror"]
+
+[[chapters.files]]
+name = "armadilha.rs"
+role = "trap"
+lang = "rust"
+slot = "c5-trap-1"
