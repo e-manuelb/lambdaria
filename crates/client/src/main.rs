@@ -5,6 +5,7 @@ mod api;
 mod app;
 mod chat_log;
 mod content;
+mod crossing;
 // Screenshot and review views, only in debug builds (`trunk serve`).
 #[cfg(debug_assertions)]
 mod debug;

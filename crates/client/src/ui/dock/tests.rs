@@ -317,6 +317,60 @@ fn boat_click_walks_then_opens_panel() {
 }
 
 #[test]
+fn the_island_you_are_on_cannot_be_picked() {
+    let outline = outline();
+    let java = track(&outline, Track::Java);
+    let progress = Progress::default();
+    let mut visited = Visited::default();
+    visited.add(isl("java/jvm"));
+    let mut rows = island_rows(&outline, java, &progress, Visitor::Account, &visited);
+    assert_eq!(rows[0].state, IslandState::Visited);
+    // On JVM: its row says "You are here", and one cannot sail to it.
+    mark_here(&mut rows, Some(&isl("java/jvm")));
+    assert_eq!(rows[0].state, IslandState::Here);
+    assert!(!rows[0].state.sailable());
+    assert!(!can_sail(&rows, Some(&isl("java/jvm"))));
+    assert_eq!(default_pick(&rows), None, "nothing else is open");
+    // The other rows keep their states; at the plaza nothing changes.
+    assert!(matches!(rows[1].state, IslandState::Locked { .. }));
+    let mut at_plaza = island_rows(&outline, java, &progress, Visitor::Account, &visited);
+    mark_here(&mut at_plaza, None);
+    assert_eq!(at_plaza[0].state, IslandState::Visited);
+    // A locked island is never "here" (one cannot stand on it).
+    let mut locked = island_rows(&outline, java, &progress, Visitor::Account, &visited);
+    mark_here(&mut locked, Some(&isl("java/spring")));
+    assert!(matches!(locked[1].state, IslandState::Locked { .. }));
+    // The row as drawn: disabled, "You are here" with no "Quick return",
+    // and no handler to pick it.
+    let state = DockState {
+        outline: RwSignal::new_local(Load::Loading),
+        study: RwSignal::new(Study::default()),
+        visited: RwSignal::new(visited.clone()),
+        refusal: RwSignal::new(None),
+        waiting: RwSignal::new(false),
+    };
+    let actions = DockActions {
+        close: Callback::new(|_| ()),
+        sail: Callback::new(|_| ()),
+        sign_in: Callback::new(|_| ()),
+        retry: Callback::new(|_| ()),
+    };
+    let signals = (RwSignal::new(None), RwSignal::new(false));
+    for (lang, here, quick) in [
+        (Lang::Pt, "Você está aqui", "Volta rápida"),
+        (Lang::En, "You are here", "Quick return"),
+    ] {
+        let html = island_row(lang, &rows[0], None, signals, state, actions).to_html();
+        assert!(html.contains(r#"aria-disabled="true""#), "{html}");
+        assert!(html.contains("dk-isl here"), "{html}");
+        assert!(html.contains(here), "{lang:?}: {html}");
+        assert!(!html.contains(quick), "{lang:?}: {html}");
+        assert!(!html.contains("aria-pressed"), "not a pick: {html}");
+    }
+    assert_eq!(signals.0.get_untracked(), None);
+}
+
+#[test]
 fn every_new_key_in_pt_and_en() {
     // The panel, the boat hint, the ferryman's tag and every refusal.
     assert!(NEW_KEYS.len() >= 20, "{} keys", NEW_KEYS.len());

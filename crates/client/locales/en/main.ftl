@@ -503,6 +503,7 @@ dock-tab-other = Other tracks
 dock-switch-title = Switch track
 dock-switch-note = Sailing to a language’s archipelago makes it your track (the language of the core’s examples). Your progress in every track is kept.
 dock-quick-return = Quick return
+dock-here = You are here
 dock-locked-boss = Beat the boss of { $island }
 dock-guest-locked = Sign in with GitHub
 dock-planned =
@@ -539,3 +540,7 @@ wm-pan-right = Show more to the right
 wm-legend = Legend
 wm-osm-credit = © OpenStreetMap contributors
 dock-open-map = See the whole map
+
+# M4 Task 12: the boat crossing (reference `m4-world-islands`).
+crossing-to = Heading to { $place }
+crossing-route-aria = Crossing: { $pct } %

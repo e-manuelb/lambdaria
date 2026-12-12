@@ -15,6 +15,7 @@ pub mod backpack;
 pub mod battle;
 pub mod catalog;
 pub mod chat;
+pub mod crossing;
 pub mod dialogue;
 pub mod dock;
 pub mod entry;

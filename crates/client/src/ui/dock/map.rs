@@ -80,7 +80,7 @@ pub fn map_reach(
             let reach = island_rows(outline, track, progress, visitor, visited)
                 .iter()
                 .map(|row| match row.state {
-                    IslandState::Visited => Reach::Visited,
+                    IslandState::Visited | IslandState::Here => Reach::Visited,
                     IslandState::Open => Reach::Open,
                     IslandState::Soon => Reach::Soon,
                     IslandState::Locked { .. } | IslandState::SignIn => Reach::Locked,

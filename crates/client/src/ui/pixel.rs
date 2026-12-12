@@ -151,6 +151,16 @@ pub fn calendar() -> String {
     pix(&CAL_ROWS, palette, 4)
 }
 
+/// The small boat on the crossing band's route (M4 Task 12): the world
+/// map's boat (`worldmap::BOAT`, 9×8), shown at 2×.
+pub fn route_boat() -> String {
+    pix(
+        &crate::render::worldmap::BOAT,
+        &[('#', "#1d1a24"), ('w', "#f4efe4"), ('r', "#ff6a5a")],
+        2,
+    )
+}
+
 /// The ladder's "you are here" arrow, 7×4.
 pub fn here_arrow() -> String {
     pix(

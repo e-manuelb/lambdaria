@@ -47,6 +47,7 @@ pub mod objects;
 mod outdoor;
 pub mod palette;
 pub mod scene;
+pub mod sea;
 pub mod sprite;
 
 /// The side of a tile in world pixels (spec 11: drawn natively at 32 px).

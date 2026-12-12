@@ -503,6 +503,7 @@ dock-tab-other = Outras trilhas
 dock-switch-title = Trocar de trilha
 dock-switch-note = Zarpar para o arquipélago de uma linguagem faz dela a sua trilha (a linguagem dos exemplos do núcleo). O progresso de cada trilha fica guardado.
 dock-quick-return = Volta rápida
+dock-here = Você está aqui
 dock-locked-boss = Derrote o chefe de { $island }
 dock-guest-locked = Entre com GitHub
 dock-planned =
@@ -539,3 +540,7 @@ wm-pan-right = Ver mais à direita
 wm-legend = Legenda
 wm-osm-credit = © Contribuidores do OpenStreetMap
 dock-open-map = Ver o mapa inteiro
+
+# M4 Task 12: the boat crossing (reference `m4-world-islands`).
+crossing-to = Rumo à { $place }
+crossing-route-aria = Travessia: { $pct } %

@@ -40,6 +40,11 @@ pub struct Hud {
     /// Where the boat's hint points ("Click the boat to travel"), in CSS
     /// pixels, while the player is near the boat (M4 Task 10).
     pub boat_hint: Option<(i32, i32)>,
+    /// How far the boat got, from 0 to 100, while it is at sea (M4 Task
+    /// 12): the crossing band shows.
+    pub crossing: Option<u8>,
+    /// The island's band shows, just after landing on an island.
+    pub arrival: bool,
 }
 
 /// What your own player is doing, as far as the buttons care.
