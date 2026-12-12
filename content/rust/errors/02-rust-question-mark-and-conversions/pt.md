@@ -323,7 +323,7 @@ error: could not compile `sem_from` (bin "sem_from") due to 1 previous error
 # `Box<dyn Error>` e `main` devolvendo `Result`
 - `Box<dyn Error>` é uma caixa que guarda qualquer tipo que implemente `Error`. Uma função que devolve `Result<T, Box<dyn Error>>` pode usar `?` numa leitura de número, de arquivo ou numa falha própria, sem enum.
 - Um texto vira erro em caixa com `.into()`: `Err("...".into())`. Qualquer erro de verdade converte por um `From` que a biblioteca padrão já escreveu.
-- O preço: quem chama não vê mais a causa como tipo, só a mensagem. Use em aplicações e ferramentas rápidas; uma biblioteca deve manter um enum próprio (próximo mestre).
+- O preço: quem chama não vê mais a causa como tipo, só a mensagem. Use em aplicações e ferramentas rápidas; uma biblioteca deve manter um enum próprio (próximo mestre: `rust-error-types`).
 - A `main` pode devolver `Result<(), Box<dyn Error>>`. Se devolver `Err`, o programa escreve `Error:` e o texto `Debug` do erro no stderr, e sai com código 1. Num `Ok(())` o código é 0.
 - Isso termina um programa sem `unwrap`, com um código que um script lê. Para outro código, devolva `ExitCode`.
 - Veja o Rust Book, cap. 9.2.

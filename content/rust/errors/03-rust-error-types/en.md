@@ -400,7 +400,7 @@ error: could not compile `from_twice` (bin "from_twice") due to 1 previous error
 
 ```md
 # `anyhow` with context for applications
-- An application is where the chain ends: it prints the failure or answers with a code. It rarely `match`es on causes, so `anyhow::Result<T>` is enough, and `?` works on any error.
+- An application is where the chain ends: it prints the failure or answers with a code. It rarely `match`es on causes, so `anyhow::Result<T>` is enough, and `?` works on any error type that implements `std::error::Error`.
 - `.context("...")` wraps the error in a layer that names the step. `.with_context(|| format!(...))` builds the text only on failure. `bail!` returns a new error at once.
 - `{err}` prints the top layer, `{err:#}` prints the chain on one line, and `{err:?}` prints one layer per line under `Caused by`. Reports use one of the last two.
 - `err.downcast_ref::<MyError>()` finds a typed error inside, when the program must react to one cause.
