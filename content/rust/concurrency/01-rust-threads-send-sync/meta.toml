@@ -1,0 +1,131 @@
+id = "rust-threads-send-sync"
+order = 1
+techniques = ["join-every-handle", "arc-mutex-for-shared-state", "lock-in-one-order"]
+topic = "concurrency"
+
+[npc_look]
+skin = "#b9825a"
+hair = "#2e2a26"
+shirt = "#1f6f8b"
+pants = "#34384a"
+hat = "#f0b429"
+glasses = false
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "primeira_thread.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin primeira_thread"
+
+[[chapters.files]]
+name = "sem_move.rs"
+role = "example"
+lang = "rust"
+command = "cargo build --bin sem_move"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "com_escopo.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin com_escopo"
+
+[[chapters.files]]
+name = "escopo_escrita.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin escopo_escrita"
+
+[[chapters.files]]
+name = "dois_escritores.rs"
+role = "example"
+lang = "rust"
+command = "cargo build --bin dois_escritores"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "contador_comum.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin contador_comum"
+
+[[chapters.files]]
+name = "envenenado.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin envenenado"
+
+[[chapters.files]]
+name = "armadilha.rs"
+role = "trap"
+lang = "rust"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "send_e_sync.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin send_e_sync"
+
+[[chapters.files]]
+name = "rc_em_thread.rs"
+role = "example"
+lang = "rust"
+command = "cargo build --bin rc_em_thread"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ordem_das_travas.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin ordem_das_travas"
+
+[[chapters.files]]
+name = "travas_e_atomicos.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin travas_e_atomicos"
+
+[[chapters.files]]
+name = "incidente-impasse.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
