@@ -182,7 +182,7 @@ Everything in today's single-player game stays. Lambdaria adds the online layer;
 ## 7. Tracks and content
 
 ### 7.1 Shared core
-The core applies to every track. It comes from the current Atlas regions [proposal], plus one new island, Linux & the Terminal (owner 2026-12-13; plan: [`core-linux-terminal.md`](../plans/core-linux-terminal.md)). New core masters are also added to existing islands to close the gaps against the standard backend books (plan: [`core-book-gaps.md`](../plans/core-book-gaps.md)):
+The core applies to every track. It comes from the current Atlas regions [proposal], plus one new island, Linux & the Terminal (owner 2026-12-13; plan: [`core-linux-terminal.md`](../plans/core-linux-terminal.md)). New core masters are also added to existing islands to close gaps in the backend curriculum (plan: [`core-curriculum-gaps.md`](../plans/core-curriculum-gaps.md)):
 
 | Core island | Atlas regions | Topics |
 |---|---|---|
@@ -471,7 +471,7 @@ Each delivery ends working and deployed to staging. The **public launch** (annou
 - **C1–C10:** the language tracks, each with the minimum curriculum, in PT and EN, with its bosses. Order: Rust, Kotlin, Python, JS/TS, Go, Ruby, C#, C/C++, PHP, Swift (owner decisions 2026-12-07 and 2026-12-13; Ruby added 2026-12-13). Several tracks run in parallel (owner 2026-12-13); when one closes, the next in the order starts.
 - **Core variants:** the core's code variants for every track.
 - **Core: Linux & the Terminal:** a new language-neutral core island, with a shell runner for real outputs ([`core-linux-terminal.md`](../plans/core-linux-terminal.md)).
-- **Core: new masters in existing islands:** the core masters that close the gaps against the standard backend books, original content with "Further reading" ([`core-book-gaps.md`](../plans/core-book-gaps.md)).
+- **Core: new masters in existing islands:** the core masters that close gaps in the backend curriculum, original content with "Further reading" ([`core-curriculum-gaps.md`](../plans/core-curriculum-gaps.md)).
 
 **Transition from the current Atlas RPG [proposal]:**
 - The current Atlas RPG stays online as is until launch, and then points to Lambdaria.

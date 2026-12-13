@@ -126,7 +126,7 @@ ADRs 003, 004, 013, 014, 015, 017, 029, 031, 033, 034, 035 and 040.
 4. **PT/EN parity.** Same chapters, files, slots, line counts, note lines, question ids, option counts and answers. QA Conteúdo reviews the 10-question `pair` sample of each PR for meaning and difficulty.
 5. **Originality.**
    - QA Conteúdo spot-checks 3 paragraphs per PR with a web search for exact phrases, and rejects any copied passage.
-   - Code examples are written for the lesson, not copied from kotlinlang.org, the Ktor docs, "Kotlin in Action" or library READMEs.
+   - Code examples are written for the lesson, not copied from kotlinlang.org, the Ktor docs or library READMEs.
    - The Atlas `kotlin-para-java` material is already a Java track master. The Kotlin track does not copy it; see choice 13.
 6. **Not a transliteration.** A Kotlin example or variant is idiomatic Kotlin (expressions, `val`, data classes, null safety, stdlib functions), not Java with Kotlin syntax. QA Conteúdo rejects a Kotlin block that a reviewer could turn back into the Java original line by line, unless the lesson's point is the comparison itself.
 7. **Track variants of the core.**
@@ -609,7 +609,7 @@ The work goes island by island, in order: the island's masters in their `NN` ord
 - The boss shows the generic figure. No Designer review.
 - For island 1, QA Conteúdo also confirms a guest can fight it.
 
-**Reference:** listed per master as the official Kotlin docs pages (kotlinlang.org/docs, by page title and file name). "KiA2" is "Kotlin in Action", 2nd edition (Manning, 2024), given as background for the author only; lessons cite the docs, not the book. Boss tasks: none (content only).
+**Reference:** listed per master as the official Kotlin docs pages (kotlinlang.org/docs, by page title and file name). Boss tasks: none (content only).
 
 #### Island 1 · `kotlin-fundamentals`
 
@@ -624,7 +624,7 @@ The work goes island by island, in order: the island's masters in their `NN` ord
   5. extra: what the jar holds, and why `-include-runtime` matters.
 - **Traps:** a `val` reassigned in a loop. **Incidents:** errors lost because they went to stdout; a jar that fails at start for a missing Kotlin runtime.
 - **See it in:** no Lambdaria link (no Kotlin code). Compare: Lambdaria's own first program, `crates/server/src/main.rs`.
-- **Reference:** Kotlin docs "Basic syntax" (`basic-syntax.html`), "Kotlin command-line compiler" (`command-line.html`), "Strings" (`strings.html`); KiA2 ch. 1, 2.
+- **Reference:** Kotlin docs "Basic syntax" (`basic-syntax.html`), "Kotlin command-line compiler" (`command-line.html`), "Strings" (`strings.html`).
 
 **Task 4 · 02 `kotlin-types-and-control-flow`**
 - **Chapters:**
@@ -635,7 +635,7 @@ The work goes island by island, in order: the island's masters in their `NN` ord
   5. extra: unsigned types, and `Unit` as the value of a statement-like function.
 - **Traps:** an `Int` sum that overflows silently. **Incidents:** a negative total in a log after an overflow; an off-by-one from `..` instead of `until`.
 - **See it in:** no Lambdaria link. Compare: checked tile math in `crates/shared/src/path.rs`.
-- **Reference:** Kotlin docs "Numbers" (`numbers.html`), "Control flow" (`control-flow.html`), "Unsigned integer types" (`unsigned-integer-types.html`); KiA2 ch. 2, 8.
+- **Reference:** Kotlin docs "Numbers" (`numbers.html`), "Control flow" (`control-flow.html`), "Unsigned integer types" (`unsigned-integer-types.html`).
 
 **Task 5 · 03 `kotlin-functions-and-extensions`**
 - **Chapters:**
@@ -646,7 +646,7 @@ The work goes island by island, in order: the island's masters in their `NN` ord
   5. extra: where extensions should live, and imports of extensions.
 - **Traps:** an extension that shadows a member and is never called. **Incidents:** a call with swapped positional arguments of the same type.
 - **See it in:** no Lambdaria link.
-- **Reference:** Kotlin docs "Functions" (`functions.html`), "Extensions" (`extensions.html`); KiA2 ch. 3.
+- **Reference:** Kotlin docs "Functions" (`functions.html`), "Extensions" (`extensions.html`).
 
 **Task 6 · 04 `kotlin-classes-and-objects`**
 - **Chapters:**
@@ -657,7 +657,7 @@ The work goes island by island, in order: the island's masters in their `NN` ord
   5. extra: initialization order, and calling an `open` member from a constructor.
 - **Traps:** a public `var` that breaks an invariant. **Incidents:** a log of a half-initialized object from an `open` call in `init`.
 - **See it in:** no Lambdaria link. Compare: private fields and constructors in `crates/shared/src/content.rs`.
-- **Reference:** Kotlin docs "Classes" (`classes.html`), "Properties" (`properties.html`), "Interfaces" (`interfaces.html`), "Object declarations and expressions" (`object-declarations.html`), "Visibility modifiers" (`visibility-modifiers.html`); KiA2 ch. 4.
+- **Reference:** Kotlin docs "Classes" (`classes.html`), "Properties" (`properties.html`), "Interfaces" (`interfaces.html`), "Object declarations and expressions" (`object-declarations.html`), "Visibility modifiers" (`visibility-modifiers.html`).
 
 **Task 7 · boss `kotlin-val-keeper`.** It requires Tasks 3–6.
 
@@ -674,7 +674,7 @@ The work goes island by island, in order: the island's masters in their `NN` ord
   5. extra: where nulls still enter a Kotlin program (Java calls, reflection, initialization order).
 - **Traps:** a `!!` on a value read from a map. **Incidents:** an NPE log from a `!!`; an `UninitializedPropertyAccessException` log from a `lateinit`.
 - **See it in:** no Lambdaria link. Compare: Rust's `Option` in `crates/shared/src/world.rs` (`may_enter` returns a reason or nothing).
-- **Reference:** Kotlin docs "Null safety" (`null-safety.html`), "Properties" (`properties.html`, late-initialized properties), "Delegated properties" (`delegated-properties.html`, lazy); KiA2 ch. 7.
+- **Reference:** Kotlin docs "Null safety" (`null-safety.html`), "Properties" (`properties.html`, late-initialized properties), "Delegated properties" (`delegated-properties.html`, lazy).
 
 **Task 9 · 02 `kotlin-smart-casts-and-type-checks`**
 - **Chapters:**
@@ -685,7 +685,7 @@ The work goes island by island, in order: the island's masters in their `NN` ord
   5. extra: `TODO()` and `Nothing` in type inference.
 - **Traps:** an unsafe `as` on an `Any` from a parsed payload. **Incidents:** a `ClassCastException` log.
 - **See it in:** no Lambdaria link.
-- **Reference:** Kotlin docs "Type checks and casts" (`typecasts.html`), "Exceptions" (`exceptions.html`, the Nothing type); KiA2 ch. 7, 8.
+- **Reference:** Kotlin docs "Type checks and casts" (`typecasts.html`), "Exceptions" (`exceptions.html`, the Nothing type).
 - **Prerequisite:** Task 8.
 
 **Task 10 · 03 `kotlin-data-and-value-classes`**
@@ -697,7 +697,7 @@ The work goes island by island, in order: the island's masters in their `NN` ord
   5. extra: a data class's `var` property as a `HashSet` key.
 - **Traps:** a mutable data class mutated while inside a `HashSet`. **Incidents:** a log of two "equal" ids compared with `===`.
 - **See it in:** no Lambdaria link. Compare: the newtype ids in `crates/shared/src/content.rs`.
-- **Reference:** Kotlin docs "Data classes" (`data-classes.html`), "Equality" (`equality.html`), "Inline value classes" (`inline-classes.html`), "Arrays" (`arrays.html`); KiA2 ch. 4, 8.
+- **Reference:** Kotlin docs "Data classes" (`data-classes.html`), "Equality" (`equality.html`), "Inline value classes" (`inline-classes.html`), "Arrays" (`arrays.html`).
 
 **Task 11 · 04 `kotlin-sealed-and-enum-classes`**
 - **Chapters:**
@@ -708,7 +708,7 @@ The work goes island by island, in order: the island's masters in their `NN` ord
   5. extra: sealed vs enum vs an open hierarchy, and `else` branches that hide new cases.
 - **Traps:** an `else` branch that swallows a new subclass. **Incidents:** a log of an order in an impossible state.
 - **See it in:** no Lambdaria link. Compare: `ClientMsg` and `ServerMsg` in `crates/shared/src/protocol.rs`.
-- **Reference:** Kotlin docs "Sealed classes and interfaces" (`sealed-classes.html`), "Enum classes" (`enum-classes.html`), "Control flow" (`control-flow.html`, when); KiA2 ch. 2, 4.
+- **Reference:** Kotlin docs "Sealed classes and interfaces" (`sealed-classes.html`), "Enum classes" (`enum-classes.html`), "Control flow" (`control-flow.html`, when).
 
 **Task 12 · boss `kotlin-double-bang`.** It requires Tasks 8–11.
 
@@ -725,7 +725,7 @@ The work goes island by island, in order: the island's masters in their `NN` ord
   5. extra: `ArrayDeque`, and choosing a collection.
 - **Traps:** a getter that returns the internal mutable list. **Incidents:** a list changed from outside a class through a read-only view.
 - **See it in:** no Lambdaria link. Compare: `BTreeMap` and `BTreeSet` in `crates/shared/src/progress.rs`.
-- **Reference:** Kotlin docs "Collections overview" (`collections-overview.html`); KiA2 ch. 6, 8.
+- **Reference:** Kotlin docs "Collections overview" (`collections-overview.html`).
 
 **Task 14 · 02 `kotlin-lambdas-and-collection-operations`**
 - **Chapters:**
@@ -736,7 +736,7 @@ The work goes island by island, in order: the island's masters in their `NN` ord
   5. extra: higher-order functions of your own, and returning a lambda.
 - **Traps:** `first` on a list that may be empty. **Incidents:** a `NoSuchElementException` log; a total computed twice by a lambda with a side effect.
 - **See it in:** no Lambdaria link. Compare: the iterator chains in `crates/content/src/check.rs`.
-- **Reference:** Kotlin docs "Higher-order functions and lambdas" (`lambdas.html`), "Collection transformation operations" (`collection-transformations.html`); KiA2 ch. 5, 10.
+- **Reference:** Kotlin docs "Higher-order functions and lambdas" (`lambdas.html`), "Collection transformation operations" (`collection-transformations.html`).
 
 **Task 15 · 03 `kotlin-generics-and-variance`**
 - **Chapters:**
@@ -747,7 +747,7 @@ The work goes island by island, in order: the island's masters in their `NN` ord
   5. extra: type erasure on the JVM, and a cast to a generic type that checks nothing.
 - **Traps:** an unchecked cast to `List<T>`. **Incidents:** a `ClassCastException` far from the cast that caused it.
 - **See it in:** no Lambdaria link. Compare: the `T: Serialize` helpers in `crates/shared/src/protocol.rs`.
-- **Reference:** Kotlin docs "Generics: in, out, where" (`generics.html`); KiA2 ch. 11.
+- **Reference:** Kotlin docs "Generics: in, out, where" (`generics.html`).
 
 **Task 16 · 04 `kotlin-scope-functions-and-dsls`**
 - **Chapters:**
@@ -758,7 +758,7 @@ The work goes island by island, in order: the island's masters in their `NN` ord
   5. extra: operator conventions (`plus`, `get`, `invoke`) and when they mislead.
 - **Traps:** an `apply` block that reads an outer `this` by mistake. **Incidents:** a log of a nested builder writing to the wrong parent.
 - **See it in:** no Lambdaria link.
-- **Reference:** Kotlin docs "Scope functions" (`scope-functions.html`), "Type-safe builders" (`type-safe-builders.html`), "Operator overloading" (`operator-overloading.html`); KiA2 ch. 9, 13.
+- **Reference:** Kotlin docs "Scope functions" (`scope-functions.html`), "Type-safe builders" (`type-safe-builders.html`), "Operator overloading" (`operator-overloading.html`).
 - **Prerequisite:** Task 14.
 
 **Task 17 · boss `kotlin-mutable-mirage`.** It requires Tasks 13–16.
@@ -776,7 +776,7 @@ The work goes island by island, in order: the island's masters in their `NN` ord
   5. extra: exceptions vs return values for expected failures (`toIntOrNull`, `getOrNull`).
 - **Traps:** a `catch (e: Exception)` that hides a bug. **Incidents:** a log with an exception rethrown without its cause; a leaked file handle.
 - **See it in:** no Lambdaria link. Compare: `ExitCode` in `crates/content/src/main.rs`.
-- **Reference:** Kotlin docs "Exceptions" (`exceptions.html`); KiA2 ch. 2.
+- **Reference:** Kotlin docs "Exceptions" (`exceptions.html`).
 
 **Task 19 · 02 `kotlin-result-and-runcatching`**
 - **Chapters:**
@@ -787,7 +787,7 @@ The work goes island by island, in order: the island's masters in their `NN` ord
   5. extra: why `Result` is not a general error type for public APIs.
 - **Traps:** a `runCatching` around a `suspend` call that swallows cancellation. **Incidents:** a log of a failure turned into a silent default.
 - **See it in:** no Lambdaria link. Compare: the `?` chains in `crates/content/src/error.rs`.
-- **Reference:** Kotlin docs "Exceptions" (`exceptions.html`); the `kotlin.Result` API page; KiA2 ch. 18.
+- **Reference:** Kotlin docs "Exceptions" (`exceptions.html`); the `kotlin.Result` API page.
 - **Prerequisite:** Task 18.
 
 **Task 20 · 03 `kotlin-error-modeling`**
@@ -799,7 +799,7 @@ The work goes island by island, in order: the island's masters in their `NN` ord
   5. extra: collecting many validation errors instead of stopping at the first.
 - **Traps:** an error message that leaks a secret (`nature = "security"`). **Incidents:** a log whose cause chain is cut at the top.
 - **See it in:** no Lambdaria link. Compare: `load_tree` collecting `Vec<ContentError>` (`crates/content/src/lesson.rs`, `crates/content/src/error.rs`).
-- **Reference:** Kotlin docs "Sealed classes and interfaces" (`sealed-classes.html`), "Calling Kotlin from Java" (`java-to-kotlin-interop.html`, checked exceptions); KiA2 ch. 4, 18.
+- **Reference:** Kotlin docs "Sealed classes and interfaces" (`sealed-classes.html`), "Calling Kotlin from Java" (`java-to-kotlin-interop.html`, checked exceptions).
 - **Prerequisite:** Task 11.
 
 **Task 21 · boss `kotlin-silent-catch`.** It requires Tasks 18–20.
@@ -817,7 +817,7 @@ The work goes island by island, in order: the island's masters in their `NN` ord
   5. extra: `GlobalScope` and why structured scopes replace it.
 - **Traps:** an `async` whose result is never awaited. **Incidents:** a log of work that kept running after its request ended.
 - **See it in:** no Lambdaria link. Compare: Tokio tasks and `tokio::select!` in `crates/server/src/ws.rs`.
-- **Reference:** Kotlin docs "Coroutines basics" (`coroutines-basics.html`), "Composing suspending functions" (`composing-suspending-functions.html`); KiA2 ch. 14, 15.
+- **Reference:** Kotlin docs "Coroutines basics" (`coroutines-basics.html`), "Composing suspending functions" (`composing-suspending-functions.html`).
 - **Prerequisite:** Task 14 (lambdas).
 
 **Task 23 · 02 `kotlin-dispatchers-and-shared-state`**
@@ -829,7 +829,7 @@ The work goes island by island, in order: the island's masters in their `NN` ord
   5. extra: thread confinement, and why `synchronized` does not fit `suspend` code.
 - **Traps:** `Thread.sleep` inside a coroutine. **Incidents:** a latency log where one blocking call stalls a dispatcher.
 - **See it in:** no Lambdaria link. Compare: `spawn_blocking` is the Rust counterpart; Lambdaria's server keeps its shared state in room tasks (`crates/server/src/room.rs`, ADR 010).
-- **Reference:** Kotlin docs "Coroutine context and dispatchers" (`coroutine-context-and-dispatchers.html`), "Shared mutable state and concurrency" (`shared-mutable-state-and-concurrency.html`); KiA2 ch. 14.
+- **Reference:** Kotlin docs "Coroutine context and dispatchers" (`coroutine-context-and-dispatchers.html`), "Shared mutable state and concurrency" (`shared-mutable-state-and-concurrency.html`).
 
 **Task 24 · 03 `kotlin-cancellation-and-exceptions`**
 - **Chapters:**
@@ -840,7 +840,7 @@ The work goes island by island, in order: the island's masters in their `NN` ord
   5. extra: exceptions from `async` vs `launch`.
 - **Traps:** a `catch (e: Exception)` that eats cancellation. **Incidents:** a log of calls to a slow dependency piling up without a timeout; a crash of every sibling from one failed child.
 - **See it in:** no Lambdaria link. Compare: the timeouts and limits in `crates/server/src/limit.rs`.
-- **Reference:** Kotlin docs "Cancellation and timeouts" (`cancellation-and-timeouts.html`), "Coroutine exceptions handling" (`exception-handling.html`); KiA2 ch. 15, 18.
+- **Reference:** Kotlin docs "Cancellation and timeouts" (`cancellation-and-timeouts.html`), "Coroutine exceptions handling" (`exception-handling.html`).
 - **Prerequisites:** Tasks 19 and 22.
 
 **Task 25 · 04 `kotlin-flows-and-channels`**
@@ -852,7 +852,7 @@ The work goes island by island, in order: the island's masters in their `NN` ord
   5. extra: backpressure with `buffer` and `conflate`.
 - **Traps:** a flow collected twice that repeats its side effect. **Incidents:** memory growth behind an unlimited channel.
 - **See it in:** no Lambdaria link. Compare: rooms as tasks with a channel (`crates/server/src/room.rs`, ADR 010).
-- **Reference:** Kotlin docs "Asynchronous Flow" (`flow.html`), "Channels" (`channels.html`); KiA2 ch. 16, 17.
+- **Reference:** Kotlin docs "Asynchronous Flow" (`flow.html`), "Channels" (`channels.html`).
 
 **Task 26 · boss `kotlin-blocked-dispatcher`.** It requires Tasks 22–25.
 
@@ -936,7 +936,7 @@ The work goes island by island, in order: the island's masters in their `NN` ord
   5. extra: `@BeforeTest`, test fixtures, parameterized tests as an idea.
 - **Traps:** a test with no assertion. **Incidents:** a CI log where a test passed because its exception was caught.
 - **See it in:** no Lambdaria link. Compare: `crates/content/tests/`.
-- **Reference:** Kotlin docs "Test code using JUnit in JVM" (`jvm-test-using-junit.html`); KiA2 ch. 18, appendix C.
+- **Reference:** Kotlin docs "Test code using JUnit in JVM" (`jvm-test-using-junit.html`).
 
 **Task 34 · 03 `kotlin-testing-coroutines-and-fakes`**
 - **Chapters:**
@@ -947,7 +947,7 @@ The work goes island by island, in order: the island's masters in their `NN` ord
   5. extra: the causes of flaky tests, and Turbine-style flow testing as an idea.
 - **Traps:** a test that sleeps for real. **Incidents:** a flaky test log caused by a shared static clock.
 - **See it in:** no Lambdaria link. Compare: the injected clock in `crates/server/src/clock.rs` and `KeySource` in `crates/server/src/receipt.rs`.
-- **Reference:** the kotlinx-coroutines-test API docs (kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-test); Ktor docs "Testing in Ktor Server" (`server-testing.html`); KiA2 ch. 18.
+- **Reference:** the kotlinx-coroutines-test API docs (kotlinlang.org/api/kotlinx.coroutines/kotlinx-coroutines-test); Ktor docs "Testing in Ktor Server" (`server-testing.html`).
 - **Prerequisites:** Tasks 24, 27 and 33.
 
 **Task 35 · 04 `kotlin-lint-format-docs`**
@@ -977,7 +977,7 @@ The work goes island by island, in order: the island's masters in their `NN` ord
 - Examples use JDK classes and the `jspecify` pin; a Java side of the lesson's own, if needed, is shown as a `java` block without an output.
 - **Traps:** a platform-typed value stored as non-null and failing later. **Incidents:** an NPE log far from the Java call that returned null.
 - **See it in:** no Lambdaria link. Cross-track: the Java track's `kotlin-for-java` (the Atlas `kotlin-para-java`) teaches the same boundary from the Java side.
-- **Reference:** Kotlin docs "Calling Java from Kotlin" (`java-interop.html`); KiA2 ch. 7.
+- **Reference:** Kotlin docs "Calling Java from Kotlin" (`java-interop.html`).
 - **Prerequisite:** Task 8.
 
 **Task 38 · 02 `kotlin-from-java`**
@@ -989,7 +989,7 @@ The work goes island by island, in order: the island's masters in their `NN` ord
   5. extra: `internal` names and `@JvmName` for clashes.
 - **Traps:** a Kotlin function with default arguments called from Java without `@JvmOverloads`. **Incidents:** a Java caller's compile error log after a Kotlin signature changed.
 - **See it in:** no Lambdaria link.
-- **Reference:** Kotlin docs "Calling Kotlin from Java" (`java-to-kotlin-interop.html`), "Annotations" (`annotations.html`); KiA2 ch. 3, 4, 12.
+- **Reference:** Kotlin docs "Calling Kotlin from Java" (`java-to-kotlin-interop.html`), "Annotations" (`annotations.html`).
 - **Prerequisite:** Task 37.
 
 **Task 39 · 03 `kotlin-inline-reified-sequences`**
@@ -1001,7 +1001,7 @@ The work goes island by island, in order: the island's masters in their `NN` ord
   5. extra: boxing in generic code, and primitive arrays.
 - **Traps:** a `return` in a lambda that leaves the outer function. **Incidents:** a memory log of a long `List` pipeline copying at every step.
 - **See it in:** no Lambdaria link. Compare: monomorphization in Rust generics (the C1 master `rust-zero-cost-and-memory-layout`).
-- **Reference:** Kotlin docs "Inline functions" (`inline-functions.html`), "Sequences" (`sequences.html`), "Returns and jumps" (`returns.html`); KiA2 ch. 6, 10, 11.
+- **Reference:** Kotlin docs "Inline functions" (`inline-functions.html`), "Sequences" (`sequences.html`), "Returns and jumps" (`returns.html`).
 - **Prerequisites:** Tasks 14 and 15.
 
 **Task 40 · 04 `kotlin-bytecode-and-runtime`**
@@ -1013,7 +1013,7 @@ The work goes island by island, in order: the island's masters in their `NN` ord
   5. extra: other Kotlin targets (Native, Wasm, JS, Multiplatform) as an idea.
 - **Traps:** a micro-benchmark run once, cold. **Incidents:** a startup-time log after the Kotlin runtime was shaded twice.
 - **See it in:** no Lambdaria link. Compare: the `.wasm` size step of `.github/workflows/ci.yml` (ADR 037), the same habit of measuring what ships.
-- **Reference:** Kotlin docs "Get started with Kotlin/JVM" (`jvm-get-started.html`), "Kotlin Multiplatform" (`multiplatform.html`); KiA2 ch. 1.
+- **Reference:** Kotlin docs "Get started with Kotlin/JVM" (`jvm-get-started.html`), "Kotlin Multiplatform" (`multiplatform.html`).
 
 **Task 41 · boss `kotlin-boxed-ghost`.** It requires Tasks 37–40.
 
@@ -1155,7 +1155,7 @@ Each choice is the simplest one and easy to undo. Each one is recorded in ADR 03
 13. **The Atlas Kotlin material stays where C0 put it.** The Atlas has one Kotlin master, `kotlin-para-java` (in its `jvm` region, `staging/jvm/capitulos/kotlin-para-java.js`), with the reference page `atlas/modulos/java/kotlin.html`. C0 converted it into the Java track's `kotlin-for-java`, and the Atlas never compiled Kotlin (its `PROGRESSO.md`). The Kotlin track writes new, original masters and does not move, copy or require it. Its topics (where nulls enter from Java, data classes as JPA entities, a blocking call inside a coroutine) reappear in `kotlin-calling-java`, the core `orm-jpa-n1` variant and `kotlin-dispatchers-and-shared-state`, with new code, and Task 37 links it as a cross-track reading. Its three technique ids stay taken.
 14. **Merge order: the quiz PR first, then the public PR**, as in C1.
 15. **Conteúdo merges its own PR pairs** after QA Conteúdo approves both heads; the Dev merges Task 1 after QA Lambdaria approves it.
-16. **Lessons cite the Kotlin docs by page title**, without quotes and without version-bound links. Where C1 cited Rust Book chapters, this plan cites the official Kotlin docs pages (and the Ktor, kotlinx.serialization and Exposed docs for the backend). "Kotlin in Action" chapters appear in this plan only as background for the author.
+16. **Lessons cite the Kotlin docs by page title**, without quotes and without version-bound links. Where C1 cited Rust Book chapters, this plan cites the official Kotlin docs pages (and the Ktor, kotlinx.serialization and Exposed docs for the backend).
 17. **"See it in" never points at a Lambdaria file as Kotlin.** Lambdaria has no Kotlin code. Where a Rust file of Lambdaria shows the same idea, the task names it as a comparison, by path; otherwise the task says "no Lambdaria link".
 18. **No island map work.** Kotlin islands use the generic island and arena of M4 Task 17, tinted by the Kotlin biome (lilac, spec 6.1). An own Kotlin island map would be a Designer and Dev task added later only if the owner asks.
 

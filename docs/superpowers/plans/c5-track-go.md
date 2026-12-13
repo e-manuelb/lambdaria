@@ -680,7 +680,7 @@ The work goes island by island, in order. Inside an island task, the masters are
 - On staging, QA Conteúdo plays one chapter of each master, then beats the boss with an account that has done the island, and the next Go island opens. For island 1, QA Conteúdo also confirms a guest can play it and fight the boss.
 - The boss shows the generic figure. Not visual: no Designer review.
 
-**Reference:** listed per master. "Go docs" means go.dev, given by page title and path (`doc/effective_go`); every go.dev page below was checked to exist on 2026-12-13 (Go 1.27.5). The spec is `ref/spec`, given by section title. Package docs are on pkg.go.dev, given by import path. "GOPL" is "The Go Programming Language" (Donovan and Kernighan, Addison-Wesley, 2015) and "100GM" is "100 Go Mistakes and How to Avoid Them" (Harsanyi, Manning, 2022), given as background for the author only; lessons cite the docs, not the books, and both predate generics and iterators. The boss checklist items have no reference (content only).
+**Reference:** listed per master. "Go docs" means go.dev, given by page title and path (`doc/effective_go`); every go.dev page below was checked to exist on 2026-12-13 (Go 1.27.5). The spec is `ref/spec`, given by section title. Package docs are on pkg.go.dev, given by import path. The boss checklist items have no reference (content only).
 
 #### Island 1 · `go-fundamentals`
 
@@ -695,7 +695,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   5. extra: what `go run` does (build to a temporary binary, then run), `go build`, static binaries, and cross-compiling with `GOOS`/`GOARCH` (shown, not run).
 - **Traps:** an error printed to stdout with exit code 0. **Incidents:** a script that "succeeded" in CI while printing an error; a deploy that failed because of an unused import left after a quick fix.
 - **See it in:** no Lambdaria link (no Go code). Compare: Lambdaria's own first program, `crates/server/src/main.rs`, and `cargo fmt --check` in `.github/workflows/ci.yml`, Rust's version of `gofmt` in CI.
-- **Reference:** Go docs "How to Write Go Code" (`doc/code`), "Effective Go" (`doc/effective_go`, formatting), "go fmt your code" (`blog/go-fmt-your-code`); pkg.go.dev `fmt`, `os`; GOPL ch. 1.
+- **Reference:** Go docs "How to Write Go Code" (`doc/code`), "Effective Go" (`doc/effective_go`, formatting), "go fmt your code" (`blog/go-fmt-your-code`); pkg.go.dev `fmt`, `os`.
 
 **Task 4 · 02 `go-types-and-control-flow`**
 - **Chapters:**
@@ -706,7 +706,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   5. extra: why Go has one loop keyword, and `math/big` for numbers that must not wrap.
 - **Traps:** an `int32` counter that wraps. **Incidents:** a negative balance from an unsigned subtraction that wrapped to a huge number; a percentage that was always 0 because of integer division.
 - **See it in:** no Lambdaria link. Compare: checked tile math in `crates/shared/src/path.rs`, where Rust panics on overflow in debug builds and Go never does.
-- **Reference:** the Go spec (`ref/spec`), sections "Constants", "Numeric types", "Conversions", "For statements"; Go docs "Constants" (`blog/constants`), "Go 1.22 Release Notes" (`doc/go1.22`, range over integers); GOPL ch. 2, 3.
+- **Reference:** the Go spec (`ref/spec`), sections "Constants", "Numeric types", "Conversions", "For statements"; Go docs "Constants" (`blog/constants`), "Go 1.22 Release Notes" (`doc/go1.22`, range over integers).
 
 **Task 5 · 03 `go-functions-and-multiple-returns`**
 - **Chapters:**
@@ -717,7 +717,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   5. extra: functions are values (assign, pass, return), and `go vet`'s view of shadowing as an idea.
 - **Traps:** a `:=` inside an `if` that shadows the variable meant to be updated. **Incidents:** a config value that stayed empty because it was shadowed; a function with two `string` parameters swapped at a call.
 - **See it in:** no Lambdaria link.
-- **Reference:** the Go spec (`ref/spec`), sections "Function declarations", "Short variable declarations", "Declarations and scope"; Go docs "Effective Go" (`doc/effective_go`, functions, multiple return values); 100GM ch. 2.
+- **Reference:** the Go spec (`ref/spec`), sections "Function declarations", "Short variable declarations", "Declarations and scope"; Go docs "Effective Go" (`doc/effective_go`, functions, multiple return values).
 - **Prerequisite:** Task 4.
 
 **Task 6 · 04 `go-packages-and-modules`**
@@ -748,7 +748,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   5. extra: stack and heap as a first look, and why Go lets you return a pointer to a local variable (island 8 goes deep).
 - **Traps:** a method that changes a copy of the struct. **Incidents:** a `nil pointer dereference` panic log in production; a config struct copied per request that ignored later updates.
 - **See it in:** no Lambdaria link. Compare: Rust's moves and borrows, the C1 masters `rust-ownership-moves` and `rust-borrowing`, where sharing a mutable value is checked by the compiler.
-- **Reference:** the Go spec (`ref/spec`), sections "Pointer types", "Address operators", "Allocation"; Go docs "Effective Go" (`doc/effective_go`, allocation with new), "Go 1.26 Release Notes" (`doc/go1.26`, `new` with an expression); GOPL ch. 2.3.
+- **Reference:** the Go spec (`ref/spec`), sections "Pointer types", "Address operators", "Allocation"; Go docs "Effective Go" (`doc/effective_go`, allocation with new), "Go 1.26 Release Notes" (`doc/go1.26`, `new` with an expression).
 - **Prerequisite:** Task 5.
 
 **Task 9 · 02 `go-structs-and-methods`**
@@ -760,7 +760,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   5. extra: struct layout and padding, as an idea.
 - **Traps:** mixed value and pointer receivers, with a mutation lost on the value receiver. **Incidents:** a struct copied with a `sync.Mutex` inside (`go vet`'s copylocks, vet mode); an embedded type's method that shadowed the outer one unexpectedly.
 - **See it in:** no Lambdaria link. Compare: `impl` blocks and `&self` vs `&mut self` on the types of `crates/shared/src/content.rs`.
-- **Reference:** the Go spec (`ref/spec`), sections "Struct types", "Method declarations", "Method sets", "Composite literals"; Go docs "Effective Go" (`doc/effective_go`, methods, embedding), "Go 1.27 Release Notes" (`doc/go1.27`, struct literal keys); 100GM ch. 2.
+- **Reference:** the Go spec (`ref/spec`), sections "Struct types", "Method declarations", "Method sets", "Composite literals"; Go docs "Effective Go" (`doc/effective_go`, methods, embedding), "Go 1.27 Release Notes" (`doc/go1.27`, struct literal keys).
 - **Prerequisite:** Task 8.
 
 **Task 10 · 03 `go-interfaces`**
@@ -772,7 +772,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   5. extra: interface embedding (`io.ReadWriter`), and reflection as an idea.
 - **Traps:** an unchecked type assertion that panics. **Incidents:** a "non-nil" interface that held a nil pointer and crashed later; a big interface that made every test fake implement 20 methods.
 - **See it in:** no Lambdaria link. Compare: traits in the C1 master `rust-generics-traits` and `dyn Trait` in `rust-trait-objects`, where implementation is declared, not implicit.
-- **Reference:** the Go spec (`ref/spec`), sections "Interface types", "Type assertions", "Type switches"; Go docs "Effective Go" (`doc/effective_go`, interfaces and other types), "The Laws of Reflection" (`blog/laws-of-reflection`), Go FAQ (`doc/faq`, "Why is my nil error value not equal to nil?"); GOPL ch. 7.
+- **Reference:** the Go spec (`ref/spec`), sections "Interface types", "Type assertions", "Type switches"; Go docs "Effective Go" (`doc/effective_go`, interfaces and other types), "The Laws of Reflection" (`blog/laws-of-reflection`), Go FAQ (`doc/faq`, "Why is my nil error value not equal to nil?").
 - **Prerequisite:** Task 9.
 
 **Task 11 · 04 `go-strings-bytes-and-runes`**
@@ -784,7 +784,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   5. extra: invalid UTF-8, `unicode` classes, and normalization as an idea (`golang.org/x/text`, not pinned for lessons).
 - **Traps:** slicing a string by byte index through a multi-byte character. **Incidents:** user names truncated mid-character in a report; a log line built with `+=` in a loop that slowed a batch job.
 - **See it in:** no Lambdaria link. Compare: Rust's `String` and `char` in the C1 master `rust-strings-and-slices` (if it exists by then) or `crates/shared/src/protocol.rs` text limits counted in characters.
-- **Reference:** Go docs "Strings, bytes, runes and characters in Go" (`blog/strings`), the Go spec, "String types" and "For statements with range clause"; pkg.go.dev `strings`, `unicode/utf8`; GOPL ch. 3.5.
+- **Reference:** Go docs "Strings, bytes, runes and characters in Go" (`blog/strings`), the Go spec, "String types" and "For statements with range clause"; pkg.go.dev `strings`, `unicode/utf8`.
 - **Prerequisite:** Task 4.
 
 **Task 12 · boss `go-nil-interface`.** It requires Tasks 8–11.
@@ -802,7 +802,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   5. extra: maps under the hood (Swiss tables since Go 1.24) and why a map never shrinks.
 - **Traps:** a sub-slice returned to a caller that later appends into the original's memory. **Incidents:** a report whose row order changed between runs because it ranged over a map; memory that stayed high after deleting most keys of a big map.
 - **See it in:** no Lambdaria link. Compare: `BTreeMap` and `BTreeSet` in `crates/shared/src/progress.rs`, chosen for a fixed order.
-- **Reference:** Go docs "Go Slices: usage and internals" (`blog/slices-intro`), "Go maps in action" (`blog/maps`), "Robust generic functions on slices" (`blog/generic-slice-functions`), "Faster Go maps with Swiss Tables" (`blog/swisstable`); pkg.go.dev `slices`, `maps`; 100GM ch. 3, 4.
+- **Reference:** Go docs "Go Slices: usage and internals" (`blog/slices-intro`), "Go maps in action" (`blog/maps`), "Robust generic functions on slices" (`blog/generic-slice-functions`), "Faster Go maps with Swiss Tables" (`blog/swisstable`); pkg.go.dev `slices`, `maps`.
 - **Prerequisite:** Task 8.
 
 **Task 14 · 02 `go-closures-and-function-values`**
@@ -814,7 +814,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   5. extra: `sync.OnceFunc`, and closures that capture too much (a big slice kept alive).
 - **Traps:** a closure that captures a variable changed later. **Incidents:** goroutines in an old module (`go 1.21`) that all saw the last loop value; a constructor with 9 positional parameters.
 - **See it in:** no Lambdaria link. Compare: closures and their captures in the C1 master `rust-iterators-closures`.
-- **Reference:** the Go spec (`ref/spec`), sections "Function literals", "Function types"; Go docs "Fixing For Loops in Go 1.22" (`blog/loopvar-preview`), "Effective Go" (`doc/effective_go`); pkg.go.dev `cmp`, `slices`; 100GM ch. 4.
+- **Reference:** the Go spec (`ref/spec`), sections "Function literals", "Function types"; Go docs "Fixing For Loops in Go 1.22" (`blog/loopvar-preview`), "Effective Go" (`doc/effective_go`); pkg.go.dev `cmp`, `slices`.
 - **Prerequisite:** Task 5.
 
 **Task 15 · 03 `go-generics`**
@@ -856,7 +856,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   5. extra: "errors are values": reducing repetition with an error-carrying type, as the Go blog shows.
 - **Traps:** an error assigned and never checked. **Incidents:** the same failure logged five times up the stack; a half-written file after an ignored write error.
 - **See it in:** no Lambdaria link. Compare: `Result` and `?` in the C1 master `rust-question-mark-and-conversions`, and `ExitCode` in `crates/content/src/main.rs`.
-- **Reference:** Go docs "Error handling and Go" (`blog/error-handling-and-go`), "Errors are values" (`blog/errors-are-values`), "Effective Go" (`doc/effective_go`, errors); pkg.go.dev `errors`; 100GM ch. 7.
+- **Reference:** Go docs "Error handling and Go" (`blog/error-handling-and-go`), "Errors are values" (`blog/errors-are-values`), "Effective Go" (`doc/effective_go`, errors); pkg.go.dev `errors`.
 
 **Task 19 · 02 `go-wrapping-and-inspecting-errors`**
 - **Chapters:**
@@ -897,7 +897,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   5. extra: the Go memory model as an idea (happens-before), and "share memory by communicating".
 - **Traps:** `wg.Add` called inside the goroutine. **Incidents:** lost updates in a request counter under load; a deadlock from locking the same mutex twice.
 - **See it in:** no Lambdaria link. Compare: Lambdaria's server keeps shared state in one task per room (`crates/server/src/room.rs`, ADR 010); the C1 master `rust-threads-send-sync`.
-- **Reference:** Go docs "Data Race Detector" (`doc/articles/race_detector`), "The Go Memory Model" (`ref/mem`), "Share Memory By Communicating" (`blog/codelab-share`), "Go 1.25 Release Notes" (`doc/go1.25`, `WaitGroup.Go`); pkg.go.dev `sync`, `sync/atomic`; GOPL ch. 9.
+- **Reference:** Go docs "Data Race Detector" (`doc/articles/race_detector`), "The Go Memory Model" (`ref/mem`), "Share Memory By Communicating" (`blog/codelab-share`), "Go 1.25 Release Notes" (`doc/go1.25`, `WaitGroup.Go`); pkg.go.dev `sync`, `sync/atomic`.
 - **Prerequisites:** Tasks 9 and 20.
 
 **Task 23 · 02 `go-channels-and-select`**
@@ -909,7 +909,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   5. extra: channels vs mutexes, and when a channel is the wrong tool.
 - **Traps:** a receiver that closes the channel while a sender still sends. **Incidents:** a program frozen with a full buffered channel and no reader; a `select` in a loop with `default` that burned a CPU core.
 - **See it in:** no Lambdaria link. Compare: Tokio channels and `tokio::select!` in `crates/server/src/ws.rs`, and the C1 master `rust-channels`.
-- **Reference:** the Go spec (`ref/spec`), sections "Channel types", "Send statements", "Select statements"; Go docs "Effective Go" (`doc/effective_go`, channels), "Go Concurrency Patterns: Timing out, moving on" (`blog/go-concurrency-patterns-timing-out-and`), "Concurrency is not parallelism" (`blog/concurrency-is-not-parallelism`); GOPL ch. 8.
+- **Reference:** the Go spec (`ref/spec`), sections "Channel types", "Send statements", "Select statements"; Go docs "Effective Go" (`doc/effective_go`, channels), "Go Concurrency Patterns: Timing out, moving on" (`blog/go-concurrency-patterns-timing-out-and`), "Concurrency is not parallelism" (`blog/concurrency-is-not-parallelism`).
 - **Prerequisite:** Task 22.
 
 **Task 24 · 03 `go-context-and-cancellation`**
@@ -933,7 +933,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   5. extra: graceful shutdown of a worker pool, and `singleflight` as an idea.
 - **Traps:** a pool that starts one goroutine per item with no bound. **Incidents:** a batch that opened 10,000 database connections at once; a pipeline stuck because a stage returned early without draining its input.
 - **See it in:** no Lambdaria link. Compare: Tokio tasks and `JoinSet`, named as an idea, and the C1 master `rust-async-tokio` (if it exists by then).
-- **Reference:** Go docs "Go Concurrency Patterns: Pipelines and cancellation" (`blog/pipelines`), "Advanced Go Concurrency Patterns" (`blog/io2013-talk-concurrency`); pkg.go.dev `golang.org/x/sync/errgroup`, `golang.org/x/sync/semaphore`; 100GM ch. 8, 9.
+- **Reference:** Go docs "Go Concurrency Patterns: Pipelines and cancellation" (`blog/pipelines`), "Advanced Go Concurrency Patterns" (`blog/io2013-talk-concurrency`); pkg.go.dev `golang.org/x/sync/errgroup`, `golang.org/x/sync/semaphore`.
 - **Prerequisites:** Tasks 19 and 24.
 
 **Task 26 · boss `go-leaked-goroutine`.** It requires Tasks 22–25.
@@ -1072,7 +1072,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   5. extra: inlining (`can inline`), size-specialized allocation in Go 1.27, and profile-guided optimization as an idea.
 - **Traps:** a pointer returned "for speed" that moves a small struct to the heap. **Incidents:** a JSON hot path that allocated per field; a `sync.Pool` used as a cache that lost its entries after every GC.
 - **See it in:** no Lambdaria link. Compare: Rust's explicit `Box` in the C1 master `rust-smart-pointers`, where the heap is opt-in.
-- **Reference:** Go docs "A Guide to the Go Garbage Collector" (`doc/gc-guide`, eliminating heap allocations), "Profile-guided optimization" (`doc/pgo`), "Go 1.27 Release Notes" (`doc/go1.27`, faster memory allocation); pkg.go.dev `testing` (`AllocsPerRun`), `sync` (`Pool`); 100GM ch. 12.
+- **Reference:** Go docs "A Guide to the Go Garbage Collector" (`doc/gc-guide`, eliminating heap allocations), "Profile-guided optimization" (`doc/pgo`), "Go 1.27 Release Notes" (`doc/go1.27`, faster memory allocation); pkg.go.dev `testing` (`AllocsPerRun`), `sync` (`Pool`).
 - **Prerequisites:** Tasks 8 and 33.
 
 **Task 39 · 03 `go-garbage-collector`**
@@ -1280,7 +1280,7 @@ Each choice is the simplest one and easy to undo. Each one is recorded in ADR 03
 13. **The Atlas has no Go material to convert.** The Atlas RPG (`~/Desktop/Projetos/Pessoal/Atlas`) has no Go master or region. The Go track writes new, original masters; Task 39 links the Java track's `jvm-gc` as a cross-track contrast.
 14. **Merge order: the quiz PR first, then the public PR**, as in C1–C3.
 15. **Conteúdo merges its own PR pairs** after QA Conteúdo approves both heads; the Dev merges Tasks 1 and 66 after their reviewers approve.
-16. **Lessons cite the Go docs by page title, the spec by section, the blog by post title, and packages by import path**, without quotes and without version-bound links. The two books appear in this plan only as background for the author.
+16. **Lessons cite the Go docs by page title, the spec by section, the blog by post title, and packages by import path**, without quotes and without version-bound links.
 17. **"See it in" never points at a Lambdaria file as Go.** Lambdaria has no Go code. Where a Rust file of Lambdaria shows the same idea, the task names it as a comparison, by path (every `crates/` path in this plan exists on `main` as of 2026-12-13; C1 master ids marked "if it exists by then" are checked by the author when writing); otherwise the task says "no Lambdaria link".
 18. **No island map work.** Go islands use the generic island and arena of M4 Task 17, in the Go biome (windmills and white beaches, spec 6.1). An own Go island map would be a Designer and Dev task added later only if the owner asks.
 19. **One file per example.** The runner writes one file per example. Test-mode examples keep the code under test in the same `_test.go` file, which Go allows; multi-package layouts are shown, not run.

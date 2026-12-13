@@ -1,11 +1,11 @@
-# Core content gaps: new masters (plan)
+# Core curriculum gaps: new masters (plan)
 
-**Status:** Approved by the Tech Lead on 2026-12-13, at the owner's request (topic-level gap analysis of well-known backend books against `content/` on `origin/main`).
+**Status:** Approved by the Tech Lead on 2026-12-13, at the owner's request (topic-level review of what a backend engineer is expected to know, compared with `content/` on `origin/main`).
 **Owner actions:** none.
 
 ## Rules
 
-- Books are copyrighted. No bot opens, quotes, paraphrases or summarizes a book. Every lesson is original, with our own examples and really-run outputs (content rules in `docs/content-format.md`). Industry terms (saga, outbox, bounded context, strangler fig, fitness function) are fine.
+- Every lesson is original, with our own explanations, examples and really-run outputs (content rules in `docs/content-format.md`). Nothing in the repository says a lesson is taken, based on or adapted from another work. Industry terms (saga, outbox, bounded context, strangler fig, fitness function) are fine.
 - A master may end with **Further reading**: title, author and chapter only, optionally a link to the publisher's page. Never a download site. Never more than that.
 - Before writing a master, re-check `content/` on `origin/main`: if the topic already appears with substance, extend nothing and report it.
 - Questions, answers, traps and bosses stay in the private quiz repo, never in the public repo or the client.
@@ -21,15 +21,15 @@ Masters are appended after the island's last master (next `NN`), and the island'
 | Batch | Island(s) | Masters | P |
 |---|---|---|---|
 | B1 | `architecture` | `architecture-characteristics`, `architecture-styles`, `clean-hexagonal`, `strategic-ddd`, `service-granularity-data` | 1 |
-| B2 | `http-security`, `delivery`, `data` | `api-design-patterns`, `unit-testing-principles`, `cdc-stream-processing` | 1 |
+| B2 | `http-security`, `delivery`, `data` | `api-design-patterns`, `api-collections-safety`, `api-security-in-depth`, `unit-testing-principles`, `cdc-stream-processing` | 1 |
 | B3 | `ai` | `ai-engineering`, `llm-internals`, `ai-agents` | 1 |
-| B4 | `networking`, `http-security`, `scale-observability` | `transport-performance`, `api-security-in-depth`, `production-readiness` | 2 |
-| B5 | `architecture` | `monolith-migration`, `architecture-diagrams` | 2 |
-| B6 | `career` | `staff-engineer`, `negotiation` | 3 |
+| B4 | `networking`, `scale-observability` | `transport-performance`, `production-readiness` | 2 |
+| B5 | `architecture`, `career` | `monolith-migration`, `architecture-diagrams`, `staff-engineer` | 2 |
+| B6 | `career` | `negotiation` (may ride with B11 if B11 opens first) | 3 |
 | B7 | Java track, `spring` | `spring-ai` | 3 |
-| B8 | deepen existing masters | `distributed-transactions`, `resilience`, `event-driven-architecture`, `ci-cd` (see Round 2) | 1–2 |
+| B8 | deepen existing masters | `distributed-transactions`, `resilience`, `event-driven-architecture`, `ci-cd` (see the second pass) | 1–2 |
 | B9 | `architecture`, `scale-observability`, `data` | `durable-execution`, `tail-latency`, `multitenancy`, `analytics-storage` | 2 |
-| B10 | deepen existing masters | `reliability`, `technical-leadership`, `delivery/testing` (see Round 2) | 2 |
+| B10 | deepen existing masters | `reliability`, `technical-leadership`, `delivery/testing` (see the second pass) | 2 |
 | B11 | `career`, `data`, Java `jvm` | `team-topologies` (or a chapter of `staff-engineer` if B6 is open), `local-first-sync`, scoped values in `java-21-to-25` | 3 |
 
 The Linux and terminal island has its own plan (`core-linux-terminal.md`); its OS-concepts angle (processes, scheduling, virtual memory, file systems, concurrency primitives as the OS sees them) is part of that plan.
@@ -56,9 +56,9 @@ The Linux and terminal island has its own plan (`core-linux-terminal.md`); its O
 - **negotiation:** offer negotiation and leveling for EU/US hiring.
 - **spring-ai:** chat clients, RAG with vector stores, tool calling, testing.
 
-## Round 2 additions (owner, 2026-12-13)
+## Second pass (owner, 2026-12-13)
 
-Concepts found in a second, outline-level pass. Concepts only; our own explanation and examples. Re-check `content/` before writing.
+More curriculum gaps found in a second pass. Concepts only; our own explanation and examples. Re-check `content/` before writing.
 
 **Folded into B1** (same PR pair, already in progress):
 - `architecture-characteristics`: an opening chapter on the fallacies of distributed computing, each tied to a pattern we already teach (retry, timeout, idempotency, TLS).
@@ -69,7 +69,7 @@ Concepts found in a second, outline-level pass. Concepts only; our own explanati
 **Folded into B2:** `api-design-patterns` adds contracts and schema evolution (structural vs semantic breaking changes, expansion changes, tolerant reader, coexisting versions, Protobuf/Avro compatibility rules, stamp coupling).
 
 **B8, deepen existing masters** (new chapters or an extra chapter; no new master unless the master is already full):
-- `architecture/distributed-transactions`: the saga design space in three dimensions (sync/async communication, atomic/eventual consistency, orchestration/choreography) and what each combination costs. Our own words; do not reuse any book's pattern names.
+- `architecture/distributed-transactions`: the saga design space in three dimensions (sync/async communication, atomic/eventual consistency, orchestration/choreography) and what each combination costs. Our own words and our own names for the combinations.
 - `scale-observability/resilience`: metastable failures and overload: retry storms, thundering herd, cache stampede, self-inflicted load, blocked threads, unbalanced capacities, unbounded result sets; governor; fail fast.
 - `architecture/event-driven-architecture`: event notification vs event-carried state transfer; commands, events and queries; the single-writer principle.
 - `delivery/ci-cd`: progressive delivery: deploy vs release, dark launch, parallel run with comparison, zero-downtime deploys, monorepo vs multirepo.
@@ -80,6 +80,18 @@ Concepts found in a second, outline-level pass. Concepts only; our own explanati
 
 **B11 (P3):** `team-topologies` (Conway's law, inverse Conway maneuver), `local-first-sync` (sync engines, CRDTs beyond the two existing mentions), and scoped values in `java/jvm/java-21-to-25`.
 
+## Third pass (owner, 2026-12-13)
+
+A third pass deepened the syllabus of the API design, API security, unit testing, AI and staff engineer masters. Changes:
+- `api-design-patterns` splits into two masters, both in `http-security`, both in B2:
+  - **`api-design-patterns`:** resource hierarchy and naming, stable identifiers, null vs missing vs zero; standard vs custom methods; singleton sub-resources, association, cross-reference and polymorphic resources; partial updates (PATCH semantics, field masks); long-running operations (operation resources, polling vs callbacks, cancellation, rerunnable jobs).
+  - **`api-collections-safety`:** cursor pagination with opaque tokens and their consistency, filtering syntax, batch operations (all-or-nothing vs partial success), criteria-based delete, import/export; versioning and compatibility plus the second-pass schema-evolution topics; soft delete; request deduplication (link to the idempotency-key lesson in `fintech`, do not repeat it); `validate_only`; resource revisions; retries with `Retry-After`; optimistic concurrency with ETag/If-Match.
+- `api-security-in-depth` moves up to **P1 and B2**: RBAC, ABAC and capability-based security (macaroons) and when each fits; token lifecycle (revocation, storing tokens hashed, self-contained tokens vs a token database, encrypting claims); service-to-service (client credentials, JWT bearer grant, mTLS, service credentials, propagating user identity); audit logging, rate limiting as a control, STRIDE. Do not repeat CSRF, CORS, OAuth2/OIDC basics, JWT basics or injection.
+- `unit-testing-principles` adds: observable behavior vs implementation details and test fragility; humble object and the four quadrants of code; integration tests against a real database (what to cover, staying fast, migration-based schema); anti-patterns (testing private methods, leaking domain knowledge, code pollution, mocking concrete classes).
+- AI masters (B3) add: planning an AI feature and success metrics; evaluation pipelines, AI as a judge and its biases, comparative ranking; defensive prompting against prompt injection (`ai-engineering`). Training and post-training, sampling (temperature, top-p), hallucination causes, KV cache, quantization, batching, latency vs throughput, cost per token (`llm-internals`). RAG (chunking, hybrid retrieval, reranking), reflection, memory, model gateway, semantic cache, guardrails, feedback loops (`ai-agents`).
+- `staff-engineer` moves up to **P2 and B5**: the role and archetypes; orienting in the organization (where you are, the terrain, where you are going); technical vision vs strategy; choosing projects; leading a big project and diagnosing a stalled one; influence at scale and being a role model.
+- **Further reading:** each of these masters may end with one Further reading line (title, author, chapter only). The Tech Lead gives the entries in each batch's task message.
+
 ## Game mechanics for M6–M8 and bosses (to fold into those plans)
 
 Original scenarios only. The Tech Lead adds them when writing the M6 (duels), M7 (studying together) and M8 (group battle) plans, and to island bosses:
@@ -89,6 +101,10 @@ Original scenarios only. The Tech Lead adds them when writing the M6 (duels), M7
 - **Event storming room** (M7): a shared timeline; events, then commands, policies, aggregates and bounded contexts.
 - **Production-readiness review** (boss of the island holding `production-readiness`): a service card with hidden defects found against a clock.
 - **Risk storming** (group): each player rates risk on parts of a diagram; the group converges.
+- **API review boss** (`http-security`, after B2): the boss shows a flawed API design (offset pagination on a changing list, a PATCH that wipes fields, a synchronous call for a ten-minute job, payment creation with no deduplication); each answer is the right pattern.
+- **Test triage** (chapter question type): a test is shown; the player classifies it as valuable, fragile or useless and picks why (behavior vs implementation).
+- **Authorization puzzle** (duel or chapter question): users, resources and rules; the player picks RBAC, ABAC or capabilities and the server checks the fit.
+- **Evaluation room** (M7, studying together): the group builds a small evaluation set for an AI feature and compares judges.
 
 ## Format change: `further_reading` (decided: adopt)
 

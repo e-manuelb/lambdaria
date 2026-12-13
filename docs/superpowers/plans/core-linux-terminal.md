@@ -38,7 +38,7 @@ ADRs 004, 017, 029, 031, 033, 034, 035 and 040.
 - **2026-12-13:** a new core island "Linux and the terminal", language-neutral; its design is delegated to the Tech Lead.
 - **2026-12-13:** yes to a shell runner, so shell outputs are real.
 - **2026-12-13:** one island per PR pair (quiz PR first), validated by QA Conteúdo; PT and EN written together.
-- **2026-12-13 (`core-book-gaps.md`):** lessons are original; a master may end with "Further reading" (title, author, chapter, optional publisher link; never a download site). Until the Dev's `further_reading` field lands, it is a plain paragraph in that form; after, it is the field.
+- **2026-12-13 (`core-curriculum-gaps.md`):** lessons are original; a master may end with "Further reading" (title, author, chapter, optional publisher link; never a download site). Until the Dev's `further_reading` field lands, it is a plain paragraph in that form; after, it is the field.
 - **From C0/C1, unchanged:** content tasks go to Conteúdo, code to the Dev; quiz content lives only in `lambdaria-quiz`; core masters have 5 chapters (4 + extra) and 3 techniques; bosses use the generic figure.
 
 ## Global Constraints
@@ -50,7 +50,7 @@ ADRs 004, 017, 029, 031, 033, 034, 035 and 040.
   - never print raw PIDs, inode numbers, timestamps, sizes of things the runner does not create, or `ls -l` dates; print relationships instead (`[ "$child" -ne "$$" ] && echo "different process"`), or set dates with `touch -d '2026-01-01 00:00 UTC'`, or count bytes the example wrote (`wc -c`);
   - no network, no `sudo`, no `sleep` longer than 2 s, no job that depends on scheduling order unless it waits explicitly (`wait`, a FIFO, `flock`);
   - examples that start background processes kill them before they end.
-- **Original content.** No paragraph copied or paraphrased from a book, man page or blog. Man pages are cited by name and section (`signal(7)`, `proc(5)`), never pasted. Further reading per master: at most two entries, title, author, chapter. Approved sources: "Operating Systems: Three Easy Pieces" (Remzi H. Arpaci-Dusseau and Andrea C. Arpaci-Dusseau; free, author-published), "The Linux Command Line" (William Shotts; free, author-published), "How Linux Works" (Brian Ward), "The Linux Programming Interface" (Michael Kerrisk), "Systems Performance" (Brendan Gregg). No download links except the authors' own sites.
+- **Original content.** Every paragraph and example is our own. Man pages are cited by name and section (`signal(7)`, `proc(5)`), never pasted. Further reading per master: at most two entries, title, author, chapter. Allowed Further reading entries: "Operating Systems: Three Easy Pieces" (Remzi H. Arpaci-Dusseau and Andrea C. Arpaci-Dusseau; free, author-published), "The Linux Command Line" (William Shotts; free, author-published), "How Linux Works" (Brian Ward), "The Linux Programming Interface" (Michael Kerrisk), "Systems Performance" (Brendan Gregg). No download links except the authors' own sites.
 - **No overlap with existing core masters:** `delivery/05-containers-12-factor` owns PID 1 in containers, `exec` in entrypoints and cgroups as Docker uses them; `scale-observability` owns structured logs and metrics; `delivery/01-git-internals` owns git. Linux masters link to them as prerequisites or "see also", they do not reteach them.
 - **Sizes:** the core sizes of `check` and `check-quiz` (chapter and question length limits, 10–14 questions per master, 1–2 traps, 3–4 incidents). About 3k words of lesson text per master per language.
 - **Trademarks:** "Linux" is named as a fact; no Tux, no distribution logos (spec 6.1).
@@ -105,7 +105,7 @@ Each master has 5 chapters (4 required + 1 extra) and 3 techniques. Technique **
 
 ### Task 1: Shell runner for real outputs (Dev; QA Lambdaria)
 
-**Queue position:** in the Dev queue **after the language runners** (C2 Kotlin, C3 Python, C4 JS/TS, C5 Go) **and after the `further_reading` format task of `core-book-gaps.md`**. Masters (Task 4) start only after this task is on `main`.
+**Queue position:** in the Dev queue **after the language runners** (C2 Kotlin, C3 Python, C4 JS/TS, C5 Go) **and after the `further_reading` format task of `core-curriculum-gaps.md`**. Masters (Task 4) start only after this task is on `main`.
 
 **Files:**
 - Create `crates/content/src/run/shell.rs` (`ShellRunner`).
@@ -267,7 +267,7 @@ Each master has 5 chapters (4 required + 1 extra) and 3 techniques. Technique **
 
 **Files:**
 - `docs/manual-tests/core-linux.md`: the staging checklist below, with results.
-- `content/README.md`: islands and masters counts (12 core islands, 103 core masters plus whatever `core-book-gaps.md` batches have merged), and "shell" in the outputs row.
+- `content/README.md`: islands and masters counts (12 core islands, 103 core masters plus whatever `core-curriculum-gaps.md` batches have merged), and "shell" in the outputs row.
 - Roadmap row "Core · Linux & the Terminal": status "done" with the merge SHAs.
 
 **Staging checklist:**
@@ -284,7 +284,7 @@ Each master has 5 chapters (4 required + 1 extra) and 3 techniques. Technique **
 
 ## Order and parallel work
 
-- **Dev queue:** language runners (C2 Kotlin, C3 Python, C4 JS/TS, C5 Go) → `further_reading` field (`core-book-gaps.md`) → **Task 1** (shell runner) → **Task 2** (map), Task 2 also gated on M4 Task 17 and on Task 3.
+- **Dev queue:** language runners (C2 Kotlin, C3 Python, C4 JS/TS, C5 Go) → `further_reading` field (`core-curriculum-gaps.md`) → **Task 1** (shell runner) → **Task 2** (map), Task 2 also gated on M4 Task 17 and on Task 3.
 - **Designer:** Task 2 Step A can be drawn any time the Designer is waiting.
 - **Conteúdo:** Task 3 any time (it does not count against the three active tracks; it is one small core PR). Task 4 after Tasks 1 and 2. Task 5 after Task 4's deploy.
 - The island does not occupy a track slot of "three active tracks"; it is delegated as core work when its gates open.

@@ -141,7 +141,7 @@ ADRs 003, 004, 013, 014, 015, 017, 029, 031, 033, 034, 035, 037 and 040.
 4. **PT/EN parity.** Same chapters, files, slots, line counts, note lines, question ids, option counts and answers. QA Conteúdo reviews the 10-question `pair` sample of each master in the island PR for meaning and difficulty.
 5. **Originality.**
    - QA Conteúdo spot-checks 3 paragraphs per master with a web search for exact phrases, and rejects any copied passage.
-   - Code examples are written for the lesson, not copied from MDN, nodejs.org, the TypeScript Handbook, the Fastify docs, "JavaScript: The Definitive Guide", "Effective TypeScript" or library READMEs.
+   - Code examples are written for the lesson, not copied from MDN, nodejs.org, the TypeScript Handbook, the Fastify docs or library READMEs.
    - The Atlas has no JavaScript or TypeScript master to convert (choice 13).
 6. **Not a transliteration.** A JS/TS example or variant is idiomatic modern code (`const` by default, arrow functions where they fit, destructuring, `async`/`await`, array methods, `Map`/`Set`, discriminated unions and inference in TypeScript), not Java with JavaScript syntax: no getter/setter pairs where a property fits, no classes where a function or an object literal fits, no `interface IFoo` naming, no explicit types where inference says the same. QA Conteúdo rejects a block that a reviewer could turn back into the Java original line by line, unless the lesson's point is the comparison itself.
 7. **Types where they teach.** From island 2 on, examples are strict TypeScript, with annotations on exported functions and inference elsewhere; `any` appears only where a lesson is about `any`. Island 1 stays plain JavaScript, where types are not taught yet.
@@ -649,7 +649,7 @@ The work goes island by island, in order. Inside an island: the masters in their
 - For island 1, QA Conteúdo also confirms a guest can play it and fight its boss.
 - Not visual.
 
-**Reference:** listed per master. "Node.js docs" means nodejs.org/docs/latest-v26.x/api, given by page title (`Test runner`, `Worker threads`); "MDN" means developer.mozilla.org, by page title; "TS Handbook" means typescriptlang.org/docs/handbook, by page title, and "TSConfig Reference" by option name. Library docs are given by title and site. "JSDG7" is "JavaScript: The Definitive Guide", 7th edition (O'Reilly, 2020), and "ETS2" is "Effective TypeScript", 2nd edition (O'Reilly, 2024), given as background for the author only; lessons cite the docs, not the books.
+**Reference:** listed per master. "Node.js docs" means nodejs.org/docs/latest-v26.x/api, given by page title (`Test runner`, `Worker threads`); "MDN" means developer.mozilla.org, by page title; "TS Handbook" means typescriptlang.org/docs/handbook, by page title, and "TSConfig Reference" by option name. Library docs are given by title and site.
 
 #### Task 3 · Island 1 `js-fundamentals` (plain JavaScript)
 
@@ -662,7 +662,7 @@ The work goes island by island, in order. Inside an island: the masters in their
     5. extra: ES modules (`import`, `export`, `node:` built-ins, `import.meta.url`), and what CommonJS was.
   - **Traps:** a `const` object believed frozen. **Incidents:** errors lost because they went to stdout; a script that exits 0 after a failure.
   - **See it in:** `tools/atlas/leak-check.mjs` (an ES module with `node:` imports and explicit exit codes).
-  - **Reference:** Node.js docs "Modules: ECMAScript modules", "Process" (exit codes), "Errors"; MDN "Template literals", "let", "const"; JSDG7 ch. 1–3, 10.
+  - **Reference:** Node.js docs "Modules: ECMAScript modules", "Process" (exit codes), "Errors"; MDN "Template literals", "let", "const".
 - [ ] **3.2 · 02 `js-values-and-control-flow`**
   - **Chapters:**
     1. primitive types and `typeof` (and `typeof null`);
@@ -672,7 +672,7 @@ The work goes island by island, in order. Inside an island: the masters in their
     5. extra: strings are UTF-16 (`length` of an emoji, `Array.from`, `codePointAt`), and `Intl` with an explicit locale.
   - **Traps:** a `||` default that replaces a valid `0`. **Incidents:** an id rounded past 2^53 after `JSON.parse`; a price total off by a fraction of a cent.
   - **See it in:** no Lambdaria link. Compare: checked integer math in `crates/shared/src/path.rs`.
-  - **Reference:** MDN "Equality comparisons and sameness", "Number", "BigInt", "Nullish coalescing operator (??)", "Optional chaining (?.)"; JSDG7 ch. 3, 4, 5.
+  - **Reference:** MDN "Equality comparisons and sameness", "Number", "BigInt", "Nullish coalescing operator (??)", "Optional chaining (?.)".
 - [ ] **3.3 · 03 `js-functions-and-closures`**
   - **Chapters:**
     1. function declarations, expressions and arrows; default and rest parameters, spread arguments;
@@ -682,7 +682,7 @@ The work goes island by island, in order. Inside an island: the masters in their
     5. extra: higher-order functions of your own, and returning a function.
   - **Traps:** a method passed as a callback that loses `this`. **Incidents:** a log of every handler printing the last loop value.
   - **See it in:** `tools/dev/chat-bot.mjs` (small arrow helpers such as its `pause`).
-  - **Reference:** MDN "Functions", "Closures", "this", "Arrow function expressions"; JSDG7 ch. 8.
+  - **Reference:** MDN "Functions", "Closures", "this", "Arrow function expressions".
 - [ ] **3.4 · 04 `js-objects-and-classes`**
   - **Chapters:**
     1. object literals, shorthand properties, computed keys, destructuring with defaults;
@@ -692,7 +692,7 @@ The work goes island by island, in order. Inside an island: the masters in their
     5. extra: named vs default exports, and why named exports are easier to find and rename.
   - **Traps:** a "private" `_field` changed from outside. **Incidents:** a log of a `Date` that became a string after a JSON round trip.
   - **See it in:** no Lambdaria link. Compare: private fields and constructors in `crates/shared/src/content.rs`.
-  - **Reference:** MDN "Working with objects", "Inheritance and the prototype chain", "Classes", "Private properties", "JSON"; JSDG7 ch. 6, 9, 11.
+  - **Reference:** MDN "Working with objects", "Inheritance and the prototype chain", "Classes", "Private properties", "JSON".
 - [ ] **3.5 · boss `js-loose-equality`.** It requires 3.1–3.4.
 
 #### Task 4 · Island 2 `js-typescript`
@@ -706,7 +706,7 @@ The work goes island by island, in order. Inside an island: the masters in their
     5. extra: what `tsc` emit, bundlers and other runtimes do with TypeScript, as an idea; types never change run-time behavior.
   - **Traps:** an `any` parameter that lets a wrong value through. **Incidents:** a crash in production from code that "type-checked" because a file was excluded from `tsc`.
   - **See it in:** no Lambdaria link. Compare: Rust's compile-time types with no run-time cost (`crates/shared/src/content.rs`).
-  - **Reference:** Node.js docs "Modules: TypeScript"; TS Handbook "The Basics", "Everyday Types"; TSConfig Reference "strict", "erasableSyntaxOnly", "verbatimModuleSyntax"; ETS2 ch. 1, 2.
+  - **Reference:** Node.js docs "Modules: TypeScript"; TS Handbook "The Basics", "Everyday Types"; TSConfig Reference "strict", "erasableSyntaxOnly", "verbatimModuleSyntax".
 - [ ] **4.2 · 02 `js-unions-and-narrowing`**
   - **Chapters:**
     1. union and literal types, `strictNullChecks` and `T | undefined`;
@@ -716,7 +716,7 @@ The work goes island by island, in order. Inside an island: the masters in their
     5. extra: `never`, and modeling states so invalid ones cannot be written.
   - **Traps:** an `as` cast on a parsed payload. **Incidents:** a log of a status string the code never handled.
   - **See it in:** no Lambdaria link. Compare: `ClientMsg` and `ServerMsg` in `crates/shared/src/protocol.rs`.
-  - **Reference:** TS Handbook "Narrowing", "Everyday Types" (unions, literal types); ETS2 ch. 3, 4.
+  - **Reference:** TS Handbook "Narrowing", "Everyday Types" (unions, literal types).
   - **Prerequisite:** 4.1.
 - [ ] **4.3 · 03 `js-values-references-and-memory`**
   - **Chapters:**
@@ -727,7 +727,7 @@ The work goes island by island, in order. Inside an island: the masters in their
     5. extra: function arguments are passed by sharing, and mutating a parameter.
   - **Traps:** a default options object mutated by one caller. **Incidents:** a log of two requests seeing each other's data through a shared module-level object.
   - **See it in:** no Lambdaria link. Compare: ownership and `Clone` in Rust (the C1 island `ownership`).
-  - **Reference:** MDN "structuredClone() global function", "Object.freeze()", "Memory management", "WeakMap"; TS Handbook "Object Types" (readonly); JSDG7 ch. 3, 6.
+  - **Reference:** MDN "structuredClone() global function", "Object.freeze()", "Memory management", "WeakMap"; TS Handbook "Object Types" (readonly).
 - [ ] **4.4 · 04 `js-runtime-validation`**
   - **Chapters:**
     1. `JSON.parse` returns `any`: treat external data as `unknown`;
@@ -737,7 +737,7 @@ The work goes island by island, in order. Inside an island: the masters in their
     5. extra: where the boundary is (HTTP bodies, environment variables, files, the database), and validating once there.
   - **Traps:** a typed function fed unvalidated JSON. **Incidents:** a log of a `NaN` total from a field that arrived as a string.
   - **See it in:** no Lambdaria link. Compare: serde's typed decoding in `crates/shared/src/protocol.rs`.
-  - **Reference:** TS Handbook "Everyday Types" (type assertions); TypeScript 4.9 release notes ("The satisfies Operator"); Zod docs "Basic usage"; ETS2 ch. 4, 9.
+  - **Reference:** TS Handbook "Everyday Types" (type assertions); TypeScript 4.9 release notes ("The satisfies Operator"); Zod docs "Basic usage".
   - **Prerequisites:** 4.1, 4.2.
 - [ ] **4.5 · boss `js-any-escape`.** It requires 4.1–4.4.
 
@@ -752,7 +752,7 @@ The work goes island by island, in order. Inside an island: the masters in their
     5. extra: `Array.from`, sparse arrays, and `at(-1)`.
   - **Traps:** a numeric `sort` without a comparator. **Incidents:** a leaderboard reordered for every caller after one `sort`.
   - **See it in:** `tools/atlas/export.mjs` (`readdirSync(...).filter(...).sort()` to get a stable order).
-  - **Reference:** MDN "Array", "Array.prototype.sort()", "Iteration protocols", "function*"; JSDG7 ch. 7, 12.
+  - **Reference:** MDN "Array", "Array.prototype.sort()", "Iteration protocols", "function*".
 - [ ] **5.2 · 02 `js-maps-sets-and-objects`**
   - **Chapters:**
     1. `Map` vs a plain object as a dictionary: key types, `size`, prototype keys;
@@ -772,7 +772,7 @@ The work goes island by island, in order. Inside an island: the masters in their
     5. extra: when not to use a generic (one use site, `any` in disguise).
   - **Traps:** a generic constrained too loosely that hides a missing property. **Incidents:** a log of a wrong field name typed as a string instead of `keyof`.
   - **See it in:** no Lambdaria link. Compare: the `T: Serialize` helpers in `crates/shared/src/protocol.rs`.
-  - **Reference:** TS Handbook "Generics", "Keyof Type Operator", "Indexed Access Types"; ETS2 ch. 4, 6.
+  - **Reference:** TS Handbook "Generics", "Keyof Type Operator", "Indexed Access Types".
   - **Prerequisite:** 4.2.
 - [ ] **5.4 · 04 `js-utility-and-mapped-types`**
   - **Chapters:**
@@ -783,7 +783,7 @@ The work goes island by island, in order. Inside an island: the masters in their
     5. extra: keeping types readable, and when a plain interface is better.
   - **Traps:** a hand-copied type that drifted from its source. **Incidents:** a log of an update that cleared fields because `Partial` was used for a full replace.
   - **See it in:** no Lambdaria link.
-  - **Reference:** TS Handbook "Utility Types", "Mapped Types", "Conditional Types", "Template Literal Types"; ETS2 ch. 2, 6.
+  - **Reference:** TS Handbook "Utility Types", "Mapped Types", "Conditional Types", "Template Literal Types".
   - **Prerequisite:** 5.3.
 - [ ] **5.5 · boss `js-mutating-sort`.** It requires 5.1–5.4.
 
@@ -798,7 +798,7 @@ The work goes island by island, in order. Inside an island: the masters in their
     5. extra: errors as return values for expected failures (`Number.parseInt` gives `NaN`, `Map.get` gives `undefined`).
   - **Traps:** a `catch` that logs and continues with half-done work. **Incidents:** a log with an error rethrown without its cause; a file handle never closed.
   - **See it in:** `tools/atlas/export.mjs` (its `fail` helper and exit codes). Compare: `ExitCode` in `crates/content/src/main.rs`.
-  - **Reference:** MDN "Error", "Error: cause", "try...catch", "using"; Node.js docs "Errors"; JSDG7 ch. 5.
+  - **Reference:** MDN "Error", "Error: cause", "try...catch", "using"; Node.js docs "Errors".
 - [ ] **6.2 · 02 `js-async-errors`**
   - **Chapters:**
     1. a rejected promise, `.catch`, and `await` inside `try`;
@@ -819,7 +819,7 @@ The work goes island by island, in order. Inside an island: the masters in their
     5. extra: error messages without secrets, and stable error codes.
   - **Traps:** an error message that includes a password or token (`nature = "security"`). **Incidents:** a log whose cause chain is cut at the top.
   - **See it in:** no Lambdaria link. Compare: `load_tree` collecting `Vec<ContentError>` (`crates/content/src/lesson.rs`, `crates/content/src/error.rs`).
-  - **Reference:** TS Handbook "Narrowing" (discriminated unions); MDN "Error: cause"; ETS2 ch. 4.
+  - **Reference:** TS Handbook "Narrowing" (discriminated unions); MDN "Error: cause".
   - **Prerequisite:** 4.2.
 - [ ] **6.4 · boss `js-unhandled-rejection`.** It requires 6.1–6.3.
 
@@ -844,7 +844,7 @@ The work goes island by island, in order. Inside an island: the masters in their
     5. extra: callbacks to promises with `util.promisify`, and `node:` promise APIs.
   - **Traps:** an `await` inside a loop over independent calls. **Incidents:** a log of a database flooded by 10,000 parallel queries.
   - **See it in:** `tools/worldmap/bake.mjs` (polling with a promise-based `sleep`).
-  - **Reference:** MDN "Using promises", "Promise", "async function"; Node.js docs "Util" (`promisify`); JSDG7 ch. 13.
+  - **Reference:** MDN "Using promises", "Promise", "async function"; Node.js docs "Util" (`promisify`).
   - **Prerequisites:** 6.2, 7.1.
 - [ ] **7.3 · 03 `js-cancellation-and-timeouts`**
   - **Chapters:**
@@ -1194,7 +1194,7 @@ Each choice is the simplest one and easy to undo. Each one is recorded in ADR 03
 13. **The Atlas has no JavaScript or TypeScript material to convert.** The Atlas RPG (`~/Desktop/Projetos/Pessoal/Atlas`) is itself written in JavaScript, but has no JS/TS master or region; Node's event loop appears only as a comparison in its Spring WebFlux chapter, which is already Lambdaria's `java/spring` `spring-webflux`. The JS/TS track writes new, original masters, and `js-event-loop-and-tasks` may link `spring-webflux` as a cross-track reading.
 14. **Merge order: the quiz PR first, then the public PR**, as in C1–C3.
 15. **Conteúdo merges its own PR pairs** after QA Conteúdo approves both heads; the Dev merges Tasks 1 and 35 after their reviewers approve.
-16. **Lessons cite MDN, the Node.js docs and the TypeScript Handbook by page title**, without quotes and without version-bound links. Library docs and V8 blog posts are cited the same way. The two books appear in this plan only as background for the author.
+16. **Lessons cite MDN, the Node.js docs and the TypeScript Handbook by page title**, without quotes and without version-bound links. Library docs and V8 blog posts are cited the same way.
 17. **"See it in" may point at Lambdaria's own JavaScript.** Unlike Kotlin and Python, Lambdaria has real JavaScript: the Node tools `tools/dev/chat-bot.mjs`, `tools/atlas/export.mjs`, `tools/atlas/leak-check.mjs` and `tools/worldmap/bake.mjs`, and the browser design references in `docs/superpowers/specs/assets/`. Tasks point at them as JavaScript, by path, without copying their code; Rust files are named only as comparisons. Every path in this plan exists on `main` as of 2026-12-13.
 18. **No island map work.** JS/TS islands use the generic island and arena of M4 Task 17, in the JS/TS biome (yellow sand and a lighthouse, spec 6.1). An own JS/TS island map would be a Designer and Dev task added later only if the owner asks.
 19. **One file per example.** The runner writes one module per example (plus the generated `package.json`), so multi-file packages are shown, not run, as C3 does.
