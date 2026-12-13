@@ -449,7 +449,7 @@ com cache: 0.0031
 
 ```notes
 5 = "Ler os pesos é a parte fixa de todo passo. Cada chat a mais acrescenta só um pouco."
-22 = "O cache de prefixo cobra o começo repetido por uma taxa menor. A economia só vale quando o começo é idêntico."
+23 = "O cache de prefixo cobra o começo repetido por uma taxa menor. A economia só vale quando o começo é idêntico."
 ```
 
 ## trap-prompt.java

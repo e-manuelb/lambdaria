@@ -63,60 +63,60 @@ rows = [
 ]
 ```
 
-## RunBudget.java
+## OrcamentoRodada.java
 
 ```java
 import java.util.*;
 
-public class RunBudget {
-    record Call(String tool, String arg, int tokens) {}
+public class OrcamentoRodada {
+    record Chamada(String tool, String arg, int tokens) {}
 
-    static final int MAX_STEPS = 5;
+    static final int MAX_PASSOS = 5;
     static final int MAX_TOKENS = 900;
 
-    static String run(List<Call> script) {
-        Set<String> seen = new HashSet<>();
-        int spent = 0;
-        for (int step = 1; step <= script.size(); step++) {
-            if (step > MAX_STEPS) return "stopped: step cap";
-            Call c = script.get(step - 1);
-            if (!seen.add(c.tool() + ":" + c.arg()))
-                return "stopped at step " + step
-                    + ": repeated call";
-            spent += c.tokens();
-            if (spent > MAX_TOKENS)
-                return "stopped at step " + step
-                    + ": token budget, spent " + spent;
+    static String rodar(List<Chamada> roteiro) {
+        Set<String> vistas = new HashSet<>();
+        int gasto = 0;
+        for (int passo = 1; passo <= roteiro.size(); passo++) {
+            if (passo > MAX_PASSOS) return "parou: teto de passos";
+            Chamada c = roteiro.get(passo - 1);
+            if (!vistas.add(c.tool() + ":" + c.arg()))
+                return "parou no passo " + passo
+                    + ": chamada repetida";
+            gasto += c.tokens();
+            if (gasto > MAX_TOKENS)
+                return "parou no passo " + passo
+                    + ": orcamento de tokens, gasto " + gasto;
         }
-        return "finished, spent " + spent;
+        return "terminou, gasto " + gasto;
     }
 
     public static void main(String[] args) {
-        var steady = List.of(new Call("search", "warranty", 200),
-            new Call("read", "doc-7", 300));
-        var looping = List.of(new Call("search", "part", 150),
-            new Call("search", "part", 150),
-            new Call("search", "part", 150));
-        var heavy = List.of(new Call("search", "terms", 300),
-            new Call("read", "doc-1", 400),
-            new Call("read", "doc-2", 500));
-        var wandering = List.of(new Call("a", "1", 50),
-            new Call("a", "2", 50), new Call("a", "3", 50),
-            new Call("a", "4", 50), new Call("a", "5", 50),
-            new Call("a", "6", 50));
-        System.out.println("steady:    " + run(steady));
-        System.out.println("looping:   " + run(looping));
-        System.out.println("heavy:     " + run(heavy));
-        System.out.println("wandering: " + run(wandering));
+        var estavel = List.of(new Chamada("buscar", "garantia", 200),
+            new Chamada("ler", "doc-7", 300));
+        var emLaco = List.of(new Chamada("buscar", "peca", 150),
+            new Chamada("buscar", "peca", 150),
+            new Chamada("buscar", "peca", 150));
+        var pesado = List.of(new Chamada("buscar", "termos", 300),
+            new Chamada("ler", "doc-1", 400),
+            new Chamada("ler", "doc-2", 500));
+        var vagando = List.of(new Chamada("a", "1", 50),
+            new Chamada("a", "2", 50), new Chamada("a", "3", 50),
+            new Chamada("a", "4", 50), new Chamada("a", "5", 50),
+            new Chamada("a", "6", 50));
+        System.out.println("estavel: " + rodar(estavel));
+        System.out.println("em laco: " + rodar(emLaco));
+        System.out.println("pesado:  " + rodar(pesado));
+        System.out.println("vagando: " + rodar(vagando));
     }
 }
 ```
 
 ```output
-steady:    finished, spent 500
-looping:   stopped at step 2: repeated call
-heavy:     stopped at step 3: token budget, spent 1200
-wandering: stopped: step cap
+estavel: terminou, gasto 500
+em laco: parou no passo 2: chamada repetida
+pesado:  parou no passo 3: orcamento de tokens, gasto 1200
+vagando: parou: teto de passos
 ```
 
 ```notes
@@ -161,51 +161,51 @@ rows = [
 ]
 ```
 
-## Memory.java
+## Memoria.java
 
 ```java
 import java.util.*;
 
-public class Memory {
-    record Note(String owner, String text, int day) {}
+public class Memoria {
+    record Nota(String dono, String texto, int dia) {}
 
-    static final int TTL_DAYS = 30;
-    static final List<Note> STORE = new ArrayList<>();
+    static final int VALIDADE_DIAS = 30;
+    static final List<Nota> REPOSITORIO = new ArrayList<>();
 
-    static void remember(String owner, String text, int day) {
-        STORE.add(new Note(owner, text, day));
+    static void lembrar(String dono, String texto, int dia) {
+        REPOSITORIO.add(new Nota(dono, texto, dia));
     }
 
-    static List<String> recall(String owner, String word,
-                               int today) {
-        List<String> out = new ArrayList<>();
-        for (Note n : STORE) {
-            boolean mine = n.owner().equals(owner);
-            boolean fresh = today - n.day() <= TTL_DAYS;
-            if (mine && fresh && n.text().contains(word))
-                out.add(n.text());
+    static List<String> recuperar(String dono, String palavra,
+                                  int hoje) {
+        List<String> saida = new ArrayList<>();
+        for (Nota n : REPOSITORIO) {
+            boolean minha = n.dono().equals(dono);
+            boolean fresca = hoje - n.dia() <= VALIDADE_DIAS;
+            if (minha && fresca && n.texto().contains(palavra))
+                saida.add(n.texto());
         }
-        return out;
+        return saida;
     }
 
     public static void main(String[] args) {
-        remember("ana", "prefers invoices by email", 10);
-        remember("ana", "prefers short answers", 70);
-        remember("bia", "prefers invoices by post", 75);
-        System.out.println("ana, prefers: "
-            + recall("ana", "prefers", 80));
-        System.out.println("bia, invoices: "
-            + recall("bia", "invoices", 80));
-        System.out.println("ana, post: "
-            + recall("ana", "post", 80));
+        lembrar("ana", "prefere fatura por email", 10);
+        lembrar("ana", "prefere respostas curtas", 70);
+        lembrar("bia", "prefere fatura por correio", 75);
+        System.out.println("ana, prefere: "
+            + recuperar("ana", "prefere", 80));
+        System.out.println("bia, fatura: "
+            + recuperar("bia", "fatura", 80));
+        System.out.println("ana, correio: "
+            + recuperar("ana", "correio", 80));
     }
 }
 ```
 
 ```output
-ana, prefers: [prefers short answers]
-bia, invoices: [prefers invoices by post]
-ana, post: []
+ana, prefere: [prefere respostas curtas]
+bia, fatura: [prefere fatura por correio]
+ana, correio: []
 ```
 
 ```notes
@@ -254,29 +254,29 @@ rows = [
 ]
 ```
 
-## Fusion.java
+## Fusao.java
 
 ```java
 import java.util.*;
 
-public class Fusion {
+public class Fusao {
     static final int K = 60;
 
-    static Map<String, Double> fuse(List<List<String>> lists) {
-        Map<String, Double> score = new LinkedHashMap<>();
-        for (var list : lists)
-            for (int i = 0; i < list.size(); i++)
-                score.merge(list.get(i),
+    static Map<String, Double> fundir(List<List<String>> listas) {
+        Map<String, Double> nota = new LinkedHashMap<>();
+        for (var lista : listas)
+            for (int i = 0; i < lista.size(); i++)
+                nota.merge(lista.get(i),
                     1.0 / (K + i + 1), Double::sum);
-        return score;
+        return nota;
     }
 
     public static void main(String[] args) {
-        var vector = List.of("kb-02", "kb-17", "kb-05");
-        var keyword = List.of("kb-17", "kb-31", "kb-02");
-        System.out.println("vector first:  " + vector.get(0));
-        System.out.println("keyword first: " + keyword.get(0));
-        fuse(List.of(vector, keyword)).entrySet().stream()
+        var vetor = List.of("kb-02", "kb-17", "kb-05");
+        var palavra = List.of("kb-17", "kb-31", "kb-02");
+        System.out.println("vetor primeiro:   " + vetor.get(0));
+        System.out.println("palavra primeiro: " + palavra.get(0));
+        fundir(List.of(vetor, palavra)).entrySet().stream()
             .sorted(Map.Entry.<String, Double>comparingByValue()
                 .reversed())
             .forEach(e -> System.out.printf(Locale.ROOT,
@@ -286,8 +286,8 @@ public class Fusion {
 ```
 
 ```output
-vector first:  kb-02
-keyword first: kb-17
+vetor primeiro:   kb-02
+palavra primeiro: kb-17
 kb-17 0.0325
 kb-02 0.0323
 kb-31 0.0161
@@ -337,16 +337,16 @@ steps = [
 ]
 ```
 
-## SemanticCache.java
+## CacheSemantico.java
 
 ```java
 import java.util.*;
 
-public class SemanticCache {
-    record Entry(String tenant, int version,
-                 double[] vec, String answer) {}
+public class CacheSemantico {
+    record Entrada(String tenant, int versao,
+                   double[] vet, String resposta) {}
 
-    static final List<Entry> CACHE = new ArrayList<>();
+    static final List<Entrada> CACHE = new ArrayList<>();
 
     static double cos(double[] a, double[] b) {
         double dot = 0, na = 0, nb = 0;
@@ -358,46 +358,46 @@ public class SemanticCache {
         return dot / Math.sqrt(na * nb);
     }
 
-    static String lookup(String tenant, int version,
-                         double[] q, double threshold) {
-        String best = "miss";
-        double top = threshold;
-        for (Entry e : CACHE) {
+    static String consultar(String tenant, int versao,
+                            double[] q, double limite) {
+        String melhor = "falha";
+        double topo = limite;
+        for (Entrada e : CACHE) {
             if (!e.tenant().equals(tenant)
-                || e.version() != version) continue;
-            double s = cos(e.vec(), q);
-            if (s >= top) { top = s; best = "hit"; }
+                || e.versao() != versao) continue;
+            double s = cos(e.vet(), q);
+            if (s >= topo) { topo = s; melhor = "acerto"; }
         }
-        return best;
+        return melhor;
     }
 
     public static void main(String[] args) {
-        CACHE.add(new Entry("acme", 3,
-            new double[]{0.90, 0.40, 0.10}, "cancel an order"));
-        double[] same = {0.88, 0.42, 0.12};  // cancelar um pedido
-        double[] other = {0.90, 0.10, 0.40}; // cancelar um plano
+        CACHE.add(new Entrada("acme", 3,
+            new double[]{0.90, 0.40, 0.10}, "cancelar um pedido"));
+        double[] igual = {0.88, 0.42, 0.12};  // cancelar um pedido
+        double[] outra = {0.90, 0.10, 0.40}; // cancelar um plano
         System.out.printf(Locale.ROOT,
-            "similarity same=%.3f other=%.3f%n",
-            cos(CACHE.get(0).vec(), same),
-            cos(CACHE.get(0).vec(), other));
+            "similaridade igual=%.3f outra=%.3f%n",
+            cos(CACHE.get(0).vet(), igual),
+            cos(CACHE.get(0).vet(), outra));
         for (double t : new double[]{0.85, 0.95})
-            System.out.println("threshold " + t + ": same "
-                + lookup("acme", 3, same, t) + ", other "
-                + lookup("acme", 3, other, t));
-        System.out.println("another tenant: "
-            + lookup("zeta", 3, same, 0.95));
-        System.out.println("new prompt version: "
-            + lookup("acme", 4, same, 0.95));
+            System.out.println("limite " + t + ": igual "
+                + consultar("acme", 3, igual, t) + ", outra "
+                + consultar("acme", 3, outra, t));
+        System.out.println("outro tenant: "
+            + consultar("zeta", 3, igual, 0.95));
+        System.out.println("nova versao do prompt: "
+            + consultar("acme", 4, igual, 0.95));
     }
 }
 ```
 
 ```output
-similarity same=0.999 other=0.908
-threshold 0.85: same hit, other hit
-threshold 0.95: same hit, other miss
-another tenant: miss
-new prompt version: miss
+similaridade igual=0.999 outra=0.908
+limite 0.85: igual acerto, outra acerto
+limite 0.95: igual acerto, outra falha
+outro tenant: falha
+nova versao do prompt: falha
 ```
 
 ```notes
@@ -446,47 +446,47 @@ rows = [
 ]
 ```
 
-## FeedbackCases.java
+## CasosDeFeedback.java
 
 ```java
 import java.util.*;
 
-public class FeedbackCases {
-    record Trace(String id, String question, boolean thumbsDown,
-                 boolean reAsked, boolean escalated) {}
+public class CasosDeFeedback {
+    record Trace(String id, String pergunta, boolean polegarBaixo,
+                 boolean repergunta, boolean escalou) {}
 
     public static void main(String[] args) {
         var traces = List.of(
-            new Trace("t1", "Where is my invoice?",
+            new Trace("t1", "Cade minha fatura?",
                 false, false, false),
-            new Trace("t2", "How do I export the report?",
+            new Trace("t2", "Como exporto o relatorio?",
                 true, false, false),
-            new Trace("t3", "how do I export the report ?",
+            new Trace("t3", "como exporto o relatorio ?",
                 false, true, false),
-            new Trace("t4", "Change delivery address",
+            new Trace("t4", "Mudar endereco de entrega",
                 false, false, true),
-            new Trace("t5", "Opening hours?",
+            new Trace("t5", "Horario de atendimento?",
                 false, false, false));
-        Set<String> seen = new LinkedHashSet<>();
+        Set<String> vistos = new LinkedHashSet<>();
         for (Trace t : traces) {
-            boolean bad = t.thumbsDown() || t.reAsked()
-                || t.escalated();
-            String key = t.question().toLowerCase(Locale.ROOT)
+            boolean ruim = t.polegarBaixo() || t.repergunta()
+                || t.escalou();
+            String chave = t.pergunta().toLowerCase(Locale.ROOT)
                 .replaceAll("[^a-z0-9]+", " ").trim();
-            if (bad && seen.add(key))
-                System.out.println("eval case from " + t.id()
-                    + ": " + key);
+            if (ruim && vistos.add(chave))
+                System.out.println("caso de avaliacao de " + t.id()
+                    + ": " + chave);
         }
-        System.out.println(seen.size() + " new cases from "
+        System.out.println(vistos.size() + " casos novos de "
             + traces.size() + " traces");
     }
 }
 ```
 
 ```output
-eval case from t2: how do i export the report
-eval case from t4: change delivery address
-2 new cases from 5 traces
+caso de avaliacao de t2: como exporto o relatorio
+caso de avaliacao de t4: mudar endereco de entrega
+2 casos novos de 5 traces
 ```
 
 ```notes

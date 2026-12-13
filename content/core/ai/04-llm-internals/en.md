@@ -445,7 +445,7 @@ cache:    0.0031
 
 ```notes
 5 = "Reading the weights is the fixed part of every step. Each extra chat adds only a little."
-22 = "Prefix caching bills the repeated start at a lower rate. The saving is real only when the start is identical."
+23 = "Prefix caching bills the repeated start at a lower rate. The saving is real only when the start is identical."
 ```
 
 ## trap-prompt.java
