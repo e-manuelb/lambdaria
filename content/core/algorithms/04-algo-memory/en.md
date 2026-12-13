@@ -277,8 +277,8 @@ rows = [
 ```
 
 ```notes
+2 = "The CPU (Central Processing Unit) fetches 64 bytes at a time: the contiguous block uses all of it."
 3 = "The std only promises the amortized cost, not the factor: today the Vec doubles."
-7 = "The CPU (Central Processing Unit) fetches 64 bytes at a time: the contiguous block uses all of it."
 ```
 
 ```panel

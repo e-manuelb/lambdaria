@@ -135,9 +135,9 @@ fn main() {
     print!("63 em 1..100: ");
     buscar(&de_1_ate(100), 63);
 
-    // pior caso: buscar o último
+    // pior caso: buscar o ultimo
     for n in [100, 200, 1_000_000] {
-        print!("último de {n}: ");
+        print!("ultimo de {n}: ");
         buscar(&de_1_ate(n), n);
     }
 }
@@ -145,9 +145,9 @@ fn main() {
 
 ```output
 63 em 1..100: 6 chutes
-último de 100: 7 chutes
-último de 200: 8 chutes
-último de 1000000: 20 chutes
+ultimo de 100: 7 chutes
+ultimo de 200: 8 chutes
+ultimo de 1000000: 20 chutes
 ```
 
 ```notes
@@ -384,7 +384,7 @@ lines = [
 # Escrever sem bug e ler o que a std devolve {track=rust}
 
 - Cada linha sai do invariante: se o alvo existe, está entre lo e hi, então laço com < e cortes com mid + 1 e mid.
-- O meio é lo + (hi - lo) / 2: lo + hi estoura o inteiro, com panic em debug e volta ao zero em silêncio em release.
+- O meio é lo + (hi - lo) / 2: lo + hi estoura o inteiro, com panic em debug e, em release, dá a volta e devolve um valor errado, sem aviso.
 - A std devolve Ok(índice) de uma ocorrência qualquer, ou Err(ponto de inserção); para a primeira, uso partition_point.
 
 ## ideia.md
@@ -395,7 +395,7 @@ Invariante: **se o alvo existe, está em [lo, hi)**, um intervalo meio aberto.
 Começa com `lo = 0` e `hi = a.len()`: a fatia inteira.
 `while lo < hi`: o intervalo ainda não está vazio.
 Cortes `lo = mid + 1` e `hi = mid`: `a[mid]` já foi olhado, e o intervalo sempre encolhe.
-Meio: `lo + (hi - lo) / 2`. Somar `lo + hi` passa do maior valor do tipo: panic em debug, volta ao zero em silêncio em release.
+Meio: `lo + (hi - lo) / 2`. Somar `lo + hi` passa do maior valor do tipo: panic em debug; em release, dá a volta e devolve um valor errado, sem aviso.
 Num `usize`, `mid - 1` com `mid == 0` estoura: o meio aberto evita a conta.
 Laço acabou: o alvo não existe, devolva `None`. Errar o ±1 vira laço infinito ou item pulado.
 ```
@@ -411,7 +411,7 @@ Laço acabou: o alvo não existe, devolva `None`. Errar o ±1 vira laço infinit
 ## meio_sem_estouro.rs
 
 ```rust
-// índices de 32 bits, como o usize do wasm32
+// indices de 32 bits, como o usize do wasm32
 fn meio_ingenuo(lo: u32, hi: u32) -> Option<u32> {
     Some(lo.checked_add(hi)? / 2)
 }

@@ -120,34 +120,34 @@ fn no(item: &'static str, proximo: Option<Box<No>>) -> Option<Box<No>> {
 }
 
 fn main() {
-    // array: inserir no início empurra todos
-    let mut arr = ["café", "pão", "ovos", ""];
+    // array: inserir no inicio empurra todos
+    let mut arr = ["cafe", "pao", "ovos", ""];
     let mut empurroes = 0;
     for i in (0..3).rev() {
         arr[i + 1] = arr[i];
         empurroes += 1;
     }
     arr[0] = "leite";
-    println!("array: {empurroes} empurrões, arr[2] = {}", arr[2]);
+    println!("array: {empurroes} empurroes, arr[2] = {}", arr[2]);
 
-    // lista: inserir no início muda 1 seta
-    let antigo = no("café", no("pão", no("ovos", None)));
+    // lista: inserir no inicio muda 1 seta
+    let antigo = no("cafe", no("pao", no("ovos", None)));
     let inicio = no("leite", antigo);
 
-    // ler a posição 2: seguir as setas
+    // ler a posicao 2: seguir as setas
     let mut atual = inicio.as_ref().unwrap();
     let mut saltos = 0;
     for _ in 0..2 {
         atual = atual.proximo.as_ref().unwrap();
         saltos += 1;
     }
-    println!("lista: 1 seta, {saltos} saltos até {}", atual.item);
+    println!("lista: 1 seta, {saltos} saltos ate {}", atual.item);
 }
 ```
 
 ```output
-array: 3 empurrões, arr[2] = pão
-lista: 1 seta, 2 saltos até pão
+array: 3 empurroes, arr[2] = pao
+lista: 1 seta, 2 saltos ate pao
 ```
 
 ```notes
@@ -277,8 +277,8 @@ rows = [
 ```
 
 ```notes
+2 = "A CPU (Central Processing Unit, Unidade Central de Processamento) traz 64 bytes de cada vez: o bloco contínuo aproveita tudo."
 3 = "A std só promete o custo amortizado, não o fator: hoje o Vec dobra."
-7 = "A CPU (Central Processing Unit, Unidade Central de Processamento) traz 64 bytes de cada vez: o bloco contínuo aproveita tudo."
 ```
 
 ```panel
@@ -298,7 +298,7 @@ steps = [
 ```rust
 const N: usize = 1_000_000;
 
-// itens copiados enquanto o Vec cresce até N: cheio, copia tudo
+// itens copiados enquanto o Vec cresce ate N: cheio, copia tudo
 fn copias_do_vec(mut v: Vec<u32>) -> (u32, usize) {
     let (mut trocas, mut copias) = (0, 0);
     let mut cap = v.capacity();
@@ -315,7 +315,7 @@ fn copias_do_vec(mut v: Vec<u32>) -> (u32, usize) {
     (trocas, copias)
 }
 
-// o mesmo laço, mas somando 10 gavetas a cada vez
+// o mesmo laco, mas somando 10 gavetas a cada vez
 fn copias_de_10_em_10() -> usize {
     let (mut cap, mut copias) = (10, 0);
     while cap < N {
@@ -328,18 +328,18 @@ fn copias_de_10_em_10() -> usize {
 fn main() {
     let (trocas, c) = copias_do_vec(Vec::new());
     let por_push = format!("{:.1}", c as f64 / N as f64).replace('.', ",");
-    println!("Vec::new: {trocas} trocas, {c} cópias ({por_push} por push)");
+    println!("Vec::new: {trocas} trocas, {c} copias ({por_push} por push)");
     let d = copias_de_10_em_10();
-    println!("de 10 em 10: {d} cópias ({} por push)", d / N);
+    println!("de 10 em 10: {d} copias ({} por push)", d / N);
     let (trocas, c) = copias_do_vec(Vec::with_capacity(N));
-    println!("with_capacity: {trocas} trocas, {c} cópias");
+    println!("with_capacity: {trocas} trocas, {c} copias");
 }
 ```
 
 ```output
-Vec::new: 19 trocas, 1048572 cópias (1,0 por push)
-de 10 em 10: 49999500000 cópias (49999 por push)
-with_capacity: 0 trocas, 0 cópias
+Vec::new: 19 trocas, 1048572 copias (1,0 por push)
+de 10 em 10: 49999500000 copias (49999 por push)
+with_capacity: 0 trocas, 0 copias
 ```
 
 ```notes
@@ -482,7 +482,7 @@ ciclo? true
 ```
 
 ```rust name=setas.rs
-// em Rust, a seta é um índice no Vec: Box não aceita ciclo
+// em Rust, a seta e um indice no Vec: Box nao aceita ciclo
 struct No {
     item: &'static str,
     proximo: Option<usize>,
@@ -528,14 +528,14 @@ fn mostrar(nos: &[No], inicio: Option<usize>) -> String {
     let mut s = String::new();
     let mut n = inicio;
     while let Some(i) = n {
-        s += &format!("{} → ", nos[i].item);
+        s += &format!("{} -> ", nos[i].item);
         n = nos[i].proximo;
     }
-    s + "∅"
+    s + "fim"
 }
 
 fn main() {
-    let itens = ["café", "pão", "ovos", "leite", "suco"];
+    let itens = ["cafe", "pao", "ovos", "leite", "suco"];
     let mut nos: Vec<No> = itens
         .iter()
         .enumerate()
@@ -550,13 +550,13 @@ fn main() {
     while let Some(p) = nos[ultimo].proximo {
         ultimo = p;
     }
-    nos[ultimo].proximo = nos[ini].proximo; // café → leite
+    nos[ultimo].proximo = nos[ini].proximo; // cafe -> leite
     println!("ciclo? {}", tem_ciclo(&nos, ini));
 }
 ```
 
 ```output
-suco → leite → ovos → pão → café → ∅
+suco -> leite -> ovos -> pao -> cafe -> fim
 meio: ovos
 ciclo? false
 ciclo? true

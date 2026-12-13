@@ -384,7 +384,7 @@ lines = [
 # Writing it bug-free and reading what the std returns {track=rust}
 
 - Every line comes from the invariant: if the target exists, it's between lo and hi, so a loop with < and cuts with mid + 1 and mid.
-- The middle is lo + (hi - lo) / 2: lo + hi overflows the integer, with a panic in debug and a silent wrap to zero in release.
+- The middle is lo + (hi - lo) / 2: lo + hi overflows the integer, with a panic in debug and, in release, a wrap-around that returns a wrong value with no warning.
 - The std returns Ok(index) of any one occurrence, or Err(insertion point); for the first one, I use partition_point.
 
 ## ideia.md
@@ -395,7 +395,7 @@ Invariant: **if the target exists, it is in [lo, hi)**, a half-open range.
 Start with `lo = 0` and `hi = a.len()`: the whole slice.
 `while lo < hi`: the range is not empty yet.
 Cuts `lo = mid + 1` and `hi = mid`: `a[mid]` was already checked, and the range always shrinks.
-Middle: `lo + (hi - lo) / 2`. Adding `lo + hi` goes past the type's largest value: a panic in debug, a silent wrap to zero in release.
+Middle: `lo + (hi - lo) / 2`. Adding `lo + hi` goes past the type's largest value: a panic in debug; in release it wraps around and returns a wrong value, with no warning.
 In a `usize`, `mid - 1` with `mid == 0` overflows: the half-open range avoids the sum.
 Loop ended: the target doesn't exist, return `None`. Getting the ±1 wrong means an infinite loop or a skipped item.
 ```
