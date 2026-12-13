@@ -1,0 +1,123 @@
+id = "ai-engineering"
+order = 3
+techniques = ["success-metric-baseline", "lever-by-failure", "offline-eval-set", "judge-order-swap", "injection-least-privilege", "latency-cost-budget"]
+
+[npc_look]
+skin = "#d9a57c"
+hair = "#3a2a4a"
+shirt = "#f2e6c9"
+pants = "#2e3a52"
+glasses = true
+glasses_color = "#ff3fb0"
+bun = true
+
+[[chapters]]
+index = 1
+prerequisites = ["llms-rag", "ai-day-to-day"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-sem-baseline.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+prerequisites = ["llms-rag#3"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha-conjunto.txt"
+role = "trap"
+lang = "text"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "ConjuntoAvaliacao.java"
+role = "example"
+lang = "java"
+command = "java ConjuntoAvaliacao.java"
+
+[[chapters.files]]
+name = "incidente-vazamento.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "JuizPar.java"
+role = "example"
+lang = "java"
+command = "java JuizPar.java"
+
+[[chapters.files]]
+name = "incidente-juiz.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["llms-rag#4"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha-prompt.txt"
+role = "trap"
+lang = "text"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "Cerca.java"
+role = "example"
+lang = "java"
+command = "java Cerca.java"
+
+[[chapters.files]]
+name = "incidente-documento.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+prerequisites = ["llms-rag#1"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "CustoPrefixo.java"
+role = "example"
+lang = "java"
+command = "java CustoPrefixo.java"
+
+[[chapters.files]]
+name = "incidente-latencia.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

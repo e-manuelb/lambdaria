@@ -27,6 +27,11 @@ role = "example"
 lang = "java"
 command = "java Vendedor.java"
 
+[[chapters.files.variants]]
+track = "rust"
+name = "vendedor.rs"
+command = "cargo run --bin vendedor"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -53,6 +58,11 @@ role = "example"
 lang = "java"
 command = "java Dijkstra.java"
 
+[[chapters.files.variants]]
+track = "rust"
+name = "dijkstra.rs"
+command = "cargo run --bin dijkstra"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -73,6 +83,11 @@ role = "example"
 lang = "java"
 command = "java Kahn.java"
 
+[[chapters.files.variants]]
+track = "rust"
+name = "kahn.rs"
+command = "cargo run --bin kahn"
+
 [[chapters.files]]
 name = "incidente-startup.log"
 role = "incident"
@@ -88,6 +103,11 @@ name = "Ciclo.java"
 role = "example"
 lang = "java"
 command = "java Ciclo.java"
+
+[[chapters.files.variants]]
+track = "rust"
+name = "ciclo.rs"
+command = "cargo run --bin ciclo"
 
 [[chapters.files]]
 name = "incidente-subida.log"

@@ -25,6 +25,11 @@ role = "example"
 lang = "java"
 command = "java Hash.java"
 
+[[chapters.files.variants]]
+track = "rust"
+name = "tabela_hash.rs"
+command = "cargo run --bin tabela_hash"
+
 [[chapters]]
 index = 2
 bound = "java"
@@ -39,6 +44,26 @@ name = "armadilha.java"
 role = "trap"
 lang = "java"
 slot = "c2-trap-1"
+
+[[chapters.variants]]
+track = "rust"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "capacidade.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin capacidade"
+
+[[chapters.variants.files]]
+name = "armadilha.rs"
+role = "trap"
+lang = "rust"
+slot = "c2-trap-2"
 
 [[chapters]]
 index = 3
@@ -61,6 +86,26 @@ role = "incident"
 lang = "log"
 slot = "c3-incident-1"
 
+[[chapters.variants]]
+track = "rust"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "contrato.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin contrato"
+
+[[chapters.variants.files]]
+name = "incidente-cache.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-2"
+
 [[chapters]]
 index = 4
 
@@ -74,6 +119,11 @@ name = "Usos.java"
 role = "example"
 lang = "java"
 command = "java Usos.java"
+
+[[chapters.files.variants]]
+track = "rust"
+name = "usos.rs"
+command = "cargo run --bin usos"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -101,3 +151,8 @@ name = "ModVsAnel.java"
 role = "example"
 lang = "java"
 command = "java ModVsAnel.java"
+
+[[chapters.files.variants]]
+track = "rust"
+name = "mod_vs_anel.rs"
+command = "cargo run --bin mod_vs_anel"
