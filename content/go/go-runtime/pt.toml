@@ -1,0 +1,2 @@
+name = "Runtime, GC e Desempenho"
+intro = "O scheduler, a escape analysis, o coletor de lixo, profiling e benchmarks."

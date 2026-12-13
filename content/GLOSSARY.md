@@ -75,6 +75,13 @@ island meets the same word in the next.
 | npm, Testes e Ferramentas | npm, Testing & Tooling | `js-ts/js-tooling` |
 | TypeScript, Tipos e Memória | TypeScript, Types & Memory | `js-ts/js-typescript` |
 | V8, Runtime e Desempenho | V8, Runtime & Performance | `js-ts/js-runtime` |
+| Valores, Ponteiros e Interfaces | Values, Pointers & Interfaces | `go/go-types-and-memory` |
+| Slices, Maps e Genéricos | Slices, Maps & Generics | `go/go-collections-and-generics` |
+| Goroutines, Channels e Context | Goroutines, Channels & Context | `go/go-concurrency` |
+| Backend: net/http, JSON e PostgreSQL | Backend: net/http, JSON & PostgreSQL | `go/go-backend` |
+| Módulos, Testes e Ferramentas | Modules, Testing & Tooling | `go/go-testing-and-tooling` |
+| Runtime, GC e Desempenho | Runtime, GC & Performance | `go/go-runtime` |
+| Go | Go | `go` (track) |
 | Backend: Ktor, Serialization e Exposed | Backend: Ktor, Serialization & Exposed | `kotlin/kotlin-backend` |
 | Coleções, Lambdas e Genéricos | Collections, Lambdas & Generics | `kotlin/kotlin-collections` |
 | Corrotinas e Flow | Coroutines & Flow | `kotlin/kotlin-coroutines` |
@@ -85,8 +92,9 @@ island meets the same word in the next.
 | Backend: Axum, Tokio e sqlx | Backend: Axum, Tokio & sqlx | `rust/backend` |
 | Coleções, Genéricos e Traits | Collections, Generics & Traits | `rust/traits-collections` |
 | Concorrência e Async | Concurrency & Async | `rust/concurrency` |
+| Erros, Defer e Panic | Errors, Defer & Panic | `go/go-errors` |
 | Erros | Errors | `rust/errors`, `kotlin/kotlin-errors` |
-| Fundamentos | Fundamentals | `rust/fundamentals`, `kotlin/kotlin-fundamentals` |
+| Fundamentos | Fundamentals | `rust/fundamentals`, `kotlin/kotlin-fundamentals`, `go/go-fundamentals` |
 | Posse e Empréstimo | Ownership & Borrowing | `rust/ownership` |
 | Redes | Networking | `core/networking` |
 | Runtime e Desempenho | Runtime & Performance | `rust/performance` |
@@ -740,6 +748,7 @@ into PT when editing PT text either.
 | backoff | |
 | batch | PT also uses `lote`; both are `batch` in EN |
 | bean | Spring |
+| benchmark | Go: a `Benchmark` function run by `go test -bench` |
 | binding | Rust: a name tied to a value by `let` |
 | borrow checker | Rust: the compiler stage that checks borrows |
 | boleto | a Brazilian payment slip; explain it once in EN where it first appears |
@@ -752,22 +761,26 @@ into PT when editing PT text either.
 | cache | |
 | callback | JavaScript: a function passed to be called later |
 | carrier | the platform thread that runs a virtual thread |
+| channel | Go: a typed pipe between goroutines (`chan T`) |
 | checkpoint | |
 | circuit breaker | |
 | closure | JavaScript: a function that keeps the variables of the scope where it was created; PT keeps `closure` |
 | cluster | |
 | commit | |
+| context | Go: the `context` package; carries cancellation and deadlines; not the DDD `contexto delimitado` |
 | cookie | |
 | coroutine | Kotlin: used as a term in code (`launch`, `async`); PT prose says `corrotina` and the island name is `Corrotinas e Flow` |
 | crate | Rust: a package or compilation unit |
 | customizer | Spring Boot |
 | data class | Kotlin: a class declared with `data` that gets equals, copy and toString |
 | deadline | |
+| defer | Go: a call that runs when the surrounding function returns |
 | deploy | |
 | dispatcher | Kotlin: the coroutine context element that picks the threads (`Dispatchers.IO`) |
 | endpoint | |
 | embedding | an LLM's vector for a text |
 | event loop | JavaScript: the loop that runs callbacks and promise jobs one at a time; PT keeps `event loop` in prose and in the island name |
+| escape analysis | Go: the compiler step that decides whether a value lives on the stack or the heap |
 | exemplar | a metric sample linked to a trace id |
 | extension function | Kotlin: a function declared outside a type and called as if it were a member |
 | fail-open | |
@@ -780,6 +793,7 @@ into PT when editing PT text either.
 | flush | |
 | framework | |
 | future | Rust: a value for work not finished yet (`Future`) |
+| fuzzing | Go: `go test -fuzz`, tests with generated inputs |
 | gateway | |
 | generic | TypeScript: a type or function with a type parameter; PT prose says `genérico` and the island name is `Coleções, Iteração e Genéricos` |
 | hash | |
@@ -789,6 +803,8 @@ into PT when editing PT text either.
 | hoisting | JavaScript: declarations processed before the code runs |
 | hook | Fastify: a function that runs at a point of the request life cycle |
 | inline cache | V8: the cache at a property access that remembers the hidden class |
+| goroutine | Go: a function running concurrently, scheduled by the Go runtime |
+| interface | Go: a set of methods a type satisfies implicitly |
 | jitter | |
 | lambda | Kotlin: an anonymous function written as `{ x -> ... }` |
 | lease | a time-limited claim on a resource that expires unless renewed; in PT and EN |
@@ -797,12 +813,16 @@ into PT when editing PT text either.
 | lock | PT also uses `trava`; both are `lock` in EN |
 | lockfile | `package-lock.json`: the exact versions npm installed |
 | log | |
+| map | Go: the built-in hash table type (`map[K]V`); PT prose may say `mapa` only for the geographic sense |
 | merge | |
 | miss | a cache miss; the opposite of `hit` |
+| module | Go: a tree of packages versioned together, defined by `go.mod` |
+| mutex | Go: `sync.Mutex`, a lock for shared data |
 | null safety | Kotlin: the type-system rule that separates `String` from `String?` |
 | offset | |
 | outbox | |
 | ownership | Rust: the rule that each value has one owner; PT lessons keep the term in English when it names the Rust rule, and say `posse` in the island name and in plain prose |
+| panic | Go: the built-in that starts unwinding the stack; the island name is `Erros, Defer e Panic` |
 | pinning | virtual threads |
 | Pix | Brazil's instant payment system; explain it once in EN where it first appears |
 | plugin | Fastify: a unit of encapsulated routes, decorators and hooks (`app.register`) |
@@ -814,17 +834,22 @@ into PT when editing PT text either.
 | promise | JavaScript: used as a term in code (`Promise`); PT prose keeps `promise` and the island name is `Event Loop, Promises e Workers` |
 | prompt | |
 | proxy | |
+| race detector | Go: `go test -race`, finds unsynchronized access to shared memory |
 | rate limit | |
 | readiness, liveness | Kubernetes probes |
+| receiver | Go: the parameter before a method name that binds the method to a type |
+| recover | Go: the built-in that stops a panic inside a deferred function |
 | refresh token | |
 | rollback | |
 | rollout | |
 | scope | |
 | scope function | Kotlin: `let`, `run`, `with`, `apply` and `also` |
 | sealed class | Kotlin: a class whose subclasses are all known to the compiler |
+| select | Go: the statement that waits on several channel operations |
 | shadowing | Rust: a new `let` that reuses a name and hides the old binding |
 | single-flight | |
 | singleton | |
+| slice | Go: a view over an array (pointer, length, capacity) |
 | smart cast | Kotlin: the compiler narrows a type after a check (`is`, `!= null`) |
 | span | |
 | spike | |
@@ -833,10 +858,13 @@ into PT when editing PT text either.
 | stdout | the standard output channel |
 | sticky session | |
 | stream | JavaScript: Node and web streams; PT prose keeps `stream` |
+| stream | |
+| struct | Go: a type that groups named fields |
 | suspend | Kotlin: the modifier of a function that can pause a coroutine |
 | thread | |
 | timeout | |
 | token | |
+| toolchain | Go: the compiler and tools selected by the `go` command |
 | trace | |
 | trait | Rust: a set of shared behavior types can implement |
 | type guard | TypeScript: a check that narrows a type (`typeof`, `in`, a `x is T` function) |

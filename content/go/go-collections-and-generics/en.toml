@@ -1,0 +1,2 @@
+name = "Slices, Maps & Generics"
+intro = "Slices, maps, closures, generics and iterators, and the aliasing traps among them."
