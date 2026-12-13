@@ -72,6 +72,98 @@ items = [
 
 {{quiz:c1-trap-1}}
 
+# Two halves: the proxy tells, your code trusts {track=rust}
+
+- Nginx terminates TLS and forwards to your Rust server over plain HTTP. To your code, whoever connected was Nginx.
+- The client IP and https only arrive in X-Forwarded-*. Nginx sends them, and your code decides whether to believe them.
+- The 1st IP in X-Forwarded-For is written by the client. I walk from right to left and trust only the proxies on my list.
+
+## ideia.md
+
+```md
+# The doorman and the two halves
+- **Nginx** is the **reverse proxy**: it terminates **TLS** (Transport Layer Security) and forwards to your server.
+- To your code, whoever connected was Nginx (10.0.0.5), over `http`: that's what the socket's `peer_addr()` shows.
+- The client **IP** (Internet Protocol) and the `https` only arrive in `X-Forwarded-For` and `-Proto`.
+- Half 1: Nginx sends (`proxy_set_header ... $scheme`).
+- Half 2: your code reads the header, only if the `peer_addr()` is on the list of proxies.
+```
+
+```notes
+2 = "A reverse proxy works for the server. The common (forward) one works for the client."
+4 = "`$proxy_add_x_forwarded_for` only appends the IP of whoever connected to the **end** of the list. The start comes from the client."
+```
+
+```panel
+kind = "list"
+title = "Whom to trust"
+items = [
+  "Compare the `peer_addr()` with your list. If it isn't there, ignore every X-Forwarded-*.",
+  "Read from right to left and stop at the first IP that isn't trusted.",
+]
+```
+
+## trusted_proxy.rs
+
+```rust
+use std::net::IpAddr;
+
+// the only proxies allowed to speak for a client
+const PROXIES: [&str; 2] = ["10.0.0.5", "10.0.0.6"];
+
+fn trusted(ip: IpAddr) -> bool {
+    PROXIES.iter().any(|p| p.parse() == Ok(ip))
+}
+
+// socket: who opened the connection. xff: the X-Forwarded-For.
+fn client_ip(socket: IpAddr, xff: &str) -> IpAddr {
+    if !trusted(socket) {
+        return socket; // not our proxy: the header is fiction
+    }
+    let mut current = socket;
+    for hop in xff.rsplit(',') { // right to left
+        match hop.trim().parse() {
+            Ok(ip) => current = ip,
+            Err(_) => break,
+        }
+        if !trusted(current) {
+            break; // the first one that isn't ours is the client
+        }
+    }
+    current
+}
+
+fn main() {
+    let proxy: IpAddr = "10.0.0.5".parse().unwrap();
+    let direct: IpAddr = "198.51.100.9".parse().unwrap();
+    println!("one proxy: {}", client_ip(proxy, "200.150.10.7"));
+    println!("client forged: {}", client_ip(proxy, "1.2.3.4, 200.150.10.7"));
+    println!("two proxies: {}", client_ip(proxy, "200.150.10.7, 10.0.0.6"));
+    println!("no proxy: {}", client_ip(direct, "1.2.3.4"));
+}
+```
+
+```output
+one proxy: 200.150.10.7
+client forged: 200.150.10.7
+two proxies: 200.150.10.7
+no proxy: 198.51.100.9
+```
+
+```notes
+13 = "Whoever connected isn't one of your proxies: I ignore the whole header."
+16 = "The nearest proxy wrote the last item. The ones on the left came from before it, the client included."
+22 = "The first IP that isn't trusted is the client. The forged `1.2.3.4` stays behind."
+```
+
+## incidente-login.log
+
+{{quiz:c1-incident-2}}
+
+## armadilha.rs
+
+{{quiz:c1-trap-2}}
+
 # 502, 504, 499: who wrote the error
 
 - 500 is from Spring. 502 and 504 are written by the proxy, and the reason is in Nginx's error.log.
@@ -208,6 +300,109 @@ public class MiniProxy {
 67 = "Deploy, OOM, crash: nobody listens, and the refusal becomes 502."
 ```
 
+```rust name=mini_proxy.rs
+use std::io::{ErrorKind, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::thread;
+use std::time::Duration;
+
+fn read_request(s: &mut TcpStream) -> String {
+    let (mut buf, mut b) = (Vec::new(), [0u8; 1]);
+    while !buf.ends_with(b"\r\n\r\n") && s.read(&mut b).unwrap_or(0) > 0 {
+        buf.push(b[0]);
+    }
+    String::from_utf8_lossy(&buf).into_owned()
+}
+
+fn reply(s: &mut TcpStream, st: u16, body: &str) {
+    let r = format!("HTTP/1.1 {st} X\r\nConnection: close\r\n\r\n{body}");
+    let _ = s.write_all(r.as_bytes());
+}
+
+fn header<'a>(request: &'a str, name: &str) -> &'a str {
+    let needle = format!("{}: ", name.to_lowercase());
+    request.lines().find(|l| l.to_lowercase().starts_with(&needle))
+        .map_or("?", |l| &l[needle.len()..])
+}
+
+fn app(listener: TcpListener) {
+    for s in listener.incoming().take(2) {
+        thread::spawn(move || {
+            let mut s = s.unwrap();
+            let p = read_request(&mut s);
+            if p.starts_with("GET /slow") {
+                thread::sleep(Duration::from_secs(3));
+            }
+            let (ip, pr) = (header(&p, "X-Forwarded-For"), header(&p, "X-Forwarded-Proto"));
+            reply(&mut s, 200, &format!("app saw IP={ip} proto={pr}"));
+        });
+    }
+} // the 2nd request arrived: the listener drops here, like a deploy
+
+fn forward(path: &str, app: &str) -> (u16, String) {
+    let q = format!("GET {path} HTTP/1.1\r\nX-Forwarded-For: 200.150.10.7\r\n\
+                     X-Forwarded-Proto: https\r\nConnection: close\r\n\r\n");
+    let mut s = match TcpStream::connect(app) {
+        Ok(s) => s,
+        Err(e) => return (502, format!("Bad Gateway: {:?}", e.kind())),
+    };
+    s.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+    s.write_all(q.as_bytes()).unwrap();
+    let mut text = String::new();
+    match s.read_to_string(&mut text) {
+        Ok(_) => (200, text.split("\r\n\r\n").nth(1).unwrap().to_string()),
+        Err(e) if e.kind() == ErrorKind::WouldBlock => (504, "Gateway Timeout".into()),
+        Err(e) => (502, format!("Bad Gateway: {:?}", e.kind())),
+    }
+}
+
+fn call(proxy: &str, path: &str) {
+    let mut s = TcpStream::connect(proxy).unwrap();
+    write!(s, "GET {path} HTTP/1.1\r\n\r\n").unwrap();
+    let mut t = String::new();
+    s.read_to_string(&mut t).unwrap();
+    let (head, body) = t.split_once("\r\n\r\n").unwrap();
+    let st = head.split_whitespace().nth(1).unwrap();
+    println!("{path} → {st} | {body}");
+}
+
+fn main() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let app_addr = listener.local_addr().unwrap().to_string();
+    let app_done = thread::spawn(move || app(listener));
+
+    let px = TcpListener::bind("127.0.0.1:0").unwrap();
+    let proxy_addr = px.local_addr().unwrap().to_string();
+    thread::spawn(move || {
+        for s in px.incoming() {
+            let mut s = s.unwrap();
+            let p = read_request(&mut s);
+            let path = p.split_whitespace().nth(1).unwrap().to_string();
+            let (st, body) = forward(&path, &app_addr);
+            reply(&mut s, st, &body);
+        }
+    });
+
+    call(&proxy_addr, "/orders");
+    call(&proxy_addr, "/slow");
+    app_done.join().unwrap(); // deploy, OOM, crash
+    call(&proxy_addr, "/orders");
+}
+```
+
+```output
+/orders → 200 | app saw IP=200.150.10.7 proto=https
+/slow → 504 | Gateway Timeout
+/orders → 502 | Bad Gateway: ConnectionRefused
+```
+
+```notes
+44 = "Refused or went down: 502."
+46 = "proxy_read_timeout's role: 1 s without a response and it gives up."
+51 = "Waited and gave up: 504. The app keeps sleeping its 3 s."
+85 = "Deploy, OOM, crash: nobody listens, and the refusal becomes 502."
+```
+
 ## incidente-relatorio.log
 
 {{quiz:c2-incident-1}}
@@ -297,6 +492,52 @@ fewer connections  requests [30, 20, 10]  worst wait [1, 1, 5] ticks
 19 = "Round robin: each one's turn, without looking at the load."
 20 = "Least connections: switches to whoever has the fewest requests in progress."
 28 = "App-3's worst wait explodes under rotation: that's why you look at the p99, not the average."
+```
+
+```rust name=load_balancer.rs
+// ticks to serve: app-3 is 5x slower
+const DURATION: [usize; 3] = [1, 1, 5];
+
+fn active(ends: &[usize], t: usize) -> usize {
+    ends.iter().filter(|&&f| f > t).count()
+}
+
+fn run(name: &str, fewer: bool) {
+    let (mut free_at, mut count, mut worst) = ([0; 3], [0; 3], [0; 3]);
+    let mut ends: [Vec<usize>; 3] = Default::default();
+    for t in 0..60 { // 1 request/tick
+        let mut target = t % 3; // each one's turn
+        if fewer {
+            for i in 0..3 {
+                if active(&ends[i], t) < active(&ends[target], t) {
+                    target = i;
+                }
+            }
+        }
+        let end = t.max(free_at[target]) + DURATION[target];
+        free_at[target] = end;
+        ends[target].push(end);
+        count[target] += 1;
+        worst[target] = worst[target].max(end - t);
+    }
+    println!("{name}  requests {count:?}  worst wait {worst:?} ticks");
+}
+
+fn main() {
+    run("round robin      ", false);
+    run("fewer connections", true);
+}
+```
+
+```output
+round robin        requests [20, 20, 20]  worst wait [1, 1, 43] ticks
+fewer connections  requests [30, 20, 10]  worst wait [1, 1, 5] ticks
+```
+
+```notes
+12 = "Round robin: each one's turn, without looking at the load."
+13 = "Least connections: switches to whoever has the fewest requests in progress."
+24 = "App-3's worst wait explodes under rotation: that's why you look at the p99, not the average."
 ```
 
 ## upstream.conf
@@ -444,6 +685,64 @@ ring: 24% moved
 18 = "This ring is the ketama of Nginx's `hash $tenant consistent`. Envoy's Maglev spreads more evenly."
 35 = "With `hash % N`, going from 3 to 4 servers remaps almost everything: the deploy wipes the caches."
 37 = "On the ring, only the new server's neighbors change. A giant tenant still overloads its instance: bounded load spills over."
+```
+
+```rust name=hash_ring.rs
+use std::collections::BTreeMap;
+
+fn hash(s: &str) -> i64 {
+    let mut h: u64 = 0xcbf29ce484222325; // FNV-1a
+    for b in s.bytes() {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    h ^= h >> 33; // mix the bits
+    h = h.wrapping_mul(0xff51afd7ed558ccd);
+    (h ^ (h >> 33)) as i64
+}
+
+fn build(n: usize) -> BTreeMap<i64, usize> {
+    let mut ring = BTreeMap::new();
+    for s in 0..n {
+        for v in 0..100 { // virtual
+            ring.insert(hash(&format!("srv{s}#{v}")), s);
+        }
+    }
+    ring
+}
+
+fn owner(a: &BTreeMap<i64, usize>, k: &str) -> usize {
+    let mut after = a.range(hash(k)..);
+    let (_, s) = after.next().or(a.iter().next()).unwrap(); // close the ring
+    *s
+}
+
+fn main() {
+    let (with3, with4) = (build(3), build(4));
+    let (mut simple, mut consistent) = (0, 0);
+    for i in 0..10_000 {
+        let k = format!("tenant-{i}");
+        if hash(&k).rem_euclid(3) != hash(&k).rem_euclid(4) {
+            simple += 1;
+        }
+        if owner(&with3, &k) != owner(&with4, &k) {
+            consistent += 1;
+        }
+    }
+    println!("hash % N: {}% of the keys moved", simple / 100);
+    println!("ring: {}% moved", consistent / 100);
+}
+```
+
+```output
+hash % N: 74% of the keys moved
+ring: 24% moved
+```
+
+```notes
+14 = "This ring is the ketama of Nginx's `hash $tenant consistent`. Envoy's Maglev spreads more evenly."
+35 = "With `hash % N`, going from 3 to 4 servers remaps almost everything: the deploy wipes the caches."
+38 = "On the ring, only the new server's neighbors change. A giant tenant still overloads its instance: bounded load spills over."
 ```
 
 ```panel

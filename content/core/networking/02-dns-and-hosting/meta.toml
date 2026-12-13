@@ -26,6 +26,11 @@ role = "example"
 lang = "java"
 command = "java Resolvedor.java"
 
+[[chapters.files.variants]]
+track = "rust"
+name = "resolvedor.rs"
+command = "cargo run --bin resolvedor"
+
 [[chapters]]
 index = 2
 bound = "java"
@@ -52,6 +57,32 @@ name = "incidente-failover-banco.log"
 role = "incident"
 lang = "log"
 slot = "c2-incident-1"
+
+[[chapters.variants]]
+track = "rust"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "cache_de_dns.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin cache_de_dns"
+
+[[chapters.variants.files]]
+name = "armadilha.rs"
+role = "trap"
+lang = "rust"
+slot = "c2-trap-2"
+
+[[chapters.variants.files]]
+name = "incidente-failover-banco.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-2"
 
 [[chapters]]
 index = 3

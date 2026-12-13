@@ -164,6 +164,50 @@ setScale(2): Rounding necessary
 17 = "Combined with the trap's catch, an invoice with more than 2 decimal places becomes an empty list: two errors hiding each other."
 ```
 
+```rust name=discount.rs
+// money as an integer: value * 10^4
+const SCALE: i64 = 10_000;
+
+fn text(v: i64, places: usize) -> String {
+    let p = 10_i64.pow(places as u32);
+    format!("{}.{:0w$}", v / p, v % p, w = places)
+}
+
+fn half_even(v: i64) -> i64 {
+    let (q, r) = (v / 100, v % 100);
+    if r > 50 || (r == 50 && q % 2 == 1) { q + 1 } else { q }
+}
+
+fn scale_2(v: i64) -> Result<i64, &'static str> {
+    if v % 100 == 0 { Ok(v / 100) } else { Err("Rounding necessary") }
+}
+
+fn main() {
+    println!("f64: {:.55}", 0.1_f64);
+    println!("integer: {}", text(SCALE / 10, 4));
+
+    let amount = 19 * SCALE + 9900; // 19.99
+    let raw = amount - amount * 10 / 100;
+    println!("raw: {}", text(raw, 4));
+    println!("HALF_EVEN: {}", text(half_even(raw), 2));
+    if let Err(e) = scale_2(raw) {
+        println!("scale_2: {e}");
+    }
+}
+```
+
+```output
+f64: 0.1000000000000000055511151231257827021181583404541015625
+integer: 0.1000
+raw: 17.9910
+HALF_EVEN: 17.99
+scale_2: Rounding necessary
+```
+
+```notes
+15 = "Combined with the trap's `unwrap_or_default`, an invoice with more than 2 decimal places becomes an empty list: two errors hiding each other."
+```
+
 ## incidente-dependencia.log
 
 {{quiz:c2-incident-1}}
@@ -251,6 +295,53 @@ kg=0 capital=false: 0 -> 15
 ```notes
 11 = "The clean version changed kg=0: it used to return 0, now it charges the base."
 17 = "A characterization test doesn't say what is right: it says what changed."
+```
+
+```rust name=characterization.rs
+// version in production, no tests
+fn legacy(kg: i32, capital: bool) -> i32 {
+    if kg <= 0 {
+        return 0;
+    }
+    (if capital { 10 } else { 15 }) + 2 * kg
+}
+
+// "clean" version the assistant returned
+fn cleaned(kg: i32, capital: bool) -> i32 {
+    let base = if capital { 10 } else { 15 };
+    base + 2 * kg.max(0)
+}
+
+// characterization test: pins down what exists
+fn check(kg: i32, capital: bool, cases: &mut u32, changed: &mut u32) {
+    let (a, n) = (legacy(kg, capital), cleaned(kg, capital));
+    *cases += 1;
+    if a == n {
+        return;
+    }
+    *changed += 1;
+    println!("kg={kg} capital={capital}: {a} -> {n}");
+}
+
+fn main() {
+    let (mut cases, mut changed) = (0, 0);
+    for kg in [0, 1, 5] {
+        check(kg, true, &mut cases, &mut changed);
+        check(kg, false, &mut cases, &mut changed);
+    }
+    println!("{changed} of {cases} cases changed: do not approve");
+}
+```
+
+```output
+kg=0 capital=true: 0 -> 10
+kg=0 capital=false: 0 -> 15
+2 of 6 cases changed: do not approve
+```
+
+```notes
+12 = "The clean version changed kg=0: it used to return 0, now it charges the base."
+23 = "A characterization test doesn't say what is right: it says what changed."
 ```
 
 ## incidente-pr.txt

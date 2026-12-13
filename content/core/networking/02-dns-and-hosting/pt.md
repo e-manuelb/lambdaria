@@ -109,6 +109,59 @@ t=4000s  203.0.113.20  perguntou a [.br, autoritativo]
 8 = "O NS do .br venceu em 3.600 s. O da raiz dura 2 dias: em t=4000 ela segue em cache."
 ```
 
+```rust name=resolvedor.rs
+use std::collections::HashMap;
+
+struct Resposta {
+    valor: &'static str,
+    vence_em: u64,
+}
+
+// a quem pergunta, o que guarda, a resposta e o TTL (s)
+const ARVORE: [(&str, &str, &str, u64); 3] = [
+    ("raiz", "NS de br.", "a.dns.br", 172800),
+    (".br", "NS de lojaexemplo", "ns1.prov", 3600),
+    ("autoritativo", "A api", "203.0.113.20", 60),
+];
+
+fn resolver(cache: &mut HashMap<&str, Resposta>, agora: u64) -> String {
+    let mut perguntou = Vec::new();
+    let mut valor = "";
+    for (quem, chave, resposta, ttl) in ARVORE {
+        if cache.get(chave).is_none_or(|r| agora >= r.vence_em) {
+            perguntou.push(quem);
+            cache.insert(chave, Resposta { valor: resposta, vence_em: agora + ttl });
+        }
+        valor = cache[chave].valor;
+    }
+    let quem = if perguntou.is_empty() {
+        "ninguém (cache)".to_string()
+    } else {
+        format!("[{}]", perguntou.join(", "))
+    };
+    format!("{valor}  perguntou a {quem}")
+}
+
+fn main() {
+    let mut cache = HashMap::new();
+    for t in [0, 30, 61, 4000] {
+        println!("t={t:4}s  {}", resolver(&mut cache, t));
+    }
+}
+```
+
+```output
+t=   0s  203.0.113.20  perguntou a [raiz, .br, autoritativo]
+t=  30s  203.0.113.20  perguntou a ninguém (cache)
+t=  61s  203.0.113.20  perguntou a [autoritativo]
+t=4000s  203.0.113.20  perguntou a [.br, autoritativo]
+```
+
+```notes
+11 = "O NS do .br venceu em 3.600 s. O da raiz dura 2 dias: em t=4000 ela segue em cache."
+18 = "Cada iteração é um encaminhamento. O resolvedor guarda até os encaminhamentos."
+```
+
 ```panel
 kind = "list"
 title = "Meça na sua máquina"
@@ -238,6 +291,127 @@ items = [
 ## incidente-failover-banco.log
 
 {{quiz:c2-incident-1}}
+
+# Cache de DNS em Rust {track=rust}
+
+- A biblioteca padrão pergunta ao sistema a cada chamada, não guarda nada e esconde o TTL.
+- Cache existe onde você o põe: uma biblioteca de DNS ou o seu código.
+- A política é sua: seguir o TTL que resta, impor um teto, guardar falha por segundos.
+
+## ideia.md
+
+```md
+# Quem guarda o IP velho num serviço Rust
+- `ToSocketAddrs` (usado pelo `TcpStream::connect("host:porta")`) pergunta ao **sistema operacional** a cada chamada. A biblioteca padrão **não tem cache de DNS** e esconde o **TTL**.
+- O sistema e o resolvedor respeitam o TTL, como em qualquer linguagem.
+- O processo só tem o cache que **sua biblioteca ou seu código** trazem.
+- O **pool** de um cliente HTTP guarda conexões, não nomes: o DNS só é perguntado ao abrir uma.
+- Um `SocketAddr` é só um número: nada nele diz quando perguntar de novo.
+```
+
+```notes
+4 = "No `hickory-resolver`: `positive_max_ttl`, e `negative_max_ttl` para falhas."
+5 = "O `reqwest` guarda uma conexão ociosa por 90 s por padrão. Conexão ocupada nunca fica ociosa."
+```
+
+## cache_de_dns.rs
+
+```rust
+const TTL_REGISTRO: u64 = 300; // do dono
+const TTL_MAX: u64 = 60; // teto nosso, o registro pode dizer mais
+
+struct Entrada {
+    ip: &'static str,
+    vence_em: u64,
+}
+
+impl Entrada {
+    fn faltam(&self, t: u64) -> String {
+        format!(", faltam {} s", self.vence_em - t)
+    }
+}
+
+struct Dns {
+    autoritativo: &'static str,
+    resolvedor: Option<Entrada>,
+    app: Option<Entrada>,
+}
+
+impl Dns {
+    fn resolver(&mut self, t: u64) -> String {
+        if let Some(e) = self.app.as_ref().filter(|e| t < e.vence_em) {
+            return format!("{} ← cache da app{}", e.ip, e.faltam(t));
+        }
+        let de = match self.resolvedor.as_ref().filter(|e| t < e.vence_em) {
+            Some(e) => format!("cache do resolvedor{}", e.faltam(t)),
+            None => {
+                let ip = self.autoritativo;
+                self.resolvedor = Some(Entrada { ip, vence_em: t + TTL_REGISTRO });
+                "perguntou ao autoritativo".to_string()
+            }
+        };
+        let r = self.resolvedor.as_ref().unwrap();
+        // guarda o que resta do TTL, até o teto
+        let ttl = (r.vence_em - t).min(TTL_MAX);
+        self.app = Some(Entrada { ip: r.ip, vence_em: t + ttl });
+        format!("{} ← {de}", r.ip)
+    }
+}
+
+fn main() {
+    let mut dns = Dns { autoritativo: "203.0.113.10", resolvedor: None, app: None };
+    let mut viu = None;
+    for t in [0, 20, 40, 100, 295, 310, 330] {
+        if t == 100 {
+            dns.autoritativo = "198.51.100.20";
+            println!("--- IP trocado ---");
+        }
+        let r = dns.resolver(t);
+        if t >= 100 && viu.is_none() && r.starts_with(dns.autoritativo) {
+            viu = Some(t);
+        }
+        println!("t={t:3}s  {r}");
+    }
+    println!("IP novo em t={}s", viu.unwrap());
+    println!("Pior caso: {TTL_REGISTRO} s");
+}
+```
+
+```output
+t=  0s  203.0.113.10 ← perguntou ao autoritativo
+t= 20s  203.0.113.10 ← cache da app, faltam 40 s
+t= 40s  203.0.113.10 ← cache da app, faltam 20 s
+--- IP trocado ---
+t=100s  203.0.113.10 ← cache do resolvedor, faltam 200 s
+t=295s  203.0.113.10 ← cache do resolvedor, faltam 5 s
+t=310s  198.51.100.20 ← perguntou ao autoritativo
+t=330s  198.51.100.20 ← cache da app, faltam 40 s
+IP novo em t=310s
+Pior caso: 300 s
+```
+
+```notes
+2 = "Nosso limite de confiança numa resposta, como o `positive_max_ttl` do `hickory-resolver`."
+36 = "A app guarda o TTL que resta, não um novo: vence junto com a cópia do resolvedor."
+45 = "Em t=295 o IP velho tem 5 s. Em t=310 ambas venceram."
+```
+
+```panel
+kind = "list"
+title = "Onde configurar"
+items = [
+  "`hickory-resolver`: `ResolverOpts` com `positive_max_ttl` e `negative_max_ttl`.",
+  "`reqwest`: `pool_idle_timeout`; recrie o cliente de tempos em tempos.",
+]
+```
+
+## armadilha.rs
+
+{{quiz:c2-trap-2}}
+
+## incidente-failover-banco.log
+
+{{quiz:c2-incident-2}}
 
 # Registros e a migração sem susto
 
