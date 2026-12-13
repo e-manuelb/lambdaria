@@ -1,0 +1,106 @@
+id = "kotlin-collections"
+order = 1
+techniques = ["expose-list-keep-mutable-private", "read-only-is-not-immutable", "getorput-instead-of-check-then-put"]
+topic = "collections-generics"
+
+[npc_look]
+skin = "#a8714c"
+hair = "#4a3426"
+shirt = "#7a4fa3"
+pants = "#34384a"
+hat = "#cfa14b"
+beard = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "mochila.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "sem_add.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc sem_add.kt"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "vazamento.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "incidente-lista.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters.files]]
+name = "armadilha-getter.kt"
+role = "trap"
+lang = "kotlin"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "montagem.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "perdido.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ordem.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "fila.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "escolha.kt"
+role = "example"
+lang = "kotlin"
