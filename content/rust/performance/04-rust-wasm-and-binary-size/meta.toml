@@ -1,0 +1,126 @@
+id = "rust-wasm-and-binary-size"
+order = 4
+techniques = ["build-for-the-wasm-target", "thin-browser-layer", "size-profile-for-wasm", "measure-the-gzip-size"]
+topic = "runtime-performance"
+
+[npc_look]
+skin = "#c99a74"
+hair = "#8a8f94"
+shirt = "#3f6b5c"
+pants = "#33363d"
+hat = "#d8d2c0"
+glasses = true
+hair_style = "bald"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "partes_do_triple.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin partes_do_triple"
+
+[[chapters.files]]
+name = "porta_de_alvo.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin porta_de_alvo"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "travessia_de_texto.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin travessia_de_texto"
+
+[[chapters.files]]
+name = "costura_do_store.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin costura_do_store"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "fusao_de_perfil.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin fusao_de_perfil"
+
+[[chapters.files]]
+name = "escolha_de_override.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin escolha_de_override"
+
+[[chapters.files]]
+name = "armadilha.toml"
+role = "trap"
+lang = "toml"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "distancia_do_gzip.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin distancia_do_gzip"
+
+[[chapters.files]]
+name = "maiores_por_crate.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin maiores_por_crate"
+
+[[chapters.files]]
+name = "incidente-ci.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "divisao_em_unidades.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin divisao_em_unidades"
+
+[[chapters.files]]
+name = "conjunto_recompilado.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin conjunto_recompilado"
