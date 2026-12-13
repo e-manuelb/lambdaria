@@ -143,26 +143,26 @@ Eight islands, one per topic of spec 7.2's minimum curriculum, in its order.
 
 | Order | Island id | EN name | PT name | `topic` | Masters | Boss |
 |---|---|---|---|---|---|---|
-| 1 | `fundamentals` | Fundamentals | Fundamentos | `fundamentals` | 4 | `kotlin-val-keeper` |
-| 2 | `null-safety` | Null Safety & Types | Null Safety e Tipos | `types-memory` | 4 | `kotlin-double-bang` |
-| 3 | `collections` | Collections, Lambdas & Generics | Coleções, Lambdas e Genéricos | `collections-generics` | 4 | `kotlin-mutable-mirage` |
-| 4 | `errors` | Errors | Erros | `errors` | 3 | `kotlin-silent-catch` |
-| 5 | `coroutines` | Coroutines & Flow | Corrotinas e Flow | `concurrency` | 4 | `kotlin-blocked-dispatcher` |
-| 6 | `backend` | Backend: Ktor, Serialization & Exposed | Backend: Ktor, Serialization e Exposed | `backend` | 4 | `kotlin-stalled-route` |
-| 7 | `tooling` | Gradle, Testing & Tooling | Gradle, Testes e Ferramentas | `testing-tooling` | 4 | `kotlin-red-build` |
-| 8 | `jvm-interop` | JVM, Interop & Performance | JVM, Interop e Desempenho | `runtime-performance` | 4 | `kotlin-boxed-ghost` |
+| 1 | `kotlin-fundamentals` | Fundamentals | Fundamentos | `fundamentals` | 4 | `kotlin-val-keeper` |
+| 2 | `kotlin-null-safety` | Null Safety & Types | Null Safety e Tipos | `types-memory` | 4 | `kotlin-double-bang` |
+| 3 | `kotlin-collections` | Collections, Lambdas & Generics | Coleções, Lambdas e Genéricos | `collections-generics` | 4 | `kotlin-mutable-mirage` |
+| 4 | `kotlin-errors` | Errors | Erros | `errors` | 3 | `kotlin-silent-catch` |
+| 5 | `kotlin-coroutines` | Coroutines & Flow | Corrotinas e Flow | `concurrency` | 4 | `kotlin-blocked-dispatcher` |
+| 6 | `kotlin-backend` | Backend: Ktor, Serialization & Exposed | Backend: Ktor, Serialization e Exposed | `backend` | 4 | `kotlin-stalled-route` |
+| 7 | `kotlin-tooling` | Gradle, Testing & Tooling | Gradle, Testes e Ferramentas | `testing-tooling` | 4 | `kotlin-red-build` |
+| 8 | `kotlin-jvm-interop` | JVM, Interop & Performance | JVM, Interop e Desempenho | `runtime-performance` | 4 | `kotlin-boxed-ghost` |
 
-**Why this arc differs from the brief's suggested one.** The brief suggested: basics; null safety; classes; collections and functional style; generics and variance; coroutines and Flow; DSLs, extension and scope functions; Java interop and tooling. That arc has no `errors`, no backend framework and no runtime/performance island, which spec 7.2 lists in its minimum curriculum, and C1 followed that list exactly. With 8 islands and 8 required topics, the suggested topics are folded in rather than dropped:
-- **Classes, data classes, sealed classes and objects** are split between `fundamentals` (classes, interfaces, `object`, companions: master 04, as C1 put structs and enums in its fundamentals) and `null-safety` (data, value, sealed and enum classes: masters 03–04, as Kotlin's type system is that island's topic).
-- **Collections, functional style, generics and variance** become one island, `collections`, the same shape as C1's "Collections, Generics & Traits".
-- **DSLs, extension functions and scope functions** are spread where they are used: extensions in `fundamentals` 03; scope functions, lambdas with receiver and type-safe builders in `collections` 04; the Ktor routing DSL in `backend` 01; the Gradle Kotlin DSL in `tooling` 01.
+**Why this arc differs from the brief's suggested one.** The brief suggested: basics; null safety; classes; collections and functional style; generics and variance; coroutines and Flow; DSLs, extension and scope functions; Java interop and tooling. That arc has no `kotlin-errors`, no backend framework and no runtime/performance island, which spec 7.2 lists in its minimum curriculum, and C1 followed that list exactly. With 8 islands and 8 required topics, the suggested topics are folded in rather than dropped:
+- **Classes, data classes, sealed classes and objects** are split between `kotlin-fundamentals` (classes, interfaces, `object`, companions: master 04, as C1 put structs and enums in its fundamentals) and `kotlin-null-safety` (data, value, sealed and enum classes: masters 03–04, as Kotlin's type system is that island's topic).
+- **Collections, functional style, generics and variance** become one island, `kotlin-collections`, the same shape as C1's "Collections, Generics & Traits".
+- **DSLs, extension functions and scope functions** are spread where they are used: extensions in `kotlin-fundamentals` 03; scope functions, lambdas with receiver and type-safe builders in `kotlin-collections` 04; the Ktor routing DSL in `kotlin-backend` 01; the Gradle Kotlin DSL in `kotlin-tooling` 01.
 - **Java interop** becomes island 8 with the JVM runtime and performance (`inline`, `reified`, sequences, boxing, bytecode). **Gradle and testing** become island 7.
 - **Errors** gets its own island of 3 masters, like C1.
 - **The backend framework is Ktor** (spec 7.2: "Ktor/Spring"). Spring with Kotlin is already covered by the Java track's `spring` island and `kotlin-for-java`; see decision 1.
 
 The PT names are proposals. Conteúdo adds them to `content/GLOSSARY.md` in Task 2 and may refine them there.
 
-### 1 · `fundamentals` (always open; guests can play it)
+### 1 · `kotlin-fundamentals` (always open; guests can play it)
 
 | NN | Master id | Title (EN) | Scope |
 |---|---|---|---|
@@ -185,7 +185,7 @@ The PT names are proposals. Conteúdo adds them to `content/GLOSSARY.md` in Task
 - Properties, not getters;
 - A `companion object` for factories.
 
-### 2 · `null-safety`
+### 2 · `kotlin-null-safety`
 
 | NN | Master id | Title (EN) | Scope |
 |---|---|---|---|
@@ -208,7 +208,7 @@ The PT names are proposals. Conteúdo adds them to `content/GLOSSARY.md` in Task
 - Sealed instead of a status string;
 - `when` without `else` over sealed types.
 
-### 3 · `collections`
+### 3 · `kotlin-collections`
 
 | NN | Master id | Title (EN) | Scope |
 |---|---|---|---|
@@ -231,7 +231,7 @@ The PT names are proposals. Conteúdo adds them to `content/GLOSSARY.md` in Task
 - `let` with `?.` for nullable values;
 - `@DslMarker` stops scope leaks.
 
-### 4 · `errors`
+### 4 · `kotlin-errors`
 
 | NN | Master id | Title (EN) | Scope |
 |---|---|---|---|
@@ -250,7 +250,7 @@ The PT names are proposals. Conteúdo adds them to `content/GLOSSARY.md` in Task
 - A sealed type for expected failures;
 - Keep the cause when you wrap.
 
-### 5 · `coroutines`
+### 5 · `kotlin-coroutines`
 
 | NN | Master id | Title (EN) | Scope |
 |---|---|---|---|
@@ -273,7 +273,7 @@ The PT names are proposals. Conteúdo adds them to `content/GLOSSARY.md` in Task
 - Flows are cold until collected;
 - A bounded channel pushes back.
 
-### 6 · `backend`
+### 6 · `kotlin-backend`
 
 | NN | Master id | Title (EN) | Scope |
 |---|---|---|---|
@@ -296,7 +296,7 @@ The PT names are proposals. Conteúdo adds them to `content/GLOSSARY.md` in Task
 - A rate limit per client;
 - Graceful shutdown drains.
 
-### 7 · `tooling`
+### 7 · `kotlin-tooling`
 
 | NN | Master id | Title (EN) | Scope |
 |---|---|---|---|
@@ -319,7 +319,7 @@ The PT names are proposals. Conteúdo adds them to `content/GLOSSARY.md` in Task
 - A formatter in CI, not in review;
 - KDoc on the public API.
 
-### 8 · `jvm-interop`
+### 8 · `kotlin-jvm-interop`
 
 | NN | Master id | Title (EN) | Scope |
 |---|---|---|---|
@@ -558,6 +558,8 @@ pub trait Runner {
 
 ### Tasks 3–41: Kotlin masters and bosses (Conteúdo; QA Conteúdo)
 
+**One island per PR (owner, 2026-12-13).** Each island is delivered as one task: all its masters and its boss in one PR pair (quiz PR first, then the public PR), validated by QA Conteúdo on both heads. The per-master and boss task numbers below stay as the island's checklist; a board row covers the whole island (title `[Conteúdo] <track> Tasks X–Y: island N <id>`). Core variants still go in batches of 3–5 masters.
+
 **Gate: no master task starts before Task 1 is on `main`.** Unlike C1, Conteúdo does not draft masters ahead on the runner's branch: the outputs must come from the merged runner.
 
 The work goes island by island, in order: the island's masters in their `NN` order, then its boss. One task is one master (or one boss) and one PR pair.
@@ -609,7 +611,9 @@ The work goes island by island, in order: the island's masters in their `NN` ord
 
 **Reference:** listed per master as the official Kotlin docs pages (kotlinlang.org/docs, by page title and file name). "KiA2" is "Kotlin in Action", 2nd edition (Manning, 2024), given as background for the author only; lessons cite the docs, not the book. Boss tasks: none (content only).
 
-#### Island 1 · `fundamentals`
+#### Island 1 · `kotlin-fundamentals`
+
+**Delivery:** Tasks 3–7 ship together as one PR pair (one island per PR).
 
 **Task 3 · 01 `kotlin-first-program`**
 - **Chapters:**
@@ -657,7 +661,9 @@ The work goes island by island, in order: the island's masters in their `NN` ord
 
 **Task 7 · boss `kotlin-val-keeper`.** It requires Tasks 3–6.
 
-#### Island 2 · `null-safety`
+#### Island 2 · `kotlin-null-safety`
+
+**Delivery:** Tasks 8–12 ship together as one PR pair (one island per PR).
 
 **Task 8 · 01 `kotlin-nullable-types`**
 - **Chapters:**
@@ -706,7 +712,9 @@ The work goes island by island, in order: the island's masters in their `NN` ord
 
 **Task 12 · boss `kotlin-double-bang`.** It requires Tasks 8–11.
 
-#### Island 3 · `collections`
+#### Island 3 · `kotlin-collections`
+
+**Delivery:** Tasks 13–17 ship together as one PR pair (one island per PR).
 
 **Task 13 · 01 `kotlin-collections`**
 - **Chapters:**
@@ -755,7 +763,9 @@ The work goes island by island, in order: the island's masters in their `NN` ord
 
 **Task 17 · boss `kotlin-mutable-mirage`.** It requires Tasks 13–16.
 
-#### Island 4 · `errors`
+#### Island 4 · `kotlin-errors`
+
+**Delivery:** Tasks 18–21 ship together as one PR pair (one island per PR).
 
 **Task 18 · 01 `kotlin-exceptions-and-preconditions`**
 - **Chapters:**
@@ -794,7 +804,9 @@ The work goes island by island, in order: the island's masters in their `NN` ord
 
 **Task 21 · boss `kotlin-silent-catch`.** It requires Tasks 18–20.
 
-#### Island 5 · `coroutines`
+#### Island 5 · `kotlin-coroutines`
+
+**Delivery:** Tasks 22–26 ship together as one PR pair (one island per PR).
 
 **Task 22 · 01 `kotlin-coroutine-basics`**
 - **Chapters:**
@@ -844,7 +856,9 @@ The work goes island by island, in order: the island's masters in their `NN` ord
 
 **Task 26 · boss `kotlin-blocked-dispatcher`.** It requires Tasks 22–25.
 
-#### Island 6 · `backend`
+#### Island 6 · `kotlin-backend`
+
+**Delivery:** Tasks 27–31 ship together as one PR pair (one island per PR).
 
 **Task 27 · 01 `kotlin-ktor-routing`**
 - **Chapters:**
@@ -896,7 +910,9 @@ The work goes island by island, in order: the island's masters in their `NN` ord
 
 **Task 31 · boss `kotlin-stalled-route`.** It requires Tasks 27–30.
 
-#### Island 7 · `tooling`
+#### Island 7 · `kotlin-tooling`
+
+**Delivery:** Tasks 32–36 ship together as one PR pair (one island per PR).
 
 **Task 32 · 01 `kotlin-gradle-builds`**
 - **Chapters:**
@@ -947,7 +963,9 @@ The work goes island by island, in order: the island's masters in their `NN` ord
 
 **Task 36 · boss `kotlin-red-build`.** It requires Tasks 32–35.
 
-#### Island 8 · `jvm-interop`
+#### Island 8 · `kotlin-jvm-interop`
+
+**Delivery:** Tasks 37–41 ship together as one PR pair (one island per PR).
 
 **Task 37 · 01 `kotlin-calling-java`**
 - **Chapters:**
@@ -1072,15 +1090,15 @@ The counts are read from the C0 tagging table, as in C1. The Conteúdo bot confi
 - `/health` shows `"content":"ok"` with the new version.
 - The catalog shows the Kotlin tab with 8 islands in PT and in EN. Island 1 is open and islands 2–8 are locked for a new account.
 - **A guest**, in PT and in EN:
-  - plays a `fundamentals` chapter with a trap, an incident and every question type;
+  - plays a `kotlin-fundamentals` chapter with a trap, an incident and every question type;
   - keeps it after a reload;
   - fights `kotlin-val-keeper` (generic figure).
 - **An account on the Kotlin track:**
-  - beats `kotlin-val-keeper`, and `null-safety` opens;
-  - plays one chapter in `coroutines` and one in `backend`, opened through the debug route or a seeded progress as the M3 checklist does;
+  - beats `kotlin-val-keeper`, and `kotlin-null-safety` opens;
+  - plays one chapter in `kotlin-coroutines` and one in `kotlin-backend`, opened through the debug route or a seeded progress as the M3 checklist does;
   - opens a core master with a bound chapter (`fin-money`) and sees the Kotlin chapter variant, Kotlin file names and commands, and Kotlin questions;
   - gets a Kotlin variant in a spaced review;
-  - if M4 Task 17 is on staging: sails to `kotlin/fundamentals` from the dock, sees the generic island tinted lilac, and the masters on their spots.
+  - if M4 Task 17 is on staging: sails to `kotlin/kotlin-fundamentals` from the dock, sees the generic island tinted lilac, and the masters on their spots.
 - **An account on the Java track and one on the Rust track** see the same core chapters exactly as before C2.
 - The `.wasm` size is within the ceiling (ADR 037); C2 changes no client code, so it equals the last measured size.
 - The M3 checklist (core and Java) and the C1 checklist (`docs/manual-tests/c1-rust-track.md`, if C1 is closed) still pass.
@@ -1123,8 +1141,8 @@ C2 runs **in parallel with C1** (owner decision 2026-12-13). There are up to thr
 Each choice is the simplest one and easy to undo. Each one is recorded in ADR 034's Kotlin section or in the content docs, where it applies.
 
 1. **Every Kotlin master and boss id starts with `kotlin-`.** Several plain ids are taken, and the prefix avoids future clashes; `kotlin-for-java` is the one taken `kotlin-` id.
-2. **8 islands with 31 masters, 5 chapters each (4 + extra), one per curriculum topic of spec 7.2.** The brief's suggested arc is folded into these 8, as "Why this arc differs" explains. `errors` has 3 masters, as in C1.
-3. **Island ids are plain and per track** (`fundamentals`, `errors`, `backend` and `tooling` are also Rust island ids). Island refs are `<track>/<island>`, so they never clash. The client's island palettes are keyed by the bare island id (`crates/client/src/ui/pixel.rs`, `crates/client/src/render/boss.rs`), so a Kotlin island shares the fallback hue of the Rust island with the same id, and the existing `kotlin-basics` palette entry matches no island. This is cosmetic; keying palettes by `<track>/<island>` would be a small client change (revisão enxuta), done only if the owner or the Designer asks.
+2. **8 islands with 31 masters, 5 chapters each (4 + extra), one per curriculum topic of spec 7.2.** The brief's suggested arc is folded into these 8, as "Why this arc differs" explains. `kotlin-errors` has 3 masters, as in C1.
+3. **Every Kotlin island id starts with `kotlin-`** (`kotlin-fundamentals` … `kotlin-jvm-interop`). `content check` requires island ids unique across the whole tree and equal to the folder name (docs/content-format.md), and `fundamentals`, `errors`, `backend` and `tooling` are Rust island ids. Prefixing all 8, not just the 4 that clash, keeps the track uniform and leaves plain names free for later tracks; C3 and later tracks follow the same rule. Island refs stay `<track>/<island>`. Client palettes keyed by bare island id give each Kotlin island its own fallback hue (no shared hue with Rust).
 4. **Each boss has 8 attacks and 4 phase 2 items**, as in C1. One boss per island.
 5. **Staging shows the Kotlin tab with empty islands while C2 runs**, as C1 did. Staging is pre-launch and allowlisted.
 6. **Core variants come after the track.** The track is the Kotlin player's main path, and core batches collide with C1's core batches on the same files; doing the track first keeps the two content fronts apart for longer.
