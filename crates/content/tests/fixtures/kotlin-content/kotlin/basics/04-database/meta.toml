@@ -1,0 +1,13 @@
+id = "database"
+order = 4
+techniques = []
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "db.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc -cp \"libs/*\" db.kt -d out && java -cp \"out:libs/*\" DbKt"
+deps = ["postgresql"]

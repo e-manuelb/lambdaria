@@ -291,10 +291,27 @@ pub enum RunError {
     Cargo(String),
     /// The examples' builds went past their limit.
     BuildTimedOut,
-    /// An example uses `sqlx` but `DATABASE_URL` is not set.
-    NoDatabase { example: String },
+    /// An example needs a PostgreSQL (it uses `sqlx`, or the Kotlin
+    /// `postgresql` pin) but `DATABASE_URL` is not set.
+    NoDatabase { example: String, uses: String },
     /// Creating or dropping an example's database failed; `psql`'s output.
     Database(String),
+    /// A bundled file of `data/kotlin-examples/` that cannot be read.
+    KotlinPinFile(String),
+    /// A Kotlin example's `deps` names a pin that is not in the pin table.
+    UnknownPin { name: String, example: String },
+    /// A Kotlin example's command is not one of the five shapes the runner
+    /// runs, or its file or class is not the heading's; with why.
+    BadKotlinCommand { command: String, reason: String },
+    /// A Kotlin example's file name that cannot be a Kotlin source file.
+    BadKotlinFileName(String),
+    /// Resolved jars (or checksums) that are not in the committed
+    /// `lock.txt`.
+    LockMismatch(Vec<String>),
+    /// The Kotlin examples' compile went past its limit.
+    CompileTimedOut,
+    /// The batch compile driver itself failed; its output.
+    KotlinCompiler(String),
 }
 
 impl RunError {
@@ -357,11 +374,37 @@ impl fmt::Display for RunError {
                 "the Rust examples' builds took longer than {:?}",
                 crate::run::rust::BUILD_LIMIT
             ),
-            RunError::NoDatabase { example } => write!(
+            RunError::NoDatabase { example, uses } => write!(
                 f,
-                "{example} uses sqlx and needs a PostgreSQL: set DATABASE_URL (see CONTRIBUTING.md, \"Database tests\")"
+                "{example} uses {uses} and needs a PostgreSQL: set DATABASE_URL (see CONTRIBUTING.md, \"Database tests\")"
             ),
             RunError::Database(message) => write!(f, "psql: {message}"),
+            RunError::KotlinPinFile(message) => {
+                write!(f, "crates/content/data/kotlin-examples: {message}")
+            }
+            RunError::UnknownPin { name, example } => write!(
+                f,
+                "{example}: `{name}` is not in the Kotlin pin table (crates/content/data/kotlin-examples/pins.toml); adding a library is a Dev PR"
+            ),
+            RunError::BadKotlinCommand { command, reason } => write!(
+                f,
+                "command `{command}`: {reason}; see docs/content-format.md, \"Real outputs\", for the five Kotlin command shapes"
+            ),
+            RunError::BadKotlinFileName(name) => write!(
+                f,
+                "file `{name}` is not a Kotlin example file name: `<name>.kt`, the name of ASCII letters, digits and `_`, not starting with a digit"
+            ),
+            RunError::LockMismatch(jars) => write!(
+                f,
+                "resolved jars not in crates/content/data/kotlin-examples/lock.txt: {}; update the pin table and the lock together in a Dev PR",
+                jars.join(", ")
+            ),
+            RunError::CompileTimedOut => write!(
+                f,
+                "the Kotlin examples' compile took longer than {:?}",
+                crate::run::kotlin::COMPILE_LIMIT
+            ),
+            RunError::KotlinCompiler(message) => write!(f, "Kotlin compile driver: {message}"),
         }
     }
 }

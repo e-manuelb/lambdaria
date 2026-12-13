@@ -1,0 +1,137 @@
+id = "rust-unsafe-and-ffi"
+order = 3
+techniques = ["small-unsafe-block", "safety-comment-with-invariant", "test-unsafe-under-miri", "safe-wrapper-over-ffi", "forbid-unsafe-by-default"]
+topic = "runtime-performance"
+
+[npc_look]
+skin = "#a8744f"
+hair = "#2b2b30"
+shirt = "#6b3f4f"
+pants = "#34343c"
+hat = "#8a8f98"
+glasses = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "cinco_poderes.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin cinco_poderes"
+
+[[chapters.files]]
+name = "fora_do_unsafe.rs"
+role = "example"
+lang = "rust"
+command = "cargo build --bin fora_do_unsafe"
+
+[[chapters.files]]
+name = "bloco_pequeno.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin bloco_pequeno"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ponteiros_crus.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin ponteiros_crus"
+
+[[chapters.files]]
+name = "contrato_seguranca.rs"
+role = "example"
+lang = "rust"
+command = "cargo clippy --bin contrato_seguranca"
+
+[[chapters.files]]
+name = "armadilha.rs"
+role = "trap"
+lang = "rust"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "acesso_conferido.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin acesso_conferido"
+
+[[chapters.files]]
+name = "contrato_em_debug.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin contrato_em_debug"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "tamanho_de_texto_c.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin tamanho_de_texto_c"
+
+[[chapters.files]]
+name = "abs_seguro.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin abs_seguro"
+
+[[chapters.files]]
+name = "layout_c.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin layout_c"
+
+[[chapters.files]]
+name = "incidente-queda-ffi.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "proibido.rs"
+role = "example"
+lang = "rust"
+command = "cargo build --bin proibido"
+
+[[chapters.files]]
+name = "excecao_estreita.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin excecao_estreita"

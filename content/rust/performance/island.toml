@@ -1,4 +1,4 @@
 id = "performance"
 order = 8
 atlas_regions = []
-bosses = []
+bosses = ["rust-hot-loop"]

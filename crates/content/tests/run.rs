@@ -10,7 +10,11 @@
 //! `#[ignore]`d in the ordinary `cargo test`. The `content` workflow runs
 //! them with `--ignored`, the Java ones in its `java-examples` job and the
 //! Rust ones in its `rust-examples` job; locally, install what they need and
-//! pass `--ignored` too.
+//! pass `--ignored` too. The Kotlin ones (named `kotlin_...`) run the
+//! examples of `fixtures/kotlin-content` with the pinned compiler and need
+//! a JDK 25, Maven and Maven Central, and the PostgreSQL one also
+//! `DATABASE_URL` and `psql`; the workflow runs them in its
+//! `kotlin-examples` job.
 
 mod common;
 
@@ -19,7 +23,9 @@ use std::process::Command;
 
 use common::{copy_dir, edit, fresh_dir};
 use lambdaria_content::lesson;
-use lambdaria_content::run::{self, Example, JavaRunner, Runner, RustRunner, Verdict, rust};
+use lambdaria_content::run::{
+    self, Example, JavaRunner, KotlinRunner, Runner, RustRunner, Verdict, kotlin, rust,
+};
 use lambdaria_content::varies::VariesList;
 use lambdaria_shared::content::{Lang, Track};
 
@@ -152,6 +158,72 @@ fn en_run_skips_masters_without_en() {
     };
     assert_eq!(masters(Lang::En), ["core/networking/01-round-trip-time"]);
     assert_eq!(masters(Lang::Pt).len(), 2);
+}
+
+/// `--masters` keeps only the examples of the masters it names, and gives
+/// back the keys that name no master of the tree (a typo, or a master the
+/// pull request deleted) so the caller can warn about them. No Java needed.
+#[test]
+fn master_filter_keeps_only_the_named_masters() {
+    let tree = lesson::load_tree(&fixture()).expect("the fixture loads");
+    let masters_of = |examples: &[Example]| -> Vec<String> {
+        examples
+            .iter()
+            .map(|example| example.master.clone())
+            .collect()
+    };
+
+    let mut examples = run::collect(&tree, Lang::Pt, None);
+    let unknown = run::retain_masters(
+        &mut examples,
+        &tree,
+        &["core/networking/02-packet-loss".to_string()],
+    );
+    assert_eq!(masters_of(&examples), ["core/networking/02-packet-loss"]);
+    assert!(unknown.is_empty());
+
+    // Two masters: both stay, in the tree's order.
+    let mut examples = run::collect(&tree, Lang::Pt, None);
+    let unknown = run::retain_masters(
+        &mut examples,
+        &tree,
+        &[
+            "core/networking/02-packet-loss".to_string(),
+            "core/networking/01-round-trip-time".to_string(),
+        ],
+    );
+    assert_eq!(examples.len(), 2);
+    assert!(unknown.is_empty());
+
+    // An unknown key is reported and skipped; with nothing else named,
+    // nothing is left to run.
+    let mut examples = run::collect(&tree, Lang::Pt, None);
+    let unknown = run::retain_masters(
+        &mut examples,
+        &tree,
+        &["core/networking/09-gone".to_string()],
+    );
+    assert!(examples.is_empty());
+    assert_eq!(unknown, ["core/networking/09-gone"]);
+}
+
+/// A master that exists but has no examples in the selected language is a
+/// known key: it gives an empty selection, not a warning.
+#[test]
+fn master_filter_knows_masters_without_examples_in_a_language() {
+    let root = fresh_dir("run-masters-en-partial").join("content");
+    copy_dir(&fixture(), &root);
+    std::fs::remove_file(root.join("core/networking/02-packet-loss/en.md"))
+        .expect("the fixture has this file");
+    let tree = lesson::load_tree(&root).expect("a tree with a missing EN loads");
+    let mut examples = run::collect(&tree, Lang::En, None);
+    let unknown = run::retain_masters(
+        &mut examples,
+        &tree,
+        &["core/networking/02-packet-loss".to_string()],
+    );
+    assert!(examples.is_empty());
+    assert!(unknown.is_empty());
 }
 
 /// A varies list for the fixture tree, parsed from `text`.
@@ -542,4 +614,218 @@ fn run_examples_on_the_rust_fixture_passes() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!stderr.contains("stale varies entry"), "{stderr}");
     assert!(output.status.success(), "{stderr}");
+}
+
+fn kotlin_fixture() -> PathBuf {
+    common::fixtures().join("kotlin-content")
+}
+
+/// The PT Kotlin examples of the Kotlin fixture whose master folder starts
+/// with `master` and whose file name is one of `files` (all when empty).
+fn kotlin_examples(master: &str, files: &[&str]) -> Vec<Example> {
+    let tree = lesson::load_tree(&kotlin_fixture()).expect("the fixture loads");
+    run::collect(&tree, Lang::Pt, None)
+        .into_iter()
+        .filter(|example| example.track == Track::Kotlin)
+        .filter(|example| {
+            example
+                .master
+                .starts_with(&format!("kotlin/basics/{master}"))
+        })
+        .filter(|example| files.is_empty() || files.contains(&example.file_name.as_str()))
+        .collect()
+}
+
+/// Runs Kotlin examples with a compile cache of the test's own (the tests
+/// run in parallel, in one process) and returns `(file name, verdict)`.
+fn run_kotlin(examples: &[Example], name: &str) -> Vec<(String, Verdict)> {
+    assert!(
+        std::env::var_os("JAVA_HOME").is_some(),
+        "set JAVA_HOME to a JDK 25 to run this test"
+    );
+    let cache = kotlin::cache_dir().join(format!("test-{name}"));
+    let mut runners: Vec<Box<dyn Runner>> =
+        vec![Box::new(KotlinRunner::new(run::java_program(), cache))];
+    run_examples(&mut runners, examples, name)
+        .into_iter()
+        .map(|(example, verdict)| (example.file_name, verdict))
+        .collect()
+}
+
+#[test]
+#[ignore = "needs JDK 25, Maven and Maven Central; the content workflow runs it"]
+fn kotlin_example_runs_and_matches() {
+    let examples = kotlin_examples("01", &["ola.kt"]);
+    // Twice: the second run reads the compile cache.
+    for round in ["kotlin-runs", "kotlin-runs-cached"] {
+        assert_eq!(
+            run_kotlin(&examples, "kotlin-runs"),
+            named(&[("ola.kt", Verdict::Match)]),
+            "{round}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "needs JDK 25, Maven and Maven Central; the content workflow runs it"]
+fn kotlin_exception_example_matches() {
+    // An uncaught exception: stdout, then the stack trace, and exit code 1.
+    let examples = kotlin_examples("01", &["estoque.kt"]);
+    assert_eq!(
+        run_kotlin(&examples, "kotlin-exception"),
+        named(&[("estoque.kt", Verdict::Match)])
+    );
+}
+
+#[test]
+#[ignore = "needs JDK 25, Maven and Maven Central; the content workflow runs it"]
+fn kotlin_compile_error_matches() {
+    // Must not compile: the compiler's diagnostics, with the heading's name.
+    let examples = kotlin_examples("01", &["preco.kt"]);
+    assert_eq!(
+        run_kotlin(&examples, "kotlin-compile-error"),
+        named(&[("preco.kt", Verdict::Match)])
+    );
+
+    // The same code fixed compiles, so the compile-only example fails.
+    let mut fixed = examples.clone();
+    fixed[0].code = "fun main() {\n    println(1)\n}\n".to_string();
+    let verdicts = run_kotlin(&fixed, "kotlin-compile-error-fixed");
+    assert!(verdicts[0].1.fails(), "{:?}", verdicts[0].1);
+}
+
+#[test]
+#[ignore = "needs JDK 25, Maven and Maven Central; the content workflow runs it"]
+fn kotlin_coroutines_example_matches() {
+    let examples = kotlin_examples("02", &["tarefas.kt", "json.kt"]);
+    assert_eq!(
+        run_kotlin(&examples, "kotlin-coroutines"),
+        named(&[
+            ("tarefas.kt", Verdict::Match),
+            // The serialization pin brings its compiler plugin.
+            ("json.kt", Verdict::Match),
+        ])
+    );
+}
+
+#[test]
+#[ignore = "needs JDK 25, Maven and Maven Central; the content workflow runs it"]
+fn kotlin_test_mode_matches() {
+    // One test passes and one fails: the launcher's tree and exit code 1.
+    let examples = kotlin_examples("02", &["CalculadoraTest.kt"]);
+    assert_eq!(
+        run_kotlin(&examples, "kotlin-test-mode"),
+        named(&[("CalculadoraTest.kt", Verdict::Match)])
+    );
+}
+
+#[test]
+#[ignore = "needs JDK 25, Maven and Maven Central; the content workflow runs it"]
+fn kotlin_javap_mode_matches() {
+    let examples = kotlin_examples("02", &["dobro.kt"]);
+    assert_eq!(
+        run_kotlin(&examples, "kotlin-javap"),
+        named(&[("dobro.kt", Verdict::Match)])
+    );
+}
+
+#[test]
+#[ignore = "needs JDK 25, Maven and Maven Central; the content workflow runs it"]
+fn kotlin_ktor_test_application_matches() {
+    let examples = kotlin_examples("03", &[]);
+    assert_eq!(
+        run_kotlin(&examples, "kotlin-ktor"),
+        named(&[("rota.kt", Verdict::Match)])
+    );
+}
+
+#[test]
+#[ignore = "needs JDK 25, Maven, Maven Central, psql and DATABASE_URL; the content workflow runs it"]
+fn kotlin_postgres_example_gets_a_fresh_database() {
+    let examples = kotlin_examples("04", &[]);
+    // Twice: `CREATE TABLE` would fail on the database of the first run.
+    for round in ["kotlin-database", "kotlin-database-again"] {
+        assert_eq!(
+            run_kotlin(&examples, round),
+            named(&[("banco.kt", Verdict::Match)])
+        );
+        // Dropped afterwards.
+        assert!(!database_exists(&run::database_name(0)));
+    }
+}
+
+/// The committed lock is what the pin table resolves to today: every jar
+/// of the compiler, of each pin alone and of all pins together, with its
+/// SHA-256. With `LAMBDARIA_KOTLIN_WRITE_LOCK` set, it writes the lock
+/// instead (after a pin change; see `pins.toml`).
+#[test]
+#[ignore = "needs JDK 25, Maven and Maven Central; the content workflow runs it"]
+fn kotlin_lock_matches_the_pin_table() {
+    let version = kotlin::version_file().expect("kotlin-version.toml reads");
+    let table = kotlin::pin_table().expect("pins.toml reads");
+    let modules = kotlin::lock_modules(&version.compiler, &table);
+    let work = fresh_dir("kotlin-lock").join("maven");
+    let resolved = kotlin::resolve(&modules, &work).expect("Maven resolves the pins");
+    let jars = kotlin::lock_entries(resolved.values().flatten()).expect("the jars hash");
+    let text = kotlin::format_lock(&jars);
+    if std::env::var_os("LAMBDARIA_KOTLIN_WRITE_LOCK").is_some() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/kotlin-examples/lock.txt");
+        std::fs::write(&path, &text).expect("the lock writes");
+        return;
+    }
+    assert_eq!(
+        text,
+        kotlin::LOCK,
+        "lock.txt is not what pins.toml resolves to"
+    );
+    let compiler = jars
+        .iter()
+        .find(|jar| jar.coordinate == version.compiler.coordinate)
+        .expect("the compiler jar is in the lock");
+    assert_eq!(compiler.sha256, version.compiler.sha256);
+}
+
+/// The `content` workflow's Kotlin job runs the Kotlin tests and both
+/// languages, its Maven cache key names the pin files, and the other jobs
+/// skip the Kotlin tests.
+#[test]
+fn workflow_runs_the_kotlin_job() {
+    let workflow =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows/content.yml");
+    let text = std::fs::read_to_string(&workflow).expect("the workflow is there");
+    for needle in [
+        "kotlin-examples:",
+        "needs.scope.outputs.kotlin == 'true'",
+        "crates/content/data/kotlin-examples/kotlin-version.toml",
+        "crates/content/data/kotlin-examples/pins.toml",
+        "crates/content/data/kotlin-examples/lock.txt",
+        kotlin::CACHE_VAR,
+        "--ignored kotlin_",
+        "--track kotlin --lang pt",
+        "--track kotlin --lang en",
+        "--skip sqlx_ --skip kotlin_",
+        "rust_ sqlx_ --skip kotlin_",
+    ] {
+        assert!(text.contains(needle), "content.yml must contain {needle:?}");
+    }
+}
+
+/// `run-examples --track kotlin` on the fixture passes, in both languages.
+#[test]
+#[ignore = "needs JDK 25, Maven, Maven Central, psql and DATABASE_URL; the content workflow runs it"]
+fn kotlin_run_examples_on_the_fixture_passes() {
+    for lang in ["pt", "en"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_lambdaria-content"))
+            .arg("run-examples")
+            .arg(kotlin_fixture())
+            .args(["--track", "kotlin", "--lang", lang])
+            .env(
+                kotlin::CACHE_VAR,
+                kotlin::cache_dir().join(format!("test-cli-{lang}")),
+            )
+            .output()
+            .expect("lambdaria-content runs");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{lang}: {stderr}");
+    }
 }

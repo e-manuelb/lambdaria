@@ -1,0 +1,22 @@
+# The Kotlin compiler and the JDK of the lesson examples (ADR 034, "Kotlin").
+#
+# The compiler is `kotlin-compiler-embeddable` from Maven Central, resolved
+# with its runtime jars like every pin (they are in `lock.txt` too), and run
+# as `org.jetbrains.kotlin.cli.jvm.K2JVMCompiler`, which prints the same
+# diagnostics as `kotlinc`. `sha256` is the compiler jar's own checksum.
+#
+# The version policy is Rust's: the pin changes only in a dedicated
+# `chore(content):` PR by the Dev, at most once per content milestone, and
+# that PR reruns every Kotlin example and updates any diagnostic that
+# changed. Content PRs never change this file, `pins.toml` or `lock.txt`.
+
+[compiler]
+version = "2.5.0"
+coordinate = "org.jetbrains.kotlin:kotlin-compiler-embeddable:2.5.0"
+sha256 = "16f389272d6bfd2a02dde9b2f5b99048de8a55ffa03877accb45ec46fba15b81"
+
+# The JDK the outputs are recorded with: the Java runner's (`JAVA_HOME`,
+# Temurin 25 in CI), so a reader's `java` and the examples' agree.
+[jdk]
+distribution = "temurin"
+version = "25"

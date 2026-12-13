@@ -1,0 +1,33 @@
+id = "libraries"
+order = 2
+techniques = []
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "tasks.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc -cp \"libs/*\" tasks.kt -d out && java -cp \"out:libs/*\" TasksKt"
+deps = ["coroutines"]
+
+[[chapters.files]]
+name = "CalculatorTest.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc -cp \"libs/*\" CalculatorTest.kt -d out && java -jar libs/junit-platform-console-standalone.jar execute -cp \"out:libs/*\" --select-class CalculatorTest"
+deps = ["kotlin-test-junit5", "junit-console"]
+
+[[chapters.files]]
+name = "double.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc double.kt -d out && javap -c -p -cp out DoubleKt"
+
+[[chapters.files]]
+name = "json.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc -cp \"libs/*\" json.kt -d out && java -cp \"out:libs/*\" JsonKt"
+deps = ["serialization-json"]

@@ -216,6 +216,146 @@ there every Java entry would look stale.
   Dev PR.
 - The next tracks add a file under `run/` and one line in `runners()`.
 
+## Kotlin (C2 Task 1, 2026-12-13)
+
+The third runner, `crates/content/src/run/kotlin.rs`, behind the same
+trait (unchanged). Its data is in `crates/content/data/kotlin-examples/`.
+
+### The compiler and the JDK
+
+- `kotlin-version.toml` pins the compiler to an exact stable release
+  (2.5.0) as `org.jetbrains.kotlin:kotlin-compiler-embeddable`, with the
+  jar's SHA-256. It comes from Maven Central like the libraries, into the
+  same `~/.m2`, and runs as `K2JVMCompiler`, which prints what `kotlinc`
+  prints. Nothing is downloaded outside Maven Central.
+- The version policy is Rust's: the pin changes only in a dedicated
+  `chore(content):` PR by the Dev, at most once per content milestone,
+  which reruns every Kotlin example and updates any diagnostic that
+  changed. Content PRs never change the pin, the table or the lock.
+- The JDK is the Java runner's (`JAVA_HOME`, Temurin 25 in CI); the
+  runner refuses an older one. The compiler runs on 25.
+- The compiler gets only paths and plugins: `-no-stdlib -no-reflect`
+  (the stdlib comes from the pins, not from a Kotlin home), `-cp`, `-d`
+  and one `-Xplugin` per plugin jar of the example's pins. A flag that
+  changes meaning (`-jvm-target`, `-Werror`, `-opt-in`) must be in
+  `files.command`, and is then passed as written. The driver JVM gets
+  `--enable-native-access=ALL-UNNAMED --sun-misc-unsafe-memory-access=allow`,
+  which only silence JDK 25's notices about the compiler's internals.
+
+### The pin table and the lock
+
+- `files.deps` lists pin names of `pins.toml` only
+  (`deps = ["coroutines", "ktor-test"]`); an unknown name stops the run.
+  Each pin is one or more exact coordinates; a compiler plugin
+  (`plugin = true`, the serialization plugin) goes to `-Xplugin`, not to
+  the classpath.
+- Resolution is transitive (unlike the Java runner): `prepare` writes one
+  Maven module per distinct set of pins in the run, plus one for the
+  compiler and one for the plugins (only the listed jars), and resolves
+  them in one `mvn dependency:list` with the pinned plugin
+  (`DEPENDENCY_PLUGIN`).
+- Every resolved jar, the compiler's included, must be in `lock.txt` with
+  the same SHA-256, or the run stops and names it. The lock holds what the
+  compiler, each pin alone and all pins together resolve to; it is
+  generated, never edited by hand
+  (`LAMBDARIA_KOTLIN_WRITE_LOCK=1 cargo test -p lambdaria-content --test run -- --ignored kotlin_lock`),
+  and the `kotlin_lock_matches_the_pin_table` test fails when it is stale.
+  A combination of pins can in principle resolve a version that no pin
+  alone and not all pins together give (Maven's nearest-wins rule); the
+  run then stops, and the Dev adds that set to `lock_modules`.
+- Each example's classpath is the stdlib plus its own pins' closure, so an
+  undeclared import does not compile.
+
+### Compiling: one batch, and a cache
+
+- Each example is written as `ex-<index>/src/<heading file name>`, so
+  `preco.kt` gives the class `PrecoKt` and stack traces say `preco.kt`.
+- All examples of a run compile in `prepare`, in one JVM: a small driver
+  (`CompileDriver.java`, run by the JDK's source launcher) calls the
+  compiler once per example and writes each one's diagnostics and exit
+  code apart. A fresh JVM per example costs about 1.2 s of startup and
+  warm-up; in the batch, the first compile takes about 1.2 s and each next
+  one 30 to 130 ms. Compile-only examples compile in the same batch
+  (the plan suggested compiling them one by one when judged; the batch is
+  faster and gives the same diagnostics). The whole compile has its own
+  limit, 15 minutes (`COMPILE_LIMIT`); past it, the run stops.
+- A compile cache (`$LAMBDARIA_KOTLIN_EXAMPLES_CACHE`, default a folder
+  in the system's temporary folder) keeps each example's classes,
+  diagnostics and exit code under a key of the compiler version, the pin
+  table and lock, the file name, the code, the pins and the command. An
+  unchanged example is not compiled again. The `content` workflow caches
+  the folder. Entries are never pruned; the workflow's cache is replaced
+  when the pins change. Two runs at once must not share it.
+- Measured on a laptop (Apple silicon, JDK 25): the fixture's 10 examples
+  (Ktor and PostgreSQL included) take 7 s cold and 4 s warm; 60 small
+  examples take 12 s cold and 5 s warm, about 0.12 s per compile and
+  0.05 s per run. About 380 examples project to under 2 minutes cold.
+- CI: a `kotlin-examples` job in `content.yml`, scoped like the Java and
+  Rust jobs by `.github/scripts/content-scope.sh` (`kotlin` and `kt`
+  fences): a pull request runs it for `content/kotlin/` or a core master
+  with Kotlin code, and only for the masters it changed (`--masters`).
+
+### The five command shapes
+
+`<file>` is the heading's file name, `<name>` its stem and `<Class>` the
+file's class (`PrecoKt`) or a class named like the file
+(`CalculadoraTest`); the runner checks both against the heading.
+
+| `files.command` | Mode | Compared |
+|---|---|---|
+| `kotlinc <file> -include-runtime -d <name>.jar && java -jar <name>.jar` (the default without `files.command`) | run | stdout; stdout and stderr when the recorded output shows `Exception in thread "main"`, and then the exit code must be 1 |
+| `kotlinc -cp "libs/*" <file> -d out && java -cp "out:libs/*" <Class>` (`java -cp out <Class>` without `-cp "libs/*"`) | run | the same |
+| `kotlinc <file>`, optionally `-cp "libs/*"` | compile-only | the compiler's diagnostics; the compile must fail |
+| `kotlinc -cp "libs/*" <file> -d out && java -jar libs/junit-platform-console-standalone.jar execute -cp "out:libs/*" --select-class <Class>` | test | the console launcher's stdout; exit code 0, or 1 when the recorded output shows failed tests |
+| `kotlinc <file> -d out && javap -c -p -cp out <Class>`, optionally `-cp "libs/*"` on `kotlinc` | bytecode | `javap`'s stdout |
+
+- The run mode runs the compiled class with the example's classpath
+  instead of building the jar: the output is the same, and the classes
+  can be cached.
+- The test mode adds `--disable-banner --disable-ansi-colors --details=tree`
+  and needs the `junit-console` pin. The launcher bundles the JUnit
+  Platform and its engines, so the runner leaves the `org.junit` jars of
+  the pins off its `-cp`, or Jupiter would be found twice.
+- The shown command is `files.command` with the file name, the jar and
+  the class renamed to the heading's (`view.rs`, `shown_command`).
+
+### Normalization
+
+On top of the shared one: the source's paths become the heading's file
+name (`preco.kt:4:9: error: ...`) and other paths into the work folder
+become relative; `info:` lines, `warning:` notices about `JAVA_HOME` or a
+daemon, and the JVM's `WARNING:` and `Picked up ...` lines are dropped
+(warnings about the example's code stay); in test mode
+`Test run finished after N ms` becomes `0 ms`; in a run with an exception,
+a coroutine's identity hash (`BlockingCoroutine{Cancelling}@6d06d69c`)
+becomes `@0`. The recorded output gets the same two rewrites, so a lesson
+may show the real values. `JAVA_TOOL_OPTIONS`, `_JAVA_OPTIONS` and
+`JDK_JAVA_OPTIONS` are unset; the program runs with
+`-Dkotlinx.coroutines.debug=off` and UTF-8 stdout and stderr. The 30 s
+timeout applies to the run only, never to the compile.
+
+### Database and varies list
+
+An example with the `postgresql` pin gets a fresh database `ex_<index>`
+on the server of `DATABASE_URL` (the Rust runner's `psql` helpers, now in
+`run/mod.rs`), as `JDBC_DATABASE_URL`
+(`jdbc:postgresql://host:port/ex_<index>?user=...&password=...`), dropped
+afterwards. Without `DATABASE_URL` the run stops before the compile and
+names the example. A varies entry may say `track = "kotlin"`.
+
+### Alternatives rejected
+
+- **Gradle per example:** minutes per run, the network at build time, and
+  a build tool's output in every lesson.
+- **`kotlinc` per example in a fresh JVM:** about 1.2 s of startup per
+  example, against 30 to 130 ms in the batch.
+- **The `kotlin-compiler-<v>.zip` release:** a second download source and
+  cache; the embeddable jar from Maven Central is checked by the same lock.
+- **Free Maven coordinates in `files.deps`**, as the Java track: the
+  transitive jars would drift and the lock could not catch it.
+- **Kotlin scripts (`.kts`) for examples:** not how Kotlin programs are
+  written, and the trap and file conventions use `.kt`.
+
 ## Links
 
 - Spec, section 7.1.
@@ -225,3 +365,5 @@ there every Java entry would look stale.
   how a Rust example, its deps and its command are written.
 - `crates/content/data/rust-examples/`: the toolchain, the pin table and
   the lock.
+- `crates/content/data/kotlin-examples/`: the Kotlin compiler pin, the pin
+  table, the lock and the batch compile driver.

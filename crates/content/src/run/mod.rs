@@ -7,18 +7,23 @@
 //!
 //! - `java.rs`: `java --source 21` on JDK 25, with Maven `deps`;
 //! - `rust.rs`: one generated Cargo workspace per run, on the pinned
-//!   toolchain and the pinned crates of `data/rust-examples/`.
+//!   toolchain and the pinned crates of `data/rust-examples/`;
+//! - `kotlin.rs`: one batch compile per run with the pinned compiler and the
+//!   pinned libraries of `data/kotlin-examples/`, then one `java` per
+//!   example.
 //!
 //! This module holds what they share: the examples, the verdicts, the
 //! comparison, the timeout and the loop that hands each example to the
-//! runner of its track. The pure helpers are unit-tested next to them; the
-//! runs themselves are covered by `tests/run.rs`, which needs a JDK 25 and
-//! the pinned Rust toolchain.
+//! runner of its track, and the database of an example that needs one. The
+//! pure helpers are unit-tested next to them; the runs themselves are covered
+//! by `tests/run.rs`, which needs a JDK 25, the pinned Rust toolchain and,
+//! for Kotlin, Maven.
 //!
 //! An example listed in `run-examples-varies.toml` (see `varies.rs`) is run
 //! the same way, but only has to finish cleanly: its output is not compared.
 
 pub mod java;
+pub mod kotlin;
 pub mod rust;
 
 use std::fs::{self, File};
@@ -36,11 +41,12 @@ use crate::view::shown_command;
 // The Java names the command line uses, re-exported so `run::JAVA_SOURCE`
 // keeps working.
 pub use java::{JAVA_SOURCE, JavaRunner, java_program};
+pub use kotlin::KotlinRunner;
 pub use rust::RustRunner;
 
 /// How long one example may run before it is stopped and reported. A Rust
-/// example's build does not count: it has its own limit
-/// (`rust::BUILD_LIMIT`).
+/// example's build and a Kotlin example's compile do not count: they have
+/// their own limits (`rust::BUILD_LIMIT`, `kotlin::COMPILE_LIMIT`).
 pub const TIMEOUT: Duration = Duration::from_secs(30);
 
 /// How often the wait loop checks whether the program has finished.
@@ -48,7 +54,7 @@ const POLL: Duration = Duration::from_millis(10);
 
 /// Runs the examples of one track.
 // Book ch. 18 (trait objects): each language is a type of its own
-// (`JavaRunner`, `RustRunner`) and the loop in `run` only knows this trait.
+// (`JavaRunner`, `RustRunner`, `KotlinRunner`) and the loop in `run` only knows this trait.
 // `Box<dyn Runner>` keeps runners of different types in one `Vec`; each call
 // goes through the trait object to the right type's method at run time.
 pub trait Runner {
@@ -76,11 +82,12 @@ pub trait Runner {
     ) -> Result<Verdict, RunError>;
 }
 
-/// Every runner `run-examples` has, one per track: Java and Rust.
+/// Every runner `run-examples` has, one per track: Java, Rust and Kotlin.
 pub fn runners() -> Vec<Box<dyn Runner>> {
     vec![
         Box::new(JavaRunner::default()),
         Box::new(RustRunner::new(rust::target_dir())),
+        Box::new(KotlinRunner::new(java_program(), kotlin::cache_dir())),
     ]
 }
 
@@ -229,6 +236,39 @@ pub fn collect(tree: &ContentTree, lang: Lang, only: Option<&str>) -> Vec<Exampl
     examples
 }
 
+/// Keeps only the examples of the masters named in `masters` (keys as in
+/// `Example::master`, `<track>/<island>/<NN>-<master-id>`), and returns
+/// the keys that name no master of `tree`, in the order given. An unknown
+/// key is skipped rather than an error, so a pull request that deletes a
+/// master can still name it; the caller warns about it. A master that
+/// exists but has no examples in this language is known, and simply
+/// leaves nothing to run.
+pub fn retain_masters(
+    examples: &mut Vec<Example>,
+    tree: &ContentTree,
+    masters: &[String],
+) -> Vec<String> {
+    // Book ch. 13 (iterators): `flat_map` walks every master of every
+    // island of every track as one flat sequence.
+    let known: Vec<String> = tree
+        .tracks
+        .iter()
+        .flat_map(|track| &track.islands)
+        .flat_map(|island| {
+            island
+                .masters
+                .iter()
+                .map(move |master| format!("{}/{}", island.key(), master.folder()))
+        })
+        .collect();
+    examples.retain(|example| masters.contains(&example.master));
+    masters
+        .iter()
+        .filter(|key| !known.contains(key))
+        .cloned()
+        .collect()
+}
+
 /// The examples of one example file: its own code, and each track
 /// variant's, with that variant's own file name, command and deps (ADR 035).
 fn collect_file(
@@ -340,6 +380,51 @@ pub fn run_with_timeout(
         stdout: read(stdout)?,
         stderr: read(stderr)?,
     })
+}
+
+/// The database of the example at `index`, on the server of `DATABASE_URL`.
+pub fn database_name(index: usize) -> String {
+    format!("ex_{index}")
+}
+
+/// `admin` (a `postgres://` URL) with its database replaced by `name`.
+pub fn database_url(admin: &str, name: &str) -> Option<String> {
+    let (scheme, rest) = admin.split_once("://")?;
+    let (path, query) = match rest.split_once('?') {
+        Some((path, query)) => (path, Some(query)),
+        None => (rest, None),
+    };
+    let authority = path.split('/').next().filter(|host| !host.is_empty())?;
+    let mut url = format!("{scheme}://{authority}/{name}");
+    if let Some(query) = query {
+        url.push('?');
+        url.push_str(query);
+    }
+    Some(url)
+}
+
+/// Runs `psql` on the server of `admin` (the `DATABASE_URL`) with each SQL
+/// command, stopping at the first error.
+pub fn psql(admin: &str, commands: &[String]) -> Result<(), RunError> {
+    let mut command = Command::new("psql");
+    command.args(["-X", "-q", "-v", "ON_ERROR_STOP=1", "-d", admin]);
+    for sql in commands {
+        command.args(["-c", sql]);
+    }
+    let output = command
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|err| RunError::Spawn {
+            program: "psql".to_string(),
+            message: err.to_string(),
+        })?;
+    if output.status.success() {
+        Ok(())
+    } else {
+        Err(RunError::Database(
+            String::from_utf8_lossy(&output.stderr).trim().to_string(),
+        ))
+    }
 }
 
 /// Compares the outcome of a run with the recorded output. `read` is the
@@ -456,9 +541,10 @@ mod tests {
     #[test]
     fn runner_is_chosen_by_block_track() {
         let tracks: Vec<Track> = runners().iter().map(|runner| runner.track()).collect();
-        assert_eq!(tracks, [Track::Java, Track::Rust]);
+        assert_eq!(tracks, [Track::Java, Track::Rust, Track::Kotlin]);
         assert!(has_runner(Track::Java));
         assert!(has_runner(Track::Rust));
+        assert!(has_runner(Track::Kotlin));
         assert!(!has_runner(Track::Go));
         assert!(!has_runner(Track::Core));
     }

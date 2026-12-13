@@ -263,17 +263,42 @@ fn file_view(meta: &FileMeta, file: &IdeFile) -> FileView {
 /// heading), so an EN lesson runs `java FirstByte.java`, not the PT file.
 /// For Rust files the stem is replaced too, as a whole word, because Cargo
 /// names a binary by its stem: `cargo run --bin regras` in PT,
-/// `cargo run --bin borrow_rules` in EN (ADR 034).
+/// `cargo run --bin borrow_rules` in EN (ADR 034). For Kotlin files the
+/// whole words that come from the stem are replaced too: the jar
+/// (`preco.jar` → `price.jar`), the file's class (`PrecoKt` → `PriceKt`)
+/// and a class named like the file (`CalculadoraTest` → `CalculatorTest`).
 pub fn shown_command(command: &str, meta_name: &str, file_name: &str) -> String {
     let command = command.replace(meta_name, file_name);
-    match (meta_name.strip_suffix(".rs"), file_name.strip_suffix(".rs")) {
-        (Some(from), Some(to)) => command
-            .split(' ')
-            .map(|word| if word == from { to } else { word })
-            .collect::<Vec<&str>>()
-            .join(" "),
-        _ => command,
-    }
+    // Book ch. 8 (strings): each pair is (word in `files.command`, word in
+    // this language), built as owned `String`s and compared word by word.
+    let pairs: Vec<(String, String)> =
+        match (meta_name.strip_suffix(".rs"), file_name.strip_suffix(".rs")) {
+            (Some(from), Some(to)) => vec![(from.to_string(), to.to_string())],
+            _ => match (meta_name.strip_suffix(".kt"), file_name.strip_suffix(".kt")) {
+                (Some(from), Some(to)) => vec![
+                    (from.to_string(), to.to_string()),
+                    (format!("{from}.jar"), format!("{to}.jar")),
+                    (facade_class(from), facade_class(to)),
+                ],
+                _ => return command,
+            },
+        };
+    command
+        .split(' ')
+        .map(|word| {
+            pairs
+                .iter()
+                .find(|(from, _)| from == word)
+                .map_or(word, |(_, to)| to.as_str())
+        })
+        .collect::<Vec<&str>>()
+        .join(" ")
+}
+
+/// The class Kotlin generates for a file's top-level functions:
+/// `preco` → `PrecoKt` (the same rule as the Kotlin runner's).
+fn facade_class(stem: &str) -> String {
+    crate::run::kotlin::facade_class(stem)
 }
 
 /// One block of a file as a code variant. A track variant's block carries
@@ -431,6 +456,34 @@ mod tests {
         assert_eq!(
             shown_command("cargo test --bin borrow_x", "borrow.rs", "emprestar.rs"),
             "cargo test --bin borrow_x"
+        );
+    }
+
+    #[test]
+    fn shown_command_renames_kotlin_jar_and_classes() {
+        assert_eq!(
+            shown_command(
+                "kotlinc preco.kt -include-runtime -d preco.jar && java -jar preco.jar",
+                "preco.kt",
+                "price.kt"
+            ),
+            "kotlinc price.kt -include-runtime -d price.jar && java -jar price.jar"
+        );
+        assert_eq!(
+            shown_command(
+                "kotlinc -cp \"libs/*\" tarefas.kt -d out && java -cp \"out:libs/*\" TarefasKt",
+                "tarefas.kt",
+                "tasks.kt"
+            ),
+            "kotlinc -cp \"libs/*\" tasks.kt -d out && java -cp \"out:libs/*\" TasksKt"
+        );
+        assert_eq!(
+            shown_command(
+                "kotlinc -cp \"libs/*\" CalculadoraTest.kt -d out && java -jar libs/junit-platform-console-standalone.jar execute -cp \"out:libs/*\" --select-class CalculadoraTest",
+                "CalculadoraTest.kt",
+                "CalculatorTest.kt"
+            ),
+            "kotlinc -cp \"libs/*\" CalculatorTest.kt -d out && java -jar libs/junit-platform-console-standalone.jar execute -cp \"out:libs/*\" --select-class CalculatorTest"
         );
     }
 }
