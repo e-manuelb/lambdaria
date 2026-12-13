@@ -297,8 +297,8 @@ primeira: balsa rapida
 ```
 
 ```notes
-5 = "`select!` espera vários futures e roda o ramo do primeiro que ficar pronto."
-6 = "Este ramo é descartado quando o outro vence, e a espera dele é cancelada."
+6 = "`select!` espera vários futures e roda o ramo do primeiro que ficar pronto."
+7 = "Este ramo é descartado quando o outro vence, e a espera dele é cancelada."
 ```
 
 # Bloqueio em async: `sleep` e `spawn_blocking`

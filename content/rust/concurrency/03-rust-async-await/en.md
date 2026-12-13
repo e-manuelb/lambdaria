@@ -297,8 +297,8 @@ first: fast ferry
 ```
 
 ```notes
-5 = "`select!` waits on several futures and runs the branch of the first one ready."
-6 = "This branch is dropped when the other wins, and its wait is cancelled."
+6 = "`select!` waits on several futures and runs the branch of the first one ready."
+7 = "This branch is dropped when the other wins, and its wait is cancelled."
 ```
 
 # Blocking in async: `sleep` and `spawn_blocking`
