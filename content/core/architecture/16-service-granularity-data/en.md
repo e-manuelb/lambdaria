@@ -1,0 +1,352 @@
++++
+title = "Service granularity and data"
+npc = "Baker Olegário Fatia"
+hello = [
+  "A loaf sliced too thin crumbles. Sliced too thick, nobody can eat it.",
+  "Tell me what each slice must do, and we will find where the knife goes.",
+]
+after = "Cut where the forces say, and keep together what must stay whole."
+
+[techniques.weigh-split-and-merge]
+name = "Weigh splitting against merging"
+desc = "List the forces for splitting and the forces for keeping together, and cut only where the first outweigh the second."
+
+[techniques.reuse-by-change-rate]
+name = "Reuse by change rate"
+desc = "Pick copy, library, shared service or sidecar by how often the code changes and whether it is domain or operational."
+
+[techniques.one-owner-per-table]
+name = "One owner per table"
+desc = "Every table has one writing service; a second writer is fixed by splitting the table, delegating or merging the services."
+
+[techniques.copy-with-a-budget]
+name = "Copies carry a staleness budget"
+desc = "Copy data only from a named owner, by events, and write down how old the copy may get."
+
+[techniques.read-only-what-you-use]
+name = "Read only what you use"
+desc = "A consumer takes the fields it needs and ignores the rest, so the provider can add fields safely."
++++
+
+# When to split, when to merge
+
+- Granularity is the size of a service. Too big hurts change and scale; too small hurts the calls between services.
+- Disintegrators push toward splitting. Integrators push toward keeping together. Weigh both, never only one.
+- Write the decision down with the forces that won.
+
+## idea.md
+
+```md
+# When to split, when to merge
+- **Granularity** is how much one service does. There is no right size, only a trade-off for each part.
+- **Disintegrators** are reasons to split:
+  - **Scope**: the service does several unrelated jobs.
+  - **Code volatility**: one part changes weekly, the rest yearly.
+  - **Scalability**: parts need very different capacity.
+  - **Fault tolerance**: a crash in one part must not stop the others.
+  - **Security**: one part handles data that needs tighter access.
+- **Integrators** are reasons to merge:
+  - **Shared transaction**: the parts must commit or fail as one.
+  - **Workflow**: the parts call each other in nearly every request.
+  - **Shared code** that changes often.
+  - **Data relationships**: the parts read the same tables together.
+- Every split buys independence and charges network calls. Count both sides.
+- Example: in a shop, search takes 2000 requests a second and price edits happen 3 times an hour. Scalability says split them.
+```
+
+```panel
+kind = "table"
+title = "The forces"
+header = ["Force", "Points to", "Ask"]
+rows = [
+  ["scalability", "split", "does one part need far more capacity?"],
+  ["code volatility", "split", "does one part ship weekly alone?"],
+  ["shared transaction", "merge", "must the parts commit as one?"],
+  ["workflow", "merge", "do they call each other every time?"],
+]
+```
+
+## trap-split.txt
+
+{{quiz:c1-trap-1}}
+
+# Reuse: copy, library, service, sidecar
+
+- Shared code is a trade-off, not a sin. Each way of sharing moves the cost somewhere else.
+- Four ways: copy, shared library, shared service, sidecar.
+- Choose by how often the code changes and whether it is domain or operational.
+
+## idea.md
+
+```md
+# Reuse: copy, library, service, sidecar
+- **Copy**: each service keeps its own version. No shared release, but a bug is fixed in every copy. Fits tiny, stable code.
+- **Shared library**: compiled into each service, with a version. Calls are fast, but a change needs every user to upgrade, and old versions linger.
+- **Shared service**: one running service that others call. A change lands in one place and reaches all at once. The price is a network call and a new way to fail.
+- **Sidecar**: a helper process next to each service. A **service mesh** is a set of sidecars managed together. Fits tracing, retries and mTLS, not business rules.
+- Rule of thumb: operational concern, sidecar. Stable technical code, library. Volatile domain rules, one service.
+- A domain model inside a shared library ties the releases of every service that uses it.
+- A date formatter changes once in years: a library is fine. A discount rule changes monthly: do not scatter it.
+```
+
+```panel
+kind = "table"
+title = "Four ways to share"
+header = ["Way", "Change reaches", "Runtime cost"]
+rows = [
+  ["copy", "one service at a time", "none"],
+  ["library", "after each upgrade", "none"],
+  ["shared service", "all at once", "a call, a new failure"],
+  ["sidecar", "with the mesh upgrade", "a hop on the host"],
+]
+```
+
+## incident-common.txt
+
+{{quiz:c2-incident-1}}
+
+# Who owns the table
+
+- A table has an owner when one service writes it. Others read through the owner or through a copy.
+- Three cases: single, common and joint ownership.
+- Joint ownership has three exits: table split, delegate, service consolidation.
+
+## idea.md
+
+```md
+# Who owns the table
+- **Single ownership**: one service writes the table. The simple, safe case.
+- **Common ownership**: many services write the same table. Any change needs all of them. Give the table to one service that the others call.
+- **Joint ownership**: two services write the same table, for example both update a customer's address.
+- Three techniques for joint ownership:
+  - **Table split**: cut the table by columns into two tables, one per owner. Fits when each column group already has one natural owner.
+  - **Delegate**: one service owns the table and the other asks it to write. Pick the owner with the stronger business rules. The other pays a call.
+  - **Service consolidation**: merge the two services, so one writer remains. Fits when they also need one transaction.
+- The caller of a delegate gains a failure path: the owner may be down.
+```
+
+```panel
+kind = "table"
+title = "Joint ownership exits"
+header = ["Technique", "What changes", "Cost"]
+rows = [
+  ["table split", "two tables, one owner each", "joins become calls"],
+  ["delegate", "one writer, one caller", "a call per write"],
+  ["consolidation", "one bigger service", "less independence"],
+]
+```
+
+## trap-owners.txt
+
+{{quiz:c3-trap-1}}
+
+# Reading data you do not own
+
+- A service often needs data that another service owns. The owner stays the only writer.
+- Four ways: ask each time, replicated column, replicated cache, data domain.
+- Every copy is stale by some amount. Write that amount down.
+
+## idea.md
+
+```md
+# Reading data you do not own
+- **Ask each time**: always fresh. Each request pays a call and fails when the owner is down.
+- **Replicated column**: copy one column, such as a customer's name, into the reader's own table. Reads are local. Events keep it in sync.
+- **Replicated cache**: each instance keeps an in-memory copy, loaded from the owner and updated by events. Fast, but every instance can differ for a while and a cold start has nothing.
+- **Data domain**: a few closely related services share one schema, with each table still written by one of them. Coupling stays inside the group.
+- A copy needs a **staleness budget**: how old it may get before it counts as a bug.
+- Events can arrive out of order. Keep a version and ignore anything older than what you hold.
+```
+
+```panel
+kind = "table"
+title = "Where the data lives"
+header = ["Option", "Fresh", "Reader fails when owner is down"]
+rows = [
+  ["ask each time", "yes", "yes"],
+  ["replicated column", "a little late", "no"],
+  ["replicated cache", "a little late", "no"],
+  ["data domain", "same schema", "no"],
+]
+```
+
+## PriceCache.java
+
+```java
+import java.util.*;
+
+public class PriceCache {
+    record Event(String sku, int cents, int version) {}
+
+    // owner: the only writer of prices
+    static class Catalog {
+        private final Map<String, Integer> prices = new HashMap<>();
+        private final List<Event> outbox = new ArrayList<>();
+        private int version = 0;
+
+        void setPrice(String sku, int cents) {
+            prices.put(sku, cents);
+            outbox.add(new Event(sku, cents, ++version));
+        }
+
+        List<Event> drain() {
+            List<Event> out = new ArrayList<>(outbox);
+            outbox.clear();
+            return out;
+        }
+    }
+
+    // reader: a local copy, changed only by events
+    static class CartCache {
+        private final Map<String, Integer> copy = new HashMap<>();
+        private final Map<String, Integer> seen = new HashMap<>();
+
+        void apply(Event e) {
+            if (e.version() <= seen.getOrDefault(e.sku(), 0)) return;
+            seen.put(e.sku(), e.version());
+            copy.put(e.sku(), e.cents());
+        }
+
+        String price(String sku) {
+            Integer cents = copy.get(sku);
+            return cents == null ? "unknown" : cents + " cents";
+        }
+    }
+
+    public static void main(String[] args) {
+        Catalog catalog = new Catalog();
+        CartCache cache = new CartCache();
+        catalog.setPrice("tea", 400);
+        for (Event e : catalog.drain()) cache.apply(e);
+        System.out.println("after sync: " + cache.price("tea"));
+        catalog.setPrice("tea", 450);
+        System.out.println("event not delivered: " + cache.price("tea"));
+        catalog.setPrice("tea", 500);
+        List<Event> late = new ArrayList<>(catalog.drain());
+        Collections.reverse(late);
+        for (Event e : late) cache.apply(e);
+        System.out.println("reversed delivery: " + cache.price("tea"));
+        System.out.println("jam: " + cache.price("jam"));
+    }
+}
+```
+
+```output
+after sync: 400 cents
+event not delivered: 400 cents
+reversed delivery: 500 cents
+jam: unknown
+```
+
+```notes
+30 = "A copy ignores any event not newer than the version it already holds."
+48 = "The owner changed the price, but the event has not arrived: the copy is stale, and that is the budget at work."
+53 = "Events delivered in reverse order still end on the newest price."
+```
+
+## incident-stale.txt
+
+{{quiz:c4-incident-1}}
+
+# Contracts between services
+
+- A contract is what a service promises its callers: fields, meaning, errors and timing.
+- Strict contracts catch changes early but break easily. Loose ones survive change but hide mistakes.
+- A tolerant reader takes what it needs and ignores the rest.
+
+## idea.md
+
+```md
+# Contracts between services
+- A **contract** is the promise between a provider and its consumers: the fields, what they mean and when they appear.
+- A **strict** contract types every field and rejects unknown ones. Mistakes show early, and any addition breaks readers.
+- A **loose** contract is name-value pairs. It bends, but mistakes appear at run time and the meaning lives in documents.
+- A **tolerant reader** takes the fields it needs and ignores the rest, so the provider can add fields without breaking it.
+- A **consumer-driven contract**: each consumer writes down what it uses, and the provider runs those checks before every release.
+- Safe change: add an optional field. Breaking change: remove or rename a field, make a field required, or change what a value means.
+- A change of meaning keeps the schema valid and still breaks consumers. No tolerant reader can notice it.
+- **Coexisting versions**: serve the old and the new shape side by side until the consumers move, and set a date to retire the old one.
+```
+
+```panel
+kind = "table"
+title = "Safe or breaking"
+header = ["Change", "Result"]
+rows = [
+  ["add an optional field", "safe"],
+  ["rename a field", "breaking"],
+  ["make a field required", "breaking"],
+  ["same field, new unit", "breaking, and silent"],
+]
+```
+
+## TolerantReader.java
+
+```java
+import java.util.*;
+
+public class TolerantReader {
+    record Message(String id, int cents) {}
+
+    // wire format: key=value pairs separated by semicolons
+    static Map<String, String> fields(String wire) {
+        Map<String, String> out = new LinkedHashMap<>();
+        for (String pair : wire.split(";")) {
+            String[] kv = pair.split("=", 2);
+            out.put(kv[0], kv[1]);
+        }
+        return out;
+    }
+
+    // strict: a field it does not know is an error
+    static Message strict(String wire) {
+        Map<String, String> f = fields(wire);
+        for (String key : f.keySet()) {
+            if (!key.equals("id") && !key.equals("cents"))
+                throw new IllegalArgumentException("unknown field " + key);
+        }
+        return new Message(f.get("id"), Integer.parseInt(f.get("cents")));
+    }
+
+    // tolerant: takes the fields it needs and ignores the rest
+    static Message tolerant(String wire) {
+        Map<String, String> f = fields(wire);
+        return new Message(f.get("id"), Integer.parseInt(f.get("cents")));
+    }
+
+    public static void main(String[] args) {
+        String[] wires = {"id=A1;cents=1250", "id=B2;cents=480;currency=EUR"};
+        for (String wire : wires) {
+            try {
+                System.out.println("strict:   " + strict(wire));
+            } catch (IllegalArgumentException e) {
+                System.out.println("strict:   failed, " + e.getMessage());
+            }
+            System.out.println("tolerant: " + tolerant(wire));
+        }
+    }
+}
+```
+
+```output
+strict:   Message[id=A1, cents=1250]
+tolerant: Message[id=A1, cents=1250]
+strict:   failed, unknown field currency
+tolerant: Message[id=B2, cents=480]
+```
+
+```notes
+21 = "The strict reader fails on any unknown field."
+27 = "The tolerant reader never looks at keys it does not need."
+```
+
+## incident-unit.txt
+
+{{quiz:c5-incident-1}}
+
+## further-reading.md
+
+```md
+# Further reading
+- *Software Architecture: The Hard Parts*, Neal Ford, Mark Richards, Pramod Sadalage and Zhamak Dehghani: the chapters on service granularity, data ownership and distributed data access.
+```

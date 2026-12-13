@@ -150,6 +150,7 @@ epithet: `Seu Bento Estiva`, `Engenheira Odília Antena`,
 | Calculista | Structural Engineer | the engineer who sizes beams and loads |
 | Capitã | Captain | |
 | Carroceiro | Carter | |
+| Cartógrafa | Cartographer |  |
 | Cartógrafo | Cartographer | |
 | Celeireiro | Granary Keeper | |
 | Cesteira | Basket Weaver | |
@@ -314,6 +315,8 @@ Delivery. The honorifics are in the table above.
 | Piloto Lauro Cabotagem | Pilot Lauro Cabotagem | `Cabotagem` is coastal shipping; kept as his surname |
 | Pregoeiro Aristeu | Crier Aristeu | |
 | Sinaleiro Eustáquio | Signalman Eustáquio | |
+| Cartógrafa Cecília Divisa | Cartographer Cecília Divisa | `Divisa` is a border line; kept as her surname |
+| Padeiro Olegário Fatia | Baker Olegário Fatia | `Fatia` is a slice; kept as his surname |
 
 ### Named NPCs of the Rust track
 
@@ -388,6 +391,7 @@ if the PT word has more than one meaning.
 |---|---|---|
 | acerto | hit | a cache hit; `taxa de acerto` is `hit rate`; `miss` stays `miss` |
 | acesso | access | |
+| active record | active record | kept in English in PT |
 | adquirente | acquirer | card payments: the acquiring bank or processor |
 | afirmação | assertion | Rust: `assert!`, `assert_eq!`, `assert_ne!`; the macro itself is `assert` in both languages |
 | agregado | aggregate | DDD |
@@ -407,9 +411,25 @@ if the PT word has more than one meaning.
 | aprendiz | apprentice | how some masters address the player, like `novato` (`newcomer`) |
 | aprendiz preguiçoso | lazy learner | machine learning: a model that only works at query time, such as k-nearest neighbors |
 | aquecimento | warm-up | the JIT warm-up before traffic |
+| árvore de decisão | decision tree |  |
 | aviso | warning | |
 | badalada | stroke | one strike of the clock |
 | banco por teste | database per test | `#[sqlx::test]` or a never-committed transaction |
+| biblioteca compartilhada | shared library |  |
+| cache replicado | replicated cache |  |
+| circunflexo | caret | `^1.4.2`, the default requirement |
+| cliente-fornecedor | customer-supplier | context-map pattern |
+| coluna replicada | replicated column |  |
+| comentário de documentação / de doc | doc comment | `///` and `//!` |
+| conformista | conformist | context-map pattern |
+| consolidação de serviços | service consolidation |  |
+| contrato dirigido pelo consumidor | consumer-driven contract |  |
+| dar a volta (inteiro) | wrap around | integer overflow without a check |
+| delegação | delegate | joint-ownership technique |
+| desintegrador | disintegrator | a reason to split a service |
+| desligamento gracioso | graceful shutdown | stop accepting, drain, then exit |
+| divisão de tabela | table split |  |
+| domínio de dados | data domain |  |
 | biblioteca padrão | standard library |  |
 | bloco `unsafe` | `unsafe` block | `unsafe` stays in English |
 | camada fina | thin layer | the seam between shared rules and browser calls |
@@ -429,15 +449,27 @@ if the PT word has more than one meaning.
 | expectativa de lint | lint expectation | `unfulfilled_lint_expectations` stays as is |
 | falhar cedo | fail fast | |
 | falso (dublê de teste) | fake | a test double the test controls; glossary already has "dublê = double" |
+| granularidade (de serviço) | service granularity |  |
 | host | host | the machine you build on, as opposed to the target |
 | ignorado | ignored | Rust: a test marked `#[ignore]`, counted but not run (`ignored` in the report) |
 | informação de debug | debug info |  |
 | injeção de SQL | SQL injection | |
+| integrador | integrator | a reason to keep services together |
 | inline (fazer inline) | inline (to inline) | stays in English as a verb and a noun |
 | invólucro | wrapper | the safe function around a C call; the Rust type-level `transparent` wrapper also uses it |
 | layout (do código) | layout | |
+| leitor tolerante | tolerant reader |  |
+| linguagem publicada | published language |  |
 | lock / arquivo de lock | lockfile | `Cargo.lock` |
+| malha de serviços | service mesh |  |
 | manifesto | manifest | `Cargo.toml` |
+| mapa de contextos | context map | DDD |
+| membro (do workspace) | member | a crate listed in the workspace |
+| metade de leitura, metade de escrita | read half, write half | the two parts of a socket after the split |
+| modelo de domínio | domain model |  |
+| modelo orientado a eventos | event-sourced model | `event sourcing` kept in English in parentheses |
+| nível de lint | lint level | `allow`, `warn`, `deny`, `forbid`, `expect` stay in English |
+| orçamento de defasagem | staleness budget | how old a copy may get |
 | mediana | median |  |
 | membro (do workspace) | member | a crate listed in the workspace |
 | metade de leitura, metade de escrita | read half, write half | the two parts of a socket after the split |
@@ -538,6 +570,7 @@ if the PT word has more than one meaning.
 | prefeitura | city hall | the municipal system a consumer calls |
 | presença | presence | chat: who is online |
 | primário, secundário | primary, secondary | leader-follower roles |
+| propriedade única, comum, conjunta | single, common, joint ownership | data ownership |
 | purge por etiqueta | purge by tag | Surrogate-Key or Cache-Tag |
 | Quartel | Barracks | the Master-at-Arms' post in the OWASP master |
 | realocação | reallocation | a `Vec` moving to a bigger heap block |
@@ -553,8 +586,11 @@ if the PT word has more than one meaning.
 | salvo-conduto | safe-conduct | a pass that travels with the bearer; OAuth/JWT imagery |
 | sem culpados | blameless | `postmortem sem culpados` is `blameless postmortem` |
 | sem estado | stateless | |
+| serviço aberto | open host service | PT adds `(open host)` once |
+| serviço compartilhado | shared service |  |
 | servir velho | serve stale | |
 | sessão causal | causal session | MongoDB |
+| sidecar | sidecar | kept in English |
 | sigilo futuro | forward secrecy | TLS |
 | silenciar (um lint) | silence (a lint) | |
 | simulado | mock interview | the timed practice interview |
@@ -784,6 +820,10 @@ if the PT word has more than one meaning.
 | sobreajuste | overfitting | machine learning |
 | sobrecarga | overload | Java method overloading is `overloading` |
 | sobrescrever, sobrescrita | override, overriding | Java method overriding; overloading is `sobrecarga` |
+| subdomínio | subdomain | DDD |
+| subdomínio central | core subdomain | PT keeps `core` in parentheses once; 10-ddd says `core domain` |
+| subdomínio de suporte | supporting subdomain |  |
+| subdomínio genérico | generic subdomain |  |
 | soma de conferência | checksum |  |
 | subida | startup | an application starting up |
 | tabela | table | |
@@ -806,8 +846,10 @@ if the PT word has more than one meaning.
 | tópico | topic | |
 | tráfego | traffic | |
 | transação | transaction | |
+| transação compartilhada | shared transaction |  |
 | transação comum | regular transaction | a plain database transaction; a transaction two stores share is a `shared transaction` |
 | transação pivô | pivot transaction | saga |
+| transaction script | transaction script | kept in English in PT |
 | transferência de estado | state transfer | an event that carries the state, not just a notification |
 | trava | lock | |
 | trecho | chunk | RAG: a piece of a document that is indexed and retrieved; a piece of code or text is a `snippet`; a contiguous part of an array is a `subarray` |
@@ -815,6 +857,7 @@ if the PT word has more than one meaning.
 | troca de primário | primary switch | |
 | troco | change | money given back; the coin-change problem |
 | tumba | tombstone | an LSM delete marker |
+| upstream, downstream | upstream, downstream | kept in English in PT |
 | unidade de codegen | codegen unit | `codegen-units` |
 | Usina | Plant | the Scale & Observability region, referenced from other masters |
 | usuário | user | |
@@ -827,9 +870,11 @@ if the PT word has more than one meaning.
 | vazão | throughput | |
 | vencimento | due date |  |
 | versão | version | |
+| versões coexistentes | coexisting versions |  |
 | virada | cutover | switching traffic to the new system |
 | vitrine | storefront | a shop's display page; the cache key `vitrine:...` is `storefront:...` |
 | vizinho | neighbor | graphs; `vizinho mais próximo` is `nearest neighbor` |
+| volatilidade do código | code volatility |  |
 | vtable | vtable | stays in English; the table of methods behind a `dyn` |
 
 ## Terms that stay in English
