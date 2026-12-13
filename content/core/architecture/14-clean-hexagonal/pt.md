@@ -269,6 +269,32 @@ rows = [
 2 = "Veja Características de arquitetura, capítulo 4, para fitness functions."
 ```
 
+## coupling.md
+
+```md
+# Tipos de acoplamento
+- **Ocultação de informação**: um componente mostra uma superfície pequena e guarda o interior em privado. Menos exposto, menos a quebrar.
+- Acoplamento de **domínio**: A chama B porque B é dono de um passo do negócio. Normal e desejado.
+- Acoplamento **pass-through**: A manda a B um dado que só um terceiro usa. B passa a depender de um formato que nunca lê.
+- Acoplamento **comum**: componentes dividem uma coisa mutável, como uma tabela de configurações.
+- Acoplamento de **conteúdo**: A mexe no interior de B, como nas tabelas privadas dele.
+- **Connascence**: duas peças são connascentes quando mudar uma obriga a mudar a outra.
+- Formas fracas: o mesmo nome ou tipo. Formas fortes: a mesma posição numa lista, o mesmo significado de um valor mágico.
+- Reduza a força e mantenha as formas fortes perto uma da outra.
+```
+
+```panel
+kind = "table"
+title = "Quatro tipos de acoplamento"
+header = ["Tipo", "Exemplo", "Risco"]
+rows = [
+  ["domínio", "pedidos pede a preços um total", "esperado"],
+  ["pass-through", "um objeto de cupom viaja pelo frete até a cobrança", "o frete quebra quando o cupom muda"],
+  ["comum", "duas partes escrevem numa tabela de configurações", "qualquer uma pode quebrar a outra"],
+  ["conteúdo", "um relatório lê as tabelas privadas de outra parte", "uma renomeação quebra o relatório"],
+]
+```
+
 ## incident-crud.txt
 
 {{quiz:c5-incident-1}}

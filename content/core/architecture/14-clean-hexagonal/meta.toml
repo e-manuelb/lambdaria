@@ -84,6 +84,11 @@ role = "idea"
 lang = "md"
 
 [[chapters.files]]
+name = "coupling.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
 name = "incident-crud.txt"
 role = "incident"
 lang = "text"

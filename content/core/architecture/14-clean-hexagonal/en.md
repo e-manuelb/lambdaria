@@ -252,6 +252,7 @@ rows = [
 - Guard the rule with a fitness function, as in Architecture characteristics, or it will erode.
 - The price is mapping code and indirection. A thin CRUD screen may not earn it.
 - Clean, hexagonal and onion are the same idea with different drawings.
+- A vocabulary of coupling kinds and of connascence names what you are cutting.
 
 ## idea.md
 
@@ -267,6 +268,32 @@ rows = [
 
 ```notes
 2 = "See Architecture characteristics, chapter 4, for fitness functions."
+```
+
+## coupling.md
+
+```md
+# Kinds of coupling
+- **Information hiding**: a component shows a small surface and keeps its internals private. Less shown, less to break.
+- **Domain** coupling: A calls B because B owns a business step. Normal and wanted.
+- **Pass-through** coupling: A sends B data that only a third component uses. B now depends on a shape it never reads.
+- **Common** coupling: components share one mutable thing, such as a settings table.
+- **Content** coupling: A reaches into B's internals, such as its private tables.
+- **Connascence**: two pieces are connascent when changing one forces a change in the other.
+- Weak forms: the same name or type. Strong forms: the same position in a list, the same meaning of a magic value.
+- Lower the strength, and keep strong forms close together.
+```
+
+```panel
+kind = "table"
+title = "Four kinds of coupling"
+header = ["Kind", "Example", "Risk"]
+rows = [
+  ["domain", "orders asks pricing for a total", "expected"],
+  ["pass-through", "a coupon object travels through shipping to billing", "shipping breaks when coupons change"],
+  ["common", "two parts write one settings table", "either can break the other"],
+  ["content", "a report reads another part's private tables", "a rename breaks the report"],
+]
 ```
 
 ## incident-crud.txt

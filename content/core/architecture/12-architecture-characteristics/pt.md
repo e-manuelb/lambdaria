@@ -20,6 +20,40 @@ name = "Vigiar com uma verificação"
 desc = "Uma fitness function no pipeline ou em produção falha alto quando uma característica motora escorrega."
 +++
 
+# As falácias da computação distribuída
+
+- Chamar outra máquina não é chamar uma função local: a chamada pode falhar, esperar, ser lida ou mudar de lugar.
+- Oito crenças falsas antigas sobre redes têm, cada uma, um padrão que responde a elas.
+- Escrever a crença ao lado da resposta mostra o que um desenho assume em silêncio.
+
+## idea.md
+
+```md
+# As falácias da computação distribuída
+- As **falácias** são oito crenças que parecem verdade no notebook e falham em produção.
+- "A rede é confiável": chamadas se perdem. Resposta: um **retry**, numa operação **idempotente**.
+- "A latência é zero": uma chamada pode travar. Resposta: um **timeout** em toda chamada, menor que o limite de quem chama.
+- "A rede é segura": qualquer um no caminho pode ler. Resposta: **TLS** em cada salto.
+- "A topologia não muda": endereços se mexem. Resposta: achar serviços por nome, nunca por endereço fixo.
+- As outras quatro: a banda é infinita, há um só administrador, o transporte é de graça, a rede é homogênea.
+- Cada crença esconde uma suposição num desenho, e cada resposta tem um preço.
+```
+
+```notes
+3 = "Um retry só é seguro quando repetir a chamada não muda nada. Veja Padrões de projeto e Entrega garantida."
+```
+
+```panel
+kind = "table"
+title = "Crença, resposta, onde ensinamos"
+header = ["Crença", "Resposta", "Onde"]
+rows = [
+  ["A rede é confiável", "retry mais chave de idempotência", "Padrões de projeto; Entrega garantida"],
+  ["A latência é zero", "timeout, depois falhar rápido", "Padrões de projeto"],
+  ["A rede é segura", "TLS em cada salto", "HTTPS e TLS"],
+]
+```
+
 # As poucas que moldam o desenho
 
 - Característica é uma qualidade que o sistema precisa ter e que não é funcionalidade: disponibilidade, deployability, segurança.
@@ -55,7 +89,7 @@ rows = [
 
 ## incident-kickoff.txt
 
-{{quiz:c1-incident-1}}
+{{quiz:c2-incident-1}}
 
 # Do desejo ao número
 
@@ -91,23 +125,20 @@ rows = [
 
 ## trap-sheet.txt
 
-{{quiz:c2-trap-1}}
+{{quiz:c3-trap-1}}
 
-# Análise de trade-offs
+# Trade-offs e fitness functions
 
-- Cada escolha melhora um motor custando outro. Compare as opções só nos motores.
-- Escreva os custos ao lado dos ganhos. Um desenho sem desvantagem listada não foi examinado.
-- Registre o resultado numa nota de decisão curta, para a condição de revisão ficar no papel.
+- Cada escolha melhora um motor custando outro: escreva os dois.
+- Uma fitness function é uma verificação automática que falha quando uma característica motora escorrega.
 
 ## idea.md
 
 ```md
 # Análise de trade-offs
 - Nenhuma opção é a melhor. Cada uma é a menos ruim para **estes** motores.
-- Compare duas ou três opções, só nos motores que você ranqueou.
 - Pares que se puxam: latência baixa de escrita e consistência forte entre regiões; checagens rígidas de segurança e velocidade; flexibilidade e simplicidade.
 - Para cada opção, liste o que ela **ganha** e o que ela **custa**.
-- "Sem desvantagem" quer dizer que ninguém procurou as desvantagens.
 - Guarde o resultado num ADR, com uma condição para revisá-lo (veja Liderança técnica).
 ```
 
@@ -123,23 +154,16 @@ rows = [
 
 ## trap-adr.txt
 
-{{quiz:c3-trap-1}}
+{{quiz:c4-trap-1}}
 
-# Fitness functions
-
-- Uma fitness function é uma verificação automática que falha quando uma característica motora escorrega.
-- As atômicas testam uma coisa (nenhum módulo importa um pacote proibido). As holísticas testam o caminho todo (teste de carga, taxa de erro).
-- As disparadas rodam no pipeline. As contínuas vigiam a produção.
-
-## idea.md
+## fitness.md
 
 ```md
 # Fitness functions
 - Uma **fitness function** é uma verificação automática de uma característica. Ela falha o build ou levanta um alerta quando o valor escorrega.
 - **Atômica**: uma regra, por exemplo "nada em `domain` importa `web`", checada com uma ferramenta como `ArchUnit`.
 - **Holística**: o caminho inteiro, por exemplo um teste de carga que falha acima de p95 400 ms ou 1% de erros.
-- **Disparada**: roda a cada merge ou toda noite.
-- **Contínua**: vigia a produção, por exemplo um alerta sobre o orçamento de erro.
+- **Disparada** roda a cada merge; **contínua** vigia a produção.
 - Sem a verificação, uma meta num documento apodrece em silêncio.
 ```
 
@@ -186,3 +210,4 @@ steps = ["checkout 99,95%", "chama", "serviço de imposto 99,5%", "logo o checko
 - *Fundamentals of Software Architecture*, Mark Richards e Neal Ford: os capítulos sobre identificar, medir e governar características de arquitetura.
 - *Software Architecture: The Hard Parts*, Neal Ford, Mark Richards, Pramod Sadalage e Zhamak Dehghani: os capítulos sobre análise de trade-offs e quanta.
 ```
+

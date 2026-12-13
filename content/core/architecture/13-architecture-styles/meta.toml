@@ -13,7 +13,7 @@ dress = true
 
 [[chapters]]
 index = 1
-prerequisites = ["architecture-characteristics#1"]
+prerequisites = ["architecture-characteristics#2"]
 
 [[chapters.files]]
 name = "idea.md"

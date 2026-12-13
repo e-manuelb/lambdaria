@@ -12,17 +12,12 @@ glasses = true
 
 [[chapters]]
 index = 1
+prerequisites = ["design-patterns", "guaranteed-delivery", "https-tls"]
 
 [[chapters.files]]
 name = "idea.md"
 role = "idea"
 lang = "md"
-
-[[chapters.files]]
-name = "incident-kickoff.txt"
-role = "incident"
-lang = "text"
-slot = "c1-incident-1"
 
 [[chapters]]
 index = 2
@@ -33,10 +28,10 @@ role = "idea"
 lang = "md"
 
 [[chapters.files]]
-name = "trap-sheet.txt"
-role = "trap"
+name = "incident-kickoff.txt"
+role = "incident"
 lang = "text"
-slot = "c2-trap-1"
+slot = "c2-incident-1"
 
 [[chapters]]
 index = 3
@@ -47,7 +42,7 @@ role = "idea"
 lang = "md"
 
 [[chapters.files]]
-name = "trap-adr.txt"
+name = "trap-sheet.txt"
 role = "trap"
 lang = "text"
 slot = "c3-trap-1"
@@ -57,6 +52,17 @@ index = 4
 
 [[chapters.files]]
 name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "trap-adr.txt"
+role = "trap"
+lang = "text"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "fitness.md"
 role = "idea"
 lang = "md"
 

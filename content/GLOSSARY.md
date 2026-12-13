@@ -399,6 +399,7 @@ if the PT word has more than one meaning.
 | injeção de SQL | SQL injection | |
 | metade de leitura, metade de escrita | read half, write half | the two parts of a socket after the split |
 | prazo de graça | grace deadline | the time allowed to drain before the rest is aborted; not `prazo` as a plain `deadline` |
+| falácias da computação distribuída | fallacies of distributed computing | the eight false beliefs about networks |
 | árbitro | arbiter | the member of a replica set that only votes |
 | aresta | edge | graphs |
 | Arquipélago | Architecture island | the Architecture region in prose (`the Architecture island`), as in the Fintech and Spring masters |
@@ -772,7 +773,9 @@ into PT when editing PT text either.
 | architecture quantum, quantum | the smallest independently deployed part with its own data and characteristics |
 | backfill | a migration that fills a new column in batches |
 | backoff | |
+| connascence | two pieces are connascent when changing one forces a change in the other |
 | fitness function | an automated check of an architecture characteristic |
+| pass-through coupling | passing data through a component that does not use it |
 | trade-off | |
 | batch | PT also uses `lote`; both are `batch` in EN |
 | bean | Spring |

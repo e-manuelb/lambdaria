@@ -20,6 +20,40 @@ name = "Guard it with a check"
 desc = "A fitness function in the pipeline or in production fails loudly when a driving characteristic drifts."
 +++
 
+# The fallacies of distributed computing
+
+- A call to another machine is not a local call: it can fail, wait, be read or move.
+- Eight old false beliefs about networks each have a pattern that answers them.
+- Writing the belief next to its answer shows what a design is silently assuming.
+
+## idea.md
+
+```md
+# The fallacies of distributed computing
+- The **fallacies** are eight beliefs that feel true on a laptop and fail in production.
+- "The network is reliable": calls get lost. Answer: a **retry**, on an operation that is **idempotent**.
+- "Latency is zero": a call can hang. Answer: a **timeout** on every call, shorter than the caller's own limit.
+- "The network is secure": anyone on the path can read. Answer: **TLS** on every hop.
+- "Topology does not change": addresses move. Answer: find services by name, never by a fixed address.
+- The other four: bandwidth is infinite, there is one administrator, transport is free, the network is homogeneous.
+- Each belief hides an assumption in a design, and each answer has a price.
+```
+
+```notes
+3 = "A retry is only safe when repeating the call changes nothing. See Design patterns and Guaranteed delivery."
+```
+
+```panel
+kind = "table"
+title = "Belief, answer, where we teach it"
+header = ["Belief", "Answer", "Where"]
+rows = [
+  ["Network is reliable", "retry plus idempotency key", "Design patterns; Guaranteed delivery"],
+  ["Latency is zero", "timeout, then fail fast", "Design patterns"],
+  ["Network is secure", "TLS on every hop", "HTTPS and TLS"],
+]
+```
+
 # The few that shape the design
 
 - A characteristic is a quality the system must have that is not a feature: availability, deployability, security.
@@ -55,7 +89,7 @@ rows = [
 
 ## incident-kickoff.txt
 
-{{quiz:c1-incident-1}}
+{{quiz:c2-incident-1}}
 
 # From wish to number
 
@@ -91,23 +125,20 @@ rows = [
 
 ## trap-sheet.txt
 
-{{quiz:c2-trap-1}}
+{{quiz:c3-trap-1}}
 
-# Trade-off analysis
+# Trade-offs and fitness functions
 
-- Each choice improves one driver by costing another. Compare options only on the drivers.
-- Write the costs next to the gains. A design without a listed downside was not examined.
-- Record the result as a short decision note, so the revisit condition is on paper.
+- Each choice improves one driver by costing another: write both down.
+- A fitness function is an automated check that fails when a driving characteristic drifts.
 
 ## idea.md
 
 ```md
 # Trade-off analysis
 - No option is best. Each one is the least bad for **these** drivers.
-- Compare two or three options, only on the drivers you ranked.
 - Pairs that pull apart: low write latency and strong consistency across regions; strict security checks and speed; flexibility and simplicity.
 - For each option list what it **gains** and what it **costs**.
-- "No downside" means the downsides were not looked for.
 - Keep the outcome as an ADR, with a condition to revisit it (see Technical leadership).
 ```
 
@@ -123,23 +154,16 @@ rows = [
 
 ## trap-adr.txt
 
-{{quiz:c3-trap-1}}
+{{quiz:c4-trap-1}}
 
-# Fitness functions
-
-- A fitness function is an automated check that fails when a driving characteristic drifts.
-- Atomic ones test one thing (no module imports a forbidden package). Holistic ones test the whole path (load test, error rate).
-- Triggered ones run in the pipeline. Continuous ones watch production.
-
-## idea.md
+## fitness.md
 
 ```md
 # Fitness functions
 - A **fitness function** is an automated check of a characteristic. It fails the build or raises an alert when the value drifts.
 - **Atomic**: one rule, for instance "nothing in `domain` imports `web`", checked with a tool such as `ArchUnit`.
 - **Holistic**: the whole path, for instance a load test that fails above p95 400 ms or 1% errors.
-- **Triggered**: runs on each merge or each night.
-- **Continuous**: watches production, for instance an alert on the error budget.
+- **Triggered** runs on each merge; **continuous** watches production.
 - Without the check, a target in a document decays in silence.
 ```
 
@@ -186,3 +210,4 @@ steps = ["checkout 99.95%", "calls", "tax service 99.5%", "so checkout is at mos
 - *Fundamentals of Software Architecture*, Mark Richards and Neal Ford: the chapters on identifying, measuring and governing architecture characteristics.
 - *Software Architecture: The Hard Parts*, Neal Ford, Mark Richards, Pramod Sadalage and Zhamak Dehghani: the chapters on trade-off analysis and quanta.
 ```
+
