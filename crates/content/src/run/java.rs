@@ -25,7 +25,7 @@ pub const JAVA_SOURCE: &str = "21";
 
 /// The Maven plugin that copies the jars, pinned so a run does not depend
 /// on whatever version is newest that day.
-const DEPENDENCY_PLUGIN: &str = "3.8.1";
+pub(crate) const DEPENDENCY_PLUGIN: &str = "3.8.1";
 
 /// A Maven coordinate `group:artifact:version`.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]

@@ -8,7 +8,7 @@
 //! lambdaria-content check-quiz --content <dir> --quiz <dir> [--write-baseline]
 //! lambdaria-content pair --quiz <dir> --island <track>/<island> [--n 10] --seed <u64>
 //! lambdaria-content convert-atlas --snapshot <file> --content <dir> --quiz <dir> [--only <track>/<island>]
-//! lambdaria-content run-examples <content-dir> [--lang pt|en] [--only <island>] [--track java|rust]
+//! lambdaria-content run-examples <content-dir> [--lang pt|en] [--only <island>] [--track java|rust|kotlin]
 //!                                 [--masters <key>,<key>,...]
 //! ```
 //!
@@ -58,7 +58,7 @@ const USAGE: &str = "usage:
                                                  One-shot: a re-run overwrites the reviewed question
                                                  tags and `bound` fields; the content files are now
                                                  the source of truth
-  lambdaria-content run-examples <content-dir> [--lang pt|en] [--only <island>] [--track java|rust]
+  lambdaria-content run-examples <content-dir> [--lang pt|en] [--only <island>] [--track java|rust|kotlin]
                                  [--masters <key>,<key>,...]
                                                  run each example that has an output and compare what
                                                  it prints with it (ADR 017, ADR 034): Java with
@@ -66,7 +66,11 @@ const USAGE: &str = "usage:
                                                  deps; Rust with the pinned toolchain and crates of
                                                  crates/content/data/rust-examples (shared target
                                                  folder: $LAMBDARIA_EXAMPLES_TARGET_DIR; sqlx examples
-                                                 need DATABASE_URL). --lang defaults to pt; --only
+                                                 need DATABASE_URL); Kotlin with the pinned compiler and
+                                                 libraries of crates/content/data/kotlin-examples
+                                                 (compile cache: $LAMBDARIA_KOTLIN_EXAMPLES_CACHE;
+                                                 postgresql examples need DATABASE_URL). --lang
+                                                 defaults to pt; --only
                                                  takes `jvm` or `java/jvm`; --track runs one runner
                                                  only, otherwise every track with examples runs, and a
                                                  missing toolchain is an error. Examples listed in
@@ -239,7 +243,7 @@ fn parse_args(args: &[String]) -> Result<Command, String> {
                 Some(id) => Some(
                     Track::from_id(id)
                         .filter(|track| run::has_runner(*track))
-                        .ok_or_else(|| format!("`--track {id}` is not java or rust"))?,
+                        .ok_or_else(|| format!("`--track {id}` is not java, rust or kotlin"))?,
                 ),
             };
             let masters = match flags.get("masters") {
@@ -461,7 +465,8 @@ fn run_examples(
             }
             Verdict::TimedOut => {
                 failed += 1;
-                // A Rust example's build has a limit of its own.
+                // A Rust example's build has a limit of its own. (A Kotlin
+                // compile past its limit stops the run with an error instead.)
                 let limit = match example.track {
                     Track::Rust => format!(
                         "{:?} to run, or {:?} for all the builds",
@@ -796,6 +801,16 @@ mod tests {
                 lang: Lang::Pt,
                 only: None,
                 track: Some(Track::Rust),
+                masters: None
+            })
+        );
+        assert_eq!(
+            parse_args(&args(&["run-examples", "content", "--track", "kotlin"])),
+            Ok(Command::RunExamples {
+                dir: "content".into(),
+                lang: Lang::Pt,
+                only: None,
+                track: Some(Track::Kotlin),
                 masters: None
             })
         );

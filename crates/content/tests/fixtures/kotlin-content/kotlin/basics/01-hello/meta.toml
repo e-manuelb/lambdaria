@@ -1,0 +1,23 @@
+id = "hello"
+order = 1
+techniques = []
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "hello.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "stock.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc stock.kt -include-runtime -d stock.jar && java -jar stock.jar"
+
+[[chapters.files]]
+name = "price.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc price.kt"
