@@ -112,6 +112,50 @@ O(log n) ganha só +1 passo.
 11 = "Cada volta descarta metade do que sobrou. Por isso n dobrar custa só +1 volta."
 ```
 
+```rust name=contar_passos.rs
+// olhar um por um: até n passos
+fn um_por_um(n: u32) -> u32 {
+    n
+}
+
+// cortar ao meio até sobrar 1 carta
+fn ao_meio(mut n: u32) -> u32 {
+    let mut passos = 1;
+    while n > 1 {
+        n /= 2;
+        passos += 1;
+    }
+    passos
+}
+
+fn main() {
+    println!("     n | um por um | ao meio");
+    let mut n = 16;
+    while n <= 256 {
+        println!("{n:6} | {:9} | {:7}", um_por_um(n), ao_meio(n));
+        n *= 2;
+    }
+    println!("n dobrou: O(n) dobra junto.");
+    println!("O(log n) ganha só +1 passo.");
+}
+```
+
+```output
+     n | um por um | ao meio
+    16 |        16 |       5
+    32 |        32 |       6
+    64 |        64 |       7
+   128 |       128 |       8
+   256 |       256 |       9
+n dobrou: O(n) dobra junto.
+O(log n) ganha só +1 passo.
+```
+
+```notes
+8 = "Começa em 1: conta a última carta virada. 16 cartas, 5 viradas, como no jogo da página."
+10 = "Cada volta descarta metade do que sobrou. Por isso n dobrar custa só +1 volta."
+```
+
 # O que o Big O guarda e o que joga fora
 
 - Big O é a forma do crescimento de tempo ou memória, em geral no pior caso.
@@ -191,6 +235,54 @@ O(n²):      10.000 s
 ```notes
 13 = "log de 100 mil ÷ log de mil = 5 ÷ 3: só ~1,7x mais que O(n)."
 15 = "O código não mudou; mudou o n. É o \"funciona no meu computador\" da página."
+```
+
+```rust name=estimar.rs
+fn main() {
+    let base = 1.0_f64; // s, medido com n0
+    let n0 = 1_000.0_f64; // no teste
+    let n1 = 100_000.0_f64; // em produção
+    let r = n1 / n0; // n cresceu 100x
+
+    let lin = (base * r).round() as u64;
+    let nlog = (base * r * n1.ln() / n0.ln()).round() as u64;
+    let quad = (base * r * r).round() as u64;
+
+    linha("O(n):", lin);
+    linha("O(n log n):", nlog);
+    linha("O(n²):", quad);
+    let horas = format!("{:.1}", quad as f64 / 3600.0);
+    println!("~{} h no O(n²)", horas.replace('.', ","));
+}
+
+// milhar com ponto
+fn milhar(n: u64) -> String {
+    let digitos = n.to_string();
+    let mut saida = String::new();
+    for (i, c) in digitos.chars().enumerate() {
+        if i > 0 && (digitos.len() - i) % 3 == 0 {
+            saida.push('.');
+        }
+        saida.push(c);
+    }
+    saida
+}
+
+fn linha(classe: &str, s: u64) {
+    println!("{classe:<11} {:>6} s", milhar(s));
+}
+```
+
+```output
+O(n):          100 s
+O(n log n):    167 s
+O(n²):      10.000 s
+~2,8 h no O(n²)
+```
+
+```notes
+8 = "log de 100 mil ÷ log de mil = 5 ÷ 3: só ~1,7x o O(n)."
+9 = "O código não mudou; mudou o n. É o \"funciona no meu computador\" da página."
 ```
 
 ## incidente-relatorio.log
@@ -282,6 +374,49 @@ HashSet: 20000 passos, 3333 comuns
 ```notes
 24 = "Uma passada: O(n). É aqui que você paga a memória."
 28 = "Cada consulta vai direto à gaveta: O(1) em média."
+```
+
+```rust name=interseccao.rs
+use std::collections::HashSet;
+
+fn main() {
+    let a: Vec<u32> = (1..=10_000).map(|i| i * 2).collect(); // pares
+    let b: Vec<u32> = (1..=10_000).map(|i| i * 3).collect(); // múltiplos de 3
+
+    let mut passos: u64 = 0;
+    let mut comuns = 0;
+    for x in &a {
+        for y in &b {
+            passos += 1;
+            if x == y {
+                comuns += 1;
+            }
+        }
+    }
+    println!("dois laços: {passos} passos, {comuns} comuns");
+
+    passos = 0;
+    comuns = 0;
+    let vistos: HashSet<u32> = a.iter().copied().collect();
+    passos += a.len() as u64;
+    for y in &b {
+        passos += 1;
+        if vistos.contains(y) {
+            comuns += 1;
+        }
+    }
+    println!("HashSet: {passos} passos, {comuns} comuns");
+}
+```
+
+```output
+dois laços: 100000000 passos, 3333 comuns
+HashSet: 20000 passos, 3333 comuns
+```
+
+```notes
+21 = "Uma passada: O(n). É aqui que você paga a memória."
+25 = "Cada consulta vai direto à gaveta: O(1) em média."
 ```
 
 # Mais fundo: o que o entrevistador cava

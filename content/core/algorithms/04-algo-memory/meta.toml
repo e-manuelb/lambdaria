@@ -26,6 +26,11 @@ role = "example"
 lang = "java"
 command = "java Gavetas.java"
 
+[[chapters.files.variants]]
+track = "rust"
+name = "gavetas.rs"
+command = "cargo run --bin gavetas"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -53,6 +58,26 @@ role = "incident"
 lang = "log"
 slot = "c2-incident-1"
 
+[[chapters.variants]]
+track = "rust"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "crescimento.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin crescimento"
+
+[[chapters.variants.files]]
+name = "incidente-fila.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-2"
+
 [[chapters]]
 index = 3
 
@@ -66,6 +91,11 @@ name = "Setas.java"
 role = "example"
 lang = "java"
 command = "java Setas.java"
+
+[[chapters.files.variants]]
+track = "rust"
+name = "setas.rs"
+command = "cargo run --bin setas"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -90,6 +120,25 @@ lang = "log"
 slot = "c4-incident-1"
 
 [[chapters.files]]
+name = "ciclo.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants]]
+track = "rust"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "incidente-heap.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-2"
+
+[[chapters.variants.files]]
 name = "ciclo.md"
 role = "idea"
 lang = "md"

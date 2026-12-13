@@ -109,6 +109,52 @@ lista: 1 seta, 2 saltos até pão
 24 = "O novo aponta para o antigo primeiro: ninguém sai do lugar."
 ```
 
+```rust name=gavetas.rs
+struct No {
+    item: &'static str,
+    proximo: Option<Box<No>>,
+}
+
+fn no(item: &'static str, proximo: Option<Box<No>>) -> Option<Box<No>> {
+    Some(Box::new(No { item, proximo }))
+}
+
+fn main() {
+    // array: inserir no inicio empurra todos
+    let mut arr = ["cafe", "pao", "ovos", ""];
+    let mut empurroes = 0;
+    for i in (0..3).rev() {
+        arr[i + 1] = arr[i];
+        empurroes += 1;
+    }
+    arr[0] = "leite";
+    println!("array: {empurroes} empurroes, arr[2] = {}", arr[2]);
+
+    // lista: inserir no inicio muda 1 seta
+    let antigo = no("cafe", no("pao", no("ovos", None)));
+    let inicio = no("leite", antigo);
+
+    // ler a posicao 2: seguir as setas
+    let mut atual = inicio.as_ref().unwrap();
+    let mut saltos = 0;
+    for _ in 0..2 {
+        atual = atual.proximo.as_ref().unwrap();
+        saltos += 1;
+    }
+    println!("lista: 1 seta, {saltos} saltos ate {}", atual.item);
+}
+```
+
+```output
+array: 3 empurroes, arr[2] = pao
+lista: 1 seta, 2 saltos ate pao
+```
+
+```notes
+14 = "De trás para frente, senão um item apaga o vizinho."
+23 = "O novo aponta para o antigo primeiro: ninguém sai do lugar."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -210,6 +256,112 @@ rows = [
 ## incidente-fila.log
 
 {{quiz:c2-incident-1}}
+
+# O Vec por dentro {track=rust}
+
+- Vec cheio troca de bloco maior (hoje, o dobro); por ser geométrico, o push no fim é O(1) amortizado.
+- Crescer de 10 em 10 daria O(n) por push; sabendo o tamanho, `Vec::with_capacity(n)` evita as trocas.
+- `remove(0)` num Vec empurra todos: fila nele vira O(n²). Fila e pilha em Rust é `VecDeque`, O(1) nas duas pontas.
+- No dia a dia, Vec ou VecDeque: com Big O empatado, o bloco contínuo ganha no cache.
+
+## ideia.md
+
+```md
+# O Vec por dentro
+- Um **Vec** são três números: onde está o bloco, tamanho (`len`) e capacidade (`capacity`).
+- Cheio? Bloco **~2×** maior e todos os itens vão para lá: O(n), cada vez mais raro.
+- Diluído entre os pushes: **O(1) amortizado**.
+- Sabe quantos itens vêm? `Vec::with_capacity(n)` e nenhuma troca.
+- `insert(0, x)` e `remove(0)` empurram todos: fila em Vec vira O(n²).
+- **VecDeque**: mesa redonda. Cabeça e cauda andam, ninguém levanta. O(1) nas duas pontas.
+```
+
+```notes
+2 = "A CPU (Central Processing Unit, Unidade Central de Processamento) traz 64 bytes de cada vez: o bloco contínuo aproveita tudo."
+3 = "A std só promete o custo amortizado, não o fator: hoje o Vec dobra."
+```
+
+```panel
+kind = "flow"
+title = "VecDeque: o buffer que dá a volta"
+caption = "Ninguém é empurrado: só os dois índices andam."
+steps = [
+  "`push_back(x)`",
+  "`pop_front()`",
+  "passou da ponta do buffer",
+  "cheio",
+]
+```
+
+## crescimento.rs
+
+```rust
+const N: usize = 1_000_000;
+
+// itens copiados enquanto o Vec cresce ate N: cheio, copia tudo
+fn copias_do_vec(mut v: Vec<u32>) -> (u32, usize) {
+    let (mut trocas, mut copias) = (0, 0);
+    let mut cap = v.capacity();
+    for i in 0..N as u32 {
+        if v.len() == v.capacity() {
+            copias += v.len();
+        }
+        v.push(i);
+        if v.capacity() != cap {
+            trocas += 1;
+            cap = v.capacity();
+        }
+    }
+    (trocas, copias)
+}
+
+// o mesmo laco, mas somando 10 gavetas a cada vez
+fn copias_de_10_em_10() -> usize {
+    let (mut cap, mut copias) = (10, 0);
+    while cap < N {
+        copias += cap;
+        cap += 10;
+    }
+    copias
+}
+
+fn main() {
+    let (trocas, c) = copias_do_vec(Vec::new());
+    let por_push = format!("{:.1}", c as f64 / N as f64).replace('.', ",");
+    println!("Vec::new: {trocas} trocas, {c} copias ({por_push} por push)");
+    let d = copias_de_10_em_10();
+    println!("de 10 em 10: {d} copias ({} por push)", d / N);
+    let (trocas, c) = copias_do_vec(Vec::with_capacity(N));
+    println!("with_capacity: {trocas} trocas, {c} copias");
+}
+```
+
+```output
+Vec::new: 19 trocas, 1048572 copias (1,0 por push)
+de 10 em 10: 49999500000 copias (49999 por push)
+with_capacity: 0 trocas, 0 copias
+```
+
+```notes
+9 = "Cheio: tudo vai para o bloco novo. Pior caso: às vezes o alocador estende o bloco no lugar."
+24 = "Cada troca é maior que a anterior: a soma vira n²/20."
+```
+
+```panel
+kind = "table"
+title = "1.000.000 de pushes no fim"
+caption = "Geométrico: poucas vezes n. Aritmético: n²/20."
+header = ["Crescimento", "Cópias", "Por push"]
+rows = [
+  ["2× (o Vec hoje)", "~1 milhão", "1,0"],
+  ["de 10 em 10", "~50 bilhões", "~50 mil"],
+  ["`Vec::with_capacity(1_000_000)`", "0", "0"],
+]
+```
+
+## incidente-fila.log
+
+{{quiz:c2-incident-2}}
 
 # Mexer nas setas
 
@@ -329,6 +481,94 @@ ciclo? true
 32 = "Sem ciclo, o rápido acha null primeiro."
 ```
 
+```rust name=setas.rs
+// em Rust, a seta e um indice no Vec: Box nao aceita ciclo
+struct No {
+    item: &'static str,
+    proximo: Option<usize>,
+}
+
+fn inverter(nos: &mut [No], inicio: Option<usize>) -> Option<usize> {
+    let (mut anterior, mut atual) = (None, inicio);
+    while let Some(i) = atual {
+        let seguinte = nos[i].proximo;
+        nos[i].proximo = anterior;
+        anterior = atual;
+        atual = seguinte;
+    }
+    anterior
+}
+
+fn meio(nos: &[No], inicio: usize) -> usize {
+    let (mut lenta, mut rapida) = (inicio, Some(inicio));
+    while let Some(r) = rapida
+        && let Some(r1) = nos[r].proximo
+    {
+        lenta = nos[lenta].proximo.unwrap();
+        rapida = nos[r1].proximo;
+    }
+    lenta
+}
+
+fn tem_ciclo(nos: &[No], inicio: usize) -> bool {
+    let (mut lenta, mut rapida) = (inicio, Some(inicio));
+    while let Some(r) = rapida
+        && let Some(r1) = nos[r].proximo
+    {
+        lenta = nos[lenta].proximo.unwrap();
+        rapida = nos[r1].proximo;
+        if rapida == Some(lenta) {
+            return true;
+        }
+    }
+    false
+}
+
+fn mostrar(nos: &[No], inicio: Option<usize>) -> String {
+    let mut s = String::new();
+    let mut n = inicio;
+    while let Some(i) = n {
+        s += &format!("{} -> ", nos[i].item);
+        n = nos[i].proximo;
+    }
+    s + "fim"
+}
+
+fn main() {
+    let itens = ["cafe", "pao", "ovos", "leite", "suco"];
+    let mut nos: Vec<No> = itens
+        .iter()
+        .enumerate()
+        .map(|(i, &item)| No { item, proximo: (i + 1 < itens.len()).then_some(i + 1) })
+        .collect();
+    let ini = inverter(&mut nos, Some(0)).unwrap();
+    println!("{}", mostrar(&nos, Some(ini)));
+    println!("meio: {}", nos[meio(&nos, ini)].item);
+    println!("ciclo? {}", tem_ciclo(&nos, ini));
+
+    let mut ultimo = ini;
+    while let Some(p) = nos[ultimo].proximo {
+        ultimo = p;
+    }
+    nos[ultimo].proximo = nos[ini].proximo; // cafe -> leite
+    println!("ciclo? {}", tem_ciclo(&nos, ini));
+}
+```
+
+```output
+suco -> leite -> ovos -> pao -> cafe -> fim
+meio: ovos
+ciclo? false
+ciclo? true
+```
+
+```notes
+1 = "Em Rust, a seta vira um índice no Vec: o Box só tem um dono e não fecha ciclo."
+15 = "O antigo último é o novo início."
+24 = "Anda dois: ganha um nó por passo."
+31 = "Sem ciclo, o rápido acha o fim primeiro."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -370,6 +610,71 @@ rows = [
 ## incidente-heap.log
 
 {{quiz:c4-incident-1}}
+
+## ciclo.md
+
+```md
+# Onde o ciclo começa
+- `a`: do início ao começo do ciclo. `b`: do começo ao encontro. `c`: do encontro de volta ao começo.
+- No encontro, o lento andou `a + b`; o rápido, o dobro: `2(a + b)`.
+- A diferença, `a + b`, são voltas inteiras: `a + b = k(b + c)`, logo `a = c + (k − 1)` voltas.
+- Volto um ponteiro ao início e ando os dois de 1 em 1: após `a` passos, os dois estão no começo do ciclo.
+```
+
+```notes
+5 = "Quem ficou no encontro anda c e mais voltas inteiras: chega ao mesmo nó que quem saiu do início."
+```
+
+```panel
+kind = "flow"
+title = "Os três trechos"
+steps = [
+  "início",
+  "a passos",
+  "b passos",
+  "c passos",
+]
+```
+
+# Mais fundo: o preço de cada passo e onde o ciclo começa {track=rust}
+
+- Inserir no meio é O(n) nas duas: o Vec move o resto com uma cópia em bloco (`memmove`); a `LinkedList` anda nó a nó, com um cache miss por salto.
+- Por item, o Vec guarda só o item, ao lado dos outros; a `LinkedList`, um nó alocado de ~24 bytes (item e dois ponteiros).
+- Depois do encontro de Floyd, volto um ponteiro ao início e ando os dois de 1 em 1: eles se encontram no começo do ciclo.
+
+## ideia.md
+
+```md
+# O preço de cada passo
+- Big O conta passos, não o preço de cada passo.
+- Inserir no meio é O(n) nas duas listas.
+- O Vec empurra com `memmove`: cópia em bloco, que a CPU faz muito rápido.
+- A `LinkedList` anda nó a nó, e cada salto pode ser um **cache miss**: ir buscar na memória principal.
+- Em Rust, o Vec guarda os itens lado a lado; a `LinkedList`, uma alocação por nó, com dois ponteiros.
+- Mais alocações, mais trabalho para o alocador e para o `drop`.
+- Na prática, quase sempre Vec ou `VecDeque`, que também lê por índice em O(1).
+```
+
+```notes
+5 = "Num sistema de 64 bits, o nó leva o item mais dois ponteiros de 8 bytes (`next` e `prev`)."
+```
+
+```panel
+kind = "table"
+title = "Por item guardado (um u64)"
+caption = "O item em si (8 bytes) custa o mesmo nas duas."
+header = ["", "Vec", "LinkedList"]
+rows = [
+  ["memória", "~8 B (o próprio item)", "~24 B (nó: item, próximo, anterior)"],
+  ["a mais", "folga de capacidade", "1 alocação por item"],
+  ["ler a posição i", "O(1)", "O(n)"],
+  ["inserir no meio", "O(n), cópia em bloco", "O(n), um salto por nó"],
+]
+```
+
+## incidente-heap.log
+
+{{quiz:c4-incident-2}}
 
 ## ciclo.md
 
