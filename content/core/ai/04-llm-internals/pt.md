@@ -1,0 +1,461 @@
++++
+title = "Como um LLM funciona, para quem faz backend"
+npc = "Calibrador Augusto Lote"
+hello = [
+  "Eu afino a máquina que vira texto em números e números de volta em texto.",
+  "Ela cobra por pedaço e espera um pedaço de cada vez. Entenda os pedaços e a conta faz sentido.",
+]
+after = "Agora você conta em tokens, limita a resposta e mantém o começo do prompt parado."
+
+[techniques.count-in-tokens]
+name = "Contar em tokens"
+desc = "Dimensione prompts, respostas e orçamentos com o tokenizador do próprio modelo, porque limite e preço contam tokens, não palavras."
+
+[techniques.cap-the-reply]
+name = "Limitar a resposta"
+desc = "Defina um tamanho máximo de resposta e use streaming: cada token da resposta é mais um passo sequencial de espera e mais uma cobrança."
+
+[techniques.stable-prefix-first]
+name = "Começo estável primeiro"
+desc = "Instruções e exemplos vão no começo do prompt e o que muda vai por último, para o cache de prefixo conseguir casar."
++++
+
+# O texto vira tokens
+
+- O modelo lê ids de tokens, não palavras. Texto raro se parte em muitos pedaços pequenos.
+- Cada id escolhe uma linha de embedding, e cada modelo tem a sua lista. Limites e preços contam tokens.
+
+## idea.md
+
+```md
+# O texto vira tokens
+- Um **tokenizador** corta o texto em **tokens**, pedaços de uma lista fixa. Cada um tem um id inteiro.
+- Palavras comuns são um token só. Palavras raras, nomes e códigos se partem em pedaços menores.
+- O **BPE** (byte-pair encoding) monta a lista: parte de caracteres e cola o par vizinho mais frequente, de novo e de novo.
+- Dentro do modelo, um id escolhe uma linha de uma tabela, o seu **embedding**.
+- Outro modelo tem outra lista, então os ids não passam de um modelo para outro.
+- Janela, preço e latência são em tokens. Uma regra de bolso estima; o tokenizador conta.
+```
+
+```notes
+3 = "Outros idiomas, código e stack traces costumam gastar mais tokens por palavra que prosa em inglês. Meça os seus dados."
+```
+
+
+## Tokens.java
+
+```java
+import java.util.*;
+
+public class Tokens {
+    static List<String> chars(String word) {
+        var out = new ArrayList<String>();
+        for (char c : word.toCharArray()) out.add("" + c);
+        return out;
+    }
+
+    // cola todo par vizinho (a, b) em um pedaco so
+    static void merge(List<String> w, String a, String b) {
+        for (int i = 0; i + 1 < w.size(); i++) {
+            if (w.get(i).equals(a) && w.get(i + 1).equals(b)) {
+                w.set(i, a + b);
+                w.remove(i + 1);
+            }
+        }
+    }
+
+    public static void main(String[] args) {
+        // texto de treino: palavra -> quantas vezes aparece
+        var corpus = new LinkedHashMap<String, Integer>();
+        corpus.put("order", 5);
+        corpus.put("orders", 4);
+        corpus.put("ordered", 3);
+        corpus.put("reorder", 2);
+        corpus.put("border", 1);
+
+        var words = new LinkedHashMap<String, List<String>>();
+        for (var w : corpus.keySet()) words.put(w, chars(w));
+
+        var rules = new ArrayList<String[]>();
+        for (int round = 1; round <= 6; round++) {
+            // conta cada par vizinho, pesado pela frequencia da palavra
+            var pairs = new TreeMap<String, Integer>();
+            for (var e : words.entrySet()) {
+                var p = e.getValue();
+                for (int i = 0; i + 1 < p.size(); i++)
+                    pairs.merge(p.get(i) + " " + p.get(i + 1),
+                        corpus.get(e.getKey()), Integer::sum);
+            }
+            String best = null;
+            for (var e : pairs.entrySet())
+                if (best == null || e.getValue() > pairs.get(best))
+                    best = e.getKey();
+            var ab = best.split(" ");
+            rules.add(ab);
+            for (var p : words.values()) merge(p, ab[0], ab[1]);
+            System.out.println("regra " + round + ": "
+                + ab[0] + " + " + ab[1] + " -> " + ab[0] + ab[1]
+                + " (" + pairs.get(best) + "x)");
+        }
+
+        // as mesmas regras, na mesma ordem, em palavras novas
+        for (var w : new String[]{"ordering", "reordered", "xqzv"}) {
+            var p = chars(w);
+            for (var r : rules) merge(p, r[0], r[1]);
+            System.out.println(w + ": " + p.size()
+                + " tokens " + p);
+        }
+    }
+}
+```
+
+```output
+regra 1: d + e -> de (15x)
+regra 2: de + r -> der (15x)
+regra 3: o + r -> or (15x)
+regra 4: or + der -> order (15x)
+regra 5: order + s -> orders (4x)
+regra 6: e + d -> ed (3x)
+ordering: 4 tokens [order, i, n, g]
+reordered: 4 tokens [r, e, order, ed]
+xqzv: 4 tokens [x, q, z, v]
+```
+
+```notes
+55 = "Uma palavra nova cai em pedaços conhecidos, e uma string aleatória em caracteres soltos."
+```
+
+## trap-budget.java
+
+{{quiz:c1-trap-1}}
+
+## incident-invoice.log
+
+{{quiz:c1-incident-1}}
+
+# Atenção: cada token olha para trás
+
+- Cada token pergunta quais tokens anteriores importam e mistura os valores deles por peso.
+- Todo token encontra todos os anteriores, então o trabalho do prefill cresce com o quadrado do tamanho.
+
+## idea.md
+
+```md
+# Atenção: cada token olha para trás
+- Um **transformer** é uma pilha de camadas iguais, cada uma com um passo de **atenção**.
+- Cada token faz uma **consulta** (query, o que precisa), uma **chave** (key, o que oferece) e um **valor** (value, o que entrega).
+- Nota = consulta vezes chave. O **softmax** vira as notas em pesos que somam 1. A saída é a mistura dos valores pelos pesos.
+- Uma **máscara causal** esconde os tokens de depois, então cada token só olha para trás.
+- Ler o prompt inteiro de uma vez é o **prefill**. Todo token encontra todo anterior, então o trabalho cresce com o **quadrado** do tamanho.
+- Janela longa não garante que cada detalhe seja bem usado. Teste a sua tarefa.
+```
+
+```notes
+6 = "Dobrar o prompt dá cerca de quatro vezes mais pares para pontuar, como o exemplo mostra."
+```
+
+
+## Attention.java
+
+```java
+import java.util.*;
+
+public class Attention {
+    static double dot(double[] a, double[] b) {
+        double s = 0;
+        for (int i = 0; i < a.length; i++) s += a[i] * b[i];
+        return s;
+    }
+
+    static double[] softmax(double[] x) {
+        double sum = 0;
+        var out = new double[x.length];
+        for (int i = 0; i < x.length; i++) {
+            out[i] = Math.exp(x[i]);
+            sum += out[i];
+        }
+        for (int i = 0; i < x.length; i++) out[i] /= sum;
+        return out;
+    }
+
+    public static void main(String[] args) {
+        var words = new String[]{"o", "reembolso", "falhou"};
+        // uma chave e um valor por token (escolhidos a mao, 2 numeros)
+        double[][] keys = {{0.1, 0.2}, {1.0, 0.5}, {0.9, 0.9}};
+        double[][] vals = {{0.0, 0.1}, {1.0, 0.0}, {0.2, 0.8}};
+        // a consulta do ultimo token: o que ele procura
+        double[] query = {1.0, 1.0};
+
+        // nota = consulta . chave, dividida por raiz(largura)
+        var scores = new double[keys.length];
+        for (int i = 0; i < keys.length; i++)
+            scores[i] = dot(query, keys[i]) / Math.sqrt(2);
+        var weight = softmax(scores);
+
+        var mix = new double[2];
+        for (int i = 0; i < keys.length; i++) {
+            System.out.printf(Locale.ROOT, "%-9s peso %.2f%n",
+                words[i], weight[i]);
+            for (int d = 0; d < 2; d++) mix[d] += weight[i] * vals[i][d];
+        }
+        System.out.printf(Locale.ROOT, "vetor novo: [%.2f, %.2f]%n",
+            mix[0], mix[1]);
+
+        // cada token so olha para tras: n(n+1)/2 pares por cabeca
+        for (int n : new int[]{1_000, 2_000, 4_000}) {
+            long pairs = (long) n * (n + 1) / 2;
+            System.out.println(n + " tokens: " + pairs + " pares");
+        }
+    }
+}
+```
+
+```output
+o         peso 0.16
+reembolso peso 0.38
+falhou    peso 0.46
+vetor novo: [0.47, 0.39]
+1000 tokens: 500500 pares
+2000 tokens: 2001000 pares
+4000 tokens: 8002000 pares
+```
+
+```notes
+32 = "Dividir pela raiz da largura mantém as notas pequenas, e o softmax não se concentra num token só."
+44 = "A máscara causal é o motivo de só os tokens anteriores contarem: os pares são n(n+1)/2, não n vezes n."
+```
+
+## incident-slow-start.log
+
+{{quiz:c2-incident-1}}
+
+# De onde vêm as respostas
+
+- O pre-training ensina a prever o próximo token; o fine-tuning e o ajuste por preferência moldam formato, papel e tom.
+- A alucinação tem causas nos dados, no treino e no texto do próprio modelo. Temperatura baixa não a remove.
+- O top-p guarda o menor conjunto de tokens cujas chances chegam a p.
+
+## idea.md
+
+```md
+# De onde vêm as respostas
+- O **pre-training** aprende uma tarefa num texto enorme: prever o próximo token. Nada premia a verdade, só a continuação provável.
+- O que ele aprende para numa data de **corte** (cutoff), e um fato raro deixa um rastro fraco.
+- O **fine-tuning** em conversas de exemplo ensina o formato do chat e o papel de assistente.
+- O **ajuste por preferência** ordena respostas e empurra o modelo para as preferidas: úteis, educadas, seguras.
+- A **alucinação** vem de lacunas, dados velhos, da pressão para sempre responder e do próprio texto: uma frase errada no começo da resposta alimenta os próximos tokens.
+- O **top-k** guarda os k tokens mais prováveis. O **top-p** guarda o menor conjunto cujas chances somam p. Depois as chances são renormalizadas e um token é sorteado.
+- O top-p se adapta: modelo seguro deixa um token, inseguro deixa vários.
+```
+
+```notes
+6 = "Temperatura 0 não cura: o token mais provável ainda pode ser falso."
+```
+
+
+## Sampler.java
+
+```java
+import java.util.*;
+
+public class Sampler {
+    // guarda os tokens mais provaveis ate a soma chegar em p
+    static int nucleus(double[] sorted, double p) {
+        double sum = 0;
+        for (int i = 0; i < sorted.length; i++) {
+            sum += sorted[i];
+            if (sum >= p) return i + 1;
+        }
+        return sorted.length;
+    }
+
+    static void show(String label, double[] sorted, double p) {
+        int keep = nucleus(sorted, p);
+        double sum = 0;
+        for (int i = 0; i < keep; i++) sum += sorted[i];
+        var sb = new StringBuilder();
+        for (int i = 0; i < keep; i++)
+            sb.append(String.format(Locale.ROOT, " %.2f", sorted[i] / sum));
+        System.out.println(label + " p=" + p + ": guarda " + keep
+            + " de " + sorted.length + ", renormalizado:" + sb);
+    }
+
+    public static void main(String[] args) {
+        // probabilidades ja ordenadas, da maior para a menor
+        double[] sure = {0.90, 0.05, 0.02, 0.01, 0.01, 0.01};
+        double[] unsure = {0.40, 0.25, 0.15, 0.10, 0.06, 0.04};
+        show("certo   ", sure, 0.85);
+        show("incerto ", unsure, 0.85);
+        show("incerto ", unsure, 0.5);
+    }
+}
+```
+
+```output
+certo    p=0.85: guarda 1 de 6, renormalizado: 1.00
+incerto  p=0.85: guarda 4 de 6, renormalizado: 0.44 0.28 0.17 0.11
+incerto  p=0.5: guarda 2 de 6, renormalizado: 0.62 0.38
+```
+
+```notes
+9 = "A soma corrente é o corte: o conjunto é o menor cujas chances chegam a p."
+```
+
+## incident-invented-flag.txt
+
+{{quiz:c3-incident-1}}
+
+# Duas fases e um cache
+
+- Uma requisição tem um prefill paralelo, sentido como o tempo até o primeiro token, e um decode sequencial, sentido como tokens por segundo.
+- O KV cache evita recalcular tokens antigos e custa memória por token e por chat.
+- O tamanho da resposta define o resto da espera: limito e uso streaming.
+
+## idea.md
+
+```md
+# Duas fases e um cache
+- O **prefill** passa o prompt inteiro de uma vez, em paralelo. É limitado por computação e define o **tempo até o primeiro token**.
+- O **decode** faz um token por passo, cada um precisando do anterior. É limitado pelo tráfego de memória: todo passo lê os pesos de novo.
+- Sem ajuda, cada passo recalcularia as chaves e os valores de todo token anterior. O **KV cache** guarda isso na memória da GPU.
+- O cache cresce um tamanho fixo por token: 2 x camadas x cabeças kv x tamanho da cabeça x bytes por número.
+- Cada chat ativo guarda o seu cache, então a memória costuma limitar quantos chats uma GPU atende.
+- Depois do primeiro token, a espera é o tamanho da resposta vezes o tempo do passo. Use **streaming** e um limite de **max output tokens**.
+```
+
+```notes
+5 = "O 2 é uma chave mais um valor. Muitos modelos compartilham chaves e valores entre cabeças para reduzir esse número."
+```
+
+
+## KvCache.java
+
+```java
+public class KvCache {
+    public static void main(String[] args) {
+        // modelo ilustrativo, nao e um produto real
+        int layers = 32, kvHeads = 8, headSize = 128, bytes = 2;
+
+        // uma chave e um valor, por camada, por cabeca, por token
+        long perToken = 2L * layers * kvHeads * headSize * bytes;
+        System.out.println("por token: " + perToken / 1024 + " KiB");
+
+        long freeGiB = 24; // memoria que sobra depois dos pesos
+        for (int tokens : new int[]{1_000, 8_000, 32_000}) {
+            double seqGiB = perToken * tokens / 1024.0 / 1024 / 1024;
+            long users = (long) (freeGiB / seqGiB);
+            System.out.printf(java.util.Locale.ROOT,
+                "%d tokens: %.2f GiB por chat, cabem %d chats%n",
+                tokens, seqGiB, users);
+        }
+    }
+}
+```
+
+```output
+por token: 128 KiB
+1000 tokens: 0.12 GiB por chat, cabem 196 chats
+8000 tokens: 0.98 GiB por chat, cabem 24 chats
+32000 tokens: 3.91 GiB por chat, cabem 6 chats
+```
+
+```notes
+10 = "Os pesos ocupam a sua parte da memória da GPU. O cache precisa caber no que sobra."
+```
+
+## incident-oom.log
+
+{{quiz:c4-incident-1}}
+
+# Vazão, tamanho e preço
+
+- O lote aumenta a vazão total e atrasa cada chat um pouco; a quantização encolhe os pesos.
+- Token de saída custa mais que token de entrada, e um começo de prompt idêntico pode sair mais barato.
+- Deixo o começo estável do prompt primeiro.
+
+## idea.md
+
+```md
+# Vazão, tamanho e preço
+- A **latência** é a espera de um usuário. A **vazão** é quantos tokens por segundo a máquina inteira produz. Elas puxam para lados opostos.
+- **Lote** (batching): um passo de decode lê os pesos uma vez para vários chats, então um lote maior aumenta a vazão e atrasa cada chat um pouco.
+- No **lote contínuo**, um chat entra ou sai entre os passos, em vez de esperar o mais lento.
+- A **quantização** guarda os pesos em menos bits (de 16 para 8 ou 4). Reduz memória e tráfego de memória. A qualidade pode cair um pouco, então teste.
+- O **preço por token** segue o trabalho: token de saída custa mais que token de entrada, porque cada um é um passo só dele.
+- O **cache de prefixo** reaproveita o trabalho de um começo de prompt idêntico, por um preço menor. Ele casa a partir do primeiro token: o que muda cedo, como um relógio, quebra o casamento.
+- Então a parte estável vai primeiro e a que muda por último.
+- Custo = tokens de entrada x preço de entrada + tokens de saída x preço de saída. Deixe preços em configuração, não no código.
+```
+
+```notes
+6 = "Cada token de resposta é um passo completo pelo modelo, enquanto a entrada é lida em paralelo. Por isso os dois preços diferem."
+```
+
+```panel
+kind = "table"
+title = "O que cada alavanca troca"
+header = ["Alavanca", "Ganha", "Custa"]
+rows = [
+  ["Lote maior", "vazão total", "uma resposta mais lenta para cada chat"],
+  ["Menos bits por peso", "memória e velocidade", "um pequeno risco para a qualidade"],
+  ["Prefixo estável", "um preço de entrada menor", "uma ordem que o prompt precisa manter"],
+]
+```
+
+## Serving.java
+
+```java
+import java.util.Locale;
+
+public class Serving {
+    public static void main(String[] args) {
+        // ilustrativo: um passo de decode le os pesos uma vez
+        double stepBase = 20.0, stepPerChat = 0.5; // ms
+        for (int batch : new int[]{1, 8, 32, 64}) {
+            double step = stepBase + stepPerChat * batch;
+            System.out.printf(Locale.ROOT,
+                "lote %2d: %.0f tokens/s por chat, %.0f no total%n",
+                batch, 1000 / step, batch * 1000 / step);
+        }
+
+        // pesos de um modelo de 8 bilhoes de parametros
+        for (int bits : new int[]{16, 8, 4})
+            System.out.println(bits + " bits: "
+                + 8_000_000_000L * bits / 8 / 1_000_000_000 + " GB");
+
+        // preco ilustrativo por milhao de tokens
+        double in = 1.00, cachedIn = 0.10, out = 4.00;
+        int prefix = 5_000, fresh = 1_000, answer = 400;
+        double plain = (prefix + fresh) * in / 1e6 + answer * out / 1e6;
+        double cached = prefix * cachedIn / 1e6 + fresh * in / 1e6
+            + answer * out / 1e6;
+        System.out.printf(Locale.ROOT, "sem cache: %.4f%n", plain);
+        System.out.printf(Locale.ROOT, "com cache: %.4f%n", cached);
+    }
+}
+```
+
+```output
+lote  1: 49 tokens/s por chat, 49 no total
+lote  8: 42 tokens/s por chat, 333 no total
+lote 32: 28 tokens/s por chat, 889 no total
+lote 64: 19 tokens/s por chat, 1231 no total
+16 bits: 16 GB
+8 bits: 8 GB
+4 bits: 4 GB
+sem cache: 0.0076
+com cache: 0.0031
+```
+
+```notes
+5 = "Ler os pesos é a parte fixa de todo passo. Cada chat a mais acrescenta só um pouco."
+23 = "O cache de prefixo cobra o começo repetido por uma taxa menor. A economia só vale quando o começo é idêntico."
+```
+
+## trap-prompt.java
+
+{{quiz:c5-trap-1}}
+
+## incident-throughput.log
+
+{{quiz:c5-incident-1}}

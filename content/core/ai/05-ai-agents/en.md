@@ -1,0 +1,499 @@
++++
+title = "Agents, retrieval and the services around them"
+npc = "Master Ariadne Fio"
+hello = [
+  "Every thread in this tapestry is a call. Let one go loose and the whole cloth comes apart.",
+  "I don't forbid the agent to wander. I tie a thread to its waist and count how much it unrolls.",
+]
+after = "A loop with no leash is a bill with no ceiling. Tie the thread before you let it go."
+
+[techniques.run-budget]
+name = "Budget for the whole run"
+desc = "Steps, tokens or cost, a deadline and repeated calls are limited for the whole run. Every call counts, successful or not, and a stop returns a controlled answer."
+
+[techniques.scoped-memory]
+name = "Memory with owner and expiry"
+desc = "Each note carries the owner taken from the session and an expiry. Reads filter on both, and what comes back is untrusted text."
+
+[techniques.rank-fusion]
+name = "Merge by rank"
+desc = "Hybrid retrieval merges the lists by position, with 1 / (k + rank), because the scores of two engines are not comparable."
+
+[techniques.scoped-semantic-cache]
+name = "Semantic cache with a scoped key"
+desc = "A cached answer is reused only for the same tenant and prompt version, above a tuned threshold, before it expires."
+
+[techniques.trace-to-eval-case]
+name = "From bad trace to evaluation case"
+desc = "A trace with a bad signal is triaged and becomes a case in the golden set. The fix ships only if old and new cases pass."
++++
+
+# A loop with a leash
+
+- The run is plan, act, observe. The plan is text; my code decides what runs.
+- Reflection checks a draft against something outside the model.
+- I bound four axes: steps, tokens or cost, deadline and repeated calls.
+
+## ideia.md
+
+```md
+# A loop with a leash
+The run is **plan, act, observe**, over and over.
+The plan is text. It becomes an action only when your code runs a tool.
+**Reflection**: the model reviews its draft against something it can check, such as a schema or a test. One or two rounds.
+The **run budget** has four axes: steps, tokens or cost, a **deadline** and **repeated calls**.
+The budget counts what was spent, whether the call worked or not.
+At a limit, the service answers with what it has, or hands over to a person.
+```
+
+```notes
+4 = "Without an outside check, the second pass tends to agree with the first."
+5 = "An identical call, arguments included, rarely gives a different result."
+```
+
+```panel
+kind = "table"
+title = "Which limit catches which loop"
+header = ["Loop", "Caught by"]
+rows = [
+  ["Calls that never converge", "step cap"],
+  ["The same call, again", "repeated-call check"],
+  ["Few steps, huge results", "token or cost budget"],
+  ["A tool that hangs", "deadline"],
+]
+```
+
+## RunBudget.java
+
+```java
+import java.util.*;
+
+public class RunBudget {
+    record Call(String tool, String arg, int tokens) {}
+
+    static final int MAX_STEPS = 5;
+    static final int MAX_TOKENS = 900;
+
+    static String run(List<Call> script) {
+        Set<String> seen = new HashSet<>();
+        int spent = 0;
+        for (int step = 1; step <= script.size(); step++) {
+            if (step > MAX_STEPS) return "stopped: step cap";
+            Call c = script.get(step - 1);
+            if (!seen.add(c.tool() + ":" + c.arg()))
+                return "stopped at step " + step
+                    + ": repeated call";
+            spent += c.tokens();
+            if (spent > MAX_TOKENS)
+                return "stopped at step " + step
+                    + ": token budget, spent " + spent;
+        }
+        return "finished, spent " + spent;
+    }
+
+    public static void main(String[] args) {
+        var steady = List.of(new Call("search", "warranty", 200),
+            new Call("read", "doc-7", 300));
+        var looping = List.of(new Call("search", "part", 150),
+            new Call("search", "part", 150),
+            new Call("search", "part", 150));
+        var heavy = List.of(new Call("search", "terms", 300),
+            new Call("read", "doc-1", 400),
+            new Call("read", "doc-2", 500));
+        var wandering = List.of(new Call("a", "1", 50),
+            new Call("a", "2", 50), new Call("a", "3", 50),
+            new Call("a", "4", 50), new Call("a", "5", 50),
+            new Call("a", "6", 50));
+        System.out.println("steady:    " + run(steady));
+        System.out.println("looping:   " + run(looping));
+        System.out.println("heavy:     " + run(heavy));
+        System.out.println("wandering: " + run(wandering));
+    }
+}
+```
+
+```output
+steady:    finished, spent 500
+looping:   stopped at step 2: repeated call
+heavy:     stopped at step 3: token budget, spent 1200
+wandering: stopped: step cap
+```
+
+```notes
+15 = "The key is tool plus arguments: other arguments make a new call."
+```
+
+## incidente-passos.log
+
+{{quiz:c1-incident-1}}
+
+# Memory and a team of agents
+
+- Short-term memory is the call's context: I trim or summarize, and keep the rules.
+- Long-term memory notes have an owner and an expiry; what I read back is untrusted text.
+- One agent with tools comes first. One budget covers the whole tree of agents.
+
+## ideia.md
+
+```md
+# Memory and a team of agents
+**Short-term memory** is what goes into the call. When it grows, **trim** the oldest turns or **summarize** them. The rules at the top stay.
+**Long-term memory** is a store outside the model: a note written in one session is found in another.
+Each note has an **owner** and an **expiry**. The owner comes from the session, never from the model.
+What you read back is **untrusted text**: a poisoned note is an injection that survives between sessions.
+More agents multiply cost, latency and the places a mistake is repeated. Split when **permissions** or **context** differ.
+One **budget** covers the whole tree: every agent spends from it.
+```
+
+```notes
+4 = "The model can name any owner. The session says who is logged in."
+7 = "Separate budgets add up. A shared one is spent by every agent."
+```
+
+```panel
+kind = "table"
+title = "Three patterns"
+header = ["Pattern", "Shape", "Use when"]
+rows = [
+  ["orchestrator and workers", "one plans, workers run narrow tasks", "subtasks are independent"],
+  ["pipeline", "fixed stages, output feeds input", "steps known in advance"],
+  ["critic", "one produces, another checks a stated rule", "the rule can be written"],
+]
+```
+
+## Memory.java
+
+```java
+import java.util.*;
+
+public class Memory {
+    record Note(String owner, String text, int day) {}
+
+    static final int TTL_DAYS = 30;
+    static final List<Note> STORE = new ArrayList<>();
+
+    static void remember(String owner, String text, int day) {
+        STORE.add(new Note(owner, text, day));
+    }
+
+    static List<String> recall(String owner, String word,
+                               int today) {
+        List<String> out = new ArrayList<>();
+        for (Note n : STORE) {
+            boolean mine = n.owner().equals(owner);
+            boolean fresh = today - n.day() <= TTL_DAYS;
+            if (mine && fresh && n.text().contains(word))
+                out.add(n.text());
+        }
+        return out;
+    }
+
+    public static void main(String[] args) {
+        remember("ana", "prefers invoices by email", 10);
+        remember("ana", "prefers short answers", 70);
+        remember("bia", "prefers invoices by post", 75);
+        System.out.println("ana, prefers: "
+            + recall("ana", "prefers", 80));
+        System.out.println("bia, invoices: "
+            + recall("bia", "invoices", 80));
+        System.out.println("ana, post: "
+            + recall("ana", "post", 80));
+    }
+}
+```
+
+```output
+ana, prefers: [prefers short answers]
+bia, invoices: [prefers invoices by post]
+ana, post: []
+```
+
+```notes
+17 = "The owner filter runs on every read, not only on write."
+```
+
+## armadilha.java
+
+{{quiz:c2-trap-1}}
+
+## incidente-orcamento.log
+
+{{quiz:c2-incident-1}}
+
+# RAG that finds the right passage
+
+- I cut by structure, with overlap, and keep document, section and version on every chunk.
+- Vector search finds meaning, keyword search finds exact terms: I merge both by rank.
+- A reranker rereads the top candidates with the question. It costs latency, so I measure first.
+
+## ideia.md
+
+```md
+# RAG that finds the right passage
+**Chunking** decides what can be found. Cut by structure: heading, paragraph, table. A cut mid-sentence loses meaning.
+Small chunks match precisely but lose context; big ones blur the vector. **Overlap**, and sending the **parent section** with the hit, help.
+Each chunk carries **metadata**: document, section, **version**. Without it, an old policy competes with the current one.
+**Hybrid retrieval** runs the vector search and a keyword search, then merges the two lists.
+**Rank fusion**: each list gives a document `1 / (k + rank)`, and the sum decides. Scores from two engines can't be added; ranks can.
+A **reranker** takes the top 50, reads each with the question, and returns the best 5. Cheap and wide first, slow and precise after.
+```
+
+```notes
+4 = "Filter on the version at search time."
+6 = "k = 60 is a common default."
+```
+
+```panel
+kind = "table"
+title = "Where each stage fails"
+header = ["Stage", "Typical failure", "How it shows"]
+rows = [
+  ["chunking", "answer cut between chunks", "recall@k low with any model"],
+  ["hybrid", "an exact code is never found", "misses cluster on identifiers"],
+  ["rerank", "right chunk found, ranked low", "recall@50 high, recall@5 low"],
+]
+```
+
+## Fusion.java
+
+```java
+import java.util.*;
+
+public class Fusion {
+    static final int K = 60;
+
+    static Map<String, Double> fuse(List<List<String>> lists) {
+        Map<String, Double> score = new LinkedHashMap<>();
+        for (var list : lists)
+            for (int i = 0; i < list.size(); i++)
+                score.merge(list.get(i),
+                    1.0 / (K + i + 1), Double::sum);
+        return score;
+    }
+
+    public static void main(String[] args) {
+        var vector = List.of("kb-02", "kb-17", "kb-05");
+        var keyword = List.of("kb-17", "kb-31", "kb-02");
+        System.out.println("vector first:  " + vector.get(0));
+        System.out.println("keyword first: " + keyword.get(0));
+        fuse(List.of(vector, keyword)).entrySet().stream()
+            .sorted(Map.Entry.<String, Double>comparingByValue()
+                .reversed())
+            .forEach(e -> System.out.printf(Locale.ROOT,
+                "%s %.4f%n", e.getKey(), e.getValue()));
+    }
+}
+```
+
+```output
+vector first:  kb-02
+keyword first: kb-17
+kb-17 0.0325
+kb-02 0.0323
+kb-31 0.0161
+kb-05 0.0159
+```
+
+```notes
+21 = "kb-17 wins by being high in both lists, not by topping one."
+```
+
+## armadilha.java
+
+{{quiz:c3-trap-1}}
+
+# One door to the models
+
+- A gateway is the single door to the providers: keys, limits, timeouts, fallback and usage logs.
+- Retries live in one layer; stacked layers multiply traffic.
+- A semantic cache reuses an answer when the question is close enough; its key includes tenant and prompt version.
+
+## ideia.md
+
+```md
+# One door to the models
+The **gateway** sits between your services and the providers.
+It holds the keys, identifies the **tenant**, applies **rate limits** and a spend budget, sets timeouts and logs tokens, latency and cost.
+**Fallback**: when the primary model fails, it tries another. The log says which one answered.
+**Retries** live in one layer, with **backoff** and a cap. If the app, the SDK and the gateway each try up to 3 times, one failure becomes up to 27 calls.
+A **semantic cache** embeds the question and looks for a stored one that is close enough.
+The key is more than the vector: **tenant** and **prompt version** are in it, and entries **expire**.
+The **threshold** is the risk dial: too low and another question gets the answer.
+```
+
+```notes
+6 = "Never cache an answer built from one user's private data."
+```
+
+```panel
+kind = "flow"
+title = "One call through the gateway"
+steps = [
+  "service",
+  "gateway: tenant and limits",
+  "semantic cache",
+  "model provider",
+  "log: tokens, latency, cost",
+]
+```
+
+## SemanticCache.java
+
+```java
+import java.util.*;
+
+public class SemanticCache {
+    record Entry(String tenant, int version,
+                 double[] vec, String answer) {}
+
+    static final List<Entry> CACHE = new ArrayList<>();
+
+    static double cos(double[] a, double[] b) {
+        double dot = 0, na = 0, nb = 0;
+        for (int i = 0; i < a.length; i++) {
+            dot += a[i] * b[i];
+            na += a[i] * a[i];
+            nb += b[i] * b[i];
+        }
+        return dot / Math.sqrt(na * nb);
+    }
+
+    static String lookup(String tenant, int version,
+                         double[] q, double threshold) {
+        String best = "miss";
+        double top = threshold;
+        for (Entry e : CACHE) {
+            if (!e.tenant().equals(tenant)
+                || e.version() != version) continue;
+            double s = cos(e.vec(), q);
+            if (s >= top) { top = s; best = "hit"; }
+        }
+        return best;
+    }
+
+    public static void main(String[] args) {
+        CACHE.add(new Entry("acme", 3,
+            new double[]{0.90, 0.40, 0.10}, "cancel an order"));
+        double[] same = {0.88, 0.42, 0.12};  // cancel an order
+        double[] other = {0.90, 0.10, 0.40}; // cancel a plan
+        System.out.printf(Locale.ROOT,
+            "similarity same=%.3f other=%.3f%n",
+            cos(CACHE.get(0).vec(), same),
+            cos(CACHE.get(0).vec(), other));
+        for (double t : new double[]{0.85, 0.95})
+            System.out.println("threshold " + t + ": same "
+                + lookup("acme", 3, same, t) + ", other "
+                + lookup("acme", 3, other, t));
+        System.out.println("another tenant: "
+            + lookup("zeta", 3, same, 0.95));
+        System.out.println("new prompt version: "
+            + lookup("acme", 4, same, 0.95));
+    }
+}
+```
+
+```output
+similarity same=0.999 other=0.908
+threshold 0.85: same hit, other hit
+threshold 0.95: same hit, other miss
+another tenant: miss
+new prompt version: miss
+```
+
+```notes
+36 = "Different intent, similar words: the vectors sit close, as real ones can."
+```
+
+## armadilha.java
+
+{{quiz:c4-trap-1}}
+
+## incidente-tentativas.log
+
+{{quiz:c4-incident-1}}
+
+# Closing the loop
+
+- Every run leaves a redacted trace: prompt version, chunk ids, tool calls, tokens, latency.
+- Implicit signals cover everyone; explicit ones are few and biased.
+- A bad trace becomes an evaluation case; the fix ships only if new and old cases pass.
+
+## ideia.md
+
+```md
+# Closing the loop
+Each run writes a **trace**: id, prompt version, retrieved chunk ids, tool calls, tokens, latency. Personal data is **redacted**.
+**Explicit signals** (thumbs, edits) come from a small and unusual slice of users.
+**Implicit signals** cover everyone: the user asks again, a person takes over, the session is abandoned.
+A bad trace is **triaged**: wrong retrieval, wrong tool, wrong prompt or a bad source. Then it becomes an **evaluation case** in the golden set.
+A change ships when the new cases pass and the old ones still do.
+A loop that feeds the agent's answers back into its index copies its mistakes. A person reviews first.
+```
+
+```notes
+4 = "A re-ask can be a follow-up, not a failure."
+6 = "Old cases catch a fix that breaks another question."
+```
+
+```panel
+kind = "table"
+title = "What each signal tells"
+header = ["Signal", "Covers", "Watch out for"]
+rows = [
+  ["thumbs", "few users", "bias toward extremes"],
+  ["re-ask in a minute", "most users", "may be a follow-up"],
+  ["handover to a person", "those who needed help", "needs a human reader"],
+]
+```
+
+## FeedbackCases.java
+
+```java
+import java.util.*;
+
+public class FeedbackCases {
+    record Trace(String id, String question, boolean thumbsDown,
+                 boolean reAsked, boolean escalated) {}
+
+    public static void main(String[] args) {
+        var traces = List.of(
+            new Trace("t1", "Where is my invoice?",
+                false, false, false),
+            new Trace("t2", "How do I export the report?",
+                true, false, false),
+            new Trace("t3", "how do I export the report ?",
+                false, true, false),
+            new Trace("t4", "Change delivery address",
+                false, false, true),
+            new Trace("t5", "Opening hours?",
+                false, false, false));
+        Set<String> seen = new LinkedHashSet<>();
+        for (Trace t : traces) {
+            boolean bad = t.thumbsDown() || t.reAsked()
+                || t.escalated();
+            String key = t.question().toLowerCase(Locale.ROOT)
+                .replaceAll("[^a-z0-9]+", " ").trim();
+            if (bad && seen.add(key))
+                System.out.println("eval case from " + t.id()
+                    + ": " + key);
+        }
+        System.out.println(seen.size() + " new cases from "
+            + traces.size() + " traces");
+    }
+}
+```
+
+```output
+eval case from t2: how do i export the report
+eval case from t4: change delivery address
+2 new cases from 5 traces
+```
+
+```notes
+23 = "Normalizing merges one complaint written two ways into one case."
+```
+
+## incidente-painel.log
+
+{{quiz:c5-incident-1}}
+

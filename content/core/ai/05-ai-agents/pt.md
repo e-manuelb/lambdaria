@@ -1,0 +1,499 @@
++++
+title = "Agentes, recuperação e os serviços ao redor"
+npc = "Mestra Ariadne Fio"
+hello = [
+  "Cada fio desta tapeçaria é uma chamada. Solte um, e o pano inteiro se desfaz.",
+  "Não proíbo o agente de vagar. Amarro um fio na cintura dele e conto quanto ele desenrola.",
+]
+after = "Um laço sem coleira é uma conta sem teto. Amarre o fio antes de soltar."
+
+[techniques.run-budget]
+name = "Orçamento da rodada inteira"
+desc = "Passos, tokens ou custo, um prazo e chamadas repetidas são limitados para a rodada toda. Toda chamada conta, deu certo ou não, e a parada devolve uma resposta controlada."
+
+[techniques.scoped-memory]
+name = "Memória com dono e validade"
+desc = "Cada nota leva o dono tirado da sessão e uma validade. A leitura filtra pelos dois, e o que volta é texto não confiável."
+
+[techniques.rank-fusion]
+name = "Fundir por posição"
+desc = "A busca híbrida funde as listas pela posição, com 1 / (k + posição), porque as notas de dois motores não se comparam."
+
+[techniques.scoped-semantic-cache]
+name = "Cache semântico com chave delimitada"
+desc = "Uma resposta em cache só é reaproveitada para o mesmo tenant e a mesma versão do prompt, acima de um limite calibrado e antes de expirar."
+
+[techniques.trace-to-eval-case]
+name = "Do trace ruim ao caso de avaliação"
+desc = "Um trace com sinal ruim é triado e vira caso do golden set. A correção só sai se os casos antigos e os novos passam."
++++
+
+# Um laço com coleira
+
+- A rodada é planejar, agir, observar. O plano é texto; meu código decide o que roda.
+- A reflexão confere um rascunho contra algo fora do modelo.
+- Limito quatro eixos: passos, tokens ou custo, prazo e chamadas repetidas.
+
+## ideia.md
+
+```md
+# Um laço com coleira
+A rodada é **planejar, agir, observar**, de novo e de novo.
+O plano é texto. Só vira ação quando o seu código executa uma tool.
+**Reflexão**: o modelo revisa o rascunho contra algo que ele pode checar, como um schema ou um teste. Uma ou duas voltas.
+O **orçamento da rodada** tem quatro eixos: passos, tokens ou custo, um **prazo** e **chamadas repetidas**.
+O orçamento conta o que foi gasto, a chamada tendo dado certo ou não.
+No limite, o serviço responde com o que tem, ou passa para uma pessoa.
+```
+
+```notes
+4 = "Sem checagem externa, a segunda passada tende a concordar com a primeira."
+5 = "Chamada idêntica, argumentos incluídos, raramente dá resultado diferente."
+```
+
+```panel
+kind = "table"
+title = "Qual limite pega qual laço"
+header = ["Laço", "Pego por"]
+rows = [
+  ["Chamadas que nunca convergem", "teto de passos"],
+  ["A mesma chamada, de novo", "checagem de repetição"],
+  ["Poucos passos, resultados enormes", "orçamento de tokens ou custo"],
+  ["Uma tool que trava", "prazo"],
+]
+```
+
+## OrcamentoRodada.java
+
+```java
+import java.util.*;
+
+public class OrcamentoRodada {
+    record Chamada(String tool, String arg, int tokens) {}
+
+    static final int MAX_PASSOS = 5;
+    static final int MAX_TOKENS = 900;
+
+    static String rodar(List<Chamada> roteiro) {
+        Set<String> vistas = new HashSet<>();
+        int gasto = 0;
+        for (int passo = 1; passo <= roteiro.size(); passo++) {
+            if (passo > MAX_PASSOS) return "parou: teto de passos";
+            Chamada c = roteiro.get(passo - 1);
+            if (!vistas.add(c.tool() + ":" + c.arg()))
+                return "parou no passo " + passo
+                    + ": chamada repetida";
+            gasto += c.tokens();
+            if (gasto > MAX_TOKENS)
+                return "parou no passo " + passo
+                    + ": orcamento de tokens, gasto " + gasto;
+        }
+        return "terminou, gasto " + gasto;
+    }
+
+    public static void main(String[] args) {
+        var estavel = List.of(new Chamada("buscar", "garantia", 200),
+            new Chamada("ler", "doc-7", 300));
+        var emLaco = List.of(new Chamada("buscar", "peca", 150),
+            new Chamada("buscar", "peca", 150),
+            new Chamada("buscar", "peca", 150));
+        var pesado = List.of(new Chamada("buscar", "termos", 300),
+            new Chamada("ler", "doc-1", 400),
+            new Chamada("ler", "doc-2", 500));
+        var vagando = List.of(new Chamada("a", "1", 50),
+            new Chamada("a", "2", 50), new Chamada("a", "3", 50),
+            new Chamada("a", "4", 50), new Chamada("a", "5", 50),
+            new Chamada("a", "6", 50));
+        System.out.println("estavel: " + rodar(estavel));
+        System.out.println("em laco: " + rodar(emLaco));
+        System.out.println("pesado:  " + rodar(pesado));
+        System.out.println("vagando: " + rodar(vagando));
+    }
+}
+```
+
+```output
+estavel: terminou, gasto 500
+em laco: parou no passo 2: chamada repetida
+pesado:  parou no passo 3: orcamento de tokens, gasto 1200
+vagando: parou: teto de passos
+```
+
+```notes
+15 = "A chave é tool mais argumentos: outros argumentos são outra chamada."
+```
+
+## incidente-passos.log
+
+{{quiz:c1-incident-1}}
+
+# Memória e um time de agentes
+
+- A memória de curto prazo é o contexto da chamada: corto ou resumo, e mantenho as regras.
+- As notas de longo prazo têm dono e validade; o que leio de volta é texto não confiável.
+- Primeiro um agente com tools. Um orçamento cobre a árvore toda de agentes.
+
+## ideia.md
+
+```md
+# Memória e um time de agentes
+A **memória de curto prazo** é o que vai na chamada. Quando cresce, **corte** os turnos mais antigos ou **resuma**-os. As regras do topo ficam.
+A **memória de longo prazo** é um repositório fora do modelo: a nota escrita numa sessão é achada em outra.
+Cada nota tem um **dono** e uma **validade**. O dono vem da sessão, nunca do modelo.
+O que você lê de volta é **texto não confiável**: uma nota envenenada é uma injeção que sobrevive entre sessões.
+Mais agentes multiplicam custo, latência e os lugares onde um erro se repete. Divida quando **permissões** ou **contexto** forem diferentes.
+Um **orçamento** cobre a árvore toda: todo agente gasta dele.
+```
+
+```notes
+4 = "O modelo pode citar qualquer dono. A sessão diz quem está logado."
+7 = "Orçamentos separados se somam. Um compartilhado é gasto por todo agente."
+```
+
+```panel
+kind = "table"
+title = "Três padrões"
+header = ["Padrão", "Formato", "Use quando"]
+rows = [
+  ["orquestrador e operários", "um planeja, operários rodam tarefas estreitas", "subtarefas independentes"],
+  ["esteira", "etapas fixas, a saída vira entrada", "passos conhecidos de antemão"],
+  ["crítico", "um produz, outro confere uma regra declarada", "a regra dá para escrever"],
+]
+```
+
+## Memoria.java
+
+```java
+import java.util.*;
+
+public class Memoria {
+    record Nota(String dono, String texto, int dia) {}
+
+    static final int VALIDADE_DIAS = 30;
+    static final List<Nota> REPOSITORIO = new ArrayList<>();
+
+    static void lembrar(String dono, String texto, int dia) {
+        REPOSITORIO.add(new Nota(dono, texto, dia));
+    }
+
+    static List<String> recuperar(String dono, String palavra,
+                                  int hoje) {
+        List<String> saida = new ArrayList<>();
+        for (Nota n : REPOSITORIO) {
+            boolean minha = n.dono().equals(dono);
+            boolean fresca = hoje - n.dia() <= VALIDADE_DIAS;
+            if (minha && fresca && n.texto().contains(palavra))
+                saida.add(n.texto());
+        }
+        return saida;
+    }
+
+    public static void main(String[] args) {
+        lembrar("ana", "prefere fatura por email", 10);
+        lembrar("ana", "prefere respostas curtas", 70);
+        lembrar("bia", "prefere fatura por correio", 75);
+        System.out.println("ana, prefere: "
+            + recuperar("ana", "prefere", 80));
+        System.out.println("bia, fatura: "
+            + recuperar("bia", "fatura", 80));
+        System.out.println("ana, correio: "
+            + recuperar("ana", "correio", 80));
+    }
+}
+```
+
+```output
+ana, prefere: [prefere respostas curtas]
+bia, fatura: [prefere fatura por correio]
+ana, correio: []
+```
+
+```notes
+17 = "O filtro de dono roda em toda leitura, não só na escrita."
+```
+
+## armadilha.java
+
+{{quiz:c2-trap-1}}
+
+## incidente-orcamento.log
+
+{{quiz:c2-incident-1}}
+
+# RAG que acha o trecho certo
+
+- Corto pela estrutura, com sobreposição, e guardo documento, seção e versão em cada trecho.
+- A busca vetorial acha sentido, a de palavra-chave acha termo exato: fundo as duas por posição.
+- Um reranker relê os melhores candidatos com a pergunta. Custa latência, então meço antes.
+
+## ideia.md
+
+```md
+# RAG que acha o trecho certo
+O **chunking** decide o que pode ser achado. Corte pela estrutura: título, parágrafo, tabela. Corte no meio da frase perde sentido.
+Trechos pequenos casam com precisão mas perdem contexto; grandes borram o vetor. **Sobreposição**, e mandar a **seção-mãe** junto do acerto, ajudam.
+Cada trecho leva **metadados**: documento, seção, **versão**. Sem isso, uma política velha compete com a atual.
+A **busca híbrida** roda a busca vetorial e uma busca por palavra-chave, depois funde as duas listas.
+**Fusão por posição**: cada lista dá ao documento `1 / (k + posição)`, e a soma decide. Notas de dois motores não se somam; posições sim.
+Um **reranker** pega os 50 melhores, lê cada um com a pergunta e devolve os 5 melhores. Barato e largo primeiro, lento e preciso depois.
+```
+
+```notes
+4 = "Filtre pela versão na hora da busca."
+6 = "k = 60 é um padrão comum."
+```
+
+```panel
+kind = "table"
+title = "Onde cada etapa falha"
+header = ["Etapa", "Falha típica", "Como aparece"]
+rows = [
+  ["chunking", "resposta cortada entre trechos", "recall@k baixo com qualquer modelo"],
+  ["híbrida", "um código exato nunca é achado", "erros se concentram em identificadores"],
+  ["rerank", "trecho certo achado, mal posicionado", "recall@50 alto, recall@5 baixo"],
+]
+```
+
+## Fusao.java
+
+```java
+import java.util.*;
+
+public class Fusao {
+    static final int K = 60;
+
+    static Map<String, Double> fundir(List<List<String>> listas) {
+        Map<String, Double> nota = new LinkedHashMap<>();
+        for (var lista : listas)
+            for (int i = 0; i < lista.size(); i++)
+                nota.merge(lista.get(i),
+                    1.0 / (K + i + 1), Double::sum);
+        return nota;
+    }
+
+    public static void main(String[] args) {
+        var vetor = List.of("kb-02", "kb-17", "kb-05");
+        var palavra = List.of("kb-17", "kb-31", "kb-02");
+        System.out.println("vetor primeiro:   " + vetor.get(0));
+        System.out.println("palavra primeiro: " + palavra.get(0));
+        fundir(List.of(vetor, palavra)).entrySet().stream()
+            .sorted(Map.Entry.<String, Double>comparingByValue()
+                .reversed())
+            .forEach(e -> System.out.printf(Locale.ROOT,
+                "%s %.4f%n", e.getKey(), e.getValue()));
+    }
+}
+```
+
+```output
+vetor primeiro:   kb-02
+palavra primeiro: kb-17
+kb-17 0.0325
+kb-02 0.0323
+kb-31 0.0161
+kb-05 0.0159
+```
+
+```notes
+21 = "O kb-17 vence por estar alto nas duas listas, não por liderar uma."
+```
+
+## armadilha.java
+
+{{quiz:c3-trap-1}}
+
+# Uma porta para os modelos
+
+- O gateway é a porta única para os provedores: chaves, limites, timeouts, fallback e logs de uso.
+- Retentativas ficam em uma camada; camadas empilhadas multiplicam o tráfego.
+- O cache semântico reaproveita uma resposta quando a pergunta é próxima o bastante; a chave inclui tenant e versão do prompt.
+
+## ideia.md
+
+```md
+# Uma porta para os modelos
+O **gateway** fica entre os seus serviços e os provedores.
+Ele guarda as chaves, identifica o **tenant**, aplica **limites de taxa** e um orçamento de gasto, define timeouts e registra tokens, latência e custo.
+**Fallback**: quando o modelo principal falha, ele tenta outro. O log diz qual respondeu.
+**Retentativas** ficam em uma camada, com **backoff** e um teto. Se o app, o SDK e o gateway tentam até 3 vezes cada, uma falha vira até 27 chamadas.
+Um **cache semântico** gera o embedding da pergunta e procura uma guardada que seja próxima o bastante.
+A chave é mais que o vetor: **tenant** e **versão do prompt** entram nela, e as entradas **expiram**.
+O **limite** é o botão do risco: baixo demais, e outra pergunta recebe a resposta.
+```
+
+```notes
+6 = "Nunca coloque em cache uma resposta montada com dados privados de um usuário."
+```
+
+```panel
+kind = "flow"
+title = "Uma chamada pelo gateway"
+steps = [
+  "serviço",
+  "gateway: tenant e limites",
+  "cache semântico",
+  "provedor do modelo",
+  "log: tokens, latência, custo",
+]
+```
+
+## CacheSemantico.java
+
+```java
+import java.util.*;
+
+public class CacheSemantico {
+    record Entrada(String tenant, int versao,
+                   double[] vet, String resposta) {}
+
+    static final List<Entrada> CACHE = new ArrayList<>();
+
+    static double cos(double[] a, double[] b) {
+        double dot = 0, na = 0, nb = 0;
+        for (int i = 0; i < a.length; i++) {
+            dot += a[i] * b[i];
+            na += a[i] * a[i];
+            nb += b[i] * b[i];
+        }
+        return dot / Math.sqrt(na * nb);
+    }
+
+    static String consultar(String tenant, int versao,
+                            double[] q, double limite) {
+        String melhor = "falha";
+        double topo = limite;
+        for (Entrada e : CACHE) {
+            if (!e.tenant().equals(tenant)
+                || e.versao() != versao) continue;
+            double s = cos(e.vet(), q);
+            if (s >= topo) { topo = s; melhor = "acerto"; }
+        }
+        return melhor;
+    }
+
+    public static void main(String[] args) {
+        CACHE.add(new Entrada("acme", 3,
+            new double[]{0.90, 0.40, 0.10}, "cancelar um pedido"));
+        double[] igual = {0.88, 0.42, 0.12};  // cancelar um pedido
+        double[] outra = {0.90, 0.10, 0.40}; // cancelar um plano
+        System.out.printf(Locale.ROOT,
+            "similaridade igual=%.3f outra=%.3f%n",
+            cos(CACHE.get(0).vet(), igual),
+            cos(CACHE.get(0).vet(), outra));
+        for (double t : new double[]{0.85, 0.95})
+            System.out.println("limite " + t + ": igual "
+                + consultar("acme", 3, igual, t) + ", outra "
+                + consultar("acme", 3, outra, t));
+        System.out.println("outro tenant: "
+            + consultar("zeta", 3, igual, 0.95));
+        System.out.println("nova versao do prompt: "
+            + consultar("acme", 4, igual, 0.95));
+    }
+}
+```
+
+```output
+similaridade igual=0.999 outra=0.908
+limite 0.85: igual acerto, outra acerto
+limite 0.95: igual acerto, outra falha
+outro tenant: falha
+nova versao do prompt: falha
+```
+
+```notes
+36 = "Intenção diferente, palavras parecidas: os vetores ficam próximos, como podem ficar os reais."
+```
+
+## armadilha.java
+
+{{quiz:c4-trap-1}}
+
+## incidente-tentativas.log
+
+{{quiz:c4-incident-1}}
+
+# Fechando o ciclo
+
+- Toda rodada deixa um trace ocultado: versão do prompt, ids dos trechos, tools, tokens, latência.
+- Sinais implícitos cobrem todo mundo; os explícitos são poucos e enviesados.
+- Um trace ruim vira caso de avaliação; a correção só sai se os casos novos e antigos passam.
+
+## ideia.md
+
+```md
+# Fechando o ciclo
+Cada rodada grava um **trace**: id, versão do prompt, ids dos trechos recuperados, chamadas de tool, tokens, latência. O dado pessoal é **ocultado**.
+Os **sinais explícitos** (polegar, edições) vêm de uma fatia pequena e atípica dos usuários.
+Os **sinais implícitos** cobrem todo mundo: o usuário pergunta de novo, uma pessoa assume, a sessão é abandonada.
+Um trace ruim é **triado**: busca errada, tool errada, prompt errado ou fonte ruim. Depois vira um **caso de avaliação** no golden set.
+Uma mudança sai quando os casos novos passam e os antigos continuam passando.
+Um ciclo que devolve as respostas do agente ao índice copia os erros dele. Uma pessoa revisa antes.
+```
+
+```notes
+4 = "Repergunta pode ser continuação, não falha."
+6 = "Casos antigos pegam uma correção que quebra outra pergunta."
+```
+
+```panel
+kind = "table"
+title = "O que cada sinal diz"
+header = ["Sinal", "Cobre", "Cuidado"]
+rows = [
+  ["polegar", "poucos usuários", "viés para os extremos"],
+  ["repergunta em um minuto", "a maioria", "pode ser continuação"],
+  ["passagem para uma pessoa", "quem precisou de ajuda", "exige leitor humano"],
+]
+```
+
+## CasosDeFeedback.java
+
+```java
+import java.util.*;
+
+public class CasosDeFeedback {
+    record Trace(String id, String pergunta, boolean polegarBaixo,
+                 boolean repergunta, boolean escalou) {}
+
+    public static void main(String[] args) {
+        var traces = List.of(
+            new Trace("t1", "Cade minha fatura?",
+                false, false, false),
+            new Trace("t2", "Como exporto o relatorio?",
+                true, false, false),
+            new Trace("t3", "como exporto o relatorio ?",
+                false, true, false),
+            new Trace("t4", "Mudar endereco de entrega",
+                false, false, true),
+            new Trace("t5", "Horario de atendimento?",
+                false, false, false));
+        Set<String> vistos = new LinkedHashSet<>();
+        for (Trace t : traces) {
+            boolean ruim = t.polegarBaixo() || t.repergunta()
+                || t.escalou();
+            String chave = t.pergunta().toLowerCase(Locale.ROOT)
+                .replaceAll("[^a-z0-9]+", " ").trim();
+            if (ruim && vistos.add(chave))
+                System.out.println("caso de avaliacao de " + t.id()
+                    + ": " + chave);
+        }
+        System.out.println(vistos.size() + " casos novos de "
+            + traces.size() + " traces");
+    }
+}
+```
+
+```output
+caso de avaliacao de t2: como exporto o relatorio
+caso de avaliacao de t4: mudar endereco de entrega
+2 casos novos de 5 traces
+```
+
+```notes
+23 = "Normalizar junta uma reclamação escrita de dois jeitos num caso só."
+```
+
+## incidente-painel.log
+
+{{quiz:c5-incident-1}}
+
