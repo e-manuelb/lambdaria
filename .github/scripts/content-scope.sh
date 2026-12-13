@@ -1,9 +1,20 @@
 #!/usr/bin/env bash
 # Decides which examples jobs of the `content` workflow a pull request needs.
 #
-# Reads the changed files, one path per line, on stdin. Prints one line per
-# track, `java=true` or `java=false`, ready for $GITHUB_OUTPUT. An empty list
-# (push to main) runs every track.
+# Reads the changed files, one path per line, on stdin. Prints two lines per
+# track, ready for $GITHUB_OUTPUT:
+#
+#   java=true|false         run the track's examples job or not;
+#   java_masters=<a>,<b>    the masters to run, keyed as the content tool
+#                           does (`core/ai/01-llms-rag`, `java/jvm/01-...`),
+#                           for `run-examples --masters`. Empty means the
+#                           full set.
+#
+# An empty list (push to main), or a change outside content/ that can change
+# every example, runs every track's full set. A changed file inside a master
+# folder adds that master; any other file of a track (island or track
+# level, like pt.toml) runs that track's full set, the safe side. A deleted
+# master is still listed: the content tool warns about it and skips it.
 #
 # To add a track: add it to TRACKS and to track_pattern below, then give its
 # job in content.yml the same `needs` and `if` as the others.
@@ -28,11 +39,31 @@ track_pattern() {
   esac
 }
 
-declare -A run
-for track in "${TRACKS[@]}"; do run[$track]=false; done
+# run[track]: run the job. full[track]: run its full set. masters[track]:
+# the master keys seen, one per line.
+declare -A run full masters
+for track in "${TRACKS[@]}"; do
+  run[$track]=false
+  full[$track]=false
+  masters[$track]=""
+done
 
 all() {
-  for track in "${TRACKS[@]}"; do run[$track]=true; done
+  for track in "${TRACKS[@]}"; do
+    run[$track]=true
+    full[$track]=true
+  done
+}
+
+# select_for <track> <master key, or empty for the full set>
+select_for() {
+  local track=$1 key=$2
+  run[$track]=true
+  if [ -n "$key" ]; then
+    masters[$track]+="$key"$'\n'
+  else
+    full[$track]=true
+  fi
 }
 
 # Does a core master (or island, or the core root) have code in `track`?
@@ -56,21 +87,26 @@ core_has_track() {
 
 # A file inside content/<folder>/.
 content_file() {
-  local file=$1 folder dir track
+  local file=$1 folder dir track key=""
   folder=${file#content/}
   folder=${folder%%/*}
+  # A file inside a master folder, content/<folder>/<island>/<NN-master>/...,
+  # names that master; its key is the path without `content/`.
+  if [[ $file =~ ^content/([^/]+/[^/]+/[^/]+)/ ]]; then
+    key=${BASH_REMATCH[1]}
+  fi
   if [ "$folder" = core ]; then
-    # The changed file's own folder: a master folder, or (for island and
-    # core-root files like pt.toml) the whole island or core, which is
+    # The master's folder, or (for island and core-root files like
+    # pt.toml) the file's own folder: the whole island or core, which is
     # the safe side.
-    dir=$(dirname "$file")
+    if [ -n "$key" ]; then dir=content/$key; else dir=$(dirname "$file"); fi
     for track in "${TRACKS[@]}"; do
-      if core_has_track "$dir" "$track"; then run[$track]=true; fi
+      if core_has_track "$dir" "$track"; then select_for "$track" "$key"; fi
     done
   else
     # content/<track>/...; folders without a runner (go, python) run nothing.
     for track in "${TRACKS[@]}"; do
-      if [ "$folder" = "$track" ]; then run[$track]=true; fi
+      if [ "$folder" = "$track" ]; then select_for "$track" "$key"; fi
     done
   fi
 }
@@ -104,4 +140,10 @@ if [ "$seen_any" = false ]; then all; fi
 
 for track in "${TRACKS[@]}"; do
   echo "$track=${run[$track]}"
+  list=""
+  if [ "${run[$track]}" = true ] && [ "${full[$track]}" = false ]; then
+    # Sorted, once each, comma-separated.
+    list=$(printf '%s' "${masters[$track]}" | sort -u | paste -sd, -)
+  fi
+  echo "${track}_masters=$list"
 done

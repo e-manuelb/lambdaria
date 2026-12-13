@@ -44,8 +44,11 @@ jobs:
   # language, or something that can change every track (the content tool,
   # content/i18n.toml, this workflow). Docs and the recorded views under
   # crates/content/tests/golden run no examples job. A push to main runs
-  # every job. The rules live in .github/scripts/content-scope.sh, with
-  # their tests next to it.
+  # every job. On a pull request, a job runs only the masters the pull
+  # request changed (`<track>_masters`, passed as `--masters`); an empty
+  # list means the full set (push to main, an island or track file, the
+  # content tool, ...). The rules live in .github/scripts/content-scope.sh,
+  # with their tests next to it.
   # To add a track (kotlin, python): add it to TRACKS in that script, add
   # its output below, and give its job the same `needs` and `if` as the
   # others.
@@ -57,7 +60,9 @@ jobs:
     timeout-minutes: 5
     outputs:
       java: ${{ steps.scope.outputs.java }}
+      java_masters: ${{ steps.scope.outputs.java_masters }}
       rust: ${{ steps.scope.outputs.rust }}
+      rust_masters: ${{ steps.scope.outputs.rust_masters }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -80,6 +85,11 @@ jobs:
     if: needs.scope.outputs.java == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # The masters to run; empty runs the full set. Read from the
+    # environment, never pasted into the scripts, so a folder name cannot
+    # inject shell code.
+    env:
+      MASTERS: ${{ needs.scope.outputs.java_masters }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -116,14 +126,22 @@ jobs:
       - name: Run tests (with Java)
         run: cargo test -p lambdaria-content --locked --test run -- --ignored --skip rust_ --skip sqlx_
 
+      # `args` is a Bash array, so `--masters` is passed only when the
+      # list is not empty, and the list stays one argument.
       - name: Run the PT examples
-        run: cargo run -p lambdaria-content --release --locked -- run-examples content --track java --lang pt
+        run: |
+          args=()
+          if [ -n "$MASTERS" ]; then args=(--masters "$MASTERS"); fi
+          cargo run -p lambdaria-content --release --locked -- run-examples content --track java --lang pt "${args[@]}"
 
       # The EN code is a translated copy with its own re-run outputs (owner
       # decision 1 of the C0 plan). Only masters with an `en.md` have EN
       # examples, so islands without English yet are skipped, not failed.
       - name: Run the EN examples
-        run: cargo run -p lambdaria-content --release --locked -- run-examples content --track java --lang en
+        run: |
+          args=()
+          if [ -n "$MASTERS" ]; then args=(--masters "$MASTERS"); fi
+          cargo run -p lambdaria-content --release --locked -- run-examples content --track java --lang en "${args[@]}"
 
   rust-examples:
     name: rust-examples
@@ -153,6 +171,8 @@ jobs:
           --health-retries 15
     env:
       DATABASE_URL: postgres://lambdaria:lambdaria-ci@localhost:5432/lambdaria
+      # The masters to run; empty runs the full set (see java-examples).
+      MASTERS: ${{ needs.scope.outputs.rust_masters }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -199,7 +219,13 @@ jobs:
         run: cargo test -p lambdaria-content --locked --test run -- --ignored rust_ sqlx_
 
       - name: Run the PT examples
-        run: cargo run -p lambdaria-content --release --locked -- run-examples content --track rust --lang pt
+        run: |
+          args=()
+          if [ -n "$MASTERS" ]; then args=(--masters "$MASTERS"); fi
+          cargo run -p lambdaria-content --release --locked -- run-examples content --track rust --lang pt "${args[@]}"
 
       - name: Run the EN examples
-        run: cargo run -p lambdaria-content --release --locked -- run-examples content --track rust --lang en
+        run: |
+          args=()
+          if [ -n "$MASTERS" ]; then args=(--masters "$MASTERS"); fi
+          cargo run -p lambdaria-content --release --locked -- run-examples content --track rust --lang en "${args[@]}"
