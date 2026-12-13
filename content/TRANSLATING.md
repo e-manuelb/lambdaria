@@ -111,6 +111,36 @@ The same rules apply, plus these:
   the EN identifiers: re-run it, never translate it. The English text of
   the message stays English in PT too, as the compiler prints it.
 
+### Kotlin code
+
+The Kotlin track (C2) also writes its code for the lesson; the Atlas never
+ran Kotlin, so every output is new. The same rules apply, plus these:
+
+- **Both copies are written together.** PT code uses Portuguese
+  identifiers **in ASCII** (`preco`, `quantidade`, `retirar`: no accents,
+  as in Rust); its strings and comments may use accents (`"só restam"`),
+  since the examples print UTF-8. EN code uses English ones. Same line
+  count, line for line.
+- **File names are `<name>.kt`,** with ASCII letters, digits and `_` only,
+  not starting with a digit, translated with the code: `preco.kt` in PT,
+  `price.kt` in EN. A file of top-level functions gets the class
+  `<Name>Kt` (`PrecoKt`, `PriceKt`); a file that declares one main class
+  is named after it (`CalculadoraTest.kt` and `class CalculadoraTest`).
+  The `##` heading carries the file name, and the shown command follows
+  it: the jar (`preco.jar`) and the class (`PrecoKt`) are renamed too.
+- **The pinned compiler and the pin table only**
+  (`crates/content/data/kotlin-examples/`). `files.deps` names pins, never
+  coordinates; a library missing from the table is a Dev PR first.
+- **Deterministic programs only,** as for Rust: no `HashMap`/`HashSet`
+  order (use `sortedBy`, `toSortedMap` or a `List`), no coroutine
+  interleaving in the output (`await` first, then print in a fixed order),
+  no timings, identity hashes (`Object.toString()` of a class without
+  `toString`), addresses or unseeded random numbers, no network beyond the
+  local PostgreSQL. Ktor examples use `testApplication` and open no port.
+- **Compiler messages are real** (`kotlinc <file>` examples). They quote
+  the code, so the EN message quotes the EN identifiers: re-run it, never
+  translate it. The English text of the message stays English in PT too.
+
 ## Real outputs: re-run, never translate
 
 Every `output` block is the real output of running its code (spec 7.1). If the
@@ -122,13 +152,17 @@ by **running the EN code**, never by translating the PT output.
 - Rust examples run on the pinned toolchain, each as its `files.command`
   says (`cargo run`, `build`, `test` or `clippy`), with the pinned crates
   ([content-format.md](../docs/content-format.md), "Real outputs").
+- Kotlin examples are compiled with the pinned compiler on JDK 25 and run
+  as their `files.command` says (run, compile-only, JUnit test or
+  `javap`), with the pinned libraries of their `deps`.
 - `run-examples` runs every example of a language and compares what it
   prints with its `output` block; the `content` workflow runs it on the PT
   and the EN examples of every PR that touches `content/`, one job per
   track. Java needs a JDK 25 (from `JAVA_HOME`, or `java` on the `PATH`)
   and, for examples with `deps`, Maven (`mvn`); Rust needs the pinned
-  toolchain, and `DATABASE_URL` plus `psql` for the sqlx examples (see
-  CONTRIBUTING.md):
+  toolchain, and `DATABASE_URL` plus `psql` for the sqlx examples; Kotlin
+  needs a JDK 25 and Maven, and `DATABASE_URL` plus `psql` for the
+  examples with the `postgresql` pin (see CONTRIBUTING.md):
 
 ```sh
 cargo run -p lambdaria-content -- run-examples content --lang en --only <track>/<island>
@@ -137,7 +171,8 @@ cargo run -p lambdaria-content -- run-examples content --lang en --only <track>/
 - The comparison ignores carriage returns, trailing spaces on each line and
   trailing blank lines. For Java, stderr counts only when the recorded
   output shows an exception, as in the Atlas `conferir-java.js`; for Rust,
-  when it shows a panic. Rust paths, the generated package name, cargo's
+  when it shows a panic; for Kotlin, when it shows
+  `Exception in thread "main"`. Rust paths, the generated package name, cargo's
   status lines, the panic thread id and test times are normalized first
   (content-format.md).
 

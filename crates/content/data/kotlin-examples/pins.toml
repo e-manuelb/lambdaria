@@ -1,0 +1,68 @@
+# The library pin table of the Kotlin lesson examples (ADR 034, "Kotlin").
+#
+# An example's `files.deps` in `meta.toml` lists pin names only (the keys of
+# `[pins]` below), as a Rust example lists crate names. Each name maps to
+# one or more Maven coordinates with exact versions. `run-examples` resolves
+# them transitively with Maven and checks every resolved jar and its SHA-256
+# against `lock.txt`; anything not in the lock stops the run.
+#
+# A jar with `plugin = true` is a compiler plugin: it goes to the compiler as
+# `-Xplugin`, not on the classpath, and its version must be the compiler's.
+#
+# `kotlin-stdlib` is not listed: it is always on, at the compiler's version
+# (`kotlin-version.toml`).
+#
+# These libraries are not dependencies of Lambdaria: they exist only for the
+# examples. Adding or bumping one is a Dev PR that updates this table and the
+# lock together (see `lock.txt`), never a content PR.
+
+[pins]
+coroutines = [
+    { coordinate = "org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.11.0" },
+]
+coroutines-test = [
+    { coordinate = "org.jetbrains.kotlinx:kotlinx-coroutines-test-jvm:1.11.0" },
+]
+serialization-json = [
+    { coordinate = "org.jetbrains.kotlinx:kotlinx-serialization-json-jvm:1.13.0" },
+    { coordinate = "org.jetbrains.kotlin:kotlin-serialization-compiler-plugin-embeddable:2.5.0", plugin = true },
+]
+ktor-server = [
+    { coordinate = "io.ktor:ktor-server-core-jvm:3.6.2" },
+    { coordinate = "io.ktor:ktor-server-netty-jvm:3.6.2" },
+    { coordinate = "io.ktor:ktor-server-content-negotiation-jvm:3.6.2" },
+    { coordinate = "io.ktor:ktor-serialization-kotlinx-json-jvm:3.6.2" },
+    { coordinate = "io.ktor:ktor-server-status-pages-jvm:3.6.2" },
+    { coordinate = "io.ktor:ktor-server-call-logging-jvm:3.6.2" },
+    { coordinate = "io.ktor:ktor-server-rate-limit-jvm:3.6.2" },
+    { coordinate = "io.ktor:ktor-server-websockets-jvm:3.6.2" },
+]
+ktor-test = [
+    { coordinate = "io.ktor:ktor-server-test-host-jvm:3.6.2" },
+    { coordinate = "io.ktor:ktor-client-content-negotiation-jvm:3.6.2" },
+]
+exposed = [
+    { coordinate = "org.jetbrains.exposed:exposed-core:1.6.1" },
+    { coordinate = "org.jetbrains.exposed:exposed-jdbc:1.6.1" },
+]
+postgresql = [
+    { coordinate = "org.postgresql:postgresql:42.7.15" },
+]
+hikari = [
+    { coordinate = "com.zaxxer:HikariCP:7.1.0" },
+]
+kotlin-test-junit5 = [
+    { coordinate = "org.jetbrains.kotlin:kotlin-test-junit5:2.5.0" },
+]
+# The JUnit Platform console launcher of the test mode
+# (`java -jar libs/junit-platform-console-standalone.jar execute ...`), at
+# the platform version `kotlin-test-junit5` brings.
+junit-console = [
+    { coordinate = "org.junit.platform:junit-platform-console-standalone:1.10.1" },
+]
+slf4j-simple = [
+    { coordinate = "org.slf4j:slf4j-simple:2.0.20" },
+]
+jspecify = [
+    { coordinate = "org.jspecify:jspecify:1.0.1" },
+]
