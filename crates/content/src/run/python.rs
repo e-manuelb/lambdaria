@@ -470,10 +470,14 @@ pub fn sqlalchemy_url(admin: &str, name: &str) -> Option<String> {
 /// Whether an inherited environment variable is removed before an example
 /// runs: every `PYTHON*` variable (`PYTHONPATH`, `PYTHONHASHSEED`,
 /// `PYTHONWARNINGS`, ...), the tools' own settings, and anything that forces
-/// colors or names another environment or database.
+/// colors or names another environment or database. `CI` and
+/// `BUILD_NUMBER` go too: pytest stops shortening its summary lines when it
+/// sees them, so a CI run would print more than a reader's terminal.
 pub fn is_removed(name: &str) -> bool {
     const PREFIXES: [&str; 4] = ["PYTHON", "PYTEST_", "MYPY", "RUFF_"];
-    const NAMES: [&str; 9] = [
+    const NAMES: [&str; 11] = [
+        "CI",
+        "BUILD_NUMBER",
         "VIRTUAL_ENV",
         "CONDA_PREFIX",
         "FORCE_COLOR",
@@ -1512,10 +1516,12 @@ mod tests {
             "VIRTUAL_ENV",
             "FORCE_COLOR",
             "DATABASE_URL",
+            "CI",
+            "BUILD_NUMBER",
         ] {
             assert!(is_removed(name), "{name}");
         }
-        for name in ["PATH", "LANG", "TMPDIR", "USER"] {
+        for name in ["PATH", "LANG", "TMPDIR", "USER", "CIRCLE"] {
             assert!(!is_removed(name), "{name}");
         }
         let runner = PythonRunner::new(PathBuf::from("uv"), PathBuf::from("cache"));
