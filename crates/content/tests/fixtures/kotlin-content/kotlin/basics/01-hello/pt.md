@@ -62,7 +62,7 @@ fun main() {
 ```
 
 ```output
-preco.kt:3:6: error: 'val' cannot be reassigned.
+preco.kt:3:5: error: 'val' cannot be reassigned.
     preco = 12
     ^^^^^
 preco.kt:5:18: error: unsafe call on receiver of nullable type 'String?'. Consider using a safe call '?.' or non-null asserted call '!!.'.
