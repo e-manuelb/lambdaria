@@ -1,4 +1,4 @@
 id = "kotlin-collections"
 order = 3
 atlas_regions = []
-bosses = []
+bosses = ["kotlin-mutable-mirage"]
