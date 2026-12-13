@@ -109,6 +109,59 @@ t=4000s  203.0.113.20  asked [.br, authoritative]
 8 = "The .br NS expired at 3,600 s. The root's lasts 2 days: at t=4000 it is still cached."
 ```
 
+```rust name=resolver.rs
+use std::collections::HashMap;
+
+struct Answer {
+    value: &'static str,
+    expires_at: u64,
+}
+
+// whom it asks, what it stores, the answer and the TTL (s)
+const TREE: [(&str, &str, &str, u64); 3] = [
+    ("root", "NS of br.", "a.dns.br", 172800),
+    (".br", "NS of example", "ns1.prov", 3600),
+    ("authoritative", "A api", "203.0.113.20", 60),
+];
+
+fn resolve(cache: &mut HashMap<&str, Answer>, now: u64) -> String {
+    let mut asked = Vec::new();
+    let mut value = "";
+    for (who, key, answer, ttl) in TREE {
+        if cache.get(key).is_none_or(|r| now >= r.expires_at) {
+            asked.push(who);
+            cache.insert(key, Answer { value: answer, expires_at: now + ttl });
+        }
+        value = cache[key].value;
+    }
+    let who = if asked.is_empty() {
+        "nobody (cache)".to_string()
+    } else {
+        format!("[{}]", asked.join(", "))
+    };
+    format!("{value}  asked {who}")
+}
+
+fn main() {
+    let mut cache = HashMap::new();
+    for t in [0, 30, 61, 4000] {
+        println!("t={t:4}s  {}", resolve(&mut cache, t));
+    }
+}
+```
+
+```output
+t=   0s  203.0.113.20  asked [root, .br, authoritative]
+t=  30s  203.0.113.20  asked nobody (cache)
+t=  61s  203.0.113.20  asked [authoritative]
+t=4000s  203.0.113.20  asked [.br, authoritative]
+```
+
+```notes
+11 = "The .br NS expired at 3,600 s. The root's lasts 2 days: at t=4000 it is still cached."
+18 = "Each iteration is a referral. The resolver stores even the referrals."
+```
+
 ```panel
 kind = "list"
 title = "Measure it on your machine"
@@ -238,6 +291,127 @@ items = [
 ## incidente-failover-banco.log
 
 {{quiz:c2-incident-1}}
+
+# DNS cache in Rust {track=rust}
+
+- The standard library asks the operating system on every call, keeps nothing and hides the TTL.
+- A cache lives where you add one: a DNS library or your own code.
+- The policy is yours: follow the TTL that is left, cap it, keep failures for seconds.
+
+## ideia.md
+
+```md
+# Who keeps the old IP in a Rust service
+- `ToSocketAddrs` (used by `TcpStream::connect("host:port")`) asks the **operating system** on every call. The standard library has **no DNS cache** and hides the **TTL**.
+- The system and the resolver respect the TTL, as in any language.
+- The process only has the cache **your library or code** brings.
+- An HTTP client's **pool** keeps connections, not names: DNS is asked only when a connection opens.
+- A `SocketAddr` is just a number: nothing in it says when to ask again.
+```
+
+```notes
+4 = "In `hickory-resolver`: `positive_max_ttl`, and `negative_max_ttl` for failures."
+5 = "`reqwest` keeps an idle connection for 90 s by default. A busy one never goes idle."
+```
+
+## dns_cache.rs
+
+```rust
+const RECORD_TTL: u64 = 300; // set by the owner
+const MAX_TTL: u64 = 60; // our own cap, the record may say more
+
+struct Entry {
+    ip: &'static str,
+    expires_at: u64,
+}
+
+impl Entry {
+    fn left(&self, t: u64) -> String {
+        format!(", {} s left", self.expires_at - t)
+    }
+}
+
+struct Dns {
+    authoritative: &'static str,
+    resolver: Option<Entry>,
+    app: Option<Entry>,
+}
+
+impl Dns {
+    fn resolve(&mut self, t: u64) -> String {
+        if let Some(e) = self.app.as_ref().filter(|e| t < e.expires_at) {
+            return format!("{} ← app cache{}", e.ip, e.left(t));
+        }
+        let from = match self.resolver.as_ref().filter(|e| t < e.expires_at) {
+            Some(e) => format!("resolver cache{}", e.left(t)),
+            None => {
+                let ip = self.authoritative;
+                self.resolver = Some(Entry { ip, expires_at: t + RECORD_TTL });
+                "asked the authoritative".to_string()
+            }
+        };
+        let r = self.resolver.as_ref().unwrap();
+        // keep what is left of the TTL, up to the cap
+        let ttl = (r.expires_at - t).min(MAX_TTL);
+        self.app = Some(Entry { ip: r.ip, expires_at: t + ttl });
+        format!("{} ← {from}", r.ip)
+    }
+}
+
+fn main() {
+    let mut dns = Dns { authoritative: "203.0.113.10", resolver: None, app: None };
+    let mut seen = None;
+    for t in [0, 20, 40, 100, 295, 310, 330] {
+        if t == 100 {
+            dns.authoritative = "198.51.100.20";
+            println!("--- IP changed ---");
+        }
+        let r = dns.resolve(t);
+        if t >= 100 && seen.is_none() && r.starts_with(dns.authoritative) {
+            seen = Some(t);
+        }
+        println!("t={t:3}s  {r}");
+    }
+    println!("New IP at t={}s", seen.unwrap());
+    println!("Worst case: {RECORD_TTL} s");
+}
+```
+
+```output
+t=  0s  203.0.113.10 ← asked the authoritative
+t= 20s  203.0.113.10 ← app cache, 40 s left
+t= 40s  203.0.113.10 ← app cache, 20 s left
+--- IP changed ---
+t=100s  203.0.113.10 ← resolver cache, 200 s left
+t=295s  203.0.113.10 ← resolver cache, 5 s left
+t=310s  198.51.100.20 ← asked the authoritative
+t=330s  198.51.100.20 ← app cache, 40 s left
+New IP at t=310s
+Worst case: 300 s
+```
+
+```notes
+2 = "Our own limit on trusting an answer, like `positive_max_ttl` in `hickory-resolver`."
+36 = "The app keeps the TTL that is left, not a fresh one: it expires with the resolver's copy."
+45 = "At t=295 the old IP has 5 s left. At t=310 both copies have expired."
+```
+
+```panel
+kind = "list"
+title = "Where to set it"
+items = [
+  "`hickory-resolver`: `ResolverOpts` with `positive_max_ttl` and `negative_max_ttl`.",
+  "`reqwest`: `pool_idle_timeout`; rebuild the client now and then.",
+]
+```
+
+## armadilha.rs
+
+{{quiz:c2-trap-2}}
+
+## incidente-failover-banco.log
+
+{{quiz:c2-incident-2}}
 
 # Records and a migration without surprises
 

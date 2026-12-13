@@ -27,6 +27,11 @@ role = "example"
 lang = "java"
 command = "java PrimeiroByte.java"
 
+[[chapters.files.variants]]
+track = "rust"
+name = "primeiro_byte.rs"
+command = "cargo run --bin primeiro_byte"
+
 [[chapters.files]]
 name = "incidente-regiao.log"
 role = "incident"
@@ -46,6 +51,11 @@ name = "Recusa.java"
 role = "example"
 lang = "java"
 command = "java Recusa.java"
+
+[[chapters.files.variants]]
+track = "rust"
+name = "recusa.rs"
+command = "cargo run --bin recusa"
 
 [[chapters.files]]
 name = "incidente-deploy.log"
@@ -73,6 +83,11 @@ role = "example"
 lang = "java"
 command = "java Conexoes.java"
 
+[[chapters.files.variants]]
+track = "rust"
+name = "conexoes.rs"
+command = "cargo run --bin conexoes"
+
 [[chapters]]
 index = 4
 
@@ -88,6 +103,11 @@ role = "example"
 lang = "java"
 command = "java -cp \"libs/*\" ClienteHttp.java"
 deps = ["org.springframework:spring-web:6.2.12", "org.springframework:spring-core:6.2.12", "org.springframework:spring-jcl:6.2.12", "org.springframework:spring-beans:6.2.12", "io.micrometer:micrometer-observation:1.15.5", "io.micrometer:micrometer-commons:1.15.5"]
+
+[[chapters.files.variants]]
+track = "rust"
+name = "cliente_http.rs"
+command = "cargo run --bin cliente_http"
 
 [[chapters.files]]
 name = "incidente-2.log"

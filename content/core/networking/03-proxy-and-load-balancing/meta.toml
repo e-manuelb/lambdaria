@@ -34,6 +34,32 @@ role = "trap"
 lang = "java"
 slot = "c1-trap-1"
 
+[[chapters.variants]]
+track = "rust"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "proxy_confiavel.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin proxy_confiavel"
+
+[[chapters.variants.files]]
+name = "incidente-login.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-2"
+
+[[chapters.variants.files]]
+name = "armadilha.rs"
+role = "trap"
+lang = "rust"
+slot = "c1-trap-2"
+
 [[chapters]]
 index = 2
 
@@ -47,6 +73,11 @@ name = "MiniProxy.java"
 role = "example"
 lang = "java"
 command = "java MiniProxy.java"
+
+[[chapters.files.variants]]
+track = "rust"
+name = "mini_proxy.rs"
+command = "cargo run --bin mini_proxy"
 
 [[chapters.files]]
 name = "incidente-relatorio.log"
@@ -67,6 +98,11 @@ name = "Balanceador.java"
 role = "example"
 lang = "java"
 command = "java Balanceador.java"
+
+[[chapters.files.variants]]
+track = "rust"
+name = "balanceador.rs"
+command = "cargo run --bin balanceador"
 
 [[chapters.files]]
 name = "upstream.conf"
@@ -108,3 +144,8 @@ name = "HashAnel.java"
 role = "example"
 lang = "java"
 command = "java HashAnel.java"
+
+[[chapters.files.variants]]
+track = "rust"
+name = "hash_anel.rs"
+command = "cargo run --bin hash_anel"
