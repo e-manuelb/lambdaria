@@ -1,0 +1,152 @@
+id = "rust-async-await"
+order = 3
+techniques = ["futures-are-lazy", "never-block-the-runtime", "join-for-all-select-for-first"]
+topic = "concurrency"
+
+[npc_look]
+skin = "#c48a6a"
+hair = "#4a2f27"
+shirt = "#8b3a62"
+pants = "#2e3a4d"
+hat = "#e8d9a8"
+glasses = false
+
+[[chapters]]
+index = 1
+prerequisites = ["rust-threads-send-sync#1"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "chamada_preguicosa.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin chamada_preguicosa"
+deps = ["tokio"]
+
+[[chapters.files]]
+name = "sem_await.rs"
+role = "example"
+lang = "rust"
+command = "cargo build --bin sem_await"
+deps = ["tokio"]
+
+[[chapters]]
+index = 2
+prerequisites = ["rust-channels#4"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "runtime_propria.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin runtime_propria"
+deps = ["tokio"]
+
+[[chapters.files]]
+name = "await_fora.rs"
+role = "example"
+lang = "rust"
+command = "cargo build --bin await_fora"
+
+[[chapters]]
+index = 3
+prerequisites = ["rust-threads-send-sync#4"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "juntas_tres.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin juntas_tres"
+deps = ["tokio"]
+
+[[chapters.files]]
+name = "tarefas_soltas.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin tarefas_soltas"
+deps = ["tokio"]
+
+[[chapters.files]]
+name = "primeira_a_chegar.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin primeira_a_chegar"
+deps = ["tokio"]
+
+[[chapters]]
+index = 4
+prerequisites = ["rust-threads-send-sync#1"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "relogio_travado.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin relogio_travado"
+deps = ["tokio"]
+
+[[chapters.files]]
+name = "pool_bloqueante.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin pool_bloqueante"
+deps = ["tokio"]
+
+[[chapters.files]]
+name = "armadilha.rs"
+role = "trap"
+lang = "rust"
+slot = "c4-trap-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "contagem.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin contagem"
+deps = ["tokio"]
+
+[[chapters.files]]
+name = "poll_na_mao.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin poll_na_mao"
+deps = ["tokio"]
+
+[[chapters.files]]
+name = "prazo_fixado.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin prazo_fixado"
+deps = ["tokio"]
+
+[[chapters.files]]
+name = "incidente-bloqueio.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
