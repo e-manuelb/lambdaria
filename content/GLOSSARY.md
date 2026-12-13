@@ -753,7 +753,6 @@ into PT when editing PT text either.
 | Term | Notes |
 |---|---|
 | async | Rust: `async fn` and asynchronous code; JavaScript: `async`/`await`, kept in English in PT and EN |
-| async | Rust: `async fn` and asynchronous code |
 | authorized_keys | SSH: the file of public keys allowed to log in |
 | backend | |
 | backfill | a migration that fills a new column in batches |
