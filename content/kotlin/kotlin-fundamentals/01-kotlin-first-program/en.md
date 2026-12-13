@@ -41,7 +41,7 @@ desc = "Write `\"Hello, $name\"` and `${expr}` instead of gluing strings with `+
 
 ```notes
 4 = "`-include-runtime` puts the Kotlin library inside the jar. The extra chapter shows why that matters."
-5 = "The name comes from the file: `main.kt` gives `MainKt`, which is the class `java` starts."
+6 = "The name comes from the file: `main.kt` gives `MainKt`, which is the class `java` starts."
 ```
 
 ## main.kt
@@ -87,8 +87,8 @@ Hello, Lambdaria!
 
 ```notes
 2 = "A `val` tells the reader that the name never points elsewhere."
-4 = "Without an initial value, the compiler has nothing to infer from."
-6 = "Only numbers, `Boolean`, `Char` and `String` can be `const`."
+5 = "Without an initial value, the compiler has nothing to infer from."
+7 = "Only numbers, `Boolean`, `Char` and `String` can be `const`."
 ```
 
 ```panel
@@ -156,8 +156,8 @@ Ada
 ```
 
 ```notes
-3 = "Many errors share one root. After the first fix, the list is often shorter or empty."
-5 = "No jar is written. What you read is what the compiler said."
+4 = "Many errors share one root. After the first fix, the list is often shorter or empty."
+6 = "No jar is written. What you read is what the compiler said."
 ```
 
 ## no_var.kt
@@ -251,9 +251,9 @@ warning.kt:3:20: warning: 'fun toInt(): Int' is deprecated. Conversion of Char t
 ```
 
 ```notes
-2 = "The template stops at the first character that cannot be part of a name. The dot ends it."
-5 = "Without it, the spaces used to indent the code would be part of the text."
-7 = "A pipe or a redirect takes stdout. stderr still reaches the terminal."
+3 = "The template stops at the first character that cannot be part of a name. The dot ends it."
+6 = "Without it, the spaces used to indent the code would be part of the text."
+8 = "A pipe or a redirect takes stdout. stderr still reaches the terminal."
 ```
 
 ```panel
@@ -330,9 +330,9 @@ Items: map, key
 ```
 
 ```notes
-2 = "`kotlinc` can also write the manifest's `Main-Class` for you, when it finds a `main`."
+3 = "`kotlinc` can also write the manifest's `Main-Class` for you, when it finds a `main`."
 4 = "A jar for other programs to use would leave the library out and depend on it instead."
-6 = "`-p` includes private members. Without it, the listing shows only the public ones."
+7 = "`-p` includes private members. Without it, the listing shows only the public ones."
 ```
 
 ```panel

@@ -41,7 +41,7 @@ desc = "Escreva `\"Olá, $nome\"` e `${expr}` em vez de colar strings com `+`. M
 
 ```notes
 4 = "O `-include-runtime` coloca a biblioteca do Kotlin dentro do jar. O capítulo extra mostra por que isso importa."
-5 = "O nome vem do arquivo: `principal.kt` dá `PrincipalKt`, a classe que o `java` inicia."
+6 = "O nome vem do arquivo: `principal.kt` dá `PrincipalKt`, a classe que o `java` inicia."
 ```
 
 ## principal.kt
@@ -87,8 +87,8 @@ Olá, Lambdaria!
 
 ```notes
 2 = "Um `val` diz ao leitor que o nome nunca aponta para outro lugar."
-4 = "Sem valor inicial, o compilador não tem de onde inferir."
-6 = "Só números, `Boolean`, `Char` e `String` podem ser `const`."
+5 = "Sem valor inicial, o compilador não tem de onde inferir."
+7 = "Só números, `Boolean`, `Char` e `String` podem ser `const`."
 ```
 
 ```panel
@@ -156,8 +156,8 @@ Ada
 ```
 
 ```notes
-3 = "Muitos erros têm uma raiz só. Depois da primeira correção, a lista costuma ficar menor ou vazia."
-5 = "Nenhum jar é escrito. O que você lê é o que o compilador disse."
+4 = "Muitos erros têm uma raiz só. Depois da primeira correção, a lista costuma ficar menor ou vazia."
+6 = "Nenhum jar é escrito. O que você lê é o que o compilador disse."
 ```
 
 ## sem_var.kt
@@ -251,9 +251,9 @@ aviso.kt:3:19: warning: 'fun toInt(): Int' is deprecated. Conversion of Char to 
 ```
 
 ```notes
-2 = "O template termina no primeiro caractere que não pode fazer parte de um nome. O ponto o encerra."
-5 = "Sem ele, os espaços usados para indentar o código fariam parte do texto."
-7 = "Um pipe ou um redirecionamento leva o stdout. O stderr ainda chega ao terminal."
+3 = "O template termina no primeiro caractere que não pode fazer parte de um nome. O ponto o encerra."
+6 = "Sem ele, os espaços usados para indentar o código fariam parte do texto."
+8 = "Um pipe ou um redirecionamento leva o stdout. O stderr ainda chega ao terminal."
 ```
 
 ```panel
@@ -330,9 +330,9 @@ Itens: mapa, chave
 ```
 
 ```notes
-2 = "O `kotlinc` também pode escrever a `Main-Class` do manifesto por você, quando encontra um `main`."
+3 = "O `kotlinc` também pode escrever a `Main-Class` do manifesto por você, quando encontra um `main`."
 4 = "Um jar para outros programas usarem deixaria a biblioteca de fora e dependeria dela."
-6 = "O `-p` inclui os membros privados. Sem ele, a listagem mostra só os públicos."
+7 = "O `-p` inclui os membros privados. Sem ele, a listagem mostra só os públicos."
 ```
 
 ```panel
