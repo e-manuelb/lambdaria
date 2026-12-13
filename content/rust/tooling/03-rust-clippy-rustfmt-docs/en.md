@@ -390,7 +390,7 @@ warning: `doc_backticks` (bin "doc_backticks") generated 2 warnings (run `cargo 
 # A CI pipeline: fmt, clippy, test, build
 - A pipeline is the commands you would run by hand, in a fixed order, on a clean machine. Four gates: `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test` and a release build. The first example plays the order with a list, since the runner cannot run real CI.
 - Order by cost. The format check needs no compilation, Clippy compiles but makes no code, tests build and run, and the release build is slowest. Cheapest first, and a red gate stops the rest.
-- A strict gate is strict in its command: a `cargo clippy` line without `-D warnings` always passes. The second example finds that line in a pipeline description.
+- A strict gate is strict in its command: a `cargo clippy` line without `-D warnings` does not fail on warnings, only on deny-level lints and compile errors. The second example finds that line in a pipeline description.
 - The toolchain is part of the pipeline. `channel = "stable"` in `rust-toolchain.toml` takes each new release, and new lints with it, so a green branch can turn red with no new commit. An exact version stays put until a pull request changes it.
 - See it in Lambdaria: `.github/workflows/ci.yml` runs fmt, Clippy with `-D warnings`, tests, then the release build. Its `rust-toolchain.toml` says `stable`.
 - See Rust Book, appendix D.
@@ -465,7 +465,7 @@ build: order true, strict true
 ```
 
 ```notes
-3 = "No `-D warnings`: this line can never fail."
+3 = "No `-D warnings`: warnings cannot fail this line."
 15 = "Only the clippy step must carry it."
 ```
 

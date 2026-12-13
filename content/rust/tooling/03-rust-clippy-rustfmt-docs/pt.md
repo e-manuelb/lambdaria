@@ -124,7 +124,7 @@ linha 2: [0, 0, 10] soma 10
 - No CI, `cargo clippy --all-targets -- -D warnings` transforma todo aviso em erro, então nenhum se acumula.
 - A resposta normal a um lint é mudar o código. Quando um ponto precisa mesmo de silêncio, escreva `#[expect(clippy::nome, reason = "...")]` no menor item. Ao contrário do `#[allow]`, um `expect` avisa quando o lint deixa de disparar. No segundo exemplo, um `expect` funciona, outro está velho (`unfulfilled_lint_expectations`), e a última função não tem.
 - Um `#![allow(clippy::all)]` geral no topo do crate silencia tudo, inclusive o lint que pegaria o seu próximo bug. Silencie um lint, num item, e escreva por quê.
-- Veja em Lambdaria: os passos `Clippy` de `.github/workflows/ci.yml` usam `-D warnings`.
+- Veja em Lambdaria: os passos `Clippy` de `.github/workflows/ci.yml` usam `-D warnings`, em três alvos.
 - Veja o Rust Book, apêndice D.
 ```
 
@@ -388,11 +388,11 @@ warning: `crase_na_doc` (bin "crase_na_doc") generated 2 warnings (run `cargo cl
 
 ```md
 # Um pipeline de CI: fmt, clippy, test, build
-- Um pipeline é o conjunto de comandos que você rodaria à mão. Quatro portões: `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test` e uma build de release. O primeiro exemplo encena a ordem com uma lista, pois o runner não roda CI de verdade.
-- Ordene pelo custo. A checagem de formato não compila, o Clippy não gera código, os testes rodam e a build de release é a mais lenta. O mais barato primeiro.
-- Um portão estrito é estrito no próprio comando: uma linha `cargo clippy` sem `-D warnings` sempre passa. O segundo exemplo acha essa linha.
-- A toolchain faz parte do pipeline. `channel = "stable"` no `rust-toolchain.toml` pega cada versão nova, e lints novos com ela. Uma versão exata fica parada até um pull request mudá-la.
-- Veja em Lambdaria: `.github/workflows/ci.yml` roda fmt, o Clippy com `-D warnings`, os testes e a build de release.
+- Um pipeline é o conjunto de comandos que você rodaria à mão, em ordem fixa, numa máquina limpa. Quatro portões: `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test` e uma build de release. O primeiro exemplo encena a ordem com uma lista, pois o runner não roda CI.
+- Ordene pelo custo. A checagem de formato não compila, o Clippy não gera código, testes rodam e a build de release é a mais lenta. O mais barato primeiro, e um portão vermelho para o resto.
+- Um portão estrito é estrito no próprio comando: uma linha `cargo clippy` sem `-D warnings` não falha por avisos, só por lints deny e erros de compilação. O segundo exemplo acha essa linha.
+- A toolchain faz parte do pipeline. `channel = "stable"` no `rust-toolchain.toml` pega cada versão nova, e lints novos com ela. Uma versão exata fica parada até um pull request mudá-la; com `stable`, um branch verde pode ficar vermelho sem commit novo.
+- Veja em Lambdaria: `.github/workflows/ci.yml` roda fmt, Clippy com `-D warnings`, testes e build de release. Seu `rust-toolchain.toml` diz `stable`.
 - Veja o Rust Book, apêndice D.
 ```
 
@@ -430,8 +430,8 @@ pipeline: vermelho
 ```
 
 ```notes
-4 = "Aqui, o clippy é o portão que falha."
-10 = "Depois de uma falha, os portões seguintes não rodam."
+4 = "Aqui o clippy falha."
+10 = "Após uma falha, o resto não roda."
 ```
 
 ## ler_pipeline.rs
@@ -465,7 +465,7 @@ build: ordem true, estrito true
 ```
 
 ```notes
-3 = "Sem `-D warnings`: esta linha nunca falha."
+3 = "Sem `-D warnings`: avisos não fazem esta linha falhar."
 15 = "Só o passo do clippy precisa carregá-lo."
 ```
 

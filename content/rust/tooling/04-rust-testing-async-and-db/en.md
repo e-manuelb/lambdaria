@@ -617,7 +617,7 @@ test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 7 = "`begin` opens the transaction. Nothing below is ever committed."
 8 = "The `CREATE TABLE` runs inside the transaction, so no other test sees this table."
 12 = "The helper returns the open transaction. When the test ends, `Drop` undoes it all."
-40 = "The first test's table is gone: it was never committed."
+40 = "This transaction starts with an empty table: nothing another test did reaches here, because none of them is committed."
 ```
 
 ## sqlx_test_attr.rs

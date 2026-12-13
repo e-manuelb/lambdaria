@@ -345,8 +345,8 @@ test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 51 = "O `app` recebe o estado, então o teste guarda a sua própria referência a ele."
 52 = "O `clone` dá uma segunda chamada ao mesmo router: as duas chegam à mesma lista."
 54 = "O teste lê a lista compartilhada logo depois das chamadas."
-59 = "Um teste que cria um `Harbor` novo começa do zero."
-65 = "Um corpo sem `name` é recusado com 422 antes de o handler rodar."
+59 = "Um teste que cria um `Porto` novo começa do zero."
+65 = "Um corpo sem `nome` é recusado com 422 antes de o handler rodar."
 ```
 
 # Falsos por traits: um relógio e uma fonte de chaves
@@ -360,9 +360,9 @@ test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 ```md
 # Falsos por traits: um relógio e uma fonte de chaves
 - Uma função que chama `SystemTime::now()` responde diferente a cada segundo, e um teste de "vale por uma hora" levaria uma hora. A saída é um código que não lê o sistema direto.
-- Defina um trait para o que o código precisa, como um `Clock` com `now`. A função recebe `&impl Clock`: o programa passa o relógio de verdade, e o teste passa um falso que segura na mão.
-- Um relógio falso é um número que o teste move com `advance`. Ele usa `AtomicU64`, então uma referência compartilhada consegue movê-lo e não precisa de trava.
-- Uma fonte de chaves é a mesma ideia: um trait `KeySource`, o leitor de verdade (uma variável de ambiente, o banco) e um falso com poucas chaves fixas. O teste ainda pode tentar a chave ausente.
+- Defina um trait para o que o código precisa, como um `Relogio` com `agora`. A função recebe `&impl Relogio`: o programa passa o relógio de verdade, e o teste passa um falso que segura na mão.
+- Um relógio falso é um número que o teste move com `avancar`. Ele usa `AtomicU64`, então uma referência compartilhada consegue movê-lo e não precisa de trava.
+- Uma fonte de chaves é a mesma ideia: um trait `FonteDeChaves`, o leitor de verdade (uma variável de ambiente, o banco) e um falso com poucas chaves fixas. O teste ainda pode tentar a chave ausente.
 - Um `sleep` num teste é sinal de que o código não pôde ser falsificado. Esperar o tempo real deixa o teste lento e sem exatidão.
 - Veja no Lambdaria: o `crates/server/src/clock.rs` tem um relógio que os testes seguram parado e movem na mão, e o trait `KeySource` está em `crates/server/src/receipt.rs`.
 - Veja o Rust Book, cap. 10.2.
@@ -454,7 +454,7 @@ test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 11 = "O relógio de verdade lê o sistema. Só o `main` o usa."
 20 = "A função recebe o relógio, então quem chama escolhe qual."
 35 = "O falso é um número que o teste segura."
-42 = "O `advance` leva o falso adiante. O `&self` basta, graças ao atômico."
+42 = "O `avancar` leva o falso adiante. O `&self` basta, graças ao atômico."
 57 = "59 segundos passam num instante."
 65 = "Uma hora passa, e o teste não espera."
 ```
@@ -617,7 +617,7 @@ test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; fini
 7 = "O `begin` abre a transação. Nada daqui para baixo recebe `commit`."
 8 = "O `CREATE TABLE` roda dentro da transação, então nenhum outro teste vê esta tabela."
 12 = "O auxiliar devolve a transação aberta. Quando o teste acaba, o `Drop` desfaz tudo."
-40 = "A tabela do primeiro teste sumiu: ela nunca recebeu `commit`."
+40 = "Esta transação começa vazia: o que outro teste fez não chega aqui, pois nenhum recebe `commit`."
 ```
 
 ## atributo_sqlx_test.rs
