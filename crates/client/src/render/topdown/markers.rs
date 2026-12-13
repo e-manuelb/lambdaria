@@ -103,6 +103,25 @@ pub fn bob(marker: Marker, now_ms: f64, still: bool) -> i32 {
     i32::from(marker == Marker::New && !still && frame % 2 == 1)
 }
 
+/// Half the width of `marker`'s picture, in device pixels at `cell`
+/// device pixels per art pixel; 0 for no sign.
+pub fn half_width(marker: Marker, cell: i32) -> i32 {
+    rows(marker).map_or(0, |rows| rows[0].len() as i32 * cell.max(1) / 2)
+}
+
+/// Where a sign's centre goes, in device pixels: over its master's head
+/// (`head_x`), but never past the tag's span `(left, right)`, so it still
+/// stands on the tag when the tag was pushed in from the screen edge or
+/// away from another tag. `half` is the sign's half width (`half_width`).
+/// A tag narrower than the sign gets it centred.
+pub fn sign_x(head_x: i32, (left, right): (i32, i32), half: i32) -> i32 {
+    let (lo, hi) = (left + half, right - half);
+    if lo > hi {
+        return (left + right) / 2;
+    }
+    head_x.clamp(lo, hi)
+}
+
 /// Draws `marker` centred on `cx`, its bottom row ending at `bottom`, at
 /// `cell` device pixels per art pixel, raised `lift` art pixels (`bob`).
 pub fn draw_marker<P: Paint>(
@@ -159,6 +178,22 @@ mod tests {
         assert_eq!(BANG[0].len(), 8);
         assert_eq!(CHECK[0].len(), 13);
         assert_eq!(REVIEW[0].len(), 13);
+    }
+
+    #[test]
+    fn the_sign_stays_over_the_head_but_on_the_tag() {
+        let tag = (100, 200);
+        // Head over the tag: the sign is right over the head.
+        assert_eq!(sign_x(150, tag, 8), 150);
+        // Head past either end (the tag was pushed in): the sign stops at
+        // the nearest end, still wholly on the tag.
+        assert_eq!(sign_x(40, tag, 8), 108);
+        assert_eq!(sign_x(260, tag, 8), 192);
+        // A tag narrower than the sign: centred on it.
+        assert_eq!(sign_x(40, (100, 110), 8), 105);
+        assert_eq!(half_width(Marker::New, 2), 8);
+        assert_eq!(half_width(Marker::Done, 2), 13);
+        assert_eq!(half_width(Marker::None, 2), 0);
     }
 
     #[test]

@@ -2110,10 +2110,18 @@ impl Scene {
                 let _ = ctx.set_transform(1.0, 0.0, 0.0, 1.0, 0.0, 0.0);
                 let bottom = f64::from(y - anchor::CROWN_GAP) * dpr;
                 let lift = signs::bob(marker, now, reduced_motion());
+                // Over the master's own head, not the tag's middle: a tag
+                // pushed in from the edge must not carry the sign away.
+                let px = |v: i32| (f64::from(v) * dpr).round() as i32;
+                let sx = signs::sign_x(
+                    px(tag.x),
+                    (px(r.x), px(r.x + r.w)),
+                    signs::half_width(marker, style.zoom),
+                );
                 signs::draw_marker(
                     &mut FramePaint::new(ctx),
                     marker,
-                    ((cx * dpr).round() as i32, bottom.round() as i32),
+                    (sx, bottom.round() as i32),
                     style.zoom,
                     lift,
                 );
