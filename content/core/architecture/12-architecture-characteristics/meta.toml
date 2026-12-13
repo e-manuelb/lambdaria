@@ -1,0 +1,88 @@
+id = "architecture-characteristics"
+order = 12
+techniques = ["rank-the-drivers", "give-it-a-number", "guard-with-a-check"]
+
+[npc_look]
+skin = "#a9714b"
+hair = "#2b1d14"
+shirt = "#c2793a"
+pants = "#2f3a45"
+hat = "#e0c04a"
+glasses = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incident-kickoff.txt"
+role = "incident"
+lang = "text"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "trap-sheet.txt"
+role = "trap"
+lang = "text"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "trap-adr.txt"
+role = "trap"
+lang = "text"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incident-retro.txt"
+role = "incident"
+lang = "text"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+prerequisites = ["monolith-microservices"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incident-monday.txt"
+role = "incident"
+lang = "text"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "further-reading.md"
+role = "idea"
+lang = "md"

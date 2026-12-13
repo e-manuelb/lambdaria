@@ -1,0 +1,281 @@
++++
+title = "Clean and hexagonal architecture"
+npc = "Storekeeper Sebastião Tomada"
+hello = [
+  "A lamp does not care if the wall socket is old or new. It cares that the plug fits.",
+  "Your business rules are the lamp. Everything else is a wall.",
+]
+after = "Rules in the middle, plugs at the edge, and every arrow pointing inward."
+
+[techniques.point-dependencies-inward]
+name = "Dependencies point inward"
+desc = "Source code in the inner rings never names the outer ones: no import of web, database or framework types in the domain or the use cases."
+
+[techniques.own-the-port]
+name = "The inside owns the port"
+desc = "The interface lives with the code that needs it, in the language of the use case; the adapter implements it from the outside."
+
+[techniques.map-at-the-boundary]
+name = "Map at the boundary"
+desc = "Convert between transport, storage and domain types at the edge, so no outer type crosses into the center."
++++
+
+# The dependency rule
+
+- Business rules sit in the center. Web, database and frameworks are outer details.
+- Source code dependencies point only inward: inner code never names an outer type.
+- Control may go out and come back; the arrow of dependency does not.
+
+## idea.md
+
+```md
+# The dependency rule
+- Draw rings. Center: **domain** rules. Next: **use cases**. Outside: adapters (web, database, queue) and the framework.
+- The rule: a **source dependency** points inward only. An inner ring never imports an outer one.
+- Why: the rules should not change because the database or the web framework did.
+- The **flow of control** can still go out and back: the use case asks to save, the database saves, control returns.
+- The trick is that the use case calls an interface it owns, and the outer code implements it.
+- A quick test: delete the web and database folders. Does the center still compile?
+```
+
+```notes
+7 = "If it does not compile, some inner file names an outer type."
+```
+
+```panel
+kind = "table"
+title = "The rings"
+header = ["Ring", "Holds", "May import"]
+rows = [
+  ["Domain", "entities, business rules", "nothing outside itself"],
+  ["Use cases", "what the app does for an actor", "domain"],
+  ["Adapters", "web, database, queues", "use cases, domain"],
+  ["Framework", "libraries, drivers", "everything"],
+]
+```
+
+## trap-imports.txt
+
+{{quiz:c1-trap-1}}
+
+# Ports and adapters
+
+- A port is an interface owned by the application: what it offers (driving) or what it needs (driven).
+- An adapter plugs a technology into a port: an HTTP controller, a database repository, a queue consumer.
+- The hexagon only says "many sides". Swap an adapter and the center does not notice.
+
+## idea.md
+
+```md
+# Ports and adapters
+- A **port** is an interface that belongs to the application.
+- **Driving** (inbound) port: how the world asks the app to do something, such as the use case itself.
+- **Driven** (outbound) port: what the app needs from the world, such as "save an order".
+- An **adapter** implements or calls a port with a real technology: a controller, a repository, a queue.
+- The hexagon is just a picture with many sides: each side is a port with adapters.
+- Test with a fake adapter, run with the real one. The use case is the same code.
+```
+
+```notes
+3 = "A use case is also a port: controllers call it, and tests call it."
+```
+
+## SwapAdapter.java
+
+```java
+import java.util.*;
+
+public class SwapAdapter {
+    record Order(String id, int cents) {}
+
+    // port: owned by the use case, no technology in it
+    interface OrderStore {
+        void save(Order order);
+        List<Order> all();
+    }
+
+    // use case: knows the port, never the adapter
+    static class PlaceOrder {
+        private final OrderStore store;
+
+        PlaceOrder(OrderStore store) {
+            this.store = store;
+        }
+
+        String run(String id, int cents) {
+            if (cents <= 0) return "rejected " + id;
+            store.save(new Order(id, cents));
+            return "placed " + id;
+        }
+    }
+
+    // adapter 1: a list in memory
+    static class MemoryStore implements OrderStore {
+        private final List<Order> rows = new ArrayList<>();
+
+        public void save(Order order) {
+            rows.add(order);
+        }
+
+        public List<Order> all() {
+            return rows;
+        }
+    }
+
+    // adapter 2: text lines, as a file would hold them
+    static class CsvStore implements OrderStore {
+        private final StringBuilder file = new StringBuilder();
+
+        public void save(Order order) {
+            file.append(order.id()).append(',')
+                .append(order.cents()).append('\n');
+        }
+
+        public List<Order> all() {
+            List<Order> out = new ArrayList<>();
+            for (String line : file.toString().split("\n")) {
+                if (line.isEmpty()) continue;
+                String[] part = line.split(",");
+                out.add(new Order(part[0],
+                    Integer.parseInt(part[1])));
+            }
+            return out;
+        }
+    }
+
+    public static void main(String[] args) {
+        List<OrderStore> stores =
+            List.of(new MemoryStore(), new CsvStore());
+        for (OrderStore store : stores) {
+            PlaceOrder useCase = new PlaceOrder(store);
+            System.out.println(store.getClass().getSimpleName());
+            System.out.println(useCase.run("A1", 1250));
+            System.out.println(useCase.run("B2", 0));
+            System.out.println(useCase.run("C3", 480));
+            System.out.println(store.all());
+        }
+    }
+}
+```
+
+```output
+MemoryStore
+placed A1
+rejected B2
+placed C3
+[Order[id=A1, cents=1250], Order[id=C3, cents=480]]
+CsvStore
+placed A1
+rejected B2
+placed C3
+[Order[id=A1, cents=1250], Order[id=C3, cents=480]]
+```
+
+```notes
+7 = "The port speaks the use case's language: save and list orders, nothing about files or SQL."
+14 = "The field has the port's type. No adapter name appears inside the use case."
+63 = "Only the entry point names both adapters. Swapping one for the other changes this line, nothing else."
+```
+
+## incident-slow-tests.txt
+
+{{quiz:c2-incident-1}}
+
+# Use cases at the center
+
+- A use case is one thing the app does for an actor: place an order, cancel it.
+- It orchestrates domain objects through ports, and holds application rules, not HTTP or SQL.
+- Input and output cross the boundary as plain data, mapped at the edge.
+
+## idea.md
+
+```md
+# Use cases at the center
+- A **use case** is one thing the app does for one actor: place an order, cancel an order, issue a refund.
+- It loads domain objects through driven ports, asks them to apply the rules and stores the result.
+- It knows **nothing** about HTTP status codes, JSON, tables or screens.
+- Input and output are **plain data**: a request and a response object, not a web type or a database row.
+- **Map at the boundary**: the controller turns JSON into the request, the repository turns rows into domain objects.
+- A framework type inside the use case ties the center to that framework.
+```
+
+```panel
+kind = "flow"
+title = "One request, mapped at each edge"
+steps = ["controller: JSON to request", "use case: rules", "repository: object to row"]
+```
+
+## CancelOrder.java
+
+{{quiz:c3-trap-1}}
+
+# Cohesion and coupling of components
+
+- Things that change together belong in one component. Things used together should be released together.
+- Instability measures how easily a component moves: outgoing dependencies over all dependencies.
+- Depend toward the stable. Cycles between components must be broken.
+
+## idea.md
+
+```md
+# Cohesion and coupling of components
+- A **component** is a unit you release: a module, a library, a package.
+- **Cohesion**: classes that change for the same reason sit together.
+- **Coupling**: count the arrows between components. Fewer, and pointing one way, is better.
+- **Afferent** coupling (Ca): how many components depend on me. **Efferent** coupling (Ce): how many I depend on.
+- **Instability** = Ce / (Ca + Ce). Near 0: stable, hard to move, many depend on it. Near 1: free to change.
+- Rule: depend toward stability. Rules and abstractions should be stable; adapters can be unstable.
+- **Cycles** between components make them one unit: release and test them together.
+```
+
+```notes
+6 = "A component with 3 dependents and 1 dependency has instability 1 / (3 + 1) = 0.25."
+```
+
+```panel
+kind = "table"
+title = "Instability in a small shop"
+header = ["Component", "Ca", "Ce", "Instability"]
+rows = [
+  ["domain", "3", "0", "0"],
+  ["use cases", "2", "1", "0.33"],
+  ["web adapter", "0", "2", "1"],
+]
+```
+
+## incident-cycle.txt
+
+{{quiz:c4-incident-1}}
+
+# Going deeper: keeping the rule, and its price
+
+- Guard the rule with a fitness function, as in Architecture characteristics, or it will erode.
+- The price is mapping code and indirection. A thin CRUD screen may not earn it.
+- Clean, hexagonal and onion are the same idea with different drawings.
+
+## idea.md
+
+```md
+# Keeping the rule, and its price
+- A rule in a document erodes. Turn it into a **check**: a test that fails when an inner package imports an outer one.
+- The price: mappers, request and response classes, one more interface per dependency.
+- Worth it when the rules are rich, long-lived and need fast tests without a database.
+- Not worth it for a thin CRUD screen: a record goes from table to JSON and back.
+- **Clean**, **hexagonal** and **onion** draw the same rule with different pictures.
+- A **layered** style can follow the rule too, if the data layer depends on an interface the business layer owns.
+```
+
+```notes
+2 = "See Architecture characteristics, chapter 4, for fitness functions."
+```
+
+## incident-crud.txt
+
+{{quiz:c5-incident-1}}
+
+## further-reading.md
+
+```md
+# Further reading
+- *Clean Architecture*, Robert C. Martin: the chapter on the dependency rule and the part on component principles.
+```
