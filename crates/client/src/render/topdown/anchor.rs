@@ -19,11 +19,16 @@ pub const HEAD_ART_H: i32 = 24;
 /// Half the body's width, in sprite pixels, for taps on a character.
 pub const BODY_ART_HALF_W: i32 = 11;
 
-/// The room above a master's pill for the yellow "!": a 14-pixel sign
-/// with its 1-pixel outline, and a gap (CSS pixels, as in the reference).
-pub const BANG_W: i32 = 8;
-pub const BANG_H: i32 = 14;
-pub const CROWN: i32 = BANG_H + 2 + 4;
+/// The gap between a master's sign and the top of its tag, in CSS pixels
+/// (3, as in the reference's labels).
+pub const CROWN_GAP: i32 = 3;
+
+/// The room above a master's tag for its sign ("!", check or "?",
+/// `markers.rs`) at this zoom, in CSS pixels: the sign is scaled like the
+/// characters, so the room grows with the zoom.
+pub fn crown(zoom: i32, dpr: f64) -> i32 {
+    to_css(super::markers::CROWN_ART, zoom, dpr) + CROWN_GAP
+}
 
 /// One character's anchors on the screen, in CSS pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -161,14 +166,14 @@ mod tests {
             let mut tags: Vec<NameTag<'_>> = (0..5)
                 .map(|i| tag(names[i], anchors[i], tiles[i], 0))
                 .collect();
-            // Duda is a master, with the "!" above her pill.
-            tags[3].crown = CROWN;
+            // Duda is a master, with the "!" above her tag.
+            tags[3].crown = crown(zoom, dpr);
             let pills = names::layout_with(&tags, view_w, head, width(&tags));
             check(&tags, &pills, head);
             // A master next to a player keeps the "!" above its own pill,
             // inside the pill's rectangle, so nothing covers it.
             let pair = [
-                tag("Otto", anchors[3], tiles[3], CROWN),
+                tag("Otto", anchors[3], tiles[3], crown(zoom, dpr)),
                 tag(
                     "Ana",
                     placed((22.0, 20.0), None, &a, zoom, dpr),
@@ -179,7 +184,7 @@ mod tests {
             let pills = names::layout_with(&pair, view_w, head, width(&pair));
             check(&pair, &pills, head);
             let master = pills.iter().find(|p| p.owner == 0).expect("own pill");
-            assert_eq!(master.rect.h, PILL_H + CROWN);
+            assert_eq!(master.rect.h, PILL_H + crown(zoom, dpr));
         }
     }
 

@@ -24,8 +24,6 @@
 //! Pure, no browser APIs: the caller measures the text, so the tests run on
 //! the host. Everything is in screen (CSS) pixels.
 
-use lambdaria_shared::map::NpcRole;
-
 use super::rect::Rect;
 
 /// A pill's height, and the space around its text (each side).
@@ -57,12 +55,49 @@ const EDGE: i32 = 4;
 pub const NPC_PILL: &str = "rgba(30, 40, 60, 0.82)";
 pub const NPC_TEXT: &str = "#cfeaff";
 
-/// The Fluent key of the name an NPC of `role` wears, if the client names
-/// it: the ferryman. A master's name comes from the content (M4 Task 13).
-pub fn npc_key(role: NpcRole) -> Option<&'static str> {
-    match role {
-        NpcRole::Ferryman => Some("npc-ferryman"),
-        NpcRole::Master => None,
+/// A master's name tag (spec 11, the M4 reference's labels): a dark gold
+/// plate in a gold frame with its corners cut, light gold bold text, and
+/// its sign ("!", check or "?", `topdown::markers`) above it. Only masters
+/// wear gold.
+pub const MASTER_PLATE: &str = "rgba(90, 62, 10, 0.94)";
+pub const MASTER_GOLD: &str = "#f2c14a";
+pub const MASTER_TEXT: &str = "#ffe08a";
+pub const MASTER_FONT: &str = "800 12px system-ui, -apple-system, sans-serif";
+/// The gold frame's width, and the size of the corner it cuts.
+const GOLD_EDGE: i32 = 2;
+
+/// The rectangles of a master's gold tag in the box `r`: the frame as two
+/// crossed bars (so each corner, `GOLD_EDGE` square, stays empty: the cut
+/// corners), then the plate inside the frame.
+pub struct GoldTag {
+    pub frame: [Rect; 2],
+    pub plate: Rect,
+}
+
+/// The gold tag of the box `r` (CSS pixels), as the reference draws it.
+pub fn gold_tag(r: Rect) -> GoldTag {
+    let e = GOLD_EDGE;
+    GoldTag {
+        frame: [
+            Rect {
+                x: r.x,
+                y: r.y + e,
+                w: r.w,
+                h: r.h - 2 * e,
+            },
+            Rect {
+                x: r.x + e,
+                y: r.y,
+                w: r.w - 2 * e,
+                h: r.h,
+            },
+        ],
+        plate: Rect {
+            x: r.x + e,
+            y: r.y + e,
+            w: r.w - 2 * e,
+            h: r.h - 2 * e,
+        },
     }
 }
 
@@ -718,6 +753,36 @@ pub fn hint_clear_of((x, y): (i32, i32), view_w: i32, pills: &[Rect]) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_masters_gold_tag_has_cut_corners() {
+        let r = Rect {
+            x: 10,
+            y: 20,
+            w: 60,
+            h: 18,
+        };
+        let tag = gold_tag(r);
+        let covers = |x: i32, y: i32| {
+            let px = Rect { x, y, w: 1, h: 1 };
+            tag.frame.iter().any(|f| f.intersects(&px))
+        };
+        // Each corner pixel is cut; the edges between them are gold.
+        for (x, y) in [(10, 20), (69, 20), (10, 37), (69, 37)] {
+            assert!(!covers(x, y), "corner ({x}, {y})");
+        }
+        assert!(covers(40, 20) && covers(10, 29) && covers(69, 29) && covers(40, 37));
+        // The plate sits inside the 2-pixel frame.
+        assert_eq!(
+            tag.plate,
+            Rect {
+                x: 12,
+                y: 22,
+                w: 56,
+                h: 14
+            }
+        );
+    }
 
     /// A tag for a player standing at tile `(x, y)` (fractions while
     /// walking), seen with the plaza's projection and a camera at

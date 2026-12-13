@@ -13,6 +13,7 @@ mod door;
 mod hud;
 mod i18n;
 mod input;
+mod masters;
 mod net;
 mod receipts;
 mod render;
