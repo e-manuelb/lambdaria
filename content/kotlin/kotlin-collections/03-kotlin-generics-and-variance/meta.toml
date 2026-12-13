@@ -1,0 +1,102 @@
+id = "kotlin-generics-and-variance"
+order = 3
+techniques = ["producers-are-out-consumers-are-in", "bounds-say-what-a-type-needs", "erasure-hides-type-arguments-at-runtime"]
+topic = "collections-generics"
+
+[npc_look]
+skin = "#d9a77f"
+hair = "#7a3b2e"
+shirt = "#5b4a9c"
+pants = "#2f3d52"
+hat = "#d0a13a"
+glasses = false
+
+[[chapters]]
+index = 1
+prerequisites = ["kotlin-collections", "kotlin-classes-and-objects"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "bau.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "limites.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "variancia.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "recusa.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc recusa.kt"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "projecoes.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "apagamento.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "queda_tardia.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "incidente-queda.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "armadilha-lista.kt"
+role = "trap"
+lang = "kotlin"
+slot = "c5-trap-1"
