@@ -1,0 +1,153 @@
+id = "rust-serde-json"
+order = 2
+techniques = ["derive-and-parse-into-types", "state-the-field-contract", "tag-enums-and-version-envelopes"]
+topic = "backend"
+
+[npc_look]
+skin = "#d9a98a"
+hair = "#2f2a28"
+shirt = "#3f6b8f"
+pants = "#4a4036"
+hat = "#b8453a"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["rust-structs-enums-match"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ida_e_volta.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin ida_e_volta"
+deps = ["serde", "serde_json"]
+
+[[chapters.files]]
+name = "tipo_errado.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin tipo_errado"
+deps = ["serde", "serde_json"]
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "nomes_e_padroes.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin nomes_e_padroes"
+deps = ["serde", "serde_json"]
+
+[[chapters.files]]
+name = "omitir_vazios.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin omitir_vazios"
+deps = ["serde", "serde_json"]
+
+[[chapters.files]]
+name = "campo_desconhecido.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin campo_desconhecido"
+deps = ["serde", "serde_json"]
+
+[[chapters]]
+index = 3
+prerequisites = ["rust-structs-enums-match"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "etiqueta_interna.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin etiqueta_interna"
+deps = ["serde", "serde_json"]
+
+[[chapters.files]]
+name = "etiqueta_adjacente.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin etiqueta_adjacente"
+deps = ["serde", "serde_json"]
+
+[[chapters.files]]
+name = "sem_etiqueta.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin sem_etiqueta"
+deps = ["serde", "serde_json"]
+
+[[chapters]]
+index = 4
+prerequisites = ["rust-question-mark-and-conversions#3"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "envelope_versao.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin envelope_versao"
+deps = ["serde", "serde_json"]
+
+[[chapters.files]]
+name = "cliente_antigo.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin cliente_antigo"
+deps = ["serde", "serde_json"]
+
+[[chapters.files]]
+name = "armadilha.rs"
+role = "trap"
+lang = "rust"
+slot = "c4-trap-1"
+
+[[chapters]]
+index = 5
+extra = true
+prerequisites = ["rust-lifetimes"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "texto_emprestado.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin texto_emprestado"
+deps = ["serde", "serde_json"]
+
+[[chapters.files]]
+name = "campos_achatados.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin campos_achatados"
+deps = ["serde", "serde_json"]
+
+[[chapters.files]]
+name = "incidente-campo.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

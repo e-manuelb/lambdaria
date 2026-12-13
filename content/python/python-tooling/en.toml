@@ -1,0 +1,2 @@
+name = "Packaging, Testing & Tooling"
+intro = "Virtual environments, lock files, pytest tests and type checking."

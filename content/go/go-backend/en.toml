@@ -1,0 +1,2 @@
+name = "Backend: net/http, JSON & PostgreSQL"
+intro = "A real HTTP service with the standard library: handlers, JSON, a database and timeouts."

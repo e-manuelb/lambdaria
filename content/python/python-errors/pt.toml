@@ -1,0 +1,2 @@
+name = "Erros e Gerenciadores de Contexto"
+intro = "Exceções, tracebacks e o with que garante a limpeza."

@@ -61,15 +61,17 @@ jobs:
 
       # Decides how much to run. Push to main always runs everything (the
       # deploy waits for this check). A pull request that changes only files
-      # under content/ runs only the content check; the examples run in the
-      # `content` workflow. The job and its check name stay the same, so
-      # `ci` always reports a result. Any other change keeps the full CI.
+      # under content/ (and the recorded views in
+      # crates/content/tests/golden/) runs only the content check and the
+      # content crate's tests; the examples run in the `content` workflow. The
+      # job and its check name stay the same, so `ci` always reports a
+      # result. Any other change keeps the full CI.
       - name: Scope
         id: scope
         run: |
           full=true
           if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
-            outside=$(git diff --name-only --no-renames HEAD^1 HEAD | grep -v '^content/' || true)
+            outside=$(git diff --name-only --no-renames HEAD^1 HEAD | grep -Ev '^(content/|crates/content/tests/golden/)' || true)
             if [ -z "$outside" ]; then
               full=false
               echo "Content-only pull request: running the content check only."
@@ -171,6 +173,14 @@ jobs:
       # (ADR 017). Assessment keys in content/ fail here too (ADR 004).
       - name: Content check
         run: cargo run -p lambdaria-content --locked -- check content
+
+      # Light path only: the golden views of the content tool. The full path
+      # already runs them in `cargo test --workspace` above.
+      - name: Content tests (light path)
+        if: steps.scope.outputs.full != 'true'
+        env:
+          DATABASE_URL: postgres://lambdaria:lambdaria-ci@localhost:5432/lambdaria
+        run: cargo test -p lambdaria-content --locked
 
       - name: Install trunk
         if: steps.scope.outputs.full == 'true'

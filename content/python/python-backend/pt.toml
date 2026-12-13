@@ -1,0 +1,2 @@
+name = "Backend: FastAPI, Pydantic e SQL"
+intro = "Um serviço HTTP de verdade: rotas, validação, banco de dados e erros que viram respostas."

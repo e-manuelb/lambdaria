@@ -1,0 +1,144 @@
+id = "rust-sqlx-postgres"
+order = 3
+techniques = ["bind-never-paste", "null-column-is-option", "one-transaction-per-change", "pool-is-a-budget"]
+topic = "backend"
+
+[npc_look]
+skin = "#b9825f"
+hair = "#2b3a42"
+shirt = "#2f7d86"
+pants = "#34384a"
+hat = "#d8c27a"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["relational-sql"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "pool_e_linhas.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin pool_e_linhas"
+deps = ["sqlx", "tokio"]
+
+[[chapters.files]]
+name = "formas_de_busca.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin formas_de_busca"
+deps = ["sqlx", "tokio"]
+
+[[chapters.files]]
+name = "incidente-fila-do-pool.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+prerequisites = ["relational-sql"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "valor_amarrado.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin valor_amarrado"
+deps = ["sqlx", "tokio"]
+
+[[chapters.files]]
+name = "filtro_colado.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin filtro_colado"
+deps = ["sqlx", "tokio"]
+
+[[chapters.files]]
+name = "armadilha.rs"
+role = "trap"
+lang = "rust"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "linha_para_struct.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin linha_para_struct"
+deps = ["sqlx", "tokio"]
+
+[[chapters.files]]
+name = "nulo_inesperado.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin nulo_inesperado"
+deps = ["sqlx", "tokio"]
+
+[[chapters]]
+index = 4
+prerequisites = ["transactions-acid"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "commit_ou_queda.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin commit_ou_queda"
+deps = ["sqlx", "tokio"]
+
+[[chapters.files]]
+name = "pela_metade.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin pela_metade"
+deps = ["sqlx", "tokio"]
+
+[[chapters.files]]
+name = "incidente-mudanca-pela-metade.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "migrar_duas_vezes.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin migrar_duas_vezes"
+deps = ["sqlx", "tokio"]
+
+[[chapters.files]]
+name = "migracao_editada.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin migracao_editada"
+deps = ["sqlx", "tokio"]

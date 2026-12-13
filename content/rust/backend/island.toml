@@ -1,4 +1,4 @@
 id = "backend"
 order = 6
 atlas_regions = []
-bosses = []
+bosses = ["rust-hung-handler"]

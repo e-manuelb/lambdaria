@@ -5,21 +5,22 @@ name: content
 # `java --source 21` on JDK 25; Rust examples on the pinned toolchain and
 # crates of crates/content/data/rust-examples; Kotlin examples with the
 # pinned compiler and libraries of crates/content/data/kotlin-examples, on
-# JDK 25. Each language has its own job, and they run in parallel. It is slow, so it runs only when the
-# content, the content tool or this workflow changes.
+# JDK 25. Each language has its own job, and they run in parallel. It is
+# slow, so it runs only when the content, the content tool or this workflow
+# changes.
 on:
   push:
     branches: [main]
     paths:
       - "content/**"
+      # Also covers crates/content/tests/golden/** and data/**.
       - "crates/content/**"
-      - "crates/content/data/**"
       - ".github/workflows/content.yml"
   pull_request:
     paths:
       - "content/**"
+      # Also covers crates/content/tests/golden/** and data/**.
       - "crates/content/**"
-      - "crates/content/data/**"
       - ".github/workflows/content.yml"
 
 # A newer push to the same pull request cancels the older run, to save
@@ -40,23 +41,39 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # Which example jobs to run. A pull request whose files all sit under
-  # content/<track>/ runs only that track's job; anything else (push to
-  # main, shared content, the content tool, this workflow) runs every job.
-  # To add a track (python), add it to the `for` list and the folder pattern
-  # below and give its job the same `needs` and `if` as the others.
+  # Which example jobs to run. A pull request runs a track's job only when
+  # it changes content/<track>/, or a core master that has code in that
+  # language, or something that can change every track (the content tool,
+  # content/i18n.toml, this workflow). Docs and the recorded views under
+  # crates/content/tests/golden run no examples job. A push to main runs
+  # every job. On a pull request, a job runs only the masters the pull
+  # request changed (`<track>_masters`, passed as `--masters`); an empty
+  # list means the full set (push to main, an island or track file, the
+  # content tool, ...). The rules live in .github/scripts/content-scope.sh,
+  # with their tests next to it.
+  # To add a track (python): add it to TRACKS in that script, add
+  # its output below, and give its job the same `needs` and `if` as the
+  # others.
+  # Note: this workflow only starts for the paths listed under `on`, so a
+  # pull request that touches only crates/server, say, does not run it.
   scope:
     name: scope
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
       java: ${{ steps.scope.outputs.java }}
+      java_masters: ${{ steps.scope.outputs.java_masters }}
       rust: ${{ steps.scope.outputs.rust }}
+      rust_masters: ${{ steps.scope.outputs.rust_masters }}
       kotlin: ${{ steps.scope.outputs.kotlin }}
+      kotlin_masters: ${{ steps.scope.outputs.kotlin_masters }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
+      # A quick check of the script itself, before it decides anything.
+      - name: Test the scope script
+        run: .github/scripts/content-scope-test.sh
       - name: Scope
         id: scope
         run: |
@@ -64,17 +81,7 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
             files=$(git diff --name-only --no-renames HEAD^1 HEAD)
           fi
-          for track in java rust kotlin; do
-            run=true
-            # Skip a track only when every file is under a known track
-            # folder and none of them is this track's.
-            if [ -n "$files" ] \
-              && ! grep -qv '^content/\(java\|rust\|kotlin\)/' <<< "$files" \
-              && ! grep -q "^content/$track/" <<< "$files"; then
-              run=false
-            fi
-            echo "$track=$run" >> "$GITHUB_OUTPUT"
-          done
+          .github/scripts/content-scope.sh <<< "$files" | tee -a "$GITHUB_OUTPUT"
 
   java-examples:
     name: java-examples
@@ -82,6 +89,11 @@ jobs:
     if: needs.scope.outputs.java == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # The masters to run; empty runs the full set. Read from the
+    # environment, never pasted into the scripts, so a folder name cannot
+    # inject shell code.
+    env:
+      MASTERS: ${{ needs.scope.outputs.java_masters }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -119,14 +131,22 @@ jobs:
       - name: Run tests (with Java)
         run: cargo test -p lambdaria-content --locked --test run -- --ignored --skip rust_ --skip sqlx_ --skip kotlin_
 
+      # `args` is a Bash array, so `--masters` is passed only when the
+      # list is not empty, and the list stays one argument.
       - name: Run the PT examples
-        run: cargo run -p lambdaria-content --release --locked -- run-examples content --track java --lang pt
+        run: |
+          args=()
+          if [ -n "$MASTERS" ]; then args=(--masters "$MASTERS"); fi
+          cargo run -p lambdaria-content --release --locked -- run-examples content --track java --lang pt "${args[@]}"
 
       # The EN code is a translated copy with its own re-run outputs (owner
       # decision 1 of the C0 plan). Only masters with an `en.md` have EN
       # examples, so islands without English yet are skipped, not failed.
       - name: Run the EN examples
-        run: cargo run -p lambdaria-content --release --locked -- run-examples content --track java --lang en
+        run: |
+          args=()
+          if [ -n "$MASTERS" ]; then args=(--masters "$MASTERS"); fi
+          cargo run -p lambdaria-content --release --locked -- run-examples content --track java --lang en "${args[@]}"
 
   rust-examples:
     name: rust-examples
@@ -156,6 +176,8 @@ jobs:
           --health-retries 15
     env:
       DATABASE_URL: postgres://lambdaria:lambdaria-ci@localhost:5432/lambdaria
+      # The masters to run; empty runs the full set (see java-examples).
+      MASTERS: ${{ needs.scope.outputs.rust_masters }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -202,10 +224,16 @@ jobs:
         run: cargo test -p lambdaria-content --locked --test run -- --ignored rust_ sqlx_ --skip kotlin_
 
       - name: Run the PT examples
-        run: cargo run -p lambdaria-content --release --locked -- run-examples content --track rust --lang pt
+        run: |
+          args=()
+          if [ -n "$MASTERS" ]; then args=(--masters "$MASTERS"); fi
+          cargo run -p lambdaria-content --release --locked -- run-examples content --track rust --lang pt "${args[@]}"
 
       - name: Run the EN examples
-        run: cargo run -p lambdaria-content --release --locked -- run-examples content --track rust --lang en
+        run: |
+          args=()
+          if [ -n "$MASTERS" ]; then args=(--masters "$MASTERS"); fi
+          cargo run -p lambdaria-content --release --locked -- run-examples content --track rust --lang en "${args[@]}"
 
   kotlin-examples:
     name: kotlin-examples
@@ -233,6 +261,8 @@ jobs:
           --health-retries 15
     env:
       DATABASE_URL: postgres://lambdaria:lambdaria-ci@localhost:5432/lambdaria
+      # The masters to run; empty runs the full set (see java-examples).
+      MASTERS: ${{ needs.scope.outputs.kotlin_masters }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -283,7 +313,13 @@ jobs:
         run: cargo test -p lambdaria-content --locked --test run -- --ignored kotlin_
 
       - name: Run the PT examples
-        run: cargo run -p lambdaria-content --release --locked -- run-examples content --track kotlin --lang pt
+        run: |
+          args=()
+          if [ -n "$MASTERS" ]; then args=(--masters "$MASTERS"); fi
+          cargo run -p lambdaria-content --release --locked -- run-examples content --track kotlin --lang pt "${args[@]}"
 
       - name: Run the EN examples
-        run: cargo run -p lambdaria-content --release --locked -- run-examples content --track kotlin --lang en
+        run: |
+          args=()
+          if [ -n "$MASTERS" ]; then args=(--masters "$MASTERS"); fi
+          cargo run -p lambdaria-content --release --locked -- run-examples content --track kotlin --lang en "${args[@]}"

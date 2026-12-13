@@ -9,11 +9,20 @@
 //! lambdaria-content pair --quiz <dir> --island <track>/<island> [--n 10] --seed <u64>
 //! lambdaria-content convert-atlas --snapshot <file> --content <dir> --quiz <dir> [--only <track>/<island>]
 //! lambdaria-content run-examples <content-dir> [--lang pt|en] [--only <island>] [--track java|rust|kotlin]
+//!                                 [--masters <key>,<key>,...]
 //! ```
 //!
 //! `convert-atlas` is one-shot: it was run once for C0. A re-run overwrites
 //! the reviewed question tags and `bound` fields, because the content files
 //! are now the source of truth (ADR 016).
+//!
+//! `run-examples --masters` runs only the examples of the named masters
+//! (`core/ai/01-llms-rag,java/jvm/01-java-code-to-jvm`); the `content`
+//! workflow passes the masters a pull request changed. A key that names no
+//! master of the tree (a typo, or a master the pull request deleted) is a
+//! warning and is skipped. If nothing is left to run, the command says so
+//! and exits 0: a changed master may have no examples in that track or
+//! language.
 
 use std::collections::BTreeMap;
 use std::env;
@@ -50,6 +59,7 @@ const USAGE: &str = "usage:
                                                  tags and `bound` fields; the content files are now
                                                  the source of truth
   lambdaria-content run-examples <content-dir> [--lang pt|en] [--only <island>] [--track java|rust|kotlin]
+                                 [--masters <key>,<key>,...]
                                                  run each example that has an output and compare what
                                                  it prints with it (ADR 017, ADR 034): Java with
                                                  `java --source 21` (from $JAVA_HOME if set) and Maven
@@ -65,8 +75,12 @@ const USAGE: &str = "usage:
                                                  only, otherwise every track with examples runs, and a
                                                  missing toolchain is an error. Examples listed in
                                                  crates/content/data/run-examples-varies.toml only
-                                                 have to finish cleanly. Exit 1 on any mismatch,
-                                                 timeout or stale list entry";
+                                                 have to finish cleanly. --masters runs only the
+                                                 comma-separated masters, keyed
+                                                 <track>/<island>/<NN>-<master-id>
+                                                 (core/ai/01-llms-rag); an unknown key is a warning
+                                                 and is skipped, and an empty selection exits 0.
+                                                 Exit 1 on any mismatch, timeout or stale list entry";
 
 /// What the command line asked for.
 #[derive(Debug, PartialEq)]
@@ -106,6 +120,8 @@ enum Command {
         only: Option<String>,
         /// Run only this track's runner.
         track: Option<Track>,
+        /// Run only these masters' examples (`--masters`).
+        masters: Option<Vec<String>>,
     },
 }
 
@@ -214,7 +230,7 @@ fn parse_args(args: &[String]) -> Result<Command, String> {
             })
         }
         ["run-examples", dir, rest @ ..] => {
-            let flags = flags(rest, &["lang", "only", "track"], &[])?;
+            let flags = flags(rest, &["lang", "only", "track", "masters"], &[])?;
             let lang = match flags.get("lang") {
                 None => Lang::Pt,
                 Some(code) => Lang::ALL
@@ -230,16 +246,39 @@ fn parse_args(args: &[String]) -> Result<Command, String> {
                         .ok_or_else(|| format!("`--track {id}` is not java, rust or kotlin"))?,
                 ),
             };
+            let masters = match flags.get("masters") {
+                None => None,
+                Some(list) => Some(parse_masters(list)?),
+            };
             Ok(Command::RunExamples {
                 dir: dir.into(),
                 lang,
                 only: flags.get("only").map(|only| only.to_string()),
                 track,
+                masters,
             })
         }
         [] => Err("missing command".to_string()),
         [command, ..] => Err(format!("unexpected arguments for `{command}`")),
     }
+}
+
+/// The keys of a `--masters` list: comma-separated, trimmed, without empty
+/// items. A list with no key at all is an error, so an empty value can never
+/// be mistaken for "every master" (leave the option out for that).
+fn parse_masters(list: &str) -> Result<Vec<String>, String> {
+    // Book ch. 13 (iterators): `split`, `map` and `filter` are lazy
+    // adaptors; `collect` runs them and builds the `Vec`.
+    let keys: Vec<String> = list
+        .split(',')
+        .map(str::trim)
+        .filter(|key| !key.is_empty())
+        .map(String::from)
+        .collect();
+    if keys.is_empty() {
+        return Err(format!("`--masters {list}` names no master"));
+    }
+    Ok(keys)
 }
 
 fn main() -> ExitCode {
@@ -308,7 +347,8 @@ fn main() -> ExitCode {
             lang,
             only,
             track,
-        } => run_examples(&dir, lang, only.as_deref(), track),
+            masters,
+        } => run_examples(&dir, lang, only.as_deref(), track, masters.as_deref()),
     }
 }
 
@@ -330,8 +370,14 @@ fn is_repo_content(dir: &Path) -> bool {
 
 /// Runs the examples of `lang` (of `track` only, if given) and prints each
 /// mismatch or timeout as it happens, then a summary line with the counts
-/// and the time taken.
-fn run_examples(dir: &Path, lang: Lang, only: Option<&str>, track: Option<Track>) -> ExitCode {
+/// and the time taken. `masters`, if given, keeps only those masters.
+fn run_examples(
+    dir: &Path,
+    lang: Lang,
+    only: Option<&str>,
+    track: Option<Track>,
+    masters: Option<&[String]>,
+) -> ExitCode {
     let tree = match lesson::load_tree(dir) {
         Ok(tree) => tree,
         Err(errors) => {
@@ -367,6 +413,23 @@ fn run_examples(dir: &Path, lang: Lang, only: Option<&str>, track: Option<Track>
     runners.retain(|runner| track.is_none_or(|track| runner.track() == track));
     let mut examples = run::collect(&tree, lang, only);
     examples.retain(|example| track.is_none_or(|track| example.track == track));
+    if let Some(masters) = masters {
+        for key in run::retain_masters(&mut examples, &tree, masters) {
+            eprintln!(
+                "WARNING --masters {key}: no such master in {}; skipped",
+                dir.display()
+            );
+        }
+        // A changed master may have no examples in this track or language
+        // (no Java code, no `en.md` yet): nothing to run is a pass.
+        if examples.is_empty() {
+            println!(
+                "lambdaria-content run-examples {} ({lang}): no examples to run for the selected masters",
+                dir.display()
+            );
+            return ExitCode::SUCCESS;
+        }
+    }
     // Collecting nothing at all is a mistake (a wrong folder or filter). A
     // track asked for by name may have no examples yet, as Rust before its
     // first master: then the run reports 0 and passes.
@@ -717,7 +780,8 @@ mod tests {
                 dir: "content".into(),
                 lang: Lang::Pt,
                 only: Some("jvm".to_string()),
-                track: None
+                track: None,
+                masters: None
             })
         );
         assert_eq!(
@@ -726,7 +790,8 @@ mod tests {
                 dir: "content".into(),
                 lang: Lang::En,
                 only: None,
-                track: None
+                track: None,
+                masters: None
             })
         );
         assert_eq!(
@@ -735,7 +800,8 @@ mod tests {
                 dir: "content".into(),
                 lang: Lang::Pt,
                 only: None,
-                track: Some(Track::Rust)
+                track: Some(Track::Rust),
+                masters: None
             })
         );
         assert_eq!(
@@ -744,9 +810,34 @@ mod tests {
                 dir: "content".into(),
                 lang: Lang::Pt,
                 only: None,
-                track: Some(Track::Kotlin)
+                track: Some(Track::Kotlin),
+                masters: None
             })
         );
+        assert_eq!(
+            parse_args(&args(&[
+                "run-examples",
+                "content",
+                "--track",
+                "java",
+                "--masters",
+                "core/ai/01-llms-rag, java/jvm/01-java-code-to-jvm,"
+            ])),
+            Ok(Command::RunExamples {
+                dir: "content".into(),
+                lang: Lang::Pt,
+                only: None,
+                track: Some(Track::Java),
+                masters: Some(vec![
+                    "core/ai/01-llms-rag".to_string(),
+                    "java/jvm/01-java-code-to-jvm".to_string()
+                ])
+            })
+        );
+        // A list with no key at all is a mistake, not "every master".
+        assert!(parse_args(&args(&["run-examples", "content", "--masters", ""])).is_err());
+        assert!(parse_args(&args(&["run-examples", "content", "--masters", " , "])).is_err());
+        assert!(parse_args(&args(&["run-examples", "content", "--masters"])).is_err());
         // Only tracks with a runner.
         assert!(parse_args(&args(&["run-examples", "content", "--track", "go"])).is_err());
         assert!(parse_args(&args(&["run-examples", "content", "--track", "cobol"])).is_err());

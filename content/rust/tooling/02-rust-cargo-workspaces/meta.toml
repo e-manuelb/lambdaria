@@ -1,0 +1,126 @@
+id = "rust-cargo-workspaces"
+order = 2
+techniques = ["commit-the-lockfile", "inherit-from-the-workspace", "features-only-add", "profile-per-purpose"]
+topic = "testing-tooling"
+
+[npc_look]
+skin = "#b9825f"
+hair = "#4a2f27"
+shirt = "#5b4b8a"
+pants = "#3a3a42"
+hat = "#c9a24a"
+glasses = false
+hair_style = "long"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "regra_do_circunflexo.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin regra_do_circunflexo"
+
+[[chapters.files]]
+name = "escolha_do_lock.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin escolha_do_lock"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "heranca.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin heranca"
+
+[[chapters.files]]
+name = "pasta_comum.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin pasta_comum"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "uniao_de_features.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin uniao_de_features"
+
+[[chapters.files]]
+name = "porta_de_feature.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin porta_de_feature"
+
+[[chapters.files]]
+name = "armadilha.rs"
+role = "trap"
+lang = "rust"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "sonda_dev.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin sonda_dev"
+
+[[chapters.files]]
+name = "sonda_release.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --release --bin sonda_release"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "escolha_msrv.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin escolha_msrv"
+
+[[chapters.files]]
+name = "arvore_repetidos.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin arvore_repetidos"
+
+[[chapters.files]]
+name = "incidente-ci.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

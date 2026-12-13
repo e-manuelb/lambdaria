@@ -1,0 +1,2 @@
+name = "Python"
+intro = "The Python language, from the first program to the backend: objects and types, collections, asyncio, FastAPI and what happens inside CPython."

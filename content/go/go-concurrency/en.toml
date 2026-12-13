@@ -1,0 +1,2 @@
+name = "Goroutines, Channels & Context"
+intro = "Goroutines, channels, sync and context, and how to stop work that should end."

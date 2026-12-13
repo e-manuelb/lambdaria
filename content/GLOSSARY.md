@@ -65,6 +65,7 @@ island meets the same word in the next.
 | IA | AI | `core/ai` |
 | Java | Java | `java` (track) |
 | JVM | JVM | `java/jvm` |
+| Linux e o Terminal | Linux & the Terminal | `core/linux` |
 | Núcleo comum | Shared core | `core` (track) |
 | Backend: Node, Fastify e PostgreSQL | Backend: Node, Fastify & PostgreSQL | `js-ts/js-backend` |
 | Coleções, Iteração e Genéricos | Collections, Iteration & Generics | `js-ts/js-collections` |
@@ -75,6 +76,21 @@ island meets the same word in the next.
 | npm, Testes e Ferramentas | npm, Testing & Tooling | `js-ts/js-tooling` |
 | TypeScript, Tipos e Memória | TypeScript, Types & Memory | `js-ts/js-typescript` |
 | V8, Runtime e Desempenho | V8, Runtime & Performance | `js-ts/js-runtime` |
+| Valores, Ponteiros e Interfaces | Values, Pointers & Interfaces | `go/go-types-and-memory` |
+| Slices, Maps e Genéricos | Slices, Maps & Generics | `go/go-collections-and-generics` |
+| Goroutines, Channels e Context | Goroutines, Channels & Context | `go/go-concurrency` |
+| Backend: net/http, JSON e PostgreSQL | Backend: net/http, JSON & PostgreSQL | `go/go-backend` |
+| Módulos, Testes e Ferramentas | Modules, Testing & Tooling | `go/go-testing-and-tooling` |
+| Runtime, GC e Desempenho | Runtime, GC & Performance | `go/go-runtime` |
+| Go | Go | `go` (track) |
+| Backend: FastAPI, Pydantic e SQL | Backend: FastAPI, Pydantic & SQL | `python/python-backend` |
+| Coleções, Iteradores e Genéricos | Collections, Iterators & Generics | `python/python-collections` |
+| CPython, Desempenho e Dados | CPython, Performance & Data | `python/python-runtime` |
+| Erros e Gerenciadores de Contexto | Errors & Context Managers | `python/python-errors` |
+| Objetos, Memória e Tipos | Objects, Memory & Types | `python/python-objects-and-types` |
+| Pacotes, Testes e Ferramentas | Packaging, Testing & Tooling | `python/python-tooling` |
+| Python | Python | `python` (track) |
+| Threads, asyncio e Processos | Threads, asyncio & Processes | `python/python-concurrency` |
 | Backend: Ktor, Serialization e Exposed | Backend: Ktor, Serialization & Exposed | `kotlin/kotlin-backend` |
 | Coleções, Lambdas e Genéricos | Collections, Lambdas & Generics | `kotlin/kotlin-collections` |
 | Corrotinas e Flow | Coroutines & Flow | `kotlin/kotlin-coroutines` |
@@ -85,8 +101,10 @@ island meets the same word in the next.
 | Backend: Axum, Tokio e sqlx | Backend: Axum, Tokio & sqlx | `rust/backend` |
 | Coleções, Genéricos e Traits | Collections, Generics & Traits | `rust/traits-collections` |
 | Concorrência e Async | Concurrency & Async | `rust/concurrency` |
+| Erros, Defer e Panic | Errors, Defer & Panic | `go/go-errors` |
 | Erros | Errors | `rust/errors`, `kotlin/kotlin-errors` |
-| Fundamentos | Fundamentals | `rust/fundamentals`, `kotlin/kotlin-fundamentals` |
+| Fundamentos | Fundamentals | `rust/fundamentals`, `kotlin/kotlin-fundamentals`, `go/go-fundamentals` |
+| Fundamentos | Fundamentals | `rust/fundamentals`, `kotlin/kotlin-fundamentals`, `python/python-fundamentals` |
 | Posse e Empréstimo | Ownership & Borrowing | `rust/ownership` |
 | Redes | Networking | `core/networking` |
 | Runtime e Desempenho | Runtime & Performance | `rust/performance` |
@@ -282,6 +300,9 @@ Delivery. The honorifics are in the table above.
 
 | PT | EN | Notes |
 |---|---|---|
+| Almoxarife Sebastião Tomada | Storekeeper Sebastião Tomada | `Tomada` is a power socket; kept as his surname |
+| Arquiteta Dionísia Planta | Architect Dionísia Planta | `Planta` is a blueprint; kept as her surname |
+| Calculista Teodora Vão | Structural Engineer Teodora Vão | `Vão` is a span; kept as her surname |
 | Conselheira Raimunda | Counselor Raimunda | |
 | Construtor de Pontes Eleutério | Bridge Builder Eleutério | |
 | Dona Hildegarda Canhoto | Ms. Hildegarda Canhoto | `Canhoto` is a receipt stub; kept as her surname |
@@ -304,6 +325,14 @@ Delivery. The honorifics are in the table above.
 | Mestra Cora Ferrugem | Master Cora Ferrugem | `Ferrugem` is rust; kept as her surname |
 | Mestre Tadeu Bitola | Master Tadeu Bitola | `Bitola` is a gauge, the size of a thing; kept as his surname |
 | Mestre Orestes Molde | Master Orestes Molde | `Molde` is a mold, the shape a thing takes; kept as his surname |
+| Mestre Tobias Rota | Master Tobias Rota | `Rota` is a route; kept as his surname |
+| Mestre Aurélio Malote | Master Aurélio Malote | `Malote` is a courier's mail pouch; kept as his surname |
+| Mestra Helena Comporta | Master Helena Comporta | `Comporta` is a lock gate on a canal; kept as her surname |
+| Mestre Ulisses Soquete | Master Ulisses Soquete | `Soquete` is a socket; kept as his surname |
+| Mestra Gertrudes Prova | Master Gertrudes Prova | `Prova` is a test or trial; kept as her surname |
+| Mestra Rosália Tranca | Master Rosália Tranca | `Tranca` is a bar that locks a door (the lockfile); kept as her surname |
+| Mestra Vitória Régua | Master Vitória Régua | `Régua` is a ruler; kept as her surname |
+| Mestra Leontina Cobaia | Master Leontina Cobaia | `Cobaia` is a guinea pig, a test subject; kept as her surname in both languages |
 
 ### Epithets and qualifiers
 
@@ -356,9 +385,12 @@ if the PT word has more than one meaning.
 | acerto | hit | a cache hit; `taxa de acerto` is `hit rate`; `miss` stays `miss` |
 | acesso | access | |
 | adquirente | acquirer | card payments: the acquiring bank or processor |
+| afirmação | assertion | Rust: `assert!`, `assert_eq!`, `assert_ne!`; the macro itself is `assert` in both languages |
 | agregado | aggregate | DDD |
+| ajudante (de teste) | test helper | a function that sets up what tests share |
 | alucinação | hallucination | an LLM making things up |
 | alvo | target | |
+| amarrar | bind | a `$1` placeholder gets a bound value; the PT noun `valor amarrado` is `bound value` |
 | amortizado | amortized | cost averaged over many operations, as in `ArrayList.add` |
 | amostragem na cauda, amostragem na cabeça | tail sampling, head sampling | traces |
 | antifraude | anti-fraud | `antifraud` as a log tag or service name |
@@ -368,6 +400,29 @@ if the PT word has more than one meaning.
 | aprendiz | apprentice | how some masters address the player, like `novato` (`newcomer`) |
 | aprendiz preguiçoso | lazy learner | machine learning: a model that only works at query time, such as k-nearest neighbors |
 | aquecimento | warm-up | the JIT warm-up before traffic |
+| aviso | warning | |
+| badalada | stroke | one strike of the clock |
+| banco por teste | database per test | `#[sqlx::test]` or a never-committed transaction |
+| circunflexo | caret | `^1.4.2`, the default requirement |
+| comentário de documentação / de doc | doc comment | `///` and `//!` |
+| dar a volta (inteiro) | wrap around | integer overflow without a check |
+| desligamento gracioso | graceful shutdown | stop accepting, drain, then exit |
+| drenar | drain | wait for open connections to finish without accepting new ones |
+| exemplo de doc | doc example | the code block in a doc comment |
+| expectativa de lint | lint expectation | `unfulfilled_lint_expectations` stays as is |
+| falhar cedo | fail fast | |
+| falso (dublê de teste) | fake | a test double the test controls; glossary already has "dublê = double" |
+| ignorado | ignored | Rust: a test marked `#[ignore]`, counted but not run (`ignored` in the report) |
+| injeção de SQL | SQL injection | |
+| layout (do código) | layout | |
+| lock / arquivo de lock | lockfile | `Cargo.lock` |
+| manifesto | manifest | `Cargo.toml` |
+| membro (do workspace) | member | a crate listed in the workspace |
+| metade de leitura, metade de escrita | read half, write half | the two parts of a socket after the split |
+| nível de lint | lint level | `allow`, `warn`, `deny`, `forbid`, `expect` stay in English |
+| portão (do pipeline) | gate | one step that must pass in CI |
+| prazo de graça | grace deadline | the time allowed to drain before the rest is aborted; not `prazo` as a plain `deadline` |
+| falácias da computação distribuída | fallacies of distributed computing | the eight false beliefs about networks |
 | árbitro | arbiter | the member of a replica set that only votes |
 | aresta | edge | graphs |
 | Arquipélago | Architecture island | the Architecture region in prose (`the Architecture island`), as in the Fintech and Spring masters |
@@ -453,8 +508,10 @@ if the PT word has more than one meaning.
 | Quartel | Barracks | the Master-at-Arms' post in the OWASP master |
 | régua de cobrança | dunning schedule | the collections context |
 | relé | relay | a panel title in the Scale & Observability boss |
+| relógio falso | fake clock | clock read through a trait, controlled by the test |
 | relógio vetorial | vector clock |  |
 | réplica síncrona, réplica assíncrona | synchronous replica, asynchronous replica | |
+| requisito de versão | version requirement | the range of versions a dependency accepts |
 | roteiro (mock) | script | Mockito stubbing: a mock follows a script |
 | salvo-conduto | safe-conduct | a pass that travels with the bearer; OAuth/JWT imagery |
 | sem culpados | blameless | `postmortem sem culpados` is `blameless postmortem` |
@@ -462,6 +519,7 @@ if the PT word has more than one meaning.
 | servir velho | serve stale | |
 | sessão causal | causal session | MongoDB |
 | sigilo futuro | forward secrecy | TLS |
+| silenciar (um lint) | silence (a lint) | |
 | simulado | mock interview | the timed practice interview |
 | árvore | tree | |
 | assinatura | signature | a cryptographic or method signature; a plan subscription is `subscription`; a Reactor subscription is `subscription` |
@@ -481,6 +539,7 @@ if the PT word has more than one meaning.
 | campo | field | |
 | capacidade | capacity | |
 | característica | feature | machine learning: one measured attribute of a data point |
+| característica de arquitetura | architecture characteristic | an "-ility" such as scalability; not the ML `feature` |
 | carga | load | `teste de carga` is `load test` |
 | caso recursivo | recursive case | recursion |
 | caso-base | base case | recursion |
@@ -646,7 +705,7 @@ if the PT word has more than one meaning.
 | plano | plan | |
 | plantão | on call | incident titles `Plantão · ...` become `On Call · ...` |
 | ponteiro | pointer | `dois ponteiros` is `two pointers` |
-| porta | port | a network port; a building's door is `door` |
+| porta | port | a network port; a building's door is `door`; in ports and adapters, `port` too (`porta` e `adaptador`) |
 | prazo | deadline | `estimate` when it is a project estimate; `lifetime` when it is a validity span (certificate validity, cache TTL) |
 | produtor | producer | |
 | programação dinâmica | dynamic programming |  |
@@ -695,8 +754,11 @@ if the PT word has more than one meaning.
 | taxa | rate | a fee is `fee` |
 | taxa de queima | burn rate | `alerta por taxa de queima` is `burn-rate alert` |
 | teste | test | |
+| teste de integração | integration test | Rust: a file in `tests/`, built as a crate of its own |
+| teste unitário | unit test | Rust: a `#[test]` in a `mod tests` beside the code |
 | teto | ceiling | `cap` for a limit set on purpose |
 | tipo | type | |
+| tique | tick | one step of a hand-driven clock |
 | titular | data subject | GDPR; an account owner is `holder` |
 | título (financeiro) | receivable | a debt a customer owes |
 | token de cerca | fencing token |  |
@@ -735,11 +797,18 @@ into PT when editing PT text either.
 | Term | Notes |
 |---|---|
 | async | Rust: `async fn` and asynchronous code; JavaScript: `async`/`await`, kept in English in PT and EN |
+| authorized_keys | SSH: the file of public keys allowed to log in |
 | backend | |
+| architecture quantum, quantum | the smallest independently deployed part with its own data and characteristics |
 | backfill | a migration that fills a new column in batches |
 | backoff | |
+| connascence | two pieces are connascent when changing one forces a change in the other |
+| fitness function | an automated check of an architecture characteristic |
+| pass-through coupling | passing data through a component that does not use it |
+| trade-off | |
 | batch | PT also uses `lote`; both are `batch` in EN |
 | bean | Spring |
+| benchmark | Go: a `Benchmark` function run by `go test -bench` |
 | binding | Rust: a name tied to a value by `let` |
 | borrow checker | Rust: the compiler stage that checks borrows |
 | boleto | a Brazilian payment slip; explain it once in EN where it first appears |
@@ -752,27 +821,41 @@ into PT when editing PT text either.
 | cache | |
 | callback | JavaScript: a function passed to be called later |
 | carrier | the platform thread that runs a virtual thread |
+| channel | Go: a typed pipe between goroutines (`chan T`) |
 | checkpoint | |
 | circuit breaker | |
 | closure | JavaScript: a function that keeps the variables of the scope where it was created; PT keeps `closure` |
 | cluster | |
 | commit | |
+| context | Go: the `context` package; carries cancellation and deadlines; not the DDD `contexto delimitado` |
+| comprehension | Python: `[x for x in xs]` and its set, dict and generator forms |
+| context manager | Python: an object used in `with` that sets up and cleans up (`__enter__`, `__exit__`) |
 | cookie | |
-| coroutine | Kotlin: used as a term in code (`launch`, `async`); PT prose says `corrotina` and the island name is `Corrotinas e Flow` |
+| coroutine | Kotlin: used as a term in code (`launch`, `async`); PT prose says `corrotina` and the island name is `Corrotinas e Flow`. Python: an `async def` function's call result, used as a term in code (`await`); PT prose says `corrotina` |
 | crate | Rust: a package or compilation unit |
 | customizer | Spring Boot |
 | data class | Kotlin: a class declared with `data` that gets equals, copy and toString |
+| dataclass | Python: a class declared with `@dataclass` that gets `__init__`, `__repr__` and `__eq__` |
 | deadline | |
+| defer | Go: a call that runs when the surrounding function returns |
+| decorator | Python: a function applied with `@` that wraps another function or class |
 | deploy | |
 | dispatcher | Kotlin: the coroutine context element that picks the threads (`Dispatchers.IO`) |
+| doc test | Rust: a code block in a `///` comment, run by `cargo test`; kept in English in PT |
 | endpoint | |
 | embedding | an LLM's vector for a text |
 | event loop | JavaScript: the loop that runs callbacks and promise jobs one at a time; PT keeps `event loop` in prose and in the island name |
+| escape analysis | Go: the compiler step that decides whether a value lives on the stack or the heap |
+| event loop | Python: the `asyncio` loop that runs coroutines |
 | exemplar | a metric sample linked to a trace id |
 | extension function | Kotlin: a function declared outside a type and called as if it were a member |
+| f-string | Python: a string literal with `{}` fields, written `f"..."` |
 | fail-open | |
 | fallback | |
+| feature | Cargo: a named compile-time switch (the existing `característica` row is machine learning); kept in English |
 | fencing token | |
+| fixture | pytest: a function that prepares what a test needs |
+| file descriptor | a number a process uses to refer to an open file or stream |
 | flag | |
 | flame graph | |
 | flapping | |
@@ -780,6 +863,7 @@ into PT when editing PT text either.
 | flush | |
 | framework | |
 | future | Rust: a value for work not finished yet (`Future`) |
+| fuzzing | Go: `go test -fuzz`, tests with generated inputs |
 | gateway | |
 | generic | TypeScript: a type or function with a type parameter; PT prose says `genérico` and the island name is `Coleções, Iteração e Genéricos` |
 | hash | |
@@ -789,21 +873,39 @@ into PT when editing PT text either.
 | hoisting | JavaScript: declarations processed before the code runs |
 | hook | Fastify: a function that runs at a point of the request life cycle |
 | inline cache | V8: the cache at a property access that remembers the hidden class |
+| goroutine | Go: a function running concurrently, scheduled by the Go runtime |
+| interface | Go: a set of methods a type satisfies implicitly |
+| generator | Python: a function with `yield` that produces values one at a time |
+| GIL | Python: the global interpreter lock of CPython |
+| iterator | Python: an object that gives one value per `next()` call |
+| inode | the file-system record of a file, apart from its name |
 | jitter | |
+| journal | systemd: the log store read with `journalctl` |
+| known_hosts | SSH: the file of server keys the client already trusts |
 | lambda | Kotlin: an anonymous function written as `{ x -> ... }` |
 | lease | a time-limited claim on a resource that expires unless renewed; in PT and EN |
 | lifetime | Rust: how long a reference stays valid (`'a`); not the cache sense of `fresca, velha` |
+| lint | the check and its message; `um lint`, `os lints` |
+| linter | kept in English |
 | listener | |
 | lock | PT also uses `trava`; both are `lock` in EN |
 | lockfile | `package-lock.json`: the exact versions npm installed |
 | log | |
+| map | Go: the built-in hash table type (`map[K]V`); PT prose may say `mapa` only for the geographic sense |
 | merge | |
 | miss | a cache miss; the opposite of `hit` |
+| module | Go: a tree of packages versioned together, defined by `go.mod` |
+| mutex | Go: `sync.Mutex`, a lock for shared data |
 | null safety | Kotlin: the type-system rule that separates `String` from `String?` |
 | offset | |
+| OOM killer | the kernel mechanism that kills a process when memory runs out |
 | outbox | |
 | ownership | Rust: the rule that each value has one owner; PT lessons keep the term in English when it names the Rust rule, and say `posse` in the island name and in plain prose |
+| panic | Go: the built-in that starts unwinding the stack; the island name is `Erros, Defer e Panic` |
+| page cache | the memory the kernel uses to keep file contents |
+| PID | a process id |
 | pinning | virtual threads |
+| pipe | the vertical-bar operator that connects the stdout of one command to the stdin of the next |
 | Pix | Brazil's instant payment system; explain it once in EN where it first appears |
 | plugin | Fastify: a unit of encapsulated routes, decorators and hooks (`app.register`) |
 | pod | |
@@ -814,36 +916,57 @@ into PT when editing PT text either.
 | promise | JavaScript: used as a term in code (`Promise`); PT prose keeps `promise` and the island name is `Event Loop, Promises e Workers` |
 | prompt | |
 | proxy | |
+| race detector | Go: `go test -race`, finds unsynchronized access to shared memory |
 | rate limit | |
 | readiness, liveness | Kubernetes probes |
+| receiver | Go: the parameter before a method name that binds the method to a type |
+| recover | Go: the built-in that stops a panic inside a deferred function |
 | refresh token | |
 | rollback | |
 | rollout | |
+| runtime | kept in English |
 | scope | |
 | scope function | Kotlin: `let`, `run`, `with`, `apply` and `also` |
 | sealed class | Kotlin: a class whose subclasses are all known to the compiler |
+| select | Go: the statement that waits on several channel operations |
 | shadowing | Rust: a new `let` that reuses a name and hides the old binding |
+| shell | the program that reads commands (`bash`); PT prose keeps it in English |
+| signal | a message sent to a process; names stay as written (`SIGTERM`, `SIGKILL`, `SIGHUP`) |
 | single-flight | |
 | singleton | |
+| slice | Go: a view over an array (pointer, length, capacity) |
 | smart cast | Kotlin: the compiler narrows a type after a check (`is`, `!= null`) |
 | span | |
 | spike | |
 | starter | Spring Boot |
 | stderr | the error output channel, as opposed to `stdout` |
+| stdin | the standard input channel |
 | stdout | the standard output channel |
 | sticky session | |
 | stream | JavaScript: Node and web streams; PT prose keeps `stream` |
+| stream | |
+| struct | Go: a type that groups named fields |
 | suspend | Kotlin: the modifier of a function that can pause a coroutine |
+| swap | disk space the kernel uses as extra memory |
 | thread | |
 | timeout | |
 | token | |
+| toolchain | Go: the compiler and tools selected by the `go` command |
 | trace | |
+| traceback | Python: the report of the call stack printed for an uncaught exception |
 | trait | Rust: a set of shared behavior types can implement |
 | type guard | TypeScript: a check that narrows a type (`typeof`, `in`, a `x is T` function) |
 | type stripping | Node and TypeScript: running `.ts` by erasing the types, with no type check |
 | union type | TypeScript: a type that is one of several (`A` or `B`) |
 | webhook | |
 | worker | JavaScript: a `node:worker_threads` thread with its own event loop |
+| type hint | Python: an annotation such as `x: int` read by tools like mypy |
+| virtual environment | Python: an isolated folder of installed packages (`venv`) |
+| wheel | Python: the built package format (`.whl`) |
+| umask | the mask that removes permission bits from new files |
+| unit | systemd: a service, timer or other object it manages |
+| zombie | a process that ended but was not yet reaped by its parent |
+| workspace | Cargo: a set of crates under one root manifest; kept in English |
 
 Acronyms (`API`, `CDC`, `DNS`, `HTTP`, `JWT`, `RTT`, `SQL`, `TLS`, ...) stay
 as they are. Where the PT expands one with a Portuguese gloss, as

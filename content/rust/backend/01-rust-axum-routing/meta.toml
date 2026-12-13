@@ -1,0 +1,153 @@
+id = "rust-axum-routing"
+order = 1
+techniques = ["extract-before-the-handler", "share-state-behind-arc", "answer-errors-with-a-status"]
+topic = "backend"
+
+[npc_look]
+skin = "#8d5a3b"
+hair = "#1c1c24"
+shirt = "#2f6f5e"
+pants = "#40372f"
+hat = "#b86f3a"
+glasses = false
+
+[[chapters]]
+index = 1
+prerequisites = ["http-rest"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "primeira_rota.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin primeira_rota"
+deps = ["axum", "tokio", "tower"]
+
+[[chapters.files]]
+name = "rota_ausente.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin rota_ausente"
+deps = ["axum", "tokio", "tower"]
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "path_e_query.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin path_e_query"
+deps = ["axum", "tokio", "tower", "serde"]
+
+[[chapters.files]]
+name = "corpo_json.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin corpo_json"
+deps = ["axum", "tokio", "tower", "serde"]
+
+[[chapters.files]]
+name = "rejeicoes.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin rejeicoes"
+deps = ["axum", "tokio", "tower", "serde"]
+
+[[chapters]]
+index = 3
+prerequisites = ["rust-async-in-practice#1"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "estado_compartilhado.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin estado_compartilhado"
+deps = ["axum", "tokio", "tower"]
+
+[[chapters.files]]
+name = "copia_perdida.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin copia_perdida"
+deps = ["axum", "tokio", "tower"]
+
+[[chapters]]
+index = 4
+prerequisites = ["rust-question-mark-and-conversions#3"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "status_e_corpo.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin status_e_corpo"
+deps = ["axum", "tokio", "tower", "serde_json"]
+
+[[chapters.files]]
+name = "erro_vira_resposta.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin erro_vira_resposta"
+deps = ["axum", "tokio", "tower", "serde_json"]
+
+[[chapters.files]]
+name = "armadilha.rs"
+role = "trap"
+lang = "rust"
+slot = "c4-trap-1"
+
+[[chapters]]
+index = 5
+prerequisites = ["rust-async-in-practice#3"]
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "limite_de_corpo.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin limite_de_corpo"
+deps = ["axum", "tokio", "tower", "serde_json"]
+
+[[chapters.files]]
+name = "prazo_da_camada.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin prazo_da_camada"
+deps = ["axum", "tokio", "tower"]
+
+[[chapters.files]]
+name = "ordem_das_camadas.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin ordem_das_camadas"
+deps = ["axum", "tokio", "tower"]
+
+[[chapters.files]]
+name = "incidente-panico.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

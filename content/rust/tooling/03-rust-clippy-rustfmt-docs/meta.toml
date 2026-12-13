@@ -1,0 +1,125 @@
+id = "rust-clippy-rustfmt-docs"
+order = 3
+techniques = ["format-and-check", "narrow-allow-with-reason", "document-the-contract", "cheap-gates-first", "must-use-the-result"]
+topic = "testing-tooling"
+
+[npc_look]
+skin = "#c08a63"
+hair = "#4a4a52"
+shirt = "#3f5f8a"
+pants = "#2e2e38"
+hat = "#d1a23c"
+glasses = false
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "mesmo_sentido.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin mesmo_sentido"
+
+[[chapters.files]]
+name = "tabela_a_mao.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin tabela_a_mao"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "primeiros_avisos.rs"
+role = "example"
+lang = "rust"
+command = "cargo clippy --bin primeiros_avisos"
+
+[[chapters.files]]
+name = "expectativa_com_motivo.rs"
+role = "example"
+lang = "rust"
+command = "cargo clippy --bin expectativa_com_motivo"
+
+[[chapters.files]]
+name = "armadilha.rs"
+role = "trap"
+lang = "rust"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "documentado.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin documentado"
+
+[[chapters.files]]
+name = "crase_na_doc.rs"
+role = "example"
+lang = "rust"
+command = "cargo clippy --bin crase_na_doc"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ordem_dos_portoes.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin ordem_dos_portoes"
+
+[[chapters.files]]
+name = "ler_pipeline.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin ler_pipeline"
+
+[[chapters.files]]
+name = "incidente-lint-novo.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "resultado_a_usar.rs"
+role = "example"
+lang = "rust"
+command = "cargo clippy --bin resultado_a_usar"
+
+[[chapters.files]]
+name = "escopo_do_lint.rs"
+role = "example"
+lang = "rust"
+command = "cargo clippy --bin escopo_do_lint"

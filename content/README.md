@@ -16,7 +16,7 @@ check enforces, which is all 13.
 content/
 ├── core/                      the shared core track
 │   ├── track.toml, pt.toml, en.toml
-│   └── <island>/              11 islands
+│   └── <island>/              12 islands
 │       ├── island.toml, pt.toml, en.toml
 │       └── <NN>-<master-id>/
 │           ├── meta.toml      neutral data: chapters, techniques, tags
@@ -26,6 +26,8 @@ content/
 ├── rust/                      the Rust track, same layout, 8 islands (no masters yet)
 ├── kotlin/                    the Kotlin track, same layout, 8 islands (no masters yet)
 ├── js-ts/                     the JavaScript and TypeScript track, same layout, 8 islands (no masters yet)
+├── go/                        the Go track, same layout, 8 islands (no masters yet)
+├── python/                    the Python track, same layout, 8 islands (no masters yet)
 ├── GLOSSARY.md                recurring terms, island names and honorifics
 ├── TRANSLATING.md             how to translate a lesson
 ├── i18n.toml                  the islands whose English must be complete
@@ -36,14 +38,14 @@ Counts, from `lambdaria-content stats` (the same for PT and EN):
 
 | What | Count |
 |---|---|
-| Tracks | 5 |
-| Islands | 37 (11 core, 2 Java, 8 Rust, 8 Kotlin, 8 JS/TS) |
-| Masters | 128 |
-| Chapters | 624 |
-| Extra chapters | 128 |
-| Techniques | 381 |
-| Example files | 474 |
-| Recorded outputs (per language) | 463 (459 Java, run by `run-examples`; 4 shell) |
+| Tracks | 7 |
+| Islands | 54 (12 core, 2 Java, 8 Rust, 8 Kotlin, 8 JS/TS, 8 Go, 8 Python) |
+| Masters | 147 |
+| Chapters | 719 |
+| Extra chapters | 147 |
+| Techniques | 439 |
+| Example files | 663 |
+| Recorded outputs (per language) | 652 (459 Java and 189 Rust, run by `run-examples`; 4 shell) |
 
 The questions, traps, incidents and bosses are counted by the same command
 when it can see the private repository; they are not stored here.

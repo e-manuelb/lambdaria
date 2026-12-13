@@ -1,0 +1,2 @@
+name = "Erros, Defer e Panic"
+intro = "Erros como valores, wrapping, defer e quando o panic é a ferramenta certa."
