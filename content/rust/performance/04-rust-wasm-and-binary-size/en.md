@@ -44,7 +44,7 @@ cargo build --release --target wasm32-unknown-unknown
 cargo clippy --target wasm32-unknown-unknown
 ```
 
-- One source can serve two machines: `#[cfg(target_arch = "wasm32")]` keeps an item in or out of the build. `target_arch` is the CPU family. `target_os` is the system, which is `unknown` for this target, so it never reads `wasm32`. `feature = "name"` tests a cargo feature, a switch somebody turns on. The second example has one name with two bodies, and the native run takes the second.
+- One source can serve two machines: `#[cfg(target_arch = "wasm32")]` keeps an item in or out of the build. `target_os` is the system, which is `unknown` for this target, so it never reads `wasm32`. `feature = "name"` tests a cargo feature, a switch somebody turns on. The second example has one name with two bodies, and the native run takes the second.
 - See it in Lambdaria: `rust-toolchain.toml` lists the wasm target, CI lints the client with `cargo clippy -p lambdaria-client --target wasm32-unknown-unknown`, and `window_width` in `crates/client/src/ui/dock/map.rs` has one body for the browser and another that returns `None` for the host tests.
 - See Rust Book ch. 14.
 ````

@@ -256,7 +256,7 @@ warning: `contrato_seguranca` (bin "contrato_seguranca") generated 1 warning
 - Comportamento indefinido não é "uma queda". É uma promessa quebrada ao compilador, que otimiza como se ela valesse. Depois, qualquer coisa pode acontecer: a saída certa, uma errada, ou uma queda longe da causa.
 - Em código `unsafe`, as causas usuais são: um acesso fora dos limites ou pendente, uma leitura desalinhada, um valor inválido (um `bool` que não é 0 nem 1), dois `&mut` vivos para os mesmos dados e uma corrida de dados.
 - Por isso rodar o programa é um teste fraco. O primeiro exemplo mostra o lado definido: `get` responde `None` e a indexação entra em pânico. Uma leitura sem conferência no mesmo índice não define nada.
-- O Miri é um interpretador que acompanha cada ponteiro e cada alocação, e para na primeira operação que é UB. É lento e só vê os caminhos que os seus testes percorrem. Este executor não tem o Miri, então nenhum exemplo imprime a saída dele.
+- O Miri é um interpretador que acompanha cada ponteiro e cada alocação, e para na primeira operação que é UB. É lento e só vê os caminhos que os seus testes percorrem. Nenhum exemplo imprime a saída dele.
 
 ```bash
 rustup toolchain install nightly --component miri
@@ -456,7 +456,7 @@ alinhamento = 4
 # Extra: `unsafe` em dependências, e `#![forbid(unsafe_code)]`
 - Código seguro só é tão seguro quanto aquilo em que se apoia. A biblioteca padrão está cheia de blocos `unsafe`, escritos e revisados para que a API segura dela não possa ser usada de modo errado. Os crates que você adiciona são iguais: muitos têm algum `unsafe`, e um bug nele pode chegar até você, mesmo que o seu crate não tenha nenhum.
 - Você não consegue removê-lo, mas consegue vê-lo. Ferramentas como `cargo geiger` contam o `unsafe` de uma árvore de dependências, `cargo audit` confere o arquivo de lock contra avisos conhecidos, e `cargo vet` registra quem revisou qual crate. Antes de adicionar um crate, pergunte se ele precisa de `unsafe` por um motivo que você enxerga: ligações com C, ou um laço quente que ele mediu.
-- Nos seus próprios crates, diga isso no código: `#![forbid(unsafe_code)]` no topo do `main.rs` ou do `lib.rs`. O primeiro exemplo põe um bloco `unsafe` sob ele, e a build falha. Num workspace você pode escrever `unsafe_code = "forbid"` na tabela `[lints.rust]` do `Cargo.toml` uma vez, para todos os membros.
+- Nos seus próprios crates, diga isso no código: `#![forbid(unsafe_code)]` no topo do `main.rs` ou do `lib.rs`. O primeiro exemplo põe um bloco `unsafe` sob ele, e a build falha. Num workspace, `[lints.rust]` vale só para o pacote do próprio manifesto: escreva `unsafe_code = "forbid"` em `[workspace.lints.rust]` no `Cargo.toml` da raiz e ponha `[lints]` com `workspace = true` em cada membro.
 - Os níveis diferem. `#![deny(unsafe_code)]` também é um erro, mas um `#[allow(unsafe_code)]` interno pode levantá-lo. Isso serve a um crate com um ponto revisado: deny em tudo, allow num item pequeno, com um `reason`, como no segundo exemplo. O `forbid` não pode ser levantado, então use-o quando não houver tal ponto.
 - O lint cobre blocos `unsafe`, `unsafe fn` e `unsafe impl` escritos no seu crate. Ele não olha as dependências nem o que uma macro de outro crate expande.
 - Veja em Lambdaria: `git grep unsafe crates` não imprime nada, então todo crate do jogo poderia carregar `forbid`. As dependências e a biblioteca padrão ainda têm `unsafe`.
