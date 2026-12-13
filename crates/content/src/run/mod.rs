@@ -229,6 +229,39 @@ pub fn collect(tree: &ContentTree, lang: Lang, only: Option<&str>) -> Vec<Exampl
     examples
 }
 
+/// Keeps only the examples of the masters named in `masters` (keys as in
+/// `Example::master`, `<track>/<island>/<NN>-<master-id>`), and returns
+/// the keys that name no master of `tree`, in the order given. An unknown
+/// key is skipped rather than an error, so a pull request that deletes a
+/// master can still name it; the caller warns about it. A master that
+/// exists but has no examples in this language is known, and simply
+/// leaves nothing to run.
+pub fn retain_masters(
+    examples: &mut Vec<Example>,
+    tree: &ContentTree,
+    masters: &[String],
+) -> Vec<String> {
+    // Book ch. 13 (iterators): `flat_map` walks every master of every
+    // island of every track as one flat sequence.
+    let known: Vec<String> = tree
+        .tracks
+        .iter()
+        .flat_map(|track| &track.islands)
+        .flat_map(|island| {
+            island
+                .masters
+                .iter()
+                .map(move |master| format!("{}/{}", island.key(), master.folder()))
+        })
+        .collect();
+    examples.retain(|example| masters.contains(&example.master));
+    masters
+        .iter()
+        .filter(|key| !known.contains(key))
+        .cloned()
+        .collect()
+}
+
 /// The examples of one example file: its own code, and each track
 /// variant's, with that variant's own file name, command and deps (ADR 035).
 fn collect_file(
