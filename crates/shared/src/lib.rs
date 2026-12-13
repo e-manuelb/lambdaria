@@ -53,3 +53,5 @@ mod tests {
         assert_eq!(crate_version().split('.').count(), 3);
     }
 }
+
+// Test change for the CI scope (do not merge).
