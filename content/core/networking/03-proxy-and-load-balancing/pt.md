@@ -72,6 +72,98 @@ items = [
 
 {{quiz:c1-trap-1}}
 
+# Duas metades: o proxy conta, o seu código confia {track=rust}
+
+- O Nginx termina o TLS e repassa ao seu servidor Rust em HTTP puro: para ele, quem conectou foi o Nginx.
+- IP do cliente e https só chegam em X-Forwarded-*. O Nginx manda, e o seu código decide se acredita.
+- O 1º IP do X-Forwarded-For quem escreve é o cliente. Ando da direita para a esquerda e confio só nos proxies da minha lista.
+
+## ideia.md
+
+```md
+# O porteiro e as duas metades
+- O **Nginx** é o **proxy reverso**: termina o **TLS** (Transport Layer Security, Segurança da Camada de Transporte) e repassa ao seu servidor.
+- Para o seu código, quem conectou foi o Nginx (10.0.0.5), em `http`: é o que o `peer_addr()` do socket mostra.
+- O **IP** (Internet Protocol, Protocolo de Internet) do cliente e o `https` só chegam em `X-Forwarded-For` e `-Proto`.
+- Metade 1: o Nginx manda (`proxy_set_header ... $scheme`).
+- Metade 2: o seu código lê o cabeçalho, só se o `peer_addr()` está na lista de proxies.
+```
+
+```notes
+2 = "Proxy reverso trabalha para o servidor. O comum (forward) trabalha para o cliente."
+4 = "O `$proxy_add_x_forwarded_for` só acrescenta ao **final** da lista o IP de quem conectou. O começo vem do cliente."
+```
+
+```panel
+kind = "list"
+title = "Em quem confiar"
+items = [
+  "Compare o `peer_addr()` com a sua lista. Se ele não está nela, ignore todo X-Forwarded-*.",
+  "Leia da direita para a esquerda e pare no primeiro IP que não é de confiança.",
+]
+```
+
+## proxy_confiavel.rs
+
+```rust
+use std::net::IpAddr;
+
+// os únicos proxies que podem falar por um cliente
+const PROXIES: [&str; 2] = ["10.0.0.5", "10.0.0.6"];
+
+fn confiavel(ip: IpAddr) -> bool {
+    PROXIES.iter().any(|p| p.parse() == Ok(ip))
+}
+
+// socket: quem abriu a conexão. xff: o X-Forwarded-For.
+fn ip_do_cliente(socket: IpAddr, xff: &str) -> IpAddr {
+    if !confiavel(socket) {
+        return socket; // não é proxy nosso: o cabeçalho é ficção
+    }
+    let mut atual = socket;
+    for salto in xff.rsplit(',') { // da direita para a esquerda
+        match salto.trim().parse() {
+            Ok(ip) => atual = ip,
+            Err(_) => break,
+        }
+        if !confiavel(atual) {
+            break; // o 1º que não é nosso é o cliente
+        }
+    }
+    atual
+}
+
+fn main() {
+    let proxy: IpAddr = "10.0.0.5".parse().unwrap();
+    let direto: IpAddr = "198.51.100.9".parse().unwrap();
+    println!("um proxy: {}", ip_do_cliente(proxy, "200.150.10.7"));
+    println!("cliente forjou: {}", ip_do_cliente(proxy, "1.2.3.4, 200.150.10.7"));
+    println!("dois proxies: {}", ip_do_cliente(proxy, "200.150.10.7, 10.0.0.6"));
+    println!("sem proxy: {}", ip_do_cliente(direto, "1.2.3.4"));
+}
+```
+
+```output
+um proxy: 200.150.10.7
+cliente forjou: 200.150.10.7
+dois proxies: 200.150.10.7
+sem proxy: 198.51.100.9
+```
+
+```notes
+13 = "Quem conectou não é um proxy seu: ignoro o cabeçalho inteiro."
+16 = "O proxy mais próximo escreveu o último item. Os da esquerda vieram de antes, o cliente inclusive."
+22 = "O 1º IP que não é de confiança é o cliente. O `1.2.3.4` forjado fica para trás."
+```
+
+## incidente-login.log
+
+{{quiz:c1-incident-2}}
+
+## armadilha.rs
+
+{{quiz:c1-trap-2}}
+
 # 502, 504, 499: quem escreveu o erro
 
 - 500 é do Spring. 502 e 504 são escritos pelo proxy, e o motivo está no error.log do Nginx.
@@ -208,6 +300,109 @@ public class MiniProxy {
 67 = "Deploy, OOM, crash: ninguém escuta, e o refused vira 502."
 ```
 
+```rust name=mini_proxy.rs
+use std::io::{ErrorKind, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::thread;
+use std::time::Duration;
+
+fn ler_pedido(s: &mut TcpStream) -> String {
+    let (mut buf, mut b) = (Vec::new(), [0u8; 1]);
+    while !buf.ends_with(b"\r\n\r\n") && s.read(&mut b).unwrap_or(0) > 0 {
+        buf.push(b[0]);
+    }
+    String::from_utf8_lossy(&buf).into_owned()
+}
+
+fn resp(s: &mut TcpStream, st: u16, corpo: &str) {
+    let r = format!("HTTP/1.1 {st} X\r\nConnection: close\r\n\r\n{corpo}");
+    let _ = s.write_all(r.as_bytes());
+}
+
+fn cab<'a>(pedido: &'a str, nome: &str) -> &'a str {
+    let alvo = format!("{}: ", nome.to_lowercase());
+    pedido.lines().find(|l| l.to_lowercase().starts_with(&alvo))
+        .map_or("?", |l| &l[alvo.len()..])
+}
+
+fn app(srv: TcpListener) {
+    for s in srv.incoming().take(2) {
+        thread::spawn(move || {
+            let mut s = s.unwrap();
+            let p = ler_pedido(&mut s);
+            if p.starts_with("GET /lento") {
+                thread::sleep(Duration::from_secs(3));
+            }
+            let (ip, pr) = (cab(&p, "X-Forwarded-For"), cab(&p, "X-Forwarded-Proto"));
+            resp(&mut s, 200, &format!("app viu IP={ip} proto={pr}"));
+        });
+    }
+} // o 2º pedido chegou: o listener cai aqui, como um deploy
+
+fn encaminhar(caminho: &str, app: &str) -> (u16, String) {
+    let q = format!("GET {caminho} HTTP/1.1\r\nX-Forwarded-For: 200.150.10.7\r\n\
+                     X-Forwarded-Proto: https\r\nConnection: close\r\n\r\n");
+    let mut s = match TcpStream::connect(app) {
+        Ok(s) => s,
+        Err(e) => return (502, format!("Bad Gateway: {:?}", e.kind())),
+    };
+    s.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+    s.write_all(q.as_bytes()).unwrap();
+    let mut texto = String::new();
+    match s.read_to_string(&mut texto) {
+        Ok(_) => (200, texto.split("\r\n\r\n").nth(1).unwrap().to_string()),
+        Err(e) if e.kind() == ErrorKind::WouldBlock => (504, "Gateway Timeout".into()),
+        Err(e) => (502, format!("Bad Gateway: {:?}", e.kind())),
+    }
+}
+
+fn chamar(proxy: &str, caminho: &str) {
+    let mut s = TcpStream::connect(proxy).unwrap();
+    write!(s, "GET {caminho} HTTP/1.1\r\n\r\n").unwrap();
+    let mut t = String::new();
+    s.read_to_string(&mut t).unwrap();
+    let (cab, corpo) = t.split_once("\r\n\r\n").unwrap();
+    let st = cab.split_whitespace().nth(1).unwrap();
+    println!("{caminho} → {st} | {corpo}");
+}
+
+fn main() {
+    let srv = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr_app = srv.local_addr().unwrap().to_string();
+    let fim_app = thread::spawn(move || app(srv));
+
+    let px = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr_px = px.local_addr().unwrap().to_string();
+    thread::spawn(move || {
+        for s in px.incoming() {
+            let mut s = s.unwrap();
+            let p = ler_pedido(&mut s);
+            let caminho = p.split_whitespace().nth(1).unwrap().to_string();
+            let (st, corpo) = encaminhar(&caminho, &addr_app);
+            resp(&mut s, st, &corpo);
+        }
+    });
+
+    chamar(&addr_px, "/pedidos");
+    chamar(&addr_px, "/lento");
+    fim_app.join().unwrap(); // deploy, OOM, crash
+    chamar(&addr_px, "/pedidos");
+}
+```
+
+```output
+/pedidos → 200 | app viu IP=200.150.10.7 proto=https
+/lento → 504 | Gateway Timeout
+/pedidos → 502 | Bad Gateway: ConnectionRefused
+```
+
+```notes
+44 = "Recusou ou caiu: 502."
+46 = "Papel do proxy_read_timeout: 1 s sem resposta e desiste."
+51 = "Esperou e desistiu: 504. A app segue dormindo os 3 s."
+85 = "Deploy, OOM, crash: ninguém escuta, e o refused vira 502."
+```
+
 ## incidente-relatorio.log
 
 {{quiz:c2-incident-1}}
@@ -297,6 +492,52 @@ menos conexões  pedidos [30, 20, 10]  pior espera [1, 1, 5] ticks
 19 = "Round robin: a vez de cada um, sem olhar a carga."
 20 = "Least connections: troca para quem tem menos pedidos em andamento."
 28 = "A pior espera da app-3 explode no rodízio: por isso se olha o p99, não a média."
+```
+
+```rust name=balanceador.rs
+// ticks para atender: a app-3 é 5x mais lenta
+const DURACAO: [usize; 3] = [1, 1, 5];
+
+fn ativas(fins: &[usize], t: usize) -> usize {
+    fins.iter().filter(|&&f| f > t).count()
+}
+
+fn rodar(nome: &str, menos: bool) {
+    let (mut livre_em, mut qtd, mut pior) = ([0; 3], [0; 3], [0; 3]);
+    let mut fins: [Vec<usize>; 3] = Default::default();
+    for t in 0..60 { // 1 pedido/tick
+        let mut alvo = t % 3; // a vez de cada um
+        if menos {
+            for i in 0..3 {
+                if ativas(&fins[i], t) < ativas(&fins[alvo], t) {
+                    alvo = i;
+                }
+            }
+        }
+        let fim = t.max(livre_em[alvo]) + DURACAO[alvo];
+        livre_em[alvo] = fim;
+        fins[alvo].push(fim);
+        qtd[alvo] += 1;
+        pior[alvo] = pior[alvo].max(fim - t);
+    }
+    println!("{nome}  pedidos {qtd:?}  pior espera {pior:?} ticks");
+}
+
+fn main() {
+    rodar("round robin   ", false);
+    rodar("menos conexões", true);
+}
+```
+
+```output
+round robin     pedidos [20, 20, 20]  pior espera [1, 1, 43] ticks
+menos conexões  pedidos [30, 20, 10]  pior espera [1, 1, 5] ticks
+```
+
+```notes
+12 = "Round robin: a vez de cada um, sem olhar a carga."
+13 = "Least connections: troca para quem tem menos pedidos em andamento."
+24 = "A pior espera da app-3 explode no rodízio: por isso se olha o p99, não a média."
 ```
 
 ## upstream.conf
@@ -444,6 +685,64 @@ anel: 24% mudaram
 18 = "Esse anel é o ketama do `hash $tenant consistent` do Nginx. O Maglev, do Envoy, espalha mais uniforme."
 35 = "Com `hash % N`, passar de 3 para 4 servidores remapeia quase tudo: o deploy zera os caches."
 37 = "No anel, só os vizinhos do novo servidor mudam. Um tenant gigante ainda sobrecarrega a instância dele: bounded load transborda."
+```
+
+```rust name=hash_anel.rs
+use std::collections::BTreeMap;
+
+fn hash(s: &str) -> i64 {
+    let mut h: u64 = 0xcbf29ce484222325; // FNV-1a
+    for b in s.bytes() {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    h ^= h >> 33; // mistura os bits
+    h = h.wrapping_mul(0xff51afd7ed558ccd);
+    (h ^ (h >> 33)) as i64
+}
+
+fn montar(n: usize) -> BTreeMap<i64, usize> {
+    let mut anel = BTreeMap::new();
+    for s in 0..n {
+        for v in 0..100 { // virtuais
+            anel.insert(hash(&format!("srv{s}#{v}")), s);
+        }
+    }
+    anel
+}
+
+fn dono(a: &BTreeMap<i64, usize>, k: &str) -> usize {
+    let mut depois = a.range(hash(k)..);
+    let (_, s) = depois.next().or(a.iter().next()).unwrap(); // fecha o anel
+    *s
+}
+
+fn main() {
+    let (com3, com4) = (montar(3), montar(4));
+    let (mut simples, mut consistente) = (0, 0);
+    for i in 0..10_000 {
+        let k = format!("tenant-{i}");
+        if hash(&k).rem_euclid(3) != hash(&k).rem_euclid(4) {
+            simples += 1;
+        }
+        if dono(&com3, &k) != dono(&com4, &k) {
+            consistente += 1;
+        }
+    }
+    println!("hash % N: {}% das chaves mudaram", simples / 100);
+    println!("anel: {}% mudaram", consistente / 100);
+}
+```
+
+```output
+hash % N: 74% das chaves mudaram
+anel: 24% mudaram
+```
+
+```notes
+14 = "Esse anel é o ketama do `hash $tenant consistent` do Nginx. O Maglev, do Envoy, espalha mais uniforme."
+35 = "Com `hash % N`, passar de 3 para 4 servidores remapeia quase tudo: o deploy zera os caches."
+38 = "No anel, só os vizinhos do novo servidor mudam. Um tenant gigante ainda sobrecarrega a instância dele: bounded load transborda."
 ```
 
 ```panel

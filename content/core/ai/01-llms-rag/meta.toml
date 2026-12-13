@@ -27,6 +27,11 @@ role = "example"
 lang = "java"
 command = "java Temperatura.java"
 
+[[chapters.files.variants]]
+track = "rust"
+name = "temperature.rs"
+command = "cargo run --bin temperature"
+
 [[chapters.files]]
 name = "incidente-transacao.log"
 role = "incident"
@@ -46,6 +51,11 @@ name = "Rag.java"
 role = "example"
 lang = "java"
 command = "java Rag.java"
+
+[[chapters.files.variants]]
+track = "rust"
+name = "rag.rs"
+command = "cargo run --bin rag"
 
 [[chapters.files]]
 name = "incidente-politica.log"
@@ -67,6 +77,11 @@ role = "example"
 lang = "java"
 command = "java RecallK.java"
 
+[[chapters.files.variants]]
+track = "rust"
+name = "recall_k.rs"
+command = "cargo run --bin recall_k"
+
 [[chapters.files]]
 name = "incidente-embedding.log"
 role = "incident"
@@ -87,6 +102,11 @@ role = "example"
 lang = "java"
 command = "java LoopDeFerramentas.java"
 
+[[chapters.files.variants]]
+track = "rust"
+name = "tool_loop.rs"
+command = "cargo run --bin tool_loop"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -99,6 +119,12 @@ role = "example"
 lang = "java"
 command = "java -cp \"libs/*\" Triagem.java"
 deps = ["org.springframework.ai:spring-ai-model:1.1.8", "org.springframework.ai:spring-ai-commons:1.1.8", "com.github.victools:jsonschema-generator:4.38.0", "com.github.victools:jsonschema-module-jackson:4.38.0", "com.fasterxml.jackson.core:jackson-databind:2.21.4", "com.fasterxml.jackson.core:jackson-core:2.21.4", "com.fasterxml.jackson.core:jackson-annotations:2.21", "org.springframework:spring-core:6.2.19", "org.springframework:spring-jcl:6.2.19", "org.slf4j:slf4j-api:2.0.17", "com.fasterxml:classmate:1.7.0"]
+
+[[chapters.files.variants]]
+track = "rust"
+name = "triage.rs"
+command = "cargo run --bin triage"
+deps = ["serde", "serde_json"]
 
 [[chapters]]
 index = 5

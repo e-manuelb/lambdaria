@@ -104,6 +104,51 @@ T=2 confirmado 30.2%, banana 1.36%
 16 = "Dividir por T pequeno aumenta a distância entre as notas. Com T grande, até banana ganha chance."
 ```
 
+```rust name=temperatura.rs
+// notas de 7 tokens candidatos
+// 0 confirmado ... 6 banana
+const NOTA: [f64; 7] = [3.2, 2.9, 1.8, 1.1, 0.9, 0.4, -3.0];
+
+fn prob(t: f64) -> [f64; 7] {
+    let mut p = [0.0; 7];
+    if t == 0.0 {
+        // T = 0: pegue o maior
+        p[0] = 1.0;
+        return p;
+    }
+    let mut soma = 0.0;
+    for (casa, nota) in p.iter_mut().zip(NOTA) {
+        *casa = (nota / t).exp();
+        soma += *casa;
+    }
+    for casa in p.iter_mut() {
+        *casa /= soma;
+    }
+    p
+}
+
+fn main() {
+    for t in [0.0, 1.0, 2.0] {
+        let p = prob(t);
+        println!(
+            "T={t:.0} confirmado {:.1}%, banana {:.2}%",
+            100.0 * p[0],
+            100.0 * p[6]
+        );
+    }
+}
+```
+
+```output
+T=0 confirmado 100.0%, banana 0.00%
+T=1 confirmado 44.0%, banana 0.09%
+T=2 confirmado 30.2%, banana 1.36%
+```
+
+```notes
+14 = "Dividir por T pequeno aumenta a distância entre as notas. Com T grande, até banana ganha chance."
+```
+
 ```panel
 kind = "bars"
 title = "Probabilidade de cada token com T = 1"
@@ -230,6 +275,64 @@ pergunta: vendem geladeira?
 38 = "O ajuda-03 fala em estorno no cartão e vence sem nenhuma palavra igual à pergunta."
 ```
 
+```rust name=rag.rs
+// dimensoes: [cartao, devolucao, entrega]
+const BASE: [(&str, [f64; 3]); 3] = [
+    ("ajuda-03", [2.0, 1.0, 0.0]),
+    ("ajuda-05", [0.0, 0.0, 3.0]),
+    ("ajuda-08", [0.0, 1.0, 0.0]),
+];
+
+fn cos(a: &[f64; 3], b: &[f64; 3]) -> f64 {
+    let dot: f64 = a.iter().zip(b).map(|(x, y)| x * y).sum();
+    let na: f64 = a.iter().map(|x| x * x).sum();
+    let nb: f64 = b.iter().map(|x| x * x).sum();
+    if na == 0.0 || nb == 0.0 {
+        return 0.0;
+    }
+    dot / (na * nb).sqrt()
+}
+
+fn buscar(q: &str, v: [f64; 3]) {
+    println!("pergunta: {q}");
+    let mut achados = 0;
+    for (id, vec) in &BASE {
+        let s = cos(&v, vec);
+        let entra = s >= 0.3; // limite
+        if entra {
+            achados += 1;
+        }
+        let veredito = if entra { "vai ao prompt" } else { "fica" };
+        println!("  {id} {s:.3} {veredito}");
+    }
+    if achados == 0 {
+        println!("  sem contexto: diga que não sabe");
+    }
+}
+
+fn main() {
+    buscar("reembolso da fatura", [1.0, 1.0, 0.0]);
+    buscar("vendem geladeira?", [0.0, 0.0, 0.0]);
+}
+```
+
+```output
+pergunta: reembolso da fatura
+  ajuda-03 0.949 vai ao prompt
+  ajuda-05 0.000 fica
+  ajuda-08 0.707 vai ao prompt
+pergunta: vendem geladeira?
+  ajuda-03 0.000 fica
+  ajuda-05 0.000 fica
+  ajuda-08 0.000 fica
+  sem contexto: diga que não sabe
+```
+
+```notes
+23 = "O 0.3 é do brinquedo: não existe limite universal. Ele se calibra por modelo, com perguntas de resposta conhecida."
+36 = "O ajuda-03 fala em estorno no cartão e vence sem nenhuma palavra igual à pergunta."
+```
+
 ## incidente-politica.log
 
 {{quiz:c2-incident-1}}
@@ -323,6 +426,57 @@ recall@3 = 0.80
 ```notes
 30 = "O embedding pega o sentido, não a sequência E-1042: é o caso da busca híbrida."
 34 = "recall@k é a fração das perguntas em que o trecho certo aparece no top-k."
+```
+
+```rust name=recall_k.rs
+// pergunta, trecho certo, ranking da busca
+struct Caso {
+    q: &'static str,
+    certo: &'static str,
+    ranking: [&'static str; 3],
+}
+
+const GOLDEN: [Caso; 5] = [
+    Caso { q: "dinheiro de volta", certo: "ajuda-03",
+           ranking: ["ajuda-04", "ajuda-03", "ajuda-08"] },
+    Caso { q: "prazo do boleto", certo: "ajuda-02",
+           ranking: ["ajuda-02", "ajuda-01", "ajuda-05"] },
+    Caso { q: "trocar tamanho", certo: "ajuda-08",
+           ranking: ["ajuda-08", "ajuda-06", "ajuda-03"] },
+    Caso { q: "cancelar pedido", certo: "ajuda-06",
+           ranking: ["ajuda-06", "ajuda-08", "ajuda-05"] },
+    Caso { q: "erro E-1042 no boleto", certo: "ajuda-09",
+           ranking: ["ajuda-02", "ajuda-01", "ajuda-05"] },
+];
+
+fn recall(k: usize) {
+    let mut ok = 0;
+    for c in &GOLDEN {
+        let topo = &c.ranking[..k];
+        if topo.contains(&c.certo) {
+            ok += 1;
+        } else if k == 3 {
+            println!("falhou: {}", c.q);
+        }
+    }
+    println!("recall@{k} = {:.2}", ok as f64 / GOLDEN.len() as f64);
+}
+
+fn main() {
+    recall(1);
+    recall(3);
+}
+```
+
+```output
+recall@1 = 0.60
+falhou: erro E-1042 no boleto
+recall@3 = 0.80
+```
+
+```notes
+17 = "O embedding pega o sentido, não a sequência E-1042: é o caso da busca híbrida."
+31 = "recall@k é a fração das perguntas em que o trecho certo aparece no top-k."
 ```
 
 ## incidente-embedding.log
@@ -428,6 +582,80 @@ Não achei esse pedido.
 32 = "Sem teto, um modelo que pede ferramenta sem parar vira um loop caro."
 ```
 
+```rust name=loop_de_ferramentas.rs
+enum Msg {
+    Pede(String),  // o modelo pede a ferramenta
+    Volta(String), // o que a ferramenta devolveu
+    Fala(String),  // o texto final
+}
+
+struct Pedido {
+    cliente: u64,
+    status: &'static str,
+}
+
+fn achar_pedido(id: &str) -> Option<Pedido> {
+    match id {
+        "4512" => Some(Pedido { cliente: 77, status: "em trânsito" }),
+        "9001" => Some(Pedido { cliente: 12, status: "entregue" }),
+        _ => None,
+    }
+}
+
+// modelo de mentira: pede a ferramenta, depois fala
+fn modelo(conversa: &[Msg], id: &str) -> Msg {
+    match conversa.last() {
+        None => Msg::Pede(id.to_string()),
+        Some(Msg::Volta(v)) if v.starts_with("erro") => {
+            Msg::Fala("Não achei esse pedido.".into())
+        }
+        Some(Msg::Volta(v)) => Msg::Fala(format!("Seu pedido: {v}")),
+        Some(_) => unreachable!(),
+    }
+}
+
+fn consultar(id: &str, logado: u64) -> String {
+    match achar_pedido(id) {
+        Some(p) if p.cliente == logado => p.status.to_string(),
+        _ => "erro: não encontrado".to_string(),
+    }
+}
+
+fn atender(id: &str, logado: u64) {
+    let mut conversa: Vec<Msg> = Vec::new();
+    for _volta in 1..=5 {
+        let saida = modelo(&conversa, id);
+        match saida {
+            Msg::Fala(texto) => {
+                println!("{texto}");
+                return;
+            }
+            Msg::Pede(p) => {
+                conversa.push(Msg::Pede(p.clone()));
+                conversa.push(Msg::Volta(consultar(&p, logado)));
+            }
+            Msg::Volta(_) => unreachable!(),
+        }
+    }
+}
+
+fn main() {
+    atender("4512", 77);
+    atender("9001", 77);
+}
+```
+
+```output
+Seu pedido: em trânsito
+Não achei esse pedido.
+```
+
+```notes
+35 = "Responde \"não encontrado\", e não \"proibido\": não vaza que o pedido existe."
+39 = "O `logado` vem da sessão autenticada. Do modelo só vem o id, e ele é entrada não confiável."
+41 = "Sem teto, um modelo que pede ferramenta sem parar vira um loop caro."
+```
+
 ## armadilha.java
 
 {{quiz:c4-trap-1}}
@@ -470,6 +698,45 @@ recusado: fora de 1..5
 ```notes
 9 = "Para o provedor impor o schema: .advisors(AdvisorParams.ENABLE_NATIVE_STRUCTURED_OUTPUT). Sem suporte, o Spring AI volta ao schema no prompt."
 21 = "JSON válido pode estar errado: urgencia 9 converteu sem erro. Quem barra é a sua validação."
+```
+
+```rust name=triagem.rs
+use serde::Deserialize;
+
+#[derive(Debug, Deserialize)]
+struct Chamado {
+    categoria: String,
+    urgencia: u8,
+    resumo: String,
+}
+
+fn main() {
+    // o que o modelo devolveu: o formato quem confere é o serde
+    let texto = r#"{"categoria": "PAGAMENTO", "urgencia": 9,
+        "resumo": "boleto pago e não baixou"}"#;
+    let chamado: Chamado = serde_json::from_str(texto).unwrap();
+    println!("convertido: {chamado:?}");
+    if !(1..=5).contains(&chamado.urgencia) {
+        println!("recusado: fora de 1..5");
+    }
+
+    // resposta com campo faltando nunca vira Chamado
+    let quebrado = r#"{"categoria": "PAGAMENTO", "urgencia": 3}"#;
+    if let Err(e) = serde_json::from_str::<Chamado>(quebrado) {
+        println!("não convertido: {e}");
+    }
+}
+```
+
+```output
+convertido: Chamado { categoria: "PAGAMENTO", urgencia: 9, resumo: "boleto pago e não baixou" }
+recusado: fora de 1..5
+não convertido: missing field `resumo` at line 1 column 41
+```
+
+```notes
+14 = "Para o provedor impor o schema, envie o JSON Schema na chamada. Sem suporte, o schema vai no prompt, e o serde ainda confere o formato."
+16 = "JSON válido pode estar errado: urgencia 9 converteu sem erro. Quem barra é a sua validação."
 ```
 
 # Mais fundo: o que o entrevistador cava

@@ -164,6 +164,50 @@ setScale(2): Rounding necessary
 17 = "Somado ao catch da armadilha, fatura com mais de 2 casas vira lista vazia: dois erros que se escondem."
 ```
 
+```rust name=desconto.rs
+// dinheiro como inteiro: valor * 10^4
+const ESCALA: i64 = 10_000;
+
+fn texto(v: i64, casas: usize) -> String {
+    let p = 10_i64.pow(casas as u32);
+    format!("{}.{:0w$}", v / p, v % p, w = casas)
+}
+
+fn meio_par(v: i64) -> i64 {
+    let (q, r) = (v / 100, v % 100);
+    if r > 50 || (r == 50 && q % 2 == 1) { q + 1 } else { q }
+}
+
+fn escala_2(v: i64) -> Result<i64, &'static str> {
+    if v % 100 == 0 { Ok(v / 100) } else { Err("precisa arredondar") }
+}
+
+fn main() {
+    println!("f64: {:.55}", 0.1_f64);
+    println!("inteiro: {}", texto(ESCALA / 10, 4));
+
+    let valor = 19 * ESCALA + 9900; // 19.99
+    let bruto = valor - valor * 10 / 100;
+    println!("bruto: {}", texto(bruto, 4));
+    println!("HALF_EVEN: {}", texto(meio_par(bruto), 2));
+    if let Err(e) = escala_2(bruto) {
+        println!("escala_2: {e}");
+    }
+}
+```
+
+```output
+f64: 0.1000000000000000055511151231257827021181583404541015625
+inteiro: 0.1000
+bruto: 17.9910
+HALF_EVEN: 17.99
+escala_2: precisa arredondar
+```
+
+```notes
+15 = "Somado ao `unwrap_or_default` da armadilha, fatura com mais de 2 casas vira lista vazia: dois erros que se escondem."
+```
+
 ## incidente-dependencia.log
 
 {{quiz:c2-incident-1}}
@@ -251,6 +295,53 @@ kg=0 capital=false: 0 -> 15
 ```notes
 11 = "A versão limpa mudou o kg=0: devolvia 0, agora cobra a base."
 17 = "Teste de caracterização não diz o que é certo: diz o que mudou."
+```
+
+```rust name=caracterizacao.rs
+// versao em producao, sem testes
+fn antigo(kg: i32, capital: bool) -> i32 {
+    if kg <= 0 {
+        return 0;
+    }
+    (if capital { 10 } else { 15 }) + 2 * kg
+}
+
+// versao "limpa" que o assistente devolveu
+fn novo(kg: i32, capital: bool) -> i32 {
+    let base = if capital { 10 } else { 15 };
+    base + 2 * kg.max(0)
+}
+
+// teste de caracterizacao: fixa o que existe
+fn conferir(kg: i32, capital: bool, casos: &mut u32, mudou: &mut u32) {
+    let (a, n) = (antigo(kg, capital), novo(kg, capital));
+    *casos += 1;
+    if a == n {
+        return;
+    }
+    *mudou += 1;
+    println!("kg={kg} capital={capital}: {a} -> {n}");
+}
+
+fn main() {
+    let (mut casos, mut mudou) = (0, 0);
+    for kg in [0, 1, 5] {
+        conferir(kg, true, &mut casos, &mut mudou);
+        conferir(kg, false, &mut casos, &mut mudou);
+    }
+    println!("{mudou} de {casos} casos mudaram: nao aprove");
+}
+```
+
+```output
+kg=0 capital=true: 0 -> 10
+kg=0 capital=false: 0 -> 15
+2 de 6 casos mudaram: nao aprove
+```
+
+```notes
+12 = "A versão limpa mudou kg=0: antes devolvia 0, agora cobra a base."
+23 = "Teste de caracterização não diz o que é certo: diz o que mudou."
 ```
 
 ## incidente-pr.txt
