@@ -1,0 +1,140 @@
+id = "cdc-stream-processing"
+order = 9
+techniques = ["compact-by-key", "capture-from-the-log", "join-as-of-event-time", "watermark-and-lateness", "deterministic-effect-key", "outbox-through-the-log"]
+
+[npc_look]
+skin = "#b98a62"
+hair = "#2a2a30"
+shirt = "#33557a"
+pants = "#26262e"
+hat = "#c9a94a"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["rabbitmq-kafka#1"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "CompactedLog.java"
+role = "example"
+lang = "java"
+command = "java CompactedLog.java"
+
+[[chapters.files]]
+name = "trap-tombstone.txt"
+role = "trap"
+lang = "text"
+slot = "c1-trap-1"
+
+[[chapters]]
+index = 2
+prerequisites = ["transactions-acid#1", "replication-sharding-cap#3"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "PollVsLog.java"
+role = "example"
+lang = "java"
+command = "java PollVsLog.java"
+
+[[chapters.files]]
+name = "incident-warehouse.txt"
+role = "incident"
+lang = "text"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Duality.java"
+role = "example"
+lang = "java"
+command = "java Duality.java"
+
+[[chapters.files]]
+name = "trap-join.txt"
+role = "trap"
+lang = "text"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Windows.java"
+role = "example"
+lang = "java"
+command = "java Windows.java"
+
+[[chapters.files]]
+name = "incident-late.txt"
+role = "incident"
+lang = "text"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+prerequisites = ["guaranteed-delivery#4", "fin-idempotency"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Replay.java"
+role = "example"
+lang = "java"
+command = "java Replay.java"
+
+[[chapters.files]]
+name = "trap-effect-key.txt"
+role = "trap"
+lang = "text"
+slot = "c5-trap-1"
+
+[[chapters]]
+index = 6
+extra = true
+prerequisites = ["guaranteed-delivery#3"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "outbox.sql"
+role = "example"
+lang = "sql"
+
+[[chapters.files]]
+name = "incident-schema.txt"
+role = "incident"
+lang = "text"
+slot = "c6-incident-1"
+
+[[chapters.files]]
+name = "further-reading.md"
+role = "idea"
+lang = "md"

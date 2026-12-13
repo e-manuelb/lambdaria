@@ -1,0 +1,518 @@
++++
+title = "Principles of unit testing"
+npc = "Master Zuleica Aferição"
+hello = [
+  "A scale that lies, I seal. A scale that breaks whenever somebody changes the box, I seal that one too.",
+  "A test is the code's scale: it must flag the wrong weight and never complain about the box.",
+]
+after = "Behavior on the scale, details left out. Doubles at the frontier, the real thing everywhere else."
+
+[techniques.resist-refactoring]
+name = "Resistance to refactoring is not traded"
+desc = "Protection and speed are balanced against each other, test by test. Resistance to refactoring is not: a test either raises false alarms or it does not, and it should not."
+
+[techniques.assert-observable-behavior]
+name = "Assert what the client sees"
+desc = "A test checks the result or the state a client of the code can observe, through the door the client uses, never the steps the code takes inside."
+
+[techniques.mock-the-unmanaged-edge]
+name = "Mock only the unmanaged edge"
+desc = "A mock stands in for a dependency whose effects other systems see, at the edge of the application. A database only the application uses stays real."
+
+[techniques.functional-core]
+name = "Functional core, thin shell"
+desc = "Decisions live in pure code tested by its output; a thin shell reads, calls the core and writes. The shell gets a few integration tests and no rule."
+
+[techniques.schema-from-migrations]
+name = "Test schema from the migrations"
+desc = "The integration test builds its database by running the same migrations as production, never from the model or a hand-made script."
++++
+
+# Four marks on the scale
+
+- A good test has four properties: protection against regressions, resistance to refactoring, fast feedback and maintainability.
+- Think of them as a product: a test that scores zero on one is worth nothing, however good the others are.
+- Protection and speed are balanced test by test. Resistance to refactoring is never given up.
+- This goes deeper than the testing master, which sorted tests by layer.
+
+## idea.md
+
+```md
+# Four marks on the scale
+- **Protection against regressions**: how much code the test runs, and how much that code matters. A bug it would catch.
+- **Resistance to refactoring**: the test stays green when the behavior is the same and only the shape of the code changed. A red there is a **false positive**.
+- **Fast feedback**: how soon the answer comes.
+- **Maintainability**: how easy the test is to read, and to run: few lines, few outside processes to start.
+- A **false negative** is a green with a bug in it (protection). A false positive is a red with no bug (resistance).
+- Protection and speed pull against each other: an end to end test protects the most and answers last.
+- Resistance is a matter of what the test is tied to, not of how big it is. Every false alarm teaches the team to distrust red, so it is never traded.
+```
+
+```panel
+kind = "table"
+title = "Which mark is missing"
+header = ["Kind of test", "Protection", "Resistance", "Feedback"]
+rows = [
+  ["End to end", "high", "high", "slow"],
+  ["Test of a getter", "low", "high", "fast"],
+  ["Test tied to internals", "high", "low", "fast"],
+]
+```
+
+## incident-pipeline.log
+
+{{quiz:c1-incident-1}}
+
+# What the client sees
+
+- Observable behavior is a public operation or state that helps a client reach one of its goals. Everything else is an implementation detail.
+- A test tied to a detail is brittle: it goes red after a refactoring that changed no behavior.
+- I test through the door a client uses.
+- A private method is covered through the public behavior that needs it.
+
+## idea.md
+
+```md
+# What the client sees
+- **Observable behavior**: a public operation, or a state, that helps a client reach one of its goals. Everything else is an **implementation detail**.
+- A test tied to a detail is **brittle**: it turns red when the code is rewritten and the behavior is not.
+- Test through the same door a client uses. Do not read private fields, do not call private methods, do not count how many times an inner helper ran.
+- A **leaky** API makes the client run the steps in order, such as `setDiscount` and then `recalculate`. Make one operation that keeps the rule inside, and the test calls what the client calls.
+- A private method is covered through the public behavior that uses it. If it seems to need tests of its own, it holds a rule worth its own class with a public API.
+```
+
+## Fragile.java
+
+```java
+import java.util.*;
+
+public class Fragile {
+    interface Cart {
+        void add(String sku, int cents);
+        int total();
+        int recalcs();
+    }
+
+    // version 1: keeps the list and counts its own recalculations
+    static class CartV1 implements Cart {
+        List<Integer> prices = new ArrayList<>();
+        int recalcs = 0;
+        public void add(String sku, int cents) {
+            prices.add(cents);
+            recalcs++;
+        }
+        public int total() {
+            int t = 0;
+            for (int p : prices) t += p;
+            return t;
+        }
+        public int recalcs() { return recalcs; }
+    }
+
+    // version 2: refactored to a running sum; same behavior
+    static class CartV2 implements Cart {
+        int sum = 0;
+        public void add(String sku, int cents) { sum += cents; }
+        public int total() { return sum; }
+        public int recalcs() { return 0; }
+    }
+
+    static void same(Object expected, Object v) {
+        if (!Objects.equals(expected, v))
+            throw new AssertionError("expected "
+                + expected + ", got " + v);
+    }
+    static String run(Runnable r) {
+        try {
+            r.run();
+            return "ok";
+        } catch (AssertionError e) {
+            return "FAIL: " + e.getMessage();
+        }
+    }
+    static void check(String label, Cart c) {
+        c.add("tea", 300);
+        c.add("jam", 200);
+        // observable: what the client of the cart sees
+        String behavior = run(() -> same(500, c.total()));
+        // internal: how many times the code recalculated
+        String internals = run(() -> same(2, c.recalcs()));
+        System.out.println(label + " behavior: " + behavior);
+        System.out.println(label + " internals: " + internals);
+    }
+
+    public static void main(String[] a) {
+        check("v1", new CartV1());
+        check("v2", new CartV2());
+    }
+}
+```
+
+```output
+v1 behavior: ok
+v1 internals: ok
+v2 behavior: ok
+v2 internals: FAIL: expected 2, got 0
+```
+
+```notes
+51 = "Both versions give 500: the client sees the same thing."
+53 = "Version 2 never recalculates, and nobody outside could tell. The test could."
+```
+
+## trap-internals.java
+
+{{quiz:c2-trap-1}}
+
+## incident-rename.log
+
+{{quiz:c2-incident-1}}
+
+# Doubles and where to put them
+
+- The classical school isolates tests from each other; the London school isolates each class with mocks.
+- A stub feeds the code and is never verified. A mock records an outgoing command, and checking it is the test.
+- A managed dependency stays real. An unmanaged one is mocked, at the edge.
+
+## idea.md
+
+```md
+# Two schools, two kinds of double
+- **Classical**: a unit is a unit of behavior. Tests are isolated from each other, so only dependencies shared between tests (a database, a file) are replaced.
+- **London**: a unit is a class. Every collaborator except plain values becomes a mock.
+- London tests know who calls whom and break when classes are reshaped. Classical tests know the result.
+- **Stub**: gives the code its input, an incoming query. Never verified. **Mock**: records an outgoing command, such as a message sent; checking it is the assertion.
+- **Managed dependency**: out of process, but only my application sees it, like its own database. Keep it real.
+- **Unmanaged dependency**: other systems see the effect, like an SMTP server or a bus. Mock it, only at the edge, checking the exact message: it is a contract others read.
+```
+
+## Boundary.java
+
+```java
+import java.util.*;
+
+public class Boundary {
+    interface Mailer { void send(String to, String body); }
+    interface Prices { int of(String sku); }
+
+    // the application's own database: managed, used only by us
+    static class Store { List<String> orders = new ArrayList<>(); }
+
+    // the outside world sees these messages: unmanaged
+    static class SpyMailer implements Mailer {
+        List<String> sent = new ArrayList<>();
+        public void send(String to, String body) {
+            sent.add(to + "|" + body);
+        }
+    }
+
+    // a query: the test only feeds it, and must never count it
+    static class CountingPrices implements Prices {
+        int calls = 0;
+        public int of(String sku) { calls++; return 300; }
+    }
+
+    static class Checkout {
+        Store store; Mailer mailer; Prices prices;
+        Checkout(Store s, Mailer m, Prices p) {
+            store = s; mailer = m; prices = p;
+        }
+        int place(String who, String sku, int qty) {
+            int total = 0;
+            for (int i = 0; i < qty; i++) total += prices.of(sku);
+            store.orders.add(who + ":" + total);
+            mailer.send(who, "total " + total);
+            return total;
+        }
+    }
+
+    // refactored: asks the price once, however many units
+    static class CheckoutV2 extends Checkout {
+        CheckoutV2(Store s, Mailer m, Prices p) { super(s, m, p); }
+        int place(String who, String sku, int qty) {
+            int total = prices.of(sku) * qty;
+            store.orders.add(who + ":" + total);
+            mailer.send(who, "total " + total);
+            return total;
+        }
+    }
+
+    static void same(Object expected, Object v) {
+        if (!Objects.equals(expected, v))
+            throw new AssertionError("expected "
+                + expected + ", got " + v);
+    }
+    static void test(String name, Runnable r) {
+        try {
+            r.run();
+            System.out.println("ok    " + name);
+        } catch (AssertionError e) {
+            System.out.println("FAIL  " + name
+                + ": " + e.getMessage());
+        }
+    }
+
+    static void suite(String label, boolean refactored) {
+        var store = new Store();
+        var mail = new SpyMailer();
+        var prices = new CountingPrices();
+        Checkout c = refactored
+            ? new CheckoutV2(store, mail, prices)
+            : new Checkout(store, mail, prices);
+        c.place("ana", "tea", 2);
+        System.out.println(label);
+        test("stores the order", () ->
+            same(List.of("ana:600"), store.orders));
+        test("one e-mail left the system", () ->
+            same(List.of("ana|total 600"), mail.sent));
+        test("asked the price table 2 times", () ->
+            same(2, prices.calls));
+    }
+
+    public static void main(String[] a) {
+        suite("before the refactoring", false);
+        suite("after the refactoring", true);
+    }
+}
+```
+
+```output
+before the refactoring
+ok    stores the order
+ok    one e-mail left the system
+ok    asked the price table 2 times
+after the refactoring
+ok    stores the order
+ok    one e-mail left the system
+FAIL  asked the price table 2 times: expected 2, got 1
+```
+
+```notes
+77 = "A refactoring changed how often the table is asked, not what the client gets."
+```
+
+## trap-mock-store.java
+
+{{quiz:c3-trap-1}}
+
+## incident-mail.log
+
+{{quiz:c3-incident-1}}
+
+# Output, state, communication, and a core without effects
+
+- Output-based tests check a returned value, state-based ones check the state afterwards, communication-based ones check calls to mocks. I prefer them in that order.
+- Output-based tests need pure code: no hidden input or output, no clock, no database.
+- Functional core, imperative shell: decisions in a pure core, a thin shell that reads, calls the core and writes.
+
+## idea.md
+
+```md
+# Three styles of test
+- **Output-based**: input in, value out. Nothing to set up, nothing to look inside.
+- **State-based**: act, then check the state of the code or of a real collaborator.
+- **Communication-based**: check the calls made to mocks.
+- Prefer them in this order. Output-based is the most resistant and the easiest to maintain; communication-based is tied to who calls whom and is kept for the unmanaged edge.
+- Output-based tests need **pure** code: the same input always gives the same output, with no hidden input (a clock, a file) and no hidden output (a write).
+- **Functional core, imperative shell**: the core decides and returns the decision; the shell reads the data, calls the core and carries the decision out.
+- The core gets many unit tests by output. The shell has no rule, so it gets a few integration tests.
+- Cost: the shell must hand the core all the data it may need before the decision.
+```
+
+```panel
+kind = "table"
+title = "The three styles"
+header = ["Style", "Resistance", "Maintenance", "Needs"]
+rows = [
+  ["Output", "best", "easiest", "pure code"],
+  ["State", "good", "medium", "state others can read"],
+  ["Communication", "weakest", "hardest", "a mock"],
+]
+```
+
+## Shell.java
+
+```java
+import java.util.*;
+
+public class Shell {
+    // core: pure decision, no database, no clock, no doubles
+    static String decide(int stock, int qty, int cap) {
+        if (qty > cap) return "reject: over the cap";
+        if (qty > stock) return "backorder";
+        return "ship";
+    }
+
+    // shell: reads, calls the core, writes. No rule lives here.
+    static String handle(Map<String, Integer> stock,
+                         String sku, int qty) {
+        int have = stock.getOrDefault(sku, 0);
+        String d = decide(have, qty, 10);
+        if (d.equals("ship")) stock.put(sku, have - qty);
+        return d;
+    }
+
+    static void same(Object expected, Object v) {
+        if (!Objects.equals(expected, v))
+            throw new AssertionError("expected "
+                + expected + ", got " + v);
+    }
+    static void test(String name, Runnable r) {
+        try {
+            r.run();
+            System.out.println("ok    " + name);
+        } catch (AssertionError e) {
+            System.out.println("FAIL  " + name
+                + ": " + e.getMessage());
+        }
+    }
+
+    public static void main(String[] a) {
+        // output-based: input in, value out, nothing to set up
+        test("ships when there is stock", () ->
+            same("ship", decide(5, 3, 10)));
+        test("backorder past the stock", () ->
+            same("backorder", decide(5, 6, 10)));
+        test("exactly the stock ships", () ->
+            same("ship", decide(5, 5, 10)));
+        test("the cap wins over the stock", () ->
+            same("reject: over the cap", decide(50, 11, 10)));
+        // state-based: one test for the shell, on a real map
+        test("shell writes the new stock", () -> {
+            var stock = new HashMap<>(Map.of("tea", 5));
+            handle(stock, "tea", 3);
+            same(2, stock.get("tea"));
+        });
+    }
+}
+```
+
+```output
+ok    ships when there is stock
+ok    backorder past the stock
+ok    exactly the stock ships
+ok    the cap wins over the stock
+ok    shell writes the new stock
+```
+
+```notes
+6 = "The cap is checked first: with 50 in stock, 11 units still go no further."
+```
+
+## incident-mocks.log
+
+{{quiz:c4-incident-1}}
+
+# Humble objects and four quadrants
+
+- Code is measured by its complexity and by its number of collaborators. The two measures give four quadrants.
+- Complex code with few collaborators is where unit tests go. Trivial code gets none. Code with many collaborators and little logic gets a few integration tests.
+- Code that is both complex and full of collaborators is split: the rule goes to the domain, and what remains is a humble object.
+
+## idea.md
+
+```md
+# Four quadrants of code
+- Two measures: **complexity** (how much domain logic) and **collaborators** (how many out of process or changing dependencies).
+- Complex, few collaborators: the **domain model** and algorithms. Many unit tests, output or state.
+- Simple, few collaborators: trivial code. No test.
+- Simple, many collaborators: **controllers**. A few integration tests.
+- Complex and many collaborators: **overcomplicated** code. It cannot be tested well and cannot be left alone. Split it.
+- A **humble object** is what the split leaves behind: a thin layer so simple that no test adds anything. It wraps what is hard to test (screen, database, clock) and hands the data to the part that can be tested.
+- The functional core is this idea applied to a whole use case.
+- Never add a rule to a humble object: it stops being humble and sits in the worst quadrant again.
+```
+
+```panel
+kind = "table"
+title = "Where each test goes"
+header = ["", "Few collaborators", "Many collaborators"]
+rows = [
+  ["Complex", "many unit tests", "split it"],
+  ["Simple", "no test", "a few integration tests"],
+]
+```
+
+## trap-humble.java
+
+{{quiz:c5-trap-1}}
+
+## incident-grown.log
+
+{{quiz:c5-incident-1}}
+
+# One real database, a few honest tests
+
+- This goes deeper than the testing master, which showed why a real database beats an imitation: here I decide what to cover and how.
+- Integration tests cover the longest happy path of each outside call, plus what unit tests cannot see: a constraint, a unique index, a rollback. Not the rules unit tests already prove.
+- The container starts once per run and each test cleans its own data. The schema comes from the migrations.
+
+## idea.md
+
+```md
+# One real database, a few honest tests
+- Cover the **longest happy path** through each controller and outside call, with the managed database real and only the unmanaged edge mocked.
+- Add the cases a unit test cannot reach: a constraint that refuses a row, a unique index, a rollback.
+- Do not repeat the business rules. The unit tests of the core already prove them in milliseconds.
+- **Staying fast**: few tests, one container started once per run and reused, a clean state before each test (delete at the start, so a crashed test leaves nothing behind) and no sleeping.
+- **Schema from migrations**: build the test database by running the same migration scripts as production, in order, on an empty database. A schema generated from the model hides a missing index or a wrong default, and nobody ever tests the migration.
+- Do not wrap the test in a transaction that rolls back: production commits, and some errors show only at commit.
+```
+
+## schema.sql
+
+```sql
+-- V1__orders.sql
+CREATE TABLE orders (
+  id    BIGINT PRIMARY KEY,
+  email TEXT NOT NULL,
+  total INT  NOT NULL
+);
+-- V2__orders_email_unique.sql
+CREATE UNIQUE INDEX orders_email_key ON orders (email);
+-- V3__orders_status.sql
+ALTER TABLE orders ADD COLUMN status TEXT NOT NULL DEFAULT 'new';
+-- test setup: empty database, then V1, V2, V3 in order
+```
+
+```notes
+8 = "A unique index lives in a migration. The test only sees it if the test database ran the migration."
+```
+
+## trap-schema.yaml
+
+{{quiz:c6-trap-1}}
+
+## incident-prod.log
+
+{{quiz:c6-incident-1}}
+
+# Going deeper: four ways to hurt a suite
+
+- Testing a private method ties the test to a detail; the rule inside it belongs in a class of its own.
+- A test that recomputes the answer with the code's own formula leaks domain knowledge and fails with the code.
+- Production code that exists only for tests pollutes it; mocking a concrete class to test the same class means it does two jobs.
+
+## idea.md
+
+```md
+# Four ways to hurt a suite
+- **Testing a private method**: the method is a detail, and a test of it breaks at the first refactoring. Test the public behavior. If the rule is too big to reach that way, move it to its own class with a public method: now it is observable behavior.
+- **Leaking domain knowledge**: the test repeats the code's formula to compute the expected value. If the formula is wrong, code and test are wrong together and stay green. Write the expected value as a fixed number worked out by hand.
+- **Code pollution**: production code that exists only so tests can run, such as an `isTest` flag or a method no client calls. It mixes test concerns into the code and lets a bug hide in the branch tests alone take. Replace it with an interface the test can fill.
+- **Mocking a concrete class**: stubbing part of the class under test to keep the rest. The class does two jobs. Split it into two classes, and give one to the other.
+```
+
+## trap-concrete.java
+
+{{quiz:c7-trap-1}}
+
+## incident-flag.log
+
+{{quiz:c7-incident-1}}
+
+## further-reading.md
+
+```md
+Further reading: Unit Testing Principles, Practices, and Patterns, Vladimir Khorikov, chapters 4-7 and 11
+```

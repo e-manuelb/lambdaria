@@ -218,11 +218,11 @@ Content-Type: application/json
 ```md
 # Operações de longa duração
 Uma chamada que dura minutos não pode segurar a conexão.
-- A chamada responde `202` com um **recurso de operação**, `operations/op-81`: `done`, `metadata` com o progresso, depois uma `response` ou um `error`.
+- A chamada responde `202` com um **recurso de operação**, `/operations/op-81`: `done`, `metadata` com o progresso, depois uma `response` ou um `error`.
 - Ela sobrevive à conexão. Guarde-a um tempo depois do fim, e então apague.
 - **Polling**: o cliente a lê até `done`, esperando o que o `Retry-After` diz mais um tempo aleatório (backoff com jitter).
 - **Callback**: o servidor faz um `POST` do resultado numa URL que o cliente registrou. O receptor precisa ser alcançável, conferir o remetente e esperar duplicatas. O polling fica como reserva.
-- **Cancelar**: `POST operations/op-81:cancel` é um pedido: o trabalho pode ter terminado, e nada feito é desfeito.
+- **Cancelar**: `POST /operations/op-81:cancel` é um pedido: o trabalho pode ter terminado, e nada feito é desfeito.
 - **Job reexecutável**: uma queda ou retry pode rodar o trabalho duas vezes. Nomeie a saída pela operação e confira antes o que já está feito.
 - Um recurso `job` guarda a definição; cada execução é uma operação.
 ```
@@ -242,7 +242,7 @@ POST /shops/7:exportHistory
 
 GET /operations/op-81
 200 OK
-Retry-After: 30
+Cache-Control: no-store
 { "name": "operations/op-81", "done": false,
   "metadata": { "percent": 40 } }
 
@@ -255,7 +255,7 @@ GET /operations/op-81
 ```notes
 1 = "Um método personalizado na oficina: a ação não guarda nada que valha listar além da operação."
 3 = "202: o trabalho ainda não rodou."
-8 = "A dica do servidor para a próxima leitura."
+8 = "Sem cache: o estado muda."
 15 = "A saída leva o nome da operação, então uma nova execução escreve no mesmo lugar."
 ```
 
