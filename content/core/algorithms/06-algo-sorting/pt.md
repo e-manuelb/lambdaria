@@ -102,6 +102,46 @@ dobrou n, trabalho x4
 7 = "Roda inteiro mesmo se a lista já estiver em ordem: a seleção não percebe."
 ```
 
+```rust name=selecao.rs
+fn selecao(a: &mut [u32], comparacoes: &mut u64) {
+    for i in 0..a.len() - 1 {
+        let mut menor = i;
+        for j in i + 1..a.len() {
+            *comparacoes += 1;
+            if a[j] < a[menor] {
+                menor = j;
+            }
+        }
+        a.swap(i, menor);
+    }
+}
+
+fn contar(n: u32) -> u64 {
+    let mut a: Vec<u32> = (0..n).collect(); // lista JA em ordem
+    let mut comparacoes = 0;
+    selecao(&mut a, &mut comparacoes);
+    comparacoes
+}
+
+fn main() {
+    let (mil, dois) = (contar(1000), contar(2000));
+    println!("n = 1000: {mil}");
+    println!("n = 2000: {dois}");
+    println!("dobrou n, trabalho x{}", (dois as f64 / mil as f64).round());
+}
+```
+
+```output
+n = 1000: 499500
+n = 2000: 1999000
+dobrou n, trabalho x4
+```
+
+```notes
+4 = "Roda inteiro mesmo se a lista já estiver em ordem: a seleção não percebe."
+```
+
+
 # O pivô decide
 
 - Quicksort: escolho um pivô, separo menores e maiores e repito em cada lado até sobrar grupo de 0 ou 1 item.
@@ -199,6 +239,94 @@ pivô sorteado:   659 comparações, pilha 13
 10 = "Cada chamada dentro de outra soma um nível. Com o pivô ruim, são 100 chamadas esperando ao mesmo tempo."
 12 = "Leva o sorteado para o começo; o resto do código não muda."
 ```
+
+```rust name=pivo_sorteado.rs
+// mesma receita do java.util.Random, com semente fixa
+struct Sorteio(u64);
+
+impl Sorteio {
+    const MASCARA: u64 = (1 << 48) - 1;
+
+    fn new(semente: u64) -> Self {
+        Sorteio((semente ^ 0x5DEECE66D) & Self::MASCARA)
+    }
+
+    fn proximo(&mut self, bits: u32) -> i32 {
+        self.0 = (self.0.wrapping_mul(0x5DEECE66D).wrapping_add(0xB)) & Self::MASCARA;
+        (self.0 >> (48 - bits)) as i32
+    }
+
+    // sorteia de 0 a limite - 1
+    fn ate(&mut self, limite: i32) -> i32 {
+        if limite & (limite - 1) == 0 {
+            return ((limite as i64 * self.proximo(31) as i64) >> 31) as i32;
+        }
+        loop {
+            let bits = self.proximo(31);
+            let resto = bits % limite;
+            if bits.wrapping_sub(resto).wrapping_add(limite - 1) >= 0 {
+                return resto;
+            }
+        }
+    }
+}
+
+struct Contagem {
+    comparacoes: u64,
+    pilha_max: u32,
+    sorteio: Sorteio,
+}
+
+fn quick(a: &mut [u32], sortear: bool, nivel: u32, c: &mut Contagem) {
+    c.pilha_max = c.pilha_max.max(nivel);
+    if a.len() <= 1 {
+        return;
+    }
+    if sortear {
+        let p = c.sorteio.ate(a.len() as i32) as usize;
+        a.swap(0, p);
+    }
+    let pivo = a[0];
+    let mut i = 0;
+    for j in 1..a.len() {
+        c.comparacoes += 1;
+        if a[j] < pivo {
+            i += 1;
+            a.swap(i, j);
+        }
+    }
+    a.swap(0, i);
+    let (esq, dir) = a.split_at_mut(i);
+    quick(esq, sortear, nivel + 1, c);
+    quick(&mut dir[1..], sortear, nivel + 1, c);
+}
+
+fn rodar(sortear: bool) -> String {
+    let mut a: Vec<u32> = (0..100).collect(); // JA ordenada
+    let mut c = Contagem { comparacoes: 0, pilha_max: 0, sorteio: Sorteio::new(42) };
+    quick(&mut a, sortear, 1, &mut c);
+    format!("{} comparacoes, pilha {}", c.comparacoes, c.pilha_max)
+}
+
+fn main() {
+    println!("100 itens ja em ordem");
+    println!("pivo = primeiro: {}", rodar(false));
+    println!("pivo sorteado:   {}", rodar(true));
+}
+```
+
+```output
+100 itens ja em ordem
+pivo = primeiro: 4950 comparacoes, pilha 100
+pivo sorteado:   659 comparacoes, pilha 13
+```
+
+```notes
+37 = "Em produção, uso o `sort_unstable` da std, não um quicksort feito à mão."
+38 = "Cada chamada dentro de outra soma um nível. Com o pivô ruim, são 100 chamadas esperando ao mesmo tempo."
+44 = "Leva o sorteado para o começo; o resto do código não muda."
+```
+
 
 ## incidente-pilha.log
 
@@ -328,6 +456,129 @@ quicksort:  28672 escritas
 28 = "É isso que faz o merge sort estável: no empate, o da esquerda, que veio antes, sai primeiro."
 ```
 
+```rust name=merge_sort.rs
+// mesma receita do java.util.Random, com semente fixa
+struct Sorteio(u64);
+
+impl Sorteio {
+    const MASCARA: u64 = (1 << 48) - 1;
+
+    fn new(semente: u64) -> Self {
+        Sorteio((semente ^ 0x5DEECE66D) & Self::MASCARA)
+    }
+
+    fn proximo(&mut self, bits: u32) -> i32 {
+        self.0 = (self.0.wrapping_mul(0x5DEECE66D).wrapping_add(0xB)) & Self::MASCARA;
+        (self.0 >> (48 - bits)) as i32
+    }
+
+    // sorteia de 0 a limite - 1
+    fn ate(&mut self, limite: i32) -> i32 {
+        if limite & (limite - 1) == 0 {
+            return ((limite as i64 * self.proximo(31) as i64) >> 31) as i32;
+        }
+        loop {
+            let bits = self.proximo(31);
+            let resto = bits % limite;
+            if bits.wrapping_sub(resto).wrapping_add(limite - 1) >= 0 {
+                return resto;
+            }
+        }
+    }
+}
+
+fn merge_sort(a: &mut [u32], mesa: &mut [u32], escritas: &mut u64) {
+    if a.len() <= 1 {
+        return; // 1 item
+    }
+    let meio = a.len() / 2;
+    merge_sort(&mut a[..meio], &mut mesa[..meio], escritas);
+    merge_sort(&mut a[meio..], &mut mesa[meio..], escritas);
+    intercala(a, mesa, meio, escritas);
+}
+
+fn intercala(a: &mut [u32], mesa: &mut [u32], meio: usize, escritas: &mut u64) {
+    mesa.copy_from_slice(a); // copia para a mesa
+    *escritas += a.len() as u64;
+    let (mut i, mut j) = (0, meio);
+    for k in 0..a.len() {
+        *escritas += 1;
+        if i == meio {
+            a[k] = mesa[j];
+            j += 1;
+        } else if j == a.len() {
+            a[k] = mesa[i];
+            i += 1;
+        } else if mesa[j] < mesa[i] {
+            a[k] = mesa[j];
+            j += 1;
+        } else {
+            a[k] = mesa[i]; // empate: esquerda
+            i += 1;
+        }
+    }
+}
+
+fn troca(a: &mut [u32], x: usize, y: usize, escritas: &mut u64) {
+    a.swap(x, y);
+    *escritas += 2;
+}
+
+fn quick(a: &mut [u32], sorteio: &mut Sorteio, escritas: &mut u64) {
+    if a.len() <= 1 {
+        return;
+    }
+    let p = sorteio.ate(a.len() as i32) as usize;
+    troca(a, 0, p, escritas);
+    let pivo = a[0];
+    let mut i = 0;
+    for j in 1..a.len() {
+        if a[j] < pivo {
+            i += 1;
+            troca(a, i, j, escritas);
+        }
+    }
+    troca(a, 0, i, escritas);
+    let (esq, dir) = a.split_at_mut(i);
+    quick(esq, sorteio, escritas);
+    quick(&mut dir[1..], sorteio, escritas);
+}
+
+fn main() {
+    let mut escritas = 0;
+    let mut oito = [38, 27, 43, 3, 9, 82, 10, 3];
+    merge_sort(&mut oito, &mut [0; 8], &mut escritas);
+    println!("{oito:?}");
+
+    let mut m: Vec<u32> = (0..2000).collect();
+    let mut r = Sorteio::new(7);
+    for i in (1..m.len()).rev() {
+        let j = r.ate(i as i32 + 1) as usize;
+        troca(&mut m, i, j, &mut escritas);
+    }
+    let mut q = m.clone();
+
+    escritas = 0;
+    let mut mesa = vec![0; m.len()];
+    merge_sort(&mut m, &mut mesa, &mut escritas);
+    println!("merge sort: {escritas} escritas");
+    escritas = 0;
+    quick(&mut q, &mut Sorteio::new(42), &mut escritas);
+    println!("quicksort:  {escritas} escritas");
+}
+```
+
+```output
+[3, 3, 9, 10, 27, 38, 43, 82]
+merge sort: 43904 escritas
+quicksort:  28672 escritas
+```
+
+```notes
+42 = "Cada nível copia n itens para a mesa e de volta: é aqui que mora o custo fixo."
+57 = "É isso que faz o merge sort estável: no empate, o da esquerda, que veio antes, sai primeiro."
+```
+
 ```panel
 kind = "bars"
 title = "Escritas na mesma lista de 2.000 embaralhada"
@@ -337,6 +588,7 @@ items = [
   { label = "quicksort sorteado", value = 28672.0, color = "ok", text = "28.672" },
 ]
 ```
+
 
 # Ordenar no backend Java
 
@@ -419,6 +671,89 @@ Caio dia 1
 
 {{quiz:c4-incident-2}}
 
+# Ordenar no backend Rust {track=rust}
+
+- `sort`, `sort_by` e `sort_by_key` são estáveis (merge sort adaptativo, com memória extra); `sort_unstable` ordena no lugar, sem alocar, e é instável. Tanto faz para `u32`: iguais não se distinguem.
+- `sort()` pede `Ord`, e `f64` só tem `PartialOrd`: para floats uso `sort_by` com `total_cmp`.
+- Com sort estável, ordeno pelo secundário e depois pelo principal, ou ponho os dois numa tupla em `sort_by_key`.
+- ORDER BY sem desempate único: a paginação repete ou pula itens. Ponho o id no fim.
+- Sort maior que o work_mem vai para o disco; com LIMIT, o PostgreSQL usa top-N heapsort.
+
+## ideia.md
+
+```md
+# Dois sorts no mesmo slice
+- **`sort`, `sort_by`, `sort_by_key`**: merge sort adaptativo, **estável**, com memória extra. Perto de O(n) em lista quase ordenada.
+- **`sort_unstable`**: quicksort **no lugar**, sem alocar, **instável**.
+- **Estável**: e-mails por remetente, depois por data. No mesmo dia, seguem por remetente.
+- Duas passadas: critério **secundário** antes, **principal** depois.
+- `sort()` pede **`Ord`**, a ordem total. `f64` só tem `PartialOrd`: o NaN não compara com ninguém.
+```
+
+```notes
+1 = "O Java usa outro merge sort adaptativo, o TimSort."
+2 = "Tanto faz para `u32`: ninguém sabe se dois 7 trocaram de lugar."
+5 = "`sort()` num `Vec<f64>` nem compila. Com `sort_by(|a, b| a.total_cmp(b))`, o NaN ganha um lugar fixo."
+```
+
+```panel
+kind = "table"
+title = "Qual sort roda"
+header = ["Chamada", "Algoritmo", "Estável?"]
+rows = [
+  ["`sort`, `sort_by`, `sort_by_key`", "merge sort adaptativo", "sim"],
+  ["`sort_unstable`, `sort_unstable_by`", "quicksort no lugar", "não"],
+]
+```
+
+## pedidos.rs
+
+```rust
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Pedido {
+    cliente: &'static str,
+    dia: u32,
+}
+
+fn main() {
+    let mut pedidos = vec![
+        Pedido { cliente: "Bia", dia: 12 },
+        Pedido { cliente: "Ana", dia: 9 },
+        Pedido { cliente: "Bia", dia: 3 },
+        Pedido { cliente: "Ana", dia: 15 },
+        Pedido { cliente: "Caio", dia: 1 },
+    ];
+
+    // derive(Ord) compara campo a campo: cliente, depois dia
+    pedidos.sort();
+
+    for p in &pedidos {
+        println!("{} dia {}", p.cliente, p.dia);
+    }
+
+    // f64 so tem PartialOrd (NaN): precisa de um criterio explicito
+    let mut valores: Vec<f64> = vec![30.5, 12.0, 99.9, 45.25];
+    valores.sort_by(|a, b| b.total_cmp(a));
+    println!("{valores:?}");
+}
+```
+
+```output
+Ana dia 9
+Ana dia 15
+Bia dia 3
+Bia dia 12
+Caio dia 1
+[99.9, 45.25, 30.5, 12.0]
+```
+
+```notes
+17 = "`sort` é estável, mas aqui nem precisa: o `dia` é o 2º campo e desempata. No banco, sem desempate, os empatados saem em ordem qualquer."
+25 = "`total_cmp` dá ordem total ao `f64`: o NaN ganha um lugar fixo, em vez de um `None` como no `partial_cmp`."
+```
+
+
+
 # Mais fundo: o que o entrevistador cava
 
 - Sorts de verdade escolhem o pivô por amostra, como a mediana de três; o introsort troca para heapsort quando a pilha passa de um limite proporcional a log n.
@@ -492,6 +827,47 @@ public class MergeK {
 20 = "Tira o menor; abaixo, repõe o próximo da mesma corrida."
 ```
 
+```rust name=merge_k.rs
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
+
+fn main() {
+    let corridas = [
+        // ja no disco
+        vec![3, 17, 40],
+        vec![1, 8, 22, 50],
+        vec![5, 9],
+        vec![2, 30, 31],
+    ];
+    let mut prox = vec![1; corridas.len()];
+    let mut heap = BinaryHeap::new(); // max-heap: Reverse vira min-heap
+    for (c, corrida) in corridas.iter().enumerate() {
+        heap.push(Reverse((corrida[0], c)));
+    }
+
+    let mut saida = Vec::new();
+    while let Some(Reverse((valor, c))) = heap.pop() {
+        saida.push(valor);
+        if prox[c] < corridas[c].len() {
+            heap.push(Reverse((corridas[c][prox[c]], c)));
+            prox[c] += 1;
+        }
+    }
+    println!("{saida:?}");
+    println!("{} itens passaram pelo heap de {}", saida.len(), corridas.len());
+}
+```
+
+```output
+[1, 2, 3, 5, 8, 9, 17, 22, 30, 31, 40, 50]
+12 itens passaram pelo heap de 4
+```
+
+```notes
+12 = "O heap tem só k itens: cada passagem custa log k, não log N."
+18 = "Tira o menor; abaixo, repõe o próximo da mesma corrida."
+```
+
 ```panel
 kind = "list"
 title = "Ordenar 100 GB com 8 GB de memória"
@@ -503,3 +879,4 @@ items = [
   "Várias máquinas: cada uma ordena a sua parte, redistribui por faixa de chave e intercala a sua faixa.",
 ]
 ```
+

@@ -88,6 +88,37 @@ pop  fact(3) = 6
 6 = "fact(3) pauses here: the `x *` only runs when fact(2) returns."
 ```
 
+```rust name=call_stack.rs
+fn fact(x: u32, indent: &str) -> u32 {
+    println!("{indent}push fact({x})");
+    let r = if x == 1 {
+        1
+    } else {
+        x * fact(x - 1, &format!("{indent}  "))
+    };
+    println!("{indent}pop  fact({x}) = {r}");
+    r
+}
+
+fn main() {
+    fact(3, "");
+}
+```
+
+```output
+push fact(3)
+  push fact(2)
+    push fact(1)
+    pop  fact(1) = 1
+  pop  fact(2) = 2
+pop  fact(3) = 6
+```
+
+```notes
+4 = "Base case: answers without calling anyone."
+6 = "fact(3) pauses here: the `x *` only runs when fact(2) returns."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -185,6 +216,91 @@ explicit stack: 100000
 18 = "The same role as the call stack's pop, only on the heap."
 27 = "Don't print the list: ArrayList's toString is recursive too."
 39 = "Only for the demo: in production you don't catch an Error."
+```
+
+# A stack that aborts {track=rust}
+
+- Each thread's stack has a fixed size: 2 MiB with `std::thread::spawn`, adjustable with `Builder::stack_size`. Too many frames abort the whole process with `stack overflow`: not a panic, and `catch_unwind` doesn't catch it.
+- Rust doesn't promise tail-call elimination: a debug build keeps every frame. Use recursion only with small, bounded depth; otherwise, a loop.
+- With a `Vec`, I look after the stack myself, on the heap, which is much bigger. Dropping a long chain of `Box` is recursive too.
+
+## ideia.md
+
+```md
+# The stack has a bottom
+- Each thread has its own stack, of fixed size: 2 MiB with `std::thread::spawn`.
+- Filled up: the process **aborts** with `stack overflow`. It's not a panic: `catch_unwind` doesn't see it.
+- Rust doesn't promise to eliminate tail calls: each level can be a frame.
+```
+
+```panel
+kind = "table"
+title = "Recursion or loop?"
+header = ["Input", "Depth", "Choice"]
+rows = [
+  ["balanced tree", "log n", "recursion"],
+  ["list or degenerate tree", "n", "loop with a `Vec`"],
+  ["nested third-party data", "unbounded", "loop"],
+]
+```
+
+## incidente-drop.log
+
+{{quiz:c2-incident-2}}
+
+## nested_sum.rs
+
+```rust
+enum Nested {
+    Num(i64),
+    List(Vec<Nested>),
+}
+
+fn recursive(e: &Nested, depth: usize) -> Option<i64> {
+    if depth > 1_000 {
+        return None;
+    }
+    match e {
+        Nested::Num(n) => Some(*n),
+        Nested::List(items) => items.iter().map(|i| recursive(i, depth + 1)).sum(),
+    }
+}
+
+fn explicit(root: Nested) -> i64 {
+    let mut pending = vec![root];
+    let mut total = 0;
+    while let Some(e) = pending.pop() {
+        match e {
+            Nested::Num(n) => total += n,
+            Nested::List(items) => pending.extend(items),
+        }
+    }
+    total
+}
+
+fn main() {
+    // [1, [1, [1, ...]]] with 100,000 levels
+    let mut root = Nested::List(vec![Nested::Num(1)]);
+    for _ in 1..100_000 {
+        root = Nested::List(vec![Nested::Num(1), root]);
+    }
+    match recursive(&root, 0) {
+        Some(total) => println!("recursive: {total}"),
+        None => println!("recursive: too deep"),
+    }
+    println!("explicit stack: {}", explicit(root));
+}
+```
+
+```output
+recursive: too deep
+explicit stack: 100000
+```
+
+```notes
+7 = "Without a limit, a deep input aborts the process: there is no error to catch."
+19 = "The same role as the call stack's pop, only on the heap."
+22 = "The items move out: nothing deep is left to drop."
 ```
 
 # Fibonacci: the cost is time, not stack
@@ -288,6 +404,65 @@ fibWithLoop(90) = 2880067194370816120
 6 = "`long`: fib(47) no longer fits in an int."
 9 = "Two calls: the tree doubles at each level."
 28 = "Already computed? Just read it: each fib(k) is computed once."
+```
+
+```rust name=fibonacci.rs
+use std::collections::HashMap;
+
+fn fib(n: u32, calls: &mut u64) -> u64 {
+    *calls += 1;
+    if n < 2 {
+        return n as u64; // base case
+    }
+    fib(n - 1, calls) + fib(n - 2, calls)
+}
+
+fn fib_with_loop(n: u32) -> u64 {
+    let (mut a, mut b) = (0u64, 1u64);
+    for _ in 0..n {
+        (a, b) = (b, a + b);
+    }
+    a
+}
+
+fn fib_memo(n: u32, notebook: &mut HashMap<u32, u64>, calls: &mut u64) -> u64 {
+    *calls += 1;
+    if n < 2 {
+        return n as u64;
+    }
+    if let Some(&known) = notebook.get(&n) {
+        return known;
+    }
+    let answer = fib_memo(n - 1, notebook, calls) + fib_memo(n - 2, notebook, calls);
+    notebook.insert(n, answer);
+    answer
+}
+
+fn main() {
+    println!(" n |   answer |   plain | memo | loop");
+    for n in [10, 20, 30] {
+        let mut plain = 0;
+        let r = fib(n, &mut plain);
+        let mut memo = 0;
+        fib_memo(n, &mut HashMap::new(), &mut memo);
+        println!("{n:2} | {r:8} | {plain:7} | {memo:4} | {n}");
+    }
+    println!("fib_with_loop(90) = {}", fib_with_loop(90));
+}
+```
+
+```output
+ n |   answer |   plain | memo | loop
+10 |       55 |     177 |   19 | 10
+20 |     6765 |   21891 |   39 | 20
+30 |   832040 | 2692537 |   59 | 30
+fib_with_loop(90) = 2880067194370816120
+```
+
+```notes
+3 = "`u64`: fib(48) no longer fits in a u32."
+8 = "Two calls: the tree doubles at each level."
+24 = "Already computed? Just read it: each fib(k) is computed once."
 ```
 
 # Deeper: what the interviewer digs into

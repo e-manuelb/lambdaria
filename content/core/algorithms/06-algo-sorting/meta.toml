@@ -27,6 +27,11 @@ role = "example"
 lang = "java"
 command = "java Selecao.java"
 
+[[chapters.files.variants]]
+track = "rust"
+name = "selecao.rs"
+command = "cargo run --bin selecao"
+
 [[chapters]]
 index = 2
 
@@ -47,6 +52,11 @@ role = "example"
 lang = "java"
 command = "java PivoSorteado.java"
 
+[[chapters.files.variants]]
+track = "rust"
+name = "pivo_sorteado.rs"
+command = "cargo run --bin pivo_sorteado"
+
 [[chapters.files]]
 name = "incidente-pilha.log"
 role = "incident"
@@ -66,6 +76,11 @@ name = "MergeSort.java"
 role = "example"
 lang = "java"
 command = "java MergeSort.java"
+
+[[chapters.files.variants]]
+track = "rust"
+name = "merge_sort.rs"
+command = "cargo run --bin merge_sort"
 
 [[chapters]]
 index = 4
@@ -94,6 +109,20 @@ role = "incident"
 lang = "log"
 slot = "c4-incident-2"
 
+[[chapters.variants]]
+track = "rust"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "pedidos.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin pedidos"
+
 [[chapters]]
 index = 5
 extra = true
@@ -108,3 +137,8 @@ name = "MergeK.java"
 role = "example"
 lang = "java"
 command = "java MergeK.java"
+
+[[chapters.files.variants]]
+track = "rust"
+name = "merge_k.rs"
+command = "cargo run --bin merge_k"

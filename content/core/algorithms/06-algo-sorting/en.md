@@ -102,6 +102,46 @@ n doubled, work x4
 7 = "Runs in full even if the list is already in order: selection doesn't notice."
 ```
 
+```rust name=selection.rs
+fn selection(a: &mut [u32], comparisons: &mut u64) {
+    for i in 0..a.len() - 1 {
+        let mut smallest = i;
+        for j in i + 1..a.len() {
+            *comparisons += 1;
+            if a[j] < a[smallest] {
+                smallest = j;
+            }
+        }
+        a.swap(i, smallest);
+    }
+}
+
+fn count(n: u32) -> u64 {
+    let mut a: Vec<u32> = (0..n).collect(); // list ALREADY in order
+    let mut comparisons = 0;
+    selection(&mut a, &mut comparisons);
+    comparisons
+}
+
+fn main() {
+    let (thousand, two_k) = (count(1000), count(2000));
+    println!("n = 1000: {thousand}");
+    println!("n = 2000: {two_k}");
+    println!("n doubled, work x{}", (two_k as f64 / thousand as f64).round());
+}
+```
+
+```output
+n = 1000: 499500
+n = 2000: 1999000
+n doubled, work x4
+```
+
+```notes
+4 = "Runs in full even if the list is already in order: selection doesn't notice."
+```
+
+
 # The pivot decides
 
 - Quicksort: I pick a pivot, split the smaller from the bigger and repeat on each side until a group of 0 or 1 item is left.
@@ -199,6 +239,94 @@ random pivot:  659 comparisons, stack 13
 10 = "Each call inside another adds a level. With the bad pivot, 100 calls are waiting at the same time."
 12 = "Moves the drawn one to the start; the rest of the code doesn't change."
 ```
+
+```rust name=random_pivot.rs
+// same recipe as java.util.Random, with a fixed seed
+struct Draw(u64);
+
+impl Draw {
+    const MASK: u64 = (1 << 48) - 1;
+
+    fn new(seed: u64) -> Self {
+        Draw((seed ^ 0x5DEECE66D) & Self::MASK)
+    }
+
+    fn next(&mut self, bits: u32) -> i32 {
+        self.0 = (self.0.wrapping_mul(0x5DEECE66D).wrapping_add(0xB)) & Self::MASK;
+        (self.0 >> (48 - bits)) as i32
+    }
+
+    // draws from 0 to bound - 1
+    fn below(&mut self, bound: i32) -> i32 {
+        if bound & (bound - 1) == 0 {
+            return ((bound as i64 * self.next(31) as i64) >> 31) as i32;
+        }
+        loop {
+            let bits = self.next(31);
+            let rest = bits % bound;
+            if bits.wrapping_sub(rest).wrapping_add(bound - 1) >= 0 {
+                return rest;
+            }
+        }
+    }
+}
+
+struct Count {
+    comparisons: u64,
+    max_stack: u32,
+    draw: Draw,
+}
+
+fn quick(a: &mut [u32], randomize: bool, level: u32, c: &mut Count) {
+    c.max_stack = c.max_stack.max(level);
+    if a.len() <= 1 {
+        return;
+    }
+    if randomize {
+        let p = c.draw.below(a.len() as i32) as usize;
+        a.swap(0, p);
+    }
+    let pivot = a[0];
+    let mut i = 0;
+    for j in 1..a.len() {
+        c.comparisons += 1;
+        if a[j] < pivot {
+            i += 1;
+            a.swap(i, j);
+        }
+    }
+    a.swap(0, i);
+    let (left, right) = a.split_at_mut(i);
+    quick(left, randomize, level + 1, c);
+    quick(&mut right[1..], randomize, level + 1, c);
+}
+
+fn run(randomize: bool) -> String {
+    let mut a: Vec<u32> = (0..100).collect(); // ALREADY sorted
+    let mut c = Count { comparisons: 0, max_stack: 0, draw: Draw::new(42) };
+    quick(&mut a, randomize, 1, &mut c);
+    format!("{} comparisons, stack {}", c.comparisons, c.max_stack)
+}
+
+fn main() {
+    println!("100 items already in order");
+    println!("pivot = first: {}", run(false));
+    println!("random pivot:  {}", run(true));
+}
+```
+
+```output
+100 items already in order
+pivot = first: 4950 comparisons, stack 100
+random pivot:  659 comparisons, stack 13
+```
+
+```notes
+37 = "In production: the std `sort_unstable`, not a hand-made quicksort."
+38 = "Each nested call adds a level. With the bad pivot, 100 calls wait at once."
+44 = "Moves the drawn one to the start; the rest of the code doesn't change."
+```
+
 
 ## incidente-pilha.log
 
@@ -328,6 +456,129 @@ quicksort:  28672 writes
 28 = "This is what makes merge sort stable: on a tie, the left one, which came first, goes out first."
 ```
 
+```rust name=merge_sort.rs
+// same recipe as java.util.Random, with a fixed seed
+struct Draw(u64);
+
+impl Draw {
+    const MASK: u64 = (1 << 48) - 1;
+
+    fn new(seed: u64) -> Self {
+        Draw((seed ^ 0x5DEECE66D) & Self::MASK)
+    }
+
+    fn next(&mut self, bits: u32) -> i32 {
+        self.0 = (self.0.wrapping_mul(0x5DEECE66D).wrapping_add(0xB)) & Self::MASK;
+        (self.0 >> (48 - bits)) as i32
+    }
+
+    // draws from 0 to bound - 1
+    fn below(&mut self, bound: i32) -> i32 {
+        if bound & (bound - 1) == 0 {
+            return ((bound as i64 * self.next(31) as i64) >> 31) as i32;
+        }
+        loop {
+            let bits = self.next(31);
+            let rest = bits % bound;
+            if bits.wrapping_sub(rest).wrapping_add(bound - 1) >= 0 {
+                return rest;
+            }
+        }
+    }
+}
+
+fn merge_sort(a: &mut [u32], desk: &mut [u32], writes: &mut u64) {
+    if a.len() <= 1 {
+        return; // 1 item
+    }
+    let mid = a.len() / 2;
+    merge_sort(&mut a[..mid], &mut desk[..mid], writes);
+    merge_sort(&mut a[mid..], &mut desk[mid..], writes);
+    merge(a, desk, mid, writes);
+}
+
+fn merge(a: &mut [u32], desk: &mut [u32], mid: usize, writes: &mut u64) {
+    desk.copy_from_slice(a); // copy to the desk
+    *writes += a.len() as u64;
+    let (mut i, mut j) = (0, mid);
+    for k in 0..a.len() {
+        *writes += 1;
+        if i == mid {
+            a[k] = desk[j];
+            j += 1;
+        } else if j == a.len() {
+            a[k] = desk[i];
+            i += 1;
+        } else if desk[j] < desk[i] {
+            a[k] = desk[j];
+            j += 1;
+        } else {
+            a[k] = desk[i]; // tie: leftuerda
+            i += 1;
+        }
+    }
+}
+
+fn swap_at(a: &mut [u32], x: usize, y: usize, writes: &mut u64) {
+    a.swap(x, y);
+    *writes += 2;
+}
+
+fn quick(a: &mut [u32], draw: &mut Draw, writes: &mut u64) {
+    if a.len() <= 1 {
+        return;
+    }
+    let p = draw.below(a.len() as i32) as usize;
+    swap_at(a, 0, p, writes);
+    let pivot = a[0];
+    let mut i = 0;
+    for j in 1..a.len() {
+        if a[j] < pivot {
+            i += 1;
+            swap_at(a, i, j, writes);
+        }
+    }
+    swap_at(a, 0, i, writes);
+    let (left, right) = a.split_at_mut(i);
+    quick(left, draw, writes);
+    quick(&mut right[1..], draw, writes);
+}
+
+fn main() {
+    let mut writes = 0;
+    let mut eight = [38, 27, 43, 3, 9, 82, 10, 3];
+    merge_sort(&mut eight, &mut [0; 8], &mut writes);
+    println!("{eight:?}");
+
+    let mut m: Vec<u32> = (0..2000).collect();
+    let mut r = Draw::new(7);
+    for i in (1..m.len()).rev() {
+        let j = r.below(i as i32 + 1) as usize;
+        swap_at(&mut m, i, j, &mut writes);
+    }
+    let mut q = m.clone();
+
+    writes = 0;
+    let mut desk = vec![0; m.len()];
+    merge_sort(&mut m, &mut desk, &mut writes);
+    println!("merge sort: {writes} writes");
+    writes = 0;
+    quick(&mut q, &mut Draw::new(42), &mut writes);
+    println!("quicksort:  {writes} writes");
+}
+```
+
+```output
+[3, 3, 9, 10, 27, 38, 43, 82]
+merge sort: 43904 writes
+quicksort:  28672 writes
+```
+
+```notes
+42 = "Each level copies n items to the desk and back: this is where the fixed cost lives."
+57 = "This is what makes merge sort stable: on a tie, the left one, which came first, goes out first."
+```
+
 ```panel
 kind = "bars"
 title = "Writes on the same shuffled list of 2,000"
@@ -337,6 +588,7 @@ items = [
   { label = "random quicksort", value = 28672.0, color = "ok", text = "28,672" },
 ]
 ```
+
 
 # Sorting in the Java backend
 
@@ -419,6 +671,89 @@ Caio day 1
 
 {{quiz:c4-incident-2}}
 
+# Sorting in the Rust backend {track=rust}
+
+- `sort`, `sort_by` and `sort_by_key` are stable (an adaptive merge sort, with extra memory); `sort_unstable` sorts in place, without allocating, and is unstable. It doesn't matter for `u32`: equal values can't be told apart.
+- `sort()` needs `Ord`, and `f64` only has `PartialOrd`: for floats I use `sort_by` with `total_cmp`.
+- With a stable sort, I sort by the secondary key, then by the primary, or put both in a tuple in `sort_by_key`.
+- ORDER BY without a unique tiebreaker: pagination repeats or skips items. I put the id last.
+- A sort bigger than work_mem goes to disk; with LIMIT, PostgreSQL uses a top-N heapsort.
+
+## ideia.md
+
+```md
+# Two sorts on the same slice
+- **`sort`, `sort_by`, `sort_by_key`**: an adaptive merge sort, **stable**, with extra memory. Close to O(n) on an almost sorted list.
+- **`sort_unstable`**: an **in-place** quicksort, no allocation, **unstable**.
+- **Stable**: emails by sender, then by date. On the same day, still by sender.
+- Two passes: **secondary** key first, **primary** after.
+- `sort()` needs **`Ord`**, a total order. `f64` only has `PartialOrd`: NaN doesn't compare with anyone.
+```
+
+```notes
+1 = "Java uses another adaptive merge sort, TimSort."
+2 = "It doesn't matter for `u32`: nobody can tell whether two 7s swapped places."
+5 = "`sort()` on a `Vec<f64>` doesn't even compile. With `sort_by(|a, b| a.total_cmp(b))`, NaN gets a fixed place."
+```
+
+```panel
+kind = "table"
+title = "Which sort runs"
+header = ["Call", "Algorithm", "Stable?"]
+rows = [
+  ["`sort`, `sort_by`, `sort_by_key`", "adaptive merge sort", "yes"],
+  ["`sort_unstable`, `sort_unstable_by`", "in-place quicksort", "no"],
+]
+```
+
+## orders.rs
+
+```rust
+#[derive(Debug, PartialEq, Eq, PartialOrd, Ord)]
+struct Order {
+    customer: &'static str,
+    day: u32,
+}
+
+fn main() {
+    let mut orders = vec![
+        Order { customer: "Bia", day: 12 },
+        Order { customer: "Ana", day: 9 },
+        Order { customer: "Bia", day: 3 },
+        Order { customer: "Ana", day: 15 },
+        Order { customer: "Caio", day: 1 },
+    ];
+
+    // derive(Ord) compares field by field: customer, then day
+    orders.sort();
+
+    for p in &orders {
+        println!("{} day {}", p.customer, p.day);
+    }
+
+    // f64 only has PartialOrd (NaN): it needs an explicit criterion
+    let mut valuees: Vec<f64> = vec![30.5, 12.0, 99.9, 45.25];
+    valuees.sort_by(|a, b| b.total_cmp(a));
+    println!("{valuees:?}");
+}
+```
+
+```output
+Ana day 9
+Ana day 15
+Bia day 3
+Bia day 12
+Caio day 1
+[99.9, 45.25, 30.5, 12.0]
+```
+
+```notes
+17 = "`sort` is stable, but it isn't needed here: `day` is the 2nd field and breaks the tie. In the database, with no tiebreaker, ties come out in any order."
+25 = "`total_cmp` gives `f64` a total order: NaN gets a fixed place, instead of the `None` that `partial_cmp` returns."
+```
+
+
+
 # Going deeper: what the interviewer digs into
 
 - Real sorts pick the pivot from a sample, like the median of three; introsort switches to heapsort when the stack goes past a limit proportional to log n.
@@ -492,6 +827,47 @@ public class MergeK {
 20 = "Takes the smallest; below, puts back the next one from the same run."
 ```
 
+```rust name=merge_k.rs
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
+
+fn main() {
+    let runs = [
+        // already on disk
+        vec![3, 17, 40],
+        vec![1, 8, 22, 50],
+        vec![5, 9],
+        vec![2, 30, 31],
+    ];
+    let mut next = vec![1; runs.len()];
+    let mut heap = BinaryHeap::new(); // max-heap: Reverse makes it a min-heap
+    for (c, run) in runs.iter().enumerate() {
+        heap.push(Reverse((run[0], c)));
+    }
+
+    let mut out = Vec::new();
+    while let Some(Reverse((value, c))) = heap.pop() {
+        out.push(value);
+        if next[c] < runs[c].len() {
+            heap.push(Reverse((runs[c][next[c]], c)));
+            next[c] += 1;
+        }
+    }
+    println!("{out:?}");
+    println!("{} items went through a heap of {}", out.len(), runs.len());
+}
+```
+
+```output
+[1, 2, 3, 5, 8, 9, 17, 22, 30, 31, 40, 50]
+12 items went through a heap of 4
+```
+
+```notes
+12 = "The heap holds only k items: each pass costs log k, not log N."
+18 = "Takes the smallest; below, puts back the next one from the same run."
+```
+
 ```panel
 kind = "list"
 title = "Sorting 100 GB with 8 GB of memory"
@@ -503,3 +879,4 @@ items = [
   "Several machines: each one sorts its part, redistributes by key range and merges its own range.",
 ]
 ```
+
