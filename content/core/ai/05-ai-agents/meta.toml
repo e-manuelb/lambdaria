@@ -1,0 +1,127 @@
+id = "ai-agents"
+order = 5
+techniques = ["run-budget", "scoped-memory", "rank-fusion", "scoped-semantic-cache", "trace-to-eval-case"]
+
+[npc_look]
+skin = "#b57a52"
+hair = "#2a1a3a"
+shirt = "#6a3fa0"
+pants = "#1e2236"
+bun = true
+
+[[chapters]]
+index = 1
+prerequisites = ["llms-rag#4"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "RunBudget.java"
+role = "example"
+lang = "java"
+command = "java RunBudget.java"
+
+[[chapters.files]]
+name = "incidente-passos.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+prerequisites = ["llms-rag#4"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Memory.java"
+role = "example"
+lang = "java"
+command = "java Memory.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incidente-orcamento.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+prerequisites = ["llms-rag#3"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Fusion.java"
+role = "example"
+lang = "java"
+command = "java Fusion.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["llms-rag#2"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "SemanticCache.java"
+role = "example"
+lang = "java"
+command = "java SemanticCache.java"
+
+[[chapters.files]]
+name = "armadilha.java"
+role = "trap"
+lang = "java"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incidente-tentativas.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+prerequisites = ["llms-rag#3"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "FeedbackCases.java"
+role = "example"
+lang = "java"
+command = "java FeedbackCases.java"
+
+[[chapters.files]]
+name = "incidente-painel.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
