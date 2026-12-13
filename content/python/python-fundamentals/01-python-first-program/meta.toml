@@ -1,0 +1,129 @@
+id = "python-first-program"
+order = 1
+techniques = ["read-traceback-bottom-up", "errors-to-stderr", "repr-in-fstrings"]
+topic = "fundamentals"
+
+[npc_look]
+skin = "#c98d62"
+hair = "#2b2b2b"
+shirt = "#3776ab"
+pants = "#34495e"
+hat = "#ffd43b"
+glasses = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ola.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "ordem.py"
+role = "example"
+lang = "python"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "valores.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "incidente-tipos.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "quebra.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "sintaxe.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "armadilha-nome.py"
+role = "trap"
+lang = "python"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente-nome.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "textos.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "colchetes.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "armadilha-prefixo.py"
+role = "trap"
+lang = "python"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incidente-stdout.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "bytecode.py"
+role = "example"
+lang = "python"
+command = "python3 -m dis bytecode.py"
+
+[[chapters.files]]
+name = "modelo.py"
+role = "example"
+lang = "python"

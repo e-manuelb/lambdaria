@@ -1,0 +1,140 @@
+id = "python-types-and-control-flow"
+order = 2
+techniques = ["decimal-for-money", "is-none-for-missing", "floor-division-and-modulo", "match-for-data-shape"]
+topic = "fundamentals"
+
+[npc_look]
+skin = "#b9784f"
+hair = "#2b2f3a"
+shirt = "#2f7d6d"
+pants = "#3a3a4a"
+hat = "#e0c34a"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["python-first-program"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "inteiros_grandes.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "limites_float.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "incidente-soma.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "divisao_piso.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "dinheiro.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "incidente-pagina.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters.files]]
+name = "armadilha-decimal.py"
+role = "trap"
+lang = "python"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "texto_basico.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "ausente.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "incidente-desconto.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters.files]]
+name = "armadilha-quantidade.py"
+role = "trap"
+lang = "python"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "fluxo.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "formas.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "incidente-pagina-final.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "custo_int.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "limite_int.py"
+role = "example"
+lang = "python"
