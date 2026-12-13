@@ -1,0 +1,105 @@
+id = "api-collections-safety"
+order = 12
+techniques = ["bind-cursor-to-query", "per-item-results", "if-match-on-write", "evolve-by-adding"]
+
+[npc_look]
+skin = "#e0b48c"
+hair = "#3a2a22"
+shirt = "#5a3e7a"
+pants = "#2c2c38"
+glasses = true
+glasses_color = "#8a8a96"
+bun = true
+dress = true
+
+[[chapters]]
+index = 1
+prerequisites = ["api-design-openapi#1"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "trap-token.txt"
+role = "trap"
+lang = "text"
+slot = "c1-trap-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incident-cleanup.txt"
+role = "incident"
+lang = "text"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+prerequisites = ["fin-idempotency", "http-rest"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incident-storm.txt"
+role = "incident"
+lang = "text"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["http-rest"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "trap-update.txt"
+role = "trap"
+lang = "text"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incident-signup.txt"
+role = "incident"
+lang = "text"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+prerequisites = ["api-design-openapi#3"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "trap-field.txt"
+role = "trap"
+lang = "text"
+slot = "c5-trap-1"
+
+[[chapters.files]]
+name = "incident-paid.txt"
+role = "incident"
+lang = "text"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "further-reading.md"
+role = "idea"
+lang = "md"
