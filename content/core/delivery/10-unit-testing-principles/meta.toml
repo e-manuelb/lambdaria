@@ -1,0 +1,175 @@
+id = "unit-testing-principles"
+order = 10
+techniques = ["resist-refactoring", "assert-observable-behavior", "mock-the-unmanaged-edge", "functional-core", "schema-from-migrations"]
+
+[npc_look]
+skin = "#a8744f"
+hair = "#4a4a4f"
+shirt = "#4f6f8f"
+pants = "#2e2a26"
+hat = "#d9b44a"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["testing"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incident-pipeline.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+prerequisites = ["testing"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Fragile.java"
+role = "example"
+lang = "java"
+command = "java Fragile.java"
+
+[[chapters.files]]
+name = "trap-internals.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incident-rename.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+prerequisites = ["testing"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Boundary.java"
+role = "example"
+lang = "java"
+command = "java Boundary.java"
+
+[[chapters.files]]
+name = "trap-mock-store.java"
+role = "trap"
+lang = "java"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incident-mail.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["testing"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Shell.java"
+role = "example"
+lang = "java"
+command = "java Shell.java"
+
+[[chapters.files]]
+name = "incident-mocks.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+prerequisites = ["testing"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "trap-humble.java"
+role = "trap"
+lang = "java"
+slot = "c5-trap-1"
+
+[[chapters.files]]
+name = "incident-grown.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters]]
+index = 6
+prerequisites = ["testing", "migrations"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "schema.sql"
+role = "example"
+lang = "sql"
+
+[[chapters.files]]
+name = "trap-schema.yaml"
+role = "trap"
+lang = "yaml"
+slot = "c6-trap-1"
+
+[[chapters.files]]
+name = "incident-prod.log"
+role = "incident"
+lang = "log"
+slot = "c6-incident-1"
+
+[[chapters]]
+index = 7
+extra = true
+prerequisites = ["testing"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "trap-concrete.java"
+role = "trap"
+lang = "java"
+slot = "c7-trap-1"
+
+[[chapters.files]]
+name = "incident-flag.log"
+role = "incident"
+lang = "log"
+slot = "c7-incident-1"
+
+[[chapters.files]]
+name = "further-reading.md"
+role = "idea"
+lang = "md"

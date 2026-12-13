@@ -1,0 +1,537 @@
++++
+title = "Logs, CDC and stream processing"
+npc = "Timekeeper Zacarias Maré"
+hello = [
+  "Everything that happens here is written down in order, and nothing is torn out of the book.",
+  "Tell me what you do when the page you need was thrown away, or arrives after the day is closed.",
+]
+after = "Write down what happened, in order. Derive the rest, and make a repeat harmless."
+
+[techniques.compact-by-key]
+name = "Compact by key"
+desc = "A log that keeps the last record of each key, with a tombstone for a delete, lets a new reader rebuild the current state. Retention alone leaves it only the recent past."
+
+[techniques.capture-from-the-log]
+name = "Capture from the log"
+desc = "Read changes from the database's own log, after the commit: every version and every delete is seen, and the write path does no extra work. Polling sees neither."
+
+[techniques.join-as-of-event-time]
+name = "Join as of the event"
+desc = "Enrich an event with the table version valid at the event's time, or carry what is needed inside the event. A lookup of the current row gives a different answer on every replay."
+
+[techniques.watermark-and-lateness]
+name = "Watermark and allowed lateness"
+desc = "Window by event time. A window closes when the watermark passes its end; later events are counted and dropped, or accepted for a while and corrected."
+
+[techniques.deterministic-effect-key]
+name = "Effect key from the input"
+desc = "Derive the key of an effect from the input (source, partition, offset), never from a random id or a clock. A repeat then hits the same key and changes nothing."
+
+[techniques.outbox-through-the-log]
+name = "Outbox through the log"
+desc = "Insert the event into an outbox table in the business transaction and let CDC publish it: the type picks the topic, the aggregate id the key, and the event id lets the consumer drop repeats."
++++
+
+# The log keeps the state
+
+- This goes deeper than Queue erases, log keeps: what a log can hold on to, and what a new reader gets.
+- Retention keeps the recent past; compaction keeps the last value of each key.
+- A tombstone is how a delete travels.
+
+## idea.md
+
+```md
+# The log keeps the state
+- A **partition** is an ordered, append-only sequence, and each record has an **offset**. Order exists only inside one partition: the key picks it.
+- **Retention** drops the oldest records by age or size. A new reader sees what is left: the recent past, not the state.
+- **Compaction** keeps the last record of each key. A new reader that replays from the start ends with the current value of every key.
+- A **tombstone** is a record with a key and no value: "this key is gone". It stays for a while so slow readers see it, then it is dropped.
+- Compaction does not renumber: after it the offsets have holes.
+- With a compacted log, the log is the source of truth. A cache, a search index or a read model is a **derived view**, rebuilt by replaying from offset 0.
+- Compaction fits the latest value per key (profile, price, setting). It does not fit events whose history matters, like payments.
+```
+
+```notes
+6 = "A reader can ask for any offset; a missing one just means the record was compacted away."
+```
+
+```panel
+kind = "table"
+title = "Two ways to forget"
+header = ["", "Retention", "Compaction"]
+rows = [
+  ["Drops", "the oldest records", "older records of the same key"],
+  ["New reader gets", "the recent past", "the last value of every key"],
+  ["Fits", "events, telemetry", "profiles, prices, settings"],
+]
+```
+
+## CompactedLog.java
+
+```java
+import java.util.*;
+
+public class CompactedLog {
+    record Entry(long offset, String key, String value) {}
+
+    static Map<String, String> replay(List<Entry> log) {
+        Map<String, String> state = new TreeMap<>();
+        for (Entry e : log) {
+            if (e.value() == null) state.remove(e.key());
+            else state.put(e.key(), e.value());
+        }
+        return state;
+    }
+
+    public static void main(String[] args) {
+        String[][] writes = {
+            {"user-1", "ana@old.example"},
+            {"user-2", "bia@example"},
+            {"user-1", "ana@new.example"},
+            {"user-3", "caio@example"},
+            {"user-2", null},
+        };
+        List<Entry> log = new ArrayList<>();
+        for (String[] w : writes) log.add(new Entry(log.size(), w[0], w[1]));
+        System.out.println("full log   -> " + replay(log));
+
+        // retention: keep only the newest records
+        List<Entry> kept = log.subList(3, log.size());
+        System.out.println("retention  -> " + replay(kept));
+
+        // compaction: keep the last record of each key
+        Map<String, Entry> last = new HashMap<>();
+        for (Entry e : log) last.put(e.key(), e);
+        List<Entry> compacted = new ArrayList<>(last.values());
+        compacted.sort(Comparator.comparingLong(Entry::offset));
+        System.out.println("compaction -> " + replay(compacted));
+        for (Entry e : compacted)
+            System.out.println("  offset " + e.offset() + " " + e.key() + " = " + e.value());
+    }
+}
+```
+
+```output
+full log   -> {user-1=ana@new.example, user-3=caio@example}
+retention  -> {user-3=caio@example}
+compaction -> {user-1=ana@new.example, user-3=caio@example}
+  offset 2 user-1 = ana@new.example
+  offset 3 user-3 = caio@example
+  offset 4 user-2 = null
+```
+
+```notes
+28 = "Retention: only the newest two records are left, so user-1 is lost."
+33 = "Compaction: the last record of each key wins. The tombstone stays until its delete retention ends."
+```
+
+## trap-tombstone.txt
+
+{{quiz:c1-trap-1}}
+
+# Change data capture
+
+- This goes deeper than Who confirms the COMMIT: a tool that reads the log and turns it into events.
+- Polling misses what the log sees.
+- A new connector takes a snapshot at a log position, then streams from it.
+
+## idea.md
+
+```md
+# Change data capture
+- **Polling**: `updated_at > last`. It never sees a delete, sees only the last version of a row changed twice, and skips a row committed late with an old stamp.
+- **Trigger**: copies each change into a table, inside the write transaction. It sees everything and slows every write.
+- **Log-based CDC**: reads the database's own WAL after the commit. No work in the write path, every version, every delete, in commit order.
+- A **change event** carries the key, the operation (create, update, delete), the row `before` and `after`, and the **position** in the log.
+- A new connector starts with a **snapshot**: a consistent read of the tables, tied to a log position. It then streams from that same position, with no gap.
+- It saves its position after publishing: a restart repeats a few events.
+```
+
+```panel
+kind = "table"
+title = "Three ways to capture"
+header = ["", "Polling", "Trigger", "Log-based"]
+rows = [
+  ["Sees deletes", "no", "yes", "yes"],
+  ["Sees every version", "no", "yes", "yes"],
+  ["Cost on the write", "none", "inside the transaction", "none"],
+]
+```
+
+## PollVsLog.java
+
+```java
+import java.util.*;
+
+public class PollVsLog {
+    record Row(String name, String plan, long updatedAt) {}
+    record Change(long pos, String op, String id, String before, String after) {}
+
+    static Map<String, Row> table = new TreeMap<>();
+    static List<Change> wal = new ArrayList<>();
+    static long clock = 0;
+
+    static void write(String id, String plan) {
+        Row old = table.get(id);
+        table.put(id, new Row(id, plan, ++clock));
+        wal.add(new Change(wal.size() + 1, old == null ? "c" : "u", id,
+                old == null ? null : old.plan(), plan));
+    }
+
+    static void delete(String id) {
+        Row old = table.remove(id);
+        clock++;
+        wal.add(new Change(wal.size() + 1, "d", id, old.plan(), null));
+    }
+
+    public static void main(String[] args) {
+        write("acme", "free");
+        write("zeta", "free");
+        long lastPoll = clock;
+        int lastPos = wal.size();
+
+        write("acme", "pro");       // the same row changes twice
+        write("acme", "team");
+        delete("zeta");             // and a row disappears
+
+        System.out.println("polling updated_at > " + lastPoll + ":");
+        for (Row r : table.values())
+            if (r.updatedAt() > lastPoll)
+                System.out.println("  " + r.name() + " -> " + r.plan());
+
+        System.out.println("reading the log after position " + lastPos + ":");
+        for (Change c : wal.subList(lastPos, wal.size()))
+            System.out.println("  #" + c.pos() + " " + c.op() + " " + c.id()
+                    + " " + c.before() + " -> " + c.after());
+    }
+}
+```
+
+```output
+polling updated_at > 2:
+  acme -> team
+reading the log after position 2:
+  #3 u acme free -> pro
+  #4 u acme pro -> team
+  #5 d zeta free -> null
+```
+
+```notes
+35 = "Polling reads the table as it is now: one row, the last version, and no sign of the delete."
+40 = "The log keeps all three changes, with before and after, in commit order."
+```
+
+## incident-warehouse.txt
+
+{{quiz:c2-incident-1}}
+
+# Stream and table, two faces
+
+- A table is a stream folded; a stream is a table's changes.
+- A processor keeps its state locally and a changelog gets it back.
+- A join with a table gives a different answer on a replay, unless it looks up the version of that time.
+
+## idea.md
+
+```md
+# Stream and table, two faces
+- A **stream** is the sequence of changes. A **table** is the state after all of them: fold the stream, the last value of each key wins, a tombstone deletes.
+- The other way round, each change to a table is an event. That stream is its **changelog**; CDC is the changelog of a database.
+- A **materialized view** is a result kept up to date by applying each event, not recomputed: a total per customer, a count per page.
+- A processor keeps that state in local memory or disk and writes each change of it to a changelog topic. After a crash a new instance replays the changelog and has the state back. A standby copy shortens the wait.
+- A **stream-table join** enriches an event with a row of a table. The answer depends on which version of the row is read.
+- A lookup of the row "as it is now" gives another answer when the same events are replayed. Look up the version valid at the event's time, or carry what you need inside the event.
+```
+
+```panel
+kind = "flow"
+title = "Round trip"
+steps = [
+  "changes (stream)",
+  "fold by key",
+  "table",
+  "each update",
+  "changelog (stream)",
+]
+```
+
+## Duality.java
+
+```java
+import java.util.*;
+
+public class Duality {
+    record Change(long time, String key, String value) {}
+    record Click(long time, String user) {}
+
+    static List<Change> changelog = List.of(
+        new Change(1, "u1", "free"), new Change(1, "u2", "free"),
+        new Change(5, "u1", "pro"), new Change(7, "u2", null));
+    static List<Click> clicks = List.of(new Click(2, "u1"), new Click(6, "u1"));
+
+    // a table is the changelog folded: the last value of each key wins
+    static Map<String, String> table(long upTo) {
+        Map<String, String> state = new TreeMap<>();
+        for (Change c : changelog) {
+            if (c.time() > upTo) break;
+            if (c.value() == null) state.remove(c.key());
+            else state.put(c.key(), c.value());
+        }
+        return state;
+    }
+
+    public static void main(String[] args) {
+        System.out.println("table at the end: " + table(Long.MAX_VALUE));
+        System.out.println("live, table as of the click:");
+        for (Click k : clicks)
+            System.out.println("  t=" + k.time() + " " + k.user() + " " + table(k.time()).get(k.user()));
+        System.out.println("replay, table as it is now:");
+        for (Click k : clicks)
+            System.out.println("  t=" + k.time() + " " + k.user() + " " + table(Long.MAX_VALUE).get(k.user()));
+    }
+}
+```
+
+```output
+table at the end: {u1=pro}
+live, table as of the click:
+  t=2 u1 free
+  t=6 u1 pro
+replay, table as it is now:
+  t=2 u1 pro
+  t=6 u1 pro
+```
+
+```notes
+13 = "The table at any moment is the changelog folded up to that moment."
+30 = "A replay that reads the table as it is now gives the click at t=2 a plan it did not have."
+```
+
+## trap-join.txt
+
+{{quiz:c3-trap-1}}
+
+# Windows over time
+
+- Event time is when it happened; processing time is when the processor sees it.
+- A window closes when the watermark passes its end.
+- A late event is dropped, corrected or set aside.
+
+## idea.md
+
+```md
+# Windows over time
+- **Event time** is in the record: when it happened. **Processing time** is when the processor sees it. Slow phones, retries and replays pull them apart.
+- Window by processing time and a replay of last week lands in one window. Window by event time.
+- **Tumbling**: fixed size, no overlap. **Hopping**: fixed size, moving by a smaller step, so an event sits in several. **Session**: closes after a gap with no event of that key, so its length varies.
+- Events arrive out of order. A **watermark** says: nothing older than this is expected. A common one is the highest event time seen, minus an allowed delay.
+- A window emits when the watermark passes its end.
+- A **late** event comes after that: drop it and count the drops, accept it for an **allowed lateness** and emit a correction, or send it to a side output.
+- A longer delay gives more complete results and later answers.
+```
+
+```panel
+kind = "table"
+title = "Which window"
+header = ["Window", "Size", "Overlap", "Fits"]
+rows = [
+  ["Tumbling", "fixed", "none", "counts per minute"],
+  ["Hopping", "fixed", "yes", "moving average"],
+  ["Session", "varies", "none", "a visit"],
+]
+```
+
+## Windows.java
+
+```java
+import java.util.*;
+
+public class Windows {
+    static final long SIZE = 10;
+    static final long DELAY = 5;
+
+    public static void main(String[] args) {
+        long[] arrivals = {3, 12, 8, 17, 21, 5, 26};
+        Map<Long, Integer> counts = new TreeMap<>();
+        Set<Long> closed = new HashSet<>();
+        long maxTime = Long.MIN_VALUE;
+
+        for (long t : arrivals) {
+            long start = t - t % SIZE;
+            if (closed.contains(start)) {
+                System.out.println("t=" + t + " is late, window [" + start + "," + (start + SIZE) + ") is closed: dropped");
+                continue;
+            }
+            counts.merge(start, 1, Integer::sum);
+            maxTime = Math.max(maxTime, t);
+            long watermark = maxTime - DELAY;
+            for (long s : new ArrayList<>(counts.keySet())) {
+                if (s + SIZE <= watermark && closed.add(s))
+                    System.out.println("watermark " + watermark + ": emit [" + s + "," + (s + SIZE) + ") count=" + counts.get(s));
+            }
+        }
+        for (long s : counts.keySet())
+            if (!closed.contains(s))
+                System.out.println("still open: [" + s + "," + (s + SIZE) + ") count=" + counts.get(s));
+    }
+}
+```
+
+```output
+watermark 12: emit [0,10) count=2
+t=5 is late, window [0,10) is closed: dropped
+watermark 21: emit [10,20) count=2
+still open: [20,30) count=2
+```
+
+```notes
+16 = "t=5 belongs to a window that already emitted. Here it is dropped and reported."
+21 = "The watermark trails the newest event time by the allowed delay."
+```
+
+## incident-late.txt
+
+{{quiz:c4-incident-1}}
+
+# Once, in practice
+
+- This goes deeper than Exactly-once: how far Kafka goes: what a pipeline does so the effect, not the delivery, happens once.
+- A crash between write and saved position repeats work.
+- Commit together, write by key, or dedupe; the key comes from the input.
+
+## idea.md
+
+```md
+# Once, in practice
+- A processor reads, computes, writes and saves its position. A crash between the write and the save repeats everything since the last saved position.
+- Three ways to make a repeat harmless:
+- **Commit together**: the output and the new position in one atomic step, or a checkpoint of state and positions, with the output released when the checkpoint completes.
+- **Idempotent sink**: write by a key, so a repeat overwrites with the same value.
+- **Dedupe**: remember the ids already applied.
+- The key is **deterministic**: made from the input (source, partition, offset), not from a random id, a clock or an attempt counter. Otherwise every attempt is a new effect.
+- The computation is deterministic too: the same input gives the same output, or a repeat writes another value under the same key.
+- An effect outside your control, such as a payment, needs a key the provider honors.
+```
+
+```panel
+kind = "flow"
+title = "Where the repeat comes from"
+steps = [
+  "read offsets 3 to 4",
+  "write the effects",
+  "crash",
+  "restart at saved position 3",
+  "read offsets 3 to 4 again",
+]
+```
+
+## Replay.java
+
+```java
+import java.util.*;
+
+public class Replay {
+    static int committed = 0;                       // the saved input position
+    static int attempt = 0;                         // counts every effect made
+    static List<String> appendSink = new ArrayList<>();
+    static Map<String, Integer> upsertSink = new TreeMap<>();
+    static Map<String, Integer> randomKeySink = new TreeMap<>();
+
+    static void run(int[] amounts, int crashAfter) {
+        for (int offset = committed; offset < amounts.length; offset++) {
+            appendSink.add("credit " + amounts[offset]);
+            upsertSink.put("p0:" + offset, amounts[offset]);
+            randomKeySink.put("effect-" + (++attempt), amounts[offset]);
+            if (offset == crashAfter) return;       // dies before the next checkpoint
+            if ((offset + 1) % 3 == 0) committed = offset + 1;
+        }
+    }
+
+    public static void main(String[] args) {
+        int[] amounts = {10, 20, 30, 40, 50, 60};
+        run(amounts, 4);                            // crash after offset 4
+        System.out.println("restart from position " + committed);
+        run(amounts, -1);
+        System.out.println("append sink    : " + appendSink.size() + " credits");
+        System.out.println("offset key     : " + upsertSink.size() + " credits");
+        System.out.println("per-attempt key: " + randomKeySink.size() + " credits");
+    }
+}
+```
+
+```output
+restart from position 3
+append sink    : 8 credits
+offset key     : 6 credits
+per-attempt key: 8 credits
+```
+
+```notes
+13 = "The key is built from the input position: the repeat lands on the same entry."
+14 = "A key from a counter changes on every attempt, so the repeat is a new effect."
+```
+
+## trap-effect-key.txt
+
+{{quiz:c5-trap-1}}
+
+# The outbox, read by CDC
+
+- This goes deeper than Write and notify: what changes when the log does the relay.
+- The outbox event is a contract; a raw table is not.
+- Type picks the topic, aggregate id the key, event id the dedupe.
+
+## idea.md
+
+```md
+# The outbox, read by CDC
+- The dual write, the outbox and the polling relay went deep in Write and notify. Here, only what changes when CDC is the relay.
+- The application inserts the event into `outbox` in the same transaction as the business row. The connector reads that insert from the WAL and publishes. No polling query, no `published_at` to update.
+- The row can be deleted in the same transaction: the insert is already in the log, and the table stays small.
+- Columns: `id` (unique event id), `aggregate_type`, `aggregate_id`, `type`, `payload`. The type picks the topic, `aggregate_id` is the message key, and the payload goes out as it is.
+- Capturing the business tables directly is not the same. Consumers then depend on your columns, and a rename breaks them. The outbox event is a contract you design and version.
+- The order is the commit order in the log, not the order of the `id` values.
+- The connector saves its position after publishing, so a restart repeats some events. The consumer drops repeats by the event `id`.
+- Operating the connector and its replication slot is in Going deeper: what the interviewer digs into, in that master.
+```
+
+```panel
+kind = "table"
+title = "Two ways to publish"
+header = ["", "Raw table CDC", "Outbox through CDC"]
+rows = [
+  ["Consumers see", "your columns", "an event you designed"],
+  ["A column rename", "breaks them", "stays inside"],
+  ["Message key", "the row key", "aggregate id"],
+]
+```
+
+## outbox.sql
+
+```sql
+-- One transaction: the business row and the event
+BEGIN;
+INSERT INTO orders (id, customer_id, total)
+VALUES (812, 7, 120.00);
+INSERT INTO outbox (id, aggregate_type, aggregate_id, type, payload)
+VALUES ('evt-0001', 'order', '812', 'OrderPlaced',
+        '{"orderId": 812, "total": 120.00}');
+-- the insert is in the WAL already: the row can go
+DELETE FROM outbox WHERE id = 'evt-0001';
+COMMIT;
+```
+
+```notes
+5 = "The connector turns this insert into an event: the type picks the topic and aggregate_id the key."
+9 = "Deleting here does not lose the event: the log recorded the insert before the delete."
+```
+
+## incident-schema.txt
+
+{{quiz:c6-incident-1}}
+
+## further-reading.md
+
+```md
+Further reading: Designing Data-Intensive Applications, Martin Kleppmann, chapter 11
+```

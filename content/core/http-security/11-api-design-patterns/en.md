@@ -218,11 +218,11 @@ Content-Type: application/json
 ```md
 # Long-running operations
 A call that runs for minutes cannot hold the connection.
-- The call answers `202` with an **operation resource**, `operations/op-81`: `done`, `metadata` with progress, then a `response` or an `error`.
+- The call answers `202` with an **operation resource**, `/operations/op-81`: `done`, `metadata` with progress, then a `response` or an `error`.
 - It outlives the connection. Keep it a while after it ends, then delete it.
 - **Polling**: the client reads it until `done`, waiting as `Retry-After` says plus a random bit (backoff with jitter).
 - **Callback**: the server `POST`s the result to a URL the client registered. The receiver must be reachable, check the sender and expect duplicates. Polling stays as the fallback.
-- **Cancel**: `POST operations/op-81:cancel` is a request: the work may have ended, and nothing done is undone.
+- **Cancel**: `POST /operations/op-81:cancel` is a request: the work may have ended, and nothing done is undone.
 - **Rerunnable job**: a crash or retry can run work twice. Name the output after the operation and check what is done first.
 - A `job` resource holds the definition; each run is one operation.
 ```
@@ -242,7 +242,7 @@ POST /shops/7:exportHistory
 
 GET /operations/op-81
 200 OK
-Retry-After: 30
+Cache-Control: no-store
 { "name": "operations/op-81", "done": false,
   "metadata": { "percent": 40 } }
 
@@ -255,7 +255,7 @@ GET /operations/op-81
 ```notes
 1 = "A custom method on the shop: the action keeps nothing worth listing but its operation."
 3 = "202: the work did not run yet."
-8 = "The server's hint for the next read."
+8 = "No cache: the state changes."
 15 = "The output is named after the operation, so a rerun writes to the same place."
 ```
 
