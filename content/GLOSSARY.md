@@ -66,11 +66,18 @@ island meets the same word in the next.
 | Java | Java | `java` (track) |
 | JVM | JVM | `java/jvm` |
 | Núcleo comum | Shared core | `core` (track) |
+| Backend: Ktor, Serialization e Exposed | Backend: Ktor, Serialization & Exposed | `kotlin/kotlin-backend` |
+| Coleções, Lambdas e Genéricos | Collections, Lambdas & Generics | `kotlin/kotlin-collections` |
+| Corrotinas e Flow | Coroutines & Flow | `kotlin/kotlin-coroutines` |
+| Gradle, Testes e Ferramentas | Gradle, Testing & Tooling | `kotlin/kotlin-tooling` |
+| JVM, Interop e Desempenho | JVM, Interop & Performance | `kotlin/kotlin-jvm-interop` |
+| Kotlin | Kotlin | `kotlin` (track) |
+| Null Safety e Tipos | Null Safety & Types | `kotlin/kotlin-null-safety` |
 | Backend: Axum, Tokio e sqlx | Backend: Axum, Tokio & sqlx | `rust/backend` |
 | Coleções, Genéricos e Traits | Collections, Generics & Traits | `rust/traits-collections` |
 | Concorrência e Async | Concurrency & Async | `rust/concurrency` |
-| Erros | Errors | `rust/errors` |
-| Fundamentos | Fundamentals | `rust/fundamentals` |
+| Erros | Errors | `rust/errors`, `kotlin/kotlin-errors` |
+| Fundamentos | Fundamentals | `rust/fundamentals`, `kotlin/kotlin-fundamentals` |
 | Posse e Empréstimo | Ownership & Borrowing | `rust/ownership` |
 | Redes | Networking | `core/networking` |
 | Runtime e Desempenho | Runtime & Performance | `rust/performance` |
@@ -738,19 +745,24 @@ into PT when editing PT text either.
 | cluster | |
 | commit | |
 | cookie | |
+| coroutine | Kotlin: used as a term in code (`launch`, `async`); PT prose says `corrotina` and the island name is `Corrotinas e Flow` |
 | crate | Rust: a package or compilation unit |
 | customizer | Spring Boot |
+| data class | Kotlin: a class declared with `data` that gets equals, copy and toString |
 | deadline | |
 | deploy | |
+| dispatcher | Kotlin: the coroutine context element that picks the threads (`Dispatchers.IO`) |
 | endpoint | |
 | embedding | an LLM's vector for a text |
 | exemplar | a metric sample linked to a trace id |
+| extension function | Kotlin: a function declared outside a type and called as if it were a member |
 | fail-open | |
 | fallback | |
 | fencing token | |
 | flag | |
 | flame graph | |
 | flapping | |
+| Flow | Kotlin: the type for an asynchronous stream of values (`kotlinx.coroutines.flow`) |
 | flush | |
 | framework | |
 | future | Rust: a value for work not finished yet (`Future`) |
@@ -759,6 +771,7 @@ into PT when editing PT text either.
 | heap | the memory area and the data structure |
 | heartbeat | |
 | jitter | |
+| lambda | Kotlin: an anonymous function written as `{ x -> ... }` |
 | lease | a time-limited claim on a resource that expires unless renewed; in PT and EN |
 | lifetime | Rust: how long a reference stays valid (`'a`); not the cache sense of `fresca, velha` |
 | listener | |
@@ -766,6 +779,7 @@ into PT when editing PT text either.
 | log | |
 | merge | |
 | miss | a cache miss; the opposite of `hit` |
+| null safety | Kotlin: the type-system rule that separates `String` from `String?` |
 | offset | |
 | outbox | |
 | ownership | Rust: the rule that each value has one owner; PT lessons keep the term in English when it names the Rust rule, and say `posse` in the island name and in plain prose |
@@ -784,9 +798,12 @@ into PT when editing PT text either.
 | rollback | |
 | rollout | |
 | scope | |
+| scope function | Kotlin: `let`, `run`, `with`, `apply` and `also` |
+| sealed class | Kotlin: a class whose subclasses are all known to the compiler |
 | shadowing | Rust: a new `let` that reuses a name and hides the old binding |
 | single-flight | |
 | singleton | |
+| smart cast | Kotlin: the compiler narrows a type after a check (`is`, `!= null`) |
 | span | |
 | spike | |
 | starter | Spring Boot |
@@ -794,6 +811,7 @@ into PT when editing PT text either.
 | stdout | the standard output channel |
 | sticky session | |
 | stream | |
+| suspend | Kotlin: the modifier of a function that can pause a coroutine |
 | thread | |
 | timeout | |
 | token | |

@@ -1,0 +1,2 @@
+name = "Corrotinas e Flow"
+intro = "Trabalho assíncrono com suspend, escopos, dispatchers e Flow, sem bloquear threads."
