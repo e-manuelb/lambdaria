@@ -252,6 +252,7 @@ rows = [
 - Vigie a regra com uma fitness function, como em Características de arquitetura, ou ela vai erodir.
 - O preço é código de mapeamento e indireção. Uma tela de CRUD fina pode não compensar.
 - Limpa, hexagonal e cebola são a mesma ideia com desenhos diferentes.
+- Um vocabulário de tipos de acoplamento e de connascence dá nome ao que você está cortando.
 
 ## idea.md
 
