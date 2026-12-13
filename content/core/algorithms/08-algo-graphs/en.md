@@ -103,6 +103,57 @@ stack (DFS): thom
 21 = "Marks on removal: peggy, friend of alice and of bob, enters the queue twice. Marking on enqueue avoids it."
 ```
 
+```rust name=seller.rs
+use std::collections::{HashMap, HashSet, VecDeque};
+
+fn search<'a>(
+    graph: &HashMap<&'a str, Vec<&'a str>>,
+    sells: &HashSet<&str>,
+    queue: bool,
+) -> &'a str {
+    let mut waiting: VecDeque<&str> = graph["you"].iter().copied().collect();
+    let mut seen = HashSet::new();
+    while let Some(p) = if queue { waiting.pop_front() } else { waiting.pop_back() } {
+        if !seen.insert(p) {
+            continue; // already seen
+        }
+        if sells.contains(p) {
+            return p;
+        }
+        waiting.extend(&graph[p]);
+    }
+    "nobody"
+}
+
+fn main() {
+    let graph = HashMap::from([
+        ("you", vec!["alice", "bob", "claire"]),
+        ("alice", vec!["peggy"]),
+        ("bob", vec!["anuj", "peggy"]),
+        ("claire", vec!["thom", "jonny"]),
+        ("anuj", vec![]),
+        ("peggy", vec![]),
+        ("thom", vec![]),
+        ("jonny", vec![]),
+    ]);
+    // alice is a direct friend; thom, 2nd degree
+    let sells = HashSet::from(["alice", "thom"]);
+
+    println!("queue (BFS): {}", search(&graph, &sells, true));
+    println!("stack (DFS): {}", search(&graph, &sells, false));
+}
+```
+
+```output
+queue (BFS): alice
+stack (DFS): thom
+```
+
+```notes
+10 = "The only difference between BFS and DFS: take from the front (queue) or from the end (stack)."
+11 = "Marks on removal: peggy, friend of alice and of bob, enters the queue twice. Marking on enqueue avoids it."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -201,6 +252,56 @@ piano: 35 via book → lp → drums → piano
 ```notes
 23 = "Only here does the node close: no future path comes out cheaper than the smallest in the queue."
 24 = "Stale entry: the queue doesn't update prices, so I add it again and ignore the repeat."
+```
+
+```rust name=dijkstra.rs
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, HashMap, HashSet};
+
+fn main() {
+    let g: HashMap<&str, Vec<(&str, u32)>> = HashMap::from([
+        ("book", vec![("poster", 0), ("lp", 5)]),
+        ("poster", vec![("bass", 30), ("drums", 35)]),
+        ("lp", vec![("bass", 15), ("drums", 20)]),
+        ("bass", vec![("piano", 20)]),
+        ("drums", vec![("piano", 10)]),
+        ("piano", vec![]),
+    ]);
+
+    let mut costs: HashMap<&str, u32> = HashMap::from([("book", 0)]);
+    let mut parents: HashMap<&str, &str> = HashMap::new();
+    let mut closed = HashSet::new();
+    let mut queue = BinaryHeap::new();
+    queue.push(Reverse((0, "book")));
+    while let Some(Reverse((cost, u))) = queue.pop() {
+        if !closed.insert(u) {
+            continue;
+        }
+        for &(v, weight) in &g[u] {
+            let new = cost + weight;
+            if new < *costs.get(v).unwrap_or(&u32::MAX) {
+                costs.insert(v, new);
+                parents.insert(v, u);
+                queue.push(Reverse((new, v)));
+            }
+        }
+    }
+    let mut route = vec!["piano"];
+    while let Some(&p) = parents.get(route[route.len() - 1]) {
+        route.push(p);
+    }
+    route.reverse();
+    println!("piano: {} via {}", costs["piano"], route.join(" -> "));
+}
+```
+
+```output
+piano: 35 via book -> lp -> drums -> piano
+```
+
+```notes
+20 = "Only here does the node close: no future path comes out cheaper than the smallest in the queue."
+28 = "Stale entry: the queue doesn't update prices, so I add it again and ignore the repeat."
 ```
 
 ## armadilha.java
@@ -307,6 +408,78 @@ cycle: left over [app, api, infra, domain]
 51 = "To leave the cycle, remove an arrow: what both use moves to a third."
 ```
 
+```rust name=kahn.rs
+use std::collections::{HashMap, VecDeque};
+
+type Deps<'a> = Vec<(&'a str, Vec<&'a str>)>;
+
+fn order<'a>(deps: &Deps<'a>) -> Vec<&'a str> {
+    let mut pending: HashMap<&str, usize> = HashMap::new();
+    let mut unlocks: HashMap<&str, Vec<&str>> = HashMap::new();
+    for (m, ds) in deps {
+        pending.insert(m, ds.len());
+        unlocks.insert(m, Vec::new());
+    }
+    for (m, ds) in deps {
+        for d in ds {
+            unlocks.get_mut(d).unwrap().push(m);
+        }
+    }
+    let mut ready = VecDeque::new();
+    for (m, _) in deps {
+        if pending[m] == 0 {
+            ready.push_back(*m);
+        }
+    }
+    let mut order = Vec::new();
+    while let Some(m) = ready.pop_front() {
+        order.push(m);
+        for x in &unlocks[m] {
+            *pending.get_mut(x).unwrap() -= 1;
+            if pending[x] == 0 {
+                ready.push_back(*x);
+            }
+        }
+    }
+    order
+}
+
+fn build(deps: &Deps) {
+    let o = order(deps);
+    if o.len() == deps.len() {
+        println!("build: {o:?}");
+    } else {
+        let left: Vec<_> = deps.iter().map(|(m, _)| *m).filter(|m| !o.contains(m)).collect();
+        println!("cycle: left over {left:?}");
+    }
+}
+
+fn main() {
+    // module -> what it depends on
+    let mut deps: Deps = vec![
+        ("app", vec!["api", "infra"]),
+        ("api", vec!["domain"]),
+        ("infra", vec!["domain"]),
+        ("domain", vec![]),
+    ];
+    build(&deps);
+    deps[3].1 = vec!["app"];
+    build(&deps);
+}
+```
+
+```output
+build: ["domain", "api", "infra", "app"]
+cycle: left over ["app", "api", "infra", "domain"]
+```
+
+```notes
+9 = "Pending = incoming arrows: how many modules must come first."
+38 = "Cycle detection comes for free: just compare the sizes."
+55 = "One more arrow closes the loop domain, app, api, domain. Nobody is left with zero."
+56 = "To leave the cycle, remove an arrow: what both use moves to a third."
+```
+
 ## incidente-startup.log
 
 {{quiz:c3-incident-1}}
@@ -386,6 +559,66 @@ order → payment → order
 ```notes
 12 = "Gray = still on the current path: a back edge, and that's a cycle. It's Spring's bean \"currently in creation\"."
 20 = "Black: reaching it from another branch isn't a loop. In the 1st test, payment is already black."
+```
+
+```rust name=cycle.rs
+const WHITE: u8 = 0;
+const GRAY: u8 = 1;
+const BLACK: u8 = 2;
+
+fn has_cycle(u: usize, g: &[Vec<usize>], color: &mut [u8], trail: &mut Vec<usize>) -> bool {
+    color[u] = GRAY;
+    trail.push(u);
+    for &v in &g[u] {
+        if color[v] == GRAY {
+            trail.push(v);
+            return true;
+        }
+        if color[v] == WHITE && has_cycle(v, g, color, trail) {
+            return true;
+        }
+    }
+    trail.pop();
+    color[u] = BLACK;
+    false
+}
+
+fn test(names: &[&str], arrows: &[(usize, usize)]) {
+    let mut g = vec![Vec::new(); names.len()];
+    for &(from, to) in arrows {
+        g[from].push(to);
+    }
+    let mut color = vec![WHITE; names.len()];
+    let mut trail = Vec::new();
+    for u in 0..names.len() {
+        if color[u] == WHITE && has_cycle(u, &g, &mut color, &mut trail) {
+            let end = *trail.last().unwrap();
+            let start = trail.iter().position(|&x| x == end).unwrap();
+            let c: Vec<&str> = trail[start..].iter().map(|&x| names[x]).collect();
+            println!("{}", c.join(" -> "));
+            return;
+        }
+    }
+    println!("no cycle");
+}
+
+fn main() {
+    let beans = ["controller", "order", "payment"];
+    // controller uses both; order uses payment
+    test(&beans, &[(0, 1), (0, 2), (1, 2)]);
+    // and now payment uses order back
+    test(&beans, &[(0, 1), (1, 2), (2, 1)]);
+}
+```
+
+```output
+no cycle
+order -> payment -> order
+```
+
+```notes
+9 = "Gray = still on the current path: a back edge, and that's a cycle. It's Spring's bean \"currently in creation\"."
+18 = "Black: reaching it from another branch isn't a loop. In the 1st test, payment is already black."
 ```
 
 ```panel

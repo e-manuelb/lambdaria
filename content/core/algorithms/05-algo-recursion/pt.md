@@ -88,6 +88,37 @@ pop  fat(3) = 6
 6 = "fat(3) pausa aqui: o `x *` só roda quando fat(2) voltar."
 ```
 
+```rust name=pilha.rs
+fn fat(x: u32, recuo: &str) -> u32 {
+    println!("{recuo}push fat({x})");
+    let r = if x == 1 {
+        1
+    } else {
+        x * fat(x - 1, &format!("{recuo}  "))
+    };
+    println!("{recuo}pop  fat({x}) = {r}");
+    r
+}
+
+fn main() {
+    fat(3, "");
+}
+```
+
+```output
+push fat(3)
+  push fat(2)
+    push fat(1)
+    pop  fat(1) = 1
+  pop  fat(2) = 2
+pop  fat(3) = 6
+```
+
+```notes
+4 = "Caso-base: responde sem chamar ninguém."
+6 = "fat(3) pausa aqui: o `x *` só roda quando fat(2) voltar."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -185,6 +216,91 @@ pilha explícita: 100000
 18 = "O mesmo papel do pop da pilha de chamada, só que no heap."
 27 = "Não imprima a lista: o toString do ArrayList também é recursivo."
 39 = "Só para a demonstração: em produção não se captura Error."
+```
+
+# Uma pilha que aborta {track=rust}
+
+- A pilha de cada thread tem tamanho fixo: 2 MiB com `std::thread::spawn`, ajustável com `Builder::stack_size`. Frames demais abortam o processo inteiro com `stack overflow`: não é panic, e o `catch_unwind` não pega.
+- O Rust não promete eliminar chamada de cauda: um build de debug guarda todos os frames. Recursão só com profundidade pequena e limitada; senão, loop.
+- Com um `Vec`, eu cuido da pilha, no heap, muito maior. Soltar uma cadeia longa de `Box` também é recursivo.
+
+## ideia.md
+
+```md
+# A pilha tem fundo
+- Cada thread tem a sua pilha, de tamanho fixo: 2 MiB com `std::thread::spawn`.
+- Encheu: o processo **aborta** com `stack overflow`. Não é panic: `catch_unwind` não vê.
+- O Rust não promete eliminar chamada de cauda: cada nível pode ser um frame.
+```
+
+```panel
+kind = "table"
+title = "Recursão ou loop?"
+header = ["Entrada", "Profundidade", "Escolha"]
+rows = [
+  ["árvore balanceada", "log n", "recursão"],
+  ["lista ou árvore degenerada", "n", "loop com um `Vec`"],
+  ["dados aninhados de terceiro", "sem limite", "loop"],
+]
+```
+
+## incidente-drop.log
+
+{{quiz:c2-incident-2}}
+
+## soma_aninhada.rs
+
+```rust
+enum Aninhado {
+    Num(i64),
+    Lista(Vec<Aninhado>),
+}
+
+fn recursiva(e: &Aninhado, fundo: usize) -> Option<i64> {
+    if fundo > 1_000 {
+        return None;
+    }
+    match e {
+        Aninhado::Num(n) => Some(*n),
+        Aninhado::Lista(itens) => itens.iter().map(|i| recursiva(i, fundo + 1)).sum(),
+    }
+}
+
+fn explicita(raiz: Aninhado) -> i64 {
+    let mut pendentes = vec![raiz];
+    let mut total = 0;
+    while let Some(e) = pendentes.pop() {
+        match e {
+            Aninhado::Num(n) => total += n,
+            Aninhado::Lista(itens) => pendentes.extend(itens),
+        }
+    }
+    total
+}
+
+fn main() {
+    // [1, [1, [1, ...]]] com 100.000 niveis
+    let mut raiz = Aninhado::Lista(vec![Aninhado::Num(1)]);
+    for _ in 1..100_000 {
+        raiz = Aninhado::Lista(vec![Aninhado::Num(1), raiz]);
+    }
+    match recursiva(&raiz, 0) {
+        Some(total) => println!("recursiva: {total}"),
+        None => println!("recursiva: fundo demais"),
+    }
+    println!("pilha explicita: {}", explicita(raiz));
+}
+```
+
+```output
+recursiva: fundo demais
+pilha explicita: 100000
+```
+
+```notes
+7 = "Sem limite, uma entrada funda aborta o processo: não há erro para capturar."
+19 = "O mesmo papel do pop da pilha de chamada, só que no heap."
+22 = "Os itens saem: não sobra nada fundo para soltar."
 ```
 
 # Fibonacci: o custo é tempo, não pilha
@@ -288,6 +404,65 @@ fibComLoop(90) = 2880067194370816120
 6 = "`long`: fib(47) já não cabe no int."
 9 = "Duas chamadas: a árvore dobra a cada nível."
 28 = "Já calculei? Só leio: cada fib(k) é calculado uma vez."
+```
+
+```rust name=fibonacci.rs
+use std::collections::HashMap;
+
+fn fib(n: u32, chamadas: &mut u64) -> u64 {
+    *chamadas += 1;
+    if n < 2 {
+        return n as u64; // caso-base
+    }
+    fib(n - 1, chamadas) + fib(n - 2, chamadas)
+}
+
+fn fib_com_loop(n: u32) -> u64 {
+    let (mut a, mut b) = (0u64, 1u64);
+    for _ in 0..n {
+        (a, b) = (b, a + b);
+    }
+    a
+}
+
+fn fib_memo(n: u32, caderno: &mut HashMap<u32, u64>, chamadas: &mut u64) -> u64 {
+    *chamadas += 1;
+    if n < 2 {
+        return n as u64;
+    }
+    if let Some(&conhecido) = caderno.get(&n) {
+        return conhecido;
+    }
+    let resposta = fib_memo(n - 1, caderno, chamadas) + fib_memo(n - 2, caderno, chamadas);
+    caderno.insert(n, resposta);
+    resposta
+}
+
+fn main() {
+    println!(" n | resposta | simples | memo | loop");
+    for n in [10, 20, 30] {
+        let mut simples = 0;
+        let r = fib(n, &mut simples);
+        let mut memo = 0;
+        fib_memo(n, &mut HashMap::new(), &mut memo);
+        println!("{n:2} | {r:8} | {simples:7} | {memo:4} | {n}");
+    }
+    println!("fib_com_loop(90) = {}", fib_com_loop(90));
+}
+```
+
+```output
+ n | resposta | simples | memo | loop
+10 |       55 |     177 |   19 | 10
+20 |     6765 |   21891 |   39 | 20
+30 |   832040 | 2692537 |   59 | 30
+fib_com_loop(90) = 2880067194370816120
+```
+
+```notes
+3 = "`u64`: fib(48) já não cabe num u32."
+8 = "Duas chamadas: a árvore dobra a cada nível."
+24 = "Já calculei? Só leio: cada fib(k) é calculado uma vez."
 ```
 
 # Mais fundo: o que o entrevistador cava

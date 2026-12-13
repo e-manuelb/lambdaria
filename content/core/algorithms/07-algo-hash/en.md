@@ -106,6 +106,49 @@ djb2      : longest list = 1
 9 = "Cuts to 32 bits, always the same way: the machine stays consistent."
 ```
 
+```rust name=hash_table.rs
+fn first_letter(s: &str, n: usize) -> usize {
+    s.as_bytes()[0] as usize % n
+}
+
+fn djb2(s: &str, n: usize) -> usize {
+    let mut h: u64 = 5381;
+    for c in s.bytes() {
+        h = (h * 33 + c as u64) & 0xFFFF_FFFF;
+    }
+    h as usize % n
+}
+
+fn fill(name: &str, good: bool) {
+    let items = ["avocado", "apple", "almond", "anise",
+        "acorn", "arugula", "asparagus", "artichoke"];
+    let mut slots = [0; 16];
+    for s in items {
+        let slot = if good { djb2(s, 16) } else { first_letter(s, 16) };
+        slots[slot] += 1;
+    }
+    let longest = slots.iter().max().unwrap();
+    println!("{name}: longest list = {longest}");
+}
+
+fn main() {
+    println!("8 items in 16 slots: factor {}", 8.0 / 16.0);
+    fill("1st letter", false);
+    fill("djb2      ", true);
+}
+```
+
+```output
+8 items in 16 slots: factor 0.5
+1st letter: longest list = 8
+djb2      : longest list = 1
+```
+
+```notes
+2 = "They all start with \"a\": 97 % 16 = 1. Everything in slot 1."
+8 = "Cuts to 32 bits, always the same way: the machine stays consistent."
+```
+
 ```panel
 kind = "list"
 title = "Machines that don't work"
@@ -160,6 +203,91 @@ rows = [
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
+
+# Too full: grow and recompute {track=rust}
+
+- Load factor: the HashMap fills to about 7/8 before it grows; capacity() says how many items fit.
+- Growing doubles the slots and hashes every item again. It's O(n) but rare: each insert is amortized O(1).
+- with_capacity(n) and reserve(n) avoid it. O(1) is the average case: the std has no tree slot: colliding keys go to O(n), and the default hasher is SipHash.
+
+## ideia.md
+
+```md
+# Too full: grow and recompute
+- **Load factor**: the `HashMap` fills to about **7/8** before it grows. `capacity()` is how many items fit.
+- It starts at 0, then doubles: 3, 7, 14, 28, 56... The 15th item goes past 14.
+- Doubling **hashes every item again**: the slot comes from the hash and the new size.
+- O(n), but rare: each insert is **amortized O(1)**, as in `Vec`.
+- `with_capacity(n)` counts **items**, not slots; `reserve(n)` does it on an existing map.
+- O(1) is the **average case**. No tree slot: everything in one slot is **O(n)**, hence SipHash.
+```
+
+```notes
+2 = "Why not 1.0? Almost full, new items nearly always hit an occupied slot. 7/8 trades memory for time."
+3 = "The std only promises \"at least n items\": today's numbers may change."
+7 = "SipHash has random keys per map: slower than a multiplication, but nobody can aim collisions at it."
+```
+
+## capacity.rs
+
+```rust
+use std::collections::HashMap;
+use std::hash::{BuildHasher, DefaultHasher};
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+
+static CALLS: AtomicUsize = AtomicUsize::new(0);
+
+// counts how many times the map asks for a hash
+#[derive(Default)]
+struct Counting;
+
+impl BuildHasher for Counting {
+    type Hasher = DefaultHasher;
+    fn build_hasher(&self) -> DefaultHasher {
+        CALLS.fetch_add(1, Relaxed);
+        DefaultHasher::new()
+    }
+}
+
+fn load(mut map: HashMap<u32, u32, Counting>, n: u32) {
+    CALLS.store(0, Relaxed);
+    let mut caps = vec![map.capacity()];
+    for i in 0..n {
+        map.insert(i, i);
+        if map.capacity() != *caps.last().unwrap() {
+            caps.push(map.capacity());
+        }
+    }
+    println!("capacity: {caps:?}");
+    println!("{n} inserts, {} hash calls", CALLS.load(Relaxed));
+}
+
+fn main() {
+    println!("-- HashMap::default()");
+    load(HashMap::default(), 100);
+    println!("-- with_capacity(100)");
+    load(HashMap::with_capacity_and_hasher(100, Counting), 100);
+}
+```
+
+```output
+-- HashMap::default()
+capacity: [0, 3, 7, 14, 28, 56, 112]
+100 inserts, 208 hash calls
+-- with_capacity(100)
+capacity: [112]
+100 inserts, 100 hash calls
+```
+
+```notes
+15 = "DefaultHasher::new() has fixed keys, so every run is the same. HashMap::new() draws random keys for each map."
+29 = "208 = 100 inserts + 108 hashes redone by the five resizes (3 + 7 + 14 + 28 + 56)."
+36 = "The capacity is items: the table is born with room for 112 and never resizes."
+```
+
+## armadilha.rs
+
+{{quiz:c2-trap-2}}
 
 # hashCode picks the slot, equals decides
 
@@ -249,6 +377,102 @@ key changed: null (size 1)
 
 {{quiz:c3-incident-1}}
 
+# Hash picks the slot, Eq decides {track=rust}
+
+- `Hash` picks the slot; `Eq` decides the right item in the group.
+- If k1 == k2, then hash(k1) == hash(k2); the reverse is just a collision.
+- derive keeps this by construction; PartialEq and Hash written by hand over different fields break it.
+
+## ideia.md
+
+```md
+# Two pieces: Hash and Eq
+- `Hash` picks the slot. `Eq` decides which item in the group is the right one.
+- **Contract**: if `k1 == k2`, then `hash(k1) == hash(k2)`. The reverse doesn't hold: an equal hash is just a collision.
+- No identity fallback: without `Hash`, the type isn't a key, and the compiler refuses.
+- `#[derive(Hash, PartialEq, Eq)]` uses the same fields: the contract holds by construction.
+- By hand, over different fields, it breaks: the lookup misses. Clippy denies a derived `Hash` next to a hand-written `PartialEq`.
+- The map owns the key: no `&mut` to change it. A `Cell` inside can: the item stays in the old slot and "vanishes".
+```
+
+```notes
+3 = "Getting the direction wrong is the classic interview mistake: an equal hash doesn't force `==`."
+```
+
+## contract.rs
+
+```rust
+use std::cell::Cell;
+use std::collections::HashSet;
+use std::hash::{BuildHasherDefault, DefaultHasher, Hash, Hasher};
+
+// fixed keys, so every run gives the same output
+type Set<T> = HashSet<T, BuildHasherDefault<DefaultHasher>>;
+
+#[derive(Hash, PartialEq, Eq)]
+struct Cpf(String);
+
+// equal ignoring case, but hashes the raw text
+struct Name(String);
+
+impl PartialEq for Name {
+    fn eq(&self, other: &Self) -> bool {
+        self.0.eq_ignore_ascii_case(&other.0)
+    }
+}
+
+impl Eq for Name {}
+
+impl Hash for Name {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.0.hash(state);
+    }
+}
+
+// a key that can change after the insert
+#[derive(PartialEq, Eq)]
+struct Key(Cell<u32>);
+
+impl Hash for Key {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.0.get().hash(state);
+    }
+}
+
+fn main() {
+    let mut s1: Set<Cpf> = Set::default();
+    s1.insert(Cpf("123".into()));
+    println!("derive: {}", s1.contains(&Cpf("123".into())));
+
+    let mut s2: Set<Name> = Set::default();
+    s2.insert(Name("Ana".into()));
+    let q = Name("ana".into());
+    println!("equal: {}, found: {}", q == Name("Ana".into()), s2.contains(&q));
+
+    let mut s3: Set<Key> = Set::default();
+    s3.insert(Key(Cell::new(1)));
+    let k = s3.iter().next().unwrap();
+    k.0.set(2);
+    println!("key changed: {} (len {})", s3.contains(k), s3.len());
+}
+```
+
+```output
+derive: true
+equal: true, found: false
+key changed: false (len 1)
+```
+
+```notes
+8 = "A CPF is a Brazilian taxpayer ID. derive generates Hash and Eq from the same field: same text, same slot."
+24 = "Equal ignoring case, but the hash reads the raw text: \"Ana\" and \"ana\" are equal and land in different slots. The fix: hash to_ascii_lowercase()."
+51 = "The hash changed, but the item stayed in the old hash's slot."
+```
+
+## incidente-cache.log
+
+{{quiz:c3-incident-2}}
+
 # Seen it, count and cache
 
 - Three uses solve almost everything: "seen it?" with HashSet, "how many?" with merge, and cache.
@@ -324,6 +548,42 @@ duplicate: m2
 5 = "Lowercase only? An int[26] indexed by c - 'a' is a hash table whose function is the letter itself."
 8 = "Adds 1 in the key's slot, or creates it with 1."
 9 = "The HashMap keeps no order: the String is what gives the order."
+```
+
+```rust name=uses.rs
+use std::collections::{HashMap, HashSet};
+
+fn first_unique(s: &str) -> Option<usize> {
+    let mut count: HashMap<char, u32> = HashMap::new();
+    for c in s.chars() {
+        *count.entry(c).or_insert(0) += 1;
+    }
+    s.chars().position(|c| count[&c] == 1)
+}
+
+fn main() {
+    let mut seen = HashSet::new();
+    for id in ["m1", "m2", "m3", "m2"] {
+        if !seen.insert(id) {
+            println!("duplicate: {id}");
+        }
+    }
+
+    let s = "aabbcdc";
+    let i = first_unique(s).unwrap();
+    println!("1st unique: '{}' at index {i}", s.chars().nth(i).unwrap());
+}
+```
+
+```output
+duplicate: m2
+1st unique: 'd' at index 5
+```
+
+```notes
+4 = "Lowercase only? An int[26] indexed by c - 'a' is a hash table whose function is the letter itself."
+6 = "Adds 1 in the key's slot, or creates it with 1."
+8 = "The HashMap keeps no order: the String is what gives the order."
 ```
 
 ## armadilha.java
@@ -427,6 +687,64 @@ ring: 2196 change node
 
 ```notes
 27 = "ceilingEntry is the \"next one clockwise\": the same TreeMap from ch. 1. Past the end, it wraps to the start."
+```
+
+```rust name=mod_vs_ring.rs
+use std::collections::BTreeMap;
+
+// spreads the bits (MurmurHash3)
+fn mix(s: &str) -> u32 {
+    let mut h = s.bytes().fold(0u32, |h, b| h.wrapping_mul(31).wrapping_add(b as u32));
+    h ^= h >> 16;
+    h = h.wrapping_mul(0x85eb_ca6b);
+    h ^= h >> 13;
+    h = h.wrapping_mul(0xc2b2_ae35);
+    h ^ (h >> 16)
+}
+
+// 100 points per server on the ring
+fn ring(n: u32) -> BTreeMap<u32, u32> {
+    let mut r = BTreeMap::new();
+    for node in 0..n {
+        for v in 0..100 {
+            r.insert(mix(&format!("{node}#{v}")), node);
+        }
+    }
+    r
+}
+
+fn on_ring(r: &BTreeMap<u32, u32>, k: &str) -> u32 {
+    let e = r.range(mix(k)..).next().or_else(|| r.iter().next());
+    *e.unwrap().1
+}
+
+fn main() {
+    let (r4, r5) = (ring(4), ring(5));
+    let n = 10_000;
+    let (mut by_mod, mut by_ring) = (0, 0);
+    for i in 0..n {
+        let k = format!("order:{i}");
+        if (mix(&k) as i32).rem_euclid(4) != (mix(&k) as i32).rem_euclid(5) {
+            by_mod += 1;
+        }
+        if on_ring(&r4, &k) != on_ring(&r5, &k) {
+            by_ring += 1;
+        }
+    }
+    println!("4 -> 5 nodes, {n} keys");
+    println!("% n : {by_mod} change node");
+    println!("ring: {by_ring} change node");
+}
+```
+
+```output
+4 -> 5 nodes, 10000 keys
+% n : 7912 change node
+ring: 2196 change node
+```
+
+```notes
+25 = "range(h..) is the \"next one clockwise\": the same ordered map from ch. 1. Past the end, it wraps to the start."
 ```
 
 ```panel

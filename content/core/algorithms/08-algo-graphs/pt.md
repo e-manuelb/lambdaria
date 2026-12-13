@@ -103,6 +103,57 @@ pilha (DFS): thom
 21 = "Marca ao tirar: peggy, amiga de alice e de bob, entra duas vezes na fila. Marcar ao enfileirar evita."
 ```
 
+```rust name=vendedor.rs
+use std::collections::{HashMap, HashSet, VecDeque};
+
+fn procura<'a>(
+    grafo: &HashMap<&'a str, Vec<&'a str>>,
+    vende: &HashSet<&str>,
+    fila: bool,
+) -> &'a str {
+    let mut espera: VecDeque<&str> = grafo["voce"].iter().copied().collect();
+    let mut vistos = HashSet::new();
+    while let Some(p) = if fila { espera.pop_front() } else { espera.pop_back() } {
+        if !vistos.insert(p) {
+            continue; // ja vi
+        }
+        if vende.contains(p) {
+            return p;
+        }
+        espera.extend(&grafo[p]);
+    }
+    "ninguem"
+}
+
+fn main() {
+    let grafo = HashMap::from([
+        ("voce", vec!["alice", "bob", "claire"]),
+        ("alice", vec!["peggy"]),
+        ("bob", vec!["anuj", "peggy"]),
+        ("claire", vec!["thom", "jonny"]),
+        ("anuj", vec![]),
+        ("peggy", vec![]),
+        ("thom", vec![]),
+        ("jonny", vec![]),
+    ]);
+    // alice e amiga direta; thom, de 2o grau
+    let vende = HashSet::from(["alice", "thom"]);
+
+    println!("fila (BFS):  {}", procura(&grafo, &vende, true));
+    println!("pilha (DFS): {}", procura(&grafo, &vende, false));
+}
+```
+
+```output
+fila (BFS):  alice
+pilha (DFS): thom
+```
+
+```notes
+10 = "A única diferença entre BFS e DFS: tirar da frente (fila) ou do fim (pilha)."
+11 = "Marca ao tirar: peggy, amiga de alice e de bob, entra duas vezes na fila. Marcar ao enfileirar evita."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -201,6 +252,56 @@ piano: 35 via livro → lp → bateria → piano
 ```notes
 23 = "Só aqui o nó fecha: nenhum caminho futuro sai mais barato que o menor da fila."
 24 = "Entrada velha: a fila não atualiza preço, então ponho de novo e ignoro o repetido."
+```
+
+```rust name=dijkstra.rs
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, HashMap, HashSet};
+
+fn main() {
+    let g: HashMap<&str, Vec<(&str, u32)>> = HashMap::from([
+        ("livro", vec![("poster", 0), ("lp", 5)]),
+        ("poster", vec![("baixo", 30), ("bateria", 35)]),
+        ("lp", vec![("baixo", 15), ("bateria", 20)]),
+        ("baixo", vec![("piano", 20)]),
+        ("bateria", vec![("piano", 10)]),
+        ("piano", vec![]),
+    ]);
+
+    let mut custos: HashMap<&str, u32> = HashMap::from([("livro", 0)]);
+    let mut pais: HashMap<&str, &str> = HashMap::new();
+    let mut fechados = HashSet::new();
+    let mut fila = BinaryHeap::new();
+    fila.push(Reverse((0, "livro")));
+    while let Some(Reverse((custo, u))) = fila.pop() {
+        if !fechados.insert(u) {
+            continue;
+        }
+        for &(v, peso) in &g[u] {
+            let novo = custo + peso;
+            if novo < *custos.get(v).unwrap_or(&u32::MAX) {
+                custos.insert(v, novo);
+                pais.insert(v, u);
+                fila.push(Reverse((novo, v)));
+            }
+        }
+    }
+    let mut rota = vec!["piano"];
+    while let Some(&p) = pais.get(rota[rota.len() - 1]) {
+        rota.push(p);
+    }
+    rota.reverse();
+    println!("piano: {} via {}", custos["piano"], rota.join(" -> "));
+}
+```
+
+```output
+piano: 35 via livro -> lp -> bateria -> piano
+```
+
+```notes
+20 = "Só aqui o nó fecha: nenhum caminho futuro sai mais barato que o menor da fila."
+28 = "Entrada velha: a fila não atualiza preço, então ponho de novo e ignoro o repetido."
 ```
 
 ## armadilha.java
@@ -307,6 +408,78 @@ ciclo: sobraram [app, api, infra, dominio]
 51 = "Sair do ciclo é tirar uma seta: o que os dois usam vai para um terceiro."
 ```
 
+```rust name=kahn.rs
+use std::collections::{HashMap, VecDeque};
+
+type Dep<'a> = Vec<(&'a str, Vec<&'a str>)>;
+
+fn ordem<'a>(dep: &Dep<'a>) -> Vec<&'a str> {
+    let mut pend: HashMap<&str, usize> = HashMap::new();
+    let mut libera: HashMap<&str, Vec<&str>> = HashMap::new();
+    for (m, ds) in dep {
+        pend.insert(m, ds.len());
+        libera.insert(m, Vec::new());
+    }
+    for (m, ds) in dep {
+        for d in ds {
+            libera.get_mut(d).unwrap().push(m);
+        }
+    }
+    let mut prontos = VecDeque::new();
+    for (m, _) in dep {
+        if pend[m] == 0 {
+            prontos.push_back(*m);
+        }
+    }
+    let mut ordem = Vec::new();
+    while let Some(m) = prontos.pop_front() {
+        ordem.push(m);
+        for x in &libera[m] {
+            *pend.get_mut(x).unwrap() -= 1;
+            if pend[x] == 0 {
+                prontos.push_back(*x);
+            }
+        }
+    }
+    ordem
+}
+
+fn build(dep: &Dep) {
+    let o = ordem(dep);
+    if o.len() == dep.len() {
+        println!("build: {o:?}");
+    } else {
+        let sobra: Vec<_> = dep.iter().map(|(m, _)| *m).filter(|m| !o.contains(m)).collect();
+        println!("ciclo: sobraram {sobra:?}");
+    }
+}
+
+fn main() {
+    // modulo -> de quem ele depende
+    let mut dep: Dep = vec![
+        ("app", vec!["api", "infra"]),
+        ("api", vec!["dominio"]),
+        ("infra", vec!["dominio"]),
+        ("dominio", vec![]),
+    ];
+    build(&dep);
+    dep[3].1 = vec!["app"];
+    build(&dep);
+}
+```
+
+```output
+build: ["dominio", "api", "infra", "app"]
+ciclo: sobraram ["app", "api", "infra", "dominio"]
+```
+
+```notes
+9 = "Pendências = setas de entrada: quantos módulos precisam vir antes."
+38 = "A detecção de ciclo sai de graça: basta comparar os tamanhos."
+55 = "Uma seta a mais fecha a volta dominio, app, api, dominio. Ninguém fica com zero."
+56 = "Sair do ciclo é tirar uma seta: o que os dois usam vai para um terceiro."
+```
+
 ## incidente-startup.log
 
 {{quiz:c3-incident-1}}
@@ -386,6 +559,66 @@ pedido → pagamento → pedido
 ```notes
 12 = "Cinza = ainda no caminho atual: back edge, e isso é ciclo. É o bean \"currently in creation\" do Spring."
 20 = "Preto: chegar aqui de outro ramo não é volta. No 1º teste, pagamento já está preto."
+```
+
+```rust name=ciclo.rs
+const BRANCO: u8 = 0;
+const CINZA: u8 = 1;
+const PRETO: u8 = 2;
+
+fn tem_ciclo(u: usize, g: &[Vec<usize>], cor: &mut [u8], trilha: &mut Vec<usize>) -> bool {
+    cor[u] = CINZA;
+    trilha.push(u);
+    for &v in &g[u] {
+        if cor[v] == CINZA {
+            trilha.push(v);
+            return true;
+        }
+        if cor[v] == BRANCO && tem_ciclo(v, g, cor, trilha) {
+            return true;
+        }
+    }
+    trilha.pop();
+    cor[u] = PRETO;
+    false
+}
+
+fn testar(nome: &[&str], setas: &[(usize, usize)]) {
+    let mut g = vec![Vec::new(); nome.len()];
+    for &(de, para) in setas {
+        g[de].push(para);
+    }
+    let mut cor = vec![BRANCO; nome.len()];
+    let mut trilha = Vec::new();
+    for u in 0..nome.len() {
+        if cor[u] == BRANCO && tem_ciclo(u, &g, &mut cor, &mut trilha) {
+            let fim = *trilha.last().unwrap();
+            let inicio = trilha.iter().position(|&x| x == fim).unwrap();
+            let c: Vec<&str> = trilha[inicio..].iter().map(|&x| nome[x]).collect();
+            println!("{}", c.join(" -> "));
+            return;
+        }
+    }
+    println!("sem ciclo");
+}
+
+fn main() {
+    let beans = ["controller", "pedido", "pagamento"];
+    // controller usa os dois; pedido usa pagamento
+    testar(&beans, &[(0, 1), (0, 2), (1, 2)]);
+    // e agora pagamento usa pedido de volta
+    testar(&beans, &[(0, 1), (1, 2), (2, 1)]);
+}
+```
+
+```output
+sem ciclo
+pedido -> pagamento -> pedido
+```
+
+```notes
+9 = "Cinza = ainda no caminho atual: back edge, e isso é ciclo. É o bean \"currently in creation\" do Spring."
+18 = "Preto: chegar aqui de outro ramo não é volta. No 1º teste, pagamento já está preto."
 ```
 
 ```panel

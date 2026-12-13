@@ -106,6 +106,49 @@ djb2    : maior listinha = 1
 9 = "Corta em 32 bits, sempre do mesmo jeito: a máquina continua consistente."
 ```
 
+```rust name=tabela_hash.rs
+fn primeira_letra(s: &str, n: usize) -> usize {
+    s.as_bytes()[0] as usize % n
+}
+
+fn djb2(s: &str, n: usize) -> usize {
+    let mut h: u64 = 5381;
+    for c in s.bytes() {
+        h = (h * 33 + c as u64) & 0xFFFF_FFFF;
+    }
+    h as usize % n
+}
+
+fn encher(nome: &str, bom: bool) {
+    let itens = ["abacate", "abacaxi", "alface", "alho",
+        "amora", "arroz", "azeite", "aveia"];
+    let mut gavetas = [0; 16];
+    for s in itens {
+        let gaveta = if bom { djb2(s, 16) } else { primeira_letra(s, 16) };
+        gavetas[gaveta] += 1;
+    }
+    let maior = gavetas.iter().max().unwrap();
+    println!("{nome}: maior listinha = {maior}");
+}
+
+fn main() {
+    println!("8 itens em 16 gavetas: fator {}", 8.0 / 16.0);
+    encher("1a letra", false);
+    encher("djb2    ", true);
+}
+```
+
+```output
+8 itens em 16 gavetas: fator 0.5
+1a letra: maior listinha = 8
+djb2    : maior listinha = 1
+```
+
+```notes
+2 = "Todos começam com \"a\": 97 % 16 = 1. Tudo na gaveta 1."
+8 = "Corta em 32 bits, sempre do mesmo jeito: a máquina continua consistente."
+```
+
 ```panel
 kind = "list"
 title = "Máquinas que não servem"
@@ -160,6 +203,91 @@ rows = [
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
+
+# Cheio demais: crescer e recalcular {track=rust}
+
+- Fator de carga: o HashMap enche cerca de 7/8 antes de crescer; capacity() diz quantos itens cabem.
+- Crescer dobra as gavetas e refaz o hash de todo item. É O(n), mas raro: insert sai O(1) amortizado.
+- with_capacity(n) e reserve(n) evitam isso. O(1) é o caso médio: a std não tem gaveta em árvore: chaves colidindo vão a O(n), e o hasher padrão é o SipHash.
+
+## ideia.md
+
+```md
+# Cheio demais: cresça e recalcule
+- **Fator de carga**: o `HashMap` enche cerca de **7/8** antes de crescer. `capacity()` é quantos itens cabem.
+- Começa em 0, depois dobra: 3, 7, 14, 28, 56... O 15º item passa de 14.
+- Dobrar **refaz o hash de todo item**: a gaveta sai do hash e do novo tamanho.
+- O(n), mas raro: cada insert sai **O(1) amortizado**, como no `Vec`.
+- `with_capacity(n)` conta **itens**, não gavetas; `reserve(n)` faz isso num mapa que já existe.
+- O(1) é o **caso médio**. Sem gaveta em árvore: tudo numa gaveta é **O(n)**, daí o SipHash.
+```
+
+```notes
+2 = "Por que não 1,0? Quase cheio, item novo quase sempre cai em gaveta ocupada. 7/8 troca memória por tempo."
+3 = "A std só promete \"pelo menos n itens\": os números de hoje podem mudar."
+7 = "O SipHash tem chaves aleatórias por mapa: mais lento que uma multiplicação simples, mas ninguém mira colisões nele."
+```
+
+## capacidade.rs
+
+```rust
+use std::collections::HashMap;
+use std::hash::{BuildHasher, DefaultHasher};
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+
+static CHAMADAS: AtomicUsize = AtomicUsize::new(0);
+
+// conta quantas vezes o mapa pede um hash
+#[derive(Default)]
+struct Contando;
+
+impl BuildHasher for Contando {
+    type Hasher = DefaultHasher;
+    fn build_hasher(&self) -> DefaultHasher {
+        CHAMADAS.fetch_add(1, Relaxed);
+        DefaultHasher::new()
+    }
+}
+
+fn carregar(mut mapa: HashMap<u32, u32, Contando>, n: u32) {
+    CHAMADAS.store(0, Relaxed);
+    let mut caps = vec![mapa.capacity()];
+    for i in 0..n {
+        mapa.insert(i, i);
+        if mapa.capacity() != *caps.last().unwrap() {
+            caps.push(mapa.capacity());
+        }
+    }
+    println!("capacidade: {caps:?}");
+    println!("{n} inserts, {} chamadas de hash", CHAMADAS.load(Relaxed));
+}
+
+fn main() {
+    println!("-- HashMap::default()");
+    carregar(HashMap::default(), 100);
+    println!("-- with_capacity(100)");
+    carregar(HashMap::with_capacity_and_hasher(100, Contando), 100);
+}
+```
+
+```output
+-- HashMap::default()
+capacidade: [0, 3, 7, 14, 28, 56, 112]
+100 inserts, 208 chamadas de hash
+-- with_capacity(100)
+capacidade: [112]
+100 inserts, 100 chamadas de hash
+```
+
+```notes
+15 = "DefaultHasher::new() tem chaves fixas, então toda execução sai igual. HashMap::new() sorteia chaves para cada mapa."
+29 = "208 = 100 inserts + 108 hashes refeitos pelos cinco redimensionamentos (3 + 7 + 14 + 28 + 56)."
+36 = "A capacidade é em itens: a tabela nasce com espaço para 112 e nunca redimensiona."
+```
+
+## armadilha.rs
+
+{{quiz:c2-trap-2}}
 
 # hashCode escolhe a gaveta, equals decide
 
@@ -249,6 +377,102 @@ chave mudou: null (size 1)
 
 {{quiz:c3-incident-1}}
 
+# Hash escolhe a gaveta, Eq decide {track=rust}
+
+- `Hash` escolhe a gaveta; `Eq` decide o item certo do grupo.
+- Se k1 == k2, então hash(k1) == hash(k2); o inverso é só colisão.
+- O derive mantém isso por construção; PartialEq e Hash escritos à mão sobre campos diferentes quebram.
+
+## ideia.md
+
+```md
+# Duas peças: Hash e Eq
+- `Hash` escolhe a gaveta. `Eq` decide qual item do grupo é o certo.
+- **Contrato**: se `k1 == k2`, então `hash(k1) == hash(k2)`. O inverso não vale: hash igual é só colisão.
+- Sem identidade de reserva: sem `Hash`, o tipo não é chave, e o compilador recusa.
+- `#[derive(Hash, PartialEq, Eq)]` usa os mesmos campos: o contrato vale por construção.
+- À mão, sobre campos diferentes, quebra: a busca falha. O Clippy nega um `Hash` derivado ao lado de um `PartialEq` escrito à mão.
+- O mapa é dono da chave: não há `&mut` para mudar. Um `Cell` dentro pode: o item fica na gaveta antiga e "some".
+```
+
+```notes
+3 = "Errar o sentido é o erro clássico de entrevista: hash igual não obriga `==`."
+```
+
+## contrato.rs
+
+```rust
+use std::cell::Cell;
+use std::collections::HashSet;
+use std::hash::{BuildHasherDefault, DefaultHasher, Hash, Hasher};
+
+// chaves fixas, para toda execucao dar a mesma saida
+type Conjunto<T> = HashSet<T, BuildHasherDefault<DefaultHasher>>;
+
+#[derive(Hash, PartialEq, Eq)]
+struct Cpf(String);
+
+// igual sem olhar maiuscula, mas o hash usa o texto cru
+struct Nome(String);
+
+impl PartialEq for Nome {
+    fn eq(&self, outro: &Self) -> bool {
+        self.0.eq_ignore_ascii_case(&outro.0)
+    }
+}
+
+impl Eq for Nome {}
+
+impl Hash for Nome {
+    fn hash<H: Hasher>(&self, estado: &mut H) {
+        self.0.hash(estado);
+    }
+}
+
+// uma chave que pode mudar depois do insert
+#[derive(PartialEq, Eq)]
+struct Chave(Cell<u32>);
+
+impl Hash for Chave {
+    fn hash<H: Hasher>(&self, estado: &mut H) {
+        self.0.get().hash(estado);
+    }
+}
+
+fn main() {
+    let mut c1: Conjunto<Cpf> = Conjunto::default();
+    c1.insert(Cpf("123".into()));
+    println!("derive: {}", c1.contains(&Cpf("123".into())));
+
+    let mut c2: Conjunto<Nome> = Conjunto::default();
+    c2.insert(Nome("Ana".into()));
+    let q = Nome("ana".into());
+    println!("igual: {}, achou: {}", q == Nome("Ana".into()), c2.contains(&q));
+
+    let mut c3: Conjunto<Chave> = Conjunto::default();
+    c3.insert(Chave(Cell::new(1)));
+    let k = c3.iter().next().unwrap();
+    k.0.set(2);
+    println!("chave mudou: {} (len {})", c3.contains(k), c3.len());
+}
+```
+
+```output
+derive: true
+igual: true, achou: false
+chave mudou: false (len 1)
+```
+
+```notes
+8 = "CPF é o documento de identificação fiscal brasileiro. O derive gera Hash e Eq a partir do mesmo campo: mesmo texto, mesma gaveta."
+24 = "Igual sem olhar maiúscula, mas o hash lê o texto cru: \"Ana\" e \"ana\" são iguais e caem em gavetas diferentes. A correção: hash de to_ascii_lowercase()."
+51 = "O hash mudou, mas o item ficou na gaveta do hash antigo."
+```
+
+## incidente-cache.log
+
+{{quiz:c3-incident-2}}
+
 # Já vi, conta e cache
 
 - Três usos resolvem quase tudo: "já vi?" com HashSet, "quantos?" com merge e cache.
@@ -324,6 +548,42 @@ duplicada: m2
 5 = "Só minúsculas? int[26] indexado por c - 'a' é uma tabela hash cuja função é a própria letra."
 8 = "Soma 1 na gaveta da chave, ou cria com 1."
 9 = "O HashMap não guarda ordem: quem dá a ordem é a String."
+```
+
+```rust name=usos.rs
+use std::collections::{HashMap, HashSet};
+
+fn primeiro_unico(s: &str) -> Option<usize> {
+    let mut conta: HashMap<char, u32> = HashMap::new();
+    for c in s.chars() {
+        *conta.entry(c).or_insert(0) += 1;
+    }
+    s.chars().position(|c| conta[&c] == 1)
+}
+
+fn main() {
+    let mut vistos = HashSet::new();
+    for id in ["m1", "m2", "m3", "m2"] {
+        if !vistos.insert(id) {
+            println!("duplicada: {id}");
+        }
+    }
+
+    let s = "aabbcdc";
+    let i = primeiro_unico(s).unwrap();
+    println!("1o unico: '{}' no indice {i}", s.chars().nth(i).unwrap());
+}
+```
+
+```output
+duplicada: m2
+1o unico: 'd' no indice 5
+```
+
+```notes
+4 = "Só minúsculas? Um int[26] indexado por c - 'a' é uma tabela hash cuja função é a própria letra."
+6 = "Soma 1 na gaveta da chave, ou cria com 1."
+8 = "O HashMap não guarda ordem: quem dá a ordem é a String."
 ```
 
 ## armadilha.java
@@ -427,6 +687,64 @@ anel: 2164 mudam de nó
 
 ```notes
 27 = "ceilingEntry é o \"próximo no sentido horário\": o mesmo TreeMap do cap. 1. Passou do fim, volta ao começo."
+```
+
+```rust name=mod_vs_anel.rs
+use std::collections::BTreeMap;
+
+// espalha os bits (MurmurHash3)
+fn mix(s: &str) -> u32 {
+    let mut h = s.bytes().fold(0u32, |h, b| h.wrapping_mul(31).wrapping_add(b as u32));
+    h ^= h >> 16;
+    h = h.wrapping_mul(0x85eb_ca6b);
+    h ^= h >> 13;
+    h = h.wrapping_mul(0xc2b2_ae35);
+    h ^ (h >> 16)
+}
+
+// 100 pontos por servidor no anel
+fn anel(n: u32) -> BTreeMap<u32, u32> {
+    let mut a = BTreeMap::new();
+    for no in 0..n {
+        for v in 0..100 {
+            a.insert(mix(&format!("{no}#{v}")), no);
+        }
+    }
+    a
+}
+
+fn no_anel(a: &BTreeMap<u32, u32>, k: &str) -> u32 {
+    let e = a.range(mix(k)..).next().or_else(|| a.iter().next());
+    *e.unwrap().1
+}
+
+fn main() {
+    let (a4, a5) = (anel(4), anel(5));
+    let n = 10_000;
+    let (mut por_mod, mut por_anel) = (0, 0);
+    for i in 0..n {
+        let k = format!("pedido:{i}");
+        if (mix(&k) as i32).rem_euclid(4) != (mix(&k) as i32).rem_euclid(5) {
+            por_mod += 1;
+        }
+        if no_anel(&a4, &k) != no_anel(&a5, &k) {
+            por_anel += 1;
+        }
+    }
+    println!("4 -> 5 nos, {n} chaves");
+    println!("% n : {por_mod} mudam de no");
+    println!("anel: {por_anel} mudam de no");
+}
+```
+
+```output
+4 -> 5 nos, 10000 chaves
+% n : 8006 mudam de no
+anel: 2164 mudam de no
+```
+
+```notes
+25 = "range(h..) é o \"próximo no sentido horário\": o mesmo mapa ordenado do cap. 1. Passou do fim, volta ao começo."
 ```
 
 ```panel
