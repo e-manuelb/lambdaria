@@ -1,0 +1,12 @@
+id = "database"
+order = 4
+techniques = []
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "bank.py"
+role = "example"
+lang = "python"
+deps = ["sqlalchemy"]

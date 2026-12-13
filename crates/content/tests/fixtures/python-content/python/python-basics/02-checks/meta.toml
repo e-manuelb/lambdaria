@@ -1,0 +1,53 @@
+id = "checks"
+order = 2
+techniques = []
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "kinds.py"
+role = "example"
+lang = "python"
+command = "python3 -m mypy --strict kinds.py"
+deps = ["mypy"]
+
+[[chapters.files]]
+name = "typed.py"
+role = "example"
+lang = "python"
+command = "python3 -m mypy --strict typed.py"
+deps = ["mypy"]
+
+[[chapters.files]]
+name = "test_price.py"
+role = "example"
+lang = "python"
+command = "python3 -m pytest -v test_price.py"
+deps = ["pytest"]
+
+[[chapters.files]]
+name = "lint.py"
+role = "example"
+lang = "python"
+command = "ruff check lint.py"
+deps = ["ruff"]
+
+[[chapters.files]]
+name = "style.py"
+role = "example"
+lang = "python"
+command = "ruff format --diff style.py"
+deps = ["ruff"]
+
+[[chapters.files]]
+name = "double.py"
+role = "example"
+lang = "python"
+command = "python3 -m dis double.py"
+
+[[chapters.files]]
+name = "fib.py"
+role = "example"
+lang = "python"
+command = "python3 -m cProfile -s ncalls fib.py"

@@ -103,8 +103,7 @@ island meets the same word in the next.
 | Concorrência e Async | Concurrency & Async | `rust/concurrency` |
 | Erros, Defer e Panic | Errors, Defer & Panic | `go/go-errors` |
 | Erros | Errors | `rust/errors`, `kotlin/kotlin-errors` |
-| Fundamentos | Fundamentals | `rust/fundamentals`, `kotlin/kotlin-fundamentals`, `go/go-fundamentals` |
-| Fundamentos | Fundamentals | `rust/fundamentals`, `kotlin/kotlin-fundamentals`, `python/python-fundamentals` |
+| Fundamentos | Fundamentals | `rust/fundamentals`, `kotlin/kotlin-fundamentals`, `go/go-fundamentals`, `python/python-fundamentals` |
 | Posse e Empréstimo | Ownership & Borrowing | `rust/ownership` |
 | Redes | Networking | `core/networking` |
 | Runtime e Desempenho | Runtime & Performance | `rust/performance` |

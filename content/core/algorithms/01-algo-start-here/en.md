@@ -112,6 +112,50 @@ O(log n) gains just +1 step.
 11 = "Each round discards half of what is left. That's why doubling n costs just +1 round."
 ```
 
+```rust name=count_steps.rs
+// look one by one: up to n steps
+fn one_by_one(n: u32) -> u32 {
+    n
+}
+
+// cut in half until 1 card is left
+fn in_half(mut n: u32) -> u32 {
+    let mut steps = 1;
+    while n > 1 {
+        n /= 2;
+        steps += 1;
+    }
+    steps
+}
+
+fn main() {
+    println!("     n | one by one | in half");
+    let mut n = 16;
+    while n <= 256 {
+        println!("{n:6} | {:10} | {:7}", one_by_one(n), in_half(n));
+        n *= 2;
+    }
+    println!("n doubled: O(n) doubles too.");
+    println!("O(log n) gains just +1 step.");
+}
+```
+
+```output
+     n | one by one | in half
+    16 |         16 |       5
+    32 |         32 |       6
+    64 |         64 |       7
+   128 |        128 |       8
+   256 |        256 |       9
+n doubled: O(n) doubles too.
+O(log n) gains just +1 step.
+```
+
+```notes
+8 = "Starts at 1: it counts the last card turned. 16 cards, 5 turned, as in the page's game."
+10 = "Each round discards half of what is left. That's why doubling n costs just +1 round."
+```
+
 # What Big O keeps and what it drops
 
 - Big O is the growth shape of time or memory, usually the worst case.
@@ -191,6 +235,54 @@ O(n²):      10,000 s
 ```notes
 13 = "log 100,000 ÷ log 1,000 = 5 ÷ 3: only ~1.7x more than O(n)."
 15 = "The code didn't change; n did. It's the page's \"works on my machine\"."
+```
+
+```rust name=estimate.rs
+fn main() {
+    let base = 1.0_f64; // s, measured with n0
+    let n0 = 1_000.0_f64; // in the test
+    let n1 = 100_000.0_f64; // in production
+    let r = n1 / n0; // n grew 100x
+
+    let lin = (base * r).round() as u64;
+    let nlog = (base * r * n1.ln() / n0.ln()).round() as u64;
+    let quad = (base * r * r).round() as u64;
+
+    line("O(n):", lin);
+    line("O(n log n):", nlog);
+    line("O(n²):", quad);
+    let hours = quad as f64 / 3600.0;
+    println!("~{hours:.1} h at O(n²)");
+}
+
+// thousands with a comma
+fn thousands(n: u64) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+fn line(class: &str, s: u64) {
+    println!("{class:<11} {:>6} s", thousands(s));
+}
+```
+
+```output
+O(n):          100 s
+O(n log n):    167 s
+O(n²):      10,000 s
+~2.8 h at O(n²)
+```
+
+```notes
+8 = "log 100,000 ÷ log 1,000 = 5 ÷ 3: only ~1.7x more than O(n)."
+9 = "The code didn't change; n did. It's the page's \"works on my machine\"."
 ```
 
 ## incidente-relatorio.log
@@ -282,6 +374,49 @@ HashSet: 20000 steps, 3333 common
 ```notes
 24 = "One pass: O(n). This is where you pay the memory."
 28 = "Each lookup goes straight to the slot: O(1) on average."
+```
+
+```rust name=intersection.rs
+use std::collections::HashSet;
+
+fn main() {
+    let a: Vec<u32> = (1..=10_000).map(|i| i * 2).collect(); // even numbers
+    let b: Vec<u32> = (1..=10_000).map(|i| i * 3).collect(); // multiples of 3
+
+    let mut steps: u64 = 0;
+    let mut common = 0;
+    for x in &a {
+        for y in &b {
+            steps += 1;
+            if x == y {
+                common += 1;
+            }
+        }
+    }
+    println!("two loops: {steps} steps, {common} common");
+
+    steps = 0;
+    common = 0;
+    let seen: HashSet<u32> = a.iter().copied().collect();
+    steps += a.len() as u64;
+    for y in &b {
+        steps += 1;
+        if seen.contains(y) {
+            common += 1;
+        }
+    }
+    println!("HashSet: {steps} steps, {common} common");
+}
+```
+
+```output
+two loops: 100000000 steps, 3333 common
+HashSet: 20000 steps, 3333 common
+```
+
+```notes
+21 = "One pass: O(n). This is where you pay the memory."
+25 = "Each lookup goes straight to the slot: O(1) on average."
 ```
 
 # Going deeper: what the interviewer digs into

@@ -14,7 +14,11 @@
 //! examples of `fixtures/kotlin-content` with the pinned compiler and need
 //! a JDK 25, Maven and Maven Central, and the PostgreSQL one also
 //! `DATABASE_URL` and `psql`; the workflow runs them in its
-//! `kotlin-examples` job.
+//! `kotlin-examples` job. The Python ones (named `python_...`) run the
+//! examples of `fixtures/python-content` with the pinned uv and CPython and
+//! need PyPI (or a warm environment cache), and the PostgreSQL one also
+//! `DATABASE_URL` and `psql`; the workflow runs them in its
+//! `python-examples` job.
 
 mod common;
 
@@ -24,7 +28,8 @@ use std::process::Command;
 use common::{copy_dir, edit, fresh_dir};
 use lambdaria_content::lesson;
 use lambdaria_content::run::{
-    self, Example, JavaRunner, KotlinRunner, Runner, RustRunner, Verdict, kotlin, rust,
+    self, Example, JavaRunner, KotlinRunner, PythonRunner, Runner, RustRunner, Verdict, kotlin,
+    python, rust,
 };
 use lambdaria_content::varies::VariesList;
 use lambdaria_shared::content::{Lang, Track};
@@ -827,5 +832,211 @@ fn kotlin_run_examples_on_the_fixture_passes() {
             .expect("lambdaria-content runs");
         let stderr = String::from_utf8_lossy(&output.stderr);
         assert!(output.status.success(), "{lang}: {stderr}");
+    }
+}
+
+fn python_fixture() -> PathBuf {
+    common::fixtures().join("python-content")
+}
+
+/// The PT Python examples of the Python fixture whose master folder starts
+/// with `master` and whose file name is one of `files` (all when empty).
+fn python_examples(master: &str, files: &[&str]) -> Vec<Example> {
+    let tree = lesson::load_tree(&python_fixture()).expect("the fixture loads");
+    run::collect(&tree, Lang::Pt, None)
+        .into_iter()
+        .filter(|example| example.track == Track::Python)
+        .filter(|example| {
+            example
+                .master
+                .starts_with(&format!("python/python-basics/{master}"))
+        })
+        .filter(|example| files.is_empty() || files.contains(&example.file_name.as_str()))
+        .collect()
+}
+
+/// Runs Python examples with the shared environment cache (its entries are
+/// complete before they are used, so parallel tests can share it) and
+/// returns `(file name, verdict)`.
+fn run_python(examples: &[Example], name: &str) -> Vec<(String, Verdict)> {
+    let mut runners: Vec<Box<dyn Runner>> = vec![Box::new(PythonRunner::new(
+        PathBuf::from("uv"),
+        python::cache_dir(),
+    ))];
+    run_examples(&mut runners, examples, name)
+        .into_iter()
+        .map(|(example, verdict)| (example.file_name, verdict))
+        .collect()
+}
+
+/// Asserts that each of `files` in `master` matches its recorded output.
+fn python_matches(master: &str, files: &[&str], name: &str) {
+    let examples = python_examples(master, files);
+    let expected: Vec<(&str, Verdict)> = files.iter().map(|file| (*file, Verdict::Match)).collect();
+    assert_eq!(run_python(&examples, name), named(&expected));
+}
+
+#[test]
+#[ignore = "needs uv 0.13.7 and PyPI; the content workflow runs it"]
+fn python_example_runs_and_matches() {
+    // Twice: the second run reads the environment cache.
+    for round in ["python-runs", "python-runs-cached"] {
+        python_matches("01", &["ola.py"], round);
+    }
+    // A wrong recorded output is a mismatch.
+    let mut examples = python_examples("01", &["ola.py"]);
+    examples[0].expected = examples[0].expected.replace("9 letras", "8 letras");
+    let verdicts = run_python(&examples, "python-wrong-output");
+    assert!(verdicts[0].1.fails(), "{:?}", verdicts[0].1);
+}
+
+#[test]
+#[ignore = "needs uv 0.13.7 and PyPI; the content workflow runs it"]
+fn python_traceback_example_matches() {
+    // stdout, then the traceback with PEP 657 carets, and exit code 1.
+    python_matches("01", &["converte.py"], "python-traceback");
+}
+
+#[test]
+#[ignore = "needs uv 0.13.7 and PyPI; the content workflow runs it"]
+fn python_syntax_error_matches() {
+    python_matches("01", &["sintaxe.py"], "python-syntax-error");
+    // The same code fixed runs cleanly, so the example fails.
+    let mut fixed = python_examples("01", &["sintaxe.py"]);
+    fixed[0].code = "def dobro(n):\n    return n * 2\n".to_string();
+    let verdicts = run_python(&fixed, "python-syntax-error-fixed");
+    assert!(verdicts[0].1.fails(), "{:?}", verdicts[0].1);
+}
+
+#[test]
+#[ignore = "needs uv 0.13.7 and PyPI; the content workflow runs it"]
+fn python_undeclared_import_fails() {
+    // Without the `fastapi` pin, `import fastapi` is not installed.
+    let mut examples = python_examples("03", &["api.py"]);
+    examples[0].deps.clear();
+    let verdicts = run_python(&examples, "python-undeclared");
+    match &verdicts[0].1 {
+        Verdict::Mismatch { stderr, .. } => {
+            assert!(stderr.contains("ModuleNotFoundError"), "{stderr}");
+        }
+        other => panic!("expected a mismatch, got {other:?}"),
+    }
+}
+
+#[test]
+#[ignore = "needs uv 0.13.7 and PyPI; the content workflow runs it"]
+fn python_mypy_error_matches() {
+    // An int passed where str is expected and an unchecked `X | None`.
+    python_matches("02", &["tipos.py"], "python-mypy-error");
+}
+
+#[test]
+#[ignore = "needs uv 0.13.7 and PyPI; the content workflow runs it"]
+fn python_mypy_success_matches() {
+    python_matches("02", &["tipado.py"], "python-mypy-success");
+}
+
+#[test]
+#[ignore = "needs uv 0.13.7 and PyPI; the content workflow runs it"]
+fn python_pytest_mode_matches() {
+    // One test passes and one fails: pytest -v and exit code 1.
+    python_matches("02", &["test_preco.py"], "python-pytest");
+}
+
+#[test]
+#[ignore = "needs uv 0.13.7 and PyPI; the content workflow runs it"]
+fn python_ruff_mode_matches() {
+    // `ruff check` findings, and `ruff format --diff` (diff on stdout, the
+    // count on stderr).
+    python_matches("02", &["estilo.py", "formato.py"], "python-ruff");
+}
+
+#[test]
+#[ignore = "needs uv 0.13.7 and PyPI; the content workflow runs it"]
+fn python_dis_mode_matches() {
+    python_matches("02", &["dobro.py"], "python-dis");
+}
+
+#[test]
+#[ignore = "needs uv 0.13.7 and PyPI; the content workflow runs it"]
+fn python_profile_mode_is_stable() {
+    // The profile's call counts and order, timings normalized, are the same
+    // on every run.
+    for round in 0..20 {
+        python_matches("02", &["fib.py"], &format!("python-profile-{round}"));
+    }
+}
+
+#[test]
+#[ignore = "needs uv 0.13.7 and PyPI; the content workflow runs it"]
+fn python_asyncio_taskgroup_matches() {
+    python_matches("01", &["tarefas.py"], "python-taskgroup");
+}
+
+#[test]
+#[ignore = "needs uv 0.13.7 and PyPI; the content workflow runs it"]
+fn python_fastapi_testclient_matches() {
+    python_matches("03", &["api.py"], "python-fastapi");
+}
+
+#[test]
+#[ignore = "needs uv 0.13.7 and PyPI; the content workflow runs it"]
+fn python_numpy_example_matches() {
+    python_matches("03", &["grade.py"], "python-numpy");
+}
+
+#[test]
+#[ignore = "needs uv 0.13.7, PyPI, psql and DATABASE_URL; the content workflow runs it"]
+fn python_postgres_example_gets_a_fresh_database() {
+    // Twice: `CREATE TABLE` would fail on the database of the first run.
+    for round in ["python-database", "python-database-again"] {
+        python_matches("04", &["banco.py"], round);
+        // Dropped afterwards.
+        assert!(!database_exists(&run::database_name(0)));
+    }
+}
+
+/// The `content` workflow's Python job runs the Python tests and both
+/// languages, its caches are keyed on the pin files, and the other jobs
+/// skip the Python tests.
+#[test]
+fn workflow_runs_the_python_job() {
+    let workflow =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows/content.yml");
+    let text = std::fs::read_to_string(&workflow).expect("the workflow is there");
+    for needle in [
+        "python-examples:",
+        "needs.scope.outputs.python == 'true'",
+        "astral-sh/setup-uv@",
+        "crates/content/data/python-examples/pyproject.toml",
+        "crates/content/data/python-examples/uv.lock",
+        "crates/content/data/python-examples/.python-version",
+        "uv lock --check",
+        python::CACHE_VAR,
+        "--ignored python_",
+        "--track python --lang pt",
+        "--track python --lang en",
+        "--skip kotlin_ --skip python_",
+        "--ignored kotlin_ --skip python_",
+    ] {
+        assert!(text.contains(needle), "content.yml must contain {needle:?}");
+    }
+}
+
+/// `run-examples --track python` on the fixture passes, in both languages.
+#[test]
+#[ignore = "needs uv 0.13.7, PyPI, psql and DATABASE_URL; the content workflow runs it"]
+fn python_run_examples_on_the_fixture_passes() {
+    for lang in ["pt", "en"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_lambdaria-content"))
+            .arg("run-examples")
+            .arg(python_fixture())
+            .args(["--track", "python", "--lang", lang])
+            .output()
+            .expect("lambdaria-content runs");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success(), "{lang}: {stdout}{stderr}");
+        assert!(stdout.contains("15 examples, 15 match"), "{lang}: {stdout}");
     }
 }

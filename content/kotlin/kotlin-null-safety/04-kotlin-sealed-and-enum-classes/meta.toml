@@ -1,0 +1,96 @@
+id = "kotlin-sealed-and-enum-classes"
+order = 4
+techniques = ["sealed-over-status-strings", "when-without-else", "enums-carry-data"]
+topic = "types-memory"
+
+[npc_look]
+skin = "#c68a5e"
+hair = "#7a3b2e"
+shirt = "#5c7a3a"
+pants = "#3b3f4a"
+hat = "#b04a3c"
+beard = false
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "envio.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "pagamento.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "recibo.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "when_faltando.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc when_faltando.kt"
+
+[[chapters.files]]
+name = "armadilha-else.kt"
+role = "trap"
+lang = "kotlin"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "estado_pedido.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "incidente-pedido.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "else_esconde.kt"
+role = "example"
+lang = "kotlin"

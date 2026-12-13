@@ -105,6 +105,58 @@ last of 1000000: 20 guesses
 12 = "The middle was already checked: cut with ±1."
 ```
 
+```rust name=binary_search.rs
+fn search(list: &[u32], target: u32) -> Option<usize> {
+    let mut low: isize = 0;
+    let mut high = list.len() as isize - 1; // signed: high reaches -1
+    let mut guesses = 0;
+    while low <= high {
+        let mid = low + (high - low) / 2;
+        guesses += 1;
+        let value = list[mid as usize];
+        if value == target {
+            println!("{guesses} guesses");
+            return Some(mid as usize);
+        }
+        if value > target {
+            high = mid - 1;
+        } else {
+            low = mid + 1;
+        }
+    }
+    None
+}
+
+fn from_1_to(n: u32) -> Vec<u32> {
+    (1..=n).collect()
+}
+
+fn main() {
+    print!("63 in 1..100: ");
+    search(&from_1_to(100), 63);
+
+    // worst case: search for the last one
+    for n in [100, 200, 1_000_000] {
+        print!("last of {n}: ");
+        search(&from_1_to(n), n);
+    }
+}
+```
+
+```output
+63 in 1..100: 6 guesses
+last of 100: 7 guesses
+last of 200: 8 guesses
+last of 1000000: 20 guesses
+```
+
+```notes
+3 = "Signed: at the end of the list high drops to -1, and in a usize that would be an error."
+5 = "As long as someone is left to look at."
+6 = "Why not (low + high) / 2? Ch. 3."
+14 = "The middle was already checked: cut with ±1."
+```
+
 ## incidente-busca-cliente.log
 
 {{quiz:c1-incident-1}}
@@ -180,6 +232,47 @@ k=1000: 1,000,000,000 x 19,951,500, sort wins
 ```notes
 10 = "k linear searches: k · n."
 12 = "Arrays.sort, O(n log n), plus k binary searches of log n."
+```
+
+```rust name=sort_pays_off.rs
+// thousands separator with a comma, as in the US
+fn with_commas(n: u64) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+fn main() {
+    let n: u64 = 1_000_000;
+    let log = (n as f64).log2();
+    for k in [1u64, 20, 1000] {
+        let linear = k * n;
+        let sort = (n as f64 * log + k as f64 * log).round() as u64;
+        let winner = if linear < sort { "linear" } else { "sort" };
+        println!(
+            "k={k}: {} x {}, {winner} wins",
+            with_commas(linear),
+            with_commas(sort)
+        );
+    }
+}
+```
+
+```output
+k=1: 1,000,000 x 19,931,589, linear wins
+k=20: 20,000,000 x 19,931,967, sort wins
+k=1000: 1,000,000,000 x 19,951,500, sort wins
+```
+
+```notes
+18 = "k linear searches: k · n."
+19 = "Sorting, O(n log n), plus k binary searches of log n."
 ```
 
 ```panel
@@ -285,6 +378,120 @@ title = "What binarySearch returns"
 lines = [
   "Found: index ≥ 0. Not found: **-(insertion point) - 1**, where to insert to keep the order.",
   "The **lower bound** variant, with a half-open range [lo, hi): the 1st position whose value is not less than the target, no candidate.",
+]
+```
+
+# Writing it bug-free and reading what the std returns {track=rust}
+
+- Every line comes from the invariant: if the target exists, it's between lo and hi, so a loop with < and cuts with mid + 1 and mid.
+- The middle is lo + (hi - lo) / 2: lo + hi overflows the integer, with a panic in debug and, in release, a wrap-around that returns a wrong value with no warning.
+- The std returns Ok(index) of any one occurrence, or Err(insertion point); for the first one, I use partition_point.
+
+## ideia.md
+
+```md
+# The invariant writes the code
+Invariant: **if the target exists, it is in [lo, hi)**, a half-open range.
+Start with `lo = 0` and `hi = a.len()`: the whole slice.
+`while lo < hi`: the range is not empty yet.
+Cuts `lo = mid + 1` and `hi = mid`: `a[mid]` was already checked, and the range always shrinks.
+Middle: `lo + (hi - lo) / 2`. Adding `lo + hi` goes past the type's largest value: a panic in debug; in release it wraps around and returns a wrong value, with no warning.
+In a `usize`, `mid - 1` with `mid == 0` overflows: the half-open range avoids the sum.
+Loop ended: the target doesn't exist, return `None`. Getting the ±1 wrong means an infinite loop or a skipped item.
+```
+
+```notes
+4 = "With lo == hi the range is empty: no item left to check."
+```
+
+## armadilha.rs
+
+{{quiz:c3-trap-2}}
+
+## safe_midpoint.rs
+
+```rust
+// 32-bit indices, like usize on wasm32
+fn naive_mid(lo: u32, hi: u32) -> Option<u32> {
+    Some(lo.checked_add(hi)? / 2)
+}
+
+fn safe_mid(lo: u32, hi: u32) -> u32 {
+    lo + (hi - lo) / 2
+}
+
+fn main() {
+    let (lo, hi): (u32, u32) = (3_000_000_000, 4_000_000_000);
+    println!("lo + hi: {:?}", lo.checked_add(hi));
+    println!("(lo + hi) / 2: {:?}", naive_mid(lo, hi));
+    println!("unchecked: {}", lo.wrapping_add(hi) / 2);
+    println!("lo + (hi - lo) / 2: {}", safe_mid(lo, hi));
+}
+```
+
+```output
+lo + hi: None
+(lo + hi) / 2: None
+unchecked: 1352516352
+lo + (hi - lo) / 2: 3500000000
+```
+
+```notes
+3 = "checked_add returns None on overflow, and the ? passes the None along."
+14 = "What release does without warning: a valid index, and a wrong one."
+```
+
+## first_occurrence.rs
+
+```rust
+fn first(a: &[i32], target: i32) -> Option<usize> {
+    let (mut lo, mut hi) = (0, a.len()); // half-open: [lo, hi)
+    let mut candidate = None;
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if a[mid] == target {
+            candidate = Some(mid);
+            hi = mid;
+        } else if a[mid] < target {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    candidate
+}
+
+fn main() {
+    let a = [10, 20, 20, 20, 30];
+    if let Ok(i) = a.binary_search(&20) {
+        println!("std, 20: Ok, a[i] = {}", a[i]);
+    }
+    println!("first, 20: {:?}", first(&a, 20));
+    println!("partition_point, 20: {}", a.partition_point(|&x| x < 20));
+    println!("std, 25: {:?}", a.binary_search(&25));
+}
+```
+
+```output
+std, 20: Ok, a[i] = 20
+first, 20: Some(1)
+partition_point, 20: 1
+std, 25: Err(4)
+```
+
+```notes
+7 = "Found it: save it and keep going left."
+20 = "With duplicates, the std returns any one occurrence: the contract doesn't say which."
+24 = "The 1st position where x < 20 stops holding: the first occurrence, with no loop to write."
+25 = "Err(4): the 25 would go in position 4. No Java-style -(p) - 1."
+```
+
+```panel
+kind = "text"
+title = "What binary_search returns"
+lines = [
+  "Found: **Ok(index)**. Not found: **Err(insertion point)**, where to insert to keep the order.",
+  "With duplicates, the Ok is any one occurrence. The first comes from **partition_point**.",
 ]
 ```
 

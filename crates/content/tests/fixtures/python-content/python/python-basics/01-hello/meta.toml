@@ -1,0 +1,26 @@
+id = "hello"
+order = 1
+techniques = []
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "hello.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "parse.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "syntax.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "tasks.py"
+role = "example"
+lang = "python"
