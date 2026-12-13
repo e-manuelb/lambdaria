@@ -69,7 +69,7 @@ jobs:
         run: |
           full=true
           if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
-            outside=$(git diff --name-only HEAD^1 HEAD | grep -v '^content/' || true)
+            outside=$(git diff --name-only --no-renames HEAD^1 HEAD | grep -v '^content/' || true)
             if [ -z "$outside" ]; then
               full=false
               echo "Content-only pull request: running the content check only."
