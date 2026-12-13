@@ -37,7 +37,7 @@ desc = "Ponha uma camada anticorrupção entre o seu modelo e um modelo alheio, 
 - Pense numa transportadora. Um **subdomínio** é uma área do que ela faz: planejar rotas, rastrear encomendas, cadastrar entregadores, enviar avisos, fazer login.
 - Subdomínio **central** (core): a parte que diferencia a empresa. É difícil de copiar e muda muito, porque a empresa busca sempre um jeito melhor.
 - Subdomínio **de suporte**: o negócio precisa dele, mas ele não dá vantagem. As regras são simples e o concorrente faz igual.
-- Subdomínio **genérico**: um problema resolvido, igual em todo lugar. Login e pagamento são exemplos.
+- Subdomínio **genérico**: um problema resolvido, igual em todo lugar. Login é um exemplo.
 - Faça três perguntas: isso nos diferencia? quão complexo é? com que frequência muda?
 - O tipo é do **negócio**, não do código. Um subdomínio pode mudar: o que era central vira genérico quando o mercado alcança.
 - O central vai para os melhores, feito em casa. O de suporte pode ser simples, ou terceirizado. O genérico se compra ou se adota.

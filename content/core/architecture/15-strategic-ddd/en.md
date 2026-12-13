@@ -37,7 +37,7 @@ desc = "Put an anti-corruption layer between your model and a foreign one, so fo
 - Take a courier company. A **subdomain** is one area of what it does: planning routes, tracking parcels, onboarding couriers, sending notices, logging in.
 - **Core** subdomain: the part that sets the company apart. It is hard to copy and it changes often, because the company keeps looking for a better way.
 - **Supporting** subdomain: the business needs it, but it gives no edge. The rules are simple and the competitor does the same.
-- **Generic** subdomain: a solved problem, the same everywhere. Login and payment are examples.
+- **Generic** subdomain: a solved problem, the same everywhere. Login is an example.
 - Ask three questions: does it make us different? how complex is it? how often does it change?
 - The type is about the **business**, not the code. A subdomain can drift: a once-core feature becomes generic when the market catches up.
 - Core goes to the best people, built in house. Supporting can be simple, or outsourced. Generic is bought or adopted.
