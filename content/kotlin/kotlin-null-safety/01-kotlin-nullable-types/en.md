@@ -109,7 +109,7 @@ dereference.kt:3:21: error: unsafe call on receiver of nullable type 'String?'. 
 
 ```md
 # Safe calls and Elvis
-- `alias?.length` is the length when `alias` has text, and `null` when it does not. Its type is `Int?`.
+- `nickname?.length` is the length when `alias` has text, and `null` when it does not. Its type is `Int?`.
 - A chain such as `guild?.leader?.pet?.name` stops at the first `null`. The rest is skipped, not run.
 - `value ?: fallback` is `value` when it is not null, and `fallback` when it is.
 - Put the Elvis at the end of a chain to get a plain type back: `guild?.leader?.name ?: "none"` is a `String`.
