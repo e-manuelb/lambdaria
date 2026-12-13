@@ -1,0 +1,123 @@
+id = "kotlin-functions-and-extensions"
+order = 3
+techniques = ["named-arguments-for-clarity", "default-arguments-over-overloads", "extensions-resolved-statically"]
+topic = "fundamentals"
+
+[npc_look]
+skin = "#d8a47f"
+hair = "#4a3a2c"
+shirt = "#5b6fb5"
+pants = "#2e3440"
+hat = "#c9b458"
+beard = true
+beard_color = "#4a3a2c"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "funcoes.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "erro_unit.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc erro_unit.kt"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "argumentos.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "troca.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "lista_variavel.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "incidente-troca.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "locais.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "infixa.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "extensoes.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "estatica.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "armadilha-membro.kt"
+role = "trap"
+lang = "kotlin"
+slot = "c4-trap-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "importacoes.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "receptor_errado.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc receptor_errado.kt"

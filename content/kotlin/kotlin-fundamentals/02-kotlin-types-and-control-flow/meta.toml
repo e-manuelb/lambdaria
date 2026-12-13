@@ -1,0 +1,130 @@
+id = "kotlin-types-and-control-flow"
+order = 2
+techniques = ["int-overflow-is-silent", "exact-arithmetic-at-the-edges", "if-and-when-are-expressions"]
+topic = "fundamentals"
+
+[npc_look]
+skin = "#c68a5e"
+hair = "#3b2a1e"
+shirt = "#7a4fa3"
+pants = "#2e2e3a"
+hat = "#d9b44a"
+glasses = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "numeros.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "ampliacao.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc ampliacao.kt"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "estouro.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "divisao.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "incidente-total.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters.files]]
+name = "armadilha-soma.kt"
+role = "trap"
+lang = "kotlin"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "caracteres.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "char_numero.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc char_numero.kt"
+
+[[chapters.files]]
+name = "incidente-ordem.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters.files]]
+name = "armadilha-indice.kt"
+role = "trap"
+lang = "kotlin"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "expressoes.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "incidente-intervalo.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "sem_sinal.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "unidade.kt"
+role = "example"
+lang = "kotlin"

@@ -1,0 +1,131 @@
+id = "kotlin-first-program"
+order = 1
+techniques = ["read-the-first-diagnostic", "val-by-default", "templates-not-concatenation"]
+topic = "fundamentals"
+
+[npc_look]
+skin = "#d9a577"
+hair = "#4a2f6b"
+shirt = "#7a56c2"
+pants = "#2f3a4a"
+hat = "#c9b8e8"
+glasses = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "principal.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc principal.kt -include-runtime -d principal.jar && java -jar principal.jar"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "valores.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc valores.kt -include-runtime -d valores.jar && java -jar valores.jar"
+
+[[chapters.files]]
+name = "armadilha.kt"
+role = "trap"
+lang = "kotlin"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "sem_var.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc sem_var.kt"
+
+[[chapters.files]]
+name = "dois_erros.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc dois_erros.kt"
+
+[[chapters.files]]
+name = "aviso.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc -Werror aviso.kt"
+
+[[chapters.files]]
+name = "incidente-erros.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "textos.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc textos.kt -include-runtime -d textos.jar && java -jar textos.jar"
+
+[[chapters.files]]
+name = "armadilha-modelo.kt"
+role = "trap"
+lang = "kotlin"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incidente-stdout.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ola.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc ola.kt -d out && javap -c -p -cp out OlaKt"
+
+[[chapters.files]]
+name = "queda.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc queda.kt -include-runtime -d queda.jar && java -jar queda.jar"
+
+[[chapters.files]]
+name = "incidente-runtime.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

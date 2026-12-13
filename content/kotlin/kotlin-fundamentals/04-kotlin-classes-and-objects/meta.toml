@@ -1,0 +1,127 @@
+id = "kotlin-classes-and-objects"
+order = 4
+techniques = ["keep-state-behind-accessors", "final-by-default", "no-open-calls-in-init"]
+topic = "fundamentals"
+
+[npc_look]
+skin = "#8d5a3b"
+hair = "#3a2a1f"
+shirt = "#2f6f8f"
+pants = "#4a4440"
+hat = "#d9a441"
+beard = true
+beard_color = "#3a2a1f"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "jogador.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "heroi.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "heroi_setter.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc heroi_setter.kt"
+
+[[chapters.files]]
+name = "armadilha-publica.kt"
+role = "trap"
+lang = "kotlin"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incidente-hp.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "inimigo_final.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc inimigo_final.kt"
+
+[[chapters.files]]
+name = "inimigos.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "armadilha-override.kt"
+role = "trap"
+lang = "kotlin"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "nivel.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "nivel_privado.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc nivel_privado.kt"
+
+[[chapters.files]]
+name = "incidente-ids.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ordem_init.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "incidente-meio-pronto.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

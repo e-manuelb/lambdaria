@@ -23,8 +23,8 @@ content/
 │           ├── pt.md          the lesson in Portuguese
 │           └── en.md          the lesson in English
 ├── java/                      the Java track, same layout, 2 islands (jvm, spring)
-├── rust/                      the Rust track, same layout, 8 islands (no masters yet)
-├── kotlin/                    the Kotlin track, same layout, 8 islands (no masters yet)
+├── rust/                      the Rust track, same layout, 8 islands
+├── kotlin/                    the Kotlin track, same layout, 8 islands (island 1 has masters)
 ├── js-ts/                     the JavaScript and TypeScript track, same layout, 8 islands (no masters yet)
 ├── go/                        the Go track, same layout, 8 islands (no masters yet)
 ├── python/                    the Python track, same layout, 8 islands (no masters yet)
@@ -40,11 +40,11 @@ Counts, from `lambdaria-content stats` (the same for PT and EN):
 |---|---|
 | Tracks | 7 |
 | Islands | 54 (12 core, 2 Java, 8 Rust, 8 Kotlin, 8 JS/TS, 8 Go, 8 Python) |
-| Masters | 147 |
-| Chapters | 719 |
-| Extra chapters | 147 |
-| Techniques | 439 |
-| Example files | 663 |
+| Masters | 166 |
+| Chapters | 814 |
+| Extra chapters | 166 |
+| Techniques | 514 |
+| Example files | 828 |
 | Recorded outputs (per language) | 652 (459 Java and 189 Rust, run by `run-examples`; 4 shell) |
 
 The questions, traps, incidents and bosses are counted by the same command
