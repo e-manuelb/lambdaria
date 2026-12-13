@@ -1,0 +1,140 @@
+id = "rust-async-in-practice"
+order = 4
+techniques = ["pick-the-mutex-by-await", "keep-futures-send", "bound-every-wait"]
+topic = "concurrency"
+
+[npc_look]
+skin = "#a9744f"
+hair = "#2d2a32"
+shirt = "#3b6b8f"
+pants = "#4a3b2c"
+hat = "#1f2a44"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["rust-async-await#3"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "contagem_comum.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin contagem_comum"
+deps = ["tokio"]
+
+[[chapters.files]]
+name = "livro_async.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin livro_async"
+deps = ["tokio"]
+
+[[chapters]]
+index = 2
+prerequisites = ["rust-threads-send-sync#4"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "rc_atraves_await.rs"
+role = "example"
+lang = "rust"
+command = "cargo build --bin rc_atraves_await"
+deps = ["tokio"]
+
+[[chapters.files]]
+name = "escopo_curto.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin escopo_curto"
+deps = ["tokio"]
+
+[[chapters.files]]
+name = "armadilha.rs"
+role = "trap"
+lang = "rust"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+prerequisites = ["rust-async-await#3"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "desistir_tarde.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin desistir_tarde"
+deps = ["tokio"]
+
+[[chapters.files]]
+name = "descarte_cancela.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin descarte_cancela"
+deps = ["tokio"]
+
+[[chapters.files]]
+name = "incidente-cotacao.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["rust-channels#4"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "watch_fechar.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin watch_fechar"
+deps = ["tokio"]
+
+[[chapters.files]]
+name = "sino_geral.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin sino_geral"
+deps = ["tokio"]
+
+[[chapters]]
+index = 5
+prerequisites = ["rust-channels#4"]
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "fluxo_recv.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin fluxo_recv"
+deps = ["tokio"]
+
+[[chapters.files]]
+name = "pulso_firme.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin pulso_firme"
+deps = ["tokio"]
