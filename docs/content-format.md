@@ -45,9 +45,12 @@ check with the content check (`content check content`) alone: the format,
 PT/EN parity and EN completeness. Format, clippy, tests and the client build
 are skipped, but `ci` still reports success. The `content` workflow runs the
 examples of the track touched (`java-examples` for `content/java/`,
-`rust-examples` for `content/rust/`); shared content such as `content/core/`
-runs every track. Any other pull request runs the full `ci` and every
-example job. A push to `main` always runs the full `ci`, so the staging
+`rust-examples` for `content/rust/`, `kotlin-examples` for
+`content/kotlin/`); a changed core master runs every track that has code in
+it. Each job runs only the masters the pull request changed (`run-examples
+--masters`), or its full set when an island or track file changed; the
+rules are in `.github/scripts/content-scope.sh`. Any other pull request
+runs the full `ci` and every example job. A push to `main` always runs the full `ci`, so the staging
 deploy, which waits for it, still happens after a content-only merge.
 
 ## How content reaches the game

@@ -290,6 +290,10 @@ trait (unchanged). Its data is in `crates/content/data/kotlin-examples/`.
   (Ktor and PostgreSQL included) take 7 s cold and 4 s warm; 60 small
   examples take 12 s cold and 5 s warm, about 0.12 s per compile and
   0.05 s per run. About 380 examples project to under 2 minutes cold.
+- CI: a `kotlin-examples` job in `content.yml`, scoped like the Java and
+  Rust jobs by `.github/scripts/content-scope.sh` (`kotlin` and `kt`
+  fences): a pull request runs it for `content/kotlin/` or a core master
+  with Kotlin code, and only for the masters it changed (`--masters`).
 
 ### The five command shapes
 
