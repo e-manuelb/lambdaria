@@ -1199,6 +1199,59 @@ pub fn App() -> impl IntoView {
         claim(false, Box::new(move || play(chosen)));
     };
 
+    // A master's lesson, fetched when its dialogue opens (spec 12.4) and
+    // kept for the visit.
+    let load_lesson = move |id: MasterId| {
+        let in_lang = lang.get_untracked();
+        if let Some(cached) = cache.with_value(|c| c.lesson(in_lang, &id)) {
+            lesson.set(Load::Ready(cached));
+            return;
+        }
+        lesson.set(Load::Loading);
+        spawn_local(async move {
+            let answer = content::fetch_lesson(&api::api_base(SERVER_URL), &id, in_lang).await;
+            let loaded = match answer {
+                Ok(fetched) => {
+                    let mut kept = None;
+                    cache.update_value(|c| kept = Some(c.put_lesson(in_lang, fetched)));
+                    kept.map_or(Load::Failed, Load::Ready)
+                }
+                Err(_) => Load::Failed,
+            };
+            // Only if that master's dialogue is still the one open.
+            let still = lessons.with_untracked(|open| match open {
+                Some(Lessons::Dialogue(head, _)) | Some(Lessons::Review(head)) => head.id == id,
+                _ => false,
+            });
+            if still {
+                lesson.set(loaded);
+            }
+        });
+    };
+    // A master's dialogue opens, from the catalog or from the map (M4
+    // Task 13: a walk to the master ended, or Enter in front of it).
+    let open_master = Callback::new(move |id: MasterId| {
+        let head = outline.with_untracked(|o| match o {
+            Load::Ready(o) => find_master(o, &id).cloned(),
+            _ => None,
+        });
+        let Some(head) = head else {
+            return;
+        };
+        let mut finished = None;
+        study.update(|s| finished = s.take_finished(&id));
+        lessons.set(Some(Lessons::Dialogue(Box::new(head), finished)));
+        load_lesson(id);
+    });
+    // From the map, only while no lesson window is open: a window over the
+    // game is not replaced by a walk that ended behind it.
+    let master_from_map = Callback::new(move |id: MasterId| {
+        if lessons.with_untracked(Option::is_none) && !replaced.get_untracked() {
+            pop.set(None);
+            open_master.run(id);
+        }
+    });
+
     // The boat (M4 Task 10): its panel opens over the game, unless a
     // lesson window is open; the outline is fetched if it is not here yet.
     let open_dock = Callback::new(move |()| {
@@ -1242,6 +1295,7 @@ pub fn App() -> impl IntoView {
                         receive(msg);
                     }
                 }),
+                on_master: master_from_map,
             };
             scene_slot.set_value(scene::start(canvas, minimap, to_hud));
             // `?map=<id>` and `?artSheet` in a debug build need no server:
@@ -1249,6 +1303,14 @@ pub fn App() -> impl IntoView {
             #[cfg(debug_assertions)]
             if crate::debug::needs_no_server(&window().location().search().unwrap_or_default()) {
                 screen.set(Screen::Plaza);
+                // An island's map (`?map=island_jvm`) shows its masters:
+                // the outline still comes from the server's content API.
+                if let Some(island) =
+                    crate::debug::forced_island(&window().location().search().unwrap_or_default())
+                {
+                    here.set(Some(island));
+                    load_outline();
+                }
                 return;
             }
             // Book ch. 17 (async): the request runs in the background; the
@@ -1279,6 +1341,65 @@ pub fn App() -> impl IntoView {
                 }
             });
         }
+    });
+
+    // The island's masters stand on its map (M4 Task 13): in content
+    // order, with their markers from the progress and the reviews due, and
+    // again whenever one of those, the island or the language changes.
+    Effect::new(move |_| {
+        let island = here.get();
+        let guest = account.with(Option::is_none);
+        let list = match (&island, &*outline.read()) {
+            (Some(island), Load::Ready(o)) => study.with(|s| {
+                crate::masters::island_masters(o, island, s.progress(), s.reviews_due(), guest)
+            }),
+            _ => Vec::new(),
+        };
+        scene_slot.with_value(|scene| {
+            if let Some(scene) = scene {
+                scene.set_masters(island.clone(), list);
+            }
+        });
+    });
+    // `?talk=<k>` (debug builds, `debug.rs`): master k's dialogue opens
+    // once the island's outline is here, as after a walk to the master.
+    #[cfg(debug_assertions)]
+    {
+        let talked = StoredValue::new(false);
+        Effect::new(move |_| {
+            let Some(k) = crate::debug::talk_to(&window().location().search().unwrap_or_default())
+            else {
+                return;
+            };
+            let id = match (here.get(), &*outline.read()) {
+                (Some(island), Load::Ready(o)) => {
+                    crate::masters::island_masters(o, &island, &Progress::default(), &[], false)
+                        .get(k.saturating_sub(1))
+                        .map(|m| m.id.clone())
+                }
+                _ => None,
+            };
+            if let Some(id) = id
+                && !talked.get_value()
+            {
+                talked.set_value(true);
+                open_master.run(id);
+            }
+        });
+    }
+    // While a master's dialogue is open, your own name is not drawn: it
+    // would sit on the master you talk to (the M4 reference).
+    Effect::new(move |_| {
+        let talking = lessons.with(|l| matches!(l, Some(Lessons::Dialogue(..))));
+        scene_slot.with_value(|scene| {
+            if let Some(scene) = scene {
+                scene.set_talking(talking);
+            }
+        });
+    });
+    // Whether Enter talks to a master rather than opening the chat.
+    let master_near = Callback::new(move |()| {
+        scene_slot.with_value(|scene| scene.as_ref().is_some_and(|s| s.master_near()))
     });
 
     let send_chat = Callback::new(move |msg: ClientMsg| {
@@ -1403,35 +1524,6 @@ pub fn App() -> impl IntoView {
     let close_menu = Callback::new(move |()| menu_open.set(false));
     let on_undone = Callback::new(move |done: Toast| show(toast, done));
 
-    // A master's lesson, fetched when its dialogue opens (spec 12.4) and
-    // kept for the visit.
-    let load_lesson = move |id: MasterId| {
-        let in_lang = lang.get_untracked();
-        if let Some(cached) = cache.with_value(|c| c.lesson(in_lang, &id)) {
-            lesson.set(Load::Ready(cached));
-            return;
-        }
-        lesson.set(Load::Loading);
-        spawn_local(async move {
-            let answer = content::fetch_lesson(&api::api_base(SERVER_URL), &id, in_lang).await;
-            let loaded = match answer {
-                Ok(fetched) => {
-                    let mut kept = None;
-                    cache.update_value(|c| kept = Some(c.put_lesson(in_lang, fetched)));
-                    kept.map_or(Load::Failed, Load::Ready)
-                }
-                Err(_) => Load::Failed,
-            };
-            // Only if that master's dialogue is still the one open.
-            let still = lessons.with_untracked(|open| match open {
-                Some(Lessons::Dialogue(head, _)) | Some(Lessons::Review(head)) => head.id == id,
-                _ => false,
-            });
-            if still {
-                lesson.set(loaded);
-            }
-        });
-    };
     let open_catalog = move || {
         pop.set(None);
         menu_open.set(false);
@@ -1510,19 +1602,7 @@ pub fn App() -> impl IntoView {
     // Book ch. 13 (closures as handlers): each callback is a closure the
     // catalog or the dialogue calls; it captures only `Copy` handles.
     let catalog_actions = CatalogActions {
-        open_master: Callback::new(move |id: MasterId| {
-            let head = outline.with_untracked(|o| match o {
-                Load::Ready(o) => find_master(o, &id).cloned(),
-                _ => None,
-            });
-            let Some(head) = head else {
-                return;
-            };
-            let mut finished = None;
-            study.update(|s| finished = s.take_finished(&id));
-            lessons.set(Some(Lessons::Dialogue(Box::new(head), finished)));
-            load_lesson(id);
-        }),
+        open_master,
         fight: Callback::new(start_battle),
         retry: Callback::new(move |()| load_outline()),
         sign_in: on_sign_in,
@@ -2008,7 +2088,8 @@ pub fn App() -> impl IntoView {
         Screen::Plaza => view! {
             <ChatPanel lang=lang log=chat_log gate=gate send=send_chat on_typing=on_typing
                 layout=layout on_menu=on_menu selected=selected
-                on_lessons=Callback::new(move |()| open_catalog()) keys_taken=keys_taken />
+                on_lessons=Callback::new(move |()| open_catalog()) keys_taken=keys_taken
+                master_near=master_near />
         }
         .into_any(),
     };

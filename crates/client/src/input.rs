@@ -578,6 +578,9 @@ pub enum KeyIntent {
     Walk(Dir),
     /// Enter: open the chat and put the cursor in its field.
     OpenChat,
+    /// Enter while you stand in front of a master (M4 Task 13): open the
+    /// master's dialogue instead of the chat.
+    Talk,
     /// L: open the lesson catalog (M3 Task 15), as the Lessons button's
     /// hint says.
     OpenLessons,
@@ -622,12 +625,23 @@ pub fn key_intent(key: &str, code: &str, typing: bool) -> KeyIntent {
 
 /// Like [`key_intent`], for the world and the chat behind the windows:
 /// while `panel_open` (a panel that takes the keys for itself, the boss
-/// battle), no key steps, gestures or opens the chat.
-pub fn world_key_intent(key: &str, code: &str, typing: bool, panel_open: bool) -> KeyIntent {
+/// battle), no key steps, gestures or opens the chat. While `by_master`
+/// (you stand in front of a master, the walk over), Enter talks to the
+/// master rather than opening the chat.
+pub fn world_key_intent(
+    key: &str,
+    code: &str,
+    typing: bool,
+    panel_open: bool,
+    by_master: bool,
+) -> KeyIntent {
     if panel_open {
         return KeyIntent::Nothing;
     }
-    key_intent(key, code, typing)
+    match key_intent(key, code, typing) {
+        KeyIntent::OpenChat if by_master => KeyIntent::Talk,
+        intent => intent,
+    }
 }
 
 /// A press that moved farther than this, in CSS pixels, is a drag.
@@ -1261,22 +1275,22 @@ mod tests {
             ("ArrowLeft", "ArrowLeft"),
         ] {
             assert_eq!(
-                world_key_intent(key, code, false, true),
+                world_key_intent(key, code, false, true, false),
                 KeyIntent::Nothing,
                 "{key}"
             );
         }
         // No panel: the usual intents.
         assert_eq!(
-            world_key_intent("1", "Digit1", false, false),
+            world_key_intent("1", "Digit1", false, false, false),
             KeyIntent::Gesture(Gesture::Wave)
         );
         assert_eq!(
-            world_key_intent("ArrowLeft", "ArrowLeft", false, false),
+            world_key_intent("ArrowLeft", "ArrowLeft", false, false, false),
             KeyIntent::Walk(Dir::Left)
         );
         assert_eq!(
-            world_key_intent("Enter", "Enter", false, false),
+            world_key_intent("Enter", "Enter", false, false, false),
             KeyIntent::OpenChat
         );
     }

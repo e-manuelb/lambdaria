@@ -191,6 +191,9 @@ pub fn ChatPanel(
     /// A panel over the game takes the keys (the boss battle): Enter is
     /// its own, not the chat's.
     keys_taken: Signal<bool>,
+    /// Whether you stand in front of a master (M4 Task 13): Enter then
+    /// opens the master's dialogue (`scene.rs`), not the chat.
+    master_near: Callback<(), bool>,
 ) -> impl IntoView {
     let input = NodeRef::<Input>::new();
     let list = NodeRef::<Ol>::new();
@@ -260,7 +263,8 @@ pub fn ChatPanel(
             .as_ref()
             .is_some_and(|el| is_typing_target(&el.tag_name(), el.is_content_editable()));
         let taken = keys_taken.get_untracked();
-        match world_key_intent(&e.key(), &e.code(), in_field, taken) {
+        let by_master = !in_field && master_near.run(());
+        match world_key_intent(&e.key(), &e.code(), in_field, taken, by_master) {
             KeyIntent::OpenChat => {
                 // A focused button takes Enter for itself.
                 if target.is_some_and(|el| el.tag_name().eq_ignore_ascii_case("BUTTON")) {
@@ -277,6 +281,7 @@ pub fn ChatPanel(
             }
             KeyIntent::Gesture(_)
             | KeyIntent::Walk(_)
+            | KeyIntent::Talk
             | KeyIntent::OpenLessons
             | KeyIntent::OpenBackpack
             | KeyIntent::Nothing => {}

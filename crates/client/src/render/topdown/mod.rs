@@ -41,6 +41,7 @@ pub mod cache;
 pub mod floors;
 mod indoor;
 mod island;
+pub mod markers;
 pub mod minimap;
 pub mod night;
 pub mod objects;

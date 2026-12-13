@@ -99,6 +99,11 @@
 //!   frame a shot as the reference does). With `?hour=H` for the night, and `?zoom=N` to
 //!   force the zoom (`?zoom=1` in a 1536 × 1152 window shows the whole JVM
 //!   island).
+//! - `?masters=new,done,review,none` (M4 Task 13): the island masters
+//!   wear these markers, in that order and again from the start, whatever
+//!   the progress says. With `?map=island_jvm` the island's masters stand
+//!   on it (the outline comes from the server's content API), and
+//!   `&talk=<k>` opens master k's dialogue once it is loaded.
 //! - `?artSheet` (M4 Task 9): instead of the game, the island and arena
 //!   art (`draw_art_sheet`): every new object kind alone, the boat's,
 //!   braziers' and roaster smoke's frames, the four drying floors and the
@@ -108,6 +113,7 @@
 //! here need no translation keys. The sheet has no captions; the
 //! screenshot notes describe its layout.
 
+use lambdaria_shared::content::{IslandRef, Track};
 use lambdaria_shared::map::{self, Map, ObjectKind, spawn_of};
 use lambdaria_shared::protocol::{
     Gesture, Look, MAX_PATH, MessageId, PlayerId, PlayerView, RoomKind, RoomName, ServerMsg,
@@ -119,6 +125,7 @@ use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement};
 use lambdaria_shared::Lang;
 
 use crate::api::{HiddenKind, HiddenRow};
+use crate::masters::{IslandMaster, Marker};
 use crate::render::cache::FramePaint;
 use crate::render::color::Rgba;
 use crate::render::paint::Paint;
@@ -149,6 +156,9 @@ pub struct Debug {
     /// The canvas size and night the art sheet was last drawn for: it is
     /// drawn again only when they change, not every frame.
     pub art_sheet_drawn: Option<(u32, u32, bool)>,
+    /// `?masters=new,done,review,none`: the island masters' markers, in
+    /// that order and again from the start (M4 Task 13).
+    markers: Vec<Marker>,
 }
 
 impl Debug {
@@ -181,7 +191,21 @@ impl Debug {
             trace: has("trace"),
             art_sheet: has("artSheet"),
             art_sheet_drawn: None,
+            markers: param(query, "masters")
+                .map(|list| list.split(',').filter_map(marker_named).collect())
+                .unwrap_or_default(),
         }
+    }
+
+    /// The island's masters with the markers `?masters=` asks for, cycled
+    /// over the list; as they are without it.
+    pub fn force_markers(&self, mut list: Vec<IslandMaster>) -> Vec<IslandMaster> {
+        // Book ch. 13 (iterators): `cycle` repeats the markers for as many
+        // masters as there are; `zip` stops at the end of the masters.
+        for (master, marker) in list.iter_mut().zip(self.markers.iter().cycle()) {
+            master.marker = *marker;
+        }
+        list
     }
 
     /// After a `Welcome` to the plaza: puts the demo guests in the room,
@@ -223,6 +247,39 @@ impl Debug {
 /// `?artSheet`): the app then skips the entry screen and never connects.
 pub fn needs_no_server(query: &str) -> bool {
     crate::scene::parse_map(query).is_some() || Debug::from_query(query).art_sheet
+}
+
+/// The value of `name=` in a URL query, if any.
+fn param<'q>(query: &'q str, name: &str) -> Option<&'q str> {
+    query
+        .trim_start_matches('?')
+        .split('&')
+        .find_map(|pair| pair.strip_prefix(name)?.strip_prefix('='))
+}
+
+/// A marker by its name in `?masters=`.
+fn marker_named(name: &str) -> Option<Marker> {
+    match name {
+        "new" => Some(Marker::New),
+        "done" => Some(Marker::Done),
+        "review" => Some(Marker::Review),
+        "none" => Some(Marker::None),
+        _ => None,
+    }
+}
+
+/// `?map=island_jvm` (M4 Task 13): the island whose map is forced, so its
+/// masters stand on it.
+pub fn forced_island(query: &str) -> Option<IslandRef> {
+    (crate::scene::parse_map(query)? == map::ISLAND_JVM)
+        .then(|| IslandRef::new(Track::Java, "jvm").ok())
+        .flatten()
+}
+
+/// `?talk=<k>` (M4 Task 13): the island's master `k` (from 1) talks to you
+/// once the outline is here, as after a walk to it.
+pub fn talk_to(query: &str) -> Option<usize> {
+    param(query, "talk")?.parse().ok().filter(|k| *k >= 1)
 }
 
 /// The first id of the demo guests, far above the server's.

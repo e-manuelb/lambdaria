@@ -34,6 +34,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+use lambdaria_shared::content::{IslandRef, MasterId};
 use lambdaria_shared::lesson::NpcLookView;
 use lambdaria_shared::map::{self, Map, NpcFacing, NpcRole, TilePos, maps, spawn_of};
 use lambdaria_shared::protocol::{
@@ -58,6 +59,7 @@ use crate::input::{
     self, Click, Dir, KeyIntent, KeyStep, Keys, Markers, PendingSit, PlayerHit, Seq, SitDue, Tap,
     Taps,
 };
+use crate::masters::{self, IslandMaster, Marker, PendingTalk, Placed, Placement, Talk, TalkDue};
 use crate::net::Link;
 use crate::render::bubble_layout::{self, Ask, HUD_MARGIN, MAX_W, MAX_W_PHONE, NARROW_W, Speaker};
 use crate::render::bubbles::{self, BUBBLE_FONT, Bubbles, Content};
@@ -68,13 +70,13 @@ use crate::render::life::night;
 use crate::render::life::top::{self, Fade};
 use crate::render::marker;
 use crate::render::names::{
-    self, NPC_PILL, NPC_TEXT, NameTag, PILL_H, PILL_RADIUS, Pill, npc_key, pill_alpha,
+    self, MASTER_FONT, MASTER_GOLD, MASTER_PLATE, MASTER_TEXT, NPC_PILL, NPC_TEXT, NameTag, PILL_H,
+    PILL_RADIUS, Pill, pill_alpha,
 };
 use crate::render::order::{self, Backrest, DepthKey, Footprint};
 use crate::render::paint::Paint;
 use crate::render::palette::Palette;
 use crate::render::rect::Rect;
-use crate::render::topdown::anchor;
 use crate::render::topdown::cache::{MiniArt, TopDownState, to_canvas};
 use crate::render::topdown::minimap::{self, TopMinimap};
 use crate::render::topdown::palette::VOID;
@@ -82,6 +84,7 @@ use crate::render::topdown::sprite::{
     self as top_sprite, Act, Heading, Pose as TopPose, SpriteKey as TopKey,
 };
 use crate::render::topdown::{self, TILE, floors, sea};
+use crate::render::topdown::{anchor, markers as signs};
 use crate::ui::dock::{self, BoatTap, DockWatch};
 use crate::ui::npc::portrait_look;
 use crate::ui::{Anchor, Picked};
@@ -91,13 +94,6 @@ use crate::world::{Drawn, Point, World};
 /// The names are drawn in CSS pixels (see `draw_names`), so the font is
 /// one fixed string, never built per frame.
 const NAME_FONT: &str = "600 12px system-ui, -apple-system, sans-serif";
-/// A master's name tag (spec 11, the reference's labels): a gold pill
-/// with a gold border and light gold text, and a yellow "!" above it.
-const MASTER_PILL: &str = "rgba(90, 62, 10, 0.9)";
-const MASTER_GOLD: &str = "#f2c14a";
-const MASTER_TEXT: &str = "#ffe08a";
-const BANG_INK: &str = "#1d1a24";
-
 /// How the name layer measures heads and bodies at the current zoom.
 // Book ch. 5 (structs): two settings passed as one value.
 #[derive(Debug, Clone, Copy)]
@@ -106,21 +102,34 @@ struct NameStyle {
     head: (i32, i32),
     /// Half a body's width on screen, for taps.
     body_half: i32,
+    /// The scene's zoom (device pixels per art pixel), for the masters'
+    /// signs.
+    zoom: i32,
 }
 
-/// A master's yellow "!" in its dark outline, its top at `top`, centred on
-/// `cx` (CSS pixels); it bobs 2 pixels about three times a second.
-fn draw_bang(ctx: &CanvasRenderingContext2d, cx: i32, top: i32, now: f64) {
-    let (w, h) = (anchor::BANG_W, anchor::BANG_H);
-    let y = top + ((now / 350.0) as i64 % 2) as i32 * 2;
-    let rect = |x: i32, y: i32, w: i32, h: i32, c: &str| {
-        ctx.set_fill_style_str(c);
-        ctx.fill_rect(x.into(), y.into(), w.into(), h.into());
-    };
-    rect(cx - w / 2 - 1, y, w + 2, h + 2, BANG_INK);
-    rect(cx - w / 2, y + 1, w, h, MASTER_GOLD);
-    rect(cx - 1, y + 3, 3, 6, BANG_INK);
-    rect(cx - 1, y + h - 3, 3, 2, BANG_INK);
+/// A master's gold tag in the box `r` (CSS pixels): the frame with its
+/// corners cut and the plate inside (`names::gold_tag`).
+fn draw_gold_tag(ctx: &CanvasRenderingContext2d, r: Rect) {
+    let tag = names::gold_tag(r);
+    let fill = |r: Rect| ctx.fill_rect(r.x.into(), r.y.into(), r.w.into(), r.h.into());
+    ctx.set_fill_style_str(MASTER_GOLD);
+    tag.frame.into_iter().for_each(fill);
+    ctx.set_fill_style_str(MASTER_PLATE);
+    fill(tag.plate);
+}
+
+/// The masters of the island you are on (M4 Task 13), as the app last
+/// sent them, and where they stand.
+#[derive(Debug, Default)]
+struct IslandCrew {
+    /// The island, and the map it is played on (`world::map_of`).
+    island: Option<IslandRef>,
+    map: Option<&'static str>,
+    list: Vec<IslandMaster>,
+    placement: Placement,
+    /// The islands whose leftover masters were already warned about, so
+    /// the console says it once per island, not once per update.
+    warned: Vec<IslandRef>,
 }
 
 /// The door veil and its panel (HUD sheet, M1.5 Task 3): the veil's dark,
@@ -230,9 +239,18 @@ pub struct Scene {
     /// Where the boat's hint goes this frame, in CSS pixels (its arrow's
     /// tip), when the player is near the boat.
     boat_hint: Cell<Option<(i32, i32)>>,
-    /// How the map's NPCs look (the ferryman; masters come with M4 Task
-    /// 13).
+    /// How the ferryman looks (each master has its own look, `masters`).
     npc_look: Look,
+    /// The island's masters on their spots (M4 Task 13).
+    masters: RefCell<IslandCrew>,
+    /// A master's dialogue asked for by a click on the master, opened once
+    /// the walk to the tile in front of it is over.
+    pending_talk: RefCell<Option<PendingTalk>>,
+    /// Opens a master's dialogue (`app.rs`, the catalog's own action).
+    on_master: Callback<MasterId>,
+    /// A master's dialogue is open: your own name is not drawn, as it
+    /// would sit on the master.
+    talking: Cell<bool>,
     seq: RefCell<Seq>,
     markers: RefCell<Markers>,
     /// A sit asked for by a tap on a seat, sent once the walk there ends.
@@ -377,6 +395,7 @@ impl Scene {
             on_pick,
             on_dock,
             on_landed,
+            on_master,
         } = hud;
         let palette = Palette::plaza();
         let query = web_sys::window()
@@ -426,6 +445,10 @@ impl Scene {
             dock_watch: Cell::new(DockWatch::default()),
             boat_hint: Cell::new(None),
             npc_look: ferryman_look(),
+            masters: RefCell::new(IslandCrew::default()),
+            pending_talk: RefCell::new(None),
+            on_master,
+            talking: Cell::new(false),
             seq: RefCell::new(Seq::default()),
             markers: RefCell::new(Markers::default()),
             pending_sit: Cell::new(None),
@@ -492,6 +515,169 @@ impl Scene {
         *self.link.borrow_mut() = Some(link);
     }
 
+    /// The masters of `island` (in content order, with their markers), or
+    /// `None` off the islands. Each stands on its spot of the island's map
+    /// (`masters::place`); the ones without a spot stay in the catalog,
+    /// and the console says so once per island.
+    pub fn set_masters(&self, island: Option<IslandRef>, list: Vec<IslandMaster>) {
+        // `?masters=new,done,review,none` (debug builds, `debug.rs`): the
+        // markers of the screenshots, whatever the progress says.
+        #[cfg(debug_assertions)]
+        let list = self.debug.borrow().force_markers(list);
+        let mut crew = self.masters.borrow_mut();
+        if crew.island == island && crew.list == list {
+            return;
+        }
+        let map = island
+            .clone()
+            .and_then(|i| world::map_of(&Place::Island(i)));
+        crew.placement = match map.and_then(|id| maps().get(id)) {
+            Some(map) => masters::place(map, &list),
+            // An island this build has no map for: nobody stands anywhere.
+            None => Placement {
+                placed: Vec::new(),
+                catalog_only: list.iter().map(|m| m.id.clone()).collect(),
+            },
+        };
+        if let Some(island) = &island
+            && !crew.warned.contains(island)
+            && let Some(line) = masters::leftover_warning(island, &crew.placement.catalog_only)
+        {
+            web_sys::console::warn_1(&line.into());
+            crew.warned.push(island.clone());
+        }
+        crew.map = map;
+        crew.island = island;
+        crew.list = list;
+    }
+
+    /// Whether a master's dialogue is open (`app.rs`).
+    /// The frame loop always runs, so the next frame shows it.
+    pub fn set_talking(&self, talking: bool) {
+        self.talking.set(talking);
+    }
+
+    /// Runs `f` on the masters standing on the map you are on now (none
+    /// when the masters sent are another map's).
+    // Book ch. 13 (closures): the caller's closure reads the list while
+    // the `RefCell` is borrowed, so nothing is cloned to look at it.
+    fn with_placed<R>(&self, f: impl FnOnce(&[Placed]) -> R) -> R {
+        let crew = self.masters.borrow();
+        if crew.map == Some(self.map_id.get()) {
+            f(&crew.placement.placed)
+        } else {
+            f(&[])
+        }
+    }
+
+    /// The master drawn under NPC id `id`, if that NPC is a master.
+    fn master_of(&self, id: PlayerId) -> Option<Placed> {
+        if !is_npc(id) {
+            return None;
+        }
+        let npc = self.map.get().npcs().get((id.0 - NPC_IDS) as usize)?;
+        if npc.role != NpcRole::Master {
+            return None;
+        }
+        self.with_placed(|placed| masters::master_at(placed, npc.at).cloned())
+    }
+
+    /// The sign over `id`'s tag when `id` is drawn as a master: one of the
+    /// island's masters, or (debug builds) the `?bubbles` guest.
+    fn master_marker(&self, id: PlayerId) -> Option<Marker> {
+        #[cfg(debug_assertions)]
+        if self.debug.borrow().is_master(id) {
+            return Some(Marker::New);
+        }
+        self.master_of(id).map(|m| m.master.marker)
+    }
+
+    /// Whether `id` is drawn as a master (gold tag).
+    fn is_master(&self, id: PlayerId) -> bool {
+        self.master_marker(id).is_some()
+    }
+
+    /// The master you stand in front of, your walk over: Enter opens its
+    /// dialogue (`masters::talk_on_enter`).
+    fn master_in_front(&self, now: f64) -> Option<MasterId> {
+        let (dest, over) = {
+            let world = self.world.borrow();
+            (world.your_dest()?, now >= world.your_walk_end())
+        };
+        self.with_placed(|placed| {
+            masters::talk_on_enter(placed, dest, over).map(|p| p.master.id.clone())
+        })
+    }
+
+    /// Whether you stand in front of a master, your walk over: Enter then
+    /// talks to it, not to the chat (`input::world_key_intent`).
+    pub fn master_near(&self) -> bool {
+        !self.door_busy() && self.master_in_front(now_ms()).is_some()
+    }
+
+    /// Enter in front of a master: its dialogue opens.
+    fn talk_here(&self) {
+        if self.door_busy() {
+            return;
+        }
+        if let Some(id) = self.master_in_front(now_ms()) {
+            self.pending_talk.replace(None);
+            self.on_master.run(id);
+        }
+    }
+
+    /// A click on master `who`: walk to the tile in front of it, and open
+    /// the dialogue there (`talk_arrival`), or at once if you stand there.
+    fn talk_to(&self, who: &Placed, (from, dest): (TilePos, TilePos), now: f64) {
+        let over = now >= self.world.borrow().your_walk_end();
+        // Book ch. 6 (match): each answer of `plan_talk` is one arm.
+        match masters::plan_talk(self.map.get(), from, dest, over, who) {
+            Talk::Open(id) => {
+                self.pending_talk.replace(None);
+                self.on_master.run(id);
+            }
+            Talk::Go { path, pending } => {
+                self.pending_sit.set(None);
+                if path.is_empty() || self.walk_to(path, now) {
+                    self.pending_talk.replace(Some(pending));
+                }
+                self.talk_arrival(now);
+            }
+            Talk::Refuse => {
+                let front = (i32::from(who.front.x), i32::from(who.front.y));
+                self.markers.borrow_mut().set_refused(front, now);
+            }
+        }
+    }
+
+    /// Opens the pending master's dialogue once your walk to it is over;
+    /// forgets it once you are going elsewhere.
+    fn talk_arrival(&self, now: f64) {
+        if self.door_busy() {
+            return;
+        }
+        let Some(pending) = self.pending_talk.borrow().clone() else {
+            return;
+        };
+        let (dest, end) = {
+            let world = self.world.borrow();
+            match world.your_dest() {
+                Some(dest) => (dest, world.your_walk_end()),
+                None => return,
+            }
+        };
+        match pending.due(dest, end, now) {
+            TalkDue::Wait => {}
+            TalkDue::Drop => {
+                self.pending_talk.replace(None);
+            }
+            TalkDue::Open(id) => {
+                self.pending_talk.replace(None);
+                self.on_master.run(id);
+            }
+        }
+    }
+
     /// Sends a move; `false` if it could not go out (not connected).
     fn send(&self, msg: &ClientMsg) -> bool {
         self.link
@@ -526,13 +712,19 @@ impl Scene {
         // there (M2 Task 17); a tap anywhere else closes it.
         // Book ch. 6 (match): `tap_at` names a player or the map.
         let tap = input::tap_at(x.floor() as i32, y.floor() as i32, &self.hits.borrow());
+        // A tap on a master (its body or its gold tag) talks to it, opening
+        // no card (M4 Task 13).
+        let mut master = None;
         match tap {
-            Tap::Card(id) => {
-                if let Some(picked) = self.picked(id) {
-                    self.on_pick.run(Some(picked));
+            Tap::Card(id) => match self.master_of(id) {
+                Some(placed) => master = Some(placed),
+                None => {
+                    if let Some(picked) = self.picked(id) {
+                        self.on_pick.run(Some(picked));
+                    }
+                    return;
                 }
-                return;
-            }
+            },
             Tap::Map => self.on_pick.run(None),
         }
         // Mid-walk, plan from the tile reached by time, as the server does.
@@ -551,6 +743,18 @@ impl Scene {
         // The tile the projection puts under the pointer (spec 11), even
         // where a roof or a canopy is drawn over it.
         let to = cam.screen_to_tile(sx, sy);
+        // A master is also hit by its own tile, under its feet.
+        let master = master.or_else(|| {
+            to.and_then(|tile| self.with_placed(|placed| masters::master_at(placed, tile).cloned()))
+        });
+        if let Some(who) = master {
+            self.talk_to(&who, (from, dest), now);
+            self.request_frame();
+            return;
+        }
+        // Any other tap goes somewhere else: the dialogue asked for by a
+        // tap on a master is forgotten (`masters::PendingTalk`).
+        self.pending_talk.replace(None);
         // The boat is the dock's target (M4 Task 10): a tap on it walks to
         // its front tile on the pier, and arriving there opens the panel
         // (`arrivals`).
@@ -706,6 +910,7 @@ impl Scene {
     /// `from` to `to`. Nothing you do moves you until it lands.
     pub fn set_sail(self: &Rc<Self>, from: Place, to: Place) {
         self.pending_sit.set(None);
+        self.pending_talk.replace(None);
         self.let_go();
         self.crossing
             .borrow_mut()
@@ -791,6 +996,7 @@ impl Scene {
         #[cfg(not(debug_assertions))]
         let delay = 0.0;
         self.pending_sit.set(None);
+        self.pending_talk.replace(None);
         self.keys.borrow_mut().clear();
         self.door
             .set(Some(DoorTrip::start(to, now, reduced_motion())));
@@ -959,6 +1165,7 @@ impl Scene {
                 }
                 self.door_send_at.set(None);
                 self.pending_sit.set(None);
+                self.pending_talk.replace(None);
                 *self.markers.borrow_mut() = Markers::default();
                 self.keys.borrow_mut().clear();
             }
@@ -1028,6 +1235,7 @@ impl Scene {
         #[cfg(debug_assertions)]
         self.debug_door(now);
         self.arrivals(now);
+        self.talk_arrival(now);
         self.step_keys(now);
         #[cfg(debug_assertions)]
         self.debug
@@ -1422,7 +1630,14 @@ impl Scene {
 
         let mut players = self.drawn.borrow_mut();
         world.drawn_into(now, &mut players);
-        npcs_into(map, &self.texts.borrow(), self.npc_look, &mut players);
+        self.with_placed(|placed| {
+            npcs_into(
+                map,
+                &self.texts.borrow(),
+                (self.npc_look, placed),
+                &mut players,
+            );
+        });
         self.boat_hint
             .set(boat_hint(map, &world, &cam, dpr, now).filter(|_| !self.door_busy()));
         #[cfg(debug_assertions)]
@@ -1577,6 +1792,10 @@ impl Scene {
                 let a = anchor::anchor(at, feet, &p.look, pose, (cam.x, cam.y), cam.zoom, dpr);
                 let on_screen =
                     (-30..=view_w + 30).contains(&a.x) && (-40..=view_h + 10).contains(&a.head_top);
+                // Talking to a master, your own name is left out.
+                if p.you && self.talking.get() {
+                    return None;
+                }
                 let tag = NameTag {
                     text: &p.name,
                     x: a.x,
@@ -1585,7 +1804,7 @@ impl Scene {
                     tile: (p.pos.x.round() as i32, p.pos.y.round() as i32),
                     you: p.you,
                     crown: if self.is_master(p.id) {
-                        anchor::CROWN
+                        anchor::crown(cam.zoom, dpr)
                     } else {
                         0
                     },
@@ -1596,20 +1815,9 @@ impl Scene {
         let style = NameStyle {
             head: anchor::head_size(cam.zoom, dpr),
             body_half: anchor::to_css(anchor::BODY_ART_HALF_W, cam.zoom, dpr),
+            zoom: cam.zoom,
         };
         self.draw_name_layer(ctx, world, &tags, style, dpr, now);
-    }
-
-    /// Whether `id` is drawn as a master. No master stands in the plaza
-    /// before M3; in debug builds `?bubbles` makes one guest a master.
-    #[cfg(debug_assertions)]
-    fn is_master(&self, id: PlayerId) -> bool {
-        self.debug.borrow().is_master(id)
-    }
-
-    #[cfg(not(debug_assertions))]
-    fn is_master(&self, _id: PlayerId) -> bool {
-        false
     }
 
     /// Paints the minimap: its still picture, drawn once per map and panel
@@ -1776,8 +1984,12 @@ impl Scene {
         ctx.set_text_align("center");
         ctx.set_text_baseline("middle");
         let list: Vec<NameTag<'_>> = tags.iter().map(|(t, _)| *t).collect();
+        // A master's name is bold (the gold tag), so it is measured in its
+        // own font.
+        let masters: Vec<bool> = tags.iter().map(|(_, p)| self.is_master(p.id)).collect();
         let text_w = |i: usize, merged: usize| {
             let text = label(&list[i], merged);
+            ctx.set_font(if masters[i] { MASTER_FONT } else { NAME_FONT });
             ctx.measure_text(&text).map_or(0.0, |m| m.width()).ceil() as i32
         };
         let pills = names::layout_with(&list, view_w, style.head, text_w);
@@ -1788,8 +2000,10 @@ impl Scene {
             let mut hits = self.hits.borrow_mut();
             hits.clear();
             // The ferryman is part of the scenery: a tap on him walks
-            // there, it opens no card.
-            let people = || tags.iter().filter(|(_, p)| !is_npc(p.id));
+            // there, it opens no card. A tap on a master talks to it
+            // (`on_point`).
+            let tappable = |p: &Drawn| !is_npc(p.id) || self.is_master(p.id);
+            let people = || tags.iter().filter(|(_, p)| tappable(p));
             hits.extend(people().map(|(tag, p)| PlayerHit {
                 id: p.id,
                 you: p.you,
@@ -1802,7 +2016,7 @@ impl Scene {
                 },
             }));
             hits.extend(pills.iter().filter_map(|pill| {
-                let (tag, p) = tags.get(pill.owner).filter(|(_, p)| !is_npc(p.id))?;
+                let (tag, p) = tags.get(pill.owner).filter(|(_, p)| tappable(p))?;
                 Some(PlayerHit {
                     id: p.id,
                     you: p.you,
@@ -1811,14 +2025,14 @@ impl Scene {
                 })
             }));
         }
-        // Debug builds write the other players' bodies on the canvas as
-        // `data-hits="Name:x,y,w,h;..."`, so a local test script can tap
-        // a player without guessing where they are drawn.
+        // Debug builds write the other players' and the masters' bodies on
+        // the canvas as `data-hits="Name:x,y,w,h;..."`, so a local test
+        // script can tap one without guessing where it is drawn.
         #[cfg(debug_assertions)]
         {
             let text: String = tags
                 .iter()
-                .filter(|(_, p)| !p.you && !is_npc(p.id))
+                .filter(|(_, p)| !p.you && (!is_npc(p.id) || self.is_master(p.id)))
                 .map(|(tag, p)| {
                     let (x, y) = (tag.x - body, tag.head_top - 2);
                     let (w, h) = (2 * body, tag.ground - tag.head_top + 4);
@@ -1867,15 +2081,46 @@ impl Scene {
                 continue;
             };
             let r = pill.rect;
-            // The pill is the bottom of its rectangle; a master's "!"
+            // The pill is the bottom of its rectangle; a master's sign
             // stands in the room above it (`NameTag::crown`).
             let y = r.y + r.h - PILL_H;
-            let master = tags.get(pill.owner).is_some_and(|t| self.is_master(t.1.id));
+            let marker = tags
+                .get(pill.owner)
+                .and_then(|t| self.master_marker(t.1.id));
             let npc = tags.get(pill.owner).is_some_and(|t| is_npc(t.1.id));
             ctx.set_global_alpha(alpha(pill));
-            ctx.set_fill_style_str(if master {
-                MASTER_PILL
-            } else if npc {
+            let (cx, cy) = (
+                f64::from(r.x) + f64::from(r.w) / 2.0,
+                f64::from(y + PILL_H / 2 + 1),
+            );
+            if let Some(marker) = marker {
+                let plate = Rect {
+                    x: r.x,
+                    y,
+                    w: r.w,
+                    h: PILL_H,
+                };
+                draw_gold_tag(ctx, plate);
+                ctx.set_font(MASTER_FONT);
+                ctx.set_fill_style_str(MASTER_TEXT);
+                let _ = ctx.fill_text(&label(tag, pill.merged), cx, cy);
+                ctx.set_font(NAME_FONT);
+                // The sign, in device pixels at the scene's zoom, like the
+                // characters, its bottom `CROWN_GAP` above the tag.
+                let _ = ctx.set_transform(1.0, 0.0, 0.0, 1.0, 0.0, 0.0);
+                let bottom = f64::from(y - anchor::CROWN_GAP) * dpr;
+                let lift = signs::bob(marker, now, reduced_motion());
+                signs::draw_marker(
+                    &mut FramePaint::new(ctx),
+                    marker,
+                    ((cx * dpr).round() as i32, bottom.round() as i32),
+                    style.zoom,
+                    lift,
+                );
+                let _ = ctx.set_transform(dpr, 0.0, 0.0, dpr, 0.0, 0.0);
+                continue;
+            }
+            ctx.set_fill_style_str(if npc {
                 NPC_PILL
             } else if tag.you {
                 you.as_str()
@@ -1891,26 +2136,8 @@ impl Scene {
                 PILL_RADIUS,
             );
             ctx.fill();
-            if master {
-                ctx.set_line_width(1.0);
-                ctx.set_stroke_style_str(MASTER_GOLD);
-                ctx.stroke();
-            }
-            ctx.set_fill_style_str(if master {
-                MASTER_TEXT
-            } else if npc {
-                NPC_TEXT
-            } else {
-                text.as_str()
-            });
-            let (cx, cy) = (
-                f64::from(r.x) + f64::from(r.w) / 2.0,
-                f64::from(y + PILL_H / 2 + 1),
-            );
+            ctx.set_fill_style_str(if npc { NPC_TEXT } else { text.as_str() });
             let _ = ctx.fill_text(&label(tag, pill.merged), cx, cy);
-            if master {
-                draw_bang(ctx, cx.round() as i32, r.y, now);
-            }
         }
         self.draw_bubbles(
             ctx,
@@ -2137,27 +2364,31 @@ fn ferryman_look() -> Look {
     }))
 }
 
-/// Adds the map's named NPCs (the ferryman, standing on his spot and
-/// facing his way) to the players drawn this frame, so they are sorted,
-/// drawn and tagged like everyone, under ids no player has.
-fn npcs_into(map: &Map, texts: &Texts, look: Look, out: &mut Vec<Drawn>) {
-    // Book ch. 13 (iterators): `zip` numbers the NPCs from `NPC_IDS`, and
-    // `filter_map` keeps the ones the client names.
-    let named = map
-        .npcs()
-        .iter()
-        .zip(NPC_IDS..)
-        .filter_map(|(npc, id)| npc_key(npc.role).map(|_| (npc, id)));
-    for (npc, id) in named {
+/// Adds the map's NPCs to the players drawn this frame, so they are
+/// sorted, drawn and tagged like everyone, under ids no player has: the
+/// ferryman (`ferryman`'s look), and each master on its spot (`placed`,
+/// with its own look and name from the content), standing there and
+/// facing its way. A master spot with no master stays empty.
+fn npcs_into(
+    map: &Map,
+    texts: &Texts,
+    (ferryman, placed): (Look, &[Placed]),
+    out: &mut Vec<Drawn>,
+) {
+    // Book ch. 13 (iterators): `zip` numbers the NPCs from `NPC_IDS`.
+    for (npc, id) in map.npcs().iter().zip(NPC_IDS..) {
         let heading = match npc.facing {
             NpcFacing::Down => top_sprite::Heading::Front,
             NpcFacing::Up => top_sprite::Heading::Back,
             NpcFacing::Left => top_sprite::Heading::Left,
             NpcFacing::Right => top_sprite::Heading::Right,
         };
-        let name = match npc.role {
-            NpcRole::Ferryman => Rc::clone(&texts.ferryman),
-            NpcRole::Master => continue,
+        let (name, look) = match npc.role {
+            NpcRole::Ferryman => (Rc::clone(&texts.ferryman), ferryman),
+            NpcRole::Master => match masters::master_at(placed, npc.at) {
+                Some(p) => (Rc::clone(&p.master.name), p.master.look),
+                None => continue,
+            },
         };
         out.push(Drawn {
             id: PlayerId(id),
@@ -2323,7 +2554,7 @@ fn hud_panels() -> (Vec<Rect>, bool) {
     // `.acct` is the round account button under the title (M2 Task 18).
     // `.lsn` is the Lessons button beside it (M3 Task 15), `.bpk` the
     // Backpack button and `.tsts` the progress notices (M3 Task 18).
-    const PANELS: [&str; 10] = [
+    const PANELS: [&str; 12] = [
         "main > header",
         ".acct",
         ".lsn",
@@ -2334,6 +2565,10 @@ fn hud_panels() -> (Vec<Rect>, bool) {
         ".chat",
         ".chat-btn",
         ".toast.show",
+        // The island's name as you arrive and the dock's hint (M4 Task 13:
+        // names never under the HUD, as in the reference's camera rule).
+        ".placebn",
+        ".hintp.show",
     ];
     let Some(doc) = web_sys::window().and_then(|w| w.document()) else {
         return (Vec::new(), false);
@@ -2399,6 +2634,9 @@ pub struct SceneHud {
     /// A crossing landed: the server's messages it held, in order (M4
     /// Task 12).
     pub on_landed: Callback<Vec<ServerMsg>>,
+    /// A master's dialogue is asked for from the map (M4 Task 13): a walk
+    /// to the master ended, or Enter in front of it.
+    pub on_master: Callback<MasterId>,
 }
 
 /// The wake's foam, white near the boat to pale blue far behind, by day
@@ -2518,7 +2756,9 @@ pub fn start(
             // A panel that takes the keys (the boss battle) keeps them
             // from the world; a key-up still counts.
             let taken = down && s.keys_taken.get();
-            match input::world_key_intent(&e.key(), &e.code(), typing, taken) {
+            // In front of a master, Enter talks to it instead (M4 Task 13).
+            let by_master = down && s.master_near();
+            match input::world_key_intent(&e.key(), &e.code(), typing, taken, by_master) {
                 // 1 waves and 2 dances, on a fresh press only.
                 KeyIntent::Gesture(gesture) => {
                     if down && !e.repeat() {
@@ -2529,6 +2769,14 @@ pub fn start(
                     // Arrows would scroll the page.
                     e.prevent_default();
                     s.on_key(dir, down, e.repeat());
+                }
+                // Enter in front of a master opens its dialogue; the chat
+                // panel sees the same intent and stays shut.
+                KeyIntent::Talk => {
+                    if !e.repeat() {
+                        e.prevent_default();
+                        s.talk_here();
+                    }
                 }
                 // The chat panel and the lesson catalog (`app.rs`) take
                 // these.
