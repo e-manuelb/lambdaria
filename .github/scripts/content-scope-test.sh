@@ -22,23 +22,34 @@ check() {
 }
 
 core=content/core/networking/01-how-the-internet-works
-check "empty list (push to main) runs all" "java=true rust=true" ""
-check "java only" "java=true rust=false" "content/java/jvm/01-a/pt.md"
-check "rust only" "java=false rust=true" "content/rust/x/01-a/pt.md"
-check "java and rust" "java=true rust=true" $'content/java/a\ncontent/rust/b'
-check "go only" "java=false rust=false" "content/go/go-errors/01-a/pt.md"
-check "python only" "java=false rust=false" "content/python/a/pt.md"
-check "content README" "java=false rust=false" "content/README.md"
-check "content LICENSE" "java=false rust=false" "content/LICENSE"
-check "golden only" "java=false rust=false" "crates/content/tests/golden/c0-java-views.txt"
-check "core master with java code" "java=true rust=false" "$core/pt.md"
-check "core master meta" "java=true rust=false" "$core/meta.toml"
-check "core island file" "java=true rust=false" "content/core/networking/pt.toml"
-check "golden + core" "java=true rust=false" $'crates/content/tests/golden/c0-java-views.txt\n'"$core/en.md"
-check "i18n.toml runs all" "java=true rust=true" "content/i18n.toml"
-check "crates file runs all" "java=true rust=true" "crates/server/src/main.rs"
-check "workflow runs all" "java=true rust=true" ".github/workflows/content.yml"
-check "content tool + go" "java=true rust=true" $'content/go/a\ncrates/content/src/run/mod.rs'
+key=core/networking/01-how-the-internet-works
+# Every track runs its full set (empty master lists).
+full="java=true java_masters= rust=true rust_masters="
+check "empty list (push to main) runs all" "$full" ""
+check "java only" "java=true java_masters=java/jvm/01-a rust=false rust_masters=" "content/java/jvm/01-a/pt.md"
+check "rust only" "java=false java_masters= rust=true rust_masters=rust/x/01-a" "content/rust/x/01-a/pt.md"
+check "java and rust track files run full sets" "$full" $'content/java/a\ncontent/rust/b'
+check "java island file runs the full java set" "java=true java_masters= rust=false rust_masters=" "content/java/jvm/pt.toml"
+check "java master + java island file" "java=true java_masters= rust=false rust_masters=" $'content/java/jvm/01-a/pt.md\ncontent/java/jvm/pt.toml'
+check "two java masters" "java=true java_masters=java/jvm/01-a,java/jvm/02-b rust=false rust_masters=" $'content/java/jvm/02-b/en.md\ncontent/java/jvm/01-a/pt.md\ncontent/java/jvm/01-a/en.md'
+check "go only" "java=false java_masters= rust=false rust_masters=" "content/go/go-errors/01-a/pt.md"
+check "python only" "java=false java_masters= rust=false rust_masters=" "content/python/a/pt.md"
+check "content README" "java=false java_masters= rust=false rust_masters=" "content/README.md"
+check "content LICENSE" "java=false java_masters= rust=false rust_masters=" "content/LICENSE"
+check "golden only" "java=false java_masters= rust=false rust_masters=" "crates/content/tests/golden/c0-java-views.txt"
+check "core master with java code" "java=true java_masters=$key rust=false rust_masters=" "$core/pt.md"
+check "core master meta" "java=true java_masters=$key rust=false rust_masters=" "$core/meta.toml"
+check "two core masters" "java=true java_masters=$key,core/networking/02-dns-and-hosting rust=false rust_masters=" $'content/core/networking/02-dns-and-hosting/pt.md\n'"$core/en.md"
+check "core island file runs the full set" "java=true java_masters= rust=false rust_masters=" "content/core/networking/pt.toml"
+check "core master + island file runs the full set" "java=true java_masters= rust=false rust_masters=" "$core/pt.md"$'\ncontent/core/networking/pt.toml'
+check "core root file runs the full java set" "java=true java_masters= rust=false rust_masters=" "content/core/pt.toml"
+check "golden + core" "java=true java_masters=$key rust=false rust_masters=" $'crates/content/tests/golden/c0-java-views.txt\n'"$core/en.md"
+check "core master + java master" "java=true java_masters=$key,java/jvm/01-a rust=false rust_masters=" "$core/pt.md"$'\ncontent/java/jvm/01-a/pt.md'
+check "i18n.toml runs all" "$full" "content/i18n.toml"
+check "crates file runs all" "$full" "crates/server/src/main.rs"
+check "workflow runs all" "$full" ".github/workflows/content.yml"
+check "core master + non-content file runs all" "$full" "$core/pt.md"$'\ncrates/server/src/main.rs'
+check "content tool + go" "$full" $'content/go/a\ncrates/content/src/run/mod.rs'
 
 # Fixtures: a core master that only has Rust, one deleted master, one
 # with a variant block.
@@ -61,9 +72,11 @@ trap 'rm -rf "$tmp"' EXIT
   git rm -rq content/core/i/02-gone
   git commit -qm 'delete a master'
 )
-DIR=$tmp check "core master with rust code only" "java=false rust=true" "content/core/i/01-rust/pt.md"
-DIR=$tmp check "core master without code" "java=false rust=false" "content/core/i/03-text/pt.md"
-DIR=$tmp check "deleted core master uses base" "java=true rust=false" "content/core/i/02-gone/pt.md"
+DIR=$tmp check "core master with rust code only" "java=false java_masters= rust=true rust_masters=core/i/01-rust" "content/core/i/01-rust/pt.md"
+DIR=$tmp check "core master without code" "java=false java_masters= rust=false rust_masters=" "content/core/i/03-text/pt.md"
+# The runner warns about a key that names no master and skips it, so a
+# deleted master can stay in the list.
+DIR=$tmp check "deleted core master uses base" "java=true java_masters=core/i/02-gone rust=false rust_masters=" "content/core/i/02-gone/pt.md"
 
 if [ "$failures" -ne 0 ]; then
   echo "$failures failure(s)"
