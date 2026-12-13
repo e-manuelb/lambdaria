@@ -153,7 +153,7 @@ POST   /shops/7/tickets/31/refunds
 ```
 
 ```notes
-1 = "Um recurso de associação: o próprio vínculo tem nome."
+2 = "Um recurso de associação: o próprio vínculo tem nome."
 3 = "Referências cruzadas: nomes completos, que o cliente segue."
 7 = "O tipo decide que screen_inches existe; um celular teria outros campos."
 ```
@@ -182,7 +182,7 @@ POST   /shops/7/tickets/31/refunds
 
 ```notes
 2 = "Clientes antigos são comuns: aplicativos móveis ficam em uso por anos."
-5 = "Sem adivinhar pela veracidade: estar na máscara é a afirmação."
+6 = "Sem adivinhar pela veracidade: estar na máscara é a afirmação."
 ```
 
 ## patch.txt

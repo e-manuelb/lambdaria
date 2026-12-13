@@ -153,7 +153,7 @@ POST   /shops/7/tickets/31/refunds
 ```
 
 ```notes
-1 = "An association resource: the link itself has a name."
+2 = "An association resource: the link itself has a name."
 3 = "Cross-references: full names, followed by the client."
 7 = "The kind decides that screen_inches exists; a phone would carry other fields."
 ```
@@ -182,7 +182,7 @@ POST   /shops/7/tickets/31/refunds
 
 ```notes
 2 = "Old clients are common: mobile apps stay in use for years."
-5 = "No guessing from truthiness: being in the mask is the statement."
+6 = "No guessing from truthiness: being in the mask is the statement."
 ```
 
 ## patch.txt
