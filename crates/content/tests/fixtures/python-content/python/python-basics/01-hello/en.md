@@ -19,7 +19,7 @@ print(f"{len(name)} letters")
 
 ```output
 Hello, Lambdaria!
-9 letters
+8 letters
 ```
 
 ## parse.py
