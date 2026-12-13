@@ -318,7 +318,7 @@ descarregou: 21
 - Um desenho comum entrega os dados a uma tarefa, a dona. As outras tarefas não os travam: mandam pedidos a ela, que os atende um de cada vez. Nada mais toca nos dados, então não há corrida.
 - Para fazer uma pergunta, ponha um `oneshot::Sender` dentro do pedido. A dona responde por ele, e quem perguntou espera no receptor correspondente. `oneshot` leva um valor só, e `send` toma o remetente por valor, então ele responde uma vez apenas. Se a dona solta o remetente sem responder, o `.await` de quem perguntou devolve um `Err` em vez de travar.
 - O laço da dona, `while let Some(pedido) = pedidos.recv().await`, termina quando todo remetente é solto, como com threads.
-- O custo é uma caixa de entrada limitada: quando enche, os clientes esperam. É a contrapressão de novo, e em geral é o que se quer.
+- A caixa de entrada da sala não tem limite, de propósito: o limite vem dos remetentes. Se não dá para limitá-los, limite a fila.
 - Veja no Lambdaria: cada sala é uma tarefa dona dos seus membros, e as conexões mandam `Command`s a ela (`spawn` em `crates/server/src/room.rs`, ADR 010). Um `oneshot` leva de volta a resposta a um pedido de porta, e a caixa de saída de cada membro é limitada e escrita com `try_send`, então um jogador lento nunca trava a sala.
 - Veja o Rust Book, cap. 17.
 ```
@@ -421,7 +421,7 @@ Err(7)
 - `watch::channel(primeiro)` guarda um valor. Um novo `send` o substitui, e o receptor vê só o mais recente, nunca os do meio. Use para estado, como uma configuração ou um nível.
 - `changed().await` espera até o valor mudar depois da última vez que você olhou. `borrow_and_update()` lê o valor e o marca como visto.
 - Quando todo remetente é solto, os receptores recebem `Closed`, e os laços terminam como antes.
-- `mpsc::unbounded_channel()` é o perigoso. `send` nunca falha nem espera, então um consumidor parado deixa a fila crescer até o processo ser morto. Prefira uma fila limitada e escolha o que acontece quando ela enche.
+- `mpsc::unbounded_channel()` é o perigoso. `send` nunca espera, então um consumidor parado deixa a fila crescer até o processo ser morto. Prefira uma fila limitada e escolha o que acontece quando ela enche.
 - Veja o Rust Book, cap. 17.
 ```
 

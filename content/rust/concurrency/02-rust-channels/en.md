@@ -318,7 +318,7 @@ unloaded: 21
 - A common design gives the data to one task, an owner. Other tasks do not lock it: they send it orders, and it handles them one at a time. Nothing else can touch the data, so there is no race.
 - To ask a question, put a `oneshot::Sender` inside the order. The owner answers on it, and the asker waits on the matching receiver. `oneshot` carries one value, and `send` takes the sender by value, so it can answer only once. If the owner drops the sender without answering, the asker's `.await` returns an `Err` instead of hanging.
 - The owner's loop `while let Some(order) = orders.recv().await` ends when every sender is dropped, as with threads.
-- The cost is a bounded inbox: when it fills, clients wait. That is backpressure again, and it is usually what you want.
+- The room's inbox is unbounded on purpose: the limit comes from the senders. If you cannot bound them, bound the queue.
 - See it in Lambdaria: each room is a task that owns its members, and connections send it `Command`s (`spawn` in `crates/server/src/room.rs`, ADR 010). A `oneshot` carries back the answer to a door request, and each member's outbox is bounded and written with `try_send`, so a slow player never stalls the room.
 - See Rust Book ch. 17.
 ```
@@ -421,7 +421,7 @@ Err(7)
 - `watch::channel(first)` holds one value. A new `send` replaces it, and a receiver sees only the latest, never the ones in between. Use it for state such as a setting or a level.
 - `changed().await` waits until the value changes after the last time you looked. `borrow_and_update()` reads the value and marks it seen.
 - When every sender is dropped, receivers get `Closed`, and loops end as before.
-- `mpsc::unbounded_channel()` is the dangerous one. `send` never fails and never waits, so a consumer that stalls lets the queue grow until the process is killed. Prefer a bounded queue, and choose what happens when it is full.
+- `mpsc::unbounded_channel()` is the dangerous one. `send` never waits, so a consumer that stalls lets the queue grow until the process is killed. Prefer a bounded queue, and choose what happens when it is full.
 - See Rust Book ch. 17.
 ```
 
