@@ -1,0 +1,127 @@
+id = "rust-unit-and-integration-tests"
+order = 1
+techniques = ["every-test-asserts", "test-the-public-api-from-tests", "should-panic-with-expected", "ignore-what-needs-a-service", "doc-tests-stay-true"]
+topic = "testing-tooling"
+
+[npc_look]
+skin = "#c68d6a"
+hair = "#5a4a3a"
+shirt = "#6a4c93"
+pants = "#2f3a4a"
+hat = "#d9b44a"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["rust-panic-vs-result#1"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "primeiros_testes.rs"
+role = "example"
+lang = "rust"
+command = "cargo test --bin primeiros_testes"
+
+[[chapters.files]]
+name = "assert_falha.rs"
+role = "example"
+lang = "rust"
+command = "cargo test --bin assert_falha"
+
+[[chapters.files]]
+name = "armadilha.rs"
+role = "trap"
+lang = "rust"
+slot = "c1-trap-1"
+
+[[chapters]]
+index = 2
+prerequisites = ["rust-modules-and-crates#2"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ajudante_privado.rs"
+role = "example"
+lang = "rust"
+command = "cargo test --bin ajudante_privado"
+
+[[chapters.files]]
+name = "campos_privados.rs"
+role = "example"
+lang = "rust"
+command = "cargo test --bin campos_privados"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "apoio_comum.rs"
+role = "example"
+lang = "rust"
+command = "cargo test --bin apoio_comum"
+
+[[chapters.files]]
+name = "so_o_publico.rs"
+role = "example"
+lang = "rust"
+command = "cargo build --bin so_o_publico"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "panico_esperado.rs"
+role = "example"
+lang = "rust"
+command = "cargo test --bin panico_esperado"
+
+[[chapters.files]]
+name = "testes_ignorados.rs"
+role = "example"
+lang = "rust"
+command = "cargo test --bin testes_ignorados"
+
+[[chapters.files]]
+name = "incidente-ignorados.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "nomes_de_testes.rs"
+role = "example"
+lang = "rust"
+command = "cargo test --bin nomes_de_testes"
+
+[[chapters.files]]
+name = "saida_capturada.rs"
+role = "example"
+lang = "rust"
+command = "cargo test --bin saida_capturada"
