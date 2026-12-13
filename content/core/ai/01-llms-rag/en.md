@@ -104,6 +104,51 @@ T=2 confirmed 30.2%, banana 1.36%
 16 = "Dividing by a small T widens the gap between the scores. With a large T, even banana gets a chance."
 ```
 
+```rust name=temperature.rs
+// scores for 7 candidate tokens
+// 0 confirmed ... 6 banana
+const SCORE: [f64; 7] = [3.2, 2.9, 1.8, 1.1, 0.9, 0.4, -3.0];
+
+fn prob(t: f64) -> [f64; 7] {
+    let mut p = [0.0; 7];
+    if t == 0.0 {
+        // T = 0: take the highest
+        p[0] = 1.0;
+        return p;
+    }
+    let mut sum = 0.0;
+    for (slot, score) in p.iter_mut().zip(SCORE) {
+        *slot = (score / t).exp();
+        sum += *slot;
+    }
+    for slot in p.iter_mut() {
+        *slot /= sum;
+    }
+    p
+}
+
+fn main() {
+    for t in [0.0, 1.0, 2.0] {
+        let p = prob(t);
+        println!(
+            "T={t:.0} confirmed {:.1}%, banana {:.2}%",
+            100.0 * p[0],
+            100.0 * p[6]
+        );
+    }
+}
+```
+
+```output
+T=0 confirmed 100.0%, banana 0.00%
+T=1 confirmed 44.0%, banana 0.09%
+T=2 confirmed 30.2%, banana 1.36%
+```
+
+```notes
+14 = "Dividing by a small T widens the gap between the scores. With a large T, even banana gets a chance."
+```
+
 ```panel
 kind = "bars"
 title = "Probability of each token at T = 1"
@@ -230,6 +275,64 @@ question: do you sell fridges?
 38 = "help-03 talks about a reversal on the card and wins without a single word in common with the question."
 ```
 
+```rust name=rag.rs
+// dimensions: [card, return, delivery]
+const BASE: [(&str, [f64; 3]); 3] = [
+    ("help-03", [2.0, 1.0, 0.0]),
+    ("help-05", [0.0, 0.0, 3.0]),
+    ("help-08", [0.0, 1.0, 0.0]),
+];
+
+fn cos(a: &[f64; 3], b: &[f64; 3]) -> f64 {
+    let dot: f64 = a.iter().zip(b).map(|(x, y)| x * y).sum();
+    let na: f64 = a.iter().map(|x| x * x).sum();
+    let nb: f64 = b.iter().map(|x| x * x).sum();
+    if na == 0.0 || nb == 0.0 {
+        return 0.0;
+    }
+    dot / (na * nb).sqrt()
+}
+
+fn search(q: &str, v: [f64; 3]) {
+    println!("question: {q}");
+    let mut found = 0;
+    for (id, vec) in &BASE {
+        let s = cos(&v, vec);
+        let goes_in = s >= 0.3; // threshold
+        if goes_in {
+            found += 1;
+        }
+        let verdict = if goes_in { "goes to the prompt" } else { "stays out" };
+        println!("  {id} {s:.3} {verdict}");
+    }
+    if found == 0 {
+        println!("  no context: say you don't know");
+    }
+}
+
+fn main() {
+    search("invoice refund", [1.0, 1.0, 0.0]);
+    search("do you sell fridges?", [0.0, 0.0, 0.0]);
+}
+```
+
+```output
+question: invoice refund
+  help-03 0.949 goes to the prompt
+  help-05 0.000 stays out
+  help-08 0.707 goes to the prompt
+question: do you sell fridges?
+  help-03 0.000 stays out
+  help-05 0.000 stays out
+  help-08 0.000 stays out
+  no context: say you don't know
+```
+
+```notes
+23 = "The 0.3 belongs to the toy: there is no universal threshold. You calibrate it per model, with questions whose answer you know."
+36 = "help-03 talks about a reversal on the card and wins without a single word in common with the question."
+```
+
 ## incidente-politica.log
 
 {{quiz:c2-incident-1}}
@@ -323,6 +426,57 @@ recall@3 = 0.80
 ```notes
 30 = "The embedding captures the meaning, not the sequence E-1042: that's the case for hybrid search."
 34 = "recall@k is the fraction of questions where the right chunk shows up in the top-k."
+```
+
+```rust name=recall_k.rs
+// question, right chunk, search ranking
+struct Case {
+    q: &'static str,
+    right: &'static str,
+    ranking: [&'static str; 3],
+}
+
+const GOLDEN: [Case; 5] = [
+    Case { q: "money back", right: "help-03",
+           ranking: ["help-04", "help-03", "help-08"] },
+    Case { q: "boleto deadline", right: "help-02",
+           ranking: ["help-02", "help-01", "help-05"] },
+    Case { q: "change size", right: "help-08",
+           ranking: ["help-08", "help-06", "help-03"] },
+    Case { q: "cancel order", right: "help-06",
+           ranking: ["help-06", "help-08", "help-05"] },
+    Case { q: "error E-1042 on boleto", right: "help-09",
+           ranking: ["help-02", "help-01", "help-05"] },
+];
+
+fn recall(k: usize) {
+    let mut ok = 0;
+    for c in &GOLDEN {
+        let top = &c.ranking[..k];
+        if top.contains(&c.right) {
+            ok += 1;
+        } else if k == 3 {
+            println!("failed: {}", c.q);
+        }
+    }
+    println!("recall@{k} = {:.2}", ok as f64 / GOLDEN.len() as f64);
+}
+
+fn main() {
+    recall(1);
+    recall(3);
+}
+```
+
+```output
+recall@1 = 0.60
+failed: error E-1042 on boleto
+recall@3 = 0.80
+```
+
+```notes
+17 = "The embedding captures the meaning, not the sequence E-1042: that's the case for hybrid search."
+31 = "recall@k is the fraction of questions where the right chunk shows up in the top-k."
 ```
 
 ## incidente-embedding.log
@@ -428,6 +582,80 @@ I couldn't find that order.
 32 = "With no cap, a model that keeps asking for a tool becomes an expensive loop."
 ```
 
+```rust name=tool_loop.rs
+enum Msg {
+    Ask(String),   // the model asks for the tool
+    Reply(String), // what the tool returned
+    Say(String),   // the final text
+}
+
+struct Order {
+    customer: u64,
+    status: &'static str,
+}
+
+fn find_order(id: &str) -> Option<Order> {
+    match id {
+        "4512" => Some(Order { customer: 77, status: "in transit" }),
+        "9001" => Some(Order { customer: 12, status: "delivered" }),
+        _ => None,
+    }
+}
+
+// fake model: asks for the tool, then speaks
+fn model(chat: &[Msg], id: &str) -> Msg {
+    match chat.last() {
+        None => Msg::Ask(id.to_string()),
+        Some(Msg::Reply(r)) if r.starts_with("error") => {
+            Msg::Say("I couldn't find that order.".into())
+        }
+        Some(Msg::Reply(r)) => Msg::Say(format!("Your order: {r}")),
+        Some(_) => unreachable!(),
+    }
+}
+
+fn lookup(id: &str, logged_in: u64) -> String {
+    match find_order(id) {
+        Some(o) if o.customer == logged_in => o.status.to_string(),
+        _ => "error: not found".to_string(),
+    }
+}
+
+fn serve(id: &str, logged_in: u64) {
+    let mut chat: Vec<Msg> = Vec::new();
+    for _turn in 1..=5 {
+        let out = model(&chat, id);
+        match out {
+            Msg::Say(text) => {
+                println!("{text}");
+                return;
+            }
+            Msg::Ask(a) => {
+                chat.push(Msg::Ask(a.clone()));
+                chat.push(Msg::Reply(lookup(&a, logged_in)));
+            }
+            Msg::Reply(_) => unreachable!(),
+        }
+    }
+}
+
+fn main() {
+    serve("4512", 77);
+    serve("9001", 77);
+}
+```
+
+```output
+Your order: in transit
+I couldn't find that order.
+```
+
+```notes
+35 = "It answers \"not found\", not \"forbidden\": it doesn't leak that the order exists."
+39 = "`logged_in` comes from the authenticated session. Only the id comes from the model, and it is untrusted input."
+41 = "With no cap, a model that keeps asking for a tool becomes an expensive loop."
+```
+
 ## armadilha.java
 
 {{quiz:c4-trap-1}}
@@ -470,6 +698,45 @@ rejected: outside 1..5
 ```notes
 9 = "To have the provider enforce the schema: .advisors(AdvisorParams.ENABLE_NATIVE_STRUCTURED_OUTPUT). Without support, Spring AI falls back to the schema in the prompt."
 21 = "Valid JSON can still be wrong: urgency 9 converted without an error. What stops it is your validation."
+```
+
+```rust name=triage.rs
+use serde::Deserialize;
+
+#[derive(Debug, Deserialize)]
+struct Ticket {
+    category: String,
+    urgency: u8,
+    summary: String,
+}
+
+fn main() {
+    // what the model returned: the shape is checked by serde
+    let text = r#"{"category": "PAYMENT", "urgency": 9,
+        "summary": "boleto paid and not cleared"}"#;
+    let ticket: Ticket = serde_json::from_str(text).unwrap();
+    println!("converted: {ticket:?}");
+    if !(1..=5).contains(&ticket.urgency) {
+        println!("rejected: outside 1..5");
+    }
+
+    // a response with a field missing never becomes a Ticket
+    let broken = r#"{"category": "PAYMENT", "urgency": 3}"#;
+    if let Err(e) = serde_json::from_str::<Ticket>(broken) {
+        println!("not converted: {e}");
+    }
+}
+```
+
+```output
+converted: Ticket { category: "PAYMENT", urgency: 9, summary: "boleto paid and not cleared" }
+rejected: outside 1..5
+not converted: missing field `summary` at line 1 column 37
+```
+
+```notes
+14 = "To have the provider enforce the schema, send the JSON Schema in the call. Without support, the schema goes in the prompt, and serde still checks the shape."
+16 = "Valid JSON can still be wrong: urgency 9 converted without an error. What stops it is your validation."
 ```
 
 # Going deeper: what the interviewer digs into

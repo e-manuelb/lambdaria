@@ -50,6 +50,11 @@ role = "example"
 lang = "java"
 command = "java Desconto.java"
 
+[[chapters.files.variants]]
+track = "rust"
+name = "desconto.rs"
+command = "cargo run --bin desconto"
+
 [[chapters.files]]
 name = "incidente-dependencia.log"
 role = "incident"
@@ -69,6 +74,11 @@ name = "Caracterizacao.java"
 role = "example"
 lang = "java"
 command = "java Caracterizacao.java"
+
+[[chapters.files.variants]]
+track = "rust"
+name = "caracterizacao.rs"
+command = "cargo run --bin caracterizacao"
 
 [[chapters.files]]
 name = "incidente-pr.txt"
