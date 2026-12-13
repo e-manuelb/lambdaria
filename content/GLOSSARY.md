@@ -300,6 +300,9 @@ Delivery. The honorifics are in the table above.
 
 | PT | EN | Notes |
 |---|---|---|
+| Almoxarife Sebastião Tomada | Storekeeper Sebastião Tomada | `Tomada` is a power socket; kept as his surname |
+| Arquiteta Dionísia Planta | Architect Dionísia Planta | `Planta` is a blueprint; kept as her surname |
+| Calculista Teodora Vão | Structural Engineer Teodora Vão | `Vão` is a span; kept as her surname |
 | Conselheira Raimunda | Counselor Raimunda | |
 | Construtor de Pontes Eleutério | Bridge Builder Eleutério | |
 | Dona Hildegarda Canhoto | Ms. Hildegarda Canhoto | `Canhoto` is a receipt stub; kept as her surname |
@@ -396,6 +399,7 @@ if the PT word has more than one meaning.
 | injeção de SQL | SQL injection | |
 | metade de leitura, metade de escrita | read half, write half | the two parts of a socket after the split |
 | prazo de graça | grace deadline | the time allowed to drain before the rest is aborted; not `prazo` as a plain `deadline` |
+| falácias da computação distribuída | fallacies of distributed computing | the eight false beliefs about networks |
 | árbitro | arbiter | the member of a replica set that only votes |
 | aresta | edge | graphs |
 | Arquipélago | Architecture island | the Architecture region in prose (`the Architecture island`), as in the Fintech and Spring masters |
@@ -509,6 +513,7 @@ if the PT word has more than one meaning.
 | campo | field | |
 | capacidade | capacity | |
 | característica | feature | machine learning: one measured attribute of a data point |
+| característica de arquitetura | architecture characteristic | an "-ility" such as scalability; not the ML `feature` |
 | carga | load | `teste de carga` is `load test` |
 | caso recursivo | recursive case | recursion |
 | caso-base | base case | recursion |
@@ -674,7 +679,7 @@ if the PT word has more than one meaning.
 | plano | plan | |
 | plantão | on call | incident titles `Plantão · ...` become `On Call · ...` |
 | ponteiro | pointer | `dois ponteiros` is `two pointers` |
-| porta | port | a network port; a building's door is `door` |
+| porta | port | a network port; a building's door is `door`; in ports and adapters, `port` too (`porta` e `adaptador`) |
 | prazo | deadline | `estimate` when it is a project estimate; `lifetime` when it is a validity span (certificate validity, cache TTL) |
 | produtor | producer | |
 | programação dinâmica | dynamic programming |  |
@@ -765,8 +770,13 @@ into PT when editing PT text either.
 | async | Rust: `async fn` and asynchronous code; JavaScript: `async`/`await`, kept in English in PT and EN |
 | authorized_keys | SSH: the file of public keys allowed to log in |
 | backend | |
+| architecture quantum, quantum | the smallest independently deployed part with its own data and characteristics |
 | backfill | a migration that fills a new column in batches |
 | backoff | |
+| connascence | two pieces are connascent when changing one forces a change in the other |
+| fitness function | an automated check of an architecture characteristic |
+| pass-through coupling | passing data through a component that does not use it |
+| trade-off | |
 | batch | PT also uses `lote`; both are `batch` in EN |
 | bean | Spring |
 | benchmark | Go: a `Benchmark` function run by `go test -bench` |
