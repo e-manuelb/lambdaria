@@ -32,7 +32,7 @@ desc = "O loop de ferramentas para num limite de voltas, tempo e custo, e ação
 ```md
 # Um token de cada vez
 O **LLM** (Large Language Model, Grande Modelo de Linguagem) é o corretor do celular que leu uma biblioteca.
-O texto vira **tokens**. Cada token ganha uma nota, vira probabilidade (softmax) e um é sorteado.
+O texto vira **tokens**, Cada token ganha uma nota, vira probabilidade (softmax) e um é sorteado.
 O sorteado entra no texto e a conta recomeça.
 A **temperatura** controla o sorteio: baixa afunila, alta espalha.
 A **janela de contexto** soma system, histórico, trechos e a resposta.
