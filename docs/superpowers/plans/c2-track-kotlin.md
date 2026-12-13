@@ -35,7 +35,7 @@ ADRs 003, 004, 013, 014, 015, 017, 029, 031, 033, 034, 035 and 040.
 **Owner decisions this plan applies:**
 - **From C1 (2026-12-07), unchanged:**
   - content tasks go to the Conteúdo bot, and code and tooling tasks go to the Dev;
-  - one master per task and per PR, paired with its `lambdaria-quiz` PR;
+  - one island per task and per PR (all its masters and its boss), paired with its `lambdaria-quiz` PR; core variants in batches of 3–5 masters;
   - PT and EN are written together, in the same PR;
   - every output shown comes from really running the code;
   - the content is original: nothing copied from books, courses or the Kotlin documentation text;
@@ -562,7 +562,7 @@ pub trait Runner {
 
 **Gate: no master task starts before Task 1 is on `main`.** Unlike C1, Conteúdo does not draft masters ahead on the runner's branch: the outputs must come from the merged runner.
 
-The work goes island by island, in order: the island's masters in their `NN` order, then its boss. One task is one master (or one boss) and one PR pair.
+The work goes island by island, in order: the island's masters in their `NN` order, then its boss. One task is one island (its masters and its boss) and one PR pair; the per-master steps below are its checklist, and its Done-when applies to every master in the PR.
 
 **Procedure for every master task:**
 - [ ] **Step 1:** Write `content/kotlin/<island>/<NN>-<master-id>/`:

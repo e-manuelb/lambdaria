@@ -33,7 +33,7 @@ ADRs 003, 004, 013, 014, 015, 017, 029, 031 and 033.
 - **Who does the work:**
   - content tasks go to the new Conteúdo bot, and code and tooling tasks go to the Dev;
   - QA validates everything;
-  - one master per task and per PR, paired with its `lambdaria-quiz` PR;
+  - one island per task and per PR (all its masters and its boss), paired with its `lambdaria-quiz` PR; core variants in batches of 3–5 masters;
   - PT and EN are written together, in the same PR.
 - **Real outputs:** every output shown comes from really running the code.
 - **Originality:** the content is original. Nothing is copied from books, courses or the Rust Book text. Lessons cite chapters only, as "see Rust Book ch. N" (PT: "veja o Rust Book, cap. N").
@@ -611,7 +611,7 @@ The PT names are proposals. Conteúdo adds them to `content/GLOSSARY.md` in Task
 
 **One island per PR (owner, 2026-12-13).** Each island is delivered as one task: all its masters and its boss in one PR pair (quiz PR first, then the public PR), validated by QA Conteúdo on both heads. The per-master and boss task numbers below stay as the island's checklist; a board row covers the whole island (title `[Conteúdo] <track> Tasks X–Y: island N <id>`). Core variants still go in batches of 3–5 masters.
 
-The work goes island by island, in order: the island's masters in their `NN` order, then its boss. One task is one master (or one boss) and one PR pair.
+The work goes island by island, in order: the island's masters in their `NN` order, then its boss. One task is one island (its masters and its boss) and one PR pair; the per-master steps below are its checklist, and its Done-when applies to every master in the PR.
 
 **Procedure for every master task:**
 - [ ] **Step 1:** Write `content/rust/<island>/<NN>-<master-id>/`:
