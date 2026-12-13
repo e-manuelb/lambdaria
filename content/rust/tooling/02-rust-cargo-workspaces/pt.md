@@ -338,7 +338,7 @@ cores: desligadas
 ````md
 # Perfis
 - Um perfil é um conjunto de ajustes do compilador. `cargo build` usa o `dev`, e `--release` usa o `release`. Eles diferem no que trocam: o `dev` compila rápido e mantém verificações, e o `release` compila devagar e otimiza.
-- Ajustes que você vai encontrar: `opt-level` (0 a 3, ou `"s"` e `"z"` para tamanho), `debug-assertions`, `overflow-checks`, `lto` e `codegen-units`. No `dev` as três verificações estão ligadas e o `opt-level` é 0; no `release` as verificações estão desligadas e o `opt-level` é 3.
+- Ajustes que você vai encontrar: `opt-level` (0 a 3, ou `"s"` e `"z"` para tamanho), `debug-assertions`, `overflow-checks`, `lto` e `codegen-units`. No `dev`, `debug-assertions` e `overflow-checks` estão ligadas e o `opt-level` é 0; no `release` estão desligadas e o `opt-level` é 3.
 - Os dois exemplos rodam o mesmo código, um com `cargo run` e outro com `--release`. Somar 10 a 250 num `u8` é barrado pela verificação de estouro no `dev`, e dá a volta até 4 no `release`. O `black_box` esconde os valores, para o compilador não recusar a linha.
 - Um perfil seu parte de outro com `inherits` e é escolhido com `--profile`. Uma tabela com o nome de um pacote muda só aquele crate, e `"*"` pega todas as dependências:
 

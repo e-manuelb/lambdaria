@@ -338,7 +338,7 @@ colors: off
 ````md
 # Profiles
 - A profile is a set of compiler settings. `cargo build` uses `dev`, and `--release` uses `release`. They differ in what they trade: `dev` compiles fast and keeps checks, and `release` compiles slowly and optimizes.
-- Settings you will meet: `opt-level` (0 to 3, or `"s"` and `"z"` for size), `debug-assertions`, `overflow-checks`, `lto` and `codegen-units`. In `dev` the first three checks are on and `opt-level` is 0; in `release` the checks are off and `opt-level` is 3.
+- Settings you will meet: `opt-level` (0 to 3, or `"s"` and `"z"` for size), `debug-assertions`, `overflow-checks`, `lto` and `codegen-units`. In `dev`, `debug-assertions` and `overflow-checks` are on and `opt-level` is 0; in `release` they are off and `opt-level` is 3.
 - Both examples run the same code, once with `cargo run` and once with `--release`. Adding 10 to 250 in a `u8` is stopped by the overflow check in `dev`, and wraps around to 4 in `release`. `black_box` hides the values, so the compiler does not refuse the line.
 - A profile of your own starts from another with `inherits`, and is picked with `--profile`. A table named for a package changes just that crate, and `"*"` matches every dependency:
 
