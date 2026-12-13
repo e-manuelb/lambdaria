@@ -1,0 +1,115 @@
+id = "kotlin-smart-casts-and-type-checks"
+order = 2
+techniques = ["smart-cast-needs-a-stable-value", "safe-cast-instead-of-failing-cast", "nothing-ends-the-branch"]
+topic = "types-memory"
+
+[npc_look]
+skin = "#b9825a"
+hair = "#2b2b33"
+shirt = "#3c7a6e"
+pants = "#3b3a47"
+hat = "#c7a24b"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["kotlin-first-program", "kotlin-types-and-control-flow", "kotlin-classes-and-objects"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "sinais.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "recusa.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc recusa.kt"
+
+[[chapters.files]]
+name = "copia_local.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters]]
+index = 3
+prerequisites = ["kotlin-nullable-types"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "conversoes.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "cast_queda.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "incidente-cast.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters.files]]
+name = "armadilha-payload.kt"
+role = "trap"
+lang = "kotlin"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "nunca.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "incidente-recusa.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "pendente.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "incidente-pendente.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
