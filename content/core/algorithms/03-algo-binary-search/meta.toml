@@ -28,6 +28,11 @@ role = "example"
 lang = "java"
 command = "java Binaria.java"
 
+[[chapters.files.variants]]
+track = "rust"
+name = "busca_binaria.rs"
+command = "cargo run --bin busca_binaria"
+
 [[chapters.files]]
 name = "incidente-busca-cliente.log"
 role = "incident"
@@ -47,6 +52,11 @@ name = "OrdenarCompensa.java"
 role = "example"
 lang = "java"
 command = "java OrdenarCompensa.java"
+
+[[chapters.files.variants]]
+track = "rust"
+name = "ordenar_compensa.rs"
+command = "cargo run --bin ordenar_compensa"
 
 [[chapters.files]]
 name = "incidente-conciliacao.log"
@@ -74,6 +84,32 @@ name = "PrimeiraOcorrencia.java"
 role = "example"
 lang = "java"
 command = "java PrimeiraOcorrencia.java"
+
+[[chapters.variants]]
+track = "rust"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "armadilha.rs"
+role = "trap"
+lang = "rust"
+slot = "c3-trap-2"
+
+[[chapters.variants.files]]
+name = "meio_sem_estouro.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin meio_sem_estouro"
+
+[[chapters.variants.files]]
+name = "primeira_ocorrencia.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin primeira_ocorrencia"
 
 [[chapters]]
 index = 4

@@ -109,6 +109,52 @@ list: 1 arrow, 2 hops to bread
 24 = "The new node points to the old first one: nobody moves."
 ```
 
+```rust name=slots.rs
+struct Node {
+    item: &'static str,
+    next: Option<Box<Node>>,
+}
+
+fn node(item: &'static str, next: Option<Box<Node>>) -> Option<Box<Node>> {
+    Some(Box::new(Node { item, next }))
+}
+
+fn main() {
+    // array: inserting at the start shifts everyone
+    let mut arr = ["coffee", "bread", "eggs", ""];
+    let mut shifts = 0;
+    for i in (0..3).rev() {
+        arr[i + 1] = arr[i];
+        shifts += 1;
+    }
+    arr[0] = "milk";
+    println!("array: {shifts} shifts, arr[2] = {}", arr[2]);
+
+    // list: inserting at the start changes 1 arrow
+    let old = node("coffee", node("bread", node("eggs", None)));
+    let head = node("milk", old);
+
+    // read position 2: follow the arrows
+    let mut current = head.as_ref().unwrap();
+    let mut hops = 0;
+    for _ in 0..2 {
+        current = current.next.as_ref().unwrap();
+        hops += 1;
+    }
+    println!("list: 1 arrow, {hops} hops to {}", current.item);
+}
+```
+
+```output
+array: 3 shifts, arr[2] = bread
+list: 1 arrow, 2 hops to bread
+```
+
+```notes
+14 = "Back to front, or an item overwrites its neighbor."
+23 = "The new node points to the old first one: nobody moves."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -210,6 +256,112 @@ rows = [
 ## incidente-fila.log
 
 {{quiz:c2-incident-1}}
+
+# Inside the Vec {track=rust}
+
+- A full Vec moves to a bigger block (today, double); since growth is geometric, push at the end is amortized O(1).
+- Growing by 10 at a time would make it O(n) per push; if you know the size, `Vec::with_capacity(n)` avoids the swaps.
+- `remove(0)` on a Vec shifts everyone: a queue on it becomes O(n²). Queue and stack in Rust is `VecDeque`, O(1) at both ends.
+- Day to day, Vec or VecDeque: with Big O tied, the contiguous block wins on the cache.
+
+## ideia.md
+
+```md
+# Inside the Vec
+- A **Vec** is three numbers: where the block is, size (`len`) and capacity (`capacity`).
+- Full? A block **~2×** bigger, and every item moves there: O(n), ever more rare.
+- Spread across the pushes: **amortized O(1)**.
+- Know the count? `Vec::with_capacity(n)` and no swaps.
+- `insert(0, x)` and `remove(0)` shift everyone: a queue on a Vec becomes O(n²).
+- **VecDeque**: a round table. Head and tail move, nobody gets up. O(1) at both ends.
+```
+
+```notes
+3 = "The std only promises the amortized cost, not the factor: today the Vec doubles."
+7 = "The CPU (Central Processing Unit) fetches 64 bytes at a time: the contiguous block uses all of it."
+```
+
+```panel
+kind = "flow"
+title = "VecDeque: the buffer that wraps around"
+caption = "Nobody is shifted: only the two indexes move."
+steps = [
+  "`push_back(x)`",
+  "`pop_front()`",
+  "went past the end of the buffer",
+  "full",
+]
+```
+
+## growth.rs
+
+```rust
+const N: usize = 1_000_000;
+
+// items copied while the Vec grows to N: full, copy everything
+fn vec_copies(mut v: Vec<u32>) -> (u32, usize) {
+    let (mut swaps, mut copies) = (0, 0);
+    let mut cap = v.capacity();
+    for i in 0..N as u32 {
+        if v.len() == v.capacity() {
+            copies += v.len();
+        }
+        v.push(i);
+        if v.capacity() != cap {
+            swaps += 1;
+            cap = v.capacity();
+        }
+    }
+    (swaps, copies)
+}
+
+// the same loop, but adding 10 slots each time
+fn copies_by_10() -> usize {
+    let (mut cap, mut copies) = (10, 0);
+    while cap < N {
+        copies += cap;
+        cap += 10;
+    }
+    copies
+}
+
+fn main() {
+    let (swaps, c) = vec_copies(Vec::new());
+    let per_push = format!("{:.1}", c as f64 / N as f64);
+    println!("Vec::new: {swaps} swaps, {c} copies ({per_push} per push)");
+    let d = copies_by_10();
+    println!("10 at a time: {d} copies ({} per push)", d / N);
+    let (swaps, c) = vec_copies(Vec::with_capacity(N));
+    println!("with_capacity: {swaps} swaps, {c} copies");
+}
+```
+
+```output
+Vec::new: 19 swaps, 1048572 copies (1.0 per push)
+10 at a time: 49999500000 copies (49999 per push)
+with_capacity: 0 swaps, 0 copies
+```
+
+```notes
+9 = "Full: everything moves to the new block. Worst case: sometimes the allocator extends the block in place."
+24 = "Each swap is bigger than the last: the sum becomes n²/20."
+```
+
+```panel
+kind = "table"
+title = "1,000,000 pushes at the end"
+caption = "Geometric: a few times n. Arithmetic: n²/20."
+header = ["Growth", "Copies", "Per push"]
+rows = [
+  ["2× (Vec today)", "~1 million", "1.0"],
+  ["10 at a time", "~50 billion", "~50 thousand"],
+  ["`Vec::with_capacity(1_000_000)`", "0", "0"],
+]
+```
+
+## incidente-fila.log
+
+{{quiz:c2-incident-2}}
 
 # Moving the arrows
 
@@ -329,6 +481,94 @@ cycle? true
 32 = "Without a cycle, the fast one finds null first."
 ```
 
+```rust name=arrows.rs
+// in Rust, the arrow is an index into the Vec: Box can't hold a cycle
+struct Node {
+    item: &'static str,
+    next: Option<usize>,
+}
+
+fn reverse(nodes: &mut [Node], head: Option<usize>) -> Option<usize> {
+    let (mut prev, mut current) = (None, head);
+    while let Some(i) = current {
+        let next = nodes[i].next;
+        nodes[i].next = prev;
+        prev = current;
+        current = next;
+    }
+    prev
+}
+
+fn middle(nodes: &[Node], head: usize) -> usize {
+    let (mut slow, mut fast) = (head, Some(head));
+    while let Some(f) = fast
+        && let Some(f1) = nodes[f].next
+    {
+        slow = nodes[slow].next.unwrap();
+        fast = nodes[f1].next;
+    }
+    slow
+}
+
+fn has_cycle(nodes: &[Node], head: usize) -> bool {
+    let (mut slow, mut fast) = (head, Some(head));
+    while let Some(f) = fast
+        && let Some(f1) = nodes[f].next
+    {
+        slow = nodes[slow].next.unwrap();
+        fast = nodes[f1].next;
+        if fast == Some(slow) {
+            return true;
+        }
+    }
+    false
+}
+
+fn show(nodes: &[Node], head: Option<usize>) -> String {
+    let mut s = String::new();
+    let mut n = head;
+    while let Some(i) = n {
+        s += &format!("{} → ", nodes[i].item);
+        n = nodes[i].next;
+    }
+    s + "∅"
+}
+
+fn main() {
+    let items = ["coffee", "bread", "eggs", "milk", "juice"];
+    let mut nodes: Vec<Node> = items
+        .iter()
+        .enumerate()
+        .map(|(i, &item)| Node { item, next: (i + 1 < items.len()).then_some(i + 1) })
+        .collect();
+    let head = reverse(&mut nodes, Some(0)).unwrap();
+    println!("{}", show(&nodes, Some(head)));
+    println!("middle: {}", nodes[middle(&nodes, head)].item);
+    println!("cycle? {}", has_cycle(&nodes, head));
+
+    let mut last = head;
+    while let Some(p) = nodes[last].next {
+        last = p;
+    }
+    nodes[last].next = nodes[head].next; // coffee → milk
+    println!("cycle? {}", has_cycle(&nodes, head));
+}
+```
+
+```output
+juice → milk → eggs → bread → coffee → ∅
+middle: eggs
+cycle? false
+cycle? true
+```
+
+```notes
+1 = "In Rust, the arrow becomes an index into the Vec: a Box has a single owner and can't close a cycle."
+15 = "The old last one is the new head."
+24 = "Moves two: gains one node per step."
+31 = "Without a cycle, the fast one finds the end first."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -370,6 +610,71 @@ rows = [
 ## incidente-heap.log
 
 {{quiz:c4-incident-1}}
+
+## ciclo.md
+
+```md
+# Where the cycle starts
+- `a`: from the head to the start of the cycle. `b`: from the start to the meeting point. `c`: from the meeting point back to the start.
+- At the meeting point, the slow one walked `a + b`; the fast one, double: `2(a + b)`.
+- The difference, `a + b`, is whole laps: `a + b = k(b + c)`, so `a = c + (k − 1)` laps.
+- I move one pointer back to the head and walk both 1 at a time: after `a` steps, both are at the start of the cycle.
+```
+
+```notes
+5 = "The one left at the meeting point walks c plus whole laps: it reaches the same node as the one that left the head."
+```
+
+```panel
+kind = "flow"
+title = "The three stretches"
+steps = [
+  "head",
+  "a steps",
+  "b steps",
+  "c steps",
+]
+```
+
+# Going deeper: the price of each step and where the cycle starts {track=rust}
+
+- Inserting in the middle is O(n) in both: the Vec moves the rest with one bulk copy (`memmove`); the `LinkedList` walks node by node, with a cache miss per hop.
+- Per item, the Vec stores only the item, next to the others; the `LinkedList`, an allocated node of ~24 bytes (item and two pointers).
+- After Floyd's meeting, I send one pointer back to the start and move both 1 at a time: they meet at the start of the cycle.
+
+## ideia.md
+
+```md
+# The price of each step
+- Big O counts steps, not the price of each step.
+- Inserting in the middle is O(n) in both lists.
+- The Vec shifts with `memmove`: a bulk copy, which the CPU does very fast.
+- The `LinkedList` walks node by node, and each hop can be a **cache miss**: a trip to main memory.
+- In Rust, the Vec stores the items side by side; the `LinkedList`, one allocation per node, with two pointers.
+- More allocations, more work for the allocator and for `drop`.
+- In practice, almost always Vec or `VecDeque`, which also reads by index in O(1).
+```
+
+```notes
+5 = "On a 64-bit system, the node holds the item plus two 8-byte pointers (`next` and `prev`)."
+```
+
+```panel
+kind = "table"
+title = "Per stored item (a u64)"
+caption = "The item itself (8 bytes) costs the same in both."
+header = ["", "Vec", "LinkedList"]
+rows = [
+  ["memory", "~8 B (the item itself)", "~24 B (node: item, next, prev)"],
+  ["extra", "spare capacity", "1 allocation per item"],
+  ["read position i", "O(1)", "O(n)"],
+  ["insert in the middle", "O(n), bulk copy", "O(n), one hop per node"],
+]
+```
+
+## incidente-heap.log
+
+{{quiz:c4-incident-2}}
 
 ## ciclo.md
 

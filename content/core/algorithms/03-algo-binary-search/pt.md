@@ -105,6 +105,58 @@ public class Binaria {
 12 = "O meio já foi olhado: corta com ±1."
 ```
 
+```rust name=busca_binaria.rs
+fn buscar(lista: &[u32], alvo: u32) -> Option<usize> {
+    let mut baixo: isize = 0;
+    let mut alto = lista.len() as isize - 1; // com sinal: alto chega a -1
+    let mut chutes = 0;
+    while baixo <= alto {
+        let meio = baixo + (alto - baixo) / 2;
+        chutes += 1;
+        let valor = lista[meio as usize];
+        if valor == alvo {
+            println!("{chutes} chutes");
+            return Some(meio as usize);
+        }
+        if valor > alvo {
+            alto = meio - 1;
+        } else {
+            baixo = meio + 1;
+        }
+    }
+    None
+}
+
+fn de_1_ate(n: u32) -> Vec<u32> {
+    (1..=n).collect()
+}
+
+fn main() {
+    print!("63 em 1..100: ");
+    buscar(&de_1_ate(100), 63);
+
+    // pior caso: buscar o último
+    for n in [100, 200, 1_000_000] {
+        print!("último de {n}: ");
+        buscar(&de_1_ate(n), n);
+    }
+}
+```
+
+```output
+63 em 1..100: 6 chutes
+último de 100: 7 chutes
+último de 200: 8 chutes
+último de 1000000: 20 chutes
+```
+
+```notes
+3 = "Com sinal: ao fim da lista o alto desce a -1, e num usize isso seria um erro."
+5 = "Enquanto sobrar alguém para olhar."
+6 = "Por que não (baixo + alto) / 2? Cap. 3."
+14 = "O meio já foi olhado: corta com ±1."
+```
+
 ## incidente-busca-cliente.log
 
 {{quiz:c1-incident-1}}
@@ -180,6 +232,47 @@ k=1000: 1.000.000.000 x 19.951.500, ganha ordenar
 ```notes
 10 = "k buscas lineares: k · n."
 12 = "Arrays.sort, O(n log n), mais k buscas binárias de log n."
+```
+
+```rust name=ordenar_compensa.rs
+// separador de milhar com ponto, como no Brasil
+fn com_pontos(n: u64) -> String {
+    let digitos = n.to_string();
+    let mut saida = String::new();
+    for (i, c) in digitos.chars().enumerate() {
+        if i > 0 && (digitos.len() - i) % 3 == 0 {
+            saida.push('.');
+        }
+        saida.push(c);
+    }
+    saida
+}
+
+fn main() {
+    let n: u64 = 1_000_000;
+    let log = (n as f64).log2();
+    for k in [1u64, 20, 1000] {
+        let linear = k * n;
+        let ordenar = (n as f64 * log + k as f64 * log).round() as u64;
+        let ganha = if linear < ordenar { "linear" } else { "ordenar" };
+        println!(
+            "k={k}: {} x {}, ganha {ganha}",
+            com_pontos(linear),
+            com_pontos(ordenar)
+        );
+    }
+}
+```
+
+```output
+k=1: 1.000.000 x 19.931.589, ganha linear
+k=20: 20.000.000 x 19.931.967, ganha ordenar
+k=1000: 1.000.000.000 x 19.951.500, ganha ordenar
+```
+
+```notes
+18 = "k buscas lineares: k · n."
+19 = "Ordenar, O(n log n), mais k buscas binárias de log n."
 ```
 
 ```panel
@@ -285,6 +378,120 @@ title = "O retorno do binarySearch"
 lines = [
   "Achou: índice ≥ 0. Não achou: **-(ponto de inserção) - 1**, onde inserir para manter a ordem.",
   "Variante **lower bound**, com intervalo [lo, hi) meio aberto: a 1ª posição cujo valor não é menor que o alvo, sem candidato.",
+]
+```
+
+# Escrever sem bug e ler o que a std devolve {track=rust}
+
+- Cada linha sai do invariante: se o alvo existe, está entre lo e hi, então laço com < e cortes com mid + 1 e mid.
+- O meio é lo + (hi - lo) / 2: lo + hi estoura o inteiro, com panic em debug e volta ao zero em silêncio em release.
+- A std devolve Ok(índice) de uma ocorrência qualquer, ou Err(ponto de inserção); para a primeira, uso partition_point.
+
+## ideia.md
+
+```md
+# O invariante escreve o código
+Invariante: **se o alvo existe, está em [lo, hi)**, um intervalo meio aberto.
+Começa com `lo = 0` e `hi = a.len()`: a fatia inteira.
+`while lo < hi`: o intervalo ainda não está vazio.
+Cortes `lo = mid + 1` e `hi = mid`: `a[mid]` já foi olhado, e o intervalo sempre encolhe.
+Meio: `lo + (hi - lo) / 2`. Somar `lo + hi` passa do maior valor do tipo: panic em debug, volta ao zero em silêncio em release.
+Num `usize`, `mid - 1` com `mid == 0` estoura: o meio aberto evita a conta.
+Laço acabou: o alvo não existe, devolva `None`. Errar o ±1 vira laço infinito ou item pulado.
+```
+
+```notes
+4 = "Com lo == hi o intervalo é vazio: não sobra item para olhar."
+```
+
+## armadilha.rs
+
+{{quiz:c3-trap-2}}
+
+## meio_sem_estouro.rs
+
+```rust
+// índices de 32 bits, como o usize do wasm32
+fn meio_ingenuo(lo: u32, hi: u32) -> Option<u32> {
+    Some(lo.checked_add(hi)? / 2)
+}
+
+fn meio_seguro(lo: u32, hi: u32) -> u32 {
+    lo + (hi - lo) / 2
+}
+
+fn main() {
+    let (lo, hi): (u32, u32) = (3_000_000_000, 4_000_000_000);
+    println!("lo + hi: {:?}", lo.checked_add(hi));
+    println!("(lo + hi) / 2: {:?}", meio_ingenuo(lo, hi));
+    println!("sem checar: {}", lo.wrapping_add(hi) / 2);
+    println!("lo + (hi - lo) / 2: {}", meio_seguro(lo, hi));
+}
+```
+
+```output
+lo + hi: None
+(lo + hi) / 2: None
+sem checar: 1352516352
+lo + (hi - lo) / 2: 3500000000
+```
+
+```notes
+3 = "checked_add devolve None no estouro, e o ? repassa o None."
+14 = "O que o release faz sem avisar: um índice válido e errado."
+```
+
+## primeira_ocorrencia.rs
+
+```rust
+fn primeira(a: &[i32], alvo: i32) -> Option<usize> {
+    let (mut lo, mut hi) = (0, a.len()); // meio aberto: [lo, hi)
+    let mut candidato = None;
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        if a[mid] == alvo {
+            candidato = Some(mid);
+            hi = mid;
+        } else if a[mid] < alvo {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    candidato
+}
+
+fn main() {
+    let a = [10, 20, 20, 20, 30];
+    if let Ok(i) = a.binary_search(&20) {
+        println!("std, 20: Ok, a[i] = {}", a[i]);
+    }
+    println!("primeira, 20: {:?}", primeira(&a, 20));
+    println!("partition_point, 20: {}", a.partition_point(|&x| x < 20));
+    println!("std, 25: {:?}", a.binary_search(&25));
+}
+```
+
+```output
+std, 20: Ok, a[i] = 20
+primeira, 20: Some(1)
+partition_point, 20: 1
+std, 25: Err(4)
+```
+
+```notes
+7 = "Achou: guarda e continua à esquerda."
+20 = "Com duplicados, a std devolve uma ocorrência qualquer: o contrato não diz qual."
+24 = "A 1ª posição onde x < 20 deixa de valer: a primeira ocorrência, sem escrever o laço."
+25 = "Err(4): o 25 entraria na posição 4. Sem o -(p) - 1 do Java."
+```
+
+```panel
+kind = "text"
+title = "O retorno do binary_search"
+lines = [
+  "Achou: **Ok(índice)**. Não achou: **Err(ponto de inserção)**, onde inserir para manter a ordem.",
+  "Com duplicados, o Ok é de uma ocorrência qualquer. A primeira sai do **partition_point**.",
 ]
 ```
 
