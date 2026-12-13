@@ -1,0 +1,2 @@
+name = "JVM, Interop & Performance"
+intro = "Kotlin on the JVM: talk to Java code and understand the cost of what the compiler generates."

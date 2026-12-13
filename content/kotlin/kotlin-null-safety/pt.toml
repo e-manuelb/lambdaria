@@ -1,0 +1,2 @@
+name = "Null Safety e Tipos"
+intro = "Tipos que dizem se um valor pode faltar, e as classes que modelam dados com segurança."

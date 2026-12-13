@@ -1,0 +1,2 @@
+name = "Coroutines & Flow"
+intro = "Asynchronous work with suspend, scopes, dispatchers and Flow, without blocking threads."
