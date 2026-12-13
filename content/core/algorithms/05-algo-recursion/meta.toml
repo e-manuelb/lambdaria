@@ -25,6 +25,11 @@ role = "example"
 lang = "java"
 command = "java Pilha.java"
 
+[[chapters.files.variants]]
+track = "rust"
+name = "pilha.rs"
+command = "cargo run --bin pilha"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -52,6 +57,26 @@ role = "example"
 lang = "java"
 command = "java SomaAninhada.java"
 
+[[chapters.variants]]
+track = "rust"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "incidente-drop.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-2"
+
+[[chapters.variants.files]]
+name = "soma_aninhada.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin soma_aninhada"
+
 [[chapters]]
 index = 3
 
@@ -65,6 +90,11 @@ name = "Fibonacci.java"
 role = "example"
 lang = "java"
 command = "java Fibonacci.java"
+
+[[chapters.files.variants]]
+track = "rust"
+name = "fibonacci.rs"
+command = "cargo run --bin fibonacci"
 
 [[chapters]]
 index = 4

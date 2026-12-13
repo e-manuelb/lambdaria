@@ -1,0 +1,140 @@
+id = "python-modules-and-imports"
+order = 4
+techniques = ["guard-script-code-with-main", "never-name-a-file-like-a-stdlib-module", "imports-at-the-top-run-once"]
+topic = "fundamentals"
+
+[npc_look]
+skin = "#b9825a"
+hair = "#2d3b2a"
+shirt = "#5a7a3a"
+pants = "#3b3a4a"
+hat = "#e0b84a"
+glasses = true
+beard = true
+beard_color = "#2d3b2a"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "import_uma_vez.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "formas_import.py"
+role = "example"
+lang = "python"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "caminho_busca.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "random.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "armadilha-nome-da-stdlib.py"
+role = "trap"
+lang = "python"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "guarda.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "reuso.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "executar_modulo.sh"
+role = "example"
+lang = "bash"
+
+[[chapters.files]]
+name = "armadilha-sem-guarda.py"
+role = "trap"
+lang = "python"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente-import-roda.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "pacotes.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "pacote.txt"
+role = "example"
+lang = "text"
+
+[[chapters.files]]
+name = "incidente-ciclo.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "import_preguicoso.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "tempo_de_import.sh"
+role = "example"
+lang = "bash"
+
+[[chapters.files]]
+name = "incidente-partida-lenta.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

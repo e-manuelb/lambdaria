@@ -1,0 +1,117 @@
+id = "kotlin-scope-functions-and-dsls"
+order = 4
+techniques = ["apply-to-configure-also-to-observe", "let-with-safe-call-for-nullables", "dslmarker-stops-scope-leaks"]
+topic = "collections-generics"
+
+[npc_look]
+skin = "#e0b48f"
+hair = "#7a3b2e"
+shirt = "#8a5a9e"
+pants = "#3a4350"
+hat = "#d0a43f"
+beard = false
+
+[[chapters]]
+index = 1
+prerequisites = ["kotlin-lambdas-and-collection-operations", "kotlin-nullable-types"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "escopos.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "anulaveis.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "receptor.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "aninhado.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "armadilha-aninhado.kt"
+role = "trap"
+lang = "kotlin"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "cardapio.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "construtores.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "vazamento.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "recusado.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc recusado.kt"
+
+[[chapters.files]]
+name = "incidente-vazamento.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "operadores.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "mais_igual.kt"
+role = "example"
+lang = "kotlin"

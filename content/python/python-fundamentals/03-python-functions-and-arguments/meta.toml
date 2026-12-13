@@ -1,0 +1,135 @@
+id = "python-functions-and-arguments"
+order = 3
+techniques = ["none-default-build-inside", "keyword-only-for-clarity", "return-values-not-globals"]
+topic = "fundamentals"
+
+[npc_look]
+skin = "#e0b48f"
+hair = "#7a3b2e"
+shirt = "#2f8f83"
+pants = "#3a3a52"
+hat = "#8e5bb5"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["python-first-program"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "dano.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "sem_retorno.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "incidente_sem_retorno.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+prerequisites = ["python-types-and-control-flow#3"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "padrao_unico.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "padrao_none.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "armadilha_padrao.py"
+role = "trap"
+lang = "python"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incidente_carrinho.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "estrelas.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "so_nome.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "incidente_troca.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "escopos.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "sem_valor.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "incidente_escopo.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "primeira_classe.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "usa_parcial.py"
+role = "example"
+lang = "python"

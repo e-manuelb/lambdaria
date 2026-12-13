@@ -1,0 +1,112 @@
+id = "kotlin-lambdas-and-collection-operations"
+order = 2
+techniques = ["group-by-over-manual-map", "fold-for-an-accumulated-value", "named-function-references"]
+topic = "collections-generics"
+
+[npc_look]
+skin = "#d9a77c"
+hair = "#4a2f27"
+shirt = "#3f6fa0"
+pants = "#44424f"
+hat = "#9a6b2f"
+beard = true
+
+[[chapters]]
+index = 1
+prerequisites = ["kotlin-functions-and-extensions"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "lambdas.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "pedidos.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "primeiro_falha.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "incidente-primeiro.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters.files]]
+name = "armadilha-primeiro.kt"
+role = "trap"
+lang = "kotlin"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "livro_caixa.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "divisao.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "referencias.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "captura.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "incidente-captura.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ordem_superior.kt"
+role = "example"
+lang = "kotlin"

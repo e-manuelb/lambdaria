@@ -24,10 +24,10 @@ content/
 │           └── en.md          the lesson in English
 ├── java/                      the Java track, same layout, 2 islands (jvm, spring)
 ├── rust/                      the Rust track, same layout, 8 islands
-├── kotlin/                    the Kotlin track, same layout, 8 islands (islands 1 and 2 have masters)
+├── kotlin/                    the Kotlin track, same layout, 8 islands (islands 1 to 3 have masters)
 ├── js-ts/                     the JavaScript and TypeScript track, same layout, 8 islands (no masters yet)
 ├── go/                        the Go track, same layout, 8 islands (no masters yet)
-├── python/                    the Python track, same layout, 8 islands (no masters yet)
+├── python/                    the Python track, same layout, 8 islands (island 1 has masters)
 ├── GLOSSARY.md                recurring terms, island names and honorifics
 ├── TRANSLATING.md             how to translate a lesson
 ├── i18n.toml                  the islands whose English must be complete
@@ -40,11 +40,11 @@ Counts, from `lambdaria-content stats` (the same for PT and EN):
 |---|---|
 | Tracks | 7 |
 | Islands | 54 (12 core, 2 Java, 8 Rust, 8 Kotlin, 8 JS/TS, 8 Go, 8 Python) |
-| Masters | 180 |
-| Chapters | 886 |
-| Extra chapters | 178 |
-| Techniques | 572 |
-| Example files | 894 |
+| Masters | 188 |
+| Chapters | 926 |
+| Extra chapters | 186 |
+| Techniques | 597 |
+| Example files | 967 |
 | Recorded outputs (per language) | 652 (459 Java and 189 Rust, run by `run-examples`; 4 shell) |
 
 The questions, traps, incidents and bosses are counted by the same command
