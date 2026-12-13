@@ -1,0 +1,2 @@
+name = "TypeScript, Tipos e Memória"
+intro = "Anotações, narrowing e o modelo de memória: valores, referências e o que o compilador garante."
