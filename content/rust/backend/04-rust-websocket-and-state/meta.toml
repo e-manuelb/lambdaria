@@ -1,0 +1,140 @@
+id = "rust-websocket-and-state"
+order = 4
+techniques = ["bound-every-outbox", "log-fields-not-secrets", "cap-size-and-rate", "drain-then-stop"]
+topic = "backend"
+
+[npc_look]
+skin = "#8d5a3b"
+hair = "#1c1c24"
+shirt = "#5a4a8a"
+pants = "#33302b"
+hat = "#c4902f"
+beard = true
+beard_color = "#2b2622"
+
+[[chapters]]
+index = 1
+prerequisites = ["rust-channels#4"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "aperto_de_mao.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin aperto_de_mao"
+deps = ["axum", "tokio", "tower"]
+
+[[chapters.files]]
+name = "duas_metades.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin duas_metades"
+deps = ["tokio"]
+
+[[chapters]]
+index = 2
+prerequisites = ["rust-channels#3", "rust-channels#5"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "caixa_por_socio.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin caixa_por_socio"
+deps = ["tokio"]
+
+[[chapters.files]]
+name = "sino_atrasado.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin sino_atrasado"
+deps = ["tokio"]
+
+[[chapters.files]]
+name = "incidente-sala.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+prerequisites = ["rust-async-await#1"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "registro_com_span.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin registro_com_span"
+deps = ["tracing", "tracing-subscriber"]
+
+[[chapters.files]]
+name = "segredo_oculto.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin segredo_oculto"
+deps = ["tracing", "tracing-subscriber"]
+
+[[chapters.files]]
+name = "armadilha.rs"
+role = "trap"
+lang = "rust"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["rust-async-in-practice#3"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "tamanho_maximo.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin tamanho_maximo"
+deps = ["tokio"]
+
+[[chapters.files]]
+name = "balde_de_fichas.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin balde_de_fichas"
+
+[[chapters]]
+index = 5
+prerequisites = ["rust-async-in-practice#4"]
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "esvaziar_porta.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin esvaziar_porta"
+deps = ["tokio"]
+
+[[chapters.files]]
+name = "prazo_de_graca.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin prazo_de_graca"
+deps = ["tokio"]

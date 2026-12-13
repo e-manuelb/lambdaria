@@ -321,6 +321,10 @@ Delivery. The honorifics are in the table above.
 | Mestra Cora Ferrugem | Master Cora Ferrugem | `Ferrugem` is rust; kept as her surname |
 | Mestre Tadeu Bitola | Master Tadeu Bitola | `Bitola` is a gauge, the size of a thing; kept as his surname |
 | Mestre Orestes Molde | Master Orestes Molde | `Molde` is a mold, the shape a thing takes; kept as his surname |
+| Mestre Tobias Rota | Master Tobias Rota | `Rota` is a route; kept as his surname |
+| Mestre Aurélio Malote | Master Aurélio Malote | `Malote` is a courier's mail pouch; kept as his surname |
+| Mestra Helena Comporta | Master Helena Comporta | `Comporta` is a lock gate on a canal; kept as her surname |
+| Mestre Ulisses Soquete | Master Ulisses Soquete | `Soquete` is a socket; kept as his surname |
 
 ### Epithets and qualifiers
 
@@ -376,6 +380,7 @@ if the PT word has more than one meaning.
 | agregado | aggregate | DDD |
 | alucinação | hallucination | an LLM making things up |
 | alvo | target | |
+| amarrar | bind | a `$1` placeholder gets a bound value; the PT noun `valor amarrado` is `bound value` |
 | amortizado | amortized | cost averaged over many operations, as in `ArrayList.add` |
 | amostragem na cauda, amostragem na cabeça | tail sampling, head sampling | traces |
 | antifraude | anti-fraud | `antifraud` as a log tag or service name |
@@ -385,6 +390,11 @@ if the PT word has more than one meaning.
 | aprendiz | apprentice | how some masters address the player, like `novato` (`newcomer`) |
 | aprendiz preguiçoso | lazy learner | machine learning: a model that only works at query time, such as k-nearest neighbors |
 | aquecimento | warm-up | the JIT warm-up before traffic |
+| desligamento gracioso | graceful shutdown | stop accepting, drain, then exit |
+| drenar | drain | wait for open connections to finish without accepting new ones |
+| injeção de SQL | SQL injection | |
+| metade de leitura, metade de escrita | read half, write half | the two parts of a socket after the split |
+| prazo de graça | grace deadline | the time allowed to drain before the rest is aborted; not `prazo` as a plain `deadline` |
 | árbitro | arbiter | the member of a replica set that only votes |
 | aresta | edge | graphs |
 | Arquipélago | Architecture island | the Architecture region in prose (`the Architecture island`), as in the Fintech and Spring masters |
