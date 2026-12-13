@@ -12,7 +12,7 @@
   - The lesson format, checks and views gain **track variants in the core** beyond a code block: a variant's own file name, command and deps, and per-track variants of a language-bound chapter (Task 3, ADR 035).
   - The quiz format and `check-quiz` gain per-track variants of questions, traps and incidents, and the length and gap checks run per track (Task 4, ADR 035).
 - **`server`:** the study session and reviews pick the variant for the player's track (Task 4). Nothing else changes.
-- **`client`:** picks the chapter variant and shows the variant's file name and command (Task 3). A Rust highlighter comes in Task 68, within the `.wasm` ceiling the owner decided 2026-12-07 (ADR 037). Until then, Rust code shows as plain text.
+- **`client`:** picks the chapter variant and shows the variant's file name and command (Task 3). A Rust highlighter waits on the owner's `.wasm` budget decision (Task 68). Until then, Rust code shows as plain text.
 - **`content/rust/` (public, CC BY-SA 4.0)** and **`lambdaria-quiz/rust/` plus `bosses/rust-*` (private):** the track, in the same format as `content/java/`.
 - **No new service and no cost.** The Rust examples run in the existing free `content` workflow. The sqlx examples use a PostgreSQL service container, the same pattern `ci` already uses.
 
@@ -33,7 +33,7 @@ ADRs 003, 004, 013, 014, 015, 017, 029, 031 and 033.
 - **Who does the work:**
   - content tasks go to the new Conteúdo bot, and code and tooling tasks go to the Dev;
   - QA validates everything;
-  - one master per task and per PR, paired with its `lambdaria-quiz` PR;
+  - one island per task and per PR (all its masters and its boss), paired with its `lambdaria-quiz` PR; core variants in batches of 3–5 masters;
   - PT and EN are written together, in the same PR.
 - **Real outputs:** every output shown comes from really running the code.
 - **Originality:** the content is original. Nothing is copied from books, courses or the Rust Book text. Lessons cite chapters only, as "see Rust Book ch. N" (PT: "veja o Rust Book, cap. N").
@@ -60,7 +60,7 @@ ADRs 003, 004, 013, 014, 015, 017, 029, 031 and 033.
   - `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test --workspace`, `trunk build --release` and `ci` pass;
   - `content.yml` passes when the content tool changes;
   - the quiz `check` passes when the quiz format changes;
-  - the `.wasm` stays within the ceiling of 1,048,576 B (1 MB) gzip (decided by the owner 2026-12-07, ADR 037), and the PR states its size.
+  - the `.wasm` stays within the budget in force (M3: 525,800 B gzip), unless Task 68 has the owner's new number.
 - **Done means, for content tasks:**
   - `ci` passes (`lambdaria-content check content`);
   - `content.yml` passes (real outputs, PT and EN);
@@ -548,7 +548,7 @@ The PT names are proposals. Conteúdo adds them to `content/GLOSSARY.md` in Task
 **Done when:**
 - The tests pass, and `check content` passes on the real tree.
 - The import on staging succeeds, and a Java player sees no change (QA compares 3 core masters before and after).
-- The `.wasm` is within the ceiling (ADR 037), and the PR states the size.
+- The `.wasm` is within budget, and the PR states the size.
 - Not visual, unless Step 2 added a visible element.
 
 **Rust Book:** ch. 6, 8, 10, 13.
@@ -609,7 +609,9 @@ The PT names are proposals. Conteúdo adds them to `content/GLOSSARY.md` in Task
 
 ### Tasks 5–43: Rust masters and bosses (Conteúdo)
 
-The work goes island by island, in order: the island's masters in their `NN` order, then its boss. One task is one master (or one boss) and one PR pair.
+**One island per PR (owner, 2026-12-13).** Each island is delivered as one task: all its masters and its boss in one PR pair (quiz PR first, then the public PR), validated by QA Conteúdo on both heads. The per-master and boss task numbers below stay as the island's checklist; a board row covers the whole island (title `[Conteúdo] <track> Tasks X–Y: island N <id>`). Core variants still go in batches of 3–5 masters.
+
+The work goes island by island, in order: the island's masters in their `NN` order, then its boss. One task is one island (its masters and its boss) and one PR pair; the per-master steps below are its checklist, and its Done-when applies to every master in the PR.
 
 **Procedure for every master task:**
 - [ ] **Step 1:** Write `content/rust/<island>/<NN>-<master-id>/`:
@@ -842,6 +844,8 @@ The work goes island by island, in order: the island's masters in their `NN` ord
 
 #### Island 5 · `concurrency`
 
+**Delivery:** Tasks 24–25 shipped one master per PR. Tasks 26–28 (the rest of the island: masters 03, 04 and the boss) ship together as one PR pair, under the one-island-per-PR rule.
+
 **Task 24 · 01 `rust-threads-send-sync`**
 - **Chapters:**
   1. `thread::spawn`, `move` closures, `join`;
@@ -890,6 +894,8 @@ The work goes island by island, in order: the island's masters in their `NN` ord
 **Task 28 · boss `rust-stalled-executor`.** It requires Tasks 24–27.
 
 #### Island 6 · `backend`
+
+**Delivery:** Tasks 29–33 ship together as one PR pair (one island per PR).
 
 **Task 29 · 01 `rust-axum-routing`**
 - **Chapters:**
@@ -941,6 +947,8 @@ The work goes island by island, in order: the island's masters in their `NN` ord
 
 #### Island 7 · `tooling`
 
+**Delivery:** Tasks 34–38 ship together as one PR pair (one island per PR).
+
 **Task 34 · 01 `rust-unit-and-integration-tests`**
 - **Chapters:**
   1. `#[test]`, `assert!`, `assert_eq!`, the `cargo test` output (a `cargo test` example);
@@ -989,6 +997,8 @@ The work goes island by island, in order: the island's masters in their `NN` ord
 **Task 38 · boss `rust-flaky-suite`.** It requires Tasks 34–37.
 
 #### Island 8 · `performance`
+
+**Delivery:** Tasks 39–43 ship together as one PR pair (one island per PR).
 
 **Task 39 · 01 `rust-zero-cost-and-memory-layout`**
 - **Chapters:**
@@ -1098,7 +1108,7 @@ The counts are read from the C0 tagging table. The Conteúdo bot confirms them a
 
 ### Task 68: Rust highlighter in the client IDE (Dev; visual: QA + Designer)
 
-**Size:** the `.wasm` ceiling is 1,048,576 B (1 MB) gzip, decided by the owner 2026-12-07 (ADR 037; open question 1). No gate: the task may start; until it lands, Rust code shows as plain text, which is the current behavior for unknown languages.
+**Gate:** this task starts only after the owner decides the `.wasm` budget for it (open question 1). Until then, Rust code shows as plain text, which is the current behavior for unknown languages.
 
 **Files:** `crates/client/src/ui/ide/highlight.rs` and its tests.
 
@@ -1115,11 +1125,11 @@ The counts are read from the C0 tagging table. The Conteúdo bot confirms them a
   - `rust_raw_string`;
   - `rust_nested_block_comment`;
   - `unknown_lang_stays_plain`.
-- [ ] **Step 2:** Implement, then measure `gzip -9` of the release `.wasm` against the 1,048,576 B ceiling and state the growth in the PR.
+- [ ] **Step 2:** Implement, then measure `gzip -9` of the release `.wasm` against the approved number.
 - [ ] **Step 3: Commit.** `feat(client): Rust syntax highlighting in the IDE`
 
 **Done when:**
-- The tests pass, and the `.wasm` is within the 1,048,576 B ceiling (ADR 037).
+- The tests pass, and the `.wasm` is within the owner's number.
 - QA and the Designer approve the same head. The Designer compares screenshots of one Rust example and one Java example on staging with the M3 IDE reference.
 
 **Rust Book:** ch. 6, 8, 13.
@@ -1144,7 +1154,7 @@ The counts are read from the C0 tagging table. The Conteúdo bot confirms them a
   - opens a core master with a bound chapter (`fin-money`) and sees the Rust chapter variant, Rust file names and commands, and Rust questions;
   - gets a Rust variant in a spaced review.
 - **An account on the Java track** sees the same core chapters exactly as before C1.
-- The `.wasm` size is within the ceiling (ADR 037).
+- The `.wasm` size is within the budget in force.
 - The M3 checklist (core and Java) still passes.
 
 - [ ] **Step 1:** Run the full checks in both repositories with no allowances.
@@ -1171,7 +1181,7 @@ At most two fronts run at once: **code** (Dev) and **content** (Conteúdo). QA r
 | 2 | Task 1 in review | Task 5, then Task 6, written and run locally with the Task 1 branch's runner (`cargo run -p lambdaria-content -- run-examples ...` from that branch). Both PR pairs stay **draft**, with `waits_on = Task 1`. |
 | 3 | Task 1 merged. Then Task 3. | Tasks 5 and 6 rebase onto `main`, and CI reruns with the real runner. They go to QA one at a time. Then Tasks 7, 8, the boss (Task 9) and onward. |
 | 4 | Task 3, then Task 4. Then other milestones' Dev work. | Islands 2–8 (Tasks 10–43), in order. |
-| 5 | Task 68 (its `.wasm` ceiling was decided by the owner 2026-12-07, ADR 037). | Tasks 44–67 (core variants). They need Tasks 3 and 4 on `main`, which the order above gives long before island 8 ends. |
+| 5 | Task 68, only when the owner has decided its budget. | Tasks 44–67 (core variants). They need Tasks 3 and 4 on `main`, which the order above gives long before island 8 ends. |
 | 6 | Task 69, with QA | — |
 
 **Rules:**
@@ -1208,7 +1218,9 @@ Each choice is the simplest one and easy to undo. Each one is recorded in ADR 03
 
 One at a time, each with the Tech Lead's recommendation.
 
-1. **The `.wasm` budget for the Rust highlighter (Task 68).** **Decided by the owner 2026-12-07:** the client `.wasm` may be at most **1,048,576 B (1 MB) gzip**, for M3 and every later milestone (ADR 037). It is a ceiling, not a target: every PR measures and reports the size, and a big jump is explained in the PR. Task 68 may start.
+1. **The `.wasm` budget for the Rust highlighter (Task 68).** The client is at the M3 budget (525,800 B gzip).
+   - **Recommendation:** this is the same decision as the M3 budget question already with the owner (M3 Tasks 17–19). The Tech Lead recommends raising the client budget to **600,000 B gzip**, which covers M3's remaining screens and this highlighter (expected ≤ 10,000 B, written as keyword tables so the next tracks reuse the same code and cost less).
+   - Until you decide, Rust code shows without colors, and nothing else waits on it.
 2. **The six core masters that are mostly about Java:** `algo-java`, `algo-collections`, `algo-concurrent`, `coding-practical-java` (Algorithms), `orm-jpa-n1` (Data) and `fin-money` (Fintech). C0 left this to C1 (C0 open question 5).
    - **Recommendation:** keep them in the core, and give each a Rust chapter variant and a Rust title ("Rust for algorithms", "Money in Rust", ...).
    - Boss requirements, the Atlas order and Java players' progress stay as they are.
