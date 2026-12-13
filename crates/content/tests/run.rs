@@ -154,6 +154,72 @@ fn en_run_skips_masters_without_en() {
     assert_eq!(masters(Lang::Pt).len(), 2);
 }
 
+/// `--masters` keeps only the examples of the masters it names, and gives
+/// back the keys that name no master of the tree (a typo, or a master the
+/// pull request deleted) so the caller can warn about them. No Java needed.
+#[test]
+fn master_filter_keeps_only_the_named_masters() {
+    let tree = lesson::load_tree(&fixture()).expect("the fixture loads");
+    let masters_of = |examples: &[Example]| -> Vec<String> {
+        examples
+            .iter()
+            .map(|example| example.master.clone())
+            .collect()
+    };
+
+    let mut examples = run::collect(&tree, Lang::Pt, None);
+    let unknown = run::retain_masters(
+        &mut examples,
+        &tree,
+        &["core/networking/02-packet-loss".to_string()],
+    );
+    assert_eq!(masters_of(&examples), ["core/networking/02-packet-loss"]);
+    assert!(unknown.is_empty());
+
+    // Two masters: both stay, in the tree's order.
+    let mut examples = run::collect(&tree, Lang::Pt, None);
+    let unknown = run::retain_masters(
+        &mut examples,
+        &tree,
+        &[
+            "core/networking/02-packet-loss".to_string(),
+            "core/networking/01-round-trip-time".to_string(),
+        ],
+    );
+    assert_eq!(examples.len(), 2);
+    assert!(unknown.is_empty());
+
+    // An unknown key is reported and skipped; with nothing else named,
+    // nothing is left to run.
+    let mut examples = run::collect(&tree, Lang::Pt, None);
+    let unknown = run::retain_masters(
+        &mut examples,
+        &tree,
+        &["core/networking/09-gone".to_string()],
+    );
+    assert!(examples.is_empty());
+    assert_eq!(unknown, ["core/networking/09-gone"]);
+}
+
+/// A master that exists but has no examples in the selected language is a
+/// known key: it gives an empty selection, not a warning.
+#[test]
+fn master_filter_knows_masters_without_examples_in_a_language() {
+    let root = fresh_dir("run-masters-en-partial").join("content");
+    copy_dir(&fixture(), &root);
+    std::fs::remove_file(root.join("core/networking/02-packet-loss/en.md"))
+        .expect("the fixture has this file");
+    let tree = lesson::load_tree(&root).expect("a tree with a missing EN loads");
+    let mut examples = run::collect(&tree, Lang::En, None);
+    let unknown = run::retain_masters(
+        &mut examples,
+        &tree,
+        &["core/networking/02-packet-loss".to_string()],
+    );
+    assert!(examples.is_empty());
+    assert!(unknown.is_empty());
+}
+
 /// A varies list for the fixture tree, parsed from `text`.
 fn varies(text: &str) -> VariesList {
     VariesList::parse(Path::new("varies.toml"), text).expect("the list parses")
