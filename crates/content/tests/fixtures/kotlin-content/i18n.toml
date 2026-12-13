@@ -1,0 +1,3 @@
+# Synthetic test fixture for the Kotlin runner. Islands whose English must be
+# complete.
+islands = ["kotlin/basics", "core/money"]

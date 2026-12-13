@@ -3,8 +3,9 @@ name: content
 # The real outputs check (ADR 017, ADR 034): every example in content/ is
 # run and must print its recorded `output`. Java examples run with
 # `java --source 21` on JDK 25; Rust examples on the pinned toolchain and
-# crates of crates/content/data/rust-examples. Each language has its own
-# job, and they run in parallel. It is slow, so it runs only when the
+# crates of crates/content/data/rust-examples; Kotlin examples with the
+# pinned compiler and libraries of crates/content/data/kotlin-examples, on
+# JDK 25. Each language has its own job, and they run in parallel. It is slow, so it runs only when the
 # content, the content tool or this workflow changes.
 on:
   push:
@@ -42,8 +43,8 @@ jobs:
   # Which example jobs to run. A pull request whose files all sit under
   # content/<track>/ runs only that track's job; anything else (push to
   # main, shared content, the content tool, this workflow) runs every job.
-  # To add a track (kotlin, python), add it to the `for` list below and give
-  # its job the same `needs` and `if` as the others.
+  # To add a track (python), add it to the `for` list and the folder pattern
+  # below and give its job the same `needs` and `if` as the others.
   scope:
     name: scope
     runs-on: ubuntu-latest
@@ -51,6 +52,7 @@ jobs:
     outputs:
       java: ${{ steps.scope.outputs.java }}
       rust: ${{ steps.scope.outputs.rust }}
+      kotlin: ${{ steps.scope.outputs.kotlin }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -62,12 +64,12 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
             files=$(git diff --name-only --no-renames HEAD^1 HEAD)
           fi
-          for track in java rust; do
+          for track in java rust kotlin; do
             run=true
             # Skip a track only when every file is under a known track
             # folder and none of them is this track's.
             if [ -n "$files" ] \
-              && ! grep -qv '^content/\(java\|rust\)/' <<< "$files" \
+              && ! grep -qv '^content/\(java\|rust\|kotlin\)/' <<< "$files" \
               && ! grep -q "^content/$track/" <<< "$files"; then
               run=false
             fi
@@ -112,9 +114,10 @@ jobs:
           mvn -v
 
       # The Java runner's tests; the Rust ones (`rust_...`, `sqlx_...`) run
-      # in the rust-examples job.
+      # in the rust-examples job, the Kotlin ones (`kotlin_...`) in the
+      # kotlin-examples job.
       - name: Run tests (with Java)
-        run: cargo test -p lambdaria-content --locked --test run -- --ignored --skip rust_ --skip sqlx_
+        run: cargo test -p lambdaria-content --locked --test run -- --ignored --skip rust_ --skip sqlx_ --skip kotlin_
 
       - name: Run the PT examples
         run: cargo run -p lambdaria-content --release --locked -- run-examples content --track java --lang pt
@@ -196,10 +199,91 @@ jobs:
 
       # The Rust runner's tests, against the synthetic fixtures.
       - name: Run tests (with Rust)
-        run: cargo test -p lambdaria-content --locked --test run -- --ignored rust_ sqlx_
+        run: cargo test -p lambdaria-content --locked --test run -- --ignored rust_ sqlx_ --skip kotlin_
 
       - name: Run the PT examples
         run: cargo run -p lambdaria-content --release --locked -- run-examples content --track rust --lang pt
 
       - name: Run the EN examples
         run: cargo run -p lambdaria-content --release --locked -- run-examples content --track rust --lang en
+
+  kotlin-examples:
+    name: kotlin-examples
+    needs: scope
+    if: needs.scope.outputs.kotlin == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # PostgreSQL for the examples with the `postgresql` pin: the runner
+    # creates a fresh database `ex_<index>` for each one, gives it to the
+    # program as JDBC_DATABASE_URL and drops it afterwards (ADR 034). Same
+    # image and throwaway password as the rust-examples job.
+    services:
+      postgres:
+        image: postgres:18.4-alpine@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15
+        env:
+          POSTGRES_USER: lambdaria
+          POSTGRES_PASSWORD: lambdaria-ci
+          POSTGRES_DB: lambdaria
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U lambdaria -d lambdaria"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+    env:
+      DATABASE_URL: postgres://lambdaria:lambdaria-ci@localhost:5432/lambdaria
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Temurin 25, the JDK of kotlin-version.toml. Maven, which fetches the
+      # pinned compiler and libraries, is already on the runner image.
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install
+          rustup show active-toolchain
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      # The compiler and the pinned libraries, keyed on the files that pin
+      # them (the runner checks every jar against lock.txt anyway).
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository
+          key: kotlin-m2-${{ hashFiles('crates/content/data/kotlin-examples/kotlin-version.toml', 'crates/content/data/kotlin-examples/pins.toml', 'crates/content/data/kotlin-examples/lock.txt') }}
+          restore-keys: kotlin-m2-
+
+      # The compile cache: an example whose code, pins and command did not
+      # change is not compiled again. Its entries are keyed on the code, so
+      # a run with changed content restores the last cache and compiles only
+      # what changed.
+      - name: Name the compile cache
+        run: echo "LAMBDARIA_KOTLIN_EXAMPLES_CACHE=$HOME/kotlin-examples-cache" >> "$GITHUB_ENV"
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/kotlin-examples-cache
+          key: kotlin-compile-${{ hashFiles('crates/content/data/kotlin-examples/kotlin-version.toml', 'crates/content/data/kotlin-examples/pins.toml', 'crates/content/data/kotlin-examples/lock.txt') }}-${{ hashFiles('content/**') }}
+          restore-keys: kotlin-compile-${{ hashFiles('crates/content/data/kotlin-examples/kotlin-version.toml', 'crates/content/data/kotlin-examples/pins.toml', 'crates/content/data/kotlin-examples/lock.txt') }}-
+
+      - name: Java, Kotlin and psql versions
+        run: |
+          java -version
+          mvn -v
+          grep -A3 '^\[compiler\]' crates/content/data/kotlin-examples/kotlin-version.toml
+          psql --version
+
+      # The Kotlin runner's tests, against the synthetic fixtures.
+      - name: Run tests (with Kotlin)
+        run: cargo test -p lambdaria-content --locked --test run -- --ignored kotlin_
+
+      - name: Run the PT examples
+        run: cargo run -p lambdaria-content --release --locked -- run-examples content --track kotlin --lang pt
+
+      - name: Run the EN examples
+        run: cargo run -p lambdaria-content --release --locked -- run-examples content --track kotlin --lang en

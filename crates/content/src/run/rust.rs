@@ -240,26 +240,9 @@ pub fn member_name(index: usize) -> String {
     format!("ex-{index:04}")
 }
 
-/// The database of the example at `index`, on the server of `DATABASE_URL`.
-pub fn database_name(index: usize) -> String {
-    format!("ex_{index}")
-}
-
-/// `admin` (a `postgres://` URL) with its database replaced by `name`.
-pub fn database_url(admin: &str, name: &str) -> Option<String> {
-    let (scheme, rest) = admin.split_once("://")?;
-    let (path, query) = match rest.split_once('?') {
-        Some((path, query)) => (path, Some(query)),
-        None => (rest, None),
-    };
-    let authority = path.split('/').next().filter(|host| !host.is_empty())?;
-    let mut url = format!("{scheme}://{authority}/{name}");
-    if let Some(query) = query {
-        url.push('?');
-        url.push_str(query);
-    }
-    Some(url)
-}
+// The database helpers are shared with the Kotlin runner; re-exported here
+// so `rust::database_name` keeps working.
+pub use super::{database_name, database_url};
 
 /// The generated workspace's `Cargo.toml`: the pin-table member and the
 /// examples as members, and the pin table copied as it is.
@@ -726,26 +709,7 @@ impl RustRunner {
 
     /// Runs `psql` on the server of `DATABASE_URL` with each SQL command.
     fn psql(&self, commands: &[String]) -> Result<(), RunError> {
-        let admin = self.database.as_deref().unwrap_or_default();
-        let mut command = Command::new("psql");
-        command.args(["-X", "-q", "-v", "ON_ERROR_STOP=1", "-d", admin]);
-        for sql in commands {
-            command.args(["-c", sql]);
-        }
-        let output = command
-            .stdin(Stdio::null())
-            .output()
-            .map_err(|err| RunError::Spawn {
-                program: "psql".to_string(),
-                message: err.to_string(),
-            })?;
-        if output.status.success() {
-            Ok(())
-        } else {
-            Err(RunError::Database(
-                String::from_utf8_lossy(&output.stderr).trim().to_string(),
-            ))
-        }
+        super::psql(self.database.as_deref().unwrap_or_default(), commands)
     }
 }
 
@@ -789,7 +753,10 @@ impl Runner for RustRunner {
             check_deps(&example.deps, &pinned, &place)?;
             let sqlx = example.deps.iter().any(|dep| dep == "sqlx");
             if sqlx && self.database.is_none() {
-                return Err(RunError::NoDatabase { example: place });
+                return Err(RunError::NoDatabase {
+                    example: place,
+                    uses: "sqlx".to_string(),
+                });
             }
             self.members.insert(
                 *index,

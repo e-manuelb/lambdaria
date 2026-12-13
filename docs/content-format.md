@@ -198,8 +198,8 @@ intro = "Pacotes, nomes e as máquinas que os passam adiante."
 | `files.name` | yes | File name as shown in the IDE, for example `Rtt.java`. |
 | `files.role` | yes | `idea`, `example`, `trap` or `incident`. |
 | `files.lang` | yes | The file's language, which is also the code block's info string: `md`, `log`, `text`, `java`, `kotlin`, `sql`, `yaml`, `json`, `bash`, ... |
-| `files.command` | no | `example` only: the run command shown in the terminal. For Rust it is one of `cargo run`, `cargo build`, `cargo test` or `cargo clippy`, each `--bin <stem>`, optionally with `--release`; it decides what is compared (see Real outputs). |
-| `files.deps` | no | `example` only: what the example needs to run. Java: Maven coordinates `group:artifact:version`, put on the classpath. Rust: crate names only, such as `["tokio", "serde"]`, each from the pin table in `crates/content/data/rust-examples/Cargo.toml`, which holds the exact versions and features. They belong to the file's own language (`files.lang`). |
+| `files.command` | no | `example` only: the run command shown in the terminal. For Rust it is one of `cargo run`, `cargo build`, `cargo test` or `cargo clippy`, each `--bin <stem>`, optionally with `--release`; for Kotlin, one of five `kotlinc ...` shapes. It decides what is compared (see Real outputs). |
+| `files.deps` | no | `example` only: what the example needs to run. Java: Maven coordinates `group:artifact:version`, put on the classpath. Rust: crate names only, such as `["tokio", "serde"]`, each from the pin table in `crates/content/data/rust-examples/Cargo.toml`, which holds the exact versions and features. Kotlin: pin names only, such as `["coroutines", "ktor-test"]`, each from `crates/content/data/kotlin-examples/pins.toml`, which holds the exact coordinates; the stdlib is always there. They belong to the file's own language (`files.lang`). |
 | `files.slot` | `trap`, `incident` | The slot id that links to the assessment half. |
 | `[[chapters.files.variants]]` | no | `idea` and `example` only: another track's version of the file ([ADR 035](adr/035-track-variants-in-the-core.md)), with `track` (a language track other than the file's own), `name` (its file name, as `files.name`) and, for an example, `command` and `deps` (as `files.command` and `files.deps`, in that track's language). At most one per track. Its code is a block in the same `##` section (see Track variants). |
 | `[[chapters.variants]]` | no | A language-bound chapter (`bound`) only: another track's version of the whole chapter ([ADR 035](adr/035-track-variants-in-the-core.md)), with `track` (a language track other than `bound`) and its own `[[chapters.variants.files]]` (the same keys as `[[chapters.files]]`, without `variants`). It has no `index`: it keeps its chapter's, and its slot ids are new ones, unique within the master. |
@@ -328,10 +328,12 @@ identifiers, strings and comments, keeps the **same number of lines**, and
 re-runs the code for its `output`. If the EN file name differs, the `##`
 heading carries it, and the shown command is `files.command` with
 `files.name` replaced by the heading's name (for Rust also its stem:
-`cargo run --bin regras` in PT, `cargo run --bin borrow_rules` in EN).
+`cargo run --bin regras` in PT, `cargo run --bin borrow_rules` in EN; for
+Kotlin also the jar and the class: `java -jar preco.jar` and `PrecoKt` in
+PT, `java -jar price.jar` and `PriceKt` in EN).
 
 **Real outputs** (`lambdaria-content run-examples <content-dir> [--lang pt|en]
-[--only <island>] [--track java|rust]`, ADR 017 and ADR 034). Each language
+[--only <island>] [--track java|rust|kotlin]`, ADR 017 and ADR 034). Each language
 has its own runner; `--track` runs one of them, and a missing toolchain for a
 track that has examples is an error. Each `java` block of an `example` file that
 has an `output` is written under the heading's file name and run with
@@ -424,6 +426,73 @@ error: could not compile `borrow_rules` (bin "borrow_rules") due to 1 previous e
 
 The `content` workflow runs the Rust examples in a job of their own, in PT
 and EN.
+
+Each `kotlin` block of an `example` file that has an `output` is compiled
+with the pinned compiler (`crates/content/data/kotlin-examples/kotlin-version.toml`,
+an exact release; ADR 034) on JDK 25, under the heading's file name (or a
+variant's `name=<file>`), so the name is `<name>.kt` with only ASCII
+letters, digits and `_`, not starting with a digit. Its classpath is the
+stdlib plus its own `files.deps` (pin names of `pins.toml`, resolved
+transitively and checked against the committed `lock.txt`), so an import
+of an undeclared library does not compile. All the run's examples compile
+first, in one batch (15 minutes at most); then each is judged by its
+`files.command`, where `<file>` is the heading's file name, `<name>` its
+stem and `<Class>` the file's class (`preco.kt` gives `PrecoKt`) or a class
+named like the file:
+
+| `files.command` | What is compared with the `output` block |
+|---|---|
+| `kotlinc <file> -include-runtime -d <name>.jar && java -jar <name>.jar` (the default) | stdout, for up to 30 s. Stdout and stderr when the `output` shows an uncaught exception (`Exception in thread "main"`), and then the exit code must be 1. |
+| `kotlinc -cp "libs/*" <file> -d out && java -cp "out:libs/*" <Class>` | The same, with the example's pins (`libs/`). Without pins: `kotlinc <file> -d out && java -cp out <Class>`. |
+| `kotlinc <file>` (optionally `-cp "libs/*"`) | The compiler's diagnostics. The compile must fail: a program shown not compiling on purpose. |
+| `kotlinc -cp "libs/*" <file> -d out && java -jar libs/junit-platform-console-standalone.jar execute -cp "out:libs/*" --select-class <Class>` | The JUnit console launcher's stdout (run with `--disable-banner --disable-ansi-colors --details=tree`; `deps` must include `junit-console`). The exit code is 0, or 1 when the `output` shows failed tests. |
+| `kotlinc <file> -d out && javap -c -p -cp out <Class>` (optionally `-cp "libs/*"` on `kotlinc`) | `javap`'s stdout. |
+
+`kotlinc` may also get flags that change meaning (`-jvm-target 17`,
+`-Werror`, `-opt-in=...`), which the compile then gets too; paths, the
+stdlib and plugins are the runner's (`-d`, `-cp` other than `"libs/*"`,
+`-no-stdlib`, `-Xplugin` are refused). Before comparing, the run rewrites
+what is particular to it: paths to the code become the heading's file name
+(`preco.kt:3:5: error: ...`), the compiler's `info:` lines and the JVM's
+`WARNING:` and `Picked up` notices are dropped (warnings about the code
+stay), a test run's time reads `Test run finished after 0 ms`, and a
+coroutine's identity hash in an exception reads `@0`; the `output` may
+show the real values of those two. A program with the `postgresql` pin
+gets a fresh PostgreSQL database for its run, as a JDBC URL in
+`JDBC_DATABASE_URL`. For example:
+
+```toml
+[[chapters.files]]
+name = "preco.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc preco.kt"
+```
+
+````md
+## preco.kt
+
+```kotlin
+fun main() {
+    val preco = 10
+    preco = 12
+    val cupom: String? = null
+    println(cupom.length)
+}
+```
+
+```output
+preco.kt:3:5: error: 'val' cannot be reassigned.
+    preco = 12
+    ^^^^^
+preco.kt:5:18: error: unsafe call on receiver of nullable type 'String?'. Consider using a safe call '?.' or non-null asserted call '!!.'.
+    println(cupom.length)
+                 ^
+```
+````
+
+The `content` workflow runs the Kotlin examples in a job of their own, in
+PT and EN.
 
 **Panel kinds.** A `panel` block has a `kind`, an optional `title` and an
 optional `caption`, plus the fields of its kind. Non-text fields (`kind`,

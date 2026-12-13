@@ -265,7 +265,8 @@ cargo run -p lambdaria-content --release -- run-examples content --lang en --onl
 ```
 
 Without `--track`, every language with examples in the selection runs, and
-a missing toolchain is an error; `--track java` or `--track rust` runs one.
+a missing toolchain is an error; `--track java`, `--track rust` or
+`--track kotlin` runs one.
 
 - **Java** examples need a JDK 25 (`JAVA_HOME`) and Maven for their `deps`.
 - **Rust** examples need the pinned toolchain they are recorded with, next
@@ -285,10 +286,17 @@ a missing toolchain is an error; `--track java` or `--track rust` runs one.
   tests" above in `DATABASE_URL`: each gets a fresh database, dropped
   afterwards. The format is in
   [ADR 034](docs/adr/034-per-language-example-runners.md).
+- **Kotlin** examples need a JDK 25 (`JAVA_HOME`) and Maven: the pinned
+  compiler and libraries of `crates/content/data/kotlin-examples/` come
+  from Maven Central on the first run. Compiled examples are kept in a
+  cache between runs (`LAMBDARIA_KOTLIN_EXAMPLES_CACHE` chooses where).
+  Examples with the `postgresql` pin also need `psql` and `DATABASE_URL`,
+  as for Rust.
 
 The runner's own tests: `cargo test -p lambdaria-content --test run --
---ignored --skip rust_ --skip sqlx_` for Java, and `... -- --ignored rust_
-sqlx_` for Rust.
+--ignored --skip rust_ --skip sqlx_ --skip kotlin_` for Java, `... --
+--ignored rust_ sqlx_ --skip kotlin_` for Rust, and `... -- --ignored
+kotlin_` for Kotlin.
 
 Assessment content (questions, traps, answer keys, bosses, the duel bank) is
 **not accepted here**: it lives in a private repository so that answers are

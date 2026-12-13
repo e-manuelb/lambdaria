@@ -1,0 +1,13 @@
+id = "ktor"
+order = 3
+techniques = []
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "route.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc -cp \"libs/*\" route.kt -d out && java -cp \"out:libs/*\" RouteKt"
+deps = ["ktor-server", "ktor-test"]
