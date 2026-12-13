@@ -1,7 +1,7 @@
 id = "kotlin-data-and-value-classes"
 order = 3
 techniques = ["data-class-for-values", "equals-for-content", "value-class-ids"]
-topic = "null-safety"
+topic = "types-memory"
 
 [npc_look]
 skin = "#c68642"

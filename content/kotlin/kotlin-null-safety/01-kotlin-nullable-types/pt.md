@@ -37,8 +37,8 @@ desc = "`lateinit` é para uma propriedade que outra parte preenche antes do pri
 - `String` sempre guarda texto. `String?` guarda texto ou `null`, e o `?` faz parte do tipo.
 - `null` não cabe num `String` simples: `val nome: String = null` não compila.
 - Num `String?`, `.length` não compila. O compilador pede que você trate o `null` antes.
-- `if (apelido != null)` faz de `apelido` um `String` simples dentro do ramo.
-- `apelido == null` e `apelido != null` são testes seguros. Nunca lançam erro.
+- `if (alcunha != null)` faz de `alcunha` um `String` simples dentro do ramo.
+- `apelido == null` e `alcunha != null` são testes seguros. Nunca lançam erro.
 - Imprimir um `null` mostra a palavra `null`. É um valor, não um erro.
 - Veja a documentação do Kotlin, "Null safety".
 ```
@@ -112,7 +112,7 @@ desreferencia.kt:3:20: error: unsafe call on receiver of nullable type 'String?'
 - `apelido?.length` é o tamanho quando `apelido` tem texto, e `null` quando não tem. O tipo dele é `Int?`.
 - Uma cadeia como `guilda?.lider?.mascote?.nome` para no primeiro `null`. O resto é pulado, não executado.
 - `valor ?: padrao` é `valor` quando ele não é nulo, e `padrao` quando é.
-- Ponha o Elvis no fim da cadeia para receber um tipo simples: `guilda?.lider?.nome ?: "ninguém"` é um `String`.
+- Ponha o Elvis no fim da cadeia para receber um tipo simples: `guilda?.lider?.nome ?: "ninguem"` é um `String`.
 - O lado direito pode sair da função: `?: return` ou `?: error("...")`.
 - O lado direito só roda quando é preciso.
 - Veja a documentação do Kotlin, "Null safety".
@@ -221,7 +221,7 @@ Exception in thread "main" java.lang.NullPointerException
 val precos = mapOf("pocao" to 5, "elixir" to 12)
 
 fun precoDe(item: String): Int =
-    checkNotNull(precos[item]) { "sem preço para $item" }
+    checkNotNull(precos[item]) { "sem preco para $item" }
 
 fun precoOuZero(item: String): Int = precos[item] ?: 0
 
@@ -239,7 +239,7 @@ fun main() {
 ```output
 12
 0
-pego: sem preço para pergaminho
+pego: sem preco para pergaminho
 ```
 
 ```notes
@@ -425,28 +425,30 @@ Exception in thread "main" java.lang.NullPointerException: getProperty(...) must
 ## ordem_init.kt
 
 ```kotlin
-class Faixa {
-    val largura = medir()
-    val texto = "Lambdaria"
+class Caixa {
+    init {
+        println("espacos: ${contar()}")
+    }
+    val itens = listOf("corda", "lampiao")
 
-    private fun medir(): Int = texto.length
+    private fun contar(): Int = itens.size
 }
 
 fun main() {
-    println(Faixa().largura)
+    Caixa()
 }
 ```
 
 ```output
-Exception in thread "main" java.lang.NullPointerException: Cannot invoke "String.length()" because "this.texto" is null
-	at Faixa.medir(ordem_init.kt:5)
-	at Faixa.<init>(ordem_init.kt:2)
-	at Ordem_initKt.main(ordem_init.kt:9)
+Exception in thread "main" java.lang.NullPointerException: Cannot invoke "java.util.List.size()" because "this.itens" is null
+	at Caixa.contar(ordem_init.kt:7)
+	at Caixa.<init>(ordem_init.kt:3)
+	at Ordem_initKt.main(ordem_init.kt:11)
 	at Ordem_initKt.main(ordem_init.kt)
 ```
 
 ```notes
-2 = "Roda primeiro, antes de `texto` ter valor."
-3 = "Tarde demais para a linha de cima."
-5 = "Lê `texto` enquanto ele ainda é `null`."
+3 = "Roda primeiro, antes de `itens` ter valor."
+5 = "Tarde demais para a chamada de cima."
+7 = "Lê `itens` enquanto ele ainda é `null`."
 ```

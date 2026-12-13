@@ -425,28 +425,30 @@ Exception in thread "main" java.lang.NullPointerException: getProperty(...) must
 ## init_order.kt
 
 ```kotlin
-class Banner {
-    val width = measure()
-    val text = "Lambdaria"
+class Crate {
+    init {
+        println("slots: ${count()}")
+    }
+    val items = listOf("rope", "lantern")
 
-    private fun measure(): Int = text.length
+    private fun count(): Int = items.size
 }
 
 fun main() {
-    println(Banner().width)
+    Crate()
 }
 ```
 
 ```output
-Exception in thread "main" java.lang.NullPointerException: Cannot invoke "String.length()" because "this.text" is null
-	at Banner.measure(init_order.kt:5)
-	at Banner.<init>(init_order.kt:2)
-	at Init_orderKt.main(init_order.kt:9)
+Exception in thread "main" java.lang.NullPointerException: Cannot invoke "java.util.List.size()" because "this.items" is null
+	at Crate.count(init_order.kt:7)
+	at Crate.<init>(init_order.kt:3)
+	at Init_orderKt.main(init_order.kt:11)
 	at Init_orderKt.main(init_order.kt)
 ```
 
 ```notes
-2 = "Runs first, before `text` has its value."
-3 = "Too late for the line above."
-5 = "Reads `text` while it is still `null`."
+3 = "Runs first, before `items` has its value."
+5 = "Too late for the call above."
+7 = "Reads `items` while it is still `null`."
 ```

@@ -161,6 +161,7 @@ Cash
 - A `data object` is matched by its name, with no `is`.
 - Add a case to the sealed type, and each such `when` stops compiling until it handles the new case.
 - That error is a list of the places to update. An `else` would turn it off.
+- Compare Lambdaria's Rust: `ClientMsg` and `ServerMsg` in `crates/shared/src/protocol.rs` are enums, so the set of messages is closed and every `match` over them must handle each one.
 - See the Kotlin docs, "Control flow", on `when`.
 ```
 

@@ -161,6 +161,7 @@ Dinheiro
 - Um `data object` é casado pelo nome, sem `is`.
 - Some um caso ao tipo sealed, e cada `when` desses deixa de compilar até tratar o caso novo.
 - Esse erro é uma lista dos lugares a atualizar. Um `else` o desligaria.
+- Compare com o Rust do Lambdaria: `ClientMsg` e `ServerMsg` em `crates/shared/src/protocol.rs` são enums, então o conjunto de mensagens é fechado e cada `match` sobre eles precisa tratar todas.
 - Veja a documentação do Kotlin, "Control flow", sobre o `when`.
 ```
 
