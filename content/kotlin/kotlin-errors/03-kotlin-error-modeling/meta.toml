@@ -1,0 +1,91 @@
+id = "kotlin-error-modeling"
+order = 3
+techniques = ["sealed-type-for-expected-failures", "keep-the-cause-when-you-wrap", "bugs-throw-failures-return"]
+topic = "errors"
+
+[npc_look]
+skin = "#e0b08a"
+hair = "#3a2f2a"
+shirt = "#2f6f6a"
+pants = "#40384f"
+hat = "#c9822f"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["kotlin-sealed-and-enum-classes"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "reserva.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "defeitos.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "fronteira.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "incidente-causa.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters.files]]
+name = "armadilha-vazamento.kt"
+role = "trap"
+lang = "kotlin"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "lanca.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "validacao.kt"
+role = "example"
+lang = "kotlin"
