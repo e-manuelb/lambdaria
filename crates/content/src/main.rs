@@ -8,7 +8,7 @@
 //! lambdaria-content check-quiz --content <dir> --quiz <dir> [--write-baseline]
 //! lambdaria-content pair --quiz <dir> --island <track>/<island> [--n 10] --seed <u64>
 //! lambdaria-content convert-atlas --snapshot <file> --content <dir> --quiz <dir> [--only <track>/<island>]
-//! lambdaria-content run-examples <content-dir> [--lang pt|en] [--only <island>] [--track java|rust|kotlin|python]
+//! lambdaria-content run-examples <content-dir> [--lang pt|en] [--only <island>] [--track java|rust|kotlin|python|js-ts]
 //!                                 [--masters <key>,<key>,...]
 //! ```
 //!
@@ -58,7 +58,7 @@ const USAGE: &str = "usage:
                                                  One-shot: a re-run overwrites the reviewed question
                                                  tags and `bound` fields; the content files are now
                                                  the source of truth
-  lambdaria-content run-examples <content-dir> [--lang pt|en] [--only <island>] [--track java|rust|kotlin|python]
+  lambdaria-content run-examples <content-dir> [--lang pt|en] [--only <island>] [--track java|rust|kotlin|python|js-ts]
                                  [--masters <key>,<key>,...]
                                                  run each example that has an output and compare what
                                                  it prints with it (ADR 017, ADR 034): Java with
@@ -73,8 +73,11 @@ const USAGE: &str = "usage:
                                                  uv, the pinned CPython and one environment per pin
                                                  set of crates/content/data/python-examples
                                                  (environment cache: $LAMBDARIA_PYTHON_EXAMPLES_CACHE;
-                                                 sqlalchemy examples need DATABASE_URL). --lang
-                                                 defaults to pt; --only
+                                                 sqlalchemy examples need DATABASE_URL);
+                                                 JavaScript/TypeScript with the pinned Node.js and one
+                                                 `npm ci` of crates/content/data/js-ts-examples (pg
+                                                 examples need DATABASE_URL). --lang defaults to pt;
+                                                 --only
                                                  takes `jvm` or `java/jvm`; --track runs one runner
                                                  only, otherwise every track with examples runs, and a
                                                  missing toolchain is an error. Examples listed in
@@ -248,7 +251,7 @@ fn parse_args(args: &[String]) -> Result<Command, String> {
                     Track::from_id(id)
                         .filter(|track| run::has_runner(*track))
                         .ok_or_else(|| {
-                            format!("`--track {id}` is not java, rust, kotlin or python")
+                            format!("`--track {id}` is not java, rust, kotlin, python or js-ts")
                         })?,
                 ),
             };
@@ -848,6 +851,16 @@ mod tests {
                     "core/ai/01-llms-rag".to_string(),
                     "java/jvm/01-java-code-to-jvm".to_string()
                 ])
+            })
+        );
+        assert_eq!(
+            parse_args(&args(&["run-examples", "content", "--track", "js-ts"])),
+            Ok(Command::RunExamples {
+                dir: "content".into(),
+                lang: Lang::Pt,
+                only: None,
+                track: Some(Track::JsTs),
+                masters: None
             })
         );
         // A list with no key at all is a mistake, not "every master".

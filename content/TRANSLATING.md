@@ -172,6 +172,44 @@ apply, plus these:
   identifiers: re-run it, never translate it. The English text of the
   message stays English in PT too, as Python prints it.
 
+### JavaScript/TypeScript code
+
+The JS/TS track (C4) also writes its code for the lesson. The same rules
+apply, plus these:
+
+- **Both copies are written together.** PT code uses Portuguese
+  identifiers **in ASCII** (`preco`, `quantidade`, `retirar`: no accents);
+  its strings and comments may use accents. EN code uses English ones.
+  Same line count, line for line.
+- **File names are ASCII, translated with the code,** with the block's
+  extension: `.js` (or `.mjs`) for a `javascript` block, `.ts` (or `.mts`)
+  for a `typescript` one; `ola.js` in PT, `hello.js` in EN. Test files end
+  in `.test.ts` (`preco.test.ts`, `price.test.ts`). Island 1 uses `.js`;
+  from the TypeScript island on, examples are `.ts`. The `##` heading
+  carries the file name, and the shown command follows it.
+- **The pinned Node.js and the pin table only**
+  (`crates/content/data/js-ts-examples/`). `files.deps` names pins
+  (`fastify`, `pg`, ...), never package versions; a library missing from
+  the table is a Dev PR first. An import the example does not declare
+  stops the run, and so does an `import(...)` of anything but a string
+  literal.
+- **Only erasable TypeScript** (no `enum`, runtime `namespace` or
+  parameter properties) runs, and every TypeScript example must
+  type-check unless its command is `npx tsc --noEmit`.
+- **A bytecode example's function name is not translated:**
+  `--print-bytecode-filter=<name>` names the same function in PT and EN.
+- **Deterministic programs only:** no timings, random numbers without a
+  fixed sequence, or output that depends on the order two timers or
+  requests finish; the event-loop order lessons show (`nextTick`,
+  promise jobs, `setImmediate`, timers) is fixed by Node and fine. Dates
+  and `Intl` name their time zone and locale. Servers listen on
+  `127.0.0.1` port `0` and close before the program ends; no network
+  beyond loopback and the local PostgreSQL.
+- **Stack traces and checker messages are real** (uncaught errors,
+  `tsc`, ESLint, Prettier, `node --test`). They quote the code, so the EN
+  message quotes the EN identifiers: re-run it, never translate it. The
+  English text of the message stays English in PT too, as Node prints it.
+
 ## Real outputs: re-run, never translate
 
 Every `output` block is the real output of running its code (spec 7.1). If the
@@ -189,6 +227,10 @@ by **running the EN code**, never by translating the PT output.
 - Python examples run on the pinned CPython, installed by the pinned uv,
   as their `files.command` says (run, pytest, mypy, Ruff, `dis` or
   cProfile), in an environment with only the pins of their `deps`.
+- JavaScript/TypeScript examples run on the pinned Node.js as their
+  `files.command` says (run, `node --test`, `tsc`, ESLint or Prettier, or
+  V8 bytecode), with the pinned npm packages; TypeScript examples are
+  type-checked by the pinned `tsc` first.
 - `run-examples` runs every example of a language and compares what it
   prints with its `output` block; the `content` workflow runs it on the PT
   and the EN examples of every PR that touches `content/`, one job per
@@ -198,6 +240,8 @@ by **running the EN code**, never by translating the PT output.
   needs a JDK 25 and Maven, and `DATABASE_URL` plus `psql` for the
   examples with the `postgresql` pin; Python needs the pinned uv, and
   `DATABASE_URL` plus `psql` for the examples with the `sqlalchemy` pin
+  JavaScript/TypeScript needs the pinned Node.js and its npm, and
+  `DATABASE_URL` plus `psql` for the examples with the `pg` pin
   (see CONTRIBUTING.md):
 
 ```sh
@@ -209,10 +253,13 @@ cargo run -p lambdaria-content -- run-examples content --lang en --only <track>/
   output shows an exception, as in the Atlas `conferir-java.js`; for Rust,
   when it shows a panic; for Kotlin, when it shows
   `Exception in thread "main"`; for Python, when it shows a traceback or a
-  `SyntaxError` (Ruff's stderr always counts). Rust paths, the generated package name, cargo's
+  `SyntaxError` (Ruff's stderr always counts); for JavaScript/TypeScript,
+  when it shows an uncaught error or a `SyntaxError` (ESLint's and
+  Prettier's stderr always count). Rust paths, the generated package name, cargo's
   status lines, the panic thread id and test times are normalized first
   (content-format.md); so are Python paths, addresses in tracebacks,
-  pytest's duration and cProfile's timings.
+  pytest's duration and cProfile's timings, and JS/TS paths (stack frames,
+  `file://` URLs, `node_modules/`), test durations and bytecode addresses.
 
 - An output that shows a time, an id or a hash differs from run to run; keep
   the one your run printed, as the PT does.
@@ -221,7 +268,7 @@ cargo run -p lambdaria-content -- run-examples content --lang en --only <track>/
 timing, an operating system message, a count that depends on identity
 hashing). They are listed in `crates/content/data/run-examples-varies.toml`
 (master path, example file name and reason, plus `track = "rust"` for a Rust
-example, `track = "kotlin"` or `track = "python"` likewise; without it the entry means Java). `run-examples` still runs a
+example, `track = "kotlin"`, `track = "python"` or `track = "js-ts"` likewise; without it the entry means Java). `run-examples` still runs a
 listed example, and it must finish without an error or a timeout, but it
 does not compare its output: it prints a warning ("output varies by
 machine").

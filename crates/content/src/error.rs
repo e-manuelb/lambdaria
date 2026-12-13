@@ -292,8 +292,8 @@ pub enum RunError {
     /// The examples' builds went past their limit.
     BuildTimedOut,
     /// An example needs a PostgreSQL (it uses `sqlx`, the Kotlin
-    /// `postgresql` pin or the Python `sqlalchemy` pin) but `DATABASE_URL`
-    /// is not set.
+    /// `postgresql` pin, the Python `sqlalchemy` pin or the JS/TS `pg` pin)
+    /// but `DATABASE_URL` is not set.
     NoDatabase { example: String, uses: String },
     /// Creating or dropping an example's database failed; `psql`'s output.
     Database(String),
@@ -328,6 +328,31 @@ pub enum RunError {
     Uv(String),
     /// Creating the Python examples' environments went past its limit.
     EnvironmentsTimedOut,
+    /// A bundled file of `data/js-ts-examples/` that cannot be read, or
+    /// whose pins disagree.
+    JsTsPinFile(String),
+    /// A JS/TS example's `deps` names a pin that is not in `lambdariaPins`.
+    UnknownJsTsPin { name: String, example: String },
+    /// A JS/TS example's command is not one of the five shapes the runner
+    /// runs, or its file is not the heading's; with why.
+    BadJsTsCommand { command: String, reason: String },
+    /// A JS/TS example's file name that the runner cannot use, or that does
+    /// not fit its code block's language; with why.
+    BadJsTsFile { file: String, reason: String },
+    /// A JS/TS example imports something its pins do not allow; with why.
+    JsTsImport {
+        example: String,
+        specifier: String,
+        reason: String,
+    },
+    /// `npm ci` failed (an integrity mismatch, a package missing from the
+    /// lock, a lock that disagrees with `package.json`); its output.
+    Npm(String),
+    /// The batch `tsc` failed in a way no example explains (a bad
+    /// `tsconfig.json`); its output.
+    Tsc(String),
+    /// `npm ci` and the batch `tsc` went past their limit.
+    JsTsPrepareTimedOut,
 }
 
 impl RunError {
@@ -441,6 +466,32 @@ impl fmt::Display for RunError {
                 f,
                 "creating the Python examples' environments took longer than {:?}",
                 crate::run::python::ENVIRONMENTS_LIMIT
+            ),
+            RunError::JsTsPinFile(message) => {
+                write!(f, "crates/content/data/js-ts-examples: {message}")
+            }
+            RunError::UnknownJsTsPin { name, example } => write!(
+                f,
+                "{example}: `{name}` is not in the JS/TS pin table (`lambdariaPins` in crates/content/data/js-ts-examples/package.json); adding a library is a Dev PR"
+            ),
+            RunError::BadJsTsCommand { command, reason } => write!(
+                f,
+                "command `{command}`: {reason}; see docs/content-format.md, \"Real outputs\", for the five JS/TS command shapes"
+            ),
+            RunError::BadJsTsFile { file, reason } => {
+                write!(f, "file `{file}` is not a JS/TS example file: {reason}")
+            }
+            RunError::JsTsImport {
+                example,
+                specifier,
+                reason,
+            } => write!(f, "{example}: import `{specifier}`: {reason}"),
+            RunError::Npm(message) => write!(f, "npm ci: {message}"),
+            RunError::Tsc(message) => write!(f, "tsc: {message}"),
+            RunError::JsTsPrepareTimedOut => write!(
+                f,
+                "`npm ci` and the batch `tsc` of the JS/TS examples took longer than {:?}",
+                crate::run::js_ts::PREPARE_LIMIT
             ),
         }
     }

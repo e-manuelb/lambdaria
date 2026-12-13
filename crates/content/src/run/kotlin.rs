@@ -1638,6 +1638,7 @@ mod tests {
     fn example(file_name: &str, command: Option<&str>, deps: &[&str]) -> Example {
         Example {
             track: Track::Kotlin,
+            lang: "kotlin".to_string(),
             path: PathBuf::from("pt.md"),
             master: "kotlin/basics/01-hello".to_string(),
             line: 7,

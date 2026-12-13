@@ -42,8 +42,8 @@ pub struct VariesEntry {
     pub master: String,
     /// The example's file name, as the lesson's `##` heading shows it.
     pub file: String,
-    /// The example's track (`java`, `rust`, `kotlin` or `python`), so a core file
-    /// with variants in several languages can list only one of them. Absent
+    /// The example's track (`java`, `rust`, `kotlin`, `python` or `js-ts`), so
+    /// a core file with variants in several languages can list only one of them. Absent
     /// means `java`, so the entries written before the Rust runner keep
     /// their meaning.
     #[serde(default)]
@@ -225,6 +225,7 @@ mod tests {
     fn example(master: &str, file: &str, track: Track) -> Example {
         Example {
             track,
+            lang: String::new(),
             path: PathBuf::from("pt.md"),
             master: master.to_string(),
             line: 1,

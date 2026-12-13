@@ -1,0 +1,3 @@
+# Synthetic test fixture for the JavaScript/TypeScript runner. Islands whose
+# English must be complete.
+islands = ["js-ts/js-basics", "core/money"]

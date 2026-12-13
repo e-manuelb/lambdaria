@@ -6,9 +6,10 @@ name: content
 # crates of crates/content/data/rust-examples; Kotlin examples with the
 # pinned compiler and libraries of crates/content/data/kotlin-examples, on
 # JDK 25; Python examples on the pinned CPython, through the pinned uv, with
-# the pinned packages of crates/content/data/python-examples. Each language
-# has its own job, and they run in parallel. It is
-# slow, so it runs only when the content, the content tool or this workflow
+# the pinned packages of crates/content/data/python-examples; JavaScript
+# and TypeScript examples on the pinned Node.js, with the pinned npm
+# packages of crates/content/data/js-ts-examples. Each language has its own
+# job, and they run in parallel. It is slow, so it runs only when the content, the content tool or this workflow
 # changes.
 on:
   push:
@@ -70,6 +71,8 @@ jobs:
       kotlin_masters: ${{ steps.scope.outputs.kotlin_masters }}
       python: ${{ steps.scope.outputs.python }}
       python_masters: ${{ steps.scope.outputs.python_masters }}
+      js-ts: ${{ steps.scope.outputs.js-ts }}
+      js-ts_masters: ${{ steps.scope.outputs.js-ts_masters }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -131,9 +134,10 @@ jobs:
       # The Java runner's tests; the Rust ones (`rust_...`, `sqlx_...`) run
       # in the rust-examples job, the Kotlin ones (`kotlin_...`) in the
       # kotlin-examples job, the Python ones (`python_...`) in the
-      # python-examples job.
+      # python-examples job, the JS/TS ones (`js_ts_...`) in the
+      # js-ts-examples job.
       - name: Run tests (with Java)
-        run: cargo test -p lambdaria-content --locked --test run -- --ignored --skip rust_ --skip sqlx_ --skip kotlin_ --skip python_
+        run: cargo test -p lambdaria-content --locked --test run -- --ignored --skip rust_ --skip sqlx_ --skip kotlin_ --skip python_ --skip js_ts_
 
       # `args` is a Bash array, so `--masters` is passed only when the
       # list is not empty, and the list stays one argument.
@@ -225,7 +229,7 @@ jobs:
 
       # The Rust runner's tests, against the synthetic fixtures.
       - name: Run tests (with Rust)
-        run: cargo test -p lambdaria-content --locked --test run -- --ignored rust_ sqlx_ --skip kotlin_ --skip python_
+        run: cargo test -p lambdaria-content --locked --test run -- --ignored rust_ sqlx_ --skip kotlin_ --skip python_ --skip js_ts_
 
       - name: Run the PT examples
         run: |
@@ -314,7 +318,7 @@ jobs:
 
       # The Kotlin runner's tests, against the synthetic fixtures.
       - name: Run tests (with Kotlin)
-        run: cargo test -p lambdaria-content --locked --test run -- --ignored kotlin_ --skip python_
+        run: cargo test -p lambdaria-content --locked --test run -- --ignored kotlin_ --skip python_ --skip js_ts_
 
       - name: Run the PT examples
         run: |
@@ -409,7 +413,7 @@ jobs:
 
       # The Python runner's tests, against the synthetic fixtures.
       - name: Run tests (with Python)
-        run: cargo test -p lambdaria-content --locked --test run -- --ignored python_
+        run: cargo test -p lambdaria-content --locked --test run -- --ignored python_ --skip js_ts_
 
       - name: Run the PT examples
         run: |
@@ -422,3 +426,89 @@ jobs:
           args=()
           if [ -n "$MASTERS" ]; then args=(--masters "$MASTERS"); fi
           cargo run -p lambdaria-content --release --locked -- run-examples content --track python --lang en "${args[@]}"
+
+  js-ts-examples:
+    name: js-ts-examples
+    needs: scope
+    if: needs.scope.outputs.js-ts == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # PostgreSQL for the examples with the `pg` pin: the runner creates a
+    # fresh database `ex_<index>` for each one, gives it to the program as
+    # DATABASE_URL and drops it afterwards (ADR 034). Same image and
+    # throwaway password as the rust-examples job.
+    services:
+      postgres:
+        image: postgres:18.4-alpine@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15
+        env:
+          POSTGRES_USER: lambdaria
+          POSTGRES_PASSWORD: lambdaria-ci
+          POSTGRES_DB: lambdaria
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U lambdaria -d lambdaria"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+    env:
+      DATABASE_URL: postgres://lambdaria:lambdaria-ci@localhost:5432/lambdaria
+      # The masters to run; empty runs the full set (see java-examples).
+      MASTERS: ${{ needs.scope.outputs.js-ts_masters }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The Node.js release of .node-version, first on PATH. npm's download
+      # cache is keyed on the lock, so `npm ci` reads the packages from it
+      # (the runner still checks every package against the lock's hashes).
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: crates/content/data/js-ts-examples/.node-version
+          cache: npm
+          cache-dependency-path: crates/content/data/js-ts-examples/package-lock.json
+
+      # node-version.toml must name the same Node and npm releases as the
+      # one installed (the runner checks it too, before it installs).
+      - name: Check the Node.js and npm releases
+        working-directory: crates/content/data/js-ts-examples
+        run: |
+          node_pin=$(sed -n 's/^node = "\(.*\)"$/\1/p' node-version.toml)
+          npm_pin=$(sed -n 's/^npm = "\(.*\)"$/\1/p' node-version.toml)
+          test "v$node_pin" = "$(node --version)"
+          test "$node_pin" = "$(cat .node-version)"
+          test "$npm_pin" = "$(npm --version)"
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install
+          rustup show active-toolchain
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      # The pinned `tsc`, from a throwaway install of the lock in the data
+      # folder (the runner installs its own copy in its work folder).
+      - name: Node.js, npm, tsc and psql versions
+        working-directory: crates/content/data/js-ts-examples
+        run: |
+          node --version
+          npm --version
+          npm ci --ignore-scripts --no-audit --no-fund
+          npx --no-install tsc --version
+          rm -rf node_modules
+          psql --version
+
+      # The JS/TS runner's tests, against the synthetic fixtures.
+      - name: Run tests (with Node.js)
+        run: cargo test -p lambdaria-content --locked --test run -- --ignored js_ts_
+
+      - name: Run the PT examples
+        run: |
+          args=()
+          if [ -n "$MASTERS" ]; then args=(--masters "$MASTERS"); fi
+          cargo run -p lambdaria-content --release --locked -- run-examples content --track js-ts --lang pt "${args[@]}"
+
+      - name: Run the EN examples
+        run: |
+          args=()
+          if [ -n "$MASTERS" ]; then args=(--masters "$MASTERS"); fi
+          cargo run -p lambdaria-content --release --locked -- run-examples content --track js-ts --lang en "${args[@]}"

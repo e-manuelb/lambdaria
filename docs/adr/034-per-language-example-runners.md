@@ -532,6 +532,229 @@ and only for the masters it changed (`--masters`).
 - **A container per example:** slower, and one more image to pin, as for
   Rust.
 
+## JavaScript/TypeScript (C4 Task 1, 2026-12-13)
+
+The fifth runner, `crates/content/src/run/js_ts.rs` (`JsTsRunner`; `_`
+because a Rust module name cannot hold `-`), behind the same trait
+(unchanged). Its data is in `crates/content/data/js-ts-examples/`. The
+track id is `js-ts`; `javascript`, `js`, `typescript` and `ts` blocks
+belong to it.
+
+### Node.js, npm, TypeScript and the version policy
+
+- **Node.js** is pinned by `node-version.toml` (and `.node-version`, the
+  same release, for version managers and `actions/setup-node`) to
+  `26.15.0`, the newest 26.x LTS release on the day this started, with the
+  SHA-256 nodejs.org publishes for the Linux x64 archive in its
+  `SHASUMS256.txt`. **npm** is the one bundled with it, `11.21.3`, also in
+  `node-version.toml` and in `package.json`'s `packageManager`.
+  `check_toolchain` runs `node --version` and `npm --version` and fails,
+  naming the expected release, when either is missing or another release;
+  the `js-ts-examples` job checks both against the file too.
+- **TypeScript** `6.0.3` (the newest 6.0.x) and `@types/node` `26.6.12`
+  (the newest 26.x, so `tsc` knows the pinned Node's APIs) are in
+  `package.json` and always installed.
+- The policy is the other runners': Node, npm, TypeScript and the lock
+  change only in a dedicated `chore(content):` PR by the Dev, at most once
+  per content milestone, which reruns every JS/TS example and updates any
+  stack trace or diagnostic that changed. Content PRs never change the
+  pins, the table or the lock.
+
+### Type stripping, the shared `tsconfig.json` and one batch `tsc`
+
+- A `.ts` file runs with plain `node <file>.ts`: Node 26's type stripping
+  is stable, on by default and prints no warning
+  (`type_stripping_needs_no_flag_or_warning`, and
+  `js_ts_typescript_example_runs_and_matches` checks the pinned Node's
+  stderr is empty). Node ignores `tsconfig.json` when running; non-erasable
+  syntax (`enum`, runtime `namespace`, parameter properties) cannot run,
+  since `--experimental-transform-types` is gone in Node 26, and the
+  runner refuses that flag.
+- `tsconfig.json`: `strict`, `noEmit`, `target`/`module`/`moduleResolution`
+  `esnext`/`nodenext`/`nodenext`, `erasableSyntaxOnly` (so `tsc` reports
+  what Node could not strip, as `TS1294`), `verbatimModuleSyntax`,
+  `allowImportingTsExtensions`, `types: ["node"]`, `skipLibCheck` and
+  `noErrorTruncation`. Stricter options are added per example on the
+  command line, never to the shared file; the runner accepts eight
+  (`--noUncheckedIndexedAccess`, `--exactOptionalPropertyTypes`,
+  `--noImplicitReturns`, `--noImplicitOverride`,
+  `--noFallthroughCasesInSwitch`, `--noPropertyAccessFromIndexSignature`,
+  `--noUnusedLocals`, `--noUnusedParameters`), each at most once.
+- **Every TypeScript example is type-checked**, whatever its mode.
+  `prepare` writes `tsconfig.batch.json` (extends the shared file, lists
+  every TS example that is not in type-check mode as `ex-<index>/<file>`)
+  and runs `tsc -p tsconfig.batch.json --pretty false` once. Each
+  diagnostic starts with its example's folder and is mapped back to it
+  (continuation lines stay with the diagnostic above them); a line that
+  names no example (a broken config) stops the run. A run or test example
+  with diagnostics fails without running: a mismatch with `tsc`'s exit
+  code and the diagnostics, and the note that only a `npx tsc --noEmit`
+  example may show them. A type-check example runs its own `tsc` in its
+  folder, whose `tsconfig.json` extends the shared one and lists only its
+  file.
+
+### The pin table, the lock and the import check
+
+- `files.deps` lists pin names only (`deps = ["fastify", "pg"]`); an
+  unknown name stops the run. The table is `"lambdariaPins"` in
+  `package.json`, each name with the packages it allows: `fastify`
+  (`fastify`), `fastify-rate-limit` (`fastify`, `@fastify/rate-limit`),
+  `pg` (`pg`, `@types/pg`), `ws` (`ws`, `@types/ws`), `zod` (`zod`),
+  `eslint` (`eslint`, `@eslint/js`, `typescript-eslint`) and `prettier`
+  (`prettier`). `typescript` and `@types/node` need no name. Every
+  dependency has an exact version (the runner refuses a range), and every
+  package a pin allows must be a dependency. No Vitest, benchmark library,
+  ORM or bundler.
+- The committed `package-lock.json` (lockfile v3, 171 packages) holds each
+  package's `integrity` hash. `prepare` copies the data files into the
+  runner's work folder and runs `npm ci --ignore-scripts --no-audit
+  --no-fund` there once, with the cleaned environment below: an integrity
+  mismatch, a package missing from the lock, or a lock that disagrees with
+  `package.json` stops the run with npm's message. No install script runs.
+  Every license in the lock is permissive (MIT, ISC, Apache-2.0, BSD,
+  BlueOak-1.0.0); none is copyleft.
+- **One install, checked imports.** npm hoists transitive packages, so
+  isolation is a check instead of separate installs. Before anything is
+  installed, the runner reads each example's `import ... from '<x>'`,
+  bare `import '<x>'`, `export ... from '<x>'`, `import('<x>')` and
+  `require('<x>')` specifiers (a plain text scan: an `import(` inside a
+  comment or a string counts too, so lessons avoid it) and accepts `node:`
+  built-ins, relative paths (`./`, `../`) and the packages its pins allow
+  (a subpath such as `fastify/types/...` is its package). Anything else
+  stops the run, naming the example and the specifier: a hoisted `pino`
+  is not allowed by the `fastify` pin. A non-literal `import()` or
+  `require()` stops it too.
+- **Where the examples find the packages.** Each example folder is
+  `<work>/ex-<index>/`, directly under the install. Node's resolution,
+  `tsc` and ESLint walk up from the file and find `<work>/node_modules`, so
+  no link per folder is needed (one less thing that differs between
+  macOS, Linux and a reader's checkout).
+
+### Running an example
+
+- The folder holds the file under the heading's name, a `package.json`
+  with `"type": "module"`, and for TypeScript the `tsconfig.json` above.
+  The working directory is that folder. `node` is the absolute path of the
+  pinned release (`process.execPath`), and its folder is put first on
+  `PATH`. Tools run from `<work>/node_modules/.bin/<tool>`, with the
+  command's words as arguments: `npx` is never called, so nothing can be
+  downloaded, and there is no shell.
+- **The cleaned environment.** Every inherited `NODE_*` variable
+  (`NODE_OPTIONS`, `NODE_PATH`, `NODE_ENV`, `NODE_DEBUG`,
+  `NODE_EXTRA_CA_CERTS`, ...) and `ESLINT_*` variable, `FORCE_COLOR`,
+  `CLICOLOR_FORCE`, `CI`, `BUILD_NUMBER`, `DATABASE_URL` and `LC_ALL` are
+  removed. The runner sets `NO_COLOR=1`, `NODE_DISABLE_COLORS=1`,
+  `TZ=UTC` and `LANG=C.UTF-8`. Official Node builds carry full ICU, so
+  `Intl` output with an explicit locale is the same everywhere; an example
+  that formats with the default locale prints what `C.UTF-8` gives.
+- The timeout is the shared 30 s per example run. `prepare` (`npm ci`
+  and the batch `tsc`) has its own limit, 10 minutes for the whole set
+  (`PREPARE_LIMIT`).
+- Examples may listen on `127.0.0.1` port `0`; the runner does not sandbox
+  the network, and QA rejects an example that reaches beyond loopback or
+  the database.
+
+### The five command shapes
+
+`<file>` is the heading's file name: an ASCII name with `.js`, `.mjs`,
+`.ts` or `.mts` (no `.cjs`, `.jsx` or `.tsx`), whose extension must match
+the block (`javascript`/`js` or `typescript`/`ts`). The command names the
+file of `files.name`, which must be the heading's. Without
+`files.command` the shape is `node <file>`. Anything else stops the run;
+`lint` needs its tool's pin in `deps`.
+
+| `files.command` | Mode | Compared |
+|---|---|---|
+| `node <file>`, optionally `--allow-natives-syntax`, `--expose-gc` and/or `--stack-trace-limit=<n>` before `<file>`, each at most once | run | stdout; stdout then stderr when the recorded output shows an uncaught error (its last line starts with `Node.js v`) or a `SyntaxError: ` line, and then the exit code must be 1, else 0 |
+| `node --test --test-reporter=spec <file>` | test | the spec reporter's stdout; exit code 1 when the recorded output shows failed tests (`ℹ fail <n>` with n > 0, or `failing tests:`), else 0 |
+| `npx tsc --noEmit`, optionally with the stricter options above (heading must be TypeScript) | type-check | `tsc`'s stdout, run with `--pretty false` added; a non-zero exit code when the recorded output shows `error TS<n>:` lines, else 0 |
+| `npx eslint <file>` or `npx prettier --check <file>` | lint | the tool's stdout then stderr; exit code 1 when the recorded output shows findings (`✖ <n> problem(s)` or `[warn]` lines), else 0 |
+| `node --print-bytecode --print-bytecode-filter=<name> <file>` | bytecode | stdout, addresses normalized |
+
+ESLint uses the bundled `eslint.config.js`: `@eslint/js` recommended for
+JavaScript, with Node's globals, and typescript-eslint's
+`recommendedTypeChecked` for TypeScript, typed through its project
+service (so a floating promise is found). Prettier uses the default
+options (`.prettierrc.json` is `{}`). The shown command is
+`files.command` with the file name replaced by the heading's; the
+`--print-bytecode-filter` name is a function name, so it must be the
+same in PT and EN.
+
+**Bytecode mode is kept.** The fixture's bytecode example (a two-argument
+`total`) gave the same normalized listing on 20 runs
+(`js_ts_bytecode_mode_is_stable`, run in the `js-ts-examples` job), and
+by hand on 20 separate processes.
+
+### Normalization
+
+On top of the shared one (carriage returns, trailing whitespace, trailing
+blank lines):
+
+- the example's folder (as given and as its real path, through macOS's
+  `/var` → `/private/var` link), bare or as a `file://` URL, followed by
+  the file becomes the heading's file name, and other paths into the
+  folder become relative: the error header reads `preco.ts:4`, a frame
+  `at total (preco.ts:4:9)`, ESLint's header `preco.ts`;
+- any path up to a `node_modules/` folder (`file://` or not) becomes
+  `node_modules/`, so a frame inside Fastify reads the same on every
+  machine; `node:internal/...` frames stay as Node prints them;
+- `tsc` names files relative to the folder it runs in, so a diagnostic
+  reads `preco.ts(4,9): error TS2322: ...`;
+- test mode: every `(<n>ms)` becomes `(0ms)` and `ℹ duration_ms <n>`
+  becomes `ℹ duration_ms 0`;
+- bytecode mode only: `0x<hex>` becomes `0x0`;
+- the trailing `Node.js v26.15.0` line of an uncaught error stays: it is
+  real, and changes only with a pin bump.
+
+The recorded output gets the same rewrites.
+
+### Database and varies list
+
+An example with the `pg` pin gets a fresh database `ex_<index>` on the
+server of `DATABASE_URL` (the shared `psql` helpers), passed to the
+program as its own `DATABASE_URL`
+(`postgres://user:password@host:port/ex_<index>`), and dropped
+afterwards. Without `DATABASE_URL` the run stops before `npm ci` and names
+the example. A varies entry may say `track = "js-ts"`; entries without
+`track` still mean `java`.
+
+### Time
+
+Measured on a laptop (Apple silicon), the fixture's 14 examples (all five
+modes, Fastify, `node:http` and PostgreSQL): 4.0 s cold (an empty npm
+cache) and 3.4 s warm for the whole `run-examples`. `npm ci` 0.9 s cold,
+0.6 s warm (89 MB installed, 15 MB of npm cache); the batch `tsc` about
+0.3 s. Per example: a plain run or bytecode 0.02 to 0.05 s, `node --test`
+0.08 s, Prettier 0.11 s, a type-check `tsc` 0.3 s, typed ESLint 0.65 s
+(the slowest). About 380 examples per language, mostly plain runs with a
+few dozen lint and type-check ones, project to under 1 minute per
+language warm.
+
+CI: a `js-ts-examples` job in `content.yml` (`actions/setup-node`, pinned
+by SHA, with `.node-version` and its npm cache keyed on the lock), scoped
+like the others by `.github/scripts/content-scope.sh` (`javascript`,
+`js`, `typescript` and `ts` fences): a pull request runs it for
+`content/js-ts/` or a core master with JS/TS code, and only for the
+masters it changed. The other jobs skip the `js_ts_` tests.
+
+### Alternatives rejected
+
+- **A transpile step (`tsc` emit, esbuild, `tsx`, SWC):** a second tool
+  between the code and Node, stack traces that point at generated code,
+  and one more pin. Node's own stripping runs the file the reader sees.
+- **TypeScript 7 (the native compiler), for now:** typescript-eslint does
+  not support it yet.
+- **One `npm install` per pin set:** one lock per set or an unchecked
+  resolution, and minutes per run; the import check gives the same
+  guarantee for the code a lesson shows.
+- **Deno or Bun as the runtime:** Node is the runtime most readers will
+  deploy, and the backend libraries target it first.
+- **pnpm or Yarn:** one more tool to pin; npm ships with Node.
+- **A `node_modules` link in each example folder:** Node finds the parent
+  folder's install anyway, and links behave differently across systems.
+- **A container per example:** slower, and one more image to pin, as for
+  Rust.
+
 ## Links
 
 - Spec, section 7.1.
@@ -545,3 +768,6 @@ and only for the masters it changed (`--masters`).
   table, the lock and the batch compile driver.
 - `crates/content/data/python-examples/`: the uv and CPython pins, the pin
   table (dependency groups) and the lock.
+- `crates/content/data/js-ts-examples/`: the Node.js and npm pins, the
+  pin table (`lambdariaPins` in `package.json`), the lock and the shared
+  `tsconfig.json`, ESLint and Prettier configs.

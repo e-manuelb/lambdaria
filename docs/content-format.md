@@ -46,7 +46,8 @@ PT/EN parity and EN completeness. Format, clippy, tests and the client build
 are skipped, but `ci` still reports success. The `content` workflow runs the
 examples of the track touched (`java-examples` for `content/java/`,
 `rust-examples` for `content/rust/`, `kotlin-examples` for
-`content/kotlin/`, `python-examples` for `content/python/`); a changed core master runs every track that has code in
+`content/kotlin/`, `python-examples` for `content/python/`, `js-ts-examples`
+for `content/js-ts/`); a changed core master runs every track that has code in
 it. Each job runs only the masters the pull request changed (`run-examples
 --masters`), or its full set when an island or track file changed; the
 rules are in `.github/scripts/content-scope.sh`. Any other pull request
@@ -201,8 +202,8 @@ intro = "Pacotes, nomes e as máquinas que os passam adiante."
 | `files.name` | yes | File name as shown in the IDE, for example `Rtt.java`. |
 | `files.role` | yes | `idea`, `example`, `trap` or `incident`. |
 | `files.lang` | yes | The file's language, which is also the code block's info string: `md`, `log`, `text`, `java`, `kotlin`, `sql`, `yaml`, `json`, `bash`, ... |
-| `files.command` | no | `example` only: the run command shown in the terminal. For Rust it is one of `cargo run`, `cargo build`, `cargo test` or `cargo clippy`, each `--bin <stem>`, optionally with `--release`; for Kotlin, one of five `kotlinc ...` shapes; for Python, one of six shapes (`python3 <file>`, `python3 -m pytest`, `python3 -m mypy --strict`, `ruff check` or `ruff format --diff`, `python3 -m dis`, `python3 -m cProfile -s ncalls`). It decides what is compared (see Real outputs). |
-| `files.deps` | no | `example` only: what the example needs to run. Java: Maven coordinates `group:artifact:version`, put on the classpath. Rust: crate names only, such as `["tokio", "serde"]`, each from the pin table in `crates/content/data/rust-examples/Cargo.toml`, which holds the exact versions and features. Kotlin: pin names only, such as `["coroutines", "ktor-test"]`, each from `crates/content/data/kotlin-examples/pins.toml`, which holds the exact coordinates; the stdlib is always there. Python: pin names only, such as `["fastapi", "pytest"]`, each a dependency group of `crates/content/data/python-examples/pyproject.toml`, installed from its `uv.lock`. They belong to the file's own language (`files.lang`). |
+| `files.command` | no | `example` only: the run command shown in the terminal. For Rust it is one of `cargo run`, `cargo build`, `cargo test` or `cargo clippy`, each `--bin <stem>`, optionally with `--release`; for Kotlin, one of five `kotlinc ...` shapes; for Python, one of six shapes (`python3 <file>`, `python3 -m pytest`, `python3 -m mypy --strict`, `ruff check` or `ruff format --diff`, `python3 -m dis`, `python3 -m cProfile -s ncalls`); for JavaScript/TypeScript, one of five shapes (`node <file>`, `node --test --test-reporter=spec <file>`, `npx tsc --noEmit`, `npx eslint <file>` or `npx prettier --check <file>`, `node --print-bytecode --print-bytecode-filter=<name> <file>`). It decides what is compared (see Real outputs). |
+| `files.deps` | no | `example` only: what the example needs to run. Java: Maven coordinates `group:artifact:version`, put on the classpath. Rust: crate names only, such as `["tokio", "serde"]`, each from the pin table in `crates/content/data/rust-examples/Cargo.toml`, which holds the exact versions and features. Kotlin: pin names only, such as `["coroutines", "ktor-test"]`, each from `crates/content/data/kotlin-examples/pins.toml`, which holds the exact coordinates; the stdlib is always there. Python: pin names only, such as `["fastapi", "pytest"]`, each a dependency group of `crates/content/data/python-examples/pyproject.toml`, installed from its `uv.lock`. JavaScript/TypeScript: pin names only, such as `["fastify", "pg"]`, each from `lambdariaPins` in `crates/content/data/js-ts-examples/package.json`, installed from its `package-lock.json`; `typescript` and `@types/node` are always there. They belong to the file's own language (`files.lang`). |
 | `files.slot` | `trap`, `incident` | The slot id that links to the assessment half. |
 | `[[chapters.files.variants]]` | no | `idea` and `example` only: another track's version of the file ([ADR 035](adr/035-track-variants-in-the-core.md)), with `track` (a language track other than the file's own), `name` (its file name, as `files.name`) and, for an example, `command` and `deps` (as `files.command` and `files.deps`, in that track's language). At most one per track. Its code is a block in the same `##` section (see Track variants). |
 | `[[chapters.variants]]` | no | A language-bound chapter (`bound`) only: another track's version of the whole chapter ([ADR 035](adr/035-track-variants-in-the-core.md)), with `track` (a language track other than `bound`) and its own `[[chapters.variants.files]]` (the same keys as `[[chapters.files]]`, without `variants`). It has no `index`: it keeps its chapter's, and its slot ids are new ones, unique within the master. |
@@ -553,6 +554,71 @@ Found 1 error in 1 file (checked 1 source file)
 
 The `content` workflow runs the Python examples in a job of their own, in
 PT and EN.
+
+**JavaScript/TypeScript.** Each `javascript`/`js` or `typescript`/`ts`
+block of an `example` file that has an `output` runs with the pinned
+Node.js (`crates/content/data/js-ts-examples/.node-version`, ADR 034).
+`.ts` files run as they are, by Node's type stripping, so only erasable
+TypeScript runs (no `enum`, runtime `namespace` or parameter
+properties). `files.deps` lists pin names from `lambdariaPins` in
+`crates/content/data/js-ts-examples/package.json` (`fastify`,
+`fastify-rate-limit`, `pg`, `ws`, `zod`, `eslint`, `prettier`), installed
+once from `package-lock.json`. Every `import`, `export ... from`,
+`import('...')` and `require('...')` must name a `node:` built-in, a
+relative path or a package the example's pins allow, as a string literal;
+anything else stops the run before it starts. The file name is ASCII
+with `.js`, `.mjs`, `.ts` or `.mts`, matching the block (`preco.ts`; test
+files `preco.test.ts`); each example is an ES module. **Every TypeScript
+example is type-checked** with the pinned `tsc` and the shared
+`tsconfig.json` (strict, `erasableSyntaxOnly`, `verbatimModuleSyntax`): a
+run or test example with a type error fails with `tsc`'s diagnostics.
+`files.command` is one of five shapes (`<file>` is the file name; without
+a command, the first):
+
+| `files.command` | Compared |
+|---|---|
+| `node <file>`, optionally `--allow-natives-syntax`, `--expose-gc` and/or `--stack-trace-limit=<n>` before `<file>` | stdout, for up to 30 s. Stdout and stderr when the `output` shows an uncaught error (it ends with the `Node.js v26...` line) or a `SyntaxError`, and then the exit code must be 1. |
+| `node --test --test-reporter=spec <file>` | the spec reporter's stdout. The exit code is 0, or 1 when the `output` shows failed tests. |
+| `npx tsc --noEmit`, optionally with stricter options (`--noUncheckedIndexedAccess`, `--exactOptionalPropertyTypes`, `--noImplicitReturns`, `--noImplicitOverride`, `--noFallthroughCasesInSwitch`, `--noPropertyAccessFromIndexSignature`, `--noUnusedLocals`, `--noUnusedParameters`) | `tsc`'s diagnostics for the example's own file (TypeScript only). The exit code is non-zero when the `output` shows `error TS...` lines, else 0. |
+| `npx eslint <file>` or `npx prettier --check <file>` | the tool's stdout then stderr (`deps` must include `eslint` or `prettier`). The exit code is 1 when the `output` shows findings, else 0. |
+| `node --print-bytecode --print-bytecode-filter=<name> <file>` | the V8 bytecode listing of function `<name>`. The name is not translated: it must be the same function name in PT and EN. |
+
+Paths become the heading's file name (`preco.ts:4`, `at total
+(preco.ts:4:9)`, `file://` URLs too), paths into the installed libraries
+`node_modules/...`, test durations `(0ms)` and `duration_ms 0`, and
+bytecode addresses `0x0`, on both sides. The runner sets `TZ=UTC` and
+`LANG=C.UTF-8`: dates and `Intl` output should name their time zone and
+locale. With the `pg` pin the example gets a fresh PostgreSQL database
+as its own `DATABASE_URL`; `run-examples` needs `DATABASE_URL` then.
+Examples may listen only on `127.0.0.1` (port `0`). A type error shown on
+purpose:
+
+```toml
+[[chapters.files]]
+name = "tipos.ts"
+role = "example"
+lang = "typescript"
+command = "npx tsc --noEmit"
+```
+
+````md
+## tipos.ts
+
+```typescript
+function dobro(n: number): number {
+  return n * 2;
+}
+
+console.log(dobro("3"));
+```
+
+```output
+tipos.ts(5,19): error TS2345: Argument of type 'string' is not assignable to parameter of type 'number'.
+```
+````
+
+The `content` workflow runs the JavaScript/TypeScript examples in a job
+of their own, in PT and EN.
 
 **Panel kinds.** A `panel` block has a `kind`, an optional `title` and an
 optional `caption`, plus the fields of its kind. Non-text fields (`kind`,

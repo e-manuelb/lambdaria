@@ -1,0 +1,38 @@
+id = "checks"
+order = 2
+techniques = []
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "types.ts"
+role = "example"
+lang = "typescript"
+command = "npx tsc --noEmit"
+
+[[chapters.files]]
+name = "price.test.ts"
+role = "example"
+lang = "typescript"
+command = "node --test --test-reporter=spec price.test.ts"
+
+[[chapters.files]]
+name = "save.ts"
+role = "example"
+lang = "typescript"
+command = "npx eslint save.ts"
+deps = ["eslint"]
+
+[[chapters.files]]
+name = "style.js"
+role = "example"
+lang = "javascript"
+command = "npx prettier --check style.js"
+deps = ["prettier"]
+
+[[chapters.files]]
+name = "sum.js"
+role = "example"
+lang = "javascript"
+command = "node --print-bytecode --print-bytecode-filter=total sum.js"
