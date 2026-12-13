@@ -1,0 +1,2 @@
+name = "Threads, asyncio & Processes"
+intro = "Threads, the GIL, asyncio and processes: when each one helps."

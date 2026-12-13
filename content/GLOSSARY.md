@@ -82,6 +82,14 @@ island meets the same word in the next.
 | Módulos, Testes e Ferramentas | Modules, Testing & Tooling | `go/go-testing-and-tooling` |
 | Runtime, GC e Desempenho | Runtime, GC & Performance | `go/go-runtime` |
 | Go | Go | `go` (track) |
+| Backend: FastAPI, Pydantic e SQL | Backend: FastAPI, Pydantic & SQL | `python/python-backend` |
+| Coleções, Iteradores e Genéricos | Collections, Iterators & Generics | `python/python-collections` |
+| CPython, Desempenho e Dados | CPython, Performance & Data | `python/python-runtime` |
+| Erros e Gerenciadores de Contexto | Errors & Context Managers | `python/python-errors` |
+| Objetos, Memória e Tipos | Objects, Memory & Types | `python/python-objects-and-types` |
+| Pacotes, Testes e Ferramentas | Packaging, Testing & Tooling | `python/python-tooling` |
+| Python | Python | `python` (track) |
+| Threads, asyncio e Processos | Threads, asyncio & Processes | `python/python-concurrency` |
 | Backend: Ktor, Serialization e Exposed | Backend: Ktor, Serialization & Exposed | `kotlin/kotlin-backend` |
 | Coleções, Lambdas e Genéricos | Collections, Lambdas & Generics | `kotlin/kotlin-collections` |
 | Corrotinas e Flow | Coroutines & Flow | `kotlin/kotlin-coroutines` |
@@ -95,6 +103,7 @@ island meets the same word in the next.
 | Erros, Defer e Panic | Errors, Defer & Panic | `go/go-errors` |
 | Erros | Errors | `rust/errors`, `kotlin/kotlin-errors` |
 | Fundamentos | Fundamentals | `rust/fundamentals`, `kotlin/kotlin-fundamentals`, `go/go-fundamentals` |
+| Fundamentos | Fundamentals | `rust/fundamentals`, `kotlin/kotlin-fundamentals`, `python/python-fundamentals` |
 | Posse e Empréstimo | Ownership & Borrowing | `rust/ownership` |
 | Redes | Networking | `core/networking` |
 | Runtime e Desempenho | Runtime & Performance | `rust/performance` |
@@ -768,24 +777,31 @@ into PT when editing PT text either.
 | cluster | |
 | commit | |
 | context | Go: the `context` package; carries cancellation and deadlines; not the DDD `contexto delimitado` |
+| comprehension | Python: `[x for x in xs]` and its set, dict and generator forms |
+| context manager | Python: an object used in `with` that sets up and cleans up (`__enter__`, `__exit__`) |
 | cookie | |
-| coroutine | Kotlin: used as a term in code (`launch`, `async`); PT prose says `corrotina` and the island name is `Corrotinas e Flow` |
+| coroutine | Kotlin: used as a term in code (`launch`, `async`); PT prose says `corrotina` and the island name is `Corrotinas e Flow`. Python: an `async def` function's call result, used as a term in code (`await`); PT prose says `corrotina` |
 | crate | Rust: a package or compilation unit |
 | customizer | Spring Boot |
 | data class | Kotlin: a class declared with `data` that gets equals, copy and toString |
+| dataclass | Python: a class declared with `@dataclass` that gets `__init__`, `__repr__` and `__eq__` |
 | deadline | |
 | defer | Go: a call that runs when the surrounding function returns |
+| decorator | Python: a function applied with `@` that wraps another function or class |
 | deploy | |
 | dispatcher | Kotlin: the coroutine context element that picks the threads (`Dispatchers.IO`) |
 | endpoint | |
 | embedding | an LLM's vector for a text |
 | event loop | JavaScript: the loop that runs callbacks and promise jobs one at a time; PT keeps `event loop` in prose and in the island name |
 | escape analysis | Go: the compiler step that decides whether a value lives on the stack or the heap |
+| event loop | Python: the `asyncio` loop that runs coroutines |
 | exemplar | a metric sample linked to a trace id |
 | extension function | Kotlin: a function declared outside a type and called as if it were a member |
+| f-string | Python: a string literal with `{}` fields, written `f"..."` |
 | fail-open | |
 | fallback | |
 | fencing token | |
+| fixture | pytest: a function that prepares what a test needs |
 | flag | |
 | flame graph | |
 | flapping | |
@@ -805,6 +821,9 @@ into PT when editing PT text either.
 | inline cache | V8: the cache at a property access that remembers the hidden class |
 | goroutine | Go: a function running concurrently, scheduled by the Go runtime |
 | interface | Go: a set of methods a type satisfies implicitly |
+| generator | Python: a function with `yield` that produces values one at a time |
+| GIL | Python: the global interpreter lock of CPython |
+| iterator | Python: an object that gives one value per `next()` call |
 | jitter | |
 | lambda | Kotlin: an anonymous function written as `{ x -> ... }` |
 | lease | a time-limited claim on a resource that expires unless renewed; in PT and EN |
@@ -866,12 +885,16 @@ into PT when editing PT text either.
 | token | |
 | toolchain | Go: the compiler and tools selected by the `go` command |
 | trace | |
+| traceback | Python: the report of the call stack printed for an uncaught exception |
 | trait | Rust: a set of shared behavior types can implement |
 | type guard | TypeScript: a check that narrows a type (`typeof`, `in`, a `x is T` function) |
 | type stripping | Node and TypeScript: running `.ts` by erasing the types, with no type check |
 | union type | TypeScript: a type that is one of several (`A` or `B`) |
 | webhook | |
 | worker | JavaScript: a `node:worker_threads` thread with its own event loop |
+| type hint | Python: an annotation such as `x: int` read by tools like mypy |
+| virtual environment | Python: an isolated folder of installed packages (`venv`) |
+| wheel | Python: the built package format (`.whl`) |
 
 Acronyms (`API`, `CDC`, `DNS`, `HTTP`, `JWT`, `RTT`, `SQL`, `TLS`, ...) stay
 as they are. Where the PT expands one with a Portuguese gloss, as

@@ -1,0 +1,2 @@
+name = "Errors & Context Managers"
+intro = "Exceptions, tracebacks and the with block that guarantees cleanup."
