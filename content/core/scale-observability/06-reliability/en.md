@@ -121,7 +121,7 @@ budget at 99.9%: 86,400 errors
 
 ```panel
 kind = "table"
-title = "The rules from Google's alerting book"
+title = "The burn-rate alerting rules"
 caption = "Remember only the 1st. The middle one covers the gap between the two."
 header = ["Burn", "Windows", "Action"]
 rows = [

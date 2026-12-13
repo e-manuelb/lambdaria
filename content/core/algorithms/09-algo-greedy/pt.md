@@ -38,7 +38,7 @@ Com as moedas do Real, acerta. Com moedas de 1, 3 e 4, erra o troco de 6.
 ```
 
 ```notes
-2 = "O livro diz: ele escolhe o **ótimo local** (o melhor deste passo) esperando chegar ao **ótimo global** (a melhor resposta de todas)."
+2 = "Em resumo: ele escolhe o **ótimo local** (o melhor deste passo) esperando chegar ao **ótimo global** (a melhor resposta de todas)."
 ```
 
 ```panel

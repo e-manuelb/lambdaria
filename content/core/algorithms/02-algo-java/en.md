@@ -1,8 +1,8 @@
 +++
-title = "Java: the book's types and structures"
+title = "Java: types and structures"
 npc = "Tomás, the Librarian of Types"
 hello = [
-  "Every idea in the book has a shelf here, label and all.",
+  "Every idea has a shelf here, label and all.",
   "Tell me the problem and I'll tell you the class: a queue lives in ArrayDeque, a hash table in HashMap.",
 ]
 after = "Forgot a type? Come back to my shelf. I don't lend out ==, only equals."
@@ -20,9 +20,9 @@ name = "Integer in a collection"
 desc = "Collections hold only objects: List<Integer>, never List<int>; Java wraps the int by itself."
 +++
 
-# Every idea in the book has a class
+# Every idea has a class
 
-- The book gives the idea and Java gives the class: a hash table is HashMap, a set is HashSet, queue and stack are ArrayDeque, smallest-first is PriorityQueue.
+- Algorithms give the idea and Java gives the class: a hash table is HashMap, a set is HashSet, queue and stack are ArrayDeque, smallest-first is PriorityQueue.
 - When in doubt, ArrayList, HashMap and ArrayDeque. LinkedList, Stack and Hashtable exist for historical reasons.
 - I declare the interface on the left and the class on the right: I swap the implementation by changing one word, and the service returns List.
 - A collection holds only objects: List<Integer>, never List<int>. Java wraps and unwraps the int by itself.
@@ -31,8 +31,8 @@ desc = "Collections hold only objects: List<Integer>, never List<int>; Java wrap
 ## ideia.md
 
 ```md
-# Every idea in the book has a class
-- The book gives the idea; Java already ships the class.
+# Every idea has a class
+- The algorithm gives the idea; Java already ships the class.
 - **When in doubt:** `ArrayList`, `HashMap` and `ArrayDeque`. `LinkedList`, `Stack` and `Hashtable` are historical.
 - **Interface on the left:** `List<Order> x = new ArrayList<>();`. Swapping the class means changing one word.
 - The service returns `List`, not `ArrayList`: the caller doesn't depend on the implementation.
@@ -45,8 +45,8 @@ desc = "Collections hold only objects: List<Integer>, never List<int>; Java wrap
 
 ```panel
 kind = "table"
-title = "Book → Java"
-header = ["Book idea", "Class"]
+title = "Idea → Java"
+header = ["Idea", "Class"]
 rows = [
   ["array", "`int[]`"],
   ["growable array", "`ArrayList`"],
