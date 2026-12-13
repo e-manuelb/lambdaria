@@ -77,18 +77,18 @@ public class FanOut {
 
         // topic + one queue per service
         int[] queues = new int[3];
-        long t0 = System.currentTimeMillis();
-        for (int p = 0; p < 6; p++)
+        int sent = 0;
+        for (int p = 0; p < 6; p++, sent++)
             for (int i = 0; i < 3; i++) queues[i]++;
-        long ms = System.currentTimeMillis() - t0;
+        // the publisher sent each message once
         show("topic + queues (of 6):", queues);
 
         // email goes down; the others consume everything
         queues[0] = 0;
         queues[2] = 0;
         show("email is down (pending):", queues);
-        System.out.println("publisher waited "
-            + ms + " ms");
+        System.out.println("publisher sent "
+            + sent + " messages, not 18");
     }
 }
 ```
@@ -106,7 +106,7 @@ email is down (pending):
   antifraud: 0
   email: 6
   accounting: 0
-publisher waited 0 ms
+publisher sent 6 messages, not 18
 ```
 
 ```notes

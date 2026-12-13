@@ -77,18 +77,18 @@ public class FanOut {
 
         // tópico + uma fila por serviço
         int[] filas = new int[3];
-        long t0 = System.currentTimeMillis();
-        for (int p = 0; p < 6; p++)
+        int enviadas = 0;
+        for (int p = 0; p < 6; p++, enviadas++)
             for (int i = 0; i < 3; i++) filas[i]++;
-        long ms = System.currentTimeMillis() - t0;
+        // o publicador enviou cada mensagem uma vez
         ver("tópico + filas (de 6):", filas);
 
         // o e-mail cai; os outros consomem tudo
         filas[0] = 0;
         filas[2] = 0;
         ver("e-mail caiu (pendentes):", filas);
-        System.out.println("publicador esperou "
-            + ms + " ms");
+        System.out.println("publicador enviou "
+            + enviadas + " mensagens, não 18");
     }
 }
 ```
@@ -106,7 +106,7 @@ e-mail caiu (pendentes):
   antifraude: 0
   e-mail: 6
   contabilidade: 0
-publicador esperou 0 ms
+publicador enviou 6 mensagens, não 18
 ```
 
 ```notes
