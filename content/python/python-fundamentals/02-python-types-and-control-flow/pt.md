@@ -70,7 +70,7 @@ float
 
 ```notes
 1 = "Cem bits de largura, sem largura fixa e sem volta."
-2 = "Somar um e tirar de volta devolve exatamente 1."
+3 = "Somar um e tirar de volta devolve exatamente 1."
 5 = "`/` é a divisão verdadeira: um `float`, mesmo quando a conta fecha."
 7 = "`//` dá o número inteiro."
 ```

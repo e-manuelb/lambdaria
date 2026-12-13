@@ -70,7 +70,7 @@ float
 
 ```notes
 1 = "A hundred bits wide, with no fixed width and no wrap."
-2 = "Adding one and taking it away gives back exactly 1."
+3 = "Adding one and taking it away gives back exactly 1."
 5 = "`/` is true division: a `float`, even when the numbers divide evenly."
 7 = "`//` gives the whole number."
 ```
