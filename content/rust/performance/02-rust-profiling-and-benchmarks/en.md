@@ -240,7 +240,7 @@ calls: 2
 ```toml
 [profile.release]
 debug = "line-tables-only"
-- Profile a realistic workload: with ten records, the hot spot may be elsewhere than with ten million. Fix the widest bar, then measure again (chapter 2).
+```
 
 - Profile a realistic workload: with ten records, the hot spot may be somewhere else than with ten million. Fix the widest bar, then measure again with a benchmark (chapter 2), and stop when no bar stands out.
 ````

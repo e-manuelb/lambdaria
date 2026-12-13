@@ -240,7 +240,7 @@ chamadas: 2
 ```toml
 [profile.release]
 debug = "line-tables-only"
-- Perfile uma carga realista: com dez registros, o ponto quente pode estar em outro lugar do que com dez milhões. Conserte a barra mais larga e meça de novo (capítulo 2).
+```
 
 - Perfile uma carga realista: com dez registros, o ponto quente pode estar em outro lugar do que com dez milhões. Conserte a barra mais larga, meça de novo com um benchmark (capítulo 2) e pare quando nenhuma barra se destacar.
 ````
