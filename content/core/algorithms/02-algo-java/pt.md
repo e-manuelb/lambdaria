@@ -1,8 +1,8 @@
 +++
-title = "Java: tipos e estruturas do livro"
+title = "Java: tipos e estruturas"
 npc = "Tomás, o Bibliotecário dos Tipos"
 hello = [
-  "Toda ideia do livro tem prateleira aqui, com etiqueta e tudo.",
+  "Toda ideia tem prateleira aqui, com etiqueta e tudo.",
   "Me diga o problema que eu digo a classe: fila mora no ArrayDeque, tabela hash no HashMap.",
 ]
 after = "Esqueceu um tipo? Volte à minha prateleira. Eu não empresto ==, só equals."
@@ -20,9 +20,9 @@ name = "Integer na coleção"
 desc = "Coleções só guardam objetos: List<Integer>, nunca List<int>; o Java embrulha o int sozinho."
 +++
 
-# Cada ideia do livro tem uma classe
+# Cada ideia tem uma classe
 
-- O livro dá a ideia e o Java dá a classe: tabela hash é HashMap, conjunto é HashSet, fila e pilha são ArrayDeque, menor primeiro é PriorityQueue.
+- O algoritmo dá a ideia e o Java dá a classe: tabela hash é HashMap, conjunto é HashSet, fila e pilha são ArrayDeque, menor primeiro é PriorityQueue.
 - Na dúvida, ArrayList, HashMap e ArrayDeque. LinkedList, Stack e Hashtable existem por motivo histórico.
 - Declaro a interface à esquerda e a classe à direita: troco a implementação mudando uma palavra, e o service devolve List.
 - Coleção só guarda objeto: List<Integer>, nunca List<int>. O Java embrulha e desembrulha o int sozinho.
@@ -31,8 +31,8 @@ desc = "Coleções só guardam objetos: List<Integer>, nunca List<int>; o Java e
 ## ideia.md
 
 ```md
-# Cada ideia do livro tem uma classe
-- O livro dá a ideia; o Java já traz a classe pronta.
+# Cada ideia tem uma classe
+- O algoritmo dá a ideia; o Java já traz a classe pronta.
 - **Na dúvida:** `ArrayList`, `HashMap` e `ArrayDeque`. `LinkedList`, `Stack` e `Hashtable` são históricas.
 - **Interface à esquerda:** `List<Pedido> x = new ArrayList<>();`. Trocar a classe é mudar uma palavra.
 - O service devolve `List`, não `ArrayList`: quem chama não depende da implementação.
@@ -45,8 +45,8 @@ desc = "Coleções só guardam objetos: List<Integer>, nunca List<int>; o Java e
 
 ```panel
 kind = "table"
-title = "Livro → Java"
-header = ["Ideia do livro", "Classe"]
+title = "Ideia → Java"
+header = ["Ideia", "Classe"]
 rows = [
   ["array", "`int[]`"],
   ["array que cresce", "`ArrayList`"],

@@ -121,7 +121,7 @@ orçamento a 99,9%: 86.400 erros
 
 ```panel
 kind = "table"
-title = "As regras do livro de alertas do Google"
+title = "As regras de alerta por taxa de queima"
 caption = "Só a 1ª precisa ficar na cabeça. A do meio cobre o que fica entre as duas."
 header = ["Queima", "Janelas", "Ação"]
 rows = [

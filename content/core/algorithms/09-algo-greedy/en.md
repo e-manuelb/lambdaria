@@ -38,7 +38,7 @@ With Brazilian real coins, it gets it right. With coins of 1, 3 and 4, it gets c
 ```
 
 ```notes
-2 = "The book says: it picks the **local optimum** (the best for this step) hoping to reach the **global optimum** (the best answer of all)."
+2 = "In short: it picks the **local optimum** (the best for this step) hoping to reach the **global optimum** (the best answer of all)."
 ```
 
 ```panel

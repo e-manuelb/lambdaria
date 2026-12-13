@@ -128,7 +128,7 @@ items = [
 
 ```md
 # Too full: double and recompute
-- **Load factor** = items ÷ slots. The book doubles at 0.7; the `HashMap`, at **0.75**.
+- **Load factor** = items ÷ slots. Many teaching tables double at 0.7; the `HashMap`, at **0.75**.
 - Default: 16 slots. The 13th item goes past 16 × 0.75 = 12, and the table doubles to 32.
 - When doubling, **every item is recomputed**: the remainder changes with the new total.
 - It costs O(n), but it's rare: n + n/2 + n/4... < 2n. Each insertion comes out **amortized O(1)**, as in `ArrayList`.
@@ -145,7 +145,7 @@ items = [
 ```panel
 kind = "table"
 title = "Before and after doubling (djb2)"
-caption = "The page's SimpleHashTable: 6 ÷ 8 = 0.75 went past the book's 0.7. Some stay, others move: only the math says which."
+caption = "The page's SimpleHashTable: 6 ÷ 8 = 0.75 went past 0.7. Some stay, others move: only the math says which."
 header = ["Item", "8 slots", "16 slots"]
 rows = [
   ["rice", "0", "8"],
@@ -269,7 +269,7 @@ key changed: null (size 1)
 ```
 
 ```notes
-2 = "The book's voting example is payment idempotency: keep the key you already processed."
+2 = "A one-vote-per-voter check is payment idempotency: keep the key you already processed."
 7 = "With accessOrder true, each get moves the entry to the end; removeEldestEntry says when to delete the oldest."
 ```
 

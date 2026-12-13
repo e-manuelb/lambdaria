@@ -128,7 +128,7 @@ items = [
 
 ```md
 # Cheio demais: dobre e recalcule
-- **Fator de carga** = itens ÷ gavetas. O livro dobra em 0,7; o `HashMap`, em **0,75**.
+- **Fator de carga** = itens ÷ gavetas. Muita tabela didática dobra em 0,7; o `HashMap`, em **0,75**.
 - Padrão: 16 gavetas. O 13º item passa de 16 × 0,75 = 12, e a tabela dobra para 32.
 - Ao dobrar, **todo item é recalculado**: o resto da divisão muda com o novo total.
 - Custa O(n), mas fica raro: n + n/2 + n/4... < 2n. Cada inserção sai **O(1) amortizado**, como no `ArrayList`.
@@ -145,7 +145,7 @@ items = [
 ```panel
 kind = "table"
 title = "Antes e depois de dobrar (djb2)"
-caption = "TabelaHashSimples da página: 6 ÷ 8 = 0,75 passou do 0,7 do livro. Alguns ficam, outros mudam: só a conta diz quem."
+caption = "TabelaHashSimples da página: 6 ÷ 8 = 0,75 passou de 0,7. Alguns ficam, outros mudam: só a conta diz quem."
 header = ["Item", "8 gavetas", "16 gavetas"]
 rows = [
   ["leite", "0", "8"],
@@ -269,7 +269,7 @@ chave mudou: null (size 1)
 ```
 
 ```notes
-2 = "A votação do livro é a idempotência do pagamento: guarde a chave já processada."
+2 = "Um voto por eleitor é a idempotência do pagamento: guarde a chave já processada."
 7 = "Com accessOrder true, cada get move a entrada para o fim; removeEldestEntry diz quando apagar a mais antiga."
 ```
 
