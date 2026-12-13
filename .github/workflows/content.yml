@@ -11,14 +11,14 @@ on:
     branches: [main]
     paths:
       - "content/**"
+      # Also covers crates/content/tests/golden/** and data/**.
       - "crates/content/**"
-      - "crates/content/data/**"
       - ".github/workflows/content.yml"
   pull_request:
     paths:
       - "content/**"
+      # Also covers crates/content/tests/golden/** and data/**.
       - "crates/content/**"
-      - "crates/content/data/**"
       - ".github/workflows/content.yml"
 
 # A newer push to the same pull request cancels the older run, to save
@@ -39,11 +39,18 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # Which example jobs to run. A pull request whose files all sit under
-  # content/<track>/ runs only that track's job; anything else (push to
-  # main, shared content, the content tool, this workflow) runs every job.
-  # To add a track (kotlin, python), add it to the `for` list below and give
-  # its job the same `needs` and `if` as the others.
+  # Which example jobs to run. A pull request runs a track's job only when
+  # it changes content/<track>/, or a core master that has code in that
+  # language, or something that can change every track (the content tool,
+  # content/i18n.toml, this workflow). Docs and the recorded views under
+  # crates/content/tests/golden run no examples job. A push to main runs
+  # every job. The rules live in .github/scripts/content-scope.sh, with
+  # their tests next to it.
+  # To add a track (kotlin, python): add it to TRACKS in that script, add
+  # its output below, and give its job the same `needs` and `if` as the
+  # others.
+  # Note: this workflow only starts for the paths listed under `on`, so a
+  # pull request that touches only crates/server, say, does not run it.
   scope:
     name: scope
     runs-on: ubuntu-latest
@@ -55,6 +62,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
+      # A quick check of the script itself, before it decides anything.
+      - name: Test the scope script
+        run: .github/scripts/content-scope-test.sh
       - name: Scope
         id: scope
         run: |
@@ -62,17 +72,7 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
             files=$(git diff --name-only --no-renames HEAD^1 HEAD)
           fi
-          for track in java rust; do
-            run=true
-            # Skip a track only when every file is under a known track
-            # folder and none of them is this track's.
-            if [ -n "$files" ] \
-              && ! grep -qv '^content/\(java\|rust\)/' <<< "$files" \
-              && ! grep -q "^content/$track/" <<< "$files"; then
-              run=false
-            fi
-            echo "$track=$run" >> "$GITHUB_OUTPUT"
-          done
+          .github/scripts/content-scope.sh <<< "$files" | tee -a "$GITHUB_OUTPUT"
 
   java-examples:
     name: java-examples
