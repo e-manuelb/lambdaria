@@ -329,6 +329,10 @@ Delivery. The honorifics are in the table above.
 | Mestre Aurélio Malote | Master Aurélio Malote | `Malote` is a courier's mail pouch; kept as his surname |
 | Mestra Helena Comporta | Master Helena Comporta | `Comporta` is a lock gate on a canal; kept as her surname |
 | Mestre Ulisses Soquete | Master Ulisses Soquete | `Soquete` is a socket; kept as his surname |
+| Mestra Gertrudes Prova | Master Gertrudes Prova | `Prova` is a test or trial; kept as her surname |
+| Mestra Rosália Tranca | Master Rosália Tranca | `Tranca` is a bar that locks a door (the lockfile); kept as her surname |
+| Mestra Vitória Régua | Master Vitória Régua | `Régua` is a ruler; kept as her surname |
+| Mestra Leontina Cobaia | Master Leontina Cobaia | `Cobaia` is a guinea pig, a test subject; kept as her surname in both languages |
 
 ### Epithets and qualifiers
 
@@ -381,7 +385,9 @@ if the PT word has more than one meaning.
 | acerto | hit | a cache hit; `taxa de acerto` is `hit rate`; `miss` stays `miss` |
 | acesso | access | |
 | adquirente | acquirer | card payments: the acquiring bank or processor |
+| afirmação | assertion | Rust: `assert!`, `assert_eq!`, `assert_ne!`; the macro itself is `assert` in both languages |
 | agregado | aggregate | DDD |
+| ajudante (de teste) | test helper | a function that sets up what tests share |
 | alucinação | hallucination | an LLM making things up |
 | alvo | target | |
 | amarrar | bind | a `$1` placeholder gets a bound value; the PT noun `valor amarrado` is `bound value` |
@@ -394,10 +400,27 @@ if the PT word has more than one meaning.
 | aprendiz | apprentice | how some masters address the player, like `novato` (`newcomer`) |
 | aprendiz preguiçoso | lazy learner | machine learning: a model that only works at query time, such as k-nearest neighbors |
 | aquecimento | warm-up | the JIT warm-up before traffic |
+| aviso | warning | |
+| badalada | stroke | one strike of the clock |
+| banco por teste | database per test | `#[sqlx::test]` or a never-committed transaction |
+| circunflexo | caret | `^1.4.2`, the default requirement |
+| comentário de documentação / de doc | doc comment | `///` and `//!` |
+| dar a volta (inteiro) | wrap around | integer overflow without a check |
 | desligamento gracioso | graceful shutdown | stop accepting, drain, then exit |
 | drenar | drain | wait for open connections to finish without accepting new ones |
+| exemplo de doc | doc example | the code block in a doc comment |
+| expectativa de lint | lint expectation | `unfulfilled_lint_expectations` stays as is |
+| falhar cedo | fail fast | |
+| falso (dublê de teste) | fake | a test double the test controls; glossary already has "dublê = double" |
+| ignorado | ignored | Rust: a test marked `#[ignore]`, counted but not run (`ignored` in the report) |
 | injeção de SQL | SQL injection | |
+| layout (do código) | layout | |
+| lock / arquivo de lock | lockfile | `Cargo.lock` |
+| manifesto | manifest | `Cargo.toml` |
+| membro (do workspace) | member | a crate listed in the workspace |
 | metade de leitura, metade de escrita | read half, write half | the two parts of a socket after the split |
+| nível de lint | lint level | `allow`, `warn`, `deny`, `forbid`, `expect` stay in English |
+| portão (do pipeline) | gate | one step that must pass in CI |
 | prazo de graça | grace deadline | the time allowed to drain before the rest is aborted; not `prazo` as a plain `deadline` |
 | falácias da computação distribuída | fallacies of distributed computing | the eight false beliefs about networks |
 | árbitro | arbiter | the member of a replica set that only votes |
@@ -485,8 +508,10 @@ if the PT word has more than one meaning.
 | Quartel | Barracks | the Master-at-Arms' post in the OWASP master |
 | régua de cobrança | dunning schedule | the collections context |
 | relé | relay | a panel title in the Scale & Observability boss |
+| relógio falso | fake clock | clock read through a trait, controlled by the test |
 | relógio vetorial | vector clock |  |
 | réplica síncrona, réplica assíncrona | synchronous replica, asynchronous replica | |
+| requisito de versão | version requirement | the range of versions a dependency accepts |
 | roteiro (mock) | script | Mockito stubbing: a mock follows a script |
 | salvo-conduto | safe-conduct | a pass that travels with the bearer; OAuth/JWT imagery |
 | sem culpados | blameless | `postmortem sem culpados` is `blameless postmortem` |
@@ -494,6 +519,7 @@ if the PT word has more than one meaning.
 | servir velho | serve stale | |
 | sessão causal | causal session | MongoDB |
 | sigilo futuro | forward secrecy | TLS |
+| silenciar (um lint) | silence (a lint) | |
 | simulado | mock interview | the timed practice interview |
 | árvore | tree | |
 | assinatura | signature | a cryptographic or method signature; a plan subscription is `subscription`; a Reactor subscription is `subscription` |
@@ -728,8 +754,11 @@ if the PT word has more than one meaning.
 | taxa | rate | a fee is `fee` |
 | taxa de queima | burn rate | `alerta por taxa de queima` is `burn-rate alert` |
 | teste | test | |
+| teste de integração | integration test | Rust: a file in `tests/`, built as a crate of its own |
+| teste unitário | unit test | Rust: a `#[test]` in a `mod tests` beside the code |
 | teto | ceiling | `cap` for a limit set on purpose |
 | tipo | type | |
+| tique | tick | one step of a hand-driven clock |
 | titular | data subject | GDPR; an account owner is `holder` |
 | título (financeiro) | receivable | a debt a customer owes |
 | token de cerca | fencing token |  |
@@ -812,6 +841,7 @@ into PT when editing PT text either.
 | decorator | Python: a function applied with `@` that wraps another function or class |
 | deploy | |
 | dispatcher | Kotlin: the coroutine context element that picks the threads (`Dispatchers.IO`) |
+| doc test | Rust: a code block in a `///` comment, run by `cargo test`; kept in English in PT |
 | endpoint | |
 | embedding | an LLM's vector for a text |
 | event loop | JavaScript: the loop that runs callbacks and promise jobs one at a time; PT keeps `event loop` in prose and in the island name |
@@ -822,6 +852,7 @@ into PT when editing PT text either.
 | f-string | Python: a string literal with `{}` fields, written `f"..."` |
 | fail-open | |
 | fallback | |
+| feature | Cargo: a named compile-time switch (the existing `característica` row is machine learning); kept in English |
 | fencing token | |
 | fixture | pytest: a function that prepares what a test needs |
 | file descriptor | a number a process uses to refer to an open file or stream |
@@ -854,6 +885,8 @@ into PT when editing PT text either.
 | lambda | Kotlin: an anonymous function written as `{ x -> ... }` |
 | lease | a time-limited claim on a resource that expires unless renewed; in PT and EN |
 | lifetime | Rust: how long a reference stays valid (`'a`); not the cache sense of `fresca, velha` |
+| lint | the check and its message; `um lint`, `os lints` |
+| linter | kept in English |
 | listener | |
 | lock | PT also uses `trava`; both are `lock` in EN |
 | lockfile | `package-lock.json`: the exact versions npm installed |
@@ -891,6 +924,7 @@ into PT when editing PT text either.
 | refresh token | |
 | rollback | |
 | rollout | |
+| runtime | kept in English |
 | scope | |
 | scope function | Kotlin: `let`, `run`, `with`, `apply` and `also` |
 | sealed class | Kotlin: a class whose subclasses are all known to the compiler |
@@ -932,6 +966,7 @@ into PT when editing PT text either.
 | umask | the mask that removes permission bits from new files |
 | unit | systemd: a service, timer or other object it manages |
 | zombie | a process that ended but was not yet reaped by its parent |
+| workspace | Cargo: a set of crates under one root manifest; kept in English |
 
 Acronyms (`API`, `CDC`, `DNS`, `HTTP`, `JWT`, `RTT`, `SQL`, `TLS`, ...) stay
 as they are. Where the PT expands one with a Portuguese gloss, as

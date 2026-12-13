@@ -1,0 +1,140 @@
+id = "rust-testing-async-and-db"
+order = 4
+techniques = ["fake-behind-a-trait", "fresh-database-per-test", "oneshot-the-router", "tokio-test-attribute", "wait-for-the-event"]
+topic = "testing-tooling"
+
+[npc_look]
+skin = "#c99a72"
+hair = "#4a3328"
+shirt = "#5b6f4c"
+pants = "#3a3f55"
+hat = "#d9d2b8"
+bun = true
+dress = true
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["rust-async-in-practice", "rust-channels"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "teste_async.rs"
+role = "example"
+lang = "rust"
+command = "cargo test --bin teste_async"
+deps = ["tokio"]
+
+[[chapters.files]]
+name = "sabores_do_runtime.rs"
+role = "example"
+lang = "rust"
+command = "cargo test --bin sabores_do_runtime"
+deps = ["tokio"]
+
+[[chapters]]
+index = 2
+prerequisites = ["rust-axum-routing"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "testes_de_handler.rs"
+role = "example"
+lang = "rust"
+command = "cargo test --bin testes_de_handler"
+deps = ["axum", "serde", "tokio", "tower"]
+
+[[chapters.files]]
+name = "estado_por_teste.rs"
+role = "example"
+lang = "rust"
+command = "cargo test --bin estado_por_teste"
+deps = ["axum", "serde", "tokio", "tower"]
+
+[[chapters]]
+index = 3
+prerequisites = ["rust-generics-traits"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "relogio_falso.rs"
+role = "example"
+lang = "rust"
+command = "cargo test --bin relogio_falso"
+
+[[chapters.files]]
+name = "chaves_falsas.rs"
+role = "example"
+lang = "rust"
+command = "cargo test --bin chaves_falsas"
+
+[[chapters.files]]
+name = "armadilha.rs"
+role = "trap"
+lang = "rust"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["rust-sqlx-postgres"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "isolamento_por_rollback.rs"
+role = "example"
+lang = "rust"
+command = "cargo test --bin isolamento_por_rollback"
+deps = ["sqlx", "tokio"]
+
+[[chapters.files]]
+name = "atributo_sqlx_test.rs"
+role = "example"
+lang = "rust"
+command = "cargo test --bin atributo_sqlx_test"
+deps = ["sqlx", "tokio"]
+
+[[chapters.files]]
+name = "incidente-teste-instavel.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+prerequisites = ["rust-channels"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "esperar_o_evento.rs"
+role = "example"
+lang = "rust"
+command = "cargo test --bin esperar_o_evento"
+deps = ["tokio"]
+
+[[chapters.files]]
+name = "tique_na_mao.rs"
+role = "example"
+lang = "rust"
+command = "cargo test --bin tique_na_mao"
+deps = ["tokio"]
