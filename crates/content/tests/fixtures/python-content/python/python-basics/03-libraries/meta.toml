@@ -1,0 +1,18 @@
+id = "libraries"
+order = 3
+techniques = []
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "api.py"
+role = "example"
+lang = "python"
+deps = ["fastapi"]
+
+[[chapters.files]]
+name = "grid.py"
+role = "example"
+lang = "python"
+deps = ["numpy"]

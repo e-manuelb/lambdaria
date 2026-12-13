@@ -1,0 +1,3 @@
+# Synthetic test fixture for the Python runner. Islands whose English must be
+# complete.
+islands = ["python/python-basics", "core/money"]

@@ -356,6 +356,182 @@ names the example. A varies entry may say `track = "kotlin"`.
 - **Kotlin scripts (`.kts`) for examples:** not how Kotlin programs are
   written, and the trap and file conventions use `.kt`.
 
+## Python (C3 Task 1, 2026-12-13)
+
+The fourth runner, `crates/content/src/run/python.rs`, behind the same
+trait (unchanged). Its data is in `crates/content/data/python-examples/`.
+
+### The interpreter, uv and the version policy
+
+- **uv** (MIT OR Apache-2.0, one static binary) is pinned to the exact
+  release `0.13.7` by `[tool.uv] required-version = "==0.13.7"` in
+  `pyproject.toml`. `check_toolchain` runs `uv --version` and fails, naming
+  the expected release, when it is missing or another release. In CI,
+  `astral-sh/setup-uv` (pinned by SHA) reads the same field.
+- **CPython** is pinned by `.python-version` to `3.15.2`, the newest 3.15
+  patch on the day this started, within `requires-python = "==3.15.*"`.
+  uv installs it (`uv python install`, python-build-standalone builds) and
+  the runner only ever calls the `python3` of an environment uv created
+  with `--managed-python`, never one from `PATH`. Every pin with native
+  code (NumPy, pydantic-core, SQLAlchemy, mypy and its helpers) ships
+  `cp315` manylinux x86_64 wheels, and SQLAlchemy 2.1 no longer needs
+  greenlet, so the 3.14 fallback of the plan was not needed.
+- The policy is Rust's and Kotlin's: the interpreter, uv and the lock
+  change only in a dedicated `chore(content):` PR by the Dev, at most once
+  per content milestone, which reruns every Python example and updates any
+  traceback or message that changed. Content PRs never change the pins,
+  the table or the lock.
+- The runner passes no interpreter flag. A flag that changes meaning
+  (`-W error`, `-X dev`) is in `files.command`.
+
+### The pin table, the lock and one environment per pin set
+
+- `files.deps` lists pin names only (`deps = ["fastapi", "pytest"]`); an
+  unknown name stops the run. Each pin is one PEP 735 dependency group of
+  `pyproject.toml`, with exact `==` versions (the runner refuses a loose
+  one): `fastapi` (with `httpx`, for `TestClient`), `pydantic`,
+  `sqlalchemy` (with the pure-Python `pg8000` driver), `pytest`, `mypy`,
+  `ruff` and `numpy`.
+- Resolution is transitive, and the committed `uv.lock` holds every
+  package of every group with the SHA-256 of each file (35 packages). The
+  `content` workflow runs `uv lock --check`, which fails when the lock is
+  not what the table resolves to.
+- For each distinct set of pins in a run, `prepare` builds one
+  environment: `uv venv --no-project --no-config --relocatable
+  --managed-python --python 3.15.2 <env>`, then, if there are pins,
+  `uv export --locked --no-default-groups --no-emit-project --format
+  requirements.txt --group <pin>...` (every package of those groups, with
+  hashes) and `uv pip install --no-config --require-hashes --no-deps
+  --python <env>/bin/python3 -r <that file>`. A hash that does not match
+  stops the run, as uv reports it. Examples without pins share one bare
+  environment. An undeclared `import fastapi` fails with
+  `ModuleNotFoundError`, as the reader's would.
+- **The cache.** Environments are kept under
+  `$LAMBDARIA_PYTHON_EXAMPLES_CACHE` (default: a folder in the system's
+  temporary folder), each keyed on a SHA-256 of a format tag, the uv
+  release, the CPython release, the lock and the pin set. An environment is
+  built in a folder of its own (`<key>.partial-<pid>-<n>`), marked `ready`
+  and renamed; only a `ready` one is used, and read-only, so two runs at
+  once never use half an environment. Building all of a run's
+  environments has its own limit, 10 minutes (`ENVIRONMENTS_LIMIT`); the
+  30 s timeout applies to each example's run only. The workflow caches
+  the folder, keyed on the three pin files, and setup-uv caches uv's own
+  wheels.
+
+### Running an example
+
+- Each example runs in its own folder `ex-<index>/` (the same name as a
+  Rust member), its file written under the heading's name, with the
+  environment's `bin/` first on `PATH` and `VIRTUAL_ENV` set to it.
+- **The cleaned environment.** Every inherited `PYTHON*` variable
+  (`PYTHONPATH`, `PYTHONSTARTUP`, `PYTHONWARNINGS`, `PYTHONHASHSEED`, ...),
+  the tools' own (`PYTEST_*`, `MYPY*`, `RUFF_*`), anything that forces
+  colors (`FORCE_COLOR`, `PY_COLORS`, `CLICOLOR_FORCE`), `VIRTUAL_ENV`,
+  `CONDA_PREFIX`, `COLUMNS`, `LINES`, `XDG_CONFIG_HOME` and `DATABASE_URL`
+  are removed. The runner sets `PYTHONDONTWRITEBYTECODE=1`,
+  `PYTHON_COLORS=0`, `NO_COLOR=1`, `COLUMNS=80` (pytest's `====` lines),
+  `MYPY_CACHE_DIR` inside the example's folder, `HOME` and
+  `XDG_CONFIG_HOME` inside it too (so no user Ruff or mypy config is
+  read), and in test mode `PYTEST_ADDOPTS=-p no:cacheprovider`.
+- **Why `PYTHONHASHSEED` is not fixed.** A fixed seed would make the
+  order of a `set` of strings look stable in a lesson while the reader's
+  own run prints another order. Leaving hashing random keeps lessons
+  honest: an example whose output depends on it fails here as it would
+  for the reader, and is rewritten (`sorted(...)`) instead.
+
+### The six command shapes
+
+`<file>` is the heading's file name: `<module>.py`, the module an ASCII
+identifier (`preco.py`, `test_preco.py`), checked against the command.
+Without `files.command` the shape is `python3 <file>`. Anything else is an
+error; `test`, `type-check` and `lint` need their tool's pin in `deps`.
+
+| `files.command` | Mode | Compared |
+|---|---|---|
+| `python3 <file>`, optionally `-W error` and/or `-X dev` before `<file>` | run | stdout; stdout and stderr when the recorded output shows `Traceback (most recent call last):` or a `SyntaxError` (or `IndentationError`, `TabError`), and then the exit code must be 1, else 0 |
+| `python3 -m pytest -q <file>` or `python3 -m pytest -v <file>` | test | pytest's stdout; exit code 1 when the recorded output shows failed tests, else 0 |
+| `python3 -m mypy --strict <file>` | type-check | mypy's stdout; exit code 0 when the recorded output ends in `Success: no issues found`, else 1 |
+| `ruff check <file>` or `ruff format --diff <file>` | lint | Ruff's stdout then stderr (the diff goes to stdout, `1 file would be reformatted` to stderr); exit code 1 when the recorded output shows findings (`Found N errors`) or a diff, else 0 |
+| `python3 -m dis <file>` | bytecode | `dis`'s stdout |
+| `python3 -m cProfile -s ncalls <file>` | profile | stdout, timings normalized |
+
+The program is the environment's `bin/python3` or `bin/ruff`, with the
+command's words as arguments: no shell. The shown command is
+`files.command` with the file name replaced by the heading's.
+
+**Profile mode is kept.** The fixture's profile example (a recursive
+`fib(10)`: 177 calls of `fib`, then the built-ins) gave the same
+normalized output on 20 runs in a row (`python_profile_mode_is_stable`,
+run in the `python-examples` job). Rows with equal call counts keep the
+order `pstats` gives them, which follows the program, not the clock.
+
+### Normalization
+
+On top of the shared one (carriage returns, trailing whitespace, trailing
+blank lines), and leading blank lines dropped:
+
+- the example's absolute path (and its real path, through macOS's
+  `/var` → `/private/var` link) becomes the heading's file name
+  (`File "preco.py", line 4`, `preco.py:4: error: ...`), and other paths
+  into its folder become relative;
+- paths into a `site-packages` folder become `.../site-packages/`, and
+  into the standard library `.../lib/python3.15/`;
+- `at 0x<hex>` becomes `at 0x0` in the stderr of a run with a traceback
+  and in bytecode mode only (`<code object f at 0x0, ...>`); stdout of a
+  plain run is compared as printed;
+- test mode: the duration becomes `in 0.00s`, and the `====` padding of
+  the summary line, whose width follows the duration, becomes one `=` on
+  each side; with `-v`, `platform <os> -- ... -- <interpreter path>`
+  becomes `platform linux -- ...` (the path dropped), `rootdir:` becomes
+  `rootdir: work`, and a `cachedir:` line is dropped;
+- profile mode: the header's `in N seconds` and the four time columns
+  become `0.000`, laid out as `pstats` does; the call counts stay.
+
+The recorded output gets the same rewrites, so a lesson may show the real
+duration, platform, paths and timings of the run it was recorded with.
+
+### Database and varies list
+
+An example with the `sqlalchemy` pin gets a fresh database `ex_<index>`
+on the server of `DATABASE_URL` (the shared `psql` helpers of
+`run/mod.rs`), as its own `DATABASE_URL` in SQLAlchemy's form
+(`postgresql+pg8000://user:password@host:port/ex_<index>`, the admin URL's
+query dropped, since pg8000 does not take `sslmode`), dropped afterwards.
+Without `DATABASE_URL` the run stops before the first environment is
+built and names the example. A varies entry may say `track = "python"`;
+entries without `track` still mean `java`.
+
+### Time
+
+Measured on a laptop (Apple silicon), the fixture's 15 examples (7 pin
+sets, FastAPI and PostgreSQL included): 9.6 s cold (empty environment
+cache and an empty `UV_CACHE_DIR`, CPython already installed) and 2.8 s
+warm. Per example, warm: a plain run, `dis` and `cProfile` about 0.02 to
+0.03 s, Ruff 0.01 s, NumPy 0.12 s, mypy `--strict` 0.27 s (its cache is
+per example, so always cold), pytest 0.30 s, a FastAPI `TestClient` 0.46 s.
+About 380 examples per language, mostly plain runs, project to about
+1.5 minutes per language warm and 2 minutes cold.
+
+CI: a `python-examples` job in `content.yml`, scoped like the others by
+`.github/scripts/content-scope.sh` (`python` and `py` fences): a pull
+request runs it for `content/python/` or a core master with Python code,
+and only for the masters it changed (`--masters`).
+
+### Alternatives rejected
+
+- **pip-tools with `pip install --require-hashes`:** one lock file per pin
+  set or one shared environment, a separate Python installer, and slower
+  installs. uv's `export` still writes a hashed `requirements.txt` that
+  plain pip can install, so a reader without uv loses nothing.
+- **One shared environment with every pin:** an undeclared import would
+  run, and the lesson's `deps` would lie.
+- **`actions/setup-python` for the interpreter:** a second pin source; uv
+  installs the same CPython release locally and in CI from one file.
+- **pyright for type checks:** needs Node.js, and its PyPI wrapper
+  downloads Node at run time, outside the lock.
+- **A container per example:** slower, and one more image to pin, as for
+  Rust.
+
 ## Links
 
 - Spec, section 7.1.
@@ -367,3 +543,5 @@ names the example. A varies entry may say `track = "kotlin"`.
   the lock.
 - `crates/content/data/kotlin-examples/`: the Kotlin compiler pin, the pin
   table, the lock and the batch compile driver.
+- `crates/content/data/python-examples/`: the uv and CPython pins, the pin
+  table (dependency groups) and the lock.

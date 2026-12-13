@@ -46,7 +46,7 @@ PT/EN parity and EN completeness. Format, clippy, tests and the client build
 are skipped, but `ci` still reports success. The `content` workflow runs the
 examples of the track touched (`java-examples` for `content/java/`,
 `rust-examples` for `content/rust/`, `kotlin-examples` for
-`content/kotlin/`); a changed core master runs every track that has code in
+`content/kotlin/`, `python-examples` for `content/python/`); a changed core master runs every track that has code in
 it. Each job runs only the masters the pull request changed (`run-examples
 --masters`), or its full set when an island or track file changed; the
 rules are in `.github/scripts/content-scope.sh`. Any other pull request
@@ -201,8 +201,8 @@ intro = "Pacotes, nomes e as máquinas que os passam adiante."
 | `files.name` | yes | File name as shown in the IDE, for example `Rtt.java`. |
 | `files.role` | yes | `idea`, `example`, `trap` or `incident`. |
 | `files.lang` | yes | The file's language, which is also the code block's info string: `md`, `log`, `text`, `java`, `kotlin`, `sql`, `yaml`, `json`, `bash`, ... |
-| `files.command` | no | `example` only: the run command shown in the terminal. For Rust it is one of `cargo run`, `cargo build`, `cargo test` or `cargo clippy`, each `--bin <stem>`, optionally with `--release`; for Kotlin, one of five `kotlinc ...` shapes. It decides what is compared (see Real outputs). |
-| `files.deps` | no | `example` only: what the example needs to run. Java: Maven coordinates `group:artifact:version`, put on the classpath. Rust: crate names only, such as `["tokio", "serde"]`, each from the pin table in `crates/content/data/rust-examples/Cargo.toml`, which holds the exact versions and features. Kotlin: pin names only, such as `["coroutines", "ktor-test"]`, each from `crates/content/data/kotlin-examples/pins.toml`, which holds the exact coordinates; the stdlib is always there. They belong to the file's own language (`files.lang`). |
+| `files.command` | no | `example` only: the run command shown in the terminal. For Rust it is one of `cargo run`, `cargo build`, `cargo test` or `cargo clippy`, each `--bin <stem>`, optionally with `--release`; for Kotlin, one of five `kotlinc ...` shapes; for Python, one of six shapes (`python3 <file>`, `python3 -m pytest`, `python3 -m mypy --strict`, `ruff check` or `ruff format --diff`, `python3 -m dis`, `python3 -m cProfile -s ncalls`). It decides what is compared (see Real outputs). |
+| `files.deps` | no | `example` only: what the example needs to run. Java: Maven coordinates `group:artifact:version`, put on the classpath. Rust: crate names only, such as `["tokio", "serde"]`, each from the pin table in `crates/content/data/rust-examples/Cargo.toml`, which holds the exact versions and features. Kotlin: pin names only, such as `["coroutines", "ktor-test"]`, each from `crates/content/data/kotlin-examples/pins.toml`, which holds the exact coordinates; the stdlib is always there. Python: pin names only, such as `["fastapi", "pytest"]`, each a dependency group of `crates/content/data/python-examples/pyproject.toml`, installed from its `uv.lock`. They belong to the file's own language (`files.lang`). |
 | `files.slot` | `trap`, `incident` | The slot id that links to the assessment half. |
 | `[[chapters.files.variants]]` | no | `idea` and `example` only: another track's version of the file ([ADR 035](adr/035-track-variants-in-the-core.md)), with `track` (a language track other than the file's own), `name` (its file name, as `files.name`) and, for an example, `command` and `deps` (as `files.command` and `files.deps`, in that track's language). At most one per track. Its code is a block in the same `##` section (see Track variants). |
 | `[[chapters.variants]]` | no | A language-bound chapter (`bound`) only: another track's version of the whole chapter ([ADR 035](adr/035-track-variants-in-the-core.md)), with `track` (a language track other than `bound`) and its own `[[chapters.variants.files]]` (the same keys as `[[chapters.files]]`, without `variants`). It has no `index`: it keeps its chapter's, and its slot ids are new ones, unique within the master. |
@@ -336,7 +336,7 @@ Kotlin also the jar and the class: `java -jar preco.jar` and `PrecoKt` in
 PT, `java -jar price.jar` and `PriceKt` in EN).
 
 **Real outputs** (`lambdaria-content run-examples <content-dir> [--lang pt|en]
-[--only <island>] [--track java|rust|kotlin]`, ADR 017 and ADR 034). Each language
+[--only <island>] [--track java|rust|kotlin|python]`, ADR 017 and ADR 034). Each language
 has its own runner; `--track` runs one of them, and a missing toolchain for a
 track that has examples is an error. Each `java` block of an `example` file that
 has an `output` is written under the heading's file name and run with
@@ -495,6 +495,63 @@ preco.kt:5:18: error: unsafe call on receiver of nullable type 'String?'. Consid
 ````
 
 The `content` workflow runs the Kotlin examples in a job of their own, in
+PT and EN.
+
+**Python.** Each `python` block of an `example` file that has an `output`
+runs with the pinned CPython (`crates/content/data/python-examples/.python-version`,
+installed by the pinned uv, ADR 034) in an environment that holds only the
+example's pins: `files.deps` lists pin names, each a dependency group of
+`crates/content/data/python-examples/pyproject.toml` (`fastapi`,
+`pydantic`, `sqlalchemy`, `pytest`, `mypy`, `ruff`, `numpy`), installed
+from `uv.lock` with hashes. An undeclared import fails with
+`ModuleNotFoundError`. The file name is `<module>.py`, the module an ASCII
+identifier (`preco.py`; test files `test_preco.py`). `files.command` is
+one of six shapes (`<file>` is the file name; without a command, the
+first):
+
+| `files.command` | Compared |
+|---|---|
+| `python3 <file>`, optionally `-W error` and/or `-X dev` before `<file>` | stdout, for up to 30 s. Stdout and stderr when the `output` shows a traceback (`Traceback (most recent call last):`) or a `SyntaxError`, and then the exit code must be 1. |
+| `python3 -m pytest -q <file>` or `python3 -m pytest -v <file>` | pytest's stdout (`deps` must include `pytest`). The exit code is 0, or 1 when the `output` shows failed tests. |
+| `python3 -m mypy --strict <file>` | mypy's stdout (`deps` must include `mypy`). The exit code is 0 when the `output` ends in `Success: no issues found`, else 1. |
+| `ruff check <file>` or `ruff format --diff <file>` | Ruff's stdout then stderr (`deps` must include `ruff`). The exit code is 1 when the `output` shows findings or a diff, else 0. |
+| `python3 -m dis <file>` | `dis`'s stdout. |
+| `python3 -m cProfile -s ncalls <file>` | stdout, with the timings normalized. |
+
+Paths become the heading's file name (`File "preco.py", line 4`), paths
+into libraries `.../site-packages/` or `.../lib/python3.15/`, `at 0x...`
+addresses `at 0x0` in tracebacks and `dis`, pytest's duration `in 0.00s`
+(and its platform, rootdir and `====` padding), and cProfile's timings
+`0.000`, on both sides. `PYTHONHASHSEED` is not fixed: an example must not
+print a `set` of strings unsorted. With the `sqlalchemy` pin the example
+gets a fresh PostgreSQL database as its own `DATABASE_URL`
+(`postgresql+pg8000://...`); `run-examples` needs `DATABASE_URL` then. A
+mypy error shown on purpose:
+
+```toml
+[[chapters.files]]
+name = "preco.py"
+role = "example"
+lang = "python"
+command = "python3 -m mypy --strict preco.py"
+deps = ["mypy"]
+```
+
+````md
+## preco.py
+
+```python
+def preco(centavos: int) -> str:
+    return centavos / 100
+```
+
+```output
+preco.py:2: error: Incompatible return value type (got "float", expected "str")  [return-value]
+Found 1 error in 1 file (checked 1 source file)
+```
+````
+
+The `content` workflow runs the Python examples in a job of their own, in
 PT and EN.
 
 **Panel kinds.** A `panel` block has a `kind`, an optional `title` and an

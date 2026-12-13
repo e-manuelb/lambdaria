@@ -5,7 +5,9 @@ name: content
 # `java --source 21` on JDK 25; Rust examples on the pinned toolchain and
 # crates of crates/content/data/rust-examples; Kotlin examples with the
 # pinned compiler and libraries of crates/content/data/kotlin-examples, on
-# JDK 25. Each language has its own job, and they run in parallel. It is
+# JDK 25; Python examples on the pinned CPython, through the pinned uv, with
+# the pinned packages of crates/content/data/python-examples. Each language
+# has its own job, and they run in parallel. It is
 # slow, so it runs only when the content, the content tool or this workflow
 # changes.
 on:
@@ -51,9 +53,8 @@ jobs:
   # list means the full set (push to main, an island or track file, the
   # content tool, ...). The rules live in .github/scripts/content-scope.sh,
   # with their tests next to it.
-  # To add a track (python): add it to TRACKS in that script, add
-  # its output below, and give its job the same `needs` and `if` as the
-  # others.
+  # To add a track: add it to TRACKS in that script, add its outputs
+  # below, and give its job the same `needs` and `if` as the others.
   # Note: this workflow only starts for the paths listed under `on`, so a
   # pull request that touches only crates/server, say, does not run it.
   scope:
@@ -67,6 +68,8 @@ jobs:
       rust_masters: ${{ steps.scope.outputs.rust_masters }}
       kotlin: ${{ steps.scope.outputs.kotlin }}
       kotlin_masters: ${{ steps.scope.outputs.kotlin_masters }}
+      python: ${{ steps.scope.outputs.python }}
+      python_masters: ${{ steps.scope.outputs.python_masters }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -127,9 +130,10 @@ jobs:
 
       # The Java runner's tests; the Rust ones (`rust_...`, `sqlx_...`) run
       # in the rust-examples job, the Kotlin ones (`kotlin_...`) in the
-      # kotlin-examples job.
+      # kotlin-examples job, the Python ones (`python_...`) in the
+      # python-examples job.
       - name: Run tests (with Java)
-        run: cargo test -p lambdaria-content --locked --test run -- --ignored --skip rust_ --skip sqlx_ --skip kotlin_
+        run: cargo test -p lambdaria-content --locked --test run -- --ignored --skip rust_ --skip sqlx_ --skip kotlin_ --skip python_
 
       # `args` is a Bash array, so `--masters` is passed only when the
       # list is not empty, and the list stays one argument.
@@ -221,7 +225,7 @@ jobs:
 
       # The Rust runner's tests, against the synthetic fixtures.
       - name: Run tests (with Rust)
-        run: cargo test -p lambdaria-content --locked --test run -- --ignored rust_ sqlx_ --skip kotlin_
+        run: cargo test -p lambdaria-content --locked --test run -- --ignored rust_ sqlx_ --skip kotlin_ --skip python_
 
       - name: Run the PT examples
         run: |
@@ -310,7 +314,7 @@ jobs:
 
       # The Kotlin runner's tests, against the synthetic fixtures.
       - name: Run tests (with Kotlin)
-        run: cargo test -p lambdaria-content --locked --test run -- --ignored kotlin_
+        run: cargo test -p lambdaria-content --locked --test run -- --ignored kotlin_ --skip python_
 
       - name: Run the PT examples
         run: |
@@ -323,3 +327,98 @@ jobs:
           args=()
           if [ -n "$MASTERS" ]; then args=(--masters "$MASTERS"); fi
           cargo run -p lambdaria-content --release --locked -- run-examples content --track kotlin --lang en "${args[@]}"
+
+  python-examples:
+    name: python-examples
+    needs: scope
+    if: needs.scope.outputs.python == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # PostgreSQL for the examples with the `sqlalchemy` pin: the runner
+    # creates a fresh database `ex_<index>` for each one, gives it to the
+    # program as DATABASE_URL (`postgresql+pg8000://...`) and drops it
+    # afterwards (ADR 034). Same image and throwaway password as the
+    # rust-examples job.
+    services:
+      postgres:
+        image: postgres:18.4-alpine@sha256:9a8afca54e7861fd90fab5fdf4c42477a6b1cb7d293595148e674e0a3181de15
+        env:
+          POSTGRES_USER: lambdaria
+          POSTGRES_PASSWORD: lambdaria-ci
+          POSTGRES_DB: lambdaria
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U lambdaria -d lambdaria"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+    env:
+      DATABASE_URL: postgres://lambdaria:lambdaria-ci@localhost:5432/lambdaria
+      # The masters to run; empty runs the full set (see java-examples).
+      MASTERS: ${{ needs.scope.outputs.python_masters }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # uv at the release of `required-version` in pyproject.toml (the
+      # runner checks it too). Its own cache of downloaded wheels is keyed
+      # on the three files that pin them.
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version-file: crates/content/data/python-examples/pyproject.toml
+          enable-cache: true
+          cache-dependency-glob: |
+            crates/content/data/python-examples/uv.lock
+            crates/content/data/python-examples/.python-version
+            crates/content/data/python-examples/pyproject.toml
+
+      # The CPython release of .python-version, and a check that uv.lock is
+      # what pyproject.toml resolves to.
+      - name: Install the pinned CPython and check the lock
+        working-directory: crates/content/data/python-examples
+        run: |
+          uv python install
+          uv lock --check
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install
+          rustup show active-toolchain
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      # The examples' environments, one per set of pins, keyed on the files
+      # that decide what is installed in them. The runner keys each entry
+      # on the same files, so a restored older cache is only reused where
+      # it still fits.
+      - name: Name the environment cache
+        run: echo "LAMBDARIA_PYTHON_EXAMPLES_CACHE=$HOME/python-examples-cache" >> "$GITHUB_ENV"
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/python-examples-cache
+          key: python-envs-${{ hashFiles('crates/content/data/python-examples/pyproject.toml', 'crates/content/data/python-examples/uv.lock', 'crates/content/data/python-examples/.python-version') }}
+          restore-keys: python-envs-
+
+      - name: uv, Python and psql versions
+        working-directory: crates/content/data/python-examples
+        run: |
+          uv --version
+          uv run --no-project --managed-python --python "$(cat .python-version)" python3 -VV
+          psql --version
+
+      # The Python runner's tests, against the synthetic fixtures.
+      - name: Run tests (with Python)
+        run: cargo test -p lambdaria-content --locked --test run -- --ignored python_
+
+      - name: Run the PT examples
+        run: |
+          args=()
+          if [ -n "$MASTERS" ]; then args=(--masters "$MASTERS"); fi
+          cargo run -p lambdaria-content --release --locked -- run-examples content --track python --lang pt "${args[@]}"
+
+      - name: Run the EN examples
+        run: |
+          args=()
+          if [ -n "$MASTERS" ]; then args=(--masters "$MASTERS"); fi
+          cargo run -p lambdaria-content --release --locked -- run-examples content --track python --lang en "${args[@]}"
