@@ -513,7 +513,7 @@ fn merge(a: &mut [u32], desk: &mut [u32], mid: usize, writes: &mut u64) {
             a[k] = desk[j];
             j += 1;
         } else {
-            a[k] = desk[i]; // tie: leftuerda
+            a[k] = desk[i]; // tie: left
             i += 1;
         }
     }
@@ -691,9 +691,9 @@ Caio day 1
 ```
 
 ```notes
-1 = "Java uses another adaptive merge sort, TimSort."
-2 = "It doesn't matter for `u32`: nobody can tell whether two 7s swapped places."
-5 = "`sort()` on a `Vec<f64>` doesn't even compile. With `sort_by(|a, b| a.total_cmp(b))`, NaN gets a fixed place."
+2 = "Java uses another adaptive merge sort, TimSort."
+3 = "It doesn't matter for `u32`: nobody can tell whether two 7s swapped places."
+6 = "`sort()` on a `Vec<f64>` doesn't even compile. With `sort_by(|a, b| a.total_cmp(b))`, NaN gets a fixed place."
 ```
 
 ```panel
@@ -732,9 +732,9 @@ fn main() {
     }
 
     // f64 only has PartialOrd (NaN): it needs an explicit criterion
-    let mut valuees: Vec<f64> = vec![30.5, 12.0, 99.9, 45.25];
-    valuees.sort_by(|a, b| b.total_cmp(a));
-    println!("{valuees:?}");
+    let mut values: Vec<f64> = vec![30.5, 12.0, 99.9, 45.25];
+    values.sort_by(|a, b| b.total_cmp(a));
+    println!("{values:?}");
 }
 ```
 
@@ -864,8 +864,8 @@ fn main() {
 ```
 
 ```notes
-12 = "The heap holds only k items: each pass costs log k, not log N."
-18 = "Takes the smallest; below, puts back the next one from the same run."
+13 = "The heap holds only k items: each pass costs log k, not log N."
+19 = "Takes the smallest; below, puts back the next one from the same run."
 ```
 
 ```panel

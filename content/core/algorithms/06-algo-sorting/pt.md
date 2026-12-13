@@ -691,9 +691,9 @@ Caio dia 1
 ```
 
 ```notes
-1 = "O Java usa outro merge sort adaptativo, o TimSort."
-2 = "Tanto faz para `u32`: ninguém sabe se dois 7 trocaram de lugar."
-5 = "`sort()` num `Vec<f64>` nem compila. Com `sort_by(|a, b| a.total_cmp(b))`, o NaN ganha um lugar fixo."
+2 = "O Java usa outro merge sort adaptativo, o TimSort."
+3 = "Tanto faz para `u32`: ninguém sabe se dois 7 trocaram de lugar."
+6 = "`sort()` num `Vec<f64>` nem compila. Com `sort_by(|a, b| a.total_cmp(b))`, o NaN ganha um lugar fixo."
 ```
 
 ```panel
@@ -864,8 +864,8 @@ fn main() {
 ```
 
 ```notes
-12 = "O heap tem só k itens: cada passagem custa log k, não log N."
-18 = "Tira o menor; abaixo, repõe o próximo da mesma corrida."
+13 = "O heap tem só k itens: cada passagem custa log k, não log N."
+19 = "Tira o menor; abaixo, repõe o próximo da mesma corrida."
 ```
 
 ```panel
