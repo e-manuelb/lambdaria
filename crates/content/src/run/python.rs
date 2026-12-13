@@ -1038,6 +1038,7 @@ mod tests {
     fn example(file_name: &str, command: Option<&str>, deps: &[&str]) -> Example {
         Example {
             track: Track::Python,
+            lang: "python".to_string(),
             path: PathBuf::from("pt.md"),
             master: "python/python-basics/01-hello".to_string(),
             line: 7,
