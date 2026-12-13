@@ -81,7 +81,7 @@ mapa
 ```notes
 1 = "`T` é escolhido por quem cria o `Bau`."
 5 = "`novo` precisa ter o mesmo `T` do baú."
-10 = "Uma função com o próprio `<T>`."
+9 = "Uma função com o próprio `<T>`."
 14 = "`T` é `String`, então `length` existe."
 17 = "`T` é `Int`, então a soma funciona."
 19 = "Sem argumentos, o tipo vai escrito: `emptyList<Int>()`."
@@ -387,7 +387,7 @@ Exception in thread "main" java.lang.ClassCastException: class java.lang.Integer
 ```notes
 3 = "O cast passa: ele não olha os elementos."
 8 = "O tamanho funciona, e o erro ainda não aconteceu."
-9 = "A queda vem na leitura, três linhas depois do cast."
+9 = "A queda vem na leitura, depois do cast."
 ```
 
 ## incidente-queda.log

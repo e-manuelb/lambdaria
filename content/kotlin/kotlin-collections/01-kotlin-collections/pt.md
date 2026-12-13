@@ -130,7 +130,7 @@ sem_add.kt:3:11: error: unresolved reference 'add' on receiver of type 'List<Str
 ```notes
 2 = "Somente leitura descreve o nome, não a lista."
 3 = "Nenhuma cópia foi feita: quem chama e a classe dividem uma lista."
-7 = "A armadilha: o getter entrega a coisa de verdade."
+7 = "O getter entrega a coisa de verdade."
 ```
 
 ## vazamento.kt

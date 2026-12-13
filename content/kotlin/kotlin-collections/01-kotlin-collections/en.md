@@ -130,7 +130,7 @@ no_add.kt:3:11: error: unresolved reference 'add' on receiver of type 'List<Stri
 ```notes
 2 = "Read-only describes the name you hold, not the list."
 3 = "No copy was made: the caller and the class share one list."
-7 = "The trap: the getter hands out the real thing."
+7 = "The getter hands out the real thing."
 ```
 
 ## leak.kt

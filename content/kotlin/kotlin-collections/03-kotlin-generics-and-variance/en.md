@@ -81,7 +81,7 @@ map
 ```notes
 1 = "`T` is picked by whoever creates the `Chest`."
 5 = "`next` must have the same `T` as the chest."
-10 = "A function with its own `<T>`."
+9 = "A function with its own `<T>`."
 14 = "`T` is `String`, so `length` exists."
 17 = "`T` is `Int`, so the sum works."
 19 = "With no arguments, the type is written: `emptyList<Int>()`."

@@ -488,8 +488,8 @@ recusado.kt:34:13: error: 'fun item(nome: String): Unit' cannot be called in thi
 
 ```notes
 3 = "Cada símbolo é só uma chamada a uma função de nome fixo."
-7 = "Uma lista nova: outros nomes da lista antiga não veem a mudança."
-8 = "A mesma lista: todo nome dela vê a mudança."
+6 = "Uma lista nova: outros nomes da lista antiga não veem a mudança."
+7 = "A mesma lista: todo nome dela vê a mudança."
 ```
 
 ## operadores.kt
