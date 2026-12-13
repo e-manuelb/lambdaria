@@ -19,7 +19,7 @@ console.log(`${name.length} letters`);
 
 ```output
 Hello, Lambdaria!
-9 letters
+8 letters
 ```
 
 ## price.ts
