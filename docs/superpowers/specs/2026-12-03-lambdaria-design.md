@@ -31,7 +31,7 @@ Study is at the center [owner]: people come to learn, and the social side suppor
 
 **Version 1 goals (public launch):**
 - **World and presence:** an online world with many players, click-to-move, chat and presence.
-- **Tracks:** ten language tracks plus a shared core, all **complete in Portuguese and English at launch** [owner].
+- **Tracks:** eleven language tracks plus a shared core, all **complete in Portuguese and English at launch** [owner] (Ruby added as the eleventh by the owner on 2026-12-13).
 - **Social play:** quiz duels (PvP), studying together, group battles, friendships.
 - **Safety and law:** enough moderation and safety for an open chat with strangers; GDPR and LGPD compliance.
 - **Cost:** US$ 5–10 per month, plus the `lambdaria.dev` domain [owner].
@@ -102,6 +102,7 @@ Reference: `assets/mapa-mundi.html`, `assets/mapa-mundi.png`.
   - Java: coffee fields and clay roofs.
   - Rust: forges.
   - Go: windmills and white beaches.
+  - Ruby: red sandstone and hot springs.
   - C#: crystals.
   - C/C++: stone towers.
   - Python: palm trees.
@@ -181,7 +182,7 @@ Everything in today's single-player game stays. Lambdaria adds the online layer;
 ## 7. Tracks and content
 
 ### 7.1 Shared core
-The core applies to every track. It comes from the current Atlas regions [proposal]:
+The core applies to every track. It comes from the current Atlas regions [proposal], plus one new island, Linux & the Terminal (owner 2026-12-13; plan: [`core-linux-terminal.md`](../plans/core-linux-terminal.md)). New core masters are also added to existing islands to close gaps in the backend curriculum (plan: [`core-curriculum-gaps.md`](../plans/core-curriculum-gaps.md)):
 
 | Core island | Atlas regions | Topics |
 |---|---|---|
@@ -192,6 +193,7 @@ The core applies to every track. It comes from the current Atlas regions [propos
 | Architecture | arquipelago | events, messaging, consistency, DDD, microservices, real time |
 | System Design | metropole | case studies |
 | Networking | porto | DNS, proxies, load balancing |
+| Linux & the Terminal | — (new, owner 2026-12-13) | shell, files and streams, permissions, processes and signals, OS concepts (scheduling, virtual memory, file systems), systemd and logs, SSH, server diagnosis |
 | Algorithms | algoritmos, dojo | data structures, techniques, coding interviews |
 | Fintech | fintech | money, ledgers, idempotency |
 | AI | lab | LLMs, RAG, day-to-day use |
@@ -206,6 +208,7 @@ The core applies to every track. It comes from the current Atlas regions [propos
 - **Fair duels across tracks:** every question is tagged neutral or with a track. Between players of different tracks, a duel uses only neutral questions, or questions from a track both have studied.
 - **Real outputs:** as in the Atlas, every code output shown (`saida`) comes from actually running the code.
   - The content tools (`tools/`) run each example in a container with that language's toolchain.
+  - Shell examples run in CI in a throwaway directory, as an unprivileged user, with no network. Commands that cannot run safely or deterministically in CI (`systemctl`, `journalctl` on a real system, `ssh` to a host, `sudo`) are shown as **transcripts**, marked as such in the lesson and never executed (ADR 034).
   - This check runs in CI only when content changes, not on every code PR.
 
 ### 7.2 Language tracks (all at launch [owner])
@@ -217,6 +220,7 @@ The core applies to every track. It comes from the current Atlas regions [propos
 | Python | new | typing, async, FastAPI/Django, data |
 | JavaScript · TypeScript | new | event loop, Node, types, frameworks |
 | Go | new | goroutines, channels, interfaces, errors |
+| Ruby | new (owner 2026-12-13) | blocks and iterators, mixins, metaprogramming, Rails |
 | Rust | new | ownership, traits, async, Axum |
 | C · C++ | new | memory, pointers, RAII, build |
 | C# | new | .NET, LINQ, async/await, ASP.NET |
@@ -464,8 +468,10 @@ Each delivery ends working and deployed to staging. The **public launch** (annou
 
 **Content workstream, in parallel from M3.** Each item passes the checks in 7.3.
 - **C0:** convert the Atlas (core and Java) and translate it to EN.
-- **C1–C9:** one new track at a time, each with the minimum curriculum, in PT and EN, with its boss. Order: Rust, Kotlin, Python, JS/TS, Go, C#, C/C++, PHP, Swift (owner decision 2026-12-07).
+- **C1–C10:** the language tracks, each with the minimum curriculum, in PT and EN, with its bosses. Order: Rust, Kotlin, Python, JS/TS, Go, Ruby, C#, C/C++, PHP, Swift (owner decisions 2026-12-07 and 2026-12-13; Ruby added 2026-12-13). Several tracks run in parallel (owner 2026-12-13); when one closes, the next in the order starts.
 - **Core variants:** the core's code variants for every track.
+- **Core: Linux & the Terminal:** a new language-neutral core island, with a shell runner for real outputs ([`core-linux-terminal.md`](../plans/core-linux-terminal.md)).
+- **Core: new masters in existing islands:** the core masters that close gaps in the backend curriculum, original content with "Further reading" ([`core-curriculum-gaps.md`](../plans/core-curriculum-gaps.md)).
 
 **Transition from the current Atlas RPG [proposal]:**
 - The current Atlas RPG stays online as is until launch, and then points to Lambdaria.
@@ -474,7 +480,7 @@ Each delivery ends working and deployed to staging. The **public launch** (annou
 ## 14. After version 1 (out of scope, but the door stays open)
 - **Desktop app** with Tauri, wrapping the same client.
 - **Spanish.**
-- **More tracks:** Ruby, Dart, Elixir, Scala.
+- **More tracks:** Dart, Elixir, Scala.
 - **Recurring news:** seasonal events and new tracks.
 
 ## 15. How the work flows

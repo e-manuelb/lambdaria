@@ -133,7 +133,7 @@ ADRs 003, 004, 013, 014, 015, 017, 029, 031, 033, 034, 035, 037 and 040.
 4. **PT/EN parity.** Same chapters, files, slots, line counts, note lines, question ids, option counts and answers. QA Conteúdo reviews the 10-question `pair` sample of each PR for meaning and difficulty.
 5. **Originality.**
    - QA Conteúdo spot-checks 3 paragraphs per master with a web search for exact phrases, and rejects any copied passage.
-   - Code examples are written for the lesson, not copied from docs.python.org, the FastAPI tutorial, "Fluent Python" or library READMEs.
+   - Code examples are written for the lesson, not copied from docs.python.org, the FastAPI tutorial or library READMEs.
    - The Atlas has no Python master to convert (choice 13).
 6. **Not a transliteration.** A Python example or variant is idiomatic Python (comprehensions, `with`, dataclasses, f-strings, the stdlib, EAFP where it fits), not Java with Python syntax: no getter/setter pairs, no `for i in range(len(xs))` where iteration fits, no classes where a function fits. QA Conteúdo rejects a Python block that a reviewer could turn back into the Java original line by line, unless the lesson's point is the comparison itself.
 7. **Typed where it teaches.** From island 2 on, examples carry type hints on public functions, the way modern Python is written; the type-check mode is used where a lesson's point is the checker. Untyped code is fine in island 1, where hints are not taught yet.
@@ -651,7 +651,7 @@ The work goes island by island, in order. Inside an island task, the masters are
 - On staging, QA Conteúdo plays one chapter of each master, then beats the boss with an account that has done the island, and the next Python island opens. For island 1, QA Conteúdo also confirms a guest can play it and fight the boss.
 - The boss shows the generic figure. Not visual: no Designer review.
 
-**Reference:** listed per master. "Python docs" means docs.python.org/3, given by page title and path (`tutorial/errors.html`); every page and PEP below was checked to exist on 2026-12-13 (docs at 3.15.3). Library docs are given by title and site. "FP2" is "Fluent Python", 2nd edition (O'Reilly, 2022), given as background for the author only; lessons cite the docs, not the book. The boss checklist items have no reference (content only).
+**Reference:** listed per master. "Python docs" means docs.python.org/3, given by page title and path (`tutorial/errors.html`); every page and PEP below was checked to exist on 2026-12-13 (docs at 3.15.3). Library docs are given by title and site. The boss checklist items have no reference (content only).
 
 #### Island 1 · `python-fundamentals`
 
@@ -666,7 +666,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   5. extra: what `python3` does (compile, then run bytecode; `.pyc` files), the REPL, and template strings (PEP 750) as a glimpse.
 - **Traps:** a misspelled name in a branch that only fails when the branch runs. **Incidents:** errors lost because they went to stdout; a typo in rarely-run code that crashed in production.
 - **See it in:** no Lambdaria link (no Python code). Compare: Lambdaria's own first program, `crates/server/src/main.rs`, where the compiler finds a misspelled name before anything runs.
-- **Reference:** Python docs "An Informal Introduction to Python" (`tutorial/introduction.html`), "Errors and Exceptions" (`tutorial/errors.html`), "Input and Output" (`tutorial/inputoutput.html`), "Lexical analysis" (`reference/lexical_analysis.html`, f-strings); PEP 8, PEP 657, PEP 750; FP2 ch. 1.
+- **Reference:** Python docs "An Informal Introduction to Python" (`tutorial/introduction.html`), "Errors and Exceptions" (`tutorial/errors.html`), "Input and Output" (`tutorial/inputoutput.html`), "Lexical analysis" (`reference/lexical_analysis.html`, f-strings); PEP 8, PEP 657, PEP 750.
 
 **Task 4 · 02 `python-types-and-control-flow`**
 - **Chapters:**
@@ -677,7 +677,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   5. extra: what an unbounded `int` costs, and the limit on converting huge `int`s to `str`.
 - **Traps:** `if not quantity:` treating `0` as missing. **Incidents:** a total off by a cent after summing `float`s; a negative remainder that surprised a pagination routine.
 - **See it in:** no Lambdaria link. Compare: checked tile math in `crates/shared/src/path.rs`, where Rust integers have a fixed size and Python's do not.
-- **Reference:** Python docs "Built-in Types" (`library/stdtypes.html`), "decimal" (`library/decimal.html`), "Floating-Point Arithmetic: Issues and Limitations" (`tutorial/floatingpoint.html`), "More Control Flow Tools" (`tutorial/controlflow.html`); PEP 636 (pattern matching tutorial); FP2 ch. 2, 18.
+- **Reference:** Python docs "Built-in Types" (`library/stdtypes.html`), "decimal" (`library/decimal.html`), "Floating-Point Arithmetic: Issues and Limitations" (`tutorial/floatingpoint.html`), "More Control Flow Tools" (`tutorial/controlflow.html`); PEP 636 (pattern matching tutorial).
 
 **Task 5 · 03 `python-functions-and-arguments`**
 - **Chapters:**
@@ -688,7 +688,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   5. extra: functions are objects (pass them, store them), and `functools.partial` as a first look.
 - **Traps:** a list default shared by every call. **Incidents:** a cart log that kept items from an earlier request; two same-typed positional arguments swapped at a call.
 - **See it in:** no Lambdaria link.
-- **Reference:** Python docs "More Control Flow Tools" (`tutorial/controlflow.html`, defining functions), "Compound statements" (`reference/compound_stmts.html`, function definitions), "Execution model" (`reference/executionmodel.html`); PEP 257, PEP 3102, PEP 570; FP2 ch. 7.
+- **Reference:** Python docs "More Control Flow Tools" (`tutorial/controlflow.html`, defining functions), "Compound statements" (`reference/compound_stmts.html`, function definitions), "Execution model" (`reference/executionmodel.html`); PEP 257, PEP 3102, PEP 570.
 
 **Task 6 · 04 `python-modules-and-imports`**
 - **Chapters:**
@@ -717,7 +717,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   5. extra: reference counts as a first look (`sys.getrefcount`), and why `is` on small numbers seems to work.
 - **Traps:** a grid built with `[[0] * n] * n`. **Incidents:** a shared config dict changed by one request for all; an `is` comparison of numbers that failed only on large values.
 - **See it in:** no Lambdaria link. Compare: Rust's moves and borrows, the C1 masters `rust-ownership-moves` and `rust-borrowing`, where aliasing a mutable value is a compile error.
-- **Reference:** Python docs "Data model" (`reference/datamodel.html`, objects, values and types), "copy" (`library/copy.html`), "Programming FAQ" (`faq/programming.html`, the questions on changed lists and default values); FP2 ch. 6.
+- **Reference:** Python docs "Data model" (`reference/datamodel.html`, objects, values and types), "copy" (`library/copy.html`), "Programming FAQ" (`faq/programming.html`, the questions on changed lists and default values).
 - **Prerequisite:** Task 5.
 
 **Task 9 · 02 `python-classes-and-dunder-methods`**
@@ -729,7 +729,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   5. extra: descriptors, the machinery behind `property` and methods.
 - **Traps:** a mutable class attribute shared by every instance. **Incidents:** a `TypeError: unhashable type` log after `__eq__` was added; logs full of default `repr`s that identify nothing.
 - **See it in:** no Lambdaria link. Compare: derived and hand-written trait impls (`Debug`, `PartialEq`, `Hash`) on the types of `crates/shared/src/content.rs`.
-- **Reference:** Python docs "Classes" (`tutorial/classes.html`), "Data model" (`reference/datamodel.html`, special method names), "Descriptor Guide" (`howto/descriptor.html`), "Built-in Functions" (`library/functions.html`, `property`, `classmethod`); FP2 ch. 11, 14.
+- **Reference:** Python docs "Classes" (`tutorial/classes.html`), "Data model" (`reference/datamodel.html`, special method names), "Descriptor Guide" (`howto/descriptor.html`), "Built-in Functions" (`library/functions.html`, `property`, `classmethod`).
 - **Prerequisite:** Task 8.
 
 **Task 10 · 03 `python-dataclasses-and-enums`**
@@ -741,7 +741,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   5. extra: `frozendict` (PEP 814, new in 3.15), and how frozen a frozen dataclass with a list field really is.
 - **Traps:** a frozen dataclass holding a list that is changed anyway. **Incidents:** a status stored as a raw string with a typo; a record type changed from tuple to dict that broke unpacking callers.
 - **See it in:** no Lambdaria link. Compare: the derived structs and enums of `crates/shared/src/protocol.rs`.
-- **Reference:** Python docs "dataclasses" (`library/dataclasses.html`), "enum" (`library/enum.html`), "Enum HOWTO" (`howto/enum.html`), "typing" (`library/typing.html`, `NamedTuple`, `TypedDict`); PEP 557, PEP 814; FP2 ch. 5.
+- **Reference:** Python docs "dataclasses" (`library/dataclasses.html`), "enum" (`library/enum.html`), "Enum HOWTO" (`howto/enum.html`), "typing" (`library/typing.html`, `NamedTuple`, `TypedDict`); PEP 557, PEP 814.
 - **Prerequisite:** Task 9.
 
 **Task 11 · 04 `python-type-hints-and-mypy`**
@@ -753,7 +753,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   5. extra: annotations are evaluated lazily since 3.14 (PEP 649 and PEP 749, `annotationlib`), and gradual typing with `Any`.
 - **Traps:** an `X | None` used without narrowing. **Incidents:** an `AttributeError: 'NoneType' object has no attribute` log; a JSON field typed `int` that arrived as a string.
 - **See it in:** no Lambdaria link. Compare: Rust's `Option` in `crates/shared/src/world.rs` (`may_enter` returns a reason or nothing), checked by the compiler as mypy checks `X | None`.
-- **Reference:** Python docs "typing" (`library/typing.html`), "Annotations Best Practices" (`howto/annotations.html`); mypy docs "Getting started", "Type narrowing"; PEP 484, PEP 604, PEP 749; FP2 ch. 8, 15.
+- **Reference:** Python docs "typing" (`library/typing.html`), "Annotations Best Practices" (`howto/annotations.html`); mypy docs "Getting started", "Type narrowing"; PEP 484, PEP 604, PEP 749.
 - **Prerequisite:** Task 10.
 
 **Task 12 · boss `python-alias-specter`.** It requires Tasks 8–11.
@@ -771,7 +771,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   5. extra: `deque`, `heapq`, `bisect`, and choosing a structure.
 - **Traps:** removing items from a list while iterating it. **Incidents:** a report whose order changed between runs because it iterated a set; a `KeyError` on a missing key in a hot path.
 - **See it in:** no Lambdaria link. Compare: `BTreeMap` and `BTreeSet` in `crates/shared/src/progress.rs`, chosen for a fixed order.
-- **Reference:** Python docs "Data Structures" (`tutorial/datastructures.html`), "Built-in Types" (`library/stdtypes.html`), "collections" (`library/collections.html`), "Sorting Techniques" (`howto/sorting.html`); PEP 798; FP2 ch. 2, 3.
+- **Reference:** Python docs "Data Structures" (`tutorial/datastructures.html`), "Built-in Types" (`library/stdtypes.html`), "collections" (`library/collections.html`), "Sorting Techniques" (`howto/sorting.html`); PEP 798.
 - **Prerequisite:** Task 8.
 
 **Task 14 · 02 `python-iterators-and-generators`**
@@ -783,7 +783,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   5. extra: `send`, and generators as the ancestors of coroutines.
 - **Traps:** a generator consumed twice. **Incidents:** a memory spike from building a list instead of streaming a file; `groupby` on unsorted data splitting a group.
 - **See it in:** no Lambdaria link. Compare: the lazy iterator chains in `crates/content/src/check.rs`.
-- **Reference:** Python docs "Functional Programming HOWTO" (`howto/functional.html`), "itertools" (`library/itertools.html`), "Expressions" (`reference/expressions.html`, yield expressions); PEP 255, PEP 289, PEP 380; FP2 ch. 17.
+- **Reference:** Python docs "Functional Programming HOWTO" (`howto/functional.html`), "itertools" (`library/itertools.html`), "Expressions" (`reference/expressions.html`, yield expressions); PEP 255, PEP 289, PEP 380.
 - **Prerequisite:** Task 13.
 
 **Task 15 · 03 `python-closures-and-decorators`**
@@ -795,7 +795,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   5. extra: class decorators and callable objects (`__call__`).
 - **Traps:** closures in a loop capturing the loop variable. **Incidents:** logs and tracebacks naming `wrapper` because a decorator dropped `wraps`; memory growth from an unbounded `cache` keyed by user input.
 - **See it in:** no Lambdaria link. Compare: closures and their captures in the C1 master `rust-iterators-closures`.
-- **Reference:** Python docs "functools" (`library/functools.html`), "Compound statements" (`reference/compound_stmts.html`, decorators), "Execution model" (`reference/executionmodel.html`, naming and binding); PEP 318, PEP 3104; FP2 ch. 9.
+- **Reference:** Python docs "functools" (`library/functools.html`), "Compound statements" (`reference/compound_stmts.html`, decorators), "Execution model" (`reference/executionmodel.html`, naming and binding); PEP 318, PEP 3104.
 - **Prerequisite:** Task 5.
 
 **Task 16 · 04 `python-generics-and-protocols`**
@@ -807,7 +807,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   5. extra: `runtime_checkable` and its limits; generics are not checked at run time.
 - **Traps:** a `list[Dog]` passed where `list[Animal]` is expected and then appended to. **Incidents:** a plugin object missing a method, found only when the method was called.
 - **See it in:** no Lambdaria link. Compare: traits as structural contracts in the C1 master `rust-generics-traits`, and the `T: Serialize` helpers in `crates/shared/src/protocol.rs`.
-- **Reference:** Python docs "typing" (`library/typing.html`, generics and protocols), "collections.abc" (`library/collections.abc.html`), "abc" (`library/abc.html`); mypy docs "Protocols and structural subtyping", "Generics"; PEP 544, PEP 695; FP2 ch. 13, 15.
+- **Reference:** Python docs "typing" (`library/typing.html`, generics and protocols), "collections.abc" (`library/collections.abc.html`), "abc" (`library/abc.html`); mypy docs "Protocols and structural subtyping", "Generics"; PEP 544, PEP 695.
 - **Prerequisite:** Task 11.
 
 **Task 17 · boss `python-exhausted-iterator`.** It requires Tasks 13–16.
@@ -836,7 +836,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   5. extra: `try`/`finally` vs `with`, and why `__del__` is not a cleanup plan.
 - **Traps:** files opened without `with` in a loop. **Incidents:** a "Too many open files" log; a lock never released after an exception.
 - **See it in:** no Lambdaria link. Compare: `Drop` in Rust (the C1 master `rust-smart-pointers`), and try-with-resources in the Java track's `exceptions`.
-- **Reference:** Python docs "contextlib" (`library/contextlib.html`), "Compound statements" (`reference/compound_stmts.html`, the with statement), "Data model" (`reference/datamodel.html`, context managers); PEP 343; FP2 ch. 18.
+- **Reference:** Python docs "contextlib" (`library/contextlib.html`), "Compound statements" (`reference/compound_stmts.html`, the with statement), "Data model" (`reference/datamodel.html`, context managers); PEP 343.
 - **Prerequisite:** Task 18.
 
 **Task 20 · 03 `python-error-modeling`**
@@ -866,7 +866,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   5. extra: free-threaded CPython (PEP 703, supported since PEP 779) and what it changes for your code.
 - **Traps:** a shared counter updated without a lock. **Incidents:** lost updates in a counter under load; a CPU-bound job that got no faster with 8 threads.
 - **See it in:** no Lambdaria link. Compare: Lambdaria's server keeps shared state in one task per room (`crates/server/src/room.rs`, ADR 010); the C1 master `rust-threads-send-sync`.
-- **Reference:** Python docs "threading" (`library/threading.html`), "queue" (`library/queue.html`), "Glossary" (`glossary.html`, global interpreter lock), "Python support for free threading" (`howto/free-threading-python.html`); PEP 703, PEP 779; FP2 ch. 19.
+- **Reference:** Python docs "threading" (`library/threading.html`), "queue" (`library/queue.html`), "Glossary" (`glossary.html`, global interpreter lock), "Python support for free threading" (`howto/free-threading-python.html`); PEP 703, PEP 779.
 - **Prerequisites:** Tasks 8 and 19.
 
 **Task 23 · 02 `python-asyncio-basics`**
@@ -878,7 +878,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   5. extra: `async for`, `async with`, async generators.
 - **Traps:** `time.sleep` inside a coroutine. **Incidents:** a latency log where one blocking call froze every request; a "coroutine was never awaited" warning that hid lost work.
 - **See it in:** no Lambdaria link. Compare: Tokio tasks and `tokio::select!` in `crates/server/src/ws.rs`.
-- **Reference:** Python docs "Coroutines and Tasks" (`library/asyncio-task.html`), "A Conceptual Overview of asyncio" (`howto/a-conceptual-overview-of-asyncio.html`), "Developing with asyncio" (`library/asyncio-dev.html`); PEP 492, PEP 3156; FP2 ch. 21.
+- **Reference:** Python docs "Coroutines and Tasks" (`library/asyncio-task.html`), "A Conceptual Overview of asyncio" (`howto/a-conceptual-overview-of-asyncio.html`), "Developing with asyncio" (`library/asyncio-dev.html`); PEP 492, PEP 3156.
 - **Prerequisites:** Tasks 14 and 20.
 
 **Task 24 · 03 `python-asyncio-cancellation-and-timeouts`**
@@ -902,7 +902,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   5. extra: subinterpreters (`concurrent.interpreters`, PEP 734) and `InterpreterPoolExecutor`.
 - **Traps:** a process pool started without the `__main__` guard. **Incidents:** a `PicklingError` log; a pool with more processes than cores that slowed a machine down.
 - **See it in:** no Lambdaria link. Compare: `spawn_blocking`, Tokio's way to move blocking work off the async threads, named as an idea.
-- **Reference:** Python docs "concurrent.futures" (`library/concurrent.futures.html`), "multiprocessing" (`library/multiprocessing.html`), "pickle" (`library/pickle.html`), "concurrent.interpreters" (`library/concurrent.interpreters.html`); PEP 734; FP2 ch. 20.
+- **Reference:** Python docs "concurrent.futures" (`library/concurrent.futures.html`), "multiprocessing" (`library/multiprocessing.html`), "pickle" (`library/pickle.html`), "concurrent.interpreters" (`library/concurrent.interpreters.html`); PEP 734.
 - **Prerequisites:** Tasks 6 and 22.
 
 **Task 26 · boss `python-blocked-loop`.** It requires Tasks 22–25.
@@ -1040,7 +1040,7 @@ The work goes island by island, in order. Inside an island task, the masters are
   5. extra: immortal objects (PEP 683) and reference counting in free-threaded builds.
 - **Traps:** a module-level cache dict that keeps objects alive forever. **Incidents:** a memory-growth log from a list that only grew; a reference cycle that kept large objects alive.
 - **See it in:** no Lambdaria link. Compare: `Rc` and `Weak` in the C1 master `rust-smart-pointers`. Cross-track: the Java track's `jvm-gc` (converted from the Atlas `jvm-gc.js`, which contrasts the JVM with Python's reference counting and cycle detector).
-- **Reference:** Python docs "gc" (`library/gc.html`), "sys" (`library/sys.html`, `getrefcount`, `getsizeof`), "weakref" (`library/weakref.html`), "tracemalloc" (`library/tracemalloc.html`), "Data model" (`reference/datamodel.html`, `__slots__`); PEP 683; FP2 ch. 6.
+- **Reference:** Python docs "gc" (`library/gc.html`), "sys" (`library/sys.html`, `getrefcount`, `getsizeof`), "weakref" (`library/weakref.html`), "tracemalloc" (`library/tracemalloc.html`), "Data model" (`reference/datamodel.html`, `__slots__`); PEP 683.
 - **Prerequisite:** Task 8.
 
 **Task 39 · 03 `python-profiling-and-optimization`**
@@ -1245,7 +1245,7 @@ Each choice is the simplest one and easy to undo. Each one is recorded in ADR 03
 13. **The Atlas has no Python material to convert.** The Atlas RPG (`~/Desktop/Projetos/Pessoal/Atlas`) has no Python master or region. Python appears only in passing: `staging/jvm/capitulos/jvm-gc.js` contrasts the JVM with Python's reference counting and cycle detector; `staging/algoritmos/capitulos/algo-hash.js` names SipHash in Python and Rust; `staging/algoritmos/chefe.js` asks why Rabin-Karp works in Python but not in Java (big integers); and `atlas/modulos/algoritmos/recursao.html` mentions Python's recursion limit. Those masters are already Lambdaria's `java/jvm/08-jvm-gc`, `core/algorithms/07-algo-hash`, the algorithms boss and `core/algorithms/05-algo-recursion`. The Python track writes new, original masters; Task 38 links `jvm-gc` as a cross-track reading, and Tasks 44 and 47 write those core chapters' Python variants with new text.
 14. **Merge order: the quiz PR first, then the public PR**, as in C1 and C2.
 15. **Conteúdo merges its own PR pairs** after QA Conteúdo approves both heads; the Dev merges Tasks 1 and 66 after their reviewers approve.
-16. **Lessons cite the Python docs by page title, and PEPs by number and title**, without quotes and without version-bound links. Library docs (FastAPI, Pydantic, SQLAlchemy, pytest, mypy, Ruff, uv, NumPy, AnyIO) are cited the same way. "Fluent Python" chapters appear in this plan only as background for the author.
+16. **Lessons cite the Python docs by page title, and PEPs by number and title**, without quotes and without version-bound links. Library docs (FastAPI, Pydantic, SQLAlchemy, pytest, mypy, Ruff, uv, NumPy, AnyIO) are cited the same way.
 17. **"See it in" never points at a Lambdaria file as Python.** Lambdaria has no Python code. Where a Rust file of Lambdaria shows the same idea, the task names it as a comparison, by path (every path in this plan exists on `main` as of 2026-12-13); otherwise the task says "no Lambdaria link".
 18. **No island map work.** Python islands use the generic island and arena of M4 Task 17, in the Python biome (palm trees, spec 6.1). An own Python island map would be a Designer and Dev task added later only if the owner asks.
 19. **One file per example.** The runner writes one module per example, so multi-file packages are shown, not run, as C2 Task 37 does for a Java side file.
