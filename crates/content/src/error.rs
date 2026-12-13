@@ -291,8 +291,9 @@ pub enum RunError {
     Cargo(String),
     /// The examples' builds went past their limit.
     BuildTimedOut,
-    /// An example needs a PostgreSQL (it uses `sqlx`, or the Kotlin
-    /// `postgresql` pin) but `DATABASE_URL` is not set.
+    /// An example needs a PostgreSQL (it uses `sqlx`, the Kotlin
+    /// `postgresql` pin or the Python `sqlalchemy` pin) but `DATABASE_URL`
+    /// is not set.
     NoDatabase { example: String, uses: String },
     /// Creating or dropping an example's database failed; `psql`'s output.
     Database(String),
@@ -312,6 +313,21 @@ pub enum RunError {
     CompileTimedOut,
     /// The batch compile driver itself failed; its output.
     KotlinCompiler(String),
+    /// A bundled file of `data/python-examples/` that cannot be read.
+    PythonPinFile(String),
+    /// A Python example's `deps` names a pin that is not a dependency group
+    /// of the pin table.
+    UnknownPythonPin { name: String, example: String },
+    /// A Python example's command is not one of the six shapes the runner
+    /// runs, or its file is not the heading's; with why.
+    BadPythonCommand { command: String, reason: String },
+    /// A Python example's file name that cannot be a module's file.
+    BadPythonFileName(String),
+    /// A `uv` step of the preparation failed (a lock out of date, a hash
+    /// mismatch, a package missing from the lock); its output.
+    Uv(String),
+    /// Creating the Python examples' environments went past its limit.
+    EnvironmentsTimedOut,
 }
 
 impl RunError {
@@ -405,6 +421,27 @@ impl fmt::Display for RunError {
                 crate::run::kotlin::COMPILE_LIMIT
             ),
             RunError::KotlinCompiler(message) => write!(f, "Kotlin compile driver: {message}"),
+            RunError::PythonPinFile(message) => {
+                write!(f, "crates/content/data/python-examples: {message}")
+            }
+            RunError::UnknownPythonPin { name, example } => write!(
+                f,
+                "{example}: `{name}` is not in the Python pin table (crates/content/data/python-examples/pyproject.toml); adding a library is a Dev PR"
+            ),
+            RunError::BadPythonCommand { command, reason } => write!(
+                f,
+                "command `{command}`: {reason}; see docs/content-format.md, \"Real outputs\", for the six Python command shapes"
+            ),
+            RunError::BadPythonFileName(name) => write!(
+                f,
+                "file `{name}` is not a Python example file name: `<module>.py`, the module a valid ASCII identifier"
+            ),
+            RunError::Uv(message) => write!(f, "uv: {message}"),
+            RunError::EnvironmentsTimedOut => write!(
+                f,
+                "creating the Python examples' environments took longer than {:?}",
+                crate::run::python::ENVIRONMENTS_LIMIT
+            ),
         }
     }
 }

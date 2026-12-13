@@ -10,20 +10,23 @@
 //!   toolchain and the pinned crates of `data/rust-examples/`;
 //! - `kotlin.rs`: one batch compile per run with the pinned compiler and the
 //!   pinned libraries of `data/kotlin-examples/`, then one `java` per
-//!   example.
+//!   example;
+//! - `python.rs`: the pinned CPython through uv, with one hash-checked
+//!   environment per set of pins of `data/python-examples/`.
 //!
 //! This module holds what they share: the examples, the verdicts, the
 //! comparison, the timeout and the loop that hands each example to the
 //! runner of its track, and the database of an example that needs one. The
 //! pure helpers are unit-tested next to them; the runs themselves are covered
-//! by `tests/run.rs`, which needs a JDK 25, the pinned Rust toolchain and,
-//! for Kotlin, Maven.
+//! by `tests/run.rs`, which needs a JDK 25, the pinned Rust toolchain, for
+//! Kotlin Maven, and for Python the pinned uv.
 //!
 //! An example listed in `run-examples-varies.toml` (see `varies.rs`) is run
 //! the same way, but only has to finish cleanly: its output is not compared.
 
 pub mod java;
 pub mod kotlin;
+pub mod python;
 pub mod rust;
 
 use std::fs::{self, File};
@@ -42,11 +45,13 @@ use crate::view::shown_command;
 // keeps working.
 pub use java::{JAVA_SOURCE, JavaRunner, java_program};
 pub use kotlin::KotlinRunner;
+pub use python::PythonRunner;
 pub use rust::RustRunner;
 
 /// How long one example may run before it is stopped and reported. A Rust
-/// example's build and a Kotlin example's compile do not count: they have
-/// their own limits (`rust::BUILD_LIMIT`, `kotlin::COMPILE_LIMIT`).
+/// example's build, a Kotlin example's compile and the Python environments
+/// do not count: they have their own limits (`rust::BUILD_LIMIT`,
+/// `kotlin::COMPILE_LIMIT`, `python::ENVIRONMENTS_LIMIT`).
 pub const TIMEOUT: Duration = Duration::from_secs(30);
 
 /// How often the wait loop checks whether the program has finished.
@@ -54,7 +59,8 @@ const POLL: Duration = Duration::from_millis(10);
 
 /// Runs the examples of one track.
 // Book ch. 18 (trait objects): each language is a type of its own
-// (`JavaRunner`, `RustRunner`, `KotlinRunner`) and the loop in `run` only knows this trait.
+// (`JavaRunner`, `RustRunner`, `KotlinRunner`, `PythonRunner`) and the loop
+// in `run` only knows this trait.
 // `Box<dyn Runner>` keeps runners of different types in one `Vec`; each call
 // goes through the trait object to the right type's method at run time.
 pub trait Runner {
@@ -82,12 +88,13 @@ pub trait Runner {
     ) -> Result<Verdict, RunError>;
 }
 
-/// Every runner `run-examples` has, one per track: Java, Rust and Kotlin.
+/// Every runner `run-examples` has, one per track: Java, Rust, Kotlin and Python.
 pub fn runners() -> Vec<Box<dyn Runner>> {
     vec![
         Box::new(JavaRunner::default()),
         Box::new(RustRunner::new(rust::target_dir())),
         Box::new(KotlinRunner::new(java_program(), kotlin::cache_dir())),
+        Box::new(PythonRunner::new(PathBuf::from("uv"), python::cache_dir())),
     ]
 }
 
@@ -541,10 +548,14 @@ mod tests {
     #[test]
     fn runner_is_chosen_by_block_track() {
         let tracks: Vec<Track> = runners().iter().map(|runner| runner.track()).collect();
-        assert_eq!(tracks, [Track::Java, Track::Rust, Track::Kotlin]);
+        assert_eq!(
+            tracks,
+            [Track::Java, Track::Rust, Track::Kotlin, Track::Python]
+        );
         assert!(has_runner(Track::Java));
         assert!(has_runner(Track::Rust));
         assert!(has_runner(Track::Kotlin));
+        assert!(has_runner(Track::Python));
         assert!(!has_runner(Track::Go));
         assert!(!has_runner(Track::Core));
     }
