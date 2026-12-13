@@ -1,0 +1,138 @@
+id = "rust-channels"
+order = 2
+techniques = ["share-by-communicating", "bounded-channels-push-back", "drop-the-sender-to-end-the-loop"]
+topic = "concurrency"
+
+[npc_look]
+skin = "#8d5a3b"
+hair = "#c9c2b8"
+shirt = "#2f7d6d"
+pants = "#2b3345"
+hat = "#d1d5db"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["rust-threads-send-sync#1"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "varios_produtores.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin varios_produtores"
+
+[[chapters.files]]
+name = "valor_movido.rs"
+role = "example"
+lang = "rust"
+command = "cargo build --bin valor_movido"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "fim_do_laco.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin fim_do_laco"
+
+[[chapters.files]]
+name = "canal_fechado.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin canal_fechado"
+
+[[chapters.files]]
+name = "armadilha.rs"
+role = "trap"
+lang = "rust"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "envio_sem_espera.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin envio_sem_espera"
+
+[[chapters.files]]
+name = "consumidor_lento.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin consumidor_lento"
+
+[[chapters]]
+index = 4
+prerequisites = ["rust-threads-send-sync#3"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "dono_da_fila.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin dono_da_fila"
+deps = ["tokio"]
+
+[[chapters.files]]
+name = "resposta_perdida.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin resposta_perdida"
+deps = ["tokio"]
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "difusao.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin difusao"
+deps = ["tokio"]
+
+[[chapters.files]]
+name = "atrasado.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin atrasado"
+deps = ["tokio"]
+
+[[chapters.files]]
+name = "filas.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin filas"
+deps = ["tokio"]
+
+[[chapters.files]]
+name = "incidente-memoria.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
