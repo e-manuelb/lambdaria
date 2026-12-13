@@ -1,0 +1,2 @@
+name = "npm, Testing & Tooling"
+intro = "Packages, the lockfile, tests, lint and build: everything around the code until it reaches production."

@@ -1,0 +1,2 @@
+name = "Errors & Rejections"
+intro = "Exceptions and rejected promises: handle failure on purpose, without letting the error get lost."

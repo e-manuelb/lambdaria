@@ -66,6 +66,15 @@ island meets the same word in the next.
 | Java | Java | `java` (track) |
 | JVM | JVM | `java/jvm` |
 | Núcleo comum | Shared core | `core` (track) |
+| Backend: Node, Fastify e PostgreSQL | Backend: Node, Fastify & PostgreSQL | `js-ts/js-backend` |
+| Coleções, Iteração e Genéricos | Collections, Iteration & Generics | `js-ts/js-collections` |
+| Erros e Rejeições | Errors & Rejections | `js-ts/js-errors` |
+| Event Loop, Promises e Workers | Event Loop, Promises & Workers | `js-ts/js-event-loop` |
+| Fundamentos de JavaScript | JavaScript Fundamentals | `js-ts/js-fundamentals` |
+| JavaScript · TypeScript | JavaScript · TypeScript | `js-ts` (track) |
+| npm, Testes e Ferramentas | npm, Testing & Tooling | `js-ts/js-tooling` |
+| TypeScript, Tipos e Memória | TypeScript, Types & Memory | `js-ts/js-typescript` |
+| V8, Runtime e Desempenho | V8, Runtime & Performance | `js-ts/js-runtime` |
 | Backend: Ktor, Serialization e Exposed | Backend: Ktor, Serialization & Exposed | `kotlin/kotlin-backend` |
 | Coleções, Lambdas e Genéricos | Collections, Lambdas & Generics | `kotlin/kotlin-collections` |
 | Corrotinas e Flow | Coroutines & Flow | `kotlin/kotlin-coroutines` |
@@ -725,7 +734,7 @@ into PT when editing PT text either.
 
 | Term | Notes |
 |---|---|
-| async | Rust: `async fn` and asynchronous code |
+| async | Rust: `async fn` and asynchronous code; JavaScript: `async`/`await`, kept in English in PT and EN |
 | backend | |
 | backfill | a migration that fills a new column in batches |
 | backoff | |
@@ -738,10 +747,14 @@ into PT when editing PT text either.
 | build | |
 | bulkhead | |
 | bytecode | |
+| backpressure | the signal that makes a fast producer wait for a slow consumer |
+| bundler | a tool that joins modules into fewer files for delivery |
 | cache | |
+| callback | JavaScript: a function passed to be called later |
 | carrier | the platform thread that runs a virtual thread |
 | checkpoint | |
 | circuit breaker | |
+| closure | JavaScript: a function that keeps the variables of the scope where it was created; PT keeps `closure` |
 | cluster | |
 | commit | |
 | cookie | |
@@ -754,6 +767,7 @@ into PT when editing PT text either.
 | dispatcher | Kotlin: the coroutine context element that picks the threads (`Dispatchers.IO`) |
 | endpoint | |
 | embedding | an LLM's vector for a text |
+| event loop | JavaScript: the loop that runs callbacks and promise jobs one at a time; PT keeps `event loop` in prose and in the island name |
 | exemplar | a metric sample linked to a trace id |
 | extension function | Kotlin: a function declared outside a type and called as if it were a member |
 | fail-open | |
@@ -767,15 +781,21 @@ into PT when editing PT text either.
 | framework | |
 | future | Rust: a value for work not finished yet (`Future`) |
 | gateway | |
+| generic | TypeScript: a type or function with a type parameter; PT prose says `genérico` and the island name is `Coleções, Iteração e Genéricos` |
 | hash | |
 | heap | the memory area and the data structure |
 | heartbeat | |
+| hidden class | V8: the internal shape of an object that makes property access fast |
+| hoisting | JavaScript: declarations processed before the code runs |
+| hook | Fastify: a function that runs at a point of the request life cycle |
+| inline cache | V8: the cache at a property access that remembers the hidden class |
 | jitter | |
 | lambda | Kotlin: an anonymous function written as `{ x -> ... }` |
 | lease | a time-limited claim on a resource that expires unless renewed; in PT and EN |
 | lifetime | Rust: how long a reference stays valid (`'a`); not the cache sense of `fresca, velha` |
 | listener | |
 | lock | PT also uses `trava`; both are `lock` in EN |
+| lockfile | `package-lock.json`: the exact versions npm installed |
 | log | |
 | merge | |
 | miss | a cache miss; the opposite of `hit` |
@@ -785,11 +805,13 @@ into PT when editing PT text either.
 | ownership | Rust: the rule that each value has one owner; PT lessons keep the term in English when it names the Rust rule, and say `posse` in the island name and in plain prose |
 | pinning | virtual threads |
 | Pix | Brazil's instant payment system; explain it once in EN where it first appears |
+| plugin | Fastify: a unit of encapsulated routes, decorators and hooks (`app.register`) |
 | pod | |
 | polling | |
 | pool | |
 | posting list | the list of documents for a term in an inverted index |
 | postmortem | |
+| promise | JavaScript: used as a term in code (`Promise`); PT prose keeps `promise` and the island name is `Event Loop, Promises e Workers` |
 | prompt | |
 | proxy | |
 | rate limit | |
@@ -810,14 +832,18 @@ into PT when editing PT text either.
 | stderr | the error output channel, as opposed to `stdout` |
 | stdout | the standard output channel |
 | sticky session | |
-| stream | |
+| stream | JavaScript: Node and web streams; PT prose keeps `stream` |
 | suspend | Kotlin: the modifier of a function that can pause a coroutine |
 | thread | |
 | timeout | |
 | token | |
 | trace | |
 | trait | Rust: a set of shared behavior types can implement |
+| type guard | TypeScript: a check that narrows a type (`typeof`, `in`, a `x is T` function) |
+| type stripping | Node and TypeScript: running `.ts` by erasing the types, with no type check |
+| union type | TypeScript: a type that is one of several (`A` or `B`) |
 | webhook | |
+| worker | JavaScript: a `node:worker_threads` thread with its own event loop |
 
 Acronyms (`API`, `CDC`, `DNS`, `HTTP`, `JWT`, `RTT`, `SQL`, `TLS`, ...) stay
 as they are. Where the PT expands one with a Portuguese gloss, as

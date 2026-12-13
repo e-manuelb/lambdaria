@@ -1,0 +1,2 @@
+name = "Erros e Rejeições"
+intro = "Exceções e promises rejeitadas: tratar a falha com intenção, sem deixar o erro se perder."

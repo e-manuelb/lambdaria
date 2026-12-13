@@ -1,0 +1,2 @@
+name = "Backend: Node, Fastify e PostgreSQL"
+intro = "Um serviço HTTP de verdade: node:http, Fastify, PostgreSQL e WebSockets."

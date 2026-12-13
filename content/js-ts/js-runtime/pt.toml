@@ -1,0 +1,2 @@
+name = "V8, Runtime e Desempenho"
+intro = "Por dentro do V8 e do Node: memória, otimização e medir antes de mexer."

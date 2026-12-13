@@ -1,0 +1,2 @@
+name = "Event Loop, Promises e Workers"
+intro = "Como o JavaScript faz várias coisas sem threads: event loop, async/await, cancelamento, workers e streams."
