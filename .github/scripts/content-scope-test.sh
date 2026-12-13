@@ -37,14 +37,14 @@ check "python only" "java=false java_masters= rust=false rust_masters=" "content
 check "content README" "java=false java_masters= rust=false rust_masters=" "content/README.md"
 check "content LICENSE" "java=false java_masters= rust=false rust_masters=" "content/LICENSE"
 check "golden only" "java=false java_masters= rust=false rust_masters=" "crates/content/tests/golden/c0-java-views.txt"
-check "core master with java code" "java=true java_masters=$key rust=false rust_masters=" "$core/pt.md"
-check "core master meta" "java=true java_masters=$key rust=false rust_masters=" "$core/meta.toml"
-check "two core masters" "java=true java_masters=$key,core/networking/02-dns-and-hosting rust=false rust_masters=" $'content/core/networking/02-dns-and-hosting/pt.md\n'"$core/en.md"
-check "core island file runs the full set" "java=true java_masters= rust=false rust_masters=" "content/core/networking/pt.toml"
-check "core master + island file runs the full set" "java=true java_masters= rust=false rust_masters=" "$core/pt.md"$'\ncontent/core/networking/pt.toml'
-check "core root file runs the full java set" "java=true java_masters= rust=false rust_masters=" "content/core/pt.toml"
-check "golden + core" "java=true java_masters=$key rust=false rust_masters=" $'crates/content/tests/golden/c0-java-views.txt\n'"$core/en.md"
-check "core master + java master" "java=true java_masters=$key,java/jvm/01-a rust=false rust_masters=" "$core/pt.md"$'\ncontent/java/jvm/01-a/pt.md'
+check "core master with java code" "java=true java_masters=$key rust=true rust_masters=$key" "$core/pt.md"
+check "core master meta" "java=true java_masters=$key rust=true rust_masters=$key" "$core/meta.toml"
+check "two core masters" "java=true java_masters=$key,core/networking/02-dns-and-hosting rust=true rust_masters=$key,core/networking/02-dns-and-hosting" $'content/core/networking/02-dns-and-hosting/pt.md\n'"$core/en.md"
+check "core island file runs the full set" "java=true java_masters= rust=true rust_masters=" "content/core/networking/pt.toml"
+check "core master + island file runs the full set" "java=true java_masters= rust=true rust_masters=" "$core/pt.md"$'\ncontent/core/networking/pt.toml'
+check "core root file runs the full java set" "java=true java_masters= rust=true rust_masters=" "content/core/pt.toml"
+check "golden + core" "java=true java_masters=$key rust=true rust_masters=$key" $'crates/content/tests/golden/c0-java-views.txt\n'"$core/en.md"
+check "core master + java master" "java=true java_masters=$key,java/jvm/01-a rust=true rust_masters=$key" "$core/pt.md"$'\ncontent/java/jvm/01-a/pt.md'
 check "i18n.toml runs all" "$full" "content/i18n.toml"
 check "crates file runs all" "$full" "crates/server/src/main.rs"
 check "workflow runs all" "$full" ".github/workflows/content.yml"

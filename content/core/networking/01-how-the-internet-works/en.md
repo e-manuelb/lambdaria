@@ -218,6 +218,10 @@ fn main() {
 ConnectionRefused
 ```
 
+```notes
+5 = "At once, not after 2 s: RST. That separates refused from timeout."
+```
+
 ```panel
 kind = "table"
 title = "The exception names the layer"
@@ -554,9 +558,9 @@ cause: WouldBlock
 ```
 
 ```notes
-32 = "**Connect timeout**: bounds the TCP and, over HTTPS, the TLS."
-33 = "**Read timeout**: deadline of each read. Expires as `WouldBlock` on Unix, `TimedOut` on Windows."
-48 = "An input/output failure (timeout, refused, reset) arrives as an `io::Error`; the `ErrorKind` says which."
+28 = "**Connect timeout**: bounds the TCP and, over HTTPS, the TLS."
+29 = "**Read timeout**: deadline of each read. Expires as `WouldBlock` on Unix, `TimedOut` on Windows."
+47 = "An input/output failure (timeout, refused, reset) arrives as an `io::Error`; the `ErrorKind` says which."
 ```
 
 ```panel

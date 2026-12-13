@@ -205,7 +205,7 @@ escala_2: precisa arredondar
 ```
 
 ```notes
-16 = "Somado ao catch da armadilha, fatura com mais de 2 casas vira lista vazia: dois erros que se escondem."
+15 = "Somado ao `unwrap_or_default` da armadilha, fatura com mais de 2 casas vira lista vazia: dois erros que se escondem."
 ```
 
 ## incidente-dependencia.log

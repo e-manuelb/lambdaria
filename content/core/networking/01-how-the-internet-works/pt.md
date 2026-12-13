@@ -218,6 +218,10 @@ fn main() {
 ConnectionRefused
 ```
 
+```notes
+5 = "Na hora, sem esperar 2 s: RST. Isso separa refused de timeout."
+```
+
 ```panel
 kind = "table"
 title = "A exceção diz a camada"
@@ -554,9 +558,9 @@ causa: WouldBlock
 ```
 
 ```notes
-32 = "**Connect timeout**: limita o TCP e, em HTTPS, o TLS."
-33 = "**Read timeout**: prazo de cada leitura. Em Unix estoura como `WouldBlock`; no Windows, `TimedOut`."
-48 = "Falha de entrada e saída (timeout, refused, reset) chega como `io::Error`; o `ErrorKind` diz qual."
+28 = "**Connect timeout**: limita o TCP e, em HTTPS, o TLS."
+29 = "**Read timeout**: prazo de cada leitura. Em Unix estoura como `WouldBlock`; no Windows, `TimedOut`."
+47 = "Falha de entrada e saída (timeout, refused, reset) chega como `io::Error`; o `ErrorKind` diz qual."
 ```
 
 ```panel

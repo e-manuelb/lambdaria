@@ -205,7 +205,7 @@ scale_2: Rounding necessary
 ```
 
 ```notes
-16 = "Combined with the trap's catch, an invoice with more than 2 decimal places becomes an empty list: two errors hiding each other."
+15 = "Combined with the trap's `unwrap_or_default`, an invoice with more than 2 decimal places becomes an empty list: two errors hiding each other."
 ```
 
 ## incidente-dependencia.log
