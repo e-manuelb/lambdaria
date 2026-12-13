@@ -65,6 +65,7 @@ island meets the same word in the next.
 | IA | AI | `core/ai` |
 | Java | Java | `java` (track) |
 | JVM | JVM | `java/jvm` |
+| Linux e o Terminal | Linux & the Terminal | `core/linux` |
 | Núcleo comum | Shared core | `core` (track) |
 | Backend: Node, Fastify e PostgreSQL | Backend: Node, Fastify & PostgreSQL | `js-ts/js-backend` |
 | Coleções, Iteração e Genéricos | Collections, Iteration & Generics | `js-ts/js-collections` |
@@ -752,6 +753,8 @@ into PT when editing PT text either.
 | Term | Notes |
 |---|---|
 | async | Rust: `async fn` and asynchronous code; JavaScript: `async`/`await`, kept in English in PT and EN |
+| async | Rust: `async fn` and asynchronous code |
+| authorized_keys | SSH: the file of public keys allowed to log in |
 | backend | |
 | backfill | a migration that fills a new column in batches |
 | backoff | |
@@ -802,6 +805,7 @@ into PT when editing PT text either.
 | fallback | |
 | fencing token | |
 | fixture | pytest: a function that prepares what a test needs |
+| file descriptor | a number a process uses to refer to an open file or stream |
 | flag | |
 | flame graph | |
 | flapping | |
@@ -824,7 +828,10 @@ into PT when editing PT text either.
 | generator | Python: a function with `yield` that produces values one at a time |
 | GIL | Python: the global interpreter lock of CPython |
 | iterator | Python: an object that gives one value per `next()` call |
+| inode | the file-system record of a file, apart from its name |
 | jitter | |
+| journal | systemd: the log store read with `journalctl` |
+| known_hosts | SSH: the file of server keys the client already trusts |
 | lambda | Kotlin: an anonymous function written as `{ x -> ... }` |
 | lease | a time-limited claim on a resource that expires unless renewed; in PT and EN |
 | lifetime | Rust: how long a reference stays valid (`'a`); not the cache sense of `fresca, velha` |
@@ -839,10 +846,14 @@ into PT when editing PT text either.
 | mutex | Go: `sync.Mutex`, a lock for shared data |
 | null safety | Kotlin: the type-system rule that separates `String` from `String?` |
 | offset | |
+| OOM killer | the kernel mechanism that kills a process when memory runs out |
 | outbox | |
 | ownership | Rust: the rule that each value has one owner; PT lessons keep the term in English when it names the Rust rule, and say `posse` in the island name and in plain prose |
 | panic | Go: the built-in that starts unwinding the stack; the island name is `Erros, Defer e Panic` |
+| page cache | the memory the kernel uses to keep file contents |
+| PID | a process id |
 | pinning | virtual threads |
+| pipe | the vertical-bar operator that connects the stdout of one command to the stdin of the next |
 | Pix | Brazil's instant payment system; explain it once in EN where it first appears |
 | plugin | Fastify: a unit of encapsulated routes, decorators and hooks (`app.register`) |
 | pod | |
@@ -866,6 +877,8 @@ into PT when editing PT text either.
 | sealed class | Kotlin: a class whose subclasses are all known to the compiler |
 | select | Go: the statement that waits on several channel operations |
 | shadowing | Rust: a new `let` that reuses a name and hides the old binding |
+| shell | the program that reads commands (`bash`); PT prose keeps it in English |
+| signal | a message sent to a process; names stay as written (`SIGTERM`, `SIGKILL`, `SIGHUP`) |
 | single-flight | |
 | singleton | |
 | slice | Go: a view over an array (pointer, length, capacity) |
@@ -874,12 +887,14 @@ into PT when editing PT text either.
 | spike | |
 | starter | Spring Boot |
 | stderr | the error output channel, as opposed to `stdout` |
+| stdin | the standard input channel |
 | stdout | the standard output channel |
 | sticky session | |
 | stream | JavaScript: Node and web streams; PT prose keeps `stream` |
 | stream | |
 | struct | Go: a type that groups named fields |
 | suspend | Kotlin: the modifier of a function that can pause a coroutine |
+| swap | disk space the kernel uses as extra memory |
 | thread | |
 | timeout | |
 | token | |
@@ -895,6 +910,9 @@ into PT when editing PT text either.
 | type hint | Python: an annotation such as `x: int` read by tools like mypy |
 | virtual environment | Python: an isolated folder of installed packages (`venv`) |
 | wheel | Python: the built package format (`.whl`) |
+| umask | the mask that removes permission bits from new files |
+| unit | systemd: a service, timer or other object it manages |
+| zombie | a process that ended but was not yet reaped by its parent |
 
 Acronyms (`API`, `CDC`, `DNS`, `HTTP`, `JWT`, `RTT`, `SQL`, `TLS`, ...) stay
 as they are. Where the PT expands one with a Portuguese gloss, as

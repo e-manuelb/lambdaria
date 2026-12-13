@@ -16,7 +16,7 @@ check enforces, which is all 13.
 content/
 ├── core/                      the shared core track
 │   ├── track.toml, pt.toml, en.toml
-│   └── <island>/              11 islands
+│   └── <island>/              12 islands
 │       ├── island.toml, pt.toml, en.toml
 │       └── <NN>-<master-id>/
 │           ├── meta.toml      neutral data: chapters, techniques, tags
@@ -39,7 +39,7 @@ Counts, from `lambdaria-content stats` (the same for PT and EN):
 | What | Count |
 |---|---|
 | Tracks | 7 |
-| Islands | 53 (11 core, 2 Java, 8 Rust, 8 Kotlin, 8 JS/TS, 8 Go, 8 Python) |
+| Islands | 54 (12 core, 2 Java, 8 Rust, 8 Kotlin, 8 JS/TS, 8 Go, 8 Python) |
 | Masters | 147 |
 | Chapters | 719 |
 | Extra chapters | 147 |
