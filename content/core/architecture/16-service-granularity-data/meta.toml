@@ -1,0 +1,100 @@
+id = "service-granularity-data"
+order = 16
+techniques = ["weigh-split-and-merge", "reuse-by-change-rate", "one-owner-per-table", "copy-with-a-budget", "read-only-what-you-use"]
+
+[npc_look]
+skin = "#e0b08a"
+hair = "#5a3a22"
+shirt = "#f0e6d0"
+pants = "#5a4a3a"
+hat = "#f5f5f0"
+beard = false
+
+[[chapters]]
+index = 1
+prerequisites = ["architecture-styles#4"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "trap-split.txt"
+role = "trap"
+lang = "text"
+slot = "c1-trap-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incident-common.txt"
+role = "incident"
+lang = "text"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "trap-owners.txt"
+role = "trap"
+lang = "text"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "PriceCache.java"
+role = "example"
+lang = "java"
+command = "java PriceCache.java"
+
+[[chapters.files]]
+name = "incident-stale.txt"
+role = "incident"
+lang = "text"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "TolerantReader.java"
+role = "example"
+lang = "java"
+command = "java TolerantReader.java"
+
+[[chapters.files]]
+name = "incident-unit.txt"
+role = "incident"
+lang = "text"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "further-reading.md"
+role = "idea"
+lang = "md"

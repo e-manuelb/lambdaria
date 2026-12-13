@@ -1,0 +1,98 @@
+id = "strategic-ddd"
+order = 15
+techniques = ["classify-subdomains", "logic-by-subdomain", "cut-by-language", "translate-at-the-border"]
+
+[npc_look]
+skin = "#c58c5e"
+hair = "#4a2a1a"
+shirt = "#2f6f6a"
+pants = "#3b3b4f"
+hat = "#d9a441"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "trap-plan.txt"
+role = "trap"
+lang = "text"
+slot = "c1-trap-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "PickPattern.java"
+role = "example"
+lang = "java"
+command = "java PickPattern.java"
+
+[[chapters.files]]
+name = "incident-pricing.txt"
+role = "incident"
+lang = "text"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "SharedParcel.java"
+role = "trap"
+lang = "java"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "AntiCorruption.java"
+role = "example"
+lang = "java"
+command = "java AntiCorruption.java"
+
+[[chapters.files]]
+name = "incident-vendor.txt"
+role = "incident"
+lang = "text"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incident-split.txt"
+role = "incident"
+lang = "text"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "further-reading.md"
+role = "idea"
+lang = "md"
