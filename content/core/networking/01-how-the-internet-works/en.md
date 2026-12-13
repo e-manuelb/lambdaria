@@ -90,6 +90,32 @@ reused: 34 ms
 14 = "In TLS 1.2 the client waits to learn the chosen cipher before sending the key. In 1.3, the key already goes in the 1st packet."
 ```
 
+```rust name=first_byte.rs
+const RTT: u32 = 34; // ms, round trip
+
+// ttfb = TTFB, Time To First Byte
+// (time until the 1st byte) = RTT x waits
+fn ttfb(tcp: u32, tls: u32, http: u32) -> u32 {
+    RTT * (tcp + tls + http)
+}
+
+fn main() {
+    println!("new, TLS 1.3: {} ms", ttfb(1, 1, 1));
+    println!("new, TLS 1.2: {} ms", ttfb(1, 2, 1));
+    println!("reused: {} ms", ttfb(0, 0, 1));
+}
+```
+
+```output
+new, TLS 1.3: 102 ms
+new, TLS 1.2: 136 ms
+reused: 34 ms
+```
+
+```notes
+11 = "In TLS 1.2 the client waits to learn the chosen cipher before sending the key. In 1.3, the key already goes in the 1st packet."
+```
+
 ```panel
 kind = "list"
 title = "Measure it on your machine"
@@ -176,6 +202,20 @@ msg: Connection refused
 
 ```notes
 17 = "Instant, without waiting 2 s: the destination answered with a TCP RST (reset). Nobody listens on the port."
+```
+
+```rust name=refused.rs
+use std::net::{TcpListener, TcpStream};
+
+fn main() {
+    let target = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+    let r = TcpStream::connect_timeout(&target, std::time::Duration::from_secs(2));
+    println!("{:?}", r.unwrap_err().kind());
+}
+```
+
+```output
+ConnectionRefused
 ```
 
 ```panel
@@ -284,6 +324,87 @@ one shared client: 1 connection
 25 = "The trap in practice: 8 clients, 8 empty pools, 8 connections."
 ```
 
+```rust name=connections.rs
+use std::io::{BufRead, BufReader, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::thread;
+
+fn serve(srv: TcpListener, connections: Arc<AtomicUsize>) {
+    for s in srv.incoming() {
+        connections.fetch_add(1, Ordering::SeqCst);
+        thread::spawn(move || handle(s.unwrap()));
+    }
+}
+
+fn handle(mut s: TcpStream) {
+    let mut reader = BufReader::new(s.try_clone().unwrap());
+    let mut line = String::new();
+    while reader.read_line(&mut line).unwrap_or(0) > 0 {
+        if line == "\r\n" {
+            s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n").unwrap();
+        }
+        line.clear();
+    }
+}
+
+struct Client {
+    addr: SocketAddr,
+    connection: Option<BufReader<TcpStream>>, // the pool, of just one
+}
+
+impl Client {
+    fn new(addr: SocketAddr) -> Client {
+        Client { addr, connection: None }
+    }
+
+    fn get(&mut self) {
+        let addr = self.addr;
+        let c = self.connection.get_or_insert_with(|| {
+            BufReader::new(TcpStream::connect(addr).unwrap())
+        });
+        c.get_mut().write_all(b"GET / HTTP/1.1\r\nHost: x\r\n\r\n").unwrap();
+        let mut line = String::new();
+        while line != "\r\n" {
+            line.clear();
+            c.read_line(&mut line).unwrap();
+        }
+    }
+}
+
+fn main() {
+    let srv = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = srv.local_addr().unwrap();
+    let connections = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&connections);
+    thread::spawn(move || serve(srv, counter));
+
+    for _ in 0..8 {
+        Client::new(addr).get();
+    }
+    let n = connections.swap(0, Ordering::SeqCst);
+    println!("new client per call: {n} connections");
+
+    let mut http = Client::new(addr);
+    for _ in 0..8 {
+        http.get();
+    }
+    let n = connections.load(Ordering::SeqCst);
+    println!("one shared client: {n} connection");
+}
+```
+
+```output
+new client per call: 8 connections
+one shared client: 1 connection
+```
+
+```notes
+9 = "The server counts every accepted connection: each `TcpStream::connect` is a new TCP connection."
+57 = "The trap in practice: 8 clients, 8 empty pools, 8 connections."
+```
+
 # Deadlines and incidents
 
 - Every client has a connect and read timeout below its caller's deadline; without them, a slow partner holds the threads.
@@ -372,6 +493,70 @@ cause: HttpTimeoutException
 13 = "**Connect timeout**: bounds opening the connection, the TCP and, with HTTPS, the TLS."
 16 = "**Read timeout**: the response deadline, counted until the body is read."
 48 = "An input/output failure (timeout, refused, reset) lands here, with the cause inside. Status 4xx and 5xx arrive as `RestClientResponseException`."
+```
+
+```rust name=http_client.rs
+use std::io::{self, BufRead, BufReader, Read, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::thread;
+use std::time::{Duration, Instant};
+
+fn serve(srv: TcpListener) {
+    for s in srv.incoming() {
+        thread::spawn(move || handle(s.unwrap()));
+    }
+}
+
+fn handle(mut s: TcpStream) {
+    let mut reader = BufReader::new(s.try_clone().unwrap());
+    let mut line = String::new();
+    reader.read_line(&mut line).unwrap();
+    if line.contains("/slow") {
+        thread::sleep(Duration::from_millis(3000));
+    }
+    let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Length: 8\r\n\r\nR$ 19.90");
+}
+
+struct Shipping {
+    addr: SocketAddr,
+}
+
+impl Shipping {
+    fn get(&self, path: &str) -> io::Result<String> {
+        let mut s = TcpStream::connect_timeout(&self.addr, Duration::from_secs(2))?;
+        s.set_read_timeout(Some(Duration::from_secs(1)))?;
+        write!(s, "GET {path} HTTP/1.1\r\nHost: shipping\r\nConnection: close\r\n\r\n")?;
+        let mut response = String::new();
+        s.read_to_string(&mut response)?;
+        Ok(response.rsplit("\r\n\r\n").next().unwrap().to_string())
+    }
+}
+
+fn main() {
+    let srv = TcpListener::bind("127.0.0.1:0").unwrap();
+    let shipping = Shipping { addr: srv.local_addr().unwrap() };
+    thread::spawn(move || serve(srv));
+
+    println!("fast: {}", shipping.get("/fast").unwrap());
+    let t0 = Instant::now();
+    if let Err(e) = shipping.get("/slow") {
+        let s = t0.elapsed().as_secs_f64().round();
+        println!("slow: gave up in {s} s");
+        println!("cause: {:?}", e.kind());
+    }
+}
+```
+
+```output
+fast: R$ 19.90
+slow: gave up in 1 s
+cause: WouldBlock
+```
+
+```notes
+32 = "**Connect timeout**: bounds the TCP and, over HTTPS, the TLS."
+33 = "**Read timeout**: deadline of each read. Expires as `WouldBlock` on Unix, `TimedOut` on Windows."
+48 = "An input/output failure (timeout, refused, reset) arrives as an `io::Error`; the `ErrorKind` says which."
 ```
 
 ```panel
