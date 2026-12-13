@@ -38,6 +38,18 @@ and every test fixture, are synthetic.
 - **Encoding:** UTF-8, LF line endings, one final newline. The converter
   writes keys in a stable order, so a rerun gives a byte-identical tree.
 
+## What CI runs for content
+
+A pull request that changes only files under `content/` runs the `ci`
+check with the content check (`content check content`) alone: the format,
+PT/EN parity and EN completeness. Format, clippy, tests and the client build
+are skipped, but `ci` still reports success. The `content` workflow runs the
+examples of the track touched (`java-examples` for `content/java/`,
+`rust-examples` for `content/rust/`); shared content such as `content/core/`
+runs every track. Any other pull request runs the full `ci` and every
+example job. A push to `main` always runs the full `ci`, so the staging
+deploy, which waits for it, still happens after a content-only merge.
+
 ## How content reaches the game
 
 The files in `content/` are the source of truth, but the game does not read

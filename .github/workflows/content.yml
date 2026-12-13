@@ -39,8 +39,45 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # Which example jobs to run. A pull request whose files all sit under
+  # content/<track>/ runs only that track's job; anything else (push to
+  # main, shared content, the content tool, this workflow) runs every job.
+  # To add a track (kotlin, python), add it to the `for` list below and give
+  # its job the same `needs` and `if` as the others.
+  scope:
+    name: scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      java: ${{ steps.scope.outputs.java }}
+      rust: ${{ steps.scope.outputs.rust }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+      - name: Scope
+        id: scope
+        run: |
+          files=""
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            files=$(git diff --name-only --no-renames HEAD^1 HEAD)
+          fi
+          for track in java rust; do
+            run=true
+            # Skip a track only when every file is under a known track
+            # folder and none of them is this track's.
+            if [ -n "$files" ] \
+              && ! grep -qv '^content/\(java\|rust\)/' <<< "$files" \
+              && ! grep -q "^content/$track/" <<< "$files"; then
+              run=false
+            fi
+            echo "$track=$run" >> "$GITHUB_OUTPUT"
+          done
+
   java-examples:
     name: java-examples
+    needs: scope
+    if: needs.scope.outputs.java == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -90,6 +127,8 @@ jobs:
 
   rust-examples:
     name: rust-examples
+    needs: scope
+    if: needs.scope.outputs.rust == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     # PostgreSQL for the sqlx examples: the runner creates a fresh database
