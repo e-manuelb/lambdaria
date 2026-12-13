@@ -1,0 +1,117 @@
+id = "kotlin-nullable-types"
+order = 1
+techniques = ["make-the-type-say-absent", "elvis-for-the-default", "double-bang-only-where-null-is-a-bug", "lateinit-for-injected-fields-only"]
+topic = "types-memory"
+
+[npc_look]
+skin = "#b9784f"
+hair = "#2b2b3d"
+shirt = "#3f8f6b"
+pants = "#3a3a4a"
+hat = "#e0c46a"
+glasses = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "presenca.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "desreferencia.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc desreferencia.kt"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "encadeamento.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "explosao.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "escolha.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "incidente-npe.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters.files]]
+name = "armadilha-mapa.kt"
+role = "trap"
+lang = "kotlin"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "escopo.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "lateinit_falha.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "incidente-lateinit.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "plataforma.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "ordem_init.kt"
+role = "example"
+lang = "kotlin"
