@@ -1,0 +1,2 @@
+name = "Go"
+intro = "A linguagem Go, do primeiro programa ao backend: valores e interfaces, slices, erros, goroutines, net/http e o runtime."
