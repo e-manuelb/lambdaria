@@ -1,0 +1,126 @@
+id = "kotlin-exceptions-and-preconditions"
+order = 1
+techniques = ["catch-the-specific-exception", "pass-the-cause-when-rethrowing", "use-closes-on-every-path", "require-for-arguments-check-for-state"]
+topic = "errors"
+
+[npc_look]
+skin = "#8d5a3b"
+hair = "#2f2a26"
+shirt = "#3f6f8f"
+pants = "#3a3f4b"
+hat = "#d9c36a"
+beard = false
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "lancamento.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "causa.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "incidente-pedido.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "expressoes.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "sem_checked.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "especifica.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "armadilha-captura.kt"
+role = "trap"
+lang = "kotlin"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "limpeza.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "retorno.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "incidente-arquivo.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "precondicoes.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "valor_exigido.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "esperado.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "escolha.kt"
+role = "example"
+lang = "kotlin"
