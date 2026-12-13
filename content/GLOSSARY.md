@@ -333,6 +333,10 @@ Delivery. The honorifics are in the table above.
 | Mestra Rosália Tranca | Master Rosália Tranca | `Tranca` is a bar that locks a door (the lockfile); kept as her surname |
 | Mestra Vitória Régua | Master Vitória Régua | `Régua` is a ruler; kept as her surname |
 | Mestra Leontina Cobaia | Master Leontina Cobaia | `Cobaia` is a guinea pig, a test subject; kept as her surname in both languages |
+| Mestre Ambrósio Arrimo | Master Ambrósio Arrimo | `Arrimo` is the stowing of cargo in a hold; kept as his surname |
+| Mestra Querubina Lupa | Master Querubina Lupa | `Lupa` is a magnifying glass; kept as her surname |
+| Mestre Zacarias Alçapão | Master Zacarias Alçapão | `Alçapão` is a trapdoor; kept as his surname |
+| Mestre Anselmo Enxuto | Master Anselmo Enxuto | `Enxuto` is lean, trimmed; kept as his surname |
 
 ### Epithets and qualifiers
 
@@ -388,10 +392,13 @@ if the PT word has more than one meaning.
 | afirmação | assertion | Rust: `assert!`, `assert_eq!`, `assert_ne!`; the macro itself is `assert` in both languages |
 | agregado | aggregate | DDD |
 | ajudante (de teste) | test helper | a function that sets up what tests share |
+| alinhamento | alignment | the multiple an address must have (`align_of`) |
+| alocador global | global allocator | `#[global_allocator]` |
 | alucinação | hallucination | an LLM making things up |
 | alvo | target | |
 | amarrar | bind | a `$1` placeholder gets a bound value; the PT noun `valor amarrado` is `bound value` |
 | amortizado | amortized | cost averaged over many operations, as in `ArrayList.add` |
+| amostragem (de um profiler) | sampling | a profiler that samples the call stack |
 | amostragem na cauda, amostragem na cabeça | tail sampling, head sampling | traces |
 | antifraude | anti-fraud | `antifraud` as a log tag or service name |
 | aparelho | device | a user's phone or laptop |
@@ -403,23 +410,48 @@ if the PT word has more than one meaning.
 | aviso | warning | |
 | badalada | stroke | one strike of the clock |
 | banco por teste | database per test | `#[sqlx::test]` or a never-committed transaction |
+| biblioteca padrão | standard library |  |
+| bloco `unsafe` | `unsafe` block | `unsafe` stays in English |
+| camada fina | thin layer | the seam between shared rules and browser calls |
+| casca (genérica) | shell | the thin generic wrapper around a plain function |
 | circunflexo | caret | `^1.4.2`, the default requirement |
+| cola (do wasm-bindgen) | glue | generated code on both sides of the Rust/JS border |
 | comentário de documentação / de doc | doc comment | `///` and `//!` |
+| comportamento indefinido | undefined behavior | abbreviated `UB` in both languages |
+| corrida de dados | data race |  |
 | dar a volta (inteiro) | wrap around | integer overflow without a check |
+| desalinhado | misaligned |  |
 | desligamento gracioso | graceful shutdown | stop accepting, drain, then exit |
+| desreferenciar | dereference |  |
 | drenar | drain | wait for open connections to finish without accepting new ones |
+| etiqueta (de um enum) | tag | Rust: the discriminant of an enum; elsewhere `etiqueta` stays `label` |
 | exemplo de doc | doc example | the code block in a doc comment |
 | expectativa de lint | lint expectation | `unfulfilled_lint_expectations` stays as is |
 | falhar cedo | fail fast | |
 | falso (dublê de teste) | fake | a test double the test controls; glossary already has "dublê = double" |
+| host | host | the machine you build on, as opposed to the target |
 | ignorado | ignored | Rust: a test marked `#[ignore]`, counted but not run (`ignored` in the report) |
+| informação de debug | debug info |  |
 | injeção de SQL | SQL injection | |
+| inline (fazer inline) | inline (to inline) | stays in English as a verb and a noun |
+| invólucro | wrapper | the safe function around a C call; the Rust type-level `transparent` wrapper also uses it |
 | layout (do código) | layout | |
 | lock / arquivo de lock | lockfile | `Cargo.lock` |
 | manifesto | manifest | `Cargo.toml` |
+| mediana | median |  |
 | membro (do workspace) | member | a crate listed in the workspace |
 | metade de leitura, metade de escrita | read half, write half | the two parts of a socket after the split |
+| monomorfização | monomorphization | Rust: one compiled copy of a generic per concrete type |
+| nicho | niche | Rust: a bit pattern a type never holds, reused for `None` |
 | nível de lint | lint level | `allow`, `warn`, `deny`, `forbid`, `expect` stay in English |
+| orçamento (de tamanho) | budget | `size budget`; `orçamento` alone is `budget` |
+| perfil de tamanho | size profile | a Cargo profile tuned for small output |
+| pilha dobrada | folded stack | one line per distinct stack, frames joined by `;`, then a count |
+| ponteiro cru | raw pointer | `*const T`, `*mut T` |
+| ponteiro gordo | fat pointer | Rust: a pointer plus extra data (a `dyn` reference has the address and the vtable) |
+| ponteiro pendente | dangling pointer | `pendente` in adjective use |
+| ponto quente | hot spot | the code where most time goes |
+| Porão do Alçapão | Trapdoor Cellar | NPC hall of master 03 |
 | portão (do pipeline) | gate | one step that must pass in CI |
 | prazo de graça | grace deadline | the time allowed to drain before the rest is aborted; not `prazo` as a plain `deadline` |
 | falácias da computação distribuída | fallacies of distributed computing | the eight false beliefs about networks |
@@ -501,18 +533,23 @@ if the PT word has more than one meaning.
 | ponto a ponto | point-to-point | a messaging channel |
 | ponto sem volta | point of no return | saga |
 | Porto | Harbor | the Networking region, referenced from other masters |
+| pré-condição | precondition |  |
+| preenchimento (de bytes) | padding | unused bytes between fields; plain `preenchimento` outside memory layout is not covered |
 | prefeitura | city hall | the municipal system a consumer calls |
 | presença | presence | chat: who is online |
 | primário, secundário | primary, secondary | leader-follower roles |
 | purge por etiqueta | purge by tag | Surrogate-Key or Cache-Tag |
 | Quartel | Barracks | the Master-at-Arms' post in the OWASP master |
+| realocação | reallocation | a `Vec` moving to a bigger heap block |
 | régua de cobrança | dunning schedule | the collections context |
 | relé | relay | a panel title in the Scale & Observability boss |
 | relógio falso | fake clock | clock read through a trait, controlled by the test |
 | relógio vetorial | vector clock |  |
 | réplica síncrona, réplica assíncrona | synchronous replica, asynchronous replica | |
 | requisito de versão | version requirement | the range of versions a dependency accepts |
+| rodada | run | one repetition of a benchmark |
 | roteiro (mock) | script | Mockito stubbing: a mock follows a script |
+| ruído | noise | in a measurement |
 | salvo-conduto | safe-conduct | a pass that travels with the bearer; OAuth/JWT imagery |
 | sem culpados | blameless | `postmortem sem culpados` is `blameless postmortem` |
 | sem estado | stateless | |
@@ -747,12 +784,16 @@ if the PT word has more than one meaning.
 | sobreajuste | overfitting | machine learning |
 | sobrecarga | overload | Java method overloading is `overloading` |
 | sobrescrever, sobrescrita | override, overriding | Java method overriding; overloading is `sobrecarga` |
+| soma de conferência | checksum |  |
 | subida | startup | an application starting up |
 | tabela | table | |
 | tamanho | size | |
+| tamanho em gzip | gzip size | what the player downloads |
 | tarefa | task | |
 | taxa | rate | a fee is `fee` |
 | taxa de queima | burn rate | `alerta por taxa de queima` is `burn-rate alert` |
+| tempo próprio | own time | samples whose last frame is the function; `tempo com filhos` is `time with callees` |
+| terminador NUL | NUL terminator |  |
 | teste | test | |
 | teste de integração | integration test | Rust: a file in `tests/`, built as a crate of its own |
 | teste unitário | unit test | Rust: a `#[test]` in a `mod tests` beside the code |
@@ -770,9 +811,11 @@ if the PT word has more than one meaning.
 | transferência de estado | state transfer | an event that carries the state, not just a notification |
 | trava | lock | |
 | trecho | chunk | RAG: a piece of a document that is indexed and retrieved; a piece of code or text is a `snippet`; a contiguous part of an array is a `subarray` |
+| triple de alvo | target triple | `triple` kept in PT |
 | troca de primário | primary switch | |
 | troco | change | money given back; the coin-change problem |
 | tumba | tombstone | an LSM delete marker |
+| unidade de codegen | codegen unit | `codegen-units` |
 | Usina | Plant | the Scale & Observability region, referenced from other masters |
 | usuário | user | |
 | Vale | the Spring island | a reference to the Spring island from another master's text |
@@ -787,6 +830,7 @@ if the PT word has more than one meaning.
 | virada | cutover | switching traffic to the new system |
 | vitrine | storefront | a shop's display page; the cache key `vitrine:...` is `storefront:...` |
 | vizinho | neighbor | graphs; `vizinho mais próximo` is `nearest neighbor` |
+| vtable | vtable | stays in English; the table of methods behind a `dyn` |
 
 ## Terms that stay in English
 
@@ -802,9 +846,12 @@ into PT when editing PT text either.
 | architecture quantum, quantum | the smallest independently deployed part with its own data and characteristics |
 | backfill | a migration that fills a new column in batches |
 | backoff | |
+| black_box |  |
 | connascence | two pieces are connascent when changing one forces a change in the other |
 | fitness function | an automated check of an architecture characteristic |
+| micro benchmark |  |
 | pass-through coupling | passing data through a component that does not use it |
+| profiler |  |
 | trade-off | |
 | batch | PT also uses `lote`; both are `batch` in EN |
 | bean | Spring |

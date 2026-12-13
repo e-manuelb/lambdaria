@@ -1,0 +1,143 @@
+id = "rust-zero-cost-and-memory-layout"
+order = 1
+techniques = ["static-dispatch-on-the-hot-path", "box-the-rare-large-variant", "order-repr-c-fields-by-size", "lean-on-niches", "reserve-capacity-up-front", "reuse-buffers-with-clear", "keep-the-generic-shell-thin"]
+topic = "runtime-performance"
+
+[npc_look]
+skin = "#b9825a"
+hair = "#4a3b32"
+shirt = "#3e6b7a"
+pants = "#3a3a44"
+hat = "#c9a24a"
+beard = true
+beard_color = "#4a3b32"
+glasses = false
+
+[[chapters]]
+index = 1
+prerequisites = ["rust-generics-traits", "rust-trait-objects"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "estatico_ou_dyn.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin estatico_ou_dyn"
+
+[[chapters.files]]
+name = "uma_copia_por_tipo.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin uma_copia_por_tipo"
+
+[[chapters]]
+index = 2
+prerequisites = ["rust-structs-enums-match"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "tamanhos.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin tamanhos"
+
+[[chapters.files]]
+name = "ordem_dos_campos.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin ordem_dos_campos"
+
+[[chapters.files]]
+name = "tamanho_do_enum.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin tamanho_do_enum"
+
+[[chapters.files]]
+name = "armadilha.rs"
+role = "trap"
+lang = "rust"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+prerequisites = ["rust-smart-pointers"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "nichos.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin nichos"
+
+[[chapters.files]]
+name = "estado_com_direcao.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin estado_com_direcao"
+
+[[chapters]]
+index = 4
+prerequisites = ["rust-vec-string-hashmap"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "crescimento_do_vec.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin crescimento_do_vec"
+
+[[chapters.files]]
+name = "com_capacidade.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin com_capacidade"
+
+[[chapters.files]]
+name = "reaproveita_buffer.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin reaproveita_buffer"
+
+[[chapters.files]]
+name = "incidente-realocacao.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "dicas_de_inline.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --release --bin dicas_de_inline"
+
+[[chapters.files]]
+name = "casca_fina.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin casca_fina"

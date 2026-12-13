@@ -1,0 +1,125 @@
+id = "rust-profiling-and-benchmarks"
+order = 2
+techniques = ["measure-in-release", "black-box-the-work", "profile-the-widest-bar", "count-allocator-calls", "compare-medians-not-runs"]
+topic = "runtime-performance"
+
+[npc_look]
+skin = "#b98a6a"
+hair = "#5a3d2b"
+shirt = "#2f6f6a"
+pants = "#34343f"
+hat = "#c9a24a"
+glasses = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "verificacoes_ocultas.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin verificacoes_ocultas"
+
+[[chapters.files]]
+name = "verificacoes_ocultas_release.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --release --bin verificacoes_ocultas_release"
+
+[[chapters.files]]
+name = "incidente-build-debug.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "microbench.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --release --bin microbench"
+
+[[chapters.files]]
+name = "efeito_black_box.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --release --bin efeito_black_box"
+
+[[chapters.files]]
+name = "armadilha.rs"
+role = "trap"
+lang = "rust"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "passos_por_fase.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin passos_por_fase"
+
+[[chapters.files]]
+name = "pilhas_dobradas.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin pilhas_dobradas"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "contar_alocacoes.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin contar_alocacoes"
+
+[[chapters.files]]
+name = "orcamento_alocacoes.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin orcamento_alocacoes"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "mediana_ou_media.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin mediana_ou_media"
+
+[[chapters.files]]
+name = "rodadas_ruidosas.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin rodadas_ruidosas"
