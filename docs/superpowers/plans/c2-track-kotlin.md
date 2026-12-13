@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. In this project, the Tech Lead bot delegates code and tooling tasks to the Dev bot and content tasks to the Conteúdo bot (the content author). The QA Lambdaria bot validates the code task (Task 1). The **QA Conteúdo** bot validates every content task (Task 2 onward, including the close). No task in this plan is visual, so the Designer bot reviews nothing.
 
-> **Status:** Approved provisionally by the Tech Lead on 2026-12-13 (owner review pending).
+> **Status:** Approved by the Tech Lead on 2026-12-13. The owner delegated tracks C2–C9 to the Tech Lead (2026-12-13); both former open questions are decided below.
 
 **Goal:** the Kotlin track is playable on staging, in PT and EN. It has 8 islands (spec 7.2's minimum curriculum) with 31 masters and one boss per island. Every shown output comes from really running the code with a pinned Kotlin compiler. The 95 core masters also get their Kotlin variants: code blocks, language-bound chapters and the quiz questions that show code. A player on the Kotlin track sees Kotlin everywhere it exists.
 
@@ -55,7 +55,7 @@ ADRs 003, 004, 013, 014, 015, 017, 029, 031, 033, 034, 035 and 040.
   - no secrets or personal data;
   - the trailer `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>` on every commit, in both repositories;
   - no AI attribution in PR titles, bodies or comments, and no "Generated with…" lines or session links.
-- **Licenses (spec 12.6):** lessons in `content/kotlin/` are CC BY-SA 4.0 (the existing `content/LICENSE`). Code in `crates/` is MIT OR Apache-2.0. Libraries in the Kotlin pin table are examples-only tools, never Lambdaria dependencies and never shipped (see choice 9 and open question 2).
+- **Licenses (spec 12.6):** lessons in `content/kotlin/` are CC BY-SA 4.0 (the existing `content/LICENSE`). Code in `crates/` is MIT OR Apache-2.0. Libraries in the Kotlin pin table are examples-only tools, never Lambdaria dependencies and never shipped (see choice 9 and decision 2).
 - **The split between the repositories is absolute (ADR 004, spec 7.3).**
   - No question, option, answer, bug line, `why`, hint, trap code, incident log or boss attack goes into `content/`, into the client, or into this plan.
   - This plan names traps and incidents by **topic only**.
@@ -158,7 +158,7 @@ Eight islands, one per topic of spec 7.2's minimum curriculum, in its order.
 - **DSLs, extension functions and scope functions** are spread where they are used: extensions in `fundamentals` 03; scope functions, lambdas with receiver and type-safe builders in `collections` 04; the Ktor routing DSL in `backend` 01; the Gradle Kotlin DSL in `tooling` 01.
 - **Java interop** becomes island 8 with the JVM runtime and performance (`inline`, `reified`, sequences, boxing, bytecode). **Gradle and testing** become island 7.
 - **Errors** gets its own island of 3 masters, like C1.
-- **The backend framework is Ktor** (spec 7.2: "Ktor/Spring"). Spring with Kotlin is already covered by the Java track's `spring` island and `kotlin-for-java`; see open question 1.
+- **The backend framework is Ktor** (spec 7.2: "Ktor/Spring"). Spring with Kotlin is already covered by the Java track's `spring` island and `kotlin-for-java`; see decision 1.
 
 The PT names are proposals. Conteúdo adds them to `content/GLOSSARY.md` in Task 2 and may refine them there.
 
@@ -394,7 +394,7 @@ pub trait Runner {
   - `prepare` writes one generated `pom.xml` for the pins the run uses, resolves them with a pinned `maven-dependency-plugin` (the Java runner's `DEPENDENCY_PLUGIN`), and compares the resolved set with `lock.txt`. Any jar or checksum not in the lock stops the run and names it. Adding or bumping a library is a Dev PR that updates the table and the lock together.
   - Each example's classpath is the stdlib plus the transitive closure of **its own** pins only, so an undeclared import does not compile.
   - **The initial table** covers the curriculum: `kotlin-stdlib` (implicit, always on), `coroutines` (`kotlinx-coroutines-core`), `coroutines-test`, `serialization-json` (`kotlinx-serialization-json` plus the serialization compiler plugin, `plugin = true`), `ktor-server` (core, Netty engine, content negotiation, kotlinx JSON, status pages, call logging, rate limit, WebSockets), `ktor-test` (`ktor-server-test-host`, `ktor-client-content-negotiation`), `exposed` (core, JDBC), `postgresql` (the JDBC driver), `hikari`, `kotlin-test-junit5`, `junit-console` (the JUnit Platform console launcher), `slf4j-simple` (so Ktor and Exposed log to a fixed format) and `jspecify` (the Java interop island). No benchmark library: see choice 10.
-  - The PR lists every license in the lock. MIT, Apache-2.0, BSD and similar permissive licenses are accepted. JUnit 5 is EPL-2.0; it stays in the table only if the owner accepts it (open question 2). Until then, `kotlin-unit-tests` and `kotlin-testing-coroutines-and-fakes` are not delegated.
+  - The PR lists every license in the lock. MIT, Apache-2.0, BSD and similar permissive licenses are accepted. JUnit 5 is EPL-2.0 and is accepted for examples only (decision 2 below).
 - **Compiling.**
   - Each example compiles into its own output folder `ex-<index>/`, with its file written under the heading's name (so `preco.kt` gives `PrecoKt` and stack traces say `preco.kt`).
   - **Batch compile in `prepare`.** Starting a JVM and warming the compiler costs seconds per file. The suggested design compiles every example of the run in one long-lived JVM, calling the compiler once per example through a small driver, and keeps each example's diagnostics and exit code apart. Compile-only examples are compiled one by one when judged, like Rust's `cargo build` members. The Dev may choose another design if it meets the time limits in "Done when".
@@ -921,7 +921,6 @@ The work goes island by island, in order: the island's masters in their `NN` ord
 - **Traps:** a test with no assertion. **Incidents:** a CI log where a test passed because its exception was caught.
 - **See it in:** no Lambdaria link. Compare: `crates/content/tests/`.
 - **Reference:** Kotlin docs "Test code using JUnit in JVM" (`jvm-test-using-junit.html`); KiA2 ch. 18, appendix C.
-- **Gate:** open question 2 (JUnit's license) must be answered before this task is delegated.
 
 **Task 34 · 03 `kotlin-testing-coroutines-and-fakes`**
 - **Chapters:**
@@ -1041,7 +1040,7 @@ The format already exists (ADR 035, C1 Tasks 3 and 4), so these need only Task 1
 | 47 | Algorithms | 16–17 | about 6 (`algo-rolling-hash`, `algo-collections`) | small in masters, heavy in bound chapters |
 | 48 | Algorithms | 18–21 | 0 | |
 | 49 | Algorithms | 22–25 | about 6 (`coding-bits`, `coding-practical-java`) | |
-| 50 | Delivery | 01–05 | about 3 (`testing`, `containers-12-factor`) | `testing` needs open question 2 answered |
+| 50 | Delivery | 01–05 | about 3 (`testing`, `containers-12-factor`) | `testing` uses JUnit 5 (decision 2) |
 | 51 | Delivery | 06–09 | 0 | |
 | 52 | Data | 01–04 | about 6 (`transactions-acid`, `orm-jpa-n1`) | the Kotlin N+1 chapter uses Exposed |
 | 53 | Data | 05–08 | about 1 | |
@@ -1131,7 +1130,7 @@ Each choice is the simplest one and easy to undo. Each one is recorded in ADR 03
 6. **Core variants come after the track.** The track is the Kotlin player's main path, and core batches collide with C1's core batches on the same files; doing the track first keeps the two content fronts apart for longer.
 7. **PT code uses Portuguese identifiers in ASCII.** The C0 rule; ASCII also keeps class names and stack traces portable.
 8. **The compiler comes from Maven Central and runs on the Java job's JDK.** One cache and one download source for the compiler and the libraries; a reader's JDK matches the lessons'.
-9. **Libraries come from one pin table plus a committed lock with checksums, resolved transitively.** An example lists pin names only, as Rust lists crate names. Adding a library is a Dev PR. JUnit (EPL-2.0) is the one non-permissive license and waits for the owner (open question 2).
+9. **Libraries come from one pin table plus a committed lock with checksums, resolved transitively.** An example lists pin names only, as Rust lists crate names. Adding a library is a Dev PR. JUnit (EPL-2.0) is the one non-permissive license, accepted for examples only (decision 2).
 10. **No benchmark library (no JMH).** Performance examples print deterministic facts (bytecode, element counts, allocations by count), as C1 did. A timing, if ever needed, goes into the varies list with a reason.
 11. **The Kotlin runner is a dated section of ADR 034, not a new ADR.** ADR 034 already says the next tracks add a file under `run/`; a section keeps all runner rules in one place and avoids an ADR number clash with M4 work in flight.
 12. **Gradle is taught, not run.** Its files and commands are shown without outputs. Running Gradle per example would cost minutes and network access per run.
@@ -1142,22 +1141,21 @@ Each choice is the simplest one and easy to undo. Each one is recorded in ADR 03
 17. **"See it in" never points at a Lambdaria file as Kotlin.** Lambdaria has no Kotlin code. Where a Rust file of Lambdaria shows the same idea, the task names it as a comparison, by path; otherwise the task says "no Lambdaria link".
 18. **No island map work.** Kotlin islands use the generic island and arena of M4 Task 17, tinted by the Kotlin biome (lilac, spec 6.1). An own Kotlin island map would be a Designer and Dev task added later only if the owner asks.
 
-## Open questions for the owner
+## Decisions (formerly open questions)
 
-One at a time, each with the Tech Lead's recommendation.
+Decided by the Tech Lead on 2026-12-13, under the owner's delegation of tracks C2–C9.
 
 1. **The backend framework of the Kotlin track: Ktor or Spring Boot?** Spec 7.2 says "Ktor/Spring".
-   - **Recommendation: Ktor** (island 6 as planned).
+   - **Decided: Ktor** (island 6 as planned).
    - Spring with Kotlin is already taught by the Java track's `spring` island (19 masters) and `kotlin-for-java`; Ktor is the Kotlin-first framework and fits coroutines, which island 5 has just taught.
    - Ktor runs in-process in tests (`testApplication`), so the examples need no port and stay fast.
    - The other option (Spring Boot with Kotlin) would repeat much of the `spring` island and pull a large jar set into the pin table.
 2. **May the Kotlin examples' pin table include JUnit 5, whose license is EPL-2.0?**
-   - **Recommendation: yes, for examples only.** JUnit is never a Lambdaria dependency and never shipped; it is only run in CI to produce the outputs of the test lessons, like a compiler. The lesson code that calls its API is the lesson's own (CC BY-SA 4.0). Every other pin is MIT, Apache-2.0 or BSD.
+   - **Decided: yes, for examples only.** JUnit is never a Lambdaria dependency and never shipped; it is only run in CI to produce the outputs of the test lessons, like a compiler. The lesson code that calls its API is the lesson's own (CC BY-SA 4.0). Every other pin is MIT, Apache-2.0 or BSD.
    - If no: `kotlin-unit-tests` and `kotlin-testing-coroutines-and-fakes` show test code without running it (outputs written as `text` blocks with no `output` check), which breaks the "every output is real" rule for those two masters. The alternative Kotest also runs on the JUnit Platform, so it does not avoid EPL-2.0.
-   - Until this is answered, Tasks 33 and 34 (and the `testing` chapters of core batch 50) are not delegated; everything else proceeds.
 
 ---
 
 **ADRs changed in C2:** 034 gains the section "Kotlin (C2 Task 1)". No new ADR.
 
-**Owner actions:** the two questions above. No new accounts, secrets or spending. The `kotlin-examples` job runs on free GitHub-hosted runners in the public repository, the PostgreSQL service in CI is free, and the Conteúdo bot uses the existing GitHub access to both repositories.
+**Owner actions:** none. No new accounts, secrets or spending. The `kotlin-examples` job runs on free GitHub-hosted runners in the public repository, the PostgreSQL service in CI is free, and the Conteúdo bot uses the existing GitHub access to both repositories.
