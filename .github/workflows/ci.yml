@@ -54,6 +54,31 @@ jobs:
           --health-retries 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # On a pull request this is the merge commit; its first parent is
+          # the base tip, so two commits are enough to list what changed.
+          fetch-depth: 2
+
+      # Decides how much to run. Push to main always runs everything (the
+      # deploy waits for this check). A pull request that changes only files
+      # under content/ runs only the content check; the examples run in the
+      # `content` workflow. The job and its check name stay the same, so
+      # `ci` always reports a result. Any other change keeps the full CI.
+      - name: Scope
+        id: scope
+        run: |
+          full=true
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            outside=$(git diff --name-only HEAD^1 HEAD | grep -v '^content/' || true)
+            if [ -z "$outside" ]; then
+              full=false
+              echo "Content-only pull request: running the content check only."
+            else
+              echo "Files outside content/:"
+              echo "$outside"
+            fi
+          fi
+          echo "full=$full" >> "$GITHUB_OUTPUT"
 
       # Installs the toolchain set in rust-toolchain.toml, with rustfmt,
       # clippy and the wasm32-unknown-unknown target.
@@ -65,19 +90,24 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       - name: Format
+        if: steps.scope.outputs.full == 'true'
         run: cargo fmt --check
 
       - name: Clippy
+        if: steps.scope.outputs.full == 'true'
         run: cargo clippy --all-targets -- -D warnings
 
       # The local-only dev login (ADR 023) must keep compiling cleanly too.
       - name: Clippy (server with dev-login)
+        if: steps.scope.outputs.full == 'true'
         run: cargo clippy -p lambdaria-server --all-targets --features dev-login -- -D warnings
 
       - name: Clippy (client on wasm32)
+        if: steps.scope.outputs.full == 'true'
         run: cargo clippy -p lambdaria-client --target wasm32-unknown-unknown -- -D warnings
 
       - name: Test
+        if: steps.scope.outputs.full == 'true'
         # The database tests need DATABASE_URL; without it they fail, so CI
         # can never skip them silently.
         env:
@@ -88,6 +118,7 @@ jobs:
       # million walks, too slow for the debug run above, so this one runs
       # in release. The exact filter plus the count check make sure it ran.
       - name: Walk property (every plaza pair)
+        if: steps.scope.outputs.full == 'true'
         run: |
           out=$(cargo test --release -p lambdaria-shared --lib -- --ignored --exact walk::tests::bounded_steps_on_every_plaza_pair)
           echo "$out"
@@ -95,6 +126,7 @@ jobs:
 
       # The same property on every built-in island and arena map (M4).
       - name: Walk property (every island pair)
+        if: steps.scope.outputs.full == 'true'
         run: |
           out=$(cargo test --release -p lambdaria-shared --lib -- --ignored --exact map::tests::bounded_steps_on_every_island_pair)
           echo "$out"
@@ -104,6 +136,7 @@ jobs:
       # the test run above; this names the check that `/auth/dev` is then
       # absent (404), so it can't be dropped by accident (ADR 023).
       - name: Release build has no dev login
+        if: steps.scope.outputs.full == 'true'
         env:
           DATABASE_URL: postgres://lambdaria:lambdaria-ci@localhost:5432/lambdaria
         # A filter that matches nothing would pass with 0 tests, so the
@@ -115,6 +148,7 @@ jobs:
 
       # The dev login's own tests, which exist only with the feature.
       - name: Test (server with dev-login)
+        if: steps.scope.outputs.full == 'true'
         env:
           DATABASE_URL: postgres://lambdaria:lambdaria-ci@localhost:5432/lambdaria
         run: cargo test -p lambdaria-server --features dev-login
@@ -122,6 +156,7 @@ jobs:
       # lambdaria-shared runs on both server and browser, so it must not
       # depend on runtime- or browser-specific crates.
       - name: Shared crate purity
+        if: steps.scope.outputs.full == 'true'
         # `cargo tree` runs on its own first, so if it fails (a renamed crate,
         # a broken manifest) the step fails instead of grep seeing no input
         # and passing.
@@ -138,6 +173,7 @@ jobs:
         run: cargo run -p lambdaria-content --locked -- check content
 
       - name: Install trunk
+        if: steps.scope.outputs.full == 'true'
         run: |
           curl -fsSL -o trunk.tar.gz \
             "https://github.com/trunk-rs/trunk/releases/download/${TRUNK_VERSION}/trunk-x86_64-unknown-linux-gnu.tar.gz"
@@ -147,10 +183,12 @@ jobs:
           trunk --version
 
       - name: Build client (release)
+        if: steps.scope.outputs.full == 'true'
         working-directory: crates/client
         run: trunk build --release
 
       - name: Report .wasm size
+        if: steps.scope.outputs.full == 'true'
         working-directory: crates/client
         # Written to the job summary and to the log (`tee`), so the numbers
         # can also be read from the API.
