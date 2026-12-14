@@ -6,6 +6,7 @@
 //! lambdaria-content stats --content <dir> --quiz <dir> [--json]
 //! lambdaria-content stats --quiz <dir> --by-tag [--json]
 //! lambdaria-content check-quiz --content <dir> --quiz <dir> [--write-baseline]
+//! lambdaria-content import-check --content <dir> --quiz <dir>
 //! lambdaria-content pair --quiz <dir> --island <track>/<island> [--n 10] --seed <u64>
 //! lambdaria-content convert-atlas --snapshot <file> --content <dir> --quiz <dir> [--only <track>/<island>]
 //! lambdaria-content run-examples <content-dir> [--lang pt|en] [--only <island>] [--track java|rust|kotlin|python|js-ts]
@@ -15,6 +16,12 @@
 //! `convert-atlas` is one-shot: it was run once for C0. A re-run overwrites
 //! the reviewed question tags and `bound` fields, because the content files
 //! are now the source of truth (ADR 016).
+//!
+//! `import-check` runs exactly the checks of the server's content import
+//! (`lambdaria-server import` on deploy): the lesson and quiz checks with
+//! the baselines, where a quiz master or boss that `content/` does not have
+//! yet is skipped with a warning instead of failing. The quiz CI runs it, so
+//! a pair the deploy would refuse is caught before it merges.
 //!
 //! `run-examples --masters` runs only the examples of the named masters
 //! (`core/ai/01-llms-rag,java/jvm/01-java-code-to-jvm`); the `content`
@@ -32,11 +39,12 @@ use std::time::Instant;
 
 use lambdaria_content::baseline::GAPS_BASELINE;
 use lambdaria_content::check::{self, Report};
+use lambdaria_content::cross::QuizOnly;
 use lambdaria_content::gaps::{self, GapCheck};
 use lambdaria_content::run::{self, Verdict, rust};
 use lambdaria_content::stats::{QuizStats, Stats, TagStats};
 use lambdaria_content::varies::VariesList;
-use lambdaria_content::{atlas, cross, lesson, pair, quiz};
+use lambdaria_content::{atlas, bundle, cross, lesson, pair, quiz};
 use lambdaria_shared::content::{Lang, Track};
 
 const USAGE: &str = "usage:
@@ -51,6 +59,10 @@ const USAGE: &str = "usage:
                                                  check lambdaria-quiz against content/; exit 1 on errors.
                                                  --write-baseline first records every current gap
                                                  finding in <quiz>/checks/gaps-baseline.toml
+  lambdaria-content import-check --content <dir> --quiz <dir>
+                                                 run the server import's checks on the pair, without a
+                                                 database; quiz-only masters and bosses are skipped
+                                                 with a warning. Exit 1 on errors
   lambdaria-content pair --quiz <dir> --island <track>/<island> [--n 10] --seed <u64>
                                                  print a seeded sample of questions, PT and EN paired
   lambdaria-content convert-atlas --snapshot <file> --content <dir> --quiz <dir> [--only <track>/<island>]
@@ -108,6 +120,10 @@ enum Command {
         content: PathBuf,
         quiz: PathBuf,
         write_baseline: bool,
+    },
+    ImportCheck {
+        content: PathBuf,
+        quiz: PathBuf,
     },
     Pair {
         quiz: PathBuf,
@@ -209,6 +225,13 @@ fn parse_args(args: &[String]) -> Result<Command, String> {
                 content: required(&flags, "content")?.into(),
                 quiz: required(&flags, "quiz")?.into(),
                 write_baseline: flags.contains_key("write-baseline"),
+            })
+        }
+        ["import-check", rest @ ..] => {
+            let flags = flags(rest, &["content", "quiz"], &[])?;
+            Ok(Command::ImportCheck {
+                content: required(&flags, "content")?.into(),
+                quiz: required(&flags, "quiz")?.into(),
             })
         }
         ["pair", rest @ ..] => {
@@ -322,6 +345,7 @@ fn main() -> ExitCode {
                 &report,
             )
         }
+        Command::ImportCheck { content, quiz } => run_import_check(&content, &quiz),
         Command::Pair {
             quiz,
             island,
@@ -561,6 +585,42 @@ fn write_gaps_baseline(content: &Path, quiz: &Path) -> bool {
     }
 }
 
+/// Builds the bundle exactly as the server's import does and prints each
+/// error, the skipped quiz-only items and a summary line.
+///
+/// The atlas base URL is `None`, as on staging, where
+/// `LAMBDARIA_ATLAS_BASE_URL` is not set. It only goes into the lesson views
+/// and the digest, never into a check, so it cannot change the verdict.
+fn run_import_check(content: &Path, quiz: &Path) -> ExitCode {
+    let what = format!("import-check {} {}", content.display(), quiz.display());
+    // Book ch. 9 (Result): `build` gives either the bundle or every error
+    // it found; `match` handles both arms, so neither can be forgotten.
+    // `ContentError`'s message names a path, a line and an id, never a text
+    // of the quiz (ADR 015), so it is safe in a public log.
+    match bundle::build(content, Some(quiz), None, QuizOnly::Skip) {
+        Ok(bundle) => {
+            for warning in &bundle.skipped {
+                eprintln!("WARNING {warning}");
+            }
+            println!(
+                "lambdaria-content {what}: import check: ok, {} skipped",
+                bundle.skipped.len()
+            );
+            ExitCode::SUCCESS
+        }
+        Err(errors) => {
+            for error in &errors {
+                eprintln!("error: {error}");
+            }
+            println!(
+                "lambdaria-content {what}: import check: {} errors",
+                errors.len()
+            );
+            ExitCode::FAILURE
+        }
+    }
+}
+
 /// Prints the report's lines to stderr and a summary line to stdout.
 fn print_report(what: &str, report: &Report) -> ExitCode {
     // `Report` implements `Display`, so `{report}` prints all its lines.
@@ -756,6 +816,27 @@ mod tests {
             })
         );
         assert!(parse_args(&args(&["check-quiz", "--content", "c"])).is_err());
+        assert_eq!(
+            parse_args(&args(&["import-check", "--quiz", "q", "--content", "c"])),
+            Ok(Command::ImportCheck {
+                content: "c".into(),
+                quiz: "q".into(),
+            })
+        );
+        // Both trees are required, and nothing else is accepted.
+        assert!(parse_args(&args(&["import-check", "--content", "c"])).is_err());
+        assert!(parse_args(&args(&["import-check", "--quiz", "q"])).is_err());
+        assert!(
+            parse_args(&args(&[
+                "import-check",
+                "--content",
+                "c",
+                "--quiz",
+                "q",
+                "--write-baseline"
+            ]))
+            .is_err()
+        );
         assert!(
             parse_args(&args(&[
                 "pair", "--quiz", "q", "--island", "i", "--seed", "x"
