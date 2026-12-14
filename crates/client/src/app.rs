@@ -34,7 +34,7 @@ use crate::net::{self, ConnStatus, Link, SERVER_URL};
 use crate::receipts::{self, Claimed};
 use crate::safety::{REPORT_TIMEOUT_MS, Safety};
 use crate::scene::{self, Scene, SceneHud};
-use crate::study::battle::BattlePlay;
+use crate::study::battle::{BattlePlay, Screen as BattleScreen};
 use crate::study::chapter::ChapterPlay;
 use crate::study::{Finished, Study};
 use crate::ui::account_menu::{
@@ -381,6 +381,12 @@ pub fn App() -> impl IntoView {
     let battle_play = RwSignal::new(None::<BattlePlay>);
     // Where the battle was opened from: its "Back" returns there.
     let battle_from = StoredValue::new(BattleFrom::Catalog);
+    // A `BossStarted` no battle screen waits for: the screen for it opens
+    // further down (`start_battle`'s neighbour), then takes the frame.
+    let server_fight = RwSignal::new(None::<ServerMsg>);
+    // The boss whose battle was closed before the server's `BossStarted`
+    // came: that late answer opens nothing.
+    let left_waiting = StoredValue::new(None::<BossId>);
     let boss_art: BossArtSlot = StoredValue::new_local(BossArt::default());
     let welcomes = StoredValue::new(0_u32);
     let progress_seen = StoredValue::new(false);
@@ -852,11 +858,21 @@ pub fn App() -> impl IntoView {
             // told, and a guest keeps its receipt.
             ServerMsg::BossStarted { boss, .. } => {
                 fighting.set_value(Some(boss.clone()));
-                battle_play.update(|p| {
-                    if let Some(p) = p {
-                        p.on_server(&msg);
-                    }
-                });
+                // The server is the judge of which fight is on: a fight no
+                // screen waits for (a catalog re-fight after the arena's
+                // last victory) gets its own screen.
+                if left_waiting.get_value().as_ref() == Some(boss) {
+                    left_waiting.set_value(None);
+                } else if battle_play.with_untracked(|p| BattlePlay::needs_screen(p.as_ref(), boss))
+                {
+                    server_fight.set(Some(msg.clone()));
+                } else {
+                    battle_play.update(|p| {
+                        if let Some(p) = p {
+                            p.on_server(&msg);
+                        }
+                    });
+                }
             }
             ServerMsg::BossTurn { .. }
             | ServerMsg::BossResult { .. }
@@ -1610,6 +1626,17 @@ pub fn App() -> impl IntoView {
         });
     });
     let drawer: Drawer = StoredValue::new_local(draw_portrait);
+    // Leaves the fight on the server, if one is on or asked for.
+    let leave_fight = move || {
+        battle_play.with_untracked(|p| {
+            if let Some(p) = p.as_ref().filter(|p| p.in_fight()) {
+                send_study.run(ClientMsg::LeaveBoss);
+                if *p.screen() == BattleScreen::Waiting {
+                    left_waiting.set_value(Some(p.boss().clone()));
+                }
+            }
+        });
+    };
     let close_lessons = Callback::new(move |()| {
         // Closing the IDE drops the chapter on the server too.
         if let Some(msg) = chapter_play.with_untracked(|p| p.as_ref().and_then(ChapterPlay::leave))
@@ -1618,15 +1645,15 @@ pub fn App() -> impl IntoView {
         }
         chapter_play.set(None);
         // Closing the battle leaves the fight on the server.
-        if battle_play.with_untracked(|p| p.as_ref().is_some_and(BattlePlay::in_fight)) {
-            send_study.run(ClientMsg::LeaveBoss);
-        }
+        leave_fight();
         battle_play.set(None);
         lessons.set(None);
     });
     // Starts the fight against `boss` on the server, on its screen. A boss
     // still locked is refused, and the screen lists what is missing.
-    let start_battle = move |boss: BossId, from: BattleFrom| {
+    // `started` is the server's `BossStarted` when it began the fight
+    // without this screen asking: nothing is sent then.
+    let start_battle = move |boss: BossId, from: BattleFrom, started: Option<ServerMsg>| {
         let info = outline.with_untracked(|o| match o {
             Load::Ready(o) => BattleInfo::find(o, &boss),
             _ => None,
@@ -1639,28 +1666,48 @@ pub fn App() -> impl IntoView {
                 .as_ref()
                 .is_some_and(|scene| scene.is_night(page_now_ms()))
         });
-        let (mut play, msg) = BattlePlay::start(boss);
-        if !send_study.run(msg) {
+        let (mut play, msg) = match &started {
+            Some(_) => (BattlePlay::following(boss), None),
+            None => {
+                let (play, msg) = BattlePlay::start(boss);
+                (play, Some(msg))
+            }
+        };
+        if msg.is_some_and(|msg| !send_study.run(msg)) {
             play.on_disconnect();
         }
+        if let Some(started) = &started {
+            play.on_server(started);
+        }
+        left_waiting.set_value(None);
         battle_play.set(Some(play));
         battle_from.set_value(from);
         lessons.set(Some(Lessons::Battle(Box::new(info), night)));
         load_techniques();
     };
+    // A fight the server started that no screen waited for: its screen
+    // opens on it, and "Back" goes to the catalog.
+    Effect::new(move |_| {
+        if let Some(started) = server_fight.get() {
+            server_fight.set(None);
+            if let ServerMsg::BossStarted { boss, .. } = &started {
+                start_battle(boss.clone(), BattleFrom::Catalog, Some(started.clone()));
+            }
+        }
+    });
     // A fight asked for on the arena's mark: its battle, whose "Back"
     // returns to the arena.
     Effect::new(move |_| {
         if let Some(boss) = mark_fight.get() {
             mark_fight.set(None);
-            start_battle(boss, BattleFrom::Mark);
+            start_battle(boss, BattleFrom::Mark, None);
         }
     });
     // Book ch. 13 (closures as handlers): each callback is a closure the
     // catalog or the dialogue calls; it captures only `Copy` handles.
     let catalog_actions = CatalogActions {
         open_master,
-        fight: Callback::new(move |boss| start_battle(boss, BattleFrom::Catalog)),
+        fight: Callback::new(move |boss| start_battle(boss, BattleFrom::Catalog, None)),
         retry: Callback::new(move |()| load_outline()),
         sign_in: on_sign_in,
         close: close_lessons,
@@ -1668,9 +1715,7 @@ pub fn App() -> impl IntoView {
         art: boss_art,
     };
     let to_catalog = Callback::new(move |()| {
-        if battle_play.with_untracked(|p| p.as_ref().is_some_and(BattlePlay::in_fight)) {
-            send_study.run(ClientMsg::LeaveBoss);
-        }
+        leave_fight();
         battle_play.set(None);
         open_catalog();
     });

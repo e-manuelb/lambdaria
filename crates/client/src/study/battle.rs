@@ -166,6 +166,26 @@ impl BattlePlay {
         }
     }
 
+    /// The boss of this fight.
+    pub fn boss(&self) -> &BossId {
+        &self.boss
+    }
+
+    /// Whether a `BossStarted` for `boss` needs a battle screen of its
+    /// own: none is open, or the one open is another boss's. The server
+    /// is the judge of which fight is on, so the screen follows it.
+    pub fn needs_screen(play: Option<&BattlePlay>, boss: &BossId) -> bool {
+        // Book ch. 6 (Option): `is_none_or` is true for `None`, and
+        // otherwise asks the closure about the play inside.
+        play.is_none_or(|play| &play.boss != boss)
+    }
+
+    /// A fight the server started without this screen asking (see
+    /// [`BattlePlay::needs_screen`]): it waits for that `BossStarted`.
+    pub fn following(boss: BossId) -> BattlePlay {
+        BattlePlay::waiting(boss)
+    }
+
     /// Whether the server holds a fight for this screen (started, or
     /// asked for): leaving it then tells the server.
     pub fn in_fight(&self) -> bool {
@@ -922,5 +942,32 @@ mod tests {
             state: state(100, 2, 3, 1),
             lines: None,
         }));
+    }
+
+    #[test]
+    fn catalog_refight_opens_battle() {
+        // Both bosses beaten: the screen still holds the last fight, won.
+        let golem = BossId::new("jvm-golem").unwrap();
+        let mut last = fighting(attack(&["a"]), state(100, 2, 1, 1));
+        last.on_server(&ServerMsg::BossOver {
+            won: true,
+            state: state(100, 2, 0, 2),
+            receipt: None,
+            boss: Some(boss()),
+        });
+        // The catalog's re-fight of the first boss: the server starts it.
+        let started = ServerMsg::BossStarted {
+            boss: golem.clone(),
+            state: state(100, 2, 6, 1),
+            lines: None,
+        };
+        assert!(BattlePlay::needs_screen(Some(&last), &golem));
+        assert!(BattlePlay::needs_screen(None, &golem));
+        let mut play = BattlePlay::following(golem.clone());
+        assert!(play.on_server(&started));
+        assert_eq!(play.screen(), &Screen::Rules);
+        // The screen that asked for it already waits for it.
+        let (asked, _) = BattlePlay::start(golem.clone());
+        assert!(!BattlePlay::needs_screen(Some(&asked), &golem));
     }
 }
