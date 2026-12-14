@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking. In this project, the Tech Lead bot delegates code and tooling tasks to the Dev bot and content tasks to the Conteúdo bot (the content author). The QA bot validates every task. The Designer bot reviews only the one visual task (Task 68).
 
-> **Status:** Approved provisionally by the Tech Lead on 2026-12-07; owner review pending.
+> **Status:** Approved by the Tech Lead on 2026-12-07; confirmed by the owner on 2026-12-14.
 
 **Goal:** the Rust track is playable on staging, in PT and EN. It has 8 islands (spec 7.2's minimum curriculum) with 31 masters and one boss per island. Every shown output comes from really running the code. The 95 core masters also get their Rust variants: code blocks, language-bound chapters and the quiz questions that show code. A player on the Rust track sees Rust everywhere it exists.
 

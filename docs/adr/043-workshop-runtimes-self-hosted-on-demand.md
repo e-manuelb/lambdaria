@@ -1,6 +1,6 @@
 # 043. Workshop runtimes are self-hosted and loaded on demand, outside the client wasm
 
-- **Status:** Accepted (approved provisionally by the Tech Lead 2026-12-14; the owner may change it)
+- **Status:** Accepted (approved by the Tech Lead 2026-12-14; confirmed by the owner on 2026-12-14)
 - **Date:** 2026-12-14
 
 ## Context
