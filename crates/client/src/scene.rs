@@ -1962,8 +1962,9 @@ impl Scene {
         self.draw_name_layer(ctx, world, &tags, style, dpr, now);
     }
 
-    /// Paints the minimap: its still picture, drawn once per map and panel
-    /// size, and the players' dots. Nothing while it is collapsed.
+    /// Paints the minimap: its still picture, drawn once per map, panel
+    /// size and time of day, the masters and the players' dots. Nothing
+    /// while it is collapsed.
     fn draw_minimap(&self, map: &Map, world: &World, players: &[Drawn], now: f64) {
         // A collapsed minimap hides its canvas (`display: none`), which then
         // has no width.
@@ -1971,14 +1972,14 @@ impl Scene {
             return;
         }
         let wide = minimap::is_wide(self.canvas.client_width());
-        let key = (self.map_id.get(), wide);
+        let key = (self.map_id.get(), wide, self.is_night(now));
         let mut td = self.topdown.borrow_mut();
         if td.mini.as_ref().is_none_or(|m| m.key != key) {
             let layout = TopMinimap::new((map.width(), map.height()), wide);
             let Some((canvas, ctx)) = offscreen(layout.w as u32, layout.h as u32) else {
                 return;
             };
-            layout.draw_base(&mut FramePaint::new(&ctx), map, &self.palette);
+            layout.draw_base(&mut FramePaint::new(&ctx), map, &self.palette, key.2);
             td.mini = Some(MiniArt {
                 key,
                 layout,
@@ -1999,8 +2000,18 @@ impl Scene {
         };
         ctx.clear_rect(0.0, 0.0, w.into(), h.into());
         let _ = ctx.draw_image_with_html_canvas_element(&base.canvas, 0.0, 0.0);
-        if self.forced_map.is_some() {
-            return;
+        let mut paint = FramePaint::new(&ctx);
+        // The island's masters, once they stand on this map.
+        {
+            let crew = self.masters.borrow();
+            if crew.map == Some(self.map_id.get()) {
+                let spots = crew
+                    .placement
+                    .placed
+                    .iter()
+                    .map(|p| (p.at, p.master.marker));
+                layout.draw_masters(&mut paint, spots, &self.palette);
+            }
         }
         let you = world.you();
         let others = players
@@ -2008,7 +2019,7 @@ impl Scene {
             .filter(|p| Some(p.id) != you && !is_npc(p.id))
             .map(|p| (p.pos.x, p.pos.y));
         let mine = world.your_pos(now).map(|p| (p.x, p.y));
-        layout.draw_dots(&mut FramePaint::new(&ctx), others, mine, &self.palette);
+        layout.draw_dots(&mut paint, others, mine, &self.palette);
     }
 
     /// The door veil over the whole scene (the HUD stays above it, in the

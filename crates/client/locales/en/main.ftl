@@ -448,6 +448,7 @@ battle-coffee-none = No coffee
 battle-canvas-aria = { $boss }, boss of the { $island } island
 battle-boss-uses = { $boss } uses { $attack }!
 battle-boss-asks = { $boss } asks a question.
+battle-attack-of = Attack { $i } of { $n }
 battle-boss-hit = { $boss } lost 1 life.
 battle-wrong-cost = −25
 battle-come-back = This one will come back.
@@ -508,6 +509,7 @@ battle-key-enter = Enter
 # content.
 place-island = { $island } Island
 place-track = { $track } track
+place-arena = Arena · { $place }
 wm-visited = Visited
 wm-planned = Coming soon
 dock-hint-tap = Tap the boat to travel

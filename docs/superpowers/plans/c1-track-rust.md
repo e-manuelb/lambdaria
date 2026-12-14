@@ -38,8 +38,8 @@ ADRs 003, 004, 013, 014, 015, 017, 029, 031 and 033.
 - **Real outputs:** every output shown comes from really running the code.
 - **Originality:** the content is original. Nothing is copied from books, courses or the Rust Book text. Lessons cite chapters only, as "see Rust Book ch. N" (PT: "veja o Rust Book, cap. N").
 - **Pacing:** at most 2 fronts in parallel (code and content), because QA is the bottleneck.
-- **Track order:** Rust first, then Kotlin, Python, JS/TS, Go, C#, C/C++, PHP and Swift.
-  - This differs from spec 13 and from roadmap row 7, which say Rust, Go, Python, JS/TS, Kotlin, C#, C/C++, PHP, Swift.
+- **Track order:** Rust first, then Kotlin, Python, JS/TS, Go, C#, C/C++, PHP and Swift (Swift moved to after v1, 2026-12-14).
+  - This differs from spec 13 and from roadmap row 7, which say Rust, Go, Python, JS/TS, Kotlin, C#, C/C++, PHP, Swift (historical list; Swift moved to after v1, 2026-12-14).
   - The docs PR that commits this plan also updates both lines, citing this decision.
 - **Boss art (M3, open question 6):** Rust bosses use the generic figure. No Designer work.
 

@@ -85,16 +85,21 @@
         border: 2px solid #3a3346;
         border-radius: 12px;
         -webkit-tap-highlight-color: transparent;
+        width: min-content;
       }
       .mini canvas {
         display: block;
         image-rendering: pixelated;
       }
+      /* The place's name: the panel is as wide as its map (`min-content`),
+         so a long name ("Arena · Ilha Fundamentos") wraps to a second line
+         instead of widening the panel over the status (M4 reference). */
       .mini .mt {
         display: block;
         margin-top: 3px;
-        font: 600 12px/16px system-ui, -apple-system, "Segoe UI", sans-serif;
-        white-space: nowrap;
+        font: 600 12px/14px system-ui, -apple-system, "Segoe UI", sans-serif;
+        text-align: center;
+        white-space: normal;
       }
       .mini .mi {
         display: none;

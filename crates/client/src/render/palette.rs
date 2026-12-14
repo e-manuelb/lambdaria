@@ -9,7 +9,8 @@ use lambdaria_shared::map::ObjectKind;
 
 use super::color::Rgba;
 
-/// The flat colours of the minimap (HUD sheet, M1.5 Task 3, choice 2).
+/// The flat colours of the minimap (HUD sheet, M1.5 Task 3, choice 2; the
+/// markers of the M4 reference).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct MinimapColors {
     pub grass: Rgba,
@@ -19,6 +20,10 @@ pub struct MinimapColors {
     pub water: Rgba,
     pub planks: Rgba,
     pub soil: Rgba,
+    /// The arena's stone slabs (M4).
+    pub stone: Rgba,
+    /// Around a map that does not reach the panel's edges (a room).
+    pub void: Rgba,
     /// Objects the sheet gives no colour.
     pub other: Rgba,
     /// You: a coral dot with a white ring.
@@ -27,8 +32,15 @@ pub struct MinimapColors {
     /// Others: white dots with a dark outline.
     pub others: Rgba,
     pub others_ring: Rgba,
-    /// A door that leads somewhere.
+    /// A door that leads somewhere: cyan in a dark ring, so it never reads
+    /// as a master's gold.
     pub door: Rgba,
+    /// A master with a lesson to play (gold "!"), and one whose lessons are
+    /// done (green, like the check over its head).
+    pub master: Rgba,
+    pub master_done: Rgba,
+    /// The dock's boat: its pale hull.
+    pub boat: Rgba,
 }
 
 /// The plaza's minimap colours.
@@ -40,13 +52,27 @@ pub const MINIMAP: MinimapColors = MinimapColors {
     water: Rgba::hex(0x4f9fd0),
     planks: Rgba::hex(0xa87a52),
     soil: Rgba::hex(0x8a5a3a),
+    stone: Rgba::hex(0x7a7288),
+    void: Rgba::hex(0x14111b),
     other: Rgba::hex(0x5a5068),
     you: Rgba::hex(0xff5a4f),
     you_ring: Rgba::WHITE,
     others: Rgba::WHITE,
     others_ring: Rgba::hex(0x1d1a24),
-    door: Rgba::hex(0xffd75e),
+    door: Rgba::hex(0x5ad8f0),
+    master: Rgba::hex(0xffd23f),
+    master_done: Rgba::hex(0x5ac86a),
+    boat: Rgba::hex(0xe8e0d0),
 };
+
+/// The deep blue the minimap's ground sinks into at night; the markers
+/// stay bright.
+const MINIMAP_NIGHT: Rgba = Rgba::hex(0x0e1a2a);
+
+/// A ground or object colour of the minimap by night.
+pub fn minimap_night(c: Rgba) -> Rgba {
+    c.mix(MINIMAP_NIGHT, 0.55)
+}
 
 /// The minimap colour of an object kind (HUD sheet, choice 2); `None` for
 /// the pieces it leaves out (wall pieces, the room's door) and for
@@ -68,6 +94,10 @@ pub fn minimap_object(kind: ObjectKind) -> Option<Rgba> {
         ObjectKind::Bookshelf => 0x4a2f1e,
         ObjectKind::FloorLamp => 0xf6dfa8,
         ObjectKind::PlantPot => 0x3f7d3a,
+        // The island and arena kinds (M4 reference, `minimap`): the bushes
+        // and the dais show; the boat has its own colour (`boat`).
+        ObjectKind::CoffeeBush => 0x3a6a2a,
+        ObjectKind::Dais => 0xb8b0c4,
         ObjectKind::Rug => 0xb0434f,
         ObjectKind::DeskComputer | ObjectKind::ChairOffice | ObjectKind::TvStand => 0x5a5068,
         ObjectKind::BuildingStudyRoom
@@ -79,17 +109,15 @@ pub fn minimap_object(kind: ObjectKind) -> Option<Rgba> {
         | ObjectKind::Blackboard
         | ObjectKind::Window
         | ObjectKind::Poster => return None,
-        // The island and arena kinds (M4) get their colours with their
-        // drawings (M4 Task 9); no reachable map uses them yet.
-        ObjectKind::CoffeeBush
-        | ObjectKind::SackPile
+        // The rest of the island and arena kinds lie low or flat: the floor
+        // under them shows.
+        ObjectKind::SackPile
         | ObjectKind::Barrel
         | ObjectKind::PortSign
         | ObjectKind::DryingFloor
         | ObjectKind::Boat
         | ObjectKind::RoasterShed
         | ObjectKind::Brazier
-        | ObjectKind::Dais
         | ObjectKind::FloorMark
         | ObjectKind::WallBanner => return None,
     };

@@ -45,11 +45,14 @@ codegen-units = 1
 [profile.wasm-release.package.lambdaria-client]
 opt-level = "z"
 
-# Book ch. 14 (profile overrides): `"*"` matches every dependency, which
-# get "z" too. The M3 study messages grew the client by about 40 KB of
-# serde code (gzip) before any M3 screen; with "z" for all dependencies
-# (shared, serde, Leptos, Fluent) the client's .wasm is about 39 KB
-# smaller after gzip -9, back near its size before those messages.
+# Book ch. 14 (profile overrides): `"*"` matches every dependency that is
+# not a workspace member (serde, Leptos, Fluent, ...), which get "z" too.
+# Workspace members such as `lambdaria-shared` are not matched by `"*"`:
+# they build with the profile's own opt-level (3, from `release`).
+# The M3 study messages grew the client by about 40 KB of serde code
+# (gzip) before any M3 screen; with "z" for the dependencies the client's
+# .wasm is about 39 KB smaller after gzip -9, back near its size before
+# those messages.
 # The per-frame drawing lives in `lambdaria-client`, already "z" above.
 # The server is not affected: it builds with plain `release`.
 [profile.wasm-release.package."*"]

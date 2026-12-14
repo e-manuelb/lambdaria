@@ -1,0 +1,157 @@
+id = "kotlin-testing-coroutines-and-fakes"
+order = 3
+techniques = ["runtest-instead-of-real-sleeps", "fakes-behind-an-interface", "inject-the-clock"]
+topic = "testing-tooling"
+
+[npc_look]
+skin = "#a9744f"
+hair = "#2f3a4a"
+shirt = "#2e7d6b"
+pants = "#4a3b2c"
+hat = "#d6a436"
+beard = false
+
+[[chapters]]
+index = 1
+prerequisites = ["kotlin-cancellation-and-exceptions", "kotlin-unit-tests"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "tempo_virtual.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" tempo_virtual.kt -d out && java -cp "out:libs/*" Tempo_virtualKt'
+deps = ["coroutines", "coroutines-test"]
+
+[[chapters.files]]
+name = "EsperaTest.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" EsperaTest.kt -d out && java -jar libs/junit-platform-console-standalone.jar execute -cp "out:libs/*" --select-class EsperaTest'
+deps = ["kotlin-test-junit5", "junit-console", "coroutines", "coroutines-test"]
+
+[[chapters.files]]
+name = "prazo_virtual.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" prazo_virtual.kt -d out && java -cp "out:libs/*" Prazo_virtualKt'
+deps = ["coroutines", "coroutines-test"]
+
+[[chapters.files]]
+name = "armadilha-dorme.kt"
+role = "trap"
+lang = "kotlin"
+slot = "c1-trap-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "fila_padrao.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" fila_padrao.kt -d out && java -cp "out:libs/*" Fila_padraoKt'
+deps = ["coroutines", "coroutines-test"]
+
+[[chapters.files]]
+name = "avanca.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" avanca.kt -d out && java -cp "out:libs/*" AvancaKt'
+deps = ["coroutines", "coroutines-test"]
+
+[[chapters.files]]
+name = "fixo.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" fixo.kt -d out && java -cp "out:libs/*" FixoKt'
+deps = ["coroutines", "coroutines-test"]
+
+[[chapters.files]]
+name = "injetado.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" injetado.kt -d out && java -cp "out:libs/*" InjetadoKt'
+deps = ["coroutines", "coroutines-test"]
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "AgendaTest.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" AgendaTest.kt -d out && java -jar libs/junit-platform-console-standalone.jar execute -cp "out:libs/*" --select-class AgendaTest'
+deps = ["kotlin-test-junit5", "junit-console"]
+
+[[chapters.files]]
+name = "relogio_estatico.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc relogio_estatico.kt -d out && java -cp out Relogio_estaticoKt'
+
+[[chapters.files]]
+name = "incidente-relogio.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["kotlin-ktor-routing", "kotlin-unit-tests"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "RelogioRotaTest.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" RelogioRotaTest.kt -d out && java -jar libs/junit-platform-console-standalone.jar execute -cp "out:libs/*" --select-class RelogioRotaTest'
+deps = ["kotlin-test-junit5", "junit-console", "coroutines", "ktor-server", "ktor-test"]
+
+[[chapters.files]]
+name = "LojaRotaTest.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" LojaRotaTest.kt -d out && java -jar libs/junit-platform-console-standalone.jar execute -cp "out:libs/*" --select-class LojaRotaTest'
+deps = ["kotlin-test-junit5", "junit-console", "coroutines", "ktor-server", "ktor-test"]
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ordem_fixa.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" ordem_fixa.kt -d out && java -cp "out:libs/*" Ordem_fixaKt'
+deps = ["coroutines", "coroutines-test"]
+
+[[chapters.files]]
+name = "fluxo_lista.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" fluxo_lista.kt -d out && java -cp "out:libs/*" Fluxo_listaKt'
+deps = ["coroutines", "coroutines-test"]

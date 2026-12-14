@@ -39,7 +39,7 @@ ADRs 003, 004, 013, 014, 015, 017, 029, 031, 033, 034, 035 and 040.
   - PT and EN are written together, in the same PR;
   - every output shown comes from really running the code;
   - the content is original: nothing copied from books, courses or the Kotlin documentation text;
-  - track order: Rust first, then **Kotlin**, Python, JS/TS, Go, C#, C/C++, PHP and Swift;
+  - track order: Rust first, then **Kotlin**, Python, JS/TS, Go, C#, C/C++, PHP and Swift (Swift moved to after v1, 2026-12-14);
   - bosses use the generic figure (M3, open question 6), so no Designer work.
 - **New (2026-12-13):**
   - **Content tracks run in parallel.** C2's content front runs at the same time as C1's, instead of after it.
