@@ -18,6 +18,9 @@ desc = "addLast puts at the end and pollFirst takes from the front; push and pop
 [techniques.list-of-integer]
 name = "Integer in a collection"
 desc = "Collections hold only objects: List<Integer>, never List<int>; Java wraps the int by itself."
+
+[track_titles]
+rust = "Rust for algorithms"
 +++
 
 # Every idea has a class
@@ -111,6 +114,104 @@ grade: 42
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
+
+# Every idea has a type {track=rust}
+
+- Algorithms give the idea and Rust gives the type: a hash table is HashMap, a set is HashSet, a growable array is Vec, a queue is VecDeque, smallest-first is BinaryHeap with Reverse.
+- When in doubt, Vec, HashMap and VecDeque. LinkedList exists, but almost nothing needs it.
+- An int is stored as is: a Vec<i32> holds the numbers themselves, with no box and no wrapper.
+- A queue is push_back + pop_front; a stack is push + pop on a Vec. I never use a Vec as a queue.
+- A key of HashMap or HashSet must be Hash + Eq, and a BinaryHeap needs Ord: an f64 is none of them.
+
+## ideia.md
+
+```md
+# Every idea has a type
+- The algorithm gives the idea; the `std` already ships the type.
+- **When in doubt:** `Vec`, `HashMap` and `VecDeque`. `LinkedList` exists, but almost nothing needs it.
+- **Slice in the signature:** `fn total(xs: &[i32])` takes a `Vec` or an array: the caller does not depend on the container.
+- An `i32` goes into a `Vec<i32>` as is: no box, no wrapper, no `null`.
+- `BinaryHeap` pops the **largest**. For the smallest, push `Reverse(n)`.
+- Keys of `HashMap` and `HashSet` need `Hash` + `Eq`; `BinaryHeap` needs `Ord`. An `f64` has none of them: `NaN != NaN`.
+```
+
+```notes
+3 = "`LinkedList` is a doubly linked list; the cursors that insert in its middle are still unstable."
+```
+
+```panel
+kind = "table"
+title = "Idea → Rust"
+header = ["Idea", "Type"]
+rows = [
+  ["array", "`[i32; 3]`"],
+  ["growable array", "`Vec`"],
+  ["hash table", "`HashMap`"],
+  ["set", "`HashSet`"],
+  ["queue", "`VecDeque`: `push_back` / `pop_front`"],
+  ["stack", "`Vec`: `push` / `pop`"],
+  ["priority queue", "`BinaryHeap` + `Reverse`: smallest comes out"],
+  ["graph", "`HashMap<String, Vec<String>>`"],
+]
+```
+
+## types.rs
+
+```rust
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, HashMap, VecDeque};
+
+fn main() {
+    // queue: enters at the back, leaves from the front
+    let mut queue = VecDeque::new();
+    queue.push_back("Alice");
+    queue.push_back("Bob");
+    println!("queue out: {:?}", queue.pop_front());
+
+    // stack: push and pop on the same end of a Vec
+    let mut stack = Vec::new();
+    stack.push("plate 1");
+    stack.push("plate 2");
+    println!("stack out: {:?}", stack.pop());
+
+    // smallest first: Reverse flips the max-heap
+    let mut heap = BinaryHeap::new();
+    for n in [5, 1, 3] {
+        heap.push(Reverse(n));
+    }
+    println!("smallest: {:?}", heap.pop().map(|r| r.0));
+
+    // hash table: name -> price
+    let mut prices: HashMap<&str, f64> = HashMap::new();
+    prices.insert("apple", 0.67);
+    println!("egg: {}", prices.get("egg").copied().unwrap_or(0.0));
+
+    // an int is stored as is: no box, no wrapper
+    let mut grades: Vec<i32> = Vec::new();
+    grades.push(42);
+    let first = grades[0];
+    println!("grade: {first}");
+}
+```
+
+```output
+queue out: Some("Alice")
+stack out: Some("plate 2")
+smallest: Some(1)
+egg: 0
+grade: 42
+```
+
+```notes
+13 = "`push` adds at the end and `pop` takes from the end: last in, first out."
+20 = "`Reverse` flips the order: the largest `Reverse` holds the smallest `n`."
+27 = "A missing key is `None`, never null; here it becomes a default."
+31 = "The `i32` itself goes in: no autoboxing, no `Integer`."
+```
+
+## armadilha.rs
+
+{{quiz:c1-trap-2}}
 
 # Same object or same value
 
@@ -207,6 +308,107 @@ class: 2
 
 {{quiz:c2-incident-1}}
 
+# Same value or same identity {track=rust}
+
+- In Rust, == is value equality: it calls PartialEq. Identity is another question: std::ptr::eq or Rc::ptr_eq.
+- A String and a &str with the same text are equal. There is no Integer cache: 128 == 128 is always true.
+- derive(PartialEq, Eq, Hash) makes a struct comparable by value and usable as a key. Without Hash, the HashSet does not compile.
+- An f64 has only PartialEq: NaN != NaN, so no Eq and no Hash.
+
+## ideia.md
+
+```md
+# Same value or same identity
+- `==` calls `PartialEq` and compares **values**: `String` with `String`, `String` with `&str`, `i32` with `i32`.
+- **Identity** is another question: `std::ptr::eq(&a, &b)` or `Rc::ptr_eq`.
+- No `Integer` cache: `128 == 128` is always `true`.
+- `#[derive(PartialEq, Eq, Hash)]` gives a struct value equality and makes it a key. Without `Hash`, the compiler refuses the `HashSet`.
+- `f64` is only `PartialEq`: `NaN != NaN`, so no `Eq` and no `Hash`. And `0.0 == -0.0`, although their `to_bits` differ.
+```
+
+```notes
+6 = "A key that comes from an `f64` goes through integer cents."
+```
+
+```panel
+kind = "table"
+title = "What == compares"
+header = ["Type", "==", "Identity"]
+rows = [
+  ["`i32`, `u64`", "value", "none"],
+  ["`String`, `&str`", "content", "`ptr::eq`"],
+  ["`Rc<T>`", "the value inside", "`Rc::ptr_eq`"],
+  ["struct with `derive(PartialEq)`", "field by field", "`ptr::eq`"],
+  ["`f64`", "value, `NaN` never equal", "none"],
+]
+```
+
+## equality.rs
+
+```rust
+use std::collections::HashSet;
+use std::rc::Rc;
+
+#[derive(PartialEq, Eq, Hash)]
+struct Item {
+    sku: String,
+}
+
+fn main() {
+    let a = String::from("Maggie");
+    let b = String::from("Maggie");
+    println!("String == String: {}", a == b);
+    println!("String == &str: {}", a == "Maggie");
+    println!("same address: {}", std::ptr::eq(&a, &b));
+
+    let (c, d) = (128, 128);
+    println!("128 == 128: {}", c == d);
+
+    let x = Rc::new(Item { sku: "A1".to_string() });
+    let y = Rc::clone(&x);
+    let z = Rc::new(Item { sku: "A1".to_string() });
+    println!("x == z: {}", x == z);
+    println!("ptr_eq x, y: {}", Rc::ptr_eq(&x, &y));
+    println!("ptr_eq x, z: {}", Rc::ptr_eq(&x, &z));
+
+    let mut items = HashSet::new();
+    items.insert(Item { sku: "A1".to_string() });
+    items.insert(Item { sku: "A1".to_string() });
+    println!("set: {}", items.len());
+
+    let nan = f64::NAN;
+    println!("NaN == NaN: {}", nan == nan);
+    println!("0.0 == -0.0: {}", 0.0 == -0.0);
+}
+```
+
+```output
+String == String: true
+String == &str: true
+same address: false
+128 == 128: true
+x == z: true
+ptr_eq x, y: true
+ptr_eq x, z: false
+set: 1
+NaN == NaN: false
+0.0 == -0.0: true
+```
+
+```notes
+14 = "Two heap addresses: equal in value, different in identity."
+22 = "`Rc` compares the value inside: `Item` has `PartialEq`."
+33 = "Equal by `==`, yet different bits: a hash over the bits would break."
+```
+
+## armadilha.rs
+
+{{quiz:c2-trap-2}}
+
+## incidente-dono.log
+
+{{quiz:c2-incident-2}}
+
 # What the compiler lets through
 
 - map.get on a missing key returns null, and unwrapping null into an int throws NullPointerException. I use getOrDefault.
@@ -289,6 +491,100 @@ addExact: ArithmeticException: integer overflow
 ## incidente-relatorio.log
 
 {{quiz:c3-incident-1}}
+
+# What the compiler stops, and what it lets through {track=rust}
+
+- HashMap::get returns Option<&V>: there is no null, and unwrap on None panics.
+- An i32 goes up to ~2.1 billion. Past it, a debug build panics and a release build wraps around without warning. Sums go in i64.
+- 7 / 2 between ints gives 3, and f64 gets 0.1 + 0.2 wrong. Money is a number of cents.
+- A binding is immutable unless it is let mut.
+- Removing inside a for over the same Vec does not compile: the loop holds a borrow. The way is retain.
+
+## ideia.md
+
+```md
+# What the compiler stops, and what it lets through
+- `map.get` returns `Option<&V>`: no `null`. You still choose what a missing key means. `unwrap` on `None` panics.
+- `i32` goes up to 2,147,483,647. Past it, **debug** panics and **release** wraps around: in cents, about R$ 21 million.
+- On purpose: `checked_add` (`None`), `saturating_add` (stops at the maximum), `wrapping_add` (wraps).
+- `7 / 2` between ints gives 3, and `f64` gets `0.1 + 0.2` wrong. Money is an integer of cents.
+- `let` without `mut` is immutable: `push` on it does not compile.
+- Removing in a `for` over the same `Vec` does not compile: the loop holds a borrow. Use `retain`.
+```
+
+```notes
+3 = "A debug build (`cargo run`) checks overflow; a `--release` build does not."
+```
+
+```panel
+kind = "table"
+title = "Error → cause → fix"
+header = ["Error", "Cause", "Fix"]
+rows = [
+  ["`unwrap()` on `None`", "missing key unwrapped", "`get` + `unwrap_or`"],
+  ["attempt to add with overflow", "`i32` overflowed in debug", "`i64` / `checked_add`"],
+  ["E0502", "remove inside the `for`", "`retain`"],
+]
+```
+
+## overflow.rs
+
+```rust
+use std::collections::HashMap;
+use std::hint::black_box;
+use std::panic::catch_unwind;
+
+fn main() {
+    let sale: i32 = black_box(1_100_000_000); // cents
+    println!("wrapping_add:   {}", sale.wrapping_add(sale));
+    println!("saturating_add: {}", sale.saturating_add(sale));
+    println!("checked_add:    {:?}", sale.checked_add(sale));
+    println!("i64:            {}", i64::from(sale) + i64::from(sale));
+    let plain = catch_unwind(|| sale + sale);
+    println!("sale + sale panics (debug): {}", plain.is_err());
+
+    let mut stock = HashMap::new();
+    stock.insert("A1", 5);
+    println!("Z9: {:?}", stock.get("Z9"));
+    println!("Z9 or 0: {}", stock.get("Z9").copied().unwrap_or(0));
+
+    println!("7 / 2   = {}", 7 / 2);
+    println!("7 / 2.0 = {}", f64::from(7) / 2.0);
+    println!("0.1 + 0.2 = {}", 0.1 + 0.2);
+
+    let mut orders = vec![("A", true), ("B", false), ("C", true)];
+    orders.retain(|o| !o.1);
+    println!("kept: {:?}", orders);
+}
+```
+
+```output
+wrapping_add:   -2094967296
+saturating_add: 2147483647
+checked_add:    None
+i64:            2200000000
+sale + sale panics (debug): true
+Z9: None
+Z9 or 0: 0
+7 / 2   = 3
+7 / 2.0 = 3.5
+0.1 + 0.2 = 0.30000000000000004
+kept: [("B", false)]
+```
+
+```notes
+7 = "Past 2,147,483,647 it wraps through the negatives, now on purpose."
+11 = "In debug, `sale + sale` panics; `catch_unwind` catches it so the program goes on."
+20 = "`7 / 2.0` does not compile with an int: `f64::from` first."
+```
+
+## armadilha.rs
+
+{{quiz:c3-trap-2}}
+
+## incidente-relatorio.log
+
+{{quiz:c3-incident-2}}
 
 # Going deeper: what the interviewer digs into
 
@@ -377,5 +673,103 @@ rows = [
   ["`ceilingKey(x)`", "the smallest key ≥ x"],
   ["`headMap(x)`", "everything before x"],
   ["`subMap(a, b)`", "from a (inclusive) to b (exclusive)"],
+]
+```
+
+# Deeper: Vec, VecDeque and the sorted map {track=rust}
+
+- A LinkedList is rarely the answer: it has no index, reaching item i costs O(n), and its nodes are scattered in memory. The queue is VecDeque; the list is Vec.
+- Vec::push is amortized O(1): when the capacity runs out it grows geometrically (here, it doubles), and the copies become rare.
+- BTreeMap is a sorted map: range answers "the largest key up to x" in O(log n). HashMap only does exact lookup.
+- binary_search works on a sorted slice and returns Ok(index) or Err(the place where it would go).
+- Moving a Vec hands over three words; clone copies every item.
+
+## ideia.md
+
+```md
+# Where the Big O table lies
+- By the table, a linked list inserts in the middle in O(1). But reaching position i costs O(n).
+- The `std` `LinkedList` does not even offer it: the cursors that insert in the middle are still unstable.
+- Besides, each node is a jump in memory, outside the CPU (Central Processing Unit) cache.
+- `Vec::push` is amortized O(1): the capacity doubles and copies become rare. `Vec::insert(0, x)` shifts every item: for a queue, `VecDeque`.
+- A move of a `Vec` hands over pointer, capacity and length. `clone` copies every item.
+```
+
+```notes
+4 = "The technical name is pointer chasing: following pointer after pointer, each in a different place in memory."
+5 = "The doubling is how this toolchain behaves, not a promise: see the example."
+```
+
+```panel
+kind = "table"
+title = "What the Big O table doesn't show"
+caption = "For a queue, `VecDeque`: O(1) at both ends, with contiguous memory."
+header = ["", "Vec", "VecDeque", "LinkedList"]
+rows = [
+  ["memory", "contiguous", "contiguous ring", "scattered nodes"],
+  ["item i", "O(1)", "O(1)", "no index: walk O(n)"],
+  ["push at the front", "O(n)", "O(1) amortized", "O(1)"],
+]
+```
+
+## armadilha.rs
+
+{{quiz:c4-trap-2}}
+
+## ranges.rs
+
+```rust
+use std::collections::BTreeMap;
+
+fn main() {
+    // minimum weight (kg) -> shipping price
+    let mut shipping = BTreeMap::new();
+    shipping.insert(0, 10.0);
+    shipping.insert(5, 18.0);
+    shipping.insert(10, 25.0);
+
+    let (bracket, price) = shipping.range(..=7).next_back().unwrap();
+    println!("7 kg: bracket {bracket}, R$ {price}");
+    println!("next: {:?}", shipping.range(7..).next().map(|e| e.0));
+    println!("before 10: {:?}", shipping.range(..10));
+    println!("0 to 10: {:?}", shipping.range(0..10));
+
+    // push is amortized O(1): the capacity jumps, it does not creep
+    let mut v = Vec::new();
+    let mut jumps = Vec::new();
+    for i in 0..40 {
+        v.push(i);
+        if jumps.last() != Some(&v.capacity()) {
+            jumps.push(v.capacity());
+        }
+    }
+    println!("capacity jumps: {jumps:?}");
+}
+```
+
+```output
+7 kg: bracket 5, R$ 18
+next: Some(10)
+before 10: [(0, 10.0), (5, 18.0)]
+0 to 10: [(0, 10.0), (5, 18.0)]
+capacity jumps: [4, 8, 16, 32, 64]
+```
+
+```notes
+10 = "The largest key up to 7: the bracket that applies to 7 kg."
+14 = "Includes the start and excludes the end."
+25 = "Few jumps in 40 pushes: each copies everything, and the pushes after it are free."
+```
+
+```panel
+kind = "table"
+title = "Range questions, O(log n)"
+caption = "`BTreeMap` is always sorted. `HashMap` only answers the exact key."
+header = ["Call", "Question"]
+rows = [
+  ["`range(..=x).next_back()`", "the largest key ≤ x"],
+  ["`range(x..).next()`", "the smallest key ≥ x"],
+  ["`range(..x)`", "everything before x"],
+  ["`range(a..b)`", "from a (inclusive) to b (exclusive)"],
 ]
 ```

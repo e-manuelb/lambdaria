@@ -278,6 +278,12 @@ by **running the EN code**, never by translating the PT output.
   `files.command` says (run, `node --test`, `tsc`, ESLint or Prettier, or
   V8 bytecode), with the pinned npm packages; TypeScript examples are
   type-checked by the pinned `tsc` first.
+- Shell (`bash`) examples run as `bash <file>` on bash 5.2, in an empty
+  folder, so a translated string or file name means a re-run, as for any
+  language. **Transcripts** (`transcript = true`) are never run: their
+  command and output stay identical in PT and EN, and only the note line
+  is translated (`# Transcrição: <motivo>` in PT, `# Transcript: <why>` in
+  EN).
 - `run-examples` runs every example of a language and compares what it
   prints with its `output` block; the `content` workflow runs it on the PT
   and the EN examples of every PR that touches `content/`, one job per

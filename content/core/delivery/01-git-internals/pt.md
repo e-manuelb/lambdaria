@@ -175,6 +175,7 @@ rows = [
 ## historico.sh
 
 ```bash
+# Transcrição: precisa de um repositório Git com este histórico
 # A, B na main; C, D em feature/pix; E na main
 git merge feature/pix
 git log --graph --oneline --all
@@ -204,8 +205,8 @@ git log --graph --oneline
 ```
 
 ```notes
-6 = "O C, 68648b4, virou 11aeb64: mesmo diff, pai novo, hash novo. Os originais ficam só no reflog."
-8 = "Nenhum commit novo: main só avança a etiqueta até o 46cbb77."
+7 = "O C, 68648b4, virou 11aeb64: mesmo diff, pai novo, hash novo. Os originais ficam só no reflog."
+9 = "Nenhum commit novo: main só avança a etiqueta até o 46cbb77."
 ```
 
 ## incidente-pull.log
@@ -252,6 +253,7 @@ rows = [
 ## resgate.sh
 
 ```bash
+# Transcrição: os hashes dependem do autor e da hora de cada commit
 # main tem A, B, C e D (D: webhook Pix)
 git reset --hard HEAD~1
 git log --oneline
@@ -277,7 +279,7 @@ cff7e29 A: cria cobranca
 ```
 
 ```notes
-4 = "O objeto nunca saiu do banco: só a etiqueta andou. O reflog guarda o hash de antes."
+5 = "O objeto nunca saiu do banco: só a etiqueta andou. O reflog guarda o hash de antes."
 ```
 
 ## incidente-chave.txt
@@ -380,6 +382,7 @@ lines = [
 ## bisect.sh
 
 ```bash
+# Transcrição: precisa do histórico do projeto e do seu test.sh
 git bisect start
 git bisect bad HEAD
 git bisect good v2.3.0
@@ -401,8 +404,8 @@ bisect found first bad commit
 ```
 
 ```notes
-1 = "Busca binária no histórico: o Git testa o meio e metade dos candidatos cai a cada passo. São cerca de log₂(N) passos."
-4 = "0 é bom, 1 a 127 é ruim e 125 pula um commit que nem compila."
+2 = "Busca binária no histórico: o Git testa o meio e metade dos candidatos cai a cada passo. São cerca de log₂(N) passos."
+5 = "0 é bom, 1 a 127 é ruim e 125 pula um commit que nem compila."
 ```
 
 ```panel

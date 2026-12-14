@@ -26,6 +26,11 @@ desc = "Dê ao serviço novo primeiro uma visão só de leitura, e uma cópia si
 [techniques.one-writer-at-cutover]
 name = "Um escritor na virada"
 desc = "Quando a propriedade muda, a sincronização antiga para e as escritas antigas são revogadas, e sobra um escritor."
+
+[[further_reading]]
+title = "Monolith to Microservices"
+author = "Sam Newman"
+chapter = "capítulos 3 e 4"
 +++
 
 # Ramo por abstração
@@ -349,10 +354,3 @@ rows = [
 ## incidente-dono-duplo.txt
 
 {{quiz:c4-incident-1}}
-
-## para-ir-alem.md
-
-```md
-# Para ir além
-- *Monolith to Microservices*, Sam Newman, capítulos 3 e 4.
-```

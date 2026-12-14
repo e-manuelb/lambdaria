@@ -168,8 +168,3 @@ name = "incident-flag.log"
 role = "incident"
 lang = "log"
 slot = "c7-incident-1"
-
-[[chapters.files]]
-name = "further-reading.md"
-role = "idea"
-lang = "md"

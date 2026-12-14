@@ -22,6 +22,11 @@ desc = "A call made for a user carries the service (act) and the user (sub); the
 [techniques.log-the-decision]
 name = "Log the decision, not the secret"
 desc = "The audit log records who, what, which resource and the decision, denials included, and never a token, a password or a whole payload."
+
+[[further_reading]]
+title = "API Security in Action"
+author = "Neil Madden"
+chapter = "chapters 3, 6, 8, 9 and 11"
 +++
 
 # Who may do what: roles, attributes, capabilities
@@ -215,8 +220,6 @@ POST /token
 **D**enial of service: can someone exhaust it?
 **E**levation of privilege: can someone gain rights?
 Write each threat, its control and what stays accepted.
-
-Further reading: API Security in Action, Neil Madden, chapters 3, 6, 8, 9 and 11
 ```
 
 ```panel

@@ -1,0 +1,92 @@
+id = "negotiation"
+order = 11
+techniques = ["level-first", "walk-away-line", "counter-once", "ask-for-time"]
+
+[npc_look]
+skin = "#8d5a3c"
+hair = "#2b2220"
+shirt = "#7a2e3b"
+pants = "#2f3342"
+glasses = false
+hair_style = "short"
+
+[[chapters]]
+index = 1
+prerequisites = ["hiring-eu-us#1"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incident-letter.txt"
+role = "incident"
+lang = "text"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+prerequisites = ["hiring-eu-us#3"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "trap-prep.txt"
+role = "trap"
+lang = "text"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+prerequisites = ["hiring-eu-us#2"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incident-call.txt"
+role = "incident"
+lang = "text"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["hiring-eu-us#2"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "trap-letter.txt"
+role = "trap"
+lang = "text"
+slot = "c4-trap-1"
+
+[[chapters]]
+index = 5
+extra = true
+prerequisites = ["hiring-eu-us#4"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incident-deadline.txt"
+role = "incident"
+lang = "text"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "further-reading.md"
+role = "idea"
+lang = "md"

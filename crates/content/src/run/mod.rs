@@ -18,7 +18,14 @@
 //!   TypeScript examples;
 //! - `go.rs`: the pinned Go toolchain (`GOTOOLCHAIN=local`), with one
 //!   `go mod download` of the pinned modules of `data/go-examples/` per run,
-//!   then offline, and one batch `gofmt` and `go vet` over the examples.
+//!   then offline, and one batch `gofmt` and `go vet` over the examples;
+//! - `shell.rs`: `bash <file>` on the pinned bash 5.2, in a throwaway folder,
+//!   as an unprivileged user and, in CI, with no network.
+//!
+//! A runner takes the examples of one `RunnerKind`: a language track, or
+//! the shell, whose `bash` blocks belong to no track (ADR 034, "Shell").
+//! An example file marked `transcript = true` is never run: `transcripts`
+//! lists those, so the summary can count them.
 //!
 //! This module holds what they share: the examples, the verdicts, the
 //! comparison, the timeout and the loop that hands each example to the
@@ -37,7 +44,9 @@ pub mod js_ts;
 pub mod kotlin;
 pub mod python;
 pub mod rust;
+pub mod shell;
 
+use std::fmt;
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -58,6 +67,7 @@ pub use js_ts::JsTsRunner;
 pub use kotlin::KotlinRunner;
 pub use python::PythonRunner;
 pub use rust::RustRunner;
+pub use shell::ShellRunner;
 
 /// How long one example may run before it is stopped and reported. A Rust
 /// example's build, a Kotlin example's compile, the Python environments
@@ -69,18 +79,46 @@ pub use rust::RustRunner;
 pub const TIMEOUT: Duration = Duration::from_secs(30);
 
 /// How often the wait loop checks whether the program has finished.
-const POLL: Duration = Duration::from_millis(10);
+pub(crate) const POLL: Duration = Duration::from_millis(10);
 
-/// Runs the examples of one track.
+/// Which runner takes an example: the runner of a language track, or the
+/// shell runner, whose `bash` blocks are neutral (they belong to no track).
+// Book ch. 6 (enums): a variant can carry data. `Track(Track)` holds which
+// language, `Shell` needs nothing more, and a `match` on a `RunnerKind` must
+// handle both, so a new kind cannot be forgotten anywhere it matters.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RunnerKind {
+    Track(Track),
+    Shell,
+}
+
+impl RunnerKind {
+    /// The name `--track` takes and the run's folder uses: the track's id,
+    /// or `shell`.
+    pub fn id(self) -> &'static str {
+        match self {
+            RunnerKind::Track(track) => track.id(),
+            RunnerKind::Shell => "shell",
+        }
+    }
+}
+
+impl fmt::Display for RunnerKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.id())
+    }
+}
+
+/// Runs the examples of one kind: one language track, or the shell.
 // Book ch. 18 (trait objects): each language is a type of its own
 // (`JavaRunner`, `RustRunner`, `KotlinRunner`, `PythonRunner`,
-// `JsTsRunner`, `GoRunner`) and the loop
+// `JsTsRunner`, `GoRunner`, `ShellRunner`) and the loop
 // in `run` only knows this trait.
 // `Box<dyn Runner>` keeps runners of different types in one `Vec`; each call
 // goes through the trait object to the right type's method at run time.
 pub trait Runner {
-    /// The track whose code blocks this runner takes.
-    fn track(&self) -> Track;
+    /// The kind of examples this runner takes.
+    fn kind(&self) -> RunnerKind;
 
     /// Checks that the language's tools are installed. Called only when the
     /// run has examples of this track, so a missing toolchain is an error,
@@ -103,8 +141,8 @@ pub trait Runner {
     ) -> Result<Verdict, RunError>;
 }
 
-/// Every runner `run-examples` has, one per track: Java, Rust, Kotlin,
-/// Python, JavaScript/TypeScript and Go.
+/// Every runner `run-examples` has: one per track (Java, Rust, Kotlin,
+/// Python, JavaScript/TypeScript and Go), then the shell.
 pub fn runners() -> Vec<Box<dyn Runner>> {
     vec![
         Box::new(JavaRunner::default()),
@@ -113,19 +151,27 @@ pub fn runners() -> Vec<Box<dyn Runner>> {
         Box::new(PythonRunner::new(PathBuf::from("uv"), python::cache_dir())),
         Box::new(JsTsRunner::new(PathBuf::from("node"), PathBuf::from("npm"))),
         Box::new(GoRunner::new(PathBuf::from("go"), go::cache_dir())),
+        // Book ch. 18 (trait objects): the shell runner is one more
+        // `Box<dyn Runner>`; nothing in the loop of `run` changes for it.
+        Box::new(ShellRunner::default()),
     ]
 }
 
-/// Whether `run-examples` has a runner for code blocks of `track`.
-pub fn has_runner(track: Track) -> bool {
-    runners().iter().any(|runner| runner.track() == track)
+/// Whether `run-examples` has a runner for examples of `kind`.
+pub fn has_runner(kind: RunnerKind) -> bool {
+    runners().iter().any(|runner| runner.kind() == kind)
+}
+
+/// The info strings of a shell block: its examples go to the shell runner.
+pub fn is_shell_lang(lang: &str) -> bool {
+    matches!(lang, "bash" | "sh")
 }
 
 /// One code block of a lesson with its recorded output.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Example {
-    /// The block's track, which picks the runner.
-    pub track: Track,
+    /// Which runner takes the example: the block's track, or the shell.
+    pub kind: RunnerKind,
     /// The block's info string (`typescript`, `js`): a track may hold more
     /// than one language, and the JS/TS runner checks that it fits the
     /// file's extension.
@@ -222,10 +268,24 @@ pub fn normalize(text: &str) -> String {
     lines.join("\n").trim_end_matches('\n').to_string()
 }
 
-/// The examples with an output of `lang`, in tree order, of every track that
+/// The examples with an output of `lang`, in tree order, of every kind that
 /// has a runner. `only` keeps one island, named by its key (`java/jvm`) or
-/// its id (`jvm`).
+/// its id (`jvm`). Files marked `transcript = true` are left out: see
+/// `transcripts`.
 pub fn collect(tree: &ContentTree, lang: Lang, only: Option<&str>) -> Vec<Example> {
+    walk(tree, lang, only, false)
+}
+
+/// The blocks of `transcript = true` example files that would otherwise run
+/// (a kind with a runner, an output), in tree order: shown, never run. The
+/// summary counts them as skipped.
+pub fn transcripts(tree: &ContentTree, lang: Lang, only: Option<&str>) -> Vec<Example> {
+    walk(tree, lang, only, true)
+}
+
+/// The examples of the example files whose `transcript` flag is
+/// `transcript`, for `collect` and `transcripts`.
+fn walk(tree: &ContentTree, lang: Lang, only: Option<&str>, transcript: bool) -> Vec<Example> {
     let mut examples = Vec::new();
     let islands = tree.tracks.iter().flat_map(|track| &track.islands);
     for island in islands.filter(|island| match only {
@@ -254,7 +314,7 @@ pub fn collect(tree: &ContentTree, lang: Lang, only: Option<&str>) -> Vec<Exampl
                 }
                 for (files_meta, chapter) in sections {
                     for (file_meta, file) in files_meta.iter().zip(&chapter.files) {
-                        if file.role == FileRole::Example {
+                        if file.role == FileRole::Example && file_meta.transcript == transcript {
                             collect_file(file_meta, file, lesson, &master_key, &mut examples);
                         }
                     }
@@ -309,9 +369,14 @@ fn collect_file(
 ) {
     let own_track = track_for_lang(&file_meta.lang);
     for block in &file.body {
-        let Some(track) = block.track.filter(|track| has_runner(*track)) else {
-            continue;
+        let kind = match block.track {
+            Some(track) => RunnerKind::Track(track),
+            None if is_shell_lang(&block.lang) => RunnerKind::Shell,
+            None => continue,
         };
+        if !has_runner(kind) {
+            continue;
+        }
         let Some(expected) = &block.output else {
             continue;
         };
@@ -319,9 +384,18 @@ fn collect_file(
         // `files.name`, `files.command` and `files.deps`; a variant's block,
         // with its `name=` and its `[[chapters.files.variants]]` entry. A
         // block of another track without either gets no command or deps.
-        let (meta_name, name, command, deps) = match (&block.name, file_meta.variant(track)) {
+        // The shell's block is always the file's own (it has no variants).
+        let variant = match kind {
+            RunnerKind::Track(track) => file_meta.variant(track),
+            RunnerKind::Shell => None,
+        };
+        let own = match kind {
+            RunnerKind::Track(track) => own_track == Some(track),
+            RunnerKind::Shell => is_shell_lang(&file_meta.lang),
+        };
+        let (meta_name, name, command, deps) = match (&block.name, variant) {
             (Some(name), Some(variant)) => (&variant.name, name, &variant.command, &variant.deps),
-            _ if own_track == Some(track) => (
+            _ if own => (
                 &file_meta.name,
                 &file.name,
                 &file_meta.command,
@@ -329,12 +403,12 @@ fn collect_file(
             ),
             _ => (&file_meta.name, &file.name, &None, &Vec::new()),
         };
-        let file_name = match track {
-            Track::Java => java::file_name(name),
+        let file_name = match kind {
+            RunnerKind::Track(Track::Java) => java::file_name(name),
             _ => name.clone(),
         };
         examples.push(Example {
-            track,
+            kind,
             lang: block.lang.clone(),
             path: lesson.path.clone(),
             master: master.to_string(),
@@ -517,37 +591,34 @@ pub fn run(
     fs::create_dir_all(work).map_err(|err| RunError::io(work, &err))?;
     if let Some(example) = examples
         .iter()
-        .find(|example| !runners.iter().any(|runner| runner.track() == example.track))
+        .find(|example| !runners.iter().any(|runner| runner.kind() == example.kind))
     {
-        return Err(RunError::NoRunner(example.track));
+        return Err(RunError::NoRunner(example.kind));
     }
     // Book ch. 9 (error handling): each `?` returns the first error to the
     // caller, so a missing toolchain or a failed build stops the run before
     // any example is judged.
     for runner in runners.iter_mut() {
-        let track = runner.track();
+        let kind = runner.kind();
         let mine: Vec<(usize, &Example)> = examples
             .iter()
             .enumerate()
-            .filter(|(_, example)| example.track == track)
+            .filter(|(_, example)| example.kind == kind)
             .collect();
         if mine.is_empty() {
             continue;
         }
         runner.check_toolchain()?;
-        let dir = work.join(track.id());
+        let dir = work.join(kind.id());
         fs::create_dir_all(&dir).map_err(|err| RunError::io(&dir, &err))?;
         runner.prepare(&mine, &dir)?;
     }
     for (index, example) in examples.iter().enumerate() {
         let dir = work.join(format!("{index:04}"));
         fs::create_dir_all(&dir).map_err(|err| RunError::io(&dir, &err))?;
-        // The check above found a runner for every example's track.
-        let Some(runner) = runners
-            .iter()
-            .find(|runner| runner.track() == example.track)
-        else {
-            return Err(RunError::NoRunner(example.track));
+        // The check above found a runner for every example's kind.
+        let Some(runner) = runners.iter().find(|runner| runner.kind() == example.kind) else {
+            return Err(RunError::NoRunner(example.kind));
         };
         let verdict = runner.run(index, example, &dir, TIMEOUT)?;
         on_result(example, &verdict);
@@ -570,30 +641,38 @@ mod tests {
 
     #[test]
     fn runner_is_chosen_by_block_track() {
-        let tracks: Vec<Track> = runners().iter().map(|runner| runner.track()).collect();
+        let kinds: Vec<RunnerKind> = runners().iter().map(|runner| runner.kind()).collect();
         assert_eq!(
-            tracks,
+            kinds,
             [
-                Track::Java,
-                Track::Rust,
-                Track::Kotlin,
-                Track::Python,
-                Track::JsTs,
-                Track::Go
+                RunnerKind::Track(Track::Java),
+                RunnerKind::Track(Track::Rust),
+                RunnerKind::Track(Track::Kotlin),
+                RunnerKind::Track(Track::Python),
+                RunnerKind::Track(Track::JsTs),
+                RunnerKind::Track(Track::Go),
+                RunnerKind::Shell,
             ]
         );
-        assert!(has_runner(Track::Java));
-        assert!(has_runner(Track::Rust));
-        assert!(has_runner(Track::Kotlin));
-        assert!(has_runner(Track::Python));
-        assert!(has_runner(Track::JsTs));
-        assert!(has_runner(Track::Go));
-        assert!(!has_runner(Track::Core));
+        for track in [
+            Track::Java,
+            Track::Rust,
+            Track::Kotlin,
+            Track::Python,
+            Track::JsTs,
+            Track::Go,
+        ] {
+            assert!(has_runner(RunnerKind::Track(track)));
+        }
+        assert!(has_runner(RunnerKind::Shell));
+        assert!(!has_runner(RunnerKind::Track(Track::Core)));
+        assert_eq!(RunnerKind::Shell.id(), "shell");
+        assert_eq!(RunnerKind::Track(Track::JsTs).to_string(), "js-ts");
     }
 
     /// A runner that records what it is asked to do, for the loop in `run`.
     struct FakeRunner {
-        track: Track,
+        kind: RunnerKind,
         toolchain: bool,
         prepared: Vec<usize>,
     }
@@ -601,15 +680,18 @@ mod tests {
     // Book ch. 10 (traits): a test double implements the same trait as the
     // real runners, so `run` cannot tell them apart.
     impl Runner for FakeRunner {
-        fn track(&self) -> Track {
-            self.track
+        fn kind(&self) -> RunnerKind {
+            self.kind
         }
         fn check_toolchain(&self) -> Result<(), RunError> {
+            let RunnerKind::Track(track) = self.kind else {
+                return Ok(());
+            };
             if self.toolchain {
                 Ok(())
             } else {
                 Err(RunError::Toolchain {
-                    track: self.track,
+                    track,
                     message: "not installed".to_string(),
                 })
             }
@@ -625,7 +707,7 @@ mod tests {
 
     fn example(track: Track) -> Example {
         Example {
-            track,
+            kind: RunnerKind::Track(track),
             lang: String::new(),
             path: PathBuf::from("pt.md"),
             master: "core/a/01-b".to_string(),
@@ -641,7 +723,7 @@ mod tests {
 
     fn fake(track: Track, toolchain: bool) -> Box<dyn Runner> {
         Box::new(FakeRunner {
-            track,
+            kind: RunnerKind::Track(track),
             toolchain,
             prepared: vec![],
         })
@@ -668,7 +750,7 @@ mod tests {
         let mut java_only = vec![fake(Track::Java, true)];
         assert_eq!(
             run(&mut java_only, &examples, &work, |_, _| {}),
-            Err(RunError::NoRunner(Track::Rust))
+            Err(RunError::NoRunner(RunnerKind::Track(Track::Rust)))
         );
         // The real Rust runner's check, with a release nobody installs.
         assert!(matches!(
@@ -715,5 +797,108 @@ mod tests {
             })
         );
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// The examples of a fixture tree under `tests/fixtures`, in `lang`, as
+    /// `(kind, file name, command)`.
+    fn collected(
+        fixture: &str,
+        lang: Lang,
+        transcript: bool,
+    ) -> Vec<(RunnerKind, String, Option<String>)> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures")
+            .join(fixture);
+        let tree = crate::lesson::load_tree(&root).expect("the fixture loads");
+        let examples = if transcript {
+            transcripts(&tree, lang, None)
+        } else {
+            collect(&tree, lang, None)
+        };
+        examples
+            .into_iter()
+            .map(|example| (example.kind, example.file_name, example.command))
+            .collect()
+    }
+
+    fn seen(
+        kind: RunnerKind,
+        file: &str,
+        command: Option<&str>,
+    ) -> (RunnerKind, String, Option<String>) {
+        (kind, file.to_string(), command.map(str::to_string))
+    }
+
+    #[test]
+    fn bash_example_is_collected_as_shell() {
+        let shell: Vec<_> = collected("shell-content", Lang::Pt, false)
+            .into_iter()
+            .filter(|(kind, ..)| *kind == RunnerKind::Shell)
+            .collect();
+        assert_eq!(
+            shell,
+            [
+                seen(RunnerKind::Shell, "contagem.sh", Some("bash contagem.sh")),
+                seen(RunnerKind::Shell, "saida.sh", None),
+                seen(RunnerKind::Shell, "erros.sh", Some("bash erros.sh")),
+                seen(
+                    RunnerKind::Shell,
+                    "permissoes.sh",
+                    Some("bash permissoes.sh")
+                ),
+                seen(RunnerKind::Shell, "sinal.sh", None),
+                seen(RunnerKind::Shell, "rede.sh", None),
+                seen(RunnerKind::Shell, "fora.sh", None),
+            ]
+        );
+    }
+
+    #[test]
+    fn transcript_example_is_not_collected() {
+        for lang in [Lang::Pt, Lang::En] {
+            let run = collected("shell-content", lang, false);
+            assert!(
+                run.iter().all(|(_, file, _)| file != "servico.sh"),
+                "{run:?}"
+            );
+            assert_eq!(
+                collected("shell-content", lang, true),
+                [seen(RunnerKind::Shell, "servico.sh", None)]
+            );
+        }
+    }
+
+    #[test]
+    fn java_and_rust_collection_unchanged() {
+        // The Java block and its Rust variant next to the shell examples
+        // come out as they did before the shell runner.
+        let tracks: Vec<_> = collected("shell-content", Lang::Pt, false)
+            .into_iter()
+            .filter(|(kind, ..)| *kind != RunnerKind::Shell)
+            .collect();
+        assert_eq!(
+            tracks,
+            [
+                seen(
+                    RunnerKind::Track(Track::Java),
+                    "Total.java",
+                    Some("java Total.java")
+                ),
+                seen(RunnerKind::Track(Track::Rust), "total.rs", None),
+            ]
+        );
+        // The Java and Rust fixtures have no shell example and no
+        // transcript, and every example keeps its language's kind.
+        for (fixture, track) in [("content", Track::Java), ("rust-content", Track::Rust)] {
+            let examples = collected(fixture, Lang::Pt, false);
+            assert!(!examples.is_empty(), "{fixture}");
+            assert!(
+                examples
+                    .iter()
+                    .all(|(kind, ..)| *kind == RunnerKind::Track(track)),
+                "{fixture}: {examples:?}"
+            );
+            assert!(collected(fixture, Lang::Pt, true).is_empty(), "{fixture}");
+        }
     }
 }
