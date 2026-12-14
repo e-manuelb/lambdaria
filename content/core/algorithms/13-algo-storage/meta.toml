@@ -26,6 +26,11 @@ role = "example"
 lang = "java"
 command = "java MiniLsm.java"
 
+[[chapters.files.variants]]
+track = "rust"
+name = "mini_lsm.rs"
+command = "cargo run --bin mini_lsm"
+
 [[chapters]]
 index = 2
 
@@ -60,6 +65,11 @@ role = "example"
 lang = "java"
 command = "java Folhas.java"
 
+[[chapters.files.variants]]
+track = "rust"
+name = "folhas.rs"
+command = "cargo run --bin folhas"
+
 [[chapters.files]]
 name = "incidente-insert.log"
 role = "incident"
@@ -79,6 +89,11 @@ name = "Placar.java"
 role = "example"
 lang = "java"
 command = "java Placar.java"
+
+[[chapters.files.variants]]
+track = "rust"
+name = "placar.rs"
+command = "cargo run --bin placar"
 
 [[chapters]]
 index = 5

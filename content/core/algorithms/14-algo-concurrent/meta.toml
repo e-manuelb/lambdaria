@@ -27,6 +27,11 @@ role = "example"
 lang = "java"
 command = "java Placar.java"
 
+[[chapters.files.variants]]
+track = "rust"
+name = "placar.rs"
+command = "cargo run --bin placar"
+
 [[chapters.files]]
 name = "incidente-contador.log"
 role = "incident"
@@ -47,6 +52,20 @@ name = "Cas.java"
 role = "example"
 lang = "java"
 command = "java Cas.java"
+
+[[chapters.variants]]
+track = "rust"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "laco_cas.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin laco_cas"
 
 [[chapters]]
 index = 3
@@ -69,6 +88,26 @@ role = "incident"
 lang = "log"
 slot = "c3-incident-1"
 
+[[chapters.variants]]
+track = "rust"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "contadores.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin contadores"
+
+[[chapters.variants.files]]
+name = "incidente-ids.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-2"
+
 [[chapters]]
 index = 4
 bound = "java"
@@ -90,6 +129,26 @@ role = "example"
 lang = "java"
 command = "java UmaBusca.java"
 
+[[chapters.variants]]
+track = "rust"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "armadilha.rs"
+role = "trap"
+lang = "rust"
+slot = "c4-trap-2"
+
+[[chapters.variants.files]]
+name = "uma_busca.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin uma_busca"
+
 [[chapters]]
 index = 5
 bound = "java"
@@ -102,6 +161,20 @@ lang = "log"
 slot = "c5-incident-1"
 
 [[chapters.files]]
+name = "aba.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants]]
+track = "rust"
+
+[[chapters.variants.files]]
+name = "incidente-cotacao.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-2"
+
+[[chapters.variants.files]]
 name = "aba.md"
 role = "idea"
 lang = "md"

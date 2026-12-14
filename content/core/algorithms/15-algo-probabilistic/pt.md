@@ -109,6 +109,66 @@ put    real 1  estimado 1
 30 = "head: real 1, estimado 4. O raro é quem mais sofre."
 ```
 
+```rust name=contagem_min.rs
+use std::collections::BTreeMap;
+
+const D: usize = 3;
+const W: usize = 8; // 3 x 8
+const SEM: [u32; D] = [11, 23, 47];
+
+fn pos(l: usize, k: &str) -> usize {
+    let mut h: u32 = 0x811c9dc5 ^ SEM[l];
+    for b in k.bytes() {
+        h = (h ^ b as u32).wrapping_mul(0x01000193);
+    }
+    h = h.wrapping_mul(0x9E3779B1);
+    ((h ^ (h >> 15)) % W as u32) as usize
+}
+
+fn somar(t: &mut [[u64; W]; D], k: &str) {
+    for l in 0..D {
+        t[l][pos(l, k)] += 1;
+    }
+}
+
+fn estimar(t: &[[u64; W]; D], k: &str) -> u64 {
+    let mut m = u64::MAX;
+    for l in 0..D {
+        m = m.min(t[l][pos(l, k)]);
+    }
+    m
+}
+
+fn main() {
+    let fluxo = "get get post get put get post del get patch get post head opt";
+    let mut t = [[0u64; W]; D];
+    let mut real = BTreeMap::new();
+    for k in fluxo.split(' ') {
+        somar(&mut t, k);
+        *real.entry(k).or_insert(0) += 1;
+    }
+    for (k, v) in &real {
+        println!("{:<6} real {}  estimado {}", k, v, estimar(&t, k));
+    }
+}
+```
+
+```output
+del    real 1  estimado 2
+get    real 6  estimado 7
+head   real 1  estimado 1
+opt    real 1  estimado 1
+patch  real 1  estimado 2
+post   real 3  estimado 3
+put    real 1  estimado 1
+```
+
+```notes
+4 = "8 colunas é pouco de propósito: assim as colisões aparecem."
+25 = "Toda célula do item tem o real mais os intrusos. A menor é a que teve menos intrusos."
+39 = "del: real 1, estimado 2. O raro é quem mais sofre: +1 dobra a contagem dele."
+```
+
 ```panel
 kind = "bars"
 title = "Erro na página (1 milhão de acessos)"
@@ -212,6 +272,57 @@ cha   4 (erro ≤ 3) · real 1
 23 = "torta entrou com 4 e erro 3: o real fica entre 4 − 3 = 1 e 4."
 ```
 
+```rust name=espaco_poupado.rs
+use std::collections::BTreeMap;
+
+const K: usize = 3; // vagas no mural
+
+// item -> (contagem, erro)
+fn add(c: &mut BTreeMap<String, (u64, u64)>, x: &str) {
+    if let Some(v) = c.get_mut(x) {
+        v.0 += 1;
+        return;
+    }
+    if c.len() < K {
+        c.insert(x.to_string(), (1, 0));
+        return;
+    }
+    let mut menor = String::new();
+    let mut min = u64::MAX;
+    for (k, v) in c.iter() {
+        if v.0 < min {
+            min = v.0;
+            menor = k.clone();
+        }
+    }
+    c.remove(&menor);
+    c.insert(x.to_string(), (min + 1, min));
+}
+
+fn main() {
+    let fluxo = "cafe pao cafe suco cafe pao cafe suco cafe pao cafe bolo torta cha";
+    let mut c = BTreeMap::new();
+    let mut real: BTreeMap<&str, u64> = BTreeMap::new();
+    for x in fluxo.split(' ') {
+        add(&mut c, x);
+        *real.entry(x).or_insert(0) += 1;
+    }
+    for (x, v) in &c {
+        println!("{:<5} {} (erro <= {}) - real {}", x, v.0, v.1, real[x.as_str()]);
+    }
+}
+```
+
+```output
+cafe  6 (erro <= 0) - real 6
+cha   4 (erro <= 3) - real 1
+torta 4 (erro <= 3) - real 1
+```
+
+```notes
+24 = "torta entrou com 4 e erro 3: o real fica entre 4 − 3 = 1 e 4."
+```
+
 ```panel
 kind = "list"
 title = "Quem tem garantia"
@@ -301,6 +412,66 @@ maior: 20297
 ```notes
 11 = "i começa em 0: sortear entre i + 1 posições é o mesmo k/i contando de 1."
 29 = "O 1º e o último têm a mesma chance: é isso que \"uniforme\" quer dizer."
+```
+
+```rust name=reservatorio.rs
+// gerador pseudoaleatorio com semente fixa (xorshift64)
+struct Gerador(u64);
+
+impl Gerador {
+    fn proximo(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+    // inteiro em 0..n
+    fn ate(&mut self, n: usize) -> usize {
+        (self.proximo() % n as u64) as usize
+    }
+}
+
+// k itens uniformes de um fluxo de n itens
+fn reservatorio(n: usize, k: usize, r: &mut Gerador) -> Vec<usize> {
+    let mut res = vec![0; k];
+    for i in 0..n {
+        if i < k {
+            res[i] = i;
+        } else {
+            let j = r.ate(i + 1);
+            if j < k {
+                res[j] = i;
+            }
+        }
+    }
+    res
+}
+
+fn main() {
+    let mut r = Gerador(2026);
+    let mut vezes = [0u64; 100];
+    for _ in 0..200_000 {
+        for x in reservatorio(100, 10, &mut r) {
+            vezes[x] += 1;
+        }
+    }
+    println!("esperado: 20000 cada");
+    println!("menor: {}", vezes.iter().min().unwrap());
+    println!("maior: {}", vezes.iter().max().unwrap());
+    println!("1o item: {} - ultimo: {}", vezes[0], vezes[99]);
+}
+```
+
+```output
+esperado: 20000 cada
+menor: 19705
+maior: 20327
+1o item: 20186 - ultimo: 20095
+```
+
+```notes
+24 = "i começa em 0: sortear entre i + 1 posições é o mesmo k/i contando de 1."
+44 = "O 1º e o último têm a mesma chance: é isso que \"uniforme\" quer dizer."
 ```
 
 ## armadilha.java
@@ -438,6 +609,107 @@ ajuda      1      1      0
 ```notes
 32 = "Só vale com o mesmo d, o mesmo w e as mesmas funções hash."
 44 = "Semente 2, outras funções hash: a soma junta células que não se correspondem, e pagar cai de 2 para 0."
+```
+
+```rust name=mesclar.rs
+const D: usize = 3;
+const W: usize = 8;
+
+struct CountMin {
+    t: [[u64; W]; D],
+    sem: [u32; D],
+}
+
+impl CountMin {
+    fn new(semente: u64) -> Self {
+        let mut s = semente;
+        let mut sem = [0u32; D];
+        for x in sem.iter_mut() {
+            // LCG: cada semente gera outras funcoes hash
+            s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            *x = (s >> 32) as u32 | 1;
+        }
+        CountMin { t: [[0; W]; D], sem }
+    }
+    fn pos(&self, l: usize, k: &str) -> usize {
+        let mut h: u32 = 0;
+        for b in k.bytes() {
+            h = h.wrapping_mul(31).wrapping_add(b as u32);
+        }
+        h = h.wrapping_mul(self.sem[l]);
+        h ^= h >> 16;
+        h = h.wrapping_mul(0x45d9f3b);
+        ((h ^ (h >> 16)) % W as u32) as usize
+    }
+    fn add(&mut self, k: &str) {
+        for l in 0..D {
+            let p = self.pos(l, k);
+            self.t[l][p] += 1;
+        }
+    }
+    fn estimar(&self, k: &str) -> u64 {
+        let mut m = u64::MAX;
+        for l in 0..D {
+            m = m.min(self.t[l][self.pos(l, k)]);
+        }
+        m
+    }
+    fn mesclar(&mut self, o: &CountMin) {
+        for l in 0..D {
+            for c in 0..W {
+                self.t[l][c] += o.t[l][c];
+            }
+        }
+    }
+}
+
+fn main() {
+    let fluxo: Vec<&str> = "home busca home pagar home login busca home carrinho home busca pagar home ajuda"
+        .split(' ')
+        .collect();
+    let mut unico = CountMin::new(1);
+    let mut m1 = CountMin::new(1); // maquina 1
+    let mut m2 = CountMin::new(1); // maquina 2
+    let mut m2x = CountMin::new(2); // outra semente
+    for (i, k) in fluxo.iter().enumerate() {
+        unico.add(k);
+        if i % 2 == 0 {
+            m1.add(k);
+        } else {
+            m2.add(k);
+            m2x.add(k);
+        }
+    }
+    let mut igual = CountMin::new(1);
+    igual.mesclar(&m1);
+    igual.mesclar(&m2);
+    let mut torto = CountMin::new(1);
+    torto.mesclar(&m1);
+    torto.mesclar(&m2x);
+    println!("rota   unico mesmas outras");
+    for k in ["home", "busca", "pagar", "ajuda"] {
+        println!(
+            "{:<6} {:>5} {:>6} {:>6}",
+            k,
+            unico.estimar(k),
+            igual.estimar(k),
+            torto.estimar(k)
+        );
+    }
+}
+```
+
+```output
+rota   unico mesmas outras
+home       6      6      4
+busca      3      3      2
+pagar      2      2      0
+ajuda      1      1      1
+```
+
+```notes
+46 = "Só vale com o mesmo d, o mesmo w e as mesmas funções hash."
+74 = "Semente 2, outras funções hash: a soma junta células que não se correspondem, e pagar cai de 2 para 0."
 ```
 
 ```panel

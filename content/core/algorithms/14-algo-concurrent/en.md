@@ -79,6 +79,30 @@ expected:    44
 8 = "Written over: t1's increment vanished."
 ```
 
+```rust name=scoreboard.rs
+use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
+
+fn main() {
+    // count++ is read, add, write
+    let scoreboard = AtomicU64::new(42);
+    let t1 = scoreboard.load(SeqCst); // t1 reads 42
+    let t2 = scoreboard.load(SeqCst); // t2 reads 42
+    scoreboard.store(t1 + 1, SeqCst); // t1 writes 43
+    scoreboard.store(t2 + 1, SeqCst); // t2 writes 43
+    println!("unprotected: {}", scoreboard.load(SeqCst));
+    println!("expected:    44");
+}
+```
+
+```output
+unprotected: 43
+expected:    44
+```
+
+```notes
+9 = "Written over: t1's increment vanished. Each call is atomic; the load-then-store pair is not."
+```
+
 ## incidente-contador.log
 
 {{quiz:c1-incident-1}}
@@ -146,6 +170,93 @@ with CAS: 44
 ```notes
 11 = "false: the value is already 43, not the 42 that t2 read. Nothing was written."
 12 = "This is exactly what incrementAndGet does inside, in a loop."
+```
+
+# Mutex or atomic {track=rust}
+
+- A lock (Mutex) lines the threads up: correct, but whoever waits is stuck. The data lives inside the Mutex, and you reach it only through the guard.
+- CAS writes only if the value is still what I read: compare_exchange returns Ok(old value) or Err(value found). fetch_add does a plain add in one step.
+- A failed CAS writes nothing: the loop takes the value from the Err and retries. Nobody blocks, but under heavy contention the retries pile up.
+
+## ideia.md
+
+```md
+# Lock or CAS
+**Lock** (`Mutex`): only whoever holds the guard writes. Correct, but the others stand still in line.
+**CAS** (Compare-And-Swap; in Rust, `compare_exchange`): "it was 42, I'll put 43". If it changed, you get an `Err` with the value found.
+It is a **CPU** (Central Processing Unit) instruction: compare and swap in one go.
+`fetch_add` is already one atomic step. The CAS loop is for updates that are not an add, such as "set it if it is bigger".
+No blocking and no context switch: with little contention, much faster than a lock.
+```
+
+```notes
+2 = "The Err hands back the value that beat you, so the retry needs no new read."
+3 = "On x86 it is LOCK CMPXCHG: compare and swap in memory in a single step."
+```
+
+```panel
+kind = "flow"
+title = "The compare_exchange loop"
+steps = [
+  "read the value",
+  "compare_exchange(read, read + 1)",
+  "Err(found): read again from it",
+  "Ok: done",
+]
+```
+
+## cas_loop.rs
+
+```rust
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
+use std::thread;
+
+fn main() {
+    // CAS: writes only if it is still what was read
+    let at = AtomicU64::new(42);
+    let (l1, mut l2) = (at.load(SeqCst), at.load(SeqCst));
+    println!("t1: {:?}", at.compare_exchange(l1, l1 + 1, SeqCst, SeqCst));
+    println!("t2: {:?}", at.compare_exchange(l2, l2 + 1, SeqCst, SeqCst));
+    l2 = at.load(SeqCst); // read again and retry
+    println!("t2: {:?}", at.compare_exchange(l2, l2 + 1, SeqCst, SeqCst));
+    println!("with CAS: {}", at.load(SeqCst));
+
+    // 4 threads add 1000 times: CAS loop against a Mutex
+    let total = AtomicU64::new(0);
+    let locked = Mutex::new(0u64);
+    thread::scope(|s| {
+        for _ in 0..4 {
+            s.spawn(|| {
+                for _ in 0..1000 {
+                    let mut seen = total.load(SeqCst);
+                    while let Err(now) =
+                        total.compare_exchange_weak(seen, seen + 1, SeqCst, SeqCst)
+                    {
+                        seen = now; // someone wrote first, try again
+                    }
+                    *locked.lock().unwrap() += 1;
+                }
+            });
+        }
+    }); // the scope waits for the 4 threads
+    println!("CAS loop: {} of 4000", total.load(SeqCst));
+    println!("Mutex: {} of 4000", locked.lock().unwrap());
+}
+```
+
+```output
+t1: Ok(42)
+t2: Err(43)
+t2: Ok(43)
+with CAS: 44
+CAS loop: 4000 of 4000
+Mutex: 4000 of 4000
+```
+
+```notes
+10 = "Err(43): the value is already 43, not the 42 that t2 read. Nothing was written."
+26 = "The Err carries the current value: no new load needed. The weak version may fail even when equal; inside a loop that is harmless."
 ```
 
 # AtomicLong or LongAdder
@@ -233,6 +344,85 @@ rows = [
 ## incidente-ids.log
 
 {{quiz:c3-incident-1}}
+
+# AtomicU64 or per-thread cells {track=rust}
+
+- With many cores on the same AtomicU64, the cache line bounces between them and most attempts wait: the cost is cache coherence, not the addition.
+- The std has no LongAdder: you build one, with an array of cells aligned to the cache line, one per thread, summed only on read. The sum is not an atomic snapshot.
+- A metric that is written a lot and read little: cells. A unique ID or an exact value right now: a single AtomicU64 with fetch_add, or a database sequence.
+
+## ideia.md
+
+```md
+# When AtomicU64 chokes
+Each core's cache holds memory in 64-byte blocks: the **cache line**.
+To write, the core must be the exclusive owner of the line, and it invalidates the others' copy.
+Every `fetch_add` asks for the line. With many cores, it bounces between them.
+**Cells**: an array with one `AtomicU64` per thread, each aligned to 64 bytes with `#[repr(align(64))]`.
+Each thread adds into its own cell. The read walks the cells: cheap, but not an atomic snapshot while writes are going on.
+```
+
+```notes
+5 = "Without the alignment, neighboring cells would share a line and the threads would fight over it again: false sharing."
+```
+
+```panel
+kind = "table"
+title = "Which counter"
+header = ["Need", "Use"]
+rows = [
+  ["a metric that is written a lot, read at each collection", "cells aligned per thread, summed on read"],
+  ["next unique ID (Identifier)", "`AtomicU64::fetch_add` or a database sequence"],
+]
+```
+
+## counters.rs
+
+```rust
+use std::collections::HashSet;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::thread;
+
+// each cell on its own cache line
+#[repr(align(64))]
+struct Padded(AtomicU64);
+
+fn main() {
+    let cells: Vec<Padded> = (0..4).map(|_| Padded(AtomicU64::new(0))).collect(); // metric
+    let seq = AtomicU64::new(0); // ID generator
+    let ids = Mutex::new(HashSet::new());
+    thread::scope(|s| {
+        for t in 0..4 {
+            let (cells, seq, ids) = (&cells, &seq, &ids);
+            s.spawn(move || {
+                for _ in 0..1000 {
+                    cells[t].0.fetch_add(1, Relaxed);
+                    let id = seq.fetch_add(1, Relaxed) + 1;
+                    ids.lock().unwrap().insert(id);
+                }
+            });
+        }
+    }); // the scope waits for the 4 threads
+    let total: u64 = cells.iter().map(|c| c.0.load(Relaxed)).sum();
+    println!("Cells: {total} of 4000");
+    println!("Distinct IDs: {} of 4000", ids.lock().unwrap().len());
+}
+```
+
+```output
+Cells: 4000 of 4000
+Distinct IDs: 4000 of 4000
+```
+
+```notes
+20 = "fetch_add returns the value before the add: each caller gets a different number. A cell cannot hand one out."
+26 = "Exact here because the threads already ended. During the writes, it would not be."
+```
+
+## incidente-ids.log
+
+{{quiz:c3-incident-2}}
 
 # ConcurrentHashMap: lock the slot
 
@@ -342,6 +532,104 @@ merge: 800,000 of 800,000
 27 = "8 threads × 100,000 over 1,000 keys: no count is lost."
 ```
 
+# A map shared between threads {track=rust}
+
+- The std has no concurrent map: the plain answer is a Mutex<HashMap> (or RwLock), one lock for the whole map.
+- Sharding: a Vec of Mutex<HashMap>, and the key's hash picks the shard. Writes to different shards run in parallel.
+- Check and write go in one locked step (entry on a guard you keep): lock, check, lock again and insert has the same race as count++.
+
+## ideia.md
+
+```md
+# One lock, or one per shard
+A steel filing cabinet with drawers. A `Mutex<HashMap>` locks the room: one clerk at a time, even on different drawers.
+The std has no concurrent map: use a `Mutex<HashMap>`, or an `RwLock` when reads dominate.
+**Sharding**: a `Vec` of `Mutex<HashMap>`, and the key's hash picks the drawer. Different drawers, in parallel.
+The same key must always pick the same shard, or its data splits in two.
+Check and write go in **one locked step**: `entry` on a guard you keep, never `contains_key` and then `insert` on two `lock()` calls.
+```
+
+```notes
+2 = "An RwLock lets readers in together, but a writer still takes the whole map."
+5 = "The guard holds the lock until it is dropped: keep it only as long as the check and the write."
+```
+
+```panel
+kind = "table"
+title = "One lock for everything or one per shard"
+header = ["", "Mutex<HashMap>", "Sharded"]
+rows = [
+  ["write on different keys", "one at a time", "in parallel, if in other shards"],
+  ["read", "waits for the lock", "waits only for its shard's lock"],
+]
+```
+
+## armadilha.rs
+
+{{quiz:c4-trap-2}}
+
+## one_fetch.rs
+
+```rust
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
+use std::thread;
+use std::time::Duration;
+
+static FETCHES: AtomicU64 = AtomicU64::new(0);
+
+fn fetch(_currency: &str) -> u64 {
+    FETCHES.fetch_add(1, SeqCst);
+    thread::sleep(Duration::from_millis(50)); // slow API
+    545
+}
+
+// 8 threads run the same job together
+fn in_parallel(job: impl Fn() + Sync) {
+    thread::scope(|s| {
+        for _ in 0..8 {
+            s.spawn(&job);
+        }
+    });
+}
+
+fn main() {
+    let cache = Mutex::new(HashMap::new());
+    in_parallel(|| {
+        let mut map = cache.lock().unwrap();
+        map.entry("EUR").or_insert_with(|| fetch("EUR"));
+    });
+    println!("API fetches: {} of 8 requests", FETCHES.load(SeqCst));
+
+    // 8 shards: the key picks the lock
+    let shards: Vec<Mutex<HashMap<u32, u32>>> =
+        (0..8).map(|_| Mutex::new(HashMap::new())).collect();
+    in_parallel(|| {
+        for i in 0..100_000 {
+            let key = i % 1_000;
+            let mut shard = shards[key as usize % 8].lock().unwrap();
+            *shard.entry(key).or_insert(0) += 1;
+        }
+    });
+    let total: u32 = shards
+        .iter()
+        .map(|s| s.lock().unwrap().values().sum::<u32>())
+        .sum();
+    println!("sharded: {total} of 800000");
+}
+```
+
+```output
+API fetches: 1 of 8 requests
+sharded: 800000 of 800000
+```
+
+```notes
+28 = "Atomic per key: the other 7 threads wait for the lock and find EUR already there."
+46 = "8 threads x 100,000 over 1,000 keys: no count is lost."
+```
+
 # Deeper: what the interviewer digs into
 
 - The computeIfAbsent function holds the slot: a slow load blocks other keys; the way out is a CompletableFuture per key or Caffeine's AsyncCache.
@@ -375,5 +663,42 @@ rows = [
   ["a shared sorted map", "`ConcurrentSkipListMap`"],
   ["a list that is read a lot and rarely changed", "`CopyOnWriteArrayList`"],
   ["a shared map", "`ConcurrentHashMap`, never `Hashtable`"],
+]
+```
+
+# Deeper: slow loads, caches and ABA {track=rust}
+
+- A slow load inside entry().or_insert_with holds the map's lock: every other key waits. The way out is a cell per key (Arc<OnceLock<V>>) that loads outside the map's lock.
+- A HashMap as a cache removes nothing: it needs a size limit and expiry, which the std doesn't have (a crate like moka has both).
+- CAS checks the value, not the history: in ABA the value goes back to A and the CAS passes; the fix is a version stamp packed with the value.
+
+## incidente-cotacao.log
+
+{{quiz:c5-incident-2}}
+
+## aba.md
+
+```md
+# ABA: CAS checks the value, not the history
+T1 reads **A**. T2 swaps A for B and then B back for A. T1's `compare_exchange` sees A and passes.
+On a counter it is harmless: 5 is 5.
+On a lock-free stack with reused nodes, "the top is still X" doesn't guarantee the same next node: the CAS corrupts the stack.
+Fix: a **version stamp** that only grows, packed with the value in one `AtomicU64` (say 32 bits each) and compared together. The std has no stamped reference.
+The usual safe way out is not to go lock-free by hand: a `Mutex`, or a tested crate.
+```
+
+```notes
+4 = "A freed node's address can be handed to a new node: the CAS sees the same address and passes."
+5 = "The stamp changes on every write, so A, B, A no longer looks like A."
+```
+
+```panel
+kind = "table"
+title = "Pick the structure"
+header = ["Need", "Use"]
+rows = [
+  ["a shared map", "`Mutex<HashMap>`, sharded when it contends"],
+  ["a shared sorted map", "`Mutex<BTreeMap>`"],
+  ["a value computed once and read by all", "`OnceLock`"],
 ]
 ```
