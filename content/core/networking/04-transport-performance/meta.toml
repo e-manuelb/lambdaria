@@ -55,7 +55,7 @@ slot = "c2-incident-1"
 
 [[chapters]]
 index = 3
-prerequisites = ["how-the-internet-works#4", "how-the-internet-works#5"]
+prerequisites = ["how-the-internet-works#3", "how-the-internet-works#4"]
 
 [[chapters.files]]
 name = "ideia.md"
@@ -70,7 +70,7 @@ slot = "c3-incident-1"
 
 [[chapters]]
 index = 4
-prerequisites = ["how-the-internet-works#1", "how-the-internet-works#5"]
+prerequisites = ["how-the-internet-works#1", "how-the-internet-works#4"]
 
 [[chapters.files]]
 name = "ideia.md"
