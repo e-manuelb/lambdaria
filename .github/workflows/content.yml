@@ -9,7 +9,9 @@ name: content
 # the pinned packages of crates/content/data/python-examples; JavaScript
 # and TypeScript examples on the pinned Node.js, with the pinned npm
 # packages of crates/content/data/js-ts-examples; Go examples on the pinned
-# Go toolchain, with the pinned modules of crates/content/data/go-examples.
+# Go toolchain, with the pinned modules of crates/content/data/go-examples;
+# shell (bash) examples on Ubuntu 24.04's bash 5.2, in a sandbox (an
+# unprivileged user, no network, a throwaway folder).
 # Each language has its own job, and they run in parallel. It is slow, so it
 # runs only when the content, the content tool or this workflow changes.
 on:
@@ -139,9 +141,9 @@ jobs:
       # kotlin-examples job, the Python ones (`python_...`) in the
       # python-examples job, the JS/TS ones (`js_ts_...`) in the
       # js-ts-examples job, the Go ones (`golang_...`) in the go-examples
-      # job.
+      # job, the shell ones (`shell_...`) in the shell-examples job.
       - name: Run tests (with Java)
-        run: cargo test -p lambdaria-content --locked --test run -- --ignored --skip rust_ --skip sqlx_ --skip kotlin_ --skip python_ --skip js_ts_ --skip golang_
+        run: cargo test -p lambdaria-content --locked --test run -- --ignored --skip rust_ --skip sqlx_ --skip kotlin_ --skip python_ --skip js_ts_ --skip golang_ --skip shell_
 
       # `args` is a Bash array, so `--masters` is passed only when the
       # list is not empty, and the list stays one argument.
@@ -233,7 +235,7 @@ jobs:
 
       # The Rust runner's tests, against the synthetic fixtures.
       - name: Run tests (with Rust)
-        run: cargo test -p lambdaria-content --locked --test run -- --ignored rust_ sqlx_ --skip kotlin_ --skip python_ --skip js_ts_ --skip golang_
+        run: cargo test -p lambdaria-content --locked --test run -- --ignored rust_ sqlx_ --skip kotlin_ --skip python_ --skip js_ts_ --skip golang_ --skip shell_
 
       - name: Run the PT examples
         run: |
@@ -322,7 +324,7 @@ jobs:
 
       # The Kotlin runner's tests, against the synthetic fixtures.
       - name: Run tests (with Kotlin)
-        run: cargo test -p lambdaria-content --locked --test run -- --ignored kotlin_ --skip python_ --skip js_ts_ --skip golang_
+        run: cargo test -p lambdaria-content --locked --test run -- --ignored kotlin_ --skip python_ --skip js_ts_ --skip golang_ --skip shell_
 
       - name: Run the PT examples
         run: |
@@ -417,7 +419,7 @@ jobs:
 
       # The Python runner's tests, against the synthetic fixtures.
       - name: Run tests (with Python)
-        run: cargo test -p lambdaria-content --locked --test run -- --ignored python_ --skip js_ts_ --skip golang_
+        run: cargo test -p lambdaria-content --locked --test run -- --ignored python_ --skip js_ts_ --skip golang_ --skip shell_
 
       - name: Run the PT examples
         run: |
@@ -503,7 +505,7 @@ jobs:
 
       # The JS/TS runner's tests, against the synthetic fixtures.
       - name: Run tests (with Node.js)
-        run: cargo test -p lambdaria-content --locked --test run -- --ignored js_ts_ --skip golang_
+        run: cargo test -p lambdaria-content --locked --test run -- --ignored js_ts_ --skip golang_ --skip shell_
 
       - name: Run the PT examples
         run: |
@@ -606,7 +608,7 @@ jobs:
 
       # The Go runner's tests, against the synthetic fixtures.
       - name: Run tests (with Go)
-        run: cargo test -p lambdaria-content --locked --test run -- --ignored golang_
+        run: cargo test -p lambdaria-content --locked --test run -- --ignored golang_ --skip shell_
 
       - name: Run the PT examples
         run: |
@@ -619,3 +621,93 @@ jobs:
           args=()
           if [ -n "$MASTERS" ]; then args=(--masters "$MASTERS"); fi
           cargo run -p lambdaria-content --release --locked -- run-examples content --track go --lang en "${args[@]}"
+
+  # The shell (bash) examples (ADR 034, "Shell"). They are few and quick, so
+  # this job always runs the full set, with no scope. Pinned to Ubuntu
+  # 24.04: its bash 5.2 and coreutils are what the outputs are recorded
+  # with. The sandbox: the tool runs as root only to set things up, with
+  # LAMBDARIA_SHELL_USER=dev as the explicit opt-in (set in this job and
+  # nowhere else). For each example it makes a fresh `mktemp -d` folder
+  # owned by `dev`, then runs `bash <file>` under `unshare --net` (only a
+  # loopback that is down: no network), as `dev` through `setpriv` (no
+  # sudo, no root), with an empty environment except HOME, USER, LOGNAME,
+  # LC_ALL, TZ and PATH, `umask 022`, in its own process group (killed
+  # after the run or at the 30 s timeout), and removes the folder.
+  shell-examples:
+    name: shell-examples
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The unprivileged user the examples run as: its own group, a home
+      # folder, and no sudo (it is in no admin group and has no sudoers
+      # entry).
+      - name: Create the dev user
+        run: |
+          sudo useradd --create-home --shell /bin/bash --user-group dev
+          id dev
+          if sudo -l -U dev | grep -q "may run"; then
+            echo "dev must not have sudo" >&2
+            exit 1
+          fi
+
+      # What the outputs are recorded with, for authors writing examples and
+      # transcripts. The bash release must be the pinned one.
+      - name: Tool versions
+        run: |
+          bash --version | head -1
+          ls --version | head -1
+          ssh -V
+          systemctl --version | head -1
+          release="$(bash -c 'echo "${BASH_VERSINFO[0]}.${BASH_VERSINFO[1]}"')"
+          if [ "$release" != "5.2" ]; then
+            echo "the shell outputs are recorded with bash 5.2, this runner has $release" >&2
+            exit 1
+          fi
+
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install
+          rustup show active-toolchain
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      # Built as the runner user, so only the examples' setup runs as root.
+      - name: Build the content tool and its tests
+        run: |
+          cargo build -p lambdaria-content --release --locked
+          cargo test -p lambdaria-content --locked --test run --no-run
+
+      # Without the opt-in, root is refused before anything runs.
+      - name: Root without the opt-in is refused
+        run: |
+          if sudo target/release/lambdaria-content run-examples content --track shell --lang pt; then
+            echo "run-examples must refuse root without LAMBDARIA_SHELL_USER" >&2
+            exit 1
+          fi
+
+      # `as_root` runs a command as root with the runner's Rust toolchain
+      # and the opt-in, and nothing else of the runner's environment.
+      - name: Run tests (shell, in the sandbox)
+        run: |
+          as_root() {
+            sudo env "PATH=$PATH" "HOME=$HOME" "CARGO_HOME=${CARGO_HOME:-$HOME/.cargo}" \
+              "RUSTUP_HOME=${RUSTUP_HOME:-$HOME/.rustup}" "CARGO_TERM_COLOR=always" \
+              LAMBDARIA_SHELL_USER=dev "$@"
+          }
+          as_root cargo test -p lambdaria-content --locked --test run -- --ignored shell_
+
+      - name: Run the PT examples
+        run: |
+          sudo env LAMBDARIA_SHELL_USER=dev target/release/lambdaria-content run-examples content --track shell --lang pt
+
+      - name: Run the EN examples
+        run: |
+          sudo env LAMBDARIA_SHELL_USER=dev target/release/lambdaria-content run-examples content --track shell --lang en
+
+      # The steps above ran as root and may have written to target/ and the
+      # cargo folders; give them back so the cache can be saved.
+      - name: Give the build folders back
+        if: always()
+        run: sudo chown -R "$(id -u):$(id -g)" target "${CARGO_HOME:-$HOME/.cargo}" "${RUSTUP_HOME:-$HOME/.rustup}"

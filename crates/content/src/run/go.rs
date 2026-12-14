@@ -26,6 +26,8 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use lambdaria_shared::content::Track;
+
+use super::RunnerKind;
 use regex::Regex;
 use serde::Deserialize;
 
@@ -1328,8 +1330,8 @@ impl Runner for GoRunner {
     // `Runner` trait as the other runners, so `runners()` holds a
     // `Box<dyn Runner>` of this type next to theirs and the shared loop
     // calls it without knowing it is Go.
-    fn track(&self) -> Track {
-        Track::Go
+    fn kind(&self) -> RunnerKind {
+        RunnerKind::Track(Track::Go)
     }
 
     /// Runs `go env GOVERSION` with `GOTOOLCHAIN=local`: the toolchain of
@@ -1403,7 +1405,7 @@ impl Runner for GoRunner {
         timeout: Duration,
     ) -> Result<Verdict, RunError> {
         let Some(prepared) = self.prepared.get(&index) else {
-            return Err(RunError::NoRunner(Track::Go));
+            return Err(RunError::NoRunner(RunnerKind::Track(Track::Go)));
         };
         let mode = prepared.plan.command.mode;
         let recorded = recorded_for(mode, &example.expected, &example.file_name);
@@ -1501,7 +1503,7 @@ mod tests {
 
     fn example(file_name: &str, command: Option<&str>, deps: &[&str]) -> Example {
         Example {
-            track: Track::Go,
+            kind: RunnerKind::Track(Track::Go),
             lang: "go".to_string(),
             path: PathBuf::from("pt.md"),
             master: "go/go-tooling/01-checks".to_string(),
@@ -1558,7 +1560,7 @@ mod tests {
     fn names_of(examples: &[Example]) -> Vec<&str> {
         examples
             .iter()
-            .filter(|example| example.track == Track::Go)
+            .filter(|example| example.kind == RunnerKind::Track(Track::Go))
             .map(|example| example.file_name.as_str())
             .collect()
     }
@@ -1591,14 +1593,17 @@ mod tests {
         );
         // `config.go` has no `output` block: shown, never run.
         assert!(!names_of(&examples).contains(&"config.go"));
-        let tracks: Vec<Track> = runners().iter().map(|runner| runner.track()).collect();
-        assert!(tracks.contains(&Track::Go), "{tracks:?}");
+        let kinds: Vec<RunnerKind> = runners().iter().map(|runner| runner.kind()).collect();
+        assert!(kinds.contains(&RunnerKind::Track(Track::Go)), "{kinds:?}");
         assert_eq!(
-            GoRunner::new(PathBuf::from("go"), PathBuf::from("cache")).track(),
-            Track::Go
+            GoRunner::new(PathBuf::from("go"), PathBuf::from("cache")).kind(),
+            RunnerKind::Track(Track::Go)
         );
         // Every fixture example passes the checks of `plan`.
-        for example in examples.iter().filter(|example| example.track == Track::Go) {
+        for example in examples
+            .iter()
+            .filter(|example| example.kind == RunnerKind::Track(Track::Go))
+        {
             assert!(
                 plan(example, &table(), true).is_ok(),
                 "{}",
@@ -1619,7 +1624,9 @@ mod tests {
             let examples = collect(&tree, Lang::Pt, None);
             assert!(!examples.is_empty());
             assert!(
-                examples.iter().all(|example| example.track != Track::Go),
+                examples
+                    .iter()
+                    .all(|example| example.kind != RunnerKind::Track(Track::Go)),
                 "{name}"
             );
         }
@@ -1629,7 +1636,8 @@ mod tests {
         assert!(
             examples
                 .iter()
-                .any(|example| example.track == Track::Java && example.file_name == "Total.java")
+                .any(|example| example.kind == RunnerKind::Track(Track::Java)
+                    && example.file_name == "Total.java")
         );
     }
 
@@ -2207,7 +2215,8 @@ mod tests {
             let variant = examples
                 .iter()
                 .find(|example| {
-                    example.master == "core/money/01-cents" && example.track == Track::Go
+                    example.master == "core/money/01-cents"
+                        && example.kind == RunnerKind::Track(Track::Go)
                 })
                 .expect("the Go variant is an example");
             assert_eq!(variant.file_name, name);
@@ -2228,12 +2237,12 @@ mod tests {
         )
         .unwrap();
         list.mark(&mut examples);
-        let marked: Vec<(&str, Track)> = examples
+        let marked: Vec<(&str, RunnerKind)> = examples
             .iter()
             .filter(|example| example.varies.is_some())
-            .map(|example| (example.file_name.as_str(), example.track))
+            .map(|example| (example.file_name.as_str(), example.kind))
             .collect();
-        assert_eq!(marked, [("soma.go", Track::Go)]);
+        assert_eq!(marked, [("soma.go", RunnerKind::Track(Track::Go))]);
     }
 
     #[cfg(unix)]

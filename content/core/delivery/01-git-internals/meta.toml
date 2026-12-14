@@ -40,6 +40,7 @@ name = "historico.sh"
 role = "example"
 lang = "bash"
 command = "bash historico.sh"
+transcript = true
 
 [[chapters.files]]
 name = "incidente-pull.log"
@@ -66,6 +67,7 @@ name = "resgate.sh"
 role = "example"
 lang = "bash"
 command = "bash resgate.sh"
+transcript = true
 
 [[chapters.files]]
 name = "incidente-chave.txt"
@@ -108,3 +110,4 @@ name = "bisect.sh"
 role = "example"
 lang = "bash"
 command = "bash bisect.sh"
+transcript = true

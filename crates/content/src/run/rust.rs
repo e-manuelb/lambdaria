@@ -24,6 +24,8 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use lambdaria_shared::content::Track;
+
+use super::RunnerKind;
 use regex::Regex;
 use serde::Deserialize;
 
@@ -714,8 +716,8 @@ impl RustRunner {
 }
 
 impl Runner for RustRunner {
-    fn track(&self) -> Track {
-        Track::Rust
+    fn kind(&self) -> RunnerKind {
+        RunnerKind::Track(Track::Rust)
     }
 
     fn check_toolchain(&self) -> Result<(), RunError> {
@@ -819,7 +821,7 @@ impl Runner for RustRunner {
         timeout: Duration,
     ) -> Result<Verdict, RunError> {
         let Some(member) = self.members.get(&index) else {
-            return Err(RunError::NoRunner(Track::Rust));
+            return Err(RunError::NoRunner(RunnerKind::Track(Track::Rust)));
         };
         let names = Names {
             member: &member.name,

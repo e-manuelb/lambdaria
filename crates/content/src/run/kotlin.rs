@@ -29,6 +29,8 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use lambdaria_shared::content::Track;
+
+use super::RunnerKind;
 use regex::Regex;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -1306,8 +1308,8 @@ impl KotlinRunner {
 }
 
 impl Runner for KotlinRunner {
-    fn track(&self) -> Track {
-        Track::Kotlin
+    fn kind(&self) -> RunnerKind {
+        RunnerKind::Track(Track::Kotlin)
     }
 
     /// Runs `java -version` (a JDK 25) and `mvn -v`.
@@ -1529,7 +1531,7 @@ impl Runner for KotlinRunner {
         timeout: Duration,
     ) -> Result<Verdict, RunError> {
         let Some(prepared) = self.prepared.get(&index) else {
-            return Err(RunError::NoRunner(Track::Kotlin));
+            return Err(RunError::NoRunner(RunnerKind::Track(Track::Kotlin)));
         };
         let compiled = &prepared.compiled;
         let mode = prepared.plan.command.mode;
@@ -1637,7 +1639,7 @@ mod tests {
 
     fn example(file_name: &str, command: Option<&str>, deps: &[&str]) -> Example {
         Example {
-            track: Track::Kotlin,
+            kind: RunnerKind::Track(Track::Kotlin),
             lang: "kotlin".to_string(),
             path: PathBuf::from("pt.md"),
             master: "kotlin/basics/01-hello".to_string(),
@@ -1669,7 +1671,7 @@ mod tests {
         let examples = collect(&tree, Lang::Pt, None);
         let kotlin: Vec<&str> = examples
             .iter()
-            .filter(|example| example.track == Track::Kotlin)
+            .filter(|example| example.kind == RunnerKind::Track(Track::Kotlin))
             .map(|example| example.file_name.as_str())
             .collect();
         assert_eq!(
@@ -1688,11 +1690,14 @@ mod tests {
             ]
         );
         // The registered runners include one for Kotlin.
-        let tracks: Vec<Track> = runners().iter().map(|runner| runner.track()).collect();
-        assert!(tracks.contains(&Track::Kotlin), "{tracks:?}");
+        let kinds: Vec<RunnerKind> = runners().iter().map(|runner| runner.kind()).collect();
+        assert!(
+            kinds.contains(&RunnerKind::Track(Track::Kotlin)),
+            "{kinds:?}"
+        );
         assert_eq!(
-            KotlinRunner::new(PathBuf::from("java"), PathBuf::from("cache")).track(),
-            Track::Kotlin
+            KotlinRunner::new(PathBuf::from("java"), PathBuf::from("cache")).kind(),
+            RunnerKind::Track(Track::Kotlin)
         );
     }
 
@@ -1702,7 +1707,7 @@ mod tests {
             let tree = lesson::load_tree(&fixture(name)).expect("the fixture loads");
             collect(&tree, Lang::Pt, None)
                 .iter()
-                .filter(|example| example.track == track)
+                .filter(|example| example.kind == RunnerKind::Track(track))
                 .count()
         };
         assert_eq!(count("content", Track::Java), 2);
@@ -2130,7 +2135,8 @@ mod tests {
             let variant = examples
                 .iter()
                 .find(|example| {
-                    example.master == "core/money/01-cents" && example.track == Track::Kotlin
+                    example.master == "core/money/01-cents"
+                        && example.kind == RunnerKind::Track(Track::Kotlin)
                 })
                 .expect("the Kotlin variant is an example");
             assert_eq!(variant.file_name, name);
@@ -2141,7 +2147,7 @@ mod tests {
                 examples
                     .iter()
                     .any(|example| example.master == "core/money/01-cents"
-                        && example.track == Track::Java
+                        && example.kind == RunnerKind::Track(Track::Java)
                         && example.file_name == "Total.java")
             );
         }
@@ -2157,12 +2163,12 @@ mod tests {
         )
         .unwrap();
         list.mark(&mut examples);
-        let marked: Vec<(&str, Track)> = examples
+        let marked: Vec<(&str, RunnerKind)> = examples
             .iter()
             .filter(|example| example.varies.is_some())
-            .map(|example| (example.file_name.as_str(), example.track))
+            .map(|example| (example.file_name.as_str(), example.kind))
             .collect();
-        assert_eq!(marked, [("soma.kt", Track::Kotlin)]);
+        assert_eq!(marked, [("soma.kt", RunnerKind::Track(Track::Kotlin))]);
         assert!(list.check(&tree).is_empty());
     }
 

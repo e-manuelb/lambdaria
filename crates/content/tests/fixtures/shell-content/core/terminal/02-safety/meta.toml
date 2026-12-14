@@ -1,0 +1,27 @@
+id = "safety"
+order = 2
+techniques = []
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "permissoes.sh"
+role = "example"
+lang = "bash"
+command = "bash permissoes.sh"
+
+[[chapters.files]]
+name = "sinal.sh"
+role = "example"
+lang = "bash"
+
+[[chapters.files]]
+name = "rede.sh"
+role = "example"
+lang = "bash"
+
+[[chapters.files]]
+name = "fora.sh"
+role = "example"
+lang = "bash"
