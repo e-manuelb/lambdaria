@@ -17,7 +17,7 @@ printf 'b\na\nb\n' | sort | uniq -c
 
 ```output
       1 a
-      3 b
+      2 b
 ```
 
 ## saida.sh
