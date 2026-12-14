@@ -59,3 +59,8 @@ Decisions are not deleted; when one changes, a new ADR supersedes the old one.
 | 038 | [Click-to-walk takes a greedy step each tile](038-greedy-click-walk.md) | Accepted | 2026-12-07 |
 | 039 | [One live connection per account; the newest wins](039-one-connection-per-account.md) | Accepted | 2026-12-07 |
 | 040 | [Places, sailing and gated doors](040-places-sailing-gated-doors.md) | Accepted | 2026-12-09 |
+| 041 | [Build mode never runs player code on Lambdaria machines](041-build-mode-never-runs-player-code.md) | Accepted (provisional) | 2026-12-14 |
+| 042 | [Track projects: template repositories, no write scope, CI read from public check runs](042-track-projects-template-repos-no-write-scope.md) | Accepted (provisional) | 2026-12-14 |
+| 043 | [Workshop runtimes are self-hosted and loaded on demand, outside the client wasm](043-workshop-runtimes-self-hosted-on-demand.md) | Accepted (provisional) | 2026-12-14 |
+| 044 | [Incidents as labeled issues turned on by the project's own workflow](044-incidents-as-labeled-issues.md) | Accepted (provisional) | 2026-12-14 |
+| 045 | [Build-mode results never count for anything competitive](045-build-results-never-competitive.md) | Accepted (provisional) | 2026-12-14 |

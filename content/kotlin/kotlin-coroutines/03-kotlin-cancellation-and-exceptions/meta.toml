@@ -1,0 +1,156 @@
+id = "kotlin-cancellation-and-exceptions"
+order = 3
+techniques = ["check-for-cancellation-in-long-loops", "bound-slow-calls-with-a-timeout", "rethrow-the-cancellation-exception", "supervise-independent-children"]
+topic = "concurrency"
+
+[npc_look]
+skin = "#c58c64"
+hair = "#4a3426"
+shirt = "#7a4f8f"
+pants = "#37404f"
+hat = "#b8412f"
+beard = true
+
+[[chapters]]
+index = 1
+prerequisites = ["kotlin-coroutine-basics", "kotlin-result-and-runcatching"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "laco_ignora.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" laco_ignora.kt -d out && java -cp "out:libs/*" Laco_ignoraKt'
+deps = ["coroutines"]
+
+[[chapters.files]]
+name = "laco_respeita.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" laco_respeita.kt -d out && java -cp "out:libs/*" Laco_respeitaKt'
+deps = ["coroutines"]
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "prazo.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" prazo.kt -d out && java -cp "out:libs/*" PrazoKt'
+deps = ["coroutines"]
+
+[[chapters.files]]
+name = "alternativa.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" alternativa.kt -d out && java -cp "out:libs/*" AlternativaKt'
+deps = ["coroutines"]
+
+[[chapters.files]]
+name = "incidente-fila.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "engole.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" engole.kt -d out && java -cp "out:libs/*" EngoleKt'
+deps = ["coroutines"]
+
+[[chapters.files]]
+name = "relanca.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" relanca.kt -d out && java -cp "out:libs/*" RelancaKt'
+deps = ["coroutines"]
+
+[[chapters.files]]
+name = "limpeza.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" limpeza.kt -d out && java -cp "out:libs/*" LimpezaKt'
+deps = ["coroutines"]
+
+[[chapters.files]]
+name = "armadilha-engole.kt"
+role = "trap"
+lang = "kotlin"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "irmaos.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" irmaos.kt -d out && java -cp "out:libs/*" IrmaosKt'
+deps = ["coroutines"]
+
+[[chapters.files]]
+name = "supervisor.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" supervisor.kt -d out && java -cp "out:libs/*" SupervisorKt'
+deps = ["coroutines"]
+
+[[chapters.files]]
+name = "manipulador.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" manipulador.kt -d out && java -cp "out:libs/*" ManipuladorKt'
+deps = ["coroutines"]
+
+[[chapters.files]]
+name = "incidente-irmaos.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "async_guarda.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" async_guarda.kt -d out && java -cp "out:libs/*" Async_guardaKt'
+deps = ["coroutines"]
+
+[[chapters.files]]
+name = "async_sem_await.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" async_sem_await.kt -d out && java -cp "out:libs/*" Async_sem_awaitKt'
+deps = ["coroutines"]

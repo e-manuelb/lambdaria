@@ -1,0 +1,143 @@
+id = "kotlin-coroutine-basics"
+order = 1
+techniques = ["await-every-async", "scope-the-work-to-its-owner", "launch-for-effects-async-for-values"]
+topic = "concurrency"
+
+[npc_look]
+skin = "#b98563"
+hair = "#2b2f3a"
+shirt = "#c06a3a"
+pants = "#3a4452"
+hat = "#6b8a4e"
+beard = false
+
+[[chapters]]
+index = 1
+prerequisites = ["kotlin-lambdas-and-collection-operations"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "primeiro.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" primeiro.kt -d out && java -cp "out:libs/*" PrimeiroKt'
+deps = ["coroutines"]
+
+[[chapters.files]]
+name = "sem_suspend.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" sem_suspend.kt'
+deps = ["coroutines"]
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "relatorio.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" relatorio.kt -d out && java -cp "out:libs/*" RelatorioKt'
+deps = ["coroutines"]
+
+[[chapters.files]]
+name = "precos.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" precos.kt -d out && java -cp "out:libs/*" PrecosKt'
+deps = ["coroutines"]
+
+[[chapters.files]]
+name = "armadilha-nao-aguardado.kt"
+role = "trap"
+lang = "kotlin"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "espera.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" espera.kt -d out && java -cp "out:libs/*" EsperaKt'
+deps = ["coroutines"]
+
+[[chapters.files]]
+name = "falha.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" falha.kt -d out && java -cp "out:libs/*" FalhaKt'
+deps = ["coroutines"]
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "muitas.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" muitas.kt -d out && java -cp "out:libs/*" MuitasKt'
+deps = ["coroutines"]
+
+[[chapters.files]]
+name = "uma_thread.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" uma_thread.kt -d out && java -cp "out:libs/*" Uma_threadKt'
+deps = ["coroutines"]
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "delicada.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -Werror -cp "libs/*" delicada.kt'
+deps = ["coroutines"]
+
+[[chapters.files]]
+name = "foge.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" foge.kt -d out && java -cp "out:libs/*" FogeKt'
+deps = ["coroutines"]
+
+[[chapters.files]]
+name = "dono.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" dono.kt -d out && java -cp "out:libs/*" DonoKt'
+deps = ["coroutines"]
+
+[[chapters.files]]
+name = "incidente-global.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

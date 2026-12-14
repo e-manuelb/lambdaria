@@ -17,6 +17,7 @@ use crate::lesson::{
     self, Chapter, ChapterMeta, CodeBlock, ContentTree, FileMeta, FileRole, IdeFile, Island,
     Lesson, Master, MetaRole, PanelContent, track_for_lang,
 };
+use crate::reading::{self, PublisherAllowlist};
 
 /// Word limit of a chapter, as in the Atlas `medir-mestre.js`.
 pub const CHAPTER_WORDS: usize = 550;
@@ -133,7 +134,12 @@ pub fn lessons(tree: &ContentTree, i18n: &I18nStatus) -> Report {
             missing_en(track.dir.join("en.toml"), track_needs_en, &mut report);
         }
         for island in &track.islands {
-            check_island(island, i18n.requires_en(island), &mut report);
+            check_island(
+                island,
+                i18n.requires_en(island),
+                &tree.publisher_allowlist,
+                &mut report,
+            );
         }
     }
     report
@@ -219,7 +225,12 @@ pub(crate) fn missing_en(path: PathBuf, required: bool, report: &mut Report) {
     }
 }
 
-fn check_island(island: &Island, needs_en: bool, report: &mut Report) {
+fn check_island(
+    island: &Island,
+    needs_en: bool,
+    allowlist: &PublisherAllowlist,
+    report: &mut Report,
+) {
     if !island.texts.contains_key(&Lang::En) {
         missing_en(island.dir.join("en.toml"), needs_en, report);
     }
@@ -237,6 +248,7 @@ fn check_island(island: &Island, needs_en: bool, report: &mut Report) {
         for lesson in master.lessons.values() {
             check_lesson_against_meta(master, lesson, report);
             check_notes_and_lengths(master, lesson, report);
+            reading::check_lesson(master, lesson, allowlist, report);
         }
         match (master.lessons.get(&Lang::Pt), master.lessons.get(&Lang::En)) {
             (Some(pt), Some(en)) => check_parity(pt, en, report),
@@ -332,9 +344,14 @@ fn check_meta(master: &Master, report: &mut Report) {
         };
         let example_only =
             file.role != MetaRole::Example && (file.command.is_some() || !file.deps.is_empty());
+        let transcript_not_example = file.transcript && file.role != MetaRole::Example;
         let problem = problem
             .or_else(|| {
                 example_only.then(|| "only example files have `command` and `deps`".to_string())
+            })
+            .or_else(|| {
+                transcript_not_example
+                    .then(|| "only example files can be a `transcript`".to_string())
             })
             .or_else(|| file_variants_problem(file));
         if let Some(message) = problem {
@@ -475,7 +492,14 @@ fn check_lesson_against_meta(master: &Master, lesson: &Lesson, report: &mut Repo
     check_track_titles(master, lesson, report);
     for (chapter, chapter_meta) in lesson.chapters.iter().zip(&meta.chapters) {
         let index = chapter_meta.index;
-        chapter_against_meta(path, index, chapter, &chapter_meta.files, report);
+        chapter_against_meta(
+            path,
+            lesson.lang,
+            index,
+            chapter,
+            &chapter_meta.files,
+            report,
+        );
         // The variants of the lesson and of `meta.toml`, in the same order.
         let tracks: Vec<Track> = chapter.variants.iter().map(|v| v.track).collect();
         let listed: Vec<Track> = chapter_meta.variants.iter().map(|v| v.track).collect();
@@ -490,15 +514,24 @@ fn check_lesson_against_meta(master: &Master, lesson: &Lesson, report: &mut Repo
             continue;
         }
         for (variant, variant_meta) in chapter.variants.iter().zip(&chapter_meta.variants) {
-            chapter_against_meta(path, index, &variant.chapter, &variant_meta.files, report);
+            chapter_against_meta(
+                path,
+                lesson.lang,
+                index,
+                &variant.chapter,
+                &variant_meta.files,
+                report,
+            );
         }
     }
 }
 
 /// One chapter (or chapter variant) of a lesson has the files of its
-/// `meta.toml` entry, with matching roles, slots, languages and variants.
+/// `meta.toml` entry, with matching roles, slots, languages and variants,
+/// and each transcript with its note line and output in `lang`.
 fn chapter_against_meta(
     path: &Path,
+    lang: Lang,
     index: u8,
     chapter: &Chapter,
     files_meta: &[FileMeta],
@@ -546,12 +579,55 @@ fn chapter_against_meta(
                 {
                     Some("only example files have an `output` block".to_string())
                 }
-                Some(_) => variant_blocks_problem(file, file_meta),
+                Some(_) => variant_blocks_problem(file, file_meta).or_else(|| {
+                    file_meta
+                        .transcript
+                        .then(|| transcript_problem(file, lang))
+                        .flatten()
+                }),
             },
         };
         if let Some(message) = problem {
             report.error(path, Some(file.line), ErrorKind::Structure(message));
         }
+    }
+}
+
+/// The word a transcript's first line starts with, after the comment
+/// marker, in each language.
+pub fn transcript_note(lang: Lang) -> &'static str {
+    match lang {
+        Lang::Pt => "Transcrição",
+        Lang::En => "Transcript",
+    }
+}
+
+/// What is wrong with a `transcript = true` example in `lang`, if anything:
+/// every block of it starts with a comment line `# Transcript: <why>` (PT
+/// `# Transcrição: <motivo>`; `//` or `--` for languages whose comments
+/// start so) and has the `output` it shows.
+fn transcript_problem(file: &IdeFile, lang: Lang) -> Option<String> {
+    let note = transcript_note(lang);
+    let has_note = |block: &CodeBlock| {
+        let first = block.code.lines().next().unwrap_or("").trim_start();
+        ["#", "//", "--"].iter().any(|marker| {
+            first
+                .strip_prefix(marker)
+                .is_some_and(|rest| rest.trim_start().starts_with(note))
+        })
+    };
+    if !file.body.iter().all(has_note) {
+        Some(format!(
+            "`{}` is a transcript: its first line must be a comment starting with `# {note}`",
+            file.name
+        ))
+    } else if !file.body.iter().all(|block| block.output.is_some()) {
+        Some(format!(
+            "`{}` is a transcript: it shows a recorded run, so it needs an `output` block",
+            file.name
+        ))
+    } else {
+        None
     }
 }
 
@@ -766,6 +842,26 @@ fn check_parity(pt: &Lesson, en: &Lesson, report: &mut Report) {
             format!("track titles differ: PT {pt_titles:?}, EN {en_titles:?}"),
         );
     }
+    // The further reading lists name the same books with the same links;
+    // only the author list and the chapter text are translated.
+    let books = |lesson: &Lesson| -> Vec<(String, Option<String>)> {
+        lesson
+            .front
+            .further_reading
+            .iter()
+            .map(|r| (r.title.clone(), r.publisher_url.clone()))
+            .collect()
+    };
+    if books(pt) != books(en) {
+        differ(
+            Some(2),
+            format!(
+                "further reading differs (titles and publisher_url must match): PT {:?}, EN {:?}",
+                books(pt),
+                books(en)
+            ),
+        );
+    }
     for (index, (pt_chapter, en_chapter)) in (1..).zip(pt.chapters.iter().zip(&en.chapters)) {
         chapter_parity(
             &format!("chapter {index}"),
@@ -905,5 +1001,71 @@ fn neutral(content: &PanelContent) -> String {
                 .collect();
             format!("bars stacked={stacked} {bars:?}")
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use super::*;
+
+    fn block(code: &str, output: Option<&str>) -> CodeBlock {
+        CodeBlock {
+            lang: "bash".to_string(),
+            track: None,
+            name: None,
+            code: code.to_string(),
+            line: 3,
+            output: output.map(str::to_string),
+            notes: BTreeMap::new(),
+            note_lines: BTreeMap::new(),
+        }
+    }
+
+    fn file(body: Vec<CodeBlock>) -> IdeFile {
+        IdeFile {
+            name: "status.sh".to_string(),
+            line: 1,
+            role: FileRole::Example,
+            body,
+            panels: vec![],
+        }
+    }
+
+    #[test]
+    fn transcript_needs_note_line_and_output() {
+        let en = file(vec![block(
+            "# Transcript: needs systemd\nsystemctl status web\n",
+            Some("active (running)"),
+        )]);
+        assert_eq!(transcript_problem(&en, Lang::En), None);
+        // The PT file says it in Portuguese; the English word is not enough.
+        assert!(transcript_problem(&en, Lang::Pt).is_some());
+        let pt = file(vec![block(
+            "# Transcrição: precisa do systemd\nsystemctl status web\n",
+            Some("active (running)"),
+        )]);
+        assert_eq!(transcript_problem(&pt, Lang::Pt), None);
+        // Another comment style is fine for a language whose comments use it.
+        let java = file(vec![block(
+            "// Transcript: needs a running server\nnew Client().get();\n",
+            Some("200"),
+        )]);
+        assert_eq!(transcript_problem(&java, Lang::En), None);
+        // No note on the first line.
+        let late = file(vec![block(
+            "systemctl status web\n# Transcript: needs systemd\n",
+            Some("active (running)"),
+        )]);
+        let problem = transcript_problem(&late, Lang::En).unwrap();
+        assert!(problem.contains("first line"), "{problem}");
+        // No output.
+        let silent = file(vec![block(
+            "# Transcript: needs systemd\nsystemctl status web\n",
+            None,
+        )]);
+        let problem = transcript_problem(&silent, Lang::En).unwrap();
+        assert!(problem.contains("output"), "{problem}");
     }
 }

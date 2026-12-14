@@ -22,6 +22,11 @@ desc = "Trace um contexto delimitado em volta do lugar onde uma palavra tem um s
 [techniques.translate-at-the-border]
 name = "Traduza na fronteira"
 desc = "Ponha uma camada anticorrupção entre o seu modelo e um modelo alheio, para nomes e códigos de fora nunca entrarem no seu código."
+
+[[further_reading]]
+title = "Learning Domain-Driven Design"
+author = "Vlad Khononov"
+chapter = "os capítulos sobre analisar domínios de negócio, sobre contextos delimitados e sobre implementar a lógica de negócio"
 +++
 
 # Central, de suporte e genérico
@@ -305,10 +310,3 @@ steps = ["subdomínio", "contexto delimitado", "módulo num monólito", "serviç
 ## incident-split.txt
 
 {{quiz:c5-incident-1}}
-
-## further-reading.md
-
-```md
-# Para ler mais
-- *Learning Domain-Driven Design*, Vlad Khononov: os capítulos sobre analisar domínios de negócio, sobre contextos delimitados e sobre implementar a lógica de negócio.
-```

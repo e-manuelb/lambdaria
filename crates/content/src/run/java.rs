@@ -16,6 +16,8 @@ use std::time::Duration;
 
 use lambdaria_shared::content::Track;
 
+use super::RunnerKind;
+
 use crate::error::RunError;
 
 use super::{Example, Reading, Runner, Verdict, judge, normalize, run_with_timeout};
@@ -276,8 +278,8 @@ impl Default for JavaRunner {
 // the methods the shared loop calls; the Java-only details (`jvm_options`,
 // the `--source` retry) stay behind them.
 impl Runner for JavaRunner {
-    fn track(&self) -> Track {
-        Track::Java
+    fn kind(&self) -> RunnerKind {
+        RunnerKind::Track(Track::Java)
     }
 
     /// Runs `java -version`.

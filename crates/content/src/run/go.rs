@@ -26,6 +26,8 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use lambdaria_shared::content::Track;
+
+use super::RunnerKind;
 use regex::Regex;
 use serde::Deserialize;
 
@@ -900,9 +902,12 @@ pub fn normalize_test(text: &str) -> String {
 
 /// The benchmark output: the `goos`, `goarch`, `pkg` and `cpu` header lines
 /// become fixed values, and each `Benchmark…` line loses its
-/// `-<GOMAXPROCS>` suffix and its `ns/op` value (`N ns/op`), with its
-/// columns joined by one tab. The iteration count, `B/op` and `allocs/op`
-/// stay: they are the facts a lesson teaches.
+/// `-<GOMAXPROCS>` suffix, its `ns/op` value (`N ns/op`) and its `B/op`
+/// value (`N B/op`), with its columns joined by one tab. `B/op` is an
+/// average over the run, so the runtime's own background allocations can
+/// move it a few bytes (64 one run, 69 the next). The iteration count and
+/// `allocs/op` stay: `allocs/op` is a whole-number average that those few
+/// stray bytes do not move, and it is the fact a lesson teaches.
 pub fn normalize_bench(text: &str) -> String {
     let suffix = Regex::new(r"-\d+$").expect("a valid pattern");
     let lines: Vec<String> = text
@@ -940,8 +945,10 @@ fn bench_line(line: &str, suffix: &Regex) -> String {
     let mut index = 0;
     while index < rest.len() {
         match rest.get(index + 1) {
-            Some(&"ns/op") => {
-                columns.push("N ns/op".to_string());
+            // Book ch. 18 (patterns): an or-pattern `|` matches either
+            // unit; `@` binds the matched value to `unit`.
+            Some(unit @ (&"ns/op" | &"B/op")) => {
+                columns.push(format!("N {unit}"));
                 index += 2;
             }
             Some(unit) if unit.contains('/') => {
@@ -1328,8 +1335,8 @@ impl Runner for GoRunner {
     // `Runner` trait as the other runners, so `runners()` holds a
     // `Box<dyn Runner>` of this type next to theirs and the shared loop
     // calls it without knowing it is Go.
-    fn track(&self) -> Track {
-        Track::Go
+    fn kind(&self) -> RunnerKind {
+        RunnerKind::Track(Track::Go)
     }
 
     /// Runs `go env GOVERSION` with `GOTOOLCHAIN=local`: the toolchain of
@@ -1403,7 +1410,7 @@ impl Runner for GoRunner {
         timeout: Duration,
     ) -> Result<Verdict, RunError> {
         let Some(prepared) = self.prepared.get(&index) else {
-            return Err(RunError::NoRunner(Track::Go));
+            return Err(RunError::NoRunner(RunnerKind::Track(Track::Go)));
         };
         let mode = prepared.plan.command.mode;
         let recorded = recorded_for(mode, &example.expected, &example.file_name);
@@ -1501,7 +1508,7 @@ mod tests {
 
     fn example(file_name: &str, command: Option<&str>, deps: &[&str]) -> Example {
         Example {
-            track: Track::Go,
+            kind: RunnerKind::Track(Track::Go),
             lang: "go".to_string(),
             path: PathBuf::from("pt.md"),
             master: "go/go-tooling/01-checks".to_string(),
@@ -1558,7 +1565,7 @@ mod tests {
     fn names_of(examples: &[Example]) -> Vec<&str> {
         examples
             .iter()
-            .filter(|example| example.track == Track::Go)
+            .filter(|example| example.kind == RunnerKind::Track(Track::Go))
             .map(|example| example.file_name.as_str())
             .collect()
     }
@@ -1591,14 +1598,17 @@ mod tests {
         );
         // `config.go` has no `output` block: shown, never run.
         assert!(!names_of(&examples).contains(&"config.go"));
-        let tracks: Vec<Track> = runners().iter().map(|runner| runner.track()).collect();
-        assert!(tracks.contains(&Track::Go), "{tracks:?}");
+        let kinds: Vec<RunnerKind> = runners().iter().map(|runner| runner.kind()).collect();
+        assert!(kinds.contains(&RunnerKind::Track(Track::Go)), "{kinds:?}");
         assert_eq!(
-            GoRunner::new(PathBuf::from("go"), PathBuf::from("cache")).track(),
-            Track::Go
+            GoRunner::new(PathBuf::from("go"), PathBuf::from("cache")).kind(),
+            RunnerKind::Track(Track::Go)
         );
         // Every fixture example passes the checks of `plan`.
-        for example in examples.iter().filter(|example| example.track == Track::Go) {
+        for example in examples
+            .iter()
+            .filter(|example| example.kind == RunnerKind::Track(Track::Go))
+        {
             assert!(
                 plan(example, &table(), true).is_ok(),
                 "{}",
@@ -1619,7 +1629,9 @@ mod tests {
             let examples = collect(&tree, Lang::Pt, None);
             assert!(!examples.is_empty());
             assert!(
-                examples.iter().all(|example| example.track != Track::Go),
+                examples
+                    .iter()
+                    .all(|example| example.kind != RunnerKind::Track(Track::Go)),
                 "{name}"
             );
         }
@@ -1629,7 +1641,8 @@ mod tests {
         assert!(
             examples
                 .iter()
-                .any(|example| example.track == Track::Java && example.file_name == "Total.java")
+                .any(|example| example.kind == RunnerKind::Track(Track::Java)
+                    && example.file_name == "Total.java")
         );
     }
 
@@ -2077,7 +2090,7 @@ mod tests {
     fn bench_header_suffix_and_ns_are_normalized() {
         let stdout = "goos: darwin\ngoarch: arm64\ncpu: Apple M4 Pro\nBenchmarkSoma-14    \t    1000\t        28.83 ns/op\t      64 B/op\t       1 allocs/op\nPASS\nok  \tcommand-line-arguments\t0.205s\n";
         let linux = "goos: linux\ngoarch: amd64\npkg: command-line-arguments\ncpu: AMD EPYC 7763 64-Core Processor\nBenchmarkSoma-4   \t1000\t       9.1 ns/op\t      64 B/op\t       1 allocs/op\nPASS\nok  \tcommand-line-arguments\t0.010s\n";
-        let expected = "goos: linux\ngoarch: amd64\ncpu: N\nBenchmarkSoma\t1000\tN ns/op\t64 B/op\t1 allocs/op\nPASS\nok\tcommand-line-arguments\t0.000s";
+        let expected = "goos: linux\ngoarch: amd64\ncpu: N\nBenchmarkSoma\t1000\tN ns/op\tN B/op\t1 allocs/op\nPASS\nok\tcommand-line-arguments\t0.000s";
         let reading = read(Mode::Bench, Some(0), stdout, "", stdout);
         assert!(reading.ends_as_recorded);
         assert_eq!(reading.actual, expected);
@@ -2087,8 +2100,22 @@ mod tests {
         );
         // The `pkg:` line stays a line, with a fixed value.
         assert!(normalize_bench(linux).contains("pkg: command-line-arguments\n"));
-        // The allocation counts stay: they are what a lesson teaches.
-        assert!(normalize_bench(linux).contains("\t64 B/op\t1 allocs/op"));
+        // `B/op` becomes `N`; the allocation count stays: it is what a
+        // lesson teaches.
+        assert!(normalize_bench(linux).contains("\tN B/op\t1 allocs/op"));
+    }
+
+    #[test]
+    fn bench_bytes_per_op_are_normalized() {
+        // The flaky CI run: 69 B/op where the lesson recorded 64.
+        let line = "BenchmarkX\t1000\t123 ns/op\t69 B/op\t1 allocs/op";
+        assert_eq!(
+            normalize_bench(line),
+            "BenchmarkX\t1000\tN ns/op\tN B/op\t1 allocs/op"
+        );
+        // So a recorded 64 and an actual 69 compare equal.
+        let recorded = "BenchmarkX-14\t1000\t11.88 ns/op\t64 B/op\t1 allocs/op";
+        assert_eq!(normalize_bench(recorded), normalize_bench(line));
     }
 
     #[test]
@@ -2207,7 +2234,8 @@ mod tests {
             let variant = examples
                 .iter()
                 .find(|example| {
-                    example.master == "core/money/01-cents" && example.track == Track::Go
+                    example.master == "core/money/01-cents"
+                        && example.kind == RunnerKind::Track(Track::Go)
                 })
                 .expect("the Go variant is an example");
             assert_eq!(variant.file_name, name);
@@ -2228,12 +2256,12 @@ mod tests {
         )
         .unwrap();
         list.mark(&mut examples);
-        let marked: Vec<(&str, Track)> = examples
+        let marked: Vec<(&str, RunnerKind)> = examples
             .iter()
             .filter(|example| example.varies.is_some())
-            .map(|example| (example.file_name.as_str(), example.track))
+            .map(|example| (example.file_name.as_str(), example.kind))
             .collect();
-        assert_eq!(marked, [("soma.go", Track::Go)]);
+        assert_eq!(marked, [("soma.go", RunnerKind::Track(Track::Go))]);
     }
 
     #[cfg(unix)]

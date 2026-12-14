@@ -22,6 +22,11 @@ desc = "Num projeto parado, ache o único bloqueio e o seu dono, e conserte essa
 [techniques.teach-in-the-open]
 name = "Ensine às claras"
 desc = "Escreva a resposta uma vez num lugar compartilhado e passe o link, para o raciocínio escalar além das pessoas com quem você fala."
+
+[[further_reading]]
+title = "The Staff Engineer's Path"
+author = "Tanya Reilly"
+chapter = "capítulos 2 a 6 e 8"
 +++
 
 # O papel: escopo, forma, foco
@@ -272,10 +277,3 @@ rows = [
 ## incident-help.txt
 
 {{quiz:c6-incident-1}}
-
-## further-reading.md
-
-```md
-# Para ir além
-- *The Staff Engineer's Path*, Tanya Reilly, capítulos 2 a 6 e 8.
-```

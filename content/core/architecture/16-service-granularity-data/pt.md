@@ -26,6 +26,11 @@ desc = "Copie dados só de um dono nomeado, por eventos, e anote quão velha a c
 [techniques.read-only-what-you-use]
 name = "Leia só o que usa"
 desc = "O consumidor pega os campos de que precisa e ignora o resto, para o provedor poder adicionar campos com segurança."
+
+[[further_reading]]
+title = "Software Architecture: The Hard Parts"
+author = "Neal Ford, Mark Richards, Pramod Sadalage e Zhamak Dehghani"
+chapter = "os capítulos sobre granularidade de serviços, propriedade de dados e acesso distribuído a dados"
 +++
 
 # Quando dividir, quando juntar
@@ -343,10 +348,3 @@ tolerant: Message[id=B2, cents=480]
 ## incident-unit.txt
 
 {{quiz:c5-incident-1}}
-
-## further-reading.md
-
-```md
-# Para ir além
-- *Software Architecture: The Hard Parts*, Neal Ford, Mark Richards, Pramod Sadalage e Zhamak Dehghani: os capítulos sobre granularidade de serviços, propriedade de dados e acesso distribuído a dados.
-```

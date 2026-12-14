@@ -419,6 +419,7 @@ mod tests {
             hello: Vec::new(),
             after: String::new(),
             atlas_url: None,
+            further_reading: Vec::new(),
             techniques: Vec::new(),
             chapters: vec![
                 chapter(1, false),
