@@ -1,6 +1,6 @@
 +++
 title = "Type hints and mypy"
-npc = "Master Tomas Tagwell"
+npc = "Master Tomás Tagwell"
 hello = [
   "Welcome to the label shop. Every crate here carries a tag saying what is inside, and I am the one who checks the tags.",
   "Today you learn what a Python hint promises, who reads it, and how to make a checker catch the wrong crate before it ships.",

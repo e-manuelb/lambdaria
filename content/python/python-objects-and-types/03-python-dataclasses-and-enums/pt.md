@@ -13,7 +13,7 @@ desc = "Uma lista, um dict ou um set não pode ser o padrão de uma dataclass. E
 
 [techniques.frozen-for-value-objects]
 name = "`frozen` para objetos de valor"
-desc = "Um registro que representa um valor, como uma versão ou uma posição, é declarado `frozen=True`. Ele não muda depois de construído, pode ser usado como hash, e `replace` faz uma cópia alterada."
+desc = "Um registro que representa um valor, como uma versão ou uma posição, é declarado `frozen=True`. Ele não muda depois de construído, tem hash e pode ser chave de dict, e `replace` faz uma cópia alterada."
 
 [techniques.enums-instead-of-magic-strings]
 name = "Enums em vez de strings mágicas"
