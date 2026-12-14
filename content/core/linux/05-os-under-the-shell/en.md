@@ -228,8 +228,8 @@ oom_score_adj: 500
 ## oom.sh
 
 ```bash
-# Transcript: needs a machine that is really out of memory
-dmesg | grep -i 'killed process'
+# Transcript: needs a machine that is really out of memory, and sudo for dmesg
+sudo dmesg -T | grep -i 'killed process'
 ```
 
 ```output

@@ -221,7 +221,7 @@ fd closed
 - A service that dies at start with "Address already in use" is a port conflict: someone else holds the port.
 - `ss -ltnp` lists the listening TCP sockets with their process: l for listening, t for TCP, n for numbers, p for the process.
 - I learn who it is before I touch anything. An old copy of the same service is the usual suspect, and it deserves a clean stop.
-- `journalctl -u name -p err --since 03:00` keeps only errors and worse. I read the first error, because the last ones are often its echo.
+- `journalctl -u name --since 03:00 | grep ERROR` keeps only the app's error lines. I read the first error, because the last ones are often its echo.
 
 ## idea.md
 
@@ -230,7 +230,7 @@ fd closed
 "Address already in use" means another process listens on the port. **Do not change the port first**: you may leave the real holder untouched and break a client.
 `ss -ltnp 'sport = :8080'`: **l**istening, **t**cp, **n**umeric, **p**rocess.
 Then decide: if it is an old copy, stop it with `TERM` and wait; if it is something else, change the port deliberately.
-For the logs, `journalctl -u orders -p err --since 03:00` shows priority `err` and above for one unit since 03:00.
+For the logs, `journalctl -u orders --since 03:00 --no-pager | grep ERROR` filters the error lines of one unit since 03:00 (the app writes `ERROR` in the text; without a priority prefix the journal stores everything as info).
 Read from the **first** error: the lines after it are often consequences.
 ```
 
@@ -258,7 +258,7 @@ LISTEN 0      4096         0.0.0.0:8080      0.0.0.0:*     users:(("java",pid=39
 
 ```bash
 # Transcript: the journal exists only on a real systemd host
-journalctl -u orders -p err --since 03:00 --no-pager
+journalctl -u orders --since 03:00 --no-pager | grep ERROR
 ```
 
 ```output

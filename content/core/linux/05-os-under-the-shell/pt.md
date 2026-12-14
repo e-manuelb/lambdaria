@@ -228,8 +228,8 @@ oom_score_adj: 500
 ## oom.sh
 
 ```bash
-# Transcrição: exige uma máquina que ficou mesmo sem memória
-dmesg | grep -i 'killed process'
+# Transcrição: exige uma máquina que ficou mesmo sem memória e sudo para o dmesg
+sudo dmesg -T | grep -i 'killed process'
 ```
 
 ```output

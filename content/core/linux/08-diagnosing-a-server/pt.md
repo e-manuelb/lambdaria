@@ -221,7 +221,7 @@ fd fechado
 - Um serviço que morre ao subir com "Address already in use" é conflito de porta: outro processo a segura.
 - O `ss -ltnp` lista os sockets TCP em escuta com o processo: l de listening, t de TCP, n de números, p de processo.
 - Descubro quem é antes de mexer em qualquer coisa. Uma cópia antiga do mesmo serviço é a suspeita de sempre, e merece uma parada limpa.
-- O `journalctl -u nome -p err --since 03:00` guarda só erros e piores. Leio o primeiro erro, porque os últimos costumam ser o eco dele.
+- O `journalctl -u nome --since 03:00 | grep ERROR` guarda só as linhas de erro do app. Leio o primeiro erro, porque os últimos costumam ser o eco dele.
 
 ## idea.md
 
@@ -230,7 +230,7 @@ fd fechado
 "Address already in use" quer dizer que outro processo escuta na porta. **Não troque a porta primeiro**: você pode deixar o dono de verdade intacto e quebrar um cliente.
 `ss -ltnp 'sport = :8080'`: **l**istening, **t**cp, **n**umérico, **p**rocesso.
 Depois decida: se é uma cópia antiga, pare com `TERM` e espere; se é outra coisa, troque a porta de propósito.
-Nos logs, `journalctl -u orders -p err --since 03:00` mostra a prioridade `err` e acima de uma unidade desde as 03:00.
+Nos logs, `journalctl -u orders --since 03:00 --no-pager | grep ERROR` filtra as linhas de erro de uma unidade desde as 03:00 (o app escreve `ERROR` no texto; sem prefixo de prioridade, o journal guarda tudo como info).
 Leia a partir do **primeiro** erro: as linhas seguintes costumam ser consequência.
 ```
 
@@ -258,7 +258,7 @@ LISTEN 0      4096         0.0.0.0:8080      0.0.0.0:*     users:(("java",pid=39
 
 ```bash
 # Transcrição: o journal só existe em um host systemd de verdade
-journalctl -u orders -p err --since 03:00 --no-pager
+journalctl -u orders --since 03:00 --no-pager | grep ERROR
 ```
 
 ```output

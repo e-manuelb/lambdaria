@@ -211,7 +211,7 @@ systemctl status appserver --no-pager
    Main PID: 18342 (code=exited, status=1/FAILURE)
         CPU: 41ms
 
-Dec 13 23:41:07 server appserver[18342]: erro: nao foi possivel abrir /var/lib/appserver/data.db: permissao negada
+Dec 13 23:41:07 server appserver[18342]: error: cannot open /var/lib/appserver/data.db: permission denied
 Dec 13 23:41:07 server systemd[1]: appserver.service: Main process exited, code=exited, status=1/FAILURE
 Dec 13 23:41:07 server systemd[1]: appserver.service: Failed with result 'exit-code'.
 ```
@@ -265,7 +265,7 @@ journalctl --disk-usage
 
 ```output
 Dec 13 23:41:09 server systemd[1]: Started appserver.service - Appserver demo API.
-Dec 13 23:41:09 server appserver[18401]: ouvindo em :8080
+Dec 13 23:41:09 server appserver[18401]: listening on :8080
 Archived and active journals take up 96.0M in the file system.
 ```
 

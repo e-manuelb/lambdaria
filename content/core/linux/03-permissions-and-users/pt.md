@@ -377,9 +377,9 @@ rm: cannot remove 'srv/app/indice.txt': Permission denied
 
 ```bash
 # Transcrição: precisa do pacote acl e de um segundo usuário, que o sandbox não tem
-setfacl -m u:alice:rw /srv/app/notas.txt
-getfacl -c /srv/app/notas.txt
-ls -l /srv/app/notas.txt | cut -d' ' -f1
+setfacl -m u:alice:rw /srv/app/notes.txt
+getfacl -c /srv/app/notes.txt
+ls -l /srv/app/notes.txt | cut -d' ' -f1
 ```
 
 ```output
