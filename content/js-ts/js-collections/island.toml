@@ -1,4 +1,4 @@
 id = "js-collections"
 order = 3
 atlas_regions = []
-bosses = []
+bosses = ["js-mutating-sort"]

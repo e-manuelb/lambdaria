@@ -1,0 +1,132 @@
+id = "js-utility-and-mapped-types"
+order = 4
+techniques = ["derive-types-from-their-source", "partial-is-for-patches", "template-literals-for-names"]
+topic = "collections-generics"
+
+[npc_look]
+skin = "#c68642"
+hair = "#1f3a5f"
+shirt = "#8a4f9e"
+pants = "#2f3e46"
+hat = "#d4a017"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["js-generics"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "utilitarios.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "derivados.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "incidente-parcial.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "mapeado.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "congelado.ts"
+role = "example"
+lang = "typescript"
+command = "npx tsc --noEmit"
+
+[[chapters.files]]
+name = "incidente-raso.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "condicional.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "distributivo.ts"
+role = "example"
+lang = "typescript"
+command = "npx tsc --noEmit"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "rotas.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "eventos.ts"
+role = "example"
+lang = "typescript"
+command = "npx tsc --noEmit"
+
+[[chapters.files]]
+name = "incidente-rota.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "legivel.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "mensagem.ts"
+role = "example"
+lang = "typescript"
+command = "npx tsc --noEmit"
+
+[[chapters.files]]
+name = "armadilha-copia.ts"
+role = "trap"
+lang = "typescript"
+slot = "c5-trap-1"

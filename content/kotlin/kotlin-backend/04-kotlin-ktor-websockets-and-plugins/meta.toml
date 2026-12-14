@@ -1,0 +1,137 @@
+id = "kotlin-ktor-websockets-and-plugins"
+order = 4
+techniques = ["one-coroutine-per-websocket-session", "never-log-secrets", "limit-rate-and-frame-size"]
+topic = "backend"
+
+[npc_look]
+skin = "#a8714f"
+hair = "#2b2118"
+shirt = "#3f6b4f"
+pants = "#2e3346"
+hat = "#c9703a"
+beard = false
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["kotlin-ktor-routing", "kotlin-flows-and-channels"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "eco.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" eco.kt -d out && java -cp "out:libs/*" EcoKt'
+deps = ["ktor-server", "ktor-test"]
+
+[[chapters.files]]
+name = "despedida.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" despedida.kt -d out && java -cp "out:libs/*" DespedidaKt'
+deps = ["ktor-server", "ktor-test"]
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "sala.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" sala.kt -d out && java -cp "out:libs/*" SalaKt'
+deps = ["ktor-server", "ktor-test"]
+
+[[chapters.files]]
+name = "conta.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" conta.kt -d out && java -cp "out:libs/*" ContaKt'
+deps = ["ktor-server", "ktor-test"]
+
+[[chapters.files]]
+name = "cliente_lento.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" cliente_lento.kt -d out && java -cp "out:libs/*" Cliente_lentoKt'
+deps = ["coroutines"]
+
+[[chapters.files]]
+name = "incidente-cliente-lento.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "registro.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" registro.kt -d out && java -cp "out:libs/*" RegistroKt'
+deps = ["ktor-server", "ktor-test", "slf4j-simple"]
+
+[[chapters.files]]
+name = "formato.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" formato.kt -d out && java -cp "out:libs/*" FormatoKt'
+deps = ["ktor-server", "ktor-test", "slf4j-simple"]
+
+[[chapters.files]]
+name = "armadilha-cookie-no-log.kt"
+role = "trap"
+lang = "kotlin"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "limite.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" limite.kt -d out && java -cp "out:libs/*" LimiteKt'
+deps = ["ktor-server", "ktor-test"]
+
+[[chapters.files]]
+name = "quadro_grande.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" quadro_grande.kt -d out && java -cp "out:libs/*" Quadro_grandeKt'
+deps = ["ktor-server", "ktor-test"]
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "encerrar.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" encerrar.kt -d out && java -cp "out:libs/*" EncerrarKt'
+deps = ["ktor-server", "ktor-test"]

@@ -1,0 +1,134 @@
+id = "js-arrays-and-iteration"
+order = 1
+techniques = ["give-reduce-a-start-value", "sort-a-copy-with-a-comparator", "lazy-sequence-with-generator"]
+topic = "collections-generics"
+
+[npc_look]
+skin = "#8d5a3b"
+hair = "#d9d4c7"
+shirt = "#3f7a6a"
+pants = "#40384f"
+hat = "#a8453a"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["js-functions-and-closures"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "transformar.js"
+role = "example"
+lang = "javascript"
+
+[[chapters.files]]
+name = "buscar.js"
+role = "example"
+lang = "javascript"
+
+[[chapters.files]]
+name = "incidente_busca.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "reduzir.js"
+role = "example"
+lang = "javascript"
+
+[[chapters.files]]
+name = "laco_ou_reduce.js"
+role = "example"
+lang = "javascript"
+
+[[chapters.files]]
+name = "incidente_grupo_vazio.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "copias.js"
+role = "example"
+lang = "javascript"
+
+[[chapters.files]]
+name = "ordem_padrao.js"
+role = "example"
+lang = "javascript"
+
+[[chapters.files]]
+name = "armadilha_ordem.js"
+role = "trap"
+lang = "javascript"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente_placar.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "protocolo.js"
+role = "example"
+lang = "javascript"
+
+[[chapters.files]]
+name = "gerador.js"
+role = "example"
+lang = "javascript"
+
+[[chapters.files]]
+name = "incidente_relatorio.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "extras.js"
+role = "example"
+lang = "javascript"
+
+[[chapters.files]]
+name = "buracos.js"
+role = "example"
+lang = "javascript"

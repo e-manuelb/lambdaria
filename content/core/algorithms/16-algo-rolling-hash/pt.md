@@ -109,6 +109,89 @@ BBBB: 2031744
 
 {{quiz:c1-incident-1}}
 
+# O hash que o Rust oferece {track=rust}
+
+- O Rust não tem String.hashCode: Hash entrega bytes a um Hasher, e o padrão tem semente sorteada e algoritmo não especificado.
+- À mão, h = 31 * h + c pede wrapping_mul: um * puro dá panic em build de debug.
+- Fórmula conhecida permite fabricar colisão; hash igual é suspeita, não prova.
+
+## ideia.md
+
+```md
+# O hash que o Rust oferece
+"472" = 4·100 + 7·10 + 2: um **hash polinomial** de base 10. Cada caractere é um dígito.
+O Rust não tem `String::hashCode`. Um tipo que implementa `Hash` entrega seus bytes a um `Hasher`. Como chave, precisa de `#[derive(PartialEq, Eq, Hash)]`.
+O padrão tem **semente sorteada** e algoritmo **não especificado**: nunca guarde o número dele.
+À mão, base 31: `h.wrapping_mul(31).wrapping_add(c)`. Um `*` puro dá **panic** no overflow em build de debug.
+Fórmula pública quer dizer **colisão se fabrica**: "Aa" e "BB" dão 2112.
+Foi o **HashDoS** de 2011. Uma semente secreta torna a gaveta imprevisível.
+```
+
+```notes
+3 = "`derive(Hash)` calcula o hash dos campos em ordem; `Eq` diz que a igualdade é total, o que um `f64` não tem."
+7 = "Hoje o `HashMap` usa SipHash com chave aleatória; a documentação avisa que isso pode mudar."
+```
+
+## hash_polinomial.rs
+
+```rust
+use std::collections::HashSet;
+use std::hash::{BuildHasher, RandomState};
+
+fn hash_como_java(s: &str) -> u32 {
+    let mut h: u32 = 0;
+    for c in s.chars() {
+        h = h.wrapping_mul(31).wrapping_add(c as u32);
+    }
+    h
+}
+
+fn main() {
+    println!("Aa na mao: {}", hash_como_java("Aa"));
+    println!("BB: {}", hash_como_java("BB"));
+    for s in ["AaAa", "AaBB", "BBAa", "BBBB"] {
+        println!("{s}: {}", hash_como_java(s));
+    }
+
+    // 10 pedacos, cada um Aa ou BB: 2^10 strings
+    let mut hashes = HashSet::new();
+    for bits in 0..1u32 << 10 {
+        let mut s = String::new();
+        for k in 0..10 {
+            s.push_str(if bits >> k & 1 == 0 { "Aa" } else { "BB" });
+        }
+        hashes.insert(hash_como_java(&s));
+    }
+    println!("1024 strings, {} hash", hashes.len());
+
+    // o hasher da std tem semente sorteada a cada mapa
+    let (a, b) = (RandomState::new(), RandomState::new());
+    println!("mesma semente, Aa e BB: {}", a.hash_one("Aa") == a.hash_one("BB"));
+    println!("duas sementes, mesmo Aa: {}", a.hash_one("Aa") == b.hash_one("Aa"));
+}
+```
+
+```output
+Aa na mao: 2112
+BB: 2112
+AaAa: 2031744
+AaBB: 2031744
+BBAa: 2031744
+BBBB: 2031744
+1024 strings, 1 hash
+mesma semente, Aa e BB: false
+duas sementes, mesmo Aa: false
+```
+
+```notes
+7 = "`wrapping_mul` dá a volta como o `int` do Java; um `*` puro aqui daria panic em build de debug."
+33 = "Outra semente, outro número: o atacante não prevê a gaveta."
+```
+
+## incidente-dedup.log
+
+{{quiz:c1-incident-2}}
+
 # Rabin-Karp: a janela que rola
 
 - Rolar a janela custa três contas, O(1): tira quem sai vezes B^(m−1), multiplica por B, soma quem entra, tudo módulo um primo M.
@@ -198,6 +281,54 @@ pos 7 abra: achou
 7 = "B^(m−1) é calculado uma vez: é o peso do caractere que sai."
 15 = "Com M = 13 sobra colisão; com 1.000.000.007 quase nunca, mas a conferência fica."
 24 = "O `%` do Java mantém o sinal: hj − sai pode dar negativo. `floorMod` devolve sempre de 0 a M − 1."
+```
+
+```rust name=rabin_karp.rs
+fn main() {
+    const B: u64 = 31;
+    const M: u64 = 13; // M pequeno
+    let txt = "abracadabra".as_bytes();
+    let pad = "abra".as_bytes();
+    let m = pad.len();
+    let mut bm = 1; // B^(m-1) mod M
+    for _ in 1..m {
+        bm = bm * B % M;
+    }
+    let (mut hp, mut hj) = (0, 0);
+    for i in 0..m {
+        hp = (hp * B + pad[i] as u64) % M;
+        hj = (hj * B + txt[i] as u64) % M;
+    }
+    for i in 0.. {
+        if hp == hj {
+            let janela = &txt[i..i + m];
+            let ok = janela == pad;
+            println!(
+                "pos {i} {}: {}",
+                String::from_utf8_lossy(janela),
+                if ok { "achou" } else { "colisao" }
+            );
+        }
+        if i + m >= txt.len() {
+            break;
+        }
+        let sai = txt[i] as u64 * bm % M;
+        hj = (hj + M - sai) % M;
+        hj = (hj * B + txt[i + m] as u64) % M;
+    }
+}
+```
+
+```output
+pos 0 abra: achou
+pos 1 brac: colisao
+pos 7 abra: achou
+```
+
+```notes
+3 = "Com M = 13 sobra colisão; com 1.000.000.007 quase nunca, mas a conferência fica."
+7 = "B^(m−1) é calculado uma vez: é o peso do caractere que sai."
+30 = "`u64` não tem negativos: `hj - sai` daria panic em build de debug. Somar `M` antes mantém o resultado de 0 a M − 1."
 ```
 
 ## armadilha.java
@@ -311,6 +442,78 @@ por conteúdo: 349 de 350 (99,7%)
 18 = "6 bits zero: chance de 1 em 64 em cada posição."
 ```
 
+```rust name=blocos.rs
+use std::collections::HashSet;
+
+const B: u64 = 256;
+const M: u64 = 1_000_000_007;
+
+fn por_conteudo(s: &[u8], w: usize, bits: u32) -> Vec<&[u8]> {
+    let mut blocos = Vec::new();
+    let mut bw = 1; // B^(w-1) mod M
+    for _ in 1..w {
+        bw = bw * B % M;
+    }
+    let mascara = (1u64 << bits) - 1;
+    let (mut h, mut ini) = (0u64, 0);
+    for i in 0..s.len() {
+        if i >= w {
+            h = (h + M - s[i - w] as u64 * bw % M) % M;
+        }
+        h = (h * B + s[i] as u64) % M;
+        if i + 1 - ini >= w
+            && h & mascara == 0
+        {
+            blocos.push(&s[ini..=i]);
+            ini = i + 1;
+        }
+    }
+    if ini < s.len() {
+        blocos.push(&s[ini..]);
+    }
+    blocos
+}
+
+fn reuso(v1: &[&[u8]], v2: &[&[u8]]) -> String {
+    let antes: HashSet<_> = v1.iter().collect();
+    let r = v2.iter().filter(|c| antes.contains(c)).count();
+    let pct = 100.0 * r as f64 / v2.len() as f64;
+    format!("{r} de {} ({:.1}%)", v2.len(), pct).replace('.', ",")
+}
+
+fn main() {
+    let p = ["pedido", "cliente", "pagamento", "status", "valor",
+        "entrega", "nota", "vale", "transferencia", "cartao"];
+    let mut estado: u64 = 9;
+    let mut doc = String::new();
+    for _ in 0..3_500 {
+        estado = estado
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        doc.push_str(p[(estado >> 33) as usize % p.len()]);
+        doc.push(' ');
+    }
+    let v1 = doc.as_bytes();
+    let v2_texto = format!("CABECALHO NOVO {doc}");
+    let v2 = v2_texto.as_bytes();
+    let f1: Vec<&[u8]> = v1.chunks(64).collect();
+    let f2: Vec<&[u8]> = v2.chunks(64).collect();
+    println!("fixos de 64:  {}", reuso(&f1, &f2));
+    println!("por conteudo: {}", reuso(&por_conteudo(v1, 16, 6), &por_conteudo(v2, 16, 6)));
+}
+```
+
+```output
+fixos de 64:  0 de 417 (0,0%)
+por conteudo: 376 de 377 (99,7%)
+```
+
+```notes
+19 = "Ainda não tem janela cheia desde o último corte: não corta."
+20 = "6 bits zero: chance de 1 em 64 em cada posição."
+46 = "A `std` não tem números aleatórios: um LCG pequeno com `wrapping_mul` dá o mesmo texto a cada execução."
+```
+
 ```panel
 kind = "bars"
 title = "Blocos reaproveitados na versão 2"
@@ -401,6 +604,48 @@ public class Repetidos10 {
 ```notes
 15 = "Empurra a letra mais velha para fora; a máscara corta o que passou de 20 bits."
 17 = "add devolve false quando já existia: é a repetição."
+```
+
+```rust name=repetidos10.rs
+use std::collections::HashSet;
+
+fn repetidos10(s: &str) -> Vec<&str> {
+    let k = 10;
+    let mascara: u32 = (1 << (2 * k)) - 1;
+    let mut vistos = HashSet::new();
+    let mut ja_na_resposta = HashSet::new();
+    let mut resposta = Vec::new();
+    let mut janela: u32 = 0;
+    for (i, b) in s.bytes().enumerate() {
+        let codigo = match b {
+            b'A' => 0,
+            b'C' => 1,
+            b'G' => 2,
+            _ => 3,
+        };
+        janela = ((janela << 2) | codigo)
+            & mascara;
+        if i >= k - 1 && !vistos.insert(janela)
+            && ja_na_resposta.insert(janela)
+        {
+            resposta.push(&s[i + 1 - k..=i]);
+        }
+    }
+    resposta
+}
+
+fn main() {
+    println!("{:?}", repetidos10("AAAAACCCCCAAAAACCCCCCAAAAAGGGTTT"));
+}
+```
+
+```output
+["AAAAACCCCC", "CCCCCAAAAA"]
+```
+
+```notes
+17 = "Empurra a letra mais velha para fora; a máscara corta o que passou de 20 bits."
+19 = "`insert` devolve false quando o valor já estava lá: essa é a repetição."
 ```
 
 ## incidente-backup.log

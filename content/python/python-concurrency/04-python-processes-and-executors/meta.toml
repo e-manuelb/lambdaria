@@ -1,0 +1,135 @@
+id = "python-processes-and-executors"
+order = 4
+techniques = ["threads-for-io-processes-for-cpu", "guard-process-pools-with-main", "only-picklable-work-crosses-processes", "blocking-work-off-the-loop-with-executors"]
+topic = "concurrency"
+
+[npc_look]
+skin = "#e0ac69"
+hair = "#2b2b2b"
+shirt = "#8e3b46"
+pants = "#2f4858"
+hat = "#6b8e23"
+glasses = false
+
+[[chapters]]
+index = 1
+prerequisites = ["python-threads-and-the-gil"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ordem.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "futuros.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "incidente_processos.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+prerequisites = ["python-modules-and-imports"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "primos.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "inicio.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "armadilha_sem_guarda.py"
+role = "trap"
+lang = "python"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incidente_contador.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "nao_serializa.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "conserto.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "incidente_pickle.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "laco_livre.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "laco_processos.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "incidente_laco.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "subinterpretador.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "pool_interpretadores.py"
+role = "example"
+lang = "python"
