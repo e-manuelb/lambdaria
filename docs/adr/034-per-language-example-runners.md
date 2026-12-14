@@ -955,6 +955,93 @@ for the masters it changed. The other jobs skip the `golang_` tests.
 - **A container per example:** slower, and one more image to pin, as for
   Rust.
 
+## C# (C6 Task 1, 2026-12-14)
+
+The `csharp` track runs its examples with `CSharpRunner`
+(`crates/content/src/run/csharp.rs`), on the Go runner's model: a pin table,
+a lock, a cleaned environment and a shared normalization.
+
+### Toolchain and pins
+
+- **One SDK, exact.** `crates/content/data/csharp-examples/global.json` pins
+  11.0.101 with `rollForward: disable`; `check_toolchain` also needs the
+  11.0 NETCore and AspNetCore runtimes. CI installs it with `setup-dotnet`
+  from the same file, on Ubuntu 24.04 (ICU 74).
+- **Pin table.** `pins.toml` maps a pin name (`npgsql`, `dapper`, `efcore`,
+  `xunit`) to packages; `Directory.Packages.props` holds the versions
+  (central package management) and `packages.lock.json` hashes all 50
+  packages. `pins.csproj` is a plain `Microsoft.NET.Sdk` project (not Web:
+  the lock then keeps `Microsoft.Extensions.Caching.Memory` and `Logging`
+  that EF Core needs offline). `Directory.Build.props` sets
+  `PublishAot=false`: otherwise the ILCompiler packs break the offline
+  restore. Every package is permissive (MIT, Apache-2.0, BSD-3-Clause,
+  PostgreSQL license).
+- **Offline.** One locked restore of `pins.csproj` from nuget.org fills
+  `<cache>/packages`; the examples' root gets a `nuget.config` whose only
+  source is that folder, so no example touches the network.
+- **Directives.** `#:package` is allowed only for a pin the example lists
+  and without a version; `#:sdk`, `#:project` and `#:include`/`#:ref` are
+  errors; `#:property` only from a short list. Only the leading region of
+  the file is read.
+
+### Commands
+
+`dotnet run [-c Release] [-e NAME=VALUE]... <File>.cs` and `dotnet build
+<File>.cs`; the file must match the `##` heading and be a valid assembly
+name. `-e` becomes a process environment variable. Test files (`*Tests.cs`,
+dep `xunit`) run with `dotnet run` as well (xUnit v3 in a file-based app).
+A test class named like the file stem clashes with xUnit's generated type
+(CS0101); the plan check reports it. An example that exits non-zero on
+purpose is unsupported; an unhandled exception is the supported failure.
+
+### Spike results
+
+- xUnit v3 report: ANSI colors even when redirected, a path-dependent
+  `(ID = '...')`, a locale decimal separator (`0,074s`) and a
+  `v4.0.4+<hash> (64-bit .NET 11.0.1)` header. All are normalized; reflection
+  frames in failure traces are dropped.
+- Unhandled exception: stdout, then stderr, exit code 134 on macOS (Linux
+  expected the same; CI confirms).
+- Build diagnostics read `/abs/File.cs(1,13): error CS0103: ...`; a
+  warning-only build exits 0.
+- ICU works: `N2` prints `1.234,56` for pt-BR. The default culture ignores
+  `LC_ALL`, so lessons name their culture.
+
+### Build design
+
+Per-example `dotnet build <file> --artifacts-path <dir>`, in parallel (one
+worker per CPU, `thread::scope`), then `dotnet run --no-build`. Measured on
+a 14-CPU Mac: a build takes 0.6-0.8 s, 28 parallel builds 2.5-2.8 s, a run
+with `--no-build` 0.2 s; the 9-example fixture takes about 5 s with restore
+and format. About 380 examples project well under 12 minutes, so a batch
+Roslyn driver is not needed. Build-mode examples are built in `run()` inside
+the timeout. There is no compile cache; CI caches only the NuGet packages.
+
+### Checks and normalization
+
+- One `dotnet format whitespace --verify-no-changes` over all the examples
+  (each folder is passed with a trailing slash: without it the filter
+  matches no file).
+- Outside `csharp-fundamentals`, warnings fail the example.
+- Normalized: ANSI codes, the work folder and `/tmp` spellings, the
+  `[project.csproj]` suffix, the SDK welcome and build chatter, xUnit
+  durations, IDs and version header. The environment drops every inherited
+  `DOTNET_*`/`MSBUILD*`/`NUGET_*` variable and forces English SDK messages.
+
+### Database, varies and tests
+
+A database pin gives the example a fresh `ex_<index>` database in
+`ConnectionStrings__Default`, dropped afterwards. The varies key is
+`csharp`. Tests are prefixed `csharp_` and the other jobs skip them.
+
+### Alternatives rejected
+
+- **A `.csproj` per example:** a second file the player would not see.
+- **`dotnet-script`:** one more tool, unmaintained next to file-based apps.
+- **Versions in `#:package`:** the lock could not guarantee them.
+- **Invariant globalization:** would hide the pt-BR formatting lessons teach.
+- **A container per example:** slower, and one more image to pin.
+
 ## Shell (core Linux Task 1, 2026-12-14)
 
 The seventh runner, `crates/content/src/run/shell.rs` (`ShellRunner`), for

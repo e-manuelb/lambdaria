@@ -206,8 +206,8 @@ intro = "Pacotes, nomes e as máquinas que os passam adiante."
 | `files.name` | yes | File name as shown in the IDE, for example `Rtt.java`. |
 | `files.role` | yes | `idea`, `example`, `trap` or `incident`. |
 | `files.lang` | yes | The file's language, which is also the code block's info string: `md`, `log`, `text`, `java`, `kotlin`, `sql`, `yaml`, `json`, `bash`, ... |
-| `files.command` | no | `example` only: the run command shown in the terminal. For Rust it is one of `cargo run`, `cargo build`, `cargo test` or `cargo clippy`, each `--bin <stem>`, optionally with `--release`; for Kotlin, one of five `kotlinc ...` shapes; for Python, one of six shapes (`python3 <file>`, `python3 -m pytest`, `python3 -m mypy --strict`, `ruff check` or `ruff format --diff`, `python3 -m dis`, `python3 -m cProfile -s ncalls`); for JavaScript/TypeScript, one of five shapes (`node <file>`, `node --test --test-reporter=spec <file>`, `npx tsc --noEmit`, `npx eslint <file>` or `npx prettier --check <file>`, `node --print-bytecode --print-bytecode-filter=<name> <file>`); for Go, one of seven `go run`/`go build`/`go vet`/`go test` shapes; for a `bash` example, only `bash <file>`. It decides what is compared (see Real outputs). |
-| `files.deps` | no | `example` only: what the example needs to run. Java: Maven coordinates `group:artifact:version`, put on the classpath. Rust: crate names only, such as `["tokio", "serde"]`, each from the pin table in `crates/content/data/rust-examples/Cargo.toml`, which holds the exact versions and features. Kotlin: pin names only, such as `["coroutines", "ktor-test"]`, each from `crates/content/data/kotlin-examples/pins.toml`, which holds the exact coordinates; the stdlib is always there. Python: pin names only, such as `["fastapi", "pytest"]`, each a dependency group of `crates/content/data/python-examples/pyproject.toml`, installed from its `uv.lock`. JavaScript/TypeScript: pin names only, such as `["fastify", "pg"]`, each from `lambdariaPins` in `crates/content/data/js-ts-examples/package.json`, installed from its `package-lock.json`; `typescript` and `@types/node` are always there. Go: pin names only, such as `["pgx"]`, each from `crates/content/data/go-examples/pins.toml`, whose modules `go.mod` pins and `go.sum` hashes; the standard library is always there. They belong to the file's own language (`files.lang`). |
+| `files.command` | no | `example` only: the run command shown in the terminal. For Rust it is one of `cargo run`, `cargo build`, `cargo test` or `cargo clippy`, each `--bin <stem>`, optionally with `--release`; for Kotlin, one of five `kotlinc ...` shapes; for Python, one of six shapes (`python3 <file>`, `python3 -m pytest`, `python3 -m mypy --strict`, `ruff check` or `ruff format --diff`, `python3 -m dis`, `python3 -m cProfile -s ncalls`); for JavaScript/TypeScript, one of five shapes (`node <file>`, `node --test --test-reporter=spec <file>`, `npx tsc --noEmit`, `npx eslint <file>` or `npx prettier --check <file>`, `node --print-bytecode --print-bytecode-filter=<name> <file>`); for Go, one of seven `go run`/`go build`/`go vet`/`go test` shapes; for C#, `dotnet run [-c Release] [-e NAME=VALUE]... <File>.cs` or `dotnet build <File>.cs`; for a `bash` example, only `bash <file>`. It decides what is compared (see Real outputs). |
+| `files.deps` | no | `example` only: what the example needs to run. Java: Maven coordinates `group:artifact:version`, put on the classpath. Rust: crate names only, such as `["tokio", "serde"]`, each from the pin table in `crates/content/data/rust-examples/Cargo.toml`, which holds the exact versions and features. Kotlin: pin names only, such as `["coroutines", "ktor-test"]`, each from `crates/content/data/kotlin-examples/pins.toml`, which holds the exact coordinates; the stdlib is always there. Python: pin names only, such as `["fastapi", "pytest"]`, each a dependency group of `crates/content/data/python-examples/pyproject.toml`, installed from its `uv.lock`. JavaScript/TypeScript: pin names only, such as `["fastify", "pg"]`, each from `lambdariaPins` in `crates/content/data/js-ts-examples/package.json`, installed from its `package-lock.json`; `typescript` and `@types/node` are always there. Go: pin names only, such as `["pgx"]`, each from `crates/content/data/go-examples/pins.toml`, whose modules `go.mod` pins and `go.sum` hashes; the standard library is always there. C#: pin names only, such as `["npgsql", "xunit"]`, each from `crates/content/data/csharp-examples/pins.toml`, whose packages `Directory.Packages.props` pins and `packages.lock.json` hashes; the base class library is always there. They belong to the file's own language (`files.lang`). |
 | `files.transcript` | no | `example` only, any track: `true` marks a **transcript**, shown with its output but never run (see Shell examples and transcripts). Its first code line must be a comment starting with `# Transcript` in `en.md` (`# Transcrição` in `pt.md`), and it must have an output. |
 | `files.slot` | `trap`, `incident` | The slot id that links to the assessment half. |
 | `[[chapters.files.variants]]` | no | `idea` and `example` only: another track's version of the file ([ADR 035](adr/035-track-variants-in-the-core.md)), with `track` (a language track other than the file's own), `name` (its file name, as `files.name`) and, for an example, `command` and `deps` (as `files.command` and `files.deps`, in that track's language). At most one per track. Its code is a block in the same `##` section (see Track variants). |
@@ -743,6 +743,29 @@ func main() {
 ````
 
 The `content` workflow runs the Go examples in a job of their own, in PT
+and EN.
+
+**C#.** Each `csharp`/`cs` block of an `example` file that has an `output`
+runs as a file-based app (`dotnet run <File>.cs`) on the SDK pinned in
+`crates/content/data/csharp-examples/global.json` ([ADR 034](adr/034-per-language-example-runners.md),
+"C#"). Install it with `./dotnet-install.sh --jsonfile
+crates/content/data/csharp-examples/global.json`; the runner refuses any
+other SDK. The file name is the `##` heading and must be a valid assembly
+name (`Hello.cs`; letters, digits and `_`, starting with a letter). A
+`#:package <Name>` line is allowed only for a package the example's
+`files.deps` pins, and carries no version (`Directory.Packages.props` does).
+Test files end in `Tests.cs` and run as `dotnet run` too (xUnit v3, dep
+`xunit`); give the test class a name other than the file's stem. A file
+shown with `dotnet build` must print compiler diagnostics. Outside
+`csharp-fundamentals` a build with a warning fails the example, and every
+file must pass `dotnet format whitespace`. Stdout and stderr are compared
+together; an unhandled exception adds its exit code (134). Paths, ANSI
+colors, test durations and the xUnit version header are normalized. Pass
+a culture to anything that formats numbers or dates (`CultureInfo`), as the
+default one is the machine's. Examples with a database dep get a fresh
+database in `ConnectionStrings__Default`. The varies key is `csharp`.
+
+The `content` workflow runs the C# examples in a job of their own, in PT
 and EN.
 
 **Shell examples and transcripts.** An `example` file with `lang =
