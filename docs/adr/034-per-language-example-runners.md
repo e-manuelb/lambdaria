@@ -755,6 +755,205 @@ masters it changed. The other jobs skip the `js_ts_` tests.
 - **A container per example:** slower, and one more image to pin, as for
   Rust.
 
+## Go (C5 Task 1, 2026-12-14)
+
+The sixth runner, `crates/content/src/run/go.rs` (`GoRunner`), behind the
+same trait (unchanged). Its data is in `crates/content/data/go-examples/`.
+The track id is `go`; `go` and `golang` blocks belong to it. Its
+integration tests use the prefix `golang_`, because `go_` is part of other
+test names and Cargo's filters match substrings.
+
+### The toolchain and the version policy
+
+- **Go** is pinned by the `toolchain go1.27.5` line of `go.mod` (the newest
+  1.27 patch on the day this started); `go 1.27.0` sets the language
+  version. `check_toolchain` runs `go env GOVERSION` and fails, naming the
+  expected release, when `go` is missing or another release. Every `go`
+  command runs with `GOTOOLCHAIN=local`, so nothing downloads another
+  toolchain in the middle of a run: an older `go` on `PATH` is an error,
+  not a silent download. The `go-examples` job installs the release with
+  `actions/setup-go` (pinned by SHA, given the version of the
+  `toolchain` line; `go-version-file` would read the `go` line) and checks
+  `go env GOVERSION` against the `toolchain` line.
+- The policy is the other runners': the toolchain, the pinned modules and
+  `go.sum` change only in a dedicated `chore(content):` PR by the Dev, at
+  most once per content milestone, which reruns every Go example and
+  updates any message or stack trace that changed. Content PRs never
+  change the pins.
+
+### The pin table, `pins.go` and `go.sum`
+
+- **One module for every example**, `lambdaria.example/goexamples` (a
+  path under the reserved `.example` domain, so it can never be fetched,
+  and it never shows in an output). `go.mod` requires each pinned module
+  at an exact version: `github.com/jackc/pgx/v5` v5.13.0,
+  `github.com/coder/websocket` v1.8.16 and `golang.org/x/sync` v0.25.0,
+  plus their indirect modules. `go.sum` holds the hash of every module in
+  the build list, checked against the checksum database when it was
+  written.
+- `pins.toml` maps each pin name to the import paths it allows: `pgx`
+  (`github.com/jackc/pgx/v5`), `websocket` (`github.com/coder/websocket`)
+  and `x-sync` (`golang.org/x/sync`). `pins.go`, behind `//go:build pins`,
+  has one blank import per pin, so `go mod tidy` keeps every pin while no
+  example uses it. The runner checks the four files agree before anything
+  runs: an exact toolchain of the `go` line's release, every required
+  module at an exact version with its hash in `go.sum`, every allowed path
+  under a directly required module, and one blank import per pin. The job
+  runs `go mod verify` and `go mod tidy -diff` too.
+- **One download per run, then offline.** `prepare` writes the four files
+  into the runner's folder and runs `go mod download` once; every other
+  command runs with `GOPROXY=off` and `GOFLAGS=-mod=readonly`, so a
+  missing or changed module stops the run instead of being fetched.
+- **One module, checked imports.** Every example shares the build list, so
+  isolation is a check: the runner reads each file's `import "path"`
+  lines and `import ( ... )` blocks and accepts the standard library (a
+  first path element without a dot, as the `go` command decides) and the
+  paths under the prefixes its pins allow. Anything else stops the run,
+  naming the example and the import: `github.com/jackc/pgx/v5` needs the
+  `pgx` pin, and `github.com/jackc/puddle/v2` (a module `pgx` pulls in)
+  is never allowed.
+- Every module in `go.sum` has a permissive license (MIT, ISC, BSD-3,
+  BSD-2, Apache-2.0); none is copyleft.
+
+### Running an example
+
+- Each example gets the folder `ex-<index>/` inside the module, with its
+  file under the heading's name. The file name is ASCII letters, digits
+  and `_`, ends in `.go`, and has no `_<GOOS>` or `_<GOARCH>` suffix (the
+  `go` command would build it only on that system); a `_test.go` file
+  needs a `go test` shape, and only a test file may have one. The working
+  directory is the example's folder; `go` is the pinned release's
+  absolute path, started without a shell.
+- **The cleaned environment.** Every inherited `GO*` variable (`GOFLAGS`,
+  `GOOS`, `GOARCH`, `GOEXPERIMENT`, `GODEBUG`, `GOPROXY`, ...) and `CGO_*`
+  variable, the variables that force colors, `CI`, `BUILD_NUMBER`,
+  `DATABASE_URL` and `LC_ALL` are removed. The runner sets
+  `GOTOOLCHAIN=local`, `GOENV=off`, `GOWORK=off`, `GOFLAGS=-mod=readonly`,
+  `GOCACHE` and `GOMODCACHE` (below), `CGO_ENABLED=0` (`1` for a race
+  example: the race detector needs cgo), `TZ=UTC` and `LANG=C.UTF-8`. A
+  command may set one variable before `go`, from `GODEBUG`, `GOGC`,
+  `GOMEMLIMIT`, `GOMAXPROCS` and `GOTRACEBACK`, with a plain value
+  (`GOTRACEBACK=all go run dump.go`).
+- **The build cache** is `$LAMBDARIA_GO_EXAMPLES_CACHE` when set (the job
+  sets it and caches it), otherwise a folder in the system's temporary
+  folder, kept between runs: `GOCACHE` is its `build/` and `GOMODCACHE`
+  its `mod/`. `go run` builds into it, so a second run rebuilds only what
+  changed. `prepare` runs `go clean -testcache`, so a test example always
+  runs instead of printing `(cached)`.
+- The timeout is the shared 30 s per example run. `prepare` (the
+  download, `gofmt` and `go vet`) has its own limit, 10 minutes for the
+  whole set (`PREPARE_LIMIT`).
+- Examples may listen on `127.0.0.1` port `0` (`httptest` does); the
+  runner does not sandbox the network, and QA rejects an example that
+  reaches beyond loopback or the database.
+
+### `gofmt` and `go vet`
+
+- **Every Go file must be `gofmt`-formatted**, except a compile-error
+  example whose recorded output is a syntax error (`gofmt` cannot parse
+  it). One `gofmt -l` over every file runs in `prepare`.
+- **Every example outside `go/go-fundamentals` must pass `go vet`**,
+  except the vet and compile-error ones. One `go vet ./ex-0001 ./ex-0002
+  ...` runs in `prepare`; its lines start with the example's folder and
+  are mapped back to it (a line that names no example stops the run).
+- An example with a finding fails without running: a mismatch whose
+  actual output is the tool's lines and the note that every Go example is
+  `gofmt`-formatted and, outside `go/go-fundamentals`, passes `go vet`.
+
+### The seven command shapes
+
+`<file>` is the heading's file name; the command must name it. Without
+`files.command` the shape is `go run <file>`. Anything else stops the run.
+
+| `files.command` | Mode | Compared |
+|---|---|---|
+| `go run <file>` | run | stdout; stdout then stderr when the recorded output shows a failure (a `panic:` or `fatal error:` line, or a last line `exit status N`), and then the exit code must be 1, else 0 |
+| `go build <file>` | compile error | the compiler's stderr, which must start with `# command-line-arguments`; exit code 1 |
+| `go vet <file>` | vet | vet's stderr; exit code 1 when findings are recorded, else 0 |
+| `go build -gcflags=-m <file>` | escape analysis | the compiler's escape-analysis lines (stderr); exit code 0 |
+| `go test <file>` or `go test -v <file>`, each optionally with `-run <regexp>` before `<file>` (test file) | test | stdout; exit code 1 when the recorded output shows `--- FAIL` or a `FAIL` line, else 0 |
+| `go run -race <file>` or `go test -race <file>` | race | stdout then stderr, which must show `WARNING: DATA RACE`; exit code 1 |
+| `go test -run '^$' -bench <regexp> -benchtime <N>x -benchmem <file>` (test file) | benchmark | stdout; exit code 0 |
+
+The shown command is `files.command` with the file name replaced by the
+heading's, so a `-run` or `-bench` pattern must match in both languages
+(`-run Fuzz`, `-bench .`).
+
+**Race and benchmark modes are kept.** The fixture's race example (two
+goroutines writing one counter, ordered by `WaitGroup.Go` and a sleep)
+and its benchmark (`-benchtime 1000x -benchmem`) each gave the same
+normalized output on 20 runs (`golang_race_mode_is_stable`,
+`golang_bench_mode_is_stable`, run in the `go-examples` job).
+
+### Normalization
+
+On top of the shared one (carriage returns, trailing whitespace, trailing
+blank lines):
+
+- the example's folder (as given and as its real path, through macOS's
+  `/var` → `/private/var` link) is removed, so a message reads
+  `./preco.go:4:2: ...` or `preco.go:4:2: ...` as Go prints it relative
+  to the folder, and a frame `.../preco.go:12 +0x0`; paths into this
+  toolchain become `$GOROOT/...` and paths into the module cache
+  `$GOMODCACHE/...`; any other Go install's source folder
+  (`/usr/local/go/src/`, a CI tool cache) becomes `$GOROOT/src/` and any
+  other module cache `$GOMODCACHE/`, so a recorded output pasted from
+  another machine compares the same;
+- from the runtime's own report on (`panic: `, `fatal error: `, the race
+  report's `==================`, `goroutine N [`): every `0x<hex>` becomes
+  `0x0`, a stack frame's argument list becomes `(...)`, and every
+  goroutine id becomes `N`; what the program printed before stays;
+- test and race modes: each `(0.12s)` becomes `(0.00s)` and the
+  `ok`/`FAIL` package line ends in `0.000s`;
+- benchmark mode: the `goos`, `goarch`, `pkg` and `cpu` header lines get
+  fixed values, and each `Benchmark...` line loses its `-<GOMAXPROCS>`
+  suffix and its `ns/op` value; the iteration count, `B/op` and
+  `allocs/op` stay, since they are what a lesson teaches.
+
+The recorded output gets the same rewrites.
+
+### Database and varies list
+
+An example with the `pgx` pin gets a fresh database `ex_<index>` on the
+server of `DATABASE_URL` (the shared `psql` helpers), passed to the
+program as its own `DATABASE_URL`, and dropped afterwards. Without
+`DATABASE_URL` the run stops before `go mod download` and names the
+example. A varies entry may say `track = "go"`; entries without `track`
+still mean `java`.
+
+### Time
+
+Measured on a laptop (Apple silicon), the fixture's 17 examples per
+language (all seven modes, `httptest`, `coder/websocket`, `x/sync` and
+PostgreSQL): 13 s cold (empty build and module caches, including the
+download) and 6.2 to 6.4 s warm for the whole `run-examples`. Per example,
+cold / warm: a plain run 0.24-1.68 s / 0.08-0.20 s, `go build` with an
+error 0.08 / 0.04 s, escape analysis 0.09 / 0.04 s, `go vet` 0.71 / 0.05
+s, a test 0.33-1.18 / 0.18-0.22 s, a benchmark 0.39 / 0.26 s, a race run
+3.78 / 1.21 s (the slowest: the race runtime builds with cgo). About 380
+examples per language, mostly plain runs and tests with a few race
+examples, project to 1.5 to 3 minutes per language warm.
+
+CI: a `go-examples` job in `content.yml`, scoped like the others by
+`.github/scripts/content-scope.sh` (`go` and `golang` fences): a pull
+request runs it for `content/go/` or a core master with Go code, and only
+for the masters it changed. The other jobs skip the `golang_` tests.
+
+### Alternatives rejected
+
+- **A `go.mod` per example, or per pin set:** one build list and one
+  `go.sum` each, and a separate build cache entry for each; the import
+  check gives the same guarantee for the code a lesson shows.
+- **A committed `vendor/` folder:** megabytes of third-party code in the
+  repository; `go.sum` and the module cache pin the same bytes.
+- **Building a binary, then running it, instead of `go run`:** the
+  player's terminal shows `go run`, and its `exit status N` line is part
+  of what a failing run prints.
+- **`gotestsum` or `go test -json`:** one more tool, and an output the
+  player does not see.
+- **A container per example:** slower, and one more image to pin, as for
+  Rust.
+
 ## Links
 
 - Spec, section 7.1.
@@ -771,3 +970,6 @@ masters it changed. The other jobs skip the `js_ts_` tests.
 - `crates/content/data/js-ts-examples/`: the Node.js and npm pins, the
   pin table (`lambdariaPins` in `package.json`), the lock and the shared
   `tsconfig.json`, ESLint and Prettier configs.
+- `crates/content/data/go-examples/`: the Go toolchain pin (`go.mod`),
+  the pinned modules and their checksums (`go.sum`), the pin table
+  (`pins.toml`) and `pins.go`.

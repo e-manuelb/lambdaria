@@ -42,10 +42,10 @@ pub struct VariesEntry {
     pub master: String,
     /// The example's file name, as the lesson's `##` heading shows it.
     pub file: String,
-    /// The example's track (`java`, `rust`, `kotlin`, `python` or `js-ts`), so
-    /// a core file with variants in several languages can list only one of them. Absent
-    /// means `java`, so the entries written before the Rust runner keep
-    /// their meaning.
+    /// The example's track (`java`, `rust`, `kotlin`, `python`, `js-ts` or
+    /// `go`), so a core file with variants in several languages can list
+    /// only one of them. Absent means `java`, so the entries written before
+    /// the Rust runner keep their meaning.
     #[serde(default)]
     pub track: Option<Track>,
     pub reason: String,
