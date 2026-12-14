@@ -1,0 +1,117 @@
+id = "transport-performance"
+order = 4
+techniques = ["fit-first-flight", "h3-with-tcp-fallback", "resume-tls-sessions", "window-fits-the-pipe"]
+
+[npc_look]
+skin = "#c98f6b"
+hair = "#9a9aa8"
+shirt = "#1f7a8c"
+pants = "#2a3348"
+hat = "#e8c23a"
+bun = true
+dress = true
+
+[[chapters]]
+index = 1
+prerequisites = ["how-the-internet-works#1"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "SlowStart.java"
+role = "example"
+lang = "java"
+command = "java SlowStart.java"
+
+[[chapters.files]]
+name = "incidente-relatorio.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+prerequisites = ["how-the-internet-works#3", "how-the-internet-works#4"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "HeadOfLine.java"
+role = "example"
+lang = "java"
+command = "java HeadOfLine.java"
+
+[[chapters.files]]
+name = "incidente-celular.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+prerequisites = ["how-the-internet-works#3", "how-the-internet-works#4"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-udp.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["how-the-internet-works#1", "how-the-internet-works#4"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "armadilha.sh"
+role = "trap"
+lang = "bash"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incidente-cadeia.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+prerequisites = ["how-the-internet-works#1"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Window.java"
+role = "example"
+lang = "java"
+command = "java Window.java"
+
+[[chapters.files]]
+name = "incidente-replicacao.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "further-reading.md"
+role = "idea"
+lang = "md"
