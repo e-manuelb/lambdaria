@@ -40,7 +40,7 @@ ADRs 003, 004, 013, 014, 015, 017, 029, 031, 033, 034, 035, 037 and 040.
   - PT and EN are written together, in the same PR;
   - every output shown comes from really running the code;
   - the content is original: nothing copied from books, courses, MDN, the Node.js docs or the TypeScript Handbook;
-  - track order: Rust, Kotlin, Python, then **JS/TS**, Go, C#, C/C++, PHP and Swift;
+  - track order: Rust, Kotlin, Python, then **JS/TS**, Go, C#, C/C++, PHP and Swift (Swift moved to after v1, 2026-12-14);
   - bosses use the generic figure (M3, open question 6), so no Designer work for bosses.
 - **New (2026-12-13):**
   - **Content tracks run in parallel.** Five tracks are active at once: C1 Rust, C2 Kotlin, C3 Python, **C4 JS/TS** and C5 Go (the owner opened C4 and C5 on 2026-12-13). C4's skeleton may go before its runner, and its islands start as soon as Task 1 (the runner) is on `main` (see "Order and parallel work").

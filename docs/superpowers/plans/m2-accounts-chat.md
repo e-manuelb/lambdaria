@@ -270,7 +270,7 @@
 
 **Interfaces:**
 - `DisplayName::parse(&str) -> Result<DisplayName, NameError>`: trimmed, 2 to 16 characters, letters, digits, single spaces and `_ - .`; no control characters.
-- `pub enum Track { Java, Kotlin, Python, JsTs, Go, Rust, CCpp, CSharp, Php, Swift }`, serialized as stable ids (`java`, `kotlin`, `python`, `js-ts`, `go`, `rust`, `c-cpp`, `csharp`, `php`, `swift`), with a Fluent key per track.
+- `pub enum Track { Java, Kotlin, Python, JsTs, Go, Rust, CCpp, CSharp, Php, Swift }` (as built; Swift moved to after v1, 2026-12-14), serialized as stable ids (`java`, `kotlin`, `python`, `js-ts`, `go`, `rust`, `c-cpp`, `csharp`, `php`, `swift`), with a Fluent key per track.
 - `POST /me/profile { name, lang, track, accept_terms: TERMS_VERSION }`.
 
 **Behavior:**
