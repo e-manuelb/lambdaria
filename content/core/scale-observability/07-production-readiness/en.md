@@ -18,6 +18,14 @@ desc = "Size a layer so that n - 1 instances carry the peak, because the survivo
 [techniques.bound-every-result]
 name = "Bound every result"
 desc = "Put a limit in the query and a hard maximum on what the caller may ask; fetch one row more to tell whether there is a next page."
+
+[[further_reading]]
+title = "Production-Ready Microservices"
+author = "Susan J. Fowler"
+
+[[further_reading]]
+title = "Release It!"
+author = "Michael T. Nygard"
 +++
 
 # The review before going live
@@ -255,10 +263,3 @@ table 5,000,000: open 10,000,000 KB
 ## incident-drill.txt
 
 {{quiz:c4-incident-1}}
-
-## further-reading.md
-
-```md
-# Further reading
-- *Production-Ready Microservices*, Susan J. Fowler; and *Release It!*, Michael T. Nygard.
-```

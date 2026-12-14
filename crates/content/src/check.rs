@@ -17,6 +17,7 @@ use crate::lesson::{
     self, Chapter, ChapterMeta, CodeBlock, ContentTree, FileMeta, FileRole, IdeFile, Island,
     Lesson, Master, MetaRole, PanelContent, track_for_lang,
 };
+use crate::reading::{self, PublisherAllowlist};
 
 /// Word limit of a chapter, as in the Atlas `medir-mestre.js`.
 pub const CHAPTER_WORDS: usize = 550;
@@ -133,7 +134,12 @@ pub fn lessons(tree: &ContentTree, i18n: &I18nStatus) -> Report {
             missing_en(track.dir.join("en.toml"), track_needs_en, &mut report);
         }
         for island in &track.islands {
-            check_island(island, i18n.requires_en(island), &mut report);
+            check_island(
+                island,
+                i18n.requires_en(island),
+                &tree.publisher_allowlist,
+                &mut report,
+            );
         }
     }
     report
@@ -219,7 +225,12 @@ pub(crate) fn missing_en(path: PathBuf, required: bool, report: &mut Report) {
     }
 }
 
-fn check_island(island: &Island, needs_en: bool, report: &mut Report) {
+fn check_island(
+    island: &Island,
+    needs_en: bool,
+    allowlist: &PublisherAllowlist,
+    report: &mut Report,
+) {
     if !island.texts.contains_key(&Lang::En) {
         missing_en(island.dir.join("en.toml"), needs_en, report);
     }
@@ -237,6 +248,7 @@ fn check_island(island: &Island, needs_en: bool, report: &mut Report) {
         for lesson in master.lessons.values() {
             check_lesson_against_meta(master, lesson, report);
             check_notes_and_lengths(master, lesson, report);
+            reading::check_lesson(master, lesson, allowlist, report);
         }
         match (master.lessons.get(&Lang::Pt), master.lessons.get(&Lang::En)) {
             (Some(pt), Some(en)) => check_parity(pt, en, report),
@@ -764,6 +776,26 @@ fn check_parity(pt: &Lesson, en: &Lesson, report: &mut Report) {
         differ(
             Some(2),
             format!("track titles differ: PT {pt_titles:?}, EN {en_titles:?}"),
+        );
+    }
+    // The further reading lists name the same books with the same links;
+    // only the author list and the chapter text are translated.
+    let books = |lesson: &Lesson| -> Vec<(String, Option<String>)> {
+        lesson
+            .front
+            .further_reading
+            .iter()
+            .map(|r| (r.title.clone(), r.publisher_url.clone()))
+            .collect()
+    };
+    if books(pt) != books(en) {
+        differ(
+            Some(2),
+            format!(
+                "further reading differs (titles and publisher_url must match): PT {:?}, EN {:?}",
+                books(pt),
+                books(en)
+            ),
         );
     }
     for (index, (pt_chapter, en_chapter)) in (1..).zip(pt.chapters.iter().zip(&en.chapters)) {

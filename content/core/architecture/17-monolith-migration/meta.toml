@@ -85,8 +85,3 @@ name = "incidente-dono-duplo.txt"
 role = "incident"
 lang = "text"
 slot = "c4-incident-1"
-
-[[chapters.files]]
-name = "para-ir-alem.md"
-role = "idea"
-lang = "md"

@@ -26,6 +26,10 @@ desc = "O diagrama mostra a estrutura de agora, o ADR diz o porquê, e um aponta
 [techniques.trace-one-scenario]
 name = "Seguir um cenário"
 desc = "Use uma visão numerada de um cenário quando a pergunta é sobre a ordem, não sobre a estrutura."
+
+[[further_reading]]
+title = "The C4 Model"
+author = "Simon Brown"
 +++
 
 # Quatro níveis de zoom
@@ -250,11 +254,4 @@ rows = [
   ["quais máquinas rodam a API?", "implantação"],
   ["quais sistemas existem na empresa?", "panorama"],
 ]
-```
-
-## further-reading.md
-
-```md
-# Para ir além
-- *The C4 Model*, Simon Brown.
 ```

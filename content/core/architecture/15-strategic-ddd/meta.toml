@@ -91,8 +91,3 @@ name = "incident-split.txt"
 role = "incident"
 lang = "text"
 slot = "c5-incident-1"
-
-[[chapters.files]]
-name = "further-reading.md"
-role = "idea"
-lang = "md"
