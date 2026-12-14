@@ -33,6 +33,26 @@ role = "incident"
 lang = "log"
 slot = "c1-incident-1"
 
+[[chapters.variants]]
+track = "rust"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "hash_polinomial.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin hash_polinomial"
+
+[[chapters.variants.files]]
+name = "incidente-dedup.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-2"
+
 [[chapters]]
 index = 2
 
@@ -46,6 +66,11 @@ name = "RabinKarp.java"
 role = "example"
 lang = "java"
 command = "java RabinKarp.java"
+
+[[chapters.files.variants]]
+track = "rust"
+name = "rabin_karp.rs"
+command = "cargo run --bin rabin_karp"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -67,6 +92,11 @@ role = "example"
 lang = "java"
 command = "java Blocos.java"
 
+[[chapters.files.variants]]
+track = "rust"
+name = "blocos.rs"
+command = "cargo run --bin blocos"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -87,6 +117,11 @@ name = "Repetidos10.java"
 role = "example"
 lang = "java"
 command = "java Repetidos10.java"
+
+[[chapters.files.variants]]
+track = "rust"
+name = "repetidos10.rs"
+command = "cargo run --bin repetidos10"
 
 [[chapters.files]]
 name = "incidente-backup.log"

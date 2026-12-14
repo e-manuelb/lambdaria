@@ -1,0 +1,134 @@
+id = "python-asyncio-basics"
+order = 2
+techniques = ["always-await-a-coroutine", "taskgroup-over-loose-tasks", "never-block-the-event-loop", "to-thread-for-blocking-calls"]
+topic = "concurrency"
+
+[npc_look]
+skin = "#8d5524"
+hair = "#1b1b2f"
+shirt = "#1f6f8b"
+pants = "#3b3b3b"
+hat = "#e8b4bc"
+glasses = false
+
+[[chapters]]
+index = 1
+prerequisites = ["python-iterators-and-generators", "python-error-modeling"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "saudacao.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "esquecida.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "incidente_esquecida.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "vezes.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "ordem.py"
+role = "example"
+lang = "python"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "grupo_ok.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "grupo_falha.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "incidente_solta.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "travado.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "desvio.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "armadilha_sleep.py"
+role = "trap"
+lang = "python"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incidente_travou.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "contagem.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "sessao.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "incidente_pool.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

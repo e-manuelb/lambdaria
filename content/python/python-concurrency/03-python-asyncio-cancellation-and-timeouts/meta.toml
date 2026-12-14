@@ -1,0 +1,134 @@
+id = "python-asyncio-cancellation-and-timeouts"
+order = 3
+techniques = ["timeout-on-every-remote-call", "reraise-cancelled-error", "semaphore-bounds-concurrency", "queue-maxsize-backpressure", "cancel-cleanup-in-finally"]
+topic = "concurrency"
+
+[npc_look]
+skin = "#e0ac69"
+hair = "#2f2f2f"
+shirt = "#2e6f8e"
+pants = "#4a3b2a"
+hat = "#b5532a"
+glasses = false
+
+[[chapters]]
+index = 1
+prerequisites = ["python-asyncio-basics"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "mineiro.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "cancela_cedo.py"
+role = "example"
+lang = "python"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "prazo.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "dentro_e_fora.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "incidente_dependencia.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "engolido.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "escudo.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "armadilha_engole.py"
+role = "trap"
+lang = "python"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente_desligamento.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "limite.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "fila_limitada.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "incidente_fila.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "desligar.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "drenar.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "incidente_deploy.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

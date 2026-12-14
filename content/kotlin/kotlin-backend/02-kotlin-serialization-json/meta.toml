@@ -1,0 +1,108 @@
+id = "kotlin-serialization-json"
+order = 2
+techniques = ["give-new-fields-a-default", "one-discriminator-for-many-messages", "ignore-unknown-keys-on-purpose"]
+topic = "backend"
+
+[npc_look]
+skin = "#c98f66"
+hair = "#2b2433"
+shirt = "#6a4c93"
+pants = "#2e3b4e"
+hat = "#d9a441"
+glasses = false
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "encomenda.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" encomenda.kt -d out && java -cp "out:libs/*" EncomendaKt'
+deps = ["serialization-json"]
+
+[[chapters.files]]
+name = "sem_anotacao.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" sem_anotacao.kt -d out && java -cp "out:libs/*" Sem_anotacaoKt'
+deps = ["serialization-json"]
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ajustes.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" ajustes.kt -d out && java -cp "out:libs/*" AjustesKt'
+deps = ["serialization-json"]
+
+[[chapters.files]]
+name = "incidente-ignorado.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+prerequisites = ["kotlin-sealed-and-enum-classes"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "comandos.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" comandos.kt -d out && java -cp "out:libs/*" ComandosKt'
+deps = ["serialization-json"]
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "envelope.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" envelope.kt -d out && java -cp "out:libs/*" EnvelopeKt'
+deps = ["serialization-json"]
+
+[[chapters.files]]
+name = "armadilha-campo.kt"
+role = "trap"
+lang = "kotlin"
+slot = "c4-trap-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "negociacao.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" negociacao.kt -d out && java -cp "out:libs/*" NegociacaoKt'
+deps = ["serialization-json", "ktor-server", "ktor-test"]

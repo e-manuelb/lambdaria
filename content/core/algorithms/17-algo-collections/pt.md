@@ -18,6 +18,8 @@ desc = "PriorityQueue garante só o topo: for-each, toString e streams mostram a
 [techniques.remove-by-value]
 name = "Remover pelo valor"
 desc = "Numa List<Integer>, remove(1) tira o índice 1; para tirar o valor 1, remove(Integer.valueOf(1))."
+[track_titles]
+rust = "Rust para coleções"
 +++
 
 # Escolher pela operação que se repete
@@ -122,6 +124,117 @@ n=4000 lista=4000 set=1 set ruim=41
 
 {{quiz:c1-incident-1}}
 
+# Escolha o tipo pela operação que se repete {track=rust}
+
+- Escolho pela operação que mais repito: Vec por índice, VecDeque nas pontas, HashMap/HashSet por chave, BinaryHeap para o maior, BTreeMap para vizinhos em ordem.
+- O(1) amortizado: um Vec cheio dobra a capacidade; esse push custa O(n), mas a média continua O(1).
+- A busca no HashMap é O(1) em média; com um hash ruim, as chaves dividem uma casa sem árvore: O(n).
+- Fila é VecDeque, não um Vec com remove(0): O(1) nas duas pontas.
+
+## ideia.md
+
+```md
+# Escolha pela operação que se repete
+- **Vec**: acesso por índice e `push` no fim.
+- **VecDeque**: fila e pilha, entra e sai nas pontas.
+- **HashMap / HashSet**: busca por chave, "já vi isto?".
+- **BinaryHeap**: o maior primeiro; `Reverse` para o menor.
+- **BTreeMap**: chaves em ordem e "o próximo depois de X".
+Pergunte qual operação roda mil vezes. Ela escolhe o tipo.
+```
+
+```notes
+2 = "`push` é O(1) **amortizado**: quando enche, o Vec dobra a capacidade e move tudo. Um push caro, muitos baratos."
+```
+
+```panel
+kind = "table"
+title = "Pontos rápidos e lentos"
+header = ["Tipo", "Rápido", "Pegadinha"]
+rows = [
+  ["Vec", "`v[i]`, `push` O(1)", "`remove(0)`, `contains` O(n)"],
+  ["VecDeque", "pontas O(1)", "meio O(n)"],
+  ["HashMap", "`get` O(1) em média", "valores O(n)"],
+  ["BinaryHeap", "`peek` O(1)", "busca O(n)"],
+  ["BTreeMap", "`get`, `range` O(log n)", "nada é O(1)"],
+]
+```
+
+## contagem.rs
+
+```rust
+use std::cell::Cell;
+use std::collections::HashSet;
+use std::hash::{BuildHasherDefault, DefaultHasher, Hash, Hasher};
+
+thread_local! {
+    static PASSOS: Cell<u64> = const { Cell::new(0) };
+}
+
+#[derive(Eq)]
+struct Id {
+    v: u64,
+    ruim: bool,
+}
+
+impl PartialEq for Id {
+    fn eq(&self, outro: &Self) -> bool {
+        PASSOS.with(|p| p.set(p.get() + 1));
+        self.v == outro.v
+    }
+}
+
+impl Hash for Id {
+    fn hash<H: Hasher>(&self, estado: &mut H) {
+        let chave = if self.ruim { 42 } else { self.v };
+        chave.hash(estado);
+    }
+}
+
+type Fixo = BuildHasherDefault<DefaultHasher>;
+
+fn passos(busca: impl FnOnce() -> bool) -> u64 {
+    PASSOS.with(|p| p.set(0));
+    busca();
+    PASSOS.with(|p| p.get())
+}
+
+fn main() {
+    for n in [1_000u64, 4_000] {
+        let lista: Vec<Id> = (0..n).map(|v| Id { v, ruim: false }).collect();
+        let mut bom: HashSet<Id, Fixo> = HashSet::default();
+        let mut ruim: HashSet<Id, Fixo> = HashSet::default();
+        for v in 0..n {
+            bom.insert(Id { v, ruim: false });
+            ruim.insert(Id { v, ruim: true });
+        }
+        let x = Id { v: n - 1, ruim: false };
+        let y = Id { v: n - 1, ruim: true };
+        println!(
+            "n={n} vec={} conjunto={} conjunto ruim={}",
+            passos(|| lista.contains(&x)),
+            passos(|| bom.contains(&x)),
+            passos(|| ruim.contains(&y)),
+        );
+    }
+}
+```
+
+```output
+n=1000 vec=1000 conjunto=1 conjunto ruim=1000
+n=4000 vec=4000 conjunto=1 conjunto ruim=4000
+```
+
+```notes
+17 = "Big O conta passos, não tempo: qualquer máquina imprime o mesmo."
+24 = "Com um 42 fixo, todas as chaves dividem uma casa, e a casa não tem árvore: a última custa n."
+50 = "`contains` num Vec compara um a um: a última custa n."
+```
+
+## incidente-fila.log
+
+{{quiz:c1-incident-2}}
+
 # Ordem tem preço
 
 - HashMap não promete ordem; LinkedHashMap lembra a ordem de inserção; TreeMap mantém as chaves ordenadas e paga O(log n) por operação.
@@ -204,6 +317,90 @@ poll: [1, 2, 3, 4, 5]
 ## armadilha.java
 
 {{quiz:c2-trap-1}}
+
+# Toda ordem tem um preço {track=rust}
+
+- O HashMap não promete ordem, e a ordem muda de uma execução para outra; a std não tem LinkedHashMap; o BTreeMap mantém as chaves ordenadas e paga O(log n) por operação.
+- O BTreeMap responde perguntas de vizinhança em O(log n) com range: o primeiro de range(x..) é o ceiling, o último de range(..=x) é o floor. No HashMap, seria varrer todas as chaves.
+- O BinaryHeap é um max-heap: só garante o maior no topo. Em ordem, só com pop em sequência.
+- BTreeMap e BTreeSet usam o Ord como igualdade: dois itens que comparam Equal viram um só.
+
+## ideia.md
+
+```md
+# Toda ordem tem um preço
+- **Nenhuma**: `HashMap`, `HashSet`. O(1) em média, e a ordem muda entre execuções.
+- **Inserção**: não vem na `std`. Um `Vec` de chaves ao lado do mapa, ou a crate `indexmap`.
+- **Ordenada**: `BTreeMap`, `BTreeSet`. O(log n) e `range`.
+- **Prioridade**: `BinaryHeap`. Só o topo está em ordem.
+```
+
+```notes
+2 = "A ordem vem de uma semente aleatória, sorteada para cada mapa. Ela também protege a tabela de colisões forjadas."
+3 = "`indexmap` é uma crate, não faz parte da `std`: um mapa hash que guarda a ordem de inserção."
+4 = "`BTreeMap` e `BTreeSet` decidem \"igual\" pelo `Ord`: se `cmp` der `Equal`, é a mesma chave, seja qual for o `==`."
+```
+
+```panel
+kind = "table"
+title = "Navegando no BTreeMap"
+caption = "Todas dão None se não houver. `first_key_value` e `last_key_value` dão as pontas."
+header = ["Chamada", "Dá"]
+rows = [
+  ["`range(..=x).next_back()`", "maior chave ≤ x"],
+  ["`range(..x).next_back()`", "maior chave < x"],
+  ["`range(x..).next()`", "menor chave ≥ x"],
+  ["`range((Excluded(x), Unbounded)).next()`", "menor chave > x"],
+]
+```
+
+## agenda.rs
+
+```rust
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BinaryHeap};
+use std::ops::Bound::{Excluded, Unbounded};
+
+fn main() {
+    // BTreeMap: vizinhos em ordem, O(log n)
+    let mut agenda = BTreeMap::new();
+    agenda.insert(9, "backup");
+    agenda.insert(13, "relatorio");
+    agenda.insert(18, "limpeza");
+    println!("depois de 10: {:?}", agenda.range(10..).next());
+    println!("antes de 10: {:?}", agenda.range(..=10).next_back());
+    println!("depois de 13: {:?}", agenda.range((Excluded(13), Unbounded)).next());
+
+    // BinaryHeap: percorrer nao e ordenar
+    let mut heap = BinaryHeap::from([5, 1, 4, 2, 3]);
+    println!("iter: {:?}", heap.iter().collect::<Vec<_>>());
+    let mut ordem = Vec::new();
+    while let Some(n) = heap.pop() {
+        ordem.push(n);
+    }
+    println!("pop: {:?}", ordem);
+    let mut menor_heap = BinaryHeap::from([Reverse(5), Reverse(1), Reverse(3)]);
+    println!("menor: {:?}", menor_heap.pop().map(|r| r.0));
+}
+```
+
+```output
+depois de 10: Some((13, "relatorio"))
+antes de 10: Some((9, "backup"))
+depois de 13: Some((18, "limpeza"))
+iter: [5, 3, 4, 2, 1]
+pop: [5, 4, 3, 2, 1]
+menor: Some(1)
+```
+
+```notes
+13 = "O 13 existe, mas `Excluded` quer estritamente maior. `range(13..)` devolveria o próprio 13."
+17 = "O heap só garante pai ≥ filhos; irmãos vêm em qualquer ordem. O `iter` percorre o array do heap."
+```
+
+## armadilha.rs
+
+{{quiz:c2-trap-2}}
 
 # A API que morde
 
@@ -304,6 +501,138 @@ removeIf: [3]
 
 {{quiz:c3-incident-1}}
 
+# O que o compilador deixa passar {track=rust}
+
+- Num Vec, remove(i) recebe um índice, sem sobrecarga: para remover por valor, retain.
+- Chave ausente é None, não null: map[&k] e unwrap() dão panic nela.
+- Uma variável é imutável até o mut, e remover dentro de um for sobre o mesmo Vec não compila (E0502): retain.
+- with_capacity(n) reserva espaço, mas o len fica em 0. Uma chave é &K, nunca &mut K.
+
+## ideia.md
+
+```md
+# Seis mordidas da API (Application Programming Interface)
+- `remove(1)` num `Vec` remove o **índice** 1, não o valor. Para um valor, `retain`.
+- Sem `null`: `get` devolve um `Option`; `map[&k]` e `unwrap()` dão **panic** se a chave faltar.
+- Uma variável é **imutável** até o `mut`: `push` não compila.
+- Um **for** sobre um `Vec` que remove dele não compila (E0502): `retain`.
+- `with_capacity(1000)` reserva espaço, com o `len` ainda em 0.
+- Uma chave é **só de leitura**: `iter_mut` dá `&K` e `&mut V`.
+```
+
+```notes
+7 = "Mudar um campo usado pelo `hash` debaixo da tabela faria a entrada sumir. Mutabilidade interior (`Cell`) ainda permite, e é um bug."
+```
+
+```panel
+kind = "table"
+title = "Dá para dar push?"
+header = ["Valor", "push?"]
+rows = [
+  ["`let v = vec![1]`", "não: E0596"],
+  ["`let mut v = vec![1]`", "sim"],
+  ["`&v` ou `&[i32]`", "não: visão só de leitura"],
+  ["`&mut v`", "sim, enquanto nenhum outro empréstimo estiver vivo"],
+  ["`let mut a = [1, 2]`", "não: o array tem tamanho fixo"],
+]
+```
+
+## mordidas.rs
+
+```rust
+use std::collections::HashMap;
+
+fn main() {
+    // remove(i) recebe um indice, nao um valor
+    let mut ids = vec![1, 2, 3];
+    ids.remove(1);
+    println!("remove(1): {:?}", ids);
+    // retain fica com o que o teste aceita: remove por valor
+    let mut ids = vec![1, 2, 3];
+    ids.retain(|&n| n != 1);
+    println!("retain: {:?}", ids);
+
+    // chave ausente e None, nao null
+    let estoque = HashMap::from([("A1", 5), ("B2", 0)]);
+    println!("get Z9: {:?}", estoque.get("Z9"));
+
+    // with_capacity(n) reserva espaco para n itens sem redimensionar
+    let mut mapa = HashMap::with_capacity(1000);
+    let antes = mapa.capacity();
+    println!("tamanho: {}", mapa.len());
+    for i in 0..1000 {
+        mapa.insert(i, i);
+    }
+    println!("mesma capacidade: {}", mapa.capacity() == antes);
+    println!("cabe 1000: {}", antes >= 1000);
+
+    // retain tambem existe no HashMap, sem iterador no caminho
+    mapa.retain(|k, _| k % 2 == 0);
+    println!("ficaram: {}", mapa.len());
+}
+```
+
+```output
+remove(1): [1, 3]
+retain: [2, 3]
+get Z9: None
+tamanho: 0
+mesma capacidade: true
+cabe 1000: true
+ficaram: 500
+```
+
+```notes
+6 = "Não há sobrecarga: `remove` só recebe um índice. Para um valor, `retain`."
+15 = "Chave ausente é `None`; `estoque[\"Z9\"]` daria panic."
+18 = "`with_capacity` reserva espaço e não põe itens: o `len` fica em 0."
+28 = "`retain` remove durante a varredura, e o borrow checker concorda: o laço mora dentro da std."
+```
+
+## recusa.rs
+
+```rust
+fn main() {
+    let mut nums = vec![1, 2, 3];
+    for n in &nums {
+        if *n == 1 {
+            nums.remove(0);
+        }
+    }
+}
+```
+
+```output
+error[E0502]: cannot borrow `nums` as mutable because it is also borrowed as immutable
+ --> recusa.rs:5:13
+  |
+3 |       for n in &nums {
+  |       -        -----
+  |       |        |
+  |       |        immutable borrow occurs here
+  |  _____|        immutable borrow later used here
+  | |
+4 | |         if *n == 1 {
+5 | |             nums.remove(0);
+  | |             ^^^^^^^^^^^^^^ mutable borrow occurs here
+6 | |         }
+7 | |     }
+  | |_____- this for loop borrows `nums` immutably, preventing mutation within its body
+  |
+  = help: consider using an index-based loop instead, or collecting modifications into a separate collection
+
+For more information about this error, try `rustc --explain E0502`.
+error: could not compile `recusa` (bin "recusa") due to 1 previous error
+```
+
+```notes
+5 = "O `for` segura um empréstimo compartilhado de `nums` até o fim; `remove` precisa de um mutável."
+```
+
+## incidente-tolist.log
+
+{{quiz:c3-incident-2}}
+
 # Coleção dividida entre threads
 
 - Bean do Spring é singleton: uma coleção num campo é dividida por todas as threads de requisição.
@@ -394,6 +723,148 @@ deques: 3
 ```notes
 11 = "Atômico: duas threads não criam dois deques para o mesmo usuário."
 13 = "A disputa fica entre requisições do mesmo usuário, não do serviço inteiro."
+```
+
+# Coleção compartilhada, vigiada pelo compilador {track=rust}
+
+- Uma coleção alcançada por várias threads de requisição é compartilhada. O Rust recusa, na compilação, um HashMap que duas threads poderiam mudar sem cadeado.
+- Eu a compartilho com Arc<Mutex<..>>, Arc<RwLock<..>> quando se lê muito, ou um canal limitado.
+- Travo o menor pedaço: um Mutex por usuário, não o serviço inteiro.
+- Um panic segurando o cadeado o envenena. Antes de escolher, conta de memória: usuários × itens × bytes.
+
+## ideia.md
+
+```md
+# Compartilhou? Embrulhe a coleção
+- `Arc<T>` compartilha o dono; `Mutex<T>` ou `RwLock<T>` decide quem muda. Um `RefCell` não é `Sync`: sem cadeado, não compila.
+- Não trave tudo: pegue o **menor pedaço**.
+- `lock()` devolve um `Result`: uma thread que deu panic segurando o guard **envenena** o cadeado.
+- `RwLock` deixa entrar vários leitores, ou um escritor.
+- A `std` não tem mapa hash concorrente: `Mutex<HashMap>`, ou a crate `dashmap`.
+```
+
+```notes
+4 = "O próximo `lock()` devolve `Err`. O `unwrap()` transforma isso em outro panic; `into_inner()` no erro recupera os dados."
+```
+
+```panel
+kind = "table"
+title = "Compartilhou? Embrulhe em"
+caption = "mpsc::channel não tem limite: a fila pode crescer até a memória estourar."
+header = ["Hoje", "Embrulhe em"]
+rows = [
+  ["`HashMap`", "`Mutex<HashMap>`, ou `RwLock`"],
+  ["lista de ouvintes", "`RwLock<Vec<..>>`"],
+  ["fila produtor-consumidor", "`mpsc::sync_channel(n)`"],
+  ["cache com expiração", "uma crate como a moka"],
+]
+```
+
+## incidente-hashmap.log
+
+{{quiz:c4-incident-2}}
+
+## mapa_compartilhado.rs
+
+```rust
+use std::collections::HashMap;
+use std::thread;
+
+fn main() {
+    let mut por_usuario: HashMap<u64, u32> = HashMap::new();
+    thread::scope(|s| {
+        s.spawn(|| por_usuario.insert(1, 10));
+        s.spawn(|| por_usuario.insert(2, 20));
+    });
+}
+```
+
+```output
+error[E0499]: cannot borrow `por_usuario` as mutable more than once at a time
+ --> mapa_compartilhado.rs:8:17
+  |
+6 |     thread::scope(|s| {
+  |                    - has type `&'1 Scope<'1, '_>`
+7 |         s.spawn(|| por_usuario.insert(1, 10));
+  |         -------------------------------------
+  |         |       |  |
+  |         |       |  first borrow occurs due to use of `por_usuario` in closure
+  |         |       first mutable borrow occurs here
+  |         argument requires that `por_usuario` is borrowed for `'1`
+8 |         s.spawn(|| por_usuario.insert(2, 20));
+  |                 ^^ ----------- second borrow occurs due to use of `por_usuario` in closure
+  |                 |
+  |                 second mutable borrow occurs here
+  |
+note: requirement that the value outlives `'1` introduced here
+ --> /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/std/src/thread/scoped.rs:203:34
+
+For more information about this error, try `rustc --explain E0499`.
+error: could not compile `mapa_compartilhado` (bin "mapa_compartilhado") due to 1 previous error
+```
+
+```notes
+8 = "Duas threads mudariam o mesmo mapa: o compilador recusa antes de o programa rodar."
+```
+
+## eventos_recentes.rs
+
+```rust
+use std::collections::{HashMap, VecDeque};
+use std::sync::{Arc, Mutex};
+use std::thread;
+
+struct Evento {
+    usuario: u64,
+    n: u32,
+}
+
+type Fila = Arc<Mutex<VecDeque<Evento>>>;
+
+fn registrar(por_usuario: &Mutex<HashMap<u64, Fila>>, id: u64, e: Evento) {
+    // o cadeado do mapa dura so para achar ou criar a fila
+    let fila = por_usuario.lock().unwrap().entry(id).or_default().clone();
+    let mut fila = fila.lock().unwrap(); // cadeado por usuario
+    fila.push_front(e);
+    if fila.len() > 1_000 {
+        fila.pop_back();
+    }
+}
+
+fn main() {
+    let por_usuario = Mutex::new(HashMap::new());
+    thread::scope(|s| {
+        for t in 0..4u32 {
+            let por_usuario = &por_usuario;
+            s.spawn(move || {
+                for i in (t..10_000).step_by(4) {
+                    let usuario = u64::from(i % 3);
+                    registrar(por_usuario, usuario, Evento { usuario, n: i });
+                }
+            });
+        }
+    });
+    let mapa = por_usuario.lock().unwrap();
+    let mut usuarios: Vec<_> = mapa.keys().copied().collect();
+    usuarios.sort();
+    for u in usuarios {
+        let f = mapa[&u].lock().unwrap();
+        println!("usuario {u}: {}", f.len());
+    }
+    println!("filas: {}", mapa.len());
+}
+```
+
+```output
+usuario 0: 1000
+usuario 1: 1000
+usuario 2: 1000
+filas: 3
+```
+
+```notes
+14 = "Sob o cadeado do mapa: duas threads não criam duas filas para um usuário."
+15 = "A disputa é entre requisições do mesmo usuário, não do serviço inteiro."
 ```
 
 # Mais fundo: Big O contra a máquina
@@ -508,4 +979,120 @@ items = [
   "`BitSet`: um bit por id possível, para ids densos.",
   "fastutil, Eclipse Collections: mapas de primitivos, sem boxing.",
 ]
+```
+
+# Mais fundo: Big O contra a máquina, em Rust {track=rust}
+
+- Big O conta passos, não o preço de cada acesso: o Vec percorre memória contígua e a CPU antecipa; a LinkedList salta de nó em nó.
+- Com o mesmo O(1), um HashSet grande é mais lento que um pequeno: sai do cache. Medição séria usa um arcabouço como o criterion, em build release.
+- Não há boxing: 50 milhões de u32 num Vec<u32> são 200 MB, sem cabeçalho por valor. Um Vec<Box<u32>> paga uma alocação por item.
+- A casa não tem árvore: um hash ruim custa O(n), enquanto um BTreeSet só precisa de Ord para ficar em O(log n).
+
+## ideia.md
+
+```md
+# O(1) não quer dizer tempo fixo
+- A CPU lê a memória em **linhas de cache** de 64 bytes.
+- Viu acesso sequencial? Busca os próximos antes (**prefetch**).
+- **Vec**: array contíguo, o próximo já está no cache.
+- **LinkedList**: cada nó em um lugar; cada salto, um cache miss.
+- Um **HashSet** que cresce: os mesmos passos, mas a tabela sai do cache.
+- **Sem boxing**: o `Vec<u32>` guarda os 4 bytes lado a lado; um `Vec<Box<u32>>` guarda um ponteiro para cada um.
+```
+
+```notes
+2 = "Um cache miss custa centenas de vezes um acerto."
+7 = "Meça com o `criterion` em build release, e passe a entrada por `std::hint::black_box` para o otimizador não apagar o trabalho."
+```
+
+```panel
+kind = "list"
+title = "Quando nem o HashMap é o melhor"
+items = [
+  "Um array indexado por `enum as usize`: nenhum hash.",
+  "Um `Vec<u64>` como bitset: um bit por id possível, para ids densos.",
+  "`rustc-hash` ou `ahash`: hashers mais rápidos, quando as chaves não são escolhidas por um atacante.",
+]
+```
+
+## incidente-benchmark.log
+
+{{quiz:c5-incident-2}}
+
+## colisao.rs
+
+```rust
+use std::cell::Cell;
+use std::cmp::Ordering;
+use std::collections::{BTreeSet, HashSet};
+use std::hash::{BuildHasherDefault, DefaultHasher, Hash, Hasher};
+
+thread_local! {
+    static COMPS: Cell<u64> = const { Cell::new(0) };
+}
+
+fn contar() {
+    COMPS.with(|c| c.set(c.get() + 1));
+}
+
+// todo valor tem hash 7: uma unica casa
+#[derive(Eq)]
+struct Solto(u32);
+
+impl PartialEq for Solto {
+    fn eq(&self, outro: &Self) -> bool {
+        contar();
+        self.0 == outro.0
+    }
+}
+
+impl Hash for Solto {
+    fn hash<H: Hasher>(&self, estado: &mut H) {
+        7u32.hash(estado);
+    }
+}
+
+#[derive(Eq, PartialEq)]
+struct Ordenavel(u32);
+
+impl Ord for Ordenavel {
+    fn cmp(&self, outro: &Self) -> Ordering {
+        contar();
+        self.0.cmp(&outro.0)
+    }
+}
+
+impl PartialOrd for Ordenavel {
+    fn partial_cmp(&self, outro: &Self) -> Option<Ordering> {
+        Some(self.cmp(outro))
+    }
+}
+
+fn main() {
+    for n in [1_024u32, 4_096] {
+        let mut solto: HashSet<Solto, BuildHasherDefault<DefaultHasher>> =
+            HashSet::default();
+        let mut ordenado = BTreeSet::new();
+        for i in 0..n {
+            solto.insert(Solto(i));
+            ordenado.insert(Ordenavel(i));
+        }
+        COMPS.with(|c| c.set(0));
+        solto.contains(&Solto(n - 1));
+        let hash = COMPS.with(|c| c.replace(0));
+        ordenado.contains(&Ordenavel(n - 1));
+        let arvore = COMPS.with(|c| c.get());
+        println!("n={n} casa do hash: {hash} eq, arvore: {arvore} cmp");
+    }
+}
+```
+
+```output
+n=1024 casa do hash: 1024 eq, arvore: 22 cmp
+n=4096 casa do hash: 4096 eq, arvore: 34 cmp
+```
+
+```notes
+27 = "Todas as chaves têm o mesmo hash, então a busca compara a casa inteira: sem árvore como a do Java 8."
+59 = "A árvore só precisa de `Ord`: compara cerca de log n chaves, indo para a esquerda ou a direita."
 ```
