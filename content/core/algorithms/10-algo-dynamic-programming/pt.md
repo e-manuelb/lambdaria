@@ -111,6 +111,60 @@ total: R$ 3500
 27 = "Mudou em relação à de cima? Então o item entrou: desconte o peso e suba."
 ```
 
+```rust name=mochila.rs
+fn main() {
+    let nome = ["Violao", "Radio", "Notebook"];
+    let peso = [1usize, 4, 3];
+    let valor = [1500u32, 3000, 2000];
+    let cap = 4;
+    let n = nome.len();
+    // linha 0 e coluna 0 ficam com zero
+    let mut t = vec![vec![0u32; cap + 1]; n + 1];
+    for i in 1..=n {
+        let p = peso[i - 1];
+        for w in 1..=cap {
+            let a = t[i - 1][w]; // (A) sem o item
+            if p > w {
+                t[i][w] = a;
+                continue;
+            }
+            // (B) item + melhor da sobra
+            let b = valor[i - 1] + t[i - 1][w - p];
+            t[i][w] = a.max(b);
+        }
+        print!("{:<9}", nome[i - 1]);
+        for w in 1..=cap {
+            print!("{:6}", t[i][w]);
+        }
+        println!();
+    }
+    // caminho de volta: mudou? o item entrou
+    let mut w = cap;
+    for i in (1..=n).rev() {
+        if t[i][w] != t[i - 1][w] {
+            println!("leva {}", nome[i - 1]);
+            w -= peso[i - 1];
+        }
+    }
+    println!("total: R$ {}", t[n][cap]);
+}
+```
+
+```output
+Violao     1500  1500  1500  1500
+Radio      1500  1500  1500  3000
+Notebook   1500  1500  2000  3500
+leva Notebook
+leva Violao
+total: R$ 3500
+```
+
+```notes
+12 = "Sem este item: o melhor que as linhas de cima já acharam neste espaço."
+18 = "A sobra é lida em i - 1: a linha de cima ainda não usou este item."
+30 = "Mudou em relação à de cima? Então o item entrou: desconte o peso e suba."
+```
+
 ```panel
 kind = "table"
 title = "A receita aplicada à mochila"
@@ -214,6 +268,64 @@ hish × fish  subseq=3 substring=3 edicao=1
 22 = "Subsequência: não ganha letra, mas não perde o que já tinha."
 24 = "Substring: o pedaço colado foi interrompido."
 25 = "Edição: paga 1 e fica com a operação mais barata."
+```
+
+```rust name=palavras.rs
+fn comparar(sa: &str, sb: &str) {
+    let a: Vec<char> = sa.chars().collect();
+    let b: Vec<char> = sb.chars().collect();
+    let (m, n) = (a.len(), b.len());
+    let mut seq = vec![vec![0; n + 1]; m + 1];
+    let mut sub = vec![vec![0; n + 1]; m + 1];
+    let mut ed = vec![vec![0; n + 1]; m + 1];
+    for i in 0..=m {
+        ed[i][0] = i;
+    }
+    for j in 0..=n {
+        ed[0][j] = j;
+    }
+    let mut maior = 0;
+    for i in 1..=m {
+        for j in 1..=n {
+            let diag = ed[i - 1][j - 1];
+            let cima = ed[i - 1][j];
+            let esq = ed[i][j - 1];
+            if a[i - 1] == b[j - 1] {
+                seq[i][j] = seq[i - 1][j - 1] + 1;
+                sub[i][j] = sub[i - 1][j - 1] + 1;
+                ed[i][j] = diag;
+            } else {
+                seq[i][j] = seq[i - 1][j].max(seq[i][j - 1]);
+                sub[i][j] = 0;
+                ed[i][j] = 1 + diag.min(cima).min(esq);
+            }
+            maior = maior.max(sub[i][j]);
+        }
+    }
+    println!(
+        "{sa} x {sb}  subseq={} substring={maior} edicao={}",
+        seq[m][n], ed[m][n]
+    );
+}
+
+fn main() {
+    comparar("fosh", "fish");
+    comparar("fosh", "fort");
+    comparar("hish", "fish");
+}
+```
+
+```output
+fosh x fish  subseq=3 substring=2 edicao=1
+fosh x fort  subseq=2 substring=2 edicao=2
+hish x fish  subseq=3 substring=3 edicao=1
+```
+
+```notes
+9 = "Transformar \"fos\", o começo de fosh, na palavra vazia custa 3 remoções."
+25 = "Subsequência: não ganha letra, mas não perde o que já tinha."
+26 = "Substring: o pedaço colado foi interrompido."
+27 = "Edição: paga 1 e fica com a operação mais barata."
 ```
 
 ```panel
@@ -320,6 +432,51 @@ células da tabela: 16.004
 16 = "Cada item é um nível de pilha: com dezenas de milhares de itens, StackOverflowError."
 ```
 
+```rust name=mochila_memo.rs
+use std::collections::HashMap;
+
+const PESO: [usize; 3] = [1000, 4000, 3000]; // g
+const VALOR: [u32; 3] = [1500, 3000, 2000];
+
+// melhor valor com os i primeiros itens em w
+fn melhor(i: usize, w: usize, memo: &mut HashMap<(usize, usize), u32>) -> u32 {
+    if i == 0 || w == 0 {
+        return 0; // borda
+    }
+    if let Some(&anotado) = memo.get(&(i, w)) {
+        return anotado;
+    }
+    let p = PESO[i - 1];
+    let mut r = melhor(i - 1, w, memo); // (A)
+    if p <= w {
+        r = r.max(VALOR[i - 1] + melhor(i - 1, w - p, memo));
+    }
+    memo.insert((i, w), r);
+    r
+}
+
+fn main() {
+    let cap = 4000;
+    let n = PESO.len();
+    let mut memo = HashMap::new();
+    println!("melhor: R$ {}", melhor(n, cap, &mut memo));
+    println!("estados calculados: {}", memo.len());
+    println!("celulas da tabela: {}", (n + 1) * (cap + 1));
+}
+```
+
+```output
+melhor: R$ 3500
+estados calculados: 5
+celulas da tabela: 16004
+```
+
+```notes
+3 = "A mesma mochila, em gramas: a tabela teria 4001 colunas por linha."
+11 = "Anotado? Devolve sem recalcular."
+15 = "Cada item é um nível de pilha: com itens demais, a pilha estoura."
+```
+
 # Quando a tabela não cabe
 
 - Escolher o que cabe num orçamento ou numa janela de tempo é mochila: o limite vira coluna.
@@ -408,6 +565,47 @@ melhor: R$ 3500
 14 = "Peso mínimo para atingir valor 0 é 0; o resto começa inalcançável."
 16 = "De trás para frente, como a linha única do cap. 3: cada item entra uma vez."
 24 = "A resposta: o maior v com minPeso[v] <= W."
+```
+
+```rust name=mochila_por_valor.rs
+fn main() {
+    // pesos em mg, valores em centenas de R$
+    let peso: [u64; 3] = [1_000_000, 4_000_000, 3_000_000];
+    let valor: [usize; 3] = [15, 30, 20];
+    let cap: u64 = 4_000_000;
+    let soma: usize = valor.iter().sum();
+    // min_peso[v]: menor peso que soma valor v
+    let mut min_peso = vec![u64::MAX; soma + 1];
+    min_peso[0] = 0;
+    for i in 0..peso.len() {
+        for v in (valor[i]..=soma).rev() {
+            let s = min_peso[v - valor[i]];
+            if s == u64::MAX {
+                continue;
+            }
+            min_peso[v] = min_peso[v].min(s + peso[i]);
+        }
+    }
+    let mut melhor = 0;
+    for v in 0..=soma {
+        if min_peso[v] <= cap {
+            melhor = v;
+        }
+    }
+    println!("colunas: {} em vez de {}", soma + 1, cap + 1);
+    println!("melhor: R$ {}", melhor * 100);
+}
+```
+
+```output
+colunas: 66 em vez de 4000001
+melhor: R$ 3500
+```
+
+```notes
+9 = "Peso mínimo para atingir valor 0 é 0; o resto começa inalcançável."
+11 = "De trás para frente, como a linha única do cap. 3: cada item entra uma vez."
+21 = "A resposta: o maior v com min_peso[v] <= cap."
 ```
 
 ## ideia.md

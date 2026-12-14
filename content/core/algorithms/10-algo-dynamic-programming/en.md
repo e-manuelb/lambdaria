@@ -111,6 +111,60 @@ total: R$ 3500
 27 = "Changed from the one above? Then the item went in: subtract the weight and climb."
 ```
 
+```rust name=knapsack.rs
+fn main() {
+    let name = ["Guitar", "Radio", "Laptop"];
+    let weight = [1usize, 4, 3];
+    let value = [1500u32, 3000, 2000];
+    let cap = 4;
+    let n = name.len();
+    // row 0 and column 0 stay zero
+    let mut t = vec![vec![0u32; cap + 1]; n + 1];
+    for i in 1..=n {
+        let p = weight[i - 1];
+        for w in 1..=cap {
+            let a = t[i - 1][w]; // (A) without the item
+            if p > w {
+                t[i][w] = a;
+                continue;
+            }
+            // (B) item + best of the leftover
+            let b = value[i - 1] + t[i - 1][w - p];
+            t[i][w] = a.max(b);
+        }
+        print!("{:<9}", name[i - 1]);
+        for w in 1..=cap {
+            print!("{:6}", t[i][w]);
+        }
+        println!();
+    }
+    // way back: changed? the item went in
+    let mut w = cap;
+    for i in (1..=n).rev() {
+        if t[i][w] != t[i - 1][w] {
+            println!("take {}", name[i - 1]);
+            w -= weight[i - 1];
+        }
+    }
+    println!("total: R$ {}", t[n][cap]);
+}
+```
+
+```output
+Guitar     1500  1500  1500  1500
+Radio      1500  1500  1500  3000
+Laptop     1500  1500  2000  3500
+take Laptop
+take Guitar
+total: R$ 3500
+```
+
+```notes
+12 = "Without this item: the best the rows above already found in this space."
+18 = "The leftover is read at i - 1: the row above has not used this item yet."
+30 = "Changed from the one above? Then the item went in: subtract the weight and climb."
+```
+
 ```panel
 kind = "table"
 title = "The recipe applied to the knapsack"
@@ -214,6 +268,64 @@ hish × fish  subseq=3 substring=3 edit=1
 22 = "Subsequence: gains no letter, but loses nothing it already had."
 24 = "Substring: the glued piece was interrupted."
 25 = "Edit: pays 1, keeps the cheapest operation."
+```
+
+```rust name=words.rs
+fn compare(sa: &str, sb: &str) {
+    let a: Vec<char> = sa.chars().collect();
+    let b: Vec<char> = sb.chars().collect();
+    let (m, n) = (a.len(), b.len());
+    let mut seq = vec![vec![0; n + 1]; m + 1];
+    let mut sub = vec![vec![0; n + 1]; m + 1];
+    let mut ed = vec![vec![0; n + 1]; m + 1];
+    for i in 0..=m {
+        ed[i][0] = i;
+    }
+    for j in 0..=n {
+        ed[0][j] = j;
+    }
+    let mut longest = 0;
+    for i in 1..=m {
+        for j in 1..=n {
+            let diag = ed[i - 1][j - 1];
+            let up = ed[i - 1][j];
+            let left = ed[i][j - 1];
+            if a[i - 1] == b[j - 1] {
+                seq[i][j] = seq[i - 1][j - 1] + 1;
+                sub[i][j] = sub[i - 1][j - 1] + 1;
+                ed[i][j] = diag;
+            } else {
+                seq[i][j] = seq[i - 1][j].max(seq[i][j - 1]);
+                sub[i][j] = 0;
+                ed[i][j] = 1 + diag.min(up).min(left);
+            }
+            longest = longest.max(sub[i][j]);
+        }
+    }
+    println!(
+        "{sa} x {sb}  subseq={} substring={longest} edit={}",
+        seq[m][n], ed[m][n]
+    );
+}
+
+fn main() {
+    compare("fosh", "fish");
+    compare("fosh", "fort");
+    compare("hish", "fish");
+}
+```
+
+```output
+fosh x fish  subseq=3 substring=2 edit=1
+fosh x fort  subseq=2 substring=2 edit=2
+hish x fish  subseq=3 substring=3 edit=1
+```
+
+```notes
+9 = "Turning \"fos\", the start of fosh, into the empty word: 3 removals."
+25 = "Subsequence: gains no letter, but loses nothing it already had."
+26 = "Substring: the glued piece was interrupted."
+27 = "Edit: pays 1, keeps the cheapest operation."
 ```
 
 ```panel
@@ -320,6 +432,51 @@ table cells: 16,004
 16 = "Each item is one stack level: with tens of thousands of items, StackOverflowError."
 ```
 
+```rust name=knapsack_memo.rs
+use std::collections::HashMap;
+
+const WEIGHT: [usize; 3] = [1000, 4000, 3000]; // g
+const VALUE: [u32; 3] = [1500, 3000, 2000];
+
+// best value with the first i items in w
+fn best(i: usize, w: usize, memo: &mut HashMap<(usize, usize), u32>) -> u32 {
+    if i == 0 || w == 0 {
+        return 0; // edge
+    }
+    if let Some(&saved) = memo.get(&(i, w)) {
+        return saved;
+    }
+    let p = WEIGHT[i - 1];
+    let mut r = best(i - 1, w, memo); // (A)
+    if p <= w {
+        r = r.max(VALUE[i - 1] + best(i - 1, w - p, memo));
+    }
+    memo.insert((i, w), r);
+    r
+}
+
+fn main() {
+    let cap = 4000;
+    let n = WEIGHT.len();
+    let mut memo = HashMap::new();
+    println!("best: R$ {}", best(n, cap, &mut memo));
+    println!("states computed: {}", memo.len());
+    println!("table cells: {}", (n + 1) * (cap + 1));
+}
+```
+
+```output
+best: R$ 3500
+states computed: 5
+table cells: 16004
+```
+
+```notes
+3 = "The same knapsack, in grams: the table would have 4001 columns per row."
+11 = "Already written down? Return it without recomputing."
+15 = "Each item is one stack level: with too many items, the stack overflows."
+```
+
 # When the table does not fit
 
 - Choosing what fits in a budget or a time window is a knapsack: the limit becomes a column.
@@ -408,6 +565,47 @@ best: R$ 3500
 14 = "Minimum weight to reach value 0 is 0; the rest starts unreachable."
 16 = "Back to front, like the single row of ch. 3: each item goes in once."
 24 = "The answer: the largest v with minWeight[v] <= W."
+```
+
+```rust name=knapsack_by_value.rs
+fn main() {
+    // weights in mg, values in hundreds of R$
+    let weight: [u64; 3] = [1_000_000, 4_000_000, 3_000_000];
+    let value: [usize; 3] = [15, 30, 20];
+    let cap: u64 = 4_000_000;
+    let sum: usize = value.iter().sum();
+    // min_weight[v]: smallest weight that adds up to value v
+    let mut min_weight = vec![u64::MAX; sum + 1];
+    min_weight[0] = 0;
+    for i in 0..weight.len() {
+        for v in (value[i]..=sum).rev() {
+            let s = min_weight[v - value[i]];
+            if s == u64::MAX {
+                continue;
+            }
+            min_weight[v] = min_weight[v].min(s + weight[i]);
+        }
+    }
+    let mut best = 0;
+    for v in 0..=sum {
+        if min_weight[v] <= cap {
+            best = v;
+        }
+    }
+    println!("columns: {} instead of {}", sum + 1, cap + 1);
+    println!("best: R$ {}", best * 100);
+}
+```
+
+```output
+columns: 66 instead of 4000001
+best: R$ 3500
+```
+
+```notes
+9 = "Minimum weight to reach value 0 is 0; the rest starts unreachable."
+11 = "Back to front, like the single row of ch. 3: each item goes in once."
+21 = "The answer: the largest v with min_weight[v] <= cap."
 ```
 
 ## ideia.md

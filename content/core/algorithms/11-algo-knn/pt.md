@@ -121,6 +121,69 @@ K=15: toranja (3x12)
 46 = "K=1 copiou a laranja perdida: sobreajuste. Com K=15, metade das frutas vota, inclusive as longe."
 ```
 
+```rust name=vizinhos.rs
+struct Fruta {
+    cm: f64,
+    cor: f64,
+    tipo: &'static str,
+}
+
+fn l(cm: f64, cor: f64) -> Fruta {
+    Fruta { cm, cor, tipo: "laranja" }
+}
+
+fn t(cm: f64, cor: f64) -> Fruta {
+    Fruta { cm, cor, tipo: "toranja" }
+}
+
+fn dist(a: &Fruta, b: &Fruta) -> f64 {
+    let dx = a.cm - b.cm;
+    let dy = a.cor - b.cor;
+    (dx * dx + dy * dy).sqrt()
+}
+
+fn knn(frutas: &[Fruta], q: &Fruta, k: usize) -> String {
+    let mut ord: Vec<&Fruta> = frutas.iter().collect();
+    ord.sort_by(|a, b| dist(a, q).total_cmp(&dist(b, q)));
+    let lar = ord[..k].iter().filter(|f| f.tipo == "laranja").count();
+    let tor = k - lar;
+    let voto = if lar > tor { "laranja" } else { "toranja" };
+    format!("{voto} ({lar}x{tor})")
+}
+
+fn main() {
+    let frutas = vec![
+        l(9.7, 4.9), l(9.8, 5.4), l(10.8, 3.5),
+        l(6.6, 4.0), l(7.3, 4.7), l(6.3, 3.8),
+        l(7.5, 6.0), l(5.6, 5.0), l(6.2, 4.5),
+        l(9.1, 2.2), l(7.3, 3.5), l(9.0, 3.4),
+        l(9.7, 4.4), l(9.7, 2.6), t(10.2, 8.9),
+        t(12.7, 4.8), t(13.4, 5.6), t(13.2, 5.6),
+        t(13.5, 8.1), t(12.2, 6.8), t(14.9, 7.7),
+        t(12.9, 7.0), t(11.7, 7.3), t(12.8, 6.6),
+        t(12.4, 6.3), t(10.3, 6.9), t(12.7, 6.2),
+        t(13.9, 7.3), l(12.2, 6.4), t(8.6, 4.6),
+    ];
+    let nova = Fruta { cm: 12.0, cor: 6.2, tipo: "?" };
+    for k in [1, 3, 5, 15] {
+        println!("K={k}: {}", knn(&frutas, &nova, k));
+    }
+}
+```
+
+```output
+K=1: laranja (1x0)
+K=3: toranja (1x2)
+K=5: toranja (1x4)
+K=15: toranja (3x12)
+```
+
+```notes
+23 = "Ordenar tudo é O(n log n). O cap. 3 faz melhor."
+41 = "A laranja perdida (12,2; 6,4), no meio das toranjas. A fruta nova cai colada nela."
+45 = "K=1 copiou a laranja perdida: sobreajuste. Com K=15, metade das frutas vota, inclusive as longe."
+```
+
 # A régua decide quem é vizinho
 
 - A distância soma as diferenças, então a característica de faixa maior manda: trocar cm por mm muda o vizinho, se eu não normalizar.
@@ -223,6 +286,58 @@ norm: toranja (1x4)
 ```notes
 38 = "Min e max vêm das frutas conhecidas, o histórico. A fruta da consulta passa pela mesma régua."
 52 = "Nada mudou na fruta, só a unidade, e a resposta virou."
+```
+
+```rust name=escala.rs
+// {tamanho cm, vermelhidao 0-10, 1 = laranja}
+const F: [[f64; 3]; 30] = [
+    [9.7, 4.9, 1.0], [9.8, 5.4, 1.0], [10.8, 3.5, 1.0],
+    [6.6, 4.0, 1.0], [7.3, 4.7, 1.0], [6.3, 3.8, 1.0],
+    [7.5, 6.0, 1.0], [5.6, 5.0, 1.0], [6.2, 4.5, 1.0],
+    [9.1, 2.2, 1.0], [7.3, 3.5, 1.0], [9.0, 3.4, 1.0],
+    [9.7, 4.4, 1.0], [9.7, 2.6, 1.0], [10.2, 8.9, 0.0],
+    [12.7, 4.8, 0.0], [13.4, 5.6, 0.0], [13.2, 5.6, 0.0],
+    [13.5, 8.1, 0.0], [12.2, 6.8, 0.0], [14.9, 7.7, 0.0],
+    [12.9, 7.0, 0.0], [11.7, 7.3, 0.0], [12.8, 6.6, 0.0],
+    [12.4, 6.3, 0.0], [10.3, 6.9, 0.0], [12.7, 6.2, 0.0],
+    [13.9, 7.3, 0.0], [12.2, 6.4, 1.0], [8.6, 4.6, 0.0],
+];
+
+// fx, fy: transformam cada caracteristica
+fn knn(q: [f64; 2], k: usize, fx: impl Fn(f64) -> f64, fy: impl Fn(f64) -> f64) -> String {
+    let (qx, qy) = (fx(q[0]), fy(q[1]));
+    let dist = |f: &[f64; 3]| (fx(f[0]) - qx).hypot(fy(f[1]) - qy);
+    let mut ord = F.to_vec();
+    ord.sort_by(|a, b| dist(a).total_cmp(&dist(b)));
+    let lar = ord[..k].iter().filter(|f| f[2] == 1.0).count();
+    let voto = if lar > k - lar { "laranja" } else { "toranja" };
+    format!("{voto} ({lar}x{})", k - lar)
+}
+
+fn min_max(i: usize) -> impl Fn(f64) -> f64 {
+    let min = F.iter().map(|f| f[i]).fold(f64::MAX, f64::min);
+    let max = F.iter().map(|f| f[i]).fold(f64::MIN, f64::max);
+    move |x| (x - min) / (max - min)
+}
+
+fn main() {
+    let fruta = [9.0, 8.0];
+    let igual = |x: f64| x;
+    println!("cm:   {}", knn(fruta, 5, igual, igual));
+    println!("mm:   {}", knn(fruta, 5, |x| x * 10.0, igual));
+    println!("norm: {}", knn(fruta, 5, min_max(0), min_max(1)));
+}
+```
+
+```output
+cm:   toranja (2x3)
+mm:   laranja (4x1)
+norm: toranja (1x4)
+```
+
+```notes
+27 = "Min e max vêm das frutas conhecidas, o histórico. A fruta da consulta passa pela mesma régua."
+36 = "Nada mudou na fruta, só a unidade, e a resposta virou."
 ```
 
 ## incidente-similares.log
@@ -349,6 +464,92 @@ votos: 4 laranja x 1 toranja
 38 = "Sai do mais longe para o mais perto: é a ordem do heap de máximo."
 ```
 
+```rust name=vizinhos_heap.rs
+use std::cmp::Ordering;
+use std::collections::BinaryHeap;
+
+// a fruta misteriosa: 10,4 cm, vermelhidao 5,4
+const X: f64 = 10.4;
+const Y: f64 = 5.4;
+
+struct Fruta {
+    cm: f64,
+    cor: f64,
+    tipo: &'static str,
+}
+
+// distancia ao quadrado: sem raiz, mesma ordem
+fn d2(f: &Fruta) -> f64 {
+    let dx = f.cm - X;
+    let dy = f.cor - Y;
+    dx * dx + dy * dy
+}
+
+// f64 nao e Ord: a ordem da fila e a da distancia
+impl PartialEq for Fruta {
+    fn eq(&self, o: &Self) -> bool {
+        self.cmp(o) == Ordering::Equal
+    }
+}
+impl Eq for Fruta {}
+impl PartialOrd for Fruta {
+    fn partial_cmp(&self, o: &Self) -> Option<Ordering> {
+        Some(self.cmp(o))
+    }
+}
+impl Ord for Fruta {
+    fn cmp(&self, o: &Self) -> Ordering {
+        d2(self).total_cmp(&d2(o))
+    }
+}
+
+fn main() {
+    let conhecidas = [
+        Fruta { cm: 9.8, cor: 5.4, tipo: "laranja" },
+        Fruta { cm: 12.7, cor: 6.2, tipo: "toranja" },
+        Fruta { cm: 9.7, cor: 4.9, tipo: "laranja" },
+        Fruta { cm: 9.7, cor: 4.4, tipo: "laranja" },
+        Fruta { cm: 10.3, cor: 6.9, tipo: "toranja" },
+        Fruta { cm: 10.8, cor: 3.5, tipo: "laranja" },
+    ];
+    let k = 5;
+    // o BinaryHeap ja e de MAXIMO: o mais longe fica no topo
+    let mut heap = BinaryHeap::new();
+    for f in conhecidas {
+        heap.push(f);
+        // passou de k? sai o pior (o topo)
+        if heap.len() > k {
+            heap.pop();
+        }
+    }
+    let mut laranjas = 0;
+    // sai do mais longe para o mais perto
+    while let Some(f) = heap.pop() {
+        if f.tipo == "laranja" {
+            laranjas += 1;
+        }
+        let d = d2(&f).sqrt();
+        println!("{} a {}", f.tipo, format!("{d:.2}").replace('.', ","));
+    }
+    println!("votos: {laranjas} laranja x {} toranja", k - laranjas);
+}
+```
+
+```output
+laranja a 1,94
+toranja a 1,50
+laranja a 1,22
+laranja a 0,86
+laranja a 0,60
+votos: 4 laranja x 1 toranja
+```
+
+```notes
+14 = "Sem .sqrt(): se a < b, √a < √b. A raiz só entra para imprimir."
+50 = "O BinaryHeap já é de máximo: sem inverter comparador, o mais distante fica no topo."
+60 = "Sai do mais longe para o mais perto: é a ordem do heap de máximo."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -429,6 +630,62 @@ d=1000 longe/perto = 1,13
 
 ```notes
 22 = "Perto de 1, o mais próximo e o mais distante quase empatam: vizinho perde o sentido."
+```
+
+```rust name=dimensoes.rs
+// gerador congruencial: sem sorteio de verdade, sempre a mesma serie
+struct Gerador(u64);
+
+impl Gerador {
+    fn proximo(&mut self) -> f64 {
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (self.0 >> 11) as f64 / (1u64 << 53) as f64
+    }
+}
+
+fn ponto(g: &mut Gerador, d: usize) -> Vec<f64> {
+    (0..d).map(|_| g.proximo()).collect()
+}
+
+fn dist(a: &[f64], b: &[f64]) -> f64 {
+    let s: f64 = a.iter().zip(b).map(|(x, y)| (x - y) * (x - y)).sum();
+    s.sqrt()
+}
+
+// 1.000 pontos pseudoaleatorios e uma consulta
+fn razao(d: usize) -> f64 {
+    let mut g = Gerador(42);
+    let q = ponto(&mut g, d);
+    let mut perto = f64::MAX;
+    let mut longe = 0.0;
+    for _ in 0..1000 {
+        let x = dist(&q, &ponto(&mut g, d));
+        perto = f64::min(perto, x);
+        longe = f64::max(longe, x);
+    }
+    longe / perto
+}
+
+fn main() {
+    for d in [2, 10, 100, 1000] {
+        let r = format!("{:.2}", razao(d)).replace('.', ",");
+        println!("d={d:<4} longe/perto = {r}");
+    }
+}
+```
+
+```output
+d=2    longe/perto = 27,05
+d=10   longe/perto = 3,70
+d=100  longe/perto = 1,45
+d=1000 longe/perto = 1,13
+```
+
+```notes
+40 = "Perto de 1, o mais próximo e o mais distante quase empatam: vizinho perde o sentido."
 ```
 
 # Mais fundo: milhões de vetores
@@ -518,6 +775,46 @@ doc2: |q-d|²=0,3834  2-2cos=0,3834
 
 ```notes
 33 = "|a|=|b|=1: |a−b|² = |a|² + |b|² − 2a·b = 2 − 2·cos."
+```
+
+```rust name=unitarios.rs
+// vetor dividido pelo proprio tamanho: |v| = 1
+fn unit(v: [f64; 3]) -> [f64; 3] {
+    let n = dot(&v, &v).sqrt();
+    v.map(|x| x / n)
+}
+
+fn dot(a: &[f64; 3], b: &[f64; 3]) -> f64 {
+    a.iter().zip(b).map(|(x, y)| x * y).sum()
+}
+
+fn pt(x: f64) -> String {
+    format!("{x:.4}").replace('.', ",")
+}
+
+fn main() {
+    let q = unit([3.0, 4.0, 0.0]);
+    let docs = [
+        unit([4.0, 3.0, 0.0]),
+        unit([0.0, 1.0, 1.0]),
+        unit([1.0, 1.0, 1.0]),
+    ];
+    for (i, d) in docs.iter().enumerate() {
+        let d2: f64 = q.iter().zip(d).map(|(a, b)| (a - b) * (a - b)).sum();
+        let cos = dot(&q, d);
+        println!("doc{i}: |q-d|^2={}  2-2cos={}", pt(d2), pt(2.0 - 2.0 * cos));
+    }
+}
+```
+
+```output
+doc0: |q-d|^2=0,0800  2-2cos=0,0800
+doc1: |q-d|^2=0,8686  2-2cos=0,8686
+doc2: |q-d|^2=0,3834  2-2cos=0,3834
+```
+
+```notes
+25 = "|a|=|b|=1: |a−b|² = |a|² + |b|² − 2a·b = 2 − 2·cos."
 ```
 
 ```panel

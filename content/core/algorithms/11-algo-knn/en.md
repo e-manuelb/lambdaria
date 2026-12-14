@@ -121,6 +121,69 @@ K=15: grapefruit (3x12)
 46 = "K=1 copied the stray orange: overfitting. With K=15, half the fruits vote, including the far ones."
 ```
 
+```rust name=neighbors.rs
+struct Fruit {
+    cm: f64,
+    color: f64,
+    kind: &'static str,
+}
+
+fn o(cm: f64, color: f64) -> Fruit {
+    Fruit { cm, color, kind: "orange" }
+}
+
+fn g(cm: f64, color: f64) -> Fruit {
+    Fruit { cm, color, kind: "grapefruit" }
+}
+
+fn dist(a: &Fruit, b: &Fruit) -> f64 {
+    let dx = a.cm - b.cm;
+    let dy = a.color - b.color;
+    (dx * dx + dy * dy).sqrt()
+}
+
+fn knn(fruits: &[Fruit], q: &Fruit, k: usize) -> String {
+    let mut sorted: Vec<&Fruit> = fruits.iter().collect();
+    sorted.sort_by(|a, b| dist(a, q).total_cmp(&dist(b, q)));
+    let n_orange = sorted[..k].iter().filter(|f| f.kind == "orange").count();
+    let n_grapefruit = k - n_orange;
+    let vote = if n_orange > n_grapefruit { "orange" } else { "grapefruit" };
+    format!("{vote} ({n_orange}x{n_grapefruit})")
+}
+
+fn main() {
+    let fruits = vec![
+        o(9.7, 4.9), o(9.8, 5.4), o(10.8, 3.5),
+        o(6.6, 4.0), o(7.3, 4.7), o(6.3, 3.8),
+        o(7.5, 6.0), o(5.6, 5.0), o(6.2, 4.5),
+        o(9.1, 2.2), o(7.3, 3.5), o(9.0, 3.4),
+        o(9.7, 4.4), o(9.7, 2.6), g(10.2, 8.9),
+        g(12.7, 4.8), g(13.4, 5.6), g(13.2, 5.6),
+        g(13.5, 8.1), g(12.2, 6.8), g(14.9, 7.7),
+        g(12.9, 7.0), g(11.7, 7.3), g(12.8, 6.6),
+        g(12.4, 6.3), g(10.3, 6.9), g(12.7, 6.2),
+        g(13.9, 7.3), o(12.2, 6.4), g(8.6, 4.6),
+    ];
+    let new_fruit = Fruit { cm: 12.0, color: 6.2, kind: "?" };
+    for k in [1, 3, 5, 15] {
+        println!("K={k}: {}", knn(&fruits, &new_fruit, k));
+    }
+}
+```
+
+```output
+K=1: orange (1x0)
+K=3: grapefruit (1x2)
+K=5: grapefruit (1x4)
+K=15: grapefruit (3x12)
+```
+
+```notes
+23 = "Sorting everything is O(n log n). Ch. 3 does better."
+41 = "The stray orange (12.2; 6.4), in the middle of the grapefruits. The new fruit lands right next to it."
+45 = "K=1 copied the stray orange: overfitting. With K=15, half the fruits vote, including the far ones."
+```
+
 # The ruler decides who is a neighbor
 
 - The distance adds differences, so the feature with the larger range rules: cm to mm changes the neighbor unless I normalize.
@@ -223,6 +286,58 @@ norm: grapefruit (1x4)
 ```notes
 38 = "Min and max come from the known fruits, the history. The query fruit goes through the same ruler."
 52 = "Nothing changed in the fruit, only the unit, and the answer flipped."
+```
+
+```rust name=scale.rs
+// {size cm, redness 0-10, 1 = orange}
+const F: [[f64; 3]; 30] = [
+    [9.7, 4.9, 1.0], [9.8, 5.4, 1.0], [10.8, 3.5, 1.0],
+    [6.6, 4.0, 1.0], [7.3, 4.7, 1.0], [6.3, 3.8, 1.0],
+    [7.5, 6.0, 1.0], [5.6, 5.0, 1.0], [6.2, 4.5, 1.0],
+    [9.1, 2.2, 1.0], [7.3, 3.5, 1.0], [9.0, 3.4, 1.0],
+    [9.7, 4.4, 1.0], [9.7, 2.6, 1.0], [10.2, 8.9, 0.0],
+    [12.7, 4.8, 0.0], [13.4, 5.6, 0.0], [13.2, 5.6, 0.0],
+    [13.5, 8.1, 0.0], [12.2, 6.8, 0.0], [14.9, 7.7, 0.0],
+    [12.9, 7.0, 0.0], [11.7, 7.3, 0.0], [12.8, 6.6, 0.0],
+    [12.4, 6.3, 0.0], [10.3, 6.9, 0.0], [12.7, 6.2, 0.0],
+    [13.9, 7.3, 0.0], [12.2, 6.4, 1.0], [8.6, 4.6, 0.0],
+];
+
+// fx, fy: transform each feature
+fn knn(q: [f64; 2], k: usize, fx: impl Fn(f64) -> f64, fy: impl Fn(f64) -> f64) -> String {
+    let (qx, qy) = (fx(q[0]), fy(q[1]));
+    let dist = |f: &[f64; 3]| (fx(f[0]) - qx).hypot(fy(f[1]) - qy);
+    let mut sorted = F.to_vec();
+    sorted.sort_by(|a, b| dist(a).total_cmp(&dist(b)));
+    let n_orange = sorted[..k].iter().filter(|f| f[2] == 1.0).count();
+    let vote = if n_orange > k - n_orange { "orange" } else { "grapefruit" };
+    format!("{vote} ({n_orange}x{})", k - n_orange)
+}
+
+fn min_max(i: usize) -> impl Fn(f64) -> f64 {
+    let min = F.iter().map(|f| f[i]).fold(f64::MAX, f64::min);
+    let max = F.iter().map(|f| f[i]).fold(f64::MIN, f64::max);
+    move |x| (x - min) / (max - min)
+}
+
+fn main() {
+    let fruit = [9.0, 8.0];
+    let same = |x: f64| x;
+    println!("cm:   {}", knn(fruit, 5, same, same));
+    println!("mm:   {}", knn(fruit, 5, |x| x * 10.0, same));
+    println!("norm: {}", knn(fruit, 5, min_max(0), min_max(1)));
+}
+```
+
+```output
+cm:   grapefruit (2x3)
+mm:   orange (4x1)
+norm: grapefruit (1x4)
+```
+
+```notes
+27 = "Min and max come from the known fruits, the history. The query fruit goes through the same ruler."
+36 = "Nothing changed in the fruit, only the unit, and the answer flipped."
 ```
 
 ## incidente-similares.log
@@ -349,6 +464,92 @@ votes: 4 orange x 1 grapefruit
 38 = "Leaves from the farthest to the nearest: it is the max-heap order."
 ```
 
+```rust name=neighbors_heap.rs
+use std::cmp::Ordering;
+use std::collections::BinaryHeap;
+
+// the mystery fruit: 10.4 cm, redness 5.4
+const X: f64 = 10.4;
+const Y: f64 = 5.4;
+
+struct Fruit {
+    cm: f64,
+    color: f64,
+    kind: &'static str,
+}
+
+// squared distance: no root, same order
+fn d2(f: &Fruit) -> f64 {
+    let dx = f.cm - X;
+    let dy = f.color - Y;
+    dx * dx + dy * dy
+}
+
+// f64 is not Ord: the heap order is the distance order
+impl PartialEq for Fruit {
+    fn eq(&self, o: &Self) -> bool {
+        self.cmp(o) == Ordering::Equal
+    }
+}
+impl Eq for Fruit {}
+impl PartialOrd for Fruit {
+    fn partial_cmp(&self, o: &Self) -> Option<Ordering> {
+        Some(self.cmp(o))
+    }
+}
+impl Ord for Fruit {
+    fn cmp(&self, o: &Self) -> Ordering {
+        d2(self).total_cmp(&d2(o))
+    }
+}
+
+fn main() {
+    let known = [
+        Fruit { cm: 9.8, color: 5.4, kind: "orange" },
+        Fruit { cm: 12.7, color: 6.2, kind: "grapefruit" },
+        Fruit { cm: 9.7, color: 4.9, kind: "orange" },
+        Fruit { cm: 9.7, color: 4.4, kind: "orange" },
+        Fruit { cm: 10.3, color: 6.9, kind: "grapefruit" },
+        Fruit { cm: 10.8, color: 3.5, kind: "orange" },
+    ];
+    let k = 5;
+    // BinaryHeap is already a MAX heap: the farthest stays on top
+    let mut heap = BinaryHeap::new();
+    for f in known {
+        heap.push(f);
+        // went past k? the worst (the top) leaves
+        if heap.len() > k {
+            heap.pop();
+        }
+    }
+    let mut oranges = 0;
+    // leaves from the farthest to the nearest
+    while let Some(f) = heap.pop() {
+        if f.kind == "orange" {
+            oranges += 1;
+        }
+        let d = d2(&f).sqrt();
+        println!("{} at {}", f.kind, format!("{d:.2}"));
+    }
+    println!("votes: {oranges} orange x {} grapefruit", k - oranges);
+}
+```
+
+```output
+orange at 1.94
+grapefruit at 1.50
+orange at 1.22
+orange at 0.86
+orange at 0.60
+votes: 4 orange x 1 grapefruit
+```
+
+```notes
+14 = "No .sqrt(): if a < b, √a < √b. The root only comes in to print."
+50 = "BinaryHeap is already a max-heap: no reversed comparator, the farthest stays on top."
+60 = "Leaves from the farthest to the nearest: it is the max-heap order."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -429,6 +630,62 @@ d=1000 far/near = 1.13
 
 ```notes
 22 = "Close to 1, the nearest and the farthest almost tie: neighbor loses its meaning."
+```
+
+```rust name=dimensions.rs
+// linear congruential generator: no real randomness, always the same series
+struct Generator(u64);
+
+impl Generator {
+    fn next(&mut self) -> f64 {
+        self.0 = self
+            .0
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (self.0 >> 11) as f64 / (1u64 << 53) as f64
+    }
+}
+
+fn point(g: &mut Generator, d: usize) -> Vec<f64> {
+    (0..d).map(|_| g.next()).collect()
+}
+
+fn dist(a: &[f64], b: &[f64]) -> f64 {
+    let s: f64 = a.iter().zip(b).map(|(x, y)| (x - y) * (x - y)).sum();
+    s.sqrt()
+}
+
+// 1,000 pseudorandom points and a query
+fn ratio(d: usize) -> f64 {
+    let mut g = Generator(42);
+    let q = point(&mut g, d);
+    let mut near = f64::MAX;
+    let mut far = 0.0;
+    for _ in 0..1000 {
+        let x = dist(&q, &point(&mut g, d));
+        near = f64::min(near, x);
+        far = f64::max(far, x);
+    }
+    far / near
+}
+
+fn main() {
+    for d in [2, 10, 100, 1000] {
+        let r = format!("{:.2}", ratio(d));
+        println!("d={d:<4} far/near = {r}");
+    }
+}
+```
+
+```output
+d=2    far/near = 27.05
+d=10   far/near = 3.70
+d=100  far/near = 1.45
+d=1000 far/near = 1.13
+```
+
+```notes
+40 = "Close to 1, the nearest and the farthest almost tie: neighbor loses its meaning."
 ```
 
 # Going deeper: millions of vectors
@@ -518,6 +775,46 @@ doc2: |q-d|²=0.3834  2-2cos=0.3834
 
 ```notes
 33 = "|a|=|b|=1: |a−b|² = |a|² + |b|² − 2a·b = 2 − 2·cos."
+```
+
+```rust name=unit_vectors.rs
+// vector divided by its own length: |v| = 1
+fn unit(v: [f64; 3]) -> [f64; 3] {
+    let n = dot(&v, &v).sqrt();
+    v.map(|x| x / n)
+}
+
+fn dot(a: &[f64; 3], b: &[f64; 3]) -> f64 {
+    a.iter().zip(b).map(|(x, y)| x * y).sum()
+}
+
+fn fmt4(x: f64) -> String {
+    format!("{x:.4}")
+}
+
+fn main() {
+    let q = unit([3.0, 4.0, 0.0]);
+    let docs = [
+        unit([4.0, 3.0, 0.0]),
+        unit([0.0, 1.0, 1.0]),
+        unit([1.0, 1.0, 1.0]),
+    ];
+    for (i, d) in docs.iter().enumerate() {
+        let d2: f64 = q.iter().zip(d).map(|(a, b)| (a - b) * (a - b)).sum();
+        let cos = dot(&q, d);
+        println!("doc{i}: |q-d|^2={}  2-2cos={}", fmt4(d2), fmt4(2.0 - 2.0 * cos));
+    }
+}
+```
+
+```output
+doc0: |q-d|^2=0.0800  2-2cos=0.0800
+doc1: |q-d|^2=0.8686  2-2cos=0.8686
+doc2: |q-d|^2=0.3834  2-2cos=0.3834
+```
+
+```notes
+25 = "|a|=|b|=1: |a−b|² = |a|² + |b|² − 2a·b = 2 − 2·cos."
 ```
 
 ```panel

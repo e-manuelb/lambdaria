@@ -100,6 +100,58 @@ troco 6: guloso [4, 1, 1], mínimo 2
 31 = "A moeda de 4 parecia ótima e deixou um resto de 2, que só sai com 1+1."
 ```
 
+```rust name=troco.rs
+fn guloso(mut v: usize, moedas: &[usize]) -> Vec<usize> {
+    let mut dadas = Vec::new();
+    for &m in moedas { // da maior p/ a menor
+        while m <= v {
+            dadas.push(m);
+            v -= m;
+        }
+    }
+    dadas
+}
+
+// gabarito: menor[v] = menos moedas para v
+fn minimo(valor: usize, moedas: &[usize]) -> usize {
+    let mut menor = vec![0; valor + 1];
+    for v in 1..=valor {
+        menor[v] = usize::MAX;
+        for &m in moedas {
+            if m <= v {
+                menor[v] = menor[v].min(1 + menor[v - m]);
+            }
+        }
+    }
+    menor[valor]
+}
+
+fn testar(valor: usize, moedas: &[usize]) {
+    println!(
+        "troco {}: guloso {:?}, minimo {}",
+        valor,
+        guloso(valor, moedas),
+        minimo(valor, moedas)
+    );
+}
+
+fn main() {
+    testar(90, &[100, 50, 25, 10, 5, 1]);
+    testar(6, &[4, 3, 1]);
+}
+```
+
+```output
+troco 90: guloso [50, 25, 10, 5], minimo 4
+troco 6: guloso [4, 1, 1], minimo 2
+```
+
+```notes
+3 = "As moedas precisam vir da maior para a menor."
+19 = "Isto é **DP** (Dynamic Programming, Programação Dinâmica): cada valor usa respostas menores. O(valor × moedas). Detalhes no próximo mestre."
+37 = "A moeda de 4 parecia ótima e deixou um resto de 2, que só sai com 1+1."
+```
+
 # A regra certa e a prova
 
 - Para encaixar o máximo de reuniões numa sala, ordeno pelo término e pego a próxima que começa quando a sala já está livre: O(n log n), por causa da ordenação.
@@ -195,6 +247,67 @@ Armadilha 2: fim 3, início 3, curta 2
 ```notes
 12 = "Aula que só encosta (uma termina às 10h, a outra começa às 10h) não bate horário."
 21 = "A ordenação domina: O(n log n). O laço depois é O(n)."
+```
+
+```rust name=agenda.rs
+struct Aula {
+    #[allow(dead_code)] // o nome so documenta
+    nome: &'static str,
+    inicio: u32,
+    fim: u32,
+}
+
+fn aula(nome: &'static str, inicio: u32, fim: u32) -> Aula {
+    Aula { nome, inicio, fim }
+}
+
+fn agenda(aulas: &[Aula], regra: impl Fn(&Aula) -> u32) -> usize {
+    let mut ordem: Vec<&Aula> = aulas.iter().collect();
+    ordem.sort_by_key(|a| regra(a));
+    let mut livre_desde = 0;
+    let mut n = 0;
+    for a in ordem {
+        if a.inicio >= livre_desde {
+            n += 1;
+            livre_desde = a.fim;
+        }
+    }
+    n
+}
+
+fn testar(nome: &str, aulas: &[Aula]) {
+    let fim = agenda(aulas, |a| a.fim);
+    let ini = agenda(aulas, |a| a.inicio);
+    let curta = agenda(aulas, |a| a.fim - a.inicio);
+    println!("{}: fim {}, inicio {}, curta {}", nome, fim, ini, curta);
+}
+
+// minutos desde 0h: 8h = 480, 8h30 = 510
+fn main() {
+    testar("Armadilha 1", &[
+        aula("Palestra", 480, 780),
+        aula("Quimica", 510, 570),
+        aula("Fisica", 570, 630),
+        aula("Historia", 630, 690),
+        aula("Geografia", 690, 750),
+    ]);
+    testar("Armadilha 2", &[
+        aula("Biologia", 480, 660),
+        aula("Reuniao", 630, 690),
+        aula("Filosofia", 660, 840),
+        aula("Redacao", 840, 900),
+    ]);
+}
+```
+
+```output
+Armadilha 1: fim 4, inicio 1, curta 4
+Armadilha 2: fim 3, inicio 3, curta 2
+```
+
+```notes
+14 = "A ordenação domina: O(n log n). O laço depois é O(n)."
+18 = "Aula que só encosta (uma termina às 10h, a outra começa às 10h) não bate horário."
 ```
 
 ```panel

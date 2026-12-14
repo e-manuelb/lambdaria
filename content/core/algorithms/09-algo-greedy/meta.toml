@@ -26,6 +26,11 @@ role = "example"
 lang = "java"
 command = "java Troco.java"
 
+[[chapters.files.variants]]
+track = "rust"
+name = "troco.rs"
+command = "cargo run --bin troco"
+
 [[chapters]]
 index = 2
 
@@ -45,6 +50,11 @@ name = "Agenda.java"
 role = "example"
 lang = "java"
 command = "java Agenda.java"
+
+[[chapters.files.variants]]
+track = "rust"
+name = "agenda.rs"
+command = "cargo run --bin agenda"
 
 [[chapters]]
 index = 3
