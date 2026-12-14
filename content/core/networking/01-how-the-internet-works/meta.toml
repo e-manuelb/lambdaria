@@ -15,6 +15,7 @@ beard_color = "#3a2a20"
 
 [[chapters]]
 index = 1
+bound = "java"
 
 [[chapters.files]]
 name = "ideia.md"
