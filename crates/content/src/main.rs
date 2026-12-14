@@ -9,7 +9,7 @@
 //! lambdaria-content import-check --content <dir> --quiz <dir>
 //! lambdaria-content pair --quiz <dir> --island <track>/<island> [--n 10] --seed <u64>
 //! lambdaria-content convert-atlas --snapshot <file> --content <dir> --quiz <dir> [--only <track>/<island>]
-//! lambdaria-content run-examples <content-dir> [--lang pt|en] [--only <island>] [--track java|rust|kotlin|python|js-ts]
+//! lambdaria-content run-examples <content-dir> [--lang pt|en] [--only <island>] [--track java|rust|kotlin|python|js-ts|go]
 //!                                 [--masters <key>,<key>,...]
 //! ```
 //!
@@ -70,7 +70,7 @@ const USAGE: &str = "usage:
                                                  One-shot: a re-run overwrites the reviewed question
                                                  tags and `bound` fields; the content files are now
                                                  the source of truth
-  lambdaria-content run-examples <content-dir> [--lang pt|en] [--only <island>] [--track java|rust|kotlin|python|js-ts]
+  lambdaria-content run-examples <content-dir> [--lang pt|en] [--only <island>] [--track java|rust|kotlin|python|js-ts|go]
                                  [--masters <key>,<key>,...]
                                                  run each example that has an output and compare what
                                                  it prints with it (ADR 017, ADR 034): Java with
@@ -88,9 +88,12 @@ const USAGE: &str = "usage:
                                                  sqlalchemy examples need DATABASE_URL);
                                                  JavaScript/TypeScript with the pinned Node.js and one
                                                  `npm ci` of crates/content/data/js-ts-examples (pg
+                                                 examples need DATABASE_URL); Go with the pinned
+                                                 toolchain (GOTOOLCHAIN=local) and the pinned
+                                                 modules of crates/content/data/go-examples (build
+                                                 and module cache: $LAMBDARIA_GO_EXAMPLES_CACHE; pgx
                                                  examples need DATABASE_URL). --lang defaults to pt;
-                                                 --only
-                                                 takes `jvm` or `java/jvm`; --track runs one runner
+                                                 --only takes `jvm` or `java/jvm`; --track runs one runner
                                                  only, otherwise every track with examples runs, and a
                                                  missing toolchain is an error. Examples listed in
                                                  crates/content/data/run-examples-varies.toml only
@@ -274,7 +277,7 @@ fn parse_args(args: &[String]) -> Result<Command, String> {
                     Track::from_id(id)
                         .filter(|track| run::has_runner(*track))
                         .ok_or_else(|| {
-                            format!("`--track {id}` is not java, rust, kotlin, python or js-ts")
+                            format!("`--track {id}` is not java, rust, kotlin, python, js-ts or go")
                         })?,
                 ),
             };
@@ -944,12 +947,22 @@ mod tests {
                 masters: None
             })
         );
+        assert_eq!(
+            parse_args(&args(&["run-examples", "content", "--track", "go"])),
+            Ok(Command::RunExamples {
+                dir: "content".into(),
+                lang: Lang::Pt,
+                only: None,
+                track: Some(Track::Go),
+                masters: None
+            })
+        );
         // A list with no key at all is a mistake, not "every master".
         assert!(parse_args(&args(&["run-examples", "content", "--masters", ""])).is_err());
         assert!(parse_args(&args(&["run-examples", "content", "--masters", " , "])).is_err());
         assert!(parse_args(&args(&["run-examples", "content", "--masters"])).is_err());
         // Only tracks with a runner.
-        assert!(parse_args(&args(&["run-examples", "content", "--track", "go"])).is_err());
+        assert!(parse_args(&args(&["run-examples", "content", "--track", "swift"])).is_err());
         assert!(parse_args(&args(&["run-examples", "content", "--track", "cobol"])).is_err());
         assert!(parse_args(&args(&["run-examples", "content", "--lang", "de"])).is_err());
         assert!(parse_args(&args(&[])).is_err());

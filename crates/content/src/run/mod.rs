@@ -15,19 +15,23 @@
 //!   environment per set of pins of `data/python-examples/`;
 //! - `js_ts.rs`: the pinned Node.js, with one `npm ci` of the pinned
 //!   packages of `data/js-ts-examples/` per run and one batch `tsc` over the
-//!   TypeScript examples.
+//!   TypeScript examples;
+//! - `go.rs`: the pinned Go toolchain (`GOTOOLCHAIN=local`), with one
+//!   `go mod download` of the pinned modules of `data/go-examples/` per run,
+//!   then offline, and one batch `gofmt` and `go vet` over the examples.
 //!
 //! This module holds what they share: the examples, the verdicts, the
 //! comparison, the timeout and the loop that hands each example to the
 //! runner of its track, and the database of an example that needs one. The
 //! pure helpers are unit-tested next to them; the runs themselves are covered
 //! by `tests/run.rs`, which needs a JDK 25, the pinned Rust toolchain, for
-//! Kotlin Maven, for Python the pinned uv, and for JavaScript/TypeScript the
-//! pinned Node.js.
+//! Kotlin Maven, for Python the pinned uv, for JavaScript/TypeScript the
+//! pinned Node.js, and for Go the pinned Go toolchain.
 //!
 //! An example listed in `run-examples-varies.toml` (see `varies.rs`) is run
 //! the same way, but only has to finish cleanly: its output is not compared.
 
+pub mod go;
 pub mod java;
 pub mod js_ts;
 pub mod kotlin;
@@ -48,6 +52,7 @@ use crate::view::shown_command;
 
 // The Java names the command line uses, re-exported so `run::JAVA_SOURCE`
 // keeps working.
+pub use go::GoRunner;
 pub use java::{JAVA_SOURCE, JavaRunner, java_program};
 pub use js_ts::JsTsRunner;
 pub use kotlin::KotlinRunner;
@@ -56,9 +61,11 @@ pub use rust::RustRunner;
 
 /// How long one example may run before it is stopped and reported. A Rust
 /// example's build, a Kotlin example's compile, the Python environments
-/// and the JS/TS `npm ci` and batch `tsc` do not count: they have their own
-/// limits (`rust::BUILD_LIMIT`, `kotlin::COMPILE_LIMIT`,
-/// `python::ENVIRONMENTS_LIMIT`, `js_ts::PREPARE_LIMIT`).
+/// the JS/TS `npm ci` and batch `tsc`, and the Go download and batch
+/// `gofmt`/`go vet` do not count: they have their own limits
+/// (`rust::BUILD_LIMIT`, `kotlin::COMPILE_LIMIT`,
+/// `python::ENVIRONMENTS_LIMIT`, `js_ts::PREPARE_LIMIT`,
+/// `go::PREPARE_LIMIT`).
 pub const TIMEOUT: Duration = Duration::from_secs(30);
 
 /// How often the wait loop checks whether the program has finished.
@@ -67,7 +74,7 @@ const POLL: Duration = Duration::from_millis(10);
 /// Runs the examples of one track.
 // Book ch. 18 (trait objects): each language is a type of its own
 // (`JavaRunner`, `RustRunner`, `KotlinRunner`, `PythonRunner`,
-// `JsTsRunner`) and the loop
+// `JsTsRunner`, `GoRunner`) and the loop
 // in `run` only knows this trait.
 // `Box<dyn Runner>` keeps runners of different types in one `Vec`; each call
 // goes through the trait object to the right type's method at run time.
@@ -97,7 +104,7 @@ pub trait Runner {
 }
 
 /// Every runner `run-examples` has, one per track: Java, Rust, Kotlin,
-/// Python and JavaScript/TypeScript.
+/// Python, JavaScript/TypeScript and Go.
 pub fn runners() -> Vec<Box<dyn Runner>> {
     vec![
         Box::new(JavaRunner::default()),
@@ -105,6 +112,7 @@ pub fn runners() -> Vec<Box<dyn Runner>> {
         Box::new(KotlinRunner::new(java_program(), kotlin::cache_dir())),
         Box::new(PythonRunner::new(PathBuf::from("uv"), python::cache_dir())),
         Box::new(JsTsRunner::new(PathBuf::from("node"), PathBuf::from("npm"))),
+        Box::new(GoRunner::new(PathBuf::from("go"), go::cache_dir())),
     ]
 }
 
@@ -570,7 +578,8 @@ mod tests {
                 Track::Rust,
                 Track::Kotlin,
                 Track::Python,
-                Track::JsTs
+                Track::JsTs,
+                Track::Go
             ]
         );
         assert!(has_runner(Track::Java));
@@ -578,7 +587,7 @@ mod tests {
         assert!(has_runner(Track::Kotlin));
         assert!(has_runner(Track::Python));
         assert!(has_runner(Track::JsTs));
-        assert!(!has_runner(Track::Go));
+        assert!(has_runner(Track::Go));
         assert!(!has_runner(Track::Core));
     }
 

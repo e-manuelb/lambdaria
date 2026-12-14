@@ -1,0 +1,18 @@
+id = "performance"
+order = 2
+techniques = []
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "race.go"
+role = "example"
+lang = "go"
+command = "go run -race race.go"
+
+[[chapters.files]]
+name = "sum_test.go"
+role = "example"
+lang = "go"
+command = "go test -run '^$' -bench . -benchtime 1000x -benchmem sum_test.go"

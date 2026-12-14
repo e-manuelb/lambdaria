@@ -47,7 +47,7 @@ are skipped, but `ci` still reports success. The `content` workflow runs the
 examples of the track touched (`java-examples` for `content/java/`,
 `rust-examples` for `content/rust/`, `kotlin-examples` for
 `content/kotlin/`, `python-examples` for `content/python/`, `js-ts-examples`
-for `content/js-ts/`); a changed core master runs every track that has code in
+for `content/js-ts/`, `go-examples` for `content/go/`); a changed core master runs every track that has code in
 it. Each job runs only the masters the pull request changed (`run-examples
 --masters`), or its full set when an island or track file changed; the
 rules are in `.github/scripts/content-scope.sh`. Any other pull request
@@ -204,8 +204,8 @@ intro = "Pacotes, nomes e as máquinas que os passam adiante."
 | `files.name` | yes | File name as shown in the IDE, for example `Rtt.java`. |
 | `files.role` | yes | `idea`, `example`, `trap` or `incident`. |
 | `files.lang` | yes | The file's language, which is also the code block's info string: `md`, `log`, `text`, `java`, `kotlin`, `sql`, `yaml`, `json`, `bash`, ... |
-| `files.command` | no | `example` only: the run command shown in the terminal. For Rust it is one of `cargo run`, `cargo build`, `cargo test` or `cargo clippy`, each `--bin <stem>`, optionally with `--release`; for Kotlin, one of five `kotlinc ...` shapes; for Python, one of six shapes (`python3 <file>`, `python3 -m pytest`, `python3 -m mypy --strict`, `ruff check` or `ruff format --diff`, `python3 -m dis`, `python3 -m cProfile -s ncalls`); for JavaScript/TypeScript, one of five shapes (`node <file>`, `node --test --test-reporter=spec <file>`, `npx tsc --noEmit`, `npx eslint <file>` or `npx prettier --check <file>`, `node --print-bytecode --print-bytecode-filter=<name> <file>`). It decides what is compared (see Real outputs). |
-| `files.deps` | no | `example` only: what the example needs to run. Java: Maven coordinates `group:artifact:version`, put on the classpath. Rust: crate names only, such as `["tokio", "serde"]`, each from the pin table in `crates/content/data/rust-examples/Cargo.toml`, which holds the exact versions and features. Kotlin: pin names only, such as `["coroutines", "ktor-test"]`, each from `crates/content/data/kotlin-examples/pins.toml`, which holds the exact coordinates; the stdlib is always there. Python: pin names only, such as `["fastapi", "pytest"]`, each a dependency group of `crates/content/data/python-examples/pyproject.toml`, installed from its `uv.lock`. JavaScript/TypeScript: pin names only, such as `["fastify", "pg"]`, each from `lambdariaPins` in `crates/content/data/js-ts-examples/package.json`, installed from its `package-lock.json`; `typescript` and `@types/node` are always there. They belong to the file's own language (`files.lang`). |
+| `files.command` | no | `example` only: the run command shown in the terminal. For Rust it is one of `cargo run`, `cargo build`, `cargo test` or `cargo clippy`, each `--bin <stem>`, optionally with `--release`; for Kotlin, one of five `kotlinc ...` shapes; for Python, one of six shapes (`python3 <file>`, `python3 -m pytest`, `python3 -m mypy --strict`, `ruff check` or `ruff format --diff`, `python3 -m dis`, `python3 -m cProfile -s ncalls`); for JavaScript/TypeScript, one of five shapes (`node <file>`, `node --test --test-reporter=spec <file>`, `npx tsc --noEmit`, `npx eslint <file>` or `npx prettier --check <file>`, `node --print-bytecode --print-bytecode-filter=<name> <file>`); for Go, one of seven `go run`/`go build`/`go vet`/`go test` shapes. It decides what is compared (see Real outputs). |
+| `files.deps` | no | `example` only: what the example needs to run. Java: Maven coordinates `group:artifact:version`, put on the classpath. Rust: crate names only, such as `["tokio", "serde"]`, each from the pin table in `crates/content/data/rust-examples/Cargo.toml`, which holds the exact versions and features. Kotlin: pin names only, such as `["coroutines", "ktor-test"]`, each from `crates/content/data/kotlin-examples/pins.toml`, which holds the exact coordinates; the stdlib is always there. Python: pin names only, such as `["fastapi", "pytest"]`, each a dependency group of `crates/content/data/python-examples/pyproject.toml`, installed from its `uv.lock`. JavaScript/TypeScript: pin names only, such as `["fastify", "pg"]`, each from `lambdariaPins` in `crates/content/data/js-ts-examples/package.json`, installed from its `package-lock.json`; `typescript` and `@types/node` are always there. Go: pin names only, such as `["pgx"]`, each from `crates/content/data/go-examples/pins.toml`, whose modules `go.mod` pins and `go.sum` hashes; the standard library is always there. They belong to the file's own language (`files.lang`). |
 | `files.slot` | `trap`, `incident` | The slot id that links to the assessment half. |
 | `[[chapters.files.variants]]` | no | `idea` and `example` only: another track's version of the file ([ADR 035](adr/035-track-variants-in-the-core.md)), with `track` (a language track other than the file's own), `name` (its file name, as `files.name`) and, for an example, `command` and `deps` (as `files.command` and `files.deps`, in that track's language). At most one per track. Its code is a block in the same `##` section (see Track variants). |
 | `[[chapters.variants]]` | no | A language-bound chapter (`bound`) only: another track's version of the whole chapter ([ADR 035](adr/035-track-variants-in-the-core.md)), with `track` (a language track other than `bound`) and its own `[[chapters.variants.files]]` (the same keys as `[[chapters.files]]`, without `variants`). It has no `index`: it keeps its chapter's, and its slot ids are new ones, unique within the master. |
@@ -621,6 +621,77 @@ tipos.ts(5,19): error TS2345: Argument of type 'string' is not assignable to par
 
 The `content` workflow runs the JavaScript/TypeScript examples in a job
 of their own, in PT and EN.
+
+**Go.** Each `go`/`golang` block of an `example` file that has an
+`output` runs with the pinned Go toolchain (the `toolchain` line of
+`crates/content/data/go-examples/go.mod`, ADR 034), inside one module
+shared by every example. `files.deps` lists pin names from
+`crates/content/data/go-examples/pins.toml` (`pgx`, `websocket`,
+`x-sync`), whose exact versions are in `go.mod` and whose hashes are in
+`go.sum`; nothing is downloaded after the first step of a run. Every
+import must be the standard library or a path a pin of the example
+allows; anything else stops the run before it starts. The file name is
+ASCII letters, digits and `_`, ends in `.go` and has no `_linux`/`_amd64`
+style suffix (`preco.go`; test files `preco_test.go`). **Every Go file
+must be `gofmt`-formatted** (except a syntax error shown on purpose), and
+every example outside `go/go-fundamentals` must pass `go vet`: an example
+that fails either check fails without running. `files.command` is one of
+seven shapes (`<file>` is the file name; without a command, the first),
+optionally after one of `GODEBUG=`, `GOGC=`, `GOMEMLIMIT=`, `GOMAXPROCS=`
+or `GOTRACEBACK=` with a plain value:
+
+| `files.command` | Compared |
+|---|---|
+| `go run <file>` | stdout, for up to 30 s. Stdout and stderr when the `output` shows a `panic:` or `fatal error:` line or ends with `exit status N`, and then the exit code must be 1. |
+| `go build <file>` | the compiler's errors, starting with `# command-line-arguments`. |
+| `go vet <file>` | vet's findings; an empty `output` means none. |
+| `go build -gcflags=-m <file>` | the escape-analysis lines. |
+| `go test <file>` or `go test -v <file>`, each optionally with `-run <regexp>` before `<file>` | the test output (`_test.go` file). The exit code is 0, or 1 when the `output` shows `--- FAIL` or `FAIL`. |
+| `go run -race <file>` or `go test -race <file>` | stdout and stderr, which must show `WARNING: DATA RACE`. |
+| `go test -run '^$' -bench <regexp> -benchtime <N>x -benchmem <file>` | the benchmark lines (`_test.go` file), with a fixed iteration count. |
+
+A `-run` or `-bench` pattern is not translated: it must match in PT and
+EN (`-run Fuzz`, `-bench .`). Paths become the file name (`./preco.go:4:2`
+as the compiler prints it, `preco.go:12 +0x0` in a stack trace), paths
+into Go's sources `$GOROOT/src/...` and into the modules `$GOMODCACHE/...`;
+after a `panic:`, `fatal error:` or race report, addresses become `0x0`,
+frame arguments `(...)` and goroutine ids `N`; test durations become
+`(0.00s)` and `0.000s`; benchmark lines lose the `-<procs>` suffix and the
+`ns/op` value, and the `goos`/`goarch`/`pkg`/`cpu` header gets fixed
+values. All of this applies on both sides, so the `output` may be pasted
+from a terminal. The runner sets `TZ=UTC` and `LANG=C.UTF-8`. With the
+`pgx` pin the example gets a fresh PostgreSQL database as its own
+`DATABASE_URL`; `run-examples` needs `DATABASE_URL` then. Examples may
+listen only on `127.0.0.1` (port `0`, as `httptest` does). A compile error
+shown on purpose:
+
+```toml
+[[chapters.files]]
+name = "sobra.go"
+role = "example"
+lang = "go"
+command = "go build sobra.go"
+```
+
+````md
+## sobra.go
+
+```go
+package main
+
+func main() {
+	x := 1
+}
+```
+
+```output
+# command-line-arguments
+./sobra.go:4:2: declared and not used: x
+```
+````
+
+The `content` workflow runs the Go examples in a job of their own, in PT
+and EN.
 
 **Panel kinds.** A `panel` block has a `kind`, an optional `title` and an
 optional `caption`, plus the fields of its kind. Non-text fields (`kind`,
