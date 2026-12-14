@@ -1,0 +1,128 @@
+id = "go-strings-bytes-and-runes"
+order = 4
+techniques = ["count-runes-not-bytes", "cut-on-rune-boundaries", "build-with-strings-builder"]
+topic = "types-memory"
+
+[npc_look]
+skin = "#f1c27d"
+hair = "#8a8a8a"
+shirt = "#3d6b4f"
+pants = "#4a3a2a"
+hat = "#a33b3b"
+glasses = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "tamanho_bytes.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "imutavel.go"
+role = "example"
+lang = "go"
+command = "go build imutavel.go"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "runas.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "cortar_texto.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "armadilha_inicial.go"
+role = "trap"
+lang = "go"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incidente_nome_cortado.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "construtor.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "converter.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "incidente_laco_concat.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "dividir_campos.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "substituidor.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "incidente_login_caixa.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "invalido.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "classes_unicode.go"
+role = "example"
+lang = "go"

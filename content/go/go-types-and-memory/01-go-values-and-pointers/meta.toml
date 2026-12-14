@@ -1,0 +1,123 @@
+id = "go-values-and-pointers"
+order = 1
+techniques = ["pass-a-pointer-to-mutate", "check-nil-before-dereference", "pointer-only-when-it-must-share"]
+topic = "types-memory"
+
+[npc_look]
+skin = "#e0ac69"
+hair = "#4a3a2a"
+shirt = "#7a4fb0"
+pants = "#2f3b52"
+hat = "#c9d1d9"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["go-functions-and-multiple-returns"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "copia_struct.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "copia_array.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "incidente_config.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters.files]]
+name = "armadilha_receptor.go"
+role = "trap"
+lang = "go"
+slot = "c1-trap-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ponteiro_basico.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "mudar_por_ponteiro.go"
+role = "example"
+lang = "go"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "panico_nil.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "confere_nil.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "incidente_nil.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "campo_opcional.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "compartilhado.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "incidente_tentativas.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "devolve_local.go"
+role = "example"
+lang = "go"

@@ -1,0 +1,128 @@
+id = "go-interfaces"
+order = 3
+techniques = ["accept-interface-return-struct", "comma-ok-type-assertion", "return-plain-nil-not-typed-nil"]
+topic = "types-memory"
+
+[npc_look]
+skin = "#8d5524"
+hair = "#1c1c1c"
+shirt = "#b0402f"
+pants = "#2b3a55"
+hat = "#6a8caf"
+glasses = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "stringer.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "escritor.go"
+role = "example"
+lang = "go"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "consumidor.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "metodo_faltando.go"
+role = "example"
+lang = "go"
+command = "go build metodo_faltando.go"
+
+[[chapters.files]]
+name = "incidente_interface_grande.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "asserir.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "trocar_tipo.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "armadilha_asserir.go"
+role = "trap"
+lang = "go"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente_troca.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "nil_tipado.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "nil_puro.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "incidente_nil_tipado.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "embutir_interface.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "valores_any.go"
+role = "example"
+lang = "go"
