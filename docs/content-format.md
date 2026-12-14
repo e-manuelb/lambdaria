@@ -66,7 +66,9 @@ them while it runs. They reach players in three steps
    runs the same checks as `lambdaria-content check` (and, with `--quiz`,
    `check-quiz`), and writes a new content version into PostgreSQL in one
    transaction. A failing check exits non-zero and writes nothing, so a
-   broken lesson never goes live. If the digests of the trees (and of the
+   broken lesson never goes live. `lambdaria-content import-check --content
+   <dir> --quiz <dir>` runs the same checks without a database; the quiz CI
+   runs it on each content pair ([deploy.md](deploy.md#the-import-check-in-the-quiz-ci)). If the digests of the trees (and of the
    code that builds the views) equal the active version's, the import is a
    no-op. Contributors run it without `--quiz`, which gives a
    **lessons-only** version: the lessons can be read, but no question, trap,

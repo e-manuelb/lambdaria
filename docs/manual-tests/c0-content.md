@@ -39,11 +39,13 @@ cargo run -p lambdaria-content -- stats --content content --quiz ../lambdaria-qu
   PT and EN counts are the same. A change to content may move these
   numbers only if the pull request says why.
 
-Also run the format and cross checks, which must print `0 errors`:
+Also run the format and cross checks, which must print `0 errors`, and the
+import check, which must print `import check: ok`:
 
 ```sh
 cargo run -p lambdaria-content -- check content
 cargo run -p lambdaria-content -- check-quiz --content content --quiz ../lambdaria-quiz
+cargo run -p lambdaria-content -- import-check --content content --quiz ../lambdaria-quiz
 bash tools/content/glossary-coverage.sh
 ```
 

@@ -310,6 +310,88 @@ counted until the deploy that brings its public folder. Every other check
 error still stops the deploy. `check-quiz` in the quiz CI still treats such
 an entry as an error (ADR 029).
 
+### Stale commits are skipped
+
+deploy-staging runs once for every `ci` run on `main`, and deploys the
+commit that run tested. When two merges land close together, the `ci` run
+of the older commit can finish after `main` has moved on. Its image carries
+the older `content/`, but `fetch-quiz.sh` always fetches the newest quiz
+`main`; content pairs merge quiz first, so the import could see a new quiz
+with old content and refuse it (as happened for the deploys of `dea55eb`
+and `c136dce`). Even when the import accepts, the run would put staging
+back to an older commit for a few minutes.
+
+So a run deploys a commit only while it is still the head of `main`
+(`.github/scripts/deploy-is-head.sh`, which asks `git ls-remote` for the
+head). It checks twice:
+
+- **Before the image** (the `fresh` job). If `main` moved on, `image`,
+  `server` and `client` are skipped.
+- **Again in the `server` job**, before the first step that touches the VM
+  (the image build takes minutes). If `main` moved on meanwhile, the
+  uploads, the configuration install, "Fetch the quiz", "Pull, import the
+  content and restart", the backup start, the health checks and the whole
+  `client` job are skipped. The VM keeps running what it ran.
+
+Either way the run ends **green**, with a warning on its summary page
+(Actions › deploy-staging › the run › Annotations):
+`Skipping the staging deploy of <sha>: main is now at <head>; the run of
+the newer commit deploys it.` Nothing needs doing: the `ci` run of the
+newer commit triggers its own deploy, which waits for this one
+(`concurrency`). If that newer commit's `ci` fails, nothing deploys until
+the next green commit on `main`, as for any failing commit.
+
+If the head cannot be read (GitHub unreachable), the check fails the run
+instead of skipping it, so a broken deploy never looks like a skipped one.
+The script's tests (`.github/scripts/deploy-is-head-test.sh`, with a fake
+`git`) run in the `ci` workflow. To try it by hand:
+
+```sh
+SHA=$(git ls-remote https://github.com/e-manuelb/lambdaria.git refs/heads/main | cut -f1) \
+  GITHUB_REPOSITORY=e-manuelb/lambdaria .github/scripts/deploy-is-head.sh
+# ... is the head of main.
+# fresh=true
+```
+
+### The import check in the quiz CI
+
+The quiz CI (`lambdaria-quiz/.github/workflows/check.yml`, no secrets)
+checks out this public repository next to the quiz and runs, after
+`check` and `check-quiz`, the import's own checks on the pair:
+
+```sh
+cargo run -p lambdaria-content -- import-check --content content --quiz ../lambdaria-quiz
+```
+
+`import-check` runs exactly what `lambdaria-server import` checks on
+deploy, without a database: a quiz master or boss that `content/` does not
+have yet is skipped with a warning, every other error fails. It prints
+paths, lines and ids only, never quiz text (ADR 015). `check-quiz` is
+stricter (it also rejects those quiz-only entries), so the import check
+runs even when the quiz check failed: its result says on its own whether a
+deploy would accept the pair.
+
+**Branch pairing.** On a quiz pull request, the CI picks the public ref to
+check against:
+
+1. a branch of `e-manuelb/lambdaria` with the **same name** as the quiz
+   pull request's branch;
+2. else, if the quiz branch is `quiz/<x>`, the public branch `content/<x>`;
+3. else `main`.
+
+A `workflow_dispatch` with `lambdaria_ref` still wins. The log says which
+ref was chosen. Content pairs merge quiz first, so name the two branches
+this way: the quiz pull request is then checked against its paired public
+pull request, not against an old `main`. On a push to quiz `main`, the
+checks run against public `main`.
+
+**Possible follow-up: pinning the quiz.** The deploy could fetch the quiz at
+a commit known to match the deployed public commit, instead of the newest
+quiz `main`. Nothing records that mapping today, so it would need a new pin
+(for example a file in this repository naming the quiz commit, updated by
+each content pair) and a rule for quiz-only changes. With stale deploys
+skipped and pairs checked in the quiz CI, it is not needed for now.
+
 ### A quiz-only change
 
 A commit to `lambdaria-quiz` triggers nothing here. It goes live with the

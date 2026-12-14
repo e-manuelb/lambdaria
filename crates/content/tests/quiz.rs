@@ -644,3 +644,62 @@ fn quiz_only_boss_is_skipped_on_import() {
         report.errors
     );
 }
+
+// ---------------------------------------------------------------------------
+// `import-check`: the server import's checks, run from the command line
+// ---------------------------------------------------------------------------
+
+/// Runs `lambdaria-content import-check` on both trees and returns whether
+/// it passed, its stdout and its stderr.
+// Book ch. 11 (tests): `CARGO_BIN_EXE_<name>` is set by Cargo for
+// integration tests only, so the test runs the real binary the CI runs.
+fn import_check(trees: &Trees) -> (bool, String, String) {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_lambdaria-content"))
+        .arg("import-check")
+        .arg("--content")
+        .arg(&trees.content)
+        .arg("--quiz")
+        .arg(&trees.quiz)
+        .output()
+        .expect("lambdaria-content runs");
+    (
+        output.status.success(),
+        String::from_utf8_lossy(&output.stdout).into_owned(),
+        String::from_utf8_lossy(&output.stderr).into_owned(),
+    )
+}
+
+#[test]
+fn import_check_accepts_a_compatible_pair() {
+    let trees = fresh_trees("import_check_accepts_a_compatible_pair");
+    // A quiz-only master, as when the quiz pull request merged first: the
+    // import skips it with a warning, so the pair is still compatible.
+    add_quiz_only_master(&trees);
+
+    let (ok, stdout, stderr) = import_check(&trees);
+    assert!(ok, "{stdout}\n{stderr}");
+    assert!(stdout.contains("import check: ok"), "{stdout}");
+    assert!(stdout.contains("1 skipped"), "{stdout}");
+    assert!(stderr.contains(JITTER), "{stderr}");
+}
+
+#[test]
+fn import_check_rejects_an_incompatible_pair() {
+    let trees = fresh_trees("import_check_rejects_an_incompatible_pair");
+    // The kind of the staging incident: the quiz makes a chapter go over
+    // its word limit for this content.
+    let marker = "word ".repeat(540);
+    let long_why = format!("why = \"{}\"", marker.trim_end());
+    edit(
+        &trees.quiz.join(RTT).join("en.toml"),
+        "why = \"The round trip covers both directions, from send to reply.\"",
+        &long_why,
+    );
+
+    let (ok, stdout, stderr) = import_check(&trees);
+    assert!(!ok, "{stdout}\n{stderr}");
+    assert!(stdout.contains("import check: 1 errors"), "{stdout}");
+    assert!(stderr.contains("en.md"), "{stderr}");
+    // Paths, lines and ids only: never a text from the quiz (ADR 015).
+    assert!(!stderr.contains("word word"), "{stderr}");
+}

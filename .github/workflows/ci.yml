@@ -82,6 +82,12 @@ jobs:
           fi
           echo "full=$full" >> "$GITHUB_OUTPUT"
 
+      # The deploy guard of deploy-staging (skip a commit that is no longer
+      # the head of main), with a fake `git`: no network, a second or two.
+      # Runs on the light path too, so it can never be skipped.
+      - name: Test the deploy guard script
+        run: .github/scripts/deploy-is-head-test.sh
+
       # Installs the toolchain set in rust-toolchain.toml, with rustfmt,
       # clippy and the wasm32-unknown-unknown target.
       - name: Install Rust toolchain
