@@ -506,6 +506,7 @@ battle-key-enter = Enter
 # content.
 place-island = Ilha { $island }
 place-track = Trilha { $track }
+place-arena = Arena · { $place }
 wm-visited = Visitada
 wm-planned = Em breve
 dock-hint-tap = Toque no barco para viajar

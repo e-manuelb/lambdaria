@@ -509,6 +509,7 @@ battle-key-enter = Enter
 # content.
 place-island = { $island } Island
 place-track = { $track } track
+place-arena = Arena · { $place }
 wm-visited = Visited
 wm-planned = Coming soon
 dock-hint-tap = Tap the boat to travel

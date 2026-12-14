@@ -175,7 +175,7 @@ impl Sprites {
 
 /// The top-down minimap's still picture.
 pub struct MiniArt {
-    pub key: (&'static str, bool),
+    pub key: (&'static str, bool, bool),
     pub layout: TopMinimap,
     pub canvas: HtmlCanvasElement,
 }
