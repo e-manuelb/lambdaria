@@ -35,6 +35,26 @@ role = "incident"
 lang = "log"
 slot = "c1-incident-1"
 
+[[chapters.variants]]
+track = "rust"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "contagem.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin contagem"
+
+[[chapters.variants.files]]
+name = "incidente-fila.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-2"
+
 [[chapters]]
 index = 2
 bound = "java"
@@ -55,6 +75,26 @@ name = "armadilha.java"
 role = "trap"
 lang = "java"
 slot = "c2-trap-1"
+
+[[chapters.variants]]
+track = "rust"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "agenda.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin agenda"
+
+[[chapters.variants.files]]
+name = "armadilha.rs"
+role = "trap"
+lang = "rust"
+slot = "c2-trap-2"
 
 [[chapters]]
 index = 3
@@ -77,6 +117,32 @@ role = "incident"
 lang = "log"
 slot = "c3-incident-1"
 
+[[chapters.variants]]
+track = "rust"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "mordidas.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin mordidas"
+
+[[chapters.variants.files]]
+name = "recusa.rs"
+role = "example"
+lang = "rust"
+command = "cargo build --bin recusa"
+
+[[chapters.variants.files]]
+name = "incidente-tolist.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-2"
+
 [[chapters]]
 index = 4
 bound = "java"
@@ -97,6 +163,32 @@ name = "EventosRecentes.java"
 role = "example"
 lang = "java"
 command = "java EventosRecentes.java"
+
+[[chapters.variants]]
+track = "rust"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "incidente-hashmap.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-2"
+
+[[chapters.variants.files]]
+name = "mapa_compartilhado.rs"
+role = "example"
+lang = "rust"
+command = "cargo build --bin mapa_compartilhado"
+
+[[chapters.variants.files]]
+name = "eventos_recentes.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin eventos_recentes"
 
 [[chapters]]
 index = 5
@@ -119,3 +211,23 @@ name = "Colisao.java"
 role = "example"
 lang = "java"
 command = "java Colisao.java"
+
+[[chapters.variants]]
+track = "rust"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "incidente-benchmark.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-2"
+
+[[chapters.variants.files]]
+name = "colisao.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin colisao"
