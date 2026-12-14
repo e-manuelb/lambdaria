@@ -155,6 +155,34 @@ fn url_must_be_https() {
 }
 
 #[test]
+fn non_hostname_characters_in_the_host_fail() {
+    // TOML literal strings ('...') keep the backslash as is; the basic
+    // strings ("...") turn `\t` and `\n` into a real tab and newline.
+    for (name, url) in [
+        ("backslash", r"'https://evil.net\.example-press.com/'"),
+        ("percent", r"'https://evil.net%5C.example-press.com/'"),
+        ("space", r"'https://evil.net .example-press.com/'"),
+        ("tab", r#""https://evil.net\t.example-press.com/""#),
+        ("newline", r#""https://evil.net\n.example-press.com/""#),
+    ] {
+        let root = fresh_copy(&format!("further_reading_host_{name}"));
+        one_en_entry(
+            &root,
+            &format!(
+                "title = \"Example Title\"\nauthor = \"Ana Author\"\nchapter = \"chapter 3\"\npublisher_url = {url}\n"
+            ),
+        );
+
+        let report = check_tree(&root);
+        assert_eq!(
+            problems(&report),
+            vec![(1, ReadingProblem::NoHost)],
+            "{name}"
+        );
+    }
+}
+
+#[test]
 fn missing_title_fails() {
     let root = fresh_copy("further_reading_no_title");
     one_en_entry(&root, "author = \"Ana Author\"\nchapter = \"chapter 3\"\n");

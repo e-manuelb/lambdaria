@@ -75,20 +75,28 @@ impl PublisherAllowlist {
 
 /// The host of a URL without its `https://`, in lowercase: what comes
 /// before the first `/`, `?` or `#`, without a `:port`. `None` when it is
-/// empty or has a user part (`https://example.com@evil.net/` would go to
-/// `evil.net`).
+/// empty, has a user part (`https://example.com@evil.net/` would go to
+/// `evil.net`), a non-numeric port, an empty label (`a..b`), or any
+/// character other than ASCII letters, digits, `-` and `.`: browsers read
+/// `\` as `/`, so `https://evil.net\.example.com/` goes to `evil.net`.
 fn host_of(rest: &str) -> Option<String> {
     let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
     if authority.contains('@') {
         return None;
     }
-    let host = authority.split(':').next().unwrap_or("");
-    let host = host.strip_suffix('.').unwrap_or(host);
-    if host.is_empty() {
-        None
-    } else {
-        Some(host.to_ascii_lowercase())
+    let (host, port) = authority.split_once(':').unwrap_or((authority, ""));
+    // Book ch. 13 (closures and iterators): `all` runs the closure on each
+    // `char` and stops at the first one that returns `false`.
+    if !port.chars().all(|c| c.is_ascii_digit()) {
+        return None;
     }
+    let host = host.strip_suffix('.').unwrap_or(host);
+    let valid = !host.is_empty()
+        && host
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.')
+        && host.split('.').all(|label| !label.is_empty());
+    valid.then(|| host.to_ascii_lowercase())
 }
 
 /// The problems of one entry, in key order.
@@ -196,6 +204,27 @@ mod tests {
         assert_eq!(
             list.check_url("javascript:alert(1)"),
             Err(ReadingProblem::NotHttps)
+        );
+    }
+
+    #[test]
+    fn non_hostname_characters_in_the_host_fail() {
+        let list = PublisherAllowlist::parse("oreilly.com\n");
+        // Browsers read `\` as `/`, so these would really go to evil.net.
+        for url in [
+            "https://evil.net\\.oreilly.com/",
+            "https://evil.net%5C.oreilly.com/",
+            "https://evil.net .oreilly.com/",
+            "https://evil.net\t.oreilly.com/",
+            "https://evil.net\n.oreilly.com/",
+            "https://evil..oreilly.com/",
+            "https://www.oreilly.com:44x/",
+        ] {
+            assert_eq!(list.check_url(url), Err(ReadingProblem::NoHost), "{url:?}");
+        }
+        assert_eq!(
+            list.check_url("https://www.oreilly.com/library/view/example/"),
+            Ok(())
         );
     }
 }
