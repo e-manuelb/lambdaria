@@ -2138,7 +2138,7 @@ pub fn App() -> impl IntoView {
         let l = lang.get();
         let step = (dais.total > 1 || dais.all_beaten)
             .then(|| view! { " " <small>"· " {dais.step_text(l)}</small> });
-        let style = format!("left:clamp(124px, {x}px, calc(100vw - 124px));top:{y}px;--x:{x}px");
+        let style = format!("left:clamp(172px, {x}px, calc(100vw - 172px));top:{y}px;--x:{x}px");
         Some(view! {
             <div class="hintp below show" style=style>
                 <span class="ab">
