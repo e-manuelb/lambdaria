@@ -127,8 +127,8 @@ main termina agora
 
 ```notes
 2 = "O `Print` deixa a quebra de linha por sua conta."
-5 = "Um verbo errado não para o programa. Deixa uma marca na saída."
-6 = "`os.Stderr` é um nome do pacote `os`."
+6 = "Um verbo errado não para o programa. Deixa uma marca na saída."
+7 = "`os.Stderr` é um nome do pacote `os`."
 ```
 
 ## verbos.go
@@ -403,8 +403,8 @@ exit status 1
 ```
 
 ```notes
-3 = "Compilar para outro destino não pede ferramenta extra, só essas duas variáveis."
-5 = "A versão importa: a lição diz com qual rodou."
+4 = "Compilar para outro destino não pede ferramenta extra, só essas duas variáveis."
+6 = "A versão importa: a lição diz com qual rodou."
 ```
 
 ```panel

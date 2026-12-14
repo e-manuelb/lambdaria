@@ -127,8 +127,8 @@ main returns now
 
 ```notes
 2 = "`Print` leaves the line break to you."
-5 = "A wrong verb does not stop the program. It leaves a marker in the output."
-6 = "`os.Stderr` is a name from the `os` package."
+6 = "A wrong verb does not stop the program. It leaves a marker in the output."
+7 = "`os.Stderr` is a name from the `os` package."
 ```
 
 ## verbs.go
@@ -403,8 +403,8 @@ exit status 1
 ```
 
 ```notes
-3 = "Cross-compiling needs no extra tools, only these two variables."
-5 = "Versions matter: a lesson says the one it was run with."
+4 = "Cross-compiling needs no extra tools, only these two variables."
+6 = "Versions matter: a lesson says the one it was run with."
 ```
 
 ```panel

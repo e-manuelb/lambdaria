@@ -148,7 +148,7 @@ func main() {
 - `go mod init example.com/loja` escreve o arquivo, com a linha `go`: a versão da linguagem que o módulo pede. Os exemplos são mostrados, não rodados.
 - A biblioteca padrão vem com o toolchain. Importar `fmt` ou `strings` não pede linha `require`.
 - Módulos de terceiros entram em linhas `require`, cada um numa versão, e o `go get` acrescenta uma. Uma ilha mais adiante cobre isso.
-- Uma linha `go` mais nova que o seu toolchain para o build, e a mensagem nomeia as duas versões.
+- Uma linha `go` mais nova que o seu toolchain faz o Go baixar o toolchain novo. Com `GOTOOLCHAIN=local` o build para, e a mensagem nomeia as duas versões.
 - Veja a documentação do Go, "Go Modules Reference".
 ```
 
@@ -156,7 +156,7 @@ func main() {
 2 = "O caminho é primeiro um nome. Não precisa ser um site de verdade, mas um domínio seu evita choques."
 3 = "O comando cria o arquivo. Mais nada muda."
 4 = "Sem download, sem linha: a biblioteca padrão está sempre lá."
-6 = "Seu toolchain é velho demais para este módulo, e o build se recusa a começar."
+6 = "O Go baixa o toolchain novo sozinho. Só com `GOTOOLCHAIN=local` o build se recusa a começar."
 ```
 
 ## iniciar_modulo.sh
