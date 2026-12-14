@@ -1,0 +1,117 @@
+id = "kotlin-result-and-runcatching"
+order = 2
+techniques = ["run-catching-only-at-the-edge", "rethrow-cancellation-after-catching", "nullable-return-for-one-reason"]
+topic = "errors"
+
+[npc_look]
+skin = "#c58f6a"
+hair = "#2f3a4a"
+shirt = "#7a4f8f"
+pants = "#3d4a52"
+hat = "#b5832e"
+beard = false
+
+[[chapters]]
+index = 1
+prerequisites = ["kotlin-exceptions-and-preconditions"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "leituras.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "desembrulhar_falha.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "portas.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "cadeia.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "incidente-padrao.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "tudo.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "relanca.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "incidente-parada.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters.files]]
+name = "armadilha-suspend.kt"
+role = "trap"
+lang = "kotlin"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "leve.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters.files]]
+name = "motivo.kt"
+role = "example"
+lang = "kotlin"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "fraco.kt"
+role = "example"
+lang = "kotlin"
