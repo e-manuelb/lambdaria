@@ -1,0 +1,358 @@
++++
+title = "Migrating a monolith, step by step"
+npc = "Carpenter Heitor Escora"
+hello = [
+  "You do not pull out a wall's beam before the prop is in place.",
+  "Tell me what holds up what, and we will set the props first.",
+]
+after = "Prop it, swap it, prove it, and only then take the old one down."
+
+[techniques.branch-by-abstraction]
+name = "Branch by abstraction"
+desc = "Put an interface at the seam, build the replacement behind it, switch with a flag and delete the old code, all on the main line."
+
+[techniques.decorate-the-collaborator]
+name = "Decorate the collaborator"
+desc = "Wrap the component the monolith already calls, so new behavior is added without editing the callers."
+
+[techniques.run-both-trust-the-old]
+name = "Run both, trust the old"
+desc = "Serve the old result, run the new code beside it, compare the fields that matter and log every difference."
+
+[techniques.view-before-copy]
+name = "View before copy"
+desc = "Give the new service a read-only view first, and a synced copy only when the view is not enough."
+
+[techniques.one-writer-at-cutover]
+name = "One writer at cutover"
+desc = "When ownership moves, the old sync stops and the old writes are revoked, so one writer is left."
++++
+
+# Branch by abstraction
+
+- A proxy sees only calls that cross the network. A call between two classes in the same process never reaches it.
+- Branch by abstraction: an interface at the seam, the new code behind it, a flag to switch, then delete the old code.
+- Everything happens on the main line. There is no long branch to merge.
+
+## ideia.md
+
+```md
+# Branch by abstraction
+- The strangler fig diverts traffic at the edge. It cannot replace code that others call **inside** the process.
+- **Branch by abstraction** works inside the code, in five steps:
+  1. Add an **interface** (the seam) in front of the old code.
+  2. Move every caller to the interface.
+  3. Build the new implementation behind the same interface, on the main line, switched off.
+  4. A **flag** picks the implementation. Turn it on for one caller, then for all.
+  5. Delete the old implementation and the flag.
+- Every step can be released. Going back is turning the flag off.
+- The new code may live in the same process or call a new service. The callers cannot tell.
+- The interface is scaffolding. If it also fits a port of the domain (see ports and adapters), keep it; if not, delete it too.
+```
+
+```panel
+kind = "flow"
+title = "Five steps"
+steps = [
+  "interface",
+  "callers move",
+  "new behind it",
+  "flag on",
+  "delete old",
+]
+```
+
+## TaxSwitch.java
+
+```java
+import java.util.*;
+
+public class TaxSwitch {
+    interface TaxCalc {
+        int taxCents(int netCents);
+    }
+
+    // the old code, still the default
+    static class LegacyTax implements TaxCalc {
+        public int taxCents(int netCents) {
+            return netCents * 20 / 100;
+        }
+    }
+
+    // the replacement, built behind the same interface
+    static class RateTableTax implements TaxCalc {
+        private final Map<String, Integer> rates = Map.of("standard", 20);
+
+        public int taxCents(int netCents) {
+            return netCents * rates.get("standard") / 100;
+        }
+    }
+
+    static boolean useNew = false;
+
+    // callers know only the interface; one flag picks the code
+    static TaxCalc current() {
+        return useNew ? new RateTableTax() : new LegacyTax();
+    }
+
+    static int invoiceTotal(int netCents) {
+        return netCents + current().taxCents(netCents);
+    }
+
+    public static void main(String[] args) {
+        String name = current().getClass().getSimpleName();
+        System.out.println("flag off: " + name + " -> " + invoiceTotal(4000));
+        useNew = true;
+        name = current().getClass().getSimpleName();
+        System.out.println("flag on:  " + name + " -> " + invoiceTotal(4000));
+        useNew = false;
+        name = current().getClass().getSimpleName();
+        System.out.println("rollback: " + name + " -> " + invoiceTotal(4000));
+    }
+}
+```
+
+```output
+flag off: LegacyTax -> 4800
+flag on:  RateTableTax -> 4800
+rollback: LegacyTax -> 4800
+```
+
+```notes
+28 = "The flag is the only place that knows both implementations."
+32 = "The caller goes through the interface and never names a class."
+```
+
+## armadilha-ramo.txt
+
+{{quiz:c1-trap-1}}
+
+# Decorating the collaborator
+
+- A decorator implements the same interface as the component it wraps. It forwards the call, then adds something.
+- Use it when the new service must hear about what the monolith does, and the monolith's code should stay as it is.
+- The original result is the one that counts. The new call must never break it.
+
+## ideia.md
+
+```md
+# Decorating the collaborator
+- A **collaborator** is a component the monolith already calls, such as the one that places an order.
+- A **decorator** has the same interface. It calls the original and then does one more thing, such as telling the new service.
+- Callers and the original code are not edited. Only the wiring changes, in one place.
+- Branch by abstraction **replaces** code. The decorator **adds** beside it, and the old logic keeps running.
+- Rules for the extra call:
+  - The original result is always returned.
+  - The original runs first, or the extra call has a short timeout, so a slow new service never holds up the old path.
+  - A failure of the extra call is caught and recorded. A missed message needs a catch-up (see the outbox).
+- When the new service is ready to own the behavior, swap the decorator for branch by abstraction.
+```
+
+```panel
+kind = "table"
+title = "Two ways into the monolith"
+header = ["Technique", "The old code", "Use when"]
+rows = [
+  ["branch by abstraction", "replaced", "the behavior moves out"],
+  ["decorator", "kept, observed", "the new side must hear about it"],
+]
+```
+
+## LoyaltyHook.java
+
+```java
+import java.util.*;
+
+public class LoyaltyHook {
+    interface OrderPlacer {
+        String place(String orderId, int cents);
+    }
+
+    // the monolith's own code, untouched
+    static class MonolithPlacer implements OrderPlacer {
+        public String place(String orderId, int cents) {
+            return "placed " + orderId;
+        }
+    }
+
+    static boolean loyaltyUp = true;
+    static List<String> loyaltyLog = new ArrayList<>();
+
+    static void loyaltyService(String orderId, int cents) {
+        if (!loyaltyUp) throw new IllegalStateException("loyalty is down");
+        loyaltyLog.add(orderId + ":" + cents / 100);
+    }
+
+    // the decorator forwards first, then tells the new service
+    static class LoyaltyDecorator implements OrderPlacer {
+        private final OrderPlacer inner;
+
+        LoyaltyDecorator(OrderPlacer inner) {
+            this.inner = inner;
+        }
+
+        public String place(String orderId, int cents) {
+            String result = inner.place(orderId, cents);
+            try {
+                loyaltyService(orderId, cents);
+            } catch (RuntimeException e) {
+                System.out.println("  skipped " + orderId + ": " + e.getMessage());
+            }
+            return result;
+        }
+    }
+
+    public static void main(String[] args) {
+        OrderPlacer placer = new LoyaltyDecorator(new MonolithPlacer());
+        System.out.println(placer.place("A1", 2500));
+        loyaltyUp = false;
+        System.out.println(placer.place("A2", 1800));
+        System.out.println("loyalty saw: " + loyaltyLog);
+    }
+}
+```
+
+```output
+placed A1
+  skipped A2: loyalty is down
+placed A2
+loyalty saw: [A1:25]
+```
+
+```notes
+32 = "The original runs first and its result is kept."
+35 = "A failure in the new service is recorded and swallowed: the order is placed anyway."
+```
+
+## incidente-notificacao.txt
+
+{{quiz:c2-incident-1}}
+
+# Parallel run: trust the old
+
+- In a parallel run, the caller gets the old result and the new code runs beside it, only to be compared.
+- Compare the fields that carry business meaning. Timestamps and generated ids always differ.
+- The shadow path must not repeat real side effects, and must not hurt the caller when it fails.
+
+## ideia.md
+
+```md
+# Parallel run: trust the old
+- **Parallel run**: each request goes to both versions. The caller receives the **old** result.
+- The new result is **compared**, never served. A difference is logged with the input that caused it.
+- Compare only the **fields that matter** (a fee, a total). Times, generated ids and ordering are noise.
+- Keep the comparison off the critical path: a short timeout, and any error in the shadow path is caught.
+- The shadow path must be free of side effects: no email, no charge, no write to shared data. Read, or write to a sandbox.
+- On a busy system, **sample**: compare a share of requests, and all of the risky ones.
+- Cutover is a decision, not a date: switch when the differences are explained or fixed, over a full business cycle. Not every difference is a bug in the new code: some are old bugs nobody knew.
+```
+
+```panel
+kind = "table"
+title = "What to do with a difference"
+header = ["Difference", "Likely cause", "Action"]
+rows = [
+  ["timestamp, id", "noise", "leave it out of the comparison"],
+  ["rounding", "a rule written two ways", "decide which is right"],
+  ["new fails alone", "a bug or a missing input", "fix, keep running"],
+]
+```
+
+## ShadowCompare.java
+
+```java
+import java.util.*;
+
+public class ShadowCompare {
+    record Quote(int feeCents, long computedAtMs) {}
+
+    static Quote oldQuote(int grams) {
+        return new Quote((grams * 3 + 50) / 100, 1000L);
+    }
+
+    static Quote newQuote(int grams) {
+        return new Quote(grams * 3 / 100, 1007L);
+    }
+
+    static int diffs = 0;
+
+    // the caller always gets the old answer; the new one is only compared
+    static Quote serve(int grams) {
+        Quote served = oldQuote(grams);
+        try {
+            Quote shadow = newQuote(grams);
+            if (served.feeCents() != shadow.feeCents()) {
+                diffs++;
+                System.out.println("DIFF grams=" + grams + " old=" + served.feeCents() + " new=" + shadow.feeCents());
+            }
+        } catch (RuntimeException e) {
+            System.out.println("shadow failed: " + e.getMessage());
+        }
+        return served;
+    }
+
+    public static void main(String[] args) {
+        int[] inputs = {100, 250, 1000, 333, 840};
+        int total = 0;
+        for (int grams : inputs) total += serve(grams).feeCents();
+        System.out.println("served total: " + total);
+        System.out.println("diffs: " + diffs + " of " + inputs.length);
+    }
+}
+```
+
+```output
+DIFF grams=250 old=8 new=7
+DIFF grams=333 old=10 new=9
+served total: 76
+diffs: 2 of 5
+```
+
+```notes
+18 = "What the caller receives always comes from the old code."
+21 = "Only the fee is compared. The computation time differs in every request and is left out."
+25 = "A crash in the new code is logged and never reaches the caller."
+```
+
+## armadilha-sombra.txt
+
+{{quiz:c3-trap-1}}
+
+# Splitting the database
+
+- Order: shared schema, read-only view, synced copy, move of the writer.
+- When the writer moves, the old sync stops and the old grants go away. Two writers and a sync overwrite each other.
+
+## ideia.md
+
+```md
+# Splitting the database
+- **Shared database**: the new service uses the monolith's tables. It starts fast, but a change on one side breaks the other. Keep it short.
+- **View**: the monolith still owns the table and exposes a **read-only view** with the columns the new service may read. The view is the contract, and the table can change behind it.
+- **Sync**: the new service gets its own table, filled from the old one by events or CDC. One side is the source, and the sync runs in one direction.
+- **Move the owner**: the new table becomes the source. Writes go to the new service, the old sync stops, and the old write grants are revoked.
+- A **foreign key** cannot cross two databases. Keep the id as plain data and check it by a call or by a copy.
+```
+
+```panel
+kind = "table"
+title = "Stages of a split"
+header = ["Stage", "Who writes", "New service reads"]
+rows = [
+  ["shared schema", "both, by habit", "the tables"],
+  ["view", "monolith", "a read-only view"],
+  ["sync", "monolith", "its own copy"],
+  ["moved owner", "new service", "its own table"],
+]
+```
+
+## incidente-dono-duplo.txt
+
+{{quiz:c4-incident-1}}
+
+## para-ir-alem.md
+
+```md
+# Further reading
+- *Monolith to Microservices*, Sam Newman, chapters 3 and 4.
+```
