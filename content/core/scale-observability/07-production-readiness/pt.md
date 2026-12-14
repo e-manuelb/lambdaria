@@ -18,6 +18,14 @@ desc = "Dimensione a camada para que n - 1 instâncias carreguem o pico, porque 
 [techniques.bound-every-result]
 name = "Limitar todo resultado"
 desc = "Ponha um limite na consulta e um máximo rígido no que o chamador pode pedir; busque uma linha a mais para saber se há próxima página."
+
+[[further_reading]]
+title = "Production-Ready Microservices"
+author = "Susan J. Fowler"
+
+[[further_reading]]
+title = "Release It!"
+author = "Michael T. Nygard"
 +++
 
 # A revisão antes de entrar no ar
@@ -255,10 +263,3 @@ tabela 5.000.000: aberta 10.000.000 KB
 ## incident-drill.txt
 
 {{quiz:c4-incident-1}}
-
-## further-reading.md
-
-```md
-# Para ir além
-- *Production-Ready Microservices*, Susan J. Fowler; e *Release It!*, Michael T. Nygard.
-```

@@ -907,8 +907,9 @@ blank lines):
   `ok`/`FAIL` package line ends in `0.000s`;
 - benchmark mode: the `goos`, `goarch`, `pkg` and `cpu` header lines get
   fixed values, and each `Benchmark...` line loses its `-<GOMAXPROCS>`
-  suffix and its `ns/op` value; the iteration count, `B/op` and
-  `allocs/op` stay, since they are what a lesson teaches.
+  suffix, its `ns/op` value and its `B/op` value (an average that the
+  runtime's background allocations move by a few bytes); the iteration
+  count and `allocs/op` stay, since they are what a lesson teaches.
 
 The recorded output gets the same rewrites.
 

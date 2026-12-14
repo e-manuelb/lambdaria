@@ -91,6 +91,42 @@ pub enum ErrorKind {
         id: String,
         term: String,
     },
+    /// An entry of a lesson's `[[further_reading]]` list that breaks a rule.
+    FurtherReading {
+        master: String,
+        /// The entry's position in the list, from 1.
+        entry: usize,
+        problem: ReadingProblem,
+    },
+}
+
+/// What is wrong with one `[[further_reading]]` entry.
+// Book ch. 9 (errors with own types): each rule is a variant, so a test
+// can match the exact problem and `Display` words it once.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ReadingProblem {
+    /// A required key (`title`, `author` or `chapter`) is missing or blank.
+    Missing(&'static str),
+    /// `publisher_url` does not start with `https://`.
+    NotHttps,
+    /// `publisher_url` has no host the check can read.
+    NoHost,
+    /// `publisher_url`'s host is not in `publisher-allowlist.txt`.
+    HostNotAllowed(String),
+}
+
+impl fmt::Display for ReadingProblem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ReadingProblem::Missing(key) => write!(f, "`{key}` is missing or empty"),
+            ReadingProblem::NotHttps => f.write_str("`publisher_url` must start with https://"),
+            ReadingProblem::NoHost => f.write_str("`publisher_url` has no readable host"),
+            ReadingProblem::HostNotAllowed(host) => write!(
+                f,
+                "`publisher_url` host `{host}` is not in publisher-allowlist.txt (official publisher sites only)"
+            ),
+        }
+    }
 }
 
 impl fmt::Display for ErrorKind {
@@ -161,6 +197,14 @@ impl fmt::Display for ErrorKind {
                     "`{id}` uses `{term}` before the master teaches it ({check} gap check{pass}); teach it in the lesson or declare a prerequisite"
                 )
             }
+            ErrorKind::FurtherReading {
+                master,
+                entry,
+                problem,
+            } => write!(
+                f,
+                "master `{master}`, further reading entry {entry}: {problem}"
+            ),
         }
     }
 }

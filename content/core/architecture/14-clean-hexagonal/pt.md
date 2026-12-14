@@ -18,6 +18,11 @@ desc = "A interface mora junto do código que precisa dela, na linguagem do caso
 [techniques.map-at-the-boundary]
 name = "Mapear na fronteira"
 desc = "Converta entre tipos de transporte, armazenamento e domínio na borda, para nenhum tipo externo entrar no centro."
+
+[[further_reading]]
+title = "Clean Architecture"
+author = "Robert C. Martin"
+chapter = "o capítulo sobre a regra da dependência e a parte sobre princípios de componentes"
 +++
 
 # A regra da dependência
@@ -299,10 +304,3 @@ rows = [
 ## incident-crud.txt
 
 {{quiz:c5-incident-1}}
-
-## further-reading.md
-
-```md
-# Para ler mais
-- *Clean Architecture*, Robert C. Martin: o capítulo sobre a regra da dependência e a parte sobre princípios de componentes.
-```

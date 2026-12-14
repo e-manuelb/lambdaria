@@ -900,9 +900,12 @@ pub fn normalize_test(text: &str) -> String {
 
 /// The benchmark output: the `goos`, `goarch`, `pkg` and `cpu` header lines
 /// become fixed values, and each `Benchmark…` line loses its
-/// `-<GOMAXPROCS>` suffix and its `ns/op` value (`N ns/op`), with its
-/// columns joined by one tab. The iteration count, `B/op` and `allocs/op`
-/// stay: they are the facts a lesson teaches.
+/// `-<GOMAXPROCS>` suffix, its `ns/op` value (`N ns/op`) and its `B/op`
+/// value (`N B/op`), with its columns joined by one tab. `B/op` is an
+/// average over the run, so the runtime's own background allocations can
+/// move it a few bytes (64 one run, 69 the next). The iteration count and
+/// `allocs/op` stay: `allocs/op` is a whole-number average that those few
+/// stray bytes do not move, and it is the fact a lesson teaches.
 pub fn normalize_bench(text: &str) -> String {
     let suffix = Regex::new(r"-\d+$").expect("a valid pattern");
     let lines: Vec<String> = text
@@ -940,8 +943,10 @@ fn bench_line(line: &str, suffix: &Regex) -> String {
     let mut index = 0;
     while index < rest.len() {
         match rest.get(index + 1) {
-            Some(&"ns/op") => {
-                columns.push("N ns/op".to_string());
+            // Book ch. 18 (patterns): an or-pattern `|` matches either
+            // unit; `@` binds the matched value to `unit`.
+            Some(unit @ (&"ns/op" | &"B/op")) => {
+                columns.push(format!("N {unit}"));
                 index += 2;
             }
             Some(unit) if unit.contains('/') => {
@@ -2077,7 +2082,7 @@ mod tests {
     fn bench_header_suffix_and_ns_are_normalized() {
         let stdout = "goos: darwin\ngoarch: arm64\ncpu: Apple M4 Pro\nBenchmarkSoma-14    \t    1000\t        28.83 ns/op\t      64 B/op\t       1 allocs/op\nPASS\nok  \tcommand-line-arguments\t0.205s\n";
         let linux = "goos: linux\ngoarch: amd64\npkg: command-line-arguments\ncpu: AMD EPYC 7763 64-Core Processor\nBenchmarkSoma-4   \t1000\t       9.1 ns/op\t      64 B/op\t       1 allocs/op\nPASS\nok  \tcommand-line-arguments\t0.010s\n";
-        let expected = "goos: linux\ngoarch: amd64\ncpu: N\nBenchmarkSoma\t1000\tN ns/op\t64 B/op\t1 allocs/op\nPASS\nok\tcommand-line-arguments\t0.000s";
+        let expected = "goos: linux\ngoarch: amd64\ncpu: N\nBenchmarkSoma\t1000\tN ns/op\tN B/op\t1 allocs/op\nPASS\nok\tcommand-line-arguments\t0.000s";
         let reading = read(Mode::Bench, Some(0), stdout, "", stdout);
         assert!(reading.ends_as_recorded);
         assert_eq!(reading.actual, expected);
@@ -2087,8 +2092,22 @@ mod tests {
         );
         // The `pkg:` line stays a line, with a fixed value.
         assert!(normalize_bench(linux).contains("pkg: command-line-arguments\n"));
-        // The allocation counts stay: they are what a lesson teaches.
-        assert!(normalize_bench(linux).contains("\t64 B/op\t1 allocs/op"));
+        // `B/op` becomes `N`; the allocation count stays: it is what a
+        // lesson teaches.
+        assert!(normalize_bench(linux).contains("\tN B/op\t1 allocs/op"));
+    }
+
+    #[test]
+    fn bench_bytes_per_op_are_normalized() {
+        // The flaky CI run: 69 B/op where the lesson recorded 64.
+        let line = "BenchmarkX\t1000\t123 ns/op\t69 B/op\t1 allocs/op";
+        assert_eq!(
+            normalize_bench(line),
+            "BenchmarkX\t1000\tN ns/op\tN B/op\t1 allocs/op"
+        );
+        // So a recorded 64 and an actual 69 compare equal.
+        let recorded = "BenchmarkX-14\t1000\t11.88 ns/op\t64 B/op\t1 allocs/op";
+        assert_eq!(normalize_bench(recorded), normalize_bench(line));
     }
 
     #[test]

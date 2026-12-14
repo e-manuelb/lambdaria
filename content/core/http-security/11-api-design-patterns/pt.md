@@ -18,6 +18,11 @@ desc = "Um PATCH leva os valores novos e uma máscara que lista os caminhos a ap
 [techniques.operation-resource]
 name = "Recurso de operação para trabalho lento"
 desc = "Uma chamada demorada responde 202 com uma operação que o cliente lê, cancela ou espera, em vez de segurar a conexão."
+
+[[further_reading]]
+title = "API Design Patterns"
+author = "JJ Geewax"
+chapter = "partes 3-4"
 +++
 
 # Recursos, nomes e identificadores
@@ -262,9 +267,3 @@ GET /operations/op-81
 ## incident-export.txt
 
 {{quiz:c5-incident-1}}
-
-## further-reading.md
-
-```md
-Para ir além: API Design Patterns, JJ Geewax, partes 3-4
-```

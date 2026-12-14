@@ -18,6 +18,16 @@ desc = "Uma característica vira requisito quando tem valor, unidade, lugar onde
 [techniques.guard-with-a-check]
 name = "Vigiar com uma verificação"
 desc = "Uma fitness function no pipeline ou em produção falha alto quando uma característica motora escorrega."
+
+[[further_reading]]
+title = "Fundamentals of Software Architecture"
+author = "Mark Richards e Neal Ford"
+chapter = "os capítulos sobre identificar, medir e governar características de arquitetura"
+
+[[further_reading]]
+title = "Software Architecture: The Hard Parts"
+author = "Neal Ford, Mark Richards, Pramod Sadalage e Zhamak Dehghani"
+chapter = "os capítulos sobre análise de trade-offs e quanta"
 +++
 
 # As falácias da computação distribuída
@@ -202,12 +212,3 @@ steps = ["checkout 99,95%", "chama", "serviço de imposto 99,5%", "logo o checko
 ## incident-monday.txt
 
 {{quiz:c5-incident-1}}
-
-## further-reading.md
-
-```md
-# Para ler mais
-- *Fundamentals of Software Architecture*, Mark Richards e Neal Ford: os capítulos sobre identificar, medir e governar características de arquitetura.
-- *Software Architecture: The Hard Parts*, Neal Ford, Mark Richards, Pramod Sadalage e Zhamak Dehghani: os capítulos sobre análise de trade-offs e quanta.
-```
-
