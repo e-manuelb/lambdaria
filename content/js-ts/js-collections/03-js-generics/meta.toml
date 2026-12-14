@@ -1,0 +1,144 @@
+id = "js-generics"
+order = 3
+techniques = ["constrain-with-keyof", "type-the-miss-in-generic-containers", "generic-only-when-it-links-types"]
+topic = "types-memory"
+
+[npc_look]
+skin = "#c58c5f"
+hair = "#4a2f20"
+shirt = "#5b8a4a"
+pants = "#2f3a4d"
+hat = "#b8472f"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["js-unions-and-narrowing"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "primeiro.ts"
+role = "example"
+lang = "typescript"
+command = "node primeiro.ts"
+
+[[chapters.files]]
+name = "explicito.ts"
+role = "example"
+lang = "typescript"
+command = "npx tsc --noEmit"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "campo.ts"
+role = "example"
+lang = "typescript"
+command = "node campo.ts"
+
+[[chapters.files]]
+name = "chave-errada.ts"
+role = "example"
+lang = "typescript"
+command = "npx tsc --noEmit"
+
+[[chapters.files]]
+name = "armadilha-solta.ts"
+role = "trap"
+lang = "typescript"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incidente-ordenar.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "cache.ts"
+role = "example"
+lang = "typescript"
+command = "node cache.ts"
+
+[[chapters.files]]
+name = "resultado.ts"
+role = "example"
+lang = "typescript"
+command = "node resultado.ts"
+
+[[chapters.files]]
+name = "incidente-cache.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "leitura.ts"
+role = "example"
+lang = "typescript"
+command = "node leitura.ts"
+
+[[chapters.files]]
+name = "variancia.ts"
+role = "example"
+lang = "typescript"
+command = "npx tsc --noEmit"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "direto.ts"
+role = "example"
+lang = "typescript"
+command = "node direto.ts"
+
+[[chapters.files]]
+name = "disfarce.ts"
+role = "example"
+lang = "typescript"
+command = "npx tsc --noEmit"
+
+[[chapters.files]]
+name = "armadilha-ambiente.ts"
+role = "trap"
+lang = "typescript"
+slot = "c5-trap-1"
+
+[[chapters.files]]
+name = "incidente-config.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
