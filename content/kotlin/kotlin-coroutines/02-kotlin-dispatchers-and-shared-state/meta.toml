@@ -1,0 +1,135 @@
+id = "kotlin-dispatchers-and-shared-state"
+order = 2
+techniques = ["pick-the-dispatcher-for-the-work", "blocking-work-goes-to-io", "bound-a-resource-with-limited-parallelism", "guard-shared-state-with-mutex-or-atomic"]
+topic = "concurrency"
+
+[npc_look]
+skin = "#b97a56"
+hair = "#4a3a2a"
+shirt = "#2d6a8a"
+pants = "#3b4252"
+hat = "#d4a437"
+beard = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "onde_roda.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc -cp \"libs/*\" onde_roda.kt -d out && java -cp \"out:libs/*\" Onde_rodaKt"
+deps = ["coroutines"]
+
+[[chapters.files]]
+name = "unconfinado.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc -cp \"libs/*\" unconfinado.kt -d out && java -cp \"out:libs/*\" UnconfinadoKt"
+deps = ["coroutines"]
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "bloqueio.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc -cp \"libs/*\" bloqueio.kt -d out && java -cp \"out:libs/*\" BloqueioKt"
+deps = ["coroutines"]
+
+[[chapters.files]]
+name = "movido.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc -cp \"libs/*\" movido.kt -d out && java -cp \"out:libs/*\" MovidoKt"
+deps = ["coroutines"]
+
+[[chapters.files]]
+name = "incidente-travado.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters.files]]
+name = "armadilha-sleep.kt"
+role = "trap"
+lang = "kotlin"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "pico.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc -cp \"libs/*\" pico.kt -d out && java -cp \"out:libs/*\" PicoKt"
+deps = ["coroutines"]
+
+[[chapters.files]]
+name = "um_por_vez.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc -cp \"libs/*\" um_por_vez.kt -d out && java -cp \"out:libs/*\" Um_por_vezKt"
+deps = ["coroutines"]
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "perdida.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc -cp \"libs/*\" perdida.kt -d out && java -cp \"out:libs/*\" PerdidaKt"
+deps = ["coroutines"]
+
+[[chapters.files]]
+name = "segura.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc -cp \"libs/*\" segura.kt -d out && java -cp \"out:libs/*\" SeguraKt"
+deps = ["coroutines"]
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "confinado.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc -cp \"libs/*\" confinado.kt -d out && java -cp \"out:libs/*\" ConfinadoKt"
+deps = ["coroutines"]
+
+[[chapters.files]]
+name = "trava_pausa.kt"
+role = "example"
+lang = "kotlin"
+command = "kotlinc -cp \"libs/*\" trava_pausa.kt"
+deps = ["coroutines"]
