@@ -22,6 +22,11 @@ desc = "Uma chamada feita por um usuário leva o serviço (act) e o usuário (su
 [techniques.log-the-decision]
 name = "Registrar a decisão, não o segredo"
 desc = "O log de auditoria guarda quem, o quê, qual recurso e a decisão, negativas incluídas, e nunca um token, uma senha ou um payload inteiro."
+
+[[further_reading]]
+title = "API Security in Action"
+author = "Neil Madden"
+chapter = "capítulos 3, 6, 8, 9 e 11"
 +++
 
 # Quem pode o quê: papéis, atributos, capabilities
@@ -215,8 +220,6 @@ POST /token
 **D**enial of service: alguém pode esgotar o serviço?
 **E**levation of privilege: alguém pode ganhar direitos?
 Anote cada ameaça, seu controle e o que fica aceito.
-
-Para ir além: API Security in Action, Neil Madden, capítulos 3, 6, 8, 9 e 11
 ```
 
 ```panel

@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use lambdaria_shared::content::Track;
 
 use crate::gaps::GapCheck;
+use crate::run::RunnerKind;
 
 /// A problem in a content file. Loading and checking report a list of
 /// these, never only the first one, so a writer can fix them all at once.
@@ -91,6 +92,42 @@ pub enum ErrorKind {
         id: String,
         term: String,
     },
+    /// An entry of a lesson's `[[further_reading]]` list that breaks a rule.
+    FurtherReading {
+        master: String,
+        /// The entry's position in the list, from 1.
+        entry: usize,
+        problem: ReadingProblem,
+    },
+}
+
+/// What is wrong with one `[[further_reading]]` entry.
+// Book ch. 9 (errors with own types): each rule is a variant, so a test
+// can match the exact problem and `Display` words it once.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ReadingProblem {
+    /// A required key (`title`, `author` or `chapter`) is missing or blank.
+    Missing(&'static str),
+    /// `publisher_url` does not start with `https://`.
+    NotHttps,
+    /// `publisher_url` has no host the check can read.
+    NoHost,
+    /// `publisher_url`'s host is not in `publisher-allowlist.txt`.
+    HostNotAllowed(String),
+}
+
+impl fmt::Display for ReadingProblem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ReadingProblem::Missing(key) => write!(f, "`{key}` is missing or empty"),
+            ReadingProblem::NotHttps => f.write_str("`publisher_url` must start with https://"),
+            ReadingProblem::NoHost => f.write_str("`publisher_url` has no readable host"),
+            ReadingProblem::HostNotAllowed(host) => write!(
+                f,
+                "`publisher_url` host `{host}` is not in publisher-allowlist.txt (official publisher sites only)"
+            ),
+        }
+    }
 }
 
 impl fmt::Display for ErrorKind {
@@ -161,6 +198,14 @@ impl fmt::Display for ErrorKind {
                     "`{id}` uses `{term}` before the master teaches it ({check} gap check{pass}); teach it in the lesson or declare a prerequisite"
                 )
             }
+            ErrorKind::FurtherReading {
+                master,
+                entry,
+                problem,
+            } => write!(
+                f,
+                "master `{master}`, further reading entry {entry}: {problem}"
+            ),
         }
     }
 }
@@ -271,8 +316,8 @@ pub enum RunError {
     Maven(String),
     /// A dependency jar that Maven did not put where expected.
     MissingJar(PathBuf),
-    /// An example of a track that no runner of this run takes.
-    NoRunner(Track),
+    /// An example of a kind that no runner of this run takes.
+    NoRunner(RunnerKind),
     /// A language's toolchain is missing (a JDK, the pinned Rust release),
     /// with what was tried and how to install it.
     Toolchain { track: Track, message: String },
@@ -375,6 +420,18 @@ pub enum RunError {
     Go(String),
     /// The preparation of the Go examples went past its limit.
     GoPrepareTimedOut,
+    /// The shell runner will not run here: as root without the CI opt-in,
+    /// the opt-in without root, or a sandbox that cannot be set up; with
+    /// why.
+    ShellSandbox(String),
+    /// `bash` is missing or is not the pinned release; with what was found.
+    ShellToolchain(String),
+    /// A shell example's command is not `bash <file>`, with the file the
+    /// example's heading names.
+    BadShellCommand { command: String, file: String },
+    /// A shell example's file name that is not a plain file name in its
+    /// folder.
+    BadShellFileName(String),
 }
 
 impl RunError {
@@ -402,8 +459,8 @@ impl fmt::Display for RunError {
             RunError::MissingJar(path) => {
                 write!(f, "Maven did not copy the jar {}", path.display())
             }
-            RunError::NoRunner(track) => {
-                write!(f, "no runner for the {track} examples in this run")
+            RunError::NoRunner(kind) => {
+                write!(f, "no runner for the {kind} examples in this run")
             }
             RunError::Toolchain { track, message } => {
                 write!(
@@ -539,6 +596,21 @@ impl fmt::Display for RunError {
                 f,
                 "`go mod download` and the batch `gofmt` and `go vet` of the Go examples took longer than {:?}",
                 crate::run::go::PREPARE_LIMIT
+            ),
+            RunError::ShellSandbox(message) => {
+                write!(f, "the shell examples cannot run here: {message}")
+            }
+            RunError::ShellToolchain(message) => write!(
+                f,
+                "the shell toolchain for the examples is missing: {message}"
+            ),
+            RunError::BadShellCommand { command, file } => write!(
+                f,
+                "command `{command}`: a shell example runs `bash {file}` only"
+            ),
+            RunError::BadShellFileName(name) => write!(
+                f,
+                "`{name}` cannot be a shell example's file: use a plain file name such as `pipes.sh`"
             ),
         }
     }

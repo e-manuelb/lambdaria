@@ -30,6 +30,11 @@ desc = "Derive a chave do efeito da entrada (origem, partição, offset), nunca 
 [techniques.outbox-through-the-log]
 name = "Outbox pelo log"
 desc = "Insira o evento numa tabela outbox na transação do negócio e deixe o CDC publicá-lo: o tipo escolhe o tópico, o id do agregado a chave, e o id do evento deixa o consumidor descartar repetições."
+
+[[further_reading]]
+title = "Designing Data-Intensive Applications"
+author = "Martin Kleppmann"
+chapter = "capítulo 11"
 +++
 
 # O log guarda o estado
@@ -529,9 +534,3 @@ COMMIT;
 ## incident-schema.txt
 
 {{quiz:c6-incident-1}}
-
-## further-reading.md
-
-```md
-Para ir além: Designing Data-Intensive Applications, Martin Kleppmann, capítulo 11
-```

@@ -9,8 +9,8 @@ use std::collections::BTreeMap;
 use lambdaria_shared::content::{BossId, IslandRef, Lang, SlotId, TechniqueId};
 use lambdaria_shared::lesson::{
     BarView, BossOutline, ChapterView, CodeVariant, FileRoleView, FileView, FlowStepView,
-    IslandOutline, LessonView, MasterOutline, NpcLookView, Outline, PanelKindView, PanelView,
-    TechniqueView, TrackOutline,
+    FurtherReadingView, IslandOutline, LessonView, MasterOutline, NpcLookView, Outline,
+    PanelKindView, PanelView, TechniqueView, TrackOutline,
 };
 
 use crate::lesson::{
@@ -27,7 +27,7 @@ use crate::quiz::Boss;
 /// (ADR 029); this number is folded into the content digest
 /// (`bundle::content_digest`), so a release that only changes code still
 /// writes fresh views instead of keeping JSONB built by the old code.
-pub const BUNDLE_FORMAT_VERSION: u32 = 3;
+pub const BUNDLE_FORMAT_VERSION: u32 = 4;
 
 /// One master's lesson in `lang`. `atlas_url` is `atlas_base` joined with
 /// the master's `atlas_page`, only when both exist (spec 6.5).
@@ -88,6 +88,17 @@ pub fn lesson(master: &Master, lang: Lang, atlas_base: Option<&str>) -> LessonVi
         atlas_url,
         techniques,
         chapters,
+        further_reading: text
+            .front
+            .further_reading
+            .iter()
+            .map(|reading| FurtherReadingView {
+                title: reading.title.clone(),
+                author: reading.author.clone(),
+                chapter: reading.chapter.clone(),
+                publisher_url: reading.publisher_url.clone(),
+            })
+            .collect(),
     }
 }
 

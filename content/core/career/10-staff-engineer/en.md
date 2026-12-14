@@ -22,6 +22,11 @@ desc = "On a stalled project, find the single blocker and its owner, then fix th
 [techniques.teach-in-the-open]
 name = "Teach in the open"
 desc = "Write an answer once in a shared place and link it, so the reasoning scales past the people you can talk to."
+
+[[further_reading]]
+title = "The Staff Engineer's Path"
+author = "Tanya Reilly"
+chapter = "chapters 2 to 6 and 8"
 +++
 
 # The role: scope, shape, focus
@@ -272,10 +277,3 @@ rows = [
 ## incident-help.txt
 
 {{quiz:c6-incident-1}}
-
-## further-reading.md
-
-```md
-# Further reading
-- *The Staff Engineer's Path*, Tanya Reilly, chapters 2 to 6 and 8.
-```

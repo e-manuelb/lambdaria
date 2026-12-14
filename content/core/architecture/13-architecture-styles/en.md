@@ -18,6 +18,11 @@ desc = "Cut the system into modules by business area before cutting by technical
 [techniques.one-style-per-quantum]
 name = "One style per quantum"
 desc = "Parts with different drivers may use different styles; the style belongs to the part, not to the company."
+
+[[further_reading]]
+title = "Fundamentals of Software Architecture"
+author = "Mark Richards and Neal Ford"
+chapter = "the chapters on architecture styles and on choosing one"
 +++
 
 # Layered and modular monolith
@@ -186,10 +191,3 @@ lines = [
 ## incident-mandate.txt
 
 {{quiz:c5-incident-1}}
-
-## further-reading.md
-
-```md
-# Further reading
-- *Fundamentals of Software Architecture*, Mark Richards and Neal Ford: the chapters on architecture styles and on choosing one.
-```

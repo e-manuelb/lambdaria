@@ -17,7 +17,7 @@ use serde::Deserialize;
 
 use crate::error::{ContentError, ErrorKind};
 use crate::lesson::{ContentTree, toml_error};
-use crate::run::{self, Example};
+use crate::run::{self, Example, RunnerKind};
 
 /// Where the list lives, relative to the repository root.
 pub const VARIES_FILE: &str = "crates/content/data/run-examples-varies.toml";
@@ -58,7 +58,7 @@ impl VariesEntry {
         // here the track the list had before it had a `track` key.
         self.master == example.master
             && self.file == example.file_name
-            && self.track.unwrap_or(Track::Java) == example.track
+            && RunnerKind::Track(self.track.unwrap_or(Track::Java)) == example.kind
     }
 }
 
@@ -224,7 +224,7 @@ mod tests {
 
     fn example(master: &str, file: &str, track: Track) -> Example {
         Example {
-            track,
+            kind: RunnerKind::Track(track),
             lang: String::new(),
             path: PathBuf::from("pt.md"),
             master: master.to_string(),

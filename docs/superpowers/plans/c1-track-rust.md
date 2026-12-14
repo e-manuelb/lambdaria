@@ -525,7 +525,7 @@ The PT names are proposals. Conteúdo adds them to `content/GLOSSARY.md` in Task
   - So progress, receipts and reviews, which count chapters per master (`ChapterProgress.required_done`), stay as they are, and `required_chapters` is the same for every track.
   - Slot ids of a variant are new ids, unique within the master.
   - The `check` validates for each variant what it validates for a chapter: parity, line counts, note keys and lesson-only lengths.
-- **Track title.** A master may give a per-track title in its front matter, used when every required chapter of the master is language-bound (for example `algo-java`). This depends on open question 2.
+- **Track title.** A master may give a per-track title in its front matter, used when every required chapter of the master is language-bound (for example `algo-java`).
 - **The view and the client.**
   - `LessonView` carries every variant.
   - The client picks the chapter and the file variant for the player's track with the existing `pick_variant` rule: the player's track, else the neutral one, else the original with the existing notice.
@@ -1078,7 +1078,7 @@ These start after Tasks 3 and 4 are on `main`. One task is one batch of 3–5 ma
 | Task | Core island | Masters (NN) | Bound chapters to write in Rust | Notes |
 |---|---|---|---|---|
 | 44 | Networking + AI | networking 01–03, ai 01–02 | 2 (networking 02, 03) | first batch: the Tech Lead reviews it before the next starts |
-| 45 | Algorithms | 01–04 | about 7 (`algo-java`, `algo-binary-search`, `algo-memory`) | `algo-java` follows open question 2 |
+| 45 | Algorithms | 01–04 | about 7 (`algo-java`, `algo-binary-search`, `algo-memory`) | |
 | 46 | Algorithms | 05–08 | about 4 | |
 | 47 | Algorithms | 09–12 | 0 | |
 | 48 | Algorithms | 13–15 | about 4 (`algo-concurrent`) | |
@@ -1222,9 +1222,7 @@ One at a time, each with the Tech Lead's recommendation.
    - **Recommendation:** this is the same decision as the M3 budget question already with the owner (M3 Tasks 17–19). The Tech Lead recommends raising the client budget to **600,000 B gzip**, which covers M3's remaining screens and this highlighter (expected ≤ 10,000 B, written as keyword tables so the next tracks reuse the same code and cost less).
    - Until you decide, Rust code shows without colors, and nothing else waits on it.
 2. **The six core masters that are mostly about Java:** `algo-java`, `algo-collections`, `algo-concurrent`, `coding-practical-java` (Algorithms), `orm-jpa-n1` (Data) and `fin-money` (Fintech). C0 left this to C1 (C0 open question 5).
-   - **Recommendation:** keep them in the core, and give each a Rust chapter variant and a Rust title ("Rust for algorithms", "Money in Rust", ...).
-   - Boss requirements, the Atlas order and Java players' progress stay as they are.
-   - Moving them into the tracks would change the requirements of the bosses that need them, and split each topic across ten tracks.
+   - **Decided by the Tech Lead on 2026-12-14 (owner's delegation for that night; the owner may change it):** keep `algo-java`, `algo-collections`, `algo-concurrent`, `coding-practical-java`, `orm-jpa-n1` and `fin-money` in the core. Each gets a Rust chapter variant and a Rust per-track title (for example "Rust for algorithms", "Money in Rust"). Boss requirements, the Atlas order and Java players' progress stay as they are.
 
 ---
 

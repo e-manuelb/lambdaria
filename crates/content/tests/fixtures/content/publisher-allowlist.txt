@@ -1,0 +1,4 @@
+# Test fixture: the publisher domains a `publisher_url` may point at.
+# One domain per line; subdomains are allowed too.
+example-press.com
+books.example.org

@@ -110,8 +110,3 @@ name = "incidente-replicacao.log"
 role = "incident"
 lang = "log"
 slot = "c5-incident-1"
-
-[[chapters.files]]
-name = "further-reading.md"
-role = "idea"
-lang = "md"

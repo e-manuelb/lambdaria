@@ -26,6 +26,11 @@ desc = "Copy data only from a named owner, by events, and write down how old the
 [techniques.read-only-what-you-use]
 name = "Read only what you use"
 desc = "A consumer takes the fields it needs and ignores the rest, so the provider can add fields safely."
+
+[[further_reading]]
+title = "Software Architecture: The Hard Parts"
+author = "Neal Ford, Mark Richards, Pramod Sadalage and Zhamak Dehghani"
+chapter = "the chapters on service granularity, data ownership and distributed data access"
 +++
 
 # When to split, when to merge
@@ -343,10 +348,3 @@ tolerant: Message[id=B2, cents=480]
 ## incident-unit.txt
 
 {{quiz:c5-incident-1}}
-
-## further-reading.md
-
-```md
-# Further reading
-- *Software Architecture: The Hard Parts*, Neal Ford, Mark Richards, Pramod Sadalage and Zhamak Dehghani: the chapters on service granularity, data ownership and distributed data access.
-```

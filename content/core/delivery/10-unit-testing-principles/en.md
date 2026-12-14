@@ -26,6 +26,11 @@ desc = "Decisions live in pure code tested by its output; a thin shell reads, ca
 [techniques.schema-from-migrations]
 name = "Test schema from the migrations"
 desc = "The integration test builds its database by running the same migrations as production, never from the model or a hand-made script."
+
+[[further_reading]]
+title = "Unit Testing Principles, Practices, and Patterns"
+author = "Vladimir Khorikov"
+chapter = "chapters 4-7 and 11"
 +++
 
 # Four marks on the scale
@@ -510,9 +515,3 @@ ALTER TABLE orders ADD COLUMN status TEXT NOT NULL DEFAULT 'new';
 ## incident-flag.log
 
 {{quiz:c7-incident-1}}
-
-## further-reading.md
-
-```md
-Further reading: Unit Testing Principles, Practices, and Patterns, Vladimir Khorikov, chapters 4-7 and 11
-```

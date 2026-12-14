@@ -26,6 +26,8 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use lambdaria_shared::content::Track;
+
+use super::RunnerKind;
 use regex::Regex;
 use serde::Deserialize;
 
@@ -1064,8 +1066,8 @@ impl Runner for JsTsRunner {
     // Java, Rust, Kotlin and Python runners, so `runners()` holds a
     // `Box<dyn Runner>` of this type next to theirs and the shared loop
     // calls it without knowing it is JavaScript.
-    fn track(&self) -> Track {
-        Track::JsTs
+    fn kind(&self) -> RunnerKind {
+        RunnerKind::Track(Track::JsTs)
     }
 
     /// Runs `node --version` and `npm --version`: the releases of
@@ -1125,7 +1127,7 @@ impl Runner for JsTsRunner {
         timeout: Duration,
     ) -> Result<Verdict, RunError> {
         let Some(prepared) = self.prepared.get(&index) else {
-            return Err(RunError::NoRunner(Track::JsTs));
+            return Err(RunError::NoRunner(RunnerKind::Track(Track::JsTs)));
         };
         // A run or test example with a type error fails without running:
         // only a type-check example may show `tsc` errors.
@@ -1222,7 +1224,7 @@ mod tests {
             _ => "javascript",
         };
         Example {
-            track: Track::JsTs,
+            kind: RunnerKind::Track(Track::JsTs),
             lang: lang.to_string(),
             path: PathBuf::from("pt.md"),
             master: "js-ts/js-basics/01-hello".to_string(),
@@ -1281,7 +1283,7 @@ mod tests {
     fn names_of(examples: &[Example]) -> Vec<&str> {
         examples
             .iter()
-            .filter(|example| example.track == Track::JsTs)
+            .filter(|example| example.kind == RunnerKind::Track(Track::JsTs))
             .map(|example| example.file_name.as_str())
             .collect()
     }
@@ -1313,15 +1315,15 @@ mod tests {
         // both JavaScript.
         let langs: BTreeSet<&str> = examples
             .iter()
-            .filter(|example| example.track == Track::JsTs)
+            .filter(|example| example.kind == RunnerKind::Track(Track::JsTs))
             .map(|example| example.lang.as_str())
             .collect();
         assert_eq!(langs, BTreeSet::from(["javascript", "js", "typescript"]));
-        let tracks: Vec<Track> = runners().iter().map(|runner| runner.track()).collect();
-        assert!(tracks.contains(&Track::JsTs), "{tracks:?}");
+        let kinds: Vec<RunnerKind> = runners().iter().map(|runner| runner.kind()).collect();
+        assert!(kinds.contains(&RunnerKind::Track(Track::JsTs)), "{kinds:?}");
         assert_eq!(
-            JsTsRunner::new(PathBuf::from("node"), PathBuf::from("npm")).track(),
-            Track::JsTs
+            JsTsRunner::new(PathBuf::from("node"), PathBuf::from("npm")).kind(),
+            RunnerKind::Track(Track::JsTs)
         );
     }
 
@@ -1332,7 +1334,9 @@ mod tests {
             let examples = collect(&tree, Lang::Pt, None);
             assert!(!examples.is_empty());
             assert!(
-                examples.iter().all(|example| example.track != Track::JsTs),
+                examples
+                    .iter()
+                    .all(|example| example.kind != RunnerKind::Track(Track::JsTs)),
                 "{name}"
             );
         }
@@ -1342,7 +1346,8 @@ mod tests {
         assert!(
             examples
                 .iter()
-                .any(|example| example.track == Track::Java && example.file_name == "Total.java")
+                .any(|example| example.kind == RunnerKind::Track(Track::Java)
+                    && example.file_name == "Total.java")
         );
     }
 
@@ -2009,7 +2014,8 @@ mod tests {
             let variant = examples
                 .iter()
                 .find(|example| {
-                    example.master == "core/money/01-cents" && example.track == Track::JsTs
+                    example.master == "core/money/01-cents"
+                        && example.kind == RunnerKind::Track(Track::JsTs)
                 })
                 .expect("the TypeScript variant is an example");
             assert_eq!(variant.file_name, name);
@@ -2030,12 +2036,12 @@ mod tests {
         )
         .unwrap();
         list.mark(&mut examples);
-        let marked: Vec<(&str, Track)> = examples
+        let marked: Vec<(&str, RunnerKind)> = examples
             .iter()
             .filter(|example| example.varies.is_some())
-            .map(|example| (example.file_name.as_str(), example.track))
+            .map(|example| (example.file_name.as_str(), example.kind))
             .collect();
-        assert_eq!(marked, [("soma.ts", Track::JsTs)]);
+        assert_eq!(marked, [("soma.ts", RunnerKind::Track(Track::JsTs))]);
     }
 
     #[cfg(unix)]
