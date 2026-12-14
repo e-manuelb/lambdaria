@@ -32,7 +32,7 @@ desc = "`as` só manda o verificador olhar para o outro lado. Mantenha o dado de
 - `A | B` é uma union: o valor é um `A` ou um `B`. Até você checar qual, só pode usar o que os dois têm.
 - Um tipo literal tem exatamente um valor: `"vermelha"` ou `3`. Uma union de literais é uma lista fechada, como `"vermelha" | "verde" | "apagada"`, e o verificador recusa qualquer outro texto.
 - Com `strict` ligado (`strictNullChecks`), `undefined` e `null` não pertencem a nenhum outro tipo. Um valor que pode faltar diz isso: `number | undefined`.
-- `Map.get`, uma propriedade opcional (`rotulo?: string`) e a busca em um array dão um tipo com `undefined`. Ler o `.length` dele é erro de compilação até você checar.
+- `Map.get`, uma propriedade opcional (`rotulo?: string`) e o `Array.prototype.find` dão um tipo com `undefined`. Ler o `.length` dele é erro de compilação até você checar.
 - Uma union existe só nos tipos. Na execução há apenas o valor, então nada confere se o seu código não conferir.
 - Veja o TypeScript Handbook, "Everyday Types".
 ```

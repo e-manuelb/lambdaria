@@ -36,7 +36,7 @@ desc = "Two ids that are both strings are interchangeable to the checker. Give e
 - Put the parsed value in an `unknown` variable, and the compiler asks for the check.
 - A guard `value is Order` must check every field of the type. One that checks less is a lie the compiler believes.
 - Compare, in Lambdaria's Rust, `crates/shared/src/protocol.rs`: serde decodes `ClientMsg` and refuses what does not fit.
-- See the TS Handbook, "Everyday Types", and Node.js docs, "Modules: TypeScript".
+- See the TS Handbook, "Everyday Types".
 ```
 
 ```notes

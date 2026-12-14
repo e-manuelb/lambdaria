@@ -128,9 +128,9 @@ ab AB
 ```
 
 ```notes
-2 = "Três ferramentas rasas, uma regra."
-3 = "O primeiro nível é novo, o segundo é compartilhado."
-6 = "O tipo pode dizer `Lampiao`, mas o valor é um objeto simples."
+3 = "Três ferramentas rasas, uma regra."
+4 = "O primeiro nível é novo, o segundo é compartilhado."
+7 = "O tipo pode dizer `Lampiao`, mas o valor é um objeto simples."
 ```
 
 ## rasa.ts
@@ -224,10 +224,10 @@ DataCloneError
 ```
 
 ```notes
-2 = "Um objeto congelado ainda pode guardar um array vivo."
-3 = "Apagado: na execução não existe `readonly`."
-4 = "Uma visão só mostra o array, não o protege."
-5 = "O compilador deixa isto passar, e por isso a trava em tempo de execução importa."
+3 = "Um objeto congelado ainda pode guardar um array vivo."
+4 = "Apagado: na execução não existe `readonly`."
+5 = "Uma visão só mostra o array, não o protege."
+6 = "O compilador deixa isto passar, e por isso a trava em tempo de execução importa."
 ```
 
 ## congela.ts
@@ -314,17 +314,17 @@ somente_leitura.ts(8,6): error TS2540: Cannot assign to '0' because it is a read
 - Um valor é alcançável se uma cadeia de referências leva até ele. Pôr um nome em `null` não libera nada enquanto sobrar outra referência.
 - Um `Map` guarda chaves e valores com força: enquanto o `Map` vive, seus objetos-chave continuam alcançáveis.
 - Um `WeakMap` guarda as chaves de forma fraca. Quando nada mais alcança o objeto-chave, a entrada também pode ir.
-- Um `WeakMap` só aceita objetos como chave. Ele não tem `size` e não dá para percorrê-lo, porque o coletor decide quando as entradas somem.
+- Um `WeakMap` só aceita objetos (e símbolos não registrados) como chave. Ele não tem `size` e não dá para percorrê-lo, porque o coletor decide quando as entradas somem.
 - Use um `WeakMap` para dados que pertencem a um objeto e devem viver tanto quanto ele: contadores, caches, anotações.
 - Nunca escreva código que dependa de quando o coletor roda.
 - Veja a MDN, "Memory management" e "WeakMap".
 ```
 
 ```notes
-2 = "Alcançável: algum nome vivo chega lá."
-3 = "Enquanto o `Map` vive, suas chaves também."
-4 = "As entradas seguem a vida da chave."
-5 = "Sem `size`: a resposta mudaria sob seus pés."
+3 = "Alcançável: algum nome vivo chega lá."
+4 = "Enquanto o `Map` vive, suas chaves também."
+5 = "As entradas seguem a vida da chave."
+6 = "Sem `size`: a resposta mudaria sob seus pés."
 ```
 
 ## alcancavel.ts
@@ -398,17 +398,17 @@ false function
 ```
 
 ```notes
-2 = "O objeto é compartilhado."
-3 = "Um nome novo para o objeto, nada mais."
-4 = "Primitivos entram como cópia, então isto é seguro."
-5 = "Onde o objeto padrão é criado decide quem o compartilha."
+3 = "O objeto é compartilhado."
+4 = "Um nome novo para o objeto, nada mais."
+5 = "Primitivos entram como cópia, então isto é seguro."
+6 = "Onde o objeto padrão é criado decide quem o compartilha."
 ```
 
 ## argumentos.ts
 
 ```typescript
 type Pedido = { itens: string[] };
-function addGorjeta(pedido: Pedido): void {
+function darGorjeta(pedido: Pedido): void {
   pedido.itens.push("gorjeta");
 }
 function zerar(pedido: Pedido): void {
@@ -419,7 +419,7 @@ function somar(n: number): void {
 }
 const pedido: Pedido = { itens: ["cha"] };
 let conta = 1;
-addGorjeta(pedido);
+darGorjeta(pedido);
 zerar(pedido);
 somar(conta);
 console.log(pedido.itens, conta);

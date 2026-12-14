@@ -128,9 +128,9 @@ ab AB
 ```
 
 ```notes
-2 = "Three shallow tools, one rule."
-3 = "Level one is new, level two is shared."
-6 = "The type may say `Lamp`, but the value is a plain object."
+3 = "Three shallow tools, one rule."
+4 = "Level one is new, level two is shared."
+7 = "The type may say `Lamp`, but the value is a plain object."
 ```
 
 ## shallow.ts
@@ -224,10 +224,10 @@ DataCloneError
 ```
 
 ```notes
-2 = "A frozen object can still hold a living array."
-3 = "Erased: at run time there is no `readonly`."
-4 = "A view only shows the array, it does not protect it."
-5 = "The compiler lets this through, which is why the run-time lock matters."
+3 = "A frozen object can still hold a living array."
+4 = "Erased: at run time there is no `readonly`."
+5 = "A view only shows the array, it does not protect it."
+6 = "The compiler lets this through, which is why the run-time lock matters."
 ```
 
 ## freeze.ts
@@ -314,17 +314,17 @@ readonly.ts(8,6): error TS2540: Cannot assign to '0' because it is a read-only p
 - A value is reachable if a chain of references leads to it. Setting one name to `null` frees nothing while another reference remains.
 - A `Map` holds its keys and values strongly: while the `Map` lives, its key objects stay reachable.
 - A `WeakMap` holds its keys weakly. When nothing else reaches a key object, the entry may go too.
-- A `WeakMap` accepts only objects as keys. It has no `size` and cannot be looped over, because the collector decides when entries vanish.
+- A `WeakMap` accepts only objects (and non-registered symbols) as keys. It has no `size` and cannot be looped over, because the collector decides when entries vanish.
 - Use a `WeakMap` for data that belongs to an object and should live as long as it does: counters, caches, notes.
 - Never write code that depends on when the collector runs.
 - See MDN, "Memory management" and "WeakMap".
 ```
 
 ```notes
-2 = "Reachable means some live name can get there."
-3 = "While the `Map` is alive, so are its keys."
-4 = "Entries follow the key's life."
-5 = "No `size`, since the answer would change under you."
+3 = "Reachable means some live name can get there."
+4 = "While the `Map` is alive, so are its keys."
+5 = "Entries follow the key's life."
+6 = "No `size`, since the answer would change under you."
 ```
 
 ## reachable.ts
@@ -398,10 +398,10 @@ false function
 ```
 
 ```notes
-2 = "The object is shared."
-3 = "A new name for the object, nothing more."
-4 = "Primitives are copied in, so this is safe."
-5 = "Where the default object is created decides who shares it."
+3 = "The object is shared."
+4 = "A new name for the object, nothing more."
+5 = "Primitives are copied in, so this is safe."
+6 = "Where the default object is created decides who shares it."
 ```
 
 ## args.ts

@@ -32,7 +32,7 @@ desc = "`as` only tells the checker to look away. Keep outside data as `unknown`
 - `A | B` is a union: the value is an `A` or a `B`. Until you check which, you may use only what both have.
 - A literal type has exactly one value: `"red"` or `3`. A union of literals is a closed list, such as `"red" | "green" | "off"`, and the checker refuses any other text.
 - With `strict` on (`strictNullChecks`), `undefined` and `null` belong to no other type. A value that may be missing says so: `number | undefined`.
-- `Map.get`, an optional property (`label?: string`) and an array lookup all give a type with `undefined` in it. Reading `.length` of it is a compile error until you check.
+- `Map.get`, an optional property (`label?: string`) and `Array.prototype.find` all give a type with `undefined` in it. Reading `.length` of it is a compile error until you check.
 - A union exists only in the types. At run time there is just the value, so nothing checks it unless your code does.
 - See the TypeScript Handbook, "Everyday Types".
 ```

@@ -354,7 +354,7 @@ red 2 1
 4 = "A union of literals: types only, erased."
 5 = "A plain object. `as const` is erased, the object stays."
 6 = "The same name as the object, as a type: erased."
-9 = "A plain field declaration: erased, since it only describes the shape."
+9 = "A plain field declaration. The `: string[]` annotation is erased; the field stays."
 11 = "The assignment is runtime code, written by hand."
 ```
 

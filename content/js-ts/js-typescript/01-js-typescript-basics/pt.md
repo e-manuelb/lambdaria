@@ -354,7 +354,7 @@ vermelho 2 1
 4 = "Uma união de literais: só tipos, apagada."
 5 = "Um objeto comum. O `as const` é apagado, o objeto fica."
 6 = "O mesmo nome do objeto, como tipo: apagado."
-9 = "Declaração de campo comum: apagada, só descreve o formato."
+9 = "Declaração de campo comum. A anotação `: string[]` é apagada; o campo fica."
 11 = "A atribuição é código de execução, escrito à mão."
 ```
 
