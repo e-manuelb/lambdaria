@@ -1,0 +1,102 @@
+id = "production-readiness"
+order = 7
+techniques = ["review-before-launch", "survive-losing-one", "bound-every-result"]
+
+[npc_look]
+skin = "#c68e63"
+hair = "#3a2a22"
+shirt = "#8a3b2b"
+pants = "#2f3640"
+glasses = true
+glasses_color = "#e0b020"
+hair_style = "long"
+
+[[chapters]]
+index = 1
+prerequisites = ["resilience", "reliability"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incident-review.txt"
+role = "incident"
+lang = "text"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+prerequisites = ["resilience", "scaling"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Chain.java"
+role = "example"
+lang = "java"
+command = "java Chain.java"
+
+[[chapters.files]]
+name = "trap-sizing.java"
+role = "trap"
+lang = "java"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incident-consumers.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+prerequisites = ["resilience"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Page.java"
+role = "example"
+lang = "java"
+command = "java Page.java"
+
+[[chapters.files]]
+name = "trap-all-rows.java"
+role = "trap"
+lang = "java"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incident-export.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+extra = true
+prerequisites = ["reliability"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incident-drill.txt"
+role = "incident"
+lang = "text"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "further-reading.md"
+role = "idea"
+lang = "md"

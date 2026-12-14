@@ -1,0 +1,338 @@
++++
+title = "Transport and performance"
+npc = "Master Dora Maré"
+hello = [
+  "The tide doesn't care how wide the channel is, newcomer. A boat that leaves slow arrives slow.",
+  "Before you buy a bigger dock, count how many times the boat must cross, and how much it may carry each time.",
+]
+after = "Wide channel, slow boat, long trip: name which one is costing you before you pay for any of them."
+
+[techniques.fit-first-flight]
+name = "Fit the first flight"
+desc = "A new connection starts with a small window of about 14 KB. Keep the first response and the handshake inside it, compress, and reuse warm connections."
+
+[techniques.h3-with-tcp-fallback]
+name = "HTTP/3 beside HTTP/2"
+desc = "Offer HTTP/3 where UDP gets through and keep HTTP/2 over TCP listening for the clients that can't reach it."
+
+[techniques.resume-tls-sessions]
+name = "Resume TLS sessions"
+desc = "Session tickets let a returning client skip the certificate and the heavy math. All instances share the ticket key, rotated on a schedule, and the chain sent is short."
+
+[techniques.window-fits-the-pipe]
+name = "The window fits the pipe"
+desc = "Throughput is at most window / RTT. On a long fast path, let the window reach the bandwidth-delay product, or split the transfer over parallel connections."
++++
+
+# The first flight
+
+- TCP starts small and doubles its window every round trip: slow start.
+- The first flight is about 10 segments, close to 14 KB. A response that fits in it takes one round trip.
+- Fewer bytes and a warm connection help a short transfer. A faster link doesn't.
+
+## ideia.md
+
+```md
+# The first flight
+**TCP** doesn't know how much the path can carry, so a new connection starts small.
+The **congestion window** is how much data may be in flight, not yet confirmed.
+**Slow start**: the window begins at about 10 segments and doubles each round trip while nothing is lost.
+A **segment** carries about 1,460 bytes, so the **first flight** is about 14 KB.
+A response that fits in the first flight arrives in one round trip. Each doubling after that costs another.
+So **compress** the response and trim what isn't needed: fewer bytes can mean one round trip less.
+A **warm connection** keeps the window it grew, so the pool saves slow start too.
+A lost packet makes TCP shrink the window: it reads loss as congestion.
+```
+
+```notes
+4 = "Ten segments is the common default in current systems. The value can be configured."
+8 = "A connection that sat idle for a while may be sent back to a small window."
+```
+
+## SlowStart.java
+
+```java
+public class SlowStart {
+    static final int MSS = 1460;
+    static final int INIT_WINDOW = 10;
+    static final int WARM_WINDOW = 64;
+    static final int RTT_MS = 50;
+    static final int SETUP_RTTS = 2;
+
+    static int rounds(int bytes, int window) {
+        int rounds = 0;
+        long sent = 0;
+        while (sent < bytes) {
+            sent += (long) window * MSS;
+            window *= 2;
+            rounds++;
+        }
+        return rounds;
+    }
+
+    public static void main(String[] args) {
+        int[] sizes = {8_000, 14_000, 15_000, 60_000, 200_000};
+        System.out.println("bytes   new connection   warm connection");
+        for (int bytes : sizes) {
+            int cold = rounds(bytes, INIT_WINDOW);
+            int warm = rounds(bytes, WARM_WINDOW);
+            System.out.printf("%-7d %d RTT, %3d ms      %d RTT, %3d ms%n",
+                bytes, cold, (SETUP_RTTS + cold) * RTT_MS,
+                warm, warm * RTT_MS);
+        }
+    }
+}
+```
+
+```output
+bytes   new connection   warm connection
+8000    1 RTT, 150 ms      1 RTT,  50 ms
+14000   1 RTT, 150 ms      1 RTT,  50 ms
+15000   2 RTT, 200 ms      1 RTT,  50 ms
+60000   3 RTT, 250 ms      1 RTT,  50 ms
+200000  4 RTT, 300 ms      2 RTT, 100 ms
+```
+
+```notes
+3 = "The first flight: 10 segments of 1,460 bytes, about 14,600 bytes."
+6 = "TCP handshake plus the TLS 1.3 handshake: two round trips before the request."
+13 = "Slow start: the window doubles every round trip. The model has no loss and no receiver limit."
+```
+
+## incidente-relatorio.log
+
+{{quiz:c1-incident-1}}
+
+# One queue, one stall
+
+- Head-of-line blocking: one late item holds back everything behind it.
+- HTTP/2 puts many streams on one TCP connection, and TCP delivers in order: one lost packet stalls every stream.
+- QUIC orders each stream on its own: a loss stalls only that stream.
+
+## ideia.md
+
+```md
+# One queue, one stall
+**Head-of-line blocking**: an item that arrives late holds back everything queued behind it.
+**HTTP/1.1**: one response at a time on a connection. A slow one blocks the rest, so browsers open several connections.
+**HTTP/2**: many **streams** share one connection, and their responses interleave.
+But **TCP** hands bytes to the application **in order**. After a lost packet, everything behind it waits for the resend, in every stream.
+**QUIC**, the transport under HTTP/3, orders each stream on its own: a loss stalls only that stream.
+A stall costs at least **one RTT**: time to notice the loss and get the resend.
+On a clean path the difference is invisible. On a lossy one it shows in the slowest requests.
+```
+
+```notes
+5 = "TCP sees one byte stream. It doesn't know where one HTTP/2 stream ends and the next begins."
+```
+
+## HeadOfLine.java
+
+```java
+import java.util.*;
+
+public class HeadOfLine {
+    static final int ONE_WAY_MS = 25;
+    static final int RTT_MS = 50;
+
+    record Packet(char stream, int sentAt, boolean lost) {
+        int arrival() {
+            return sentAt + ONE_WAY_MS + (lost ? RTT_MS : 0);
+        }
+    }
+
+    public static void main(String[] args) {
+        List<Packet> wire = new ArrayList<>();
+        int sentAt = 0;
+        for (int seq = 1; seq <= 4; seq++) {
+            for (char stream : new char[]{'A', 'B', 'C'}) {
+                boolean lost = stream == 'B' && seq == 2;
+                wire.add(new Packet(stream, sentAt++, lost));
+            }
+        }
+        Map<Character, Integer> oneQueue = new TreeMap<>();
+        Map<Character, Integer> perStream = new TreeMap<>();
+        Map<Character, Integer> lastOfStream = new HashMap<>();
+        int running = 0;
+        for (Packet p : wire) {
+            running = Math.max(running, p.arrival());
+            oneQueue.put(p.stream(), running);
+            int prev = lastOfStream.getOrDefault(p.stream(), 0);
+            int done = Math.max(prev, p.arrival());
+            lastOfStream.put(p.stream(), done);
+            perStream.put(p.stream(), done);
+        }
+        System.out.println("stream  one queue  queue per stream");
+        for (char s : oneQueue.keySet())
+            System.out.printf("%c       %4d ms    %4d ms%n",
+                s, oneQueue.get(s), perStream.get(s));
+    }
+}
+```
+
+```output
+stream  one queue  queue per stream
+A         79 ms      34 ms
+B         79 ms      79 ms
+C         79 ms      36 ms
+```
+
+```notes
+18 = "Only the second packet of stream B is lost. It arrives one RTT late."
+27 = "One queue: nothing is delivered before everything sent earlier has arrived."
+30 = "One queue per stream: wait only for this stream's earlier packets."
+```
+
+## incidente-celular.log
+
+{{quiz:c2-incident-1}}
+
+# HTTP/2, HTTP/3 and the fallback
+
+- HTTP/2 uses one connection per origin and compresses repeated headers.
+- HTTP/3 runs on QUIC, over UDP: one handshake instead of two, and a connection id that outlives an address change.
+- UDP can be blocked, so HTTP/2 over TCP stays as the fallback.
+
+## ideia.md
+
+```md
+# HTTP/2, HTTP/3 and the fallback
+**HTTP/2** keeps one connection per origin and sends many requests on it as streams.
+**Header compression**: headers repeated on every request, such as cookies, travel as short references.
+**HTTP/3** runs over **QUIC**, which is built on UDP.
+QUIC joins the transport and TLS 1.3 handshakes into **one**: a new connection is ready after 1 RTT, against 2 for TCP plus TLS.
+A QUIC connection has a **connection id**, so a phone that moves from Wi-Fi to mobile data keeps its connection.
+Some networks block or throttle UDP, so a client that can't reach HTTP/3 must use HTTP/2 over TCP.
+Keep **both**: HTTP/3 where it works, HTTP/2 over TCP as the **fallback**.
+```
+
+```notes
+3 = "HTTP/2 names this HPACK. HTTP/3 uses a variant called QPACK."
+5 = "TLS 1.3 is part of QUIC, not a layer added on top."
+```
+
+## incidente-udp.log
+
+{{quiz:c3-incident-1}}
+
+# The price of TLS
+
+- A full handshake costs round trips and CPU: 1 RTT in TLS 1.3, 2 in TLS 1.2.
+- A session ticket lets a returning client skip the certificate. Instances behind a balancer share the ticket key.
+- The certificate chain travels in the first flight: extras cost bytes and can cost a round trip.
+
+## ideia.md
+
+```md
+# The price of TLS
+A full **TLS handshake** costs round trips and CPU: 1 RTT in TLS 1.3, 2 in TLS 1.2.
+The server sends its **certificate chain**: its own certificate plus the **intermediates**, but not the root, which clients already hold.
+Those bytes fill the first flight. A chain that is too big, or has extras, uses up the window and may cost one more round trip.
+**Session resumption**: after a handshake, the server hands out a **session ticket**, a sealed note with the session's secrets.
+A returning client sends it back and skips the certificate check and the public-key math.
+In TLS 1.2 that saves a round trip. In TLS 1.3 it saves bytes and CPU, and the handshake still takes 1 RTT.
+The ticket is sealed with a **ticket key**. Instances behind a balancer must **share** it, or a ticket from one is useless on another.
+Rotate the ticket key on a schedule: a key kept for weeks lets anyone who steals it read old recorded sessions.
+```
+
+```notes
+7 = "0-RTT, from How the internet works, goes further and accepts replay."
+9 = "A stolen long-lived key weakens forward secrecy."
+```
+
+```panel
+kind = "table"
+title = "What resumption saves"
+header = ["Version", "Full handshake", "Resumed"]
+rows = [
+  ["TLS 1.2", "2 RTT", "1 RTT"],
+  ["TLS 1.3", "1 RTT", "1 RTT, fewer bytes, less CPU"],
+]
+```
+
+## armadilha.sh
+
+{{quiz:c4-trap-1}}
+
+## incidente-cadeia.log
+
+{{quiz:c4-incident-1}}
+
+# Latency, bandwidth and the window
+
+- Bandwidth is how much passes per second. Latency is how long one trip takes.
+- The sender can't have more than one window of unconfirmed data in flight, so throughput is at most window / RTT.
+- To fill a long fast path, the window must reach the bandwidth-delay product.
+
+## ideia.md
+
+```md
+# Latency, bandwidth and the window
+**Bandwidth**: how many bits per second the link carries. **Latency**: how long one trip takes.
+A short transfer is bound by latency. A large one is bound by bandwidth, if the window lets it.
+The sender can't have more unconfirmed data in flight than the **window**. So throughput is at most **window / RTT**.
+The **bandwidth-delay product** is bandwidth × RTT: the bytes that must be in flight to keep the link full.
+If the window is smaller than that, the link sits partly empty, however fast it is.
+Fixes: let the window grow, with larger buffers, or split the transfer over **parallel connections**, each with its own window.
+Parallel connections cost memory and compete with each other for the same path.
+```
+
+```notes
+5 = "A 100 Mbit/s link with 40 ms of RTT: 12.5 MB/s × 0.04 s = 500 KB in flight."
+```
+
+```panel
+kind = "table"
+title = "Short or bulk"
+header = ["Transfer", "Bound by", "What helps"]
+rows = [
+  ["A 5 KB API call", "latency", "fewer round trips"],
+  ["A 2 GB copy between regions", "the window", "bigger window, parallel connections"],
+]
+```
+
+## Window.java
+
+```java
+import java.util.Locale;
+
+public class Window {
+    static final long WINDOW_BYTES = 65_536;
+    static final long LINK_MBIT = 1_000;
+
+    public static void main(String[] args) {
+        int[] rtts = {1, 20, 80, 150};
+        System.out.println("rtt     needed window   throughput");
+        for (int rtt : rtts) {
+            double needed = LINK_MBIT * 1e6 / 8 * rtt / 1000;
+            double limit = WINDOW_BYTES * 8.0 / (rtt / 1000.0) / 1e6;
+            System.out.printf(Locale.ROOT, "%3d ms  %8.0f KB     %6.1f Mbit/s%n",
+                rtt, needed / 1024, Math.min(LINK_MBIT, limit));
+        }
+    }
+}
+```
+
+```output
+rtt     needed window   throughput
+  1 ms       122 KB      524.3 Mbit/s
+ 20 ms      2441 KB       26.2 Mbit/s
+ 80 ms      9766 KB        6.6 Mbit/s
+150 ms     18311 KB        3.5 Mbit/s
+```
+
+```notes
+4 = "Illustrative: a fixed 64 KB window."
+12 = "Window / RTT: the ceiling of one connection, whatever the link."
+```
+
+## incidente-replicacao.log
+
+{{quiz:c5-incident-1}}
+
+## further-reading.md
+
+```md
+# Further reading
+- *High Performance Browser Networking*, Ilya Grigorik
+```
