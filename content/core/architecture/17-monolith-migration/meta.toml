@@ -1,0 +1,92 @@
+id = "monolith-migration"
+order = 17
+techniques = ["branch-by-abstraction", "decorate-the-collaborator", "run-both-trust-the-old", "view-before-copy", "one-writer-at-cutover"]
+
+[npc_look]
+skin = "#c99a6e"
+hair = "#4a3a2a"
+shirt = "#8a6a3a"
+pants = "#4a4a5a"
+hat = "#d9b45a"
+beard = true
+
+[[chapters]]
+index = 1
+prerequisites = ["clean-hexagonal#2", "monolith-microservices#3"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "TrocaImposto.java"
+role = "example"
+lang = "java"
+command = "java TrocaImposto.java"
+
+[[chapters.files]]
+name = "armadilha-ramo.txt"
+role = "trap"
+lang = "text"
+slot = "c1-trap-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "GanchoFidelidade.java"
+role = "example"
+lang = "java"
+command = "java GanchoFidelidade.java"
+
+[[chapters.files]]
+name = "incidente-notificacao.txt"
+role = "incident"
+lang = "text"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ComparaSombra.java"
+role = "example"
+lang = "java"
+command = "java ComparaSombra.java"
+
+[[chapters.files]]
+name = "armadilha-sombra.txt"
+role = "trap"
+lang = "text"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["service-granularity-data#3"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-dono-duplo.txt"
+role = "incident"
+lang = "text"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "para-ir-alem.md"
+role = "idea"
+lang = "md"

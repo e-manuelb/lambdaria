@@ -1,0 +1,91 @@
+id = "architecture-diagrams"
+order = 18
+techniques = ["pick-the-level", "name-and-label", "model-in-the-repo", "diagram-beside-the-adr", "trace-one-scenario"]
+
+[npc_look]
+skin = "#c58c63"
+hair = "#3b2a1f"
+shirt = "#4f7a8c"
+pants = "#3a3a46"
+hat = "#d9c9a3"
+glasses = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "trap-level.txt"
+role = "trap"
+lang = "text"
+slot = "c1-trap-1"
+
+[[chapters]]
+index = 2
+prerequisites = ["architecture-diagrams#1"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incident-arrows.txt"
+role = "incident"
+lang = "text"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+prerequisites = ["architecture-diagrams#2"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "DiagramAsCode.java"
+role = "example"
+lang = "java"
+command = "java DiagramAsCode.java"
+
+[[chapters.files]]
+name = "incident-drift.txt"
+role = "incident"
+lang = "text"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["technical-leadership#1", "architecture-diagrams#3"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incident-why.txt"
+role = "incident"
+lang = "text"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+prerequisites = ["architecture-diagrams#2"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "further-reading.md"
+role = "idea"
+lang = "md"

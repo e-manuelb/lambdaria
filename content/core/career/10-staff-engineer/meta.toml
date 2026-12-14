@@ -1,0 +1,106 @@
+id = "staff-engineer"
+order = 10
+techniques = ["map-the-terrain", "diagnosis-policy-actions", "name-the-blocker", "teach-in-the-open"]
+
+[npc_look]
+skin = "#c58f68"
+hair = "#4a4a52"
+shirt = "#2f5d4e"
+pants = "#2b2f3a"
+glasses = true
+hair_style = "long"
+
+[[chapters]]
+index = 1
+prerequisites = ["technical-leadership"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incident-week.txt"
+role = "incident"
+lang = "text"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incident-proposal.txt"
+role = "incident"
+lang = "text"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+prerequisites = ["technical-leadership#1"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "trap-strategy.txt"
+role = "trap"
+lang = "text"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["technical-leadership#1"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "trap-kickoff.txt"
+role = "trap"
+lang = "text"
+slot = "c4-trap-1"
+
+[[chapters]]
+index = 5
+prerequisites = ["technical-leadership#3"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incident-status.txt"
+role = "incident"
+lang = "text"
+slot = "c5-incident-1"
+
+[[chapters]]
+index = 6
+extra = true
+prerequisites = ["technical-leadership#1"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incident-help.txt"
+role = "incident"
+lang = "text"
+slot = "c6-incident-1"
+
+[[chapters.files]]
+name = "further-reading.md"
+role = "idea"
+lang = "md"
