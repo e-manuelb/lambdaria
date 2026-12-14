@@ -13,6 +13,7 @@ glasses = true
 
 [[chapters]]
 index = 1
+prerequisites = ["go-types-and-control-flow"]
 
 [[chapters.files]]
 name = "ideia.md"

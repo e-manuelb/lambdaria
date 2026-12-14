@@ -13,6 +13,7 @@ glasses = true
 
 [[chapters]]
 index = 1
+prerequisites = ["go-structs-and-methods"]
 
 [[chapters.files]]
 name = "ideia.md"

@@ -13,6 +13,7 @@ glasses = false
 
 [[chapters]]
 index = 1
+prerequisites = ["go-values-and-pointers"]
 
 [[chapters.files]]
 name = "ideia.md"
