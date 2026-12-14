@@ -1,0 +1,143 @@
+id = "kotlin-ktor-routing"
+order = 1
+techniques = ["test-routes-with-testapplication", "statuspages-turns-errors-into-responses", "validate-parameters-at-the-route"]
+topic = "backend"
+
+[npc_look]
+skin = "#8d5a3b"
+hair = "#4a2f1d"
+shirt = "#3f6f8f"
+pants = "#2f3a4d"
+hat = "#c9a14a"
+beard = true
+
+[[chapters]]
+index = 1
+prerequisites = ["http-rest", "kotlin-scope-functions-and-dsls", "kotlin-coroutine-basics"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ola.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" ola.kt -d out && java -cp "out:libs/*" OlaKt'
+deps = ["ktor-server", "ktor-test"]
+
+[[chapters.files]]
+name = "verbos.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" verbos.kt -d out && java -cp "out:libs/*" VerbosKt'
+deps = ["ktor-server", "ktor-test"]
+
+[[chapters.files]]
+name = "sozinha.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" sozinha.kt'
+deps = ["ktor-server", "ktor-test"]
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "parametros.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" parametros.kt -d out && java -cp "out:libs/*" ParametrosKt'
+deps = ["ktor-server", "ktor-test"]
+
+[[chapters.files]]
+name = "validar.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" validar.kt -d out && java -cp "out:libs/*" ValidarKt'
+deps = ["ktor-server", "ktor-test"]
+
+[[chapters.files]]
+name = "incidente-faltou.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "status.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" status.kt -d out && java -cp "out:libs/*" StatusKt'
+deps = ["ktor-server", "ktor-test"]
+
+[[chapters.files]]
+name = "paginas.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" paginas.kt -d out && java -cp "out:libs/*" PaginasKt'
+deps = ["ktor-server", "ktor-test"]
+
+[[chapters.files]]
+name = "armadilha-erro-200.kt"
+role = "trap"
+lang = "kotlin"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "grupo.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" grupo.kt -d out && java -cp "out:libs/*" GrupoKt'
+deps = ["ktor-server", "ktor-test"]
+
+[[chapters.files]]
+name = "ordem.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" ordem.kt -d out && java -cp "out:libs/*" OrdemKt'
+deps = ["ktor-server", "ktor-test"]
+
+[[chapters.files]]
+name = "restrito.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" restrito.kt -d out && java -cp "out:libs/*" RestritoKt'
+deps = ["ktor-server", "ktor-test"]
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "motor.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" motor.kt -d out && java -cp "out:libs/*" MotorKt'
+deps = ["ktor-server", "ktor-test"]
