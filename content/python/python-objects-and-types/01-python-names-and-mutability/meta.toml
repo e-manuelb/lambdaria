@@ -1,0 +1,134 @@
+id = "python-names-and-mutability"
+order = 1
+techniques = ["is-for-identity-eq-for-value", "copy-before-mutating-shared", "deepcopy-for-nested-data"]
+topic = "types-memory"
+
+[npc_look]
+skin = "#c98f6a"
+hair = "#1f3a5f"
+shirt = "#c7653a"
+pants = "#34405a"
+hat = "#3f8f6b"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["python-functions-and-arguments"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "nomes.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "reatribuir.py"
+role = "example"
+lang = "python"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "mutavel.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "item_de_tupla.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "incidente_posicao.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "apelidos.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "mais_ou_mais_igual.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "incidente_config.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "copias.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "grade.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "armadilha_grade.py"
+role = "trap"
+lang = "python"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incidente_inventario.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "contagem_refs.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "inteiros_pequenos.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "incidente_ids.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

@@ -1,4 +1,4 @@
 id = "python-objects-and-types"
 order = 2
 atlas_regions = []
-bosses = []
+bosses = ["python-alias-specter"]
