@@ -93,9 +93,17 @@
       }
       /* The place's name: the panel is as wide as its map (`min-content`),
          so a long name ("Arena · Ilha Fundamentos") wraps to a second line
-         instead of widening the panel over the status (M4 reference). */
+         instead of widening the panel over the status (M4 reference). A
+         longer one stops at two lines with an ellipsis, so the panel never
+         grows taller (board row 633); the full name is the span's
+         `title`. */
       .mini .mt {
-        display: block;
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        line-clamp: 2;
+        overflow: hidden;
+        max-height: 28px;
         margin-top: 3px;
         font: 600 12px/14px system-ui, -apple-system, "Segoe UI", sans-serif;
         text-align: center;
