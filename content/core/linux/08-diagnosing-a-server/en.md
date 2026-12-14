@@ -221,7 +221,7 @@ fd closed
 - A service that dies at start with "Address already in use" is a port conflict: someone else holds the port.
 - `ss -ltnp` lists the listening TCP sockets with their process: l for listening, t for TCP, n for numbers, p for the process.
 - I learn who it is before I touch anything. An old copy of the same service is the usual suspect, and it deserves a clean stop.
-- `journalctl -u name --since 03:00 | grep ERROR` keeps only the app's error lines. I read the first error, because the last ones are often its echo.
+- `journalctl -u name --since 03:00 | grep ERROR` shows the app's errors. I read the first error, because the last ones are often its echo.
 
 ## idea.md
 
@@ -230,7 +230,7 @@ fd closed
 "Address already in use" means another process listens on the port. **Do not change the port first**: you may leave the real holder untouched and break a client.
 `ss -ltnp 'sport = :8080'`: **l**istening, **t**cp, **n**umeric, **p**rocess.
 Then decide: if it is an old copy, stop it with `TERM` and wait; if it is something else, change the port deliberately.
-For the logs, `journalctl -u orders --since 03:00 --no-pager | grep ERROR` filters the error lines of one unit since 03:00 (the app writes `ERROR` in the text; without a priority prefix the journal stores everything as info).
+For the logs, `journalctl -u orders --since 03:00 --no-pager | grep ERROR` filters the errors of one unit since 03:00.
 Read from the **first** error: the lines after it are often consequences.
 ```
 
