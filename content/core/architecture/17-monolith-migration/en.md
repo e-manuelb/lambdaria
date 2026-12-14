@@ -26,6 +26,11 @@ desc = "Give the new service a read-only view first, and a synced copy only when
 [techniques.one-writer-at-cutover]
 name = "One writer at cutover"
 desc = "When ownership moves, the old sync stops and the old writes are revoked, so one writer is left."
+
+[[further_reading]]
+title = "Monolith to Microservices"
+author = "Sam Newman"
+chapter = "chapters 3 and 4"
 +++
 
 # Branch by abstraction
@@ -349,10 +354,3 @@ rows = [
 ## incidente-dono-duplo.txt
 
 {{quiz:c4-incident-1}}
-
-## para-ir-alem.md
-
-```md
-# Further reading
-- *Monolith to Microservices*, Sam Newman, chapters 3 and 4.
-```

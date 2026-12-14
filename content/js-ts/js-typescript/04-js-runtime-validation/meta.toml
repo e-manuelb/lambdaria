@@ -1,0 +1,147 @@
+id = "js-runtime-validation"
+order = 4
+techniques = ["treat-parsed-json-as-unknown", "validate-once-at-the-boundary", "brand-ids-that-must-not-mix"]
+topic = "types-memory"
+
+[npc_look]
+skin = "#8d5524"
+hair = "#c0c0c0"
+shirt = "#2a9d8f"
+pants = "#264653"
+hat = "#e9c46a"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["js-typescript-basics", "js-unions-and-narrowing"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "confia.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "desconhecido.ts"
+role = "example"
+lang = "typescript"
+command = "npx tsc --noEmit"
+
+[[chapters.files]]
+name = "armadilha-json.ts"
+role = "trap"
+lang = "typescript"
+slot = "c1-trap-1"
+
+[[chapters.files]]
+name = "incidente-nan.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "esquema.ts"
+role = "example"
+lang = "typescript"
+deps = ["zod"]
+
+[[chapters.files]]
+name = "padroes.ts"
+role = "example"
+lang = "typescript"
+deps = ["zod"]
+
+[[chapters.files]]
+name = "armadilha-ignorado.ts"
+role = "trap"
+lang = "typescript"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incidente-descartado.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "config.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "anotacao.ts"
+role = "example"
+lang = "typescript"
+command = "npx tsc --noEmit"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "marca.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "misturar.ts"
+role = "example"
+lang = "typescript"
+command = "npx tsc --noEmit"
+
+[[chapters.files]]
+name = "incidente-ids.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ambiente.ts"
+role = "example"
+lang = "typescript"
+deps = ["zod"]
+
+[[chapters.files]]
+name = "borda.ts"
+role = "example"
+lang = "typescript"
+deps = ["zod"]
+
+[[chapters.files]]
+name = "incidente-ambiente.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

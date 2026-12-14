@@ -84,8 +84,3 @@ prerequisites = ["architecture-diagrams#2"]
 name = "idea.md"
 role = "idea"
 lang = "md"
-
-[[chapters.files]]
-name = "further-reading.md"
-role = "idea"
-lang = "md"

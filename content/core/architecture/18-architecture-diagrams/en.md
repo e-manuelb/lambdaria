@@ -26,6 +26,10 @@ desc = "The diagram shows the structure now, the ADR says why, and each links to
 [techniques.trace-one-scenario]
 name = "Trace one scenario"
 desc = "Use a numbered view of one scenario when the question is about order, not about structure."
+
+[[further_reading]]
+title = "The C4 Model"
+author = "Simon Brown"
 +++
 
 # Four zoom levels
@@ -250,11 +254,4 @@ rows = [
   ["which machines run the API?", "deployment"],
   ["which systems exist in the company?", "landscape"],
 ]
-```
-
-## further-reading.md
-
-```md
-# Further reading
-- *The C4 Model*, Simon Brown.
 ```

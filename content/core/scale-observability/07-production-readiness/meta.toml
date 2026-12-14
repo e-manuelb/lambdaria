@@ -95,8 +95,3 @@ name = "incident-drill.txt"
 role = "incident"
 lang = "text"
 slot = "c4-incident-1"
-
-[[chapters.files]]
-name = "further-reading.md"
-role = "idea"
-lang = "md"

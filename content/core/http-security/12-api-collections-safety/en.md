@@ -22,6 +22,11 @@ desc = "A write carries the ETag it read, and the version check is part of the u
 [techniques.evolve-by-adding]
 name = "Evolve by adding"
 desc = "Add the new beside the old, move the clients, remove the old. A new meaning gets a new name, because no diff tool sees a meaning change."
+
+[[further_reading]]
+title = "API Design Patterns"
+author = "JJ Geewax"
+chapter = "Parts 5-6"
 +++
 
 # Pages that stay true
@@ -219,9 +224,3 @@ rows = [
 ## incident-paid.txt
 
 {{quiz:c5-incident-1}}
-
-## further-reading.md
-
-```md
-Further reading: API Design Patterns, JJ Geewax, Parts 5-6
-```

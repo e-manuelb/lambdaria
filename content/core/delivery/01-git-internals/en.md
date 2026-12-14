@@ -175,6 +175,7 @@ rows = [
 ## historico.sh
 
 ```bash
+# Transcript: needs a Git repository with this history
 # A, B on main; C, D on feature/pix; E on main
 git merge feature/pix
 git log --graph --oneline --all
@@ -204,8 +205,8 @@ git log --graph --oneline
 ```
 
 ```notes
-6 = "C, 68648b4, became 11aeb64: same diff, new parent, new hash. The originals stay only in the reflog."
-8 = "No new commit: main only advances the label to 46cbb77."
+7 = "C, 68648b4, became 11aeb64: same diff, new parent, new hash. The originals stay only in the reflog."
+9 = "No new commit: main only advances the label to 46cbb77."
 ```
 
 ## incidente-pull.log
@@ -252,6 +253,7 @@ rows = [
 ## resgate.sh
 
 ```bash
+# Transcript: the hashes depend on the author and the time of each commit
 # main has A, B, C and D (D: Pix webhook)
 git reset --hard HEAD~1
 git log --oneline
@@ -277,7 +279,7 @@ cff7e29 A: create charge
 ```
 
 ```notes
-4 = "The object never left the database: only the label moved. The reflog keeps the previous hash."
+5 = "The object never left the database: only the label moved. The reflog keeps the previous hash."
 ```
 
 ## incidente-chave.txt
@@ -380,6 +382,7 @@ lines = [
 ## bisect.sh
 
 ```bash
+# Transcript: needs the project's history and its test.sh
 git bisect start
 git bisect bad HEAD
 git bisect good v2.3.0
@@ -401,8 +404,8 @@ bisect found first bad commit
 ```
 
 ```notes
-1 = "Binary search on the history: Git tests the middle and half the candidates drop at each step. About log₂(N) steps."
-4 = "0 is good, 1 to 127 is bad and 125 skips a commit that doesn't even compile."
+2 = "Binary search on the history: Git tests the middle and half the candidates drop at each step. About log₂(N) steps."
+5 = "0 is good, 1 to 127 is bad and 125 skips a commit that doesn't even compile."
 ```
 
 ```panel

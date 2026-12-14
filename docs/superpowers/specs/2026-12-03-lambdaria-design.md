@@ -35,6 +35,7 @@ Study is at the center [owner]: people come to learn, and the social side suppor
 - **Social play:** quiz duels (PvP), studying together, group battles, friendships.
 - **Safety and law:** enough moderation and safety for an open chat with strangers; GDPR and LGPD compliance.
 - **Cost:** US$ 5–10 per month, plus the `lambdaria.dev` domain [owner].
+- **Build mode:** real practice on real code, never run on Lambdaria machines; see [2026-12-13-build-mode-design.md](2026-12-13-build-mode-design.md).
 
 **Version 1 non-goals:**
 - **Platforms:** a desktop app (comes later via Tauri; section 14) and a native mobile app. Phones use the browser.
@@ -459,6 +460,7 @@ Each delivery ends working and deployed to staging. The **public launch** (annou
 | M2 | Accounts and chat | GitHub login; first-login flow (16+, terms, name, language, track); bubbles and room chat; limits and filter; block, mute, report |
 | M3 | Lessons | `content/` format and converter; core and Java track loaded; lesson screen with the IDE; techniques and backpack; dialogue; progress and unlocking; spaced review; reviews checked on the server; solo boss; PT/EN UI |
 | M4 | World map and tracks | world map; boats; choosing and switching tracks; per-island open maps with interiors, starting with the Java island and its boss arena; minimap |
+| M4.5 | Build mode | track project linked and read from public CI (Rust template); Python workshop in the browser; on call incidents; see [2026-12-13-build-mode-design.md](2026-12-13-build-mode-design.md) |
 | M5 | Friendship | requests, list, presence, invites |
 | M6 | Duel | invite and queue; pick and ban; rounds; rating; Arena with spectators |
 | M7 | Studying together | see who is at each master; join the same room; ask for help |

@@ -1,0 +1,145 @@
+id = "js-unions-and-narrowing"
+order = 2
+techniques = ["narrow-before-you-use", "tag-unions-and-close-the-switch", "guard-instead-of-cast"]
+topic = "types-memory"
+
+[npc_look]
+skin = "#a9754f"
+hair = "#2b2b3a"
+shirt = "#3a7ca5"
+pants = "#34344a"
+hat = "#d9a441"
+beard = true
+beard_color = "#2b2b3a"
+
+[[chapters]]
+index = 1
+prerequisites = ["js-typescript-basics"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "situacao.ts"
+role = "example"
+lang = "typescript"
+command = "node situacao.ts"
+
+[[chapters.files]]
+name = "ausente.ts"
+role = "example"
+lang = "typescript"
+command = "npx tsc --noEmit"
+
+[[chapters.files]]
+name = "incidente-balcao.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "guardas.ts"
+role = "example"
+lang = "typescript"
+command = "node guardas.ts"
+
+[[chapters.files]]
+name = "chaves.ts"
+role = "example"
+lang = "typescript"
+command = "node chaves.ts"
+
+[[chapters.files]]
+name = "armadilha-tentativas.ts"
+role = "trap"
+lang = "typescript"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "eventos.ts"
+role = "example"
+lang = "typescript"
+command = "node eventos.ts"
+
+[[chapters.files]]
+name = "exaustivo.ts"
+role = "example"
+lang = "typescript"
+command = "npx tsc --noEmit"
+
+[[chapters.files]]
+name = "incidente-status.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "guarda.ts"
+role = "example"
+lang = "typescript"
+command = "node guarda.ts"
+
+[[chapters.files]]
+name = "conversao.ts"
+role = "example"
+lang = "typescript"
+command = "node conversao.ts"
+
+[[chapters.files]]
+name = "armadilha-resposta.ts"
+role = "trap"
+lang = "typescript"
+slot = "c4-trap-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "pedido.ts"
+role = "example"
+lang = "typescript"
+command = "node pedido.ts"
+
+[[chapters.files]]
+name = "invalido.ts"
+role = "example"
+lang = "typescript"
+command = "npx tsc --noEmit"
+
+[[chapters.files]]
+name = "incidente-pedido.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
