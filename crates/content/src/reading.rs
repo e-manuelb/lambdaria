@@ -93,12 +93,17 @@ fn host_of(rest: &str) -> Option<String> {
 
 /// The problems of one entry, in key order.
 fn entry_problems(entry: &FurtherReading, allowlist: &PublisherAllowlist) -> Vec<ReadingProblem> {
+    // `chapter` is optional, but a written one must not be blank: an
+    // absent chapter is skipped by `filter_map`, a written one is checked
+    // like the required keys.
+    let chapter = entry.chapter.as_ref().map(|value| ("chapter", value));
     let mut problems: Vec<ReadingProblem> = [
-        ("title", &entry.title),
-        ("author", &entry.author),
-        ("chapter", &entry.chapter),
+        Some(("title", &entry.title)),
+        Some(("author", &entry.author)),
+        chapter,
     ]
     .into_iter()
+    .flatten()
     .filter(|(_, value)| value.trim().is_empty())
     .map(|(key, _)| ReadingProblem::Missing(key))
     .collect();
@@ -114,8 +119,8 @@ fn entry_problems(entry: &FurtherReading, allowlist: &PublisherAllowlist) -> Vec
 }
 
 /// Every entry of `lesson`'s further reading list follows the rules:
-/// `title`, `author` and `chapter` are set, and a `publisher_url` is an
-/// allowlisted `https://` address.
+/// `title` and `author` are set, a written `chapter` is not blank, and a
+/// `publisher_url` is an allowlisted `https://` address.
 pub fn check_lesson(
     master: &Master,
     lesson: &Lesson,

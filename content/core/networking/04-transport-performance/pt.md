@@ -22,6 +22,10 @@ desc = "Tickets de sessão deixam quem volta pular o certificado e a matemática
 [techniques.window-fits-the-pipe]
 name = "A janela cabe no cano"
 desc = "A vazão é no máximo janela / RTT. Num caminho longo e rápido, deixe a janela chegar ao produto banda-atraso, ou divida a transferência em conexões paralelas."
+
+[[further_reading]]
+title = "High Performance Browser Networking"
+author = "Ilya Grigorik"
 +++
 
 # A primeira rajada
@@ -329,10 +333,3 @@ rtt     janela precisa   vazao
 ## incidente-replicacao.log
 
 {{quiz:c5-incident-1}}
-
-## further-reading.md
-
-```md
-# Para ir além
-- *High Performance Browser Networking*, Ilya Grigorik
-```

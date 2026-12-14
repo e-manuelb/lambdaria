@@ -235,14 +235,15 @@ A lesson file is Markdown with TOML front matter between `+++` lines.
 `[[further_reading]]` table per book, at the end of the front matter. The
 game shows it at the end of the lesson, in the master's dialogue, under the
 heading "Para ir além" (EN: "Further reading"), each book as
-"<title> — <author>, <chapter>". The title is a link only when the entry
-has a `publisher_url`.
+"<title> — <author>, <chapter>", or "<title> — <author>" when the entry
+has no `chapter`. The title is a link only when the entry has a
+`publisher_url`.
 
 | Key | Required | Meaning |
 |---|---|---|
 | `title` | yes | The book's title, as published (not translated). |
 | `author` | yes | The author or authors, as the lesson's language writes the list ("Ana Author and Bruno Writer" / "Ana Author e Bruno Writer"). |
-| `chapter` | yes | Free short text in the lesson's language: which part to read, such as "chapter 11" / "capítulo 11", "Parts 3-4" / "partes 3-4", or "the chapters on bounded contexts". |
+| `chapter` | no | Free short text in the lesson's language: which part to read, such as "chapter 11" / "capítulo 11", "Parts 3-4" / "partes 3-4", or "the chapters on bounded contexts". Leave it out when the reading is the whole book; never guess one. |
 | `publisher_url` | no | The book's page on its publisher's official site, `https://` only, on a domain of the publisher allowlist. Leave it out when unsure. |
 
 ```toml
@@ -260,8 +261,9 @@ the same books in the same order, with the same `title` and
 
 `content check` fails when:
 
-- an entry's `title`, `author` or `chapter` is missing or blank (the error
-  names the master and the entry's position, from 1);
+- an entry's `title` or `author` is missing or blank, or its `chapter` is
+  written but blank (the error names the master and the entry's position,
+  from 1);
 - a `publisher_url` does not start with `https://`, has no readable host
   (or a `user@` part), or its host is not an allowlisted domain or a
   subdomain of one (`www.oreilly.com` passes for `oreilly.com`;

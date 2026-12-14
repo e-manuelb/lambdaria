@@ -102,8 +102,10 @@ pub struct LessonView {
 pub struct FurtherReadingView {
     pub title: String,
     pub author: String,
-    /// Free short text, such as "chapter 11" or "Parts 3-4".
-    pub chapter: String,
+    /// Free short text, such as "chapter 11" or "Parts 3-4"; `None` when
+    /// the entry names the whole book.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chapter: Option<String>,
     /// The book's page on its publisher's site; `content check` allows only
     /// `https://` addresses on the publisher allowlist.
     #[serde(default, skip_serializing_if = "Option::is_none")]

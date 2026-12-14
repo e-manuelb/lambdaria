@@ -264,9 +264,11 @@ dialogue-techniques = New techniques in your backpack
 dialogue-take-extra = Take the extra
 dialogue-open-atlas = Open in Atlas
 # A lesson's further reading list: its heading, then each book as
-# "<title> — <author>, <chapter>" ($author and $chapter come from the lesson).
+# "<title> — <author>, <chapter>", or "<title> — <author>" when the entry
+# has no chapter ($author and $chapter come from the lesson).
 dialogue-further-reading = Further reading
 dialogue-reading-by = — { $author }, { $chapter }
+dialogue-reading-by-author = — { $author }
 chapter-done = done
 chapter-current = current
 chapter-locked = locked

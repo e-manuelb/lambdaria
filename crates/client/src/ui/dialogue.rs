@@ -231,6 +231,22 @@ pub fn atlas_link(lesson: &LessonView) -> Option<&str> {
         .filter(|url| url.starts_with("https://"))
 }
 
+/// What follows a further reading title: "— Author, chapter", or just
+/// "— Author" when the entry names the whole book.
+pub fn reading_byline(l: Lang, reading: &FurtherReadingView) -> String {
+    let author = ("author", Arg::Text(&reading.author));
+    // Book ch. 6 (`match` on `Option`): each case picks its own message,
+    // so no separator is left hanging when there is no chapter.
+    match &reading.chapter {
+        Some(chapter) => t_args(
+            l,
+            "dialogue-reading-by",
+            &[author, ("chapter", Arg::Text(chapter))],
+        ),
+        None => t_args(l, "dialogue-reading-by-author", &[author]),
+    }
+}
+
 /// A further reading entry's link, as for "Open in Atlas": only an
 /// `https` address; without one the title shows as plain text.
 pub fn reading_link(reading: &FurtherReadingView) -> Option<&str> {
@@ -260,14 +276,7 @@ fn further_reading(l: Lang, lesson: &LessonView) -> Option<impl IntoView + use<>
                 .into_any(),
                 None => view! { <cite>{title}</cite> }.into_any(),
             };
-            let by = t_args(
-                l,
-                "dialogue-reading-by",
-                &[
-                    ("author", Arg::Text(&reading.author)),
-                    ("chapter", Arg::Text(&reading.chapter)),
-                ],
-            );
+            let by = reading_byline(l, reading);
             view! { <li>{cite}" "{by}</li> }
         })
         .collect_view();
@@ -799,7 +808,7 @@ mod tests {
         let mut reading = FurtherReadingView {
             title: "Example Title".to_string(),
             author: "Ana Author".to_string(),
-            chapter: "chapter 3".to_string(),
+            chapter: Some("chapter 3".to_string()),
             publisher_url: None,
         };
         assert_eq!(reading_link(&reading), None);
@@ -810,5 +819,22 @@ mod tests {
         );
         reading.publisher_url = Some("javascript:alert(1)".to_string());
         assert_eq!(reading_link(&reading), None);
+    }
+
+    #[test]
+    fn reading_byline_leaves_out_a_missing_chapter() {
+        let mut reading = FurtherReadingView {
+            title: "Example Title".to_string(),
+            author: "Ana Author".to_string(),
+            chapter: Some("capítulo 3".to_string()),
+            publisher_url: None,
+        };
+        assert_eq!(
+            reading_byline(Lang::Pt, &reading),
+            "— Ana Author, capítulo 3"
+        );
+        reading.chapter = None;
+        assert_eq!(reading_byline(Lang::Pt, &reading), "— Ana Author");
+        assert_eq!(reading_byline(Lang::En, &reading), "— Ana Author");
     }
 }

@@ -115,4 +115,4 @@ Dev task, after the language runners (Kotlin, Python, JS/TS, Go) and before the 
 - docs: `docs/content-format.md`.
 Done when: `check content` passes on main; a fixture with a non-allowlisted URL fails `check`; the lesson view shows the list (QA Lambdaria; Designer for the look).
 
-Landed: masters list their books in `[[further_reading]]` in the front matter of `pt.md` and `en.md`, and `publisher_url` domains come from `content/publisher-allowlist.txt` ([docs/content-format.md](../../content-format.md)). Three masters still end with a plain paragraph that names no chapter (`transport-performance`, `production-readiness`, `architecture-diagrams`); they move to the field once a chapter is given.
+Landed: masters list their books in `[[further_reading]]` in the front matter of `pt.md` and `en.md`, and `publisher_url` domains come from `content/publisher-allowlist.txt` ([docs/content-format.md](../../content-format.md)). `chapter` is optional: an entry that names the whole book leaves it out.

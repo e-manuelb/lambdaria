@@ -6,7 +6,7 @@
 #
 # Only a publisher's own official site goes here, added in a reviewed pull
 # request. Never a download, mirror, file-sharing or reseller site.
-# See docs/content-format.md, "Further reading".
+# See docs/content-format.md (the `further_reading` field).
 apress.com
 informit.com
 manning.com

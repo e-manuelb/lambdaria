@@ -265,6 +265,7 @@ dialogue-take-extra = Fazer o extra
 dialogue-open-atlas = Abrir no Atlas
 dialogue-further-reading = Para ir além
 dialogue-reading-by = — { $author }, { $chapter }
+dialogue-reading-by-author = — { $author }
 chapter-done = feito
 chapter-current = atual
 chapter-locked = bloqueado

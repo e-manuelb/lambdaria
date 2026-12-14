@@ -282,9 +282,9 @@ pub struct FrontMatter {
 
 /// One `[[further_reading]]` entry of a lesson's front matter.
 // Book ch. 5 (structs): one struct groups the four keys of an entry.
-// `title`, `author` and `chapter` default to an empty string when missing,
-// so `content check` can name the entry and the key instead of failing on
-// a TOML shape error.
+// `title` and `author` default to an empty string when missing, so
+// `content check` can name the entry and the key instead of failing on a
+// TOML shape error.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FurtherReading {
@@ -293,9 +293,10 @@ pub struct FurtherReading {
     #[serde(default)]
     pub author: String,
     /// Free short text in the lesson's language, such as "chapter 11",
-    /// "Parts 3-4" or "the chapters on bounded contexts".
-    #[serde(default)]
-    pub chapter: String,
+    /// "Parts 3-4" or "the chapters on bounded contexts". Left out when
+    /// the whole book is the reading.
+    // Book ch. 6 (`Option`): `None` when the key is not written.
+    pub chapter: Option<String>,
     /// The book's page on its publisher's official site.
     // Book ch. 6 (`Option`): most entries have no link, and `Option` says
     // so in the type instead of an empty string.

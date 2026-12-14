@@ -182,8 +182,30 @@ fn missing_author_fails() {
 }
 
 #[test]
-fn empty_chapter_fails() {
-    let root = fresh_copy("further_reading_empty_chapter");
+fn entry_without_chapter_passes() {
+    let root = fresh_copy("further_reading_no_chapter");
+    add_reading(
+        &root,
+        "[[further_reading]]\ntitle = \"Example Title\"\nauthor = \"Ana Author\"\n",
+        "[[further_reading]]\ntitle = \"Example Title\"\nauthor = \"Ana Author\"\n",
+    );
+
+    let report = check_tree(&root);
+    assert!(report.errors.is_empty(), "{:#?}", report.errors);
+
+    let tree = lesson::load_tree(&root).unwrap();
+    let master = &tree.tracks[0].islands[0].masters[0];
+    let en = view::lesson(master, Lang::En, None);
+    assert_eq!(en.further_reading[0].chapter, None);
+    // No chapter leaves the key out of the JSON.
+    let json = serde_json::to_string(&en).unwrap();
+    assert!(!json.contains("\"chapter\":"), "{json}");
+}
+
+/// `chapter` may be left out, but when it is written it must say something.
+#[test]
+fn blank_chapter_fails() {
+    let root = fresh_copy("further_reading_blank_chapter");
     one_en_entry(
         &root,
         "title = \"Example Title\"\nauthor = \"Ana Author\"\nchapter = \"  \"\n",
@@ -245,7 +267,7 @@ fn the_view_carries_the_list() {
     let en = view::lesson(master, Lang::En, None);
     assert_eq!(en.further_reading.len(), 2);
     assert_eq!(en.further_reading[0].title, "Example Title");
-    assert_eq!(en.further_reading[0].chapter, "chapter 3");
+    assert_eq!(en.further_reading[0].chapter.as_deref(), Some("chapter 3"));
     assert_eq!(
         en.further_reading[0].publisher_url.as_deref(),
         Some("https://www.example-press.com/example-title")
@@ -254,7 +276,7 @@ fn the_view_carries_the_list() {
 
     let pt = view::lesson(master, Lang::Pt, None);
     assert_eq!(pt.further_reading[1].author, "Bruno Writer e Carla Writer");
-    assert_eq!(pt.further_reading[1].chapter, "partes 1-2");
+    assert_eq!(pt.further_reading[1].chapter.as_deref(), Some("partes 1-2"));
 
     // A master without the list leaves the key out of the JSON.
     let other = &tree.tracks[0].islands[0].masters[1];
