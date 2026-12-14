@@ -48,7 +48,8 @@ examples of the track touched (`java-examples` for `content/java/`,
 `rust-examples` for `content/rust/`, `kotlin-examples` for
 `content/kotlin/`, `python-examples` for `content/python/`, `js-ts-examples`
 for `content/js-ts/`, `go-examples` for `content/go/`); a changed core master runs every track that has code in
-it. Each job runs only the masters the pull request changed (`run-examples
+it. The `shell-examples` job runs every shell example on every run of the
+workflow (they are few and quick). Each job runs only the masters the pull request changed (`run-examples
 --masters`), or its full set when an island or track file changed; the
 rules are in `.github/scripts/content-scope.sh`. Any other pull request
 runs the full `ci` and every example job. A push to `main` always runs the full `ci`, so the staging
@@ -205,8 +206,9 @@ intro = "Pacotes, nomes e as máquinas que os passam adiante."
 | `files.name` | yes | File name as shown in the IDE, for example `Rtt.java`. |
 | `files.role` | yes | `idea`, `example`, `trap` or `incident`. |
 | `files.lang` | yes | The file's language, which is also the code block's info string: `md`, `log`, `text`, `java`, `kotlin`, `sql`, `yaml`, `json`, `bash`, ... |
-| `files.command` | no | `example` only: the run command shown in the terminal. For Rust it is one of `cargo run`, `cargo build`, `cargo test` or `cargo clippy`, each `--bin <stem>`, optionally with `--release`; for Kotlin, one of five `kotlinc ...` shapes; for Python, one of six shapes (`python3 <file>`, `python3 -m pytest`, `python3 -m mypy --strict`, `ruff check` or `ruff format --diff`, `python3 -m dis`, `python3 -m cProfile -s ncalls`); for JavaScript/TypeScript, one of five shapes (`node <file>`, `node --test --test-reporter=spec <file>`, `npx tsc --noEmit`, `npx eslint <file>` or `npx prettier --check <file>`, `node --print-bytecode --print-bytecode-filter=<name> <file>`); for Go, one of seven `go run`/`go build`/`go vet`/`go test` shapes. It decides what is compared (see Real outputs). |
+| `files.command` | no | `example` only: the run command shown in the terminal. For Rust it is one of `cargo run`, `cargo build`, `cargo test` or `cargo clippy`, each `--bin <stem>`, optionally with `--release`; for Kotlin, one of five `kotlinc ...` shapes; for Python, one of six shapes (`python3 <file>`, `python3 -m pytest`, `python3 -m mypy --strict`, `ruff check` or `ruff format --diff`, `python3 -m dis`, `python3 -m cProfile -s ncalls`); for JavaScript/TypeScript, one of five shapes (`node <file>`, `node --test --test-reporter=spec <file>`, `npx tsc --noEmit`, `npx eslint <file>` or `npx prettier --check <file>`, `node --print-bytecode --print-bytecode-filter=<name> <file>`); for Go, one of seven `go run`/`go build`/`go vet`/`go test` shapes; for a `bash` example, only `bash <file>`. It decides what is compared (see Real outputs). |
 | `files.deps` | no | `example` only: what the example needs to run. Java: Maven coordinates `group:artifact:version`, put on the classpath. Rust: crate names only, such as `["tokio", "serde"]`, each from the pin table in `crates/content/data/rust-examples/Cargo.toml`, which holds the exact versions and features. Kotlin: pin names only, such as `["coroutines", "ktor-test"]`, each from `crates/content/data/kotlin-examples/pins.toml`, which holds the exact coordinates; the stdlib is always there. Python: pin names only, such as `["fastapi", "pytest"]`, each a dependency group of `crates/content/data/python-examples/pyproject.toml`, installed from its `uv.lock`. JavaScript/TypeScript: pin names only, such as `["fastify", "pg"]`, each from `lambdariaPins` in `crates/content/data/js-ts-examples/package.json`, installed from its `package-lock.json`; `typescript` and `@types/node` are always there. Go: pin names only, such as `["pgx"]`, each from `crates/content/data/go-examples/pins.toml`, whose modules `go.mod` pins and `go.sum` hashes; the standard library is always there. They belong to the file's own language (`files.lang`). |
+| `files.transcript` | no | `example` only, any track: `true` marks a **transcript**, shown with its output but never run (see Shell examples and transcripts). Its first code line must be a comment starting with `# Transcript` in `en.md` (`# Transcrição` in `pt.md`), and it must have an output. |
 | `files.slot` | `trap`, `incident` | The slot id that links to the assessment half. |
 | `[[chapters.files.variants]]` | no | `idea` and `example` only: another track's version of the file ([ADR 035](adr/035-track-variants-in-the-core.md)), with `track` (a language track other than the file's own), `name` (its file name, as `files.name`) and, for an example, `command` and `deps` (as `files.command` and `files.deps`, in that track's language). At most one per track. Its code is a block in the same `##` section (see Track variants). |
 | `[[chapters.variants]]` | no | A language-bound chapter (`bound`) only: another track's version of the whole chapter ([ADR 035](adr/035-track-variants-in-the-core.md)), with `track` (a language track other than `bound`) and its own `[[chapters.variants.files]]` (the same keys as `[[chapters.files]]`, without `variants`). It has no `index`: it keeps its chapter's, and its slot ids are new ones, unique within the master. |
@@ -742,6 +744,75 @@ func main() {
 
 The `content` workflow runs the Go examples in a job of their own, in PT
 and EN.
+
+**Shell examples and transcripts.** An `example` file with `lang =
+"bash"` (or `sh`) and an output runs as `bash <file>` on bash 5.2
+(Ubuntu 24.04), whatever the track ([ADR 034](adr/034-per-language-example-runners.md),
+"Shell"). `files.command` may be left out or be exactly `bash <file>`.
+Each example runs in a fresh, empty folder that is its working folder and
+its `HOME`, as an unprivileged user with no network, with only `HOME`,
+`USER`, `LOGNAME`, `LC_ALL=C.UTF-8`, `TZ=UTC` and
+`PATH=/usr/local/bin:/usr/bin:/bin` set and `umask 022`, for up to 30 s;
+anything it leaves running is killed. Stdout and stderr are compared
+together, in the order they were written. Before comparing, the folder's
+path becomes `/home/dev/lab`, the user and group names `dev`, their ids
+`1000` and the host name `server`; nothing else is normalized, so an
+example must not print times, PIDs or inode numbers.
+
+```toml
+[[chapters.files]]
+name = "contagem.sh"
+role = "example"
+lang = "bash"
+command = "bash contagem.sh"
+```
+
+````md
+## contagem.sh
+
+```bash
+printf 'b\na\nb\n' | sort | uniq -c
+```
+
+```output
+      1 a
+      2 b
+```
+````
+
+What cannot run safely or deterministically in CI (`systemctl`,
+`journalctl`, `ssh` to a host, `sudo`, `strace`, a Git history with real
+hashes, Docker) is a **transcript**: `transcript = true` in `meta.toml`, and
+a first line that says so and why. A transcript is never run;
+`run-examples` counts it in its summary as "transcripts skipped (not
+run)". It is legal on any example file in any track.
+
+```toml
+[[chapters.files]]
+name = "servico.sh"
+role = "example"
+lang = "bash"
+transcript = true
+```
+
+````md
+## servico.sh
+
+```bash
+# Transcript: needs systemd
+systemctl is-active ssh
+```
+
+```output
+active
+```
+````
+
+`run-examples` refuses to run shell examples as root, unless
+`LAMBDARIA_SHELL_USER` names the unprivileged user to drop to (only the
+`shell-examples` job sets it, on a throwaway machine). As a normal user it
+runs them without network when `unshare --net --map-current-user` is
+allowed, and otherwise warns that they are not sandboxed.
 
 **Panel kinds.** A `panel` block has a `kind`, an optional `title` and an
 optional `caption`, plus the fields of its kind. Non-text fields (`kind`,

@@ -26,6 +26,7 @@ name = "cgroup.sh"
 role = "example"
 lang = "bash"
 command = "bash cgroup.sh"
+transcript = true
 
 [[chapters]]
 index = 2

@@ -56,6 +56,7 @@ rows = [
 ## cgroup.sh
 
 ```bash
+# Transcrição: precisa do Docker, que o sandbox do CI não tem
 docker run --rm -m 1g --cpus=2 eclipse-temurin:21-jre \
   sh -c 'cat /sys/fs/cgroup/memory.max;
   cat /sys/fs/cgroup/cpu.max;
@@ -69,8 +70,8 @@ PID do shell: 1
 ```
 
 ```notes
-3 = "200 ms de CPU a cada 100 ms: 2 CPUs. É a cota que a JVM vai ler no cap. 3."
-4 = "Namespace de PID: o primeiro processo do contêiner é o 1. Guarde isso para o cap. 4."
+4 = "200 ms de CPU a cada 100 ms: 2 CPUs. É a cota que a JVM vai ler no cap. 3."
+5 = "Namespace de PID: o primeiro processo do contêiner é o 1. Guarde isso para o cap. 4."
 ```
 
 ```panel

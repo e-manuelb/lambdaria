@@ -99,13 +99,15 @@ fn file_variant_has_own_name_and_command() {
     let examples = run::collect(&tree, Lang::Pt, None);
     let rust = examples
         .iter()
-        .find(|example| example.track == Track::Rust && example.file_name == "soma.rs")
+        .find(|example| {
+            example.kind == run::RunnerKind::Track(Track::Rust) && example.file_name == "soma.rs"
+        })
         .expect("the Rust variant is an example");
     assert_eq!(rust.command.as_deref(), Some("cargo run --bin soma"));
     assert_eq!(rust.deps, ["serde"]);
     let java = examples
         .iter()
-        .find(|example| example.track == Track::Java)
+        .find(|example| example.kind == run::RunnerKind::Track(Track::Java))
         .expect("the Java code is an example");
     assert_eq!(java.file_name, "Total.java");
     assert_eq!(java.command.as_deref(), Some("java Total.java"));

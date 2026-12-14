@@ -29,6 +29,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use lambdaria_shared::content::Track;
+
+use super::RunnerKind;
 use regex::{Captures, Regex};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -886,8 +888,8 @@ impl Runner for PythonRunner {
     // Java, Rust and Kotlin runners, so `runners()` holds a
     // `Box<dyn Runner>` of this type next to theirs and the shared loop
     // calls it without knowing it is Python.
-    fn track(&self) -> Track {
-        Track::Python
+    fn kind(&self) -> RunnerKind {
+        RunnerKind::Track(Track::Python)
     }
 
     /// Runs `uv --version`: the release of `required-version`.
@@ -952,7 +954,7 @@ impl Runner for PythonRunner {
         timeout: Duration,
     ) -> Result<Verdict, RunError> {
         let Some(prepared) = self.prepared.get(&index) else {
-            return Err(RunError::NoRunner(Track::Python));
+            return Err(RunError::NoRunner(RunnerKind::Track(Track::Python)));
         };
         let folder = dir.join(member_name(index));
         fs::create_dir_all(&folder).map_err(|err| RunError::io(&folder, &err))?;
@@ -1037,7 +1039,7 @@ mod tests {
 
     fn example(file_name: &str, command: Option<&str>, deps: &[&str]) -> Example {
         Example {
-            track: Track::Python,
+            kind: RunnerKind::Track(Track::Python),
             lang: "python".to_string(),
             path: PathBuf::from("pt.md"),
             master: "python/python-basics/01-hello".to_string(),
@@ -1091,7 +1093,7 @@ mod tests {
         let examples = collect(&tree, Lang::Pt, None);
         let python: Vec<&str> = examples
             .iter()
-            .filter(|example| example.track == Track::Python)
+            .filter(|example| example.kind == RunnerKind::Track(Track::Python))
             .map(|example| example.file_name.as_str())
             .collect();
         assert_eq!(
@@ -1114,11 +1116,14 @@ mod tests {
                 "banco.py",
             ]
         );
-        let tracks: Vec<Track> = runners().iter().map(|runner| runner.track()).collect();
-        assert!(tracks.contains(&Track::Python), "{tracks:?}");
+        let kinds: Vec<RunnerKind> = runners().iter().map(|runner| runner.kind()).collect();
+        assert!(
+            kinds.contains(&RunnerKind::Track(Track::Python)),
+            "{kinds:?}"
+        );
         assert_eq!(
-            PythonRunner::new(PathBuf::from("uv"), PathBuf::from("cache")).track(),
-            Track::Python
+            PythonRunner::new(PathBuf::from("uv"), PathBuf::from("cache")).kind(),
+            RunnerKind::Track(Track::Python)
         );
     }
 
@@ -1131,7 +1136,7 @@ mod tests {
             assert!(
                 examples
                     .iter()
-                    .all(|example| example.track != Track::Python),
+                    .all(|example| example.kind != RunnerKind::Track(Track::Python)),
                 "{name}"
             );
         }
@@ -1141,7 +1146,8 @@ mod tests {
         assert!(
             examples
                 .iter()
-                .any(|example| example.track == Track::Java && example.file_name == "Total.java")
+                .any(|example| example.kind == RunnerKind::Track(Track::Java)
+                    && example.file_name == "Total.java")
         );
     }
 
@@ -1578,7 +1584,8 @@ mod tests {
             let variant = examples
                 .iter()
                 .find(|example| {
-                    example.master == "core/money/01-cents" && example.track == Track::Python
+                    example.master == "core/money/01-cents"
+                        && example.kind == RunnerKind::Track(Track::Python)
                 })
                 .expect("the Python variant is an example");
             assert_eq!(variant.file_name, name);
@@ -1597,12 +1604,12 @@ mod tests {
         )
         .unwrap();
         list.mark(&mut examples);
-        let marked: Vec<(&str, Track)> = examples
+        let marked: Vec<(&str, RunnerKind)> = examples
             .iter()
             .filter(|example| example.varies.is_some())
-            .map(|example| (example.file_name.as_str(), example.track))
+            .map(|example| (example.file_name.as_str(), example.kind))
             .collect();
-        assert_eq!(marked, [("soma.py", Track::Python)]);
+        assert_eq!(marked, [("soma.py", RunnerKind::Track(Track::Python))]);
     }
 
     #[cfg(unix)]

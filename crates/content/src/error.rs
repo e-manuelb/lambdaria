@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use lambdaria_shared::content::Track;
 
 use crate::gaps::GapCheck;
+use crate::run::RunnerKind;
 
 /// A problem in a content file. Loading and checking report a list of
 /// these, never only the first one, so a writer can fix them all at once.
@@ -315,8 +316,8 @@ pub enum RunError {
     Maven(String),
     /// A dependency jar that Maven did not put where expected.
     MissingJar(PathBuf),
-    /// An example of a track that no runner of this run takes.
-    NoRunner(Track),
+    /// An example of a kind that no runner of this run takes.
+    NoRunner(RunnerKind),
     /// A language's toolchain is missing (a JDK, the pinned Rust release),
     /// with what was tried and how to install it.
     Toolchain { track: Track, message: String },
@@ -419,6 +420,18 @@ pub enum RunError {
     Go(String),
     /// The preparation of the Go examples went past its limit.
     GoPrepareTimedOut,
+    /// The shell runner will not run here: as root without the CI opt-in,
+    /// the opt-in without root, or a sandbox that cannot be set up; with
+    /// why.
+    ShellSandbox(String),
+    /// `bash` is missing or is not the pinned release; with what was found.
+    ShellToolchain(String),
+    /// A shell example's command is not `bash <file>`, with the file the
+    /// example's heading names.
+    BadShellCommand { command: String, file: String },
+    /// A shell example's file name that is not a plain file name in its
+    /// folder.
+    BadShellFileName(String),
 }
 
 impl RunError {
@@ -446,8 +459,8 @@ impl fmt::Display for RunError {
             RunError::MissingJar(path) => {
                 write!(f, "Maven did not copy the jar {}", path.display())
             }
-            RunError::NoRunner(track) => {
-                write!(f, "no runner for the {track} examples in this run")
+            RunError::NoRunner(kind) => {
+                write!(f, "no runner for the {kind} examples in this run")
             }
             RunError::Toolchain { track, message } => {
                 write!(
@@ -583,6 +596,21 @@ impl fmt::Display for RunError {
                 f,
                 "`go mod download` and the batch `gofmt` and `go vet` of the Go examples took longer than {:?}",
                 crate::run::go::PREPARE_LIMIT
+            ),
+            RunError::ShellSandbox(message) => {
+                write!(f, "the shell examples cannot run here: {message}")
+            }
+            RunError::ShellToolchain(message) => write!(
+                f,
+                "the shell toolchain for the examples is missing: {message}"
+            ),
+            RunError::BadShellCommand { command, file } => write!(
+                f,
+                "command `{command}`: a shell example runs `bash {file}` only"
+            ),
+            RunError::BadShellFileName(name) => write!(
+                f,
+                "`{name}` cannot be a shell example's file: use a plain file name such as `pipes.sh`"
             ),
         }
     }
