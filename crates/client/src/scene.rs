@@ -34,9 +34,9 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use lambdaria_shared::content::{IslandRef, MasterId};
+use lambdaria_shared::content::{BossId, IslandRef, MasterId};
 use lambdaria_shared::lesson::NpcLookView;
-use lambdaria_shared::map::{self, Map, NpcFacing, NpcRole, TilePos, maps, spawn_of};
+use lambdaria_shared::map::{self, Map, NpcFacing, NpcRole, Object, TilePos, maps, spawn_of};
 use lambdaria_shared::protocol::{
     ClientMsg, Gesture, Look, PlayerId, RoomKind, RoomName, ServerMsg,
 };
@@ -50,6 +50,7 @@ use web_sys::{
 };
 
 use crate::app::minimap_title;
+use crate::arena::{self, Dais, MarkWatch};
 use crate::chat_log::WIDE_PX;
 use crate::crossing::Crossing;
 use crate::door::{self, Answer, DoorTrip, Veil};
@@ -61,11 +62,13 @@ use crate::input::{
 };
 use crate::masters::{self, IslandMaster, Marker, PendingTalk, Placed, Placement, Talk, TalkDue};
 use crate::net::Link;
+use crate::render::boss::{self, ArtKey, BossLook, FigureCache, Pose as BossPose};
 use crate::render::bubble_layout::{self, Ask, HUD_MARGIN, MAX_W, MAX_W_PHONE, NARROW_W, Speaker};
 use crate::render::bubbles::{self, BUBBLE_FONT, Bubbles, Content};
 use crate::render::cache::{FramePaint, context, offscreen};
 use crate::render::camera::{Camera, pick_scale};
 use crate::render::color::Rgba;
+use crate::render::dais;
 use crate::render::life::night;
 use crate::render::life::top::{self, Fade};
 use crate::render::marker;
@@ -248,6 +251,23 @@ pub struct Scene {
     pending_talk: RefCell<Option<PendingTalk>>,
     /// Opens a master's dialogue (`app.rs`, the catalog's own action).
     on_master: Callback<MasterId>,
+    /// The dais of the arena of this island (M4 Task 14): the boss on it
+    /// and the sockets, worked out by the app from the progress.
+    dais: RefCell<Option<(IslandRef, Dais)>>,
+    /// The island of the room you are in (its map or its arena), from the
+    /// last `Welcome`: its doors lead to its own rooms (`door::door_to`).
+    island: RefCell<Option<IslandRef>>,
+    /// When stopping on the arena's floor mark starts the fight.
+    mark_watch: Cell<MarkWatch>,
+    /// Starts the fight against the boss on the dais (`app.rs`).
+    on_mark: Callback<BossId>,
+    /// The boss and its sockets as a picture, made on the first frame in
+    /// the arena.
+    dais_art: RefCell<Option<DaisArt>>,
+    /// Where the arena door's plate and the arena's sign point this frame,
+    /// in CSS pixels (like `boat_hint`).
+    door_plate: Cell<Option<(i32, i32)>>,
+    arena_sign: Cell<Option<(i32, i32)>>,
     /// A master's dialogue is open: your own name is not drawn, as it
     /// would sit on the master.
     talking: Cell<bool>,
@@ -396,6 +416,7 @@ impl Scene {
             on_dock,
             on_landed,
             on_master,
+            on_mark,
         } = hud;
         let palette = Palette::plaza();
         let query = web_sys::window()
@@ -448,6 +469,13 @@ impl Scene {
             masters: RefCell::new(IslandCrew::default()),
             pending_talk: RefCell::new(None),
             on_master,
+            dais: RefCell::new(None),
+            island: RefCell::new(None),
+            mark_watch: Cell::new(MarkWatch::default()),
+            on_mark,
+            dais_art: RefCell::new(None),
+            door_plate: Cell::new(None),
+            arena_sign: Cell::new(None),
             talking: Cell::new(false),
             seq: RefCell::new(Seq::default()),
             markers: RefCell::new(Markers::default()),
@@ -555,6 +583,40 @@ impl Scene {
     /// The frame loop always runs, so the next frame shows it.
     pub fn set_talking(&self, talking: bool) {
         self.talking.set(talking);
+    }
+
+    /// The dais of `island`'s arena (M4 Task 14), or `None` off the
+    /// islands: the boss standing on it and the sockets.
+    pub fn set_dais(&self, island: Option<IslandRef>, dais: Option<Dais>) {
+        *self.dais.borrow_mut() = island.zip(dais);
+    }
+
+    /// The island of the room you are in: the last `Welcome`'s, or, on a
+    /// map forced by `?map=` (debug builds, no server), the dais's.
+    fn island_here(&self) -> Option<IslandRef> {
+        let welcomed = self.island.borrow().clone();
+        welcomed.or_else(|| {
+            self.dais
+                .borrow()
+                .as_ref()
+                .map(|(island, _)| island.clone())
+        })
+    }
+
+    /// The dais of the arena you are in now, with its island; `None`
+    /// anywhere else.
+    fn dais_here(&self) -> Option<(IslandRef, Dais)> {
+        let dais = self.dais.borrow();
+        let (island, _) = dais.as_ref()?;
+        let here = world::map_of(&Place::Arena(island.clone()))?;
+        (here == self.map_id.get()).then(|| dais.clone()).flatten()
+    }
+
+    /// Starts the fight against the boss on the dais, if there is one here.
+    fn fight_here(&self) {
+        if let Some((_, dais)) = self.dais_here() {
+            self.on_mark.run(dais.boss);
+        }
     }
 
     /// Runs `f` on the masters standing on the map you are on now (none
@@ -777,6 +839,22 @@ impl Scene {
             self.request_frame();
             return;
         }
+        // The arena's floor mark and the dais behind it (M4 Task 14): a
+        // tap walks to the mark, and stopping there starts the fight
+        // (`arrivals`); standing on it already, the fight starts at once.
+        if let Some(mark) = to.and_then(|tile| arena::mark_target(self.map.get(), tile)) {
+            let over = now >= self.world.borrow().your_walk_end();
+            if dest == mark && over {
+                self.fight_here();
+            } else if let Click::Go(path) =
+                input::plan_tap(self.map.get(), from, dest, Some(mark), &taken, yours)
+            {
+                self.pending_sit.set(None);
+                self.walk_to(path, now);
+            }
+            self.request_frame();
+            return;
+        }
         // Book ch. 6 (match): each kind of tap is one arm; `Sit` binds its
         // path and seat in the pattern.
         match input::plan_tap(self.map.get(), from, dest, to, &taken, yours) {
@@ -976,13 +1054,27 @@ impl Scene {
             self.on_dock.run(());
         }
         self.dock_watch.set(watch);
+        // Stopping on the arena's floor mark starts the fight against the
+        // boss on the dais, once per stay (M4 Task 14).
+        let mut mark = self.mark_watch.get();
+        let dais = self.dais_here();
+        let fight = mark.step(
+            self.map.get(),
+            dest,
+            now < end,
+            dais.as_ref().map(|(_, d)| d),
+        );
+        self.mark_watch.set(mark);
+        if let Some(boss) = fight {
+            self.on_mark.run(boss);
+        }
         if self.door_tried.get().is_some_and(|tried| tried != dest) {
             self.door_tried.set(None);
         }
         if now < end || self.door_tried.get() == Some(dest) {
             return;
         }
-        if let Some(to) = door::door_to(self.map.get(), dest) {
+        if let Some(to) = door::door_to(self.map.get(), dest, self.island_here().as_ref()) {
             self.door_tried.set(Some(dest));
             self.start_door(to, now);
         }
@@ -1159,6 +1251,10 @@ impl Scene {
         match &msg {
             ServerMsg::Welcome { room, .. } => {
                 self.enter(map_of(room));
+                *self.island.borrow_mut() = room
+                    .place
+                    .clone()
+                    .filter(|_| matches!(room.key, RoomKind::Island | RoomKind::Arena));
                 if let Some(mut trip) = self.door.get() {
                     trip.answer(Answer::Entered, now);
                     self.door.set(Some(trip));
@@ -1274,6 +1370,8 @@ impl Scene {
                 wave_left,
                 door_refused: now < self.toast_until.get(),
                 boat_hint: self.boat_hint.get().filter(|_| !self.door_busy()),
+                door_plate: self.door_plate.get().filter(|_| !self.door_busy()),
+                arena_sign: self.arena_sign.get().filter(|_| !self.door_busy()),
                 crossing: self.crossing.borrow().percent(now),
                 arrival: self.crossing.borrow().arrival(now).is_some(),
             }
@@ -1640,6 +1738,12 @@ impl Scene {
         });
         self.boat_hint
             .set(boat_hint(map, &world, &cam, dpr, now).filter(|_| !self.door_busy()));
+        let island = self.island_here();
+        self.door_plate
+            .set(door_plate(map, island.as_ref(), &world, &cam, dpr, now));
+        let dais_here = self.dais_here();
+        self.arena_sign
+            .set(dais_here.as_ref().and_then(|_| arena_sign(map, &cam, dpr)));
         #[cfg(debug_assertions)]
         if self.debug.borrow().trace
             && let Some(you) = players.iter().find(|p| p.you)
@@ -1674,8 +1778,18 @@ impl Scene {
             item: TopItem::Thing(i),
         });
         let people = players.iter().enumerate().map(|(i, p)| top_player(i, p));
+        // The arena's boss on its dais, with the sockets (M4 Task 14).
+        let mut dais_art = self.dais_art.borrow_mut();
+        let boss = dais_here.and_then(|(island, d)| {
+            let object = map.boss_dais()?;
+            if dais_art.is_none() {
+                *dais_art = DaisArt::new();
+            }
+            dais_art.as_mut()?.compose(&island, &d, object, now);
+            Some(dais_item(object))
+        });
         let mut list = self.top_drawn.borrow_mut();
-        order::cull_and_sort_into(things.chain(people), &view, &mut list);
+        order::cull_and_sort_into(things.chain(people).chain(boss), &view, &mut list);
         let pal = self.palette.character;
         for d in list.iter() {
             match d.item {
@@ -1691,6 +1805,33 @@ impl Scene {
                             &f.picture,
                             f.at.0.into(),
                             f.at.1.into(),
+                        );
+                    }
+                }
+                TopItem::Boss { at } => {
+                    let Some(art) = dais_art.as_ref() else {
+                        continue;
+                    };
+                    // Darkened by the night like a character.
+                    for (layer, alpha) in layers.iter().flatten() {
+                        ctx.set_global_alpha(*alpha);
+                        let picture = match &layer.shade {
+                            Some(shade) => {
+                                night_sprite(
+                                    &art.scratch_ctx,
+                                    &art.canvas,
+                                    shade,
+                                    layer.floor_at,
+                                    at,
+                                );
+                                &art.scratch
+                            }
+                            None => &art.canvas,
+                        };
+                        let _ = ctx.draw_image_with_html_canvas_element(
+                            picture,
+                            at.0.into(),
+                            at.1.into(),
                         );
                     }
                 }
@@ -1736,6 +1877,7 @@ impl Scene {
             }
         }
         drop(list);
+        drop(dais_art);
         ctx.set_global_alpha(1.0);
         // Over everything standing: the smoke above the roofs, then the
         // butterflies and fireflies. A room has neither.
@@ -2063,6 +2205,12 @@ impl Scene {
             let tip = names::hint_clear_of((x, y), view_w, &rects);
             self.boat_hint.set(Some((x, tip)));
         }
+        // So does the arena door's plate (M4 Task 14).
+        if let Some((x, y)) = self.door_plate.get() {
+            let rects: Vec<Rect> = shown.iter().map(|pill| pill.rect).collect();
+            let tip = names::hint_clear_of((x, y), view_w, &rects);
+            self.door_plate.set(Some((x, tip)));
+        }
         // The leaders first, under every pill.
         ctx.set_fill_style_str(pal.name_leader.css_hex().as_str());
         for &pill in &shown {
@@ -2327,6 +2475,9 @@ impl Scene {
 enum TopItem {
     /// A standing object: its index in the art's pieces.
     Thing(usize),
+    /// The arena's boss on the dais, with the sockets (M4 Task 14): the
+    /// picture's top-left corner, in world pixels.
+    Boss { at: (i32, i32) },
     Player {
         /// Its index in the players drawn this frame.
         index: usize,
@@ -2449,6 +2600,149 @@ fn boat_hint(map: &Map, world: &World, cam: &Camera, dpr: f64, now: f64) -> Opti
     ((0..w).contains(&x) && (40..h).contains(&y)).then_some((x, y))
 }
 
+/// A world point in CSS pixels from the canvas corner, under `cam`.
+fn to_css(cam: &Camera, dpr: f64, (wx, wy): (i32, i32)) -> (i32, i32) {
+    let css = |world_px: i32, cam_px: i32| {
+        (f64::from((world_px - cam_px) * cam.zoom) / dpr).round() as i32
+    };
+    (css(wx, cam.x), css(wy, cam.y))
+}
+
+/// Whether a CSS point is on the canvas, below the top band of the HUD.
+fn on_screen(cam: &Camera, dpr: f64, (x, y): (i32, i32)) -> bool {
+    let (w, h) = (
+        (f64::from(cam.w * cam.zoom) / dpr) as i32,
+        (f64::from(cam.h * cam.zoom) / dpr) as i32,
+    );
+    (0..w).contains(&x) && (40..h).contains(&y)
+}
+
+/// Where the arena door's plate points (M4 Task 14), in CSS pixels: above
+/// the island's arena door, while the player is within `HINT_NEAR` steps
+/// of the tile in front of it (as the boat's hint).
+fn door_plate(
+    map: &Map,
+    island: Option<&IslandRef>,
+    world: &World,
+    cam: &Camera,
+    dpr: f64,
+    now: f64,
+) -> Option<(i32, i32)> {
+    let you = world.your_tile(now)?;
+    // Book ch. 13 (iterators): `filter_map` keeps only the objects with a
+    // door, and `find` stops at the first one leading into an arena.
+    let door = map
+        .objects()
+        .iter()
+        .filter_map(|o| o.door.as_ref())
+        .find(|d| door::door_to(map, d.at, island) == Some(RoomKind::Arena))?;
+    let (dx, dy) = (
+        i32::from(door.front.x) - i32::from(you.x),
+        i32::from(door.front.y) - i32::from(you.y),
+    );
+    if dx.abs().max(dy.abs()) > HINT_NEAR {
+        return None;
+    }
+    let tip = to_css(
+        cam,
+        dpr,
+        (
+            i32::from(door.at.x) * TILE + TILE / 2,
+            i32::from(door.at.y) * TILE - DOOR_PLATE_RISE,
+        ),
+    );
+    on_screen(cam, dpr, tip).then_some(tip)
+}
+
+/// How far above the door tile's top edge the door plate's arrow points:
+/// over the arena's lintel (the reference: `y·32 − 50`).
+const DOOR_PLATE_RISE: i32 = 50;
+
+/// Where the arena's sign points (M4 Task 14), in CSS pixels: just under
+/// the floor mark, the sign hanging below it.
+fn arena_sign(map: &Map, cam: &Camera, dpr: f64) -> Option<(i32, i32)> {
+    let mark = map.fight_mark()?;
+    let tip = to_css(
+        cam,
+        dpr,
+        (
+            i32::from(mark.x) * TILE + TILE / 2,
+            (i32::from(mark.y) + 1) * TILE - 4,
+        ),
+    );
+    on_screen(cam, dpr, tip).then_some(tip)
+}
+
+/// The arena's boss on `dais`, as the depth sort sees it.
+fn dais_item(dais: &Object) -> order::Drawn<TopItem> {
+    let at = dais::figure_at(dais);
+    order::Drawn {
+        key: dais::depth_key(dais),
+        bounds: Rect {
+            x: at.0,
+            y: at.1,
+            w: dais::ART_W,
+            h: dais::ART_H,
+        },
+        item: TopItem::Boss { at },
+    }
+}
+
+/// The arena's boss and its sockets as one canvas (M4 Task 14): each frame
+/// of the figure made once (`boss::standing`), then laid with the sockets
+/// into a picture of `dais::ART_W` × `dais::ART_H`, which the frame draws
+/// (and darkens at night, with its own scratch canvas).
+struct DaisArt {
+    figures: FigureCache<Option<HtmlCanvasElement>>,
+    canvas: HtmlCanvasElement,
+    ctx: CanvasRenderingContext2d,
+    scratch: HtmlCanvasElement,
+    scratch_ctx: CanvasRenderingContext2d,
+}
+
+impl DaisArt {
+    fn new() -> Option<DaisArt> {
+        let (w, h) = (dais::ART_W as u32, dais::ART_H as u32);
+        let (canvas, ctx) = offscreen(w, h)?;
+        let (scratch, scratch_ctx) = offscreen(w, h)?;
+        Some(DaisArt {
+            figures: FigureCache::default(),
+            canvas,
+            ctx,
+            scratch,
+            scratch_ctx,
+        })
+    }
+
+    /// Lays the boss of `d` (standing still, or in its idle loop) and the
+    /// sockets on `object`'s step into the picture, for the frame at
+    /// `now`.
+    fn compose(&mut self, island: &IslandRef, d: &Dais, object: &Object, now: f64) {
+        let frame = boss::frame_at(BossPose::Idle, 0.0, now, crate::ui::battle::still_now());
+        let figure = self
+            .figures
+            .get_or_make(ArtKey::new(&d.boss, frame, false, false), || {
+                let look = BossLook::of(d.boss.as_str(), &island.to_string(), &d.name);
+                crate::ui::battle::to_canvas(&boss::standing(&look, frame))
+            });
+        let ctx = &self.ctx;
+        ctx.clear_rect(0.0, 0.0, f64::from(dais::ART_W), f64::from(dais::ART_H));
+        if let Some(figure) = &figure {
+            let _ = ctx.draw_image_with_html_canvas_element(figure, 0.0, 0.0);
+        }
+        let (ox, oy) = dais::figure_at(object);
+        for ((x, y, w, h), colour) in dais::socket_fills(object, &d.sockets) {
+            ctx.set_fill_style_str(colour);
+            ctx.fill_rect(
+                f64::from(x - ox),
+                f64::from(y - oy),
+                f64::from(w),
+                f64::from(h),
+            );
+        }
+    }
+}
+
 /// A player as the depth sort sees it, from its pixel-locked
 /// position (`Drawn::px`), the same the camera follows, so it never jitters
 /// and walks a diagonal without a staircase.
@@ -2512,10 +2806,8 @@ fn night_sprite(
     floor_at: (i32, i32),
     at: (i32, i32),
 ) {
-    let (w, h) = (
-        f64::from(top_sprite::SPRITE_W),
-        f64::from(top_sprite::SPRITE_H),
-    );
+    // The sprite's own size: a character's, or the arena boss's picture.
+    let (w, h) = (f64::from(sprite.width()), f64::from(sprite.height()));
     let _ = sc.set_global_composite_operation("source-over");
     sc.clear_rect(0.0, 0.0, w, h);
     let _ = sc.draw_image_with_html_canvas_element(sprite, 0.0, 0.0);
@@ -2645,6 +2937,10 @@ pub struct SceneHud {
     /// A master's dialogue is asked for from the map (M4 Task 13): a walk
     /// to the master ended, or Enter in front of it.
     pub on_master: Callback<MasterId>,
+    /// Stopping on the arena's floor mark, or a tap on it or on the dais
+    /// while standing there, starts the fight against the boss on the dais
+    /// (M4 Task 14).
+    pub on_mark: Callback<BossId>,
 }
 
 /// The wake's foam, white near the boat to pale blue far behind, by day

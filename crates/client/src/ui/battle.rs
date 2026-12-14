@@ -1598,7 +1598,7 @@ impl BossArt {
 }
 
 /// A picture as a canvas of the same size.
-fn to_canvas(pic: &boss::Picture) -> Option<HtmlCanvasElement> {
+pub(crate) fn to_canvas(pic: &boss::Picture) -> Option<HtmlCanvasElement> {
     let (canvas, ctx) = crate::render::cache::offscreen(pic.w as u32, pic.h as u32)?;
     // `Clamped` tells the browser the bytes are 0–255 colour channels.
     let image = web_sys::ImageData::new_with_u8_clamped_array_and_sh(
@@ -1644,7 +1644,10 @@ pub fn BossPortrait(boss: BossId, look: BossLook, art: BossArtSlot) -> impl Into
 pub struct BattleActions {
     /// Closes the screen (the X and Esc); the game leaves the fight.
     pub close: Callback<()>,
-    /// "Back" and "Open lessons": the catalog.
+    /// "Back": where the battle was opened from, the arena (M4 Task 14)
+    /// or the catalog.
+    pub back: Callback<()>,
+    /// "Open lessons": the catalog.
     pub lessons: Callback<()>,
     /// A guest's "Sign in" on the victory card.
     pub sign_in: Callback<()>,
@@ -1663,7 +1666,7 @@ fn wide_now() -> bool {
 
 /// Whether figures should stand still: `prefers-reduced-motion`, or
 /// `?still` in a debug build (the screenshots).
-fn still_now() -> bool {
+pub(crate) fn still_now() -> bool {
     let reduced = window()
         .match_media("(prefers-reduced-motion: reduce)")
         .ok()
@@ -1993,7 +1996,8 @@ pub fn Battle(
         }
         match clicked(&ev, "[data-act]", "data-act").as_deref() {
             Some("close") => actions.close.run(()),
-            Some("back") | Some("lessons") => actions.lessons.run(()),
+            Some("back") => actions.back.run(()),
+            Some("lessons") => actions.lessons.run(()),
             Some("sign-in") => actions.sign_in.run(()),
             Some("start") => act(&|p| {
                 p.begin();

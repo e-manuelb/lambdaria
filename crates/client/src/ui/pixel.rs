@@ -151,6 +151,16 @@ pub fn calendar() -> String {
     pix(&CAL_ROWS, palette, 4)
 }
 
+/// The padlock of a shut arena door's plate (M4 Task 14): the world
+/// map's padlock, at 2×.
+pub fn padlock() -> String {
+    pix(
+        &crate::render::worldmap::PADLOCK,
+        &[('#', "#1d1a24"), ('c', "#cfc8dc"), ('b', "#f4efe4")],
+        2,
+    )
+}
+
 /// The small boat on the crossing band's route (M4 Task 12): the world
 /// map's boat (`worldmap::BOAT`, 9×8), shown at 2×.
 pub fn route_boat() -> String {

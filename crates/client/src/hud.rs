@@ -40,6 +40,12 @@ pub struct Hud {
     /// Where the boat's hint points ("Click the boat to travel"), in CSS
     /// pixels, while the player is near the boat (M4 Task 10).
     pub boat_hint: Option<(i32, i32)>,
+    /// Where the arena door's plate points, in CSS pixels, while the
+    /// player is near the island's arena door (M4 Task 14).
+    pub door_plate: Option<(i32, i32)>,
+    /// Where the arena's sign (the boss on the dais and the hint) points,
+    /// in CSS pixels, inside the arena (M4 Task 14).
+    pub arena_sign: Option<(i32, i32)>,
     /// How far the boat got, from 0 to 100, while it is at sea (M4 Task
     /// 12): the crossing band shows.
     pub crossing: Option<u8>,

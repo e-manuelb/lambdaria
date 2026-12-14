@@ -10,8 +10,10 @@
 //! Pure logic, no browser APIs: time comes in as `now_ms`, so the tests
 //! need no clock.
 
+use lambdaria_shared::content::IslandRef;
 use lambdaria_shared::map::{Map, TilePos};
 use lambdaria_shared::protocol::RoomKind;
+use lambdaria_shared::world::{self, Place};
 
 /// The fade to dark before the door request is answered.
 pub const FADE_OUT_MS: f64 = 180.0;
@@ -28,16 +30,48 @@ pub const PANEL_AFTER_MS: f64 = 400.0;
 pub const GIVE_UP_MS: f64 = 5000.0;
 /// How long the "the door didn't open" notice shows.
 pub const TOAST_MS: f64 = 2500.0;
+/// How long a `ServerMsg::DoorRefused`'s reason stays the notice's text
+/// (M4 Task 14). The server sends it just before the `Corrected` that
+/// ends the trip, so the notice right after shows it; a reason older than
+/// this was another door's.
+pub const REASON_FRESH_MS: f64 = GIVE_UP_MS + TOAST_MS;
 
-/// The room behind the door on tile `at`, if there is one there with a
-/// link the server can take you through.
-pub fn door_to(map: &Map, at: TilePos) -> Option<RoomKind> {
+/// The text of the door notice at `now`: the last refusal's reason, given
+/// with when it came, while it is fresh; `None` for the generic "the door
+/// didn't open".
+// Book ch. 6 (`Option`): `filter` keeps the reason only when the closure
+// says it is fresh, and `map` lends out its text.
+pub fn notice_reason(reason: Option<&(String, f64)>, now: f64) -> Option<&str> {
+    reason
+        .filter(|(_, at)| now - at < REASON_FRESH_MS)
+        .map(|(text, _)| text.as_str())
+}
+
+/// The room the door on tile `at` leads to, or `None` when `at` is no
+/// door or its door leads nowhere. `island` is the island you are on (or
+/// in the arena of): there the island's own maps lead to its own rooms,
+/// the arena door to its arena and the arena's way out back to the
+/// island, as the server's `door_destination` reads them (M4 Task 14).
+pub fn door_to(map: &Map, at: TilePos, island: Option<&IslandRef>) -> Option<RoomKind> {
     // Book ch. 13 (closures): each `and_then` runs only if the step before
     // found something, so a door without a link, or a link to a map no
     // room is made for, gives `None`.
-    map.door_at(at)
-        .and_then(|door| door.link.as_ref())
-        .and_then(|link| RoomKind::of_map(&link.map))
+    let link = map.door_at(at).and_then(|door| door.link.as_ref())?;
+    // Book ch. 6 (match on `Option`): off the islands a link
+    // names its room by map; on one, only its island's maps count.
+    match island {
+        None => RoomKind::of_map(&link.map),
+        Some(island) => {
+            let leads_to = |place: Place| world::map_of(&place) == Some(link.map.as_str());
+            if leads_to(Place::Arena(island.clone())) {
+                Some(RoomKind::Arena)
+            } else if leads_to(Place::Island(island.clone())) {
+                Some(RoomKind::Island)
+            } else {
+                None
+            }
+        }
+    }
 }
 
 /// How the server answered the door request.
@@ -166,7 +200,8 @@ pub fn panel_box(view_w: i32, view_h: i32, text_w: i32) -> (i32, i32, i32) {
 
 #[cfg(test)]
 mod tests {
-    use lambdaria_shared::map::{STUDY_ROOM, maps, plaza};
+    use lambdaria_shared::content::Track;
+    use lambdaria_shared::map::{ARENA_JVM, ISLAND_JVM, STUDY_ROOM, maps, plaza};
 
     use super::*;
 
@@ -175,13 +210,55 @@ mod tests {
     }
 
     #[test]
+    fn refused_reason_is_the_notice_while_fresh() {
+        let reason = ("2 masters to go".to_string(), 1_000.0);
+        assert_eq!(
+            notice_reason(Some(&reason), 1_200.0),
+            Some("2 masters to go")
+        );
+        assert_eq!(
+            notice_reason(Some(&reason), 1_000.0 + REASON_FRESH_MS),
+            None
+        );
+        assert_eq!(notice_reason(None, 1_200.0), None);
+    }
+
+    #[test]
     fn only_linked_doors_lead_somewhere() {
         let plaza = plaza();
-        assert_eq!(door_to(plaza, tile(10, 12)), Some(RoomKind::StudyRoom));
-        assert_eq!(door_to(plaza, tile(29, 13)), None, "the café is closed");
-        assert_eq!(door_to(plaza, tile(10, 13)), None, "in front of the door");
+        assert_eq!(
+            door_to(plaza, tile(10, 12), None),
+            Some(RoomKind::StudyRoom)
+        );
+        assert_eq!(
+            door_to(plaza, tile(29, 13), None),
+            None,
+            "the café is closed"
+        );
+        assert_eq!(
+            door_to(plaza, tile(10, 13), None),
+            None,
+            "in front of the door"
+        );
         let room = maps().get(STUDY_ROOM).unwrap();
-        assert_eq!(door_to(room, tile(2, 7)), Some(RoomKind::Plaza));
+        assert_eq!(door_to(room, tile(2, 7), None), Some(RoomKind::Plaza));
+    }
+
+    #[test]
+    fn island_doors_lead_to_its_arena_and_back() {
+        let jvm = IslandRef::new(Track::Java, "jvm").unwrap();
+        let island = maps().get(ISLAND_JVM).unwrap();
+        let arena = maps().get(ARENA_JVM).unwrap();
+        assert_eq!(
+            door_to(island, tile(23, 8), Some(&jvm)),
+            Some(RoomKind::Arena)
+        );
+        assert_eq!(
+            door_to(arena, tile(5, 8), Some(&jvm)),
+            Some(RoomKind::Island)
+        );
+        // Without its island, an island's door leads nowhere.
+        assert_eq!(door_to(island, tile(23, 8), None), None);
     }
 
     #[test]

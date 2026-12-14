@@ -27,6 +27,16 @@ gesture-dance = Dançar
 # notice when the door does not open.
 door-entering = Entrando…
 door-rejected = A porta não abriu
+# The boss arena (M4 Task 14): the door plate and the sign by the dais.
+arena-door-open = Entrar na arena
+arena-mark-hint = Pise na marca para enfrentar o chefe
+arena-mark-again = Pise na marca para lutar de novo
+arena-boss-step = Chefe { $n } de { $total }
+arena-all-beaten =
+    { $total ->
+        [one] Chefe vencido
+       *[other] Os { $total } chefes vencidos
+    }
 
 # The language tracks (spec 7.2), by `Track::key` in crates/shared. The
 # first-login screen lists them; the names are the same in both languages.

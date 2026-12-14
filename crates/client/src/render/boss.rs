@@ -1908,6 +1908,15 @@ impl Picture {
         Picture { w, h, data }
     }
 
+    /// A picture with nothing on it: every pixel transparent.
+    fn transparent(w: i32, h: i32) -> Picture {
+        Picture {
+            w,
+            h,
+            data: vec![0; (w * h * 4) as usize],
+        }
+    }
+
     /// The bytes, ready for `ImageData`.
     pub fn data(&self) -> &[u8] {
         &self.data
@@ -1934,6 +1943,28 @@ impl Picture {
             let v = f64::from(self.data[i + k]) * (1.0 - a) + f64::from(c[k]) * a;
             self.data[i + k] = v.round().clamp(0.0, 255.0) as u8;
         }
+    }
+
+    /// The opacity at `(x, y)`, 0 (nothing) to 255 (tests only).
+    #[cfg(test)]
+    pub fn alpha_at(&self, x: i32, y: i32) -> u8 {
+        self.data[((y * self.w + x) * 4 + 3) as usize]
+    }
+
+    /// Lays `c` at opacity `a` over what is at `(x, y)`, which may itself
+    /// be see-through (a canvas's "source-over" on straight alpha).
+    fn over(&mut self, x: i32, y: i32, c: Rgb, a: f64) {
+        let i = ((y * self.w + x) * 4) as usize;
+        let below = f64::from(self.data[i + 3]) / 255.0;
+        let out = a + below * (1.0 - a);
+        if out <= 0.0 {
+            return;
+        }
+        for k in 0..3 {
+            let v = (f64::from(c[k]) * a + f64::from(self.data[i + k]) * below * (1.0 - a)) / out;
+            self.data[i + k] = v.round().clamp(0.0, 255.0) as u8;
+        }
+        self.data[i + 3] = (out * 255.0).round().clamp(0.0, 255.0) as u8;
     }
 
     /// The `side`×`side` square whose top-left corner is `(x, y)`.
@@ -2032,12 +2063,39 @@ impl ArtKey {
 /// The figure of `look` in `frame` on its stage: 96×96, or the 36×36 head
 /// crop when `portrait` (idle frame 0, no reference lines).
 pub fn draw(look: &BossLook, frame: Frame, night: bool, portrait: bool) -> Picture {
-    let p = &look.palette;
     let frame = if portrait {
         Frame::still(Pose::Idle, 0)
     } else {
         frame
     };
+    let (r, sh, dx) = figure(look, frame, portrait);
+    let mut pic = stage(&look.palette, night);
+    lay_down(&mut pic, &r, &sh, dx, Picture::blend);
+    if portrait {
+        pic.crop(look.figure.portrait_at(), PORTRAIT)
+    } else {
+        pic
+    }
+}
+
+/// The figure of `look` in `frame` with its shadow and nothing behind
+/// them: 96×96, transparent around the figure, for the arena's dais (M4
+/// Task 14), where the floor and the night are the scene's own. The feet
+/// stand on row 88 (`STANDING_FEET`), like on the stage.
+pub fn standing(look: &BossLook, frame: Frame) -> Picture {
+    let (r, sh, dx) = figure(look, frame, false);
+    let mut pic = Picture::transparent(SIZE, SIZE);
+    lay_down(&mut pic, &r, &sh, dx, Picture::over);
+    pic
+}
+
+/// The row of a 96×96 picture the figure stands on.
+pub const STANDING_FEET: i32 = GROUND;
+
+/// Draws the figure of `look` in `frame`: the raster, its shadow and how
+/// far the hit's knock-back moved it.
+fn figure(look: &BossLook, frame: Frame, portrait: bool) -> (Raster, Shadow, i32) {
+    let p = &look.palette;
     let pose = frame.pose;
     let f = i32::from(frame.frame.min(pose.frames() - 1));
     let mut r = Raster::new();
@@ -2072,7 +2130,21 @@ pub fn draw(look: &BossLook, frame: Frame, night: bool, portrait: bool) -> Pictu
             }
         }
     }
-    let mut pic = stage(p, night);
+    (r, sh, dx)
+}
+
+/// Lays the shadow, then the figure, on `pic` with `paint` (blending onto
+/// an opaque stage, or laying over a transparent picture).
+// Book ch. 13 (closures and function pointers): `Picture::blend` and
+// `Picture::over` are both `fn(&mut Picture, i32, i32, Rgb, f64)`, so the
+// caller picks how each pixel is laid by passing the method itself.
+fn lay_down(
+    pic: &mut Picture,
+    r: &Raster,
+    sh: &Shadow,
+    dx: i32,
+    paint: fn(&mut Picture, i32, i32, Rgb, f64),
+) {
     // The shadow on the ground: a stepped ellipse (it stays on the ground
     // under a floating figure).
     let cx = sh.sx + dx;
@@ -2085,21 +2157,16 @@ pub fn draw(look: &BossLook, frame: Frame, night: bool, portrait: bool) -> Pictu
             continue;
         }
         for x in (cx - half).max(0)..=(cx + half).min(SIZE - 1) {
-            pic.blend(x, y, [0, 0, 0], sh.alpha);
+            paint(pic, x, y, [0, 0, 0], sh.alpha);
         }
     }
     for y in 0..SIZE {
         for x in 0..SIZE {
             let i = (y * SIZE + x) as usize;
             if let Some(c) = r.col[i] {
-                pic.blend(x, y, c, f64::from(r.alpha[i]));
+                paint(pic, x, y, c, f64::from(r.alpha[i]));
             }
         }
-    }
-    if portrait {
-        pic.crop(look.figure.portrait_at(), PORTRAIT)
-    } else {
-        pic
     }
 }
 
@@ -2181,6 +2248,32 @@ mod tests {
 
     fn has_colour(pic: &Picture, c: Rgb) -> bool {
         (0..pic.h).any(|y| (0..pic.w).any(|x| pic.at(x, y) == c))
+    }
+
+    #[test]
+    fn standing_figure_has_no_stage() {
+        // The dais's figure: the golem with its shadow, and nothing around
+        // them, so the arena's floor shows through.
+        let golem = BossLook::of("jvm-golem", "java/jvm", "Golem");
+        let pic = standing(&golem, Frame::still(Pose::Idle, 0));
+        assert_eq!((pic.w, pic.h), (SIZE, SIZE));
+        assert_eq!(pic.alpha_at(0, 0), 0, "a corner is see-through");
+        assert_eq!(pic.alpha_at(SIZE - 1, SIZE - 1), 0);
+        let opaque = (0..SIZE)
+            .flat_map(|y| (0..SIZE).map(move |x| (x, y)))
+            .filter(|&(x, y)| pic.alpha_at(x, y) == 255)
+            .count();
+        assert!(opaque > 500, "the figure itself is solid: {opaque} px");
+        // The shadow under the feet is half see-through.
+        let shade = pic.alpha_at(48 - 10, STANDING_FEET + 1);
+        assert!((1..255).contains(&shade), "shadow alpha {shade}");
+        // The same pixels as on the stage where the figure is solid.
+        let staged = draw(&golem, Frame::still(Pose::Idle, 0), false, false);
+        let (x, y) = (0..SIZE)
+            .flat_map(|y| (0..SIZE).map(move |x| (x, y)))
+            .find(|&(x, y)| pic.alpha_at(x, y) == 255 && y < STANDING_FEET - 8)
+            .unwrap();
+        assert_eq!(pic.at(x, y), staged.at(x, y));
     }
 
     #[test]
