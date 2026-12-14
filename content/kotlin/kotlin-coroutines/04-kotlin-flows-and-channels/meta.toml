@@ -1,0 +1,135 @@
+id = "kotlin-flows-and-channels"
+order = 4
+techniques = ["cold-flow-runs-per-collector", "stateflow-for-state-sharedflow-for-events", "bound-every-queue"]
+topic = "concurrency"
+
+[npc_look]
+skin = "#b9825f"
+hair = "#1f2d3d"
+shirt = "#2a7f8f"
+pants = "#3b3f5c"
+hat = "#d49a3a"
+beard = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "fria.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" fria.kt -d out && java -cp "out:libs/*" FriaKt'
+deps = ["coroutines"]
+
+[[chapters.files]]
+name = "duas_vezes.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" duas_vezes.kt -d out && java -cp "out:libs/*" Duas_vezesKt'
+deps = ["coroutines"]
+
+[[chapters.files]]
+name = "armadilha-duas-coletas.kt"
+role = "trap"
+lang = "kotlin"
+slot = "c1-trap-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "operadores.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" operadores.kt -d out && java -cp "out:libs/*" OperadoresKt'
+deps = ["coroutines"]
+
+[[chapters.files]]
+name = "salto_de_thread.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" salto_de_thread.kt -d out && java -cp "out:libs/*" Salto_de_threadKt'
+deps = ["coroutines"]
+
+[[chapters.files]]
+name = "pega_acima.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" pega_acima.kt -d out && java -cp "out:libs/*" Pega_acimaKt'
+deps = ["coroutines"]
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "estado.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" estado.kt -d out && java -cp "out:libs/*" EstadoKt'
+deps = ["coroutines"]
+
+[[chapters.files]]
+name = "compartilhado.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" compartilhado.kt -d out && java -cp "out:libs/*" CompartilhadoKt'
+deps = ["coroutines"]
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "capacidade.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" capacidade.kt -d out && java -cp "out:libs/*" CapacidadeKt'
+deps = ["coroutines"]
+
+[[chapters.files]]
+name = "leque.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" leque.kt -d out && java -cp "out:libs/*" LequeKt'
+deps = ["coroutines"]
+
+[[chapters.files]]
+name = "incidente-memoria.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "amortecer.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" amortecer.kt -d out && java -cp "out:libs/*" AmortecerKt'
+deps = ["coroutines"]
