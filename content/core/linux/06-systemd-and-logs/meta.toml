@@ -1,0 +1,136 @@
+id = "systemd-and-logs"
+order = 6
+techniques = ["status-then-journal", "restart-with-limit", "env-file-for-config"]
+
+[npc_look]
+skin = "#c98f6a"
+hair = "#2b2b33"
+shirt = "#3d7a6a"
+pants = "#2e3440"
+hat = "#d8d2c0"
+beard = true
+beard_color = "#2b2b33"
+
+[[chapters]]
+index = 1
+prerequisites = ["processes-and-signals#1"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "status.sh"
+role = "example"
+lang = "bash"
+command = "bash status.sh"
+transcript = true
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "appserver.service"
+role = "example"
+lang = "ini"
+
+[[chapters.files]]
+name = "instalar.sh"
+role = "example"
+lang = "bash"
+command = "bash instalar.sh"
+transcript = true
+
+[[chapters.files]]
+name = "appserver.service"
+role = "trap"
+lang = "ini"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+prerequisites = ["processes-and-signals#3"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "reinicio.sh"
+role = "example"
+lang = "bash"
+command = "bash reinicio.sh"
+transcript = true
+
+[[chapters.files]]
+name = "incidente-status.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "niveis.sh"
+role = "example"
+lang = "bash"
+command = "bash niveis.sh"
+
+[[chapters.files]]
+name = "journal.sh"
+role = "example"
+lang = "bash"
+command = "bash journal.sh"
+transcript = true
+
+[[chapters.files]]
+name = "appserver.service"
+role = "trap"
+lang = "ini"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incidente-disco.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "backup.timer"
+role = "example"
+lang = "ini"
+
+[[chapters.files]]
+name = "timers.sh"
+role = "example"
+lang = "bash"
+command = "bash timers.sh"
+transcript = true
+
+[[chapters.files]]
+name = "incidente-timer.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

@@ -1,0 +1,118 @@
+id = "files-and-streams"
+order = 2
+techniques = ["redirect-stderr-explicitly", "find-print0-xargs0", "deleted-open-file-holds-disk"]
+
+[npc_look]
+skin = "#b9825a"
+hair = "#2b2b2b"
+shirt = "#3f7f6f"
+pants = "#4a4036"
+hat = "#d6b84a"
+beard = true
+beard_color = "#2b2b2b"
+
+[[chapters]]
+index = 1
+prerequisites = ["shell-and-pipes"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "tree.sh"
+role = "example"
+lang = "bash"
+command = "bash tree.sh"
+
+[[chapters]]
+index = 2
+prerequisites = ["shell-and-pipes"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "streams.sh"
+role = "example"
+lang = "bash"
+command = "bash streams.sh"
+
+[[chapters.files]]
+name = "incident-deploy.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+prerequisites = ["shell-and-pipes"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "files.sh"
+role = "example"
+lang = "bash"
+command = "bash files.sh"
+
+[[chapters.files]]
+name = "purge.sh"
+role = "trap"
+lang = "bash"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["shell-and-pipes"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "links.sh"
+role = "example"
+lang = "bash"
+command = "bash links.sh"
+
+[[chapters.files]]
+name = "open-delete.sh"
+role = "example"
+lang = "bash"
+command = "bash open-delete.sh"
+
+[[chapters.files]]
+name = "incident-disk.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+prerequisites = ["shell-and-pipes"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "rotate.sh"
+role = "example"
+lang = "bash"
+command = "bash rotate.sh"
+
+[[chapters.files]]
+name = "incident-rotate.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

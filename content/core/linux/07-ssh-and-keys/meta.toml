@@ -1,0 +1,126 @@
+id = "ssh-and-keys"
+order = 7
+techniques = ["key-file-modes", "verify-host-keys", "keys-only-login"]
+
+[npc_look]
+skin = "#c68b66"
+hair = "#4a3b2a"
+shirt = "#5b4b8a"
+pants = "#34383f"
+hat = "#b8b0a2"
+beard = false
+
+[[chapters]]
+index = 1
+prerequisites = ["permissions-and-users#1"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "keypair.sh"
+role = "example"
+lang = "bash"
+command = "bash keypair.sh"
+
+[[chapters.files]]
+name = "login.sh"
+role = "example"
+lang = "bash"
+transcript = true
+
+[[chapters]]
+index = 2
+prerequisites = ["permissions-and-users"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "modes.sh"
+role = "example"
+lang = "bash"
+command = "bash modes.sh"
+
+[[chapters.files]]
+name = "provision.sh"
+role = "trap"
+lang = "bash"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "sshd-refused.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "known-hosts.sh"
+role = "example"
+lang = "bash"
+command = "bash known-hosts.sh"
+
+[[chapters.files]]
+name = "first-connect.sh"
+role = "example"
+lang = "bash"
+transcript = true
+
+[[chapters.files]]
+name = "host-changed.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "config.sh"
+role = "example"
+lang = "bash"
+command = "bash config.sh"
+
+[[chapters.files]]
+name = "tunnel.sh"
+role = "example"
+lang = "bash"
+transcript = true
+
+[[chapters.files]]
+name = "too-many-keys.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "harden.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "auth-flood.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

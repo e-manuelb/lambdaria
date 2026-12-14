@@ -232,7 +232,7 @@ Each master has 5 chapters (4 required + 1 extra) and 3 techniques. Technique **
 
 ### Task 4: The Linux island: 8 masters and the boss, one PR pair (Conteúdo; QA Conteúdo)
 
-**Gate:** Task 1 on `main` (outputs come from the merged runner) **and** Task 2 on `main` (so moving the island to order 2 draws all 12 pieces in order).
+**Gate:** Task 1 on `main` (outputs come from the merged runner); Step 5 (order move) after Task 2, tracked separately.
 
 **Board row:** `[Conteúdo] Core Linux Task 4: island linux`.
 

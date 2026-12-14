@@ -1,0 +1,145 @@
+id = "os-under-the-shell"
+order = 5
+techniques = ["strace-the-errno", "rss-not-vsz", "fsync-before-trust"]
+
+[npc_look]
+skin = "#c98f66"
+hair = "#2b2b33"
+shirt = "#3d6b5a"
+pants = "#2f333b"
+hat = "#d8d2c2"
+glasses = true
+glasses_color = "#222222"
+
+[[chapters]]
+index = 1
+prerequisites = ["processes-and-signals#1"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "strace.sh"
+role = "example"
+lang = "bash"
+transcript = true
+
+[[chapters.files]]
+name = "errno.sh"
+role = "example"
+lang = "bash"
+command = "bash errno.sh"
+
+[[chapters.files]]
+name = "incidente-strace.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+prerequisites = ["processes-and-signals#1"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "estados.sh"
+role = "example"
+lang = "bash"
+command = "bash estados.sh"
+
+[[chapters.files]]
+name = "carga.sh"
+role = "example"
+lang = "bash"
+transcript = true
+
+[[chapters.files]]
+name = "incidente-carga.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "memoria.sh"
+role = "example"
+lang = "bash"
+command = "bash memoria.sh"
+
+[[chapters.files]]
+name = "oom.sh"
+role = "example"
+lang = "bash"
+transcript = true
+
+[[chapters.files]]
+name = "memoria-top.sh"
+role = "trap"
+lang = "bash"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente-oom.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "inodes.sh"
+role = "example"
+lang = "bash"
+command = "bash inodes.sh"
+
+[[chapters.files]]
+name = "flock.sh"
+role = "example"
+lang = "bash"
+command = "bash flock.sh"
+
+[[chapters.files]]
+name = "trocar-config.sh"
+role = "trap"
+lang = "bash"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incidente-disco.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "proc.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "proc.sh"
+role = "example"
+lang = "bash"
+command = "bash proc.sh"

@@ -1,0 +1,135 @@
+id = "processes-and-signals"
+order = 4
+techniques = ["term-before-kill", "reap-children", "exit-code-128-plus-signal"]
+
+[npc_look]
+skin = "#c58c66"
+hair = "#4a3a2a"
+shirt = "#a8472f"
+pants = "#34404a"
+hat = "#e2c14a"
+beard = false
+
+[[chapters]]
+index = 1
+prerequisites = ["shell-and-pipes"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "inherit.sh"
+role = "example"
+lang = "bash"
+command = "bash inherit.sh"
+
+[[chapters.files]]
+name = "forkexec.sh"
+role = "example"
+lang = "bash"
+command = "bash forkexec.sh"
+
+[[chapters]]
+index = 2
+prerequisites = ["shell-and-pipes"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "wait.sh"
+role = "example"
+lang = "bash"
+command = "bash wait.sh"
+
+[[chapters.files]]
+name = "ci-step.sh"
+role = "trap"
+lang = "bash"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incident-ci.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+prerequisites = ["shell-and-pipes"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "trap.sh"
+role = "example"
+lang = "bash"
+command = "bash trap.sh"
+
+[[chapters.files]]
+name = "stubborn.sh"
+role = "example"
+lang = "bash"
+command = "bash stubborn.sh"
+
+[[chapters.files]]
+name = "stop.sh"
+role = "trap"
+lang = "bash"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incident-restart.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["shell-and-pipes"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "zombie.sh"
+role = "example"
+lang = "bash"
+command = "bash zombie.sh"
+
+[[chapters.files]]
+name = "adopt.sh"
+role = "example"
+lang = "bash"
+command = "bash adopt.sh"
+
+[[chapters.files]]
+name = "incident-zombies.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+prerequisites = ["shell-and-pipes"]
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "groups.sh"
+role = "example"
+lang = "bash"
+command = "bash groups.sh"
