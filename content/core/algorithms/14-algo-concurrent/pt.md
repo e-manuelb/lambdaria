@@ -190,8 +190,8 @@ Sem bloqueio e sem troca de contexto: com pouca disputa, bem mais rápido que um
 ```
 
 ```notes
-2 = "O Err devolve o valor que ganhou de você, então a nova tentativa não precisa de outra leitura."
-3 = "No x86 é a LOCK CMPXCHG: comparar e trocar na memória num passo só."
+3 = "O Err devolve o valor que ganhou de você, então a nova tentativa não precisa de outra leitura."
+4 = "No x86 é a LOCK CMPXCHG: comparar e trocar na memória num passo só."
 ```
 
 ```panel
@@ -550,8 +550,8 @@ Verificar e gravar vão num **passo travado só**: `entry` num guard que você m
 ```
 
 ```notes
-2 = "Um RwLock deixa os leitores entrarem juntos, mas um escritor ainda pega o mapa inteiro."
-5 = "O guard segura o lock até ser descartado: mantenha-o só o tempo da checagem e da escrita."
+3 = "Um RwLock deixa os leitores entrarem juntos, mas um escritor ainda pega o mapa inteiro."
+6 = "O guard segura o lock até ser descartado: mantenha-o só o tempo da checagem e da escrita."
 ```
 
 ```panel

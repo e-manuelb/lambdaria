@@ -346,7 +346,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 const CAP: usize = 100; // keys/leaf
 
-// like Java's Random(42)
+// fixed generator
 struct Rng(u64);
 
 impl Rng {

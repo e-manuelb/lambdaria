@@ -190,8 +190,8 @@ No blocking and no context switch: with little contention, much faster than a lo
 ```
 
 ```notes
-2 = "The Err hands back the value that beat you, so the retry needs no new read."
-3 = "On x86 it is LOCK CMPXCHG: compare and swap in memory in a single step."
+3 = "The Err hands back the value that beat you, so the retry needs no new read."
+4 = "On x86 it is LOCK CMPXCHG: compare and swap in memory in a single step."
 ```
 
 ```panel
@@ -550,8 +550,8 @@ Check and write go in **one locked step**: `entry` on a guard you keep, never `c
 ```
 
 ```notes
-2 = "An RwLock lets readers in together, but a writer still takes the whole map."
-5 = "The guard holds the lock until it is dropped: keep it only as long as the check and the write."
+3 = "An RwLock lets readers in together, but a writer still takes the whole map."
+6 = "The guard holds the lock until it is dropped: keep it only as long as the check and the write."
 ```
 
 ```panel
