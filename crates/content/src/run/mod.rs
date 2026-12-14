@@ -19,6 +19,10 @@
 //! - `go.rs`: the pinned Go toolchain (`GOTOOLCHAIN=local`), with one
 //!   `go mod download` of the pinned modules of `data/go-examples/` per run,
 //!   then offline, and one batch `gofmt` and `go vet` over the examples;
+//! - `csharp.rs`: the pinned .NET SDK (`global.json`), with one locked
+//!   restore of the pinned packages of `data/csharp-examples/` per run, one
+//!   `dotnet format whitespace` check and one parallel `dotnet build` per
+//!   example, then `dotnet run --no-build`;
 //! - `shell.rs`: `bash <file>` on the pinned bash 5.2, in a throwaway folder,
 //!   as an unprivileged user and, in CI, with no network.
 //!
@@ -38,6 +42,7 @@
 //! An example listed in `run-examples-varies.toml` (see `varies.rs`) is run
 //! the same way, but only has to finish cleanly: its output is not compared.
 
+pub mod csharp;
 pub mod go;
 pub mod java;
 pub mod js_ts;
@@ -61,6 +66,7 @@ use crate::view::shown_command;
 
 // The Java names the command line uses, re-exported so `run::JAVA_SOURCE`
 // keeps working.
+pub use csharp::CSharpRunner;
 pub use go::GoRunner;
 pub use java::{JAVA_SOURCE, JavaRunner, java_program};
 pub use js_ts::JsTsRunner;
@@ -75,7 +81,7 @@ pub use shell::ShellRunner;
 /// `gofmt`/`go vet` do not count: they have their own limits
 /// (`rust::BUILD_LIMIT`, `kotlin::COMPILE_LIMIT`,
 /// `python::ENVIRONMENTS_LIMIT`, `js_ts::PREPARE_LIMIT`,
-/// `go::PREPARE_LIMIT`).
+/// `go::PREPARE_LIMIT`, `csharp::PREPARE_LIMIT`).
 pub const TIMEOUT: Duration = Duration::from_secs(30);
 
 /// How often the wait loop checks whether the program has finished.
@@ -112,7 +118,7 @@ impl fmt::Display for RunnerKind {
 /// Runs the examples of one kind: one language track, or the shell.
 // Book ch. 18 (trait objects): each language is a type of its own
 // (`JavaRunner`, `RustRunner`, `KotlinRunner`, `PythonRunner`,
-// `JsTsRunner`, `GoRunner`, `ShellRunner`) and the loop
+// `JsTsRunner`, `GoRunner`, `CSharpRunner`, `ShellRunner`) and the loop
 // in `run` only knows this trait.
 // `Box<dyn Runner>` keeps runners of different types in one `Vec`; each call
 // goes through the trait object to the right type's method at run time.
@@ -151,6 +157,12 @@ pub fn runners() -> Vec<Box<dyn Runner>> {
         Box::new(PythonRunner::new(PathBuf::from("uv"), python::cache_dir())),
         Box::new(JsTsRunner::new(PathBuf::from("node"), PathBuf::from("npm"))),
         Box::new(GoRunner::new(PathBuf::from("go"), go::cache_dir())),
+        // Book ch. 18 (trait objects): the C# runner is one more
+        // `Box<dyn Runner>` in the same list.
+        Box::new(CSharpRunner::new(
+            PathBuf::from("dotnet"),
+            csharp::cache_dir(),
+        )),
         // Book ch. 18 (trait objects): the shell runner is one more
         // `Box<dyn Runner>`; nothing in the loop of `run` changes for it.
         Box::new(ShellRunner::default()),
@@ -651,6 +663,7 @@ mod tests {
                 RunnerKind::Track(Track::Python),
                 RunnerKind::Track(Track::JsTs),
                 RunnerKind::Track(Track::Go),
+                RunnerKind::Track(Track::CSharp),
                 RunnerKind::Shell,
             ]
         );
@@ -661,6 +674,7 @@ mod tests {
             Track::Python,
             Track::JsTs,
             Track::Go,
+            Track::CSharp,
         ] {
             assert!(has_runner(RunnerKind::Track(track)));
         }

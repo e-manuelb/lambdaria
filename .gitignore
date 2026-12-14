@@ -12,3 +12,5 @@ atlas-snapshot.json
 # npm install of the JS/TS example pins (ADR 034); the lock is committed, the
 # packages are not
 crates/content/data/js-ts-examples/node_modules/
+crates/content/data/csharp-examples/obj/
+crates/content/data/csharp-examples/bin/

@@ -1,0 +1,25 @@
+<Project>
+  <!--
+    The pin table of the C# example runner (ADR 034, "C# (C6 Task 1)").
+    Every package an example may use is listed here at one exact version.
+    Examples write versionless `#:package <id>` directives; central package
+    management supplies the version from this file. Changing a line here is a
+    Dev-owned `chore(content):` PR that also updates pins.csproj,
+    packages.lock.json and pins.toml.
+  -->
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <!-- Transitive packages are pinned too, so the lock file is complete. -->
+    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageVersion Include="Npgsql" Version="11.0.0" />
+    <PackageVersion Include="Dapper" Version="2.1.100" />
+    <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="11.0.0" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.AspNetCore.TestHost" Version="11.0.1" />
+    <PackageVersion Include="xunit.v3" Version="4.0.4" />
+    <PackageVersion Include="Microsoft.Extensions.TimeProvider.Testing" Version="11.1.0" />
+    <PackageVersion Include="Microsoft.Extensions.Http.Resilience" Version="11.1.0" />
+  </ItemGroup>
+</Project>

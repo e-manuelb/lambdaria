@@ -420,6 +420,27 @@ pub enum RunError {
     Go(String),
     /// The preparation of the Go examples went past its limit.
     GoPrepareTimedOut,
+    /// A bundled file of `data/csharp-examples/` that cannot be read, or
+    /// whose pins disagree.
+    CSharpPinFile(String),
+    /// A C# example's `deps` names a pin that is not in `pins.toml`.
+    UnknownCSharpPin { name: String, example: String },
+    /// A C# example's command is not one of the shapes the runner runs, or
+    /// its file is not the heading's; with why.
+    BadCSharpCommand { command: String, reason: String },
+    /// A C# example's file name that the runner cannot use; with why.
+    BadCSharpFile { file: String, reason: String },
+    /// A `#:` directive (or `#!` line) at the top of a C# example that the
+    /// runner does not allow; with why.
+    BadCSharpDirective {
+        example: String,
+        line: String,
+        reason: String,
+    },
+    /// A `dotnet` step of the preparation failed; its output.
+    CSharp(String),
+    /// The preparation of the C# examples went past its limit.
+    CSharpPrepareTimedOut,
     /// The shell runner will not run here: as root without the CI opt-in,
     /// the opt-in without root, or a sandbox that cannot be set up; with
     /// why.
@@ -596,6 +617,31 @@ impl fmt::Display for RunError {
                 f,
                 "`go mod download` and the batch `gofmt` and `go vet` of the Go examples took longer than {:?}",
                 crate::run::go::PREPARE_LIMIT
+            ),
+            RunError::CSharpPinFile(message) => {
+                write!(f, "crates/content/data/csharp-examples: {message}")
+            }
+            RunError::UnknownCSharpPin { name, example } => write!(
+                f,
+                "{example}: `{name}` is not in the C# pin table (crates/content/data/csharp-examples/pins.toml); adding a package is a Dev PR"
+            ),
+            RunError::BadCSharpCommand { command, reason } => write!(
+                f,
+                "command `{command}`: {reason}; see docs/content-format.md, \"Real outputs\", for the C# command shapes"
+            ),
+            RunError::BadCSharpFile { file, reason } => {
+                write!(f, "file `{file}` is not a C# example file: {reason}")
+            }
+            RunError::BadCSharpDirective {
+                example,
+                line,
+                reason,
+            } => write!(f, "{example}: `{line}`: {reason}"),
+            RunError::CSharp(message) => write!(f, "dotnet: {message}"),
+            RunError::CSharpPrepareTimedOut => write!(
+                f,
+                "the restore, the format check and the builds of the C# examples took longer than {:?}",
+                crate::run::csharp::PREPARE_LIMIT
             ),
             RunError::ShellSandbox(message) => {
                 write!(f, "the shell examples cannot run here: {message}")

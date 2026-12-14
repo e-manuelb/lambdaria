@@ -1,0 +1,24 @@
+id = "checks"
+order = 1
+techniques = []
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "Nullable.cs"
+role = "example"
+lang = "csharp"
+command = "dotnet build Nullable.cs"
+
+[[chapters.files]]
+name = "SumTests.cs"
+role = "example"
+lang = "csharp"
+deps = ["xunit"]
+
+[[chapters.files]]
+name = "PriceTests.cs"
+role = "example"
+lang = "csharp"
+deps = ["xunit"]
