@@ -21,6 +21,8 @@
 //!   the fade between day and night.
 //! - `cache`: the browser side shared by every picture cache: offscreen
 //!   canvases and a capped cache.
+//! - `dais`: where the arena's boss and its sockets go on the dais (M4
+//!   Task 14).
 //! - `boss`: the boss figures of the battle screen (M3 Task 19), drawn
 //!   pixel by pixel in their island's palette, every pose and frame.
 //! - `worldmap`: the world map of the dock panel (M4 Task 11): the real
@@ -43,6 +45,7 @@ pub mod bubbles;
 pub mod cache;
 pub mod camera;
 pub mod color;
+pub mod dais;
 pub mod life;
 pub mod marker;
 pub mod names;

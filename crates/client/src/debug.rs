@@ -24,6 +24,9 @@
 //! - `?popSheet`: over the game, at 3×, a bubble's frame before it
 //!   appears, its pop frame (1 pixel larger on each side) and the frame
 //!   after, side by side.
+//! - `?arena=shut|open|1|2|done` with `?map=island_jvm` or
+//!   `?map=arena_jvm` (M4 Task 14): the arena door and the dais as that
+//!   progress would show them (`arena_progress`).
 //! - `?doorDelay=<ms>`: the door request goes out this long after the fade
 //!   starts, so the "Entering…" panel of a slow server can be seen.
 //! - `?tryDoor`: 1.5 s after the plaza's `Welcome`, asks for a door from
@@ -114,7 +117,9 @@
 //! screenshot notes describe its layout.
 
 use lambdaria_shared::content::{IslandRef, Track};
+use lambdaria_shared::lesson::Outline;
 use lambdaria_shared::map::{self, Map, ObjectKind, spawn_of};
+use lambdaria_shared::progress::{ChapterProgress, Progress};
 use lambdaria_shared::protocol::{
     Gesture, Look, MAX_PATH, MessageId, PlayerId, PlayerView, RoomKind, RoomName, ServerMsg,
     TilePos,
@@ -271,9 +276,42 @@ fn marker_named(name: &str) -> Option<Marker> {
 /// `?map=island_jvm` (M4 Task 13): the island whose map is forced, so its
 /// masters stand on it.
 pub fn forced_island(query: &str) -> Option<IslandRef> {
-    (crate::scene::parse_map(query)? == map::ISLAND_JVM)
+    let id = crate::scene::parse_map(query)?;
+    (id == map::ISLAND_JVM || id == map::ARENA_JVM)
         .then(|| IslandRef::new(Track::Java, "jvm").ok())
         .flatten()
+}
+
+/// `?arena=shut|open|1|2|done` (M4 Task 14): a made-up progress on
+/// `island`, for screenshots without a server: nothing done (`shut`), all
+/// its masters done (`open` and `1`, the first boss next), the first boss
+/// beaten too (`2`), or every boss beaten (`done`). The server never sees
+/// it; the door and the dais just draw from it.
+pub fn arena_progress(query: &str, outline: &Outline, island: &IslandRef) -> Option<Progress> {
+    let beaten = match param(query, "arena")? {
+        "shut" => return Some(Progress::default()),
+        "open" | "1" => 0,
+        "2" => 1,
+        "done" => usize::MAX,
+        _ => return None,
+    };
+    let found = outline
+        .tracks
+        .iter()
+        .flat_map(|track| &track.islands)
+        .find(|candidate| &candidate.island == island)?;
+    let mut progress = Progress::default();
+    for master in &found.masters {
+        let done = ChapterProgress {
+            required_done: master.required_chapters,
+            extra_done: false,
+        };
+        progress.chapters.insert(master.id.clone(), done);
+    }
+    progress
+        .bosses
+        .extend(found.bosses.iter().take(beaten).map(|boss| boss.id.clone()));
+    Some(progress)
 }
 
 /// `?talk=<k>` (M4 Task 13): the island's master `k` (from 1) talks to you

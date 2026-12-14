@@ -20,9 +20,10 @@ use lambdaria_shared::content::{BossId, IslandRef, MasterId, Track as ContentTra
 use lambdaria_shared::lesson::{LessonView, MasterOutline, Outline, TechniqueView};
 use lambdaria_shared::progress::{self as rules, Progress};
 use lambdaria_shared::protocol::{ClientMsg, Gesture, RoomKind, SailRefusal, ServerMsg};
-use lambdaria_shared::world::Place;
+use lambdaria_shared::world::{Place, Visitor};
 
 use crate::api::{self, Me, MeAnswer};
+use crate::arena::{self, Back, BattleFrom, Dais, DoorState};
 use crate::chat_log::{ChatLog, Gate, WIDE_PX};
 use crate::content::{self, ContentCache};
 use crate::crossing;
@@ -55,7 +56,7 @@ use crate::ui::notices::{
     MAX_PHONE, MAX_WIDE, Notice as Progressed, NoticeAction, NoticeStack, Notices,
 };
 use crate::ui::pixel;
-use crate::ui::player_card::{Action, DrawPortrait, Icon, PlayerCard, card_model};
+use crate::ui::player_card::{Action, DrawPortrait, ENTER_ICON, Icon, PlayerCard, card_model};
 use crate::ui::replaced::ReplacedNotice;
 use crate::ui::report::{ReportDialog, ReportForm, ReportTarget};
 use crate::ui::review::Review;
@@ -98,6 +99,15 @@ pub fn minimap_label(collapsed: bool) -> &'static str {
     } else {
         "minimap-hide"
     }
+}
+
+/// The arena of the island you are on (M4 Task 14): its door's state and
+/// its dais, for the plates over the scene.
+#[derive(Debug, Clone, PartialEq)]
+struct ArenaView {
+    island: IslandRef,
+    door: DoorState,
+    dais: Option<Dais>,
 }
 
 /// The minimap in the top-right corner (HUD sheet, M1.5 Task 3): the whole
@@ -369,6 +379,8 @@ pub fn App() -> impl IntoView {
     // The boss battle going on, judged by the server (M3 Task 19), and the
     // bosses' pictures, drawn once per visit.
     let battle_play = RwSignal::new(None::<BattlePlay>);
+    // Where the battle was opened from: its "Back" returns there.
+    let battle_from = StoredValue::new(BattleFrom::Catalog);
     let boss_art: BossArtSlot = StoredValue::new_local(BossArt::default());
     let welcomes = StoredValue::new(0_u32);
     let progress_seen = StoredValue::new(false);
@@ -384,6 +396,11 @@ pub fn App() -> impl IntoView {
     let sail_refusal = RwSignal::new(None::<SailRefusal>);
     let sail_waiting = RwSignal::new(false);
     let islands_told = StoredValue::new(Vec::<IslandRef>::new());
+    // The boss arena (M4 Task 14): the island whose map or arena you are
+    // in (`here` is the island only), and the last door refusal's reason
+    // with when it came, for the door notice.
+    let arena_island = RwSignal::new(None::<IslandRef>);
+    let door_reason = RwSignal::new(None::<(String, f64)>);
     // The crossing going on (M4 Task 12): from where to where, for its
     // band. The scene keeps the crossing itself (`crossing.rs`).
     let voyage = RwSignal::new(None::<(Place, Place)>);
@@ -763,6 +780,11 @@ pub fn App() -> impl IntoView {
                     visited.set(visited::remember(island.clone(), &visited.get_untracked()));
                 }
                 here.set(island);
+                arena_island.set(
+                    room.place
+                        .clone()
+                        .filter(|_| matches!(room.key, RoomKind::Island | RoomKind::Arena)),
+                );
                 dock_open.set(false);
                 sail_waiting.set(false);
                 sail_refusal.set(None);
@@ -888,6 +910,15 @@ pub fn App() -> impl IntoView {
                     tell_island(&o, island);
                 }
                 sail_refusal.set(None);
+            }
+            // A door the server kept shut (M4 Task 14): the door notice
+            // that follows says why (the arena's masters or bosses left).
+            ServerMsg::DoorRefused { reason } => {
+                let reason = match outline.get_untracked() {
+                    Load::Ready(o) => arena::refused_text(lang.get_untracked(), Some(&o), reason),
+                    _ => arena::refused_text(lang.get_untracked(), None, reason),
+                };
+                door_reason.set(Some((reason, page_now_ms())));
             }
             ServerMsg::Reported => {
                 let mut done = None;
@@ -1252,6 +1283,17 @@ pub fn App() -> impl IntoView {
         }
     });
 
+    // The arena's floor mark (M4 Task 14): the fight against the boss on
+    // the dais, unless a lesson window is open. The battle starts further
+    // down (`start_battle`), once this signal says which boss.
+    let mark_fight = RwSignal::new(None::<BossId>);
+    let fight_from_mark = Callback::new(move |boss: BossId| {
+        if lessons.with_untracked(Option::is_none) && !replaced.get_untracked() {
+            pop.set(None);
+            mark_fight.set(Some(boss));
+        }
+    });
+
     // The boat (M4 Task 10): its panel opens over the game, unless a
     // lesson window is open; the outline is fetched if it is not here yet.
     let open_dock = Callback::new(move |()| {
@@ -1296,6 +1338,7 @@ pub fn App() -> impl IntoView {
                     }
                 }),
                 on_master: master_from_map,
+                on_mark: fight_from_mark,
             };
             scene_slot.set_value(scene::start(canvas, minimap, to_hud));
             // `?map=<id>` and `?artSheet` in a debug build need no server:
@@ -1308,7 +1351,12 @@ pub fn App() -> impl IntoView {
                 if let Some(island) =
                     crate::debug::forced_island(&window().location().search().unwrap_or_default())
                 {
-                    here.set(Some(island));
+                    if crate::scene::parse_map(&window().location().search().unwrap_or_default())
+                        == Some(lambdaria_shared::map::ISLAND_JVM)
+                    {
+                        here.set(Some(island.clone()));
+                    }
+                    arena_island.set(Some(island));
                     load_outline();
                 }
                 return;
@@ -1578,7 +1626,7 @@ pub fn App() -> impl IntoView {
     });
     // Starts the fight against `boss` on the server, on its screen. A boss
     // still locked is refused, and the screen lists what is missing.
-    let start_battle = move |boss: BossId| {
+    let start_battle = move |boss: BossId, from: BattleFrom| {
         let info = outline.with_untracked(|o| match o {
             Load::Ready(o) => BattleInfo::find(o, &boss),
             _ => None,
@@ -1596,30 +1644,47 @@ pub fn App() -> impl IntoView {
             play.on_disconnect();
         }
         battle_play.set(Some(play));
+        battle_from.set_value(from);
         lessons.set(Some(Lessons::Battle(Box::new(info), night)));
         load_techniques();
     };
+    // A fight asked for on the arena's mark: its battle, whose "Back"
+    // returns to the arena.
+    Effect::new(move |_| {
+        if let Some(boss) = mark_fight.get() {
+            mark_fight.set(None);
+            start_battle(boss, BattleFrom::Mark);
+        }
+    });
     // Book ch. 13 (closures as handlers): each callback is a closure the
     // catalog or the dialogue calls; it captures only `Copy` handles.
     let catalog_actions = CatalogActions {
         open_master,
-        fight: Callback::new(start_battle),
+        fight: Callback::new(move |boss| start_battle(boss, BattleFrom::Catalog)),
         retry: Callback::new(move |()| load_outline()),
         sign_in: on_sign_in,
         close: close_lessons,
         draw: drawer,
         art: boss_art,
     };
+    let to_catalog = Callback::new(move |()| {
+        if battle_play.with_untracked(|p| p.as_ref().is_some_and(BattlePlay::in_fight)) {
+            send_study.run(ClientMsg::LeaveBoss);
+        }
+        battle_play.set(None);
+        open_catalog();
+    });
     let battle_actions = BattleActions {
         close: close_lessons,
         sign_in: on_sign_in,
-        lessons: Callback::new(move |()| {
-            if battle_play.with_untracked(|p| p.as_ref().is_some_and(BattlePlay::in_fight)) {
-                send_study.run(ClientMsg::LeaveBoss);
-            }
-            battle_play.set(None);
-            open_catalog();
+        // "Back" goes where the battle came from (M4 Task 14): a fight
+        // started on the arena's mark closes back to the arena.
+        // Book ch. 6 (match): one arm per place to go back to.
+        back: Callback::new(move |()| match battle_from.get_value().back() {
+            Back::Arena => close_lessons.run(()),
+            Back::Catalog => to_catalog.run(()),
         }),
+        lessons: to_catalog,
         draw: drawer,
         art: boss_art,
     };
@@ -1991,6 +2056,98 @@ pub fn App() -> impl IntoView {
         };
         t(lang.get(), key)
     };
+    // The boss arena (M4 Task 14): the door and the dais of the island you
+    // are on, from the outline and your progress by the rules the server
+    // applies (`world::may_enter`, `world::next_boss`). Only drawn here:
+    // the server still judges the door and the fight.
+    let arena_view = Memo::new(move |_| {
+        let island = arena_island.get()?;
+        let Load::Ready(o) = outline.get() else {
+            return None;
+        };
+        let guest = account.with(Option::is_none);
+        // `?arena=` (debug builds only) draws a made-up progress.
+        #[cfg(debug_assertions)]
+        let forced = crate::debug::arena_progress(
+            &window().location().search().unwrap_or_default(),
+            &o,
+            &island,
+        );
+        #[cfg(not(debug_assertions))]
+        let forced: Option<Progress> = None;
+        let visitor = if guest && forced.is_none() {
+            Visitor::Guest
+        } else {
+            Visitor::Account
+        };
+        let progress = forced.unwrap_or_else(|| study.with(|s| s.progress().clone()));
+        Some(ArenaView {
+            door: DoorState::of(&o, &progress, visitor, &island),
+            dais: arena::dais(&o, &progress, &island),
+            island,
+        })
+    });
+    // The scene draws the boss on the dais and watches the mark.
+    Effect::new(move |_| {
+        let view = arena_view.get();
+        scene_slot.with_value(|scene| {
+            if let Some(scene) = scene {
+                let island = view.as_ref().map(|v| v.island.clone());
+                scene.set_dais(island, view.and_then(|v| v.dais));
+            }
+        });
+    });
+    let plates_shown = move || {
+        screen.get() == Screen::Plaza
+            && !dock_open.get()
+            && !replaced.get()
+            && lessons.with(Option::is_none)
+    };
+    // The plate over the arena door, while you are near it: "N masters
+    // left" with a padlock, or "Enter the arena".
+    let door_plate = Memo::new(move |_| {
+        let (x, y) = hud.get().door_plate.filter(|_| plates_shown())?;
+        let door = arena_view.with(|v| v.as_ref().map(|v| v.door.clone()))?;
+        Some((x, y, door))
+    });
+    let door_plate_view = move || {
+        let (x, y, door) = door_plate.get()?;
+        let l = lang.get();
+        let text = match outline.get() {
+            Load::Ready(o) => door.label(l, Some(&o)),
+            _ => door.label(l, None),
+        };
+        let open = door.is_open();
+        let icon = if open {
+            view! { <Icon paths=ENTER_ICON /> }.into_any()
+        } else {
+            view! { <span class="lk" inner_html=pixel::padlock() /> }.into_any()
+        };
+        let style = format!("left:clamp(124px, {x}px, calc(100vw - 124px));top:{y}px;--x:{x}px");
+        Some(view! {
+            <div class="hintp show" class:lock=!open class:enter=open style=style>
+                {icon}<span>{text}</span>
+            </div>
+        })
+    };
+    // The sign under the dais: the boss's name, which boss it is, and
+    // what to do.
+    let arena_sign_view = move || {
+        let (x, y) = hud.get().arena_sign.filter(|_| plates_shown())?;
+        let dais = arena_view.with(|v| v.as_ref().and_then(|v| v.dais.clone()))?;
+        let l = lang.get();
+        let step = (dais.total > 1 || dais.all_beaten)
+            .then(|| view! { " " <small>"· " {dais.step_text(l)}</small> });
+        let style = format!("left:clamp(172px, {x}px, calc(100vw - 172px));top:{y}px;--x:{x}px");
+        Some(view! {
+            <div class="hintp below show" style=style>
+                <span class="ab">
+                    <span><b>{dais.name.clone()}</b>{step}</span>
+                    <i>{dais.hint(l)}</i>
+                </span>
+            </div>
+        })
+    };
     // The crossing's band, built when the boat leaves and dropped when it
     // lands (M4 Task 12); the percentage follows the scene's HUD.
     let at_sea = Memo::new(move |_| hud.with(|h| h.crossing.is_some()));
@@ -2148,12 +2305,22 @@ pub fn App() -> impl IntoView {
             // and out with CSS (index.html).
             <div class="toast" class:show=move || hud.get().door_refused role="status"
                 aria-live="polite">
-                {move || t(lang.get(), "door-rejected")}
+                // Book ch. 6 (`Option`): the refusal's reason while it is
+                // fresh, else the generic line. Reading `door_refused` makes
+                // the text be picked again each time the notice shows.
+                {move || {
+                    let _shown = hud.with(|h| h.door_refused);
+                    let reason = door_reason.get();
+                    crate::door::notice_reason(reason.as_ref(), page_now_ms())
+                        .map_or_else(|| t(lang.get(), "door-rejected"), str::to_string)
+                }}
             </div>
             <div class="hintp tap" class:show=move || hint_at.with(Option::is_some)
                 style=hint_style>
                 <Icon paths=TAP_ICON /><span>{hint_text}</span>
             </div>
+            {door_plate_view}
+            {arena_sign_view}
             {front}
             {account_view}
             {lessons_button}

@@ -870,8 +870,9 @@ impl World {
             | ServerMsg::BossOver { .. }
             | ServerMsg::BossRefused { .. } => {}
             // The island notice and a refused sail are the dock panel's
-            // and the notices' (`app.rs`, M4 Task 10); the arena door's
-            // refusal comes with M4 Task 14. Nothing to draw.
+            // and the notices' (`app.rs`, M4 Task 10); a refused door's
+            // reason is the door notice's text (`app.rs`, M4 Task 14).
+            // Nothing to draw.
             ServerMsg::IslandOpened { .. }
             | ServerMsg::SailRefused { .. }
             | ServerMsg::DoorRefused { .. } => {}

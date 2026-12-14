@@ -3,6 +3,7 @@
 // Book ch. 7 (modules): each `mod` line loads `src/<name>.rs`.
 mod api;
 mod app;
+mod arena;
 mod chat_log;
 mod content;
 mod crossing;

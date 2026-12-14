@@ -2185,6 +2185,69 @@
         flex: none;
         color: #8fd0ff;
       }
+      /* The boss arena (M4 Task 14, reference m4-world-islands, m4.css):
+         the shut door's plate with its padlock, the open door's, and the
+         sign under the dais (below its point, the arrow on top). */
+      .hintp.lock {
+        box-shadow: 0 -2px 0 0 #5a5168, -2px 0 0 0 #5a5168, 2px 0 0 0 #120f18,
+          0 2px 0 0 #120f18;
+        color: #f4efe4;
+      }
+      .hintp.lock::after {
+        border-top-color: #5a5168;
+      }
+      .hintp .lk {
+        display: flex;
+        flex: none;
+      }
+      .hintp .lk svg {
+        width: 18px;
+        height: 20px;
+      }
+      .hintp.enter svg {
+        color: inherit;
+      }
+      .hintp.below {
+        transform: translate(-50%, 8px);
+        /* Size to the text, not to the room right of the centre: a fixed
+           box shrinks to 100vw - left, which wrapped the sign on phones. */
+        width: max-content;
+        max-width: calc(100vw - 16px);
+      }
+      .hintp.below::after {
+        left: clamp(
+          12px,
+          calc(50% + var(--x) - clamp(172px, var(--x), 100vw - 172px)),
+          calc(100% - 12px)
+        );
+        bottom: auto;
+        top: -8px;
+        border-top-width: 0;
+        border-bottom: 4px solid #b8962e;
+      }
+      .hintp .ab {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 2px;
+        text-align: center;
+        white-space: normal;
+        max-width: 320px;
+      }
+      .hintp .ab b {
+        font: 800 13.5px/1.2 system-ui, -apple-system, sans-serif;
+        color: #ffe08a;
+      }
+      .hintp .ab small {
+        white-space: nowrap;
+        font: 700 12px/1.2 system-ui, -apple-system, sans-serif;
+        color: #cfc8dc;
+      }
+      .hintp .ab i {
+        font: 700 13px/1.25 system-ui, -apple-system, sans-serif;
+        font-style: normal;
+        color: #fff3c4;
+      }
       main.front .hintp {
         display: none;
       }

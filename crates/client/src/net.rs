@@ -150,7 +150,8 @@ impl Session {
                 | ServerMsg::BossOver { .. }
                 | ServerMsg::BossRefused { .. }
                 | ServerMsg::IslandOpened { .. }
-                | ServerMsg::SailRefused { .. }),
+                | ServerMsg::SailRefused { .. }
+                | ServerMsg::DoorRefused { .. }),
             ) => {
                 self.room.push(msg);
                 Action::None
@@ -864,6 +865,19 @@ mod tests {
             assert_eq!(session.on_text(&encode(msg)), Action::None);
         }
         assert_eq!(session.take_room_msgs(), msgs);
+    }
+
+    #[test]
+    fn door_refusals_reach_the_notice() {
+        use lambdaria_shared::progress::Missing;
+        use lambdaria_shared::world::Barred;
+
+        let mut session = Session::new();
+        let msg = ServerMsg::DoorRefused {
+            reason: Barred::Locked(Missing::Masters(Vec::new())),
+        };
+        assert_eq!(session.on_text(&encode(&msg)), Action::None);
+        assert_eq!(session.take_room_msgs(), vec![msg]);
     }
 
     #[test]
