@@ -1,0 +1,142 @@
+id = "js-first-program"
+order = 1
+techniques = ["read-the-first-error-line", "const-binds-not-freezes", "errors-to-stderr-with-exit-code"]
+topic = "fundamentals"
+
+[npc_look]
+skin = "#b9784f"
+hair = "#2a2118"
+shirt = "#f0c808"
+pants = "#2d3142"
+hat = "#4f5d75"
+glasses = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ola.js"
+role = "example"
+lang = "javascript"
+
+[[chapters.files]]
+name = "mostra.js"
+role = "example"
+lang = "javascript"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "valores.js"
+role = "example"
+lang = "javascript"
+
+[[chapters.files]]
+name = "reatribuir.js"
+role = "example"
+lang = "javascript"
+command = "node --stack-trace-limit=3 reatribuir.js"
+
+[[chapters.files]]
+name = "armadilha-const.js"
+role = "trap"
+lang = "javascript"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incidente-config.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "quebra.js"
+role = "example"
+lang = "javascript"
+command = "node --stack-trace-limit=3 quebra.js"
+
+[[chapters.files]]
+name = "sintaxe.js"
+role = "example"
+lang = "javascript"
+command = "node --stack-trace-limit=3 sintaxe.js"
+
+[[chapters.files]]
+name = "incidente-primeira-linha.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "textos.js"
+role = "example"
+lang = "javascript"
+
+[[chapters.files]]
+name = "saida.js"
+role = "example"
+lang = "javascript"
+
+[[chapters.files]]
+name = "armadilha-aspas.js"
+role = "trap"
+lang = "javascript"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incidente-stdout.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "modulos.js"
+role = "example"
+lang = "javascript"
+
+[[chapters.files]]
+name = "commonjs.js"
+role = "example"
+lang = "javascript"
+
+[[chapters.files]]
+name = "incidente-codigo.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

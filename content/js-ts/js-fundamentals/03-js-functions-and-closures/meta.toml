@@ -1,0 +1,134 @@
+id = "js-functions-and-closures"
+order = 3
+techniques = ["fresh-binding-per-iteration", "keep-this-with-arrow-or-bind", "declare-before-use"]
+topic = "fundamentals"
+
+[npc_look]
+skin = "#c68a5e"
+hair = "#2b2118"
+shirt = "#b8742a"
+pants = "#2f3e5c"
+hat = "#5a6b3a"
+glasses = false
+
+[[chapters]]
+index = 1
+prerequisites = ["js-values-and-control-flow"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "forma.js"
+role = "example"
+lang = "javascript"
+
+[[chapters.files]]
+name = "parametros.js"
+role = "example"
+lang = "javascript"
+
+[[chapters.files]]
+name = "incidente_padroes.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "icamento.js"
+role = "example"
+lang = "javascript"
+
+[[chapters.files]]
+name = "zona_morta.js"
+role = "example"
+lang = "javascript"
+
+[[chapters.files]]
+name = "incidente_partida.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "contador.js"
+role = "example"
+lang = "javascript"
+
+[[chapters.files]]
+name = "lacos.js"
+role = "example"
+lang = "javascript"
+
+[[chapters.files]]
+name = "incidente_tratadores.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "seta_this.js"
+role = "example"
+lang = "javascript"
+
+[[chapters.files]]
+name = "solto.js"
+role = "example"
+lang = "javascript"
+
+[[chapters.files]]
+name = "armadilha_callback.js"
+role = "trap"
+lang = "javascript"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incidente_this.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "auxiliares.js"
+role = "example"
+lang = "javascript"
+
+[[chapters.files]]
+name = "uma_vez.js"
+role = "example"
+lang = "javascript"
