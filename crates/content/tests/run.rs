@@ -18,7 +18,12 @@
 //! examples of `fixtures/python-content` with the pinned uv and CPython and
 //! need PyPI (or a warm environment cache), and the PostgreSQL one also
 //! `DATABASE_URL` and `psql`; the workflow runs them in its
-//! `python-examples` job.
+//! `python-examples` job. The JavaScript/TypeScript ones (named `js_ts_...`)
+//! run the examples of `fixtures/js-ts-content` with the pinned Node.js of
+//! `crates/content/data/js-ts-examples/.node-version` first on `PATH` and
+//! need the npm registry (or a warm npm cache), and the PostgreSQL one also
+//! `DATABASE_URL` and `psql`; the workflow runs them in its `js-ts-examples`
+//! job.
 
 mod common;
 
@@ -28,8 +33,8 @@ use std::process::Command;
 use common::{copy_dir, edit, fresh_dir};
 use lambdaria_content::lesson;
 use lambdaria_content::run::{
-    self, Example, JavaRunner, KotlinRunner, PythonRunner, Runner, RustRunner, Verdict, kotlin,
-    python, rust,
+    self, Example, JavaRunner, JsTsRunner, KotlinRunner, PythonRunner, Runner, RustRunner, Verdict,
+    js_ts, kotlin, python, rust,
 };
 use lambdaria_content::varies::VariesList;
 use lambdaria_shared::content::{Lang, Track};
@@ -1038,5 +1043,241 @@ fn python_run_examples_on_the_fixture_passes() {
         let stdout = String::from_utf8_lossy(&output.stdout);
         assert!(output.status.success(), "{lang}: {stdout}{stderr}");
         assert!(stdout.contains("15 examples, 15 match"), "{lang}: {stdout}");
+    }
+}
+
+fn js_ts_fixture() -> PathBuf {
+    common::fixtures().join("js-ts-content")
+}
+
+/// The PT JS/TS examples of the JS/TS fixture whose master folder starts
+/// with `master` and whose file name is one of `files` (all when empty).
+fn js_ts_examples(master: &str, files: &[&str]) -> Vec<Example> {
+    let tree = lesson::load_tree(&js_ts_fixture()).expect("the fixture loads");
+    run::collect(&tree, Lang::Pt, None)
+        .into_iter()
+        .filter(|example| example.track == Track::JsTs)
+        .filter(|example| {
+            example
+                .master
+                .starts_with(&format!("js-ts/js-basics/{master}"))
+        })
+        .filter(|example| files.is_empty() || files.contains(&example.file_name.as_str()))
+        .collect()
+}
+
+/// Runs JS/TS examples with the `node` and `npm` on `PATH` (the pinned
+/// release) and returns `(file name, verdict)`.
+fn run_js_ts(examples: &[Example], name: &str) -> Vec<(String, Verdict)> {
+    let mut runners: Vec<Box<dyn Runner>> = vec![Box::new(JsTsRunner::new(
+        PathBuf::from("node"),
+        PathBuf::from("npm"),
+    ))];
+    run_examples(&mut runners, examples, name)
+        .into_iter()
+        .map(|(example, verdict)| (example.file_name, verdict))
+        .collect()
+}
+
+/// Asserts that each of `files` in `master` matches its recorded output.
+fn js_ts_matches(master: &str, files: &[&str], name: &str) {
+    let examples = js_ts_examples(master, files);
+    let expected: Vec<(&str, Verdict)> = files.iter().map(|file| (*file, Verdict::Match)).collect();
+    assert_eq!(run_js_ts(&examples, name), named(&expected));
+}
+
+#[test]
+#[ignore = "needs the pinned Node.js and the npm registry; the content workflow runs it"]
+fn js_ts_javascript_example_runs_and_matches() {
+    js_ts_matches("01", &["ola.js"], "js-ts-runs");
+    // A wrong recorded output is a mismatch.
+    let mut examples = js_ts_examples("01", &["ola.js"]);
+    examples[0].expected.insert(0, '!');
+    let verdicts = run_js_ts(&examples, "js-ts-wrong-output");
+    assert!(verdicts[0].1.fails(), "{:?}", verdicts[0].1);
+}
+
+#[test]
+#[ignore = "needs the pinned Node.js and the npm registry; the content workflow runs it"]
+fn js_ts_typescript_example_runs_and_matches() {
+    js_ts_matches("01", &["preco.ts"], "js-ts-typescript");
+    // The pinned Node strips the types with no flag and prints no warning.
+    let examples = js_ts_examples("01", &["preco.ts"]);
+    let dir = fresh_dir("js-ts-strip");
+    let file = dir.join("preco.ts");
+    std::fs::write(&file, &examples[0].code).expect("the file is written");
+    std::fs::write(dir.join("package.json"), "{\"type\":\"module\"}\n").expect("written");
+    let output = Command::new("node")
+        .arg(&file)
+        .env_remove("NODE_OPTIONS")
+        .output()
+        .expect("node runs");
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(String::from_utf8_lossy(&output.stderr), "");
+}
+
+#[test]
+#[ignore = "needs the pinned Node.js and the npm registry; the content workflow runs it"]
+fn js_ts_uncaught_error_matches() {
+    // stdout, then Node's source line, caret and stack, and exit code 1.
+    js_ts_matches("01", &["erro.js"], "js-ts-uncaught");
+}
+
+#[test]
+#[ignore = "needs the pinned Node.js and the npm registry; the content workflow runs it"]
+fn js_ts_syntax_error_matches() {
+    js_ts_matches("01", &["sintaxe.js"], "js-ts-syntax-error");
+}
+
+#[test]
+#[ignore = "needs the pinned Node.js and the npm registry; the content workflow runs it"]
+fn js_ts_tsc_error_matches() {
+    js_ts_matches("02", &["tipos.ts"], "js-ts-tsc-error");
+    // Fixed code no longer shows the recorded diagnostics.
+    let mut fixed = js_ts_examples("02", &["tipos.ts"]);
+    fixed[0].code = "export const n: number = 1;\n".to_string();
+    let verdicts = run_js_ts(&fixed, "js-ts-tsc-fixed");
+    assert!(verdicts[0].1.fails(), "{:?}", verdicts[0].1);
+}
+
+#[test]
+#[ignore = "needs the pinned Node.js and the npm registry; the content workflow runs it"]
+fn js_ts_type_error_fails_a_run_example() {
+    let mut examples = js_ts_examples("01", &["preco.ts"]);
+    examples[0].code = format!("const erro: number = 'texto';\n{}", examples[0].code);
+    let verdicts = run_js_ts(&examples, "js-ts-type-error");
+    match &verdicts[0].1 {
+        Verdict::Mismatch { actual, stderr, .. } => {
+            assert!(actual.contains("error TS2322"), "{actual}");
+            assert!(actual.starts_with("preco.ts("), "{actual}");
+            assert!(stderr.contains("tsc"), "{stderr}");
+        }
+        other => panic!("expected a mismatch, got {other:?}"),
+    }
+}
+
+#[test]
+#[ignore = "needs the pinned Node.js; the content workflow runs it"]
+fn js_ts_undeclared_import_is_rejected() {
+    // Without the `fastify` pin, `import Fastify from 'fastify'` stops the
+    // run before anything is installed.
+    let mut examples = js_ts_examples("03", &["api.ts"]);
+    examples[0].deps.clear();
+    let dir = fresh_dir("js-ts-undeclared");
+    let mut runners: Vec<Box<dyn Runner>> = vec![Box::new(JsTsRunner::new(
+        PathBuf::from("node"),
+        PathBuf::from("npm"),
+    ))];
+    let result = run::run(&mut runners, &examples, &dir.join("work"), |_, _| {});
+    let message = result.expect_err("the run stops").to_string();
+    assert!(message.contains("fastify"), "{message}");
+}
+
+#[test]
+#[ignore = "needs the pinned Node.js and the npm registry; the content workflow runs it"]
+fn js_ts_node_test_mode_matches() {
+    // One passing and one failing test, durations normalized, exit code 1.
+    js_ts_matches("02", &["preco.test.ts"], "js-ts-test-mode");
+}
+
+#[test]
+#[ignore = "needs the pinned Node.js and the npm registry; the content workflow runs it"]
+fn js_ts_eslint_mode_matches() {
+    // A floating promise found by typed linting, and Prettier's check.
+    js_ts_matches("02", &["salvar.ts", "estilo.js"], "js-ts-lint-mode");
+}
+
+#[test]
+#[ignore = "needs the pinned Node.js and the npm registry; the content workflow runs it"]
+fn js_ts_event_loop_order_matches() {
+    js_ts_matches("01", &["ordem.js"], "js-ts-event-loop");
+}
+
+#[test]
+#[ignore = "needs the pinned Node.js and the npm registry; the content workflow runs it"]
+fn js_ts_fastify_inject_matches() {
+    js_ts_matches("03", &["api.ts"], "js-ts-fastify");
+}
+
+#[test]
+#[ignore = "needs the pinned Node.js and the npm registry; the content workflow runs it"]
+fn js_ts_loopback_http_matches() {
+    js_ts_matches("03", &["servidor.ts"], "js-ts-loopback");
+}
+
+#[test]
+#[ignore = "needs the pinned Node.js and the npm registry; the content workflow runs it"]
+fn js_ts_bytecode_mode_is_stable() {
+    // The same listing 20 times, in one prepare.
+    let example = js_ts_examples("02", &["soma.js"]).remove(0);
+    let examples = vec![example; 20];
+    let verdicts = run_js_ts(&examples, "js-ts-bytecode");
+    assert_eq!(verdicts.len(), 20);
+    for (file, verdict) in verdicts {
+        assert_eq!(verdict, Verdict::Match, "{file}");
+    }
+}
+
+#[test]
+#[ignore = "needs the pinned Node.js, the npm registry, psql and DATABASE_URL; the content workflow runs it"]
+fn js_ts_postgres_example_gets_a_fresh_database() {
+    // Twice: `CREATE TABLE` would fail on the database of the first run.
+    for round in ["js-ts-database", "js-ts-database-again"] {
+        js_ts_matches("04", &["banco.ts"], round);
+        // Dropped afterwards.
+        assert!(!database_exists(&run::database_name(0)));
+    }
+}
+
+/// The `content` workflow's JS/TS job runs the JS/TS tests and both
+/// languages with the pinned Node, its npm cache is keyed on the lock, and
+/// the other jobs skip the JS/TS tests.
+#[test]
+fn workflow_runs_the_js_ts_job() {
+    let workflow =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows/content.yml");
+    let text = std::fs::read_to_string(&workflow).expect("the workflow is there");
+    for needle in [
+        "js-ts-examples:",
+        "needs.scope.outputs.js-ts == 'true'",
+        "actions/setup-node@",
+        "crates/content/data/js-ts-examples/.node-version",
+        "crates/content/data/js-ts-examples/package-lock.json",
+        "working-directory: crates/content/data/js-ts-examples",
+        "node-version.toml",
+        "--ignored js_ts_",
+        "--track js-ts --lang pt",
+        "--track js-ts --lang en",
+        "--skip python_ --skip js_ts_",
+        "--ignored python_ --skip js_ts_",
+    ] {
+        assert!(text.contains(needle), "content.yml must contain {needle:?}");
+    }
+    // The pin file names the same release as `.node-version`.
+    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/js-ts-examples");
+    let dot = std::fs::read_to_string(data.join(".node-version")).expect("there");
+    let toml = std::fs::read_to_string(data.join("node-version.toml")).expect("there");
+    assert!(
+        toml.contains(&format!("node = \"{}\"", dot.trim())),
+        "{toml}"
+    );
+    assert!(!js_ts::PREPARE_LIMIT.is_zero());
+}
+
+/// `run-examples --track js-ts` on the fixture passes, in both languages.
+#[test]
+#[ignore = "needs the pinned Node.js, the npm registry, psql and DATABASE_URL; the content workflow runs it"]
+fn js_ts_run_examples_on_the_fixture_passes() {
+    for lang in ["pt", "en"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_lambdaria-content"))
+            .arg("run-examples")
+            .arg(js_ts_fixture())
+            .args(["--track", "js-ts", "--lang", lang])
+            .output()
+            .expect("lambdaria-content runs");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success(), "{lang}: {stdout}{stderr}");
+        assert!(stdout.contains("14 examples, 14 match"), "{lang}: {stdout}");
     }
 }

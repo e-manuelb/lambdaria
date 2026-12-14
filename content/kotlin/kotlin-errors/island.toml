@@ -1,4 +1,4 @@
 id = "kotlin-errors"
 order = 4
 atlas_regions = []
-bosses = []
+bosses = ["kotlin-silent-catch"]

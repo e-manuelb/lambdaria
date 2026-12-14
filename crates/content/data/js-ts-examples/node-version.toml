@@ -1,0 +1,11 @@
+# The Node.js release every JavaScript/TypeScript example runs on (ADR 034,
+# C4 Task 1). `check_toolchain` compares `node --version` and `npm --version`
+# with these values, and the `js-ts-examples` CI job checks them too.
+#
+# The SHA-256 is the one nodejs.org publishes for the Linux x64 archive in
+# https://nodejs.org/dist/v26.15.0/SHASUMS256.txt. Changing the release is a
+# dedicated `chore(content):` PR by the Dev that also updates `.node-version`,
+# `package.json` (`engines`, `packageManager`) and reruns every example.
+node = "26.15.0"
+linux-x64-sha256 = "8cca2e7a67e8e7d21ba7929638b18c5ad1c77a3229c1105b687dd1522b7c3fc6"
+npm = "11.21.3"

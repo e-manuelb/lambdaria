@@ -1,0 +1,17 @@
+id = "libraries"
+order = 3
+techniques = []
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "api.ts"
+role = "example"
+lang = "typescript"
+deps = ["fastify"]
+
+[[chapters.files]]
+name = "server.ts"
+role = "example"
+lang = "typescript"

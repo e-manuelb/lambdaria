@@ -1,0 +1,36 @@
+id = "hello"
+order = 1
+techniques = []
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "hello.js"
+role = "example"
+lang = "javascript"
+
+[[chapters.files]]
+name = "price.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "error.js"
+role = "example"
+lang = "javascript"
+
+[[chapters.files]]
+name = "syntax.js"
+role = "example"
+lang = "js"
+
+[[chapters.files]]
+name = "order.js"
+role = "example"
+lang = "javascript"
+
+[[chapters.files]]
+name = "config.js"
+role = "example"
+lang = "javascript"

@@ -292,11 +292,17 @@ a missing toolchain is an error; `--track java`, `--track rust` or
   cache between runs (`LAMBDARIA_KOTLIN_EXAMPLES_CACHE` chooses where).
   Examples with the `postgresql` pin also need `psql` and `DATABASE_URL`,
   as for Rust.
+- **JavaScript/TypeScript** examples need the pinned Node.js release of
+  `crates/content/data/js-ts-examples/.node-version` (and the npm bundled
+  with it) first on your `PATH`; any version manager that reads
+  `.node-version` installs it. Their npm packages come from the lock in
+  the same folder (the first run needs the network). Examples with the
+  `pg` pin also need `psql` and `DATABASE_URL`, as for Rust.
 
 The runner's own tests: `cargo test -p lambdaria-content --test run --
 --ignored --skip rust_ --skip sqlx_ --skip kotlin_` for Java, `... --
 --ignored rust_ sqlx_ --skip kotlin_` for Rust, and `... -- --ignored
-kotlin_` for Kotlin.
+kotlin_` for Kotlin, and `... -- --ignored js_ts_` for JavaScript/TypeScript.
 
 Assessment content (questions, traps, answer keys, bosses, the duel bank) is
 **not accepted here**: it lives in a private repository so that answers are

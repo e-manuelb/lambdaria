@@ -1,0 +1,36 @@
+{
+  "name": "lambdaria-js-ts-examples",
+  "version": "0.0.0",
+  "description": "The pinned Node.js libraries of the JavaScript/TypeScript examples (ADR 034). Content PRs never change this file; a Dev PR updates it and package-lock.json together.",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": "26.15.0"
+  },
+  "packageManager": "npm@11.21.3",
+  "dependencies": {
+    "@eslint/js": "10.0.1",
+    "@fastify/rate-limit": "11.3.0",
+    "@types/node": "26.6.12",
+    "@types/pg": "8.23.1",
+    "@types/ws": "8.18.2",
+    "eslint": "10.17.0",
+    "fastify": "5.12.9",
+    "pg": "8.23.1",
+    "prettier": "3.10.2",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.75.0",
+    "ws": "8.23.2",
+    "zod": "4.6.7"
+  },
+  "lambdariaPins": {
+    "eslint": ["eslint", "@eslint/js", "typescript-eslint"],
+    "fastify": ["fastify"],
+    "fastify-rate-limit": ["fastify", "@fastify/rate-limit"],
+    "pg": ["pg", "@types/pg"],
+    "prettier": ["prettier"],
+    "ws": ["ws", "@types/ws"],
+    "zod": ["zod"]
+  }
+}
