@@ -359,7 +359,7 @@ coletor tardio: [b, c]
 ```notes
 7 = "Com `replay = 0`, um evento sem coletor se perde."
 10 = "`replay = 2` guarda os dois últimos eventos."
-15 = "Um coletor tardio recebe os eventos repetidos."
+15 = "Um coletor tardio recebe os eventos reenviados."
 ```
 
 # Channel

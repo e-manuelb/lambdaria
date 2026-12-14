@@ -533,7 +533,7 @@ tarefa 1 cancelada: true
 - Num `async`, o resultado é um `Deferred`, e a falha fica guardada nele até o `await()`, que a lança.
 - Num `supervisorScope`, o `async` que falha só avisa quem chama `await()`; ninguém mais fica sabendo.
 - Num escopo comum, o `async` que falha cancela o pai na hora, mesmo que ninguém chame `await()`.
-- Um `try` em volta do `await()` captura o valor, mas o escopo comum falha do mesmo jeito, porque o pai já foi cancelado.
+- Um `try` em volta do `await()` captura a falha, mas o escopo comum falha do mesmo jeito, porque o pai já foi cancelado.
 - Por isso um `async` que nunca é esperado pode perder o resultado, ou derrubar o escopo.
 - O `CoroutineExceptionHandler` vale para o `launch` raiz. Para um `async`, o `try` em volta do `await()` é quem trata.
 - Veja a documentação do Kotlin, "Coroutine exceptions handling".

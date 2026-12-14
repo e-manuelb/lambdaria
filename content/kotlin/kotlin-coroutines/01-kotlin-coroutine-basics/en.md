@@ -124,8 +124,8 @@ plain.kt:9:13: error: suspend function 'suspend fun fetchLevel(id: Int): Int' ca
 
 ```notes
 2 = "A `Job` is a handle to the coroutine."
-4 = "`await` gives the value, or the exception."
-6 = "An answer that is not awaited is lost."
+5 = "`await` gives the value, or the exception."
+7 = "An answer that is not awaited is lost."
 ```
 
 ## report.kt
@@ -213,9 +213,9 @@ both started
 ```
 
 ```notes
-3 = "No child outlives its scope."
-4 = "A failure cancels the siblings."
-5 = "One `try` covers every child."
+4 = "No child outlives its scope."
+5 = "A failure cancels the siblings."
+6 = "One `try` covers every child."
 ```
 
 ## wait.kt
@@ -297,9 +297,9 @@ caught: part failed
 
 ```notes
 9 = "A slow sibling, waiting a long time."
+12 = "The sibling was cancelled, so the slow line never ran."
 19 = "This child fails first."
-22 = "The sibling was cancelled, so the slow line never ran."
-23 = "The scope throws the failure to its caller."
+22 = "The scope throws the failure to its caller."
 ```
 
 # Coroutines and threads
@@ -322,8 +322,8 @@ caught: part failed
 ```
 
 ```notes
-3 = "Many coroutines can share one thread."
-4 = "`awaitAll` keeps the order of the list."
+4 = "Many coroutines can share one thread."
+5 = "`awaitAll` keeps the order of the list."
 ```
 
 ## many.kt
@@ -358,7 +358,7 @@ fun main() = runBlocking {
 
 ```notes
 7 = "10,000 coroutines, all waiting together."
-14 = "The values come back in the order of the list."
+13 = "The values come back in the order of the list."
 ```
 
 ## one_thread.kt
@@ -406,9 +406,9 @@ threads used: 1
 ```
 
 ```notes
-4 = "A global coroutine is lost when the program exits."
-5 = "An owned scope can be cancelled."
-6 = "Work with no owner keeps running."
+5 = "A global coroutine is lost when the program exits."
+6 = "An owned scope can be cancelled."
+7 = "Work with no owner keeps running."
 ```
 
 ## delicate.kt
@@ -467,7 +467,7 @@ child work done
 
 ```notes
 9 = "A global coroutine: no one waits for it."
-14 = "A child: `runBlocking` waits for it."
+13 = "A child: `runBlocking` waits for it."
 ```
 
 ## owner.kt
@@ -504,8 +504,8 @@ work stopped with its owner
 
 ```notes
 9 = "A scope held by the owner of the work."
-18 = "When the owner ends, it cancels the scope."
-19 = "The work stops instead of leaking."
+15 = "The work stops instead of leaking."
+20 = "When the owner ends, it cancels the scope."
 ```
 
 ## incident-global.log

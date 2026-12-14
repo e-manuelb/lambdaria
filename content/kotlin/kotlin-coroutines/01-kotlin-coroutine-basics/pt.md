@@ -124,8 +124,8 @@ sem_suspend.kt:9:13: error: suspend function 'suspend fun buscarNivel(id: Int): 
 
 ```notes
 2 = "Um `Job` é a alça para a corrotina."
-4 = "`await` entrega o valor, ou a exceção."
-6 = "Uma resposta não aguardada se perde."
+5 = "`await` entrega o valor, ou a exceção."
+7 = "Uma resposta não aguardada se perde."
 ```
 
 ## relatorio.kt
@@ -213,9 +213,9 @@ os dois comecaram
 ```
 
 ```notes
-3 = "Nenhum filho sobrevive ao escopo."
-4 = "Uma falha cancela os irmãos."
-5 = "Um só `try` cobre todos os filhos."
+4 = "Nenhum filho sobrevive ao escopo."
+5 = "Uma falha cancela os irmãos."
+6 = "Um só `try` cobre todos os filhos."
 ```
 
 ## espera.kt
@@ -297,9 +297,9 @@ pegou: parte falhou
 
 ```notes
 9 = "Uma irmã lenta, esperando bastante."
+12 = "A irmã foi cancelada, então a linha lenta nunca rodou."
 19 = "Este filho falha primeiro."
-22 = "A irmã foi cancelada, então a linha lenta nunca rodou."
-23 = "O escopo lança a falha a quem chamou."
+22 = "O escopo lança a falha a quem chamou."
 ```
 
 # Corrotinas e threads
@@ -322,8 +322,8 @@ pegou: parte falhou
 ```
 
 ```notes
-3 = "Muitas corrotinas podem dividir uma thread."
-4 = "`awaitAll` mantém a ordem da lista."
+4 = "Muitas corrotinas podem dividir uma thread."
+5 = "`awaitAll` mantém a ordem da lista."
 ```
 
 ## muitas.kt
@@ -358,7 +358,7 @@ fun main() = runBlocking {
 
 ```notes
 7 = "10.000 corrotinas, todas esperando juntas."
-14 = "Os valores voltam na ordem da lista."
+13 = "Os valores voltam na ordem da lista."
 ```
 
 ## uma_thread.kt
@@ -406,9 +406,9 @@ threads usadas: 1
 ```
 
 ```notes
-4 = "Uma corrotina global se perde quando o programa sai."
-5 = "Um escopo com dono pode ser cancelado."
-6 = "Trabalho sem dono continua rodando."
+5 = "Uma corrotina global se perde quando o programa sai."
+6 = "Um escopo com dono pode ser cancelado."
+7 = "Trabalho sem dono continua rodando."
 ```
 
 ## delicada.kt
@@ -467,7 +467,7 @@ trabalho filho pronto
 
 ```notes
 9 = "Uma corrotina global: ninguém espera por ela."
-14 = "Uma filha: o `runBlocking` espera por ela."
+13 = "Uma filha: o `runBlocking` espera por ela."
 ```
 
 ## dono.kt
@@ -504,8 +504,8 @@ trabalho parou com o dono
 
 ```notes
 9 = "Um escopo guardado pelo dono do trabalho."
-18 = "Quando o dono termina, ele cancela o escopo."
-19 = "O trabalho para em vez de vazar."
+15 = "O trabalho para em vez de vazar."
+20 = "Quando o dono termina, ele cancela o escopo."
 ```
 
 ## incidente-global.log
