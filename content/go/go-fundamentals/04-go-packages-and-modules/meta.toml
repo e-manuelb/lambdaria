@@ -1,0 +1,135 @@
+id = "go-packages-and-modules"
+order = 4
+techniques = ["export-with-a-capital", "keep-init-small", "depend-one-way"]
+topic = "fundamentals"
+
+[npc_look]
+skin = "#a8724c"
+hair = "#4a3426"
+shirt = "#2a9d8f"
+pants = "#264653"
+hat = "#e9c46a"
+glasses = false
+
+[[chapters]]
+index = 1
+prerequisites = ["go-first-program"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "importacoes.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "exportado.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "privado.go"
+role = "example"
+lang = "go"
+command = "go build privado.go"
+
+[[chapters.files]]
+name = "armadilha-json.go"
+role = "trap"
+lang = "go"
+slot = "c1-trap-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "iniciar_modulo.sh"
+role = "example"
+lang = "bash"
+
+[[chapters.files]]
+name = "go.mod"
+role = "example"
+lang = "text"
+
+[[chapters.files]]
+name = "incidente-toolchain.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ordem_init.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "armadilha-init.go"
+role = "trap"
+lang = "go"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente-init-banco.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "layout.txt"
+role = "example"
+lang = "text"
+
+[[chapters.files]]
+name = "ciclo.txt"
+role = "example"
+lang = "text"
+
+[[chapters.files]]
+name = "incidente-ciclo.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "documentado.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "godoc.txt"
+role = "example"
+lang = "text"
