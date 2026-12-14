@@ -18,6 +18,9 @@ desc = "addLast põe no fim e pollFirst tira da frente; push e pop mexem só no 
 [techniques.list-of-integer]
 name = "Integer na coleção"
 desc = "Coleções só guardam objetos: List<Integer>, nunca List<int>; o Java embrulha o int sozinho."
+
+[track_titles]
+rust = "Rust para algoritmos"
 +++
 
 # Cada ideia tem uma classe
@@ -111,6 +114,104 @@ nota: 42
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
+
+# Cada ideia tem um tipo {track=rust}
+
+- O algoritmo dá a ideia e o Rust dá o tipo: tabela hash é HashMap, conjunto é HashSet, array que cresce é Vec, fila é VecDeque, menor primeiro é BinaryHeap com Reverse.
+- Na dúvida, Vec, HashMap e VecDeque. LinkedList existe, mas quase nada precisa dela.
+- Um int é guardado como está: um Vec<i32> guarda os próprios números, sem caixa e sem embrulho.
+- Fila é push_back + pop_front; pilha é push + pop num Vec. Não uso um Vec como fila.
+- A chave de um HashMap ou HashSet precisa ser Hash + Eq, e um BinaryHeap precisa de Ord: um f64 não é nenhum dos três.
+
+## ideia.md
+
+```md
+# Cada ideia tem um tipo
+- O algoritmo dá a ideia; a `std` já traz o tipo pronto.
+- **Na dúvida:** `Vec`, `HashMap` e `VecDeque`. `LinkedList` existe, mas quase nada precisa dela.
+- **Slice na assinatura:** `fn total(xs: &[i32])` aceita um `Vec` ou um array: quem chama não depende do contêiner.
+- Um `i32` entra no `Vec<i32>` como está: sem caixa, sem embrulho, sem `null`.
+- `BinaryHeap` tira o **maior**. Para o menor, empurre `Reverse(n)`.
+- Chaves de `HashMap` e `HashSet` pedem `Hash` + `Eq`; `BinaryHeap` pede `Ord`. Um `f64` não tem nenhum deles: `NaN != NaN`.
+```
+
+```notes
+3 = "`LinkedList` é uma lista duplamente encadeada; os cursores que inserem no meio dela ainda são instáveis."
+```
+
+```panel
+kind = "table"
+title = "Ideia → Rust"
+header = ["Ideia", "Tipo"]
+rows = [
+  ["array", "`[i32; 3]`"],
+  ["array que cresce", "`Vec`"],
+  ["tabela hash", "`HashMap`"],
+  ["conjunto", "`HashSet`"],
+  ["fila", "`VecDeque`: `push_back` / `pop_front`"],
+  ["pilha", "`Vec`: `push` / `pop`"],
+  ["fila de prioridade", "`BinaryHeap` + `Reverse`: sai o menor"],
+  ["grafo", "`HashMap<String, Vec<String>>`"],
+]
+```
+
+## tipos.rs
+
+```rust
+use std::cmp::Reverse;
+use std::collections::{BinaryHeap, HashMap, VecDeque};
+
+fn main() {
+    // fila: entra no fim, sai da frente
+    let mut fila = VecDeque::new();
+    fila.push_back("Alice");
+    fila.push_back("Bob");
+    println!("fila sai: {:?}", fila.pop_front());
+
+    // pilha: push e pop na mesma ponta de um Vec
+    let mut pilha = Vec::new();
+    pilha.push("prato 1");
+    pilha.push("prato 2");
+    println!("pilha sai: {:?}", pilha.pop());
+
+    // menor primeiro: Reverse vira o max-heap do avesso
+    let mut heap = BinaryHeap::new();
+    for n in [5, 1, 3] {
+        heap.push(Reverse(n));
+    }
+    println!("menor: {:?}", heap.pop().map(|r| r.0));
+
+    // tabela hash: nome -> preco
+    let mut precos: HashMap<&str, f64> = HashMap::new();
+    precos.insert("maca", 0.67);
+    println!("ovo: {}", precos.get("ovo").copied().unwrap_or(0.0));
+
+    // um int e guardado como esta: sem caixa, sem embrulho
+    let mut notas: Vec<i32> = Vec::new();
+    notas.push(42);
+    let primeiro = notas[0];
+    println!("nota: {primeiro}");
+}
+```
+
+```output
+fila sai: Some("Alice")
+pilha sai: Some("prato 2")
+menor: Some(1)
+ovo: 0
+nota: 42
+```
+
+```notes
+13 = "`push` põe no fim e `pop` tira do fim: o último a entrar é o primeiro a sair."
+20 = "`Reverse` inverte a ordem: o maior `Reverse` guarda o menor `n`."
+27 = "Chave ausente é `None`, nunca null; aqui vira um padrão."
+31 = "O próprio `i32` entra: sem autoboxing, sem `Integer`."
+```
+
+## armadilha.rs
+
+{{quiz:c1-trap-2}}
 
 # Mesmo objeto ou mesmo valor
 
@@ -207,6 +308,107 @@ class: 2
 
 {{quiz:c2-incident-1}}
 
+# Mesmo valor ou mesma identidade {track=rust}
+
+- Em Rust, == é igualdade de valor: ele chama PartialEq. Identidade é outra pergunta: std::ptr::eq ou Rc::ptr_eq.
+- Uma String e um &str com o mesmo texto são iguais. Não há cache de Integer: 128 == 128 é sempre true.
+- derive(PartialEq, Eq, Hash) deixa uma struct comparável por valor e usável como chave. Sem Hash, o HashSet não compila.
+- Um f64 só tem PartialEq: NaN != NaN, sem Eq nem Hash.
+
+## ideia.md
+
+```md
+# Mesmo valor ou mesma identidade
+- `==` chama `PartialEq` e compara **valores**: `String` com `String`, `String` com `&str`, `i32` com `i32`.
+- **Identidade** é outra pergunta: `std::ptr::eq(&a, &b)` ou `Rc::ptr_eq`.
+- Sem cache de `Integer`: `128 == 128` é sempre `true`.
+- `#[derive(PartialEq, Eq, Hash)]` dá a uma struct igualdade por valor e a torna chave. Sem `Hash`, o compilador recusa o `HashSet`.
+- `f64` é só `PartialEq`: `NaN != NaN`, então nada de `Eq` nem de `Hash`. E `0.0 == -0.0`, embora o `to_bits` deles difira.
+```
+
+```notes
+6 = "Uma chave vinda de um `f64` passa por centavos inteiros."
+```
+
+```panel
+kind = "table"
+title = "O que o == compara"
+header = ["Tipo", "==", "Identidade"]
+rows = [
+  ["`i32`, `u64`", "valor", "nenhuma"],
+  ["`String`, `&str`", "conteúdo", "`ptr::eq`"],
+  ["`Rc<T>`", "o valor de dentro", "`Rc::ptr_eq`"],
+  ["struct com `derive(PartialEq)`", "campo a campo", "`ptr::eq`"],
+  ["`f64`", "valor, `NaN` nunca é igual", "nenhuma"],
+]
+```
+
+## igualdade.rs
+
+```rust
+use std::collections::HashSet;
+use std::rc::Rc;
+
+#[derive(PartialEq, Eq, Hash)]
+struct Item {
+    sku: String,
+}
+
+fn main() {
+    let a = String::from("Maggie");
+    let b = String::from("Maggie");
+    println!("String == String: {}", a == b);
+    println!("String == &str: {}", a == "Maggie");
+    println!("mesmo endereco: {}", std::ptr::eq(&a, &b));
+
+    let (c, d) = (128, 128);
+    println!("128 == 128: {}", c == d);
+
+    let x = Rc::new(Item { sku: "A1".to_string() });
+    let y = Rc::clone(&x);
+    let z = Rc::new(Item { sku: "A1".to_string() });
+    println!("x == z: {}", x == z);
+    println!("ptr_eq x, y: {}", Rc::ptr_eq(&x, &y));
+    println!("ptr_eq x, z: {}", Rc::ptr_eq(&x, &z));
+
+    let mut itens = HashSet::new();
+    itens.insert(Item { sku: "A1".to_string() });
+    itens.insert(Item { sku: "A1".to_string() });
+    println!("conjunto: {}", itens.len());
+
+    let nan = f64::NAN;
+    println!("NaN == NaN: {}", nan == nan);
+    println!("0.0 == -0.0: {}", 0.0 == -0.0);
+}
+```
+
+```output
+String == String: true
+String == &str: true
+mesmo endereco: false
+128 == 128: true
+x == z: true
+ptr_eq x, y: true
+ptr_eq x, z: false
+conjunto: 1
+NaN == NaN: false
+0.0 == -0.0: true
+```
+
+```notes
+14 = "Dois endereços no heap: iguais no valor, diferentes na identidade."
+22 = "`Rc` compara o valor de dentro: `Item` tem `PartialEq`."
+33 = "Iguais pelo `==`, mas com bits diferentes: um hash sobre os bits quebraria."
+```
+
+## armadilha.rs
+
+{{quiz:c2-trap-2}}
+
+## incidente-dono.log
+
+{{quiz:c2-incident-2}}
+
 # O que o compilador deixa passar
 
 - map.get de uma chave ausente devolve null, e desembrulhar null num int dá NullPointerException. Uso getOrDefault.
@@ -289,6 +491,100 @@ addExact: ArithmeticException: integer overflow
 ## incidente-relatorio.log
 
 {{quiz:c3-incident-1}}
+
+# O que o compilador barra e o que deixa passar {track=rust}
+
+- HashMap::get devolve Option<&V>: não existe null, e unwrap num None dá panic.
+- Um i32 vai até ~2,1 bilhões. Passou disso, o build debug dá panic e o build release dá a volta sem avisar. Somas vão em i64.
+- 7 / 2 entre ints dá 3, e o f64 erra 0.1 + 0.2. Dinheiro é um número de centavos.
+- Um binding é imutável, a não ser que seja let mut.
+- Remover dentro de um for sobre o mesmo Vec não compila: o laço segura um empréstimo. O caminho é retain.
+
+## ideia.md
+
+```md
+# O que o compilador barra e o que deixa passar
+- `map.get` devolve `Option<&V>`: sem `null`. Você ainda escolhe o que a chave ausente significa. `unwrap` num `None` dá panic.
+- `i32` vai até 2.147.483.647. Passou disso, o **debug** dá panic e o **release** dá a volta: em centavos, uns R$ 21 milhões.
+- De propósito: `checked_add` (`None`), `saturating_add` (para no máximo), `wrapping_add` (dá a volta).
+- `7 / 2` entre ints dá 3, e o `f64` erra `0.1 + 0.2`. Dinheiro é inteiro de centavos.
+- `let` sem `mut` é imutável: `push` nele não compila.
+- Remover num `for` sobre o mesmo `Vec` não compila: o laço segura um empréstimo. Use `retain`.
+```
+
+```notes
+3 = "O build debug (`cargo run`) confere o estouro; o build `--release` não."
+```
+
+```panel
+kind = "table"
+title = "Erro → causa → correção"
+header = ["Erro", "Causa", "Correção"]
+rows = [
+  ["`unwrap()` num `None`", "chave ausente com unwrap", "`get` + `unwrap_or`"],
+  ["attempt to add with overflow", "`i32` estourou no debug", "`i64` / `checked_add`"],
+  ["E0502", "remover dentro do `for`", "`retain`"],
+]
+```
+
+## estouro.rs
+
+```rust
+use std::collections::HashMap;
+use std::hint::black_box;
+use std::panic::catch_unwind;
+
+fn main() {
+    let venda: i32 = black_box(1_100_000_000); // centavos
+    println!("wrapping_add:   {}", venda.wrapping_add(venda));
+    println!("saturating_add: {}", venda.saturating_add(venda));
+    println!("checked_add:    {:?}", venda.checked_add(venda));
+    println!("i64:            {}", i64::from(venda) + i64::from(venda));
+    let simples = catch_unwind(|| venda + venda);
+    println!("venda + venda da panic (debug): {}", simples.is_err());
+
+    let mut estoque = HashMap::new();
+    estoque.insert("A1", 5);
+    println!("Z9: {:?}", estoque.get("Z9"));
+    println!("Z9 ou 0: {}", estoque.get("Z9").copied().unwrap_or(0));
+
+    println!("7 / 2   = {}", 7 / 2);
+    println!("7 / 2.0 = {}", f64::from(7) / 2.0);
+    println!("0.1 + 0.2 = {}", 0.1 + 0.2);
+
+    let mut pedidos = vec![("A", true), ("B", false), ("C", true)];
+    pedidos.retain(|p| !p.1);
+    println!("ficaram: {:?}", pedidos);
+}
+```
+
+```output
+wrapping_add:   -2094967296
+saturating_add: 2147483647
+checked_add:    None
+i64:            2200000000
+venda + venda da panic (debug): true
+Z9: None
+Z9 ou 0: 0
+7 / 2   = 3
+7 / 2.0 = 3.5
+0.1 + 0.2 = 0.30000000000000004
+ficaram: [("B", false)]
+```
+
+```notes
+7 = "Passou de 2.147.483.647, dá a volta pelos negativos, agora de propósito."
+11 = "No debug, `venda + venda` dá panic; o `catch_unwind` captura e o programa segue."
+20 = "`7 / 2.0` não compila com um int: antes, `f64::from`."
+```
+
+## armadilha.rs
+
+{{quiz:c3-trap-2}}
+
+## incidente-relatorio.log
+
+{{quiz:c3-incident-2}}
 
 # Mais fundo: o que o entrevistador cava
 
@@ -377,5 +673,103 @@ rows = [
   ["`ceilingKey(x)`", "a menor chave ≥ x"],
   ["`headMap(x)`", "tudo antes de x"],
   ["`subMap(a, b)`", "de a (incluso) até b (excluso)"],
+]
+```
+
+# Mais fundo: Vec, VecDeque e o mapa ordenado {track=rust}
+
+- Uma LinkedList raramente é a resposta: não tem índice, chegar ao item i custa O(n) e os nós ficam espalhados na memória. A fila é VecDeque; a lista é Vec.
+- Vec::push é O(1) amortizado: quando a capacidade acaba, ela cresce geometricamente (aqui, dobra) e as cópias ficam raras.
+- BTreeMap é um mapa ordenado: range responde "a maior chave até x" em O(log n). HashMap só faz busca exata.
+- binary_search funciona num slice ordenado e devolve Ok(índice) ou Err(o lugar onde entraria).
+- Mover um Vec entrega três palavras; clone copia cada item.
+
+## ideia.md
+
+```md
+# Onde a tabela de Big O mente
+- Pela tabela, a lista encadeada insere no meio em O(1). Mas chegar à posição i custa O(n).
+- A `LinkedList` da `std` nem oferece isso: os cursores que inserem no meio ainda são instáveis.
+- Além disso, cada nó é um salto na memória, fora do cache da CPU (Central Processing Unit).
+- `Vec::push` é O(1) amortizado: a capacidade dobra e as cópias ficam raras. `Vec::insert(0, x)` desloca todos os itens: para fila, `VecDeque`.
+- Mover um `Vec` entrega ponteiro, capacidade e tamanho. `clone` copia cada item.
+```
+
+```notes
+4 = "O nome técnico é pointer chasing: seguir ponteiro atrás de ponteiro, cada um num lugar diferente da memória."
+5 = "A capacidade dobrar é o comportamento desta toolchain, não uma promessa: veja o exemplo."
+```
+
+```panel
+kind = "table"
+title = "O que a tabela de Big O não mostra"
+caption = "Para fila, `VecDeque`: O(1) nas duas pontas, com memória contígua."
+header = ["", "Vec", "VecDeque", "LinkedList"]
+rows = [
+  ["memória", "contígua", "anel contíguo", "nós espalhados"],
+  ["item i", "O(1)", "O(1)", "sem índice: percorre O(n)"],
+  ["push na frente", "O(n)", "O(1) amortizado", "O(1)"],
+]
+```
+
+## armadilha.rs
+
+{{quiz:c4-trap-2}}
+
+## faixas.rs
+
+```rust
+use std::collections::BTreeMap;
+
+fn main() {
+    // peso minimo (kg) -> preco do frete
+    let mut frete = BTreeMap::new();
+    frete.insert(0, 10.0);
+    frete.insert(5, 18.0);
+    frete.insert(10, 25.0);
+
+    let (faixa, preco) = frete.range(..=7).next_back().unwrap();
+    println!("7 kg: faixa {faixa}, R$ {preco}");
+    println!("proxima: {:?}", frete.range(7..).next().map(|e| e.0));
+    println!("antes de 10: {:?}", frete.range(..10));
+    println!("0 a 10: {:?}", frete.range(0..10));
+
+    // push e O(1) amortizado: a capacidade da saltos, nao anda aos poucos
+    let mut v = Vec::new();
+    let mut saltos = Vec::new();
+    for i in 0..40 {
+        v.push(i);
+        if saltos.last() != Some(&v.capacity()) {
+            saltos.push(v.capacity());
+        }
+    }
+    println!("saltos de capacidade: {saltos:?}");
+}
+```
+
+```output
+7 kg: faixa 5, R$ 18
+proxima: Some(10)
+antes de 10: [(0, 10.0), (5, 18.0)]
+0 a 10: [(0, 10.0), (5, 18.0)]
+saltos de capacidade: [4, 8, 16, 32, 64]
+```
+
+```notes
+10 = "A maior chave até 7: a faixa que vale para 7 kg."
+14 = "Inclui o começo e exclui o fim."
+25 = "Poucos saltos em 40 pushes: cada um copia tudo, e os pushes depois dele saem de graça."
+```
+
+```panel
+kind = "table"
+title = "Perguntas de faixa, O(log n)"
+caption = "`BTreeMap` é sempre ordenado. `HashMap` só responde a chave exata."
+header = ["Chamada", "Pergunta"]
+rows = [
+  ["`range(..=x).next_back()`", "a maior chave ≤ x"],
+  ["`range(x..).next()`", "a menor chave ≥ x"],
+  ["`range(..x)`", "tudo antes de x"],
+  ["`range(a..b)`", "de a (inclusive) até b (exclusive)"],
 ]
 ```

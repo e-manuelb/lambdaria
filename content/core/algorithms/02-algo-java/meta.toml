@@ -33,6 +33,26 @@ role = "trap"
 lang = "java"
 slot = "c1-trap-1"
 
+[[chapters.variants]]
+track = "rust"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "tipos.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin tipos"
+
+[[chapters.variants.files]]
+name = "armadilha.rs"
+role = "trap"
+lang = "rust"
+slot = "c1-trap-2"
+
 [[chapters]]
 index = 2
 bound = "java"
@@ -59,6 +79,32 @@ name = "incidente-dono.log"
 role = "incident"
 lang = "log"
 slot = "c2-incident-1"
+
+[[chapters.variants]]
+track = "rust"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "igualdade.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin igualdade"
+
+[[chapters.variants.files]]
+name = "armadilha.rs"
+role = "trap"
+lang = "rust"
+slot = "c2-trap-2"
+
+[[chapters.variants.files]]
+name = "incidente-dono.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-2"
 
 [[chapters]]
 index = 3
@@ -87,6 +133,32 @@ role = "incident"
 lang = "log"
 slot = "c3-incident-1"
 
+[[chapters.variants]]
+track = "rust"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "estouro.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin estouro"
+
+[[chapters.variants.files]]
+name = "armadilha.rs"
+role = "trap"
+lang = "rust"
+slot = "c3-trap-2"
+
+[[chapters.variants.files]]
+name = "incidente-relatorio.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-2"
+
 [[chapters]]
 index = 4
 bound = "java"
@@ -108,3 +180,23 @@ name = "Faixas.java"
 role = "example"
 lang = "java"
 command = "java Faixas.java"
+
+[[chapters.variants]]
+track = "rust"
+
+[[chapters.variants.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.variants.files]]
+name = "armadilha.rs"
+role = "trap"
+lang = "rust"
+slot = "c4-trap-2"
+
+[[chapters.variants.files]]
+name = "faixas.rs"
+role = "example"
+lang = "rust"
+command = "cargo run --bin faixas"
