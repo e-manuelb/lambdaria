@@ -1,0 +1,36 @@
+id = "checks"
+order = 1
+techniques = []
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "verb.go"
+role = "example"
+lang = "go"
+command = "go vet verb.go"
+
+[[chapters.files]]
+name = "escape.go"
+role = "example"
+lang = "go"
+command = "go build -gcflags=-m escape.go"
+
+[[chapters.files]]
+name = "price_test.go"
+role = "example"
+lang = "go"
+command = "go test -v price_test.go"
+
+[[chapters.files]]
+name = "name_test.go"
+role = "example"
+lang = "go"
+command = "go test -v -run Fuzz name_test.go"
+
+[[chapters.files]]
+name = "deadline_test.go"
+role = "example"
+lang = "go"
+command = "go test -v deadline_test.go"

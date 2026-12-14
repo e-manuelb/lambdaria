@@ -1,0 +1,23 @@
+id = "libraries"
+order = 3
+techniques = []
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "server.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "echo.go"
+role = "example"
+lang = "go"
+deps = ["websocket"]
+
+[[chapters.files]]
+name = "group.go"
+role = "example"
+lang = "go"
+deps = ["x-sync"]
