@@ -1,0 +1,140 @@
+id = "python-context-managers"
+order = 2
+techniques = ["with-closes-what-it-opens", "contextmanager-for-a-quick-resource", "exitstack-for-many-resources"]
+topic = "errors"
+
+[npc_look]
+skin = "#c68642"
+hair = "#4a2c2a"
+shirt = "#7a4e9c"
+pants = "#2f3e4e"
+hat = "#c9a227"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["python-exceptions#2"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "fecha_no_erro.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "fechar_a_mao.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "armadilha_sem_with.py"
+role = "trap"
+lang = "python"
+slot = "c1-trap-1"
+
+[[chapters.files]]
+name = "incidente_arquivos.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ingresso.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "silencio.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "incidente_trava.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "rapido.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "ajudantes.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "armadilha_sem_finally.py"
+role = "trap"
+lang = "python"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente_conexao.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "pilha.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "async_com.py"
+role = "example"
+lang = "python"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "finally_ou_with.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "del_tardio.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "incidente_sessoes.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

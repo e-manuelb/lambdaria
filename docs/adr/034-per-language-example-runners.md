@@ -955,6 +955,118 @@ for the masters it changed. The other jobs skip the `golang_` tests.
 - **A container per example:** slower, and one more image to pin, as for
   Rust.
 
+## Shell (core Linux Task 1, 2026-12-14)
+
+The seventh runner, `crates/content/src/run/shell.rs` (`ShellRunner`), for
+the `bash` examples of the core island Linux & the Terminal. Its
+integration tests use the prefix `shell_`; the `shell-examples` job of the
+`content` workflow runs them and the examples.
+
+### Runner kind instead of a track
+
+`Runner::track() -> Track` became `Runner::kind() -> RunnerKind`, with
+`RunnerKind::{Track(Track), Shell}`, and `Example` carries its kind
+instead of a bare `Track`. `bash` is neutral: it is no track, every track
+plays the Linux island, and its questions are tagged `neutral`. Adding a
+fake `Track::Shell` would have put a "shell track" into the shared crate,
+the map and every `match` on tracks. The next neutral runner, if any, adds
+a variant to `RunnerKind`, not a track. A block is collected as `Shell`
+when its file's `lang` is `bash` or `sh`, it has an output, and it is not a
+transcript; the other runners collect exactly as before.
+
+### Command
+
+An example runs as `bash <file>` and nothing else: its `files.command`, if
+present, must be exactly `bash <file>`. Flags, `sh`, or another file name
+are refused, so the terminal shows what really ran.
+
+### The sandbox
+
+A shell example can do anything its user can, so where it runs matters:
+
+- **CI** (`shell-examples` job, `ubuntu-24.04`): the job creates an
+  unprivileged user `dev` (its own group, no sudo) and starts the tool as
+  root with `LAMBDARIA_SHELL_USER=dev`, the explicit opt-in. Root is used
+  only to set up each run: a fresh `mktemp -d` folder owned by `dev`, then
+  `unshare --net -- setpriv --reuid dev --regid dev --init-groups -- bash
+  --noprofile --norc ...`. In the new network namespace only a loopback
+  exists, and it is down: nothing can be reached. `setpriv` drops to `dev`
+  before bash starts, so the example cannot write outside its folder and
+  `/tmp`, and cannot become root again.
+- **The environment** is emptied (`env -i`) and only `HOME` (the folder),
+  `USER` and `LOGNAME`, `LC_ALL=C.UTF-8`, `TZ=UTC` and
+  `PATH=/usr/local/bin:/usr/bin:/bin` are set; `umask 022`; bash reads no
+  profile or rc file. The folder is the working folder.
+- **Process group.** The example leads a process group of its own
+  (`CommandExt::process_group(0)`), and after it ends, or at the 30 s
+  timeout, the whole group gets `SIGKILL` (`kill -s KILL -- -<pgid>`), so a
+  background job (`sleep 300 &`) does not outlive the run. Then the folder
+  is removed. No `unsafe` and no new dependency: the standard library and
+  the system's `kill`, `unshare`, `setpriv`, `id` and `mktemp`.
+- **Locally:** the tool refuses to run shell examples as root without the
+  opt-in (so `sudo run-examples ... --track shell` refuses before anything
+  runs), and refuses the opt-in when not root (only root can switch user).
+  As a normal user it uses `unshare --net --map-current-user` when the
+  system allows it, and otherwise prints a warning that the examples are
+  not sandboxed (they still run as you, in a throwaway folder, with the
+  same environment).
+
+Stdout and stderr go to the same file, in the order written, as a terminal
+shows them. The text is what is compared; the exit code is not (a script
+that ends in a failing command prints the same text). `check_toolchain`
+requires bash 5.2 (Ubuntu 24.04's) on the examples' `PATH`; the job prints
+the bash, coreutils, OpenSSH and systemd versions and fails on another bash
+release.
+
+### Normalization
+
+Only what differs between machines, before the usual trailing-whitespace
+normalization:
+
+- the example's folder (its path as created and its canonical path) →
+  `/home/dev/lab`;
+- the user and group names → `dev`;
+- the numeric uid and gid → `1000`;
+- the host name → `server`.
+
+Names and ids are replaced as whole words only (`10010` keeps its digits
+when the uid is `1001`). Nothing else is rewritten: an output with a time,
+a PID or an inode number is a transcript or rewritten to not print it.
+
+### Transcripts
+
+`transcript = true` is a new optional key of an example file in
+`meta.toml`, legal in any track. A transcript is shown with its output but
+never run: `run-examples` counts it as "transcripts skipped (not run)" in
+its summary (only when there are some, so the other summaries are
+unchanged). `check` requires its first code line to be a comment starting
+with `# Transcript` in `en.md` or `# Transcrição` in `pt.md` (usually
+`# Transcript: <why it is not run>`), and an output. It is how lessons show
+`systemctl`, `journalctl`, `ssh`, `sudo` and anything that cannot run
+safely or deterministically in CI. The four existing bash examples of the
+delivery island (`historico.sh`, `resgate.sh`, `bisect.sh`, `cgroup.sh`:
+Git history and Docker) became transcripts; their note keys moved down one
+line with the new first line.
+
+### check-quiz
+
+A core question with a `bash` code block tagged `neutral` was already
+accepted: `bash` maps to no track, so the code-tag rule does not apply. The
+test `neutral_bash_question_in_core_is_accepted` keeps it that way.
+
+### Alternatives rejected
+
+- **A container per example:** the runner image would need Docker inside
+  the job and one more image to pin; a network namespace and an
+  unprivileged user give the isolation the examples need.
+- **`sudo -u dev` instead of `setpriv`:** `sudo` reads its own policy and
+  environment rules; `setpriv` only changes the ids, which is all that is
+  needed.
+- **Running the examples as the CI runner user:** that user has
+  passwordless sudo on GitHub's runners, so an example could become root.
+- **Comparing stdout and stderr separately:** a terminal interleaves them,
+  and the redirection lessons are about that order.
+
 ## Links
 
 - Spec, section 7.1.
@@ -971,6 +1083,8 @@ for the masters it changed. The other jobs skip the `golang_` tests.
 - `crates/content/data/js-ts-examples/`: the Node.js and npm pins, the
   pin table (`lambdariaPins` in `package.json`), the lock and the shared
   `tsconfig.json`, ESLint and Prettier configs.
+- `crates/content/src/run/shell.rs` and the `shell-examples` job of
+  `.github/workflows/content.yml`: the shell runner and its sandbox.
 - `crates/content/data/go-examples/`: the Go toolchain pin (`go.mod`),
   the pinned modules and their checksums (`go.sum`), the pin table
   (`pins.toml`) and `pins.go`.

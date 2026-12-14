@@ -280,6 +280,34 @@ fn code_question_must_have_track_tag() {
     assert_eq!(report.errors[0].path, meta);
 }
 
+/// A core question with a `bash` block is tagged `neutral`: bash is no
+/// track, so the shell examples' questions (core Linux) need no track tag.
+#[test]
+fn neutral_bash_question_in_core_is_accepted() {
+    let trees = fresh_trees("neutral_bash_question_in_core_is_accepted");
+    edit(
+        &trees.quiz.join(RTT).join("meta.toml"),
+        "line = 4\nlang = \"java\"\ntag = \"java\"",
+        "line = 4\nlang = \"bash\"\ntag = \"neutral\"",
+    );
+    for (file, java) in [
+        ("en.toml", "public class Bad {"),
+        ("pt.toml", "public class Ruim {"),
+    ] {
+        let path = trees.quiz.join(RTT).join(file);
+        let text = fs::read_to_string(&path).unwrap();
+        let start = text.find(java).unwrap();
+        let end = start + text[start..].find("\"\"\"").unwrap();
+        let bash = "sent_at=100\nreply_at=160\necho \"start\"\necho $((sent_at - reply_at))\necho \"end\"\n";
+        fs::write(&path, format!("{}{bash}{}", &text[..start], &text[end..])).unwrap();
+    }
+
+    let quiz = load_quiz(&trees.quiz);
+    assert_eq!(quiz.masters[0].questions[1].tag, Tag::Neutral);
+    let report = cross_check(&trees);
+    assert!(report.errors.is_empty(), "{:#?}", report.errors);
+}
+
 #[test]
 fn question_in_bound_chapter_needs_its_track_tag() {
     let trees = fresh_trees("question_in_bound_chapter_needs_its_track_tag");

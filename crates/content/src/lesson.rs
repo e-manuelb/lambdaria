@@ -185,6 +185,11 @@ pub struct FileMeta {
     #[serde(default)]
     pub deps: Vec<String>,
     pub slot: Option<String>,
+    /// `transcript = true`: an example shown with its output but never run
+    /// (`systemctl`, `ssh`, `docker`: what cannot run safely or the same way
+    /// in CI). Its first line says so (`# Transcript: <why>`).
+    #[serde(default)]
+    pub transcript: bool,
     /// Other tracks' versions of an idea or example file
     /// (`[[chapters.files.variants]]`, ADR 035).
     #[serde(default)]

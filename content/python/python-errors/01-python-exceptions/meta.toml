@@ -1,0 +1,134 @@
+id = "python-exceptions"
+order = 1
+techniques = ["catch-the-narrowest-exception", "never-an-untyped-except", "else-for-the-success-path", "raise-from-keeps-the-cause"]
+topic = "errors"
+
+[npc_look]
+skin = "#8d5a3b"
+hair = "#d8d2c4"
+shirt = "#2f6f73"
+pants = "#3b3b4f"
+hat = "#b5532f"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["python-functions-and-arguments"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "estoque.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "codigo_saida.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "incidente_status.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ler_qtd.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "estreito.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "incidente_padrao.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "hierarquia.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "pelado.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "armadilha_pelado.py"
+role = "trap"
+lang = "python"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente_ctrl_c.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "encadear.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "implicito.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "incidente_causa.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "eafp.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "retorno_finally.py"
+role = "example"
+lang = "python"
