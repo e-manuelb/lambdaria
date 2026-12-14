@@ -202,6 +202,8 @@ const KEYS: &[&str] = &[
     "dialogue-techniques",
     "dialogue-take-extra",
     "dialogue-open-atlas",
+    "dialogue-further-reading",
+    "dialogue-reading-by",
     "chapter-done",
     "chapter-current",
     "chapter-locked",

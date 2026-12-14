@@ -18,6 +18,16 @@ desc = "A characteristic becomes a requirement when it has a value, a unit, a pl
 [techniques.guard-with-a-check]
 name = "Guard it with a check"
 desc = "A fitness function in the pipeline or in production fails loudly when a driving characteristic drifts."
+
+[[further_reading]]
+title = "Fundamentals of Software Architecture"
+author = "Mark Richards and Neal Ford"
+chapter = "the chapters on identifying, measuring and governing architecture characteristics"
+
+[[further_reading]]
+title = "Software Architecture: The Hard Parts"
+author = "Neal Ford, Mark Richards, Pramod Sadalage and Zhamak Dehghani"
+chapter = "the chapters on trade-off analysis and quanta"
 +++
 
 # The fallacies of distributed computing
@@ -202,12 +212,3 @@ steps = ["checkout 99.95%", "calls", "tax service 99.5%", "so checkout is at mos
 ## incident-monday.txt
 
 {{quiz:c5-incident-1}}
-
-## further-reading.md
-
-```md
-# Further reading
-- *Fundamentals of Software Architecture*, Mark Richards and Neal Ford: the chapters on identifying, measuring and governing architecture characteristics.
-- *Software Architecture: The Hard Parts*, Neal Ford, Mark Richards, Pramod Sadalage and Zhamak Dehghani: the chapters on trade-off analysis and quanta.
-```
-

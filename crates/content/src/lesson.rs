@@ -13,6 +13,7 @@ use serde::de::{DeserializeOwned, Error as _};
 use serde::{Deserialize, Deserializer};
 
 use crate::error::{ContentError, ErrorKind};
+use crate::reading::PublisherAllowlist;
 
 /// Keys that only the assessment half uses. None of them may appear in
 /// `content/` (ADR 004 and ADR 014).
@@ -25,6 +26,9 @@ pub const ASSESSMENT_KEYS: [&str; 9] = [
 pub struct ContentTree {
     pub root: PathBuf,
     pub tracks: Vec<TrackContent>,
+    /// `publisher-allowlist.txt`: the domains a further reading
+    /// `publisher_url` may point at. Empty when the file is missing.
+    pub publisher_allowlist: PublisherAllowlist,
 }
 
 /// A track folder, such as `content/core/`.
@@ -269,6 +273,33 @@ pub struct FrontMatter {
     /// plan, open question 2).
     #[serde(default)]
     pub track_titles: BTreeMap<Track, String>,
+    /// `[[further_reading]]`: books to read after the lesson, shown at its
+    /// end. Optional; written in each language, since the chapter text (and
+    /// the "and" between authors) is translated.
+    #[serde(default)]
+    pub further_reading: Vec<FurtherReading>,
+}
+
+/// One `[[further_reading]]` entry of a lesson's front matter.
+// Book ch. 5 (structs): one struct groups the four keys of an entry.
+// `title`, `author` and `chapter` default to an empty string when missing,
+// so `content check` can name the entry and the key instead of failing on
+// a TOML shape error.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FurtherReading {
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub author: String,
+    /// Free short text in the lesson's language, such as "chapter 11",
+    /// "Parts 3-4" or "the chapters on bounded contexts".
+    #[serde(default)]
+    pub chapter: String,
+    /// The book's page on its publisher's official site.
+    // Book ch. 6 (`Option`): most entries have no link, and `Option` says
+    // so in the type instead of an empty string.
+    pub publisher_url: Option<String>,
 }
 
 /// A technique's `name` and `desc` in one language.
@@ -497,10 +528,15 @@ pub fn load_tree(root: &Path) -> Result<ContentTree, Vec<ContentError>> {
             )),
         }
     }
+    let publisher_allowlist = PublisherAllowlist::load(root).unwrap_or_else(|err| {
+        errors.push(err);
+        PublisherAllowlist::default()
+    });
     if errors.is_empty() {
         Ok(ContentTree {
             root: root.to_path_buf(),
             tracks,
+            publisher_allowlist,
         })
     } else {
         Err(errors)

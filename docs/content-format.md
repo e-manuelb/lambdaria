@@ -118,6 +118,7 @@ content/
 ├── LICENSE                      CC BY-SA 4.0
 ├── README.md
 ├── i18n.toml                    islands whose EN must be complete
+├── publisher-allowlist.txt      domains a further reading link may use
 ├── core/
 │   ├── track.toml               neutral track data
 │   ├── pt.toml                  track name and intro, Portuguese
@@ -228,6 +229,53 @@ A lesson file is Markdown with TOML front matter between `+++` lines.
 | `after` | The NPC's line once the lesson is done. |
 | `[techniques.<id>]` | `name` and `desc` of each technique listed in `meta.toml`. |
 | `[track_titles]` | Optional: the master's title for a track, such as `rust = "Money in Rust"`, for a core master whose required chapters are all language-bound. Both languages list the same tracks. The views do not carry it yet: its use waits on the owner (C1 plan, open question 2; [ADR 035](adr/035-track-variants-in-the-core.md)). |
+| `[[further_reading]]` | Optional: books to read after the lesson, shown at its end. See **Further reading** below. |
+
+**Further reading.** A lesson may end with a list of books, one
+`[[further_reading]]` table per book, at the end of the front matter. The
+game shows it at the end of the lesson, in the master's dialogue, under the
+heading "Para ir além" (EN: "Further reading"), each book as
+"<title> — <author>, <chapter>". The title is a link only when the entry
+has a `publisher_url`.
+
+| Key | Required | Meaning |
+|---|---|---|
+| `title` | yes | The book's title, as published (not translated). |
+| `author` | yes | The author or authors, as the lesson's language writes the list ("Ana Author and Bruno Writer" / "Ana Author e Bruno Writer"). |
+| `chapter` | yes | Free short text in the lesson's language: which part to read, such as "chapter 11" / "capítulo 11", "Parts 3-4" / "partes 3-4", or "the chapters on bounded contexts". |
+| `publisher_url` | no | The book's page on its publisher's official site, `https://` only, on a domain of the publisher allowlist. Leave it out when unsure. |
+
+```toml
+[[further_reading]]
+title = "Example Title"
+author = "Ana Author"
+chapter = "chapters 4-7 and 11"
+publisher_url = "https://www.example-press.com/example-title"
+```
+
+The list lives in each language file, not in `meta.toml`, because the
+chapter text and the "and" between authors are translated. PT and EN list
+the same books in the same order, with the same `title` and
+`publisher_url`; only `author` and `chapter` are written per language.
+
+`content check` fails when:
+
+- an entry's `title`, `author` or `chapter` is missing or blank (the error
+  names the master and the entry's position, from 1);
+- a `publisher_url` does not start with `https://`, has no readable host
+  (or a `user@` part), or its host is not an allowlisted domain or a
+  subdomain of one (`www.oreilly.com` passes for `oreilly.com`;
+  `oreilly.com.evil.net` does not);
+- PT and EN list different titles or links.
+
+**The publisher allowlist** is `content/publisher-allowlist.txt`: one
+domain per line, `#` starts a comment, blank lines are skipped, case does
+not matter. The check reads it as text and never goes to the network. If
+the file is missing, every `publisher_url` fails. To add a domain, open a
+pull request that adds one line with the publisher's own official site
+(where the publisher sells or describes its books) and say in the
+description which publisher it is. Never add a download, mirror,
+file-sharing or reseller site; a reviewer checks the domain before merging.
 
 **Body:**
 

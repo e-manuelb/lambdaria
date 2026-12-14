@@ -30,6 +30,11 @@ desc = "Derive the key of an effect from the input (source, partition, offset), 
 [techniques.outbox-through-the-log]
 name = "Outbox through the log"
 desc = "Insert the event into an outbox table in the business transaction and let CDC publish it: the type picks the topic, the aggregate id the key, and the event id lets the consumer drop repeats."
+
+[[further_reading]]
+title = "Designing Data-Intensive Applications"
+author = "Martin Kleppmann"
+chapter = "chapter 11"
 +++
 
 # The log keeps the state
@@ -529,9 +534,3 @@ COMMIT;
 ## incident-schema.txt
 
 {{quiz:c6-incident-1}}
-
-## further-reading.md
-
-```md
-Further reading: Designing Data-Intensive Applications, Martin Kleppmann, chapter 11
-```

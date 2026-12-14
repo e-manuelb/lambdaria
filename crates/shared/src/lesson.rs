@@ -90,6 +90,24 @@ pub struct LessonView {
     pub atlas_url: Option<String>,
     pub techniques: Vec<TechniqueView>,
     pub chapters: Vec<ChapterView>,
+    /// Books to read after the lesson, shown at its end. `default` and
+    /// `skip_serializing_if`: a lesson without the list has the same JSON
+    /// as before the field existed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub further_reading: Vec<FurtherReadingView>,
+}
+
+/// One book of a lesson's further reading list, in the lesson's language.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FurtherReadingView {
+    pub title: String,
+    pub author: String,
+    /// Free short text, such as "chapter 11" or "Parts 3-4".
+    pub chapter: String,
+    /// The book's page on its publisher's site; `content check` allows only
+    /// `https://` addresses on the publisher allowlist.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub publisher_url: Option<String>,
 }
 
 /// The master NPC's look: CSS colors and a few shape hints.

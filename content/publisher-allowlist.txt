@@ -1,0 +1,18 @@
+# Publisher allowlist for `publisher_url` in a lesson's [[further_reading]].
+#
+# One domain per line; `#` starts a comment. A URL passes when it starts
+# with https:// and its host is one of these domains or a subdomain of one
+# (www.oreilly.com passes for oreilly.com; oreilly.com.evil.net does not).
+#
+# Only a publisher's own official site goes here, added in a reviewed pull
+# request. Never a download, mirror, file-sharing or reseller site.
+# See docs/content-format.md, "Further reading".
+apress.com
+informit.com
+manning.com
+mitpress.mit.edu
+nostarch.com
+oreilly.com
+packtpub.com
+pearson.com
+pragprog.com

@@ -18,6 +18,11 @@ desc = "A PATCH carries the new values and a mask that lists the paths to apply,
 [techniques.operation-resource]
 name = "Operation resource for slow work"
 desc = "A call that takes long answers 202 with an operation the client reads, cancels or waits on, instead of holding the connection."
+
+[[further_reading]]
+title = "API Design Patterns"
+author = "JJ Geewax"
+chapter = "Parts 3-4"
 +++
 
 # Resources, names and identifiers
@@ -262,9 +267,3 @@ GET /operations/op-81
 ## incident-export.txt
 
 {{quiz:c5-incident-1}}
-
-## further-reading.md
-
-```md
-Further reading: API Design Patterns, JJ Geewax, Parts 3-4
-```

@@ -18,6 +18,11 @@ desc = "The interface lives with the code that needs it, in the language of the 
 [techniques.map-at-the-boundary]
 name = "Map at the boundary"
 desc = "Convert between transport, storage and domain types at the edge, so no outer type crosses into the center."
+
+[[further_reading]]
+title = "Clean Architecture"
+author = "Robert C. Martin"
+chapter = "the chapter on the dependency rule and the part on component principles"
 +++
 
 # The dependency rule
@@ -299,10 +304,3 @@ rows = [
 ## incident-crud.txt
 
 {{quiz:c5-incident-1}}
-
-## further-reading.md
-
-```md
-# Further reading
-- *Clean Architecture*, Robert C. Martin: the chapter on the dependency rule and the part on component principles.
-```

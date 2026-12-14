@@ -18,6 +18,11 @@ desc = "Divida o sistema em módulos por área de negócio antes de dividir por 
 [techniques.one-style-per-quantum]
 name = "Um estilo por quantum"
 desc = "Partes com motores diferentes podem usar estilos diferentes; o estilo é da parte, não da empresa."
+
+[[further_reading]]
+title = "Fundamentals of Software Architecture"
+author = "Mark Richards e Neal Ford"
+chapter = "os capítulos sobre estilos de arquitetura e sobre como escolher um"
 +++
 
 # Camadas e monólito modular
@@ -186,10 +191,3 @@ lines = [
 ## incident-mandate.txt
 
 {{quiz:c5-incident-1}}
-
-## further-reading.md
-
-```md
-# Para ler mais
-- *Fundamentals of Software Architecture*, Mark Richards e Neal Ford: os capítulos sobre estilos de arquitetura e sobre como escolher um.
-```
