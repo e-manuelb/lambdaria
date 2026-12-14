@@ -1499,7 +1499,12 @@ fn workflow_runs_the_go_job() {
         "go-examples:",
         "needs.scope.outputs.go == 'true'",
         "actions/setup-go@",
-        "go-version-file: crates/content/data/go-examples/go.mod",
+        // The version comes from go.mod's `toolchain` line, read in a step
+        // (`go-version-file` would read the `go` line instead).
+        "name: Read the pinned Go toolchain",
+        "sed -n 's/^toolchain go//p' go.mod",
+        "go-version: ${{ steps.go-toolchain.outputs.version }}",
+        "test \"$(go env GOVERSION)\" = \"$(sed -n 's/^toolchain //p' go.mod)\"",
         "cache-dependency-path: crates/content/data/go-examples/go.sum",
         "working-directory: crates/content/data/go-examples",
         "go mod verify",
@@ -1513,6 +1518,10 @@ fn workflow_runs_the_go_job() {
     ] {
         assert!(text.contains(needle), "content.yml must contain {needle:?}");
     }
+    assert!(
+        !text.contains("go-version-file:"),
+        "content.yml must not pin Go through `go-version-file` (it reads the `go` line)"
+    );
     assert!(!go::PREPARE_LIMIT.is_zero());
 }
 
