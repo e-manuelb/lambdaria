@@ -1,0 +1,142 @@
+id = "js-typescript-basics"
+order = 1
+techniques = ["check-types-before-running", "unknown-instead-of-any", "erasable-replacements-for-enum"]
+topic = "types-memory"
+
+[npc_look]
+skin = "#8d5524"
+hair = "#c0392b"
+shirt = "#1b7f79"
+pants = "#34495e"
+hat = "#e8b84a"
+glasses = false
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "preco.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "tira.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "tsconfig.json"
+role = "example"
+lang = "json"
+
+[[chapters.files]]
+name = "tipo-errado.ts"
+role = "example"
+lang = "typescript"
+command = "npx tsc --noEmit"
+
+[[chapters.files]]
+name = "nulo-estrito.ts"
+role = "example"
+lang = "typescript"
+command = "npx tsc --noEmit"
+
+[[chapters.files]]
+name = "incidente-excluido.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "inferido.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "solto.ts"
+role = "example"
+lang = "typescript"
+command = "npx tsc --noEmit"
+
+[[chapters.files]]
+name = "armadilha-any.ts"
+role = "trap"
+lang = "typescript"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "recusado.ts"
+role = "example"
+lang = "typescript"
+command = "npx tsc --noEmit"
+
+[[chapters.files]]
+name = "apagavel.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "incidente-sintaxe.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "mentira.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "emitir.sh"
+role = "example"
+lang = "bash"
+
+[[chapters.files]]
+name = "armadilha-json.ts"
+role = "trap"
+lang = "typescript"
+slot = "c5-trap-1"
+
+[[chapters.files]]
+name = "incidente-execucao.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

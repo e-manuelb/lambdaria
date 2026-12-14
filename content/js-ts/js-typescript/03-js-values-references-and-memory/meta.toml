@@ -1,0 +1,140 @@
+id = "js-values-references-and-memory"
+order = 3
+techniques = ["copy-shared-before-editing", "deep-copy-with-structured-clone", "freeze-at-runtime-readonly-at-compile-time"]
+topic = "types-memory"
+
+[npc_look]
+skin = "#d9a577"
+hair = "#7a4a2b"
+shirt = "#7a3e5c"
+pants = "#34405a"
+hat = "#c9a227"
+glasses = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "compartilha.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "sacola.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "incidente_modulo.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "rasa.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "profunda.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "incidente_rasa.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "congela.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "somente_leitura.ts"
+role = "example"
+lang = "typescript"
+command = "npx tsc --noEmit"
+
+[[chapters.files]]
+name = "armadilha_congela.ts"
+role = "trap"
+lang = "typescript"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "alcancavel.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "fraco.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "incidente_memoria.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "argumentos.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "padroes.ts"
+role = "example"
+lang = "typescript"
+
+[[chapters.files]]
+name = "armadilha_padrao.ts"
+role = "trap"
+lang = "typescript"
+slot = "c5-trap-1"
+
+[[chapters.files]]
+name = "incidente_padrao.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
