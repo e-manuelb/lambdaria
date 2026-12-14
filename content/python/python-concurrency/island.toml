@@ -1,4 +1,4 @@
 id = "python-concurrency"
 order = 5
 atlas_regions = []
-bosses = []
+bosses = ["python-blocked-loop"]
