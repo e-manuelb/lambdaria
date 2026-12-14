@@ -137,7 +137,9 @@ content/
 ```
 
 - `<track>` is a track id: `core`, `java`, `kotlin`, `python`, `js-ts`,
-  `go`, `rust`, `c-cpp`, `csharp`, `php`, `swift`.
+  `go`, `rust`, `c-cpp`, `csharp`, `php`, `swift`
+  (the code still has `swift`; Swift moved to after v1 on 2026-12-14, so it is
+  not a launch track).
 - `<island>` is the island id (spec 7.1 and 7.2), for example `networking`
   or `jvm`.
 - A master folder is `<NN>-<master-id>`, where `NN` is its two-digit order
