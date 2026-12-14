@@ -121,6 +121,90 @@ BST valida: false
 35 = "A esquerda herda o nó como teto: tudo abaixo precisa ser menor que ele."
 ```
 
+```rust name=arvore.rs
+use std::collections::VecDeque;
+
+type Elo = Option<Box<No>>;
+
+struct No {
+    val: i32,
+    esq: Elo,
+    dir: Elo,
+}
+
+fn no(val: i32, esq: Elo, dir: Elo) -> Elo {
+    Some(Box::new(No { val, esq, dir }))
+}
+
+fn folha(v: i32) -> Elo {
+    no(v, None, None)
+}
+
+fn altura(r: &Elo) -> usize {
+    match r {
+        None => 0,
+        Some(n) => 1 + altura(&n.esq).max(altura(&n.dir)),
+    }
+}
+
+fn por_nivel(raiz: &Elo) -> Vec<Vec<i32>> {
+    let mut saida = Vec::new();
+    let mut fila: VecDeque<&No> = VecDeque::new();
+    if let Some(r) = raiz {
+        fila.push_back(r);
+    }
+    while !fila.is_empty() {
+        let mut nivel = Vec::new();
+        for _ in 0..fila.len() {
+            let x = fila.pop_front().unwrap();
+            nivel.push(x.val);
+            if let Some(l) = &x.esq {
+                fila.push_back(l);
+            }
+            if let Some(r) = &x.dir {
+                fila.push_back(r);
+            }
+        }
+        saida.push(nivel);
+    }
+    saida
+}
+
+fn valida(r: &Elo, min: i64, max: i64) -> bool {
+    let Some(n) = r else { return true };
+    let v = n.val as i64;
+    if v <= min || v >= max {
+        return false;
+    }
+    valida(&n.esq, min, v) && valida(&n.dir, v, max)
+}
+
+fn main() {
+    let t = no(
+        3,
+        no(5, folha(6), no(2, folha(7), folha(4))),
+        no(1, folha(0), folha(8)),
+    );
+    println!("{:?}", por_nivel(&t));
+    println!("altura: {}", altura(&t));
+    let bst = no(5, no(3, None, folha(6)), None);
+    let ok = valida(&bst, i64::MIN, i64::MAX);
+    println!("BST valida: {ok}");
+}
+```
+
+```output
+[[3], [5, 1], [6, 2, 0, 8], [7, 4]]
+altura: 4
+BST valida: false
+```
+
+```notes
+22 = "Cada chamada ocupa a pilha da thread, que é fixa. Árvore em cadeia estoura. Pilha explícita (`Vec`) põe a fronteira no heap."
+34 = "Lido uma vez: `fila.len()` é avaliado antes do laço, então é o tamanho do nível."
+55 = "A esquerda herda o nó como teto: tudo abaixo precisa ser menor que ele."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -234,6 +318,73 @@ ao tirar: dist 58, add 1741
 28 = "Marca aqui, ao enfileirar: a célula não entra de novo. A resposta é a mesma, mas a fila fica quase metade."
 ```
 
+```rust name=grade.rs
+use std::collections::VecDeque;
+
+fn passos(g: &[Vec<u8>], cedo: bool) -> (i32, usize) {
+    let (lins, cols) = (g.len(), g[0].len());
+    let mut dist = vec![vec![-1; cols]; lins];
+    let mut fila = VecDeque::new();
+    fila.push_back((0usize, 0usize, 0));
+    let mut adds = 1;
+    if cedo {
+        dist[0][0] = 0;
+    }
+    while let Some((r0, c0, d0)) = fila.pop_front() {
+        if !cedo {
+            if dist[r0][c0] >= 0 {
+                continue;
+            }
+            dist[r0][c0] = d0;
+        }
+        if r0 == lins - 1 && c0 == cols - 1 {
+            return (d0, adds);
+        }
+        for (dr, dc) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+            let (r, c) = (r0 as isize + dr, c0 as isize + dc);
+            if r < 0 || r >= lins as isize || c < 0 || c >= cols as isize {
+                continue;
+            }
+            let (r, c) = (r as usize, c as usize);
+            if g[r][c] == b'#' || dist[r][c] >= 0 {
+                continue;
+            }
+            if cedo {
+                dist[r][c] = d0 + 1;
+            }
+            fila.push_back((r, c, d0 + 1));
+            adds += 1;
+        }
+    }
+    (-1, adds)
+}
+
+fn aberta(n: usize) -> Vec<Vec<u8>> {
+    vec![vec![b'.'; n]; n]
+}
+
+fn main() {
+    let m = ["..#.", ".##.", "....", "#.#."];
+    let p: Vec<Vec<u8>> = m.iter().map(|s| s.bytes().collect()).collect();
+    println!("4x4: {}", passos(&p, true).0);
+    for cedo in [true, false] {
+        let (d, adds) = passos(&aberta(30), cedo);
+        let quando = if cedo { "ao enfileirar" } else { "ao tirar" };
+        println!("{quando}: dist {d}, add {adds}");
+    }
+}
+```
+
+```output
+4x4: 6
+ao enfileirar: dist 58, add 900
+ao tirar: dist 58, add 1741
+```
+
+```notes
+32 = "Marca aqui, ao enfileirar: a célula não entra de novo. A resposta é a mesma, mas a fila fica quase metade."
+```
+
 ## Rede.java
 
 ```java
@@ -293,6 +444,58 @@ tempo ate todos: 3
 
 ```notes
 24 = "Tirar a velha da fila com remove(Object) é O(n): não use. Pular é O(1)."
+```
+
+```rust name=rede.rs
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
+
+// t[i] = (from, to, peso)
+fn tempo(t: &[(usize, usize, i32)], n: usize, k: usize) -> i32 {
+    let mut adj = vec![Vec::new(); n + 1];
+    for &(a, b, w) in t {
+        adj[a].push((b, w));
+    }
+    let mut dist = vec![i32::MAX; n + 1];
+    dist[k] = 0;
+    let mut pq = BinaryHeap::new();
+    pq.push(Reverse((0, k)));
+    while let Some(Reverse((d, u))) = pq.pop() {
+        if d > dist[u] {
+            println!("pulou ({u}, {d}): dist[{u}] ja e {}", dist[u]);
+            continue;
+        }
+        for &(v, w) in &adj[u] {
+            let nd = dist[u] + w;
+            if nd < dist[v] {
+                dist[v] = nd;
+                pq.push(Reverse((nd, v)));
+            }
+        }
+    }
+    let mut max = 0;
+    for i in 1..=n {
+        if dist[i] == i32::MAX {
+            return -1;
+        }
+        max = max.max(dist[i]);
+    }
+    max
+}
+
+fn main() {
+    let rede = [(1, 2, 7), (1, 3, 2), (3, 2, 1)];
+    println!("tempo ate todos: {}", tempo(&rede, 3, 1));
+}
+```
+
+```output
+pulou (2, 7): dist[2] ja e 3
+tempo ate todos: 3
+```
+
+```notes
+15 = "Tirar a velha do heap com `retain` é O(n): não use. Pular é O(1)."
 ```
 
 # Dependências: grau zero e ciclo
@@ -366,6 +569,50 @@ com ciclo: [0, 3], 2 de 4
 ```notes
 11 = "Aresta b → a: b vem antes. Trocar p[0] e p[1] inverte a ordem toda."
 24 = "Menos que n elementos: sobrou um ciclo."
+```
+
+```rust name=katas.rs
+use std::collections::VecDeque;
+
+// pre[i] = (a, b): para treinar a, precisa de b
+fn ordem(n: usize, pre: &[(usize, usize)]) -> Vec<usize> {
+    let mut adj = vec![Vec::new(); n];
+    let mut grau = vec![0; n];
+    for &(a, b) in pre {
+        adj[b].push(a);
+        grau[a] += 1;
+    }
+    let mut fila: VecDeque<usize> = (0..n).filter(|&i| grau[i] == 0).collect();
+    let mut saida = Vec::new();
+    while let Some(u) = fila.pop_front() {
+        saida.push(u);
+        for &v in &adj[u] {
+            grau[v] -= 1;
+            if grau[v] == 0 {
+                fila.push_back(v);
+            }
+        }
+    }
+    saida // menos que n: ha um ciclo
+}
+
+fn main() {
+    let katas = [(1, 0), (2, 0), (3, 1), (3, 2)];
+    println!("ordem: {:?}", ordem(4, &katas));
+    let ciclo = [(1, 0), (2, 1), (1, 2), (3, 0)];
+    let o = ordem(4, &ciclo);
+    println!("com ciclo: {:?}, {} de 4", o, o.len());
+}
+```
+
+```output
+ordem: [0, 1, 2, 3]
+com ciclo: [0, 3], 2 de 4
+```
+
+```notes
+8 = "Aresta b → a: b vem antes. Trocar `a` e `b` inverte a ordem toda."
+22 = "Menos que n elementos: sobrou um ciclo."
 ```
 
 ## incidente-beans.log
@@ -485,6 +732,84 @@ par (5, 3): ja eram iguais
 30 = "A menor pendura na maior: a árvore cresce devagar e o find segue curto."
 ```
 
+```rust name=cadastros.rs
+struct UnionFind {
+    pai: Vec<usize>,
+    tam: Vec<usize>,
+    grupos: usize,
+}
+
+impl UnionFind {
+    fn new(n: usize) -> Self {
+        UnionFind { pai: (0..n).collect(), tam: vec![1; n], grupos: n }
+    }
+
+    fn find(&mut self, mut x: usize) -> usize {
+        while self.pai[x] != x {
+            self.pai[x] = self.pai[self.pai[x]];
+            x = self.pai[x];
+        }
+        x
+    }
+
+    fn unir(&mut self, a: usize, b: usize) -> bool {
+        let (mut ra, mut rb) = (self.find(a), self.find(b));
+        if ra == rb {
+            return false;
+        }
+        if self.tam[ra] < self.tam[rb] {
+            std::mem::swap(&mut ra, &mut rb);
+        }
+        self.pai[rb] = ra;
+        self.tam[ra] += self.tam[rb];
+        self.grupos -= 1;
+        true
+    }
+}
+
+fn main() {
+    let mut uf = UnionFind::new(6);
+    let pares = [
+        (0, 1, "CPF"),
+        (1, 2, "e-mail"),
+        (3, 4, "telefone"),
+        (4, 5, "CPF"),
+        (5, 3, "e-mail"),
+    ];
+    for (a, b, por) in pares {
+        if uf.unir(a, b) {
+            println!("{a} e {b} ({por}): {} grupos", uf.grupos);
+        } else {
+            println!("par ({a}, {b}): ja eram iguais");
+        }
+    }
+    let mut g: Vec<(usize, Vec<usize>)> = Vec::new();
+    for i in 0..6 {
+        let raiz = uf.find(i);
+        match g.iter_mut().find(|(r, _)| *r == raiz) {
+            Some((_, membros)) => membros.push(i),
+            None => g.push((raiz, vec![i])),
+        }
+    }
+    let valores: Vec<&Vec<usize>> = g.iter().map(|(_, m)| m).collect();
+    println!("{:?}", valores);
+}
+```
+
+```output
+0 e 1 (CPF): 5 grupos
+1 e 2 (e-mail): 4 grupos
+3 e 4 (telefone): 3 grupos
+4 e 5 (CPF): 2 grupos
+par (5, 3): ja eram iguais
+[[0, 1, 2], [3, 4, 5]]
+```
+
+```notes
+14 = "Compressão: cada passo pula um nível, e o caminho fica mais curto para a próxima vez."
+25 = "A menor pendura na maior: a árvore cresce devagar e o `find` segue curto."
+```
+
 ## armadilha.java
 
 {{quiz:c4-trap-1}}
@@ -539,6 +864,41 @@ sem limite (Dijkstra): 3
 
 ```notes
 10 = "Sem a cópia, a mesma rodada usa duas arestas: o voo com 1 parada vira um caminho com 3 voos."
+```
+
+```rust name=voos.rs
+fn preco(n: usize, voos: &[[i32; 3]], src: usize, dst: usize, k: usize, copia: bool) -> i32 {
+    let mut dist = vec![i32::MAX; n];
+    dist[src] = 0;
+    for _ in 0..=k {
+        let prev = copia.then(|| dist.clone());
+        for &[a, b, w] in voos {
+            let (a, b) = (a as usize, b as usize);
+            let de = prev.as_ref().map_or(dist[a], |p| p[a]);
+            if de != i32::MAX && de + w < dist[b] {
+                dist[b] = de + w;
+            }
+        }
+    }
+    if dist[dst] == i32::MAX { -1 } else { dist[dst] }
+}
+
+fn main() {
+    let v = [[0, 1, 1], [1, 2, 1], [2, 3, 1], [0, 3, 10]];
+    println!("com copia, 1 parada: {}", preco(4, &v, 0, 3, 1, true));
+    println!("sem copia, 1 parada: {}", preco(4, &v, 0, 3, 1, false));
+    println!("sem limite (Dijkstra): {}", preco(4, &v, 0, 3, 4, true));
+}
+```
+
+```output
+com copia, 1 parada: 10
+sem copia, 1 parada: 3
+sem limite (Dijkstra): 3
+```
+
+```notes
+8 = "Sem a cópia, a mesma rodada usa duas arestas: o voo com 1 parada vira um caminho com 3 voos."
 ```
 
 ```panel

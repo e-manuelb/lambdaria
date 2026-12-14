@@ -103,6 +103,47 @@ public class TopSlowest {
 25 = "Only poll() comes out in order. println(top) would show the internal array order."
 ```
 
+```rust name=topslowest.rs
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
+
+fn main() {
+    let stream = [
+        ("/statement", 120),
+        ("/login", 45),
+        ("/pix", 310),
+        ("/balance", 30),
+        ("/boleto", 210),
+        ("/profile", 60),
+        ("/pix", 95),
+        ("/statement", 180),
+    ];
+    let k = 3;
+    let mut top = BinaryHeap::new();
+    for (route, ms) in stream {
+        top.push(Reverse((ms, route)));
+        if top.len() > k {
+            top.pop();
+        }
+    }
+    for Reverse((ms, route)) in top.into_sorted_vec() {
+        println!("{route} {ms}");
+    }
+}
+```
+
+```output
+/pix 310
+/boleto 210
+/statement 180
+```
+
+```notes
+18 = "`BinaryHeap` is a max-heap. `Reverse` flips the order: the top becomes the smallest."
+20 = "The fastest of the slow ones leaves: the top of the min-heap."
+23 = "`into_sorted_vec` sorts by `Reverse`, so the slowest comes first. Iterating the heap itself shows the internal array order."
+```
+
 ```panel
 kind = "list"
 title = "In real life"
@@ -167,6 +208,56 @@ medians: 5.0 10.0 5.0 4.0
 ```notes
 11 = "Ensures everything in low is less than or equal to everything in high."
 19 = "Two MAX_VALUE added in an int wrap around and become negative."
+```
+
+```rust name=medianfinder.rs
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
+
+struct MedianFinder {
+    low: BinaryHeap<i32>,
+    high: BinaryHeap<Reverse<i32>>,
+}
+
+impl MedianFinder {
+    fn add_num(&mut self, x: i32) {
+        self.low.push(x);
+        let top = self.low.pop().unwrap();
+        self.high.push(Reverse(top));
+        if self.high.len() > self.low.len() {
+            let Reverse(v) = self.high.pop().unwrap();
+            self.low.push(v);
+        }
+    }
+
+    fn find_median(&self) -> f64 {
+        let l = *self.low.peek().unwrap();
+        if self.low.len() > self.high.len() {
+            return l as f64;
+        }
+        let Reverse(h) = *self.high.peek().unwrap();
+        (l as i64 + h as i64) as f64 / 2.0
+    }
+}
+
+fn main() {
+    let mut mf = MedianFinder { low: BinaryHeap::new(), high: BinaryHeap::new() };
+    let mut line = String::from("medians:");
+    for x in [5, 15, 1, 3] {
+        mf.add_num(x);
+        line += &format!(" {:?}", mf.find_median());
+    }
+    println!("{line}");
+}
+```
+
+```output
+medians: 5.0 10.0 5.0 4.0
+```
+
+```notes
+13 = "Ensures everything in low is less than or equal to everything in high."
+26 = "Two `i32::MAX` added in an `i32` overflow: widen to `i64` first."
 ```
 
 ```panel
@@ -276,6 +367,46 @@ min v = 4
 18 = "mid works and may be the answer: don't discard it."
 ```
 
+```rust name=bananas.rs
+fn hours(piles: &[i32], v: i32) -> i64 {
+    piles.iter().map(|&p| ((p - 1) / v + 1) as i64).sum()
+}
+
+fn min_v(piles: &[i32], h: i64) -> i32 {
+    let mut lo = 1;
+    let mut hi = *piles.iter().max().unwrap();
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        let t = hours(piles, mid);
+        println!("[{lo}, {hi}] v={mid}: {t} h");
+        if t <= h {
+            hi = mid; // works: try smaller
+        } else {
+            lo = mid + 1; // doesn't work: go up
+        }
+    }
+    lo
+}
+
+fn main() {
+    let piles = [3, 6, 7, 11];
+    println!("min v = {}", min_v(&piles, 8));
+}
+```
+
+```output
+[1, 11] v=6: 6 h
+[1, 6] v=3: 10 h
+[4, 6] v=5: 8 h
+[4, 5] v=4: 8 h
+min v = 4
+```
+
+```notes
+2 = "Ceiling without floats. The sum is `i64` because 1e5 piles of 1e9 with v = 1 overflow `i32`."
+13 = "mid works and may be the answer: don't discard it."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -380,6 +511,66 @@ optimal: 2 (3 + 3)
 30 = "Each coin is tested as the last one: that's what greedy doesn't do."
 ```
 
+```rust name=change.rs
+fn join(l: &[usize]) -> String {
+    let parts: Vec<String> = l.iter().map(|c| c.to_string()).collect();
+    format!("({})", parts.join(" + "))
+}
+
+fn greedy(coins: &[usize], mut amount: usize) -> String {
+    let mut used = Vec::new();
+    for &c in coins.iter().rev() {
+        while c <= amount {
+            amount -= c;
+            used.push(c);
+        }
+    }
+    format!("{} {}", used.len(), join(&used))
+}
+
+fn main() {
+    let coins = [1, 3, 4];
+    let amount = 6;
+    let inf = amount + 1;
+    let mut dp = vec![inf; amount + 1];
+    dp[0] = 0;
+    for v in 1..=amount {
+        for &c in &coins {
+            if c <= v && dp[v - c] + 1 < dp[v] {
+                dp[v] = dp[v - c] + 1;
+            }
+        }
+    }
+
+    println!("greedy: {}", greedy(&coins, amount));
+    let cells: Vec<String> = dp.iter().map(|x| x.to_string()).collect();
+    println!("dp: {}", cells.join(" "));
+    let mut used = Vec::new();
+    let mut v = amount;
+    while v > 0 {
+        for &c in &coins {
+            if c <= v && dp[v - c] + 1 == dp[v] {
+                used.push(c);
+                v -= c;
+                break;
+            }
+        }
+    }
+    println!("optimal: {} {}", dp[amount], join(&used));
+}
+```
+
+```output
+greedy: 3 (4 + 1 + 1)
+dp: 0 1 2 1 1 2 2
+optimal: 2 (3 + 3)
+```
+
+```notes
+20 = "amount + 1 is never a real answer and adding 1 doesn't overflow, unlike `usize::MAX`."
+25 = "Each coin is tested as the last one: that's what greedy doesn't do."
+```
+
 ```panel
 kind = "text"
 title = "And greedy?"
@@ -467,4 +658,42 @@ B: 4
 ```notes
 8 = "The swap erases the past: the variables hold the total, not the choices. To say which houses went in, keep the whole dp[] and walk backwards: O(n) memory."
 16 = "At most one of the ends goes in: reduce it to the problem you already know."
+```
+
+```rust name=circle.rs
+fn rob(houses: &[i32]) -> i32 {
+    let (mut without, mut with) = (0, 0);
+    for &c in houses {
+        let next = with.max(without + c);
+        without = with;
+        with = next;
+    }
+    with
+}
+
+fn rob_circle(c: &[i32]) -> i32 {
+    if c.len() == 1 {
+        return c[0];
+    }
+    rob(&c[..c.len() - 1]).max(rob(&c[1..]))
+}
+
+fn main() {
+    let a = [2, 3, 2]; // A
+    let b = [1, 2, 3, 1]; // B
+    println!("linear: {}", rob(&a));
+    println!("A: {}", rob_circle(&a));
+    println!("B: {}", rob_circle(&b));
+}
+```
+
+```output
+linear: 4
+A: 3
+B: 4
+```
+
+```notes
+5 = "The swap erases the past: the variables hold the total, not the choices. To say which houses went in, keep the whole dp vector and walk backwards: O(n) memory."
+15 = "At most one of the ends goes in: reduce it to the problem you already know."
 ```

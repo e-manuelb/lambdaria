@@ -26,6 +26,11 @@ role = "example"
 lang = "java"
 command = "java Arvore.java"
 
+[[chapters.files.variants]]
+track = "rust"
+name = "arvore.rs"
+command = "cargo run --bin arvore"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -52,11 +57,21 @@ role = "example"
 lang = "java"
 command = "java Grade.java"
 
+[[chapters.files.variants]]
+track = "rust"
+name = "grade.rs"
+command = "cargo run --bin grade"
+
 [[chapters.files]]
 name = "Rede.java"
 role = "example"
 lang = "java"
 command = "java Rede.java"
+
+[[chapters.files.variants]]
+track = "rust"
+name = "rede.rs"
+command = "cargo run --bin rede"
 
 [[chapters]]
 index = 3
@@ -71,6 +86,11 @@ name = "Katas.java"
 role = "example"
 lang = "java"
 command = "java Katas.java"
+
+[[chapters.files.variants]]
+track = "rust"
+name = "katas.rs"
+command = "cargo run --bin katas"
 
 [[chapters.files]]
 name = "incidente-beans.log"
@@ -92,6 +112,11 @@ role = "example"
 lang = "java"
 command = "java Cadastros.java"
 
+[[chapters.files.variants]]
+track = "rust"
+name = "cadastros.rs"
+command = "cargo run --bin cadastros"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -107,6 +132,11 @@ name = "Voos.java"
 role = "example"
 lang = "java"
 command = "java Voos.java"
+
+[[chapters.files.variants]]
+track = "rust"
+name = "voos.rs"
+command = "cargo run --bin voos"
 
 [[chapters.files]]
 name = "incidente-ilhas.txt"
