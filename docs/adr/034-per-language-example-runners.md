@@ -772,7 +772,8 @@ test names and Cargo's filters match substrings.
   command runs with `GOTOOLCHAIN=local`, so nothing downloads another
   toolchain in the middle of a run: an older `go` on `PATH` is an error,
   not a silent download. The `go-examples` job installs the release with
-  `actions/setup-go` (pinned by SHA, reading `go-version-file`) and checks
+  `actions/setup-go` (pinned by SHA, given the version of the
+  `toolchain` line; `go-version-file` would read the `go` line) and checks
   `go env GOVERSION` against the `toolchain` line.
 - The policy is the other runners': the toolchain, the pinned modules and
   `go.sum` change only in a dedicated `chore(content):` PR by the Dev, at
