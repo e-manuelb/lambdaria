@@ -22,7 +22,7 @@ use lambdaria_shared::content::{BossId, IslandRef, MasterId, TechniqueId, Track}
 use lambdaria_shared::lesson::{MasterOutline, Outline, TechniqueView};
 use lambdaria_shared::progress::Missing;
 use lambdaria_shared::protocol::{ClientMsg, Look};
-use lambdaria_shared::study::{AttackFormat, BossPick, BossView, Pick, QuestionView};
+use lambdaria_shared::study::{AttackFormat, BossPick, BossView, Pick, QuestionView, TicketView};
 use leptos::html::Div;
 use leptos::prelude::*;
 use web_sys::HtmlCanvasElement;
@@ -30,7 +30,7 @@ use web_sys::HtmlCanvasElement;
 use crate::i18n::{Arg, Lang, t, t_args};
 use crate::input::is_typing_target;
 use crate::render::boss::{self, ArtKey, BossLook, FigureCache, Frame, PORTRAIT, Pose, SIZE};
-use crate::study::battle::{BattlePlay, Coffee, Screen, Shown, Stop};
+use crate::study::battle::{BattlePlay, Coffee, Count, Screen, Shown, Stop};
 use crate::ui::catalog::{BOOK_ICON, Drawer, LOCK_ICON, Load, find_master};
 use crate::ui::ide::editor::{Blank, Marks, lay_out, lines_html, lines_html_with};
 use crate::ui::ide::judge::{INFO_ICON, WARN_ICON};
@@ -202,6 +202,55 @@ pub fn ticket_parts(text: &str) -> (Vec<String>, String) {
     (tags, parts[k..].join(" · "))
 }
 
+/// A ticket card's header tags, each with its class (`svc` for the id,
+/// `sev` for the severity), and the body under them. The server's
+/// [`TicketView`] wins; an older server sends none, and the tags are then
+/// read from the text by [`ticket_parts`].
+pub fn ticket_header(
+    ticket: Option<&TicketView>,
+    text: &str,
+) -> (Vec<(&'static str, String)>, String) {
+    match ticket {
+        Some(ticket) => {
+            // Book ch. 6 (Option): `?` inside the closure turns a missing
+            // part into `None`, and `filter_map` skips it.
+            let tags = [("svc", &ticket.id), ("sev", &ticket.severity)]
+                .into_iter()
+                .filter_map(|(class, tag)| Some((class, tag.clone()?)))
+                .collect();
+            (tags, ticket.body.clone())
+        }
+        None => {
+            let (tags, body) = ticket_parts(text);
+            // Book ch. 8 (vectors): `into_iter` moves each tag out of the
+            // old vector into the new one, nothing is copied.
+            let tags = tags
+                .into_iter()
+                .map(|tag| (if tag.starts_with("SEV") { "sev" } else { "svc" }, tag))
+                .collect();
+            (tags, body)
+        }
+    }
+}
+
+/// The counter on the turn: "Attack n of N" in phase 1, "Question n of N"
+/// in phase 2.
+pub fn counter_text(l: Lang, count: Count) -> String {
+    let key = if count.phase == 2 {
+        "quiz-question-of"
+    } else {
+        "battle-attack-of"
+    };
+    t_args(
+        l,
+        key,
+        &[
+            ("i", Arg::Num(i64::from(count.n))),
+            ("n", Arg::Num(i64::from(count.of))),
+        ],
+    )
+}
+
 /// Writes `value` escaped, with a line-break chance after every dot, so a
 /// long qualified name wraps between its parts.
 fn dotted(out: &mut String, value: &str) {
@@ -210,16 +259,30 @@ fn dotted(out: &mut String, value: &str) {
     out.push_str(&escaped.replace('.', ".<wbr>"));
 }
 
-/// The attack card: its kind, name and lines (or the ticket's header,
-/// title and text).
-pub fn card_html(
-    out: &mut String,
-    l: Lang,
-    format: AttackFormat,
-    name: &str,
-    title: &str,
-    text: &str,
-) {
+/// What an attack card shows: the attack, its ticket header when the
+/// server sent one, and the turn's counter.
+// Book ch. 5 (structs): the pieces of the card travel together, borrowed
+// from the server's view (`'a`), instead of as six loose arguments.
+pub struct Card<'a> {
+    pub format: AttackFormat,
+    pub name: &'a str,
+    pub title: &'a str,
+    pub text: &'a str,
+    pub ticket: Option<&'a TicketView>,
+    pub count: Option<Count>,
+}
+
+/// The attack card: its kind, name, counter and lines (or the ticket's
+/// header, title and text).
+pub fn card_html(out: &mut String, l: Lang, card: &Card) {
+    let Card {
+        format,
+        name,
+        title,
+        text,
+        ticket,
+        count,
+    } = *card;
     let (kind_icon, kind_key, class) = match format {
         AttackFormat::Stack => (STACK_ICON, "card-stack", "acard f-stack"),
         AttackFormat::Log => (LOG_ICON, "card-log", "acard f-log"),
@@ -237,13 +300,17 @@ pub fn card_html(
     html::text(out, &kind);
     out.push_str("</span>");
     html::span(out, "ac-n", name);
+    if let Some(count) = count {
+        html::span(out, "ac-of", &counter_text(l, count));
+    }
     out.push_str("</div><div class=\"ac-b\">");
-    if format == AttackFormat::Ticket {
-        let (tags, body) = ticket_parts(text);
+    // A ticket header shows on any card the server sent one with.
+    if format == AttackFormat::Ticket || ticket.is_some() {
+        let (tags, body) = ticket_header(ticket, text);
         if !tags.is_empty() {
             out.push_str("<div class=\"tk-h\">");
-            for tag in &tags {
-                html::span(out, if tag.starts_with("SEV") { "sev" } else { "svc" }, tag);
+            for (class, tag) in &tags {
+                html::span(out, class, tag);
             }
             out.push_str("</div>");
         }
@@ -594,10 +661,22 @@ fn player_html(out: &mut String, l: Lang, play: &BattlePlay, with_button: bool) 
 }
 
 /// The text box: the boss's portrait and name tag, and what happens now
-/// (the attack, the question, or the server's result).
+/// (the boss's line, the attack, the question, or the server's result).
 fn say_html(out: &mut String, c: &Ctx, play: &BattlePlay) {
     let l = c.l;
     let name = &c.info.name;
+    if let Some(line) = play.boss_line() {
+        // The boss speaks: the start, phase 2, an ending or the lock. The
+        // `<q>` element draws the quotes in the page's language.
+        out.push_str("<div class=\"bt-say line\" aria-live=\"polite\"><div class=\"bpf\">");
+        canvas(out, "boss-pt", 2, None);
+        out.push_str("</div><div class=\"say-b\"><div class=\"say-top\">");
+        html::span(out, "ntag", name);
+        out.push_str("</div><p class=\"say\"><q>");
+        html::text(out, line);
+        out.push_str("</q></p></div></div>");
+        return;
+    }
     let mut chip = String::new();
     let (text, small) = if let Some(result) = play.result() {
         let why = t_args(l, "ide-why", &[("text", Arg::Text(&result.why))]);
@@ -843,6 +922,20 @@ fn code_option(out: &mut String, code: &str, lang: &str) {
     }
 }
 
+/// The language a choice's options are drawn in as code, or `None` when
+/// they are plain text. The server's `code` flag and `lang` win; an older
+/// server sends neither, and options with line breaks are then code in
+/// the boss's track's language.
+pub fn choice_code<'a>(
+    code: bool,
+    lang: Option<&'a str>,
+    options: &[String],
+    track_lang: &'a str,
+) -> Option<&'a str> {
+    let code = code || options.iter().any(|o| o.contains('\n'));
+    code.then(|| lang.unwrap_or(track_lang))
+}
+
 /// The options of a phase 2 question, with their number keys and letters.
 fn options_html(
     out: &mut String,
@@ -851,11 +944,14 @@ fn options_html(
     options: &[String],
     code: Option<&str>,
 ) {
-    out.push_str(if code.is_some() {
-        "<div class=\"opts g2 code\" role=\"group\">"
-    } else {
-        "<div class=\"opts g2\" role=\"group\">"
-    });
+    match code {
+        Some(lang) => {
+            out.push_str("<div class=\"opts g2 code\" role=\"group\" data-lang=\"");
+            html::text(out, lang);
+            out.push_str("\">");
+        }
+        None => out.push_str("<div class=\"opts g2\" role=\"group\">"),
+    }
     let enabled = play.can_pick();
     for (i, (option, letter)) in options.iter().zip(LETTERS.chars()).enumerate() {
         let pick = BossPick::Answer(Pick::Option(i as u8));
@@ -924,8 +1020,8 @@ fn question_html(out: &mut String, c: &Ctx, play: &BattlePlay, view: &QuestionVi
         out.push_str("</span>");
     }
     out.push_str("</p>");
-    // The language of a choice's code options: the boss's track's (the
-    // view does not carry one).
+    // The language of a choice's code options when the view carries none:
+    // the boss's track's.
     let track_lang = match c.track {
         Track::Core | Track::Java => "java",
         Track::Kotlin => "kotlin",
@@ -934,16 +1030,21 @@ fn question_html(out: &mut String, c: &Ctx, play: &BattlePlay, view: &QuestionVi
     // Book ch. 6 (`match` on the question's kind): each kind draws its
     // own way to answer.
     match view {
-        QuestionView::Choice { q, options, .. } => {
+        QuestionView::Choice {
+            q,
+            options,
+            code,
+            lang,
+        } => {
             if let Some(q) = q {
                 html::rich_in(out, "h4", "", q);
             }
             // A choice whose options are code (the Atlas `codigo`).
-            let code = options.iter().any(|o| o.contains('\n'));
-            if code {
+            let code = choice_code(*code, lang.as_deref(), options, track_lang);
+            if code.is_some() {
                 html::rich_in(out, "p", "sub", &t(l, "battle-pick-code"));
             }
-            options_html(out, c, play, options, code.then_some(track_lang));
+            options_html(out, c, play, options, code);
         }
         QuestionView::Bug { q, code, lang, .. } => {
             if let Some(q) = q {
@@ -1315,9 +1416,18 @@ fn turn_html(out: &mut String, c: &Ctx, play: &BattlePlay) {
                 title,
                 text,
                 options,
+                ticket,
                 ..
             }) => {
-                card_html(out, c.l, *format, name, title, text);
+                let card = Card {
+                    format: *format,
+                    name,
+                    title,
+                    text,
+                    ticket: ticket.as_ref(),
+                    count: play.count(),
+                };
+                card_html(out, c.l, &card);
                 techniques_html(out, c, play, options);
             }
             Some(BossView::Question { view, .. }) => question_html(out, c, play, view),
@@ -1466,7 +1576,10 @@ pub fn screen_html(c: &Ctx, play: &BattlePlay) -> String {
         _ => None,
     };
     let in_fight = !matches!(play.screen(), Screen::Waiting | Screen::Locked(_));
-    let say = matches!(play.screen(), Screen::Turn) && play.turn().is_some();
+    // The text box shows during a turn, and when the boss has a line for
+    // this moment.
+    let say = (matches!(play.screen(), Screen::Turn) && play.turn().is_some())
+        || play.boss_line().is_some();
     if c.wide {
         out.push_str("<div class=\"bt-h\"><h2 id=\"bt-n\" class=\"bt-name\">");
         html::text(&mut out, &c.info.name);
@@ -2158,6 +2271,219 @@ pub fn BossSheet(art: BossArtSlot) -> impl IntoView {
 mod tests {
     use super::*;
 
+    /// A card without a ticket or a counter.
+    fn card<'a>(format: AttackFormat, name: &'a str, title: &'a str, text: &'a str) -> Card<'a> {
+        Card {
+            format,
+            name,
+            title,
+            text,
+            ticket: None,
+            count: None,
+        }
+    }
+
+    #[test]
+    fn counter_text() {
+        let attack = Count::of_turn(2, 4, 1).unwrap();
+        let question = Count::of_turn(3, 5, 2).unwrap();
+        assert_eq!(super::counter_text(Lang::En, attack), "Attack 2 of 4");
+        assert_eq!(super::counter_text(Lang::Pt, attack), "Ataque 2 de 4");
+        assert_eq!(super::counter_text(Lang::En, question), "Question 3 of 5");
+        assert_eq!(super::counter_text(Lang::Pt, question), "Pergunta 3 de 5");
+        // The card's header carries it.
+        let mut out = String::new();
+        let shown = Card {
+            count: Some(attack),
+            ..card(
+                AttackFormat::Stack,
+                "Null Ray",
+                "",
+                "java.lang.NullPointerException",
+            )
+        };
+        card_html(&mut out, Lang::En, &shown);
+        assert!(out.contains("<span class=\"ac-of\">Attack 2 of 4</span>"));
+    }
+
+    #[test]
+    fn ticket_header_fields() {
+        // The server's fields win over the text.
+        let ticket = TicketView {
+            id: Some("INC-6120".to_string()),
+            severity: Some("SEV-2".to_string()),
+            body: "Customers get 403.".to_string(),
+        };
+        let text = "INC-6120 · SEV-2 · Customers get 403.";
+        let (tags, body) = ticket_header(Some(&ticket), text);
+        assert_eq!(
+            tags,
+            [
+                ("svc", "INC-6120".to_string()),
+                ("sev", "SEV-2".to_string())
+            ]
+        );
+        assert_eq!(body, "Customers get 403.");
+        // Only a severity: one tag; neither: the body alone.
+        let only_sev = TicketView {
+            id: None,
+            severity: Some("SEV-3".to_string()),
+            body: "The batch is off.".to_string(),
+        };
+        let (tags, _) = ticket_header(Some(&only_sev), "SEV-3 · The batch is off.");
+        assert_eq!(tags, [("sev", "SEV-3".to_string())]);
+        let plain = TicketView {
+            id: None,
+            severity: None,
+            body: "PR-902 · In review".to_string(),
+        };
+        let (tags, body) = ticket_header(Some(&plain), "PR-902 · In review");
+        assert!(tags.is_empty());
+        assert_eq!(body, "PR-902 · In review");
+        // An older server: read from the text.
+        let (tags, body) = ticket_header(None, "INC-1 · SEV-2 · Body");
+        assert_eq!(
+            tags,
+            [("svc", "INC-1".to_string()), ("sev", "SEV-2".to_string())]
+        );
+        assert_eq!(body, "Body");
+        // On the card, above the title.
+        let mut out = String::new();
+        let shown = Card {
+            ticket: Some(&ticket),
+            ..card(AttackFormat::Ticket, "Fog", "Login fails", text)
+        };
+        card_html(&mut out, Lang::En, &shown);
+        let head = out
+            .find("<div class=\"tk-h\"><span class=\"svc\">INC-6120</span><span class=\"sev\">SEV-2</span></div>")
+            .expect("the header");
+        assert!(head < out.find("<h5 class=\"tk-t\">").unwrap());
+        assert!(out.contains("Customers get 403.</span></p>"));
+        assert!(!out.contains("INC-6120 ·"), "the header is not repeated");
+    }
+
+    #[test]
+    fn code_options_monospaced() {
+        let one_line = vec![
+            "list.stream().map(f)".to_string(),
+            "list.map(f)".to_string(),
+        ];
+        // The server's flag and language win, even on one-line options.
+        assert_eq!(
+            choice_code(true, Some("kotlin"), &one_line, "java"),
+            Some("kotlin")
+        );
+        assert_eq!(choice_code(true, None, &one_line, "java"), Some("java"));
+        assert_eq!(choice_code(false, None, &one_line, "java"), None);
+        // An older server: options with line breaks are code.
+        let multi = vec!["a();\nb();".to_string()];
+        assert_eq!(choice_code(false, None, &multi, "java"), Some("java"));
+
+        let boss = BossId::new("jvm-golem").unwrap();
+        let (mut play, _) = BattlePlay::start(boss.clone());
+        play.on_server(&lambdaria_shared::protocol::ServerMsg::BossStarted {
+            boss: boss.clone(),
+            state: lambdaria_shared::battle::BattleState {
+                hp: 100,
+                coffees: 2,
+                boss_life: 2,
+                total: 6,
+                phase: 2,
+            },
+            lines: None,
+        });
+        play.on_server(&lambdaria_shared::protocol::ServerMsg::BossTurn {
+            view: BossView::Question {
+                id: lambdaria_shared::content::QuestionId::new("q1").unwrap(),
+                view: QuestionView::Choice {
+                    q: Some("Which one?".to_string()),
+                    options: one_line.clone(),
+                    code: true,
+                    lang: Some("kotlin".to_string()),
+                },
+            },
+            n: 1,
+            of: 2,
+            phase: 2,
+        });
+        play.begin();
+        let info = BattleInfo {
+            boss,
+            name: "JVM Golem".to_string(),
+            island: IslandRef::try_from("java/jvm".to_string()).unwrap(),
+            island_name: "JVM".to_string(),
+            island_n: 1,
+        };
+        let c = Ctx {
+            l: Lang::En,
+            wide: true,
+            info: &info,
+            guest: false,
+            track: Track::Java,
+            technique: &|id| TechniqueButton {
+                name: id.to_string(),
+                token: String::new(),
+            },
+            missing: Vec::new(),
+            opened: None,
+        };
+        let html = screen_html(&c, &play);
+        assert!(html.contains("<div class=\"opts g2 code\" role=\"group\" data-lang=\"kotlin\">"));
+        assert!(html.contains("<button class=\"opt code"));
+        assert!(html.contains("<span class=\"cl\""), "drawn as code lines");
+        assert!(html.contains("Question 1 of 2"));
+    }
+
+    #[test]
+    fn the_boss_line_shows_in_the_text_box() {
+        let boss = BossId::new("jvm-golem").unwrap();
+        let (mut play, _) = BattlePlay::start(boss.clone());
+        play.on_server(&lambdaria_shared::protocol::ServerMsg::BossStarted {
+            boss: boss.clone(),
+            state: lambdaria_shared::battle::BattleState {
+                hp: 100,
+                coffees: 2,
+                boss_life: 6,
+                total: 6,
+                phase: 1,
+            },
+            lines: Some(lambdaria_shared::study::BossLines {
+                start: "Your heap is <mine>.".to_string(),
+                phase2: "Now, theory.".to_string(),
+                defeat: "I fall.".to_string(),
+                victory: "Back to the docs.".to_string(),
+            }),
+        });
+        let info = BattleInfo {
+            boss,
+            name: "JVM Golem".to_string(),
+            island: IslandRef::try_from("java/jvm".to_string()).unwrap(),
+            island_name: "JVM".to_string(),
+            island_n: 1,
+        };
+        for wide in [true, false] {
+            let c = Ctx {
+                l: Lang::En,
+                wide,
+                info: &info,
+                guest: false,
+                track: Track::Java,
+                technique: &|id| TechniqueButton {
+                    name: id.to_string(),
+                    token: String::new(),
+                },
+                missing: Vec::new(),
+                opened: None,
+            };
+            let html = screen_html(&c, &play);
+            assert!(html.contains("<div class=\"bt-say line\""), "wide {wide}");
+            assert!(
+                html.contains("<q>Your heap is &lt;mine&gt;.</q>"),
+                "escaped"
+            );
+        }
+    }
+
     #[test]
     fn attack_card_lines_classified() {
         let stack = "java.net.ConnectException: Connection refused\n    at com.example.orders.InventoryClient.reserve(InventoryClient.java:58)\n    at java.base/sun.nio.ch.Net.connect0(Native Method)\nCaused by: java.io.IOException: closed\n    ... 12 more";
@@ -2208,10 +2534,7 @@ mod tests {
         card_html(
             &mut out,
             Lang::En,
-            AttackFormat::Stack,
-            "Refused <dock>",
-            "orders-api",
-            stack,
+            &card(AttackFormat::Stack, "Refused <dock>", "orders-api", stack),
         );
         assert!(out.contains("<div class=\"sl at\"><span class=\"kw\">at</span>"));
         assert!(out.contains("com.<wbr>example.<wbr>orders"));
@@ -2222,11 +2545,19 @@ mod tests {
         assert!(out.contains("Exception"));
         assert!(out.contains("<span class=\"kw2\">Caused by:</span>"));
         let mut pt = String::new();
-        card_html(&mut pt, Lang::Pt, AttackFormat::Stack, "x", "y", stack);
+        card_html(
+            &mut pt,
+            Lang::Pt,
+            &card(AttackFormat::Stack, "x", "y", stack),
+        );
         assert!(pt.contains("<span class=\"kw2\">Causado por:</span>"));
         assert_eq!(t(Lang::Pt, "battle-key-enter"), "Enter");
         let mut out = String::new();
-        card_html(&mut out, Lang::En, AttackFormat::Log, "Dock", "", log);
+        card_html(
+            &mut out,
+            Lang::En,
+            &card(AttackFormat::Log, "Dock", "", log),
+        );
         assert!(out.contains("<span class=\"lv lv-error\">ERROR</span>"));
         assert!(out.contains("<span class=\"lv lv-warn\">WARN</span>"));
 
@@ -2241,10 +2572,12 @@ mod tests {
         card_html(
             &mut out,
             Lang::Pt,
-            AttackFormat::Ticket,
-            "Neblina",
-            "On Call · Slow",
-            "INC-1 · SEV-2 · Body",
+            &card(
+                AttackFormat::Ticket,
+                "Neblina",
+                "On Call · Slow",
+                "INC-1 · SEV-2 · Body",
+            ),
         );
         assert!(out.contains("<span class=\"svc\">INC-1</span><span class=\"sev\">SEV-2</span>"));
         assert!(out.contains("Chamado"));
