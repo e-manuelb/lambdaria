@@ -1,0 +1,16 @@
+id = "cents"
+order = 1
+techniques = []
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "Total.java"
+role = "example"
+lang = "java"
+command = "java Total.java"
+
+[[chapters.files.variants]]
+track = "go"
+name = "total.go"

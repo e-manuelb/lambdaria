@@ -292,8 +292,8 @@ pub enum RunError {
     /// The examples' builds went past their limit.
     BuildTimedOut,
     /// An example needs a PostgreSQL (it uses `sqlx`, the Kotlin
-    /// `postgresql` pin, the Python `sqlalchemy` pin or the JS/TS `pg` pin)
-    /// but `DATABASE_URL` is not set.
+    /// `postgresql` pin, the Python `sqlalchemy` pin, the JS/TS `pg` pin or
+    /// the Go `pgx` pin) but `DATABASE_URL` is not set.
     NoDatabase { example: String, uses: String },
     /// Creating or dropping an example's database failed; `psql`'s output.
     Database(String),
@@ -353,6 +353,28 @@ pub enum RunError {
     Tsc(String),
     /// `npm ci` and the batch `tsc` went past their limit.
     JsTsPrepareTimedOut,
+    /// A bundled file of `data/go-examples/` that cannot be read, or whose
+    /// pins disagree.
+    GoPinFile(String),
+    /// A Go example's `deps` names a pin that is not in `pins.toml`.
+    UnknownGoPin { name: String, example: String },
+    /// A Go example's command is not one of the seven shapes the runner
+    /// runs, or its file is not the heading's; with why.
+    BadGoCommand { command: String, reason: String },
+    /// A Go example's file name that the runner cannot use; with why.
+    BadGoFile { file: String, reason: String },
+    /// A Go example imports a module its pins do not allow; with why.
+    GoImport {
+        example: String,
+        import: String,
+        reason: String,
+    },
+    /// A `go` step of the preparation failed (`go mod download`, or a batch
+    /// `gofmt`/`go vet` that failed in a way no example explains); its
+    /// output.
+    Go(String),
+    /// The preparation of the Go examples went past its limit.
+    GoPrepareTimedOut,
 }
 
 impl RunError {
@@ -492,6 +514,31 @@ impl fmt::Display for RunError {
                 f,
                 "`npm ci` and the batch `tsc` of the JS/TS examples took longer than {:?}",
                 crate::run::js_ts::PREPARE_LIMIT
+            ),
+            RunError::GoPinFile(message) => {
+                write!(f, "crates/content/data/go-examples: {message}")
+            }
+            RunError::UnknownGoPin { name, example } => write!(
+                f,
+                "{example}: `{name}` is not in the Go pin table (crates/content/data/go-examples/pins.toml); adding a module is a Dev PR"
+            ),
+            RunError::BadGoCommand { command, reason } => write!(
+                f,
+                "command `{command}`: {reason}; see docs/content-format.md, \"Real outputs\", for the seven Go command shapes"
+            ),
+            RunError::BadGoFile { file, reason } => {
+                write!(f, "file `{file}` is not a Go example file: {reason}")
+            }
+            RunError::GoImport {
+                example,
+                import,
+                reason,
+            } => write!(f, "{example}: import \"{import}\": {reason}"),
+            RunError::Go(message) => write!(f, "go: {message}"),
+            RunError::GoPrepareTimedOut => write!(
+                f,
+                "`go mod download` and the batch `gofmt` and `go vet` of the Go examples took longer than {:?}",
+                crate::run::go::PREPARE_LIMIT
             ),
         }
     }

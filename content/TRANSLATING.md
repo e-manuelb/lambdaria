@@ -210,6 +210,53 @@ apply, plus these:
   message quotes the EN identifiers: re-run it, never translate it. The
   English text of the message stays English in PT too, as Node prints it.
 
+### Go code
+
+The Go track (C5) also writes its code for the lesson. The same rules
+apply, plus these:
+
+- **Both copies are written together.** PT code uses Portuguese
+  identifiers **in ASCII** (`preco`, `quantidade`, `retirar`: no accents);
+  its strings and comments may use accents. EN code uses English ones.
+  Same line count, line for line.
+- **Capitalization is part of the meaning.** In Go an identifier that
+  starts with an upper-case letter is exported. The translation keeps it:
+  an exported `Total` stays exported as `Soma`, an unexported `preco`
+  stays unexported as `price`. Test and benchmark functions keep their
+  prefixes (`TestSoma`, `BenchmarkSoma`, `FuzzMaiuscula`).
+- **Package names follow Go's style in both languages:** short, lower
+  case, one word, no `_` (`main`, `banco`/`bank`). `package main` is
+  never translated.
+- **File names are ASCII, translated with the code:** letters, digits and
+  `_`, ending in `.go`; `ola.go` in PT, `hello.go` in EN. Test files end
+  in `_test.go` (`preco_test.go`, `price_test.go`). Never end a name with
+  a system or architecture (`_linux`, `_windows`, `_amd64`, `_arm64`,
+  ...): Go would build that file only there. The `##` heading carries the
+  file name, and the shown command follows it.
+- **`-run` and `-bench` patterns are not translated** with the names:
+  they must match the function in both copies. Use a pattern both share
+  (`-run Fuzz`, `-run Test`, `-bench .`), not `-run TestPreco`.
+- **The pinned toolchain and the pin table only**
+  (`crates/content/data/go-examples/`). `files.deps` names pins (`pgx`,
+  `websocket`, `x-sync`), never module versions; a module missing from
+  the table is a Dev PR first. An import the example's pins do not allow
+  stops the run.
+- **Formatted with `gofmt`, clean under `go vet`.** Every file is
+  `gofmt`-formatted (tabs for indentation), so both copies are run
+  through `gofmt` after translating; outside `go/go-fundamentals`, every
+  example passes `go vet` unless it shows vet on purpose.
+- **Deterministic programs only:** no timings, random numbers without a
+  fixed seed, map iteration printed unsorted, or output that depends on
+  which goroutine runs first, unless the lesson synchronizes it
+  (channels, `sync.WaitGroup`, `testing/synctest`). Dates name their time
+  zone. Servers listen on `127.0.0.1` port `0` (`httptest`) and close
+  before the program ends; no network beyond loopback and the local
+  PostgreSQL.
+- **Compiler messages, vet findings, panics and race reports are real.**
+  They quote the code, so the EN message quotes the EN identifiers:
+  re-run it, never translate it. The English text of the message stays
+  English in PT too, as Go prints it.
+
 ## Real outputs: re-run, never translate
 
 Every `output` block is the real output of running its code (spec 7.1). If the

@@ -23,6 +23,11 @@
 //! `crates/content/data/js-ts-examples/.node-version` first on `PATH` and
 //! need the npm registry (or a warm npm cache), and the PostgreSQL one also
 //! `DATABASE_URL` and `psql`; the workflow runs them in its `js-ts-examples`
+//! job. The Go ones (named `golang_...`) run the examples of
+//! `fixtures/go-content` with the pinned Go toolchain of
+//! `crates/content/data/go-examples/go.mod` first on `PATH` and need the Go
+//! module proxy (or a warm module cache), and the PostgreSQL one also
+//! `DATABASE_URL` and `psql`; the workflow runs them in its `go-examples`
 //! job.
 
 mod common;
@@ -33,8 +38,8 @@ use std::process::Command;
 use common::{copy_dir, edit, fresh_dir};
 use lambdaria_content::lesson;
 use lambdaria_content::run::{
-    self, Example, JavaRunner, JsTsRunner, KotlinRunner, PythonRunner, Runner, RustRunner, Verdict,
-    js_ts, kotlin, python, rust,
+    self, Example, GoRunner, JavaRunner, JsTsRunner, KotlinRunner, PythonRunner, Runner,
+    RustRunner, Verdict, go, js_ts, kotlin, python, rust,
 };
 use lambdaria_content::varies::VariesList;
 use lambdaria_shared::content::{Lang, Track};
@@ -1279,5 +1284,252 @@ fn js_ts_run_examples_on_the_fixture_passes() {
         let stdout = String::from_utf8_lossy(&output.stdout);
         assert!(output.status.success(), "{lang}: {stdout}{stderr}");
         assert!(stdout.contains("14 examples, 14 match"), "{lang}: {stdout}");
+    }
+}
+
+fn go_fixture() -> PathBuf {
+    common::fixtures().join("go-content")
+}
+
+/// The PT Go examples of the Go fixture whose master key starts with
+/// `master` (`go/go-tooling/01`) and whose file name is one of `files` (all
+/// when empty).
+fn go_examples(master: &str, files: &[&str]) -> Vec<Example> {
+    let tree = lesson::load_tree(&go_fixture()).expect("the fixture loads");
+    run::collect(&tree, Lang::Pt, None)
+        .into_iter()
+        .filter(|example| example.track == Track::Go)
+        .filter(|example| example.master.starts_with(master))
+        .filter(|example| files.is_empty() || files.contains(&example.file_name.as_str()))
+        .collect()
+}
+
+/// Runs Go examples with the `go` on `PATH` (the pinned release) and
+/// returns `(file name, verdict)`.
+fn run_go(examples: &[Example], name: &str) -> Vec<(String, Verdict)> {
+    let mut runners: Vec<Box<dyn Runner>> = vec![Box::new(GoRunner::new(
+        PathBuf::from("go"),
+        go::cache_dir(),
+    ))];
+    run_examples(&mut runners, examples, name)
+        .into_iter()
+        .map(|(example, verdict)| (example.file_name, verdict))
+        .collect()
+}
+
+/// Asserts that each of `files` in `master` matches its recorded output.
+fn go_matches(master: &str, files: &[&str], name: &str) {
+    let examples = go_examples(master, files);
+    let expected: Vec<(&str, Verdict)> = files.iter().map(|file| (*file, Verdict::Match)).collect();
+    assert_eq!(run_go(&examples, name), named(&expected));
+}
+
+const FUNDAMENTALS: &str = "go/go-fundamentals/01";
+const CHECKS: &str = "go/go-tooling/01";
+const PERFORMANCE: &str = "go/go-tooling/02";
+const LIBRARIES: &str = "go/go-tooling/03";
+const DATABASE: &str = "go/go-tooling/04";
+
+#[test]
+#[ignore = "needs the pinned Go and the module proxy; the content workflow runs it"]
+fn golang_example_runs_and_matches() {
+    go_matches(FUNDAMENTALS, &["ola.go"], "golang-runs");
+    // A wrong recorded output is a mismatch.
+    let mut examples = go_examples(FUNDAMENTALS, &["ola.go"]);
+    examples[0].expected.insert(0, '!');
+    let verdicts = run_go(&examples, "golang-wrong-output");
+    assert!(verdicts[0].1.fails(), "{:?}", verdicts[0].1);
+}
+
+#[test]
+#[ignore = "needs the pinned Go and the module proxy; the content workflow runs it"]
+fn golang_panic_example_matches() {
+    // stdout, then the panic, the stack and `exit status 2`, and exit code 1.
+    go_matches(FUNDAMENTALS, &["panico.go"], "golang-panic");
+}
+
+#[test]
+#[ignore = "needs the pinned Go and the module proxy; the content workflow runs it"]
+fn golang_compile_error_matches() {
+    // A type error, and a syntax error that `gofmt` cannot read.
+    go_matches(
+        FUNDAMENTALS,
+        &["erro.go", "sintaxe.go"],
+        "golang-compile-error",
+    );
+    // Fixed code builds, so it is no longer a compile error.
+    let mut fixed = go_examples(FUNDAMENTALS, &["erro.go"]);
+    fixed[0].code = "package main\n\nfunc main() {}\n".to_string();
+    let verdicts = run_go(&fixed, "golang-compile-fixed");
+    assert!(verdicts[0].1.fails(), "{:?}", verdicts[0].1);
+}
+
+#[test]
+#[ignore = "needs the pinned Go and the module proxy; the content workflow runs it"]
+fn golang_unformatted_file_fails() {
+    let mut examples = go_examples(FUNDAMENTALS, &["ola.go"]);
+    examples[0].code = examples[0].code.replace('\t', "  ");
+    let verdicts = run_go(&examples, "golang-unformatted");
+    match &verdicts[0].1 {
+        Verdict::Mismatch { actual, stderr, .. } => {
+            assert_eq!(actual, "ola.go");
+            assert!(stderr.contains("gofmt"), "{stderr}");
+        }
+        other => panic!("expected a mismatch, got {other:?}"),
+    }
+}
+
+#[test]
+#[ignore = "needs the pinned Go; the content workflow runs it"]
+fn golang_undeclared_import_fails() {
+    // Without the `pgx` pin, importing pgxpool stops the run before anything
+    // is downloaded.
+    let mut examples = go_examples(DATABASE, &["banco.go"]);
+    examples[0].deps.clear();
+    let dir = fresh_dir("golang-undeclared");
+    let mut runners: Vec<Box<dyn Runner>> = vec![Box::new(GoRunner::new(
+        PathBuf::from("go"),
+        go::cache_dir(),
+    ))];
+    let result = run::run(&mut runners, &examples, &dir.join("work"), |_, _| {});
+    let message = result.expect_err("the run stops").to_string();
+    assert!(
+        message.contains("github.com/jackc/pgx/v5/pgxpool"),
+        "{message}"
+    );
+}
+
+#[test]
+#[ignore = "needs the pinned Go and the module proxy; the content workflow runs it"]
+fn golang_vet_mode_matches() {
+    go_matches(CHECKS, &["verbo.go"], "golang-vet");
+}
+
+#[test]
+#[ignore = "needs the pinned Go and the module proxy; the content workflow runs it"]
+fn golang_escape_mode_matches() {
+    go_matches(CHECKS, &["escapa.go"], "golang-escape");
+}
+
+#[test]
+#[ignore = "needs the pinned Go and the module proxy; the content workflow runs it"]
+fn golang_test_mode_matches() {
+    // One passing and one failing subtest, durations normalized, exit 1.
+    go_matches(CHECKS, &["preco_test.go"], "golang-test");
+}
+
+#[test]
+#[ignore = "needs the pinned Go and the module proxy; the content workflow runs it"]
+fn golang_fuzz_seed_corpus_runs_as_test() {
+    go_matches(CHECKS, &["nome_test.go"], "golang-fuzz-seeds");
+}
+
+#[test]
+#[ignore = "needs the pinned Go and the module proxy; the content workflow runs it"]
+fn golang_synctest_example_matches() {
+    // Five fake seconds pass at once inside the bubble.
+    go_matches(CHECKS, &["prazo_test.go"], "golang-synctest");
+}
+
+#[test]
+#[ignore = "needs the pinned Go and the module proxy; the content workflow runs it"]
+fn golang_deadlock_matches() {
+    go_matches(FUNDAMENTALS, &["travado.go"], "golang-deadlock");
+}
+
+#[test]
+#[ignore = "needs the pinned Go, a C compiler and the module proxy; the content workflow runs it"]
+fn golang_race_mode_is_stable() {
+    // The same race 20 times, in one prepare.
+    let example = go_examples(PERFORMANCE, &["corrida.go"]).remove(0);
+    let examples = vec![example; 20];
+    let verdicts = run_go(&examples, "golang-race");
+    assert_eq!(verdicts.len(), 20);
+    for (file, verdict) in verdicts {
+        assert_eq!(verdict, Verdict::Match, "{file}");
+    }
+}
+
+#[test]
+#[ignore = "needs the pinned Go and the module proxy; the content workflow runs it"]
+fn golang_bench_mode_is_stable() {
+    // The same benchmark 20 times, in one prepare.
+    let example = go_examples(PERFORMANCE, &["soma_test.go"]).remove(0);
+    let examples = vec![example; 20];
+    let verdicts = run_go(&examples, "golang-bench");
+    assert_eq!(verdicts.len(), 20);
+    for (file, verdict) in verdicts {
+        assert_eq!(verdict, Verdict::Match, "{file}");
+    }
+}
+
+#[test]
+#[ignore = "needs the pinned Go and the module proxy; the content workflow runs it"]
+fn golang_httptest_example_matches() {
+    go_matches(LIBRARIES, &["servidor.go"], "golang-httptest");
+}
+
+#[test]
+#[ignore = "needs the pinned Go and the module proxy; the content workflow runs it"]
+fn golang_websocket_example_matches() {
+    // The `websocket` pin, and the `x-sync` one next to it.
+    go_matches(LIBRARIES, &["eco.go", "grupo.go"], "golang-websocket");
+}
+
+#[test]
+#[ignore = "needs the pinned Go, the module proxy, psql and DATABASE_URL; the content workflow runs it"]
+fn golang_postgres_example_gets_a_fresh_database() {
+    // Twice: `CREATE TABLE` would fail on the database of the first run.
+    for round in ["golang-database", "golang-database-again"] {
+        go_matches(DATABASE, &["banco.go"], round);
+        // Dropped afterwards.
+        assert!(!database_exists(&run::database_name(0)));
+    }
+}
+
+/// The `content` workflow's Go job runs the Go tests and both languages with
+/// the pinned toolchain, its caches are keyed on the pin files, and the other
+/// jobs skip the Go tests.
+#[test]
+fn workflow_runs_the_go_job() {
+    let workflow =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows/content.yml");
+    let text = std::fs::read_to_string(&workflow).expect("the workflow is there");
+    for needle in [
+        "go-examples:",
+        "needs.scope.outputs.go == 'true'",
+        "actions/setup-go@",
+        "go-version-file: crates/content/data/go-examples/go.mod",
+        "cache-dependency-path: crates/content/data/go-examples/go.sum",
+        "working-directory: crates/content/data/go-examples",
+        "go mod verify",
+        "go mod tidy -diff",
+        go::CACHE_VAR,
+        "--ignored golang_",
+        "--track go --lang pt",
+        "--track go --lang en",
+        "--skip js_ts_ --skip golang_",
+        "--ignored js_ts_ --skip golang_",
+    ] {
+        assert!(text.contains(needle), "content.yml must contain {needle:?}");
+    }
+    assert!(!go::PREPARE_LIMIT.is_zero());
+}
+
+/// `run-examples --track go` on the fixture passes, in both languages.
+#[test]
+#[ignore = "needs the pinned Go, a C compiler, the module proxy, psql and DATABASE_URL; the content workflow runs it"]
+fn golang_run_examples_on_the_fixture_passes() {
+    for lang in ["pt", "en"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_lambdaria-content"))
+            .arg("run-examples")
+            .arg(go_fixture())
+            .args(["--track", "go", "--lang", lang])
+            .output()
+            .expect("lambdaria-content runs");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success(), "{lang}: {stdout}{stderr}");
+        assert!(stdout.contains("17 examples, 17 match"), "{lang}: {stdout}");
     }
 }

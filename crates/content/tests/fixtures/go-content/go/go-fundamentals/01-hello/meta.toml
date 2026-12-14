@@ -1,0 +1,38 @@
+id = "hello"
+order = 1
+techniques = []
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "hello.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "panic.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "unused.go"
+role = "example"
+lang = "go"
+command = "go build unused.go"
+
+[[chapters.files]]
+name = "syntax.go"
+role = "example"
+lang = "go"
+command = "go build syntax.go"
+
+[[chapters.files]]
+name = "stuck.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "config.go"
+role = "example"
+lang = "go"
