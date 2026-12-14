@@ -1,0 +1,11 @@
+# The Go examples' pin names (ADR 034, "Go"). An example lists pin names in
+# `files.deps` (`deps = ["pgx"]`), and may import only packages under the
+# import-path prefixes of its own pins; the standard library is always
+# allowed. The modules and their exact versions are in go.mod, their
+# checksums in go.sum, and pins.go keeps each one in the build list.
+# Adding or bumping a module is a Dev PR that changes all four files.
+
+[pins]
+pgx = ["github.com/jackc/pgx/v5"]
+websocket = ["github.com/coder/websocket"]
+x-sync = ["golang.org/x/sync"]

@@ -1,0 +1,3 @@
+# Synthetic test fixture for the Go runner. Islands whose English must be
+# complete.
+islands = ["go/go-fundamentals", "go/go-tooling", "core/money"]
