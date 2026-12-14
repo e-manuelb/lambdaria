@@ -1,0 +1,152 @@
+id = "kotlin-exposed-postgres"
+order = 3
+techniques = ["pool-size-is-a-budget", "query-with-the-exposed-dsl", "bind-values-never-paste", "one-transaction-one-change"]
+topic = "backend"
+
+[npc_look]
+skin = "#a9744f"
+hair = "#2a2a33"
+shirt = "#3b6e5c"
+pants = "#3d3a4b"
+hat = "#c9a24a"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["relational-sql", "kotlin-exceptions-and-preconditions"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "piscina.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" piscina.kt -d out && java -cp "out:libs/*" PiscinaKt'
+deps = ["exposed", "postgresql", "hikari"]
+
+[[chapters.files]]
+name = "esgotada.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" esgotada.kt -d out && java -cp "out:libs/*" EsgotadaKt'
+deps = ["exposed", "postgresql", "hikari"]
+
+[[chapters.files]]
+name = "incidente-piscina.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+prerequisites = ["relational-sql"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "loja.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" loja.kt -d out && java -cp "out:libs/*" LojaKt'
+deps = ["exposed", "postgresql", "hikari"]
+
+[[chapters.files]]
+name = "muda.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" muda.kt -d out && java -cp "out:libs/*" MudaKt'
+deps = ["exposed", "postgresql", "hikari"]
+
+[[chapters]]
+index = 3
+prerequisites = ["relational-sql"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "colado.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" colado.kt -d out && java -cp "out:libs/*" ColadoKt'
+deps = ["exposed", "postgresql", "hikari"]
+
+[[chapters.files]]
+name = "ligado.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" ligado.kt -d out && java -cp "out:libs/*" LigadoKt'
+deps = ["exposed", "postgresql", "hikari"]
+
+[[chapters.files]]
+name = "armadilha-colado.kt"
+role = "trap"
+lang = "kotlin"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["transactions-acid"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "meia_escrita.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" meia_escrita.kt -d out && java -cp "out:libs/*" Meia_escritaKt'
+deps = ["exposed", "postgresql", "hikari"]
+
+[[chapters.files]]
+name = "atomica.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" atomica.kt -d out && java -cp "out:libs/*" AtomicaKt'
+deps = ["exposed", "postgresql", "hikari"]
+
+[[chapters.files]]
+name = "nulavel.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" nulavel.kt -d out && java -cp "out:libs/*" NulavelKt'
+deps = ["exposed", "postgresql", "hikari"]
+
+[[chapters.files]]
+name = "incidente-meia.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "migracoes.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" migracoes.kt -d out && java -cp "out:libs/*" MigracoesKt'
+deps = ["exposed", "postgresql", "hikari"]
+
+[[chapters.files]]
+name = "n_mais_um.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" n_mais_um.kt -d out && java -cp "out:libs/*" N_mais_umKt'
+deps = ["exposed", "postgresql", "hikari"]
