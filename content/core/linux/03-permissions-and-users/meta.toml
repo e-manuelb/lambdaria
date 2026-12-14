@@ -1,0 +1,149 @@
+id = "permissions-and-users"
+order = 3
+techniques = ["least-privilege-modes", "service-user-no-shell", "traverse-the-whole-path"]
+
+[npc_look]
+skin = "#c68a62"
+hair = "#2a2220"
+shirt = "#5a4a7a"
+pants = "#33363d"
+hat = "#d8c9a0"
+beard = true
+beard_color = "#2a2220"
+
+[[chapters]]
+index = 1
+prerequisites = ["files-and-streams#1"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ids.sh"
+role = "example"
+lang = "bash"
+command = "bash ids.sh"
+
+[[chapters.files]]
+name = "other-users.sh"
+role = "example"
+lang = "bash"
+command = "bash other-users.sh"
+transcript = true
+
+[[chapters]]
+index = 2
+prerequisites = ["files-and-streams#1"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "modes.sh"
+role = "example"
+lang = "bash"
+command = "bash modes.sh"
+
+[[chapters.files]]
+name = "incidente-upload.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "umask.sh"
+role = "example"
+lang = "bash"
+command = "bash umask.sh"
+
+[[chapters.files]]
+name = "chown.sh"
+role = "example"
+lang = "bash"
+command = "bash chown.sh"
+transcript = true
+
+[[chapters.files]]
+name = "armadilha-777.sh"
+role = "trap"
+lang = "bash"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente-umask.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "setuid.sh"
+role = "example"
+lang = "bash"
+command = "bash setuid.sh"
+
+[[chapters.files]]
+name = "sudo.sh"
+role = "example"
+lang = "bash"
+command = "bash sudo.sh"
+transcript = true
+
+[[chapters.files]]
+name = "armadilha-servico.sh"
+role = "trap"
+lang = "bash"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incidente-sudo.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "traverse.sh"
+role = "example"
+lang = "bash"
+command = "bash traverse.sh"
+
+[[chapters.files]]
+name = "acl.sh"
+role = "example"
+lang = "bash"
+command = "bash acl.sh"
+transcript = true
+
+[[chapters.files]]
+name = "incidente-403.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

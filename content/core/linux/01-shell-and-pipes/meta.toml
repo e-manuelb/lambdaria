@@ -1,0 +1,124 @@
+id = "shell-and-pipes"
+order = 1
+techniques = ["quote-every-expansion", "set-euo-pipefail", "test-status-not-text"]
+
+[npc_look]
+skin = "#c58f68"
+hair = "#4a3426"
+shirt = "#4f6f8f"
+pants = "#3b3f4a"
+hat = "#b9c7d3"
+beard = false
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "path.sh"
+role = "example"
+lang = "bash"
+command = "bash path.sh"
+
+[[chapters.files]]
+name = "status.sh"
+role = "example"
+lang = "bash"
+command = "bash status.sh"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "quotes.sh"
+role = "example"
+lang = "bash"
+command = "bash quotes.sh"
+
+[[chapters.files]]
+name = "purge.sh"
+role = "trap"
+lang = "bash"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "pipes.sh"
+role = "example"
+lang = "bash"
+command = "bash pipes.sh"
+
+[[chapters.files]]
+name = "xargs.sh"
+role = "example"
+lang = "bash"
+command = "bash xargs.sh"
+
+[[chapters.files]]
+name = "sizes.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "strict.sh"
+role = "example"
+lang = "bash"
+command = "bash strict.sh"
+
+[[chapters.files]]
+name = "release.sh"
+role = "trap"
+lang = "bash"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "nightly.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "leftovers.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
+
+[[chapters.files]]
+name = "idea.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "cleanup.sh"
+role = "example"
+lang = "bash"
+command = "bash cleanup.sh"
