@@ -1,4 +1,4 @@
 id = "go-fundamentals"
 order = 1
 atlas_regions = []
-bosses = []
+bosses = ["go-shadow-declarer"]
