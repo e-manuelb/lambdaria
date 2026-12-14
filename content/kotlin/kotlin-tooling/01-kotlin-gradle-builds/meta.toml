@@ -1,0 +1,133 @@
+id = "kotlin-gradle-builds"
+order = 1
+techniques = ["one-version-catalog-for-the-build", "internal-for-a-modules-inside", "commit-the-gradle-wrapper", "lock-dependency-versions"]
+topic = "testing-tooling"
+
+[npc_look]
+skin = "#d9a679"
+hair = "#2f2a26"
+shirt = "#2f6b5e"
+pants = "#4b4636"
+hat = "#c9a227"
+beard = false
+
+[[chapters]]
+index = 1
+prerequisites = ["kotlin-classes-and-objects"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "coordenada.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc coordenada.kt -include-runtime -d coordenada.jar && java -jar coordenada.jar'
+
+[[chapters.files]]
+name = "incluidos.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc incluidos.kt -include-runtime -d incluidos.jar && java -jar incluidos.jar'
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "catalogo.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc catalogo.kt -include-runtime -d catalogo.jar && java -jar catalogo.jar'
+
+[[chapters.files]]
+name = "subida.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc subida.kt -include-runtime -d subida.jar && java -jar subida.jar'
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "de_fora.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" de_fora.kt'
+deps = ["coroutines"]
+
+[[chapters.files]]
+name = "visibilidade.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc visibilidade.kt -include-runtime -d visibilidade.jar && java -jar visibilidade.jar'
+
+[[chapters.files]]
+name = "caminho_de_classes.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc caminho_de_classes.kt -include-runtime -d caminho_de_classes.jar && java -jar caminho_de_classes.jar'
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "dinamica.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc dinamica.kt -include-runtime -d dinamica.jar && java -jar dinamica.jar'
+
+[[chapters.files]]
+name = "travada.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc travada.kt -include-runtime -d travada.jar && java -jar travada.jar'
+
+[[chapters.files]]
+name = "wrapper.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc wrapper.kt -include-runtime -d wrapper.jar && java -jar wrapper.jar'
+
+[[chapters.files]]
+name = "armadilha-dinamica.kt"
+role = "trap"
+lang = "kotlin"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incidente-dinamica.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ferramental.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc ferramental.kt -include-runtime -d ferramental.jar && java -jar ferramental.jar'

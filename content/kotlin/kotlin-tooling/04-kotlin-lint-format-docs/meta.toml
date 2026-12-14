@@ -1,0 +1,115 @@
+id = "kotlin-lint-format-docs"
+order = 4
+techniques = ["warnings-as-errors-in-ci", "formatter-in-ci-not-in-review", "kdoc-on-the-public-api"]
+topic = "testing-tooling"
+
+[npc_look]
+skin = "#e0ac8a"
+hair = "#2f2a3b"
+shirt = "#2e7d6b"
+pants = "#4a4a5e"
+hat = "#d9a93a"
+beard = false
+
+[[chapters]]
+index = 1
+prerequisites = ["kotlin-first-program"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "avisos.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -Werror avisos.kt'
+
+[[chapters.files]]
+name = "limpo.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -Werror limpo.kt -include-runtime -d limpo.jar && java -jar limpo.jar'
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "estilo.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc estilo.kt -include-runtime -d estilo.jar && java -jar estilo.jar'
+
+[[chapters.files]]
+name = "bagunca.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc bagunca.kt -include-runtime -d bagunca.jar && java -jar bagunca.jar'
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "documentada.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc documentada.kt -include-runtime -d documentada.jar && java -jar documentada.jar'
+
+[[chapters]]
+index = 4
+prerequisites = ["kotlin-gradle-builds", "kotlin-unit-tests"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "incidente-aviso-novo.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "suprime.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -Werror suprime.kt -include-runtime -d suprime.jar && java -jar suprime.jar'
+
+[[chapters.files]]
+name = "opt_in.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc opt_in.kt -include-runtime -d opt_in.jar && java -jar opt_in.jar'
+
+[[chapters.files]]
+name = "opt_in_falta.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc opt_in_falta.kt'
+
+[[chapters.files]]
+name = "armadilha-suprime.kt"
+role = "trap"
+lang = "kotlin"
+slot = "c5-trap-1"
