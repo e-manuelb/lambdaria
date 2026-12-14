@@ -79,6 +79,30 @@ esperado:     44
 8 = "Gravou por cima: o incremento de t1 sumiu."
 ```
 
+```rust name=placar.rs
+use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
+
+fn main() {
+    // count++ e ler, somar, gravar
+    let placar = AtomicU64::new(42);
+    let t1 = placar.load(SeqCst); // t1 le 42
+    let t2 = placar.load(SeqCst); // t2 le 42
+    placar.store(t1 + 1, SeqCst); // t1 grava 43
+    placar.store(t2 + 1, SeqCst); // t2 grava 43
+    println!("sem protecao: {}", placar.load(SeqCst));
+    println!("esperado:     44");
+}
+```
+
+```output
+sem protecao: 43
+esperado:     44
+```
+
+```notes
+9 = "Gravou por cima: o incremento de t1 sumiu. Cada chamada é atômica; o par ler-e-gravar, não."
+```
+
 ## incidente-contador.log
 
 {{quiz:c1-incident-1}}
@@ -146,6 +170,93 @@ com CAS: 44
 ```notes
 11 = "false: o valor já é 43, não o 42 que t2 leu. Nada foi gravado."
 12 = "É exatamente o que o incrementAndGet faz por dentro, em laço."
+```
+
+# Mutex ou atômico {track=rust}
+
+- Um lock (Mutex) enfileira as threads: correto, mas quem espera fica parado. O dado mora dentro do Mutex, e você só chega a ele pelo guard.
+- O CAS só grava se o valor ainda for o que li: compare_exchange devolve Ok(valor antigo) ou Err(valor encontrado). fetch_add faz uma soma simples num passo só.
+- Um CAS que falha não grava nada: o laço pega o valor do Err e tenta de novo. Ninguém bloqueia, mas, com muita disputa, as tentativas se acumulam.
+
+## ideia.md
+
+```md
+# Lock ou CAS
+**Lock** (`Mutex`): só quem segura o guard grava. Correto, mas os outros ficam parados na fila.
+**CAS** (Compare-And-Swap; em Rust, `compare_exchange`): "era 42, vou pôr 43". Se mudou, você recebe um `Err` com o valor encontrado.
+É uma instrução da **CPU** (Central Processing Unit): comparar e trocar de uma vez.
+`fetch_add` já é um passo atômico. O laço de CAS serve para atualizações que não são soma, como "troque se for maior".
+Sem bloqueio e sem troca de contexto: com pouca disputa, bem mais rápido que um lock.
+```
+
+```notes
+3 = "O Err devolve o valor que ganhou de você, então a nova tentativa não precisa de outra leitura."
+4 = "No x86 é a LOCK CMPXCHG: comparar e trocar na memória num passo só."
+```
+
+```panel
+kind = "flow"
+title = "O laço do compare_exchange"
+steps = [
+  "ler o valor",
+  "compare_exchange(lido, lido + 1)",
+  "Err(achado): ler de novo a partir dele",
+  "Ok: pronto",
+]
+```
+
+## laco_cas.rs
+
+```rust
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
+use std::thread;
+
+fn main() {
+    // CAS: grava so se ainda for o que foi lido
+    let at = AtomicU64::new(42);
+    let (l1, mut l2) = (at.load(SeqCst), at.load(SeqCst));
+    println!("t1: {:?}", at.compare_exchange(l1, l1 + 1, SeqCst, SeqCst));
+    println!("t2: {:?}", at.compare_exchange(l2, l2 + 1, SeqCst, SeqCst));
+    l2 = at.load(SeqCst); // le de novo e tenta outra vez
+    println!("t2: {:?}", at.compare_exchange(l2, l2 + 1, SeqCst, SeqCst));
+    println!("com CAS: {}", at.load(SeqCst));
+
+    // 4 threads somam 1000 vezes: laco de CAS contra Mutex
+    let total = AtomicU64::new(0);
+    let trava = Mutex::new(0u64);
+    thread::scope(|s| {
+        for _ in 0..4 {
+            s.spawn(|| {
+                for _ in 0..1000 {
+                    let mut visto = total.load(SeqCst);
+                    while let Err(agora) =
+                        total.compare_exchange_weak(visto, visto + 1, SeqCst, SeqCst)
+                    {
+                        visto = agora; // alguem gravou antes, tenta de novo
+                    }
+                    *trava.lock().unwrap() += 1;
+                }
+            });
+        }
+    }); // o scope espera as 4 threads
+    println!("laco de CAS: {} de 4000", total.load(SeqCst));
+    println!("Mutex: {} de 4000", trava.lock().unwrap());
+}
+```
+
+```output
+t1: Ok(42)
+t2: Err(43)
+t2: Ok(43)
+com CAS: 44
+laco de CAS: 4000 de 4000
+Mutex: 4000 de 4000
+```
+
+```notes
+10 = "Err(43): o valor já é 43, não o 42 que t2 leu. Nada foi gravado."
+26 = "O Err traz o valor atual: não precisa de nova leitura. A versão weak pode falhar mesmo com valor igual; dentro de um laço isso é inofensivo."
 ```
 
 # AtomicLong ou LongAdder
@@ -233,6 +344,85 @@ rows = [
 ## incidente-ids.log
 
 {{quiz:c3-incident-1}}
+
+# AtomicU64 ou células por thread {track=rust}
+
+- Com muitos núcleos no mesmo AtomicU64, a linha de cache quica entre eles e a maioria das tentativas espera: o custo é a coerência de cache, não a soma.
+- A std não tem LongAdder: você monta um, com um vetor de células alinhadas à linha de cache, uma por thread, somadas só na leitura. A soma não é um instantâneo atômico.
+- Métrica muito escrita e pouco lida: células. ID único ou valor exato agora: um AtomicU64 só com fetch_add, ou uma sequence do banco.
+
+## ideia.md
+
+```md
+# Quando o AtomicU64 engasga
+O cache de cada núcleo guarda a memória em blocos de 64 bytes: a **linha de cache**.
+Para escrever, o núcleo precisa ser dono exclusivo da linha, e isso invalida a cópia dos outros.
+Todo `fetch_add` pede a linha. Com muitos núcleos, ela quica entre eles.
+**Células**: um vetor com um `AtomicU64` por thread, cada um alinhado a 64 bytes com `#[repr(align(64))]`.
+Cada thread soma na sua célula. A leitura percorre as células: barata, mas não é um instantâneo atômico enquanto há escrita.
+```
+
+```notes
+5 = "Sem o alinhamento, células vizinhas dividiriam uma linha e as threads brigariam por ela de novo: falso compartilhamento."
+```
+
+```panel
+kind = "table"
+title = "Qual contador"
+header = ["Necessidade", "Use"]
+rows = [
+  ["métrica muito escrita, lida a cada coleta", "células alinhadas por thread, somadas na leitura"],
+  ["próximo ID (Identificador) único", "`AtomicU64::fetch_add` ou uma sequence do banco"],
+]
+```
+
+## contadores.rs
+
+```rust
+use std::collections::HashSet;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::thread;
+
+// cada celula na sua propria linha de cache
+#[repr(align(64))]
+struct Alinhada(AtomicU64);
+
+fn main() {
+    let celulas: Vec<Alinhada> = (0..4).map(|_| Alinhada(AtomicU64::new(0))).collect(); // metrica
+    let seq = AtomicU64::new(0); // gerador de IDs
+    let ids = Mutex::new(HashSet::new());
+    thread::scope(|s| {
+        for t in 0..4 {
+            let (celulas, seq, ids) = (&celulas, &seq, &ids);
+            s.spawn(move || {
+                for _ in 0..1000 {
+                    celulas[t].0.fetch_add(1, Relaxed);
+                    let id = seq.fetch_add(1, Relaxed) + 1;
+                    ids.lock().unwrap().insert(id);
+                }
+            });
+        }
+    }); // o scope espera as 4 threads
+    let total: u64 = celulas.iter().map(|c| c.0.load(Relaxed)).sum();
+    println!("Celulas: {total} de 4000");
+    println!("IDs distintos: {} de 4000", ids.lock().unwrap().len());
+}
+```
+
+```output
+Celulas: 4000 de 4000
+IDs distintos: 4000 de 4000
+```
+
+```notes
+20 = "fetch_add devolve o valor de antes da soma: cada chamador recebe um número diferente. Uma célula não consegue entregar isso."
+26 = "Exata aqui porque as threads já terminaram. Durante a escrita, não seria."
+```
+
+## incidente-ids.log
+
+{{quiz:c3-incident-2}}
 
 # ConcurrentHashMap: travar a gaveta
 
@@ -342,6 +532,104 @@ merge: 800.000 de 800.000
 27 = "8 threads × 100.000 em 1.000 chaves: nenhuma contagem se perde."
 ```
 
+# Mapa compartilhado entre threads {track=rust}
+
+- A std não tem mapa concorrente: a resposta simples é um Mutex<HashMap> (ou RwLock), um lock para o mapa todo.
+- Fatias: um Vec de Mutex<HashMap>, e o hash da chave escolhe a fatia. Escritas em fatias diferentes correm em paralelo.
+- Verificar e gravar vão num passo só, com o lock mantido (entry num guard que você segura): travar, checar, travar de novo e inserir tem a mesma corrida do count++.
+
+## ideia.md
+
+```md
+# Um lock, ou um por fatia
+Um arquivo de aço com gavetas. Um `Mutex<HashMap>` tranca a sala: um funcionário por vez, mesmo em gavetas diferentes.
+A std não tem mapa concorrente: use um `Mutex<HashMap>`, ou um `RwLock` quando a leitura domina.
+**Fatias**: um `Vec` de `Mutex<HashMap>`, e o hash da chave escolhe a gaveta. Gavetas diferentes, em paralelo.
+A mesma chave precisa escolher sempre a mesma fatia, ou o dado dela se divide em dois.
+Verificar e gravar vão num **passo travado só**: `entry` num guard que você mantém, nunca `contains_key` e depois `insert` em dois `lock()`.
+```
+
+```notes
+3 = "Um RwLock deixa os leitores entrarem juntos, mas um escritor ainda pega o mapa inteiro."
+6 = "O guard segura o lock até ser descartado: mantenha-o só o tempo da checagem e da escrita."
+```
+
+```panel
+kind = "table"
+title = "Um lock para tudo ou um por fatia"
+header = ["", "Mutex<HashMap>", "Em fatias"]
+rows = [
+  ["escrita em chaves diferentes", "uma por vez", "em paralelo, se em fatias distintas"],
+  ["leitura", "espera o lock", "espera só o lock da sua fatia"],
+]
+```
+
+## armadilha.rs
+
+{{quiz:c4-trap-2}}
+
+## uma_busca.rs
+
+```rust
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
+use std::thread;
+use std::time::Duration;
+
+static BUSCAS: AtomicU64 = AtomicU64::new(0);
+
+fn buscar(_moeda: &str) -> u64 {
+    BUSCAS.fetch_add(1, SeqCst);
+    thread::sleep(Duration::from_millis(50)); // API lenta
+    545
+}
+
+// 8 threads rodam o mesmo trabalho juntas
+fn em_paralelo(trabalho: impl Fn() + Sync) {
+    thread::scope(|s| {
+        for _ in 0..8 {
+            s.spawn(&trabalho);
+        }
+    });
+}
+
+fn main() {
+    let cache = Mutex::new(HashMap::new());
+    em_paralelo(|| {
+        let mut mapa = cache.lock().unwrap();
+        mapa.entry("EUR").or_insert_with(|| buscar("EUR"));
+    });
+    println!("Buscas na API: {} de 8 pedidos", BUSCAS.load(SeqCst));
+
+    // 8 fatias: a chave escolhe o lock
+    let fatias: Vec<Mutex<HashMap<u32, u32>>> =
+        (0..8).map(|_| Mutex::new(HashMap::new())).collect();
+    em_paralelo(|| {
+        for i in 0..100_000 {
+            let chave = i % 1_000;
+            let mut fatia = fatias[chave as usize % 8].lock().unwrap();
+            *fatia.entry(chave).or_insert(0) += 1;
+        }
+    });
+    let total: u32 = fatias
+        .iter()
+        .map(|f| f.lock().unwrap().values().sum::<u32>())
+        .sum();
+    println!("em fatias: {total} de 800000");
+}
+```
+
+```output
+Buscas na API: 1 de 8 pedidos
+em fatias: 800000 de 800000
+```
+
+```notes
+28 = "Atômico por chave: as outras 7 threads esperam o lock e encontram EUR já guardado."
+46 = "8 threads x 100.000 sobre 1.000 chaves: nenhuma contagem se perde."
+```
+
 # Mais fundo: o que o entrevistador cava
 
 - A função do computeIfAbsent segura a gaveta: carga lenta trava outras chaves; a saída é um CompletableFuture por chave ou o AsyncCache do Caffeine.
@@ -375,5 +663,42 @@ rows = [
   ["mapa ordenado compartilhado", "`ConcurrentSkipListMap`"],
   ["lista muito lida, pouco mudada", "`CopyOnWriteArrayList`"],
   ["mapa compartilhado", "`ConcurrentHashMap`, nunca `Hashtable`"],
+]
+```
+
+# Indo além: cargas lentas, caches e ABA {track=rust}
+
+- Uma carga lenta dentro de entry().or_insert_with segura o lock do mapa: todas as outras chaves esperam. A saída é uma célula por chave (Arc<OnceLock<V>>) que carrega fora do lock do mapa.
+- Um HashMap como cache não remove nada: precisa de limite de tamanho e de validade, que a std não tem (um crate como o moka traz os dois).
+- O CAS confere o valor, não o histórico: no ABA o valor volta a A e o CAS passa; a saída é um carimbo de versão empacotado com o valor.
+
+## incidente-cotacao.log
+
+{{quiz:c5-incident-2}}
+
+## aba.md
+
+```md
+# ABA: o CAS olha o valor, não o histórico
+T1 lê **A**. T2 troca A por B e depois B de volta por A. O CAS de T1 vê A e passa.
+Num contador é inofensivo: 5 é 5.
+Numa pilha lock-free com nós reaproveitados, "o topo ainda é X" não garante o mesmo próximo nó: o CAS corrompe a pilha.
+Saída: um **carimbo de versão** que só cresce, empacotado com o valor num `AtomicU64` (digamos 32 bits cada) e comparado junto. A std não tem referência com carimbo.
+A saída segura de sempre é não fazer lock-free na mão: um `Mutex`, ou um crate testado.
+```
+
+```notes
+4 = "O endereço de um nó liberado pode ser entregue a um nó novo: o CAS vê o mesmo endereço e passa."
+5 = "O carimbo muda a cada escrita, então A, B, A deixa de parecer A."
+```
+
+```panel
+kind = "table"
+title = "Escolha a estrutura"
+header = ["Necessidade", "Use"]
+rows = [
+  ["um mapa compartilhado", "`Mutex<HashMap>`, em fatias quando disputar"],
+  ["um mapa ordenado compartilhado", "`Mutex<BTreeMap>`"],
+  ["um valor calculado uma vez e lido por todos", "`OnceLock`"],
 ]
 ```

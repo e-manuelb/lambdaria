@@ -1,0 +1,151 @@
+id = "js-values-and-control-flow"
+order = 2
+techniques = ["strict-equality-by-default", "nullish-for-defaults", "cents-and-bigint-for-exact-numbers"]
+topic = "fundamentals"
+
+[npc_look]
+skin = "#d9a066"
+hair = "#4a3b2a"
+shirt = "#b8860b"
+pants = "#3b3b4f"
+hat = "#f0db4f"
+glasses = true
+
+
+[[chapters]]
+index = 1
+prerequisites = ["js-first-program"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "tipos.js"
+role = "example"
+lang = "javascript"
+command = "node tipos.js"
+
+[[chapters.files]]
+name = "textos.js"
+role = "example"
+lang = "javascript"
+command = "node textos.js"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "flutuantes.js"
+role = "example"
+lang = "javascript"
+command = "node flutuantes.js"
+
+[[chapters.files]]
+name = "grandes.js"
+role = "example"
+lang = "javascript"
+command = "node grandes.js"
+
+[[chapters.files]]
+name = "incidente-id.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters.files]]
+name = "incidente-total.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-2"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "igualdade.js"
+role = "example"
+lang = "javascript"
+command = "node igualdade.js"
+
+[[chapters.files]]
+name = "verdade.js"
+role = "example"
+lang = "javascript"
+command = "node verdade.js"
+
+[[chapters.files]]
+name = "incidente-ambiente.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters.files]]
+name = "armadilha-total.js"
+role = "trap"
+lang = "javascript"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ausente.js"
+role = "example"
+lang = "javascript"
+command = "node ausente.js"
+
+[[chapters.files]]
+name = "fluxo.js"
+role = "example"
+lang = "javascript"
+command = "node fluxo.js"
+
+[[chapters.files]]
+name = "incidente-plano.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "armadilha-volume.js"
+role = "trap"
+lang = "javascript"
+slot = "c4-trap-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "utf16.js"
+role = "example"
+lang = "javascript"
+command = "node utf16.js"
+
+[[chapters.files]]
+name = "regiao.js"
+role = "example"
+lang = "javascript"
+command = "node regiao.js"

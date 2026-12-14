@@ -121,6 +121,77 @@ compactado: {b=2, c=1, d=1}
 31 = "Apagar não remove nada: grava uma tumba. O próximo capítulo explica por quê."
 ```
 
+```rust name=mini_lsm.rs
+use std::collections::{BTreeMap, VecDeque};
+
+const TUMBA: &str = "<tumba>";
+
+struct Lsm {
+    memtable: BTreeMap<String, String>,
+    // primeiro da fila = SSTable mais novo
+    sstables: VecDeque<BTreeMap<String, String>>,
+}
+
+impl Lsm {
+    fn put(&mut self, k: &str, v: &str) {
+        self.memtable.insert(k.to_string(), v.to_string());
+        if self.memtable.len() == 2 { // cheia: flush
+            let cheia = std::mem::take(&mut self.memtable);
+            self.sstables.push_front(cheia);
+        }
+    }
+
+    fn get(&self, k: &str) -> Option<&str> {
+        let mut v = self.memtable.get(k);
+        for t in &self.sstables { // do mais novo
+            if v.is_some() {
+                break;
+            }
+            v = t.get(k);
+        }
+        v.map(|s| s.as_str()).filter(|s| *s != TUMBA)
+    }
+}
+
+fn main() {
+    let mut lsm = Lsm {
+        memtable: BTreeMap::new(),
+        sstables: VecDeque::new(),
+    };
+    lsm.put("a", "1"); lsm.put("b", "1");
+    lsm.put("b", "2"); lsm.put("c", "1");
+    lsm.put("a", TUMBA); lsm.put("d", "1"); // apagar a
+    println!("SSTables: {}", lsm.sstables.len());
+    for k in ["a", "b", "c"] {
+        println!("{} = {:?}", k, lsm.get(k));
+    }
+    println!("b velho ainda no disco: {:?}",
+        lsm.sstables.back().unwrap().get("b"));
+    // compactacao: do mais velho ao mais novo
+    let mut junto = BTreeMap::new();
+    for t in lsm.sstables.iter().rev() {
+        junto.extend(t.clone());
+    }
+    junto.retain(|_, v| v != TUMBA);
+    println!("compactado: {:?}", junto);
+}
+```
+
+```output
+SSTables: 3
+a = None
+b = Some("2")
+c = Some("1")
+b velho ainda no disco: Some("1")
+compactado: {"b": "2", "c": "1", "d": "1"}
+```
+
+```notes
+15 = "**Flush**: `mem::take` move a memtable para a fila e deixa uma vazia no lugar. Daqui em diante, ninguém altera este SSTable."
+22 = "Do mais novo ao mais velho; o primeiro que tem a chave decide. Um filtro de Bloom por arquivo pula os que certamente não a têm."
+39 = "Apagar não remove nada: grava uma tumba. O próximo capítulo explica por quê."
+```
+
 # Apagar é escrever uma tumba
 
 - SSTable não muda: atualizar grava a versão nova, apagar grava uma tumba.
@@ -270,6 +341,75 @@ aleatória 1462 folhas,  68% cheias, 723 tocadas
 45 = "Semente fixa para repetir a saída; faz o papel do `UUID.randomUUID()`."
 ```
 
+```rust name=folhas.rs
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+
+const CAP: usize = 100; // chaves/folha
+
+// gerador fixo
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self, bits: u32) -> i32 {
+        self.0 = (self.0.wrapping_mul(0x5DEECE66D) + 0xB) & ((1 << 48) - 1);
+        (self.0 >> (48 - bits)) as i32
+    }
+
+    fn next_long(&mut self) -> i64 {
+        let hi = self.next(32) as i64;
+        (hi << 32).wrapping_add(self.next(32) as i64)
+    }
+}
+
+fn inserir(nome: &str, ks: &[i64]) {
+    // menor chave da folha -> a folha
+    let mut folhas: BTreeMap<i64, BTreeSet<i64>> = BTreeMap::new();
+    folhas.insert(i64::MIN, BTreeSet::new());
+    let mut tocadas = HashSet::new();
+    let n = ks.len();
+    for (i, &k) in ks.iter().enumerate() {
+        let inicio = *folhas.range(..=k).next_back().unwrap().0;
+        let ultima = *folhas.keys().next_back().unwrap();
+        let f = folhas.get_mut(&inicio).unwrap();
+        f.insert(k);
+        if i >= n - 1000 {
+            tocadas.insert(inicio);
+        }
+        if f.len() <= CAP {
+            continue;
+        }
+        let ponta = Some(&k) == f.iter().next_back() && inicio == ultima;
+        let meio = if ponta { k } else { *f.iter().nth(CAP / 2).unwrap() };
+        let nova = f.split_off(&meio);
+        folhas.insert(meio, nova);
+    }
+    let ocup = (100.0 * n as f64 / (folhas.len() * CAP) as f64).round();
+    println!("{:<9} {:4} folhas, {:3}% cheias, {:3} tocadas",
+        nome, folhas.len(), ocup, tocadas.len());
+}
+
+fn main() {
+    let n = 100_000;
+    let mut rnd = Rng((42 ^ 0x5DEECE66D) & ((1 << 48) - 1));
+    let cresce: Vec<i64> = (0..n).collect(); // bigint, v7
+    let sorteio: Vec<i64> = (0..n).map(|_| rnd.next_long()).collect(); // UUID v4
+    inserir("crescente", &cresce);
+    inserir("aleatoria", &sorteio);
+}
+```
+
+```output
+crescente 1000 folhas, 100% cheias,  11 tocadas
+aleatoria 1462 folhas,  68% cheias, 723 tocadas
+```
+
+```notes
+32 = "Folhas tocadas no fim: as páginas que precisam estar na memória."
+37 = "Split na ponta: a folha cheia fica cheia e a nova começa só com a chave nova. Sem folha meio vazia."
+38 = "Split no meio: duas folhas pela metade, no índice todo."
+51 = "Semente fixa, para repetir a saída; faz o papel de um UUID v4."
+```
+
 ```panel
 kind = "bars"
 title = "Folhas tocadas nos últimos 1.000 inserts"
@@ -363,6 +503,50 @@ abaixo de 600: {455=davi, 505=gil}
 7 = "Uma skip list: ordenada e segura para várias threads. Inserir e buscar custam O(log n) esperado."
 15 = "Sete threads gravam ao mesmo tempo, sem trava global. Cada put só mexe nos vizinhos do novo nó."
 18 = "O mapa já está em ordem: o top 3 é andar de trás para a frente."
+```
+
+```rust name=placar.rs
+use std::collections::BTreeMap;
+use std::sync::Mutex;
+use std::thread;
+
+fn main() {
+    // pontos -> jogador, sempre em ordem
+    let placar: Mutex<BTreeMap<u32, &str>> = Mutex::new(BTreeMap::new());
+    let jogadas = [("ana", 870), ("bia", 640), ("caio", 910),
+        ("davi", 455), ("eva", 780), ("fabio", 720), ("gil", 505)];
+    thread::scope(|s| {
+        for (nome, pts) in jogadas {
+            let placar = &placar;
+            s.spawn(move || {
+                placar.lock().unwrap().insert(pts, nome);
+            });
+        }
+    }); // o scope espera todas as threads
+
+    let placar = placar.into_inner().unwrap();
+    let top: Vec<_> = placar.iter().rev().take(3).collect();
+    println!("top 3: {:?}", top);
+    println!("de 600 a 800: {:?}",
+        placar.range(600..=800).collect::<Vec<_>>());
+    println!("abaixo de 600: {:?}",
+        placar.range(..600).collect::<Vec<_>>());
+    println!("1o acima de 700: {:?}",
+        placar.range(700..).next().map(|(k, _)| k));
+}
+```
+
+```output
+top 3: [(910, "caio"), (870, "ana"), (780, "eva")]
+de 600 a 800: [(640, "bia"), (720, "fabio"), (780, "eva")]
+abaixo de 600: [(455, "davi"), (505, "gil")]
+1o acima de 700: Some(720)
+```
+
+```notes
+7 = "Um `BTreeMap` atrás de um `Mutex`: a std do Rust não tem skip list concorrente (ela vem em crates como a crossbeam-skiplist). Inserir e buscar custam O(log n)."
+13 = "Sete threads gravam, mas o `Mutex` faz um `insert` de cada vez: aqui a trava é global, ao contrário da skip list."
+20 = "O mapa já está em ordem: o top 3 é andar de trás para a frente."
 ```
 
 ```panel

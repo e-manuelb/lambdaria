@@ -25,6 +25,11 @@ role = "example"
 lang = "java"
 command = "java CountMin.java"
 
+[[chapters.files.variants]]
+track = "rust"
+name = "contagem_min.rs"
+command = "cargo run --bin contagem_min"
+
 [[chapters.files]]
 name = "incidente-ratelimit.log"
 role = "incident"
@@ -45,6 +50,11 @@ role = "example"
 lang = "java"
 command = "java SpaceSaving.java"
 
+[[chapters.files.variants]]
+track = "rust"
+name = "espaco_poupado.rs"
+command = "cargo run --bin espaco_poupado"
+
 [[chapters.files]]
 name = "armadilha.java"
 role = "trap"
@@ -64,6 +74,11 @@ name = "Reservatorio.java"
 role = "example"
 lang = "java"
 command = "java Reservatorio.java"
+
+[[chapters.files.variants]]
+track = "rust"
+name = "reservatorio.rs"
+command = "cargo run --bin reservatorio"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -100,6 +115,11 @@ name = "Mesclar.java"
 role = "example"
 lang = "java"
 command = "java Mesclar.java"
+
+[[chapters.files.variants]]
+track = "rust"
+name = "mesclar.rs"
+command = "cargo run --bin mesclar"
 
 [[chapters.files]]
 name = "incidente-validar.log"
