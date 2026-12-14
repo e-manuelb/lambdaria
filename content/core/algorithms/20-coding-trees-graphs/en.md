@@ -121,6 +121,90 @@ valid BST: false
 35 = "The left side inherits the node as its ceiling: everything below it must be smaller."
 ```
 
+```rust name=tree.rs
+use std::collections::VecDeque;
+
+type Link = Option<Box<Node>>;
+
+struct Node {
+    val: i32,
+    left: Link,
+    right: Link,
+}
+
+fn node(val: i32, left: Link, right: Link) -> Link {
+    Some(Box::new(Node { val, left, right }))
+}
+
+fn leaf(v: i32) -> Link {
+    node(v, None, None)
+}
+
+fn max_depth(r: &Link) -> usize {
+    match r {
+        None => 0,
+        Some(n) => 1 + max_depth(&n.left).max(max_depth(&n.right)),
+    }
+}
+
+fn level_order(root: &Link) -> Vec<Vec<i32>> {
+    let mut out = Vec::new();
+    let mut queue: VecDeque<&Node> = VecDeque::new();
+    if let Some(r) = root {
+        queue.push_back(r);
+    }
+    while !queue.is_empty() {
+        let mut level = Vec::new();
+        for _ in 0..queue.len() {
+            let x = queue.pop_front().unwrap();
+            level.push(x.val);
+            if let Some(l) = &x.left {
+                queue.push_back(l);
+            }
+            if let Some(r) = &x.right {
+                queue.push_back(r);
+            }
+        }
+        out.push(level);
+    }
+    out
+}
+
+fn valid(r: &Link, min: i64, max: i64) -> bool {
+    let Some(n) = r else { return true };
+    let v = n.val as i64;
+    if v <= min || v >= max {
+        return false;
+    }
+    valid(&n.left, min, v) && valid(&n.right, v, max)
+}
+
+fn main() {
+    let t = node(
+        3,
+        node(5, leaf(6), node(2, leaf(7), leaf(4))),
+        node(1, leaf(0), leaf(8)),
+    );
+    println!("{:?}", level_order(&t));
+    println!("height: {}", max_depth(&t));
+    let bst = node(5, node(3, None, leaf(6)), None);
+    let ok = valid(&bst, i64::MIN, i64::MAX);
+    println!("valid BST: {ok}");
+}
+```
+
+```output
+[[3], [5, 1], [6, 2, 0, 8], [7, 4]]
+height: 4
+valid BST: false
+```
+
+```notes
+22 = "Each call uses the thread's fixed stack. A chain-shaped tree overflows it. An explicit stack (`Vec`) puts the frontier on the heap."
+34 = "Read once: `queue.len()` is evaluated before the loop, so it is the size of the level."
+55 = "The left side inherits the node as its ceiling: everything below it must be smaller."
+```
+
 ## armadilha.java
 
 {{quiz:c1-trap-1}}
@@ -234,6 +318,73 @@ on dequeue: dist 58, add 1741
 28 = "Mark here, on enqueue: the cell doesn't go in again. The answer is the same, but the queue stays almost half the size."
 ```
 
+```rust name=grid.rs
+use std::collections::VecDeque;
+
+fn steps(g: &[Vec<u8>], early: bool) -> (i32, usize) {
+    let (rows, cols) = (g.len(), g[0].len());
+    let mut dist = vec![vec![-1; cols]; rows];
+    let mut queue = VecDeque::new();
+    queue.push_back((0usize, 0usize, 0));
+    let mut adds = 1;
+    if early {
+        dist[0][0] = 0;
+    }
+    while let Some((r0, c0, d0)) = queue.pop_front() {
+        if !early {
+            if dist[r0][c0] >= 0 {
+                continue;
+            }
+            dist[r0][c0] = d0;
+        }
+        if r0 == rows - 1 && c0 == cols - 1 {
+            return (d0, adds);
+        }
+        for (dr, dc) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+            let (r, c) = (r0 as isize + dr, c0 as isize + dc);
+            if r < 0 || r >= rows as isize || c < 0 || c >= cols as isize {
+                continue;
+            }
+            let (r, c) = (r as usize, c as usize);
+            if g[r][c] == b'#' || dist[r][c] >= 0 {
+                continue;
+            }
+            if early {
+                dist[r][c] = d0 + 1;
+            }
+            queue.push_back((r, c, d0 + 1));
+            adds += 1;
+        }
+    }
+    (-1, adds)
+}
+
+fn open(n: usize) -> Vec<Vec<u8>> {
+    vec![vec![b'.'; n]; n]
+}
+
+fn main() {
+    let m = ["..#.", ".##.", "....", "#.#."];
+    let p: Vec<Vec<u8>> = m.iter().map(|s| s.bytes().collect()).collect();
+    println!("4x4: {}", steps(&p, true).0);
+    for early in [true, false] {
+        let (d, adds) = steps(&open(30), early);
+        let when = if early { "on enqueue" } else { "on dequeue" };
+        println!("{when}: dist {d}, add {adds}");
+    }
+}
+```
+
+```output
+4x4: 6
+on enqueue: dist 58, add 900
+on dequeue: dist 58, add 1741
+```
+
+```notes
+32 = "Mark here, on enqueue: the cell doesn't go in again. The answer is the same, but the queue stays almost half the size."
+```
+
 ## Network.java
 
 ```java
@@ -293,6 +444,58 @@ time to reach all: 3
 
 ```notes
 24 = "Removing the stale one from the queue with remove(Object) is O(n): don't. Skipping is O(1)."
+```
+
+```rust name=network.rs
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
+
+// t[i] = (from, to, weight)
+fn time(t: &[(usize, usize, i32)], n: usize, k: usize) -> i32 {
+    let mut adj = vec![Vec::new(); n + 1];
+    for &(a, b, w) in t {
+        adj[a].push((b, w));
+    }
+    let mut dist = vec![i32::MAX; n + 1];
+    dist[k] = 0;
+    let mut pq = BinaryHeap::new();
+    pq.push(Reverse((0, k)));
+    while let Some(Reverse((d, u))) = pq.pop() {
+        if d > dist[u] {
+            println!("skipped ({u}, {d}): dist[{u}] is already {}", dist[u]);
+            continue;
+        }
+        for &(v, w) in &adj[u] {
+            let nd = dist[u] + w;
+            if nd < dist[v] {
+                dist[v] = nd;
+                pq.push(Reverse((nd, v)));
+            }
+        }
+    }
+    let mut max = 0;
+    for i in 1..=n {
+        if dist[i] == i32::MAX {
+            return -1;
+        }
+        max = max.max(dist[i]);
+    }
+    max
+}
+
+fn main() {
+    let network = [(1, 2, 7), (1, 3, 2), (3, 2, 1)];
+    println!("time to reach all: {}", time(&network, 3, 1));
+}
+```
+
+```output
+skipped (2, 7): dist[2] is already 3
+time to reach all: 3
+```
+
+```notes
+15 = "Removing the stale one from the heap with `retain` is O(n): don't. Skipping is O(1)."
 ```
 
 # Dependencies: in-degree zero and cycles
@@ -366,6 +569,50 @@ with cycle: [0, 3], 2 of 4
 ```notes
 11 = "Edge b → a: b comes first. Swapping p[0] and p[1] flips the whole order."
 24 = "Fewer than n elements: a cycle is left."
+```
+
+```rust name=katas.rs
+use std::collections::VecDeque;
+
+// pre[i] = (a, b): to train a, you need b
+fn order(n: usize, pre: &[(usize, usize)]) -> Vec<usize> {
+    let mut adj = vec![Vec::new(); n];
+    let mut degree = vec![0; n];
+    for &(a, b) in pre {
+        adj[b].push(a);
+        degree[a] += 1;
+    }
+    let mut queue: VecDeque<usize> = (0..n).filter(|&i| degree[i] == 0).collect();
+    let mut out = Vec::new();
+    while let Some(u) = queue.pop_front() {
+        out.push(u);
+        for &v in &adj[u] {
+            degree[v] -= 1;
+            if degree[v] == 0 {
+                queue.push_back(v);
+            }
+        }
+    }
+    out // fewer than n: there is a cycle
+}
+
+fn main() {
+    let katas = [(1, 0), (2, 0), (3, 1), (3, 2)];
+    println!("order: {:?}", order(4, &katas));
+    let cycle = [(1, 0), (2, 1), (1, 2), (3, 0)];
+    let o = order(4, &cycle);
+    println!("with cycle: {:?}, {} of 4", o, o.len());
+}
+```
+
+```output
+order: [0, 1, 2, 3]
+with cycle: [0, 3], 2 of 4
+```
+
+```notes
+8 = "Edge b → a: b comes first. Swapping `a` and `b` flips the whole order."
+22 = "Fewer than n elements: a cycle is left."
 ```
 
 ## incidente-beans.log
@@ -485,6 +732,84 @@ pair (5, 3): already the same
 30 = "The smaller hangs from the larger: the tree grows slowly and find stays short."
 ```
 
+```rust name=accounts.rs
+struct UnionFind {
+    parent: Vec<usize>,
+    size: Vec<usize>,
+    groups: usize,
+}
+
+impl UnionFind {
+    fn new(n: usize) -> Self {
+        UnionFind { parent: (0..n).collect(), size: vec![1; n], groups: n }
+    }
+
+    fn find(&mut self, mut x: usize) -> usize {
+        while self.parent[x] != x {
+            self.parent[x] = self.parent[self.parent[x]];
+            x = self.parent[x];
+        }
+        x
+    }
+
+    fn union(&mut self, a: usize, b: usize) -> bool {
+        let (mut ra, mut rb) = (self.find(a), self.find(b));
+        if ra == rb {
+            return false;
+        }
+        if self.size[ra] < self.size[rb] {
+            std::mem::swap(&mut ra, &mut rb);
+        }
+        self.parent[rb] = ra;
+        self.size[ra] += self.size[rb];
+        self.groups -= 1;
+        true
+    }
+}
+
+fn main() {
+    let mut uf = UnionFind::new(6);
+    let pairs = [
+        (0, 1, "CPF"),
+        (1, 2, "email"),
+        (3, 4, "phone"),
+        (4, 5, "CPF"),
+        (5, 3, "email"),
+    ];
+    for (a, b, by) in pairs {
+        if uf.union(a, b) {
+            println!("{a} and {b} ({by}): {} groups", uf.groups);
+        } else {
+            println!("pair ({a}, {b}): already the same");
+        }
+    }
+    let mut g: Vec<(usize, Vec<usize>)> = Vec::new();
+    for i in 0..6 {
+        let root = uf.find(i);
+        match g.iter_mut().find(|(r, _)| *r == root) {
+            Some((_, members)) => members.push(i),
+            None => g.push((root, vec![i])),
+        }
+    }
+    let values: Vec<&Vec<usize>> = g.iter().map(|(_, m)| m).collect();
+    println!("{:?}", values);
+}
+```
+
+```output
+0 and 1 (CPF): 5 groups
+1 and 2 (email): 4 groups
+3 and 4 (phone): 3 groups
+4 and 5 (CPF): 2 groups
+pair (5, 3): already the same
+[[0, 1, 2], [3, 4, 5]]
+```
+
+```notes
+14 = "Compression: each step skips a level, and the path gets shorter for next time."
+25 = "The smaller hangs from the larger: the tree grows slowly and `find` stays short."
+```
+
 ## armadilha.java
 
 {{quiz:c4-trap-1}}
@@ -539,6 +864,41 @@ no limit (Dijkstra): 3
 
 ```notes
 10 = "Without the copy, the same round uses two edges: the flight with 1 stop becomes a path with 3 flights."
+```
+
+```rust name=flights.rs
+fn price(n: usize, flights: &[[i32; 3]], src: usize, dst: usize, k: usize, copy: bool) -> i32 {
+    let mut dist = vec![i32::MAX; n];
+    dist[src] = 0;
+    for _ in 0..=k {
+        let prev = copy.then(|| dist.clone());
+        for &[a, b, w] in flights {
+            let (a, b) = (a as usize, b as usize);
+            let from = prev.as_ref().map_or(dist[a], |p| p[a]);
+            if from != i32::MAX && from + w < dist[b] {
+                dist[b] = from + w;
+            }
+        }
+    }
+    if dist[dst] == i32::MAX { -1 } else { dist[dst] }
+}
+
+fn main() {
+    let v = [[0, 1, 1], [1, 2, 1], [2, 3, 1], [0, 3, 10]];
+    println!("with copy, 1 stop: {}", price(4, &v, 0, 3, 1, true));
+    println!("without copy, 1 stop: {}", price(4, &v, 0, 3, 1, false));
+    println!("no limit (Dijkstra): {}", price(4, &v, 0, 3, 4, true));
+}
+```
+
+```output
+with copy, 1 stop: 10
+without copy, 1 stop: 3
+no limit (Dijkstra): 3
+```
+
+```notes
+8 = "Without the copy, the same round uses two edges: the flight with 1 stop becomes a path with 3 flights."
 ```
 
 ```panel

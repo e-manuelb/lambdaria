@@ -97,6 +97,44 @@ null
 23 = "int[] as a key does not work: an array does not override equals/hashCode."
 ```
 
+```rust name=anagrams.rs
+use std::collections::HashMap;
+
+fn group(ws: &[&str]) -> Vec<Vec<String>> {
+    let mut index: HashMap<[u8; 26], usize> = HashMap::new();
+    let mut groups: Vec<Vec<String>> = Vec::new();
+    for w in ws {
+        let mut counts = [0u8; 26];
+        for b in w.bytes() {
+            counts[(b - b'a') as usize] += 1;
+        }
+        let at = *index.entry(counts).or_insert_with(|| {
+            groups.push(Vec::new());
+            groups.len() - 1
+        });
+        groups[at].push(w.to_string());
+    }
+    groups
+}
+
+fn main() {
+    println!("{:?}", group(&["eat", "tea", "tan", "ate", "nat", "bat"]));
+    let mut m: HashMap<[i32; 2], &str> = HashMap::new();
+    m.insert([1, 0], "a");
+    println!("{:?}", m.get(&[1, 0]));
+}
+```
+
+```output
+[["eat", "tea", "ate"], ["tan", "nat"], ["bat"]]
+Some("a")
+```
+
+```notes
+9 = "The index is the count: no hash, no boxing."
+24 = "In Rust an array is a value: `[i32; 2]` is a key as is."
+```
+
 ```panel
 kind = "table"
 title = "Counting letters"
@@ -197,6 +235,55 @@ window:       2 subarrays
 20 = "The premise: removing from the start lowers the sum. The −7 breaks that."
 ```
 
+```rust name=subarray_sum.rs
+use std::collections::HashMap;
+
+fn prefix(a: &[i32], k: i64) -> usize {
+    let mut m: HashMap<i64, usize> = HashMap::new();
+    m.insert(0, 1); // empty prefix
+    let (mut p, mut total) = (0i64, 0);
+    for &x in a {
+        p += x as i64;
+        total += m.get(&(p - k)).copied().unwrap_or(0);
+        *m.entry(p).or_insert(0) += 1;
+    }
+    total
+}
+
+fn window(a: &[i32], k: i64) -> usize {
+    let (mut start, mut sum, mut total) = (0, 0i64, 0);
+    for end in 0..a.len() {
+        sum += a[end] as i64;
+        while sum > k && start <= end {
+            sum -= a[start] as i64;
+            start += 1;
+        }
+        if sum == k && start <= end {
+            total += 1;
+        }
+    }
+    total
+}
+
+fn main() {
+    let hits = [3, 4, -7, 1, 3, 3, 1, -4];
+    println!("prefix + map: {} subarrays", prefix(&hits, 7));
+    println!("window:       {} subarrays", window(&hits, 7));
+}
+```
+
+```output
+prefix + map: 4 subarrays
+window:       2 subarrays
+```
+
+```notes
+5 = "The empty prefix."
+8 = "With 10⁵ values of up to 10⁹, use `i64`: `i32` panics in debug and wraps in release."
+9 = "Look up BEFORE recording."
+19 = "The premise: removing from the start lowers the sum. The −7 breaks that."
+```
+
 ## incidente-conciliacao.log
 
 {{quiz:c2-incident-1}}
@@ -285,6 +372,47 @@ public class NoRepeats {
 ```notes
 12 = "The trap's fix: a repeat outside the window does not move the start."
 17 = "Keeps the largest size seen. The start moved at most n times in total: that is what makes the loop O(n)."
+```
+
+```rust name=no_repeats.rs
+use std::collections::HashMap;
+
+fn longest(s: &str) -> (usize, usize) {
+    let mut last: HashMap<char, usize> = HashMap::new();
+    let (mut start, mut best, mut steps) = (0, 0, 0);
+    for (end, c) in s.chars().enumerate() {
+        if let Some(&v) = last.get(&c)
+            && v >= start
+        {
+            steps += v + 1 - start;
+            start = v + 1;
+        }
+        last.insert(c, end);
+        best = best.max(end - start + 1);
+    }
+    (best, steps)
+}
+
+fn main() {
+    for s in ["abcabcbb", "abba", ""] {
+        let (r, steps) = longest(s);
+        println!(
+            "\"{s}\" -> {r} (n={}, start moved {steps})",
+            s.chars().count()
+        );
+    }
+}
+```
+
+```output
+"abcabcbb" -> 3 (n=8, start moved 7)
+"abba" -> 2 (n=4, start moved 2)
+"" -> 0 (n=0, start moved 0)
+```
+
+```notes
+8 = "The trap's fix: a repeat outside the window does not move the start."
+14 = "Keeps the largest size seen. The start moved at most n times in total: that is what makes the loop O(n)."
 ```
 
 ```panel
@@ -397,6 +525,75 @@ public class ThreeSum {
 29 = "After a hit, the two whiles skip over the repeats."
 ```
 
+```rust name=three_sum.rs
+use std::cmp::Ordering;
+
+fn two_sorted(a: &[i32], target: i32) -> Vec<usize> {
+    let (mut left, mut right) = (0, a.len().saturating_sub(1));
+    while left < right {
+        let sum = a[left] + a[right];
+        if sum == target {
+            return vec![left + 1, right + 1];
+        }
+        if sum < target {
+            left += 1;
+        } else {
+            right -= 1;
+        }
+    }
+    vec![]
+}
+
+fn three_sum(nums: &[i32]) -> Vec<Vec<i32>> {
+    let mut a = nums.to_vec(); // keeps the original
+    a.sort();
+    let mut out = Vec::new();
+    for i in 0..a.len().saturating_sub(2) {
+        if i > 0 && a[i] == a[i - 1] {
+            continue;
+        }
+        let (mut left, mut right) = (i + 1, a.len() - 1);
+        while left < right {
+            match (a[i] + a[left] + a[right]).cmp(&0) {
+                Ordering::Less => left += 1,
+                Ordering::Greater => right -= 1,
+                Ordering::Equal => {
+                    out.push(vec![a[i], a[left], a[right]]);
+                    while left < right && a[left] == a[left + 1] {
+                        left += 1;
+                    }
+                    while left < right && a[right] == a[right - 1] {
+                        right -= 1;
+                    }
+                    left += 1;
+                    right -= 1;
+                }
+            }
+        }
+    }
+    out
+}
+
+fn main() {
+    println!("{:?}", two_sorted(&[2, 7, 11, 15], 9));
+    println!("{:?}", three_sum(&[-1, 0, 1, 2, -1, -4]));
+    println!("{:?}", three_sum(&[0, 0, 0, 0]));
+}
+```
+
+```output
+[1, 2]
+[[-1, -1, 2], [-1, 0, 1]]
+[[0, 0, 0]]
+```
+
+```notes
+10 = "Each step discards an index for good."
+20 = "Copy before sorting: a `&[i32]` cannot be sorted in place, and the compiler already protects the caller's data."
+24 = "Same first number, same triples."
+34 = "After a hit, the two whiles skip over the repeats."
+```
+
 # Going deeper: what the interviewer digs into
 
 - Longest subarray with sum k: the map keeps the first position (putIfAbsent) and starts at {0: -1}.
@@ -483,4 +680,53 @@ floorMod: 7
 ```notes
 6 = "The empty prefix sits \"before\" index 0."
 24 = "In Java, % follows the sign of the dividend: -3 % 5 gives -3, not 2. The negative remainder becomes another key: 4 instead of 7."
+```
+
+```rust name=variations.rs
+use std::collections::HashMap;
+
+fn longest_subarray(nums: &[i32], k: i64) -> isize {
+    let mut first: HashMap<i64, isize> = HashMap::new();
+    first.insert(0, -1);
+    let (mut p, mut best) = (0i64, 0);
+    for (i, &x) in nums.iter().enumerate() {
+        p += x as i64;
+        if let Some(&start) = first.get(&(p - k)) {
+            best = best.max(i as isize - start);
+        }
+        first.entry(p).or_insert(i as isize);
+    }
+    best
+}
+
+fn divisible(nums: &[i32], k: i32, euclid: bool) -> i32 {
+    let mut remainders: HashMap<i32, i32> = HashMap::new();
+    remainders.insert(0, 1);
+    let (mut p, mut total) = (0, 0);
+    for &x in nums {
+        p = if euclid { (p + x).rem_euclid(k) } else { (p + x) % k };
+        total += remainders.get(&p).copied().unwrap_or(0);
+        *remainders.entry(p).or_insert(0) += 1;
+    }
+    total
+}
+
+fn main() {
+    println!("longest: {}", longest_subarray(&[1, -1, 5, -2, 3], 3));
+    let a = [4, 5, 0, -2, -3, 1];
+    println!("rem_euclid: {}", divisible(&a, 5, true));
+    println!("%:          {}", divisible(&a, 5, false));
+}
+```
+
+```output
+longest: 4
+rem_euclid: 7
+%:          4
+```
+
+```notes
+5 = "The empty prefix sits \"before\" index 0."
+12 = "`or_insert` is the putIfAbsent of the entry API: the first position wins."
+22 = "`%` is the remainder in Rust and follows the dividend's sign: -3 % 5 gives -3. The negative remainder becomes another key: 4 instead of 7."
 ```
