@@ -1,0 +1,140 @@
+id = "python-error-modeling"
+order = 3
+techniques = ["domain-exception-hierarchy", "except-star-for-groups", "logger-exception-keeps-traceback", "no-secrets-in-error-messages"]
+topic = "errors"
+
+[npc_look]
+skin = "#c68642"
+hair = "#4b3621"
+shirt = "#5b7f3a"
+pants = "#3d3d5c"
+hat = "#d4a017"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["python-exceptions", "python-dataclasses-and-enums"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "porto.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "tonelagem.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "incidente_ordem.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "cupom.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "idade.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "armadilha_sentinela.py"
+role = "trap"
+lang = "python"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "lote.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "notas.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "incidente_grupo.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "relatorio.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "niveis.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "armadilha_senha.py"
+role = "trap"
+lang = "python"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incidente_texto.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "antigo.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "formulario.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "incidente_formulario.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
