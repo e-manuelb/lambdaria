@@ -36,10 +36,10 @@ role = "idea"
 lang = "md"
 
 [[chapters.files]]
-name = "Chain.java"
+name = "Cadeia.java"
 role = "example"
 lang = "java"
-command = "java Chain.java"
+command = "java Cadeia.java"
 
 [[chapters.files]]
 name = "trap-sizing.java"
@@ -63,10 +63,10 @@ role = "idea"
 lang = "md"
 
 [[chapters.files]]
-name = "Page.java"
+name = "Pagina.java"
 role = "example"
 lang = "java"
-command = "java Page.java"
+command = "java Pagina.java"
 
 [[chapters.files]]
 name = "trap-all-rows.java"

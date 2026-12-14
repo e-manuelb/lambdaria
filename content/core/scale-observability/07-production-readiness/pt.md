@@ -96,27 +96,27 @@ steps = [
 ]
 ```
 
-## Chain.java
+## Cadeia.java
 
 ```java
-public class Chain {
-    static final int CAP = 100; // req/s por instancia
+public class Cadeia {
+    static final int LIMITE = 100; // req/s por instancia
 
-    static void lose(int n, int peak) {
-        int share = peak / (n - 1);
+    static void perde(int n, int pico) {
+        int parte = pico / (n - 1);
         System.out.printf("%d instancias, pico %d: %d cada%n",
-            n, peak, share);
-        System.out.println(share <= CAP
+            n, pico, parte);
+        System.out.println(parte <= LIMITE
             ? "  sobreviventes aguentam"
             : "  sobreviventes caem: nenhuma sobra");
     }
 
     public static void main(String[] args) {
-        lose(4, 280);
-        lose(4, 340);
+        perde(4, 280);
+        perde(4, 340);
         for (int n = 2; n <= 5; n++)
             System.out.printf("n=%d aguenta %d apos uma perda%n",
-                n, (n - 1) * CAP);
+                n, (n - 1) * LIMITE);
     }
 }
 ```
@@ -181,30 +181,30 @@ rows = [
 ]
 ```
 
-## Page.java
+## Pagina.java
 
 ```java
 import java.util.Locale;
 
-public class Page {
-    static final int MAX = 100;
-    static final int ROW = 2_000; // bytes, ilustrativo
+public class Pagina {
+    static final int MAXIMO = 100;
+    static final int LINHA = 2_000; // bytes, ilustrativo
 
-    static long fetched(long table, boolean capped) {
-        return capped ? Math.min(table, MAX + 1) : table;
+    static long buscadas(long tabela, boolean limitado) {
+        return limitado ? Math.min(tabela, MAXIMO + 1) : tabela;
     }
 
-    static long kb(long rows) {
-        return rows * ROW / 1000;
+    static long kbs(long linhas) {
+        return linhas * LINHA / 1000;
     }
 
     public static void main(String[] args) {
         Locale.setDefault(Locale.of("pt", "BR"));
         for (long t : new long[] {50, 20_000, 5_000_000}) {
             System.out.printf("tabela %,d: aberta %,d KB%n",
-                t, kb(fetched(t, false)));
+                t, kbs(buscadas(t, false)));
             System.out.printf("  limitada %,d KB, mais=%b%n",
-                kb(fetched(t, true)), t > MAX);
+                kbs(buscadas(t, true)), t > MAXIMO);
         }
     }
 }
@@ -220,7 +220,7 @@ tabela 5.000.000: aberta 10.000.000 KB
 ```
 
 ```notes
-8 = "MAX + 1: a linha extra só prova que há mais. Ela não vai para o chamador."
+8 = "MAXIMO + 1: a linha extra só prova que há mais. Ela não vai para o chamador."
 ```
 
 ## trap-all-rows.java
