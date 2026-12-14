@@ -445,6 +445,7 @@ battle-coffee-none = Sem café
 battle-canvas-aria = { $boss }, chefe da ilha { $island }
 battle-boss-uses = { $boss } usa { $attack }!
 battle-boss-asks = { $boss } faz uma pergunta.
+battle-attack-of = Ataque { $i } de { $n }
 battle-boss-hit = { $boss } perdeu 1 de vida.
 battle-wrong-cost = −25
 battle-come-back = Este vai voltar.
