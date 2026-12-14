@@ -1,0 +1,131 @@
+id = "go-functions-and-multiple-returns"
+order = 3
+techniques = ["check-ok-on-lookup", "explicit-return-over-naked", "assign-not-redeclare-in-inner-block"]
+topic = "fundamentals"
+
+[npc_look]
+skin = "#b9825a"
+hair = "#241a1a"
+shirt = "#3d7d5c"
+pants = "#40405a"
+hat = "#d19a3a"
+glasses = false
+
+[[chapters]]
+index = 1
+prerequisites = ["go-types-and-control-flow"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "dividir.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "parte_solta.go"
+role = "example"
+lang = "go"
+command = "go build parte_solta.go"
+
+[[chapters.files]]
+name = "incidente_troca.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+prerequisites = ["go-types-and-control-flow#1"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "busca.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "metade.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "incidente_desconto_zero.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+prerequisites = ["go-types-and-control-flow#4"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "nomeados.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "variadica.go"
+role = "example"
+lang = "go"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "sombra.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "sombra_erro.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "armadilha_sombra.go"
+role = "trap"
+lang = "go"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incidente_sombra.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "funcao_valor.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "tabela_ops.go"
+role = "example"
+lang = "go"

@@ -1,0 +1,136 @@
+id = "go-types-and-control-flow"
+order = 2
+techniques = ["int-wide-enough-or-big", "multiply-before-integer-division", "append-only-iota-enums"]
+topic = "fundamentals"
+
+[npc_look]
+skin = "#c68642"
+hair = "#2b2b2b"
+shirt = "#00a29c"
+pants = "#3b3b4f"
+hat = "#f2c14e"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["go-first-program"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "valores_zero.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "declarar.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "incidente-percentual.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "constantes.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "estouro.go"
+role = "example"
+lang = "go"
+command = "go build estouro.go"
+
+[[chapters.files]]
+name = "incidente-status.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "volta.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "tipos_mistos.go"
+role = "example"
+lang = "go"
+command = "go build tipos_mistos.go"
+
+[[chapters.files]]
+name = "incidente-saldo.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters.files]]
+name = "armadilha-contador.go"
+role = "trap"
+lang = "go"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "lacos.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "escolhas.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "armadilha-semana.go"
+role = "trap"
+lang = "go"
+slot = "c4-trap-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "conferido.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "numeros_grandes.go"
+role = "example"
+lang = "go"
