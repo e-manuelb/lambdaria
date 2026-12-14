@@ -109,6 +109,66 @@ put    actual 1  estimated 1
 30 = "head: actual 1, estimated 4. The rare one suffers most."
 ```
 
+```rust name=count_min.rs
+use std::collections::BTreeMap;
+
+const D: usize = 3;
+const W: usize = 8; // 3 x 8
+const SEED: [u32; D] = [11, 23, 47];
+
+fn pos(l: usize, k: &str) -> usize {
+    let mut h: u32 = 0x811c9dc5 ^ SEED[l];
+    for b in k.bytes() {
+        h = (h ^ b as u32).wrapping_mul(0x01000193);
+    }
+    h = h.wrapping_mul(0x9E3779B1);
+    ((h ^ (h >> 15)) % W as u32) as usize
+}
+
+fn add(t: &mut [[u64; W]; D], k: &str) {
+    for l in 0..D {
+        t[l][pos(l, k)] += 1;
+    }
+}
+
+fn estimate(t: &[[u64; W]; D], k: &str) -> u64 {
+    let mut m = u64::MAX;
+    for l in 0..D {
+        m = m.min(t[l][pos(l, k)]);
+    }
+    m
+}
+
+fn main() {
+    let stream = "get get post get put get post del get patch get post head opt";
+    let mut t = [[0u64; W]; D];
+    let mut actual = BTreeMap::new();
+    for k in stream.split(' ') {
+        add(&mut t, k);
+        *actual.entry(k).or_insert(0) += 1;
+    }
+    for (k, v) in &actual {
+        println!("{:<6} actual {}  estimated {}", k, v, estimate(&t, k));
+    }
+}
+```
+
+```output
+del    actual 1  estimated 2
+get    actual 6  estimated 7
+head   actual 1  estimated 1
+opt    actual 1  estimated 1
+patch  actual 1  estimated 2
+post   actual 3  estimated 3
+put    actual 1  estimated 1
+```
+
+```notes
+4 = "8 columns is little on purpose: that way the collisions show up."
+25 = "Every cell holds the actual count plus intruders. The smallest has the fewest."
+39 = "del: actual 1, estimated 2. The rare one suffers most: +1 doubles its count."
+```
+
 ```panel
 kind = "bars"
 title = "Error on the page (1 million hits)"
@@ -212,6 +272,57 @@ pie    4 (error ≤ 3) · actual 1
 23 = "pie entered with 4 and error 3: the actual count lies between 4 − 3 = 1 and 4."
 ```
 
+```rust name=space_saving.rs
+use std::collections::BTreeMap;
+
+const K: usize = 3; // spots on the board
+
+// item -> (count, error)
+fn add(c: &mut BTreeMap<String, (u64, u64)>, x: &str) {
+    if let Some(v) = c.get_mut(x) {
+        v.0 += 1;
+        return;
+    }
+    if c.len() < K {
+        c.insert(x.to_string(), (1, 0));
+        return;
+    }
+    let mut smallest = String::new();
+    let mut min = u64::MAX;
+    for (k, v) in c.iter() {
+        if v.0 < min {
+            min = v.0;
+            smallest = k.clone();
+        }
+    }
+    c.remove(&smallest);
+    c.insert(x.to_string(), (min + 1, min));
+}
+
+fn main() {
+    let stream = "coffee bread coffee juice coffee bread coffee juice coffee bread coffee cake pie tea";
+    let mut c = BTreeMap::new();
+    let mut actual: BTreeMap<&str, u64> = BTreeMap::new();
+    for x in stream.split(' ') {
+        add(&mut c, x);
+        *actual.entry(x).or_insert(0) += 1;
+    }
+    for (x, v) in &c {
+        println!("{:<6} {} (error <= {}) - actual {}", x, v.0, v.1, actual[x.as_str()]);
+    }
+}
+```
+
+```output
+coffee 6 (error <= 0) - actual 6
+pie    4 (error <= 3) - actual 1
+tea    4 (error <= 3) - actual 1
+```
+
+```notes
+24 = "pie entered with 4 and error 3: the actual count lies between 4 − 3 = 1 and 4."
+```
+
 ```panel
 kind = "list"
 title = "Who has the guarantee"
@@ -301,6 +412,66 @@ max: 20297
 ```notes
 11 = "i starts at 0: drawing among i + 1 positions is the same as k/i counting from 1."
 29 = "The 1st and the last have the same chance: that is what \"uniform\" means."
+```
+
+```rust name=reservoir.rs
+// pseudo-random generator with a fixed seed (xorshift64)
+struct Generator(u64);
+
+impl Generator {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+    // integer in 0..n
+    fn below(&mut self, n: usize) -> usize {
+        (self.next() % n as u64) as usize
+    }
+}
+
+// k uniform items from a stream of n items
+fn reservoir(n: usize, k: usize, r: &mut Generator) -> Vec<usize> {
+    let mut res = vec![0; k];
+    for i in 0..n {
+        if i < k {
+            res[i] = i;
+        } else {
+            let j = r.below(i + 1);
+            if j < k {
+                res[j] = i;
+            }
+        }
+    }
+    res
+}
+
+fn main() {
+    let mut r = Generator(2026);
+    let mut times = [0u64; 100];
+    for _ in 0..200_000 {
+        for x in reservoir(100, 10, &mut r) {
+            times[x] += 1;
+        }
+    }
+    println!("expected: 20000 each");
+    println!("min: {}", times.iter().min().unwrap());
+    println!("max: {}", times.iter().max().unwrap());
+    println!("1st item: {} - last: {}", times[0], times[99]);
+}
+```
+
+```output
+expected: 20000 each
+min: 19705
+max: 20327
+1st item: 20186 - last: 20095
+```
+
+```notes
+24 = "i starts at 0: drawing among i + 1 positions is the same as k/i counting from 1."
+44 = "The 1st and the last have the same chance: that is what \"uniform\" means."
 ```
 
 ## armadilha.java
@@ -438,6 +609,107 @@ help       1      1      0
 ```notes
 32 = "It only holds with the same d, the same w and the same hash functions."
 44 = "Seed 2, other hash functions: the sum joins cells that don't correspond, and pay drops from 2 to 0."
+```
+
+```rust name=merge.rs
+const D: usize = 3;
+const W: usize = 8;
+
+struct CountMin {
+    t: [[u64; W]; D],
+    seed: [u32; D],
+}
+
+impl CountMin {
+    fn new(seed_value: u64) -> Self {
+        let mut s = seed_value;
+        let mut seed = [0u32; D];
+        for x in seed.iter_mut() {
+            // LCG: each seed generates other hash functions
+            s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            *x = (s >> 32) as u32 | 1;
+        }
+        CountMin { t: [[0; W]; D], seed }
+    }
+    fn pos(&self, l: usize, k: &str) -> usize {
+        let mut h: u32 = 0;
+        for b in k.bytes() {
+            h = h.wrapping_mul(31).wrapping_add(b as u32);
+        }
+        h = h.wrapping_mul(self.seed[l]);
+        h ^= h >> 16;
+        h = h.wrapping_mul(0x45d9f3b);
+        ((h ^ (h >> 16)) % W as u32) as usize
+    }
+    fn add(&mut self, k: &str) {
+        for l in 0..D {
+            let p = self.pos(l, k);
+            self.t[l][p] += 1;
+        }
+    }
+    fn estimate(&self, k: &str) -> u64 {
+        let mut m = u64::MAX;
+        for l in 0..D {
+            m = m.min(self.t[l][self.pos(l, k)]);
+        }
+        m
+    }
+    fn merge(&mut self, o: &CountMin) {
+        for l in 0..D {
+            for c in 0..W {
+                self.t[l][c] += o.t[l][c];
+            }
+        }
+    }
+}
+
+fn main() {
+    let stream: Vec<&str> = "home search home pay home login search home cart home search pay home help"
+        .split(' ')
+        .collect();
+    let mut single = CountMin::new(1);
+    let mut m1 = CountMin::new(1); // machine 1
+    let mut m2 = CountMin::new(1); // machine 2
+    let mut m2x = CountMin::new(2); // another seed
+    for (i, k) in stream.iter().enumerate() {
+        single.add(k);
+        if i % 2 == 0 {
+            m1.add(k);
+        } else {
+            m2.add(k);
+            m2x.add(k);
+        }
+    }
+    let mut same = CountMin::new(1);
+    same.merge(&m1);
+    same.merge(&m2);
+    let mut skewed = CountMin::new(1);
+    skewed.merge(&m1);
+    skewed.merge(&m2x);
+    println!("route  single same other");
+    for k in ["home", "search", "pay", "help"] {
+        println!(
+            "{:<6} {:>5} {:>6} {:>6}",
+            k,
+            single.estimate(k),
+            same.estimate(k),
+            skewed.estimate(k)
+        );
+    }
+}
+```
+
+```output
+route  single same other
+home       7      7      7
+search     3      3      3
+pay        2      2      0
+help       1      1      0
+```
+
+```notes
+46 = "It only holds with the same d, the same w and the same hash functions."
+74 = "Seed 2, other hash functions: the sum joins cells that don't correspond, and pay drops from 2 to 0."
 ```
 
 ```panel

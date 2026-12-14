@@ -1,0 +1,140 @@
+id = "js-objects-and-classes"
+order = 4
+techniques = ["defaults-only-for-undefined", "hash-private-not-underscore", "revive-types-after-json-parse"]
+topic = "fundamentals"
+
+[npc_look]
+skin = "#d9a77f"
+hair = "#7a4b2a"
+shirt = "#2a9d8f"
+pants = "#3d405b"
+hat = "#e9c46a"
+beard = true
+beard_color = "#7a4b2a"
+glasses = false
+
+[[chapters]]
+index = 1
+prerequisites = ["js-functions-and-closures"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "heroi.js"
+role = "example"
+lang = "javascript"
+command = "node heroi.js"
+
+[[chapters.files]]
+name = "padroes.js"
+role = "example"
+lang = "javascript"
+command = "node padroes.js"
+
+[[chapters.files]]
+name = "incidente-padrao.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "cadeia.js"
+role = "example"
+lang = "javascript"
+command = "node cadeia.js"
+
+[[chapters.files]]
+name = "sombra.js"
+role = "example"
+lang = "javascript"
+command = "node sombra.js"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "cofre.js"
+role = "example"
+lang = "javascript"
+command = "node --stack-trace-limit=1 cofre.js"
+
+[[chapters.files]]
+name = "barcos.js"
+role = "example"
+lang = "javascript"
+command = "node barcos.js"
+
+[[chapters.files]]
+name = "armadilha-privado.js"
+role = "trap"
+lang = "javascript"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ida-e-volta.js"
+role = "example"
+lang = "javascript"
+command = "node ida-e-volta.js"
+
+[[chapters.files]]
+name = "revividor.js"
+role = "example"
+lang = "javascript"
+command = "node revividor.js"
+
+[[chapters.files]]
+name = "incidente-data.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "incidente-mapa.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-2"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "exportacoes.js"
+role = "example"
+lang = "javascript"
+command = "node exportacoes.js"
+
+[[chapters.files]]
+name = "renomear.js"
+role = "example"
+lang = "javascript"
+command = "node renomear.js"
