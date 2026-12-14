@@ -81,14 +81,44 @@ pub fn status_text(lang: Lang, status: &ConnStatus) -> String {
     }
 }
 
-/// The Fluent key of the minimap's title in each room.
+/// The Fluent key of the minimap's title in each room with a fixed name
+/// (the door panel's too). Islands and arenas are named from the content:
+/// see `place_label`.
 pub fn minimap_title(room: RoomKind) -> &'static str {
     match room {
-        RoomKind::Plaza => "minimap-plaza",
         RoomKind::StudyRoom => "minimap-study-room",
-        // Islands and arenas (ADR 040) get their own titles, from the
-        // content, in M4 Task 9; no server sends them before Task 7.
-        RoomKind::Island | RoomKind::Arena => "minimap-plaza",
+        RoomKind::Plaza | RoomKind::Island | RoomKind::Arena => "minimap-plaza",
+    }
+}
+
+/// The place's name under the minimap: "Lambda Plaza", "JVM Island",
+/// "Arena · JVM Island". `island` is the island's name from the content,
+/// in `lang`; while the outline is on its way there is none, and the title
+/// stays empty rather than name the wrong place.
+pub fn place_label(lang: Lang, room: RoomKind, island: Option<&str>) -> String {
+    // Book ch. 6 (match on a tuple): the room and whether the name is
+    // known, matched together; `_` takes whatever is left.
+    match (room, island) {
+        (RoomKind::Island, Some(name)) => island_place(lang, name),
+        (RoomKind::Arena, Some(name)) => {
+            let place = island_place(lang, name);
+            t_args(lang, "place-arena", &[("place", Arg::Text(&place))])
+        }
+        (RoomKind::Island | RoomKind::Arena, None) => String::new(),
+        (RoomKind::Plaza | RoomKind::StudyRoom, _) => t(lang, minimap_title(room)),
+    }
+}
+
+/// Which kind of place the minimap shows: the scene says plaza or study
+/// room from the map it draws; the last `Welcome` says whether that is an
+/// island (`on_island`) or an island's arena (`at_island`: the island of
+/// the island or arena you are in).
+pub fn minimap_room(scene_room: RoomKind, on_island: bool, at_island: bool) -> RoomKind {
+    match (scene_room, on_island, at_island) {
+        (RoomKind::StudyRoom, _, _) => RoomKind::StudyRoom,
+        (_, true, _) => RoomKind::Island,
+        (_, false, true) => RoomKind::Arena,
+        (room, false, false) => room,
     }
 }
 
@@ -113,12 +143,11 @@ struct ArenaView {
 /// The minimap in the top-right corner (HUD sheet, M1.5 Task 3): the whole
 /// panel is a button; a tap collapses it to a 44 px button with a map icon,
 /// and back. The scene paints the canvas (`scene.rs`).
+///
+/// `title` is the place's name under the map (`place_label`); a long one
+/// wraps to two lines at the panel's width (`index.html`).
 #[component]
-fn Minimap(
-    lang: RwSignal<Lang>,
-    room: ReadSignal<RoomKind>,
-    canvas: NodeRef<Canvas>,
-) -> impl IntoView {
+fn Minimap(lang: RwSignal<Lang>, title: Signal<String>, canvas: NodeRef<Canvas>) -> impl IntoView {
     let (collapsed, set_collapsed) = signal(false);
     view! {
         <button
@@ -132,7 +161,7 @@ fn Minimap(
             on:click=move |_| set_collapsed.update(|c| *c = !*c)
         >
             <canvas node_ref=canvas></canvas>
-            <span class="mt">{move || t(lang.get(), minimap_title(room.get()))}</span>
+            <span class="mt">{move || title.get()}</span>
             // Two stacked diamonds and a coral dot: the collapsed icon.
             <svg class="mi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                 stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -2041,6 +2070,22 @@ pub fn App() -> impl IntoView {
             }
         })
     };
+    // The minimap's title (M4 Task 16): the place you are in, named in
+    // your language; it follows the room, the island and the outline.
+    let minimap_place = Signal::derive(move || {
+        let l = lang.get();
+        let island = arena_island.get();
+        let kind = minimap_room(room.get(), here.with(Option::is_some), island.is_some());
+        let name = island.and_then(|island| {
+            outline.with(|o| match o {
+                Load::Ready(o) => {
+                    crate::ui::backpack::island_of(o, &island).map(|(i, _)| i.name.clone())
+                }
+                _ => None,
+            })
+        });
+        place_label(l, kind, name.as_deref())
+    });
     // The dock panel, rebuilt only when it opens or closes; its title names
     // where you are ("Dock · Lambda Plaza").
     let dock_view = move || {
@@ -2344,7 +2389,7 @@ pub fn App() -> impl IntoView {
                 // makes this text update whenever `status` changes.
                 <p class="status" role="status">{move || status_text(lang.get(), &status.get())}</p>
             </header>
-            <Minimap lang=lang room=room canvas=minimap />
+            <Minimap lang=lang title=minimap_place canvas=minimap />
             <Gestures lang=lang hud=hud scene=scene_slot />
             // The notice of a refused door, above the buttons; it fades in
             // and out with CSS (index.html).
@@ -2400,6 +2445,37 @@ mod tests {
         );
         assert_eq!(t(Lang::Pt, minimap_label(false)), "Esconder mapa");
         assert_eq!(t(Lang::En, minimap_label(true)), "Show map");
+    }
+
+    // Book ch. 11 (tests): the title under the minimap, for each place
+    // and in both languages; the island's name comes from the content.
+    #[test]
+    fn place_label_for_each_place() {
+        let cases = [
+            (Lang::En, RoomKind::Plaza, None, "Lambda Plaza"),
+            (Lang::Pt, RoomKind::Plaza, None, "Praça Lambda"),
+            (Lang::En, RoomKind::StudyRoom, None, "Rust Academy"),
+            (Lang::Pt, RoomKind::StudyRoom, None, "Academia Rust"),
+            (Lang::En, RoomKind::Island, Some("JVM"), "JVM Island"),
+            (Lang::Pt, RoomKind::Island, Some("JVM"), "Ilha JVM"),
+            (Lang::En, RoomKind::Arena, Some("JVM"), "Arena · JVM Island"),
+            (Lang::Pt, RoomKind::Arena, Some("JVM"), "Arena · Ilha JVM"),
+            // The outline is still on its way: no name yet, nothing wrong.
+            (Lang::En, RoomKind::Island, None, ""),
+            (Lang::Pt, RoomKind::Arena, None, ""),
+        ];
+        for (lang, room, island, want) in cases {
+            assert_eq!(place_label(lang, room, island), want, "{room:?} {island:?}");
+        }
+        // Which place that is: the scene's room, then the last `Welcome`.
+        let plaza = RoomKind::Plaza;
+        assert_eq!(minimap_room(plaza, false, false), RoomKind::Plaza);
+        assert_eq!(
+            minimap_room(RoomKind::StudyRoom, false, false),
+            RoomKind::StudyRoom
+        );
+        assert_eq!(minimap_room(plaza, true, true), RoomKind::Island);
+        assert_eq!(minimap_room(plaza, false, true), RoomKind::Arena);
     }
 
     #[test]

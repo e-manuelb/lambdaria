@@ -102,6 +102,8 @@
 //!   frame a shot as the reference does). With `?hour=H` for the night, and `?zoom=N` to
 //!   force the zoom (`?zoom=1` in a 1536 × 1152 window shows the whole JVM
 //!   island).
+//!   `&others=x,y;x,y` (M4 Task 16) adds other players standing on those
+//!   tiles, so the minimap shows their white dots.
 //! - `?masters=new,done,review,none` (M4 Task 13): the island masters
 //!   wear these markers, in that order and again from the start, whatever
 //!   the progress says. With `?map=island_jvm` the island's masters stand
@@ -352,6 +354,31 @@ pub fn map_welcome(map: &Map, query: &str) -> ServerMsg {
         .or(door_front)
         .unwrap_or_else(|| spawn_of(map));
     let you = PlayerId(FIRST_ID);
+    // `&others=x,y;x,y` (M4 Task 16): other players standing on those
+    // tiles, for the minimap's white dots.
+    let names = ["Ana", "Caio", "Duda", "Enzo", "Gabi", "Kai"];
+    let others = param(query, "others")
+        .into_iter()
+        .flat_map(|list| list.split(';'))
+        .filter_map(|pair| parse_at(&format!("at={pair}")))
+        .filter(|p| map.is_walkable(*p))
+        .zip(names.iter().cycle())
+        .enumerate()
+        .map(|(n, (pos, name))| PlayerView {
+            id: PlayerId(FIRST_ID + 100 + n as u32),
+            name: (*name).to_string(),
+            look: look(2, 1, 4, 3, NONE),
+            pos,
+            seat: None,
+        });
+    let mut players = vec![PlayerView {
+        id: you,
+        name: ACCOUNT_NAME.to_string(),
+        look: look(1, 1, 2, 3, NONE),
+        pos: at,
+        seat: None,
+    }];
+    players.extend(others);
     ServerMsg::Welcome {
         you,
         room: RoomName {
@@ -360,13 +387,7 @@ pub fn map_welcome(map: &Map, query: &str) -> ServerMsg {
             lang: Lang::Pt,
             place: None,
         },
-        players: vec![PlayerView {
-            id: you,
-            name: ACCOUNT_NAME.to_string(),
-            look: look(1, 1, 2, 3, NONE),
-            pos: at,
-            seat: None,
-        }],
+        players,
     }
 }
 
