@@ -552,10 +552,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # The Go release of the `toolchain` line of go.mod, first on PATH.
-      # Its own module cache is keyed on go.sum.
+      # `go-version-file` would read the `go` line (the minimum language
+      # version), not `toolchain`, so the version is read here and passed
+      # explicitly. Its own module cache is keyed on go.sum.
+      - name: Read the pinned Go toolchain
+        id: go-toolchain
+        working-directory: crates/content/data/go-examples
+        run: |
+          version="$(sed -n 's/^toolchain go//p' go.mod)"
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: crates/content/data/go-examples/go.mod
+          go-version: ${{ steps.go-toolchain.outputs.version }}
           cache-dependency-path: crates/content/data/go-examples/go.sum
 
       # The installed release is the pinned one, every module matches the
