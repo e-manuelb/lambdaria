@@ -41,7 +41,7 @@ desc = "Write failures with `console.error` and set `process.exitCode` to a non-
 ```notes
 3 = "Each argument is turned into text, and the texts are joined by one space."
 4 = "A `+` with text asks the object for its text form, which is the same for every plain object."
-6 = "Without that key, the same `.js` file would be read as CommonJS."
+6 = "Without that key, a `.js` file is treated as CommonJS, and Node only guesses ESM from the syntax."
 ```
 
 ## hello.js
@@ -380,7 +380,7 @@ cleanup, code 0
 - `import { basename } from "node:path"` loads a built-in. The `node:` prefix says it is Node's, not a package.
 - `import.meta.url` is the address of the current file, as a `file://` URL.
 - `fileURLToPath` turns that URL into an ordinary path.
-- CommonJS was the first module system: `require` and `module.exports`. A file is CommonJS when its package says so, or when its extension is `.cjs`.
+- CommonJS was the first module system: `require` and `module.exports`. A `.js` file is CommonJS by default unless the package says `"type": "module"`; the `.cjs` extension always forces CommonJS.
 - In an ES module, `require` and `module` do not exist. `createRequire` makes a `require` when old code is needed.
 - Whoever runs a script, such as cron or a CI job, reads its exit code. Keep it honest.
 - See it in Lambdaria: `tools/atlas/leak-check.mjs` is an ES module, in a `.mjs` file, that imports from `node:child_process`, `node:fs` and `node:path`. See Node.js docs, "Modules: ECMAScript modules".

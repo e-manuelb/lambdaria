@@ -41,7 +41,7 @@ desc = "Escreva falhas com `console.error` e ponha em `process.exitCode` um núm
 ```notes
 3 = "Cada argumento é convertido em texto, e os textos são unidos por um espaço."
 4 = "Um `+` com texto pede ao objeto a sua forma em texto, que é a mesma para todo objeto simples."
-6 = "Sem essa chave, o mesmo arquivo `.js` seria lido como CommonJS."
+6 = "Sem essa chave, um arquivo `.js` é tratado como CommonJS, e o Node só tenta adivinhar o ESM pela sintaxe."
 ```
 
 ## ola.js
@@ -187,11 +187,11 @@ Node.js v26.15.0
 3 = "Uma nova atribuição a um nome `const` é recusada."
 ```
 
-## trap-const.js
+## armadilha-const.js
 
 {{quiz:c2-trap-1}}
 
-## incident-config.log
+## incidente-config.log
 
 {{quiz:c2-incident-1}}
 
@@ -279,7 +279,7 @@ Node.js v26.15.0
 2 = "Falta o parêntese de fechamento. O Node percebe no token seguinte, onde está o acento circunflexo."
 ```
 
-## incident-first-line.log
+## incidente-primeira-linha.log
 
 {{quiz:c3-incident-1}}
 
@@ -358,11 +358,11 @@ limpeza, codigo 0
 5 = "`process.exit` encerra o programa aqui. A linha 6 nunca roda."
 ```
 
-## trap-quotes.js
+## armadilha-aspas.js
 
 {{quiz:c4-trap-1}}
 
-## incident-stdout.log
+## incidente-stdout.log
 
 {{quiz:c4-incident-1}}
 
@@ -380,7 +380,7 @@ limpeza, codigo 0
 - `import { basename } from "node:path"` carrega um módulo embutido. O prefixo `node:` diz que é do Node, não de um pacote.
 - `import.meta.url` é o endereço do arquivo atual, como uma URL `file://`.
 - `fileURLToPath` transforma essa URL num caminho comum.
-- O CommonJS foi o primeiro sistema de módulos: `require` e `module.exports`. Um arquivo é CommonJS quando o pacote diz isso, ou quando a extensão é `.cjs`.
+- O CommonJS foi o primeiro sistema de módulos: `require` e `module.exports`. Um arquivo `.js` é CommonJS por padrão, a menos que o pacote diga `"type": "module"`; a extensão `.cjs` sempre força CommonJS.
 - Num módulo ES, `require` e `module` não existem. O `createRequire` cria um `require` quando precisa de código antigo.
 - Quem roda um script, como o cron ou um job de CI, lê o código de saída dele. Mantenha-o honesto.
 - Veja no Lambdaria: `tools/atlas/leak-check.mjs` é um módulo ES, num arquivo `.mjs`, que importa de `node:child_process`, `node:fs` e `node:path`. Veja a documentação do Node.js, "Modules: ECMAScript modules".
@@ -441,6 +441,6 @@ string
 4 = "O `createRequire` monta um `require` ligado a este arquivo."
 ```
 
-## incident-code.log
+## incidente-codigo.log
 
 {{quiz:c5-incident-1}}

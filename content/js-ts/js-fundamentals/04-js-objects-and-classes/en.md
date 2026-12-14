@@ -388,8 +388,8 @@ true function
 ```notes
 3 = "Anything outside this list is changed or lost."
 4 = "No error, no warning: the data is simply gone."
-6 = "The reviver is where types are rebuilt."
-7 = "The class decides what its text looks like."
+7 = "The reviver is where types are rebuilt."
+8 = "The class decides what its text looks like."
 ```
 
 ## roundtrip.js

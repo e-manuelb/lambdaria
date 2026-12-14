@@ -388,8 +388,8 @@ true function
 ```notes
 3 = "Tudo fora dessa lista é mudado ou perdido."
 4 = "Sem erro, sem aviso: o dado simplesmente some."
-6 = "O reviver é onde os tipos são reconstruídos."
-7 = "A classe decide como o seu texto fica."
+7 = "O reviver é onde os tipos são reconstruídos."
+8 = "A classe decide como o seu texto fica."
 ```
 
 ## ida-e-volta.js
