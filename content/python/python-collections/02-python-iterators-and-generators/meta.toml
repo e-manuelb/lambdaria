@@ -1,0 +1,134 @@
+id = "python-iterators-and-generators"
+order = 2
+techniques = ["generators-for-streams", "an-iterator-runs-once", "sort-before-groupby"]
+topic = "collections-generics"
+
+[npc_look]
+skin = "#8d5a3b"
+hair = "#e0e0e0"
+shirt = "#2b7a8c"
+pants = "#3b3b4f"
+hat = "#d9a441"
+glasses = false
+
+[[chapters]]
+index = 1
+prerequisites = ["python-built-in-collections#4"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "iterar_a_mao.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "o_que_o_for_faz.py"
+role = "example"
+lang = "python"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "preguicoso.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "acumulado.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "incidente_memoria.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "encadeado.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "ferramentas.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "incidente_grupos.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "uma_vez.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "fresco.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "armadilha_duas_vezes.py"
+role = "trap"
+lang = "python"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incidente_segunda_passada.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "media.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "primeiro_envio.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "incidente_cabecalho.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

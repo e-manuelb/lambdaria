@@ -1,0 +1,140 @@
+id = "python-closures-and-decorators"
+order = 3
+techniques = ["bind-loop-values-at-definition-time", "wraps-in-every-decorator", "bound-on-every-cache"]
+topic = "collections-generics"
+
+[npc_look]
+skin = "#a9744f"
+hair = "#d8d2c4"
+shirt = "#c9792e"
+pants = "#3c4a63"
+hat = "#6f3b7a"
+glasses = false
+
+[[chapters]]
+index = 1
+prerequisites = ["python-functions-and-arguments"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "funcoes_como_valores.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "chaves_de_ordem.py"
+role = "example"
+lang = "python"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "contador.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "ligacao_tardia.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "armadilha_laco.py"
+role = "trap"
+lang = "python"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incidente_laco.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "embrulhos.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "decorador_com_args.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "incidente_nome.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters.files]]
+name = "incidente_args.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-2"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "memoria.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "despacho_parcial.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "armadilha_cache.py"
+role = "trap"
+lang = "python"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incidente_cache.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "objeto_chamavel.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "decorador_de_classe.py"
+role = "example"
+lang = "python"
