@@ -11,7 +11,8 @@
 
 use lambdaria_shared::map::{Map, ObjectKind, Tile, TilePos};
 
-use super::palette::minimap_color;
+use super::buildings::is_building;
+use super::palette::{Tint, minimap_color};
 use crate::masters::Marker;
 use crate::render::paint::Paint;
 use crate::render::palette::{Palette, minimap_night};
@@ -102,11 +103,22 @@ impl TopMinimap {
         )
     }
 
-    /// The still part, drawn once per map, panel size and time of day: the
-    /// ground around the map, floors, objects and doors. By `night` the
-    /// ground and objects darken; the doors stay bright.
-    pub fn draw_base<P: Paint>(&self, out: &mut P, map: &Map, pal: &Palette, night: bool) {
+    /// The still part, drawn once per map, panel size, time of day and
+    /// biome: the ground around the map, floors, objects and doors. By
+    /// `night` the ground and objects darken; the doors stay bright. On a
+    /// generic island, `biome` gives the grass and the `variant=biome`
+    /// roofs their track's colours.
+    pub fn draw_base<P: Paint>(
+        &self,
+        out: &mut P,
+        map: &Map,
+        pal: &Palette,
+        night: bool,
+        biome: Option<Tint>,
+    ) {
         let m = &pal.minimap;
+        // The reference shows a biome's grass in its second, darker tone.
+        let grass = biome.map_or(m.grass, |b| b.grass[1]);
         let tint = |c| if night { minimap_night(c) } else { c };
         // An island floats in its sea, so the sea fills the panel; a room
         // sits on the dark of the panel.
@@ -128,14 +140,17 @@ impl TopMinimap {
                 Some(Tile::Planks) => m.planks,
                 Some(Tile::Soil) => m.soil,
                 Some(Tile::Stone) => m.stone,
-                _ => m.grass,
+                _ => grass,
             })
             .collect();
         for o in map.objects() {
-            let color = if o.kind == ObjectKind::Boat {
-                Some(m.boat)
-            } else {
-                minimap_color(o.kind, o.variant.as_deref())
+            let variant = o.variant.as_deref();
+            let color = match biome {
+                _ if o.kind == ObjectKind::Boat => Some(m.boat),
+                Some(b) if variant == Some("biome") && is_building(o.kind) => {
+                    Some(b.roof_of(o.kind))
+                }
+                _ => minimap_color(o.kind, variant),
             };
             let Some(c) = color else {
                 continue;
@@ -246,7 +261,7 @@ mod tests {
                 // Every tile, door and dot inside the canvas, even dots on
                 // the map's corners.
                 let mut rec = Recorder::default();
-                mini.draw_base(&mut rec, map, &pal, false);
+                mini.draw_base(&mut rec, map, &pal, false, None);
                 let corners = [(0.0, 0.0), (f64::from(mw - 1), f64::from(mh - 1))];
                 mini.draw_dots(&mut rec, corners, Some((f64::from(mw - 1), 0.0)), &pal);
                 assert!(!rec.rects.is_empty());
@@ -343,7 +358,7 @@ mod tests {
         let island = maps().get(ISLAND_JVM).expect("the JVM island");
         let mini = TopMinimap::new((island.width(), island.height()), true);
         let mut rec = Recorder::default();
-        mini.draw_base(&mut rec, island, &pal, false);
+        mini.draw_base(&mut rec, island, &pal, false, None);
         let (cx, cy) = mini.centre(23.0, 8.0);
         let door = rec.rects.iter().position(|r| r.color == m.door);
         let door = door.map(|i| (rec.rects[i - 1], rec.rects[i]));

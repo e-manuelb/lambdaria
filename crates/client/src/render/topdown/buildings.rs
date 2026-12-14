@@ -16,9 +16,10 @@ use super::art::{INK, Pixels, dark, hash, light};
 use super::island::sack;
 use super::objects::Lit;
 use super::palette::{
-    METAL, METAL_D, METAL_L, STONE, WALL, WOOD, WOOD_D, WOOD_L, island, lit, roof,
+    METAL, METAL_D, METAL_L, STONE, Tint, WALL, WOOD, WOOD_D, WOOD_L, island, lit, roof, tint,
 };
 use crate::render::color::Rgba;
+use lambdaria_shared::content::Track;
 
 const T: i32 = TILE;
 
@@ -62,18 +63,31 @@ struct Building {
     clay: bool,
     /// Which of the roaster's smoke pictures, `0..SMOKE_FRAMES`.
     smoke: u8,
+    /// The colour of the λ on the study room's sign.
+    lambda: Rgba,
 }
 
 impl Building {
     /// The building for `kind`, with its door on column `door` of the
     /// porch when the map says so.
-    fn of(
-        kind: ObjectKind,
-        variant: Option<&str>,
-        door: Option<i32>,
-        smoke: u8,
-    ) -> Option<Building> {
-        let roof = roof(kind, variant)?;
+    fn of(plan: &Plan) -> Option<Building> {
+        let Plan {
+            kind,
+            variant,
+            door,
+            smoke,
+            tint: island_tint,
+        } = *plan;
+        let biome = variant == Some("biome");
+        // A `variant=biome` building takes its roof from the island's
+        // tint (the core's when none is given, as in the reference).
+        let biome_tint = island_tint.unwrap_or_else(|| tint(Track::Core));
+        let general = roof(kind, variant)?;
+        let roof = if biome {
+            biome_tint.roof_of(kind)
+        } else {
+            general
+        };
         let plain = |which, w, h, door_at, wall_h, wins, chimney| Building {
             which,
             w,
@@ -90,11 +104,33 @@ impl Building {
             door_col: c(0x8a5530),
             clay: false,
             smoke,
+            lambda: c(0x7a2e1e),
         };
         let clay = variant.is_some_and(|v| v.starts_with("clay"));
         // Book ch. 6 (match): one arm per building kind; anything else has
         // no roof colour and never gets here.
+        // The biome buildings of the generic island (`biomeDef` of the
+        // reference): the plain study room and house with a lighter wall,
+        // and the JVM arena's drawing.
+        let biome_wall = c(0xefe6d6);
         Some(match kind {
+            ObjectKind::BuildingStudyRoom if biome => Building {
+                wall: biome_wall,
+                lambda: roof.shade(-0.3),
+                ..plain(Which::Academy, 5, 5, 2, 50, &[30, 130], Some(118))
+            },
+            ObjectKind::BuildingArena if biome => Building {
+                wall: c(0xd2ccc4),
+                stone: true,
+                door_h: 44,
+                door_col: island::GATE,
+                ..plain(Which::ArenaJvm, 8, 6, 3, 70, &[], None)
+            },
+            ObjectKind::HouseSmall if biome => Building {
+                wall: biome_wall,
+                win_y: 12,
+                ..plain(Which::House, 3, 4, 1, 44, &[19, 77], Some(64))
+            },
             ObjectKind::BuildingStudyRoom if clay => Building {
                 wall: island::CLAY_WALL,
                 clay,
@@ -155,20 +191,24 @@ pub fn is_building(kind: ObjectKind) -> bool {
 
 /// How a building is drawn: its kind, its variant, the door's column on
 /// the porch, and the roaster's smoke picture.
-// Book ch. 5 (structs): the four things `under` and `draw` need, named
-// together instead of passed as four loose arguments. The `'a` (ch. 10,
+// Book ch. 5 (structs): the things `under` and `draw` need, named
+// together instead of passed as loose arguments. The `'a` (ch. 10,
 // lifetimes) says the variant's text is borrowed from the look it came
-// from, and lives as long as it.
+// from, and lives as long as it. `Copy` (ch. 4): every field is, the
+// borrowed `&str` too, so `Building::of` can take the fields out of it.
+#[derive(Clone, Copy)]
 pub struct Plan<'a> {
     pub kind: ObjectKind,
     pub variant: Option<&'a str>,
     pub door: Option<i32>,
     pub smoke: u8,
+    /// The island's biome tint, for a `variant=biome` building's roof.
+    pub tint: Option<Tint>,
 }
 
 /// The porch: the flat stone row in front of the wall, with the door mat.
 pub fn under(px: &mut Pixels, plan: &Plan) {
-    let Some(b) = Building::of(plan.kind, plan.variant, plan.door, plan.smoke) else {
+    let Some(b) = Building::of(plan) else {
         return;
     };
     let (w, py) = (b.w * T, (b.h - 1) * T);
@@ -236,7 +276,7 @@ fn sign_plate(px: &mut Pixels, x: i32, y: i32, w: i32, h: i32) {
 
 /// The building's standing part: wall, windows, door, roof and chimney.
 pub fn draw(px: &mut Pixels, o: &mut Lit, plan: &Plan) {
-    let Some(b) = Building::of(plan.kind, plan.variant, plan.door, plan.smoke) else {
+    let Some(b) = Building::of(plan) else {
         return;
     };
     let w = b.w * T;
@@ -298,7 +338,7 @@ pub fn draw(px: &mut Pixels, o: &mut Lit, plan: &Plan) {
     if o.night {
         o.light(dx + 9, py - dh - 4, 16);
     }
-    sign(px, b.which, dx + 9, py - dh - 2, wt);
+    sign(px, &b, dx + 9, py - dh - 2, wt);
     // The roof is drawn over the wall's top edge.
     // The roof: rows of shingles, every other row shifted.
     let roof = b.roof;
@@ -535,11 +575,11 @@ fn sconce(px: &mut Pixels, o: &mut Lit, x: i32, y: i32) {
 }
 
 /// The sign over the door: a λ, a cup, an open book, or the arena's lintel.
-fn sign(px: &mut Pixels, which: Which, cx: i32, top: i32, wt: i32) {
-    match which {
+fn sign(px: &mut Pixels, b: &Building, cx: i32, top: i32, wt: i32) {
+    match b.which {
         Which::Academy => {
             sign_plate(px, cx - 12, wt + 11, 24, 11);
-            px.lambda(cx - 2, wt + 13, 1, c(0x7a2e1e));
+            px.lambda(cx - 2, wt + 13, 1, b.lambda);
         }
         Which::Cafe => {
             sign_plate(px, cx - 9, wt + 11, 18, 12);

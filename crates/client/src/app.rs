@@ -1396,8 +1396,10 @@ pub fn App() -> impl IntoView {
                 if let Some(island) =
                     crate::debug::forced_island(&window().location().search().unwrap_or_default())
                 {
-                    if crate::scene::parse_map(&window().location().search().unwrap_or_default())
-                        == Some(lambdaria_shared::map::ISLAND_JVM)
+                    let forced =
+                        crate::scene::parse_map(&window().location().search().unwrap_or_default());
+                    if forced == Some(lambdaria_shared::map::ISLAND_JVM)
+                        || forced == Some(lambdaria_shared::map::ISLAND_GENERIC)
                     {
                         here.set(Some(island.clone()));
                     }

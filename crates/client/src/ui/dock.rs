@@ -202,8 +202,9 @@ pub enum IslandState {
     },
     /// A guest beyond the first island of a track: sign in to go.
     SignIn,
-    /// Open to this player, but this build has no map for it yet (every
-    /// island but JVM until M4 Task 17): "Coming soon", no sailing.
+    /// Open to this player, but this build has no map for it: "Coming
+    /// soon", no sailing. Since the generic island (M4 Task 17) every
+    /// island of the outline has one, so it is only a fallback.
     Soon,
 }
 

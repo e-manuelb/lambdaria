@@ -10,26 +10,36 @@
 //!
 //! Sailing to a language track's island also switches an account's track
 //! (M4 Task 8, the plan's open question 13).
+//!
+//! Every island without a map of its own is played on the generic island
+//! and arena (M4 Task 17); two of the tests here check that over the real
+//! `content/` tree, so a content PR that adds a master past the generic
+//! island's spots fails CI and calls for the island's own map.
 
+use std::collections::BTreeMap;
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
 use lambdaria_server::Settings;
 use lambdaria_server::progress;
-use lambdaria_shared::content::BossId;
+use lambdaria_shared::content::{BossId, IslandRef};
+use lambdaria_shared::map::maps;
 use lambdaria_shared::progress::{ChapterProgress, Missing};
 use lambdaria_shared::protocol::{
     ClientMsg, ErrorCode, Lang, RoomKind, RoomName, SailRefusal, ServerMsg, SlotView, TilePos,
     encode,
 };
-use lambdaria_shared::world::{Barred, Place};
+use lambdaria_shared::world::{Barred, Place, map_of};
 use sqlx::PgPool;
 use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 
 mod support;
 
-use support::chat::{Player, account, assert_no_chat_pending, join, next_chat, say, send};
+use support::chat::{
+    Player, account, assert_no_chat_pending, join, next_chat, next_msg, say, send,
+};
 use support::study::{m, slot, spawn_study_server};
 use support::world::{
     ARENA_DOOR, ARENA_DOOR_FRONT, ARENA_ENTRY, ARENA_EXIT, ISLAND_SPAWN, JVM_MASTER, PLAZA_DOCK,
@@ -163,15 +173,21 @@ async fn sail_mid_walk_is_refused(pool: PgPool) {
 #[sqlx::test]
 async fn guest_sails_only_to_first_islands(pool: PgPool) {
     // JVM first: a guest sails there. Spring and the core's second island
-    // have no map until Task 17, so `may_enter` says `NoMap` before it
-    // asks whether a guest may play (ADR 040's order).
+    // have a map (the generic one, M4 Task 17) but are no track's first
+    // island, so a guest is told to sign in.
     let catalog = java_catalog(&pool).await;
     let addr = spawn_study_server(world_settings(), Some(pool.clone()), Some(catalog)).await;
     let mut guest = join(addr, None, Lang::En).await;
     walk_to(&mut guest, PLAZA_DOCK).await;
     for (to, why) in [
-        (Place::Island(island("java/spring")), SailRefusal::NoMap),
-        (Place::Island(island("core/algorithms")), SailRefusal::NoMap),
+        (
+            Place::Island(island("java/spring")),
+            SailRefusal::SignInToPlay,
+        ),
+        (
+            Place::Island(island("core/algorithms")),
+            SailRefusal::SignInToPlay,
+        ),
         (
             Place::Island(island("java/nowhere")),
             SailRefusal::UnknownIsland,
@@ -615,18 +631,16 @@ async fn sail_to_core_keeps_track(pool: PgPool) {
     let mut ada = join(addr, Some(&cookie), Lang::En).await;
     walk_to(&mut ada, PLAZA_DOCK).await;
 
-    // No core island has a map until Task 17, so a sail to one is still
-    // refused; the core's rule itself is `world::track_set_by`'s unit
-    // test. The track stays.
-    let core = Place::Island(island("core/algorithms"));
-    assert_eq!(
-        sail_refused(&mut ada, core).await,
-        (SailRefusal::NoMap, None)
-    );
+    // The core's first island, on the generic map (M4 Task 17): the core
+    // is no track of its own, so the track stays.
+    let core = Place::Island(island("core/networking"));
+    assert_eq!(sail(&mut ada, core).await.key, RoomKind::Island);
+    sail_from_dock(&mut ada, Place::Plaza).await;
     settled(&mut ada).await;
     assert_eq!(stored_track(&pool, id).await.as_deref(), Some("rust"));
 
-    // To Java and back: the plaza is no track, so Java stays.
+    // To Java and back (she is back on the plaza's dock): the plaza is no
+    // track, so Java stays.
     sail(&mut ada, jvm()).await;
     sail_from_dock(&mut ada, Place::Plaza).await;
     settled(&mut ada).await;
@@ -820,9 +834,9 @@ async fn qa_demo_guest_world_tour(pool: PgPool) {
     assert_in_plaza(&mut guest).await;
     note("still in the plaza".to_string());
 
-    // Spring has no map until Task 17, so `may_enter` answers `no_map`
-    // before the guest rule. The guest rule itself, on content where the
-    // island with a map is a track's second one.
+    // Spring is the Java track's second island, so a guest is told to
+    // sign in. The same rule on JVM itself, on content where it is the
+    // track's second island.
     note("--- a second server: content with java/spring first, java/jvm second".to_string());
     let catalog = locked_catalog(&pool2).await;
     let addr = spawn_study_server(world_settings(), Some(pool2), Some(catalog)).await;
@@ -843,8 +857,8 @@ async fn qa_demo_guest_world_tour(pool: PgPool) {
 /// `java/jvm`, and then a core chapter shows the Java variant and `/me`
 /// answers `java`. Ignored in the normal run; run it with `--ignored` and
 /// `LAMBDARIA_DEMO_OUT` set to where the transcript goes (printed
-/// otherwise). Only `java/jvm` has a map until Task 17, and the real
-/// plaza gets its boat in Task 10, so the demo drives the same server
+/// otherwise). The real plaza got its boat only in Task 10, so the demo
+/// drives the same server
 /// (real `/ws`, real `/me` over HTTP, real Postgres) the tests do.
 #[sqlx::test]
 #[ignore = "the QA demo; run it with --ignored"]
@@ -896,5 +910,102 @@ async fn qa_demo_account_sails_to_java(pool: PgPool) {
 
     if let Ok(path) = std::env::var("LAMBDARIA_DEMO_OUT") {
         std::fs::write(path, log.join("\n") + "\n").unwrap();
+    }
+}
+
+/// The real `content/` tree of the repository, as the importer reads it.
+fn real_content() -> lambdaria_content::lesson::ContentTree {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content");
+    lambdaria_content::lesson::load_tree(&root)
+        .unwrap_or_else(|errors| panic!("content/ does not load: {errors:?}"))
+}
+
+/// Every island of the real content, with its number of masters.
+// Book ch. 8 (collections): a `BTreeMap` keeps the islands sorted, so a
+// failure lists them in the same order every run.
+fn real_islands() -> BTreeMap<IslandRef, usize> {
+    let tree = real_content();
+    let mut islands = BTreeMap::new();
+    for island in tree.tracks.iter().flat_map(|track| &track.islands) {
+        let key = IslandRef::try_from(island.key()).expect("a valid island key");
+        islands.insert(key, island.masters.len());
+    }
+    islands
+}
+
+/// Every island of the real content has a built-in map, and so does its
+/// arena: no island answers `no_map` any more (M4 Task 17).
+#[test]
+fn every_island_has_a_map() {
+    let islands = real_islands();
+    assert!(islands.len() > 20, "the real content has {}", islands.len());
+    for island in islands.keys() {
+        for place in [Place::Island(island.clone()), Place::Arena(island.clone())] {
+            let id = map_of(&place).unwrap_or_else(|| panic!("{place:?} has no map"));
+            assert!(
+                maps().get(id).is_some(),
+                "{place:?}: map {id:?} is not built in"
+            );
+        }
+    }
+}
+
+/// Every island of the real content has at least as many master spots on
+/// its map as it has masters: the k-th master stands on the k-th spot, and
+/// a master past the last spot would be in the catalog but nowhere to see.
+#[test]
+fn spots_cover_every_island_masters() {
+    let mut short: Vec<String> = Vec::new();
+    for (island, masters) in real_islands() {
+        let id = map_of(&Place::Island(island.clone())).expect("a map");
+        let spots = maps().get(id).expect("built in").master_spots().len();
+        if masters > spots {
+            short.push(format!(
+                "{island}: {masters} masters, {spots} spots on {id}"
+            ));
+        }
+    }
+    assert!(
+        short.is_empty(),
+        "islands with more masters than spots (give them their own map):\n{}",
+        short.join("\n")
+    );
+}
+
+/// Two islands on the generic map are still two rooms: the room is keyed
+/// by the island (`Place` carries it), not by the map it is played on.
+#[sqlx::test]
+async fn generic_rooms_are_per_island(pool: PgPool) {
+    let catalog = java_catalog(&pool).await;
+    let addr = spawn_study_server(world_settings(), Some(pool.clone()), Some(catalog)).await;
+    // A guest on the core's first island.
+    let networking = island("core/networking");
+    let mut guest = join(addr, None, Lang::En).await;
+    let room = sail_from_dock(&mut guest, Place::Island(networking.clone())).await;
+    assert_eq!(room.key, RoomKind::Island);
+    assert_eq!(room.place, Some(networking));
+    assert_eq!(guest.pos, ISLAND_SPAWN, "the generic island's spawn");
+
+    // An account that beat the core's first boss, on its second island.
+    let (id, cookie) = account(&pool, "Ada", Lang::En, 0).await;
+    progress::save_victory(&pool, id, &BossId::new("lag-wraith").unwrap())
+        .await
+        .unwrap();
+    let algorithms = island("core/algorithms");
+    let mut ada = join(addr, Some(&cookie), Lang::En).await;
+    let room = sail_from_dock(&mut ada, Place::Island(algorithms.clone())).await;
+    assert_eq!(room.key, RoomKind::Island);
+    assert_eq!(room.place, Some(algorithms), "a room of its own");
+    assert_eq!(ada.pos, ISLAND_SPAWN, "the same generic map");
+
+    // The guest on Networking heard nothing of Ada: up to the answer to its
+    // own ping, no `Joined` came.
+    send(&mut guest, ClientMsg::Ping { nonce: 9 }).await;
+    loop {
+        match next_msg(&mut guest.client).await {
+            ServerMsg::Pong { nonce: 9 } => break,
+            ServerMsg::Joined { player, .. } => panic!("{player:?} joined Networking"),
+            _ => {}
+        }
     }
 }

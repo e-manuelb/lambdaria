@@ -95,7 +95,8 @@
 //!   19 to happen for real). Nothing is sent to the server.
 //!
 //! - `?map=<id>` (M4 Task 9): draws any built-in map (`plaza`,
-//!   `study_room`, `island_jvm`, `arena_jvm`) around a player of the
+//!   `study_room`, `island_jvm`, `arena_jvm`, `island_generic`,
+//!   `arena_generic`) around a player of the
 //!   client's own, standing at the map's spawn or, in a room, in front of
 //!   its door (`map_welcome`). No server is needed: the server's room
 //!   messages are ignored. `&at=x,y` puts you on that tile instead (to
@@ -103,7 +104,9 @@
 //!   force the zoom (`?zoom=1` in a 1536 × 1152 window shows the whole JVM
 //!   island).
 //!   `&others=x,y;x,y` (M4 Task 16) adds other players standing on those
-//!   tiles, so the minimap shows their white dots.
+//!   tiles, so the minimap shows their white dots. On `island_generic`
+//!   and `arena_generic` (M4 Task 17), `&isl=<track>/<island>` picks the
+//!   island shown (default `core/networking`): its masters and its tint.
 //! - `?masters=new,done,review,none` (M4 Task 13): the island masters
 //!   wear these markers, in that order and again from the start, whatever
 //!   the progress says. With `?map=island_jvm` the island's masters stand
@@ -276,12 +279,40 @@ fn marker_named(name: &str) -> Option<Marker> {
 }
 
 /// `?map=island_jvm` (M4 Task 13): the island whose map is forced, so its
-/// masters stand on it.
+/// masters stand on it. On the generic maps (M4 Task 17), `&isl=rust/ownership`
+/// says which island they show (the core's first one when it is left out),
+/// so its masters stand there and the map takes its track's tint.
 pub fn forced_island(query: &str) -> Option<IslandRef> {
     let id = crate::scene::parse_map(query)?;
-    (id == map::ISLAND_JVM || id == map::ARENA_JVM)
-        .then(|| IslandRef::new(Track::Java, "jvm").ok())
-        .flatten()
+    if id == map::ISLAND_JVM || id == map::ARENA_JVM {
+        return IslandRef::new(Track::Java, "jvm").ok();
+    }
+    if id == map::ISLAND_GENERIC || id == map::ARENA_GENERIC {
+        let key = param(query, "isl").unwrap_or("core/networking");
+        return IslandRef::try_from(key.to_string()).ok();
+    }
+    None
+}
+
+/// The room of a forced map's made-up `Welcome`: the plaza's name, but an
+/// island or arena with its island on the generic maps, so the scene
+/// knows the island and draws it in its tint (M4 Task 17).
+fn forced_room(query: &str) -> RoomName {
+    let generic = match crate::scene::parse_map(query) {
+        Some(map::ISLAND_GENERIC) => Some(RoomKind::Island),
+        Some(map::ARENA_GENERIC) => Some(RoomKind::Arena),
+        _ => None,
+    };
+    let (key, place) = match generic {
+        Some(key) => (key, forced_island(query)),
+        None => (RoomKind::Plaza, None),
+    };
+    RoomName {
+        key,
+        n: 1,
+        lang: Lang::Pt,
+        place,
+    }
 }
 
 /// `?arena=shut|open|1|2|done` (M4 Task 14): a made-up progress on
@@ -381,12 +412,7 @@ pub fn map_welcome(map: &Map, query: &str) -> ServerMsg {
     players.extend(others);
     ServerMsg::Welcome {
         you,
-        room: RoomName {
-            key: RoomKind::Plaza,
-            n: 1,
-            lang: Lang::Pt,
-            place: None,
-        },
+        room: forced_room(query),
         players,
     }
 }

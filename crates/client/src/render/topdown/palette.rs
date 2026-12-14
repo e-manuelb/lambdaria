@@ -6,7 +6,8 @@
 //! multiplies the day colours by a dusky tint, except the lit pixels
 //! below, which keep their colour.
 
-use lambdaria_shared::map::ObjectKind;
+use lambdaria_shared::content::{IslandRef, Track};
+use lambdaria_shared::map::{ARENA_GENERIC, ISLAND_GENERIC, ObjectKind};
 
 use crate::render::color::Rgba;
 use crate::render::palette::minimap_object;
@@ -270,6 +271,136 @@ pub const NIGHT_ROOM: Rgba = c(0xb0a8b8);
 /// The warm glow added around each light at night.
 pub const GLOW: Rgba = c(0xffb050);
 
+/// The colours of one track's generic island (M4 Task 17, `TINT` of the
+/// `m4-world-islands` reference): its four grass tones, the roof of its
+/// `variant=biome` buildings, its banners and its accent (the gold of the
+/// dais runner and the banners' trim).
+// Book ch. 5 (structs) and ch. 8 (HashMap keys): `Copy` because it is a
+// handful of colours, `Hash` and `Eq` so a cache can be keyed by it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Tint {
+    pub grass: [Rgba; 4],
+    pub roof: Rgba,
+    pub banner: Rgba,
+    pub accent: Rgba,
+}
+
+/// The base grass tones the floors are drawn in, in the order of
+/// [`Tint::grass`].
+const BASE_GRASS: [Rgba; 4] = [GRASS, GRASS_D, GRASS_L, GRASS_T];
+/// The base banner tones (the JVM island's), in the order the tint's are
+/// made from its banner colour: itself, lighter, darker, darkest.
+const BASE_BANNER: [Rgba; 4] = [
+    island::BANNER,
+    island::BANNER_L,
+    island::BANNER_D,
+    island::BANNER_DD,
+];
+
+/// The biome tint of `track`'s generic island.
+// Book ch. 6 (match): one arm per track. With no `_` arm, a new track in
+// `Track` will not compile until it gets its colours here.
+pub fn tint(track: Track) -> Tint {
+    let tint = |grass: [u32; 4], roof: u32, banner: u32, accent: u32| Tint {
+        grass: grass.map(c),
+        roof: c(roof),
+        banner: c(banner),
+        accent: c(accent),
+    };
+    const BASE: [u32; 4] = [0x7aa84c, 0x64923c, 0x93bf5c, 0x4f7f30];
+    match track {
+        Track::Core => tint(BASE, 0x3f6fb0, 0x3f78b0, 0xf2c14a),
+        Track::Java => tint(BASE, 0xc0603a, 0x6a5a8a, 0xdcaa6a),
+        Track::Kotlin => tint(
+            [0x86a65e, 0x6e8e4a, 0x9cbc72, 0x5a7a3a],
+            0x6a5a9a,
+            0x8a62c8,
+            0xffd75e,
+        ),
+        Track::Python => tint(
+            [0x6aa84a, 0x56923a, 0x82c05c, 0x447e2c],
+            0xa8603a,
+            0x3a7a9a,
+            0xffd75e,
+        ),
+        Track::JsTs => tint(
+            [0xa8b45a, 0x909c48, 0xc0c870, 0x76803a],
+            0xc8603a,
+            0xc8a02a,
+            0x2a2a35,
+        ),
+        Track::Go => tint(BASE, 0x5a7aa8, 0x3a9ab8, 0xf4efe4),
+        Track::Rust => tint(
+            [0x7a6a58, 0x665848, 0x8e7e6a, 0x54463a],
+            0x4a3a3a,
+            0xa8482e,
+            0xe8a23a,
+        ),
+        Track::CCpp => tint(
+            [0x8a9286, 0x737a70, 0xa0a89a, 0x5e645a],
+            0x5a5a66,
+            0x4a5a7a,
+            0xc8d0dc,
+        ),
+        Track::CSharp => tint(
+            [0x5e9a7a, 0x4a8264, 0x74b08e, 0x3a6a50],
+            0x4a6a8a,
+            0x6a4ab0,
+            0x5ad8e8,
+        ),
+        Track::Php => tint(
+            [0x4a7a50, 0x3a6440, 0x5e9064, 0x2e5034],
+            0x3a3a4a,
+            0x5a5a9a,
+            0xc8c8e8,
+        ),
+        Track::Swift => tint(
+            [0x7e9a5a, 0x687e48, 0x94b06e, 0x54683a],
+            0x9a5a3a,
+            0xd0603a,
+            0xf4efe4,
+        ),
+    }
+}
+
+/// The tint map `map_id` is drawn in when it shows `island`: its track's,
+/// on the generic island and arena (M4 Task 17); none on every other map,
+/// which keeps its own colours. Before the island is known (a debug view
+/// of the bare map), the generic map shows the core's.
+pub fn biome_of(map_id: &str, island: Option<&IslandRef>) -> Option<Tint> {
+    let generic = map_id == ISLAND_GENERIC || map_id == ARENA_GENERIC;
+    generic.then(|| tint(island.map_or(Track::Core, IslandRef::track)))
+}
+
+impl Tint {
+    /// The exact colour swaps that turn the base drawing into this
+    /// biome's (`tintMap` of the reference): the four grass tones, the
+    /// four banner tones (made from the banner colour as the base ones are)
+    /// and the accent. A swap that changes nothing is left out.
+    pub fn swaps(&self) -> Vec<(Rgba, Rgba)> {
+        let b = self.banner;
+        let banner = [b, b.shade(0.2), b.shade(-0.28), b.shade(-0.4)];
+        // Book ch. 13 (iterators): three lists of pairs chained into one,
+        // without the pairs that keep their colour.
+        BASE_GRASS
+            .into_iter()
+            .zip(self.grass)
+            .chain(BASE_BANNER.into_iter().zip(banner))
+            .chain([(island::ACCENT, self.accent)])
+            .filter(|(from, to)| from != to)
+            .collect()
+    }
+
+    /// The roof of a `variant=biome` building: the tint's roof, a shade
+    /// darker on the arena (`biomeDef` of the reference).
+    pub fn roof_of(&self, kind: ObjectKind) -> Rgba {
+        match kind {
+            ObjectKind::BuildingArena => self.roof.shade(-0.25),
+            _ => self.roof,
+        }
+    }
+}
+
 /// The roof colour of each building look, also its colour on the minimap.
 pub fn roof(kind: ObjectKind, variant: Option<&str>) -> Option<Rgba> {
     // The island variants (M4) come first: a more general arm below would
@@ -297,4 +428,65 @@ pub fn roof(kind: ObjectKind, variant: Option<&str>) -> Option<Rgba> {
 /// rest, and `None` for what lies flat on a wall or the floor.
 pub fn minimap_color(kind: ObjectKind, variant: Option<&str>) -> Option<Rgba> {
     roof(kind, variant).or_else(|| minimap_object(kind))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every track (the core too) has a biome tint, and no two tracks
+    /// share one: each generic island reads as its own place.
+    #[test]
+    fn biome_tint_per_track() {
+        let tints: Vec<Tint> = Track::ALL.iter().map(|&t| tint(t)).collect();
+        for (i, a) in tints.iter().enumerate() {
+            for (j, b) in tints.iter().enumerate().skip(i + 1) {
+                assert_ne!(a, b, "{:?} and {:?}", Track::ALL[i], Track::ALL[j]);
+            }
+        }
+        // The reference's colours, for the core and for Rust.
+        assert_eq!(tint(Track::Core).roof, c(0x3f6fb0));
+        assert_eq!(tint(Track::Rust).grass[0], c(0x7a6a58));
+        assert_eq!(tint(Track::Rust).banner, c(0xa8482e));
+        // Java's tint is the JVM island's own grass, banner and accent, so
+        // its swaps leave those alone.
+        let java = tint(Track::Java).swaps();
+        assert!(java.iter().all(|(from, _)| {
+            ![
+                GRASS,
+                GRASS_D,
+                GRASS_L,
+                GRASS_T,
+                island::BANNER,
+                island::ACCENT,
+            ]
+            .contains(from)
+        }));
+        // The core keeps the base grass but swaps the banners and accent.
+        let core = tint(Track::Core).swaps();
+        assert!(core.iter().all(|(from, _)| *from != GRASS));
+        assert!(core.contains(&(island::BANNER, c(0x3f78b0))));
+        assert!(core.contains(&(island::ACCENT, c(0xf2c14a))));
+        // Only the generic maps are tinted, in their island's track.
+        let rust = IslandRef::try_from("rust/ownership".to_string()).unwrap();
+        assert_eq!(
+            biome_of(ISLAND_GENERIC, Some(&rust)),
+            Some(tint(Track::Rust))
+        );
+        assert_eq!(
+            biome_of(ARENA_GENERIC, Some(&rust)),
+            Some(tint(Track::Rust))
+        );
+        assert_eq!(biome_of(ISLAND_GENERIC, None), Some(tint(Track::Core)));
+        assert_eq!(biome_of("island_jvm", Some(&rust)), None);
+        assert_eq!(biome_of("plaza", None), None);
+        // Rust swaps all four grass tones.
+        let rust = tint(Track::Rust).swaps();
+        for (base, tinted) in [GRASS, GRASS_D, GRASS_L, GRASS_T]
+            .iter()
+            .zip(tint(Track::Rust).grass)
+        {
+            assert!(rust.contains(&(*base, tinted)), "{base:?}");
+        }
+    }
 }

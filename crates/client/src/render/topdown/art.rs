@@ -156,6 +156,30 @@ impl Pixels {
         );
     }
 
+    /// Swaps colours exactly (`recolor` of the islands reference): every
+    /// drawn pixel whose red, green and blue are those of a `from` takes
+    /// its `to`'s, keeping its own opacity. The biome tint of the generic
+    /// island (M4 Task 17) is such a list of swaps.
+    pub fn swap(&mut self, swaps: &[(Rgba, Rgba)]) {
+        if swaps.is_empty() {
+            return;
+        }
+        // Book ch. 8 (vectors and slices): `as_chunks_mut` views the bytes
+        // as an array of `[u8; 4]`, one per pixel, changed in place.
+        let (pixels, _) = self.data.as_chunks_mut::<4>();
+        for px in pixels {
+            if px[3] == 0 {
+                continue;
+            }
+            let found = swaps
+                .iter()
+                .find(|(from, _)| [from.r, from.g, from.b] == px[..3]);
+            if let Some((_, to)) = found {
+                px[..3].copy_from_slice(&[to.r, to.g, to.b]);
+            }
+        }
+    }
+
     /// Fills a rectangle in local coordinates (the references' `R`).
     pub fn rect(&mut self, x: i32, y: i32, w: i32, h: i32, c: Rgba) {
         let x0 = (x + self.ox).max(0);
@@ -296,6 +320,20 @@ mod tests {
                 "{x},{y},{s}"
             );
         }
+    }
+
+    #[test]
+    fn swap_changes_exact_colours_only() {
+        let (from, to) = (Rgba::hex(0x7aa84c), Rgba::hex(0x7a6a58));
+        let mut p = Pixels::new(4, 1, (0, 0));
+        p.rect(0, 0, 1, 1, from);
+        p.rect(1, 0, 1, 1, Rgba::hex(0x7aa84d));
+        p.set_buf(2, 0, from.alpha(128));
+        p.swap(&[(from, to)]);
+        assert_eq!(p.get(0, 0), to);
+        assert_eq!(p.get(1, 0), Rgba::hex(0x7aa84d), "one step off: kept");
+        assert_eq!(p.get(2, 0), to.alpha(128), "its own opacity");
+        assert_eq!(p.get(3, 0).a, 0, "nothing drawn stays nothing");
     }
 
     #[test]

@@ -186,16 +186,16 @@ fn island_states_from_progress() {
     visited.add(isl("java/jvm"));
     let rows = island_rows(&outline, java, &progress, Visitor::Account, &visited);
     assert_eq!(rows[0].state, IslandState::Visited);
-    // The JVM boss beaten: Spring opens, but this build has no map for it
-    // yet, so it is coming soon rather than open to sail to.
+    // The JVM boss beaten: Spring opens, on the generic island (M4 Task
+    // 17), so it is open to sail to.
     progress.bosses.insert(BossId::new("jvm-golem").unwrap());
     let rows = island_rows(&outline, java, &progress, Visitor::Account, &visited);
-    assert_eq!(rows[1].state, IslandState::Soon);
-    assert!(rows[0].state.sailable() && !rows[1].state.sailable());
-    // The core's islands have no map yet either.
+    assert_eq!(rows[1].state, IslandState::Open);
+    assert!(rows[0].state.sailable() && rows[1].state.sailable());
+    // The core's first island is open too; its second waits for the first.
     let core = track(&outline, Track::Core);
     let rows = island_rows(&outline, core, &progress, Visitor::Account, &visited);
-    assert_eq!(rows[0].state, IslandState::Soon);
+    assert_eq!(rows[0].state, IslandState::Open);
     assert_eq!(
         rows[1].state,
         IslandState::Locked {
@@ -265,7 +265,7 @@ fn sail_disabled_on_locked_pick() {
     assert!(!can_sail(&rows, Some(&isl("java/spring"))));
     assert!(!can_sail(&rows, Some(&isl("core/networking"))));
     assert!(!can_sail(&rows, None));
-    // A visited island comes first as the default pick.
+    // In the core, the first island is the default pick.
     let core = track(&outline, Track::Core);
     let rows = island_rows(
         &outline,
@@ -274,7 +274,7 @@ fn sail_disabled_on_locked_pick() {
         Visitor::Account,
         &Visited::default(),
     );
-    assert_eq!(default_pick(&rows), None, "nothing to sail to in the core");
+    assert_eq!(default_pick(&rows), Some(isl("core/networking")));
 }
 
 #[test]
