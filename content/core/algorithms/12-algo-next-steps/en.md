@@ -115,6 +115,62 @@ TreeSet, first > 5: 6
 39 = "Red-black: it got 1..7 in order and stays shallow."
 ```
 
+```rust name=tree.rs
+use std::collections::BTreeSet;
+
+struct Node {
+    key: i32,
+    left: Option<Box<Node>>,
+    right: Option<Box<Node>>,
+}
+
+// "larger or smaller?" until an empty branch
+fn insert(node: Option<Box<Node>>, k: i32) -> Option<Box<Node>> {
+    let Some(mut node) = node else {
+        return Some(Box::new(Node { key: k, left: None, right: None }));
+    };
+    if k < node.key {
+        node.left = insert(node.left.take(), k);
+    } else if k > node.key {
+        node.right = insert(node.right.take(), k);
+    }
+    Some(node)
+}
+
+// height = most questions in one search
+fn height(node: &Option<Box<Node>>) -> usize {
+    match node {
+        None => 0,
+        Some(n) => 1 + height(&n.left).max(height(&n.right)),
+    }
+}
+
+fn main() {
+    let orders = [[1, 2, 3, 4, 5, 6, 7], [4, 2, 6, 1, 3, 5, 7]];
+    for order in orders {
+        let mut root = None;
+        for k in order {
+            root = insert(root, k);
+        }
+        println!("{:?} -> height {}", order, height(&root));
+    }
+    // BTreeSet: B-tree, balances itself
+    let set: BTreeSet<i32> = orders[0].into_iter().collect();
+    println!("BTreeSet, first > 5: {:?}", set.range(6..).next());
+}
+```
+
+```output
+[1, 2, 3, 4, 5, 6, 7] -> height 7
+[4, 2, 6, 1, 3, 5, 7] -> height 3
+BTreeSet, first > 5: Some(6)
+```
+
+```notes
+31 = "Same 7 numbers, only the order changes."
+40 = "The std B-tree balances itself, and range(6..) finds the next larger one without scanning."
+```
+
 ## incidente-pilha.log
 
 {{quiz:c1-incident-1}}
@@ -219,6 +275,59 @@ hi go: none
 ```notes
 11 = "Only so the output comes out in order. HashSet works too."
 21 = "Keeps only what is in both sets: it is the AND of the search."
+```
+
+```rust name=index.rs
+use std::collections::{BTreeSet, HashMap};
+
+// word -> pages where it appears
+type Index = HashMap<String, BTreeSet<String>>;
+
+fn add_page(index: &mut Index, page: &str, text: &str) {
+    for w in text.split(' ') {
+        index.entry(w.to_string()).or_default().insert(page.to_string());
+    }
+}
+
+// AND search: only pages with all the words
+fn search(index: &Index, query: &str) -> BTreeSet<String> {
+    let mut res: Option<BTreeSet<String>> = None;
+    let empty = BTreeSet::new();
+    for w in query.split(' ') {
+        let pages = index.get(w).unwrap_or(&empty);
+        res = Some(match res {
+            None => pages.clone(),
+            Some(r) => r.intersection(pages).cloned().collect(),
+        });
+    }
+    res.unwrap_or_default()
+}
+
+fn main() {
+    let mut index = Index::new();
+    add_page(&mut index, "A", "hi all well over there");
+    add_page(&mut index, "B", "hi this is adit");
+    add_page(&mut index, "C", "there we go");
+    for q in ["hi", "hi adit", "hi go"] {
+        let r = search(&index, q);
+        if r.is_empty() {
+            println!("{q}: none");
+        } else {
+            println!("{q}: {r:?}");
+        }
+    }
+}
+```
+
+```output
+hi: {"A", "B"}
+hi adit: {"B"}
+hi go: none
+```
+
+```notes
+4 = "Only so the output comes out in order. HashSet works too."
+20 = "Keeps only what is in both sets: it is the AND of the search."
 ```
 
 # Certainty or memory: Bloom filter
@@ -338,6 +447,92 @@ memory: 16 bytes, for 1 or 1 million
 53 = "With 50 items, 90 of the 128 lamps are lit: the k of a new item were already lit by others. That is the false alarm."
 ```
 
+```rust name=bloom.rs
+const M: u32 = 128; // lamps (bits)
+const K: u32 = 3; // hash functions
+
+fn hash(s: &str, mut h: u32) -> u32 {
+    // FNV-1a
+    for c in s.bytes() {
+        h ^= c as u32;
+        h = h.wrapping_mul(0x01000193);
+    }
+    h ^= h >> 16;
+    h = h.wrapping_mul(0x85ebca6b); // mixing
+    h ^= h >> 13;
+    h = h.wrapping_mul(0xc2b2ae35);
+    h ^ (h >> 16)
+}
+
+fn positions(s: &str) -> [u32; K as usize] {
+    let h1 = hash(s, 0x811c9dc5);
+    let h2 = hash(s, 0x9747b28c) | 1;
+    let mut p = [0; K as usize];
+    for i in 0..K {
+        p[i as usize] = h1.wrapping_add(i.wrapping_mul(h2)) % M;
+    }
+    p
+}
+
+fn store(lamps: &mut u128, s: &str) {
+    for p in positions(s) {
+        *lamps |= 1 << p;
+    }
+}
+
+fn might_contain(lamps: u128, s: &str) -> bool {
+    for p in positions(s) {
+        if lamps >> p & 1 == 0 {
+            return false;
+        }
+    }
+    true // probably yes
+}
+
+fn main() {
+    let mut lamps: u128 = 0; // 128 bits, one per lamp
+    let w = "example.org";
+    println!("lamps {:?}", positions(w));
+    store(&mut lamps, w);
+    let n = might_contain(lamps, "example.com");
+    println!(
+        "example.com: {}",
+        if n { "probably yes" } else { "definitely not" }
+    );
+    for i in 1..=49 {
+        store(&mut lamps, &format!("site{i}.example"));
+    }
+    let mut falses = 0;
+    for i in 0..1000 {
+        if might_contain(lamps, &format!("test{i}.example")) {
+            falses += 1;
+        }
+    }
+    let formula = (1.0 - (-(K as f64) * 50.0 / M as f64).exp()).powi(K as i32);
+    println!("false alarm measured: {:.1}%", falses as f64 / 10.0);
+    println!("false alarm by formula: {:.1}%", formula * 100.0);
+    println!(
+        "memory: {} bytes, for 1 or 1 million",
+        std::mem::size_of::<u128>()
+    );
+}
+```
+
+```output
+lamps [35, 26, 17]
+example.com: definitely not
+false alarm measured: 33.6%
+false alarm by formula: 32.9%
+memory: 16 bytes, for 1 or 1 million
+```
+
+```notes
+22 = "Two hashes generate the k: h1 + i·h2."
+35 = "One unlit is enough to be sure."
+43 = "A u128 plays the BitSet: 128 bits, one per lamp."
+58 = "With 50 items, 90 of the 128 lamps are lit: the k of a new item were already lit by others. That is the false alarm."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -428,6 +623,102 @@ ana's login: true
 20 = "The random salt goes inside the hash itself."
 ```
 
+```rust name=passwords.rs
+const K: [u32; 64] = [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+];
+
+// SHA-256 written by hand, so the lesson needs no crate
+fn sha256(data: &[u8]) -> [u8; 32] {
+    let mut h: [u32; 8] = [
+        0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab,
+        0x5be0cd19,
+    ];
+    let mut msg = data.to_vec();
+    msg.push(0x80);
+    while msg.len() % 64 != 56 {
+        msg.push(0);
+    }
+    msg.extend((data.len() as u64 * 8).to_be_bytes());
+    for block in msg.chunks(64) {
+        let mut w = [0u32; 64];
+        for i in 0..16 {
+            w[i] = u32::from_be_bytes(block[i * 4..i * 4 + 4].try_into().unwrap());
+        }
+        for i in 16..64 {
+            let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
+            let s1 = w[i - 2].rotate_right(17) ^ w[i - 2].rotate_right(19) ^ (w[i - 2] >> 10);
+            w[i] = w[i - 16].wrapping_add(s0).wrapping_add(w[i - 7]).wrapping_add(s1);
+        }
+        let mut v = h;
+        for i in 0..64 {
+            let s1 = v[4].rotate_right(6) ^ v[4].rotate_right(11) ^ v[4].rotate_right(25);
+            let ch = (v[4] & v[5]) ^ (!v[4] & v[6]);
+            let t1 = v[7].wrapping_add(s1).wrapping_add(ch).wrapping_add(K[i]).wrapping_add(w[i]);
+            let s0 = v[0].rotate_right(2) ^ v[0].rotate_right(13) ^ v[0].rotate_right(22);
+            let maj = (v[0] & v[1]) ^ (v[0] & v[2]) ^ (v[1] & v[2]);
+            let t2 = s0.wrapping_add(maj);
+            v = [t1.wrapping_add(t2), v[0], v[1], v[2], v[3].wrapping_add(t1), v[4], v[5], v[6]];
+        }
+        for i in 0..8 {
+            h[i] = h[i].wrapping_add(v[i]);
+        }
+    }
+    let mut out = [0u8; 32];
+    for i in 0..8 {
+        out[i * 4..i * 4 + 4].copy_from_slice(&h[i].to_be_bytes());
+    }
+    out
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+// toy: salt up front and 2^cost rounds. In production, the argon2 or bcrypt crate
+fn slow(password: &str, salt: &str, cost: u32) -> String {
+    let mut h = sha256(format!("{salt}{password}").as_bytes());
+    for _ in 0..1 << cost {
+        h = sha256(&h);
+    }
+    format!("{salt}${}", hex(&h))
+}
+
+fn main() {
+    let password = "orange123"; // ana and bia
+    println!("SHA ana: {}", hex(&sha256(password.as_bytes())[..8]));
+    println!("SHA bia: {}", hex(&sha256(password.as_bytes())[..8]));
+
+    // a different salt per user (fixed here, so the output repeats)
+    let ana = slow(password, "k3x9", 10);
+    let bia = slow(password, "q7m2", 10);
+    println!("slow: {}...", &ana[..5]);
+    println!("ana equals bia? {}", ana == bia);
+    println!("ana's login: {}", slow(password, "k3x9", 10) == ana);
+}
+```
+
+```output
+SHA ana: b3c1dff0ef0e8461
+SHA bia: b3c1dff0ef0e8461
+slow: k3x9$...
+ana equals bia? false
+ana's login: true
+```
+
+```notes
+62 = "Cost 2^10 rounds: raising it by 1 doubles the attacker's time, and yours."
+65 = "The salt goes inside the result, before the hash. It is fixed here so the output repeats; in a real system, random."
+70 = "Only the first 8 bytes, in hexadecimal, to fit on screen."
+```
+
 # Deeper: what the interviewer digs into
 
 - The red-black tree guarantees the longest path is at most double the shortest: height up to ~2 log n, still O(log n).
@@ -509,6 +800,47 @@ with triple the items: 44%
 10 = "In practice, Guava's BloomFilter.create(funnel, expected, 0.01) does this math."
 18 = "The ideal k is ~0.7 × bits per item."
 26 = "The page's formula: (1 − e^(−k·n/m))^k, with the panel computed for n, receiving 3n."
+```
+
+```rust name=sizing.rs
+const LN2: f64 = std::f64::consts::LN_2;
+
+fn bits(n: f64, error: f64) -> f64 {
+    -n * error.ln() / (LN2 * LN2)
+}
+
+fn main() {
+    let n = 100_000_000.0; // expected items
+    for p in [0.1, 0.01, 0.001] {
+        let m = bits(n, p);
+        let k = (m / n * LN2).round() as u32;
+        println!(
+            "{:4.1}%: {:4.1} bits/item, k={:2}, {:3.0} MB",
+            p * 100.0,
+            m / n,
+            k,
+            m / 8.0 / 1e6
+        );
+    }
+    // planned for 1%, but triple arrived
+    let m = bits(n, 0.01);
+    let k = 7.0;
+    let error = (1.0 - (-k * 3.0 * n / m).exp()).powf(k);
+    println!("with triple the items: {:.0}%", error * 100.0);
+}
+```
+
+```output
+10.0%:  4.8 bits/item, k= 3,  60 MB
+ 1.0%:  9.6 bits/item, k= 7, 120 MB
+ 0.1%: 14.4 bits/item, k=10, 180 MB
+with triple the items: 44%
+```
+
+```notes
+3 = "In practice, a ready-made Bloom filter crate does this math."
+11 = "The ideal k is ~0.7 × bits per item."
+23 = "The page's formula: (1 − e^(−k·n/m))^k, with the panel computed for n, receiving 3n."
 ```
 
 ## incidente-bloom.log

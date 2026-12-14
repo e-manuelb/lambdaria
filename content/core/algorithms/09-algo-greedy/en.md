@@ -100,6 +100,58 @@ change 6: greedy [4, 1, 1], minimum 2
 31 = "The 4 coin looked great and left a remainder of 2, which only comes out as 1+1."
 ```
 
+```rust name=change.rs
+fn greedy(mut v: usize, coins: &[usize]) -> Vec<usize> {
+    let mut given = Vec::new();
+    for &m in coins { // largest to smallest
+        while m <= v {
+            given.push(m);
+            v -= m;
+        }
+    }
+    given
+}
+
+// answer key: fewest[v] = fewest coins for v
+fn minimum(amount: usize, coins: &[usize]) -> usize {
+    let mut fewest = vec![0; amount + 1];
+    for v in 1..=amount {
+        fewest[v] = usize::MAX;
+        for &m in coins {
+            if m <= v {
+                fewest[v] = fewest[v].min(1 + fewest[v - m]);
+            }
+        }
+    }
+    fewest[amount]
+}
+
+fn test(amount: usize, coins: &[usize]) {
+    println!(
+        "change {}: greedy {:?}, minimum {}",
+        amount,
+        greedy(amount, coins),
+        minimum(amount, coins)
+    );
+}
+
+fn main() {
+    test(90, &[100, 50, 25, 10, 5, 1]);
+    test(6, &[4, 3, 1]);
+}
+```
+
+```output
+change 90: greedy [50, 25, 10, 5], minimum 4
+change 6: greedy [4, 1, 1], minimum 2
+```
+
+```notes
+3 = "The coins must come from largest to smallest."
+19 = "This is **DP** (Dynamic Programming): each amount uses smaller answers. O(amount × coins). Details in the next master."
+37 = "The 4 coin looked great and left a remainder of 2, which only comes out as 1+1."
+```
+
 # The right rule and the proof
 
 - To fit the most meetings into one room, I sort by end time and take the next one that starts when the room is already free: O(n log n), because of the sort.
@@ -195,6 +247,67 @@ Trap 2: end 3, start 3, shortest 2
 ```notes
 12 = "Classes that only touch (one ends at 10:00, the other starts at 10:00) don't clash."
 21 = "The sort dominates: O(n log n). The loop after it is O(n)."
+```
+
+```rust name=schedule.rs
+struct Lesson {
+    #[allow(dead_code)] // the name only documents
+    name: &'static str,
+    start: u32,
+    end: u32,
+}
+
+fn lesson(name: &'static str, start: u32, end: u32) -> Lesson {
+    Lesson { name, start, end }
+}
+
+fn schedule(lessons: &[Lesson], rule: impl Fn(&Lesson) -> u32) -> usize {
+    let mut order: Vec<&Lesson> = lessons.iter().collect();
+    order.sort_by_key(|a| rule(a));
+    let mut free_from = 0;
+    let mut n = 0;
+    for a in order {
+        if a.start >= free_from {
+            n += 1;
+            free_from = a.end;
+        }
+    }
+    n
+}
+
+fn test(name: &str, lessons: &[Lesson]) {
+    let by_end = schedule(lessons, |a| a.end);
+    let by_start = schedule(lessons, |a| a.start);
+    let shortest = schedule(lessons, |a| a.end - a.start);
+    println!("{}: end {}, start {}, shortest {}", name, by_end, by_start, shortest);
+}
+
+// minutes since midnight: 8:00 = 480, 8:30 = 510
+fn main() {
+    test("Trap 1", &[
+        lesson("Talk", 480, 780),
+        lesson("Chemistry", 510, 570),
+        lesson("Physics", 570, 630),
+        lesson("History", 630, 690),
+        lesson("Geography", 690, 750),
+    ]);
+    test("Trap 2", &[
+        lesson("Biology", 480, 660),
+        lesson("Meeting", 630, 690),
+        lesson("Philosophy", 660, 840),
+        lesson("Writing", 840, 900),
+    ]);
+}
+```
+
+```output
+Trap 1: end 4, start 1, shortest 4
+Trap 2: end 3, start 3, shortest 2
+```
+
+```notes
+14 = "The sort dominates: O(n log n). The loop after it is O(n)."
+18 = "Classes that only touch (one ends at 10:00, the other starts at 10:00) don't clash."
 ```
 
 ```panel

@@ -25,6 +25,11 @@ role = "example"
 lang = "java"
 command = "java Vizinhos.java"
 
+[[chapters.files.variants]]
+track = "rust"
+name = "vizinhos.rs"
+command = "cargo run --bin vizinhos"
+
 [[chapters]]
 index = 2
 
@@ -38,6 +43,11 @@ name = "Escala.java"
 role = "example"
 lang = "java"
 command = "java Escala.java"
+
+[[chapters.files.variants]]
+track = "rust"
+name = "escala.rs"
+command = "cargo run --bin escala"
 
 [[chapters.files]]
 name = "incidente-similares.log"
@@ -63,6 +73,11 @@ name = "VizinhosHeap.java"
 role = "example"
 lang = "java"
 command = "java VizinhosHeap.java"
+
+[[chapters.files.variants]]
+track = "rust"
+name = "vizinhos_heap.rs"
+command = "cargo run --bin vizinhos_heap"
 
 [[chapters.files]]
 name = "armadilha.java"
@@ -90,6 +105,11 @@ role = "example"
 lang = "java"
 command = "java Dimensoes.java"
 
+[[chapters.files.variants]]
+track = "rust"
+name = "dimensoes.rs"
+command = "cargo run --bin dimensoes"
+
 [[chapters]]
 index = 5
 extra = true
@@ -110,3 +130,8 @@ name = "Unitarios.java"
 role = "example"
 lang = "java"
 command = "java Unitarios.java"
+
+[[chapters.files.variants]]
+track = "rust"
+name = "unitarios.rs"
+command = "cargo run --bin unitarios"

@@ -25,6 +25,11 @@ role = "example"
 lang = "java"
 command = "java Mochila.java"
 
+[[chapters.files.variants]]
+track = "rust"
+name = "mochila.rs"
+command = "cargo run --bin mochila"
+
 [[chapters]]
 index = 2
 
@@ -38,6 +43,11 @@ name = "Palavras.java"
 role = "example"
 lang = "java"
 command = "java Palavras.java"
+
+[[chapters.files.variants]]
+track = "rust"
+name = "palavras.rs"
+command = "cargo run --bin palavras"
 
 [[chapters.files]]
 name = "incidente-sugestao.txt"
@@ -65,6 +75,11 @@ role = "example"
 lang = "java"
 command = "java MochilaMemo.java"
 
+[[chapters.files.variants]]
+track = "rust"
+name = "mochila_memo.rs"
+command = "cargo run --bin mochila_memo"
+
 [[chapters]]
 index = 4
 
@@ -88,6 +103,11 @@ name = "MochilaPorValor.java"
 role = "example"
 lang = "java"
 command = "java MochilaPorValor.java"
+
+[[chapters.files.variants]]
+track = "rust"
+name = "mochila_por_valor.rs"
+command = "cargo run --bin mochila_por_valor"
 
 [[chapters.files]]
 name = "ideia.md"
