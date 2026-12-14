@@ -9,7 +9,7 @@
 //! lambdaria-content import-check --content <dir> --quiz <dir>
 //! lambdaria-content pair --quiz <dir> --island <track>/<island> [--n 10] --seed <u64>
 //! lambdaria-content convert-atlas --snapshot <file> --content <dir> --quiz <dir> [--only <track>/<island>]
-//! lambdaria-content run-examples <content-dir> [--lang pt|en] [--only <island>] [--track java|rust|kotlin|python|js-ts|go]
+//! lambdaria-content run-examples <content-dir> [--lang pt|en] [--only <island>] [--track java|rust|kotlin|python|js-ts|go|shell]
 //!                                 [--masters <key>,<key>,...]
 //! ```
 //!
@@ -41,7 +41,7 @@ use lambdaria_content::baseline::GAPS_BASELINE;
 use lambdaria_content::check::{self, Report};
 use lambdaria_content::cross::QuizOnly;
 use lambdaria_content::gaps::{self, GapCheck};
-use lambdaria_content::run::{self, Verdict, rust};
+use lambdaria_content::run::{self, RunnerKind, Verdict, rust, shell};
 use lambdaria_content::stats::{QuizStats, Stats, TagStats};
 use lambdaria_content::varies::VariesList;
 use lambdaria_content::{atlas, bundle, cross, lesson, pair, quiz};
@@ -70,7 +70,7 @@ const USAGE: &str = "usage:
                                                  One-shot: a re-run overwrites the reviewed question
                                                  tags and `bound` fields; the content files are now
                                                  the source of truth
-  lambdaria-content run-examples <content-dir> [--lang pt|en] [--only <island>] [--track java|rust|kotlin|python|js-ts|go]
+  lambdaria-content run-examples <content-dir> [--lang pt|en] [--only <island>] [--track java|rust|kotlin|python|js-ts|go|shell]
                                  [--masters <key>,<key>,...]
                                                  run each example that has an output and compare what
                                                  it prints with it (ADR 017, ADR 034): Java with
@@ -92,7 +92,12 @@ const USAGE: &str = "usage:
                                                  toolchain (GOTOOLCHAIN=local) and the pinned
                                                  modules of crates/content/data/go-examples (build
                                                  and module cache: $LAMBDARIA_GO_EXAMPLES_CACHE; pgx
-                                                 examples need DATABASE_URL). --lang defaults to pt;
+                                                 examples need DATABASE_URL); shell (`bash` blocks)
+                                                 with `bash <file>` on bash 5.2 in a throwaway folder,
+                                                 never as root (CI drops to the user named by
+                                                 $LAMBDARIA_SHELL_USER, with no network). Files marked
+                                                 `transcript = true` are never run, only counted.
+                                                 --lang defaults to pt;
                                                  --only takes `jvm` or `java/jvm`; --track runs one runner
                                                  only, otherwise every track with examples runs, and a
                                                  missing toolchain is an error. Examples listed in
@@ -144,8 +149,8 @@ enum Command {
         dir: PathBuf,
         lang: Lang,
         only: Option<String>,
-        /// Run only this track's runner.
-        track: Option<Track>,
+        /// Run only this kind's runner (a track, or `shell`).
+        track: Option<RunnerKind>,
         /// Run only these masters' examples (`--masters`).
         masters: Option<Vec<String>>,
     },
@@ -275,9 +280,13 @@ fn parse_args(args: &[String]) -> Result<Command, String> {
                 None => None,
                 Some(id) => Some(
                     Track::from_id(id)
-                        .filter(|track| run::has_runner(*track))
+                        .map(RunnerKind::Track)
+                        .or((*id == "shell").then_some(RunnerKind::Shell))
+                        .filter(|kind| run::has_runner(*kind))
                         .ok_or_else(|| {
-                            format!("`--track {id}` is not java, rust, kotlin, python, js-ts or go")
+                            format!(
+                                "`--track {id}` is not java, rust, kotlin, python, js-ts, go or shell"
+                            )
                         })?,
                 ),
             };
@@ -411,7 +420,7 @@ fn run_examples(
     dir: &Path,
     lang: Lang,
     only: Option<&str>,
-    track: Option<Track>,
+    track: Option<RunnerKind>,
     masters: Option<&[String]>,
 ) -> ExitCode {
     let tree = match lesson::load_tree(dir) {
@@ -446,10 +455,35 @@ fn run_examples(
         }
     }
     let mut runners = run::runners();
-    runners.retain(|runner| track.is_none_or(|track| runner.track() == track));
+    runners.retain(|runner| track.is_none_or(|track| runner.kind() == track));
     let mut examples = run::collect(&tree, lang, only);
-    examples.retain(|example| track.is_none_or(|track| example.track == track));
+    examples.retain(|example| track.is_none_or(|track| example.kind == track));
+    // Transcripts are never run; they are only counted in the summary.
+    let mut transcripts = run::transcripts(&tree, lang, only);
+    transcripts.retain(|example| track.is_none_or(|track| example.kind == track));
+    // The shell runner refuses root (unless CI opted in) before anything
+    // runs, even with no shell example to run, so `sudo run-examples
+    // --track shell` always refuses; and it says when a run is not
+    // sandboxed.
+    let shell_asked = track == Some(RunnerKind::Shell)
+        || examples
+            .iter()
+            .any(|example| example.kind == RunnerKind::Shell);
+    if shell_asked {
+        match shell::Sandbox::detect() {
+            Ok(sandbox) => {
+                if let Some(warning) = sandbox.warning() {
+                    eprintln!("WARNING {warning}");
+                }
+            }
+            Err(err) => {
+                eprintln!("error: {err}");
+                return ExitCode::FAILURE;
+            }
+        }
+    }
     if let Some(masters) = masters {
+        run::retain_masters(&mut transcripts, &tree, masters);
         for key in run::retain_masters(&mut examples, &tree, masters) {
             eprintln!(
                 "WARNING --masters {key}: no such master in {}; skipped",
@@ -503,8 +537,8 @@ fn run_examples(
                 failed += 1;
                 // A Rust example's build has a limit of its own. (A Kotlin
                 // compile past its limit stops the run with an error instead.)
-                let limit = match example.track {
-                    Track::Rust => format!(
+                let limit = match example.kind {
+                    RunnerKind::Track(Track::Rust) => format!(
                         "{:?} to run, or {:?} for all the builds",
                         run::TIMEOUT,
                         rust::BUILD_LIMIT
@@ -539,8 +573,14 @@ fn run_examples(
         eprintln!("error: {err}");
         return ExitCode::FAILURE;
     }
+    // Only a run that has transcripts says so, so the summaries of the
+    // tracks without any read exactly as before.
+    let skipped = match transcripts.len() {
+        0 => String::new(),
+        count => format!(", {count} transcripts skipped (not run)"),
+    };
     println!(
-        "lambdaria-content run-examples {} ({lang}): {total} examples, {matched} match, {newer} match only above --source {}, {varied} vary by machine (not compared), {failed} differ or time out, {:.0} s",
+        "lambdaria-content run-examples {} ({lang}): {total} examples, {matched} match, {newer} match only above --source {}, {varied} vary by machine (not compared), {failed} differ or time out{skipped}, {:.0} s",
         dir.display(),
         run::JAVA_SOURCE,
         started.elapsed().as_secs_f64()
@@ -893,7 +933,7 @@ mod tests {
                 dir: "content".into(),
                 lang: Lang::Pt,
                 only: None,
-                track: Some(Track::Rust),
+                track: Some(RunnerKind::Track(Track::Rust)),
                 masters: None
             })
         );
@@ -903,7 +943,7 @@ mod tests {
                 dir: "content".into(),
                 lang: Lang::Pt,
                 only: None,
-                track: Some(Track::Kotlin),
+                track: Some(RunnerKind::Track(Track::Kotlin)),
                 masters: None
             })
         );
@@ -913,7 +953,7 @@ mod tests {
                 dir: "content".into(),
                 lang: Lang::Pt,
                 only: None,
-                track: Some(Track::Python),
+                track: Some(RunnerKind::Track(Track::Python)),
                 masters: None
             })
         );
@@ -930,7 +970,7 @@ mod tests {
                 dir: "content".into(),
                 lang: Lang::Pt,
                 only: None,
-                track: Some(Track::Java),
+                track: Some(RunnerKind::Track(Track::Java)),
                 masters: Some(vec![
                     "core/ai/01-llms-rag".to_string(),
                     "java/jvm/01-java-code-to-jvm".to_string()
@@ -943,7 +983,7 @@ mod tests {
                 dir: "content".into(),
                 lang: Lang::Pt,
                 only: None,
-                track: Some(Track::JsTs),
+                track: Some(RunnerKind::Track(Track::JsTs)),
                 masters: None
             })
         );
@@ -953,7 +993,17 @@ mod tests {
                 dir: "content".into(),
                 lang: Lang::Pt,
                 only: None,
-                track: Some(Track::Go),
+                track: Some(RunnerKind::Track(Track::Go)),
+                masters: None
+            })
+        );
+        assert_eq!(
+            parse_args(&args(&["run-examples", "content", "--track", "shell"])),
+            Ok(Command::RunExamples {
+                dir: "content".into(),
+                lang: Lang::Pt,
+                only: None,
+                track: Some(RunnerKind::Shell),
                 masters: None
             })
         );

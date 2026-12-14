@@ -28,7 +28,10 @@
 //! `crates/content/data/go-examples/go.mod` first on `PATH` and need the Go
 //! module proxy (or a warm module cache), and the PostgreSQL one also
 //! `DATABASE_URL` and `psql`; the workflow runs them in its `go-examples`
-//! job.
+//! job. The shell ones (named `shell_...`) run the examples of
+//! `fixtures/shell-content` with bash 5.2 in the sandbox (Linux, `unshare`,
+//! started as root with `LAMBDARIA_SHELL_USER` naming an unprivileged user);
+//! the workflow runs them in its `shell-examples` job.
 
 mod common;
 
@@ -39,7 +42,7 @@ use common::{copy_dir, edit, fresh_dir};
 use lambdaria_content::lesson;
 use lambdaria_content::run::{
     self, Example, GoRunner, JavaRunner, JsTsRunner, KotlinRunner, PythonRunner, Runner,
-    RustRunner, Verdict, go, js_ts, kotlin, python, rust,
+    RunnerKind, RustRunner, ShellRunner, Verdict, go, js_ts, kotlin, python, rust, shell,
 };
 use lambdaria_content::varies::VariesList;
 use lambdaria_shared::content::{Lang, Track};
@@ -88,11 +91,11 @@ fn fixture() -> PathBuf {
 fn java_examples_are_collected_as_before() {
     let tree = lesson::load_tree(&fixture()).expect("the fixture loads");
     let examples = run::collect(&tree, Lang::Pt, None);
-    let seen: Vec<(Track, &str, &str, Option<&str>)> = examples
+    let seen: Vec<(RunnerKind, &str, &str, Option<&str>)> = examples
         .iter()
         .map(|example| {
             (
-                example.track,
+                example.kind,
                 example.master.as_str(),
                 example.file_name.as_str(),
                 example.command.as_deref(),
@@ -103,13 +106,13 @@ fn java_examples_are_collected_as_before() {
         seen,
         vec![
             (
-                Track::Java,
+                RunnerKind::Track(Track::Java),
                 "core/networking/01-round-trip-time",
                 "Rtt.java",
                 Some("java Rtt.java")
             ),
             (
-                Track::Java,
+                RunnerKind::Track(Track::Java),
                 "core/networking/02-packet-loss",
                 "Retry.java",
                 Some("java Retry.java")
@@ -374,11 +377,11 @@ fn named(pairs: &[(&str, Verdict)]) -> Vec<(String, Verdict)> {
 #[test]
 fn rust_blocks_are_collected() {
     let examples = rust_examples(&rust_fixture(), "", "");
-    let seen: Vec<(Track, &str, Vec<String>, Option<&str>)> = examples
+    let seen: Vec<(RunnerKind, &str, Vec<String>, Option<&str>)> = examples
         .iter()
         .map(|example| {
             (
-                example.track,
+                example.kind,
                 example.file_name.as_str(),
                 example.deps.clone(),
                 example.command.as_deref(),
@@ -390,43 +393,43 @@ fn rust_blocks_are_collected() {
         seen,
         vec![
             (
-                Track::Rust,
+                RunnerKind::Track(Track::Rust),
                 "moves.rs",
                 none(),
                 Some("cargo run --bin moves")
             ),
             (
-                Track::Rust,
+                RunnerKind::Track(Track::Rust),
                 "index.rs",
                 none(),
                 Some("cargo run --release --bin index")
             ),
             (
-                Track::Rust,
+                RunnerKind::Track(Track::Rust),
                 "borrow.rs",
                 none(),
                 Some("cargo build --bin borrow")
             ),
             (
-                Track::Rust,
+                RunnerKind::Track(Track::Rust),
                 "json.rs",
                 vec!["serde_json".to_string()],
                 Some("cargo run --bin json")
             ),
             (
-                Track::Rust,
+                RunnerKind::Track(Track::Rust),
                 "sums.rs",
                 none(),
                 Some("cargo test --bin sums")
             ),
             (
-                Track::Rust,
+                RunnerKind::Track(Track::Rust),
                 "lint.rs",
                 none(),
                 Some("cargo clippy --bin lint")
             ),
             (
-                Track::Rust,
+                RunnerKind::Track(Track::Rust),
                 "store.rs",
                 vec!["sqlx".to_string(), "tokio".to_string()],
                 Some("cargo run --bin store")
@@ -641,7 +644,7 @@ fn kotlin_examples(master: &str, files: &[&str]) -> Vec<Example> {
     let tree = lesson::load_tree(&kotlin_fixture()).expect("the fixture loads");
     run::collect(&tree, Lang::Pt, None)
         .into_iter()
-        .filter(|example| example.track == Track::Kotlin)
+        .filter(|example| example.kind == RunnerKind::Track(Track::Kotlin))
         .filter(|example| {
             example
                 .master
@@ -855,7 +858,7 @@ fn python_examples(master: &str, files: &[&str]) -> Vec<Example> {
     let tree = lesson::load_tree(&python_fixture()).expect("the fixture loads");
     run::collect(&tree, Lang::Pt, None)
         .into_iter()
-        .filter(|example| example.track == Track::Python)
+        .filter(|example| example.kind == RunnerKind::Track(Track::Python))
         .filter(|example| {
             example
                 .master
@@ -1061,7 +1064,7 @@ fn js_ts_examples(master: &str, files: &[&str]) -> Vec<Example> {
     let tree = lesson::load_tree(&js_ts_fixture()).expect("the fixture loads");
     run::collect(&tree, Lang::Pt, None)
         .into_iter()
-        .filter(|example| example.track == Track::JsTs)
+        .filter(|example| example.kind == RunnerKind::Track(Track::JsTs))
         .filter(|example| {
             example
                 .master
@@ -1298,7 +1301,7 @@ fn go_examples(master: &str, files: &[&str]) -> Vec<Example> {
     let tree = lesson::load_tree(&go_fixture()).expect("the fixture loads");
     run::collect(&tree, Lang::Pt, None)
         .into_iter()
-        .filter(|example| example.track == Track::Go)
+        .filter(|example| example.kind == RunnerKind::Track(Track::Go))
         .filter(|example| example.master.starts_with(master))
         .filter(|example| files.is_empty() || files.contains(&example.file_name.as_str()))
         .collect()
@@ -1541,4 +1544,209 @@ fn golang_run_examples_on_the_fixture_passes() {
         assert!(output.status.success(), "{lang}: {stdout}{stderr}");
         assert!(stdout.contains("17 examples, 17 match"), "{lang}: {stdout}");
     }
+}
+
+fn shell_fixture() -> PathBuf {
+    common::fixtures().join("shell-content")
+}
+
+/// The PT shell examples of the shell fixture named `files` (all when
+/// empty), in tree order.
+fn shell_examples(files: &[&str]) -> Vec<Example> {
+    let tree = lesson::load_tree(&shell_fixture()).expect("the fixture loads");
+    run::collect(&tree, Lang::Pt, None)
+        .into_iter()
+        .filter(|example| example.kind == RunnerKind::Shell)
+        .filter(|example| files.is_empty() || files.contains(&example.file_name.as_str()))
+        .collect()
+}
+
+/// Runs shell examples with the shell runner and returns `(file name,
+/// verdict)`.
+fn run_shell(examples: &[Example], name: &str) -> Vec<(String, Verdict)> {
+    let mut runners: Vec<Box<dyn Runner>> = vec![Box::new(ShellRunner::default())];
+    run_examples(&mut runners, examples, name)
+        .into_iter()
+        .map(|(example, verdict)| (example.file_name, verdict))
+        .collect()
+}
+
+/// Asserts that each of `files` matches its recorded output.
+fn shell_matches(files: &[&str], name: &str) {
+    let examples = shell_examples(files);
+    let expected: Vec<(&str, Verdict)> = files.iter().map(|file| (*file, Verdict::Match)).collect();
+    assert_eq!(run_shell(&examples, name), named(&expected));
+}
+
+/// An example of the fixture with its code replaced by `code` and its
+/// recorded output by `output`.
+fn shell_example_with(code: &str, output: &str) -> Example {
+    let mut example = shell_examples(&["contagem.sh"]).remove(0);
+    example.code = code.to_string();
+    example.expected = output.to_string();
+    example
+}
+
+#[test]
+#[ignore = "needs Linux, bash 5.2 and unshare; the content workflow runs it"]
+fn shell_example_runs_and_matches() {
+    shell_matches(&["contagem.sh"], "shell-runs");
+    // A wrong recorded output is a mismatch, and the verdict shows both.
+    let mut examples = shell_examples(&["contagem.sh"]);
+    examples[0].expected = examples[0].expected.replace("2 b", "3 b");
+    let verdicts = run_shell(&examples, "shell-wrong-output");
+    assert!(verdicts[0].1.fails(), "{:?}", verdicts[0].1);
+}
+
+#[test]
+#[ignore = "needs Linux, bash 5.2 and unshare; the content workflow runs it"]
+fn shell_exit_status_matches() {
+    shell_matches(&["saida.sh"], "shell-exit-status");
+}
+
+#[test]
+#[ignore = "needs Linux, bash 5.2 and unshare; the content workflow runs it"]
+fn shell_stderr_redirection_matches() {
+    shell_matches(&["erros.sh"], "shell-stderr");
+}
+
+#[test]
+#[ignore = "needs Linux, bash 5.2 and unshare; the content workflow runs it"]
+fn shell_permissions_example_matches() {
+    shell_matches(&["permissoes.sh"], "shell-permissions");
+}
+
+#[test]
+#[ignore = "needs Linux, bash 5.2 and unshare; the content workflow runs it"]
+fn shell_signal_trap_matches() {
+    shell_matches(&["sinal.sh"], "shell-signal");
+}
+
+#[test]
+#[ignore = "needs Linux, bash 5.2 and unshare; the content workflow runs it"]
+fn shell_cannot_reach_network() {
+    shell_matches(&["rede.sh"], "shell-network");
+}
+
+#[test]
+#[ignore = "needs Linux, bash 5.2 and unshare; the content workflow runs it"]
+fn shell_cannot_write_outside_dir() {
+    shell_matches(&["fora.sh"], "shell-outside");
+    assert!(!Path::new("/etc/lambdaria-x").exists());
+}
+
+#[test]
+#[ignore = "needs Linux, bash 5.2 and unshare; the content workflow runs it"]
+fn shell_background_process_is_killed() {
+    // The script ends at once and leaves a job behind; the run kills the
+    // whole process group, so nothing with this argument is left.
+    let example = shell_example_with("sleep 314159 &\necho started\n", "started");
+    assert_eq!(
+        run_shell(&[example], "shell-background"),
+        named(&[("contagem.sh", Verdict::Match)])
+    );
+    let left = Command::new("pgrep")
+        .args(["-f", "sleep 314159"])
+        .output()
+        .expect("pgrep runs");
+    assert!(
+        !left.status.success(),
+        "a background job survived the run: {}",
+        String::from_utf8_lossy(&left.stdout)
+    );
+}
+
+#[test]
+#[ignore = "needs Linux, bash 5.2 and unshare; the content workflow runs it"]
+fn shell_timeout_reports_timed_out() {
+    let example = shell_example_with("echo before\nsleep 271828\necho after\n", "before\nafter");
+    let mut runner = ShellRunner::default();
+    runner
+        .check_toolchain()
+        .expect("the sandbox and bash 5.2 are there");
+    let dir = fresh_dir("shell-timeout");
+    runner
+        .prepare(&[(0, &example)], &dir)
+        .expect("the runner prepares");
+    let started = std::time::Instant::now();
+    let verdict = runner
+        .run(0, &example, &dir, std::time::Duration::from_secs(1))
+        .expect("the example starts");
+    assert_eq!(verdict, Verdict::TimedOut);
+    assert!(started.elapsed() < std::time::Duration::from_secs(10));
+    let left = Command::new("pgrep")
+        .args(["-f", "sleep 271828"])
+        .output()
+        .expect("pgrep runs");
+    assert!(
+        !left.status.success(),
+        "the timed-out example is still running"
+    );
+}
+
+#[test]
+#[ignore = "needs Linux, bash 5.2 and unshare; the content workflow runs it"]
+fn shell_output_is_stable() {
+    let examples = shell_examples(&[]);
+    assert_eq!(examples.len(), 7);
+    let expected: Vec<(String, Verdict)> = examples
+        .iter()
+        .map(|example| (example.file_name.clone(), Verdict::Match))
+        .collect();
+    for round in 0..20 {
+        assert_eq!(
+            run_shell(&examples, &format!("shell-stable-{round}")),
+            expected,
+            "round {round}"
+        );
+    }
+}
+
+/// `run-examples --track shell` on the fixture passes, in both languages,
+/// and counts the transcript as skipped.
+#[test]
+#[ignore = "needs Linux, bash 5.2 and unshare; the content workflow runs it"]
+fn shell_run_examples_on_the_fixture_passes() {
+    for lang in ["pt", "en"] {
+        let output = Command::new(env!("CARGO_BIN_EXE_lambdaria-content"))
+            .arg("run-examples")
+            .arg(shell_fixture())
+            .args(["--track", "shell", "--lang", lang])
+            .output()
+            .expect("lambdaria-content runs");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success(), "{lang}: {stdout}{stderr}");
+        assert!(
+            stdout.contains("7 examples, 7 match")
+                && stdout.contains("1 transcripts skipped (not run)"),
+            "{lang}: {stdout}"
+        );
+    }
+}
+
+#[test]
+fn workflow_runs_the_shell_examples_in_the_sandbox() {
+    let workflow =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/workflows/content.yml");
+    let text = std::fs::read_to_string(&workflow).expect("the workflow is there");
+    for needle in [
+        "shell-examples:",
+        "runs-on: ubuntu-24.04",
+        "useradd --create-home --shell /bin/bash --user-group dev",
+        "bash --version | head -1",
+        "ls --version | head -1",
+        "ssh -V",
+        "systemctl --version | head -1",
+        "--ignored shell_",
+        "--track shell --lang pt",
+        "--track shell --lang en",
+        shell::SANDBOX_USER_VAR,
+        // Every other job leaves the shell tests to this one.
+        "--skip golang_ --skip shell_",
+        "--ignored golang_ --skip shell_",
+    ] {
+        assert!(text.contains(needle), "content.yml must contain {needle:?}");
+    }
+    assert!(text.contains(&format!("\"{}\"", shell::BASH_RELEASE)));
 }

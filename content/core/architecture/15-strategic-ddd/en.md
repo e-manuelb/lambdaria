@@ -22,6 +22,11 @@ desc = "Draw a bounded context around the place where a word keeps one meaning, 
 [techniques.translate-at-the-border]
 name = "Translate at the border"
 desc = "Put an anti-corruption layer between your model and a foreign one, so foreign names and codes never enter your code."
+
+[[further_reading]]
+title = "Learning Domain-Driven Design"
+author = "Vlad Khononov"
+chapter = "the chapters on analyzing business domains, on bounded contexts and on implementing business logic"
 +++
 
 # Core, supporting and generic
@@ -305,10 +310,3 @@ steps = ["subdomain", "bounded context", "module in a monolith", "service, if a 
 ## incident-split.txt
 
 {{quiz:c5-incident-1}}
-
-## further-reading.md
-
-```md
-# Further reading
-- *Learning Domain-Driven Design*, Vlad Khononov: the chapters on analyzing business domains, on bounded contexts and on implementing business logic.
-```

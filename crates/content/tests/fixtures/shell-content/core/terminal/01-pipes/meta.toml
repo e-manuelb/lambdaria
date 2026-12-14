@@ -1,0 +1,39 @@
+id = "pipes"
+order = 1
+techniques = []
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "contagem.sh"
+role = "example"
+lang = "bash"
+command = "bash contagem.sh"
+
+[[chapters.files]]
+name = "saida.sh"
+role = "example"
+lang = "bash"
+
+[[chapters.files]]
+name = "erros.sh"
+role = "example"
+lang = "bash"
+command = "bash erros.sh"
+
+[[chapters.files]]
+name = "Total.java"
+role = "example"
+lang = "java"
+command = "java Total.java"
+
+[[chapters.files.variants]]
+track = "rust"
+name = "total.rs"
+
+[[chapters.files]]
+name = "servico.sh"
+role = "example"
+lang = "bash"
+transcript = true

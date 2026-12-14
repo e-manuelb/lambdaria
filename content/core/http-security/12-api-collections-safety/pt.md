@@ -22,6 +22,11 @@ desc = "A escrita leva o ETag que leu, e a conferência da versão faz parte do 
 [techniques.evolve-by-adding]
 name = "Evoluir somando"
 desc = "Some o novo ao lado do velho, mova os clientes, remova o velho. Um significado novo ganha um nome novo, porque nenhuma ferramenta de diff enxerga mudança de significado."
+
+[[further_reading]]
+title = "API Design Patterns"
+author = "JJ Geewax"
+chapter = "partes 5-6"
 +++
 
 # Páginas que continuam verdadeiras
@@ -219,9 +224,3 @@ rows = [
 ## incident-paid.txt
 
 {{quiz:c5-incident-1}}
-
-## further-reading.md
-
-```md
-Para ir além: API Design Patterns, JJ Geewax, partes 5-6
-```

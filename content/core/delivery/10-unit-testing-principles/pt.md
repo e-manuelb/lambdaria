@@ -26,6 +26,11 @@ desc = "As decisões ficam em código puro, testado pela saída; uma casca fina 
 [techniques.schema-from-migrations]
 name = "Esquema do teste vem das migrações"
 desc = "O teste de integração monta o banco rodando as mesmas migrações da produção, nunca a partir do modelo nem de um script feito à mão."
+
+[[further_reading]]
+title = "Unit Testing Principles, Practices, and Patterns"
+author = "Vladimir Khorikov"
+chapter = "capítulos 4-7 e 11"
 +++
 
 # Quatro marcas na balança
@@ -510,9 +515,3 @@ ALTER TABLE orders ADD COLUMN status TEXT NOT NULL DEFAULT 'new';
 ## incident-flag.log
 
 {{quiz:c7-incident-1}}
-
-## further-reading.md
-
-```md
-Para ir além: Unit Testing Principles, Practices, and Patterns, Vladimir Khorikov, capítulos 4-7 e 11
-```

@@ -22,6 +22,10 @@ desc = "Session tickets let a returning client skip the certificate and the heav
 [techniques.window-fits-the-pipe]
 name = "The window fits the pipe"
 desc = "Throughput is at most window / RTT. On a long fast path, let the window reach the bandwidth-delay product, or split the transfer over parallel connections."
+
+[[further_reading]]
+title = "High Performance Browser Networking"
+author = "Ilya Grigorik"
 +++
 
 # The first flight
@@ -329,10 +333,3 @@ rtt     needed window   throughput
 ## incidente-replicacao.log
 
 {{quiz:c5-incident-1}}
-
-## further-reading.md
-
-```md
-# Further reading
-- *High Performance Browser Networking*, Ilya Grigorik
-```

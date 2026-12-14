@@ -7,7 +7,8 @@
 //! (done, current, locked, and the extra); after a chapter the server
 //! records, "Chapter k of n done, next is …", or the master's `after` line
 //! with the techniques gained once every required chapter is done. "Open
-//! in Atlas" shows only when the lesson has a link. The steps are plain
+//! in Atlas" shows only when the lesson has a link. A lesson's further
+//! reading list shows under the chapter list and the `after` line. The steps are plain
 //! Rust, tested on the host; which chapters are done comes from the server.
 //! A chapter played in the IDE comes back here when the server says it is
 //! done (M3 Task 17), on its "done" step, which then offers the extra.
@@ -15,7 +16,7 @@
 use std::rc::Rc;
 
 use lambdaria_shared::content::Track;
-use lambdaria_shared::lesson::{ChapterView, LessonView, MasterOutline};
+use lambdaria_shared::lesson::{ChapterView, FurtherReadingView, LessonView, MasterOutline};
 use lambdaria_shared::progress::ChapterProgress;
 use leptos::prelude::*;
 
@@ -228,6 +229,61 @@ pub fn atlas_link(lesson: &LessonView) -> Option<&str> {
         .atlas_url
         .as_deref()
         .filter(|url| url.starts_with("https://"))
+}
+
+/// What follows a further reading title: "— Author, chapter", or just
+/// "— Author" when the entry names the whole book.
+pub fn reading_byline(l: Lang, reading: &FurtherReadingView) -> String {
+    let author = ("author", Arg::Text(&reading.author));
+    // Book ch. 6 (`match` on `Option`): each case picks its own message,
+    // so no separator is left hanging when there is no chapter.
+    match &reading.chapter {
+        Some(chapter) => t_args(
+            l,
+            "dialogue-reading-by",
+            &[author, ("chapter", Arg::Text(chapter))],
+        ),
+        None => t_args(l, "dialogue-reading-by-author", &[author]),
+    }
+}
+
+/// A further reading entry's link, as for "Open in Atlas": only an
+/// `https` address; without one the title shows as plain text.
+pub fn reading_link(reading: &FurtherReadingView) -> Option<&str> {
+    reading
+        .publisher_url
+        .as_deref()
+        .filter(|url| url.starts_with("https://"))
+}
+
+/// The lesson's further reading list under a small heading, each book as
+/// "<title> — <author>, <chapter>"; `None` when the lesson has none.
+fn further_reading(l: Lang, lesson: &LessonView) -> Option<impl IntoView + use<>> {
+    if lesson.further_reading.is_empty() {
+        return None;
+    }
+    let items = lesson
+        .further_reading
+        .iter()
+        .map(|reading| {
+            let title = reading.title.clone();
+            let cite = match reading_link(reading) {
+                Some(url) => view! {
+                    <a href=url.to_string() target="_blank" rel="noopener noreferrer">
+                        <cite>{title}</cite>
+                    </a>
+                }
+                .into_any(),
+                None => view! { <cite>{title}</cite> }.into_any(),
+            };
+            let by = reading_byline(l, reading);
+            view! { <li>{cite}" "{by}</li> }
+        })
+        .collect_view();
+    Some(view! {
+        <p class="dl-sub">{t(l, "dialogue-further-reading")}</p>
+        <ul class="rdl">{items}</ul>
+    })
 }
 
 /// Everything the dialogue asks of the game around it (`Copy` handles).
@@ -460,6 +516,7 @@ fn step_view(
                 t_args(l, "dialogue-chapters", &[("count", Arg::Num(n))]),
                 view! {
                     <ul class="chl">{rows}{extra}</ul>
+                    {further_reading(l, lesson)}
                     <div class="dl-foot">{atlas}<span class="bt">{later()}</span></div>
                 }
                 .into_any(),
@@ -522,6 +579,7 @@ fn step_view(
                 lesson.after.clone(),
                 view! {
                     {techs}
+                    {further_reading(l, lesson)}
                     <div class="dl-foot">{atlas}<span class="bt">{later()}{extra}</span></div>
                 }
                 .into_any(),
@@ -562,6 +620,7 @@ mod tests {
             hello: vec!["Hi.".to_string(), "Let's go.".to_string()],
             after: "Well done.".to_string(),
             atlas_url: None,
+            further_reading: Vec::new(),
             techniques: Vec::new(),
             chapters: vec![
                 chapter(1, false),
@@ -742,5 +801,40 @@ mod tests {
         assert_eq!(atlas_link(&lesson), Some("https://atlas.example/porto/rtt"));
         lesson.atlas_url = Some("javascript:alert(1)".to_string());
         assert_eq!(atlas_link(&lesson), None);
+    }
+
+    #[test]
+    fn reading_title_links_only_with_an_https_url() {
+        let mut reading = FurtherReadingView {
+            title: "Example Title".to_string(),
+            author: "Ana Author".to_string(),
+            chapter: Some("chapter 3".to_string()),
+            publisher_url: None,
+        };
+        assert_eq!(reading_link(&reading), None);
+        reading.publisher_url = Some("https://example-press.com/book".to_string());
+        assert_eq!(
+            reading_link(&reading),
+            Some("https://example-press.com/book")
+        );
+        reading.publisher_url = Some("javascript:alert(1)".to_string());
+        assert_eq!(reading_link(&reading), None);
+    }
+
+    #[test]
+    fn reading_byline_leaves_out_a_missing_chapter() {
+        let mut reading = FurtherReadingView {
+            title: "Example Title".to_string(),
+            author: "Ana Author".to_string(),
+            chapter: Some("capítulo 3".to_string()),
+            publisher_url: None,
+        };
+        assert_eq!(
+            reading_byline(Lang::Pt, &reading),
+            "— Ana Author, capítulo 3"
+        );
+        reading.chapter = None;
+        assert_eq!(reading_byline(Lang::Pt, &reading), "— Ana Author");
+        assert_eq!(reading_byline(Lang::En, &reading), "— Ana Author");
     }
 }
