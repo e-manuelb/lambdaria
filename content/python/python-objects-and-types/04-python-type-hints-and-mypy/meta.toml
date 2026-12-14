@@ -1,0 +1,154 @@
+id = "python-type-hints-and-mypy"
+order = 4
+techniques = ["check-hints-with-mypy-strict", "narrow-optional-before-use", "newtype-for-look-alike-ids"]
+topic = "types-memory"
+
+[npc_look]
+skin = "#c58b62"
+hair = "#3a3a52"
+shirt = "#2f7d7a"
+pants = "#4a3b2e"
+hat = "#e3c04d"
+glasses = true
+beard = false
+
+[[chapters]]
+index = 1
+prerequisites = ["python-dataclasses-and-enums"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "dicas_ignoradas.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "variaveis.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "incidente_json.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "pedagio_erro.py"
+role = "example"
+lang = "python"
+command = "python3 -m mypy --strict pedagio_erro.py"
+deps = ["mypy"]
+
+[[chapters.files]]
+name = "sem_tipos.py"
+role = "example"
+lang = "python"
+command = "python3 -m mypy --strict sem_tipos.py"
+deps = ["mypy"]
+
+[[chapters.files]]
+name = "instalar_mypy.sh"
+role = "example"
+lang = "bash"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "estreitar.py"
+role = "example"
+lang = "python"
+command = "python3 -m mypy --strict estreitar.py"
+deps = ["mypy"]
+
+[[chapters.files]]
+name = "tipo_is.py"
+role = "example"
+lang = "python"
+command = "python3 -m mypy --strict tipo_is.py"
+deps = ["mypy"]
+
+[[chapters.files]]
+name = "armadilha_sem_estreitar.py"
+role = "trap"
+lang = "python"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente_nonetype.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "identificadores.py"
+role = "example"
+lang = "python"
+command = "python3 -m mypy --strict identificadores.py"
+deps = ["mypy"]
+
+[[chapters.files]]
+name = "exaustivo.py"
+role = "example"
+lang = "python"
+command = "python3 -m mypy --strict exaustivo.py"
+deps = ["mypy"]
+
+[[chapters.files]]
+name = "incidente_ids.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "anotacoes_preguicosas.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "gradual.py"
+role = "example"
+lang = "python"
+command = "python3 -m mypy --strict gradual.py"
+deps = ["mypy"]
+
+[[chapters.files]]
+name = "incidente_any.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

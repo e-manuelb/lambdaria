@@ -1,0 +1,135 @@
+id = "python-dataclasses-and-enums"
+order = 3
+techniques = ["default-factory-for-mutable-fields", "frozen-for-value-objects", "enums-instead-of-magic-strings"]
+topic = "types-memory"
+
+[npc_look]
+skin = "#8d5a3b"
+hair = "#2b2b3a"
+shirt = "#2f7d7a"
+pants = "#4a3b5c"
+hat = "#b84a62"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["python-classes-and-dunder-methods"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "missao.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "padrao_mutavel.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "armadilha_campo.py"
+role = "trap"
+lang = "python"
+slot = "c1-trap-1"
+
+[[chapters.files]]
+name = "incidente_ordem.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "congelado.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "sem_hash.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "incidente_hash.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "estado.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "erro_texto.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "incidente_estado.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "registros.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "incidente_tupla.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "esquadrao.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "dicionario_congelado.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "armadilha_lista.py"
+role = "trap"
+lang = "python"
+slot = "c5-trap-1"
