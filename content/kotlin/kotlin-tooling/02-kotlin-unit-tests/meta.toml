@@ -1,0 +1,115 @@
+id = "kotlin-unit-tests"
+order = 2
+techniques = ["assertfailswith-instead-of-try-fail", "one-behavior-per-test"]
+topic = "testing-tooling"
+
+[npc_look]
+skin = "#b07a56"
+hair = "#2f2a38"
+shirt = "#2f7f6f"
+pants = "#3a3f55"
+hat = "#d0a23c"
+glasses = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "CofreTest.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" CofreTest.kt -d out && java -jar libs/junit-platform-console-standalone.jar execute -cp "out:libs/*" --select-class CofreTest'
+deps = ["kotlin-test-junit5", "junit-console"]
+
+[[chapters.files]]
+name = "armadilha-sem-assercao.kt"
+role = "trap"
+lang = "kotlin"
+slot = "c1-trap-1"
+
+[[chapters]]
+index = 2
+prerequisites = ["kotlin-exceptions-and-preconditions"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "LimiteTest.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" LimiteTest.kt -d out && java -jar libs/junit-platform-console-standalone.jar execute -cp "out:libs/*" --select-class LimiteTest'
+deps = ["kotlin-test-junit5", "junit-console"]
+
+[[chapters.files]]
+name = "TentaFalhaTest.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" TentaFalhaTest.kt -d out && java -jar libs/junit-platform-console-standalone.jar execute -cp "out:libs/*" --select-class TentaFalhaTest'
+deps = ["kotlin-test-junit5", "junit-console"]
+
+[[chapters.files]]
+name = "incidente-capturado.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "PedidoTest.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" PedidoTest.kt -d out && java -jar libs/junit-platform-console-standalone.jar execute -cp "out:libs/*" --select-class PedidoTest'
+deps = ["kotlin-test-junit5", "junit-console"]
+
+[[chapters.files]]
+name = "JuntaTudoTest.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" JuntaTudoTest.kt -d out && java -jar libs/junit-platform-console-standalone.jar execute -cp "out:libs/*" --select-class JuntaTudoTest'
+deps = ["kotlin-test-junit5", "junit-console"]
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "FalhaTest.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" FalhaTest.kt -d out && java -jar libs/junit-platform-console-standalone.jar execute -cp "out:libs/*" --select-class FalhaTest'
+deps = ["kotlin-test-junit5", "junit-console"]
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "PreparoTest.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" PreparoTest.kt -d out && java -jar libs/junit-platform-console-standalone.jar execute -cp "out:libs/*" --select-class PreparoTest'
+deps = ["kotlin-test-junit5", "junit-console"]
