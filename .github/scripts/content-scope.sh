@@ -24,7 +24,7 @@
 #             (default HEAD^1; ignored when it does not exist).
 set -euo pipefail
 
-TRACKS=(java rust kotlin python js-ts)
+TRACKS=(java rust kotlin python js-ts go)
 
 # Fence tags and `lang`/`track` values that the content tool maps to a track
 # (track_for_lang in crates/content/src/lesson.rs).
@@ -33,7 +33,7 @@ track_pattern() {
     java) echo 'java' ;;
     rust) echo 'rust|rs' ;;
     kotlin) echo 'kotlin|kt' ;;
-    go) echo 'go' ;;
+    go) echo 'go|golang' ;;
     python) echo 'python|py' ;;
     js-ts) echo 'javascript|js|typescript|ts' ;;
     *) echo "$1" ;;
@@ -105,7 +105,7 @@ content_file() {
       if core_has_track "$dir" "$track"; then select_for "$track" "$key"; fi
     done
   else
-    # content/<track>/...; folders without a runner (go) run nothing.
+    # content/<track>/...; a folder without a runner runs nothing.
     for track in "${TRACKS[@]}"; do
       if [ "$folder" = "$track" ]; then select_for "$track" "$key"; fi
     done

@@ -1,0 +1,12 @@
+id = "database"
+order = 4
+techniques = []
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "bank.go"
+role = "example"
+lang = "go"
+deps = ["pgx"]

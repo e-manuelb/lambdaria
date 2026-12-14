@@ -1,0 +1,145 @@
+id = "python-generics-and-protocols"
+order = 4
+techniques = ["abstract-types-for-parameters", "protocol-for-what-you-need", "generic-keeps-the-type"]
+topic = "collections-generics"
+
+[npc_look]
+skin = "#d9a47a"
+hair = "#7a4a2b"
+shirt = "#8a4f9e"
+pants = "#34495e"
+hat = "#d98c2f"
+glasses = false
+beard = true
+
+[[chapters]]
+index = 1
+prerequisites = ["python-type-hints-and-mypy"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "patos.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "tipos_param.py"
+role = "example"
+lang = "python"
+command = "python3 -m mypy --strict tipos_param.py"
+deps = ["mypy"]
+
+[[chapters.files]]
+name = "incidente_texto.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "abc_engenhoca.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "protocolo_encaixe.py"
+role = "example"
+lang = "python"
+command = "python3 -m mypy --strict protocolo_encaixe.py"
+deps = ["mypy"]
+
+[[chapters.files]]
+name = "incidente_plugin.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "primeiro_item.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "limites.py"
+role = "example"
+lang = "python"
+command = "python3 -m mypy --strict limites.py"
+deps = ["mypy"]
+
+[[chapters.files]]
+name = "incidente_retorno.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "invariancia.py"
+role = "example"
+lang = "python"
+command = "python3 -m mypy --strict invariancia.py"
+deps = ["mypy"]
+
+[[chapters.files]]
+name = "inferida.py"
+role = "example"
+lang = "python"
+command = "python3 -m mypy --strict inferida.py"
+deps = ["mypy"]
+
+[[chapters.files]]
+name = "armadilha_lista_variancia.py"
+role = "trap"
+lang = "python"
+slot = "c4-trap-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "verificavel.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "apagado.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "incidente_verificavel.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

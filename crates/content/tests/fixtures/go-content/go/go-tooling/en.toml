@@ -1,0 +1,2 @@
+name = "Tooling"
+intro = "The go commands: vet, tests, races and benchmarks."

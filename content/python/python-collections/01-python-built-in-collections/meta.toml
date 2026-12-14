@@ -1,0 +1,139 @@
+id = "python-built-in-collections"
+order = 1
+techniques = ["sorted-returns-sort-mutates", "dict-get-for-optional-keys", "counter-and-defaultdict-over-manual-counting", "never-trust-set-order", "never-mutate-while-iterating"]
+topic = "collections-generics"
+
+[npc_look]
+skin = "#b97a56"
+hair = "#2e2a24"
+shirt = "#3a6ea5"
+pants = "#5a4632"
+hat = "#d9a441"
+glasses = false
+
+[[chapters]]
+index = 1
+prerequisites = ["python-names-and-mutability"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "fatias.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "ordenar.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "incidente_sort_none.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "dict_basico.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "contagem.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "incidente_chave_ausente.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "conjuntos.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "sem_repetir.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "incidente_ordem_relatorio.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "compreensoes.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "remover_no_laco.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "desempacotar.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "armadilha_remover.py"
+role = "trap"
+lang = "python"
+slot = "c4-trap-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "filas.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "busca.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "incidente_bisect.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
