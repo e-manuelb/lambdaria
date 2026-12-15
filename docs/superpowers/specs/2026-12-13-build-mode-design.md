@@ -1,6 +1,6 @@
 # Lambdaria: build mode (real practice)
 
-Date: 2026-12-13 · Status: **approved** (the idea by the owner on 2026-12-13, D1 and D2 by the owner on 2026-12-13; D3, D4 and the whole spec by the Tech Lead on 2026-12-14, under the owner's delegation of that night; the owner may still change any of them)
+Date: 2026-12-13 · Status: **approved** (the idea by the owner on 2026-12-13, D1 and D2 by the owner on 2026-12-13; D3, D4 and the whole spec by the Tech Lead on 2026-12-14, under the owner's delegation of that night; all confirmed by the owner on 2026-12-14)
 
 This spec lives here, in `docs/superpowers/specs/`; the main spec ([§3 goals and §13 deliveries](2026-12-03-lambdaria-design.md)) points to it. Plan: [`m4-5-build-mode.md`](../plans/m4-5-build-mode.md).
 
