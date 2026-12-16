@@ -868,6 +868,18 @@ impl Scene {
             self.request_frame();
             return;
         }
+        // A tap on the door you already stand on asks for it again, as
+        // stepping off and back on would; the walk plan alone would stay.
+        let over = now >= self.world.borrow().your_walk_end();
+        let island = self.island_here();
+        if self.forced_map.is_none()
+            && let Some(room) = door::door_on_tap(self.map.get(), to, dest, over, island.as_ref())
+        {
+            self.door_tried.set(Some(dest));
+            self.start_door(room, now);
+            self.request_frame();
+            return;
+        }
         // Book ch. 6 (match): each kind of tap is one arm; `Sit` binds its
         // path and seat in the pattern.
         match input::plan_tap(self.map.get(), from, dest, to, &taken, yours) {
