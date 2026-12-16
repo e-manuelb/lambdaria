@@ -154,10 +154,17 @@ pub fn track_index(track: Track) -> usize {
     Track::ALL.iter().position(|t| *t == track).unwrap_or(0)
 }
 
-/// How many islands the map draws for a track: the core's rim has 11, each
-/// language track's curriculum 8 (spec 6.1).
+/// How many islands the map draws for a track: one per piece of the core's
+/// rim (12), 8 for each language track's curriculum (spec 6.1).
 pub fn island_count(track: Track) -> usize {
-    if track == Track::Core { 11 } else { 8 }
+    // Book ch. 3 (constants): `CORE_PIECES` is a `const` the bake writes
+    // next to the outlines, so a new rim piece is one re-bake, not a hunt
+    // for literals.
+    if track == Track::Core {
+        baked::CORE_PIECES
+    } else {
+        8
+    }
 }
 
 /// The map's island for island `i` (from 0) of `track`, as an index into
@@ -168,7 +175,8 @@ pub fn island_index(track: Track, i: usize) -> Option<usize> {
     }
     match track_index(track) {
         0 => Some(1 + i),
-        t => Some(12 + 8 * (t - 1) + i),
+        // The plaza, then the core's pieces, then 8 per language track.
+        t => Some(1 + baked::CORE_PIECES + 8 * (t - 1) + i),
     }
 }
 

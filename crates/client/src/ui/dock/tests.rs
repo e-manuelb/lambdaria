@@ -472,3 +472,77 @@ fn map_follows_the_panel_rules() {
         Here::Island(island_index(Track::Java, 0).unwrap())
     );
 }
+
+#[test]
+fn linux_is_second_core_piece() {
+    use super::map::map_island;
+    use crate::render::worldmap::island_index;
+    // Pieces are bound to islands by order, never by id (ADR 040): the core
+    // island with order 2 lands on rim piece 2, whatever its id, and moves
+    // along the ring when its order changes.
+    let core = |linux_order: u16| {
+        let mut islands = vec![island(
+            "core/linux",
+            linux_order,
+            "Linux",
+            "shell",
+            "server-oom-killer",
+        )];
+        for (n, key) in [
+            "core/networking",
+            "core/algorithms",
+            "core/delivery",
+            "core/data",
+            "core/scale",
+            "core/architecture",
+            "core/security",
+            "core/quality",
+            "core/ai",
+            "core/system-design",
+            "core/career",
+        ]
+        .iter()
+        .enumerate()
+        {
+            // Networking keeps order 1; the others fill the orders that
+            // linux leaves free.
+            let mut order = n as u16 + 1;
+            if order >= linux_order {
+                order += 1;
+            }
+            islands.push(island(key, order, key, &format!("m{n}"), &format!("b{n}")));
+        }
+        // Listed backwards, so only the order can place them.
+        islands.reverse();
+        Outline {
+            version: 1,
+            tracks: vec![TrackOutline {
+                track: Track::Core,
+                name: "Core".to_string(),
+                islands,
+            }],
+        }
+    };
+    let second = island_index(Track::Core, 1);
+    // Book ch. 11 (tests): `assert_eq!` prints both sides when they differ,
+    // so a failure names the piece an island landed on instead.
+    assert_eq!(second, Some(2));
+    let outline = core(2);
+    assert_eq!(map_island(&outline, &isl("core/linux")), second);
+    assert_eq!(
+        map_island(&outline, &isl("core/networking")),
+        island_index(Track::Core, 0)
+    );
+    assert_eq!(
+        map_island(&outline, &isl("core/algorithms")),
+        island_index(Track::Core, 2)
+    );
+    // With order 12 (its order before the content moves it), linux is the
+    // last piece of the ring, and Algorithms is piece 2.
+    let outline = core(12);
+    assert_eq!(
+        map_island(&outline, &isl("core/linux")),
+        island_index(Track::Core, 11)
+    );
+    assert_eq!(map_island(&outline, &isl("core/algorithms")), second);
+}
