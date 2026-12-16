@@ -82,7 +82,7 @@ use crate::render::palette::Palette;
 use crate::render::rect::Rect;
 use crate::render::topdown::cache::{MiniArt, TopDownState, to_canvas};
 use crate::render::topdown::minimap::{self, TopMinimap};
-use crate::render::topdown::palette::VOID;
+use crate::render::topdown::palette::{self, Tint, VOID};
 use crate::render::topdown::sprite::{
     self as top_sprite, Act, Heading, Pose as TopPose, SpriteKey as TopKey,
 };
@@ -389,9 +389,16 @@ pub fn parse_map(query: &str) -> Option<&'static str> {
         .trim_start_matches('?')
         .split('&')
         .find_map(|pair| pair.strip_prefix("map="))?;
-    [map::PLAZA, map::STUDY_ROOM, map::ISLAND_JVM, map::ARENA_JVM]
-        .into_iter()
-        .find(|id| *id == value)
+    [
+        map::PLAZA,
+        map::STUDY_ROOM,
+        map::ISLAND_JVM,
+        map::ARENA_JVM,
+        map::ISLAND_GENERIC,
+        map::ARENA_GENERIC,
+    ]
+    .into_iter()
+    .find(|id| *id == value)
 }
 
 /// The map forced for looking at its drawing. Only debug builds honour
@@ -593,6 +600,12 @@ impl Scene {
 
     /// The island of the room you are in: the last `Welcome`'s, or, on a
     /// map forced by `?map=` (debug builds, no server), the dais's.
+    /// The biome tint of the map shown: the track's of the island you are
+    /// on, when it is played on the generic island or arena (M4 Task 17).
+    fn biome(&self) -> Option<Tint> {
+        palette::biome_of(self.map_id.get(), self.island_here().as_ref())
+    }
+
     fn island_here(&self) -> Option<IslandRef> {
         let welcomed = self.island.borrow().clone();
         welcomed.or_else(|| {
@@ -1598,8 +1611,12 @@ impl Scene {
             return;
         };
         let interior = map.spawn().is_none();
+        let island = match to {
+            Place::Island(island) | Place::Arena(island) => Some(island),
+            Place::Plaza => None,
+        };
         let mut td = self.topdown.borrow_mut();
-        td.refresh(id, map, interior, fade);
+        td.refresh(id, map, interior, palette::biome_of(id, island), fade);
         td.life(id, map, interior, life_seed);
     }
 
@@ -1651,10 +1668,11 @@ impl Scene {
         self.camera.set(Some(cam));
 
         let fade = Fade::at(self.hour(now));
+        let biome = self.biome();
         let mut td = self.topdown.borrow_mut();
         // How the cache is checked: in a debug build, the console shows one
         // line per rebuild, so a session by day shows exactly one.
-        if let Some(pictures) = td.refresh(self.map_id.get(), map, interior, fade)
+        if let Some(pictures) = td.refresh(self.map_id.get(), map, interior, biome, fade)
             && cfg!(debug_assertions)
         {
             let line = format!(
@@ -1972,14 +1990,14 @@ impl Scene {
             return;
         }
         let wide = minimap::is_wide(self.canvas.client_width());
-        let key = (self.map_id.get(), wide, self.is_night(now));
+        let key = (self.map_id.get(), wide, self.is_night(now), self.biome());
         let mut td = self.topdown.borrow_mut();
         if td.mini.as_ref().is_none_or(|m| m.key != key) {
             let layout = TopMinimap::new((map.width(), map.height()), wide);
             let Some((canvas, ctx)) = offscreen(layout.w as u32, layout.h as u32) else {
                 return;
             };
-            layout.draw_base(&mut FramePaint::new(&ctx), map, &self.palette, key.2);
+            layout.draw_base(&mut FramePaint::new(&ctx), map, &self.palette, key.2, key.3);
             td.mini = Some(MiniArt {
                 key,
                 layout,

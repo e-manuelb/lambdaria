@@ -145,7 +145,8 @@ struct ArenaView {
 /// and back. The scene paints the canvas (`scene.rs`).
 ///
 /// `title` is the place's name under the map (`place_label`); a long one
-/// wraps to two lines at the panel's width (`index.html`).
+/// wraps to two lines at the panel's width and stops there with an
+/// ellipsis (`index.html`).
 #[component]
 fn Minimap(lang: RwSignal<Lang>, title: Signal<String>, canvas: NodeRef<Canvas>) -> impl IntoView {
     let (collapsed, set_collapsed) = signal(false);
@@ -161,7 +162,9 @@ fn Minimap(lang: RwSignal<Lang>, title: Signal<String>, canvas: NodeRef<Canvas>)
             on:click=move |_| set_collapsed.update(|c| *c = !*c)
         >
             <canvas node_ref=canvas></canvas>
-            <span class="mt">{move || title.get()}</span>
+            // A long name is cut to two lines (`index.html`); `title`
+            // keeps it whole for a hover and for assistive technology.
+            <span class="mt" title=move || title.get()>{move || title.get()}</span>
             // Two stacked diamonds and a coral dot: the collapsed icon.
             <svg class="mi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                 stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -1396,8 +1399,10 @@ pub fn App() -> impl IntoView {
                 if let Some(island) =
                     crate::debug::forced_island(&window().location().search().unwrap_or_default())
                 {
-                    if crate::scene::parse_map(&window().location().search().unwrap_or_default())
-                        == Some(lambdaria_shared::map::ISLAND_JVM)
+                    let forced =
+                        crate::scene::parse_map(&window().location().search().unwrap_or_default());
+                    if forced == Some(lambdaria_shared::map::ISLAND_JVM)
+                        || forced == Some(lambdaria_shared::map::ISLAND_GENERIC)
                     {
                         here.set(Some(island.clone()));
                     }

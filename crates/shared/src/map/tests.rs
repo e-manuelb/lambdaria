@@ -809,8 +809,74 @@ fn arena_needs_one_fight_mark() {
     }
 }
 
+// ---- The generic island and arena (M4 Task 17) ----
+
+/// The generic island and arena load, and everything on them can be
+/// walked to: every island without its own map is played on them.
+#[test]
+fn generic_maps_load_and_reach_spawn() {
+    let island = maps().get(ISLAND_GENERIC).expect("the generic island");
+    let arena = maps().get(ARENA_GENERIC).expect("the generic arena");
+    // The JVM island's outline, dock and spawn.
+    assert_eq!((island.width(), island.height()), (48, 36));
+    let spawn = island.spawn().expect("the boat drops players on the spawn");
+    assert_eq!(spawn, pos(23, 30));
+    assert_connected(island, spawn);
+    assert!(island.sailing_point_at(pos(24, 33)).is_some(), "the boat");
+    // 29 master spots, numbered from the dock up to the arena: an island
+    // with n masters fills the first n, so even a small one has masters
+    // right by the dock.
+    let spots = island.master_spots();
+    assert_eq!(spots.len(), 29);
+    assert_eq!(spots[0].at, pos(19, 28));
+    assert_eq!(spots[28].at, pos(26, 10));
+    // Its buildings take the island's biome colours on the client.
+    for kind in [
+        ObjectKind::BuildingArena,
+        ObjectKind::BuildingStudyRoom,
+        ObjectKind::HouseSmall,
+    ] {
+        let found = of_kind(island, kind);
+        assert!(!found.is_empty(), "{kind}");
+        for o in found {
+            assert_eq!(o.variant.as_deref(), Some("biome"), "{kind}");
+        }
+    }
+
+    // The arena: no spawn, entered through its door, one fight mark.
+    assert_eq!(arena.spawn(), None);
+    assert_eq!((arena.width(), arena.height()), (11, 9));
+    assert_connected(arena, pos(5, 7));
+    assert_eq!(arena.fight_mark(), Some(pos(5, 3)));
+    assert!(arena.boss_dais().is_some());
+
+    // The doors lead to each other, and to nowhere else.
+    let outside = of_kind(island, ObjectKind::BuildingArena)[0]
+        .door
+        .as_ref()
+        .expect("the arena building has a door");
+    let inside = of_kind(arena, ObjectKind::DoorInterior)[0]
+        .door
+        .as_ref()
+        .expect("the arena's door");
+    assert_eq!(
+        outside.link,
+        Some(Link {
+            map: ARENA_GENERIC.to_string(),
+            at: inside.front
+        })
+    );
+    assert_eq!(
+        inside.link,
+        Some(Link {
+            map: ISLAND_GENERIC.to_string(),
+            at: outside.front
+        })
+    );
+}
+
 /// The bounded-steps property of the click walk (ADR 038) over every pair
-/// of walkable tiles of the island and the arena: each walk arrives, is
+/// of walkable tiles of the islands and the arenas: each walk arrives, is
 /// legal, and costs at most `BOUND_EXTRA` over the cheapest. Too slow for a
 /// debug build, so CI runs it in release ("Walk property" step in
 /// `.github/workflows/ci.yml`):
@@ -818,7 +884,7 @@ fn arena_needs_one_fight_mark() {
 #[test]
 #[ignore = "about a million walks; CI runs it in a release build"]
 fn bounded_steps_on_every_island_pair() {
-    for id in [ISLAND_JVM, ARENA_JVM] {
+    for id in [ISLAND_JVM, ARENA_JVM, ISLAND_GENERIC, ARENA_GENERIC] {
         let map = maps().get(id).expect("built in");
         let (tiles, worst, pair) = crate::walk::tests::bounded_on_every_pair(map);
         println!(
