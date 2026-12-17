@@ -981,7 +981,7 @@ pub const ISLANDS: &[BakedIsland] = &[
         ],
     },
     BakedIsland {
-        track: Track::Swift,
+        track: Track::Ruby,
         plaza: false,
         relief: Relief::Shield,
         pole: (55, 147),
@@ -997,7 +997,7 @@ pub const ISLANDS: &[BakedIsland] = &[
         ],
     },
     BakedIsland {
-        track: Track::Swift,
+        track: Track::Ruby,
         plaza: false,
         relief: Relief::Shield,
         pole: (109, 115),
@@ -1007,7 +1007,7 @@ pub const ISLANDS: &[BakedIsland] = &[
         ],
     },
     BakedIsland {
-        track: Track::Swift,
+        track: Track::Ruby,
         plaza: false,
         relief: Relief::Rock,
         pole: (116, 107),
@@ -1018,7 +1018,7 @@ pub const ISLANDS: &[BakedIsland] = &[
         ],
     },
     BakedIsland {
-        track: Track::Swift,
+        track: Track::Ruby,
         plaza: false,
         relief: Relief::Rock,
         pole: (122, 110),
@@ -1026,7 +1026,7 @@ pub const ISLANDS: &[BakedIsland] = &[
         shape: &[5, 120, 108, 125, 109, 126, 112, 125, 113, 121, 112],
     },
     BakedIsland {
-        track: Track::Swift,
+        track: Track::Ruby,
         plaza: false,
         relief: Relief::Rock,
         pole: (94, 164),
@@ -1036,7 +1036,7 @@ pub const ISLANDS: &[BakedIsland] = &[
         ],
     },
     BakedIsland {
-        track: Track::Swift,
+        track: Track::Ruby,
         plaza: false,
         relief: Relief::Rock,
         pole: (97, 171),
@@ -1047,7 +1047,7 @@ pub const ISLANDS: &[BakedIsland] = &[
         ],
     },
     BakedIsland {
-        track: Track::Swift,
+        track: Track::Ruby,
         plaza: false,
         relief: Relief::Rock,
         pole: (100, 183),
@@ -1058,7 +1058,7 @@ pub const ISLANDS: &[BakedIsland] = &[
         ],
     },
     BakedIsland {
-        track: Track::Swift,
+        track: Track::Ruby,
         plaza: false,
         relief: Relief::Rock,
         pole: (118, 205),

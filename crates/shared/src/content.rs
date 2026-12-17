@@ -27,11 +27,16 @@ pub enum Track {
     #[serde(rename = "csharp")]
     CSharp,
     Php,
-    Swift,
+    Ruby,
 }
 
 impl Track {
-    /// Every track, in the spec's order.
+    /// Every track, in the spec's order, except Ruby: it holds the last
+    /// slot, the one Swift had until it left the launch (2026-12-14),
+    /// because the client's baked world-map tables are keyed by this order.
+    // Book ch. 3 (constants): a `const` array has its length in its type,
+    // `[Track; 11]`, and is built at compile time, so the tables keyed by
+    // a track's index here always agree on the order.
     pub const ALL: [Track; 11] = [
         Track::Core,
         Track::Java,
@@ -43,7 +48,7 @@ impl Track {
         Track::CCpp,
         Track::CSharp,
         Track::Php,
-        Track::Swift,
+        Track::Ruby,
     ];
 
     /// The track id used in folder names and data files, such as `"js-ts"`.
@@ -59,7 +64,7 @@ impl Track {
             Track::CCpp => "c-cpp",
             Track::CSharp => "csharp",
             Track::Php => "php",
-            Track::Swift => "swift",
+            Track::Ruby => "ruby",
         }
     }
 
@@ -462,6 +467,26 @@ mod tests {
             assert_eq!(json, format!("\"{}\"", track.id()));
         }
         assert_eq!(Track::from_id("cobol"), None);
+    }
+
+    #[test]
+    fn ruby_track_round_trips() {
+        assert_eq!(Track::from_id("ruby"), Some(Track::Ruby));
+        assert_eq!(Track::Ruby.id(), "ruby");
+        assert_eq!(serde_json::to_string(&Track::Ruby).unwrap(), "\"ruby\"");
+        assert_eq!(
+            serde_json::from_str::<Track>("\"ruby\"").unwrap(),
+            Track::Ruby
+        );
+        // Ruby holds the last slot, the one Swift had: the client's baked
+        // world-map tables are keyed by this order.
+        assert_eq!(Track::ALL.last(), Some(&Track::Ruby));
+    }
+
+    #[test]
+    fn swift_id_is_unknown() {
+        assert_eq!(Track::from_id("swift"), None);
+        assert!(serde_json::from_str::<Track>("\"swift\"").is_err());
     }
 
     #[test]

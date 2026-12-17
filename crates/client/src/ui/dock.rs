@@ -478,7 +478,7 @@ fn swatch(track: Track) -> [&'static str; 3] {
         Track::CCpp => ["#8a9286", SAND, "#5a5a66"],
         Track::CSharp => ["#5e9a7a", SAND, "#4a6a8a"],
         Track::Php => ["#33603e", SAND, "#3a3a4a"],
-        Track::Swift => ["#7e9a5a", SAND, "#9a5a3a"],
+        Track::Ruby => ["#b4623e", "#ecc8a0", "#7a2e3e"],
     }
 }
 

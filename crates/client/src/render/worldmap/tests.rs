@@ -21,7 +21,7 @@ fn names(pt: bool) -> Names {
         ("C · C++", "C · C++"),
         ("C#", "C#"),
         ("PHP", "PHP"),
-        ("Swift", "Swift"),
+        ("Ruby", "Ruby"),
     ];
     Names {
         tracks: tracks
@@ -225,6 +225,51 @@ fn every_track_has_a_biome_rule() {
     for i in 0..Track::ALL.len() {
         for j in i + 1..Track::ALL.len() {
             assert_ne!(tint(Track::ALL[i]), tint(Track::ALL[j]));
+        }
+    }
+}
+
+#[test]
+fn ruby_tint_differs_from_every_other() {
+    // The approved reference's crimson rose, not Rust's orange red.
+    assert_eq!(tint(Track::Ruby), Rgba::hex(0xe0407e));
+    for track in Track::ALL.into_iter().filter(|t| *t != Track::Ruby) {
+        assert_ne!(tint(track), tint(Track::Ruby), "{track:?}");
+    }
+}
+
+#[test]
+fn ruby_biome_is_red_sandstone_and_hot_springs() {
+    let b = biome(Track::Ruby);
+    assert_eq!(b.ground, Rgba::hex(0xb4623e));
+    assert_eq!(b.sand, Rgba::hex(0xecc8a0));
+    assert_eq!(b.shore, None);
+    assert!(b.cliff);
+    assert_eq!(b.details, &[Detail::Spring, Detail::House, Detail::Spring]);
+    assert_eq!(
+        b.cliff_colors,
+        Some([Rgba::hex(0x5e2620), Rgba::hex(0x84402e)])
+    );
+    assert!(b.upland.is_some());
+    // Every other track keeps the shared cliff and upland colours.
+    for track in Track::ALL.into_iter().filter(|t| *t != Track::Ruby) {
+        assert_eq!(biome(track).cliff_colors, None, "{track:?}");
+        assert_eq!(biome(track).upland, None, "{track:?}");
+    }
+}
+
+#[test]
+fn ruby_big_island_has_a_spot_per_detail() {
+    // The bake gave Swift's big island two spots; Ruby's three details get
+    // the third from the prototype, and the baked two stay first.
+    let k = island_index(Track::Ruby, 0).unwrap();
+    let spots = island_spots(k);
+    assert_eq!(spots.len(), biome(Track::Ruby).details.len());
+    assert_eq!(&spots[..2], baked::ISLANDS[k].spots);
+    // Every other island draws its baked spots.
+    for (j, island) in baked::ISLANDS.iter().enumerate() {
+        if j != k {
+            assert_eq!(island_spots(j), island.spots, "island {j}");
         }
     }
 }
