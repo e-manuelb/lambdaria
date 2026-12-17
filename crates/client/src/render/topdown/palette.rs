@@ -354,11 +354,12 @@ pub fn tint(track: Track) -> Tint {
             0x5a5a9a,
             0xc8c8e8,
         ),
-        Track::Swift => tint(
-            [0x7e9a5a, 0x687e48, 0x94b06e, 0x54683a],
-            0x9a5a3a,
-            0xd0603a,
-            0xf4efe4,
+        // Red sandstone (the approved Ruby reference, C9 Task 0).
+        Track::Ruby => tint(
+            [0xb4623e, 0x984c30, 0xc87a52, 0x7e3e28],
+            0x7a2e3e,
+            0xb03050,
+            0xf2c66a,
         ),
     }
 }

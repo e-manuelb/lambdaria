@@ -49,7 +49,7 @@ track-rust = Rust
 track-c-cpp = C · C++
 track-csharp = C#
 track-php = PHP
-track-swift = Swift
+track-ruby = Ruby
 
 # The entry screen (M2 Task 14): the 16+ box, the two ways in and the
 # language choice. Language names are written in their own language.

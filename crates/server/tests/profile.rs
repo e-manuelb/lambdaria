@@ -258,6 +258,52 @@ async fn profile_needs_session_and_client_origin(pool: PgPool) {
     assert_eq!(me(&pool, &cookie).await["needs_profile"], true);
 }
 
+/// `(track, profile_done_at as epoch seconds)` of the only account.
+async fn track_and_done_at(pool: &PgPool) -> (Option<String>, Option<f64>) {
+    sqlx::query_as("SELECT track, extract(epoch FROM profile_done_at)::float8 FROM accounts")
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+// C9 Task 0 (ADR 040): Swift left and migration 0015 cleared its accounts'
+// track, so a former Swift player is asked the first-login choice again.
+#[sqlx::test]
+async fn former_swift_account_is_asked_again(pool: PgPool) {
+    let cookie = signed_in_account(&pool, true).await;
+    assert_eq!(
+        post_profile(&pool, &cookie, &profile()).await.0,
+        StatusCode::OK
+    );
+    // The account as it was before Swift left the launch.
+    sqlx::query("UPDATE accounts SET track = 'swift'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (_, done_at) = track_and_done_at(&pool).await;
+    assert!(done_at.is_some());
+    // An unknown id needs the choice too, not only a cleared one.
+    assert_eq!(me(&pool, &cookie).await["needs_profile"], true);
+
+    sqlx::raw_sql(include_str!("../migrations/0015_swift_track_cleared.sql"))
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(track_and_done_at(&pool).await, (None, done_at));
+    assert_eq!(me(&pool, &cookie).await["needs_profile"], true);
+
+    // Choosing Ruby ends it, and the first profile's date stays (the
+    // new-account chat wait is not reset).
+    let mut body = profile();
+    body["track"] = json!("ruby");
+    assert_eq!(post_profile(&pool, &cookie, &body).await.0, StatusCode::OK);
+    assert_eq!(me(&pool, &cookie).await["needs_profile"], false);
+    assert_eq!(
+        track_and_done_at(&pool).await,
+        (Some("ruby".to_string()), done_at)
+    );
+}
+
 /// Starts the real server on a random port.
 async fn spawn_server(pool: PgPool) -> SocketAddr {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();

@@ -156,7 +156,10 @@ const legendMask = Uint8Array.from(raw.legend), legend = []; for (const r of rin
 check('legend', legendMask, legend, 24, 18);
 
 // --- 3. the Rust module ---
-const TRACK = { core: 'Core', java: 'Java', kotlin: 'Kotlin', python: 'Python', jsts: 'JsTs', go: 'Go', rust: 'Rust', cpp: 'CCpp', csharp: 'CSharp', php: 'Php', swift: 'Swift' };
+// The reference still names the last slot `swift`: Ruby took Swift's slot
+// and shapes (C9 Task 0, ADR 040), so it bakes as `Track::Ruby`. Ruby's third
+// detail spot lives in `island_spots` (worldmap.rs), not in the bake.
+const TRACK = { core: 'Core', java: 'Java', kotlin: 'Kotlin', python: 'Python', jsts: 'JsTs', go: 'Go', rust: 'Rust', cpp: 'CCpp', csharp: 'CSharp', php: 'Php', swift: 'Ruby' };
 const RELIEF = { plaza: 'Plaza', rim: 'Rim', shield: 'Shield', rock: 'Rock', low: 'Low', drumlin: 'Drumlin', flat: 'Flat', strip: 'Strip', islet: 'Islet', cone: 'Cone', block: 'Block', round: 'Round' };
 const KIND = { bridge: 'Bridge', sand: 'Sand', tombolo: 'Tombolo' };
 const f1 = v => { const s = (Math.round(v * 100) / 100).toString(); return s.includes('.') ? s : s + '.0'; };
