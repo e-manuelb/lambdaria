@@ -29,6 +29,7 @@ use std::fmt;
 
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
+use lambdaria_shared::content::Track;
 use lambdaria_shared::protocol::{Lang, Look};
 use sqlx::{PgConnection, PgPool};
 
@@ -205,6 +206,17 @@ impl Account {
         .fetch_optional(pool)
         .await?;
         Ok(account)
+    }
+
+    /// Whether the client shows the first-login screen: the profile is not
+    /// done, or its stored track is no track any more (a former Swift
+    /// player, whose track migration 0015 cleared). Saving the profile again
+    /// keeps `profile_done_at`, so the new-account chat wait is not reset.
+    pub fn needs_profile(&self) -> bool {
+        // Book ch. 6 (Option): `and_then` gives `None` for a missing track
+        // and for an id `Track::from_id` does not know.
+        let track = self.track.as_deref().and_then(Track::from_id);
+        !self.profile_done || track.is_none()
     }
 
     /// The name, look and language the account plays with, once the
