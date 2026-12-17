@@ -62,7 +62,7 @@ fn guest() -> MapView {
 #[test]
 fn layout_is_deterministic() {
     let geo = geometry();
-    assert_eq!(geo.islands.len(), 1 + 11 + 10 * 8);
+    assert_eq!(geo.islands.len(), 1 + baked::CORE_PIECES + 10 * 8);
     // Every island has land of its own, and the plaza is in the middle.
     for (k, g) in geo.islands.iter().enumerate() {
         assert!(g.max_depth > 0.0, "island {k} has no land");
@@ -340,4 +340,53 @@ fn you_are_here_follows_place() {
     let mut there = view.clone();
     there.here = Here::Island(networking);
     assert_ne!(paint(&there), paint(&view));
+}
+
+#[test]
+fn core_has_twelve_rim_pieces() {
+    // The core's rim is cut into 12 pieces (core Linux Task 2), and the
+    // map draws one island per piece.
+    assert_eq!(baked::CORE_PIECES, 12);
+    assert_eq!(island_count(Track::Core), 12);
+    let rim: Vec<&BakedIsland> = baked::ISLANDS
+        .iter()
+        .filter(|i| i.track == Track::Core && !i.plaza)
+        .collect();
+    assert_eq!(rim.len(), 12);
+    assert!(rim.iter().all(|i| i.relief == Relief::Rim));
+    // The pieces come right after the plaza, and a bridge joins the plaza
+    // to piece 1 and each piece k to piece k + 1.
+    for i in 0..12 {
+        let k = island_index(Track::Core, i).unwrap();
+        assert_eq!(k, 1 + i);
+        assert_eq!(baked::ISLANDS[k].track, Track::Core);
+        assert!(!baked::ISLANDS[k].plaza);
+        assert!(
+            baked::LINKS
+                .iter()
+                .any(|l| l.from == k - 1 && l.to == k && l.kind == LinkKind::Bridge),
+            "no bridge into core piece {}",
+            i + 1
+        );
+    }
+    assert_eq!(island_index(Track::Core, 12), None);
+}
+
+#[test]
+fn island_indexes_do_not_collide() {
+    // Book ch. 8 (hash maps): a `HashSet` holds each index once, so
+    // `insert` returning false means two islands share a baked index.
+    let mut seen = std::collections::HashSet::new();
+    for track in Track::ALL {
+        for i in 0..island_count(track) {
+            let k = island_index(track, i).unwrap();
+            assert!(k < baked::ISLANDS.len(), "{track:?} {i}: {k} out of range");
+            assert_eq!(baked::ISLANDS[k].track, track, "{track:?} {i}: index {k}");
+            assert!(!baked::ISLANDS[k].plaza, "{track:?} {i} is the plaza");
+            assert!(seen.insert(k), "{track:?} {i}: index {k} used twice");
+        }
+        assert_eq!(island_index(track, island_count(track)), None);
+    }
+    // Every baked island but the plaza belongs to exactly one track's slot.
+    assert_eq!(seen.len(), baked::ISLANDS.len() - 1);
 }
