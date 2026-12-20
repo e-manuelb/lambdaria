@@ -62,8 +62,8 @@ jobs:
           echo "stages=$stages" >> "$GITHUB_OUTPUT"
 
   # One job per stage, all alike; the steps live in
-  # .github/actions/run-stage. Stage 3 onwards may add services here
-  # (Postgres, Toxiproxy) as their suites need them.
+  # .github/actions/run-stage, which also starts Postgres from
+  # docker-compose.yml for every stage.
   stage-0:
     name: "lambdaria / stage-0"
     needs: discover
