@@ -499,7 +499,7 @@ pub fn track_for_lang(lang: &str) -> Option<Track> {
         "c" | "cpp" | "c++" => Track::CCpp,
         "csharp" | "cs" => Track::CSharp,
         "php" => Track::Php,
-        "swift" => Track::Swift,
+        "ruby" | "rb" => Track::Ruby,
         _ => return None,
     };
     Some(track)
@@ -1319,5 +1319,18 @@ fn parse_panel(
             problem(format!("panel: {}", toml_message(&err, None)));
             None
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rb_info_string_is_ruby() {
+        assert_eq!(track_for_lang("ruby"), Some(Track::Ruby));
+        assert_eq!(track_for_lang("rb"), Some(Track::Ruby));
+        // Swift left the launch: a `swift` block is no track's variant.
+        assert_eq!(track_for_lang("swift"), None);
     }
 }
