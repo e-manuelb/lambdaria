@@ -570,8 +570,8 @@ Taken on staging, at the tested SHA: desktop 1000x800 and phones 390x844 and
 - [ ] The arena (day and night) and the boss on the dais. — not covered
 - [ ] The battle opened from the mark. — not covered
 - [ ] The minimap on the plaza, the island and the arena. — not covered
-- [ ] A generic island and its arena of another track (Rust fundamentals, — not covered
-  and Networking), tinted.
+- [ ] A generic island and its arena of another track (Rust fundamentals,
+  and Networking), tinted. — not covered
 
 Screenshots for the Designer are in `~/OpenBot/Shared/lambdaria-design/pr277-staging-shots/` (32 PNGs and `LEIA.md` with file, screen, state and SHA). Missing: crossing and arrival bands, night shots, EN arena, most 390 and 360 sizes, Kotlin, Python and JS/TS. They were taken at 033dd12 on staging with the viewport simulated by width only.
 
