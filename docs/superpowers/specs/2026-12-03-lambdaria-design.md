@@ -262,7 +262,7 @@ Each track has at least one boss. The Java track already exceeds this minimum.
 - **Answers stay on the server:** answers **never reach the client**, not even in solo reviews. The client asks the server whether an answer is right.
 - **A check that spans both repositories:** "only asks what was taught before" needs the lessons (public) and the questions (private). It runs in the private repository's CI, which fetches the public one.
 - **Content rules enforced in CI:**
-  - questions and traps only ask what the chapter taught before (port the Atlas tools `tools/checar-lacunas.js` and `tools/checar-lacunas-perguntas.js`);
+  - questions and traps only ask what the chapter taught before (the gap checks in `crates/content/src/gaps.rs`, run by `lambdaria-content check-quiz`);
   - the Atlas length limits: 550 words per chapter, 800 for the extra, notes of up to 30 words;
   - every text key exists in PT and EN.
 - **Translation:** faithful, keeping technical terms as the industry uses them (`thread`, `cache`). A question must not be easier in one language than the other, because duels mix languages.

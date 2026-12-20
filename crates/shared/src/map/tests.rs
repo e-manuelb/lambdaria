@@ -823,9 +823,10 @@ fn generic_maps_load_and_reach_spawn() {
     assert_eq!(spawn, pos(23, 30));
     assert_connected(island, spawn);
     assert!(island.sailing_point_at(pos(24, 33)).is_some(), "the boat");
-    // 29 master spots, numbered from the dock up to the arena: an island
-    // with n masters fills the first n, so even a small one has masters
-    // right by the dock.
+    // The pinned count of master spots (bump it when a spot is added at
+    // the end; see docs/maps.md), numbered from the dock up to the arena:
+    // an island with n masters fills the first n, so even a small one has
+    // masters right by the dock.
     let spots = island.master_spots();
     assert_eq!(spots.len(), 29);
     assert_eq!(spots[0].at, pos(19, 28));

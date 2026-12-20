@@ -30,7 +30,10 @@ by the map.
 Maps are loaded together by `maps()` in `crates/shared/src/map.rs`
 (`include_str!`, so a map is part of the binary). If any map is wrong, `maps()`
 panics with `the built-in maps are invalid: ...`, and so does every test that
-touches the maps. The message names the map and the line.
+touches the maps. The message names the map, then the place: a spot or
+object error gives its tile as (x, y); a line that does not parse (`bad
+object line`, `bad legend line`) is quoted as written, with no line number;
+a grid row of the wrong length gives its row number.
 
 ## The map file
 
@@ -225,6 +228,11 @@ islands with more masters than spots (give them their own map):
 core/algorithms: 25 masters, 23 spots on island_generic
 ```
 
+That message is `spots_cover_every_island_masters` in
+`crates/server/tests/world.rs`. In `crates/shared`, the fixed-count test
+`generic_maps_load_and_reach_spawn` (`crates/shared/src/map/tests.rs`)
+fails too, on its pinned count (`left: 23`, `right: 29`).
+
 ## Recipe: add a master spot
 
 You add one when an island has more masters than spots, or when an island's
@@ -238,8 +246,10 @@ own map needs another master.
 3. Add the line **at the end** of the `npc master` lines:
    `npc master <x>,<y> facing=down`.
 4. If you changed `island_generic.map`, update the count pinned in
-   `generic_maps_load_and_reach_spawn` (`crates/shared/src/map/tests.rs`: the
-   `29` and the last spot).
+   `generic_maps_load_and_reach_spawn` (`crates/shared/src/map/tests.rs`):
+   only the `29` in `assert_eq!(spots.len(), 29)` changes. The other spot
+   asserts (`spots[0]` and `spots[28]`) still hold, because a spot added at
+   the end does not move the earlier ones.
 5. Run:
 
    ```sh
