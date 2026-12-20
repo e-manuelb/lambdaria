@@ -9,6 +9,7 @@
 //! Book ch. 11.3 (integration tests): every test starts its own service.
 
 use std::thread;
+use std::time::Duration;
 
 use serde_json::{Value, json};
 use stage_tests::{Auth, Delivery, EVENT_SINK_URL, EventSink, Response, Service, TestDatabase};
@@ -106,6 +107,95 @@ fn no_event_no_change() {
         .expect("count the tickets")
         .get(0);
     assert_eq!(rows, 0, "the ticket was rolled back with its event");
+}
+
+/// Makes the database refuse every outbox row of this event type, so a
+/// change that writes such an event in its transaction must fail whole.
+fn refuse_events(database: &TestDatabase, kind: &str) {
+    database
+        .connect()
+        .batch_execute(&format!(
+            "ALTER TABLE outbox ADD CONSTRAINT stage_5_refuses_event \
+             CHECK (event_type <> '{kind}')"
+        ))
+        .expect("add a check constraint to the outbox table");
+}
+
+#[test]
+fn no_event_no_update() {
+    let database = TestDatabase::create();
+    let service = Service::start_on(&database);
+    let ticket = create(&service, "stays open");
+    let path = format!("/tickets/{}", id_of(&ticket));
+    refuse_events(&database, "ticket.updated");
+
+    let response = service.patch(&path, r#"{"status":"closed"}"#);
+
+    assert_eq!(error_code(&response, 500), "internal");
+    let now = service.get(&path);
+    assert_eq!(now.status, 200, "GET {path}: {}", now.body);
+    assert_eq!(
+        now.json(),
+        ticket,
+        "the change was rolled back with its event"
+    );
+}
+
+#[test]
+fn no_event_no_delete() {
+    let database = TestDatabase::create();
+    let service = Service::start_on(&database);
+    let ticket = create(&service, "still here");
+    let path = format!("/tickets/{}", id_of(&ticket));
+    refuse_events(&database, "ticket.deleted");
+
+    let response = service.delete(&path);
+
+    assert_eq!(error_code(&response, 500), "internal");
+    let now = service.get(&path);
+    assert_eq!(
+        now.status, 200,
+        "the delete was rolled back with its event: {}",
+        now.body
+    );
+    assert_eq!(now.json(), ticket);
+}
+
+#[test]
+fn a_batch_writes_one_event_per_ticket() {
+    let database = TestDatabase::create();
+    let ids: Vec<u64> = {
+        // No EVENT_SINK_URL yet, so the outbox rows stay put to be counted.
+        let service = Service::start_on(&database);
+        let batch =
+            json!({ "items": [{ "title": "one" }, { "title": "two" }, { "title": "three" }] });
+        let response = service.post("/tickets/batch", &batch.to_string());
+        assert_eq!(
+            response.status, 201,
+            "POST /tickets/batch: {}",
+            response.body
+        );
+        let body = response.json();
+        body["items"]
+            .as_array()
+            .unwrap_or_else(|| panic!("no items array in {body}"))
+            .iter()
+            .map(id_of)
+            .collect()
+    };
+    assert_eq!(ids.len(), 3, "three tickets: {ids:?}");
+    assert_eq!(outbox_rows(&database, "ticket.created"), 3);
+
+    // Now with a sink: the relay delivers the three events.
+    let sink = EventSink::start();
+    let _service = start_with_sink(&database, &sink);
+    sink.wait_for(
+        "a ticket.created event for each ticket of the batch",
+        |all| {
+            ids.iter()
+                .all(|&id| all.iter().any(|d| is_event(d, "ticket.created", id)))
+        },
+    );
 }
 
 #[test]
@@ -218,6 +308,37 @@ fn a_failing_sink_gets_the_event_again_until_it_accepts() {
             "every try sends the same event, with the same id"
         );
     }
+}
+
+#[test]
+fn a_delivered_event_is_not_sent_again() {
+    let database = TestDatabase::create();
+    let sink = EventSink::start();
+    let service = start_with_sink(&database, &sink);
+
+    let id = id_of(&create(&service, "sent once"));
+    let deliveries = sink.wait_for("an accepted ticket.created event", |all| {
+        all.iter().any(|d| is_event(d, "ticket.created", id))
+    });
+    let event_id = deliveries
+        .iter()
+        .find(|d| is_event(d, "ticket.created", id))
+        .map(|d| d.event()["id"].clone())
+        .unwrap_or_default();
+    let copies = |all: &[Delivery]| all.iter().filter(|d| d.event()["id"] == event_id).count();
+    let before = copies(&deliveries);
+
+    // Long enough for many rounds of a relay that looks at its outbox a
+    // few times a second; a 2xx means delivered, so nothing more comes.
+    thread::sleep(Duration::from_millis(1500));
+
+    let after = copies(&sink.deliveries());
+    assert_eq!(
+        after,
+        before,
+        "the sink accepted the event, yet it came again: {:#?}",
+        sink.deliveries()
+    );
 }
 
 #[test]
