@@ -95,6 +95,16 @@ fn later_tickets_get_larger_ids() {
     let second = id_of(&create(&service, json!({ "title": "two" })));
 
     assert!(second > first, "{second} comes after {first}");
+
+    // Ids are never given out again: after deleting the newest ticket, the
+    // next one still gets a larger id.
+    let deleted = service.delete(&format!("/tickets/{second}"));
+    assert_eq!(deleted.status, 204, "body: {}", deleted.body);
+    let third = id_of(&create(&service, json!({ "title": "three" })));
+    assert!(
+        third > second,
+        "{third} comes after the deleted {second}: ids are not reused"
+    );
 }
 
 #[test]
@@ -164,6 +174,23 @@ fn patch_changes_only_the_given_fields() {
     });
     assert_eq!(response.json(), expected);
     assert_eq!(service.get(&path).json(), expected, "the change is stored");
+
+    let response = service.patch(&path, r#"{"priority":"high"}"#);
+
+    assert_eq!(response.status, 200, "body: {}", response.body);
+    let expected = json!({
+        "id": created["id"],
+        "title": "New title",
+        "description": "keep me",
+        "status": "in_progress",
+        "priority": "high",
+    });
+    assert_eq!(response.json(), expected);
+    assert_eq!(
+        service.get(&path).json(),
+        expected,
+        "the priority is stored"
+    );
 }
 
 #[test]
@@ -214,6 +241,14 @@ fn a_body_that_is_not_json_is_400() {
 
     assert_eq!(error_code(&response, 400), "invalid_json");
     assert_eq!(service.get("/tickets").json()["items"], json!([]));
+
+    // PATCH reads its body the same way.
+    let created = create(&service, json!({ "title": "Untouched" }));
+    let path = format!("/tickets/{}", id_of(&created));
+    let response = service.patch(&path, r#"{"title": "unfinished"#);
+
+    assert_eq!(error_code(&response, 400), "invalid_json", "PATCH {path}");
+    assert_eq!(service.get(&path).json(), created);
 }
 
 #[test]
@@ -259,6 +294,31 @@ fn limits_count_characters_not_bytes() {
     let ticket = create(&service, json!({ "title": title }));
 
     assert_eq!(ticket["title"], title);
+
+    // 5000 characters, but 10000 bytes: still a valid description.
+    let description = "é".repeat(5000);
+    let ticket = create(
+        &service,
+        json!({ "title": "ok", "description": description }),
+    );
+    assert_eq!(ticket["description"], description);
+
+    // One character more is too long, for title and description alike.
+    let too_long = [
+        ("a title of 201", json!({ "title": "é".repeat(201) })),
+        (
+            "a description of 5001",
+            json!({ "title": "ok", "description": "é".repeat(5001) }),
+        ),
+    ];
+    for (what, body) in too_long {
+        let response = service.post("/tickets", &body.to_string());
+        assert_eq!(
+            error_code(&response, 422),
+            "validation_failed",
+            "POST /tickets with {what} characters \"é\""
+        );
+    }
 }
 
 #[test]
