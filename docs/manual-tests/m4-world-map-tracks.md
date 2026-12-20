@@ -71,10 +71,10 @@ need two people in one plaza, make Bob's browser use Portuguese too).
 Table names used below: `accounts`, `progress_chapters`, `boss_victories`,
 `messages`.
 
-- [ ] **A0.1** `curl -s http://127.0.0.1:8080/health` answers `"content":"ok"` — PARTIAL: the phone text "Tap the boat to travel" was not run (the window cannot be resized with the tools); the rest was seen
+- [ ] **A0.1** `curl -s http://127.0.0.1:8080/health` answers `"content":"ok"`
   and `"protocol":2`. The plaza has a boat on the pier (a boat with a port
   sign, beside the water), and a Guest who walks to it sees the hint "Click
-  the boat to travel" (phone: "Tap the boat to travel").
+  the boat to travel" (phone: "Tap the boat to travel"). — PARTIAL: the phone text "Tap the boat to travel" was not run (the window cannot be resized with the tools); the rest was seen
 
 **The raw WebSocket (for A1, A2, A5).** The game offers no way to send a
 forged frame, so QA uses the browser devtools console on a page of the
@@ -390,45 +390,45 @@ On the JVM island and on the generic islands of the two other tracks (and
   dock's "Your track" tab follows.
 - [x] **A6.2** Alice sails to `core/networking`. **Expected:** the track
   stays `rust`. A refused sail (a locked island) changes it neither.
-- [x] **A6.3** A guest sails to an island and back. **Expected:** nothing is — PASS (the `localStorage` key was not tested)
+- [x] **A6.3** A guest sails to an island and back. **Expected:** nothing is
   stored on the server (`select count(*) from accounts;` is the same).
   The browser's `localStorage` key `lambdaria.visited.v1` lists the islands
   visited (display only: delete it and the panel only loses "Quick
-  return").
+  return"). — PASS (the `localStorage` key was not tested)
 
 ### A7. Other checks of the local build
 
-- [ ] **A7.1** Alice, Bob and Guest play at the same time in PT and EN on — PARTIAL: one browser profile only (guest, then account, `localStorage` cleared between), no leak seen; two accounts at once NOT RUN
+- [ ] **A7.1** Alice, Bob and Guest play at the same time in PT and EN on
   different islands; no chapter, answer or boss state of one shows up for
-  another; one connection per account holds (ADR 039).
-- [ ] **A7.2** A guest who signed in after playing: the receipts of A6 of M3 — NOT RUN
+  another; one connection per account holds (ADR 039). — PARTIAL: one browser profile only (guest, then account, `localStorage` cleared between), no leak seen; two accounts at once NOT RUN
+- [ ] **A7.2** A guest who signed in after playing: the receipts of A6 of M3
   still merge, and the dock panel of the signed-in tab updates without a
-  reload (the progress push after a claim).
-- [x] **A7.3** Deleting Alice's account (account menu, delete) while she is — PASS: account delete closes the socket `1000 "account deleted"`, Bob untouched
+  reload (the progress push after a claim). — NOT RUN
+- [x] **A7.3** Deleting Alice's account (account menu, delete) while she is
   on an island sends her out (the connection closes); Bob's rows are
-  untouched.
+  untouched. — PASS: account delete closes the socket `1000 "account deleted"`, Bob untouched
 
 ### A8. The world map, the generic island and the Ruby slot
 
-- [ ] **A8.1** In the dock panel, "See the whole map" ("Ver o mapa inteiro") — PARTIAL: world map, EN, desktop, guest: legend, labels without overlap, OpenStreetMap credit. NOT RUN: PT and phone locally
+- [ ] **A8.1** In the dock panel, "See the whole map" ("Ver o mapa inteiro")
   opens the world map: the core in the middle, one archipelago per track;
   "You are here" (the small boat) follows the place you sail from; visited
   islands have a flag; one padlock per archipelago; islands further on are
   faded ("Further on"); planned islands are dotted ("Coming soon"); the
   labels never overlap; the map credit "© OpenStreetMap contributors" shows
-  with it. Desktop and phone, PT and EN.
-- [ ] **A8.2** Ruby holds the last slot (the one Swift had; ADR 040, "Ruby — FAILED: see D2 (Ruby shows on the map as a dotted slot but not in "Other tracks"); the word "Swift" is nowhere in the game
+  with it. Desktop and phone, PT and EN. — PARTIAL: world map, EN, desktop, guest: legend, labels without overlap, OpenStreetMap credit. NOT RUN: PT and phone locally
+- [ ] **A8.2** Ruby holds the last slot (the one Swift had; ADR 040, "Ruby
   takes Swift's slot", PR #274): its archipelago is on the map and in the
   panel's "Other tracks" as "Ruby", planned, with no open island, and
-  "Set sail" is never offered. The word "Swift" shows nowhere in the game.
-- [ ] **A8.3** The generic island: sail to the first island of each of — PARTIAL: Rust, Kotlin and core share the layout and are tinted by track. NOT RUN: two players on different generic islands
+  "Set sail" is never offered. The word "Swift" shows nowhere in the game. — FAILED: see D2 (Ruby shows on the map as a dotted slot but not in "Other tracks"); the word "Swift" is nowhere in the game
+- [ ] **A8.3** The generic island: sail to the first island of each of
   your two other tracks and to `core/networking`. **Expected:** the same
   layout in each, tinted by the track's biome (no language logos); a
   master for every spot in content order (the island with more masters than
   spots keeps the extra ones in the catalog only, and the browser console
   warns with the island's key); two generic islands never share players
   (Alice on `rust/fundamentals`, Bob on `kotlin/kotlin-fundamentals`: they do
-  not see each other).
+  not see each other). — PARTIAL: Rust, Kotlin and core share the layout and are tinted by track. NOT RUN: two players on different generic islands
 
 Local result summary: see "Results of the run" below. Tracks used: Java (JVM island) plus Rust, Kotlin and Python by forged WebSocket (A1, A2, A4 protocol, A5, A6); in the browser Java (PT, account), Rust (EN, guest), Kotlin (PT, account, masters set by SQL) and `core/networking` (EN, guest). Python and JS/TS were not walked in a browser.
 
