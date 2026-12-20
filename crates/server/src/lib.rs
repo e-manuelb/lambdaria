@@ -39,6 +39,8 @@ use sqlx::PgPool;
 
 use crate::auth::github::{GitHubProvider, GitHubSettings};
 use crate::auth::oauth_state::PendingLogins;
+use crate::build::BuildGitHub;
+use crate::build::github::HttpGitHubReader;
 use crate::clock::Clock;
 use crate::config::Allowlist;
 use crate::content::ContentState;
@@ -124,6 +126,10 @@ pub struct Settings {
     /// real plaza gets its boat (M4 Task 10). Nothing outside the tests
     /// sets it.
     pub maps: &'static MapSet,
+    /// GitHub's REST API, read by build mode without a token
+    /// (`LAMBDARIA_GITHUB_API_URL`; `https://api.github.com`). The tests
+    /// point it at a fake on 127.0.0.1.
+    pub github_api_url: String,
 }
 
 impl Default for Settings {
@@ -151,6 +157,7 @@ impl Default for Settings {
             review_day: config::DEFAULT_REVIEW_DAY,
             clock: Clock::System,
             maps: lambdaria_shared::map::maps(),
+            github_api_url: config::DEFAULT_GITHUB_API_URL.to_string(),
         }
     }
 }
@@ -184,6 +191,9 @@ pub(crate) struct AppState {
     pub catalog: Option<Arc<Catalog>>,
     /// The guests' receipts key, loaded on first use (ADR 031).
     pub keys: Arc<KeyStore>,
+    /// Build mode's reader of GitHub's public API, behind the one rate
+    /// guard every request shares (ADR 042).
+    pub build_github: BuildGitHub,
 }
 
 impl AppState {
@@ -199,6 +209,10 @@ impl AppState {
                 settings.chat_window,
             )),
             keys: Arc::new(KeyStore::new(pool.clone())),
+            build_github: BuildGitHub::new(
+                HttpGitHubReader::new(&settings.github_api_url),
+                settings.clock.clone(),
+            ),
             pool,
             github: settings.github.clone().map(GitHubProvider::new),
             settings: Arc::new(settings),
@@ -250,6 +264,13 @@ pub fn app_with_content(
         state.clone(),
         auth::routes::cors,
     ));
+    // The build routes are account routes too: the same cookie, Origin
+    // check and CORS. The public profile reads only what the player chose
+    // to show, so the same CORS does for it.
+    let build_routes = build::routes::router().layer(middleware::from_fn_with_state(
+        state.clone(),
+        auth::routes::cors,
+    ));
     // The content routes get their own CORS: public, `GET` only and
     // without credentials, so the account routes' cookie rule stays theirs.
     let content_routes = content::routes::router().layer(middleware::from_fn_with_state(
@@ -260,6 +281,7 @@ pub fn app_with_content(
         .route("/health", get(health))
         .route("/ws", get(ws::upgrade))
         .merge(account_routes)
+        .merge(build_routes)
         .merge(content_routes)
         // Runs before every route: refuses POSTs and WebSocket upgrades
         // from another site's page.

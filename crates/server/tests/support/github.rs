@@ -1,12 +1,20 @@
 //! `FakeGitHub`: a stand-in for GitHub's public API behind the
-//! `GitHubReader` trait (M4.5 Task 6). No socket at all: the build mode
-//! tests script the answers here, and only `real_reader_against_mock_server`
-//! talks HTTP, to a mock on 127.0.0.1.
+//! `GitHubReader` trait (M4.5 Task 6). The reader tests call it directly,
+//! with no socket. The build route tests (Task 7) start the whole server,
+//! whose real reader speaks HTTP, so [`FakeGitHub::serve`] puts the same
+//! scripted answers behind a listener on 127.0.0.1: no test reaches
+//! GitHub.
 
 use std::collections::HashMap;
+use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 
+use axum::Router;
+use axum::extract::{OriginalUri, State as AxumState};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Response};
 use lambdaria_server::build::github::{GitHubAnswer, GitHubError, GitHubReader};
+use tokio::net::TcpListener;
 
 /// One request the fake received: the path and the `If-None-Match` sent.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,6 +70,12 @@ impl FakeGitHub {
             .insert(path.to_string(), (body.to_string(), etag.to_string()));
     }
 
+    /// Stops serving `path`: it answers 404 from now on, as for a
+    /// repository deleted or made private.
+    pub fn forget(&self, path: &str) {
+        self.state.lock().unwrap().pages.remove(path);
+    }
+
     /// Every request so far, in order.
     pub fn calls(&self) -> Vec<Call> {
         self.state.lock().unwrap().calls.clone()
@@ -74,6 +88,48 @@ impl FakeGitHub {
     /// GitHub's own count of calls left.
     pub fn remaining(&self) -> u32 {
         self.state.lock().unwrap().remaining
+    }
+
+    /// Serves the scripted answers over HTTP on 127.0.0.1, with GitHub's
+    /// headers (`ETag`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`), for
+    /// a server whose `github_api_url` points here. Every request is
+    /// recorded as with a direct call.
+    pub async fn serve(&self) -> SocketAddr {
+        // Book ch. 17 (async handlers): the one handler answers every path;
+        // it awaits the fake's own `get`, which never waits on anything.
+        async fn answer(
+            AxumState(fake): AxumState<FakeGitHub>,
+            OriginalUri(uri): OriginalUri,
+            headers: HeaderMap,
+        ) -> Response {
+            let path = uri.path_and_query().map_or(uri.path(), |p| p.as_str());
+            let etag = headers
+                .get(header::IF_NONE_MATCH)
+                .and_then(|value| value.to_str().ok());
+            let Ok(answer) = fake.get(path, etag).await else {
+                return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+            };
+            let status = StatusCode::from_u16(answer.status).unwrap();
+            let mut response = (status, answer.body).into_response();
+            let out = response.headers_mut();
+            if let Some(etag) = answer.etag {
+                out.insert(header::ETAG, HeaderValue::from_str(&etag).unwrap());
+            }
+            for (name, value) in [
+                ("x-ratelimit-remaining", answer.remaining.map(u64::from)),
+                ("x-ratelimit-reset", answer.reset_at),
+            ] {
+                if let Some(value) = value {
+                    out.insert(name, HeaderValue::from(value));
+                }
+            }
+            response
+        }
+        let app = Router::new().fallback(answer).with_state(self.clone());
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        addr
     }
 }
 

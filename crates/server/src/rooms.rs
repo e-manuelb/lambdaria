@@ -415,6 +415,43 @@ impl Rooms {
         usize::from(told)
     }
 
+    /// Who the player `id` is, in whichever room they are now: the player
+    /// card's handle (ADR 027), read by the public build profile
+    /// (`GET /build/profile/{handle}`). `None` when nobody online has it.
+    ///
+    /// Player ids come from one counter for the whole server, so at most
+    /// one room knows `id`. Each room is asked in turn; a room answers at
+    /// once, since it never waits on anyone.
+    pub(crate) async fn identify_anywhere(&self, id: PlayerId) -> Option<Who> {
+        // The inboxes are copied out first, so the lock is released before
+        // the first `.await` below.
+        let inboxes: Vec<mpsc::UnboundedSender<Command>> = {
+            let plazas = self.plazas.lock().unwrap_or_else(|e| e.into_inner());
+            // Book ch. 13 (iterators): every plaza, then its interiors and
+            // its islands and arenas, flattened into one list.
+            plazas
+                .values()
+                .flat_map(|plaza| {
+                    std::iter::once(&plaza.inbox)
+                        .chain(plaza.interiors.iter().map(|room| &room.inbox))
+                        .chain(plaza.places.values().map(|room| &room.inbox))
+                })
+                .cloned()
+                .collect()
+        };
+        for inbox in inboxes {
+            let (reply, answer) = oneshot::channel();
+            // A room whose task ended cannot know anyone.
+            if inbox.send(Command::Identify { id, reply }).is_err() {
+                continue;
+            }
+            if let Ok(Some(who)) = answer.await {
+                return Some(who);
+            }
+        }
+        None
+    }
+
     /// The map `id` of the set the rooms are built on
     /// ([`Settings::maps`]). The built-in set and the tests' set both have
     /// the plaza, checked at load, and the room asks only for maps a link

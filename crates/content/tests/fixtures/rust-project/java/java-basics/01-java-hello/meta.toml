@@ -1,0 +1,11 @@
+id = "java-hello"
+order = 1
+techniques = []
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "Hello.java"
+role = "example"
+lang = "java"
