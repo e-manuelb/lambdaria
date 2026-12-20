@@ -21,7 +21,7 @@ use crate::auth::AuthError;
 
 /// How times are written in the export: ISO 8601 in UTC, to the second,
 /// such as `2026-12-04T15:30:00Z` (a PostgreSQL `to_char` pattern).
-const TIME_FORMAT: &str = r#"YYYY-MM-DD"T"HH24:MI:SS"Z""#;
+pub(crate) const TIME_FORMAT: &str = r#"YYYY-MM-DD"T"HH24:MI:SS"Z""#;
 
 /// Why an export or a deletion was refused.
 // Book ch. 9 (own error type): the two routes share it. The session check
@@ -117,6 +117,10 @@ pub(crate) struct Export {
     pub boss_victories: Vec<BossVictoryRow>,
     /// The spaced review of each finished master (ADR 031).
     pub reviews: Vec<ReviewRow>,
+    /// The repositories it linked in build mode (migration 0016).
+    pub build_projects: Vec<BuildProjectRow>,
+    /// The last CI result of each stage and incident of those projects.
+    pub build_results: Vec<BuildResultRow>,
 }
 
 /// The `accounts` row. The login and the provider's user id live in
@@ -231,6 +235,34 @@ pub(crate) struct ReviewRow {
     due_at: String,
     needs_review: bool,
     last_at: Option<String>,
+}
+
+/// A project linked in build mode: the repository's GitHub id and full
+/// name, its default branch, whether its link shows on the profile and
+/// when it was linked.
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub(crate) struct BuildProjectRow {
+    track: String,
+    repo_id: i64,
+    full_name: String,
+    default_branch: String,
+    show_on_profile: bool,
+    linked_at: String,
+}
+
+/// One stage or incident result of a build project, named by its
+/// project's track and repository rather than an internal id.
+#[derive(Debug, Serialize, sqlx::FromRow)]
+pub(crate) struct BuildResultRow {
+    track: String,
+    full_name: String,
+    kind: String,
+    item: String,
+    status: String,
+    commit_sha: Option<String>,
+    issue_number: Option<i32>,
+    offered_at: Option<String>,
+    checked_at: String,
 }
 
 /// Runs `sql` with the account id as `$1` and [`TIME_FORMAT`] as `$2`, and
@@ -380,6 +412,28 @@ pub(crate) async fn export(pool: &PgPool, account: i64) -> Result<Option<Export>
             account,
         )
         .await?,
+        build_projects: rows(
+            &mut tx,
+            "SELECT track, repo_id, full_name, default_branch, show_on_profile,
+                    to_char(linked_at AT TIME ZONE 'UTC', $2) AS linked_at
+             FROM build_projects WHERE account_id = $1 ORDER BY track",
+            account,
+        )
+        .await?,
+        build_results: rows(
+            &mut tx,
+            "SELECT projects.track, projects.full_name,
+                    results.kind, results.item, results.status,
+                    results.commit_sha, results.issue_number,
+                    to_char(results.offered_at AT TIME ZONE 'UTC', $2) AS offered_at,
+                    to_char(results.checked_at AT TIME ZONE 'UTC', $2) AS checked_at
+             FROM build_results AS results
+             JOIN build_projects AS projects ON projects.id = results.project_id
+             WHERE projects.account_id = $1
+             ORDER BY projects.track, results.kind, results.item",
+            account,
+        )
+        .await?,
     };
     tx.commit().await?;
     Ok(Some(export))
@@ -391,8 +445,9 @@ pub(crate) async fn export(pool: &PgPool, account: i64) -> Result<Option<Export>
 /// (ADR 028):
 /// - `ON DELETE CASCADE` removes its identities, sessions, messages, mutes
 ///   and blocks (both directions), the reports it filed with their
-///   context copies, its progress and boss victories (migration 0011) and
-///   its reviews (migration 0013);
+///   context copies, its progress and boss victories (migration 0011),
+///   its reviews (migration 0013) and its build projects, whose results
+///   cascade in turn (migration 0016);
 /// - `ON DELETE SET NULL` (migration 0007) keeps the reports *about* it,
 ///   and its lines in other reports' copies, with the link to it nulled,
 ///   until their own 30-day purge.

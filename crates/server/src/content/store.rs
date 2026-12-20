@@ -183,8 +183,9 @@ async fn load(pool: &PgPool) -> Result<Option<Catalog>, LoadError> {
         .filter_map(|(lang, json)| Some((lang_of(&lang)?, Bytes::from(json))))
         .collect();
     // The Portuguese document gives both the outline the rules read and
-    // the project part; a document stored before the project part existed
-    // reads as no projects.
+    // the project part (the import refuses a bundle whose languages carry
+    // different ones, `import::check_projects_agree`); a document stored
+    // before the project part existed reads as no projects.
     let (rules, projects) = match outlines.get(&Lang::Pt) {
         Some(json) => {
             let stored =
