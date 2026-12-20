@@ -1,0 +1,326 @@
+# The HTTP contract of the ticket service for stages 0 to 2.
+#
+# The stage suites (stages/<n>/stage_<n>.rs) test exactly what this file
+# describes, over HTTP only. Each operation says the stage that introduces
+# it; a later stage never changes what an earlier one requires, so the
+# suites of all the stages you passed keep passing.
+openapi: 3.1.0
+info:
+  title: Lambdaria ticket service
+  version: "1.2.0"
+  description: >-
+    A small help-desk API. Stage 0: health. Stage 1: tickets (create, read,
+    list, update, delete), status codes and validation. Stage 2: cursor
+    pagination of the list and idempotency keys on create. Data may live in
+    memory until stage 3.
+  license:
+    name: MIT OR Apache-2.0
+    identifier: MIT OR Apache-2.0
+
+paths:
+  /health:
+    get:
+      summary: Whether the service is up (stage 0)
+      operationId: health
+      responses:
+        "200":
+          description: The service is up.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    const: ok
+
+  /tickets:
+    post:
+      summary: Create a ticket (stage 1; Idempotency-Key from stage 2)
+      operationId: createTicket
+      description: >-
+        Every new ticket starts with `status` `open`. Without an
+        `Idempotency-Key`, every request creates a new ticket. With one
+        (stage 2), the first request creates the ticket and stores its
+        answer; a repeat with the same key and the same body gets the same
+        answer (same status, same body, same `Location`) and creates
+        nothing. The same key with a different body is refused with `422`
+        and code `idempotency_key_reused`. Keys are global until stage 4.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewTicket"
+      responses:
+        "201":
+          description: Created (or the replay of an earlier creation).
+          headers:
+            Location:
+              description: The path of the new ticket, `/tickets/{id}`.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Ticket"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          description: >-
+            A request with the same `Idempotency-Key` is still being
+            processed; try again later. Code `conflict`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+
+    get:
+      summary: List tickets, oldest first (stage 1; pages from stage 2)
+      operationId: listTickets
+      description: >-
+        Tickets in creation order (ascending `id`). From stage 2 the list is
+        paged: at most `limit` items, and `next_cursor` to ask for the next
+        page. Following `next_cursor` until it is `null` returns every
+        ticket exactly once, even when tickets are created or deleted
+        between two pages (a deleted ticket simply does not appear).
+      parameters:
+        - name: limit
+          in: query
+          description: Page size, from 1 to 100 (stage 2).
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
+        - name: cursor
+          in: query
+          description: >-
+            The `next_cursor` of the previous page, sent back as is
+            (stage 2). Absent: the first page.
+          schema:
+            $ref: "#/components/schemas/Cursor"
+      responses:
+        "200":
+          description: One page of tickets.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TicketPage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+
+  /tickets/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: >-
+          The ticket id. An id that matches no ticket, including one that is
+          not a number at all, answers `404`.
+        schema:
+          type: string
+    get:
+      summary: Read one ticket (stage 1)
+      operationId: getTicket
+      responses:
+        "200":
+          description: The ticket.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Ticket"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      summary: Change some fields of a ticket (stage 1)
+      operationId: updateTicket
+      description: >-
+        Only the fields present in the body change; the others keep their
+        value. An empty object changes nothing and answers the ticket.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TicketChanges"
+      responses:
+        "200":
+          description: The ticket after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Ticket"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+    delete:
+      summary: Delete a ticket (stage 1)
+      operationId: deleteTicket
+      responses:
+        "204":
+          description: Deleted; no body.
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+components:
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: >-
+        Any text of 1 to 255 visible ASCII characters chosen by the client,
+        for example a UUID (stage 2). Another length answers `400` with code
+        `invalid_idempotency_key`.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 255
+
+  schemas:
+    Ticket:
+      type: object
+      additionalProperties: false
+      required: [id, title, description, status, priority]
+      properties:
+        id:
+          description: Given by the service; a later ticket has a larger id.
+          type: integer
+          minimum: 1
+        title:
+          type: string
+        description:
+          type: string
+        status:
+          $ref: "#/components/schemas/Status"
+        priority:
+          $ref: "#/components/schemas/Priority"
+
+    NewTicket:
+      type: object
+      additionalProperties: false
+      required: [title]
+      properties:
+        title:
+          $ref: "#/components/schemas/Title"
+        description:
+          $ref: "#/components/schemas/Description"
+        priority:
+          $ref: "#/components/schemas/Priority"
+
+    TicketChanges:
+      type: object
+      additionalProperties: false
+      properties:
+        title:
+          $ref: "#/components/schemas/Title"
+        description:
+          $ref: "#/components/schemas/Description"
+        status:
+          $ref: "#/components/schemas/Status"
+        priority:
+          $ref: "#/components/schemas/Priority"
+
+    Title:
+      description: >-
+        1 to 200 characters (Unicode characters, not bytes), and not only
+        spaces.
+      type: string
+      minLength: 1
+      maxLength: 200
+
+    Description:
+      description: Up to 5000 characters; `""` when not given.
+      type: string
+      maxLength: 5000
+      default: ""
+
+    Status:
+      type: string
+      enum: [open, in_progress, closed]
+
+    Priority:
+      description: "`normal` when not given."
+      type: string
+      enum: [low, normal, high]
+      default: normal
+
+    Cursor:
+      description: >-
+        Opaque to the client: only the service knows what is inside. Made of
+        URL-safe characters only (`A-Z a-z 0-9 - _ . ~`), so it goes into a
+        query string as is. A value the service did not make answers `400`
+        with code `invalid_cursor`.
+      type: string
+      pattern: "^[A-Za-z0-9._~-]+$"
+
+    TicketPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Ticket"
+        next_cursor:
+          description: >-
+            Stage 2: the cursor of the next page, or `null` when no ticket
+            comes after the last item of this page.
+          oneOf:
+            - $ref: "#/components/schemas/Cursor"
+            - type: "null"
+
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              description: >-
+                Stable, for programs: `invalid_json`, `validation_failed`,
+                `not_found`, `invalid_query`, `invalid_cursor`,
+                `invalid_idempotency_key`, `idempotency_key_reused`,
+                `conflict`.
+              type: string
+            message:
+              description: For people; any text.
+              type: string
+
+  responses:
+    BadRequest:
+      description: >-
+        The request cannot be read: a body that is not JSON
+        (`invalid_json`), a bad `limit` (`invalid_query`), a bad `cursor`
+        (`invalid_cursor`) or a bad `Idempotency-Key`
+        (`invalid_idempotency_key`).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    NotFound:
+      description: No ticket has this id. Code `not_found`.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unprocessable:
+      description: >-
+        Valid JSON that breaks the rules: a missing or wrong field, a value
+        out of range, an unknown field (`validation_failed`), or an
+        `Idempotency-Key` reused with another body
+        (`idempotency_key_reused`).
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"

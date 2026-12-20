@@ -28,7 +28,8 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 /// Your service, running as its own process on a free local port.
 ///
 /// The process is stopped when this value goes out of scope, even when the
-/// test fails half-way.
+/// test fails half-way. A `&Service` can be shared by several threads (for
+/// example inside `std::thread::scope`) to send requests at the same time.
 pub struct Service {
     child: Child,
     addr: SocketAddr,
@@ -69,9 +70,36 @@ impl Service {
         self.request("GET", path, None)
     }
 
+    /// Sends `POST <path>` with a JSON body and returns the answer.
+    pub fn post(&self, path: &str, json_body: &str) -> Response {
+        self.request("POST", path, Some(json_body))
+    }
+
+    /// Sends `PATCH <path>` with a JSON body and returns the answer.
+    pub fn patch(&self, path: &str, json_body: &str) -> Response {
+        self.request("PATCH", path, Some(json_body))
+    }
+
+    /// Sends `DELETE <path>` and returns the answer.
+    pub fn delete(&self, path: &str) -> Response {
+        self.request("DELETE", path, None)
+    }
+
     /// Sends a request with an optional JSON body and returns the answer.
     pub fn request(&self, method: &str, path: &str, json_body: Option<&str>) -> Response {
-        send(self.addr, method, path, json_body)
+        self.request_with_headers(method, path, &[], json_body)
+    }
+
+    /// Like [`Service::request`], with extra request headers (for example
+    /// `Idempotency-Key`).
+    pub fn request_with_headers(
+        &self,
+        method: &str,
+        path: &str,
+        headers: &[(&str, &str)],
+        json_body: Option<&str>,
+    ) -> Response {
+        send(self.addr, method, path, headers, json_body)
             .unwrap_or_else(|e| panic!("{method} {path} failed: {e}"))
     }
 
@@ -82,10 +110,10 @@ impl Service {
             if let Ok(Some(status)) = self.child.try_wait() {
                 panic!("{SERVICE} exited before answering GET /health ({status})");
             }
-            if let Ok(response) = send(self.addr, "GET", "/health", None) {
-                if response.status == 200 {
-                    return;
-                }
+            if let Ok(response) = send(self.addr, "GET", "/health", &[], None)
+                && response.status == 200
+            {
+                return;
             }
             if Instant::now() >= deadline {
                 panic!(
@@ -194,6 +222,7 @@ fn send(
     addr: SocketAddr,
     method: &str,
     path: &str,
+    headers: &[(&str, &str)],
     json_body: Option<&str>,
 ) -> io::Result<Response> {
     let mut stream = TcpStream::connect_timeout(&addr, REQUEST_TIMEOUT)?;
@@ -201,6 +230,9 @@ fn send(
     stream.set_write_timeout(Some(REQUEST_TIMEOUT))?;
 
     let mut request = format!("{method} {path} HTTP/1.1\r\nHost: {addr}\r\nConnection: close\r\n");
+    for (name, value) in headers {
+        request.push_str(&format!("{name}: {value}\r\n"));
+    }
     if let Some(body) = json_body {
         request.push_str("Content-Type: application/json\r\n");
         request.push_str(&format!("Content-Length: {}\r\n", body.len()));
@@ -287,6 +319,14 @@ mod tests {
     #[test]
     fn refuses_an_answer_without_a_status() {
         assert!(parse_response(b"garbage").is_err());
+    }
+
+    #[test]
+    fn a_service_can_be_shared_between_threads() {
+        // Book ch. 16.4 (Send and Sync): suites send parallel requests
+        // through one `&Service`, which needs `Service: Sync`.
+        fn assert_sync<T: Sync>() {}
+        assert_sync::<Service>();
     }
 
     #[test]

@@ -731,3 +731,35 @@ fn import_check_rejects_an_incompatible_pair() {
     // Paths, lines and ids only: never a text from the quiz (ADR 015).
     assert!(!stderr.contains("word word"), "{stderr}");
 }
+
+#[test]
+fn projects_folder_is_skipped_by_the_quiz_loader() {
+    // `projects/` holds the private reference solutions of the track
+    // projects (code, not questions): the loader leaves it alone.
+    let trees = fresh_trees("projects_folder_is_skipped_by_the_quiz_loader");
+    let src = trees.quiz.join("projects/rust/reference/src");
+    fs::create_dir_all(&src).unwrap();
+    fs::write(src.join("main.rs"), "fn main() {}\n").unwrap();
+
+    let quiz = load_quiz(&trees.quiz);
+
+    assert_eq!(
+        quiz.masters.len(),
+        load_quiz(&good_trees().quiz).masters.len()
+    );
+    assert!(cross_check(&trees).is_ok());
+}
+
+#[test]
+fn unknown_root_folder_is_still_an_error() {
+    let trees = fresh_trees("unknown_root_folder_is_still_an_error");
+    fs::create_dir_all(trees.quiz.join("notes")).unwrap();
+
+    let errors = quiz::load_tree(&trees.quiz).expect_err("`notes/` is refused");
+
+    assert_eq!(errors.len(), 1, "{errors:#?}");
+    assert!(
+        matches!(&errors[0].kind, ErrorKind::Naming(text) if text.contains("`notes`")),
+        "{errors:#?}"
+    );
+}

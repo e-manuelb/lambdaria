@@ -31,6 +31,7 @@ docker compose up -d                    # Postgres and Toxiproxy, for later stag
 |---|---|
 | `src/` | your service (`main.rs` starts it, `lib.rs` has the routes) |
 | `stages/<n>/` | the guide (`README.md`, `README.pt.md`) and the suite of stage `n` |
+| `stages/openapi.yaml` | the HTTP contract the suites of stages 0 to 2 check |
 | `stage-tests/` | helpers the suites use to start your service and call it over HTTP |
 | `scripts/fetch-suites.sh` | puts the official suites into `stage-tests/tests/` |
 | `lambdaria.toml` | the track and the template version (the pinned tag) |
@@ -39,9 +40,10 @@ docker compose up -d                    # Postgres and Toxiproxy, for later stag
 
 ## Stages
 
-Stage 0 (the skeleton runs, `GET /health`) is ready; stages 1 to 8 follow
-(CRUD, pagination and idempotency, Postgres, auth, outbox, reliability,
-observability, closing). Run a stage's suite locally with:
+Stages 0 (the skeleton runs, `GET /health`), 1 (tickets: CRUD, status
+codes, validation) and 2 (cursor pagination, idempotency keys) are ready;
+stages 3 to 8 follow (Postgres, auth, outbox, reliability, observability,
+closing). Run a stage's suite locally with:
 
 ```sh
 scripts/fetch-suites.sh                 # official suites, at the pinned tag

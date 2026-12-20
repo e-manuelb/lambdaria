@@ -280,6 +280,15 @@ jobs:
           grep -Eq "test result: ok\. [1-9][0-9]* passed" <<< "$out"
 
       # Every suite present must compile, even the stages the skeleton does
-      # not pass yet.
+      # not pass yet (stage 1 onwards). `--no-run` builds every file in
+      # stage-tests/tests/, so a new stages/<n>/stage_<n>.rs is covered as
+      # soon as it exists.
       - name: Compile every stage suite
         run: cargo test --locked -p stage-tests --no-run
+
+      # The suites are not in the workspace until fetched, so the Format and
+      # Clippy steps above never saw them: check them here too.
+      - name: Format and lint every stage suite
+        run: |
+          rustfmt --edition 2024 --check stages/*/stage_*.rs
+          cargo clippy --locked -p stage-tests --all-targets -- -D warnings
