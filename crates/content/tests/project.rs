@@ -187,6 +187,34 @@ fn template_must_match_track() {
 }
 
 #[test]
+fn template_version_must_be_v_and_digits() {
+    for (i, bad) in ["", "1", "vx", "v", "V1", "v1.0", " v1"].iter().enumerate() {
+        let root = copy(&format!("version-bad-{i}"));
+        common::edit(
+            &project_file(&root),
+            "template_version = \"v1\"",
+            &format!("template_version = \"{bad}\""),
+        );
+        assert_eq!(
+            problems(&check::run(&root)),
+            vec![ProjectProblem::BadTemplateVersion {
+                track: Track::Rust,
+                value: bad.to_string(),
+            }],
+            "{bad:?}"
+        );
+    }
+    let root = copy("version-v12");
+    common::edit(
+        &project_file(&root),
+        "template_version = \"v1\"",
+        "template_version = \"v12\"",
+    );
+    let report = check::run(&root);
+    assert!(report.is_ok(), "{report}");
+}
+
+#[test]
 fn guide_must_be_relative() {
     for (name, guide) in [
         ("absolute", "/etc/stages/0/README.md"),

@@ -140,6 +140,8 @@ impl fmt::Display for ReadingProblem {
 pub enum ProjectProblem {
     /// `template` is not the track's template repository.
     WrongTemplate { expected: String },
+    /// `template_version` is not `v` followed by digits, such as `"v1"`.
+    BadTemplateVersion { track: Track, value: String },
     /// A stage from 0 to 8 is not in the file.
     MissingStage(u8),
     /// The same stage number twice.
@@ -160,6 +162,10 @@ impl fmt::Display for ProjectProblem {
             ProjectProblem::WrongTemplate { expected } => {
                 write!(f, "`template` must be \"{expected}\"")
             }
+            ProjectProblem::BadTemplateVersion { track, value } => write!(
+                f,
+                "track {track}: `template_version` is \"{value}\"; it must be `v` followed by digits, such as \"v1\""
+            ),
             ProjectProblem::MissingStage(n) => {
                 write!(f, "stage {n} is missing (stages run 0 to 8)")
             }

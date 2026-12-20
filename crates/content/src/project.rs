@@ -83,6 +83,12 @@ pub fn validate(
     if file.template != expected {
         problems.push(ProjectProblem::WrongTemplate { expected });
     }
+    if !is_template_version(&file.template_version) {
+        problems.push(ProjectProblem::BadTemplateVersion {
+            track,
+            value: file.template_version.clone(),
+        });
+    }
 
     // Book ch. 8 (HashMap): the stage map, number to stage. `entry` looks
     // the number up once: a vacant entry takes the stage, an occupied one
@@ -152,6 +158,16 @@ fn resolve_island(
         return Err(ProjectProblem::IslandOfOtherTrack(key.to_string()));
     }
     Ok(island)
+}
+
+/// Whether `version` is a template tag: `v` followed by one or more ASCII
+/// digits, such as `v1` or `v12`.
+fn is_template_version(version: &str) -> bool {
+    // Book ch. 6 (`Option`): `strip_prefix` gives `Some(rest)` only
+    // when the text starts with `v`.
+    version
+        .strip_prefix('v')
+        .is_some_and(|digits| !digits.is_empty() && digits.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// Whether `guide` is a relative path that stays inside the repository:
