@@ -1,6 +1,6 @@
 //! The first-login card (reference `chat-ui.html?screen=first`): the name
-//! in the game (suggested from the GitHub login and checked as it is
-//! typed), the language, the track, the terms box and "Start". On a short
+//! in the game (suggested from the saved name, else the GitHub login, and
+//! checked as it is typed), the language, the track, the terms box and "Start". On a short
 //! phone the card scrolls and "Start" stays pinned at its foot.
 //!
 //! The checks here only help the player: the server checks every rule
@@ -17,12 +17,18 @@ use crate::i18n::{Lang, t, t_text, t_with};
 use crate::net::SERVER_URL;
 use crate::ui::{Banner, CheckIcon, LangChoice, Logo};
 
-/// The name the card starts with: the GitHub login, cut to the longest
-/// name allowed.
-pub fn suggested_name(login: &str) -> String {
+/// The name the card starts with: the name the account already saved (a
+/// player asked again, after their track went away), else the GitHub
+/// login, cut to the longest name allowed.
+pub fn suggested_name(saved: Option<&str>, login: &str) -> String {
+    // Book ch. 6 (Option): `filter` drops a blank saved name, and
+    // `unwrap_or` falls back to the login.
+    let start = saved
+        .filter(|name| !name.trim().is_empty())
+        .unwrap_or(login);
     // Book ch. 8 (chars): `take` counts characters, not bytes, so a cut
     // never lands inside a character.
-    login.chars().take(MAX_DISPLAY_NAME_CHARS).collect()
+    start.chars().take(MAX_DISPLAY_NAME_CHARS).collect()
 }
 
 /// What the line under the name field says.
@@ -80,7 +86,7 @@ pub fn FirstLogin(
     on_signed_out: Callback<()>,
 ) -> impl IntoView {
     let login = me.login.clone();
-    let (name, set_name) = signal(suggested_name(&me.login));
+    let (name, set_name) = signal(suggested_name(me.name.as_deref(), &me.login));
     let (track, set_track) = signal(None::<Track>);
     let (terms, set_terms) = signal(false);
     let (sending, set_sending) = signal(false);
@@ -238,11 +244,17 @@ mod tests {
 
     #[test]
     fn suggested_name_is_the_login_cut_to_the_limit() {
-        assert_eq!(suggested_name("lia-dev"), "lia-dev");
+        assert_eq!(suggested_name(None, "lia-dev"), "lia-dev");
         assert_eq!(
-            suggested_name("a-very-long-github-login"),
+            suggested_name(None, "a-very-long-github-login"),
             "a-very-long-gith"
         );
+    }
+
+    #[test]
+    fn suggested_name_keeps_the_saved_name() {
+        assert_eq!(suggested_name(Some("Lia"), "lia-dev"), "Lia");
+        assert_eq!(suggested_name(Some("  "), "lia-dev"), "lia-dev");
     }
 
     #[test]
