@@ -35,8 +35,21 @@ least one line of text:
 - `## Observability`: logs, metrics and trace ids;
 - `## Trade-offs`: what you chose not to do, and when you would change it.
 
-The suite checks only that the headings are there with text under them;
-what you write is for you and for whoever reads your code next.
+How the suite reads the file:
+
+- A heading is a line, outside fenced code, that starts with `#`. A
+  level-2 heading is one that is exactly `## ` and the name (the names
+  above, same case), with no spaces before it; trailing spaces do not
+  matter.
+- Fenced code starts at a line beginning (after any spaces) with three
+  backticks or three tildes, and ends at the next line beginning with the
+  same three characters. A `# comment` inside it is code, not a heading.
+- A section runs from its heading to the next heading of any level. It
+  has text when one of its lines is not blank and is not a fence line
+  (code inside a fence counts as text).
+
+That is all it checks; what you write is for you and for whoever reads
+your code next.
 
 ## Run the stage suite
 

@@ -29,16 +29,19 @@
 //!   [`Service::wait_for_log`]), and [`Service::metrics`] reads
 //!   `GET /metrics` with [`Metrics`].
 //! - [`project_root`] (stage 8): the folder of your project, to check the
-//!   files in it.
+//!   files in it, and [`sections`], which reads the level-2 headings of
+//!   `DESIGN.md` (fenced code skipped).
 //!
 //! These are test helpers, so they panic with a clear message instead of
 //! returning errors: a panic is how a Rust test reports a failure.
 
+mod design;
 mod metrics;
 mod output;
 mod sink;
 mod toxiproxy;
 
+pub use design::{Section, sections};
 pub use metrics::{Metrics, Sample};
 pub use sink::{Delivery, EventSink};
 pub use toxiproxy::Toxiproxy;

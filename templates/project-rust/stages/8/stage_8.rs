@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use stage_tests::{
     Auth, EVENT_SINK_URL, EventSink, Response, Service, Toxiproxy, project_root, random_hex,
+    sections,
 };
 
 /// The sections `DESIGN.md` must have, as level-2 headings.
@@ -363,20 +364,20 @@ fn the_design_notes_cover_every_section() {
             path.display()
         )
     });
-    let lines: Vec<&str> = text.lines().map(str::trim_end).collect();
+    // The heading rule (fenced code skipped) is in stages/8/README.md
+    // and in `stage_tests::sections`.
+    let found = sections(&text);
 
-    for section in DESIGN_SECTIONS {
-        let heading = format!("## {section}");
-        let start = lines
+    for name in DESIGN_SECTIONS {
+        // Book ch. 13.2 (iterators): `find` stops at the first section
+        // with this name.
+        let section = found
             .iter()
-            .position(|line| *line == heading)
-            .unwrap_or_else(|| panic!("DESIGN.md has no `{heading}` heading"));
-        // Book ch. 13.2 (iterators): the lines after the heading, up to
-        // the next heading, must hold some text.
-        let has_text = lines[start + 1..]
-            .iter()
-            .take_while(|line| !line.starts_with('#'))
-            .any(|line| !line.trim().is_empty());
-        assert!(has_text, "the `{heading}` section of DESIGN.md is empty");
+            .find(|s| s.name == name)
+            .unwrap_or_else(|| panic!("DESIGN.md has no `## {name}` heading"));
+        assert!(
+            section.has_text,
+            "the `## {name}` section of DESIGN.md is empty"
+        );
     }
 }

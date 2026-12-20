@@ -37,9 +37,23 @@ um seguido de pelo menos uma linha de texto:
 - `## Observability`: logs, métricas e trace ids;
 - `## Trade-offs`: o que você escolheu não fazer, e quando mudaria.
 
-Os títulos ficam em inglês, como no resto do repositório. Os testes
-conferem só que eles estão lá, com texto embaixo; o que você escreve é
-para você e para quem ler o seu código depois.
+Os títulos ficam em inglês, como no resto do repositório. Como os testes
+leem o arquivo:
+
+- Um título é uma linha, fora de bloco de código cercado, que começa com
+  `#`. Um título de nível 2 é exatamente `## ` e o nome (os nomes acima,
+  com as mesmas maiúsculas), sem espaço antes; espaços no fim não
+  importam.
+- Um bloco de código cercado começa numa linha que abre (depois de
+  espaços, se houver) com três crases ou três tils e termina na próxima
+  linha que abre com os mesmos três caracteres. Um `# comentário` dentro
+  dele é código, não título.
+- Uma seção vai do seu título até o próximo título de qualquer nível. Ela
+  tem texto quando uma das suas linhas não está em branco e não é linha de
+  cerca (código dentro do bloco conta como texto).
+
+É só isso que eles conferem; o que você escreve é para você e para quem
+ler o seu código depois.
 
 ## Rode os testes da etapa
 

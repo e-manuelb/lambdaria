@@ -11,6 +11,7 @@
 //!
 //! Book ch. 11.3 (integration tests): every test starts its own service.
 
+use std::collections::BTreeMap;
 use std::thread;
 use std::time::Duration;
 
@@ -583,6 +584,57 @@ fn request_durations_go_into_a_histogram() {
         series.windows(2).all(|pair| pair[0].1 <= pair[1].1),
         "bucket values never go down as `le` grows: {series:?}"
     );
+}
+
+#[test]
+fn every_route_and_status_is_counted() {
+    let service = Service::start();
+    let cases = every_operation(&service);
+    // Book ch. 8.3 (hash maps): how many requests of the table share each
+    // (method, route, status). A BTreeMap is the sorted sibling of
+    // HashMap, so failures list the routes in a stable order.
+    let mut expected: BTreeMap<(&str, &str, String), f64> = BTreeMap::new();
+    for case in &cases {
+        *expected
+            .entry((case.method, case.route, case.status.to_string()))
+            .or_insert(0.0) += 1.0;
+    }
+
+    let before = service.metrics();
+    for case in &cases {
+        let response = service.request_as(
+            case.auth,
+            case.method,
+            &case.path,
+            &[],
+            case.body.as_deref(),
+        );
+        assert_eq!(
+            response.status, case.status,
+            "{} {}: {}",
+            case.method, case.route, response.body
+        );
+    }
+    let after = service.metrics();
+
+    for ((method, route, status), count) in &expected {
+        let grew =
+            requests(&after, method, route, status) - requests(&before, method, route, status);
+        if *route == "/metrics" {
+            // The two scrapes of this test may count themselves too,
+            // depending on when the service counts a request.
+            assert!(
+                (*count..=*count + 2.0).contains(&grew),
+                "{REQUESTS} for {method} {route} {status} grew by {grew}, expected {count} \
+                 (plus at most the two scrapes)"
+            );
+        } else {
+            assert_eq!(
+                grew, *count,
+                "{REQUESTS} for {method} {route} {status} grew by {grew}, expected {count}"
+            );
+        }
+    }
 }
 
 #[test]
