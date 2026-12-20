@@ -8,6 +8,47 @@ The project has no releases yet; entries are grouped by delivery (see the
 
 ## Unreleased
 
+### M4 · World map and tracks
+
+#### Added
+
+- Islands you can walk on: a text map grammar for island objects, master
+  spots, sailing points and arena flags, and the Java track's first island
+  with its boss arena (#177). How to add a spot or a map:
+  `docs/maps.md`.
+- Places and the rule for entering them (`world::may_enter`), recorded in
+  ADR 040 (#178). On the server, islands and arenas are rooms of a plaza,
+  sailing is judged there, and the arena door is gated (#179). Sailing to a
+  language track's island makes it the account's track (#180).
+- The client: the island art (#181), the plaza dock and its destination
+  panel (#182), the world map in the panel (#185), the boat crossing and the
+  arrival (#188), masters standing on the island and opening their lessons
+  (#193), the boss arena (#256), the island minimap (#269) and the battle
+  screen with boss lines, counters, tickets and code options (#261).
+  Quick return is sailing from any dock to any island you may enter; which
+  islands you visited is only a flag in your browser. A finished master
+  shows a green check instead of the "!", and the ferryman's name tag is
+  blue, so only masters wear gold.
+- A generic island and arena, tinted by the track's biome, for every island
+  without its own map, so every lesson is reachable on foot (#270). A
+  content change that adds a master past its spots fails CI and calls for
+  the island's own map.
+- The protocol and server pieces M4 needed: the "island opened" notice, the
+  boss id on `BossOver` and progress after a claim (#173), the boss lines,
+  counters and ticket fields (#175), and how late each review is and which
+  chapters slipped (#176).
+- `tools/worldmap/bake.mjs`, which bakes the world map's outlines from the
+  design reference.
+
+#### Changed
+
+- The world map's core has 12 islands, one more rim piece (#271).
+
+#### Fixed
+
+- A tap on the door you stand on asks for it again (#272), and quiz options
+  and explanations show inline code (#273).
+
 ### M3 · Lessons
 
 #### Added

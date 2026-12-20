@@ -76,10 +76,14 @@ Lessons are real (see Status); the rest of this list is **planned** in the
 [design spec](docs/superpowers/specs/2026-12-03-lambdaria-design.md) and
 delivered plan by plan ([roadmap](docs/superpowers/plans/2026-12-03-roadmap.md)).
 
-- **A shared world** (partly real): the lobby plaza and click-to-move with path
-  finding exist, and masters are reached from the Lessons catalog; islands
-  you walk on and boat trips from the core to each archipelago are planned
-  (spec section 6).
+- **A shared world** (partly real): the lobby plaza with click-to-move, a
+  dock with a world map, boat trips to each island, islands you walk on with
+  their masters standing on them, an island minimap and the boss arena exist
+  (M4; spec section 6); the Lessons catalog still opens everything. Only the
+  Java track's first island has its own map; every other island is played on
+  a generic island and arena tinted by its track (see
+  [docs/maps.md](docs/maps.md)). Quiz duels, friends and study groups are
+  planned.
 - **Tracks** (partly real): the shared core (HTTP, data, Git, architecture,
   algorithms and more) and the Java track are lessons today; Rust, Kotlin,
   Python, JavaScript/TypeScript, Go, Ruby, C#, C/C++ and PHP are
