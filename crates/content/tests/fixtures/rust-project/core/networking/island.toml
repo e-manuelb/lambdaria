@@ -1,0 +1,3 @@
+id = "networking"
+order = 1
+bosses = ["lag-wraith"]

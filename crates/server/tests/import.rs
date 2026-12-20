@@ -20,7 +20,7 @@ use lambdaria_server::content::ContentState;
 use lambdaria_server::content::import::{self, ImportOutcome};
 use lambdaria_server::content::store::ContentStore;
 use lambdaria_server::{Settings, app_with_content};
-use lambdaria_shared::content::Lang;
+use lambdaria_shared::content::{Lang, Track};
 use lambdaria_shared::lesson::{LessonView, Outline};
 use sqlx::PgPool;
 use tower::ServiceExt;
@@ -469,4 +469,49 @@ async fn format_version_change_forces_reimport(pool: PgPool) {
             version: moved.version()
         }
     );
+}
+
+// ---------------------------------------------------------------------------
+// The track project part (M4.5 Task 4)
+// ---------------------------------------------------------------------------
+
+// Book ch. 11 (tests): these import a real tree into a fresh database
+// (`#[sqlx::test]`) and read it back through the catalog, the same path
+// the server takes at startup.
+
+#[sqlx::test]
+async fn store_reads_project_after_import(pool: PgPool) {
+    let (_guard, _logs) = capture();
+    let tree = support::content::fixtures().join("rust-project");
+    import::run(&pool, &tree, None, None)
+        .await
+        .expect("the project fixture imports");
+
+    let catalog = ContentStore::load_active(&pool).await.unwrap();
+    let rust = catalog.project(Track::Rust).expect("the Rust project");
+    assert_eq!(rust.template, "lambdaria/lambdaria-project-rust");
+    assert_eq!(rust.template_version, "v1");
+    let numbers: Vec<u8> = rust.stages.iter().map(|stage| stage.n).collect();
+    assert_eq!(numbers, (0..=8).collect::<Vec<u8>>());
+    assert_eq!(rust.stages[0].island.to_string(), "core/networking");
+    assert_eq!(rust.stages[0].guide, "stages/0/README.md");
+    assert_eq!(rust.stages[8].island.to_string(), "rust/ownership");
+    // The core has no project file.
+    assert!(catalog.project(Track::Core).is_none());
+
+    // The served outline still reads as an outline (the extra part is
+    // ignored by readers that do not know it), so open tabs keep working.
+    let json = catalog.outline(Lang::Pt).unwrap();
+    let outline: Outline = serde_json::from_slice(json).unwrap();
+    assert_eq!(outline.tracks.len(), 2);
+}
+
+#[sqlx::test]
+async fn track_without_project_has_none(pool: PgPool) {
+    let (_guard, _logs) = capture();
+    import_fixtures(&pool).await;
+    let catalog = ContentStore::load_active(&pool).await.unwrap();
+    for track in Track::ALL {
+        assert!(catalog.project(track).is_none(), "{track}");
+    }
 }

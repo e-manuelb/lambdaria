@@ -13,6 +13,7 @@ use serde::de::{DeserializeOwned, Error as _};
 use serde::{Deserialize, Deserializer};
 
 use crate::error::{ContentError, ErrorKind};
+use crate::project::{self, ProjectFile};
 use crate::reading::PublisherAllowlist;
 
 /// Keys that only the assessment half uses. None of them may appear in
@@ -39,6 +40,9 @@ pub struct TrackContent {
     /// Name and intro per language; English may be missing.
     pub texts: BTreeMap<Lang, NameText>,
     pub islands: Vec<Island>,
+    /// `project.toml` as written, if the track has one (M4.5 build mode).
+    /// Checked by `check::lessons`, not here.
+    pub project: Option<ProjectFile>,
 }
 
 /// The `name` and `intro` of a track or island in one language.
@@ -759,11 +763,18 @@ fn load_track(dir: &Path, track: Track, errors: &mut Vec<ContentError>) -> Optio
         .iter()
         .filter_map(|island| load_island(island, track, errors))
         .collect();
+    // The project file is optional: a track without one has no project.
+    let project = if dir.join(project::FILE_NAME).exists() {
+        read_toml(dir, project::FILE_NAME, errors)
+    } else {
+        None
+    };
     Some(TrackContent {
         dir: dir.to_path_buf(),
         track,
         texts,
         islands,
+        project,
     })
 }
 

@@ -205,14 +205,18 @@ async fn write_rows(
     // it has; ids start at 1 and stay far below `u32::MAX`.
     let outline_version = u32::try_from(version).unwrap_or(u32::MAX);
     for (lang, views) in &bundle.views {
-        let mut outline = views.outline.clone();
-        outline.version = outline_version;
+        // The outline document also carries the project part (empty, and
+        // then left out, for a tree without project files).
+        let Some(mut stored) = bundle.stored_outline(*lang) else {
+            continue;
+        };
+        stored.outline.version = outline_version;
         sqlx::query(
             "INSERT INTO content_outline (version_id, lang, outline) VALUES ($1, $2, $3::jsonb)",
         )
         .bind(version)
         .bind(lang.code())
-        .bind(serde_json::to_string(&outline)?)
+        .bind(serde_json::to_string(&stored)?)
         .execute(&mut **tx)
         .await?;
 
