@@ -26,6 +26,7 @@ test on staging (the Tech Lead collects it; QA does not contact the owner).
 
 See also [`m2-accounts-chat.md`](m2-accounts-chat.md) and
 [`m1-6-top-down.md`](m1-6-top-down.md): their parts A and B are rerun in B7.
+The next milestone's list is [`m4-world-map-tracks.md`](m4-world-map-tracks.md).
 
 ---
 
