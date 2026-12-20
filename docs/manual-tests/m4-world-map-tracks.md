@@ -418,9 +418,10 @@ On the JVM island and on the generic islands of the two other tracks (and
   labels never overlap; the map credit "© OpenStreetMap contributors" shows
   with it. Desktop and phone, PT and EN. — PARTIAL: world map, EN, desktop, guest: legend, labels without overlap, OpenStreetMap credit. NOT RUN: PT and phone locally
 - [ ] **A8.2** Ruby holds the last slot (the one Swift had; ADR 040, "Ruby
-  takes Swift's slot", PR #274): its archipelago is on the map and in the
-  panel's "Other tracks" as "Ruby", planned, with no open island, and
-  "Set sail" is never offered. The word "Swift" shows nowhere in the game. — FAILED: see D2 (Ruby shows on the map as a dotted slot but not in "Other tracks"); the word "Swift" is nowhere in the game
+  takes Swift's slot", PR #274): its archipelago shows only on the world
+  map, dashed, as planned. A track with no islands (Ruby, today) is **not**
+  in the dock panel's "Other tracks" list, since there is nowhere to sail
+  to, so "Set sail" is never offered for it. The word "Swift" shows nowhere in the game. — FAILED: see D2 (Ruby shows on the map as a dotted slot but not in "Other tracks"); the word "Swift" is nowhere in the game
 - [ ] **A8.3** The generic island: sail to the first island of each of
   your two other tracks and to `core/networking`. **Expected:** the same
   layout in each, tinted by the track's biome (no language logos); a
