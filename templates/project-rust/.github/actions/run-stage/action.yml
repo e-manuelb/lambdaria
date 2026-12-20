@@ -1,0 +1,45 @@
+name: Run a Lambdaria stage
+description: >-
+  Installs Rust, fetches the official stage suites and runs one stage's
+  suite against this project's service. Used by every stage job of
+  .github/workflows/lambdaria.yml.
+
+inputs:
+  stage:
+    description: The stage number to run.
+    required: true
+  suites-path:
+    description: >-
+      A local stages/ folder to take the suites from instead of the pinned
+      tag (empty: download from the tag in lambdaria.toml).
+    required: false
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    # Installs the toolchain set in rust-toolchain.toml.
+    - name: Install Rust toolchain
+      shell: bash
+      run: |
+        rustup toolchain install
+        rustup show active-toolchain
+
+    - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+    - name: Fetch the stage suites
+      shell: bash
+      env:
+        LAMBDARIA_SUITES_PATH: ${{ inputs.suites-path }}
+      run: scripts/fetch-suites.sh
+
+    # A filter that matches nothing would pass with 0 tests, so the step
+    # also checks that at least one test ran and passed.
+    - name: Run stage ${{ inputs.stage }}
+      shell: bash
+      env:
+        STAGE: ${{ inputs.stage }}
+      run: |
+        out=$(cargo test -p stage-tests --test "stage_${STAGE}" 2>&1) || { echo "$out"; exit 1; }
+        echo "$out"
+        grep -Eq "test result: ok\. [1-9][0-9]* passed" <<< "$out"
