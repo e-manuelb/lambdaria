@@ -7,6 +7,7 @@
 
 pub mod chat;
 pub mod content;
+pub mod github;
 pub mod study;
 pub mod world;
 

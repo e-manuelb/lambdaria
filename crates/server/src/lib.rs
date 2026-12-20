@@ -13,6 +13,7 @@ pub mod content;
 pub mod db;
 mod filter;
 mod guest;
+mod http_client;
 mod limit;
 mod privacy;
 pub mod progress;
