@@ -317,6 +317,23 @@ fn boat_click_walks_then_opens_panel() {
 }
 
 #[test]
+fn the_boat_hint_waits_for_a_walk_after_landing() {
+    let map = plaza();
+    let (landing, pier) = (tile(20, 31), tile(20, 35));
+    let mut watch = DockWatch::default();
+    assert!(watch.hint_shown(), "walked to the dock: the hint shows");
+    // Right after landing by the boat, no hint over the player.
+    watch.landed(Some(landing));
+    watch.arrive(map, landing, true);
+    assert!(!watch.hint_shown(), "just landed");
+    // Any walk of the player's own brings it back, there and on return.
+    watch.arrive(map, pier, false);
+    assert!(watch.hint_shown());
+    watch.arrive(map, landing, true);
+    assert!(watch.hint_shown());
+}
+
+#[test]
 fn the_island_you_are_on_cannot_be_picked() {
     let outline = outline();
     let java = track(&outline, Track::Java);
