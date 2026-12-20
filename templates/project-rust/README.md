@@ -31,7 +31,7 @@ docker compose up -d                    # Postgres and Toxiproxy, for later stag
 |---|---|
 | `src/` | your service (`main.rs` starts it, `lib.rs` has the routes) |
 | `stages/<n>/` | the guide (`README.md`, `README.pt.md`) and the suite of stage `n` |
-| `stages/openapi.yaml` | the HTTP contract the suites of stages 0 to 6 check |
+| `stages/openapi.yaml` | the HTTP contract the suites of stages 0 to 8 check |
 | `stage-tests/` | helpers the suites use to start your service, give it a database and a token, and call it over HTTP |
 | `scripts/fetch-suites.sh` | puts the official suites into `stage-tests/tests/` |
 | `lambdaria.toml` | the track and the template version (the pinned tag) |
@@ -43,9 +43,10 @@ docker compose up -d                    # Postgres and Toxiproxy, for later stag
 Stages 0 (the skeleton runs, `GET /health`), 1 (tickets: CRUD, status
 codes, validation), 2 (cursor pagination, idempotency keys), 3 (Postgres,
 migrations, indexes, transactions), 4 (tokens, per-user tickets, input
-limits), 5 (outbox, relay, idempotent consumer) and 6 (timeouts, retries,
-circuit breaker) are ready; stages 7 and 8 follow (observability,
-closing). Run a stage's suite locally with:
+limits), 5 (outbox, relay, idempotent consumer), 6 (timeouts, retries,
+circuit breaker), 7 (JSON logs, metrics, trace ids) and 8 (the whole
+service end to end, plus your design notes in `DESIGN.md`) close the
+track. Run a stage's suite locally with:
 
 ```sh
 scripts/fetch-suites.sh                 # official suites, at the pinned tag
@@ -55,7 +56,7 @@ cargo test -p stage-tests --test stage_0
 From stage 3 the suites need Postgres: `docker compose up -d postgres`,
 then `export DATABASE_URL=postgres://tickets:tickets-local@localhost:5432/tickets`
 before `cargo test`. Each test gets a fresh database on that server.
-Stage 6 also needs Toxiproxy: `docker compose up -d postgres toxiproxy`.
+Stages 6 to 8 also need Toxiproxy: `docker compose up -d postgres toxiproxy`.
 
 Set `LAMBDARIA_SUITES_PATH=stages` to take the suites from your own
 `stages/` folder instead.
@@ -68,7 +69,8 @@ at the tag named by `template_version` in `lambdaria.toml` (`v1`), never
 your local copies, and lists the stages that tag has. Then one job per
 stage runs that stage's suite, and each job is named exactly
 `lambdaria / stage-<n>`, so GitHub shows one check run per stage under that
-name. A stage the tag does not have yet is skipped, not failed.
+name. A stage the tag does not have yet is skipped, not failed. The
+stage 8 job runs only after the jobs of stages 0 to 7 all passed.
 
 Lambdaria counts a stage as passed when `lambdaria / stage-<n>` succeeded on
 the latest commit of your default branch. Press "Check my CI" on the

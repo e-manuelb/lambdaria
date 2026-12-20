@@ -178,8 +178,14 @@ jobs:
 
   stage-8:
     name: "lambdaria / stage-8"
-    needs: discover
+    # The closing stage stands on all the others: it runs only after every
+    # earlier stage job passed. If one of them fails (or is skipped), this
+    # job is skipped too, and the track is not closed until all nine are
+    # green. Its own suite then walks the whole service end to end.
+    needs: [discover, stage-0, stage-1, stage-2, stage-3, stage-4, stage-5, stage-6, stage-7]
     # Skipped (not failed) while the pinned tag has no suite for stage 8.
+    # Without a status function, `if` also means "every job in `needs`
+    # succeeded".
     if: contains(fromJSON(needs.discover.outputs.stages), 8)
     runs-on: ubuntu-latest
     timeout-minutes: 30

@@ -1,4 +1,4 @@
-# The HTTP contract of the ticket service for stages 0 to 6.
+# The HTTP contract of the ticket service for stages 0 to 8.
 #
 # The stage suites (stages/<n>/stage_<n>.rs) test what this file describes
 # over HTTP (from stage 3 they may also look inside the database). Each
@@ -12,10 +12,16 @@
 # service posts them to EVENT_SINK_URL) and the events it consumes
 # (`POST /events`). Stage 6 adds `503 unavailable` to every operation that
 # needs the database.
+#
+# Stage 7 adds, to every operation and every answer (errors included): the
+# `traceparent` request header (components/parameters/Traceparent), the
+# `X-Trace-Id` answer header (components/headers/XTraceId), one JSON log
+# line on stdout, and a count in `GET /metrics`. Stage 8 adds no operation:
+# its suite runs the whole contract end to end and reads DESIGN.md.
 openapi: 3.1.0
 info:
   title: Lambdaria ticket service
-  version: "1.6.0"
+  version: "1.8.0"
   description: >-
     A small help-desk API. Stage 0: health. Stage 1: tickets (create, read,
     list, update, delete), status codes and validation. Stage 2: cursor
@@ -26,8 +32,12 @@ info:
     writes an event to an outbox in the same transaction, a relay delivers
     the events at least once, and `POST /events` consumes assignment events
     idempotently and in version order. Stage 6: timeouts, retries with
-    backoff and a circuit breaker in front of the database. Data may live
-    in memory until stage 3.
+    backoff and a circuit breaker in front of the database. Stage 7: a
+    trace id per request (from `traceparent` or new) in the `X-Trace-Id`
+    header, the log line and the events, JSON logs on stdout, and
+    Prometheus metrics at `GET /metrics`. Stage 8: the whole contract end
+    to end, plus design notes in DESIGN.md. Data may live in memory until
+    stage 3.
   license:
     name: MIT OR Apache-2.0
     identifier: MIT OR Apache-2.0
@@ -55,6 +65,30 @@ paths:
                 properties:
                   status:
                     const: ok
+
+  /metrics:
+    get:
+      summary: Request counts and durations, for Prometheus (stage 7)
+      operationId: metrics
+      security: []
+      description: >-
+        The Prometheus text format. It must hold a counter
+        `http_requests_total` with exactly the labels `method`, `route` and
+        `status`, and a histogram `http_request_duration_seconds` in
+        seconds: `_bucket` series with exactly `method`, `route` and `le`
+        (cumulative, the last one `le="+Inf"` equal to `_count`), and
+        `_sum` and `_count` with exactly `method` and `route`. `route` is
+        the path template of this file (`/tickets/{id}`), never the raw
+        path, and `status` the number of the answer (`404`). Every
+        request is counted once, errors included. It may hold other
+        metrics too.
+      responses:
+        "200":
+          description: The metrics.
+          content:
+            text/plain:
+              schema:
+                type: string
 
   /tickets:
     post:
@@ -427,6 +461,31 @@ components:
         type: string
         minLength: 1
         maxLength: 255
+    Traceparent:
+      name: traceparent
+      in: header
+      required: false
+      description: >-
+        Stage 7, every operation: a W3C trace context,
+        `00-<trace id>-<parent id>-<flags>`. Valid means exactly four
+        fields split by `-`; version `00`; a trace id of 32 and a parent
+        id of 16 lowercase hex characters, neither all zeros; flags of 2
+        lowercase hex characters. A valid one gives the request its trace
+        id; a missing or invalid one is ignored and the service makes a
+        new trace id.
+      schema:
+        type: string
+
+  headers:
+    XTraceId:
+      description: >-
+        Stage 7, every answer of every operation, errors included: the
+        request's trace id, 32 lowercase hex characters, not all zeros.
+        The one from `traceparent` when it was valid, else a new one for
+        each request.
+      schema:
+        type: string
+        pattern: "^[0-9a-f]{32}$"
 
   schemas:
     Ticket:
@@ -586,6 +645,13 @@ components:
           oneOf:
             - $ref: "#/components/schemas/Ticket"
             - type: "null"
+        trace_id:
+          description: >-
+            Stage 7: the trace id of the request that made the change (the
+            one in its `X-Trace-Id`). Every event of a batch has the
+            batch's.
+          type: string
+          pattern: "^[0-9a-f]{32}$"
 
     AssignmentEvent:
       type: object
