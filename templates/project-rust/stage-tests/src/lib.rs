@@ -19,8 +19,20 @@
 //!   keep passing unchanged. [`Service::request_as`] sends other
 //!   credentials, or none.
 //!
+//! And two helpers for later stages:
+//! - [`EventSink`] (stage 5): a small HTTP server that receives the events
+//!   your service sends and records them.
+//! - [`Toxiproxy`] (stage 6): network faults between your service and its
+//!   database; [`Service::start_through`] routes the database through it.
+//!
 //! These are test helpers, so they panic with a clear message instead of
 //! returning errors: a panic is how a Rust test reports a failure.
+
+mod sink;
+mod toxiproxy;
+
+pub use sink::{Delivery, EventSink};
+pub use toxiproxy::Toxiproxy;
 
 use std::hash::{BuildHasher, RandomState};
 use std::io::{self, Read, Write};
@@ -47,6 +59,10 @@ pub const DATABASE_URL: &str = "DATABASE_URL";
 
 /// The variable that gives the service the seed user's token (stage 4).
 pub const AUTH_SEED_TOKEN: &str = "AUTH_SEED_TOKEN";
+
+/// The variable that tells the service where to send its events
+/// (stage 5): the URL of an [`EventSink`].
+pub const EVENT_SINK_URL: &str = "EVENT_SINK_URL";
 
 /// Your service, running as its own process on a free local port.
 ///
@@ -100,7 +116,23 @@ impl Service {
     /// the service and start it again on the same data. The seed token
     /// belongs to the database, so it stays the same across restarts.
     pub fn start_on(database: &TestDatabase) -> Service {
-        Service::spawn(Some(database.url()), database.seed_token(), &[])
+        Service::start_on_with_env(database, &[])
+    }
+
+    /// Like [`Service::start_on`], with extra environment variables.
+    pub fn start_on_with_env(database: &TestDatabase, vars: &[(&str, &str)]) -> Service {
+        Service::spawn(Some(database.url()), database.seed_token(), vars)
+    }
+
+    /// Starts the service on a fresh database that it reaches through
+    /// Toxiproxy (stage 6), so the test can slow down or break that
+    /// connection. Needs `DATABASE_URL`, like [`TestDatabase::create`].
+    pub fn start_through(proxy: &Toxiproxy, vars: &[(&str, &str)]) -> Service {
+        let database = TestDatabase::create();
+        let url = with_server(database.url(), proxy.database_addr());
+        let mut service = Service::spawn(Some(&url), database.seed_token(), vars);
+        service._database = Some(database);
+        service
     }
 
     fn spawn(database_url: Option<&str>, seed_token: &str, vars: &[(&str, &str)]) -> Service {
@@ -326,6 +358,25 @@ fn with_database(url: &str, name: &str) -> String {
         Some(query) => format!("{server}/{name}?{query}"),
         None => format!("{server}/{name}"),
     }
+}
+
+/// The same URL with another `host:port`:
+/// `postgres://u:p@localhost:5432/db?x=1` becomes `postgres://u:p@<addr>/db?x=1`.
+fn with_server(url: &str, addr: &str) -> String {
+    let authority_start = url.find("://").map_or(0, |i| i + 3);
+    let rest = &url[authority_start..];
+    let authority_end = rest.find(['/', '?']).unwrap_or(rest.len());
+    let authority = &rest[..authority_end];
+    // Keep `user:password@` when there is one.
+    let credentials = match authority.rfind('@') {
+        Some(at) => &authority[..=at],
+        None => "",
+    };
+    format!(
+        "{}{credentials}{addr}{}",
+        &url[..authority_start],
+        &rest[authority_end..]
+    )
 }
 
 /// 32 hex characters, different on every call: names for test databases
@@ -558,6 +609,18 @@ mod tests {
         assert_eq!(
             with_database("postgres://localhost", "t1"),
             "postgres://localhost/t1"
+        );
+    }
+
+    #[test]
+    fn swaps_the_server_in_a_url() {
+        assert_eq!(
+            with_server("postgres://u:p@localhost:5432/t1", "127.0.0.1:15432"),
+            "postgres://u:p@127.0.0.1:15432/t1"
+        );
+        assert_eq!(
+            with_server("postgres://db/t1?sslmode=disable", "127.0.0.1:15432"),
+            "postgres://127.0.0.1:15432/t1?sslmode=disable"
         );
     }
 

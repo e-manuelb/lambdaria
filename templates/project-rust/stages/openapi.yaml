@@ -1,4 +1,4 @@
-# The HTTP contract of the ticket service for stages 0 to 4.
+# The HTTP contract of the ticket service for stages 0 to 6.
 #
 # The stage suites (stages/<n>/stage_<n>.rs) test what this file describes
 # over HTTP (from stage 3 they may also look inside the database). Each
@@ -7,18 +7,27 @@
 # every ticket request needs a token. The stage helpers always send the
 # seed user's token (see AUTH_SEED_TOKEN in stages/4/README.md), so the
 # suites of the stages you passed keep passing.
+#
+# Stage 5 adds the events the service sends (see `webhooks` below: the
+# service posts them to EVENT_SINK_URL) and the events it consumes
+# (`POST /events`). Stage 6 adds `503 unavailable` to every operation that
+# needs the database.
 openapi: 3.1.0
 info:
   title: Lambdaria ticket service
-  version: "1.4.0"
+  version: "1.6.0"
   description: >-
     A small help-desk API. Stage 0: health. Stage 1: tickets (create, read,
     list, update, delete), status codes and validation. Stage 2: cursor
     pagination of the list and idempotency keys on create. Stage 3: data in
     Postgres, a status filter on the list and an all-or-nothing batch
     create. Stage 4: users, bearer tokens, tickets that belong to their
-    creator, and a 64 KiB limit on request bodies. Data may live in memory
-    until stage 3.
+    creator, and a 64 KiB limit on request bodies. Stage 5: every change
+    writes an event to an outbox in the same transaction, a relay delivers
+    the events at least once, and `POST /events` consumes assignment events
+    idempotently and in version order. Stage 6: timeouts, retries with
+    backoff and a circuit breaker in front of the database. Data may live
+    in memory until stage 3.
   license:
     name: MIT OR Apache-2.0
     identifier: MIT OR Apache-2.0
@@ -97,6 +106,8 @@ paths:
           $ref: "#/components/responses/PayloadTooLarge"
         "422":
           $ref: "#/components/responses/Unprocessable"
+        "503":
+          $ref: "#/components/responses/Unavailable"
 
     get:
       summary: List tickets, oldest first (stage 1; pages from stage 2)
@@ -144,6 +155,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/Unavailable"
 
   /tickets/batch:
     post:
@@ -185,6 +198,8 @@ paths:
           $ref: "#/components/responses/Unprocessable"
         "500":
           $ref: "#/components/responses/Internal"
+        "503":
+          $ref: "#/components/responses/Unavailable"
 
   /tickets/{id}:
     parameters:
@@ -212,6 +227,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/Unavailable"
     patch:
       summary: Change some fields of a ticket (stage 1)
       operationId: updateTicket
@@ -241,6 +258,8 @@ paths:
           $ref: "#/components/responses/PayloadTooLarge"
         "422":
           $ref: "#/components/responses/Unprocessable"
+        "503":
+          $ref: "#/components/responses/Unavailable"
     delete:
       summary: Delete a ticket (stage 1)
       operationId: deleteTicket
@@ -251,6 +270,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/Unavailable"
 
   /users:
     post:
@@ -287,6 +308,102 @@ paths:
           $ref: "#/components/responses/PayloadTooLarge"
         "422":
           $ref: "#/components/responses/Unprocessable"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+  /tickets/{id}/assignment:
+    get:
+      summary: Who a ticket is assigned to (stage 5)
+      operationId: getAssignment
+      description: >-
+        The assignment the `ticket.assigned` events set: `assignee` `null`
+        and `version` `0` before any event.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: As in `/tickets/{id}`.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The assignment.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Assignment"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+  /events:
+    post:
+      summary: Consume an assignment event (stage 5)
+      operationId: consumeEvent
+      description: >-
+        Another system tells the service who a ticket is assigned to. It
+        may send the same event more than once (it retries until it gets a
+        `2xx`) and in any order, so: an event `id` seen before changes
+        nothing (`duplicate`), even when both copies arrive at the same
+        moment; an event whose `version` is not newer than the ticket's
+        assignment changes nothing (`stale`). Remembering the id and
+        changing the assignment happen in one transaction. Event ids
+        belong to their user, like idempotency keys, and the ticket must
+        be the caller's.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AssignmentEvent"
+      responses:
+        "200":
+          description: What happened to the event; `200` every time.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EventOutcome"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/Unprocessable"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+# Stage 5: what the service sends. Not an endpoint of the service: a relay
+# in the service posts each event of the outbox to EVENT_SINK_URL.
+webhooks:
+  ticketEvent:
+    post:
+      summary: A ticket changed (stage 5)
+      operationId: ticketEvent
+      description: >-
+        Every create, change and delete writes one event to a table
+        `outbox` (with a text column `event_type`) in the same transaction
+        as the change: no change without its event, no event without its
+        change. When `EVENT_SINK_URL` is set, a relay posts the events to
+        it, oldest first, and marks one delivered only after a `2xx`;
+        otherwise it tries again later, with a growing pause. Delivery is
+        at least once: the receiver drops copies by `id`.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TicketEvent"
+      responses:
+        "2XX":
+          description: Delivered; the relay will not send it again.
 
 components:
   securitySchemes:
@@ -444,6 +561,95 @@ components:
             - $ref: "#/components/schemas/Cursor"
             - type: "null"
 
+    TicketEvent:
+      type: object
+      required: [id, type, ticket_id, version, ticket]
+      properties:
+        id:
+          description: Unique per event; the same in every copy of it.
+          type: string
+          minLength: 1
+        type:
+          type: string
+          enum: [ticket.created, ticket.updated, ticket.deleted]
+        ticket_id:
+          type: integer
+          minimum: 1
+        version:
+          description: >-
+            1 when the ticket is created, one more with each change
+            (deleting is a change too).
+          type: integer
+          minimum: 1
+        ticket:
+          description: The ticket after the change; `null` once deleted.
+          oneOf:
+            - $ref: "#/components/schemas/Ticket"
+            - type: "null"
+
+    AssignmentEvent:
+      type: object
+      additionalProperties: false
+      required: [id, type, ticket_id, version]
+      properties:
+        id:
+          description: 1 to 255 visible ASCII characters, unique per event.
+          type: string
+          minLength: 1
+          maxLength: 255
+        type:
+          type: string
+          const: ticket.assigned
+        ticket_id:
+          type: integer
+          minimum: 1
+        version:
+          description: Newer events have larger versions.
+          type: integer
+          minimum: 1
+          maximum: 9223372036854775807
+        assignee:
+          description: Who the ticket is assigned to; `null` for nobody.
+          oneOf:
+            - $ref: "#/components/schemas/Assignee"
+            - type: "null"
+
+    Assignee:
+      type: string
+      minLength: 1
+      maxLength: 50
+      pattern: "^[A-Za-z0-9_-]+$"
+
+    Assignment:
+      type: object
+      additionalProperties: false
+      required: [ticket_id, assignee, version]
+      properties:
+        ticket_id:
+          type: integer
+          minimum: 1
+        assignee:
+          oneOf:
+            - $ref: "#/components/schemas/Assignee"
+            - type: "null"
+        version:
+          description: The version of the event applied last; 0 before any.
+          type: integer
+          minimum: 0
+
+    EventOutcome:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          description: >-
+            `applied`; `duplicate` (this event id was seen before);
+            `stale` (the assignment already has this version or a newer
+            one).
+          type: string
+          enum: [applied, duplicate, stale]
+
     Error:
       type: object
       required: [error]
@@ -459,7 +665,7 @@ components:
                 `invalid_idempotency_key`, `idempotency_key_reused`,
                 `conflict` (stages 1 and 2); `internal` (stage 3);
                 `unauthorized`, `name_taken`, `payload_too_large`
-                (stage 4).
+                (stage 4); `unavailable` (stage 6).
               type: string
             message:
               description: For people; any text.
@@ -520,6 +726,24 @@ components:
         Stage 3: the service could not finish (for example the database
         refused a write). Code `internal`; the message must not leak
         details such as SQL.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Unavailable:
+      description: >-
+        Stage 6: the database is too slow (over `DB_TIMEOUT_MS`), cannot be
+        reached after the retries, or the circuit breaker is open. Code
+        `unavailable`. An open breaker answers at once, without calling
+        the database.
+      headers:
+        Retry-After:
+          description: >-
+            Whole seconds to wait before trying again: what is left of the
+            breaker's cool-down, or a short pause.
+          schema:
+            type: integer
+            minimum: 0
       content:
         application/json:
           schema:
