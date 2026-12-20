@@ -122,6 +122,33 @@ pub fn minimap_room(scene_room: RoomKind, on_island: bool, at_island: bool) -> R
     }
 }
 
+/// The phone's gesture buttons, from the screen's bottom in CSS pixels:
+/// 52 px squares 12 px above the edge (`.gest` in `index.html`), plus a
+/// gap.
+pub const GESTURE_STRIP: f64 = 72.0;
+
+/// How much of the screen's bottom the camera keeps the map out of: the
+/// open chat sheet and its keyboard, or on a phone without the sheet the
+/// gesture buttons, so the pier and the boat show whole above them.
+pub fn bottom_inset(layout: SheetLayout, wide: bool) -> f64 {
+    if layout.sheet > 0.0 || layout.keyboard > 0.0 {
+        layout.sheet + layout.keyboard
+    } else if wide {
+        0.0
+    } else {
+        GESTURE_STRIP
+    }
+}
+
+/// Whether the window is a computer's (`WIDE_PX` or wider) right now.
+fn wide_now() -> bool {
+    window()
+        .inner_width()
+        .ok()
+        .and_then(|w| w.as_f64())
+        .is_some_and(|w| w >= WIDE_PX)
+}
+
 /// The minimap's button label: what a tap does next.
 pub fn minimap_label(collapsed: bool) -> &'static str {
     if collapsed {
@@ -768,12 +795,13 @@ pub fn App() -> impl IntoView {
             }
         });
     });
-    // The camera keeps the player above the phone's chat sheet.
+    // The camera keeps the player above the phone's chat sheet, or its
+    // gesture buttons.
     Effect::new(move |_| {
         let l = layout.get();
         scene_slot.with_value(|scene| {
             if let Some(scene) = scene {
-                scene.set_bottom_inset(l.sheet + l.keyboard);
+                scene.set_bottom_inset(bottom_inset(l, wide_now()));
             }
         });
     });
@@ -1388,7 +1416,14 @@ pub fn App() -> impl IntoView {
                 on_master: master_from_map,
                 on_mark: fight_from_mark,
             };
-            scene_slot.set_value(scene::start(canvas, minimap, to_hud));
+            let scene = scene::start(canvas, minimap, to_hud);
+            // The phone's buttons are there from the start, before any
+            // sheet opens.
+            // Book ch. 6 (`if let`): only a scene that started.
+            if let Some(scene) = &scene {
+                scene.set_bottom_inset(bottom_inset(layout.get_untracked(), wide_now()));
+            }
+            scene_slot.set_value(scene);
             // `?map=<id>` and `?artSheet` in a debug build need no server:
             // no entry screen and no connection (`debug.rs`).
             #[cfg(debug_assertions)]
@@ -2482,6 +2517,22 @@ mod tests {
         );
         assert_eq!(minimap_room(plaza, true, true), RoomKind::Island);
         assert_eq!(minimap_room(plaza, false, true), RoomKind::Arena);
+    }
+
+    #[test]
+    fn camera_keeps_the_map_above_the_phone_buttons() {
+        let none = SheetLayout::default();
+        // A phone with no sheet: the gesture buttons' strip.
+        assert_eq!(bottom_inset(none, false), GESTURE_STRIP);
+        // A computer: nothing changes.
+        assert_eq!(bottom_inset(none, true), 0.0);
+        // An open sheet (the buttons sit on it) and its keyboard.
+        let sheet = SheetLayout {
+            sheet: 300.0,
+            keyboard: 200.0,
+            typing: true,
+        };
+        assert_eq!(bottom_inset(sheet, false), 500.0);
     }
 
     #[test]
