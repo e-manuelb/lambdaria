@@ -205,27 +205,29 @@ fn enter_arena(
     if open {
         return Ok(());
     }
-    // Book ch. 13 (iterator chains): every master the bosses require, in
-    // content order, that is not done; `dedup_masters` keeps each once.
+    // The first boss in content order is the one that opens the door, so
+    // the sign speaks for it alone. An island without bosses (content
+    // imported without the quiz) has nothing to fight at all.
+    let Some(first) = island.bosses.first() else {
+        return Err(Barred::Locked(Missing::UnknownBoss));
+    };
+    // Book ch. 8 (vectors) and ch. 13 (closures, iterator adapters):
+    // `filter` keeps the first boss's masters not done yet, in content
+    // order; `dedup_masters` collects them into a `Vec`, each once.
     let left = dedup_masters(
-        island
-            .bosses
+        first
+            .requires
             .iter()
-            .flat_map(|boss| &boss.requires)
             .filter(|master| !master_done(outline, progress, master)),
     );
     if !left.is_empty() {
         return Err(Barred::Locked(Missing::Masters(left)));
     }
     // No master is missing, so the first boss waits on a boss of another
-    // island; its own reason says which. An island without bosses (content
-    // imported without the quiz) has nothing to fight at all.
-    let missing = match island.bosses.first() {
-        Some(first) => boss_available(outline, progress, &first.id)
-            .err()
-            .unwrap_or(Missing::UnknownBoss),
-        None => Missing::UnknownBoss,
-    };
+    // island; its own reason says which.
+    let missing = boss_available(outline, progress, &first.id)
+        .err()
+        .unwrap_or(Missing::UnknownBoss);
     Err(Barred::Locked(missing))
 }
 
@@ -723,14 +725,16 @@ mod tests {
         }
     }
 
-    /// The shut door says which masters are left, each once, in content
-    /// order; a locked island's arena says what the island says.
+    /// The shut door says which masters of the first boss (the one that
+    /// opens it) are left, each once, in content order; a locked island's
+    /// arena says what the island says.
     #[test]
     fn arena_reports_masters_left() {
         let jvm = Place::Arena(isl("java/jvm"));
+        // `heap` is only for the second boss, so the sign never counts it.
         let cases: [(&[&str], Vec<MasterId>); 3] = [
-            (&[], vec![m("gc"), m("jit"), m("heap")]),
-            (&["gc"], vec![m("jit"), m("heap")]),
+            (&[], vec![m("gc"), m("jit")]),
+            (&["gc"], vec![m("jit")]),
             (&["gc", "heap"], vec![m("jit")]),
         ];
         for (masters, left) in cases {
@@ -753,6 +757,57 @@ mod tests {
                 b("jvm-titan"),
             ])))
         );
+    }
+
+    /// JVM with two bosses that share no master: the first needs `gc` and
+    /// `jit`, the second only `heap`.
+    fn outline_with_separate_bosses() -> Outline {
+        let mut outline = outline();
+        for island in outline.tracks.iter_mut().flat_map(|t| &mut t.islands) {
+            if island.island == isl("java/jvm") {
+                island.bosses[1].requires = vec![m("heap")];
+            }
+        }
+        outline
+    }
+
+    // Book ch. 11 (tests): the sign counts what opens the door, which is
+    // the first boss alone; the second boss's masters are not on it.
+    #[test]
+    fn arena_sign_counts_only_the_first_boss() {
+        let jvm = Place::Arena(isl("java/jvm"));
+        assert_eq!(
+            may_enter(
+                &outline_with_separate_bosses(),
+                &Progress::default(),
+                Visitor::Account,
+                &jvm
+            ),
+            Err(Barred::Locked(Missing::Masters(vec![m("gc"), m("jit")])))
+        );
+    }
+
+    #[test]
+    fn arena_sign_drops_the_first_boss_masters_done() {
+        let jvm = Place::Arena(isl("java/jvm"));
+        let cases: [(&[&str], Vec<MasterId>); 3] = [
+            (&["gc"], vec![m("jit")]),
+            (&["jit"], vec![m("gc")]),
+            // A master of the second boss done changes nothing on the sign.
+            (&["heap"], vec![m("gc"), m("jit")]),
+        ];
+        for (masters, left) in cases {
+            assert_eq!(
+                may_enter(
+                    &outline_with_separate_bosses(),
+                    &progress(masters, &[]),
+                    Visitor::Account,
+                    &jvm
+                ),
+                Err(Barred::Locked(Missing::Masters(left.clone()))),
+                "{masters:?}"
+            );
+        }
     }
 
     #[test]
