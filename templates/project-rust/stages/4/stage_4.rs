@@ -19,6 +19,19 @@ fn sign_up(service: &Service, name: &str) -> String {
         response.body
     );
     let user = response.json();
+    // Exactly these keys: no password, hash or other secret leaks out.
+    let mut keys: Vec<&str> = user
+        .as_object()
+        .unwrap_or_else(|| panic!("POST /users answers an object: {user}"))
+        .keys()
+        .map(String::as_str)
+        .collect();
+    keys.sort_unstable();
+    assert_eq!(
+        keys,
+        ["id", "name", "token"],
+        "POST /users answers only `id`, `name` and `token`: {user}"
+    );
     assert_eq!(user["name"], name, "the answer names the user: {user}");
     assert!(
         user["id"].as_u64().is_some_and(|id| id > 0),
@@ -141,6 +154,11 @@ fn bad_credentials_are_401() {
     for auth in bad {
         let response = service.request_as(auth, "GET", "/tickets", &[], None);
         assert_eq!(error_code(&response, 401), "unauthorized", "{auth:?}");
+        let challenge = response.header("WWW-Authenticate").unwrap_or_default();
+        assert!(
+            challenge.starts_with("Bearer"),
+            "{auth:?}: a 401 says `WWW-Authenticate: Bearer`, got {challenge:?}"
+        );
     }
 }
 
@@ -328,23 +346,79 @@ fn idempotency_keys_belong_to_their_user() {
 
 // --- Input limits -------------------------------------------------------
 
+/// The most bytes a body may have: 64 KiB.
+const MAX_BODY: usize = 65_536;
+
+/// `prefix`, then `fill` repeated, then `suffix`: exactly `size` bytes.
+fn padded(prefix: &str, fill: char, suffix: &str, size: usize) -> String {
+    let count = size - prefix.len() - suffix.len();
+    let body = format!("{prefix}{}{suffix}", fill.to_string().repeat(count));
+    assert_eq!(body.len(), size);
+    body
+}
+
+/// Every route that takes a body, with a body of exactly `size` bytes
+/// (valid JSON, whatever the field rules say about it).
+fn routes_with_a_body_of(
+    id: u64,
+    size: usize,
+) -> Vec<(Auth<'static>, &'static str, String, String)> {
+    let ticket = |size| padded(r#"{"title":"t","description":""#, 'd', r#""}"#, size);
+    let batch = padded(
+        r#"{"items":[{"title":"t","description":""#,
+        'd',
+        r#""}]}"#,
+        size,
+    );
+    let user = padded(r#"{"name":""#, 'n', r#""}"#, size);
+    vec![
+        (Auth::Seed, "POST", "/tickets".to_string(), ticket(size)),
+        (Auth::Seed, "PATCH", format!("/tickets/{id}"), ticket(size)),
+        (Auth::Seed, "POST", "/tickets/batch".to_string(), batch),
+        (Auth::None, "POST", "/users".to_string(), user),
+    ]
+}
+
 #[test]
 fn a_body_over_64_kib_is_413() {
     let service = Service::start();
-    // Valid JSON, but 70 000 bytes: over the 65 536 allowed.
-    let big = json!({ "title": "big", "description": "d".repeat(70_000) }).to_string();
-    let big_user = json!({ "name": "n".repeat(70_000) }).to_string();
+    let created = service.post("/tickets", r#"{"title":"mine"}"#);
+    assert_eq!(created.status, 201, "POST /tickets: {}", created.body);
+    let id = created.json()["id"].as_u64().unwrap_or(1);
 
-    let ticket = service.post("/tickets", &big);
-    assert_eq!(
-        error_code(&ticket, 413),
-        "payload_too_large",
-        "POST /tickets"
-    );
-    let user = service.request_as(Auth::None, "POST", "/users", &[], Some(&big_user));
-    assert_eq!(error_code(&user, 413), "payload_too_large", "POST /users");
+    // One byte over the limit, and well over it, on every route.
+    for size in [MAX_BODY + 1, 70_000] {
+        for (auth, method, path, body) in routes_with_a_body_of(id, size) {
+            let response = service.request_as(auth, method, &path, &[], Some(&body));
+            assert_eq!(
+                error_code(&response, 413),
+                "payload_too_large",
+                "{method} {path} with {size} bytes"
+            );
+        }
+    }
 
-    assert!(list_titles(&service, service.seed_token()).is_empty());
+    // Nothing above was stored or changed.
+    assert_eq!(list_titles(&service, service.seed_token()), ["mine"]);
+}
+
+#[test]
+fn a_body_of_exactly_64_kib_is_not_413() {
+    let service = Service::start();
+    let created = service.post("/tickets", r#"{"title":"mine"}"#);
+    assert_eq!(created.status, 201, "POST /tickets: {}", created.body);
+    let id = created.json()["id"].as_u64().unwrap_or(1);
+
+    // 65 536 bytes is still allowed: the body is read, and the field rules
+    // answer (any status but 413).
+    for (auth, method, path, body) in routes_with_a_body_of(id, MAX_BODY) {
+        let response = service.request_as(auth, method, &path, &[], Some(&body));
+        assert_ne!(
+            response.status, 413,
+            "{method} {path} with {MAX_BODY} bytes is within the limit: {}",
+            response.body
+        );
+    }
 }
 
 #[test]
