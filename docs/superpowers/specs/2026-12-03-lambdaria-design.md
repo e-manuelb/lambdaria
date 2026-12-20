@@ -98,7 +98,7 @@ Reference: `assets/mapa-mundi.html`, `assets/mapa-mundi.png`.
   - at the center are the **shared core** and the **lobby plaza**;
   - around them is **one archipelago per track**, linked to the core by boat routes.
 - **Boat travel:** the player boards at the dock and watches the boat cross in a few seconds. The trip hides the loading of the next island.
-- **Quick return:** after the first visit, players can return directly through the port.
+- **Quick return:** players can sail from any dock straight to any island they may enter. "Visited" is only a flag in the browser, for the dock panel; the server ignores it (M4 plan, choice 7).
 - **Track identity:** each archipelago has its own biome and buildings, with **no official logos or mascots**:
   - Java: coffee fields and clay roofs.
   - Rust: forges.
@@ -368,7 +368,7 @@ The isometric references `assets/iso-village.html` and `assets/iso-java-island.h
   - Walk in 4 frames: step, passing, step with the other leg, passing. Arms are rigid, keep the same length in every frame and swing opposite to the legs; the body is 1 px higher on passing frames. The walk keeps its rhythm across tiles: no standing frame between steps.
   - Poses: standing with feet together; seated facing front (lap and shins toward the viewer) and seated facing away (legs hidden by the body and the chair); wave with the raised arm moving and the shoulder in place.
   - Looks: short, long, bun and bald hair; cap, glasses, beard, dress; a range of skin tones.
-  - Name above players; names never overlap (a name that would cover another moves up). Masters have a gold name tag and a yellow "!" above them.
+  - Name above players; names never overlap (a name that would cover another moves up). Masters have a gold name tag and a yellow "!" above them; a master whose required chapters are all done shows a green check instead. Other NPCs, such as the ferryman, wear a dark blue name tag, so only masters wear gold.
 - **Speech bubbles** [owner, 2026-12-04, style "E · Chat colorido" in `assets/speech-bubbles.html`]:
   - drawn in pixels at the scenery's pixel size, with the text sharp on top: stepped rounded corners, a 1 px dark outline, a soft shadow below and a tail pointing at the speaker;
   - one fill per speaker: your own pale yellow, other players white, masters warm cream with a gold outline;
