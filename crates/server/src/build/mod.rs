@@ -4,10 +4,13 @@
 //!
 //! - [`store`] keeps the two tables, `build_projects` and `build_results`
 //!   (migration 0016).
+//! - [`github`] reads GitHub's public API, with no token, behind the rate
+//!   guard (ADR 042).
 //!
-//! The GitHub reader (Task 6) and the routes (Task 7) join this module
-//! later.
+//! The routes (Task 7) join this module later.
 
 // Book ch. 7 (modules): `pub mod` lets the integration tests in `tests/`
-// reach the store; the routes added later stay private to the crate.
+// reach the store and the reader; the routes added later stay private to
+// the crate.
+pub mod github;
 pub mod store;

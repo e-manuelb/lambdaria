@@ -48,7 +48,15 @@ pub struct Config {
     /// [`DEFAULT_REVIEW_DAY`], 24 h. Only QA shortens it, to see reviews
     /// come due in minutes (ADR 031).
     pub review_day: Duration,
+    /// The base URL of GitHub's REST API, from `LAMBDARIA_GITHUB_API_URL`,
+    /// without a trailing `/`. Unset or empty: [`DEFAULT_GITHUB_API_URL`].
+    /// Build mode reads public repositories there (ADR 042); the tests
+    /// point it at a mock on `127.0.0.1`.
+    pub github_api_url: String,
 }
+
+/// GitHub's REST API when `LAMBDARIA_GITHUB_API_URL` is not set.
+pub const DEFAULT_GITHUB_API_URL: &str = "https://api.github.com";
 
 /// One day of the review ladder when `LAMBDARIA_REVIEW_DAY_SECS` is not
 /// set: 24 hours.
@@ -137,6 +145,7 @@ impl fmt::Debug for Config {
             .field("new_account_chat_wait", &self.new_account_chat_wait)
             .field("new_account_needs_lesson", &self.new_account_needs_lesson)
             .field("review_day", &self.review_day)
+            .field("github_api_url", &self.github_api_url)
             .finish()
     }
 }
@@ -214,6 +223,7 @@ impl Config {
         config.new_account_needs_lesson =
             needs_lesson_from(&text_var("LAMBDARIA_NEW_ACCOUNT_NEEDS_LESSON")?)?;
         config.review_day = review_day_from(&text_var("LAMBDARIA_REVIEW_DAY_SECS")?)?;
+        config.github_api_url = github_api_url_from(&text_var("LAMBDARIA_GITHUB_API_URL")?);
         Ok(config)
     }
 
@@ -251,6 +261,7 @@ impl Config {
             new_account_chat_wait: DEFAULT_NEW_ACCOUNT_CHAT_WAIT,
             new_account_needs_lesson: true,
             review_day: DEFAULT_REVIEW_DAY,
+            github_api_url: DEFAULT_GITHUB_API_URL.to_string(),
         })
     }
 }
@@ -294,6 +305,17 @@ fn review_day_from(value: &str) -> Result<Duration, ConfigError> {
         _ => Err(ConfigError::InvalidReviewDay {
             value: value.to_string(),
         }),
+    }
+}
+
+/// Reads `LAMBDARIA_GITHUB_API_URL`: empty means GitHub itself; a trailing
+/// `/` is dropped, since every API path starts with one.
+fn github_api_url_from(value: &str) -> String {
+    let value = value.trim().trim_end_matches('/');
+    if value.is_empty() {
+        DEFAULT_GITHUB_API_URL.to_string()
+    } else {
+        value.to_string()
     }
 }
 
@@ -489,6 +511,19 @@ mod tests {
         for bad in ["0", "-1", "1d", "0.5"] {
             assert!(review_day_from(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn github_api_url_defaults_to_github() {
+        assert_eq!(github_api_url_from(""), "https://api.github.com");
+        assert_eq!(
+            Config::from_bind(None).unwrap().github_api_url,
+            "https://api.github.com"
+        );
+        assert_eq!(
+            github_api_url_from(" http://127.0.0.1:9000/ "),
+            "http://127.0.0.1:9000"
+        );
     }
 
     #[test]
