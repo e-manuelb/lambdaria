@@ -515,3 +515,41 @@ async fn track_without_project_has_none(pool: PgPool) {
         assert!(catalog.project(track).is_none(), "{track}");
     }
 }
+
+// The server reads the project part from the Portuguese outline only, so
+// the import refuses a bundle whose English outline carries another one.
+#[test]
+fn import_rejects_projects_that_differ_by_language() {
+    let tree = support::content::fixtures().join("rust-project");
+    let bundle = bundle::build(&tree, None, None, QuizOnly::Skip).expect("the fixture builds");
+    let pt = bundle.stored_outline(Lang::Pt).unwrap();
+    let en = bundle.stored_outline(Lang::En).unwrap();
+    // As built, both languages carry the same projects.
+    import::check_projects_agree(&[(Lang::Pt, pt.clone()), (Lang::En, en.clone())]).unwrap();
+
+    let mut other = en;
+    other
+        .projects
+        .get_mut(&Track::Rust)
+        .unwrap()
+        .template_version = "v2".to_string();
+    let refused = import::check_projects_agree(&[(Lang::Pt, pt.clone()), (Lang::En, other)]);
+    assert!(
+        matches!(
+            refused,
+            Err(import::ImportError::ProjectsDiffer { lang: Lang::En })
+        ),
+        "{refused:?}"
+    );
+    // The message names the language, so the writer knows where to look.
+    assert!(refused.unwrap_err().to_string().contains("en"));
+
+    // An English outline with no project part differs too.
+    let mut none = pt.clone();
+    none.projects.clear();
+    let refused = import::check_projects_agree(&[(Lang::Pt, pt), (Lang::En, none)]);
+    assert!(matches!(
+        refused,
+        Err(import::ImportError::ProjectsDiffer { lang: Lang::En })
+    ));
+}

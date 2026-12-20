@@ -7,7 +7,7 @@
 use std::fmt;
 use std::path::Path;
 
-use lambdaria_content::bundle::{self, Bundle};
+use lambdaria_content::bundle::{self, Bundle, StoredOutline};
 use lambdaria_content::cross::QuizOnly;
 use lambdaria_content::error::ContentError;
 use lambdaria_shared::content::Lang;
@@ -39,6 +39,10 @@ pub enum ImportError {
     Check(Vec<ContentError>),
     /// A view or an assessment item could not be turned into JSON.
     Encode(serde_json::Error),
+    /// `lang`'s outline carries a project part other than the Portuguese
+    /// one. The server reads the projects from the Portuguese outline only
+    /// (`store::load`), so the two must match.
+    ProjectsDiffer { lang: Lang },
     /// The transaction failed and was rolled back.
     Db(sqlx::Error),
 }
@@ -50,6 +54,12 @@ impl fmt::Display for ImportError {
                 write!(f, "the content failed its checks ({} errors)", errors.len())
             }
             ImportError::Encode(error) => write!(f, "could not encode the content: {error}"),
+            ImportError::ProjectsDiffer { lang } => write!(
+                f,
+                "the project part of the {} outline differs from the {} one; nothing was imported",
+                lang.code(),
+                Lang::Pt.code()
+            ),
             ImportError::Db(error) => write!(f, "database: {error}; nothing was imported"),
         }
     }
@@ -194,6 +204,23 @@ pub async fn import(pool: &PgPool, bundle: &Bundle) -> Result<ImportOutcome, Imp
     Ok(ImportOutcome::Imported { version })
 }
 
+/// Checks that every outline document carries the same project part as
+/// the Portuguese one, which is the one the server reads.
+// Book ch. 9 (own error type): a mismatch is a typed `ImportError`, so the
+// import stops through `?` and its transaction rolls back.
+pub fn check_projects_agree(outlines: &[(Lang, StoredOutline)]) -> Result<(), ImportError> {
+    let Some((_, pt)) = outlines.iter().find(|(lang, _)| *lang == Lang::Pt) else {
+        return Ok(());
+    };
+    match outlines
+        .iter()
+        .find(|(_, stored)| stored.projects != pt.projects)
+    {
+        Some((lang, _)) => Err(ImportError::ProjectsDiffer { lang: *lang }),
+        None => Ok(()),
+    }
+}
+
 /// Inserts the outlines, lessons and assessment of `version`. JSON goes in
 /// as text and is cast to JSONB by PostgreSQL.
 async fn write_rows(
@@ -204,10 +231,18 @@ async fn write_rows(
     // The outline carries its version, so a client can tell which content
     // it has; ids start at 1 and stay far below `u32::MAX`.
     let outline_version = u32::try_from(version).unwrap_or(u32::MAX);
-    for (lang, views) in &bundle.views {
-        // The outline document also carries the project part (empty, and
-        // then left out, for a tree without project files).
-        let Some(mut stored) = bundle.stored_outline(*lang) else {
+    // The outline document also carries the project part (empty, and then
+    // left out, for a tree without project files). Every language's part
+    // is checked against the Portuguese one first; a mismatch returns
+    // through `?` and the transaction rolls back.
+    let outlines: Vec<(Lang, StoredOutline)> = bundle
+        .views
+        .keys()
+        .filter_map(|lang| Some((*lang, bundle.stored_outline(*lang)?)))
+        .collect();
+    check_projects_agree(&outlines)?;
+    for (lang, mut stored) in outlines {
+        let Some(views) = bundle.views.get(&lang) else {
             continue;
         };
         stored.outline.version = outline_version;
