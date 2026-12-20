@@ -1896,6 +1896,23 @@ pub fn App() -> impl IntoView {
             .and_then(|w| w.as_f64())
             .is_some_and(|w| w >= WIDE_PX)
     };
+    // The minimap's title (M4 Task 16): the place you are in, named in
+    // your language; it follows the room, the island and the outline.
+    // The player card names the same place.
+    let minimap_place = Signal::derive(move || {
+        let l = lang.get();
+        let island = arena_island.get();
+        let kind = minimap_room(room.get(), here.with(Option::is_some), island.is_some());
+        let name = island.and_then(|island| {
+            outline.with(|o| match o {
+                Load::Ready(o) => {
+                    crate::ui::backpack::island_of(o, &island).map(|(i, _)| i.name.clone())
+                }
+                _ => None,
+            })
+        });
+        place_label(l, kind, name.as_deref())
+    });
     // Book ch. 6 (match): the card or the menu, each with the actions it
     // offers as you see that player now (`Signal::derive` follows the
     // server's `Hidden` and the chat access).
@@ -1917,7 +1934,7 @@ pub fn App() -> impl IntoView {
                     card_model(guest.get(), safety.with(|s| s.standing(id)))
                 });
                 view! {
-                    <PlayerCard lang=lang picked=picked room=room model=model wide=wide
+                    <PlayerCard lang=lang picked=picked place=minimap_place model=model wide=wide
                         portrait=portrait on_action=on_action on_sign_in=on_sign_in
                         on_close=Callback::new(move |()| pop.set(None)) />
                 }
@@ -2075,22 +2092,6 @@ pub fn App() -> impl IntoView {
             }
         })
     };
-    // The minimap's title (M4 Task 16): the place you are in, named in
-    // your language; it follows the room, the island and the outline.
-    let minimap_place = Signal::derive(move || {
-        let l = lang.get();
-        let island = arena_island.get();
-        let kind = minimap_room(room.get(), here.with(Option::is_some), island.is_some());
-        let name = island.and_then(|island| {
-            outline.with(|o| match o {
-                Load::Ready(o) => {
-                    crate::ui::backpack::island_of(o, &island).map(|(i, _)| i.name.clone())
-                }
-                _ => None,
-            })
-        });
-        place_label(l, kind, name.as_deref())
-    });
     // The dock panel, rebuilt only when it opens or closes; its title names
     // where you are ("Dock · Lambda Plaza").
     let dock_view = move || {

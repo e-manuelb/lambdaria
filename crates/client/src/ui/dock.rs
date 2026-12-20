@@ -408,6 +408,9 @@ pub struct DockWatch {
     /// The front tile the panel last opened on (or the player landed on),
     /// while the player stays there.
     seen: Option<TilePos>,
+    /// The tile the server put the player on, until the player walks
+    /// off it: no boat hint over someone who has just landed.
+    landed_on: Option<TilePos>,
 }
 
 impl DockWatch {
@@ -415,11 +418,21 @@ impl DockWatch {
     /// not open the panel until the player walks off and back.
     pub fn landed(&mut self, at: Option<TilePos>) {
         self.seen = at;
+        self.landed_on = at;
+    }
+
+    /// Whether the boat's hint may show: not before the player's first
+    /// walk after landing.
+    pub fn hint_shown(&self) -> bool {
+        self.landed_on.is_none()
     }
 
     /// The player heads to `dest`, and has `arrived` there or not.
     /// Returns whether the panel opens now.
     pub fn arrive(&mut self, map: &Map, dest: TilePos, arrived: bool) -> bool {
+        if self.landed_on != Some(dest) {
+            self.landed_on = None;
+        }
         if map.sailing_point_at(dest).is_none() {
             self.seen = None;
             return false;

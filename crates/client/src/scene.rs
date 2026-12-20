@@ -1766,8 +1766,10 @@ impl Scene {
                 &mut players,
             );
         });
+        // Not right after landing by the boat: only once you walk there.
+        let hint_shown = !self.door_busy() && self.dock_watch.get().hint_shown();
         self.boat_hint
-            .set(boat_hint(map, &world, &cam, dpr, now).filter(|_| !self.door_busy()));
+            .set(boat_hint(map, &world, &cam, dpr, now).filter(|_| hint_shown));
         let island = self.island_here();
         self.door_plate
             .set(door_plate(map, island.as_ref(), &world, &cam, dpr, now));
@@ -2240,9 +2242,18 @@ impl Scene {
             .filter(|pill| !hud.iter().any(|h| h.intersects(&pill.rect)))
             .collect();
         // The boat's hint (set this frame by `boat_hint`) rises above any
-        // pill it would cover, so no name hides under it on a phone.
+        // pill it would cover, and above your own body (hair to feet), so
+        // neither a name nor you hides under it on a phone.
+        // Book ch. 13 (iterators): `chain` adds your body, if any, to the
+        // pills.
+        let you = tags.iter().find(|(_, p)| p.you).map(|(tag, _)| Rect {
+            x: tag.x - body,
+            y: tag.head_top - 2,
+            w: 2 * body,
+            h: tag.ground - tag.head_top + 4,
+        });
         if let Some((x, y)) = self.boat_hint.get() {
-            let rects: Vec<Rect> = shown.iter().map(|pill| pill.rect).collect();
+            let rects: Vec<Rect> = shown.iter().map(|pill| pill.rect).chain(you).collect();
             let tip = names::hint_clear_of((x, y), view_w, &rects);
             self.boat_hint.set(Some((x, tip)));
         }
