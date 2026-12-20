@@ -1,8 +1,8 @@
 name: Run a Lambdaria stage
 description: >-
-  Installs Rust, fetches the official stage suites and runs one stage's
-  suite against this project's service. Used by every stage job of
-  .github/workflows/lambdaria.yml.
+  Installs Rust, starts Postgres, fetches the official stage suites and
+  runs one stage's suite against this project's service. Used by every
+  stage job of .github/workflows/lambdaria.yml.
 
 inputs:
   stage:
@@ -26,6 +26,18 @@ runs:
         rustup show active-toolchain
 
     - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+    # Postgres from docker-compose.yml, for every stage: from stage 3 your
+    # service keeps its data there, and the suites of earlier stages must
+    # keep passing against it. `--wait` returns once the healthcheck
+    # passes. The stage helpers give each test a fresh database on this
+    # server (see stage-tests/src/lib.rs).
+    - name: Start Postgres
+      shell: bash
+      run: |
+        docker compose up -d --wait postgres
+        # The throwaway credentials of docker-compose.yml.
+        echo "DATABASE_URL=postgres://tickets:tickets-local@localhost:5432/tickets" >> "$GITHUB_ENV"
 
     - name: Fetch the stage suites
       shell: bash
