@@ -99,6 +99,8 @@ pub enum ErrorKind {
         entry: usize,
         problem: ReadingProblem,
     },
+    /// A track's `project.toml` breaks a rule (M4.5 build mode).
+    Project(ProjectProblem),
 }
 
 /// What is wrong with one `[[further_reading]]` entry.
@@ -125,6 +127,54 @@ impl fmt::Display for ReadingProblem {
             ReadingProblem::HostNotAllowed(host) => write!(
                 f,
                 "`publisher_url` host `{host}` is not in publisher-allowlist.txt (official publisher sites only)"
+            ),
+        }
+    }
+}
+
+/// What is wrong with a track's `project.toml`.
+// Book ch. 9 (errors with own types): one variant per rule, with the stage
+// or island it is about, so a test matches the exact problem and `Display`
+// words it once.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ProjectProblem {
+    /// `template` is not the track's template repository.
+    WrongTemplate { expected: String },
+    /// A stage from 0 to 8 is not in the file.
+    MissingStage(u8),
+    /// The same stage number twice.
+    DuplicateStage(u8),
+    /// A stage number past the last stage.
+    StageOutOfRange(u8),
+    /// `island` is not an island of the content tree.
+    UnknownIsland(String),
+    /// `island` belongs to a track other than this one and the core.
+    IslandOfOtherTrack(String),
+    /// `guide` is not a relative path inside the template repository.
+    GuideNotRelative { stage: u8 },
+}
+
+impl fmt::Display for ProjectProblem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ProjectProblem::WrongTemplate { expected } => {
+                write!(f, "`template` must be \"{expected}\"")
+            }
+            ProjectProblem::MissingStage(n) => {
+                write!(f, "stage {n} is missing (stages run 0 to 8)")
+            }
+            ProjectProblem::DuplicateStage(n) => write!(f, "stage {n} appears more than once"),
+            ProjectProblem::StageOutOfRange(n) => {
+                write!(f, "stage {n} is out of range (stages run 0 to 8)")
+            }
+            ProjectProblem::UnknownIsland(key) => write!(f, "`{key}` is not an island"),
+            ProjectProblem::IslandOfOtherTrack(key) => write!(
+                f,
+                "`{key}` belongs to another track; a stage follows an island of its own track or of the core"
+            ),
+            ProjectProblem::GuideNotRelative { stage } => write!(
+                f,
+                "stage {stage}: `guide` must be a relative path inside the template (no leading `/`, no `..`, not a URL)"
             ),
         }
     }
@@ -206,6 +256,7 @@ impl fmt::Display for ErrorKind {
                 f,
                 "master `{master}`, further reading entry {entry}: {problem}"
             ),
+            ErrorKind::Project(problem) => write!(f, "project: {problem}"),
         }
     }
 }

@@ -17,6 +17,7 @@ use crate::lesson::{
     self, Chapter, ChapterMeta, CodeBlock, ContentTree, FileMeta, FileRole, IdeFile, Island,
     Lesson, Master, MetaRole, PanelContent, track_for_lang,
 };
+use crate::project;
 use crate::reading::{self, PublisherAllowlist};
 
 /// Word limit of a chapter, as in the Atlas `medir-mestre.js`.
@@ -142,7 +143,25 @@ pub fn lessons(tree: &ContentTree, i18n: &I18nStatus) -> Report {
             );
         }
     }
+    check_projects(tree, &mut report);
     report
+}
+
+/// Each track's `project.toml`, when it has one: its template, its stages
+/// and their islands and guides (`project::validate`).
+fn check_projects(tree: &ContentTree, report: &mut Report) {
+    let islands = project::known_islands(tree);
+    for track in &tree.tracks {
+        let Some(file) = &track.project else {
+            continue;
+        };
+        if let Err(problems) = project::validate(track.track, file, &islands) {
+            let path = track.dir.join(project::FILE_NAME);
+            for problem in problems {
+                report.error(&path, None, ErrorKind::Project(problem));
+            }
+        }
+    }
 }
 
 /// Master, island and technique ids are unique across the whole tree.
