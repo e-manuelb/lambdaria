@@ -3,6 +3,12 @@
 [workspace]
 resolver = "3"
 members = ["crates/shared", "crates/server", "crates/client", "crates/content"]
+# Book ch. 14.3 (workspaces): `exclude` keeps a folder out of this
+# workspace. The project templates under templates/ are workspaces of their
+# own (their own Cargo.lock and dependencies), so the game's `cargo build`
+# and `cargo test --workspace` never compile them; CI builds them in a
+# separate job.
+exclude = ["templates"]
 
 # Values that member crates inherit with `field.workspace = true`.
 [workspace.package]

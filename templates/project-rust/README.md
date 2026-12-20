@@ -1,0 +1,72 @@
+# Lambdaria project: Rust
+
+The template for the Rust track's project in [Lambdaria](https://github.com/e-manuelb/lambdaria):
+a small help-desk API (tickets, comments, users, events) that you build
+stage by stage, one stage per island of the track. Each stage has a guide
+and an official test suite; GitHub Actions runs the suites in your own
+repository, and Lambdaria reads the results to grant the stage's insignia.
+
+Lambdaria never runs your code: everything runs on your machine and in your
+repository's GitHub Actions.
+
+> Before publication, this template lives in the main Lambdaria repository,
+> under `templates/project-rust/`. Once published it becomes the template
+> repository `lambdaria/lambdaria-project-rust`, and you create your own
+> project from it with GitHub's "Use this template" button.
+
+## Run it
+
+You need Rust (via [rustup](https://rustup.rs); `rust-toolchain.toml` picks
+the version) and, from stage 3 on, Docker.
+
+```sh
+cargo run                               # listens on PORT, 8080 by default
+curl http://localhost:8080/health       # {"status":"ok"}
+docker compose up -d                    # Postgres and Toxiproxy, for later stages
+```
+
+## Layout
+
+| Path | What it is |
+|---|---|
+| `src/` | your service (`main.rs` starts it, `lib.rs` has the routes) |
+| `stages/<n>/` | the guide (`README.md`, `README.pt.md`) and the suite of stage `n` |
+| `stage-tests/` | helpers the suites use to start your service and call it over HTTP |
+| `scripts/fetch-suites.sh` | puts the official suites into `stage-tests/tests/` |
+| `lambdaria.toml` | the track and the template version (the pinned tag) |
+| `docker-compose.yml` | Postgres and Toxiproxy for the later stages |
+| `.github/workflows/lambdaria.yml` | the CI that reports each stage |
+
+## Stages
+
+Stage 0 (the skeleton runs, `GET /health`) is ready; stages 1 to 8 follow
+(CRUD, pagination and idempotency, Postgres, auth, outbox, reliability,
+observability, closing). Run a stage's suite locally with:
+
+```sh
+scripts/fetch-suites.sh                 # official suites, at the pinned tag
+cargo test -p stage-tests --test stage_0
+```
+
+Set `LAMBDARIA_SUITES_PATH=stages` to take the suites from your own
+`stages/` folder instead.
+
+## How the CI reports
+
+`.github/workflows/lambdaria.yml` runs on every push and pull request. Its
+`discover` job downloads the official suites from the template repository
+at the tag named by `template_version` in `lambdaria.toml` (`v1`), never
+your local copies, and lists the stages that tag has. Then one job per
+stage runs that stage's suite, and each job is named exactly
+`lambdaria / stage-<n>`, so GitHub shows one check run per stage under that
+name. A stage the tag does not have yet is skipped, not failed.
+
+Lambdaria counts a stage as passed when `lambdaria / stage-<n>` succeeded on
+the latest commit of your default branch. Press "Check my CI" on the
+project screen to read it. The workflow needs no secret besides GitHub's
+own `GITHUB_TOKEN`.
+
+## License
+
+Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or
+[MIT license](LICENSE-MIT) at your option.
