@@ -5,6 +5,7 @@
 // Each test binary uses a different part of this module.
 #![allow(dead_code, reason = "not every test file uses every helper")]
 
+pub mod build;
 pub mod chat;
 pub mod content;
 pub mod github;

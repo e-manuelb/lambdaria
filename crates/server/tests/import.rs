@@ -503,7 +503,12 @@ async fn store_reads_project_after_import(pool: PgPool) {
     // ignored by readers that do not know it), so open tabs keep working.
     let json = catalog.outline(Lang::Pt).unwrap();
     let outline: Outline = serde_json::from_slice(json).unwrap();
-    assert_eq!(outline.tracks.len(), 2);
+    // The core, Rust, and four tracks without a project file (Java,
+    // Kotlin, Python, JS/TS) for the build route tests.
+    assert_eq!(outline.tracks.len(), 6);
+    for track in [Track::Java, Track::Kotlin, Track::Python, Track::JsTs] {
+        assert!(catalog.project(track).is_none(), "{track}");
+    }
 }
 
 #[sqlx::test]

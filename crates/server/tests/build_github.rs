@@ -260,6 +260,28 @@ async fn etag_sent_and_304_reuses_cache() {
     assert_eq!(github.budget(), HOURLY_LIMIT - 2);
 }
 
+/// Within the same hour, a `304` whose `X-RateLimit-Remaining` is below
+/// the guard's own count wins (ADR 042): something else on the server's IP
+/// spent calls the guard never saw, and the empty `304` body must not hide
+/// that.
+#[tokio::test(start_paused = true)]
+async fn not_modified_with_lower_remaining_lowers_the_budget() {
+    let (fake, github, _clock) = setup(50, NOW + 3_600);
+    single_call(&github).await;
+    // GitHub's 49 after the first call, minus nothing held.
+    assert_eq!(github.budget(), 49);
+
+    // Another program on the same IP spends 29 calls; same hour, same
+    // reset time.
+    fake.set_budget(20, NOW + 3_600);
+    single_call(&github).await;
+    let last = fake.calls().pop().unwrap();
+    assert_eq!(last.etag.as_deref(), Some("\"repo-v1\""), "a 304 was asked");
+    // The guard counted 48 by itself; the `304` said 19, and 19 wins.
+    assert_eq!(fake.remaining(), 19);
+    assert_eq!(github.budget(), 19);
+}
+
 #[test]
 fn cache_is_bounded() {
     let mut cache = EtagCache::new(MAX_CACHED_URLS);
