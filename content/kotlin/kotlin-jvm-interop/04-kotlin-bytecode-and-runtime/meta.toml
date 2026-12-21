@@ -1,0 +1,133 @@
+id = "kotlin-bytecode-and-runtime"
+order = 4
+techniques = ["read-the-bytecode-before-guessing", "measure-after-warm-up", "ship-the-kotlin-runtime-once"]
+topic = "runtime-performance"
+
+[npc_look]
+skin = "#c9946a"
+hair = "#5a3b2a"
+shirt = "#a8432f"
+pants = "#2f3b4d"
+hat = "#d6a53a"
+beard = false
+
+[[chapters]]
+index = 1
+prerequisites = ["kotlin-first-program", "kotlin-inline-reified-sequences"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "conta.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc conta.kt -d out && javap -c -p -cp out ContaKt'
+
+[[chapters.files]]
+name = "laco.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc laco.kt -d out && javap -c -p -cp out LacoKt'
+
+[[chapters]]
+index = 2
+prerequisites = ["kotlin-data-and-value-classes", "kotlin-sealed-and-enum-classes"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Ladrilho.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc Ladrilho.kt -d out && javap -c -p -cp out Ladrilho'
+
+[[chapters.files]]
+name = "Ajuste.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc Ajuste.kt -d out && javap -c -p -cp out Ajuste'
+
+[[chapters.files]]
+name = "descricao.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc descricao.kt -d out && javap -c -p -cp out DescricaoKt'
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "lambda.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc lambda.kt -d out && javap -c -p -cp out LambdaKt'
+
+[[chapters.files]]
+name = "lambdaclasse.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -Xlambdas=class lambdaclasse.kt -d out && javap -c -p -cp out LambdaclasseKt'
+
+[[chapters.files]]
+name = "biblioteca.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc biblioteca.kt -d out && java -cp out BibliotecaKt'
+
+[[chapters.files]]
+name = "incidente-arranque.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "fria.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc fria.kt -d out && java -cp out FriaKt'
+
+[[chapters.files]]
+name = "aquecida.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc aquecida.kt -d out && java -cp out AquecidaKt'
+
+[[chapters.files]]
+name = "armadilha-fria.kt"
+role = "trap"
+lang = "kotlin"
+slot = "c4-trap-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "comum.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc comum.kt -d out && java -cp out ComumKt'

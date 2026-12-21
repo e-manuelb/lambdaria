@@ -1,0 +1,146 @@
+id = "kotlin-calling-java"
+order = 1
+techniques = ["annotate-nullability-at-the-java-edge", "make-platform-types-explicit", "sam-conversion-for-java-callbacks", "catch-what-java-throws"]
+topic = "runtime-performance"
+
+[npc_look]
+skin = "#b9825a"
+hair = "#2b2a33"
+shirt = "#3f6f8c"
+pants = "#4a4a3a"
+hat = "#d0a23a"
+beard = false
+
+[[chapters]]
+index = 1
+prerequisites = ["kotlin-nullable-types", "kotlin-classes-and-objects"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "propriedades.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc propriedades.kt -include-runtime -d propriedades.jar && java -jar propriedades.jar'
+
+[[chapters.files]]
+name = "estaticos.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc estaticos.kt -include-runtime -d estaticos.jar && java -jar estaticos.jar'
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "plataforma.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc plataforma.kt -include-runtime -d plataforma.jar && java -jar plataforma.jar'
+
+[[chapters.files]]
+name = "borda_falha.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc borda_falha.kt -include-runtime -d borda_falha.jar && java -jar borda_falha.jar'
+
+[[chapters.files]]
+name = "guardado.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc guardado.kt -include-runtime -d guardado.jar && java -jar guardado.jar'
+
+[[chapters.files]]
+name = "armadilha-guardado.kt"
+role = "trap"
+lang = "kotlin"
+slot = "c2-trap-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "alvos.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" alvos.kt -d out && java -cp "out:libs/*" AlvosKt'
+deps = ["jspecify"]
+
+[[chapters.files]]
+name = "borda_tipada.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc borda_tipada.kt -include-runtime -d borda_tipada.jar && java -jar borda_tipada.jar'
+
+[[chapters.files]]
+name = "borda_recusa.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc borda_recusa.kt'
+
+[[chapters.files]]
+name = "incidente-npe.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["kotlin-lambdas-and-collection-operations", "kotlin-exceptions-and-preconditions"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "sam.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc sam.kt -include-runtime -d sam.jar && java -jar sam.jar'
+
+[[chapters.files]]
+name = "colecoes.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc colecoes.kt -include-runtime -d colecoes.jar && java -jar colecoes.jar'
+
+[[chapters.files]]
+name = "verificadas.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc verificadas.kt -include-runtime -d verificadas.jar && java -jar verificadas.jar'
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "opcional.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc opcional.kt -include-runtime -d opcional.jar && java -jar opcional.jar'
+
+[[chapters.files]]
+name = "fluxos.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc fluxos.kt -include-runtime -d fluxos.jar && java -jar fluxos.jar'
