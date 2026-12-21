@@ -1,0 +1,127 @@
+id = "go-iterators"
+order = 4
+techniques = ["stop-when-yield-returns-false", "stop-pull-iterators", "filter-lazily-before-collecting"]
+topic = "collections-generics"
+
+[npc_look]
+skin = "#e0ac69"
+hair = "#8a3b12"
+shirt = "#2f7d8c"
+pants = "#2b3a55"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["go-closures-and-function-values", "go-generics"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "contagem.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "pares.go"
+role = "example"
+lang = "go"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "saida_cedo.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "ignora_yield.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "armadilha_grade.go"
+role = "trap"
+lang = "go"
+slot = "c2-trap-1"
+
+[[chapters.files]]
+name = "incidente_panic.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "padrao.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "dividir.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "incidente_memoria.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "puxar.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "parar.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "incidente_goroutines.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "arvore.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "preguica.go"
+role = "example"
+lang = "go"
