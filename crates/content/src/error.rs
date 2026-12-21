@@ -395,7 +395,7 @@ pub enum RunError {
     BuildTimedOut,
     /// An example needs a PostgreSQL (it uses `sqlx`, the Kotlin
     /// `postgresql` pin, the Python `sqlalchemy` pin, the JS/TS `pg` pin or
-    /// the Go `pgx` pin) but `DATABASE_URL` is not set.
+    /// the Go `pgx` pin, the PHP `pdo-pgsql` pin) but `DATABASE_URL` is not set.
     NoDatabase { example: String, uses: String },
     /// Creating or dropping an example's database failed; `psql`'s output.
     Database(String),
@@ -498,6 +498,20 @@ pub enum RunError {
     CSharp(String),
     /// The preparation of the C# examples went past its limit.
     CSharpPrepareTimedOut,
+    /// A bundled file of `data/php-examples/` that cannot be read, or two
+    /// that disagree.
+    PhpPinFile(String),
+    /// A PHP example's `deps` names a pin that is not in the pin table.
+    UnknownPhpPin { name: String, example: String },
+    /// A PHP example's command is not one of the four shapes the runner
+    /// runs, or its file is not the heading's; with why.
+    BadPhpCommand { command: String, reason: String },
+    /// A PHP example's file, `deps` or names break a rule; with why.
+    BadPhpExample { example: String, reason: String },
+    /// Composer, the name check, the lint or PHPStan failed; its output.
+    Php(String),
+    /// The install and the checks of the PHP examples went past their limit.
+    PhpPrepareTimedOut,
     /// The shell runner will not run here: as root without the CI opt-in,
     /// the opt-in without root, or a sandbox that cannot be set up; with
     /// why.
@@ -699,6 +713,23 @@ impl fmt::Display for RunError {
                 f,
                 "the restore, the format check and the builds of the C# examples took longer than {:?}",
                 crate::run::csharp::PREPARE_LIMIT
+            ),
+            RunError::PhpPinFile(message) => {
+                write!(f, "crates/content/data/php-examples: {message}")
+            }
+            RunError::UnknownPhpPin { name, example } => write!(
+                f,
+                "{example}: `{name}` is not in the PHP pin table (crates/content/data/php-examples/composer.json); adding a package is a Dev PR"
+            ),
+            RunError::BadPhpCommand { command, reason } => {
+                write!(f, "command `{command}`: {reason}")
+            }
+            RunError::BadPhpExample { example, reason } => write!(f, "{example}: {reason}"),
+            RunError::Php(message) => write!(f, "php: {message}"),
+            RunError::PhpPrepareTimedOut => write!(
+                f,
+                "the install and the checks of the PHP examples took longer than {:?}",
+                crate::run::php::PREPARE_LIMIT
             ),
             RunError::ShellSandbox(message) => {
                 write!(f, "the shell examples cannot run here: {message}")

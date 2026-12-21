@@ -1,0 +1,27 @@
+id = "hello"
+order = 1
+techniques = []
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "hello.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "type_error.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "warning.php"
+role = "example"
+lang = "php"
+
+[[chapters.files]]
+name = "parse.php"
+role = "example"
+lang = "php"
+command = "php -l parse.php"

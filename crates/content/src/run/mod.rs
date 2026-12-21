@@ -23,6 +23,9 @@
 //!   restore of the pinned packages of `data/csharp-examples/` per run, one
 //!   `dotnet format whitespace` check and one parallel `dotnet build` per
 //!   example, then `dotnet run --no-build`;
+//! - `php.rs`: the pinned PHP release with the committed `php.ini`, one
+//!   `composer install` of `data/php-examples/` per run, a batch `php -l`,
+//!   one PHPStan per example, and a cleared environment;
 //! - `shell.rs`: `bash <file>` on the pinned bash 5.2, in a throwaway folder,
 //!   as an unprivileged user and, in CI, with no network.
 //!
@@ -47,6 +50,7 @@ pub mod go;
 pub mod java;
 pub mod js_ts;
 pub mod kotlin;
+pub mod php;
 pub mod python;
 pub mod rust;
 pub mod shell;
@@ -72,6 +76,7 @@ pub use go::GoRunner;
 pub use java::{JAVA_SOURCE, JavaRunner, java_program};
 pub use js_ts::JsTsRunner;
 pub use kotlin::KotlinRunner;
+pub use php::PhpRunner;
 pub use python::PythonRunner;
 pub use rust::RustRunner;
 pub use shell::ShellRunner;
@@ -82,7 +87,7 @@ pub use shell::ShellRunner;
 /// `gofmt`/`go vet` do not count: they have their own limits
 /// (`rust::BUILD_LIMIT`, `kotlin::COMPILE_LIMIT`,
 /// `python::ENVIRONMENTS_LIMIT`, `js_ts::PREPARE_LIMIT`,
-/// `go::PREPARE_LIMIT`, `csharp::PREPARE_LIMIT`).
+/// `go::PREPARE_LIMIT`, `csharp::PREPARE_LIMIT`, `php::PREPARE_LIMIT`).
 pub const TIMEOUT: Duration = Duration::from_secs(30);
 
 /// How often the wait loop checks whether the program has finished.
@@ -119,7 +124,7 @@ impl fmt::Display for RunnerKind {
 /// Runs the examples of one kind: one language track, or the shell.
 // Book ch. 18 (trait objects): each language is a type of its own
 // (`JavaRunner`, `RustRunner`, `KotlinRunner`, `PythonRunner`,
-// `JsTsRunner`, `GoRunner`, `CSharpRunner`, `ShellRunner`) and the loop
+// `JsTsRunner`, `GoRunner`, `CSharpRunner`, `PhpRunner`, `ShellRunner`) and the loop
 // in `run` only knows this trait.
 // `Box<dyn Runner>` keeps runners of different types in one `Vec`; each call
 // goes through the trait object to the right type's method at run time.
@@ -149,7 +154,7 @@ pub trait Runner {
 }
 
 /// Every runner `run-examples` has: one per track (Java, Rust, Kotlin,
-/// Python, JavaScript/TypeScript and Go), then the shell.
+/// Python, JavaScript/TypeScript, Go, C# and PHP), then the shell.
 pub fn runners() -> Vec<Box<dyn Runner>> {
     vec![
         Box::new(JavaRunner::default()),
@@ -164,6 +169,9 @@ pub fn runners() -> Vec<Box<dyn Runner>> {
             PathBuf::from("dotnet"),
             csharp::cache_dir(),
         )),
+        // Book ch. 18 (trait objects): the PHP runner is one more
+        // `Box<dyn Runner>` too.
+        Box::new(PhpRunner::new(PathBuf::from("php"), php::cache_dir())),
         // Book ch. 18 (trait objects): the shell runner is one more
         // `Box<dyn Runner>`; nothing in the loop of `run` changes for it.
         Box::new(ShellRunner::default()),
@@ -716,6 +724,7 @@ mod tests {
                 RunnerKind::Track(Track::JsTs),
                 RunnerKind::Track(Track::Go),
                 RunnerKind::Track(Track::CSharp),
+                RunnerKind::Track(Track::Php),
                 RunnerKind::Shell,
             ]
         );
@@ -727,6 +736,7 @@ mod tests {
             Track::JsTs,
             Track::Go,
             Track::CSharp,
+            Track::Php,
         ] {
             assert!(has_runner(RunnerKind::Track(track)));
         }

@@ -279,6 +279,30 @@ apply, plus these:
   re-run it, never translate it. The English text of the message stays
   English in PT too, as Go prints it.
 
+### PHP code
+
+The PHP track (C7) also writes its code for the lesson. The same rules
+apply, plus these:
+
+- **Both copies are written together.** PT code uses Portuguese
+  identifiers, strings and comments **in ASCII** (`preco`, `calcularTotal`:
+  no accents); EN code uses English ones. Same line count, line for line.
+- **Naming case is the same in both** (PER Coding Style): classes in
+  `PascalCase`, methods and variables in `camelCase`, constants in
+  `UPPER_SNAKE_CASE`, namespaces in `PascalCase` segments. PHP's own names
+  (`array_map`, `PDO`, `Throwable`) are never translated.
+- **File names are ASCII and follow the code:** a file that declares one
+  class is named after it (`Pedido.php`, `Order.php`); a script is
+  `snake_case.php`; a test file ends in `Test.php` in both languages
+  (`PrecoTest.php`, `PriceTest.php`). The `##` heading carries the name, and
+  the shown command follows it.
+- **`declare(strict_types=1);`** right after `<?php` in both copies, unless
+  the example is about what happens without it (say so in a note). No closing
+  `?>`.
+- **Messages are real.** Warnings, `TypeError`s, fatal errors, PHPUnit
+  reports and PHPStan findings quote identifiers, so re-run the EN code;
+  never translate the output.
+
 ## Real outputs: re-run, never translate
 
 Every `output` block is the real output of running its code (spec 7.1). If the
@@ -300,6 +324,9 @@ by **running the EN code**, never by translating the PT output.
   `files.command` says (run, `node --test`, `tsc`, ESLint or Prettier, or
   V8 bytecode), with the pinned npm packages; TypeScript examples are
   type-checked by the pinned `tsc` first.
+- PHP examples run on the pinned PHP release with the committed `php.ini`,
+  as their `files.command` says (run, `php -l`, PHPUnit or PHPStan), with
+  the pinned Composer packages of their `deps`.
 - Shell (`bash`) examples run as `bash <file>` on bash 5.2, in an empty
   folder, so a translated string or file name means a re-run, as for any
   language. **Transcripts** (`transcript = true`) are never run: their
