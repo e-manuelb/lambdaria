@@ -1,0 +1,148 @@
+id = "python-packaging-and-environments"
+order = 1
+techniques = ["one-environment-per-project", "lock-with-hashes", "exact-versions-for-applications"]
+topic = "testing-tooling"
+
+[npc_look]
+skin = "#c68642"
+hair = "#4a2c17"
+shirt = "#2f6f6a"
+pants = "#2e2e3e"
+hat = "#d9a441"
+glasses = true
+bun = true
+
+[[chapters]]
+index = 1
+prerequisites = ["python-modules-and-imports"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "checar_venv.py"
+role = "example"
+lang = "python"
+command = "python3 checar_venv.py"
+
+[[chapters.files]]
+name = "criar_ambiente.sh"
+role = "example"
+lang = "bash"
+
+[[chapters.files]]
+name = "incidente_ambiente_dividido.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "pyproject.toml"
+role = "example"
+lang = "toml"
+
+[[chapters.files]]
+name = "ler_projeto.py"
+role = "example"
+lang = "python"
+command = "python3 ler_projeto.py"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "versoes.py"
+role = "example"
+lang = "python"
+command = "python3 versoes.py"
+deps = ["pytest"]
+
+[[chapters.files]]
+name = "comandos_lock.sh"
+role = "example"
+lang = "bash"
+
+[[chapters.files]]
+name = "requirements.txt"
+role = "trap"
+lang = "text"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente_versao_nova.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "relatorio.py"
+role = "example"
+lang = "python"
+command = "python3 relatorio.py"
+
+[[chapters.files]]
+name = "incidente_script_no_cron.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "rodar_script.sh"
+role = "example"
+lang = "bash"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "nome_wheel.py"
+role = "example"
+lang = "python"
+command = "python3 nome_wheel.py"
+
+[[chapters.files]]
+name = "conferir_hash.py"
+role = "example"
+lang = "python"
+command = "python3 conferir_hash.py"
+
+[[chapters.files]]
+name = "instalar_interno.sh"
+role = "trap"
+lang = "bash"
+slot = "c5-trap-1"
+
+[[chapters.files]]
+name = "incidente_nome_parecido.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"

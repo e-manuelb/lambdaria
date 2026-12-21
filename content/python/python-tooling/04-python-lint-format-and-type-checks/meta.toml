@@ -1,0 +1,137 @@
+id = "python-lint-format-and-type-checks"
+order = 4
+techniques = ["ruff-in-ci-not-in-review", "strict-mypy-from-day-one", "noqa-names-its-rule"]
+topic = "testing-tooling"
+
+[npc_look]
+skin = "#f1c27d"
+hair = "#d9d9d9"
+shirt = "#1d4e89"
+pants = "#2b2b2b"
+hat = "#f4f1de"
+glasses = true
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "limpar.py"
+role = "example"
+lang = "python"
+command = "ruff check limpar.py"
+deps = ["ruff"]
+
+[[chapters.files]]
+name = "silenciar.py"
+role = "example"
+lang = "python"
+command = "ruff check silenciar.py"
+deps = ["ruff"]
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "bagunca.py"
+role = "example"
+lang = "python"
+command = "ruff format --diff bagunca.py"
+deps = ["ruff"]
+
+[[chapters.files]]
+name = "arrumado.py"
+role = "example"
+lang = "python"
+command = "ruff format --diff arrumado.py"
+deps = ["ruff"]
+
+[[chapters]]
+index = 3
+prerequisites = ["python-type-hints-and-mypy"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "estrito.py"
+role = "example"
+lang = "python"
+command = "python3 -m mypy --strict estrito.py"
+deps = ["mypy"]
+
+[[chapters.files]]
+name = "aos_poucos.py"
+role = "example"
+lang = "python"
+command = "python3 -m mypy --strict aos_poucos.py"
+deps = ["mypy"]
+
+[[chapters.files]]
+name = "armadilha_ignorar.py"
+role = "trap"
+lang = "python"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente_nulo.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+prerequisites = ["python-pytest-basics"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ci.yml"
+role = "example"
+lang = "yaml"
+
+[[chapters.files]]
+name = "incidente_versao.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "documentar.py"
+role = "example"
+lang = "python"
+
+[[chapters.files]]
+name = "avisos.py"
+role = "example"
+lang = "python"
+command = "python3 -W error avisos.py"
+
+[[chapters.files]]
+name = "incidente_aviso.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
