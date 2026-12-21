@@ -1,4 +1,4 @@
 id = "python-tooling"
 order = 7
 atlas_regions = []
-bosses = []
+bosses = ["python-flaky-fixture"]

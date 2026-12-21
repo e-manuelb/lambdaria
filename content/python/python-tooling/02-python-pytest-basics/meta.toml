@@ -1,0 +1,145 @@
+id = "python-pytest-basics"
+order = 2
+techniques = ["plain-assert-read-the-diff", "raises-with-match", "approx-for-floats"]
+topic = "testing-tooling"
+
+[npc_look]
+skin = "#e0ac69"
+hair = "#8a8a8a"
+shirt = "#a23b3b"
+pants = "#26303f"
+hat = "#3f7d4a"
+beard = true
+beard_color = "#8a8a8a"
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "test_preco.py"
+role = "example"
+lang = "python"
+command = "python3 -m pytest -q test_preco.py"
+deps = ["pytest"]
+
+[[chapters.files]]
+name = "rodar_testes.sh"
+role = "example"
+lang = "bash"
+
+[[chapters.files]]
+name = "armadilha_assert_tupla.py"
+role = "trap"
+lang = "python"
+slot = "c1-trap-1"
+
+[[chapters.files]]
+name = "incidente_teste_sumido.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "test_estoque.py"
+role = "example"
+lang = "python"
+command = "python3 -m pytest -q test_estoque.py"
+deps = ["pytest"]
+
+[[chapters.files]]
+name = "test_fila.py"
+role = "example"
+lang = "python"
+command = "python3 -m pytest -q test_fila.py"
+deps = ["pytest"]
+
+[[chapters]]
+index = 3
+prerequisites = ["python-exceptions"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "test_saque.py"
+role = "example"
+lang = "python"
+command = "python3 -m pytest -q test_saque.py"
+deps = ["pytest"]
+
+[[chapters.files]]
+name = "test_media.py"
+role = "example"
+lang = "python"
+command = "python3 -m pytest -q test_media.py"
+deps = ["pytest"]
+
+[[chapters.files]]
+name = "armadilha_bloco_raises.py"
+role = "trap"
+lang = "python"
+slot = "c3-trap-1"
+
+[[chapters.files]]
+name = "incidente_teste_verde.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "test_carrinho.py"
+role = "example"
+lang = "python"
+command = "python3 -m pytest -v test_carrinho.py"
+deps = ["pytest"]
+
+[[chapters.files]]
+name = "incidente_teste_gigante.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+prerequisites = ["python-classes-and-dunder-methods"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "exemplo_doctest.py"
+role = "example"
+lang = "python"
+command = "python3 exemplo_doctest.py"
+
+[[chapters.files]]
+name = "exemplo_unittest.py"
+role = "example"
+lang = "python"
+command = "python3 exemplo_unittest.py"
