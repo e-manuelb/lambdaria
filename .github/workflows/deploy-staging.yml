@@ -394,11 +394,19 @@ jobs:
           tar -xzf trunk.tar.gz -C "$HOME/.cargo/bin" trunk
           rm trunk.tar.gz
 
+      # The workshop's Pyodide runtime (ADR 043), checked against its
+      # pinned checksums; Trunk copies it into dist/runtimes/.
+      - name: Fetch the Pyodide runtime
+        run: tools/runtimes/fetch-pyodide.sh
+
       - name: Build client (release)
         working-directory: crates/client
         env:
           LAMBDARIA_WS_URL: wss://api-staging.lambdaria.dev/ws
         run: trunk build --release
+
+      - name: Check asset sizes
+        run: tools/runtimes/check-sizes.sh crates/client/dist
 
       - name: Deploy to the Worker
         working-directory: crates/client
