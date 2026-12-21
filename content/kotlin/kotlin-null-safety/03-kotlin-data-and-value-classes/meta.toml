@@ -25,6 +25,12 @@ name = "saque.kt"
 role = "example"
 lang = "kotlin"
 
+[[chapters.files]]
+name = "incidente-carrinho.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
 [[chapters]]
 index = 2
 
@@ -57,6 +63,12 @@ lang = "md"
 name = "caixas.kt"
 role = "example"
 lang = "kotlin"
+
+[[chapters.files]]
+name = "incidente-memoria.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
 
 [[chapters]]
 index = 4

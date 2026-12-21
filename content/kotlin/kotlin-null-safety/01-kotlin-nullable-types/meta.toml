@@ -43,6 +43,12 @@ name = "encadeamento.kt"
 role = "example"
 lang = "kotlin"
 
+[[chapters.files]]
+name = "incidente-aviso.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
 [[chapters]]
 index = 3
 

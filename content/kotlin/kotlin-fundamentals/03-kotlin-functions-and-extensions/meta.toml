@@ -78,6 +78,12 @@ name = "infixa.kt"
 role = "example"
 lang = "kotlin"
 
+[[chapters.files]]
+name = "incidente-soma.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
 [[chapters]]
 index = 4
 
@@ -121,3 +127,9 @@ name = "receptor_errado.kt"
 role = "example"
 lang = "kotlin"
 command = "kotlinc receptor_errado.kt"
+
+[[chapters.files]]
+name = "incidente-pacote.log"
+role = "incident"
+lang = "log"
+slot = "c5-incident-1"
