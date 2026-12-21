@@ -16,6 +16,7 @@ use crate::error::{ContentError, ErrorKind};
 use crate::incident::{self, Incident};
 use crate::project::{self, ProjectFile};
 use crate::reading::PublisherAllowlist;
+use crate::workshop::{self, Exercise};
 
 /// Keys that only the assessment half uses. None of them may appear in
 /// `content/` (ADR 004 and ADR 014).
@@ -47,6 +48,9 @@ pub struct TrackContent {
     /// `project.toml` as written, if the track has one (M4.5 build mode).
     /// Checked by `check::lessons`, not here.
     pub project: Option<ProjectFile>,
+    /// `workshop/`: the practice exercises, in folder order. Empty when
+    /// the folder is missing (M4.5 build mode).
+    pub exercises: Vec<Exercise>,
 }
 
 /// The `name` and `intro` of a track or island in one language.
@@ -754,10 +758,15 @@ fn key_line(src: &str, key: &str) -> Option<usize> {
 }
 
 fn load_track(dir: &Path, track: Track, errors: &mut Vec<ContentError>) -> Option<TrackContent> {
-    let island_dirs = subdirs(dir, errors);
-    // A track folder with no island and no `track.toml` (only a `.gitkeep`)
-    // is a placeholder for content to come.
-    if island_dirs.is_empty() && !dir.join("track.toml").exists() {
+    // Every folder of a track is an island, except its workshop. Taking it
+    // out here keeps it from every tool that walks the tree's islands.
+    // Book ch. 13 (iterators): `partition` splits one list in two.
+    let (workshop_dirs, island_dirs): (Vec<PathBuf>, Vec<PathBuf>) = subdirs(dir, errors)
+        .into_iter()
+        .partition(|dir| folder_name(dir) == workshop::WORKSHOP_DIR);
+    // A track folder with no folder inside and no `track.toml` (only a
+    // `.gitkeep`) is a placeholder for content to come.
+    if island_dirs.is_empty() && workshop_dirs.is_empty() && !dir.join("track.toml").exists() {
         return None;
     }
     if let Some(meta) = read_toml::<TrackMeta>(dir, "track.toml", errors)
@@ -780,12 +789,17 @@ fn load_track(dir: &Path, track: Track, errors: &mut Vec<ContentError>) -> Optio
     } else {
         None
     };
+    let exercises = workshop_dirs
+        .iter()
+        .flat_map(|workshop| workshop::load(workshop, track, errors))
+        .collect();
     Some(TrackContent {
         dir: dir.to_path_buf(),
         track,
         texts,
         islands,
         project,
+        exercises,
     })
 }
 

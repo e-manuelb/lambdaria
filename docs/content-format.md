@@ -51,7 +51,9 @@ for `content/js-ts/`, `go-examples` for `content/go/`); a changed core master ru
 it. The `shell-examples` job runs every shell example on every run of the
 workflow (they are few and quick). Each job runs only the masters the pull request changed (`run-examples
 --masters`), or its full set when an island or track file changed; the
-rules are in `.github/scripts/content-scope.sh`. Any other pull request
+rules are in `.github/scripts/content-scope.sh`. The `python-examples` job
+also checks every [workshop exercise](#contenttrackworkshopnn-slug), on each
+of its runs. Any other pull request
 runs the full `ci` and every example job. A push to `main` always runs the full `ci`, so the staging
 deploy, which waits for it, still happens after a content-only merge.
 
@@ -79,12 +81,14 @@ them while it runs. They reach players in three steps
 2. **Load.** At startup the server loads the active version into memory.
    A change in `content/` is therefore visible only after an import **and**
    a server restart.
-3. **Serve.** Three public routes, each with `?lang=pt|en` (Portuguese when
+3. **Serve.** Four public routes, each with `?lang=pt|en` (Portuguese when
    missing), answer from memory: `GET /content/outline` (tracks, islands,
    masters and bosses, no lesson text), `GET /content/master/{master-id}`
-   (one master's lesson, fetched when the player opens it) and
-   `GET /content/techniques` (every technique, for the backpack). They
-   answer 503 when no content is imported.
+   (one master's lesson, fetched when the player opens it),
+   `GET /content/techniques` (every technique, for the backpack) and
+   `GET /content/workshop/{track}` (the track's workshop exercises, without
+   their solutions; `[]` for a track that has none). They answer 503 when
+   no content is imported.
 
 **What the client sees.** The shapes are in `crates/shared/src/lesson.rs`
 (`Outline`, `LessonView`, `ChapterView`, `FileView`) and carry the lesson
@@ -134,6 +138,16 @@ content/
 │           └── en.md            the lesson, English
 ├── java/
 │   └── ...                      same shape
+├── python/
+│   ├── ...                      same shape
+│   └── workshop/                practice exercises (optional), not an island
+│       └── 01-ticket-total/
+│           ├── meta.toml        id, island and runtime
+│           ├── pt.md            title and statement, Portuguese
+│           ├── en.md            title and statement, English
+│           ├── start.py         the code the editor starts with
+│           ├── tests.py         the visible tests
+│           └── solution.py      a solution; never sent to the player
 └── project/
     └── incidents/               on-call incidents of build mode (optional)
         └── slow-database/
@@ -877,6 +891,47 @@ own, for a repository with the longest owner and name GitHub allows. The
 link is percent-encoded: a plain letter or digit takes 1 byte, a space, line
 break or symbol such as `#` takes 3, and an accented letter takes 6. A story
 full of code can pass this limit well before 400 words.
+
+### `content/<track>/workshop/<nn-slug>/`
+
+The workshop exercises of build mode: short practice the player solves in
+the browser. The `workshop` folder may be missing, and is never an island.
+
+```toml
+# meta.toml
+id = "ticket-total"              # the folder's name after its number
+island = "python/python-basics"  # the island it practices, of this track
+runtime = "python"               # the only runtime today
+```
+
+- All six files are required: `meta.toml`, `pt.md`, `en.md`, `start.py`,
+  `tests.py` and `solution.py`. An unknown key or runtime is refused.
+- The folder is `<NN>-<id>`; `NN`, two digits, is only the order. An `id` is
+  used once in the whole tree and, like every id, is never renamed.
+- `pt.md` and `en.md` start with `# Title`; the rest is the statement in
+  Markdown. The code is one for both languages.
+- `tests.py` has the tests as plain `def test_...()` functions directly in
+  the module, using `assert`. A method, an `async def`, a function inside an
+  `if`, `for`, `try` or `with`, and an imported or assigned name do not
+  count. Without at least one test the exercise is refused, because "no test
+  failed" must not read as a pass.
+- The player's code runs first, then the tests, in the same namespace, so a
+  test calls the player's functions without importing them. Only the
+  standard library is there.
+- `solution.py` is public in the repository, but it is not in the content
+  bundle, so no server answer can carry it.
+
+`lambdaria-content check` checks all of this without Python. Then
+`run-examples --track python` runs each exercise with uv and the pinned
+CPython: the solution must pass the tests, within the time limit of the
+examples, and the start must not. Tests that do not compile, or a program
+that ends without an answer, are problems of their own and never count as
+"the start fails".
+
+That check and the browser run the same harness,
+`crates/client/workshop/harness.py`. The interpreter is not the same: the
+browser's Pyodide has its own Python version, which may be older than the
+pinned CPython, so keep to syntax and library functions that both have.
 
 ## The assessment tree (private, `lambdaria-quiz`)
 

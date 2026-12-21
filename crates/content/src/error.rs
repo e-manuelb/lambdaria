@@ -105,6 +105,8 @@ pub enum ErrorKind {
     },
     /// A track's `project.toml` breaks a rule (M4.5 build mode).
     Project(ProjectProblem),
+    /// A workshop exercise breaks a rule (M4.5 build mode).
+    Workshop(WorkshopProblem),
 }
 
 /// What is wrong with one `[[further_reading]]` entry.
@@ -185,6 +187,47 @@ impl fmt::Display for ProjectProblem {
             ProjectProblem::GuideNotRelative { stage } => write!(
                 f,
                 "stage {stage}: `guide` must be a relative path inside the template (no leading `/`, no `..`, not a URL)"
+            ),
+        }
+    }
+}
+
+/// What is wrong with a workshop exercise, besides a missing file or a key.
+// Book ch. 9 (errors with own types): the caller matches on the variant;
+// the words live only in `Display`.
+#[derive(Debug, Clone, PartialEq)]
+pub enum WorkshopProblem {
+    /// `runtime` is not one the browser can run.
+    UnknownRuntime(String),
+    /// `island` is not an island of the content tree.
+    UnknownIsland(String),
+    /// `island` exists, but in another track than the exercise.
+    IslandOfOtherTrack(String),
+    /// The statement does not start with a `# Title` line and a text.
+    NoTitle,
+    /// `tests.py` has no top-level `def test_...`: nothing would run.
+    NoTopLevelTest,
+}
+
+impl fmt::Display for WorkshopProblem {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            WorkshopProblem::UnknownRuntime(id) => {
+                write!(f, "`{id}` is not a workshop runtime (only `python`)")
+            }
+            WorkshopProblem::UnknownIsland(key) => write!(
+                f,
+                "`{key}` is not an island (`island` is `<track>/<island>`)"
+            ),
+            WorkshopProblem::IslandOfOtherTrack(key) => write!(
+                f,
+                "`{key}` belongs to another track; an exercise follows an island of its own track"
+            ),
+            WorkshopProblem::NoTitle => {
+                f.write_str("expected a `# Title` line and then the statement")
+            }
+            WorkshopProblem::NoTopLevelTest => f.write_str(
+                "no top-level `def test_...`; a test inside a class or a block, async, assigned or imported does not run",
             ),
         }
     }
@@ -271,6 +314,7 @@ impl fmt::Display for ErrorKind {
                 "master `{master}`, further reading entry {entry}: {problem}"
             ),
             ErrorKind::Project(problem) => write!(f, "project: {problem}"),
+            ErrorKind::Workshop(problem) => write!(f, "workshop: {problem}"),
         }
     }
 }

@@ -133,7 +133,7 @@ fn load_text(
 }
 
 /// Splits `source` into its title and story; `None` if either is missing.
-fn parse_text(source: &str) -> Option<IncidentText> {
+pub(crate) fn parse_text(source: &str) -> Option<IncidentText> {
     // Book ch. 6 (`?` on `Option`): each step that finds nothing ends the
     // function with `None`.
     let (first, rest) = source.split_once('\n')?;

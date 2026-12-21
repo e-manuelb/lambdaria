@@ -23,12 +23,16 @@ on:
       - "content/**"
       # Also covers crates/content/tests/golden/** and data/**.
       - "crates/content/**"
+      # The workshop's harness, which the exercises are checked with.
+      - "crates/client/workshop/harness.py"
       - ".github/workflows/content.yml"
   pull_request:
     paths:
       - "content/**"
       # Also covers crates/content/tests/golden/** and data/**.
       - "crates/content/**"
+      # The workshop's harness, which the exercises are checked with.
+      - "crates/client/workshop/harness.py"
       - ".github/workflows/content.yml"
 
 # A newer push to the same pull request cancels the older run, to save

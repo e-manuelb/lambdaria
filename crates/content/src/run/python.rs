@@ -849,38 +849,84 @@ impl PythonRunner {
     /// variables this process has.
     fn process(&self, prepared: &Prepared, dir: &Path, inherited: &[String]) -> Command {
         let command = &prepared.plan.command;
-        let bin = prepared.env.join("bin");
-        let mut process = Command::new(bin.join(&command.program));
-        process.args(&command.args).current_dir(dir);
-        for name in inherited.iter().filter(|name| is_removed(name)) {
-            process.env_remove(name);
-        }
-        // Book ch. 8 (vectors): the environment's `bin/` first, then the
-        // inherited `PATH`, so `python3` in a program's own subprocess is
-        // the pinned one too.
-        let mut path = vec![bin];
-        if let Some(inherited) = env::var_os("PATH") {
-            path.extend(env::split_paths(&inherited));
-        }
-        if let Ok(path) = env::join_paths(path) {
-            process.env("PATH", path);
-        }
+        let mut process = clean_process(&prepared.env, &command.program, dir, inherited);
         process
-            .env("VIRTUAL_ENV", &prepared.env)
-            .env("PYTHONDONTWRITEBYTECODE", "1")
-            .env("PYTHON_COLORS", "0")
-            .env("NO_COLOR", "1")
-            .env("COLUMNS", COLUMNS)
-            .env("MYPY_CACHE_DIR", dir.join(".mypy_cache"))
-            // The tools read user settings from the home folder (Ruff's
-            // and mypy's user config); the example's own folder has none.
-            .env("HOME", dir)
-            .env("XDG_CONFIG_HOME", dir.join(".config"));
+            .args(&command.args)
+            .env("MYPY_CACHE_DIR", dir.join(".mypy_cache"));
         if command.mode == Mode::Test {
             process.env("PYTEST_ADDOPTS", "-p no:cacheprovider");
         }
         process
     }
+
+    /// The environment with no pins, only the standard library: what the
+    /// workshop exercises run on. Checks uv first.
+    pub(super) fn bare_environment(&mut self, work: &Path) -> Result<PathBuf, RunError> {
+        let pins = pins()?;
+        check_uv(&self.uv, &pins.uv)?;
+        self.open(work)?;
+        let deadline = Instant::now() + ENVIRONMENTS_LIMIT;
+        self.environment(
+            &BTreeSet::new(),
+            &pins.python,
+            &pins.uv,
+            &self.root,
+            deadline,
+        )
+    }
+
+    /// Takes `work` as this run's folder and makes sure the cache exists,
+    /// both as absolute paths: the programs run in other folders.
+    fn open(&mut self, work: &Path) -> Result<(), RunError> {
+        self.root = std::path::absolute(work).map_err(|err| RunError::io(work, &err))?;
+        self.cache =
+            std::path::absolute(&self.cache).map_err(|err| RunError::io(&self.cache, &err))?;
+        fs::create_dir_all(&self.cache).map_err(|err| RunError::io(&self.cache, &err))
+    }
+}
+
+/// `program` of the environment `env`, to run in `dir` with a cleaned
+/// environment: `inherited` are the names of the variables this process has.
+pub(super) fn clean_process(
+    env: &Path,
+    program: &str,
+    dir: &Path,
+    inherited: &[String],
+) -> Command {
+    let bin = env.join("bin");
+    let mut process = Command::new(bin.join(program));
+    process.current_dir(dir);
+    for name in inherited.iter().filter(|name| is_removed(name)) {
+        process.env_remove(name);
+    }
+    // Book ch. 8 (vectors): the environment's `bin/` first, then the
+    // inherited `PATH`, so `python3` in a program's own subprocess is
+    // the pinned one too.
+    let mut path = vec![bin];
+    if let Some(inherited) = env::var_os("PATH") {
+        path.extend(env::split_paths(&inherited));
+    }
+    if let Ok(path) = env::join_paths(path) {
+        process.env("PATH", path);
+    }
+    process
+        .env("VIRTUAL_ENV", env)
+        .env("PYTHONDONTWRITEBYTECODE", "1")
+        .env("PYTHON_COLORS", "0")
+        .env("NO_COLOR", "1")
+        .env("COLUMNS", COLUMNS)
+        // The tools read user settings from the home folder (Ruff's
+        // and mypy's user config); the example's own folder has none.
+        .env("HOME", dir)
+        .env("XDG_CONFIG_HOME", dir.join(".config"));
+    process
+}
+
+/// The names of the variables this process has, for [`clean_process`].
+pub(super) fn inherited_names() -> Vec<String> {
+    env::vars_os()
+        .map(|(name, _)| name.to_string_lossy().into_owned())
+        .collect()
 }
 
 impl Runner for PythonRunner {
@@ -903,9 +949,6 @@ impl Runner for PythonRunner {
     fn prepare(&mut self, examples: &[(usize, &Example)], work: &Path) -> Result<(), RunError> {
         let pins = pins()?;
         self.database = env::var("DATABASE_URL").ok().filter(|url| !url.is_empty());
-        self.root = std::path::absolute(work).map_err(|err| RunError::io(work, &err))?;
-        self.cache =
-            std::path::absolute(&self.cache).map_err(|err| RunError::io(&self.cache, &err))?;
         // Book ch. 9 (error handling): `collect` into a `Result` stops at the
         // first `Err`, so an unknown pin or a missing `DATABASE_URL` stops
         // the run before any environment is built.
@@ -915,7 +958,7 @@ impl Runner for PythonRunner {
                 plan(example, &pins.table, self.database.is_some()).map(|plan| (*index, plan))
             })
             .collect::<Result<_, _>>()?;
-        fs::create_dir_all(&self.cache).map_err(|err| RunError::io(&self.cache, &err))?;
+        self.open(work)?;
         let project = self.root.join("project");
         fs::create_dir_all(&project).map_err(|err| RunError::io(&project, &err))?;
         for (name, text) in [
@@ -960,10 +1003,7 @@ impl Runner for PythonRunner {
         fs::create_dir_all(&folder).map_err(|err| RunError::io(&folder, &err))?;
         let source = folder.join(&example.file_name);
         fs::write(&source, &example.code).map_err(|err| RunError::io(&source, &err))?;
-        let inherited: Vec<String> = env::vars_os()
-            .map(|(name, _)| name.to_string_lossy().into_owned())
-            .collect();
-        let mut process = self.process(prepared, &folder, &inherited);
+        let mut process = self.process(prepared, &folder, &inherited_names());
         let database = match (prepared.plan.database, &self.database) {
             (true, Some(admin)) => {
                 let name = database_name(index);
