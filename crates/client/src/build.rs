@@ -29,19 +29,22 @@ pub fn entry_visible(guest: bool, screen: Option<&BuildScreen>, workshop: &[Trac
     has_project || !workshop.is_empty()
 }
 
-/// The tracks the panel offers: the linked ones, the ones with a project
-/// to link and the ones with workshop exercises, once each, in the game's
-/// track order.
-pub fn tracks(screen: &BuildScreen, workshop: &[Track]) -> Vec<Track> {
+/// The tracks the panel offers, once each, in the game's track order: the
+/// account's own track (`mine`), the ones with a linked project and the
+/// ones with workshop exercises. Another track's project to link is never
+/// offered: a Java player must not be handed the Rust template. Only an
+/// account with no track yet is offered every track with a project.
+pub fn tracks(screen: &BuildScreen, workshop: &[Track], mine: Option<Track>) -> Vec<Track> {
     // Book ch. 13 (closures and iterators): `filter` keeps the tracks the
-    // closure says yes to; the closure reads `screen` and `workshop` from
-    // the function around it.
+    // closure says yes to; the closure reads `screen`, `workshop` and
+    // `mine` from the function around it.
     Track::ALL
         .into_iter()
         .filter(|track| {
-            screen.projects.iter().any(|p| p.track == *track)
-                || screen.available_tracks.contains(track)
+            mine == Some(*track)
+                || screen.projects.iter().any(|p| p.track == *track)
                 || workshop.contains(track)
+                || (mine.is_none() && screen.available_tracks.contains(track))
         })
         .collect()
 }
@@ -56,24 +59,35 @@ pub fn pick_track(tracks: &[Track], mine: Option<Track>) -> Option<Track> {
 }
 
 /// What the Project tab shows for one track.
-// Book ch. 6 (enums): the three cases are three variants, and only the
-// linked one carries a project; a `match` in the view must draw all three.
+// Book ch. 6 (enums): the four cases are four variants, and only the
+// linked one carries a project; a `match` in the view must draw all four.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProjectTab<'a> {
     /// A repository is linked: its stages, "Check my CI", unlink.
     Linked(&'a ProjectView),
     /// The track has a project and nothing is linked: create and link.
     NotLinked,
+    /// The account's own track has no project (and no workshop exercises):
+    /// the tab says so, with nothing to create or link.
+    NoProject,
     /// The track has only workshop exercises: the tab is dormant.
     Dormant,
 }
 
-/// The Project tab of `track`.
-pub fn project_tab(screen: &BuildScreen, track: Track) -> ProjectTab<'_> {
+/// The Project tab of `track`, for the account whose own track is `mine`,
+/// when `workshop` lists the tracks with workshop exercises.
+pub fn project_tab<'a>(
+    screen: &'a BuildScreen,
+    track: Track,
+    mine: Option<Track>,
+    workshop: &[Track],
+) -> ProjectTab<'a> {
     if let Some(project) = screen.projects.iter().find(|p| p.track == track) {
         ProjectTab::Linked(project)
     } else if screen.available_tracks.contains(&track) {
         ProjectTab::NotLinked
+    } else if mine == Some(track) && !workshop.contains(&track) {
+        ProjectTab::NoProject
     } else {
         ProjectTab::Dormant
     }
@@ -437,8 +451,21 @@ mod tests {
         assert!(entry_visible(false, Some(&screen), &[Track::Python]));
         assert!(entry_visible(false, None, &[Track::Python]));
         // ...the panel offers that track, with a dormant Project tab.
-        assert_eq!(tracks(&screen, &[Track::Python]), vec![Track::Python]);
-        assert_eq!(project_tab(&screen, Track::Python), ProjectTab::Dormant);
+        assert_eq!(tracks(&screen, &[Track::Python], None), vec![Track::Python]);
+        assert_eq!(
+            project_tab(&screen, Track::Python, None, &[Track::Python]),
+            ProjectTab::Dormant
+        );
+        // On the account's own track too: it has workshop exercises.
+        assert_eq!(
+            project_tab(
+                &screen,
+                Track::Python,
+                Some(Track::Python),
+                &[Track::Python]
+            ),
+            ProjectTab::Dormant
+        );
         // A track with a project to link is not dormant; a linked one
         // shows its project. The list keeps the game's track order.
         let rust = project(Track::Rust, Vec::new());
@@ -448,16 +475,68 @@ mod tests {
             retry_at: None,
         };
         assert_eq!(
-            tracks(&mixed, &[Track::Python, Track::Rust]),
+            tracks(&mixed, &[Track::Python, Track::Rust], Some(Track::Go)),
             vec![Track::Python, Track::Go, Track::Rust]
         );
-        assert_eq!(project_tab(&mixed, Track::Go), ProjectTab::NotLinked);
-        assert_eq!(project_tab(&mixed, Track::Rust), ProjectTab::Linked(&rust));
+        let mine = Some(Track::Go);
+        assert_eq!(
+            project_tab(&mixed, Track::Go, mine, &[]),
+            ProjectTab::NotLinked
+        );
+        assert_eq!(
+            project_tab(&mixed, Track::Rust, mine, &[]),
+            ProjectTab::Linked(&rust)
+        );
         // The panel opens on the account's track when it is offered.
-        let offered = tracks(&mixed, &[Track::Python]);
+        let offered = tracks(&mixed, &[Track::Python], None);
         assert_eq!(pick_track(&offered, Some(Track::Rust)), Some(Track::Rust));
         assert_eq!(pick_track(&offered, Some(Track::Php)), Some(Track::Python));
         assert_eq!(pick_track(&[], Some(Track::Rust)), None);
+    }
+
+    #[test]
+    fn project_of_other_track_is_not_offered() {
+        // Only Rust has a project file; the player is on the Java track.
+        let screen = BuildScreen {
+            available_tracks: vec![Track::Rust],
+            ..BuildScreen::default()
+        };
+        let java = Some(Track::Java);
+        let offered = tracks(&screen, &[], java);
+        assert_eq!(offered, vec![Track::Java], "never the Rust project");
+        assert_eq!(pick_track(&offered, java), Some(Track::Java));
+        // A track the player already linked stays offered next to theirs.
+        let linked = BuildScreen {
+            projects: vec![project(Track::Rust, Vec::new())],
+            available_tracks: vec![Track::Go],
+            retry_at: None,
+        };
+        assert_eq!(tracks(&linked, &[], java), vec![Track::Java, Track::Rust]);
+        // On the Rust track itself, its project is offered.
+        assert_eq!(tracks(&screen, &[], Some(Track::Rust)), vec![Track::Rust]);
+    }
+
+    #[test]
+    fn own_track_without_project_says_so() {
+        let screen = BuildScreen {
+            available_tracks: vec![Track::Rust],
+            ..BuildScreen::default()
+        };
+        let java = Some(Track::Java);
+        assert_eq!(
+            project_tab(&screen, Track::Java, java, &[]),
+            ProjectTab::NoProject
+        );
+        // Someone else's track without a project is only dormant, and a
+        // track with a project file is still to link.
+        assert_eq!(
+            project_tab(&screen, Track::Go, java, &[Track::Go]),
+            ProjectTab::Dormant
+        );
+        assert_eq!(
+            project_tab(&screen, Track::Rust, java, &[]),
+            ProjectTab::NotLinked
+        );
     }
 
     #[test]

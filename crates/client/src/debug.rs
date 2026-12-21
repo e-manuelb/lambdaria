@@ -124,7 +124,8 @@
 //!   `private`, `not-yours`, `wrong-template`, `already-linked`,
 //!   `no-project-for-track`), `linked`, `checking`, `too-soon`, `busy`,
 //!   `relink`, `unlink-confirm`, `visible-on`, `complete`, `workshop-only`
-//!   or `oncall`. `hud` shows the HUD with the Project button and no panel;
+//!   (a Python player) or `oncall`; `no-project-java` is a Java player
+//!   while only Rust has a project file. `hud` shows the HUD with the Project button and no panel;
 //!   `guest` the HUD of a guest, without it. Nothing is sent to the server.
 //!   `profile-0`, `profile-1` and `profile-all` (M4.5 Task 11) give the
 //!   account menu no, one or every build insignia, with no panel open.
@@ -1771,6 +1772,8 @@ pub fn build_demo(
         ),
         "visible-on" => (linked(false, true), Vec::new(), Some(Start::default())),
         "complete" => (linked(true, false), Vec::new(), Some(Start::default())),
+        // The player's Java track has no project file; only Rust has one.
+        "no-project-java" => (not_linked, Vec::new(), Some(Start::default())),
         "workshop-only" => (
             BuildScreen::default(),
             vec![Track::Python],
@@ -1793,6 +1796,17 @@ pub fn build_demo(
         _ => return None,
     };
     Some((screen, workshop, start))
+}
+
+/// The account's track in a `?build=` view: Java for `no-project-java`
+/// (a track without a project file), Python for `workshop-only` (the track
+/// with the exercises); `None` keeps the account's own track, or Rust.
+pub fn build_demo_track(query: &str) -> Option<Track> {
+    match param(query, "build")? {
+        "no-project-java" => Some(Track::Java),
+        "workshop-only" => Some(Track::Python),
+        _ => None,
+    }
 }
 
 /// A linked Rust project with its first `passed` stages passed, its

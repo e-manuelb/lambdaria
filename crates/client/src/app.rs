@@ -1303,7 +1303,9 @@ pub fn App() -> impl IntoView {
                         login: crate::debug::ACCOUNT_LOGIN.to_string(),
                     }));
                 }
-                if track.get_untracked().is_none() {
+                if let Some(mine) = crate::debug::build_demo_track(&query) {
+                    track.set(Some(mine));
+                } else if track.get_untracked().is_none() {
                     track.set(Some(ContentTrack::Rust));
                 }
                 build.set(Some(screen));

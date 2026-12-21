@@ -108,6 +108,10 @@ struct Ctx {
     /// The browser's clock, in minutes ahead of UTC.
     offset: i32,
     login: StoredValue<String>,
+    /// The account's own track.
+    mine: Option<Track>,
+    /// The tracks with workshop exercises.
+    workshop: StoredValue<Vec<Track>>,
 }
 
 /// Minutes the player's clock is ahead of UTC (Brazil: -180).
@@ -160,8 +164,9 @@ pub fn Build(
 ) -> impl IntoView {
     let first = screen.with_untracked(|s| {
         s.as_ref()
-            .and_then(|s| pick_track(&tracks(s, &workshop), mine))
+            .and_then(|s| pick_track(&tracks(s, &workshop, mine), mine))
     });
+    let workshop = StoredValue::new(workshop);
     let ctx = Ctx {
         lang,
         screen,
@@ -173,14 +178,15 @@ pub fn Build(
         confirm: RwSignal::new(start.confirm),
         offset: utc_offset_minutes(),
         login: StoredValue::new(login),
+        mine,
+        workshop,
     };
     let l = lang;
     // The tracks the chips offer, in the catalog's order.
-    let workshop = StoredValue::new(workshop);
     let all = Memo::new(move |_| {
         screen.with(|s| {
             s.as_ref()
-                .map(|s| workshop.with_value(|w| tracks(s, w)))
+                .map(|s| workshop.with_value(|w| tracks(s, w, mine)))
                 .unwrap_or_default()
         })
     });
@@ -276,11 +282,12 @@ fn body(ctx: Ctx) -> AnyView {
     {
         let name = t(l, &format!("track-{}", track.id()));
         match tab {
-            BuildTab::Project => match project_tab(screen, track) {
+            BuildTab::Project => match tab_of(ctx, screen, track) {
                 ProjectTab::Linked(project) => linked_view(ctx, project).into_any(),
                 ProjectTab::NotLinked => {
                     not_linked_view(ctx, track, &name, screen.retry_at.as_deref()).into_any()
                 }
+                ProjectTab::NoProject => no_project_view(l, &name).into_any(),
                 ProjectTab::Dormant => view! {
                     <div class="empty dorm">
                         <span class="ins" inner_html=pixel::hammer(4)></span>
@@ -302,7 +309,7 @@ fn body(ctx: Ctx) -> AnyView {
             .into_any(),
             // Task 20 lists the incidents; for now only what the tab is.
             BuildTab::OnCall => {
-                if matches!(project_tab(screen, track), ProjectTab::Linked(_)) {
+                if matches!(tab_of(ctx, screen, track), ProjectTab::Linked(_)) {
                     view! { <p class="intro">{t(l, "oncall-intro")}</p> }.into_any()
                 } else {
                     view! {
@@ -318,6 +325,29 @@ fn body(ctx: Ctx) -> AnyView {
                 }
             }
         }
+    }
+}
+
+/// The Project tab of `track` for this panel's account.
+fn tab_of(ctx: Ctx, screen: &BuildScreen, track: Track) -> ProjectTab<'_> {
+    ctx.workshop
+        .with_value(|w| project_tab(screen, track, ctx.mine, w))
+}
+
+/// The account's own track has no project yet: what build mode is and
+/// that this track has nothing to link, with no template to create from.
+fn no_project_view(l: Lang, track_name: &str) -> impl IntoView {
+    let text = t_args(
+        l,
+        "build-refused-no-project",
+        &[("track", Arg::Text(track_name))],
+    );
+    view! {
+        <p class="intro">{t(l, "build-intro")}</p>
+        <p class="ferr" role="alert">
+            <Icon paths=FAILED_ICON />
+            <span>{text}</span>
+        </p>
     }
 }
 
