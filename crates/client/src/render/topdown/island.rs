@@ -656,7 +656,7 @@ mod tests {
         // The scene steps them on the layer of life's clock, each kind at
         // its own pace; braziers each with their own phase.
         for map in [island(), arena()] {
-            let stage = scene::stage(map, map.spawn().is_none(), false);
+            let stage = scene::stage(map, map.spawn().is_none(), false, None);
             for p in &stage.placed {
                 let o = &map.objects()[p.object];
                 let (x, y) = (i32::from(o.origin.x), i32::from(o.origin.y));

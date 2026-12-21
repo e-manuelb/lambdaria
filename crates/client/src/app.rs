@@ -16,14 +16,17 @@ use leptos::task::spawn_local;
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{HtmlElement, KeyboardEvent};
 
+use lambdaria_shared::build::{BuildProfile, BuildScreen};
 use lambdaria_shared::content::{BossId, IslandRef, MasterId, Track as ContentTrack};
 use lambdaria_shared::lesson::{LessonView, MasterOutline, Outline, TechniqueView};
 use lambdaria_shared::progress::{self as rules, Progress};
-use lambdaria_shared::protocol::{ClientMsg, Gesture, RoomKind, SailRefusal, ServerMsg};
+use lambdaria_shared::protocol::{ClientMsg, Gesture, PlayerId, RoomKind, SailRefusal, ServerMsg};
 use lambdaria_shared::world::{Place, Visitor};
 
 use crate::api::{self, Me, MeAnswer};
 use crate::arena::{self, Back, BattleFrom, Dais, DoorState};
+use crate::build::entry_visible;
+use crate::build_profile::{own_profile, reported_repo};
 use crate::chat_log::{ChatLog, Gate, WIDE_PX};
 use crate::content::{self, ContentCache};
 use crate::crossing;
@@ -34,7 +37,7 @@ use crate::net::{self, ConnStatus, Link, SERVER_URL};
 use crate::receipts::{self, Claimed};
 use crate::safety::{REPORT_TIMEOUT_MS, Safety};
 use crate::scene::{self, Scene, SceneHud};
-use crate::study::battle::BattlePlay;
+use crate::study::battle::{BattlePlay, Screen as BattleScreen};
 use crate::study::chapter::ChapterPlay;
 use crate::study::{Finished, Study};
 use crate::ui::account_menu::{
@@ -42,6 +45,7 @@ use crate::ui::account_menu::{
 };
 use crate::ui::backpack::{Backpack, BackpackActions, Tab};
 use crate::ui::battle::{Battle, BattleActions, BattleInfo, BossArt, BossArtSlot};
+use crate::ui::build::{Build, Start as BuildStart};
 use crate::ui::catalog::{BOOK_ICON, Catalog, CatalogActions, Drawer, Load, find_master};
 use crate::ui::chat::{ChatPanel, SheetLayout, go_sign_in, page_now_ms, unix_now};
 use crate::ui::crossing::{ArrivalBand, CrossingBand};
@@ -81,15 +85,81 @@ pub fn status_text(lang: Lang, status: &ConnStatus) -> String {
     }
 }
 
-/// The Fluent key of the minimap's title in each room.
+/// The Fluent key of the minimap's title in each room with a fixed name
+/// (the door panel's too). Islands and arenas are named from the content:
+/// see `place_label`.
 pub fn minimap_title(room: RoomKind) -> &'static str {
     match room {
-        RoomKind::Plaza => "minimap-plaza",
         RoomKind::StudyRoom => "minimap-study-room",
-        // Islands and arenas (ADR 040) get their own titles, from the
-        // content, in M4 Task 9; no server sends them before Task 7.
-        RoomKind::Island | RoomKind::Arena => "minimap-plaza",
+        RoomKind::Plaza | RoomKind::Island | RoomKind::Arena => "minimap-plaza",
     }
+}
+
+/// The place's name under the minimap: "Lambda Plaza", "JVM Island",
+/// "Arena · JVM Island". `island` is the island's name from the content,
+/// in `lang`; while the outline is on its way there is none, and the title
+/// stays empty rather than name the wrong place.
+pub fn place_label(lang: Lang, room: RoomKind, island: Option<&str>) -> String {
+    // Book ch. 6 (match on a tuple): the room and whether the name is
+    // known, matched together; `_` takes whatever is left.
+    match (room, island) {
+        (RoomKind::Island, Some(name)) => island_place(lang, name),
+        (RoomKind::Arena, Some(name)) => {
+            let place = island_place(lang, name);
+            t_args(lang, "place-arena", &[("place", Arg::Text(&place))])
+        }
+        (RoomKind::Island | RoomKind::Arena, None) => String::new(),
+        (RoomKind::Plaza | RoomKind::StudyRoom, _) => t(lang, minimap_title(room)),
+    }
+}
+
+/// Which kind of place the minimap shows: the scene says plaza or study
+/// room from the map it draws; the last `Welcome` says whether that is an
+/// island (`on_island`) or an island's arena (`at_island`: the island of
+/// the island or arena you are in).
+pub fn minimap_room(scene_room: RoomKind, on_island: bool, at_island: bool) -> RoomKind {
+    match (scene_room, on_island, at_island) {
+        (RoomKind::StudyRoom, _, _) => RoomKind::StudyRoom,
+        (_, true, _) => RoomKind::Island,
+        (_, false, true) => RoomKind::Arena,
+        (room, false, false) => room,
+    }
+}
+
+/// The phone's gesture buttons, from the screen's bottom in CSS pixels:
+/// 52 px squares 12 px above the edge (`.gest` in `index.html`), plus a
+/// gap.
+pub const GESTURE_STRIP: f64 = 72.0;
+
+/// How much of the screen's bottom the camera keeps the map out of: the
+/// open chat sheet and its keyboard, or on a phone without the sheet the
+/// gesture buttons, so the pier and the boat show whole above them.
+pub fn bottom_inset(layout: SheetLayout, wide: bool) -> f64 {
+    if layout.sheet > 0.0 || layout.keyboard > 0.0 {
+        layout.sheet + layout.keyboard
+    } else if wide {
+        0.0
+    } else {
+        GESTURE_STRIP
+    }
+}
+
+/// Whether the window is a computer's (`WIDE_PX` or wider) right now.
+/// The open card's build profile, when the one loaded is for player `id`
+/// (a late answer for a card already closed is for someone else).
+fn card_profile(loaded: &Option<(PlayerId, BuildProfile)>, id: PlayerId) -> Option<&BuildProfile> {
+    loaded
+        .as_ref()
+        .filter(|(of, _)| *of == id)
+        .map(|(_, profile)| profile)
+}
+
+fn wide_now() -> bool {
+    window()
+        .inner_width()
+        .ok()
+        .and_then(|w| w.as_f64())
+        .is_some_and(|w| w >= WIDE_PX)
 }
 
 /// The minimap's button label: what a tap does next.
@@ -113,12 +183,12 @@ struct ArenaView {
 /// The minimap in the top-right corner (HUD sheet, M1.5 Task 3): the whole
 /// panel is a button; a tap collapses it to a 44 px button with a map icon,
 /// and back. The scene paints the canvas (`scene.rs`).
+///
+/// `title` is the place's name under the map (`place_label`); a long one
+/// wraps to two lines at the panel's width and stops there with an
+/// ellipsis (`index.html`).
 #[component]
-fn Minimap(
-    lang: RwSignal<Lang>,
-    room: ReadSignal<RoomKind>,
-    canvas: NodeRef<Canvas>,
-) -> impl IntoView {
+fn Minimap(lang: RwSignal<Lang>, title: Signal<String>, canvas: NodeRef<Canvas>) -> impl IntoView {
     let (collapsed, set_collapsed) = signal(false);
     view! {
         <button
@@ -132,7 +202,9 @@ fn Minimap(
             on:click=move |_| set_collapsed.update(|c| *c = !*c)
         >
             <canvas node_ref=canvas></canvas>
-            <span class="mt">{move || t(lang.get(), minimap_title(room.get()))}</span>
+            // A long name is cut to two lines (`index.html`); `title`
+            // keeps it whole for a hover and for assistive technology.
+            <span class="mt" title=move || title.get()>{move || title.get()}</span>
             // Two stacked diamonds and a coral dot: the collapsed icon.
             <svg class="mi" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
                 stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -246,6 +318,8 @@ enum Lessons {
     Review(Box<MasterOutline>),
     /// A boss battle (M3 Task 19), and whether its stage is at night.
     Battle(Box<BattleInfo>, bool),
+    /// Build mode's panel (M4.5 Task 10), opening as `BuildStart` says.
+    Build(Box<BuildStart>),
 }
 
 /// What `e` asks of the windows over the game: the L key opens the
@@ -297,6 +371,21 @@ fn take_login_notice() -> Option<Notice> {
 }
 
 /// The page's address without its `#fragment`.
+/// `?arena=` (debug builds only) draws a made-up progress in the arena.
+#[cfg(debug_assertions)]
+fn forced_arena_progress(outline: &Outline, island: &IslandRef) -> Option<Progress> {
+    let query = window().location().search().unwrap_or_default();
+    crate::debug::arena_progress(&query, outline, island)
+}
+
+/// Release builds have no `debug` module: the arena always shows your
+/// real progress. A function (not a `let forced = None;`) keeps clippy's
+/// `unnecessary_literal_unwrap` quiet at the call site.
+#[cfg(not(debug_assertions))]
+fn forced_arena_progress(_outline: &Outline, _island: &IslandRef) -> Option<Progress> {
+    None
+}
+
 fn url_without_hash() -> String {
     let location = window().location();
     format!(
@@ -362,6 +451,48 @@ pub fn App() -> impl IntoView {
     // lesson are shared through `Rc`, which stays on the page's thread.
     let study = RwSignal::new(Study::default());
     let track = RwSignal::new(None::<ContentTrack>);
+    // Build mode (M4.5 Task 10): the answer of `GET /me/build` for an
+    // account (`None` before it, for a guest, or when it failed), and the
+    // tracks with workshop exercises (Task 17; none yet). The HUD shows
+    // the Project button only when one of them has something to show.
+    let build = RwSignal::new(None::<BuildScreen>);
+    let workshop = RwSignal::new(Vec::<ContentTrack>::new());
+    // Build mode on the profile (M4.5 Task 11): the account's own, read
+    // from its project screen, and the open card's, from
+    // `GET /build/profile/{handle}` with the id it is for.
+    let own_build = Memo::new(move |_| build.with(|b| b.as_ref().map(own_profile)));
+    let card_build = RwSignal::new(None::<(PlayerId, BuildProfile)>);
+    // Each time a card opens, an account asks for that player's profile;
+    // a guest sees none (the server keeps build mode to accounts).
+    Effect::new(move |_| {
+        let Some(Pop::Card(picked)) = pop.get() else {
+            return;
+        };
+        card_build.set(None);
+        if account.with_untracked(Option::is_none) {
+            return;
+        }
+        let id = picked.id;
+        // `?social&cardBuild=` (debug.rs): a made-up profile instead.
+        #[cfg(debug_assertions)]
+        {
+            let query = window().location().search().unwrap_or_default();
+            if let Some(profile) = crate::debug::card_build(&query) {
+                card_build.set(Some((id, profile)));
+                return;
+            }
+        }
+        spawn_local(async move {
+            let base = api::api_base(SERVER_URL);
+            if let Ok(Some(profile)) = api::get_build_profile(&base, id.0).await {
+                card_build.set(Some((id, profile)));
+            }
+        });
+    });
+    let build_entry = Memo::new(move |_| {
+        let guest = account.with(Option::is_none);
+        build.with(|b| workshop.with(|w| entry_visible(guest, b.as_ref(), w)))
+    });
     let lessons = RwSignal::new(None::<Lessons>);
     let cache: StoredValue<ContentCache, LocalStorage> =
         StoredValue::new_local(ContentCache::default());
@@ -381,6 +512,12 @@ pub fn App() -> impl IntoView {
     let battle_play = RwSignal::new(None::<BattlePlay>);
     // Where the battle was opened from: its "Back" returns there.
     let battle_from = StoredValue::new(BattleFrom::Catalog);
+    // A `BossStarted` no battle screen waits for: the screen for it opens
+    // further down (`start_battle`'s neighbour), then takes the frame.
+    let server_fight = RwSignal::new(None::<ServerMsg>);
+    // The boss whose battle was closed before the server's `BossStarted`
+    // came: that late answer opens nothing.
+    let left_waiting = StoredValue::new(None::<BossId>);
     let boss_art: BossArtSlot = StoredValue::new_local(BossArt::default());
     let welcomes = StoredValue::new(0_u32);
     let progress_seen = StoredValue::new(false);
@@ -730,12 +867,13 @@ pub fn App() -> impl IntoView {
             }
         });
     });
-    // The camera keeps the player above the phone's chat sheet.
+    // The camera keeps the player above the phone's chat sheet, or its
+    // gesture buttons.
     Effect::new(move |_| {
         let l = layout.get();
         scene_slot.with_value(|scene| {
             if let Some(scene) = scene {
-                scene.set_bottom_inset(l.sheet + l.keyboard);
+                scene.set_bottom_inset(bottom_inset(l, wide_now()));
             }
         });
     });
@@ -852,11 +990,21 @@ pub fn App() -> impl IntoView {
             // told, and a guest keeps its receipt.
             ServerMsg::BossStarted { boss, .. } => {
                 fighting.set_value(Some(boss.clone()));
-                battle_play.update(|p| {
-                    if let Some(p) = p {
-                        p.on_server(&msg);
-                    }
-                });
+                // The server is the judge of which fight is on: a fight no
+                // screen waits for (a catalog re-fight after the arena's
+                // last victory) gets its own screen.
+                if left_waiting.get_value().as_ref() == Some(boss) {
+                    left_waiting.set_value(None);
+                } else if battle_play.with_untracked(|p| BattlePlay::needs_screen(p.as_ref(), boss))
+                {
+                    server_fight.set(Some(msg.clone()));
+                } else {
+                    battle_play.update(|p| {
+                        if let Some(p) = p {
+                            p.on_server(&msg);
+                        }
+                    });
+                }
             }
             ServerMsg::BossTurn { .. }
             | ServerMsg::BossResult { .. }
@@ -1087,6 +1235,7 @@ pub fn App() -> impl IntoView {
                         id: p.id,
                         name: p.name.clone(),
                         msg,
+                        repo: None,
                     })));
                 }
                 let gabi = || {
@@ -1159,6 +1308,27 @@ pub fn App() -> impl IntoView {
                     notices.update(|n| n.push(notice));
                 }
             }
+            // `?build=<state>` (debug.rs): a made-up account and
+            // build-mode screen, and the panel in that state.
+            let now = (web_sys::js_sys::Date::now() / 1000.0) as i64;
+            if let Some((screen, shops, start)) = crate::debug::build_demo(&query, now) {
+                if account.with_untracked(Option::is_none) {
+                    account.set(Some(Account {
+                        name: crate::debug::ACCOUNT_NAME.to_string(),
+                        login: crate::debug::ACCOUNT_LOGIN.to_string(),
+                    }));
+                }
+                if let Some(mine) = crate::debug::build_demo_track(&query) {
+                    track.set(Some(mine));
+                } else if track.get_untracked().is_none() {
+                    track.set(Some(ContentTrack::Rust));
+                }
+                build.set(Some(screen));
+                workshop.set(shops);
+                if let Some(start) = start {
+                    lessons.set(Some(Lessons::Build(Box::new(start))));
+                }
+            }
             if let Some(done) = crate::debug::chapter_done(&query) {
                 study.update(|s| {
                     s.apply(&done);
@@ -1228,6 +1398,17 @@ pub fn App() -> impl IntoView {
         // language is set first so the "moved" notice speaks the account's.
         lang.set(chosen);
         claim(false, Box::new(move || play(chosen)));
+        // The project screen's state, for the HUD's Project button. A
+        // debug build's `?build=` view brings its own (`debug.rs`).
+        #[cfg(debug_assertions)]
+        if crate::debug::has_build_demo(&window().location().search().unwrap_or_default()) {
+            return;
+        }
+        spawn_local(async move {
+            if let Ok(screen) = api::get_build(&api::api_base(SERVER_URL)).await {
+                build.set(Some(screen));
+            }
+        });
     };
 
     // A master's lesson, fetched when its dialogue opens (spec 12.4) and
@@ -1340,7 +1521,14 @@ pub fn App() -> impl IntoView {
                 on_master: master_from_map,
                 on_mark: fight_from_mark,
             };
-            scene_slot.set_value(scene::start(canvas, minimap, to_hud));
+            let scene = scene::start(canvas, minimap, to_hud);
+            // The phone's buttons are there from the start, before any
+            // sheet opens.
+            // Book ch. 6 (`if let`): only a scene that started.
+            if let Some(scene) = &scene {
+                scene.set_bottom_inset(bottom_inset(layout.get_untracked(), wide_now()));
+            }
+            scene_slot.set_value(scene);
             // `?map=<id>` and `?artSheet` in a debug build need no server:
             // no entry screen and no connection (`debug.rs`).
             #[cfg(debug_assertions)]
@@ -1351,8 +1539,10 @@ pub fn App() -> impl IntoView {
                 if let Some(island) =
                     crate::debug::forced_island(&window().location().search().unwrap_or_default())
                 {
-                    if crate::scene::parse_map(&window().location().search().unwrap_or_default())
-                        == Some(lambdaria_shared::map::ISLAND_JVM)
+                    let forced =
+                        crate::scene::parse_map(&window().location().search().unwrap_or_default());
+                    if forced == Some(lambdaria_shared::map::ISLAND_JVM)
+                        || forced == Some(lambdaria_shared::map::ISLAND_GENERIC)
                     {
                         here.set(Some(island.clone()));
                     }
@@ -1473,6 +1663,8 @@ pub fn App() -> impl IntoView {
             Pop::Card(picked) => (picked.id, picked.name, None),
             Pop::Menu(line) => (line.id, line.name, Some(line.quote)),
         };
+        // The repository link the card showed, so the report covers it.
+        let repo = card_build.with_untracked(|c| reported_repo(card_profile(c, id)));
         match action.ask() {
             Some(ask) => {
                 let is_guest = guest.get_untracked();
@@ -1486,6 +1678,7 @@ pub fn App() -> impl IntoView {
                 id,
                 name,
                 msg: quote,
+                repo,
             }))),
         }
     };
@@ -1589,6 +1782,12 @@ pub fn App() -> impl IntoView {
         }
         load_techniques();
     };
+    // Build mode's panel (M4.5 Task 10), on the Project tab.
+    let open_build = move |start: BuildStart| {
+        pop.set(None);
+        menu_open.set(false);
+        lessons.set(Some(Lessons::Build(Box::new(start))));
+    };
     // Starts the spaced review of `head` on the server, in the IDE frame;
     // its lesson loads for the chapters of the failed ending.
     let start_review = move |head: MasterOutline| {
@@ -1610,6 +1809,17 @@ pub fn App() -> impl IntoView {
         });
     });
     let drawer: Drawer = StoredValue::new_local(draw_portrait);
+    // Leaves the fight on the server, if one is on or asked for.
+    let leave_fight = move || {
+        battle_play.with_untracked(|p| {
+            if let Some(p) = p.as_ref().filter(|p| p.in_fight()) {
+                send_study.run(ClientMsg::LeaveBoss);
+                if *p.screen() == BattleScreen::Waiting {
+                    left_waiting.set_value(Some(p.boss().clone()));
+                }
+            }
+        });
+    };
     let close_lessons = Callback::new(move |()| {
         // Closing the IDE drops the chapter on the server too.
         if let Some(msg) = chapter_play.with_untracked(|p| p.as_ref().and_then(ChapterPlay::leave))
@@ -1618,15 +1828,15 @@ pub fn App() -> impl IntoView {
         }
         chapter_play.set(None);
         // Closing the battle leaves the fight on the server.
-        if battle_play.with_untracked(|p| p.as_ref().is_some_and(BattlePlay::in_fight)) {
-            send_study.run(ClientMsg::LeaveBoss);
-        }
+        leave_fight();
         battle_play.set(None);
         lessons.set(None);
     });
     // Starts the fight against `boss` on the server, on its screen. A boss
     // still locked is refused, and the screen lists what is missing.
-    let start_battle = move |boss: BossId, from: BattleFrom| {
+    // `started` is the server's `BossStarted` when it began the fight
+    // without this screen asking: nothing is sent then.
+    let start_battle = move |boss: BossId, from: BattleFrom, started: Option<ServerMsg>| {
         let info = outline.with_untracked(|o| match o {
             Load::Ready(o) => BattleInfo::find(o, &boss),
             _ => None,
@@ -1639,28 +1849,48 @@ pub fn App() -> impl IntoView {
                 .as_ref()
                 .is_some_and(|scene| scene.is_night(page_now_ms()))
         });
-        let (mut play, msg) = BattlePlay::start(boss);
-        if !send_study.run(msg) {
+        let (mut play, msg) = match &started {
+            Some(_) => (BattlePlay::following(boss), None),
+            None => {
+                let (play, msg) = BattlePlay::start(boss);
+                (play, Some(msg))
+            }
+        };
+        if msg.is_some_and(|msg| !send_study.run(msg)) {
             play.on_disconnect();
         }
+        if let Some(started) = &started {
+            play.on_server(started);
+        }
+        left_waiting.set_value(None);
         battle_play.set(Some(play));
         battle_from.set_value(from);
         lessons.set(Some(Lessons::Battle(Box::new(info), night)));
         load_techniques();
     };
+    // A fight the server started that no screen waited for: its screen
+    // opens on it, and "Back" goes to the catalog.
+    Effect::new(move |_| {
+        if let Some(started) = server_fight.get() {
+            server_fight.set(None);
+            if let ServerMsg::BossStarted { boss, .. } = &started {
+                start_battle(boss.clone(), BattleFrom::Catalog, Some(started.clone()));
+            }
+        }
+    });
     // A fight asked for on the arena's mark: its battle, whose "Back"
     // returns to the arena.
     Effect::new(move |_| {
         if let Some(boss) = mark_fight.get() {
             mark_fight.set(None);
-            start_battle(boss, BattleFrom::Mark);
+            start_battle(boss, BattleFrom::Mark, None);
         }
     });
     // Book ch. 13 (closures as handlers): each callback is a closure the
     // catalog or the dialogue calls; it captures only `Copy` handles.
     let catalog_actions = CatalogActions {
         open_master,
-        fight: Callback::new(move |boss| start_battle(boss, BattleFrom::Catalog)),
+        fight: Callback::new(move |boss| start_battle(boss, BattleFrom::Catalog, None)),
         retry: Callback::new(move |()| load_outline()),
         sign_in: on_sign_in,
         close: close_lessons,
@@ -1668,9 +1898,7 @@ pub fn App() -> impl IntoView {
         art: boss_art,
     };
     let to_catalog = Callback::new(move |()| {
-        if battle_play.with_untracked(|p| p.as_ref().is_some_and(BattlePlay::in_fight)) {
-            send_study.run(ClientMsg::LeaveBoss);
-        }
+        leave_fight();
         battle_play.set(None);
         open_catalog();
     });
@@ -1781,6 +2009,9 @@ pub fn App() -> impl IntoView {
                 match window_key(&e) {
                     KeyIntent::OpenLessons => open_catalog(),
                     KeyIntent::OpenBackpack => open_backpack(Tab::Techniques),
+                    KeyIntent::OpenProject if build_entry.get_untracked() => {
+                        open_build(BuildStart::default())
+                    }
                     _ => {}
                 }
             }
@@ -1817,6 +2048,23 @@ pub fn App() -> impl IntoView {
             .and_then(|w| w.as_f64())
             .is_some_and(|w| w >= WIDE_PX)
     };
+    // The minimap's title (M4 Task 16): the place you are in, named in
+    // your language; it follows the room, the island and the outline.
+    // The player card names the same place.
+    let minimap_place = Signal::derive(move || {
+        let l = lang.get();
+        let island = arena_island.get();
+        let kind = minimap_room(room.get(), here.with(Option::is_some), island.is_some());
+        let name = island.and_then(|island| {
+            outline.with(|o| match o {
+                Load::Ready(o) => {
+                    crate::ui::backpack::island_of(o, &island).map(|(i, _)| i.name.clone())
+                }
+                _ => None,
+            })
+        });
+        place_label(l, kind, name.as_deref())
+    });
     // Book ch. 6 (match): the card or the menu, each with the actions it
     // offers as you see that player now (`Signal::derive` follows the
     // server's `Hidden` and the chat access).
@@ -1837,10 +2085,12 @@ pub fn App() -> impl IntoView {
                 let model = Signal::derive(move || {
                     card_model(guest.get(), safety.with(|s| s.standing(id)))
                 });
+                let profile =
+                    Signal::derive(move || card_build.with(|c| card_profile(c, id).cloned()));
                 view! {
-                    <PlayerCard lang=lang picked=picked room=room model=model wide=wide
+                    <PlayerCard lang=lang picked=picked place=minimap_place model=model wide=wide
                         portrait=portrait on_action=on_action on_sign_in=on_sign_in
-                        on_close=Callback::new(move |()| pop.set(None)) />
+                        on_close=Callback::new(move |()| pop.set(None)) profile=profile />
                 }
                 .into_any()
             }
@@ -1885,7 +2135,8 @@ pub fn App() -> impl IntoView {
             });
             view! {
                 <AccountMenu lang=lang account=account state=menu_state wide=is_wide()
-                    on_close=close_menu on_leave=on_leave on_toast=on_undone />
+                    on_close=close_menu on_leave=on_leave on_toast=on_undone
+                    profile=Signal::from(own_build) />
             }
         })
     };
@@ -1912,8 +2163,11 @@ pub fn App() -> impl IntoView {
                 <div class="lsn-row" class:solo=move || account.with(Option::is_none)>
                     <button class="gb lsn" type="button" aria-haspopup="dialog"
                         aria-expanded=move || {
-                            matches!(lessons.get(), Some(l) if !matches!(l, Lessons::Backpack(_)))
-                                .to_string()
+                            matches!(
+                                lessons.get(),
+                                Some(l) if !matches!(l, Lessons::Backpack(_) | Lessons::Build(_))
+                            )
+                            .to_string()
                         }
                         aria-label=move || t(lang.get(), "hud-lessons") aria-keyshortcuts="L"
                         on:click=move |_| open_catalog()>
@@ -1930,6 +2184,22 @@ pub fn App() -> impl IntoView {
                         <kbd aria-hidden="true">"B"</kbd>
                         {move || badge.get().map(|n| view! { <b class="bdg" aria-hidden="true">{n}</b> })}
                     </button>
+                    // The Project button (M4.5 Task 10): accounts only, and
+                    // only when a track has a project or workshop exercises.
+                    {move || build_entry.get().then(|| view! {
+                        <button class="gb prj" type="button" aria-haspopup="dialog"
+                            aria-expanded=move || {
+                                matches!(lessons.get(), Some(Lessons::Build(_))).to_string()
+                            }
+                            aria-label=move || t(lang.get(), "hud-build")
+                            title=move || t(lang.get(), "hud-build-label")
+                            aria-keyshortcuts="P"
+                            on:click=move |_| open_build(BuildStart::default())>
+                            <span class="bi" inner_html=pixel::hammer(2)></span>
+                            <span class="lbl">{move || t(lang.get(), "hud-build")}</span>
+                            <kbd aria-hidden="true">"P"</kbd>
+                        </button>
+                    })}
                 </div>
             }
         })
@@ -1980,6 +2250,16 @@ pub fn App() -> impl IntoView {
                     <Review lang=lang.get_untracked() title=head.title.clone() npc=head.npc.clone()
                         lesson=lesson mine=mine play=chapter_play send=send_study
                         on_close=close_lessons on_chapter=on_chapter />
+                }
+                .into_any()
+            }
+            Lessons::Build(start) => {
+                let login = account
+                    .with_untracked(|a| a.as_ref().map(|a| a.login.clone()).unwrap_or_default());
+                view! {
+                    <Build lang=lang.get_untracked() screen=build
+                        workshop=workshop.get_untracked() mine=mine login=login start=*start
+                        on_close=close_lessons />
                 }
                 .into_any()
             }
@@ -2066,15 +2346,7 @@ pub fn App() -> impl IntoView {
             return None;
         };
         let guest = account.with(Option::is_none);
-        // `?arena=` (debug builds only) draws a made-up progress.
-        #[cfg(debug_assertions)]
-        let forced = crate::debug::arena_progress(
-            &window().location().search().unwrap_or_default(),
-            &o,
-            &island,
-        );
-        #[cfg(not(debug_assertions))]
-        let forced: Option<Progress> = None;
+        let forced = forced_arena_progress(&o, &island);
         let visitor = if guest && forced.is_none() {
             Visitor::Guest
         } else {
@@ -2299,7 +2571,7 @@ pub fn App() -> impl IntoView {
                 // makes this text update whenever `status` changes.
                 <p class="status" role="status">{move || status_text(lang.get(), &status.get())}</p>
             </header>
-            <Minimap lang=lang room=room canvas=minimap />
+            <Minimap lang=lang title=minimap_place canvas=minimap />
             <Gestures lang=lang hud=hud scene=scene_slot />
             // The notice of a refused door, above the buttons; it fades in
             // and out with CSS (index.html).
@@ -2355,6 +2627,53 @@ mod tests {
         );
         assert_eq!(t(Lang::Pt, minimap_label(false)), "Esconder mapa");
         assert_eq!(t(Lang::En, minimap_label(true)), "Show map");
+    }
+
+    // Book ch. 11 (tests): the title under the minimap, for each place
+    // and in both languages; the island's name comes from the content.
+    #[test]
+    fn place_label_for_each_place() {
+        let cases = [
+            (Lang::En, RoomKind::Plaza, None, "Lambda Plaza"),
+            (Lang::Pt, RoomKind::Plaza, None, "Praça Lambda"),
+            (Lang::En, RoomKind::StudyRoom, None, "Rust Academy"),
+            (Lang::Pt, RoomKind::StudyRoom, None, "Academia Rust"),
+            (Lang::En, RoomKind::Island, Some("JVM"), "JVM Island"),
+            (Lang::Pt, RoomKind::Island, Some("JVM"), "Ilha JVM"),
+            (Lang::En, RoomKind::Arena, Some("JVM"), "Arena · JVM Island"),
+            (Lang::Pt, RoomKind::Arena, Some("JVM"), "Arena · Ilha JVM"),
+            // The outline is still on its way: no name yet, nothing wrong.
+            (Lang::En, RoomKind::Island, None, ""),
+            (Lang::Pt, RoomKind::Arena, None, ""),
+        ];
+        for (lang, room, island, want) in cases {
+            assert_eq!(place_label(lang, room, island), want, "{room:?} {island:?}");
+        }
+        // Which place that is: the scene's room, then the last `Welcome`.
+        let plaza = RoomKind::Plaza;
+        assert_eq!(minimap_room(plaza, false, false), RoomKind::Plaza);
+        assert_eq!(
+            minimap_room(RoomKind::StudyRoom, false, false),
+            RoomKind::StudyRoom
+        );
+        assert_eq!(minimap_room(plaza, true, true), RoomKind::Island);
+        assert_eq!(minimap_room(plaza, false, true), RoomKind::Arena);
+    }
+
+    #[test]
+    fn camera_keeps_the_map_above_the_phone_buttons() {
+        let none = SheetLayout::default();
+        // A phone with no sheet: the gesture buttons' strip.
+        assert_eq!(bottom_inset(none, false), GESTURE_STRIP);
+        // A computer: nothing changes.
+        assert_eq!(bottom_inset(none, true), 0.0);
+        // An open sheet (the buttons sit on it) and its keyboard.
+        let sheet = SheetLayout {
+            sheet: 300.0,
+            keyboard: 200.0,
+            typing: true,
+        };
+        assert_eq!(bottom_inset(sheet, false), 500.0);
     }
 
     #[test]

@@ -60,6 +60,8 @@ async fn migrations_apply_on_empty_db(pool: PgPool) {
         "boss_victories",
         "server_keys",
         "reviews",
+        "build_projects",
+        "build_results",
         "_sqlx_migrations",
     ] {
         assert!(
@@ -69,7 +71,7 @@ async fn migrations_apply_on_empty_db(pool: PgPool) {
     }
     assert_eq!(
         applied(&pool).await,
-        vec![1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+        vec![1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     );
 }
 
@@ -80,7 +82,7 @@ async fn migrations_are_idempotent(pool: PgPool) {
     db::migrate(&pool).await.unwrap();
     assert_eq!(
         applied(&pool).await,
-        vec![1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+        vec![1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     );
 }
 
@@ -99,7 +101,7 @@ async fn old_binary_ignores_newer_migration(pool: PgPool) {
     newer.run(&pool).await.unwrap();
     assert_eq!(
         applied(&pool).await,
-        vec![1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 9999]
+        vec![1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 9999]
     );
 
     // A strict migrator built from the first N files refuses that database...
@@ -191,12 +193,12 @@ async fn backfill_gives_each_old_account_one_github_identity(pool: PgPool) {
     let alice = insert_old_account(&pool, 101, "alice").await;
     let dev = insert_old_account(&pool, -42, "dev-bob").await;
 
-    // The new server starts and applies every later migration, up to 0014,
-    // which drops the GitHub columns the backfill read.
+    // The new server starts and applies every later migration, among them
+    // 0014, which drops the GitHub columns the backfill read.
     db::migrate(&pool).await.unwrap();
     assert_eq!(
         applied(&pool).await,
-        vec![1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]
+        vec![1, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
     );
 
     assert_eq!(
@@ -300,4 +302,113 @@ async fn accounts_has_no_github_columns(pool: PgPool) {
     .await
     .unwrap();
     assert_eq!(indexes, 0);
+}
+
+// ---------------------------------------------------------------------------
+// Swift's track cleared (C9 Task 0, ADR 040): migration 0015.
+// ---------------------------------------------------------------------------
+
+/// A migrator with every migration up to `last`. The files are copied into
+/// a directory of their own, as in [`migrator_up_to_0001`], so their
+/// checksums are the real ones.
+async fn migrator_up_to(last: u32, dir_name: &str) -> Migrator {
+    let source = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/migrations"));
+    let dir = std::env::temp_dir().join(dir_name);
+    std::fs::create_dir_all(&dir).unwrap();
+    for entry in std::fs::read_dir(source).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_str().unwrap().to_string();
+        let version: u32 = name[..4].parse().unwrap();
+        if version <= last {
+            std::fs::copy(&path, dir.join(&name)).unwrap();
+        }
+    }
+    let migrator = Migrator::new(dir.as_path()).await;
+    std::fs::remove_dir_all(&dir).unwrap();
+    migrator.unwrap()
+}
+
+#[sqlx::test(migrations = false)]
+async fn swift_track_becomes_no_track(pool: PgPool) {
+    let dir = format!("lambdaria-up-to-0014-{}", std::process::id());
+    // Up to 0014: the schema before Ruby took Swift's slot.
+    migrator_up_to(14, &dir).await.run(&pool).await.unwrap();
+    let swift = insert_account(&pool).await;
+    let java = insert_account(&pool).await;
+    let none = insert_account(&pool).await;
+    for (id, track) in [(swift, Some("swift")), (java, Some("java")), (none, None)] {
+        sqlx::query("UPDATE accounts SET track = $2 WHERE id = $1")
+            .bind(id)
+            .bind(track)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+
+    db::migrate(&pool).await.unwrap();
+
+    let tracks: Vec<(i64, Option<String>)> =
+        sqlx::query_as("SELECT id, track FROM accounts ORDER BY id")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        tracks,
+        vec![
+            (swift, None),
+            (java, Some("java".to_string())),
+            (none, None)
+        ]
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Build mode (M4.5 Task 5): migration 0016 adds two tables and nothing
+// else, so a server from before it keeps working on the new schema.
+// ---------------------------------------------------------------------------
+
+#[sqlx::test(migrations = false)]
+async fn migration_is_expand_only(pool: PgPool) {
+    // Every statement in the file creates something: no DROP, ALTER,
+    // UPDATE or DELETE statement.
+    let sql = include_str!("../migrations/0016_build.sql");
+    let code: String = sql
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("--"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let statements: Vec<&str> = code
+        .split(';')
+        .map(str::trim)
+        .filter(|statement| !statement.is_empty())
+        .collect();
+    assert_eq!(statements.len(), 2, "{statements:?}");
+    for statement in statements {
+        assert!(
+            statement.to_uppercase().starts_with("CREATE TABLE "),
+            "not expand-only: {statement}"
+        );
+    }
+
+    // An account made before 0016 is untouched by it, and the tables a
+    // server from before 0016 reads are all still there.
+    let dir = format!("lambdaria-up-to-0015-{}", std::process::id());
+    migrator_up_to(15, &dir).await.run(&pool).await.unwrap();
+    let before = tables(&pool).await;
+    let account = insert_account(&pool).await;
+
+    db::migrate(&pool).await.unwrap();
+
+    let after = tables(&pool).await;
+    for table in &before {
+        assert!(after.contains(table), "{table} went away: {after:?}");
+    }
+    let added: Vec<&String> = after.iter().filter(|t| !before.contains(t)).collect();
+    assert_eq!(added, ["build_projects", "build_results"]);
+    let (accounts,): (i64,) = sqlx::query_as("SELECT count(*) FROM accounts WHERE id = $1")
+        .bind(account)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(accounts, 1);
 }

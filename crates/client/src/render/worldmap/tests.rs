@@ -21,7 +21,7 @@ fn names(pt: bool) -> Names {
         ("C · C++", "C · C++"),
         ("C#", "C#"),
         ("PHP", "PHP"),
-        ("Swift", "Swift"),
+        ("Ruby", "Ruby"),
     ];
     Names {
         tracks: tracks
@@ -62,7 +62,7 @@ fn guest() -> MapView {
 #[test]
 fn layout_is_deterministic() {
     let geo = geometry();
-    assert_eq!(geo.islands.len(), 1 + 11 + 10 * 8);
+    assert_eq!(geo.islands.len(), 1 + baked::CORE_PIECES + 10 * 8);
     // Every island has land of its own, and the plaza is in the middle.
     for (k, g) in geo.islands.iter().enumerate() {
         assert!(g.max_depth > 0.0, "island {k} has no land");
@@ -230,6 +230,51 @@ fn every_track_has_a_biome_rule() {
 }
 
 #[test]
+fn ruby_tint_differs_from_every_other() {
+    // The approved reference's crimson rose, not Rust's orange red.
+    assert_eq!(tint(Track::Ruby), Rgba::hex(0xe0407e));
+    for track in Track::ALL.into_iter().filter(|t| *t != Track::Ruby) {
+        assert_ne!(tint(track), tint(Track::Ruby), "{track:?}");
+    }
+}
+
+#[test]
+fn ruby_biome_is_red_sandstone_and_hot_springs() {
+    let b = biome(Track::Ruby);
+    assert_eq!(b.ground, Rgba::hex(0xb4623e));
+    assert_eq!(b.sand, Rgba::hex(0xecc8a0));
+    assert_eq!(b.shore, None);
+    assert!(b.cliff);
+    assert_eq!(b.details, &[Detail::Spring, Detail::House, Detail::Spring]);
+    assert_eq!(
+        b.cliff_colors,
+        Some([Rgba::hex(0x5e2620), Rgba::hex(0x84402e)])
+    );
+    assert!(b.upland.is_some());
+    // Every other track keeps the shared cliff and upland colours.
+    for track in Track::ALL.into_iter().filter(|t| *t != Track::Ruby) {
+        assert_eq!(biome(track).cliff_colors, None, "{track:?}");
+        assert_eq!(biome(track).upland, None, "{track:?}");
+    }
+}
+
+#[test]
+fn ruby_big_island_has_a_spot_per_detail() {
+    // The bake gave Swift's big island two spots; Ruby's three details get
+    // the third from the prototype, and the baked two stay first.
+    let k = island_index(Track::Ruby, 0).unwrap();
+    let spots = island_spots(k);
+    assert_eq!(spots.len(), biome(Track::Ruby).details.len());
+    assert_eq!(&spots[..2], baked::ISLANDS[k].spots);
+    // Every other island draws its baked spots.
+    for (j, island) in baked::ISLANDS.iter().enumerate() {
+        if j != k {
+            assert_eq!(island_spots(j), island.spots, "island {j}");
+        }
+    }
+}
+
+#[test]
 fn labels_do_not_overlap() {
     for pt in [true, false] {
         for view in [java_progress(), guest()] {
@@ -340,4 +385,53 @@ fn you_are_here_follows_place() {
     let mut there = view.clone();
     there.here = Here::Island(networking);
     assert_ne!(paint(&there), paint(&view));
+}
+
+#[test]
+fn core_has_twelve_rim_pieces() {
+    // The core's rim is cut into 12 pieces (core Linux Task 2), and the
+    // map draws one island per piece.
+    assert_eq!(baked::CORE_PIECES, 12);
+    assert_eq!(island_count(Track::Core), 12);
+    let rim: Vec<&BakedIsland> = baked::ISLANDS
+        .iter()
+        .filter(|i| i.track == Track::Core && !i.plaza)
+        .collect();
+    assert_eq!(rim.len(), 12);
+    assert!(rim.iter().all(|i| i.relief == Relief::Rim));
+    // The pieces come right after the plaza, and a bridge joins the plaza
+    // to piece 1 and each piece k to piece k + 1.
+    for i in 0..12 {
+        let k = island_index(Track::Core, i).unwrap();
+        assert_eq!(k, 1 + i);
+        assert_eq!(baked::ISLANDS[k].track, Track::Core);
+        assert!(!baked::ISLANDS[k].plaza);
+        assert!(
+            baked::LINKS
+                .iter()
+                .any(|l| l.from == k - 1 && l.to == k && l.kind == LinkKind::Bridge),
+            "no bridge into core piece {}",
+            i + 1
+        );
+    }
+    assert_eq!(island_index(Track::Core, 12), None);
+}
+
+#[test]
+fn island_indexes_do_not_collide() {
+    // Book ch. 8 (hash maps): a `HashSet` holds each index once, so
+    // `insert` returning false means two islands share a baked index.
+    let mut seen = std::collections::HashSet::new();
+    for track in Track::ALL {
+        for i in 0..island_count(track) {
+            let k = island_index(track, i).unwrap();
+            assert!(k < baked::ISLANDS.len(), "{track:?} {i}: {k} out of range");
+            assert_eq!(baked::ISLANDS[k].track, track, "{track:?} {i}: index {k}");
+            assert!(!baked::ISLANDS[k].plaza, "{track:?} {i} is the plaza");
+            assert!(seen.insert(k), "{track:?} {i}: index {k} used twice");
+        }
+        assert_eq!(island_index(track, island_count(track)), None);
+    }
+    // Every baked island but the plaza belongs to exactly one track's slot.
+    assert_eq!(seen.len(), baked::ISLANDS.len() - 1);
 }

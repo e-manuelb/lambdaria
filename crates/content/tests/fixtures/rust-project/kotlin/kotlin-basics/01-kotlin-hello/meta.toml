@@ -1,0 +1,11 @@
+id = "kotlin-hello"
+order = 1
+techniques = []
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "hello.kt"
+role = "example"
+lang = "kotlin"

@@ -194,6 +194,8 @@ async fn world(pool: &PgPool) -> World {
         .execute(pool)
         .await
         .unwrap();
+    // Ana's build project (migration 0016).
+    build_rows(pool, ana).await;
     let ana_line = message(pool, ana, "ana says hi").await;
     let bia_line = message(pool, bia, "bia private words").await;
     // Ana reports Bia; the copy holds both lines.
@@ -279,6 +281,10 @@ async fn rows_naming(pool: &PgPool, id: i64) -> Vec<(&'static str, i64)> {
         (
             "reviews",
             "SELECT count(*) FROM reviews WHERE account_id = $1",
+        ),
+        (
+            "build_projects",
+            "SELECT count(*) FROM build_projects WHERE account_id = $1",
         ),
     ] {
         found.push((table, count(pool, sql, id).await));
@@ -809,4 +815,92 @@ async fn login_after_delete_starts_fresh(pool: PgPool) {
         .await,
         1
     );
+}
+
+// ---------------------------------------------------------------------------
+// Build mode (M4.5 Task 5): the export lists the linked projects and their
+// results; deleting the account removes them through the foreign keys.
+// ---------------------------------------------------------------------------
+
+/// Links a Rust project for `account` with stage 0 passed and incident
+/// `db-pool` open; returns the project's id.
+async fn build_rows(pool: &PgPool, account: i64) -> i64 {
+    let (project,): (i64,) = sqlx::query_as(
+        "INSERT INTO build_projects (account_id, track, repo_id, full_name, default_branch)
+         VALUES ($1, 'rust', 4242, 'ana-gh/ticket-service', 'main')
+         RETURNING id",
+    )
+    .bind(account)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO build_results (project_id, kind, item, status, commit_sha, issue_number, offered_at)
+         VALUES ($1, 'stage', '0', 'passed', 'abc123', NULL, NULL),
+                ($1, 'incident', 'db-pool', 'open', NULL, 7, now())",
+    )
+    .bind(project)
+    .execute(pool)
+    .await
+    .unwrap();
+    project
+}
+
+#[sqlx::test]
+async fn export_lists_build_rows(pool: PgPool) {
+    let (ana, ana_cookie) = account(&pool, "Ana", Lang::Pt, 0).await;
+    let (bia, _) = account(&pool, "Bia", Lang::Pt, 0).await;
+    build_rows(&pool, ana).await;
+    // Bia's project stays out of Ana's export.
+    build_rows(&pool, bia).await;
+    let app = app_with(settings(), Some(pool.clone()));
+
+    let (_, export) = export_of(&app, &ana_cookie).await;
+
+    let projects = export["build_projects"].as_array().unwrap();
+    assert_eq!(projects.len(), 1, "{export}");
+    let project = &projects[0];
+    assert_eq!(project["track"], "rust");
+    assert_eq!(project["repo_id"], 4242);
+    assert_eq!(project["full_name"], "ana-gh/ticket-service");
+    assert_eq!(project["default_branch"], "main");
+    assert_eq!(project["show_on_profile"], false);
+    assert!(project["linked_at"].as_str().unwrap().ends_with('Z'));
+
+    let results = export["build_results"].as_array().unwrap();
+    assert_eq!(results.len(), 2, "{export}");
+    // Ordered by kind, then item: the incident first.
+    assert_eq!(results[0]["kind"], "incident");
+    assert_eq!(results[0]["item"], "db-pool");
+    assert_eq!(results[0]["status"], "open");
+    assert_eq!(results[0]["issue_number"], 7);
+    assert!(results[0]["offered_at"].as_str().unwrap().ends_with('Z'));
+    assert_eq!(results[1]["kind"], "stage");
+    assert_eq!(results[1]["item"], "0");
+    assert_eq!(results[1]["status"], "passed");
+    assert_eq!(results[1]["commit_sha"], "abc123");
+    assert_eq!(results[1]["offered_at"], serde_json::Value::Null);
+    assert!(results[1]["checked_at"].as_str().unwrap().ends_with('Z'));
+    // Each result names its project's track and repository, not an id.
+    assert_eq!(results[1]["track"], "rust");
+}
+
+#[sqlx::test]
+async fn delete_account_removes_build_rows(pool: PgPool) {
+    let (ana, ana_cookie) = account(&pool, "Ana", Lang::Pt, 0).await;
+    let (bia, _) = account(&pool, "Bia", Lang::Pt, 0).await;
+    let ana_project = build_rows(&pool, ana).await;
+    let bia_project = build_rows(&pool, bia).await;
+    let app = app_with(settings(), Some(pool.clone()));
+
+    let response = send(&app, delete_req(Some(&ana_cookie), CONFIRM)).await;
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+
+    const PROJECTS: &str = "SELECT count(*) FROM build_projects WHERE account_id = $1";
+    const RESULTS: &str = "SELECT count(*) FROM build_results WHERE project_id = $1";
+    assert_eq!(count(&pool, PROJECTS, ana).await, 0);
+    assert_eq!(count(&pool, RESULTS, ana_project).await, 0);
+    // Bia's project and results stay.
+    assert_eq!(count(&pool, PROJECTS, bia).await, 1);
+    assert_eq!(count(&pool, RESULTS, bia_project).await, 2);
 }

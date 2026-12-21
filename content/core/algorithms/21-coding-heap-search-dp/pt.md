@@ -103,6 +103,47 @@ public class TopLentos {
 25 = "Só poll() sai em ordem. println(top) mostraria a ordem do array interno."
 ```
 
+```rust name=toplentos.rs
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
+
+fn main() {
+    let fluxo = [
+        ("/extrato", 120),
+        ("/login", 45),
+        ("/pix", 310),
+        ("/saldo", 30),
+        ("/boleto", 210),
+        ("/perfil", 60),
+        ("/pix", 95),
+        ("/extrato", 180),
+    ];
+    let k = 3;
+    let mut top = BinaryHeap::new();
+    for (rota, ms) in fluxo {
+        top.push(Reverse((ms, rota)));
+        if top.len() > k {
+            top.pop();
+        }
+    }
+    for Reverse((ms, rota)) in top.into_sorted_vec() {
+        println!("{rota} {ms}");
+    }
+}
+```
+
+```output
+/pix 310
+/boleto 210
+/extrato 180
+```
+
+```notes
+18 = "`Reverse` inverte o heap de máximo: o topo vira o menor."
+20 = "Sai o mais rápido dos lentos: o topo do heap de mínimo."
+23 = "`into_sorted_vec` põe o mais lento primeiro. Iterar o heap mostra a ordem do array interno."
+```
+
 ```panel
 kind = "list"
 title = "Na vida real"
@@ -167,6 +208,56 @@ medianas: 5.0 10.0 5.0 4.0
 ```notes
 11 = "Garante que tudo de baixo é menor ou igual a tudo de cima."
 19 = "Dois MAX_VALUE somados em int dão a volta e viram negativo."
+```
+
+```rust name=medianfinder.rs
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
+
+struct MedianFinder {
+    baixo: BinaryHeap<i32>,
+    alto: BinaryHeap<Reverse<i32>>,
+}
+
+impl MedianFinder {
+    fn adicionar(&mut self, x: i32) {
+        self.baixo.push(x);
+        let top = self.baixo.pop().unwrap();
+        self.alto.push(Reverse(top));
+        if self.alto.len() > self.baixo.len() {
+            let Reverse(v) = self.alto.pop().unwrap();
+            self.baixo.push(v);
+        }
+    }
+
+    fn mediana(&self) -> f64 {
+        let l = *self.baixo.peek().unwrap();
+        if self.baixo.len() > self.alto.len() {
+            return l as f64;
+        }
+        let Reverse(h) = *self.alto.peek().unwrap();
+        (l as i64 + h as i64) as f64 / 2.0
+    }
+}
+
+fn main() {
+    let mut mf = MedianFinder { baixo: BinaryHeap::new(), alto: BinaryHeap::new() };
+    let mut linha = String::from("medianas:");
+    for x in [5, 15, 1, 3] {
+        mf.adicionar(x);
+        linha += &format!(" {:?}", mf.mediana());
+    }
+    println!("{linha}");
+}
+```
+
+```output
+medianas: 5.0 10.0 5.0 4.0
+```
+
+```notes
+13 = "Garante que tudo de baixo é menor ou igual a tudo de cima."
+26 = "Dois `i32::MAX` somados em `i32` estouram: alargue para `i64` antes."
 ```
 
 ```panel
@@ -276,6 +367,46 @@ menor v = 4
 18 = "mid serve e pode ser a resposta: não descarte."
 ```
 
+```rust name=bananas.rs
+fn horas(pilhas: &[i32], v: i32) -> i64 {
+    pilhas.iter().map(|&p| ((p - 1) / v + 1) as i64).sum()
+}
+
+fn menor_v(pilhas: &[i32], h: i64) -> i32 {
+    let mut lo = 1;
+    let mut hi = *pilhas.iter().max().unwrap();
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2;
+        let t = horas(pilhas, mid);
+        println!("[{lo}, {hi}] v={mid}: {t} h");
+        if t <= h {
+            hi = mid; // serve: tenta menor
+        } else {
+            lo = mid + 1; // nao serve: sobe
+        }
+    }
+    lo
+}
+
+fn main() {
+    let pilhas = [3, 6, 7, 11];
+    println!("menor v = {}", menor_v(&pilhas, 8));
+}
+```
+
+```output
+[1, 11] v=6: 6 h
+[1, 6] v=3: 10 h
+[4, 6] v=5: 8 h
+[4, 5] v=4: 8 h
+menor v = 4
+```
+
+```notes
+2 = "Teto sem float. A soma é `i64` porque 1e5 pilhas de 1e9 com v = 1 estouram `i32`."
+13 = "mid serve e pode ser a resposta: não descarte."
+```
+
 ## armadilha.java
 
 {{quiz:c3-trap-1}}
@@ -380,6 +511,66 @@ dp: 0 1 2 1 1 2 2
 30 = "Cada moeda é testada como a última: é isso que o guloso não faz."
 ```
 
+```rust name=troco.rs
+fn juntar(l: &[usize]) -> String {
+    let partes: Vec<String> = l.iter().map(|c| c.to_string()).collect();
+    format!("({})", partes.join(" + "))
+}
+
+fn guloso(moedas: &[usize], mut valor: usize) -> String {
+    let mut usadas = Vec::new();
+    for &c in moedas.iter().rev() {
+        while c <= valor {
+            valor -= c;
+            usadas.push(c);
+        }
+    }
+    format!("{} {}", usadas.len(), juntar(&usadas))
+}
+
+fn main() {
+    let moedas = [1, 3, 4];
+    let valor = 6;
+    let inf = valor + 1;
+    let mut dp = vec![inf; valor + 1];
+    dp[0] = 0;
+    for v in 1..=valor {
+        for &c in &moedas {
+            if c <= v && dp[v - c] + 1 < dp[v] {
+                dp[v] = dp[v - c] + 1;
+            }
+        }
+    }
+
+    println!("guloso: {}", guloso(&moedas, valor));
+    let celulas: Vec<String> = dp.iter().map(|x| x.to_string()).collect();
+    println!("dp: {}", celulas.join(" "));
+    let mut usadas = Vec::new();
+    let mut v = valor;
+    while v > 0 {
+        for &c in &moedas {
+            if c <= v && dp[v - c] + 1 == dp[v] {
+                usadas.push(c);
+                v -= c;
+                break;
+            }
+        }
+    }
+    println!("otimo: {} {}", dp[valor], juntar(&usadas));
+}
+```
+
+```output
+guloso: 3 (4 + 1 + 1)
+dp: 0 1 2 1 1 2 2
+otimo: 2 (3 + 3)
+```
+
+```notes
+20 = "valor + 1 nunca é resposta real e somar 1 não estoura, ao contrário de `usize::MAX`."
+25 = "Cada moeda é testada como a última: é isso que o guloso não faz."
+```
+
 ```panel
 kind = "text"
 title = "E o guloso?"
@@ -467,4 +658,42 @@ B: 4
 ```notes
 8 = "A troca apaga o passado: as variáveis guardam o total, não as escolhas. Para dizer quais casas entraram, mantenha o dp[] inteiro e ande de trás para frente: memória O(n)."
 16 = "No máximo uma das pontas entra: reduza ao problema que você já sabe."
+```
+
+```rust name=circulo.rs
+fn rob(casas: &[i32]) -> i32 {
+    let (mut sem, mut com) = (0, 0);
+    for &c in casas {
+        let prox = com.max(sem + c);
+        sem = com;
+        com = prox;
+    }
+    com
+}
+
+fn rob_circulo(c: &[i32]) -> i32 {
+    if c.len() == 1 {
+        return c[0];
+    }
+    rob(&c[..c.len() - 1]).max(rob(&c[1..]))
+}
+
+fn main() {
+    let a = [2, 3, 2]; // A
+    let b = [1, 2, 3, 1]; // B
+    println!("linear: {}", rob(&a));
+    println!("A: {}", rob_circulo(&a));
+    println!("B: {}", rob_circulo(&b));
+}
+```
+
+```output
+linear: 4
+A: 3
+B: 4
+```
+
+```notes
+5 = "A troca apaga o passado: as variáveis guardam o total, não as escolhas. Para dizer quais casas entraram, mantenha o vetor dp e ande de trás para frente: memória O(n)."
+15 = "No máximo uma das pontas entra: reduza ao problema que você já sabe."
 ```

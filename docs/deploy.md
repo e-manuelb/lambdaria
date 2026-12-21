@@ -552,9 +552,13 @@ pointed at the old image; if such a run is stuck, cancel it and remove the
 leftover container (`docker compose ps -a`, then `docker rm -f
 lambdaria-import-run-…`).
 
-**Preferred: re-run an older deploy.** Actions › deploy-staging › open the run
-of the last good commit › Re-run all jobs. It deploys that run's commit again,
-server and client, with fresh credentials.
+**Preferred: a revert PR into `main`.** Open a PR that reverts the bad
+commit (`git revert <sha>`, or GitHub's "Revert" button on the merged PR) and
+merge it once its CI is green. The revert becomes the head of `main`, so its
+deploy runs like any other and puts server and client back together. Do not
+re-run the deploy of an older commit: the "still the head of `main`" check
+([Stale commits are skipped](#stale-commits-are-skipped)) skips its jobs, and
+the run ends green without deploying anything.
 
 **Manual, server only** (the image must still be on the VM or in GHCR):
 

@@ -24,6 +24,7 @@ use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement, ImageData};
 use super::art::Pixels;
 use super::floors;
 use super::minimap::TopMinimap;
+use super::palette::Tint;
 use super::scene::{self, Anim, Stage};
 use super::sprite::{self, SpriteKey};
 use crate::render::cache::{Capped, Freshness, SPRITE_CAP, offscreen};
@@ -82,15 +83,16 @@ pub struct TopDownArt {
 }
 
 impl TopDownArt {
-    /// Lays out `map` and hands its pictures to the browser.
-    pub fn new(map: &Map, interior: bool, night: bool) -> Option<TopDownArt> {
+    /// Lays out `map` (in `biome`'s colours, on a generic island) and hands
+    /// its pictures to the browser.
+    pub fn new(map: &Map, interior: bool, night: bool, biome: Option<Tint>) -> Option<TopDownArt> {
         let Stage {
             floor,
             shade,
             pictures,
             placed,
             smoke,
-        } = scene::stage(map, interior, night);
+        } = scene::stage(map, interior, night, biome);
         let frame = floors::frame(map, interior);
         // Book ch. 13 (iterators): `collect` into an `Option<Vec<_>>` stops
         // at the first canvas that could not be made.
@@ -137,12 +139,16 @@ pub struct TopDownState {
     pub night: Option<TopDownArt>,
     pub fresh: Freshness,
     pub fresh_night: Freshness,
+    /// The biome tint the art was drawn in: two islands on the generic map
+    /// share its id but not its colours (M4 Task 17).
+    pub biome: Option<Tint>,
     /// The butterflies, fireflies and water glints of the scene shown,
     /// and its map id.
     pub life: Option<(&'static str, TopLife)>,
     /// A sprite-sized canvas to darken a character at night.
     pub scratch: Option<(HtmlCanvasElement, CanvasRenderingContext2d)>,
-    /// The minimap's still picture, for one map and panel size.
+    /// The minimap's still picture, for one map, panel size, hour and
+    /// biome.
     pub mini: Option<MiniArt>,
     /// The character pictures drawn so far.
     pub sprites: Sprites,
@@ -175,23 +181,29 @@ impl Sprites {
 
 /// The top-down minimap's still picture.
 pub struct MiniArt {
-    pub key: (&'static str, bool),
+    pub key: (&'static str, bool, bool, Option<Tint>),
     pub layout: TopMinimap,
     pub canvas: HtmlCanvasElement,
 }
 
 impl TopDownState {
     /// Makes the art the hour needs (`fade`), day or night or both, if the
-    /// scene changed since it was made, and lets go of the art the hour no
-    /// longer shows. Returns how many pictures it made, or `None` if
-    /// nothing was to do.
+    /// scene (map or biome) changed since it was made, and lets go of the
+    /// art the hour no longer shows. Returns how many pictures it made, or
+    /// `None` if nothing was to do.
     pub fn refresh(
         &mut self,
         id: &'static str,
         map: &Map,
         interior: bool,
+        biome: Option<Tint>,
         fade: Fade,
     ) -> Option<usize> {
+        if self.biome != biome {
+            self.biome = biome;
+            self.fresh.forget();
+            self.fresh_night.forget();
+        }
         let mut made = None;
         // Book ch. 13 (closures): one closure makes either art, so the day
         // and the night follow the same steps.
@@ -201,7 +213,7 @@ impl TopDownState {
                     *art = None;
                     fresh.forget();
                 } else if fresh.stale(id, night) {
-                    *art = TopDownArt::new(map, interior, night);
+                    *art = TopDownArt::new(map, interior, night, biome);
                     let pictures = art.as_ref().map_or(0, |a| a.pictures);
                     fresh.drawn(id, night, pictures);
                     made = Some(made.unwrap_or(0) + pictures);

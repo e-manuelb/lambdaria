@@ -5,8 +5,9 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use axum::body::Bytes;
-use lambdaria_content::bundle::{Assessment, BossAssessment, MasterAssessment};
-use lambdaria_shared::content::{Lang, MasterId, TechniqueId};
+use lambdaria_content::bundle::{Assessment, BossAssessment, MasterAssessment, StoredOutline};
+use lambdaria_content::project::TrackProject;
+use lambdaria_shared::content::{Lang, MasterId, TechniqueId, Track};
 use lambdaria_shared::lesson::{LessonView, Outline, TechniqueView};
 use sqlx::PgPool;
 
@@ -26,6 +27,10 @@ pub struct Catalog {
     /// Task 10). Its structure is the same in every language; the
     /// Portuguese one is kept, as every master has Portuguese text.
     rules: Option<Outline>,
+    /// Each track's project, from the project part stored with the
+    /// Portuguese outline (M4.5 build mode). A track without a project
+    /// file is not here.
+    projects: BTreeMap<Track, TrackProject>,
     lessons: HashMap<(MasterId, Lang), Bytes>,
     /// Every master's techniques per language, built at load time from the
     /// lessons, for the backpack.
@@ -76,6 +81,11 @@ impl Catalog {
     /// masters are done); `None` if the version has no outline.
     pub fn rules_outline(&self) -> Option<&Outline> {
         self.rules.as_ref()
+    }
+
+    /// The project of `track`, if its content has a `project.toml`.
+    pub fn project(&self, track: Track) -> Option<&TrackProject> {
+        self.projects.get(&track)
     }
 
     /// One master's lesson in `lang`, parsed, or in Portuguese when `lang`
@@ -172,16 +182,20 @@ async fn load(pool: &PgPool) -> Result<Option<Catalog>, LoadError> {
         .into_iter()
         .filter_map(|(lang, json)| Some((lang_of(&lang)?, Bytes::from(json))))
         .collect();
-    let rules = match outlines.get(&Lang::Pt) {
+    // The Portuguese document gives both the outline the rules read and
+    // the project part (the import refuses a bundle whose languages carry
+    // different ones, `import::check_projects_agree`); a document stored
+    // before the project part existed reads as no projects.
+    let (rules, projects) = match outlines.get(&Lang::Pt) {
         Some(json) => {
-            Some(
-                serde_json::from_slice::<Outline>(json).map_err(|error| LoadError::Json {
+            let stored =
+                serde_json::from_slice::<StoredOutline>(json).map_err(|error| LoadError::Json {
                     what: format!("content_outline ({}) of version {version}", Lang::Pt),
                     error,
-                })?,
-            )
+                })?;
+            (Some(stored.outline), stored.projects)
         }
-        None => None,
+        None => (None, BTreeMap::new()),
     };
 
     let rows: Vec<(String, String, String)> = sqlx::query_as(
@@ -232,6 +246,7 @@ async fn load(pool: &PgPool) -> Result<Option<Catalog>, LoadError> {
         version,
         outlines,
         rules,
+        projects,
         lessons,
         techniques,
         assessment,

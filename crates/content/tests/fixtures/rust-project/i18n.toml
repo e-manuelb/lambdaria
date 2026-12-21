@@ -1,0 +1,5 @@
+# Synthetic test fixture for the track project file (project.toml). Java,
+# Kotlin, Python and JS/TS are here with no project file, so the build
+# route tests can show tracks that offer no project.
+# Islands whose English must be complete.
+islands = []

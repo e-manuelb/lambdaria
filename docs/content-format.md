@@ -137,7 +137,7 @@ content/
 ```
 
 - `<track>` is a track id: `core`, `java`, `kotlin`, `python`, `js-ts`,
-  `go`, `rust`, `c-cpp`, `csharp`, `php`, `swift`.
+  `go`, `rust`, `c-cpp`, `csharp`, `php`, `ruby`.
 - `<island>` is the island id (spec 7.1 and 7.2), for example `networking`
   or `jvm`.
 - A master folder is `<NN>-<master-id>`, where `NN` is its two-digit order
@@ -869,8 +869,11 @@ lambdaria-quiz/
 ├── checks/
 │   ├── length-baseline.toml      known Atlas length findings (ADR 017)
 │   └── gaps-baseline.toml        known Atlas gap findings (ADR 017)
-└── import/
-    └── atlas-snapshot.json       the one-shot Atlas export (ADR 016)
+├── import/
+│   └── atlas-snapshot.json       the one-shot Atlas export (ADR 016)
+└── projects/
+    └── <track>/reference/        the reference solution of the track project
+                                  (code, not assessment; not read by the checks)
 ```
 
 ### Master `meta.toml` (private)

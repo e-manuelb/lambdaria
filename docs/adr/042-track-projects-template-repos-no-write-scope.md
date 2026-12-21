@@ -1,6 +1,6 @@
 # 042. Track projects: template repositories, no write scope, CI read from public check runs
 
-- **Status:** Accepted (approved provisionally by the Tech Lead 2026-12-14; the owner may change it)
+- **Status:** Accepted (approved by the Tech Lead 2026-12-14; confirmed by the owner on 2026-12-14)
 - **Date:** 2026-12-14
 
 ## Context
@@ -22,6 +22,27 @@ Rejected: the `public_repo` scope (too much power); a background poll (spends th
 - The link checks and the rate guard live on the server; the client only shows results.
 - Without a token, all calls share GitHub's 60 requests per hour for the server IP, so the guard is a rule, not an optimization.
 - Adding the GitHub App later changes how results arrive, not who may link a project.
+
+## Note, 2026-12-20: the GitHub reader and the rate guard (M4.5 Task 6)
+
+- **Built.** `crates/server/src/build/github.rs`: the `GitHubReader` trait
+  (the real reader over HTTPS to `LAMBDARIA_GITHUB_API_URL`, default
+  `https://api.github.com`; a fake in the tests), the typed calls (`repo`,
+  `check_runs`, `workflow_runs`, `issues`) and the rate guard: a reserve
+  of 10 calls per hour that is never spent (`GitHubBusy`, naming the
+  reset time from `X-RateLimit-Reset`), a check holding its three calls
+  up front so it never stops halfway, one check per account every
+  2 minutes (`TooSoon`), and an in-memory ETag cache of at most 1,000
+  URLs. Nothing calls GitHub on a timer. The outbound HTTPS client moved
+  from `auth/github.rs` to `crates/server/src/http_client.rs`, shared by
+  the login and the reader, with the same timeout, size limit and
+  `User-Agent`.
+- **Measured: a `304` counts against the unauthenticated limit.** Two
+  consecutive conditional requests to `api.github.com` without a token,
+  both answered `304 Not Modified`, each lowered `X-RateLimit-Remaining`
+  by 1 (53, 52, 51). The ETag cache therefore saves bandwidth and parsing,
+  not budget. The guard never assumes a call is free: it reads
+  `X-RateLimit-Remaining` from every answer, `200` or `304`.
 
 ## Links
 

@@ -1,7 +1,8 @@
 //! Tile maps written as text: the floor, one character per tile, and an
 //! object layer on top (buildings, trees, benches, furniture) with NPC
-//! spots. The open plaza, the study room, and the JVM island with its
-//! arena are built in.
+//! spots. The open plaza, the study room, the JVM island with its arena,
+//! and the generic island with its arena (for every other island) are
+//! built in.
 //!
 //! A map file has up to three sections: a `legend` that gives each symbol a
 //! floor type, the `map` itself, one line per row, and an optional list of
@@ -871,6 +872,11 @@ pub const STUDY_ROOM: &str = "study_room";
 pub const ISLAND_JVM: &str = "island_jvm";
 /// The id of the JVM island's boss arena, behind its arena door.
 pub const ARENA_JVM: &str = "arena_jvm";
+/// The id of the generic island (M4 Task 17): every island without a map
+/// of its own is played on it, tinted by its track's biome.
+pub const ISLAND_GENERIC: &str = "island_generic";
+/// The id of the generic island's boss arena, behind its arena door.
+pub const ARENA_GENERIC: &str = "arena_generic";
 
 /// Every map of the game, built into the binary and loaded the first time
 /// this is called.
@@ -888,6 +894,8 @@ pub fn maps() -> &'static MapSet {
             (STUDY_ROOM, include_str!("../maps/study_room.map")),
             (ISLAND_JVM, include_str!("../maps/island_jvm.map")),
             (ARENA_JVM, include_str!("../maps/arena_jvm.map")),
+            (ISLAND_GENERIC, include_str!("../maps/island_generic.map")),
+            (ARENA_GENERIC, include_str!("../maps/arena_generic.map")),
         ])
         .unwrap_or_else(|e| panic!("the built-in maps are invalid: {e}"))
     })

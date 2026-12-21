@@ -13,6 +13,7 @@ pub mod error;
 pub mod gaps;
 pub mod lesson;
 pub mod pair;
+pub mod project;
 pub mod quiz;
 pub mod reading;
 pub mod run;

@@ -186,16 +186,16 @@ fn island_states_from_progress() {
     visited.add(isl("java/jvm"));
     let rows = island_rows(&outline, java, &progress, Visitor::Account, &visited);
     assert_eq!(rows[0].state, IslandState::Visited);
-    // The JVM boss beaten: Spring opens, but this build has no map for it
-    // yet, so it is coming soon rather than open to sail to.
+    // The JVM boss beaten: Spring opens, on the generic island (M4 Task
+    // 17), so it is open to sail to.
     progress.bosses.insert(BossId::new("jvm-golem").unwrap());
     let rows = island_rows(&outline, java, &progress, Visitor::Account, &visited);
-    assert_eq!(rows[1].state, IslandState::Soon);
-    assert!(rows[0].state.sailable() && !rows[1].state.sailable());
-    // The core's islands have no map yet either.
+    assert_eq!(rows[1].state, IslandState::Open);
+    assert!(rows[0].state.sailable() && rows[1].state.sailable());
+    // The core's first island is open too; its second waits for the first.
     let core = track(&outline, Track::Core);
     let rows = island_rows(&outline, core, &progress, Visitor::Account, &visited);
-    assert_eq!(rows[0].state, IslandState::Soon);
+    assert_eq!(rows[0].state, IslandState::Open);
     assert_eq!(
         rows[1].state,
         IslandState::Locked {
@@ -265,7 +265,7 @@ fn sail_disabled_on_locked_pick() {
     assert!(!can_sail(&rows, Some(&isl("java/spring"))));
     assert!(!can_sail(&rows, Some(&isl("core/networking"))));
     assert!(!can_sail(&rows, None));
-    // A visited island comes first as the default pick.
+    // In the core, the first island is the default pick.
     let core = track(&outline, Track::Core);
     let rows = island_rows(
         &outline,
@@ -274,7 +274,7 @@ fn sail_disabled_on_locked_pick() {
         Visitor::Account,
         &Visited::default(),
     );
-    assert_eq!(default_pick(&rows), None, "nothing to sail to in the core");
+    assert_eq!(default_pick(&rows), Some(isl("core/networking")));
 }
 
 #[test]
@@ -314,6 +314,23 @@ fn boat_click_walks_then_opens_panel() {
     let mut watch = DockWatch::default();
     watch.landed(Some(front));
     assert!(!watch.arrive(map, front, true));
+}
+
+#[test]
+fn the_boat_hint_waits_for_a_walk_after_landing() {
+    let map = plaza();
+    let (landing, pier) = (tile(20, 31), tile(20, 35));
+    let mut watch = DockWatch::default();
+    assert!(watch.hint_shown(), "walked to the dock: the hint shows");
+    // Right after landing by the boat, no hint over the player.
+    watch.landed(Some(landing));
+    watch.arrive(map, landing, true);
+    assert!(!watch.hint_shown(), "just landed");
+    // Any walk of the player's own brings it back, there and on return.
+    watch.arrive(map, pier, false);
+    assert!(watch.hint_shown());
+    watch.arrive(map, landing, true);
+    assert!(watch.hint_shown());
 }
 
 #[test]
@@ -471,4 +488,78 @@ fn map_follows_the_panel_rules() {
         here_on_map(&outline, Some(&isl("java/jvm"))),
         Here::Island(island_index(Track::Java, 0).unwrap())
     );
+}
+
+#[test]
+fn linux_is_second_core_piece() {
+    use super::map::map_island;
+    use crate::render::worldmap::island_index;
+    // Pieces are bound to islands by order, never by id (ADR 040): the core
+    // island with order 2 lands on rim piece 2, whatever its id, and moves
+    // along the ring when its order changes.
+    let core = |linux_order: u16| {
+        let mut islands = vec![island(
+            "core/linux",
+            linux_order,
+            "Linux",
+            "shell",
+            "server-oom-killer",
+        )];
+        for (n, key) in [
+            "core/networking",
+            "core/algorithms",
+            "core/delivery",
+            "core/data",
+            "core/scale",
+            "core/architecture",
+            "core/security",
+            "core/quality",
+            "core/ai",
+            "core/system-design",
+            "core/career",
+        ]
+        .iter()
+        .enumerate()
+        {
+            // Networking keeps order 1; the others fill the orders that
+            // linux leaves free.
+            let mut order = n as u16 + 1;
+            if order >= linux_order {
+                order += 1;
+            }
+            islands.push(island(key, order, key, &format!("m{n}"), &format!("b{n}")));
+        }
+        // Listed backwards, so only the order can place them.
+        islands.reverse();
+        Outline {
+            version: 1,
+            tracks: vec![TrackOutline {
+                track: Track::Core,
+                name: "Core".to_string(),
+                islands,
+            }],
+        }
+    };
+    let second = island_index(Track::Core, 1);
+    // Book ch. 11 (tests): `assert_eq!` prints both sides when they differ,
+    // so a failure names the piece an island landed on instead.
+    assert_eq!(second, Some(2));
+    let outline = core(2);
+    assert_eq!(map_island(&outline, &isl("core/linux")), second);
+    assert_eq!(
+        map_island(&outline, &isl("core/networking")),
+        island_index(Track::Core, 0)
+    );
+    assert_eq!(
+        map_island(&outline, &isl("core/algorithms")),
+        island_index(Track::Core, 2)
+    );
+    // With order 12 (its order before the content moves it), linux is the
+    // last piece of the ring, and Algorithms is piece 2.
+    let outline = core(12);
+    assert_eq!(
+        map_island(&outline, &isl("core/linux")),
+        island_index(Track::Core, 11)
+    );
+    assert_eq!(map_island(&outline, &isl("core/algorithms")), second);
 }

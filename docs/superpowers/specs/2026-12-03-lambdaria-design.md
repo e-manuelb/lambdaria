@@ -31,7 +31,7 @@ Study is at the center [owner]: people come to learn, and the social side suppor
 
 **Version 1 goals (public launch):**
 - **World and presence:** an online world with many players, click-to-move, chat and presence.
-- **Tracks:** eleven language tracks plus a shared core, all **complete in Portuguese and English at launch** [owner] (Ruby added as the eleventh by the owner on 2026-12-13).
+- **Tracks:** ten language tracks plus a shared core, all **complete in Portuguese and English at launch** [owner] (Ruby added by the owner on 2026-12-13; Swift moved to after v1 on 2026-12-14).
 - **Social play:** quiz duels (PvP), studying together, group battles, friendships.
 - **Safety and law:** enough moderation and safety for an open chat with strangers; GDPR and LGPD compliance.
 - **Cost:** US$ 5–10 per month, plus the `lambdaria.dev` domain [owner].
@@ -98,7 +98,7 @@ Reference: `assets/mapa-mundi.html`, `assets/mapa-mundi.png`.
   - at the center are the **shared core** and the **lobby plaza**;
   - around them is **one archipelago per track**, linked to the core by boat routes.
 - **Boat travel:** the player boards at the dock and watches the boat cross in a few seconds. The trip hides the loading of the next island.
-- **Quick return:** after the first visit, players can return directly through the port.
+- **Quick return:** players can sail from any dock straight to any island they may enter. "Visited" is only a flag in the browser, for the dock panel; the server ignores it (M4 plan, choice 7).
 - **Track identity:** each archipelago has its own biome and buildings, with **no official logos or mascots**:
   - Java: coffee fields and clay roofs.
   - Rust: forges.
@@ -110,7 +110,7 @@ Reference: `assets/mapa-mundi.html`, `assets/mapa-mundi.png`.
   - JS/TS: yellow sand and a lighthouse.
   - Kotlin: lilac fields, right next to Java.
   - PHP: a dark-green village.
-  - Swift: cliffs.
+  - Swift (after v1, no island at launch): cliffs.
 - **Minimap:** in the corner, showing the player, the masters and friends on the island.
 
 ### 6.2 Lobby plaza
@@ -212,7 +212,9 @@ The core applies to every track. It comes from the current Atlas regions [propos
   - Shell examples run in CI in a throwaway directory, as an unprivileged user, with no network. Commands that cannot run safely or deterministically in CI (`systemctl`, `journalctl` on a real system, `ssh` to a host, `sudo`) are shown as **transcripts**, marked as such in the lesson and never executed (ADR 034).
   - This check runs in CI only when content changes, not on every code PR.
 
-### 7.2 Language tracks (all at launch [owner])
+### 7.2 Language tracks (all 10 at launch [owner], all active from 2026-12-14)
+
+The launch tracks are Java, Kotlin, Python, JavaScript/TypeScript, Go, Rust, Ruby, C#, C/C++ and PHP. Swift moved to after v1 (section 14) on 2026-12-14.
 
 | Track | Origin | Own islands (examples) |
 |---|---|---|
@@ -226,7 +228,6 @@ The core applies to every track. It comes from the current Atlas regions [propos
 | C · C++ | new | memory, pointers, RAII, build |
 | C# | new | .NET, LINQ, async/await, ASP.NET |
 | PHP | new | request lifecycle, Laravel |
-| Swift | new | optionals, concurrency, SwiftUI/Vapor |
 
 **Minimum curriculum for a complete track [proposal].** Eight islands, with 3 to 4 masters each:
 1. fundamentals;
@@ -261,7 +262,7 @@ Each track has at least one boss. The Java track already exceeds this minimum.
 - **Answers stay on the server:** answers **never reach the client**, not even in solo reviews. The client asks the server whether an answer is right.
 - **A check that spans both repositories:** "only asks what was taught before" needs the lessons (public) and the questions (private). It runs in the private repository's CI, which fetches the public one.
 - **Content rules enforced in CI:**
-  - questions and traps only ask what the chapter taught before (port the Atlas tools `tools/checar-lacunas.js` and `tools/checar-lacunas-perguntas.js`);
+  - questions and traps only ask what the chapter taught before (the gap checks in `crates/content/src/gaps.rs`, run by `lambdaria-content check-quiz`);
   - the Atlas length limits: 550 words per chapter, 800 for the extra, notes of up to 30 words;
   - every text key exists in PT and EN.
 - **Translation:** faithful, keeping technical terms as the industry uses them (`thread`, `cache`). A question must not be easier in one language than the other, because duels mix languages.
@@ -367,7 +368,7 @@ The isometric references `assets/iso-village.html` and `assets/iso-java-island.h
   - Walk in 4 frames: step, passing, step with the other leg, passing. Arms are rigid, keep the same length in every frame and swing opposite to the legs; the body is 1 px higher on passing frames. The walk keeps its rhythm across tiles: no standing frame between steps.
   - Poses: standing with feet together; seated facing front (lap and shins toward the viewer) and seated facing away (legs hidden by the body and the chair); wave with the raised arm moving and the shoulder in place.
   - Looks: short, long, bun and bald hair; cap, glasses, beard, dress; a range of skin tones.
-  - Name above players; names never overlap (a name that would cover another moves up). Masters have a gold name tag and a yellow "!" above them.
+  - Name above players; names never overlap (a name that would cover another moves up). Masters have a gold name tag and a yellow "!" above them; a master whose required chapters are all done shows a green check instead. Other NPCs, such as the ferryman, wear a dark blue name tag, so only masters wear gold.
 - **Speech bubbles** [owner, 2026-12-04, style "E · Chat colorido" in `assets/speech-bubbles.html`]:
   - drawn in pixels at the scenery's pixel size, with the text sharp on top: stepped rounded corners, a 1 px dark outline, a soft shadow below and a tail pointing at the speaker;
   - one fill per speaker: your own pale yellow, other players white, masters warm cream with a gold outline;
@@ -470,7 +471,7 @@ Each delivery ends working and deployed to staging. The **public launch** (annou
 
 **Content workstream, in parallel from M3.** Each item passes the checks in 7.3.
 - **C0:** convert the Atlas (core and Java) and translate it to EN.
-- **C1–C10:** the language tracks, each with the minimum curriculum, in PT and EN, with its bosses. Order: Rust, Kotlin, Python, JS/TS, Go, Ruby, C#, C/C++, PHP, Swift (owner decisions 2026-12-07 and 2026-12-13; Ruby added 2026-12-13). Several tracks run in parallel (owner 2026-12-13); when one closes, the next in the order starts.
+- **C1–C9:** the language tracks, each with the minimum curriculum, in PT and EN, with its bosses. Order: Rust, Kotlin, Python, JS/TS, Go, C#, PHP, C/C++, Ruby (owner decisions 2026-12-07, 2026-12-13 and 2026-12-14; Ruby added 2026-12-13; Swift moved to after v1, 2026-12-14). All 10 launch tracks (the nine above plus Java) are active from 2026-12-14 (owner decision).
 - **Core variants:** the core's code variants for every track.
 - **Core: Linux & the Terminal:** a new language-neutral core island, with a shell runner for real outputs ([`core-linux-terminal.md`](../plans/core-linux-terminal.md)).
 - **Core: new masters in existing islands:** the core masters that close gaps in the backend curriculum, original content with "Further reading" ([`core-curriculum-gaps.md`](../plans/core-curriculum-gaps.md)).
@@ -482,7 +483,7 @@ Each delivery ends working and deployed to staging. The **public launch** (annou
 ## 14. After version 1 (out of scope, but the door stays open)
 - **Desktop app** with Tauri, wrapping the same client.
 - **Spanish.**
-- **More tracks:** Dart, Elixir, Scala.
+- **More tracks:** Swift, Dart, Elixir, Scala. Swift moved here from the launch on 2026-12-14: it is almost all iOS/macOS, backend Swift is niche and the track is costly to keep.
 - **Recurring news:** seasonal events and new tracks.
 
 ## 15. How the work flows

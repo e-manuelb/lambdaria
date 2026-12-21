@@ -23,6 +23,7 @@ use lambdaria_shared::map::{Facing, Map, Object, ObjectKind as K};
 
 use super::art::{Light, Pixels, dark, pick};
 use super::buildings::Plan;
+use super::palette::Tint;
 use super::{TILE, buildings, indoor, island, outdoor};
 
 /// The room left around a footprint while drawing, to measure what (if
@@ -91,6 +92,10 @@ pub struct Look {
     pub frame: u8,
     /// Which of the drying floor's drawings, `0..DRYING_FLOORS`.
     pub drawing: u8,
+    /// The island's biome tint, on a `variant=biome` building of the
+    /// generic island (M4 Task 17): its roof is the tint's. `None` for
+    /// everything else, so the looks of other maps are shared as before.
+    pub tint: Option<Tint>,
 }
 
 impl Look {
@@ -145,7 +150,14 @@ impl Look {
             } else {
                 0
             },
+            tint: None,
         }
+    }
+
+    /// Whether its drawing follows the island's tint: a building of the
+    /// generic island with `variant=biome`.
+    pub fn is_biome(&self) -> bool {
+        self.variant() == Some("biome") && buildings::is_building(self.kind)
     }
 
     /// The pictures an object with this look is shown in, in order: the
@@ -202,6 +214,7 @@ impl Look {
             variant: self.variant(),
             door: self.door(),
             smoke: self.frame,
+            tint: self.tint,
         }
     }
 }

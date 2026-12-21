@@ -103,6 +103,47 @@ stack operations: 14 (n = 8, max 2n = 16)
 14 = "That is why the stack holds the index: the answer is a distance."
 ```
 
+```rust name=temperatures.rs
+// days until warmer: the stack holds who is waiting
+fn wait_for_warmer(t: &[i32], ops: &mut usize) -> Vec<usize> {
+    let mut answer = vec![0; t.len()];
+    let mut stack: Vec<usize> = Vec::new();
+    for i in 0..t.len() {
+        while let Some(&j) = stack.last()
+            && t[j] < t[i]
+        {
+            stack.pop();
+            answer[j] = i - j;
+            *ops += 1;
+        }
+        stack.push(i);
+        *ops += 1;
+    }
+    answer
+}
+
+fn main() {
+    let t = [73, 74, 75, 71, 69, 72, 76, 73];
+    let mut ops = 0; // pushes + pops
+    println!("{:?}", wait_for_warmer(&t, &mut ops));
+    println!(
+        "stack operations: {ops} (n = {}, max 2n = {})",
+        t.len(),
+        2 * t.len()
+    );
+}
+```
+
+```output
+[1, 1, 4, 2, 1, 1, 0, 0]
+stack operations: 14 (n = 8, max 2n = 16)
+```
+
+```notes
+4 = "A `Vec` is the stack: `push` and `pop` at the end are O(1)."
+10 = "That is why the stack holds the index: the answer is a distance."
+```
+
 ```panel
 kind = "list"
 title = "The math"
@@ -190,6 +231,44 @@ public class Histogram {
 ```notes
 9 = "i == n counts as height 0: it knocks out everyone left over."
 13 = "The new top is the first smaller bar to the left: the rectangle starts right after it."
+```
+
+```rust name=histogram.rs
+fn largest_rectangle_area(h: &[usize]) -> usize {
+    let mut stack: Vec<usize> = Vec::new();
+    let mut best = 0;
+    for i in 0..=h.len() {
+        // i == n counts as height 0: empties the stack
+        let current = if i == h.len() { 0 } else { h[i] };
+        while let Some(&top) = stack.last()
+            && h[top] >= current
+        {
+            stack.pop();
+            let left = stack.last().map_or(-1, |&l| l as isize);
+            let width = (i as isize - left - 1) as usize;
+            best = best.max(h[top] * width);
+        }
+        stack.push(i);
+    }
+    best
+}
+
+fn main() {
+    println!("{}", largest_rectangle_area(&[2, 1, 5, 6, 2, 3]));
+    println!("{}", largest_rectangle_area(&[2, 4]));
+    println!("{}", largest_rectangle_area(&[3, 3, 3]));
+}
+```
+
+```output
+10
+4
+9
+```
+
+```notes
+5 = "i == n counts as height 0: it knocks out everyone left over."
+11 = "The new top is the first smaller bar to the left: the rectangle starts right after it."
 ```
 
 ## armadilha.java
@@ -283,6 +362,43 @@ input: [[8, 10], [1, 3], [2, 6], [15, 18], [17, 20]]
 6 = "Arrays.sort reorders the caller's array. Sort a copy."
 8 = "comparingInt compares without subtracting. The a[0] - b[0] shortcut overflows the int range with large values of opposite signs."
 13 = "<= merges those that touch; with < they stay separate: it is a business decision, ask."
+```
+
+```rust name=maintenance.rs
+// ranges [start, end]
+fn merge(intervals: &[[i32; 2]]) -> Vec<[i32; 2]> {
+    let mut a = intervals.to_vec();
+    a.sort_by_key(|x| x[0]);
+    let mut out: Vec<[i32; 2]> = Vec::new();
+    for iv in a {
+        match out.last_mut() {
+            Some(last) if iv[0] <= last[1] => last[1] = last[1].max(iv[1]),
+            _ => out.push(iv),
+        }
+    }
+    out
+}
+
+fn main() {
+    let input = [[8, 10], [1, 3], [2, 6], [15, 18], [17, 20]];
+    println!("{:?}", merge(&input));
+    println!("touching {:?}", merge(&[[1, 4], [4, 5]]));
+    println!("contained {:?}", merge(&[[1, 10], [2, 3]]));
+    println!("input: {:?}", input);
+}
+```
+
+```output
+[[1, 6], [8, 10], [15, 20]]
+touching [[1, 5]]
+contained [[1, 10]]
+input: [[8, 10], [1, 3], [2, 6], [15, 18], [17, 20]]
+```
+
+```notes
+3 = "`sort_by_key` needs `&mut`: sort a copy."
+4 = "It compares the keys with `Ord`: there is no `a[0] - b[0]` to overflow."
+8 = "<= merges those that touch; with < they stay separate: it is a business decision, ask."
 ```
 
 ```panel
@@ -393,6 +509,62 @@ two arrays: 2
 30 = "It does not matter which meeting ended at ends[j], only that one did."
 ```
 
+```rust name=tatamis.rs
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
+
+// heap with the end of each lesson in progress
+fn tatamis(lessons: &[[i32; 2]]) -> usize {
+    let mut a = lessons.to_vec();
+    a.sort_by_key(|x| x[0]);
+    let mut ends = BinaryHeap::new();
+    for [start, end] in a {
+        if let Some(&Reverse(first)) = ends.peek()
+            && first <= start
+        {
+            ends.pop(); // the one that frees first has freed
+        }
+        ends.push(Reverse(end));
+    }
+    ends.len()
+}
+
+// without a heap: starts and ends in sorted arrays
+fn min_rooms_two_arrays(iv: &[[i32; 2]]) -> usize {
+    let mut starts: Vec<i32> = iv.iter().map(|x| x[0]).collect();
+    let mut ends: Vec<i32> = iv.iter().map(|x| x[1]).collect();
+    starts.sort();
+    ends.sort();
+    let (mut rooms, mut j) = (0, 0);
+    for s in starts {
+        if s >= ends[j] {
+            j += 1;
+        } else {
+            rooms += 1;
+        }
+    }
+    rooms
+}
+
+fn main() {
+    let lessons = [[0, 30], [5, 10], [15, 20], [10, 15]];
+    println!("tatamis: {}", tatamis(&lessons));
+    println!("touching: {}", tatamis(&[[1, 5], [5, 9]]));
+    println!("two arrays: {}", min_rooms_two_arrays(&lessons));
+}
+```
+
+```output
+tatamis: 2
+touching: 1
+two arrays: 2
+```
+
+```notes
+8 = "`BinaryHeap` is a max-heap: `Reverse` turns it into a min-heap."
+13 = "The room that frees first has already freed: reuse it."
+```
+
 ## incidente-reserva.log
 
 {{quiz:c4-incident-1}}
@@ -462,6 +634,66 @@ circular: [2, -1, 2]
 27 = "The days it used to cover are also covered by the new one."
 ```
 
+```rust name=span.rs
+fn next_greater_circular(nums: &[i32]) -> Vec<i32> {
+    let n = nums.len();
+    let mut answer = vec![-1; n];
+    let mut stack: Vec<usize> = Vec::new();
+    for i in 0..2 * n {
+        let v = nums[i % n];
+        while let Some(&top) = stack.last()
+            && nums[top] < v
+        {
+            stack.pop();
+            answer[top] = v;
+        }
+        if i < n {
+            stack.push(i);
+        }
+    }
+    answer
+}
+
+struct StockSpanner {
+    stack: Vec<(i32, i32)>, // (price, span)
+}
+
+impl StockSpanner {
+    fn next(&mut self, price: i32) -> i32 {
+        let mut span = 1;
+        while let Some(&(p, s)) = self.stack.last()
+            && p <= price
+        {
+            span += s;
+            self.stack.pop();
+        }
+        self.stack.push((price, span));
+        span
+    }
+}
+
+fn main() {
+    let mut s = StockSpanner { stack: Vec::new() };
+    let mut line = String::from("spans:");
+    for p in [100, 80, 60, 70, 60, 75, 85] {
+        line += &format!(" {}", s.next(p));
+    }
+    println!("{line}");
+    println!("circular: {:?}", next_greater_circular(&[1, 2, 1]));
+}
+```
+
+```output
+spans: 1 1 1 2 1 4 6
+circular: [2, -1, 2]
+```
+
+```notes
+13 = "Only the 1st pass pushes: each index still goes in once."
+28 = "Here <= is on purpose: the span counts days that are smaller OR EQUAL."
+30 = "The days it used to cover are also covered by the new one."
+```
+
 ## ideia.md
 
 ```md
@@ -519,6 +751,48 @@ public class Schedule {
                 (book(room, p[0], p[1])
                     ? "booked " : "conflict ")
                 + hm(p[0]) + "-" + hm(p[1]));
+    }
+}
+```
+
+```output
+booked 10-11
+conflict 10:30-11:30
+booked 11-12
+```
+
+```rust name=schedule.rs
+use std::collections::BTreeMap;
+
+// one room: start -> end, in minutes
+fn book(room: &mut BTreeMap<i32, i32>, s: i32, e: i32) -> bool {
+    if let Some((_, &end)) = room.range(..=s).next_back()
+        && end > s
+    {
+        return false;
+    }
+    if let Some((&start, _)) = room.range(s..).next()
+        && start < e
+    {
+        return false;
+    }
+    room.insert(s, e);
+    true
+}
+
+fn hm(m: i32) -> String {
+    if m % 60 == 0 {
+        format!("{}", m / 60)
+    } else {
+        format!("{}:{}", m / 60, m % 60)
+    }
+}
+
+fn main() {
+    let mut room = BTreeMap::new();
+    for [s, e] in [[600, 660], [630, 690], [660, 720]] {
+        let word = if book(&mut room, s, e) { "booked" } else { "conflict" };
+        println!("{word} {}-{}", hm(s), hm(e));
     }
 }
 ```

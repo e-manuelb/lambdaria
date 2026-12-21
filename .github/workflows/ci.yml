@@ -223,3 +223,72 @@ jobs:
             echo "gzip -9: $(gzip -9c "${wasm[0]}" | wc -c) bytes"
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
+
+  # The Rust project template (build mode, ADR 042): a workspace of its own
+  # in templates/project-rust, outside the game's workspace. This job
+  # builds it, runs stage 0 against the skeleton and compiles every stage
+  # suite present, taking the suites from the folder (path mode) until the
+  # template is published with its tags. Independent of `ci`, so it runs
+  # on every push and pull request in parallel with it.
+  project-template-rust:
+    name: project-template-rust
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: templates/project-rust
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Run in the template's folder, this installs the toolchain of its own
+      # rust-toolchain.toml (stable, rustfmt, clippy).
+      - name: Install Rust toolchain
+        run: |
+          rustup toolchain install
+          rustup show active-toolchain
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: templates/project-rust
+
+      - name: Format
+        run: cargo fmt --check
+
+      - name: Clippy
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Build
+        run: cargo build --locked
+
+      # The template's own unit tests (the service and the stage helpers).
+      # A fresh checkout has no suites in stage-tests/tests/ yet, so no
+      # stage runs here.
+      - name: Unit tests
+        run: cargo test --workspace --locked
+
+      - name: Fetch the stage suites (path mode)
+        env:
+          LAMBDARIA_SUITES_PATH: stages
+        run: scripts/fetch-suites.sh
+
+      # A filter that matches nothing would pass with 0 tests, so the step
+      # also checks that at least one test ran and passed.
+      - name: Stage 0 against the skeleton
+        run: |
+          out=$(cargo test --locked -p stage-tests --test stage_0 2>&1) || { echo "$out"; exit 1; }
+          echo "$out"
+          grep -Eq "test result: ok\. [1-9][0-9]* passed" <<< "$out"
+
+      # Every suite present must compile, even the stages the skeleton does
+      # not pass yet (stage 1 onwards). `--no-run` builds every file in
+      # stage-tests/tests/, so a new stages/<n>/stage_<n>.rs is covered as
+      # soon as it exists.
+      - name: Compile every stage suite
+        run: cargo test --locked -p stage-tests --no-run
+
+      # The suites are not in the workspace until fetched, so the Format and
+      # Clippy steps above never saw them: check them here too.
+      - name: Format and lint every stage suite
+        run: |
+          rustfmt --edition 2024 --check stages/*/stage_*.rs
+          cargo clippy --locked -p stage-tests --all-targets -- -D warnings

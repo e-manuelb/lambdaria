@@ -180,13 +180,14 @@ pub enum Track {
     CSharp,
     #[serde(rename = "php")]
     Php,
-    #[serde(rename = "swift")]
-    Swift,
+    #[serde(rename = "ruby")]
+    Ruby,
 }
 
 impl Track {
     /// Every track, in the order of spec 7.2 (and of the first-login
-    /// screen).
+    /// screen), except Ruby: it holds the last slot, Swift's until it left
+    /// the launch (2026-12-14), the same as in `content::Track::ALL`.
     pub const ALL: [Track; 10] = [
         Track::Java,
         Track::Kotlin,
@@ -197,7 +198,7 @@ impl Track {
         Track::CCpp,
         Track::CSharp,
         Track::Php,
-        Track::Swift,
+        Track::Ruby,
     ];
 
     /// The stable id, as on the wire and in the database.
@@ -214,7 +215,7 @@ impl Track {
             Track::CCpp => "c-cpp",
             Track::CSharp => "csharp",
             Track::Php => "php",
-            Track::Swift => "swift",
+            Track::Ruby => "ruby",
         }
     }
 
@@ -236,7 +237,7 @@ impl Track {
             Track::CCpp => "track-c-cpp",
             Track::CSharp => "track-csharp",
             Track::Php => "track-php",
-            Track::Swift => "track-swift",
+            Track::Ruby => "track-ruby",
         }
     }
 }
@@ -346,7 +347,7 @@ mod tests {
     #[test]
     fn track_ids_round_trip() {
         let ids = [
-            "java", "kotlin", "python", "js-ts", "go", "rust", "c-cpp", "csharp", "php", "swift",
+            "java", "kotlin", "python", "js-ts", "go", "rust", "c-cpp", "csharp", "php", "ruby",
         ];
         assert_eq!(Track::ALL.map(Track::id), ids);
         for track in Track::ALL {
@@ -360,5 +361,24 @@ mod tests {
             assert_eq!(Track::from_id(id), None, "{id:?}");
         }
         assert!(serde_json::from_str::<Track>("\"cobol\"").is_err());
+    }
+
+    #[test]
+    fn ruby_track_round_trips() {
+        assert_eq!(Track::from_id("ruby"), Some(Track::Ruby));
+        assert_eq!(Track::Ruby.key(), "track-ruby");
+        assert_eq!(serde_json::to_string(&Track::Ruby).unwrap(), "\"ruby\"");
+        assert_eq!(
+            serde_json::from_str::<Track>("\"ruby\"").unwrap(),
+            Track::Ruby
+        );
+        // The first-login screen lists Ruby last, in Swift's old place.
+        assert_eq!(Track::ALL.last(), Some(&Track::Ruby));
+    }
+
+    #[test]
+    fn swift_id_is_unknown() {
+        assert_eq!(Track::from_id("swift"), None);
+        assert!(serde_json::from_str::<Track>("\"swift\"").is_err());
     }
 }

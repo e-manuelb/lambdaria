@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::content::{BossId, IslandRef, MasterId, Track};
 use crate::lesson::{IslandOutline, Outline};
-use crate::map::{ARENA_JVM, ISLAND_JVM, PLAZA};
+use crate::map::{ARENA_GENERIC, ARENA_JVM, ISLAND_GENERIC, ISLAND_JVM, PLAZA};
 use crate::progress::{
     Missing, Progress, boss_available, guest_may_play, master_done, open_islands,
 };
@@ -53,27 +53,31 @@ pub enum Barred {
     Locked(Missing),
     /// Guests play only the first island of each track (and its arena).
     SignInToPlay,
-    /// The island is in the content, but this build has no map for it
-    /// yet (every island but JVM until M4 Task 17).
+    /// The island is in the content, but this build has no map for it.
+    /// Since the generic island (M4 Task 17) every island of the outline
+    /// has one, so only a `has_map` that says otherwise gives it; the
+    /// variant stays, as the protocol carries it.
     NoMap,
     /// The island is not in the outline.
     UnknownIsland,
 }
 
-/// The id of the map a place is played on, or `None` when this build has
-/// none for it yet (the generic island maps come with M4 Task 17).
+/// The id of the map a place is played on: the island's own map when it
+/// has one (JVM), the generic island or arena otherwise (M4 Task 17). The
+/// `Option` stays for the rules that ask, so a place without a map can be
+/// refused the day one is missing.
 // Book ch. 6 (match): one arm per place; the island arms match the key's
-// two halves, so a new island needs a new arm here to get a map.
+// two halves, so an island with its own map needs an arm above the `_`.
 pub fn map_of(place: &Place) -> Option<&'static str> {
     match place {
         Place::Plaza => Some(PLAZA),
         Place::Island(island) => match (island.track(), island.id()) {
             (Track::Java, "jvm") => Some(ISLAND_JVM),
-            _ => None,
+            _ => Some(ISLAND_GENERIC),
         },
         Place::Arena(island) => match (island.track(), island.id()) {
             (Track::Java, "jvm") => Some(ARENA_JVM),
-            _ => None,
+            _ => Some(ARENA_GENERIC),
         },
     }
 }
@@ -124,8 +128,8 @@ pub fn may_enter(
 }
 
 /// [`may_enter`], with the question "is there a map for this place?"
-/// passed in, so the tests can also judge islands that get their map only
-/// in Task 17.
+/// passed in, so the tests can also judge a place without a map (none
+/// is missing since the generic island of M4 Task 17).
 // Book ch. 13 (closures): `impl Fn(&Place) -> bool` accepts any function
 // or closure with that shape; `may_enter` passes one that asks `map_of`.
 fn judge(
@@ -201,27 +205,29 @@ fn enter_arena(
     if open {
         return Ok(());
     }
-    // Book ch. 13 (iterator chains): every master the bosses require, in
-    // content order, that is not done; `dedup_masters` keeps each once.
+    // The first boss in content order is the one that opens the door, so
+    // the sign speaks for it alone. An island without bosses (content
+    // imported without the quiz) has nothing to fight at all.
+    let Some(first) = island.bosses.first() else {
+        return Err(Barred::Locked(Missing::UnknownBoss));
+    };
+    // Book ch. 8 (vectors) and ch. 13 (closures, iterator adapters):
+    // `filter` keeps the first boss's masters not done yet, in content
+    // order; `dedup_masters` collects them into a `Vec`, each once.
     let left = dedup_masters(
-        island
-            .bosses
+        first
+            .requires
             .iter()
-            .flat_map(|boss| &boss.requires)
             .filter(|master| !master_done(outline, progress, master)),
     );
     if !left.is_empty() {
         return Err(Barred::Locked(Missing::Masters(left)));
     }
     // No master is missing, so the first boss waits on a boss of another
-    // island; its own reason says which. An island without bosses (content
-    // imported without the quiz) has nothing to fight at all.
-    let missing = match island.bosses.first() {
-        Some(first) => boss_available(outline, progress, &first.id)
-            .err()
-            .unwrap_or(Missing::UnknownBoss),
-        None => Missing::UnknownBoss,
-    };
+    // island; its own reason says which.
+    let missing = boss_available(outline, progress, &first.id)
+        .err()
+        .unwrap_or(Missing::UnknownBoss);
     Err(Barred::Locked(missing))
 }
 
@@ -446,8 +452,7 @@ mod tests {
         }
     }
 
-    /// Every place has a map: judges the islands that will get theirs in
-    /// Task 17 as if they had one already.
+    /// Every place has a map, whatever `map_of` says: the rules alone.
     fn every_map(_: &Place) -> bool {
         true
     }
@@ -467,8 +472,7 @@ mod tests {
         assert_eq!(map_of(&Place::Plaza), Some(PLAZA));
     }
 
-    /// The first island of each track is open to everyone from the start;
-    /// today only JVM has a map, the others get theirs in Task 17.
+    /// The first island of each track is open to everyone from the start.
     #[test]
     fn first_island_of_each_track_enterable() {
         let start = Progress::default();
@@ -598,10 +602,69 @@ mod tests {
         );
     }
 
-    /// Islands without a map are `NoMap` for everyone, before any lock;
-    /// an island not in the outline is `UnknownIsland`, before that.
+    /// JVM keeps its own maps; every other island of the outline is
+    /// played on the generic island and arena (M4 Task 17), so the first
+    /// islands of the core and of Rust are open to a guest now.
+    #[test]
+    fn generic_map_for_every_other_island() {
+        assert_eq!(map_of(&Place::Island(isl("java/jvm"))), Some(ISLAND_JVM));
+        assert_eq!(map_of(&Place::Arena(isl("java/jvm"))), Some(ARENA_JVM));
+        for key in [
+            "core/networking",
+            "core/algorithms",
+            "java/spring",
+            "rust/fundamentals",
+            "rust/ownership",
+        ] {
+            assert_eq!(
+                map_of(&Place::Island(isl(key))),
+                Some(ISLAND_GENERIC),
+                "{key}"
+            );
+            assert_eq!(
+                map_of(&Place::Arena(isl(key))),
+                Some(ARENA_GENERIC),
+                "{key}"
+            );
+        }
+        let start = Progress::default();
+        for key in ["core/networking", "rust/fundamentals"] {
+            assert_eq!(
+                may_enter(&outline(), &start, Visitor::Guest, &Place::Island(isl(key))),
+                Ok(()),
+                "{key}"
+            );
+        }
+        // Not in the outline: still unknown, whatever the map table says.
+        assert_eq!(
+            may_enter(
+                &outline(),
+                &start,
+                Visitor::Account,
+                &Place::Island(isl("go/basics"))
+            ),
+            Err(Barred::UnknownIsland)
+        );
+        assert_eq!(
+            may_enter(
+                &outline(),
+                &start,
+                Visitor::Account,
+                &Place::Arena(isl("go/basics"))
+            ),
+            Err(Barred::UnknownIsland)
+        );
+    }
+
+    /// The rule for a build without a map for an island (as before M4
+    /// Task 17, when only JVM had one): `NoMap` for everyone, before any
+    /// lock; an island not in the outline is `UnknownIsland`, before that.
     #[test]
     fn island_without_map_is_no_map() {
+        let only_jvm = |place: &Place| match place {
+            Place::Plaza => true,
+            Place::Island(island) | Place::Arena(island) => island == &isl("java/jvm"),
+        };
         let start = Progress::default();
         let cases = [
             ("core/networking", Visitor::Account, Err(Barred::NoMap)),
@@ -614,22 +677,27 @@ mod tests {
         ];
         for (key, visitor, expected) in cases {
             assert_eq!(
-                may_enter(&outline(), &start, visitor, &Place::Island(isl(key))),
+                judge(
+                    &outline(),
+                    &start,
+                    visitor,
+                    &Place::Island(isl(key)),
+                    only_jvm
+                ),
                 expected,
                 "{key} {visitor:?}"
             );
-            assert_eq!(map_of(&Place::Island(isl(key))).is_some(), expected.is_ok());
         }
         assert_eq!(
-            may_enter(
+            judge(
                 &outline(),
                 &start,
                 Visitor::Account,
-                &Place::Arena(isl("go/basics"))
+                &Place::Arena(isl("core/networking")),
+                only_jvm
             ),
-            Err(Barred::UnknownIsland)
+            Err(Barred::NoMap)
         );
-        assert_eq!(map_of(&Place::Arena(isl("core/networking"))), None);
     }
 
     #[test]
@@ -657,14 +725,16 @@ mod tests {
         }
     }
 
-    /// The shut door says which masters are left, each once, in content
-    /// order; a locked island's arena says what the island says.
+    /// The shut door says which masters of the first boss (the one that
+    /// opens it) are left, each once, in content order; a locked island's
+    /// arena says what the island says.
     #[test]
     fn arena_reports_masters_left() {
         let jvm = Place::Arena(isl("java/jvm"));
+        // `heap` is only for the second boss, so the sign never counts it.
         let cases: [(&[&str], Vec<MasterId>); 3] = [
-            (&[], vec![m("gc"), m("jit"), m("heap")]),
-            (&["gc"], vec![m("jit"), m("heap")]),
+            (&[], vec![m("gc"), m("jit")]),
+            (&["gc"], vec![m("jit")]),
             (&["gc", "heap"], vec![m("jit")]),
         ];
         for (masters, left) in cases {
@@ -687,6 +757,57 @@ mod tests {
                 b("jvm-titan"),
             ])))
         );
+    }
+
+    /// JVM with two bosses that share no master: the first needs `gc` and
+    /// `jit`, the second only `heap`.
+    fn outline_with_separate_bosses() -> Outline {
+        let mut outline = outline();
+        for island in outline.tracks.iter_mut().flat_map(|t| &mut t.islands) {
+            if island.island == isl("java/jvm") {
+                island.bosses[1].requires = vec![m("heap")];
+            }
+        }
+        outline
+    }
+
+    // Book ch. 11 (tests): the sign counts what opens the door, which is
+    // the first boss alone; the second boss's masters are not on it.
+    #[test]
+    fn arena_sign_counts_only_the_first_boss() {
+        let jvm = Place::Arena(isl("java/jvm"));
+        assert_eq!(
+            may_enter(
+                &outline_with_separate_bosses(),
+                &Progress::default(),
+                Visitor::Account,
+                &jvm
+            ),
+            Err(Barred::Locked(Missing::Masters(vec![m("gc"), m("jit")])))
+        );
+    }
+
+    #[test]
+    fn arena_sign_drops_the_first_boss_masters_done() {
+        let jvm = Place::Arena(isl("java/jvm"));
+        let cases: [(&[&str], Vec<MasterId>); 3] = [
+            (&["gc"], vec![m("jit")]),
+            (&["jit"], vec![m("gc")]),
+            // A master of the second boss done changes nothing on the sign.
+            (&["heap"], vec![m("gc"), m("jit")]),
+        ];
+        for (masters, left) in cases {
+            assert_eq!(
+                may_enter(
+                    &outline_with_separate_bosses(),
+                    &progress(masters, &[]),
+                    Visitor::Account,
+                    &jvm
+                ),
+                Err(Barred::Locked(Missing::Masters(left.clone()))),
+                "{masters:?}"
+            );
+        }
     }
 
     #[test]
