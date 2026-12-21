@@ -16,6 +16,7 @@ use leptos::task::spawn_local;
 use wasm_bindgen::{JsCast, JsValue};
 use web_sys::{HtmlElement, KeyboardEvent};
 
+use lambdaria_shared::build::BuildScreen;
 use lambdaria_shared::content::{BossId, IslandRef, MasterId, Track as ContentTrack};
 use lambdaria_shared::lesson::{LessonView, MasterOutline, Outline, TechniqueView};
 use lambdaria_shared::progress::{self as rules, Progress};
@@ -24,6 +25,7 @@ use lambdaria_shared::world::{Place, Visitor};
 
 use crate::api::{self, Me, MeAnswer};
 use crate::arena::{self, Back, BattleFrom, Dais, DoorState};
+use crate::build::entry_visible;
 use crate::chat_log::{ChatLog, Gate, WIDE_PX};
 use crate::content::{self, ContentCache};
 use crate::crossing;
@@ -42,6 +44,7 @@ use crate::ui::account_menu::{
 };
 use crate::ui::backpack::{Backpack, BackpackActions, Tab};
 use crate::ui::battle::{Battle, BattleActions, BattleInfo, BossArt, BossArtSlot};
+use crate::ui::build::{Build, Start as BuildStart};
 use crate::ui::catalog::{BOOK_ICON, Catalog, CatalogActions, Drawer, Load, find_master};
 use crate::ui::chat::{ChatPanel, SheetLayout, go_sign_in, page_now_ms, unix_now};
 use crate::ui::crossing::{ArrivalBand, CrossingBand};
@@ -305,6 +308,8 @@ enum Lessons {
     Review(Box<MasterOutline>),
     /// A boss battle (M3 Task 19), and whether its stage is at night.
     Battle(Box<BattleInfo>, bool),
+    /// Build mode's panel (M4.5 Task 10), opening as `BuildStart` says.
+    Build(Box<BuildStart>),
 }
 
 /// What `e` asks of the windows over the game: the L key opens the
@@ -421,6 +426,16 @@ pub fn App() -> impl IntoView {
     // lesson are shared through `Rc`, which stays on the page's thread.
     let study = RwSignal::new(Study::default());
     let track = RwSignal::new(None::<ContentTrack>);
+    // Build mode (M4.5 Task 10): the answer of `GET /me/build` for an
+    // account (`None` before it, for a guest, or when it failed), and the
+    // tracks with workshop exercises (Task 17; none yet). The HUD shows
+    // the Project button only when one of them has something to show.
+    let build = RwSignal::new(None::<BuildScreen>);
+    let workshop = RwSignal::new(Vec::<ContentTrack>::new());
+    let build_entry = Memo::new(move |_| {
+        let guest = account.with(Option::is_none);
+        build.with(|b| workshop.with(|w| entry_visible(guest, b.as_ref(), w)))
+    });
     let lessons = RwSignal::new(None::<Lessons>);
     let cache: StoredValue<ContentCache, LocalStorage> =
         StoredValue::new_local(ContentCache::default());
@@ -1235,6 +1250,25 @@ pub fn App() -> impl IntoView {
                     notices.update(|n| n.push(notice));
                 }
             }
+            // `?build=<state>` (debug.rs): a made-up account and
+            // build-mode screen, and the panel in that state.
+            let now = (web_sys::js_sys::Date::now() / 1000.0) as i64;
+            if let Some((screen, shops, start)) = crate::debug::build_demo(&query, now) {
+                if account.with_untracked(Option::is_none) {
+                    account.set(Some(Account {
+                        name: crate::debug::ACCOUNT_NAME.to_string(),
+                        login: crate::debug::ACCOUNT_LOGIN.to_string(),
+                    }));
+                }
+                if track.get_untracked().is_none() {
+                    track.set(Some(ContentTrack::Rust));
+                }
+                build.set(Some(screen));
+                workshop.set(shops);
+                if let Some(start) = start {
+                    lessons.set(Some(Lessons::Build(Box::new(start))));
+                }
+            }
             if let Some(done) = crate::debug::chapter_done(&query) {
                 study.update(|s| {
                     s.apply(&done);
@@ -1304,6 +1338,17 @@ pub fn App() -> impl IntoView {
         // language is set first so the "moved" notice speaks the account's.
         lang.set(chosen);
         claim(false, Box::new(move || play(chosen)));
+        // The project screen's state, for the HUD's Project button. A
+        // debug build's `?build=` view brings its own (`debug.rs`).
+        #[cfg(debug_assertions)]
+        if crate::debug::has_build_demo(&window().location().search().unwrap_or_default()) {
+            return;
+        }
+        spawn_local(async move {
+            if let Ok(screen) = api::get_build(&api::api_base(SERVER_URL)).await {
+                build.set(Some(screen));
+            }
+        });
     };
 
     // A master's lesson, fetched when its dialogue opens (spec 12.4) and
@@ -1674,6 +1719,12 @@ pub fn App() -> impl IntoView {
         }
         load_techniques();
     };
+    // Build mode's panel (M4.5 Task 10), on the Project tab.
+    let open_build = move |start: BuildStart| {
+        pop.set(None);
+        menu_open.set(false);
+        lessons.set(Some(Lessons::Build(Box::new(start))));
+    };
     // Starts the spaced review of `head` on the server, in the IDE frame;
     // its lesson loads for the chapters of the failed ending.
     let start_review = move |head: MasterOutline| {
@@ -1895,6 +1946,9 @@ pub fn App() -> impl IntoView {
                 match window_key(&e) {
                     KeyIntent::OpenLessons => open_catalog(),
                     KeyIntent::OpenBackpack => open_backpack(Tab::Techniques),
+                    KeyIntent::OpenProject if build_entry.get_untracked() => {
+                        open_build(BuildStart::default())
+                    }
                     _ => {}
                 }
             }
@@ -2043,8 +2097,11 @@ pub fn App() -> impl IntoView {
                 <div class="lsn-row" class:solo=move || account.with(Option::is_none)>
                     <button class="gb lsn" type="button" aria-haspopup="dialog"
                         aria-expanded=move || {
-                            matches!(lessons.get(), Some(l) if !matches!(l, Lessons::Backpack(_)))
-                                .to_string()
+                            matches!(
+                                lessons.get(),
+                                Some(l) if !matches!(l, Lessons::Backpack(_) | Lessons::Build(_))
+                            )
+                            .to_string()
                         }
                         aria-label=move || t(lang.get(), "hud-lessons") aria-keyshortcuts="L"
                         on:click=move |_| open_catalog()>
@@ -2061,6 +2118,22 @@ pub fn App() -> impl IntoView {
                         <kbd aria-hidden="true">"B"</kbd>
                         {move || badge.get().map(|n| view! { <b class="bdg" aria-hidden="true">{n}</b> })}
                     </button>
+                    // The Project button (M4.5 Task 10): accounts only, and
+                    // only when a track has a project or workshop exercises.
+                    {move || build_entry.get().then(|| view! {
+                        <button class="gb prj" type="button" aria-haspopup="dialog"
+                            aria-expanded=move || {
+                                matches!(lessons.get(), Some(Lessons::Build(_))).to_string()
+                            }
+                            aria-label=move || t(lang.get(), "hud-build")
+                            title=move || t(lang.get(), "hud-build-label")
+                            aria-keyshortcuts="P"
+                            on:click=move |_| open_build(BuildStart::default())>
+                            <span class="bi" inner_html=pixel::hammer(2)></span>
+                            <span class="lbl">{move || t(lang.get(), "hud-build")}</span>
+                            <kbd aria-hidden="true">"P"</kbd>
+                        </button>
+                    })}
                 </div>
             }
         })
@@ -2111,6 +2184,16 @@ pub fn App() -> impl IntoView {
                     <Review lang=lang.get_untracked() title=head.title.clone() npc=head.npc.clone()
                         lesson=lesson mine=mine play=chapter_play send=send_study
                         on_close=close_lessons on_chapter=on_chapter />
+                }
+                .into_any()
+            }
+            Lessons::Build(start) => {
+                let login = account
+                    .with_untracked(|a| a.as_ref().map(|a| a.login.clone()).unwrap_or_default());
+                view! {
+                    <Build lang=lang.get_untracked() screen=build
+                        workshop=workshop.get_untracked() mine=mine login=login start=*start
+                        on_close=close_lessons />
                 }
                 .into_any()
             }

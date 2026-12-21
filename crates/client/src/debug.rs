@@ -117,6 +117,16 @@
 //!   braziers' and roaster smoke's frames, the four drying floors and the
 //!   four building variants. With `?hour=22` it is drawn by night.
 //!
+//! - `?build=<state>` (M4.5 Task 10): after the plaza's `Welcome`, the
+//!   player is a made-up account (as `?social&account`) with a made-up
+//!   build-mode screen, and the panel opens in that state: `none`,
+//!   `none-filled`, `linking`, a refused link (`bad-url`, `not-found`,
+//!   `private`, `not-yours`, `wrong-template`, `already-linked`,
+//!   `no-project-for-track`), `linked`, `checking`, `too-soon`, `busy`,
+//!   `relink`, `unlink-confirm`, `visible-on`, `complete`, `workshop-only`
+//!   or `oncall`. `hud` shows the HUD with the Project button and no panel;
+//!   `guest` the HUD of a guest, without it. Nothing is sent to the server.
+//!
 //! Player names are player data, not interface text, so the guests' names
 //! here need no translation keys. The sheet has no captions; the
 //! screenshot notes describe its layout.
@@ -1586,6 +1596,189 @@ pub fn sample_notices(query: &str, lang: Lang) -> Vec<crate::ui::notices::Notice
             })
         })
         .collect()
+}
+
+/// Whether the URL asks for a `?build=` view: the real screen is then not
+/// fetched, so it cannot replace the made-up one.
+pub fn has_build_demo(query: &str) -> bool {
+    param(query, "build").is_some()
+}
+
+/// The `?build=` view (M4.5 Task 10): the screen, the workshop tracks and
+/// how the panel opens (`None`: it stays closed). `now` is the browser's
+/// clock in unix seconds, for the "try again at" times. `None` without
+/// `?build=`, and for `guest`, which changes nothing.
+pub fn build_demo(
+    query: &str,
+    now: i64,
+) -> Option<(
+    lambdaria_shared::build::BuildScreen,
+    Vec<Track>,
+    Option<crate::ui::build::Start>,
+)> {
+    use crate::build::utc_text;
+    use crate::ui::build::{BuildTab, CheckPhase, LinkPhase, Start};
+    use lambdaria_shared::build::{
+        BuildScreen, CheckRefused, LinkRefused, ProjectView, RepoRef, StageState, StageView,
+    };
+
+    let state = param(query, "build")?;
+    if state == "guest" {
+        return None;
+    }
+    let sha = || "4f2c9e1".to_string();
+    // Stage n of the linked project: 0 and 1 passed, 2 failed, 3 passed
+    // but waiting for its island, the rest not checked yet; with
+    // `complete`, every one passed. The guides of the islands won.
+    let stage = |n: u8, complete: bool| StageView {
+        n,
+        state: match n {
+            _ if complete => StageState::Passed { sha: sha() },
+            0 | 1 => StageState::Passed { sha: sha() },
+            2 => StageState::Failed { sha: sha() },
+            3 => StageState::WaitingForIsland { sha: sha() },
+            _ => StageState::NotChecked,
+        },
+        guide: (complete || n <= 2).then(|| format!("stages/{n}/README.md")),
+    };
+    let project = |complete: bool, shown: bool| ProjectView {
+        track: Track::Rust,
+        repo: RepoRef {
+            owner: ACCOUNT_LOGIN.to_string(),
+            name: "tickets-rust".to_string(),
+        },
+        default_branch: "main".to_string(),
+        linked_at: "2026-12-12T13:05:00Z".to_string(),
+        show_on_profile: shown,
+        stages: (0..=8).map(|n| stage(n, complete)).collect(),
+        incidents: Vec::new(),
+        last_check: Some(utc_text(now - 60)),
+    };
+    let not_linked = BuildScreen {
+        available_tracks: vec![Track::Rust],
+        ..BuildScreen::default()
+    };
+    let linked = |complete: bool, shown: bool| BuildScreen {
+        projects: vec![project(complete, shown)],
+        ..BuildScreen::default()
+    };
+    let typed = |url: &str, link: LinkPhase| Start {
+        url: url.to_string(),
+        link,
+        ..Start::default()
+    };
+    let refused = |url: &str, why: LinkRefused| typed(url, LinkPhase::Refused(why));
+    let mine = "https://github.com/lia-dev/tickets-rust";
+    let checking = |check: CheckPhase| Start {
+        check,
+        ..Start::default()
+    };
+    let (screen, workshop, start) = match state {
+        "hud" => (not_linked, Vec::new(), None),
+        "none" => (not_linked, Vec::new(), Some(Start::default())),
+        "none-filled" => (not_linked, Vec::new(), Some(typed(mine, LinkPhase::Idle))),
+        "linking" => (
+            not_linked,
+            Vec::new(),
+            Some(typed(mine, LinkPhase::Linking)),
+        ),
+        "bad-url" => (
+            not_linked,
+            Vec::new(),
+            Some(refused("github.com/lia-dev", LinkRefused::BadUrl)),
+        ),
+        "not-found" => (
+            not_linked,
+            Vec::new(),
+            Some(refused(
+                "https://github.com/lia-dev/tickets-rsut",
+                LinkRefused::NotFound,
+            )),
+        ),
+        "private" => (
+            not_linked,
+            Vec::new(),
+            Some(refused(mine, LinkRefused::Private)),
+        ),
+        "not-yours" => (
+            not_linked,
+            Vec::new(),
+            Some(refused(
+                "https://github.com/rafa-dev/tickets-rust",
+                LinkRefused::NotYours,
+            )),
+        ),
+        "wrong-template" => (
+            not_linked,
+            Vec::new(),
+            Some(refused(
+                "https://github.com/lia-dev/my-api",
+                LinkRefused::WrongTemplate {
+                    expected: crate::build::template(Track::Rust),
+                },
+            )),
+        ),
+        "already-linked" => (
+            not_linked,
+            Vec::new(),
+            Some(refused(mine, LinkRefused::AlreadyLinked)),
+        ),
+        "no-project-for-track" => (
+            not_linked,
+            Vec::new(),
+            Some(refused(mine, LinkRefused::NoProjectForTrack)),
+        ),
+        "linked" => (linked(false, false), Vec::new(), Some(Start::default())),
+        "checking" => (
+            linked(false, false),
+            Vec::new(),
+            Some(checking(CheckPhase::Checking)),
+        ),
+        "too-soon" => (
+            linked(false, false),
+            Vec::new(),
+            Some(checking(CheckPhase::Refused(CheckRefused::TooSoon {
+                retry_at: utc_text(now + 120),
+            }))),
+        ),
+        "busy" => (
+            linked(false, false),
+            Vec::new(),
+            Some(checking(CheckPhase::Refused(CheckRefused::GitHubBusy {
+                retry_at: utc_text(now + 1800),
+            }))),
+        ),
+        "relink" => (
+            linked(false, false),
+            Vec::new(),
+            Some(checking(CheckPhase::Refused(CheckRefused::Relink))),
+        ),
+        "unlink-confirm" => (
+            linked(false, false),
+            Vec::new(),
+            Some(Start {
+                confirm: true,
+                ..Start::default()
+            }),
+        ),
+        "visible-on" => (linked(false, true), Vec::new(), Some(Start::default())),
+        "complete" => (linked(true, false), Vec::new(), Some(Start::default())),
+        "workshop-only" => (
+            BuildScreen::default(),
+            vec![Track::Python],
+            Some(Start::default()),
+        ),
+        "oncall" => (
+            linked(false, false),
+            Vec::new(),
+            Some(Start {
+                tab: BuildTab::OnCall,
+                ..Start::default()
+            }),
+        ),
+        _ => return None,
+    };
+    Some((screen, workshop, start))
 }
 
 #[cfg(test)]

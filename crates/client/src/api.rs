@@ -1,7 +1,9 @@
 //! The account API over HTTP (ADR 023): `GET /me`, `POST /me/profile`, and
 //! the account menu's calls (M2 Task 18): `POST /auth/logout`,
 //! `GET /me/export`, `POST /me/delete`, `GET /me/blocks` and
-//! `POST /me/blocks/{handle}/remove`.
+//! `POST /me/blocks/{handle}/remove`; and build mode's project screen
+//! (M4.5 Task 10): `GET /me/build` and `POST /me/build/{link, check,
+//! unlink, visibility}`.
 //!
 //! The request and response types and every decision about an answer
 //! (which screen, which error text) are plain Rust, tested on the host. The
@@ -16,6 +18,7 @@ use lambdaria_shared::Lang;
 use lambdaria_shared::account::{
     MAX_DISPLAY_NAME_CHARS, MIN_DISPLAY_NAME_CHARS, NameError, TERMS_VERSION, Track,
 };
+use lambdaria_shared::build::{BuildScreen, CheckRefused, LinkRefused, ProjectView};
 use lambdaria_shared::content::Track as ContentTrack;
 use lambdaria_shared::protocol::{RoomKind, RoomName};
 use lambdaria_shared::study::ClaimResult;
@@ -309,6 +312,65 @@ pub fn track_after_welcome(room: &RoomName) -> Option<ContentTrack> {
     None
 }
 
+/// Reads the answer of `GET /me/build`: the linked projects and the
+/// tracks that offer one.
+pub fn build_answer(status: u16, body: &str) -> Result<BuildScreen, ApiError> {
+    match status {
+        200 => serde_json::from_str(body).map_err(|_| ApiError::BadBody),
+        other => Err(ApiError::Status(other)),
+    }
+}
+
+/// Why a link or a "Check my CI" gave no project view.
+// Book ch. 6 (enums with data): the server's two refusal types and the
+// plain failures are one type, so the screen has a single `match`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BuildRefusal {
+    /// The link was refused (422, or 409 for "already linked").
+    Link(LinkRefused),
+    /// Reading CI was refused, or GitHub is busy (429, 503, 409).
+    Check(CheckRefused),
+    /// No usable answer: offline, or a status with no refusal in it.
+    Failed(ApiError),
+}
+
+/// Reads the answer of `POST /me/build/link` and `POST /me/build/check`:
+/// the project as it is now, or why not. A refusal comes as JSON with a
+/// `kind`; the two refusal types use different kinds, so whichever parses
+/// is the one the server sent.
+pub fn project_answer(status: u16, body: &str) -> Result<ProjectView, BuildRefusal> {
+    if status == 200 {
+        return serde_json::from_str(body).map_err(|_| BuildRefusal::Failed(ApiError::BadBody));
+    }
+    // Book ch. 9 (`Result::ok` and `or_else`): each parse attempt becomes
+    // an `Option`; the second is tried only when the first gave `None`.
+    serde_json::from_str::<LinkRefused>(body)
+        .ok()
+        .map(BuildRefusal::Link)
+        .or_else(|| {
+            serde_json::from_str::<CheckRefused>(body)
+                .ok()
+                .map(BuildRefusal::Check)
+        })
+        .map_or(Err(BuildRefusal::Failed(ApiError::Status(status))), Err)
+}
+
+/// The body of `POST /me/build/link`: the track and the pasted address,
+/// as typed (the server reads it with `parse_repo_url`).
+pub fn link_body(track: ContentTrack, url: &str) -> String {
+    serde_json::json!({ "track": track, "url": url }).to_string()
+}
+
+/// The body of `POST /me/build/check` and `POST /me/build/unlink`.
+pub fn track_body(track: ContentTrack) -> String {
+    serde_json::json!({ "track": track }).to_string()
+}
+
+/// The body of `POST /me/build/visibility`.
+pub fn visibility_body(track: ContentTrack, show: bool) -> String {
+    serde_json::json!({ "track": track, "show": show }).to_string()
+}
+
 /// A call that answers with no body: any 2xx is done.
 pub fn done(status: u16) -> Result<(), ApiError> {
     if (200..300).contains(&status) {
@@ -319,8 +381,8 @@ pub fn done(status: u16) -> Result<(), ApiError> {
 }
 
 pub use browser::{
-    claim_progress, delete_account, get_blocks, get_me, get_public, remove_block, save_profile,
-    sign_out,
+    build_post, build_project, claim_progress, delete_account, get_blocks, get_build, get_me,
+    get_public, remove_block, save_profile, sign_out,
 };
 
 /// The `fetch` calls. Not unit-tested: each one only moves bytes between
@@ -331,8 +393,9 @@ mod browser {
     use web_sys::{Request, RequestCredentials, RequestInit, Response};
 
     use super::{
-        ApiError, ClaimResult, DELETE_BODY, HiddenRow, Me, MeAnswer, ProfileRefusal, blocks_answer,
-        claim_answer, done, me_answer, profile_refusal,
+        ApiError, BuildRefusal, BuildScreen, ClaimResult, DELETE_BODY, HiddenRow, Me, MeAnswer,
+        ProfileRefusal, ProjectView, blocks_answer, build_answer, claim_answer, done, me_answer,
+        profile_refusal, project_answer,
     };
 
     /// `GET {base}/me`.
@@ -382,6 +445,34 @@ mod browser {
     /// `POST` to an undo address from `remove_block_url`.
     pub async fn remove_block(url: &str) -> Result<(), ApiError> {
         let (status, _) = request("POST", url, None).await?;
+        done(status)
+    }
+
+    /// `GET {base}/me/build`: the project screen.
+    pub async fn get_build(base: &str) -> Result<BuildScreen, ApiError> {
+        let (status, body) = request("GET", &format!("{base}/me/build"), None).await?;
+        build_answer(status, &body)
+    }
+
+    /// `POST {base}/me/build/{route}` (`"link"` or `"check"`) with `body`:
+    /// the project's new view, or why not.
+    pub async fn build_project(
+        base: &str,
+        route: &str,
+        body: &str,
+    ) -> Result<ProjectView, BuildRefusal> {
+        let url = format!("{base}/me/build/{route}");
+        let (status, text) = request("POST", &url, Some(body))
+            .await
+            .map_err(BuildRefusal::Failed)?;
+        project_answer(status, &text)
+    }
+
+    /// `POST {base}/me/build/{route}` (`"unlink"` or `"visibility"`) with
+    /// `body`: answers with no body.
+    pub async fn build_post(base: &str, route: &str, body: &str) -> Result<(), ApiError> {
+        let url = format!("{base}/me/build/{route}");
+        let (status, _) = request("POST", &url, Some(body)).await?;
         done(status)
     }
 
@@ -612,5 +703,57 @@ mod tests {
         assert_eq!(done(200), Ok(()));
         assert_eq!(done(401), Err(ApiError::Status(401)));
         assert_eq!(done(500), Err(ApiError::Status(500)));
+    }
+
+    #[test]
+    fn build_answers() {
+        assert_eq!(build_answer(200, "{}"), Ok(BuildScreen::default()));
+        assert_eq!(build_answer(401, ""), Err(ApiError::Status(401)));
+        assert_eq!(build_answer(200, "nope"), Err(ApiError::BadBody));
+        // Refusals carry their reason; other statuses do not.
+        assert_eq!(
+            project_answer(422, r#"{"kind":"private"}"#),
+            Err(BuildRefusal::Link(LinkRefused::Private))
+        );
+        assert_eq!(
+            project_answer(409, r#"{"kind":"already_linked"}"#),
+            Err(BuildRefusal::Link(LinkRefused::AlreadyLinked))
+        );
+        assert_eq!(
+            project_answer(
+                429,
+                r#"{"kind":"too_soon","retry_at":"2026-12-21T17:34:00Z"}"#
+            ),
+            Err(BuildRefusal::Check(CheckRefused::TooSoon {
+                retry_at: "2026-12-21T17:34:00Z".into()
+            }))
+        );
+        assert_eq!(
+            project_answer(503, r#"{"kind":"github_busy","retry_at":"x"}"#),
+            Err(BuildRefusal::Check(CheckRefused::GitHubBusy {
+                retry_at: "x".into()
+            }))
+        );
+        assert_eq!(
+            project_answer(409, r#"{"kind":"relink"}"#),
+            Err(BuildRefusal::Check(CheckRefused::Relink))
+        );
+        assert_eq!(
+            project_answer(502, ""),
+            Err(BuildRefusal::Failed(ApiError::Status(502)))
+        );
+        assert_eq!(
+            project_answer(200, "{}"),
+            Err(BuildRefusal::Failed(ApiError::BadBody))
+        );
+        let body: serde_json::Value =
+            serde_json::from_str(&link_body(ContentTrack::Rust, "a/b")).unwrap();
+        assert_eq!(body, serde_json::json!({ "track": "rust", "url": "a/b" }));
+        let body: serde_json::Value =
+            serde_json::from_str(&visibility_body(ContentTrack::Rust, true)).unwrap();
+        assert_eq!(body, serde_json::json!({ "track": "rust", "show": true }));
+        let body: serde_json::Value =
+            serde_json::from_str(&track_body(ContentTrack::Python)).unwrap();
+        assert_eq!(body, serde_json::json!({ "track": "python" }));
     }
 }

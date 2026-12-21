@@ -4,6 +4,7 @@
 mod api;
 mod app;
 mod arena;
+mod build;
 mod chat_log;
 mod content;
 mod crossing;

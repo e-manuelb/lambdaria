@@ -1,0 +1,602 @@
+//! Build mode's project screen (M4.5 Task 10), as plain data: whether the
+//! HUD shows its entry, which tracks and tab states the panel shows, the
+//! next stage, the Fluent key of each refusal, and the times in the
+//! player's own clock.
+//!
+//! Nothing here touches the browser, so every rule is tested on the host;
+//! `ui/build.rs` draws what these functions decide. The server judges
+//! everything (ADR 041): the client only shows the answers of the
+//! `/me/build/...` routes.
+
+use lambdaria_shared::build::{
+    BuildScreen, CheckRefused, INCIDENT_XP, IncidentState, LinkRefused, ProjectView, RepoRef,
+    STAGE_XP, StageState, StageView,
+};
+use lambdaria_shared::content::Track;
+
+use crate::api::ApiError;
+
+/// Whether the HUD shows the Project button: never for a guest; for an
+/// account, when some track has a project (linked or to link) or workshop
+/// exercises. `screen` is `None` until `GET /me/build` answered (or when
+/// it failed): then there is nothing to show yet.
+pub fn entry_visible(guest: bool, screen: Option<&BuildScreen>, workshop: &[Track]) -> bool {
+    if guest {
+        return false;
+    }
+    let has_project =
+        screen.is_some_and(|s| !s.projects.is_empty() || !s.available_tracks.is_empty());
+    has_project || !workshop.is_empty()
+}
+
+/// The tracks the panel offers: the linked ones, the ones with a project
+/// to link and the ones with workshop exercises, once each, in the game's
+/// track order.
+pub fn tracks(screen: &BuildScreen, workshop: &[Track]) -> Vec<Track> {
+    // Book ch. 13 (closures and iterators): `filter` keeps the tracks the
+    // closure says yes to; the closure reads `screen` and `workshop` from
+    // the function around it.
+    Track::ALL
+        .into_iter()
+        .filter(|track| {
+            screen.projects.iter().any(|p| p.track == *track)
+                || screen.available_tracks.contains(track)
+                || workshop.contains(track)
+        })
+        .collect()
+}
+
+/// The track the panel opens on: the account's own track when it is
+/// offered, else the first one.
+pub fn pick_track(tracks: &[Track], mine: Option<Track>) -> Option<Track> {
+    match mine {
+        Some(mine) if tracks.contains(&mine) => Some(mine),
+        _ => tracks.first().copied(),
+    }
+}
+
+/// What the Project tab shows for one track.
+// Book ch. 6 (enums): the three cases are three variants, and only the
+// linked one carries a project; a `match` in the view must draw all three.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProjectTab<'a> {
+    /// A repository is linked: its stages, "Check my CI", unlink.
+    Linked(&'a ProjectView),
+    /// The track has a project and nothing is linked: create and link.
+    NotLinked,
+    /// The track has only workshop exercises: the tab is dormant.
+    Dormant,
+}
+
+/// The Project tab of `track`.
+pub fn project_tab(screen: &BuildScreen, track: Track) -> ProjectTab<'_> {
+    if let Some(project) = screen.projects.iter().find(|p| p.track == track) {
+        ProjectTab::Linked(project)
+    } else if screen.available_tracks.contains(&track) {
+        ProjectTab::NotLinked
+    } else {
+        ProjectTab::Dormant
+    }
+}
+
+/// The stage to work on next: the first one that has not passed. A stage
+/// that passed but waits for its island counts as not passed, like a
+/// failed one: it has no insignia yet. `None` when every stage passed.
+pub fn next_stage(stages: &[StageView]) -> Option<&StageView> {
+    stages
+        .iter()
+        .find(|stage| !matches!(stage.state, StageState::Passed { .. }))
+}
+
+/// How many stages have their insignia.
+pub fn stages_done(stages: &[StageView]) -> usize {
+    stages
+        .iter()
+        .filter(|stage| matches!(stage.state, StageState::Passed { .. }))
+        .count()
+}
+
+/// Whether every stage of the project passed: the portfolio is done.
+pub fn is_complete(stages: &[StageView]) -> bool {
+    !stages.is_empty() && stages_done(stages) == stages.len()
+}
+
+/// The project XP the screen shows: 100 per stage insignia and 50 per
+/// closed incident, as the server counts it (ADR 045: off every ranking).
+pub fn project_xp(project: &ProjectView) -> u32 {
+    let stages = stages_done(&project.stages) as u32 * STAGE_XP;
+    let incidents = project
+        .incidents
+        .iter()
+        .filter(|i| i.state == IncidentState::Closed)
+        .count() as u32
+        * INCIDENT_XP;
+    stages + incidents
+}
+
+/// A stage's mark in its row: icon, label and colour.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mark {
+    Passed,
+    Failed,
+    NotChecked,
+    Waiting,
+}
+
+impl Mark {
+    /// The mark of a stage state.
+    pub fn of(state: &StageState) -> Mark {
+        // Book ch. 6 (match): the sha inside each variant is not needed
+        // here, so `{ .. }` skips it.
+        match state {
+            StageState::Passed { .. } => Mark::Passed,
+            StageState::Failed { .. } => Mark::Failed,
+            StageState::NotChecked => Mark::NotChecked,
+            StageState::WaitingForIsland { .. } => Mark::Waiting,
+        }
+    }
+
+    /// The mark's label.
+    pub fn key(self) -> &'static str {
+        match self {
+            Mark::Passed => "build-stage-passed",
+            Mark::Failed => "build-stage-failed",
+            Mark::NotChecked => "build-stage-not-checked",
+            Mark::Waiting => "build-stage-waiting",
+        }
+    }
+
+    /// The CSS class of the row and the mark (the reference's).
+    pub fn class(self) -> &'static str {
+        match self {
+            Mark::Passed => "ok",
+            Mark::Failed => "bad",
+            Mark::NotChecked => "nil",
+            Mark::Waiting => "wait",
+        }
+    }
+}
+
+/// The Fluent key that explains a refused link.
+// Book ch. 6 (match): one arm per variant, with no `_` arm, so a new
+// refusal in `lambdaria-shared` does not compile until it has its text.
+pub fn link_refusal_key(refused: &LinkRefused) -> &'static str {
+    match refused {
+        LinkRefused::BadUrl => "build-refused-bad-url",
+        LinkRefused::NotFound => "build-refused-not-found",
+        LinkRefused::Private => "build-refused-private",
+        LinkRefused::NotYours => "build-refused-not-yours",
+        LinkRefused::WrongTemplate { .. } => "build-refused-wrong-template",
+        LinkRefused::AlreadyLinked => "build-refused-already-linked",
+        LinkRefused::NoProjectForTrack => "build-refused-no-project",
+    }
+}
+
+/// The Fluent key that explains a refused "Check my CI".
+pub fn check_refusal_key(refused: &CheckRefused) -> &'static str {
+    match refused {
+        CheckRefused::TooSoon { .. } => "build-too-soon",
+        CheckRefused::GitHubBusy { .. } => "build-busy",
+        CheckRefused::Relink => "build-relink",
+    }
+}
+
+/// The time a refusal names, when it names one.
+pub fn check_retry_at(refused: &CheckRefused) -> Option<&str> {
+    match refused {
+        CheckRefused::TooSoon { retry_at } | CheckRefused::GitHubBusy { retry_at } => {
+            Some(retry_at)
+        }
+        CheckRefused::Relink => None,
+    }
+}
+
+/// The Fluent key for a request that got no usable answer: the network
+/// failed, or the server answered with something unexpected.
+pub fn failure_key(error: &ApiError) -> &'static str {
+    match error {
+        ApiError::Network => "profile-error-network",
+        ApiError::Status(_) | ApiError::BadBody => "study-server-error",
+    }
+}
+
+/// A moment in the player's own clock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LocalTime {
+    pub year: u16,
+    pub month: u8,
+    pub day: u8,
+    pub hour: u8,
+    pub minute: u8,
+}
+
+/// Reads a server time (RFC 3339 in UTC, `"2026-12-21T14:32:00Z"`) and
+/// moves it to the player's clock, `offset_minutes` ahead of UTC (Brazil
+/// is -180). `None` for a text that is not such a time.
+///
+/// The offset comes in as a parameter so this stays pure: the screen
+/// reads it from the browser (`Date.getTimezoneOffset`, whose sign is the
+/// other way round).
+pub fn local_time(utc: &str, offset_minutes: i32) -> Option<LocalTime> {
+    // Minutes since 1970-01-01 00:00 UTC, moved by the offset, then back
+    // to a calendar date and a time of day.
+    let minutes = unix_seconds(utc)?.div_euclid(60) + i64::from(offset_minutes);
+    let (days, of_day) = (minutes.div_euclid(1440), minutes.rem_euclid(1440));
+    let (year, month, day) = civil_from_days(days);
+    Some(LocalTime {
+        year: u16::try_from(year).ok()?,
+        month: month as u8,
+        day: day as u8,
+        hour: (of_day / 60) as u8,
+        minute: (of_day % 60) as u8,
+    })
+}
+
+/// A server time (`"2026-12-21T14:32:00Z"`) in seconds since 1970-01-01
+/// UTC, or `None` for a text that is not such a time. The seconds are
+/// optional (`"2026-12-21T14:32Z"` reads too).
+pub fn unix_seconds(utc: &str) -> Option<i64> {
+    // Book ch. 8 (string slices): `get(a..b)` borrows a piece of the text,
+    // or gives `None` when the text is shorter; nothing is copied.
+    let num = |range: std::ops::Range<usize>| utc.get(range)?.parse::<i64>().ok();
+    let shape_ok = utc.get(4..5) == Some("-")
+        && utc.get(7..8) == Some("-")
+        && utc.get(10..11) == Some("T")
+        && utc.get(13..14) == Some(":");
+    if !shape_ok {
+        return None;
+    }
+    let (year, month, day) = (num(0..4)?, num(5..7)?, num(8..10)?);
+    let (hour, minute) = (num(11..13)?, num(14..16)?);
+    let second = match utc.get(16..17) {
+        Some(":") => num(17..19)?,
+        _ => 0,
+    };
+    if !(1..=12).contains(&month)
+        || !(1..=31).contains(&day)
+        || hour > 23
+        || minute > 59
+        || second > 59
+    {
+        return None;
+    }
+    Some((days_from_civil(year, month, day) * 1440 + hour * 60 + minute) * 60 + second)
+}
+
+/// A moment in seconds since 1970-01-01 UTC as a server time, the
+/// other way round from [`unix_seconds`].
+pub fn utc_text(unix: i64) -> String {
+    let (days, of_day) = (unix.div_euclid(86_400), unix.rem_euclid(86_400));
+    let (year, month, day) = civil_from_days(days);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
+        of_day / 3600,
+        of_day / 60 % 60,
+        of_day % 60
+    )
+}
+
+/// A server time as `HH:MM` in the player's clock, as the banners and
+/// "Last check" show it.
+pub fn local_hhmm(utc: &str, offset_minutes: i32) -> Option<String> {
+    let at = local_time(utc, offset_minutes)?;
+    Some(format!("{:02}:{:02}", at.hour, at.minute))
+}
+
+/// Days since 1970-01-01 of a calendar date (Howard Hinnant's algorithm).
+fn days_from_civil(year: i64, month: i64, day: i64) -> i64 {
+    let year = if month <= 2 { year - 1 } else { year };
+    let era = year.div_euclid(400);
+    let yoe = year - era * 400;
+    let mp = (month + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+/// The calendar date of a day count since 1970-01-01.
+fn civil_from_days(days: i64) -> (i64, i64, i64) {
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    (year, month, day)
+}
+
+/// The template repository of a track's project, such as
+/// `"lambdaria/lambdaria-project-rust"`. The server checks a link against
+/// the same name (`lambdaria-content`'s `expected_template`); the client
+/// only needs it for the "Create my project" link and its hint.
+pub fn template(track: Track) -> String {
+    format!("lambdaria/lambdaria-project-{}", track.id())
+}
+
+/// GitHub's "Use this template" page for `track`'s template.
+pub fn generate_url(track: Track) -> String {
+    format!("https://github.com/{}/generate", template(track))
+}
+
+/// A repository's page on GitHub.
+pub fn repo_url(repo: &RepoRef) -> String {
+    format!("https://github.com/{}/{}", repo.owner, repo.name)
+}
+
+/// A stage guide's page on GitHub, on the project's default branch.
+pub fn guide_url(project: &ProjectView, path: &str) -> String {
+    format!(
+        "{}/blob/{}/{}",
+        repo_url(&project.repo),
+        project.default_branch,
+        path
+    )
+}
+
+/// The screen after a link went through: the project joins the list and
+/// its track no longer waits for one.
+pub fn with_linked(screen: &mut BuildScreen, project: ProjectView) {
+    let track = project.track;
+    screen.available_tracks.retain(|t| *t != track);
+    with_checked(screen, project);
+}
+
+/// The screen after "Check my CI" (or a link): the project's new view
+/// replaces the old one, or joins the list.
+pub fn with_checked(screen: &mut BuildScreen, project: ProjectView) {
+    // Book ch. 8 (vectors): `iter_mut` lends each item mutably, so the
+    // matching one is overwritten in place.
+    match screen
+        .projects
+        .iter_mut()
+        .find(|p| p.track == project.track)
+    {
+        Some(old) => *old = project,
+        None => screen.projects.push(project),
+    }
+}
+
+/// The screen after an unlink: the project goes, and its track offers a
+/// project to link again.
+pub fn with_unlinked(screen: &mut BuildScreen, track: Track) {
+    screen.projects.retain(|p| p.track != track);
+    if !screen.available_tracks.contains(&track) {
+        screen.available_tracks.push(track);
+    }
+}
+
+/// The screen after the profile switch was saved.
+pub fn with_shown(screen: &mut BuildScreen, track: Track, show: bool) {
+    if let Some(project) = screen.projects.iter_mut().find(|p| p.track == track) {
+        project.show_on_profile = show;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lambdaria_shared::build::MAX_STAGE;
+
+    fn stage(n: u8, state: StageState) -> StageView {
+        StageView {
+            n,
+            state,
+            guide: Some(format!("stages/{n}/README.md")),
+        }
+    }
+
+    fn passed(n: u8) -> StageView {
+        stage(n, StageState::Passed { sha: "abc".into() })
+    }
+
+    fn project(track: Track, stages: Vec<StageView>) -> ProjectView {
+        ProjectView {
+            track,
+            repo: RepoRef {
+                owner: "lia-dev".into(),
+                name: "tickets-rust".into(),
+            },
+            default_branch: "main".into(),
+            linked_at: "2026-12-12T10:00:00Z".into(),
+            show_on_profile: false,
+            stages,
+            incidents: Vec::new(),
+            last_check: None,
+        }
+    }
+
+    #[test]
+    fn view_model_hides_for_guest() {
+        let screen = BuildScreen {
+            available_tracks: vec![Track::Rust],
+            ..BuildScreen::default()
+        };
+        // A guest never sees the entry, whatever the tracks offer.
+        assert!(!entry_visible(true, Some(&screen), &[Track::Python]));
+        assert!(!entry_visible(true, None, &[]));
+        // An account sees it when a track has a project to link...
+        assert!(entry_visible(false, Some(&screen), &[]));
+        // ...or a linked one...
+        let linked = BuildScreen {
+            projects: vec![project(Track::Rust, Vec::new())],
+            ..BuildScreen::default()
+        };
+        assert!(entry_visible(false, Some(&linked), &[]));
+        // ...and not when no track has either, or before the answer.
+        assert!(!entry_visible(false, Some(&BuildScreen::default()), &[]));
+        assert!(!entry_visible(false, None, &[]));
+    }
+
+    #[test]
+    fn project_entry_shows_with_workshop_only() {
+        let screen = BuildScreen::default();
+        // Only workshop exercises: the entry shows...
+        assert!(entry_visible(false, Some(&screen), &[Track::Python]));
+        assert!(entry_visible(false, None, &[Track::Python]));
+        // ...the panel offers that track, with a dormant Project tab.
+        assert_eq!(tracks(&screen, &[Track::Python]), vec![Track::Python]);
+        assert_eq!(project_tab(&screen, Track::Python), ProjectTab::Dormant);
+        // A track with a project to link is not dormant; a linked one
+        // shows its project. The list keeps the game's track order.
+        let rust = project(Track::Rust, Vec::new());
+        let mixed = BuildScreen {
+            projects: vec![rust.clone()],
+            available_tracks: vec![Track::Go],
+            retry_at: None,
+        };
+        assert_eq!(
+            tracks(&mixed, &[Track::Python, Track::Rust]),
+            vec![Track::Python, Track::Go, Track::Rust]
+        );
+        assert_eq!(project_tab(&mixed, Track::Go), ProjectTab::NotLinked);
+        assert_eq!(project_tab(&mixed, Track::Rust), ProjectTab::Linked(&rust));
+        // The panel opens on the account's track when it is offered.
+        let offered = tracks(&mixed, &[Track::Python]);
+        assert_eq!(pick_track(&offered, Some(Track::Rust)), Some(Track::Rust));
+        assert_eq!(pick_track(&offered, Some(Track::Php)), Some(Track::Python));
+        assert_eq!(pick_track(&[], Some(Track::Rust)), None);
+    }
+
+    #[test]
+    fn next_stage_is_first_not_passed() {
+        let sha = || "abc".to_string();
+        let stages = vec![
+            passed(0),
+            passed(1),
+            stage(2, StageState::Failed { sha: sha() }),
+            stage(3, StageState::WaitingForIsland { sha: sha() }),
+            stage(4, StageState::NotChecked),
+        ];
+        assert_eq!(next_stage(&stages).map(|s| s.n), Some(2));
+        assert_eq!(stages_done(&stages), 2);
+        // Waiting for the island is not passed yet: it is next.
+        let waiting = vec![
+            passed(0),
+            stage(1, StageState::WaitingForIsland { sha: sha() }),
+        ];
+        assert_eq!(next_stage(&waiting).map(|s| s.n), Some(1));
+        // Nothing checked: stage 0.
+        let fresh: Vec<StageView> = (0..=MAX_STAGE)
+            .map(|n| stage(n, StageState::NotChecked))
+            .collect();
+        assert_eq!(next_stage(&fresh).map(|s| s.n), Some(0));
+        assert!(!is_complete(&fresh));
+        // All nine passed: no next stage, the portfolio is complete, and
+        // the XP is 100 per stage.
+        let all: Vec<StageView> = (0..=MAX_STAGE).map(passed).collect();
+        assert_eq!(next_stage(&all), None);
+        assert!(is_complete(&all));
+        assert_eq!(project_xp(&project(Track::Rust, all)), 900);
+        assert_eq!(Mark::of(&stages[3].state), Mark::Waiting);
+        assert_eq!(Mark::Waiting.key(), "build-stage-waiting");
+    }
+
+    #[test]
+    fn refusal_maps_to_key() {
+        let cases = [
+            (LinkRefused::BadUrl, "build-refused-bad-url"),
+            (LinkRefused::NotFound, "build-refused-not-found"),
+            (LinkRefused::Private, "build-refused-private"),
+            (LinkRefused::NotYours, "build-refused-not-yours"),
+            (
+                LinkRefused::WrongTemplate {
+                    expected: template(Track::Rust),
+                },
+                "build-refused-wrong-template",
+            ),
+            (LinkRefused::AlreadyLinked, "build-refused-already-linked"),
+            (LinkRefused::NoProjectForTrack, "build-refused-no-project"),
+        ];
+        for (refused, key) in cases {
+            assert_eq!(link_refusal_key(&refused), key, "{refused:?}");
+        }
+        let at = "2026-12-21T17:34:00Z".to_string();
+        let too_soon = CheckRefused::TooSoon {
+            retry_at: at.clone(),
+        };
+        let busy = CheckRefused::GitHubBusy {
+            retry_at: at.clone(),
+        };
+        assert_eq!(check_refusal_key(&too_soon), "build-too-soon");
+        assert_eq!(check_refusal_key(&busy), "build-busy");
+        assert_eq!(check_refusal_key(&CheckRefused::Relink), "build-relink");
+        assert_eq!(check_retry_at(&busy), Some(at.as_str()));
+        assert_eq!(check_retry_at(&CheckRefused::Relink), None);
+        // The template the hint and the "Create" link name.
+        assert_eq!(
+            generate_url(Track::Rust),
+            "https://github.com/lambdaria/lambdaria-project-rust/generate"
+        );
+    }
+
+    #[test]
+    fn retry_time_formats_local() {
+        // A server time and back.
+        let at = unix_seconds("2026-12-21T17:34:05Z").expect("a time");
+        assert_eq!(utc_text(at), "2026-12-21T17:34:05Z");
+        assert_eq!(unix_seconds("2026-12-21T17:34Z"), Some(at - 5));
+        assert_eq!(unix_seconds("1970-01-01T00:00:00Z"), Some(0));
+        assert_eq!(unix_seconds("today"), None);
+        // Brazil is three hours behind UTC.
+        assert_eq!(
+            local_hhmm("2026-12-21T17:34:00Z", -180).as_deref(),
+            Some("14:34")
+        );
+        assert_eq!(
+            local_hhmm("2026-12-21T17:34:00Z", 0).as_deref(),
+            Some("17:34")
+        );
+        // Across midnight, both ways, and into a new year.
+        assert_eq!(
+            local_time("2027-01-01T01:15:00Z", -180),
+            Some(LocalTime {
+                year: 2026,
+                month: 12,
+                day: 31,
+                hour: 22,
+                minute: 15
+            })
+        );
+        assert_eq!(
+            local_time("2026-12-31T23:30:00Z", 330),
+            Some(LocalTime {
+                year: 2027,
+                month: 1,
+                day: 1,
+                hour: 5,
+                minute: 0
+            })
+        );
+        // Not a server time.
+        assert_eq!(local_hhmm("soon", 0), None);
+        assert_eq!(local_hhmm("2026-13-01T00:00:00Z", 0), None);
+        assert_eq!(local_hhmm("", 0), None);
+    }
+
+    #[test]
+    fn screen_follows_link_check_and_unlink() {
+        let mut screen = BuildScreen {
+            available_tracks: vec![Track::Rust],
+            ..BuildScreen::default()
+        };
+        let linked = project(Track::Rust, Vec::new());
+        with_linked(&mut screen, linked.clone());
+        assert_eq!(screen.projects, vec![linked.clone()]);
+        assert!(screen.available_tracks.is_empty());
+        let checked = project(Track::Rust, vec![passed(0)]);
+        with_checked(&mut screen, checked.clone());
+        assert_eq!(screen.projects, vec![checked]);
+        with_shown(&mut screen, Track::Rust, true);
+        assert!(screen.projects[0].show_on_profile);
+        with_unlinked(&mut screen, Track::Rust);
+        assert!(screen.projects.is_empty());
+        assert_eq!(screen.available_tracks, vec![Track::Rust]);
+        assert_eq!(
+            guide_url(&linked, "stages/2/README.md"),
+            "https://github.com/lia-dev/tickets-rust/blob/main/stages/2/README.md"
+        );
+    }
+}
