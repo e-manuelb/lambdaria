@@ -128,7 +128,7 @@ func main() {
 - O corpo só pode fazer o que todos os tipos da restrição permitem.
 - `int | float64` é uma união: qualquer um dos dois.
 - `~float64` inclui `type Celsius float64`; `float64` sozinho não.
-- `comparable` serve para chaves de mapa e `==`.
+- `comparable` serve para chaves de map e `==`.
 - `cmp.Ordered` reúne inteiros, floats e strings.
 - Veja o blog do Go, "All your comparable types".
 ```

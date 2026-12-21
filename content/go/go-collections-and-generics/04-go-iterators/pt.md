@@ -243,7 +243,7 @@ exit status 2
 ```
 
 ```notes
-3 = "Nunca imprima chaves de mapa sem ordenar."
+3 = "Nunca imprima chaves de map sem ordenar."
 5 = "Útil em linhas grandes."
 ```
 
