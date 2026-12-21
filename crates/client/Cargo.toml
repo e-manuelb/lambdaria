@@ -37,6 +37,8 @@ web-sys = { version = "0.3", features = [
   # (src/scene.rs).
   "DomRect",
   "Element",
+  # A workshop worker's script error (src/workshop/mod.rs).
+  "ErrorEvent",
   "Event",
   "EventTarget",
   "HtmlCanvasElement",
@@ -74,6 +76,10 @@ web-sys = { version = "0.3", features = [
   "VisualViewport",
   "WebSocket",
   "Window",
+  # The workshop runs Python in a module Web Worker (src/workshop/mod.rs).
+  "Worker",
+  "WorkerOptions",
+  "WorkerType",
 ] }
 
 [dev-dependencies]
