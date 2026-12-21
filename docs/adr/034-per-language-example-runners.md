@@ -1239,6 +1239,19 @@ with these settings; the runner accepts both.
 
 The varies list takes `track = "php"`.
 
+### Job time
+
+On the `php-examples` job with the fixtures: 3 min 51 s with every cache
+empty, 1 min 53 s warm. The built extensions, the Cargo dependencies and
+Composer's downloads are cached; the job runs the tool from the debug build
+the tests already made.
+
+Per example, measured on 30 copies of one fixture per mode in the pinned
+image on 4 CPUs, warm: `php -l` 0.06 s, a run 0.27 s, PHPUnit 0.33 s, a
+database example 0.37 s, `phpstan analyse` 0.78 s (cold adds about 3 s per
+run, the Composer download). A full track of about 190 examples in the
+slowest mode alone projects to 2.5 minutes per language.
+
 ### Alternatives rejected
 
 - **`shivammathur/setup-php` on the runner host:** it installs the newest
