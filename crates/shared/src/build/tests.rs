@@ -253,7 +253,7 @@ fn shapes_round_trip_json() {
         incidents: vec![IncidentView {
             id: "slow-db".to_string(),
             needs_stage: 3,
-            state: IncidentState::Open,
+            state: IncidentState::Open { issue: 12 },
         }],
         last_check: Some("2026-12-20T10:05:00Z".to_string()),
     };
@@ -339,4 +339,32 @@ fn shapes_round_trip_json() {
             refusal
         );
     }
+}
+
+#[test]
+fn incident_names_and_state() {
+    assert_eq!(
+        incident_check_name("slow-db"),
+        "lambdaria / incident-slow-db"
+    );
+    assert_eq!(incident_label("slow-db"), "lambdaria-incident:slow-db");
+    // An incident's check run is never taken for a stage's.
+    assert_eq!(stage_of(&incident_check_name("3")), None);
+    assert_eq!(
+        serde_json::to_string(&IncidentState::Open { issue: 12 }).unwrap(),
+        r#"{"kind":"open","issue":12}"#
+    );
+}
+
+#[test]
+fn new_issue_url_encodes_every_value() {
+    let repo = RepoRef {
+        owner: "octo".to_string(),
+        name: "tickets".to_string(),
+    };
+    assert_eq!(
+        new_issue_url(&repo, "Café & #1", "a+b\nc", &incident_label("slow-db")),
+        "https://github.com/octo/tickets/issues/new?title=Caf%C3%A9%20%26%20%231\
+         &body=a%2Bb%0Ac&labels=lambdaria-incident%3Aslow-db"
+    );
 }

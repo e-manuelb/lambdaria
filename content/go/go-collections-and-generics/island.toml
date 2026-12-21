@@ -1,4 +1,4 @@
 id = "go-collections-and-generics"
 order = 3
 atlas_regions = []
-bosses = []
+bosses = ["go-aliased-slice"]

@@ -13,6 +13,7 @@ use serde::de::{DeserializeOwned, Error as _};
 use serde::{Deserialize, Deserializer};
 
 use crate::error::{ContentError, ErrorKind};
+use crate::incident::{self, Incident};
 use crate::project::{self, ProjectFile};
 use crate::reading::PublisherAllowlist;
 
@@ -30,6 +31,9 @@ pub struct ContentTree {
     /// `publisher-allowlist.txt`: the domains a further reading
     /// `publisher_url` may point at. Empty when the file is missing.
     pub publisher_allowlist: PublisherAllowlist,
+    /// `project/incidents/`: the on-call incidents, by id. Empty when the
+    /// folder is missing (M4.5 build mode).
+    pub incidents: Vec<Incident>,
 }
 
 /// A track folder, such as `content/core/`.
@@ -523,8 +527,14 @@ pub fn track_for_lang(lang: &str) -> Option<Track> {
 pub fn load_tree(root: &Path) -> Result<ContentTree, Vec<ContentError>> {
     let mut errors = Vec::new();
     let mut tracks = Vec::new();
+    let mut incidents = Vec::new();
     for dir in subdirs(root, &mut errors) {
         let name = folder_name(&dir);
+        // The one folder here that is not a track: it serves all of them.
+        if name == incident::PROJECT_DIR {
+            incidents = incident::load(&dir, &mut errors);
+            continue;
+        }
         match Track::from_id(&name) {
             Some(track) => {
                 if let Some(content) = load_track(&dir, track, &mut errors) {
@@ -547,6 +557,7 @@ pub fn load_tree(root: &Path) -> Result<ContentTree, Vec<ContentError>> {
             root: root.to_path_buf(),
             tracks,
             publisher_allowlist,
+            incidents,
         })
     } else {
         Err(errors)
@@ -592,7 +603,7 @@ pub(crate) fn read_file(path: &Path, errors: &mut Vec<ContentError>) -> Option<S
 }
 
 /// Reads and parses the required TOML file `dir/name`.
-fn read_toml<T: DeserializeOwned>(
+pub(crate) fn read_toml<T: DeserializeOwned>(
     dir: &Path,
     name: &'static str,
     errors: &mut Vec<ContentError>,
