@@ -1,0 +1,3 @@
+# Synthetic test fixture for the C# runner. Islands whose English must be
+# complete.
+islands = ["csharp/csharp-fundamentals", "csharp/csharp-tooling", "core/money"]

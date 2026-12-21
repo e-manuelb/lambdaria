@@ -1,0 +1,27 @@
+id = "hello"
+order = 1
+techniques = []
+
+[[chapters]]
+index = 1
+
+[[chapters.files]]
+name = "Hello.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Crash.cs"
+role = "example"
+lang = "csharp"
+
+[[chapters.files]]
+name = "Typo.cs"
+role = "example"
+lang = "csharp"
+command = "dotnet build Typo.cs"
+
+[[chapters.files]]
+name = "Format.cs"
+role = "example"
+lang = "csharp"
