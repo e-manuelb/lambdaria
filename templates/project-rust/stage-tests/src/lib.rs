@@ -19,20 +19,34 @@
 //!   keep passing unchanged. [`Service::request_as`] sends other
 //!   credentials, or none.
 //!
-//! And two helpers for later stages:
+//! And helpers for later stages:
 //! - [`EventSink`] (stage 5): a small HTTP server that receives the events
 //!   your service sends and records them.
 //! - [`Toxiproxy`] (stage 6): network faults between your service and its
 //!   database; [`Service::start_through`] routes the database through it.
+//! - The service's output (stage 7): everything it writes to stdout and
+//!   stderr is kept line by line ([`Service::stdout_lines`],
+//!   [`Service::wait_for_log`]), and [`Service::metrics`] reads
+//!   `GET /metrics` with [`Metrics`].
+//! - [`project_root`] (stage 8): the folder of your project, to check the
+//!   files in it, and [`sections`], which reads the level-2 headings of
+//!   `DESIGN.md` (fenced code skipped).
 //!
 //! These are test helpers, so they panic with a clear message instead of
 //! returning errors: a panic is how a Rust test reports a failure.
 
+mod design;
+mod metrics;
+mod output;
 mod sink;
 mod toxiproxy;
 
+pub use design::{Section, sections};
+pub use metrics::{Metrics, Sample};
 pub use sink::{Delivery, EventSink};
 pub use toxiproxy::Toxiproxy;
+
+use output::{Output, Stream};
 
 use std::hash::{BuildHasher, RandomState};
 use std::io::{self, Read, Write};
@@ -52,6 +66,9 @@ const STARTUP_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// How long one request may take before it counts as a failure.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// How long [`Service::wait_for_log`] waits for a log line.
+const LOG_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// The variable that names the Postgres server, for the tests and (with a
 /// database of its own) for the service.
@@ -73,6 +90,8 @@ pub struct Service {
     child: Child,
     addr: SocketAddr,
     seed_token: String,
+    stdout: Output,
+    stderr: Output,
     // Fields are dropped after `Drop::drop` below has stopped the process,
     // so the database goes away only once nothing is connected to it.
     _database: Option<TestDatabase>,
@@ -144,15 +163,25 @@ impl Service {
         if let Some(url) = database_url {
             command.env(DATABASE_URL, url);
         }
-        let child = command
+        let mut child = command
             .envs(vars.iter().copied())
             .stdin(Stdio::null())
+            // Both streams come to this process, so the suites can read
+            // the service's logs (stage 7).
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
             .spawn()
             .unwrap_or_else(|e| panic!("could not start {SERVICE}: {e}"));
+        // Book ch. 6.1 (Option): `take` moves each pipe out of `child`, into
+        // its reader thread, and leaves `None`; `child` keeps the process.
+        let stdout = Output::capture(child.stdout.take().expect("piped stdout"), Stream::Stdout);
+        let stderr = Output::capture(child.stderr.take().expect("piped stderr"), Stream::Stderr);
         let mut service = Service {
             child,
             addr: SocketAddr::from(([127, 0, 0, 1], port)),
             seed_token: seed_token.to_string(),
+            stdout,
+            stderr,
             _database: None,
         };
         service.wait_until_healthy();
@@ -231,12 +260,75 @@ impl Service {
             .unwrap_or_else(|e| panic!("{method} {path} failed: {e}"))
     }
 
+    /// Every line the service wrote to stdout so far, without the line
+    /// ending (stage 7: its log lines).
+    pub fn stdout_lines(&self) -> Vec<String> {
+        self.stdout.lines()
+    }
+
+    /// Every line the service wrote to stderr so far.
+    pub fn stderr_lines(&self) -> Vec<String> {
+        self.stderr.lines()
+    }
+
+    /// The stdout lines that are JSON objects, parsed; other lines are
+    /// left out.
+    pub fn log_records(&self) -> Vec<serde_json::Value> {
+        self.stdout_lines()
+            .iter()
+            .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+            .filter(serde_json::Value::is_object)
+            .collect()
+    }
+
+    /// Waits until a stdout line is a JSON object that `matches` accepts,
+    /// and returns it; fails the test after 10 s, naming `what` it waited
+    /// for. A log line may arrive a moment after the answer it describes.
+    pub fn wait_for_log(
+        &self,
+        what: &str,
+        matches: impl Fn(&serde_json::Value) -> bool,
+    ) -> serde_json::Value {
+        let deadline = Instant::now() + LOG_TIMEOUT;
+        loop {
+            if let Some(record) = self.log_records().into_iter().find(|r| matches(r)) {
+                return record;
+            }
+            if Instant::now() >= deadline {
+                panic!(
+                    "waited {} s for a log line with {what}; stdout had:\n{}",
+                    LOG_TIMEOUT.as_secs(),
+                    self.stdout_lines().join("\n")
+                );
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    /// Sends `GET /metrics` without a token and reads the answer (stage 7);
+    /// fails the test unless it is `200` in the Prometheus text format.
+    pub fn metrics(&self) -> Metrics {
+        let response = self.request_as(Auth::None, "GET", "/metrics", &[], None);
+        assert_eq!(
+            response.status, 200,
+            "GET /metrics without a token: {}",
+            response.body
+        );
+        Metrics::parse(&response.body)
+            .unwrap_or_else(|e| panic!("GET /metrics is not the Prometheus text format: {e}"))
+    }
+
     fn wait_until_healthy(&mut self) {
         let deadline = Instant::now() + STARTUP_TIMEOUT;
         loop {
             // The process ended on its own: no point in waiting longer.
             if let Ok(Some(status)) = self.child.try_wait() {
-                panic!("{SERVICE} exited before answering GET /health ({status})");
+                // A moment for the reader threads to get the last lines.
+                thread::sleep(Duration::from_millis(200));
+                panic!(
+                    "{SERVICE} exited before answering GET /health ({status}); stderr:\n{}",
+                    self.stderr_lines().join("\n")
+                );
             }
             if let Ok(response) = send(self.addr, "GET", "/health", &[], None)
                 && response.status == 200
@@ -379,9 +471,19 @@ fn with_server(url: &str, addr: &str) -> String {
     )
 }
 
-/// 32 hex characters, different on every call: names for test databases
-/// and seed tokens. Not for real secrets, only for telling tests apart.
-fn random_hex() -> String {
+/// The root folder of your project (where `Cargo.toml` and `stages/` are),
+/// for checks on the files in it (stage 8).
+pub fn project_root() -> &'static Path {
+    // This crate lives in `<project>/stage-tests`.
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .expect("stage-tests is inside the project")
+}
+
+/// 32 lowercase hex characters, different on every call: names for test
+/// databases, seed tokens and trace ids in the suites. Not for real
+/// secrets, only for telling tests apart.
+pub fn random_hex() -> String {
     static CALLS: AtomicU64 = AtomicU64::new(0);
     let call = CALLS.fetch_add(1, Ordering::Relaxed);
     let nanos = SystemTime::now()
@@ -433,12 +535,8 @@ fn service_binary() -> &'static Path {
         // Cargo sets `CARGO` for the tests it runs, so the same Cargo (and
         // toolchain) builds the service.
         let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
-        // This crate lives in `<workspace>/stage-tests`.
-        let workspace = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .parent()
-            .expect("stage-tests is inside the workspace");
         let output = Command::new(cargo)
-            .current_dir(workspace)
+            .current_dir(project_root())
             .args(["build", "--package", SERVICE, "--bin", SERVICE])
             // Prints compiler errors for people (on stderr) and one JSON
             // object per line for us (on stdout).
