@@ -1307,8 +1307,19 @@
         top: calc(112px + env(safe-area-inset-top, 0px));
         transform: none;
         width: 340px;
+        /* Capped to the screen and scrolled inside (`overflow: auto` from
+           `.dlg`), so a long list and the insignias never push "Sign
+           out" and "Delete my account" off it. `dvh` is the height you
+           can see while a phone's browser bars show; `vh` stays as the
+           fallback for browsers without it. */
         max-height: calc(100vh - 124px - env(safe-area-inset-top, 0px));
+        max-height: calc(100dvh - 124px - env(safe-area-inset-top, 0px));
         padding: 8px;
+        overscroll-behavior: contain;
+      }
+      .dlg.acc.sheetpop {
+        max-height: 90vh;
+        max-height: 90dvh;
         overscroll-behavior: contain;
       }
       .acc-head {
