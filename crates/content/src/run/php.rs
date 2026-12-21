@@ -79,6 +79,13 @@ pub const CACHE_VAR: &str = "LAMBDARIA_PHP_EXAMPLES_CACHE";
 /// The variable that names `composer.phar`, instead of `composer` on `PATH`.
 pub const COMPOSER_VAR: &str = "LAMBDARIA_COMPOSER_PHAR";
 
+/// Held during `composer install`: two installs writing the same download
+/// cache at once can fail ("exists and is not a directory"), and the tests
+/// run many runners in parallel threads of one process.
+// Book ch. 16 (shared state): a `static` `Mutex` is one lock for the whole
+// process; it guards no data (`()`), only the right to run Composer.
+static INSTALL_LOCK: Mutex<()> = Mutex::new(());
+
 /// The settings a command may change with `-d`.
 pub const INI_SETTINGS: [&str; 11] = [
     "error_reporting",
@@ -887,7 +894,15 @@ impl PhpRunner {
             .env("COMPOSER_HOME", self.home().join("composer"))
             .env("COMPOSER_CACHE_DIR", self.cache.join("composer"))
             .env("COMPOSER_ALLOW_SUPERUSER", "1")
+            // Without it Composer asks git for the version of the project
+            // around the folder, which git refuses in a CI container.
+            .env("COMPOSER_ROOT_VERSION", "1.0.0")
             .current_dir(&shared);
+        // A panic in another thread poisons the lock; it guards nothing
+        // that could be left half-written, so take it anyway.
+        let _lock = INSTALL_LOCK
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let (code, stdout, stderr) = self.step(install, "composer", deadline)?;
         let output = format!("{stdout}{stderr}");
         if code != Some(0) || output.contains("lock file is not up to date") {
