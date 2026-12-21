@@ -1322,6 +1322,29 @@
         max-height: 90dvh;
         overscroll-behavior: contain;
       }
+      /* A thin scrollbar that stays on screen while the menu overflows,
+         so "Sign out" and "Delete my account" below the fold are not a
+         secret. Styling `::-webkit-scrollbar` turns off the auto-hiding
+         overlay bar; the standard properties would switch these rules
+         off in newer Chrome, so only other engines get them. */
+      .dlg.acc::-webkit-scrollbar {
+        width: 6px;
+      }
+      .dlg.acc::-webkit-scrollbar-track {
+        margin: 10px 0; /* clear of the rounded corners */
+        border-radius: 3px;
+        background: #3a3346;
+      }
+      .dlg.acc::-webkit-scrollbar-thumb {
+        border-radius: 3px;
+        background: #9d95ad;
+      }
+      @supports not selector(::-webkit-scrollbar) {
+        .dlg.acc {
+          scrollbar-width: thin;
+          scrollbar-color: #9d95ad #3a3346;
+        }
+      }
       .acc-head {
         display: flex;
         align-items: center;
