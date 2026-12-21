@@ -758,11 +758,20 @@ jobs:
           apt-get update
           apt-get install -y --no-install-recommends git unzip curl ca-certificates gcc libc6-dev libpq-dev libicu-dev postgresql-client
 
-      # The `built` extensions of php-version.toml.
-      - name: Build the PHP extensions
-        run: docker-php-ext-install pdo_pgsql pcntl bcmath intl
-
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # The `built` extensions of php-version.toml. Compiling them is the
+      # slowest step, so the libraries are kept between runs; the key holds
+      # the pin file, so a new PHP image or extension list builds them again.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: php-extensions
+        with:
+          path: /usr/local/lib/php/extensions
+          key: php-extensions-${{ hashFiles('crates/content/data/php-examples/php-version.toml') }}
+
+      - name: Build the PHP extensions
+        if: steps.php-extensions.outputs.cache-hit != 'true'
+        run: docker-php-ext-install pdo_pgsql pcntl bcmath intl
 
       # The Composer of php-version.toml, accepted only with its SHA-256.
       - name: Install Composer
@@ -817,17 +826,19 @@ jobs:
       - name: Run tests (with PHP)
         run: cargo test -p lambdaria-content --locked --test run -- --ignored php_ --skip shell_ --skip golang_
 
+      # A debug build, which the tests above already compiled: the tool only
+      # starts PHP, so a release build would cost more than it saves.
       - name: Run the PT examples
         run: |
           args=()
           if [ -n "$MASTERS" ]; then args=(--masters "$MASTERS"); fi
-          cargo run -p lambdaria-content --release --locked -- run-examples content --track php --lang pt "${args[@]}"
+          cargo run -p lambdaria-content --locked -- run-examples content --track php --lang pt "${args[@]}"
 
       - name: Run the EN examples
         run: |
           args=()
           if [ -n "$MASTERS" ]; then args=(--masters "$MASTERS"); fi
-          cargo run -p lambdaria-content --release --locked -- run-examples content --track php --lang en "${args[@]}"
+          cargo run -p lambdaria-content --locked -- run-examples content --track php --lang en "${args[@]}"
 
   # The shell (bash) examples (ADR 034, "Shell"). They are few and quick, so
   # this job always runs the full set, with no scope. Pinned to Ubuntu
