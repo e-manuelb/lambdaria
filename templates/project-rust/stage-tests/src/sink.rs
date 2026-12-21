@@ -30,6 +30,9 @@ pub struct Delivery {
     pub body: String,
     /// `200` when the sink accepted it, else the failure it answered.
     pub status: u16,
+    /// When the whole request had arrived, to measure the pauses between
+    /// tries.
+    pub at: Instant,
 }
 
 impl Delivery {
@@ -50,6 +53,10 @@ struct State {
     deliveries: Vec<Delivery>,
     /// How many of the next requests get `503` instead of `200`.
     fail_next: usize,
+    /// The `Retry-After` seconds those `503` answers carry, if any.
+    retry_after: Option<u64>,
+    /// How long the sink takes before it answers.
+    delay: Duration,
 }
 
 /// The event sink: give [`EventSink::url`] to the service as
@@ -105,7 +112,23 @@ impl EventSink {
     /// The next `n` requests get `503 Service Unavailable` (and are still
     /// recorded); later ones get `200` again.
     pub fn fail_next(&self, n: usize) {
-        self.lock().fail_next = n;
+        let mut state = self.lock();
+        state.fail_next = n;
+        state.retry_after = None;
+    }
+
+    /// Like [`EventSink::fail_next`], and each of those `503` answers also
+    /// carries `Retry-After: <seconds>`: the sink says when to come back.
+    pub fn fail_next_retry_after(&self, n: usize, seconds: u64) {
+        let mut state = self.lock();
+        state.fail_next = n;
+        state.retry_after = Some(seconds);
+    }
+
+    /// From now on the sink waits `delay` before each answer: a slow
+    /// receiver.
+    pub fn answer_after(&self, delay: Duration) {
+        self.lock().delay = delay;
     }
 
     /// Every request so far, in the order received.
@@ -210,31 +233,36 @@ fn serve(stream: TcpStream, state: &Mutex<State>) -> io::Result<()> {
         String::from_utf8_lossy(&bytes).into_owned()
     };
 
-    let status = {
+    let (status, retry_after, delay) = {
         let mut state = lock(state);
-        let status = if state.fail_next > 0 {
+        let (status, retry_after) = if state.fail_next > 0 {
             state.fail_next -= 1;
-            503
+            (503, state.retry_after)
         } else {
-            200
+            (200, None)
         };
         state.deliveries.push(Delivery {
             method,
             path,
             body,
             status,
+            at: Instant::now(),
         });
-        status
+        (status, retry_after, state.delay)
     };
+    // Outside the lock, so the test can still read what has arrived.
+    thread::sleep(delay);
     let reason = if status == 200 {
         "OK"
     } else {
         "Service Unavailable"
     };
+    let retry_after =
+        retry_after.map_or_else(String::new, |secs| format!("Retry-After: {secs}\r\n"));
     let mut stream = reader.into_inner();
     write!(
         stream,
-        "HTTP/1.1 {status} {reason}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        "HTTP/1.1 {status} {reason}\r\n{retry_after}Content-Length: 0\r\nConnection: close\r\n\r\n"
     )?;
     stream.flush()
 }
@@ -277,6 +305,20 @@ mod tests {
         assert_eq!(deliveries[0].path, "/events");
         assert!(!deliveries[0].accepted());
         assert_eq!(sink.accepted_events(), [serde_json::json!({ "n": 2 })]);
+    }
+
+    #[test]
+    fn a_failure_can_say_when_to_come_back() {
+        let sink = EventSink::start();
+        sink.fail_next_retry_after(1, 7);
+        sink.answer_after(Duration::from_millis(50));
+        let started = Instant::now();
+        let first = crate::send(sink.addr, "POST", "/events", &[], Some("{}")).unwrap();
+        let second = crate::send(sink.addr, "POST", "/events", &[], Some("{}")).unwrap();
+
+        assert_eq!(first.header("Retry-After"), Some("7"));
+        assert_eq!(second.header("Retry-After"), None);
+        assert!(started.elapsed() >= Duration::from_millis(100));
     }
 
     #[test]

@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# Puts the official stage suites into stage-tests/tests/ and prints, on
-# stdout, the JSON list of the stages found (for example `[0,1,2]`).
+# Puts the official stage and incident suites into stage-tests/tests/ and
+# prints, on stdout, the JSON list of the stages found (for example
+# `[0,1,2]`). The incident suites (`incidents/<id>/incident_<id>.rs`, next
+# to stages/) come from the same place.
 #
 # Where the suites come from:
 # - LAMBDARIA_SUITES_PATH set: a local `stages/` folder (before the
@@ -53,7 +55,15 @@ fi
 
 # Old copies go first, so a suite removed upstream does not linger here.
 mkdir -p "$dest"
-rm -f "$dest"/stage_*.rs
+rm -f "$dest"/stage_*.rs "$dest"/incident_*.rs
+
+# Dormant suites: copied here, but the CI runs one only when an issue of the
+# repository carries its label (see .github/workflows/lambdaria.yml).
+for suite in "$stages_dir"/../incidents/*/incident_*.rs; do
+  if [ -f "$suite" ]; then
+    cp "$suite" "$dest/"
+  fi
+done
 
 found=()
 for dir in "$stages_dir"/*/; do
