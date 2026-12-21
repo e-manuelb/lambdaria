@@ -156,6 +156,10 @@ error: could not compile `lista_sem_tamanho` (bin "lista_sem_tamanho") due to 1 
 13 = "Um `dyn Tomada` solto não tem tamanho conhecido, então não pode ser parâmetro nem item de `Vec`: ponha-o atrás de um ponteiro, `&dyn Tomada` ou `Box<dyn Tomada>`."
 ```
 
+## incidente-metodo-nao-encontrado.log
+
+{{quiz:c1-incident-1}}
+
 # Despacho estático vs dinâmico
 
 - Uma chamada genérica é resolvida na compilação: uma cópia do código por tipo.
@@ -548,6 +552,10 @@ error: could not compile `estreitando` (bin "estreitando") due to 1 previous err
 ```notes
 3 = "Não existe `From<i32>` para `u8`, pois poderia perder dados. `u8::try_from(grande)` é o jeito honesto."
 ```
+
+## incidente-lugares-errados.log
+
+{{quiz:c4-incident-1}}
 
 # Extra: `Display` vs `Debug`, traits de operadores e `Deref` como herança
 

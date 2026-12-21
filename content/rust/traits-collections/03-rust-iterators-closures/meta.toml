@@ -90,6 +90,12 @@ role = "example"
 lang = "rust"
 command = "cargo build --bin soma_sem_tipo"
 
+[[chapters.files]]
+name = "incidente-pares-trocados.log"
+role = "incident"
+lang = "log"
+slot = "c3-incident-1"
+
 [[chapters]]
 index = 4
 
