@@ -42,6 +42,15 @@ impl Doc {
         }
     }
 
+    /// The day this page last changed. The drafts carry no date of their
+    /// own, so each page keeps its date here.
+    pub fn updated(self) -> (u16, u8, u8) {
+        match self {
+            Doc::Privacy => PRIVACY_UPDATED,
+            Doc::Terms => UPDATED,
+        }
+    }
+
     /// The Markdown of this page in `lang`.
     pub fn source(self, lang: Lang) -> &'static str {
         // Book ch. 6 (match on a tuple): both values are matched at once,
@@ -252,10 +261,12 @@ pub fn split_page(blocks: Vec<Block>) -> Page {
     page
 }
 
-/// The day the drafts were last changed, as (year, month, day). The
-/// drafts carry no date of their own; this is the reference's
-/// ("4 de dezembro de 2026").
+/// The day the drafts were first published, as (year, month, day): the
+/// reference's "4 de dezembro de 2026". The terms still carry it.
 pub const UPDATED: (u16, u8, u8) = (2026, 12, 4);
+
+/// The day the privacy policy last changed (the build mode paragraph).
+pub const PRIVACY_UPDATED: (u16, u8, u8) = (2026, 12, 21);
 
 /// A date in `lang`'s words: "4 de dezembro de 2026", "December 4, 2026".
 pub fn date_text(lang: Lang, (year, month, day): (u16, u8, u8)) -> String {
@@ -319,7 +330,7 @@ fn page_view(lang: Lang, doc: Doc, on_close: Callback<()>) -> impl IntoView {
             </button>
             <h1 id="legal-title">{spans_view(title)}</h1>
             <p class="upd">
-                {t_text(lang, "legal-updated", &[("date", &date_text(lang, UPDATED))])}
+                {t_text(lang, "legal-updated", &[("date", &date_text(lang, doc.updated()))])}
             </p>
             <div class="draft" role="note">
                 // An "i" in a circle.
@@ -484,6 +495,16 @@ mod tests {
                 assert!(!page.title.is_empty(), "{doc:?} {lang:?}");
             }
         }
+    }
+
+    #[test]
+    fn each_page_has_its_own_date() {
+        assert_eq!(Doc::Privacy.updated(), (2026, 12, 21));
+        assert_eq!(Doc::Terms.updated(), (2026, 12, 4));
+        assert_eq!(
+            date_text(Lang::En, Doc::Privacy.updated()),
+            "December 21, 2026"
+        );
     }
 
     #[test]
