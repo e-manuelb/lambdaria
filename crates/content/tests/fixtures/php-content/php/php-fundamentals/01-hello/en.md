@@ -68,7 +68,7 @@ echo 'done', PHP_EOL;
 
 ```output
 1
-nobody
+none
 
 done
 Warning: Undefined array key "shield" in warning.php on line 9
