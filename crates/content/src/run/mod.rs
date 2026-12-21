@@ -53,6 +53,7 @@ pub mod shell;
 
 use std::fmt;
 use std::fs::{self, File};
+use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread;
@@ -444,10 +445,56 @@ fn collect_file(
 /// program runs (a full pipe would block it), so a simple wait loop on this
 /// one thread is enough.
 pub fn run_with_timeout(
+    command: Command,
+    stdout: &Path,
+    stderr: &Path,
+    timeout: Duration,
+) -> Result<Outcome, RunError> {
+    wait_with_timeout(command, stdout, stderr, timeout, Stop::Child)
+}
+
+/// `run_with_timeout` for a command that starts the program as a child of its
+/// own (`dotnet run` does): the command gets a process group of its own, and
+/// a timeout kills the whole group.
+pub fn run_group_with_timeout(
     mut command: Command,
     stdout: &Path,
     stderr: &Path,
     timeout: Duration,
+) -> Result<Outcome, RunError> {
+    // Book ch. 10 (traits): `process_group` comes from the `CommandExt`
+    // trait, so the method exists only where the trait is imported.
+    command.process_group(0);
+    wait_with_timeout(command, stdout, stderr, timeout, Stop::Group)
+}
+
+/// What a timeout kills.
+// Book ch. 6 (enums): a named choice reads better at the call than a `bool`.
+#[derive(Debug, Clone, Copy)]
+enum Stop {
+    /// Only the program that was started.
+    Child,
+    /// Its whole process group.
+    Group,
+}
+
+/// Kills every process of the group `group` with `SIGKILL`. A group with
+/// nobody left is fine: `kill` then fails, and that is ignored.
+fn kill_group(group: u32) {
+    let _ = Command::new("kill")
+        .args(["-s", "KILL", "--", &format!("-{group}")])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+}
+
+fn wait_with_timeout(
+    mut command: Command,
+    stdout: &Path,
+    stderr: &Path,
+    timeout: Duration,
+    stop: Stop,
 ) -> Result<Outcome, RunError> {
     let out_file = File::create(stdout).map_err(|err| RunError::io(stdout, &err))?;
     let err_file = File::create(stderr).map_err(|err| RunError::io(stderr, &err))?;
@@ -475,7 +522,12 @@ pub fn run_with_timeout(
         if started.elapsed() >= timeout {
             // Ignoring these results is deliberate: the program may have
             // ended between the check and the kill, which is fine.
-            let _ = child.kill();
+            match stop {
+                Stop::Child => {
+                    let _ = child.kill();
+                }
+                Stop::Group => kill_group(child.id()),
+            }
             let _ = child.wait();
             return Ok(Outcome::TimedOut);
         }

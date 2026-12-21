@@ -968,7 +968,7 @@ a lock, a cleaned environment and a shared normalization.
   11.0 NETCore and AspNetCore runtimes. CI installs it with `setup-dotnet`
   from the same file, on Ubuntu 24.04 (ICU 74).
 - **Pin table.** `pins.toml` maps a pin name (`npgsql`, `dapper`, `efcore`,
-  `xunit`) to packages; `Directory.Packages.props` holds the versions
+  `testhost`, `xunit`, `fake-time`, `resilience`) to packages; `Directory.Packages.props` holds the versions
   (central package management) and `packages.lock.json` hashes all 50
   packages. `pins.csproj` is a plain `Microsoft.NET.Sdk` project (not Web:
   the lock then keeps `Microsoft.Extensions.Caching.Memory` and `Logging`
@@ -978,11 +978,15 @@ a lock, a cleaned environment and a shared normalization.
   PostgreSQL license).
 - **Offline.** One locked restore of `pins.csproj` from nuget.org fills
   `<cache>/packages`; the examples' root gets a `nuget.config` whose only
-  source is that folder, so no example touches the network.
+  source is that folder, so the examples restore offline. Only the restore is
+  offline: the runner does not sandbox the program, which can reach the
+  network at run time.
 - **Directives.** `#:package` is allowed only for a pin the example lists
-  and without a version; `#:sdk`, `#:project` and `#:include`/`#:ref` are
-  errors; `#:property` only from a short list. Only the leading region of
-  the file is read.
+  and without a version; `#:sdk` accepts only `Microsoft.NET.Sdk.Web`;
+  `#:project` and `#:include`/`#:ref` are errors; `#:property` only from a
+  short list. Only the leading region of the file is read: everything before
+  the first line of code, where comments and other `#` lines do not end it,
+  as the SDK also reads `#:` lines after them.
 
 ### Commands
 

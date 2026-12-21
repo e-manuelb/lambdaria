@@ -758,8 +758,10 @@ Test files end in `Tests.cs` and run as `dotnet run` too (xUnit v3, dep
 `xunit`); give the test class a name other than the file's stem. A file
 shown with `dotnet build` must print compiler diagnostics. Outside
 `csharp-fundamentals` a build with a warning fails the example, and every
-file must pass `dotnet format whitespace`. Stdout and stderr are compared
-together; an unhandled exception adds its exit code (134). Paths, ANSI
+file must pass `dotnet format whitespace`. A run or a test compares stdout
+only. When the `output` of a run shows an unhandled exception, stdout and
+stderr are compared together and the exit code must be 134. A `dotnet build`
+example compares the diagnostics found in stdout and stderr. Paths, ANSI
 colors, test durations and the xUnit version header are normalized. Pass
 a culture to anything that formats numbers or dates (`CultureInfo`), as the
 default one is the machine's. Examples with a database dep get a fresh

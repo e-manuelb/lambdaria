@@ -42,7 +42,7 @@ use crate::error::RunError;
 use super::rust::member_name;
 use super::{
     Example, Outcome, Reading, Runner, Verdict, database_name, database_url, judge, normalize,
-    psql, run_with_timeout,
+    psql, run_group_with_timeout, run_with_timeout,
 };
 
 /// The SDK pin.
@@ -417,9 +417,49 @@ pub enum Directive {
     Property(String, String),
 }
 
-/// Reads the directives of the leading region of `code` (blank lines,
-/// comments, `#!` and `#:` lines). Anything outside the lists is an error
-/// naming the line.
+/// The lines of `code` that may hold a directive: the ones before the first
+/// line of C# code, without comments.
+///
+/// The SDK reads `#:` lines after comments and after other `#` lines
+/// (`#nullable`, `#region`, `#pragma`), so those do not end the region. It
+/// rejects a `#:` line after `#if` by itself.
+fn leading_lines(code: &str) -> Vec<&str> {
+    let mut found = Vec::new();
+    let mut in_comment = false;
+    // The line breaks of C#, which are more than the ones `str::lines` knows.
+    let breaks = ['\n', '\r', '\u{85}', '\u{2028}', '\u{2029}'];
+    for line in code.trim_start_matches('\u{feff}').split(breaks) {
+        let mut rest = line.trim();
+        // Book ch. 8 (strings): `split_once` cuts at the first `*/` and
+        // borrows what follows, so nothing is copied.
+        loop {
+            if !in_comment {
+                let Some(inside) = rest.strip_prefix("/*") else {
+                    break;
+                };
+                in_comment = true;
+                rest = inside;
+            }
+            let Some((_, after)) = rest.split_once("*/") else {
+                rest = "";
+                break;
+            };
+            in_comment = false;
+            rest = after.trim_start();
+        }
+        if rest.is_empty() || rest.starts_with("//") {
+            continue;
+        }
+        if !rest.starts_with('#') {
+            break;
+        }
+        found.push(rest);
+    }
+    found
+}
+
+/// Reads the directives of the leading region of `code` (see
+/// `leading_lines`). Anything outside the lists is an error naming the line.
 // Book ch. 6 (enums) and ch. 9 (`Result`): every line becomes a `Directive`
 // or the error that explains why not.
 pub fn parse_directives(
@@ -433,13 +473,9 @@ pub fn parse_directives(
         reason: reason.to_string(),
     };
     let mut found = Vec::new();
-    for line in code.lines() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with("//") || line.starts_with("#!") {
-            continue;
-        }
+    for line in leading_lines(code) {
         let Some(directive) = line.strip_prefix("#:") else {
-            break;
+            continue;
         };
         let (kind, rest) = directive
             .split_once(char::is_whitespace)
@@ -1348,10 +1384,10 @@ impl Runner for CSharpRunner {
             _ => None,
         };
         // Book ch. 16 (concurrency): the example is a separate process that
-        // runs alongside this one; `run_with_timeout` waits for it and stops
-        // it once `timeout` is spent. The restore, the checks and the builds
+        // runs alongside this one; `run_group_with_timeout` waits for it and,
+        // once `timeout` is spent, stops it and the program it started. The restore, the checks and the builds
         // ran in `prepare`, under their own limit.
-        let outcome = run_with_timeout(
+        let outcome = run_group_with_timeout(
             process,
             &dir.join("stdout.txt"),
             &dir.join("stderr.txt"),
@@ -1663,6 +1699,41 @@ mod tests {
     }
 
     #[test]
+    fn directives_after_comments_are_still_checked() {
+        // What the SDK still reads `#:` lines after.
+        let prefixes = [
+            "/* c */\n",
+            "/* one\n   two */\n",
+            "/* one\n*/ /* two */\n\n// three\n",
+            "/*\n#:sdk in a comment\n*/\n",
+            "#nullable enable\n",
+            "#region a\n#endregion\n",
+            "#pragma warning disable\n",
+            "// c\r",
+            "\u{feff}",
+        ];
+        let lines = [
+            "#:property DefineConstants=QA",
+            "#:package Dapper",
+            "#:include Other.cs",
+            "#:project ../x/x.csproj",
+            "#:sdk Microsoft.NET.Sdk.Worker",
+        ];
+        for prefix in prefixes {
+            for line in lines {
+                let code = format!("{prefix}{line}\nConsole.WriteLine(1);\n");
+                let result = planned("Db.cs", None, &[], &code);
+                assert!(
+                    matches!(&result, Err(RunError::BadCSharpDirective { .. })),
+                    "{code:?}: {result:?}"
+                );
+            }
+        }
+        // A `#:` line inside a comment is only text.
+        assert!(planned("Db.cs", None, &[], "/*\n#:include X.cs\n*/\n").is_ok());
+    }
+
+    #[test]
     fn property_directive_must_be_on_the_list() {
         assert!(
             planned(
@@ -1936,6 +2007,37 @@ mod tests {
         assert_eq!(verdict, Verdict::TimedOut);
         // The preparation limit is separate and much longer.
         assert!(PREPARE_LIMIT > Duration::from_secs(60));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn timeout_kills_the_grandchild_too() {
+        // Like `dotnet run`, the script starts the program as its own child.
+        // `$0.pid` is a file beside the script that keeps the child's id.
+        let (runner, example, root) = scripted("orphan", "sleep 30 &\necho $! > \"$0.pid\"\nwait");
+        let dir = root.join("out");
+        fs::create_dir_all(&dir).unwrap();
+        let verdict = runner
+            .run(0, &example, &dir, Duration::from_secs(1))
+            .unwrap();
+        assert_eq!(verdict, Verdict::TimedOut);
+        let pid = fs::read_to_string(root.join("bin/dotnet.pid")).unwrap();
+        // `kill -0` only asks whether the process exists. A killed process
+        // stays listed until its new parent collects it, hence the retries.
+        let alive = || {
+            Command::new("kill")
+                .args(["-0", pid.trim()])
+                .stderr(std::process::Stdio::null())
+                .status()
+                .unwrap()
+                .success()
+        };
+        let started = Instant::now();
+        while alive() && started.elapsed() < Duration::from_secs(5) {
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert!(!alive(), "process {} survived the timeout", pid.trim());
         fs::remove_dir_all(root).unwrap();
     }
 
