@@ -29,8 +29,8 @@ use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -79,12 +79,22 @@ pub const CACHE_VAR: &str = "LAMBDARIA_PHP_EXAMPLES_CACHE";
 /// The variable that names `composer.phar`, instead of `composer` on `PATH`.
 pub const COMPOSER_VAR: &str = "LAMBDARIA_COMPOSER_PHAR";
 
-/// Held during `composer install`: two installs writing the same download
-/// cache at once can fail ("exists and is not a directory"), and the tests
-/// run many runners in parallel threads of one process.
+/// Held while the runner writes to the shared cache folder and reads it
+/// back, because the tests run many runners in parallel threads of one
+/// process: two Composer installs writing one download cache can fail
+/// ("exists and is not a directory"), and PHP can read `php.ini` of the
+/// toolchain check while another thread is rewriting it (no extensions).
 // Book ch. 16 (shared state): a `static` `Mutex` is one lock for the whole
-// process; it guards no data (`()`), only the right to run Composer.
-static INSTALL_LOCK: Mutex<()> = Mutex::new(());
+// process; it guards no data (`()`), only the right to use the folder.
+static CACHE_LOCK: Mutex<()> = Mutex::new(());
+
+/// Takes `CACHE_LOCK`. A panic in another thread poisons it; it guards
+/// nothing that could be left half-written, so it is taken anyway.
+fn lock_cache() -> MutexGuard<'static, ()> {
+    CACHE_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 /// The settings a command may change with `-d`.
 pub const INI_SETTINGS: [&str; 11] = [
@@ -898,11 +908,7 @@ impl PhpRunner {
             // around the folder, which git refuses in a CI container.
             .env("COMPOSER_ROOT_VERSION", "1.0.0")
             .current_dir(&shared);
-        // A panic in another thread poisons the lock; it guards nothing
-        // that could be left half-written, so take it anyway.
-        let _lock = INSTALL_LOCK
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let _lock = lock_cache();
         let (code, stdout, stderr) = self.step(install, "composer", deadline)?;
         let output = format!("{stdout}{stderr}");
         if code != Some(0) || output.contains("lock file is not up to date") {
@@ -1101,6 +1107,8 @@ impl Runner for PhpRunner {
         let dir = self.cache.join("toolchain-check");
         Self::create(&dir)?;
         let ini = dir.join("php.ini");
+        // Kept until both PHP processes below have read the file.
+        let _lock = lock_cache();
         Self::write(&ini, PHP_INI)?;
         let mut release = self.command(&ini);
         release.args(["-r", "echo PHP_VERSION, PHP_EOL;"]);
