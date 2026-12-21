@@ -1,0 +1,144 @@
+id = "kotlin-from-java"
+order = 2
+techniques = ["name-the-file-facade-with-jvmname", "jvmstatic-for-java-friendly-statics", "jvmoverloads-for-default-arguments", "throws-for-java-callers"]
+topic = "runtime-performance"
+
+[npc_look]
+skin = "#8d5a3b"
+hair = "#d9d4c7"
+shirt = "#6a4c8c"
+pants = "#3b3b4a"
+hat = "#2f7f6f"
+beard = true
+
+[[chapters]]
+index = 1
+prerequisites = ["kotlin-calling-java", "kotlin-classes-and-objects"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "fachada.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc fachada.kt -include-runtime -d fachada.jar && java -jar fachada.jar'
+
+[[chapters.files]]
+name = "Tabela.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc -cp "libs/*" Tabela.kt -d out && java -cp "out:libs/*" Tabela'
+
+[[chapters.files]]
+name = "incidente-fachada.log"
+role = "incident"
+lang = "log"
+slot = "c1-incident-1"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "companheiro.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc companheiro.kt -include-runtime -d companheiro.jar && java -jar companheiro.jar'
+
+[[chapters.files]]
+name = "objetos.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc objetos.kt -include-runtime -d objetos.jar && java -jar objetos.jar'
+
+[[chapters.files]]
+name = "incidente-simbolo.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "sobrecargas.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc sobrecargas.kt -include-runtime -d sobrecargas.jar && java -jar sobrecargas.jar'
+
+[[chapters.files]]
+name = "campos.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc campos.kt -include-runtime -d campos.jar && java -jar campos.jar'
+
+[[chapters.files]]
+name = "armadilha-padroes.kt"
+role = "trap"
+lang = "kotlin"
+slot = "c3-trap-1"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "Portao.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc Portao.kt -d out && javap -c -p -cp out Portao'
+
+[[chapters.files]]
+name = "contrato.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc contrato.kt -include-runtime -d contrato.jar && java -jar contrato.jar'
+
+[[chapters.files]]
+name = "marcas.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc marcas.kt -include-runtime -d marcas.jar && java -jar marcas.jar'
+
+[[chapters.files]]
+name = "incidente-build.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "choque.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc choque.kt'
+
+[[chapters.files]]
+name = "nomes.kt"
+role = "example"
+lang = "kotlin"
+command = 'kotlinc nomes.kt -include-runtime -d nomes.jar && java -jar nomes.jar'
