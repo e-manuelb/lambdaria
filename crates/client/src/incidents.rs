@@ -127,6 +127,17 @@ pub fn first_stage_needed(rows: &[Row]) -> Option<u8> {
     rows.iter().map(|row| row.needs_stage).min()
 }
 
+/// The Fluent key that says why there is no incident to give, for a list
+/// with none available. Passing a stage only helps when the track has
+/// incidents at all.
+pub fn none_left_key(rows: &[Row]) -> &'static str {
+    if rows.is_empty() {
+        "oncall-no-catalog"
+    } else {
+        "oncall-none-left"
+    }
+}
+
 /// The Fluent key that explains a refused offer.
 pub fn offer_refusal_key(refused: &OfferRefused) -> &'static str {
     match refused {
@@ -270,6 +281,20 @@ mod tests {
         with_offered(&mut screen, Track::Rust, "cc", "https://other".into());
         with_offered(&mut screen, Track::Go, "bb", "https://other".into());
         assert_eq!(screen, before);
+    }
+
+    #[test]
+    fn empty_catalog_has_its_own_text() {
+        let empty = rows(&project(Vec::new(), Vec::new()));
+        assert_eq!(none_left_key(&empty), "oncall-no-catalog");
+        // One offered and one locked: none left to give, but passing a
+        // stage unlocks more.
+        let left = rows(&project(
+            vec![view("aa", IncidentState::Offered)],
+            vec![preview("bb", 3)],
+        ));
+        assert_eq!(first_available(&left), None);
+        assert_eq!(none_left_key(&left), "oncall-none-left");
     }
 
     #[test]

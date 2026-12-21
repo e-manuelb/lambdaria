@@ -637,6 +637,7 @@ oncall-open-issue = Abrir a issue no GitHub
 oncall-view-issue = Ver a issue #{ $n }
 oncall-empty = Passe a etapa { $n } para receber incidentes.
 oncall-none-left = Nenhum incidente novo agora. Passe a próxima etapa para liberar outros.
+oncall-no-catalog = Os incidentes desta trilha ainda estão sendo preparados.
 oncall-stale = A lista estava desatualizada. Tente de novo.
 # Build mode on the profile (M4.5 Task 11): the insignias and the project
 # XP in the account menu and on a player card.

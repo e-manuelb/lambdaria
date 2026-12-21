@@ -640,6 +640,7 @@ oncall-open-issue = Open the issue on GitHub
 oncall-view-issue = View issue #{ $n }
 oncall-empty = Pass stage { $n } to get incidents.
 oncall-none-left = No new incident right now. Pass the next stage to unlock more.
+oncall-no-catalog = Incidents for this track are still being prepared.
 oncall-stale = This list was out of date. Try again.
 # Build mode on the profile (M4.5 Task 11): the insignias and the project
 # XP in the account menu and on a player card.

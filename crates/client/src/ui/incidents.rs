@@ -29,7 +29,8 @@ use crate::build::{failure_key, issue_url};
 use crate::build_profile::insignia_label;
 use crate::i18n::{Arg, Lang, t, t_args};
 use crate::incidents::{
-    Row, RowState, first_available, first_stage_needed, offer_refusal_key, rows, with_offered,
+    Row, RowState, first_available, first_stage_needed, none_left_key, offer_refusal_key, rows,
+    with_offered,
 };
 use crate::net::SERVER_URL;
 use crate::render::insignia::incident_insignia;
@@ -114,7 +115,7 @@ pub(super) fn incidents_view(ctx: Ctx, project: &ProjectView) -> AnyView {
         .collect_view();
     view! {
         <p class="intro">{t(l, "oncall-intro")}</p>
-        {none_left.then(|| banner("info", INFO_ICON, t(l, "oncall-none-left")))}
+        {none_left.then(|| banner("info", INFO_ICON, t(l, none_left_key(&rows))))}
         {refusal_banner(l, &phase)}
         <div class="gme">
             <button id=GIVE_ID class="btn primary" type="button"
