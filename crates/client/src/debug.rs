@@ -136,6 +136,12 @@
 //! - `?insigniaSheet` (M4.5 Task 11): instead of the game, a page with every
 //!   insignia, earned and not earned, at both sizes.
 //!
+//! - `?workshop` (M4.5 Task 14): instead of the game, an empty page with
+//!   `window.lambdariaWorkshop(code, tests)`, which runs Python through the
+//!   workshop runner (`crate::workshop::run_python`) and resolves with the
+//!   `RunOutcome` as JSON, for checking the runner by hand or from a
+//!   DevTools script before the workshop panel exists (Task 17).
+//!
 //! Player names are player data, not interface text, so the guests' names
 //! here need no translation keys. The sheet has no captions; the
 //! screenshot notes describe its layout.
@@ -1903,6 +1909,37 @@ pub fn insignia_sheet_asked(query: &str) -> bool {
         .trim_start_matches('?')
         .split('&')
         .any(|pair| pair == "insigniaSheet")
+}
+
+/// Whether the page asks for `?workshop` (M4.5 Task 14).
+pub fn workshop_asked(query: &str) -> bool {
+    query
+        .trim_start_matches('?')
+        .split('&')
+        .any(|pair| pair == "workshop")
+}
+
+/// `?workshop` (M4.5 Task 14): puts `window.lambdariaWorkshop(code, tests)`
+/// on the page. It returns a promise of the run's `RunOutcome` as JSON.
+pub fn install_workshop_hook() {
+    use wasm_bindgen::JsValue;
+    use wasm_bindgen::prelude::Closure;
+    use wasm_bindgen_futures::future_to_promise;
+    use wasm_bindgen_futures::js_sys::{Promise, Reflect};
+
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let hook = Closure::<dyn Fn(String, String) -> Promise>::new(|code: String, tests: String| {
+        future_to_promise(async move {
+            let outcome = crate::workshop::run_python(&code, &tests).await;
+            let json = serde_json::to_string(&outcome).unwrap_or_default();
+            Ok(JsValue::from_str(&json))
+        })
+    });
+    // The hook lives as long as the page, so its closure is handed to JS
+    // for good (`into_js_value`) instead of being kept in Rust.
+    let _ = Reflect::set(&window, &"lambdariaWorkshop".into(), &hook.into_js_value());
 }
 
 /// `?insigniaSheet` (M4.5 Task 11): instead of the game, every insignia

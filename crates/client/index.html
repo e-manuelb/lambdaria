@@ -23,6 +23,10 @@
          by tools/runtimes/fetch-pyodide.sh; only a placeholder is committed,
          so the build also works before a fetch. Never part of the .wasm. -->
     <link data-trunk rel="copy-dir" href="runtimes" />
+    <!-- The workshop's Python runner (M4.5 Task 14), a hand-written module
+         Web Worker, served at /workshop/python-worker.js. src/workshop/
+         starts it; `_headers` gives it the strict policy of ADR 043. -->
+    <link data-trunk rel="copy-dir" href="workshop" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <style>
       html,

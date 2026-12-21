@@ -22,3 +22,14 @@
 /runtimes/*
   Cache-Control: public, max-age=31536000, immutable
   Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'
+
+# The workshop's Python runner (M4.5 Task 14). A worker's policy comes from
+# its own script's response, so this one runs player code under the same
+# policy as the runtimes above. `'unsafe-eval'` is not needed here either:
+# Task 14 ran standard-library exercises in this worker under this policy
+# with no violation, and a JavaScript `eval` reached from Python is refused.
+# Its name has no version, so it is always checked, and a deploy reaches
+# new runs right away.
+/workshop/*
+  Cache-Control: no-cache
+  Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'
