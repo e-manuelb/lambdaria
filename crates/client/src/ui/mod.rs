@@ -14,6 +14,7 @@ pub mod account_menu;
 pub mod backpack;
 pub mod battle;
 pub mod build;
+pub mod build_profile;
 pub mod catalog;
 pub mod chat;
 pub mod crossing;

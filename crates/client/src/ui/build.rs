@@ -22,6 +22,7 @@ use crate::build::{
 };
 use crate::i18n::{Arg, Lang, t, t_args};
 use crate::net::SERVER_URL;
+use crate::render::insignia;
 use crate::ui::legal::date_text;
 use crate::ui::pixel;
 use crate::ui::player_card::{CLOSE_ICON, Icon};
@@ -130,7 +131,7 @@ fn when_time_comes(utc: &str, then: impl FnOnce() + 'static) {
 }
 
 /// A link to GitHub that opens in a new tab, read out as such.
-fn gh_link(lang: Lang, text: String, href: String, class: &'static str) -> impl IntoView {
+pub fn gh_link(lang: Lang, text: String, href: String, class: &'static str) -> impl IntoView {
     let label = t_args(lang, "build-external", &[("label", Arg::Text(&text))]);
     view! {
         <a class=class href=href target="_blank" rel="noopener" aria-label=label>
@@ -226,7 +227,7 @@ pub fn Build(
 /// has several tracks to pick from.
 fn track_chip(ctx: Ctx, track: Track, several: bool) -> AnyView {
     let l = ctx.lang;
-    let band = pixel::track_band(track);
+    let band = insignia::track_band(track);
     let style = format!(
         "background:{};box-shadow:inset 1px 1px 0 {},inset -1px -1px 0 {}",
         band.base, band.light, band.dark
@@ -597,7 +598,7 @@ fn linked_view(ctx: Ctx, project: &ProjectView) -> impl IntoView {
     let head = view! {
         <section class="rcard" class:done=complete>
             {if complete {
-                view! { <span class="pfw ins" inner_html=pixel::portfolio_insignia(track, 2)></span> }
+                view! { <span class="pfw ins" inner_html=insignia::portfolio_insignia(track, true, 2)></span> }
                     .into_any()
             } else {
                 view! { <span class="rico"><Icon paths=REPO_ICON /></span> }.into_any()
@@ -777,7 +778,7 @@ fn stage_row(lang: Lang, track: Track, stage: &StageView) -> impl IntoView {
     let mark_class = format!("smark {}", mark.class());
     view! {
         <li class=class>
-            <span class="ins" inner_html=pixel::stage_insignia(track, stage.n, earned, 2)></span>
+            <span class="ins" inner_html=insignia::stage_insignia(track, stage.n, earned, 2)></span>
             <div class="st">
                 <b>{t_args(lang, "build-stage-n", &[("n", Arg::Num(i64::from(stage.n)))])}</b>
             </div>

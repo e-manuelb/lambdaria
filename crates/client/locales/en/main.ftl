@@ -625,3 +625,17 @@ workshop-intro = Short { $track } exercises that run here in your browser. Nothi
 oncall-intro = Practice incidents in your own project. Each one becomes an issue in your repository; you fix it and close it with a commit.
 oncall-no-project = Link your project in the Project tab to get incidents.
 oncall-go-project = Open the Project tab
+# Build mode on the profile (M4.5 Task 11): the insignias and the project
+# XP in the account menu and on a player card.
+insignia-stage = Stage { $n } insignia: { $title }
+insignia-portfolio = { $track } portfolio insignia
+insignia-incident = Incident insignia: { $title }
+insignia-unearned = { $name } (not earned yet)
+profile-build-title = Build mode
+profile-build-xp = Project XP: { $xp } (separate from lesson XP)
+profile-build-xp-short = Project XP: { $xp }
+profile-build-insignias = { $n ->
+    [one] 1 insignia
+   *[other] { $n } insignias
+}
+profile-build-repo-hidden = The repository link is hidden.

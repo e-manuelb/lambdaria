@@ -13,12 +13,15 @@
 //! until the box is ticked. The rules (the delete steps, the initial) are
 //! plain Rust tested on the host; the server checks every request again.
 
+use lambdaria_shared::build::BuildProfile;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 
 use crate::api::{self, ApiError, HiddenKind, HiddenRow, api_base, export_url, remove_block_url};
+use crate::build_profile::Whose;
 use crate::i18n::{Lang, t, t_text};
 use crate::net::SERVER_URL;
+use crate::ui::build_profile::build_section;
 use crate::ui::entry::Notice;
 use crate::ui::player_card::{CLOSE_ICON, Icon};
 use crate::ui::toast::Toast;
@@ -275,13 +278,16 @@ pub fn AccountButton(
 /// wide screen, a sheet at the bottom on a phone. "Delete my account"
 /// swaps it for the delete window (in the middle, or a sheet).
 /// `on_leave` reloads to the entry screen with its notice; `on_toast`
-/// shows the undo notices.
+/// shows the undo notices. `profile` is the account's own build-mode
+/// profile (M4.5 Task 11), read from its project screen; `None` until
+/// that answered.
 #[component]
 pub fn AccountMenu(
     lang: RwSignal<Lang>,
     account: Account,
     state: MenuState,
     wide: bool,
+    profile: Signal<Option<BuildProfile>>,
     on_close: Callback<()>,
     on_leave: Callback<Notice>,
     on_toast: Callback<Toast>,
@@ -446,6 +452,7 @@ pub fn AccountMenu(
             {error_view}
             <h4 id="acct-list">{move || t(lang.get(), "account-hidden-title")}</h4>
             {rows_view}
+            {move || profile.with(|p| build_section(lang.get(), p.as_ref(), Whose::Own))}
             <hr class="sep" />
             <div class="acts">
                 // A plain link: the answer is a file to save, so the game
