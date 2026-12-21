@@ -1,0 +1,128 @@
+id = "go-errors-as-values"
+order = 1
+techniques = ["never-discard-an-error", "add-context-to-a-returned-error", "log-or-return-never-both"]
+topic = "errors"
+
+[npc_look]
+skin = "#e0ac69"
+hair = "#8a8a8a"
+shirt = "#4b5d67"
+pants = "#2f3542"
+hat = "#a63d40"
+glasses = true
+
+[[chapters]]
+index = 1
+prerequisites = ["go-interfaces"]
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "dividir_conta.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "erro_proprio.go"
+role = "example"
+lang = "go"
+
+[[chapters]]
+index = 2
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "ler_porta.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "estilo_de_mensagem.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "incidente_noturno.log"
+role = "incident"
+lang = "log"
+slot = "c2-incident-1"
+
+[[chapters]]
+index = 3
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "achar_item.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "ler_ate_o_fim.go"
+role = "example"
+lang = "go"
+
+[[chapters]]
+index = 4
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "tratar_uma_vez.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "erro_descartado.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "armadilha_soma.go"
+role = "trap"
+lang = "go"
+slot = "c4-trap-1"
+
+[[chapters.files]]
+name = "incidente_repetido.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-1"
+
+[[chapters.files]]
+name = "incidente_exportacao.log"
+role = "incident"
+lang = "log"
+slot = "c4-incident-2"
+
+[[chapters]]
+index = 5
+extra = true
+
+[[chapters.files]]
+name = "ideia.md"
+role = "idea"
+lang = "md"
+
+[[chapters.files]]
+name = "escritor_teimoso.go"
+role = "example"
+lang = "go"
+
+[[chapters.files]]
+name = "erro_do_scanner.go"
+role = "example"
+lang = "go"
